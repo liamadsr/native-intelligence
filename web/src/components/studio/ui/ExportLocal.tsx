@@ -4,6 +4,7 @@ import { cn } from '@/lib/utils';
 import type { EditorJob } from '@/lib/studio/engine/api';
 import type { EditorProject } from '@/lib/studio/engine/contracts';
 import { isDesktopApp } from '@/lib/platform';
+import { hasDownload } from '@/lib/app-download';
 import { studioLocalExport, studioRefusal, type StudioExportDestination } from '@/lib/tauri-bridge';
 import { Icon } from './icons';
 import {
@@ -26,14 +27,14 @@ function askCapability(): Promise<LocalCapability> {
 }
 
 /** The capability for this video (null while the app is asked). */
-export function useLocalCapability(project: EditorProject, again = 0): LocalCapability | null {
+export function useLocalCapability(project: EditorProject, again = 0, server = true): LocalCapability | null {
   const [capability, setCapability] = useState<LocalCapability | null>(null);
   useEffect(() => {
     let alive = true;
     void askCapability().then(found => { if (alive) setCapability(found); });
     return () => { alive = false; };
   }, [again]);
-  return capability ? capabilityFor(capability, project) : null;
+  return capability ? capabilityFor(capability, project, server) : null;
 }
 
 /** The app's events for one export: caught up from what it already said, then live. */
@@ -65,10 +66,17 @@ export function useRunner(jobId: string | null): { runner: RunnerState; openedAt
  */
 export function LocalWhere({ capability, destination, choose, downloading, received, useServer, serverOnly = false, useComputer }: {
   capability: LocalCapability | null; destination: StudioExportDestination | null; choose: () => void;
-  downloading: boolean; received: { bytes: number; total: number } | null; useServer: () => void;
+  downloading: boolean; received: { bytes: number; total: number } | null;
+  /** Export on our server instead; absent when exports on our server are off (the server's STUDIO_SERVER_EXPORT). */
+  useServer?: () => void;
   serverOnly?: boolean; useComputer?: () => void;
 }) {
-  if (!capability || capability.kind === 'browser') return null;
+  if (!capability) return null;
+  // A browser: where exports are made, and the app's download when this deployment offers one. With exports on our
+  // server on, nothing (the dialog's own note says the server makes it).
+  if (capability.kind === 'browser') return useServer ? null : <p className="xd-local xd-local-server" role="status"><Icon name="warning" size={16} />
+    <span>{LOCAL_WORDS.browserOnly}</span>
+    {hasDownload('mac') ? <a className="st-app-button xd-local-link" href="/api/download?platform=mac">Download the app</a> : null}</p>;
   if (serverOnly && (capability.kind === 'ready' || capability.kind === 'prepare')) return <p className="xd-local xd-local-server" role="status"><Icon name="export" size={16} />
     <span>Exports on our server this time.</span>
     {useComputer ? <Button variant="ghost" size="sm" className="st-app-button" onClick={useComputer}>Export on this computer</Button> : null}</p>;
@@ -80,19 +88,20 @@ export function LocalWhere({ capability, destination, choose, downloading, recei
         <span>{downloading ? 'Downloading what this computer needs to make videos. This happens once.' : `This computer needs a one-time download of ${sizeWords(capability.bytes)} to make videos. After that, exports run here and save where you choose.`}</span></div>
       {downloading ? <><div className="xd-progress" role="progressbar" aria-label="One-time download" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}><span style={{ width: `${Math.max(2, percent)}%` }} /></div>
         <span className="xd-local-meta">{received ? `${sizeWords(received.bytes)} of ${sizeWords(received.total)}` : 'Starting the download…'}</span></> : null}
-      <Button variant="ghost" size="sm" className="st-app-button xd-local-instead" onClick={useServer}>Export on our server instead</Button>
+      {useServer ? <Button variant="ghost" size="sm" className="st-app-button xd-local-instead" onClick={useServer}>Export on our server instead</Button> : null}
     </div>;
   }
   return <p className="xd-local xd-local-here"><Icon name="saveTo" size={16} />
     <span>Exports on this computer. {destination ? <>Saves to <strong className="xd-file">{destination.name}</strong>.</> : 'You choose where to save it.'}</span>
     <Button variant="ghost" size="sm" className="st-app-button" onClick={choose}>{destination ? 'Change…' : 'Choose…'}</Button>
-    <Button variant="ghost" size="sm" className="st-app-button" onClick={useServer}>Export on our server instead</Button></p>;
+    {useServer ? <Button variant="ghost" size="sm" className="st-app-button" onClick={useServer}>Export on our server instead</Button> : null}</p>;
 }
 
 /** The export while it runs on this computer, or waits for it. */
 export function LocalRunning({ view, job, actions, platform }: {
   view: Extract<LocalView, { kind: 'rendering' | 'stalled' | 'elsewhere' | 'uploading' | 'failed' | 'stopping' }>; job: EditorJob; platform: 'macos' | 'windows' | 'other';
-  actions: { cancel: () => void; stopping: boolean; close: () => void; continueHere: () => void; finishOnServer: () => void; exportOnServer: () => void; working: boolean; error: string | null };
+  /** finishOnServer, exportOnServer: absent when exports on our server are off (the server's STUDIO_SERVER_EXPORT). */
+  actions: { cancel: () => void; stopping: boolean; close: () => void; continueHere: () => void; finishOnServer?: () => void; exportOnServer?: () => void; working: boolean; error: string | null };
 }) {
   const destination = destinationOf(job.id);
   const percent = 'progress' in view ? Math.round(Math.max(0, Math.min(1, view.progress)) * 100) : 100;
@@ -100,7 +109,7 @@ export function LocalRunning({ view, job, actions, platform }: {
   if (view.kind === 'failed') return <div className="xd-running">
     <div className="xd-banner xd-banner-warn" role="alert"><Icon name="warning" /><div><strong>The export did not finish on this computer</strong><span>{view.message}</span></div></div>
     {error}
-    <div className="xd-foot xd-foot-split"><Button variant="ghost" className="st-app-button" onClick={actions.close}>Close</Button><Button className="st-app-button" data-autofocus="" disabled={actions.working} onClick={actions.exportOnServer}>Export on our server instead</Button></div>
+    <div className="xd-foot xd-foot-split"><Button variant={actions.exportOnServer ? 'ghost' : 'secondary'} className="st-app-button" data-autofocus={actions.exportOnServer ? undefined : ''} onClick={actions.close}>Close</Button>{actions.exportOnServer ? <Button className="st-app-button" data-autofocus="" disabled={actions.working} onClick={actions.exportOnServer}>Export on our server instead</Button> : null}</div>
   </div>;
   // Stopped by the app; the server says so in a moment. Never nothing in between.
   if (view.kind === 'stopping') return <div className="xd-running">
@@ -122,14 +131,14 @@ export function LocalRunning({ view, job, actions, platform }: {
     {error}
     <div className="xd-foot xd-foot-split">
       <Button variant="ghost" className="st-app-button" disabled={actions.stopping || actions.working} onClick={actions.cancel}>Cancel export</Button>
-      <Button variant="ghost" className="st-app-button" disabled={actions.stopping || actions.working} onClick={actions.finishOnServer}>Finish on the server</Button>
+      {actions.finishOnServer ? <Button variant="ghost" className="st-app-button" disabled={actions.stopping || actions.working} onClick={actions.finishOnServer}>Finish on the server</Button> : null}
       <Button variant="secondary" className="st-app-button" data-autofocus="" onClick={actions.close}>Keep editing</Button>
     </div>
   </div>;
   if (view.kind === 'stalled') return <div className="xd-running">
-    <div className="xd-banner xd-banner-warn" role="alert"><Icon name="warning" /><div><strong>The export is waiting for this computer</strong><span>{LOCAL_WORDS.stalled} Carry on here, or let our server finish it.</span></div></div>
+    <div className="xd-banner xd-banner-warn" role="alert"><Icon name="warning" /><div><strong>The export is waiting for this computer</strong><span>{LOCAL_WORDS.stalled} {actions.finishOnServer ? 'Carry on here, or let our server finish it.' : 'Carry on here.'}</span></div></div>
     {error}
-    <div className="xd-foot xd-foot-split"><Button variant="ghost" className="st-app-button" disabled={actions.working} onClick={actions.finishOnServer}>Finish on the server</Button><Button className="st-app-button" data-autofocus="" disabled={actions.working} onClick={actions.continueHere}>Continue on this computer</Button></div>
+    <div className="xd-foot xd-foot-split">{actions.finishOnServer ? <Button variant="ghost" className="st-app-button" disabled={actions.working} onClick={actions.finishOnServer}>Finish on the server</Button> : null}<Button className="st-app-button" data-autofocus="" disabled={actions.working} onClick={actions.continueHere}>Continue on this computer</Button></div>
   </div>;
   return <div className="xd-running">
     <div className="xd-progress-head"><span className="xd-progress-label" role="status">{actions.stopping ? 'Stopping the export…' : view.waiting ? 'Starting on this computer' : 'Exporting on this computer'}</span><span className="xd-progress-value">{percent}%</span></div>

@@ -188,7 +188,13 @@ any export, made here or on the server, to a place picked in the native save pan
   says FFmpeg is not available for this version yet and every export runs on the server.
 - **Where an export runs:** on this computer whenever it can (the Export dialog says so, with
   "Export on our server instead" beside it and the way back); on the server when it can't, with the
-  sentence why (`web/src/components/studio/ui/local-export.ts`, `ExportLocal.tsx`).
+  sentence why (`web/src/components/studio/ui/local-export.ts`, `ExportLocal.tsx`). With the server's
+  `STUDIO_SERVER_EXPORT=off`: on this computer only, never the server. Where it can't, the dialog
+  says what fixes it. The agent's export goes to the person's open app, whose main window offers it
+  (`web/src/components/studio/ui/agent-exports.ts`, `web/src/hooks/use-agent-exports.ts`). Turn it off
+  only after a release carries the FFmpeg pin (`docs/next-release.md`).
+- **The app's own sentences** for a computer that can't export (`studio_local_status`'s `reason`)
+  never say where the video goes instead: the page decides, by the server's setting.
 - **Signing of the downloads (macOS):** the app downloads Node, Chrome and FFmpeg itself (reqwest),
   so they carry no `com.apple.quarantine` flag and Gatekeeper never assesses them; nothing needs
   notarising. Apple silicon still runs no code without a valid signature: Node is signed by its

@@ -175,12 +175,14 @@ fn render_version(dir: &Path) -> Option<String> {
     v.get("renderVersion").and_then(|v| v.as_str()).map(str::to_string)
 }
 
-/// The sentence for a computer that cannot export. Pure.
+/// The sentence for a computer that cannot export. Pure. Never says where the
+/// video goes instead: the page decides that (whether our server may export
+/// it is the server's setting, STUDIO_SERVER_EXPORT).
 pub fn unsupported_reason(os: &str, arch: &str) -> String {
     match (os, arch) {
-        ("macos", _) => "Exporting on this computer needs a Mac with Apple silicon, so this video exports on our server.".into(),
-        ("windows", _) => "Exporting on this computer needs a Windows computer with an x64 processor, so this video exports on our server.".into(),
-        _ => "This computer can't export videos itself, so this video exports on our server.".into(),
+        ("macos", _) => "Exporting on this computer needs a Mac with Apple silicon.".into(),
+        ("windows", _) => "Exporting on this computer needs a Windows computer with an x64 processor.".into(),
+        _ => "This computer can't export videos itself.".into(),
     }
 }
 
@@ -313,14 +315,14 @@ impl StudioLocal {
         let reason = if self.target.is_none() {
             Some(unsupported_reason(&platform, &arch))
         } else if self.runner_dir.is_none() || render_version.is_none() {
-            Some("This copy of the app does not include the Studio's exporter, so this video exports on our server.".into())
+            Some("This copy of the app does not include the Studio's exporter. Update the app to export.".into())
         } else if self.ffmpeg.unavailable() {
-            Some("FFmpeg is not available for this version yet, so this video exports on our server.".into())
+            Some("FFmpeg is not available for this version of the app yet. Update the app to export.".into())
         } else if crate::modules::assets::available_space(&self.work_root).is_some_and(|free| free < setup_bytes + EXPORT_DISK_BYTES) {
             let gb = (setup_bytes + EXPORT_DISK_BYTES).div_ceil(1024 * 1024 * 1024);
-            Some(format!("This computer is low on disk space: an export here needs about {gb} GB free, so this video exports on our server."))
+            Some(format!("This computer is low on disk space: an export here needs about {gb} GB free."))
         } else if encoder.as_ref().is_some_and(|(_, works)| !works) {
-            Some("This computer's video encoder did not work in a test, so this video exports on our server.".into())
+            Some("This computer's video encoder did not work in a test.".into())
         } else {
             None
         };
@@ -965,7 +967,11 @@ mod tests {
     fn unsupported_computers_get_a_sentence() {
         assert!(unsupported_reason("macos", "x86_64").contains("Apple silicon"));
         assert!(unsupported_reason("windows", "aarch64").contains("x64"));
-        assert!(unsupported_reason("linux", "x86_64").contains("our server"));
+        assert!(unsupported_reason("linux", "x86_64").contains("can't export"));
+        // Where the video goes instead is the page's to say (the server's setting), never the app's.
+        for (os, arch) in [("macos", "x86_64"), ("windows", "aarch64"), ("linux", "x86_64")] {
+            assert!(!unsupported_reason(os, arch).contains("server"));
+        }
     }
 
     #[test]

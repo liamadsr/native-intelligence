@@ -4,6 +4,8 @@
  * In the desktop app (macOS and Windows), when its engine is the Studio's own render version, an export runs on the
  * computer (lib/studio/server/job-contract.ts, "the person's own computer") and is saved where the person chose;
  * otherwise, and in a browser, it runs on our server as before. There is no setting for it: this computer when it can.
+ * Unless exports on our server are switched off (the server's STUDIO_SERVER_EXPORT, bootstrap's `serverExport`): then
+ * this computer only, and where it can't, the dialog says why and what fixes it (`server` false below), never the server.
  *
  *   readLocalCapability   what this computer can do: nothing (a browser), not (with the reason, in one sentence),
  *                         not yet (a first-time download, of a size), or yes. The desktop app's status command answers;
@@ -44,7 +46,36 @@ export const LOCAL_WORDS = {
   uploadFailed: 'It could not be uploaded for sharing.',
   saveFailed: 'The video was made, but it could not be saved where you chose.',
   lost: 'The video was made on this computer, but the app no longer knows where it is.',
+  // With exports on our server off: what fixes it, never the server.
+  browserOnly: 'Exports are made in the Native Intelligence app on your Mac. Open this video there to export it.',
+  oldAppLocal: 'This computer’s Native Intelligence app is older than the Studio. Update the app to export.',
+  otherVersionLocal: 'This computer’s app is a different version from the Studio. Update the app to export.',
+  codeScenesLocal: 'This video uses code scenes, which this computer can’t make. Take them out to export it.',
+  unsupportedLocal: 'This computer can’t make videos. Export it from the Native Intelligence app on a Mac with Apple silicon.',
+  failedStartLocal: 'This computer could not start the export. Try again.',
+  onServerAfter: 'This video exports on our server instead.',
 } as const;
+
+/** What a computer that can't export says without the server (STUDIO_SERVER_EXPORT off), for the page's own sentences. */
+const LOCAL_INSTEAD: Record<string, string> = {
+  [LOCAL_WORDS.oldApp]: LOCAL_WORDS.oldAppLocal,
+  [LOCAL_WORDS.otherVersion]: LOCAL_WORDS.otherVersionLocal,
+  [LOCAL_WORDS.codeScenes]: LOCAL_WORDS.codeScenesLocal,
+  [LOCAL_WORDS.unsupported]: LOCAL_WORDS.unsupportedLocal,
+};
+/** Desktop builds before this change end their reasons with this; newer ones never say where the video goes. */
+const SERVER_TAIL = /,?\s*so this video exports on our server\.?\s*$/i;
+
+/**
+ * Why this computer can't export, as the dialog says it: with exports on our server on, saying the server makes it
+ * (an app's own sentence that does not say so already gets it added); off, what fixes it, and never the server. Pure.
+ */
+export function reasonFor(reason: string, server: boolean): string {
+  if (!server && LOCAL_INSTEAD[reason]) return LOCAL_INSTEAD[reason];
+  if (server) return /our server/i.test(reason) ? reason : `${reason.trim().replace(/([^.!?])$/, '$1.')} ${LOCAL_WORDS.onServerAfter}`;
+  const own = reason.replace(SERVER_TAIL, '').trim();
+  return own ? own.replace(/([^.!?])$/, '$1.') : LOCAL_WORDS.unsupportedLocal;
+}
 
 /** Whether an error is a desktop command this build does not have (or may not call). */
 export function isMissingCommand(error: unknown): boolean {
@@ -73,9 +104,13 @@ export function playsCodeScenes(project: EditorProject): boolean {
   });
 }
 
-/** The capability for this video: one with code scenes exports on the server whatever the computer can do. */
-export function capabilityFor(capability: LocalCapability, project: EditorProject): LocalCapability {
-  if ((capability.kind === 'ready' || capability.kind === 'prepare') && playsCodeScenes(project)) return { kind: 'unavailable', reason: LOCAL_WORDS.codeScenes, saveParts: true };
+/**
+ * The capability for this video: one with code scenes exports on the server whatever the computer can do (or, with
+ * exports on our server off, not at all). `server`: whether exports on our server are on (the reasons say so).
+ */
+export function capabilityFor(capability: LocalCapability, project: EditorProject, server = true): LocalCapability {
+  if ((capability.kind === 'ready' || capability.kind === 'prepare') && playsCodeScenes(project)) return { kind: 'unavailable', reason: reasonFor(LOCAL_WORDS.codeScenes, server), saveParts: true };
+  if (capability.kind === 'unavailable') return { ...capability, reason: reasonFor(capability.reason, server) };
   return capability;
 }
 
@@ -183,12 +218,13 @@ async function startWith(jobId: string, token: string, destination: StudioExport
  * (startWith), never the server: a closed panel leaves the export waiting for this computer, saying so. Throws what
  * the server said for anything else (too many).
  */
-export async function startOnComputer(project: EditorProject, destination: StudioExportDestination, deps: { request: Request; bridge: Pick<LocalBridge, 'start'>; pick: PickPlace }, upload = true): Promise<Started> {
+export async function startOnComputer(project: EditorProject, destination: StudioExportDestination, deps: { request: Request; bridge: Pick<LocalBridge, 'start'>; pick: PickPlace }, upload = true, serverExport = true): Promise<Started> {
   let queued: { job: EditorJob; local?: { token: string } };
   try { queued = await deps.request('/api/account/studio/export', { project, where: 'computer', renderVersion: STUDIO_RENDER_VERSION }); }
   catch (error) {
     const code = codeOf(error);
-    if (code !== 'RENDER_VERSION' && code !== 'CODE_SCENES') throw error;
+    // Without the server (STUDIO_SERVER_EXPORT off) the server's own sentence says what fixes it; nothing else is queued.
+    if (!serverExport || (code !== 'RENDER_VERSION' && code !== 'CODE_SCENES')) throw error;
     const server = await deps.request<{ job: EditorJob }>('/api/account/studio/export', { project });
     return { job: server.job, notice: error instanceof Error && error.message ? error.message : code === 'CODE_SCENES' ? LOCAL_WORDS.codeScenes : LOCAL_WORDS.otherVersion };
   }
@@ -202,7 +238,13 @@ export async function startOnComputer(project: EditorProject, destination: Studi
     return { job: queued.job };
   } catch (error) {
     // The app's own sentence when it said why (busy, updating, its encoder missing), else ours.
-    const moved = await finishOnServer(queued.job.id, deps.request), said = studioRefusal(error);
+    const said = studioRefusal(error);
+    if (!serverExport) {
+      // Never the server: the queued export is stopped (the app never took it), and the sentence is said.
+      try { await deps.request(`/api/account/studio/jobs/${encodeURIComponent(queued.job.id)}/cancel`, {}); } catch { /* it ends untaken in 15 minutes */ }
+      throw new Error(said.code && said.message ? said.message : LOCAL_WORDS.failedStartLocal);
+    }
+    const moved = await finishOnServer(queued.job.id, deps.request);
     return { job: moved.job, notice: said.code && said.message ? `${said.message} ${LOCAL_WORDS.onServerNow}` : LOCAL_WORDS.failedStart };
   }
 }

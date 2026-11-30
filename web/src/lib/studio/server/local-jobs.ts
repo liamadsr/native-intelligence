@@ -9,7 +9,7 @@
 // studio_claim_job (run whenever a server worker asks for work) puts a running one whose computer went quiet for
 // 180 s back in the queue, and fails it after 3 attempts. Back in the queue it waits: no server worker asks for this
 // kind. The person's computer takes it again by id, or the person moves it to the server (moveToServer).
-import { cancelJob, completeJob, endUntakenLocalExports, failJob, jobContext, queueJob, reportProgress, toEditorJob, type JobRow, type WorkerDeps } from './jobs'
+import { cancelJob, completeJob, endUntakenLocalExports, failJob, jobContext, LOCAL_TAKE_WITHIN_MS, queueJob, reportProgress, toEditorJob, type JobRow, type WorkerDeps } from './jobs'
 import { ASSET_KEY, checkBlobKey, commitBlob, createBlobWrite, getBlob, PENDING, readBlob, storageOf } from './blobs'
 import { isUuid, must, type StudioContext } from './context'
 import { conflictError, notFoundError, StudioError } from './errors'
@@ -19,6 +19,7 @@ import { getRecord, putRecord } from './records'
 import type { EditorJob } from '../engine/api'
 import type { EditorProject } from '../engine/contracts'
 import { projectDuration } from '../engine/timeline'
+import { SERVER_EXPORT_OFF, serverExportOn } from './server-export'
 
 /** Where a local export's attempt stores its video: the only key it may write. */
 export const localExportKey = (job: { id: string; attempts: number }) => `exports/${job.id}/${job.attempts}/video.mp4`
@@ -272,6 +273,7 @@ export async function fileLocalExport(ctx: StudioContext, row: JobRow, raw: Reco
  */
 export async function moveToServer(ctx: StudioContext, jobId: string): Promise<{ job: EditorJob; replaces: string }> {
   if (!isUuid(jobId) || !ctx.userId) throw notFoundError('Job not found')
+  if (!serverExportOn()) throw new StudioError(SERVER_EXPORT_OFF, 409, 'SERVER_EXPORT_OFF')
   const row = must(await ctx.supabase.from('studio_job').select('*').eq('workspace_id', ctx.workspaceId).eq('id', jobId).maybeSingle(), 'read that job') as LocalRow | null
   if (!row || row.kind !== 'local-export' || row.created_by !== ctx.userId) throw notFoundError('Job not found')
   const ended = () => conflictError('That export has ended.', 'ENDED')
@@ -302,5 +304,34 @@ export async function checkOpenLocalExports(ctx: StudioContext): Promise<void> {
     await ctx.supabase.from('studio_job').select('id').eq('workspace_id', ctx.workspaceId).eq('created_by', ctx.userId).eq('kind', 'local-export').in('status', ['queued', 'running']).limit(MAX_OPEN_LOCAL_EXPORTS),
     'count your exports',
   ) as { id: string }[] | null
-  if ((open?.length ?? 0) >= MAX_OPEN_LOCAL_EXPORTS) throw new StudioError(`You already have ${MAX_OPEN_LOCAL_EXPORTS} exports waiting for or running on your computer. Wait for one to finish, or finish one on our server.`, 429, 'TOO_MANY_LOCAL')
+  if ((open?.length ?? 0) >= MAX_OPEN_LOCAL_EXPORTS) throw new StudioError(`You already have ${MAX_OPEN_LOCAL_EXPORTS} exports waiting for or running on your computer. Wait for one to finish${serverExportOn() ? ', or finish one on our server' : ', or cancel one'}.`, 429, 'TOO_MANY_LOCAL')
+}
+
+/** An export the agent queued for this person's computer that no computer has taken yet (agentExport, media.ts). */
+export type WaitingExport = { jobId: string; title: string; videoId: string | null; queuedAt: string; takeBy: string }
+
+/**
+ * The agent's exports waiting for this person's computer, in this workspace, oldest first: queued, never taken, not
+ * asked to stop. The desktop app's main window asks every few seconds and offers each one to the person
+ * (ui/agent-exports.ts); taking one is the editor's own path (local-token, then the app's take). Read only (it is
+ * asked often): those past their time are left out, never offered when the app could no longer take them; the
+ * next queue or job read ends them (jobs.ts endUntakenLocalExports).
+ */
+export async function waitingAgentExports(ctx: StudioContext, now = Date.now()): Promise<{ exports: WaitingExport[] }> {
+  if (!ctx.userId) return { exports: [] }
+  const rows = must(
+    await ctx.supabase.from('studio_job').select('id, input, video_id, created_at, updated_at').eq('workspace_id', ctx.workspaceId).eq('created_by', ctx.userId)
+      .eq('kind', 'local-export').eq('status', 'queued').eq('attempts', 0).eq('cancel_requested', false)
+      .gt('updated_at', new Date(now - LOCAL_TAKE_WITHIN_MS).toISOString()).order('created_at', { ascending: true }).limit(10),
+    'read the exports waiting for your computer',
+  ) as { id: string; input: Record<string, unknown> | null; video_id: string | null; created_at: string; updated_at: string }[] | null
+  return {
+    exports: (rows ?? []).filter((row) => row.input?.source === 'agent').map((row) => ({
+      jobId: row.id,
+      title: typeof row.input?.title === 'string' && row.input.title.trim() ? row.input.title : 'video',
+      videoId: row.video_id,
+      queuedAt: row.created_at,
+      takeBy: new Date(Date.parse(row.updated_at) + LOCAL_TAKE_WITHIN_MS).toISOString(),
+    })),
+  }
 }

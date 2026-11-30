@@ -73,7 +73,7 @@ export async function checkOpenJobs(ctx: StudioContext, kind: AnyJobKind): Promi
 /** How long a local export may wait for the person's computer to take it (local-jobs.ts). */
 export const LOCAL_TAKE_WITHIN_MS = 15 * 60_000
 /** What a local export no computer took in time ends with. */
-export const UNTAKEN = 'No computer took this export within 15 minutes. Export it again, on our server or with the Studio app open.'
+export const UNTAKEN = 'No computer took this export within 15 minutes. Open the Native Intelligence app on your computer, then export it again.'
 
 /**
  * End the local exports of a workspace (or of every workspace, for the sweep) that no computer took within

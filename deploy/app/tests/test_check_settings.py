@@ -77,6 +77,13 @@ class Groups(unittest.TestCase):
         _, blockers, _ = cs.report({"STUDIO_CODE_SCENES": ""}, {})
         self.assertEqual(blockers, [])
 
+    def test_the_studio_server_export_switch_says_empty_is_on(self):
+        # web/src/lib/studio/server/server-export.ts: on unless the value is exactly 'off'.
+        self.assertEqual(cs.group("STUDIO_SERVER_EXPORT"), "may be empty")
+        self.assertIn("empty is on", cs.MAY_BE_EMPTY["STUDIO_SERVER_EXPORT"])
+        _, blockers, _ = cs.report({"STUDIO_SERVER_EXPORT": ""}, {})
+        self.assertEqual(blockers, [])
+
     def test_the_first_pass_switch_says_empty_is_on(self):
         # web/src/lib/work/auto-attempt.ts: attempts are on unless the value is
         # exactly 'false'. Production keeps it empty, which is ON.
