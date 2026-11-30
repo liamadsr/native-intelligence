@@ -29,7 +29,7 @@ const PRECISE = { latitude: 40.712776, longitude: -74.005974 }
 
 let permission: 'granted' | 'prompt' | 'denied' | null
 let positionError: number | null
-const getCurrentPosition = vi.fn((ok: PositionCallback, fail?: PositionErrorCallback | null) => {
+const getCurrentPosition = vi.fn((ok: PositionCallback, fail?: PositionErrorCallback | null, _options?: PositionOptions) => {
   if (positionError !== null) fail?.({ code: positionError, message: 'no' } as GeolocationPositionError)
   else ok({ coords: { ...PRECISE, accuracy: 20 } } as GeolocationPosition)
 })
