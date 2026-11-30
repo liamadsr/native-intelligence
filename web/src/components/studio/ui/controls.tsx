@@ -4,6 +4,7 @@ import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { DialogOverlay } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
+import { STUDIO_SELECT_Z } from '@/lib/layers';
 import { Icon, type IconName } from './icons';
 
 export function IconButton({ icon, label, ...props }: {icon: IconName; label: string} & React.ButtonHTMLAttributes<HTMLButtonElement>) {
@@ -64,7 +65,7 @@ export function Waveform({values}: {values: number[]}) {
 /*
  * The app's Select (src/components/ui/select), written like the system's: the options are plain <option> and <optgroup>
  * elements, read as data (never drawn), so a call site keeps its option list as it was. Its list opens in the app's
- * layer on the page, above the Studio's dialogs and popovers (z-index 1200 against their 60 and 1000) and never cut
+ * layer on the page, above the Studio's layer and so its dialogs and popovers (src/lib/layers.ts), and never cut
  * by the Studio's card. `size`: 'compact' (28px, 12px text) in the editor's dense rows, 'normal' (the app's 36px) on
  * page-like screens and in dialogs; a compact one on a page-like screen grows to the page's field (studio.css), and its
  * list takes the size of the text it opened from. An option with `data-dot` shows a dot before its text; the attribute's value
@@ -110,7 +111,7 @@ export function StudioSelect({ value, onChange, children, size = 'compact', disa
     <SelectTrigger ref={trigger} id={id} title={title} aria-label={ariaLabel} aria-labelledby={labelledBy} className={cn('st-select', size === 'compact' ? 'st-select-compact' : 'st-select-normal', className)}>
       <SelectValue>{chosen ? <ChoiceLabel choice={chosen} /> : null}</SelectValue>
     </SelectTrigger>
-    <SelectContent data-studio-select-list="" className="z-[1200] max-h-[min(var(--radix-select-content-available-height),24rem)]">
+    <SelectContent data-studio-select-list="" style={{ zIndex: STUDIO_SELECT_Z }} className="max-h-[min(var(--radix-select-content-available-height),24rem)]">
       {groups.map((group, g) => group.label === undefined ? group.choices.map((choice, i) => item(choice, `${g}-${i}`))
         : <SelectGroup key={g}><SelectLabel className={compact ? 'text-xs' : undefined}>{group.label}</SelectLabel>{group.choices.map((choice, i) => item(choice, `${g}-${i}`))}</SelectGroup>)}
     </SelectContent>

@@ -1419,7 +1419,7 @@
 .ni-studio.ni-studio-root .timeline{background:color-mix(in oklab,var(--st-text) 3%,transparent)}
 /* The Studio's narrow-layout rules follow the width of the page it is in (a container query on its root), not the
    window's: a page beside the app's own panels is much narrower than the window. */
-.ni-studio.ni-studio-portal{display:contents}
+.ni-studio.ni-studio-portal{position:fixed;top:0;left:0;width:0;height:0;overflow:visible;background:none}
 .ni-studio .studio-recover{padding:40px;height:100%;font-size:14px}
 .ni-studio .studio-recover h2{margin:0 0 8px}
 .ni-studio .studio-recover p{color:var(--st-text-2);max-width:640px}
