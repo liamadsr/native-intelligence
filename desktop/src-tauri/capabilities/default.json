@@ -123,6 +123,7 @@
     "allow-set-own-call-active",
     "allow-set-window-backdrop",
     "allow-show-agent-hud",
+    "allow-sky-location",
     "allow-show-native-notification",
     "allow-start-recording",
     "allow-stop-recording",

@@ -104,10 +104,12 @@ export async function headers() {
         { key: 'Cache-Control', value: 'private, no-store' },
       ],
     },
-    // Team calls inside the app (phases 5-7) turn the camera on and share screens.
+    // Team calls inside the app (phases 5-7) turn the camera on and share screens. The signed-in app may
+    // also ask for the location, only for the sky's weather and only when the person presses "Use my
+    // location" (src/lib/sky/device-location.ts); every other page keeps it off (the policy above).
     {
       source: '/account/:path*',
-      headers: [{ key: 'Permissions-Policy', value: 'microphone=(self), camera=(self), display-capture=(self), geolocation=()' }],
+      headers: [{ key: 'Permissions-Policy', value: 'microphone=(self), camera=(self), display-capture=(self), geolocation=(self)' }],
     },
     // The Studio's stored files (src/lib/studio/server/files.ts): media people uploaded, served from the app's own
     // origin. Opened as a page, a file gets no script, no origin and no requests (the route sends only video, audio,

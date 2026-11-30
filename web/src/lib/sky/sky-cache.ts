@@ -7,6 +7,12 @@
  * ~11 km), its city and country, the weather and when the server answered.
  * Nothing about the time of day: that is always computed from the clock.
  *
+ * Keyed on the place (placeKeyFor): a second entry says which place the
+ * reading is for (this device's cell, the time zone, or the setting's city),
+ * so moving, a new time zone or a changed "Weather location" never starts
+ * from the old place's weather. A reading saved before the key existed was a
+ * time zone's, and counts as one.
+ *
  * Per-viewer convenience only. Storage can throw or come back empty (private
  * mode, blocked site data), so every access is wrapped and a missing, corrupt
  * or old value reads as no reading. What comes back is validated field by
@@ -48,7 +54,61 @@ export interface LoadedSkyReading extends SavedSkyReading {
   weatherFresh: boolean
 }
 
-export function saveSkyReading(reading: SavedSkyReading): void {
+/** Which place the saved reading is for (placeKeyFor). */
+export const SKY_PLACE_KEY = 'ni.sky.lastReadingPlace.v1'
+/** The account's "Weather location" mode, as the last signed-in answer said. */
+export const SKY_PLACE_MODE_KEY = 'ni.sky.weatherPlaceMode.v1'
+
+export type SkyPlaceMode = 'auto' | 'city' | 'timezone'
+
+/**
+ * The place a request is for, as this device knows it: the setting's city
+ * (one key: a change made here clears the reading, skyPlaceChanged), this
+ * device's cell in Automatic when it has one, else the time zone.
+ */
+export function placeKeyFor(mode: SkyPlaceMode | null, cell: { lat: number; lon: number } | null, tz: string): string {
+  if (mode === 'city') return 'city'
+  if (mode !== 'timezone' && cell) return `cell:${cell.lat.toFixed(1)},${cell.lon.toFixed(1)}`
+  return `tz:${tz}`
+}
+
+function readText(key: string): string | null {
+  try {
+    return window.localStorage.getItem(key)
+  } catch {
+    return null
+  }
+}
+
+/** The last known setting mode on this device, or null (never told). */
+export function loadPlaceMode(): SkyPlaceMode | null {
+  const v = readText(SKY_PLACE_MODE_KEY)
+  return v === 'auto' || v === 'city' || v === 'timezone' ? v : null
+}
+
+export function savePlaceMode(mode: SkyPlaceMode): void {
+  try {
+    window.localStorage.setItem(SKY_PLACE_MODE_KEY, mode)
+  } catch {
+    // Storage blocked: the next answer says it again.
+  }
+}
+
+/** Forget the saved reading (the place changed here): the next launch waits for a fresh one. */
+export function clearSkyReading(): void {
+  try {
+    window.localStorage.removeItem(SKY_CACHE_KEY)
+    window.localStorage.removeItem(SKY_PLACE_KEY)
+  } catch {
+    // Nothing to clear.
+  }
+}
+
+/**
+ * Save a reading, and, with `placeKey`, which place it is for. Without one
+ * the place entry is left alone (callers that know the place always pass it).
+ */
+export function saveSkyReading(reading: SavedSkyReading, placeKey?: string): void {
   try {
     const value: SavedSkyReading = {
       location: reading.location,
@@ -59,6 +119,7 @@ export function saveSkyReading(reading: SavedSkyReading): void {
       approximate: reading.approximate,
     }
     window.localStorage.setItem(SKY_CACHE_KEY, JSON.stringify(value))
+    if (placeKey !== undefined) window.localStorage.setItem(SKY_PLACE_KEY, placeKey)
     for (const key of LEGACY_SKY_CACHE_KEYS) window.localStorage.removeItem(key)
   } catch {
     // Storage blocked or full: the sky works without it.
@@ -69,8 +130,16 @@ export function saveSkyReading(reading: SavedSkyReading): void {
  * The saved reading, if there is a valid one whose location is still usable
  * (under LOCATION_FRESH_MS old), with `weatherFresh` saying whether its weather
  * is too. Null otherwise; never throws.
+ *
+ * With `placeKey`, only a reading for that place: one saved for another place
+ * reads as none. One saved with no place entry (before places existed) was
+ * the time zone's, so it stands only for a `tz:` key.
  */
-export function loadSkyReading(now: number = Date.now()): LoadedSkyReading | null {
+export function loadSkyReading(now: number = Date.now(), placeKey?: string): LoadedSkyReading | null {
+  if (placeKey !== undefined) {
+    const savedPlace = readText(SKY_PLACE_KEY)
+    if (savedPlace === null ? !placeKey.startsWith('tz:') : savedPlace !== placeKey) return null
+  }
   let text: string | null = null
   try {
     text = window.localStorage.getItem(SKY_CACHE_KEY)
