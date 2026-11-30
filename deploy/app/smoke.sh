@@ -116,6 +116,10 @@ count="$(printf '%s\n' "$agents" | grep -c .)"
 # functions the server loaded. The proxy must have sent each to the right container.
 expect "web /api/version" "$(get /api/version)" 200 '[web:3000]' '"buildId"'
 expect "worker /api/inngest" "$(get /api/inngest)" 200 '[worker:3000]' '"function_count"'
+# The live calls run in the worker (proxy/Caddyfile): their routes take POSTs only, so
+# a GET is Next's 405, from the worker. /api/calls/livekit stays on web.
+expect "worker /api/calls/live" "$(get /api/calls/live)" 405 '[worker:3000]'
+expect "worker /api/calls/meeting/status" "$(get /api/calls/meeting/status)" 405 '[worker:3000]'
 
 for name in $agents; do
   # The agent's own health route, straight from the proxy to the agent.

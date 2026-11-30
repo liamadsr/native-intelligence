@@ -27,7 +27,8 @@ container with public ports is LiveKit, `../livekit`, for the media of calls, wh
 is not HTTP). It sends every name
 in `APP_HOSTS` (its `.env`) to this stack's proxy, `ni-app-proxy`, the one
 container of the stack on the shared network `ni-edge`. The proxy sends
-`/eve/<name>/v1/*` to that agent, `/api/inngest` to the worker, and everything else
+`/eve/<name>/v1/*` to that agent, `/api/inngest` and the live calls
+(`/api/calls/live`, `/api/calls/meeting/status`) to the worker, and everything else
 to web. The app's containers sit on their own network, `ni-app`, which has a way out
 to the internet and nothing else on it.
 
@@ -69,8 +70,15 @@ layers are cached) while the running one keeps serving, keeps the running image 
 before its new one starts: eve's file store allows one process per agent, so a
 reply streaming from that agent at that moment is cut), the worker and web without
 a gap (a second container starts beside the first, takes requests once healthy, and
-the first stops with its grace period: 900 s and 120 s), and the scheduler last (a
-job that is running is let finish). `--rollback` swaps the two images and rolls out
+the first stops with its grace period), and the scheduler last (a job that is
+running is let finish). web's old container gets 120 s. The worker's is stopped
+after web, and gets up to 95 min (`WORKER_GRACE`): it runs the live calls, the
+person's phone calls and the meeting agent's meetings, and it exits as soon as the
+last one ends, at once when it holds none. `drain.sh` says how many it is waiting for
+(`waiting for 1 live call …`, then every minute). `--now`, with any of the modes,
+gives it 900 s instead, as before 11-30, which cuts a call still going then. Liam,
+11-30: "go with the quick fix for meetings during deploys"
+(`../../docs/plans/agent-joins-meetings.md` §9, option B). `--rollback` swaps the two images and rolls out
 again, without a build. One request can still fail in a replacement: one already
 sent to the old web or worker on a kept-open connection at the moment it closes.
 Every image is labelled with the public address it was built for (`ni.app-url`),
@@ -511,7 +519,7 @@ The role is the container's command (`entrypoint.sh`):
 | Command | What runs |
 |---|---|
 | `web` | `next start`. `/eve/<name>/v1/*` is sent to agents that run elsewhere. |
-| `worker` | The same server. Route only `/api/inngest` to it. |
+| `worker` | The same server. Route `/api/inngest` and the live calls (`/api/calls/live`, `/api/calls/meeting/status`) to it. |
 | `agent <name>` | One agent's built server, as `eve start` runs it (`entrypoint.sh` says what differs). |
 | `cron` | supercronic with `cron/crontab`: calls the web role's `/api/cron/*` routes. |
 
@@ -526,9 +534,18 @@ anything the Inngest SDK reads as on, or `EVE_DEV=1`): both skip the checks that
 keep strangers out. `INNGEST_DEV=0` is allowed.
 
 Each role exits on its own when Docker sends SIGTERM, and both stacks give each a
-`stop_grace_period` to finish what is in flight: 120 s for web, 900 s for the worker
-and cron, 60 s for an agent. A phone call (GPT-Live) runs inside web for up to ten
-minutes, so a deploy that replaces web cuts a call older than its 120 s.
+`stop_grace_period` to finish what is in flight: 120 s for web, 900 s for cron, 60 s
+for an agent, and on the server 95 min for the worker (900 s in the smoke stack). On
+SIGTERM `next start` stops taking requests, finishes the ones in flight, then waits
+for the work they left running in `after()` before it exits. The live calls are such
+work: a phone call (GPT-Live, up to ten minutes) or a meeting the agent attends (up to
+`MEETING_AGENT_MAX_MINUTES`, at most 90) runs its bridge there for the whole call, in
+the worker. So a worker exits as soon as its last call ends, and at once when it holds
+none: the grace is only the most it waits. Each running call leaves one file in the
+container's `/tmp/ni-live-calls` (`web/src/lib/calls/in-flight.ts`), which `drain.sh`
+counts and `entrypoint.sh` clears at start. Whether the server's daily reboot waits
+for a call is Docker's own shutdown setting (dockerd's `shutdown-timeout`), not
+checked here: assume a reboot cuts a call that is going on.
 
 The image also carries the commit it was built from (`/app/BUILD_ID`, from
 `deploy.sh`). The app reads it as `VERCEL_GIT_COMMIT_SHA`, the name its earlier host
@@ -693,6 +710,7 @@ database: the one that hands over is switched off first (`../README.md`, step 21
 | `proxy/Caddyfile` | The stack's router, on the server and in the test. |
 | `compose.yaml`, `.env.example` | The stack on the server, and its settings. |
 | `deploy.sh` | Build and roll out on the server, or go back. |
+| `drain.sh` | Stops one old container of a roll-out, saying how many live calls it waits for (`deploy.sh` runs it); `tests/test_drain.py` is its test. |
 | `auto-deploy.sh`, `ni-auto-deploy.service`, `ni-auto-deploy.timer` | Automatic deploys of `main`, off unless switched on; `tests/test_auto_deploy.py` is its test. |
 | `check-settings.sh`, `check_settings.py` | Check the server's `.env` before the switch, unseen; `tests/test_check_settings.py` is its test. |
 | `smoke/compose.yaml`, `smoke/.env.example` | The container test's stack. |

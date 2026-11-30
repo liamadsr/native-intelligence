@@ -268,7 +268,32 @@ it is applied WITHOUT `--single-transaction`), has a lock timeout, and is safe t
   or drop them.
 - Whether to allow non-US/CA dial-ins.
 
-## 9. Proposal: moving the call out of the web request (not built; for the owner)
+## 9. Keeping a meeting alive through a roll-out
+
+**Decided and built: Option B.** Liam, 11-30: "go with the quick fix for meetings during
+deploys". What was built:
+- `/api/calls/live` and `/api/calls/meeting/status` go to the worker (`deploy/app/proxy/Caddyfile`).
+- The worker's `stop_grace_period` and `deploy.sh`'s `WORKER_GRACE` are 95 min.
+- `deploy.sh` starts the new worker, rolls web, and only then drains the old worker
+  through `drain.sh`, so web never waits for a meeting.
+- `drain.sh` prints how many live calls it is waiting for, before the stop and every
+  minute while it waits.
+- `--now` (with any mode) gives the old worker 900 s, as before, which cuts a call
+  still going then.
+- Each running call leaves a marker file (`web/src/lib/calls/in-flight.ts`), which
+  `entrypoint.sh` clears at start.
+
+A roll-out with no call in progress does not wait. On SIGTERM, `next start` (16.1.1,
+`server/lib/start-server.js`) stops taking connections, and Node closes idle
+keep-alive connections. It finishes the requests in flight, then awaits the work
+those requests left in `after()` (its internal `waitUntil`, through `nextServer.close()`),
+and exits. A worker holding no call therefore exits as soon as its in-flight
+requests end: an Inngest step, at most 600 s, as before. `smoke.sh`'s "every role
+stops on SIGTERM" check (30 s, no traffic) holds this. Phone calls to the person's
+agent use the same route and move with it, and their 10-minute cap (`CALL_MAX_MS`) is
+unchanged; a roll-out now lets them finish instead of cutting them after 120 s.
+
+The options as proposed, for the record:
 
 **Today.** OpenAI's webhook (`POST /api/calls/live`) reaches `web`, as every route but
 `/api/inngest` does (`deploy/app/proxy/Caddyfile`). The route accepts the call, and the

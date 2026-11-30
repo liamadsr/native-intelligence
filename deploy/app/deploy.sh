@@ -6,6 +6,9 @@
 #   sudo ./deploy.sh --rollback   go back to the image that ran before the last
 #                                 roll-out (ni-app:previous)
 #   sudo ./deploy.sh --build-only build, and change nothing that runs
+#   add --now to any of them: the old worker's live calls (meetings, phone calls)
+#                                 are cut, as they were before 11-30, instead of
+#                                 waited for (see step 3 below)
 #
 # Run `git pull` in the checkout first (as its owner, not with sudo).
 #
@@ -16,8 +19,14 @@
 #      one starts: a reply that is streaming from that agent at that moment stops.
 #   3. worker, then web, are replaced without a gap: a second container is started
 #      beside the first, and only when it is healthy is the old one stopped, with
-#      its grace period (900 s for the worker, 120 s for web) to finish what is in
-#      flight. The stack's proxy sends new requests to whichever is running.
+#      its grace period to finish what is in flight. The stack's proxy sends new
+#      requests to whichever is running. web's old container gets 120 s. The worker
+#      runs the live calls (meetings and phone calls, proxy/Caddyfile), so its old
+#      container is stopped last, after web, and gets as long as the longest meeting
+#      (WORKER_GRACE, 95 min; Liam, 11-30: "go with the quick fix for meetings during
+#      deploys"): it exits as soon as its calls have ended, at once when it holds
+#      none, and drain.sh says how many it is waiting for. --now gives it 900 s, as
+#      before, which cuts a call still going then.
 #   4. The scheduler is replaced last. A job that is running is let finish first,
 #      for up to 15 minutes.
 #   5. The proxy is restarted only if proxy/Caddyfile changed since it started.
@@ -37,14 +46,31 @@ say() { printf '\n== %s\n' "$*"; }
 ts() { date -u +%H:%M:%S; }
 
 mode=deploy
-case "${1:-}" in
-"") ;;
---no-build) mode=no-build ;;
---rollback) mode=rollback ;;
---build-only) mode=build-only ;;
--h | --help) awk 'NR > 1 && /^set -euo/ { exit } NR > 1' "$0"; exit 0 ;;
-*) die "unknown option $1 (see --help)" ;;
-esac
+now=0
+for arg in "$@"; do
+	case "$arg" in
+	--now) now=1 ;;
+	--no-build | --rollback | --build-only)
+		[ "$mode" = deploy ] || die "one of --no-build, --rollback and --build-only at a time"
+		mode="${arg#--}"
+		;;
+	-h | --help) awk 'NR > 1 && /^set -euo/ { exit } NR > 1' "$0"; exit 0 ;;
+	*) die "unknown option $arg (see --help)" ;;
+	esac
+done
+
+# For tests/test_drain.py: the arguments as read, and nothing else done.
+if [ "${NI_DEPLOY_ARGS_ONLY:-}" = 1 ]; then
+	echo "mode=$mode now=$now"
+	exit 0
+fi
+
+# How long the old worker may take to finish its live calls: the longest meeting
+# (MEETING_AGENT_MAX_MINUTES is at most 90) and a margin. compose.yaml's
+# stop_grace_period for the worker is the same, for a stop that isn't this script's.
+WORKER_GRACE=5700
+# --now: the grace it had before (Inngest's steps, 600 s, and the longest routes, 800 s).
+WORKER_GRACE_NOW=900
 
 [ "$(id -u)" = 0 ] || die "run it with sudo: the settings file is root's."
 # One deploy at a time, by hand or automatic. auto-deploy.sh holds this lock for its
@@ -195,8 +221,19 @@ replace() {
 # Replaces a service's containers with one on the new image, without a moment in
 # which none is serving.
 roll() {
-	local service="$1" grace="$2" old new id
+	local service="$1" grace="$2"
+	roll_start "$service"
+	roll_finish "$service" "$grace"
+}
+
+# The first half of roll: a new container beside the old ones, healthy. The old
+# ones' ids are left in rolled_old for roll_finish (empty: there were none, and the
+# service was simply started).
+rolled_old=""
+roll_start() {
+	local service="$1" old new id
 	old="$(running_ids "$service")"
+	rolled_old="$old"
 	if [ -z "$old" ]; then
 		replace "$service"
 		return
@@ -214,10 +251,18 @@ roll() {
 			die "$service: roll-out stopped. Nothing else was changed after this point."
 		fi
 	done
-	echo "$(ts) $service: new container healthy; stopping the old one (up to ${grace}s for what is in flight)"
+	echo "$(ts) $service: new container healthy"
+}
+
+# The second half: the old containers stop, each with its grace for what is in
+# flight (drain.sh: and says what it waits for).
+roll_finish() {
+	local service="$1" grace="$2" id old="$rolled_old"
+	rolled_old=""
+	[ -n "$old" ] || return 0
+	echo "$(ts) $service: stopping the old container (up to ${grace}s for what is in flight)"
 	for id in $old; do
-		docker stop -t "$grace" "$id" >/dev/null
-		docker rm "$id" >/dev/null
+		./drain.sh "$id" "$grace"
 	done
 	echo "$(ts) $service: done"
 }
@@ -253,8 +298,17 @@ rollout() {
 	quiet up -d --no-deps --wait proxy
 	agents="$(compose config --services | grep '^agent-' || true)"
 	for service in $agents; do replace "$service"; done
-	roll worker 900
+	# The worker's old container is stopped after web: it may wait for a meeting to end,
+	# and web should not wait with it.
+	roll_start worker
+	local worker_old="$rolled_old"
 	roll web 120
+	rolled_old="$worker_old"
+	if [ "$now" = 1 ]; then
+		roll_finish worker "$WORKER_GRACE_NOW"
+	else
+		roll_finish worker "$WORKER_GRACE"
+	fi
 	echo "$(ts) cron (waits for a job that is running)"
 	replace cron
 	restart_proxy_if_changed

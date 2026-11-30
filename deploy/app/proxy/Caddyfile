@@ -3,8 +3,9 @@
 #
 #   :8080  the app's one public origin. /eve/<name>/v1/* goes straight to that
 #          agent's container, so a long agent stream never passes through Next's
-#          own rewrite proxy, which gives up after 30 seconds. /api/inngest goes to
-#          the worker. Everything else goes to web.
+#          own rewrite proxy, which gives up after 30 seconds. /api/inngest and the
+#          live calls (/api/calls/live, /api/calls/meeting/status) go to the worker.
+#          Everything else goes to web.
 #   :8081  inside the stack only: what the web role's EVE_NEXT_PRODUCTION_ORIGIN
 #          points at. `next build` rewrites /eve/<name>/v1/* to
 #          /_eve_internal/eve/<name>/eve/v1/* on that origin, for any request that
@@ -93,6 +94,16 @@ http://:8080 {
 
 	@inngest path /api/inngest /api/inngest/*
 	handle @inngest {
+		import service worker
+	}
+
+	# The live calls: OpenAI's webhook for a call, whose bridge then runs in the
+	# answering container for the whole call (a phone call to the person's agent, or
+	# the meeting agent's meeting), and Twilio's word on a meeting's leg. In the worker,
+	# whose old container a roll-out lets finish its calls (../deploy.sh, drain.sh;
+	# Liam, 11-30: "go with the quick fix for meetings during deploys").
+	@calls path /api/calls/live /api/calls/meeting/status
+	handle @calls {
 		import service worker
 	}
 
