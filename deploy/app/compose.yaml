@@ -192,12 +192,17 @@ services:
         limits:
           memory: 6g
 
-  # The same server. Only /api/inngest is routed to it (proxy/Caddyfile).
+  # The same server. /api/inngest and the live calls (/api/calls/live and
+  # /api/calls/meeting/status) are routed to it (proxy/Caddyfile).
   worker:
     <<: *next
     command: [worker]
-    # Inngest steps (600 s) and the longest routes (800 s) finish before it exits.
-    stop_grace_period: 900s
+    # Inngest steps (600 s), the longest routes (800 s) and the live calls finish before
+    # it exits: a meeting the agent attends runs for up to MEETING_AGENT_MAX_MINUTES (at
+    # most 90), so 95 min (Liam, 11-30: "go with the quick fix for meetings during
+    # deploys"; deploy.sh's WORKER_GRACE is the same). It exits as soon as nothing is in
+    # flight, so a worker holding no call stops at once, as before.
+    stop_grace_period: 5700s
     deploy:
       resources:
         limits:

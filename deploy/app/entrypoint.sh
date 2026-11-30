@@ -4,7 +4,7 @@
 #
 #   web            next start on $PORT. /eve/<name>/v1/* goes to EVE_NEXT_PRODUCTION_ORIGIN
 #                  (agents run elsewhere; no agent starts in this container).
-#   worker         the same server. Route only /api/inngest to it.
+#   worker         the same server. Route /api/inngest and the live calls to it.
 #   agent <name>   one agent's built server on $PORT (what `eve start` runs; see below).
 #   cron           supercronic with cron/crontab: calls CRON_TARGET_URL/api/cron/*
 #                  (CRON_DRY_RUN=1: logs each job and calls nothing).
@@ -142,6 +142,9 @@ case "$role" in
     # `new URL(path, request.url)` would send the browser there. With this, Next takes
     # the public host the proxy passes on instead (web/patches/next+16.1.1.patch).
     export NI_REQUEST_URL_FROM_HOST=1
+    # The live calls' markers (web/src/lib/calls/in-flight.ts, read by ../drain.sh):
+    # one left by a process that died is not a call, and would hold a roll-out.
+    rm -rf /tmp/ni-live-calls
     echo "entrypoint: $role on :$PORT, agents at $built"
     remember_role "$role"
     cd "$WEB"

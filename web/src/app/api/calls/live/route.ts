@@ -11,6 +11,7 @@ import { meetingAgentOn } from '@/lib/meeting-agent/settings'
 import { claimByJoinToken, moveAttendance } from '@/lib/meeting-agent/store'
 import { meetingSessionConfig } from '@/lib/meeting-agent/session'
 import { runMeetingCall } from '@/lib/meeting-agent/bridge'
+import { trackLiveCall } from '@/lib/calls/in-flight'
 
 export const dynamic = 'force-dynamic'
 /** The bridge runs inside this request (after the answer) for the whole call. */
@@ -58,9 +59,16 @@ const DECLINE = 603
  * hours, long after the call is gone. A failure is an `[calls-live] ALERT`
  * line and Sentry. Logs ids and outcomes only, never a number or a word said.
  *
- * ⚠️ Spike: the bridge lives in this request, so a call is capped below
- * maxDuration (CALL_MAX_MS, 10 min, plus its last turn's grace); local dev
- * runs `next dev` behind a tunnel.
+ * ⚠️ Spike: the bridge lives in this request's `after()`, so a call is capped
+ * below maxDuration (CALL_MAX_MS, 10 min, plus its last turn's grace); local
+ * dev runs `next dev` behind a tunnel.
+ *
+ * Where it runs: in the worker container, not web (deploy/app/proxy/Caddyfile;
+ * Liam, 11-30: "go with the quick fix for meetings during deploys"). Next
+ * waits for `after()` work when it stops, and a roll-out gives the old worker
+ * the length of the longest meeting to finish its calls (deploy/app/deploy.sh,
+ * compose.yaml). Each bridge leaves a marker while it runs
+ * (src/lib/calls/in-flight.ts), so the roll-out can say how many it waits for.
  */
 export async function POST(request: Request) {
   const body = await request.text()
@@ -125,7 +133,7 @@ export async function POST(request: Request) {
     console.info(`[calls-live] session=${call.sessionId} outcome=accepted via=${caller.via}`)
     after(async () => {
       try {
-        await runLiveCall({ sessionId: call.sessionId, caller, apiKey, greeting: callGreeting(name) }, { supabase })
+        await trackLiveCall(call.sessionId, 'phone', () => runLiveCall({ sessionId: call.sessionId, caller, apiKey, greeting: callGreeting(name) }, { supabase }))
       } catch (err) {
         // The attach failed: hang up, or GPT-Live talks on with nobody behind it.
         const hungUp = await hangUpLiveCall(call.sessionId, { apiKey })
@@ -171,7 +179,7 @@ async function answerMeetingLeg(sessionId: string, sipHeaders: Parameters<typeof
     console.info(`[calls-live] session=${sessionId} outcome=accepted via=meeting attendance=${attendance.id}`)
     after(async () => {
       try {
-        await runMeetingCall({ sessionId, attendance, apiKey }, { supabase })
+        await trackLiveCall(sessionId, 'meeting', () => runMeetingCall({ sessionId, attendance, apiKey }, { supabase }))
       } catch (err) {
         const hungUp = await hangUpLiveCall(sessionId, { apiKey })
         const message = err instanceof Error ? err.message : String(err)
