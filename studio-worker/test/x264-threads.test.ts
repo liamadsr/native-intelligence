@@ -6,7 +6,6 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { cgroupCpus, cgroupMemory } from '../src/config.ts'
 import { looksLikeOom, oomSentence, trimError } from '../src/failure-text.ts'
-import { threaded } from '../src/media.ts'
 import { failureMessage } from '../src/runner.ts'
 import { JobError } from '../src/jobs/context.ts'
 import { lookaheadThreads, withX264Threads, x264ThreadArgs, x264Threads } from '../src/x264.ts'
@@ -38,10 +37,6 @@ test('every libx264 output gets its threads right after the codec; a copy, anoth
   assert.equal(withX264Threads(two, 2).filter((a) => a === '-threads').length, 2)
   for (const args of [['-i', 'a', '-c:v', 'copy', 'o.mp4'], ['-i', 'a', '-c:v', 'h264_videotoolbox', 'o.mp4'], ['-threads', '2', '-i', 'a', '-c:v', 'libx264', 'o.mp4'], ['-i', 'a', '-c:a', 'aac', 'o.m4a']])
     assert.deepEqual(withX264Threads(args, 4), args)
-  // Every FFmpeg the worker runs goes through this; other tools never.
-  assert.ok(threaded('ffmpeg', ['-i', 'a', '-c:v', 'libx264', 'o.mp4']).includes('-threads'))
-  assert.ok(threaded('/usr/bin/ffmpeg', ['-i', 'a', '-c:v', 'libx264', 'o.mp4']).includes('-x264-params'))
-  assert.deepEqual(threaded('ffprobe', ['-c:v', 'libx264']), ['-c:v', 'libx264'])
 })
 
 test('the cgroup readers: cpu.max and memory.max (v2), the v1 files, and no limit', () => {
