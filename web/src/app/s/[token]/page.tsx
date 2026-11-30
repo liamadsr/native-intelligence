@@ -6,10 +6,12 @@ import type { ProposedChange } from '@/lib/proposed-changes/types'
 import { SharedViewClient, type ShareIdentity } from './shared-view-client'
 import type { Metadata } from 'next'
 import { appUrl } from '@/lib/app-url'
+import { sharedVideoView } from '@/lib/studio/server/share-video'
+import { SharedVideoClient } from './shared-video-client'
 
 // Shared capture/document links are per-recipient and must never be indexed.
 export const metadata: Metadata = {
-  title: 'Shared capture',
+  title: 'Shared on Native Intelligence',
   robots: { index: false, follow: false },
 }
 
@@ -234,6 +236,14 @@ export default async function SharedViewPage({ params }: PageProps) {
         token={token}
       />
     )
+  }
+
+  // A Studio video (migration 728; docs/plans/studio-share-link.md): the
+  // player, or "Preparing" until its render is ready.
+  if (share.shareable_type === 'studio_video') {
+    const video = await sharedVideoView(service, share, token)
+    if (!video) return <SharedViewError status={404} />
+    return <SharedVideoClient token={token} video={video} signedIn={identity.mode === 'authenticated'} />
   }
 
   return <SharedViewError status={404} />

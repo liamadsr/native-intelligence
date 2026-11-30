@@ -11,6 +11,7 @@ import { studioWorkspaceId } from '../studio-env';
 import { exportFileName, saveExport, saveWay, type SaveResult, type SaveWay } from './save-export';
 import { studioLocalExport, studioRefusal, type StudioExportDestination } from '@/lib/tauri-bridge';
 import { LocalDone, LocalRunning, LocalWhere, RevealButton, SavingHere, forgetLocalCapability, platformOf, useLocalCapability, useRunner } from './ExportLocal';
+import { studioCan } from '../studio-env';
 import { LOCAL_WORDS, asSavedAgain, canSaveAgain, destinationOf, isMissingCommand, localView, markSavedAgain, rememberDestination, savesParts, sizeWords, type LocalCapability, type LocalView, type RunnerState } from './local-export';
 
 /*
@@ -45,7 +46,7 @@ export type ExportChoice = { where: 'computer'; destination: StudioExportDestina
 /** What the dialog knows of exporting on this computer (./ExportLocal.tsx), handed to its views. */
 type Local = {
   capability: LocalCapability | null;
-  /** Export on our server this time (the person chose it over a first-time download). */
+  /** Export on our server this time (the person chose it over this computer, or over a first-time download). */
   serverOnly: boolean;
   destination: StudioExportDestination | null;
   choose: () => Promise<StudioExportDestination | null>;
@@ -55,6 +56,10 @@ type Local = {
   downloading: boolean;
   received: { bytes: number; total: number } | null;
   useServer: () => void;
+  /** Whether a person's export may run on our server at all (bootstrap's `serverExport`: STUDIO_SERVER_EXPORT). */
+  server: boolean;
+  /** Back to this computer after choosing the server. */
+  useComputer: () => void;
   error: string | null;
   platform: 'macos' | 'windows' | 'other';
 };
@@ -147,7 +152,8 @@ export function ExportDialog(props: Props) {
   }, [props.project.id, job?.id, job?.status, reads]);
   // Exporting on this computer: what it can do, where the file goes, the first-time download.
   const [capabilityAgain, setCapabilityAgain] = useState(0);
-  const capability = useLocalCapability(props.project, capabilityAgain);
+  const server = studioCan('serverExport');
+  const capability = useLocalCapability(props.project, capabilityAgain, server);
   const [destination, setDestination] = useState<StudioExportDestination | null>(null), [serverOnly, setServerOnly] = useState(false);
   // An export on this computer: what its app has said, which decides whether it is saved (./local-export.ts localView).
   const here = job?.where === 'computer' ? job : null, { runner, openedAt, now } = useRunner(here?.id ?? null);
@@ -158,8 +164,9 @@ export function ExportDialog(props: Props) {
   const made = localNow?.kind === 'done' || localNow?.kind === 'save-failed' || localNow?.kind === 'saving' || localNow?.kind === 'lost' ? localNow : null;
   const [downloading, setDownloading] = useState(false), [received, setReceived] = useState<{ bytes: number; total: number } | null>(null), [localError, setLocalError] = useState<string | null>(null);
   const local: Local = {
-    capability, serverOnly, destination, downloading, received, error: localError, platform: platformOf(capability),
+    capability, serverOnly: serverOnly && server, server, destination, downloading, received, error: localError, platform: platformOf(capability),
     useServer: () => setServerOnly(true),
+    useComputer: () => setServerOnly(false),
     choose: async () => {
       setLocalError(null);
       try { const picked = await studioLocalExport.pickDestination(exportFileName('', props.project.title || 'video')); if (picked) setDestination(picked); return picked ?? destination; }
@@ -312,7 +319,7 @@ function Setup(props: Props & { ended: EditorJob | null; list: React.ReactNode; 
   return <div className="xd-setup">
     {props.filing ? <FilingNotice filing={props.filing} retry={props.retryFiling} /> : null}
     {props.ended ? <div className="xd-banner xd-banner-warn" role="alert"><Icon name="warning" /><div><strong>{props.ended.status === 'cancelled' ? 'The export was cancelled' : props.ended.where === 'computer' ? 'The export did not finish on this computer' : 'The export did not finish'}</strong><span>{props.ended.status === 'cancelled' ? 'Nothing new was made. Your finished exports are still here.' : props.ended.error ?? 'Something went wrong while rendering. Try again.'}</span>
-      {props.ended.status === 'failed' && props.ended.where === 'computer' ? <div className="xd-banner-actions"><Button size="sm" className="st-app-button" disabled={props.busy} onClick={() => props.start()}>Export on our server instead</Button></div> : null}</div></div> : null}
+      {props.ended.status === 'failed' && props.ended.where === 'computer' && local.server ? <div className="xd-banner-actions"><Button size="sm" className="st-app-button" disabled={props.busy} onClick={() => props.start()}>Export on our server instead</Button></div> : null}</div></div> : null}
     {props.otherExport ? <p className="xd-other" role="status"><Icon name="export" size={14} /><span>{props.otherExport.title ? `“${props.otherExport.title}”` : 'Another video'} is exporting ({Math.round(Math.max(0, Math.min(1, props.otherExport.progress)) * 100)}%). You can export this one too.</span></p> : null}
     {props.list}
     <div className="xd-product" aria-label="What the export makes">
@@ -335,12 +342,12 @@ function Setup(props: Props & { ended: EditorJob | null; list: React.ReactNode; 
 
     <OtherFormats {...props} />
 
-    <LocalWhere capability={local.serverOnly ? null : local.capability} destination={local.destination} choose={() => void local.choose()} downloading={local.downloading} received={local.received} useServer={local.useServer} />
+    <LocalWhere capability={local.capability} serverOnly={local.serverOnly} useComputer={local.useComputer} destination={local.destination} choose={() => void local.choose()} downloading={local.downloading} received={local.received} useServer={local.server ? local.useServer : undefined} />
     {local.error ? <p className="xd-error" role="alert"><Icon name="warning" size={14} /><span>{local.error}</span></p> : null}
-    {here ? null : <p className="xd-where"><Icon name="saveTo" size={16} /><span>{whereItGoes()}</span></p>}
+    {here || !local.server ? null : <p className="xd-where"><Icon name="saveTo" size={16} /><span>{whereItGoes()}</span></p>}
     <div className="xd-foot">
       <Button variant="ghost" className="st-app-button" onClick={props.close}>Cancel</Button>
-      <Button className="st-app-button" data-autofocus="" disabled={props.busy || local.downloading || !!props.filing} title={props.filing ? 'Export is ready when the recording has finished uploading' : undefined} onClick={() => void exportNow()}><Icon name="export" />{exportLabel}</Button>
+      <Button className="st-app-button" data-autofocus="" disabled={props.busy || local.downloading || !!props.filing || (!here && !local.server)} title={props.filing ? 'Export is ready when the recording has finished uploading' : undefined} onClick={() => void exportNow()}><Icon name="export" />{exportLabel}</Button>
     </div>
   </div>;
 }
@@ -416,8 +423,10 @@ function RunningHere(props: Props & { job: EditorJob; local: Local; view: LocalV
     stopping, working, error, close: props.close,
     cancel: () => { setStopping(true); setError(null); void props.cancel().then(asked => { if (!asked) { setStopping(false); setError('The export could not be stopped. It is still running. Try again.'); } }); },
     continueHere: () => void act(() => props.continueHere?.(job.id, exportFileName('', props.project.title || 'video'))),
-    finishOnServer: () => void act(() => props.moveToServer?.(job.id)),
-    exportOnServer: () => { if (stillOpen(job)) void act(() => props.moveToServer?.(job.id)); else props.start(); },
+    ...(props.local.server ? {
+      finishOnServer: () => void act(() => props.moveToServer?.(job.id)),
+      exportOnServer: () => { if (stillOpen(job)) void act(() => props.moveToServer?.(job.id)); else props.start(); },
+    } : {}),
   }} />;
 }
 /** A job the server still reads as running (queued included): "on our server instead" moves it (and follows the new one). */
@@ -486,7 +495,7 @@ function SaveFailedHere(props: Props & { job: EditorJob; view: Extract<LocalView
     void (props.moveToServer?.(job.id) ?? Promise.resolve(null)).then(why => { setWorking(false); if (why) setError(why); });
   };
   if (support === false) return <LocalRunning view={{ kind: 'failed', message: view.message }} job={job} platform={props.local.platform} actions={{
-    stopping: false, working, error, close: props.close, cancel: () => undefined, continueHere: () => undefined, finishOnServer: () => undefined, exportOnServer: serverInstead,
+    stopping: false, working, error, close: props.close, cancel: () => undefined, continueHere: () => undefined, ...(props.local.server ? { exportOnServer: serverInstead } : {}),
   }} />;
   return <div className="xd-done">
     <div className="xd-banner xd-banner-warn" role="alert"><Icon name="warning" /><div><strong>The video was made, but it could not be saved there</strong><span>{gone ?? view.message}</span></div></div>
@@ -494,8 +503,8 @@ function SaveFailedHere(props: Props & { job: EditorJob; view: Extract<LocalView
     {error ? <p className="xd-error" role="alert"><Icon name="warning" size={14} /><span>{error}</span></p> : null}
     {props.list}
     <div className="xd-foot xd-foot-split">
-      {gone ? <><Button variant="ghost" className="st-app-button" onClick={props.close}>Close</Button><Button className="st-app-button" data-autofocus="" disabled={working} onClick={serverInstead}>Export on our server instead</Button></>
-        : <><Button variant="ghost" className="st-app-button" disabled={working} onClick={serverInstead}>Export on our server instead</Button>
+      {gone ? <><Button variant={props.local.server ? 'ghost' : 'secondary'} className="st-app-button" onClick={props.close}>Close</Button>{props.local.server ? <Button className="st-app-button" data-autofocus="" disabled={working} onClick={serverInstead}>Export on our server instead</Button> : null}</>
+        : <>{props.local.server ? <Button variant="ghost" className="st-app-button" disabled={working} onClick={serverInstead}>Export on our server instead</Button> : null}
           <Button className="st-app-button" data-autofocus="" disabled={working || support === null} onClick={() => void saveAgain()}><Icon name="saveTo" />{working ? 'Saving…' : 'Save it again…'}</Button></>}
     </div>
   </div>;

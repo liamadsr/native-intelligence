@@ -1,6 +1,9 @@
 # The desktop app's own FFmpeg and ffprobe (an LGPL build: studio-worker/scripts/ffmpeg/README.md), built for macOS
-# arm64 and Windows x64. Run by hand only; it publishes nothing: each job prints the SHA-256 of what it made and keeps
-# it as this run's artifact, for a person to check and release.
+# arm64 and Windows x64, checked, and packaged exactly as desktop/src-tauri/src/studio_local/components.json's
+# `ffmpeg` targets expect. Run by hand only (Actions › Studio FFmpeg (desktop) › Run workflow). It publishes nothing:
+# each job keeps its zip as this run's artifact and prints its SHA-256 and size. Hosting it (R2, beside the desktop
+# releases) and pinning it (desktop/scripts/pin-studio-ffmpeg.mjs) are the owner's steps: desktop/README.md,
+# "Studio exports on this computer".
 name: Studio FFmpeg (desktop)
 
 on:
@@ -9,8 +12,13 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: studio-ffmpeg
+  cancel-in-progress: false
+
 jobs:
-  macos-arm64:
+  darwin-arm64:
+    name: macOS arm64
     runs-on: macos-14
     timeout-minutes: 60
     steps:
@@ -18,42 +26,70 @@ jobs:
         with:
           persist-credentials: false
       - name: Build
-        run: studio-worker/scripts/ffmpeg/build.sh "$RUNNER_TEMP/studio-ffmpeg-macos-arm64"
-      - name: Package and hash
+        run: studio-worker/scripts/ffmpeg/build.sh "$RUNNER_TEMP/build"
+      - name: Check and package
+        run: studio-worker/scripts/ffmpeg/package.sh "$RUNNER_TEMP/build" darwin-arm64 "$RUNNER_TEMP/dist"
+      - name: What to host and pin
         run: |
-          cd "$RUNNER_TEMP"
-          rm -rf studio-ffmpeg-macos-arm64/.build
-          tar -czf studio-ffmpeg-7.1.5-macos-arm64.tar.gz -C studio-ffmpeg-macos-arm64 .
-          cat studio-ffmpeg-macos-arm64/SHA256SUMS
-          shasum -a 256 studio-ffmpeg-7.1.5-macos-arm64.tar.gz
+          {
+            echo "### studio-ffmpeg-darwin-arm64.zip"
+            echo
+            echo "Version to pin: \`7.1.5-r${GITHUB_RUN_NUMBER}\` (R2 key \`studio-ffmpeg/7.1.5-r${GITHUB_RUN_NUMBER}/studio-ffmpeg-darwin-arm64.zip\`)"
+            echo
+            echo '```'
+            cat "$RUNNER_TEMP/dist/studio-ffmpeg-darwin-arm64.txt"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: studio-ffmpeg-7.1.5-macos-arm64
-          path: ${{ runner.temp }}/studio-ffmpeg-7.1.5-macos-arm64.tar.gz
+          name: studio-ffmpeg-darwin-arm64
+          path: |
+            ${{ runner.temp }}/dist/studio-ffmpeg-darwin-arm64.zip
+            ${{ runner.temp }}/dist/studio-ffmpeg-darwin-arm64.txt
           if-no-files-found: error
+          compression-level: 0
 
-  windows-x64:
+  win32-x64:
+    name: Windows x64
     runs-on: windows-2022
     timeout-minutes: 90
     env:
       MSYSTEM: MINGW64
       CHERE_INVOKING: '1'
     steps:
+      # No .gitattributes: without this the checkout has CRLF line ends, and MSYS2's bash refuses the scripts.
+      - name: Keep LF line ends
+        run: git config --global core.autocrlf false
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-      # The runner's own MSYS2 (C:\msys64), no third-party action: the MinGW-w64 toolchain, NASM and a static zlib.
+      # The runner's own MSYS2 (C:\msys64), no third-party action: the MinGW-w64 toolchain, NASM, a static zlib, zip.
       - name: Toolchain
         shell: cmd
-        run: C:\msys64\usr\bin\bash.exe -lc "pacman -S --noconfirm --needed make diffutils tar xz mingw-w64-x86_64-gcc mingw-w64-x86_64-nasm mingw-w64-x86_64-pkgconf mingw-w64-x86_64-zlib"
+        run: C:\msys64\usr\bin\bash.exe -lc "pacman -Sy --noconfirm --needed make diffutils tar xz zip mingw-w64-x86_64-gcc mingw-w64-x86_64-binutils mingw-w64-x86_64-nasm mingw-w64-x86_64-pkgconf mingw-w64-x86_64-zlib"
       - name: Build
         shell: cmd
-        run: C:\msys64\usr\bin\bash.exe -lc "studio-worker/scripts/ffmpeg/build.sh \"$(cygpath -u '%RUNNER_TEMP%')/studio-ffmpeg-windows-x64\""
-      - name: Package and hash
+        run: C:\msys64\usr\bin\bash.exe -lc "studio-worker/scripts/ffmpeg/build.sh \"$(cygpath -u '%RUNNER_TEMP%')/build\""
+      - name: Check and package
         shell: cmd
-        run: C:\msys64\usr\bin\bash.exe -lc "cd \"$(cygpath -u '%RUNNER_TEMP%')\" && rm -rf studio-ffmpeg-windows-x64/.build && cd studio-ffmpeg-windows-x64 && zip -qr ../studio-ffmpeg-7.1.5-windows-x64.zip . 2>/dev/null || (cd .. && tar -a -cf studio-ffmpeg-7.1.5-windows-x64.zip -C studio-ffmpeg-windows-x64 .); cd \"$(cygpath -u '%RUNNER_TEMP%')\" && cat studio-ffmpeg-windows-x64/SHA256SUMS && sha256sum studio-ffmpeg-7.1.5-windows-x64.zip"
+        run: C:\msys64\usr\bin\bash.exe -lc "studio-worker/scripts/ffmpeg/package.sh \"$(cygpath -u '%RUNNER_TEMP%')/build\" win32-x64 \"$(cygpath -u '%RUNNER_TEMP%')/dist\""
+      - name: What to host and pin
+        shell: bash
+        run: |
+          {
+            echo "### studio-ffmpeg-win32-x64.zip"
+            echo
+            echo "Version to pin: \`7.1.5-r${GITHUB_RUN_NUMBER}\` (R2 key \`studio-ffmpeg/7.1.5-r${GITHUB_RUN_NUMBER}/studio-ffmpeg-win32-x64.zip\`)"
+            echo
+            echo '```'
+            cat "$(cygpath -u "$RUNNER_TEMP")/dist/studio-ffmpeg-win32-x64.txt"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: studio-ffmpeg-7.1.5-windows-x64
-          path: ${{ runner.temp }}/studio-ffmpeg-7.1.5-windows-x64.zip
+          name: studio-ffmpeg-win32-x64
+          path: |
+            ${{ runner.temp }}/dist/studio-ffmpeg-win32-x64.zip
+            ${{ runner.temp }}/dist/studio-ffmpeg-win32-x64.txt
           if-no-files-found: error
+          compression-level: 0

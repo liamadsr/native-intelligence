@@ -16,7 +16,8 @@ export interface ShareTargetRow {
  * catches a row that got past it anyway (one written before 447, or by the
  * service role):
  *   - the item exists and is in the share's workspace;
- *   - a private item opens only from its own creator's share.
+ *   - a private item opens only from its own creator's share;
+ *   - a Studio video (migration 728) opens while it is not in the trash.
  */
 export async function shareTargetAllowed(service: ServiceClient, share: ShareTargetRow): Promise<boolean> {
   if (share.shareable_type === 'document') {
@@ -45,6 +46,17 @@ export async function shareTargetAllowed(service: ServiceClient, share: ShareTar
       .eq('workspace_id', share.workspace_id)
       .maybeSingle()
     return !!creator?.user_id && creator.user_id === capture.user_id
+  }
+
+  if (share.shareable_type === 'studio_video') {
+    // Migration 728's rule: the video is in the share's workspace and not in
+    // the trash (a Studio video is every member's: there is no private one).
+    const { data: video } = await service
+      .from('studio_video')
+      .select('workspace_id, archived_at')
+      .eq('id', share.shareable_id)
+      .maybeSingle()
+    return !!video && video.workspace_id === share.workspace_id && !video.archived_at
   }
 
   return false

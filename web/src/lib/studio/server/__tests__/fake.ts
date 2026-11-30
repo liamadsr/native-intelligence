@@ -133,6 +133,7 @@ export function fakeDb(tables: Record<string, Row[]> = {}, options: { queueFunct
       neq: (k: string, v: unknown) => (filters.push((r) => read(r, k) !== v), chain),
       lt: (k: string, v: string) => (filters.push((r) => String(read(r, k) ?? '') < v), chain),
       gte: (k: string, v: string) => (filters.push((r) => String(read(r, k) ?? '') >= v), chain),
+      gt: (k: string, v: string) => (filters.push((r) => String(read(r, k) ?? '') > v), chain),
       like: (k: string, pattern: string) => (filters.push((r) => new RegExp(`^${pattern.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/%/g, '.*')}$`).test(String(read(r, k) ?? ''))), chain),
       not: (k: string, operator: string, v: unknown) => (
         filters.push((r) =>

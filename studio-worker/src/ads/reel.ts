@@ -22,7 +22,11 @@ import type { Browser } from 'playwright-core'
 import type { ReelBand, ReelBeat, ReelEnd, ReelSpec, ReelSplit } from '../../../web/src/lib/studio/server/ads-contract.ts'
 import { needSpace } from '../disk.ts'
 import { REEL_MAX_SECONDS, reelSeconds } from '../engine.ts'
-import { run } from '../media.ts'
+import { run as runTool } from '../media.ts'
+import { withX264Threads, workerThreads } from '../x264.ts'
+
+/** FFmpeg with x264's threads from the container's quota and memory, not the machine's cores (x264.ts). */
+const run: typeof runTool = (file, args, opts) => runTool(file, file === 'ffmpeg' ? withX264Threads(args, workerThreads()) : args, opts)
 import { fencedPage, pageUrl } from './fence.ts'
 import { html } from './escape.ts'
 import type { AdsKit } from './kit.ts'

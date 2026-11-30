@@ -16,6 +16,7 @@ import { COLLECTIONS, listRecords } from './records'
 import { getVideoRow, validateVideo } from './videos'
 import { checkOpenLocalExports, localToken } from './local-jobs'
 import { STUDIO_RENDER_VERSION } from '../engine/render-version'
+import { SERVER_EXPORT_OFF, serverExportOn } from './server-export'
 
 /** The largest upload: 2 GB (a long screen recording). */
 export const MAX_UPLOAD_BYTES = 2 * 1024 ** 3
@@ -132,32 +133,67 @@ export function playsCodeScenes(project: EditorProject): boolean {
 export const RENDER_VERSION_REFUSAL = "This computer's Studio app is a different version from the Studio, so it can't export this video. It's exported on our server instead."
 /** What a computer is told for a video with code scenes. */
 export const CODE_SCENES_REFUSAL = 'This video has code scenes, which only our server runs. It’s exported on our server instead.'
+/** The same two with exports on our server switched off (server-export.ts): nothing is exported instead. */
+export const RENDER_VERSION_REFUSAL_LOCAL = "This computer's Native Intelligence app is a different version from the Studio. Update the app to export this video."
+export const CODE_SCENES_REFUSAL_LOCAL = 'This video has code scenes, which only our server could make, and exports on our server are switched off. Take the code scenes out to export it.'
+/** The agent's export with exports on our server off and no app open on the person's computer. */
+export const NEEDS_APP_REFUSAL = 'Exporting needs the Native Intelligence app open on your computer, signed in. Open it there, then ask again.'
 
 /**
  * Queue an export to run on the person's own computer, in the desktop app (job-contract.ts `local-export`): from the
  * editor only (the agent's exports stay on the server). Refused (409) when the computer's engine is not this Studio's
  * (`renderVersion`, engine/render-version.ts) or the video plays code scenes; the editor then exports on the server.
  */
-export async function queueLocalExport(ctx: StudioContext, project: unknown, renderVersion: unknown): Promise<JobRow> {
-  if (renderVersion !== STUDIO_RENDER_VERSION) throw new StudioError(RENDER_VERSION_REFUSAL, 409, 'RENDER_VERSION')
+export async function queueLocalExport(ctx: StudioContext, project: unknown, renderVersion: unknown, source: 'editor' | 'agent' = 'editor'): Promise<JobRow> {
+  const local = !serverExportOn()
+  if (renderVersion !== STUDIO_RENDER_VERSION) throw new StudioError(local ? RENDER_VERSION_REFUSAL_LOCAL : RENDER_VERSION_REFUSAL, 409, 'RENDER_VERSION')
   const checked: EditorProject = await validateVideo(ctx, project)
-  if (playsCodeScenes(checked)) throw new StudioError(CODE_SCENES_REFUSAL, 409, 'CODE_SCENES')
+  if (playsCodeScenes(checked)) throw new StudioError(local ? CODE_SCENES_REFUSAL_LOCAL : CODE_SCENES_REFUSAL, 409, 'CODE_SCENES')
   await checkOpenLocalExports(ctx)
   const saved = (await getVideoRow(ctx, checked.id)) ? checked.id : null
   const fonts = await exportFonts(ctx, checked).catch(() => [])
-  return queueJob(ctx, 'local-export', { project: checked, title: checked.title, source: 'editor', renderVersion: STUDIO_RENDER_VERSION, ...(checked.master ? { master: checked.master } : {}), ...(fonts.length ? { fonts } : {}) }, saved)
+  // `source` 'agent' is the agent's export with exports on our server off (agentExport): job-contract.ts types it 'editor'
+  // only and is left as it is, since it is one of the files the render version hashes (a type is not a render change).
+  return queueJob(ctx, 'local-export', { project: checked, title: checked.title, source: source as 'editor', renderVersion: STUDIO_RENDER_VERSION, ...(checked.master ? { master: checked.master } : {}), ...(fonts.length ? { fonts } : {}) }, saved)
+}
+
+/** How recently a computer's app must have been seen to count as open: local-agent/store.ts ONLINE_WINDOW_MS (a test holds them equal). */
+export const APP_ONLINE_MS = 120_000
+
+/** Whether the person has the desktop app open and signed in on a computer now (its relay seen within two minutes). */
+export async function personAppOnline(ctx: StudioContext, now = Date.now()): Promise<boolean> {
+  if (!ctx.userId) return false
+  const { data, error } = await ctx.supabase.from('user_device').select('last_seen_at').eq('user_id', ctx.userId).is('removed_at', null).order('last_seen_at', { ascending: false }).limit(5)
+  if (error) throw new StudioError('Could not tell whether your computer is online. Try again.', 503)
+  return ((data ?? []) as { last_seen_at: string | null }[]).some((row) => {
+    const seen = row.last_seen_at ? Date.parse(row.last_seen_at) : NaN
+    return Number.isFinite(seen) && now - seen <= APP_ONLINE_MS
+  })
+}
+
+/**
+ * The agent's export (export_studio_video). With exports on our server on: rendered there, as before. Off
+ * (server-export.ts): queued for the person's own computer, a `local-export` with source `agent`, when the desktop
+ * app is open there; its main window offers it ("Save on this computer", ui/agent-exports.ts), and one not taken
+ * within 15 minutes ends failed (jobs.ts endUntakenLocalExports). With no app open: NEEDS_APP, nothing queued.
+ */
+export async function agentExport(ctx: StudioContext, project: unknown): Promise<{ row: JobRow; where: 'server' | 'computer' }> {
+  if (serverExportOn()) return { row: await queueExport(ctx, project, 'agent'), where: 'server' }
+  if (!(await personAppOnline(ctx))) throw new StudioError(NEEDS_APP_REFUSAL, 409, 'NEEDS_APP')
+  return { row: await queueLocalExport(ctx, project, STUDIO_RENDER_VERSION, 'agent'), where: 'computer' }
 }
 
 /**
  * Render an edit to MP4 from the editor (delivery.ts tells the person only if they left before it finished). `where`
  * 'computer' queues it for the desktop app on the person's own computer and answers the token the editor hands it;
- * anything else, on the server.
+ * anything else, on the server, unless exports on our server are off (server-export.ts: SERVER_EXPORT_OFF).
  */
 export async function startExport(ctx: StudioContext, project: unknown, options: { where?: unknown; renderVersion?: unknown } = {}): Promise<{ job: EditorJob; local?: { token: string; expiresAt: string } }> {
   if (options.where === 'computer') {
     const row = await queueLocalExport(ctx, project, options.renderVersion)
     return { job: toEditorJob(row), local: await localToken(ctx, row.id) }
   }
+  if (!serverExportOn()) throw new StudioError(SERVER_EXPORT_OFF, 409, 'SERVER_EXPORT_OFF')
   return { job: toEditorJob(await queueExport(ctx, project, 'editor')) }
 }
 

@@ -150,7 +150,13 @@ seconds with Remotion's Rspack bundler). The bundle's public folder holds a link
 asset cache as `assets/`, so `staticFile('assets/<sha256>.<ext>')` in the composition reads
 the cached file itself. Renders use `STUDIO_RENDER_CONCURRENCY` Chrome tabs; unset, one fewer than
 the CPUs the worker may use (a container's CPU quota counts, not the machine's cores), at least 1 and at most 4:
-every tab past the first adds work to each frame, so more than 4 makes a render slower. On Linux Chrome composites
+every tab past the first adds work to each frame, so more than 4 makes a render slower. The motion ads' and the reels' x264 encodes
+(`src/ads/motion.ts`, `src/ads/reel.ts`) get `-threads` from the same quota and the memory limit (one per CPU,
+2 to 8, at most one per GB; `src/x264.ts`): left to itself x264 counts the machine's cores, and on 2026-11-30 its 18
+threads beside Chrome's tabs had a 3472×2266 export killed for memory. The export's own encodes (Remotion's, the fast
+export's) are not changed: their files are in the render version (`web/src/lib/studio/engine/render-version.ts`), and
+exports are moving to the person's computer. A job killed that way (SIGKILL, exit 137) fails
+with "The server ran out of memory …" and the end of what FFmpeg said, never its banner (`src/failure-text.ts`). On Linux Chrome composites
 in software (`gl: 'swiftshader'`, which leaves Chrome without a GPU process), about a quarter of the CPU the
 emulated GPU (`swangle`) took; a video with code scenes still gets `swangle`, so a scene drawing with WebGL works
 (`src/render.ts`, `glFor`); should software compositing ever fail before a render's first frame, that render is made again with `swangle` and the worker keeps `swangle` until it restarts (`withGlFallback`). Measured on Linux in the image at 4 CPUs: the made-up 20 s 2504×1438 60 fps export rendered in 124 s, against 694 s with the old settings. Exports are encoded BT.709 (what Chrome decodes a recording as, so the export's colours

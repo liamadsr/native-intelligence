@@ -12,7 +12,9 @@
 //   uploads/*           older than 24 h, or whose job (import, slides, sound-import) ended without using it (one an
 //                       open job names is kept, whatever its kind)
 //   stills/*            older than 7 days: the frames the agent looked at
-//   exports/*           older than 30 days: the job row still says it was exported; its link answers 404 with why
+//   exports/*           older than 30 days: the job row still says it was exported; its link answers 404 with why.
+//                       Not one an active share link plays (share-render.ts): it lives as long as the link
+//                       (Liam, 11-30: share a recording "like a link"), then follows this rule
 //   upload links' leftovers  once an export made on a computer, or an upload's job, ended and its links have run out
 //                       (3 h): parts under its keys that no committed file accounts for (a refused commit's, parts
 //                       stored again after their file was removed, parts past the file's count), and a committed
@@ -34,6 +36,7 @@ import { LINK_SAFE_MS } from './live-takes'
 import { removeAll } from './storage'
 import { must, type StudioContext } from './context'
 import { sweepLiveTakes } from './live-takes'
+import { keptByShare, keptShareRenderKeys } from './share-render'
 import type { StudioStorage } from './storage'
 
 /** How many objects (files, pending writes, job rows) one run handles at most. */
@@ -176,15 +179,24 @@ export async function sweepStudio(supabase: SupabaseClient, options: { now?: Dat
     }
   }
 
-  // 3–4. Old frames and old exports.
+  // 3–4. Old frames and old exports. An export an active share link plays is kept (share-render.ts); when they
+  // can't be read, no export is removed this run.
+  const sharedKeys = await keptShareRenderKeys(supabase, now).catch((error) => {
+    console.error("[studio-sweep] couldn't read the shared renders; exports skipped:", error instanceof Error ? error.message : error)
+    return null
+  })
   for (const [prefix, age, field] of [['stills/', KEEP.stills, 'stills'], ['exports/', KEEP.exports, 'exports']] as const) {
     if (left <= 0) break
+    if (field === 'exports' && !sharedKeys) continue
     const rows = must(
-      await supabase.from('studio_blob').select('workspace_id, key').like('key', `${prefix}%`).lt('created_at', before(age)).order('created_at').limit(left),
+      await supabase.from('studio_blob').select('workspace_id, key').like('key', `${prefix}%`).lt('created_at', before(age)).order('created_at')
+        // Kept ones are listed again every run: asked for on top, so they never crowd out the rest.
+        .limit(field === 'exports' ? left + (sharedKeys?.size ?? 0) : left),
       `list old ${field}`,
     ) as BlobRef[] | null
     for (const ref of rows ?? []) {
       if (left <= 0) break
+      if (field === 'exports' && sharedKeys && keptByShare(sharedKeys, ref.workspace_id, ref.key)) continue
       if (await remove(ref)) counts[field]++
     }
   }

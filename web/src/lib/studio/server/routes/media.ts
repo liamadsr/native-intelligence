@@ -4,7 +4,7 @@
 // one-call import answered; otherwise, or when the job is still running, it answers {job} to poll.
 import { attachTranscript, importTimedTranscript, listAssets } from '../assets'
 import { exportParts, videoExports } from '../jobs'
-import { localToken, moveToServer } from '../local-jobs'
+import { localToken, moveToServer, waitingAgentExports } from '../local-jobs'
 import { importPresenter, importSlides, importUpload, jobStatus, listSlideDecks, startExport, startUpload, stopJob } from '../media'
 import { route, type StudioRoute } from '../router'
 
@@ -33,6 +33,8 @@ export const mediaRoutes: StudioRoute[] = [
   // A token for the person's own export on their computer (the desktop app takes it with it), and "Finish on the server".
   route('POST', 'jobs/:id/local-token', async ({ ctx, params }) => localToken(ctx, params.id!)),
   route('POST', 'jobs/:id/to-server', async ({ ctx, params }) => moveToServer(ctx, params.id!)),
+  // The agent's exports waiting for this person's computer (exports on our server off): the desktop app offers them.
+  route('GET', 'local-exports/waiting', async ({ ctx }) => waitingAgentExports(ctx)),
   route('GET', 'jobs/:id', async ({ ctx, params }) => jobStatus(ctx, params.id!)),
   route('POST', 'jobs/:id/cancel', async ({ ctx, params }) => stopJob(ctx, params.id!)),
   // A video's finished exports still kept, newest first (the Export dialog's list).

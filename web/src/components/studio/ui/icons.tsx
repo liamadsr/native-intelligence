@@ -11,7 +11,7 @@ import {
   AppWindow, ArrowLeft, CircleCheck, FolderDown, MonitorUp, TriangleAlert, ArrowLeftRight, ArrowRight, ChartGantt, ChartSpline, Check, ChevronDown, ChevronRight, CircleSmall,
   Component, Download, Eraser, Eye, File, FileText, Film, Folder, Frame, GalleryHorizontalEnd, Grid2x2Plus, Hand, History,
   House, Image, Keyboard, Layers, LayoutGrid, LayoutPanelLeft, Lock, Magnet, Mic, MousePointer2, Music, MoreHorizontal, PanelLeft, PanelRight,
-  Pause, Pencil, Play, Plus, RefreshCw, Redo2, RotateCcw, Save, ScanEye, Scissors, ScrollText, Search, Settings2, Slash, Slice,
+  Pause, Pencil, Play, Plus, RefreshCw, Redo2, RotateCcw, Save, ScanEye, Scissors, ScrollText, Search, Settings2, Share2, Slash, Slice,
   Sparkles, Spline, StepBack, StepForward, Trash2, Type, Undo2, Users, Video, Volume2, WandSparkles, Webcam, X, ZoomIn,
   type LucideIcon,
 } from 'lucide-react';
@@ -20,7 +20,7 @@ const ICONS = {
   // The app's chrome.
   plus: Plus, close: X, check: Check, more: MoreHorizontal, chevron: ChevronDown, chevronRight: ChevronRight,
   undo: Undo2, redo: Redo2, save: Save, trash: Trash2, refresh: RefreshCw, replay: RotateCcw, settings: Settings2,
-  history: History, search: Search, lock: Lock, download: Download, export: Download,
+  history: History, search: Search, lock: Lock, download: Download, export: Download, shareLink: Share2,
   arrowLeft: ArrowLeft, arrowRight: ArrowRight, swap: ArrowLeftRight,
   // Where you are: the Studio's pages (its pages rail, AppRail.tsx).
   home: House, stack: Layers, grid: LayoutGrid, storyboard: GalleryHorizontalEnd, people: Users, timeline: ChartGantt,

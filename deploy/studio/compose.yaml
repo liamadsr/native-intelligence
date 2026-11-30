@@ -99,6 +99,8 @@ services:
           # can use; more only helps two jobs at once. Capped so that it cannot take the
           # database's or the app's share of the machine. The worker reads this quota and
           # opens one tab fewer than it.
+          # x264's threads come from it too (and the memory below), never from the machine's
+          # cores (studio-worker/src/x264.ts).
           cpus: "4"
           memory: 6g
 

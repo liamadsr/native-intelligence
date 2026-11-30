@@ -30,16 +30,26 @@ use crate::modules::registry::AssetSpec;
 
 pub const COMPONENTS_JSON: &str = include_str!("components.json");
 
-/// Where pinned downloads may come from: https on these hosts only. FFmpeg's
-/// host is added when its build is hosted (a test holds every pin to this).
-pub const DOWNLOAD_HOSTS: [&str; 3] = ["nodejs.org", "remotion.media", "storage.googleapis.com"];
+/// Where pinned downloads may come from: https on `components.json`'s
+/// `downloadHosts` only (FFmpeg's host is added there with its pin, by
+/// desktop/scripts/pin-studio-ffmpeg.mjs). A test holds every pin to them.
+pub fn download_hosts() -> &'static [String] {
+    static HOSTS: std::sync::LazyLock<Vec<String>> = std::sync::LazyLock::new(|| components_file().download_hosts);
+    &HOSTS
+}
+
+fn components_file() -> ComponentsFile {
+    serde_json::from_str(COMPONENTS_JSON).unwrap_or_else(|e| panic!("studio_local/components.json is invalid: {e}"))
+}
 
 /// The debug-build override for FFmpeg: a folder holding `ffmpeg` and
 /// `ffprobe` (Homebrew's `/opt/homebrew/bin`, say). Read only in a debug build.
 pub const DEV_FFMPEG_ENV: &str = "NI_STUDIO_FFMPEG_DIR";
 
 #[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct ComponentsFile {
+    download_hosts: Vec<String>,
     chrome: ComponentEntry,
     ffmpeg: ComponentEntry,
 }
@@ -93,7 +103,7 @@ pub struct ComponentSpec {
 impl ComponentSpec {
     /// `components.json`'s `name` (`chrome` or `ffmpeg`) for `target`.
     pub fn pinned(name: &'static str, target: Option<&str>) -> Self {
-        let file: ComponentsFile = serde_json::from_str(COMPONENTS_JSON).unwrap_or_else(|e| panic!("studio_local/components.json is invalid: {e}"));
+        let file = components_file();
         let entry = match name {
             "chrome" => file.chrome,
             "ffmpeg" => file.ffmpeg,
@@ -111,7 +121,7 @@ impl ComponentSpec {
     }
 }
 
-/// `components.json` and `runtime.json`'s urls: https on [`DOWNLOAD_HOSTS`],
+/// `components.json` and `runtime.json`'s urls: https on [`download_hosts`],
 /// default port, no credentials. Pure.
 pub fn pinned_url_allowed(url: &str) -> bool {
     let Ok(u) = reqwest::Url::parse(url) else { return false };
@@ -119,7 +129,7 @@ pub fn pinned_url_allowed(url: &str) -> bool {
         && u.port().is_none()
         && u.username().is_empty()
         && u.password().is_none()
-        && u.host_str().is_some_and(|h| DOWNLOAD_HOSTS.contains(&h))
+        && u.host_str().is_some_and(|h| download_hosts().iter().any(|allowed| allowed == h))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
@@ -452,10 +462,28 @@ mod tests {
             let f = ffmpeg.target.as_ref().unwrap();
             let roles: Vec<&str> = f.binaries.iter().map(|b| b.role.as_str()).collect();
             assert_eq!(roles, ["ffmpeg", "ffprobe"]);
-            // A placeholder until our build is hosted; once filled, held like Chrome.
-            if !f.is_placeholder() {
-                assert!(f.url.as_deref().unwrap().starts_with("https://"));
+            assert_eq!(f.prefix, format!("studio-ffmpeg-{target}"));
+            assert_eq!(f.file, format!("{}.zip", f.prefix));
+            for b in &f.binaries {
+                assert_eq!(b.path, format!("{}{}", b.role, if target.starts_with("win") { ".exe" } else { "" }));
+                assert!(super::super::unzip::entry_parts(&format!("{}/{}", f.prefix, b.path), &f.prefix).is_ok());
+            }
+            // A placeholder until our build is hosted (all of it null, nothing half filled); once filled, held
+            // like Chrome (desktop/scripts/pin-studio-ffmpeg.mjs fills it).
+            if f.is_placeholder() {
+                assert!(f.url.is_none() && f.sha256.is_none() && f.binaries.iter().all(|b| b.sha256.is_none()), "ffmpeg {target} is half pinned");
+            } else {
+                let url = f.url.as_deref().unwrap();
+                assert!(pinned_url_allowed(url), "{url} is not https on downloadHosts");
+                assert!(url.ends_with(&format!("/{}", f.file)), "{url} is not {}", f.file);
+                assert!(url.contains(&format!("/{}/", ffmpeg.version)), "{url} is not under its version {}", ffmpeg.version);
                 assert!(is_hex64(f.sha256.as_deref().unwrap()));
+                assert!(f.size > 0 && f.unpacked_bytes > 0);
+                let binaries: u64 = f.binaries.iter().map(|b| b.size).sum();
+                assert!(binaries > 0 && binaries < f.unpacked_bytes);
+                for b in &f.binaries {
+                    assert!(is_hex64(b.sha256.as_deref().unwrap()) && b.size > 0, "{}", b.path);
+                }
             }
         }
         let version_ok = |v: &str| !v.is_empty() && v != ".." && v.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-');
@@ -463,6 +491,19 @@ mod tests {
         assert!(version_ok(&ComponentSpec::pinned("ffmpeg", None).version));
         assert!(ComponentSpec::pinned("chrome", Some("linux-x64")).target.is_none());
         assert!(ComponentSpec::pinned("chrome", None).is_placeholder());
+    }
+
+    #[test]
+    fn the_download_hosts_are_plain_names() {
+        let hosts = download_hosts();
+        for base in ["nodejs.org", "remotion.media", "storage.googleapis.com"] {
+            assert!(hosts.iter().any(|h| h == base), "{base}");
+        }
+        for h in hosts {
+            assert!(!h.is_empty() && h.contains('.') && !h.starts_with('.') && !h.ends_with('.'), "{h}");
+            assert!(h.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '.' || c == '-'), "{h}");
+            assert_eq!(reqwest::Url::parse(&format!("https://{h}/")).unwrap().host_str(), Some(h.as_str()), "{h}");
+        }
     }
 
     #[test]

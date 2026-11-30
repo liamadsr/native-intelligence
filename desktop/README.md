@@ -183,8 +183,72 @@ any export, made here or on the server, to a place picked in the native save pan
   built: `TAURI_DIR=$PWD/src-tauri; source scripts/studio-runner.sh; studio_runner_build`.
 - **What is downloaded on first use, pinned and checked:** Node (the local agent's
   `local_agent/runtime.json`, shared), Chrome's headless shell and our FFmpeg with ffprobe
-  (`studio_local/components.json`). FFmpeg's pin is a placeholder until its build is hosted; until then
-  the status says FFmpeg is not available for this version yet.
+  (`studio_local/components.json`, whose `downloadHosts` are the only hosts any of them may come from).
+  FFmpeg's pin is a placeholder until its build is hosted and pinned (below); until then the status
+  says FFmpeg is not available for this version yet and every export runs on the server.
+- **Where an export runs:** on this computer whenever it can (the Export dialog says so, with
+  "Export on our server instead" beside it and the way back); on the server when it can't, with the
+  sentence why (`web/src/components/studio/ui/local-export.ts`, `ExportLocal.tsx`). With the server's
+  `STUDIO_SERVER_EXPORT=off`: on this computer only, never the server. Where it can't, the dialog
+  says what fixes it. The agent's export goes to the person's open app, whose main window offers it
+  (`web/src/components/studio/ui/agent-exports.ts`, `web/src/hooks/use-agent-exports.ts`). Turn it off
+  only after a release carries the FFmpeg pin (`docs/next-release.md`).
+- **The app's own sentences** for a computer that can't export (`studio_local_status`'s `reason`)
+  never say where the video goes instead: the page decides, by the server's setting.
+- **Signing of the downloads (macOS):** the app downloads Node, Chrome and FFmpeg itself (reqwest),
+  so they carry no `com.apple.quarantine` flag and Gatekeeper never assesses them; nothing needs
+  notarising. Apple silicon still runs no code without a valid signature: Node is signed by its
+  project, Chrome's shell by its builder, and our FFmpeg ad hoc (`build.sh` signs each program again
+  after `strip`; `package.sh` refuses one whose `codesign --verify --strict` fails). Windows marks
+  nothing the app writes this way (no Mark-of-the-Web), so SmartScreen does not see them either.
+
+### Hosting and pinning our FFmpeg (the owner's steps)
+
+Nothing changes for anyone until a **signed desktop release** carries the filled pin.
+
+1. **Build:** GitHub › Actions › "Studio FFmpeg (desktop)" › Run workflow (on `main`).
+   `.github/workflows/studio-ffmpeg.yml` builds with `studio-worker/scripts/ffmpeg/build.sh`, checks
+   with `package.sh` (the programs run; `-encoders` has h264_videotoolbox / h264_mf; `-buildconf` has
+   no `--enable-gpl` or `--enable-nonfree`; system libraries only; a valid signature on macOS) and
+   keeps `studio-ffmpeg-darwin-arm64.zip` and `studio-ffmpeg-win32-x64.zip` as the run's artifacts.
+   The run's summary gives each zip's SHA-256 and size, and the version to pin: `7.1.5-r<run number>`.
+   It uploads nothing anywhere else.
+2. **Download** the artifacts: `gh run download <run id> -R liamadsr/native-intelligence -D ffmpeg-r<N>`
+   (or from the run's page: then each is a zip holding the zip; the pin script opens it).
+3. **Host** each zip on the R2 bucket the desktop releases use, under its version, never overwriting
+   (`release.sh`'s credentials, from `.env.release`):
+
+   ```sh
+   source desktop/.env.release   # NI_R2_ACCOUNT_ID, NI_R2_ACCESS_KEY_ID, NI_R2_SECRET_ACCESS_KEY, NI_R2_BUCKET, NI_R2_PUBLIC_URL
+   for t in darwin-arm64 win32-x64; do
+     AWS_ACCESS_KEY_ID="$NI_R2_ACCESS_KEY_ID" AWS_SECRET_ACCESS_KEY="$NI_R2_SECRET_ACCESS_KEY" \
+       aws s3 cp "ffmpeg-r<N>/studio-ffmpeg-$t/studio-ffmpeg-$t.zip" \
+       "s3://$NI_R2_BUCKET/studio-ffmpeg/7.1.5-r<N>/studio-ffmpeg-$t.zip" \
+       --endpoint-url "https://$NI_R2_ACCOUNT_ID.r2.cloudflarestorage.com" --region auto --content-type application/zip
+   done
+   ```
+
+   Its address is then `$NI_R2_PUBLIC_URL/studio-ffmpeg/7.1.5-r<N>/studio-ffmpeg-<target>.zip`. Keep
+   the zips there for as long as any released build pins them (each carries the LGPL source).
+4. **Pin** both from the same run (they share one version):
+
+   ```sh
+   for t in darwin-arm64 win32-x64; do
+     node desktop/scripts/pin-studio-ffmpeg.mjs --target $t --version 7.1.5-r<N> \
+       --zip ffmpeg-r<N>/studio-ffmpeg-$t/studio-ffmpeg-$t.zip \
+       --url "$NI_R2_PUBLIC_URL/studio-ffmpeg/7.1.5-r<N>/studio-ffmpeg-$t.zip" --add-host
+   done
+   ```
+
+   It downloads the hosted copy and refuses one that differs from the artifact, refuses a zip that is
+   not exactly what `package.sh` makes (layout, `SHA256SUMS`, LGPL), and fills `components.json`:
+   url, sha256, size, unpackedBytes, each binary's sha256 and size, the version, and (with
+   `--add-host`, the first time) the bucket's host in `downloadHosts`. Tests:
+   `node --test desktop/scripts/*.test.mjs`; `cargo test studio_local` holds the filled pin.
+5. **Commit** `components.json` (a pull request; `desktop-scripts.yml` runs the pin script's tests).
+6. **Release** the signed desktop app from `main` with `./release.sh` (and the Windows build). Then,
+   on a Mac with Apple silicon: Studio › Export shows "one-time download", it downloads, and an
+   export runs here (`~/Library/Logs/…` `[studio-local] ffmpeg … ready`).
 - **Trying it in a debug build:** `NI_STUDIO_FFMPEG_DIR=/opt/homebrew/bin` (a folder with `ffmpeg` and
   `ffprobe`) and `NI_STUDIO_RUNNER_DIR=<a folder built by studio-worker/scripts/build-local-runner.ts>`.
   Both are read only by a debug build.
