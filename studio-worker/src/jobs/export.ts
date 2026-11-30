@@ -36,6 +36,7 @@ import { fastExportPlan, soundOnly } from '../fast-export.ts'
 import { composeSound, type AudioProbe } from '../fast-sound.ts'
 import { composeFast, joinWavs, soundRanges } from '../fast-export-run.ts'
 import { checkAborted, JobError, stage, type JobHandler } from './context.ts'
+import { budgetLine, exportBudget, looksLikeOom, oomSentence, tooBigSentence, withX264Threads, x264Threads } from '../memory-budget.ts'
 
 /** The project as the job froze it, checked (the engine's own migration and rules). */
 /**
@@ -138,7 +139,7 @@ export const runExport: JobHandler<'export'> = async (ctx) => {
             plan, scratch: ctx.scratch, signal: ctx.signal, log: ctx.log, progress: stage(ctx, 0.25, 0.92),
             path: (file) => join(dirname(ctx.cache.dir), file),
             abortChrome: () => cancel(),
-            encoder: encoderArgs(ctx.config.fastEncoder, plan.width, plan.height, plan.fps, ctx.config.encoderRung), checkDb: checkFloor(ctx.config.fastEncoder),
+            encoder: encoderArgs(ctx.config.fastEncoder, plan.width, plan.height, plan.fps, ctx.config.encoderRung, x264Threads(availableCpus())), checkDb: checkFloor(ctx.config.fastEncoder),
             sound: async (out) => {
               // Mixed here as Remotion mixes it (fast-sound.ts), its cold starts and a few checked frames by Remotion in the shared
               // browser; any doubt, and Remotion's own mix, in consecutive stretches rendered at once, a browser each, and joined.
@@ -171,7 +172,7 @@ export const runExport: JobHandler<'export'> = async (ctx) => {
             // own shared by all its passes (spriteTabs: the CPU quota, at most 8). Its pictures go to disk: what FFmpeg prints
             // here is a line of hashes at most.
             pointerArt: chromePointerArt({ project, serveUrl, common: shared, assetsDir: ctx.cache.dir, scratch: ctx.scratch, signal: ctx.signal, tabs: spriteTabs(availableCpus(), ctx.config.renderConcurrencySaid, availableMemory()),
-              encode: (w, h) => encoderArgs(ctx.config.fastEncoder, w, h, SPRITE_FPS, ctx.config.encoderRung), run: (file, args, o) => runBuffer(file, args, { signal: o.signal, input: o.input, timeout: o.timeout }),
+              encode: (w, h) => encoderArgs(ctx.config.fastEncoder, w, h, SPRITE_FPS, ctx.config.encoderRung, x264Threads(availableCpus())), run: (file, args, o) => runBuffer(file, args, { signal: o.signal, input: o.input, timeout: o.timeout }),
               remotion: { renderFrames, selectComposition }, inputProps: (p) => inputPropsFor(p), compositionId: COMPOSITION_ID, cancelSignal, log: ctx.log }),
             stills: async (frames) => {
               const out = new Map<number, string>()
@@ -198,11 +199,19 @@ export const runExport: JobHandler<'export'> = async (ctx) => {
       } else ctx.log(`Rendering in Chrome: ${plan.reason}`)
 
       // Software compositing that fails before the first frame is tried once more with swangle (render.ts, withGlFallback).
+      // The tabs and x264's threads come from the frame's size and the worker's memory (memory-budget.ts): a render that
+      // cannot fit is refused with a sentence, one killed for memory anyway fails with one.
+      let size: { width: number; height: number } | null = null
       if (!composition) composition = await ctx.renderer.withGlFallback(ctx.log, project, () => ctx.signal.aborted, async (common, frameDrawn) => {
         const composition = await selectComposition({ serveUrl, id: COMPOSITION_ID, inputProps, ...common })
         checkAborted(ctx.signal)
         ctx.progress(0.25)
-        ctx.log(`Rendering ${composition.durationInFrames} frames at ${composition.width}×${composition.height}, ${composition.fps} fps (${ctx.config.renderConcurrency} tabs)`)
+        size = { width: composition.width, height: composition.height }
+        const machine = { cpus: availableCpus(), memoryBytes: availableMemory() }
+        const budget = exportBudget({ ...size, ...machine, tabs: ctx.config.renderConcurrency })
+        ctx.log(budgetLine(budget, { ...size, ...machine }))
+        if (budget.tooBig) throw new JobError(tooBigSentence({ ...size, peak: budget.peak, allowed: budget.allowed }))
+        ctx.log(`Rendering ${composition.durationInFrames} frames at ${composition.width}×${composition.height}, ${composition.fps} fps (${budget.tabs} tab${budget.tabs === 1 ? '' : 's'})`)
         const { cancel, cancelSignal } = makeCancelSignal()
         const onAbort = () => cancel()
         ctx.signal.addEventListener('abort', onAbort, { once: true })
@@ -212,8 +221,8 @@ export const runExport: JobHandler<'export'> = async (ctx) => {
           if (!ctx.config.compositor) {
             // Remotion draws, our FFmpeg encodes (the machine's encoder) and joins Remotion's own mix of the sound.
             ctx.log(`Encoding with ${ctx.config.fastEncoder} through our FFmpeg (no Remotion compositor here)`)
-            await renderThroughPipe({ serveUrl, composition, inputProps, common: { ...common, cancelSignal }, concurrency: ctx.config.renderConcurrency,
-              encoder: encoderArgs(ctx.config.fastEncoder, composition.width, composition.height, composition.fps, ctx.config.encoderRung), scratch: ctx.scratch, out: output, signal: ctx.signal,
+            await renderThroughPipe({ serveUrl, composition, inputProps, common: { ...common, cancelSignal }, concurrency: budget.tabs,
+              encoder: encoderArgs(ctx.config.fastEncoder, composition.width, composition.height, composition.fps, ctx.config.encoderRung, budget.threads), scratch: ctx.scratch, out: output, signal: ctx.signal,
               progress: renderProgress, frameDrawn })
             return composition
           }
@@ -223,9 +232,10 @@ export const runExport: JobHandler<'export'> = async (ctx) => {
             inputProps,
             ...common,
             ...EXPORT_ENCODING,
-            ffmpegOverride: bt709WithSwscale,
+            ffmpegOverride: (o) => withX264Threads(bt709WithSwscale(o), budget.threads),
+            offthreadVideoCacheSizeInBytes: budget.videoCache,
             outputLocation: output,
-            concurrency: ctx.config.renderConcurrency,
+            concurrency: budget.tabs,
             cancelSignal,
             onProgress: ({ progress, renderedFrames }) => {
               if (renderedFrames > 0) frameDrawn()
@@ -239,6 +249,11 @@ export const runExport: JobHandler<'export'> = async (ctx) => {
           ctx.signal.removeEventListener('abort', onAbort)
         }
         return composition
+      }).catch((err: unknown) => {
+        checkAborted(ctx.signal)
+        // A process of the render killed by the system (most often FFmpeg or a tab, for memory): a sentence, not its dump.
+        if (size && !(err instanceof JobError) && looksLikeOom(err)) throw new JobError(oomSentence({ ...size, detail: String((err as Error)?.message ?? err) }), { cause: err })
+        throw err
       })
       if (!output.endsWith('.fast.mp4')) ctx.log(`Rendered in ${((Date.now() - started) / 1000).toFixed(1)} s`)
       checkAborted(ctx.signal)

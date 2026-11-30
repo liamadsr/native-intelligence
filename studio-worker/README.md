@@ -150,7 +150,11 @@ seconds with Remotion's Rspack bundler). The bundle's public folder holds a link
 asset cache as `assets/`, so `staticFile('assets/<sha256>.<ext>')` in the composition reads
 the cached file itself. Renders use `STUDIO_RENDER_CONCURRENCY` Chrome tabs; unset, one fewer than
 the CPUs the worker may use (a container's CPU quota counts, not the machine's cores), at least 1 and at most 4:
-every tab past the first adds work to each frame, so more than 4 makes a render slower. On Linux Chrome composites
+every tab past the first adds work to each frame, so more than 4 makes a render slower. An export then takes fewer tabs when
+the frame is large: the tabs and x264's threads are chosen so the export's estimated peak stays within 70 % of the
+worker's memory (`src/memory-budget.ts`; the formula, its measured constants and what it picks are there and in
+[`deploy/studio/README.md`](../deploy/studio/README.md#export-memory), "Export memory"), the choice is logged, and an
+export that cannot fit even with one tab is refused with a sentence before it starts. On Linux Chrome composites
 in software (`gl: 'swiftshader'`, which leaves Chrome without a GPU process), about a quarter of the CPU the
 emulated GPU (`swangle`) took; a video with code scenes still gets `swangle`, so a scene drawing with WebGL works
 (`src/render.ts`, `glFor`); should software compositing ever fail before a render's first frame, that render is made again with `swangle` and the worker keeps `swangle` until it restarts (`withGlFallback`). Measured on Linux in the image at 4 CPUs: the made-up 20 s 2504×1438 60 fps export rendered in 124 s, against 694 s with the old settings. Exports are encoded BT.709 (what Chrome decodes a recording as, so the export's colours
@@ -264,7 +268,7 @@ local run, `npm start` also reads a `.env` file beside `package.json` when there
 | `STUDIO_WORKER_POLL_MS` | 2000 | How often it asks for work when idle. |
 | `STUDIO_WORK_DIR` | `<tmp>/studio-worker` | Scratch, the bundle and the asset cache. |
 | `STUDIO_CACHE_BYTES` | 5 GB | The asset cache's bound. |
-| `STUDIO_RENDER_CONCURRENCY` | the CPUs less one, 1 to 4 | Chrome tabs per render. |
+| `STUDIO_RENDER_CONCURRENCY` | the CPUs less one, 1 to 4 | Chrome tabs per render, at most: an export takes fewer when its frame is too large for the memory (`src/memory-budget.ts`). |
 | `STUDIO_CHROME` | Remotion's own | A Chrome headless shell to render in. |
 | `STUDIO_ENGINE_DIR` | `../web/src/lib/studio/engine` | The engine's folder (the bundle's entry is `remotion.tsx` in it). |
 | `STUDIO_HEALTH_PORT` | 9092 | The health answer on 127.0.0.1 (0: none). |

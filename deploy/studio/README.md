@@ -255,6 +255,60 @@ fast export, …)`, or `Rendering in Chrome: <the first reason>`.
 Exporting at 30 fps (enough for most screen recordings) would halve every number above; it is a product
 decision, not a setting the editor offers.
 
+## Export memory
+
+**What failed** (2026-11-30). Every export of the owner's 96.9 s Mac screen recording, at its native
+3472×2266 and 60 fps with captions and a storyboard (so through Chrome, not the FFmpeg-only export), failed at
+about 37 % with `FFmpeg quit with code 1 (signal SIGKILL) while piping frame 1119`: the kernel killed it for
+the container's 6 GB. x264 had been left to choose its own threads, and it counts the machine's cores, not
+the container's 4-CPU quota: `threads=18 lookahead_threads=6`, each frame thread holding frames of 7.9 MP,
+beside 3 Chrome tabs of the same size. The stored error was FFmpeg's whole banner, several KB.
+
+**What the worker does now** (`studio-worker/src/memory-budget.ts`). Before Chrome renders, it estimates the
+export's peak from the frame's size and chooses the tabs and x264's threads so the estimate stays within 70 %
+of the memory it may use (the container's limit, read from the cgroup: `memory.max`, or v1's
+`memory.limit_in_bytes`; the CPUs from `cpu.max`, or v1's quota over its period):
+
+    peak = 700 MB                                  Node, Chrome's browser and GPU processes, Remotion's compositor
+         + tabs × px × 240                         each tab (its page, layers, screenshot and frames waiting their turn)
+         + video cache                             Remotion's decoded frames: 8 a tab, 256 MB to 1 GB (set, no longer its default)
+         + 40 MB + px × (110 + 11 × threads)        FFmpeg with x264 (`veryfast`, CRF 18)
+
+x264's constants are measured (FFmpeg 6.1, BGRA frames in, peak RSS): at 3472×2266 18 threads 2099 MB, 12
+1558, 6 1183, 4 1040, 2 917; at 1920×1080 12 threads 495 MB, 4 319, 2 290. On 4 cores 4 threads encoded as fast
+as 18; 1 thread was three times slower. The tab's 240 bytes a pixel is the Mac's measured 216 (`localTabs`) with
+room for the frames in flight. Threads are one per CPU, 2 to 8, and give way before tabs; tabs never exceed
+`STUDIO_RENDER_CONCURRENCY` or the CPUs less one. Every x264 encode the worker runs gets `-threads N
+-x264-params lookahead-threads=…` (Remotion's, through its `ffmpegOverride`; the fast export's; the
+compositor-free pipe's; the pointer's pictures). The choice is in the job's log:
+
+    Memory budget for 3472×2266: 1 tab, x264 4 threads (lookahead 1), video cache 256 MB; about 3.9 GB of the 4.2 GB allowed (70 % of 6.0 GB, 4 CPUs)
+
+| At 4 CPUs, 6 GB | Tabs | x264 threads | Estimated peak |
+| --- | --- | --- | --- |
+| 1920×1080 | 3 | 4 | 2.7 GB |
+| 2560×1600 | 2 | 4 | 3.4 GB |
+| 3472×2266 | 1 | 4 | 3.9 GB |
+| 3840×2160 | 1 | 4 | 4.0 GB |
+
+At 2 CPUs and 3 GB, 1920×1080 gets 1 tab and 2 threads, and the larger sizes are refused. A refused export
+fails before it starts with a sentence (how much it needs, how much there is, and to choose a smaller format);
+one that is killed for memory anyway (SIGKILL, exit 137, "Killed") fails with "The server ran out of memory
+making this 3472×2266 video. Choose a smaller format …" and the last useful lines of what FFmpeg said. Every
+stored error keeps its first line and its last useful lines, never FFmpeg's banner.
+
+**Proven** (2026-11-30, the worker's image built from this branch, run with `--memory=6g --cpus=4
+--shm-size=1g` on a 4-core machine, cgroup v1): the real worker against the fake app, Chrome forced
+(`STUDIO_FAST_EXPORT=off`), a made-up 22 s 3472×2266 60 fps recording with sound, 1320 frames (past the
+owner's frame 1119). The worker read 6.0 GB and 4 CPUs from the cgroup, logged the line above, and the export
+completed: rendered in 312 s (about 4.2 frames a second, with one tab), the decode check 13 s, H.264 3472×2266
+with all 1320 frames and AAC. The container's memory, sampled every 5 s, stayed at 3.0–3.2 GB; the cgroup's
+own peak, page cache included, was 4.32 GB of the 6. Not yet seen: the owner's own 96.9 s video on the server.
+
+**The cost.** One tab at 3472×2266 is slower than three: a large frame trades speed for finishing. The
+quicker way for such a video is a smaller format (the export dialog's 1080p, or a recording made smaller:
+the owner's to decide).
+
 ## Live slots
 
 Off by default (`STUDIO_LIVE_SLOTS=0`). On, a browser take's video tracks (screen, camera) are prepared while they

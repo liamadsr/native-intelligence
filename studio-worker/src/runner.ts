@@ -25,6 +25,7 @@ import { AppError, type AppClient } from './app-client.ts'
 import type { AssetCache } from './cache.ts'
 import type { WorkerConfig } from './config.ts'
 import { JobError, SpendUnknown, type JobContext, type JobHandler } from './jobs/context.ts'
+import { trimError } from './memory-budget.ts'
 import type { Renderer } from './render.ts'
 import type { ClaimedJob, StudioJobKind } from '../../web/src/lib/studio/server/job-contract.ts'
 
@@ -68,7 +69,8 @@ export function failureMessage(err: unknown, cancelled: string | null): string {
   if (cancelled) return cancelled
   if (err instanceof JobError) return err.message
   const msg = err instanceof Error ? err.message : String(err)
-  return (msg || 'The studio worker failed without a message').slice(0, 4000)
+  // A tool's error can carry FFmpeg's whole banner (kilobytes): its first line and its last useful lines are kept.
+  return trimError(msg, 1500) || 'The studio worker failed without a message'
 }
 
 export class JobRun {
