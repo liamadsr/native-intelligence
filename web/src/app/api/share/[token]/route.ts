@@ -4,6 +4,7 @@ import { shareTargetAllowed } from '@/lib/share-target'
 import { NextResponse, type NextRequest } from 'next/server'
 import type { ProposedChange } from '@/lib/proposed-changes/types'
 import { isNowDocument } from '@/lib/now/now-stamp'
+import { sharedVideoView } from '@/lib/studio/server/share-video'
 
 export async function GET(
   _request: NextRequest,
@@ -176,6 +177,26 @@ export async function GET(
       },
       comments: comments || [],
     })
+  }
+
+  // A Studio video (migration 728): its title, and the address its player
+  // streams from once the render is ready ("preparing" until then). The page
+  // asks here again for a fresh address before the one it has runs out.
+  if (share.shareable_type === 'studio_video') {
+    const video = await sharedVideoView(service, share, token)
+    if (!video) return NextResponse.json({ error: 'not_found' }, { status: 404 })
+    return NextResponse.json(
+      {
+        type: 'studio_video',
+        share: {
+          access_level: 'view',
+          created_at: share.created_at,
+          expires_at: share.expires_at,
+        },
+        video,
+      },
+      { headers: { 'cache-control': 'no-store' } },
+    )
   }
 
   return NextResponse.json({ error: 'not_found' }, { status: 404 })

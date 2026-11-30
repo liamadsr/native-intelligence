@@ -111,13 +111,14 @@ export async function listSlideDecks(ctx: StudioContext) {
  * frozen in the job (checked first), with its loudness target and the font faces its text uses. `source` says who
  * asked (delivery.ts).
  */
-export async function queueExport(ctx: StudioContext, project: unknown, source: 'editor' | 'agent'): Promise<JobRow> {
+export async function queueExport(ctx: StudioContext, project: unknown, source: 'editor' | 'agent' | 'share', extra: { digest?: string } = {}): Promise<JobRow> {
   const checked: EditorProject = await validateVideo(ctx, project)
   // The job names its video when the edit is a saved one (an unsaved draft exports all the same).
   const saved = (await getVideoRow(ctx, checked.id)) ? checked.id : null
   // The faces of the families its text uses (missing ones installed first), for the worker to stage.
   const fonts = await exportFonts(ctx, checked).catch(() => [])
-  return queueJob(ctx, 'export', { project: checked, title: checked.title, source, ...(checked.master ? { master: checked.master } : {}), ...(fonts.length ? { fonts } : {}) }, saved)
+  // A share's render (share-render.ts) names the digest of the edit it was made from, to know a fresh one again.
+  return queueJob(ctx, 'export', { project: checked, title: checked.title, source, ...(extra.digest ? { digest: extra.digest } : {}), ...(checked.master ? { master: checked.master } : {}), ...(fonts.length ? { fonts } : {}) }, saved)
 }
 
 /** Whether an edit plays code scenes (a layer naming a scene module): those run only on the server's worker. Pure. */

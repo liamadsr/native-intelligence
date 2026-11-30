@@ -890,6 +890,9 @@
 .ni-studio .app-header .hdr-right .hdr-record:hover:not(:disabled){background:var(--st-secondary-hover)}
 .ni-studio .app-header .hdr-right .hdr-record:hover:not(:disabled){background:var(--st-hover)}
 .ni-studio .app-header .hdr-right .hdr-record svg{color:var(--st-danger-text)}
+/* Share, beside Export (docs/plans/studio-share-link.md): the Record button's look, without its red dot. */
+.ni-studio .app-header .hdr-right .hdr-share{display:inline-flex;align-items:center;gap:6px;padding:6px 11px;border:1px solid transparent;background:var(--st-secondary);border-radius:var(--st-r)}
+.ni-studio .app-header .hdr-right .hdr-share:hover:not(:disabled){background:var(--st-hover)}
 .ni-studio .app-header .hdr-right .record-label{display:inline}
 .ni-studio .app-header .hdr-right .primary{gap:6px;padding:7px 13px;border-radius:var(--st-r)}
 .ni-studio .hdr-menu-wrap{position:relative;display:flex}
@@ -1295,6 +1298,8 @@
 .ni-studio .with-tabs .app-header .hdr-right>button:hover:not(:disabled){background:var(--st-hover);color:var(--st-text)}
 .ni-studio .with-tabs .app-header .hdr-right .hdr-record{border:0;background:transparent;padding:0 12px;color:var(--st-text);height:32px;border-radius:var(--st-r-md);font-size:12px;font-weight:500;gap:6px}
 .ni-studio .with-tabs .app-header .hdr-right .hdr-record:hover:not(:disabled){background:var(--st-hover)}
+.ni-studio .with-tabs .app-header .hdr-right .hdr-share{border:0;background:transparent;padding:0 12px;color:var(--st-text);height:32px;border-radius:var(--st-r-md);font-size:12px;font-weight:500;gap:6px}
+.ni-studio .with-tabs .app-header .hdr-right .hdr-share:hover:not(:disabled){background:var(--st-hover)}
 .ni-studio .with-tabs .app-header .hdr-right .primary{margin:0 0 0 4px;padding:0 12px;border:0;border-radius:var(--st-r-md);background:var(--st-primary);color:var(--st-on-primary);box-shadow:none;height:32px;font-size:12px;font-weight:500}
 .ni-studio .with-tabs .app-header .hdr-right .primary:hover:not(:disabled){background:var(--st-primary-hover)}
 .ni-studio .with-tabs .app-header .hdr-menu-wrap>button{border:0;background:transparent;border-radius:var(--st-r-md);color:var(--st-text-faint)}
@@ -1304,8 +1309,8 @@
    every other page (Liam, 11-22: "a bit less tall and more slick … clean like apple made it"). */
 [data-card-header] .ni-studio .with-tabs .app-header .hdr-right[data-studio-header-actions]{gap:2px}
 [data-card-header] .ni-studio .with-tabs .app-header .hdr-right[data-studio-header-actions]>button,[data-card-header] .ni-studio .with-tabs .app-header .hdr-right[data-studio-header-actions] .cost-chip,[data-card-header] .ni-studio .with-tabs .app-header .hdr-right[data-studio-header-actions] .hdr-menu-wrap>button{height:24px;min-width:24px;border-radius:999px;font-size:12px;gap:4px}
-[data-card-header] .ni-studio .with-tabs .app-header .hdr-right[data-studio-header-actions]>button:not(.hdr-record):not(.primary),[data-card-header] .ni-studio .with-tabs .app-header .hdr-right[data-studio-header-actions] .hdr-menu-wrap>button{width:24px;min-width:24px;padding:0}
-[data-card-header] .ni-studio .with-tabs .app-header .hdr-right[data-studio-header-actions] :is(.hdr-record,.primary,.cost-chip){padding:0 10px}
+[data-card-header] .ni-studio .with-tabs .app-header .hdr-right[data-studio-header-actions]>button:not(.hdr-record):not(.hdr-share):not(.primary),[data-card-header] .ni-studio .with-tabs .app-header .hdr-right[data-studio-header-actions] .hdr-menu-wrap>button{width:24px;min-width:24px;padding:0}
+[data-card-header] .ni-studio .with-tabs .app-header .hdr-right[data-studio-header-actions] :is(.hdr-record,.hdr-share,.primary,.cost-chip){padding:0 10px}
 [data-card-header] .ni-studio .with-tabs .app-header .hdr-right[data-studio-header-actions] .primary{margin-left:2px}
 [data-card-header] .ni-studio .with-tabs .app-header .hdr-right[data-studio-header-actions] :is(button,.cost-chip) svg{width:14px;height:14px}
 
