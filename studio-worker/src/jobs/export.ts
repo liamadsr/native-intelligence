@@ -36,8 +36,6 @@ import { fastExportPlan, soundOnly } from '../fast-export.ts'
 import { composeSound, type AudioProbe } from '../fast-sound.ts'
 import { composeFast, joinWavs, soundRanges } from '../fast-export-run.ts'
 import { checkAborted, JobError, stage, type JobHandler } from './context.ts'
-import { looksLikeOom, oomSentence } from '../failure-text.ts'
-import { withX264Threads, workerThreads } from '../x264.ts'
 
 /** The project as the job froze it, checked (the engine's own migration and rules). */
 /**
@@ -200,10 +198,8 @@ export const runExport: JobHandler<'export'> = async (ctx) => {
       } else ctx.log(`Rendering in Chrome: ${plan.reason}`)
 
       // Software compositing that fails before the first frame is tried once more with swangle (render.ts, withGlFallback).
-      let size: { width: number; height: number } | null = null
       if (!composition) composition = await ctx.renderer.withGlFallback(ctx.log, project, () => ctx.signal.aborted, async (common, frameDrawn) => {
         const composition = await selectComposition({ serveUrl, id: COMPOSITION_ID, inputProps, ...common })
-        size = { width: composition.width, height: composition.height }
         checkAborted(ctx.signal)
         ctx.progress(0.25)
         ctx.log(`Rendering ${composition.durationInFrames} frames at ${composition.width}×${composition.height}, ${composition.fps} fps (${ctx.config.renderConcurrency} tabs)`)
@@ -227,8 +223,7 @@ export const runExport: JobHandler<'export'> = async (ctx) => {
             inputProps,
             ...common,
             ...EXPORT_ENCODING,
-            // x264's threads from the container's quota, not the machine's cores (x264.ts).
-            ffmpegOverride: (o) => withX264Threads(bt709WithSwscale(o), workerThreads()),
+            ffmpegOverride: bt709WithSwscale,
             outputLocation: output,
             concurrency: ctx.config.renderConcurrency,
             cancelSignal,
@@ -244,11 +239,6 @@ export const runExport: JobHandler<'export'> = async (ctx) => {
           ctx.signal.removeEventListener('abort', onAbort)
         }
         return composition
-      }).catch((err: unknown) => {
-        checkAborted(ctx.signal)
-        // Killed by the system mid-render (most often FFmpeg or a tab, for memory): a sentence with the size, not FFmpeg's banner.
-        if (!(err instanceof JobError) && looksLikeOom(err)) throw new JobError(oomSentence(String((err as Error)?.message ?? err), size), { cause: err })
-        throw err
       })
       if (!output.endsWith('.fast.mp4')) ctx.log(`Rendered in ${((Date.now() - started) / 1000).toFixed(1)} s`)
       checkAborted(ctx.signal)

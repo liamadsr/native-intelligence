@@ -150,8 +150,9 @@ seconds with Remotion's Rspack bundler). The bundle's public folder holds a link
 asset cache as `assets/`, so `staticFile('assets/<sha256>.<ext>')` in the composition reads
 the cached file itself. Renders use `STUDIO_RENDER_CONCURRENCY` Chrome tabs; unset, one fewer than
 the CPUs the worker may use (a container's CPU quota counts, not the machine's cores), at least 1 and at most 4:
-every tab past the first adds work to each frame, so more than 4 makes a render slower. Every x264 encode the worker runs (Remotion's,
-the fast export's, the motion ads' and reels') gets `-threads` from the same quota and the memory limit (one per CPU,
+every tab past the first adds work to each frame, so more than 4 makes a render slower. Every x264 encode the worker runs through
+`src/media.ts` (the motion ads', the reels', the fast export's, the pointer's pictures; not yet Remotion's own encoder
+or the compositor-free pipe, whose files are in the render version) gets `-threads` from the same quota and the memory limit (one per CPU,
 2 to 8, at most one per GB; `src/x264.ts`): left to itself x264 counts the machine's cores, and on 2026-11-30 its 18
 threads beside Chrome's tabs had a 3472×2266 export killed for memory. A job killed that way (SIGKILL, exit 137) fails
 with "The server ran out of memory …" and the end of what FFmpeg said, never its banner (`src/failure-text.ts`). On Linux Chrome composites

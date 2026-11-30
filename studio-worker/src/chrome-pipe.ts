@@ -15,7 +15,7 @@
 import { spawn } from 'node:child_process'
 import { join } from 'node:path'
 import { stat } from 'node:fs/promises'
-import { fenceInputs, run, threaded } from './media.ts'
+import { fenceInputs, run } from './media.ts'
 import { toolPath } from './platform.ts'
 import { BT709_SWSCALE } from './render.ts'
 import { inlineTracks, mergeInline, type AssetsInfo } from './remotion-sound.ts'
@@ -89,7 +89,7 @@ export async function renderThroughPipe(o: {
 }): Promise<{ sound: boolean }> {
   const { composition: c } = o
   const picture = join(o.scratch, 'pipe-picture.mp4')
-  const ff = spawn(toolPath('ffmpeg'), fenceInputs('ffmpeg', threaded('ffmpeg', pipeArgs(c.fps, o.encoder, picture))), { stdio: ['pipe', 'ignore', 'pipe'], windowsHide: true, signal: o.signal })
+  const ff = spawn(toolPath('ffmpeg'), fenceInputs('ffmpeg', pipeArgs(c.fps, o.encoder, picture)), { stdio: ['pipe', 'ignore', 'pipe'], windowsHide: true, signal: o.signal })
   let stderr = ''
   ff.stderr.on('data', (d: Buffer) => { stderr = (stderr + d.toString()).slice(-2000) })
   ff.on('error', () => {})
