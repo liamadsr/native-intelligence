@@ -83,8 +83,14 @@ case "$line" in *gpl*|*nonfree*|*x264*|*x265*|*fdk*) echo "refusing a configure 
 
 cp "$src/ffmpeg$exe" "$src/ffprobe$exe" "$out/bin/"
 for b in "$out/bin/ffmpeg$exe" "$out/bin/ffprobe$exe"; do strip "$b" 2>/dev/null || true; done
+# Apple silicon runs no code without a valid signature, and strip may leave the linker's ad-hoc one stale: sign each
+# again, ad hoc. The app downloads them itself (no quarantine flag), so Gatekeeper never assesses them; the kernel
+# only wants a valid signature. package.sh checks it.
+if [ "$(uname -s)" = Darwin ]; then
+  for b in "$out/bin/ffmpeg" "$out/bin/ffprobe"; do codesign --force --sign - "$b" && codesign --verify --strict "$b"; done
+fi
 buildconf="$("$out/bin/ffmpeg$exe" -hide_banner -buildconf 2>&1)"
-license="$("$out/bin/ffmpeg$exe" -hide_banner -L 2>&1 | head -3)"
+license="$("$out/bin/ffmpeg$exe" -hide_banner -L 2>&1)"; license="$(printf '%s\n' "$license" | sed -n 1,3p)"
 case "$buildconf" in *enable-gpl*|*enable-nonfree*) echo "the binary says it is GPL or non-free" >&2; exit 1 ;; esac
 
 # ---- what an LGPL build is distributed with ---------------------------------------------------------------------------

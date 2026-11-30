@@ -11,7 +11,7 @@ import type { EditorProject } from '@/lib/studio/engine/contracts'
 import { STUDIO_RENDER_VERSION } from '@/lib/studio/engine/render-version'
 import { studioRefusal, type StudioLocalStatus } from '@/lib/tauri-bridge'
 import {
-  LOCAL_WORDS, STALL_MS, asSavedAgain, finishedWords, whenSavedHere, canSaveAgain, capabilityFor, markSavedAgain, capabilityOf, continueOnComputer, destinationOf, emptyRunner, finishOnServer, foldEvents, localView,
+  LOCAL_WORDS, STALL_MS, reasonFor, asSavedAgain, finishedWords, whenSavedHere, canSaveAgain, capabilityFor, markSavedAgain, capabilityOf, continueOnComputer, destinationOf, emptyRunner, finishOnServer, foldEvents, localView,
   readLocalCapability, revealLabel, savesParts, startOnComputer,
 } from '../local-export'
 
@@ -88,6 +88,42 @@ describe('starting on this computer', () => {
     const moved = job({ id: 'srv', where: 'server' })
     const request = requests({ '/api/account/studio/export:computer': { job: job(), local: { token: 'tok' } }, [`/api/account/studio/jobs/${JOB}/to-server`]: { job: moved, replaces: JOB } })
     expect(await startOnComputer(project, destination, { request, bridge: { start: async () => { throw new Error('Command studio_local_export_start not found') } }, pick: noPick })).toEqual({ job: moved, notice: LOCAL_WORDS.failedStart })
+  })
+})
+
+describe('with exports on our server off (STUDIO_SERVER_EXPORT=off)', () => {
+  const requests = (answers: Record<string, unknown>) => vi.fn(async (path: string, body?: unknown) => {
+    const key = `${path}${(body as { where?: string } | undefined)?.where ? ':computer' : ''}`
+    const answer = answers[key]
+    if (answer instanceof Error) throw answer
+    return answer
+  })
+
+  it('a refusal for this computer is said as the server said it, and nothing goes to the server', async () => {
+    const refused = Object.assign(new Error('This computer’s Native Intelligence app is a different version from the Studio. Update the app to export this video.'), { code: 'RENDER_VERSION' })
+    const request = requests({ '/api/account/studio/export:computer': refused })
+    await expect(startOnComputer(project, destination, { request: request as never, bridge: { start: vi.fn() }, pick: noPick }, true, false)).rejects.toThrow('Update the app to export')
+    expect(request).toHaveBeenCalledTimes(1)
+  })
+
+  it('an app that cannot start it: the export is stopped and its sentence said, never moved to the server', async () => {
+    const request = requests({ '/api/account/studio/export:computer': { job: job(), local: { token: 'tok' } }, [`/api/account/studio/jobs/${JOB}/cancel`]: {} })
+    await expect(startOnComputer(project, destination, { request: request as never, bridge: { start: async () => { throw new Error('busy: An export is already running on this computer.') } }, pick: noPick }, true, false))
+      .rejects.toThrow('An export is already running on this computer.')
+    const paths = request.mock.calls.map((c) => c[0])
+    expect(paths).toContain(`/api/account/studio/jobs/${JOB}/cancel`)
+    expect(paths.some((p) => p.includes('to-server'))).toBe(false)
+  })
+
+  it('the reasons say what fixes it, never the server; with it on, they say the server makes it', () => {
+    expect(reasonFor(LOCAL_WORDS.oldApp, false)).toBe(LOCAL_WORDS.oldAppLocal)
+    expect(reasonFor(LOCAL_WORDS.codeScenes, false)).toBe(LOCAL_WORDS.codeScenesLocal)
+    expect(reasonFor('FFmpeg is not available for this version yet, so this video exports on our server.', false)).toBe('FFmpeg is not available for this version yet.')
+    expect(reasonFor('FFmpeg is not available for this version of the app yet. Update the app to export.', false)).toBe('FFmpeg is not available for this version of the app yet. Update the app to export.')
+    for (const words of Object.values(LOCAL_WORDS).filter((w) => /Local$/.test(w))) expect(words).not.toMatch(/server/)
+    expect(reasonFor(LOCAL_WORDS.oldApp, true)).toBe(LOCAL_WORDS.oldApp)
+    expect(reasonFor('This computer’s video encoder did not work in a test.', true)).toBe(`This computer’s video encoder did not work in a test. ${LOCAL_WORDS.onServerAfter}`)
+    expect(capabilityFor({ kind: 'ready', platform: 'macos' }, { layers: [{ style: { scene: { id: 'abc' } } }] } as unknown as EditorProject, false)).toMatchObject({ kind: 'unavailable', reason: LOCAL_WORDS.codeScenesLocal })
   })
 })
 

@@ -1,0 +1,24 @@
+# The desktop's own Node scripts' tests (desktop/scripts/*.test.mjs): pin-studio-ffmpeg.mjs, which fills the Studio's
+# FFmpeg pin in src-tauri/src/studio_local/components.json, and that file's formatting.
+name: Desktop scripts
+
+on:
+  pull_request:
+    paths: ['desktop/scripts/**', 'desktop/src-tauri/src/studio_local/components.json', '.github/workflows/desktop-scripts.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: node --test desktop/scripts
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+      - run: node --test desktop/scripts/*.test.mjs

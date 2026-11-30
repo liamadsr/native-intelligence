@@ -4,7 +4,8 @@
  * Mounts the local-agent relay (useLocalAgentRelay; l1-contract E) once for
  * all /account/* routes, via AccountProviders. It resolves the signed-in user
  * itself; the hook runs only in the desktop's main window, so a Mac has one
- * relay however many windows are open. Renders nothing.
+ * relay however many windows are open. Renders nothing. It also offers the Studio
+ * agent's exports waiting for this computer (useAgentExports).
  *
  * The person's name rides along for the `[From <first name>]` prefix on
  * their messages to a local agent.
@@ -14,6 +15,7 @@ import type { User } from '@supabase/supabase-js'
 import { createClient } from '@/lib/supabase/client'
 import { isDesktopApp } from '@/lib/platform'
 import { useLocalAgentRelay } from '@/hooks/use-local-agent-relay'
+import { useAgentExports } from '@/hooks/use-agent-exports'
 
 interface Person {
   id: string
@@ -49,5 +51,7 @@ export function LocalAgentRelayMount() {
   }, [])
 
   useLocalAgentRelay(person?.id ?? null, person?.name ?? null)
+  // The Studio agent's exports waiting for this computer (exports on our server off): offered in the main window.
+  useAgentExports(person?.id ?? null)
   return null
 }

@@ -140,7 +140,7 @@ export const studioKeys = {
  * the worker). The server says which it has when the Studio opens (GET /bootstrap, `capabilities`); a part it
  * does not have draws no button, rather than one that fails when pressed.
  */
-export const STUDIO_CAPABILITIES = ['sound', 'motionCheck', 'review', 'productUi', 'cutouts', 'generatedShots', 'voiceover', 'costs', 'codeScenes'] as const
+export const STUDIO_CAPABILITIES = ['sound', 'motionCheck', 'review', 'productUi', 'cutouts', 'generatedShots', 'voiceover', 'costs', 'codeScenes', 'serverExport'] as const
 export type StudioCapability = (typeof STUDIO_CAPABILITIES)[number]
 
 let capabilities: ReadonlySet<string> = new Set()

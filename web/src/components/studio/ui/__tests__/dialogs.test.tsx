@@ -12,12 +12,14 @@ import type { EditorJob } from '@/lib/studio/engine/api'
 import type { EditorProject } from '@/lib/studio/engine/contracts'
 import { ExportDialog, exportFor, type ExportReceipt } from '../ExportDialog'
 import { RecordDialog } from '../RecordDialog'
-import { setStudioRoot, studioPortal } from '../../studio-env'
+import { setStudioCapabilities, setStudioRoot, studioPortal } from '../../studio-env'
 
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 let root: Root | null = null, host: HTMLElement | null = null
 beforeEach(() => {
+  // Exports on our server on, as the server says by default (bootstrap's capabilities).
+  setStudioCapabilities({ serverExport: true })
   vi.stubGlobal('fetch', vi.fn(async (url: string) => Response.json(url.includes('/exports') ? { exports: [] } : url.includes('/recordings') ? { recordings: [] } : {})))
   localStorage.setItem('ni:studio:record-prefs-v1', JSON.stringify({ microphone: true, camera: false, shareSound: true }))
 })

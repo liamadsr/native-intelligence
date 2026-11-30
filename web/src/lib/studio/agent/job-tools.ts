@@ -207,19 +207,24 @@ export function createStudioJobTools(withStudio: WithStudio, videoAnswer: VideoA
 
     export_studio_video: tool({
       description:
-        "Export a video to an MP4 file, as it shows in its chosen format. Answers at once with the job: wait_for_studio_job waits for it (a short video takes a minute or two) and returns the download link. Run check_studio_video first.",
+        "Export a video to an MP4 file, as it shows in its chosen format. Answers at once with the job: wait_for_studio_job waits for it (a short video takes a minute or two) and returns the download link. Run check_studio_video first. " +
+        "The export may run on the person's own computer, in the Native Intelligence app there: then the app asks them where to save it first, and the answer says so; it needs the app open there (NEEDS_APP says it is not).",
       inputSchema: z.object({ video_id: z.string().describe('The video (list_studio_projects)') }),
       execute: async ({ video_id }) =>
         withStudio(async (ctx) => {
-          const { openVideo, queueExport } = await import('@/lib/studio/agent/server')
+          const { openVideo, agentExport } = await import('@/lib/studio/agent/server')
           const { project } = await openVideo(ctx, video_id)
           // Queued as the editor queues one (fonts included); `agent`: its end is delivered to the person (delivery.ts).
-          const row = await queueExport(ctx, project, 'agent')
+          // On our server, or on the person's computer when exports on our server are off (media.ts agentExport).
+          const { row, where } = await agentExport(ctx, project)
           return {
             success: true,
             job: jobView(row),
             video: await videoAnswer(ctx, video_id),
-            message: `Exporting ${project.title}. wait_for_studio_job with job_id ${row.id} returns the download link.`,
+            where,
+            message: where === 'computer'
+              ? `Exporting ${project.title} on the person's computer: the Native Intelligence app there asks them where to save it, then makes it and uploads it to the Studio. Tell them to look for it in the app (it waits 15 minutes for them). wait_for_studio_job with job_id ${row.id} returns the download link once it is done.`
+              : `Exporting ${project.title}. wait_for_studio_job with job_id ${row.id} returns the download link.`,
           }
         }),
     }),
