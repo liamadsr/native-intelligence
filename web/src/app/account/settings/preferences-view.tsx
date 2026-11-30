@@ -45,6 +45,7 @@ import {
   type BackgroundMode,
 } from '@/lib/custom-background'
 import { AssistantSection } from './assistant-section'
+import { WeatherLocationSection } from './weather-location-section'
 import { mediaMatches, subscribeMedia } from '@/lib/media-query'
 
 type ThemeMode = 'system' | 'light' | 'dark'
@@ -685,6 +686,9 @@ export function PreferencesView() {
           </div>
         </div>
       </div>
+
+      {/* Weather location — on the account: where the sky's weather is for. */}
+      <WeatherLocationSection />
 
       {/* Sounds — every platform; the setting lives on this device. */}
       <div>

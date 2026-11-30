@@ -4,6 +4,7 @@ pub mod call_window;
 pub mod desktop_bots;
 pub mod files;
 pub mod hud;
+pub mod location;
 pub mod notifications;
 pub mod recording;
 pub mod studio_recorder;

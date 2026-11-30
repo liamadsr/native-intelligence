@@ -409,6 +409,8 @@ PLIST_KEYS=(
     "NSSpeechRecognitionUsageDescription"
     "NSCalendarsUsageDescription"
     "NSCalendarsFullAccessUsageDescription"
+    "NSLocationUsageDescription"
+    "NSLocationWhenInUseUsageDescription"
 )
 
 for KEY in "${PLIST_KEYS[@]}"; do
@@ -428,6 +430,10 @@ REQUIRED_KEYS=(
     "NSSpeechRecognitionUsageDescription"
     "NSCalendarsFullAccessUsageDescription"
     "NSCalendarsUsageDescription"
+    # The sky's weather place (commands/location.rs): without it Core Location
+    # refuses silently and the app never appears under Location Services.
+    "NSLocationUsageDescription"
+    "NSLocationWhenInUseUsageDescription"
 )
 PLIST_OK=true
 for KEY in "${REQUIRED_KEYS[@]}"; do

@@ -3267,6 +3267,15 @@ export const tauriBridge = {
   setCloseToTray: (enabled: boolean) =>
     invoke<void>("set_close_to_tray", { enabled }),
 
+  // ── The sky's weather place (Mac) ─────────────────────────────
+  // One coarse position from Location Services, rounded to one decimal
+  // (~11 km) in native code before it gets here (commands/location.rs): the
+  // web view's own navigator.geolocation is always refused in WKWebView.
+  // `ask: false` never shows the macOS prompt. Rejects on a binary without
+  // the command (VERSION SKEW): callers treat that as "not available".
+  skyLocation: (ask: boolean) =>
+    invoke<{ status: string; lat: number | null; lon: number | null }>("sky_location", { ask }),
+
   // ── Desktop bots (retired) ────────────────────────────────
   //
   // The roaming bots' desktop overlay is gone from the web app. An older

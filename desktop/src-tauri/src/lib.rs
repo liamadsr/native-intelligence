@@ -895,6 +895,7 @@ pub fn run() {
             commands::desktop_bots::hide_desktop_bots,
             commands::tray::set_auth_token,
             commands::calendar::request_calendar_access,
+            commands::location::sky_location,
             commands::calendar::get_local_calendar_status,
             commands::calendar::get_local_exchange_events,
             commands::calendar::create_local_exchange_event,

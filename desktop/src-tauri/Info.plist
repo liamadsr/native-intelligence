@@ -18,6 +18,14 @@
 	<string>Native Intelligence reads your Exchange calendar to show upcoming meetings and enable auto-recording.</string>
 	<key>NSCalendarsFullAccessUsageDescription</key>
 	<string>Native Intelligence reads your Exchange calendar to show upcoming meetings and enable auto-recording.</string>
+	<!-- The sky's weather place (commands/location.rs): asked only when the
+	     person presses "Use my location" or picks Automatic; the position is
+	     rounded to about 11 km before the app uses it. Without this key macOS
+	     refuses Core Location silently. -->
+	<key>NSLocationUsageDescription</key>
+	<string>Native Intelligence uses your approximate location to show the weather where you are. Only an area of about 11 km is used to fetch the weather; your exact position never leaves this Mac.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Native Intelligence uses your approximate location to show the weather where you are. Only an area of about 11 km is used to fetch the weather; your exact position never leaves this Mac.</string>
 	<!-- Kept from the retired in-app browser for the app's own web view: an
 	     email can show http:// images, and this lets them load INSIDE WEB
 	     CONTENT only. It does NOT loosen App Transport Security for the app's own

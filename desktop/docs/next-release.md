@@ -3,6 +3,34 @@
 Merged changes that do nothing for people until a new desktop build is released (`./release.sh`, on the Mac).
 Remove an entry once a release has shipped it.
 
+## The sky's weather from the Mac's location (`sky_location`)
+
+The web side ("Weather location" in Settings, "Use my location" under the empty chat's weather line) works with
+every desktop build, but in the Mac app it can only use the time zone or a picked city until this build ships: the
+web view's own `navigator.geolocation` is always refused in WKWebView (wry 0.54 doesn't answer WebKit's geolocation
+permission request), so the app asks Location Services itself.
+
+- **`sky_location { ask }`** (`src-tauri/src/commands/location.rs`, `src/native/location_helper.m`): one coarse Core
+  Location position, rounded to one decimal (~11 km) in the helper before it leaves native code, and again in Rust.
+  `ask: false` never shows a prompt. Granted in `capabilities/default.json` and `dev.json`, listed in `build.rs`.
+- **`Info.plist`**: `NSLocationUsageDescription` and `NSLocationWhenInUseUsageDescription` (without them macOS refuses
+  silently). `release.sh` merges both into the bundle and refuses a bundle without them.
+- **Entitlements** (`entitlements.plist`, `entitlements.production.plist`):
+  `com.apple.security.personal-information.location`, which the hardened runtime needs for Core Location.
+- **`build.rs`** compiles the helper and links `CoreLocation`.
+
+An older build answers the command with "not found": the web app treats that as no device location (the time zone
+stands) and doesn't offer "Use my location" there.
+
+Check on a Mac after the build:
+
+- [ ] Empty chat, Automatic: "Not your weather? Use my location" shows; pressing it shows the macOS prompt naming the
+      usage text.
+- [ ] Allow: the line says your city (e.g. "Clear · 4° · New York"), and System Settings › Privacy & Security ›
+      Location Services lists Native Intelligence.
+- [ ] Don't Allow: the line stays on the time zone's city and the offer goes away.
+- [ ] Quit and relaunch: no prompt; the city stays.
+
 ## Studio: the script and checklist in the floating control
 
 The web side (the panel, the follower, the checklist, the Record dialog's "Script & checklist") works with every
