@@ -15,8 +15,6 @@
  * then each lossy profile's file against the lossless one (quality floor, size, tags, timing, joins).
  */
 
-import { x264ThreadArgs } from './memory-budget.ts'
-
 export type EncoderProfile = 'x264' | 'videotoolbox' | 'mf' | 'lossless'
 export const ENCODER_PROFILES: readonly EncoderProfile[] = ['x264', 'videotoolbox', 'mf', 'lossless']
 
@@ -49,15 +47,13 @@ export const RUNGS: readonly EncoderRung[] = ['quality', 'bitrate', 'software']
  * The encoder arguments of a profile for a picture of this size and rate (after `-map`, before the output), at a rung
  * of its ladder (hardware encoders; x264 has one). High profile and no B-frames where the encoder takes it (a hardware
  * encoder with frames reordered can shift the timestamps), a keyframe at least every 2 s (seeking in the file, and the
- * checks that read a frame from a seek). `threads`: x264's threads (memory-budget.ts, x264ThreadArgs), which it would
- * otherwise size from the machine's cores, not a container's quota; hardware encoders take none. Pure.
+ * checks that read a frame from a seek). Pure.
  */
-export function encoderArgs(profile: EncoderProfile, width: number, height: number, fps: number, rung: EncoderRung = 'quality', threads?: number): string[] {
+export function encoderArgs(profile: EncoderProfile, width: number, height: number, fps: number, rung: EncoderRung = 'quality'): string[] {
   const gop = ['-g', String(fps * 2)], bitrate = ['-b:v', String(mfBitrate(width, height, fps))]
-  const x264 = threads ? x264ThreadArgs(threads) : []
   switch (profile) {
-    case 'x264': return ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-pix_fmt', 'yuv420p', ...COLOUR_TAGS, ...x264]
-    case 'lossless': return ['-c:v', 'libx264', '-preset', 'ultrafast', '-qp', '0', '-pix_fmt', 'yuv420p', ...gop, ...COLOUR_TAGS, ...x264]
+    case 'x264': return ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-pix_fmt', 'yuv420p', ...COLOUR_TAGS]
+    case 'lossless': return ['-c:v', 'libx264', '-preset', 'ultrafast', '-qp', '0', '-pix_fmt', 'yuv420p', ...gop, ...COLOUR_TAGS]
     case 'videotoolbox': return ['-c:v', 'h264_videotoolbox', ...(rung === 'quality' ? ['-q:v', String(VIDEOTOOLBOX_QUALITY)] : bitrate), '-profile:v', 'high', '-bf', '0',
       ...(rung === 'software' ? ['-require_sw', '1'] : ['-allow_sw', '0']), '-realtime', '0', '-pix_fmt', 'yuv420p', ...gop, ...COLOUR_TAGS]
     case 'mf': return ['-c:v', 'h264_mf', ...(rung === 'quality' ? ['-rate_control', 'quality', '-quality', String(MF_QUALITY)] : ['-rate_control', 'u_vbr', ...bitrate]),

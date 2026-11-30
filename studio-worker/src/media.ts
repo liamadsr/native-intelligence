@@ -6,6 +6,7 @@ import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { delimiter, join } from 'node:path'
 import { binaryNames, toolName, toolPath } from './platform.ts'
+import { withX264Threads, workerThreads } from './x264.ts'
 
 export interface RunOptions {
   timeout?: number
@@ -68,10 +69,15 @@ export function tailOf(stderr: unknown): string {
   return tail ? `: ${tail}` : ''
 }
 
+/** FFmpeg's arguments with x264's threads from this worker's quota (x264.ts); any other tool's as they are. */
+export function threaded(file: string, args: string[]): string[] {
+  return toolName(file) === 'ffmpeg' ? withX264Threads(args, workerThreads()) : args
+}
+
 /** Run a tool and collect its output. The signal kills it (a cancelled job), as does the timeout. */
 export function run(file: string, args: string[], opts: RunOptions = {}): Promise<{ stdout: string; stderr: string }> {
   return new Promise((resolve, reject) => {
-    execFile(toolPath(file), fenceInputs(file, args), { timeout: opts.timeout ?? 180_000, maxBuffer: opts.maxBuffer ?? 8 * 1024 * 1024, signal: opts.signal, env: opts.env, cwd: opts.cwd, encoding: 'utf8', windowsHide: true }, (err, stdout, stderr) => {
+    execFile(toolPath(file), fenceInputs(file, threaded(file, args)), { timeout: opts.timeout ?? 180_000, maxBuffer: opts.maxBuffer ?? 8 * 1024 * 1024, signal: opts.signal, env: opts.env, cwd: opts.cwd, encoding: 'utf8', windowsHide: true }, (err, stdout, stderr) => {
       if (!err) return resolve({ stdout, stderr })
       const e = err as NodeJS.ErrnoException & { killed?: boolean }
       if (opts.signal?.aborted) return reject(new ToolError(`${file} stopped: the job was cancelled`, 'ABORT_ERR'))
@@ -84,7 +90,7 @@ export function run(file: string, args: string[], opts: RunOptions = {}): Promis
 /** Run a tool whose standard output is binary (raw samples). */
 export function runBuffer(file: string, args: string[], opts: RunOptions = {}): Promise<Buffer> {
   return new Promise((resolve, reject) => {
-    const child = execFile(toolPath(file), fenceInputs(file, args), { timeout: opts.timeout ?? 180_000, maxBuffer: opts.maxBuffer ?? 64 * 1024 * 1024, signal: opts.signal, encoding: 'buffer', windowsHide: true }, (err, stdout, stderr) => {
+    const child = execFile(toolPath(file), fenceInputs(file, threaded(file, args)), { timeout: opts.timeout ?? 180_000, maxBuffer: opts.maxBuffer ?? 64 * 1024 * 1024, signal: opts.signal, encoding: 'buffer', windowsHide: true }, (err, stdout, stderr) => {
       if (!err) return resolve(stdout)
       if (opts.signal?.aborted) return reject(new ToolError(`${file} stopped: the job was cancelled`, 'ABORT_ERR'))
       const e = err as NodeJS.ErrnoException & { killed?: boolean }

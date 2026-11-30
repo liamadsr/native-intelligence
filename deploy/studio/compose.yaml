@@ -39,8 +39,7 @@ services:
       # prepared after Stop. Turning it on is the owner's call, with more CPUs below first.
       STUDIO_LIVE_SLOTS: ${STUDIO_LIVE_SLOTS:-0}
       STUDIO_LIVE_THREADS: ${STUDIO_LIVE_THREADS:-}
-      # Empty: Chrome tabs per render from the CPUs below (the CPUs less one, 1 to 4; README.md, "Export speed"),
-      # fewer for a large frame so the export fits the memory below (README.md, "Export memory").
+      # Empty: Chrome tabs per render from the CPUs below (the CPUs less one, 1 to 4; README.md, "Export speed").
       STUDIO_RENDER_CONCURRENCY: ${STUDIO_RENDER_CONCURRENCY:-}
       STUDIO_CACHE_BYTES: ${STUDIO_CACHE_BYTES:-5368709120}
       STUDIO_WORK_DIR: /work
@@ -100,9 +99,9 @@ services:
           # can use; more only helps two jobs at once. Capped so that it cannot take the
           # database's or the app's share of the machine. The worker reads this quota and
           # opens one tab fewer than it.
+          # x264's threads come from it too (and the memory below), never from the machine's
+          # cores (studio-worker/src/x264.ts).
           cpus: "4"
-          # An export sizes its tabs and x264's threads to stay within 70 % of this (README.md, "Export memory"):
-          # a 3472×2266 screen recording takes 1 tab and 4 threads, about 3.9 GB. Raising it buys tabs, not safety.
           memory: 6g
 
 volumes:

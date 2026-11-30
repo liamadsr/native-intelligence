@@ -25,7 +25,7 @@ import { AppError, type AppClient } from './app-client.ts'
 import type { AssetCache } from './cache.ts'
 import type { WorkerConfig } from './config.ts'
 import { JobError, SpendUnknown, type JobContext, type JobHandler } from './jobs/context.ts'
-import { trimError } from './memory-budget.ts'
+import { looksLikeOom, oomSentence, trimError } from './failure-text.ts'
 import type { Renderer } from './render.ts'
 import type { ClaimedJob, StudioJobKind } from '../../web/src/lib/studio/server/job-contract.ts'
 
@@ -69,7 +69,9 @@ export function failureMessage(err: unknown, cancelled: string | null): string {
   if (cancelled) return cancelled
   if (err instanceof JobError) return err.message
   const msg = err instanceof Error ? err.message : String(err)
-  // A tool's error can carry FFmpeg's whole banner (kilobytes): its first line and its last useful lines are kept.
+  // A process killed by the system is most often its memory limit: said plainly. A tool's error can carry FFmpeg's whole
+  // banner (kilobytes): its first line and last useful lines are kept (failure-text.ts).
+  if (looksLikeOom(msg)) return oomSentence(msg)
   return trimError(msg, 1500) || 'The studio worker failed without a message'
 }
 
