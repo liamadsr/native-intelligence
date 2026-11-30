@@ -18,6 +18,9 @@ const TORONTO: SkyState = {
   fetchedAt: '2026-10-09T16:00:00Z',
   ready: true,
   timeOverride: null,
+  source: 'timezone',
+  mode: 'auto',
+  deviceStatus: null,
 }
 
 describe('surroundingsFrom', () => {

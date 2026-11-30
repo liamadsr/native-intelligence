@@ -82,6 +82,19 @@ touches the camera without one) and `com.apple.security.device.camera` in both
 entitlements files (the hardened runtime refuses the camera without it). The
 call's microphone is the same `kTCCServiceMicrophone` grant as above.
 
+The sky's weather adds **Location** (`kTCCServiceLocation`, through Core Location):
+the main process asks, in `src-tauri/src/native/location_helper.m` (the
+`sky_location` command, `src-tauri/src/commands/location.rs`), only when the
+person presses "Use my location" in the web app (`ask: true`); every other read
+is `ask: false`, which never prompts. The web view's own `navigator.geolocation`
+is not used on the Mac: WKWebView asks its UI delegate before giving a page a
+position, and wry 0.54 doesn't answer, so every page request is refused. It needs
+`NSLocationUsageDescription` / `NSLocationWhenInUseUsageDescription` in
+`Info.plist` (merged and checked by `release.sh`) and
+`com.apple.security.personal-information.location` in both entitlements files.
+The position is rounded to one decimal (~11 km) in the helper, before anything
+else sees it.
+
 Sharing a screen in a call uses `getDisplayMedia`. What the code and the
 engines' sources say (2026-11-17; not yet tried by hand in a built app on
 either system):

@@ -123,6 +123,7 @@ const APP_COMMANDS: &[&str] = &[
     "set_own_call_active",
     "set_window_backdrop",
     "show_agent_hud",
+    "sky_location",
     "show_native_notification",
     "start_recording",
     "stop_recording",
@@ -237,6 +238,8 @@ fn main() {
             "src/native/selection_helper.h",
             "src/native/dictate_helper.m",
             "src/native/dictate_helper.h",
+            "src/native/location_helper.m",
+            "src/native/location_helper.h",
         ] {
             println!("cargo:rerun-if-changed={src}");
         }
@@ -328,6 +331,15 @@ fn main() {
             .flag("-mmacos-version-min=14.4")
             .compile("dictate_helper");
 
+        // The sky's weather place: one coarse Core Location position, rounded
+        // to ~11 km before it leaves the helper (commands/location.rs).
+        cc::Build::new()
+            .file("src/native/location_helper.m")
+            .flag("-fobjc-arc")
+            .flag("-fmodules")
+            .flag("-mmacos-version-min=14.4")
+            .compile("location_helper");
+
         println!("cargo:rustc-link-lib=framework=CoreAudio");
         println!("cargo:rustc-link-lib=framework=AVFoundation");
         println!("cargo:rustc-link-lib=framework=Foundation");
@@ -339,5 +351,6 @@ fn main() {
         println!("cargo:rustc-link-lib=framework=AuthenticationServices");
         println!("cargo:rustc-link-lib=framework=Carbon");
         println!("cargo:rustc-link-lib=framework=ApplicationServices");
+        println!("cargo:rustc-link-lib=framework=CoreLocation");
     }
 }
