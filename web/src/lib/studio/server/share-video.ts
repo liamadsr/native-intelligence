@@ -53,8 +53,8 @@ export function playSignatureValid(token: string, e: string | null, s: string | 
   if (expires * 1000 <= now) return false
   // An address can't be minted further out than one link's life (a key leak aside).
   if (expires * 1000 > now + (PLAY_LINK_SECONDS + 60) * 1000) return false
-  const want = Buffer.from(sign(token, expires, playKey(env)))
-  const got = Buffer.from(s)
+  const want = new TextEncoder().encode(sign(token, expires, playKey(env)))
+  const got = new TextEncoder().encode(s)
   return want.length === got.length && timingSafeEqual(want, got)
 }
 

@@ -105,3 +105,38 @@ an update to the database"), and every other share works as today. No new settin
   while the queue is full answers the cap's message.
 - Abuse of public links: tokens are 131 bits; the video route is rate limited per IP like the share comments route;
   no indexing (the page's robots tag); revoke and expiry act at once.
+
+## Built (11-30)
+
+As planned above, with these details:
+
+- `src/lib/studio/server/share-render.ts`: the render state; making a link reuses a finished export of the same cut,
+  or a render of that cut already on its way for another link of the video, before it queues one.
+- `src/lib/studio/server/share-video.ts` (who may share; the signed playback address),
+  `share-stream.ts` (the video and poster routes' check, rate limited per address), and
+  `src/app/s/[token]/shared-video-client.tsx` (the player). While a video plays, the page reads the share again
+  every 20 s, so a revoked link stops even on what the browser has already buffered.
+- An emailed video share notifies its recipient through the share (`target_type 'share'`), since notifications have
+  no Studio kind.
+- `/dev/shared-video` (dev only): the real player with a made-up token, for a browser check without 728.
+
+## Checked in a browser (local dev server, the test account, 11-30)
+
+The dev project does not have 728 (and it was not applied there), so the whole flow was checked in two parts.
+
+| | |
+| --- | --- |
+| The Studio header: Share beside Export | ![Header](studio-share-link/5-studio-header.jpg) |
+| The same Share dialog: public link, people, view only | ![Dialog](studio-share-link/6-share-dialog.jpg) |
+| Before 728: turning the link on is refused in a sentence | ![Before 728](studio-share-link/7-before-728.jpg) |
+| The public page while the render is made: it turns into the player by itself | ![Preparing](studio-share-link/1-preparing.jpg) |
+| Playing (no download in the menu) | ![Playing](studio-share-link/2-playing.jpg) |
+| Revoked while playing | ![Revoked](studio-share-link/3-revoked.jpg) |
+| A phone | ![Phone](studio-share-link/4-phone.jpg) |
+
+The public page shots are `/dev/shared-video`, with the share API answered in the browser. The test video made for
+the Studio shots was trashed afterwards.
+
+**Not proven in a browser:** the server end to end on a database with 728: a real render queued and finished,
+playback through the real stream route, revoking it, and a signed-in team member. The tests cover those rules
+(`share-render.test.ts`, `share-stream.test.ts`, `shares/__tests__/studio-video.test.ts`, `migration-728.test.ts`).
