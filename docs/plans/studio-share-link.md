@@ -28,16 +28,22 @@ Captures and documents share through one system, and a Studio video becomes a th
 
 ## 1. Which video a link plays
 
-**Recommended (built): the current cut, rendered on share; the link keeps the render it has until the person
-updates it.**
+**Changed 11-30 by the owner's decision.** Liam: "for the export I don't even think we should have a backend export
+option, it's too heavy." So nothing in the share path renders on our server. (The first build queued a server export
+on share; that is gone.) Built:
 
-- Making the link (the dialog's Public Link switch, or an email share) looks for a finished export of the video
-  whose edit is the current one (same digest), on the server (an export kept only on a computer has no file). If
-  there is one, the link plays it at once. If not, one server export is queued (`source: 'share'`, so nobody is
-  emailed about it) and the link shows **"Preparing this video…"** until it finishes (the page checks back).
-- The dialog says which cut the link plays. When the video has changed since, it offers **"Update to the current
-  cut"**: a new render is queued and the link keeps playing the old one until the new one is ready, then switches.
-- A failed render: the link says the video isn't ready, and the dialog offers to try again.
+- **A finished export of the current cut, whoever made it**: one made on a Mac and uploaded for sharing, or a server
+  export while that path still exists. Making the link (the Public Link switch, or an email share) takes it at once.
+- **Otherwise, in the desktop app**: the dialog starts the person's own export on their Mac, saved where they choose
+  and **uploaded for sharing** (`src/components/studio/ui/share-render-local.ts`, the desktop app's local export with
+  `upload: true`; never the Export dialog's fallback to the server). The share is made naming that job, and the link
+  says **"Preparing this video…"** and refreshes itself until the upload lands. If the upload fails (the file kept on
+  the Mac), the link and the dialog say "It could not be uploaded for sharing."
+- **Otherwise, in a browser**: no share is made (409 `NEEDS_RENDER`). The dialog says "A shared video is made in the
+  Mac app: open this video in the Studio there and share it", and the Share button's tooltip says so too.
+- **"Update to the current cut"** works the same way: a fresh export if there is one, else this Mac's export. The link
+  keeps playing the old render until the new one is ready. In a browser it isn't offered while nothing fresh exists.
+- Only the person's own Mac export of this video can be attached (not someone else's, another video's, or a server job).
 - State: `studio_record`, collection `share-renders`, key = share id: `{ current?: {jobId, key, digest},
   next?: {jobId, digest}, failed? }` (the Studio's own service-role store: no column on `share`).
 
@@ -101,8 +107,8 @@ an update to the database"), and every other share works as today. No new settin
 
 - Large files: served in ranges from 32 MB parts through the app; each request costs one share read and one Storage
   fetch. Fine at today's scale; a CDN in front would be the next step.
-- The render queue: a share render is a normal server export, counted in the caps (`MAX_OPEN_EXPORTS`). A link made
-  while the queue is full answers the cap's message.
+- The Mac export: a share waits for the person's own computer to export and upload; a Mac that sleeps or quits
+  leaves the link "Preparing" (the Export dialog's Continue picks it up). No server queue is involved.
 - Abuse of public links: tokens are 131 bits; the video route is rate limited per IP like the share comments route;
   no indexing (the page's robots tag); revoke and expiry act at once.
 
@@ -110,8 +116,8 @@ an update to the database"), and every other share works as today. No new settin
 
 As planned above, with these details:
 
-- `src/lib/studio/server/share-render.ts`: the render state; making a link reuses a finished export of the same cut,
-  or a render of that cut already on its way for another link of the video, before it queues one.
+- `src/lib/studio/server/share-render.ts`: the render state; a finished export of the current cut, or the person's Mac
+  export named by its job (§1). It never queues a job.
 - `src/lib/studio/server/share-video.ts` (who may share; the signed playback address),
   `share-stream.ts` (the video and poster routes' check, rate limited per address), and
   `src/app/s/[token]/shared-video-client.tsx` (the player). While a video plays, the page reads the share again
@@ -137,6 +143,10 @@ The dev project does not have 728 (and it was not applied there), so the whole f
 The public page shots are `/dev/shared-video`, with the share API answered in the browser. The test video made for
 the Studio shots was trashed afterwards.
 
-**Not proven in a browser:** the server end to end on a database with 728: a real render queued and finished,
+**Not proven in a browser:** the server end to end on a database with 728: a real Mac export uploaded for a link,
 playback through the real stream route, revoking it, and a signed-in team member. The tests cover those rules
 (`share-render.test.ts`, `share-stream.test.ts`, `shares/__tests__/studio-video.test.ts`, `migration-728.test.ts`).
+
+After the 11-30 change to local exports, the dialog's two video cases (a browser saying "made in the Mac app", the
+Mac app starting its export) are covered by `share-dialog-video.test.tsx` and `share-render-local.test.ts`; the
+desktop app's real export and upload from the Share dialog is not proven (no Mac here).

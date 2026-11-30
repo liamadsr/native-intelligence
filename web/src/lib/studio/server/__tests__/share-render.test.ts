@@ -1,22 +1,31 @@
 /**
  * The render a Studio video's share link plays (../share-render.ts; docs/plans/studio-share-link.md §1–2), over the
- * in-memory tables: making a link queues one server export of the current cut ("preparing"), or takes a finished
- * export of that cut at once; a finished render is what plays; "Update to the current cut" keeps the old one playing
- * until the new one is ready; a failed render says so; two links of one video share one render; the sweep keeps a
- * shared render past 30 days while its link is on, and lets it go once the link is off. Made-up workspace.
+ * in-memory tables. Liam, 11-30: share a recording "like a link", and "for the export I don't even think we should
+ * have a backend export option, it's too heavy". So:
  *
- * Liam, 11-30: share a recording from Studio "without having to export and manually share a file, like a link".
+ *   - nothing in the share path ever queues a job;
+ *   - a finished export of the current cut, whoever made it (a Mac's upload, or a server export while that path
+ *     exists), is taken at once;
+ *   - otherwise the person's own Mac export, uploading for sharing, is attached: "preparing" until the upload lands,
+ *     then it plays; one whose upload failed (kept on the computer) says so; someone else's, another video's, or a
+ *     server job is refused;
+ *   - with neither, NEEDS_RENDER (a browser: the video is made in the Mac app);
+ *   - "Update to the current cut" keeps the old render playing until the new one is ready;
+ *   - the sweep keeps a shared render past 30 days while its link is on, and lets it go once the link is off.
+ *
+ * Made-up workspace and people.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createBlankVideo } from '../blank'
 import { openVideo, saveVideo } from '../videos'
-import { ensureShareRender, keptShareRenderKeys, settleShareRender, SHARE_RENDERS } from '../share-render'
+import { checkShareRenderSource, ensureShareRender, keptShareRenderKeys, MADE_IN_MAC_APP, settleShareRender, SHARE_RENDERS } from '../share-render'
 import { sweepStudio } from '../sweep'
-import { fakeContext, WS } from './fake'
+import { AVA, fakeContext, WS } from './fake'
 
 let env: ReturnType<typeof fakeContext>
 const SHARE = '5a5a5a5a-1111-4222-8333-000000000001'
 const OTHER_SHARE = '5a5a5a5a-1111-4222-8333-000000000002'
+const BEN = 'b2b2b2b2-1111-4222-8333-777777777777'
 
 beforeEach(() => {
   env = fakeContext()
@@ -25,80 +34,92 @@ beforeEach(() => {
 })
 
 const blank = () => createBlankVideo(env.ctx, { title: 'Launch walkthrough', seconds: 4, fps: 30 })
-const jobs = () => (env.tables.studio_job ?? []).filter((j) => j.kind === 'export')
+const jobCount = () => (env.tables.studio_job ?? []).length
 
-/** The worker finishing an export job: its file stored, the job completed with the key. */
-function finish(jobId: string, at?: string) {
+/** An export job of the video, as the Mac (local-export) or the server (export) leaves it. */
+function exportJob(videoId: string, over: Record<string, unknown> = {}) {
+  const id = crypto.randomUUID()
+  ;(env.tables.studio_job ??= []).push({ id, workspace_id: WS, video_id: videoId, kind: 'local-export', status: 'running', input: {}, result: null, error: null, cancel_requested: false, attempts: 1, created_by: AVA, created_at: new Date().toISOString(), updated_at: new Date().toISOString(), ...over })
+  return id
+}
+
+/** The upload landing: its file stored, the job completed with the key. */
+function land(jobId: string, at?: string) {
   const job = env.tables.studio_job!.find((j) => j.id === jobId)!
   const key = `exports/${jobId}/1/video.mp4`
   env.storage.put(`${WS}/${key}/0`, Uint8Array.from([0, 0, 0, 24, 102, 116, 121, 112]))
   ;(env.tables.studio_blob ??= []).push({ workspace_id: WS, key, bytes: 8, parts: 1, part_bytes: 32 * 1024 * 1024, content_type: 'video/mp4', sha256: null, created_at: at ?? new Date().toISOString() })
-  Object.assign(job, { status: 'completed', result: { key, bytes: 8, width: 1920, height: 1080, fps: 30, durationSeconds: 4 } })
+  Object.assign(job, { status: 'completed', result: { key, bytes: 8 } })
   return key
 }
 
-describe('render on share', () => {
-  it('queues one server export of the current cut, says preparing, then plays it once finished', async () => {
+describe('a link plays a file that exists: never one the server renders for it', () => {
+  it('with no export of the current cut and no Mac export: NEEDS_RENDER ("made in the Mac app"), and no job', async () => {
+    const video = await blank()
+    const before = jobCount()
+    await expect(checkShareRenderSource(env.ctx, video.id)).rejects.toMatchObject({ status: 409, code: 'NEEDS_RENDER', message: MADE_IN_MAC_APP })
+    await expect(ensureShareRender(env.ctx, SHARE, video.id)).rejects.toMatchObject({ code: 'NEEDS_RENDER' })
+    expect(jobCount()).toBe(before)
+  })
+
+  it("attaches the person's own Mac export: preparing until the upload lands, then it plays", async () => {
     const video = await blank()
     const { projectDigest } = await openVideo(env.ctx, video.id)
-    const state = await ensureShareRender(env.ctx, SHARE, video.id)
-    expect(jobs()).toHaveLength(1)
-    // Nobody is emailed about it (delivery.ts reads only 'editor' and 'agent'), and it names the cut it renders.
-    expect(jobs()[0]!.input).toMatchObject({ source: 'share', digest: projectDigest })
-    expect(state).toEqual({ next: { jobId: jobs()[0]!.id, digest: projectDigest } })
+    const job = exportJob(video.id)
+    const before = jobCount()
+    await checkShareRenderSource(env.ctx, video.id, job)
+    expect(await ensureShareRender(env.ctx, SHARE, video.id, { jobId: job })).toEqual({ next: { jobId: job, digest: projectDigest } })
+    expect(jobCount()).toBe(before)
     expect(await settleShareRender(env.ctx, SHARE, projectDigest)).toEqual({ status: 'preparing', updating: false, stale: false })
-
-    const key = finish(String(jobs()[0]!.id))
+    const key = land(job)
     expect(await settleShareRender(env.ctx, SHARE, projectDigest)).toEqual({ status: 'ready', updating: false, stale: false, key })
-    // Asking again does not render again.
-    await ensureShareRender(env.ctx, SHARE, video.id)
-    expect(jobs()).toHaveLength(1)
   })
 
-  it('takes a finished export of the same cut at once, without rendering', async () => {
+  it('a Mac export whose upload failed (kept on the computer) says so', async () => {
     const video = await blank()
-    const { projectDigest } = await openVideo(env.ctx, video.id)
-    await ensureShareRender(env.ctx, SHARE, video.id)
-    const key = finish(String(jobs()[0]!.id))
-    const state = await ensureShareRender(env.ctx, OTHER_SHARE, video.id)
-    expect(state.current).toEqual({ jobId: jobs()[0]!.id, key, digest: projectDigest })
-    expect(jobs()).toHaveLength(1)
+    const job = exportJob(video.id)
+    await ensureShareRender(env.ctx, SHARE, video.id, { jobId: job })
+    Object.assign(env.tables.studio_job!.find((j) => j.id === job)!, { status: 'completed', result: { kept: 'computer' } })
+    expect(await settleShareRender(env.ctx, SHARE, null)).toEqual({ status: 'failed', updating: false, stale: false, failed: 'It could not be uploaded for sharing.' })
   })
 
-  it('two links of one video wait for the same render', async () => {
+  it("refuses someone else's Mac export, another video's, a server job, and one that ended", async () => {
     const video = await blank()
-    const a = await ensureShareRender(env.ctx, SHARE, video.id)
-    const b = await ensureShareRender(env.ctx, OTHER_SHARE, video.id)
-    expect(jobs()).toHaveLength(1)
-    expect(b.next?.jobId).toBe(a.next?.jobId)
+    const other = await blank()
+    await expect(checkShareRenderSource(env.ctx, video.id, exportJob(video.id, { created_by: BEN }))).rejects.toMatchObject({ status: 404 })
+    await expect(checkShareRenderSource(env.ctx, video.id, exportJob(other.id))).rejects.toMatchObject({ status: 404 })
+    await expect(checkShareRenderSource(env.ctx, video.id, exportJob(video.id, { kind: 'export' }))).rejects.toMatchObject({ status: 404 })
+    await expect(checkShareRenderSource(env.ctx, video.id, exportJob(video.id, { status: 'failed' }))).rejects.toMatchObject({ status: 409 })
+    await expect(checkShareRenderSource(env.ctx, video.id, 'not-a-job')).rejects.toMatchObject({ status: 400 })
   })
 
-  it('"Update to the current cut" renders the edit as it is now; the link keeps the old render until then', async () => {
+  it('takes a finished export of the current cut at once, whoever made it (a server one too, while that path exists)', async () => {
     const video = await blank()
-    await ensureShareRender(env.ctx, SHARE, video.id)
-    const oldKey = finish(String(jobs()[0]!.id))
+    const { project, projectDigest } = await openVideo(env.ctx, video.id)
+    const job = exportJob(video.id, { kind: 'export', created_by: BEN, input: { project } })
+    const key = land(job)
+    await checkShareRenderSource(env.ctx, video.id)
+    expect((await ensureShareRender(env.ctx, OTHER_SHARE, video.id)).current).toEqual({ jobId: job, key, digest: projectDigest })
+  })
+
+  it('"Update to the current cut" waits for the new Mac export; the link keeps the old render until then', async () => {
+    const video = await blank()
+    const first = exportJob(video.id)
+    await ensureShareRender(env.ctx, SHARE, video.id, { jobId: first })
+    const oldKey = land(first)
+    await settleShareRender(env.ctx, SHARE, null)
 
     const { project, projectDigest } = await openVideo(env.ctx, video.id)
-    const saved = await saveVideo(env.ctx, { ...project, title: 'Launch walkthrough v2' }, projectDigest)
-    const newDigest = saved.projectDigest
+    const newDigest = (await saveVideo(env.ctx, { ...project, title: 'Launch walkthrough v2' }, projectDigest)).projectDigest
     expect(await settleShareRender(env.ctx, SHARE, newDigest)).toMatchObject({ status: 'ready', stale: true, key: oldKey })
 
-    await ensureShareRender(env.ctx, SHARE, video.id, { refresh: true })
-    expect(jobs()).toHaveLength(2)
+    // In a browser there is nothing to wait for: refused, and the old render keeps playing.
+    await expect(ensureShareRender(env.ctx, SHARE, video.id, { refresh: true })).rejects.toMatchObject({ code: 'NEEDS_RENDER' })
+    const second = exportJob(video.id)
+    await ensureShareRender(env.ctx, SHARE, video.id, { refresh: true, jobId: second })
     expect(await settleShareRender(env.ctx, SHARE, newDigest)).toEqual({ status: 'ready', updating: true, stale: true, key: oldKey })
-
-    const newKey = finish(String(jobs()[1]!.id))
+    const newKey = land(second)
     expect(await settleShareRender(env.ctx, SHARE, newDigest)).toEqual({ status: 'ready', updating: false, stale: false, key: newKey })
-  })
-
-  it('a failed render says so, and making the link again tries again', async () => {
-    const video = await blank()
-    await ensureShareRender(env.ctx, SHARE, video.id)
-    Object.assign(env.tables.studio_job!.find((j) => j.kind === 'export')!, { status: 'failed', error: 'The worker ran out of memory.' })
-    expect(await settleShareRender(env.ctx, SHARE, null)).toEqual({ status: 'failed', updating: false, stale: false, failed: 'The worker ran out of memory.' })
-    await ensureShareRender(env.ctx, SHARE, video.id)
-    expect(jobs()).toHaveLength(2)
-    expect(await settleShareRender(env.ctx, SHARE, null)).toMatchObject({ status: 'preparing' })
   })
 })
 
@@ -108,15 +129,15 @@ describe('retention: a shared render lives as long as its link', () => {
 
   it('the sweep keeps a 40-day-old render an active link plays, and removes it once the link is off', async () => {
     const video = await blank()
-    await ensureShareRender(env.ctx, SHARE, video.id)
-    const key = finish(String(jobs()[0]!.id), daysAgo(40))
+    const job = exportJob(video.id)
+    await ensureShareRender(env.ctx, SHARE, video.id, { jobId: job })
+    const key = land(job, daysAgo(40))
     await settleShareRender(env.ctx, SHARE, null)
     // Another 40-day-old export no link plays.
-    const strayJob = crypto.randomUUID()
-    const stray = `exports/${strayJob}/1/video.mp4`
+    const stray = `exports/${crypto.randomUUID()}/1/video.mp4`
     env.storage.put(`${WS}/${stray}/0`, Uint8Array.from([1]))
     env.tables.studio_blob!.push({ workspace_id: WS, key: stray, bytes: 1, parts: 1, part_bytes: 32, content_type: 'video/mp4', sha256: null, created_at: daysAgo(40) })
-    const share = { id: SHARE, workspace_id: WS, shareable_type: 'studio_video', shareable_id: video.id, is_active: true, expires_at: null }
+    const share = { id: SHARE, workspace_id: WS, shareable_type: 'studio_video', shareable_id: video.id, is_active: true, expires_at: null as string | null }
     env.tables.share = [share]
 
     expect([...(await keptShareRenderKeys(env.ctx.supabase, NOW.getTime()))]).toContain(`${WS}:${key}`)
@@ -126,7 +147,7 @@ describe('retention: a shared render lives as long as its link', () => {
     expect(keys()).not.toContain(stray)
 
     // An expired link keeps nothing; nor does a revoked one.
-    share.expires_at = daysAgo(1) as never
+    share.expires_at = daysAgo(1)
     expect((await keptShareRenderKeys(env.ctx.supabase, NOW.getTime())).size).toBe(0)
     share.expires_at = null
     share.is_active = false

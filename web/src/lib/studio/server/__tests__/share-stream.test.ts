@@ -22,7 +22,7 @@ import { ensureShareRender } from '../share-render'
 import { forgetStreamHits, serveSharedVideo, STREAM_REQUESTS_PER_MINUTE } from '../share-stream'
 import { PLAY_LINK_SECONDS, playAddresses, playSignatureValid } from '../share-video'
 import { thumbnailKey } from '../thumbnails'
-import { fakeContext, WS } from './fake'
+import { AVA, fakeContext, WS } from './fake'
 
 const ENV = { SUPABASE_SERVICE_ROLE_KEY: 'test-service-role-key', NODE_ENV: 'test' }
 const TOKEN = 'Pub1icL1nkT0kenAbCdEfG'
@@ -77,9 +77,10 @@ beforeEach(async () => {
   vi.spyOn(console, 'error').mockImplementation(() => undefined)
   videoId = (await createBlankVideo(env.ctx, { title: 'Onboarding tour', seconds: 4, fps: 30 })).id
   env.tables.share = [shareRow(), shareRow({ id: '5a5a5a5a-1111-4222-8333-000000000002', share_type: 'email', shared_with_email: 'Client@Example.test', share_token: EMAIL_TOKEN })]
-  // Both shares' render, finished: one export of the current cut.
-  for (const share of env.tables.share) await ensureShareRender(env.ctx, String(share.id), videoId)
-  const job = env.tables.studio_job!.find((j) => j.kind === 'export')!
+  // Both shares' render: the person's Mac export, uploaded for sharing.
+  const job = { id: crypto.randomUUID(), workspace_id: WS, video_id: videoId, kind: 'local-export', status: 'running', input: {}, result: null as unknown, created_by: AVA }
+  ;(env.tables.studio_job ??= []).push(job)
+  for (const share of env.tables.share) await ensureShareRender(env.ctx, String(share.id), videoId, { jobId: job.id })
   const key = `exports/${job.id}/1/video.mp4`
   env.storage.put(`${WS}/${key}/0`, BYTES)
   env.tables.studio_blob!.push({ workspace_id: WS, key, bytes: BYTES.length, parts: 1, part_bytes: 32 * 1024 * 1024, content_type: 'video/mp4', sha256: null, created_at: new Date().toISOString() })

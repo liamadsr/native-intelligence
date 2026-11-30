@@ -1,10 +1,15 @@
 // The render a Studio video's share link plays (docs/plans/studio-share-link.md §1–2).
 //
-// Liam, 11-30: "share a recording from Studio without having to export and manually share a file, like a link".
-// So making a link (public.share, shareable_type 'studio_video', migration 728) also makes sure there is a file to
-// play: a finished export of the video's current cut when there is one, else one server export queued for the link
-// (input.source 'share': delivery.ts never emails anyone about it). Until it finishes the link says it is preparing.
-// "Update to the current cut" queues a new one; the link keeps playing the one it has until the new one is ready.
+// Liam, 11-30: "share a recording from Studio without having to export and manually share a file, like a link". And,
+// the same day: "for the export I don't even think we should have a backend export option, it's too heavy." So a
+// link's video is a file that already exists, never one the server renders for it:
+//   - a finished export of the video's current cut, whoever made it (one made on a Mac and uploaded for sharing, or a
+//     server export while that path still exists), taken at once;
+//   - otherwise the person's own export on their Mac, started by the Share dialog in the desktop app with "upload for
+//     sharing" (local-jobs.ts), named here by its job: the link says "Preparing" until the upload lands.
+// Nothing in this file queues a job. "Update to the current cut" is the same, with the old render playing until the
+// new one is ready. In a browser with no fresh export there is nothing to attach, and the share isn't made
+// (NEEDS_RENDER: the dialog says the video is made in the Mac app).
 //
 // The state is the Studio's own (studio_record, collection SHARE_RENDERS, key = the share's id), read and written on
 // the service client like every Studio table. The sweep (sweep.ts) keeps every export an active share names; once
@@ -12,8 +17,8 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { getBlob } from './blobs'
 import { isUuid, must, type StudioContext } from './context'
+import { StudioError } from './errors'
 import { isExportKind, LIGHT_FIELDS, type JobRow } from './jobs'
-import { queueExport } from './media'
 import { deleteRecord, getRecord, putRecord } from './records'
 import { docDigest } from './stable'
 import { openVideo } from './videos'
@@ -76,38 +81,77 @@ export async function freshExport(ctx: StudioContext, videoId: string, digest: s
   return null
 }
 
-/** A share render of this cut still queued or running, by its job id, or null. */
-async function openShareRender(ctx: StudioContext, videoId: string, digest: string): Promise<string | null> {
-  const rows = must(
-    await ctx.supabase.from('studio_job').select('id').eq('workspace_id', ctx.workspaceId).eq('video_id', videoId).eq('kind', 'export')
-      .in('status', ['queued', 'running']).eq('cancel_requested', false).eq('input->>digest', digest).order('created_at', { ascending: false }).limit(1),
-    'read the renders on their way',
-  ) as { id: string }[] | null
-  return rows?.[0]?.id ?? null
-}
-
 /** A share's render state (empty when it has none). */
 export async function readShareRender(ctx: StudioContext, shareId: string): Promise<ShareRenderState> {
   return (await getRecord<ShareRenderState>(ctx, SHARE_RENDERS, shareId)) ?? {}
 }
 
+/** What the person is told when there is nothing to play and nothing on its way (a browser, no fresh export). */
+export const MADE_IN_MAC_APP = 'A shared video is made in the Mac app: open this video in the Studio there and share it. The link plays once it has uploaded.'
+
+/** 409 NEEDS_RENDER: no finished export of the current cut, and no export from this person's Mac to wait for. */
+export const needsRenderError = () => new StudioError(MADE_IN_MAC_APP, 409, 'NEEDS_RENDER')
+
+/** What a link says when its Mac export kept the file on the Mac (the upload failed). local-export.ts's words. */
+const UPLOAD_LOST = 'It could not be uploaded for sharing.'
+
 /**
- * Make sure a share has something to play, or is on its way to: the current cut's export when there is one,
- * otherwise a server export queued. `refresh` (the dialog's "Update to the current cut") does this even when the
- * share already plays a render; the old one keeps playing until the new one is ready. Answers the state written.
+ * The person's own export on their Mac, of this video, to attach to a share (queued or running, or finished and
+ * uploaded): its id, or why not. Never a server export: the share path makes none and attaches none.
  */
-export async function ensureShareRender(ctx: StudioContext, shareId: string, videoId: string, options: { refresh?: boolean } = {}): Promise<ShareRenderState> {
+async function attachableLocalExport(ctx: StudioContext, videoId: string, jobId: unknown): Promise<string> {
+  if (!isUuid(jobId)) throw new StudioError('That is not an export.', 400, 'INVALID')
+  const job = must(
+    await ctx.supabase.from('studio_job').select('id, kind, status, video_id, created_by, result').eq('workspace_id', ctx.workspaceId).eq('id', jobId).maybeSingle(),
+    'read that export',
+  ) as { id: string; kind: string; status: string; video_id: string | null; created_by: string | null; result: { kept?: unknown } | null } | null
+  if (!job || job.kind !== 'local-export' || job.video_id !== videoId || !ctx.userId || job.created_by !== ctx.userId) {
+    throw new StudioError('That export is not one of this video from your computer.', 404, 'NOT_FOUND')
+  }
+  if (job.status === 'failed' || job.status === 'cancelled') throw new StudioError('That export ended without a file.', 409, 'ENDED')
+  if (job.status === 'completed' && job.result?.kept === 'computer') throw new StudioError(UPLOAD_LOST, 409, 'KEPT_ON_COMPUTER')
+  return job.id
+}
+
+/**
+ * Whether the video has a finished export of its current cut (any kind, whoever made it): the dialog then shares at
+ * once, without asking the Mac for one.
+ */
+export async function hasFreshExport(ctx: StudioContext, videoId: string, digest: string): Promise<boolean> {
+  return !!(await freshExport(ctx, videoId, digest))
+}
+
+/**
+ * Whether a share of this video can be made now: the person's own Mac export named by `jobId`, or a finished export
+ * of the current cut. Throws NEEDS_RENDER when neither (the share is then not made).
+ */
+export async function checkShareRenderSource(ctx: StudioContext, videoId: string, jobId?: unknown): Promise<void> {
+  const { projectDigest } = await openVideo(ctx, videoId)
+  if (jobId !== undefined && jobId !== null) {
+    await attachableLocalExport(ctx, videoId, jobId)
+    return
+  }
+  if (!(await freshExport(ctx, videoId, projectDigest))) throw needsRenderError()
+}
+
+/**
+ * Give a share something to play, or to wait for: a finished export of the current cut when there is one, else the
+ * person's own Mac export `jobId` (uploading for sharing). `refresh` ("Update to the current cut") does this even when
+ * the share already plays a render; the old one keeps playing until the new one is ready. With neither, a share
+ * already waiting for this cut keeps waiting, and anything else is refused (NEEDS_RENDER). Never queues a job.
+ */
+export async function ensureShareRender(ctx: StudioContext, shareId: string, videoId: string, options: { refresh?: boolean; jobId?: unknown } = {}): Promise<ShareRenderState> {
   const state = await readShareRender(ctx, shareId)
-  const { project, projectDigest } = await openVideo(ctx, videoId)
+  const { projectDigest } = await openVideo(ctx, videoId)
   if (state.current && !options.refresh) return state
   if (state.current?.digest === projectDigest) return state
-  if (state.next?.digest === projectDigest) return state
   const fresh = await freshExport(ctx, videoId, projectDigest)
-  // A render of this cut already on its way (another share of the video asked for it) is waited for, not doubled.
-  const jobId = fresh ? null : (await openShareRender(ctx, videoId, projectDigest)) ?? (await queueExport(ctx, project, 'share', { digest: projectDigest })).id
-  const next: ShareRenderState = fresh
-    ? { current: fresh }
-    : { ...(state.current ? { current: state.current } : {}), next: { jobId: jobId!, digest: projectDigest } }
+  let next: ShareRenderState
+  if (fresh) next = { current: fresh }
+  else if (options.jobId !== undefined && options.jobId !== null) {
+    next = { ...(state.current ? { current: state.current } : {}), next: { jobId: await attachableLocalExport(ctx, videoId, options.jobId), digest: projectDigest } }
+  } else if (state.next?.digest === projectDigest) return state
+  else throw needsRenderError()
   await putRecord(ctx, SHARE_RENDERS, shareId, next)
   return next
 }
@@ -126,12 +170,13 @@ export async function settleShareRender(ctx: StudioContext, shareId: string, vid
     ) as (Pick<JobRow, 'id' | 'kind' | 'status' | 'result' | 'error'>) | null
     let settled: ShareRenderState | null = null
     if (!job || !isExportKind(job.kind) || job.status === 'failed' || job.status === 'cancelled') {
-      settled = { ...(state.current ? { current: state.current } : {}), failed: job?.error || "The video couldn't be prepared." }
+      settled = { ...(state.current ? { current: state.current } : {}), failed: job?.error || 'The export on the Mac ended without a file.' }
     } else if (job.status === 'completed') {
-      const key = typeof job.result?.key === 'string' ? job.result.key : null
+      // An export from a Mac that kept its file there (its upload failed) has nothing for the link.
+      const key = typeof job.result?.key === 'string' && (job.result as { kept?: unknown }).kept !== 'computer' ? job.result.key : null
       settled = key && (await getBlob(ctx, key))
         ? { current: { jobId: job.id, key, digest: state.next.digest } }
-        : { ...(state.current ? { current: state.current } : {}), failed: "The video couldn't be prepared." }
+        : { ...(state.current ? { current: state.current } : {}), failed: UPLOAD_LOST }
     }
     if (settled) {
       await putRecord(ctx, SHARE_RENDERS, shareId, settled)

@@ -7,12 +7,14 @@ import { ensureShareRender, settleShareRender } from '@/lib/studio/server/share-
 import { StudioError } from '@/lib/studio/server/errors'
 
 /**
- * POST /api/account/shares/[id]/render: "Update to the current cut" in a
- * Studio video's Share dialog. Queues a render of the video as it is now (or
- * takes a finished export of it); the link keeps playing the render it has
- * until the new one is ready (docs/plans/studio-share-link.md §1).
+ * POST /api/account/shares/[id]/render {job_id?}: "Update to the current cut"
+ * in a Studio video's Share dialog. Takes a finished export of the video as it
+ * is now, or `job_id`, the person's Mac export uploading for sharing (the
+ * desktop app's dialog starts it); never queues one (Liam, 11-30: no export on
+ * our server). Neither: 409 NEEDS_RENDER. The link keeps playing the render it
+ * has until the new one is ready (docs/plans/studio-share-link.md §1).
  */
-export async function POST(_request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
   const supabase = await createClient()
   const {
@@ -38,7 +40,8 @@ export async function POST(_request: NextRequest, { params }: { params: Promise<
   if ('error' in studio) return NextResponse.json({ error: studio.error }, { status: studio.status })
 
   try {
-    await ensureShareRender(studio.ctx, share.id, share.shareable_id, { refresh: true })
+    const body = (await request.json().catch(() => ({}))) as { job_id?: unknown }
+    await ensureShareRender(studio.ctx, share.id, share.shareable_id, { refresh: true, jobId: body?.job_id })
     const { key: _key, ...render } = await settleShareRender(studio.ctx, share.id, studio.digest)
     return NextResponse.json({ render })
   } catch (err) {

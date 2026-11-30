@@ -21,6 +21,7 @@ const h = vi.hoisted(() => ({
   insertError: null as { code: string; message: string } | null,
   ensure: vi.fn(async () => ({})),
   studioOn: true,
+  fresh: true,
   tables: {} as Record<string, Record<string, unknown>[]>,
 }))
 
@@ -28,7 +29,18 @@ vi.mock('@/lib/workspace', () => ({ getCurrentWorkspaceId: async () => WS }))
 vi.mock('@/lib/share-token', () => ({ generateShareToken: () => 'tok-video-1' }))
 vi.mock('@/lib/notifications', () => ({ createNotification: vi.fn() }))
 vi.mock('@/lib/studio/server/auth', () => ({ studioSwitchedOn: async () => h.studioOn }))
-vi.mock('@/lib/studio/server/share-render', () => ({ ensureShareRender: h.ensure, settleShareRender: vi.fn() }))
+vi.mock('@/lib/studio/server/share-render', async () => {
+  const { StudioError } = await import('@/lib/studio/server/errors')
+  return {
+    ensureShareRender: h.ensure,
+    settleShareRender: vi.fn(),
+    hasFreshExport: vi.fn(async () => h.fresh),
+    // The real rule is share-render.test.ts's: here, a fresh export or a job named.
+    checkShareRenderSource: vi.fn(async (_ctx: unknown, _video: string, job?: unknown) => {
+      if (!h.fresh && !job) throw new StudioError('A shared video is made in the Mac app.', 409, 'NEEDS_RENDER')
+    }),
+  }
+})
 vi.mock('@/lib/admin', () => ({ getServiceClient: () => fakeDb(h.tables).client }))
 vi.mock('@/lib/supabase/server', () => ({
   createClient: async () => ({
@@ -64,6 +76,7 @@ beforeEach(() => {
   h.ensure.mockClear()
   h.insertError = null
   h.studioOn = true
+  h.fresh = true
   h.tables = {
     member: [{ id: 'member-ava', user_id: USER, workspace_id: WS, role: 'member' }],
     studio_video: [{ id: VIDEO, workspace_id: WS, title: 'Product tour', digest: 'd1', archived_at: null }],
@@ -77,7 +90,23 @@ describe('sharing a Studio video', () => {
     expect(h.insert).toHaveBeenCalledWith(expect.objectContaining({ workspace_id: WS, shareable_type: 'studio_video', shareable_id: VIDEO, share_type: 'link', access_level: 'view', created_by: 'member-ava' }))
     const body = await res.json()
     expect(body.share.share_url).toMatch(/\/s\/tok-video-1$/)
-    expect(h.ensure).toHaveBeenCalledWith(expect.objectContaining({ workspaceId: WS, userId: USER }), 'share-v1', VIDEO)
+    expect(h.ensure).toHaveBeenCalledWith(expect.objectContaining({ workspaceId: WS, userId: USER }), 'share-v1', VIDEO, { jobId: undefined })
+  })
+
+  it('with nothing of the current cut to play and no Mac export named: 409 NEEDS_RENDER, and no share is made', async () => {
+    h.fresh = false
+    const res = await link()
+    expect(res.status).toBe(409)
+    expect((await res.json()).code).toBe('NEEDS_RENDER')
+    expect(h.insert).not.toHaveBeenCalled()
+    expect(h.ensure).not.toHaveBeenCalled()
+  })
+
+  it("with the person's Mac export named, the share is made and waits for its upload", async () => {
+    h.fresh = false
+    const job = '1f1f1f1f-1111-4222-8333-000000000009'
+    expect((await link({ render_job_id: job })).status).toBe(200)
+    expect(h.ensure).toHaveBeenCalledWith(expect.anything(), 'share-v1', VIDEO, { jobId: job })
   })
 
   it('an email share of a video (one named person) is view only too', async () => {

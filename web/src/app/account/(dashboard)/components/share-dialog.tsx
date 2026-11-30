@@ -74,6 +74,19 @@ export interface ShareRender {
 /** How often the dialog checks back while a video's render is on its way. */
 const RENDER_POLL_MS = 4000
 
+/**
+ * What a browser is told when a video has no finished export of its current
+ * cut (Liam, 11-30: no export on our server): the server's NEEDS_RENDER words.
+ */
+export const MADE_IN_MAC_APP = 'A shared video is made in the Mac app: open this video in the Studio there and share it. The link plays once it has uploaded.'
+
+/**
+ * Start the person's own export of the video on their Mac, uploaded for
+ * sharing (the Studio passes it in the desktop app): its job, why not, or null
+ * when the person closed the save panel.
+ */
+export type MakeVideoRender = () => Promise<{ jobId: string } | { error: string } | null>
+
 interface ShareDialogProps {
   /**
    * A company has no public link or email share (the shares table holds
@@ -89,6 +102,8 @@ interface ShareDialogProps {
   /** Open from outside (the Studio header's Share button), with no trigger of its own. */
   open?: boolean
   onOpenChange?: (open: boolean) => void
+  /** A video, in the desktop app: how to make its file on this Mac when none of its current cut exists. */
+  makeVideoRender?: MakeVideoRender
 }
 
 const TITLE: Record<ShareDialogProps['shareableType'], string> = {
@@ -98,7 +113,7 @@ const TITLE: Record<ShareDialogProps['shareableType'], string> = {
   studio_video: 'Share Video',
 }
 
-export function ShareDialog({ shareableType, shareableId, trigger, open: openProp, onOpenChange }: ShareDialogProps) {
+export function ShareDialog({ shareableType, shareableId, trigger, open: openProp, onOpenChange, makeVideoRender }: ShareDialogProps) {
   const linkSharing = shareableType !== 'company'
   const video = shareableType === 'studio_video'
   const [openState, setOpenState] = useState(false)
@@ -109,6 +124,8 @@ export function ShareDialog({ shareableType, shareableId, trigger, open: openPro
     onOpenChange?.(next)
   }
   const [renderBusy, setRenderBusy] = useState(false)
+  // A video: whether a finished export of its current cut exists (GET answers it).
+  const [videoFresh, setVideoFresh] = useState(true)
   const [shares, setShares] = useState<Share[]>([])
   const [loading, setLoading] = useState(false)
   const [copied, setCopied] = useState(false)
@@ -131,6 +148,7 @@ export function ShareDialog({ shareableType, shareableId, trigger, open: openPro
       const all = data.shares as Share[]
       setShares(all)
       setLinkShare(all.find((s) => s.share_type === 'link' && s.is_active) || null)
+      if (data.video_render) setVideoFresh(!!data.video_render.fresh)
     } else if (res && !quiet) {
       const body = (await res.json().catch(() => null)) as { error?: string } | null
       if (body?.error) toast.error(body.error)
@@ -141,6 +159,27 @@ export function ShareDialog({ shareableType, shareableId, trigger, open: openPro
   useEffect(() => {
     if (open && linkSharing) fetchShares()
   }, [open, linkSharing, fetchShares])
+
+  /**
+   * A video with no finished export of its current cut: its file is made on
+   * this Mac and uploaded for sharing (the job the share waits for). In a
+   * browser, nothing to make it with: says so. `undefined` when none is needed,
+   * null when it can't go ahead.
+   */
+  async function videoRenderJob(): Promise<string | undefined | null> {
+    if (!video || videoFresh) return undefined
+    if (!makeVideoRender) {
+      toast.error(MADE_IN_MAC_APP)
+      return null
+    }
+    const made = await makeVideoRender().catch((err: unknown) => ({ error: err instanceof Error ? err.message : "Couldn't start the export on this Mac" }))
+    if (!made) return null
+    if ('error' in made) {
+      toast.error(made.error)
+      return null
+    }
+    return made.jobId
+  }
 
   async function toggleLinkShare() {
     setTogglingLink(true)
@@ -155,6 +194,11 @@ export function ShareDialog({ shareableType, shareableId, trigger, open: openPro
       else toast.error("Couldn't turn off the public link. It is still active.")
     } else {
       // Create
+      const renderJob = await videoRenderJob()
+      if (renderJob === null) {
+        setTogglingLink(false)
+        return
+      }
       const res = await fetch('/api/account/shares', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -163,6 +207,7 @@ export function ShareDialog({ shareableType, shareableId, trigger, open: openPro
           shareable_id: shareableId,
           share_type: 'link',
           access_level: 'view',
+          ...(renderJob ? { render_job_id: renderJob } : {}),
         }),
       }).catch(() => null)
       if (res?.ok) {
@@ -194,6 +239,11 @@ export function ShareDialog({ shareableType, shareableId, trigger, open: openPro
   async function handleEmailShare() {
     if (!emailInput.trim()) return
     setSharingEmail(true)
+    const renderJob = await videoRenderJob()
+    if (renderJob === null) {
+      setSharingEmail(false)
+      return
+    }
     const res = await fetch('/api/account/shares', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -204,13 +254,15 @@ export function ShareDialog({ shareableType, shareableId, trigger, open: openPro
         shared_with_email: emailInput.trim(),
         // A video's share is view only (comments have no Studio kind).
         access_level: video ? 'view' : 'comment',
+        ...(renderJob ? { render_job_id: renderJob } : {}),
       }),
     })
     if (res.ok) {
       setEmailInput('')
       fetchShares()
     } else {
-      toast.error(`Couldn't share with ${emailInput.trim()}`)
+      const body = (await res.json().catch(() => null)) as { error?: string } | null
+      toast.error(body?.error || `Couldn't share with ${emailInput.trim()}`)
     }
     setSharingEmail(false)
   }
@@ -232,6 +284,9 @@ export function ShareDialog({ shareableType, shareableId, trigger, open: openPro
   }
 
   const emailShares = shares.filter((s) => s.share_type === 'email' && s.is_active)
+  // A video with nothing of its current cut to play, in a browser: a new link
+  // or a new cut is made in the Mac app (the note below says so).
+  const macOnly = video && !videoFresh && !makeVideoRender
   const hasActiveShares = !!linkShare || emailShares.length > 0
 
   // A video: what its links play. Each share has its own render state; the
@@ -249,9 +304,19 @@ export function ShareDialog({ shareableType, shareableId, trigger, open: openPro
     const targets = shares.filter((s) => s.is_active)
     if (!targets.length) return
     setRenderBusy(true)
+    // The current cut made on this Mac once, for every link of the video.
+    const renderJob = await videoRenderJob()
+    if (renderJob === null) {
+      setRenderBusy(false)
+      return
+    }
     let failed: string | null = null
     for (const s of targets) {
-      const res = await fetch(`/api/account/shares/${s.id}/render`, { method: 'POST' }).catch(() => null)
+      const res = await fetch(`/api/account/shares/${s.id}/render`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(renderJob ? { job_id: renderJob } : {}),
+      }).catch(() => null)
       if (!res?.ok) failed = ((await res?.json().catch(() => null)) as { error?: string } | null)?.error || "Couldn't update the video"
     }
     if (failed) toast.error(failed)
@@ -313,7 +378,7 @@ export function ShareDialog({ shareableType, shareableId, trigger, open: openPro
                   id="link-toggle"
                   checked={!!linkShare}
                   onCheckedChange={toggleLinkShare}
-                  disabled={togglingLink}
+                  disabled={togglingLink || (macOnly && !linkShare)}
                 />
               </div>
 
@@ -450,7 +515,12 @@ export function ShareDialog({ shareableType, shareableId, trigger, open: openPro
             </div>
 
             {video && renderShare && (
-              <VideoRenderBlock render={render} busy={renderBusy} onUpdate={() => void updateRender()} />
+              <VideoRenderBlock render={render} busy={renderBusy} canMake={!macOnly} onUpdate={() => void updateRender()} />
+            )}
+            {macOnly && (
+              <p className="rounded-md border px-3 py-2 text-xs text-muted-foreground" data-share-video-mac-only="">
+                {MADE_IN_MAC_APP}
+              </p>
             )}
 
             <Separator />
@@ -475,7 +545,7 @@ export function ShareDialog({ shareableType, shareableId, trigger, open: openPro
                   size="sm"
                   className="h-8 shrink-0"
                   onClick={handleEmailShare}
-                  disabled={sharingEmail || !emailInput.trim()}
+                  disabled={sharingEmail || !emailInput.trim() || macOnly}
                 >
                   {sharingEmail ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : 'Share'}
                 </Button>
@@ -532,15 +602,15 @@ export function ShareDialog({ shareableType, shareableId, trigger, open: openPro
  * "Update to the current cut" makes a new one; the link keeps playing the one
  * it has until the new one is ready.
  */
-function VideoRenderBlock({ render, busy, onUpdate }: { render: ShareRender | null; busy: boolean; onUpdate: () => void }) {
+function VideoRenderBlock({ render, busy, canMake, onUpdate }: { render: ShareRender | null; busy: boolean; canMake: boolean; onUpdate: () => void }) {
   const status = render?.status ?? 'none'
   let text: string
-  if (status === 'preparing') text = 'Preparing the video for the link…'
-  else if (status === 'ready' && render?.updating) text = 'Preparing the current cut. The link plays the earlier one until then.'
+  if (status === 'preparing') text = 'Exporting on the Mac and uploading for the link…'
+  else if (status === 'ready' && render?.updating) text = 'Uploading the current cut from the Mac. The link plays the earlier one until then.'
   else if (status === 'ready' && render?.stale) text = 'The link plays an earlier cut of this video.'
   else if (status === 'ready') text = 'The link plays the current cut.'
   else text = render?.failed || "The video couldn't be prepared for the link."
-  const canUpdate = !busy && status !== 'preparing' && !render?.updating && (status !== 'ready' || !!render?.stale)
+  const canUpdate = canMake && !busy && status !== 'preparing' && !render?.updating && (status !== 'ready' || !!render?.stale)
   return (
     <div className="flex items-center gap-2 rounded-md border px-3 py-2" data-share-video-render={status}>
       {status === 'preparing' || render?.updating ? (

@@ -37,19 +37,24 @@ let container: HTMLDivElement
 let root: Root
 let calls: { url: string; method: string }[]
 let render: ShareRender
+let fresh: boolean
+let shares: unknown[]
 
 beforeEach(() => {
   container = document.createElement('div')
   document.body.append(container)
   root = createRoot(container)
   calls = []
+  fresh = true
+  shares = undefined as unknown as unknown[]
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
     calls.push({ url, method: init?.method ?? 'GET' })
     if (String(url).endsWith('/render')) {
       render = { status: 'ready', updating: true, stale: true }
       return new Response(JSON.stringify({ render }), { status: 200 })
     }
-    return new Response(JSON.stringify({ shares: [link(render)] }), { status: 200 })
+    if (init?.method === 'POST') return new Response(JSON.stringify({ share: link(render) }), { status: 200 })
+    return new Response(JSON.stringify({ shares: shares ?? [link(render)], video_render: { fresh } }), { status: 200 })
   }))
 })
 afterEach(() => {
@@ -58,9 +63,9 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-async function open() {
+async function open(makeVideoRender?: () => Promise<{ jobId: string } | { error: string } | null>) {
   await act(async () => {
-    root.render(h(ShareDialog, { shareableType: 'studio_video', shareableId: 'video-1', open: true, onOpenChange: () => undefined }))
+    root.render(h(ShareDialog, { shareableType: 'studio_video', shareableId: 'video-1', open: true, onOpenChange: () => undefined, makeVideoRender }))
   })
   await act(async () => {
     await new Promise((r) => setTimeout(r, 0))
@@ -85,7 +90,7 @@ describe('the Share dialog for a Studio video', () => {
   it('says preparing while the render is made', async () => {
     render = { status: 'preparing', updating: false, stale: false }
     await open()
-    expect(document.querySelector('[data-share-video-render="preparing"]')?.textContent).toContain('Preparing the video for the link')
+    expect(document.querySelector('[data-share-video-render="preparing"]')?.textContent).toContain('Exporting on the Mac and uploading for the link')
   })
 
   it('offers "Update to the current cut" when the video changed, and asks for a new render', async () => {
@@ -99,5 +104,30 @@ describe('the Share dialog for a Studio video', () => {
       await new Promise((r) => setTimeout(r, 0))
     })
     expect(calls).toContainEqual({ url: '/api/account/shares/share-1/render', method: 'POST' })
+  })
+
+  it('in a browser with nothing of the current cut to play: says it is made in the Mac app, and makes no link', async () => {
+    fresh = false
+    shares = []
+    await open()
+    expect(document.querySelector('[data-share-video-mac-only]')?.textContent).toContain('A shared video is made in the Mac app')
+    expect((document.getElementById('link-toggle') as HTMLButtonElement).disabled).toBe(true)
+    expect(calls.filter((c) => c.method === 'POST')).toEqual([])
+  })
+
+  it("in the Mac app: turning the link on starts this Mac's export, and the share waits for it", async () => {
+    fresh = false
+    shares = []
+    render = { status: 'preparing', updating: false, stale: false }
+    const make = vi.fn(async () => ({ jobId: 'job-mac-1' }))
+    await open(make)
+    expect(document.querySelector('[data-share-video-mac-only]')).toBeNull()
+    await act(async () => {
+      ;(document.getElementById('link-toggle') as HTMLButtonElement).click()
+      await new Promise((r) => setTimeout(r, 0))
+    })
+    expect(make).toHaveBeenCalledTimes(1)
+    const post = (fetch as unknown as { mock: { calls: [string, RequestInit][] } }).mock.calls.find(([u, i]) => u === '/api/account/shares' && i?.method === 'POST')!
+    expect(JSON.parse(String(post[1].body))).toMatchObject({ shareable_type: 'studio_video', share_type: 'link', render_job_id: 'job-mac-1' })
   })
 })

@@ -8,7 +8,7 @@ import { NextResponse, type NextRequest } from 'next/server'
 import { appUrl as appAddress } from '@/lib/app-url'
 import { getServiceClient } from '@/lib/admin'
 import { isShareKindMissing, SHARE_KIND_MISSING, studioShareContext } from '@/lib/studio/server/share-video'
-import { ensureShareRender, settleShareRender } from '@/lib/studio/server/share-render'
+import { checkShareRenderSource, ensureShareRender, hasFreshExport, settleShareRender } from '@/lib/studio/server/share-render'
 import { StudioError } from '@/lib/studio/server/errors'
 
 export async function GET(request: NextRequest) {
@@ -103,7 +103,14 @@ export async function GET(request: NextRequest) {
     })),
   )
 
-  return NextResponse.json({ shares: result })
+  // A video: whether a finished export of its current cut exists, so the
+  // dialog shares at once or asks the Mac for one (share-render.ts).
+  const videoRender =
+    studio && 'ctx' in studio
+      ? { fresh: await hasFreshExport(studio.ctx, shareableId, studio.digest).catch(() => false) }
+      : undefined
+
+  return NextResponse.json({ shares: result, ...(videoRender ? { video_render: videoRender } : {}) })
 }
 
 export async function POST(request: NextRequest) {
@@ -135,6 +142,9 @@ export async function POST(request: NextRequest) {
     show_ai_summary = true,
     show_decisions = true,
     expires_at,
+    // A video's link: the person's own Mac export it plays once uploaded
+    // (share-render.ts). Without one, a finished export of the current cut.
+    render_job_id,
   } = body
 
   if (!shareable_type || !shareable_id || !share_type) {
@@ -192,6 +202,15 @@ export async function POST(request: NextRequest) {
     if (access_level !== 'view') {
       return NextResponse.json({ error: 'A Studio video can be shared to view only' }, { status: 400 })
     }
+    // Liam, 11-30: no export on our server ("it's too heavy"). A share is made
+    // only once there is something to play: a finished export of the current
+    // cut, or this person's Mac export uploading for sharing. Otherwise 409
+    // NEEDS_RENDER, and the dialog says it is made in the Mac app.
+    try {
+      await checkShareRenderSource(studio.ctx, shareable_id, render_job_id)
+    } catch (err) {
+      return studioRefusal(err)
+    }
   } else {
     // RLS hides someone else's private document (migration 369), so only its
     // creator can share one: anyone else gets the 404.
@@ -224,7 +243,7 @@ export async function POST(request: NextRequest) {
 
     if (existing) {
       const appUrl = appAddress()
-      if (studio && 'ctx' in studio) await prepareRender(studio.ctx, existing.id, shareable_id)
+      if (studio && 'ctx' in studio) await prepareRender(studio.ctx, existing.id, shareable_id, render_job_id)
       return NextResponse.json({
         share: { ...existing, share_url: `${appUrl}/s/${existing.share_token}` },
         existing: true,
@@ -264,7 +283,7 @@ export async function POST(request: NextRequest) {
   // A video's link plays a render of its current cut: one made already, or
   // one queued now (the link says "Preparing" until it is ready).
   let renderError: string | null = null
-  if (studio && 'ctx' in studio) renderError = await prepareRender(studio.ctx, share.id, shareable_id)
+  if (studio && 'ctx' in studio) renderError = await prepareRender(studio.ctx, share.id, shareable_id, render_job_id)
 
   // Notify email share recipients who are workspace members (non-blocking)
   if (share_type === 'email' && shared_with_email) {
@@ -316,18 +335,26 @@ export async function POST(request: NextRequest) {
   })
 }
 
+/** A Studio refusal as this route answers errors; anything else a 500. */
+function studioRefusal(err: unknown) {
+  if (err instanceof StudioError) return NextResponse.json({ error: err.message, code: err.code }, { status: err.status })
+  console.error('[shares] checking a video render failed:', err instanceof Error ? err.message : err)
+  return NextResponse.json({ error: "The video couldn't be checked." }, { status: 500 })
+}
+
 /**
- * Queue (or find) the render a video's link plays. The share stands either
- * way: a render that can't start now (the export queue full) is said, and the
- * dialog offers to try again.
+ * Attach the render a video's link plays: a finished export of the current
+ * cut, or the person's Mac export (checked before the share was made). Never
+ * queues one. The share stands either way; a failure is said.
  */
 async function prepareRender(
   ctx: Parameters<typeof ensureShareRender>[0],
   shareId: string,
   videoId: string,
+  jobId: unknown,
 ): Promise<string | null> {
   try {
-    await ensureShareRender(ctx, shareId, videoId)
+    await ensureShareRender(ctx, shareId, videoId, { jobId })
     return null
   } catch (err) {
     if (err instanceof StudioError) return err.message
