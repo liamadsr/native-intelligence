@@ -86,6 +86,7 @@ import { frontCard, holdFrontCard } from './front-card'
 import { besideAppRail, minimizeCard, minimizeSoon, minimizedCard, minimizedFlightKey, recheckMinimized, subscribeBesideAppRail, subscribeMinimized } from './minimized-card'
 import { landTileFlight } from '@/lib/chat/tile-flight'
 import { PANEL_GUTTER_PX } from '@/app/account/(dashboard)/side-panels/space-plan'
+import { CARD_LAYER_Z } from '@/lib/layers'
 
 
 const CardBody = React.lazy(() => import('./card-body'))
@@ -302,6 +303,8 @@ const FULL_SCREEN_PAGE = fullScreenSizes('calc(100cqh - 1rem)')
  */
 const CARD_PANEL_TOP_VAR = '--card-panel-top'
 const FULL_SCREEN_LAYER_STYLE = {
+  // Its place among the window's layers (src/lib/layers.ts): the Studio's dialogs go over it.
+  zIndex: CARD_LAYER_Z,
   // `left` is on the className: past the page panel only from `md` up beside
   // the rail (an inline style would hold below `md` too).
   // --card-layer-top: set from `md` up beside the rail (the className); the header's bottom otherwise, as before.
@@ -1108,7 +1111,7 @@ export function ShowToolCard({
             // j/k, Esc) are the card's until the person clicks elsewhere.
             tabIndex={-1}
             // Everything behind the card goes soft and grey (tailwind.css), so
-            // the card is what's in focus. z-50 like Radix's popovers, which
+            // the card is what's in focus. z-50 (CARD_LAYER_Z) like Radix's popovers, which
             // open after it and so paint over it. In the dashboard it starts
             // at the app rail's edge (--app-rail-w), past the page panel while
             // it shows (--page-panel-w: the panel stays clickable beside it,
@@ -1127,7 +1130,7 @@ export function ShowToolCard({
             // wide side padding given up beside the call's column. Beside the
             // rail the card takes the room too, a panel's gap from each side
             // (Liam, 11-21: "the width of the entire panel could be larger").
-            className="card-focus-backdrop card-page-layer fixed top-0 bottom-[var(--call-dock-b,0px)] right-[var(--call-dock-w,0px)] z-50 flex flex-col items-center px-4 pb-6 pt-14 outline-none sm:px-16 sm:[html[data-call-dock]_&]:px-4 md:[html[data-app-rail]_&]:px-2.5 md:pt-2 md:[html[data-app-rail]_&]:[--card-layer-top:min(var(--app-header-bottom,0px),var(--card-panel-top))] md:[html[data-app-rail]_&]:pt-[calc(var(--card-panel-top)_-_var(--card-layer-top))] left-[var(--app-rail-w,0px)] md:[html[data-app-rail]_&]:left-[calc(var(--app-rail-w,0px)_+_var(--page-panel-w,0px))] md:[html[data-app-rail]_&]:bottom-[calc(var(--composer-reserve,0px)_+_var(--call-dock-b,0px))]"
+            className="card-focus-backdrop card-page-layer fixed top-0 bottom-[var(--call-dock-b,0px)] right-[var(--call-dock-w,0px)] flex flex-col items-center px-4 pb-6 pt-14 outline-none sm:px-16 sm:[html[data-call-dock]_&]:px-4 md:[html[data-app-rail]_&]:px-2.5 md:pt-2 md:[html[data-app-rail]_&]:[--card-layer-top:min(var(--app-header-bottom,0px),var(--card-panel-top))] md:[html[data-app-rail]_&]:pt-[calc(var(--card-panel-top)_-_var(--card-layer-top))] left-[var(--app-rail-w,0px)] md:[html[data-app-rail]_&]:left-[calc(var(--app-rail-w,0px)_+_var(--page-panel-w,0px))] md:[html[data-app-rail]_&]:bottom-[calc(var(--composer-reserve,0px)_+_var(--call-dock-b,0px))]"
             style={FULL_SCREEN_LAYER_STYLE}
             // A press anywhere outside the card (the space all round, beside
             // the button under it) puts it back in its message. From `md` up
