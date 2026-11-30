@@ -45,7 +45,7 @@ export type ExportChoice = { where: 'computer'; destination: StudioExportDestina
 /** What the dialog knows of exporting on this computer (./ExportLocal.tsx), handed to its views. */
 type Local = {
   capability: LocalCapability | null;
-  /** Export on our server this time (the person chose it over a first-time download). */
+  /** Export on our server this time (the person chose it over this computer, or over a first-time download). */
   serverOnly: boolean;
   destination: StudioExportDestination | null;
   choose: () => Promise<StudioExportDestination | null>;
@@ -55,6 +55,8 @@ type Local = {
   downloading: boolean;
   received: { bytes: number; total: number } | null;
   useServer: () => void;
+  /** Back to this computer after choosing the server. */
+  useComputer: () => void;
   error: string | null;
   platform: 'macos' | 'windows' | 'other';
 };
@@ -160,6 +162,7 @@ export function ExportDialog(props: Props) {
   const local: Local = {
     capability, serverOnly, destination, downloading, received, error: localError, platform: platformOf(capability),
     useServer: () => setServerOnly(true),
+    useComputer: () => setServerOnly(false),
     choose: async () => {
       setLocalError(null);
       try { const picked = await studioLocalExport.pickDestination(exportFileName('', props.project.title || 'video')); if (picked) setDestination(picked); return picked ?? destination; }
@@ -335,7 +338,7 @@ function Setup(props: Props & { ended: EditorJob | null; list: React.ReactNode; 
 
     <OtherFormats {...props} />
 
-    <LocalWhere capability={local.serverOnly ? null : local.capability} destination={local.destination} choose={() => void local.choose()} downloading={local.downloading} received={local.received} useServer={local.useServer} />
+    <LocalWhere capability={local.capability} serverOnly={local.serverOnly} useComputer={local.useComputer} destination={local.destination} choose={() => void local.choose()} downloading={local.downloading} received={local.received} useServer={local.useServer} />
     {local.error ? <p className="xd-error" role="alert"><Icon name="warning" size={14} /><span>{local.error}</span></p> : null}
     {here ? null : <p className="xd-where"><Icon name="saveTo" size={16} /><span>{whereItGoes()}</span></p>}
     <div className="xd-foot">

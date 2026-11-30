@@ -20,8 +20,15 @@ It downloads `ffmpeg-7.1.5.tar.xz` (or takes `FFMPEG_TARBALL`), checks its SHA-2
 | `source/ffmpeg-7.1.5.tar.xz`, `source/build.sh`, `source/configure.txt` | the exact source and how it was built (the LGPL's corresponding source) |
 | `SHA256SUMS` | every file above |
 
-The desktop bundle carries `bin/`, `LICENSE.LGPL-2.1.txt` and `NOTICE.md`; the `source/` folder is published with the
-release (or carried too): distributing an LGPL program means offering its exact source. The runner's own notices
+Then `package.sh <out-dir> <darwin-arm64|win32-x64> <dist-dir>` checks it on the machine that built it (the
+programs run; `-encoders` has h264_videotoolbox or h264_mf; `-buildconf` has no `--enable-gpl` or `--enable-nonfree`;
+`-L` says LGPL; system libraries or Windows DLLs only; on macOS arm64 alone and a valid signature) and writes
+`studio-ffmpeg-<target>.zip`: everything under `studio-ffmpeg-<target>/`, namely `ffmpeg`, `ffprobe` (`.exe` on
+Windows), `LICENSE.LGPL-2.1.txt`, `NOTICE.md`, `source/` and a `SHA256SUMS` of them all, with a `.txt` of the
+archive's and each binary's SHA-256 and size. That zip is what the desktop app downloads on first use (pinned in
+`desktop/src-tauri/src/studio_local/components.json` by `desktop/scripts/pin-studio-ffmpeg.mjs`), so the LGPL's
+source and notices travel with the programs. Both run in `.github/workflows/studio-ffmpeg.yml`, by hand; hosting and
+pinning are the owner's steps (`desktop/README.md`, "Hosting and pinning our FFmpeg"). The runner's own notices
 (`licenses/NOTICES.txt`, `scripts/runner-licences.ts`) cover the packages in the runner folder; FFmpeg is downloaded
 beside it and carries the files above.
 
@@ -61,4 +68,5 @@ toolchain (`mingw-w64-x86_64-gcc`, `nasm`, `pkgconf`, `zlib`), the same script c
 ```
 
 Not built or run on Windows here: the workflow's job is the first place that proves it (and h264_mf's rungs,
-`encoder-probe.ts`, are only proven on a Windows machine).
+`encoder-probe.ts`, are only proven on a Windows machine). The job turns off git's CRLF conversion before the
+checkout: the repository has no `.gitattributes`, and MSYS2's bash refuses a script with CRLF line ends.

@@ -3,6 +3,37 @@
 Merged changes that do nothing for people until a new desktop build is released (`./release.sh`, on the Mac).
 Remove an entry once a release has shipped it.
 
+## Studio: exports on this computer, with our own FFmpeg
+
+Every Studio export in the desktop app goes to our server today: FFmpeg's pin in
+`src-tauri/src/studio_local/components.json` is a placeholder, so the app says "FFmpeg is not available for this
+version yet". This release can carry the real pin. Nothing works for anyone until a **signed desktop release
+carries the filled pins**, so before `./release.sh`:
+
+1. Run the workflow: Actions › "Studio FFmpeg (desktop)" › Run workflow. Note the run number `<N>`.
+2. Upload both zips to R2 at `studio-ffmpeg/7.1.5-r<N>/studio-ffmpeg-<target>.zip`.
+3. Run `desktop/scripts/pin-studio-ffmpeg.mjs` for both targets.
+4. Commit `components.json` through a pull request.
+5. Release (`./release.sh`, and the Windows build).
+
+The exact commands are in `desktop/README.md`, "Hosting and pinning our FFmpeg".
+
+Also in this build, whatever the pin: the hosts the app downloads from are read from `components.json`'s
+`downloadHosts` (the pin script adds R2's host there). The web side needs no new build: the Export dialog already
+defaults to this computer when the app says it can, and now offers "Export on our server instead" beside it (and
+the way back).
+
+Check on a Mac with Apple silicon after the build:
+
+- [ ] Studio › Export on a recording: "This computer needs a one-time download of …", with Export on our server
+      instead beside it.
+- [ ] Download and export: progress, then the video saved where you chose. The app's log says
+      `[studio-local] ffmpeg 7.1.5-r<N>: ready` and the encoder is VideoToolbox (the dialog's encoder line).
+- [ ] The same on a long screen recording at the display's own size (the one that ran out of memory on the server).
+- [ ] Export on our server instead still works from the same dialog.
+- [ ] On Windows x64: the same, with Media Foundation (`h264_mf`); its encoder rungs are only proven on a real
+      Windows computer.
+
 ## Studio: the script and checklist in the floating control
 
 The web side (the panel, the follower, the checklist, the Record dialog's "Script & checklist") works with every

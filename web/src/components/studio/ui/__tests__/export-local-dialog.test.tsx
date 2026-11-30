@@ -68,6 +68,25 @@ describe('before Export', () => {
     expect(start).toHaveBeenLastCalledWith({ where: 'computer', destination: { destinationId: 'd2', name: 'Spring launch 2.mp4' } })
   })
 
+  it('this computer is the default, and Export on our server instead is a choice, with the way back', async () => {
+    app.status.mockResolvedValue(ready)
+    app.pickDestination.mockResolvedValue({ destinationId: 'd1', name: 'Spring launch.mp4' })
+    const start = await render(null)
+    expect(text()).toContain('Exports on this computer.')
+    await act(async () => { button('Export on our server instead').click() })
+    expect(text()).toContain('Exports on our server this time.')
+    expect(text()).not.toContain('Exports on this computer.')
+    await act(async () => { button('Export MP4').click() })
+    await settle()
+    expect(start).toHaveBeenLastCalledWith()
+    expect(app.pickDestination).not.toHaveBeenCalled()
+    await act(async () => { button('Export on this computer').click() })
+    expect(text()).toContain('Exports on this computer.')
+    await act(async () => { button('Export MP4').click() })
+    await settle()
+    expect(start).toHaveBeenLastCalledWith({ where: 'computer', destination: { destinationId: 'd1', name: 'Spring launch.mp4' } })
+  })
+
   it('the app’s refusals show their sentence only, never the code', async () => {
     app.status.mockResolvedValue(ready)
     app.pickDestination.mockRejectedValue(new Error('busy: The app is saving another file. Try again in a moment.'))

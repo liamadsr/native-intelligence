@@ -57,15 +57,21 @@ export function useRunner(jobId: string | null): { runner: RunnerState; openedAt
 }
 
 /**
- * Before Export: where it runs and where it is saved. On this computer: the file it saves to, and Change (the save
- * panel). Not here: why, in one sentence (the export then runs on our server). A first-time download: its size, and
- * the choice of downloading or exporting on our server instead. A browser: nothing (the dialog's own note says where).
+ * Before Export: where it runs and where it is saved. This computer is the default whenever it can (the recording is
+ * already here: no upload, the computer's own encoder). On this computer: the file it saves to, Change (the save
+ * panel), and Export on our server instead. Not here: why, in one sentence (the export then runs on our server). A
+ * first-time download: its size, and the choice of downloading or exporting on our server instead. Chosen the server
+ * this time (`serverOnly`): said, with the way back. A browser: nothing (the dialog's own note says where).
  */
-export function LocalWhere({ capability, destination, choose, downloading, received, useServer }: {
+export function LocalWhere({ capability, destination, choose, downloading, received, useServer, serverOnly = false, useComputer }: {
   capability: LocalCapability | null; destination: StudioExportDestination | null; choose: () => void;
   downloading: boolean; received: { bytes: number; total: number } | null; useServer: () => void;
+  serverOnly?: boolean; useComputer?: () => void;
 }) {
   if (!capability || capability.kind === 'browser') return null;
+  if (serverOnly && (capability.kind === 'ready' || capability.kind === 'prepare')) return <p className="xd-local xd-local-server" role="status"><Icon name="export" size={16} />
+    <span>Exports on our server this time.</span>
+    {useComputer ? <Button variant="ghost" size="sm" className="st-app-button" onClick={useComputer}>Export on this computer</Button> : null}</p>;
   if (capability.kind === 'unavailable') return <p className="xd-local xd-local-server" role="status"><Icon name="warning" size={16} /><span>{capability.reason}</span></p>;
   if (capability.kind === 'prepare') {
     const percent = received && received.total > 0 ? Math.round(Math.min(1, received.bytes / received.total) * 100) : 0;
@@ -79,7 +85,8 @@ export function LocalWhere({ capability, destination, choose, downloading, recei
   }
   return <p className="xd-local xd-local-here"><Icon name="saveTo" size={16} />
     <span>Exports on this computer. {destination ? <>Saves to <strong className="xd-file">{destination.name}</strong>.</> : 'You choose where to save it.'}</span>
-    <Button variant="ghost" size="sm" className="st-app-button" onClick={choose}>{destination ? 'Change…' : 'Choose…'}</Button></p>;
+    <Button variant="ghost" size="sm" className="st-app-button" onClick={choose}>{destination ? 'Change…' : 'Choose…'}</Button>
+    <Button variant="ghost" size="sm" className="st-app-button" onClick={useServer}>Export on our server instead</Button></p>;
 }
 
 /** The export while it runs on this computer, or waits for it. */
