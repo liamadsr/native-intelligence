@@ -9,12 +9,15 @@
  *                   app (the chat's composer under an open page, a dialog). Space must not start playback while
  *                   someone types a message.
  *   studioPortal    its menus, popovers and dialogs are drawn in a layer of its own at the end of the document,
- *                   which wears the Studio's class so its stylesheet (ui/studio.css) reaches them.
+ *                   which wears the Studio's class so its stylesheet (ui/studio.css) reaches them, and stacks above
+ *                   the card the Studio is open in (src/lib/layers.ts).
  *   STUDIO_API      where its server is.
  *   studioFileBase  where a workspace's stored files (media, exports, thumbnails) are read from.
  *
  * Client-only.
  */
+
+import { STUDIO_LAYER_Z } from '@/lib/layers'
 
 /** The Studio's API (src/app/api/account/studio). */
 export const STUDIO_API = '/api/account/studio'
@@ -62,12 +65,18 @@ export function setStudioRoot(element: HTMLElement | null): void {
   queueMicrotask(prune)
 }
 
-/** The layer the Studio's menus, popovers and dialogs are drawn in. */
+/**
+ * The layer the Studio's menus, popovers and dialogs are drawn in. It is made once, the first time one opens, and
+ * the card the Studio is open in can be put on <body> after it (a full-screen card's layer is made each time it
+ * opens): so the layer stacks by its own z-index (STUDIO_LAYER_Z, above the card's), never by its place in the
+ * document. A box of no size at the window's corner (studio.css), so it covers and catches nothing itself; what is
+ * drawn in it places itself against the window (position: fixed) and keeps its order inside it.
+ */
 export function studioPortal(): HTMLElement {
   if (portal && portal.isConnected) return portal
   portal = document.createElement('div')
-  // display: contents, so the layer is no box of its own: what is drawn in it places itself.
   portal.className = 'ni-studio ni-studio-portal'
+  portal.style.zIndex = String(STUDIO_LAYER_Z)
   portal.dataset.studioPortal = ''
   document.body.appendChild(portal)
   return portal
