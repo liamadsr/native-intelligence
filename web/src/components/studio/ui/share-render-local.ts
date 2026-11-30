@@ -31,7 +31,8 @@ export async function startShareRender(
   project: EditorProject,
   deps: { request: Request; bridge: Pick<LocalBridge, 'status' | 'start' | 'pickDestination'> },
 ): Promise<{ jobId: string } | { error: string } | null> {
-  const capability = capabilityFor(await readLocalCapability(deps.bridge), project);
+  // `server: false`: a share's video is never made on our server (Liam, 11-30), so its refusal never says it goes there.
+  const capability = capabilityFor(await readLocalCapability(deps.bridge), project, false);
   if (capability.kind === 'prepare') return { error: SHARE_RENDER_WORDS.prepare };
   if (capability.kind !== 'ready') return { error: capability.kind === 'unavailable' ? capability.reason || SHARE_RENDER_WORDS.notHere : SHARE_RENDER_WORDS.notHere };
   let destination: StudioExportDestination | null;
