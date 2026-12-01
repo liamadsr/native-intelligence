@@ -3,6 +3,19 @@
 Merged changes that do nothing for people until a new desktop build is released (`./release.sh`, on the Mac).
 Remove an entry once a release has shipped it.
 
+## Double-click on the window's top zooms again
+
+Tauri's drag script zooms the window on a double-click of a drag strip (`data-tauri-drag-region`) with
+`plugin:window|internal_toggle_maximize`, and the app's capabilities granted only `start_dragging`: the double-click
+was refused by the ACL (Sentry JAVASCRIPT-NEXTJS-CG, since the top bar's strip stays under a full-screen card).
+`core:window:allow-internal-toggle-maximize` is now in `capabilities/default.json` and `dev.json`
+(`tests/app_commands.rs` holds it).
+
+Check on a Mac after the build:
+
+- [ ] Double-click the empty top strip of the main window: it zooms, and again: it goes back. With a card full
+      screen too (the card ends up minimized, as before).
+
 ## The sky's weather from the Mac's location (`sky_location`)
 
 The web side ("Weather location" in Settings, "Use my location" under the empty chat's weather line) works with

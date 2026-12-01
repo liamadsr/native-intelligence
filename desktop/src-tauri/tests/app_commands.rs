@@ -181,6 +181,25 @@ fn focus_own_window_is_granted_to_dashboard_windows_only() {
     assert!(windows.contains(&serde_json::json!("workspace-*")));
 }
 
+/// The window's drag strips (`data-tauri-drag-region`): Tauri's drag script
+/// starts a move with `start_dragging` and zooms on a double-click with
+/// `internal_toggle_maximize`. Both must be granted wherever a page can be
+/// dragged, or the double-click is refused by the ACL (Sentry, 11-30, once the
+/// top bar's strip stayed under a card). Neither reaches another window: both
+/// act on the window the press is in.
+#[test]
+fn drag_strips_can_move_and_zoom_the_window() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+    for file in ["default.json", "dev.json"] {
+        let capability: serde_json::Value =
+            serde_json::from_str(&read_source(dir.join("capabilities").join(file)).unwrap()).unwrap();
+        let permissions = capability["permissions"].as_array().unwrap();
+        for wanted in ["core:window:allow-start-dragging", "core:window:allow-internal-toggle-maximize"] {
+            assert!(permissions.contains(&serde_json::json!(wanted)), "{file}: {wanted}");
+        }
+    }
+}
+
 /// Presence (the always-on agent texts the person when they're away): the
 /// web asks `presence_state` whether they're at this Mac. It's granted like
 /// every app command, takes nothing from the page, answers only
