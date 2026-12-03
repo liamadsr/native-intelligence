@@ -2350,6 +2350,10 @@ function claudeArgs(p, session) {
     JSON.stringify(mcp),
     "--append-system-prompt",
     p.instructions,
+    // The person's model and effort (721; documented flags, `--model <alias or name>`, `--effort <level>`).
+    // Passed on every launch: a resume keeps its saved model only without `--model`.
+    ...p.model ? ["--model", p.model] : [],
+    ...p.effort ? ["--effort", p.effort] : [],
     ..."start" in session ? ["--session-id", session.start] : ["--resume", session.resume]
   ];
 }
@@ -2384,6 +2388,8 @@ var ClaudeStream = class {
   authFailed = false;
   mcpReported = false;
   mcpName = "";
+  /** The effort the person chose (721): the init line names none, so it is said with the model. */
+  effort = null;
   messageId = null;
   /** Message ids whose text came as deltas: their whole text blocks are not shown again. */
   streamed = /* @__PURE__ */ new Set();
@@ -2416,6 +2422,7 @@ var ClaudeStream = class {
     if (this.proc) throw new Error("this job already has a session");
     this.sessionId = "start" in session ? session.start : session.resume;
     this.mcpName = p.mcp.name;
+    this.effort = p.effort ?? null;
     const proc = this.launch.spawn(claudeArgs(p, session));
     this.proc = proc;
     proc.stdin.on("error", () => {
@@ -2524,7 +2531,7 @@ var ClaudeStream = class {
   }
   onInit(m) {
     if (typeof m.session_id === "string" && m.session_id !== this.sessionId) this.ev.log(`[worker] ${this.ctx.label} reports session ${m.session_id.slice(0, 80)}, not ${this.sessionId}`);
-    if (typeof m.model === "string" && m.model) this.ev.model({ model: m.model });
+    if (typeof m.model === "string" && m.model) this.ev.model(this.effort ? { model: m.model, effort: this.effort } : { model: m.model });
     if (this.mcpReported) return;
     const servers = Array.isArray(m.mcp_servers) ? m.mcp_servers.map(obj) : [];
     const ours = servers.find((s) => s.name === this.mcpName);
@@ -2829,7 +2836,9 @@ function threadParams(p) {
     approvalPolicy: "never",
     sandbox: "danger-full-access",
     developerInstructions: p.instructions,
-    config: { mcp_servers: { [p.mcp.name]: { url: p.mcp.url, http_headers: { Authorization: `Bearer ${p.mcp.token}` } } } }
+    config: { mcp_servers: { [p.mcp.name]: { url: p.mcp.url, http_headers: { Authorization: `Bearer ${p.mcp.token}` } } } },
+    // The person's model (721): `thread/start` and `thread/resume` take `model`. Effort is a turn's (turn/start `effort`).
+    ...p.model ? { model: p.model } : {}
   };
 }
 function contentText(content) {
@@ -2889,6 +2898,8 @@ var CodexAppServer = class {
   turn = null;
   cancelRequested = false;
   mcpName = "";
+  /** The effort the person chose (721), sent with every turn: `turn/start` takes `effort` ("this turn and subsequent turns"). */
+  effort = null;
   mcpReported = false;
   /** Agent messages whose text came as deltas: their completed text is not shown again. */
   streamed = /* @__PURE__ */ new Set();
@@ -2971,6 +2982,7 @@ var CodexAppServer = class {
   }
   async start(p) {
     this.mcpName = p.mcp.name;
+    this.effort = p.effort ?? null;
     await this.checkLogin();
     const res = obj(await this.conn().request("thread/start", threadParams(p)));
     const id = obj(res.thread).id;
@@ -2982,10 +2994,11 @@ var CodexAppServer = class {
   /** The thread's model and reasoning effort, as `thread/start` and `thread/resume` answer them (Codex's own settings). */
   sayModel(res) {
     if (typeof res.model !== "string" || !res.model) return;
-    this.ev.model({ model: res.model, effort: typeof res.reasoningEffort === "string" ? res.reasoningEffort : null });
+    this.ev.model({ model: res.model, effort: this.effort ?? (typeof res.reasoningEffort === "string" ? res.reasoningEffort : null) });
   }
   async resume(sessionId, p) {
     this.mcpName = p.mcp.name;
+    this.effort = p.effort ?? null;
     await this.checkLogin();
     this.threadId = sessionId;
     try {
@@ -3001,7 +3014,7 @@ var CodexAppServer = class {
     this.cancelRequested = false;
     this.turnId = null;
     const done = new Promise((resolve, reject) => this.turn = { resolve, reject });
-    rpc.request("turn/start", { threadId: this.threadId, input: [{ type: "text", text, text_elements: [] }] }).then(
+    rpc.request("turn/start", { threadId: this.threadId, input: [{ type: "text", text, text_elements: [] }], ...this.effort ? { effort: this.effort } : {} }).then(
       (res) => {
         const id = obj(obj(res).turn).id;
         if (typeof id === "string" && this.turn) {
@@ -3595,7 +3608,9 @@ ${e}`;
     return {
       cwd: this.opts.cwd,
       instructions: workerInstructions(this.opts.mode, this.opts.workspaceInstructions),
-      mcp: { name: MANAGER_SERVER, url: this.opts.mcp.url, token: this.opts.mcp.token }
+      mcp: { name: MANAGER_SERVER, url: this.opts.mcp.url, token: this.opts.mcp.token },
+      model: this.opts.model ?? null,
+      effort: this.opts.effort ?? null
     };
   }
   /** Run a session setup step; any failure is fatal (there is no session to go back to). */
@@ -3811,6 +3826,207 @@ ${e}`;
 // agents/local-agent/workers/lib/env.ts
 import { accessSync, constants as fsConstants2, lstatSync as lstatSync2, realpathSync as realpathSync3, statSync as statSync3 } from "node:fs";
 import { basename as basename2, join as join2 } from "node:path";
+
+// agents/local-agent/workers/registry.json
+var registry_default = {
+  "claude-code": {
+    label: "Claude Code",
+    cli: "claude",
+    driver: "claude-stream",
+    env: {
+      CLAUDE_CODE_TMPDIR: "$TMP",
+      DISABLE_AUTOUPDATER: "1"
+    },
+    homeFolders: [
+      ".claude"
+    ],
+    login: {
+      keychain: true
+    },
+    signInHint: "Claude Code isn't signed in on this Mac. Open Terminal, run `claude`, then `/login`.",
+    models: [
+      {
+        id: "opus",
+        label: "Opus",
+        efforts: [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ]
+      },
+      {
+        id: "sonnet",
+        label: "Sonnet",
+        efforts: [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ]
+      },
+      {
+        id: "haiku",
+        label: "Haiku",
+        efforts: [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ]
+      }
+    ],
+    efforts: [
+      "low",
+      "medium",
+      "high",
+      "xhigh",
+      "max"
+    ]
+  },
+  codex: {
+    label: "Codex",
+    cli: "codex",
+    driver: "codex-app-server",
+    homeFolders: [
+      ".codex"
+    ],
+    login: {
+      files: [
+        {
+          path: ".codex/auth.json",
+          scratch: [
+            ".codex/.auth-*",
+            ".codex/auth.json.lock",
+            ".codex/auth.lock"
+          ]
+        }
+      ]
+    },
+    signInHint: "Codex isn't signed in on this Mac. Open Terminal and run `codex login`.",
+    efforts: [
+      "low",
+      "medium",
+      "high"
+    ]
+  }
+};
+
+// agents/local-agent/workers/lib/registry.ts
+var DRIVERS = ["claude-stream", "codex-app-server"];
+var MODEL_CHOICE = /^[A-Za-z0-9._:/-]{1,100}$/;
+var WORKER_ID = /^[a-z][a-z0-9-]{0,31}$/;
+var ENV_NAME = /^[A-Z_][A-Z0-9_]*$/;
+var NAME = /^(?!\.\.?$)[A-Za-z0-9._-]+$/;
+var SCRATCH = /^(?!\.\.?$)[A-Za-z0-9._*-]+$/;
+var RESERVED_ENV = /^(HOME|PATH|TMPDIR|NO_BROWSER|USER|LOGNAME|SHELL|CODEX_HOME|CLAUDE_CONFIG_DIR|LOCAL_AGENT_.*|NI_.*)$/;
+var ENV_VARS = ["CLI", "TMP", "HOME"];
+function placeholders(s) {
+  return [...s.matchAll(/\$([A-Za-z_][A-Za-z0-9_]*)/g)].map((m) => m[1]);
+}
+function fail(id, what) {
+  throw new Error(`registry entry ${JSON.stringify(id)}: ${what}`);
+}
+function str2(id, v, name) {
+  if (typeof v !== "string" || !v.trim()) fail(id, `${name} must be a non-empty string`);
+  return v;
+}
+function parseRegistry(input) {
+  if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("the registry must be an object");
+  const out = {};
+  for (const [id, e] of Object.entries(input)) {
+    if (!WORKER_ID.test(id)) fail(id, "not a worker id");
+    if (!e || typeof e !== "object") fail(id, "must be an object");
+    const r = e;
+    const label = str2(id, r.label, "label");
+    const cli = str2(id, r.cli, "cli");
+    if (cli.includes("/")) fail(id, "cli is a name, not a path");
+    const driver = r.driver;
+    if (typeof driver !== "string" || !DRIVERS.includes(driver)) fail(id, `driver must be one of ${DRIVERS.join(", ")}`);
+    const env = {};
+    if (r.env !== void 0) {
+      if (!r.env || typeof r.env !== "object" || Array.isArray(r.env)) fail(id, "env must be an object");
+      for (const [k, v] of Object.entries(r.env)) {
+        if (!ENV_NAME.test(k)) fail(id, `env name ${JSON.stringify(k)}`);
+        if (RESERVED_ENV.test(k)) fail(id, `env may not set ${k}`);
+        if (typeof v !== "string") fail(id, `env ${k} must be a string`);
+        for (const p of placeholders(v)) if (!ENV_VARS.includes(p)) fail(id, `env ${k} uses $${p}`);
+        env[k] = v;
+      }
+    }
+    const login = r.login ?? {};
+    if (typeof login !== "object" || Array.isArray(login)) fail(id, "login must be an object");
+    if (login.keychain !== void 0 && typeof login.keychain !== "boolean") fail(id, "login.keychain must be a boolean");
+    const files = [];
+    for (const f of login.files ?? []) {
+      const o = f ?? {};
+      const path = typeof o.path === "string" ? o.path : "";
+      const parts = path.split("/");
+      if (parts.length < 2 || !parts.every((p) => NAME.test(p)) || !parts[0].startsWith(".")) fail(id, `login file ${JSON.stringify(path)} must be a file in a hidden folder of HOME`);
+      const dir = parts.slice(0, -1).join("/");
+      const scratch = Array.isArray(o.scratch) ? o.scratch : [];
+      for (const g of scratch) {
+        if (typeof g !== "string" || !g.startsWith(`${dir}/`) || !SCRATCH.test(g.slice(dir.length + 1))) fail(id, `scratch ${JSON.stringify(g)} must be a name beside ${path}`);
+      }
+      files.push({ path, scratch: scratch.map((g) => g.slice(dir.length + 1)) });
+    }
+    const homeFolders = r.homeFolders === void 0 ? [] : r.homeFolders;
+    if (!Array.isArray(homeFolders) || !homeFolders.every((h) => typeof h === "string" && NAME.test(h) && h.startsWith("."))) fail(id, "homeFolders must be hidden folder names");
+    const signInHint = str2(id, r.signInHint, "signInHint");
+    const choices = (v, what) => {
+      if (v === void 0) return [];
+      if (!Array.isArray(v) || !v.every((c) => typeof c === "string" && MODEL_CHOICE.test(c)) || new Set(v).size !== v.length) fail(id, `${what} must be distinct model-choice ids`);
+      return v;
+    };
+    const models = [];
+    for (const m of r.models === void 0 ? [] : Array.isArray(r.models) ? r.models : fail(id, "models must be a list")) {
+      const o = m ?? {};
+      if (typeof o.id !== "string" || !MODEL_CHOICE.test(o.id) || models.some((x) => x.id === o.id)) fail(id, `model ${JSON.stringify(o.id)} must be a distinct model-choice id`);
+      models.push({ id: o.id, label: str2(id, o.label, `model ${o.id} label`), efforts: choices(o.efforts, `model ${o.id} efforts`) });
+    }
+    const efforts = choices(r.efforts, "efforts");
+    out[id] = {
+      label,
+      cli,
+      driver,
+      env,
+      homeFolders,
+      login: { ...login.keychain ? { keychain: true } : {}, files },
+      signInHint,
+      models,
+      efforts
+    };
+  }
+  return out;
+}
+var shipped = null;
+function loadRegistry(input = registry_default) {
+  if (input === registry_default && shipped) return shipped;
+  try {
+    const r = parseRegistry(input);
+    if (input === registry_default) shipped = r;
+    return r;
+  } catch (err) {
+    throw new Error(`the list of agents shipped with this app is damaged (${err instanceof Error ? err.message : String(err)}): reinstall the app`);
+  }
+}
+function modelChoiceRefusal(entry, model, effort) {
+  if (model !== null && !entry.models.some((m) => m.id === model)) return `${entry.label} can't be started on ${model} by this version of Native Intelligence: pick another model, or its default`;
+  const efforts = model === null ? entry.efforts : entry.models.find((m) => m.id === model)?.efforts ?? [];
+  if (effort !== null && !efforts.includes(effort)) return `${model ?? `${entry.label}'s default model`} doesn't take ${effort} effort here: pick another, or its default`;
+  return null;
+}
+function expand(s, vars) {
+  return s.replace(/\$([A-Za-z_][A-Za-z0-9_]*)/g, (whole, name) => vars[name] ?? whole);
+}
+function entryEnv(entry, vars) {
+  return Object.fromEntries(Object.entries(entry.env).map(([k, v]) => [k, expand(v, { CLI: vars.cli, TMP: vars.tmp, HOME: vars.home })]));
+}
+
+// agents/local-agent/workers/lib/env.ts
 var WorkerLaunchError = class extends Error {
   constructor(message2) {
     super(message2);
@@ -3889,6 +4105,16 @@ function workerLaunchFromEnv(env, registry) {
   if (mode === "edit" && extraRead === void 0) throw new WorkerLaunchError("edit mode needs LOCAL_AGENT_EXTRA_READ (the repository git directory)");
   const fenceDir = fenceDirFromEnv(env.LOCAL_AGENT_FENCE_DIR, jobId);
   const closedPorts = closedPortsFromEnv(env.LOCAL_AGENT_CLOSED_PORTS);
+  const choice = (name) => {
+    const v = env[name];
+    if (v === void 0 || v === "") return null;
+    if (!MODEL_CHOICE.test(v)) throw new WorkerLaunchError(`this job can't start: the app passed an unreadable ${name === "LOCAL_AGENT_WORKER_MODEL" ? "model" : "effort"}`);
+    return v;
+  };
+  const model = choice("LOCAL_AGENT_WORKER_MODEL");
+  const effort = choice("LOCAL_AGENT_WORKER_EFFORT");
+  const refusal = modelChoiceRefusal(entry, model, effort);
+  if (refusal) throw new WorkerLaunchError(refusal);
   const binPath = env.LOCAL_AGENT_WORKER_BIN;
   if (!binPath || !binPath.startsWith("/")) throw new WorkerLaunchError("LOCAL_AGENT_WORKER_BIN is missing or not absolute");
   if (basename2(binPath) !== entry.cli) throw new WorkerLaunchError(`LOCAL_AGENT_WORKER_BIN is not ${entry.label}'s CLI (${entry.cli}): ${binPath}`);
@@ -3914,7 +4140,9 @@ function workerLaunchFromEnv(env, registry) {
     ...extraRead === void 0 ? {} : { extraRead },
     home: realDir(env.HOME, "HOME"),
     tmpdir: realDir(env.TMPDIR, "TMPDIR"),
-    lang: env.LANG || "en_US.UTF-8"
+    lang: env.LANG || "en_US.UTF-8",
+    model,
+    effort
   };
 }
 
@@ -4089,137 +4317,6 @@ function toolchainEnv(realHome, exists) {
   const env = {};
   for (const v of TOOLCHAIN_VARS) if (exists(join3(realHome, v.present))) env[v.name] = join3(realHome, v.root);
   return env;
-}
-
-// agents/local-agent/workers/registry.json
-var registry_default = {
-  "claude-code": {
-    label: "Claude Code",
-    cli: "claude",
-    driver: "claude-stream",
-    env: {
-      CLAUDE_CODE_TMPDIR: "$TMP",
-      DISABLE_AUTOUPDATER: "1"
-    },
-    homeFolders: [
-      ".claude"
-    ],
-    login: {
-      keychain: true
-    },
-    signInHint: "Claude Code isn't signed in on this Mac. Open Terminal, run `claude`, then `/login`."
-  },
-  codex: {
-    label: "Codex",
-    cli: "codex",
-    driver: "codex-app-server",
-    homeFolders: [
-      ".codex"
-    ],
-    login: {
-      files: [
-        {
-          path: ".codex/auth.json",
-          scratch: [
-            ".codex/.auth-*",
-            ".codex/auth.json.lock",
-            ".codex/auth.lock"
-          ]
-        }
-      ]
-    },
-    signInHint: "Codex isn't signed in on this Mac. Open Terminal and run `codex login`."
-  }
-};
-
-// agents/local-agent/workers/lib/registry.ts
-var DRIVERS = ["claude-stream", "codex-app-server"];
-var WORKER_ID = /^[a-z][a-z0-9-]{0,31}$/;
-var ENV_NAME = /^[A-Z_][A-Z0-9_]*$/;
-var NAME = /^(?!\.\.?$)[A-Za-z0-9._-]+$/;
-var SCRATCH = /^(?!\.\.?$)[A-Za-z0-9._*-]+$/;
-var RESERVED_ENV = /^(HOME|PATH|TMPDIR|NO_BROWSER|USER|LOGNAME|SHELL|CODEX_HOME|CLAUDE_CONFIG_DIR|LOCAL_AGENT_.*|NI_.*)$/;
-var ENV_VARS = ["CLI", "TMP", "HOME"];
-function placeholders(s) {
-  return [...s.matchAll(/\$([A-Za-z_][A-Za-z0-9_]*)/g)].map((m) => m[1]);
-}
-function fail(id, what) {
-  throw new Error(`registry entry ${JSON.stringify(id)}: ${what}`);
-}
-function str2(id, v, name) {
-  if (typeof v !== "string" || !v.trim()) fail(id, `${name} must be a non-empty string`);
-  return v;
-}
-function parseRegistry(input) {
-  if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("the registry must be an object");
-  const out = {};
-  for (const [id, e] of Object.entries(input)) {
-    if (!WORKER_ID.test(id)) fail(id, "not a worker id");
-    if (!e || typeof e !== "object") fail(id, "must be an object");
-    const r = e;
-    const label = str2(id, r.label, "label");
-    const cli = str2(id, r.cli, "cli");
-    if (cli.includes("/")) fail(id, "cli is a name, not a path");
-    const driver = r.driver;
-    if (typeof driver !== "string" || !DRIVERS.includes(driver)) fail(id, `driver must be one of ${DRIVERS.join(", ")}`);
-    const env = {};
-    if (r.env !== void 0) {
-      if (!r.env || typeof r.env !== "object" || Array.isArray(r.env)) fail(id, "env must be an object");
-      for (const [k, v] of Object.entries(r.env)) {
-        if (!ENV_NAME.test(k)) fail(id, `env name ${JSON.stringify(k)}`);
-        if (RESERVED_ENV.test(k)) fail(id, `env may not set ${k}`);
-        if (typeof v !== "string") fail(id, `env ${k} must be a string`);
-        for (const p of placeholders(v)) if (!ENV_VARS.includes(p)) fail(id, `env ${k} uses $${p}`);
-        env[k] = v;
-      }
-    }
-    const login = r.login ?? {};
-    if (typeof login !== "object" || Array.isArray(login)) fail(id, "login must be an object");
-    if (login.keychain !== void 0 && typeof login.keychain !== "boolean") fail(id, "login.keychain must be a boolean");
-    const files = [];
-    for (const f of login.files ?? []) {
-      const o = f ?? {};
-      const path = typeof o.path === "string" ? o.path : "";
-      const parts = path.split("/");
-      if (parts.length < 2 || !parts.every((p) => NAME.test(p)) || !parts[0].startsWith(".")) fail(id, `login file ${JSON.stringify(path)} must be a file in a hidden folder of HOME`);
-      const dir = parts.slice(0, -1).join("/");
-      const scratch = Array.isArray(o.scratch) ? o.scratch : [];
-      for (const g of scratch) {
-        if (typeof g !== "string" || !g.startsWith(`${dir}/`) || !SCRATCH.test(g.slice(dir.length + 1))) fail(id, `scratch ${JSON.stringify(g)} must be a name beside ${path}`);
-      }
-      files.push({ path, scratch: scratch.map((g) => g.slice(dir.length + 1)) });
-    }
-    const homeFolders = r.homeFolders === void 0 ? [] : r.homeFolders;
-    if (!Array.isArray(homeFolders) || !homeFolders.every((h) => typeof h === "string" && NAME.test(h) && h.startsWith("."))) fail(id, "homeFolders must be hidden folder names");
-    const signInHint = str2(id, r.signInHint, "signInHint");
-    out[id] = {
-      label,
-      cli,
-      driver,
-      env,
-      homeFolders,
-      login: { ...login.keychain ? { keychain: true } : {}, files },
-      signInHint
-    };
-  }
-  return out;
-}
-var shipped = null;
-function loadRegistry(input = registry_default) {
-  if (input === registry_default && shipped) return shipped;
-  try {
-    const r = parseRegistry(input);
-    if (input === registry_default) shipped = r;
-    return r;
-  } catch (err) {
-    throw new Error(`the list of agents shipped with this app is damaged (${err instanceof Error ? err.message : String(err)}): reinstall the app`);
-  }
-}
-function expand(s, vars) {
-  return s.replace(/\$([A-Za-z_][A-Za-z0-9_]*)/g, (whole, name) => vars[name] ?? whole);
-}
-function entryEnv(entry, vars) {
-  return Object.fromEntries(Object.entries(entry.env).map(([k, v]) => [k, expand(v, { CLI: vars.cli, TMP: vars.tmp, HOME: vars.home })]));
 }
 
 // agents/local-agent/workers/lib/run.ts
@@ -4409,7 +4506,10 @@ async function runWorker(opts = {}) {
         mode: launch.mode,
         cwd: launch.folder,
         mcp: { url: mcp.url, token: mcp.token },
-        ...workspaceText !== void 0 ? { workspaceInstructions: workspaceText } : {}
+        ...workspaceText !== void 0 ? { workspaceInstructions: workspaceText } : {},
+        // The person's model and effort (721), checked against the entry at launch (env.ts).
+        model: launch.model,
+        effort: launch.effort
       },
       {
         write: (msg) => {
