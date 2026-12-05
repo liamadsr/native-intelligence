@@ -39,7 +39,10 @@ static double round1(double v) {
 
 @interface NISkyLocationRequest : NSObject <CLLocationManagerDelegate>
 @property(nonatomic, strong) CLLocationManager *manager;
-@property(nonatomic, assign) dispatch_semaphore_t done;
+// strong: under ARC a dispatch object is an Objective-C object, and `assign`
+// would free the new semaphore right after it is stored here, so the first
+// wait read freed memory (0.2.116 crashed on "Use my location").
+@property(nonatomic, strong) dispatch_semaphore_t done;
 @property(nonatomic, assign) int result;
 @property(nonatomic, assign) double lat;
 @property(nonatomic, assign) double lon;

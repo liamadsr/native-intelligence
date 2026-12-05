@@ -7,7 +7,8 @@
  *    (desktop commands/location.rs), rounded in native code. The web view's
  *    own navigator.geolocation is always refused there (WKWebView asks a
  *    delegate wry doesn't implement). A Mac app without the command (older
- *    build) has no device location: the time zone stands.
+ *    build), or with one that crashes (MAC_BUILDS_WITHOUT_SAFE_LOCATION), has
+ *    no device location: the time zone stands.
  *  - a browser, and the Windows app (WebView2): navigator.geolocation, behind
  *    the standard permission prompt, rounded here the moment it arrives.
  *
@@ -149,9 +150,21 @@ const MAC_STATUS: Record<string, DeviceLocationStatus> = {
   not_applicable: 'unsupported',
 }
 
+/**
+ * Mac builds whose `sky_location` crashes the app: 0.2.116's helper freed the
+ * semaphore it waits on (fixed in the next build). The command is never called
+ * on them: no device location, the time zone stands, and no "Use my location"
+ * offer, as on a build older than the command.
+ */
+export const MAC_BUILDS_WITHOUT_SAFE_LOCATION: ReadonlySet<string> = new Set(['0.2.116'])
+
 async function locateOnMac(ask: boolean): Promise<Located> {
   try {
     const { tauriBridge } = await import('@/lib/tauri-bridge')
+    const version = await tauriBridge.appVersion().catch(() => null)
+    if (typeof version === 'string' && MAC_BUILDS_WITHOUT_SAFE_LOCATION.has(version)) {
+      return { status: 'unsupported', position: null }
+    }
     const r = await tauriBridge.skyLocation(ask)
     const status = MAC_STATUS[r.status] ?? 'unavailable'
     if (status === 'granted' && inRange(r.lat, 90) && inRange(r.lon, 180)) {

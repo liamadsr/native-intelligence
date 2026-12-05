@@ -8,7 +8,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const platform = vi.hoisted(() => ({ desktop: false, os: null as null | 'macos' | 'windows' }))
-const bridge = vi.hoisted(() => ({ skyLocation: vi.fn() }))
+const bridge = vi.hoisted(() => ({ skyLocation: vi.fn(), appVersion: vi.fn() }))
 vi.mock('@/lib/platform', () => ({ isDesktopApp: () => platform.desktop, desktopOS: () => platform.os }))
 vi.mock('@/lib/tauri-bridge', () => ({ tauriBridge: bridge }))
 
@@ -39,6 +39,8 @@ beforeEach(() => {
   platform.desktop = false
   platform.os = null
   bridge.skyLocation.mockReset()
+  bridge.appVersion.mockReset()
+  bridge.appVersion.mockResolvedValue('0.2.117')
   permission = 'prompt'
   positionError = null
   getCurrentPosition.mockClear()
@@ -178,5 +180,20 @@ describe('locateDevice in the Mac app', () => {
   it('an older app without the command: unsupported, the time zone stands', async () => {
     bridge.skyLocation.mockRejectedValue(new Error('command sky_location not found'))
     expect(await locateDevice(true)).toEqual({ status: 'unsupported', cell: null })
+  })
+
+  it("0.2.116, whose command crashes the app: never called, unsupported, so there's no offer", async () => {
+    bridge.appVersion.mockResolvedValue('0.2.116')
+    bridge.skyLocation.mockResolvedValue({ status: 'granted', lat: 40.7, lon: -74.0 })
+    expect(await locateDevice(true)).toEqual({ status: 'unsupported', cell: null })
+    expect(await locateDevice(false)).toEqual({ status: 'unsupported', cell: null })
+    expect(bridge.skyLocation).not.toHaveBeenCalled()
+  })
+
+  it('an app whose version cannot be read still asks (older builds lack the command anyway)', async () => {
+    bridge.appVersion.mockRejectedValue(new Error('not allowed'))
+    bridge.skyLocation.mockResolvedValue({ status: 'not-determined', lat: null, lon: null })
+    expect((await locateDevice(false)).status).toBe('prompt')
+    expect(bridge.skyLocation).toHaveBeenCalledWith(false)
   })
 })
