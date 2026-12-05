@@ -2,7 +2,7 @@
   "compile": {
     "manifest": {
       "path": ".output/.eve/compile/compiled-agent-manifest.json",
-      "sha256": "ed1fb1f3786491714362816a90489b8d6daa4866f8f1c6a51ed4e49c0947aed0"
+      "sha256": "271ead08827b0800373f919661e322a00e54c109330659a730c180155f2d2f9e"
     },
     "moduleMap": {
       "path": ".output/.eve/compile/module-map.mjs",
@@ -16,9 +16,9 @@
     },
     "manifest": {
       "path": ".output/.eve/discovery/agent-discovery-manifest.json",
-      "sha256": "78b96a87ec3c8c909d84d2ffa1e79c03972cb75775ee905366f4a2b3c622aa94"
+      "sha256": "dcf2c5e78a416fbcd2c61029a79e2531bd5c97a0f46da1132b3990fbc1d9df2b"
     },
-    "sourceGraphHash": "5a5d2a5cda511dc6db611536989a0e4fd9f3e331db89ce5852719fa9dfc9c6d9",
+    "sourceGraphHash": "2a9e72811e4c09de2a582f85a5af29fd58fcc02cf5391eb8198751986ae27aba",
     "summary": {
       "errors": 0,
       "warnings": 0
