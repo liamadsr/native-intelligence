@@ -1,6 +1,6 @@
 [package]
 name = "dial8-desktop"
-version = "0.2.116"
+version = "0.2.117"
 description = "Native Intelligence Desktop — Cross-platform audio capture and transcription"
 authors = ["Native Intelligence"]
 edition = "2021"
