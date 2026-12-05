@@ -3,30 +3,6 @@
 Merged changes that do nothing for people until a new desktop build is released (`./release.sh`, on the Mac).
 Remove an entry once a release has shipped it.
 
-## "Use my location" no longer crashes the app (0.2.116)
-
-In 0.2.116, pressing "Use my location" (the weather line, or Settings › Weather location) quit the app with a
-SIGSEGV in a Tokio worker. `location_helper.m` kept its semaphore in an `assign` property. Under ARC a dispatch
-object is an Objective-C object, so the new semaphore was freed right after it was stored, and the first
-`dispatch_semaphore_wait` read freed memory. Now:
-
-- **The fix:** the property is `strong`.
-- **A Mac build stops on this:** every ARC helper is built with `-Werror=arc-unsafe-retained-assign`. clang had
-  only warned ("object will be released after assignment").
-- **The tests:** `tests/native_helpers.rs` holds both the fix and the build flag, and runs on any platform.
-- **0.2.116 itself:** the web app never calls `sky_location` on it (`MAC_BUILDS_WITHOUT_SAFE_LOCATION` in
-  `web/src/lib/sky/device-location.ts`). It shows no offer, and the time zone stands. This is live once the server
-  is rolled out.
-
-Check on a Mac after the build:
-
-- [ ] The build log has no `arc-unsafe-retained-assign` error (it would stop the build).
-- [ ] Empty chat, Automatic: "Not your weather? Use my location" shows. Press it: the macOS prompt shows, and the
-      app stays open.
-- [ ] Allow: the line says your city. Quit and relaunch: no prompt, no crash, the city stays.
-- [ ] Don't Allow (System Settings › Privacy & Security › Location Services, turn the app off, then relaunch): the
-      line stays on the time zone's city, and nothing crashes.
-
 ## Studio: exports on this computer, with our own FFmpeg
 
 Every Studio export in the desktop app goes to our server today: FFmpeg's pin in
