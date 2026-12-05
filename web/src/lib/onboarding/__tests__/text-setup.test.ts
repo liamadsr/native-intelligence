@@ -37,20 +37,27 @@ describe('the section', () => {
   })
 
   it('reads the member row and the status for a text sign-up; none for a guest or anyone else; a failed read is held', async () => {
-    const db = filterDb({
-      member: [{ workspace_id: 'ws-1', user_id: 'user-1', display_name: 'Owner', onboarding_progress: STARTED }],
-      connected_account: [{ user_id: 'user-1', provider: 'google', capability: 'email', is_enabled: true, account_email: 'jane@brightweave.com' }],
-      company: [],
-    })
-    const spec = await textSetupForChatSpec(db, { workspaceId: 'ws-1', userId: 'user-1' })
-    expect(spec.held).toBe(false)
-    expect(spec.section?.key).toBe(TEXT_SETUP_SECTION_KEY)
-    expect(spec.section?.markdown).toContain('Google connected (jane@brightweave.com)')
-    expect(await textSetupForChatSpec(db, { workspaceId: 'ws-1', userId: 'user-1', guestId: 'g1' })).toEqual({ section: null, held: false })
-    expect(await textSetupForChatSpec(db, { workspaceId: 'ws-1', userId: 'someone-else' })).toEqual({ section: null, held: false })
-    const down = filterDb({ member: [] }, [], ['member'])
-    vi.spyOn(console, 'warn').mockImplementation(() => {})
-    expect(await textSetupForChatSpec(down, { workspaceId: 'ws-1', userId: 'user-1' })).toEqual({ section: null, held: true })
+    // The section reads the real clock: pin it inside the sign-up's month, or the test expires with the window.
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(T0 + 1000)
+    try {
+      const db = filterDb({
+        member: [{ workspace_id: 'ws-1', user_id: 'user-1', display_name: 'Owner', onboarding_progress: STARTED }],
+        connected_account: [{ user_id: 'user-1', provider: 'google', capability: 'email', is_enabled: true, account_email: 'jane@brightweave.com' }],
+        company: [],
+      })
+      const spec = await textSetupForChatSpec(db, { workspaceId: 'ws-1', userId: 'user-1' })
+      expect(spec.held).toBe(false)
+      expect(spec.section?.key).toBe(TEXT_SETUP_SECTION_KEY)
+      expect(spec.section?.markdown).toContain('Google connected (jane@brightweave.com)')
+      expect(await textSetupForChatSpec(db, { workspaceId: 'ws-1', userId: 'user-1', guestId: 'g1' })).toEqual({ section: null, held: false })
+      expect(await textSetupForChatSpec(db, { workspaceId: 'ws-1', userId: 'someone-else' })).toEqual({ section: null, held: false })
+      const down = filterDb({ member: [] }, [], ['member'])
+      vi.spyOn(console, 'warn').mockImplementation(() => {})
+      expect(await textSetupForChatSpec(down, { workspaceId: 'ws-1', userId: 'user-1' })).toEqual({ section: null, held: true })
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
 
