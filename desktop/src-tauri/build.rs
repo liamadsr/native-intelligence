@@ -244,9 +244,14 @@ fn main() {
             println!("cargo:rerun-if-changed={src}");
         }
 
+        // Every Objective-C helper is built with ARC, and with ARC's "object will be
+        // released after assignment" warning as an error: a new object stored where
+        // nothing keeps it is freed at once (0.2.116's location crash).
+        // tests/native_helpers.rs holds both.
         cc::Build::new()
             .file("src/native/tap_helper.m")
             .flag("-fobjc-arc")
+            .flag("-Werror=arc-unsafe-retained-assign")
             .flag("-fmodules")
             .flag("-mmacos-version-min=14.4")
             .compile("tap_helper");
@@ -254,6 +259,7 @@ fn main() {
         cc::Build::new()
             .file("src/native/calendar_helper.m")
             .flag("-fobjc-arc")
+            .flag("-Werror=arc-unsafe-retained-assign")
             .flag("-fmodules")
             .flag("-mmacos-version-min=14.4")
             .compile("calendar_helper");
@@ -264,6 +270,7 @@ fn main() {
         cc::Build::new()
             .file("src/native/mic_helper.m")
             .flag("-fobjc-arc")
+            .flag("-Werror=arc-unsafe-retained-assign")
             .flag("-fmodules")
             .flag("-mmacos-version-min=14.4")
             .compile("mic_helper");
@@ -275,6 +282,7 @@ fn main() {
         cc::Build::new()
             .file("src/native/tcc_helper.m")
             .flag("-fobjc-arc")
+            .flag("-Werror=arc-unsafe-retained-assign")
             .flag("-fmodules")
             .flag("-mmacos-version-min=14.4")
             .compile("tcc_helper");
@@ -284,6 +292,7 @@ fn main() {
         cc::Build::new()
             .file("src/native/power_helper.m")
             .flag("-fobjc-arc")
+            .flag("-Werror=arc-unsafe-retained-assign")
             .flag("-fmodules")
             .flag("-mmacos-version-min=14.4")
             .compile("power_helper");
@@ -293,6 +302,7 @@ fn main() {
         cc::Build::new()
             .file("src/native/app_nap_helper.m")
             .flag("-fobjc-arc")
+            .flag("-Werror=arc-unsafe-retained-assign")
             .flag("-fmodules")
             .flag("-mmacos-version-min=14.4")
             .compile("app_nap_helper");
@@ -302,6 +312,7 @@ fn main() {
         cc::Build::new()
             .file("src/native/window_helper.m")
             .flag("-fobjc-arc")
+            .flag("-Werror=arc-unsafe-retained-assign")
             .flag("-fmodules")
             .flag("-mmacos-version-min=14.4")
             .compile("window_helper");
@@ -310,6 +321,7 @@ fn main() {
         cc::Build::new()
             .file("src/native/web_links_helper.m")
             .flag("-fobjc-arc")
+            .flag("-Werror=arc-unsafe-retained-assign")
             .flag("-fmodules")
             .flag("-mmacos-version-min=14.4")
             .compile("web_links_helper");
@@ -319,6 +331,7 @@ fn main() {
         cc::Build::new()
             .file("src/native/selection_helper.m")
             .flag("-fobjc-arc")
+            .flag("-Werror=arc-unsafe-retained-assign")
             .flag("-fmodules")
             .flag("-mmacos-version-min=14.4")
             .compile("selection_helper");
@@ -327,6 +340,7 @@ fn main() {
         cc::Build::new()
             .file("src/native/dictate_helper.m")
             .flag("-fobjc-arc")
+            .flag("-Werror=arc-unsafe-retained-assign")
             .flag("-fmodules")
             .flag("-mmacos-version-min=14.4")
             .compile("dictate_helper");
@@ -336,6 +350,7 @@ fn main() {
         cc::Build::new()
             .file("src/native/location_helper.m")
             .flag("-fobjc-arc")
+            .flag("-Werror=arc-unsafe-retained-assign")
             .flag("-fmodules")
             .flag("-mmacos-version-min=14.4")
             .compile("location_helper");
