@@ -61,11 +61,27 @@ jobs:
       - name: Check the crontab against web/vercel.json
         run: node deploy/app/cron/generate.mjs --check
 
+      # `next build`'s typecheck alone holds about 7.5 GB, beside the build's other
+      # processes, on a runner with 16 GB: twice the runner itself was starved and
+      # lost (2026-12-06). Swap lets a tight build finish slowly instead. The file goes
+      # on the runner's scratch disk when it has one, so the image keeps the root disk.
+      - name: Add swap for the build
+        run: |
+          dir=/
+          if mountpoint -q /mnt; then dir=/mnt; fi
+          file="${dir%/}/ni-build-swap"
+          sudo fallocate -l 12G "$file"
+          sudo chmod 600 "$file"
+          sudo mkswap "$file" > /dev/null
+          sudo swapon "$file"
+          free -h
+
       - name: Build the image
         run: |
           started=$SECONDS
           docker compose --progress plain build web 2>&1 | tee "$RUNNER_TEMP/build.log"
           echo "BUILD_SECONDS=$((SECONDS - started))" >> "$GITHUB_ENV"
+          free -h
 
       - name: Report the build
         run: |
