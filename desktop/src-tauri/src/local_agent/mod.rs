@@ -2296,6 +2296,11 @@ impl Actor {
             }
             _ => {}
         }
+        // Background jobs run on macOS only (LOCAL_AGENT_RUNS_HERE); elsewhere
+        // this compiles and makes the folder, with the user profile's own protection.
+        #[cfg(not(unix))]
+        std::fs::DirBuilder::new().create(&dir).map_err(|e| format!("its scratch folder: {e}"))?;
+        #[cfg(unix)]
         {
             use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
             std::fs::DirBuilder::new()
