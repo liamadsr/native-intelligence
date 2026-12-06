@@ -29,6 +29,8 @@ import { logUsage } from '@/lib/ai/auth'
 import { appModelIdFromGatewaySlug, usageProviderLabel } from '@/lib/ai/models'
 import { mapEveTurnUsage, usageCacheMetadata } from '@/lib/chat/eve-usage'
 import { isModelTier, modelRouteMetadata, tierReasoning, type ModelRoute } from '@/lib/ai/model-route'
+import { agentRunJobKey, agentRunPlace, payerFromStepBilling } from '@/lib/ai/jobs/usage'
+import { isJobEngine } from '@/lib/ai/jobs/catalog'
 
 export const WORK_RUN_USAGE_FEATURE = 'work_run'
 
@@ -98,6 +100,8 @@ export function workRunUsageKey(agentRunId: string, turnId: string, stepIndex: n
   return sessionId ? `work-run:${agentRunId}:${sessionId}:${turnId}:${stepIndex}` : `work-run:${agentRunId}:${turnId}:${stepIndex}`
 }
 
+const RUN_COLUMNS = 'triggered_by, ai_team_member_id, origin, model_tier, model_tier_by, kind, server_helper'
+
 /**
  * Log every billable step in a stream read of a work run's session. Reads the
  * run once for its payer (`triggered_by`) and teammate. Returns how many rows
@@ -117,12 +121,10 @@ export async function logWorkRunUsage(
   try {
     const steps = workRunStepUsages(args.events)
     if (steps.length === 0) return 0
-    const { data: run, error } = await supabase
-      .from('agent_run')
-      .select('triggered_by, ai_team_member_id, origin, model_tier, model_tier_by')
-      .eq('id', args.agentRunId)
-      .eq('workspace_id', args.workspaceId)
-      .maybeSingle()
+    // fell_back_from is migration 732's: read without it before 732 is applied.
+    const readRun = (columns: string) => supabase.from('agent_run').select(columns).eq('id', args.agentRunId).eq('workspace_id', args.workspaceId).maybeSingle()
+    let { data: run, error } = await readRun(`${RUN_COLUMNS}, fell_back_from`)
+    if (error && (error.code === '42703' || error.code === 'PGRST204')) ({ data: run, error } = await readRun(RUN_COLUMNS))
     if (error) throw new Error(error.message)
     const userId = (run as { triggered_by?: string | null } | null)?.triggered_by
     if (!userId) return 0
@@ -146,7 +148,21 @@ export async function logWorkRunUsage(
       signals: [isModelTier(storedTier) ? 'run_tier' : 'default'],
       reasoning: tierReasoning(tier),
     })
+    // The usage ledger (src/lib/ai/jobs/usage.ts): the run's job and place.
+    // agent_run.job_key (migration 730) is not read here, so this works
+    // before 730 is applied; the run's kind, helper kind and origin say it.
+    const runRow = run as { kind?: string | null; server_helper?: string | null; origin?: string | null }
+    const jobKey = agentRunJobKey({ kind: runRow.kind ?? null, origin, server_helper: runRow.server_helper ?? null })
+    const place = agentRunPlace({ kind: runRow.kind ?? null })
+    // A run meant for one of the person's computers, run on our models instead (732): its rows say so.
+    const fellBack = (run as { fell_back_from?: unknown }).fell_back_from
+    const fellBackFrom = isJobEngine(fellBack) ? fellBack : null
+    let logged = 0
     for (const step of steps) {
+      // A step on the person's computer (phase 4) is logged once, at no cost,
+      // by the local-model route that answered it: never here as well.
+      if (step.modelId.startsWith('local-model/')) continue
+      logged++
       const u = step.usage
       // A step's model is the Gateway slug it ran ('deepseek/deepseek-v4-flash');
       // usage rows and the price table key on the app id ('deepseek-v4-flash').
@@ -160,6 +176,12 @@ export async function logWorkRunUsage(
         durationMs: u.durationMs,
         costUsd: u.costUsd ?? undefined,
         idempotencyKey: workRunUsageKey(args.agentRunId, step.turnId, step.stepIndex, args.sessionId),
+        ledger: {
+          jobKey,
+          place,
+          payer: payerFromStepBilling(u.gatewayBilling, { webSearch: u.webSearchCostUsd != null }),
+          ...(fellBackFrom ? { fellBackFrom } : {}),
+        },
         metadata: {
           workspace_id: args.workspaceId,
           agent_run_id: args.agentRunId,
@@ -178,7 +200,7 @@ export async function logWorkRunUsage(
         },
       })
     }
-    return steps.length
+    return logged
   } catch (err) {
     console.warn('[work-run-usage] could not log usage', {
       agentRunId: args.agentRunId,

@@ -279,6 +279,10 @@ describe('localModelBaseUrl', () => {
     [OLLAMA, OLLAMA],
     ['http://127.0.0.1:1234/v1/', 'http://127.0.0.1:1234/v1'],
     ['http://[::1]:11434/v1', 'http://[::1]:11434/v1'],
+    // A server the person added (phase 2): the private address the desktop resolved and checked.
+    ['http://192.168.1.20:11434/v1', 'http://192.168.1.20:11434/v1'],
+    ['http://10.0.0.7:1234/v1', 'http://10.0.0.7:1234/v1'],
+    ['http://[fd00::5]:11434/v1', 'http://[fd00::5]:11434/v1'],
   ])('%s', (raw, expected) => {
     expect(localModelBaseUrl(raw)).toBe(expected)
   })
@@ -288,7 +292,11 @@ describe('localModelBaseUrl', () => {
     '',
     'not a url',
     'http://localhost:11434/v1', // a name a resolver could point elsewhere
-    'http://192.168.1.20:11434/v1',
+    'http://box.local:11434/v1', // a name, even on the network: the desktop passes the address
+    'http://8.8.8.8:11434/v1',
+    'http://172.32.0.1:11434/v1',
+    'http://100.64.0.1:11434/v1',
+    'http://[2001:db8::1]:11434/v1',
     'https://api.openai.com/v1',
     'http://127.0.0.1.nip.io:11434/v1',
     'http://user:pw@127.0.0.1:11434/v1',
@@ -318,7 +326,7 @@ describe('modelRouteFromEnv: a model on this Mac', () => {
   it('throws on a half-configured or malformed local model (never falls back to the relay or a dev key)', () => {
     expect(() => modelRouteFromEnv({ LOCAL_AGENT_LOCAL_MODEL_BASE_URL: OLLAMA })).toThrow(/MODEL_ID/)
     expect(() => modelRouteFromEnv({ LOCAL_AGENT_LOCAL_MODEL_ID: 'gpt-oss:20b' })).toThrow(/LOCAL_MODEL_BASE_URL/)
-    expect(() => modelRouteFromEnv({ ...LOCAL_ENV, LOCAL_AGENT_LOCAL_MODEL_BASE_URL: 'https://api.openai.com/v1' })).toThrow(/loopback/)
+    expect(() => modelRouteFromEnv({ ...LOCAL_ENV, LOCAL_AGENT_LOCAL_MODEL_BASE_URL: 'https://api.openai.com/v1' })).toThrow(/private-network/)
     expect(() => modelRouteFromEnv({ ...LOCAL_ENV, LOCAL_AGENT_LOCAL_MODEL_ID: 'has a space' })).toThrow(/model id/)
   })
 })

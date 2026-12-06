@@ -200,4 +200,44 @@ describe('starts with no choice stay on Native Intelligence’s own agent, whate
     ])
   })
 
+  /*
+   * The one lifted rule (models-and-jobs phase 5, migration 734): a work run
+   * the person set, on the Engines tab, to Claude Code on a computer that
+   * confirmed it (user_device.background_agents, only the computer's own
+   * confirm writes it) starts their own agent with nobody clicking. It is a
+   * different kind of job from everything above: mode 'background', no folder
+   * (no shell, no files of theirs), our tools only, every risky call held.
+   * This keeps it to that one door.
+   */
+  it('in the code: the background start has one caller, the work run hand-over, and always starts a background job', () => {
+    const root = join(process.cwd(), 'src')
+    const callers: string[] = []
+    const walk = (dir: string) => {
+      for (const name of readdirSync(dir)) {
+        const p = join(dir, name)
+        if (statSync(p).isDirectory()) {
+          if (name !== '__tests__' && name !== 'node_modules') walk(p)
+          continue
+        }
+        if (!/\.(ts|tsx)$/.test(name)) continue
+        const text = readFileSync(p, 'utf8')
+        for (const m of text.matchAll(/(?<![\w.])createBackgroundSession\s*\(/g)) {
+          if (/function\s*$/.test(text.slice(Math.max(0, m.index! - 20), m.index!))) continue
+          callers.push(p.slice(root.length + 1))
+        }
+      }
+    }
+    walk(root)
+    expect(callers).toEqual(['lib/agent-run/own-agent-run.ts'])
+    const store = readFileSync(join(root, 'lib/local-agent/store.ts'), 'utf8')
+    const body = store.slice(store.indexOf('export async function createBackgroundSession('))
+    const fn = body.slice(0, body.indexOf('\n}\n'))
+    // Its row: always a background job, no folder, no conversation, started by an agent.
+    expect(fn).toMatch(/mode: 'background'/)
+    expect(fn).toMatch(/folder_id: null/)
+    expect(fn).not.toMatch(/mode: (input|args|opts)\./)
+    // Only Claude Code runs one (never Codex: CODEX_BACKGROUND_REASON).
+    const own = readFileSync(join(root, 'lib/agent-run/own-agent-run.ts'), 'utf8')
+    expect(own).toMatch(/worker: own\.worker === OWN_AGENT_WORKER\.claude_code \? 'claude-code'/)
+  })
 })

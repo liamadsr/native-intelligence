@@ -5,8 +5,11 @@ import { getServiceClient } from '@/lib/supabase/service'
 import { isDeviceToken, resolveDeviceToken } from '@/lib/device-tokens'
 import { inngest } from '@/lib/inngest/client'
 import { CHATGPT_PLAN_PROVIDER } from '@/lib/chatgpt/plan-models'
+import { LOCAL_MODEL_PROVIDER } from '@/lib/local-agent/local-model-wire'
 import { DEMO_CAP_REACHED_MESSAGE, DEMO_CAP_REACHED_REASON, DEMO_ONLY_MESSAGE, DEMO_ONLY_REASON, DEMO_UNREADABLE_MESSAGE, DEMO_USAGE_REASON, isDemoWorkspace, readDemoWorkspace } from '@/lib/demo/demo-mode'
 import { getCurrentWorkspaceId } from '@/lib/workspace'
+import type { JobPayer } from '@/lib/ai/jobs/catalog'
+import type { UsageLedger } from '@/lib/ai/jobs/usage'
 
 // Emergency escape hatch: when the usage-limit RPC itself fails, we block the
 // request (fail closed) rather than hand out free AI. Set BILLING_FAIL_OPEN=true
@@ -246,6 +249,29 @@ export interface LogUsageParams {
    * committed is never billed twice.
    */
   idempotencyKey?: string
+  /**
+   * What this row says about its job, engine, place and payer (the usage
+   * ledger, src/lib/ai/jobs/usage.ts). Optional: absent fields are derived
+   * from the feature and provider. Written into `metadata` only (migration
+   * 730's trigger copies them to their columns), so a row writes the same
+   * whether or not 730 is applied. Plain JSON: the Inngest retry carries it.
+   */
+  ledger?: UsageLedger
+}
+
+/**
+ * The ledger's metadata keys for one row (usageLedgerMetadata). Loaded on
+ * first use: the jobs catalog reads the model lists, and a test that mocks
+ * part of them must still be able to bill. Any failure → no ledger keys; the
+ * row is billed exactly as before.
+ */
+async function ledgerMetadataOf(params: LogUsageParams): Promise<Record<string, string>> {
+  try {
+    const { usageLedgerMetadata } = await import('@/lib/ai/jobs/usage')
+    return usageLedgerMetadata({ provider: params.provider, feature: params.feature, ledger: params.ledger })
+  } catch {
+    return {}
+  }
 }
 
 /** The keyed variant of log_ai_usage (migration 278). */
@@ -283,6 +309,13 @@ export async function runLogUsageRpc(
   edgeFunction: string,
 ): Promise<{ error: { message: string; code?: string } | null; duplicate: boolean }> {
   const onPlan = params.provider === CHATGPT_PLAN_PROVIDER
+  // The model on the person's computer (phase 4): the local-model route writes
+  // its one row per call (marked `local_model_call`), at no cost. A row any
+  // other path derives from the same step (an eve usage meter, a utility
+  // caller's onUsage) would count it twice: it is dropped here, as logged.
+  const onComputer = params.provider === LOCAL_MODEL_PROVIDER || params.model.startsWith(`${LOCAL_MODEL_PROVIDER}/`)
+  if (onComputer && typeof params.metadata?.local_model_call !== 'string') return { error: null, duplicate: true }
+  const ledger = await ledgerMetadataOf(params)
   const args = {
     p_user_id: userId,
     p_provider: params.provider,
@@ -294,10 +327,15 @@ export async function runLogUsageRpc(
     p_edge_function: edgeFunction,
     // A step on the person's own ChatGPT plan (the free tier): Native Intelligence paid
     // nothing, wherever the row comes from, and the row says so.
-    p_metadata: onPlan ? { ...params.metadata, billed_to: 'chatgpt_plan' } : (params.metadata ?? {}),
+    // The ledger's keys (job_key, engine, place, device_id, payer, fell_back_from) ride along.
+    p_metadata: onPlan
+      ? { ...params.metadata, ...ledger, billed_to: 'chatgpt_plan' }
+      : onComputer
+        ? { ...params.metadata, ...ledger, billed_to: 'local' }
+        : { ...(params.metadata ?? {}), ...ledger },
     // skipBilling (eval runs) and plan steps: force a zero cost into the RPC so
     // nothing accrues to the user's Native Intelligence plan; any real cost rides in metadata only.
-    p_cost_usd: params.skipBilling || onPlan ? 0 : (params.costUsd ?? null),
+    p_cost_usd: params.skipBilling || onPlan || onComputer ? 0 : (params.costUsd ?? null),
     p_audio_seconds: params.audioSeconds ?? 0,
   }
   if (params.idempotencyKey) {
@@ -497,4 +535,132 @@ function reportGatewayCredentialFallback(gateway: unknown): void {
   } catch {
     // Sentry must never break a metered request.
   }
+}
+
+/**
+ * Who paid for one Gateway call, from its routing trace: 'own_key' when the
+ * attempt that succeeded ran on our own provider key, 'credits' when it ran
+ * on the Gateway's system credentials; null with no trace (see
+ * gatewayPayerFromRouting in src/lib/ai/jobs/usage.ts). Never throws.
+ */
+export async function gatewayPayerOf(result: { providerMetadata?: Record<string, unknown> | undefined }): Promise<JobPayer | null> {
+  try {
+    const { gatewayPayerFromRouting } = await import('@/lib/ai/jobs/usage')
+    return gatewayPayerFromRouting(result.providerMetadata?.gateway)
+  } catch {
+    return null
+  }
+}
+
+// ── Own-key check on the agents' path ───────────────────────────────────────
+//
+// The agents' steps run inside eve, which keeps only the Gateway's generation
+// id and billed cost of each step (eve 0.79.1 harness/step-hooks.js), not the
+// routing trace detectGatewayCredentialFallback reads. So the agents' path
+// sees a fallback only as a step billed to the Gateway's credits on a vendor
+// we hold our own key for. That alone is not proof (a surcharge, or a vendor
+// with no key of ours, bills too), so the alert asks the Gateway's
+// generation lookup (GET /v1/generation?id=…, `is_byok`) first.
+
+/** Vendors we hold our own provider key for at the Gateway (docs/plans/models-and-jobs.md §6). */
+export const OWN_KEY_VENDORS: readonly string[] = ['anthropic']
+/** A vendor seen billed at 0 (our key) in the last day counts as one we hold a key for. */
+const OWN_KEY_SEEN_WINDOW_MS = 24 * 60 * 60 * 1000
+const ownKeySeenAt = new Map<string, number>()
+const lastBilledToCreditsAlertAt = new Map<string, number>()
+
+const GATEWAY_GENERATION_URL = 'https://ai-gateway.vercel.sh/v1/generation'
+/** The lookup answers 404 until the generation is ingested: a few tries, a couple of seconds apart. */
+const GENERATION_LOOKUP_TRIES = 3
+const GENERATION_LOOKUP_GAP_MS = 2000
+const GENERATION_LOOKUP_TIMEOUT_MS = 5000
+
+/**
+ * Whether the Gateway says this generation ran on our own key: true / false,
+ * or null when it cannot say (no key configured, not found after a few
+ * tries, any error). Reads `is_byok` from the body or its `data`.
+ */
+export async function gatewayGenerationIsByok(
+  generationId: string,
+  deps: { fetch?: typeof fetch; sleep?: (ms: number) => Promise<void>; apiKey?: string | null } = {},
+): Promise<boolean | null> {
+  const apiKey = deps.apiKey !== undefined ? deps.apiKey : process.env.AI_GATEWAY_API_KEY?.trim() || null
+  if (!apiKey || !generationId) return null
+  const doFetch = deps.fetch ?? fetch
+  const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)))
+  for (let i = 0; i < GENERATION_LOOKUP_TRIES; i++) {
+    if (i > 0) await sleep(GENERATION_LOOKUP_GAP_MS)
+    try {
+      const res = await doFetch(`${GATEWAY_GENERATION_URL}?id=${encodeURIComponent(generationId)}`, {
+        headers: { Authorization: `Bearer ${apiKey}` },
+        signal: AbortSignal.timeout(GENERATION_LOOKUP_TIMEOUT_MS),
+      })
+      if (res.status === 404) continue
+      if (!res.ok) return null
+      const body = (await res.json()) as { is_byok?: unknown; data?: { is_byok?: unknown } } | null
+      const v = body?.is_byok ?? body?.data?.is_byok
+      return typeof v === 'boolean' ? v : null
+    } catch {
+      return null
+    }
+  }
+  return null
+}
+
+/**
+ * Check a turn's payer on the agents' path. A turn billed to our own key
+ * notes its vendor; a turn billed to the Gateway's credits on a vendor we
+ * hold a key for is a likely fallback: confirmed with the generation lookup,
+ * then a Sentry warning, at most once per vendor per 5 minutes per process
+ * (the lookup is throttled with it). Best-effort: never throws, never changes
+ * what is billed. Resolves when the check is done (callers need not wait).
+ */
+export async function checkOwnKeyBilling(
+  input: { model: string | null | undefined; payer: JobPayer | null; generationIds?: readonly string[]; source: string },
+  deps: { now?: () => number; isByok?: (generationId: string) => Promise<boolean | null> } = {},
+): Promise<'noted' | 'skipped' | 'throttled' | 'own_key' | 'alerted'> {
+  try {
+    const { gatewayVendorOf } = await import('@/lib/ai/jobs/usage')
+    const vendor = gatewayVendorOf(input.model)
+    const now = (deps.now ?? Date.now)()
+    if (!vendor) return 'skipped'
+    if (input.payer === 'own_key') {
+      ownKeySeenAt.set(vendor, now)
+      return 'noted'
+    }
+    if (input.payer !== 'credits') return 'skipped'
+    const seen = ownKeySeenAt.get(vendor)
+    const expected = OWN_KEY_VENDORS.includes(vendor) || (seen !== undefined && now - seen < OWN_KEY_SEEN_WINDOW_MS)
+    if (!expected) return 'skipped'
+    const last = lastBilledToCreditsAlertAt.get(vendor)
+    if (last !== undefined && now - last < CREDENTIAL_FALLBACK_ALERT_INTERVAL_MS) return 'throttled'
+    lastBilledToCreditsAlertAt.set(vendor, now)
+    const generationId = input.generationIds?.find((g) => typeof g === 'string' && g.length > 0) ?? null
+    const isByok = generationId ? await (deps.isByok ?? gatewayGenerationIsByok)(generationId) : null
+    if (isByok === true) {
+      console.info(`[ai-gateway] ${input.source}: a ${vendor} turn billed by the Gateway ran on our own key (a surcharge, not a fallback)`)
+      return 'own_key'
+    }
+    const confirmed = isByok === false
+    const message = `[ai-gateway] ${input.source}: a ${vendor} turn was billed to the Gateway's credits, not our own ${vendor} key${confirmed ? '' : ' (not confirmed: the generation lookup gave no answer)'}`
+    console.warn(message)
+    try {
+      Sentry.captureMessage(message, {
+        level: 'warning',
+        tags: { component: 'ai-gateway', gateway_provider: vendor, fallback_confirmed: String(confirmed), source: input.source },
+        extra: { model: input.model ?? null, generationId },
+      })
+    } catch {
+      // Sentry must never break a metered request.
+    }
+    return 'alerted'
+  } catch {
+    return 'skipped'
+  }
+}
+
+/** Test hook: forget the own-key check's per-process state. */
+export function resetOwnKeyBillingState(): void {
+  ownKeySeenAt.clear()
+  lastBilledToCreditsAlertAt.clear()
 }

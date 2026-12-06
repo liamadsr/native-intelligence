@@ -53,8 +53,9 @@ import { ensureWorkForAgentRun } from '@/lib/work/agent-run-mirror'
 import { snapshotResources, workRunDispatchEventId, type WorkRunDispatchSend } from '@/lib/work/start-work-item'
 import { resolveAgentAutonomyPolicyFromSettings } from '@/lib/work/agent-autonomy-policy'
 import { AGENT_PAUSED_CODE, AGENT_PAUSED_REASON, helperStartPaused } from '@/lib/work/agent-paused'
-import { dreamerChatCeiling, serverHelperChatCeiling, snapshotChatCeiling } from '@/lib/agent-run/run-work-spec-rebuild'
+import { dreamerChatCeiling, helperJobSettingModel, serverHelperChatCeiling, snapshotChatCeiling, workRunJobKey } from '@/lib/agent-run/run-work-spec-rebuild'
 import { wrapUntrusted } from '@/lib/email/untrusted'
+import { writeWithJobKey } from '@/lib/agent-run/job-key-column'
 import { requestAgentRunCancel, RUN_CANCEL_TERMINAL_STATUSES } from '@/lib/agent-run/request-run-cancel'
 import { callerReachableTeammateIds } from '@/lib/chat/teammate-access'
 import { findOwnItem } from '@/lib/bots/bot-work-server'
@@ -122,6 +123,8 @@ export interface StartHelperDeps {
   send?: WorkRunDispatchSend
   /** The run's tier (default: decideHelperTier). */
   decideTier?: (supabase: SupabaseClient, args: Parameters<typeof decideHelperTier>[1]) => Promise<HelperTierDecision>
+  /** The person's model for the run's AI job, gated by the plan and the Strong cap (default: helperJobSettingModel). */
+  jobSettingModel?: typeof helperJobSettingModel
 }
 
 /** The brief a helper's tier is read from: its task and context. */
@@ -388,10 +391,27 @@ async function admitHelper(
 /**
  * Decide a new run's model and store it (agent_run.helper_model and
  * model_tier, only where none is set yet): the model the main agent chose,
+ * else the person's model for the run's AI job (their ai_job_setting row:
+ * helpers, briefings for meeting prep, dreamer; docs/plans/models-and-jobs.md),
  * else Think unless the brief clearly wants Strong or is clearly Fast work; a
  * premium model only where the plan and the daily cap allow it. A failure
  * leaves the columns NULL, which the work-run spec reads as Think: it never
  * stops the start. Returns the model stored, for the acknowledgement.
+ *
+ * Which wins, in order:
+ *   1. The model the main agent named for this one task (a check-in: only a
+ *      light one, as before; the Dreamer: none, as before).
+ *   2. The person's row for the job, checked against the catalog and gated
+ *      by their plan (a premium model on a paid plan only). It is the
+ *      person's own standing choice, so it is not held to a server start's
+ *      Think ceiling (meeting prep, a home turn's helper), the Dreamer's
+ *      Think model or a check-in's light model. A setting chooses the model
+ *      but never lifts a cap: a Strong (or dearer) pick counts against the
+ *      daily Strong cap under the run's key (`run:<id>`, the key the rules
+ *      use), and when the cap refuses it the run takes step 3, exactly what
+ *      it runs with no setting (signal 'job_setting_capped' on the route).
+ *   3. Today's rules (decideHelperTier; the check-in's Flash; the Dreamer's
+ *      Think model).
  */
 async function applyHelperTier(
   supabase: SupabaseClient,
@@ -406,8 +426,27 @@ async function applyHelperTier(
     // The work-run spec holds it light too (run-work-spec-rebuild.ts).
     // The Dreamer runs on Think, fixed in code (docs/plans/dreamer.md "The
     // model": a server start's cap), whatever its brief would route to.
-    const { route } =
+    // The person's row for the job, read unless the agent's own choice wins
+    // anyway (step 1 above). Stored as decided 'fixed', signal 'job_setting'.
+    const agentChoiceWins =
       admission.serverHelper === 'check_in'
+        ? Boolean(input.model && helperModelEntry(input.model).tier === 'fast')
+        : admission.serverHelper !== 'dreamer' && Boolean(input.model)
+    // The run's AI job: the one its work-run spec and usage rows name
+    // (workRunJobKey; start_chat_helper's runs are origin 'chat').
+    const jobKey = workRunJobKey(admission.serverHelper ?? null, 'chat')
+    const setting = agentChoiceWins
+      ? { key: null, ignored: null }
+      : await (deps.jobSettingModel ?? helperJobSettingModel)(supabase, admission.userId, jobKey, {
+        userId: admission.userId,
+        workspaceId: admission.workspaceId,
+        key: `run:${runId}`,
+        surface: 'background_helper',
+      })
+    const settingKey = setting.key
+    const { route: ruled } = settingKey
+      ? { route: helperRouteForModel(settingKey, 'fixed', ['job_setting']) }
+      : admission.serverHelper === 'check_in'
         ? { route: helperRouteForModel(checkInHelperModel(input.model), 'fixed', ['check_in']) }
         : admission.serverHelper === 'dreamer'
           ? { route: helperRouteForModel(DREAMER_HELPER_MODEL, 'fixed', ['dreamer']) }
@@ -424,10 +463,15 @@ async function applyHelperTier(
             // ask behind it: never Strong.
             ...(admission.serverHelper ? { maxTier: 'think' as const } : {}),
           })
+    // The cap refused the person's Strong pick: the rules ran, and the route says so.
+    const route = setting.ignored === 'daily_cap' ? { ...ruled, signals: [...ruled.signals, 'job_setting_capped'] } : ruled
     const key = routeHelperModel(route)
     const store = (columns: Record<string, string>) =>
       supabase.from('agent_run').update(columns).eq('id', runId).eq('workspace_id', admission.workspaceId).is('model_tier', null)
-    let { error } = await store({ model_tier: route.tier, model_tier_by: route.by, helper_model: key })
+    // The run's job (agent_run.job_key, migration 730) rides the same write:
+    // start_chat_helper inserted the row, and this is its first update. Before
+    // 730 the column is missing and the write is sent again without it.
+    let { error } = await writeWithJobKey(jobKey, (column) => store({ model_tier: route.tier, model_tier_by: route.by, helper_model: key, ...column }))
     // Before migration 439 (no helper_model column: PostgREST's PGRST204, or
     // Postgres's 42703; no 'agent' decider, 23514): the tier alone, which the
     // run reads as that tier's model.
@@ -728,6 +772,22 @@ async function defaultDecideTier(task: string, ctx: { userId: string; workspaceI
  * Mirrors a missing ledger too, covering a crash immediately after admission
  * and an admitted launch whose request could not finish mirroring or sending.
  * Stable dispatch ids let this race a delayed original request safely. */
+/** Whether a queued run has a wait for the person's computer still open (732). A read that fails says no. */
+async function waitsForComputer(supabase: SupabaseClient, runId: string): Promise<boolean> {
+  try {
+    const { data, error } = await supabase
+      .from('ai_job_wait')
+      .select('id')
+      .eq('subject_kind', 'agent_run')
+      .eq('subject_id', runId)
+      .eq('status', 'waiting')
+      .limit(1)
+    return !error && Array.isArray(data) && data.length > 0
+  } catch {
+    return false
+  }
+}
+
 export async function recoverQueuedChatHelpers(
   supabase: SupabaseClient,
   now = Date.now(),
@@ -744,6 +804,9 @@ export async function recoverQueuedChatHelpers(
     try {
       const { data: workspace, error: policyError } = await supabase.from('workspace').select('settings').eq('id', run.workspace_id).maybeSingle()
       if (policyError || !workspace || resolveAgentAutonomyPolicyFromSettings(workspace.settings).mode === 'off') continue
+      // A run that waits for the person's computer (models-and-jobs C1) is
+      // queued on purpose: its wait's end dispatches it, never this sweep.
+      if (await waitsForComputer(supabase, run.id as string)) continue
       const work = await ensureWorkForAgentRun(supabase, run)
       if (work.inert || !work.id) continue
       const send = deps.send ?? ((p) => inngest.send(p as never))

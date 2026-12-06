@@ -344,6 +344,23 @@ const PROVIDER_IMPORT_ALLOWLIST: Record<string, { modules: string[]; names?: str
       },
     ]),
   ),
+  // A server job's model on the person's own computer (models-and-jobs phase 4):
+  // one file, a byte-identical copy per agent that runs such a job
+  // (agents/utility/lib/__tests__/local-model-drift.test.ts). Allowed exactly as
+  // the plan model is: the same module, the same one pinned name.
+  ...Object.fromEntries(
+    ['utility', 'work-agent'].map((agent) => [
+      `agents/${agent}/lib/local-model.ts`,
+      {
+        modules: ['@ai-sdk/openai'],
+        // Pinned: only the factory, for one live chat model eve calls at step scope.
+        names: ['createOpenAI'],
+        reason:
+          "a server job's model on the person's own computer (docs/plans/models-and-jobs.md phase 4): the job's " +
+          "steps stay inside the agent; only its model calls go to the app's local-model route, never the Gateway",
+      },
+    ]),
+  ),
   'src/workers/voice-embedding-worker.ts': {
     modules: ['@huggingface/transformers'],
     // Pinned: the package also exports pipeline('text-generation'), a generative model in process.

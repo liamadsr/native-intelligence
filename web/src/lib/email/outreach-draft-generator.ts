@@ -122,7 +122,7 @@ export async function generateOutreachDraft(
   let inputTokens = 0
   let outputTokens = 0
   let costUsd: number | undefined
-  let cacheMetadata: Record<string, number> = {}
+  let cacheMetadata: Record<string, number | string> = {}
   let draftModel = ''
   try {
     // One task session on the eve utility agent, on the drafting surface's

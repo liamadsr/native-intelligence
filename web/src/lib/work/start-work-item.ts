@@ -49,6 +49,8 @@ import { WORK_RESOURCES_MAX, WORK_RESOURCE_LABEL_MAX_CHARS } from '@/lib/agent-r
 import { LINKABLE_ENTITY_TYPES, entityInWorkspace } from '@/lib/ai/tools/claims'
 import { canonicalEntityType } from '@/lib/knowledge/entity-registry'
 import type { WorkExpectation } from './roles'
+import { agentRunJobKey } from '@/lib/ai/jobs/usage'
+import { writeWithJobKey } from '@/lib/agent-run/job-key-column'
 
 /** The Inngest event id for a work run's dispatch — one dispatch per run. */
 export function workRunDispatchEventId(agentRunId: string): string {
@@ -262,27 +264,34 @@ export async function launchWorkItem(
   // 2. The run. Before the proposal CAS, so a run-insert failure never leaves the
   //    proposal applied against a rolled-back action. Non-default columns only
   //    when set, so a person's Start writes exactly the row it always did.
-  const { data: run, error: runErr } = await supabase
-    .from('agent_run')
-    .insert({
-      workspace_id: workspaceId,
-      action_id: actionId,
-      kind: 'workspace',
-      status: 'queued',
-      task_prompt: task,
-      resources: plan.resources,
-      attention_item_id: input.attentionItemId ?? null,
-      proposal_id: input.proposalId ?? null,
-      triggered_by: userId,
-      ...(fireKey ? { fire_key: fireKey } : {}),
-      ...(input.flowId ? { flow_id: input.flowId } : {}),
-      ...(origin !== 'user' ? { origin } : {}),
-      ...(input.originDepth ? { origin_depth: input.originDepth } : {}),
-      ...(input.aiTeamMemberId ? { ai_team_member_id: input.aiTeamMemberId } : {}),
-      ...(input.expects && input.expects.length > 0 ? { expects: input.expects } : {}),
-    })
-    .select('id')
-    .single()
+  // The run's AI job (docs/plans/models-and-jobs.md): a loop's run is the
+  // skills job, every other work run a background helper's (agentRunJobKey,
+  // the same rule the work-run spec picks its model by). It rides the insert,
+  // and is dropped on a database without migration 730's column.
+  const { data: run, error: runErr } = await writeWithJobKey(agentRunJobKey({ kind: 'workspace', origin }), (jobKey) =>
+    supabase
+      .from('agent_run')
+      .insert({
+        workspace_id: workspaceId,
+        action_id: actionId,
+        kind: 'workspace',
+        status: 'queued',
+        task_prompt: task,
+        resources: plan.resources,
+        attention_item_id: input.attentionItemId ?? null,
+        proposal_id: input.proposalId ?? null,
+        triggered_by: userId,
+        ...(fireKey ? { fire_key: fireKey } : {}),
+        ...(input.flowId ? { flow_id: input.flowId } : {}),
+        ...(origin !== 'user' ? { origin } : {}),
+        ...(input.originDepth ? { origin_depth: input.originDepth } : {}),
+        ...(input.aiTeamMemberId ? { ai_team_member_id: input.aiTeamMemberId } : {}),
+        ...(input.expects && input.expects.length > 0 ? { expects: input.expects } : {}),
+        ...jobKey,
+      })
+      .select('id')
+      .single(),
+  )
   if (runErr || !run) {
     // Leave no orphan 'starting' action on the board: delete the one this
     // start filed; an existing action only goes back to idle.

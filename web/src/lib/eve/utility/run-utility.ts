@@ -69,7 +69,10 @@ import {
   type UtilityParams,
 } from '@/lib/eve/utility-run-token'
 import { PLAN_MODELS, planModelSlug } from '@/lib/chatgpt/plan-models'
-import { resolveUtilityModel, utilityPlanModel, UTILITY_KIND_SPECS, type UtilityAgent } from './spec'
+import type { JobEngine, JobKey } from '@/lib/ai/jobs/catalog'
+import { payerFromStepBilling, type GatewayStepBilling, type UsageLedger } from '@/lib/ai/jobs/usage'
+import { deviceOfLocalSlug } from '@/lib/local-agent/local-model-wire'
+import { resolveUtilityRoute, utilityEngineForModel, utilityJobKey, utilityPlanModel, UTILITY_KIND_SPECS, type UtilityAgent, type UtilityRoute } from './spec'
 
 /** The named eve mount for the utility agent (see next.config.mjs). */
 const UTILITY_MOUNT = '/eve/utility'
@@ -152,16 +155,66 @@ export interface UtilityRunUsage {
   /** null → logUsage omits costUsd → the RPC prices from ai_model_costs. */
   costUsd: number | null
   steps: number
+  /**
+   * The usage ledger's facts for this call (src/lib/ai/jobs/usage.ts): its
+   * job, what ran it, and who paid (the plan, else the Gateway's billing of
+   * its steps: our own key or its credits; absent when the answer doesn't
+   * say). Computed once here (utilityUsageLedger) for every caller:
+   * usageCacheMetadata(usage) carries it into the row's metadata, where
+   * migration 730's trigger reads it. Always set by runUtilityTask and
+   * streamUtilityText; optional so a hand-made usage still types.
+   */
+  ledger?: UsageLedger
+}
+
+/**
+ * The ledger of one utility call: the kind's job (UTILITY_KIND_JOB), the
+ * engine its model ran on (the person's ChatGPT plan, else ours), and who
+ * paid: the plan for a plan call, else the Gateway's billing of the steps
+ * (payerFromStepBilling; a web-research search is billed on the step whatever
+ * key ran the tokens, so it says nothing there). Pure.
+ */
+export function utilityUsageLedger(
+  kind: UtilityKind,
+  model: string,
+  gatewayBilling: GatewayStepBilling | null | undefined,
+  fellBackFrom: JobEngine | null = null,
+): UsageLedger {
+  const engine = utilityEngineForModel(model)
+  const fell = fellBackFrom ? { fellBackFrom } : {}
+  // The model on the person's computer: nothing billed, the computer ran it
+  // (the route logs that call's one row itself; see local-model route).
+  const deviceId = deviceOfLocalSlug(model)
+  if (deviceId) return { jobKey: utilityJobKey(kind), engine: 'local', place: 'device', deviceId, payer: 'local' }
+  const payer =
+    engine === 'chatgpt_plan'
+      ? 'chatgpt_plan'
+      : payerFromStepBilling(gatewayBilling, { webSearch: UTILITY_KIND_SPECS[kind].agent === 'web-research' })
+  return { jobKey: utilityJobKey(kind), engine, ...(payer ? { payer } : {}), ...fell }
 }
 
 /** Content-free usage from the one dispatched utility session, including failed reads. */
 export interface UtilityUsageReport {
   model: string
+  /**
+   * The AI job the call is (src/lib/ai/jobs/catalog.ts UTILITY_KIND_JOB), for
+   * the usage ledger. Always set by runUtilityTask; optional so a test's
+   * hand-made report still types.
+   */
+  jobKey?: JobKey
+  /** What ran it: 'chatgpt_plan' for a call on the person's own plan, else 'ours'. Always set by runUtilityTask. */
+  jobEngine?: JobEngine
   usage: UtilityRunUsage
   complete: boolean
   inputTokensReported: boolean
   outputTokensReported: boolean
   generationIds: string[]
+  /**
+   * How the Gateway billed the session's token-spending steps (eve-usage.ts
+   * mapEveTurnUsage), from which `usage.ledger.payer` is read. Always set by
+   * runUtilityTask.
+   */
+  gatewayBilling?: GatewayStepBilling
   /** Where the call's wall time went (see utilityTimeline). */
   timeline?: UtilityTimeline
 }
@@ -222,7 +275,9 @@ export interface UtilityRunBase {
   params?: UtilityParams
   /**
    * The bare app model id, when the caller already resolved it through
-   * resolveUtilityModel. Omit to resolve here.
+   * resolveUtilityModel (or must run a fixed one: a reviewer). Omit to
+   * resolve here: the kind's constant, or the setting `userId` made for the
+   * kind's AI job.
    */
   model?: string
   /**
@@ -286,6 +341,8 @@ function utilityClient(a: {
   model: string
   params: UtilityParams
   secret: string
+  /** A computer's model only: when the caller stops waiting (the token's `until`, C7). */
+  until?: number
 }): Client {
   const token = mintUtilityToken({
     kind: a.kind,
@@ -293,6 +350,7 @@ function utilityClient(a: {
     userId: a.userId,
     model: a.model,
     params: a.params,
+    ...(a.until !== undefined && deviceOfLocalSlug(a.model) ? { until: Math.floor(a.until) } : {}),
   })
   return new Client({
     host: `${utilityAppBaseUrl()}${utilityMountFor(a.kind)}`,
@@ -319,12 +377,99 @@ function utilityPlanSlug(args: Pick<UtilityRunBase, 'kind' | 'userId' | 'chatgpt
   return planModelSlug(args.planModel && PLAN_MODELS.has(args.planModel) ? args.planModel : utilityPlanModel(args.kind))
 }
 
+/**
+ * A one-shot the person set to the model on their computer, when that
+ * computer isn't there and the job's rule skips (local-route.ts). The
+ * caller's existing catch applies, as for any failure; `reason` is the plain
+ * sentence.
+ */
+export class UtilitySkippedError extends Error {
+  constructor(readonly kind: UtilityKind, readonly reason: string) {
+    super(`[utility] ${kind} skipped: ${reason}`)
+    this.name = 'UtilitySkippedError'
+  }
+}
+
+/**
+ * The least wall clock a call on a computer's model gets: a smaller model on
+ * a laptop is slower than ours, and the call waits for the computer to pick it
+ * up (local-model-calls.ts: 45s to pick up, then its answer).
+ */
+export const LOCAL_UTILITY_TIMEOUT_MS = 240_000
+
+/**
+ * One utility call's wall clock, from its start (C7), with its fallback in it:
+ *   - `totalMs`: the caller's own limit (`timeoutMs`) when it gave one, never
+ *     stretched (a route's maxDuration, a browser step's deadline); else the
+ *     kind's, which a computer's model stretches to LOCAL_UTILITY_TIMEOUT_MS;
+ *   - `attemptMs`: what the first attempt gets. On a computer's model whose
+ *     job falls back, the fallback on ours keeps its share of the total (the
+ *     kind's own time, at most half) and the computer gets the rest.
+ * The fallback runs in whatever is left of `totalMs`, never more. Pure.
+ */
+export function utilityCallClock(
+  kind: UtilityKind,
+  timeoutMs: number | undefined,
+  local: boolean,
+  fallbackOnLoss: boolean,
+): { totalMs: number; attemptMs: number } {
+  const kindMs = UTILITY_KIND_SPECS[kind].timeoutMs
+  const totalMs = Math.max(0, timeoutMs !== undefined ? timeoutMs : local ? Math.max(kindMs, LOCAL_UTILITY_TIMEOUT_MS) : kindMs)
+  if (!local || !fallbackOnLoss) return { totalMs, attemptMs: totalMs }
+  return { totalMs, attemptMs: totalMs - Math.min(kindMs, Math.floor(totalMs / 2)) }
+}
+
 export function runUtilityTask(args: UtilityRunBase): Promise<UtilityTextResult>
 export function runUtilityTask<T>(
   args: UtilityRunBase & { outputSchema: z.ZodType<T> },
 ): Promise<UtilityObjectResult<T>>
+/**
+ * Where the call runs (the plan, the caller's model, or resolveUtilityRoute),
+ * then the call. A call on the person's computer whose computer drops it
+ * (offline, too slow, a malformed answer) runs again on our model when the
+ * job's rule falls back, recorded as fallen back from it; otherwise it fails
+ * with the computer's plain reason. A caller's own cancel is never retried.
+ * Both attempts share one deadline (utilityCallClock, C7): the fallback runs
+ * in what is left of it, and the computer's queued call is given up on when
+ * its attempt's time is over (the token's `until`).
+ */
 export async function runUtilityTask<T>(
   args: UtilityRunBase & { outputSchema?: z.ZodType<T> },
+): Promise<UtilityTextResult | UtilityObjectResult<T>> {
+  let route: UtilityRoute | null = null
+  const pick = async (): Promise<{ model: string; fellBackFrom: JobEngine | null }> => {
+    const fixed = utilityPlanSlug(args) ?? args.model
+    if (fixed) return { model: fixed, fellBackFrom: null }
+    route = await resolveUtilityRoute(args.kind, args.supabase ?? getServiceClient(), args.workspaceId, args.userId)
+    if (route.skipped) throw new UtilitySkippedError(args.kind, route.skipped)
+    return { model: route.model, fellBackFrom: route.fellBackFrom }
+  }
+  // One deadline for the whole call, its fallback included (C7).
+  const begun = Date.now()
+  let totalEnd = begun + utilityCallClock(args.kind, args.timeoutMs, false, false).totalMs
+  const attemptEnd = (model: string): number => {
+    const clock = utilityCallClock(args.kind, args.timeoutMs, !!deviceOfLocalSlug(model), (route as UtilityRoute | null)?.fallbackOnLoss ?? false)
+    totalEnd = begun + clock.totalMs
+    return begun + clock.attemptMs
+  }
+  try {
+    return await runUtilityTaskOnce<T>(args, pick, { startEnd: totalEnd, endFor: attemptEnd })
+  } catch (err) {
+    const r = route as UtilityRoute | null
+    if (!r || !deviceOfLocalSlug(r.model) || !r.fallbackOnLoss || args.signal?.aborted) throw err
+    // No time left of the caller's: the computer's failure stands.
+    if (Date.now() >= totalEnd) throw err
+    console.warn(`[utility] ${args.kind} on the computer failed, running on ours:`, err instanceof Error ? err.message : String(err))
+    const fallbackModel = r.fallbackModel
+    const end = totalEnd
+    return runUtilityTaskOnce<T>(args, async () => ({ model: fallbackModel, fellBackFrom: 'local' }), { startEnd: end, endFor: () => end })
+  }
+}
+
+async function runUtilityTaskOnce<T>(
+  args: UtilityRunBase & { outputSchema?: z.ZodType<T> },
+  pick: () => Promise<{ model: string; fellBackFrom: JobEngine | null }>,
+  clock: { startEnd: number; endFor: (model: string) => number },
 ): Promise<UtilityTextResult | UtilityObjectResult<T>> {
   const { kind, workspaceId, userId, message, outputSchema } = args
   const secret = utilityInternalSecret()
@@ -332,13 +477,14 @@ export async function runUtilityTask<T>(
     throw new Error('[utility] UTILITY_INTERNAL_SECRET / RUN_SKILL_INTERNAL_SECRET is not set')
   }
 
-  const timeoutMs = args.timeoutMs ?? UTILITY_KIND_SPECS[kind].timeoutMs
   const controller = new AbortController()
   const onAbort = () => controller.abort(args.signal?.reason)
   if (args.signal?.aborted) onAbort()
   else args.signal?.addEventListener('abort', onAbort, { once: true })
-  const deadline = Date.now() + Math.max(0, timeoutMs)
-  const timer = setTimeout(() => controller.abort(), Math.max(0, timeoutMs))
+  const begun = Date.now()
+  let deadline = clock.startEnd
+  let timeoutMs = Math.max(0, deadline - begun)
+  let timer = setTimeout(() => controller.abort(), timeoutMs)
   const assertLive = () => {
     if (Date.now() >= deadline) controller.abort()
     if (controller.signal.aborted) throw new Error('aborted')
@@ -346,6 +492,7 @@ export async function runUtilityTask<T>(
   const aborted = abortRejection(controller.signal)
   const events: HandleMessageStreamEvent[] = []
   let model: string | undefined
+  let fellBackFrom: JobEngine | null = null
   let client: Client | undefined
   let created: ReturnType<typeof createTaskSession<T>> | undefined
   let sessionId: string | undefined
@@ -356,12 +503,21 @@ export async function runUtilityTask<T>(
   let createAt: number | undefined, sessionAt: number | undefined, boundaryAt: number | undefined
   try {
     assertLive()
-    model = utilityPlanSlug(args) ?? args.model ?? await Promise.race([
-      resolveUtilityModel(kind, args.supabase ?? getServiceClient(), workspaceId), aborted,
-    ])
+    const picked = await Promise.race([pick(), aborted])
+    model = picked.model
+    fellBackFrom = picked.fellBackFrom
+    // The attempt's own end, now the model is known (utilityCallClock): a
+    // computer's model may get longer, never past the caller's own limit.
+    const end = clock.endFor(model)
+    if (end !== deadline) {
+      deadline = end
+      timeoutMs = Math.max(0, deadline - begun)
+      clearTimeout(timer)
+      timer = setTimeout(() => controller.abort(), Math.max(0, deadline - Date.now()))
+    }
     createAt = performance.now()
     assertLive()
-    client = utilityClient({ kind, workspaceId, userId, model, params: args.params ?? {}, secret })
+    client = utilityClient({ kind, workspaceId, userId, model, params: args.params ?? {}, secret, until: deadline })
     created = createTaskSession<T>(client, {
       message,
       signal: controller.signal,
@@ -386,6 +542,7 @@ export async function runUtilityTask<T>(
         inputTokens: turn.inputTokens, outputTokens: turn.outputTokens,
         cacheReadTokens: turn.cacheReadTokens, cacheWriteTokens: turn.cacheWriteTokens,
         costUsd: turn.costUsd, steps: turn.steps,
+        ledger: utilityUsageLedger(kind, model, turn.gatewayBilling, fellBackFrom),
       },
       ...(UTILITY_KIND_SPECS[kind].agent === 'web-research'
         ? { webSources: webSearchSourcesOf(events), webSearches: webSearchOutputsOf(events).length }
@@ -429,11 +586,13 @@ export async function runUtilityTask<T>(
       // The callback is accounting-only. Its failure cannot change session execution.
       try {
         args.onUsage({
-          model, complete, inputTokensReported: reported('inputTokens'), outputTokensReported: reported('outputTokens'),
+          model, jobKey: utilityJobKey(kind), jobEngine: utilityEngineForModel(model),
+          complete, inputTokensReported: reported('inputTokens'), outputTokensReported: reported('outputTokens'),
           generationIds: turn.generationIds,
+          gatewayBilling: turn.gatewayBilling,
           usage: { inputTokens: turn.inputTokens, outputTokens: turn.outputTokens,
             cacheReadTokens: turn.cacheReadTokens, cacheWriteTokens: turn.cacheWriteTokens,
-            costUsd: turn.costUsd, steps: turn.steps },
+            costUsd: turn.costUsd, steps: turn.steps, ledger: utilityUsageLedger(kind, model, turn.gatewayBilling, fellBackFrom) },
           timeline: {
             modelLookupMs: Math.round((createAt ?? performance.now()) - startedAt),
             ...(createAt !== undefined && sessionAt !== undefined ? { createMs: Math.round(sessionAt - createAt) } : {}),
@@ -507,11 +666,20 @@ export async function streamUtilityText(args: UtilityStreamArgs): Promise<Utilit
     throw new Error('[utility] UTILITY_INTERNAL_SECRET / RUN_SKILL_INTERNAL_SECRET is not set')
   }
 
-  const model =
-    utilityPlanSlug(args) ?? args.model ?? (await resolveUtilityModel(kind, args.supabase ?? getServiceClient(), workspaceId))
-  const client = utilityClient({ kind, workspaceId, userId, model, params: args.params ?? {}, secret })
-
-  const timeoutMs = args.timeoutMs ?? UTILITY_KIND_SPECS[kind].timeoutMs
+  // A stream can't be run twice (its first words are already on the page):
+  // on a computer's model a dropped call fails, as any other.
+  let fellBackFrom: JobEngine | null = null
+  let chosen = utilityPlanSlug(args) ?? args.model
+  if (!chosen) {
+    const route = await resolveUtilityRoute(kind, args.supabase ?? getServiceClient(), workspaceId, userId)
+    if (route.skipped) throw new UtilitySkippedError(kind, route.skipped)
+    chosen = route.model
+    fellBackFrom = route.fellBackFrom
+  }
+  const model: string = chosen
+  // The caller's own limit holds; only the kind's stretches for a computer's model (C7).
+  const timeoutMs = utilityCallClock(kind, args.timeoutMs, !!deviceOfLocalSlug(model), false).totalMs
+  const client = utilityClient({ kind, workspaceId, userId, model, params: args.params ?? {}, secret, until: Date.now() + timeoutMs })
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), timeoutMs)
   const aborted = abortRejection(controller.signal)
@@ -613,6 +781,7 @@ export async function streamUtilityText(args: UtilityStreamArgs): Promise<Utilit
                     cacheWriteTokens: turn.cacheWriteTokens,
                     costUsd: turn.costUsd,
                     steps: turn.steps,
+                    ledger: utilityUsageLedger(kind, model, turn.gatewayBilling, fellBackFrom),
                   },
                 })
               } catch (err) {

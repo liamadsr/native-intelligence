@@ -23,7 +23,7 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import type { AddressInfo } from 'node:net'
-import { MANAGER_TOOLS, type ManagerToolResult } from './manager-tools.js'
+import { MANAGER_TOOLS, managerToolsFor, type ManagerToolResult } from './manager-tools.js'
 
 /** Newest first; an unknown version from the client is answered with the newest. */
 export const SUPPORTED_PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'] as const
@@ -35,6 +35,10 @@ export const MAX_BATCH = 32
 
 export const SERVER_INSTRUCTIONS =
   'Native Intelligence, who gave you this job: use report for progress, ask_manager when you are blocked, and finish when the request is done.'
+
+/** A background job's server instructions (restricted mode: no ask_manager). */
+export const BACKGROUND_SERVER_INSTRUCTIONS =
+  'Native Intelligence, who gave you this background job: use report for progress, and finish with a summary when the job is done.'
 
 type JsonRpcId = string | number
 interface JsonRpcRequest {
@@ -173,16 +177,19 @@ async function readBody(req: IncomingMessage): Promise<string | null> {
 /** Start the server on a random 127.0.0.1 port. */
 export async function startManagerMcp(
   call: ToolCall,
-  opts: { log?: (line: string) => void; workspaceTools?: readonly ListedTool[]; workspaceInstructions?: string } = {},
+  opts: { log?: (line: string) => void; workspaceTools?: readonly ListedTool[]; workspaceInstructions?: string; restricted?: boolean } = {},
 ): Promise<ManagerMcpServer> {
   const token = randomBytes(32).toString('base64url')
+  // A background job (restricted) lists report and a summary-only finish, no ask_manager (manager-tools.ts).
+  const manager = managerToolsFor(opts.restricted === true)
+  const base = opts.restricted ? BACKGROUND_SERVER_INSTRUCTIONS : SERVER_INSTRUCTIONS
   // Workspace tools join the manager's on ONE server (one list); their section follows our instructions.
   const ctx: RpcContext = {
     call,
     inflight: new Map(),
     log: opts.log,
-    ...(opts.workspaceTools ? { tools: [...MANAGER_TOOLS, ...opts.workspaceTools] } : {}),
-    ...(opts.workspaceInstructions ? { instructions: `${SERVER_INSTRUCTIONS}\n\n${opts.workspaceInstructions}` } : {}),
+    ...(opts.workspaceTools || opts.restricted ? { tools: [...manager, ...(opts.workspaceTools ?? [])] } : {}),
+    ...(opts.workspaceInstructions ? { instructions: `${base}\n\n${opts.workspaceInstructions}` } : opts.restricted ? { instructions: base } : {}),
   }
   let port = 0
 

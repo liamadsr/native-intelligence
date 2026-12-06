@@ -41,6 +41,12 @@ export interface SignInTransaction {
   /** Desktop only: the webview's one-time value, echoed into the deep link so
    *  it redeems only a sign-in it started (src/lib/auth/desktop-sign-in.ts). */
   bind: string | null
+  /**
+   * Connect mode (models-and-jobs phase 2, Settings › Models › Engines): the
+   * signed-in person who asked to connect their ChatGPT plan. The callback
+   * stores the connection for them, and signs no one in. Absent: a sign-in.
+   */
+  connectUserId?: string | null
   /** Epoch ms after which the transaction is refused. */
   expiresAt: number
 }
@@ -50,7 +56,7 @@ export const BIND_PATTERN = /^[0-9a-f]{48}$/
 
 export function createTransaction(
   client: ChatGptClient,
-  { desktop, bind, redirectUri }: { desktop: boolean; bind: string | null; redirectUri: string },
+  { desktop, bind, redirectUri, connectUserId = null }: { desktop: boolean; bind: string | null; redirectUri: string; connectUserId?: string | null },
   now = Date.now(),
 ): SignInTransaction {
   return {
@@ -61,6 +67,7 @@ export function createTransaction(
     redirectUri,
     desktop,
     bind: desktop ? bind : null,
+    ...(connectUserId && !desktop ? { connectUserId } : {}),
     expiresAt: now + TRANSACTION_TTL_SECONDS * 1000,
   }
 }

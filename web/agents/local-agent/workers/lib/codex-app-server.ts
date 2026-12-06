@@ -33,12 +33,17 @@
  *     logged (the fence is the guard; with `approvalPolicy: "never"` none is
  *     expected); anything else is refused (-32601).
  *   - **Cancel:** `turn/interrupt`.
+ *   - **A background job (restricted) is refused** before anything starts
+ *     (CODEX_BACKGROUND_REFUSAL): Codex registers its `apply_patch` tool
+ *     whenever the model catalog sets `apply_patch_tool_type`, with no setting
+ *     to turn it off, and reports no tool list to check against.
  */
 import { realpathSync } from 'node:fs'
 import { AuthRequiredError, SentenceError, obj, versionIn, within, type AgentLink, type AgentProcess, type Launchers, type LinkContext, type LinkEvents, type LinkFactory, type SessionParams, type StopReason } from './agent-link.js'
 import { METHOD_NOT_FOUND, RpcConnection, RpcError } from './jsonrpc.js'
 import { tailBuffer } from './process.js'
 import { isSessionId } from './protocol.js'
+import { CODEX_BACKGROUND_REFUSAL } from './registry.js'
 
 /** What Codex's approval requests are answered with. */
 const APPROVALS: Readonly<Record<string, unknown>> = {
@@ -134,7 +139,13 @@ class CodexAppServer implements AgentLink {
     private readonly ctx: LinkContext,
   ) {}
 
+  /** Codex can't be started without its own file-editing tool: a background job never starts the process. */
+  private refuseRestricted(p?: SessionParams) {
+    if (this.ctx.restricted || p?.restricted) throw new SentenceError(CODEX_BACKGROUND_REFUSAL)
+  }
+
   async initialize(): Promise<{ version: string }> {
+    this.refuseRestricted()
     const proc = this.launch.spawn(['app-server'])
     this.proc = proc
     proc.stderr.on('data', (chunk: Buffer | string) => this.tail.push(String(chunk)))
@@ -216,6 +227,7 @@ class CodexAppServer implements AgentLink {
   }
 
   async start(p: SessionParams): Promise<string> {
+    this.refuseRestricted(p)
     this.mcpName = p.mcp.name
     this.effort = p.effort ?? null
     await this.checkLogin()
@@ -235,6 +247,7 @@ class CodexAppServer implements AgentLink {
   }
 
   async resume(sessionId: string, p: SessionParams): Promise<void> {
+    this.refuseRestricted(p)
     this.mcpName = p.mcp.name
     this.effort = p.effort ?? null
     await this.checkLogin()

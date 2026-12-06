@@ -44,6 +44,8 @@ export interface CloudFieldsPatch {
   envVars?: string
   setupScript?: string
   shared?: boolean
+  /** A computer's own agent (migration 658): a coding agent's id it offers, or null for Native Intelligence's. */
+  worker?: string | null
 }
 
 /** Make a cloud environment in the current workspace. */

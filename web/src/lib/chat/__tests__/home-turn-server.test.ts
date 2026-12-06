@@ -664,7 +664,8 @@ describe('sendHomeTurn', () => {
     const { resolveChatUsagePayer } = await import('@/lib/chat/chat-usage-meter')
     expect(await resolveChatUsagePayer(db.client, eve.tokens[0], { sessionId: 'sess-home' })).toEqual({
       kind: 'payer',
-      payer: { userId: USER, conversationId: CONV, workspaceId: WS, via: 'token' },
+      // The usage ledger: a home-thread turn the server wrote is the scheduled job.
+      payer: { userId: USER, conversationId: CONV, workspaceId: WS, via: 'token', job: 'main_scheduled' },
     })
   })
 

@@ -385,6 +385,16 @@ export const agentRunCancel = inngest.createFunction(
       return { children: flipped.length }
     })
 
+    // A run handed to the person's own coding agent (models-and-jobs phase 5)
+    // has no eve session: its background job on their computer is asked to
+    // stop (the computer ends it at its next look). Best-effort, like below.
+    if ((run.kind as string | null) === 'workspace') {
+      await step.run('stop-own-agent', async () => {
+        const { stopOwnAgentForRun } = await import('@/lib/agent-run/own-agent-run')
+        return stopOwnAgentForRun(supabase, { agentRunId: agent_run_id, workspaceId: workspace_id }).catch(() => false)
+      })
+    }
+
     // Preempt the agent: eve's server-side session cancel, on the mount that
     // owns the session (the work-agent for a workspace run, the coding-agent
     // otherwise). Runs whether or not the settle above took (a watcher may have
@@ -424,6 +434,7 @@ export const agentRunCancel = inngest.createFunction(
  * (needs_input) is not stale — it is waiting on a person or on the teammates it
  * handed work to — and is left alone; a run parked on teammates who have all
  * finished gets its child-settled event again (sweepSettledDelegationParks).
+ * The same pass sweeps the computers' model calls (sweepLocalCalls, S7).
  */
 export const agentRunReaper = inngest.createFunction(
   {
@@ -439,7 +450,13 @@ export const agentRunReaper = inngest.createFunction(
     // A parent parked on children that all finished, whose child-settled event
     // was lost, is nudged again (delegation.ts).
     const nudged = await step.run('nudge-settled-delegation-parks', () => sweepSettledDelegationParks(supabase))
-    return { reaped, nudged, chatRecovered }
+    // A computer's model calls (models-and-jobs S7): no request or answer
+    // left on a call past its end, none left open, none kept past a day.
+    const localCalls = await step.run('sweep-local-model-calls', async () => {
+      const { sweepLocalCalls } = await import('@/lib/local-agent/local-model-calls')
+      return sweepLocalCalls(supabase)
+    })
+    return { reaped, nudged, chatRecovered, localCalls }
   },
 )
 
@@ -448,6 +465,104 @@ export const STALE_RUN_REASON = 'The run stopped reporting and was ended: no out
 
 /** The run kinds the reaper covers: cloud coding runs and workspace work runs. */
 export const REAPED_RUN_KINDS = ['coding', 'workspace'] as const
+
+/** What else says whether a run is still going: its wait for a computer, or the computer's session it was handed to. */
+export interface RunLiveness {
+  /** The run's wait for one of the person's computers (732), the latest. */
+  wait: { status: string; expires_at: string; resolved_at: string | null } | null
+  /** Handed to the person's own agent (734): its background session, or null when it can't be found. */
+  session: { status: string; expires_at: string | null; lease_expires_at: string | null; updated_at: string | null; created_at?: string | null } | null
+  handed: boolean
+}
+
+const BACKGROUND_LIVE = new Set(['queued', 'starting', 'running', 'waiting'])
+
+/**
+ * Whether a run the stale query picked is really stale (C1). Pure.
+ *   - Handed to a computer's own agent: judged by its session alone. A
+ *     session that is going (queued before its expiry, starting or running
+ *     with a live lease, its turn just ended) keeps the run; one that ended,
+ *     lapsed or is gone does not. Nor does one older than a work run on our
+ *     servers may run (STALE_RUN_AFTER_MS from the session's creation): a
+ *     background job gets the same wall time, however lively its lease.
+ *   - Waiting (or waited) for a computer: measured from the wait's END, not
+ *     the run's first dispatch: a live wait keeps it until its end plus the
+ *     usual 90 minutes; a wait still 'waiting' long past its end (its Inngest
+ *     run died) does not.
+ *   - Neither: stale, as before.
+ */
+export function runIsStale(live: RunLiveness, now = Date.now()): boolean {
+  const cutoff = now - STALE_RUN_AFTER_MS
+  if (live.handed) {
+    const s = live.session
+    if (!s || !BACKGROUND_LIVE.has(s.status)) return true
+    // The work run's time bound, for a background job too.
+    if (s.created_at && Date.parse(s.created_at) < cutoff) return true
+    if (s.status === 'queued') return !!s.expires_at && Date.parse(s.expires_at) < now
+    if (s.status === 'starting' || s.status === 'running') return !!s.lease_expires_at && Date.parse(s.lease_expires_at) < now
+    // waiting: its turn is over and its settle is due; give it the usual time.
+    return !!s.updated_at && Date.parse(s.updated_at) < cutoff
+  }
+  const w = live.wait
+  if (!w) return true
+  const end = w.status === 'waiting' ? w.expires_at : w.resolved_at
+  const t = end ? Date.parse(end) : NaN
+  return !(Number.isFinite(t) && t > cutoff)
+}
+
+const isMissingColumnError = (e: { code?: string } | null | undefined) => !!e && (e.code === '42703' || e.code === 'PGRST204')
+const isMissingTableError = (e: { code?: string } | null | undefined) => !!e && (e.code === '42P01' || e.code === 'PGRST205')
+
+/** Each picked run's wait and session (C1). Reads that fail, or tables not there yet, say nothing: the run is judged as before. */
+export async function readRunLiveness(
+  supabase: ReturnType<typeof getServiceClient>,
+  rows: ReadonlyArray<{ id: string; own_agent_session_id?: string | null }>,
+): Promise<Map<string, RunLiveness>> {
+  const out = new Map<string, RunLiveness>()
+  for (const r of rows) out.set(r.id, { wait: null, session: null, handed: !!r.own_agent_session_id })
+  if (rows.length === 0) return out
+  try {
+    const { data, error } = await supabase
+      .from('ai_job_wait')
+      .select('subject_id, status, expires_at, resolved_at')
+      .eq('subject_kind', 'agent_run')
+      .in('subject_id', rows.map((r) => r.id))
+    if (!error && Array.isArray(data)) {
+      for (const w of data as Array<{ subject_id: string; status: string; expires_at: string; resolved_at: string | null }>) {
+        const live = out.get(w.subject_id)
+        if (!live) continue
+        // One wait per run (the unique key); the latest wins if ever more.
+        const at = (x: { status: string; expires_at: string; resolved_at: string | null }) => Date.parse(x.status === 'waiting' ? x.expires_at : (x.resolved_at ?? ''))
+        if (!live.wait || at(w) > at(live.wait)) live.wait = { status: w.status, expires_at: w.expires_at, resolved_at: w.resolved_at }
+      }
+    } else if (error && !isMissingTableError(error)) {
+      console.warn('[agent-run-reaper] wait read failed:', error.message)
+    }
+  } catch (err) {
+    console.warn('[agent-run-reaper] wait read failed:', err instanceof Error ? err.message : err)
+  }
+  const sessionIds = rows.map((r) => r.own_agent_session_id).filter((v): v is string => typeof v === 'string' && v.length > 0)
+  if (sessionIds.length > 0) {
+    try {
+      const { data, error } = await supabase
+        .from('local_agent_session')
+        .select('id, status, expires_at, lease_expires_at, updated_at, created_at')
+        .in('id', sessionIds)
+      if (error) throw new Error(error.message)
+      const byId = new Map(((data ?? []) as Array<{ id: string; status: string; expires_at: string | null; lease_expires_at: string | null; updated_at: string | null; created_at: string | null }>).map((s) => [s.id, s]))
+      for (const r of rows) {
+        if (!r.own_agent_session_id) continue
+        const s = byId.get(r.own_agent_session_id)
+        out.get(r.id)!.session = s ? { status: s.status, expires_at: s.expires_at, lease_expires_at: s.lease_expires_at, updated_at: s.updated_at, created_at: s.created_at } : null
+      }
+    } catch (err) {
+      // Can't tell: a handed run is kept this pass (its session decides next time).
+      console.warn('[agent-run-reaper] session read failed:', err instanceof Error ? err.message : err)
+      for (const r of rows) if (r.own_agent_session_id) out.get(r.id)!.session = { status: 'running', expires_at: null, lease_expires_at: null, updated_at: null }
+    }
+  }
+  return out
+}
 
 /** One reaper pass (exported for tests). Returns how many rows it failed. */
 export async function reapStaleAgentRuns(
@@ -458,19 +573,42 @@ export async function reapStaleAgentRuns(
   // started_at is the start of the run's CURRENT turn: a parked work run gets
   // it re-stamped when it un-parks (respond route, openResumedTurn), so a run
   // that waited hours for an answer is measured from the answer, not from its
-  // first dispatch. A `needs_input` row is never selected here at all.
-  const { data: rows, error } = await supabase
-    .from('agent_run')
-    .select('id, workspace_id, kind, status, sandbox_id, action_id, triggered_by, started_at, created_at')
-    .in('kind', [...REAPED_RUN_KINDS])
-    .in('status', ['queued', 'running'])
-    // coalesce(started_at, created_at) < cutoff
-    .or(`started_at.lt.${cutoff},and(started_at.is.null,created_at.lt.${cutoff})`)
-    .limit(50)
-  if (error || !rows) return 0
+  // first dispatch. A `needs_input` row is never selected here at all. A run
+  // that waits for a computer, or was handed to one, is judged by that too
+  // (runIsStale, C1).
+  const base = 'id, workspace_id, kind, status, sandbox_id, action_id, triggered_by, started_at, created_at'
+  const pick = (cols: string) =>
+    supabase
+      .from('agent_run')
+      .select(cols)
+      .in('kind', [...REAPED_RUN_KINDS])
+      .in('status', ['queued', 'running'])
+      // coalesce(started_at, created_at) < cutoff
+      .or(`started_at.lt.${cutoff},and(started_at.is.null,created_at.lt.${cutoff})`)
+      .limit(50)
+  let picked = await pick(`${base}, own_agent_session_id`)
+  // Before 734: no run is handed to a computer.
+  if (isMissingColumnError(picked.error)) picked = await pick(base)
+  const { data: pickedRows, error } = picked
+  if (error || !pickedRows) return 0
+  const rows = pickedRows as unknown as Array<Record<string, unknown> & { id: string; own_agent_session_id?: string | null }>
+  const liveness = await readRunLiveness(supabase, rows)
 
   let reaped = 0
   for (const row of rows) {
+    const live = liveness.get(row.id)
+    if (live && !runIsStale(live, now)) continue
+    if (live?.handed && row.own_agent_session_id) {
+      // A run on a computer's own agent: end its session first. Its end
+      // applies the person's rule (own-agent-run.ts settleOwnAgentSession:
+      // back on our models, or failed with the reason), and only a run it
+      // left as it was is failed here.
+      const { stopOwnAgentForRun } = await import('@/lib/agent-run/own-agent-run')
+      await stopOwnAgentForRun(supabase, { agentRunId: row.id, workspaceId: row.workspace_id as string }).catch(() => false)
+      const { data: after } = await supabase.from('agent_run').select('status, own_agent_session_id').eq('id', row.id).maybeSingle()
+      const a = after as { status?: string; own_agent_session_id?: string | null } | null
+      if (!a || a.own_agent_session_id !== row.own_agent_session_id || !['queued', 'running'].includes(a.status ?? '')) continue
+    }
     const { data: took } = await supabase
       .from('agent_run')
       .update({ status: 'failed', error_message: STALE_RUN_REASON, finished_at: new Date(now).toISOString() })
@@ -480,6 +618,25 @@ export async function reapStaleAgentRuns(
       .select('id')
     if (!took || took.length === 0) continue
     reaped += 1
+    // Its wait (if one still reads waiting) ended with the run: not 'ran'.
+    if (live?.wait?.status === 'waiting') {
+      try {
+        const { data: w } = await supabase
+          .from('ai_job_wait')
+          .update({ status: 'cancelled', resolved_at: new Date(now).toISOString(), reason: 'run_reaped' })
+          .eq('subject_kind', 'agent_run')
+          .eq('subject_id', row.id)
+          .eq('status', 'waiting')
+          .select('id')
+        const waitId = Array.isArray(w) && w[0] ? (w[0] as { id: string }).id : null
+        if (waitId) {
+          const { announceWaitResolved } = await import('@/lib/ai/jobs/waits')
+          await announceWaitResolved(waitId)
+        }
+      } catch (err) {
+        console.warn('[agent-run-reaper] wait not closed:', err instanceof Error ? err.message : err)
+      }
+    }
     if (row.action_id) {
       await supabase.from('actions').update({ agent_run_status: 'failed' }).eq('id', row.action_id)
     }
@@ -501,6 +658,10 @@ export async function reapStaleAgentRuns(
       // workspace run, the coding-agent for everything else.
       if ((row.kind as string | null) === 'workspace') await cancelEveWorkSession(cancelArgs)
       else await cancelEveCodingSession(cancelArgs)
+    } else if ((row.kind as string | null) === 'workspace') {
+      // Handed to the person's own coding agent (phase 5): stop its job.
+      const { stopOwnAgentForRun } = await import('@/lib/agent-run/own-agent-run')
+      await stopOwnAgentForRun(supabase, { agentRunId: row.id as string, workspaceId: row.workspace_id as string }).catch(() => false)
     }
   }
   return reaped

@@ -161,6 +161,12 @@ export interface SessionRow {
    * Absent from every other read, and when the action is gone.
    */
   action?: SessionAction
+  /**
+   * A background job (734, models-and-jobs phase 5): a server job (the
+   * Dreamer, a helper's work run) handed to the person's own coding agent,
+   * restricted to our tools, with no folder. Absent for every other job.
+   */
+  background?: boolean
 }
 
 /** An action a job works, as the Code view names it: its identifier (ENG-42) and title. */
@@ -232,7 +238,8 @@ export interface DbSession {
   user_id: string
   workspace_id: string
   device_id: string
-  folder_id: string
+  /** Null only for a background session (734, mode 'background'): it has no folder of the person's. */
+  folder_id: string | null
   conversation_id: string | null
   tracked_job_id: string | null
   current_turn: number
@@ -276,11 +283,26 @@ export interface DbSession {
   /** Migration 721: the model and effort the person started it on (null: the coding agent's defaults). Absent before 721. */
   requested_model?: string | null
   requested_effort?: string | null
+  /** Migration 734: the work run a background session drives (mode 'background'), or null. Absent before 734. */
+  agent_run_id?: string | null
   created_at: string
   updated_at: string
   folder?: { label?: string | null; grant_id?: string | null; revoked_at?: string | null } | null
   /** removed_at: migration 420's "Remove this Mac". */
   device?: { name?: string | null; last_seen_at?: string | null; removed_at?: string | null } | null
+}
+
+/** What a background session's folder reads as (it has none). */
+export const BACKGROUND_FOLDER_LABEL = 'Background job'
+
+/**
+ * A background session (734): mode 'background', no folder, its work run on
+ * the row. The mode is not one of LocalAgentMode on purpose: every reader
+ * that branches on read / edit never sees it as either; the device side hands
+ * it on as a read job with `background: true` (device.ts).
+ */
+export function isBackgroundSession(r: { mode?: string | null }): boolean {
+  return r.mode === 'background'
 }
 
 export const SESSION_SELECT =
@@ -310,10 +332,11 @@ export function isOnline(lastSeenAt: string | null | undefined, now = Date.now()
 }
 
 export function toSessionRow(r: DbSession): SessionRow {
+  const background = isBackgroundSession(r)
   return {
     id: r.id,
-    folderId: r.folder_id,
-    folderLabel: r.folder?.label ?? '',
+    folderId: r.folder_id ?? '',
+    folderLabel: background ? BACKGROUND_FOLDER_LABEL : r.folder?.label ?? '',
     deviceId: r.device_id,
     deviceName: r.device?.name ?? '',
     conversationId: r.conversation_id,
@@ -343,6 +366,7 @@ export function toSessionRow(r: DbSession): SessionRow {
     ...(isModelChoice(r.requested_effort) ? { requestedEffort: r.requested_effort } : {}),
     ...(isActionJobKey(r.idempotency_key) ? { requestedByPerson: true } : {}),
     ...(r.status === 'starting' && r.mac_queued_at ? { queuedOnMac: true } : {}),
+    ...(background ? { background: true } : {}),
     ...(isCodeJob(r) ? { codeRequestId: codeRequestIdOf(r.idempotency_key)! } : {}),
     ...actionIdOf(r),
   }
@@ -495,6 +519,26 @@ export function staleness(
 }
 
 /**
+ * Why a queued session expired: its kind's usual words, or, for one whose
+ * wait a person's rule set (src/lib/ai/jobs/offline.ts: not its kind's usual
+ * queue life), how long it waited.
+ */
+function expiredReasonOf(r: Pick<DbSession, 'idempotency_key' | 'expires_at'> & { created_at?: string | null }): string {
+  const usual = isActionJobKey(r.idempotency_key) ? QUEUED_TTL_MS : isUnattendedKey(r.idempotency_key) ? LOOP_QUEUED_TTL_MS : QUEUED_TTL_MS
+  const life = r.created_at && r.expires_at ? Date.parse(r.expires_at) - Date.parse(r.created_at) : NaN
+  if (Number.isFinite(life) && life > RULE_WAIT_MARGIN_MS && Math.abs(life - usual) > 2 * 60_000) return `your computer didn't connect within ${queueWords(life - RULE_WAIT_MARGIN_MS)}`
+  return isActionJobKey(r.idempotency_key) ? CARD_EXPIRED_REASON : isUnattendedKey(r.idempotency_key) ? LOOP_EXPIRED_REASON : EXPIRED_REASON
+}
+
+/** A queue life in plain words, to the nearest quarter hour ("15 minutes", "4 hours", "1 day"). */
+function queueWords(ms: number): string {
+  const minutes = Math.max(15, Math.round(ms / (15 * 60_000)) * 15)
+  if (minutes % 1440 === 0) return minutes === 1440 ? '1 day' : `${minutes / 1440} days`
+  if (minutes % 60 === 0) return minutes === 60 ? '1 hour' : `${minutes / 60} hours`
+  return `${minutes} minutes`
+}
+
+/**
  * Reap a stale row and move its ledger. The CAS re-checks the staleness it
  * read (the status AND the lapsed deadline), so a device that renewed the
  * lease or settled the row concurrently wins. Returns the row as it is now.
@@ -503,7 +547,7 @@ export async function reapIfStale(svc: Svc, r: DbSession, now = Date.now()): Pro
   const to = staleness(r, now)
   if (!to) return r
   const at = nowIso(now)
-  const reason = to === 'idle' ? IDLE_REASON : isActionJobKey(r.idempotency_key) ? CARD_EXPIRED_REASON : isUnattendedKey(r.idempotency_key) ? LOOP_EXPIRED_REASON : EXPIRED_REASON
+  const reason = to === 'idle' ? IDLE_REASON : expiredReasonOf(r)
   const patch =
     to === 'interrupted'
       ? { status: 'interrupted' as const, lease_expires_at: null }
@@ -934,6 +978,18 @@ async function turnWorksOn(svc: Svc, r: DbSession): Promise<boolean> {
  * lands later is settleLatePullRequest's. Best-effort: a failed write is logged.
  */
 export async function settleActionRunStatus(svc: Svc, before: DbSession | null, after: DbSession): Promise<void> {
+  // A background session (734) settles its WORK RUN instead (own-agent-run.ts):
+  // every path that ends a job's turn (its events, a stop, a reap, a failed
+  // start) passes here. Loaded late: that module reaches the run's settle.
+  if (isBackgroundSession(after)) {
+    try {
+      const { settleOwnAgentSession } = await import('@/lib/agent-run/own-agent-run')
+      await settleOwnAgentSession(svc, after)
+    } catch (err) {
+      console.warn('[local-agent] settling a background job’s run failed:', err instanceof Error ? err.message : err)
+    }
+    return
+  }
   const actionId = actionIdOfJobKey(after.idempotency_key)
   if (!actionId) return
   const status = actionRunStatusFor(after)
@@ -1550,9 +1606,23 @@ function startKeyOf(key: string): string {
   return `start:${key}`.slice(0, 1000)
 }
 
-/** A new session's queue life: the caller's, when sane and shorter, else QUEUED_TTL_MS. */
+/**
+ * The longest a session may wait for its computer: a day (the longest wait a
+ * person's rule offers, docs/plans/models-and-jobs.md §4) and a margin, so the
+ * wait's own end (src/lib/ai/jobs/waits.ts) settles it before this expiry does.
+ */
+export const MAX_QUEUED_TTL_MS = 24 * 60 * 60_000 + 15 * 60_000
+
+/**
+ * What a session waiting by a person's rule adds to its wait: the wait's own
+ * end (an Inngest step's timeout) settles it with the rule's outcome first;
+ * the session's expiry is the backstop if that step never runs.
+ */
+export const RULE_WAIT_MARGIN_MS = 5 * 60_000
+
+/** A new session's queue life: the caller's, when sane (at most MAX_QUEUED_TTL_MS), else QUEUED_TTL_MS. */
 function queuedTtlOf(ms: number | undefined): number {
-  return typeof ms === 'number' && Number.isFinite(ms) && ms > 0 ? Math.min(ms, QUEUED_TTL_MS) : QUEUED_TTL_MS
+  return typeof ms === 'number' && Number.isFinite(ms) && ms > 0 ? Math.min(ms, MAX_QUEUED_TTL_MS) : QUEUED_TTL_MS
 }
 
 /**
@@ -1751,6 +1821,121 @@ export async function createSession(
   }
 
   await ringDoorbell(svc, input.userId, { reason: 'start', sessionId: row.id })
+  return { session: toSessionRow(row), created: true, deviceOnline: isOnline(row.device?.last_seen_at, now) }
+}
+
+/** The key a background session for a work run carries: one per run and computer (a retry finds it). */
+export function backgroundSessionKey(agentRunId: string): string {
+  return `${BACKGROUND_KEY_PREFIX}${agentRunId}`
+}
+export const BACKGROUND_KEY_PREFIX = 'own-agent-run:'
+
+/** How long a background session waits for its computer to claim it: the dispatch saw it online. */
+export const BACKGROUND_QUEUED_TTL_MS = 15 * 60_000
+
+/** The refusal 734's trigger gives a third live background job on one computer (S5). */
+export const OWN_AGENT_FULL_CODE = 'OWN_AGENT_FULL'
+
+/** Whether an error is 734's trigger refusing a third live background job (S5). */
+export function isOwnAgentFull(err: unknown): boolean {
+  return err instanceof LocalAgentError && (err.details as { code?: string } | undefined)?.code === OWN_AGENT_FULL_CODE
+}
+
+/** Tell the computer a background session waits for it (handOver rings LAST, after the run is stamped: C10). */
+export async function ringBackgroundSession(svc: Svc, userId: string, sessionId: string): Promise<void> {
+  await ringDoorbell(svc, userId, { reason: 'start', sessionId })
+}
+
+/**
+ * Hand a server background job (a work run: the Dreamer, a helper) to the
+ * person's own coding agent on one of their computers (models-and-jobs
+ * phase 5, migration 734). ONE caller: the work-run dispatch's own-agent
+ * route (src/lib/agent-run/own-agent-run.ts), after it checked the computer
+ * is ready (online, `backgroundJobs`, the agent offered there, the
+ * computer's own yes for background jobs, room). The person-agent test
+ * holds it to that caller.
+ *
+ * The session is `mode: 'background'` (hard-coded: never read or edit), has
+ * no folder (734's check), no conversation (its approval cards are the
+ * run's: the work-run tool path holds every risky call), `started_by:
+ * 'agent'` (unattended), the run on `agent_run_id`, and the worker, model
+ * and effort the job's setting names. The request is a short task line: the
+ * agent reads the run's whole brief with `get_job_brief`
+ * (src/lib/local-agent/background-tools.ts). Idempotent on the run: a
+ * retried dispatch finds the session it made.
+ *
+ * Nothing here touches a Claude or Codex sign-in: the agent runs on the
+ * person's computer under its own, and our server never calls it.
+ */
+export async function createBackgroundSession(
+  svc: Svc,
+  input: {
+    userId: string
+    workspaceId: string
+    deviceId: string
+    worker: 'claude-code'
+    model: string | null
+    effort: string | null
+    agentRunId: string
+    request: string
+  },
+  opts: { ring?: boolean } = {},
+): Promise<{ session: SessionRow; created: boolean; deviceOnline: boolean }> {
+  if (input.worker !== 'claude-code') throw new LocalAgentError('bad_request', 'Only Claude Code runs background jobs')
+  if (!isUuid(input.deviceId) || !isUuid(input.agentRunId)) throw new LocalAgentError('bad_request', 'deviceId and agentRunId must be uuids')
+  for (const v of [input.model, input.effort]) {
+    if (v !== null && !isModelChoice(v)) throw new LocalAgentError('bad_request', 'model and effort must be short ids')
+  }
+  const request = cleanText(input.request, 'request', LOCAL_AGENT_REQUEST_MAX_BYTES)
+  const key = backgroundSessionKey(input.agentRunId)
+  const existing = await sessionByKey(svc, input.userId, key)
+  if (existing) {
+    const row = await reapIfStale(svc, existing)
+    return { session: toSessionRow(row), created: false, deviceOnline: isOnline(row.device?.last_seen_at) }
+  }
+  const now = Date.now()
+  const { data, error } = await svc
+    .from('local_agent_session')
+    .insert({
+      user_id: input.userId,
+      workspace_id: input.workspaceId,
+      device_id: input.deviceId,
+      folder_id: null,
+      conversation_id: null,
+      started_by: 'agent',
+      mode: 'background',
+      worker: input.worker,
+      ...(input.model ? { requested_model: input.model } : {}),
+      ...(input.effort ? { requested_effort: input.effort } : {}),
+      agent_run_id: input.agentRunId,
+      request,
+      status: 'queued',
+      expires_at: nowIso(now + BACKGROUND_QUEUED_TTL_MS),
+      idempotency_key: key,
+    })
+    .select(SESSION_SELECT)
+    .maybeSingle()
+  if (error || !data) {
+    if (error?.code === UNIQUE_VIOLATION) {
+      const raced = await sessionByKey(svc, input.userId, key)
+      if (raced) return { session: toSessionRow(raced), created: false, deviceOnline: isOnline(raced.device?.last_seen_at) }
+    }
+    // 734's trigger: the computer already runs its two (decided atomically, S5).
+    if (error?.message?.includes(OWN_AGENT_FULL_CODE)) {
+      throw new LocalAgentError('conflict', 'This computer is already running 2 background jobs', { code: OWN_AGENT_FULL_CODE })
+    }
+    throw new Error(`background session insert failed: ${error?.message ?? 'no row'}`)
+  }
+  const row = data as DbSession
+  if (row.device?.removed_at) {
+    await svc
+      .from('local_agent_session')
+      .update({ status: 'cancelled', error: MAC_REMOVED_REASON, ended_at: nowIso(), lease_expires_at: null })
+      .eq('id', row.id)
+      .eq('user_id', input.userId)
+    throw macRemoved()
+  }
+  if (opts.ring !== false) await ringDoorbell(svc, input.userId, { reason: 'start', sessionId: row.id })
   return { session: toSessionRow(row), created: true, deviceOnline: isOnline(row.device?.last_seen_at, now) }
 }
 
@@ -1993,7 +2178,7 @@ export const REVIVE_FOLDER_BUSY = 'Another chat is working in this folder now, s
  * Lost to a concurrent change, the row as it is now (the caller decides on it).
  */
 async function reviveSession(svc: Svc, userId: string, r: DbSession): Promise<DbSession> {
-  if (!r.folder || r.folder.revoked_at || !r.folder.grant_id) throw new LocalAgentError('conflict', REVIVE_FOLDER_GONE, { status: r.status })
+  if (!r.folder_id || !r.folder || r.folder.revoked_at || !r.folder.grant_id) throw new LocalAgentError('conflict', REVIVE_FOLDER_GONE, { status: r.status })
   if (r.device?.removed_at) throw macRemoved()
   // Its lane of the folder (migration 659) holds another live chat: the index would refuse it too.
   const myAction = actionIdOfJobKey(r.idempotency_key)
@@ -2119,6 +2304,35 @@ export async function requestStop(svc: Svc, userId: string, sessionId: string): 
     .maybeSingle()
   await ringDoorbell(svc, userId, { reason: 'stop', sessionId: row.id })
   return toSessionRow((data as DbSession | null) ?? (await loadSession(svc, userId, sessionId)) ?? row)
+}
+
+/**
+ * End a session that is still queued (no computer has claimed it), as one
+ * conditional write: 'expired' when its wait ran out or its rule skips it,
+ * 'cancelled' when the person ran it elsewhere or cancelled it. Its ledger
+ * row says why in its chat (`reason`). Null when it isn't queued any more (a
+ * computer took it, or it already ended): the caller then leaves it alone.
+ * Never throws for that race; a database error throws.
+ */
+export async function endQueuedSession(
+  svc: Svc,
+  args: { userId: string; sessionId: string; status: 'expired' | 'cancelled'; reason: string },
+): Promise<SessionRow | null> {
+  const now = nowIso()
+  const { data, error } = await svc
+    .from('local_agent_session')
+    .update({ status: args.status, error: args.reason.slice(0, 500), ended_at: now, lease_expires_at: null, ...(args.status === 'cancelled' ? { stop_requested_at: now } : {}) })
+    .eq('id', args.sessionId)
+    .eq('user_id', args.userId)
+    .eq('status', 'queued')
+    .select(SESSION_SELECT)
+    .maybeSingle()
+  if (error) throw new Error(`ending a queued session failed: ${error.message}`)
+  if (!data) return null
+  const ended = data as DbSession
+  await moveTurn(svc, ledgerSessionOf(ended), { type: 'fail', message: args.reason })
+  await settleActionRunStatus(svc, { ...ended, status: 'queued' }, ended)
+  return toSessionRow(ended)
 }
 
 // ── The Mac body's teammate tools (teammate plan C4) ────────────────────────

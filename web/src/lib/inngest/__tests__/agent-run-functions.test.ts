@@ -76,8 +76,9 @@ vi.mock('@/lib/coding/precheck', () => ({ precheckBeforeSandbox: h.precheckBefor
 vi.mock('@/lib/chatgpt/plan-route', () => ({ chatgptPlanFor: h.chatgptPlanFor }))
 
 import { CHATGPT_PLAN_NO_CODING_REASON } from '@/lib/chatgpt/plan-models'
-const { NO_INTERNAL_SECRET_REASON, WATCH_STEP_BUDGET_MS, MAX_WATCH_STEPS, reapStaleAgentRuns, STALE_RUN_REASON } =
+const { NO_INTERNAL_SECRET_REASON, WATCH_STEP_BUDGET_MS, MAX_WATCH_STEPS, reapStaleAgentRuns, STALE_RUN_REASON, runIsStale, readRunLiveness } =
   await import('../agent-run-functions')
+const { fakeDb } = await import('@/lib/local-agent/__tests__/fake-db')
 const agentRunExecute = h.handlers['agent-run-execute'] as (arg: {
   event: { data: { agent_run_id: string; workspace_id: string } }
   step: StepMock
@@ -647,6 +648,105 @@ describe('reapStaleAgentRuns', () => {
     expect(await reapStaleAgentRuns(db.client, NOW)).toBe(0)
     expect(h.cancelEveCodingSession).not.toHaveBeenCalled()
     expect(h.mirrorAgentRunStatus).not.toHaveBeenCalled()
+  })
+})
+
+/**
+ * C1 — a run that waits for a computer is measured from the wait's end, and a
+ * run handed to a computer's own agent is judged by its session; a wait or
+ * session that is truly dead is still reaped.
+ */
+describe('the reaper judges waits and computers (C1)', () => {
+  const NOW = Date.parse('2026-12-06T12:00:00Z')
+  const at = (minutes: number) => new Date(NOW + minutes * 60_000).toISOString()
+  const none = { wait: null, session: null, handed: false }
+
+  it('a run with nothing else to go on is stale (as before)', () => {
+    expect(runIsStale(none, NOW)).toBe(true)
+  })
+
+  it('a live wait keeps the run until its end plus the usual 90 minutes; a dead one does not', () => {
+    // Waiting for 6 more hours.
+    expect(runIsStale({ ...none, wait: { status: 'waiting', expires_at: at(360), resolved_at: null } }, NOW)).toBe(false)
+    // Ended an hour ago (the run was dispatched then).
+    expect(runIsStale({ ...none, wait: { status: 'ran', expires_at: at(-120), resolved_at: at(-60) } }, NOW)).toBe(false)
+    // Ended two hours ago: its dispatch had its time.
+    expect(runIsStale({ ...none, wait: { status: 'fell_back', expires_at: at(-120), resolved_at: at(-120) } }, NOW)).toBe(true)
+    // Still 'waiting' though it ended three hours ago: its Inngest run died.
+    expect(runIsStale({ ...none, wait: { status: 'waiting', expires_at: at(-180), resolved_at: null } }, NOW)).toBe(true)
+  })
+
+  it('a run handed to a computer is judged by its session', () => {
+    const handed = (session: Record<string, string | null> | null) => ({ wait: null, handed: true, session: session as never })
+    expect(runIsStale(handed({ status: 'running', expires_at: null, lease_expires_at: at(1), updated_at: at(-300) }), NOW)).toBe(false)
+    expect(runIsStale(handed({ status: 'queued', expires_at: at(5), lease_expires_at: null, updated_at: at(-1) }), NOW)).toBe(false)
+    // A lapsed lease, a queue past its expiry, an ended or missing session: reaped.
+    expect(runIsStale(handed({ status: 'running', expires_at: null, lease_expires_at: at(-3), updated_at: at(-300) }), NOW)).toBe(true)
+    expect(runIsStale(handed({ status: 'queued', expires_at: at(-1), lease_expires_at: null, updated_at: at(-20) }), NOW)).toBe(true)
+    expect(runIsStale(handed({ status: 'interrupted', expires_at: null, lease_expires_at: null, updated_at: at(-5) }), NOW)).toBe(true)
+    expect(runIsStale(handed({ status: 'failed', expires_at: null, lease_expires_at: null, updated_at: at(-5) }), NOW)).toBe(true)
+    expect(runIsStale(handed(null), NOW)).toBe(true)
+  })
+
+  it('a background job gets a work run’s wall time: past 90 minutes from its session’s start it is reaped, however lively its lease', () => {
+    const handed = (session: Record<string, string | null>) => ({ wait: null, handed: true, session: session as never })
+    const lively = { status: 'running', expires_at: null, lease_expires_at: at(1), updated_at: at(-1) }
+    expect(runIsStale(handed({ ...lively, created_at: at(-80) }), NOW)).toBe(false)
+    expect(runIsStale(handed({ ...lively, created_at: at(-91) }), NOW)).toBe(true)
+  })
+
+  it('reads each run’s wait and session; tables not there say nothing', async () => {
+    const db = fakeDb({
+      ai_job_wait: [{ id: 'w-1', subject_kind: 'agent_run', subject_id: 'run-a', status: 'waiting', expires_at: at(60), resolved_at: null }],
+      local_agent_session: [{ id: 'sess-b', status: 'running', expires_at: null, lease_expires_at: at(1), updated_at: at(-1), created_at: at(-10) }],
+    })
+    const live = await readRunLiveness(db as never, [{ id: 'run-a' }, { id: 'run-b', own_agent_session_id: 'sess-b' }, { id: 'run-c' }])
+    expect(live.get('run-a')).toMatchObject({ handed: false, wait: { status: 'waiting' } })
+    expect(live.get('run-b')).toMatchObject({ handed: true, session: { status: 'running', created_at: at(-10) } })
+    expect(live.get('run-c')).toEqual({ wait: null, session: null, handed: false })
+  })
+
+  it('one pass: keeps the run that waits and the run on a live computer, reaps the dead wait and closes it', async () => {
+    const db = fakeDb({
+      agent_run: [
+        { id: 'run-wait', workspace_id: 'ws-1', kind: 'workspace', status: 'queued', sandbox_id: null, action_id: null, triggered_by: 'u', started_at: null, created_at: at(-200), own_agent_session_id: null },
+        { id: 'run-own', workspace_id: 'ws-1', kind: 'workspace', status: 'running', sandbox_id: null, action_id: null, triggered_by: 'u', started_at: at(-200), created_at: at(-200), own_agent_session_id: 'sess-own' },
+        { id: 'run-dead', workspace_id: 'ws-1', kind: 'workspace', status: 'queued', sandbox_id: null, action_id: null, triggered_by: 'u', started_at: null, created_at: at(-400), own_agent_session_id: null },
+      ],
+      ai_job_wait: [
+        { id: 'w-live', subject_kind: 'agent_run', subject_id: 'run-wait', status: 'waiting', expires_at: at(120), resolved_at: null },
+        { id: 'w-dead', subject_kind: 'agent_run', subject_id: 'run-dead', status: 'waiting', expires_at: at(-200), resolved_at: null },
+      ],
+      local_agent_session: [{ id: 'sess-own', status: 'running', expires_at: null, lease_expires_at: at(1), updated_at: at(-1) }],
+    })
+    // The fake has no `.or` (the stale filter): every row here is past it anyway.
+    const svc = { from: (t: string) => Object.assign(db.from(t) as Record<string, unknown>, { or: function (this: unknown) { return this } }) }
+    expect(await reapStaleAgentRuns(svc as never, NOW)).toBe(1)
+    const byId = Object.fromEntries((db.tables.agent_run as Array<{ id: string; status: string }>).map((r) => [r.id, r.status]))
+    expect(byId).toEqual({ 'run-wait': 'queued', 'run-own': 'running', 'run-dead': 'failed' })
+    const waits = Object.fromEntries((db.tables.ai_job_wait as Array<{ id: string; status: string; reason?: string }>).map((w) => [w.id, [w.status, w.reason ?? null]]))
+    expect(waits).toEqual({ 'w-live': ['waiting', null], 'w-dead': ['cancelled', 'run_reaped'] })
+  })
+
+  it('a run on a computer whose session died: the session is ended first, and a run its end settled is not failed again', async () => {
+    const db = fakeDb({
+      agent_run: [
+        { id: 'run-own', workspace_id: 'ws-1', kind: 'workspace', status: 'running', sandbox_id: null, action_id: null, triggered_by: 'u', started_at: at(-200), created_at: at(-200), own_agent_session_id: 'sess-own' },
+      ],
+      ai_job_wait: [],
+      local_agent_session: [{ id: 'sess-own', status: 'running', expires_at: null, lease_expires_at: at(-5), updated_at: at(-10) }],
+    })
+    const own = await import('@/lib/agent-run/own-agent-run')
+    // The session's end applies the rule: here, back on our models.
+    const stop = vi.spyOn(own, 'stopOwnAgentForRun').mockImplementation(async () => {
+      Object.assign(db.tables.agent_run[0], { status: 'queued', own_agent_session_id: null, fell_back_from: 'claude_code' })
+      return true
+    })
+    const svc = { from: (t: string) => Object.assign(db.from(t) as Record<string, unknown>, { or: function (this: unknown) { return this } }) }
+    expect(await reapStaleAgentRuns(svc as never, NOW)).toBe(0)
+    expect(stop).toHaveBeenCalledTimes(1)
+    expect(db.tables.agent_run[0]).toMatchObject({ status: 'queued', fell_back_from: 'claude_code' })
+    stop.mockRestore()
   })
 })
 

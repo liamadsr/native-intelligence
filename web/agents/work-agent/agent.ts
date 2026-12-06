@@ -1,5 +1,6 @@
 import { defineAgent, defineDynamic } from 'eve'
-import { chatGptPlanProxy, fetchEveSpec, isLaterTurnRunToken, runTokenFromAuth, validGatewayTelemetry } from './lib/spec-client.js'
+import { chatGptPlanProxy, fetchEveSpec, isLaterTurnRunToken, localModelProxy, localModelReadiness, runTokenFromAuth, validGatewayTelemetry } from './lib/spec-client.js'
+import { localAwareModelEvents, validLocalModel } from './lib/local-model.js'
 import { planAwareSessionModelEvents, validChatGptPlan } from './lib/chatgpt-plan-model.js'
 import { COMPACTION_THRESHOLD_PERCENT, selectionWithPolicy, validModelPolicy, withCompactionWindowFor, type ModelSelection } from './lib/model-policy.js'
 
@@ -21,6 +22,20 @@ import { COMPACTION_THRESHOLD_PERCENT, selectionWithPolicy, validModelPolicy, wi
  * route serves the run in any status, so that re-run still finds its spec.
  */
 const NO_SPEC = '[work-agent] no run spec for this session (its prompt and tools could not be loaded) — refusing to run the work blind'
+
+// The spec the model's `choose` just read, handed to the computer-model check
+// that follows it in the same event (one spec read per event, not two). Taken
+// once, and only within a few seconds of the read.
+type StashedSpec = { runToken: string; spec: Awaited<ReturnType<typeof fetchEveSpec>>; at: number }
+let stashedSpec: StashedSpec | null = null
+function stashSpec(runToken: string, spec: StashedSpec['spec']): void {
+  stashedSpec = { runToken, spec, at: Date.now() }
+}
+function takeStashedSpec(runToken: string): StashedSpec['spec'] | undefined {
+  const s = stashedSpec
+  stashedSpec = null
+  return s && s.runToken === runToken && Date.now() - s.at < 5_000 ? s.spec : undefined
+}
 
 /** Thrown when the spec names a ChatGPT plan this agent can't read: never fall back to a model Native Intelligence pays for. */
 const BAD_PLAN = "[work-agent] the run's spec names a ChatGPT plan this agent can't read — refusing to run it on Native Intelligence's models"
@@ -66,13 +81,20 @@ export default defineAgent({
   // step runs on the plan model through the app's plan proxy, never the
   // Gateway; a resume or follow-up chat moves a session onto the plan once its
   // person is on it (lib/chatgpt-plan-model.ts planAwareSessionModelEvents).
+  //
+  // The model on the person's computer (models-and-jobs phase 4,
+  // spec.localModel): each step's model call goes to the app's local-model
+  // route, which hands it to that computer; the run's own model stays chosen
+  // underneath, for the steps after the computer goes and the job's rule
+  // falls back (lib/local-model.ts localAwareModelEvents).
   model: defineDynamic({
-    events: planAwareSessionModelEvents<ModelSelection>({
+    events: localAwareModelEvents(planAwareSessionModelEvents<ModelSelection>({
       runToken: runTokenFromAuth,
       proxy: chatGptPlanProxy,
       isLaterTurn: isLaterTurnRunToken,
       choose: async (runToken) => {
         const spec = await fetchEveSpec(runToken)
+        stashSpec(runToken, spec)
         if (!spec?.model) throw new Error(NO_SPEC)
         if (spec.chatgptPlan !== undefined) {
           const plan = validChatGptPlan(spec.chatgptPlan)
@@ -98,6 +120,15 @@ export default defineAgent({
           ),
         }
       },
+    }), {
+      runToken: runTokenFromAuth,
+      local: async (runToken) => {
+        const spec = takeStashedSpec(runToken) ?? (await fetchEveSpec(runToken))
+        return spec?.localModel !== undefined ? validLocalModel(spec.localModel) : null
+      },
+      proxy: localModelProxy,
+      ready: localModelReadiness,
+      isLaterTurn: isLaterTurnRunToken,
     }),
   }),
   limits: {

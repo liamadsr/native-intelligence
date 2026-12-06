@@ -23,6 +23,9 @@ const UNIQUES: Record<string, string[][]> = {
   environment: [['id'], ['owner_user_id', 'device_id']],
   device_folder_setting: [['device_folder_id']],
   environment_default: [['id']],
+  // Migration 732: one wait per thing waiting.
+  ai_job_wait: [['id'], ['subject_kind', 'subject_id']],
+  local_model_call: [['id']],
 }
 
 /** Migration 419's partial unique index: one live session per folder. */
@@ -68,6 +71,9 @@ const DEFAULTS: Record<string, () => Row> = {
   }),
   device_folder_setting: () => ({ base_branch: null, repo_full_name: null }),
   environment_default: () => ({ id: randomUUID(), project_id: null }),
+  ai_job_wait: () => ({ id: randomUUID(), status: 'waiting', resolved_at: null, reason: null, workspace_id: null, label: '' }),
+  // Migration 733.
+  local_model_call: () => ({ id: randomUUID(), status: 'pending', claimed_at: null, answered_at: null, reply: null, reason: null, input_tokens: null, output_tokens: null }),
 }
 
 function keyOf(row: Row, cols: string[]): string | null {

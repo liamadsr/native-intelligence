@@ -3,6 +3,7 @@
     "label": "Claude Code",
     "cli": "claude",
     "driver": "claude-stream",
+    "backgroundJobs": true,
     "env": {
       "CLAUDE_CODE_TMPDIR": "$TMP",
       "DISABLE_AUTOUPDATER": "1"
@@ -61,6 +62,7 @@
     "label": "Codex",
     "cli": "codex",
     "driver": "codex-app-server",
+    "backgroundJobs": false,
     "homeFolders": [
       ".codex"
     ],

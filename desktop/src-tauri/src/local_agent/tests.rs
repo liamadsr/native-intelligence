@@ -928,13 +928,19 @@ fn status_report_serializes_camel_case_without_empty_fields() {
         runtime: None,
         local_model: false,
         base_branch: true,
+        local_models: true,
+        local_model_calls: true,
         workers: vec![super::workers::WorkerOffer {
             id: "claude-code".into(),
             label: "Claude Code".into(),
             ..super::workers::WorkerOffer::default()
         }],
+        background_jobs: true,
+        background_agents: vec!["claude-code".into()],
     };
     let v: Value = serde_json::to_value(&r).unwrap();
+    assert_eq!(v["backgroundJobs"], true, "phase 5: the page may start background jobs");
+    assert_eq!(v["backgroundAgents"], serde_json::json!(["claude-code"]));
     assert_eq!(v["reason"], "no dev config");
     assert_eq!(v["localModel"], false);
     assert_eq!(
@@ -1075,6 +1081,7 @@ async fn edit_jobs_work_in_a_worktree_and_commit_on_finish_without_hooks() {
             base_branch: None,
             model: None,
             effort: None,
+            background: false,
         })
         .await
         .unwrap();
@@ -2275,6 +2282,7 @@ async fn start_edit_from(rig: &Rig, base: Option<&str>) -> (String, String) {
         base_branch: base.map(str::to_string),
         model: None,
         effort: None,
+        background: false,
     })
     .await
     .unwrap();
@@ -3400,6 +3408,24 @@ async fn an_edit_job_branches_from_the_local_branch_its_start_names() {
     );
     assert!(log.contains(&line), "{line:?} not in\n{log}");
     assert!(rig.svc.status().await.unwrap().base_branch);
+    rig.svc.shutdown().await;
+}
+
+/// C11: the status says the local model and background capabilities only
+/// where the local agent runs (macOS). Elsewhere its actor is off, so the page
+/// must not offer a model change, a job on its model or a background job.
+#[test]
+fn local_capabilities_follow_where_the_agent_runs() {
+    assert_eq!(super::LOCAL_AGENT_RUNS_HERE, cfg!(target_os = "macos"));
+}
+
+#[tokio::test]
+async fn status_says_the_local_capabilities_only_where_the_agent_runs() {
+    let rig = rig(FAKE_LAUNCHER);
+    let s = rig.svc.status().await.unwrap();
+    assert_eq!(s.local_models, super::LOCAL_AGENT_RUNS_HERE);
+    assert_eq!(s.local_model_calls, super::LOCAL_AGENT_RUNS_HERE);
+    assert_eq!(s.background_jobs, super::LOCAL_AGENT_RUNS_HERE);
     rig.svc.shutdown().await;
 }
 

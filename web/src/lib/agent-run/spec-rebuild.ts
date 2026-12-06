@@ -49,7 +49,11 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { getServiceClient } from '@/lib/admin'
 import { storedGithubToken } from '@/lib/oauth/github-token'
-import { surfaceModelSlug } from '@/lib/ai/model-defaults'
+import { surfaceModel } from '@/lib/ai/model-defaults'
+import { gatewayModelSlug } from '@/lib/ai/models'
+import type { JobEngine, JobKey } from '@/lib/ai/jobs/catalog'
+import { resolveJob } from '@/lib/ai/jobs/resolve'
+import { readJobSettings } from '@/lib/ai/jobs/store'
 import {
   loadAgentPersona,
   loadAgentPersonaFromRecipe,
@@ -115,6 +119,32 @@ export interface EveAgentRunSpec {
    * when off.
    */
   gatewayTelemetry?: GatewayTelemetryValues
+  /** The AI job a coding run counts as ('cloud_coding'), for the usage ledger. */
+  jobKey?: JobKey
+  /** The engine it runs on ('ours': a cloud coding run never runs on the ChatGPT plan). For the usage ledger. */
+  jobEngine?: JobEngine
+}
+
+/**
+ * A cloud coding run's model, as the bare app id: the person's model for the
+ * 'cloud_coding' AI job (their ai_job_setting row, docs/plans/models-and-jobs.md),
+ * checked against the catalog (Anthropic models only: the coding agent and the
+ * code reviewer's vendor rule) and gated by their plan, else today's
+ * (SURFACE_MODELS.coding_runs). The plan is read only when a row exists; a
+ * failed read runs today's model (logged).
+ */
+export async function cloudCodingModel(supabase: SupabaseClient, userId: string | null): Promise<string> {
+  const fixed = surfaceModel('coding_runs')
+  if (!userId) return fixed
+  try {
+    const settings = await readJobSettings(supabase, userId, ['cloud_coding'])
+    if (settings.length === 0) return fixed
+    const resolved = await resolveJob('cloud_coding', { userId, supabase, settings })
+    return resolved.source === 'setting' && resolved.engine === 'ours' ? resolved.model : fixed
+  } catch (err) {
+    console.warn('[agent-run-spec] cloud_coding job setting read failed, running Auto:', err instanceof Error ? err.message : String(err))
+    return fixed
+  }
 }
 
 /**
@@ -468,9 +498,10 @@ export async function buildAgentRunSpec(
     spec: {
       systemPrompt,
       taskPrompt,
-      // The Strong tier (STRONG_MODEL, the newest Sonnet), as a Gateway slug:
-      // the coding agent runs Anthropic models (SURFACE_MODELS.coding_runs).
-      model: surfaceModelSlug('coding_runs'),
+      // The person's model for cloud coding (cloudCodingModel), else the
+      // Strong tier (STRONG_MODEL, the newest Sonnet), as a Gateway slug: the
+      // coding agent runs Anthropic models (SURFACE_MODELS.coding_runs).
+      model: gatewayModelSlug(await cloudCodingModel(supabase, triggeredBy)),
       repoFullName,
       baseBranch,
       branchName,
@@ -479,6 +510,8 @@ export async function buildAgentRunSpec(
       envVars,
       githubToken,
       gatewayTelemetry,
+      jobKey: 'cloud_coding',
+      jobEngine: 'ours',
       ...(startFrom ? { startFrom } : {}),
     },
   }

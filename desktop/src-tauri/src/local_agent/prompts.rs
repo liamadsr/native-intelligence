@@ -65,6 +65,15 @@ pub const FENCE_ALLOW: &str = "Allow for this job";
 pub const FENCE_DENY: &str = "Don't allow";
 /// A worker's confirm: allow is "Run Claude Code" ([`worker_prompt`]).
 pub const WORKER_DENY: &str = "Don't run";
+/// The background-jobs confirm's buttons ([`background_prompt`]): deny is
+/// the default (Return), as on every confirm here.
+pub const BACKGROUND_ALLOW: &str = "Allow";
+pub const BACKGROUND_DENY: &str = "Don't allow";
+/// The local-model confirm's buttons (`local_models_request_change`): "Not
+/// now" is the default (Return), as on every confirm here.
+pub const LOCAL_MODEL_USE: &str = "Use it";
+pub const LOCAL_MODEL_ADD: &str = "Add it";
+pub const LOCAL_MODEL_DENY: &str = "Not now";
 
 /// A pull request's title and body, at most, in characters (longer is cut).
 const MAX_TITLE: usize = 256;
@@ -950,6 +959,29 @@ pub fn worker_prompt(
         ),
         allow: format!("Run {name}"),
         deny: WORKER_DENY.into(),
+        warning: true,
+    }
+}
+
+/// "Let Claude Code run your background jobs?" (models-and-jobs phase 5):
+/// the person's yes, on this computer, to Native Intelligence starting their
+/// own coding agent (`name`, its label in the bundle's registry, plain ASCII
+/// words) for the server's background jobs without asking each time, in its
+/// restricted mode. Deny is the default, and no answer within `wait` is a no.
+pub fn background_prompt(name: &str, wait: Duration) -> NativePrompt {
+    NativePrompt {
+        title: format!("Let {name} run your background jobs?"),
+        body: format!(
+            "Native Intelligence will start {name} on this computer without asking each time, to run background jobs \
+             like the Dreamer. It runs on your own {name} account, so it uses your subscription.\n\n\
+             It gets Native Intelligence's tools only: no shell, no files and no web of its own. Anything risky asks \
+             you first.\n\n\
+             Turn it off here in the menu bar (Local Agents \u{2192} Coding Agents) or in Settings. With no answer \
+             within {}, nothing changes.",
+            super::human(wait)
+        ),
+        allow: BACKGROUND_ALLOW.into(),
+        deny: BACKGROUND_DENY.into(),
         warning: true,
     }
 }

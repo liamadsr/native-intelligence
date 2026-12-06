@@ -114,6 +114,12 @@ export interface UtilityTokenClaims {
   /** Bare app model id (see the module doc). */
   model: string
   params: UtilityParams
+  /**
+   * Epoch ms by which the caller stops waiting (C7), set only for a call on a
+   * computer's model: the local-model route stops waiting for the computer's
+   * answer then and expires the queued call. Absent otherwise.
+   */
+  until?: number
   /** Epoch ms expiry. */
   exp: number
 }
@@ -194,7 +200,8 @@ export function verifyUtilityToken(token: string | null | undefined): UtilityTok
     !isNullableString(claims.userId) ||
     typeof claims.model !== 'string' ||
     claims.model.length === 0 ||
-    !isParams(claims.params)
+    !isParams(claims.params) ||
+    (claims.until !== undefined && (typeof claims.until !== 'number' || !Number.isFinite(claims.until)))
   ) {
     return null
   }

@@ -59,6 +59,7 @@ import { cancelTaskSession, createParkingRunSession, createTaskSession, retireTa
 import { classifyOneShot, createTurnBoundary, TURN_CANCELLED_CODE } from '@/lib/eve/turn-boundary'
 import { eveDispatchOrigin } from '@/lib/eve/dispatch-origin'
 import { mapEveTurnUsage } from '@/lib/chat/eve-usage'
+import type { GatewayStepBilling } from '@/lib/ai/jobs/usage'
 import { normalizeVerdict, verdictOutputSchema, verdictOutputSchemaFor } from './verdict-schema'
 import { connectorOutputSchema } from './output-connectors'
 import { LENS_SCHEMAS, ridingLensKeys } from './lenses'
@@ -123,6 +124,8 @@ export interface EveRunResult {
   costUsd: number | null
   /** Exa web-search spend (action.result costDollars.total), null when none — metadata only. */
   webSearchCostUsd: number | null
+  /** Who the Gateway billed for the run's steps (mapEveTurnUsage), for the usage row's payer. */
+  gatewayBilling?: GatewayStepBilling
   toolCalls: number
   steps: number
   /** For verdict runs: the structured verdict, or null if none was produced. */
@@ -188,7 +191,7 @@ export interface ParkedSkillSession {
 export class EveRunTimeoutError extends Error {
   constructor(
     readonly timeoutMs: number,
-    readonly spent: Pick<EveRunResult, 'usage' | 'costUsd' | 'webSearchCostUsd' | 'toolCalls' | 'steps'>,
+    readonly spent: Pick<EveRunResult, 'usage' | 'costUsd' | 'webSearchCostUsd' | 'gatewayBilling' | 'toolCalls' | 'steps'>,
   ) {
     super(`Skill run timeout: stopped at its ${timeoutMs}ms wall`)
     this.name = 'EveRunTimeoutError'
@@ -257,6 +260,7 @@ export function sumEveUsage(events: readonly HandleMessageStreamEvent[]): {
   cacheWriteTokens: number
   costUsd: number | null
   webSearchCostUsd: number | null
+  gatewayBilling: GatewayStepBilling
   steps: number
 } {
   const m = mapEveTurnUsage(events)
@@ -267,6 +271,7 @@ export function sumEveUsage(events: readonly HandleMessageStreamEvent[]): {
     cacheWriteTokens: m.cacheWriteTokens,
     costUsd: m.costUsd,
     webSearchCostUsd: m.webSearchCostUsd,
+    gatewayBilling: m.gatewayBilling,
     steps: m.steps,
   }
 }
@@ -482,6 +487,7 @@ export async function runViaEve(args: {
       },
       costUsd: usage.costUsd,
       webSearchCostUsd: usage.webSearchCostUsd,
+      gatewayBilling: usage.gatewayBilling,
       toolCalls: countEveToolCalls(seen),
       steps: usage.steps,
       verdict,
@@ -519,6 +525,7 @@ export async function runViaEve(args: {
       },
       costUsd: usage.costUsd,
       webSearchCostUsd: usage.webSearchCostUsd,
+      gatewayBilling: usage.gatewayBilling,
       toolCalls: countEveToolCalls(events),
       steps: usage.steps,
       verdict,
@@ -538,6 +545,7 @@ export async function runViaEve(args: {
       },
       costUsd: usage.costUsd,
       webSearchCostUsd: usage.webSearchCostUsd,
+      gatewayBilling: usage.gatewayBilling,
       toolCalls: countEveToolCalls(events),
       steps: usage.steps,
     })
@@ -681,6 +689,7 @@ export async function runViaEve(args: {
       },
       costUsd: usage.costUsd,
       webSearchCostUsd: usage.webSearchCostUsd,
+      gatewayBilling: usage.gatewayBilling,
       toolCalls,
       steps: usage.steps,
       verdict,

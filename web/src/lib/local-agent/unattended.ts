@@ -44,6 +44,19 @@
  * startUnattendedLocalAgent writes (`local-agent-loop:<flow>:step:<action>:
  * fire:<fire>`). The server writes it; nothing model-visible does. A session
  * without that prefix is someone's typed or clicked start.
+ *
+ * Background jobs (models-and-jobs phase 5, migration 734) are the one other
+ * start nobody clicks, and they are not this file's: a work run (the Dreamer,
+ * a helper) whose job the person set to Claude Code on a computer is handed
+ * to that agent (src/lib/agent-run/own-agent-run.ts → store.ts
+ * createBackgroundSession). The person's yes is given twice beforehand: the
+ * setting on the Engines tab, and the computer's own confirm
+ * (user_device.background_agents, written only by that computer). Such a job
+ * is mode 'background': no folder (no shell, no files of the person's), our
+ * tools only, the run's own ceiling (src/lib/local-agent/background-tools.ts),
+ * every risky call held for the person (`mustEnforce` + `alwaysHold`), at
+ * most two at a time on a computer, and it stops when its run does.
+ * __tests__/person-agent.test.ts keeps that start to that one caller.
  */
 import 'server-only'
 import type { SupabaseClient } from '@supabase/supabase-js'
@@ -76,6 +89,9 @@ import { localAgentLoopInstructions } from '@/lib/safety/loop-instructions'
 import type { CallerClass } from '@/lib/safety/caller'
 import { AGENT_PAUSED_CODE, AGENT_PAUSED_REASON, checkAgentPaused } from '@/lib/work/agent-paused'
 import { ensureHomeThread } from '@/lib/chat/home-thread'
+import type { UnavailableDecision } from '@/lib/ai/jobs/offline'
+import { startJobWait, waitLabel } from '@/lib/ai/jobs/waits'
+import { COMPUTER_JOB, decideForComputer, queuedTtlFor, type ComputerRuleDeps } from './computer-rule'
 
 type Svc = SupabaseClient
 
@@ -176,6 +192,8 @@ export interface UnattendedDeps {
   paused?: (svc: Svc, workspaceId: string) => Promise<boolean>
   /** The person's home thread id; injectable for tests. */
   homeThread?: (svc: Svc, userId: string, workspaceId: string) => Promise<string>
+  /** The person's rule for an unavailable computer (computer-rule.ts); injectable for tests. */
+  computerRule?: ComputerRuleDeps
 }
 
 /** The workspace's agent switch for a Mac job: a read that fails counts as paused. */
@@ -267,7 +285,7 @@ export async function startUnattendedLocalAgent(
   if (typeof input.request !== 'string' || !input.request.trim()) {
     return { status: 'refused', code: 'BAD_REQUEST', reason: 'The step has no request to hand to the Mac' }
   }
-  return startUnattended(svc, { ...input, key, text: unattendedRequestText(input.request), words: LOOP_WORDS, retriedFire: true }, deps)
+  return startUnattended(svc, { ...input, key, text: unattendedRequestText(input.request), words: LOOP_WORDS, retriedFire: true, ruleOrigin: 'loop' }, deps)
 }
 
 /**
@@ -328,6 +346,7 @@ export async function startActionMacJob(
       text: unattendedRequestText(input.request, ACTION_PREFIX),
       words: input.from === 'card' ? CARD_WORDS : ACTION_WORDS,
       retriedFire: false,
+      ruleOrigin: 'action',
       // A card waits its turn for a free slot (its badge says "queued"), as long
       // as a person's job may wait: the Mac had to be online for it to start.
       queuedTtlMs: QUEUED_TTL_MS,
@@ -348,6 +367,8 @@ async function startUnattended(
     text: string
     words: StartWords
     retriedFire: boolean
+    /** Which default applies when the computer is offline and the person saved no rule (offline.ts JobOrigin). */
+    ruleOrigin: 'action' | 'loop'
     /** How long it may wait on the server for the Mac to take it (a loop's: 15 minutes; a card's: QUEUED_TTL_MS). */
     queuedTtlMs?: number
     /** Only from startActionMacJob, only when a person clicked Start. */
@@ -369,14 +390,31 @@ async function startUnattended(
   const folder = (await listFolders(svc, input.userId)).find((f) => f.id === input.folderId)
   if (!folder) return refused('FOLDER_NOT_SHARED', words.notShared)
   if (mode === 'edit' && folder.mode !== 'edit') {
-    return refused('EDITS_NOT_ALLOWED', `${folder.label || 'That folder'} is read-only on ${folder.deviceName || 'the Mac'}; edits must be allowed there`)
+    return refused('EDITS_NOT_ALLOWED', `${folder.label || 'That folder'} is read-only on ${folder.deviceName || 'your computer'}; edits must be allowed there`)
   }
-  const where = `${folder.label || 'that folder'} on ${folder.deviceName || 'the Mac'}`
+  const where = `${folder.label || 'that folder'} on ${folder.deviceName || 'your computer'}`
   // A Mac that isn't online now gets no job: a queued request would start
   // hours later, whenever the Mac wakes, with nobody expecting it (S4). The
   // step's next fire tries again; a person presses Start again.
+  //
+  // That is the default (offline.ts: an action's or a loop's computer job is
+  // skipped while it is offline). A person who saved a rule for coding on a
+  // computer may have it wait instead: then it queues, for as long as the
+  // rule says, and the computer's return wakes it (waits.ts). A fall back
+  // needs their yes, so here it skips too, saying the cloud can run it.
+  let waitFor: Extract<UnavailableDecision, { kind: 'wait' }> | null = null
   if (!folder.online) {
-    return { status: 'skipped', code: 'MAC_OFFLINE', reason: words.offline(folder.deviceName || 'The Mac', folder.label || 'that folder'), sessionId: null }
+    const decision = await decideForComputer(svc, { userId: input.userId, origin: input.ruleOrigin, reason: 'offline' }, deps.computerRule)
+    if (decision.kind !== 'wait') {
+      const offline = words.offline(folder.deviceName || 'Your computer', folder.label || 'that folder')
+      return {
+        status: 'skipped',
+        code: 'MAC_OFFLINE',
+        reason: decision.kind === 'fallback' && decision.source === 'setting' ? `${offline}. Your rule is not to wait for it: it can run in the cloud instead, in a cloud environment you pick` : offline,
+        sessionId: null,
+      }
+    }
+    waitFor = decision
   }
 
   // 4. It reports like any other job: in the person's home thread.
@@ -421,27 +459,49 @@ async function startUnattended(
       idempotencyKey: key,
       // A short wait for the Mac: one that sleeps just after the online
       // check must not start the job hours later, with nobody expecting it.
-      queuedTtlMs: input.queuedTtlMs ?? UNATTENDED_QUEUED_TTL_MS,
+      queuedTtlMs: (waitFor ? queuedTtlFor(waitFor) : undefined) ?? input.queuedTtlMs ?? UNATTENDED_QUEUED_TTL_MS,
       // Who does the work: only a person's click names an agent of theirs.
       ...(input.agent ? { explicitWorker: input.agent.worker } : {}),
     })
+    // Waiting by the person's rule: listed, and woken by the computer's return.
+    if (waitFor && started.created && !started.deviceOnline) {
+      await startJobWait(
+        svc,
+        {
+          userId: input.userId,
+          workspaceId: input.workspaceId,
+          jobKey: COMPUTER_JOB,
+          deviceId: started.session.deviceId,
+          subjectKind: 'local_agent_session',
+          subjectId: started.session.id,
+          label: waitLabel(input.text),
+          waitMinutes: waitFor.waitMinutes,
+          then: waitFor.then,
+        },
+        deps.computerRule?.send ? { send: deps.computerRule.send } : {},
+      )
+    }
     return { status: 'started', session: started.session, created: started.created, deviceOnline: started.deviceOnline, ...(started.joined ? { joined: true as const } : {}) }
   } catch (err) {
     if (!(err instanceof LocalAgentError)) throw err
     // One agent per folder: another loop's job, or the person's, is busy there.
     const details = err.details as { code?: unknown; reason?: unknown; session?: { id?: unknown } } | undefined
     // The Mac already holds as many cards as it takes (migration 659): its own sentence.
-    if (err.code === 'conflict' && details?.code === MAC_FULL_CODE) {
-      return { status: 'skipped', code: 'MAC_FULL', reason: err.message, sessionId: null }
-    }
-    if (err.code === 'conflict' && details?.code === 'FOLDER_BUSY') {
+    // A full computer or a busy folder sends no event when it frees up, so
+    // nothing waits on it (offline.ts): skipped, as before, and a saved rule
+    // to fall back says the cloud can run it.
+    if (err.code === 'conflict' && (details?.code === MAC_FULL_CODE || details?.code === 'FOLDER_BUSY')) {
+      const decision = await decideForComputer(svc, { userId: input.userId, origin: input.ruleOrigin, reason: details?.code === MAC_FULL_CODE ? 'full' : 'folder_busy' }, deps.computerRule)
+      const offerCloud = decision.kind === 'fallback' && decision.source === 'setting'
+      const say = (text: string) => (offerCloud ? `${text.replace(/\.$/, '')}. It can run in the cloud instead, in a cloud environment you pick` : text)
+      if (details?.code === MAC_FULL_CODE) return { status: 'skipped', code: 'MAC_FULL', reason: say(err.message), sessionId: null }
       return {
         status: 'skipped',
         code: 'FOLDER_BUSY',
         // A card's Start: the store's sentence, which says who works there (a
         // card by its identifier, a chat, a loop; another agent: both agents).
         // A loop's history keeps its own words.
-        reason: details.reason === 'other_worker' || words !== LOOP_WORDS ? err.message : words.busy(where),
+        reason: say(details?.reason === 'other_worker' || words !== LOOP_WORDS ? err.message : words.busy(where)),
         sessionId: typeof details.session?.id === 'string' ? details.session.id : null,
       }
     }

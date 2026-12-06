@@ -23,6 +23,12 @@
  *                                     (or, with none, the default model) takes. Unset: the
  *                                     CLI's own defaults. Checked against the registry here
  *                                     as the desktop checked it: never passed on unchecked
+ *   LOCAL_AGENT_RESTRICTED            optional: `1` for an unattended RESTRICTED session (a
+ *                                     server background job): the agent gets Native
+ *                                     Intelligence's tools only, none of its own, and the
+ *                                     folder is an empty scratch folder the desktop made.
+ *                                     Only with LOCAL_AGENT_MODE=read; unset, empty or `0`: not
+ *                                     restricted; anything else refused
  *   LOCAL_AGENT_FENCE_DIR             the desktop's fence folder, holding the empty files
  *                                     `<job id>` and `<job id>.open` (agent-profile.ts: how
  *                                     the desktop finds this job's processes)
@@ -64,6 +70,8 @@ export interface WorkerLaunch {
   /** LOCAL_AGENT_WORKER_MODEL / _EFFORT (721): checked against the entry; null for the CLI's own default. */
   readonly model: string | null
   readonly effort: string | null
+  /** LOCAL_AGENT_RESTRICTED=1: a background job, our tools only (read mode). */
+  readonly restricted: boolean
 }
 
 export class WorkerLaunchError extends Error {
@@ -141,6 +149,13 @@ export function closedPortsFromEnv(value: string | undefined): number[] {
   return [...new Set(ports)].sort((a, b) => a - b)
 }
 
+/** LOCAL_AGENT_RESTRICTED: `1` is restricted; unset, empty or `0` is not; anything else is refused (never guessed). */
+export function restrictedFromEnv(value: string | undefined): boolean {
+  if (value === undefined || value === '' || value === '0') return false
+  if (value === '1') return true
+  throw new WorkerLaunchError(`this job can't start: the app passed an unreadable LOCAL_AGENT_RESTRICTED (${JSON.stringify(value.slice(0, 20))})`)
+}
+
 /** The launch, or a WorkerLaunchError saying what is wrong. */
 export function workerLaunchFromEnv(env: WorkerEnv, registry: Registry): WorkerLaunch {
   const worker = env.LOCAL_AGENT_WORKER
@@ -156,6 +171,9 @@ export function workerLaunchFromEnv(env: WorkerEnv, registry: Registry): WorkerL
   if (!jobId || !JOB_ID.test(jobId)) throw new WorkerLaunchError('LOCAL_AGENT_JOB_ID is missing or not a job id')
   const mode = env.LOCAL_AGENT_MODE
   if (mode !== 'read' && mode !== 'edit') throw new WorkerLaunchError(`unsupported mode: ${JSON.stringify(mode ?? null)}`)
+  // A background job only reads (its folder is an empty scratch folder): never an edit job, never a worktree.
+  const restricted = restrictedFromEnv(env.LOCAL_AGENT_RESTRICTED)
+  if (restricted && mode !== 'read') throw new WorkerLaunchError('a background job (LOCAL_AGENT_RESTRICTED) runs in read mode only')
   const toolPath = env.LOCAL_AGENT_TOOL_PATH
   if (!toolPath) throw new WorkerLaunchError('LOCAL_AGENT_TOOL_PATH is missing')
   // The folder must already be a realpath: the fence (resolveHostFolder) re-checks it and the grant.
@@ -208,5 +226,6 @@ export function workerLaunchFromEnv(env: WorkerEnv, registry: Registry): WorkerL
     lang: env.LANG || 'en_US.UTF-8',
     model,
     effort,
+    restricted,
   }
 }

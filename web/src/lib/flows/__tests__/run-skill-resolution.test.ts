@@ -36,6 +36,12 @@ vi.mock('@/lib/ai/system-prompt', () => ({ buildSystemPrompt: vi.fn(async () => 
 vi.mock('../context-pack', () => ({ buildContextPack: vi.fn(async () => '') }))
 vi.mock('@/lib/ai/auth', () => ({ logUsage: vi.fn(async () => {}) }))
 vi.mock('@/lib/notifications', () => ({ createNotification: vi.fn(async () => {}) }))
+// The person's AI job settings (docs/plans/models-and-jobs.md): none unless a test sets them.
+const jobs = vi.hoisted(() => ({ readJobSettings: vi.fn(async (..._a: unknown[]): Promise<unknown[]> => []) }))
+vi.mock('@/lib/ai/jobs/store', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/ai/jobs/store')>()),
+  readJobSettings: (...a: unknown[]) => jobs.readJobSettings(...a),
+}))
 
 // A supabase stub: recipe select returns a skill; member select returns a member;
 // document insert returns an id. Enough for assembleSkillRun → deliverSkillOutput.
@@ -130,6 +136,8 @@ function makeExecutor() {
 
 beforeEach(() => {
   runViaEve.mockClear()
+  jobs.readJobSettings.mockReset()
+  jobs.readJobSettings.mockResolvedValue([])
 })
 
 describe('run_skill executor', () => {
@@ -293,3 +301,118 @@ describe("a person on their own ChatGPT plan (the free tier)", () => {
   })
 })
 
+
+describe("the person's skills setting (the 'skills' AI job)", () => {
+  const specOf = () => (runViaEve.mock.calls[0][0] as { spec: { model: string; modelRoute: unknown } }).spec
+  const row = (model: string, effort: string | null = null) => ({ jobKey: 'skills', engine: 'ours', model, effort, deviceId: null, ifUnavailable: null, waitMinutes: null, waitThen: null, updatedAt: null })
+
+  it('no row: the tier’s model, as before, after one read of the skills row', async () => {
+    currentRecipe = PROSE_RECIPE
+    await makeExecutor()(action('skill-1'), ctx)
+    expect(specOf().model).toBe('deepseek-v4-flash')
+    expect(jobs.readJobSettings).toHaveBeenCalledWith(expect.anything(), 'user-1', ['skills'])
+  })
+
+  it('a row names the model of a run that is not Strong, its level setting the route’s reasoning', async () => {
+    currentRecipe = { ...PROSE_RECIPE, agent_config: { output_contract: 'prose', model_tier: 'fast' } }
+    jobs.readJobSettings.mockResolvedValue([row('gpt-5.6-luna', 'light')])
+    await makeExecutor()(action('skill-1'), ctx)
+    expect(specOf().model).toBe('gpt-5.6-luna')
+    expect(specOf().modelRoute).toMatchObject({ tier: 'fast', by: 'fixed', signals: ['skill_tier', 'job_setting'], reasoning: 'low' })
+  })
+
+  it('a Strong skill refused by the cap with a Strong row: the tier’s model, never the row’s (the setting lifts no cap)', async () => {
+    currentRecipe = { ...PROSE_RECIPE, agent_config: { output_contract: 'prose', model_tier: 'strong' } }
+    jobs.readJobSettings.mockResolvedValue([row('claude-opus-5-5')])
+    usageRow = { allowed: true, is_paid_plan: true }
+    h.grant.mockClear()
+    h.grant.mockResolvedValueOnce({ tier: 'think', by: 'cap', signals: ['skill_tier', 'daily_cap'], reasoning: 'high' })
+    try {
+      await makeExecutor()(action('skill-1'), ctx)
+    } finally {
+      usageRow = { allowed: true }
+    }
+    expect(specOf().model).toBe('deepseek-v4-flash')
+    expect(specOf().modelRoute).toMatchObject({ tier: 'think', signals: ['skill_tier', 'daily_cap', 'job_setting_capped'] })
+    // One ask of the cap (the skill's own), not a second for the row.
+    expect(h.grant).toHaveBeenCalledTimes(1)
+  })
+
+  it('a Strong row on a skill that is not Strong counts against the daily cap: under it the row runs, at it the tier’s model', async () => {
+    currentRecipe = PROSE_RECIPE
+    jobs.readJobSettings.mockResolvedValue([row('claude-opus-5-5')])
+    usageRow = { allowed: true, is_paid_plan: true }
+    try {
+      h.grant.mockClear()
+      await makeExecutor()(action('skill-1'), ctx)
+      expect(specOf().model).toBe('claude-opus-5-5')
+      expect(h.grant).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ userId: 'user-1', workspaceId: 'ws-1', surface: 'skill_run', signals: ['job_setting'], key: expect.stringMatching(/^skill:/) }), expect.anything())
+      runViaEve.mockClear()
+      h.grant.mockResolvedValueOnce({ tier: 'think', by: 'cap', signals: ['job_setting', 'daily_cap'], reasoning: 'high' })
+      await makeExecutor()(action('skill-1'), ctx)
+      expect(specOf().model).toBe('deepseek-v4-flash')
+      expect(specOf().modelRoute).toMatchObject({ signals: ['skill_default', 'job_setting_capped'] })
+    } finally {
+      usageRow = { allowed: true }
+    }
+  })
+
+  it('a row cheaper than the default never asks the cap', async () => {
+    currentRecipe = PROSE_RECIPE
+    jobs.readJobSettings.mockResolvedValue([row('claude-haiku-5-5')])
+    h.grant.mockClear()
+    await makeExecutor()(action('skill-1'), ctx)
+    expect(specOf().model).toBe('claude-haiku-5-5')
+    expect(h.grant).not.toHaveBeenCalled()
+  })
+
+  it('a Strong skill still goes through the grant: granted it runs STRONG_MODEL and the row is not read; refused it runs a cheaper row’s model', async () => {
+    currentRecipe = { ...PROSE_RECIPE, agent_config: { output_contract: 'prose', model_tier: 'strong' } }
+    jobs.readJobSettings.mockResolvedValue([row('claude-haiku-5-5')])
+    await makeExecutor()(action('skill-1'), ctx)
+    expect(specOf().model).toBe('claude-sonnet-5-5')
+    expect(jobs.readJobSettings).not.toHaveBeenCalled()
+    runViaEve.mockClear()
+    h.grant.mockResolvedValueOnce({ tier: 'think', by: 'cap', signals: ['skill_tier', 'daily_cap'], reasoning: 'high' })
+    await makeExecutor()(action('skill-1'), ctx)
+    expect(specOf().model).toBe('claude-haiku-5-5')
+  })
+
+  it('a premium row runs on a paid plan only; a model the job doesn’t allow runs the tier’s', async () => {
+    currentRecipe = PROSE_RECIPE
+    jobs.readJobSettings.mockResolvedValue([row('claude-opus-5-5')])
+    await makeExecutor()(action('skill-1'), ctx)
+    expect(specOf().model).toBe('deepseek-v4-flash')
+    runViaEve.mockClear()
+    usageRow = { allowed: true, is_paid_plan: true }
+    try {
+      await makeExecutor()(action('skill-1'), ctx)
+      expect(specOf().model).toBe('claude-opus-5-5')
+    } finally {
+      usageRow = { allowed: true }
+    }
+    runViaEve.mockClear()
+    jobs.readJobSettings.mockResolvedValue([row('claude-haiku-4-5-20251001')])
+    await makeExecutor()(action('skill-1'), ctx)
+    expect(specOf().model).toBe('deepseek-v4-flash')
+  })
+
+  it('the free tier keeps the plan model and reads no row; a failed read runs the tier’s model', async () => {
+    currentRecipe = PROSE_RECIPE
+    jobs.readJobSettings.mockResolvedValue([row('claude-haiku-5-5')])
+    usageRow = { allowed: true, reason: 'chatgpt_plan', is_paid_plan: false }
+    try {
+      await makeExecutor()(action('skill-1'), ctx)
+      expect(specOf().model).toBe('chatgpt-plan/gpt-6-luna')
+      expect(jobs.readJobSettings).not.toHaveBeenCalled()
+    } finally {
+      usageRow = { allowed: true }
+    }
+    runViaEve.mockClear()
+    jobs.readJobSettings.mockRejectedValue(new Error('down'))
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    await makeExecutor()(action('skill-1'), ctx)
+    expect(specOf().model).toBe('deepseek-v4-flash')
+    warn.mockRestore()
+  })
+})

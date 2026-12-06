@@ -1,0 +1,531 @@
+'use client'
+
+/**
+ * One row of Settings › Models › Jobs: a job, the model it runs on and, where
+ * the job has one, its effort; its cost over 30 days; a "Changed" mark and
+ * Reset when it is off Auto.
+ *
+ * A pick saves at once (PUT /api/account/ai-jobs/[key]; Auto on both controls
+ * is a DELETE, the row going back to Auto) and shows at once; a refused save
+ * puts the old pick back and says why in a line under the row, as the model
+ * setting in Preferences did.
+ *
+ * Modes: `edit` (the controls), `readonly` (what it runs on, as words: the
+ * database can't hold its setting yet), `plan` (a free account: the ChatGPT
+ * plan's model runs, nothing to pick; a job on the plan says so, and a job
+ * the plan doesn't include says that instead). A locked job always shows its
+ * value and its reason, with a lock, and no control.
+ *
+ * The effort offered is the chosen model's (`models[].efforts`): switching to
+ * a model that can't run the effort set puts the effort back to Auto.
+ *
+ * Phase 2: a line under the job says where its next run happens (as the
+ * Engines tab's cards say it). An engine picker appears only when more than
+ * one engine is really selectable for the job (our models and the person's
+ * connected ChatGPT plan, on the jobs the plan is wired for); on the plan
+ * the model is the plan's own, so the model and effort pickers go.
+ *
+ * Phase 3: a job that runs on a computer has its rule for when that computer
+ * isn't available under its row (unavailable-rule.tsx), even on a locked row
+ * (coding on a computer: what it runs on is the computer's, the rule is the
+ * person's). Nothing shows for a job on our servers.
+ *
+ * Phase 4: a background job can think on a model on one of the person's
+ * computers. The engine picker offers "A local model on <computer>" for each
+ * computer whose app answers model calls with a model picked there
+ * (`job.localComputers`); set to one, the row shows that model and computer
+ * instead of the model and effort pickers, the rule control, and one
+ * sentence: a smaller model may do worse, and there it can't send, share or
+ * post anything, or reach the web (S2: off-server-tools.ts withholds the
+ * rest; nothing of that kind is in any work run's ceiling).
+ *
+ * Phase 5: a background job (the Dreamer, helpers) can be handed to the
+ * person's own Claude Code on one of their computers, as a restricted
+ * session (our tools only). The engine picker offers "Your Claude Code on
+ * <computer>" for each computer that said yes (`job.ownAgentComputers`);
+ * Codex shows there as not selectable, with its reason. Set to one, the row
+ * shows the agent's model (null: the agent's own default) and effort from
+ * that computer's offer, the rule control, and one sentence. A problem with
+ * the agent (`ownAgent.problem`) is said plainly.
+ *
+ * Resets never show twice for one thing (`job.resets`): the row's Reset
+ * clears the engine part (DELETE ?part=engine, the rule kept); the rule
+ * control clears the rule (?part=rule), worded "Use the job's own rule" when
+ * the row's Reset is there too.
+ */
+import { useState } from 'react'
+import { Check, Lock } from 'lucide-react'
+import { oneAtATime } from '@/lib/account-setting'
+import { SettingsSelect, type SettingsSelectOption } from '@/components/settings/settings-select'
+import type { AiJobMutationResponse, AiJobView, FixedServiceView } from '@/lib/ai/jobs/api-types'
+import type { OwnAgentEngine } from '@/lib/ai/jobs/api-types'
+import { AI_JOBS_URL, effortLabel, formatUsd, resetUrl, saveErrorFrom, SAVE_FAILED, whereItRuns } from './format'
+import { UnavailableRule } from './unavailable-rule'
+
+export type JobRowMode = 'edit' | 'readonly' | 'plan'
+
+const AUTO = 'auto'
+
+interface Pick {
+  engine: 'ours' | 'chatgpt_plan' | 'local' | OwnAgentEngine
+  model: string | null
+  effort: string | null
+  /** The computer, for `local` and an own agent. */
+  deviceId?: string | null
+}
+
+/** The engine picker's value for a computer's model. */
+const LOCAL_PREFIX = 'local:'
+/** The engine picker's value for a computer's own agent. */
+const OWN_PREFIX = 'own:'
+/** The engine picker's value for an own agent that can't be chosen (Codex). */
+const BLOCKED_PREFIX = 'blocked:'
+/** The own agent's model picker's value for the agent's own default. */
+const AGENT_DEFAULT = 'agent-default'
+
+const isOwnEngine = (e: string | null | undefined): e is OwnAgentEngine => e === 'claude_code' || e === 'codex'
+const usesDevice = (e: Pick['engine']) => e === 'local' || isOwnEngine(e)
+
+/** The one sentence a job on the person's own agent shows. */
+export const OWN_AGENT_NOTE = 'Runs with your Claude subscription, with Native Intelligence’s tools only: it can’t send, share or post anything, or reach the web.'
+
+/** The one sentence a job on a computer's model shows. */
+export const LOCAL_MODEL_NOTE = 'A smaller model on your computer may do this less well than ours, and there it has Native Intelligence’s tools only: it can’t send, share or post anything, or reach the web.'
+
+type Status = { kind: 'saved'; modelLabel: string; reset: boolean } | { kind: 'error'; message: string } | null
+
+const EFFORT_DESCRIPTIONS: Record<string, string> = {
+  light: 'Answers quickly.',
+  standard: 'Thinks longer before it answers.',
+}
+
+const ROW = 'flex items-center justify-between gap-6 px-5 py-4'
+const VALUE_TEXT = 'flex max-w-[16rem] shrink-0 items-center gap-1.5 text-right text-[13px] text-muted-foreground'
+
+function isChanged(job: AiJobView, pick: Pick): boolean {
+  return (
+    pick.engine !== 'ours' ||
+    (pick.model !== null && pick.model !== job.default.model) ||
+    (pick.effort !== null && pick.effort !== (job.default.effort ?? null))
+  )
+}
+
+export function JobRow({ job, mode, onReplace }: { job: AiJobView; mode: JobRowMode; onReplace: (job: AiJobView) => void }) {
+  // The pick being saved, shown before the answer; null once it lands or fails.
+  const [pending, setPending] = useState<Pick | null>(null)
+  const [status, setStatus] = useState<Status>(null)
+
+  const savedEngine = job.setting?.engine
+  const saved: Pick = {
+    engine: savedEngine === 'chatgpt_plan' || savedEngine === 'local' || isOwnEngine(savedEngine) ? savedEngine : 'ours',
+    model: job.setting?.model ?? null,
+    effort: job.setting?.effort ?? null,
+    deviceId: savedEngine === 'local' || isOwnEngine(savedEngine) ? job.setting!.deviceId : null,
+  }
+  // What a reset can clear (before the server says: the setting's engine part, and a saved rule).
+  const resets = job.resets ?? {
+    engine: !!job.setting && (job.setting.engine !== 'ours' || job.setting.model !== null || job.setting.effort !== null),
+    rule: job.unavailableRule?.source === 'setting',
+  }
+  const shown = pending ?? saved
+  const changed = pending ? isChanged(job, pending) : job.changed
+  const saving = pending !== null
+
+  async function save(next: Pick) {
+    if (next.engine === shown.engine && next.model === shown.model && next.effort === shown.effort && (next.deviceId ?? null) === (shown.deviceId ?? null)) return
+    const reset = next.engine === 'ours' && next.model === null && next.effort === null
+    setPending(next)
+    setStatus(null)
+    try {
+      // In line with the account's other saves: the main agent's pick is kept
+      // in the account's metadata, and two rewrites at once could undo each
+      // other.
+      const res = await oneAtATime(() =>
+        reset
+          ? fetch(resetUrl(job.key, 'engine'), { method: 'DELETE' })
+          : fetch(`${AI_JOBS_URL}/${encodeURIComponent(job.key)}`, {
+              method: 'PUT',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                engine: next.engine,
+                model: next.model,
+                effort: next.effort,
+                ...(usesDevice(next.engine) ? { deviceId: next.deviceId ?? null } : {}),
+              }),
+            }),
+      )
+      const body = (await res.json().catch(() => null)) as (Partial<AiJobMutationResponse> & { code?: unknown }) | null
+      if (!res.ok || !body?.job) {
+        setStatus({ kind: 'error', message: res.ok ? SAVE_FAILED : saveErrorFrom(body) })
+        return
+      }
+      onReplace(body.job)
+      setStatus({ kind: 'saved', modelLabel: body.job.resolved.modelLabel, reset })
+    } catch {
+      setStatus({ kind: 'error', message: SAVE_FAILED })
+    } finally {
+      setPending(null)
+    }
+  }
+
+  const locked = job.locked
+  const showControls = mode === 'edit' && !locked
+  // A pick saved earlier that the plan holds back: each run uses Auto.
+  const heldBack = !pending && job.setting !== null && job.resolved.settingIgnored === 'plan'
+  // The job set to the ChatGPT plan, but no plan is connected now: it runs on our models.
+  const planGone = !pending && job.setting?.engine === 'chatgpt_plan' && job.resolved.settingIgnored === 'plan_not_connected'
+  // The engines this job can really be put on now; a picker only when there is a choice.
+  const engines = job.engines.filter((e) => e.selectable && (e.id === 'ours' || e.id === 'chatgpt_plan'))
+  const localSelectable = job.engines.some((e) => e.id === 'local' && e.selectable)
+  const computers = localSelectable ? job.localComputers : []
+  const onPlanEngine = shown.engine === 'chatgpt_plan'
+  const onLocal = shown.engine === 'local'
+  const onOwn = isOwnEngine(shown.engine)
+  const ownSelectable = job.engines.some((e) => e.id === 'claude_code' && e.selectable)
+  const ownComputers = ownSelectable ? (job.ownAgentComputers ?? []).filter((c) => c.engine === 'claude_code') : []
+  // On a row that offers an own agent, the agents it can't take (Codex) are listed, not pickable, with their reason.
+  const blockedOwn = ownComputers.length > 0 ? job.engines.filter((e) => isOwnEngine(e.id) && !e.selectable && e.reason) : []
+  const engineOptions: SettingsSelectOption<string>[] = [
+    ...engines.map((e) => ({
+      value: e.id,
+      label: e.label,
+      description: e.id === 'ours' ? 'Native Intelligence’s models, billed as usual.' : 'Runs on your connected ChatGPT plan, at no cost here.',
+    })),
+    ...computers.map((c) => ({
+      value: `${LOCAL_PREFIX}${c.deviceId}`,
+      label: `A local model on ${c.name}`,
+      description: `${c.modelLabel}, on ${c.name}. Nothing is billed here.`,
+    })),
+    ...ownComputers.map((c) => ({
+      value: `${OWN_PREFIX}${c.deviceId}`,
+      label: `Your ${c.agentLabel} on ${c.name}`,
+      description: `Runs on ${c.name} with your Claude subscription. Nothing is billed here.`,
+    })),
+    ...blockedOwn.map((e) => ({ value: `${BLOCKED_PREFIX}${e.id}`, label: e.label, description: e.reason ?? undefined, disabled: true })),
+  ]
+  // Saved to a computer that can't take it now (removed, or its model unpicked): still shown, so the picker names it.
+  if (onLocal && shown.deviceId && !computers.some((c) => c.deviceId === shown.deviceId)) {
+    engineOptions.push({ value: `${LOCAL_PREFIX}${shown.deviceId}`, label: 'A local model on a computer that can’t take it now', description: 'Pick another engine, or pick a model on that computer.', disabled: true })
+  }
+  // Saved to an own agent the computer can't take now: still shown, so the picker names it.
+  if (onOwn && shown.deviceId && !ownComputers.some((c) => c.deviceId === shown.deviceId)) {
+    engineOptions.push({
+      value: `${OWN_PREFIX}${shown.deviceId}`,
+      label: job.ownAgent?.name ? `Your ${job.ownAgent.agentLabel} on ${job.ownAgent.name}` : 'Your coding agent on a computer that can’t take it now',
+      description: job.ownAgent?.problem ?? 'Pick another engine, or turn background jobs on for it on the Engines tab.',
+      disabled: true,
+    })
+  }
+  const showEngine = showControls && (engineOptions.filter((o) => !o.disabled).length > 1 || onLocal || onOwn)
+  // An own agent's trigger names the agent and the computer in few words (the option says it in full).
+  const engineTrigger = onOwn ? `${agentLabelOf(job, shown.deviceId)} · ${ownNameOf(job, shown.deviceId) || 'not available'}` : undefined
+  const engineValue = onLocal ? `${LOCAL_PREFIX}${shown.deviceId ?? ''}` : onOwn ? `${OWN_PREFIX}${shown.deviceId ?? ''}` : shown.engine
+  const local = job.localComputer && job.localComputer.deviceId === shown.deviceId ? job.localComputer : (computers.find((c) => c.deviceId === shown.deviceId) ?? null)
+  const localWords = local && local.name ? `${local.modelLabel} on ${local.name}` : 'a local model on a computer that can’t take it now'
+
+  // The own agent: its computer's offer (models, efforts) and what the server says of the choice.
+  const ownComputer = onOwn ? (ownComputers.find((c) => c.deviceId === shown.deviceId) ?? null) : null
+  const ownAgent = onOwn && job.ownAgent && job.ownAgent.deviceId === shown.deviceId ? job.ownAgent : null
+  const agentLabel = ownComputer?.agentLabel ?? ownAgent?.agentLabel ?? 'Claude Code'
+  const ownName = ownComputer?.name || ownAgent?.name || ''
+  const ownWords = ownName ? `your ${agentLabel} on ${ownName}` : `${agentLabel} on a computer that can’t take it now`
+  const agentDefault = `${agentLabel}’s default`
+  const ownModelOptions: SettingsSelectOption<string>[] = [
+    { value: AGENT_DEFAULT, label: agentDefault, description: `Whatever ${agentLabel} uses on ${ownName || 'that computer'}.` },
+    ...(ownComputer?.models ?? []).map((m) => ({ value: m.id, label: m.label })),
+  ]
+  const ownModelValue = shown.model ?? AGENT_DEFAULT
+  const ownModelLabel = shown.model === null ? agentDefault : (ownComputer?.models.find((m) => m.id === shown.model)?.label ?? ownAgent?.modelLabel ?? shown.model)
+  const ownEfforts = ownComputer?.efforts ?? []
+  const ownEffortOptions: SettingsSelectOption<string>[] = [
+    { value: AUTO, label: 'Auto', description: `${agentLabel}’s usual effort.` },
+    ...ownEfforts.map((e) => ({ value: e, label: effortLabel(e) })),
+  ]
+  const ownEffortValue = shown.effort && ownEfforts.includes(shown.effort) ? shown.effort : AUTO
+  const saveOwn = (model: string | null, effort: string | null) =>
+    void save({ engine: 'claude_code', model, effort, deviceId: shown.deviceId ?? null })
+
+  const modelOptions: SettingsSelectOption<string>[] = [
+    {
+      value: AUTO,
+      label: 'Auto',
+      description: job.autoNote ?? `Today’s model for this job, ${job.default.modelLabel}.`,
+    },
+    ...job.models.map((m) => ({
+      value: m.id,
+      label: m.label,
+      description: m.description,
+      disabled: m.lockedByPlan,
+      badge: m.lockedByPlan ? 'Paid plans' : undefined,
+    })),
+  ]
+  const modelValue = shown.model ?? AUTO
+  const modelTrigger =
+    modelValue === AUTO ? (
+      <>
+        Auto <span className="text-muted-foreground">· {job.default.modelLabel}</span>
+      </>
+    ) : (
+      (job.models.find((m) => m.id === modelValue)?.label ?? job.setting?.modelLabel ?? modelValue)
+    )
+
+  // The efforts the shown model can run (the job's, narrowed per model).
+  const shownModel = job.models.find((m) => m.id === (shown.model ?? job.default.model))
+  const modelEfforts = shownModel?.efforts ?? job.efforts
+  const effortsFor = (model: string | null) => job.models.find((m) => m.id === (model ?? job.default.model))?.efforts ?? job.efforts
+  const effortOptions: SettingsSelectOption<string>[] = [
+    {
+      value: AUTO,
+      label: 'Auto',
+      description: job.default.effort ? `Its usual effort, ${effortLabel(job.default.effort)}.` : 'Its usual effort.',
+    },
+    ...modelEfforts.map((e) => ({ value: e, label: effortLabel(e), description: EFFORT_DESCRIPTIONS[e] })),
+  ]
+  // A saved effort this model can't run is not run (the resolver refuses it): the run uses Auto's, so the page says Auto.
+  const effortValue = shown.effort && (modelEfforts as readonly string[]).includes(shown.effort) ? shown.effort : AUTO
+  // A Strong (or dearer) pick counts toward the daily Strong limit: one sentence says so.
+  const capNote = showControls && job.dailyCapNote && shownModel?.premium && !shownModel.lockedByPlan ? job.dailyCapNote : null
+  const planUnavailable = mode === 'plan' ? job.chatgptPlanUnavailable : null
+  // The row's Reset clears the engine part only; a saved rule has its own, in the rule control.
+  const showReset = showControls && (pending ? isChanged(job, pending) : changed && resets.engine)
+  const onPlan = mode === 'plan' && job.onChatgptPlan
+
+  return (
+    <div data-job-row={job.key}>
+      <div className={`${ROW} flex-wrap gap-y-3`}>
+        <div className="min-w-[16rem] flex-1">
+          <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-medium">
+            <span>{job.label}</span>
+            {changed && !locked && (
+              <span data-job-changed="" className="rounded-full border border-border px-1.5 py-px text-[10px] font-normal text-muted-foreground">
+                Changed
+              </span>
+            )}
+          </p>
+          <p className="text-[13px] text-muted-foreground">{job.description}</p>
+          <p data-job-where="" className="mt-1 text-xs text-muted-foreground">
+            Runs on {onLocal ? localWords : onOwn ? ownWords : whereItRuns(job.resolved)}
+          </p>
+          {locked && job.lockedReason && (
+            <p className="mt-1 flex items-start gap-1.5 text-xs text-muted-foreground">
+              <Lock className="mt-px h-3 w-3 shrink-0" />
+              <span>{job.lockedReason}</span>
+            </p>
+          )}
+          {planUnavailable && (
+            <p data-job-plan-unavailable="" className="mt-1 text-xs text-muted-foreground">
+              {planUnavailable}
+            </p>
+          )}
+          {((job.cost30d && job.cost30d.costUsd > 0) || showReset) && (
+            <p className="mt-1 flex items-center gap-3 text-xs text-muted-foreground">
+              {job.cost30d && job.cost30d.costUsd > 0 && (
+                <span data-job-cost="">
+                  {formatUsd(job.cost30d.costUsd)} in the last 30 days
+                </span>
+              )}
+              {showReset && (
+                <button
+                  type="button"
+                  onClick={() => void save({ engine: 'ours', model: null, effort: null, deviceId: null })}
+                  disabled={saving}
+                  aria-label={`Reset ${job.label} to Auto`}
+                  className="text-foreground/80 underline-offset-2 hover:text-foreground hover:underline disabled:opacity-60"
+                >
+                  Reset
+                </button>
+              )}
+            </p>
+          )}
+        </div>
+
+        {showControls ? (
+          <div className="ml-auto flex shrink-0 items-center gap-2">
+            {showEngine && (
+              <SettingsSelect
+                ariaLabel={`${job.label} engine`}
+                value={engineValue}
+                options={engineOptions}
+                triggerLabel={engineTrigger}
+                onChange={(v) =>
+                  void save(
+                    v.startsWith(LOCAL_PREFIX)
+                      ? { engine: 'local', model: null, effort: null, deviceId: v.slice(LOCAL_PREFIX.length) }
+                      : v.startsWith(OWN_PREFIX)
+                        ? { engine: 'claude_code', model: null, effort: null, deviceId: v.slice(OWN_PREFIX.length) }
+                      : v === 'chatgpt_plan'
+                        ? { engine: 'chatgpt_plan', model: null, effort: null }
+                        : { engine: 'ours', model: null, effort: null },
+                  )
+                }
+                disabled={saving}
+                width={onOwn ? 'w-64' : 'w-60'}
+                panelWidth="w-80"
+              />
+            )}
+            {onLocal ? (
+              <span data-job-value="" data-job-local="" className={VALUE_TEXT}>
+                {local?.modelLabel || 'Local model'}
+              </span>
+            ) : onOwn ? (
+              ownComputer ? (
+                <>
+                  {ownEfforts.length > 0 && (
+                    <SettingsSelect
+                      ariaLabel={`${job.label} effort`}
+                      value={ownEffortValue}
+                      options={ownEffortOptions}
+                      onChange={(v) => saveOwn(shown.model, v === AUTO ? null : v)}
+                      disabled={saving}
+                      width="w-28"
+                      panelWidth="w-56"
+                    />
+                  )}
+                  <SettingsSelect
+                    ariaLabel={`${job.label} model`}
+                    value={ownModelValue}
+                    options={ownModelOptions}
+                    onChange={(v) => saveOwn(v === AGENT_DEFAULT ? null : v, shown.effort)}
+                    disabled={saving}
+                    width="w-48"
+                    panelWidth="w-72"
+                  />
+                </>
+              ) : (
+                <span data-job-value="" data-job-own="" className={VALUE_TEXT}>
+                  {ownModelLabel}
+                </span>
+              )
+            ) : onPlanEngine ? (
+              <span data-job-value="" className={VALUE_TEXT}>
+                {job.resolved.engine === 'chatgpt_plan' ? job.resolved.modelLabel : job.default.modelLabel}
+              </span>
+            ) : (
+              <>
+            {modelEfforts.length > 0 && (
+              <SettingsSelect
+                ariaLabel={`${job.label} effort`}
+                value={effortValue}
+                options={effortOptions}
+                onChange={(v) => void save({ engine: 'ours', model: shown.model, effort: v === AUTO ? null : v })}
+                disabled={saving}
+                width="w-28"
+                panelWidth="w-64"
+              />
+            )}
+            <SettingsSelect
+              ariaLabel={`${job.label} model`}
+              value={modelValue}
+              options={modelOptions}
+              triggerLabel={modelTrigger}
+              onChange={(v) => {
+                const model = v === AUTO ? null : v
+                // An effort the new model can't run goes back to Auto.
+                const effort = shown.effort !== null && effortsFor(model).includes(shown.effort as never) ? shown.effort : null
+                void save({ engine: 'ours', model, effort })
+              }}
+              disabled={saving}
+              width="w-60"
+            />
+              </>
+            )}
+          </div>
+        ) : (
+          <span data-job-value="" className={VALUE_TEXT}>
+            {locked && !planUnavailable && <Lock className="h-3.5 w-3.5 shrink-0" />}
+            <span>{planUnavailable ? 'Not on your ChatGPT plan' : job.resolved.modelLabel}</span>
+            {onPlan && (
+              <span data-job-on-plan="" className="rounded-full border border-border px-1.5 py-px text-[10px] text-muted-foreground">
+                ChatGPT plan
+              </span>
+            )}
+          </span>
+        )}
+      </div>
+
+      {onLocal && mode === 'edit' && (
+        <p data-job-local-note="" className="-mt-2 px-5 pb-3 text-xs text-muted-foreground">
+          {LOCAL_MODEL_NOTE}
+        </p>
+      )}
+      {onOwn && mode === 'edit' && !pending && ownAgent?.problem && (
+        <p data-job-own-problem="" className="-mt-2 px-5 pb-3 text-xs text-amber-700 dark:text-amber-400">
+          {ownAgent.problem}
+        </p>
+      )}
+      {onOwn && mode === 'edit' && (
+        <p data-job-own-note="" className="-mt-2 px-5 pb-3 text-xs text-muted-foreground">
+          {OWN_AGENT_NOTE}
+        </p>
+      )}
+      {job.unavailableRule && mode !== 'plan' && (
+        <div className="-mt-2 px-5 pb-4">
+          <UnavailableRule
+            job={job}
+            rule={job.unavailableRule}
+            editable={mode === 'edit' && job.unavailableRule.editable}
+            canReset={resets.rule}
+            besideRowReset={resets.engine && showControls}
+            onReplace={onReplace}
+          />
+        </div>
+      )}
+      {status?.kind === 'error' && (
+        <p role="alert" className="-mt-2 px-5 pb-4 text-xs text-destructive">
+          {status.message}
+        </p>
+      )}
+      {!status && heldBack && (
+        <p className="-mt-2 px-5 pb-4 text-xs text-muted-foreground">
+          {job.setting?.modelLabel ?? 'That model'} needs a paid plan, so this job runs on Auto for now.
+        </p>
+      )}
+      {!status && planGone && (
+        <p data-job-plan-gone="" className="-mt-2 px-5 pb-4 text-xs text-muted-foreground">
+          Your ChatGPT plan isn’t connected, so this job runs on our models for now.
+        </p>
+      )}
+      {status?.kind === 'saved' && (
+        <p role="status" className="-mt-2 flex items-center gap-1 px-5 pb-4 text-xs text-muted-foreground">
+          <Check className="h-3.5 w-3.5 text-emerald-500" />
+          {status.reset ? `Back to Auto. Its next run uses ${status.modelLabel}.` : `Saved. Its next run uses ${status.modelLabel}.`}
+        </p>
+      )}
+      {status?.kind !== 'error' && !heldBack && capNote && (
+        <p data-job-cap-note="" className="-mt-2 px-5 pb-4 text-xs text-muted-foreground">
+          {capNote}
+        </p>
+      )}
+    </div>
+  )
+}
+
+/** The agent's name for a job's own-agent computer (the offer's, else the saved choice's). */
+function agentLabelOf(job: AiJobView, deviceId: string | null | undefined): string {
+  return (job.ownAgentComputers.find((c) => c.deviceId === deviceId) ?? (job.ownAgent?.deviceId === deviceId ? job.ownAgent : null))?.agentLabel ?? 'Claude Code'
+}
+
+/** The computer's name for a job's own agent; empty when it can't take it now. */
+function ownNameOf(job: AiJobView, deviceId: string | null | undefined): string {
+  const chosen = job.ownAgent
+  return job.ownAgentComputers.find((c) => c.deviceId === deviceId)?.name || (chosen && chosen.deviceId === deviceId ? chosen.name : '')
+}
+
+/** A service of its own (Fixed group): what it runs on, never set. */
+export function FixedServiceRow({ service }: { service: FixedServiceView }) {
+  return (
+    <div data-fixed-service={service.key} className={ROW}>
+      <div className="min-w-0">
+        <p className="text-sm font-medium">{service.label}</p>
+        <p className="text-[13px] text-muted-foreground">{service.description}</p>
+        <p className="mt-1 flex items-start gap-1.5 text-xs text-muted-foreground">
+          <Lock className="mt-px h-3 w-3 shrink-0" />
+          <span>{service.lockedReason}</span>
+        </p>
+      </div>
+      <span data-job-value="" className={VALUE_TEXT}>
+        <span>{service.runsOn}</span>
+      </span>
+    </div>
+  )
+}

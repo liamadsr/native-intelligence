@@ -606,6 +606,14 @@ export interface LocalAgentStartArgs {
    *  only to a desktop whose offer for `worker` says `takesModel`. */
   model?: string | null;
   effort?: string | null;
+  /** Models-and-jobs phase 5: a server background job (the Dreamer, a
+   *  helper's work run) on the person's own coding agent, unattended and
+   *  restricted (our tools only). `grantId` is then the literal
+   *  `"background"`, `worker` is required and must be in the status's
+   *  `backgroundAgents`, mode is read, and no `baseBranch`. The desktop
+   *  refuses otherwise with an error starting `BACKGROUND_NOT_ALLOWED: `.
+   *  Sent only to a desktop whose status says `backgroundJobs: true`. */
+  background?: boolean;
 }
 
 /** A coding agent this Mac offers a start right now (`local_agent_status`'s
@@ -655,6 +663,22 @@ export interface LocalAgentStatus {
    *  in the Mac app's menu, Local Agents → Coding Agents, and their CLI
    *  found). An empty list: none. Absent: a desktop that can't run them. */
   workers?: LocalAgentWorkerOffer[];
+  /** Models-and-jobs phase 2: this desktop has `local_models_list` and
+   *  `local_models_request_change`. The relay says `localModels` in its
+   *  heartbeat's capabilities, so Settings offers changes only to it. */
+  localModels?: boolean;
+  /** Models-and-jobs phase 4: this desktop has `local_models_call` (it answers
+   *  server jobs' model calls with its picked model). The relay says
+   *  `localModelCalls` in its heartbeat's capabilities. */
+  localModelCalls?: boolean;
+  /** Models-and-jobs phase 5: this desktop starts background jobs on a coding
+   *  agent (`local_agent_start`'s `background`) and has
+   *  `local_agent_background_request`. The relay says `backgroundJobs` in its
+   *  heartbeat's capabilities. */
+  backgroundJobs?: boolean;
+  /** With backgroundJobs: the coding agents the person said yes to, on this
+   *  computer, for background jobs (and offered now). */
+  backgroundAgents?: string[];
 }
 
 /** The launcher's NormalizedEvent (contract §1), plus the desktop's own
@@ -906,6 +930,16 @@ export function toLocalAgentStatus(raw: unknown): LocalAgentStatus | null {
     jobs: dedupe(r.jobs, toLocalAgentJob),
     ...localModelOf(r),
     ...(r.baseBranch === true ? { baseBranch: true } : {}),
+    ...(r.localModels === true ? { localModels: true } : {}),
+    ...(r.localModelCalls === true ? { localModelCalls: true } : {}),
+    ...(r.backgroundJobs === true
+      ? {
+          backgroundJobs: true,
+          backgroundAgents: Array.isArray(r.backgroundAgents)
+            ? [...new Set((r.backgroundAgents as unknown[]).filter((w): w is string => typeof w === "string" && isWorkerId(w)))].slice(0, 16)
+            : [],
+        }
+      : {}),
     ...(Array.isArray(r.workers) ? { workers: dedupe(r.workers, toLocalAgentWorkerOffer) } : {}),
   };
 }
@@ -2429,6 +2463,7 @@ export const tauriBridge = {
       if (typeof a.worker === "string" && a.worker) payload.worker = a.worker;
       if (typeof a.model === "string" && a.model) payload.model = a.model;
       if (typeof a.effort === "string" && a.effort) payload.effort = a.effort;
+      if (a.background === true) payload.background = true;
       if (a.resume) {
         payload.resume = { eveSessionId: a.resume.eveSessionId, streamIndex: a.resume.streamIndex };
       }
@@ -2441,6 +2476,45 @@ export const tauriBridge = {
      *  running launcher and keeps it for the job's next launch. */
     setModelToken: (jobId: string, modelToken: string) =>
       invokeLocalAgent("local_agent_set_model_token", { jobId, modelToken }, ignoreLocalAgentReply),
+
+    /** This computer's local model servers, their models and the one picked
+     *  (models-and-jobs phase 2). Read-only. The answer is passed on as is
+     *  (the server cleans it: local-models.ts cleanLocalModels). */
+    localModels: () =>
+      invokeLocalAgent<unknown>("local_models_list", undefined, (raw) =>
+        raw && typeof raw === "object" ? raw : LOCAL_AGENT_MALFORMED,
+      ),
+
+    /** ASK this computer to change its local model: the desktop checks the
+     *  server (a private address only), then shows a native confirm; only
+     *  the person's yes there writes. Answers `confirmed` or `declined`. */
+    requestLocalModelChange: (server: string, model: string | null) =>
+      invokeLocalAgent<"confirmed" | "declined">(
+        "local_models_request_change",
+        { server, model },
+        (raw) => (raw === "confirmed" || raw === "declined" ? raw : LOCAL_AGENT_MALFORMED),
+      ),
+
+    /** ASK this computer to allow (or no longer allow) one coding agent to
+     *  run background jobs (models-and-jobs phase 5). allow: a native confirm
+     *  there (none when the yes is already given); only the person's yes
+     *  writes. A stop is taken at once. Answers `confirmed` or `declined`;
+     *  an agent that can't run them here is an error sentence. */
+    requestBackgroundAgent: (worker: string, allow: boolean) =>
+      invokeLocalAgent<"confirmed" | "declined">(
+        "local_agent_background_request",
+        { worker, allow },
+        (raw) => (raw === "confirmed" || raw === "declined" ? raw : LOCAL_AGENT_MALFORMED),
+      ),
+
+    /** Answer one server job's model call with the model picked on this
+     *  computer (models-and-jobs phase 4). The desktop sends the request to
+     *  that server and model only, one call at a time, and refuses a request
+     *  that names another. The model's answer, as it gave it (the app checks it). */
+    callLocalModel: (request: unknown) =>
+      invokeLocalAgent<unknown>("local_models_call", { request }, (raw) =>
+        raw && typeof raw === "object" ? raw : LOCAL_AGENT_MALFORMED,
+      ),
 
     /** A message to the running or idle agent. */
     send: (jobId: string, text: string, policy: LocalAgentPolicy) =>

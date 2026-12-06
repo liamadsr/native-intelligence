@@ -45,6 +45,7 @@
  * override — preferred when available (a `Date.now() - startTime` wall).
  */
 import type { HandleMessageStreamEvent } from 'eve/client'
+import type { UsageLedger } from '@/lib/ai/jobs/usage'
 
 export interface EveTurnUsage {
   /** Summed across steps. INCLUDES the cached tokens below (eve reports the provider's total). */
@@ -82,6 +83,12 @@ export interface EveTurnUsage {
    * shape carries none (absent metadata, older eve stream version).
    */
   generationIds: string[]
+  /**
+   * How the Gateway billed the turn's token-spending steps: above 0 (its
+   * credits), exactly 0 (our own provider key) or no cost reported. Feeds
+   * payerFromStepBilling (src/lib/ai/jobs/usage.ts): who paid for the turn.
+   */
+  gatewayBilling: { billed: number; zero: number; unreported: number }
 }
 
 /** How many gateway generation ids to retain per turn (bounds row metadata size). */
@@ -97,16 +104,28 @@ type WithMeta = { meta?: { at?: string } }
  * non-zero keys, so an uncached row carries no noise. Every eve usage site
  * spreads this into its metadata; without it a BYOK Claude row whose eve cost
  * is null bills its cached input at the full input rate.
+ *
+ * A usage that carries its ledger (a utility call's, run-utility.ts
+ * utilityUsageLedger: job, engine, who paid) adds those under the ledger's
+ * metadata keys (src/lib/ai/jobs/usage.ts LEDGER_METADATA_KEYS), so every
+ * caller that logs a utility call's usage records who paid with no change of
+ * its own. Migration 730's trigger copies them into their columns; logUsage
+ * (src/lib/ai/auth.ts) keeps a payer it can't derive itself.
  */
 export function usageCacheMetadata(usage: {
   cacheReadTokens?: number
   cacheWriteTokens?: number
-}): Record<string, number> {
+  ledger?: Pick<UsageLedger, 'jobKey' | 'engine' | 'payer'> | null
+}): Record<string, number | string> {
   const read = usage.cacheReadTokens ?? 0
   const write = usage.cacheWriteTokens ?? 0
+  const ledger = usage.ledger
   return {
     ...(read > 0 ? { cache_read_input_tokens: read } : {}),
     ...(write > 0 ? { cache_creation_input_tokens: write } : {}),
+    ...(ledger?.jobKey ? { job_key: ledger.jobKey } : {}),
+    ...(ledger?.engine ? { engine: ledger.engine } : {}),
+    ...(ledger?.payer ? { payer: ledger.payer } : {}),
   }
 }
 
@@ -133,6 +152,7 @@ export function mapEveTurnUsage(
   // A Gateway BYOK→credits fallback on one step of a multi-step turn is the
   // mixed case.
   let uncostedStep = false
+  const gatewayBilling = { billed: 0, zero: 0, unreported: 0 }
   let steps = 0
   let toolCalls = 0
   let toolDiscoveries = 0
@@ -162,11 +182,15 @@ export function mapEveTurnUsage(
         outputTokens += u.outputTokens ?? 0
         cacheReadTokens += u.cacheReadTokens ?? 0
         cacheWriteTokens += u.cacheWriteTokens ?? 0
+        const spent = (u.inputTokens ?? 0) + (u.outputTokens ?? 0) > 0
         if (typeof u.costUsd === 'number' && u.costUsd > 0) {
           costSum += u.costUsd
           sawCost = true
-        } else if ((u.inputTokens ?? 0) + (u.outputTokens ?? 0) > 0) {
+          if (spent) gatewayBilling.billed += 1
+        } else if (spent) {
           uncostedStep = true
+          if (u.costUsd === 0) gatewayBilling.zero += 1
+          else gatewayBilling.unreported += 1
         }
       }
       // Gateway generation id rides the EVENT's data (ev.data.providerMetadata),
@@ -226,6 +250,7 @@ export function mapEveTurnUsage(
     toolCalls,
     toolDiscoveries,
     generationIds: [...generationIds],
+    gatewayBilling,
   }
 }
 

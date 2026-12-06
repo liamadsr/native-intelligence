@@ -6,6 +6,7 @@
  * models across the entire app in one place.
  */
 import { CHATGPT_PLAN_PROVIDER, planModelFromSlug, planModelOfStep, planModelSlug } from '@/lib/chatgpt/plan-models'
+import { LOCAL_MODEL_PROVIDER } from '@/lib/local-agent/local-model-wire'
 
 /**
  * The model nearly every AI surface runs on: DeepSeek V4 Flash, the cheapest
@@ -408,6 +409,9 @@ export function usageProviderLabel(modelId: string): string {
   // `chatgpt-plan/<model>` (or `openai/<model>` as eve names a plan search
   // step): the person's own ChatGPT plan; logUsage bills nothing.
   if (planModelOfStep(modelId)) return CHATGPT_PLAN_PROVIDER
+  // `local-model/<…>`: the model on the person's computer (phase 4). Its rows
+  // are written by the local-model route alone, at no cost (logUsage).
+  if (typeof modelId === 'string' && modelId.startsWith(`${LOCAL_MODEL_PROVIDER}/`)) return LOCAL_MODEL_PROVIDER
   const provider = getModelProvider(modelId)
   return provider === 'anthropic' ? 'claude' : provider
 }

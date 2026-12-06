@@ -44,7 +44,7 @@
  * of the home thread's teammate reports, suggestions, log, recent exchange,
  * environment or away lines). It advertises only its allow-list
  * (serverTurnMayCall's check_in branch), which the tool route enforces. It
- * runs on the main chat's model, like every server turn.
+ * runs on the model of the job 'main_scheduled', like every server turn.
  *
  * ── Teammate chats (bots v2) ────────────────────────────────────────────────
  * A token carrying `teammateId` is a conversation with ONE AI teammate
@@ -61,12 +61,19 @@
  * only the persona's closing conversation note says it is in the main chat.
  *
  * ── The model (src/lib/ai/model-route.ts) ───────────────────────────────────
- * The thread runs MAIN_MODEL (Haiku 5.5), or the model the person picked for
- * their main agent (src/lib/ai/agent-model.ts, read from their account each
- * turn, premium picks on paid plans only), on every turn but a device ask
+ * Each turn is an AI job (src/lib/ai/jobs/catalog.ts, chatTurnJob below),
+ * resolved through the one resolver (src/lib/ai/jobs/resolve.ts) with the
+ * turn's usage row. The person's own messages ('main_messages': in the app,
+ * from Slack, by text, in team chat) run the model they picked for their main
+ * agent (src/lib/ai/agent-model.ts, read each turn, premium picks on paid
+ * plans only), else MAIN_MODEL (Haiku 5.5). The turns the server takes on its
+ * own in the home thread ('main_scheduled': check-ins, the digest, helper and
+ * Dreamer reports, relays) run MAIN_MODEL unless the person set a model for
+ * that job: the main agent's pick no longer covers them. A device ask
  * (Flash), a teammate's chat and a phone call's turn (MAIN_MODEL: the pick is
- * the person's own agent's, and a call can't wait on a slow one) and a turn
- * on the person's own ChatGPT plan (their plan's model): chatThreadModel. Each turn's tier still comes from
+ * the person's own agent's, and a call can't wait on a slow one) read no
+ * setting, and a turn on the person's own ChatGPT plan runs their plan's
+ * model: chatThreadModel. Each turn's tier still comes from
  * routeChatTurn over the message's signals (the ctx's `route`), pure and
  * synchronous, and labels its usage row (Fast or Think; a device ask's tier
  * is its Flash level). Where the rules can't tell, Jev's model.tier answers
@@ -78,9 +85,13 @@
  * session runs it. The old "start a strong helper" turn-context hint is gone:
  * the thread is the strongest model, and it chooses.
  */
+import type { SupabaseClient } from '@supabase/supabase-js'
 import { getServiceClient } from '@/lib/admin'
-import { agentModelForTurn, agentModelName, isPremiumAgentModel } from '@/lib/ai/agent-model'
+import { agentModelName, isPremiumAgentModel, parseAgentModel } from '@/lib/ai/agent-model'
 import { readSavedAgentModel } from '@/lib/ai/agent-model-store'
+import { chatTurnJobOf, isJobKey, type JobEngine, type JobKey } from '@/lib/ai/jobs/catalog'
+import { accountPickSetting, resolveJobFromSetting } from '@/lib/ai/jobs/resolve'
+import { planContextFromUsage, readJobSettings, type JobSetting } from '@/lib/ai/jobs/store'
 import {
   gatewayModelSlug,
   helperModelSpecs,
@@ -94,7 +105,6 @@ import {
 import {
   JEV_TIER_MODE,
   STRONG_DAILY_CAP,
-  autoEscalationEnabled,
   chatThreadModel,
   chatThreadPolicy,
   chatThreadReasoning,
@@ -438,6 +448,25 @@ export interface ChatSpec {
    */
   modelRoute?: ModelRoute
   /**
+   * The AI job this turn is (docs/plans/models-and-jobs.md, chatTurnJob):
+   * 'main_messages' (the person's own message, in the app or from a channel),
+   * 'main_scheduled' (a turn the server takes on its own in the home thread),
+   * 'quick_asks' (a device ask) or 'phone_calls'. For the usage ledger.
+   * Optional on both sides of a deploy: an older agent ignores it.
+   */
+  jobKey?: JobKey
+  /** The engine the turn runs on: 'ours', or 'chatgpt_plan' on the person's own plan. For the usage ledger. */
+  jobEngine?: JobEngine
+  /**
+   * 'skip': this turn's FIRST model call goes out with no prompt-cache write
+   * (firstStepCacheRule says when). The chat-agent's model resolver drops the
+   * Gateway's `caching: 'auto'` from that one call (agents/chat-agent/lib/
+   * browser-dispatch-model.ts uncachedStepSelection); later calls of the same
+   * turn cache as before. Absent: every call caches, as every turn did
+   * before. Optional on both sides of a deploy: an older agent ignores it.
+   */
+  firstStepCache?: 'skip'
+  /**
    * Each helper roster model's call, by key (HELPER_MODELS in
    * src/lib/ai/models.ts): the Gateway slug, its policy and its identity
    * line. A quick helper's session (agents/chat-agent/subagents/helper*,
@@ -768,15 +797,26 @@ export async function rebuildChatSpec(
   // The device ask too: its turn is a chat turn like any other, its token
   // carries the plan claim (device-ask-eve.ts) and its route bills the plan.
   const usageLoad = checkUsageLimits(claims.userId, undefined, { chatgptPlan: true, workspaceId: claims.workspaceId })
-  // The model the person picked for their main agent (agent-model.ts), read
-  // from their account beside the usage check: every turn of their own main
-  // agent, whatever the surface. Not a teammate's chat (the teammate's, not
-  // the person's agent), and not where someone waits on a quick answer: a
-  // device ask (its model is fixed) or a phone call's turn (its first read has
-  // CALL_TURN_SPEAK_BUDGET_MS, which a strong or thinking pick can spend
-  // alone), which run Auto. Nor the Mac body (`callerModel`: its own model).
-  const pickApplies = !isDevice && !claims.teammateId && claims.surface !== 'call' && !opts.callerModel
-  const savedAgentModelLoad = pickApplies ? readSavedAgentModel(supabase, claims.userId) : Promise.resolve(null)
+  // The turn's AI job (src/lib/ai/jobs/catalog.ts) and the person's setting
+  // for it, read beside the usage check (chatTurnJob). The person's own
+  // messages ('main_messages') follow their pick for their main agent
+  // (agent-model-store.ts: its job row, else the account's copy before
+  // migration 729); the turns the server takes on its own in the home thread
+  // ('main_scheduled': check-ins, the digest, reports, relays) follow only a
+  // setting made for them, else Auto (MAIN_MODEL). A teammate's chat, a
+  // device ask, a phone call's turn and the Mac body read no setting: they
+  // run as before (Auto, or their fixed model).
+  const turnJob = chatTurnJob(claims, { callerModel: opts.callerModel === true })
+  const jobSettingLoad = loadChatTurnSetting(supabase, claims.userId, turnJob)
+  // A scheduled turn in the home thread also reads the person's own pick, only
+  // to know whether their next message runs the same model as this turn (and
+  // so could read the prompt cache this turn writes: firstStepCacheRule). It
+  // never changes this turn's model. A failed read is "unknown": caching stays.
+  const messagesSettingLoad: Promise<JobSetting | null> | null =
+    turnJob.jobKey === 'main_scheduled' && turnJob.settable && !checkIn
+      ? loadChatTurnSetting(supabase, claims.userId, { jobKey: 'main_messages', settable: true })
+      : null
+  messagesSettingLoad?.catch(() => {})
   // Enforce mode only (JEV_TIER_MODE): Jev runs beside the loads, under its
   // own deadline, so it adds at most a short grace after them. Never for a
   // turn on the person's ChatGPT plan: Jev is an NI-paid call.
@@ -874,15 +914,38 @@ export async function rebuildChatSpec(
   // slug for the same model (the agent's turn-scope guard and the logs); no
   // Gateway attribution, since no Gateway call is made.
   const chatgptPlan: ChatGptPlanSpec | null = isChatGptPlanUsage(usageRow) ? chatGptPlanSpec(route.tier) : null
-  // The person's pick, where it applies: never on their ChatGPT plan (the
-  // plan's model runs), and a premium pick only on a paid plan with the
-  // Strong kill switch off (AUTO_MODEL_ESCALATION): Auto otherwise.
-  const savedAgentModel = await savedAgentModelLoad
-  const premiumAllowed = usageRow?.is_paid_plan === true && autoEscalationEnabled()
-  const chosen = chatgptPlan ? null : agentModelForTurn(savedAgentModel, premiumAllowed)
+  // The job's model, through the one resolver (src/lib/ai/jobs/resolve.ts)
+  // with the usage row already in hand (no second plan read): never on their
+  // ChatGPT plan (the plan's model runs), and a premium pick only on a paid
+  // plan with the Strong kill switch off (AUTO_MODEL_ESCALATION): Auto
+  // otherwise. A setting equal to Auto's model is Auto.
+  // A turn of no job (a teammate's chat) runs the main agent's Auto, with no setting.
+  const resolvedJob = resolveJobFromSetting(turnJob.jobKey ?? 'main_messages', await jobSettingLoad, planContextFromUsage(usageRow))
+  const chosen = chatgptPlan || resolvedJob.source !== 'setting' ? null : parseAgentModel(resolvedJob.model)
+  const jobEngine: JobEngine = chatgptPlan ? 'chatgpt_plan' : 'ours'
   const threadOpts = { device: isDevice, chosen }
   const modelId = chatThreadModel(route.tier, threadOpts)
   const model = chatgptPlan ? `openai/${chatgptPlan.model}` : gatewayModelSlug(modelId)
+  // The person's next message's model, for a scheduled turn's cache rule: the
+  // same resolution their own turn makes (its setting, the same plan gate;
+  // the thread's model doesn't depend on the tier). null: unknown.
+  let messagesModel: string | null = null
+  if (messagesSettingLoad && !chatgptPlan) {
+    try {
+      const messagesJob = resolveJobFromSetting('main_messages', await messagesSettingLoad, planContextFromUsage(usageRow))
+      const picked = messagesJob.source === 'setting' ? parseAgentModel(messagesJob.model) : null
+      messagesModel = gatewayModelSlug(chatThreadModel(route.tier, { device: false, chosen: picked }))
+    } catch {
+      messagesModel = null
+    }
+  }
+  const firstStepCache = firstStepCacheRule({
+    jobKey: turnJob.jobKey,
+    checkIn,
+    planTurn: chatgptPlan !== null,
+    turnModel: model,
+    messagesModel,
+  })
   const modelPolicy: ChatModelPolicy = chatgptPlan
     ? { contextWindowTokens: PLAN_CONTEXT_WINDOW_TOKENS, reasoning: chatgptPlan.reasoning }
     : chatThreadPolicy(route.tier, threadOpts)
@@ -1182,6 +1245,9 @@ export async function rebuildChatSpec(
       gatewayTelemetry,
       modelPolicy,
       modelRoute,
+      ...(turnJob.jobKey ? { jobKey: turnJob.jobKey } : {}),
+      jobEngine,
+      ...(firstStepCache ? { firstStepCache } : {}),
       ...helperModelsField,
       ...chatgptPlanField,
       ...turnContextField,
@@ -1198,12 +1264,117 @@ export async function rebuildChatSpec(
     gatewayTelemetry,
     modelPolicy,
     modelRoute,
+    ...(turnJob.jobKey ? { jobKey: turnJob.jobKey } : {}),
+    jobEngine,
+    ...(firstStepCache ? { firstStepCache } : {}),
     ...helperModelsField,
     ...chatgptPlanField,
     ...turnContextField,
     ...cardsField,
   }
 }
+
+/**
+ * Whether a turn's first model call skips the prompt-cache write. Pure.
+ *
+ * The cost it removes: a scheduled turn (the job 'main_scheduled': a report,
+ * the digest, an event, a Dreamer report, a relay, a check-in) comes hours
+ * after the thread's last call, so Anthropic's 5-minute cache has expired and
+ * its first call sends the whole home thread cold. The Gateway's automatic
+ * caching (`caching: 'auto'`, which eve sets on every Gateway call) marks the
+ * last message, so that call also WRITES the whole thread to the cache at
+ * 1.25x the input price. Its only possible readers within the cache's life:
+ *   1. a later call of the same turn (after a tool call). A turn that ends on
+ *      its first call (a reply, or `no_reply`) has none;
+ *   2. the person's own next message within 5 minutes, and only on the SAME
+ *      model (a cache is per model) and the same prompt prefix.
+ * So the write is skipped when (2) is impossible: a check-in (a fresh session
+ * with its own short prompt, which no message of the person's shares), or a
+ * turn whose model differs from the one the person's messages run (phase 1
+ * runs scheduled turns on Auto, the person's messages on their pick). Where
+ * the person's next message could read it, caching stays exactly as before.
+ * For (1), only the FIRST call skips: from the second call on the turn caches
+ * as before, so a multi-step turn pays one full write, from its second call.
+ * Never for the person's own messages, a device ask, a phone call, a turn on
+ * their ChatGPT plan (no Gateway call), or when their model is unknown.
+ *
+ * Break-even (not yet measured): in units of the thread's input price, a
+ * single-call turn saves the write's premium (1.25 → 1, 0.25 saved); a
+ * multi-step turn loses the second call's cache read (write 1.25 + read 0.1
+ * = 1.35 becomes 1 + write 1.25 = 2.25, 0.9 lost). It pays only if about 78%
+ * or more of the affected scheduled turns are a single call (0.25p = 0.9(1 − p),
+ * p = 0.9 / 1.15 ≈ 0.78). Measure that mix from the usage rows
+ * (main_scheduled turns, calls per turn) after roll-out before keeping it.
+ */
+export function firstStepCacheRule(input: {
+  jobKey: JobKey | null
+  checkIn: boolean
+  planTurn: boolean
+  /** This turn's Gateway slug. */
+  turnModel: string
+  /** The Gateway slug the person's own next message runs, or null when unknown. */
+  messagesModel: string | null
+}): 'skip' | null {
+  if (input.jobKey !== 'main_scheduled' || input.planTurn) return null
+  if (input.checkIn) return 'skip'
+  if (input.messagesModel === null || input.messagesModel === input.turnModel) return null
+  return 'skip'
+}
+
+/**
+ * A chat turn's AI job, and whether the person's setting for it applies.
+ * Pure. The job is the token's `jobKey` claim, which mintChatRunToken stamps
+ * from the same routing facts by the one rule (src/lib/ai/jobs/keys.ts
+ * chatTurnJobOf); a token minted before the claim gets the job from that
+ * rule here. So the job whose setting chooses the model is the job the usage
+ * row names (chat-usage-meter.ts chatTurnJobFromClaims reads the same claim).
+ * A setting does not apply where the turn kept its own model before the
+ * catalog, and still does: a device ask (its fixed quick model), a phone
+ * call's turn (someone is on the line: a strong or thinking pick can spend
+ * the call's speaking budget alone), a teammate's chat (the teammate's, not
+ * the person's agent) and the Mac body (`callerModel`: it runs a model of its
+ * own). Those run as before and read nothing.
+ */
+export function chatTurnJob(
+  claims: Pick<ChatRunTokenClaims, 'surface' | 'server' | 'relay' | 'teammateId' | 'homeTurnReason' | 'guestId' | 'jobKey'>,
+  opts: { callerModel?: boolean } = {},
+): { jobKey: JobKey | null; settable: boolean } {
+  if (claims.surface === 'device_ask') return { jobKey: 'quick_asks', settable: false }
+  if (claims.surface === 'call') return { jobKey: 'phone_calls', settable: false }
+  // A teammate's chat is no job of the catalog (chatTurnJobOf), whatever an
+  // older token's claim says: it runs Auto and its usage names no job.
+  if (claims.teammateId) return { jobKey: null, settable: false }
+  const jobKey = isJobKey(claims.jobKey) ? claims.jobKey : chatTurnJobOf(claims)
+  return { jobKey, settable: jobKey !== null && !opts.callerModel }
+}
+
+/**
+ * The person's setting for a chat turn's job, or null (Auto). The main
+ * agent's pick ('main_messages') from the account, its one store
+ * (agent-model-store.ts), as every turn did before; any other job's row in
+ * one query. Never throws: a
+ * failed read is Auto, as a spec that can't be built would be.
+ */
+async function loadChatTurnSetting(
+  supabase: SupabaseClient,
+  userId: string,
+  turnJob: { jobKey: JobKey | null; settable: boolean },
+): Promise<JobSetting | null> {
+  if (!turnJob.settable || !turnJob.jobKey) return null
+  if (turnJob.jobKey === 'main_messages') {
+    const pick = await readSavedAgentModel(supabase, userId)
+    return pick ? accountPickSetting(pick) : null
+  }
+  try {
+    const jobKey = turnJob.jobKey
+    const rows = await readJobSettings(supabase, userId, [jobKey])
+    return rows.find((r) => r.jobKey === jobKey) ?? null
+  } catch (err) {
+    console.warn('[chat-spec] job setting read failed, running Auto:', err instanceof Error ? err.message : String(err))
+    return null
+  }
+}
+
 
 /** The turn-context key of a channel turn's line (TURN_CONTEXT_KEYS). */
 const CHANNEL_SECTION_KEY = 'channel'

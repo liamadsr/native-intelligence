@@ -17,13 +17,14 @@ export function deviceTopic(userId: string): string {
   return `device:${userId}`
 }
 
-export type DoorbellReason = 'start' | 'message' | 'stop'
+/** `model_call`: a server job's model call waits for the computer (local-model-calls.ts). */
+export type DoorbellReason = 'start' | 'message' | 'stop' | 'model_call'
 
 /** Ring the person's devices. Never throws. */
 export async function ringDoorbell(
   svc: SupabaseClient,
   userId: string,
-  payload: { reason: DoorbellReason; sessionId: string },
+  payload: { reason: DoorbellReason; sessionId: string } | { reason: 'model_call'; callId: string },
 ): Promise<void> {
   try {
     const channel = svc.channel(deviceTopic(userId), {

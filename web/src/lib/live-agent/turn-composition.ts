@@ -36,6 +36,8 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { ToolSet } from 'ai'
 import { surfaceModel } from '@/lib/ai/model-defaults'
+import { resolveJob } from '@/lib/ai/jobs/resolve'
+import { readJobSettings } from '@/lib/ai/jobs/store'
 import { namespacedToolName } from '@/lib/mcp-client/adapter'
 import {
   buildLiveLookupCatalog,
@@ -328,17 +330,36 @@ export function composeLiveAgentSystemPrompt({
 // ---------------------------------------------------------------------------
 
 /**
- * WHICH model: fixed, Flash (SURFACE_MODELS.live_agent; auto model selection).
- * A recipe's old `model` is ignored: nobody picks a model. A bare app model
- * id; callers address it as a Gateway slug (gatewayModelSlug). Async and
- * argument-taking as before, so callers are unchanged.
+ * WHICH model: the person's model for the 'meetings' AI job (their
+ * ai_job_setting row, docs/plans/models-and-jobs.md: the roster's fast
+ * models), checked against the catalog and gated by their plan, else Flash
+ * (SURFACE_MODELS.live_agent; auto model selection). A recipe's old `model`
+ * is ignored: nobody picks a model per recipe. A bare app model id; callers
+ * address it as a Gateway slug (gatewayModelSlug).
+ *
+ * `person` names whose setting to read, with a service client (the table is
+ * the service role's); without it, or with no row, a row that does not apply,
+ * or a failed read (logged), Flash. One settings query; the plan is read only
+ * when a row exists. The ChatGPT free tier never gets here: its caller runs
+ * the plan's model instead.
  */
 export async function resolveLiveAgentModel(
   _supabase: SupabaseClient,
   _workspaceId: string,
   _recipe: LiveAgentRecipe | null,
+  person?: { userId: string; service: SupabaseClient },
 ): Promise<string> {
-  return surfaceModel('live_agent')
+  const fixed = surfaceModel('live_agent')
+  if (!person) return fixed
+  try {
+    const settings = await readJobSettings(person.service, person.userId, ['meetings'])
+    if (settings.length === 0) return fixed
+    const resolved = await resolveJob('meetings', { userId: person.userId, supabase: person.service, settings })
+    return resolved.source === 'setting' && resolved.engine === 'ours' ? resolved.model : fixed
+  } catch (err) {
+    console.warn('[live-agent] meetings job setting read failed, running Auto:', err instanceof Error ? err.message : String(err))
+    return fixed
+  }
 }
 
 // ---------------------------------------------------------------------------

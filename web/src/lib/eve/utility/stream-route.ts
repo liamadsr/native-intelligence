@@ -112,6 +112,8 @@ export async function streamUtilityResponse(args: StreamUtilityResponseArgs): Pr
         durationMs: Date.now() - startTime,
         costUsd: usage.costUsd ?? undefined,
         metadata: Object.keys(metadata).length > 0 ? metadata : undefined,
+        // The usage ledger: the job of the kind that ran (src/lib/ai/jobs/usage.ts).
+        ledger: { hints: { utilityKind: args.kind } },
       })
     },
   })

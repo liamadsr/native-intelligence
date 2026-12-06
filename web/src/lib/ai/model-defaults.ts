@@ -1,5 +1,9 @@
 /**
- * The fixed model of every AI surface other than the main chat's turns.
+ * The fixed model of every AI surface other than the main chat's turns: what
+ * a job runs on when nobody chose (Auto). A person's AI job setting
+ * (docs/plans/models-and-jobs.md, src/lib/ai/jobs/resolve.ts) changes the
+ * model of their own jobs; each catalog job's default is one of these, and
+ * callers with no person behind them keep calling surfaceModel.
  *
  * Nobody picks a model any more (Liam, 2026-10-15): Settings → AI Models, the
  * composer's picker, the flow model pin and the live-agent recipe's model are

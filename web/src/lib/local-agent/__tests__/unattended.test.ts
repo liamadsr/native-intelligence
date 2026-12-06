@@ -198,10 +198,40 @@ describe('startUnattendedLocalAgent', () => {
     expect(wait).toBeGreaterThan(UNATTENDED_QUEUED_TTL_MS - 60_000)
   })
 
+  it('a computer with no name is “Your computer” in what the person reads, never “The Mac”', async () => {
+    const d = db()
+    d.tables.user_device[0].last_seen_at = new Date(Date.now() - 60 * 60_000).toISOString()
+    d.tables.user_device[0].name = ''
+    const out = (await startUnattendedLocalAgent(d as never, input, deps)) as { reason?: string }
+    expect(out.reason).toMatch(/^Your computer is offline/)
+    expect(out.reason).not.toContain('Mac')
+  })
+
   it('never on a Mac that is offline now: skipped, nothing queued for whenever it wakes (S4)', async () => {
     const d = db()
     d.tables.user_device[0].last_seen_at = new Date(Date.now() - 60 * 60_000).toISOString()
     expect(await startUnattendedLocalAgent(d as never, input, deps)).toMatchObject({ status: 'skipped', code: 'MAC_OFFLINE', reason: expect.stringContaining('offline') })
+    expect(d.tables.local_agent_session ?? []).toHaveLength(0)
+  })
+
+  it('a saved rule to wait: the loop’s job queues for the rule’s wait and is listed as waiting (phase 3)', async () => {
+    const d = db()
+    d.tables.user_device[0].last_seen_at = new Date(Date.now() - 60 * 60_000).toISOString()
+    const send = vi.fn(async () => undefined)
+    const computerRule = { savedRule: async () => ({ ifUnavailable: 'wait' as const, waitMinutes: 60, waitThen: 'skip' as const }), send }
+    expect(await startUnattendedLocalAgent(d as never, input, { ...deps, computerRule })).toMatchObject({ status: 'started', created: true, deviceOnline: false })
+    const life = Date.parse(d.tables.local_agent_session[0].expires_at as string) - Date.now()
+    expect(life).toBeGreaterThan(60 * 60_000)
+    expect(life).toBeLessThanOrEqual(65 * 60_000)
+    expect(d.tables.ai_job_wait).toEqual([expect.objectContaining({ status: 'waiting', job_key: 'computer_coding', then_action: 'skip', subject_id: d.tables.local_agent_session[0].id })])
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({ name: 'ai-job/wait.started' }))
+  })
+
+  it('a saved rule to fall back: still skipped (the cloud needs the person’s yes), saying it can run there', async () => {
+    const d = db()
+    d.tables.user_device[0].last_seen_at = new Date(Date.now() - 60 * 60_000).toISOString()
+    const computerRule = { savedRule: async () => ({ ifUnavailable: 'fallback' as const, waitMinutes: null, waitThen: null }) }
+    expect(await startUnattendedLocalAgent(d as never, input, { ...deps, computerRule })).toMatchObject({ status: 'skipped', code: 'MAC_OFFLINE', reason: expect.stringContaining('in the cloud instead') })
     expect(d.tables.local_agent_session ?? []).toHaveLength(0)
   })
 

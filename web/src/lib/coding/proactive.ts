@@ -52,6 +52,7 @@ import { roleBreakerState } from '@/lib/work/role-breaker'
 import { planWorkItem } from '@/lib/work/start-work-item'
 import type { AttemptCandidate, AttemptOutcome, AutoAttemptContext, AutoAttemptDecision } from '@/lib/work/auto-attempt'
 import { runCodingPrecheck, type PrecheckResult } from './precheck'
+import { writeWithJobKey } from '@/lib/agent-run/job-key-column'
 
 /** Proactive coding runs per workspace per UTC day (decision 12's daily cap). CI fix runs don't count. */
 export const MAX_PROACTIVE_CODING_RUNS_PER_DAY = 2
@@ -285,19 +286,24 @@ async function attempt(
 
   // The environment it starts in (migration 420): the project's, else the workspace default.
   const environmentId = await runEnvironmentIdFor(supabase, { projectId: project.id, workspaceId, userId: ctx.userId })
-  const { error: runErr } = await supabase
-    .from('agent_run')
-    .update({
-      action_id: actionId,
-      ai_team_member_id: developer.id,
-      repo_full_name: project.repo,
-      environment_id: environmentId,
-      precheck: pre.record,
-      acceptance_criteria: pre.criteria,
-      resources: [{ type: 'capture', id: grounded.captureId, label: (ctx.captureTitle && ctx.captureTitle.trim()) || 'Source capture' }],
-    })
-    .eq('id', agentRunId)
-    .eq('workspace_id', workspaceId)
+  // A cloud coding run: its job rides this update (the claim's RPC inserted
+  // the row), dropped on a database without migration 730's column.
+  const { error: runErr } = await writeWithJobKey('cloud_coding', (jobKey) =>
+    supabase
+      .from('agent_run')
+      .update({
+        action_id: actionId,
+        ai_team_member_id: developer.id,
+        repo_full_name: project.repo,
+        environment_id: environmentId,
+        precheck: pre.record,
+        acceptance_criteria: pre.criteria,
+        resources: [{ type: 'capture', id: grounded.captureId, label: (ctx.captureTitle && ctx.captureTitle.trim()) || 'Source capture' }],
+        ...jobKey,
+      })
+      .eq('id', agentRunId)
+      .eq('workspace_id', workspaceId),
+  )
   if (runErr) {
     await supabase.from('agent_run').delete().eq('id', agentRunId).eq('workspace_id', workspaceId)
     await supabase.from('actions').delete().eq('id', actionId).eq('workspace_id', workspaceId)

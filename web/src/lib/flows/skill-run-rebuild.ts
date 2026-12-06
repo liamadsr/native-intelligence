@@ -28,7 +28,8 @@ import { registryToolInputSchemas, type ToolInputJsonSchema } from '@/lib/ai/too
 import { gatewayTelemetryValues, type GatewayTelemetryValues } from '@/lib/ai/gateway-telemetry'
 import { ALLOWED_MODELS, STRONG_MODEL, chatModelPolicy, gatewayModelSlug, type ChatModelId, type ChatModelPolicy } from '@/lib/ai/models'
 import { tierLevel, type ModelTier } from '@/lib/ai/model-route'
-import { buildSkillSystemPrompt, computeSkillCeiling, skillRunWordsSection } from './run-skill'
+import { buildSkillSystemPrompt, computeSkillCeiling, skillJobSetting, skillRunWordsSection } from './run-skill'
+import type { JobEngine, JobKey } from '@/lib/ai/jobs/catalog'
 import { resolveSkillRunChatCeiling, skillRunChatBotName, skillRunChatInstructions } from './skill-run-chat-ceiling'
 import type { RunTokenClaims } from './skill-run-token'
 import { areasForSkillRun, backgroundExpertiseSection } from '@/lib/packs/background'
@@ -122,6 +123,10 @@ export interface RebuiltEveSpec {
    * guard selection). No web: web search is Gateway-billed.
    */
   chatgptPlan?: ChatGptPlanSpec
+  /** The AI job a skill run counts as ('skills'), for the usage ledger. */
+  jobKey?: JobKey
+  /** The engine it runs on: 'ours', or 'chatgpt_plan' on the person's own plan. For the usage ledger. */
+  jobEngine?: JobEngine
   chatTurn?: {
     instructions: string
     /**
@@ -273,8 +278,14 @@ export async function rebuildEveSpec(claims: RunTokenClaims): Promise<RebuiltEve
   // The tier: the token's model says Strong (granted at assembly, run-skill.ts
   // skillRunTier); otherwise the skill's own model_tier, Think by default. The
   // model itself stays the token's, so billing names what ran.
+  // The person's skills row (docs/plans/models-and-jobs.md) named the model at
+  // assembly; its level is read again here (the token carries the model
+  // only): the row's own level while it still names the token's model, else
+  // the tier's. The plan gate already ran at assembly.
   const tier: ModelTier = claims.model === STRONG_MODEL ? 'strong' : agentConfig?.model_tier === 'fast' ? 'fast' : 'think'
-  const modelPolicy = ALLOWED_MODELS.has(claims.model) ? chatModelPolicy(claims.model as ChatModelId, tierLevel(tier)) : undefined
+  const jobSetting = planModel ? null : await skillJobSetting(supabase, claims.runAsUserId, { premiumAllowed: true, chatgptPlan: false })
+  const level = jobSetting && jobSetting.model === claims.model && jobSetting.effort ? jobSetting.effort : tierLevel(tier)
+  const modelPolicy = ALLOWED_MODELS.has(claims.model) ? chatModelPolicy(claims.model as ChatModelId, level) : undefined
 
   // On the person's own ChatGPT plan: the plan model, thinking by the same
   // tier, with no Gateway attribution or host routing (no Gateway call is made).
@@ -288,6 +299,8 @@ export async function rebuildEveSpec(claims: RunTokenClaims): Promise<RebuiltEve
       ceilingTools,
       webAccess,
       chatgptPlan: { ...backgroundPlanSpec(tier), model: planModel, helperModel: planModel },
+      jobKey: 'skills',
+      jobEngine: 'chatgpt_plan',
       ...(chatTurn ? { chatTurn } : {}),
     }
   }
@@ -305,6 +318,8 @@ export async function rebuildEveSpec(claims: RunTokenClaims): Promise<RebuiltEve
     gatewayTelemetry,
     webAccess,
     ...(modelPolicy ? { modelPolicy } : {}),
+    jobKey: 'skills',
+    jobEngine: 'ours',
     ...(chatTurn ? { chatTurn } : {}),
   }
 }

@@ -966,6 +966,37 @@ fn handle_native_menu_event(app: &AppHandle, id: &str) {
                 }
             });
         }
+        // A coding agent's background yes (phase 5): turning it on puts up
+        // the same native confirm Settings does; off needs none.
+        _ if id
+            .strip_prefix(LOCAL_AGENT_WORKER)
+            .is_some_and(|rest| rest.starts_with(crate::local_agent::workers::BACKGROUND_MENU)) =>
+        {
+            let worker = id[LOCAL_AGENT_WORKER.len() + crate::local_agent::workers::BACKGROUND_MENU.len()..].to_string();
+            if !crate::local_agent::workers::is_worker_id(&worker) {
+                return;
+            }
+            let on = LOCAL_AGENTS
+                .lock()
+                .unwrap()
+                .as_ref()
+                .is_some_and(|v| v.l4.background_on(&worker));
+            let app = app.clone();
+            tauri::async_runtime::spawn(async move {
+                let Some(svc) = app.try_state::<LocalAgentService>() else { return };
+                let put_back = match svc.background_request(worker, !on).await {
+                    Ok(answer) => answer != crate::local_agent::workers::CONFIRMED,
+                    Err(e) => {
+                        tlog(&format!("background jobs on a coding agent: {e}"));
+                        true
+                    }
+                };
+                if put_back {
+                    // The check item flipped itself; put it back.
+                    std::thread::spawn(move || rebuild_tray_menu(&app));
+                }
+            });
+        }
         _ if id.starts_with(LOCAL_AGENT_WORKER) => {
             let worker = id[LOCAL_AGENT_WORKER.len()..].to_string();
             if !crate::local_agent::workers::is_worker_id(&worker) {

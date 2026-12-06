@@ -250,7 +250,9 @@ describe('logUsage', () => {
     expect(hoisted.serviceRpc).toHaveBeenCalledWith('log_ai_usage', expect.objectContaining({
       p_provider: 'chatgpt-plan',
       p_cost_usd: 0,
-      p_metadata: { kind: 'generate_title', billed_to: 'chatgpt_plan' },
+      // The usage ledger's keys ride along (src/lib/ai/jobs/usage.ts).
+      // A chat row names no job by its feature alone (usage.ts AMBIGUOUS_FEATURES).
+      p_metadata: { kind: 'generate_title', engine: 'chatgpt_plan', place: 'server', payer: 'chatgpt_plan', billed_to: 'chatgpt_plan' },
     }))
   })
 

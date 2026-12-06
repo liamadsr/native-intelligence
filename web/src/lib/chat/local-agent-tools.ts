@@ -63,6 +63,7 @@ import {
   type SessionRow,
 } from '@/lib/local-agent/store'
 import { cloudFallbackFor, type CloudFallback } from '@/lib/local-agent/cloud-fallback'
+import { applyPersonOffline, decideForComputer, queuedTtlFor, waitingWords, type ComputerRuleDeps } from '@/lib/local-agent/computer-rule'
 import { startInEnvironment } from '@/lib/environments/start'
 import { EVENT_RETENTION_DAYS } from '@/lib/local-agent/retention'
 import { readTranscript, type TranscriptItem } from '@/lib/local-agent/transcript'
@@ -268,6 +269,8 @@ export interface StartLocalAgentDeps {
   paused?: (svc: Svc, workspaceId: string) => Promise<boolean>
   /** The offline fallback's lookup (cloud-fallback.ts); injectable for tests. */
   cloudFallback?: typeof cloudFallbackFor
+  /** The person's rule for an unavailable computer (computer-rule.ts); injectable for tests. */
+  computerRule?: ComputerRuleDeps
 }
 
 /**
@@ -291,6 +294,10 @@ export async function startLocalAgent(
   if (await (deps.paused ?? helperStartPaused)(svc, claims.workspaceId)) {
     return refused(AGENT_PAUSED_CODE, `${AGENT_PAUSED_REASON}. Nothing was started; tell the person.`)
   }
+  // What happens if the computer is offline (models-and-jobs.md §4): the
+  // person's rule for coding on a computer, else today's 6-hour wait.
+  const offline = await decideForComputer(svc, { userId: claims.userId, origin: 'person', reason: 'offline' }, deps.computerRule)
+  const queuedTtlMs = queuedTtlFor(offline)
   let result: Awaited<ReturnType<typeof createSession>>
   try {
     // A Mac job in the folder's own Mac environment (startInEnvironment's mac
@@ -311,6 +318,7 @@ export async function startLocalAgent(
       // agent (code-start.ts). Named, so a job of theirs in that folder is
       // never joined (FOLDER_BUSY, other_worker).
       explicitWorker: null,
+      ...(queuedTtlMs ? { queuedTtlMs } : {}),
     })
     if (started.kind !== 'mac') throw new Error('expected a Mac job')
     const { kind: _kind, ...session } = started
@@ -318,9 +326,15 @@ export async function startLocalAgent(
   } catch (err) {
     return refusalOf(err, "That folder isn't granted on any of the person's Macs any more (or was never theirs). Nothing was started; read local_agents for the folders they have.")
   }
-  const { session, created, deviceOnline, joined } = result
+  const { created, deviceOnline, joined } = result
+  let session = result.session
   const device = session.deviceName || 'their Mac'
   const teammate = macTeammateName(session.deviceName)
+  // A new start on an offline computer: wait (listed, woken by its return), or end now as the rule says.
+  const outcome = created && !deviceOnline
+    ? await applyPersonOffline(svc, { userId: claims.userId, workspaceId: claims.workspaceId, session, request: input.request, decision: offline }, deps.computerRule)
+    : null
+  if (outcome && outcome.kind !== 'waiting' && outcome.session) session = outcome.session
   // Offline: a folder linked to a project's repo here can be worked in the cloud instead (§3's rule).
   const fallback = !deviceOnline && (created || joined) ? await (deps.cloudFallback ?? cloudFallbackFor)(svc, { userId: claims.userId, workspaceId: claims.workspaceId, folderId: session.folderId }) : null
   return {
@@ -350,7 +364,11 @@ export async function startLocalAgent(
         (deviceOnline ? '' : ` ${device} is offline right now; it picks this up when the Mac is back.${fallback ? fallbackNote(fallback) : ''}`)
       : deviceOnline
         ? `Handed to ${teammate}: it starts as soon as the Mac picks it up and reports back in this chat. Tell the person it's working; don't claim anything is done.`
-        : `${device} is offline: the request waits up to 6 hours for it to come online, then expires. Tell the person.${fallback ? fallbackNote(fallback) : ''}`,
+        : outcome?.kind === 'skipped'
+          ? `${device} is offline, and the person's rule for coding on a computer is to skip the run then: nothing was queued. Tell the person.`
+          : outcome?.kind === 'fallback_offered'
+            ? `${device} is offline, and the person's rule for coding on a computer is not to wait for it: nothing was queued.${fallback ? fallbackNote(fallback) : ' Nothing else can run it (its folder is not linked to a project with a cloud environment): tell the person.'}`
+            : `${device} is offline: the request ${waitingWords(outcome?.kind === 'waiting' ? outcome : { waitMinutes: 360, then: 'skip' })}. Tell the person.${fallback ? fallbackNote(fallback) : ''}`,
   }
 }
 

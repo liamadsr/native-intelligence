@@ -78,6 +78,10 @@ const h = vi.hoisted(() => {
     loadTeammateMemory: vi.fn(async (_sb: unknown, _args: Record<string, unknown>): Promise<unknown> => undefined),
     // Extra per-table rows for executeDb's non-agent_run reads.
     tableRows: {} as Record<string, Record<string, unknown> | null>,
+    // Phase 4: where the run thinks (work-run-local-route.ts, tested on its own).
+    routeWorkRunLocal: vi.fn(async (_sb: unknown, _ref: unknown, _opts: unknown): Promise<unknown> => ({ kind: 'go', where: 'unchanged' })),
+    // Phase 5: the person's own coding agent (own-agent-run.ts, tested on its own).
+    routeWorkRunOwnAgent: vi.fn(async (_sb: unknown, _ref: unknown, _opts: unknown): Promise<unknown> => ({ kind: 'unchanged' })),
   }
 })
 
@@ -101,6 +105,8 @@ vi.mock('@/lib/agent-run/run-work-eve', () => ({
 vi.mock('@/lib/work/agent-run-mirror', () => ({ mirrorAgentRunStatus: h.mirrorAgentRunStatus }))
 vi.mock('@/lib/work/provenance', () => ({ loadBriefSource: h.loadBriefSource }))
 vi.mock('@/lib/work/agent-memory', () => ({ loadTeammateMemory: h.loadTeammateMemory }))
+vi.mock('@/lib/agent-run/work-run-local-route', () => ({ routeWorkRunLocal: h.routeWorkRunLocal }))
+vi.mock('@/lib/agent-run/own-agent-run', () => ({ routeWorkRunOwnAgent: h.routeWorkRunOwnAgent }))
 
 const { WORK_WATCH_STEP_BUDGET_MS, MAX_WORK_WATCH_STEPS } = await import('@/lib/inngest/work-run-functions')
 
@@ -176,6 +182,7 @@ describe('workRunExecute — one session per run, watched across requests', () =
     h.fromImpl.mockReset()
     h.startWorkEveSession.mockResolvedValue({ sessionId: 'sess-eve', stamped: true, reused: false, fromIndex: 0 })
     h.watchWorkEveSession.mockResolvedValue({ settled: null, sessionId: 'sess-eve' })
+    h.routeWorkRunOwnAgent.mockResolvedValue({ kind: 'unchanged' })
   })
 
   it('creates the session in its own step with the brief, then watches it by id with a per-request budget', async () => {
@@ -184,7 +191,8 @@ describe('workRunExecute — one session per run, watched across requests', () =
 
     const res = await executeHandler()({ event: EVENT, step })
 
-    expect(stepIds(step)).toEqual(['load-work-context', 'create-eve-session', 'watch-eve-session-0'])
+    expect(stepIds(step)).toEqual(['load-work-context', 'route-own-agent', 'route-local-model', 'create-eve-session', 'watch-eve-session-0'])
+    expect(h.routeWorkRunLocal).toHaveBeenCalledWith(expect.anything(), { agentRunId: expect.any(String), workspaceId: expect.any(String) }, { afterWait: false })
     const startArg = h.startWorkEveSession.mock.calls[0][0] as { brief: WorkRunBrief; userId: string }
     expect(startArg.userId).toBe('user-1')
     expect(startArg.brief.task).toBe('Draft a follow-up email to Randy about GA access.')
@@ -194,6 +202,58 @@ describe('workRunExecute — one session per run, watched across requests', () =
     // The watch budget must fit inside /api/inngest's maxDuration (300s).
     expect(WORK_WATCH_STEP_BUDGET_MS).toBeLessThan(300_000)
     expect(res).toMatchObject({ ok: true, settled: null, sessionId: 'sess-eve' })
+  })
+
+  it('phase 4: a run that waits for the person\'s computer starts no session and holds no slot', async () => {
+    executeDb()
+    h.routeWorkRunLocal.mockResolvedValueOnce({ kind: 'waiting', waitId: 'wait-1' })
+    const step = memoizingStep()
+    const res = await executeHandler()({ event: EVENT, step })
+    expect(stepIds(step)).toEqual(['load-work-context', 'route-own-agent', 'route-local-model'])
+    expect(h.startWorkEveSession).not.toHaveBeenCalled()
+    expect(h.watchWorkEveSession).not.toHaveBeenCalled()
+    expect(res).toEqual({ ok: true, waiting: true, waitId: 'wait-1' })
+  })
+
+  it('phase 4: a run its rule skips is settled by the route and starts nothing; a wait\'s own dispatch never waits again', async () => {
+    executeDb()
+    h.routeWorkRunLocal.mockResolvedValueOnce({ kind: 'skipped', reason: 'Studio Mac isn’t connected, so this run was skipped' })
+    const res = await executeHandler()({ event: EVENT, step: memoizingStep() })
+    expect(h.startWorkEveSession).not.toHaveBeenCalled()
+    expect(res).toEqual({ ok: false, reason: 'Studio Mac isn’t connected, so this run was skipped' })
+
+    executeDb()
+    await executeHandler()({ event: { data: { ...EVENT.data, after_wait: true } }, step: memoizingStep() })
+    expect(h.routeWorkRunLocal).toHaveBeenLastCalledWith(expect.anything(), expect.anything(), { afterWait: true })
+  })
+
+  it('phase 5: a run handed to the person\'s own coding agent starts no eve session (its session\'s end settles it)', async () => {
+    executeDb()
+    h.routeWorkRunOwnAgent.mockResolvedValueOnce({ kind: 'handed', sessionId: 'la-1' })
+    const step = memoizingStep()
+    const res = await executeHandler()({ event: EVENT, step })
+    expect(stepIds(step)).toEqual(['load-work-context', 'route-own-agent'])
+    expect(h.routeWorkRunOwnAgent).toHaveBeenCalledWith(expect.anything(), { agentRunId: 'run-1', workspaceId: 'ws-1' }, { afterWait: false })
+    expect(h.routeWorkRunLocal).not.toHaveBeenCalled()
+    expect(h.startWorkEveSession).not.toHaveBeenCalled()
+    expect(res).toEqual({ ok: true, handedToOwnAgent: true, sessionId: 'la-1' })
+  })
+
+  it('phase 5: its rule waits or skips like phase 4\'s; fallen back, it goes straight to our models (no computer model in between)', async () => {
+    executeDb()
+    h.routeWorkRunOwnAgent.mockResolvedValueOnce({ kind: 'waiting', waitId: 'wait-2' })
+    expect(await executeHandler()({ event: EVENT, step: memoizingStep() })).toEqual({ ok: true, waiting: true, waitId: 'wait-2' })
+    executeDb()
+    h.routeWorkRunOwnAgent.mockResolvedValueOnce({ kind: 'skipped', reason: 'Studio Mac isn’t connected, so this run was skipped' })
+    expect(await executeHandler()({ event: EVENT, step: memoizingStep() })).toEqual({ ok: false, reason: 'Studio Mac isn’t connected, so this run was skipped' })
+    expect(h.startWorkEveSession).not.toHaveBeenCalled()
+    executeDb()
+    h.routeWorkRunOwnAgent.mockResolvedValueOnce({ kind: 'ours' })
+    const step = memoizingStep()
+    await executeHandler()({ event: EVENT, step })
+    expect(stepIds(step)).toEqual(['load-work-context', 'route-own-agent', 'create-eve-session', 'watch-eve-session-0'])
+    expect(h.routeWorkRunLocal).not.toHaveBeenCalled()
+    expect(h.startWorkEveSession).toHaveBeenCalledTimes(1)
   })
 
   it('B PR 4: the brief names the teammate and carries where the work came from', async () => {

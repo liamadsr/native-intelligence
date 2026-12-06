@@ -163,6 +163,7 @@ pub mod commands;
 mod config;
 mod device;
 mod fence;
+pub(crate) mod model_calls;
 mod folder;
 mod git;
 mod pr_text;
@@ -177,6 +178,7 @@ mod supervisor;
 // End-to-end against POSIX sh stand-ins; the local agent is macOS-only so far.
 #[cfg(all(test, unix))]
 mod tests;
+pub(crate) mod servers;
 pub(crate) mod workers;
 mod workspace_tools;
 
@@ -499,6 +501,13 @@ impl Paths {
         self.home.join(".dial8").join("worktrees")
     }
 
+    /// Background jobs' scratch folders (models-and-jobs phase 5):
+    /// `<root>/background/<jobId>`, made empty for each launch and removed
+    /// when it ends.
+    fn background_root(&self) -> PathBuf {
+        self.root.join("background")
+    }
+
     /// The jobs' command logs ([`cmdlog`]).
     fn logs(&self) -> PathBuf {
         self.root.join("logs")
@@ -580,6 +589,13 @@ pub struct StartArgs {
     /// started with: a later start may name only those.
     pub model: Option<String>,
     pub effort: Option<String>,
+    /// A background job (models-and-jobs phase 5): `grantId` is the literal
+    /// `"background"`, `worker` is required and must have the person's
+    /// background yes on this computer (else [`workers::BACKGROUND_NOT_ALLOWED`];
+    /// never asked at run time), the mode is read, `baseBranch` is refused,
+    /// and the folder is an empty scratch folder Rust makes for the job. The
+    /// worker runs restricted (`LOCAL_AGENT_RESTRICTED=1`).
+    pub background: bool,
 }
 
 /// [`StartArgs`], checked.
@@ -600,15 +616,35 @@ struct Checked {
     /// The model and effort (721), their shape checked; the registry's lists are [`workers::check_start`]'s.
     model: Option<String>,
     effort: Option<String>,
+    /// A background job ([`StartArgs::background`]): no grant, mode read.
+    background: bool,
 }
 
 impl StartArgs {
     fn check(self) -> Result<Checked, String> {
         let job_id = self.job_id.as_deref().map(check_job_id).transpose()?;
-        let mode = match self.mode.as_deref() {
+        let mut mode = match self.mode.as_deref() {
             None => None,
             Some(m) => Some(GrantMode::parse(m).ok_or("mode must be \"read\" or \"edit\"")?),
         };
+        if self.background {
+            if self.grant_id != workers::BACKGROUND_GRANT {
+                return Err("a background job runs in no folder of yours: its grantId is \"background\"".into());
+            }
+            if self.worker.is_none() {
+                return Err(format!(
+                    "{} a background job runs on your own coding agent; none was named",
+                    workers::BACKGROUND_NOT_ALLOWED
+                ));
+            }
+            if mode == Some(GrantMode::Edit) {
+                return Err("a background job only reads: its mode is read".into());
+            }
+            if self.base_branch.is_some() {
+                return Err("a background job has no branch: baseBranch is refused".into());
+            }
+            mode = Some(GrantMode::Read);
+        }
         let token = self.model_token.as_deref().map(check_token).transpose()?;
         workers::check_model_choice_shape(self.model.as_deref(), self.effort.as_deref())?;
         if self.worker.is_none() && (self.model.is_some() || self.effort.is_some()) {
@@ -638,6 +674,7 @@ impl StartArgs {
             base_branch: self.base_branch,
             model: self.model,
             effort: self.effort,
+            background: self.background,
         })
     }
 }
@@ -716,12 +753,31 @@ pub struct StatusReport {
     /// older app sends no field, so the web shows its base-branch field only
     /// for a Mac that has it (and an older one keeps branching from HEAD).
     pub base_branch: bool,
+    /// Models-and-jobs phase 2: `local_models_list` and
+    /// `local_models_request_change` exist. True on macOS only
+    /// ([`LOCAL_AGENT_RUNS_HERE`]); the relay sends
+    /// the `localModels` capability with it, so Settings offers the change
+    /// only to a computer whose app has them.
+    pub local_models: bool,
+    /// Models-and-jobs phase 4: `local_models_call` exists (this app answers
+    /// a server job's model calls with the model picked here). True on
+    /// macOS only; the relay sends the `localModelCalls` capability with it, so the
+    /// Jobs tab offers this computer only when its app has it.
+    pub local_model_calls: bool,
     /// L4: the coding agents a start may name in `worker` right now, as
     /// Rust last looked ([`workers::WorkerOffer`]: `id`, `label`): in the
     /// bundle's registry, allowed on this Mac, the CLI on the login shell's
     /// PATH, and the relay chosen. Empty: none (a start naming one is
     /// refused with a sentence for the person). A start checks it all again.
     pub workers: Vec<workers::WorkerOffer>,
+    /// Models-and-jobs phase 5: `local_agent_start` takes `background` and
+    /// `local_agent_background_request` exists. True on macOS only.
+    pub background_jobs: bool,
+    /// Phase 5: the coding agents (registry ids) a background start may name
+    /// right now: the person said yes to them for background jobs on this
+    /// computer, their registry entry marks `backgroundJobs`, and they are in
+    /// `workers`. A start checks it all again.
+    pub background_agents: Vec<String>,
 }
 
 /// What `local_agent_start` and `local_agent_resume` answer.
@@ -1150,12 +1206,17 @@ impl Drop for PickGuard<'_> {
     }
 }
 
+/// The local agent (its jobs, its model servers, its background jobs) runs
+/// on macOS only so far: elsewhere the actor is built with `enabled: false`
+/// and the status says none of its capabilities.
+pub(crate) const LOCAL_AGENT_RUNS_HERE: bool = cfg!(target_os = "macos");
+
 impl LocalAgentService {
     /// Create the service and start its actor on Tauri's runtime. On macOS
     /// it touches state.json (and a debug build reads dev.json); elsewhere
     /// every command reports `available: false`.
     pub fn spawn(app: AppHandle) -> Self {
-        let enabled = cfg!(target_os = "macos");
+        let enabled = LOCAL_AGENT_RUNS_HERE;
         let data_dir = app
             .path()
             .app_data_dir()
@@ -1292,6 +1353,7 @@ impl LocalAgentService {
         let snap = self.ask(|reply| Cmd::Snapshot { reply }).await?;
         let local_model = self.uses_local_model(r.agent_dir.as_deref()).await;
         let workers = self.offered_workers().await;
+        let background_agents = self.background_agents().await;
         Ok(StatusReport {
             available: r.available() && !snap.off,
             reason: if snap.off { Some(OFF.into()) } else { r.reason },
@@ -1304,7 +1366,15 @@ impl LocalAgentService {
             runtime: r.packaged.then(|| self.resolver.runtime().status()),
             local_model,
             base_branch: true,
+            // Only where the local agent runs (C11): elsewhere (Windows) its
+            // actor is off, so no model could be picked or changed, no model
+            // call answered and no background job asked for. Saying so here
+            // keeps the page from offering any of it on such a computer.
+            local_models: LOCAL_AGENT_RUNS_HERE,
+            local_model_calls: LOCAL_AGENT_RUNS_HERE,
             workers,
+            background_jobs: LOCAL_AGENT_RUNS_HERE,
+            background_agents,
         })
     }
 
@@ -2064,6 +2134,9 @@ impl Actor {
 
     fn tray_view(&self) -> TrayView {
         let label = |grant_id: &str| {
+            if grant_id == workers::BACKGROUND_GRANT {
+                return "Background job".to_string();
+            }
             self.state
                 .grant(grant_id)
                 .map(|g| g.label.clone())
@@ -2111,7 +2184,11 @@ impl Actor {
         }));
         jobs.sort_by(|a, b| a.label.cmp(&b.label).then_with(|| a.id.cmp(&b.id)));
         TrayView {
-            shown: self.enabled && (self.state.off || !self.state.grants.is_empty()),
+            shown: self.enabled
+                && (self.state.off
+                    || !self.state.grants.is_empty()
+                    || self.has_background_yes()
+                    || !self.live.is_empty()),
             off: self.state.off,
             jobs,
             l4: self.l4_view(),
@@ -2192,7 +2269,67 @@ impl Actor {
         }
         self.report_interrupted_pushes();
         self.sweep_fences_at_start();
+        // No background job runs yet: their scratch folders all go (phase 5).
+        match std::fs::remove_dir_all(self.paths.background_root()) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                crate::log_to_file(&format!("[local-agent] background scratch folders: {e}"));
+            }
+            _ => {}
+        }
         self.load_l4();
+    }
+
+    /// A background job's scratch folder (phase 5): `<root>/background/<job
+    /// id>`, made fresh and empty for each run, private to this user (0700),
+    /// its path canonical. What an earlier run left there goes first.
+    fn make_scratch(&self, job_id: &str) -> Result<String, String> {
+        if !is_safe_id(job_id) {
+            return Err("invalid job id".into());
+        }
+        let root = self.paths.background_root();
+        create_private_dir(&root).map_err(|e| format!("the background folder: {e}"))?;
+        let root = std::fs::canonicalize(&root).map_err(|e| format!("the background folder: {e}"))?;
+        let dir = root.join(job_id);
+        match std::fs::remove_dir_all(&dir) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                return Err(format!("its scratch folder: {e}"));
+            }
+            _ => {}
+        }
+        // Background jobs run on macOS only (LOCAL_AGENT_RUNS_HERE); elsewhere
+        // this compiles and makes the folder, with the user profile's own protection.
+        #[cfg(not(unix))]
+        std::fs::DirBuilder::new().create(&dir).map_err(|e| format!("its scratch folder: {e}"))?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+            std::fs::DirBuilder::new()
+                .mode(0o700)
+                .create(&dir)
+                .map_err(|e| format!("its scratch folder: {e}"))?;
+            std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700))
+                .map_err(|e| format!("its scratch folder: {e}"))?;
+        }
+        let dir = std::fs::canonicalize(&dir).map_err(|e| format!("its scratch folder: {e}"))?;
+        if dir.parent() != Some(root.as_path()) {
+            return Err("its scratch folder isn't where it should be".into());
+        }
+        dir.to_str()
+            .map(str::to_string)
+            .ok_or_else(|| "its scratch folder's path is not valid UTF-8".into())
+    }
+
+    /// A background job's scratch folder goes with its run (phase 5).
+    fn remove_scratch(&self, job_id: &str) {
+        if !is_safe_id(job_id) {
+            return;
+        }
+        match std::fs::remove_dir_all(self.paths.background_root().join(job_id)) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                crate::log_to_file(&format!("[local-agent:{job_id}] its scratch folder: {e}"));
+            }
+            _ => {}
+        }
     }
 
     /// The worktrees to tidy now: none unless a day has passed since the
@@ -2402,6 +2539,9 @@ impl Actor {
                 self.recheck_worktree(Path::new(job.worktree.as_deref().ok_or("its worktree is unknown")?))?,
                 Some(job.git_dir.clone().ok_or("its repository is unknown")?),
             ),
+            // A background job's scratch folder is gone with its run: an
+            // empty one again (phase 5).
+            GrantMode::Read if job.background => (self.make_scratch(job_id)?, None),
             GrantMode::Read => {
                 let grant = self.state.grant(&job.grant_id).ok_or("its folder is no longer shared")?;
                 (self.recheck_grant(grant)?, None)
@@ -2415,6 +2555,7 @@ impl Actor {
         create_private_dir(&tmp).map_err(|e| format!("its temp folder: {e}"))?;
         let tmp = canonical_or(tmp);
         let spec = workers::RunSpec {
+            local: None,
             model: workers::ModelChoice::Relay,
             worker: Some(run),
         };
@@ -2905,6 +3046,13 @@ impl Actor {
         }
         let existing = self.state.job(&job_id).cloned();
         if let Some(job) = &existing {
+            if job.background != args.background {
+                return Err(if job.background {
+                    "this job is a background job; it starts only as one".into()
+                } else {
+                    "this job isn't a background job".into()
+                });
+            }
             if job.grant_id != args.grant_id {
                 return Err("this job runs in another folder".into());
             }
@@ -2937,16 +3085,29 @@ impl Actor {
             return Err("this job is already starting".into());
         }
         self.can_launch()?;
-        let grant = self.state.grant(&args.grant_id).cloned().ok_or("unknown folder")?;
-        let folder = self.recheck_grant(&grant)?;
-        let mode = existing.as_ref().map(|j| j.mode).or(args.mode).unwrap_or_default();
-        if !grant.mode.allows(mode) {
+        // A background job (phase 5) has no grant: its folder is a scratch
+        // folder made at its launch, and it only reads.
+        let background = args.background;
+        let grant = match background {
+            true => None,
+            false => Some(self.state.grant(&args.grant_id).cloned().ok_or("unknown folder")?),
+        };
+        let folder = grant.as_ref().map(|g| self.recheck_grant(g)).transpose()?;
+        let mode = match background {
+            true => GrantMode::Read,
+            false => existing.as_ref().map(|j| j.mode).or(args.mode).unwrap_or_default(),
+        };
+        if grant.as_ref().is_some_and(|g| !g.mode.allows(mode)) {
             return Err("this folder was shared read-only; pick it again and allow changes to edit it".into());
         }
-        let edit = match mode {
-            GrantMode::Read => None,
-            GrantMode::Edit => {
-                if !folder::is_git_root(Path::new(&folder)) {
+        let grant_id = grant.as_ref().map_or_else(|| workers::BACKGROUND_GRANT.to_string(), |g| g.id.clone());
+        let edit = match (mode, &grant, &folder) {
+            (GrantMode::Read, _, _) => None,
+            (GrantMode::Edit, None, _) | (GrantMode::Edit, _, None) => {
+                return Err("a background job only reads".into());
+            }
+            (GrantMode::Edit, Some(grant), Some(folder)) => {
+                if !folder::is_git_root(Path::new(folder)) {
                     return Err("edits need the folder to be a git repository's root".into());
                 }
                 // A new job's branch: never one another job (recorded, or
@@ -2983,7 +3144,7 @@ impl Actor {
                     },
                 };
                 Some(EditPlan {
-                    repo: PathBuf::from(&folder),
+                    repo: PathBuf::from(folder),
                     root: self.paths.worktrees(),
                     branch,
                     base,
@@ -2999,9 +3160,26 @@ impl Actor {
         )?;
         // A worker the person said yes to in this folder before runs like
         // our own agent: told and bounded, not asked ([`starts`]).
-        let ask = worker.as_ref().is_some_and(|w| !self.worker_remembered(&w.id, &grant.path));
+        let ask = match (&worker, &grant) {
+            (Some(w), Some(g)) => !self.worker_remembered(&w.id, &g.path),
+            _ => false,
+        };
+        // A background job runs only on the person's background yes, never
+        // asked now (phase 5).
+        if background {
+            let w = worker.as_ref().ok_or_else(|| {
+                format!("{} a background job runs on your own coding agent", workers::BACKGROUND_NOT_ALLOWED)
+            })?;
+            if !self.background_allowed(&w.id) {
+                return Err(format!(
+                    "{} {} hasn't been allowed to run background jobs on this computer",
+                    workers::BACKGROUND_NOT_ALLOWED,
+                    w.label
+                ));
+            }
+        }
         if ask {
-            self.check_can_ask(&grant.id)?;
+            self.check_can_ask(&grant_id)?;
         }
         // A job the person was told of lately isn't counted again.
         let now = starts::now_ms();
@@ -3022,7 +3200,7 @@ impl Actor {
             self.queued.insert(
                 job_id.clone(),
                 Queued {
-                    grant_id: grant.id.clone(),
+                    grant_id: grant_id.clone(),
                     request: existing.as_ref().map_or(args.request.clone(), |j| j.request.clone()),
                     mode,
                     worker: worker.as_ref().map(|w| w.id.clone()),
@@ -3038,17 +3216,20 @@ impl Actor {
             self.count_start(&job_id, now);
         }
         let request = existing.as_ref().map_or(args.request.as_str(), |j| j.request.as_str());
-        let confirm = worker.clone().filter(|_| ask).map(|w| {
-            let launch = match existing.as_ref().is_some_and(|j| j.session_id.is_some()) || args.resume.is_some() {
-                true => prompts::WorkerLaunch::Resume { message: None },
-                false => prompts::WorkerLaunch::Start,
-            };
-            self.confirm_worker(&job_id, w, &grant, request, launch)
-        });
+        let confirm = match (worker.clone().filter(|_| ask), &grant) {
+            (Some(w), Some(grant)) => {
+                let launch = match existing.as_ref().is_some_and(|j| j.session_id.is_some()) || args.resume.is_some() {
+                    true => prompts::WorkerLaunch::Resume { message: None },
+                    false => prompts::WorkerLaunch::Start,
+                };
+                Some(self.confirm_worker(&job_id, w, grant, request, launch))
+            }
+            _ => None,
+        };
         self.preparing.insert(
             job_id.clone(),
             Preparing {
-                grant_id: grant.id.clone(),
+                grant_id,
                 stopped: false,
                 confirming: confirm.is_some(),
                 request: request.to_string(),
@@ -3161,6 +3342,11 @@ impl Actor {
     /// The banner for a launch nobody on this Mac confirmed just now
     /// ([`starts`]); `agent`, a worker's label.
     fn tell_started(&self, job_id: &str, mode: GrantMode, resumed: bool, agent: Option<&str>) {
+        if self.state.job(job_id).is_some_and(|j| j.background) {
+            let (title, body) = starts::background_notice(agent.unwrap_or("Your coding agent"), resumed);
+            self.host.notify(&title, &body);
+            return;
+        }
         let label = self
             .state
             .job(job_id)
@@ -3271,15 +3457,24 @@ impl Actor {
         if self.closing {
             return Err("Native Intelligence is quitting".into());
         }
-        let grant = self.state.grant(&args.grant_id).cloned().ok_or("unknown folder")?;
-        let grant_folder = self.recheck_grant(&grant)?;
-        if !grant.mode.allows(plan.mode) {
-            return Err("this folder was shared read-only; pick it again and allow changes to edit it".into());
-        }
-        let (folder, edit) = match (plan.mode, &prepared) {
-            (GrantMode::Read, _) => (grant_folder, None),
-            (GrantMode::Edit, Some(p)) => (self.recheck_worktree(&p.worktree.dir)?, Some(p)),
-            (GrantMode::Edit, None) => return Err("an edit job needs its worktree".into()),
+        let background = self.state.job(&job_id).map_or(args.background, |j| j.background);
+        let (folder, edit) = if background {
+            // Phase 5: no grant; a fresh empty scratch folder, read only.
+            if plan.mode != GrantMode::Read || prepared.is_some() {
+                return Err("a background job only reads".into());
+            }
+            (self.make_scratch(&job_id)?, None)
+        } else {
+            let grant = self.state.grant(&args.grant_id).cloned().ok_or("unknown folder")?;
+            let grant_folder = self.recheck_grant(&grant)?;
+            if !grant.mode.allows(plan.mode) {
+                return Err("this folder was shared read-only; pick it again and allow changes to edit it".into());
+            }
+            match (plan.mode, &prepared) {
+                (GrantMode::Read, _) => (grant_folder, None),
+                (GrantMode::Edit, Some(p)) => (self.recheck_worktree(&p.worktree.dir)?, Some(p)),
+                (GrantMode::Edit, None) => return Err("an edit job needs its worktree".into()),
+            }
         };
         let existing = self.state.job(&job_id).cloned();
         let first = match &existing {
@@ -3297,8 +3492,9 @@ impl Actor {
         };
         let is_new = existing.is_none();
         if is_new {
-            let mut job = Job::new(&job_id, &grant.id, &args.request, JobStatus::Starting, &now_stamp());
+            let mut job = Job::new(&job_id, &args.grant_id, &args.request, JobStatus::Starting, &now_stamp());
             job.mode = plan.mode;
+            job.background = background;
             job.worker = args.worker.clone();
             // 721: checked against the registry with the run (workers::check_start).
             job.worker_model = args.model.clone();
@@ -3370,6 +3566,9 @@ impl Actor {
                     let _ = std::fs::remove_dir_all(self.paths.job_dir(&job_id));
                     let _ = std::fs::remove_dir_all(self.paths.job_tmp(&job_id));
                 }
+                if background {
+                    self.remove_scratch(&job_id);
+                }
                 self.save();
                 Err(e)
             }
@@ -3409,7 +3608,8 @@ impl Actor {
 
     /// A job a resume may launch, and its grant: not running or starting,
     /// with a session, in a folder still shared.
-    fn resumable(&self, job_id: &str) -> Result<(Job, Grant), String> {
+    /// `None` for the grant: a background job's (it has none).
+    fn resumable(&self, job_id: &str) -> Result<(Job, Option<Grant>), String> {
         let job = self.state.job(job_id).cloned().ok_or("unknown job")?;
         if self.tidying.contains(job_id) {
             return Err(TIDYING.into());
@@ -3424,12 +3624,16 @@ impl Actor {
         if job.session_id.is_none() {
             return Err("this job never started a session; start a new one".into());
         }
+        // A background job has no grant (phase 5).
+        if job.background {
+            return Ok((job, None));
+        }
         let grant = self
             .state
             .grant(&job.grant_id)
             .cloned()
             .ok_or("its folder is no longer shared; add it again and start a new job")?;
-        Ok((job, grant))
+        Ok((job, Some(grant)))
     }
 
     /// Before a resume launches ([`starts`]): it counts against the hour's
@@ -3444,8 +3648,22 @@ impl Actor {
         let (job, grant) = self.resumable(job_id)?;
         let worker = workers::same_worker(job.worker.as_deref(), worker)?;
         // Asked only where the person hasn't said yes to it before ([`starts`]).
-        let worker = worker.filter(|w| !self.worker_remembered(&w.id, &grant.path));
-        if worker.is_some() {
+        // A background job is never asked: its background yes holds, or it
+        // is refused (phase 5).
+        let worker = match &grant {
+            Some(grant) => worker.filter(|w| !self.worker_remembered(&w.id, &grant.path)),
+            None => {
+                let allowed = worker.as_ref().is_some_and(|w| self.background_allowed(&w.id));
+                if !allowed {
+                    return Err(format!(
+                        "{} background jobs on its coding agent were switched off on this computer",
+                        workers::BACKGROUND_NOT_ALLOWED
+                    ));
+                }
+                None
+            }
+        };
+        if let (Some(_), Some(grant)) = (&worker, &grant) {
             self.check_can_ask(&grant.id)?;
         }
         // A revival of a job the person was told of lately is neither counted nor told.
@@ -3460,7 +3678,7 @@ impl Actor {
         if !announced {
             self.count_start(job_id, now);
         }
-        let Some(worker) = worker else {
+        let (Some(worker), Some(grant)) = (worker, grant) else {
             return Ok(None);
         };
         let confirm = self.confirm_worker(
@@ -3505,13 +3723,21 @@ impl Actor {
         }
         let (job, grant) = self.resumable(job_id)?;
         let session_id = job.session_id.clone().ok_or("this job never started a session")?;
-        let grant_folder = self.recheck_grant(&grant)?;
-        if !grant.mode.allows(job.mode) {
-            return Err("its folder is now shared read-only; start a new job to read it".into());
-        }
-        let (folder, edit) = match job.mode {
-            GrantMode::Read => (grant_folder, None),
-            GrantMode::Edit => {
+        let (folder, edit) = match (&grant, job.mode) {
+            // A background job (phase 5): a fresh empty scratch folder again.
+            (None, GrantMode::Read) => (self.make_scratch(job_id)?, None),
+            (None, GrantMode::Edit) => return Err("a background job only reads".into()),
+            (Some(grant), GrantMode::Read) => {
+                if !grant.mode.allows(job.mode) {
+                    return Err("its folder is now shared read-only; start a new job to read it".into());
+                }
+                (self.recheck_grant(grant)?, None)
+            }
+            (Some(grant), GrantMode::Edit) => {
+                self.recheck_grant(grant)?;
+                if !grant.mode.allows(job.mode) {
+                    return Err("its folder is now shared read-only; start a new job to read it".into());
+                }
                 let (Some(worktree), Some(git_dir)) = (&job.worktree, &job.git_dir) else {
                     return Err("this edit job has no worktree; start a new one".into());
                 };
@@ -3640,13 +3866,24 @@ impl Actor {
         // A worker runs on the person's yes: just given, or remembered for it
         // in this folder (checked again now: it may have been switched off).
         if let Some(w) = &run.worker {
-            let remembered = self
-                .state
-                .job(job_id)
-                .and_then(|j| self.state.grant(&j.grant_id))
-                .is_some_and(|g| self.worker_remembered(&w.worker.id, &g.path));
-            if admit != Admit::Confirmed && !remembered {
-                return Err(starts::NOT_CONFIRMED.into());
+            if self.state.job(job_id).is_some_and(|j| j.background) {
+                // A background job: only on the background yes (phase 5).
+                if !self.background_allowed(&w.worker.id) {
+                    return Err(format!(
+                        "{} background jobs on {} were switched off on this computer",
+                        workers::BACKGROUND_NOT_ALLOWED,
+                        w.worker.label
+                    ));
+                }
+            } else {
+                let remembered = self
+                    .state
+                    .job(job_id)
+                    .and_then(|j| self.state.grant(&j.grant_id))
+                    .is_some_and(|g| self.worker_remembered(&w.worker.id, &g.path));
+                if admit != Admit::Confirmed && !remembered {
+                    return Err(starts::NOT_CONFIRMED.into());
+                }
             }
         }
         // A worker's fence markers, made before it is spawned ([`fence`]),
@@ -4133,6 +4370,10 @@ impl Actor {
         if live.worker.is_some() {
             fence::end_of_run(&self.fence, &self.paths.fence_dir(), job_id, live.logins.as_ref());
         }
+        // A background job's scratch folder goes with its run (phase 5).
+        if self.state.job(job_id).is_some_and(|j| j.background) {
+            self.remove_scratch(job_id);
+        }
         let (current, has_session) = self
             .state
             .job(job_id)
@@ -4463,6 +4704,9 @@ impl Actor {
     /// commit on the branch now.
     fn prepare_push(&mut self, job_id: &str, ask: PushAsk) -> Result<(), String> {
         let job = self.state.job(job_id).cloned().ok_or("unknown job")?;
+        if job.background {
+            return Err("a background job can't push".into());
+        }
         let grant = self
             .state
             .grant(&job.grant_id)

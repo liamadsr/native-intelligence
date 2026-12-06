@@ -507,3 +507,44 @@ async function cardCodingRun(
     deps,
   )
 }
+
+// ── A job that waited for the person's computer, run in the cloud instead ──
+
+/**
+ * "Run now on our models" for coding that waited for one of the person's
+ * computers (src/lib/ai/jobs/waits.ts runWaitNow): the chat tool's run, in
+ * the project and shared cloud environment the job's folder is linked to
+ * (cloud-fallback.ts), the person's click being their yes. Keyed on the wait
+ * (fire key `ai-job-wait:<id>`), so a retried click returns the run it
+ * started. The run records the engine it fell back from
+ * (agent_run.fell_back_from, migration 732; left out before it).
+ */
+export async function startFallbackCodingRun(
+  svc: Svc,
+  who: Who,
+  input: { projectId: string; environmentId: string; title: string; request: string; waitId: string; fellBackFrom: string },
+  deps: CloudCodingDeps = {},
+): Promise<Output> {
+  if (await (deps.paused ?? helperStartPaused)(svc, who.workspaceId)) return refused(AGENT_PAUSED_CODE, `${AGENT_PAUSED_REASON}.`)
+  const found = await projectFor(svc, who.workspaceId, { project_id: input.projectId })
+  if (!found.ok) return found.output
+  const cloud = await listCloudEnvironments(svc, { userId: who.userId, workspaceId: who.workspaceId })
+  const named = cloud.find((e) => e.id === input.environmentId)
+  if (!named) return refused('ENVIRONMENT_NOT_ALLOWED', 'That cloud environment can’t be used any more.')
+  if (!named.shared) return refused(ONLY_ME_ENVIRONMENT_CODE, ONLY_ME_PROJECT_REASON)
+  const out = await launchCodingRun(
+    svc,
+    who,
+    found.value,
+    { environmentId: named.id, name: named.name, networkAccess: named.networkAccess, source: 'chosen' },
+    { title: input.title, request: input.request },
+    { fireKey: `ai-job-wait:${input.waitId}`, from: { contextData: { ai_job_wait_id: input.waitId } } },
+    deps,
+  )
+  if (out.status === 'started' && typeof out.agent_run_id === 'string') {
+    const { error } = await svc.from('agent_run').update({ fell_back_from: input.fellBackFrom }).eq('id', out.agent_run_id).eq('workspace_id', who.workspaceId)
+    // Before 732 there is no column: the run still started; its usage rows can't say it fell back.
+    if (error && error.code !== '42703' && error.code !== 'PGRST204') console.warn('[cloud-coding] fell_back_from not recorded:', error.message)
+  }
+  return out
+}

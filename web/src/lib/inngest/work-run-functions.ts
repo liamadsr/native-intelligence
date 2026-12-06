@@ -39,6 +39,8 @@ import {
 import { mirrorAgentRunStatus } from '@/lib/work/agent-run-mirror'
 import { CHILD_SETTLED_EVENT, emitChildSettled, type DelegationRequest } from '@/lib/agent-run/delegation'
 import { loadBriefSource } from '@/lib/work/provenance'
+import { routeWorkRunLocal } from '@/lib/agent-run/work-run-local-route'
+import { routeWorkRunOwnAgent } from '@/lib/agent-run/own-agent-run'
 import { loadTeammateMemory } from '@/lib/work/agent-memory'
 
 const TERMINAL = AGENT_RUN_TERMINAL_STATUSES as readonly string[]
@@ -241,9 +243,11 @@ export const workRunExecute = inngest.createFunction(
     triggers: [{ event: 'work/run.requested' }],
   },
   async ({ event, step }) => {
-    const { agent_run_id, workspace_id } = event.data as {
+    const { agent_run_id, workspace_id, after_wait } = event.data as {
       agent_run_id: string
       workspace_id: string
+      /** Sent by a wait for the person's computer as it ends (src/lib/ai/jobs/run-waits.ts). */
+      after_wait?: boolean
     }
     const supabase = getServiceClient()
 
@@ -431,6 +435,30 @@ export const workRunExecute = inngest.createFunction(
       ...(ctx.source ? { source: ctx.source } : {}),
       ...(ctx.memory ? { memory: ctx.memory } : {}),
     }
+    // 3b. Where the run thinks (models-and-jobs phase 4): the model on the
+    //     person's computer when they set the run's job to it and it is there,
+    //     else the job's rule. A wait ends this invocation with the run still
+    //     queued (no slot held): the wait's end dispatches it again. A skip
+    //     settles it with the plain reason. Memoized: a retry keeps the choice.
+    // 3a. The person's own coding agent (models-and-jobs phase 5): a job set
+    //     to Claude Code on their computer is handed to it as a background
+    //     job, and no eve session starts (the session's end settles the run,
+    //     src/lib/agent-run/own-agent-run.ts). Else its rule, as 3b's.
+    const own = await step.run('route-own-agent', () =>
+      routeWorkRunOwnAgent(supabase, { agentRunId: agent_run_id, workspaceId: workspace_id }, { afterWait: after_wait === true }),
+    )
+    if (own.kind === 'handed') return { ok: true, handedToOwnAgent: true, sessionId: own.sessionId }
+    if (own.kind === 'waiting') return { ok: true, waiting: true, waitId: own.waitId }
+    if (own.kind === 'skipped') return { ok: false, reason: own.reason }
+    const local =
+      own.kind === 'ours'
+        ? ({ kind: 'go', where: 'ours' } as const)
+        : await step.run('route-local-model', () =>
+            routeWorkRunLocal(supabase, { agentRunId: agent_run_id, workspaceId: workspace_id }, { afterWait: after_wait === true }),
+          )
+    if (local.kind === 'waiting') return { ok: true, waiting: true, waitId: local.waitId }
+    if (local.kind === 'skipped') return { ok: false, reason: local.reason }
+
     const session = await step.run('create-eve-session', () =>
       startWorkEveSession({
         agentRunId: agent_run_id,

@@ -42,13 +42,13 @@ import type { LocalAgentMode } from '../../lib/seatbelt.js'
 import { AuthRequiredError, SentenceError, within, type AgentLink, type AgentProcess, type Launchers, type LinkEvents, type LinkFactory, type StopReason } from './agent-link.js'
 import { claudeStreamLink } from './claude-stream.js'
 import { codexAppServerLink } from './codex-app-server.js'
-import { FINISH_NUDGE, workerInstructions } from './instructions.js'
+import { BACKGROUND_FINISH_NUDGE, FINISH_NUDGE, backgroundInstructions, workerInstructions } from './instructions.js'
 import { MANAGER_SERVER } from './manager-tools.js'
 import { tailBuffer } from './process.js'
 import { INPUT_LIMIT, MAX_EVENT_BYTES, OUTPUT_LIMIT, isSessionId, serializeLine, truncateJson, truncateText, type JobStatus, type NormalizedEvent, type OutboundMessage } from './protocol.js'
 import type { PromptOutcome, PushDetail } from '../../launcher/prompts.js'
 import type { PullRequestAsk } from './manager-tools.js'
-import type { DriverName, RegistryEntry } from './registry.js'
+import { backgroundJobsRefusal, type DriverName, type RegistryEntry } from './registry.js'
 import { newCallId } from './workspace-tools.js'
 
 /** The link each registry `driver` names. */
@@ -98,6 +98,13 @@ export interface DriverOptions {
   /** The model and effort the person chose (721, checked against the entry); absent or null: the CLI's own defaults. */
   readonly model?: string | null
   readonly effort?: string | null
+  /**
+   * A background job (LOCAL_AGENT_RESTRICTED): the agent gets our tools only,
+   * none of its own. Refused for an entry not marked `backgroundJobs`
+   * (backgroundJobsRefusal); the link starts the CLI restricted and stops the
+   * job when it sees one of the CLI's own tools.
+   */
+  readonly restricted?: boolean
 }
 
 export interface DriverDeps {
@@ -166,9 +173,14 @@ export class WorkerDriver {
       },
       model: (info) => this.onModel(info.model, info.effort),
       log: io.log,
+      fatal: (message) => {
+        if (this.stopping) return
+        this.stopping = true
+        this.io.fatal(message)
+      },
     }
     const make = deps.link ?? LINKS[opts.entry.driver]
-    this.link = make(launchers, events, { label: opts.entry.label, setupTimeoutMs: this.setupMs, ...(opts.agentHome ? { home: opts.agentHome } : {}) })
+    this.link = make(launchers, events, { label: opts.entry.label, setupTimeoutMs: this.setupMs, ...(opts.agentHome ? { home: opts.agentHome } : {}), ...(opts.restricted ? { restricted: true } : {}) })
   }
 
   private get label() {
@@ -235,6 +247,9 @@ export class WorkerDriver {
   async initialize(): Promise<{ version: string }> {
     this.settingUp += 1
     try {
+      // A background job only on an entry marked for it: refused before the CLI is ever started.
+      const refusal = this.opts.restricted ? backgroundJobsRefusal(this.opts.entry) : null
+      if (refusal) throw new SentenceError(refusal)
       const { version } = await within(this.link.initialize(), this.setupMs, () => new SentenceError(`${this.label} did not answer in time`))
       return { version: cut(version || 'unknown', 64) }
     } catch (err) {
@@ -253,10 +268,11 @@ export class WorkerDriver {
   private sessionParams() {
     return {
       cwd: this.opts.cwd,
-      instructions: workerInstructions(this.opts.mode, this.opts.workspaceInstructions),
+      instructions: this.opts.restricted ? backgroundInstructions(this.opts.workspaceInstructions) : workerInstructions(this.opts.mode, this.opts.workspaceInstructions),
       mcp: { name: MANAGER_SERVER, url: this.opts.mcp.url, token: this.opts.mcp.token },
       model: this.opts.model ?? null,
       effort: this.opts.effort ?? null,
+      ...(this.opts.restricted ? { restricted: true } : {}),
     }
   }
 
@@ -452,7 +468,7 @@ export class WorkerDriver {
     if (normal && !this.finished && !this.nudged && !this.askedThisTurn) {
       this.nudged = true
       this.io.log(`[worker] ${this.label} ended a turn without finish: one follow-up`)
-      return this.beginTurn([FINISH_NUDGE])
+      return this.beginTurn([this.opts.restricted ? BACKGROUND_FINISH_NUDGE : FINISH_NUDGE])
     }
     this.inTurn = false
     this.status('waiting')

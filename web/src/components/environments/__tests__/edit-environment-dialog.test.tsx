@@ -27,7 +27,7 @@ import { createRoot, type Root } from 'react-dom/client'
 vi.mock('sonner', () => ({ toast: Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn() }) }))
 vi.mock('@/lib/local-agent/relay-core', () => ({ refreshLocalAgentDevice: vi.fn(async () => null) }))
 
-import { EditEnvironmentDialog, countEnvVars, nameError } from '../edit-environment-dialog'
+import { ENGINES_TAB_HREF, EditEnvironmentDialog, agentChoices, countEnvVars, nameError } from '../edit-environment-dialog'
 import { configureEnvironment, resetEnvironmentStore, type EnvironmentItem } from '@/lib/local-agent/environment-client'
 import type { LocalAgentStatus } from '@/lib/tauri-bridge'
 import { THIS_MAC, cloud, fakeFetch, json, mac, type FakeRoute } from './fixtures'
@@ -117,8 +117,8 @@ describe('a Mac', () => {
     expect((q('[data-environment-field="name"]') as HTMLInputElement).value).toBe("Liam's MacBook Pro")
     const rows = all('[data-environment-dialog-folder]')
     expect(rows.map((r) => r.getAttribute('data-environment-dialog-folder'))).toEqual(['f-1', 'f-2'])
-    expect(rows[0].querySelector('[data-environment-mode]')!.textContent).toBe('Edits on a branch · change on your Mac')
-    expect(rows[1].querySelector('[data-environment-mode]')!.textContent).toBe('Read only · change on your Mac')
+    expect(rows[0].querySelector('[data-environment-mode]')!.textContent).toBe('Edits on a branch · change on your computer')
+    expect(rows[1].querySelector('[data-environment-mode]')!.textContent).toBe('Read only · change on your computer')
     // The person's own path, dimmed, from the Mac's store.
     expect(rows[0].textContent).toContain('native-intelligence · ~/code/native-intelligence')
     expect(q('[data-environment-field="network"]')).toBeNull()
@@ -179,6 +179,46 @@ describe('a Mac', () => {
     expect(onOpenChange).toHaveBeenCalledWith(false)
   })
 
+  it('Agent on this computer: Native Intelligence, then each agent the computer reports; a link to Engines', async () => {
+    await open(mac({ offeredWorkers: [{ id: 'codex', label: 'Codex' }, { id: 'claude-code', label: 'Claude Code' }] }))
+    expect(all('[data-environment-agent-choice]').map((b) => b.getAttribute('data-environment-agent-choice'))).toEqual(['native', 'claude-code', 'codex'])
+    expect(q('[data-environment-agent-choice="native"]')!.getAttribute('aria-checked')).toBe('true')
+    expect(q('[data-environment-engines-link]')!.getAttribute('href')).toBe(ENGINES_TAB_HREF)
+    expect(q('[data-environment-agent]')!.textContent).toContain('start on Native Intelligence’s agent')
+  })
+
+  it('Agent on this computer: nothing reported, no choice to make', async () => {
+    await open(mac({ offeredWorkers: [] }))
+    expect(all('[data-environment-agent-choice]')).toHaveLength(0)
+    expect(q('[data-environment-agent-only]')!.textContent).toBe('Native Intelligence')
+  })
+
+  it('Agent on this computer: a pick saves as {worker}; back to ours saves null', async () => {
+    const f = await open(mac({ offeredWorkers: [{ id: 'claude-code', label: 'Claude Code' }] }), {
+      routes: [{ method: 'PATCH', url: '/api/account/environments/env-mac', reply: (body) => json({ environment: { ...mac(), ...(body as object) } }) }],
+    })
+    await act(async () => q('[data-environment-agent-choice="claude-code"]')!.click())
+    expect(q('[data-environment-agent]')!.textContent).toContain('it is picked for you and you can change it. Chats, and cards started without picking, keep Native Intelligence’s agent')
+    await submit()
+    expect(f.calls.filter((c) => c.method !== 'GET')).toEqual([{ method: 'PATCH', url: '/api/account/environments/env-mac', body: { worker: 'claude-code' } }])
+    act(() => root.unmount())
+    root = createRoot(container)
+    resetEnvironmentStore()
+    const g = await open(mac({ worker: 'claude-code', offeredWorkers: [{ id: 'claude-code', label: 'Claude Code' }] }), {
+      routes: [{ method: 'PATCH', url: '/api/account/environments/env-mac', reply: (body) => json({ environment: { ...mac(), ...(body as object) } }) }],
+    })
+    await act(async () => q('[data-environment-agent-choice="native"]')!.click())
+    await submit()
+    expect(g.calls.filter((c) => c.method !== 'GET')).toEqual([{ method: 'PATCH', url: '/api/account/environments/env-mac', body: { worker: null } }])
+  })
+
+  it('agentChoices keeps a saved agent the computer no longer reports, marked and not pickable', () => {
+    expect(agentChoices([], 'codex')).toEqual([
+      { id: 'native', label: 'Native Intelligence', offered: true },
+      { id: 'codex', label: 'Codex', offered: false },
+    ])
+  })
+
   it('an invalid base branch or repo is refused before anything is sent', async () => {
     const f = await open(mac())
     type(all('[data-environment-field="base-branch"]')[0], 'main..evil')
@@ -190,14 +230,14 @@ describe('a Mac', () => {
     expect(f.calls.filter((c) => c.method !== 'GET')).toEqual([])
   })
 
-  it('Remove this Mac: a short confirm; MAC_BUSY is the server’s sentence', async () => {
+  it('Remove this computer: a short confirm; MAC_BUSY is the server’s sentence', async () => {
     const sentence = 'A Native Intelligence job is still open on this Mac. Stop it first, then remove the Mac.'
     const f = await open(mac(), {
       routes: [{ method: 'DELETE', url: `/api/account/environments/macs/${THIS_MAC}`, reply: () => json({ error: sentence, code: 'MAC_BUSY' }, 409) }],
     })
     await act(async () => q('[data-environment-remove-mac]')!.click())
     await flush()
-    expect(document.body.textContent).toContain('Remove this Mac?')
+    expect(document.body.textContent).toContain('Remove this computer?')
     await act(async () => q('[data-environment-confirm]')!.click())
     await flush()
     expect(f.calls.at(-1)).toMatchObject({ method: 'DELETE', url: `/api/account/environments/macs/${THIS_MAC}` })
@@ -223,6 +263,12 @@ describe('cloud', () => {
     await submit()
     expect(f.calls.at(-1)).toEqual({ method: 'POST', url: '/api/account/environments', body: { name: 'Frontend', networkAccess: 'isolated', shared: true } })
     expect(onSaved).toHaveBeenCalledWith(expect.objectContaining({ id: 'env-new', name: 'Frontend' }))
+  })
+
+  it('a fixed line instead of an agent choice: it runs on our models', async () => {
+    await open(cloud())
+    expect(q('[data-environment-runs-on]')!.textContent).toBe('Runs on our models')
+    expect(q('[data-environment-agent]')).toBeNull()
   })
 
   it('an editor opens the env vars; a name is required', async () => {

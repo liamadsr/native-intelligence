@@ -276,6 +276,14 @@ export interface ChatSpec {
    * The helper's tool resolver advertises only these; absent → none.
    */
   helperToolNames?: string[]
+  /**
+   * 'skip': this turn's first model call goes out with no prompt-cache write
+   * (src/lib/chat/chat-run-rebuild.ts firstStepCacheRule; the step resolver
+   * in ./chat-model.ts applies it, read through
+   * ./turn-model-selection.ts firstStepUncachedFromSpec). Absent from an older
+   * app, and on every turn that caches as before.
+   */
+  firstStepCache?: unknown
 }
 
 /** One keyed section of the per-turn context, as it rides the spec wire.

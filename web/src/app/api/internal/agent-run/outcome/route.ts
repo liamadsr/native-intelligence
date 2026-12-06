@@ -52,11 +52,9 @@
  * token. Tenancy is the token's; the repo + GitHub token are re-derived
  * server-side, never taken from the request body.
  */
-import { placeRunSuggestions } from '@/lib/suggestions/deliver'
-import { resolveWorkItemIdForAgentRun } from '@/lib/work/touch'
 import { NextResponse } from 'next/server'
 import { lookupRepoDefaultBranch } from '@/lib/agent-run/github-default-branch'
-import { readSpecBranches, specHeadBranch } from '@/lib/agent-run/spec-rebuild'
+import { cloudCodingModel, readSpecBranches, specHeadBranch } from '@/lib/agent-run/spec-rebuild'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { getServiceClient } from '@/lib/admin'
 import { storedGithubToken } from '@/lib/oauth/github-token'
@@ -67,13 +65,9 @@ import {
   verifyAgentRunToken,
   type AgentRunTokenClaims,
 } from '@/lib/agent-run/agent-run-token'
-import { mirrorAgentRunStatus, type AgentRunDeliverable } from '@/lib/work/agent-run-mirror'
+import { mirrorAgentRunStatus } from '@/lib/work/agent-run-mirror'
+import { settleWorkRun } from '@/lib/agent-run/settle-work-run'
 import { emitChildSettled } from '@/lib/agent-run/delegation'
-import { moveActionToReview } from '@/lib/actions/agent-finish'
-import { statusChangeDepthForWorkRun } from '@/lib/agent-run/run-work-spec-rebuild'
-import { requestMemorySummary } from '@/lib/work/agent-memory'
-import { evaluateExpects, normalizeWorkExpects } from '@/lib/work/roles'
-import type { WorkDeliverable } from '@/lib/agent-run/types'
 import { commitsAfterReviewNote, reviewBeforePr, withReviewSection } from '@/lib/coding/review'
 import { isUnattendedCodingRun, prCeilingFor, type CodingRunStarter } from '@/lib/coding/unattended'
 import { readCiFix, type CiFixFacts } from '@/lib/coding/ci-fix-task'
@@ -105,10 +99,6 @@ const TERMINAL = new Set(['pr_open', 'completed', 'failed', 'canceled'])
  */
 const NOT_SETTLEABLE = `(${[...TERMINAL, 'canceling'].join(',')})`
 
-/** Clamp for the settle-time result summary written onto agent_run.result_summary. */
-const RESULT_SUMMARY_MAX_CHARS = 2000
-/** Cap on the number of deliverables a work run may report. */
-const MAX_DELIVERABLES = 24
 
 /** result → terminal agent_run.status. Identity for pr_open/completed/failed. */
 function runStatusFor(result: RunResult): string {
@@ -321,7 +311,8 @@ export async function POST(request: Request) {
   // SINGLE writer of a work run's terminal state too. Routed before the coding
   // enum so the two settle paths stay cleanly separate.
   if (body.result === 'work_completed') {
-    return settleWorkRun(getServiceClient(), claims, body)
+    const settled = await settleWorkRun(getServiceClient(), claims, { summary: body.summary, deliverables: body.deliverables })
+    return NextResponse.json(settled.body, { status: settled.status })
   }
 
   const result = body.result
@@ -469,6 +460,10 @@ export async function POST(request: Request) {
       base,
       head,
       unattended,
+      // The coder's model as the spec chose it (the person's cloud_coding
+      // setting, else Auto), so the reviewer is from another vendor than the
+      // model that actually wrote the code.
+      coderModel: await cloudCodingModel(supabase, triggeredBy),
     })
     if (gate.kind === 'changes') {
       return NextResponse.json({
@@ -729,239 +724,4 @@ async function settleFailed(
     await supabase.from('actions').update({ agent_run_status: 'failed' }).eq('id', args.actionId)
   }
   return true
-}
-
-// ── Work-run settle (kind='workspace') ────────────────────────────────────────
-
-const DELIVERABLE_TYPES = new Set(['email_draft', 'document', 'action', 'entity'])
-
-/**
- * Validate + normalize the model-supplied deliverables. Drops malformed entries
- * (never fails the settle over them — a bad deliverable is a UI gap, not a stuck
- * run); caps the list; trims strings; keeps `entity_type` only for type 'entity'.
- */
-function sanitizeDeliverables(raw: unknown): WorkDeliverable[] {
-  if (!Array.isArray(raw)) return []
-  const out: WorkDeliverable[] = []
-  for (const item of raw) {
-    if (out.length >= MAX_DELIVERABLES) break
-    if (!item || typeof item !== 'object') continue
-    const d = item as Record<string, unknown>
-    const type = typeof d.type === 'string' ? d.type : ''
-    const id = typeof d.id === 'string' ? d.id.trim() : ''
-    const label = typeof d.label === 'string' ? d.label.trim() : ''
-    if (!DELIVERABLE_TYPES.has(type) || !id || !label) continue
-    const deliverable: WorkDeliverable = { type: type as WorkDeliverable['type'], id, label }
-    if (type === 'entity' && typeof d.entity_type === 'string' && d.entity_type.trim()) {
-      deliverable.entity_type = d.entity_type.trim()
-    }
-    out.push(deliverable)
-  }
-  return out
-}
-
-/**
- * Terminal settle for a WORK run (result='work_completed'). The single writer of:
- *   - agent_run.status='completed' + finished_at + result_summary (clamped) +
- *     deliverables (validated),
- *   - the tracked action → REVIEW, not Done (moveActionToReview: a state named
- *     like review, else its started state; agent_run_status='idle'). The
- *     person's Reviewed on the job marks it Done (decision 9),
- *   - a `work_run_ready` notification (target_type='agent_run', target_id=run id)
- *     for the triggering user, deep-linking the run.
- *
- * Idempotent: a second finish_work against an already-terminal run is a no-op
- * success (200 alreadySettled). A canceling/canceled row is NOT resurrected — the
- * watcher owns settling that (409 RUN_CANCELED), exactly like the coding path.
- */
-async function settleWorkRun(
-  supabase: SupabaseClient,
-  claims: AgentRunTokenClaims,
-  body: OutcomeBody,
-): Promise<Response> {
-  const summary = typeof body.summary === 'string' ? body.summary : ''
-  if (!summary.trim()) {
-    return NextResponse.json(
-      { error: 'summary is required', code: 'INVALID_SUMMARY' },
-      { status: 400 },
-    )
-  }
-  const resultSummary = summary.trim().slice(0, RESULT_SUMMARY_MAX_CHARS)
-  const deliverables = sanitizeDeliverables(body.deliverables)
-
-  // Load the run + its tracked action (team + title come off the action).
-  const { data: run } = await supabase
-    .from('agent_run')
-    .select('id, status, kind, action_id, attention_item_id, triggered_by, expects, ai_team_member_id, origin, origin_depth')
-    .eq('id', claims.agentRunId)
-    .eq('workspace_id', claims.workspaceId)
-    .maybeSingle()
-  if (!run) {
-    return NextResponse.json({ error: 'agent run not found' }, { status: 404 })
-  }
-  if (run.kind !== 'workspace') {
-    return NextResponse.json(
-      { error: 'run is not a workspace run', code: 'WRONG_KIND' },
-      { status: 400 },
-    )
-  }
-
-  const currentStatus = run.status as string
-
-  // Canceled guard (FIRST): a canceling/canceled run is not resurrected by a late
-  // finish_work. The watcher owns settling canceling → canceled.
-  if (currentStatus === 'canceling' || currentStatus === 'canceled') {
-    return NextResponse.json(
-      { error: 'run was canceled — outcome ignored', code: 'RUN_CANCELED' },
-      { status: 409 },
-    )
-  }
-
-  // needs_input guard (Loops v3 Phase 3): a run parked on an unanswered question
-  // MUST NOT be clobbered into 'completed' by a stray finish_work. The park and any
-  // finish_work happen on DIFFERENT turns (the agent parks the turn on the ask, then
-  // finishes on a LATER resumed turn), so this should never race in practice — but a
-  // finish_work landing while the row is parked would erase the open question and
-  // strand the user's answer. Refuse it; the CAS below is a second line of defence.
-  if (currentStatus === 'needs_input') {
-    return NextResponse.json(
-      { error: 'run is waiting on user input — outcome ignored', code: 'RUN_NEEDS_INPUT' },
-      { status: 409 },
-    )
-  }
-
-  // Idempotency on an already-terminal row. A second finish_work from a follow-up
-  // turn against an already-settled run is a no-op that NEVER rewrites
-  // result_summary / deliverables — the first settle owns them.
-  if (TERMINAL.has(currentStatus)) {
-    if (currentStatus === 'completed') {
-      // Same terminal outcome replayed — safe no-op. The row's existing summary +
-      // deliverables are untouched (we return before any write).
-      return NextResponse.json({ ok: true, alreadySettled: true })
-    }
-    // Conflicting terminal outcome (failed) — refuse to overwrite.
-    return NextResponse.json(
-      { error: `run already settled as '${currentStatus}'`, code: 'OUTCOME_CONFLICT' },
-      { status: 409 },
-    )
-  }
-
-  const nowIso = new Date().toISOString()
-  const actionId = run.action_id as string | null
-
-  // ── Terminal settle on agent_run (CAS-guarded on the observed status) ────────
-  // Guard against a concurrent terminal write (watcher settling canceled) in the
-  // gap since our SELECT: only transition a row STILL in the status we observed.
-  const { data: settled } = await supabase
-    .from('agent_run')
-    .update({
-      status: 'completed',
-      result_summary: resultSummary,
-      deliverables,
-      finished_at: nowIso,
-    })
-    .eq('id', claims.agentRunId)
-    .eq('status', currentStatus)
-    .select('id')
-  if (!settled || settled.length === 0) {
-    // We lost the CAS: the row changed status in the SELECT→UPDATE gap. Do NOT blindly
-    // report success — re-read the WINNER and answer honestly, so the agent isn't told
-    // "already settled; stop now" when the run was actually canceled/parked with the
-    // outcome dropped (see the pre-CAS guards, which check the SAME statuses).
-    const { data: winner } = await supabase
-      .from('agent_run')
-      .select('status')
-      .eq('id', claims.agentRunId)
-      .maybeSingle()
-    const winnerStatus = (winner?.status as string | null) ?? null
-    if (winnerStatus === 'completed') {
-      // A concurrent completed-settle won — genuine idempotent replay.
-      return NextResponse.json({ ok: true, alreadySettled: true })
-    }
-    if (winnerStatus === 'canceling' || winnerStatus === 'canceled') {
-      return NextResponse.json(
-        { error: 'run was canceled — outcome ignored', code: 'RUN_CANCELED' },
-        { status: 409 },
-      )
-    }
-    if (winnerStatus === 'needs_input') {
-      return NextResponse.json(
-        { error: 'run is waiting on user input — outcome ignored', code: 'RUN_NEEDS_INPUT' },
-        { status: 409 },
-      )
-    }
-    // Anything else (failed, or a status we can't classify) — a real conflict; the
-    // outcome was NOT recorded, so don't claim it was.
-    return NextResponse.json(
-      { error: `run settled as '${winnerStatus ?? 'unknown'}' — outcome ignored`, code: 'OUTCOME_CONFLICT' },
-      { status: 409 },
-    )
-  }
-
-  // What the run was asked to hand back (agent_run.expects: a delegated child's
-  // brief, an attempt's card) against what it did. A shortfall never fails the
-  // run: an honest short result is reviewable. It rides on the ledger row, and
-  // the parent of a delegated child reads it off the child (delegation.ts).
-  const { unmet } = evaluateExpects(normalizeWorkExpects((run as { expects?: unknown }).expects), deliverables)
-
-  // The ledger row settles with the deliverables the user now reviews.
-  await mirrorAgentRunStatus(
-    supabase,
-    { agentRunId: claims.agentRunId, workspaceId: claims.workspaceId },
-    {
-      status: 'completed',
-      summary: resultSummary,
-      deliverables: deliverables as AgentRunDeliverable[],
-      ...(unmet.length > 0 ? { expectsUnmet: unmet } : {}),
-    },
-  )
-  // Suggestions the run staged without a document_id land in the first
-  // document it delivered (src/lib/suggestions/deliver.ts). With no document
-  // they stay homeless and expire a day on.
-  const firstDocument = (deliverables as AgentRunDeliverable[]).find((d) => d.type === 'document' && d.id)
-  if (firstDocument) {
-    const trackedJobId = await resolveWorkItemIdForAgentRun(supabase, claims.agentRunId)
-    if (trackedJobId) await placeRunSuggestions(supabase, { trackedJobId, documentId: firstDocument.id })
-  }
-  // A delegated child's parent picks its work back up.
-  await emitChildSettled(supabase, { childRunId: claims.agentRunId, workspaceId: claims.workspaceId })
-  // A run done as a teammate teaches that teammate's memory (plan row 15).
-  await requestMemorySummary({
-    agentRunId: claims.agentRunId,
-    workspaceId: claims.workspaceId,
-    teammateId: ((run as { ai_team_member_id?: string | null }).ai_team_member_id as string | null) ?? null,
-  })
-
-  // ── Tracked action → REVIEW, never Done (decision 9, Liam 2026-10-14) ──────
-  // The agent finished; the person marks it Done from the review (the ledger's
-  // Reviewed, resolve.ts settleWorkReview). One helper for every finish path
-  // (src/lib/actions/agent-finish.ts): a team state named like review, else
-  // where it is when started, else the first started state; agent_run_status
-  // back to idle. A delegated action and a For you Start settle the same way.
-  if (actionId) {
-    const triggeredBy = ((run as { triggered_by?: string | null }).triggered_by as string | null) ?? null
-    await moveActionToReview(supabase, {
-      actionId,
-      workspaceId: claims.workspaceId,
-      // The run's terminal settle: its run status goes back to idle.
-      resetRunStatus: true,
-      // The status write is an AGENT's, at the depth the run's row says (the
-      // flow loop guard), the same depth its tool calls carry.
-      actor: triggeredBy
-        ? {
-            userId: triggeredBy,
-            origin: {
-              actor: 'agent',
-              depth: statusChangeDepthForWorkRun(run as { origin?: string | null; origin_depth?: number | null }),
-              run_id: claims.agentRunId,
-            },
-          }
-        : null,
-    })
-  }
-
-  // The "ready for review" push is the ledger's (`work_needs_you`, sent by the
-  // mirror's needs_review transition above) — the one notification for work.
-
-  return NextResponse.json({ ok: true, alreadySettled: false })
 }

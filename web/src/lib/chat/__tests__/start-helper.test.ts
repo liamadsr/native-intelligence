@@ -36,6 +36,19 @@ vi.mock('@/lib/work/start-work-item', () => ({ snapshotResources: h.snapshot, wo
 vi.mock('@/lib/inngest/client', () => ({ inngest: { send: vi.fn() } }))
 vi.mock('@/lib/bots/bot-work-server', () => ({ findOwnItem: h.ownItem }))
 vi.mock('@/lib/chat/teammate-access', () => ({ callerReachableTeammateIds: h.reach }))
+// The person's AI job settings (docs/plans/models-and-jobs.md): none unless a test sets them.
+const jobs = vi.hoisted(() => ({ readJobSettings: vi.fn(async (..._args: unknown[]) => [] as unknown[]) }))
+vi.mock('@/lib/ai/jobs/store', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/ai/jobs/store')>()),
+  readJobSettings: jobs.readJobSettings,
+  readUsagePlanRow: async () => ({ is_paid_plan: true }),
+}))
+// The daily Strong cap a Strong setting asks (strong-gate.ts): granted unless a test refuses it.
+const cap = vi.hoisted(() => ({ gate: vi.fn(async (..._args: unknown[]) => ({ ok: true, strong: true }) as unknown) }))
+vi.mock('@/lib/ai/jobs/strong-gate', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/ai/jobs/strong-gate')>()),
+  gateSettingModel: cap.gate,
+}))
 
 const claims = { userId: 'owner', workspaceId: 'workspace', conversationId: 'conversation' } as ChatRunTokenClaims
 const input = { task: 'Find pricing', context: 'Acme', hand_back: 'A sourced document' }
@@ -56,6 +69,8 @@ beforeEach(() => {
   h.snapshot.mockResolvedValue([])
   h.ownItem.mockResolvedValue(null)
   h.paused.mockResolvedValue(false)
+  jobs.readJobSettings.mockResolvedValue([])
+  cap.gate.mockResolvedValue({ ok: true, strong: true })
 })
 
 describe('startServerHelper (A6 slice 5)', () => {
@@ -127,7 +142,7 @@ describe('start_helper', () => {
       task: 'Find pricing\nAcme', turnExcerpt: 'use the best model', defaultTier: 'think',
     })
     // The rules' Strong runs on Sonnet: its roster key is stored beside the tier.
-    expect(upd.update).toHaveBeenCalledWith({ model_tier: 'strong', model_tier_by: 'rule', helper_model: 'sonnet' })
+    expect(upd.update).toHaveBeenCalledWith({ model_tier: 'strong', model_tier_by: 'rule', helper_model: 'sonnet', job_key: 'helpers' })
     expect(upd.eq.mock.calls).toEqual([['id', 'run'], ['workspace_id', 'workspace']])
     expect(upd.is).toHaveBeenCalledWith('model_tier', null)
     expect(upd.update.mock.invocationCallOrder[0]).toBeLessThan(send.mock.invocationCallOrder[0])
@@ -146,7 +161,7 @@ describe('start_helper', () => {
     const decideTier = vi.fn().mockResolvedValue({ route: { tier: 'fast', by: 'agent', signals: ['chose_haiku'], model: 'haiku' }, undecided: false })
     const out = await startChatHelper(f.client as never, claims, at('eve-call'), { ...input, model: 'haiku' }, { send, decideTier })
     expect(decideTier).toHaveBeenCalledWith(f.client, expect.objectContaining({ requested: 'haiku', defaultTier: 'think' }))
-    expect(upd.update).toHaveBeenCalledWith({ model_tier: 'fast', model_tier_by: 'agent', helper_model: 'haiku' })
+    expect(upd.update).toHaveBeenCalledWith({ model_tier: 'fast', model_tier_by: 'agent', helper_model: 'haiku', job_key: 'helpers' })
     expect(out).toMatchObject({ status: 'started', model: 'haiku', model_name: 'Claude Haiku 5.5' })
   })
 
@@ -160,6 +175,20 @@ describe('start_helper', () => {
     const decideTier = vi.fn().mockResolvedValue({ route: { tier: 'strong', by: 'agent', signals: ['chose_opus'], model: 'opus' }, undecided: false })
     await startChatHelper(f.client as never, claims, at('eve-call'), { ...input, model: 'opus' }, { send, decideTier })
     expect(retry.update).toHaveBeenCalledWith({ model_tier: 'strong', model_tier_by: 'rule' })
+  })
+
+  it('before migration 730 it stores the model without the run\'s job (no job_key column), in one more write', async () => {
+    const f = db(); const send = vi.fn().mockResolvedValue({})
+    const first = { update: vi.fn(), eq: vi.fn(), is: vi.fn().mockResolvedValue({ error: { code: 'PGRST204', message: "Could not find the 'job_key' column of 'agent_run' in the schema cache" } }) }
+    first.update.mockReturnValue(first); first.eq.mockReturnValue(first)
+    const retry = { update: vi.fn(), eq: vi.fn(), is: vi.fn().mockResolvedValue({ error: null }) }
+    retry.update.mockReturnValue(retry); retry.eq.mockReturnValue(retry)
+    f.client.from.mockReturnValueOnce(first).mockReturnValueOnce(retry)
+    const decideTier = vi.fn().mockResolvedValue({ route: { tier: 'fast', by: 'agent', signals: ['chose_haiku'], model: 'haiku' }, undecided: false })
+    const out = await startChatHelper(f.client as never, claims, at('eve-call'), { ...input, model: 'haiku' }, { send, decideTier })
+    expect(first.update).toHaveBeenCalledWith({ model_tier: 'fast', model_tier_by: 'agent', helper_model: 'haiku', job_key: 'helpers' })
+    expect(retry.update).toHaveBeenCalledWith({ model_tier: 'fast', model_tier_by: 'agent', helper_model: 'haiku' })
+    expect(out).toMatchObject({ status: 'started', model: 'haiku' })
   })
 
   it('a tier that cannot be stored never stops the start (the run reads Think)', async () => {
@@ -468,6 +497,21 @@ describe('queued-helper crash recovery', () => {
     expect(await recoverQueuedChatHelpers(client as never, Date.now(), { send })).toBe(0)
     expect(send).toHaveBeenCalledTimes(1)
   })
+
+  it('never re-sends a run that waits for the person’s computer (its wait’s end dispatches it)', async () => {
+    const send = vi.fn(async () => undefined)
+    const runQuery = { select: vi.fn(), eq: vi.fn(), is: vi.fn(), lt: vi.fn(), order: vi.fn(), limit: vi.fn().mockResolvedValue({ data: [{ id: 'run-w', workspace_id: 'workspace', kind: 'workspace', status: 'queued' }], error: null }) }
+    for (const k of ['select', 'eq', 'is', 'lt', 'order'] as const) runQuery[k].mockReturnValue(runQuery)
+    const waitQuery = { select: vi.fn(), eq: vi.fn(), limit: vi.fn().mockResolvedValue({ data: [{ id: 'w-1' }], error: null }) }
+    waitQuery.select.mockReturnValue(waitQuery); waitQuery.eq.mockReturnValue(waitQuery)
+    const policyQuery = { select: vi.fn(), eq: vi.fn(), maybeSingle: vi.fn().mockResolvedValue({ data: { settings: {} }, error: null }) }
+    policyQuery.select.mockReturnValue(policyQuery); policyQuery.eq.mockReturnValue(policyQuery)
+    const client = { from: vi.fn((table: string) => (table === 'agent_run' ? runQuery : table === 'ai_job_wait' ? waitQuery : policyQuery)) }
+    h.mirror.mockResolvedValue({ id: 'work-1', inert: false })
+    expect(await recoverQueuedChatHelpers(client as never, Date.parse('2026-10-01T00:00:00Z'), { send })).toBe(0)
+    expect(send).not.toHaveBeenCalled()
+    expect(waitQuery.eq.mock.calls).toEqual([['subject_kind', 'agent_run'], ['subject_id', 'run-w'], ['status', 'waiting']])
+  })
 })
 
 describe('a server-started helper\'s ceiling (A6 review: read and draft only)', () => {
@@ -525,10 +569,23 @@ describe('start_helper from a check-in (docs/plans/now-file.md, migration 443)',
       expect(String(args.p_task_prompt)).toContain('started this on its own')
       // Never the rules' tier: no decision, the light model stored as fixed.
       expect(decideTier).not.toHaveBeenCalled()
-      expect([model, f.updates[0]]).toEqual([model, { model_tier: 'fast', model_tier_by: 'fixed', helper_model: runsOn }])
+      expect([model, f.updates[0]]).toEqual([model, { model_tier: 'fast', model_tier_by: 'fixed', helper_model: runsOn, job_key: 'helpers' }])
     }
     expect(checkInHelperModel(undefined)).toBe(CHECK_IN_HELPER_MODEL)
     expect(helperModelEntry(CHECK_IN_HELPER_MODEL).tier).toBe('fast')
+  })
+
+  it("the person's helpers row replaces the light model; a light model the agent named still wins", async () => {
+    const f = checkInDb()
+    const jobSettingModel = vi.fn().mockResolvedValue({ key: 'sonnet', ignored: null })
+    await startChatHelper(f.client as never, checkIn, at('call'), { ...input, item: `work:${W}`, model: 'opus' }, { send: vi.fn(), jobSettingModel })
+    expect(jobSettingModel).toHaveBeenCalledWith(f.client, 'owner', 'helpers', expect.objectContaining({ key: expect.stringMatching(/^run:/), surface: 'background_helper' }))
+    expect(f.updates[0]).toEqual({ model_tier: 'strong', model_tier_by: 'fixed', helper_model: 'sonnet', job_key: 'helpers' })
+    const light = checkInDb()
+    const unread = vi.fn().mockResolvedValue({ key: 'sonnet', ignored: null })
+    await startChatHelper(light.client as never, checkIn, at('call'), { ...input, item: `work:${W}`, model: 'haiku' }, { send: vi.fn(), jobSettingModel: unread })
+    expect(unread).not.toHaveBeenCalled()
+    expect(light.updates[0]).toEqual({ model_tier: 'fast', model_tier_by: 'fixed', helper_model: 'haiku', job_key: 'helpers' })
   })
 
   it('names one item the Now file tracks, or nothing starts (refused before the RPC)', async () => {
@@ -564,5 +621,113 @@ describe('start_helper from a check-in (docs/plans/now-file.md, migration 443)',
   it('the tool’s schema takes the item, as a check-in only field', () => {
     expect(startHelperSchema.safeParse({ task: 'x', item: `work:${W}` }).success).toBe(true)
     expect(startHelperSchema.shape.item.description).toContain('Only in your check-in')
+  })
+})
+
+describe("a helper's model and the person's AI job settings (docs/plans/models-and-jobs.md)", () => {
+  /** A client whose tier write is captured. */
+  function storeDb() {
+    const f = db()
+    const updates: Array<Record<string, unknown>> = []
+    const upd = { update: vi.fn((u: Record<string, unknown>) => (updates.push(u), upd)), eq: vi.fn(), is: vi.fn().mockResolvedValue({ error: null }) }
+    upd.eq.mockReturnValue(upd)
+    f.client.from.mockReturnValueOnce(upd)
+    return { ...f, updates }
+  }
+
+  it('a chat start with no model named: the helpers row wins over the rules, stored as fixed', async () => {
+    const f = storeDb()
+    const decideTier = vi.fn()
+    const jobSettingModel = vi.fn().mockResolvedValue({ key: 'gpt-luna', ignored: null })
+    await startChatHelper(f.client as never, claims, at('c'), input, { send: vi.fn(), decideTier, jobSettingModel })
+    expect(jobSettingModel).toHaveBeenCalledWith(f.client, 'owner', 'helpers', expect.objectContaining({ key: expect.stringMatching(/^run:/), surface: 'background_helper' }))
+    expect(decideTier).not.toHaveBeenCalled()
+    expect(f.updates[0]).toEqual({ model_tier: 'fast', model_tier_by: 'fixed', helper_model: 'gpt-luna', job_key: 'helpers' })
+  })
+
+  it('no row: the rules decide, as before', async () => {
+    const f = storeDb()
+    const decideTier = vi.fn().mockResolvedValue({ route: { tier: 'think', by: 'rule', signals: [] }, undecided: false })
+    await startChatHelper(f.client as never, claims, at('c'), input, { send: vi.fn(), decideTier, jobSettingModel: vi.fn().mockResolvedValue({ key: null, ignored: null }) })
+    expect(decideTier).toHaveBeenCalledOnce()
+    expect(f.updates[0]).toEqual({ model_tier: 'think', model_tier_by: 'rule', helper_model: 'flash-thinking', job_key: 'helpers' })
+  })
+
+  it('the model the main agent named for the task wins: the row is not read', async () => {
+    const f = storeDb()
+    const decideTier = vi.fn().mockResolvedValue({ route: { tier: 'fast', by: 'agent', signals: ['chose_haiku'], model: 'haiku' }, undecided: false })
+    const jobSettingModel = vi.fn().mockResolvedValue({ key: 'opus', ignored: null })
+    await startChatHelper(f.client as never, claims, at('c'), { ...input, model: 'haiku' }, { send: vi.fn(), decideTier, jobSettingModel })
+    expect(jobSettingModel).not.toHaveBeenCalled()
+    expect(f.updates[0]).toMatchObject({ helper_model: 'haiku' })
+  })
+
+  it("meeting prep reads the briefings row, and the person's row is not held to a server start's Think ceiling", async () => {
+    const start = { kind: 'meeting_prep' as const, workspaceId: 'workspace', userId: 'owner', conversationId: 'conversation', scope: 'meeting-prep', subject: 'cap-1', callId: 'prep' }
+    const f = storeDb()
+    const decideTier = vi.fn()
+    const jobSettingModel = vi.fn().mockResolvedValue({ key: 'sonnet', ignored: null })
+    await startServerHelper(f.client as never, start, input, { send: vi.fn(), decideTier, jobSettingModel })
+    expect(jobSettingModel).toHaveBeenCalledWith(f.client, 'owner', 'briefings', expect.objectContaining({ key: expect.stringMatching(/^run:/), surface: 'background_helper' }))
+    expect(decideTier).not.toHaveBeenCalled()
+    expect(f.updates[0]).toEqual({ model_tier: 'strong', model_tier_by: 'fixed', helper_model: 'sonnet', job_key: 'briefings' })
+  })
+
+  it("the Dreamer: its Think model with no row, the dreamer row's model with one", async () => {
+    const start = { kind: 'dreamer' as const, workspaceId: 'workspace', userId: 'owner', conversationId: 'conversation', scope: 'dreamer', subject: 'night-1', callId: 'dream' }
+    const none = storeDb()
+    await startServerHelper(none.client as never, start, { ...input, model: 'opus' }, { send: vi.fn(), jobSettingModel: vi.fn().mockResolvedValue({ key: null, ignored: null }) })
+    expect(none.updates[0]).toEqual({ model_tier: 'think', model_tier_by: 'fixed', helper_model: 'flash-thinking', job_key: 'dreamer' })
+    const set = storeDb()
+    const jobSettingModel = vi.fn().mockResolvedValue({ key: 'haiku', ignored: null })
+    await startServerHelper(set.client as never, start, input, { send: vi.fn(), jobSettingModel })
+    expect(jobSettingModel).toHaveBeenCalledWith(set.client, 'owner', 'dreamer', expect.objectContaining({ key: expect.stringMatching(/^run:/), surface: 'background_helper' }))
+    expect(set.updates[0]).toEqual({ model_tier: 'fast', model_tier_by: 'fixed', helper_model: 'haiku', job_key: 'dreamer' })
+  })
+
+  it('through the real resolver: a premium row runs on a paid plan', async () => {
+    jobs.readJobSettings.mockResolvedValueOnce([
+      { jobKey: 'helpers', engine: 'ours', model: 'claude-opus-5-5', effort: null, deviceId: null, ifUnavailable: null, waitMinutes: null, waitThen: null, updatedAt: null },
+    ])
+    const f = storeDb()
+    await startChatHelper(f.client as never, claims, at('c'), input, { send: vi.fn(), decideTier: vi.fn() })
+    expect(jobs.readJobSettings).toHaveBeenCalledWith(f.client, 'owner', ['helpers'])
+    expect(f.updates[0]).toEqual({ model_tier: 'strong', model_tier_by: 'fixed', helper_model: 'opus', job_key: 'helpers' })
+    // The Strong pick asked the daily cap, under the run's key.
+    expect(cap.gate).toHaveBeenCalledWith(f.client, 'helpers', 'claude-opus-5-5', expect.objectContaining({ userId: 'owner', workspaceId: 'workspace', key: expect.stringMatching(/^run:/), surface: 'background_helper', isPaidPlan: true }), {})
+  })
+
+  it('a Strong row at the daily cap: the run takes what it runs with no setting (the rules), never the row\'s model', async () => {
+    jobs.readJobSettings.mockResolvedValueOnce([
+      { jobKey: 'helpers', engine: 'ours', model: 'claude-opus-5-5', effort: null, deviceId: null, ifUnavailable: null, waitMinutes: null, waitThen: null, updatedAt: null },
+    ])
+    cap.gate.mockResolvedValueOnce({ ok: false, reason: 'daily_cap' })
+    const f = storeDb()
+    const decideTier = vi.fn().mockResolvedValue({ route: { tier: 'think', by: 'cap', signals: ['daily_cap'] }, undecided: false })
+    await startChatHelper(f.client as never, claims, at('c'), input, { send: vi.fn(), decideTier })
+    expect(decideTier).toHaveBeenCalledOnce()
+    expect(f.updates[0]).toEqual({ model_tier: 'think', model_tier_by: 'cap', helper_model: 'flash-thinking', job_key: 'helpers' })
+  })
+
+  it('a Strong row for the Dreamer at the cap: its Think model, as with no row', async () => {
+    jobs.readJobSettings.mockResolvedValueOnce([
+      { jobKey: 'dreamer', engine: 'ours', model: 'claude-sonnet-5-5', effort: null, deviceId: null, ifUnavailable: null, waitMinutes: null, waitThen: null, updatedAt: null },
+    ])
+    cap.gate.mockResolvedValueOnce({ ok: false, reason: 'daily_cap' })
+    const start = { kind: 'dreamer' as const, workspaceId: 'workspace', userId: 'owner', conversationId: 'conversation', scope: 'dreamer', subject: 'night-2', callId: 'dream' }
+    const f = storeDb()
+    await startServerHelper(f.client as never, start, input, { send: vi.fn() })
+    expect(f.updates[0]).toEqual({ model_tier: 'think', model_tier_by: 'fixed', helper_model: 'flash-thinking', job_key: 'dreamer' })
+  })
+
+  it('a row cheaper than the default never asks the cap, and always runs', async () => {
+    jobs.readJobSettings.mockResolvedValueOnce([
+      { jobKey: 'helpers', engine: 'ours', model: 'gpt-5.6-luna', effort: null, deviceId: null, ifUnavailable: null, waitMinutes: null, waitThen: null, updatedAt: null },
+    ])
+    cap.gate.mockResolvedValue({ ok: false, reason: 'daily_cap' })
+    const f = storeDb()
+    await startChatHelper(f.client as never, claims, at('c'), input, { send: vi.fn(), decideTier: vi.fn() })
+    expect(cap.gate).not.toHaveBeenCalled()
+    expect(f.updates[0]).toEqual({ model_tier: 'fast', model_tier_by: 'fixed', helper_model: 'gpt-luna', job_key: 'helpers' })
   })
 })

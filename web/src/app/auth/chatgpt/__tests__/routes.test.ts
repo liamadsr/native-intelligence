@@ -11,10 +11,14 @@ import { fakeService, type FakeService } from '@/lib/chatgpt/__tests__/fake-serv
 const hoisted = vi.hoisted(() => ({
   svc: null as unknown as FakeService,
   verifyOtp: vi.fn(async (_p: { token_hash: string; type: string }) => ({ error: null as { message: string } | null })),
+  /** The signed-in person in connect mode (null: nobody). */
+  sessionUser: null as { id: string } | null,
 }))
 
 vi.mock('@/lib/admin', () => ({ getServiceClient: () => hoisted.svc.client }))
-vi.mock('@/lib/supabase/server', () => ({ createClient: async () => ({ auth: { verifyOtp: hoisted.verifyOtp } }) }))
+vi.mock('@/lib/supabase/server', () => ({
+  createClient: async () => ({ auth: { verifyOtp: hoisted.verifyOtp, getUser: async () => ({ data: { user: hoisted.sessionUser } }) } }),
+}))
 
 import { GET as start } from '../route'
 import { GET as callback } from '../callback/route'
@@ -71,6 +75,7 @@ beforeEach(() => {
   vi.stubEnv('CHATGPT_REDIRECT_URI', '')
   hoisted.svc = fakeService()
   hoisted.verifyOtp.mockClear()
+  hoisted.sessionUser = null
   resetJwksCacheForTests()
   tokenBody = {}
   fetchMock = vi.fn(async (url: string) => {
@@ -170,5 +175,50 @@ describe('GET /auth/chatgpt/callback', () => {
     tokenBody = { access_token: 'at', id_token: idToken(nonce, { email_verified: false }), expires_in: 3600 }
     expect((await finish(cookie, `code=c1&state=${state}`)).headers.get('location')).toBe(`${ORIGIN}/login?error=unverified_email`)
     expect(hoisted.verifyOtp).not.toHaveBeenCalled()
+  })
+})
+
+describe('connect mode (Settings › Models › Engines)', () => {
+  const ME = '0a000000-0000-4000-8000-00000000000a'
+  const ENGINES = `${ORIGIN}/account/settings/models?tab=engines`
+
+  it('needs a signed-in person to start', async () => {
+    const res = await start(new NextRequest(`${ORIGIN}/auth/chatgpt?connect=1`))
+    expect(res.headers.get('location')).toBe(`${ORIGIN}/login`)
+  })
+
+  it('stores the plan for the signed-in person, signs no one in, and lands on the Engines tab', async () => {
+    hoisted.sessionUser = { id: ME }
+    const { cookie, state, nonce } = await begin('?connect=1')
+    tokenBody = { access_token: 'at', refresh_token: 'rt', id_token: idToken(nonce), expires_in: 3600, scope: 'openid email chatgpt.tokens.use.direct' }
+    const res = await finish(cookie, `code=c1&state=${state}`)
+    expect(res.headers.get('location')).toBe(`${ENGINES}&chatgpt=connected`)
+    expect(hoisted.verifyOtp).not.toHaveBeenCalled()
+    expect(hoisted.svc.calls.createUser).toEqual([])
+    const [conn] = [...hoisted.svc.rows.values()]
+    expect(conn).toMatchObject({ user_id: ME, subject: 'chatgpt-sub', plan_enabled: true, status: 'active' })
+    // The same token handling a sign-in uses: encrypted, never the token itself.
+    expect(JSON.stringify(conn)).not.toContain('"at"')
+  })
+
+  it('refuses a ChatGPT account linked to someone else, and a session that changed hands', async () => {
+    hoisted.sessionUser = { id: ME }
+    hoisted.svc.rows.set('other', { user_id: 'someone-else', issuer: 'https://auth.openai.com', subject: 'chatgpt-sub' })
+    let { cookie, state, nonce } = await begin('?connect=1')
+    tokenBody = { access_token: 'at', id_token: idToken(nonce), expires_in: 3600, scope: 'openid' }
+    expect((await finish(cookie, `code=c1&state=${state}`)).headers.get('location')).toBe(`${ENGINES}&chatgpt=linked_elsewhere`)
+
+    hoisted.svc.rows.clear()
+    ;({ cookie, state, nonce } = await begin('?connect=1'))
+    hoisted.sessionUser = { id: 'b0000000-0000-4000-8000-00000000000b' }
+    tokenBody = { access_token: 'at', id_token: idToken(nonce), expires_in: 3600, scope: 'openid' }
+    expect((await finish(cookie, `code=c1&state=${state}`)).headers.get('location')).toBe(`${ENGINES}&chatgpt=failed`)
+    expect(hoisted.svc.rows.size).toBe(0)
+  })
+
+  it('a declined consent goes back to the Engines tab', async () => {
+    hoisted.sessionUser = { id: ME }
+    const { cookie, state } = await begin('?connect=1')
+    expect((await finish(cookie, `error=access_denied&state=${state}`)).headers.get('location')).toBe(`${ENGINES}&chatgpt=declined`)
   })
 })

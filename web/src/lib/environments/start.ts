@@ -32,6 +32,7 @@ import { ACTION_REQUEST_PREFIX, nextActionStartId, startActionMacJob, type Perso
 import { runEnvironmentIdFor, runEnvironmentShared, runEnvironmentUsable } from './resolve'
 import { assertMacOffers, getEnvironment, setFolderSetting } from './store'
 import { EnvironmentError, RUN_ENVIRONMENT_UNUSABLE_CODE, editsNotAllowedReason, isRepoFullName, type MacEnvironment, type MacFolder } from './types'
+import { writeWithJobKey } from '@/lib/agent-run/job-key-column'
 
 type Svc = SupabaseClient
 
@@ -125,20 +126,25 @@ async function startCloudRun(svc: Svc, input: CloudStartInput): Promise<StartInE
     environmentId = await runEnvironmentIdFor(svc, { projectId: input.projectId, workspaceId: input.workspaceId, userId: input.userId })
   }
 
-  const { data: run, error: runErr } = await input.db
-    .from('agent_run')
-    .insert({
-      workspace_id: input.workspaceId,
-      action_id: input.actionId,
-      ai_team_member_id: input.aiTeamMemberId,
-      triggered_by: input.userId,
-      status: 'queued',
-      repo_full_name: input.repo,
-      environment_id: environmentId,
-      ...(input.fireKey ? { fire_key: input.fireKey } : {}),
-    })
-    .select('id')
-    .single()
+  // A cloud coding run (docs/plans/models-and-jobs.md): its job rides the
+  // insert, and is dropped on a database without migration 730's column.
+  const { data: run, error: runErr } = await writeWithJobKey('cloud_coding', (jobKey) =>
+    input.db
+      .from('agent_run')
+      .insert({
+        workspace_id: input.workspaceId,
+        action_id: input.actionId,
+        ai_team_member_id: input.aiTeamMemberId,
+        triggered_by: input.userId,
+        status: 'queued',
+        repo_full_name: input.repo,
+        environment_id: environmentId,
+        ...(input.fireKey ? { fire_key: input.fireKey } : {}),
+        ...jobKey,
+      })
+      .select('id')
+      .single(),
+  )
   if (runErr || !run) {
     // A retried call raced its first: that one's run stands.
     if (runErr?.code === '23505' && input.fireKey) {

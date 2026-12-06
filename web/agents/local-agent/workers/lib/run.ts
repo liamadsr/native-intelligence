@@ -18,6 +18,13 @@
  *   5. `ready`, then the stdin lines, one at a time, in order (like the
  *      launcher's chain).
  *
+ * A background job (LOCAL_AGENT_RESTRICTED, env.ts) runs the same way, with
+ * its restrictions passed down: the summary-only manager tools and no
+ * `ask_manager` (manager-tools.ts), the restricted fence (agent-profile.ts:
+ * outbound 443 and this job's MCP port only), and the driver's restricted
+ * session (driver.ts, claude-stream.ts), which refuses an entry not marked
+ * `backgroundJobs` before the CLI starts.
+ *
  * stdout carries ONLY protocol lines. Logs, the agent's stderr included, go to
  * stderr (the desktop's log). The MCP bearer is never logged.
  */
@@ -199,7 +206,7 @@ export async function runWorker(opts: { env?: WorkerEnv; registry?: Registry } =
     agentTmp = realpathSync(mkdtempSync(AGENT_TMP_PREFIX))
     const extraEnv = entryEnv(entry, { cli: launch.bin, tmp: agentTmp, home: agentHome })
     // The agent can call the tools only once it runs, and it runs only after the driver exists.
-    const manager = createManagerTools((event, pullRequest) => driver?.onManagerEvent(event, pullRequest), launch.mode)
+    const manager = createManagerTools((event, pullRequest) => driver?.onManagerEvent(event, pullRequest), launch.mode, { restricted: launch.restricted })
     // The workspace tools, read once: no file (or a bad one) and the job runs as without.
     const tools = loadToolsFile(launch.toolsFile, log)
     workspace = tools ? createWorkspaceBridge(tools, { write: (line) => !silenced && write(line), log, turn: () => driver?.currentTurnId() ?? null }) : null
@@ -207,7 +214,7 @@ export async function runWorker(opts: { env?: WorkerEnv; registry?: Registry } =
     const bridge = workspace
     mcp = await startManagerMcp(
       (name, args, signal) => (managerNames.has(name) || !bridge ? manager.call(name, args, signal) : bridge.call(name, args, signal)),
-      { log, ...(tools ? { workspaceTools: tools.tools, workspaceInstructions: workspaceSection(tools.instructions) ?? undefined } : {}) },
+      { log, ...(launch.restricted ? { restricted: true } : {}), ...(tools ? { workspaceTools: tools.tools, workspaceInstructions: workspaceSection(tools.instructions) ?? undefined } : {}) },
     )
     workspaceText = tools ? tools.instructions : undefined
     if (exiting) return
@@ -233,6 +240,8 @@ export async function runWorker(opts: { env?: WorkerEnv; registry?: Registry } =
       closedPorts: launch.closedPorts.filter((p) => p !== mcp?.port),
       jobId: launch.jobId,
       fenceDir: launch.fenceDir,
+      // A background job: outbound only to 443 and this job's own MCP port, nothing bound (agent-profile.ts).
+      ...(launch.restricted ? { restricted: true, mcpPort: mcp.port } : {}),
       readProtected: cfg.profileInput.readProtected,
       ...(cfg.profileInput.toolchainRealpaths ? { toolchainRealpaths: cfg.profileInput.toolchainRealpaths } : {}),
     })
@@ -263,6 +272,7 @@ export async function runWorker(opts: { env?: WorkerEnv; registry?: Registry } =
         // The person's model and effort (721), checked against the entry at launch (env.ts).
         model: launch.model,
         effort: launch.effort,
+        ...(launch.restricted ? { restricted: true } : {}),
       },
       {
         write: (msg) => {
@@ -277,7 +287,7 @@ export async function runWorker(opts: { env?: WorkerEnv; registry?: Registry } =
     ;({ version } = await driver.initialize().catch((err: unknown) => {
       throw new WorkerLaunchError(message(err))
     }))
-    log(`[worker] ${label} ${version} in ${launch.mode} mode; manager tools on 127.0.0.1:${mcp.port}`)
+    log(`[worker] ${label} ${version} in ${launch.mode} mode${launch.restricted ? ' (background job, restricted)' : ''}; manager tools on 127.0.0.1:${mcp.port}`)
   } catch (err) {
     if (exiting) return // the stop ended the launch: not a failure to report
     return fatal(err instanceof WorkerLaunchError || err instanceof AgentHomeError ? err.message : `${label} could not start: ${message(err)}`)
