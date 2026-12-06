@@ -170,7 +170,10 @@ pub async fn send(base: &str, body: Vec<u8>) -> Result<Value, String> {
         .body(body)
         .send()
         .await
-        .map_err(|e| if e.is_timeout() { "the model took too long to answer".to_string() } else { MODEL_DOWN.to_string() })?;
+        // No connection in time is the model being down, not a slow answer:
+        // Windows keeps retrying a closed port past the connect timeout
+        // where macOS refuses at once.
+        .map_err(|e| if e.is_timeout() && !e.is_connect() { "the model took too long to answer".to_string() } else { MODEL_DOWN.to_string() })?;
     if resp.status().is_redirection() {
         return Err(super::servers::REDIRECT.into());
     }
