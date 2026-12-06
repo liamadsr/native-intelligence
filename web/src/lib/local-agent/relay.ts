@@ -61,13 +61,15 @@ export function isAllowedModel(id: unknown): id is string {
 // ── The session token's checks ─────────────────────────────────────────────
 
 /** The session columns every check reads. */
-export const TOKEN_SESSION_COLUMNS = 'id, user_id, workspace_id, status, expires_at, lease_expires_at, updated_at, stop_requested_at'
+export const TOKEN_SESSION_COLUMNS = 'id, user_id, workspace_id, device_id, status, expires_at, lease_expires_at, updated_at, stop_requested_at'
 
 /** A local_agent_session row as {@link checkSessionToken} reads it (plus any extra columns asked for). */
 export interface TokenSessionRow {
   id: string
   user_id: string
   workspace_id: string
+  /** The Mac the session runs on (410's local_agent_session.device_id): the usage row's device. */
+  device_id: string | null
   status: string
   expires_at: string
   lease_expires_at: string | null

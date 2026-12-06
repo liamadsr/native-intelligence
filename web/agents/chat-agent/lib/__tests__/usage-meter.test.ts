@@ -267,6 +267,7 @@ describe('usage-meter hook', () => {
       toolCalls: 1,
       toolDiscoveries: 0,
       generationIds: ['gen_turn_0_0', 'gen_turn_0_1'],
+      gatewayBilling: { billed: 2, zero: 0, unreported: 0 },
       durationMs: 6000,
       firstEventAt: '2026-09-25T10:00:01.000Z',
       terminalAt: '2026-09-25T10:00:07.000Z',

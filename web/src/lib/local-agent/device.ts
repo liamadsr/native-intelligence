@@ -18,10 +18,12 @@
  * and every upload renews the lease (2 min) and moves the ledger (ledger.ts).
  */
 
+import { pendingLocalCallIds } from './local-model-calls'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { ensureMacEnvironment } from '@/lib/environments/mac'
-import { cleanWorkerOffers, isBaseBranch, isMissingColumnError, isMacCapability, isModelChoice, isWorkerId, type MacCapability, type MacWorkerOffer } from '@/lib/environments/types'
+import { BACKGROUND_GRANT, BACKGROUND_WORKERS, cleanWorkerOffers, isBaseBranch, isMissingColumnError, isMacCapability, isModelChoice, isWorkerId, type MacCapability, type MacWorkerOffer } from '@/lib/environments/types'
 import { LEDGER_SILENT_TOOLS, moveTurn, nextTurn, stepFromTool, turnStatus, type LedgerMove } from './ledger'
+import { noteDeviceBeat } from './presence'
 import { isGithubPullRequestUrl, isSessionBranch } from './pull-request'
 import {
   LEASE_MS,
@@ -32,6 +34,7 @@ import {
   UNATTENDED_KEY_PREFIX,
   ACTION_JOB_KEY_PREFIX,
   SESSION_SELECT,
+  isBackgroundSession,
   isCodeJob,
   isUnattendedKey,
   isUuid,
@@ -50,6 +53,7 @@ import {
   type LocalAgentStatus,
 } from './store'
 import { codeJobClaimRequest } from './code-thread'
+import { cleanLocalModels, mirrorBackgroundAgents, mirrorLocalModels, takeLocalModelRequests, type LocalModelsReport, type PendingLocalModelRequestOut } from './local-models'
 import { revivalRefusedReason } from './transcript-view'
 
 type Svc = SupabaseClient
@@ -122,6 +126,28 @@ export interface HeartbeatInput {
    * an older relay or app, which has no line.
    */
   queuedJobIds?: string[]
+  /**
+   * Its local models (models-and-jobs phase 2, migration 731):
+   * `local_models_list`'s answer, cleaned (cleanLocalModels). Absent: the
+   * beat didn't say (an older relay or app), and what was said before stays.
+   */
+  localModels?: LocalModelsReport
+  /**
+   * Phase 5 (migration 734): the coding agents the person allowed, on this
+   * computer's own confirm, to run background jobs here (worker ids, cleaned).
+   * Absent: the beat didn't say (an older relay or app), and what was said
+   * before stays.
+   */
+  backgroundAgents?: string[]
+}
+
+/** At most this many background agents are kept for a computer (734's check allows 16). */
+export const MAX_BACKGROUND_AGENTS = 8
+
+/** A heartbeat's `backgroundAgents`, cleaned: worker ids, each once; null when it isn't a list. Pure. */
+export function cleanBackgroundAgents(raw: unknown): string[] | null {
+  if (!Array.isArray(raw)) return null
+  return [...new Set((raw as unknown[]).slice(0, 64).filter(isWorkerId))].slice(0, MAX_BACKGROUND_AGENTS)
 }
 
 /** A removed Mac's heartbeat (environments, "Remove this Mac"): 409 details.code. */
@@ -165,8 +191,12 @@ export function parseHeartbeat(body: unknown): HeartbeatInput {
     if (!Array.isArray(b.queuedJobIds) || b.queuedJobIds.length > 500) throw new LocalAgentError('bad_request', 'queuedJobIds must be an array')
     queuedJobIds = (b.queuedJobIds as unknown[]).filter(isUuid)
   }
+  const localModels = b.localModels === undefined ? null : cleanLocalModels(b.localModels)
+  const backgroundAgents = cleanBackgroundAgents(b.backgroundAgents)
   return {
+    ...(backgroundAgents ? { backgroundAgents } : {}),
     ...(queuedJobIds ? { queuedJobIds } : {}),
+    ...(localModels ? { localModels } : {}),
     deviceId: b.deviceId,
     name,
     platform,
@@ -195,9 +225,9 @@ export async function heartbeat(
   const now = Date.now()
   // At most MAX_DEVICES per person (removed Macs don't count): a new or
   // returning device beyond that is refused.
-  const { data: known, error: knownError } = await svc.from('user_device').select('id, removed_at').eq('user_id', userId)
+  const { data: known, error: knownError } = await svc.from('user_device').select('id, removed_at, last_seen_at').eq('user_id', userId)
   if (knownError) throw new Error(`devices read failed: ${knownError.message}`)
-  const devices = (known ?? []) as Array<{ id: string; removed_at?: string | null }>
+  const devices = (known ?? []) as Array<{ id: string; removed_at?: string | null; last_seen_at?: string | null }>
   const mine = devices.find((d) => d.id === input.deviceId)
   const isNewDevice = !mine
   const returning = !!mine?.removed_at
@@ -206,6 +236,9 @@ export async function heartbeat(
   if ((isNewDevice || returning) && activeOthers >= MAX_DEVICES) {
     throw new LocalAgentError('conflict', `At most ${MAX_DEVICES} Macs can run local agents; remove one first`, { code: 'TOO_MANY_DEVICES' })
   }
+  // Back from an offline spell: wake the jobs waiting for it (presence.ts),
+  // once per transition, before this beat moves last_seen_at.
+  if (mine && !returning) await noteDeviceBeat(svc, { userId, deviceId: input.deviceId, lastSeenAt: mine.last_seen_at, now })
   const { error: devError } = await svc.from('user_device').upsert(
     {
       user_id: userId,
@@ -242,6 +275,8 @@ export async function heartbeat(
   }
 
   if (input.workers !== undefined) await mirrorOfferedWorkers(svc, userId, input.deviceId, input.workers)
+  if (input.localModels) await mirrorLocalModels(svc, userId, input.deviceId, input.localModels)
+  if (input.backgroundAgents) await mirrorBackgroundAgents(svc, userId, input.deviceId, input.backgroundAgents)
 
   if (input.grants.length > 0) {
     const { error } = await svc.from('device_folder').upsert(
@@ -455,9 +490,22 @@ export interface PendingWork {
     mode: LocalAgentMode
     request: string
     resume: { eveSessionId: string; streamIndex: number } | null
+    /** Phase 5 (734): a background job on the person's own coding agent (grantId `background`, mode read, no folder). */
+    background?: true
   }>
   messages: Array<{ id: string; sessionId: string; text: string; policy: 'steer' | 'queue'; author: 'agent' | 'person' }>
   stops: Array<{ sessionId: string }>
+  /**
+   * Settings asking this computer to change its local model (731,
+   * local-models.ts): handed over once each. Absent when there is none.
+   */
+  localModelRequests?: PendingLocalModelRequestOut[]
+  /**
+   * Server jobs' model calls waiting for this computer's model (733,
+   * local-model-calls.ts), oldest first: the relay claims each by id and
+   * answers it. Absent when there is none.
+   */
+  localModelCalls?: Array<{ id: string }>
 }
 
 function resumeOf(r: DbSession): { eveSessionId: string; streamIndex: number } | null {
@@ -492,6 +540,11 @@ export async function pendingFor(svc: Svc, userId: string, deviceId: string): Pr
     const liveAgain = r.status === 'interrupted' && !!r.lease_expires_at && Date.parse(r.lease_expires_at) >= now
     if (r.status === 'queued') {
       if (r.stop_requested_at) continue
+      // A background job (734) has no folder: the computer starts it restricted, in an empty scratch folder.
+      if (isBackgroundSession(r)) {
+        out.start.push({ sessionId: r.id, grantId: BACKGROUND_GRANT, mode: 'read', request: r.request, resume: resumeOf(r), background: true })
+        continue
+      }
       if (r.folder?.revoked_at || !r.folder?.grant_id) {
         await failSession(svc, r, 'This folder is no longer granted on your Mac.')
         continue
@@ -527,6 +580,11 @@ export async function pendingFor(svc: Svc, userId: string, deviceId: string): Pr
       out.messages.push({ id: m.id, sessionId: m.session_id, text: m.text, policy: m.policy, author: m.author })
     }
   }
+  const asks = await takeLocalModelRequests(svc, userId, deviceId, now)
+  if (asks.length > 0) out.localModelRequests = asks
+  // Best effort: before 733 (no table) or on a failed read, the calls wait for the next poll.
+  const calls = await pendingLocalCallIds(svc, userId, deviceId, now).catch(() => [] as string[])
+  if (calls.length > 0) out.localModelCalls = calls.map((id) => ({ id }))
   return out
 }
 
@@ -631,6 +689,12 @@ export interface ClaimResult {
   resume: { eveSessionId: string; streamIndex: number } | null
   /** The model the session is recorded on now (migration 418): the relay hands it to the Mac's start and resume. */
   localModel: boolean
+  /**
+   * A background job (734, phase 5): grantId `background`, mode read, no
+   * folder, a worker always. The computer starts it restricted to our tools
+   * or refuses (`BACKGROUND_NOT_ALLOWED: …`).
+   */
+  background: boolean
   /**
    * An edit job's base branch (E3, local_agent_session.base_branch, stamped
    * at its start only for a Mac whose app resolves one): a local branch name
@@ -762,7 +826,19 @@ export async function claimSession(
   }
   if (!data) return null
   const row = data as DbSession
-  if (!row.folder?.grant_id || row.folder.revoked_at) {
+  const background = isBackgroundSession(row)
+  if (background) {
+    // A background job runs only on a coding agent allowed for them, and only
+    // through a page that hands the worker on (it would run our agent unrestricted otherwise).
+    if (!isWorkerId(row.worker) || !BACKGROUND_WORKERS.includes(row.worker)) {
+      await failSession(svc, row, 'This background job has no coding agent that may run it.')
+      return null
+    }
+    if (input.workers !== true) {
+      await failSession(svc, row, WORKER_PAGE_OUTDATED_REASON)
+      return null
+    }
+  } else if (!row.folder?.grant_id || row.folder.revoked_at) {
     await failSession(svc, row, 'This folder is no longer granted on your Mac.')
     return null
   }
@@ -782,13 +858,15 @@ export async function claimSession(
   const localModel = input.localModel ?? row.local_model === true
   return {
     session: row,
-    grantId: row.folder.grant_id,
-    mode: row.mode,
+    grantId: background ? BACKGROUND_GRANT : row.folder!.grant_id!,
+    // Never an edit: the computer gives it no folder of the person's.
+    mode: background ? 'read' : row.mode,
     // A Code job's agent learns its manager is the person (code-thread.ts); the stored request stays theirs alone.
     request: isCodeJob(row) ? codeJobClaimRequest(row.request, isWorkerId(row.worker) ? row.worker : null, LOCAL_AGENT_REQUEST_MAX_BYTES) : row.request,
     resume: resumeOf(row),
     localModel,
-    baseBranch: claimBaseBranch(row),
+    background,
+    baseBranch: background ? null : claimBaseBranch(row),
     worker: claimWorker(row),
     model: claimModelChoice(row.requested_model),
     effort: claimModelChoice(row.requested_effort),

@@ -50,6 +50,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto'
 import { resolveInternalSecret } from '@/lib/eve/internal-secret'
 import { isAreaKey } from '@/lib/packs/registry'
+import { chatTurnJobOf, isJobKey, type JobKey } from '@/lib/ai/jobs/keys'
 import type { HomeTurnReason } from './home-turn'
 
 /**
@@ -264,6 +265,18 @@ export interface ChatRunTokenClaims {
    * (agents/chat-agent/lib/chatgpt-plan-model.ts).
    */
   chatgptPlan?: true
+  /**
+   * The AI job this turn is (docs/plans/models-and-jobs.md, the job catalog):
+   * the job whose setting chooses the turn's model in the spec rebuild
+   * (chat-run-rebuild.ts chatTurnJob) and the job its usage row names
+   * (chat-usage-meter.ts chatTurnJobFromClaims). Stamped by mintChatRunToken
+   * from the token's own routing facts (src/lib/ai/jobs/keys.ts
+   * chatTurnJobOf) unless the minter names one. Informational, never an
+   * authority: it widens nothing, and the verifier drops an unknown or
+   * malformed value rather than refuse the token (a token minted before the
+   * claim has none; its readers derive the same job from the facts).
+   */
+  jobKey?: JobKey
   /** Epoch ms expiry. Verified on every internal route. */
   exp: number
 }
@@ -408,7 +421,14 @@ export function mintChatRunToken(
     }
     ttlMs = Math.min(opts.ttlMs, claims.server && LONG_LIVED_SERVER_PRINCIPALS.has(claims.server) ? HOME_TURN_TOKEN_MAX_TTL_MS : TOKEN_TTL_MS)
   }
+  // The turn's job: the minter's, when it names a known one, else the one
+  // rule's from the routing facts (so the token, the spec rebuild and the
+  // usage row agree).
+  // A teammate's chat has no job (chatTurnJobOf): no claim is stamped.
+  const jobKey: JobKey | null = claims.teammateId ? null : isJobKey(claims.jobKey) ? claims.jobKey : chatTurnJobOf(claims)
   const full: ChatRunTokenClaims = { ...claims, exp: Date.now() + ttlMs }
+  if (jobKey) full.jobKey = jobKey
+  else delete full.jobKey
   const payloadB64 = b64url(Buffer.from(JSON.stringify(full), 'utf8'))
   const sig = signPayload(payloadB64, secret)
   return `${payloadB64}.${sig}`
@@ -497,6 +517,9 @@ export function verifyChatRunToken(
   ) {
     return null
   }
+  // The job claim is informational: an unknown or malformed value is dropped,
+  // never a reason to refuse an otherwise valid token.
+  if (claims.jobKey !== undefined && !isJobKey(claims.jobKey)) delete claims.jobKey
   return claims
 }
 

@@ -326,7 +326,27 @@ export type ModelLaunch =
 const LOCAL_MODEL_ID = /^[\x21-\x7e]{1,256}$/
 const LOCAL_MODEL_SERVERS = new Set(['ollama', 'lmstudio'])
 
-/** A local model server's base URL: http(s) to 127.0.0.1 or [::1] only, no credentials, query or fragment. */
+/**
+ * A private-network IP literal, as the desktop resolved and checked a server
+ * the person added (models-and-jobs phase 2): loopback (127/8, [::1]),
+ * RFC 1918 (10/8, 172.16/12, 192.168/16), link-local (169.254/16,
+ * [fe80::/10]) or unique-local IPv6 ([fc00::/7]). Never a name.
+ */
+export function isPrivateIpHost(hostname: string): boolean {
+  const v4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(hostname)
+  if (v4) {
+    const [a, b] = [Number(v4[1]), Number(v4[2])]
+    if ([1, 2, 3, 4].some((i) => Number(v4[i]) > 255)) return false
+    return a === 10 || a === 127 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 169 && b === 254)
+  }
+  const v6 = /^\[([0-9a-f:]+)\]$/i.exec(hostname)?.[1]?.toLowerCase()
+  if (!v6) return false
+  if (v6 === '::1') return true
+  const first = v6.startsWith('::') ? 0 : parseInt(v6.split(':')[0], 16)
+  return (first & 0xffc0) === 0xfe80 || (first & 0xfe00) === 0xfc00
+}
+
+/** A local model server's base URL: http(s) to a private IP literal only (isPrivateIpHost), no credentials, query or fragment. */
 export function localModelBaseUrl(raw: string | undefined): string | null {
   if (!raw) return null
   let url: URL
@@ -335,8 +355,7 @@ export function localModelBaseUrl(raw: string | undefined): string | null {
   } catch {
     return null
   }
-  const loopback = url.hostname === '127.0.0.1' || url.hostname === '[::1]'
-  if (!loopback || (url.protocol !== 'http:' && url.protocol !== 'https:')) return null
+  if (!isPrivateIpHost(url.hostname) || (url.protocol !== 'http:' && url.protocol !== 'https:')) return null
   if (url.username || url.password || url.search || url.hash) return null
   return url.href.replace(/\/+$/, '')
 }
@@ -362,7 +381,7 @@ export function modelLaunchFromEnv(env: LaunchEnv): ModelLaunch {
     if (rawBase) throw new Error('a local-model run never has LOCAL_AGENT_MODEL_BASE_URL')
     if (env.LOCAL_AGENT_DEV_ENV_FILE) throw new Error('a local-model run never has LOCAL_AGENT_DEV_ENV_FILE')
     const baseURL = localModelBaseUrl(localBase)
-    if (!baseURL) throw new Error('LOCAL_AGENT_LOCAL_MODEL_BASE_URL is not a loopback URL')
+    if (!baseURL) throw new Error('LOCAL_AGENT_LOCAL_MODEL_BASE_URL is not a private-network address (an IP literal)')
     if (!LOCAL_MODEL_ID.test(localId)) throw new Error('LOCAL_AGENT_LOCAL_MODEL_ID is not a model id')
     const server = env.LOCAL_AGENT_LOCAL_MODEL_SERVER
     if (server && !LOCAL_MODEL_SERVERS.has(server)) throw new Error('LOCAL_AGENT_LOCAL_MODEL_SERVER is not ollama or lmstudio')

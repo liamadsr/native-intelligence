@@ -2,6 +2,7 @@ import { after } from 'next/server'
 import type { MessageStreamEvent } from 'eve/client'
 import { usageProviderLabel } from '@/lib/ai/models'
 import { authenticateUser, logUsage } from '@/lib/ai/auth'
+import { payerFromStepBilling } from '@/lib/ai/jobs/usage'
 import { usageOnPlan } from '@/lib/chatgpt/plan-route'
 import { PLAN_HELPER_MODEL, planModelSlug } from '@/lib/chatgpt/plan-models'
 import { getCurrentWorkspaceId } from '@/lib/workspace'
@@ -658,7 +659,11 @@ export async function POST(req: Request) {
     // On the person's own ChatGPT plan: the plan's lighter model
     // (`chatgpt-plan/<model>`), which the spec route serves as the plan and
     // the usage row logs at no cost.
-    const selectedModel = chatgptPlan ? planModelSlug(PLAN_HELPER_MODEL) : await resolveLiveAgentModel(supabase, workspaceId, recipe)
+    // Otherwise the person's model for the 'meetings' job (their AI job
+    // setting), else Flash: resolveLiveAgentModel.
+    const selectedModel = chatgptPlan
+      ? planModelSlug(PLAN_HELPER_MODEL)
+      : await resolveLiveAgentModel(supabase, workspaceId, recipe, { userId: user.id, service: getServiceClient() })
 
     // ── The model call runs on eve (LIVE-AGENT-DESIGN §12 Steps 3–5) ──
     //
@@ -928,6 +933,15 @@ export async function POST(req: Request) {
       provider: usageProviderLabel(selectedModel),
       model: selectedModel,
       feature: 'live_agent',
+      // The usage ledger: the meetings job, on our models or the person's plan.
+      // Who paid: the plan on the plan; on our models the Gateway's per-step
+      // billing says (own_key, credits, or unknown with a web search or a step
+      // that reported no cost).
+      ledger: {
+        jobKey: 'meetings',
+        engine: chatgptPlan ? 'chatgpt_plan' : 'ours',
+        payer: chatgptPlan ? 'chatgpt_plan' : payerFromStepBilling(result.gatewayBilling, { webSearch: webSearchCost !== null }),
+      },
       inputTokens: result.usage.inputTokens ?? 0,
       outputTokens: result.usage.outputTokens ?? 0,
       durationMs: Date.now() - startTime,

@@ -15,7 +15,7 @@
  * is durable SESSION state, so a helper's child session keeps its own.
  */
 import { defineDynamic } from 'eve'
-import { browserDispatchSelection } from './browser-dispatch-model.js'
+import { browserDispatchSelection, uncachedStepSelection } from './browser-dispatch-model.js'
 import { browserPermissionHandoffSelection, resetBrowserPermissionHandoff } from './browser-permission-handoff.js'
 import { CHAT_COMPACTION_WINDOW_TOKENS } from './compaction-window.js'
 import {
@@ -28,7 +28,8 @@ import {
   type ChatGptPlan,
 } from './chatgpt-plan-model.js'
 import { setTurnModelRoute } from './turn-model-route.js'
-import { turnModelSelection } from './turn-model-selection.js'
+import { firstStepUncachedFromSpec, turnFirstStepUncached, turnModelSelection } from './turn-model-selection.js'
+import { resolverStepIndex } from './resolver-step.js'
 import { FLASH_FALLBACK_SELECTION, helperModelRoute, helperModelSelection, helperModelSpec } from './helper-models.js'
 import {
   chatGptPlanProxy,
@@ -130,6 +131,29 @@ function planStep(plan: ChatGptPlan, runToken: string, role: 'main' | 'helper', 
 }
 
 /**
+ * The step's selection with the turn's cache rule applied: a scheduled turn's
+ * FIRST call (src/lib/chat/chat-run-rebuild.ts firstStepCacheRule, saved at
+ * turn.started) goes out with no prompt-cache write; every other step, and
+ * every step of any other turn (the person's own messages above all), is the
+ * selection unchanged. The main agent only: a helper's session is its own.
+ */
+export function withTurnCacheRule<S>(selected: S, role: 'main' | 'helper', firstStepUncached: boolean, event: unknown, messages: readonly unknown[]) {
+  if (role !== 'main' || !firstStepUncached) return selected
+  const data = event && typeof event === 'object' && 'data' in event ? (event as { data?: unknown }).data : null
+  const reported = data && typeof data === 'object' && typeof (data as { stepIndex?: unknown }).stepIndex === 'number' ? (data as { stepIndex: number }).stepIndex : null
+  if (reported === null || resolverStepIndex(reported, messages) !== 0) return selected
+  return uncachedStepSelection(selected as Parameters<typeof uncachedStepSelection>[0])
+}
+
+function savedFirstStepUncached(): boolean {
+  try {
+    return turnFirstStepUncached.get() === true
+  } catch {
+    return false
+  }
+}
+
+/**
  * The resolver for the main chat (`main`) or its quick helper (`helper`): the
  * same spec, the same choices, except that a turn on the person's ChatGPT
  * plan runs a helper on the plan's lighter model. eve's resolve context names
@@ -153,6 +177,8 @@ function chatModelFor(role: 'main' | 'helper') {
         // spec outage, the run token's word for it. Never a Gateway model.
         const plan = chatGptPlanForTurn(spec, runToken)
         turnChatGptPlan.update(() => plan)
+        // The turn's cache rule (withTurnCacheRule), set every turn.
+        turnFirstStepUncached.update(() => !plan && firstStepUncachedFromSpec(spec))
         if (plan) {
           const planSelection = planTurnSelection(plan)
           turnModelSelection.update(() => planSelection)
@@ -225,7 +251,10 @@ function chatModelFor(role: 'main' | 'helper') {
         const savedPlan = turnChatGptPlan.get()
         if (savedPlan) return planStep(savedPlan, runToken, role, event, ctx.messages)
         const saved = turnModelSelection.get()
-        if (saved) return browserPermissionHandoffSelection(saved, eventTurnId(event), event, ctx.messages) ?? browserDispatchSelection(saved, event, ctx.messages)
+        if (saved) {
+          return browserPermissionHandoffSelection(saved, eventTurnId(event), event, ctx.messages) ??
+            withTurnCacheRule(browserDispatchSelection(saved, event, ctx.messages), role, savedFirstStepUncached(), event, ctx.messages)
+        }
         const spec = await fetchChatSpec(runToken, turnCtxFromAuth(ctx.session.auth))
         const plan = chatGptPlanForTurn(spec, runToken)
         turnChatGptPlan.update(() => plan)
@@ -235,7 +264,10 @@ function chatModelFor(role: 'main' | 'helper') {
         }
         const selected = roleSelection(role, spec)?.selection ?? fallbackFor(runToken)
         turnModelSelection.update(() => selected)
-        return browserPermissionHandoffSelection(selected, eventTurnId(event), event, ctx.messages) ?? browserDispatchSelection(selected, event, ctx.messages)
+        const firstStepUncached = firstStepUncachedFromSpec(spec)
+        turnFirstStepUncached.update(() => firstStepUncached)
+        return browserPermissionHandoffSelection(selected, eventTurnId(event), event, ctx.messages) ??
+          withTurnCacheRule(browserDispatchSelection(selected, event, ctx.messages), role, firstStepUncached, event, ctx.messages)
       },
     },
   })

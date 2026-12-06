@@ -164,6 +164,21 @@ describe('logWorkRunUsage', () => {
     })
     const second = h.logUsageMock.mock.calls[1][1] as Record<string, unknown>
     expect(second).toMatchObject({ idempotencyKey: 'work-run:run-1:t1:1', costUsd: undefined })
+    // The usage ledger: a background helper's run on the server; the first
+    // step was billed by the Gateway (credits), the second reported no cost.
+    expect(first.ledger).toEqual({ jobKey: 'helpers', place: 'server', payer: 'credits' })
+    expect(second.ledger).toEqual({ jobKey: 'helpers', place: 'server', payer: null })
+  })
+
+  it('the ledger: a coding run is cloud coding in a sandbox; a step billed 0 ran on our own key', async () => {
+    const { client } = fakeSupabase({ ...RUN, kind: 'coding' })
+    await logWorkRunUsage(client, {
+      agentRunId: 'run-1',
+      workspaceId: 'ws-1',
+      source: 'dispatch',
+      events: [started('t5', 0, MODEL), completed('t5', 0, { inputTokens: 9, outputTokens: 3, costUsd: 0 })],
+    })
+    expect((h.logUsageMock.mock.calls[0][1] as Record<string, unknown>).ledger).toEqual({ jobKey: 'cloud_coding', place: 'sandbox', payer: 'own_key' })
   })
 
   it('a run refused Strong (the cap or the plan) logs by: cap, as its start stored it', async () => {
@@ -259,5 +274,25 @@ describe('logWorkRunUsage', () => {
     } finally {
       warn.mockRestore()
     }
+  })
+})
+
+describe('logWorkRunUsage: steps on the person’s computer (models-and-jobs phase 4)', () => {
+  it('logs none of them: the local-model route logged each call once, at no cost', async () => {
+    const { client } = fakeSupabase({ triggered_by: 'user-1', ai_team_member_id: null, origin: 'dreamer', server_helper: 'dreamer' })
+    const n = await logWorkRunUsage(client, {
+      agentRunId: 'run-1',
+      workspaceId: 'ws-1',
+      source: 'dispatch',
+      events: [
+        started('t1', 0, 'local-model/computer'),
+        completed('t1', 0, { inputTokens: 900, outputTokens: 40 }),
+        // A later step that fell back to our model is billed as usual.
+        started('t1', 1),
+        completed('t1', 1, { inputTokens: 300, outputTokens: 30 }),
+      ],
+    })
+    expect(n).toBe(1)
+    expect((h.logUsageMock.mock.calls[0][1] as { model: string }).model).not.toMatch(/local-model/)
   })
 })

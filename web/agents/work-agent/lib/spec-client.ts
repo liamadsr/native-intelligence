@@ -24,6 +24,7 @@
  */
 import type { SessionAuth } from 'eve/context'
 import type { PlanProxy } from './chatgpt-plan-model.js'
+import type { LocalModelProxy, LocalReadiness } from './local-model.js'
 import {
   type ModelPolicy,
 } from './model-policy.js'
@@ -98,6 +99,13 @@ export interface EveSpec {
    * validChatGptPlan (./chatgpt-plan-model.ts).
    */
   chatgptPlan?: unknown
+  /**
+   * Present when the run thinks with the model on the person's computer
+   * (models-and-jobs phase 4: the person set the job to "A local model on
+   * <computer>", and the run was dispatched there). Read only through
+   * validLocalModel (./local-model.ts).
+   */
+  localModel?: unknown
 }
 
 /** One reviewable artifact a work run produced — mirrors WorkDeliverable in
@@ -164,6 +172,46 @@ export function chatGptPlanProxy(runToken: string): PlanProxy {
       headers.set(AGENT_RUN_TOKEN_HEADER, runToken)
       return fetch(input, { ...init, headers })
     },
+  }
+}
+
+/**
+ * The app's local-model route (src/app/api/internal/local-model/v1): the base
+ * URL a computer's model calls, and a fetch that adds this agent's secret and
+ * the run's token as it goes (on the fetch, never the provider's headers).
+ */
+export function localModelProxy(runToken: string): LocalModelProxy {
+  return {
+    baseURL: `${appBaseUrl()}/api/internal/local-model/v1`,
+    fetch: (input, init) => {
+      const headers = new Headers(init?.headers)
+      headers.delete('authorization')
+      headers.set(AGENT_RUN_SECRET_HEADER, internalSecret())
+      headers.set(AGENT_RUN_TOKEN_HEADER, runToken)
+      return fetch(input, { ...init, headers, redirect: 'error' })
+    },
+  }
+}
+
+/**
+ * Before a step on the computer's model: where it runs
+ * (src/app/api/internal/local-model/v1/ready). A failed ask is a refusal: the
+ * step never runs on a guess.
+ */
+export async function localModelReadiness(runToken: string): Promise<LocalReadiness> {
+  try {
+    const res = await fetch(`${appBaseUrl()}/api/internal/local-model/v1/ready`, {
+      method: 'GET',
+      headers: { [AGENT_RUN_SECRET_HEADER]: internalSecret(), [AGENT_RUN_TOKEN_HEADER]: runToken },
+      redirect: 'error',
+    })
+    if (!res.ok) return { refused: 'The app couldn’t say whether your computer is there.' }
+    const body = (await res.json()) as { where?: unknown; reason?: unknown }
+    if (body.where === 'local') return 'local'
+    if (body.where === 'ours') return 'ours'
+    return { refused: typeof body.reason === 'string' && body.reason ? body.reason : 'Your computer isn’t there, so this run stopped.' }
+  } catch {
+    return { refused: 'The app couldn’t say whether your computer is there.' }
   }
 }
 

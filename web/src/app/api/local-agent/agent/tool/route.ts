@@ -54,6 +54,12 @@
  *    job's id), all required: the breaker and the go-ahead guard key on the
  *    job, `sessionId` and `turnId`.
  *
+ * 9. A background job (734, models-and-jobs phase 5: one of the person's work
+ *    runs on their own coding agent): its RUN's tools, through the work
+ *    run's own execution (src/lib/local-agent/background-tools.ts), every
+ *    risky call held for the person. Nothing above applies to it but the
+ *    token, session, workspace and membership checks and the usage limit.
+ *
  * Status writes are an agent's (one hop from the person), id-based tools are
  * fenced to the session's workspace, and a session token carries no JWT, so
  * the tools that call back into the app as the person are not here.
@@ -90,6 +96,7 @@ import { isMacNativeTool, runMacNativeTool, unattendedToolReview } from '@/lib/l
 import { createMacWebTools, isMacWebTool } from '@/lib/local-agent/web-tools'
 import { chatgptPlanFor } from '@/lib/chatgpt/plan-route'
 import { unattendedGoAheadRefusal } from '@/lib/ai/tools/go-ahead'
+import { backgroundToolCall } from '@/lib/local-agent/background-tools'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -113,10 +120,26 @@ function outOfCeiling(toolName: string, why: string): Response {
 
 export async function POST(request: Request) {
   const svc = getServiceClient()
-  const authorized = await authorizeMacBody(request, svc)
+  const authorized = await authorizeMacBody(request, svc, { background: 'allow' })
   if (authorized instanceof Response) return authorized
   const usage = await usageRefusal(authorized.session.userId, authorized.session.workspaceId)
   if (usage) return usage
+  if ('background' in authorized) {
+    let call: MacToolCallBody
+    try {
+      call = (await request.json()) as MacToolCallBody
+    } catch {
+      return badRequest('invalid JSON body')
+    }
+    if (!call || typeof call !== 'object' || typeof call.toolName !== 'string' || !call.toolName) return badRequest('missing toolName')
+    try {
+      const answered = await backgroundToolCall(svc, authorized, { toolName: call.toolName, input: call.input ?? {} })
+      return NextResponse.json(answered.body, { status: answered.status })
+    } catch (err) {
+      console.error('[local-agent] background tool failed:', err instanceof Error ? err.message : err)
+      return apiError('Could not run that just now. Try again.', { status: 503, code: 'UNAVAILABLE' })
+    }
+  }
   // A job a loop started (L5): its class, and the loop's saved request as the
   // reviewer's evidence. A failed read refuses: never the attended policy.
   let unattended: Awaited<ReturnType<typeof unattendedToolReview>>

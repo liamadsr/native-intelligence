@@ -58,6 +58,8 @@ export interface SessionParams {
    */
   readonly model?: string | null
   readonly effort?: string | null
+  /** A background job (LOCAL_AGENT_RESTRICTED): the CLI is started with none of its own tools (claude-stream.ts). */
+  readonly restricted?: boolean
 }
 
 /** How a turn ended. The driver maps all but `end_turn` and `cancelled` to an `error` event. */
@@ -92,6 +94,12 @@ export interface LinkEvents {
    */
   model(info: { model: string; effort?: string | null }): void
   log(line: string): void
+  /**
+   * The job can't go on (a restricted session whose CLI showed one of its own
+   * tools): the driver writes `fatal` with this sentence and tears down. The
+   * link has already killed its process. Absent: the process's exit says it.
+   */
+  fatal?(message: string): void
 }
 
 export interface AgentLink {
@@ -114,6 +122,8 @@ export interface LinkContext {
   readonly setupTimeoutMs: number
   /** The agent's private home (run.ts), when known: a link can check the agent keeps its state there. */
   readonly home?: string
+  /** A background job (LOCAL_AGENT_RESTRICTED): our tools only. A link that can't start its CLI so refuses at `initialize`. */
+  readonly restricted?: boolean
 }
 
 export type LinkFactory = (launchers: Launchers, events: LinkEvents, ctx: LinkContext) => AgentLink

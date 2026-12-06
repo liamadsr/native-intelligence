@@ -51,7 +51,9 @@
  * a cached Claude turn's cached input at the cache rates instead of full input.
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { logUsage } from '@/lib/ai/auth'
+import { checkOwnKeyBilling, logUsage } from '@/lib/ai/auth'
+import { chatTurnJobOf, isJobKey, type JobKey } from '@/lib/ai/jobs/catalog'
+import { payerFromStepBilling } from '@/lib/ai/jobs/usage'
 import { DEFAULT_MODEL, MAIN_MODEL, appModelIdFromGatewaySlug, usageProviderLabel } from '@/lib/ai/models'
 import { parseModelRoute, type ModelRoute } from '@/lib/ai/model-route'
 import { TURN_REPORT_TOKEN_GRACE_MS, verifyChatRunToken } from '@/lib/chat/chat-run-token'
@@ -133,6 +135,12 @@ export interface ChatTurnUsageReport {
    * Metadata only (`helper_of`): who pays still comes from the token.
    */
   helperOf?: string
+  /**
+   * How the Gateway billed the turn's token-spending steps (the agent's
+   * turn-usage.ts): who paid (payerFromStepBilling). Absent from an older
+   * agent or a turn with no token-spending step.
+   */
+  gatewayBilling?: { billed: number; zero: number; unreported: number }
   /**
    * How the turn's model was chosen (auto model selection: the spec's
    * modelRoute, as the agent kept it). Metadata only (`model_route`).
@@ -306,6 +314,7 @@ export function parseChatTurnUsageReport(
   const contextTokens = parseContextTokens(b.contextTokens)
   const contextParts = parseContextParts(b.contextParts)
   const autoCompactions = parseAutoCompactions(b.autoCompactions)
+  const gatewayBilling = parseGatewayBilling(b.gatewayBilling)
   return {
     ok: true,
     report: {
@@ -338,8 +347,21 @@ export function parseChatTurnUsageReport(
       ...(contextTokens ? { contextTokens } : {}),
       ...(contextParts ? { contextParts } : {}),
       ...(autoCompactions.length > 0 ? { autoCompactions } : {}),
+      // Who paid: metadata only, a malformed count is dropped.
+      ...(gatewayBilling ? { gatewayBilling } : {}),
     },
   }
+}
+
+/** The report's Gateway billing counts, or null when absent or malformed. */
+function parseGatewayBilling(v: unknown): { billed: number; zero: number; unreported: number } | null {
+  if (!v || typeof v !== 'object') return null
+  const o = v as Record<string, unknown>
+  const billed = count(o.billed ?? null)
+  const zero = count(o.zero ?? null)
+  const unreported = count(o.unreported ?? null)
+  if (billed === null || zero === null || unreported === null) return null
+  return { billed, zero, unreported }
 }
 
 /**
@@ -375,6 +397,34 @@ export interface ChatUsagePayer {
    * theirs in that thread; the row only notes it.
    */
   relay?: string
+  /**
+   * The turn's job (the usage ledger, src/lib/ai/jobs/usage.ts), from the
+   * verified token: why the turn ran. Null for a turn of no job (a teammate's
+   * chat). Absent when the payer came from the session's owner (no token:
+   * the owner fallback or the outbox sweep), which can't tell why the turn
+   * ran: its row then names no job.
+   */
+  job?: JobKey | null
+}
+
+/**
+ * The job of a turn from its verified chat-run token: its `jobKey` claim
+ * (stamped at mint by the one rule, src/lib/ai/jobs/keys.ts chatTurnJobOf, the
+ * same claim the spec rebuild chose the model by), else, for a token minted
+ * before the claim, that rule from the token's routing facts. Pure.
+ */
+export function chatTurnJobFromClaims(claims: {
+  jobKey?: unknown
+  server?: string | null
+  homeTurnReason?: string | null
+  surface?: string | null
+  relay?: string | null
+  guestId?: string | null
+  teammateId?: string | null
+}): JobKey | null {
+  if (claims.teammateId) return null
+  if (isJobKey(claims.jobKey)) return claims.jobKey
+  return chatTurnJobOf(claims)
 }
 
 export type ChatUsagePayerResolution =
@@ -423,6 +473,7 @@ export async function resolveChatUsagePayer(
         via: 'token',
         ...(claims.teammateId ? { teammate: { id: claims.teammateId, in: claims.teammateIn === 'chat' ? 'chat' : 'thread' } } : {}),
         ...(claims.teammateId && claims.relay ? { relay: claims.relay } : {}),
+        job: chatTurnJobFromClaims(claims as Parameters<typeof chatTurnJobFromClaims>[0]),
       },
     }
   }
@@ -477,6 +528,13 @@ export async function meterChatTurn(payer: ChatUsagePayer, report: ChatTurnUsage
   // default (Flash), else the main chat's own (MAIN_MODEL), never cheaper.
   const model = planModel ? planModelSlug(planModel) : appModelIdFromGatewaySlug(report.modelId) ?? (report.helperOf ? DEFAULT_MODEL : MAIN_MODEL)
   const costUsd = planModel ? null : trustedChatCost(report)
+  // The usage ledger: a quick helper's turn (its own child session) is a
+  // helper's work; every other turn is the token's job. A turn with no token
+  // (the owner fallback, the outbox sweep) or of no job (a teammate's chat)
+  // names none: guessing the person's own message would put another job's
+  // spend on that row. Who paid: the plan, else the Gateway's billing of the steps.
+  const jobKey: JobKey | null = report.helperOf ? 'helpers' : payer.job ?? null
+  const billedTo = planModel ? 'chatgpt_plan' as const : payerFromStepBilling(report.gatewayBilling, { webSearch: report.webSearchCostUsd !== null })
   const outcome = await logUsage(payer.userId, {
     provider: usageProviderLabel(model),
     model,
@@ -563,7 +621,17 @@ export async function meterChatTurn(payer: ChatUsagePayer, report: ChatTurnUsage
         : {}),
     },
     idempotencyKey: chatUsageIdempotencyKey(report),
+    ledger: { jobKey, engine: planModel ? 'chatgpt_plan' : 'ours', place: 'server', payer: billedTo },
   })
+  // A turn billed to the Gateway's credits on a vendor we hold our own key
+  // for: checked and alerted in the background (throttled), never awaited.
+  if (outcome === 'logged' && !planModel) {
+    try {
+      void checkOwnKeyBilling({ model: report.modelId, payer: billedTo, generationIds: report.generationIds, source: 'chat' }).catch(() => {})
+    } catch {
+      // The check must never touch the bill.
+    }
+  }
   if (outcome === 'duplicate') return { billed: false, reason: 'duplicate' }
   if (outcome === 'lost') {
     throw new Error(`chat usage for ${report.sessionId}/${report.turnId} was not recorded and could not be queued`)

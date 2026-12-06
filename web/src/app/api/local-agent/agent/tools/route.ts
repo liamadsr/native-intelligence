@@ -18,6 +18,10 @@
  * inside the job's ceiling (macWorkerCeiling, which the tool route enforces
  * call by call), then `search_tools` and `call_tool`, through which the
  * agent reaches the rest of the ceiling.
+ *
+ * A background job (734, models-and-jobs phase 5: one of the person's work
+ * runs on their own coding agent) gets its RUN's tools instead, with
+ * `get_job_brief` (src/lib/local-agent/background-tools.ts).
  */
 import { NextResponse } from 'next/server'
 import { apiError, conflict } from '@/lib/api-errors'
@@ -26,6 +30,7 @@ import { resolveChatCeiling } from '@/lib/chat/chat-ceiling'
 import { authorizeMacBody, macWorkerCeiling } from '@/lib/local-agent/agent-access'
 import { unattendedToolReview } from '@/lib/local-agent/agent-seams'
 import { actionIdOfJobKey } from '@/lib/local-agent/store'
+import { backgroundToolsAnswer } from '@/lib/local-agent/background-tools'
 import { NOT_A_WORKER_JOB_CODE, WORKER_TOOLS_VERSION, workerInstructions, workerToolEntries, type WorkerCard } from '@/lib/local-agent/worker-tools'
 
 export const runtime = 'nodejs'
@@ -33,8 +38,17 @@ export const dynamic = 'force-dynamic'
 
 export async function GET(request: Request) {
   const svc = getServiceClient()
-  const body = await authorizeMacBody(request, svc)
+  const body = await authorizeMacBody(request, svc, { background: 'allow' })
   if (body instanceof Response) return body
+  if ('background' in body) {
+    try {
+      const answered = await backgroundToolsAnswer(svc, body)
+      return NextResponse.json(answered.body, { status: answered.status })
+    } catch (err) {
+      console.error('[local-agent] background tools failed:', err instanceof Error ? err.message : err)
+      return apiError('Could not list the tools just now. Try again.', { status: 503, code: 'UNAVAILABLE' })
+    }
+  }
   const worker = body.session.worker
   if (!worker) {
     return conflict('This job runs Native Intelligence’s own agent: its tools come with its spec.', undefined, NOT_A_WORKER_JOB_CODE)

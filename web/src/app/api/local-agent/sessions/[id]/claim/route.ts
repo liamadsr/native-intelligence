@@ -71,6 +71,8 @@ export async function POST(request: Request, ctx: { params: Promise<{ id: string
       baseBranch: claimed.baseBranch,
       // Who does the work (migration 658): the person's own coding agent, or null for ours. The Mac never falls back.
       worker: claimed.worker,
+      // Phase 5 (734): a background job on that coding agent, restricted to our tools, no folder.
+      ...(claimed.background ? { background: true } : {}),
       // The model and effort the person chose for it (721); null: the agent's default. The Mac runs on them or refuses.
       model: claimed.model,
       effort: claimed.effort,

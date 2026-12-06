@@ -259,6 +259,16 @@ describe('start-agent: who does the work on my Mac (migration 658)', () => {
     expect(await res.json()).toMatchObject({ mode: 'mac', sessionId: 'sess-2', agent: 'claude-code' })
   })
 
+  it('a body without `worker` starts OUR agent even when the computer has a saved agent it still offers (that is only the pickers’ preselection)', async () => {
+    Object.assign(db.tables.environment[0], {
+      worker: 'claude-code',
+      offered_workers: [{ id: 'claude-code', label: 'Claude Code' }],
+    })
+    await start(ME)
+    await start(ME, {})
+    expect(hoisted.onMac.mock.calls.map((c) => ('agent' in (c[1] as object) ? (c[1] as { agent: unknown }).agent : 'none'))).toEqual(['none', 'none'])
+  })
+
   it('a worker that isn’t a coding agent’s id, or a body that isn’t an object: a 400, nothing started', async () => {
     for (const body of [{ worker: 'Claude Code' }, { worker: 7 }, { worker: '' }, '[1]', 'not json']) {
       const res = await start(ME, body)

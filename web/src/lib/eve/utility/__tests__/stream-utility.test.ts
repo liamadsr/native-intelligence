@@ -39,6 +39,8 @@ const hoisted = vi.hoisted(() => ({
     throw new Error('outside a request scope')
   }),
   surfaceModel: vi.fn((..._a: unknown[]): unknown => 'claude-haiku-4-5-20251001'),
+  /** The person's ai_job_setting rows (src/lib/ai/jobs/store.ts readJobSettings). None: Auto. */
+  readJobSettings: vi.fn(async (..._a: unknown[]): Promise<unknown[]> => []),
 }))
 
 vi.mock('eve/client', async (importOriginal) => ({
@@ -59,7 +61,16 @@ vi.mock('@/lib/eve/task-session', () => ({
   createTaskSession: hoisted.createTaskSession,
   retireTaskSession: hoisted.retireTaskSession,
 }))
-vi.mock('@/lib/ai/model-defaults', () => ({ surfaceModel: hoisted.surfaceModel }))
+vi.mock('@/lib/ai/model-defaults', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/ai/model-defaults')>()),
+  surfaceModel: hoisted.surfaceModel,
+}))
+vi.mock('@/lib/ai/jobs/store', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/ai/jobs/store')>()),
+  readJobSettings: hoisted.readJobSettings,
+  // A paid plan, for the plan gate of a premium setting.
+  readUsagePlanRow: async () => ({ reason: 'within_limits', is_paid_plan: true }),
+}))
 vi.mock('next/server', () => ({ after: (work: unknown) => hoisted.after(work) }))
 vi.mock('@/lib/admin', () => ({ getServiceClient: () => ({ service: true }) }))
 
@@ -234,7 +245,8 @@ describe('streamUtilityText — incremental delivery', () => {
     expect(onCompleted).toHaveBeenCalledWith({
       text: 'The next step is shipping.',
       model: 'deepseek-v4-flash',
-      usage: { inputTokens: 120, outputTokens: 9, cacheReadTokens: 0, cacheWriteTokens: 0, costUsd: null, steps: 1 },
+      // One step billed 0: run on our own key.
+      usage: { inputTokens: 120, outputTokens: 9, cacheReadTokens: 0, cacheWriteTokens: 0, costUsd: null, steps: 1, ledger: expect.objectContaining({ engine: 'ours', payer: 'own_key' }) },
     })
   })
 

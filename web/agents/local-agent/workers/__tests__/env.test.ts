@@ -6,7 +6,7 @@ import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, w
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { MAX_CLOSED_PORTS, NI_CREDENTIALS, WorkerLaunchError, closedPortsFromEnv, workerLaunchFromEnv } from '../lib/env'
+import { MAX_CLOSED_PORTS, NI_CREDENTIALS, WorkerLaunchError, closedPortsFromEnv, restrictedFromEnv, workerLaunchFromEnv } from '../lib/env'
 import { loadRegistry } from '../lib/registry'
 const REGISTRY = loadRegistry()
 
@@ -66,6 +66,7 @@ describe('workerLaunchFromEnv', () => {
       home: join(root, 'home'),
       tmpdir: join(root, 'tmp'),
       lang: 'en_US.UTF-8',
+      restricted: false,
     })
   })
 
@@ -104,6 +105,25 @@ describe('workerLaunchFromEnv', () => {
   it('takes edit mode with the repository .git', () => {
     const launch = workerLaunchFromEnv({ ...env, LOCAL_AGENT_MODE: 'edit', LOCAL_AGENT_EXTRA_READ: join(root, 'home/repo/.git') }, REGISTRY)
     expect(launch).toMatchObject({ mode: 'edit', extraRead: join(root, 'home/repo/.git') })
+  })
+})
+
+describe('a background job (LOCAL_AGENT_RESTRICTED)', () => {
+  it('is `1` only; unset, empty or `0` is not; anything else is refused', () => {
+    expect(restrictedFromEnv(undefined)).toBe(false)
+    expect(restrictedFromEnv('')).toBe(false)
+    expect(restrictedFromEnv('0')).toBe(false)
+    expect(restrictedFromEnv('1')).toBe(true)
+    for (const v of ['true', 'yes', ' 1', '2']) expect(() => restrictedFromEnv(v)).toThrow(/unreadable LOCAL_AGENT_RESTRICTED/)
+    expect(workerLaunchFromEnv({ ...env, LOCAL_AGENT_RESTRICTED: '1' }, REGISTRY)).toMatchObject({ restricted: true, mode: 'read', worker: 'claude-code' })
+    expect(workerLaunchFromEnv({ ...env, LOCAL_AGENT_RESTRICTED: '0' }, REGISTRY).restricted).toBe(false)
+  })
+
+  it('is refused in edit mode, and without a worker', () => {
+    const edit = { ...env, LOCAL_AGENT_RESTRICTED: '1', LOCAL_AGENT_MODE: 'edit', LOCAL_AGENT_EXTRA_READ: join(root, 'home/repo/.git') }
+    expect(() => workerLaunchFromEnv(edit, REGISTRY)).toThrow(/runs in read mode only/)
+    expect(() => workerLaunchFromEnv({ ...env, LOCAL_AGENT_RESTRICTED: '1', LOCAL_AGENT_WORKER: '' }, REGISTRY)).toThrow(/no worker is called/)
+    expect(() => workerLaunchFromEnv({ ...env, LOCAL_AGENT_RESTRICTED: 'on' }, REGISTRY)).toThrow(WorkerLaunchError)
   })
 })
 

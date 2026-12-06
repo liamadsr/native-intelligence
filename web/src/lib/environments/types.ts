@@ -292,10 +292,29 @@ export interface MacEnvironment {
 
 /**
  * What a Mac's app can say it does, in its heartbeat (user_device.capabilities,
- * migration 420). The server keeps only these names.
+ * migration 420). The server keeps only these names. `localModels`
+ * (models-and-jobs phase 2): the app has `local_models_list` and
+ * `local_models_request_change`, so Settings may ask it to change its model.
+ * `localModelCalls` (phase 4): the app has `local_models_call`, so a server
+ * job set to its model can send it model calls. `backgroundJobs` (phase 5):
+ * the app starts background jobs on the person's own coding agent, restricted
+ * to our tools, and has `local_agent_background_request`.
  */
-export const MAC_CAPABILITIES = ['baseBranch'] as const
+export const MAC_CAPABILITIES = ['baseBranch', 'localModels', 'localModelCalls', 'backgroundJobs'] as const
 export type MacCapability = (typeof MAC_CAPABILITIES)[number]
+
+/**
+ * Models-and-jobs phase 5: the grant id a background session is started with
+ * (`local_agent_start`'s `grantId` with `background: true`): no folder of the
+ * person's, an empty scratch folder the desktop makes per job.
+ */
+export const BACKGROUND_GRANT = 'background'
+
+/** The coding agents a background job may be handed to: Claude Code only (registry `backgroundJobs`). */
+export const BACKGROUND_WORKERS: readonly string[] = ['claude-code']
+
+/** Why Codex is never offered for background jobs, everywhere it shows. */
+export const CODEX_BACKGROUND_REASON = 'Codex can’t yet be started with its own file-editing tool turned off, so it can’t run background jobs.'
 
 export function isMacCapability(v: unknown): v is MacCapability {
   return typeof v === 'string' && (MAC_CAPABILITIES as readonly string[]).includes(v)

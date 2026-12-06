@@ -1403,3 +1403,138 @@ describe('relay: the Mac’s own line for a free slot (board step 2)', () => {
     expect(already.server.posts('/state')[0].body).toMatchObject({ status: 'failed', error: 'this job is already waiting for a free slot on this Mac' })
   })
 })
+
+// ── Local models (models-and-jobs phase 2) ──────────────────────────────────
+
+describe('relay: local models', () => {
+  const REQ = 'aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa'
+  const LIST = { canRunLocal: true, servers: [{ id: 'ollama', kind: 'ollama', url: 'http://127.0.0.1:11434', running: true, models: ['qwen3:32b'], addedByYou: false }], chosen: null }
+
+  it('a desktop that can be asked says so in its heartbeat, with what it runs models on', () => {
+    expect(heartbeatBody(DEVICE, { grants: [], jobs: [], baseBranch: true, localModels: true }, new Set(), false, LIST)).toMatchObject({
+      capabilities: ['baseBranch', 'localModels'],
+      localModels: LIST,
+    })
+    // An older desktop: neither, whatever is passed.
+    const old = heartbeatBody(DEVICE, { grants: [], jobs: [] }, new Set(), false, LIST)
+    expect(old.capabilities).toEqual([])
+    expect(old).not.toHaveProperty('localModels')
+  })
+
+  function withLocalModels(answer: 'confirmed' | 'declined' | Error) {
+    return boot({
+      setup: (x) => {
+        const status = x.bridge.status.getMockImplementation()!
+        x.bridge.status.mockImplementation(async () => ({ ...(await status()), localModels: true }))
+        Object.assign(x.bridge, {
+          localModels: vi.fn(async () => ({ ok: true as const, value: LIST })),
+          requestLocalModelChange: vi.fn(async (server: string, model: string | null) => {
+            x.log.push(`ask ${server} ${model ?? '-'}`)
+            return answer instanceof Error ? { ok: false as const, unavailable: false, error: answer.message } : { ok: true as const, value: answer }
+          }),
+        })
+        x.server.on('POST', /\/device\/local-models$/, () => ({ status: 200, body: { ok: true } }))
+        ;(x.server.state.pending as Record<string, unknown>).localModelRequests = [{ id: REQ, server: 'http://192.168.1.20:11434', model: 'qwen3:32b' }]
+      },
+    })
+  }
+
+  it('asks the desktop once per request, and posts the person’s answer back', async () => {
+    const h = await withLocalModels('confirmed')
+    await settle()
+    expect(h.log.filter((l) => l.startsWith('ask '))).toEqual(['ask http://192.168.1.20:11434 qwen3:32b'])
+    expect(h.server.posts('/device/local-models').map((r) => r.body)).toEqual([{ deviceId: DEVICE.deviceId, requestId: REQ, outcome: 'confirmed' }])
+    // The heartbeat carries the list (the server mirrors it for Settings).
+    expect(h.server.posts('/device').some((r) => (r.body as Record<string, unknown>).localModels)).toBe(true)
+  })
+
+  it('a no stays a no; a refusal on the computer is a failure with its sentence', async () => {
+    const no = await withLocalModels('declined')
+    await settle()
+    expect(no.server.posts('/device/local-models')[0].body).toMatchObject({ outcome: 'declined' })
+    const refused = await withLocalModels(new Error('only an address on your own network can be added'))
+    await settle()
+    expect(refused.server.posts('/device/local-models')[0].body).toMatchObject({ outcome: 'failed', message: 'only an address on your own network can be added' })
+  })
+})
+
+// ── A server job's model calls (models-and-jobs phase 4) ────────────────────
+
+describe('relay: model calls for server jobs', () => {
+  const C1 = 'cccccccc-1111-4111-8111-cccccccccccc'
+  const C2 = 'cccccccc-2222-4222-8222-cccccccccccc'
+  const REQUEST = { messages: [{ role: 'user', content: 'What is due?' }] }
+  const REPLY = { choices: [{ message: { content: 'Two things.' } }], usage: { prompt_tokens: 5, completion_tokens: 2 } }
+
+  it('a desktop that answers model calls says so, only beside local models', () => {
+    expect(heartbeatBody(DEVICE, { grants: [], jobs: [], localModels: true, localModelCalls: true }, new Set(), false, null).capabilities).toEqual(['localModels', 'localModelCalls'])
+    expect(heartbeatBody(DEVICE, { grants: [], jobs: [], localModelCalls: true }, new Set(), false, null).capabilities).toEqual([])
+  })
+
+  function withCalls(opts: { calls: string[]; answers?: boolean; reply?: (req: unknown) => Promise<unknown> }) {
+    return boot({
+      setup: (x) => {
+        const status = x.bridge.status.getMockImplementation()!
+        x.bridge.status.mockImplementation(async () => ({ ...(await status()), localModels: true, ...(opts.answers === false ? {} : { localModelCalls: true }) }))
+        Object.assign(x.bridge, {
+          callLocalModel: vi.fn(async (req: unknown) => {
+            x.log.push(`model ${JSON.stringify(req)}`)
+            const value = opts.reply ? await opts.reply(req) : REPLY
+            return value instanceof Error ? { ok: false as const, unavailable: false, error: value.message } : { ok: true as const, value }
+          }),
+        })
+        x.server.on('POST', /\/device\/model-calls\/[^/]+$/, (r) => ({ status: 200, body: r.body?.action === 'claim' ? { request: REQUEST } : { ok: true } }))
+        ;(x.server.state.pending as Record<string, unknown>).localModelCalls = opts.calls.map((id) => ({ id }))
+      },
+    })
+  }
+
+  it('claims each call once, hands its request to the desktop, and posts the answer', async () => {
+    const h = await withCalls({ calls: [C1, 'not-a-uuid'] })
+    await settle()
+    const posts = h.server.requests.filter((r) => r.path.includes('/device/model-calls/'))
+    expect(posts.map((r) => [r.path.split('/').pop(), r.body?.action])).toEqual([
+      [C1, 'claim'],
+      [C1, 'answer'],
+    ])
+    expect(posts[1].body).toMatchObject({ reply: REPLY })
+    expect(h.log.filter((l) => l.startsWith('model '))).toEqual([`model ${JSON.stringify(REQUEST)}`])
+  })
+
+  it('one at a time: the second call waits for the first answer', async () => {
+    let release!: () => void
+    const gate = new Promise<void>((r) => (release = r))
+    const order: string[] = []
+    let n = 0
+    const h = await withCalls({
+      calls: [C1, C2],
+      reply: async () => {
+        const me = ++n
+        order.push(`start ${me}`)
+        if (me === 1) await gate
+        order.push(`end ${me}`)
+        return REPLY
+      },
+    })
+    await settle()
+    expect(order).toEqual(['start 1'])
+    release()
+    await settle()
+    expect(order).toEqual(['start 1', 'end 1', 'start 2', 'end 2'])
+    expect(h.server.requests.filter((r) => r.body?.action === 'answer')).toHaveLength(2)
+  })
+
+  it('an older desktop still claims and fails the call, so the job hears at once', async () => {
+    const h = await withCalls({ calls: [C1], answers: false })
+    await settle()
+    const fail = h.server.requests.find((r) => r.body?.action === 'fail')
+    expect(fail?.body).toMatchObject({ reason: 'This version of the app can’t answer for its local model. Update the app.' })
+    expect(h.log.some((l) => l.startsWith('model '))).toBe(false)
+  })
+
+  it('the desktop’s refusal is the call’s failure, with its sentence', async () => {
+    const h = await withCalls({ calls: [C1], reply: async () => new Error('the model on this computer changed; confirm it again in Settings') })
+    await settle()
+    expect(h.server.requests.find((r) => r.body?.action === 'fail')?.body).toMatchObject({ reason: 'the model on this computer changed; confirm it again in Settings' })
+  })
+})

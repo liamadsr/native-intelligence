@@ -21,6 +21,8 @@ import { logUsage } from '@/lib/ai/auth'
 import { appModelIdFromGatewaySlug, usageProviderLabel } from '@/lib/ai/models'
 import { usageCacheMetadata } from '@/lib/chat/eve-usage'
 import { workRunStepUsages } from '@/lib/agent-run/work-run-usage'
+import { payerFromStepBilling } from '@/lib/ai/jobs/usage'
+import { CHATGPT_PLAN_PROVIDER } from '@/lib/chatgpt/plan-models'
 
 export const SKILL_RUN_CHAT_USAGE_FEATURE = 'flow_run_skill'
 
@@ -48,10 +50,16 @@ export async function logSkillRunChatUsage(args: {
     for (const step of steps) {
       const u = step.usage
       const model = appModelIdFromGatewaySlug(step.modelId) ?? args.model
+      const provider = usageProviderLabel(model)
       await logUsage(args.userId, {
-        provider: usageProviderLabel(model),
+        provider,
         model,
         feature: SKILL_RUN_CHAT_USAGE_FEATURE,
+        // The usage ledger: a skill's follow-up chat is the skills job; who
+        // paid is the step's Gateway billing (on the plan, the plan: derived).
+        ledger: provider === CHATGPT_PLAN_PROVIDER
+          ? { jobKey: 'skills' }
+          : { jobKey: 'skills', payer: payerFromStepBilling(u.gatewayBilling, { webSearch: u.webSearchCostUsd != null }) },
         inputTokens: u.inputTokens,
         outputTokens: u.outputTokens,
         durationMs: u.durationMs,

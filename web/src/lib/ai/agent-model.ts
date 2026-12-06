@@ -5,10 +5,13 @@
  *
  * Auto, the default (nothing saved), is today's behaviour: the thread runs
  * MAIN_MODEL (Claude Haiku 5.5). A pick replaces MAIN_MODEL on every turn of
- * the person's own main agent, wherever it runs: the web app, the desktop
- * app and the iPhone app (all chat-agent sessions), a Slack or text message,
- * and the server turns, relays and check-ins in their home thread
- * (src/lib/chat/chat-run-rebuild.ts reads it each turn). Nowhere else: a
+ * the person's own messages to their main agent (the AI job 'main_messages',
+ * src/lib/ai/jobs/catalog.ts), wherever they write: the web app, the desktop
+ * app and the iPhone app (all chat-agent sessions), a Slack or text message
+ * (src/lib/chat/chat-run-rebuild.ts reads it each turn). Not the turns the
+ * server takes on its own in the home thread (server turns, relays,
+ * check-ins, reports: the job 'main_scheduled'), which run Auto unless the
+ * person set a model for that job on Settings › Models. Nowhere else: a
  * teammate's chat is the teammate's, a guest texting the business runs its
  * own cheap model (src/lib/guests/guest-spec.ts), the device ask (the ESP32
  * hardware) keeps its fixed quick model, a phone call's turns run Auto

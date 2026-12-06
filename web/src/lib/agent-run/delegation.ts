@@ -62,6 +62,8 @@ import {
   type WorkDeliverable,
   type WorkResourceRef,
 } from './types'
+import { agentRunJobKey } from '@/lib/ai/jobs/usage'
+import { writeWithJobKey } from '@/lib/agent-run/job-key-column'
 
 /** The work-agent tool's name (agents/work-agent/tools/delegate_work.ts). */
 export const DELEGATE_WORK_TOOL = 'delegate_work'
@@ -523,7 +525,11 @@ async function createChild(
   }
   let childId: string | null = null
   try {
-    const { data, error } = await supabase.from('agent_run').insert(row).select('id').single()
+    // A delegated run is a background helper's job (agentRunJobKey); the job
+    // rides the insert, dropped on a database without migration 730's column.
+    const { data, error } = await writeWithJobKey(agentRunJobKey({ kind: 'workspace', origin: 'delegation' }), (jobKey) =>
+      supabase.from('agent_run').insert({ ...row, ...jobKey }).select('id').single(),
+    )
     if (!error && data) childId = (data as { id: string }).id
     else if ((error as { code?: string } | null)?.code === '23505') {
       childId = (await findChildByKey(supabase, args.key, parent.workspace_id))?.id ?? null

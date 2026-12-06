@@ -99,6 +99,26 @@ afterEach(() => {
 })
 
 describe('authorizeMacBody: every call proves the token, the session, the workspace and the conversation', () => {
+  it('a background job (734): refused at every door but the two tool routes, which get its run from the row', async () => {
+    const RUN = 'c1000000-0000-4000-8000-0000000000c1'
+    const bg = { mode: 'background', folder_id: null, conversation_id: null, worker: 'claude-code', agent_run_id: RUN, idempotency_key: `own-agent-run:${RUN}` }
+    const refused = (await authorizeMacBody(request(), db(bg) as unknown as SupabaseClient)) as Response
+    expect(refused.status).toBe(409)
+    expect((await refused.json()).code).toBe('BACKGROUND_JOB')
+    const body = await authorizeMacBody(request(), db(bg) as unknown as SupabaseClient, { background: 'allow' })
+    expect(body).toEqual({
+      background: true,
+      claims: expect.objectContaining({ sid: SID, uid: USER, wid: WS }),
+      session: { id: SID, userId: USER, workspaceId: WS, agentRunId: RUN, worker: 'claude-code' },
+    })
+    // Without a run, nothing is served.
+    const none = (await authorizeMacBody(request(), db({ ...bg, agent_run_id: null }) as unknown as SupabaseClient, { background: 'allow' })) as Response
+    expect(none.status).toBe(409)
+    // An ordinary job through a route that takes background ones is still an ordinary job.
+    const ordinary = await authorizeMacBody(request(), db() as unknown as SupabaseClient, { background: 'allow' })
+    expect('background' in (ordinary as object)).toBe(false)
+  })
+
   it('accepts a live session of the token’s user, and reads its job from the row', async () => {
     const body = await authorizeMacBody(request(), db() as unknown as SupabaseClient)
     expect(body).not.toBeInstanceOf(Response)

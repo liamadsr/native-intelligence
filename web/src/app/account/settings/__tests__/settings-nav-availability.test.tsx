@@ -35,6 +35,17 @@ it('lists the other settings, and not Availability', () => {
   expect(container.querySelector('a[href="/account/settings/availability"]')).toBeNull()
 })
 
+it('lists Models in Features, before Autonomy (docs/plans/models-and-jobs.md §5)', () => {
+  container = document.createElement('div')
+  document.body.appendChild(container)
+  root = createRoot(container)
+  act(() => root!.render(h(SettingsShell, { isOverlay: true, activeSubPath: 'models', onNavigate: () => {}, onClose: () => {}, children: h('div') })))
+  const links = [...container.querySelectorAll('a')].map((a) => a.getAttribute('href'))
+  const models = links.indexOf('/account/settings/models')
+  expect(models).toBeGreaterThan(-1)
+  expect(links[models + 1]).toBe('/account/settings/autonomy')
+})
+
 import { withMeetingsItem } from '../settings-shell'
 
 it("shows Meetings in Features, after Autonomy, only when the meeting assistant is on (roadmap #12)", () => {

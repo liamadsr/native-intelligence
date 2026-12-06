@@ -176,6 +176,8 @@ describe('POST /api/local-agent/model/[...path]', () => {
       costUsd: 0.0042,
       idempotencyKey: 'local-agent:gen_123',
       metadata: expect.objectContaining({ local_agent_session_id: SID, generationIds: ['gen_123'], cache_read_input_tokens: 1000 }),
+      // The usage row names the Mac the session runs on (local_agent_session.device_id).
+      ledger: expect.objectContaining({ jobKey: 'computer_coding', place: 'device', deviceId: DEVICE }),
     }))
   })
 
@@ -328,6 +330,7 @@ describe('POST /api/local-agent/model/plan/responses (the ChatGPT free tier)', (
         inputTokens: 1200,
         outputTokens: 80,
         metadata: expect.objectContaining({ local_agent_session_id: SID, cost_source: 'chatgpt_plan', cache_read_input_tokens: 1000 }),
+        ledger: expect.objectContaining({ engine: 'chatgpt_plan', place: 'device', deviceId: DEVICE, payer: 'chatgpt_plan' }),
       }),
     )
     expect((m.logUsage.mock.calls[0] as unknown[])[1]).not.toHaveProperty('costUsd')

@@ -35,6 +35,7 @@ import { composeActionTaskPrompt, fenceUntrustedValue } from '@/lib/ai/agent-run
 import type { RunAgentExecutor, RunAgentExecutionResult, RunnerEntityData } from './runner'
 import type { RunAgentActionConfig } from './types'
 import { storedGithubToken } from '@/lib/oauth/github-token'
+import { writeWithJobKey } from '@/lib/agent-run/job-key-column'
 
 /**
  * THE SAFETY FLAG. Default false. When false the executor never inserts an
@@ -315,26 +316,32 @@ export function createRunAgentExecutor(deps: {
       //      triggering action's project's, else the workspace default (for a
       //      flow with no project, the backfilled trusted "Default cloud").
       const environmentId = await runEnvironmentIdFor(supabase, { projectId: triggeringProjectId, workspaceId, userId: runAsUserId })
-      const { data: run, error: insertError } = await supabase
-        .from('agent_run')
-        .insert({
-          workspace_id: workspaceId,
-          action_id: triggeringActionId,
-          flow_id: deps.flowId,
-          ai_team_member_id: aiTeamMemberId,
-          agent_recipe_id: aiTeamMemberId ? null : agentRecipeId,
-          task_prompt: taskPrompt,
-          triggered_by: runAsUserId,
-          status: 'queued',
-          // A loop started it, not a person (P10): its PR is a draft
-          // (src/lib/coding/unattended.ts). 'loop' is in agent_run_origin_check.
-          origin: 'loop',
-          repo_full_name: repo,
-          fire_key: fireKey,
-          environment_id: environmentId,
-        })
-        .select('id')
-        .single()
+      // A loop's coding run is a cloud coding run (the coding spec resolves
+      // that job); its job rides the insert, dropped on a database without
+      // migration 730's column.
+      const { data: run, error: insertError } = await writeWithJobKey('cloud_coding', (jobKey) =>
+        supabase
+          .from('agent_run')
+          .insert({
+            workspace_id: workspaceId,
+            action_id: triggeringActionId,
+            flow_id: deps.flowId,
+            ai_team_member_id: aiTeamMemberId,
+            agent_recipe_id: aiTeamMemberId ? null : agentRecipeId,
+            task_prompt: taskPrompt,
+            triggered_by: runAsUserId,
+            status: 'queued',
+            // A loop started it, not a person (P10): its PR is a draft
+            // (src/lib/coding/unattended.ts). 'loop' is in agent_run_origin_check.
+            origin: 'loop',
+            repo_full_name: repo,
+            fire_key: fireKey,
+            environment_id: environmentId,
+            ...jobKey,
+          })
+          .select('id')
+          .single(),
+      )
       // 23505 = fire_key already exists (a step retry re-ran the dispatch).
       // Idempotent: reuse the existing run instead of booting a second sandbox.
       if (insertError?.code === '23505' && fireKey) {

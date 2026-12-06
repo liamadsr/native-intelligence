@@ -22,12 +22,16 @@ import { placeRunSuggestions } from '@/lib/suggestions/deliver'
 import { demoVisitorOutside } from '@/lib/demo/demo-mode'
 import { getServiceClient } from '@/lib/admin'
 import { recordVerdictTouches } from '@/lib/work/touch'
-import { usageProviderLabel } from '@/lib/ai/models'
-import { isModelTier, modelRouteMetadata, tierModel, tierReasoning, type ModelRoute } from '@/lib/ai/model-route'
-import { backgroundPlanSpec, isChatGptPlanUsage, planModelSlug } from '@/lib/chatgpt/plan-models'
+import { isModelTier, modelRouteMetadata, tierLevel, tierModel, tierReasoning, type ModelRoute } from '@/lib/ai/model-route'
+import { CHATGPT_PLAN_PROVIDER, backgroundPlanSpec, isChatGptPlanUsage, planModelSlug } from '@/lib/chatgpt/plan-models'
 import { grantStrong } from '@/lib/ai/model-escalation-budget'
+import { ALLOWED_MODELS, THINKING_LEVELS, chatModelPolicy, usageProviderLabel, type ChatModelId, type ThinkingLevel } from '@/lib/ai/models'
+import { resolveJobFromSetting } from '@/lib/ai/jobs/resolve'
+import { gateSettingModel, settingNeedsStrongGrant } from '@/lib/ai/jobs/strong-gate'
+import { planContextFromUsage, readJobSettings, type JobPlanContext } from '@/lib/ai/jobs/store'
 import { logUsage } from '@/lib/ai/auth'
 import { usageCacheMetadata } from '@/lib/chat/eve-usage'
+import { payerFromStepBilling, type GatewayStepBilling, type UsageLedger } from '@/lib/ai/jobs/usage'
 import { buildSystemPrompt } from '@/lib/ai/system-prompt'
 import {
   computeInitialActiveTools,
@@ -442,6 +446,31 @@ export async function skillRunTier(
   })
 }
 
+/**
+ * The person's model for their skills (the 'skills' AI job's row,
+ * docs/plans/models-and-jobs.md), when one applies: checked against the
+ * catalog and gated by `plan` (a premium model on a paid plan only).
+ * `effort` is the row's own level, null when it set none (the run keeps its
+ * skill's tier level). Null when there is no row, it does not apply, or the
+ * read failed (logged: the run keeps its tier's model). One query.
+ */
+export async function skillJobSetting(
+  supabase: SupabaseClient,
+  userId: string,
+  plan: JobPlanContext,
+): Promise<{ model: ChatModelId; effort: ThinkingLevel | null } | null> {
+  try {
+    const [setting] = await readJobSettings(supabase, userId, ['skills'])
+    if (!setting) return null
+    const resolved = resolveJobFromSetting('skills', setting, plan)
+    if (resolved.source !== 'setting' || resolved.engine !== 'ours' || !ALLOWED_MODELS.has(resolved.model)) return null
+    return { model: resolved.model as ChatModelId, effort: (THINKING_LEVELS as readonly string[]).includes(setting.effort ?? '') ? (setting.effort as ThinkingLevel) : null }
+  } catch (err) {
+    console.warn('[run-skill] skills job setting read failed, running Auto:', err instanceof Error ? err.message : String(err))
+    return null
+  }
+}
+
 /** The agent_config sub-shape the deterministic rebuilders read. */
 type SkillAgentConfig = SkillRecipeRow['agent_config']
 
@@ -768,6 +797,8 @@ interface AssembleDeps {
    * retried assembly, so a retry never counts against the cap twice.
    */
   escalationKey: string
+  /** The daily Strong cap a Strong 'skills' setting asks (default: gateSettingModel). */
+  gateSetting?: typeof gateSettingModel
   /** The run_skill step's id (a lens flow's own run names its ride with it). */
   actionId?: string
   /** F3: the lens flows riding this verdict run (lens-plan.ts), and the call's facts. */
@@ -1067,6 +1098,43 @@ async function assembleSkillRun(
     key: deps.escalationKey,
   })
 
+  // The person's model for their skills (the 'skills' job's row): it sets
+  // the model of every run that is not Strong. A Strong skill still goes
+  // through the grant above and, granted, runs STRONG_MODEL. The free tier
+  // keeps the plan's model. The plan gate reads the same usage row (a failed
+  // check: no premium pick). A setting chooses the model but never lifts a
+  // cap: a Strong (or dearer) row counts against the daily Strong cap under
+  // this fire's escalation key, as the skill's own Strong tier does; refused
+  // (the cap, the kill switch, or a Strong skill the cap already refused),
+  // the run takes its tier's model, exactly what it runs with no setting. A
+  // cheaper row always runs.
+  const pick = !onPlan && route.tier !== 'strong' ? await skillJobSetting(supabase, runAsUserId, planContextFromUsage(limitError ? null : limitCheck?.[0])) : null
+  let jobSetting: typeof pick = null
+  let settingCapped = false
+  if (pick && !settingNeedsStrongGrant('skills', pick.model)) {
+    jobSetting = pick
+  } else if (pick) {
+    const skillAskedStrong = agentConfig?.model_tier === 'strong'
+    const gate = skillAskedStrong
+      ? ({ ok: false, reason: 'daily_cap' } as const)
+      : await (deps.gateSetting ?? gateSettingModel)(supabase, 'skills', pick.model, {
+        userId: runAsUserId,
+        workspaceId,
+        key: deps.escalationKey,
+        surface: 'skill_run',
+        isPaidPlan,
+      })
+    if (gate.ok) jobSetting = pick
+    else settingCapped = true
+  }
+  if (settingCapped) console.info('[run-skill] the skills setting\'s Strong model was refused by the daily cap; the run keeps its tier')
+  const settingLevel = jobSetting ? (jobSetting.effort ?? tierLevel(route.tier)) : null
+  const runRoute: ModelRoute = jobSetting && settingLevel
+    ? { ...route, by: 'fixed', signals: [...route.signals, 'job_setting'], reasoning: chatModelPolicy(jobSetting.model, settingLevel).reasoning ?? route.reasoning }
+    : settingCapped
+      ? { ...route, signals: [...route.signals, 'job_setting_capped'] }
+      : route
+
   const contextPack = isVerdict
     ? await buildContextPack({
         supabase,
@@ -1174,8 +1242,9 @@ async function assembleSkillRun(
       // an unpaid plan never gets Strong). Nobody pins a model on a flow any
       // more: an old `config.model` is ignored.
       // On the person's ChatGPT plan, the plan's model, thinking by the same tier.
-      model: onPlan ? planModelSlug(backgroundPlanSpec(route.tier).model) : tierModel(route.tier),
-      modelRoute: onPlan ? { ...modelRouteMetadata(route), reasoning: backgroundPlanSpec(route.tier).reasoning } : modelRouteMetadata(route),
+      // The person's skills row, when set, names the model of a run that is not Strong.
+      model: onPlan ? planModelSlug(backgroundPlanSpec(route.tier).model) : (jobSetting?.model ?? tierModel(route.tier)),
+      modelRoute: onPlan ? { ...modelRouteMetadata(route), reasoning: backgroundPlanSpec(route.tier).reasoning } : modelRouteMetadata(runRoute),
       mode: config.mode === 'act' ? 'act' : 'report',
       deliver: config.deliver,
       templateTitleDefault: renderTemplate(
@@ -1292,6 +1361,20 @@ async function ownLensRide(
 
 // ── Shared delivery (steps 6–7) ─────────────────────────────────────────────
 
+/**
+ * The usage row's ledger for a skill run: the job is always 'skills' (a
+ * loop's fire), and who paid comes from the Gateway's per-step billing
+ * (payerFromStepBilling: own_key when every step billed 0, credits when any
+ * billed above 0, unknown with a step that reported no cost or a web search).
+ * On the ChatGPT plan the payer is left to usageLedgerMetadata, which names
+ * the plan (a plan step's 0 is not our key). Exported for its test.
+ */
+export function skillUsageLedger(model: string, gatewayBilling: GatewayStepBilling | null | undefined, webSearchCostUsd: number | null | undefined): UsageLedger {
+  if (usageProviderLabel(model) === CHATGPT_PLAN_PROVIDER) return { jobKey: 'skills' }
+  return { jobKey: 'skills', payer: payerFromStepBilling(gatewayBilling, { webSearch: webSearchCostUsd != null }) }
+}
+
+
 /** The model output + usage an eve run produced. */
 export interface SkillRunOutput {
   text: string
@@ -1302,6 +1385,8 @@ export interface SkillRunOutput {
   usageMetaExtra?: Record<string, unknown>
   /** Usage-log feature id ('flow_run_skill'). */
   feature: string
+  /** The usage row's ledger (skillUsageLedger); absent → derived from the feature. */
+  ledger?: UsageLedger
   /** Real elapsed compute time (server clock). */
   durationMs: number
   bodyByteLength: number
@@ -1354,6 +1439,7 @@ export async function deliverSkillOutput(
     outputTokens: output.usage.outputTokens ?? 0,
     durationMs: output.durationMs,
     costUsd: output.costUsd ?? undefined,
+    ...(output.ledger ? { ledger: output.ledger } : {}),
     metadata: {
       skill_id: spec.skillId,
       mode: spec.mode,
@@ -1521,6 +1607,8 @@ interface DeliverVerdictArgs {
   costUsd: number | null
   /** Exa web-search spend (eve action.result costDollars), metadata only; absent/null when none. */
   webSearchCostUsd?: number | null
+  /** Who the Gateway billed for the run's steps, for the usage row's payer. */
+  gatewayBilling?: GatewayStepBilling
   toolCalls: number
   steps: number
   durationMs: number
@@ -1597,6 +1685,7 @@ export async function deliverVerdictRun(args: DeliverVerdictArgs): Promise<RunSk
     outputTokens: args.usage.outputTokens,
     durationMs: args.durationMs,
     costUsd: args.costUsd ?? undefined,
+    ledger: skillUsageLedger(spec.model, args.gatewayBilling, args.webSearchCostUsd),
     metadata: {
       skill_id: spec.skillId,
       mode: spec.mode,
@@ -2016,6 +2105,7 @@ function deliverEveRun(args: RunSpecViaEveArgs, eve: EveRunResult, durationMs: n
       usage: eve.usage,
       costUsd: eve.costUsd,
       webSearchCostUsd: eve.webSearchCostUsd,
+      ...(eve.gatewayBilling ? { gatewayBilling: eve.gatewayBilling } : {}),
       toolCalls: eve.toolCalls,
       steps: eve.steps,
       durationMs,
@@ -2048,6 +2138,7 @@ async function deliverProse(args: RunSpecViaEveArgs, eve: EveRunResult, duration
         ...(eve.stepCapped ? { stepCapped: true } : {}),
       },
       feature: 'flow_run_skill',
+      ledger: skillUsageLedger(spec.model, eve.gatewayBilling, eve.webSearchCostUsd),
       durationMs,
       bodyByteLength: byteLength(spec.userMessage),
     },
@@ -2070,7 +2161,7 @@ export async function deliverLensRun(args: {
   actionId: string
   startedAt: number
   durationMs: number
-  eve: Pick<EveRunResult, 'structured' | 'toolReads' | 'usage' | 'costUsd' | 'webSearchCostUsd' | 'toolCalls' | 'steps' | 'stepCapped'>
+  eve: Pick<EveRunResult, 'structured' | 'toolReads' | 'usage' | 'costUsd' | 'webSearchCostUsd' | 'gatewayBilling' | 'toolCalls' | 'steps' | 'stepCapped'>
   dryRun?: boolean
 }): Promise<RunSkillExecutionResult> {
   const { spec, eve } = args
@@ -2084,6 +2175,7 @@ export async function deliverLensRun(args: {
     outputTokens: eve.usage.outputTokens ?? 0,
     durationMs: args.durationMs,
     costUsd: eve.costUsd ?? undefined,
+    ledger: skillUsageLedger(spec.model, eve.gatewayBilling, eve.webSearchCostUsd),
     metadata: {
       skill_id: spec.skillId,
       mode: spec.mode,
@@ -2144,7 +2236,7 @@ export async function deliverConnectorRun(args: {
   startedAt: number
   durationMs: number
   work?: WorkHandle
-  eve: Pick<EveRunResult, 'structured' | 'toolReads' | 'usage' | 'costUsd' | 'webSearchCostUsd' | 'toolCalls' | 'steps' | 'stepCapped'>
+  eve: Pick<EveRunResult, 'structured' | 'toolReads' | 'usage' | 'costUsd' | 'webSearchCostUsd' | 'gatewayBilling' | 'toolCalls' | 'steps' | 'stepCapped'>
   dryRun?: boolean
 }): Promise<RunSkillExecutionResult> {
   const { supabase, spec, eve } = args
@@ -2163,6 +2255,7 @@ export async function deliverConnectorRun(args: {
     outputTokens: eve.usage.outputTokens ?? 0,
     durationMs: args.durationMs,
     costUsd: eve.costUsd ?? undefined,
+    ledger: skillUsageLedger(spec.model, eve.gatewayBilling, eve.webSearchCostUsd),
     metadata: {
       skill_id: spec.skillId,
       mode: spec.mode,
@@ -2256,7 +2349,7 @@ async function logTimedOutUsage(
   durationMs: number,
   err: EveRunTimeoutError,
 ): Promise<void> {
-  const { usage, costUsd, webSearchCostUsd, toolCalls, steps } = err.spent
+  const { usage, costUsd, webSearchCostUsd, gatewayBilling, toolCalls, steps } = err.spent
   await logUsage(spec.runAsUserId, {
     provider: usageProviderLabel(spec.model),
     model: spec.model,
@@ -2265,6 +2358,7 @@ async function logTimedOutUsage(
     outputTokens: usage.outputTokens,
     durationMs,
     costUsd: costUsd ?? undefined,
+    ledger: skillUsageLedger(spec.model, gatewayBilling, webSearchCostUsd),
     metadata: {
       skill_id: spec.skillId,
       mode: spec.mode,

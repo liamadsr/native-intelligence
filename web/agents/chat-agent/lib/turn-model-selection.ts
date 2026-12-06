@@ -26,3 +26,17 @@ export function currentTurnModel(): string | null {
     return null
   }
 }
+
+/**
+ * Whether this turn's first model call skips the prompt-cache write: the
+ * spec's `firstStepCache` (src/lib/chat/chat-run-rebuild.ts
+ * firstStepCacheRule), saved at turn.started so the step resolver reads it
+ * without a spec. Durable turn state like the selection; false by default and
+ * set on every turn.
+ */
+export const turnFirstStepUncached = defineState<boolean>('chat-agent.turn-first-step-uncached', () => false)
+
+/** The spec's `firstStepCache`, shape-guarded: only exactly 'skip' skips. Never throws. */
+export function firstStepUncachedFromSpec(spec: unknown): boolean {
+  return !!spec && typeof spec === 'object' && (spec as { firstStepCache?: unknown }).firstStepCache === 'skip'
+}

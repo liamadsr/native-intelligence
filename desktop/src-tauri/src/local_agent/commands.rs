@@ -144,6 +144,15 @@ pub async fn local_agent_remove_grant(svc: State<'_, LocalAgentService>, grant_i
 /// against the hour's cap and puts up a banner; a worker's launch waits (up
 /// to 2 minutes) for the person's yes in a native confirm instead
 /// ([`super::starts`]). `local_agent_resume` alike.
+///
+/// `background: true` (phase 5): a background job, e.g. the Dreamer's. Its
+/// `grantId` is the literal `"background"`, `worker` is required and must
+/// be in `local_agent_status`'s `backgroundAgents` (the person's background
+/// yes, given in `local_agent_background_request`), else the start is
+/// refused with an error beginning `BACKGROUND_NOT_ALLOWED:`; no confirm
+/// ever goes up for it. It only reads (`mode` read or absent), takes no
+/// `baseBranch`, and runs in a fresh, empty, private scratch folder of its
+/// own with `LOCAL_AGENT_RESTRICTED=1` (Native Intelligence's tools only).
 #[allow(clippy::too_many_arguments)]
 #[tauri::command]
 pub async fn local_agent_start(
@@ -159,6 +168,7 @@ pub async fn local_agent_start(
     base_branch: Option<String>,
     model: Option<String>,
     effort: Option<String>,
+    background: Option<bool>,
 ) -> Result<StartResult, String> {
     svc.start(StartArgs {
         grant_id,
@@ -172,8 +182,29 @@ pub async fn local_agent_start(
         base_branch,
         model,
         effort,
+        background: background.unwrap_or(false),
     })
     .await
+}
+
+/// The person's yes for background jobs on a coding agent (phase 5):
+/// `worker`, a registry id. `allow: true` puts up a native confirm (its
+/// default button "Don't allow") unless the yes is already there, and
+/// answers `"confirmed"` (yes given, or already there) or `"declined"` (a
+/// no, or no answer within 2 minutes). `allow: false` takes the yes away
+/// with no confirm, stops that agent's running background jobs, and answers
+/// `"confirmed"`. Errors (strings): a worker whose registry entry isn't
+/// `backgroundJobs: true` (Codex: it can't yet run without its own
+/// file-editing tool), one not offered on this computer (not allowed in the
+/// tray, CLI missing, or Native Intelligence's model not chosen), local
+/// agents off, or another such confirm already up.
+#[tauri::command]
+pub async fn local_agent_background_request(
+    svc: State<'_, LocalAgentService>,
+    worker: String,
+    allow: bool,
+) -> Result<String, String> {
+    svc.background_request(worker, allow).await
 }
 
 /// A refreshed relay token: written to the running launcher's stdin as
@@ -235,6 +266,52 @@ pub async fn local_agent_events(
     since_seq: Option<u64>,
 ) -> Result<Vec<Entry>, String> {
     svc.events(job_id, since_seq.unwrap_or(0)).await
+}
+
+/// The model servers this computer's agents may use, their models, and the
+/// one chosen (models-and-jobs phase 2). Read-only, and names only: the
+/// relay sends it with the heartbeat, so Settings › Models can show it. Any
+/// window of the app's two origins may read it, as `local_agent_status`.
+#[tauri::command]
+pub async fn local_models_list(svc: State<'_, LocalAgentService>) -> Result<super::workers::LocalModelsList, String> {
+    svc.local_models_list().await
+}
+
+/// A server job's model call (models-and-jobs phase 4), handed over by the
+/// relay after it claimed the call from the app. It goes to the server and
+/// model the person picked on this computer and nowhere else; a request that
+/// names another model or any address is refused; one call at a time, a
+/// request of at most 4 MiB, an answer of at most 1 MiB
+/// ([`super::model_calls`]). Answers the model's reply as it gave it (the app
+/// checks it); `Err` with a sentence.
+#[tauri::command]
+pub async fn local_models_call(svc: State<'_, LocalAgentService>, request: serde_json::Value) -> Result<serde_json::Value, String> {
+    svc.call_local_model(&request).await
+}
+
+/// A change Settings › Models asked for. The page can only ask: a native
+/// confirm on this computer names the server's URL and the model and says
+/// what a yes sends there, and only "Use it" (or "Add it") writes
+/// model.json. The confirm comes first: before it nothing touches the
+/// network (an address is checked for its shape only), so the page can't
+/// probe the person's network through it; after the yes Rust resolves the
+/// address (private only, every address its name resolves to, no redirect,
+/// no credentials) and asks the server what it lists. One confirm at a time;
+/// "Not now" is the default button ([`super::workers`]).
+///
+/// `server`: `ollama` / `lmstudio` (a fixed-port server Rust found), an
+/// address (`http://<host>:<port>`, added by the person), or `relay` (back
+/// to Native Intelligence's models). `model`: one it lists; none with an
+/// address only adds the server. Answers `"confirmed"` or `"declined"`;
+/// `Err` with a sentence when it can't be done (one sentence for anything
+/// wrong with an added server after the yes).
+#[tauri::command]
+pub async fn local_models_request_change(
+    svc: State<'_, LocalAgentService>,
+    server: String,
+    model: Option<String>,
+) -> Result<String, String> {
+    svc.local_model_request(server, model).await
 }
 
 #[cfg(test)]

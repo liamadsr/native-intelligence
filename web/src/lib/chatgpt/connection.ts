@@ -13,7 +13,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { decryptCredential, encryptCredential } from '@/lib/crypto/credentials'
 import { CHATGPT_ISSUER, CHATGPT_PLAN_SCOPE, chatGptClient } from './config'
-import { ChatGptTokenError, refreshTokens, type ChatGptIdentity, type TokenSet } from './oidc'
+import { ChatGptTokenError, refreshTokens, revokeRefreshToken, type ChatGptIdentity, type TokenSet } from './oidc'
 
 export type ConnectionStatus = 'active' | 'exhausted' | 'revoked'
 
@@ -221,4 +221,41 @@ async function takeLease(service: SupabaseClient, userId: string, now: number): 
 
 async function releaseLease(service: SupabaseClient, userId: string): Promise<void> {
   await service.from('chatgpt_connection').update({ refresh_lease_until: null }).eq('user_id', userId)
+}
+
+/**
+ * Disconnect a person's ChatGPT plan (Settings › Models › Engines, a paid
+ * account): end the renewable session at OpenAI (best effort: a failed
+ * revoke still removes the row) and delete the stored tokens. Returns
+ * whether a connection existed.
+ */
+export async function removeConnection(service: SupabaseClient, userId: string): Promise<boolean> {
+  const row = await loadRow(service, userId)
+  if (!row) return false
+  const client = chatGptClient()
+  if (client && row.refresh_token_enc) {
+    try {
+      await revokeRefreshToken(client, row.client_id, decryptCredential(row.refresh_token_enc))
+    } catch (err) {
+      console.warn('[chatgpt] revoke on disconnect failed:', err instanceof Error ? err.message : String(err))
+    }
+  }
+  const { error } = await service.from('chatgpt_connection').delete().eq('user_id', userId)
+  if (error) throw new Error(`chatgpt_connection delete failed: ${error.message}`)
+  return true
+}
+
+/** What Settings shows of a connection: never a token. */
+export interface ConnectionSummary {
+  email: string | null
+  status: ConnectionStatus
+  planEnabled: boolean
+}
+
+export async function readConnectionSummary(service: SupabaseClient, userId: string): Promise<ConnectionSummary | null> {
+  const { data, error } = await service.from('chatgpt_connection').select('email, status, plan_enabled').eq('user_id', userId).maybeSingle()
+  if (error) throw new Error(`chatgpt_connection read failed: ${error.message}`)
+  if (!data) return null
+  const r = data as { email: string | null; status: ConnectionStatus; plan_enabled: boolean }
+  return { email: r.email ?? null, status: r.status, planEnabled: r.plan_enabled === true }
 }

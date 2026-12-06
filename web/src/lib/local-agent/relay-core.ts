@@ -66,7 +66,7 @@ import type {
   LocalAgentStartArgs,
   LocalAgentStatus,
 } from '@/lib/tauri-bridge'
-import { isBaseBranch, isModelChoice, isWorkerId } from '@/lib/environments/types'
+import { BACKGROUND_GRANT, isBaseBranch, isModelChoice, isWorkerId } from '@/lib/environments/types'
 
 // ── Tunables ────────────────────────────────────────────────────────────────
 
@@ -108,6 +108,10 @@ const API = '/api/local-agent'
 
 export const GRANT_GONE = 'This folder is no longer granted on your Mac.'
 export const GRANT_READ_ONLY = 'This folder is read-only on your Mac, so the local agent can’t make changes in it.'
+/** Phase 5: a background job reached a desktop that can't run one (no `backgroundJobs`): it fails rather than run unrestricted. */
+export const BACKGROUND_UNSUPPORTED = 'The Native Intelligence app on this computer can’t run background jobs on your coding agent yet. Update the app.'
+/** Phase 5: a background job came without its coding agent, or with one this computer hasn't allowed for background jobs. */
+export const BACKGROUND_WORKER_REFUSED = 'BACKGROUND_NOT_ALLOWED: this coding agent isn’t allowed to run background jobs on this computer.'
 export const NO_LOCAL_JOB = 'Your Mac no longer has this local agent, so the message couldn’t reach it.'
 const START_FAILED = 'The local agent couldn’t start on your Mac.'
 /** What the Mac answers a start that waited in its line when it was stopped, or local agents were turned off or quit (the desktop's QUEUE_DROPPED). */
@@ -159,6 +163,23 @@ export interface RelayBridge {
   events(jobId: string, sinceSeq: number): Promise<LocalAgentResult<LocalAgentEventEnvelope[]>>
   setModelToken(jobId: string, modelToken: string): Promise<LocalAgentResult<void>>
   onEvent(cb: (envelope: LocalAgentEventEnvelope) => void): () => void
+  /** Models-and-jobs phase 2 (a desktop whose status says `localModels`): its local model servers, read-only. */
+  localModels?(): Promise<LocalAgentResult<unknown>>
+  /** Ask the desktop to change its local model: a native confirm there; only the person's yes writes. */
+  requestLocalModelChange?(server: string, model: string | null): Promise<LocalAgentResult<'confirmed' | 'declined'>>
+  /**
+   * Models-and-jobs phase 4: answer one server job's model call with the
+   * model picked on this computer (Rust `local_models_call`: only the server
+   * and model the person confirmed here, one call at a time). The answer as
+   * the model gave it; the app checks it.
+   */
+  callLocalModel?(request: unknown): Promise<LocalAgentResult<unknown>>
+  /**
+   * Models-and-jobs phase 5: ask the desktop to allow (or stop) one coding
+   * agent running background jobs here (`local_agent_background_request`): a
+   * native confirm there for a yes; only the person's yes writes.
+   */
+  requestBackgroundAgent?(worker: string, allow: boolean): Promise<LocalAgentResult<'confirmed' | 'declined'>>
 }
 
 export interface RelayClock {
@@ -403,16 +424,25 @@ export function nextUploadChunk(
 /**
  * POST /device's body: the device, its grants, the jobs Rust runs now, what
  * this desktop says it can do (`capabilities`: `baseBranch` when its status
- * says so, environments E3), the coding agents it offers (`workers`, when
- * its status lists them, migration 658), and `rejoin` after a folder was
- * added here.
+ * says so, environments E3; `localModels` when it can be asked to change
+ * its local model, phase 2), the coding agents it offers (`workers`, when
+ * its status lists them, migration 658), its local model servers
+ * (`localModels`, migration 731), and `rejoin` after a folder was added here.
  */
 export function heartbeatBody(
   device: LocalAgentDevice,
-  status: Pick<LocalAgentStatus, 'grants' | 'jobs' | 'baseBranch' | 'workers'>,
+  status: Pick<LocalAgentStatus, 'grants' | 'jobs' | 'baseBranch' | 'workers' | 'localModels' | 'localModelCalls' | 'backgroundJobs' | 'backgroundAgents'>,
   ignored: ReadonlySet<string> = new Set(),
   rejoin = false,
+  /** `local_models_list`'s answer (phase 2), when the desktop has it: copied onto the computer for Settings. */
+  localModels: unknown = undefined,
 ): Record<string, unknown> {
+  const capabilities = [
+    ...(status.baseBranch === true ? ['baseBranch'] : []),
+    ...(status.localModels === true ? ['localModels'] : []),
+    ...(status.localModels === true && status.localModelCalls === true ? ['localModelCalls'] : []),
+    ...(status.backgroundJobs === true ? ['backgroundJobs'] : []),
+  ]
   return {
     deviceId: device.deviceId,
     name: device.name,
@@ -422,7 +452,11 @@ export function heartbeatBody(
     liveJobIds: status.jobs.filter((j) => j.live && UUID_RE.test(j.id) && !ignored.has(j.id)).map((j) => j.id),
     // The jobs the Mac holds in its line for a free slot: the server says "queued" for them, and keeps them alive.
     queuedJobIds: status.jobs.filter((j) => j.queued === true && UUID_RE.test(j.id) && !ignored.has(j.id)).map((j) => j.id),
-    capabilities: status.baseBranch === true ? ['baseBranch'] : [],
+    capabilities,
+    // What this computer runs models on (phase 2): servers, model names, the one picked. Never an answer from a server.
+    ...(status.localModels === true && localModels && typeof localModels === 'object' ? { localModels } : {}),
+    // The coding agents the person allowed here for background jobs (phase 5): mirrored, so a job may be set to one.
+    ...(status.backgroundJobs === true ? { backgroundAgents: [...(status.backgroundAgents ?? [])] } : {}),
     // The coding agents this Mac offers (migration 658): mirrored on its environment, so a page elsewhere can offer them.
     // With each agent's model choice when the app takes one (721); the server cleans it again (cleanWorkerOffers).
     ...(Array.isArray(status.workers)
@@ -441,6 +475,8 @@ export function heartbeatBody(
 interface PendingStart {
   sessionId: string
   grantId: string
+  /** Phase 5: a background job on the person's own coding agent (grantId `background`, no folder). */
+  background?: true
   mode: LocalAgentMode
   request: string
   resume: LocalAgentResumeArgs | null
@@ -456,6 +492,8 @@ interface PendingMessage {
 
 interface Claim {
   grantId: string
+  /** Phase 5: a background job on the person's own coding agent: no folder, restricted, worker required. */
+  background: boolean
   mode: LocalAgentMode
   request: string
   modelToken: string | null
@@ -503,7 +541,23 @@ function toResume(v: unknown): LocalAgentResumeArgs | null {
   return eveSessionId ? { eveSessionId, streamIndex } : null
 }
 
-function parsePending(body: unknown): { start: PendingStart[]; messages: PendingMessage[]; stops: string[] } {
+/** A local-model change Settings asked for (phase 2, migration 731): handed over once. */
+interface PendingLocalModelRequest {
+  id: string
+  server: string
+  model: string | null
+  /** Phase 5 (734): `background_agent` asks to allow (or stop) the coding agent `server` for background jobs. */
+  kind: 'local_model' | 'background_agent'
+  allow: boolean | null
+}
+
+function parsePending(body: unknown): {
+  start: PendingStart[]
+  messages: PendingMessage[]
+  stops: string[]
+  localModelRequests: PendingLocalModelRequest[]
+  localModelCalls: string[]
+} {
   const b = isRecord(body) ? body : {}
   const list = (v: unknown): Record<string, unknown>[] => (Array.isArray(v) ? v.filter(isRecord) : [])
   const start: PendingStart[] = []
@@ -512,7 +566,16 @@ function parsePending(body: unknown): { start: PendingStart[]; messages: Pending
     const grantId = str(s.grantId)
     const request = str(s.request)
     if (!sessionId || !grantId || !request) continue
-    start.push({ sessionId, grantId, request, mode: s.mode === 'edit' ? 'edit' : 'read', resume: toResume(s.resume) })
+    const background = s.background === true || grantId === BACKGROUND_GRANT
+    start.push({
+      sessionId,
+      grantId,
+      request,
+      // A background job is never an edit.
+      mode: !background && s.mode === 'edit' ? 'edit' : 'read',
+      resume: toResume(s.resume),
+      ...(background ? { background: true as const } : {}),
+    })
   }
   const messages: PendingMessage[] = []
   for (const m of list(b.messages)) {
@@ -531,13 +594,26 @@ function parsePending(body: unknown): { start: PendingStart[]; messages: Pending
   const stops = list(b.stops)
     .map((s) => str(s.sessionId))
     .filter((id): id is string => id !== null)
-  return { start, messages, stops }
+  const localModelRequests: PendingLocalModelRequest[] = []
+  for (const r of list(b.localModelRequests)) {
+    const id = str(r.id)
+    const server = str(r.server)
+    if (!id || !UUID_RE.test(id) || !server) continue
+    const kind = r.kind === 'background_agent' ? 'background_agent' : 'local_model'
+    if (kind === 'background_agent' && (typeof r.allow !== 'boolean' || !isWorkerId(server))) continue
+    localModelRequests.push({ id, server, model: kind === 'local_model' ? str(r.model) : null, kind, allow: kind === 'background_agent' ? (r.allow as boolean) : null })
+  }
+  const localModelCalls = list(b.localModelCalls)
+    .map((c) => str(c.id))
+    .filter((id): id is string => id !== null && UUID_RE.test(id))
+  return { start, messages, stops, localModelRequests, localModelCalls }
 }
 
 function parseClaim(body: unknown, pending: PendingStart): Claim {
   const b = isRecord(body) ? body : {}
   return {
     grantId: str(b.grantId) ?? pending.grantId,
+    background: b.background === true || (str(b.grantId) ?? pending.grantId) === BACKGROUND_GRANT || pending.background === true,
     mode: b.mode === 'edit' ? 'edit' : b.mode === 'read' ? 'read' : pending.mode,
     request: str(b.request) ?? pending.request,
     modelToken: str(b.modelToken),
@@ -658,6 +734,11 @@ export function createLocalAgentRelay(deps: RelayDeps): LocalAgentRelay {
    *  confirm on the Mac, up to 2 minutes): run off the drain, so nobody
    *  else's stops and messages wait behind it. */
   const detached = new Set<string>()
+  /** Local-model asks (phase 2) whose native confirm is open: never shown twice. */
+  const localAsks = new Set<string>()
+  /** Server jobs' model calls taken or queued here (phase 4): answered one at a time, in order. */
+  const modelCalls = new Set<string>()
+  let modelCallChain: Promise<void> = Promise.resolve()
   /** Stops for sessions being claimed: carried out once the start lands. */
   const stopWanted = new Set<string>()
   /**
@@ -1144,8 +1225,19 @@ export function createLocalAgentRelay(deps: RelayDeps): LocalAgentRelay {
       try {
         track.serverRunId = provisional
         track.runId = provisional
-        const grant = ctx.status.grants.find((g) => g.id === claim.grantId)
-        const refusal = !grant
+        // A background job (phase 5) has no folder: no grant to find, and never an edit.
+        const grant = claim.background ? null : ctx.status.grants.find((g) => g.id === claim.grantId)
+        const refusal = claim.background
+          ? ctx.status.backgroundJobs !== true
+            ? BACKGROUND_UNSUPPORTED
+            : !claim.worker || claim.worker === 'invalid' || !(ctx.status.backgroundAgents ?? []).includes(claim.worker)
+              ? BACKGROUND_WORKER_REFUSED
+              : claim.model === 'invalid' || claim.effort === 'invalid'
+                ? MODEL_INVALID
+                : (claim.model || claim.effort) && !ctx.status.workers?.some((w) => w.id === claim.worker && w.takesModel === true)
+                  ? MODEL_UNSUPPORTED
+                  : null
+          : !grant
           ? GRANT_GONE
           : claim.mode === 'edit' && grant.mode !== 'edit'
             ? GRANT_READ_ONLY
@@ -1165,16 +1257,18 @@ export function createLocalAgentRelay(deps: RelayDeps): LocalAgentRelay {
           return false
         }
         const args: LocalAgentStartArgs = {
-          grantId: claim.grantId,
+          grantId: claim.background ? BACKGROUND_GRANT : claim.grantId,
           request: claim.request,
           jobId: id,
-          mode: claim.mode,
+          mode: claim.background ? 'read' : claim.mode,
+          // Phase 5: unattended and restricted (our tools only); the desktop checks the worker's background yes again.
+          ...(claim.background ? { background: true } : {}),
           modelToken: claim.modelToken,
           resume: claim.resume,
           // The Mac launches on the model the server recorded (C1 narrows the tools by it).
           ...(claim.localModel === null ? {} : { localModel: claim.localModel }),
           // An edit job's base (E3): only to a desktop that resolves one; it checks the name itself.
-          ...(claim.baseBranch && claim.mode === 'edit' && ctx.status.baseBranch === true ? { baseBranch: claim.baseBranch } : {}),
+          ...(!claim.background && claim.baseBranch && claim.mode === 'edit' && ctx.status.baseBranch === true ? { baseBranch: claim.baseBranch } : {}),
           // The person's own coding agent (migration 658): the Mac runs it or answers its own refusal, posted below as the failure.
           ...(claim.worker && claim.worker !== 'invalid' ? { worker: claim.worker } : {}),
           // Its model and effort (721), only to a desktop that takes them for this agent (checked above); it checks them again.
@@ -1557,10 +1651,97 @@ export function createLocalAgentRelay(deps: RelayDeps): LocalAgentRelay {
       }
       await deliverOne(m, ctx)
     }
+    // Settings asking this computer to change its local model: the native
+    // confirm waits on the person, so never inline.
+    for (const r of pending.localModelRequests) {
+      if (disposed) return
+      if (localAsks.has(r.id)) continue
+      localAsks.add(r.id)
+      void askLocalModel(r, status, dev).finally(() => localAsks.delete(r.id))
+    }
+    // Server jobs' model calls for this computer's model (phase 4): one at a
+    // time (a laptop runs one model answer well, not several), never inline.
+    for (const id of pending.localModelCalls) {
+      if (disposed) return
+      if (modelCalls.has(id)) continue
+      modelCalls.add(id)
+      modelCallChain = modelCallChain
+        .then(() => (disposed ? undefined : answerModelCall(id, status, dev)))
+        .catch(() => {})
+        .finally(() => modelCalls.delete(id))
+    }
     // A delivered message the server no longer lists is settled.
     const listed = new Set(pending.messages.map((m) => m.id))
     for (const id of delivered) if (!listed.has(id) && !unacked.has(id)) delivered.delete(id)
     for (const id of sendRetries.keys()) if (!listed.has(id)) sendRetries.delete(id)
+  }
+
+  /**
+   * One local-model change (phase 2): the desktop checks the server and
+   * shows its native confirm; the answer goes back to the server, and a yes
+   * sends a heartbeat at once so the page shows the new pick.
+   */
+  async function askLocalModel(r: PendingLocalModelRequest, status: LocalAgentStatus, dev: LocalAgentDevice) {
+    const answer = async (outcome: 'confirmed' | 'declined' | 'failed', message: string | null) => {
+      await call('POST', `${API}/device/local-models`, { deviceId: dev.deviceId, requestId: r.id, outcome, ...(message ? { message } : {}) })
+    }
+    // Phase 5: allow (or stop) a coding agent for background jobs. A yes, or
+    // a stop, sends a heartbeat at once so the page shows the new state.
+    if (r.kind === 'background_agent') {
+      if (status.backgroundJobs !== true || !bridge.requestBackgroundAgent || r.allow === null) {
+        await answer('failed', 'This version of the app can’t run background jobs on a coding agent. Update the app.')
+        return
+      }
+      const res = await bridge.requestBackgroundAgent(r.server, r.allow)
+      if (disposed) return
+      if (!res.ok) {
+        await answer('failed', res.error.slice(0, 500))
+        return
+      }
+      await answer(res.value, null)
+      if (res.value === 'confirmed') void heartbeat()
+      return
+    }
+    if (status.localModels !== true || !bridge.requestLocalModelChange) {
+      await answer('failed', 'This version of the app can’t change its model from Settings.')
+      return
+    }
+    const res = await bridge.requestLocalModelChange(r.server, r.model)
+    if (disposed) return
+    if (!res.ok) {
+      await answer('failed', res.error.slice(0, 500))
+      return
+    }
+    await answer(res.value, null)
+    if (res.value === 'confirmed') void heartbeat()
+  }
+
+  /**
+   * One server job's model call (phase 4): claim it, hand its request to the
+   * desktop (which sends it to the model the person confirmed here, nowhere
+   * else), and post the answer, or why there is none. A desktop that can't
+   * answer still claims and fails it, so the job hears at once.
+   */
+  async function answerModelCall(id: string, status: LocalAgentStatus, dev: LocalAgentDevice) {
+    const path = `${API}/device/model-calls/${id}`
+    const claimed = await call('POST', path, { deviceId: dev.deviceId, action: 'claim' })
+    if (!claimed.ok || disposed) return
+    const request = isRecord(claimed.body) ? claimed.body.request : null
+    const fail = (reason: string) => call('POST', path, { deviceId: dev.deviceId, action: 'fail', reason: reason.slice(0, 500) })
+    if (status.localModelCalls !== true || !bridge.callLocalModel) {
+      await fail('This version of the app can’t answer for its local model. Update the app.')
+      return
+    }
+    if (!isRecord(request)) {
+      await fail('The call came without a request.')
+      return
+    }
+    const res = await bridge.callLocalModel(request)
+    if (!res.ok) {
+      await fail(res.error)
+      return
+    }
+    await call('POST', path, { deviceId: dev.deviceId, action: 'answer', reply: res.value })
   }
 
   function ring(): Promise<void> {
@@ -1592,7 +1773,13 @@ export function createLocalAgentRelay(deps: RelayDeps): LocalAgentRelay {
     if (!status.available) return null
     const dev = await getDevice()
     if (!dev || disposed) return null
-    const res = await call('POST', `${API}/device`, heartbeatBody(dev, status, ignored, opts.rejoin === true))
+    // Phase 2: what this computer runs models on, when its desktop can say (best effort: a failed read sends none).
+    const local = status.localModels === true && bridge.localModels ? await bridge.localModels().catch(() => null) : null
+    const res = await call(
+      'POST',
+      `${API}/device`,
+      heartbeatBody(dev, status, ignored, opts.rejoin === true, local && local.ok ? local.value : undefined),
+    )
     // Session ids and cursors move only on Rust's side; status is how they show.
     for (const track of tracks.values()) if (!track.gone) void syncState(track, status)
     return res.ok ? { folders: parseFolders(res.body) } : null

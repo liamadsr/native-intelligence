@@ -13,7 +13,7 @@
  *             says "Add on <Mac name>"; Remove this Mac. No env vars, no
  *             setup script and no worktree choice: a Mac edits on a `dial8/…`
  *             branch, always.
- *   Cloud     Name; Network (restricted for a new one); Environment variables
+ *   Cloud     Name; one fixed line, "Runs on our models"; Network (restricted for a new one); Environment variables
  *             and Setup script (only to the person who made it and workspace
  *             admins: masked for everyone else, and read-only unless the
  *             server says canEdit); Who can use it (the workspace, or only
@@ -46,10 +46,13 @@ import {
   ENVIRONMENT_NAME_MAX,
   ENV_TEXT_MAX_BYTES,
   NEW_CLOUD_NETWORK_ACCESS,
+  KNOWN_CODING_AGENTS,
   isBaseBranch,
   isRepoFullName,
   utf8Bytes,
+  workerLabel,
   type CloudEnvironment,
+  type MacWorkerOffer,
   type NetworkAccess,
 } from '@/lib/environments/types'
 import {
@@ -223,6 +226,92 @@ function ConfirmStep({
 
 // ── A Mac ───────────────────────────────────────────────────────────────────
 
+/** Where a computer's engines are listed (Settings › Models › Engines). */
+export const ENGINES_TAB_HREF = '/account/settings/models?tab=engines'
+
+const NATIVE_AGENT = 'native'
+
+/**
+ * The agents a computer's coding conversations may start on: Native
+ * Intelligence's own (always), then each coding agent the computer reports
+ * now. A saved one it no longer reports stays listed (marked) so the choice
+ * is never silently changed. Pure.
+ */
+export function agentChoices(offers: readonly MacWorkerOffer[] | null | undefined, saved: string | null): Array<{ id: string; label: string; offered: boolean }> {
+  const list = (offers ?? []).map((o) => ({ id: o.id, label: o.label, offered: true }))
+  if (saved && !list.some((o) => o.id === saved)) list.push({ id: saved, label: workerLabel(saved), offered: false })
+  // The known agents first, in their order, then any other the computer reports.
+  const rank = (id: string) => {
+    const i = KNOWN_CODING_AGENTS.findIndex((k) => k.id === id)
+    return i < 0 ? KNOWN_CODING_AGENTS.length : i
+  }
+  return [{ id: NATIVE_AGENT, label: 'Native Intelligence', offered: true }, ...list.sort((a, b) => rank(a.id) - rank(b.id))]
+}
+
+/** The models an agent offer may be started on, as one short line; null when it says none. */
+export function offerModelsLine(offer: MacWorkerOffer | undefined): string | null {
+  if (!offer?.takesModel || !offer.models || offer.models.length === 0) return null
+  const names = offer.models.map((m) => m.label)
+  return `Models: ${names.slice(0, 4).join(', ')}${names.length > 4 ? ` and ${names.length - 4} more` : ''}. Pick one, and its effort, when you start a conversation.`
+}
+
+function AgentOnComputer({
+  mac,
+  value,
+  onChange,
+}: {
+  mac: MacEnvironmentItem
+  value: string
+  onChange: (id: string) => void
+}) {
+  const choices = agentChoices(mac.offeredWorkers, mac.worker ?? null)
+  const offer = mac.offeredWorkers?.find((o) => o.id === value)
+  const modelsLine = value === NATIVE_AGENT ? null : offerModelsLine(offer)
+  return (
+    <div className="space-y-2" data-environment-agent="">
+      <div className="flex items-center justify-between gap-2">
+        <span className={SECTION_LABEL}>Agent on this computer</span>
+        <a href={ENGINES_TAB_HREF} data-environment-engines-link="" className="text-[12px] text-muted-foreground underline-offset-2 hover:text-foreground hover:underline">
+          Engines
+        </a>
+      </div>
+      {choices.length > 1 ? (
+        <div role="radiogroup" aria-label="Agent on this computer" className="flex flex-wrap gap-1.5">
+          {choices.map((c) => (
+            <button
+              key={c.id}
+              type="button"
+              role="radio"
+              aria-checked={value === c.id}
+              data-environment-agent-choice={c.id}
+              disabled={!c.offered && value !== c.id}
+              onClick={() => onChange(c.id)}
+              className={cn(
+                'h-8 rounded-lg border px-3 text-[13px] transition-colors disabled:opacity-50',
+                value === c.id ? 'border-foreground/40 bg-accent text-foreground' : 'border-border text-muted-foreground hover:text-foreground',
+              )}
+            >
+              {c.label}
+              {!c.offered && <span className="ml-1 text-[11px] text-muted-foreground">(not set up)</span>}
+            </button>
+          ))}
+        </div>
+      ) : (
+        <p data-environment-agent-only="" className="text-[13px] text-foreground">
+          Native Intelligence
+        </p>
+      )}
+      <p className="text-[12px] leading-relaxed text-muted-foreground">
+        {value === NATIVE_AGENT
+          ? 'New coding conversations here start on Native Intelligence’s agent.'
+          : `New coding conversations here start on ${workerLabel(value, mac.offeredWorkers)}, signed in as you on this computer. When you start a task’s coding here, it is picked for you and you can change it. Chats, and cards started without picking, keep Native Intelligence’s agent.`}
+        {modelsLine ? ` ${modelsLine}` : ''}
+        {choices.length === 1 ? ' Claude Code or Codex show up here once this computer reports them.' : ''}
+      </p>
+    </div>
+  )
+}
+
 interface FolderRowModel {
   id: string
   label: string
@@ -263,6 +352,7 @@ function MacForm({ environment, onClose, onSaved, onGone }: FormProps<MacEnviron
   }, [mac, local.folders])
 
   const [name, setName] = useState(mac.name)
+  const [agent, setAgent] = useState<string>(mac.worker ?? NATIVE_AGENT)
   const [drafts, setDrafts] = useState<Record<string, { baseBranch?: string; repoFullName?: string }>>({})
   const [touched, setTouched] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -291,8 +381,12 @@ function MacForm({ environment, onClose, onSaved, onGone }: FormProps<MacEnviron
     setSaving(true)
     try {
       let saved: EnvironmentItem = mac
-      if (name.trim() !== mac.name) {
-        const res = await updateEnvironment(mac.id, { name: name.trim() })
+      const worker = agent === NATIVE_AGENT ? null : agent
+      const patch: CloudFieldsPatch = {}
+      if (name.trim() !== mac.name) patch.name = name.trim()
+      if (worker !== (mac.worker ?? null)) patch.worker = worker
+      if (Object.keys(patch).length > 0) {
+        const res = await updateEnvironment(mac.id, patch)
         if (!res.ok) return setError(res.error)
         saved = res.value
         applyEnvironment(saved)
@@ -363,6 +457,8 @@ function MacForm({ environment, onClose, onSaved, onGone }: FormProps<MacEnviron
         {touched && nameProblem && <FieldError id="environment-name-error">{nameProblem}</FieldError>}
       </div>
 
+      <AgentOnComputer mac={mac} value={agent} onChange={setAgent} />
+
       <div className="space-y-2">
         <div className="flex items-center justify-between gap-2">
           <span className={SECTION_LABEL}>Folders</span>
@@ -382,7 +478,7 @@ function MacForm({ environment, onClose, onSaved, onGone }: FormProps<MacEnviron
           ) : (
             <span
               data-environment-add-elsewhere=""
-              title="Folders are shared from the Native Intelligence desktop app, on the Mac they're on."
+              title="Folders are shared from the Native Intelligence desktop app, on the computer they're on."
               className="text-[12px] text-muted-foreground"
             >
               Add on {mac.name}
@@ -391,7 +487,7 @@ function MacForm({ environment, onClose, onSaved, onGone }: FormProps<MacEnviron
         </div>
         {folders.length === 0 ? (
           <p data-environment-no-folders="" className="rounded-xl border border-dashed px-4 py-5 text-center text-[13px] text-muted-foreground">
-            No folders shared on this Mac yet.
+            No folders shared on this computer yet.
           </p>
         ) : (
           <ul className="divide-y rounded-xl border">
@@ -409,7 +505,7 @@ function MacForm({ environment, onClose, onSaved, onGone }: FormProps<MacEnviron
                     </span>
                   </div>
                   <p data-environment-mode={f.mode} className="pl-[26px] text-[12px] text-muted-foreground">
-                    {MODE_LABEL[f.mode]} <span className="text-muted-foreground/70">· change on your Mac</span>
+                    {MODE_LABEL[f.mode]} <span className="text-muted-foreground/70">· change on your computer</span>
                   </p>
                   {f.isGit && (
                   <div className={cn('grid gap-2 pl-[26px]', showBase ? 'grid-cols-2' : 'grid-cols-1')}>
@@ -463,7 +559,7 @@ function MacForm({ environment, onClose, onSaved, onGone }: FormProps<MacEnviron
         <p className="text-[12px] leading-relaxed text-muted-foreground">
           Native Intelligence edits on a <span className="font-mono">dial8/…</span> branch in its own worktree, so your checkout is never touched.
           {mac.supportsBaseBranch ? ' A base branch is where those branches start.' : ''} A linked repo lets a job move to the cloud
-          while this Mac is offline, once you say so.
+          while this computer is offline, once you say so.
         </p>
       </div>
 
@@ -478,7 +574,7 @@ function MacForm({ environment, onClose, onSaved, onGone }: FormProps<MacEnviron
           onClick={() => setConfirmRemove(true)}
           className="h-8 rounded-lg px-2.5 text-[13px] text-destructive hover:bg-destructive/10 hover:text-destructive"
         >
-          Remove this Mac
+          Remove this computer
         </Button>
         <div className="flex items-center gap-2">
           <Button type="button" variant="ghost" onClick={onClose} disabled={saving} className="h-9 rounded-xl">
@@ -494,8 +590,8 @@ function MacForm({ environment, onClose, onSaved, onGone }: FormProps<MacEnviron
       <ConfirmStep
         open={confirmRemove}
         onOpenChange={setConfirmRemove}
-        title="Remove this Mac?"
-        description={`${mac.name} leaves Native Intelligence: its folders stop being shared, and chats that used it move to your next default. Its jobs, branches and pull requests stay. Share a folder on that Mac to bring it back.`}
+        title="Remove this computer?"
+        description={`${mac.name} leaves Native Intelligence: its folders stop being shared, and chats that used it move to your next default. Its jobs, branches and pull requests stay. Share a folder on that computer to bring it back.`}
         confirmLabel="Remove"
         busyLabel="Removing…"
         busy={removing}
@@ -709,6 +805,10 @@ function CloudForm({ environment, onClose, onSaved, onGone }: FormProps<CloudEnv
         />
         {touched && nameProblem && <FieldError id="environment-name-error">{nameProblem}</FieldError>}
       </div>
+
+      <p data-environment-runs-on="" className="text-[13px] text-muted-foreground">
+        Runs on our models
+      </p>
 
       <div className="space-y-2">
         <span className={SECTION_LABEL}>Network</span>

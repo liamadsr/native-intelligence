@@ -47,6 +47,7 @@
 import { after } from 'next/server'
 import { apiError, forbidden, notFound } from '@/lib/api-errors'
 import { checkUsageLimits, extractGatewayCost, logUsage } from '@/lib/ai/auth'
+import { gatewayPayerFromRouting } from '@/lib/ai/jobs/usage'
 import { appModelIdFromGatewaySlug, usageProviderLabel } from '@/lib/ai/models'
 import { getServiceClient } from '@/lib/supabase/service'
 import {
@@ -78,8 +79,11 @@ export const maxDuration = 300
 
 type Ctx = { params: Promise<{ path?: string[] }> }
 
+/** Who a relayed call is metered to: the person, the session, its workspace and the Mac it runs on (the usage row's device). */
+type RelayIds = { userId: string; sessionId: string; workspaceId: string; deviceId: string | null }
+
 async function recordUsage(
-  ids: { userId: string; sessionId: string; workspaceId: string },
+  ids: RelayIds,
   modelSlug: string,
   usage: RelayUsage,
   durationMs: number,
@@ -105,6 +109,9 @@ async function recordUsage(
       ...(usage.cacheWriteTokens > 0 ? { cache_creation_input_tokens: usage.cacheWriteTokens } : {}),
     },
     ...(usage.generationId ? { idempotencyKey: `local-agent:${usage.generationId}` } : {}),
+    // The usage ledger: a job on the person's computer, on our models; who
+    // paid from the Gateway's routing trace (this path keeps it).
+    ledger: { jobKey: 'computer_coding', engine: 'ours', place: 'device', deviceId: ids.deviceId, payer: gatewayPayerFromRouting(usage.providerMetadata?.gateway) },
   })
 }
 
@@ -122,7 +129,7 @@ async function releaseSlot(svc: SupabaseClient, slotId: string | null): Promise<
 function settle(
   svc: SupabaseClient,
   slotId: string | null,
-  ids: { userId: string; sessionId: string; workspaceId: string },
+  ids: RelayIds,
   modelSlug: string,
   started: number,
   usage: Promise<RelayUsage> | RelayUsage,
@@ -155,7 +162,7 @@ async function acquireSlot(svc: SupabaseClient, uid: string, sid: string): Promi
 
 /** Log a plan call (its usage, from the stream) at no cost: the person's own ChatGPT plan paid. */
 async function recordPlanUsage(
-  ids: { userId: string; sessionId: string; workspaceId: string },
+  ids: RelayIds,
   settled: PlanCallSettled,
   durationMs: number,
 ): Promise<void> {
@@ -175,6 +182,7 @@ async function recordPlanUsage(
       ...(usage.cachedInputTokens > 0 ? { cache_read_input_tokens: usage.cachedInputTokens } : {}),
       ...(usage.reasoningTokens > 0 ? { reasoning_tokens: usage.reasoningTokens } : {}),
     },
+    ledger: { jobKey: 'computer_coding', engine: 'chatgpt_plan', place: 'device', deviceId: ids.deviceId, payer: 'chatgpt_plan' },
   })
 }
 
@@ -182,7 +190,7 @@ async function recordPlanUsage(
  * The plan path (the ChatGPT free tier, the file comment): the person's own
  * plan through plan-proxy.ts, after the opted-in usage check and a slot.
  */
-async function planCall(request: Request, svc: SupabaseClient, auth: { sid: string; uid: string; row: { workspace_id: string } }): Promise<Response> {
+async function planCall(request: Request, svc: SupabaseClient, auth: { sid: string; uid: string; row: { workspace_id: string; device_id: string | null } }): Promise<Response> {
   const { sid, uid, row } = auth
   try {
     await checkUsageLimits(uid, undefined, { chatgptPlan: true, workspaceId: row.workspace_id })
@@ -197,7 +205,7 @@ async function planCall(request: Request, svc: SupabaseClient, auth: { sid: stri
 
   const slot = await acquireSlot(svc, uid, sid)
   if (slot instanceof Response) return slot
-  const ids = { userId: uid, sessionId: sid, workspaceId: row.workspace_id }
+  const ids: RelayIds = { userId: uid, sessionId: sid, workspaceId: row.workspace_id, deviceId: row.device_id ?? null }
   const started = Date.now()
   // Metered and freed after the response, as the Gateway path's settle does:
   // registered here, in the request's scope, and run once the call settles
@@ -276,7 +284,7 @@ export async function POST(request: Request, ctx: Ctx) {
   const slot = await acquireSlot(svc, uid, sid)
   if (slot instanceof Response) return slot
 
-  const ids = { userId: uid, sessionId: sid, workspaceId: row.workspace_id }
+  const ids: RelayIds = { userId: uid, sessionId: sid, workspaceId: row.workspace_id, deviceId: row.device_id ?? null }
   const started = Date.now()
   const inputChars = raw.length
   const controller = new AbortController()

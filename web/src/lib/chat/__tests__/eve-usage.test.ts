@@ -277,3 +277,20 @@ describe('mapEveTurnUsage', () => {
     })
   })
 })
+
+describe('mapEveTurnUsage: how the Gateway billed the steps (the usage ledger’s payer)', () => {
+  it('counts token-spending steps billed above 0, at exactly 0, and with no cost', () => {
+    const m = mapEveTurnUsage([
+      stepCompleted({ inputTokens: 10, outputTokens: 1, costUsd: 0.01 }),
+      stepCompleted({ inputTokens: 10, outputTokens: 1, costUsd: 0 }),
+      stepCompleted({ inputTokens: 10, outputTokens: 1 }),
+      stepCompleted({ inputTokens: 0, outputTokens: 0, costUsd: 0 }),
+      stepCompleted(undefined),
+    ])
+    expect(m.gatewayBilling).toEqual({ billed: 1, zero: 1, unreported: 1 })
+  })
+
+  it('a turn with no step counts nothing', () => {
+    expect(mapEveTurnUsage([]).gatewayBilling).toEqual({ billed: 0, zero: 0, unreported: 0 })
+  })
+})

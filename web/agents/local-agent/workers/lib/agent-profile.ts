@@ -58,6 +58,13 @@
  *     write the person's real plist), no launchd jobs, no Apple events, and no
  *     exec of `open`, `osascript`, `launchctl` (which can restart an existing
  *     job), `shortcuts` or `automator`;
+ *   - a background job (`restricted`: LOCAL_AGENT_RESTRICTED, read mode, the
+ *     folder an empty scratch folder): its network is narrowed to outbound
+ *     TCP 443 anywhere (the vendor's API; Seatbelt can't filter by host) and
+ *     outbound TCP to this job's own MCP port on this Mac (`mcpPort`, chosen
+ *     before the profile is written), plus DNS and its own unix sockets in its
+ *     temp folder. Nothing is bound or accepted on an IP port, no UDP, no other
+ *     local port (443 on this Mac included). Its folder rules are a read job's;
  *   - the fence marker: the desktop made `<fence dir>/<job id>` and
  *     `<fence dir>/<job id>.open`; this profile denies reading the first and
  *     allows reading the second, so the desktop can ask the kernel which of the
@@ -94,6 +101,10 @@ export interface AgentProfileInput {
   readonly closedPorts?: readonly number[]
   /** LOCAL_AGENT_FENCE_DIR: the desktop's folder holding `<job id>` and `<job id>.open`. */
   readonly fenceDir: string
+  /** A background job (LOCAL_AGENT_RESTRICTED): read mode only, and `mcpPort` is required. */
+  readonly restricted?: boolean
+  /** A background job's MCP server port on 127.0.0.1: the only local IP port it may connect to. */
+  readonly mcpPort?: number
   /** realpaths of HOME's toolchain folders that are symlinks elsewhere (host-folder-sandbox.ts toolchainRealpaths). */
   readonly toolchainRealpaths?: readonly string[]
   /** Where HOME's credentials really live (host-folder-sandbox.ts protectedPaths): never readable. */
@@ -154,6 +165,11 @@ export function buildAgentProfile(input: AgentProfileInput): string {
   const refusal = grantRefusal(input.folder, input.home)
   if (refusal) throw new SeatbeltPathError(refusal)
   if (input.extraRead !== undefined && input.mode !== 'edit') throw new SeatbeltPathError('an extra read root is only allowed in edit mode')
+  const restricted = input.restricted === true
+  if (restricted && input.mode !== 'read') throw new SeatbeltPathError('a background job runs in read mode only')
+  if (restricted && (!Number.isInteger(input.mcpPort) || (input.mcpPort as number) < 1 || (input.mcpPort as number) > 65535 || input.mcpPort === 443)) {
+    throw new SeatbeltPathError(`a background job needs its MCP port: ${JSON.stringify(input.mcpPort ?? null)}`)
+  }
   const home = norm(input.home)
   const folder = norm(input.folder)
   const keychain = input.keychain ? [norm(input.keychain)] : []
@@ -201,27 +217,42 @@ export function buildAgentProfile(input: AgentProfileInput): string {
   const shared = [...keychain.map(sub), ...login, ...[...new Set(input.loginFiles.map((f) => norm(f.dir)))].map((d) => `(literal ${sbplString(d)})`)].join(' ')
   const machAllowed = ALLOWED_MACH_NAMES.map((n) => `(global-name "${n}")`).join(' ')
 
+  // A background job's network: outbound 443 and its own MCP port, nothing listening, no UDP (see the header).
+  const network = restricted
+    ? [
+        '(deny network*)',
+        '(allow network-outbound (remote tcp "*:443"))',
+        // Not a service on this Mac that happens to listen on 443: only the vendor's API is meant.
+        '(deny network-outbound (remote tcp "localhost:443"))',
+        `(allow network-outbound (remote tcp "localhost:${input.mcpPort}"))`,
+        '(allow network-outbound (remote unix-socket (path-literal "/private/var/run/mDNSResponder")))',
+        `(allow network-bind network-inbound network-outbound (local unix-socket (subpath ${tmp})) (remote unix-socket (subpath ${tmp})))`,
+      ]
+    : null
+
   return [
     '(version 1)',
     '(allow default)',
-    '(deny network*)',
-    '(allow network-outbound (remote tcp "*:443"))',
-    // Listening on a local port, TCP and UDP (the owner's decision: dev servers, test suites that start a server, local
-    // databases). The narrowest form the language has; in a bind rule it also matches the wildcard address (0.0.0.0, ::),
-    // and accepts are never checked against the peer, so a server bound to all addresses is reachable from the network
-    // while the job runs (accepted by the owner).
-    '(allow network-bind network-inbound (local ip "localhost:*"))',
-    // Any port on this Mac, TCP and UDP (the owner's decision; the MCP server keeps its bearer). Seatbelt's `localhost`
-    // is this machine's own addresses (127.0.0.1, ::1, its LAN address too), never another machine's.
-    '(allow network-outbound (remote ip "localhost:*"))',
-    // The app's own local servers at launch, closed again (no connecting, no binding: no squatting on the port): a
-    // second line behind each one's own per-launch secret.
-    ...(closed.length > 0
-      ? [`(deny network-outbound network-bind network-inbound ${closed.map((p) => `(remote ip "localhost:${p}") (local ip "localhost:${p}")`).join(' ')})`]
-      : []),
-    '(allow network-outbound (remote unix-socket (path-literal "/private/var/run/mDNSResponder")))',
-    // Its own sockets, in its own temp folder only (Claude Code keeps IPC sockets there).
-    `(allow network-bind network-inbound network-outbound (local unix-socket (subpath ${tmp})) (remote unix-socket (subpath ${tmp})))`,
+    ...(network ?? [
+      '(deny network*)',
+      '(allow network-outbound (remote tcp "*:443"))',
+      // Listening on a local port, TCP and UDP (the owner's decision: dev servers, test suites that start a server, local
+      // databases). The narrowest form the language has; in a bind rule it also matches the wildcard address (0.0.0.0, ::),
+      // and accepts are never checked against the peer, so a server bound to all addresses is reachable from the network
+      // while the job runs (accepted by the owner).
+      '(allow network-bind network-inbound (local ip "localhost:*"))',
+      // Any port on this Mac, TCP and UDP (the owner's decision; the MCP server keeps its bearer). Seatbelt's `localhost`
+      // is this machine's own addresses (127.0.0.1, ::1, its LAN address too), never another machine's.
+      '(allow network-outbound (remote ip "localhost:*"))',
+      // The app's own local servers at launch, closed again (no connecting, no binding: no squatting on the port): a
+      // second line behind each one's own per-launch secret.
+      ...(closed.length > 0
+        ? [`(deny network-outbound network-bind network-inbound ${closed.map((p) => `(remote ip "localhost:${p}") (local ip "localhost:${p}")`).join(' ')})`]
+        : []),
+      '(allow network-outbound (remote unix-socket (path-literal "/private/var/run/mDNSResponder")))',
+      // Its own sockets, in its own temp folder only (Claude Code keeps IPC sockets there).
+      `(allow network-bind network-inbound network-outbound (local unix-socket (subpath ${tmp})) (remote unix-socket (subpath ${tmp})))`,
+    ]),
     '(deny signal)',
     '(allow signal (target same-sandbox))',
     // Another process's `kern.procargs2` is refused only when both `process-info*` and the sysctl are (seatbelt.ts).

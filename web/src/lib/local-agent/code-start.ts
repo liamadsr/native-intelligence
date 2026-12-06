@@ -20,6 +20,7 @@ import { macEnvironmentId } from '@/lib/environments/mac'
 import { WORKER_NOT_OFFERED_CODE, assertMacOffers } from '@/lib/environments/store'
 import { EnvironmentError, MODEL_NOT_OFFERED_CODE, isModelChoice, isWorkerId, modelChoiceRefusal, workerLabel } from '@/lib/environments/types'
 import { CODE_CLOUD_NEXT_REASON, codeJobRequestBudget } from './code-thread'
+import { applyPersonOffline, decideForComputer, queuedTtlFor, type ComputerRuleDeps } from './computer-rule'
 import {
   CODE_REQUEST_ID_RE,
   LOCAL_AGENT_REQUEST_MAX_BYTES,
@@ -78,7 +79,7 @@ export interface CodeStartResult {
 }
 
 /** Start (or, for a retried send, find) the person's Code job. Refusals throw LocalAgentError. */
-export async function startCodeJob(svc: Svc, input: CodeStartInput): Promise<CodeStartResult> {
+export async function startCodeJob(svc: Svc, input: CodeStartInput, deps: { computerRule?: ComputerRuleDeps } = {}): Promise<CodeStartResult> {
   if (typeof input.requestId !== 'string' || !CODE_REQUEST_ID_RE.test(input.requestId)) {
     throw new LocalAgentError('bad_request', 'requestId must be a short id')
   }
@@ -146,7 +147,12 @@ export async function startCodeJob(svc: Svc, input: CodeStartInput): Promise<Cod
     if (refusal) throw new LocalAgentError('conflict', refusal, { code: MODEL_NOT_OFFERED_CODE })
   }
 
+  // What happens if the computer is offline (models-and-jobs.md §4): the
+  // person's rule for coding on a computer, else today's 6-hour wait.
+  const offline = folder.online ? null : await decideForComputer(svc, { userId: input.userId, origin: 'person', reason: 'offline' }, deps.computerRule)
+  const queuedTtlMs = offline ? queuedTtlFor(offline) : undefined
   const started = await createSession(svc, {
+    ...(queuedTtlMs ? { queuedTtlMs } : {}),
     userId: input.userId,
     workspaceId,
     folderId: folder.id,
@@ -159,6 +165,12 @@ export async function startCodeJob(svc: Svc, input: CodeStartInput): Promise<Cod
     ...(input.newJob === true ? { fresh: true } : {}),
     ...(choice ? { requestedModel: choice.model, requestedEffort: choice.effort } : {}),
   })
+  // A new job on an offline computer: wait (listed, woken by its return), or end now as the rule says.
+  if (started.created && !started.deviceOnline) {
+    const decision = offline ?? (await decideForComputer(svc, { userId: input.userId, origin: 'person', reason: 'offline' }, deps.computerRule))
+    const outcome = await applyPersonOffline(svc, { userId: input.userId, workspaceId, session: started.session, request: input.request, decision }, deps.computerRule)
+    if (outcome.kind !== 'waiting' && outcome.session) return { session: outcome.session, created: true, joined: false, deviceOnline: false }
+  }
   return { session: started.session, created: started.created, joined: started.joined === true, deviceOnline: started.deviceOnline }
 }
 

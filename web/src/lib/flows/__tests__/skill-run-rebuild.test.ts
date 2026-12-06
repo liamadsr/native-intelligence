@@ -44,6 +44,13 @@ vi.mock('@/lib/ai/system-prompt', () => ({
   buildSystemPrompt: buildSystemPromptSpy,
 }))
 
+// The person's AI job settings (docs/plans/models-and-jobs.md): none unless a test sets them.
+const jobs = vi.hoisted(() => ({ rows: [] as unknown[] }))
+vi.mock('@/lib/ai/jobs/store', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/ai/jobs/store')>()),
+  readJobSettings: async () => jobs.rows,
+}))
+
 import { rebuildEveSpec } from '../skill-run-rebuild'
 import { buildSkillSystemPrompt, computeSkillCeiling } from '../run-skill'
 import { ALL_CATEGORY_IDS, ALL_TOOL_NAMES, ATTENDED_ONLY_TOOL_NAMES, CHAT_NATIVE_TOOL_NAMES, PARENT_NOTES_TOOL_NAMES, getToolDefinition } from '@/lib/ai/tool-registry'
@@ -159,6 +166,24 @@ describe('rebuildEveSpec parity with assembleSkillRun helpers', () => {
       RECIPE.agent_config.model_tier = undefined
     }
     expect((await rebuildEveSpec(claims({ model: 'claude-sonnet-5-5' })))!.modelPolicy).toEqual({ contextWindowTokens: 1_000_000 })
+  })
+
+  it("the person's skills row: its level while it names the token's model, else the tier's; the job on the spec", async () => {
+    const row = (model: string, effort: string | null) => ({ jobKey: 'skills', engine: 'ours', model, effort, deviceId: null, ifUnavailable: null, waitMinutes: null, waitThen: null, updatedAt: null })
+    try {
+      jobs.rows = [row('deepseek-v4-flash', 'light')]
+      const spec = await rebuildEveSpec(claims({ model: 'deepseek-v4-flash' }))
+      expect(spec!.modelPolicy).toEqual(chatModelPolicy('deepseek-v4-flash', 'light'))
+      expect(spec).toMatchObject({ jobKey: 'skills', jobEngine: 'ours' })
+      // The row moved on since assembly: the tier's level.
+      jobs.rows = [row('claude-haiku-5-5', 'light')]
+      expect((await rebuildEveSpec(claims({ model: 'deepseek-v4-flash' })))!.modelPolicy).toEqual(chatModelPolicy('deepseek-v4-flash', 'standard'))
+      // No effort on the row: the tier's level.
+      jobs.rows = [row('gpt-5.6-luna', null)]
+      expect((await rebuildEveSpec(claims({ model: 'gpt-5.6-luna' })))!.modelPolicy).toEqual(chatModelPolicy('gpt-5.6-luna', 'standard'))
+    } finally {
+      jobs.rows = []
+    }
   })
 
   it('inherit-all (act + all categories): ceiling is null and ceilingTools enumerates the FULL registry', async () => {

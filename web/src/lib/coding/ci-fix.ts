@@ -51,6 +51,7 @@ import { escapeMarkdownInline } from '@/lib/chat/teammate-report'
 /** Writes the agent's message into a person's home thread (appendHomeMessage; a test passes its own). */
 type TellHome = typeof appendHomeMessage
 import { boundCiFailure, ciFixBranch, type CiCheck, type CiFailure } from './ci-fix-task'
+import { writeWithJobKey } from '@/lib/agent-run/job-key-column'
 
 /** The prefix every coding run's branch has (spec-rebuild.ts branchNameFor). */
 export const NI_BRANCH_PREFIX = 'dial8/'
@@ -357,7 +358,10 @@ export async function handleCiFailure(
 
   const checks = ev.checks.length > 0 ? ev.checks : ev.suiteId ? await failingRunsOfSuite({ repoFullName: ev.repoFullName, suiteId: ev.suiteId, token, fetchImpl }) : []
   const failure: CiFailure = boundCiFailure({ head_sha: ev.headSha, pr_url: run.pr_url, checks })
-  const { error: insertErr } = await supabase.from('agent_run').insert({
+  // A CI fix is a cloud coding run; its job rides the insert, dropped on a
+  // database without migration 730's column.
+  const { error: insertErr } = await writeWithJobKey('cloud_coding', (jobKey) => supabase.from('agent_run').insert({
+    ...jobKey,
     id: fixRunId,
     workspace_id: run.workspace_id,
     kind: 'coding',
@@ -378,7 +382,7 @@ export async function handleCiFailure(
     // task is the checks' failure, not new text to read.
     acceptance_criteria: Array.isArray(run.acceptance_criteria) ? run.acceptance_criteria : [],
     precheck: { verdict: 'actionable', questions: [], kind: 'bug', size: 'small', reason: 'A CI fix of an open pull request.', model: null, at: new Date().toISOString() },
-  })
+  }))
   // The claim counted it: a fix that could not be inserted still spends one of the two.
   if (insertErr) throw new Error(`ci-fix: fix run insert failed: ${insertErr.message}`)
   await ensureWorkForAgentRun(

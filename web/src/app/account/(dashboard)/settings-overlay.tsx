@@ -87,6 +87,8 @@ const settingsViews: Record<string, React.LazyExoticComponent<React.ComponentTyp
   }))),
   'recording': lazy(() => import('../settings/recording/recording-settings-view').then(m => ({ default: m.RecordingSettingsView }))),
   'voice': lazy(() => import('../settings/voice/voice-settings-view').then(m => ({ default: m.VoiceSettingsView }))),
+  // Every AI job and the model it runs on (docs/plans/models-and-jobs.md §5); the view has its own page chrome.
+  'models': lazy(() => import('../settings/models/models-view').then(m => ({ default: () => <m.ModelsView /> }))),
   'autonomy': lazy(() => import('../settings/autonomy/autonomy-settings-view').then(m => ({ default: m.AutonomySettingsView }))),
   'memory': lazy(() => import('../settings/memory/memory-settings-view').then(m => ({ default: m.MemorySettingsView }))),
   'connectors': lazy(() => import('../settings/connectors/connectors-view').then(m => ({ default: m.ConnectorsView }))),

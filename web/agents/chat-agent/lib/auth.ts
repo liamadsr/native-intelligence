@@ -703,6 +703,13 @@ export interface VerifiedChatRunClaims {
    * written from a guest's conversation.
    */
   guestId?: string
+  /**
+   * The turn's AI job (twin of ChatRunTokenClaims.jobKey): informational, read
+   * by the app's spec rebuild and usage meter, never here. Like the app's
+   * verifier, this one never refuses a token over it (an unknown or malformed
+   * value, or none on a token minted before the claim, verifies the same).
+   */
+  jobKey?: string
   exp: number
 }
 

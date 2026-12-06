@@ -69,6 +69,8 @@ export interface StepUsage {
   cacheWriteTokens: number
   /** The step's positive eve cost, else null (BYOK 0 / absent). */
   costUsd: number | null
+  /** The step's eve cost was reported as exactly 0 (the Gateway billed nothing: our own key). */
+  costZero?: true
   generationId: string | null
   /** Browser dispatch retries already included in this step's aggregate usage. */
   generationIds?: string[]
@@ -158,6 +160,13 @@ export interface TurnUsageReport {
   browserCommandIds?: string[]
   /** Set on a compaction report (its own key and metadata on the route). */
   compaction: { trigger: 'automatic' | 'manual'; id: string } | null
+  /**
+   * How the Gateway billed the turn's token-spending steps (who paid,
+   * src/lib/ai/jobs/usage.ts payerFromStepBilling): steps billed above 0
+   * (the Gateway's credits), at exactly 0 (our own provider key), and with
+   * no cost reported. Absent when no step spent tokens.
+   */
+  gatewayBilling?: { billed: number; zero: number; unreported: number }
   /** Tokens the `cards` turn-context section cost this turn (0 when not sent); absent when unmeasured. */
   cardContextTokens?: number
   /**
@@ -374,6 +383,7 @@ export function foldTurnUsageEvent(acc: TurnUsageAcc, event: unknown): TurnUsage
       cacheReadTokens: num(u?.cacheReadTokens),
       cacheWriteTokens: num(u?.cacheWriteTokens),
       costUsd: typeof cost === 'number' && Number.isFinite(cost) && cost > 0 ? cost : null,
+      ...(cost === 0 ? { costZero: true as const } : {}),
       generationId,
       ...(dispatch ? { generationIds } : {}),
       inputTokensReported: reportedCount(u?.inputTokens) && dispatch?.complete !== false,
@@ -443,8 +453,14 @@ export function buildTurnUsageReport(
   let costSum = 0
   let sawCost = false
   let uncostedStep = false
+  const billing = { billed: 0, zero: 0, unreported: 0 }
   const generationIds: string[] = []
   for (const s of steps) {
+    if (s.inputTokens + s.outputTokens > 0) {
+      if (s.costUsd !== null) billing.billed += 1
+      else if (s.costZero) billing.zero += 1
+      else billing.unreported += 1
+    }
     inputTokens += s.inputTokens
     outputTokens += s.outputTokens
     cacheReadTokens += s.cacheReadTokens
@@ -492,6 +508,7 @@ export function buildTurnUsageReport(
     compaction: null,
     ...(contextTokens ? { contextTokens } : {}),
     ...(autoCompactions.length > 0 ? { autoCompactions } : {}),
+    ...(billing.billed + billing.zero + billing.unreported > 0 ? { gatewayBilling: billing } : {}),
   }
 }
 

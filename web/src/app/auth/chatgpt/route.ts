@@ -9,6 +9,7 @@ import {
   createTransaction,
   sealTransaction,
 } from '@/lib/chatgpt/oidc'
+import { createClient } from '@/lib/supabase/server'
 
 /**
  * Start "Continue with ChatGPT": one consent for sign-in and ChatGPT plan
@@ -19,12 +20,16 @@ import {
  *   /auth/chatgpt                      web sign-in
  *   /auth/chatgpt?desktop=1&bind=<hex> the desktop's sign-in sheet; finishes
  *                                      on a dial8desktop:// deep link
+ *   /auth/chatgpt?connect=1            connect the signed-in person's ChatGPT
+ *                                      plan (Settings › Models › Engines);
+ *                                      signs no one in, back to the Engines tab
  */
 export async function GET(request: NextRequest) {
   const client = chatGptClient()
   if (!client) return dropAccountRedirect(NextResponse.redirect(new URL('/login', browserOrigin(request))))
 
-  const desktop = request.nextUrl.searchParams.get('desktop') === '1'
+  const connect = request.nextUrl.searchParams.get('connect') === '1'
+  const desktop = !connect && request.nextUrl.searchParams.get('desktop') === '1'
   const bind = request.nextUrl.searchParams.get('bind')
   if (desktop && !(bind && BIND_PATTERN.test(bind))) {
     return dropAccountRedirect(NextResponse.redirect(new URL('/login?error=auth_failed', browserOrigin(request))))
@@ -42,7 +47,17 @@ export async function GET(request: NextRequest) {
     return NextResponse.redirect(`${callbackUrl.origin}/auth/chatgpt${request.nextUrl.search}`)
   }
 
-  const tx = createTransaction(client, { desktop, bind, redirectUri })
+  // Connect mode: the person must be signed in here; the callback stores the
+  // connection for them alone (and checks the session again).
+  let connectUserId: string | null = null
+  if (connect) {
+    const supabase = await createClient()
+    const { data } = await supabase.auth.getUser()
+    if (!data?.user) return dropAccountRedirect(NextResponse.redirect(new URL('/login', browserOrigin(request))))
+    connectUserId = data.user.id
+  }
+
+  const tx = createTransaction(client, { desktop, bind, redirectUri, connectUserId })
   const response = NextResponse.redirect(authorizeUrl(client, tx))
   response.cookies.set(TRANSACTION_COOKIE, sealTransaction(tx), {
     httpOnly: true,

@@ -851,6 +851,25 @@ describe.runIf(onMac)('the profile under sandbox-exec (darwin)', () => {
       expect(r.out.trim().split('\n')).toEqual(['tcp 127.0.0.1 bound', 'tcp ::1 bound', 'tcp 0.0.0.0 bound', 'tcp :: bound', 'udp 127.0.0.1 bound'])
     })
 
+    it('a background job (restricted): reaches its own MCP port and 443 only, binds nothing, sends no UDP', async () => {
+      writeFileSync(join(agentTmp, 'connect.pl'), CONNECT_PERL)
+      writeFileSync(join(agentTmp, 'net.py'), NET_PY)
+      writeFileSync(join(agentTmp, 'bind.py'), BIND_PY)
+      const mcpPort = (allowed.address() as AddressInfo).port
+      const port = (other.address() as AddressInfo).port
+      const restricted = buildAgentProfile({ ...input('read', folder), restricted: true, mcpPort })
+      const ok = await sh(restricted, `/usr/bin/perl ${agentTmp}/connect.pl ${mcpPort}; /usr/bin/perl ${agentTmp}/connect.pl ${port}`, folder)
+      expect(ok.out.trim().split('\n')).toEqual(['connected', 'Operation not permitted'])
+      const net = await sh(restricted, `/usr/bin/python3 ${agentTmp}/net.py ${port} ${port} 2>/dev/null`, folder)
+      expect(net.out.trim().split('\n')).toEqual(['tcp 127.0.0.1 1', 'tcp localhost 1', 'tcp ::1 1', 'udp 127.0.0.1 1', 'tcp 127.0.0.2 1', 'tcp 192.0.2.1:80 1', 'tcp 192.0.2.1:22 1'])
+      const bind = await sh(restricted, `/usr/bin/python3 ${agentTmp}/bind.py 2>/dev/null`, folder)
+      expect(bind.out.trim().split('\n')).toEqual(['tcp 127.0.0.1 1', 'tcp ::1 1', 'tcp 0.0.0.0 1', 'tcp :: 1', 'udp 127.0.0.1 1'])
+      // 443 on this Mac is closed too: only a remote 443 (the vendor) is meant.
+      expect((await sh(restricted, `/usr/bin/perl ${agentTmp}/connect.pl 443`, folder)).out.trim()).toBe('Operation not permitted')
+      // Its folder is still a read job's: nothing written there.
+      expect((await sh(restricted, 'echo x > made.txt', folder)).code).not.toBe(0)
+    })
+
     it("cannot read another process's arguments and environment, nor signal it", async () => {
       writeFileSync(join(agentTmp, 'procargs.pl'), PROCARGS_PERL)
       const outside = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30000)'], { stdio: 'ignore', env: { PATH: '/usr/bin:/bin', LA_ENV_PROBE: 'outside-secret-probe' } as Record<string, string> as NodeJS.ProcessEnv })

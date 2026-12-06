@@ -3,7 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import { usePathname, useRouter } from 'next/navigation'
 import Link from 'next/link'
-import { ArrowLeft, Bug, CreditCard, Mic, Link2, Building2, User, UserCircle, Tag, Mail, Terminal, Cpu, MessageSquare, MessageSquareText, Server, AudioWaveform, Sparkles, Lightbulb, SpellCheck, Keyboard, SlidersHorizontal, TextQuote, Upload, Headphones } from 'lucide-react'
+import { ArrowLeft, Bug, CreditCard, Mic, Link2, Building2, User, UserCircle, Tag, Mail, Terminal, Cpu, MessageSquare, MessageSquareText, Server, AudioWaveform, Sparkles, Lightbulb, SpellCheck, Keyboard, SlidersHorizontal, TextQuote, Upload, Headphones, BrainCircuit } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { navRowClass, navSectionLabelClass } from '@/lib/nav-styles'
 import { useIsDesktop } from '@/components/desktop-titlebar'
@@ -67,6 +67,8 @@ const navSections: NavSection[] = [
       // Native Intelligence as an MCP server, for Claude Code / Cursor.
       { href: '/account/settings/mcp', label: 'NI MCP', icon: Terminal },
       { href: '/account/settings/environments', label: 'Environments', icon: Server },
+      // Every AI job and the model it runs on (docs/plans/models-and-jobs.md §5).
+      { href: '/account/settings/models', label: 'Models', icon: BrainCircuit },
       { href: '/account/settings/autonomy', label: 'Autonomy', icon: Sparkles },
       { href: '/account/settings/memory', label: 'Memory', icon: Lightbulb },
       { href: '/account/settings/vocabulary', label: 'Vocabulary', icon: SpellCheck },

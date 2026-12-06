@@ -1,0 +1,722 @@
+# Models and jobs
+
+Status: plan (2026-12-05). Nothing is built. The owner asked for one place that shows every
+AI job, what runs it, where it runs and what it costs, with full control over each, and for
+the environment flow to carry the choice of agent (built-in, the person's Claude Code, the
+person's Codex, a local model). Five decisions at the end are still the owner's; each has a
+default the plan is written against.
+
+## The three words
+
+- **Job:** a kind of AI work the product does. "Main agent, my messages", "Dreamer",
+  "Email drafts". Defined in code, one catalog.
+- **Engine:** what does the thinking. Five kinds: our models (server, through the Gateway),
+  the person's ChatGPT plan (server), Claude Code on a computer, Codex on a computer, a
+  local model on a computer (Ollama, LM Studio, or a server the person added by URL).
+- **Environment:** a place agent work runs: a cloud sandbox, or one of the person's
+  computers. Unchanged in meaning.
+
+A job's setting is an engine, a model and effort where the engine offers them, and a rule
+for when the engine can't be reached. **Where a job runs is never picked on its own: it
+follows from the engine.** Our models and the ChatGPT plan run on the server; the other
+three run on the computer they live on.
+
+## What exists today
+
+- **Almost every model is a constant in code.** `SURFACE_MODELS`
+  (`web/src/lib/ai/model-defaults.ts:28`) fixes one model per surface; `tierModel`
+  (`model-route.ts:116`) fixes one per tier; `resolveUtilityModel`
+  (`web/src/lib/eve/utility/spec.ts:506`) ignores who is asking. No env var names a model.
+- **Four choices are stored:** the main agent's model (`user_metadata.agent_model`,
+  `web/src/lib/ai/agent-model-store.ts`), a helper run's model (`agent_run.helper_model`),
+  a skill's tier (`recipe.agent_config.model_tier`), a coding chat's model and effort on a
+  Mac (`local_agent_session.requested_model`, migration 721).
+- **The main agent's pick covers every turn in the home thread,** the person's own messages
+  and also check-ins, Dreamer reports and relays (`chat-run-rebuild.ts`,
+  `agentModelForTurn`). In November that made each scheduled turn a $0.22 to $0.37 Sonnet
+  call, against about $0.09 for the Dreamer run that caused it.
+- **Per-workspace and per-flow model pickers were removed on 2026-10-15** (migration 345).
+  This plan brings back a per-person version with Auto as the default on every row.
+- **Models are resolved at run time already.** Every eve agent fetches a spec from the app
+  (`defineDynamic`), so a setting can feed the spec builders with no agent rebuild, as long
+  as the model is in `CHAT_MODELS` and each agent's `KNOWN_CONTEXT_WINDOWS`.
+- **Only coding can run on a computer.** A Mac accepts agent jobs in a shared folder
+  (`local_agent_session`), nothing else. Presence is a 60 s heartbeat
+  (`user_device.last_seen_at`, online within 120 s).
+- **Three offline rules exist and none can be chosen:** chat's job waits up to 6 h, a flow's
+  job is skipped (`MAC_OFFLINE`), an action's Start is refused. One fallback to the cloud
+  exists (`cloud-fallback.ts`), for coding from chat, on the person's yes.
+- **An environment has no engine.** `environment.worker` (migration 658) is the nearest
+  thing: a per-Mac default coding agent, checked against `offered_workers`. No client
+  writes it, and it is read only as the default of two pickers (`code-tab.ts:181`,
+  `start-agent-with.tsx:54`). The 658 header and `start-agent/route.ts:93` say a chat
+  start reads it; the code does not (`store.ts:1589`).
+- **Local models are native only.** The choice is in the desktop tray, saved in
+  `<app_data>/local-agent/model.json`; only Ollama (`127.0.0.1:11434`) and LM Studio
+  (`127.0.0.1:1234`) exist, each accepted only when the process on its port is signed by
+  its maker (`workers.rs:556-617`, `978-1006`). No Tauri command lets the page read the
+  detected servers. The server learns one boolean per job.
+- **The ChatGPT plan is connected only at sign-in** and used only for accounts with no
+  subscription (`chatgpt/plan-models.ts`). It is refused for coding.
+- **Run records don't say what ran where.** `flow_run` and `tracked_job` hold neither model
+  nor place; `agent_run.helper_model` is shown nowhere; per-model cost is admin only.
+- **Our own Anthropic key silently stopped being used on Nov 20.** The check for it
+  (`detectGatewayCredentialFallback`, `web/src/lib/ai/auth.ts`) is not on the agents' path.
+- **Local agents, coding agents and local models run on macOS only**
+  (`config.rs:464`). The rest of the desktop app builds on Windows.
+
+## 1. The job catalog
+
+`web/src/lib/ai/jobs/catalog.ts` replaces `SURFACE_MODELS` as the one list. Each entry:
+
+    key          'dreamer'
+    label        'Dreamer'
+    group        'conversations' | 'background' | 'skills' | 'coding' | 'fixed'
+    owner        'person' | 'workspace'
+    default      { engine: 'ours', model: <id>, effort?: <level> }
+    models       the model ids this job may use (tools needed, window needed)
+    engines      which engines it may use
+    urgency      'now' | 'soon' | 'whenever'    (drives the default offline rule)
+    lockedReason set on fixed rows
+
+Jobs, with today's model as the default:
+
+| Group | Job | Default today | Engines allowed |
+|---|---|---|---|
+| Conversations | Main agent, my messages (app, Slack, text, team chat) | Haiku 5.5 | ours, ChatGPT plan |
+| Conversations | Main agent, scheduled turns (check-ins, Dreamer reports, relays) | follows the pick today; becomes Haiku 5.5 | ours, ChatGPT plan |
+| Conversations | Meeting copilot and meeting replies | Flash | ours, ChatGPT plan |
+| Conversations | Quick asks from a device, guests, phone calls | Flash / Haiku 5.5 | ours |
+| Background | Dreamer | Flash, thinking | ours, ChatGPT plan, local (phase 4) |
+| Background | Background helpers and work runs | by tier | ours, ChatGPT plan |
+| Background | Look-ahead, daily digest, meeting prep | Flash | ours, ChatGPT plan, local (phase 4) |
+| Background | Memory (capture pass, tone, teammate summary) | Flash | ours, ChatGPT plan, local (phase 4) |
+| Background | Notes from recordings (extraction, titles) | Flash | ours, ChatGPT plan, local (phase 4) |
+| Background | Email and outreach drafts | Flash | ours, ChatGPT plan, local (phase 4) |
+| Background | Knowledge (claims, links, briefs) | Flash | ours (workspace-owned) |
+| Background | Document reading | Sonnet 5.5 | ours (workspace-owned) |
+| Skills | Skills and flows | by the skill's tier | ours, ChatGPT plan |
+| Coding | Cloud coding runs | Sonnet 5.5 | ours |
+| Coding | Coding on a computer | the environment's agent (section 3) | ours, Claude Code, Codex, local |
+| Fixed | Quick decisions, search index, transcription, call voice, draft and code review, evals | as today | locked |
+
+- **Workspace-owned jobs stay on Auto in this plan.** They run for a workspace with no one
+  person behind them, so a person's setting can't apply. They are listed, locked, with the
+  reason shown.
+- **The reviewers keep their rule:** a different vendor from the writer. When a writer's
+  model changes, `pickReviewerModel` already follows.
+- **Studio's per-shot model and the evals judge are linked to, not absorbed.**
+- The daily digest's model was not traced; the first package confirms it.
+
+## 2. A person's setting, and the one resolver
+
+**Table `ai_job_setting`** (migration, next free number; re-list main's first, they collide):
+
+    user_id        uuid, FK auth.users
+    job_key        text, checked against the catalog in code
+    engine         'ours' | 'chatgpt_plan' | 'claude_code' | 'codex' | 'local'
+    model          text null    (null = the engine's default)
+    effort         text null
+    device_id      uuid null    (required for the three computer engines)
+    if_unavailable 'wait' | 'fallback' | 'skip'
+    wait_minutes   int null     (for 'wait'; then falls to wait_then)
+    wait_then      'fallback' | 'skip' null
+    updated_at
+    PRIMARY KEY (user_id, job_key)
+
+- Per person, across their workspaces, as a Mac's environment row and today's
+  `agent_model` already are. Service role writes; the person reads their own rows.
+- No row means Auto: the catalog default.
+- "Fallback" always means the job's catalog default on our models. There is no second
+  picker for it.
+- `user_metadata.agent_model` moves into this table as the row for "Main agent, my
+  messages". **Scheduled turns get no row, so they go back to Haiku 5.5.** That is the one
+  behaviour change of phase 1, and it is the cost fix.
+
+**Resolver** `resolveJob(jobKey, { userId, workspaceId })` in
+`web/src/lib/ai/jobs/resolve.ts` returns `{ engine, model, effort, place, deviceId, payer,
+rule, source: 'setting' | 'auto' }`. It applies, in order: the catalog's allowed engines
+and models, the plan gate for premium models (`premiumAllowed`, as today), the ChatGPT
+free tier's fixed models, then the person's row. Every spec builder calls it:
+`chat-run-rebuild.ts`, `run-work-spec-rebuild.ts`, `skill-run-rebuild.ts`,
+`spec-rebuild.ts`, `resolveUtilityModel`, `start-helper.ts`, the live agent's route.
+`surfaceModel()` stays as a thin wrapper for callers with no person.
+
+**API:** `GET /api/account/ai-jobs` (catalog, the person's settings, engines and their
+status, 30-day cost per job), `PUT /api/account/ai-jobs/[key]`, `DELETE` to reset.
+`/api/account/agent-model` stays as a wrapper for one release.
+
+## 3. Engines and environments
+
+**An environment is a place; the engine is who works there.** The engine goes on the
+environment only where it has one meaning: a computer.
+
+- **A computer's environment gets "Agent on this computer":** Native Intelligence (the
+  default), Claude Code, Codex, each offered only when that computer reports it
+  (`offered_workers`). This is `environment.worker` with its first real writer, in
+  `edit-environment-dialog.tsx`. Model and effort for the chosen agent sit beside it, from
+  the same offer.
+- **Which model Native Intelligence's own agent uses on that computer** is shown on the
+  same row: our models, or the local model picked on that computer.
+- **A cloud environment shows one fixed line:** "Runs on our models". A person's Claude
+  Code or Codex can't run there: their sign-in lives on their computer and is never sent
+  to our server.
+- **Order for a coding start, unchanged except the last step:** the agent picked for this
+  start, else the one this task last ran with, else the computer's agent, else Native
+  Intelligence.
+- **A job the main agent starts on a computer still runs Native Intelligence's agent**
+  (`explicitWorker: null`), until phase 5 decides otherwise. The two comments that say a
+  chat start reads `environment.worker` are corrected.
+- **Jobs with no environment** (the main agent, the Dreamer, drafts, skills) take their
+  engine from the job's row. The page says so on each.
+
+**Engines tab** of the new page (section 5), one card per engine:
+
+- **Our models.** What they cost this period, and whose key pays. An admin sees a warning
+  when calls meant for our own key are billed to credits (the Nov 20 case).
+- **ChatGPT plan.** Connect and disconnect here, not only at sign-in. A paid account can
+  connect one and choose it per job; coding stays refused on it.
+- **Each computer.** Online or last seen; the coding agents found and whether they are
+  allowed there; the local model servers found, their models, and which one is picked.
+
+**Local model servers, with a URL.** The new part the owner asked for:
+
+- A computer's card lists Ollama and LM Studio when found, and **"Add a server"**: a name
+  and a base URL of an OpenAI-compatible server. It works for another port on the same
+  computer and for a machine on the local network.
+- **The rule that the page can't move where a folder's contents go stays.** The page sends
+  a request; the desktop app shows a native confirmation naming the URL on that computer;
+  only the person's yes there saves it to `model.json`. Picking a model works the same way.
+- A server on a fixed port keeps its maker's signature check. An added server has none to
+  check, so its card says "Added by you" and the native confirmation says the same.
+- An address outside the computer must be a private network address; a public one is
+  refused. A model that can't call tools, or whose window is unknown or under 32K, is
+  refused as today.
+- **Desktop changes:** `LocalServer` becomes a struct that carries a URL; `model.json`
+  gains a `servers` list; a new read-only command `local_models_list` returns servers and
+  models to the page; a new `local_models_request_change` opens the native confirmation.
+  A new capability flag in the heartbeat lets the page offer this only to builds that
+  have it. Older builds read a custom choice as unreadable and refuse to launch, which is
+  the existing safe behaviour.
+- **Windows:** the page says "computer" throughout. As built, the desktop's local agent is
+  off on every system but macOS (`local_agent/mod.rs` `LOCAL_AGENT_RUNS_HERE`): no model
+  can be picked, changed or added there, no model call is answered, no coding or
+  background job starts, and its status says none of `localModels`, `localModelCalls`,
+  `backgroundJobs`. The page offers none of it on a Windows computer (`engines.ts`, even
+  if a row says otherwise) and its card says so in two sentences (`WINDOWS_NOTES`).
+  Authenticode in place of the Developer ID check is not built.
+
+## 4. When the engine can't be reached
+
+One rule replaces the three fixed ones, for every job bound to a computer.
+
+- **Wait:** hold the job until the computer is back, up to `wait_minutes`; then fall back
+  or skip (`wait_then`).
+- **Fall back:** run now on our models with the job's default.
+- **Skip:** drop this run. A scheduled job runs at its next time.
+
+Defaults by urgency: `now` falls back; `soon` waits 15 minutes then falls back; `whenever`
+waits 4 hours then skips. Coding keeps today's behaviour as its default (wait 6 h for a
+person's job, refuse an action's Start), because a fallback moves code to the cloud and
+`cloudFallbackFor` already asks first.
+
+- **Mechanics:** the heartbeat sends a `device/online` event when a computer goes from
+  offline to online. A waiting job is an Inngest step that waits for that event with a
+  timeout. Nothing polls.
+- **Table `ai_job_wait`** (user, job, device, started, expires, status) so the page can
+  list what is waiting and the person can run it now or cancel.
+- **A fallback is recorded** on the run (`fell_back_from`) and shown in Activity. A job
+  that fell back never does so silently.
+- A computer that is online but full (`MAC_FULL`, `FOLDER_BUSY`) counts as unavailable.
+
+## 5. The page
+
+**Settings › Models**, route `web/src/app/account/settings/models/`, registered in both
+`navSections` (`settings-shell.tsx`) and `settingsViews` (`settings-overlay.tsx`; a page
+missing there falls back to Preferences without an error). Three page tabs
+(`DetailTabs`, as Custom fields uses): **Jobs**, **Engines**, **Activity**.
+
+- **Jobs.** Grouped rows as in the catalog. Each row: the job and where it runs; a picker
+  for engine and model; the offline rule, only when the engine is on a computer; cost over
+  30 days. A changed row is marked and has Reset. Saves at once, rolls back on failure,
+  as the other settings do. A shared select component is built once for this page.
+- **Engines.** Section 3.
+- **Activity.** Running now, waiting for a computer, and the last 7 days: job, engine,
+  model, place, who paid, cost, and whether it fell back.
+- **What moves here:** Preferences › Assistant › Model becomes a link to this page.
+  Settings › Environments keeps places, and its computer dialog gains "Agent on this
+  computer" with a link to Engines. The composer's coding pickers stay; they are the
+  per-start choice.
+- UI is shown to the owner before any merge.
+
+## 6. What a run records
+
+`ai_usage_logs` gains `job_key`, `engine`, `place` ('server' | 'sandbox' | 'device'),
+`device_id`, `payer` ('credits' | 'own_key' | 'chatgpt_plan' | 'own_agent' | 'local') and
+`fell_back_from`. `agent_run` gains `job_key`. The page's cost and Activity read these.
+
+- **`payer` needs the Gateway's answer on the agents' path.** The agents' usage code
+  (`src/lib/chat/eve-usage.ts`, `agents/chat-agent/lib/turn-usage.ts`) reads only the
+  generation id today. It gains the own-key check, so `own_key` against `credits` is known
+  per call and `detectGatewayCredentialFallback` fires for agents too.
+- A local model's and a coding agent's runs are logged with zero cost and their payer, so
+  they appear in Activity.
+
+## Phases
+
+Each phase is one pull request that works on its own.
+
+1. **Catalog, settings, resolver, page (Jobs and Activity), cost.** Server models only.
+   The scheduled-turns split lands here. One migration.
+2. **Engines and environments.** The Engines tab, the ChatGPT plan in settings, "Agent on
+   this computer", local model servers with a URL. Web and desktop; needs a desktop
+   release.
+3. **The offline rule.** Wait, fall back, skip, for the jobs that can already run on a
+   computer (coding, a flow's computer step). One migration.
+4. **Model calls on your computer.** A server job stays on the server and sends only its
+   model calls to the person's local model: an adapter in the eve agents posts to an
+   internal route, the request is queued for the device, the desktop app answers from the
+   local server. This opens the local engine to the background jobs marked in section 1.
+   Tools stay on the server; a job on a local model keeps today's rule that every risky
+   call is held.
+5. **Claude Code and Codex for background work.** Gated on decision 2.
+
+**Separate, not a setting:** the home thread is rewritten to the prompt cache on every
+scheduled turn, because turns are hours apart and the cache lasts 5 minutes. Options to
+investigate: a longer cache lifetime on those calls, or a short context for scheduled
+turns in place of the whole thread. A cheaper model reduces the cost and leaves the cause.
+
+## Work packages (phase 1)
+
+Written so that no two packages edit the same files. A goes first; B, C and D start from
+A's merged types and run side by side.
+
+| Package | What | Files it owns |
+|---|---|---|
+| A. Core | Catalog, resolver, migration, API routes, their tests. The resolver's return type and the API's response shape are the contract for B, C, D. | `web/src/lib/ai/jobs/*`, the migration, `web/src/app/api/account/ai-jobs/*`, `agent-model-store.ts` |
+| B. Wiring | Every spec builder and `resolveUtilityModel` call the resolver; main agent split into messages and scheduled turns; `SURFACE_MODELS` reduced to the wrapper; drift and tripwire tests kept green. | `chat-run-rebuild.ts`, `run-work-spec-rebuild.ts`, `skill-run-rebuild.ts`, `agent-run/spec-rebuild.ts`, `eve/utility/spec.ts`, `start-helper.ts`, `model-defaults.ts`, live-agent route |
+| C. Ledger | The new usage columns, stamped on every path; the own-key check on the agents' path; the cost query per job. | `chat/eve-usage.ts`, `agents/*/lib/turn-usage.ts`, `ai/auth.ts`, usage writers |
+| D. Page | Settings › Models with Jobs and Activity, the shared select, both registrations, the Preferences link. Built against A's API shape. | `web/src/app/account/settings/models/*`, `settings-shell.tsx`, `settings-overlay.tsx`, `assistant-section.tsx` |
+| E. Review | An agent that did not write the code reviews the whole diff, then the full suite runs. | none |
+
+Done for phase 1 means: a person changes a job's model on the page and the next run of
+that job uses it and shows it in Activity with its cost; with no rows, every job runs on
+exactly the model it runs on today, except scheduled turns of a person who had a pick;
+`tsc -p tsconfig.build.json` and the full vitest suite pass on Node 24.
+
+Phase 2 splits the same way: web Engines tab; environment dialog and `worker` writer;
+desktop (`workers.rs`, `tray.rs`, `commands.rs`, heartbeat capability).
+
+## Gates
+
+- The migration is applied on production on the owner's word, before the code rolls out.
+- Merged is not live; the roll-out is the owner's call.
+- Phase 2's desktop part needs a release, which the owner makes.
+- No new server setting is needed in any phase.
+
+## Decisions for the owner
+
+1. **Per person or per workspace.** Default: per person. Workspace-owned jobs stay on Auto
+   until a workspace-level setting is wanted.
+2. **Claude Code and Codex without a click.** Today only a person may start them, because
+   our risky-call reviewer can't see their own shell and file tools. Default: keep that,
+   and build phase 5 only if a restricted mode is acceptable (our tools only, no shell).
+3. **Why the pickers were removed in October.** Default: it was too many choices with no
+   view of cost, which Auto on every row and a cost column answer. If the reason was
+   another one, phase 1 changes.
+4. **A local model server on another machine on the network.** Default: allowed, on a
+   private address, with the native confirmation. The alternative is the same computer
+   only.
+5. **Whether the server may know a local model's name.** Today it learns only that one was
+   used. Default: report the name, so Activity and the page on another device can show
+   it. It is a label; no prompt or file goes with it.
+
+## Built in phase 2
+
+Built in this worktree, not merged and not rolled out. Where the code disagreed with the
+plan above, the code won; each such place is listed under "Where the code changed the plan".
+
+**Engines tab** (`web/src/app/account/settings/models/engines-tab.tsx`; tabs Jobs, Engines,
+Activity, `?tab=engines` opens it). The answer comes from `GET /api/account/ai-jobs/engines`
+(`web/src/lib/ai/jobs/engines.ts`):
+- **Our models:** the cost over 30 days. For an admin only, a warning when calls meant for
+  our own key were billed to the Gateway's credits over 7 days. It reads the new SQL
+  function `ai_usage_own_key_fallbacks` (migration 731).
+- **ChatGPT plan:** Connect and Disconnect for a paid account. Connect is
+  `/auth/chatgpt?connect=1`: the same sign-in and token handling, saved with
+  `saveConnection`, and a plan already linked to another account is refused.
+  Disconnect is `DELETE /api/account/chatgpt-connection`: `removeConnection` revokes the
+  refresh token best-effort, then deletes the row. A free account sees one line; any other
+  account sees no card.
+- **Each computer:**
+  - online (a heartbeat within 120 s) or when it was last seen;
+  - its coding agents and whether each is allowed;
+  - its local model servers with their models, "Added by you" and the one in use;
+  - "Use our models";
+  - "Add a server by address";
+  - on Windows, two plain sentences: local models and coding agents run on macOS only
+    (nothing else of the card's model part is shown or offered there).
+
+**The page only asks.** A change of local model is a row in `local_model_request`
+(migration 731). The computer's relay takes it with its pending work, calls
+`local_models_request_change`, and the desktop shows a native confirm. Only the person's
+yes there writes `model.json`. The relay reports the answer, and the page follows it.
+
+**Desktop** (`desktop/src-tauri/src/local_agent/`):
+- `servers.rs`: a `servers` list in `model.json`. Old files still read.
+- Two new commands, both in `APP_COMMANDS`:
+  - `local_models_list`: read-only.
+  - `local_models_request_change`: native confirm ("Use it" / "Not now").
+- Added servers are http only. The name is resolved, and every address must be private:
+  RFC 1918, link-local, loopback or unique-local. Requests are pinned to the checked
+  address. A redirect, credentials in the URL, a model without tools or with too little
+  context are refused.
+- The heartbeat says `localModels`.
+- **Windows is off:** the local agent's actor is built with `enabled: false` there, so
+  every ask is refused ("unavailable in this build"), the fixed-port check refuses with
+  "add it in Settings › Models", and the status advertises no local model or background
+  capability. Authenticode is not built.
+
+**Environment dialog** (`web/src/components/environments/edit-environment-dialog.tsx`):
+- **A computer:** "Agent on this computer". The choices are Native Intelligence, then
+  Claude Code or Codex only when the computer reports it. A saved agent no longer reported
+  stays listed, marked. It is saved by PATCH `{worker}`, with a link to Engines.
+- **A cloud environment:** the fixed line "Runs on our models".
+- **Fallback for a coding start:** a coding start with no agent asked falls back to the
+  computer's saved agent, while the computer still offers it (`savedComputerAgent`,
+  action Start route). A chat start never does.
+
+**Jobs tab:**
+- Each row says where it runs.
+- An engine picker appears only when more than one engine can really be chosen: a paid
+  account with a connected plan, for drafts, memory, notes from recordings, briefings,
+  the Dreamer and helpers.
+- On the plan, the plan's model replaces the model and effort pickers.
+- The resolver puts a job set to the plan on it while the plan is connected, else Auto
+  (`plan_not_connected`). Utility jobs and work runs honour it.
+
+**Migration 731** (`web/supabase/migrations/731_local_models_and_engines.sql`):
+- `user_device.local_models`, `local_model_request` and `ai_usage_own_key_fallbacks`.
+- Additive, guarded, safe in either order with the code.
+- Run on PGlite after 730, twice, with the table rules asserted
+  (`migration-731.pglite.test.ts`, 7 tests).
+- Apply 730 first.
+
+### Where the code changed the plan
+
+- An environment stores only `worker`. Model and effort are picked when a conversation
+  starts (migration 721's offers). The dialog shows the offer's models as information,
+  not as a setting.
+- The worker choice lives in the web dialog, not in the desktop tray.
+- The plan engine is wired only for the jobs whose runtime reads it: utility jobs and
+  helper work runs. The main agent, meetings, skills and coding stay on our models, and
+  coding is refused on the plan.
+- The coding-start fallback lives in the action Start route, not in `createSession`.
+- The own-key warning needed a SQL function: `checkOwnKeyBilling` only reports to Sentry.
+
+### Not verified
+
+- A real Ollama or LM Studio, local or on the network.
+- A real second computer answering a request.
+- A Windows build: `cargo check --target x86_64-pc-windows-msvc` stops at `ring`
+  without the toolchain.
+- A live connect and disconnect of a ChatGPT plan.
+
+## Built in phase 3
+
+When a job's computer isn't available, the person can now choose what happens: wait (for
+15 minutes, 1 hour, 4 hours or 1 day, then fall back or skip), fall back now, or skip.
+Coding on a computer is the one job on a computer today, so it is the one that shows
+the rule.
+
+- **One decision.** `decideUnavailable` in `web/src/lib/ai/jobs/offline.ts` answers every
+  start, from every origin (a person's, an action's Start, a loop's step), for every
+  reason (offline, a full computer, a busy folder). It returns `wait`, `fallback` or
+  `skip`. `web/src/lib/local-agent/computer-rule.ts` reads the person's saved rule and
+  acts on the answer. The chat and Code tab start (`local-agent-tools.ts`,
+  `code-start.ts`) and the action and loop start (`unattended.ts`) call it in place of
+  the three fixed rules.
+- **Today's rules are the defaults.** With nothing saved, coding behaves exactly as
+  before:
+  - a person's start waits 6 hours, then expires;
+  - an action's Start is refused and a loop's step is skipped while the computer is
+    offline;
+  - a full computer or a busy folder refuses or skips.
+
+  The catalog holds these as `rule` plus `originRules`. `offline.test.ts` ("today's three
+  rules, unchanged when nothing is saved") and the existing unattended and chat tests
+  prove it.
+- **The computer coming back.** The heartbeat sends `device/online` once per
+  offline-to-online change (`web/src/lib/local-agent/presence.ts`). The beat that ends an
+  offline spell wins a conditional write on `last_seen_at`, so two beats at once send one
+  event. A beat while online costs nothing more.
+- **Waiting.** Each wait is an `ai_job_wait` row plus the Inngest function `ai-job-wait`.
+  The function sleeps in `step.waitForEvent('device/online')` for that person's computer
+  until the wait ends. Run now or Cancel stops it through `cancelOn`. Nothing polls and
+  there is no cron.
+- **Migration 732.** It adds the `ai_job_wait` table: each person reads only their own
+  rows, and only the service role writes. It also adds `agent_run.fell_back_from`. The
+  code tolerates both being missing.
+- **Fallbacks are recorded.** A run that fell back carries `fell_back_from`, and so do its
+  usage rows, through `LogUsageParams.ledger.fellBackFrom`. Activity marks it "Fell back
+  from your computer".
+- **The page.**
+  - The Jobs tab shows the rule under the coding row only. The row stays locked for its
+    model. Before migration 729 the rule shows as words with no control, and a save is
+    the usual 503.
+  - Activity gains "Waiting for a computer": what waits, on which computer, since when,
+    until when, and what happens then. Each row has "Run now on our models" (only when a
+    cloud environment can take it) and "Cancel".
+
+### Where the code changed the plan
+
+- **A coding fallback is only ever offered.** Moving code to a cloud sandbox needs the
+  person's yes (`fallbackNeedsYes`). A saved "use our models" (now or after a wait)
+  therefore ends the computer job and says in its chat that the cloud can run it. The page
+  words it as "offer our models". Run now is that yes: it starts one cloud coding run in
+  the project and environment linked to the folder (`cloudFallbackFor`). With none linked,
+  Run now is hidden and the route answers 409 `NO_FALLBACK`.
+- **Nothing waits on a full computer or a busy folder.** Neither sends an event when it
+  frees up, so a saved wait applies its "then" at once. With nothing saved, both skip.
+- **A saved rule applies to every origin.** With one saved, an action's Start or a loop's
+  step can wait too: it queues for the rule's wait and is listed. Unsaved, each origin
+  keeps its own default.
+- **The rule is kept on the job's `ai_job_setting` row.** For coding the row holds the
+  rule alone (engine `ours`, the rest empty). Resetting the rule deletes the row, which is
+  right while coding has no other setting. A job with both a model and a rule (phases 4
+  and 5) needs a reset that clears only the rule.
+- **The table names what waits, not only the job.** It has `subject_kind` and
+  `subject_id`, unique together, with one kind today: `local_agent_session`. It also holds
+  `then_action`, `label`, `reason` and `resolved_at`, and cascades from the device.
+- **The queued session's life follows a saved wait.** It lasts the wait plus 5 minutes,
+  with a cap of 24 hours and 15 minutes. Today's 6 hours (person) and 15 minutes (loop)
+  are unchanged.
+- **Notifications go through the existing report path.** When a wait ends, the job's
+  turn fails with the reason, in its own chat. A Run now cloud run reports like any coding
+  run. No new channel was added, and Activity lists what waits.
+
+### Not verified
+
+- A real Inngest run:
+  - the `waitForEvent` match on `userId` and `deviceId`;
+  - `cancelOn` from Run now and Cancel;
+  - the timeout at the wait's end.
+
+  Tests cover these with a step mock only.
+- A real computer going offline and coming back, and how often the heartbeat sends
+  `device/online` in production.
+- Migration 732 on the server's Postgres. It ran on PGlite only, applied twice.
+- The page in the running app. It was checked in the screenshot harness only.
+- A Run now that starts a real cloud coding run.
+
+## Built in phase 4
+
+A background job can now think on a model on one of the person's computers. The job stays
+on our server: its agent loop, its tools and its data. Only its model calls go to the
+computer, one at a time, and come back whole.
+
+- **The engine.** `local` is in `ENABLED_ENGINES`. The jobs that take it are the ones
+  section 1 marks: the Dreamer, helpers and work runs, briefings, memory, notes from
+  recordings, drafts. Never the main agent, meetings, quick asks, skills, coding or the
+  reviewers. A setting names a computer (`deviceId`); its model is a label only, since the
+  computer runs its own confirmed choice.
+- **The adapter.** `agents/*/lib/local-model.ts`, one file copied byte for byte into
+  `utility` and `work-agent` (drift test in `agents/utility/lib/__tests__/`). It is an
+  OpenAI-compatible model (`createOpenAI`) pointed at the app's internal route
+  `/api/internal/local-model/v1/chat/completions`, with the agent's existing internal
+  secret and run token on its own fetch. No new secret and no new setting. The tripwire's
+  allow-list gained these two files the way it already allows the ChatGPT plan model.
+- **The transport: a queue, not a stream.** The route cleans the request
+  (`src/lib/local-agent/local-model-wire.ts`: text messages, function tools, sampling
+  settings; nothing else), writes it as a `local_model_call` row (migration 733) and
+  rings the person's doorbell (`model_call`). The computer's relay sees it in its pending
+  list, claims it once, hands it to Rust (`local_models_call`), and posts the answer. The
+  route reads it, clears the row's request and answer, checks the answer
+  (`checkChatReply`: one message, tool calls only to tools that were offered, JSON object
+  arguments), logs its usage, and answers the agent, as a stream when the agent asked
+  for one. The relay's channel is request and answer, the jobs are not waiting on a
+  person, and an untrusted answer is easier to check whole.
+- **Limits.** A request of at most 4 MiB (about 100K tokens fit), an answer of at most
+  1 MiB, both enforced by the route, the table and the desktop. A call nobody picks up in
+  45 seconds, or not answered in 5 minutes, or whose computer stops checking in, ends at
+  once with a plain reason. The route answers 424 (computer unavailable), 502 (answer
+  malformed) or 413 (too large): none is a status the AI SDK retries. A one-shot has ONE
+  deadline (`utilityCallClock`, C7): the caller's own limit when it gives one (never
+  stretched), the local call and its fallback inside it; the token carries `until`, and
+  the queued call expires then even if the caller's abort never arrives. The token counts
+  a computer reports are clamped (S8).
+- **When the computer isn't there.** Phase 3's `decideUnavailable` decides
+  (`src/lib/ai/jobs/local-route.ts`). A work run waits in the `ai_job_wait` table
+  (subject `agent_run`) while it holds no slot, and is dispatched again when the computer
+  comes back. A one-shot never waits: its caller is waiting. A fallback runs on our models
+  and is recorded `fell_back_from: 'local'`. Before every step the work agent asks the
+  route whether the computer is still there (`/ready`): if not, the rest of the run falls
+  back or fails with the sentence; it never hangs holding a slot.
+- **Safety.**
+  - Only the person's own computer, with an app that says `localModelCalls` and a model
+    picked there on a model server ON THE COMPUTER ITSELF (`readLocalComputers`,
+    `chosenServerOnThisComputer`; the save refuses anything else with
+    `DEVICE_NOT_READY`, the route with a 424 sentence, and the desktop refuses the call).
+    A server elsewhere on its network is for the agent on that computer only; the
+    Engines card labels it "On your network: for the agent on this computer only". Only the person's own runs: a teammate's run or a flow's stays
+    on its own model. The workspace-wide jobs (knowledge, document reading) are locked.
+  - Risky tool calls are held: a work run on a computer's model goes through the
+    reviewer with `mustEnforce` and an always-hold, so a risky call never runs without the
+    person (`work-run/tool/route.ts`, `route.local-model.test.ts`).
+  - The desktop sends the call to the confirmed server and model only
+    (`desktop/src-tauri/src/local_agent/model_calls.rs`): a request naming another model
+    or any address is refused, only allowed fields pass, the POST carries
+    `content-type` alone, with no proxy and no redirect, one call at a time.
+- **What a call records.** One usage row per call: engine `local`, place `device`, the
+  device id, payer `local`, the tokens, no cost. Activity shows them as "Your computer".
+- **The page.** The Jobs tab offers "A local model on <computer>" for each capable
+  computer; set to one, the row shows the model and the computer, the rule control, and
+  one sentence: a smaller model on your computer may do this less well than ours, and
+  there it has Native Intelligence's tools only: it can't send, share or post anything,
+  or reach the web (S2: `off-server-tools.ts` withholds `web_fetch`, `web_search`, the
+  board's status changes and Google's URL inspection; the wire never offers them and
+  refuses an answer that calls one). A computer's card on the Engines tab lists the jobs thinking on its model. With
+  no capable computer, nothing about it shows.
+- **Live try.** `web/scripts/local-model-live-try.ts` drives one call, shaped as the
+  agent posts it, through the route's wire code and the desktop's answering code. Its
+  default runs against a fake loopback server; `--real ollama:<model>` uses the model on
+  the computer.
+
+### Not verified
+
+- A real call: a real agent on a real model on a real computer through production's
+  relay. The live try runs the fake variant only.
+- Migration 733 on the server's Postgres. It ran on PGlite only, applied twice.
+- How a small local model handles the agents' real prompts and tools.
+- Windows: the local agent is off there by design (no capability advertised); nothing of
+  phase 4 was run on Windows.
+- The page in the running app. It was checked in the screenshot harness only.
+
+## Built in phase 5
+
+Background jobs on the person's own Claude Code, on their own computer. The job's TASK is
+handed over; no model call is proxied, no login is seen or stored, and our server never
+sends anything through a person's plan token.
+
+**Which jobs.** The Dreamer and helpers (work runs: `OWN_AGENT_ENGINE_JOBS`). Not briefings
+(its look-ahead is a one-shot), drafts, memory, chat, meetings, calls, reviewers or
+workspace-wide jobs. `ENABLED_ENGINES` gains `claude_code` only.
+
+**The restricted mode** (`web/agents/local-agent/workers`, `LOCAL_AGENT_RESTRICTED=1`):
+- Claude Code starts with `--permission-mode dontAsk --tools "" --allowedTools mcp__ni__*
+  --disallowedTools <every built-in> --disable-slash-commands --max-turns 100
+  --strict-mcp-config` and only our
+  MCP server `ni`, whose manager tools are `report` and `finish {summary}`.
+- Checked while it runs: each turn's `init` line must list only `mcp__ni__*` and
+  `EndConversation` (which can't be removed while any tool remains, and only ends the session),
+  and only the `ni` server. Any other `tool_use` stops the job. A `can_use_tool` for anything
+  but ours is denied.
+- The fence: outbound 443 (the vendor's API; Seatbelt can't filter by host) and the MCP port
+  on this computer only; no listening, no UDP, no other local port. The folder is an empty
+  scratch folder per job, read-only.
+- **Codex is not offered.** Its `apply_patch` tool is registered whenever the model catalog
+  sets `apply_patch_tool_type`, with no setting to turn it off, and it reports no tool list
+  to check against. The page and the computer say: "Codex can't yet be started with its own
+  file-editing tool turned off, so it can't run background jobs."
+
+**The computer's own yes** (`desktop/src-tauri`): one per (agent, background jobs), asked by
+a native confirm ("Don't allow" is the default) when the page asks
+(`local_agent_background_request`), kept in model.json `backgroundAgents`, and taken back from
+the page, the tray's "Let Claude Code Run Background Jobs" item, or by turning the agent off
+in the tray. A background start without it is refused (`BACKGROUND_NOT_ALLOWED:`) and never
+asks at run time. The status says `backgroundJobs` (older apps are never offered) and
+`backgroundAgents`.
+
+**The hand-over** (`src/lib/agent-run/own-agent-run.ts`): at dispatch, a run whose job is set to
+Claude Code on a ready computer (online, the capability, the agent offered, its yes, fewer
+than 2 background jobs, decided atomically by 734's trigger under a per-computer lock, S5)
+becomes a `background` session (migration 734: no folder, no
+conversation; `createBackgroundSession`, the one start nobody clicks, guarded by
+`person-agent.test.ts`). Otherwise phase 3's rule: wait, fall back to our models
+(`fell_back_from='claude_code'`) or skip. The session's tools are the run's own ceiling
+(less eve-only tools and the off-server withheld ones, S2) plus `get_job_brief` (its whole
+system prompt and task); every call runs through the work run's own tool execution with the
+risky-call reviewer enforcing and always holding, and stops on the kill switch or a paused
+workspace. A work run's bounds apply: at most 200 tool calls per job and the worker write
+budget (`background-tools.ts`), 100 agentic turns per launch (`--max-turns`), and a work
+run's 90 minutes of wall time from the session's start (the reaper). `finish` settles the run through
+`settleWorkRun` (lifted from the outcome route), so the Dreamer reaches its home turn and a
+helper its report exactly as on eve. A sign-in, plan or rate limit mid-run falls back once
+when the rule falls back, else fails; never a retry loop. One usage row per session: zero
+cost, engine `claude_code`, place `device`, payer `own_agent`. Activity says "Your Claude Code
+on <computer>".
+
+**The page.** Jobs: "Your Claude Code on <computer>" in the picker of the Dreamer and helpers,
+the agent's own models and efforts, the rule, and one sentence: it runs with your Claude
+subscription, with Native Intelligence's tools only: it can't send, share or post anything,
+or reach the web.
+Resetting the engine (`?part=engine`) and the rule (`?part=rule`) are separate, one button
+each. Engines: per computer and coding agent, "Background jobs: On/Off" with Ask and Turn off;
+Codex's sentence; a Windows card says coding agents run on macOS only, and offers no background job.
+
+### Not verified
+- A real run on a real Claude subscription, above all: that a real Claude Code's `init` line
+  lists only our tools under these flags (if it lists more, the job stops: fails safe), the
+  claim, the MCP calls, `finish` settling the run.
+- The native confirm and the tray item on screen (tested behind the confirm seam).
+- Migration 734 on the server's Postgres (PGlite only, applied twice).
+- No token counts: the worker reports none, so usage rows carry zero tokens.
+- The mid-run failover's reading of the agent's error text is a heuristic.
+
+### Found in earlier phases
+- `usageProviderLabel` (phase 4) threw on a missing model id; fixed.
+- The run reaper failed a `queued` run older than 90 minutes, including one parked on a longer
+  wait (a 6-hour wait): fixed after the review (C1, below).
+- `run-waits.ts` stamped `fell_back_from='local'` for every engine's fallback: fixed after the
+  review (C13: the wait stores the engine the job was set to, and the stamp reads it).
+- A rule change on the page sent only the rule, so a PUT dropped the job's computer engine;
+  fixed (the rule PUT carries the engine part).
+
+## Fixed after the review (2026-12-06)
+
+Each item has a test beside its code. Migrations 729–734 were edited in place (unapplied
+everywhere); their PGlite tests pass.
+
+- **A job's model is on the computer itself (S1).** The desktop answers a server job's call
+  only with a model on a server on the computer; the server and the page don't offer a
+  computer whose picked model is on its network, and say why in one sentence.
+- **Nothing a local or own-agent job does leaves the workspace unheld (S2).** See phase 4's
+  page sentence and phase 5's tools; the web-research one-shots can't be routed to a local
+  model (`buildUtilitySpec` refuses an `agent` kind on one).
+- **The computer's confirms (S3, S4).** The confirm comes first and a server is probed only
+  after the yes; one confirm at a time; "Not now" is the default button. The text says
+  plainly what a yes sends: what the agent and any background job set to that model work
+  with, which can include mail, contacts and notes.
+- **The two-background-jobs limit is atomic (S5):** 734's trigger counts and refuses
+  (`OWN_AGENT_FULL`) under a per-person-and-computer lock; the hand-over treats it as a full
+  computer.
+- **Every new mutating route refuses a cross-site request (S6).**
+- **A computer's model call keeps no data past its use (S7):** request and answer cleared on
+  every end and on expiry, and swept by the reaper's cron (`sweepLocalCalls`).
+- **The reaper (C1):** a run with a wait is measured from the wait's end; a run handed to a
+  computer is judged by its session (and gets a work run's 90 minutes from the session's
+  start); dead waits and sessions are still reaped; the chat-launch recovery skips a run
+  that waits.
+- **A PUT changes only the parts it names (C2),** and the server clears a rule that no longer
+  applies.
+- **Waits (C3, C4, C5, C13):** the sleep is cut into 10-minute pieces with a check after each,
+  and the computer is checked once more before the rule's outcome (no lost wake-up);
+  Run now sends before the wait reads ran; a cancelled or reaped job's wait reads
+  `cancelled` with why; a duplicate start returns the existing wait; the wait stores the
+  engine the job was set to.
+- **An own-agent session's end (C6):** every ending without a result that the computer
+  caused applies the person's rule, and an interrupted session is ended so it frees its
+  place.
+- **One deadline for a local one-shot (C7)** (phase 4's limits).
+- **"Off our models" is read from the run row (C8);** a failed read changes nothing.
+- **The hand-over (C10):** check first, ring last; a failure after the session is made ends
+  it.
+- **Windows (C11):** the Rust status advertises no local model or background capability off
+  macOS, and the page offers none of it there (section 3's Windows line).
+- **With no `worker` in the body a start uses our agent (C12);** the saved agent is only the
+  pickers' default.
+- **Tests (T1, T2):** the plan-models scan in both `local-model.ts` copies; the migration-338
+  test reads `work-run-tool-call.ts`.
+- **`firstStepCacheRule` is unchanged;** its comment states the break-even (about 78% of the
+  affected scheduled turns must be a single call) and that the mix is to be measured from
+  usage rows after roll-out.

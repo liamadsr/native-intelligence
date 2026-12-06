@@ -36,7 +36,12 @@ import { isFeatureGatedRecipe } from '@/lib/library/feature-gate'
 import { resolveTeammateChatBounds, resolveTeammateChatCeiling } from '@/lib/chat/chat-ceiling'
 import { registryToolInputSchemas, type ToolInputJsonSchema } from '@/lib/ai/tool-schemas'
 import { gatewayTelemetryValues, type GatewayTelemetryValues } from '@/lib/ai/gateway-telemetry'
-import { chatModelPolicy, gatewayModelSlug, helperModelEntry, isHelperModelKey, type ChatModelPolicy } from '@/lib/ai/models'
+import { HELPER_MODELS, chatModelPolicy, gatewayModelSlug, helperModelEntry, isHelperModelKey, type ChatModelPolicy, type HelperModelKey } from '@/lib/ai/models'
+import { isJobConfigurable, jobDefinition, type JobEngine, type JobKey } from '@/lib/ai/jobs/catalog'
+import { agentRunJobKey } from '@/lib/ai/jobs/usage'
+import { resolveJob, type JobSettingIgnored } from '@/lib/ai/jobs/resolve'
+import { gateSettingModel, settingNeedsStrongGrant, type SettingCapArgs, type SettingGateDeps } from '@/lib/ai/jobs/strong-gate'
+import { readJobSettings } from '@/lib/ai/jobs/store'
 import { isModelTier, tierModel, tierPolicy, type ModelTier } from '@/lib/ai/model-route'
 import { WORK_RUN_EXCLUDED_TOOLS, DRAFTING_EXCLUDED_TOOLS } from './types'
 import { chatBoundForWorkRun } from './chat-bound'
@@ -459,6 +464,121 @@ export interface RebuiltWorkRunSpec {
    * (work-run-usage.ts), which bills nothing.
    */
   chatgptPlan?: ChatGptPlanSpec
+  /** The AI job the run counts as (workRunJobKey), for the usage ledger. */
+  jobKey?: JobKey
+  /** The engine it runs on: 'ours', 'chatgpt_plan' on the person's own plan, or 'local' on their computer's model. For the usage ledger. */
+  jobEngine?: JobEngine
+  /**
+   * Present when the run was dispatched to the model on the person's computer
+   * (agent_run.local_model_device_id, migration 733; models-and-jobs phase 4):
+   * the work-agent sends each step's model call to the app's local-model
+   * route. `model` and its policy stay the run's own (our model), for the
+   * steps after the computer goes and the job's rule falls back. Never on a
+   * follow-up chat turn (the person talking to the run is not the job).
+   */
+  localModel?: { window: number }
+}
+
+/** The context a computer's model is run with (agents/<agent>/lib/local-model.ts LOCAL_WINDOW_TOKENS). */
+const LOCAL_MODEL_WINDOW = 32_000
+
+/** The computer a run thinks with (733), or null: none, a chat turn, or before 733. */
+async function runLocalModelDevice(supabase: SupabaseClient, claims: AgentRunTokenClaims): Promise<string | null> {
+  if (claims.chat) return null
+  try {
+    const { data, error } = await supabase
+      .from('agent_run')
+      .select('local_model_device_id')
+      .eq('id', claims.agentRunId)
+      .eq('workspace_id', claims.workspaceId)
+      .maybeSingle<{ local_model_device_id: string | null }>()
+    if (error || !data) return null
+    return data.local_model_device_id ?? null
+  } catch {
+    return null
+  }
+}
+
+// ── The person's model for a background job (docs/plans/models-and-jobs.md) ──
+
+/**
+ * The AI job a work run counts as: a server-started helper's own
+ * (SERVER_HELPER_JOB: meeting prep is 'briefings', the Dreamer 'dreamer'),
+ * a loop's run the skills job, else 'helpers' (a chat helper, a person's
+ * Start, a teammate's or a delegated run). The usage ledger's rule
+ * (src/lib/ai/jobs/usage.ts agentRunJobKey) for a workspace run, so the job
+ * whose setting picks the model is the job its usage rows and its
+ * agent_run.job_key name. Pure.
+ */
+export function workRunJobKey(serverHelper: string | null | undefined, origin?: string | null): JobKey {
+  return agentRunJobKey({ kind: 'workspace', server_helper: serverHelper ?? null, origin: origin ?? null })
+}
+
+/**
+ * The roster key for a job setting's model and effort: the entry with both,
+ * else (no effort set, or one the model has no entry at) the model's entry at
+ * the standard level, else its first. Null for a model outside the roster.
+ * Pure.
+ */
+export function helperKeyForJobModel(model: string, effort: string | null): HelperModelKey | null {
+  const same = HELPER_MODELS.filter((m) => m.model === model)
+  return (same.find((m) => m.level === effort) ?? same.find((m) => m.level === 'standard') ?? same[0])?.key ?? null
+}
+
+/** The person's model for a background job, or why their setting does not run (null: no setting applies). */
+export interface HelperJobSettingPick {
+  key: HelperModelKey | null
+  ignored: JobSettingIgnored | null
+  /**
+   * The person chose their own ChatGPT plan for this job (phase 2: a paid
+   * account with a connected plan, resolveJob's `chatgpt_plan` engine). The
+   * run then takes the plan's path, as a free account's does.
+   */
+  onPlan?: boolean
+}
+
+/**
+ * The roster model the person chose for a background job (their
+ * ai_job_setting row), when one applies: checked against the catalog and
+ * gated by their plan (resolveJob), then, for a Strong (or dearer) model,
+ * by the daily Strong cap (strong-gate.ts: a setting never lifts a cap).
+ * `key` null when there is no row, the row does not apply (a model the job
+ * doesn't allow, a premium model on an unpaid plan, the ChatGPT plan's free
+ * tier, the cap reached: `ignored` says which) or the read failed (logged:
+ * the run keeps today's model). The run then takes what it runs with no
+ * setting. One settings query; the plan is read only when a row exists, the
+ * cap only for a Strong pick. Without `cap` a Strong pick is refused
+ * ('daily_cap'): no caller may run one uncounted.
+ */
+export async function helperJobSettingModel(
+  supabase: SupabaseClient,
+  userId: string,
+  jobKey: JobKey,
+  cap?: SettingCapArgs,
+  deps: SettingGateDeps = {},
+): Promise<HelperJobSettingPick> {
+  const none: HelperJobSettingPick = { key: null, ignored: null }
+  if (!isJobConfigurable(jobDefinition(jobKey))) return none
+  try {
+    const settings = await readJobSettings(supabase, userId, [jobKey])
+    if (settings.length === 0) return none
+    const resolved = await resolveJob(jobKey, { userId, supabase, settings })
+    if (resolved.settingIgnored) return { key: null, ignored: resolved.settingIgnored }
+    if (resolved.source === 'setting' && resolved.engine === 'chatgpt_plan') return { key: null, ignored: null, onPlan: true }
+    if (resolved.source !== 'setting' || resolved.engine !== 'ours') return none
+    const key = helperKeyForJobModel(resolved.model, resolved.effort)
+    if (!key) return none
+    if (settingNeedsStrongGrant(jobKey, resolved.model)) {
+      if (!cap) return { key: null, ignored: 'daily_cap' }
+      // The resolver passed the plan gate, so the plan is a paid one.
+      const gate = await gateSettingModel(supabase, jobKey, resolved.model, { ...cap, isPaidPlan: true }, deps)
+      if (!gate.ok) return { key: null, ignored: gate.reason }
+    }
+    return { key, ignored: null }
+  } catch (err) {
+    console.warn(`[work-run-spec] ${jobKey} job setting read failed, running Auto:`, err instanceof Error ? err.message : String(err))
+    return none
+  }
 }
 
 /**
@@ -598,11 +718,35 @@ export async function rebuildWorkRunSpec(
   // Gateway slug.
   // A check-in's helper (agent_run.server_helper 'check_in', migration 443)
   // runs light whatever its row says or lacks (docs/plans/now-file.md: the
-  // tier is held in code): a light roster model, else Flash.
+  // tier is held in code): a light roster model, else Flash; unless the
+  // person set a model for the job (docs/plans/models-and-jobs.md), which
+  // then runs.
+  // The person's model for the run's job (their ai_job_setting row) is read
+  // only where the run has no model of its own (a run no helper start
+  // decided: a person's Start, a loop's or a teammate's run), or for a
+  // check-in whose stored model is not light. A start (start-helper.ts
+  // applyHelperTier) already stored it where it applied.
+  const jobKey = workRunJobKey(run.server_helper, run.origin)
   const checkInHelper = run.server_helper === 'check_in'
   const storedModel = isHelperModelKey(run.helper_model) ? helperModelEntry(run.helper_model) : null
-  const tier: ModelTier = checkInHelper ? 'fast' : isModelTier(run.model_tier) ? run.model_tier : 'think'
-  const helperModel = checkInHelper ? (storedModel?.tier === 'fast' ? storedModel : helperModelEntry('flash')) : storedModel
+  const wantsSetting = !onPlan && (checkInHelper ? storedModel?.tier !== 'fast' : !storedModel)
+  // A Strong pick counts against the daily cap under the run's key, the one
+  // its start used: a run granted once keeps its model on every later turn.
+  const settingPick = wantsSetting
+    ? await helperJobSettingModel(supabase, claims.userId, jobKey, {
+        userId: claims.userId,
+        workspaceId: claims.workspaceId,
+        key: `run:${claims.agentRunId}`,
+        surface: 'background_helper',
+      })
+    : null
+  const settingKey = settingPick?.key ?? null
+  // The person's own ChatGPT plan for this job (a paid account's choice).
+  const onPlanBySetting = settingPick?.onPlan === true
+  const settingModel = settingKey ? helperModelEntry(settingKey) : null
+  const helperModel =
+    settingModel ?? (checkInHelper ? (storedModel?.tier === 'fast' ? storedModel : helperModelEntry('flash')) : storedModel)
+  const tier: ModelTier = settingModel ? settingModel.tier : checkInHelper ? 'fast' : isModelTier(run.model_tier) ? run.model_tier : 'think'
   const model = gatewayModelSlug(helperModel ? helperModel.model : tierModel(tier))
 
   // Ceiling tools — the run's profile (an attempted run drafts; plan A.3),
@@ -634,12 +778,17 @@ export async function rebuildWorkRunSpec(
   // On the person's own ChatGPT plan: the plan model (Luna, thinking by the
   // run's tier), with no Gateway attribution or host routing (no Gateway call
   // is made). `model` is OpenAI's slug for it, the session's guard selection.
-  if (onPlan) {
+  if (onPlan || onPlanBySetting) {
     const chatgptPlan = backgroundPlanSpec(tier)
-    return { systemPrompt, model: `openai/${chatgptPlan.model}`, ceilingTools, modelTier: tier, chatgptPlan }
+    return { systemPrompt, model: `openai/${chatgptPlan.model}`, ceilingTools, modelTier: tier, chatgptPlan, jobKey, jobEngine: 'chatgpt_plan' }
   }
 
   const modelPolicy = helperModel ? chatModelPolicy(helperModel.model, helperModel.level) : tierPolicy(tier)
 
-  return { systemPrompt, model, ceilingTools, gatewayTelemetry, modelPolicy, modelTier: tier }
+  const localDevice = await runLocalModelDevice(supabase, claims)
+  if (localDevice) {
+    return { systemPrompt, model, ceilingTools, modelPolicy, modelTier: tier, jobKey, jobEngine: 'local', localModel: { window: LOCAL_MODEL_WINDOW } }
+  }
+
+  return { systemPrompt, model, ceilingTools, gatewayTelemetry, modelPolicy, modelTier: tier, jobKey, jobEngine: 'ours' }
 }

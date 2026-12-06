@@ -24,6 +24,11 @@
  *                and an effort from these lists or none (the CLI's own
  *                default); the desktop offers them to the page and checks a
  *                start's against them, and so does run.ts
+ *   backgroundJobs  whether it may run a server background job as an
+ *                unattended RESTRICTED session (LOCAL_AGENT_RESTRICTED: our
+ *                tools only, none of its own). Absent: false. The driver
+ *                refuses a restricted start of an entry without it
+ *                (backgroundJobsRefusal), and the desktop offers only these
  */
 import raw from '../registry.json'
 
@@ -41,6 +46,7 @@ export interface RegistryEntry {
   readonly signInHint: string
   readonly models: readonly RegistryModel[]
   readonly efforts: readonly string[]
+  readonly backgroundJobs: boolean
 }
 
 /** A model a job may be started on, as the CLI takes its id, with the efforts it takes. */
@@ -141,6 +147,7 @@ export function parseRegistry(input: unknown): Registry {
       models.push({ id: o.id, label: str(id, o.label, `model ${o.id} label`), efforts: choices(o.efforts, `model ${o.id} efforts`) })
     }
     const efforts = choices(r.efforts, 'efforts')
+    if (r.backgroundJobs !== undefined && typeof r.backgroundJobs !== 'boolean') fail(id, 'backgroundJobs must be a boolean')
     out[id] = {
       label,
       cli,
@@ -151,6 +158,7 @@ export function parseRegistry(input: unknown): Registry {
       signInHint,
       models,
       efforts,
+      backgroundJobs: r.backgroundJobs === true,
     }
   }
   return out
@@ -184,6 +192,24 @@ export function modelChoiceRefusal(entry: RegistryEntry, model: string | null, e
   const efforts = model === null ? entry.efforts : (entry.models.find((m) => m.id === model)?.efforts ?? [])
   if (effort !== null && !efforts.includes(effort)) return `${model ?? `${entry.label}'s default model`} doesn't take ${effort} effort here: pick another, or its default`
   return null
+}
+
+/**
+ * Why Codex runs no background job (the contract's one sentence, wherever it
+ * shows): its `apply_patch` tool is registered whenever the model catalog sets
+ * `apply_patch_tool_type`, with no setting to turn it off, and it reports no
+ * tool list a restricted start could be checked against.
+ */
+export const CODEX_BACKGROUND_REFUSAL = 'Codex can’t yet be started with its own file-editing tool turned off, so it can’t run background jobs.'
+
+/**
+ * Null when the entry may run a background job (a restricted start); else the
+ * sentence the person reads. Codex's link (`codex-app-server`) gets the
+ * contract's sentence; any other entry not marked, a plain one.
+ */
+export function backgroundJobsRefusal(entry: RegistryEntry): string | null {
+  if (entry.backgroundJobs && entry.driver !== 'codex-app-server') return null
+  return entry.driver === 'codex-app-server' ? CODEX_BACKGROUND_REFUSAL : `${entry.label} can’t run background jobs in this version of Native Intelligence.`
 }
 
 /** `$NAME` placeholders in `s` replaced from `vars` (parseRegistry has already refused any other name). */

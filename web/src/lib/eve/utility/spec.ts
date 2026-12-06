@@ -4,7 +4,8 @@
  * One entry per one-shot generator. For each kind this module owns:
  *   - the MODEL SURFACE it runs on ('drafting' / 'knowledge') and therefore the
  *     only place a utility call resolves its workspace model
- *     (resolveUtilityModel → SURFACE_MODELS). eve agent code cannot
+ *     (resolveUtilityModel → SURFACE_MODELS, or the person's setting for the
+ *     kind's AI job, src/lib/ai/jobs). eve agent code cannot
  *     import src/, so this can never move into agents/utility;
  *   - its Gateway telemetry feature — byte-identical to the `feature` the call
  *     site passes to logUsage (the parity tests pin the pair);
@@ -32,9 +33,14 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { gatewayTelemetryValues } from '@/lib/ai/gateway-telemetry'
 import { surfaceModel, type ModelSurface } from '@/lib/ai/model-defaults'
+import { UTILITY_KIND_JOB, isJobConfigurable, jobDefinition, type JobEngine, type JobKey } from '@/lib/ai/jobs/catalog'
+import { resolveJob } from '@/lib/ai/jobs/resolve'
+import { routeLocalJob } from '@/lib/ai/jobs/local-route'
+import { deviceOfLocalSlug, localModelSlug } from '@/lib/local-agent/local-model-wire'
+import { readJobSettings } from '@/lib/ai/jobs/store'
 import { deepseekSurfacePolicy, gatewayModelSlug, type DeepSeekThinking } from '@/lib/ai/models'
 import { differentPlanModels, differentVendors } from '@/lib/ai/reviewer-model'
-import { PLAN_HELPER_MODEL, PLAN_MAIN_MODEL, planModelFromSlug, type ChatGptPlanSpec } from '@/lib/chatgpt/plan-models'
+import { PLAN_HELPER_MODEL, PLAN_MAIN_MODEL, planModelFromSlug, planModelSlug, type ChatGptPlanSpec } from '@/lib/chatgpt/plan-models'
 import type { UtilityKind, UtilityParams, UtilityTokenClaims } from '@/lib/eve/utility-run-token'
 import {
   AGENT_MEMORY_SUMMARY_PROMPT,
@@ -497,18 +503,100 @@ export const UTILITY_KIND_SPECS: Record<UtilityKind, UtilityKindSpec> = {
   },
 }
 
+/** The AI job a utility kind is (src/lib/ai/jobs/catalog.ts UTILITY_KIND_JOB), for the usage ledger. */
+export function utilityJobKey(kind: UtilityKind): JobKey {
+  return UTILITY_KIND_JOB[kind]
+}
+
 /**
- * The bare app model id a utility kind runs on: its surface's fixed model
- * (SURFACE_MODELS: Flash, or STRONG_MODEL for document ingest, which sends the
- * PDF itself). Nobody picks a model, so the workspace no longer matters; the
- * signature stays so call sites are unchanged.
+ * The bare app model id a utility kind runs on. Auto is its surface's fixed
+ * model (SURFACE_MODELS: Flash, or STRONG_MODEL for document ingest, which
+ * sends the PDF itself), exactly as before the job catalog. A person's
+ * setting for the kind's job (UTILITY_KIND_JOB: drafts, memory, the
+ * look-ahead, notes from recordings, meeting replies) replaces it, through
+ * the one resolver (src/lib/ai/jobs/resolve.ts: the catalog's models, the
+ * plan gate for premium ones).
+ *
+ * Only when the call runs for a person (`userId`) and the job is one a
+ * person's setting applies to: a workspace's work (knowledge, document
+ * reading), the reviewers, the coding pre-check, the evals judge and the
+ * plan-only kinds keep their constant and read nothing. The common case (no
+ * row) costs one indexed read; the plan is read only when a row exists. A
+ * failed read runs the constant. The workspace is not read (settings are per
+ * person).
  */
 export async function resolveUtilityModel(
   kind: UtilityKind,
-  _supabase: SupabaseClient,
-  _workspaceId: string | null,
+  supabase: SupabaseClient,
+  workspaceId: string | null,
+  userId: string | null = null,
 ): Promise<string> {
-  return surfaceModel(UTILITY_KIND_SPECS[kind].surface)
+  return (await resolveUtilityRoute(kind, supabase, workspaceId, userId)).model
+}
+
+/**
+ * Where a utility call runs, with what resolveUtilityModel leaves out for a
+ * job the person set to a computer's model (phase 4):
+ *   - `model`: the signed model: our app id, `chatgpt-plan/<model>`, or
+ *     `local-model/<computer>` (the computer is there with a model picked);
+ *   - `fallbackModel`: our model it falls back to (the job's Auto);
+ *   - `fallbackOnLoss`: the job's rule falls back, so a call the computer
+ *     drops is run again on `fallbackModel` (runUtilityTask);
+ *   - `fellBackFrom`: 'local' when the computer wasn't there and the rule
+ *     fell back (the usage row says so);
+ *   - `skipped`: the computer wasn't there and the rule skips: the sentence.
+ * A one-shot can't wait (its caller waits on it): a `wait` rule applies its
+ * `then` at once (local-route.ts).
+ */
+export interface UtilityRoute {
+  model: string
+  fallbackModel: string
+  fallbackOnLoss: boolean
+  fellBackFrom: JobEngine | null
+  skipped: string | null
+}
+
+export async function resolveUtilityRoute(
+  kind: UtilityKind,
+  supabase: SupabaseClient,
+  _workspaceId: string | null,
+  userId: string | null = null,
+): Promise<UtilityRoute> {
+  const fixed = surfaceModel(UTILITY_KIND_SPECS[kind].surface)
+  const plain = (model: string): UtilityRoute => ({ model, fallbackModel: fixed, fallbackOnLoss: false, fellBackFrom: null, skipped: null })
+  const jobKey = UTILITY_KIND_JOB[kind]
+  if (!userId || !isJobConfigurable(jobDefinition(jobKey))) return plain(fixed)
+  try {
+    const settings = await readJobSettings(supabase, userId, [jobKey])
+    if (settings.length === 0) return plain(fixed)
+    const resolved = await resolveJob(jobKey, { userId, supabase, settings })
+    // A setting that applied, on our models. A free account's plan, an
+    // ignored row and Auto keep the constant (the plan's own path is the
+    // caller's `chatgptPlan`, as before).
+    if (resolved.source !== 'setting') return plain(fixed)
+    // Phase 2: a paid account that chose its own ChatGPT plan for the job
+    // runs on the plan model (`chatgpt-plan/<model>`), through the plan proxy.
+    if (resolved.engine === 'chatgpt_plan') return plain(planModelSlug(resolved.model))
+    // Phase 4: the model on the person's computer, when it is there.
+    if (resolved.engine === 'local') {
+      // A kind another agent runs (web research needs the Gateway's search) stays on ours.
+      if (UTILITY_KIND_SPECS[kind].agent) return plain(fixed)
+      const decision = await routeLocalJob(supabase, { userId, resolved, canWait: false })
+      if (decision.kind === 'local') return { model: localModelSlug(decision.deviceId), fallbackModel: fixed, fallbackOnLoss: decision.fallbackOnLoss, fellBackFrom: null, skipped: null }
+      if (decision.kind === 'skip') return { ...plain(fixed), skipped: decision.reason }
+      return { ...plain(fixed), fellBackFrom: 'local' }
+    }
+    return plain(resolved.engine === 'ours' ? resolved.model : fixed)
+  } catch (err) {
+    console.warn(`[utility] ${kind} job setting read failed, running Auto:`, err instanceof Error ? err.message : String(err))
+    return plain(fixed)
+  }
+}
+
+/** The engine a utility call's signed model runs on: the person's ChatGPT plan, or ours. */
+export function utilityEngineForModel(model: string): JobEngine {
+  if (deviceOfLocalSlug(model)) return 'local'
+  return planModelFromSlug(model) ? 'chatgpt_plan' : 'ours'
 }
 
 /**
@@ -519,6 +607,9 @@ export async function resolveUtilityModel(
 export function utilityPlanModel(kind: UtilityKind): string {
   return UTILITY_KIND_SPECS[kind].surface === 'document_ingest' ? PLAN_MAIN_MODEL : PLAN_HELPER_MODEL
 }
+
+/** The context window a computer's model is run with (at least what the Engines tab checks a computer for). */
+export const LOCAL_WINDOW_TOKENS = 32_000
 
 /** JSON-serializable provider options, keyed by provider (eve's providerOptions shape). */
 export type UtilityProviderOptions = Record<string, Record<string, unknown>>
@@ -544,6 +635,13 @@ export interface UtilitySpec {
    * for the same model (the session's guard selection).
    */
   chatgptPlan?: ChatGptPlanSpec
+  /**
+   * Present when the call runs on the model on the person's computer (its
+   * token was signed with `local-model/<computer>`, phase 4): the utility
+   * agent then runs it through the app's local-model route, never the
+   * Gateway; `window` is the context eve keeps to.
+   */
+  localModel?: { window: number }
   /** The agent that runs it, when it isn't the utility agent (UtilityKindSpec.agent). */
   agent?: UtilityAgent
 }
@@ -572,6 +670,22 @@ export function buildUtilitySpec(claims: UtilityTokenClaims): UtilitySpec | null
       maxSteps: kindSpec.maxSteps,
       chatgptPlan: { model: planModel, helperModel: planModel, reasoning: 'low' },
       ...(kindSpec.agent ? { agent: kindSpec.agent } : {}),
+    }
+  }
+
+  // A call on the model on the person's computer: only a kind run by the
+  // utility agent itself (web research needs the Gateway's search), with no
+  // Gateway attribution or host routing (no Gateway call is made). `model`
+  // names no Gateway model: the agent's guard selection is its own.
+  if (deviceOfLocalSlug(claims.model)) {
+    if (kindSpec.agent) return null
+    return {
+      kind: claims.kind,
+      model: 'local-model/computer',
+      systemPrompt: kindSpec.systemPrompt(claims.params),
+      ...(kindSpec.maxOutputTokens !== undefined ? { maxOutputTokens: kindSpec.maxOutputTokens } : {}),
+      maxSteps: kindSpec.maxSteps,
+      localModel: { window: LOCAL_WINDOW_TOKENS },
     }
   }
 

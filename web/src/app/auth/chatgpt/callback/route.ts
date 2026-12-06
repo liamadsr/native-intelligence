@@ -6,7 +6,7 @@ import { hasDomainOfferAtSignIn } from '@/lib/workspace-join/domain-offer'
 import { JOIN_OFFER_PAGE, markCheckedThisSignIn } from '@/lib/workspace-join/sign-in-check'
 import { resolveChatGptAccount, sessionTokenHash } from '@/lib/chatgpt/account'
 import { DYNAMIC_CLIENT_ID, chatGptClient } from '@/lib/chatgpt/config'
-import { saveConnection } from '@/lib/chatgpt/connection'
+import { connectedUserId, saveConnection } from '@/lib/chatgpt/connection'
 import {
   TRANSACTION_COOKIE,
   exchangeClientId,
@@ -67,6 +67,7 @@ export async function GET(request: NextRequest) {
   }
 
   const service = getServiceClient()
+  if (tx.connectUserId) return connectPlan(request, service, tx.connectUserId, { identity, clientId, tokens })
   const account = await resolveChatGptAccount(service, identity)
   if (!account.ok) return fail(request, tx, account.error)
   try {
@@ -109,6 +110,41 @@ export async function GET(request: NextRequest) {
   )
 }
 
+/** Where connect mode lands: the Engines tab, saying how it went. */
+const ENGINES_TAB = '/account/settings/models?tab=engines'
+
+/**
+ * Connect mode (models-and-jobs phase 2): store the connection for the
+ * person who started it, with the same token handling a sign-in uses
+ * (saveConnection: encrypted, upserted by person). Refused when the session
+ * here is someone else's, or when this ChatGPT account is already linked to
+ * another Native Intelligence account (the identity is unique). Signs no one in.
+ */
+async function connectPlan(
+  request: NextRequest,
+  service: ReturnType<typeof getServiceClient>,
+  userId: string,
+  input: Omit<Parameters<typeof saveConnection>[1], 'userId'>,
+): Promise<NextResponse> {
+  const back = (outcome: string) => {
+    const url = new URL(ENGINES_TAB, browserOrigin(request))
+    url.searchParams.set('chatgpt', outcome)
+    return finish(NextResponse.redirect(url))
+  }
+  const supabase = await createClient()
+  const { data } = await supabase.auth.getUser()
+  if (data?.user?.id !== userId) return back('failed')
+  try {
+    const linked = await connectedUserId(service, input.identity.sub)
+    if (linked && linked !== userId) return back('linked_elsewhere')
+    await saveConnection(service, { userId, ...input })
+  } catch (err) {
+    console.error('[chatgpt] plan connection not saved:', err instanceof Error ? err.message : err)
+    return back('failed')
+  }
+  return back('connected')
+}
+
 /** Clear the one-time transaction cookie, and the account redirect (post-auth-redirect.ts), on every outcome. */
 function finish(response: NextResponse): NextResponse {
   response.cookies.set(TRANSACTION_COOKIE, '', { path: '/auth/chatgpt', maxAge: 0 })
@@ -116,6 +152,11 @@ function finish(response: NextResponse): NextResponse {
 }
 
 function fail(request: NextRequest, tx: SignInTransaction | null, error: string): NextResponse {
+  if (tx?.connectUserId) {
+    const url = new URL(ENGINES_TAB, browserOrigin(request))
+    url.searchParams.set('chatgpt', error === 'chatgpt_declined' ? 'declined' : 'failed')
+    return finish(NextResponse.redirect(url))
+  }
   if (tx?.desktop) {
     const deepLink = new URL('dial8desktop://auth/callback')
     deepLink.searchParams.set('error', error)

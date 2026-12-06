@@ -155,7 +155,20 @@ describe('billing a follow-up chat turn', () => {
         outputTokens: 30,
         idempotencyKey: skillRunChatUsageKey('job-1', 't9', 0),
         metadata: expect.objectContaining({ source: 'chat', work_item_id: 'job-1', ai_team_member_id: 'tm-1' }),
+        // The skills job; the step reported no cost, so who paid is unknown.
+        ledger: { jobKey: 'skills', payer: null },
       }),
     )
+  })
+
+  it('who paid follows the step: billed 0 → our key, above 0 → credits', async () => {
+    const step = (i: number, costUsd: number) => [
+      { type: 'step.started', data: { modelId: 'anthropic/claude-haiku-4-5', stepIndex: i, turnId: 't1', sequence: i * 2 } },
+      { type: 'step.completed', data: { finishReason: 'stop', stepIndex: i, turnId: 't1', sequence: i * 2 + 1, usage: { inputTokens: 10, outputTokens: 2, costUsd } } },
+    ]
+    h.logUsage.mockClear()
+    await logSkillRunChatUsage({ userId: 'u', workspaceId: 'ws-1', workItemId: 'job-2', skillId: 'k', teammateId: null, model: 'claude-haiku-4-5', events: [...step(0, 0), ...step(1, 0.001)] as never })
+    const ledgers = h.logUsage.mock.calls.map((c) => (c as unknown[])[1] as { ledger?: unknown }).map((p) => p.ledger)
+    expect(ledgers).toEqual([{ jobKey: 'skills', payer: 'own_key' }, { jobKey: 'skills', payer: 'credits' }])
   })
 })

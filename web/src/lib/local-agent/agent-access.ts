@@ -199,11 +199,31 @@ function wordsOf(value: unknown): string[] {
 }
 
 /**
+ * A background job's session (734, models-and-jobs phase 5): the person's own
+ * coding agent running one of their work runs, restricted to our tools. Only
+ * the two tool routes take it (authorizeMacBody's `background: 'allow'`);
+ * every other door refuses it (BACKGROUND_JOB_CODE).
+ */
+export interface BackgroundBody {
+  background: true
+  claims: ModelTokenClaims
+  session: { id: string; userId: string; workspaceId: string; agentRunId: string; worker: string }
+}
+
+/** The code a door that serves no background job answers one with. */
+export const BACKGROUND_JOB_CODE = 'BACKGROUND_JOB'
+
+/**
  * Every check a Mac body call passes before anything else (see the header),
  * except the usage limit, which each route checks where it would anyway.
- * A Response is the refusal to return.
+ * A Response is the refusal to return. A background job's session is refused
+ * (409 BACKGROUND_JOB) unless the route takes one (`background: 'allow'`):
+ * then the same token, live-session, workspace and membership checks, and
+ * its run and coding agent read from its row.
  */
-export async function authorizeMacBody(request: Request, svc: SupabaseClient): Promise<MacBody | Response> {
+export async function authorizeMacBody(request: Request, svc: SupabaseClient): Promise<MacBody | Response>
+export async function authorizeMacBody(request: Request, svc: SupabaseClient, opts: { background: 'allow' }): Promise<MacBody | BackgroundBody | Response>
+export async function authorizeMacBody(request: Request, svc: SupabaseClient, opts: { background?: 'allow' } = {}): Promise<MacBody | BackgroundBody | Response> {
   const checked = await checkSessionToken<MacSessionRow>(request, svc, MAC_SESSION_COLUMNS)
   if (!checked.ok) return checked.response
   const { claims, session } = checked
@@ -220,6 +240,23 @@ export async function authorizeMacBody(request: Request, svc: SupabaseClient): P
     .maybeSingle()
   if (error) return apiError('Membership check failed', { status: 503, code: 'UNAVAILABLE' })
   if (!member) return forbidden('You are no longer a member of this workspace')
+  if (session.mode === 'background') {
+    if (opts.background !== 'allow') return conflict('This is a background job: only its tools are served to it.', undefined, BACKGROUND_JOB_CODE)
+    const { data: own, error: ownError } = await svc
+      .from('local_agent_session')
+      .select('agent_run_id, worker')
+      .eq('id', session.id)
+      .eq('user_id', session.user_id)
+      .maybeSingle()
+    if (ownError) return apiError('This background job can’t be read', { status: 503, code: 'UNAVAILABLE' })
+    const row = own as { agent_run_id?: string | null; worker?: string | null } | null
+    if (!row?.agent_run_id || !row.worker) return conflict('This background job has no run to work on', undefined, BACKGROUND_JOB_CODE)
+    return {
+      background: true,
+      claims,
+      session: { id: session.id, userId: session.user_id, workspaceId: session.workspace_id, agentRunId: row.agent_run_id, worker: row.worker },
+    }
+  }
   if (!session.conversation_id) {
     return conflict('This local agent has no conversation to work in', undefined, 'NO_CONVERSATION')
   }

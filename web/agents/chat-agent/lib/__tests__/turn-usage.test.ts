@@ -132,6 +132,7 @@ describe('turn usage accumulator', () => {
       outputTokensReported: true,
       compaction: null,
       contextTokens: { first: 1000, last: 1200, peak: 1200 },
+      gatewayBilling: { billed: 0, zero: 0, unreported: 2 },
     })
   })
 
@@ -160,6 +161,24 @@ describe('turn usage accumulator', () => {
     expect(partial.costUsd).toBeNull()
     const byok = buildTurnUsageReport(foldAll([turnStarted(), stepCompleted({ inputTokens: 10, outputTokens: 1 })]), end())!
     expect(byok.costUsd).toBeNull()
+  })
+
+  it('counts how the Gateway billed each token-spending step: above 0, exactly 0, or unreported', () => {
+    const mixed = buildTurnUsageReport(
+      foldAll([
+        turnStarted(),
+        stepCompleted({ inputTokens: 10, outputTokens: 1, costUsd: 0.01 }),
+        stepCompleted({ inputTokens: 10, outputTokens: 1, costUsd: 0 }, undefined, 1),
+        stepCompleted({ inputTokens: 10, outputTokens: 1 }, undefined, 2),
+        stepCompleted({ inputTokens: 0, outputTokens: 0, costUsd: 0 }, undefined, 3),
+      ]),
+      end(),
+    )!
+    expect(mixed.gatewayBilling).toEqual({ billed: 1, zero: 1, unreported: 1 })
+    const ownKey = buildTurnUsageReport(foldAll([turnStarted(), stepCompleted({ inputTokens: 10, outputTokens: 1, costUsd: 0 })]), end())!
+    expect(ownKey.gatewayBilling).toEqual({ billed: 0, zero: 1, unreported: 0 })
+    const noTokens = buildTurnUsageReport(foldAll([turnStarted(), stepCompleted({ inputTokens: 0, outputTokens: 0 })]), end())!
+    expect(noTokens).not.toHaveProperty('gatewayBilling')
   })
 
   it('mirrors mapEveTurnUsage on the same stream (the rule cannot drift)', () => {

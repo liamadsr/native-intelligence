@@ -193,6 +193,14 @@ pub struct Job {
     /// cause, are neither counted nor told again; later ones are.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub announced_at: Option<u64>,
+    /// A background job (models-and-jobs phase 5): a server job run by the
+    /// person's own coding agent, unattended and restricted, with no folder
+    /// of theirs. Its `grant_id` is the literal `"background"` (never a
+    /// grant), its folder an empty scratch folder Rust makes for each launch
+    /// (`<root>/background/<id>`), its mode read; it runs only while the
+    /// person's background yes for its worker holds ([`super::workers`]).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub background: bool,
 }
 
 fn is_false(b: &bool) -> bool {
@@ -291,6 +299,7 @@ impl Job {
             worker_model: None,
             worker_effort: None,
             announced_at: None,
+            background: false,
         }
     }
 }

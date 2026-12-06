@@ -348,6 +348,49 @@ export function browserDispatchMiddleware(options: {
   }
 }
 
+/**
+ * The middleware that sends one call with no prompt-cache write: it removes
+ * `caching` from the call's `providerOptions.gateway`, after eve merged
+ * `caching: 'auto'` into it (eve 0.79.1 harness/step-hooks.js prepareStep,
+ * harness/prompt-cache.js mergeGatewayAutoCaching, which keeps any non-nullish
+ * value and so cannot be told "none"). AI Gateway's documented default when
+ * `caching` is not set: it passes the request through without modification,
+ * and an Anthropic model, whose cache needs explicit markers, then neither
+ * writes nor reads the cache (vercel.com/docs/ai-gateway/models-and-providers/
+ * automatic-caching, "Default behavior"). eve adds no Anthropic markers of
+ * its own on a Gateway model (harness/model-profile.js: `anthropicCache` is
+ * undefined for a Gateway profile). Routing, attribution and BYOK stay.
+ */
+export function uncachedCallMiddleware(): LanguageModelMiddleware {
+  return {
+    specificationVersion: 'v4',
+    async transformParams({ params }) {
+      const gatewayOptions = record(params.providerOptions?.gateway)
+      if (!gatewayOptions || !('caching' in gatewayOptions)) return params
+      const { caching: _caching, ...rest } = gatewayOptions
+      return { ...params, providerOptions: { ...params.providerOptions, gateway: rest as NonNullable<LanguageModelV4CallOptions['providerOptions']>[string] } }
+    },
+  }
+}
+
+/**
+ * A step's selection sent with no prompt-cache write (a scheduled turn's first
+ * call: src/lib/chat/chat-run-rebuild.ts firstStepCacheRule). Here because the
+ * eve-everywhere tripwire pins `gateway` and `wrapLanguageModel` to this file.
+ * Only a Gateway slug (a string model) is wrapped: a live model (the browser
+ * dispatch adapter, DeepSeek: implicit caching, which `caching: 'auto'` leaves
+ * unchanged anyway) is returned as it is. The wrapped model keeps the Gateway
+ * model's provider (`gateway`) and id, so eve treats the step as the same
+ * Gateway model (its profile, web search, attribution); step.started then
+ * names it `gateway/<slug>`, which the usage readers strip (turn-usage.ts
+ * gatewaySlugOf), as for the browser dispatch adapter.
+ */
+export function uncachedStepSelection(selection: ModelSelection | ReturnType<typeof browserDispatchSelection>) {
+  const selected = typeof selection === 'string' ? { model: selection } : selection
+  if (typeof selected.model !== 'string') return selection
+  return { ...selected, model: wrapLanguageModel({ model: gateway(selected.model), middleware: uncachedCallMiddleware() }) }
+}
+
 /** Live models are legal only at Eve's step.started scope. */
 export function browserDispatchSelection(selection: ModelSelection, event?: unknown, messages: readonly unknown[] = []) {
   const selected = typeof selection === 'string' ? { model: selection } : selection

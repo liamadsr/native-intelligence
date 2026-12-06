@@ -25,6 +25,7 @@ import { cancelTaskSession, createTaskSession } from '@/lib/eve/task-session'
 import { classifyOneShot, createTurnBoundary } from '@/lib/eve/turn-boundary'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { mapEveTurnUsage } from '@/lib/chat/eve-usage'
+import type { GatewayStepBilling } from '@/lib/ai/jobs/usage'
 import { CHATGPT_PLAN_PROVIDER, planModelOfStep } from '@/lib/chatgpt/plan-models'
 import { harvestWebSearchCost } from '@/lib/ai/tools/web-search'
 import { extractStreamingStringValue } from './streaming-json'
@@ -257,6 +258,11 @@ export interface LiveTurnGen {
    * ai_model_costs. Never trust eve's 0.
    */
   costUsd?: number
+  /**
+   * How the Gateway billed the turn's steps (mapEveTurnUsage), summed over
+   * every attempt: the usage row's payer (payerFromStepBilling).
+   */
+  gatewayBilling?: GatewayStepBilling
 }
 
 type RequestedAction = MessageStreamEvent & { type: 'actions.requested' }
@@ -376,6 +382,7 @@ export function toGenResult(events: readonly MessageStreamEvent[], opts: { maxSt
     generationIds: usage.generationIds,
     maxStepOutputTokens: maxStepOutputTokens(events),
     ...(usage.costUsd !== null && !webSpend ? { costUsd: usage.costUsd } : {}),
+    gatewayBilling: usage.gatewayBilling,
   }
 }
 
@@ -414,6 +421,11 @@ export function withFailedAttemptUsage(gen: LiveTurnGen, failed: readonly Messag
     generationIds: [...new Set([...spent.generationIds, ...gen.generationIds])],
     maxStepOutputTokens: Math.max(gen.maxStepOutputTokens, maxStepOutputTokens(failed)),
     ...(bothCosted ? { costUsd: costUsd + (spent.costUsd as number) } : {}),
+    gatewayBilling: {
+      billed: (gen.gatewayBilling?.billed ?? 0) + spent.gatewayBilling.billed,
+      zero: (gen.gatewayBilling?.zero ?? 0) + spent.gatewayBilling.zero,
+      unreported: (gen.gatewayBilling?.unreported ?? 0) + spent.gatewayBilling.unreported,
+    },
   }
 }
 

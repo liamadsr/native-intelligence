@@ -168,6 +168,19 @@ pub fn started_notice(label: &str, mode: GrantMode, resumed: bool, agent: Option
     }
 }
 
+/// The banner for a background job's start (phase 5): (title, body).
+/// `agent`, the worker's label.
+pub fn background_notice(agent: &str, resumed: bool) -> (String, String) {
+    let verb = if resumed { "resumed" } else { "started" };
+    let agent = shown(agent, SHOWN_LABEL);
+    (
+        format!("{agent} {verb} a background job for Native Intelligence"),
+        "It runs with Native Intelligence's tools only, in an empty folder of its own, as you allowed. \
+         You can stop it from the menu bar's Local Agents menu, or turn background jobs off there."
+            .to_string(),
+    )
+}
+
 /// The banner when the hour's starts run out: (title, body).
 pub fn cap_notice(max: usize) -> (String, String) {
     (

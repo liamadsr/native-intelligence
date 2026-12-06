@@ -305,6 +305,7 @@ fn local_agent_commands_are_granted_and_never_take_a_path() {
         "local_agent_diff",
         "local_agent_device",
         "local_agent_set_model_token",
+        "local_agent_background_request",
     ];
     let lib_rs = read_source(dir.join("src/lib.rs")).unwrap();
     let build_rs = read_source(dir.join("build.rs")).unwrap();
@@ -377,6 +378,7 @@ fn every_local_agent_command_is_pinned() {
         "local_agent_resume",
         "local_agent_events",
         "local_agent_diff",
+        "local_agent_background_request",
     ]
     .into_iter()
     .map(String::from)

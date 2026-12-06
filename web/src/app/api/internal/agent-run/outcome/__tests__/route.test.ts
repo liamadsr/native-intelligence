@@ -100,8 +100,15 @@ vi.mock('@/lib/admin', () => ({ getServiceClient: () => makeClient() }))
 // The reviewer (P10 F6) approves here; its own gate is pinned in
 // src/lib/coding/__tests__/review.test.ts and outcome-review.test.ts.
 vi.mock('@/lib/coding/review', () => ({ reviewBeforePr: vi.fn(async () => ({ kind: 'open', entry: null, section: '' })) }))
+// The coder's model as the spec chose it (the person's cloud_coding setting).
+const coder = vi.hoisted(() => ({ model: vi.fn(async (_s: unknown, _u: string | null) => 'claude-sonnet-5-5') }))
+vi.mock('@/lib/agent-run/spec-rebuild', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/agent-run/spec-rebuild')>()),
+  cloudCodingModel: coder.model,
+}))
 
 import { POST } from '@/app/api/internal/agent-run/outcome/route'
+import { reviewBeforePr } from '@/lib/coding/review'
 import {
   mintAgentRunToken,
   AGENT_RUN_SECRET_HEADER,
@@ -240,6 +247,23 @@ describe('POST /api/internal/agent-run/outcome — PR create + single-writer ups
       pr_number: 7,
       head_branch: 'dial8/eng-42-run-1',
     })
+  })
+
+  it('the reviewer is told the model the spec ran the coder on (the person’s cloud_coding setting)', async () => {
+    seedRunning()
+    coder.model.mockResolvedValueOnce('claude-opus-5-5')
+    globalThis.fetch = vi.fn(async () => new Response(JSON.stringify({ html_url: 'https://github.com/acme/web/pull/8', number: 8 }), { status: 201 })) as unknown as typeof fetch
+    vi.mocked(reviewBeforePr).mockClear()
+    const res = await POST(
+      outcomeReq({
+        secret: SECRET,
+        token: mintAgentRunToken(CLAIMS),
+        body: { result: 'pr_open', summary: 's', pr: { title: 'T', body: 'B', head: 'dial8/eng-42-run-1', base: 'main' } },
+      }),
+    )
+    expect(res.status).toBe(200)
+    expect(coder.model).toHaveBeenLastCalledWith(expect.anything(), 'user-1')
+    expect(vi.mocked(reviewBeforePr).mock.calls[0][1]).toMatchObject({ coderModel: 'claude-opus-5-5' })
   })
 
   it("pr_open with no base targets the repo's default branch (never an assumed 'main')", async () => {

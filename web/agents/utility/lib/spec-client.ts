@@ -12,6 +12,7 @@
 import { gateway, wrapLanguageModel, type LanguageModel, type LanguageModelMiddleware } from 'ai'
 import type { SessionAuth } from 'eve/context'
 import { PLAN_MODELS, planStepSelection, planTurnSelection, validChatGptPlan, type PlanProxy } from './chatgpt-plan-model.js'
+import { localStepSelection, localTurnSelection, validLocalModel, type LocalModelProxy } from './local-model.js'
 
 /** Header names — kept in sync with src/lib/eve/utility-run-token.ts. */
 const UTILITY_SECRET_HEADER = 'x-utility-run-secret'
@@ -40,6 +41,9 @@ export interface UtilitySpec {
   /** Present when the call runs on the person's own ChatGPT plan: read only
    *  through validChatGptPlan (./chatgpt-plan-model.ts). */
   chatgptPlan?: unknown
+  /** Present when the call runs on the model on the person's computer (phase 4): read only
+   *  through validLocalModel (./local-model.ts). */
+  localModel?: unknown
   /** Present when another agent runs the kind (the web-research agent): never this one (planSpecError). */
   agent?: unknown
 }
@@ -162,6 +166,10 @@ export function planSpecError(spec: UtilitySpec): Error | null {
   // A kind for another agent (one with web access) never runs here, where a
   // prompt built from workspace data has none.
   if (spec.agent !== undefined) return new Error(`[utility] ${spec.kind || 'utility'} is another agent's kind — refusing`)
+  // A call meant for the person's computer never runs anywhere else.
+  if ((spec.localModel !== undefined || spec.model.startsWith('local-model/')) && !validLocalModel(spec.localModel)) {
+    return new Error(`[utility] ${spec.kind || 'utility'} names a model on the person's computer it can't read — refusing`)
+  }
   if (validChatGptPlan(spec.chatgptPlan)) return null
   const named = spec.model.startsWith('openai/') && PLAN_MODELS.has(spec.model.slice('openai/'.length))
   if (spec.chatgptPlan === undefined && !named) return null
@@ -178,11 +186,16 @@ export function modelSelectionFor(
 ):
   | string
   | { model: string; modelOptions: { providerOptions: Record<string, JsonObject> } }
-  | ReturnType<typeof planTurnSelection> {
+  | ReturnType<typeof planTurnSelection>
+  | ReturnType<typeof localTurnSelection> {
   const refused = planSpecError(spec)
   if (refused) throw refused
   const plan = validChatGptPlan(spec.chatgptPlan)
   if (plan) return planTurnSelection(plan)
+  // The model on the person's computer: the guard selection, which the
+  // Gateway serves from no host; every step runs on the computer's model.
+  const local = spec.localModel !== undefined ? validLocalModel(spec.localModel) : null
+  if (local) return localTurnSelection(local)
   const providerOptions = validProviderOptions(spec.providerOptions)
   return providerOptions ? { model: spec.model, modelOptions: { providerOptions } } : spec.model
 }
@@ -277,7 +290,8 @@ export function stepModelSelectionFor(
   runToken: string,
 ):
   | { model: LanguageModel; modelOptions?: { providerOptions: Record<string, JsonObject> } }
-  | ReturnType<typeof planStepSelection> {
+  | ReturnType<typeof planStepSelection>
+  | ReturnType<typeof localStepSelection> {
   // The person's own ChatGPT plan: the plan model through the plan proxy,
   // under the same tool-free contract. No output cap: the plan route refuses
   // max_output_tokens (the session limits below still bound it).
@@ -287,6 +301,15 @@ export function stepModelSelectionFor(
   if (plan) {
     const step = planStepSelection(plan, chatGptPlanProxy(runToken))
     return { ...step, model: wrapLanguageModel({ model: step.model, middleware: [utilityToolContractMiddleware()] }) }
+  }
+  // The model on the person's computer, through the app's local-model route,
+  // under the same tool-free contract and output cap.
+  const local = spec.localModel !== undefined ? validLocalModel(spec.localModel) : null
+  if (local) {
+    const step = localStepSelection(local, localModelProxy(runToken))
+    const localCap = validOutputCap(spec.maxOutputTokens)
+    return { ...step, model: wrapLanguageModel({ model: step.model, middleware: [utilityToolContractMiddleware(),
+      ...(localCap === undefined ? [] : [outputCapMiddleware(localCap)])] }) }
   }
   const cap = validOutputCap(spec.maxOutputTokens)
   const model = wrapLanguageModel({ model: gateway(spec.model), middleware: [utilityToolContractMiddleware(),
@@ -327,6 +350,26 @@ export function chatGptPlanProxy(runToken: string): PlanProxy {
       headers.set(UTILITY_SECRET_HEADER, internalSecret())
       headers.set(UTILITY_TOKEN_HEADER, runToken)
       return fetch(input, { ...init, headers })
+    },
+  }
+}
+
+/**
+ * The local-model route (src/app/api/internal/local-model/v1/chat/completions):
+ * the base URL a computer's model calls, and a fetch that adds this agent's
+ * secret and the call's token to each request as it goes (never a provider's
+ * `headers`, which the workflow serializer would write out). The route sends
+ * the computer the request's messages and tools only.
+ */
+export function localModelProxy(runToken: string): LocalModelProxy {
+  return {
+    baseURL: `${appBaseUrl()}/api/internal/local-model/v1`,
+    fetch: (input, init) => {
+      const headers = new Headers(init?.headers)
+      headers.delete('authorization')
+      headers.set(UTILITY_SECRET_HEADER, internalSecret())
+      headers.set(UTILITY_TOKEN_HEADER, runToken)
+      return fetch(input, { ...init, headers, redirect: 'error' })
     },
   }
 }
@@ -405,6 +448,7 @@ async function fetchUtilitySpecUncached(runToken: string): Promise<UtilitySpec |
       // A call on the person's plan: without this the resolvers would run
       // the plan's model on the Gateway, on Native Intelligence's key (planSpecError).
       ...(body.chatgptPlan !== undefined ? { chatgptPlan: body.chatgptPlan } : {}),
+      ...(body.localModel !== undefined ? { localModel: body.localModel } : {}),
       ...(body.agent !== undefined ? { agent: body.agent } : {}),
     }
   } catch (err) {

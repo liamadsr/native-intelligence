@@ -12,8 +12,11 @@
 //! **The model choice** is per Mac: the Native Intelligence model relay (the default, as
 //! before L4), or a model on an OpenAI-compatible server the person runs on
 //! this Mac, Ollama or LM Studio, each on its fixed loopback port
-//! ([`LocalServer::base_url`]). Like the off switch it is native only: it
-//! changes in the tray (Local Agents → Model), and no command changes it. The
+//! ([`LocalServer::base_url`]), or one the person added by address
+//! ([`super::servers`], models-and-jobs phase 2). Like the off switch it is
+//! native only: it changes in the tray (Local Agents → Model), or after the
+//! person's yes in a native confirm that Settings can ask for
+//! (`local_models_request_change`), and no command changes it by itself. The
 //! webview runs code our server sends, and a page that could switch it back
 //! to the relay would send the folders off the Mac against the person's
 //! choice. `local_agent_status` says only whether it is a local model the
@@ -210,6 +213,11 @@ pub struct Worker {
     pub models: Vec<WorkerModel>,
     /// The efforts its default model takes (the registry's `efforts`).
     pub efforts: Vec<String>,
+    /// It may run the server's background jobs, unattended and restricted
+    /// (the registry's `backgroundJobs`, models-and-jobs phase 5). Absent:
+    /// false. Codex's is false: it can't yet be started with its own
+    /// file-editing tool turned off.
+    pub background_jobs: bool,
 }
 
 /// A model a job may be started on, as the CLI takes its id (721).
@@ -319,6 +327,15 @@ fn allow_label(label: &str) -> String {
     format!("Allow {label} (your own {label} account, with network access)")
 }
 
+/// The Coding Agents menu's background-jobs item, after its own prefix:
+/// `background:<id>` (an id is never a worker id: it holds a `:`).
+pub const BACKGROUND_MENU: &str = "background:";
+
+/// Its label: what a yes means, plainly.
+fn background_label(label: &str) -> String {
+    format!("Let {label} Run Background Jobs (Native Intelligence's tools only)")
+}
+
 /// A registry key, as the adapter's registry has it: a lowercase letter,
 /// then up to 31 lowercase letters, digits or `-`.
 pub fn is_worker_id(id: &str) -> bool {
@@ -393,12 +410,18 @@ impl Registry {
             // 721: a registry before it lists none (its default model and effort only).
             let models = parse_worker_models(entry.get("models"), &bad)?;
             let efforts = parse_worker_efforts(entry.get("efforts"), &bad)?;
+            // Phase 5: absent is false; anything but a boolean is a broken file.
+            let background_jobs = match entry.get("backgroundJobs") {
+                None => false,
+                Some(v) => v.as_bool().ok_or_else(|| bad("has a backgroundJobs that isn't true or false"))?,
+            };
             workers.push(Worker {
                 id: id.clone(),
                 label: label.to_string(),
                 cli: cli.to_string(),
                 models,
                 efforts,
+                background_jobs,
             });
         }
         workers.sort_by(|a, b| a.id.cmp(&b.id));
@@ -619,6 +642,11 @@ pub enum ModelChoice {
     Relay,
     /// A model on a server on this Mac, by its id in the server's list.
     Local { server: LocalServer, model: String },
+    /// A model on a server the person added by address, with their yes on
+    /// this computer ([`super::servers`], models-and-jobs phase 2): `url` is
+    /// one of model.json's `servers`. A build before it can't read this
+    /// choice and refuses launches until the person picks again.
+    Added { url: String, model: String },
 }
 
 impl ModelChoice {
@@ -632,8 +660,16 @@ impl ModelChoice {
     pub fn from_stored(stored: Option<&Value>) -> Result<ModelChoice, String> {
         let Some(v) = stored else { return Ok(ModelChoice::Relay) };
         let choice: ModelChoice = serde_json::from_value(v.clone()).map_err(|_| UNREADABLE.to_string())?;
-        if let ModelChoice::Local { model, .. } = &choice {
-            check_model_id(model).map_err(|_| UNREADABLE.to_string())?;
+        match &choice {
+            ModelChoice::Local { model, .. } => check_model_id(model).map_err(|_| UNREADABLE.to_string())?,
+            ModelChoice::Added { url, model } => {
+                check_model_id(model).map_err(|_| UNREADABLE.to_string())?;
+                let ok = super::servers::check_url(url).is_ok_and(|u| &u.url == url);
+                if !ok {
+                    return Err(UNREADABLE.into());
+                }
+            }
+            ModelChoice::Relay => {}
         }
         Ok(choice)
     }
@@ -650,6 +686,7 @@ impl ModelChoice {
         match self {
             ModelChoice::Relay => "Native Intelligence".into(),
             ModelChoice::Local { server, model } => format!("{model} ({})", server.name()),
+            ModelChoice::Added { url, model } => format!("{model} ({url}, added by you)"),
         }
     }
 
@@ -660,6 +697,8 @@ impl ModelChoice {
         match self {
             ModelChoice::Relay => "relay".into(),
             ModelChoice::Local { server, model } => format!("{}:{model}", server.as_str()),
+            // Not a tray choice (it is picked in Settings, with a yes here): an id no click maps back.
+            ModelChoice::Added { .. } => "added".into(),
         }
     }
 
@@ -915,6 +954,9 @@ pub struct Refused {
 pub const NOT_SIGNED: &str = "Not Its Signed App";
 pub const NOT_YOURS: &str = "Another User Holds Its Port";
 pub const UNCHECKED: &str = "Couldn't Be Checked";
+/// Outside macOS ([`check_listener_on`]'s stub): add it by address instead.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+pub const ADD_IN_SETTINGS: &str = "Add It in Settings";
 
 /// The app log says when a server's port is refused, once per reason.
 fn note_listener(server: LocalServer, refused: Option<&str>) {
@@ -976,6 +1018,19 @@ async fn run_tool(program: &str, args: &[&str]) -> Result<(bool, String), String
 /// answered there, so none listed means another user's or the system's
 /// process holds the port: refused, as is any listener that doesn't meet it.
 pub async fn check_listener_on(port: u16, requirement: &str) -> Result<(), Refused> {
+    // STUB for Windows (and any system but macOS), models-and-jobs phase 2:
+    // no Authenticode check of the listener yet. What answers on a fixed
+    // port is never used on its own there; the person adds it by address in
+    // Settings (with a yes on this computer), and it counts as "Added by you".
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = requirement;
+        return Err(Refused {
+            note: ADD_IN_SETTINGS,
+            why: format!("the process on port {port} can't be checked on this system; add it in Settings › Models"),
+        });
+    }
+    #[allow(unreachable_code)]
     let refused = |note, why: String| Refused { note, why };
     let on = format!("-iTCP:{port}");
     // lsof exits 1 when it lists nothing.
@@ -1012,6 +1067,32 @@ pub type Detector = Arc<dyn Fn() -> Pin<Box<dyn Future<Output = Vec<Detected>> +
 
 fn real_detector() -> Detector {
     Arc::new(|| Box::pin(detect_all()))
+}
+
+/// A start on an added server's `model` may go ahead: the server is still
+/// one the person added, its name still resolves to private addresses only,
+/// and it lists the model right now. The launch gets the address checked
+/// here. The `Err` is for the app log.
+pub(crate) async fn added_serves(url: &str, model: &str) -> Result<(String, super::servers::Flavor), String> {
+    let resolved = resolve_added(url).await?;
+    added_serves_at(&resolved, model).await
+}
+
+/// An added server's address, checked for its shape and resolved (private
+/// addresses only), pinned to the address checked.
+pub(crate) async fn resolve_added(url: &str) -> Result<super::servers::ResolvedServer, String> {
+    let checked = super::servers::check_url(url)?;
+    super::servers::resolve_private(&checked).await
+}
+
+/// [`added_serves`] on an address resolved already (no second lookup, so it
+/// can't answer differently from the one checked).
+pub(crate) async fn added_serves_at(resolved: &super::servers::ResolvedServer, model: &str) -> Result<(String, super::servers::Flavor), String> {
+    let found = super::servers::probe(resolved).await?;
+    if !found.models.iter().any(|m| m == model) {
+        return Err(format!("{} no longer lists {model}", resolved.url.url));
+    }
+    Ok((resolved.base(), found.kind))
 }
 
 /// A start on `model` may go ahead: its server lists it right now. The
@@ -1125,6 +1206,10 @@ pub struct WorkerRun {
     /// and `LOCAL_AGENT_WORKER_EFFORT`; none, no variable (the CLI's defaults).
     pub model: Option<String>,
     pub effort: Option<String>,
+    /// A background job (phase 5): `LOCAL_AGENT_RESTRICTED=1`, the adapter's
+    /// restricted mode (Native Intelligence's tools only; no shell, files,
+    /// web, sub-agents, other MCP servers or skills of its own).
+    pub restricted: bool,
 }
 
 /// What a launch runs on beyond eve's defaults: the Mac's model choice and
@@ -1133,6 +1218,10 @@ pub struct WorkerRun {
 pub struct RunSpec {
     pub model: ModelChoice,
     pub worker: Option<WorkerRun>,
+    /// For [`ModelChoice::Added`]: the server as checked for this launch,
+    /// its base URL on the address it resolved to (never the name) and its
+    /// kind. None otherwise.
+    pub local: Option<(String, super::servers::Flavor)>,
 }
 
 /// The relay's variables in [`super::config::launcher_env`].
@@ -1174,6 +1263,9 @@ impl RunSpec {
                 if let Some(effort) = &w.effort {
                     add.push(("LOCAL_AGENT_WORKER_EFFORT", effort));
                 }
+                if w.restricted {
+                    add.push(("LOCAL_AGENT_RESTRICTED", "1"));
+                }
             }
             (None, ModelChoice::Local { server, model }) => {
                 env.retain(|(k, _)| ![RELAY_URL, DEV_KEY].contains(&k.as_str()));
@@ -1186,6 +1278,20 @@ impl RunSpec {
                 add.push(("LOCAL_AGENT_LOCAL_MODEL_ID", model));
                 add.push(("LOCAL_AGENT_LOCAL_MODEL_SERVER", server.as_str()));
             }
+            (None, ModelChoice::Added { model, .. }) => {
+                env.retain(|(k, _)| ![RELAY_URL, DEV_KEY].contains(&k.as_str()));
+                let origin = launch
+                    .model_base_url
+                    .strip_suffix(MODEL_RELAY_PATH)
+                    .unwrap_or(&launch.model_base_url);
+                add.push(("LOCAL_AGENT_API_ORIGIN", origin));
+                // Unchecked for this launch: no base URL, and the launcher refuses to start.
+                if let Some((base, kind)) = &self.local {
+                    add.push(("LOCAL_AGENT_LOCAL_MODEL_BASE_URL", base));
+                    add.push(("LOCAL_AGENT_LOCAL_MODEL_SERVER", kind.as_str()));
+                }
+                add.push(("LOCAL_AGENT_LOCAL_MODEL_ID", model));
+            }
             (None, ModelChoice::Relay) => {}
         }
         env.extend(add.into_iter().map(|(k, v)| (k.to_string(), v.to_string())));
@@ -1195,7 +1301,7 @@ impl RunSpec {
     pub fn describe(&self, has_token: bool) -> String {
         match (&self.worker, &self.model) {
             (Some(w), _) => format!("{} at {}", w.worker.label, w.bin),
-            (None, ModelChoice::Local { .. }) => format!("local model {}", self.model.label()),
+            (None, ModelChoice::Local { .. } | ModelChoice::Added { .. }) => format!("local model {}", self.model.label()),
             (None, ModelChoice::Relay) if has_token => "model relay".into(),
             (None, ModelChoice::Relay) => "dev model key".into(),
         }
@@ -1217,6 +1323,18 @@ struct Stored {
     /// nothing.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     worker_folders: Vec<Value>,
+    /// The model servers the person added by address, with their yes here
+    /// ([`super::servers::AddedServer`], models-and-jobs phase 2). Raw JSON,
+    /// as `workerFolders`: an entry of another shape is kept and is none.
+    /// A file without it (every one before phase 2) reads as none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    servers: Vec<Value>,
+    /// The coding agents the person said yes to for background jobs on this
+    /// computer (models-and-jobs phase 5), by registry id: written by Rust
+    /// only, after their yes in a native confirm ([`super::prompts::background_prompt`]).
+    /// Switching the agent off in the menu bar clears its entry.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    background_agents: Vec<String>,
 }
 
 /// A well-formed remembered yes: (worker id, folder realpath). Anything else
@@ -1258,6 +1376,8 @@ impl Stored {
             model: Some(Value::String("unreadable".into())),
             allowed_workers: Vec::new(),
             worker_folders: Vec::new(),
+            servers: Vec::new(),
+            background_agents: Vec::new(),
         }
     }
 
@@ -1283,6 +1403,17 @@ impl Stored {
 
     fn allowed(&self, id: &str) -> bool {
         self.allowed_workers.iter().any(|w| w == id)
+    }
+
+    /// The person said yes to `id` for background jobs here, and it is
+    /// still switched on.
+    fn background(&self, id: &str) -> bool {
+        self.allowed(id) && self.background_agents.iter().any(|w| w == id)
+    }
+
+    /// The added servers model.json holds in their own shape.
+    pub(super) fn added(&self) -> Vec<super::servers::AddedServer> {
+        self.servers.iter().filter_map(super::servers::AddedServer::from_stored).collect()
     }
 
     /// The person said yes to `worker` in `folder` (a realpath), exactly.
@@ -1314,6 +1445,10 @@ pub struct WorkerItem {
     pub id: String,
     pub label: Option<String>,
     pub allowed: bool,
+    /// Its background-jobs line (phase 5): `Some(on)` when the tray shows
+    /// one (it is allowed and its registry entry runs background jobs, or
+    /// the yes is on: the way to take it back); `None`, no line.
+    pub background: Option<bool>,
 }
 
 /// A coding agent a start may name right now (`local_agent_status`'s
@@ -1344,6 +1479,10 @@ pub(super) struct L4 {
     /// Runs the command handler checked, for the launch to re-check.
     checked: HashMap<String, RunSpec>,
     detect: Detector,
+    /// The background-jobs confirm is up (one at a time).
+    asking_background: bool,
+    /// The local-model confirm is up (one at a time).
+    asking_local_model: bool,
 }
 
 impl Default for L4 {
@@ -1355,6 +1494,8 @@ impl Default for L4 {
             view: L4View::default(),
             checked: HashMap::new(),
             detect: real_detector(),
+            asking_background: false,
+            asking_local_model: false,
         }
     }
 }
@@ -1393,18 +1534,24 @@ impl L4 {
         let mut workers: Vec<WorkerItem> = registry
             .iter()
             .filter(|w| self.stored.allowed(&w.id) || (self.found.caps.workers && self.found.clis.contains(&w.id)))
-            .map(|w| WorkerItem {
-                id: w.id.clone(),
-                label: Some(w.label.clone()),
-                allowed: self.stored.allowed(&w.id),
+            .map(|w| {
+                let on = self.stored.background(&w.id);
+                WorkerItem {
+                    id: w.id.clone(),
+                    label: Some(w.label.clone()),
+                    allowed: self.stored.allowed(&w.id),
+                    background: (on || (self.stored.allowed(&w.id) && w.background_jobs)).then_some(on),
+                }
             })
             .collect();
         for id in &self.stored.allowed_workers {
             if is_worker_id(id) && !workers.iter().any(|w| &w.id == id) {
+                let on = self.stored.background(id);
                 workers.push(WorkerItem {
                     id: id.clone(),
                     label: None,
                     allowed: true,
+                    background: on.then_some(true),
                 });
             }
         }
@@ -1440,6 +1587,106 @@ impl L4 {
             })
             .collect()
     }
+
+    /// `local_agent_status`'s `backgroundAgents` (phase 5): the agents the
+    /// person said yes to for background jobs here, that its registry marks
+    /// `backgroundJobs` and that a start may name now ([`L4::offered`]).
+    fn background_agents(&self) -> Vec<String> {
+        self.offered()
+            .into_iter()
+            .filter(|o| self.background_capable(&o.id) && self.stored.background(&o.id))
+            .map(|o| o.id)
+            .collect()
+    }
+
+    /// The bundle's registry marks `id` as one that runs background jobs.
+    fn background_capable(&self, id: &str) -> bool {
+        self.found.registry.as_ref().and_then(|r| r.get(id)).is_some_and(|w| w.background_jobs)
+    }
+
+    /// `id` may be given the background yes now: its registry entry runs
+    /// background jobs and a start may name it ([`L4::offered`]). Its label.
+    fn background_eligible(&self, id: &str) -> Result<String, String> {
+        let entry = self.found.registry.as_ref().and_then(|r| r.get(id));
+        let Some(worker) = entry.filter(|w| w.background_jobs) else {
+            return Err(cant_run_background(id, entry.map(|w| w.label.as_str())));
+        };
+        if !self.offered().iter().any(|o| o.id == id) {
+            return Err(format!(
+                "{} isn't available on this computer right now: allow it in {WORKERS_WHERE}, with its CLI installed \
+                 and Native Intelligence's model chosen",
+                worker.label
+            ));
+        }
+        Ok(worker.label.clone())
+    }
+}
+
+/// Phase 5: a background start refused for want of the person's background
+/// yes (or its worker): the page shows it as such and never asks at run time.
+pub const BACKGROUND_NOT_ALLOWED: &str = "BACKGROUND_NOT_ALLOWED:";
+/// `local_agent_start`'s `grantId` for a background job: never a grant.
+pub const BACKGROUND_GRANT: &str = "background";
+/// The one sentence for Codex wherever background jobs are offered.
+pub const CODEX_NO_BACKGROUND: &str =
+    "Codex can\u{2019}t yet be started with its own file-editing tool turned off, so it can\u{2019}t run background jobs.";
+
+/// A worker whose registry entry doesn't run background jobs (or isn't there).
+fn cant_run_background(id: &str, label: Option<&str>) -> String {
+    if id == "codex" {
+        return CODEX_NO_BACKGROUND.into();
+    }
+    format!("{} can't run background jobs", label.unwrap_or(id))
+}
+
+/// A refusal of a background start, with its prefix.
+fn not_allowed(why: &str) -> String {
+    format!("{BACKGROUND_NOT_ALLOWED} {why}")
+}
+
+/// At most this many models per server in `local_models_list`.
+const LIST_MODELS: usize = 50;
+
+/// `local_models_list`'s answer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LocalModelsList {
+    /// The agent bundle runs a model on this computer.
+    pub can_run_local: bool,
+    pub servers: Vec<LocalModelServer>,
+    /// `{}`: Native Intelligence's models; `server` (`ollama`, `lmstudio`, or
+    /// an added server's URL) and `model`: that model. Null: model.json holds
+    /// a choice this build can't read.
+    pub chosen: Option<LocalChosen>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LocalModelServer {
+    /// `ollama`, `lmstudio`, or an added server's URL.
+    pub id: String,
+    pub name: String,
+    pub url: String,
+    pub kind: String,
+    pub running: bool,
+    pub models: Vec<String>,
+    pub added_by_you: bool,
+    /// On this computer: a fixed-port server, or an added one whose every
+    /// address is loopback. Only such a server answers a background job's
+    /// model calls (`local_models_call`); one elsewhere on the network is for
+    /// the agent on this computer only. False when its name didn't resolve.
+    pub on_this_computer: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub refused: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LocalChosen {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub server: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
 }
 
 /// What the tray draws for L4: the Model and Coding Agents submenus.
@@ -1504,7 +1751,9 @@ impl L4View {
         match &self.choice {
             None => "Model: Pick Again".into(),
             Some(ModelChoice::Relay) => "Model: Native Intelligence".into(),
-            Some(ModelChoice::Local { model, .. }) => format!("Model: {}", short(model, TITLE_MODEL_MAX)),
+            Some(ModelChoice::Local { model, .. } | ModelChoice::Added { model, .. }) => {
+                format!("Model: {}", short(model, TITLE_MODEL_MAX))
+            }
         }
     }
 
@@ -1563,6 +1812,15 @@ impl L4View {
                 });
             }
         }
+        // A model on a server the person added in Settings: shown, chosen there (its yes was given here).
+        if let Some(c @ ModelChoice::Added { url, model }) = &self.choice {
+            local.push(MenuLine::Note(format!("{} (Added by You)", short(url, 60))));
+            local.push(MenuLine::Choice {
+                id: c.menu_id(),
+                label: short(model, 60),
+                checked: true,
+            });
+        }
         if !local.is_empty() {
             lines.push(MenuLine::Separator);
             lines.extend(local);
@@ -1576,23 +1834,38 @@ impl L4View {
         !self.workers.is_empty()
     }
 
+    /// Each agent's yes, and under it (phase 5) its background-jobs yes,
+    /// id [`BACKGROUND_MENU`]`<id>`.
     pub fn workers_menu(&self) -> Vec<MenuLine> {
-        self.workers
-            .iter()
-            .map(|w| MenuLine::Choice {
+        let mut lines = Vec::new();
+        for w in &self.workers {
+            lines.push(MenuLine::Choice {
                 id: w.id.clone(),
                 label: match &w.label {
                     Some(label) => allow_label(label),
                     None => format!("Allow {} (not in this build)", w.id),
                 },
                 checked: w.allowed,
-            })
-            .collect()
+            });
+            if let Some(on) = w.background {
+                lines.push(MenuLine::Choice {
+                    id: format!("{BACKGROUND_MENU}{}", w.id),
+                    label: background_label(w.label.as_deref().unwrap_or(&w.id)),
+                    checked: on,
+                });
+            }
+        }
+        lines
     }
 
     /// Whether the tray shows `id` as allowed.
     pub fn worker_allowed(&self, id: &str) -> bool {
         self.workers.iter().any(|w| w.id == id && w.allowed)
+    }
+
+    /// Whether the tray shows `id`'s background jobs as on.
+    pub fn background_on(&self, id: &str) -> bool {
+        self.workers.iter().any(|w| w.id == id && w.background == Some(true))
     }
 }
 
@@ -1611,6 +1884,10 @@ pub(super) struct Precheck {
     session: Option<String>,
     /// The ids the person allowed.
     allowed: Vec<String>,
+    /// The ids the person said yes to for background jobs (phase 5).
+    background_agents: Vec<String>,
+    /// The job Rust has a record of is a background job.
+    recorded_background: bool,
     detect: Detector,
 }
 
@@ -1659,6 +1936,62 @@ pub(super) enum Cmd {
         job_id: String,
         run: RunSpec,
     },
+    /// `local_models_list`: what Rust holds, before the added servers are asked.
+    Local {
+        reply: oneshot::Sender<LocalHeld>,
+    },
+    /// `local_models_request_change`: put its native confirm up (one at a time).
+    AskLocalModel {
+        prompt: super::prompts::NativePrompt,
+        reply: Reply<(oneshot::Receiver<bool>, Duration)>,
+    },
+    /// Its confirm is down (answered, timed out, or the request dropped).
+    LocalModelAsked,
+    /// `local_models_request_change`, after the person's yes on this computer.
+    Change {
+        change: Change,
+        reply: Reply<()>,
+    },
+    /// `local_agent_status`'s `backgroundAgents` (phase 5).
+    BackgroundAgents {
+        reply: oneshot::Sender<Vec<String>>,
+    },
+    /// `local_agent_background_request { allow: true }`: put the native
+    /// confirm up (`None`: the yes is there already).
+    AskBackground {
+        worker: String,
+        reply: Reply<Option<(oneshot::Receiver<bool>, Duration)>>,
+    },
+    /// The person's answer to it: true, a yes (kept, if still eligible).
+    BackgroundAnswer {
+        worker: String,
+        yes: bool,
+        reply: Reply<bool>,
+    },
+    /// Take the background yes back (Settings, or the tray).
+    BackgroundOff {
+        worker: String,
+        reply: Reply<()>,
+    },
+}
+
+/// What [`Cmd::Local`] answers.
+pub(super) struct LocalHeld {
+    choice: Result<ModelChoice, String>,
+    servers: Option<Vec<Detected>>,
+    added: Vec<super::servers::AddedServer>,
+    local_model: bool,
+}
+
+/// A change the person said yes to, natively.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Change {
+    /// Keep this server (added by address), and maybe use one of its models.
+    Add { server: super::servers::AddedServer, model: Option<String> },
+    /// A model on a fixed-port server Rust found ([`ModelChoice::Local`]).
+    Local { server: LocalServer, model: String },
+    /// Back to Native Intelligence's models.
+    Relay,
 }
 
 impl Actor {
@@ -1699,7 +2032,14 @@ impl Actor {
                 self.l4.refresh_view();
             }
             Cmd::Watching { reply } => {
-                let _ = reply.send(self.enabled && !self.closing && !self.state.off && !self.state.grants.is_empty());
+                // A background yes (phase 5) needs the coding agents watched
+                // too, with no folder shared.
+                let _ = reply.send(
+                    self.enabled
+                        && !self.closing
+                        && !self.state.off
+                        && (!self.state.grants.is_empty() || self.has_background_yes()),
+                );
             }
             Cmd::Precheck { job_id, reply } => {
                 let job = job_id.as_deref().and_then(|id| self.state.job(id));
@@ -1718,11 +2058,188 @@ impl Actor {
                     recorded_choice: (job.and_then(|j| j.worker_model.clone()), job.and_then(|j| j.worker_effort.clone())),
                     session: job.and_then(|j| j.session_id.clone()),
                     allowed: self.l4.stored.allowed_workers.clone(),
+                    background_agents: self.l4.stored.background_agents.clone(),
+                    recorded_background: job.is_some_and(|j| j.background),
                     detect: self.l4.detect.clone(),
                 });
             }
             Cmd::Checked { job_id, run } => {
                 self.l4.checked.insert(job_id, run);
+            }
+            Cmd::Local { reply } => {
+                let _ = reply.send(LocalHeld {
+                    choice: self.l4.choice(),
+                    servers: self.l4.looked.then(|| self.l4.found.servers.clone()).flatten(),
+                    added: self.l4.stored.added(),
+                    local_model: self.l4.found.caps.local_model,
+                });
+            }
+            Cmd::Change { change, reply } => {
+                let _ = reply.send(self.change_model(change));
+            }
+            Cmd::AskLocalModel { prompt, reply } => {
+                let _ = reply.send(self.ask_local_model(prompt));
+            }
+            Cmd::LocalModelAsked => {
+                self.l4.asking_local_model = false;
+            }
+            Cmd::BackgroundAgents { reply } => {
+                let _ = reply.send(self.l4.background_agents());
+            }
+            Cmd::AskBackground { worker, reply } => {
+                let _ = reply.send(self.ask_background(&worker));
+            }
+            Cmd::BackgroundAnswer { worker, yes, reply } => {
+                let _ = reply.send(self.background_answer(&worker, yes));
+            }
+            Cmd::BackgroundOff { worker, reply } => {
+                let _ = reply.send(self.background_off(&worker));
+            }
+        }
+    }
+
+    /// Put up the background-jobs confirm for `worker` ([`super::prompts::background_prompt`]),
+    /// through the same seam as a worker's launch confirm ([`super::Host::ask`]):
+    /// only for an agent its registry marks `backgroundJobs` and a start may
+    /// name now; never twice at once; nothing when the yes is there already.
+    fn ask_background(&mut self, worker: &str) -> Result<Option<(oneshot::Receiver<bool>, Duration)>, String> {
+        if !self.enabled {
+            return Err("unavailable in this build".into());
+        }
+        check_worker_id(worker)?;
+        let label = self.l4.background_eligible(worker)?;
+        if self.l4.stored.background(worker) {
+            return Ok(None);
+        }
+        if self.l4.asking_background {
+            return Err("another question about background jobs is waiting for your answer on this computer".into());
+        }
+        let wait = self.timing.worker_confirm;
+        let prompt = super::prompts::background_prompt(&label, wait);
+        crate::log_to_file(&format!("[local-agent] asking: {}", prompt.title));
+        let (tx, rx) = oneshot::channel();
+        self.l4.asking_background = true;
+        self.host.ask(&prompt, wait, tx);
+        Ok(Some((rx, wait)))
+    }
+
+    /// Put up `local_models_request_change`'s confirm, through the same seam
+    /// as every confirm here ([`super::Host::ask`]: "Not now" is the default
+    /// button, and no answer is a no). Never two at once; never in a build
+    /// whose local agent is off (on Windows nothing could be changed).
+    fn ask_local_model(&mut self, prompt: super::prompts::NativePrompt) -> Result<(oneshot::Receiver<bool>, Duration), String> {
+        if !self.enabled {
+            return Err("unavailable in this build".into());
+        }
+        if self.l4.asking_local_model {
+            return Err(ANOTHER_LOCAL_MODEL_ASK.into());
+        }
+        let wait = self.timing.worker_confirm;
+        crate::log_to_file(&format!("[local-agent] asking: {}", prompt.title));
+        let (tx, rx) = oneshot::channel();
+        self.l4.asking_local_model = true;
+        self.host.ask(&prompt, wait, tx);
+        Ok((rx, wait))
+    }
+
+    /// The answer to [`Actor::ask_background`]'s confirm. A yes is kept only
+    /// while `worker` is still eligible (it may have been switched off meanwhile).
+    fn background_answer(&mut self, worker: &str, yes: bool) -> Result<bool, String> {
+        self.l4.asking_background = false;
+        if !yes {
+            crate::log_to_file(&format!("[local-agent] background jobs on {worker}: the person didn't say yes"));
+            return Ok(false);
+        }
+        self.l4.background_eligible(worker)?;
+        if self.l4.stored.background(worker) {
+            return Ok(true);
+        }
+        let mut stored = self.l4.stored.clone();
+        stored.background_agents.retain(|w| w != worker);
+        stored.background_agents.push(worker.to_string());
+        self.save_l4(stored)?;
+        crate::log_to_file(&format!("[local-agent] background jobs may run on {worker} on this computer"));
+        Ok(true)
+    }
+
+    /// Take the background yes for `worker` back: no confirm, any id of the
+    /// right shape (taking a yes back is never refused). Its background jobs
+    /// stop (or park).
+    fn background_off(&mut self, worker: &str) -> Result<(), String> {
+        if !self.enabled {
+            return Err("unavailable in this build".into());
+        }
+        check_worker_id(worker)?;
+        let mut stored = self.l4.stored.clone();
+        stored.background_agents.retain(|w| w != worker);
+        if stored != self.l4.stored {
+            if let Err(e) = self.save_l4(stored.clone()) {
+                // Off holds for this run even when it can't be saved.
+                crate::log_to_file(&format!(
+                    "[local-agent] background jobs on {worker} are off for now, but that couldn't be saved ({e})"
+                ));
+                self.l4.stored = stored;
+                self.l4.refresh_view();
+            }
+            crate::log_to_file(&format!("[local-agent] background jobs no longer run on {worker} on this computer"));
+        }
+        self.stop_jobs_where(&format!("background jobs on {worker} were switched off"), |j| {
+            j.background && j.worker.as_deref() == Some(worker)
+        });
+        Ok(())
+    }
+
+    /// A background job's worker may run now (phase 5): its yes holds.
+    pub(super) fn background_allowed(&self, worker: &str) -> bool {
+        self.l4.stored.background(worker)
+    }
+
+    /// Any coding agent holds a background yes (phase 5).
+    pub(super) fn has_background_yes(&self) -> bool {
+        self.l4.stored.background_agents.iter().any(|id| self.l4.stored.background(id))
+    }
+
+    /// A change from Settings, after the person's yes in the native confirm
+    /// (`local_models_request_change`). An added server is kept (at most
+    /// [`super::servers::MAX_ADDED`]); a model is chosen as the tray chooses
+    /// one ([`Actor::set_model`]'s rules: a bundle that runs local models,
+    /// and a switch off the relay stops the jobs still on it).
+    fn change_model(&mut self, change: Change) -> Result<(), String> {
+        if !self.enabled {
+            return Err("unavailable in this build".into());
+        }
+        match change {
+            Change::Relay => self.set_model(ModelChoice::Relay),
+            Change::Local { server, model } => self.set_model(ModelChoice::Local { server, model }),
+            Change::Add { server, model } => {
+                if model.is_some() && !self.l4.found.caps.local_model {
+                    return Err(NO_LOCAL_SUPPORT.into());
+                }
+                let mut stored = self.l4.stored.clone();
+                if !stored.added().iter().any(|s| s.url == server.url) {
+                    if stored.added().len() >= super::servers::MAX_ADDED {
+                        return Err(format!("at most {} servers can be added", super::servers::MAX_ADDED));
+                    }
+                    stored.servers.push(serde_json::to_value(&server).map_err(|e| e.to_string())?);
+                }
+                let Some(model) = model else {
+                    self.save_l4(stored)?;
+                    crate::log_to_file(&format!("[local-agent] model server added by the person: {}", server.url));
+                    return Ok(());
+                };
+                check_model_id(&model)?;
+                let choice = ModelChoice::Added { url: server.url.clone(), model };
+                let was = self.l4.choice();
+                stored.model = choice.to_stored();
+                self.save_l4(stored)?;
+                crate::log_to_file(&format!(
+                    "[local-agent] this computer's local agents now use {}, from their next launch",
+                    choice.label()
+                ));
+                if was.map_or(true, |w| w.is_relay()) {
+                    self.stop_jobs_where("this computer switched to a local model", |_| true);
+                }
+                Ok(())
             }
         }
     }
@@ -1823,6 +2340,10 @@ impl Actor {
         if !self.enabled {
             return Err("unavailable in this build".into());
         }
+        if let ModelChoice::Added { .. } = &choice {
+            // Only with a server and the person's yes: [`Actor::change_model`].
+            return Err("a server added by address is chosen in Settings, with a yes on this computer".into());
+        }
         if let ModelChoice::Local { server, model } = &choice {
             check_model_id(model)?;
             if !self.l4.found.caps.local_model {
@@ -1881,6 +2402,8 @@ impl Actor {
             stored
                 .worker_folders
                 .retain(|e| e.get("worker").and_then(Value::as_str) != Some(id));
+            // And its background yes (phase 5): switching it on again asks afresh.
+            stored.background_agents.retain(|w| w != id);
         }
         if stored == self.l4.stored {
             return Ok(());
@@ -1963,6 +2486,16 @@ impl Actor {
                 return Err(CHANGED.into());
             }
         }
+        // A background job runs restricted, and only on its yes (phase 5).
+        let background = job.is_some_and(|j| j.background);
+        if background != run.worker.as_ref().is_some_and(|w| w.restricted) {
+            return Err(CHANGED.into());
+        }
+        if let Some(w) = run.worker.as_ref().filter(|w| w.restricted) {
+            if !self.l4.stored.background(&w.worker.id) {
+                return Err(not_allowed(&format!("background jobs on {} were switched off", w.worker.label)));
+            }
+        }
         Ok(run)
     }
 }
@@ -1981,6 +2514,14 @@ impl LocalAgentService {
             return false;
         };
         !choice.is_relay() && agent_dir.is_some_and(|d| bundle_caps(d).local_model)
+    }
+
+    /// `local_models_call` (models-and-jobs phase 4): answer a server job's
+    /// model call with the model picked here, and nowhere else
+    /// ([`super::model_calls`]).
+    pub(crate) async fn call_local_model(&self, request: &serde_json::Value) -> Result<serde_json::Value, String> {
+        let choice = self.ask(|reply| super::Cmd::Workers(Cmd::Choice { reply })).await?;
+        super::model_calls::call(choice, request).await
     }
 
     /// The tray's Model menu (native only: no command calls it).
@@ -2002,10 +2543,227 @@ impl LocalAgentService {
     }
 
     /// `local_agent_status`'s `workers`: what a start may name right now.
+    /// `local_models_list`: the servers this computer's agents may use and
+    /// their models, and which one is chosen. Read-only; names only (the
+    /// server keeps a model's name as a label). The added servers are asked
+    /// now, each on its checked address; the fixed-port ones are as the
+    /// watcher last found them.
+    pub(crate) async fn local_models_list(&self) -> Result<LocalModelsList, String> {
+        let held = self.ask(|reply| super::Cmd::Workers(Cmd::Local { reply })).await?;
+        let mut servers: Vec<LocalModelServer> = held
+            .servers
+            .iter()
+            .flatten()
+            .map(|d| LocalModelServer {
+                id: d.server.as_str().into(),
+                name: d.server.name().into(),
+                url: d.server.base_url().trim_end_matches("/v1").into(),
+                kind: d.server.as_str().into(),
+                running: d.running,
+                models: d.models.iter().take(LIST_MODELS).cloned().collect(),
+                added_by_you: false,
+                on_this_computer: true,
+                refused: d.refused.map(str::to_string),
+            })
+            .collect();
+        // Each added server asked at once, each on its own checked address.
+        let mut asks = tokio::task::JoinSet::new();
+        for (i, a) in held.added.iter().cloned().enumerate() {
+            asks.spawn(async move {
+                let mut here = false;
+                let found = async {
+                    let resolved = resolve_added(&a.url).await?;
+                    here = resolved.on_this_computer;
+                    super::servers::probe(&resolved).await
+                }
+                .await;
+                let line = LocalModelServer {
+                    id: a.url.clone(),
+                    name: a.kind.name().into(),
+                    url: a.url.clone(),
+                    kind: a.kind.as_str().into(),
+                    running: found.is_ok(),
+                    models: found
+                        .as_ref()
+                        .map(|f| f.models.iter().take(LIST_MODELS).cloned().collect())
+                        .unwrap_or_default(),
+                    added_by_you: true,
+                    on_this_computer: here,
+                    refused: found.err(),
+                };
+                (i, line)
+            });
+        }
+        let mut added: Vec<(usize, LocalModelServer)> = Vec::new();
+        while let Some(done) = asks.join_next().await {
+            if let Ok(line) = done {
+                added.push(line);
+            }
+        }
+        added.sort_by_key(|(i, _)| *i);
+        servers.extend(added.into_iter().map(|(_, l)| l));
+        let chosen = match held.choice {
+            Ok(ModelChoice::Relay) => Some(LocalChosen { server: None, model: None }),
+            Ok(ModelChoice::Local { server, model }) => Some(LocalChosen {
+                server: Some(server.as_str().into()),
+                model: Some(model),
+            }),
+            Ok(ModelChoice::Added { url, model }) => Some(LocalChosen {
+                server: Some(url),
+                model: Some(model),
+            }),
+            Err(_) => None,
+        };
+        Ok(LocalModelsList {
+            can_run_local: held.local_model,
+            servers,
+            chosen,
+        })
+    }
+
+    /// After the person's yes in the native confirm: keep the change.
+    pub(crate) async fn change_local_model(&self, change: Change) -> Result<(), String> {
+        self.ask(|reply| super::Cmd::Workers(Cmd::Change { change, reply })).await?
+    }
+
+    /// `local_models_request_change`: a change Settings › Models asked for.
+    /// The confirm comes FIRST: before it, nothing touches the network (an
+    /// address is checked for its shape only, a fixed-port server against
+    /// what the watcher last found), so a page can't use this to look around
+    /// the person's network. One confirm at a time; "Not now" is its default
+    /// button and no answer within its wait is a no. After a yes, an added
+    /// server is resolved (private addresses only) and asked what it lists;
+    /// anything wrong then is [`ADDED_NOT_USABLE`] and nothing is saved.
+    pub(crate) async fn local_model_request(&self, server: String, model: Option<String>) -> Result<String, String> {
+        use super::prompts::{NativePrompt, LOCAL_MODEL_ADD, LOCAL_MODEL_DENY, LOCAL_MODEL_USE};
+        use super::servers::{self, ConfirmFor};
+        let model = model.filter(|m| !m.is_empty());
+        if let Some(m) = &model {
+            check_model_id(m)?;
+        }
+        let (pending, title, body) = match server.as_str() {
+            "relay" => {
+                if model.is_some() {
+                    return Err("Native Intelligence's models take no model name".into());
+                }
+                (
+                    Pending::Relay,
+                    "Use Native Intelligence's models on this computer?".to_string(),
+                    format!(
+                        "Your agents on this computer will think with Native Intelligence's models again. {}",
+                        servers::ONLY_YOU
+                    ),
+                )
+            }
+            "ollama" | "lmstudio" => {
+                let fixed = if server == "ollama" { LocalServer::Ollama } else { LocalServer::LmStudio };
+                let model = model.ok_or("pick one of its models")?;
+                let held = self.ask(|reply| super::Cmd::Workers(Cmd::Local { reply })).await?;
+                let listed = held
+                    .servers
+                    .iter()
+                    .flatten()
+                    .any(|d| d.server == fixed && d.serves(&model));
+                if !listed {
+                    return Err(format!("{} on this computer doesn't list {model} right now", fixed.name()));
+                }
+                let kind = if fixed == LocalServer::Ollama { servers::Flavor::Ollama } else { servers::Flavor::Lmstudio };
+                let url = fixed.base_url().trim_end_matches("/v1").to_string();
+                let (title, body) = servers::confirm_text(ConfirmFor::Found { kind, url: &url }, Some(&model));
+                (Pending::Local { server: fixed, model }, title, body)
+            }
+            raw => {
+                let checked = servers::check_url(raw)?;
+                let (title, body) = servers::confirm_text(ConfirmFor::Added { url: &checked.url }, model.as_deref());
+                (Pending::Add { url: checked, model }, title, body)
+            }
+        };
+        let allow = match &pending {
+            Pending::Add { model: None, .. } => LOCAL_MODEL_ADD,
+            _ => LOCAL_MODEL_USE,
+        };
+        let prompt = NativePrompt {
+            title,
+            body,
+            allow: allow.into(),
+            deny: LOCAL_MODEL_DENY.into(),
+            warning: !matches!(pending, Pending::Relay),
+        };
+        let (answer, wait) = self
+            .ask(|reply| super::Cmd::Workers(Cmd::AskLocalModel { prompt, reply }))
+            .await??;
+        let up = LocalModelAsk(self.cmds.clone());
+        let yes = matches!(tokio::time::timeout(wait, answer).await, Ok(Ok(true)));
+        drop(up);
+        if !yes {
+            return Ok(DECLINED.into());
+        }
+        let change = match pending {
+            Pending::Relay => Change::Relay,
+            Pending::Local { server, model } => Change::Local { server, model },
+            Pending::Add { url, model } => {
+                let found = async {
+                    let resolved = servers::resolve_private(&url).await?;
+                    let found = servers::probe(&resolved).await?;
+                    if let Some(m) = &model {
+                        if !found.models.contains(m) {
+                            return Err(format!("{} doesn't list {m}", url.url));
+                        }
+                    }
+                    Ok::<_, String>(found)
+                }
+                .await;
+                let found = found.map_err(|why| {
+                    crate::log_to_file(&format!("[local-agent] an added model server wasn't kept: {why}"));
+                    ADDED_NOT_USABLE.to_string()
+                })?;
+                Change::Add {
+                    server: servers::AddedServer { url: url.url, kind: found.kind },
+                    model,
+                }
+            }
+        };
+        self.change_local_model(change).await?;
+        Ok(CONFIRMED.into())
+    }
+
     pub(super) async fn offered_workers(&self) -> Vec<WorkerOffer> {
         self.ask(|reply| super::Cmd::Workers(Cmd::Offered { reply }))
             .await
             .unwrap_or_default()
+    }
+
+    /// `local_agent_status`'s `backgroundAgents` (phase 5).
+    pub(super) async fn background_agents(&self) -> Vec<String> {
+        self.ask(|reply| super::Cmd::Workers(Cmd::BackgroundAgents { reply }))
+            .await
+            .unwrap_or_default()
+    }
+
+    /// `local_agent_background_request` (phase 5): `allow`, the person's yes
+    /// to `worker` running background jobs on this computer, asked in a
+    /// native confirm (never twice: a yes already given answers at once);
+    /// not `allow`, the yes taken back, with no confirm. `"confirmed"` or
+    /// `"declined"`; `Err` with a sentence for an agent that can't run them
+    /// or isn't available here.
+    pub(crate) async fn background_request(&self, worker: String, allow: bool) -> Result<String, String> {
+        check_worker_id(&worker)?;
+        if !allow {
+            self.ask(|reply| super::Cmd::Workers(Cmd::BackgroundOff { worker, reply })).await??;
+            return Ok(CONFIRMED.into());
+        }
+        let asked = self
+            .ask(|reply| super::Cmd::Workers(Cmd::AskBackground { worker: worker.clone(), reply }))
+            .await??;
+        let Some((answer, wait)) = asked else {
+            return Ok(CONFIRMED.into());
+        };
+        // No answer within its wait is a no; the alert closes itself.
+        let yes = matches!(tokio::time::timeout(wait, answer).await, Ok(Ok(true)));
+        let kept = self
+            .ask(|reply| super::Cmd::Workers(Cmd::BackgroundAnswer { worker, yes, reply }))
+            .await??;
+        Ok(if kept { CONFIRMED } else { DECLINED }.into())
     }
 
     async fn precheck(&self, job_id: Option<String>) -> Result<Precheck, String> {
@@ -2034,6 +2792,18 @@ impl LocalAgentService {
         } else {
             (args.model.clone(), args.effort.clone())
         };
+        // A background job stays one, and nothing else becomes one (phase 5).
+        if pre.exists && pre.recorded_background != args.background {
+            return Err(if pre.recorded_background {
+                "this job is a background job; it starts only as one".into()
+            } else {
+                "this job isn't a background job".into()
+            });
+        }
+        let background = args.background || pre.recorded_background;
+        if background {
+            check_background(&pre, worker.as_deref(), &bundle)?;
+        }
         if pre.live {
             return Ok(None);
         }
@@ -2041,7 +2811,7 @@ impl LocalAgentService {
             let asked = args.resume.as_ref().map(|r| r.eve_session_id.as_str());
             check_worker_resume(asked, pre.session.as_deref())?;
         }
-        self.plan_run(pre, worker.as_deref(), choice, bundle, args.local_model, launch)
+        self.plan_run(pre, worker.as_deref(), choice, bundle, args.local_model, launch, background)
             .await
             .map(Some)
     }
@@ -2072,15 +2842,23 @@ impl LocalAgentService {
         let worker = pre.recorded.clone();
         let choice = pre.recorded_choice.clone();
         let bundle = BundleWorkers::read(launch, worker.is_some());
+        // A background job resumes as one, on its yes only (phase 5).
+        let background = pre.recorded_background;
+        if background {
+            check_background(&pre, worker.as_deref(), &bundle)?;
+        }
         if worker.is_some() {
             check_worker_resume(None, pre.session.as_deref())?;
         }
-        let run = self.plan_run(pre, worker.as_deref(), choice, bundle, local_model, launch).await?;
+        let run = self
+            .plan_run(pre, worker.as_deref(), choice, bundle, local_model, launch, background)
+            .await?;
         let worker = run.worker.as_ref().map(|w| w.worker.clone());
         self.stash_run(job_id, Some(run));
         Ok(worker)
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn plan_run(
         &self,
         pre: Precheck,
@@ -2089,7 +2867,10 @@ impl LocalAgentService {
         bundle: BundleWorkers,
         local_model: Option<bool>,
         launch: &LaunchConfig,
+        background: bool,
     ) -> Result<RunSpec, String> {
+        // A background job's refusals for want of its worker carry the prefix (phase 5).
+        let refuse = |e: String| if background { not_allowed(&e) } else { e };
         let model = pre.choice?;
         check_mode(local_model, &model)?;
         let Some(id) = worker else {
@@ -2109,7 +2890,20 @@ impl LocalAgentService {
                     return Err(LOCAL_DOWN.into());
                 }
             }
-            return Ok(RunSpec { model, worker: None });
+            let mut local = None;
+            if let ModelChoice::Added { url, model: id } = &model {
+                if !bundle.caps.local_model {
+                    return Err(NO_LOCAL_SUPPORT.into());
+                }
+                match added_serves(url, id).await {
+                    Ok(found) => local = Some(found),
+                    Err(why) => {
+                        crate::log_to_file(&format!("[local-agent] a start was refused: {why}"));
+                        return Err(LOCAL_DOWN.into());
+                    }
+                }
+            }
+            return Ok(RunSpec { model, worker: None, local });
         };
         // Only an agent the bundle on disk lists: never one the page made up.
         let worker = bundle.registry.as_ref().ok_or(NO_WORKERS)?.resolve(id)?.clone();
@@ -2117,20 +2911,20 @@ impl LocalAgentService {
         check_model_choice(&worker, choice.0.as_deref(), choice.1.as_deref())?;
         let name = &worker.label;
         if !model.is_relay() {
-            return Err(format!(
+            return Err(refuse(format!(
                 "this Mac uses a local model: the model runs here, and Native Intelligence tools still go through Native Intelligence. To use \
                  {name}, pick Native Intelligence in {WHERE}"
-            ));
+            )));
         }
         if !pre.allowed.iter().any(|a| a == id) {
-            return Err(format!("{name} isn't allowed on this Mac; the person can allow it in {WORKERS_WHERE}"));
+            return Err(refuse(format!("{name} isn't allowed on this Mac; the person can allow it in {WORKERS_WHERE}")));
         }
         let Some(bin) = find_cli(&launch.tool_path, &worker.cli) else {
-            return Err(format!(
+            return Err(refuse(format!(
                 "{name} isn't installed on this Mac: there's no `{}` on your login shell's PATH. Native Intelligence doesn't \
                  install it; install it yourself, then start the job again",
                 worker.cli
-            ));
+            )));
         };
         let bin = bin
             .to_str()
@@ -2138,6 +2932,7 @@ impl LocalAgentService {
             .to_string();
         Ok(RunSpec {
             model,
+            local: None,
             worker: Some(WorkerRun {
                 worker,
                 adapter: bundle.files.adapter,
@@ -2147,6 +2942,7 @@ impl LocalAgentService {
                 tools_file: None,
                 model: choice.0,
                 effort: choice.1,
+                restricted: background,
             }),
         })
     }
@@ -2172,7 +2968,63 @@ pub(super) fn login_run_for(launch: &LaunchConfig, id: &str) -> Result<WorkerRun
         tools_file: None,
         model: None,
         effort: None,
+        restricted: false,
     })
+}
+
+/// `local_agent_background_request`'s answers.
+pub const CONFIRMED: &str = "confirmed";
+pub const DECLINED: &str = "declined";
+
+/// A second `local_models_request_change` while one confirm is up.
+pub const ANOTHER_LOCAL_MODEL_ASK: &str = "another request is waiting for an answer on this computer";
+
+/// What a change to an added server comes to once the person said yes and
+/// the server didn't answer as one listing the model: one sentence whatever
+/// went wrong (the why goes to the app log), so a page can't use the answer
+/// to learn what is on the network.
+pub const ADDED_NOT_USABLE: &str =
+    "nothing usable answered at that address (an Ollama or LM Studio server on this computer or your network, \
+     listing that model); nothing was changed";
+
+/// The change a request names, before its confirm: an added server is only
+/// checked for its shape here; it is looked up and asked after the yes.
+enum Pending {
+    Relay,
+    Local { server: LocalServer, model: String },
+    Add { url: super::servers::ServerUrl, model: Option<String> },
+}
+
+/// Clears [`Actor`]'s one-confirm-at-a-time mark when dropped, whatever
+/// becomes of the request (answered, timed out, or dropped by the caller).
+struct LocalModelAsk(mpsc::UnboundedSender<super::Cmd>);
+
+impl Drop for LocalModelAsk {
+    fn drop(&mut self) {
+        let _ = self.0.send(super::Cmd::Workers(Cmd::LocalModelAsked));
+    }
+}
+
+/// A background start or resume (phase 5): its worker is named, its
+/// registry entry runs background jobs, and the person said yes to it for
+/// them on this computer (and it is still switched on). Never asked at run
+/// time: refused with [`BACKGROUND_NOT_ALLOWED`].
+fn check_background(pre: &Precheck, worker: Option<&str>, bundle: &BundleWorkers) -> Result<(), String> {
+    let Some(id) = worker else {
+        return Err(not_allowed("a background job runs on your own coding agent; none was named"));
+    };
+    let entry = bundle.registry.as_ref().and_then(|r| r.get(id));
+    if !entry.is_some_and(|w| w.background_jobs) {
+        return Err(not_allowed(&cant_run_background(id, entry.map(|w| w.label.as_str()))));
+    }
+    let name = entry.map_or(id, |w| w.label.as_str());
+    let yes = pre.background_agents.iter().any(|w| w == id) && pre.allowed.iter().any(|w| w == id);
+    if !yes {
+        return Err(not_allowed(&format!(
+            "{name} hasn't been allowed to run background jobs on this computer"
+        )));
+    }
+    Ok(())
 }
 
 /// What a launch's bundle offers workers: its capabilities, where their
@@ -2323,6 +3175,7 @@ mod tests {
         "label": "Codex",
         "cli": "codex",
         "driver": "codex",
+        "backgroundJobs": false,
         "homeFolders": [".codex"],
         "login": { "files": [{ "path": ".codex/auth.json" }] },
         "signInHint": "Codex isn't signed in on this Mac."
@@ -2331,6 +3184,7 @@ mod tests {
         "label": "Claude Code",
         "cli": "claude",
         "driver": "claude-code",
+        "backgroundJobs": true,
         "env": { "DISABLE_AUTOUPDATER": "1" },
         "homeFolders": [".claude"],
         "login": { "keychain": true },
@@ -2379,6 +3233,7 @@ mod tests {
                 cli: "claude".into(),
                 models: Vec::new(),
                 efforts: Vec::new(),
+                background_jobs: true,
             }
         );
         assert_eq!(r.resolve("codex").map(|w| w.cli.as_str()), Ok("codex"));
@@ -2508,6 +3363,8 @@ mod tests {
             model: Some(serde_json::json!({ "kind": "local", "server": "vllm", "model": "m" })),
             allowed_workers: vec!["codex".into(), "cursor".into()],
             worker_folders: vec![serde_json::json!({ "worker": "codex", "folder": "/Users/x/site" }), serde_json::json!("newer")],
+            servers: vec![],
+            background_agents: vec!["codex".into()],
         };
         newer.save(&path).unwrap();
         assert_eq!(Stored::load(&path), newer, "a newer Native Intelligence's values survive");
@@ -2521,6 +3378,63 @@ mod tests {
         let broken = Stored::load(&path);
         assert!(ModelChoice::from_stored(broken.model.as_ref()).is_err(), "unreadable: never the relay");
         assert!(broken.allowed_workers.is_empty(), "and no worker allowed");
+    }
+
+    #[test]
+    fn an_older_model_json_reads_with_no_added_servers_and_added_ones_round_trip() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("model.json");
+        // A file from before phase 2: no `servers`.
+        std::fs::write(&path, r#"{"model":{"kind":"local","server":"ollama","model":"qwen3:8b"},"allowedWorkers":["codex"]}"#).unwrap();
+        let old = Stored::load(&path);
+        assert!(old.servers.is_empty() && old.added().is_empty());
+        assert_eq!(
+            ModelChoice::from_stored(old.model.as_ref()).unwrap(),
+            ModelChoice::Local { server: LocalServer::Ollama, model: "qwen3:8b".into() }
+        );
+        let added = ModelChoice::Added { url: "http://192.168.1.20:11434".into(), model: "qwen3:32b".into() };
+        let stored = Stored {
+            model: added.to_stored(),
+            servers: vec![
+                serde_json::json!({ "url": "http://192.168.1.20:11434", "kind": "ollama" }),
+                serde_json::json!({ "url": "a newer build's", "kind": "x" }),
+            ],
+            ..old
+        };
+        stored.save(&path).unwrap();
+        let back = Stored::load(&path);
+        assert_eq!(back, stored, "an entry of another shape is kept");
+        assert_eq!(back.added().len(), 1, "and is none");
+        assert_eq!(ModelChoice::from_stored(back.model.as_ref()).unwrap(), added);
+        assert!(added.label().contains("added by you"));
+        // An added choice with an address of the wrong shape can't be read.
+        let bad = serde_json::json!({ "kind": "added", "url": "http://192.168.1.20:11434/x", "model": "m" });
+        assert!(ModelChoice::from_stored(Some(&bad)).is_err());
+    }
+
+    #[test]
+    fn a_launch_on_an_added_server_gets_the_checked_address_never_the_name() {
+        let launch = LaunchConfig {
+            model_base_url: format!("https://nativeintelligence.dev{MODEL_RELAY_PATH}"),
+            ..launch_config(Path::new("/tmp/la"))
+        };
+        let model = ModelChoice::Added { url: "http://box.local:11434".into(), model: "qwen3:32b".into() };
+        let checked = RunSpec {
+            model: model.clone(),
+            worker: None,
+            local: Some(("http://192.168.1.20:11434/v1".into(), super::super::servers::Flavor::Ollama)),
+        };
+        let mut env = vec![(RELAY_URL.to_string(), "x".to_string()), (RELAY_TOKEN.to_string(), "t".to_string())];
+        checked.apply(&mut env, &launch);
+        let get = |k: &str| env.iter().find(|(n, _)| n == k).map(|(_, v)| v.clone());
+        assert_eq!(get("LOCAL_AGENT_LOCAL_MODEL_BASE_URL").as_deref(), Some("http://192.168.1.20:11434/v1"));
+        assert_eq!(get("LOCAL_AGENT_LOCAL_MODEL_SERVER").as_deref(), Some("ollama"));
+        assert_eq!(get("LOCAL_AGENT_LOCAL_MODEL_ID").as_deref(), Some("qwen3:32b"));
+        assert_eq!(get(RELAY_URL), None, "no relay beside a local model");
+        // Not checked for this launch: no address at all (the launcher refuses).
+        let mut env = Vec::new();
+        RunSpec { model, worker: None, local: None }.apply(&mut env, &launch);
+        assert!(env.iter().all(|(k, _)| k != "LOCAL_AGENT_LOCAL_MODEL_BASE_URL"));
     }
 
     #[test]
@@ -2900,6 +3814,7 @@ mod tests {
         let mut launch = launch_config(dir.path());
         launch.env_file = Some("/w/.env.local".into());
         let run = RunSpec {
+            local: None,
             model: local(LocalServer::LmStudio, "qwen2.5-7b-instruct"),
             worker: None,
         };
@@ -2931,6 +3846,7 @@ mod tests {
         let mut launch = launch_config(dir.path());
         launch.env_file = Some("/w/.env.local".into());
         let run = RunSpec {
+            local: None,
             model: ModelChoice::Relay,
             worker: Some(WorkerRun {
                 worker: worker("codex"),
@@ -2941,6 +3857,7 @@ mod tests {
                 tools_file: None,
                 model: None,
                 effort: None,
+                restricted: false,
             }),
         };
         let exact = with(&[
@@ -3084,6 +4001,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let launch = launch_config(dir.path());
         let run = RunSpec {
+            local: None,
             model: ModelChoice::Relay,
             worker: Some(WorkerRun {
                 worker: worker("claude-code"),
@@ -3094,6 +4012,7 @@ mod tests {
                 tools_file: None,
                 model: Some("opus".into()),
                 effort: Some("max".into()),
+                restricted: false,
             }),
         };
         let mut env = Vec::new();
@@ -3157,10 +4076,18 @@ mod tests {
 
     #[test]
     fn the_registry_needs_only_a_label_and_a_cli() {
-        // Fields Rust doesn't know, or no longer reads, change nothing.
-        assert_eq!(Registry::parse(OLD_REGISTRY.as_bytes()).unwrap(), registry());
+        // Fields Rust doesn't know, or no longer reads, change nothing; a
+        // missing `backgroundJobs` is false (phase 5).
+        let foreground = |r: Registry| -> Vec<Worker> {
+            r.workers().iter().cloned().map(|w| Worker { background_jobs: false, ..w }).collect()
+        };
+        let old = Registry::parse(OLD_REGISTRY.as_bytes()).unwrap();
+        assert!(old.workers().iter().all(|w| !w.background_jobs), "absent: no background jobs");
+        assert_eq!(foreground(old), foreground(registry()));
         let bare = r#"{"claude-code":{"label":"Claude Code","cli":"claude"},"codex":{"label":"Codex","cli":"codex"}}"#;
-        assert_eq!(Registry::parse(bare.as_bytes()).unwrap(), registry());
+        assert_eq!(Registry::parse(bare.as_bytes()).unwrap().workers(), foreground(registry()));
+        let bad = r#"{"codex":{"label":"Codex","cli":"codex","backgroundJobs":"yes"}}"#;
+        assert!(Registry::parse(bad.as_bytes()).unwrap_err().contains("backgroundJobs"));
         let later = r#"{"codex":{"label":"Codex","cli":"codex","driver":{"kind":"x","v":[1,2]},"new":null}}"#;
         assert_eq!(Registry::parse(later.as_bytes()).unwrap().workers(), [worker("codex")]);
     }
@@ -3176,6 +4103,8 @@ mod tests {
                 model: choice.to_stored(),
                 allowed_workers: allowed.iter().map(|w| w.to_string()).collect(),
                 worker_folders: Vec::new(),
+                servers: Vec::new(),
+                background_agents: Vec::new(),
             },
             found,
             looked: true,
@@ -3447,10 +4376,14 @@ mod tests {
         }
 
         fn ask(&self, prompt: &super::super::prompts::NativePrompt, _timeout: Duration, answer: oneshot::Sender<bool>) {
-            assert_eq!(
-                prompt.deny,
-                super::super::prompts::WORKER_DENY,
-                "nothing here but a worker's confirm may ask the person: {prompt:?}"
+            assert!(
+                [
+                    super::super::prompts::WORKER_DENY,
+                    super::super::prompts::BACKGROUND_DENY,
+                    super::super::prompts::LOCAL_MODEL_DENY
+                ]
+                .contains(&prompt.deny.as_str()),
+                "nothing here but a worker's, a background yes's or a local model's confirm may ask the person: {prompt:?}"
             );
             self.asked.lock().unwrap().push(prompt.clone());
             if self.hold.load(Ordering::SeqCst) {
@@ -3504,7 +4437,7 @@ while IFS= read -r line; do
   case "$line" in
     *'"type":"start"'*|*'"type":"resume"'*)
       printf '{"type":"session","sessionId":"%s","streamIndex":0}\n' "$LOCAL_AGENT_JOB_ID"
-      printf '{"type":"event","event":{"kind":"text","delta":"script=%s|worker=%s|bin=%s|acp=%s|fence=%s|markers=%s|closed=%s|cwd=%s|local=%s|id=%s|relay=%s|token=%s|dev=%s|origin=%s"}}\n' "$(basename "$0")" "${LOCAL_AGENT_WORKER:-none}" "${LOCAL_AGENT_WORKER_BIN:-none}" "${LOCAL_AGENT_ACP_DIR:-none}" "${LOCAL_AGENT_FENCE_DIR:-none}" "$( [ -f "${LOCAL_AGENT_FENCE_DIR:-/none}/$LOCAL_AGENT_JOB_ID" ] && [ -f "${LOCAL_AGENT_FENCE_DIR:-/none}/$LOCAL_AGENT_JOB_ID.open" ] && echo yes || echo no )" "${LOCAL_AGENT_CLOSED_PORTS-none}" "$(pwd -P)" "${LOCAL_AGENT_LOCAL_MODEL_BASE_URL:-none}" "${LOCAL_AGENT_LOCAL_MODEL_ID:-none}" "${LOCAL_AGENT_MODEL_BASE_URL:-none}" "${LOCAL_AGENT_MODEL_TOKEN:-none}" "${LOCAL_AGENT_DEV_ENV_FILE:-none}" "${LOCAL_AGENT_API_ORIGIN:-none}"
+      printf '{"type":"event","event":{"kind":"text","delta":"script=%s|worker=%s|bin=%s|acp=%s|fence=%s|markers=%s|closed=%s|cwd=%s|local=%s|id=%s|relay=%s|token=%s|dev=%s|origin=%s|restricted=%s|mode=%s|folder=%s"}}\n' "$(basename "$0")" "${LOCAL_AGENT_WORKER:-none}" "${LOCAL_AGENT_WORKER_BIN:-none}" "${LOCAL_AGENT_ACP_DIR:-none}" "${LOCAL_AGENT_FENCE_DIR:-none}" "$( [ -f "${LOCAL_AGENT_FENCE_DIR:-/none}/$LOCAL_AGENT_JOB_ID" ] && [ -f "${LOCAL_AGENT_FENCE_DIR:-/none}/$LOCAL_AGENT_JOB_ID.open" ] && echo yes || echo no )" "${LOCAL_AGENT_CLOSED_PORTS-none}" "$(pwd -P)" "${LOCAL_AGENT_LOCAL_MODEL_BASE_URL:-none}" "${LOCAL_AGENT_LOCAL_MODEL_ID:-none}" "${LOCAL_AGENT_MODEL_BASE_URL:-none}" "${LOCAL_AGENT_MODEL_TOKEN:-none}" "${LOCAL_AGENT_DEV_ENV_FILE:-none}" "${LOCAL_AGENT_API_ORIGIN:-none}" "${LOCAL_AGENT_RESTRICTED:-none}" "${LOCAL_AGENT_MODE:-none}" "${LOCAL_AGENT_FOLDER:-none}"
       printf '{"type":"event","event":{"kind":"status","status":"waiting"}}\n'
       ;;
     *'"type":"token"'*)
@@ -3763,6 +4696,7 @@ done
                 id: "claude-code".into(),
                 label: Some("Claude Code".into()),
                 allowed: true,
+                background: Some(false),
             }],
             "the tray redraws with it"
         );
@@ -4789,6 +5723,7 @@ while IFS= read -r line; do case "$line" in *'"type":"stop"'*) exit 0;; esac; do
         assert_eq!(actor.run_spec("j"), Err(CHANGED.into()), "the model changed");
         actor.l4.stored.model = None;
         let worker = RunSpec {
+            local: None,
             model: ModelChoice::Relay,
             worker: Some(WorkerRun {
                 worker: worker("codex"),
@@ -4799,6 +5734,7 @@ while IFS= read -r line; do case "$line" in *'"type":"stop"'*) exit 0;; esac; do
                 tools_file: None,
                 model: None,
                 effort: None,
+                restricted: false,
             }),
         };
         actor.state.jobs.push(Job {
@@ -5116,5 +6052,341 @@ done
         rig.exit_of(&id).await;
         rig.resume(&id).await.unwrap();
         assert_eq!(rig.given(&id, 1).await["closed"], "");
+    }
+
+    // ---- Models-and-jobs: local_models_request_change (S3) ----
+
+    #[tokio::test]
+    async fn a_local_model_change_asks_first_and_reaches_no_address_before_the_yes() {
+        let rig = rig_with(None);
+        // A public address: never looked up or asked before the confirm, so a
+        // no says nothing about it, and the page learns nothing.
+        rig.rec.answers.lock().unwrap().push_back(false);
+        let out = rig.svc.local_model_request("http://192.0.2.1:11434".into(), Some("m".into())).await;
+        assert_eq!(out.unwrap(), DECLINED);
+        let asked = rig.rec.asked.lock().unwrap().clone();
+        assert_eq!(asked.len(), 1);
+        let p = &asked[0];
+        assert_eq!((p.allow.as_str(), p.deny.as_str()), ("Use it", "Not now"), "Not now is the default button");
+        assert!(p.warning);
+        assert_eq!(p.title, "Use m on this computer?");
+        assert!(p.body.contains("http://192.0.2.1:11434") && p.body.contains("maker could not be checked"));
+        assert!(p.body.contains("mail, contacts and notes"));
+
+        // A yes, then anything wrong with the server is one sentence, and nothing is kept.
+        for addr in ["http://192.0.2.1:11434".to_string(), {
+            let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let port = l.local_addr().unwrap().port();
+            drop(l);
+            format!("http://127.0.0.1:{port}")
+        }] {
+            rig.rec.answers.lock().unwrap().push_back(true);
+            let err = rig.svc.local_model_request(addr.clone(), Some("m".into())).await.unwrap_err();
+            assert_eq!(err, ADDED_NOT_USABLE, "{addr}");
+        }
+        assert!(rig.on_disk().added().is_empty(), "nothing saved");
+        // A malformed address is refused for its shape, before any confirm.
+        assert!(rig.svc.local_model_request("ftp://x".into(), None).await.is_err());
+        assert_eq!(rig.rec.asked.lock().unwrap().len(), 3);
+    }
+
+    #[tokio::test]
+    async fn one_local_model_confirm_at_a_time_and_no_answer_is_a_no() {
+        let rig = rig_with(None);
+        rig.rec.hold.store(true, Ordering::SeqCst);
+        let first = rig.svc.local_model_request("relay".into(), None);
+        let second = async {
+            while rig.rec.asked.lock().unwrap().is_empty() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            rig.svc.local_model_request("http://127.0.0.1:8080".into(), None).await
+        };
+        let (first, second) = tokio::join!(first, second);
+        assert_eq!(second.unwrap_err(), ANOTHER_LOCAL_MODEL_ASK);
+        assert_eq!(first.unwrap(), DECLINED, "unanswered within its wait: a no");
+        assert_eq!(rig.rec.asked.lock().unwrap().len(), 1, "the second was refused without a confirm");
+        // The first one's confirm is down: the next may ask.
+        rig.rec.hold.store(false, Ordering::SeqCst);
+        assert_eq!(rig.svc.local_model_request("relay".into(), None).await.unwrap(), CONFIRMED);
+        assert_eq!(rig.rec.asked.lock().unwrap().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn a_fixed_server_not_found_is_refused_without_a_confirm() {
+        let rig = rig_with(None);
+        let err = rig.svc.local_model_request("ollama".into(), Some("qwen3:32b".into())).await.unwrap_err();
+        assert!(err.contains("doesn't list qwen3:32b"), "{err}");
+        assert!(rig.rec.asked.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn the_servers_list_says_which_are_on_this_computer() {
+        let rig = rig_with(Some(
+            r#"{"servers":[{"url":"http://127.0.0.1:9","kind":"ollama"},{"url":"http://192.0.2.1:11434","kind":"ollama"}]}"#,
+        ));
+        let list = rig.svc.local_models_list().await.unwrap();
+        let here = |url: &str| list.servers.iter().find(|s| s.url == url).unwrap().on_this_computer;
+        assert!(here("http://127.0.0.1:9"));
+        assert!(!here("http://192.0.2.1:11434"), "not this computer (here not even private)");
+        let json = serde_json::to_value(&list).unwrap();
+        assert!(json["servers"][0].get("onThisComputer").is_some(), "{json}");
+    }
+
+    // ---- Models-and-jobs phase 5: background jobs ----
+
+    fn background_args(worker: Option<&str>) -> StartArgs {
+        StartArgs {
+            grant_id: BACKGROUND_GRANT.into(),
+            request: "dream about the week".into(),
+            model_token: Some(TOKEN.into()),
+            worker: worker.map(str::to_string),
+            background: true,
+            ..StartArgs::default()
+        }
+    }
+
+    impl Rig {
+        async fn start_background(&self, args: StartArgs) -> Result<String, String> {
+            self.svc.start_with(args, self.launch.clone()).await.map(|r| r.job_id)
+        }
+
+        fn asked(&self) -> Vec<super::super::prompts::NativePrompt> {
+            self.rec.asked.lock().unwrap().clone()
+        }
+
+        fn scratch(&self, job: &str) -> PathBuf {
+            self.base.join("data/local-agent/background").join(job)
+        }
+    }
+
+    #[tokio::test]
+    async fn a_background_job_runs_only_on_the_background_yes_restricted_in_an_empty_private_folder() {
+        let rig = rig().await;
+        rig.found(vec![], &["claude-code"]).await;
+        rig.svc.allow_worker("claude-code".into(), true).await.unwrap();
+        let status = rig.svc.status().await.unwrap();
+        assert!(status.background_jobs, "this app takes background starts");
+        assert!(status.background_agents.is_empty(), "no background yes yet");
+
+        // No yes: refused, and never a confirm at run time.
+        let refused = rig.start_background(background_args(Some("claude-code"))).await.unwrap_err();
+        assert!(refused.starts_with(BACKGROUND_NOT_ALLOWED), "{refused}");
+        assert!(rig.asked().is_empty(), "a background start never asks");
+        assert!(rig.jobs_on_disk().jobs.is_empty());
+
+        // The yes: one native confirm, its safe button the default.
+        assert_eq!(rig.svc.background_request("claude-code".into(), true).await.unwrap(), CONFIRMED);
+        let asked = rig.asked();
+        assert_eq!(asked.len(), 1);
+        assert_eq!(asked[0].deny, super::super::prompts::BACKGROUND_DENY);
+        assert!(asked[0].title.contains("Claude Code") && asked[0].body.contains("Dreamer"), "{:?}", asked[0]);
+        assert!(asked[0].body.contains("subscription") && asked[0].body.contains("no shell, no files and no web"));
+        // Asked once: a second yes is already there.
+        assert_eq!(rig.svc.background_request("claude-code".into(), true).await.unwrap(), CONFIRMED);
+        assert_eq!(rig.asked().len(), 1, "never asked twice");
+        assert_eq!(rig.on_disk().background_agents, vec!["claude-code".to_string()]);
+        assert_eq!(rig.svc.status().await.unwrap().background_agents, vec!["claude-code".to_string()]);
+        rig.svc.models().await.unwrap();
+        let tray = rig.rec.last_tray().unwrap();
+        assert!(tray.l4.background_on("claude-code"), "the tray shows the yes");
+        assert!(
+            tray.l4.workers_menu().contains(&MenuLine::Choice {
+                id: format!("{BACKGROUND_MENU}claude-code"),
+                label: background_label("Claude Code"),
+                checked: true,
+            }),
+            "and offers to turn it off"
+        );
+
+        // Now it starts, with no confirm: read only, restricted, in a fresh
+        // scratch folder of its own.
+        let id = rig.start_background(background_args(Some("claude-code"))).await.unwrap();
+        let got = rig.given(&id, 0).await;
+        assert_eq!(rig.asked().len(), 1, "no confirm at run time");
+        assert_eq!(got["script"], "worker.sh");
+        assert_eq!(got["worker"], "claude-code");
+        assert_eq!(got["restricted"], "1", "Native Intelligence's tools only");
+        assert_eq!(got["mode"], "read");
+        let scratch = rig.scratch(&id);
+        assert_eq!(got["folder"], scratch.display().to_string(), "its own scratch folder, canonical");
+        let meta = std::fs::symlink_metadata(&scratch).unwrap();
+        assert!(meta.is_dir());
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(meta.permissions().mode() & 0o777, 0o700, "private");
+        }
+        assert_eq!(std::fs::read_dir(&scratch).unwrap().count(), 0, "empty");
+        let job = rig.jobs_on_disk().job(&id).unwrap().clone();
+        assert!(job.background);
+        assert_eq!(job.grant_id, BACKGROUND_GRANT);
+        assert_eq!(job.mode, GrantMode::Read);
+        assert!(job.worktree.is_none() && job.branch.is_none(), "no worktree, no git");
+        assert!(
+            rig.rec.notices.lock().unwrap().iter().any(|(t, _)| t == "Claude Code started a background job for Native Intelligence"),
+            "its own banner"
+        );
+
+        // Turning the yes off needs no confirm, stops the job and its folder goes.
+        rig.waiting(&id).await;
+        assert_eq!(rig.svc.background_request("claude-code".into(), false).await.unwrap(), CONFIRMED);
+        assert_eq!(rig.asked().len(), 1, "taking it back asks nothing");
+        rig.exit_of(&id).await;
+        rig.svc.models().await.unwrap();
+        assert!(!scratch.exists(), "the scratch folder goes with its run");
+        assert!(rig.on_disk().background_agents.is_empty());
+        assert!(rig.svc.status().await.unwrap().background_agents.is_empty());
+        // A resume of it stays a background job, and is refused without the yes.
+        let again = rig.resume(&id).await.unwrap_err();
+        assert!(again.starts_with(BACKGROUND_NOT_ALLOWED), "{again}");
+        let mut as_foreground = rig.args(Some("claude-code"));
+        as_foreground.job_id = Some(id.clone());
+        assert_eq!(
+            rig.svc.start_with(as_foreground, rig.launch.clone()).await.unwrap_err(),
+            "this job is a background job; it starts only as one"
+        );
+        let refused = rig.start_background(background_args(Some("claude-code"))).await.unwrap_err();
+        assert!(refused.starts_with(BACKGROUND_NOT_ALLOWED), "{refused}");
+        assert_eq!(rig.asked().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_background_resume_runs_in_a_fresh_scratch_folder_again() {
+        let rig = rig().await;
+        rig.found(vec![], &["claude-code"]).await;
+        rig.svc.allow_worker("claude-code".into(), true).await.unwrap();
+        rig.svc.background_request("claude-code".into(), true).await.unwrap();
+        let id = rig.start_background(background_args(Some("claude-code"))).await.unwrap();
+        rig.given(&id, 0).await;
+        rig.waiting(&id).await;
+        std::fs::write(rig.scratch(&id).join("left-behind"), "x").unwrap();
+        rig.svc.stop(id.clone()).await.unwrap();
+        rig.exit_of(&id).await;
+        assert!(!rig.scratch(&id).exists());
+        rig.resume(&id).await.unwrap();
+        let got = rig.given(&id, 1).await;
+        assert_eq!((got["restricted"].as_str(), got["mode"].as_str()), ("1", "read"), "still a background job");
+        assert_eq!(got["folder"], rig.scratch(&id).display().to_string());
+        assert_eq!(std::fs::read_dir(rig.scratch(&id)).unwrap().count(), 0, "empty again");
+        assert_eq!(rig.asked().len(), 1, "the yes's confirm only");
+        // A foreground job keeps its folder and runs unrestricted.
+        let fg = rig.start(Some("claude-code")).await.unwrap();
+        let got = rig.given(&fg, 0).await;
+        assert_eq!(got["restricted"], "none");
+        assert_eq!(got["folder"], rig.base.join("home/project").display().to_string());
+    }
+
+    #[tokio::test]
+    async fn a_background_start_is_refused_for_codex_a_real_grant_a_branch_or_an_edit() {
+        let rig = rig().await;
+        rig.found(vec![], &["claude-code", "codex"]).await;
+        // Codex can't yet run without its own file-editing tool.
+        rig.svc.allow_worker("codex".into(), true).await.unwrap();
+        assert_eq!(
+            rig.svc.background_request("codex".into(), true).await.unwrap_err(),
+            CODEX_NO_BACKGROUND
+        );
+        // Not offered here (not allowed in the tray): an error, no confirm.
+        let err = rig.svc.background_request("claude-code".into(), true).await.unwrap_err();
+        assert!(err.contains("isn't available on this computer"), "{err}");
+        assert!(rig.svc.background_request("cursor".into(), true).await.is_err(), "not in the registry");
+        assert!(rig.svc.background_request("../x".into(), false).await.is_err(), "not an id");
+        assert!(rig.asked().is_empty(), "none of these asked");
+
+        rig.svc.allow_worker("claude-code".into(), true).await.unwrap();
+        rig.svc.background_request("claude-code".into(), true).await.unwrap();
+        assert_eq!(rig.svc.status().await.unwrap().background_agents, vec!["claude-code".to_string()]);
+
+        let codex = rig.start_background(background_args(Some("codex"))).await.unwrap_err();
+        assert!(codex.starts_with(BACKGROUND_NOT_ALLOWED), "{codex}");
+        let none = rig.start_background(background_args(None)).await.unwrap_err();
+        assert!(none.starts_with(BACKGROUND_NOT_ALLOWED), "eve's launcher runs no background job: {none}");
+        let real_grant = StartArgs { grant_id: rig.grant.clone(), ..background_args(Some("claude-code")) };
+        assert!(rig.start_background(real_grant).await.unwrap_err().contains("\"background\""));
+        let branch = StartArgs { base_branch: Some("main".into()), ..background_args(Some("claude-code")) };
+        assert!(rig.start_background(branch).await.unwrap_err().contains("baseBranch is refused"));
+        let edit = StartArgs { mode: Some("edit".into()), ..background_args(Some("claude-code")) };
+        assert!(rig.start_background(edit).await.unwrap_err().contains("only reads"));
+        // The literal grant id without `background` is no grant at all.
+        let plain = StartArgs { background: false, ..background_args(Some("claude-code")) };
+        assert!(rig.start_background(plain).await.is_err());
+        assert!(rig.jobs_on_disk().jobs.is_empty(), "nothing started");
+        // The model is checked as on any start.
+        let model = StartArgs { model: Some("no-such-model".into()), ..background_args(Some("claude-code")) };
+        assert!(rig.start_background(model).await.is_err());
+        let ok = StartArgs { mode: Some("read".into()), ..background_args(Some("claude-code")) };
+        assert!(rig.start_background(ok).await.is_ok(), "read is its mode");
+        assert_eq!(rig.asked().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_no_or_no_answer_leaves_background_jobs_off() {
+        let rig = rig().await;
+        rig.found(vec![], &["claude-code"]).await;
+        rig.svc.allow_worker("claude-code".into(), true).await.unwrap();
+        rig.rec.answers.lock().unwrap().push_back(false);
+        assert_eq!(rig.svc.background_request("claude-code".into(), true).await.unwrap(), DECLINED);
+        assert!(rig.on_disk().background_agents.is_empty());
+        assert!(rig.svc.status().await.unwrap().background_agents.is_empty());
+        // Off when already off: confirmed, nothing asked.
+        assert_eq!(rig.svc.background_request("claude-code".into(), false).await.unwrap(), CONFIRMED);
+        assert_eq!(rig.asked().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn switching_a_coding_agent_off_in_the_tray_clears_its_background_yes() {
+        let rig = rig().await;
+        rig.found(vec![], &["claude-code"]).await;
+        rig.svc.allow_worker("claude-code".into(), true).await.unwrap();
+        rig.svc.background_request("claude-code".into(), true).await.unwrap();
+        let id = rig.start_background(background_args(Some("claude-code"))).await.unwrap();
+        rig.given(&id, 0).await;
+        rig.svc.allow_worker("claude-code".into(), false).await.unwrap();
+        rig.exit_of(&id).await;
+        assert!(rig.on_disk().background_agents.is_empty(), "the yes goes with the agent");
+        assert!(rig.svc.status().await.unwrap().background_agents.is_empty());
+        rig.svc.models().await.unwrap();
+        let tray = rig.rec.last_tray().unwrap();
+        assert!(!tray.l4.background_on("claude-code"));
+        assert!(
+            !tray.l4.workers_menu().iter().any(|l| matches!(l, MenuLine::Choice { id, .. } if id.starts_with(BACKGROUND_MENU))),
+            "no background item for an agent that isn't allowed"
+        );
+        // Allowed again: the background yes isn't back by itself.
+        rig.svc.allow_worker("claude-code".into(), true).await.unwrap();
+        assert!(rig.svc.status().await.unwrap().background_agents.is_empty());
+        rig.svc.models().await.unwrap();
+        assert!(rig.rec.last_tray().unwrap().l4.workers_menu().contains(&MenuLine::Choice {
+            id: format!("{BACKGROUND_MENU}claude-code"),
+            label: background_label("Claude Code"),
+            checked: false,
+        }));
+    }
+
+    #[test]
+    fn a_restricted_run_says_so_in_its_environment() {
+        let dir = tempfile::tempdir().unwrap();
+        let launch = launch_config(dir.path());
+        let run = |restricted| RunSpec {
+            local: None,
+            model: ModelChoice::Relay,
+            worker: Some(WorkerRun {
+                worker: worker("claude-code"),
+                adapter: "/a".into(),
+                bin: "/b".into(),
+                fence_dir: "/fence".into(),
+                closed_ports: Vec::new(),
+                tools_file: None,
+                model: None,
+                effort: None,
+                restricted,
+            }),
+        };
+        let has = |restricted| {
+            let mut env = Vec::new();
+            run(restricted).apply(&mut env, &launch);
+            env.iter().any(|(k, v)| k == "LOCAL_AGENT_RESTRICTED" && v == "1")
+        };
+        assert!(has(true));
+        assert!(!has(false), "a foreground run gets no LOCAL_AGENT_RESTRICTED");
     }
 }

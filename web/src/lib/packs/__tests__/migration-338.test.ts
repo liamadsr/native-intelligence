@@ -270,7 +270,9 @@ describe('migration 338', () => {
     const updatePlan = (await import('../../../../agents/chat-agent/tools/update_plan')).default as { description?: string }
     expect(updatePlan.description).toContain("It is your checklist, not the person's to-dos: a step only becomes an action when the person asks for one or it is a real commitment for later.")
     // And what the code enforces: unattended skill runs and work runs file actions as suggested.
-    for (const route of ['src/app/api/internal/skill-run/tool/route.ts', 'src/app/api/internal/work-run/tool/route.ts']) {
+    // A work run's tool call lives in src/lib/agent-run/work-run-tool-call.ts, shared by
+    // the work-run tool route and a background session on the person's computer.
+    for (const route of ['src/app/api/internal/skill-run/tool/route.ts', 'src/lib/agent-run/work-run-tool-call.ts']) {
       expect(readFileSync(join(process.cwd(), route), 'utf8'), route).toContain('fileActionsAsSuggested: true')
     }
   })

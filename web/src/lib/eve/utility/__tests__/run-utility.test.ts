@@ -42,6 +42,9 @@ const hoisted = vi.hoisted(() => ({
     throw new Error('outside a request scope')
   }),
   surfaceModel: vi.fn((..._a: unknown[]): unknown => 'claude-haiku-4-5-20251001'),
+  /** The person's ai_job_setting rows (src/lib/ai/jobs/store.ts readJobSettings). None: Auto. */
+  readJobSettings: vi.fn(async (..._a: unknown[]): Promise<unknown[]> => []),
+  usageRow: { reason: 'within_limits', is_paid_plan: true } as Record<string, unknown>,
 }))
 
 vi.mock('eve/client', async (importOriginal) => ({
@@ -62,11 +65,20 @@ vi.mock('@/lib/eve/task-session', () => ({
   createTaskSession: hoisted.createTaskSession,
   retireTaskSession: hoisted.retireTaskSession,
 }))
-vi.mock('@/lib/ai/model-defaults', () => ({ surfaceModel: hoisted.surfaceModel }))
+vi.mock('@/lib/ai/model-defaults', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/ai/model-defaults')>()),
+  surfaceModel: hoisted.surfaceModel,
+}))
+vi.mock('@/lib/ai/jobs/store', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/ai/jobs/store')>()),
+  readJobSettings: hoisted.readJobSettings,
+  // The plan, for the gate of a premium setting.
+  readUsagePlanRow: async () => hoisted.usageRow,
+}))
 vi.mock('next/server', () => ({ after: (work: unknown) => hoisted.after(work) }))
 vi.mock('@/lib/admin', () => ({ getServiceClient: () => ({ service: true }) }))
 
-const { runUtilityTask, UtilitySessionError, webSearchSourcesOf } = await import('../run-utility')
+const { runUtilityTask, UtilitySessionError, webSearchSourcesOf, utilityUsageLedger } = await import('../run-utility')
 const { verifyUtilityToken, UTILITY_KINDS } = await import('@/lib/eve/utility-run-token')
 const { EMAIL_DRAFT_REPLY_TIMEOUT_MS, UTILITY_KIND_SPECS } = await import('../spec')
 
@@ -114,6 +126,9 @@ beforeEach(() => {
     throw new Error('outside a request scope')
   })
   hoisted.surfaceModel.mockClear()
+  hoisted.readJobSettings.mockReset()
+  hoisted.readJobSettings.mockResolvedValue([])
+  hoisted.usageRow = { reason: 'within_limits', is_paid_plan: true }
 })
 afterEach(() => {
   delete process.env.UTILITY_INTERNAL_SECRET
@@ -191,7 +206,7 @@ describe('runUtilityTask', () => {
     expect(out).toEqual({
       text: 'Q3 renewal',
       model: 'claude-haiku-4-5-20251001',
-      usage: { inputTokens: 80, outputTokens: 6, cacheReadTokens: 0, cacheWriteTokens: 0, costUsd: null, steps: 1 },
+      usage: { inputTokens: 80, outputTokens: 6, cacheReadTokens: 0, cacheWriteTokens: 0, costUsd: null, steps: 1, ledger: expect.objectContaining({ jobKey: 'drafts', engine: 'ours' }) },
     })
   })
 
@@ -228,7 +243,8 @@ describe('runUtilityTask', () => {
   it('passes a non-zero eve cost through', async () => {
     respond({ message: 'x', events: [stepCompleted(1, 2, 0.002), stepCompleted(3, 4, 0.001)] })
     const out = await runUtilityTask({ kind: 'generate_title', workspaceId: null, userId: 'u', message: 'm' })
-    expect(out.usage).toEqual({ inputTokens: 4, outputTokens: 6, cacheReadTokens: 0, cacheWriteTokens: 0, costUsd: 0.003, steps: 2 })
+    // Both steps billed above 0: the Gateway's credits paid.
+    expect(out.usage).toEqual({ inputTokens: 4, outputTokens: 6, cacheReadTokens: 0, cacheWriteTokens: 0, costUsd: 0.003, steps: 2, ledger: { jobKey: 'recording_notes', engine: 'ours', payer: 'credits' } })
   })
 
   it('carries the cached-input counts so the usage row can be cache-priced', async () => {
@@ -241,7 +257,8 @@ describe('runUtilityTask', () => {
     })
     const out = await runUtilityTask({ kind: 'generate_title', workspaceId: null, userId: 'u', message: 'm' })
     expect(out.usage).toMatchObject({ inputTokens: 1000, cacheReadTokens: 850, cacheWriteTokens: 50 })
-    expect(usageCacheMetadata(out.usage)).toEqual({ cache_read_input_tokens: 850, cache_creation_input_tokens: 50 })
+    // The ledger rides with the cache counts (no step reported a cost: who paid is unknown, so no payer).
+    expect(usageCacheMetadata(out.usage)).toEqual({ cache_read_input_tokens: 850, cache_creation_input_tokens: 50, job_key: 'recording_notes', engine: 'ours' })
   })
 
   it('structured kinds send the schema and return the validated object', async () => {
@@ -621,6 +638,107 @@ describe('utility kinds keep their pre-port model surface', () => {
 
   it('covers every kind', () => {
     expect(Object.keys(PRE_PORT_SURFACE).sort()).toEqual([...UTILITY_KINDS].sort())
+  })
+})
+
+describe('runUtilityTask — the person\'s setting for the kind\'s AI job (src/lib/ai/jobs)', () => {
+  const setting = (jobKey: string, model: string | null) => ({
+    jobKey, engine: 'ours', model, effort: null, deviceId: null, ifUnavailable: null, waitMinutes: null, waitThen: null, updatedAt: null,
+  })
+  const tokenModel = () => verifyUtilityToken((hoisted.clients[0].headers as Record<string, string>)['x-utility-run-token'])?.model
+
+  it('no row: the kind\'s constant, after one read for the person\'s job only', async () => {
+    respond({ message: 'x' })
+    const onUsage = vi.fn()
+    const out = await runUtilityTask({ kind: 'email_draft_reply', workspaceId: 'ws-1', userId: 'user-1', message: 'm', params: { tone: 't', userName: 'n' }, onUsage })
+    expect(out.model).toBe('claude-haiku-4-5-20251001')
+    expect(hoisted.readJobSettings).toHaveBeenCalledTimes(1)
+    expect(hoisted.readJobSettings.mock.calls[0].slice(1)).toEqual(['user-1', ['drafts']])
+    expect(onUsage.mock.calls[0][0]).toMatchObject({ jobKey: 'drafts', jobEngine: 'ours' })
+    // The Gateway's per-step billing reaches the report, and the result's usage carries the ledger.
+    expect(onUsage.mock.calls[0][0].gatewayBilling).toEqual(expect.objectContaining({ billed: expect.any(Number), zero: expect.any(Number), unreported: expect.any(Number) }))
+    expect(out.usage.ledger).toMatchObject({ jobKey: 'drafts', engine: 'ours' })
+    expect(onUsage.mock.calls[0][0].usage.ledger).toMatchObject({ jobKey: 'drafts', engine: 'ours' })
+  })
+
+  it('a row: its model runs, signed into the token', async () => {
+    hoisted.readJobSettings.mockResolvedValue([setting('drafts', 'gpt-5.6-luna')])
+    respond({ message: 'x' })
+    const out = await runUtilityTask({ kind: 'outreach_draft', workspaceId: 'ws-1', userId: 'user-1', message: 'm', params: { tone: 't', userName: 'n' } })
+    expect(out.model).toBe('gpt-5.6-luna')
+    expect(tokenModel()).toBe('gpt-5.6-luna')
+    expect(hoisted.surfaceModel).toHaveBeenCalledWith('drafting')
+  })
+
+  it('each kind reads its own job: memory, look-ahead, titles, meeting replies', async () => {
+    for (const [kind, job] of [
+      ['memory_capture', 'memory'],
+      ['look_ahead_extract', 'briefings'],
+      ['generate_title', 'recording_notes'],
+      ['meeting_reply', 'meetings'],
+    ] as const) {
+      hoisted.clients.length = 0
+      hoisted.readJobSettings.mockResolvedValue([setting(job, 'claude-haiku-5-5')])
+      respond({ message: 'x', data: {} })
+      const out = await runUtilityTask({ kind, workspaceId: 'ws-1', userId: 'user-1', message: 'm' })
+      expect(out.model, kind).toBe('claude-haiku-5-5')
+    }
+  })
+
+  it('no person, a workspace\'s job, a reviewer or a caller\'s model: the constant, nothing read', async () => {
+    hoisted.readJobSettings.mockResolvedValue([setting('knowledge', 'claude-haiku-5-5')])
+    respond({ message: 'x' })
+    expect((await runUtilityTask({ kind: 'email_draft_reply', workspaceId: 'ws-1', userId: null, message: 'm', params: { tone: 't', userName: 'n' } })).model).toBe('claude-haiku-4-5-20251001')
+    respond({ message: 'x', data: {} })
+    expect((await runUtilityTask({ kind: 'claim_extraction', workspaceId: 'ws-1', userId: 'user-1', message: 'm' })).model).toBe('claude-haiku-4-5-20251001')
+    respond({ message: 'x', data: {} })
+    expect((await runUtilityTask({ kind: 'coding_precheck', workspaceId: 'ws-1', userId: 'user-1', message: 'm' })).model).toBe('claude-haiku-4-5-20251001')
+    expect(hoisted.readJobSettings).not.toHaveBeenCalled()
+  })
+
+  it('a model the job doesn\'t allow, or a failed read: the constant', async () => {
+    hoisted.readJobSettings.mockResolvedValue([setting('meetings', 'claude-opus-5-5')])
+    respond({ message: 'x', data: {} })
+    expect((await runUtilityTask({ kind: 'meeting_reply', workspaceId: 'ws-1', userId: 'user-1', message: 'm' })).model).toBe('claude-haiku-4-5-20251001')
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    hoisted.readJobSettings.mockRejectedValue(new Error('down'))
+    respond({ message: 'x' })
+    expect((await runUtilityTask({ kind: 'note_continuation', workspaceId: 'ws-1', userId: 'user-1', message: 'm' })).model).toBe('claude-haiku-4-5-20251001')
+    warn.mockRestore()
+  })
+
+  it('a premium model needs a paid plan: Auto (the constant) on an unpaid one', async () => {
+    hoisted.readJobSettings.mockResolvedValue([setting('drafts', 'claude-sonnet-5-5')])
+    respond({ message: 'x' })
+    expect((await runUtilityTask({ kind: 'draft_followup', workspaceId: 'ws-1', userId: 'user-1', message: 'm', params: { tone: 't' } })).model).toBe('claude-sonnet-5-5')
+    hoisted.usageRow = { reason: 'using_credits', is_paid_plan: false }
+    respond({ message: 'x' })
+    expect((await runUtilityTask({ kind: 'draft_followup', workspaceId: 'ws-1', userId: 'user-1', message: 'm', params: { tone: 't' } })).model).toBe('claude-haiku-4-5-20251001')
+  })
+
+  it('on the person\'s ChatGPT plan the plan\'s model runs, whatever the row says', async () => {
+    hoisted.readJobSettings.mockResolvedValue([setting('drafts', 'gpt-5.6-luna')])
+    respond({ message: 'x' })
+    const onUsage = vi.fn()
+    const out = await runUtilityTask({ kind: 'email_draft_reply', workspaceId: 'ws-1', userId: 'user-1', chatgptPlan: true, message: 'm', params: { tone: 't', userName: 'n' }, onUsage })
+    expect(out.model).toMatch(/^chatgpt-plan\//)
+    expect(hoisted.readJobSettings).not.toHaveBeenCalled()
+    expect(onUsage.mock.calls[0][0]).toMatchObject({ jobKey: 'drafts', jobEngine: 'chatgpt_plan' })
+    expect(out.usage.ledger).toEqual({ jobKey: 'drafts', engine: 'chatgpt_plan', payer: 'chatgpt_plan' })
+  })
+})
+
+describe('utilityUsageLedger: the job, the engine and who paid', () => {
+  it('own key when every step billed 0, credits when any billed above 0, unknown with a step that reported no cost', () => {
+    expect(utilityUsageLedger('email_draft_reply', 'claude-haiku-4-5-20251001', { billed: 0, zero: 2, unreported: 0 })).toEqual({ jobKey: 'drafts', engine: 'ours', payer: 'own_key' })
+    expect(utilityUsageLedger('email_draft_reply', 'claude-haiku-4-5-20251001', { billed: 1, zero: 1, unreported: 0 })).toEqual({ jobKey: 'drafts', engine: 'ours', payer: 'credits' })
+    expect(utilityUsageLedger('email_draft_reply', 'claude-haiku-4-5-20251001', { billed: 1, zero: 0, unreported: 1 })).toEqual({ jobKey: 'drafts', engine: 'ours' })
+    expect(utilityUsageLedger('email_draft_reply', 'claude-haiku-4-5-20251001', undefined)).toEqual({ jobKey: 'drafts', engine: 'ours' })
+  })
+
+  it('the plan pays a plan call; a web-research search on credits says nothing', () => {
+    expect(utilityUsageLedger('generate_title', 'chatgpt-plan/gpt-6.1-sol', { billed: 0, zero: 1, unreported: 0 })).toEqual({ jobKey: 'recording_notes', engine: 'chatgpt_plan', payer: 'chatgpt_plan' })
+    expect(utilityUsageLedger('plan_web_search', 'claude-haiku-4-5-20251001', { billed: 2, zero: 0, unreported: 0 })).toEqual({ jobKey: 'plan_research', engine: 'ours' })
   })
 })
 

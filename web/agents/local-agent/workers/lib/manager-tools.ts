@@ -88,6 +88,30 @@ export const MANAGER_TOOLS: readonly ManagerToolDef[] = [
   },
 ]
 
+/**
+ * A background job's manager tools (restricted mode, LOCAL_AGENT_RESTRICTED):
+ * `report`, and `finish` with a summary only. No `ask_manager`: nobody answers
+ * a background job live, and the job must never wait on a person (anything
+ * risky waits for the person's yes at the app's tool route, while the job goes
+ * on). No `pull_request`: a background job changes no files.
+ */
+export const BACKGROUND_MANAGER_TOOLS: readonly ManagerToolDef[] = [
+  MANAGER_TOOLS[0],
+  {
+    name: 'finish',
+    description:
+      'Finish the job: give a summary of what you did and found, including anything that is waiting for the person’s yes or was blocked. ' +
+      'Call it once the job is done, then end your turn.',
+    inputSchema: object({ summary: str('What you did and found, for the person.', 8000) }, ['summary']),
+    annotations,
+  },
+]
+
+/** The manager tools a job gets: a background job's (restricted) or the usual three. */
+export function managerToolsFor(restricted: boolean): readonly ManagerToolDef[] {
+  return restricted ? BACKGROUND_MANAGER_TOOLS : MANAGER_TOOLS
+}
+
 const FIELD = { report: 'text', ask_manager: 'question', finish: 'summary' } as const
 const LIMIT = { report: 4000, ask_manager: 2000, finish: 8000 } as const
 const REPLY = {
@@ -118,11 +142,15 @@ export function pullRequestFrom(v: unknown): { ask?: PullRequestAsk } | { error:
  * valid call; a bad call comes back as `isError` text the model can act on,
  * and emits nothing.
  */
-export function createManagerTools(emit: (event: NormalizedEvent, pullRequest?: PullRequestAsk) => void, mode: LocalAgentMode = 'read') {
+export function createManagerTools(emit: (event: NormalizedEvent, pullRequest?: PullRequestAsk) => void, mode: LocalAgentMode = 'read', opts: { restricted?: boolean } = {}) {
+  const restricted = opts.restricted === true
   return {
     async call(name: string, rawArgs: unknown, _signal: AbortSignal): Promise<ManagerToolResult> {
       if (name !== 'report' && name !== 'ask_manager' && name !== 'finish') return { text: `Unknown tool: ${name}`, isError: true }
+      // A background job has no one to ask (the server lists no ask_manager either: this is the backstop).
+      if (restricted && name === 'ask_manager') return { text: `Unknown tool: ${name}`, isError: true }
       const args = rawArgs && typeof rawArgs === 'object' && !Array.isArray(rawArgs) ? (rawArgs as Record<string, unknown>) : {}
+      if (restricted && name === 'finish' && args.pull_request !== undefined) return { text: 'This background job takes only a summary: there is no pull_request here.', isError: true }
       const field = FIELD[name]
       const v = args[field]
       if (typeof v !== 'string' || !v.trim()) return { text: `${field} is required`, isError: true }

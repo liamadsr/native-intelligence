@@ -168,7 +168,8 @@ describe('/api/ai/complete — server path on the eve utility agent', () => {
       outputTokens: 7,
     })
     expect(row.costUsd).toBeUndefined()
-    expect(row.metadata).toBeUndefined()
+    // No cache tokens: only the usage ledger's keys (the job this call is, what ran it, who paid).
+    expect(row.metadata).toEqual({ job_key: 'drafts', engine: 'ours', payer: 'own_key' })
     expect(typeof row.durationMs).toBe('number')
   })
 
@@ -203,7 +204,7 @@ describe('/api/ai/complete — server path on the eve utility agent', () => {
     )
     expect(await res.text()).toBe('z')
     const [, row] = hoisted.logUsage.mock.calls[0] as [string, Record<string, unknown>]
-    expect(row.metadata).toEqual({ cache_read_input_tokens: 800, cache_creation_input_tokens: 100 })
+    expect(row.metadata).toMatchObject({ cache_read_input_tokens: 800, cache_creation_input_tokens: 100, job_key: 'drafts', engine: 'ours' })
   })
 
   it('no workspace → the same fixed drafting model, no workspace on the token', async () => {

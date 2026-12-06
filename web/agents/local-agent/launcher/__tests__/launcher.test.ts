@@ -156,7 +156,10 @@ describe('the model launch (relay, a local model, or dev)', () => {
     expect(() => modelLaunchFromEnv({ LOCAL_AGENT_LOCAL_MODEL_BASE_URL: 'http://127.0.0.1:11434/v1' })).toThrow(/set together/)
     expect(() => modelLaunchFromEnv({ ...local, LOCAL_AGENT_MODEL_BASE_URL: 'https://nativeintelligence.dev/api/local-agent/model', LOCAL_AGENT_MODEL_TOKEN: token })).toThrow(/never has LOCAL_AGENT_MODEL_BASE_URL/)
     expect(() => modelLaunchFromEnv({ ...local, LOCAL_AGENT_DEV_ENV_FILE: '/tmp/.env.local' })).toThrow(/never has LOCAL_AGENT_DEV_ENV_FILE/)
-    expect(() => modelLaunchFromEnv({ ...local, LOCAL_AGENT_LOCAL_MODEL_BASE_URL: 'http://192.168.1.4:11434/v1' })).toThrow(/loopback/)
+    expect(() => modelLaunchFromEnv({ ...local, LOCAL_AGENT_LOCAL_MODEL_BASE_URL: 'http://8.8.8.8:11434/v1' })).toThrow(/private/)
+    expect(() => modelLaunchFromEnv({ ...local, LOCAL_AGENT_LOCAL_MODEL_BASE_URL: 'http://box.local:11434/v1' })).toThrow(/private/)
+    // A server the person added (phase 2): the private address the desktop checked.
+    expect(modelLaunchFromEnv({ ...local, LOCAL_AGENT_LOCAL_MODEL_BASE_URL: 'http://192.168.1.4:11434/v1' }).kind).toBe('local')
     expect(() => modelLaunchFromEnv({ ...local, LOCAL_AGENT_LOCAL_MODEL_ID: 'has space' })).toThrow(/model id/)
     expect(() => modelLaunchFromEnv({ ...local, LOCAL_AGENT_LOCAL_MODEL_SERVER: 'vllm' })).toThrow(/ollama or lmstudio/)
     expect(() => modelLaunchFromEnv({ ...local, LOCAL_AGENT_MODEL_TOKEN: 'a b' })).toThrow(/not a model token/)

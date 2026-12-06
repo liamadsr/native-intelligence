@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import { LINKS } from '../lib/driver'
-import { DRIVERS, entryEnv, loadRegistry, modelChoiceRefusal, parseRegistry } from '../lib/registry'
+import { CODEX_BACKGROUND_REFUSAL, DRIVERS, backgroundJobsRefusal, entryEnv, loadRegistry, modelChoiceRefusal, parseRegistry } from '../lib/registry'
 const REGISTRY = loadRegistry()
 
 const good = {
@@ -26,7 +26,7 @@ describe('the shipped registry', () => {
     // Only the login file is shared, never the folder (its settings, rules and skills would run outside the fence).
     expect(REGISTRY.codex.login).toEqual({ files: [{ path: '.codex/auth.json', scratch: ['.auth-*', 'auth.json.lock', 'auth.lock'] }] })
     expect(REGISTRY['claude-code']).toMatchObject({ homeFolders: ['.claude'], login: { keychain: true, files: [] } })
-    for (const e of Object.values(REGISTRY)) expect(Object.keys(e).sort()).toEqual(['cli', 'driver', 'efforts', 'env', 'homeFolders', 'label', 'login', 'models', 'signInHint'])
+    for (const e of Object.values(REGISTRY)) expect(Object.keys(e).sort()).toEqual(['backgroundJobs', 'cli', 'driver', 'efforts', 'env', 'homeFolders', 'label', 'login', 'models', 'signInHint'])
   })
 
   it('names only links the driver has', () => {
@@ -57,6 +57,24 @@ describe('parseRegistry', () => {
 
   it('refuses a key that is not a worker id', () => {
     expect(() => parseRegistry({ 'Demo Agent': good })).toThrow(/not a worker id/)
+  })
+})
+
+describe('background jobs (backgroundJobs)', () => {
+  it('marks Claude Code and not Codex; Codex’s refusal is the contract’s one sentence', () => {
+    expect(REGISTRY['claude-code'].backgroundJobs).toBe(true)
+    expect(REGISTRY.codex.backgroundJobs).toBe(false)
+    expect(backgroundJobsRefusal(REGISTRY['claude-code'])).toBeNull()
+    expect(backgroundJobsRefusal(REGISTRY.codex)).toBe('Codex can’t yet be started with its own file-editing tool turned off, so it can’t run background jobs.')
+    expect(CODEX_BACKGROUND_REFUSAL).toBe(backgroundJobsRefusal(REGISTRY.codex))
+  })
+
+  it('is false when absent, refused when not a boolean, and a Codex entry marked anyway is still refused', () => {
+    expect(parseRegistry({ demo: good }).demo.backgroundJobs).toBe(false)
+    expect(backgroundJobsRefusal(parseRegistry({ demo: good }).demo)).toBe('Demo Agent can’t run background jobs in this version of Native Intelligence.')
+    expect(() => parseRegistry({ demo: { ...good, backgroundJobs: 'yes' } })).toThrow(/backgroundJobs must be a boolean/)
+    expect(backgroundJobsRefusal(parseRegistry({ demo: { ...good, backgroundJobs: true } }).demo)).toBeNull()
+    expect(backgroundJobsRefusal({ ...REGISTRY.codex, backgroundJobs: true })).toBe(CODEX_BACKGROUND_REFUSAL)
   })
 })
 
