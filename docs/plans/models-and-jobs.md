@@ -954,8 +954,19 @@ in all on a computer: 15 s for the computer, 15 s for our model if the computer 
 **The live copilot stays on our models** (`turn-composition.ts resolveLiveAgentModel`): one
 call to a computer's model at a time against a tick of up to 8 steps in 120 s, and the batch
 pass's 50 steps over a whole meeting don't fit 32K. The page should say: "On a model on your
-computer, only the replies your agent gives when it attends a meeting for you run there; live
-notes and the copilot stay on our models."
+computer, your chat with your agent during a call runs there, and so do the replies it gives
+when it attends a meeting for you; live notes and the suggestions it makes on its own during a
+call stay on our models."
+
+**The chat during a call follows Meetings (2026-12-07).** What the person types to their agent
+during one of their own calls is a chat-agent turn in the capture's conversation. It used to be
+refused the computer ("a chat during a live meeting runs on our models"); now where it runs is
+the Meetings setting's call, not the main agent's messages': `local-route.ts localTurnJob`
+(the model-call and tool sides) and `chat-run-rebuild.ts` (`callChat`) name `meetings` for such
+a turn, decided server-side from the conversation (`live-turn-gate.ts isLiveCallConversation`).
+A call that ended within 15 minutes still counts on the model-call side, so a turn that started
+during it is not refused half-way. The turn keeps the note-taker's line (`tell_note_taker`) on
+the computer's short tool list. Its model on OUR models is still the main agent's pick.
 
 ### Not verified
 - A real local model answering a real chat turn end to end (adapter → route → queue → desktop

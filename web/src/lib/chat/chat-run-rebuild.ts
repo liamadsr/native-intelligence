@@ -92,7 +92,7 @@ import { chatTurnJobOf, isJobKey, type JobEngine, type JobKey } from '@/lib/ai/j
 import { resolveJobFromSetting, type ResolvedJob } from '@/lib/ai/jobs/resolve'
 import { mainMessagesSetting, readConversationJobSetting } from '@/lib/ai/jobs/conversation-setting'
 import { readSavedAgentModel } from '@/lib/ai/agent-model-store'
-import { THIRD_PARTY_AGENT_SURFACE, THIRD_PARTY_HOME_TURN_REASONS, localConversationJob, localDecisionWords, routeConversationLocal, type LocalDecision } from '@/lib/ai/jobs/local-route'
+import { THIRD_PARTY_AGENT_SURFACE, THIRD_PARTY_HOME_TURN_REASONS, localConversationJob, localDecisionWords, mayBeLiveCallChat, routeConversationLocal, type LocalDecision } from '@/lib/ai/jobs/local-route'
 import { withheldOnLocalChat } from '@/lib/local-agent/off-server-tools'
 import { LOCAL_MODEL_WINDOW_TOKENS } from '@/lib/local-agent/local-model-wire'
 import { planContextFromUsage, readJobSettings, type JobSetting } from '@/lib/ai/jobs/store'
@@ -155,7 +155,7 @@ import {
 import { CARDS_SECTION_KEY, parseCardContext, renderCardsSection, type CardContextEntry } from '@/lib/chat-cards/context'
 import { cardKindAllowed, personalCardKindsFor } from './personal-card-kinds'
 import { isTimeZone } from '@/lib/chat-cards/calendar'
-import { isLiveCallTurn } from '@/lib/live-agent/live-turn-gate'
+import { isLiveCallConversation, isLiveCallTurn, LIVE_CALL_ENDED_GRACE_MS } from '@/lib/live-agent/live-turn-gate'
 import { buildEnvironmentSection, ENVIRONMENT_SECTION_KEY } from './environment-section'
 import { LOCAL_AGENT_TOOL_NAMES } from '@/lib/ai/tools/local-agent'
 import { CLOUD_CODING_TOOL_NAMES } from '@/lib/ai/tools/cloud-coding'
@@ -834,6 +834,10 @@ export async function rebuildChatSpec(
   // (loadScheduledTurnSettings), so a scheduled turn costs no extra query.
   const scheduledLoad = turnJob.jobKey === 'main_scheduled' && turnJob.settable && !checkIn ? loadScheduledTurnSettings(supabase, claims.userId) : null
   const jobSettingLoad = scheduledLoad ? scheduledLoad.then((s) => s.scheduled) : loadChatTurnSetting(supabase, claims.userId, turnJob)
+  // A call's chat follows Meetings (see `callChat` below): its setting loads
+  // with the rest, so a live turn costs no extra round trip.
+  const readMeetingsSetting = () => readConversationJobSetting(supabase, claims.userId, 'meetings').catch(() => null)
+  const meetingsSettingLoad = liveTurn && mayBeLiveCallChat(claims) ? readMeetingsSetting() : null
   const messagesSettingLoad: Promise<JobSetting | null> | null = scheduledLoad ? scheduledLoad.then((s) => s.messages) : null
   messagesSettingLoad?.catch(() => {})
   // Enforce mode only (JEV_TIER_MODE): Jev runs beside the loads, under its
@@ -950,16 +954,43 @@ export async function rebuildChatSpec(
   // the hand-over to the person's own agent happens before the chat runs, so
   // here it runs on our models and says so. A local-model setting runs on the
   // computer when it is ready (localConversationTurn), else by the job's rule.
+  // The person's chat with their agent during one of their own calls follows
+  // Meetings, not the main agent's messages (the owner's word, 2026-12-07;
+  // local-route.ts localTurnJob is the same rule on the model-call side). A
+  // turn that did not ask as live but whose main job is set to a computer is
+  // checked too, with the same grace after the call's end as that side
+  // (LIVE_CALL_ENDED_GRACE_MS), so both sides name the same job. Our own model of such a
+  // turn stays the main agent's pick: only where it runs follows Meetings.
+  const callChat =
+    !chatgptPlan &&
+    mayBeLiveCallChat(claims) &&
+    (liveTurn ||
+      (resolvedJob.engine === 'local' &&
+        (await isLiveCallConversation(supabase, {
+          conversationId: claims.conversationId,
+          workspaceId: claims.workspaceId,
+          userId: claims.userId,
+          endedGraceMs: LIVE_CALL_ENDED_GRACE_MS,
+        }))))
+  const placeJob = callChat
+    ? resolveJobFromSetting(
+        'meetings',
+        await (meetingsSettingLoad ?? readMeetingsSetting()),
+        planContextFromUsage(usageRow),
+      )
+    : resolvedJob
   const local = chatgptPlan
     ? { decision: null, fellBack: null }
     : await localConversationTurn(supabase, {
         claims,
-        resolved: resolvedJob,
-        turnJobKey: turnJob.jobKey,
-        liveTurn,
+        resolved: placeJob,
+        turnJobKey: callChat ? 'meetings' : turnJob.jobKey,
+        liveTurn: callChat,
         attachments: (turn.route?.attachmentKinds?.length ?? 0) + (turn.systemContext?.chatFiles?.length ?? 0) > 0,
       })
   const localTurn = local.decision
+  // The job a turn on the computer (or one that fell back from it) is named under: Meetings for a call's chat.
+  const specJobKey: JobKey | null = callChat && (localTurn || local.fellBack) ? 'meetings' : turnJob.jobKey
   const jobEngine: JobEngine = chatgptPlan ? 'chatgpt_plan' : localTurn ? 'local' : 'ours'
   const threadOpts = { device: isDevice, chosen }
   const modelId = chatThreadModel(route.tier, threadOpts)
@@ -1252,7 +1283,10 @@ export async function rebuildChatSpec(
   const fullCoreToolNames = computeCoreToolNames(ceiling, ceilingTools, externalMcpToolNames, extraCoreToolNames)
   // The computer's model gets the short core (LOCAL_CHAT_CORE_TOOLS): every
   // other tool stays reachable through search_tools.
-  const coreToolNames = localTurn ? fullCoreToolNames.filter((name) => LOCAL_CHAT_CORE_TOOLS.has(name)) : fullCoreToolNames
+  // A call's chat keeps the note-taker's line there too (LIVE_MEETING_TOOL_NAMES).
+  const coreToolNames = localTurn
+    ? fullCoreToolNames.filter((name) => LOCAL_CHAT_CORE_TOOLS.has(name) || (liveTurn && LIVE_MEETING_TOOL_NAMES.includes(name)))
+    : fullCoreToolNames
 
   // Per-user Gateway attribution (Phase A). The feature matches the surface's
   // logUsage: 'ai_chat' (persist-eve-turn.ts) or 'device_ask' (/api/device/ask).
@@ -1304,7 +1338,7 @@ export async function rebuildChatSpec(
       gatewayTelemetry,
       modelPolicy,
       modelRoute,
-      ...(turnJob.jobKey ? { jobKey: turnJob.jobKey } : {}),
+      ...(specJobKey ? { jobKey: specJobKey } : {}),
       jobEngine,
       ...localSpecFields,
       ...(firstStepCache ? { firstStepCache } : {}),
@@ -1324,7 +1358,7 @@ export async function rebuildChatSpec(
     gatewayTelemetry,
     modelPolicy,
     modelRoute,
-    ...(turnJob.jobKey ? { jobKey: turnJob.jobKey } : {}),
+    ...(specJobKey ? { jobKey: specJobKey } : {}),
     jobEngine,
     ...localSpecFields,
     ...(firstStepCache ? { firstStepCache } : {}),
@@ -1440,8 +1474,9 @@ export type ChatFellBack = { from: 'local' | 'claude_code'; reason: string }
 /**
  * Why a turn whose job is set to the computer's model runs on ours anyway,
  * or null when it may run there. Only the person's own home thread runs
- * there (localConversationJob); a chat during a live meeting stays with the
- * meeting's models; and a message with a file or picture runs on ours,
+ * there (localConversationJob), under its own job, and their chat during one
+ * of their own calls under Meetings (`liveTurn`: the caller has already
+ * checked mayBeLiveCallChat); and a message with a file or picture runs on ours,
  * because the computer's model is sent text only (local-model-wire.ts) and
  * would answer without having seen it. Pure.
  */
@@ -1451,9 +1486,8 @@ export function localTurnUnsupported(args: {
   liveTurn: boolean
   attachments: boolean
 }): string | null {
-  const job = localConversationJob(args.claims)
+  const job = args.liveTurn && mayBeLiveCallChat(args.claims) ? 'meetings' : localConversationJob(args.claims)
   if (!job || job !== args.turnJobKey) return 'this conversation always runs on our models'
-  if (args.liveTurn) return 'a chat during a live meeting runs on our models'
   if (args.attachments) return 'this message has a file or picture, which the model on your computer can’t read, so it ran on our models'
   return null
 }

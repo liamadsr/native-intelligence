@@ -130,7 +130,7 @@ function query(table: string) {
 
 vi.mock('@/lib/admin', () => ({ getServiceClient: () => db.client }))
 // The live-turn gate's own reads are its test's (live-turn-gate.test.ts).
-vi.mock('@/lib/live-agent/live-turn-gate', () => ({ isLiveCallTurn: async () => true }))
+vi.mock('@/lib/live-agent/live-turn-gate', () => ({ LIVE_CALL_ENDED_GRACE_MS: 900_000, isLiveCallConversation: async () => false, isLiveCallTurn: async () => true }))
 
 // The usage check is one RPC on the service client; modeled as one read.
 vi.mock('@/lib/ai/auth', () => ({

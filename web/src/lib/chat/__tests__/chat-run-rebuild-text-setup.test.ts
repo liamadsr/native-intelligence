@@ -47,7 +47,7 @@ vi.mock('@/lib/agent-events/member-time-zone', () => ({
   readMemberTimeZone: vi.fn(async () => ({ timeZone: 'Europe/Berlin', source: 'member' })),
   saveMemberTimeZone: vi.fn(async () => true),
 }))
-vi.mock('@/lib/live-agent/live-turn-gate', () => ({ isLiveCallTurn: vi.fn(async () => false) }))
+vi.mock('@/lib/live-agent/live-turn-gate', () => ({ LIVE_CALL_ENDED_GRACE_MS: 900_000, isLiveCallConversation: async () => false, isLiveCallTurn: vi.fn(async () => false) }))
 
 import { createFakeSupabase, type FakeQuery, type FakeResult } from '@/lib/live-agent/__tests__/helpers/live-turn-fixture'
 // A connected website (src/lib/website/section.ts): none here.

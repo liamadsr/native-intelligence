@@ -112,7 +112,7 @@ export const LOCAL_CONVERSATION_NOTE =
   'Answers arrive whole, not word by word, and it can’t reach the web. Anything that sends, shares or posts waits for your yes. A smaller model on your computer may do this less well than ours.'
 
 /** Meetings on a computer's model: only the replies run there. A computer takes one call at a time, and the live copilot's ticks can't queue behind it. */
-export const MEETINGS_LOCAL_NOTE = 'Only the replies your agent gives when it attends a meeting for you run there. Live notes and the copilot stay on our models.'
+export const MEETINGS_LOCAL_NOTE = 'Your chat with your agent during a call runs there, and so do the replies it gives when it attends a meeting for you. Live notes and the suggestions it makes on its own during a call stay on our models.'
 
 /** A conversation job on the person's own Claude Code. */
 export const OWN_CONVERSATION_NOTE =

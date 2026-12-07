@@ -62,6 +62,7 @@ vi.mock('@/lib/website/section', () => ({
 }))
 const liveGate = vi.hoisted(() => ({ live: true, calls: [] as unknown[] }))
 vi.mock('@/lib/live-agent/live-turn-gate', () => ({
+  LIVE_CALL_ENDED_GRACE_MS: 900_000, isLiveCallConversation: async () => liveGate.live,
   isLiveCallTurn: async (_s: unknown, input: unknown) => {
     liveGate.calls.push(input)
     return liveGate.live

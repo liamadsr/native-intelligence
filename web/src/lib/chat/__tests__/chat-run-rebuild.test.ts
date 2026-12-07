@@ -61,7 +61,7 @@ vi.mock('@/lib/documents/product-facts-rider', async (importOriginal) => ({
 }))
 // The server's say on a live turn (its own test: live-turn-gate.test.ts).
 const liveGate = vi.hoisted(() => ({ live: true }))
-vi.mock('@/lib/live-agent/live-turn-gate', () => ({ isLiveCallTurn: vi.fn(async () => liveGate.live) }))
+vi.mock('@/lib/live-agent/live-turn-gate', () => ({ LIVE_CALL_ENDED_GRACE_MS: 900_000, isLiveCallConversation: async () => false, isLiveCallTurn: vi.fn(async () => liveGate.live) }))
 
 // Jev's model.tier (shadow) is fired after an undecided turn's spec: recorded here, never awaited.
 const jevCalls = vi.hoisted(() => [] as unknown[][])
