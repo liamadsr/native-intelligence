@@ -20,10 +20,17 @@
  * a model that can't run the effort set puts the effort back to Auto.
  *
  * Phase 2: a line under the job says where its next run happens (as the
- * Engines tab's cards say it). An engine picker appears only when more than
- * one engine is really selectable for the job (our models and the person's
- * connected ChatGPT plan, on the jobs the plan is wired for); on the plan
- * the model is the plan's own, so the model and effort pickers go.
+ * Engines tab's cards say it). Every row a person can set has a "Runs on"
+ * picker (./place-options.ts): our models, the person's ChatGPT plan, and per
+ * computer a local model and Claude Code, ready or not. A place that needs
+ * setting up starts its setup from the picker (a model to choose, the
+ * computer's confirm: ./use-computer-ask.ts, ./place-setup.tsx) and the job
+ * is saved there once the computer says yes; one that can't be used says
+ * why. On the plan the model is the plan's own, so the model and effort
+ * pickers go.
+ *
+ * The conversation jobs (the main agent's two, meetings) on a computer say
+ * how they answer there: whole answers, no web, sends wait for a yes.
  *
  * Phase 3: a job that runs on a computer has its rule for when that computer
  * isn't available under its row (unavailable-rule.tsx), even on a locked row
@@ -53,14 +60,17 @@
  * control clears the rule (?part=rule), worded "Use the job's own rule" when
  * the row's Reset is there too.
  */
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Check, Lock } from 'lucide-react'
 import { oneAtATime } from '@/lib/account-setting'
 import { SettingsSelect, type SettingsSelectOption } from '@/components/settings/settings-select'
-import type { AiJobMutationResponse, AiJobView, FixedServiceView } from '@/lib/ai/jobs/api-types'
+import type { AiJobMutationResponse, AiJobView, FixedServiceView, JobPlacesView } from '@/lib/ai/jobs/api-types'
 import type { OwnAgentEngine } from '@/lib/ai/jobs/api-types'
-import { AI_JOBS_URL, effortLabel, formatUsd, resetUrl, saveErrorFrom, SAVE_FAILED, whereItRuns } from './format'
+import { AI_JOBS_URL, CHATGPT_CONNECT_HREF, effortLabel, formatUsd, resetUrl, saveErrorFrom, SAVE_FAILED, whereItRuns } from './format'
+import { PLACE, placeChoice, placeOptions } from './place-options'
+import { PlaceSetupLine, setupEndedWords, type SetupState } from './place-setup'
 import { UnavailableRule } from './unavailable-rule'
+import { useComputerAsk } from './use-computer-ask'
 
 export type JobRowMode = 'edit' | 'readonly' | 'plan'
 
@@ -75,11 +85,9 @@ interface Pick {
 }
 
 /** The engine picker's value for a computer's model. */
-const LOCAL_PREFIX = 'local:'
+const LOCAL_PREFIX = PLACE.local
 /** The engine picker's value for a computer's own agent. */
-const OWN_PREFIX = 'own:'
-/** The engine picker's value for an own agent that can't be chosen (Codex). */
-const BLOCKED_PREFIX = 'blocked:'
+const OWN_PREFIX = PLACE.own
 /** The own agent's model picker's value for the agent's own default. */
 const AGENT_DEFAULT = 'agent-default'
 
@@ -91,6 +99,25 @@ export const OWN_AGENT_NOTE = 'Runs with your Claude subscription, with Native I
 
 /** The one sentence a job on a computer's model shows. */
 export const LOCAL_MODEL_NOTE = 'A smaller model on your computer may do this less well than ours, and there it has Native Intelligence’s tools only: it can’t send, share or post anything, or reach the web.'
+
+/** The conversation jobs (the main agent's two, meetings): on a computer they answer people, so their notes say how. */
+const CONVERSATION_JOBS = new Set(['main_messages', 'main_scheduled', 'meetings'])
+
+/** A conversation job on a computer's model. */
+export const LOCAL_CONVERSATION_NOTE =
+  'Answers arrive whole, not word by word, and it can’t reach the web. Anything that sends, shares or posts waits for your yes. A smaller model on your computer may do this less well than ours.'
+
+/** Meetings on a computer's model: the live copilot can't wait for it. */
+export const MEETINGS_LOCAL_NOTE = 'During a call, the live copilot uses our models when your computer doesn’t answer in time.'
+
+/** A conversation job on the person's own Claude Code. */
+export const OWN_CONVERSATION_NOTE =
+  'Runs with your Claude subscription on that computer. Answers arrive whole, not word by word, and it can’t reach the web. Anything that sends, shares or posts waits for your yes.'
+
+/** After a computer says yes, how often (and how many times) the save is tried while its app reports the change. */
+export const SETUP_SAVE_RETRY_MS = 3000
+export const SETUP_SAVE_TRIES = 30
+const NOT_YET_CODES = new Set(['AGENT_NOT_ALLOWED', 'DEVICE_NOT_READY'])
 
 type Status = { kind: 'saved'; modelLabel: string; reset: boolean } | { kind: 'error'; message: string } | null
 
@@ -110,10 +137,39 @@ function isChanged(job: AiJobView, pick: Pick): boolean {
   )
 }
 
-export function JobRow({ job, mode, onReplace }: { job: AiJobView; mode: JobRowMode; onReplace: (job: AiJobView) => void }) {
+export function JobRow({
+  job,
+  mode,
+  onReplace,
+  places,
+  onPlacesChanged,
+  placesSavable = true,
+}: {
+  job: AiJobView
+  mode: JobRowMode
+  onReplace: (job: AiJobView) => void
+  /** Every place a job could run (AiJobsResponse.places); absent: only the ready ones the row names. */
+  places?: JobPlacesView | null
+  /** A setup from the picker changed a computer: the page reads every row again. */
+  onPlacesChanged?: () => void
+  /** False before the database can hold a job's setting (migration 729): only our models, so no "Runs on" picker. */
+  placesSavable?: boolean
+}) {
   // The pick being saved, shown before the answer; null once it lands or fails.
   const [pending, setPending] = useState<Pick | null>(null)
   const [status, setStatus] = useState<Status>(null)
+  // A place being set up from the picker, and the pick to save once its computer says yes.
+  const [setup, setSetup] = useState<SetupState | null>(null)
+  const target = useRef<{ pick: Pick; name: string } | null>(null)
+  const { post } = useComputerAsk((answer) => {
+    const t = target.current
+    if (!t) return
+    if (answer === 'confirmed') void saveAfterSetup(t.pick, t.name)
+    else {
+      target.current = null
+      setSetup({ kind: 'ended', message: setupEndedWords(answer, t.name, null) })
+    }
+  })
 
   const savedEngine = job.setting?.engine
   const saved: Pick = {
@@ -131,30 +187,79 @@ export function JobRow({ job, mode, onReplace }: { job: AiJobView; mode: JobRowM
   const changed = pending ? isChanged(job, pending) : job.changed
   const saving = pending !== null
 
+  /** One save of `next` (a reset is a DELETE of the engine part). */
+  async function request(next: Pick, reset: boolean) {
+    // In line with the account's other saves: the main agent's pick is kept
+    // in the account's metadata, and two rewrites at once could undo each
+    // other.
+    const res = await oneAtATime(() =>
+      reset
+        ? fetch(resetUrl(job.key, 'engine'), { method: 'DELETE' })
+        : fetch(`${AI_JOBS_URL}/${encodeURIComponent(job.key)}`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              engine: next.engine,
+              model: next.model,
+              effort: next.effort,
+              ...(usesDevice(next.engine) ? { deviceId: next.deviceId ?? null } : {}),
+            }),
+          }),
+    )
+    const body = (await res.json().catch(() => null)) as (Partial<AiJobMutationResponse> & { code?: unknown; error?: unknown }) | null
+    return { res, body }
+  }
+
+  /**
+   * After the computer said yes: save the job there. Its app reports the
+   * change with its next check-in, so until then the save is refused as not
+   * yet allowed or not ready; it is tried again for a while.
+   */
+  async function saveAfterSetup(next: Pick, name: string) {
+    setSetup({ kind: 'saving', name })
+    for (let tries = 1; ; tries++) {
+      try {
+        const { res, body } = await request(next, false)
+        if (res.ok && body?.job) {
+          target.current = null
+          onReplace(body.job)
+          setSetup({ kind: 'saved', label: body.job.resolved.modelLabel })
+          onPlacesChanged?.()
+          return
+        }
+        if (!(res.status === 400 && NOT_YET_CODES.has(String(body?.code))) || tries >= SETUP_SAVE_TRIES) {
+          target.current = null
+          setSetup({ kind: 'ended', message: res.ok ? SAVE_FAILED : saveErrorFrom(body) })
+          onPlacesChanged?.()
+          return
+        }
+      } catch {
+        if (tries >= SETUP_SAVE_TRIES) {
+          target.current = null
+          setSetup({ kind: 'ended', message: SAVE_FAILED })
+          return
+        }
+      }
+      await new Promise((r) => setTimeout(r, SETUP_SAVE_RETRY_MS))
+    }
+  }
+
+  /** Ask a computer for a setup, then (on its yes) save `next` there. */
+  function startSetup(deviceId: string, name: string, next: Pick, what: Parameters<typeof post>[1]) {
+    target.current = { pick: next, name }
+    setStatus(null)
+    setSetup({ kind: 'confirm', name })
+    void post(deviceId, what)
+  }
+
   async function save(next: Pick) {
     if (next.engine === shown.engine && next.model === shown.model && next.effort === shown.effort && (next.deviceId ?? null) === (shown.deviceId ?? null)) return
     const reset = next.engine === 'ours' && next.model === null && next.effort === null
     setPending(next)
     setStatus(null)
+    setSetup(null)
     try {
-      // In line with the account's other saves: the main agent's pick is kept
-      // in the account's metadata, and two rewrites at once could undo each
-      // other.
-      const res = await oneAtATime(() =>
-        reset
-          ? fetch(resetUrl(job.key, 'engine'), { method: 'DELETE' })
-          : fetch(`${AI_JOBS_URL}/${encodeURIComponent(job.key)}`, {
-              method: 'PUT',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                engine: next.engine,
-                model: next.model,
-                effort: next.effort,
-                ...(usesDevice(next.engine) ? { deviceId: next.deviceId ?? null } : {}),
-              }),
-            }),
-      )
-      const body = (await res.json().catch(() => null)) as (Partial<AiJobMutationResponse> & { code?: unknown }) | null
+      const { res, body } = await request(next, reset)
       if (!res.ok || !body?.job) {
         setStatus({ kind: 'error', message: res.ok ? SAVE_FAILED : saveErrorFrom(body) })
         return
@@ -174,8 +279,6 @@ export function JobRow({ job, mode, onReplace }: { job: AiJobView; mode: JobRowM
   const heldBack = !pending && job.setting !== null && job.resolved.settingIgnored === 'plan'
   // The job set to the ChatGPT plan, but no plan is connected now: it runs on our models.
   const planGone = !pending && job.setting?.engine === 'chatgpt_plan' && job.resolved.settingIgnored === 'plan_not_connected'
-  // The engines this job can really be put on now; a picker only when there is a choice.
-  const engines = job.engines.filter((e) => e.selectable && (e.id === 'ours' || e.id === 'chatgpt_plan'))
   const localSelectable = job.engines.some((e) => e.id === 'local' && e.selectable)
   const computers = localSelectable ? job.localComputers : []
   const onPlanEngine = shown.engine === 'chatgpt_plan'
@@ -183,26 +286,8 @@ export function JobRow({ job, mode, onReplace }: { job: AiJobView; mode: JobRowM
   const onOwn = isOwnEngine(shown.engine)
   const ownSelectable = job.engines.some((e) => e.id === 'claude_code' && e.selectable)
   const ownComputers = ownSelectable ? (job.ownAgentComputers ?? []).filter((c) => c.engine === 'claude_code') : []
-  // On a row that offers an own agent, the agents it can't take (Codex) are listed, not pickable, with their reason.
-  const blockedOwn = ownComputers.length > 0 ? job.engines.filter((e) => isOwnEngine(e.id) && !e.selectable && e.reason) : []
-  const engineOptions: SettingsSelectOption<string>[] = [
-    ...engines.map((e) => ({
-      value: e.id,
-      label: e.label,
-      description: e.id === 'ours' ? 'Native Intelligence’s models, billed as usual.' : 'Runs on your connected ChatGPT plan, at no cost here.',
-    })),
-    ...computers.map((c) => ({
-      value: `${LOCAL_PREFIX}${c.deviceId}`,
-      label: `A local model on ${c.name}`,
-      description: `${c.modelLabel}, on ${c.name}. Nothing is billed here.`,
-    })),
-    ...ownComputers.map((c) => ({
-      value: `${OWN_PREFIX}${c.deviceId}`,
-      label: `Your ${c.agentLabel} on ${c.name}`,
-      description: `Runs on ${c.name} with your Claude subscription. Nothing is billed here.`,
-    })),
-    ...blockedOwn.map((e) => ({ value: `${BLOCKED_PREFIX}${e.id}`, label: e.label, description: e.reason ?? undefined, disabled: true })),
-  ]
+  // Every place the job could run, ready or needing setup, and the ones it can't, with why (./place-options.ts).
+  const engineOptions: SettingsSelectOption<string>[] = placeOptions(job, places)
   // Saved to a computer that can't take it now (removed, or its model unpicked): still shown, so the picker names it.
   if (onLocal && shown.deviceId && !computers.some((c) => c.deviceId === shown.deviceId)) {
     engineOptions.push({ value: `${LOCAL_PREFIX}${shown.deviceId}`, label: 'A local model on a computer that can’t take it now', description: 'Pick another engine, or pick a model on that computer.', disabled: true })
@@ -216,7 +301,39 @@ export function JobRow({ job, mode, onReplace }: { job: AiJobView; mode: JobRowM
       disabled: true,
     })
   }
-  const showEngine = showControls && (engineOptions.filter((o) => !o.disabled).length > 1 || onLocal || onOwn)
+  // Every row a person can set shows where it runs, even with one place to pick: the others say why not.
+  const showEngine = showControls && (placesSavable || shown.engine !== 'ours')
+  const settingUp = setup?.kind === 'confirm' || setup?.kind === 'saving'
+  const conversation = CONVERSATION_JOBS.has(job.key)
+
+  function pickPlace(value: string) {
+    const choice = placeChoice(value, places)
+    if (!choice) return
+    if (choice.kind === 'connect_chatgpt') {
+      window.location.assign(CHATGPT_CONNECT_HREF)
+      return
+    }
+    if (choice.kind === 'setup_local') {
+      setStatus(null)
+      setSetup({ kind: 'choose_model', deviceId: choice.deviceId, name: choice.name, found: choice.found })
+      return
+    }
+    if (choice.kind === 'setup_own') {
+      startSetup(choice.deviceId, choice.name, { engine: 'claude_code', model: null, effort: null, deviceId: choice.deviceId }, {
+        backgroundAgent: { worker: 'claude-code', allow: true },
+      })
+      return
+    }
+    void save(
+      choice.kind === 'local'
+        ? { engine: 'local', model: null, effort: null, deviceId: choice.deviceId }
+        : choice.kind === 'own'
+          ? { engine: 'claude_code', model: null, effort: null, deviceId: choice.deviceId }
+          : choice.kind === 'chatgpt_plan'
+            ? { engine: 'chatgpt_plan', model: null, effort: null }
+            : { engine: 'ours', model: null, effort: null },
+    )
+  }
   // An own agent's trigger names the agent and the computer in few words (the option says it in full).
   const engineTrigger = onOwn ? `${agentLabelOf(job, shown.deviceId)} · ${ownNameOf(job, shown.deviceId) || 'not available'}` : undefined
   const engineValue = onLocal ? `${LOCAL_PREFIX}${shown.deviceId ?? ''}` : onOwn ? `${OWN_PREFIX}${shown.deviceId ?? ''}` : shown.engine
@@ -347,18 +464,8 @@ export function JobRow({ job, mode, onReplace }: { job: AiJobView; mode: JobRowM
                 value={engineValue}
                 options={engineOptions}
                 triggerLabel={engineTrigger}
-                onChange={(v) =>
-                  void save(
-                    v.startsWith(LOCAL_PREFIX)
-                      ? { engine: 'local', model: null, effort: null, deviceId: v.slice(LOCAL_PREFIX.length) }
-                      : v.startsWith(OWN_PREFIX)
-                        ? { engine: 'claude_code', model: null, effort: null, deviceId: v.slice(OWN_PREFIX.length) }
-                      : v === 'chatgpt_plan'
-                        ? { engine: 'chatgpt_plan', model: null, effort: null }
-                        : { engine: 'ours', model: null, effort: null },
-                  )
-                }
-                disabled={saving}
+                onChange={pickPlace}
+                disabled={saving || settingUp}
                 width={onOwn ? 'w-64' : 'w-60'}
                 panelWidth="w-80"
               />
@@ -443,9 +550,18 @@ export function JobRow({ job, mode, onReplace }: { job: AiJobView; mode: JobRowM
         )}
       </div>
 
+      <PlaceSetupLine
+        setup={setup}
+        onCancel={() => setSetup(null)}
+        onChooseModel={(server, model) => {
+          if (setup?.kind !== 'choose_model') return
+          startSetup(setup.deviceId, setup.name, { engine: 'local', model: null, effort: null, deviceId: setup.deviceId }, { server, model })
+        }}
+      />
       {onLocal && mode === 'edit' && (
         <p data-job-local-note="" className="-mt-2 px-5 pb-3 text-xs text-muted-foreground">
-          {LOCAL_MODEL_NOTE}
+          {conversation ? LOCAL_CONVERSATION_NOTE : LOCAL_MODEL_NOTE}
+          {job.key === 'meetings' && ` ${MEETINGS_LOCAL_NOTE}`}
         </p>
       )}
       {onOwn && mode === 'edit' && !pending && ownAgent?.problem && (
@@ -455,7 +571,7 @@ export function JobRow({ job, mode, onReplace }: { job: AiJobView; mode: JobRowM
       )}
       {onOwn && mode === 'edit' && (
         <p data-job-own-note="" className="-mt-2 px-5 pb-3 text-xs text-muted-foreground">
-          {OWN_AGENT_NOTE}
+          {conversation ? OWN_CONVERSATION_NOTE : OWN_AGENT_NOTE}
         </p>
       )}
       {job.unavailableRule && mode !== 'plan' && (

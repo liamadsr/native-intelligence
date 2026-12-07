@@ -88,9 +88,9 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { getServiceClient } from '@/lib/admin'
 import { agentModelName, isPremiumAgentModel, parseAgentModel } from '@/lib/ai/agent-model'
-import { readSavedAgentModel } from '@/lib/ai/agent-model-store'
 import { chatTurnJobOf, isJobKey, type JobEngine, type JobKey } from '@/lib/ai/jobs/catalog'
-import { accountPickSetting, resolveJobFromSetting } from '@/lib/ai/jobs/resolve'
+import { resolveJobFromSetting } from '@/lib/ai/jobs/resolve'
+import { readConversationJobSetting } from '@/lib/ai/jobs/conversation-setting'
 import { planContextFromUsage, readJobSettings, type JobSetting } from '@/lib/ai/jobs/store'
 import {
   gatewayModelSlug,
@@ -1350,10 +1350,11 @@ export function chatTurnJob(
 
 /**
  * The person's setting for a chat turn's job, or null (Auto). The main
- * agent's pick ('main_messages') from the account, its one store
- * (agent-model-store.ts), as every turn did before; any other job's row in
- * one query. Never throws: a
- * failed read is Auto, as a spec that can't be built would be.
+ * agent's two jobs read it through the one reader the settings page uses
+ * (readConversationJobSetting: the job's row, and for 'main_messages' the
+ * account's pick), so a turn runs what the page shows; any other job's row in
+ * one query. Never throws: a failed read is Auto, as a spec that can't be
+ * built would be.
  */
 async function loadChatTurnSetting(
   supabase: SupabaseClient,
@@ -1361,12 +1362,9 @@ async function loadChatTurnSetting(
   turnJob: { jobKey: JobKey | null; settable: boolean },
 ): Promise<JobSetting | null> {
   if (!turnJob.settable || !turnJob.jobKey) return null
-  if (turnJob.jobKey === 'main_messages') {
-    const pick = await readSavedAgentModel(supabase, userId)
-    return pick ? accountPickSetting(pick) : null
-  }
+  const jobKey = turnJob.jobKey
+  if (jobKey === 'main_messages' || jobKey === 'main_scheduled') return readConversationJobSetting(supabase, userId, jobKey)
   try {
-    const jobKey = turnJob.jobKey
     const rows = await readJobSettings(supabase, userId, [jobKey])
     return rows.find((r) => r.jobKey === jobKey) ?? null
   } catch (err) {

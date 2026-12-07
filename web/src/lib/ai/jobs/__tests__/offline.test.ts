@@ -113,8 +113,8 @@ describe('the rule in the catalog, the resolver and the row', () => {
 
   it('only coding on a computer runs on one today, and its rule is the person’s to set though its row is locked', () => {
     expect(JOB_CATALOG.filter((j) => jobRunsOnComputer(j)).map((j) => j.key)).toEqual(['computer_coding'])
-    // Phase 4: the server jobs a computer's model can run take a rule too (it applies when set to one).
-    expect(JOB_CATALOG.filter(isJobRuleConfigurable).map((j) => j.key).sort()).toEqual(['briefings', 'computer_coding', 'drafts', 'dreamer', 'helpers', 'memory', 'recording_notes'])
+    // Phase 4: the server jobs a computer's model can run take a rule too (it applies when set to one); the conversation jobs since.
+    expect(JOB_CATALOG.filter(isJobRuleConfigurable).map((j) => j.key).sort()).toEqual(['briefings', 'computer_coding', 'drafts', 'dreamer', 'helpers', 'main_messages', 'main_scheduled', 'meetings', 'memory', 'recording_notes'])
     expect(jobWaitChoices(coding)).toEqual([15, 60, 240, 360, 1440])
   })
 

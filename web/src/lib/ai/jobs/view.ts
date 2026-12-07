@@ -49,6 +49,7 @@ import type {
   OwnAgentComputerView,
   JobEngineOption,
   JobModelOption,
+  JobPlacesView,
   JobSettingView,
   JobUnavailableRuleView,
 } from './api-types'
@@ -68,6 +69,16 @@ export interface JobViewContext {
   localComputers?: readonly LocalComputerView[]
   /** The person's computers as phase 5 reads them (own-agent-devices.ts); none when absent (or before 734). */
   ownAgentDevices?: readonly OwnAgentDevice[]
+  /** Every place besides our models, ready or not (places.ts buildJobPlaces); absent: none known. */
+  places?: JobPlacesView
+}
+
+/** The ChatGPT plan as a place (JobPlacesView.chatgpt). Pure. */
+export function chatgptPlace(plan: JobUsagePlan | null, planConnected: boolean): JobPlacesView['chatgpt'] {
+  if (plan === 'chatgpt') return 'already_on_plan'
+  if (planConnected) return 'connected'
+  if (plan === 'unpaid') return 'needs_paid_plan'
+  return 'can_connect'
 }
 
 /** The computers that can take a background job on the person's own Claude Code. Pure. */
@@ -120,28 +131,70 @@ function planEngineBlock(job: JobDefinition, ctx: JobViewContext): string | null
   return null
 }
 
+/** The places a job's picker names, for the lines of engines it can't take at all. */
+const PLACE_NAMES: Partial<Record<JobEngine, string>> = {
+  chatgpt_plan: 'Your ChatGPT plan',
+  local: 'A local model',
+  claude_code: 'Claude Code',
+}
+
+/** Codex's reason on a job: the background jobs' sentence, or the same said of this job. */
+function codexReason(job: JobDefinition): string {
+  return job.group === 'background' ? CODEX_BACKGROUND_REASON : 'Codex can’t yet be started with its own file-editing tool turned off, so it can’t run this job.'
+}
+
+/** Whether the person has any computer with the desktop app (the places, else the ready lists). */
+function hasComputer(ctx: JobViewContext): boolean {
+  if (ctx.places) return ctx.places.computers.length > 0
+  return (ctx.localComputers ?? []).length > 0 || (ctx.ownAgentDevices ?? []).length > 0
+}
+
+/**
+ * Why a computer engine the job takes can't be chosen now, or null when a
+ * computer of it is ready. With no computer at all, what is needed; with
+ * computers none of which is ready, that one needs setting up (the picker
+ * starts that setup per computer, from the places).
+ */
+function computerEngineBlock(engine: 'local' | 'claude_code', ready: number, ctx: JobViewContext): string | null {
+  if (ready > 0) return null
+  if (!hasComputer(ctx)) {
+    return engine === 'local'
+      ? 'A local model needs the Native Intelligence desktop app on a Mac.'
+      : 'Claude Code needs the Native Intelligence desktop app on a Mac.'
+  }
+  return engine === 'local' ? 'Set up a local model on one of your computers first.' : 'Let Claude Code run jobs on one of your computers first.'
+}
+
 function engineOptions(job: JobDefinition, ctx: JobViewContext): JobEngineOption[] {
   const selectable = selectableEngines(job)
+  const configurable = isJobConfigurable(job)
   return job.engines.map((id) => {
-    const block = !isJobConfigurable(job)
+    const takes = configurable && selectable.includes(id)
+    const block = !configurable
       ? job.lockedReason ?? 'This job is not set per person.'
-      : id === 'chatgpt_plan'
-        ? planEngineBlock(job, ctx)
-        : id === 'local' && selectable.includes(id)
-          ? (ctx.localComputers ?? []).length > 0
-            ? null
-            : 'Pick a local model on one of your computers on the Engines tab first.'
+      : id === 'ours'
+        ? null
+        : id === 'chatgpt_plan'
+          ? planEngineBlock(job, ctx)
           : id === 'codex'
-            ? CODEX_BACKGROUND_REASON
-            : id === 'claude_code' && selectable.includes(id)
-              ? ownAgentComputersOf(ctx).length > 0
-                ? null
-                : 'Allow Claude Code to run background jobs on one of your computers, on the Engines tab, first.'
-              : selectable.includes(id)
-                ? null
-                : 'Running this on one of your computers comes later.'
-    return { id, label: JOB_ENGINE_LABELS[id], selectable: block === null, reason: block }
+            ? codexReason(job)
+            : !takes
+              ? `${PLACE_NAMES[id] ?? JOB_ENGINE_LABELS[id]} can’t run this job yet.`
+              : id === 'local'
+                ? computerEngineBlock('local', (ctx.localComputers ?? []).length, ctx)
+                : id === 'claude_code'
+                  ? computerEngineBlock('claude_code', ownAgentComputersOf(ctx).length, ctx)
+                  : null
+    return { id, label: JOB_ENGINE_LABELS[id], selectable: block === null, reason: block, jobTakes: takes }
   })
+}
+
+/** On a job a person can set: the places it can't take at all, one line each. Pure. */
+function otherEngineOptions(job: JobDefinition): JobEngineOption[] {
+  if (!isJobConfigurable(job)) return []
+  return (['chatgpt_plan', 'local', 'claude_code'] as const)
+    .filter((id) => !job.engines.includes(id))
+    .map((id) => ({ id, label: JOB_ENGINE_LABELS[id], selectable: false, reason: `${PLACE_NAMES[id]} can’t run this job.`, jobTakes: false }))
 }
 
 function settingView(stored: StoredJobSetting): JobSettingView {
@@ -210,6 +263,7 @@ export function buildJobView(job: JobDefinition, stored: StoredJobSetting | null
     changed,
     models: modelOptions(job, ctx.plan),
     engines: engineOptions(job, ctx),
+    otherEngines: otherEngineOptions(job),
     efforts: [...job.efforts],
     cost30d: jobCost30d(job.key, ctx),
     unavailableRule: unavailableRuleView(job, resolved),
@@ -280,6 +334,7 @@ export function buildAiJobsResponse(
     earlierCost30d: ctx.costs?.unsplit && ctx.costs.unsplit.costUsd > 0 ? { ...ctx.costs.unsplit, since: ctx.costs.since } : null,
     localComputers: [...(ctx.localComputers ?? [])],
     ownAgentComputers: ownAgentComputersOf(ctx),
+    places: ctx.places ?? { chatgpt: chatgptPlace(ctx.plan, ctx.planContext.planConnected === true), computers: [] },
     groups,
   }
 }

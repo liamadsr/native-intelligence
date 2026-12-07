@@ -145,7 +145,7 @@ export function SettingsSelect<T extends string>({
                 <span className="flex items-center gap-2 text-sm font-medium">
                   <span data-option-label="">{option.label}</span>
                   {option.badge && (
-                    <span className="rounded-full border border-border px-1.5 py-px text-[10px] font-normal text-muted-foreground">
+                    <span className="shrink-0 whitespace-nowrap rounded-full border border-border px-1.5 py-px text-[10px] font-normal text-muted-foreground">
                       {option.badge}
                     </span>
                   )}

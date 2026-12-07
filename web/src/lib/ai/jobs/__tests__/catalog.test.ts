@@ -20,6 +20,8 @@ import {
   ENABLED_ENGINES,
   PLAN_ENGINE_JOBS,
   LOCAL_ENGINE_JOBS,
+  CONVERSATION_ENGINE_JOBS_WIRED,
+  engineSelectableFor,
   OWN_AGENT_ENGINE_JOBS,
   FIXED_SERVICES,
   HOME_TURN_REASON_JOB,
@@ -85,14 +87,16 @@ describe('the catalog: shape', () => {
         expect(selectableEngines(job), job.key).toEqual(['ours', ...(plan ? ['chatgpt_plan'] : []), ...(local ? ['local'] : []), ...(own ? ['claude_code'] : [])])
       } else expect(selectableEngines(job), job.key).toEqual([])
     }
-    // Phase 4: a computer's model runs the background server jobs only, never chat, meetings, quick asks, skills, coding or the reviewers.
-    expect([...LOCAL_ENGINE_JOBS].sort()).toEqual(['briefings', 'drafts', 'dreamer', 'helpers', 'memory', 'recording_notes'])
-    // Phase 5: the person's own Claude Code runs the Dreamer and helpers only (work runs), never Codex.
-    expect([...OWN_AGENT_ENGINE_JOBS].sort()).toEqual(['dreamer', 'helpers'])
+    // Phase 4, and the conversation jobs since: a computer's model runs the background server jobs, the main agent's two
+    // jobs and meetings; never quick asks, skills, coding or the reviewers.
+    expect([...LOCAL_ENGINE_JOBS].sort()).toEqual(['briefings', 'drafts', 'dreamer', 'helpers', 'main_messages', 'main_scheduled', 'meetings', 'memory', 'recording_notes'])
+    // Phase 5, and the main agent since: the person's own Claude Code runs the Dreamer, helpers and the main agent; never Codex.
+    expect([...OWN_AGENT_ENGINE_JOBS].sort()).toEqual(['dreamer', 'helpers', 'main_messages', 'main_scheduled'])
     expect(ENABLED_ENGINES).not.toContain('codex')
-    for (const key of ['dreamer', 'helpers'] as const) expect(selectableEngines(jobDefinition(key)), key).toContain('claude_code')
-    for (const key of ['main_messages', 'briefings', 'memory', 'drafts'] as const) expect(selectableEngines(jobDefinition(key)), key).not.toContain('claude_code')
-    for (const key of ['main_messages', 'meetings', 'cloud_coding', 'computer_coding', 'code_review'] as const) {
+    for (const key of ['dreamer', 'helpers', 'main_messages', 'main_scheduled'] as const) expect(selectableEngines(jobDefinition(key)), key).toContain('claude_code')
+    for (const key of ['meetings', 'briefings', 'memory', 'drafts', 'skills', 'quick_asks'] as const) expect(selectableEngines(jobDefinition(key)), key).not.toContain('claude_code')
+    for (const key of ['main_messages', 'main_scheduled', 'meetings'] as const) expect(selectableEngines(jobDefinition(key)), key).toContain('local')
+    for (const key of ['quick_asks', 'skills', 'cloud_coding', 'computer_coding', 'code_review'] as const) {
       expect(selectableEngines(jobDefinition(key)), key).not.toContain('local')
     }
     // Coding never runs on the plan, and the main agent's turns aren't wired to it yet.
@@ -101,6 +105,27 @@ describe('the catalog: shape', () => {
     }
     expect(jobDefinition('knowledge').owner).toBe('workspace')
     expect(jobDefinition('document_reading').owner).toBe('workspace')
+  })
+
+  it('the conversation jobs take a computer only while CONVERSATION_ENGINE_JOBS_WIRED says their runtime is there', () => {
+    expect(CONVERSATION_ENGINE_JOBS_WIRED).toEqual({ local: ['main_messages', 'main_scheduled', 'meetings'], claude_code: ['main_messages', 'main_scheduled'] })
+    const wired = CONVERSATION_ENGINE_JOBS_WIRED as { local: string[]; claude_code: string[] }
+    const saved = { local: [...wired.local], claude_code: [...wired.claude_code] }
+    try {
+      // One line takes a place off: the engine is no longer selectable for that job, and only that job.
+      wired.local = ['main_messages', 'main_scheduled']
+      wired.claude_code = ['main_messages']
+      expect(engineSelectableFor(jobDefinition('meetings'), 'local')).toBe(false)
+      expect(engineSelectableFor(jobDefinition('main_messages'), 'local')).toBe(true)
+      expect(engineSelectableFor(jobDefinition('main_scheduled'), 'claude_code')).toBe(false)
+      expect(engineSelectableFor(jobDefinition('main_messages'), 'claude_code')).toBe(true)
+      // The background jobs never read it.
+      expect(engineSelectableFor(jobDefinition('dreamer'), 'claude_code')).toBe(true)
+      expect(engineSelectableFor(jobDefinition('drafts'), 'local')).toBe(true)
+    } finally {
+      wired.local = saved.local
+      wired.claude_code = saved.claude_code
+    }
   })
 
   it('every job a free account runs on its plan names Sol or Luna; the cloud coding jobs say they don\'t run there', () => {

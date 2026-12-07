@@ -2,13 +2,15 @@ import { NextResponse } from 'next/server'
 import { getServiceClient } from '@/lib/admin'
 import { requireUser } from '@/lib/api-auth'
 import { apiError, badRequest, notFound, serverError } from '@/lib/api-errors'
-import { parseAgentModel } from '@/lib/ai/agent-model'
+import { parseAgentModel, type AgentModelId } from '@/lib/ai/agent-model'
 import { AGENT_MODEL_JOB, readAccountAgentModel, saveAgentModel } from '@/lib/ai/agent-model-store'
 import type { AiJobMutationResponse } from '@/lib/ai/jobs/api-types'
 import { isJobKey, isOwnAgentEngine, jobDefinition } from '@/lib/ai/jobs/catalog'
 import { ownAgentRefusal } from '@/lib/ai/jobs/own-agent'
 import { readOwnAgentDevices } from '@/lib/local-agent/own-agent-devices'
-import { accountAgentModelSetting, deviceTokenRefusal } from '@/lib/ai/jobs/route-helpers'
+import { deviceTokenRefusal } from '@/lib/ai/jobs/route-helpers'
+import { mainMessagesSetting } from '@/lib/ai/jobs/conversation-setting'
+import { buildJobPlaces } from '@/lib/ai/jobs/places'
 import { crossSiteRefusal } from '@/lib/security/same-origin'
 import {
   JobSettingsUnavailableError,
@@ -18,6 +20,7 @@ import {
   planContextFromPlan,
   readUsagePlan,
   upsertJobSetting,
+  type JobSetting,
 } from '@/lib/ai/jobs/store'
 import { buildJobView, mergeJobSettingBody, parseJobSettingBody, settingAfterReset, type StoredJobSetting } from '@/lib/ai/jobs/view'
 import { readLocalComputers } from '@/lib/local-agent/local-model-calls'
@@ -50,22 +53,41 @@ import { readLocalComputers } from '@/lib/local-agent/local-model-calls'
  *    rule-only row); `?part=rule` resets only the rule. No part: both.
  *  Both answer `{ job }`, the row as GET shows it.
  *
- * The main agent's pick ('main_messages') is kept on the account only
- * (`agent_model`, agent-model-store.ts), never in a row: the old
- * /api/account/agent-model and the chat read the same one value, with or
- * without migration 729.
+ * The main agent's own messages ('main_messages') have two stores
+ * (conversation-setting.ts): a pick on our models goes to the account
+ * (`agent_model`, which every older reader reads; it saves before migration
+ * 729 too), and the row goes; another engine (a computer's model, the
+ * person's Claude Code) goes to the row, and the account keeps its pick.
+ * DELETE resets both (`?part=engine`: the account's pick and the row's
+ * engine; `?part=rule`: the row's rule).
  */
 
 type Params = { params: Promise<{ key: string }> }
 
-/** The context a returned row is built with: the plan, whether a ChatGPT plan is connected (false on any error), the computers a job can think on. */
+/** The context a returned row is built with: the plan, whether a ChatGPT plan is connected (false on any error), the computers a job can think on, every place. */
 async function viewPlan(service: ReturnType<typeof getServiceClient>, userId: string, plan: Awaited<ReturnType<typeof readUsagePlan>>) {
   const [planConnected, localComputers, ownAgentDevices] = await Promise.all([
     planConnectionReady(service, userId).catch(() => false),
     readLocalComputers(service, userId),
     readOwnAgentDevices(service, userId),
   ])
-  return { plan, planContext: { ...planContextFromPlan(plan), planConnected }, localComputers, ownAgentDevices }
+  return {
+    plan,
+    planContext: { ...planContextFromPlan(plan), planConnected },
+    localComputers,
+    ownAgentDevices,
+    places: buildJobPlaces({ plan, planConnected, devices: ownAgentDevices, ready: localComputers }),
+  }
+}
+
+/** The main agent's row for its own messages (null: none, or before 729). Throws on any other failed read. */
+async function mainRow(service: ReturnType<typeof getServiceClient>, userId: string): Promise<JobSetting | null> {
+  return (await readJobSettings(service, userId, [AGENT_MODEL_JOB])).find((s) => s.jobKey === AGENT_MODEL_JOB) ?? null
+}
+
+/** What the main agent's own messages are set to now, from its row and the account's pick. */
+function mainStored(row: JobSetting | null, pick: AgentModelId | null): StoredJobSetting | null {
+  return mainMessagesSetting(row, pick)
 }
 
 async function context(request: Request, params: Params['params']) {
@@ -91,15 +113,28 @@ export async function PUT(request: Request, { params }: Params) {
   const service = getServiceClient()
   const plan = await readUsagePlan(service, user.id)
   // A PUT changes only the parts it names (mergeJobSettingBody): the saved
-  // row's other part is kept. Before 729 there is no row (the save is a 503).
+  // row's other part is kept. Before 729 there is no row (a save to one is a 503).
+  // The main agent's own messages: what they are set to now, from the row and the account.
+  // Either read failing there is no row or no pick (the save itself still clears the row on our models).
   let current: StoredJobSetting['setting'] | null = null
-  if (job.key !== AGENT_MODEL_JOB) {
-    try {
+  let pick: AgentModelId | null = null
+  // Whether the main agent's row may be there (true when it couldn't be read).
+  let mainRowThere = false
+  try {
+    if (job.key === AGENT_MODEL_JOB) {
+      const [row, saved] = await Promise.all([
+        mainRow(service, user.id).catch(() => undefined),
+        readAccountAgentModel(service, user.id).catch(() => null),
+      ])
+      mainRowThere = row !== null
+      pick = saved
+      current = mainStored(row ?? null, pick)?.setting ?? null
+    } else {
       current = (await readJobSettings(service, user.id, [job.key]))[0] ?? null
-    } catch (err) {
-      if (!(err instanceof JobSettingsUnavailableError)) {
-        return serverError('Could not read the setting', err instanceof Error ? err.message : String(err))
-      }
+    }
+  } catch (err) {
+    if (!(err instanceof JobSettingsUnavailableError)) {
+      return serverError('Could not read the setting', err instanceof Error ? err.message : String(err))
     }
   }
   const parsed = parseJobSettingBody(job, mergeJobSettingBody(job, current, raw), plan)
@@ -123,15 +158,24 @@ export async function PUT(request: Request, { params }: Params) {
     if (refusal) return apiError(refusal.problem, { status: 400, code: refusal.code })
   }
 
-  if (job.key === AGENT_MODEL_JOB) {
+  if (job.key === AGENT_MODEL_JOB && parsed.setting.engine === 'ours') {
+    // Our models: the pick goes to the account (every older reader reads it) and the row goes first,
+    // so a failure leaves the job where it was on our models rather than on a computer the person left.
     const model = parseAgentModel(parsed.setting.model)
+    try {
+      if (mainRowThere) await deleteJobSetting(service, user.id, AGENT_MODEL_JOB)
+    } catch (err) {
+      if (!(err instanceof JobSettingsUnavailableError)) {
+        return serverError('Could not save the model', err instanceof Error ? err.message : String(err))
+      }
+    }
     try {
       await saveAgentModel(service, user.id, model)
     } catch (err) {
       return serverError('Could not save the model', err instanceof Error ? err.message : String(err))
     }
     const body: AiJobMutationResponse = {
-      job: buildJobView(job, accountAgentModelSetting(model), await viewPlan(service, user.id, plan)),
+      job: buildJobView(job, mainStored(null, model), await viewPlan(service, user.id, plan)),
     }
     return NextResponse.json(body)
   }
@@ -146,7 +190,9 @@ export async function PUT(request: Request, { params }: Params) {
     return serverError('Could not save the setting', err instanceof Error ? err.message : String(err))
   }
 
-  const body: AiJobMutationResponse = { job: buildJobView(job, stored, await viewPlan(service, user.id, plan)) }
+  // The main agent's own messages on another engine: the row is the setting (the account keeps its pick).
+  const shown = job.key === AGENT_MODEL_JOB ? mainStored(stored.setting, pick) : stored
+  const body: AiJobMutationResponse = { job: buildJobView(job, shown, await viewPlan(service, user.id, plan)) }
   return NextResponse.json(body)
 }
 
@@ -160,30 +206,27 @@ export async function DELETE(request: Request, { params }: Params) {
 
   const service = getServiceClient()
   let left: StoredJobSetting | null = null
-  if (job.key === AGENT_MODEL_JOB) {
-    // The main agent's pick has no rule: a rule reset leaves it.
-    if (part === 'rule') {
-      const plan = await readUsagePlan(service, user.id)
-      const kept = accountAgentModelSetting(await readAccountAgentModel(service, user.id))
-      return NextResponse.json({ job: buildJobView(job, kept, await viewPlan(service, user.id, plan)) } satisfies AiJobMutationResponse)
+  try {
+    const current = part || job.key === AGENT_MODEL_JOB ? (await readJobSettings(service, user.id, [job.key]))[0] ?? null : null
+    const after = current && part ? settingAfterReset(current, part) : null
+    if (after) left = { setting: await upsertJobSetting(service, user.id, after), stored: 'table' }
+    else if (current || job.key !== AGENT_MODEL_JOB) await deleteJobSetting(service, user.id, job.key)
+  } catch (err) {
+    // Before 729 there is no row to remove.
+    if (!(err instanceof JobSettingsUnavailableError)) {
+      return serverError('Could not reset the setting', err instanceof Error ? err.message : String(err))
     }
+  }
+  if (job.key === AGENT_MODEL_JOB) {
+    // The account's pick is the engine part of the main agent's own messages: a rule reset leaves it.
+    let pick: AgentModelId | null = null
     try {
-      await saveAgentModel(service, user.id, null)
+      if (part === 'rule') pick = await readAccountAgentModel(service, user.id)
+      else await saveAgentModel(service, user.id, null)
     } catch (err) {
       return serverError('Could not reset the model', err instanceof Error ? err.message : String(err))
     }
-  } else {
-    try {
-      const current = part ? (await readJobSettings(service, user.id, [job.key]))[0] ?? null : null
-      const after = current && part ? settingAfterReset(current, part) : null
-      if (after) left = { setting: await upsertJobSetting(service, user.id, after), stored: 'table' }
-      else await deleteJobSetting(service, user.id, job.key)
-    } catch (err) {
-      // Before 729 there is no row to remove.
-      if (!(err instanceof JobSettingsUnavailableError)) {
-        return serverError('Could not reset the setting', err instanceof Error ? err.message : String(err))
-      }
-    }
+    left = mainStored(left?.setting ?? null, pick)
   }
 
   const plan = await readUsagePlan(service, user.id)

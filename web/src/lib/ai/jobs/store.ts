@@ -10,10 +10,13 @@
  * Before migration 729 is applied the table isn't there: a read then finds
  * no rows (every job runs Auto) and a write throws JobSettingsUnavailableError.
  *
- * The main agent's pick ('main_messages') is NOT kept here: the account is its
- * one store (../agent-model-store.ts). A row for it is never read (one left by
- * hand is dropped on read) and never written (a save or a reset of it here
- * throws: a programming error).
+ * The main agent's own messages ('main_messages') keep their plain "our
+ * models + a model" pick on the account (../agent-model-store.ts), which every
+ * older reader of `agent_model` reads. A row here for that job holds what the
+ * account can't: another engine (a computer's model, the person's Claude
+ * Code) and its rule. Which of the two is the setting is decided in one place
+ * (./conversation-setting.ts mainMessagesSetting); read it with
+ * readConversationJobSetting there, not from this file.
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { isChatGptPlanUsage } from '@/lib/chatgpt/plan-models'
@@ -30,18 +33,6 @@ import {
 } from './catalog'
 
 export const AI_JOB_SETTING_TABLE = 'ai_job_setting'
-
-/**
- * Jobs whose setting lives somewhere else than this table (the account, for
- * the main agent's pick: ../agent-model-store.ts). Their rows are ignored on
- * read and refused on write, so the table and that store can never disagree.
- */
-export const ACCOUNT_KEPT_JOBS: ReadonlySet<JobKey> = new Set<JobKey>(['main_messages'])
-
-/** Whether a job's setting is kept in this table (not on the account). */
-export function isTableKeptJob(jobKey: JobKey): boolean {
-  return !ACCOUNT_KEPT_JOBS.has(jobKey)
-}
 
 /** The columns a read selects, in the table's order. */
 const COLUMNS = 'job_key, engine, model, effort, device_id, if_unavailable, wait_minutes, wait_then, updated_at'
@@ -143,7 +134,7 @@ export async function readJobSettingsState(
   userId: string,
   keys?: readonly JobKey[],
 ): Promise<{ settings: JobSetting[]; available: boolean }> {
-  const wanted = keys ? keys.filter(isTableKeptJob) : undefined
+  const wanted = keys ? [...keys] : undefined
   if (wanted && wanted.length === 0) return { settings: [], available: true }
   let query = supabase.from(AI_JOB_SETTING_TABLE).select(COLUMNS).eq('user_id', userId)
   if (wanted) query = wanted.length === 1 ? query.eq('job_key', wanted[0]) : query.in('job_key', [...wanted])
@@ -154,18 +145,12 @@ export async function readJobSettingsState(
   }
   const settings = ((data ?? []) as JobSettingRow[])
     .map(parseJobSettingRow)
-    .filter((s): s is JobSetting => s !== null && isTableKeptJob(s.jobKey))
+    .filter((s): s is JobSetting => s !== null)
   return { settings, available: true }
-}
-
-/** A job whose setting this table doesn't keep: a programming error to save or reset it here. */
-function refuseAccountKept(jobKey: JobKey): void {
-  if (!isTableKeptJob(jobKey)) throw new Error(`ai_job_setting does not keep ${jobKey}: it is saved on the account (agent-model-store.ts)`)
 }
 
 /** Save the person's setting for one job (insert or replace). Returns what was saved. */
 export async function upsertJobSetting(supabase: SupabaseClient, userId: string, setting: JobSettingInput, now = new Date().toISOString()): Promise<JobSetting> {
-  refuseAccountKept(setting.jobKey)
   const { data, error } = await supabase
     .from(AI_JOB_SETTING_TABLE)
     .upsert(jobSettingToRow(userId, setting, now), { onConflict: 'user_id,job_key' })
@@ -182,7 +167,6 @@ export async function upsertJobSetting(supabase: SupabaseClient, userId: string,
 
 /** Reset one job to Auto: its row goes. Resetting a job with no row is not an error. */
 export async function deleteJobSetting(supabase: SupabaseClient, userId: string, jobKey: JobKey): Promise<void> {
-  refuseAccountKept(jobKey)
   const { error } = await supabase.from(AI_JOB_SETTING_TABLE).delete().eq('user_id', userId).eq('job_key', jobKey)
   if (error) {
     if (isMissingTableError(error)) throw new JobSettingsUnavailableError()

@@ -29,17 +29,17 @@
  * confirm there. An agent that can't (Codex) shows its reason only; a
  * computer with nothing to say about it shows nothing.
  */
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { AlertTriangle, Check, Loader2, Monitor, Plus } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Skeleton } from '@/components/ui/skeleton'
 import type { EngineBackgroundAgent, EngineComputer, EnginesResponse } from '@/lib/ai/jobs/engines'
 import { chosenServerOnThisComputer, NETWORK_SERVER_NOT_FOR_JOBS, type LocalModelServerView } from '@/lib/local-agent/local-models-view'
-import { formatUsd, timeAgo } from './format'
+import { CHATGPT_CONNECT_HREF, formatUsd, timeAgo } from './format'
+import { useComputerAsk, LOCAL_MODELS_URL, type Ask, type AskBody } from './use-computer-ask'
 
 export const ENGINES_URL = '/api/account/ai-jobs/engines'
-export const LOCAL_MODELS_URL = '/api/account/local-models'
-export const CHATGPT_CONNECT_HREF = '/auth/chatgpt?connect=1'
+export { LOCAL_MODELS_URL, CHATGPT_CONNECT_HREF }
 const CHATGPT_CONNECTION_URL = '/api/account/chatgpt-connection'
 
 type Load = { kind: 'loading' } | { kind: 'failed' } | { kind: 'ready'; data: EnginesResponse }
@@ -212,11 +212,6 @@ export function seenLine(c: Pick<EngineComputer, 'online' | 'lastSeenAt'>, now =
   return c.lastSeenAt ? `Last seen ${timeAgo(c.lastSeenAt, now)}` : 'Not seen yet'
 }
 
-type Ask = { kind: 'asking' } | { kind: 'waiting'; id: string } | { kind: 'done'; status: string; message: string | null } | { kind: 'error'; message: string }
-
-/** What a request to a computer asks for: a local model, or an agent's yes for background jobs. */
-type AskBody = { server: string; model: string | null } | { backgroundAgent: { worker: string; allow: boolean } }
-
 const ASK_WORDS: Record<string, string> = {
   confirmed: 'Done. Your computer said yes.',
   declined: 'Your computer said no, so nothing changed.',
@@ -224,56 +219,12 @@ const ASK_WORDS: Record<string, string> = {
   failed: 'Your computer couldn’t make that change.',
 }
 
-/** Ask the computer, then follow the request until it's answered (or two minutes pass). */
+/** Ask this computer (the shared hook, ./use-computer-ask.ts); `onDone` runs on a yes. */
 function useLocalModelAsk(deviceId: string, onDone: () => void) {
-  const [ask, setAsk] = useState<Ask | null>(null)
-  const done = useRef(onDone)
-  done.current = onDone
-
-  useEffect(() => {
-    if (ask?.kind !== 'waiting') return
-    let live = true
-    let tries = 0
-    const tick = async () => {
-      if (!live) return
-      tries++
-      try {
-        const res = await fetch(`${LOCAL_MODELS_URL}/${ask.id}`, { cache: 'no-store' })
-        const body = (await res.json().catch(() => null)) as { request?: { status: string; message: string | null } } | null
-        const status = body?.request?.status
-        if (status && status !== 'pending' && status !== 'delivered') {
-          if (!live) return
-          setAsk({ kind: 'done', status, message: body?.request?.message ?? null })
-          if (status === 'confirmed') done.current()
-          return
-        }
-      } catch {
-        // Keep following: a blip isn't an answer.
-      }
-      if (live && tries < 60) setTimeout(() => void tick(), 2000)
-      else if (live) setAsk({ kind: 'done', status: 'expired', message: null })
-    }
-    void tick()
-    return () => {
-      live = false
-    }
-  }, [ask])
-
-  async function post(what: AskBody) {
-    setAsk({ kind: 'asking' })
-    try {
-      const res = await fetch(LOCAL_MODELS_URL, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ deviceId, ...what }),
-      })
-      const body = (await res.json().catch(() => null)) as { request?: { id: string }; error?: string } | null
-      if (!res.ok || !body?.request) return setAsk({ kind: 'error', message: body?.error ?? 'Couldn’t ask your computer.' })
-      setAsk({ kind: 'waiting', id: body.request.id })
-    } catch {
-      setAsk({ kind: 'error', message: 'Couldn’t ask your computer.' })
-    }
-  }
+  const { ask, post: postTo } = useComputerAsk((status) => {
+    if (status === 'confirmed') onDone()
+  })
+  const post = (what: AskBody) => postTo(deviceId, what)
   const send = (server: string, model: string | null) => post({ server, model })
   return { ask, send, post }
 }

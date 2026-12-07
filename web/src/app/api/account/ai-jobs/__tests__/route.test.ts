@@ -90,10 +90,21 @@ describe('GET /api/account/ai-jobs', () => {
     }
     const main = job(body, 'main_messages')
     expect(main.default).toMatchObject({ model: MAIN_MODEL, modelLabel: 'Claude Haiku 5.5', engine: 'ours', place: 'server' })
-    expect(main.engines).toEqual([
-      { id: 'ours', label: 'Our models', selectable: true, reason: null },
-      expect.objectContaining({ id: 'chatgpt_plan', selectable: false }),
-    ])
+    // The main agent takes every engine; with no computer the two computer
+    // engines say the desktop app on a Mac is needed; Codex is never offered.
+    expect(main.engines.map((e) => e.id)).toEqual(['ours', 'chatgpt_plan', 'local', 'claude_code', 'codex'])
+    expect(main.engines[0]).toMatchObject({ id: 'ours', selectable: true, reason: null, jobTakes: true })
+    // The plan runs the main agent only on a free account (by itself); PLAN_ENGINE_JOBS is unchanged.
+    expect(main.engines.find((e) => e.id === 'chatgpt_plan')).toMatchObject({ selectable: false, jobTakes: false, reason: 'Your ChatGPT plan can’t run this job.' })
+    expect(main.engines.find((e) => e.id === 'local')).toMatchObject({ selectable: false, jobTakes: true, reason: 'A local model needs the Native Intelligence desktop app on a Mac.' })
+    expect(main.engines.find((e) => e.id === 'claude_code')).toMatchObject({ selectable: false, jobTakes: true, reason: 'Claude Code needs the Native Intelligence desktop app on a Mac.' })
+    expect(main.engines.find((e) => e.id === 'codex')).toMatchObject({ selectable: false })
+    expect(main.otherEngines).toEqual([])
+    // A job that can't take an engine at all says so in one line.
+    expect(job(body, 'memory').otherEngines.map((e) => e.id)).toEqual(expect.arrayContaining(['claude_code']))
+    expect(job(body, 'memory').otherEngines.find((e) => e.id === 'claude_code')).toMatchObject({ selectable: false, reason: 'Claude Code can’t run this job.' })
+    // No computer at all: places say so with an empty list.
+    expect(body.places).toEqual({ chatgpt: 'can_connect', computers: [] })
     expect(job(body, 'knowledge')).toMatchObject({ locked: true, owner: 'workspace' })
   })
 
@@ -232,7 +243,7 @@ describe('PUT /api/account/ai-jobs/[key]', () => {
       expect(((await readJson(res)) as { code: string }).code).toBe('DEVICE_NOT_READY')
     }
     // A job that can't think on a computer's model is refused as before.
-    expect(((await readJson(await put('main_messages', { engine: 'local', deviceId: ANA_MAC }))) as { code: string }).code).toBe('ENGINE_NOT_AVAILABLE')
+    expect(((await readJson(await put('skills', { engine: 'local', deviceId: ANA_MAC }))) as { code: string }).code).toBe('ENGINE_NOT_AVAILABLE')
     expect(hoisted.state.rows).toEqual([])
     const res = await put('dreamer', { engine: 'local', deviceId: ANA_MAC })
     expect(res.status).toBe(200)
@@ -244,7 +255,8 @@ describe('PUT /api/account/ai-jobs/[key]', () => {
     const body = (await readJson(await get())) as AiJobsResponse
     expect(body.localComputers.map((c) => c.deviceId)).toEqual([ANA_MAC])
     expect(job(body, 'dreamer').localComputers.map((c) => c.deviceId)).toEqual([ANA_MAC])
-    expect(job(body, 'main_messages').localComputers).toEqual([])
+    expect(job(body, 'main_messages').localComputers.map((c) => c.deviceId)).toEqual([ANA_MAC])
+    expect(job(body, 'skills').localComputers).toEqual([])
   })
 
   it('a premium model needs a paid plan; Auto\'s own model never does; an unknown plan saves', async () => {
@@ -356,5 +368,99 @@ describe('PUT changes only the parts it names (C2)', () => {
     expect(res.status).toBe(403)
     expect((await del('helpers', { origin: 'https://evil.example' })).status).toBe(403)
     expect(hoisted.state.rows).toEqual([])
+  })
+})
+
+describe('the main agent on any place (main_messages: a row for another engine, the account for ours)', () => {
+  const MAC = 'dd000000-0000-4000-8000-0000000000d1'
+  const MODELS = { canRunLocal: true, servers: [{ id: 'ollama', kind: 'ollama', url: 'http://127.0.0.1:11434', running: true, models: ['qwen3:32b'], onThisComputer: true }], chosen: { server: 'ollama', model: 'qwen3:32b' } }
+  const withMac = (opts: { allowed?: string[]; online?: boolean } = {}) => {
+    hoisted.state.devices = [{
+      user_id: USER,
+      id: MAC,
+      name: 'Juniper Mac',
+      last_seen_at: opts.online === false ? '2026-01-01T00:00:00.000Z' : new Date().toISOString(),
+      local_models: MODELS,
+      capabilities: ['localModels', 'localModelCalls', 'backgroundJobs'],
+      platform: 'macos',
+      background_agents: opts.allowed ?? ['claude-code'],
+    }]
+    hoisted.state.environments = [{ owner_user_id: USER, device_id: MAC, kind: 'mac', offered_workers: [{ id: 'claude-code', label: 'Claude Code' }] }]
+  }
+
+  it('a local model: the row is the setting, the account keeps its pick', async () => {
+    withMac()
+    hoisted.state.metadata[USER] = { agent_model: 'claude-sonnet-5-5' }
+    const res = await put('main_messages', { engine: 'local', deviceId: MAC })
+    expect(res.status).toBe(200)
+    expect(((await readJson(res)) as AiJobMutationResponse).job.setting).toMatchObject({ engine: 'local', deviceId: MAC, stored: 'table' })
+    expect(hoisted.state.rows).toEqual([expect.objectContaining({ job_key: 'main_messages', engine: 'local', device_id: MAC })])
+    expect(hoisted.state.metadata[USER].agent_model).toBe('claude-sonnet-5-5')
+    const body = (await readJson(await get())) as AiJobsResponse
+    expect(job(body, 'main_messages')).toMatchObject({ setting: { engine: 'local', deviceId: MAC, stored: 'table' }, resolved: { engine: 'local' } })
+  })
+
+  it('Claude Code: saved on a computer that allowed it; refused on one that has not', async () => {
+    withMac({ allowed: [] })
+    const refused = await put('main_messages', { engine: 'claude_code', deviceId: MAC })
+    expect(refused.status).toBe(400)
+    expect(((await readJson(refused)) as { code: string }).code).toBe('AGENT_NOT_ALLOWED')
+    expect(hoisted.state.rows).toEqual([])
+    withMac()
+    const res = await put('main_messages', { engine: 'claude_code', deviceId: MAC })
+    expect(res.status).toBe(200)
+    expect(((await readJson(res)) as AiJobMutationResponse).job.setting).toMatchObject({ engine: 'claude_code', deviceId: MAC, stored: 'table' })
+    expect(hoisted.state.rows).toEqual([expect.objectContaining({ job_key: 'main_messages', engine: 'claude_code', device_id: MAC })])
+  })
+
+  it('back to our models: the row goes, the pick goes to the account', async () => {
+    withMac()
+    hoisted.state.rows.push(row(USER, 'main_messages', { engine: 'local', device_id: MAC }))
+    const res = await put('main_messages', { engine: 'ours', model: 'gpt-5.6-luna' })
+    expect(res.status).toBe(200)
+    expect(((await readJson(res)) as AiJobMutationResponse).job.setting).toMatchObject({ engine: 'ours', model: 'gpt-5.6-luna', stored: 'account' })
+    expect(hoisted.state.rows).toEqual([])
+    expect(hoisted.state.metadata[USER].agent_model).toBe('gpt-5.6-luna')
+  })
+
+  it('a rule on a computer engine is kept in the row; a rule reset keeps the engine, an engine reset keeps the rule', async () => {
+    withMac()
+    hoisted.state.rows.push(row(USER, 'main_messages', { engine: 'local', device_id: MAC }))
+    expect((await put('main_messages', { ifUnavailable: 'fallback' })).status).toBe(200)
+    expect(hoisted.state.rows).toEqual([expect.objectContaining({ engine: 'local', device_id: MAC, if_unavailable: 'fallback' })])
+    expect((await del('main_messages', {}, '?part=rule')).status).toBe(200)
+    expect(hoisted.state.rows).toEqual([expect.objectContaining({ engine: 'local', device_id: MAC, if_unavailable: null })])
+    expect((await put('main_messages', { ifUnavailable: 'fallback' })).status).toBe(200)
+    hoisted.state.metadata[USER] = { agent_model: 'claude-sonnet-5-5' }
+    const res = await del('main_messages', {}, '?part=engine')
+    expect(res.status).toBe(200)
+    // The engine part is gone (row back to ours, the account's pick cleared); the rule stays.
+    expect(hoisted.state.metadata[USER].agent_model).toBeNull()
+    expect(hoisted.state.rows).toEqual([expect.objectContaining({ engine: 'ours', device_id: null, if_unavailable: 'fallback' })])
+    // A whole reset: no row, no pick.
+    expect((await del('main_messages')).status).toBe(200)
+    expect(hoisted.state.rows).toEqual([])
+  })
+
+  it('GET lists the computer as a place: a ready local model and Claude Code on', async () => {
+    withMac()
+    const body = (await readJson(await get())) as AiJobsResponse
+    expect(body.places.computers).toEqual([
+      expect.objectContaining({ deviceId: MAC, name: 'Juniper Mac', online: true, platform: 'mac', localModel: expect.objectContaining({ state: 'ready', modelLabel: 'qwen3:32b', contextWindow: null }), claudeCode: expect.objectContaining({ state: 'on' }) }),
+    ])
+    const main = job(body, 'main_messages')
+    expect(main.engines.find((e) => e.id === 'local')).toMatchObject({ selectable: true })
+    expect(main.engines.find((e) => e.id === 'claude_code')).toMatchObject({ selectable: true })
+    // Meetings take a local model, not Claude Code.
+    expect(job(body, 'meetings').otherEngines.map((e) => e.id)).toContain('claude_code')
+  })
+
+  it('a computer that has not allowed Claude Code: off, and it can be asked while online', async () => {
+    withMac({ allowed: [] })
+    let body = (await readJson(await get())) as AiJobsResponse
+    expect(body.places.computers[0].claudeCode).toMatchObject({ state: 'off', canAsk: true })
+    withMac({ allowed: [], online: false })
+    body = (await readJson(await get())) as AiJobsResponse
+    expect(body.places.computers[0]).toMatchObject({ online: false, claudeCode: { state: 'off', canAsk: false } })
   })
 })

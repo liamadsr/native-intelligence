@@ -5,7 +5,9 @@ import { serverError } from '@/lib/api-errors'
 import { AGENT_MODEL_JOB, readAccountAgentModel } from '@/lib/ai/agent-model-store'
 import type { AiJobsResponse } from '@/lib/ai/jobs/api-types'
 import { planConnectionReady, planContextFromPlan, readJobSettingsState, readUsagePlan } from '@/lib/ai/jobs/store'
-import { accountAgentModelSetting, deviceTokenRefusal } from '@/lib/ai/jobs/route-helpers'
+import { deviceTokenRefusal } from '@/lib/ai/jobs/route-helpers'
+import { mainMessagesSetting } from '@/lib/ai/jobs/conversation-setting'
+import { buildJobPlaces } from '@/lib/ai/jobs/places'
 import { readJobCosts30d } from '@/lib/ai/jobs/cost'
 import { buildAiJobsResponse, type StoredJobSetting } from '@/lib/ai/jobs/view'
 import { readLocalComputers } from '@/lib/local-agent/local-model-calls'
@@ -23,9 +25,13 @@ import { readOwnAgentDevices } from '@/lib/local-agent/own-agent-devices'
  * a signed-in user, not a workspace. A device token (the hardware's `nid_…`)
  * is refused: it is no signed-in session.
  *
- * The main agent's pick is read from the account, its one store, as the
- * chat reads it (agent-model-store.ts). Before migration 729 there is no
- * table: `settingsAvailable` is false, and only that pick can be saved.
+ * The main agent's own messages read their row or the account's pick, as
+ * the chat reads them (conversation-setting.ts). Before migration 729 there
+ * is no table: `settingsAvailable` is false, and only that job's pick on our
+ * models can be saved (to the account).
+ *
+ * `places` lists every place besides our models, ready or not (places.ts),
+ * from the computers already read here: no read of its own.
  */
 export async function GET(request: Request) {
   const refused = deviceTokenRefusal(request)
@@ -61,8 +67,10 @@ export async function GET(request: Request) {
   }
 
   const settings = new Map<string, StoredJobSetting>(state.settings.map((s) => [s.jobKey, { setting: s, stored: 'table' }]))
-  const fromAccount = accountAgentModelSetting(mainPick)
-  if (fromAccount) settings.set(AGENT_MODEL_JOB, fromAccount)
+  // The main agent's own messages: its row or the account's pick, as the chat reads it (conversation-setting.ts).
+  const main = mainMessagesSetting(state.settings.find((s) => s.jobKey === AGENT_MODEL_JOB) ?? null, mainPick)
+  if (main) settings.set(AGENT_MODEL_JOB, main)
+  else settings.delete(AGENT_MODEL_JOB)
 
   const body: AiJobsResponse = buildAiJobsResponse(settings, {
     plan,
@@ -71,6 +79,8 @@ export async function GET(request: Request) {
     costs,
     localComputers,
     ownAgentDevices,
+    // Every place besides our models, from the reads above (no read of its own).
+    places: buildJobPlaces({ plan, planConnected, devices: ownAgentDevices, ready: localComputers }),
   })
   return NextResponse.json(body)
 }

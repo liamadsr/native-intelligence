@@ -19,6 +19,9 @@ export function mainAgentModelText(data: AiJobsResponse): string | null {
   if (data.plan === 'chatgpt' && data.chatgptPlanModel) return data.chatgptPlanModel.label
   const job = data.groups.flatMap((g) => g.jobs).find((j) => j.key === MAIN_AGENT_JOB)
   if (!job) return null
+  // On a computer: the model there, or Claude Code, and the computer.
+  if (job.resolved.engine === 'local' && job.localComputer?.name) return `${job.localComputer.modelLabel} on ${job.localComputer.name}`
+  if (job.resolved.engine === 'claude_code' && job.ownAgent?.name) return `${job.ownAgent.agentLabel} on ${job.ownAgent.name}`
   return job.resolved.source === 'setting' ? job.resolved.modelLabel : `Auto · ${job.resolved.modelLabel}`
 }
 
