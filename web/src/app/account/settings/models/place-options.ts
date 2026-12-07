@@ -11,11 +11,10 @@
  *     saves the job there once the setup is confirmed;
  *   - not possible (Windows, an app too old, nothing installed, offline):
  *     shown, not pickable, with its sentence.
- * A computer whose app runs a model per job lists each model found there as
- * its own option, "<model> on <computer>", its server's name on the line
- * under it, grouped under the computer: one whose server has the person's
- * yes saves at once; one whose server doesn't starts that yes (the
- * computer's confirm) and saves on it; one that can't run a job says why.
+ * Two steps (the owner's word, 2026-12-07): this picker says WHERE only. A
+ * computer whose app runs a model per job is one option here, "A local model
+ * on <computer>"; picking it saves nothing: the row's second picker then
+ * lists that computer's models (localModelOptions) and a pick there saves.
  * No computer at all: one line each for a local model and Claude Code,
  * saying the desktop app on a Mac is needed. An engine the job can't take at
  * all is one line with its reason.
@@ -27,6 +26,8 @@ import type { SettingsSelectOption } from '@/components/settings/settings-select
 /** The picker's value for each kind of option. */
 export const PLACE = {
   local: 'local:',
+  /** `lp:<deviceId>`: a computer whose models are picked in the row's second picker. Saves nothing by itself. */
+  localPlace: 'lp:',
   /** `lm:<deviceId>/<model>`: one model on a computer, its server allowed. */
   localModel: 'lm:',
   /** `setup-lm:<deviceId>/<model>`: one model whose server needs the computer's yes first. */
@@ -44,6 +45,7 @@ export type PlaceChoice =
   | { kind: 'chatgpt_plan' }
   | { kind: 'connect_chatgpt' }
   | { kind: 'local'; deviceId: string }
+  | { kind: 'local_place'; deviceId: string; name: string }
   | { kind: 'local_model'; deviceId: string; model: string }
   | { kind: 'setup_local_model'; deviceId: string; name: string; model: string; server: string; serverName: string }
   | { kind: 'own'; deviceId: string }
@@ -115,23 +117,20 @@ export function placeOptions(job: AiJobView, places: JobPlacesView | null | unde
   for (const { deviceId, name } of ids) {
     const place = computers.find((c) => c.deviceId === deviceId)
     if (takesLocal && place?.localModel.state === 'models') {
-      // One per job: each model found there is its own option, under the computer.
-      const { models, chosen } = place.localModel
+      // One per job: the computer is one place here; its models are the second picker's.
+      const { models } = place.localModel
       const group = name
       if (!local!.selectable && local!.reason) {
         options.push({ ...blockedLine(`local:${deviceId}`, `A local model on ${name}`, local!.reason), group })
       } else {
-        // A job saved before to the model picked on the computer itself keeps that option.
-        if (chosen && job.setting?.engine === 'local' && job.setting.deviceId === deviceId && !job.setting.model) {
-          options.push({ value: `${PLACE.local}${deviceId}`, label: `${chosen} on ${name}`, description: `The model picked on ${name} for its own agent.`, group })
-        }
-        for (const m of models) {
-          const label = `${m.model} on ${name}`
-          if (m.problem) options.push({ ...blockedLine(`lm:${deviceId}/${m.model}`, label, m.problem), group })
-          else if (m.allowed) options.push({ value: localModelValue(deviceId, m.model), label, description: modelLine(m, name), group })
-          else if (place.online) options.push({ value: localModelValue(deviceId, m.model, true), label, description: modelLine(m, name), badge: SETUP_BADGE, group })
-          else options.push({ ...blockedLine(`lm:${deviceId}/${m.model}`, label, `${name} is offline. Open the Native Intelligence app on it to allow ${m.serverName}.`), group })
-        }
+        // The place only: its models are the row's second picker (localModelOptions).
+        const servers = [...new Set(models.map((m) => m.serverName))].join(', ')
+        options.push({
+          value: `${PLACE.localPlace}${deviceId}`,
+          label: `A local model on ${name}`,
+          description: `${models.length === 1 ? '1 model' : `${models.length} models`} found there (${servers}). Nothing is billed here.`,
+          group,
+        })
       }
     } else if (takesLocal) {
       const ready = local!.selectable ? job.localComputers.find((c) => c.deviceId === deviceId && c.modelLabel) : undefined
@@ -180,11 +179,41 @@ export function placeOptions(job: AiJobView, places: JobPlacesView | null | unde
   return options
 }
 
+/**
+ * The second picker's options for a computer that runs a model per job: each
+ * model found there, by its own name, its server on the line under it. One
+ * whose server has the person's yes saves at once; one whose server doesn't
+ * starts that yes (the computer's confirm) and saves on it; one that can't
+ * run a job says why. Empty for a computer that isn't one of those.
+ */
+export function localModelOptions(job: AiJobView, places: JobPlacesView | null | undefined, deviceId: string): SettingsSelectOption<string>[] {
+  const place = places?.computers.find((c) => c.deviceId === deviceId)
+  if (!place || place.localModel.state !== 'models') return []
+  const { models, chosen } = place.localModel
+  const name = place.name
+  const options: SettingsSelectOption<string>[] = []
+  // A job saved before to the model picked on the computer itself keeps that option.
+  if (chosen && job.setting?.engine === 'local' && job.setting.deviceId === deviceId && !job.setting.model) {
+    options.push({ value: `${PLACE.local}${deviceId}`, label: chosen, description: `The model picked on ${name} for its own agent.` })
+  }
+  for (const m of models) {
+    if (m.problem) options.push(blockedLine(`lm:${deviceId}/${m.model}`, m.model, m.problem))
+    else if (m.allowed) options.push({ value: localModelValue(deviceId, m.model), label: m.model, description: modelLine(m, name) })
+    else if (place.online) options.push({ value: localModelValue(deviceId, m.model, true), label: m.model, description: modelLine(m, name), badge: SETUP_BADGE })
+    else options.push(blockedLine(`lm:${deviceId}/${m.model}`, m.model, `${name} is offline. Open the Native Intelligence app on it to allow ${m.serverName}.`))
+  }
+  return options
+}
+
 /** What picking `value` does; null for a value that does nothing (a line that can't be picked). */
 export function placeChoice(value: string, places: JobPlacesView | null | undefined): PlaceChoice | null {
   if (value === 'ours') return { kind: 'ours' }
   if (value === 'chatgpt_plan') return { kind: 'chatgpt_plan' }
   if (value === PLACE.connectChatgpt) return { kind: 'connect_chatgpt' }
+  if (value.startsWith(PLACE.localPlace)) {
+    const c = places?.computers.find((p) => p.deviceId === value.slice(PLACE.localPlace.length))
+    return c && c.localModel.state === 'models' ? { kind: 'local_place', deviceId: c.deviceId, name: c.name } : null
+  }
   if (value.startsWith(PLACE.local)) return { kind: 'local', deviceId: value.slice(PLACE.local.length) }
   if (value.startsWith(PLACE.localModel)) {
     const v = splitModelValue(value.slice(PLACE.localModel.length))
