@@ -1,5 +1,6 @@
 import { defineAgent, defineDynamic } from 'eve'
-import { chatGptPlanProxy, fetchLiveAgentSpec, modelSelectionFromSpec, runTokenFromAuth, type ModelSelection } from './lib/spec-client.js'
+import { chatGptPlanProxy, fetchLiveAgentSpec, localModelProxy, localModelReadiness, modelSelectionFromSpec, runTokenFromAuth, type ModelSelection } from './lib/spec-client.js'
+import { localAwareModelEvents, validLocalModel } from './lib/local-model.js'
 import { planAwareSessionModelEvents, validChatGptPlan } from './lib/chatgpt-plan-model.js'
 import { COMPACTION_THRESHOLD_PERCENT } from './lib/model-policy.js'
 
@@ -54,8 +55,14 @@ export default defineAgent({
   // step runs on the plan model through the app's plan proxy, never the
   // Gateway (lib/chatgpt-plan-model.ts planAwareSessionModelEvents; a live
   // session is one turn, so there is no later turn to move).
+  //
+  // The model on the person's own computer (their Meetings setting,
+  // spec.localModel): each step's model call goes to the app's local-model
+  // route, which hands it to that computer; the turn's own model stays chosen
+  // underneath, for the steps after the computer goes
+  // (lib/local-model.ts localAwareModelEvents).
   model: defineDynamic({
-    events: planAwareSessionModelEvents<ModelSelection>({
+    events: localAwareModelEvents(planAwareSessionModelEvents<ModelSelection>({
       runToken: runTokenFromAuth,
       proxy: chatGptPlanProxy,
       choose: async (runToken) => {
@@ -73,6 +80,14 @@ export default defineAgent({
         }
         return { selection }
       },
+    }), {
+      runToken: runTokenFromAuth,
+      local: async (runToken) => {
+        const spec = await fetchLiveAgentSpec(runToken)
+        return spec?.localModel !== undefined ? validLocalModel(spec.localModel) : null
+      },
+      proxy: localModelProxy,
+      ready: localModelReadiness,
     }),
   }),
   limits: { sessionTimeoutMs: 15 * 60 * 1_000 },

@@ -293,7 +293,7 @@ describe('finalize-abandoned-capture', () => {
       },
     })
     expect(await finalize({ event: finalizeEvent, step })).toEqual({ status: 'finalized', batch: 'in_flight' })
-    expect(step.sleep).toHaveBeenCalledWith('let-batch-settle', '11m')
+    expect(step.sleep).toHaveBeenCalledWith('let-batch-settle', '14m')
     expect(hoisted.order).toEqual(['title', 'index'])
     expect(fake.rows('device_token')).toEqual([])
   })

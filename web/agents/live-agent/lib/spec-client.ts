@@ -13,6 +13,7 @@
  */
 import type { SessionAuth } from 'eve/context'
 import type { PlanProxy } from './chatgpt-plan-model.js'
+import type { LocalModelProxy, LocalReadiness } from './local-model.js'
 import {
   selectionWithPolicy,
   validModelPolicy,
@@ -93,6 +94,14 @@ export interface LiveAgentSpec {
    * validChatGptPlan (./chatgpt-plan-model.ts).
    */
   chatgptPlan?: unknown
+  /**
+   * Present when the turn runs on the model on the person's own computer
+   * (their Meetings setting, live-agent-spec.ts): each step's model call then
+   * goes to the app's local-model route, never the Gateway; `model` stays the
+   * turn's own model on ours, for the steps after the computer goes. Read
+   * only through validLocalModel (./local-model.ts).
+   */
+  localModel?: unknown
 }
 
 /**
@@ -165,6 +174,46 @@ export function chatGptPlanProxy(runToken: string): PlanProxy {
       headers.set(LIVE_AGENT_TOKEN_HEADER, runToken)
       return fetch(input, { ...init, headers })
     },
+  }
+}
+
+/**
+ * The app's local-model route (src/app/api/internal/local-model/v1): the base
+ * URL a computer's model calls, and a fetch that adds this agent's secret and
+ * the turn's token as it goes (on the fetch, never the provider's headers).
+ */
+export function localModelProxy(runToken: string): LocalModelProxy {
+  return {
+    baseURL: `${appBaseUrl()}/api/internal/local-model/v1`,
+    fetch: (input, init) => {
+      const headers = new Headers(init?.headers)
+      headers.delete('authorization')
+      headers.set(LIVE_AGENT_SECRET_HEADER, internalSecret())
+      headers.set(LIVE_AGENT_TOKEN_HEADER, runToken)
+      return fetch(input, { ...init, headers, redirect: 'error' })
+    },
+  }
+}
+
+/**
+ * Before a step on the computer's model: where it runs
+ * (src/app/api/internal/local-model/v1/ready). A live turn already under way
+ * is answered rather than dropped: anything but a plain "local" runs the step
+ * on the turn's own model.
+ */
+export async function localModelReadiness(runToken: string): Promise<LocalReadiness> {
+  try {
+    const res = await fetch(`${appBaseUrl()}/api/internal/local-model/v1/ready`, {
+      method: 'GET',
+      headers: { [LIVE_AGENT_SECRET_HEADER]: internalSecret(), [LIVE_AGENT_TOKEN_HEADER]: runToken },
+      redirect: 'error',
+      signal: AbortSignal.timeout(SPEC_FETCH_TIMEOUT_MS),
+    })
+    if (!res.ok) return 'ours'
+    const body = (await res.json()) as { where?: unknown }
+    return body.where === 'local' ? 'local' : 'ours'
+  } catch {
+    return 'ours'
   }
 }
 

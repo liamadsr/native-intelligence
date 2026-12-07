@@ -30,6 +30,10 @@ import { getServiceClient } from '@/lib/admin'
 import { canonRegistrySection } from '@/lib/documents/canon-registry'
 import { deepseekSurfacePolicy, gatewayModelSlug, type ChatModelPolicy } from '@/lib/ai/models'
 import { backgroundPlanSpec, planModelFromSlug, type ChatGptPlanSpec } from '@/lib/chatgpt/plan-models'
+import { surfaceModel } from '@/lib/ai/model-defaults'
+import { resolveJob } from '@/lib/ai/jobs/resolve'
+import { deviceOfLocalSlug, localWindowTokens } from '@/lib/local-agent/local-model-wire'
+import { readDeviceModel } from '@/lib/local-agent/local-model-calls'
 import { gatewayTelemetryValues, type GatewayTelemetryValues } from '@/lib/ai/gateway-telemetry'
 import { getLiveAgentResolverDefinition, getToolDefinition } from '@/lib/ai/tool-registry'
 import { toolInputJsonSchema, type ToolInputJsonSchema } from '@/lib/ai/tool-schemas'
@@ -124,6 +128,15 @@ export interface LiveAgentSpec {
    * session's guard selection). No web: web search is Gateway-billed.
    */
   chatgptPlan?: ChatGptPlanSpec
+  /**
+   * Present when the turn runs on the model on the person's own computer (its
+   * token was signed with `local-model/<computer>`: their Meetings setting,
+   * turn-composition.ts resolveLiveAgentModel): the live agent then sends each
+   * step's model call through the app's local-model route, never the
+   * Gateway. `model` is then the live agent's own model on ours, what a step
+   * runs once the computer is gone; `window` is the context eve keeps to.
+   */
+  localModel?: { window: number }
 }
 
 /**
@@ -402,8 +415,11 @@ export async function rebuildLiveAgentSpec(
   // the search model, agents/live-agent/lib/chatgpt-plan-model.ts), so no
   // Gateway switch takes it away; an eval capture still has none.
   const planModel = planModelFromSlug(claims.model)
+  // The model on the person's computer: no reviewer of ours reads what it
+  // sends out, so the web stays off, as on a chat turn there.
+  const localDevice = deviceOfLocalSlug(claims.model)
   // A call's capture reads nothing from the web (./call-capture-fence.ts).
-  const webAccess = state.callCapture ? false : planModel !== null ? !state.isEvalCapture : liveAgentWebAccess(state.isEvalCapture)
+  const webAccess = state.callCapture || localDevice ? false : planModel !== null ? !state.isEvalCapture : liveAgentWebAccess(state.isEvalCapture)
   const composed = composeLiveAgentSystemPrompt({
     recipe: state.recipe,
     assistOnly: state.assistOnly,
@@ -456,8 +472,13 @@ export async function rebuildLiveAgentSpec(
   // The model is the one the cloud route resolved (and bills under), signed
   // into the token — never re-resolved here, so a recipe or workspace default
   // changed mid-turn can't split what eve runs from what the usage row prices.
-  const model = gatewayModelSlug(claims.model)
-  const modelPolicy = deepseekSurfacePolicy(claims.model, 'on')
+  // On the person's computer the turn's model on ours is the live agent's
+  // own (what a step runs once the computer is gone).
+  const ownModel = localDevice ? surfaceModel('live_agent') : claims.model
+  const model = gatewayModelSlug(ownModel)
+  const modelPolicy = deepseekSurfacePolicy(ownModel, 'on')
+  // The window eve keeps to there: the computer's reading of its model's, else the assumed 32K.
+  const localModel = localDevice ? { window: await localTurnWindow(claims.userId, localDevice) } : null
 
   // Per-user Gateway attribution. Feature 'live_agent' matches the cloud
   // route's own attribution + logUsage feature; runtime:eve splits eve-path
@@ -496,6 +517,20 @@ export async function rebuildLiveAgentSpec(
     webAccess,
     ...(gatewayTelemetry ? { gatewayTelemetry } : {}),
     ...(modelPolicy ? { modelPolicy } : {}),
+    ...(localModel ? { localModel } : {}),
+  }
+}
+
+/** The window of the model a live turn runs on the person's computer: the job's own model's when it names one. Never throws. */
+async function localTurnWindow(userId: string, deviceId: string): Promise<number> {
+  try {
+    const svc = getServiceClient()
+    const resolved = await resolveJob('meetings', { userId, supabase: svc }).catch(() => null)
+    const own = resolved?.engine === 'local' && resolved.deviceId === deviceId ? (resolved.localModel ?? null) : null
+    const device = await readDeviceModel(svc, userId, deviceId, Date.now(), own)
+    return localWindowTokens(device?.contextWindow)
+  } catch {
+    return localWindowTokens(null)
   }
 }
 

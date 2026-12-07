@@ -415,3 +415,25 @@ export type AiJobErrorCode =
   | 'SETTINGS_UNAVAILABLE'
   /** claude_code on a computer without that agent's yes for background jobs (ask on the computer first). */
   | 'AGENT_NOT_ALLOWED'
+
+/**
+ * PUT /api/account/ai-jobs/bulk body: many jobs at once ("Everything" on the
+ * Models page). Each item is one job's PUT body (`setting`), or a reset of
+ * its engine part (`reset: 'engine'`, as DELETE ?part=engine). One item per
+ * job; each is checked and saved exactly as the single save does it.
+ */
+export interface AiJobsBulkBody {
+  items: AiJobsBulkItem[]
+}
+
+export type AiJobsBulkItem = { key: string; setting: AiJobSettingBody } | { key: string; reset: 'engine' }
+
+/** One job's outcome: its row as GET shows it, or why it wasn't saved (the job keeps what it had). */
+export type AiJobsBulkResult =
+  | { key: string; ok: true; job: AiJobView }
+  | { key: string; ok: false; error: string; code: string }
+
+/** PUT /api/account/ai-jobs/bulk answer: one result per item, in order. Some may fail while others save. */
+export interface AiJobsBulkResponse {
+  results: AiJobsBulkResult[]
+}

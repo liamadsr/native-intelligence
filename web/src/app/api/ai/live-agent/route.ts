@@ -1,6 +1,7 @@
 import { after } from 'next/server'
 import type { MessageStreamEvent } from 'eve/client'
 import { usageProviderLabel } from '@/lib/ai/models'
+import { surfaceModel } from '@/lib/ai/model-defaults'
 import { authenticateUser, logUsage } from '@/lib/ai/auth'
 import { payerFromStepBilling } from '@/lib/ai/jobs/usage'
 import { usageOnPlan } from '@/lib/chatgpt/plan-route'
@@ -22,6 +23,7 @@ import { resolveWorkspaceEditionFromSettings } from '@/lib/editions'
 import { fetchWorkspaceSettings } from '@/lib/workspace-settings'
 import { ExtractionLedgerRecorder } from '@/lib/proposed-changes/extraction-ledger'
 import { getServiceClient } from '@/lib/admin'
+import { deviceOfLocalSlug } from '@/lib/local-agent/local-model-wire'
 import {
   buildDirectivesBlock,
   consumeDirectives,
@@ -79,6 +81,8 @@ import {
 } from '@/lib/live-agent/eve-turn'
 import {
   LIVE_TURN_BUDGETS,
+  LOCAL_TURN_WALL_SECONDS,
+  liveTurnBudget,
   RECORD_TURN_FAILED_NOTE,
   RETRY_MIN_DEADLINE_MS,
   liveTurnFailureCode,
@@ -663,7 +667,12 @@ export async function POST(req: Request) {
     // setting), else Flash: resolveLiveAgentModel.
     const selectedModel = chatgptPlan
       ? planModelSlug(PLAN_HELPER_MODEL)
-      : await resolveLiveAgentModel(supabase, workspaceId, recipe, { userId: user.id, service: getServiceClient() })
+      : // Never on a computer: an eval capture (graded against our models), and a call's
+        // capture (its server turns live inside a five-minute lease, and the notes are the
+        // whole call's, not one person's to move to their computer).
+        await resolveLiveAgentModel(supabase, workspaceId, recipe, { userId: user.id, service: getServiceClient(), ...(isEvalCapture || onCallCapture ? { oursOnly: true } : {}) })
+    /** The person's computer this turn's model calls go to, when their Meetings setting names one that is there. */
+    const localTurnDevice = deviceOfLocalSlug(selectedModel)
 
     // ── The model call runs on eve (LIVE-AGENT-DESIGN §12 Steps 3–5) ──
     //
@@ -823,7 +832,8 @@ export async function POST(req: Request) {
     const stepCeiling = turnBudget.maxSteps
     // What readLiveTurn enforces beside the step ceiling: the output budget in
     // streamed characters, and the deadline.
-    const readBudget = { ...outputCharLimits(turnBudget), deadlineMs: turnBudget.deadlineMs }
+    // A turn on the person's computer gets a longer clock (liveTurnBudget).
+    const readBudget = { ...outputCharLimits(turnBudget), deadlineMs: liveTurnBudget(turnKind, localTurnDevice !== null).deadlineMs }
     // How the turn went, for the usage row's metadata and the payload. Filled
     // in by the attempt loop below before finalize reads it.
     const turnFacts: {
@@ -929,19 +939,32 @@ export async function POST(req: Request) {
       }
 
       // ── Log usage (ALWAYS — the model ran and was billed) ──
+      // A turn signed to the person's computer whose steps (some or all) ran
+      // on our models instead: the computer went away, so the Gateway was
+      // used. That spend is logged as ours, marked as a fallback; the
+      // computer's own calls are already on the local-model route's rows.
+      const oursOnLocalTurn = localTurnDevice !== null && ((result.costUsd ?? 0) > 0 || (result.gatewayBilling?.billed ?? 0) + (result.gatewayBilling?.zero ?? 0) + (result.gatewayBilling?.unreported ?? 0) > 0)
+      const usageModel = oursOnLocalTurn ? surfaceModel('live_agent') : selectedModel
       await logUsage(user.id, {
-      provider: usageProviderLabel(selectedModel),
-      model: selectedModel,
+      provider: usageProviderLabel(usageModel),
+      model: usageModel,
       feature: 'live_agent',
       // The usage ledger: the meetings job, on our models or the person's plan.
       // Who paid: the plan on the plan; on our models the Gateway's per-step
       // billing says (own_key, credits, or unknown with a web search or a step
       // that reported no cost).
-      ledger: {
-        jobKey: 'meetings',
-        engine: chatgptPlan ? 'chatgpt_plan' : 'ours',
-        payer: chatgptPlan ? 'chatgpt_plan' : payerFromStepBilling(result.gatewayBilling, { webSearch: webSearchCost !== null }),
-      },
+      // A turn signed to the person's computer: the local-model route writes
+      // each call's row itself, and this one is dropped as a duplicate
+      // (logUsage), unless some of its steps ran on our models (above).
+      ledger: oursOnLocalTurn
+        ? { jobKey: 'meetings', engine: 'ours', fellBackFrom: 'local', payer: payerFromStepBilling(result.gatewayBilling, { webSearch: false }) }
+        : localTurnDevice
+        ? { jobKey: 'meetings', engine: 'local', place: 'device', deviceId: localTurnDevice, payer: 'local' }
+        : {
+            jobKey: 'meetings',
+            engine: chatgptPlan ? 'chatgpt_plan' : 'ours',
+            payer: chatgptPlan ? 'chatgpt_plan' : payerFromStepBilling(result.gatewayBilling, { webSearch: webSearchCost !== null }),
+          },
       inputTokens: result.usage.inputTokens ?? 0,
       outputTokens: result.usage.outputTokens ?? 0,
       durationMs: Date.now() - startTime,
@@ -1563,7 +1586,8 @@ export async function POST(req: Request) {
     // session would run on with nobody to finalize it — so the route stops
     // reading first, cancels the session, and still logs what ran.
     const wall = new AbortController()
-    const wallTimer = setTimeout(() => wall.abort(), (maxDuration - 30) * 1000)
+    // A turn on the person's computer may take longer (LOCAL_TURN_WALL_SECONDS).
+    const wallTimer = setTimeout(() => wall.abort(), (localTurnDevice ? LOCAL_TURN_WALL_SECONDS : maxDuration - 30) * 1000)
     // A turn abandoned while its create POST is still pending past the grace
     // keeps that POST alive to the function's own deadline, so the session it
     // starts is cancelled whenever its id arrives (a cold mount can take longer

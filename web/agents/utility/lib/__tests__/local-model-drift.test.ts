@@ -16,6 +16,7 @@ import { LOCAL_MODEL_PROVIDER as AGENT_PROVIDER, LOCAL_WINDOW_TOKENS } from '../
 import { UTILITY_SECRET_HEADER, UTILITY_TOKEN_HEADER } from '@/lib/eve/utility-run-token'
 import { AGENT_RUN_SECRET_HEADER, AGENT_RUN_TOKEN_HEADER } from '@/lib/agent-run/agent-run-token'
 import { CHAT_RUN_SECRET_HEADER, CHAT_RUN_TOKEN_HEADER } from '@/lib/chat/chat-run-token'
+import { LIVE_AGENT_SECRET_HEADER, LIVE_AGENT_TOKEN_HEADER } from '@/lib/live-agent/live-agent-run-token'
 
 const AGENTS = join(__dirname, '../../..')
 const copies = readdirSync(AGENTS)
@@ -24,7 +25,7 @@ const copies = readdirSync(AGENTS)
 
 describe('local-model copies', () => {
   it('exist in exactly the agents that run a job on a computer’s model', () => {
-    expect(copies.map((path) => path.split('/').at(-3)).sort()).toEqual(['chat-agent', 'utility', 'work-agent'])
+    expect(copies.map((path) => path.split('/').at(-3)).sort()).toEqual(['chat-agent', 'live-agent', 'utility', 'work-agent'])
   })
 
   it('are byte-identical', () => {
@@ -42,6 +43,11 @@ describe('local-model copies', () => {
     const utilityClient = readFileSync(join(AGENTS, 'utility', 'lib', 'spec-client.ts'), 'utf8')
     const workClient = readFileSync(join(AGENTS, 'work-agent', 'lib', 'spec-client.ts'), 'utf8')
     const chatClient = readFileSync(join(AGENTS, 'chat-agent', 'lib', 'spec-client.ts'), 'utf8')
-    for (const src of [utilityClient, workClient, chatClient]) expect(src).toContain('/api/internal/local-model/v1')
+    const liveClient = readFileSync(join(AGENTS, 'live-agent', 'lib', 'spec-client.ts'), 'utf8')
+    expect(LOCAL_CALLER_HEADERS.live).toEqual({ secret: LIVE_AGENT_SECRET_HEADER, token: LIVE_AGENT_TOKEN_HEADER })
+    // The live agent's client spells its headers out (it imports nothing from the app).
+    expect(liveClient).toContain(`'${LIVE_AGENT_SECRET_HEADER}'`)
+    expect(liveClient).toContain(`'${LIVE_AGENT_TOKEN_HEADER}'`)
+    for (const src of [utilityClient, workClient, chatClient, liveClient]) expect(src).toContain('/api/internal/local-model/v1')
   })
 })

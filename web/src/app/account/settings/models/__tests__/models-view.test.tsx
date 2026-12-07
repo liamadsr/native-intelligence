@@ -643,7 +643,7 @@ describe('Jobs', () => {
     })
   })
 
-  it('meetings on a local model: the conversation note and the live copilot’s fallback', async () => {
+  it('meetings on a local model: the conversation note and what else runs there', async () => {
     state.get = makeResponse({ localComputers: [MAPLE_READY], ownAgentDevices: [MAPLE_MAC], settings: { meetings: { engine: 'local', deviceId: MAPLE_MAC.deviceId } } })
     await mount()
     expect(row('meetings').querySelector('[data-job-local-note]')?.textContent).toBe(`${LOCAL_CONVERSATION_NOTE} ${MEETINGS_LOCAL_NOTE}`)

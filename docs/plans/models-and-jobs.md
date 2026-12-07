@@ -951,12 +951,26 @@ the computer, bills only our steps of a mixed one (`local_steps` in metadata) an
 
 **Meetings.** A reply the agent gives when it attends a meeting (`meeting_reply`) waits 30 s
 in all on a computer: 15 s for the computer, 15 s for our model if the computer drops it.
-**The live copilot stays on our models** (`turn-composition.ts resolveLiveAgentModel`): one
-call to a computer's model at a time against a tick of up to 8 steps in 120 s, and the batch
-pass's 50 steps over a whole meeting don't fit 32K. The page should say: "On a model on your
-computer, your chat with your agent during a call runs there, and so do the replies it gives
-when it attends a meeting for you; live notes and the suggestions it makes on its own during a
-call stay on our models."
+**The live copilot follows Meetings too (2026-12-07; it stayed on our models before).** The
+owner asked for it after a Reprocess failed on our models. The live agent's three turns (a
+copilot tick, a note taken on request, the pass after a meeting, which Reprocess runs again)
+are signed to the computer when the Meetings setting names one that is ready
+(`turn-composition.ts resolveLiveAgentModel`, `routeLocalJob` with `canWait: false`): the run
+token's model is `local-model/<device>`. The agent (`agents/live-agent/agent.ts`) wraps its
+model events in the same `localAwareModelEvents` the other agents use (a fourth byte-identical
+`lib/local-model.ts`), asks `/ready` before each step and gets `local` or `ours`, never a
+refusal: a turn of a call that is happening can't wait for a computer. Its calls are the
+caller family `live` (`local-model-caller.ts`), job `meetings`, feature `live_agent`. On a
+computer: web search is off, the session's own model (for a step that falls back) is Flash,
+the window is the computer's reading (32K when unread), a tick and a note get three times
+their deadline, and the route's wall is 13 minutes (`turn-budget.ts liveTurnBudget`,
+`LOCAL_TURN_WALL_SECONDS`), inside the token's 15. An eval capture never runs on a computer, and neither does a team call's capture (its server
+turns live inside a five-minute lease, and its notes are the whole call's). A local turn whose
+steps ran on our models (the computer went away) is logged as ours with `fell_back_from: local`;
+moving Meetings off the computer mid-turn makes the next step ours; no call outlives the
+turn's token; the abandoned-capture finalizer waits 14 minutes for a pass, past the 13-minute wall.
+Not proven: a real call's ticks on a computer (a tick may land after the moment it was about),
+and a long meeting's after-meeting pass inside a small window.
 
 **The chat during a call follows Meetings (2026-12-07).** What the person types to their agent
 during one of their own calls is a chat-agent turn in the capture's conversation. It used to be
@@ -1119,3 +1133,21 @@ Released in desktop 0.2.119 (2026-12-07, macOS). Nothing on this list was tried 
 - [ ] The agent on this computer still answers on its chosen model, and a job set to that model still runs with
       no yes for its server (even at Ollama's default context).
 - [ ] On Windows: the app builds and runs; no local models are listed (macOS only).
+
+## Built: one setting for every job (2026-12-07)
+
+- "Everything", at the top of Settings › Models › Jobs (`everything-row.tsx`): the row's two steps (where, then the
+  model there) applied to every job at once. Places are the ones some job's row offers, each saying how many jobs can
+  run there; our models offer Auto plus every model some job can run.
+- A job takes the choice only when its own row offers that place enabled (`placeOptions`, `apply-to-all.ts`); the rest
+  stay as they were. Our models with a model a job can't run (not in its list, or held by the plan): Auto. Claude Code
+  with a model its computer doesn't offer the job: Claude Code's default. Effort goes back to Auto everywhere.
+- One request, `PUT /api/account/ai-jobs/bulk`: each item is the single save's body or an engine reset, checked and
+  written by the very steps the single save uses (`src/lib/ai/jobs/save-setting.ts`, which `[key]` now calls too); a
+  refused job is reported with its code and never stops the others.
+- One line says what happened ("9 jobs now run on qwen3:32b on Maple Mac. 2 stay as they were, as they can't run
+  there: …"), names refused jobs with why, and offers Undo (the saved jobs' engine parts put back). The rows update in
+  place. Nothing of its own is stored: the trigger shows the choice every job shares, else "Choose where everything
+  runs". Hidden when fewer than two jobs can be set (a free ChatGPT account, before migration 729).
+- Not offered from it: a model whose server still needs the computer's yes (set it up on one job first), connecting
+  the ChatGPT plan, and setting up a computer.

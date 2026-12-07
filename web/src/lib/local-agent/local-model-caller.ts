@@ -27,6 +27,12 @@
  *     job (readConversationJobSetting), which must still be a local model
  *     the job may take. Each call is given CHAT_LOCAL_CALL_MS (its `until`).
  *
+ *   - live (a meeting's copilot, its notes and the pass after it): the live
+ *     agent's turn token was minted to run on that computer
+ *     (`local-model/<device>`, by the cloud route from the person's Meetings
+ *     setting), for a person who is a member of its workspace. A token past
+ *     its call's lease (`notAfter`) verifies no more.
+ *
  * The computer is always the token's own person's (the route reads it by
  * (user, device): another person's computer is never reached).
  *
@@ -59,10 +65,16 @@ import { chatRunBinding } from '@/lib/chat/surface-run-guard'
 import { CHAT_USAGE_FEATURE } from '@/lib/chat/chat-usage-meter'
 import { readConversationJobSetting } from '@/lib/ai/jobs/conversation-setting'
 import { CHAT_LOCAL_CALL_MS, localConversationJob, localTurnJob } from '@/lib/ai/jobs/local-route'
+import {
+  LIVE_AGENT_SECRET_HEADER,
+  LIVE_AGENT_TOKEN_HEADER,
+  verifyInternalSecret as verifyLiveAgentSecret,
+  verifyLiveAgentRunToken,
+} from '@/lib/live-agent/live-agent-run-token'
 import { deviceOfLocalSlug } from './local-model-wire'
 import type { LocalCallSubject } from './local-model-calls'
 
-export type LocalCallerFamily = 'agent_run' | 'utility' | 'chat'
+export type LocalCallerFamily = 'agent_run' | 'utility' | 'chat' | 'live'
 
 export interface LocalModelCaller {
   family: LocalCallerFamily
@@ -190,10 +202,33 @@ async function chatCaller(token: string | null, now = Date.now()): Promise<Local
   }
 }
 
+async function liveCaller(token: string | null): Promise<LocalModelCaller | null> {
+  const claims = verifyLiveAgentRunToken(token)
+  if (!claims) return null
+  const deviceId = deviceOfLocalSlug(claims.model)
+  if (!deviceId) return null
+  if (!(await isMember(claims.userId, claims.workspaceId))) return null
+  return {
+    family: 'live',
+    userId: claims.userId,
+    workspaceId: claims.workspaceId,
+    deviceId,
+    jobKey: 'meetings',
+    feature: LIVE_AGENT_USAGE_FEATURE,
+    subject: { kind: 'utility' },
+    // No call outlives the turn: a call turn's lease, else the token itself.
+    until: Math.min(claims.notAfter ?? claims.exp, claims.exp),
+  }
+}
+
+/** The feature a live turn's usage rows carry (src/app/api/ai/live-agent/route.ts). */
+export const LIVE_AGENT_USAGE_FEATURE = 'live_agent'
+
 const FAMILIES = [
   { family: 'agent_run', secretHeader: AGENT_RUN_SECRET_HEADER, tokenHeader: AGENT_RUN_TOKEN_HEADER, verifySecret: verifyAgentRunSecret, callerOf: agentRunCaller },
   { family: 'utility', secretHeader: UTILITY_SECRET_HEADER, tokenHeader: UTILITY_TOKEN_HEADER, verifySecret: verifyUtilityInternalSecret, callerOf: utilityCaller },
   { family: 'chat', secretHeader: CHAT_RUN_SECRET_HEADER, tokenHeader: CHAT_RUN_TOKEN_HEADER, verifySecret: verifyChatSecret, callerOf: (t: string | null) => chatCaller(t) },
+  { family: 'live', secretHeader: LIVE_AGENT_SECRET_HEADER, tokenHeader: LIVE_AGENT_TOKEN_HEADER, verifySecret: verifyLiveAgentSecret, callerOf: liveCaller },
 ] as const
 
 /** The call's job, person and computer, or null: no family, a bad secret, a bad token, or claims that don't bind. */
@@ -209,4 +244,5 @@ export const LOCAL_CALLER_HEADERS: Readonly<Record<LocalCallerFamily, { secret: 
   agent_run: { secret: AGENT_RUN_SECRET_HEADER, token: AGENT_RUN_TOKEN_HEADER },
   utility: { secret: UTILITY_SECRET_HEADER, token: UTILITY_TOKEN_HEADER },
   chat: { secret: CHAT_RUN_SECRET_HEADER, token: CHAT_RUN_TOKEN_HEADER },
+  live: { secret: LIVE_AGENT_SECRET_HEADER, token: LIVE_AGENT_TOKEN_HEADER },
 }

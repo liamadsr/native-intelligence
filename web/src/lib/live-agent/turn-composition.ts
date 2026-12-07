@@ -37,6 +37,8 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import type { ToolSet } from 'ai'
 import { surfaceModel } from '@/lib/ai/model-defaults'
 import { resolveJob } from '@/lib/ai/jobs/resolve'
+import { routeLocalJob } from '@/lib/ai/jobs/local-route'
+import { localModelSlug } from '@/lib/local-agent/local-model-wire'
 import { readJobSettings } from '@/lib/ai/jobs/store'
 import { namespacedToolName } from '@/lib/mcp-client/adapter'
 import {
@@ -342,12 +344,21 @@ export function composeLiveAgentSystemPrompt({
  * or a failed read (logged), Flash. One settings query; the plan is read only
  * when a row exists. The ChatGPT free tier never gets here: its caller runs
  * the plan's model instead.
+ *
+ * A meetings job set to a model on the person's computer (the owner's word,
+ * 2026-12-07: the copilot, the notes and the pass after a meeting run there
+ * too): `local-model/<computer>` when that computer is there with its model
+ * (routeLocalJob), which the spec serves as `localModel` and the live agent
+ * sends through the app's local-model route. When it isn't there the turn
+ * runs on Flash: a live turn can't wait, and a meeting with no notes is
+ * worse than one on our models. The computer answers one call at a time, so
+ * turns there are slower and can miss a live turn's deadlines.
  */
 export async function resolveLiveAgentModel(
   _supabase: SupabaseClient,
   _workspaceId: string,
   _recipe: LiveAgentRecipe | null,
-  person?: { userId: string; service: SupabaseClient },
+  person?: { userId: string; service: SupabaseClient; /** Never a computer's model (an eval capture). */ oursOnly?: boolean },
 ): Promise<string> {
   const fixed = surfaceModel('live_agent')
   if (!person) return fixed
@@ -355,16 +366,11 @@ export async function resolveLiveAgentModel(
     const settings = await readJobSettings(person.service, person.userId, ['meetings'])
     if (settings.length === 0) return fixed
     const resolved = await resolveJob('meetings', { userId: person.userId, supabase: person.service, settings })
-    // A meetings job set to a model on the person's computer runs only the
-    // agent's spoken replies there (meeting_reply, a short utility call with
-    // its own 30 s clock) and the person's own chat with it during the call
-    // (a chat-agent turn: local-route.ts localTurnJob). The live copilot stays on our models: the
-    // computer answers one call at a time, and a copilot tick (up to 8 steps
-    // in 120 s, each re-reading the live transcript) or a meeting's batch
-    // (up to 50 steps over the whole meeting, past a 32K window) would queue
-    // behind the person's own chat and miss its deadlines. So Flash, by design
-    // and not recorded as a fallback (docs/plans/models-and-jobs.md).
-    if (resolved.engine === 'local') return fixed
+    if (resolved.engine === 'local') {
+      if (resolved.source !== 'setting' || person.oursOnly) return fixed
+      const decision = await routeLocalJob(person.service, { userId: person.userId, resolved, canWait: false })
+      return decision.kind === 'local' ? localModelSlug(decision.deviceId) : fixed
+    }
     return resolved.source === 'setting' && resolved.engine === 'ours' ? resolved.model : fixed
   } catch (err) {
     console.warn('[live-agent] meetings job setting read failed, running Auto:', err instanceof Error ? err.message : String(err))

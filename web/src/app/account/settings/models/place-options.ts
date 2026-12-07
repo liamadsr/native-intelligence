@@ -185,15 +185,16 @@ export function placeOptions(job: AiJobView, places: JobPlacesView | null | unde
  * whose server has the person's yes saves at once; one whose server doesn't
  * starts that yes (the computer's confirm) and saves on it; one that can't
  * run a job says why. Empty for a computer that isn't one of those.
+ * `job` null: for no one job ("Everything" on the Models page).
  */
-export function localModelOptions(job: AiJobView, places: JobPlacesView | null | undefined, deviceId: string): SettingsSelectOption<string>[] {
+export function localModelOptions(job: Pick<AiJobView, 'setting'> | null, places: JobPlacesView | null | undefined, deviceId: string): SettingsSelectOption<string>[] {
   const place = places?.computers.find((c) => c.deviceId === deviceId)
   if (!place || place.localModel.state !== 'models') return []
   const { models, chosen } = place.localModel
   const name = place.name
   const options: SettingsSelectOption<string>[] = []
   // A job saved before to the model picked on the computer itself keeps that option.
-  if (chosen && job.setting?.engine === 'local' && job.setting.deviceId === deviceId && !job.setting.model) {
+  if (chosen && job?.setting?.engine === 'local' && job.setting.deviceId === deviceId && !job.setting.model) {
     options.push({ value: `${PLACE.local}${deviceId}`, label: chosen, description: `The model picked on ${name} for its own agent.` })
   }
   for (const m of models) {

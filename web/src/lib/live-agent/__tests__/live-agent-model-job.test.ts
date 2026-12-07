@@ -9,6 +9,12 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 const jobs = vi.hoisted(() => ({
   readJobSettings: vi.fn(async (..._a: unknown[]): Promise<unknown[]> => []),
   usage: { is_paid_plan: true } as Record<string, unknown> | null,
+  /** The computer a local setting names, as readDeviceModel reads it. */
+  device: null as Record<string, unknown> | null,
+}))
+vi.mock('@/lib/local-agent/local-model-calls', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/local-agent/local-model-calls')>()),
+  readDeviceModel: async () => jobs.device,
 }))
 vi.mock('@/lib/ai/jobs/store', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/ai/jobs/store')>()),
@@ -20,6 +26,7 @@ import { resolveLiveAgentModel } from '../turn-composition'
 import { surfaceModel } from '@/lib/ai/model-defaults'
 
 const user = {} as never
+const MAC = 'aa000000-0000-4000-8000-0000000000a1'
 const service = { service: true } as never
 const row = (model: string) => ({ jobKey: 'meetings', engine: 'ours', model, effort: null, deviceId: null, ifUnavailable: null, waitMinutes: null, waitThen: null, updatedAt: null })
 
@@ -27,6 +34,7 @@ beforeEach(() => {
   jobs.readJobSettings.mockReset()
   jobs.readJobSettings.mockResolvedValue([])
   jobs.usage = { is_paid_plan: true }
+  jobs.device = null
 })
 
 describe('resolveLiveAgentModel and the meetings job', () => {
@@ -50,8 +58,19 @@ describe('resolveLiveAgentModel and the meetings job', () => {
     expect(await resolveLiveAgentModel(user, 'ws-1', null, { userId: 'user-1', service })).toBe('gpt-5.6-luna')
   })
 
-  it('a meetings row set to a computer: the copilot still runs Flash on ours (models-and-jobs.md, \u201cBuilt: conversations on a local model\u201d)', async () => {
-    jobs.readJobSettings.mockResolvedValue([{ ...row('qwen3:32b'), engine: 'local', model: null, deviceId: 'aa000000-0000-4000-8000-0000000000a1' }])
+  it('a meetings row set to a computer that is there: the turn is signed to that computer', async () => {
+    jobs.readJobSettings.mockResolvedValue([{ ...row('qwen3:32b'), engine: 'local', model: null, deviceId: MAC }])
+    jobs.device = { deviceId: MAC, name: 'Maple Mac', online: true, capable: true, modelLabel: 'qwen3:32b', networkServer: false }
+    expect(await resolveLiveAgentModel(user, 'ws-1', null, { userId: 'user-1', service })).toBe(`local-model/${MAC}`)
+    // An eval capture is graded against our models.
+    expect(await resolveLiveAgentModel(user, 'ws-1', null, { userId: 'user-1', service, oursOnly: true })).toBe(surfaceModel('live_agent'))
+  })
+
+  it('a meetings row set to a computer that is off, or gone: Flash on ours (a live turn can’t wait)', async () => {
+    jobs.readJobSettings.mockResolvedValue([{ ...row('qwen3:32b'), engine: 'local', model: null, deviceId: MAC }])
+    jobs.device = { deviceId: MAC, name: 'Maple Mac', online: false, capable: true, modelLabel: 'qwen3:32b', networkServer: false }
+    expect(await resolveLiveAgentModel(user, 'ws-1', null, { userId: 'user-1', service })).toBe(surfaceModel('live_agent'))
+    jobs.device = null
     expect(await resolveLiveAgentModel(user, 'ws-1', null, { userId: 'user-1', service })).toBe(surfaceModel('live_agent'))
   })
 
