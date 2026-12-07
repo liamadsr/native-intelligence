@@ -11545,6 +11545,19 @@ function relayBaseUrl(raw) {
 }
 var LOCAL_MODEL_ID = /^[\x21-\x7e]{1,256}$/;
 var LOCAL_MODEL_SERVERS = /* @__PURE__ */ new Set(["ollama", "lmstudio"]);
+function isPrivateIpHost(hostname) {
+  const v4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(hostname);
+  if (v4) {
+    const [a3, b3] = [Number(v4[1]), Number(v4[2])];
+    if ([1, 2, 3, 4].some((i3) => Number(v4[i3]) > 255)) return false;
+    return a3 === 10 || a3 === 127 || a3 === 172 && b3 >= 16 && b3 <= 31 || a3 === 192 && b3 === 168 || a3 === 169 && b3 === 254;
+  }
+  const v6 = /^\[([0-9a-f:]+)\]$/i.exec(hostname)?.[1]?.toLowerCase();
+  if (!v6) return false;
+  if (v6 === "::1") return true;
+  const first = v6.startsWith("::") ? 0 : parseInt(v6.split(":")[0], 16);
+  return (first & 65472) === 65152 || (first & 65024) === 64512;
+}
 function localModelBaseUrl(raw) {
   if (!raw) return null;
   let url;
@@ -11553,8 +11566,7 @@ function localModelBaseUrl(raw) {
   } catch {
     return null;
   }
-  const loopback = url.hostname === "127.0.0.1" || url.hostname === "[::1]";
-  if (!loopback || url.protocol !== "http:" && url.protocol !== "https:") return null;
+  if (!isPrivateIpHost(url.hostname) || url.protocol !== "http:" && url.protocol !== "https:") return null;
   if (url.username || url.password || url.search || url.hash) return null;
   return url.href.replace(/\/+$/, "");
 }
@@ -11568,7 +11580,7 @@ function modelLaunchFromEnv(env) {
     if (rawBase) throw new Error("a local-model run never has LOCAL_AGENT_MODEL_BASE_URL");
     if (env.LOCAL_AGENT_DEV_ENV_FILE) throw new Error("a local-model run never has LOCAL_AGENT_DEV_ENV_FILE");
     const baseURL2 = localModelBaseUrl(localBase);
-    if (!baseURL2) throw new Error("LOCAL_AGENT_LOCAL_MODEL_BASE_URL is not a loopback URL");
+    if (!baseURL2) throw new Error("LOCAL_AGENT_LOCAL_MODEL_BASE_URL is not a private-network address (an IP literal)");
     if (!LOCAL_MODEL_ID.test(localId)) throw new Error("LOCAL_AGENT_LOCAL_MODEL_ID is not a model id");
     const server = env.LOCAL_AGENT_LOCAL_MODEL_SERVER;
     if (server && !LOCAL_MODEL_SERVERS.has(server)) throw new Error("LOCAL_AGENT_LOCAL_MODEL_SERVER is not ollama or lmstudio");
@@ -12142,6 +12154,7 @@ export {
   descendants,
   grantEnvRefusal,
   hostMarkerRefusal,
+  isPrivateIpHost,
   killJobProcesses,
   localModelBaseUrl,
   modelLaunchFromEnv,
