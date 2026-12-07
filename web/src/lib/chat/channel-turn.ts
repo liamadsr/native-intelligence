@@ -182,11 +182,45 @@ function teamChatFrom(_place: ChannelPlace): string {
   return 'mentioned you in team chat in Native Intelligence (everyone in that channel or direct message reads your reply)'
 }
 
+/**
+ * How an in-app message handed to the person's own Claude Code opens (home
+ * turn reason 'app_message'). Not a channel: the person typed it in the
+ * app's chat, which shows the reply, so nothing is posted anywhere else.
+ */
+const APP_MESSAGE_OPEN = '[YOUR MESSAGE · '
+
 /** True for the text of a message a channel turn sent (the person's words, framed). */
 export function isChannelTurnText(text: unknown): boolean {
   if (typeof text !== 'string') return false
   const head = text.trimStart()
-  return Object.values(CHANNEL_FRAME).some((f) => head.startsWith(f.open))
+  return head.startsWith(APP_MESSAGE_OPEN) || Object.values(CHANNEL_FRAME).some((f) => head.startsWith(f.open))
+}
+
+/** The newest messages' words that fit CHANNEL_TURN_BODY_MAX_CHARS, oldest first. Pure. */
+function fittedWords(messages: readonly PlannedChannelMessage[]): string[] {
+  const words: string[] = []
+  let used = 0
+  for (const m of [...messages].reverse()) {
+    const text = m.text.trim()
+    if (!text) continue
+    if (used + text.length > CHANNEL_TURN_BODY_MAX_CHARS) break
+    words.unshift(text)
+    used += text.length
+  }
+  return words
+}
+
+/**
+ * The message an in-app turn sends: the person's words, under one line that
+ * carries the row's tag, as a channel turn's (renderChannelTurnBody). The
+ * person speaking in their own chat, so never fenced as data. Null when there
+ * is nothing to send. Pure.
+ */
+export function appMessageTurnBody(tag: string, messages: readonly PlannedChannelMessage[]): string | null {
+  const words = fittedWords(messages)
+  if (words.length === 0) return null
+  const what = words.length === 1 ? 'The person wrote to you in the app’s chat:' : `The person wrote to you in the app’s chat (${words.length} messages, oldest first):`
+  return [`${APP_MESSAGE_OPEN}${tag}] ${what}`, ...words].join('\n')
 }
 
 /**
@@ -206,15 +240,7 @@ export function renderChannelTurnBody(
 ): string | null {
   // The newest messages that fit the server send (home-turn-server.ts
   // HOME_TURN_SEND_MAX_CHARS, with room left for a fresh session's primer).
-  const words: string[] = []
-  let used = 0
-  for (const m of [...messages].reverse()) {
-    const text = m.text.trim()
-    if (!text) continue
-    if (used + text.length > CHANNEL_TURN_BODY_MAX_CHARS) break
-    words.unshift(text)
-    used += text.length
-  }
+  const words = fittedWords(messages)
   if (words.length === 0) return null
   // Where it was said: a direct conversation, or (Slack) a channel thread whose other members read the reply.
   const frame = CHANNEL_FRAME[channel]

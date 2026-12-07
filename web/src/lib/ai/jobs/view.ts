@@ -223,7 +223,7 @@ function unavailableRuleView(job: JobDefinition, resolved: ReturnType<typeof res
     source: resolved.ruleSource,
     default: defaultJobRule(job),
     defaultWords: defaultRuleWords(job),
-    waitChoices: jobWaitChoices(job),
+    waitChoices: jobWaitChoices(job, resolved.engine),
     fallbackNeedsYes: job.fallbackNeedsYes === true,
     editable: isJobRuleConfigurable(job),
   }

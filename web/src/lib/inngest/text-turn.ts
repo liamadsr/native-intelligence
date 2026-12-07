@@ -10,7 +10,6 @@ import {
   homeTurnLogLine,
   planHomeTurn,
   recordSkippedHomeTurn,
-  sendHomeTurn,
   type HomeTurnClaim,
   type HomeTurnPlan,
   type HomeTurnPlanResult,
@@ -20,6 +19,7 @@ import {
 } from '@/lib/chat/home-turn-server'
 import { hydrateChannelPlan, redactChannelPlan, settleTextTurn, textTurnNotice, textTurnSkipNotice, type TextTurnSettled } from '@/lib/chat/text-turn-server'
 import { keptFromTexts } from '@/lib/kept-up-to-date/sources'
+import { ownAgentSend, runOwnAgentHomeTurn, startOwnAgentHomeTurn } from '@/lib/chat/own-agent-turn'
 
 /**
  * A short debounce per conversation: a few texts sent in a row become one
@@ -141,10 +141,21 @@ export const textTurn = inngest.createFunction(
     const turnPlan = plan
     const turnRow = row
     const texts = turnPlan.channelMessages?.length
+    // The job set to the person's own Claude Code (src/lib/chat/own-agent-turn.ts): its answer, or our models at once.
+    const own = await runOwnAgentHomeTurn(
+      step,
+      data,
+      turnRow,
+      async () => {
+        const supabase = getServiceClient()
+        return startOwnAgentHomeTurn(supabase, data, await hydrateChannelPlan(supabase, data, turnPlan), turnRow)
+      },
+      getServiceClient,
+    )
     let step_ = (await step.run('send', async () => {
       const supabase = getServiceClient()
       const hydrated = await hydrateChannelPlan(supabase, data, turnPlan)
-      return textTurnStep(supabase, data, hydrated, turnRow, (p) => sendHomeTurn(supabase, data, p, turnRow), false)
+      return textTurnStep(supabase, data, hydrated, turnRow, (p) => ownAgentSend(supabase, data, p, turnRow, own), false)
     })) as TextTurnStep
     for (let n = 1; n <= HOME_TURN_MAX_READ_STEPS && step_.kind === 'reading'; n++) {
       const state = step_.state

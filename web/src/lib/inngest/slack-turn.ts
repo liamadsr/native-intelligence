@@ -9,7 +9,6 @@ import {
   homeTurnLogLine,
   planHomeTurn,
   recordSkippedHomeTurn,
-  sendHomeTurn,
   type HomeTurnClaim,
   type HomeTurnPlan,
   type HomeTurnPlanResult,
@@ -18,6 +17,7 @@ import {
   type HomeTurnStepResult,
 } from '@/lib/chat/home-turn-server'
 import { openSlackDm, slackTurnSlack } from '@/lib/slack/deps'
+import { ownAgentSend, runOwnAgentHomeTurn, startOwnAgentHomeTurn } from '@/lib/chat/own-agent-turn'
 import {
   SLACK_TURN_REQUESTED_EVENT,
   hydrateChannelPlan,
@@ -162,10 +162,21 @@ export const slackTurn = inngest.createFunction(
       // runs, and the reply stays in the home thread.
       console.warn(slackTurnLogLine({ conversationId: data.conversationId, rowId: turnRow.id, messages, outcome: 'no_origin' }))
     }
+    // The job set to the person's own Claude Code (src/lib/chat/own-agent-turn.ts): its answer, or our models at once.
+    const own = await runOwnAgentHomeTurn(
+      step,
+      data,
+      turnRow,
+      async () => {
+        const supabase = getServiceClient()
+        return startOwnAgentHomeTurn(supabase, data, await hydrateChannelPlan(supabase, data, turnPlan), turnRow)
+      },
+      getServiceClient,
+    )
     let step_ = (await step.run('send', async () => {
       const supabase = getServiceClient()
       const hydrated = await hydrateChannelPlan(supabase, data, turnPlan)
-      return slackTurnStep(supabase, data, hydrated, turnRow, origin, (p) => sendHomeTurn(supabase, data, p, turnRow), false)
+      return slackTurnStep(supabase, data, hydrated, turnRow, origin, (p) => ownAgentSend(supabase, data, p, turnRow, own), false)
     })) as SlackTurnStep
     for (let n = 1; n <= HOME_TURN_MAX_READ_STEPS && step_.kind === 'reading'; n++) {
       const state = step_.state

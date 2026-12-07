@@ -57,6 +57,7 @@ import { browserTimeZone } from '@/lib/chat-cards/calendar'
 import { currentSurroundings } from '@/lib/sky/surroundings'
 import { turnRouteSignals, type TurnRouteSignals } from '@/lib/ai/model-route'
 import type { ChatTransport, UIMessage, UIMessageChunk, UserContent } from 'ai'
+import { canHandOver, handOverStream, type HandOverRequest, type HandOverStreamDeps } from './hand-over-stream'
 import { Client as EveClient } from 'eve/client'
 import type {
   Client,
@@ -276,6 +277,34 @@ export interface ChatRunMintResult {
    * registered, or the registered one can no longer take a turn).
    */
   historyPrimer?: string | null
+  /** The mint was for the person's home thread (the route answers `home: true`). */
+  home?: boolean
+  /**
+   * The person's agent's messages are set to their own Claude Code and its
+   * computer is ready (the route answers `handOver: true`, home thread only):
+   * this send's message is handed over as a home turn (./hand-over-stream.ts)
+   * instead of an eve turn.
+   */
+  handOver?: boolean
+}
+
+/**
+ * Whether the home thread's row no longer names a live handle's session: the
+ * mint answered another one, or none, for a handle whose own session was
+ * registered and has no turn running or steer pending. Only a server write
+ * moves it while a window holds it (own-agent-turn.ts releases it after an
+ * answer written off our models; a server turn then makes a fresh one), so
+ * the handle's session is missing what was said since. Only the home thread:
+ * no other conversation is released that way. Pure.
+ */
+export function conversationLeftHandle(
+  handle: { registered: boolean; eveSessionId: string | null; turn: { settled: boolean } | null; pendingSteer?: unknown },
+  mint: Pick<ChatRunMintResult, 'eveSessionId' | 'home'>,
+): boolean {
+  if (mint.home !== true || mint.eveSessionId === undefined || !handle.registered || !handle.eveSessionId) return false
+  if (handle.turn && !handle.turn.settled) return false
+  if (handle.pendingSteer) return false
+  return mint.eveSessionId !== handle.eveSessionId
 }
 
 export interface EveChatTransportOptions {
@@ -472,6 +501,10 @@ export interface EveChatTransportOptions {
     accessToken: string | null
     body: EvePersistBody
   }) => Promise<void>
+  /** A handed-over message's requests (./hand-over-stream.ts), in place of fetch. Tests only. */
+  handOverRequest?: (path: string, init: { method: 'GET' | 'POST'; body?: unknown; token: string; accessToken: string | null }) => Promise<Response>
+  /** The hand-over stream's poll and wait bounds. Tests only. */
+  handOverStreamDeps?: HandOverStreamDeps
   /** Overrides for the steering and persist bounds (tests only; see the *_MS constants). */
   timeouts?: {
     /** How long a flush waits for a steer's POST still in flight (STEER_POST_WAIT_MS). */
@@ -1061,6 +1094,8 @@ export function isTransientRegisterError(err: unknown): boolean {
 
 export class EveChatTransport implements ChatTransport<UIMessage> {
   private sessions = new Map<string, ActiveSession>()
+  /** Chats whose conversation a handed-over send announced (no eve handle holds the flag then). */
+  private handOverAnnounced = new Set<string>()
   /**
    * Per chat, the exchange a lost register left in an orphaned session (A3):
    * the next message to the conversation's real session carries it once, as a
@@ -1426,6 +1461,38 @@ export class EveChatTransport implements ChatTransport<UIMessage> {
       mintedAt = clientNow()
       mint = minted.mint
       accessToken = minted.accessToken
+      // The conversation no longer names this handle's session (a turn the
+      // person's own Claude Code answered released it, src/lib/chat/own-agent-turn.ts,
+      // or a server turn has since started a fresh one): the handle's session
+      // never saw that exchange, so it goes, and this send re-attaches (or
+      // starts a session primed with the stored thread), as after a reload.
+      if (existing && conversationLeftHandle(existing, mint)) {
+        this.drop(chatId)
+        const again = await this.mintWithRefresh({ chatId, conversationId, agentId, skillId, ...(teammateAbout ? { about: teammateAbout } : {}), wantHistory: true }, accessToken)
+        mintedAt = clientNow()
+        mint = again.mint
+        accessToken = again.accessToken
+      }
+    }
+
+    // The message goes to the person's own Claude Code as a home turn
+    // (./hand-over-stream.ts): no eve turn, no session, no write from here
+    // (the route writes the message); the reply arrives as the turn's message
+    // through the live conversation. Plain text only, and never over a turn
+    // of eve's still running (that send steers it).
+    if (
+      canHandOver({
+        handOver: mint.handOver,
+        lastUser,
+        files: readChatFiles(options).length,
+        replyNotes: readReplyNotes(options).length,
+        agentId,
+        skillId,
+        teammate: !!this.opts.teammateId,
+        eveTurnRunning: !!existing?.turn && !existing.turn.settled,
+      })
+    ) {
+      return this.handOverSend(chatId, mint, lastUser as UIMessage, abortSignal)
     }
 
     // 2 — base64url-encode the PER-TURN context (systemContext, and the
@@ -1510,6 +1577,41 @@ export class EveChatTransport implements ChatTransport<UIMessage> {
     })
 
     return stream
+  }
+
+  /**
+   * A send handed to the person's own Claude Code (see startSend): the
+   * conversation is announced as on any first send, then the stream of
+   * ./hand-over-stream.ts, its requests carrying the person's auth and this
+   * mint's run token.
+   */
+  private handOverSend(chatId: string, mint: ChatRunMintResult, lastUser: UIMessage, abortSignal: AbortSignal | undefined): ReadableStream<UIMessageChunk> {
+    const announced = this.handOverAnnounced.has(chatId) || this.sessions.get(chatId)?.conversationAnnounced
+    if (!announced) {
+      this.handOverAnnounced.add(chatId)
+      try {
+        this.opts.onConversationEnsured?.(chatId, mint.conversationId)
+      } catch {
+        /* surfacing the id is best-effort */
+      }
+    }
+    const parts = (lastUser.parts ?? []).flatMap((p) => (p.type === 'text' ? [{ type: 'text' as const, text: p.text }] : []))
+    const request: HandOverRequest = async (path, init) => {
+      const accessToken = await this.currentAccessToken()
+      if (this.opts.handOverRequest) return this.opts.handOverRequest(path, { ...init, token: mint.token, accessToken })
+      return fetch(path, {
+        method: init.method,
+        headers: {
+          ...(init.body !== undefined ? { 'content-type': 'application/json' } : {}),
+          [CHAT_RUN_TOKEN_HEADER]: mint.token,
+          ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+          ...this.workspaceHeaders(),
+        },
+        ...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}),
+        signal: timeoutSignal(PERSIST_FETCH_TIMEOUT_MS),
+      })
+    }
+    return handOverStream({ request, messageId: lastUser.id, parts, abortSignal }, this.opts.handOverStreamDeps)
   }
 
   /**

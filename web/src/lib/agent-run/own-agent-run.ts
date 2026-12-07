@@ -174,7 +174,8 @@ export async function stampOwnAgentFellBack(svc: Svc, ref: Ref): Promise<void> {
   if (error && !isMissingColumn(error)) throw new Error(`run stamp failed: ${error.message}`)
 }
 
-async function liveBackgroundJobs(svc: Svc, userId: string, deviceId: string): Promise<number> {
+/** Background jobs live on one computer now (a work run's or a chat turn's). */
+export async function liveBackgroundJobs(svc: Svc, userId: string, deviceId: string): Promise<number> {
   const { count, error } = await svc
     .from('local_agent_session')
     .select('id', { count: 'exact', head: true })

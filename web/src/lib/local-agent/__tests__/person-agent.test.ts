@@ -240,4 +240,46 @@ describe('starts with no choice stay on Native Intelligence’s own agent, whate
     const own = readFileSync(join(root, 'lib/agent-run/own-agent-run.ts'), 'utf8')
     expect(own).toMatch(/worker: own\.worker === OWN_AGENT_WORKER\.claude_code \? 'claude-code'/)
   })
+
+  /*
+   * Its one sibling ("the main agent on your Claude Code"): a turn of the
+   * person's main agent whose job (main_messages, main_scheduled) they set to
+   * Claude Code on a computer that confirmed it starts the same restricted
+   * background job, with nobody clicking, for that one turn. Same intent:
+   * one door, always a background job (no folder, no shell, our tools only,
+   * every risky call held), Claude Code only.
+   */
+  it('in the code: the chat turn start has one caller, the main agent turn hand-over, and always starts a background job', () => {
+    const root = join(process.cwd(), 'src')
+    const callers: string[] = []
+    const walk = (dir: string) => {
+      for (const name of readdirSync(dir)) {
+        const p = join(dir, name)
+        if (statSync(p).isDirectory()) {
+          if (name !== '__tests__' && name !== 'node_modules') walk(p)
+          continue
+        }
+        if (!/\.(ts|tsx)$/.test(name)) continue
+        const text = readFileSync(p, 'utf8')
+        for (const m of text.matchAll(/(?<![\w.])createChatTurnSession\s*\(/g)) {
+          if (/function\s*$/.test(text.slice(Math.max(0, m.index! - 20), m.index!))) continue
+          callers.push(p.slice(root.length + 1))
+        }
+      }
+    }
+    walk(root)
+    expect(callers).toEqual(['lib/chat/own-agent-turn.ts'])
+    const store = readFileSync(join(root, 'lib/local-agent/store.ts'), 'utf8')
+    const body = store.slice(store.indexOf('export async function createChatTurnSession('))
+    const fn = body.slice(0, body.indexOf('\n}\n'))
+    expect(fn).toMatch(/mode: 'background'/)
+    expect(fn).toMatch(/folder_id: null/)
+    expect(fn).toMatch(/conversation_id: null/)
+    expect(fn).not.toMatch(/agent_run_id/)
+    expect(fn).not.toMatch(/mode: (input|args|opts)\./)
+    expect(fn).toMatch(/if \(input\.worker !== 'claude-code'\) throw/)
+    const turn = readFileSync(join(root, 'lib/chat/own-agent-turn.ts'), 'utf8')
+    expect(turn).toMatch(/worker: 'claude-code'/)
+    expect(turn).toMatch(/resolved\.ownAgent\.worker !== OWN_AGENT_WORKER\.claude_code/)
+  })
 })

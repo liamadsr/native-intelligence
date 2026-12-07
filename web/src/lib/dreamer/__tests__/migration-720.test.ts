@@ -166,6 +166,7 @@ describe('migration 720', () => {
   it("home_turn.reason is 474's list plus dreamer, exactly the app's reasons", () => {
     const listed = inList(BODY, 'home_turn_reason_check', 'reason')
     expect(listed).toEqual([...inList(flat(read('474_team_chat.sql')), 'home_turn_reason_check', 'reason'), 'dreamer'])
-    expect(listed).toEqual([...HOME_TURN_REASONS])
+    // 735 adds 'app_message' after it (src/lib/chat/__tests__/migration-735.test.ts).
+    expect(listed).toEqual(HOME_TURN_REASONS.filter((r) => r !== 'app_message'))
   })
 })

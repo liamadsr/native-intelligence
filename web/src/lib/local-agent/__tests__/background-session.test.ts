@@ -14,9 +14,11 @@ const ledger = vi.hoisted(() => ({
 vi.mock('../ledger', async (orig) => ({ ...(await orig<typeof import('../ledger')>()), ...ledger }))
 const settle = vi.hoisted(() => ({ settleOwnAgentSession: vi.fn(async () => undefined) }))
 vi.mock('@/lib/agent-run/own-agent-run', () => settle)
+const chatTurn = vi.hoisted(() => ({ settleOwnAgentChatTurn: vi.fn(async () => undefined) }))
+vi.mock('@/lib/chat/own-agent-turn', () => chatTurn)
 
 import { claimSession, pendingFor } from '../device'
-import { BACKGROUND_FOLDER_LABEL, backgroundSessionKey, createBackgroundSession, getSession, isOwnAgentFull } from '../store'
+import { BACKGROUND_FOLDER_LABEL, CHAT_TURN_QUEUED_TTL_MS, backgroundSessionKey, chatTurnOfKey, chatTurnSessionKey, createBackgroundSession, createChatTurnSession, getSession, isOwnAgentFull } from '../store'
 import { DEVICE, USER, WS, seeded, type FakeDb } from './fake-db'
 import { BACKGROUND_GRANT } from '@/lib/environments/types'
 
@@ -26,6 +28,7 @@ let db: FakeDb
 beforeEach(() => {
   db = seeded()
   settle.settleOwnAgentSession.mockClear()
+  chatTurn.settleOwnAgentChatTurn.mockClear()
   vi.spyOn(console, 'warn').mockImplementation(() => {})
 })
 
@@ -109,5 +112,67 @@ describe('the computer’s side', () => {
     // A page that can't hand the model on: failed, and the run hears of it.
     expect(await claimSession(db as never, USER, session.id, { deviceId: DEVICE, runId: 'p1', workers: true })).toBeNull()
     expect(settle.settleOwnAgentSession).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ id: session.id, status: 'failed', agent_run_id: RUN }))
+  })
+})
+
+// ── A main-agent turn answered by the person's own Claude Code ──────────────
+
+const CONV_ID = 'f1000000-0000-4000-8000-0000000000f1'
+const TURN = 'e1000000-0000-4000-8000-0000000000e1'
+const makeTurn = (over: Partial<Parameters<typeof createChatTurnSession>[1]> = {}) =>
+  createChatTurnSession(db as never, {
+    userId: USER, workspaceId: WS, deviceId: DEVICE, worker: 'claude-code', model: 'opus', effort: 'high', job: 'main_messages',
+    conversationId: CONV_ID, turnId: TURN, request: 'Can you move Tuesday’s call?', personWords: ['Can you move Tuesday’s call?'],
+    ...over,
+  })
+
+describe('createChatTurnSession', () => {
+  it('the turn in its key: no run, no folder, no conversation, the person’s own words, a short queue', async () => {
+    const { created } = await makeTurn()
+    expect(created).toBe(true)
+    const row = db.tables.local_agent_session[0]
+    expect(row).toMatchObject({
+      mode: 'background', folder_id: null, conversation_id: null, started_by: 'person', worker: 'claude-code',
+      requested_model: 'opus', status: 'queued', idempotency_key: chatTurnSessionKey('main_messages', CONV_ID, TURN),
+      start_words: ['Can you move Tuesday’s call?'],
+    })
+    expect(row.agent_run_id ?? null).toBeNull()
+    expect(Date.parse(row.expires_at as string) - Date.now()).toBeLessThanOrEqual(CHAT_TURN_QUEUED_TTL_MS + 1000)
+    expect(chatTurnOfKey(row.idempotency_key as string)).toEqual({ job: 'main_messages', conversationId: CONV_ID, turnId: TURN })
+  })
+
+  it('a scheduled turn is the agent’s own, not the person’s', async () => {
+    await makeTurn({ job: 'main_scheduled', personWords: [] })
+    expect(db.tables.local_agent_session[0]).toMatchObject({ started_by: 'agent' })
+  })
+
+  it('one per turn: a retried step gets the same session back', async () => {
+    const first = await makeTurn()
+    const again = await makeTurn()
+    expect(again).toMatchObject({ created: false })
+    expect(again.session.id).toBe(first.session.id)
+    expect(db.tables.local_agent_session).toHaveLength(1)
+  })
+
+  it('refuses anything but Claude Code, and ids that aren’t uuids', async () => {
+    await expect(makeTurn({ worker: 'codex' as never })).rejects.toMatchObject({ code: 'bad_request' })
+    await expect(makeTurn({ turnId: 'nope' })).rejects.toMatchObject({ code: 'bad_request' })
+    expect(db.tables.local_agent_session ?? []).toHaveLength(0)
+  })
+
+  it('its end goes to the turn, never to a run', async () => {
+    const { session } = await makeTurn()
+    expect(await claimSession(db as never, USER, session.id, { deviceId: DEVICE, runId: 'p1', workers: true })).toBeNull()
+    expect(chatTurn.settleOwnAgentChatTurn).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ id: session.id, status: 'failed' }))
+    expect(settle.settleOwnAgentSession).not.toHaveBeenCalled()
+  })
+})
+
+describe('chatTurnOfKey', () => {
+  it('reads only a well-formed turn key', () => {
+    expect(chatTurnOfKey(chatTurnSessionKey('main_scheduled', CONV_ID, TURN))).toEqual({ job: 'main_scheduled', conversationId: CONV_ID, turnId: TURN })
+    expect(chatTurnOfKey(backgroundSessionKey(RUN))).toBeNull()
+    expect(chatTurnOfKey(`own-agent-turn:x:${CONV_ID}:${TURN}`)).toBeNull()
+    expect(chatTurnOfKey(null)).toBeNull()
   })
 })

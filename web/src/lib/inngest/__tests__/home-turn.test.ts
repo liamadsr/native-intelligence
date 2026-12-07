@@ -64,6 +64,18 @@ vi.mock('@/lib/safety/approval-turn', () => approvalLib)
 const dreamerLib = vi.hoisted(() => ({ markDreamerReportsDelivered: vi.fn(async () => 1), hasUndeliveredDreamerReports: vi.fn(async () => false) }))
 vi.mock('@/lib/dreamer/reports', async () => ({ ...(await vi.importActual<typeof import('@/lib/dreamer/reports')>('@/lib/dreamer/reports')), ...dreamerLib }))
 
+// The job set to the person's own Claude Code (own-agent-turn.ts, tested on its own): off unless a test says.
+const own = vi.hoisted(() => ({
+  startOwnAgentHomeTurn: vi.fn(async (): Promise<unknown> => ({ kind: 'none' })),
+  ownAgentHomeTurnResult: vi.fn(),
+  runOwnAgentHomeTurn: vi.fn(),
+}))
+vi.mock('@/lib/chat/own-agent-turn', async () => {
+  const actual = await vi.importActual<typeof import('@/lib/chat/own-agent-turn')>('@/lib/chat/own-agent-turn')
+  own.runOwnAgentHomeTurn.mockImplementation(actual.runOwnAgentHomeTurn as never)
+  return { ...actual, ...own }
+})
+
 import '../home-turn'
 
 const IDS = {
@@ -128,7 +140,7 @@ describe('homeTurn', () => {
     server.finishHomeTurn.mockResolvedValue({ outcome: 'quiet', written: false })
     const step = createStepMock()
     expect(await hoisted.handler({ event: EVENT, step })).toMatchObject({ status: 'done' })
-    expect(step.run.mock.calls.map(([id]) => id)).toEqual(['plan', 'claim', 'plan-1', 'claim-1', 'send', 'finish'])
+    expect(step.run.mock.calls.map(([id]) => id)).toEqual(['plan', 'claim', 'plan-1', 'claim-1', 'own-agent-start', 'send', 'finish'])
     expect(step.sleep).toHaveBeenCalledWith('lease-wait-1', '2m')
 
     server.claimHomeTurn.mockReset()
@@ -157,7 +169,7 @@ describe('homeTurn', () => {
     server.finishHomeTurn.mockResolvedValue({ outcome: 'written', written: true })
     const step = createStepMock()
     expect(await hoisted.handler({ event: EVENT, step })).toEqual({ status: 'done', outcome: 'written', rowId: 'row-1', written: true })
-    expect(step.run.mock.calls.map(([id]) => id)).toEqual(['plan', 'claim', 'send', 'read-1', 'read-2', 'finish'])
+    expect(step.run.mock.calls.map(([id]) => id)).toEqual(['plan', 'claim', 'own-agent-start', 'send', 'read-1', 'read-2', 'finish'])
     // Written: the router takes it to the person (no forward step of its own any more).
     expect(step.sendEvent.mock.calls).toEqual([ROUTE])
     expect(server.continueHomeTurn.mock.calls.map((c) => (c[4] as { nextIndex: number }).nextIndex)).toEqual([4, 9])
@@ -225,7 +237,7 @@ describe('homeTurn', () => {
       server.finishHomeTurn.mockResolvedValue({ outcome: 'written', written: true })
       const step = createStepMock()
       expect(await hoisted.handler({ event: DIGEST_EVENT, step })).toMatchObject({ status: 'done', outcome: 'written' })
-      expect(step.run.mock.calls.map(([id]) => id)).toEqual(['plan', 'claim', 'send', 'finish', 'deliver-digest', 'digest-notice'])
+      expect(step.run.mock.calls.map(([id]) => id)).toEqual(['plan', 'claim', 'own-agent-start', 'send', 'finish', 'deliver-digest', 'digest-notice'])
       // The morning digest routes like any other message: texted when he is away.
       expect(step.sendEvent.mock.calls).toEqual([ROUTE])
       expect(digestLib.markDigestDelivered).toHaveBeenCalledWith({ db: true }, { workspaceId: IDS.workspaceId, userId: IDS.userId, eventIds: ['7', '8'], date: '2026-10-14', homeTurnId: 'row-1' })
@@ -281,7 +293,7 @@ describe('homeTurn', () => {
         server.finishHomeTurn.mockResolvedValue(finished)
         const step = createStepMock()
         await hoisted.handler({ event: DREAMER_EVENT, step })
-        expect(step.run.mock.calls.map(([id]) => id)).toEqual(['plan', 'claim', 'send', 'finish', 'deliver-dreamer-reports', 'dreamer-leftovers'])
+        expect(step.run.mock.calls.map(([id]) => id)).toEqual(['plan', 'claim', 'own-agent-start', 'send', 'finish', 'deliver-dreamer-reports', 'dreamer-leftovers'])
         expect(dreamerLib.markDreamerReportsDelivered).toHaveBeenCalledWith({ db: true }, { workspaceId: IDS.workspaceId, userId: IDS.userId, reportIds: ['r1', 'r2'], homeTurnId: 'row-1' })
         expect(step.sendEvent.mock.calls).toEqual(finished.written ? [ROUTE] : [])
       }
@@ -360,7 +372,7 @@ describe('homeTurn', () => {
         const step = createStepMock()
         await hoisted.handler({ event: EVENT, step })
         // A written report is routed to the person; a quiet one sends nothing.
-        expect(step.run.mock.calls.map(([id]) => id)).toEqual(['plan', 'claim', 'send', 'finish', 'deliver-work-events'])
+        expect(step.run.mock.calls.map(([id]) => id)).toEqual(['plan', 'claim', 'own-agent-start', 'send', 'finish', 'deliver-work-events'])
         expect(step.sendEvent.mock.calls).toEqual(finished.written ? [ROUTE] : [])
         expect(eventLib.markWorkEventsDelivered).toHaveBeenCalledWith({ db: true }, { workspaceId: IDS.workspaceId, userId: IDS.userId, workItemIds: ['item-a', 'item-b'], homeTurnId: 'row-1', exceptWaiting })
       }
@@ -373,7 +385,7 @@ describe('homeTurn', () => {
       server.finishHomeTurn.mockResolvedValue({ outcome: 'written', written: true })
       const step = createStepMock()
       await hoisted.handler({ event: EVENTS_EVENT, step })
-      expect(step.run.mock.calls.map(([id]) => id)).toEqual(['plan', 'claim', 'send', 'finish', 'deliver-events'])
+      expect(step.run.mock.calls.map(([id]) => id)).toEqual(['plan', 'claim', 'own-agent-start', 'send', 'finish', 'deliver-events'])
       expect(eventLib.markEventsDelivered).toHaveBeenCalledWith({ db: true }, { workspaceId: IDS.workspaceId, userId: IDS.userId, eventIds: ['3', '4'], homeTurnId: 'row-1', exceptWaiting: false })
 
       eventLib.markEventsDelivered.mockClear()
@@ -439,7 +451,7 @@ describe('homeTurn', () => {
         const step = createStepMock()
         await hoisted.handler({ event: APPROVAL_EVENT, step })
         // No step of its own (a waiting run never re-plans between them); routed when it spoke.
-        expect(step.run.mock.calls.map(([id]) => id)).toEqual(['plan', 'claim', 'send', 'finish'])
+        expect(step.run.mock.calls.map(([id]) => id)).toEqual(['plan', 'claim', 'own-agent-start', 'send', 'finish'])
         expect(step.sendEvent.mock.calls).toEqual(finished.written ? [ROUTE] : [])
         expect(approvalLib.markApprovalsCarried).toHaveBeenCalledWith({ db: true }, { approvalIds: ['a'], homeTurnId: 'row-1' })
       }
@@ -466,7 +478,7 @@ describe('homeTurn', () => {
       server.finishHomeTurn.mockResolvedValue({ outcome: 'written', written: true })
       const step = createStepMock()
       expect(await hoisted.handler({ event: CHECK_IN_EVENT, step })).toMatchObject({ status: 'done', outcome: 'written' })
-      expect(step.run.mock.calls.map(([id]) => id)).toEqual(['plan', 'claim', 'send', 'finish', 'deliver-check-in', 'check-in-notice'])
+      expect(step.run.mock.calls.map(([id]) => id)).toEqual(['plan', 'claim', 'own-agent-start', 'send', 'finish', 'deliver-check-in', 'check-in-notice'])
       expect(eventLib.markEventsDelivered).toHaveBeenCalledWith({ db: true }, { workspaceId: IDS.workspaceId, userId: IDS.userId, eventIds: ['7', '9'], homeTurnId: 'row-1' })
       expect(checkInLib.sendCheckInNotice).toHaveBeenCalledOnce()
       expect(checkInLib.sendCheckInNotice).toHaveBeenCalledWith({ db: true }, { ...IDS, homeTurnId: 'row-1', date: '2026-10-27', hour: 12 })
@@ -485,5 +497,44 @@ describe('homeTurn', () => {
         expect(checkInLib.sendCheckInNotice).not.toHaveBeenCalled()
       }
     })
+  })
+})
+
+describe('homeTurn on the person’s own Claude Code', () => {
+  beforeEach(() => {
+    vi.spyOn(console, 'info').mockImplementation(() => undefined)
+    server.planHomeTurn.mockResolvedValue(PLAN)
+    server.claimHomeTurn.mockResolvedValue({ kind: 'claimed', row: ROW })
+    server.finishHomeTurn.mockResolvedValue({ outcome: 'written', written: true })
+  })
+
+  it('answered there: the send step reads Claude Code’s reply, then the same finish', async () => {
+    const answered = { kind: 'answered', sessionId: 'la-1', label: 'Claude Code on Studio Mac', job: 'main_scheduled', model: null }
+    own.runOwnAgentHomeTurn.mockResolvedValueOnce(answered)
+    own.ownAgentHomeTurnResult.mockResolvedValueOnce({ kind: 'read', result: { done: true, end: 'completed', state: state(0) } })
+    server.sendHomeTurn.mockClear()
+    const step = createStepMock()
+    expect(await hoisted.handler({ event: EVENT, step })).toMatchObject({ status: 'done', written: true })
+    expect(own.ownAgentHomeTurnResult).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ reason: 'helper_report' }), PLAN, ROW, answered)
+    expect(server.sendHomeTurn).not.toHaveBeenCalled()
+    expect(server.finishHomeTurn).toHaveBeenCalled()
+  })
+
+  it('it couldn’t take the turn: our models answer, the plan marked as fallen back', async () => {
+    own.runOwnAgentHomeTurn.mockResolvedValueOnce({ kind: 'ours', reason: 'Studio Mac isn’t connected, so our models answered' })
+    server.sendHomeTurn.mockResolvedValueOnce({ kind: 'read', result: { done: true, end: 'completed', state: state(3) } })
+    await hoisted.handler({ event: EVENT, step: createStepMock() })
+    expect(server.sendHomeTurn).toHaveBeenLastCalledWith(expect.anything(), expect.anything(), expect.objectContaining({ ownAgentFellBack: 'Studio Mac isn’t connected, so our models answered' }), ROW)
+  })
+
+  it('a scheduled turn whose rule skips: nothing is sent, the row fails unsent so what it carried waits', async () => {
+    own.runOwnAgentHomeTurn.mockResolvedValueOnce({ kind: 'skip', reason: 'Studio Mac isn’t connected, so this turn was skipped' })
+    server.sendHomeTurn.mockClear()
+    server.finishHomeTurn.mockClear()
+    const step = createStepMock()
+    expect(await hoisted.handler({ event: EVENT, step })).toEqual({ status: 'skipped', reason: 'own_agent_skipped', rowId: 'row-1' })
+    expect(step.run.mock.calls.map(([id]) => id)).toEqual(['plan', 'claim', 'own-agent-skip'])
+    expect(server.sendHomeTurn).not.toHaveBeenCalled()
+    expect(server.finishHomeTurn).not.toHaveBeenCalled()
   })
 })

@@ -142,6 +142,18 @@ export interface ChatTurnUsageReport {
    */
   gatewayBilling?: { billed: number; zero: number; unreported: number }
   /**
+   * Steps of the turn that ran on the person's computer's model (the agent's
+   * turn-usage.ts): not in this report's tokens (the local-model route logs
+   * each call at no cost). Metadata only (`local_steps`).
+   */
+  localSteps?: number
+  /**
+   * The job is set to a computer but this turn (or its rest) ran on our
+   * models: from which engine, and why (`fell_back_from` on the ledger, the
+   * reason in metadata).
+   */
+  fellBack?: { from: 'local' | 'claude_code'; reason: string }
+  /**
    * How the turn's model was chosen (auto model selection: the spec's
    * modelRoute, as the agent kept it). Metadata only (`model_route`).
    */
@@ -349,8 +361,19 @@ export function parseChatTurnUsageReport(
       ...(autoCompactions.length > 0 ? { autoCompactions } : {}),
       // Who paid: metadata only, a malformed count is dropped.
       ...(gatewayBilling ? { gatewayBilling } : {}),
+      // A computer's steps and a fallback's record: metadata only, dropped when malformed.
+      ...(count(b.localSteps ?? null) ? { localSteps: count(b.localSteps)! } : {}),
+      ...(parseFellBack(b.fellBack) ? { fellBack: parseFellBack(b.fellBack)! } : {}),
     },
   }
+}
+
+/** A report's fallback record, or null when absent or malformed. */
+function parseFellBack(v: unknown): { from: 'local' | 'claude_code'; reason: string } | null {
+  if (!v || typeof v !== 'object') return null
+  const o = v as Record<string, unknown>
+  if (o.from !== 'local' && o.from !== 'claude_code') return null
+  return { from: o.from, reason: typeof o.reason === 'string' ? o.reason.trim().slice(0, 300) : '' }
 }
 
 /** The report's Gateway billing counts, or null when absent or malformed. */
@@ -517,6 +540,12 @@ export async function meterChatTurn(payer: ChatUsagePayer, report: ChatTurnUsage
   if (report.steps === 0 && report.inputTokens === 0 && report.outputTokens === 0) {
     return { billed: false, reason: 'empty' }
   }
+  // A report naming the person's computer's model as the turn's is never
+  // billed (the agent keeps those steps out; an older or wrong report must
+  // not price them as our model): the local-model route logged each call.
+  if (report.modelId && /^(gateway\/)?local-model\//.test(report.modelId)) {
+    return { billed: false, reason: 'empty' }
+  }
 
   // A turn on the person's own ChatGPT plan (the free tier, its steps named
   // `chatgpt-plan/<model>`, or `openai/<model>` on the search model) is logged
@@ -582,6 +611,10 @@ export async function meterChatTurn(payer: ChatUsagePayer, report: ChatTurnUsage
       ...(report.helperOf ? { helper_of: report.helperOf } : {}),
       // How the turn's model was chosen: tier, decider, the rules that fired, reasoning.
       ...(report.modelRoute ? { model_route: report.modelRoute } : {}),
+      // Steps on the person's computer, logged by the local-model route at no cost.
+      ...(report.localSteps ? { local_steps: report.localSteps } : {}),
+      // Why a job set to a computer ran on our models.
+      ...(report.fellBack ? { fell_back_reason: report.fellBack.reason } : {}),
       // The context size per model call (input_tokens is summed over the
       // steps): what compaction decides on (agents/chat-agent/lib/compaction-window.ts).
       ...(report.contextTokens
@@ -621,7 +654,7 @@ export async function meterChatTurn(payer: ChatUsagePayer, report: ChatTurnUsage
         : {}),
     },
     idempotencyKey: chatUsageIdempotencyKey(report),
-    ledger: { jobKey, engine: planModel ? 'chatgpt_plan' : 'ours', place: 'server', payer: billedTo },
+    ledger: { jobKey, engine: planModel ? 'chatgpt_plan' : 'ours', place: 'server', payer: billedTo, ...(report.fellBack ? { fellBackFrom: report.fellBack.from } : {}) },
   })
   // A turn billed to the Gateway's credits on a vendor we hold our own key
   // for: checked and alerted in the background (throttled), never awaited.

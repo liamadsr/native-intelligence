@@ -1,27 +1,42 @@
 /**
  * GET /api/internal/local-model/v1/ready
  *
- * INTERNAL-ONLY. Asked by the work agent before each step of a run on the
- * person's computer's model (agents/work-agent/lib/local-model.ts
- * localAwareModelEvents): where the step runs (src/lib/ai/jobs/local-route.ts
- * localStepReadiness). `{ where: 'local' | 'ours' }` or `{ where: 'refused',
- * reason }`. Auth: the work agent's secret and run token, for a run
- * dispatched to a computer (local-model-caller.ts); a run that has already
- * fallen back has no computer and gets `ours`.
+ * INTERNAL-ONLY. Asked before each step on the person's computer's model:
+ * where the step runs.
+ *   - The work agent (agents/work-agent/lib/local-model.ts
+ *     localAwareModelEvents), for a run dispatched to a computer
+ *     (src/lib/ai/jobs/local-route.ts localStepReadiness): `{ where: 'local'
+ *     | 'ours' }` or `{ where: 'refused', reason }`; a run that has already
+ *     fallen back has no computer and gets `ours`.
+ *   - The chat agent (agents/chat-agent/lib/chat-model.ts), for a
+ *     conversation turn: the setting and the computer are read again
+ *     (local-model-caller.ts chatCaller), and the answer is `local` when the
+ *     computer is ready, else `ours`. Never refused: a turn already under
+ *     way is answered rather than dropped (decideConversationLocal).
+ * Auth: the agent's own secret and run token (local-model-caller.ts).
  */
 import { getServiceClient } from '@/lib/admin'
 import { resolveJob } from '@/lib/ai/jobs/resolve'
 import { localStepReadiness } from '@/lib/ai/jobs/local-route'
 import { localModelCallerFrom } from '@/lib/local-agent/local-model-caller'
+import { deviceReady, readDeviceModel } from '@/lib/local-agent/local-model-calls'
 import { AGENT_RUN_SECRET_HEADER } from '@/lib/agent-run/agent-run-token'
+import { CHAT_RUN_SECRET_HEADER } from '@/lib/chat/chat-run-token'
 
 export const dynamic = 'force-dynamic'
 
 export async function GET(request: Request) {
-  if (!request.headers.has(AGENT_RUN_SECRET_HEADER)) return Response.json({ error: 'unauthorized' }, { status: 401 })
+  if (!request.headers.has(AGENT_RUN_SECRET_HEADER) && !request.headers.has(CHAT_RUN_SECRET_HEADER)) {
+    return Response.json({ error: 'unauthorized' }, { status: 401 })
+  }
   const caller = await localModelCallerFrom(request)
-  if (!caller || caller.subject.kind !== 'agent_run') return Response.json({ where: 'ours' })
+  if (!caller) return Response.json({ where: 'ours' })
   const svc = getServiceClient()
+  if (caller.family === 'chat') {
+    const device = await readDeviceModel(svc, caller.userId, caller.deviceId).catch(() => null)
+    return Response.json({ where: deviceReady(device) ? 'local' : 'ours' })
+  }
+  if (caller.subject.kind !== 'agent_run') return Response.json({ where: 'ours' })
   const resolved = await resolveJob(caller.jobKey, { userId: caller.userId, supabase: svc })
   const readiness = await localStepReadiness(svc, {
     userId: caller.userId,

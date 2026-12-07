@@ -164,7 +164,10 @@ describe('rebuildChatSpec — the model the person picked for their main agent',
       expect(spec.jobKey, JSON.stringify(over)).toBe('main_messages')
       expect(spec.jobEngine, JSON.stringify(over)).toBe('ours')
     }
-    expect(state.readJobSettings).not.toHaveBeenCalled()
+    // One read of the job's own row per turn (it alone can set a computer's
+    // engine), beside the account's pick: conversation-setting.ts.
+    expect(state.readJobSettings).toHaveBeenCalledTimes(5)
+    for (const call of state.readJobSettings.mock.calls) expect(call).toEqual([{ marker: 'service' }, 'user-1', ['main_messages']])
   })
 
   // Phase 1's one behaviour change (docs/plans/models-and-jobs.md): the pick
@@ -191,8 +194,11 @@ describe('rebuildChatSpec — the model the person picked for their main agent',
     // read only to decide the prompt-cache rule (firstStepCacheRule), never by a
     // check-in, and never changes the model (asserted above).
     expect(state.readSavedAgentModel).toHaveBeenCalledTimes(SCHEDULED.length - 1)
+    // One read per turn: a check-in its own job's row, any other scheduled
+    // turn both jobs' rows at once (the messages' only for the cache rule).
     expect(state.readJobSettings).toHaveBeenCalledTimes(SCHEDULED.length)
     expect(state.readJobSettings).toHaveBeenCalledWith({ marker: 'service' }, 'user-1', ['main_scheduled'])
+    expect(state.readJobSettings).toHaveBeenCalledWith({ marker: 'service' }, 'user-1', ['main_scheduled', 'main_messages'])
   })
 
   it('a scheduled turn runs the model set for scheduled turns, under the same plan gate', async () => {

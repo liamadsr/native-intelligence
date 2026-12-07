@@ -14,6 +14,7 @@ import {
   channelOfReason,
   claimHomeTurn,
   continueHomeTurn,
+  failUnsentHomeTurn,
   finishHomeTurn,
   homeTurnLabel,
   homeTurnLogLine,
@@ -34,6 +35,7 @@ import { sendCheckInNotice } from '@/lib/now/check-in'
 import { dreamerFollowUpRequest, hasUndeliveredDreamerReports, markDreamerReportsDelivered } from '@/lib/dreamer/reports'
 import { routeRequestEvent } from '@/lib/reach/route'
 import { ROUTED_HOME_TURN_REASONS } from '@/lib/reach/route-policy'
+import { ownAgentHomeTurnResult, runOwnAgentHomeTurn, startOwnAgentHomeTurn } from '@/lib/chat/own-agent-turn'
 
 /**
  * The debounce key: one per conversation AND reason, so a digest and a
@@ -190,9 +192,22 @@ export async function runHomeTurn({ event, step }: HomeTurnRunContext) {
   }
 
   if (!plan || !row) return { status: 'skipped', reason: 'busy' }
-  const turnPlan = plan
+  const claimedPlan = plan
   const turnRow = row
-  let step_ = (await step.run('send', () => sendHomeTurn(getServiceClient(), data, turnPlan, turnRow))) as HomeTurnStepResult
+  // The job set to the person's own Claude Code (src/lib/chat/own-agent-turn.ts):
+  // handed over and waited for, or on our models marked as fallen back, or
+  // (a scheduled turn whose rule skips) not at all: the row fails unsent, so
+  // what it carried waits for the next turn.
+  const own = await runOwnAgentHomeTurn(step, data, turnRow, () => startOwnAgentHomeTurn(getServiceClient(), data, claimedPlan, turnRow), getServiceClient)
+  if (own.kind === 'skip') {
+    await step.run('own-agent-skip', () => failUnsentHomeTurn(getServiceClient(), turnRow.id, 'own_agent_skipped'))
+    console.info(homeTurnLogLine({ conversationId: data.conversationId, rowId: turnRow.id, reports: claimedPlan.reports.length, outcome: 'own_agent_skipped' }))
+    return { status: 'skipped', reason: 'own_agent_skipped', rowId: turnRow.id }
+  }
+  const turnPlan = own.kind === 'ours' ? { ...claimedPlan, ownAgentFellBack: own.reason } : claimedPlan
+  let step_ = (await step.run('send', () =>
+    own.kind === 'answered' ? ownAgentHomeTurnResult(getServiceClient(), data, turnPlan, turnRow, own) : sendHomeTurn(getServiceClient(), data, turnPlan, turnRow),
+  )) as HomeTurnStepResult
   const digest = turnPlan.digest
   for (let n = 1; n <= HOME_TURN_MAX_READ_STEPS && step_.kind === 'read' && !step_.result.done; n++) {
     const state = step_.result.state

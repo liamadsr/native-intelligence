@@ -24,6 +24,13 @@ export const MESSAGE_CREATED_AT_KEY = 'createdAt'
 /** ui_message.metadata's label on a message the agent posted on its own (home-turn-server.ts). */
 export const MESSAGE_LABEL_KEY = 'label'
 
+/**
+ * ui_message.metadata's "who answered" on a reply the person's own Claude
+ * Code wrote ("Claude Code on <computer>", own-agent-turn.ts): drawn on the
+ * message's source line, beside its label.
+ */
+export const MESSAGE_ANSWERED_BY_KEY = 'answered_by'
+
 type MaybeMessage = { id?: unknown; metadata?: unknown }
 
 function metadataOf(message: MaybeMessage): Record<string, unknown> | null {
@@ -118,8 +125,11 @@ export function messageSourceLabel(message: MaybeMessage): string | null {
   const meta = metadataOf(message)
   if (!meta || meta.kind !== HOME_TURN_KIND) return null
   const label = meta[MESSAGE_LABEL_KEY]
-  if (typeof label === 'string' && label.trim()) return label.trim()
-  return (typeof meta.reason === 'string' && HOME_TURN_FALLBACK_LABELS[meta.reason]) || null
+  const named = typeof label === 'string' && label.trim() ? label.trim() : (typeof meta.reason === 'string' && HOME_TURN_FALLBACK_LABELS[meta.reason]) || null
+  // Who answered, when it wasn't our models (the person's own Claude Code).
+  const by = meta[MESSAGE_ANSWERED_BY_KEY]
+  const answeredBy = typeof by === 'string' && by.trim() ? by.trim().slice(0, 80) : null
+  return named && answeredBy ? `${named} · ${answeredBy}` : named ?? answeredBy
 }
 
 /** A row the list draws: a line (a new day, what the agent posted, or both) or a message. */

@@ -89,7 +89,7 @@ export function UnavailableRule({
   const isDefault = (r: JobRule) => sameRule(r, rule.default)
   const defaultMark = 'Its default.'
   const firstWait = rule.default.waitMinutes ?? rule.waitChoices[0] ?? 60
-  const kindOptions: SettingsSelectOption<Kind>[] = [
+  const allKinds: SettingsSelectOption<Kind>[] = [
     { value: 'wait', label: 'Wait up to', description: 'Holds the run until the computer is back, for as long as you pick.' },
     {
       value: 'fallback',
@@ -104,6 +104,11 @@ export function UnavailableRule({
       description: `Doesn’t wait and doesn’t run it.${isDefault({ ifUnavailable: 'skip', waitMinutes: null, waitThen: null }) ? ` ${defaultMark}` : ''}`,
     },
   ]
+  // Only what really happens is offered: no wait where the job offers none
+  // (a conversation never waits on a computer), and no skip for work a person
+  // is waiting on (their own message, their meeting): that always gets an answer.
+  const neverSkips = job.key === 'main_messages' || job.key === 'meetings'
+  const kindOptions = allKinds.filter((k) => (k.value === 'wait' ? rule.waitChoices.length > 0 : k.value === 'skip' ? !neverSkips : true))
   const waitOptions: SettingsSelectOption<string>[] = rule.waitChoices.map((m) => ({
     value: String(m),
     label: waitLabel(m),
@@ -116,7 +121,7 @@ export function UnavailableRule({
 
   return (
     <div data-job-rule={job.key}>
-      {editable ? (
+      {editable && kindOptions.length > 1 ? (
         <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
           <span>If that computer isn’t available:</span>
           <SettingsSelect

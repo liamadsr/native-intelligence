@@ -111,6 +111,13 @@ export interface ToolDispatchContext {
    * (outside-text.ts classifyToolRead).
    */
   withholdOutsideText?: boolean
+  /**
+   * The door's own gate for every call of this context, where a call's own
+   * GateOptions.gate doesn't name one (default gateRiskyCall). A chat turn on
+   * the model on the person's computer holds more than the reviewer would
+   * (src/app/api/internal/chat/tool/local-turn.ts).
+   */
+  gate?: typeof gateRiskyCall
 }
 
 /** What a check-in reads in place of a result that carried outside text. */
@@ -277,7 +284,7 @@ export function chatGate<T>(
     ...(options.externalTool ? { externalTool: options.externalTool } : {}),
     approval: { supabase: ctx.supabase, conversationId: cardConversationOf(ctx), context: ctx.approvalContext },
   }
-  return (options.gate ?? gateRiskyCall)(ctx.reviewOverride ? { ...request, ...ctx.reviewOverride } : request, run)
+  return (options.gate ?? ctx.gate ?? gateRiskyCall)(ctx.reviewOverride ? { ...request, ...ctx.reviewOverride } : request, run)
 }
 
 /**

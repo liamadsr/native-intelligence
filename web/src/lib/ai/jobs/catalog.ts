@@ -99,7 +99,8 @@ export const PLAN_ENGINE_JOBS: ReadonlySet<JobKey> = new Set<JobKey>(['drafts', 
  *   - main_messages, main_scheduled, meetings: the conversation jobs. The
  *     person chose to wait on their own computer: answers arrive whole, the
  *     web stays off, and a risky call waits as an approval card. Their
- *     runtime is the chat's and the live agent's, gated one line at a time by
+ *     runtime is the chat's; for meetings only the replies (the live copilot
+ *     stays on our models), gated one line at a time by
  *     CONVERSATION_ENGINE_JOBS_WIRED.
  * NOT here: quick asks (a device or a guest waits on a fixed fast model),
  * skills (a loop's runs can belong to the workspace, not the person), coding
@@ -145,7 +146,7 @@ export type ConversationEngineJobKey = (typeof CONVERSATION_ENGINE_JOB_KEYS)[num
 /**
  * Which conversation jobs each computer engine is wired for at run time. The
  * runtime belongs elsewhere: a local model for the three conversation jobs
- * (the chat's spec rebuild and the live agent), and Claude Code for the main
+ * (the chat's spec rebuild, and meetings' replies; the live copilot stays on ours), and Claude Code for the main
  * agent's two jobs (the chat's hand-over to the person's own agent). This
  * list exists so ONE line can take a place off the page and off the save
  * route (engineSelectableFor reads it): drop a key here and that job no
@@ -740,8 +741,15 @@ export function isJobRuleConfigurable(job: JobDefinition): boolean {
 /** The waits the page offers, in minutes (a job's own default is added when not one of them). */
 export const WAIT_CHOICES: readonly number[] = [15, 60, 240, 1440]
 
-/** The waits a job offers: WAIT_CHOICES and its own default wait. */
-export function jobWaitChoices(job: JobDefinition): number[] {
+/**
+ * The waits a job offers: WAIT_CHOICES and its own default wait. None for a
+ * conversation job on a computer: a turn there never waits (a person is
+ * waiting on their message or their meeting, and a waiting scheduled turn
+ * would hold the thread), so offering a wait would promise something that
+ * never happens.
+ */
+export function jobWaitChoices(job: JobDefinition, engine?: JobEngine | null): number[] {
+  if (engine && isComputerEngine(engine) && (CONVERSATION_ENGINE_JOB_KEYS as readonly JobKey[]).includes(job.key)) return []
   const own = defaultJobRule(job).waitMinutes
   return [...new Set([...WAIT_CHOICES, ...(own ? [own] : [])])].sort((a, b) => a - b)
 }

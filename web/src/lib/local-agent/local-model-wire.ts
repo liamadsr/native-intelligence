@@ -44,6 +44,12 @@ export function deviceOfLocalSlug(slug: string | null | undefined): string | nul
  * happening: eve compacts at the local window, LOCAL_WINDOW_TOKENS).
  */
 export const MAX_LOCAL_REQUEST_BYTES = 4 * 1024 * 1024
+/**
+ * The window a computer's model is assumed to run with: the least the
+ * Engines tab's check accepts (phase 2). The agents' copies of
+ * lib/local-model.ts and the utility spec say the same (drift-tested).
+ */
+export const LOCAL_MODEL_WINDOW_TOKENS = 32_000
 /** The largest answer taken back from the computer: 1 MiB. */
 export const MAX_LOCAL_REPLY_BYTES = 1024 * 1024
 
@@ -109,7 +115,7 @@ function cleanToolCalls(raw: unknown): ChatToolCall[] | undefined {
  * remembered only so the route can answer the agent in the form it asked.
  * Pure.
  */
-export function cleanChatRequest(body: unknown, rawBytes: number): CleanedRequest {
+export function cleanChatRequest(body: unknown, rawBytes: number, withheld: (name: string) => boolean = withheldOffServer): CleanedRequest {
   if (rawBytes > MAX_LOCAL_REQUEST_BYTES) {
     return { ok: false, status: 413, code: 'REQUEST_TOO_LARGE', message: `This model call is larger than the ${MAX_LOCAL_REQUEST_BYTES / (1024 * 1024)} MB a computer's model is sent.` }
   }
@@ -142,7 +148,7 @@ export function cleanChatRequest(body: unknown, rawBytes: number): CleanedReques
       const name = t.function.name
       if (typeof name !== 'string' || !TOOL_NAME.test(name)) return bad('a tool has no usable name')
       // Never offered to a computer's model (S2): its answer can't call it either (checkChatReply).
-      if (withheldOffServer(name)) continue
+      if (withheld(name)) continue
       const tool: ChatTool = { type: 'function', function: { name } }
       if (typeof t.function.description === 'string') tool.function.description = t.function.description.slice(0, 8_000)
       if (isObj(t.function.parameters)) tool.function.parameters = t.function.parameters as { [k: string]: Json }
@@ -172,6 +178,68 @@ export function cleanChatRequest(body: unknown, rawBytes: number): CleanedReques
     else if (rf.type === 'json_schema' && isObj(rf.json_schema)) request.response_format = { type: 'json_schema', json_schema: rf.json_schema as { [k: string]: Json } }
   }
   return { ok: true, request, stream: body.stream === true, toolNames }
+}
+
+/** Tokens reserved in a bounded chat call for the answer (boundChatRequest). */
+export const LOCAL_ANSWER_RESERVE_TOKENS = 4_000
+/** The most of one tool result a bounded chat call keeps, then the least when it must cut further. */
+export const LOCAL_TOOL_RESULT_CHARS = 12_000
+const LOCAL_TOOL_RESULT_MIN_CHARS = 3_000
+/** The least room the conversation itself must have once the prompt and tools are in. */
+const LOCAL_MIN_CONVERSATION_TOKENS = 1_500
+
+export type BoundedChatRequest =
+  | { ok: true; request: LocalChatRequest; dropped: number }
+  | { ok: false; message: string }
+
+/** chars/4, the estimate the app uses everywhere a tokenizer isn't at hand. */
+const tokensOf = (text: string): number => Math.ceil(text.length / 4)
+function messageTokens(m: ChatMessage): number {
+  return tokensOf(m.content ?? '') + (m.tool_calls ? tokensOf(JSON.stringify(m.tool_calls)) : 0) + 4
+}
+function capToolResult(m: ChatMessage, max: number): ChatMessage {
+  if (m.role !== 'tool' || !m.content || m.content.length <= max) return m
+  return { ...m, content: `${m.content.slice(0, max)}\n[… the rest of this result was cut to fit the model on the person’s computer]` }
+}
+
+/**
+ * A chat turn's call, bounded to the computer's window (docs/plans/models-and-jobs.md,
+ * "Built: conversations on a local model"). The home thread's session keeps
+ * our models' long window, so its history is never compacted down to 32K
+ * for the computer's sake (a turn back on our models would have lost it):
+ * instead each call sent to the computer is a VIEW of it. The system
+ * messages and the tools always go; long tool results are cut; then the
+ * newest messages that fit, starting at one of the person's messages so no
+ * tool result loses the call it answers; and a note saying earlier messages
+ * were left out. When even the newest turn can't fit, the call is refused
+ * with a plain sentence. Pure.
+ */
+export function boundChatRequest(request: LocalChatRequest, windowTokens: number): BoundedChatRequest {
+  const system = request.messages.filter((m) => m.role === 'system')
+  const fixed = system.reduce((n, m) => n + messageTokens(m), 0) + (request.tools ? tokensOf(JSON.stringify(request.tools)) : 0)
+  const budget = windowTokens - LOCAL_ANSWER_RESERVE_TOKENS - fixed
+  const tooBig = 'This turn’s instructions and tools don’t leave room for the conversation in the model on your computer.'
+  if (budget < LOCAL_MIN_CONVERSATION_TOKENS) return { ok: false, message: tooBig }
+  for (const cap of [LOCAL_TOOL_RESULT_CHARS, LOCAL_TOOL_RESULT_MIN_CHARS]) {
+    const rest = request.messages.filter((m) => m.role !== 'system').map((m) => capToolResult(m, cap))
+    let used = 0
+    let start = rest.length
+    for (let i = rest.length - 1; i >= 0; i--) {
+      const cost = messageTokens(rest[i])
+      if (used + cost > budget) break
+      used += cost
+      start = i
+    }
+    // Start at one of the person's messages: a tool result is never kept without its call.
+    while (start < rest.length && rest[start].role !== 'user') start++
+    if (start >= rest.length) continue
+    const dropped = start
+    const note: ChatMessage[] = dropped > 0
+      ? [{ role: 'system', content: `[${dropped} earlier message${dropped === 1 ? ' is' : 's are'} left out here to fit the model on the person’s computer. If something from earlier matters, ask the person or look it up.]` }]
+      : []
+    return { ok: true, request: { ...request, messages: [...system, ...note, ...rest.slice(start)] }, dropped }
+  }
+  return { ok: false, message: 'This turn has grown too large for the model on your computer.' }
 }
 
 /** What the agent gets back: an OpenAI chat completion, checked and rebuilt. */

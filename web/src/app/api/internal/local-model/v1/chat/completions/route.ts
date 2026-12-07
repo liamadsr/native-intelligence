@@ -39,13 +39,16 @@ import {
   readDeviceModel,
 } from '@/lib/local-agent/local-model-calls'
 import {
+  boundChatRequest,
   checkChatReply,
   cleanChatRequest,
+  LOCAL_MODEL_WINDOW_TOKENS,
   completionAsSse,
   LOCAL_MODEL_PROVIDER,
   MAX_LOCAL_REQUEST_BYTES,
 } from '@/lib/local-agent/local-model-wire'
 import { ringDoorbell } from '@/lib/local-agent/doorbell'
+import { withheldOffServer, withheldOnLocalChat } from '@/lib/local-agent/off-server-tools'
 
 export const dynamic = 'force-dynamic'
 /** Pick-up (45 s) plus the answer (5 min), and a little to spare. */
@@ -77,8 +80,17 @@ export async function POST(request: Request) {
   } catch {
     return openAiError(400, 'BAD_REQUEST', 'The request is not JSON.')
   }
-  const cleaned = cleanChatRequest(body, bytes)
+  // A chat turn withholds the cloud browser's navigation too (withheldOnLocalChat).
+  const cleaned = cleanChatRequest(body, bytes, caller.family === 'chat' ? withheldOnLocalChat : withheldOffServer)
   if (!cleaned.ok) return openAiError(cleaned.status, cleaned.code, cleaned.message)
+  // A chat turn's call is a view of the home thread, bounded to the
+  // computer's window (boundChatRequest): the session keeps our long window.
+  let call = cleaned.request
+  if (caller.family === 'chat') {
+    const bounded = boundChatRequest(call, LOCAL_MODEL_WINDOW_TOKENS)
+    if (!bounded.ok) return openAiError(413, 'REQUEST_TOO_LARGE', bounded.message)
+    call = bounded.request
+  }
 
   const svc = getServiceClient()
   const device = await readDeviceModel(svc, caller.userId, caller.deviceId).catch(() => null)
@@ -105,7 +117,7 @@ export async function POST(request: Request) {
       deviceId: caller.deviceId,
       jobKey: caller.jobKey,
       subject: caller.subject,
-      request: cleaned.request,
+      request: call,
       modelLabel: device.modelLabel,
     })
   } catch {
@@ -136,6 +148,7 @@ export async function POST(request: Request) {
       local_model_call: callId,
       ...(caller.workspaceId ? { workspace_id: caller.workspaceId } : {}),
       ...(caller.subject.kind === 'agent_run' ? { agent_run_id: caller.subject.id } : {}),
+      ...(caller.conversationId ? { conversation_id: caller.conversationId } : {}),
     },
     ledger: { jobKey: caller.jobKey, engine: 'local', place: 'device', deviceId: caller.deviceId, payer: 'local' },
   }).catch(() => {})

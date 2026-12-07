@@ -51,3 +51,18 @@ export const OFF_SERVER_WITHHELD_TOOLS: ReadonlySet<string> = new Set([
 export function withheldOffServer(name: string): boolean {
   return OFF_SERVER_WITHHELD_TOOLS.has(name)
 }
+
+/**
+ * What a chat turn on the model on the person's computer is never offered
+ * (docs/plans/models-and-jobs.md, "Built: conversations on a local model"):
+ * the off-server tools above, and the cloud browser's two tools that go to
+ * an address the model writes (opening a page, running a browser task).
+ * Reading the page already open stays. Everything else that leaves the
+ * workspace is held as a card for the person (the chat's tool route).
+ */
+export const LOCAL_CHAT_WITHHELD_TOOLS: ReadonlySet<string> = new Set([...OFF_SERVER_WITHHELD_TOOLS, 'open_browser', 'run_browser_task'])
+
+/** True when a chat turn on the computer's model may not call this tool. Pure. */
+export function withheldOnLocalChat(name: string): boolean {
+  return LOCAL_CHAT_WITHHELD_TOOLS.has(name)
+}

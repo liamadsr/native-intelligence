@@ -102,6 +102,12 @@ export interface UtilityKindSpec {
   /** Wall clock for the whole eve round trip (create + stream to terminal). */
   timeoutMs: number
   /**
+   * The wall clock on a computer's model, fallback included, where the
+   * caller can't wait the default LOCAL_UTILITY_TIMEOUT_MS (run-utility.ts):
+   * a reply someone in a meeting is waiting for. Absent: that default.
+   */
+  localTimeoutMs?: number
+  /**
    * Whether DeepSeek thinks on this kind (deepseekSurfacePolicy). Absent = off.
    * Off wherever someone waits (drafts, titles, note continuation), and on
    * every kind whose output cap or wall clock can't hold DeepSeek's reasoning
@@ -180,6 +186,9 @@ export const DRAFT_REVIEW_TIMEOUT_MS = 30_000
  */
 export const CODING_PRECHECK_TIMEOUT_MS = 45_000
 
+
+/** A meeting reply's whole clock on a computer's model, fallback included (meeting_reply's localTimeoutMs). */
+export const MEETING_REPLY_LOCAL_TIMEOUT_MS = 30_000
 /**
  * code_review's wall clock. Up to ~60K characters of diff plus the item in, a
  * structured verdict out, on DeepSeek V4 Pro with thinking on (Liam's Q4: a
@@ -439,6 +448,10 @@ export const UTILITY_KIND_SPECS: Record<UtilityKind, UtilityKindSpec> = {
     maxSteps: STRUCTURED_MAX_STEPS,
     maxOutputTokens: 600,
     timeoutMs: 15_000,
+    // Someone in the meeting is waiting: on the person's computer, 30 s in
+    // all, so the computer gets 15 s and a job that falls back still has the
+    // kind's own 15 s on ours (utilityCallClock), never the 4-minute default.
+    localTimeoutMs: MEETING_REPLY_LOCAL_TIMEOUT_MS,
     privateRouting: true,
   },
   // The quality layer's reviewer (eve-templates-lessons.md §3b P1;

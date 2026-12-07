@@ -112,7 +112,10 @@
  *       home thread is never focused). Otherwise the ordinary mint: the same
  *       usage gate, persona/skill checks and token. Answers `home: true`.
  *   The ordinary mint naming a conversation that is the caller's home thread
- *   answers `home: true` too. For either, a history primer (wantHistory, a
+ *   answers `home: true` too. Either answers `handOver: true` when the
+ *   caller's agent's messages are set to their own Claude Code and its
+ *   computer is ready (no persona, skill or focus): the chat then hands its
+ *   next message over (api/account/chat/hand-over) instead of an eve turn. For either, a history primer (wantHistory, a
  *   session that must be new) is the home primer when the thread has a
  *   checkpoint (renderHomePrimer: eve's last checkpoint, fenced as untrusted,
  *   plus the messages since), else the ordinary 40-message one.
@@ -588,6 +591,13 @@ async function mintResponse(
   // (idle-compaction-signal.ts; after the response, at most once a minute).
   signalChatSessionActivity({ conversationId, workspaceId, userId, source: 'mint' })
 
+  // The person's own chat with their agent, set to their own Claude Code and
+  // its computer ready: the chat hands its next message over as a home turn
+  // (api/account/chat/hand-over) instead of an eve turn. The home thread only
+  // (the turn's reply lands there, and the chat shows it live); never a
+  // teammate's, a focused or a persona's chat. Never fails the mint.
+  const handOver = args.home && !args.teammateId && !args.focusArea && !args.agentId && !args.skillId ? await mintHandOver(supabase, userId, workspaceId) : false
+
   let historyPrimer: string | null = null
   if (args.wantHistory && args.existing) {
     const ids = { conversationId, userId, workspaceId }
@@ -606,8 +616,23 @@ async function mintResponse(
     ...(args.askedAbout ? { about: !!args.about } : {}),
     ...(args.focusArea && !args.teammateId ? { focusArea: args.focusArea } : {}),
     ...(args.home && !args.teammateId ? { home: true } : {}),
+    ...(handOver ? { handOver: true } : {}),
     ...(args.wantHistory ? { historyPrimer } : {}),
   })
+}
+
+/**
+ * Whether the mint says `handOver` (own-agent-turn.ts ownAgentTakesAppMessages):
+ * the setting read as the caller, the computer with the service client only
+ * when it is set to Claude Code. A failure is no.
+ */
+async function mintHandOver(supabase: SupabaseClient, userId: string, workspaceId: string): Promise<boolean> {
+  try {
+    const { ownAgentTakesAppMessages } = await import('@/lib/chat/own-agent-turn')
+    return await ownAgentTakesAppMessages(supabase, { userId, workspaceId }, { service: async () => (await import('@/lib/admin')).getServiceClient() })
+  } catch {
+    return false
+  }
 }
 
 /** The caller's Supabase JWT from the Bearer, only when it is THIS user's (never a device token). */

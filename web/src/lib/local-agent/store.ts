@@ -23,6 +23,7 @@ import { ensureMacEnvironment, macEnvironmentId } from '@/lib/environments/mac'
 import { isBaseBranch, isMissingColumnError, isModelChoice, isRepoFullName, isWorkerId } from '@/lib/environments/types'
 import { CODE_JOB_KEY_PREFIX, CODE_REQUEST_ID_RE, codeJobKey, codeRequestIdOf } from './code-thread'
 import { ringDoorbell } from './doorbell'
+import { chatTurnOfKey, chatTurnSessionKey, type ChatTurnJob } from './chat-turn-key'
 import { macTeammateName } from './teammate'
 import { CARD_EXPIRED_REASON, IDLE_REASON, LOOP_EXPIRED_REASON, isContinuableEnd } from './transcript-view'
 import {
@@ -982,6 +983,17 @@ export async function settleActionRunStatus(svc: Svc, before: DbSession | null, 
   // every path that ends a job's turn (its events, a stop, a reap, a failed
   // start) passes here. Loaded late: that module reaches the run's settle.
   if (isBackgroundSession(after)) {
+    // A main-agent turn on the person's Claude Code has no run: its own
+    // settler wakes the turn that waits for it (src/lib/chat/own-agent-turn.ts).
+    if (chatTurnOfKey(after.idempotency_key)) {
+      try {
+        const { settleOwnAgentChatTurn } = await import('@/lib/chat/own-agent-turn')
+        await settleOwnAgentChatTurn(svc, after)
+      } catch (err) {
+        console.warn('[local-agent] settling a chat turn on Claude Code failed:', err instanceof Error ? err.message : err)
+      }
+      return
+    }
     try {
       const { settleOwnAgentSession } = await import('@/lib/agent-run/own-agent-run')
       await settleOwnAgentSession(svc, after)
@@ -1937,6 +1949,108 @@ export async function createBackgroundSession(
   }
   if (opts.ring !== false) await ringDoorbell(svc, input.userId, { reason: 'start', sessionId: row.id })
   return { session: toSessionRow(row), created: true, deviceOnline: isOnline(row.device?.last_seen_at, now) }
+}
+
+// ── A main-agent turn on the person's own Claude Code ───────────────────────
+
+// The key carries the turn's subject (chat-turn-key.ts).
+export { CHAT_TURN_KEY_PREFIX, chatTurnOfKey, chatTurnSessionKey, type ChatTurnJob } from './chat-turn-key'
+
+/**
+ * How long a chat turn's session waits for its computer to claim it: the
+ * turn's own claim deadline (own-agent-turn.ts) ends it much sooner; this is
+ * the row's backstop if that never runs.
+ */
+export const CHAT_TURN_QUEUED_TTL_MS = 5 * 60_000
+
+/**
+ * Hand one main-agent turn to the person's own Claude Code on one of their
+ * computers (models-and-jobs, "the main agent on your Claude Code"). ONE
+ * caller: src/lib/chat/own-agent-turn.ts, after it checked the computer is
+ * ready. The person-agent test holds it to that caller.
+ *
+ * The same background session a work run's is (734: `mode: 'background'`, no
+ * folder, `started_by` below, restricted Claude Code with our tools only), but
+ * with no run (`agent_run_id` null) and no conversation on the row: its
+ * subject is in the key ({@link chatTurnSessionKey}). `started_by` is
+ * 'person' for the person's own message (main_messages: they are away from
+ * the app's screen, so an outward call is their card, as a job they started),
+ * 'agent' for a scheduled turn (unattended: an outward call is refused
+ * NEEDS_PERSON). `start_words` holds the person's message, the reviewer's
+ * evidence (agent-access.ts macPersonWords). Idempotent on the key.
+ *
+ * Nothing here touches a Claude sign-in: Claude Code runs on the person's
+ * computer under its own, and our server never calls it.
+ */
+export async function createChatTurnSession(
+  svc: Svc,
+  input: {
+    userId: string
+    workspaceId: string
+    deviceId: string
+    worker: 'claude-code'
+    model: string | null
+    effort: string | null
+    job: ChatTurnJob
+    conversationId: string
+    turnId: string
+    request: string
+    personWords: readonly string[]
+  },
+): Promise<{ session: SessionRow; created: boolean }> {
+  if (input.worker !== 'claude-code') throw new LocalAgentError('bad_request', 'Only Claude Code answers the main agent’s turns')
+  if (!isUuid(input.deviceId) || !isUuid(input.conversationId) || !isUuid(input.turnId)) {
+    throw new LocalAgentError('bad_request', 'deviceId, conversationId and turnId must be uuids')
+  }
+  for (const v of [input.model, input.effort]) {
+    if (v !== null && !isModelChoice(v)) throw new LocalAgentError('bad_request', 'model and effort must be short ids')
+  }
+  const request = cleanText(input.request, 'request', LOCAL_AGENT_REQUEST_MAX_BYTES)
+  const key = chatTurnSessionKey(input.job, input.conversationId, input.turnId)
+  const existing = await sessionByKey(svc, input.userId, key)
+  if (existing) return { session: toSessionRow(await reapIfStale(svc, existing)), created: false }
+  const words = personWordsOf(input.personWords)
+  const { data, error } = await svc
+    .from('local_agent_session')
+    .insert({
+      user_id: input.userId,
+      workspace_id: input.workspaceId,
+      device_id: input.deviceId,
+      folder_id: null,
+      conversation_id: null,
+      started_by: input.job === 'main_messages' ? 'person' : 'agent',
+      mode: 'background',
+      worker: input.worker,
+      ...(input.model ? { requested_model: input.model } : {}),
+      ...(input.effort ? { requested_effort: input.effort } : {}),
+      request,
+      ...(words.length ? { start_words: words } : {}),
+      status: 'queued',
+      expires_at: nowIso(Date.now() + CHAT_TURN_QUEUED_TTL_MS),
+      idempotency_key: key,
+    })
+    .select(SESSION_SELECT)
+    .maybeSingle()
+  if (error || !data) {
+    if (error?.code === UNIQUE_VIOLATION) {
+      const raced = await sessionByKey(svc, input.userId, key)
+      if (raced) return { session: toSessionRow(raced), created: false }
+    }
+    if (error?.message?.includes(OWN_AGENT_FULL_CODE)) {
+      throw new LocalAgentError('conflict', 'This computer is already running 2 background jobs', { code: OWN_AGENT_FULL_CODE })
+    }
+    throw new Error(`chat turn session insert failed: ${error?.message ?? 'no row'}`)
+  }
+  const row = data as DbSession
+  if (row.device?.removed_at) {
+    await svc
+      .from('local_agent_session')
+      .update({ status: 'cancelled', error: MAC_REMOVED_REASON, ended_at: nowIso(), lease_expires_at: null })
+      .eq('id', row.id)
+      .eq('user_id', input.userId)
+    throw macRemoved()
+  }
+  return { session: toSessionRow(row), created: true }
 }
 
 /**

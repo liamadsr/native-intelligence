@@ -41,6 +41,7 @@ import { conversationIngest } from '@/lib/inngest/conversation-ingest'
 import { chatIdleCompaction } from '@/lib/inngest/chat-idle-compaction'
 import { homeTurn } from '@/lib/inngest/home-turn'
 import { approvalTurn } from '@/lib/inngest/approval-turn'
+import { appMessageTurn } from '@/lib/inngest/app-message-turn'
 import { slackTurn } from '@/lib/inngest/slack-turn'
 import { teamChatTurn } from '@/lib/inngest/team-chat-turn'
 import { teamChatLinkPreview } from '@/lib/inngest/team-chat-link-preview'
@@ -163,6 +164,7 @@ export const { GET, POST, PUT } = serve({
     chatIdleCompaction,
     homeTurn,
     approvalTurn,
+    appMessageTurn,
     slackTurn,
     teamChatTurn,
     teamChatLinkPreview,

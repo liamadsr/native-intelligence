@@ -35,8 +35,11 @@ import {
   macPersonWords,
   withMacConfirmWording,
   usageRefusal,
+  chatTurnMacBody,
+  type ChatTurnBackgroundBody,
   type MacBody,
 } from '../agent-access'
+import { chatTurnSessionKey } from '../chat-turn-key'
 import { signModelToken } from '../tokens'
 import { CONV, DEVICE, FOLDER, OTHER, USER, WS, seeded, type FakeDb } from './fake-db'
 
@@ -117,6 +120,37 @@ describe('authorizeMacBody: every call proves the token, the session, the worksp
     // An ordinary job through a route that takes background ones is still an ordinary job.
     const ordinary = await authorizeMacBody(request(), db() as unknown as SupabaseClient, { background: 'allow' })
     expect('background' in (ordinary as object)).toBe(false)
+  })
+
+  it('a main-agent turn on Claude Code: no run, its turn in its key, served as a chat_turn', async () => {
+    const TURN = 'e1000000-0000-4000-8000-0000000000e1'
+    const key = chatTurnSessionKey('main_messages', CONV, TURN)
+    const bg = { mode: 'background', folder_id: null, conversation_id: null, worker: 'claude-code', agent_run_id: null, idempotency_key: key, started_by: 'person', request: 'move my call', start_words: ['move my call'] }
+    const body = await authorizeMacBody(request(), db(bg) as unknown as SupabaseClient, { background: 'allow' })
+    expect(body).toMatchObject({
+      background: true,
+      subject: 'chat_turn',
+      session: { id: SID, userId: USER, workspaceId: WS, worker: 'claude-code', job: 'main_messages', conversationId: CONV, turnId: TURN, startedBy: 'person', request: 'move my call', startWords: ['move my call'] },
+    })
+    // Still refused at every other door.
+    expect(((await authorizeMacBody(request(), db(bg) as unknown as SupabaseClient)) as Response).status).toBe(409)
+    // A key that names no turn, without a run: nothing is served.
+    const bad = (await authorizeMacBody(request(), db({ ...bg, idempotency_key: 'own-agent-turn:x:y:z' }) as unknown as SupabaseClient, { background: 'allow' })) as Response
+    expect(bad.status).toBe(409)
+  })
+
+  it('a chat turn runs as the person’s own (their message) or unattended (a scheduled turn), never a local model', () => {
+    const turn = (startedBy: string): ChatTurnBackgroundBody => ({
+      background: true,
+      subject: 'chat_turn',
+      claims: { sid: SID, uid: USER, wid: WS, exp: 0 } as never,
+      session: { id: SID, userId: USER, workspaceId: WS, worker: 'claude-code', job: 'main_messages', conversationId: CONV, turnId: 't', startedBy, request: 'r', createdAt: 'c', startWords: [], deviceName: 'Studio Mac' },
+    })
+    const mine = chatTurnMacBody(turn('person'))
+    expect(mine.caller).toBe(macCallerClass('person'))
+    expect(mine.session).toMatchObject({ conversationId: CONV, mode: 'background', localModel: false, codeJob: false, worker: 'claude-code' })
+    expect(chatTurnMacBody(turn('agent')).caller).toBe(macCallerClass('agent'))
+    expect(macCallerClass('person')).not.toBe(macCallerClass('agent'))
   })
 
   it('accepts a live session of the token’s user, and reads its job from the row', async () => {

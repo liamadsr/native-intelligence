@@ -187,6 +187,10 @@ describe('utilityCallClock (C7: one deadline, the fallback inside it)', () => {
     expect(utilityCallClock('draft_followup', undefined, true, false)).toEqual({ totalMs: LOCAL_UTILITY_TIMEOUT_MS, attemptMs: LOCAL_UTILITY_TIMEOUT_MS })
     expect(utilityCallClock('draft_followup', 20_000, true, false)).toEqual({ totalMs: 20_000, attemptMs: 20_000 })
   })
+  it('a meeting reply waits 30 s in all on a computer: 15 s for the computer, 15 s for the fallback', () => {
+    expect(utilityCallClock('meeting_reply', undefined, true, true)).toEqual({ totalMs: 30_000, attemptMs: 15_000 })
+    expect(utilityCallClock('meeting_reply', undefined, false, false).totalMs).toBe(UTILITY_KIND_SPECS.meeting_reply.timeoutMs)
+  })
   it('a fallback keeps its share: the kind’s own time, at most half', () => {
     expect(utilityCallClock('draft_followup', undefined, true, true)).toEqual({ totalMs: LOCAL_UTILITY_TIMEOUT_MS, attemptMs: LOCAL_UTILITY_TIMEOUT_MS - 90_000 })
     expect(utilityCallClock('draft_followup', 20_000, true, true)).toEqual({ totalMs: 20_000, attemptMs: 10_000 })

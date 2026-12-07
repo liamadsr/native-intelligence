@@ -31,9 +31,13 @@ import { setTurnModelRoute } from './turn-model-route.js'
 import { firstStepUncachedFromSpec, turnFirstStepUncached, turnModelSelection } from './turn-model-selection.js'
 import { resolverStepIndex } from './resolver-step.js'
 import { FLASH_FALLBACK_SELECTION, helperModelRoute, helperModelSelection, helperModelSpec } from './helper-models.js'
+import { localLanguageModel, turnLocalModel, validLocalModel, type LocalModel } from './local-model.js'
+import { MID_TURN_FALLBACK, turnFellBack, validFellBack } from './local-turn.js'
 import {
   chatGptPlanProxy,
   fetchChatSpec,
+  localModelProxy,
+  localModelReadiness,
   modelSelectionFromSpec,
   runTokenFromAuth,
   turnCtxFromAuth,
@@ -154,6 +158,42 @@ function savedFirstStepUncached(): boolean {
 }
 
 /**
+ * The person's computer's model for this turn (docs/plans/models-and-jobs.md,
+ * "Built: conversations on a local model"), or null: only the main agent's
+ * turn, only when the spec says the job runs there. Pure.
+ */
+export function localModelOfSpec(role: 'main' | 'helper', spec: ChatSpec | null): LocalModel | null {
+  if (role !== 'main' || !spec || spec.jobEngine !== 'local') return null
+  return validLocalModel(spec.computerModel)
+}
+
+/** The turn's saved local model, or null. Never throws. */
+function savedLocalModel(): LocalModel | null {
+  try {
+    return turnLocalModel.get()
+  } catch {
+    return null
+  }
+}
+
+/**
+ * A step of a turn on the computer's model: the app is asked first whether
+ * the computer is still ready (never a refusal: a conversation is answered).
+ * There, the live model on the local-model route, with the home thread's own
+ * window: the session is never compacted to the computer's 32K, the route
+ * sends the computer a bounded view of it instead (local-model-wire.ts
+ * boundChatRequest). Gone, the turn's state is cleared and recorded as a
+ * fallback, and this step and the rest run on `ours`.
+ */
+export async function localChatStep(runToken: string, ours: ModelSelection) {
+  const ready = await localModelReadiness(runToken)
+  if (ready === 'local') return { model: localLanguageModel(localModelProxy(runToken)), modelContextWindowTokens: (ours as { modelContextWindowTokens?: number }).modelContextWindowTokens }
+  turnLocalModel.update(() => null)
+  turnFellBack.update(() => MID_TURN_FALLBACK)
+  return null
+}
+
+/**
  * The resolver for the main chat (`main`) or its quick helper (`helper`): the
  * same spec, the same choices, except that a turn on the person's ChatGPT
  * plan runs a helper on the plan's lighter model. eve's resolve context names
@@ -177,6 +217,12 @@ function chatModelFor(role: 'main' | 'helper') {
         // spec outage, the run token's word for it. Never a Gateway model.
         const plan = chatGptPlanForTurn(spec, runToken)
         turnChatGptPlan.update(() => plan)
+        // The person's computer's model, and a fallback's record, set every
+        // main turn (a helper's child session keeps its own, always none).
+        if (role === 'main') {
+          turnLocalModel.update(() => (plan ? null : localModelOfSpec(role, spec)))
+          turnFellBack.update(() => (plan ? null : validFellBack(spec?.fellBack)))
+        }
         // The turn's cache rule (withTurnCacheRule), set every turn.
         turnFirstStepUncached.update(() => !plan && firstStepUncachedFromSpec(spec))
         if (plan) {
@@ -251,6 +297,11 @@ function chatModelFor(role: 'main' | 'helper') {
         const savedPlan = turnChatGptPlan.get()
         if (savedPlan) return planStep(savedPlan, runToken, role, event, ctx.messages)
         const saved = turnModelSelection.get()
+        // A turn on the person's computer: there while it is ready, else on `saved`.
+        if (role === 'main' && saved && savedLocalModel()) {
+          const local = await localChatStep(runToken, saved)
+          if (local) return local
+        }
         if (saved) {
           return browserPermissionHandoffSelection(saved, eventTurnId(event), event, ctx.messages) ??
             withTurnCacheRule(browserDispatchSelection(saved, event, ctx.messages), role, savedFirstStepUncached(), event, ctx.messages)

@@ -50,6 +50,11 @@ describe('resolveLiveAgentModel and the meetings job', () => {
     expect(await resolveLiveAgentModel(user, 'ws-1', null, { userId: 'user-1', service })).toBe('gpt-5.6-luna')
   })
 
+  it('a meetings row set to a computer: the copilot still runs Flash on ours (models-and-jobs.md, \u201cBuilt: conversations on a local model\u201d)', async () => {
+    jobs.readJobSettings.mockResolvedValue([{ ...row('qwen3:32b'), engine: 'local', model: null, deviceId: 'aa000000-0000-4000-8000-0000000000a1' }])
+    expect(await resolveLiveAgentModel(user, 'ws-1', null, { userId: 'user-1', service })).toBe(surfaceModel('live_agent'))
+  })
+
   it('a failed read runs Flash', async () => {
     jobs.readJobSettings.mockRejectedValue(new Error('down'))
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})

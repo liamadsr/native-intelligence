@@ -12,9 +12,11 @@
  * ONE FILE, COPIED: each eve agent that runs a job on a computer's model keeps
  * a byte-identical copy at lib/local-model.ts (an agent bundles only its own
  * folder): the utility agent (one-shots: drafts, memory, notes from
- * recordings, the look-ahead) and the work agent (the Dreamer, helpers,
- * meeting prep). agents/utility/lib/__tests__/local-model-drift.test.ts keeps
- * them equal. It imports nothing agent-specific: each agent passes its own
+ * recordings, the look-ahead), the work agent (the Dreamer, helpers,
+ * meeting prep) and the chat agent (the main agent's conversation turns,
+ * which uses the live model and the turn state only: its own resolver keeps
+ * the home thread's long window, lib/chat-model.ts).
+ * agents/utility/lib/__tests__/local-model-drift.test.ts keeps them equal. It imports nothing agent-specific: each agent passes its own
  * connection (its spec-client's localModelProxy: the route's base URL, and a
  * fetch carrying that agent's run secret and token).
  *

@@ -49,8 +49,8 @@ describe('migration 333', () => {
   it('checks exactly the statuses and reasons the app wrote then (413 and 429 widen the reasons)', () => {
     const list = (xs: readonly string[]) => xs.map((x) => `'${x}'`).join(', ')
     expect(BODY).toContain(`check (status in (${list(HOME_TURN_STATUSES)}))`)
-    // 411 (texts), 413 (Slack), 429, 435, 443, 445 and 456 widened the check; this file keeps the reasons 333 shipped.
-    const later = new Set(['slack', 'text', 'guest_ask', 'agent_ask', 'agent_answer', 'check_in', 'approval', 'call', 'team_chat', 'dreamer'])
+    // 411 (texts), 413 (Slack), 429, 435, 443, 445, 456 and 735 widened the check; this file keeps the reasons 333 shipped.
+    const later = new Set(['slack', 'text', 'guest_ask', 'agent_ask', 'agent_answer', 'check_in', 'approval', 'call', 'team_chat', 'dreamer', 'app_message'])
     expect(BODY).toContain(`check (reason in (${list(HOME_TURN_REASONS.filter((r) => !later.has(r)))}))`)
   })
 

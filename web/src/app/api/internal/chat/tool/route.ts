@@ -166,6 +166,8 @@ import { createToolApproval, type ApprovalContext } from '@/lib/safety/approvals
 import { TEXT_TURN_HOLD } from '@/lib/chat/text-turn'
 import { WEBSITE_PREPARE_TOOLS } from '@/lib/website/types'
 import { CALL_TURN_HOLD } from '@/lib/chat/call-turn'
+import { withheldOnLocalChat } from '@/lib/local-agent/off-server-tools'
+import { chatTurnOnLocalModel, mayNeedLocalHold, withLocalTurnHolds, withheldOnLocalTurnBody } from './local-turn'
 import { guestToolCall } from '@/lib/guests/guest-tools'
 import { answerGuestAsk } from '@/lib/guests/guest-asks'
 import { callKeyOf } from '@/lib/guests/reach-owner'
@@ -237,6 +239,12 @@ const RELAY_TOOLS: ReadonlySet<string> = new Set([
 interface ToolCallBody {
   toolName?: string
   input?: unknown
+  /**
+   * The chat-agent's own word that this step runs on the person's computer's
+   * model (its durable turn state). It can only add holds: the route reads
+   * the setting itself (./local-turn.ts chatTurnOnLocalModel).
+   */
+  localTurn?: unknown
   callId?: unknown
   /** eve's durable turn id (ctx.session.turn.id); start_helper and the relay scope callId by it. */
   turnId?: unknown
@@ -346,6 +354,14 @@ export async function POST(request: Request) {
   const toolName = body.toolName
   if (!toolName || typeof toolName !== 'string') {
     return NextResponse.json({ error: 'missing toolName' }, { status: 400 })
+  }
+
+  // A turn on the model on the person's computer (./local-turn.ts): learnt
+  // server-side, only for a call it could change (one read of the setting).
+  // Its withheld tools are refused; its risky calls held (chatDispatchContext).
+  if (mayNeedLocalHold(toolName, body.input) && (await chatTurnOnLocalModel(supabase, claims, { agentSaysLocal: body.localTurn === true }))) {
+    if (withheldOnLocalChat(toolName)) return NextResponse.json(withheldOnLocalTurnBody(toolName), { status: 403 })
+    LOCAL_TURN_CLAIMS.add(claims)
   }
 
   // The relay is the main chat's alone (see RELAY_TOOLS): never on a bot's
@@ -894,7 +910,20 @@ function chatApprovalContext(claims: ChatRunTokenClaims): ApprovalContext {
  * tenancy and conversation from the verified token, its caller class, what
  * an approval records, and the token's user as the per-turn guards' scope.
  */
+/**
+ * This request's claims when its turn runs on the person's computer's model
+ * (set once per request in POST, read by chatDispatchContext): a WeakSet, so
+ * it lives exactly as long as the request's claims object.
+ */
+const LOCAL_TURN_CLAIMS = new WeakSet<ChatRunTokenClaims>()
+
 function chatDispatchContext(supabase: ReturnType<typeof getServiceClient>, claims: ChatRunTokenClaims, toolName?: string): ToolDispatchContext {
+  const ctx = baseChatDispatchContext(supabase, claims, toolName)
+  // On the computer's model every risky call is the person's card (./local-turn.ts).
+  return LOCAL_TURN_CLAIMS.has(claims) ? withLocalTurnHolds(ctx, claims) : ctx
+}
+
+function baseChatDispatchContext(supabase: ReturnType<typeof getServiceClient>, claims: ChatRunTokenClaims, toolName?: string): ToolDispatchContext {
   return {
     supabase,
     userId: claims.userId,

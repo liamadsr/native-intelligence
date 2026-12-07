@@ -347,9 +347,11 @@ const PROVIDER_IMPORT_ALLOWLIST: Record<string, { modules: string[]; names?: str
   // A server job's model on the person's own computer (models-and-jobs phase 4):
   // one file, a byte-identical copy per agent that runs such a job
   // (agents/utility/lib/__tests__/local-model-drift.test.ts). Allowed exactly as
-  // the plan model is: the same module, the same one pinned name.
+  // the plan model is: the same module, the same one pinned name. The chat
+  // agent's copy runs the main agent's conversation turns there ("Built:
+  // conversations on a local model").
   ...Object.fromEntries(
-    ['utility', 'work-agent'].map((agent) => [
+    ['chat-agent', 'utility', 'work-agent'].map((agent) => [
       `agents/${agent}/lib/local-model.ts`,
       {
         modules: ['@ai-sdk/openai'],
