@@ -22,7 +22,7 @@ vi.mock('@/lib/ai/jobs/store', async (importOriginal) => ({
   readUsagePlanRow: async () => jobs.usage,
 }))
 
-import { resolveLiveAgentModel } from '../turn-composition'
+import { composeLiveAgentTranscriptBlock, resolveLiveAgentModel, resolveLiveAgentRoute } from '../turn-composition'
 import { surfaceModel } from '@/lib/ai/model-defaults'
 
 const user = {} as never
@@ -80,5 +80,41 @@ describe('resolveLiveAgentModel and the meetings job', () => {
     expect(await resolveLiveAgentModel(user, 'ws-1', null, { userId: 'user-1', service })).toBe(surfaceModel('live_agent'))
     expect(warn).toHaveBeenCalled()
     warn.mockRestore()
+  })
+})
+
+describe('resolveLiveAgentRoute: the window of the computer’s model, from the same read', () => {
+  it('on a computer: its reported window (kept between 32K and the cap); 32K when it reported none', async () => {
+    jobs.readJobSettings.mockResolvedValue([{ ...row('qwen3:32b'), engine: 'local', model: null, deviceId: MAC }])
+    jobs.device = { deviceId: MAC, name: 'Maple Mac', online: true, capable: true, modelLabel: 'qwen3:32b', networkServer: false, contextWindow: 65_536 }
+    expect(await resolveLiveAgentRoute(user, 'ws-1', null, { userId: 'user-1', service })).toEqual({ model: `local-model/${MAC}`, localWindow: 65_536 })
+    jobs.device = { ...jobs.device, contextWindow: null }
+    expect(await resolveLiveAgentRoute(user, 'ws-1', null, { userId: 'user-1', service })).toEqual({ model: `local-model/${MAC}`, localWindow: 32_000 })
+  })
+
+  it('on ours: no window', async () => {
+    expect(await resolveLiveAgentRoute(user, 'ws-1', null, { userId: 'user-1', service })).toEqual({ model: surfaceModel('live_agent'), localWindow: null })
+  })
+})
+
+describe('the batch’s transcript block, read in parts first', () => {
+  it('says what it is, part by part, and never calls itself the full transcript', () => {
+    const block = composeLiveAgentTranscriptBlock({
+      isBatch: true,
+      batchUserNotes: 'Send the deck to Omar',
+      batchTranscript: 'Dana Pike: the whole meeting',
+      condensedParts: ['Dana: ship Friday.', ' Omar: owns the deck. '],
+    })
+    expect(block).toContain("The user's own hand-written notes")
+    expect(block).toContain('The meeting was too long to read whole on this model. Below are detailed notes of each part, in order, made from the full transcript')
+    expect(block).toContain('Part 1 of 2:\nDana: ship Friday.\n\nPart 2 of 2:\nOmar: owns the deck.')
+    expect(block).not.toContain('Full meeting transcript')
+    expect(block).not.toContain('the whole meeting')
+  })
+
+  it('without parts: the full transcript, as before', () => {
+    expect(composeLiveAgentTranscriptBlock({ isBatch: true, batchUserNotes: '', batchTranscript: 'Dana Pike: hi' })).toBe(
+      'Full meeting transcript (process the entire conversation below):\nDana Pike: hi',
+    )
   })
 })

@@ -65,6 +65,7 @@ import {
   draftFollowupInstructions,
   draftReviewInstructions,
   emailDraftReplyInstructions,
+  meetingCondenseInstructions,
   outreachDraftInstructions,
 } from './prompts'
 
@@ -186,6 +187,9 @@ export const DRAFT_REVIEW_TIMEOUT_MS = 30_000
  */
 export const CODING_PRECHECK_TIMEOUT_MS = 45_000
 
+
+/** One part of a long meeting condensed on the person's computer (meeting_condense's localTimeoutMs). */
+export const MEETING_CONDENSE_LOCAL_TIMEOUT_MS = 300_000
 
 /** A meeting reply's whole clock on a computer's model, fallback included (meeting_reply's localTimeoutMs). */
 export const MEETING_REPLY_LOCAL_TIMEOUT_MS = 30_000
@@ -453,6 +457,25 @@ export const UTILITY_KIND_SPECS: Record<UtilityKind, UtilityKindSpec> = {
     // kind's own 15 s on ours (utilityCallClock), never the 4-minute default.
     localTimeoutMs: MEETING_REPLY_LOCAL_TIMEOUT_MS,
     privateRouting: true,
+  },
+  // A long meeting's transcript, one part at a time, to notes the after-meeting
+  // pass can read whole on the person's computer (src/lib/live-agent/
+  // local-transcript-fit.ts, called by the live-agent route). Only ever on a
+  // computer (validate): on ours the pass reads the whole transcript itself.
+  // Text out, no tools. The output cap is a hard stop above the largest
+  // per-part share (PART_OUTPUT_CAP_TOKENS); the prompt names the real one.
+  // Up to ~16K tokens in on a laptop's model: several minutes, and the route
+  // passes its own, shorter clock (what is left of its condensing budget).
+  meeting_condense: {
+    surface: 'drafting',
+    feature: 'live_agent.condense',
+    requiredParams: ['part', 'parts', 'words'],
+    systemPrompt: (p) => meetingCondenseInstructions(p.part, p.parts, p.words),
+    maxSteps: TEXT_MAX_STEPS,
+    maxOutputTokens: 6_000,
+    timeoutMs: 60_000,
+    localTimeoutMs: MEETING_CONDENSE_LOCAL_TIMEOUT_MS,
+    validate: (claims) => deviceOfLocalSlug(claims.model) !== null,
   },
   // The quality layer's reviewer (eve-templates-lessons.md §3b P1;
   // src/lib/writing/review.ts): a fresh context that gets only the surface

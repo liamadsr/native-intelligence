@@ -620,6 +620,8 @@ describe('utility kinds keep their pre-port model surface', () => {
     look_ahead_extract: 'drafting',
     // A meeting's hand-off (the meeting agent): a new kind, on the Fast surface, quick.
     meeting_reply: 'drafting',
+    // A long meeting condensed on the person's computer: only ever pinned there; nominal.
+    meeting_condense: 'drafting',
   } as const
 
   it.each(Object.entries(PRE_PORT_SURFACE))('%s resolves on %s', async (kind, surface) => {

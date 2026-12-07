@@ -841,6 +841,7 @@ export const UTILITY_KIND_JOB: Record<UtilityKind, JobKey> = {
   memory_capture: 'memory',
   look_ahead_extract: 'briefings',
   meeting_reply: 'meetings',
+  meeting_condense: 'meetings',
   draft_review: 'draft_review',
   coding_precheck: 'coding_precheck',
   code_review: 'code_review',

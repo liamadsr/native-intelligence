@@ -181,6 +181,23 @@ describe('runUtilityTask on a computer’s model', () => {
   })
 })
 
+describe('a call pinned to a computer by its caller (meeting_condense, the live agent’s long meeting)', () => {
+  it('signs the given computer’s slug as is: no job read, no fallback, billed to meetings on the device', async () => {
+    h.createTaskSession.mockResolvedValueOnce(ok('Dana Pike: ship Friday.'))
+    const out = await runUtilityTask({ kind: 'meeting_condense', workspaceId: null, userId: ANA, model: LOCAL, message: 'Part 1 of 2 of the meeting transcript:\n\nDana Pike: we ship Friday.', params: { part: '1', parts: '2', words: '900' }, timeoutMs: 60_000 })
+    expect(modelOf(0)).toBe(LOCAL)
+    expect(claimsOf(0)?.until).toBeGreaterThan(Date.now())
+    expect(h.readJobSettings).not.toHaveBeenCalled()
+    expect(out.usage.ledger).toEqual({ jobKey: 'meetings', engine: 'local', place: 'device', deviceId: ANA_MAC, payer: 'local' })
+  })
+
+  it('a failure on the computer is the caller’s to handle: one attempt, never run again on ours', async () => {
+    h.createTaskSession.mockResolvedValueOnce(failed())
+    await expect(runUtilityTask({ kind: 'meeting_condense', workspaceId: null, userId: ANA, model: LOCAL, message: 'm', params: { part: '1', parts: '2', words: '900' }, timeoutMs: 60_000 })).rejects.toThrow()
+    expect(h.createTaskSession).toHaveBeenCalledTimes(1)
+  })
+})
+
 describe('utilityCallClock (C7: one deadline, the fallback inside it)', () => {
   it('the kind’s time stretches for a computer’s model; a caller’s own limit never does', () => {
     expect(utilityCallClock('draft_followup', undefined, false, false)).toEqual({ totalMs: 90_000, attemptMs: 90_000 })

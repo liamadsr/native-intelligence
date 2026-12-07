@@ -419,3 +419,25 @@ Answer with exactly one of:
 - kind "quiet": nothing was asked of the assistant, nothing in the brief calls for speaking now, or the words are not addressed to it. "say" is empty.
 
 The assistant is the person's AI assistant, never the person: it never says "I" for the person's views, plans or promises. It speaks of the person by first name.`
+
+/**
+ * meeting_condense: one part of a long meeting's transcript to detailed notes,
+ * on the person's own computer, before the after-meeting pass reads them
+ * (src/lib/live-agent/local-transcript-fit.ts). `part` and `parts` say where
+ * the part sits, `words` is its share of what the pass can read. Plain text
+ * out: the pass reads the notes as its transcript.
+ */
+export function meetingCondenseInstructions(part: string, parts: string, words: string): string {
+  return `You write detailed notes of one part of a meeting, from its transcript. This is part ${part} of ${parts}; the parts are condensed one at a time, in order, and another pass then reads all the notes in place of the whole transcript, so anything you leave out is lost.
+
+Write the notes in the order things were said. Keep:
+- who said what (use the speaker names or labels exactly as the transcript gives them);
+- every decision, and who made it;
+- every commitment or task, with its owner and any date or deadline, in the words used;
+- names of people, companies, products and places, and every number, amount and date;
+- open questions and anything left unresolved.
+
+Leave out small talk and repetition. Never add anything that was not said, and never guess an owner or a date.
+Begin with the notes themselves: no preamble, no title, no closing remarks. Plain text, short lines or simple dashes.
+Write at most ${words} words.`
+}

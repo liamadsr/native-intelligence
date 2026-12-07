@@ -1953,26 +1953,33 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
           // a reset to idle. Generous (well past a normal batch) so it never
           // fires on a slow-but-live run.
           let settled = false
-          const cleanup = () => {
+          const reset = () => {
             if (settled) return
             settled = true
-            window.removeEventListener('ni:capture-ended', onPanelDone)
             clearTimeout(timeoutId)
             batchRunningRef.current = false
             publishLiveAgentStatus('idle')
           }
+          const stopListening = () => {
+            window.removeEventListener('ni:capture-ended', onPanelDone)
+            clearTimeout(listenUntilId)
+          }
           const onPanelDone = (e: Event) => {
             const d = (e as CustomEvent).detail as { captureId: string }
             if (d.captureId !== capId) return
-            cleanup()
+            reset()
+            stopListening()
             runPostExtraction(capId)
           }
           const timeoutId = setTimeout(() => {
-            // Panel never signaled (likely unmounted mid-stream). Reset state;
-            // don't run post-extraction (the summary may not exist). The user
-            // can Reprocess to re-run if needed.
-            cleanup()
+            // Panel hasn't signaled (likely unmounted mid-stream). Reset state.
+            // The listener stays: a pass on the person's own computer takes
+            // minutes (a long meeting is read in parts first), and its title
+            // and index still run when it does finish.
+            reset()
           }, 120_000)
+          // Past the pass's longest run (the edge cuts a request at 15 minutes).
+          const listenUntilId = setTimeout(stopListening, 16 * 60_000)
           window.addEventListener('ni:capture-ended', onPanelDone)
           batchRunningRef.current = true
           publishLiveAgentStatus('finalizing')
