@@ -103,7 +103,7 @@ import { AttributionTooltip } from '@/components/note-attribution/attribution-to
 import { LiveVoiceIdRow } from '@/components/capture/live-capture-header'
 import { useLiveHudUp } from '@/components/capture/voice-id-hud-publisher'
 import { SystemAudioWarning, systemAudioNeedsAttention } from '@/components/capture/system-audio-warning'
-import { useStreamingExtraction, toolLabel } from '@/hooks/use-streaming-extraction'
+import { useStreamingExtraction, toolLabel, reprocessSkipNote } from '@/hooks/use-streaming-extraction'
 import {
   registerStreamingPanel,
   unregisterStreamingPanel,
@@ -980,8 +980,15 @@ export function CaptureDetailPanel({
   // SUBTLE: text types in but the editor stays editable and there's no banner,
   // so a meeting in progress doesn't flicker read-only every few seconds.
   const [streamingMode, setStreamingMode] = useState<'batch' | 'live' | null>(null)
+  // True from a Reprocess click to that run's end: only a run the person asked
+  // for explains itself when it had nothing to read (the end-of-meeting handoff
+  // of an empty recording stays quiet).
+  const reprocessAskedRef = useRef(false)
   const streaming = useStreamingExtraction({
-    onDone: () => {
+    onDone: (payload) => {
+      const skipNote = reprocessAskedRef.current ? reprocessSkipNote(payload) : null
+      reprocessAskedRef.current = false
+      if (skipNote) toast.info(skipNote)
       // Canonical summary/proposals already landed via the tools' DB writes →
       // Realtime. captureEndedRefetchRef refetches the capture + proposals; the
       // Realtime resync also pushes ai_summary into the editor (replacing the
@@ -1003,6 +1010,7 @@ export function CaptureDetailPanel({
       // Live pauses fail quietly (they retry every window; a toast per failure
       // would spam during a meeting). Batch failures are surfaced.
       if (streamingMode !== 'live') toast.error(message)
+      reprocessAskedRef.current = false
       setStreamingMode(null)
       setIsProcessingBatch(false)
     },
@@ -1905,6 +1913,7 @@ export function CaptureDetailPanel({
     // the SSE consumption, and the typing preview; onDone/onError (wired where
     // the hook is created) reconcile to canonical state and surface failures.
     setStreamingMode('batch')
+    reprocessAskedRef.current = true
     await streaming.start({
       captureId,
       mode: 'batch',
