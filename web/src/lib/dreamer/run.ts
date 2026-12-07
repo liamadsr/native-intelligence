@@ -227,8 +227,8 @@ export function dreamerHelperInput(data: Pick<DreamerRequestData, 'hour'>): Star
   }
 }
 
-/** Why a Dreamer run did not start. */
-export type DreamerSkip = 'no_home_thread' | 'paused' | 'dormant' | 'usage_limited' | 'usage_check_failed' | 'refused' | 'lookup_failed'
+/** Why a Dreamer run did not start (`in_meeting`: its computer was in a meeting the whole hour it waited, src/lib/inngest/dreamer.ts). */
+export type DreamerSkip = 'no_home_thread' | 'paused' | 'dormant' | 'usage_limited' | 'usage_check_failed' | 'refused' | 'lookup_failed' | 'in_meeting'
 
 export type DreamerRunResult =
   | { status: 'started' | 'reused' | 'queued'; runId: string | null }

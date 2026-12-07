@@ -1530,6 +1530,60 @@ describe('relay: model calls for server jobs', () => {
     expect(h.server.requests.filter((r) => r.body?.action === 'answer')).toHaveLength(2)
   })
 
+  it('the server’s latest order: a meeting’s call listed later overtakes background calls listed earlier that haven’t started', async () => {
+    const C3 = 'cccccccc-3333-4333-8333-cccccccccccc'
+    const MEETING = 'cccccccc-4444-4444-8444-cccccccccccc'
+    let release!: () => void
+    const gate = new Promise<void>((r) => (release = r))
+    let n = 0
+    const h = await withCalls({
+      calls: [C1, C2, C3],
+      reply: async () => {
+        if (++n === 1) await gate
+        return REPLY
+      },
+    })
+    await settle()
+    // C1 is in flight; a meeting's call arrives and the server lists it first (and C1, claimed, no more).
+    ;(h.server.state.pending as Record<string, unknown>).localModelCalls = [MEETING, C2, C3].map((id) => ({ id }))
+    await h.relay.ring()
+    await settle()
+    release()
+    await settle()
+    const claims = h.server.requests.filter((r) => r.body?.action === 'claim').map((r) => r.path.split('/').pop())
+    expect(claims).toEqual([C1, MEETING, C2, C3])
+    // Still one at a time: every answer posted, none twice.
+    expect(h.server.requests.filter((r) => r.body?.action === 'answer').map((r) => r.path.split('/').pop())).toEqual([C1, MEETING, C2, C3])
+  })
+
+  it('a call the server stops listing (held for a meeting) is not taken from an older list', async () => {
+    let release!: () => void
+    const gate = new Promise<void>((r) => (release = r))
+    let n = 0
+    const h = await withCalls({
+      calls: [C1, C2],
+      reply: async () => {
+        if (++n === 1) await gate
+        return REPLY
+      },
+    })
+    await settle()
+    // The server now withholds C2 (a background job's call while a meeting uses this computer).
+    ;(h.server.state.pending as Record<string, unknown>).localModelCalls = []
+    await h.relay.ring()
+    release()
+    await settle()
+    expect(h.server.requests.filter((r) => r.body?.action === 'claim').map((r) => r.path.split('/').pop())).toEqual([C1])
+  })
+
+  it('a server before the order (oldest first, as listed) is answered in that order', async () => {
+    const order: string[] = []
+    const h = await withCalls({ calls: [C2, C1] })
+    await settle()
+    for (const r of h.server.requests) if (r.body?.action === 'claim') order.push(r.path.split('/').pop()!)
+    expect(order).toEqual([C2, C1])
+  })
+
   it('an older desktop still claims and fails the call, so the job hears at once', async () => {
     const h = await withCalls({ calls: [C1], answers: false })
     await settle()
