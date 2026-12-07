@@ -75,6 +75,7 @@
  */
 import { defineDynamic, defineTool, toolOutput } from 'eve/tools'
 import { addDiscoveredTools, discoveredToolNames } from '../lib/discovered-tools.js'
+import { localDiscovered, localStepActive } from '../lib/local-turn.js'
 import { z } from 'zod'
 import {
   fetchChatSpec,
@@ -598,6 +599,22 @@ export async function resolveAdvertised(
   return webStubs ? { ...entries, ...webStubs } : entries
 }
 
+/** What a stubbed web tool tells the model on the person's computer's model. */
+const LOCAL_WEB_OFF_DESCRIPTION = 'Not available while you run on the model on the person’s computer. Do not call this tool.'
+
+/** Refusal stubs for the native web tools on a step on the computer's model (as checkInWebStubs). */
+export function localWebStubs(): ToolMap {
+  const entries: ToolMap = {}
+  for (const name of NATIVE_WEB_TOOL_NAMES) {
+    entries[name] = defineTool({
+      description: LOCAL_WEB_OFF_DESCRIPTION,
+      inputSchema: passThroughInput,
+      execute: () => ({ error: 'The web isn’t reachable while you run on the model on the person’s computer.' }),
+    }) as ToolEntry
+  }
+  return entries
+}
+
 /** What a stubbed web tool tells the model in a check-in's session. */
 const CHECK_IN_WEB_OFF_DESCRIPTION = 'Not available in your check-in: it reads only Native Intelligence’s own records. Do not call this tool.'
 
@@ -634,7 +651,12 @@ export default defineDynamic({
     // What they cost this call is kept for the side panel's Context card
     // (lib/context-parts.ts): the turn's last call's set is what the meter reports.
     'step.started': async (event, ctx) => {
-      const entries = await resolveAdvertised(ctx.session.auth, discoveredToolNames(), ctx.messages)
+      // On the person's computer's model (../lib/local-turn.ts): only the
+      // newest discovered tools ride the step, and the native web tools are
+      // replaced by refusals (the local-model route never offers them either).
+      const local = localStepActive()
+      const found = await resolveAdvertised(ctx.session.auth, localDiscovered([...discoveredToolNames()], local), ctx.messages)
+      const entries = local ? { ...(found ?? {}), ...localWebStubs() } : found
       if (entries) recordToolsSize(turnIdOf(event), toolDefinitionTokens(entries))
       return entries
     },

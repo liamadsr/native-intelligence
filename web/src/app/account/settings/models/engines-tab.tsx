@@ -17,6 +17,13 @@
  *    computer only": a background job's model calls only go to a model
  *    server on the computer itself (S1), and a model picked there says so.
  *
+ * "Local models found for you, one per job": a computer whose app runs a
+ * model per job shows each model server with its state (running, installed
+ * but not running, refused and why) and whether jobs may use its models:
+ * Allow asks the computer (its confirm, one per server), Turn off takes the
+ * yes back there with no confirm. A job picks its own model on the Jobs tab;
+ * the model chosen here is for the agent on this computer only.
+ *
  * Changing a computer's local model only ASKS it (POST
  * /api/account/local-models): the computer shows its own confirm, and only
  * a yes there changes anything. The page follows the request and says how
@@ -29,17 +36,17 @@
  * confirm there. An agent that can't (Codex) shows its reason only; a
  * computer with nothing to say about it shows nothing.
  */
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { AlertTriangle, Check, Loader2, Monitor, Plus } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Skeleton } from '@/components/ui/skeleton'
 import type { EngineBackgroundAgent, EngineComputer, EnginesResponse } from '@/lib/ai/jobs/engines'
 import { chosenServerOnThisComputer, NETWORK_SERVER_NOT_FOR_JOBS, type LocalModelServerView } from '@/lib/local-agent/local-models-view'
-import { formatUsd, timeAgo } from './format'
+import { CHATGPT_CONNECT_HREF, formatUsd, timeAgo } from './format'
+import { useComputerAsk, LOCAL_MODELS_URL, type Ask, type AskBody } from './use-computer-ask'
 
 export const ENGINES_URL = '/api/account/ai-jobs/engines'
-export const LOCAL_MODELS_URL = '/api/account/local-models'
-export const CHATGPT_CONNECT_HREF = '/auth/chatgpt?connect=1'
+export { LOCAL_MODELS_URL, CHATGPT_CONNECT_HREF }
 const CHATGPT_CONNECTION_URL = '/api/account/chatgpt-connection'
 
 type Load = { kind: 'loading' } | { kind: 'failed' } | { kind: 'ready'; data: EnginesResponse }
@@ -212,11 +219,6 @@ export function seenLine(c: Pick<EngineComputer, 'online' | 'lastSeenAt'>, now =
   return c.lastSeenAt ? `Last seen ${timeAgo(c.lastSeenAt, now)}` : 'Not seen yet'
 }
 
-type Ask = { kind: 'asking' } | { kind: 'waiting'; id: string } | { kind: 'done'; status: string; message: string | null } | { kind: 'error'; message: string }
-
-/** What a request to a computer asks for: a local model, or an agent's yes for background jobs. */
-type AskBody = { server: string; model: string | null } | { backgroundAgent: { worker: string; allow: boolean } }
-
 const ASK_WORDS: Record<string, string> = {
   confirmed: 'Done. Your computer said yes.',
   declined: 'Your computer said no, so nothing changed.',
@@ -224,56 +226,12 @@ const ASK_WORDS: Record<string, string> = {
   failed: 'Your computer couldn’t make that change.',
 }
 
-/** Ask the computer, then follow the request until it's answered (or two minutes pass). */
+/** Ask this computer (the shared hook, ./use-computer-ask.ts); `onDone` runs on a yes. */
 function useLocalModelAsk(deviceId: string, onDone: () => void) {
-  const [ask, setAsk] = useState<Ask | null>(null)
-  const done = useRef(onDone)
-  done.current = onDone
-
-  useEffect(() => {
-    if (ask?.kind !== 'waiting') return
-    let live = true
-    let tries = 0
-    const tick = async () => {
-      if (!live) return
-      tries++
-      try {
-        const res = await fetch(`${LOCAL_MODELS_URL}/${ask.id}`, { cache: 'no-store' })
-        const body = (await res.json().catch(() => null)) as { request?: { status: string; message: string | null } } | null
-        const status = body?.request?.status
-        if (status && status !== 'pending' && status !== 'delivered') {
-          if (!live) return
-          setAsk({ kind: 'done', status, message: body?.request?.message ?? null })
-          if (status === 'confirmed') done.current()
-          return
-        }
-      } catch {
-        // Keep following: a blip isn't an answer.
-      }
-      if (live && tries < 60) setTimeout(() => void tick(), 2000)
-      else if (live) setAsk({ kind: 'done', status: 'expired', message: null })
-    }
-    void tick()
-    return () => {
-      live = false
-    }
-  }, [ask])
-
-  async function post(what: AskBody) {
-    setAsk({ kind: 'asking' })
-    try {
-      const res = await fetch(LOCAL_MODELS_URL, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ deviceId, ...what }),
-      })
-      const body = (await res.json().catch(() => null)) as { request?: { id: string }; error?: string } | null
-      if (!res.ok || !body?.request) return setAsk({ kind: 'error', message: body?.error ?? 'Couldn’t ask your computer.' })
-      setAsk({ kind: 'waiting', id: body.request.id })
-    } catch {
-      setAsk({ kind: 'error', message: 'Couldn’t ask your computer.' })
-    }
-  }
+  const { ask, post: postTo } = useComputerAsk((status) => {
+    if (status === 'confirmed') onDone()
+  })
+  const post = (what: AskBody) => postTo(deviceId, what)
   const send = (server: string, model: string | null) => post({ server, model })
   return { ask, send, post }
 }
@@ -304,7 +262,7 @@ function AskLine({ ask, name }: { ask: Ask | null; name: string }) {
 }
 
 function ComputerCard({ computer, onChanged }: { computer: EngineComputer; onChanged: () => void }) {
-  const { ask, send } = useLocalModelAsk(computer.deviceId, onChanged)
+  const { ask, send, post } = useLocalModelAsk(computer.deviceId, onChanged)
   const [adding, setAdding] = useState(false)
   const lm = computer.localModels
   const canChange = computer.canChangeLocalModel && computer.online
@@ -358,7 +316,9 @@ function ComputerCard({ computer, onChanged }: { computer: EngineComputer; onCha
           <div>
             <p className="text-xs font-medium text-muted-foreground">Local models</p>
             <p data-engine-local-in-use="" className="mt-1 text-[13px]">
-              {onOurs ? 'Its agents think with our models.' : `In use: ${chosen?.model} on ${serverName(servers, chosen?.server ?? null)}`}
+              {onOurs
+                ? 'The agent on this computer thinks with our models.'
+                : `The agent on this computer: ${chosen?.model} on ${serverName(servers, chosen?.server ?? null)}`}
             </p>
             {!onOurs && chosen?.model && !chosenServerOnThisComputer(lm) && (
               <p data-engine-network-model="" className="mt-1 text-xs text-muted-foreground">
@@ -368,7 +328,14 @@ function ComputerCard({ computer, onChanged }: { computer: EngineComputer; onCha
             {servers.length > 0 && (
               <ul className="mt-2 divide-y divide-dashed divide-border rounded-lg border border-border">
                 {servers.map((s) => (
-                  <ServerRow key={s.id} server={s} chosen={chosen} canChange={canChange && !busy} onUse={(model) => void send(s.id, model)} />
+                  <ServerRow
+                    key={s.id}
+                    server={s}
+                    chosen={chosen}
+                    canChange={canChange && !busy}
+                    onUse={(model) => void send(s.id, model)}
+                    jobs={computer.localModelPerJob ? { canAsk: canChange && !busy, onAsk: (allow) => void post({ serverForJobs: { server: s.id, jobs: allow } }) } : null}
+                  />
                 ))}
               </ul>
             )}
@@ -532,19 +499,32 @@ function serverName(servers: LocalModelServerView[], id: string | null): string 
   return s.addedByYou ? `${s.name} at ${s.url}` : s.name
 }
 
+/** A server's state, in a few words. */
+export function serverState(server: LocalModelServerView): string {
+  if (server.refused) return server.refused
+  if (server.running) return 'Running'
+  return server.installed ? 'Installed, not running' : 'Not running'
+}
+
 function ServerRow({
   server,
   chosen,
   canChange,
   onUse,
+  jobs,
 }: {
   server: LocalModelServerView
   chosen: { server: string | null; model: string | null } | null
   canChange: boolean
   onUse: (model: string) => void
+  /** An app that runs a model per job: this server's yes for jobs, and asking for it (null: an older app). */
+  jobs: { canAsk: boolean; onAsk: (allow: boolean) => void } | null
 }) {
+  // Only a server on the computer itself, not refused, with models (running, or on disk) is offered to jobs (S1).
+  const forJobs = !!jobs && server.onThisComputer && !server.refused && (server.running ? server.models.length > 0 : server.installed && server.diskModels.length > 0)
+  const onDisk = !server.running && server.installed ? server.diskModels : []
   return (
-    <li data-engine-server={server.id} className="px-3 py-2">
+    <li data-engine-server={server.id} data-state={server.refused ? 'refused' : server.running ? 'running' : server.installed ? 'installed' : 'stopped'} className="px-3 py-2">
       <p className="flex flex-wrap items-center gap-2 text-[13px]">
         <span className="font-medium">{server.name}</span>
         <span className="font-mono text-xs text-muted-foreground">{server.url}</span>
@@ -558,8 +538,36 @@ function ServerRow({
             On your network: for the agent on this computer only
           </span>
         )}
-        <span className="text-xs text-muted-foreground">{server.refused ?? (server.running ? 'Running' : 'Not running')}</span>
+        <span data-engine-server-state="" className="text-xs text-muted-foreground">
+          {serverState(server)}
+        </span>
+        {forJobs && (
+          <span className="ml-auto flex items-center gap-2">
+            <span data-engine-server-jobs={server.allowed ? 'allowed' : 'not-allowed'} className="text-xs text-muted-foreground">
+              {server.allowed ? 'Jobs may use its models' : 'Not allowed for jobs yet'}
+            </span>
+            {server.allowed ? (
+              <button type="button" data-engine-server-jobs-off="" disabled={!jobs!.canAsk} onClick={() => jobs!.onAsk(false)} className={HEADER_BUTTON}>
+                Turn off
+              </button>
+            ) : (
+              <button type="button" data-engine-server-jobs-allow="" disabled={!jobs!.canAsk} onClick={() => jobs!.onAsk(true)} className={HEADER_BUTTON}>
+                Allow
+              </button>
+            )}
+          </span>
+        )}
       </p>
+      {onDisk.length > 0 && (
+        <ul data-engine-disk-models="" className="mt-1.5 flex flex-wrap gap-1.5">
+          {onDisk.map((m) => (
+            <li key={m} className="rounded-md border border-dashed border-border px-2 py-0.5 font-mono text-[11px] text-muted-foreground">
+              {m}
+              {server.contextWindows[m] ? <span className="ml-1 font-sans">· {Math.round(server.contextWindows[m] / 1024)}K</span> : null}
+            </li>
+          ))}
+        </ul>
+      )}
       {server.models.length > 0 && (
         <ul className="mt-1.5 flex flex-wrap gap-1.5">
           {server.models.map((m) => {
@@ -570,6 +578,7 @@ function ServerRow({
                   type="button"
                   data-engine-model={m}
                   data-in-use={inUse ? 'yes' : 'no'}
+                  title={inUse ? undefined : 'Use it for the agent on this computer'}
                   disabled={!canChange || inUse}
                   onClick={() => onUse(m)}
                   className={cn(
@@ -579,7 +588,8 @@ function ServerRow({
                   )}
                 >
                   {m}
-                  {inUse && <span className="ml-1 font-sans">· in use</span>}
+                  {server.contextWindows[m] ? <span className="ml-1 font-sans">· {Math.round(server.contextWindows[m] / 1024)}K</span> : null}
+                  {inUse && <span className="ml-1 font-sans">· this computer’s agent</span>}
                 </button>
               </li>
             )

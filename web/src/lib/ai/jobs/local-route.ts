@@ -15,6 +15,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { readDeviceModel, deviceReady, type DeviceModel } from '@/lib/local-agent/local-model-calls'
 import { jobDefinition, type JobKey, type JobRule, type JobWaitThen } from './catalog'
 import { decideUnavailable, effectiveJobRule } from './offline'
+import { chatTurnJobOf, type ChatTurnJobClaims } from './keys'
 import type { ResolvedJob } from './resolve'
 
 export type LocalDecision =
@@ -54,7 +55,9 @@ export function decideLocal(input: DecideLocalInput): LocalDecision {
     ? 'that computer isn’t one of yours any more'
     : !input.device.online
       ? `${computer} isn’t connected`
-      : `${computer} has no local model picked`
+      : input.device.modelProblem
+        ? input.device.modelProblem.split('. ')[0].replace(/\.$/, '')
+        : `${computer} has no local model picked`
   const decision = decideUnavailable({ job, origin: 'person', reason: 'offline', saved: input.saved })
   const waitable = input.canWait && !!input.device && !input.device.online
   if (decision.kind === 'wait' && waitable) {
@@ -75,7 +78,7 @@ export async function routeLocalJob(
   args: { userId: string; resolved: ResolvedJob; canWait: boolean; now?: number },
 ): Promise<LocalDecision> {
   const deviceId = args.resolved.deviceId ?? ''
-  const device = deviceId ? await readDeviceModel(svc, args.userId, deviceId, args.now).catch(() => null) : null
+  const device = deviceId ? await readDeviceModel(svc, args.userId, deviceId, args.now, args.resolved.localModel ?? null).catch(() => null) : null
   return decideLocal({
     jobKey: args.resolved.jobKey,
     deviceId,
@@ -116,7 +119,9 @@ export async function localStepReadiness(
   svc: SupabaseClient,
   args: { userId: string; agentRunId: string; deviceId: string; jobKey: JobKey; resolved: ResolvedJob; now?: number },
 ): Promise<LocalStepReadiness> {
-  const device = await readDeviceModel(svc, args.userId, args.deviceId, args.now).catch(() => null)
+  // The job's own model as the person's setting says now (they may have changed it since the run started).
+  const own = args.resolved.engine === 'local' ? (args.resolved.localModel ?? null) : null
+  const device = await readDeviceModel(svc, args.userId, args.deviceId, args.now, own).catch(() => null)
   if (deviceReady(device)) return { where: 'local' }
   const stillLocal = args.resolved.engine === 'local'
   const decision = stillLocal
@@ -129,4 +134,75 @@ export async function localStepReadiness(
     .eq('id', args.agentRunId)
   if (error) return { where: 'refused', reason: 'The run couldn’t move to our models.' }
   return { where: 'ours' }
+}
+
+/**
+ * The home-turn reasons whose turn carries another person's words: a guest's
+ * ask, another person's agent asking, and its answer. They always run on our
+ * models (never a computer's model, never the person's Claude Code:
+ * own-agent-turn.ts ownAgentTurnJob), so a model we do not run never acts on
+ * a third party's words and those words never leave our servers.
+ */
+export const THIRD_PARTY_HOME_TURN_REASONS: ReadonlySet<string> = new Set(['guest_ask', 'agent_ask', 'agent_answer'])
+
+/** The surface of a turn answering another person's agent (channel-turn.ts NI_CHANNEL: agent_ask's channel). */
+export const THIRD_PARTY_AGENT_SURFACE = 'dial8'
+
+/**
+ * Conversations on a computer's model (docs/plans/models-and-jobs.md, "Built:
+ * conversations on a local model"): the main agent's two jobs. Only the
+ * person's own home thread and its server turns run there: a teammate's chat
+ * (the bot's model), a guest's turn and a device ask (quick asks), a phone
+ * call (phone calls), a relay into a bot's thread and the server's idle
+ * compaction never do. Nor does a home turn that carries a third party's
+ * words (THIRD_PARTY_HOME_TURN_REASONS): those words never go to the
+ * person's computer, and a model we do not run never answers a guest. Pure.
+ */
+export function localConversationJob(claims: ChatTurnJobClaims): 'main_messages' | 'main_scheduled' | null {
+  if (claims.teammateId || claims.guestId || claims.relay) return null
+  if (claims.surface === 'device_ask' || claims.surface === 'call') return null
+  if (claims.server === 'idle_compaction') return null
+  if (claims.server === 'home_turn' && claims.homeTurnReason && THIRD_PARTY_HOME_TURN_REASONS.has(claims.homeTurnReason)) return null
+  // Another person's agent's message (agent_ask's channel turn; its token names no home-turn reason).
+  if (claims.surface === THIRD_PARTY_AGENT_SURFACE) return null
+  const job = chatTurnJobOf(claims)
+  return job === 'main_messages' || job === 'main_scheduled' ? job : null
+}
+
+/**
+ * How long one model call of a conversation turn may wait for the computer
+ * (its `until`): the route's own pick-up and answer limits would let a turn
+ * the person is watching sit for five minutes on one step.
+ */
+export const CHAT_LOCAL_CALL_MS = 4 * 60 * 1000
+
+/**
+ * A conversation turn's decision. A conversation can't wait (someone, or the
+ * home thread, is waiting on the turn), so `wait` applies its `then` at once.
+ * The person's own message is always answered: where its rule would skip, it
+ * runs on our models instead and says so. A scheduled turn may be skipped.
+ * Pure.
+ */
+export function decideConversationLocal(input: Omit<DecideLocalInput, 'canWait'>): LocalDecision {
+  const decision = decideLocal({ ...input, canWait: false })
+  if (decision.kind === 'skip' && input.jobKey === 'main_messages') {
+    const why = decision.reason.replace(/, so this run was skipped$/, '')
+    return { kind: 'ours', fellBackFrom: 'local', reason: `${why}; your own messages are always answered, so it ran on our models` }
+  }
+  return decision
+}
+
+/** routeLocalJob for a conversation turn (decideConversationLocal). One read of the computer; a failed read is the computer not being there. */
+export async function routeConversationLocal(
+  svc: SupabaseClient,
+  args: { userId: string; resolved: ResolvedJob; now?: number },
+): Promise<LocalDecision> {
+  const deviceId = args.resolved.deviceId ?? ''
+  const device = deviceId ? await readDeviceModel(svc, args.userId, deviceId, args.now, args.resolved.localModel ?? null).catch(() => null) : null
+  return decideConversationLocal({
+    jobKey: args.resolved.jobKey,
+    deviceId,
+    device,
+    saved: args.resolved.ruleSource === 'setting' ? args.resolved.rule : null,
+  })
 }

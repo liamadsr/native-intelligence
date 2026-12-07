@@ -945,6 +945,21 @@ fn handle_native_menu_event(app: &AppHandle, id: &str) {
                 }
             });
         }
+        // A model server's yes for jobs, taken back (never given) from here.
+        _ if id
+            .strip_prefix(LOCAL_AGENT_MODEL)
+            .is_some_and(|rest| rest.starts_with(crate::local_agent::workers::JOBS_MENU)) =>
+        {
+            let server = id[LOCAL_AGENT_MODEL.len() + crate::local_agent::workers::JOBS_MENU.len()..].to_string();
+            let app = app.clone();
+            tauri::async_runtime::spawn(async move {
+                let Some(svc) = app.try_state::<LocalAgentService>() else { return };
+                if let Err(e) = svc.allow_server(server, false).await {
+                    tlog(&format!("taking back a model server's yes for jobs failed: {e}"));
+                }
+                std::thread::spawn(move || rebuild_tray_menu(&app));
+            });
+        }
         // Native only, like the switch: no webview command sets the model.
         _ if id.starts_with(LOCAL_AGENT_MODEL) => {
             let Some(choice) = crate::local_agent::workers::ModelChoice::from_menu_id(&id[LOCAL_AGENT_MODEL.len()..]) else {

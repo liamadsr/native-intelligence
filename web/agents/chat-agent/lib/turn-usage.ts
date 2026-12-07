@@ -61,6 +61,11 @@ const MAX_GENERATION_IDS = 50
 const MAX_BROWSER_COMMAND_IDS = 50
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
+/** A step on the person's computer's model (eve names it `local-model/<id>`). Pure. */
+export function isLocalModelStep(modelId: string): boolean {
+  return modelId.startsWith('local-model/') || modelId.startsWith('gateway/local-model/')
+}
+
 /** One completed step's usage (the last attempt's, keyed by its coordinates). */
 export interface StepUsage {
   inputTokens: number
@@ -117,6 +122,12 @@ export interface TurnUsageAcc {
   compactionInputs?: Record<string, number>
   /** Counter for the unique slot of an event that carries no coordinates. */
   anon: number
+  /**
+   * Steps that ran on the person's computer's model (`local-model/…`), by
+   * step key: never billed here (the local-model route logs each call at no
+   * cost), so their usage is not kept and they don't name the turn's model.
+   */
+  localSteps?: Record<string, true>
 }
 
 /** A compaction to bill, captured at `compaction.requested`. */
@@ -175,6 +186,10 @@ export interface TurnUsageReport {
    * model call, the recalled memory. Absent when the turn's prompt was not measured.
    */
   contextParts?: ContextParts
+  /** Steps of this turn that ran on the person's computer's model (not billed here; absent when none). */
+  localSteps?: number
+  /** The job is set to a computer but this turn (or its rest) ran on our models: from which engine, and why. */
+  fellBack?: { from: 'local' | 'claude_code'; reason: string }
   /**
    * The parent eve session when this turn ran in a quick helper's child
    * session (A4 slice 3: ctx.session.parent.sessionId), so a conversation's
@@ -362,8 +377,13 @@ export function foldTurnUsageEvent(acc: TurnUsageAcc, event: unknown): TurnUsage
   }
 
   if (type === 'step.started') {
-    if (typeof data.modelId === 'string' && data.modelId) next.modelId = gatewaySlugOf(data.modelId)
-    next.lastStepKey = stepKeyOf(data)
+    const key = stepKeyOf(data)
+    if (typeof data.modelId === 'string' && isLocalModelStep(data.modelId)) {
+      if (key) next.localSteps = { ...next.localSteps, [key]: true }
+    } else if (typeof data.modelId === 'string' && data.modelId) next.modelId = gatewaySlugOf(data.modelId)
+    next.lastStepKey = key
+  } else if (type === 'step.completed' && next.localSteps?.[stepKeyOf(data) ?? '']) {
+    // A step on the person's computer: logged by the local-model route, at no cost.
   } else if (type === 'step.completed') {
     const u = rec(data.usage)
     const cost = u?.costUsd
@@ -476,6 +496,7 @@ export function buildTurnUsageReport(
     }
   }
   if (steps.length === 0 && inputTokens === 0 && outputTokens === 0) return null
+  const localSteps = Object.keys(acc.localSteps ?? {}).length
   const exa = Object.values(acc.exa)
   const webSearchCostUsd = exa.length > 0 ? exa.reduce((a, b) => a + b, 0) : null
   const costUsd = sawCost && !uncostedStep && costSum > 0 && webSearchCostUsd === null ? costSum : null
@@ -509,6 +530,7 @@ export function buildTurnUsageReport(
     ...(contextTokens ? { contextTokens } : {}),
     ...(autoCompactions.length > 0 ? { autoCompactions } : {}),
     ...(billing.billed + billing.zero + billing.unreported > 0 ? { gatewayBilling: billing } : {}),
+    ...(localSteps > 0 ? { localSteps } : {}),
   }
 }
 

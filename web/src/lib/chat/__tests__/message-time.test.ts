@@ -73,6 +73,12 @@ describe('messageSourceLabel', () => {
     expect(messageSourceLabel(at('a', null, { kind: 'teammate_report' }))).toBeNull()
     expect(messageSourceLabel({ id: 'a' })).toBeNull()
   })
+
+  it('names who answered when it was the person’s own Claude Code', () => {
+    expect(messageSourceLabel(at('a', null, { kind: 'home_turn', reason: 'digest', answered_by: 'Claude Code on Studio Mac' }))).toBe('Daily digest · Claude Code on Studio Mac')
+    expect(messageSourceLabel(at('a', null, { kind: 'home_turn', reason: 'slack', answered_by: 'Claude Code on Studio Mac' }))).toBe('Claude Code on Studio Mac')
+    expect(messageSourceLabel(at('a', null, { kind: 'teammate_report', answered_by: 'Claude Code on Studio Mac' }))).toBeNull()
+  })
 })
 
 describe('withDayLines', () => {

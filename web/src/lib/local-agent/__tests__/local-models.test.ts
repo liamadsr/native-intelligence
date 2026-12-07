@@ -4,7 +4,7 @@
  * only queues an ask (the computer's native confirm decides).
  */
 import { describe, expect, it, vi } from 'vitest'
-import { chosenServerOnThisComputer, cleanLocalModels, isServerAddress, parseLocalModelChange, requestBackgroundAgent, requestLocalModelChange, takeLocalModelRequests } from '../local-models'
+import { chosenServerOnThisComputer, cleanLocalModels, isServerAddress, jobModelsOf, parseLocalModelChange, parseServerForJobs, requestBackgroundAgent, requestLocalModelChange, takeLocalModelRequests } from '../local-models'
 import { LocalAgentError } from '../store'
 
 vi.mock('../doorbell', () => ({ ringDoorbell: vi.fn(async () => undefined) }))
@@ -36,14 +36,48 @@ describe('cleanLocalModels', () => {
     expect(out).toEqual({
       canRunLocal: true,
       servers: [
-        { id: 'ollama', name: 'Ollama', url: 'http://127.0.0.1:11434', kind: 'ollama', running: true, models: ['qwen3:32b'], addedByYou: false, onThisComputer: true, refused: null },
-        { id: 'http://192.168.1.20:1234', name: 'LM Studio', url: 'http://192.168.1.20:1234', kind: 'lmstudio', running: false, models: [], addedByYou: true, onThisComputer: false, refused: 'No tools' },
+        { id: 'ollama', name: 'Ollama', url: 'http://127.0.0.1:11434', kind: 'ollama', running: true, models: ['qwen3:32b'], addedByYou: false, onThisComputer: true, refused: null, installed: false, diskModels: [], allowed: false, contextWindows: {} },
+        { id: 'http://192.168.1.20:1234', name: 'LM Studio', url: 'http://192.168.1.20:1234', kind: 'lmstudio', running: false, models: [], addedByYou: true, onThisComputer: false, refused: 'No tools', installed: false, diskModels: [], allowed: false, contextWindows: {} },
       ],
       chosen: { server: 'ollama', model: 'qwen3:32b' },
     })
     expect(cleanLocalModels({ servers: [], chosen: { server: null, model: null } })?.chosen).toEqual({ server: null, model: null })
     expect(cleanLocalModels(null)).toBeNull()
     expect(cleanLocalModels([1])).toBeNull()
+  })
+})
+
+describe('local models found for you, one per job', () => {
+  const report = cleanLocalModels({
+    canRunLocal: true,
+    servers: [
+      { id: 'ollama', kind: 'ollama', url: 'http://127.0.0.1:11434', running: false, models: [], installed: true, diskModels: ['qwen3:1.7b', 'qwen3:1.7b', 'bad name'], allowed: true, contextWindows: { 'qwen3:1.7b': 40960, 'tiny:1b': 4096, 'bad name': 1, 'big:1b': 9_000_000 } },
+      { id: 'lmstudio', kind: 'lmstudio', url: 'http://127.0.0.1:1234', running: true, models: ['qwen/qwen3-8b', 'qwen3:1.7b', 'tiny:1b'], allowed: false, contextWindows: { 'tiny:1b': 4096 } },
+      { id: 'http://192.168.1.20:11434', kind: 'ollama', url: 'http://192.168.1.20:11434', running: true, models: ['far:7b'], addedByYou: true, allowed: true },
+      { id: 'http://127.0.0.1:9000', kind: 'ollama', url: 'http://127.0.0.1:9000', running: true, models: ['refused:7b'], addedByYou: true, onThisComputer: true, allowed: true, refused: 'Not signed' },
+    ],
+    chosen: { server: null, model: null },
+  })
+  it('keeps what the app says of installed servers, their models on disk, the yes and the windows (in shape)', () => {
+    const ollama = report!.servers[0]
+    expect(ollama).toMatchObject({ installed: true, diskModels: ['qwen3:1.7b'], allowed: true, contextWindows: { 'qwen3:1.7b': 40960, 'tiny:1b': 4096 } })
+    expect(report!.servers[1]).toMatchObject({ installed: false, diskModels: [], allowed: false })
+  })
+  it('every model on a server on the computer itself, not refused, once per name; a window too small says so', () => {
+    expect(jobModelsOf(report).map((m) => [m.model, m.server, m.allowed, m.running, m.contextWindow])).toEqual([
+      ['qwen3:1.7b', 'ollama', true, false, 40960],
+      ['qwen/qwen3-8b', 'lmstudio', false, true, null],
+      ['tiny:1b', 'lmstudio', false, true, 4096],
+    ])
+    expect(jobModelsOf(report)[2].problem).toMatch(/4,096 tokens; a job needs at least 32,768/)
+    expect(jobModelsOf(null)).toEqual([])
+  })
+  it('a server’s yes for jobs, and its take-back', () => {
+    expect(parseServerForJobs({ server: 'ollama', jobs: true })).toEqual({ server: 'ollama', model: null, serverForJobs: 'allow' })
+    expect(parseServerForJobs({ server: 'http://127.0.0.1:9000/v1', jobs: false })).toEqual({ server: 'off:http://127.0.0.1:9000', model: null, serverForJobs: 'off' })
+    for (const bad of [{}, { server: 'relay', jobs: true }, { server: 'ollama' }, { server: 'ollama', jobs: 'yes' }]) {
+      expect(() => parseServerForJobs(bad), JSON.stringify(bad)).toThrow(LocalAgentError)
+    }
   })
 })
 
@@ -77,7 +111,9 @@ describe('parseLocalModelChange', () => {
     expect(parseLocalModelChange({ server: 'relay' })).toEqual({ server: 'relay', model: null })
     expect(parseLocalModelChange({ server: 'ollama', model: 'qwen3:32b' })).toEqual({ server: 'ollama', model: 'qwen3:32b' })
     expect(parseLocalModelChange({ server: 'http://192.168.1.20:11434/v1/', model: '' })).toEqual({ server: 'http://192.168.1.20:11434', model: null })
-    for (const bad of [{}, { server: 'ollama' }, { server: 'relay', model: 'x' }, { server: 'http://a:b@c' }, { server: 'ollama', model: 'a b' }]) {
+    // Ollama or LM Studio with no model: its yes for jobs (only an app with localModelPerJob is asked it).
+    expect(parseLocalModelChange({ server: 'ollama' })).toEqual({ server: 'ollama', model: null, serverForJobs: 'allow' })
+    for (const bad of [{}, { server: 'relay', model: 'x' }, { server: 'http://a:b@c' }, { server: 'ollama', model: 'a b' }]) {
       expect(() => parseLocalModelChange(bad), JSON.stringify(bad)).toThrow(LocalAgentError)
     }
   })
@@ -130,6 +166,17 @@ describe('requestLocalModelChange / takeLocalModelRequests', () => {
     expect(old.calls).toEqual([])
     const none = fakeSvc(null)
     await expect(requestLocalModelChange(none.svc, USER, DEVICE, { server: 'relay', model: null })).rejects.toMatchObject({ code: 'not_found' })
+  })
+
+  it('a server’s yes for jobs is asked only of an app that knows it (an older one would read it as something else)', async () => {
+    const older = fakeSvc({ id: DEVICE, user_id: USER, capabilities: ['localModels', 'localModelCalls'], removed_at: null })
+    for (const change of [parseServerForJobs({ server: 'ollama', jobs: true }), parseServerForJobs({ server: 'ollama', jobs: false })]) {
+      await expect(requestLocalModelChange(older.svc, USER, DEVICE, change)).rejects.toMatchObject({ code: 'conflict', details: { code: 'APP_TOO_OLD' } })
+    }
+    expect(older.calls).toEqual([])
+    const newer = fakeSvc({ id: DEVICE, user_id: USER, capabilities: ['localModels', 'localModelCalls', 'localModelPerJob'], removed_at: null })
+    const view = await requestLocalModelChange(newer.svc, USER, DEVICE, parseServerForJobs({ server: 'ollama', jobs: false }))
+    expect(view).toMatchObject({ status: 'pending', server: 'off:ollama', model: null })
   })
 
   it('queues the ask (expiring an older open one), and hands it to the computer once', async () => {

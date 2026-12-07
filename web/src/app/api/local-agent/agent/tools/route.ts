@@ -21,7 +21,10 @@
  *
  * A background job (734, models-and-jobs phase 5: one of the person's work
  * runs on their own coding agent) gets its RUN's tools instead, with
- * `get_job_brief` (src/lib/local-agent/background-tools.ts).
+ * `get_job_brief` (src/lib/local-agent/background-tools.ts). One that answers a
+ * turn of the person's main agent (src/lib/chat/own-agent-turn.ts) gets the
+ * main chat's tools for its caller class on a coding agent, with
+ * `get_job_brief` first (background-tools.ts chatTurnToolsAnswer).
  */
 import { NextResponse } from 'next/server'
 import { apiError, conflict } from '@/lib/api-errors'
@@ -30,7 +33,7 @@ import { resolveChatCeiling } from '@/lib/chat/chat-ceiling'
 import { authorizeMacBody, macWorkerCeiling } from '@/lib/local-agent/agent-access'
 import { unattendedToolReview } from '@/lib/local-agent/agent-seams'
 import { actionIdOfJobKey } from '@/lib/local-agent/store'
-import { backgroundToolsAnswer } from '@/lib/local-agent/background-tools'
+import { backgroundToolsAnswer, chatTurnToolsAnswer } from '@/lib/local-agent/background-tools'
 import { NOT_A_WORKER_JOB_CODE, WORKER_TOOLS_VERSION, workerInstructions, workerToolEntries, type WorkerCard } from '@/lib/local-agent/worker-tools'
 
 export const runtime = 'nodejs'
@@ -42,7 +45,8 @@ export async function GET(request: Request) {
   if (body instanceof Response) return body
   if ('background' in body) {
     try {
-      const answered = await backgroundToolsAnswer(svc, body)
+      // A main-agent turn on the person's Claude Code: the main chat's tools for its class (background-tools.ts).
+      const answered = body.subject === 'chat_turn' ? await chatTurnToolsAnswer(svc, body) : await backgroundToolsAnswer(svc, body)
       return NextResponse.json(answered.body, { status: answered.status })
     } catch (err) {
       console.error('[local-agent] background tools failed:', err instanceof Error ? err.message : err)

@@ -34,7 +34,15 @@ const MAX_MODELS = 50
 const MODEL_ID = /^[\x21-\x7e]{1,256}$/
 const FIXED_SERVERS = ['ollama', 'lmstudio'] as const
 
-export { chosenServerOnThisComputer, NETWORK_SERVER_NOT_FOR_JOBS, type LocalModelServerView, type LocalModelsReport } from './local-models-view'
+export {
+  chosenServerOnThisComputer,
+  jobModelsOf,
+  MIN_LOCAL_CONTEXT,
+  NETWORK_SERVER_NOT_FOR_JOBS,
+  type LocalJobModel,
+  type LocalModelServerView,
+  type LocalModelsReport,
+} from './local-models-view'
 import type { LocalModelServerView, LocalModelsReport } from './local-models-view'
 
 const str = (v: unknown, max: number): string | null => (typeof v === 'string' && v.length > 0 && v.length <= max && !/[\u0000-\u001f]/.test(v) ? v : null)
@@ -63,6 +71,19 @@ export function isServerAddress(v: unknown): v is string {
   )
 }
 
+const cleanNames = (v: unknown): string[] =>
+  [...new Set((Array.isArray(v) ? (v as unknown[]) : []).filter((m): m is string => typeof m === 'string' && MODEL_ID.test(m)))].slice(0, MAX_MODELS)
+
+/** A model's window as the computer read it: a whole number of tokens, kept within what a model could have. */
+function cleanWindows(v: unknown): Record<string, number> {
+  const out: Record<string, number> = {}
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return out
+  for (const [model, n] of Object.entries(v as Record<string, unknown>).slice(0, MAX_MODELS)) {
+    if (MODEL_ID.test(model) && typeof n === 'number' && Number.isInteger(n) && n > 0 && n <= 2_000_000) out[model] = n
+  }
+  return out
+}
+
 /** `local_models_list`'s answer, as the relay sends it: cleaned, or null when it isn't one. */
 export function cleanLocalModels(raw: unknown): LocalModelsReport | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
@@ -89,6 +110,10 @@ export function cleanLocalModels(raw: unknown): LocalModelsReport | null {
       addedByYou: o.addedByYou === true,
       onThisComputer: (FIXED_SERVERS as readonly string[]).includes(id) || o.onThisComputer === true,
       refused: str(o.refused, 200),
+      installed: o.installed === true,
+      diskModels: o.installed === true ? cleanNames(o.diskModels) : [],
+      allowed: o.allowed === true,
+      contextWindows: cleanWindows(o.contextWindows),
     })
   }
   let chosen: LocalModelsReport['chosen'] = null
@@ -119,9 +144,11 @@ export async function mirrorBackgroundAgents(svc: Svc, userId: string, deviceId:
 
 /** A request's target, checked for shape. */
 export interface LocalModelChange {
-  /** `relay`, `ollama`, `lmstudio`, or a server address. */
+  /** `relay`, `ollama`, `lmstudio`, or a server address; `off:<id>` to take a server's yes for jobs back. */
   server: string
   model: string | null
+  /** A server's yes for jobs (`allow`) or its take-back (`off`): only an app with `localModelPerJob` knows these. */
+  serverForJobs?: 'allow' | 'off'
 }
 
 /** Parse a change from a page's body; throws a bad_request LocalAgentError. */
@@ -135,11 +162,31 @@ export function parseLocalModelChange(body: unknown): LocalModelChange {
   const model = b.model === undefined || b.model === null || b.model === '' ? null : b.model
   if (model !== null && (typeof model !== 'string' || !MODEL_ID.test(model))) throw new LocalAgentError('bad_request', 'model is not a model name')
   if (server === 'relay' && model) throw new LocalAgentError('bad_request', 'relay takes no model')
-  if ((server === 'ollama' || server === 'lmstudio') && !model) throw new LocalAgentError('bad_request', 'pick one of its models')
   // An address is kept as typed, less a trailing slash or /v1: the computer checks it again.
   const normalized = fixed ? server : server.replace(/\/+$/, '').replace(/\/v1$/, '')
-  return { server: normalized, model: (model as string | null) ?? null }
+  // Ollama or LM Studio with no model: its yes for jobs (an app with `localModelPerJob`).
+  const allow = (server === 'ollama' || server === 'lmstudio') && !model
+  return { server: normalized, model: (model as string | null) ?? null, ...(allow ? { serverForJobs: 'allow' as const } : {}) }
 }
+
+/**
+ * A page's ask about one model server's yes for jobs ("Local models found
+ * for you, one per job"): `{ server, jobs: true | false }`. A yes is the
+ * computer's confirm; a no (`off:<id>` to the app) needs none. Throws a
+ * bad_request LocalAgentError.
+ */
+export function parseServerForJobs(body: unknown): LocalModelChange {
+  const b = (body ?? {}) as Record<string, unknown>
+  const server = typeof b.server === 'string' ? b.server.trim() : ''
+  const fixed = (FIXED_SERVERS as readonly string[]).includes(server)
+  if (!fixed && !isServerAddress(server)) throw new LocalAgentError('bad_request', 'server must be ollama, lmstudio or an added server’s address')
+  if (typeof b.jobs !== 'boolean') throw new LocalAgentError('bad_request', 'jobs must be true or false')
+  const normalized = fixed ? server : server.replace(/\/+$/, '').replace(/\/v1$/, '')
+  return b.jobs ? { server: normalized, model: null, serverForJobs: 'allow' } : { server: `${JOBS_OFF}${normalized}`, model: null, serverForJobs: 'off' }
+}
+
+/** What the app takes as `server` for taking a server's yes for jobs back. */
+export const JOBS_OFF = 'off:'
 
 /** What an ask is (734): a local model change, or allowing a coding agent for background jobs. */
 export type LocalModelRequestKind = 'local_model' | 'background_agent'
@@ -208,6 +255,12 @@ export async function requestLocalModelChange(svc: Svc, userId: string, deviceId
   if (!d || d.removed_at) throw new LocalAgentError('not_found', 'That computer isn’t one of yours.')
   if (!(d.capabilities ?? []).includes('localModels')) {
     throw new LocalAgentError('conflict', 'The Native Intelligence app on that computer can’t change its model from here yet. Update the app.', {
+      code: 'APP_TOO_OLD',
+    })
+  }
+  // An older app reads a server with no model as "pick one of its models", and `off:` as no server at all.
+  if (change.serverForJobs && !(d.capabilities ?? []).includes('localModelPerJob')) {
+    throw new LocalAgentError('conflict', 'The Native Intelligence app on that computer can’t give a model server to jobs yet. Update the app.', {
       code: 'APP_TOO_OLD',
     })
   }

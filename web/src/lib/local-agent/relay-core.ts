@@ -431,7 +431,7 @@ export function nextUploadChunk(
  */
 export function heartbeatBody(
   device: LocalAgentDevice,
-  status: Pick<LocalAgentStatus, 'grants' | 'jobs' | 'baseBranch' | 'workers' | 'localModels' | 'localModelCalls' | 'backgroundJobs' | 'backgroundAgents'>,
+  status: Pick<LocalAgentStatus, 'grants' | 'jobs' | 'baseBranch' | 'workers' | 'localModels' | 'localModelCalls' | 'localModelPerJob' | 'backgroundJobs' | 'backgroundAgents'>,
   ignored: ReadonlySet<string> = new Set(),
   rejoin = false,
   /** `local_models_list`'s answer (phase 2), when the desktop has it: copied onto the computer for Settings. */
@@ -441,6 +441,7 @@ export function heartbeatBody(
     ...(status.baseBranch === true ? ['baseBranch'] : []),
     ...(status.localModels === true ? ['localModels'] : []),
     ...(status.localModels === true && status.localModelCalls === true ? ['localModelCalls'] : []),
+    ...(status.localModels === true && status.localModelCalls === true && status.localModelPerJob === true ? ['localModelPerJob'] : []),
     ...(status.backgroundJobs === true ? ['backgroundJobs'] : []),
   ]
   return {

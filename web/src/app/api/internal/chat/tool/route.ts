@@ -166,6 +166,8 @@ import { createToolApproval, type ApprovalContext } from '@/lib/safety/approvals
 import { TEXT_TURN_HOLD } from '@/lib/chat/text-turn'
 import { WEBSITE_PREPARE_TOOLS } from '@/lib/website/types'
 import { CALL_TURN_HOLD } from '@/lib/chat/call-turn'
+import { withheldOnLocalChat } from '@/lib/local-agent/off-server-tools'
+import { chatTurnOnLocalModel, localTurnNativeRefusal, mayNeedLocalHold, withLocalTurnHolds, withheldOnLocalTurnBody } from './local-turn'
 import { guestToolCall } from '@/lib/guests/guest-tools'
 import { answerGuestAsk } from '@/lib/guests/guest-asks'
 import { callKeyOf } from '@/lib/guests/reach-owner'
@@ -237,6 +239,12 @@ const RELAY_TOOLS: ReadonlySet<string> = new Set([
 interface ToolCallBody {
   toolName?: string
   input?: unknown
+  /**
+   * The chat-agent's own word that this step runs on the person's computer's
+   * model (its durable turn state). It can only add holds: the route reads
+   * the setting itself (./local-turn.ts chatTurnOnLocalModel).
+   */
+  localTurn?: unknown
   callId?: unknown
   /** eve's durable turn id (ctx.session.turn.id); start_helper and the relay scope callId by it. */
   turnId?: unknown
@@ -346,6 +354,14 @@ export async function POST(request: Request) {
   const toolName = body.toolName
   if (!toolName || typeof toolName !== 'string') {
     return NextResponse.json({ error: 'missing toolName' }, { status: 400 })
+  }
+
+  // A turn on the model on the person's computer (./local-turn.ts): learnt
+  // server-side, only for a call it could change (one read of the setting).
+  // Its withheld tools are refused; its risky calls held (chatDispatchContext).
+  if (mayNeedLocalHold(toolName, body.input) && (await chatTurnOnLocalModel(supabase, claims, { agentSaysLocal: body.localTurn === true, turn: body }))) {
+    if (withheldOnLocalChat(toolName)) return NextResponse.json(withheldOnLocalTurnBody(toolName), { status: 403 })
+    LOCAL_TURN_CLAIMS.add(claims)
   }
 
   // The relay is the main chat's alone (see RELAY_TOOLS): never on a bot's
@@ -558,6 +574,10 @@ export async function POST(request: Request) {
       // is fenced structurally instead (startChatHelper: the generic
       // read-and-draft helper only; a home turn's on its own budget). The
       // app and a Slack DM go through the reviewer.
+      // On the model on the person's computer no helper starts (a helper has
+      // the web: a model we do not run could carry what it read out through
+      // it). The same per-request mark every hold reads (LOCAL_TURN_CLAIMS).
+      if (onLocalTurn(claims)) return NextResponse.json(localTurnNativeRefusal(toolName), { status: 403 })
       const gated = claims.server === 'home_turn' || isTextTurn(claims)
         ? { held: false as const, value: await startChatHelper(supabase, claims, launch, input.data) }
         : await chatGate(supabase, claims, toolName, input.data, body, () => startChatHelper(supabase, claims, launch, input.data))
@@ -635,6 +655,12 @@ export async function POST(request: Request) {
     if (!input.success) {
       return NextResponse.json({ error: 'input failed tool schema validation', code: 'INPUT_INVALID', details: toolInputIssues(input.error) }, { status: 400 })
     }
+    // A model we do not run never answers a guest (a send to a third party):
+    // a guest's ask never runs on the person's computer (local-route.ts
+    // localConversationJob), and any other local turn is refused here, before
+    // the home turn's ungated path. Refused, not carded: an answer can't be
+    // replayed from a card (approvals.ts executeStoredCall).
+    if (onLocalTurn(claims)) return NextResponse.json(localTurnNativeRefusal(toolName), { status: 403 })
     const run = () => answerGuestAsk(supabase, { userId: claims.userId, workspaceId: claims.workspaceId }, input.data)
     try {
       const gated = claims.server === 'home_turn' ? { held: false as const, value: await run() } : await chatGate(supabase, claims, toolName, input.data, body, run)
@@ -764,6 +790,10 @@ export async function POST(request: Request) {
     }
   }
   if (toolName === 'message_local_agent' || toolName === 'stop_local_agent') {
+    // On the model on the person's computer neither runs: a message would
+    // answer a coding agent's open question with a model we do not run, and
+    // a server turn's path below is ungated.
+    if (onLocalTurn(claims)) return NextResponse.json(localTurnNativeRefusal(toolName), { status: 403 })
     let input: unknown
     let run: () => Promise<Record<string, unknown>>
     if (toolName === 'message_local_agent') {
@@ -894,7 +924,30 @@ function chatApprovalContext(claims: ChatRunTokenClaims): ApprovalContext {
  * tenancy and conversation from the verified token, its caller class, what
  * an approval records, and the token's user as the per-turn guards' scope.
  */
+/**
+ * This request's claims when its turn runs on the person's computer's model
+ * (set once per request in POST, read by chatDispatchContext): a WeakSet, so
+ * it lives exactly as long as the request's claims object.
+ */
+const LOCAL_TURN_CLAIMS = new WeakSet<ChatRunTokenClaims>()
+
+/**
+ * Whether this request's turn runs on the person's computer's model (the mark
+ * POST sets once, before any tool runs). Every chat-native tool it guards is
+ * one mayNeedLocalHold asks about (CHAT_NATIVE_REVIEWED, answer_guest's
+ * external-write class), so the mark is always decided for them.
+ */
+function onLocalTurn(claims: ChatRunTokenClaims): boolean {
+  return LOCAL_TURN_CLAIMS.has(claims)
+}
+
 function chatDispatchContext(supabase: ReturnType<typeof getServiceClient>, claims: ChatRunTokenClaims, toolName?: string): ToolDispatchContext {
+  const ctx = baseChatDispatchContext(supabase, claims, toolName)
+  // On the computer's model every risky call is the person's card (./local-turn.ts).
+  return LOCAL_TURN_CLAIMS.has(claims) ? withLocalTurnHolds(ctx, claims) : ctx
+}
+
+function baseChatDispatchContext(supabase: ReturnType<typeof getServiceClient>, claims: ChatRunTokenClaims, toolName?: string): ToolDispatchContext {
   return {
     supabase,
     userId: claims.userId,

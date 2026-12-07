@@ -166,6 +166,7 @@ mod fence;
 pub(crate) mod model_calls;
 mod folder;
 mod git;
+pub(crate) mod installed;
 mod pr_text;
 mod prompts;
 mod protocol;
@@ -764,6 +765,14 @@ pub struct StatusReport {
     /// macOS only; the relay sends the `localModelCalls` capability with it, so the
     /// Jobs tab offers this computer only when its app has it.
     pub local_model_calls: bool,
+    /// "Local models found for you, one per job": a model call may name its
+    /// own model (any model a server allowed for jobs lists on this
+    /// computer), `local_models_request_change` takes a server's yes for
+    /// jobs (no model) and `off:<id>`, and `local_models_list` reports
+    /// installed servers, their models on disk and windows. The relay sends
+    /// the `localModelPerJob` capability with it; without it the server never
+    /// names a model and this app answers with the model picked here, as before.
+    pub local_model_per_job: bool,
     /// L4: the coding agents a start may name in `worker` right now, as
     /// Rust last looked ([`workers::WorkerOffer`]: `id`, `label`): in the
     /// bundle's registry, allowed on this Mac, the CLI on the login shell's
@@ -1195,6 +1204,8 @@ pub struct LocalAgentService {
     shut_down: AtomicBool,
     /// The Mac's name, asked once per app run.
     name: OnceCell<String>,
+    /// `local_models_list`'s last look at the model servers ([`workers::LOOK_AGAIN_AFTER`]).
+    servers_looked: std::sync::Mutex<Option<workers::ServersLooked>>,
 }
 
 /// Clears [`LocalAgentService::picking`] when the picker call ends.
@@ -1328,6 +1339,7 @@ impl LocalAgentService {
                 picking: AtomicBool::new(false),
                 shut_down: AtomicBool::new(false),
                 name: OnceCell::new(),
+                servers_looked: std::sync::Mutex::new(None),
             },
             actor,
         )
@@ -1372,6 +1384,7 @@ impl LocalAgentService {
             // keeps the page from offering any of it on such a computer.
             local_models: LOCAL_AGENT_RUNS_HERE,
             local_model_calls: LOCAL_AGENT_RUNS_HERE,
+            local_model_per_job: LOCAL_AGENT_RUNS_HERE,
             workers,
             background_jobs: LOCAL_AGENT_RUNS_HERE,
             background_agents,

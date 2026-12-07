@@ -88,9 +88,13 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { getServiceClient } from '@/lib/admin'
 import { agentModelName, isPremiumAgentModel, parseAgentModel } from '@/lib/ai/agent-model'
-import { readSavedAgentModel } from '@/lib/ai/agent-model-store'
 import { chatTurnJobOf, isJobKey, type JobEngine, type JobKey } from '@/lib/ai/jobs/catalog'
-import { accountPickSetting, resolveJobFromSetting } from '@/lib/ai/jobs/resolve'
+import { resolveJobFromSetting, type ResolvedJob } from '@/lib/ai/jobs/resolve'
+import { mainMessagesSetting, readConversationJobSetting } from '@/lib/ai/jobs/conversation-setting'
+import { readSavedAgentModel } from '@/lib/ai/agent-model-store'
+import { THIRD_PARTY_AGENT_SURFACE, THIRD_PARTY_HOME_TURN_REASONS, localConversationJob, localDecisionWords, routeConversationLocal, type LocalDecision } from '@/lib/ai/jobs/local-route'
+import { withheldOnLocalChat } from '@/lib/local-agent/off-server-tools'
+import { LOCAL_MODEL_WINDOW_TOKENS } from '@/lib/local-agent/local-model-wire'
 import { planContextFromUsage, readJobSettings, type JobSetting } from '@/lib/ai/jobs/store'
 import {
   gatewayModelSlug,
@@ -458,6 +462,22 @@ export interface ChatSpec {
   /** The engine the turn runs on: 'ours', or 'chatgpt_plan' on the person's own plan. For the usage ledger. */
   jobEngine?: JobEngine
   /**
+   * The turn runs on the model on the person's computer (jobEngine 'local').
+   * Not `localModel`: the Mac body's spec already uses that name for its own
+   * model on the Mac (agent-access.ts macSpec).
+   * the window each call is bounded to (the local-model route's view of the
+   * conversation). The chat-agent asks the app before each step whether the
+   * computer is still there; when it isn't, that step and the rest run on
+   * `model`, the job's default on our models.
+   */
+  computerModel?: { window: number }
+  /**
+   * The job is set to a computer but this turn runs on our models: from
+   * which engine, and why in a plain sentence. Carried to the turn's usage
+   * row (fell_back_from).
+   */
+  fellBack?: ChatFellBack
+  /**
    * 'skip': this turn's FIRST model call goes out with no prompt-cache write
    * (firstStepCacheRule says when). The chat-agent's model resolver drops the
    * Gateway's `caching: 'auto'` from that one call (agents/chat-agent/lib/
@@ -807,15 +827,14 @@ export async function rebuildChatSpec(
   // device ask, a phone call's turn and the Mac body read no setting: they
   // run as before (Auto, or their fixed model).
   const turnJob = chatTurnJob(claims, { callerModel: opts.callerModel === true })
-  const jobSettingLoad = loadChatTurnSetting(supabase, claims.userId, turnJob)
   // A scheduled turn in the home thread also reads the person's own pick, only
   // to know whether their next message runs the same model as this turn (and
   // so could read the prompt cache this turn writes: firstStepCacheRule). It
-  // never changes this turn's model. A failed read is "unknown": caching stays.
-  const messagesSettingLoad: Promise<JobSetting | null> | null =
-    turnJob.jobKey === 'main_scheduled' && turnJob.settable && !checkIn
-      ? loadChatTurnSetting(supabase, claims.userId, { jobKey: 'main_messages', settable: true })
-      : null
+  // never changes this turn's model. Both jobs' rows come in ONE read
+  // (loadScheduledTurnSettings), so a scheduled turn costs no extra query.
+  const scheduledLoad = turnJob.jobKey === 'main_scheduled' && turnJob.settable && !checkIn ? loadScheduledTurnSettings(supabase, claims.userId) : null
+  const jobSettingLoad = scheduledLoad ? scheduledLoad.then((s) => s.scheduled) : loadChatTurnSetting(supabase, claims.userId, turnJob)
+  const messagesSettingLoad: Promise<JobSetting | null> | null = scheduledLoad ? scheduledLoad.then((s) => s.messages) : null
   messagesSettingLoad?.catch(() => {})
   // Enforce mode only (JEV_TIER_MODE): Jev runs beside the loads, under its
   // own deadline, so it adds at most a short grace after them. Never for a
@@ -921,8 +940,27 @@ export async function rebuildChatSpec(
   // otherwise. A setting equal to Auto's model is Auto.
   // A turn of no job (a teammate's chat) runs the main agent's Auto, with no setting.
   const resolvedJob = resolveJobFromSetting(turnJob.jobKey ?? 'main_messages', await jobSettingLoad, planContextFromUsage(usageRow))
-  const chosen = chatgptPlan || resolvedJob.source !== 'setting' ? null : parseAgentModel(resolvedJob.model)
-  const jobEngine: JobEngine = chatgptPlan ? 'chatgpt_plan' : 'ours'
+  // A job set to a computer (a local model, or the person's own coding
+  // agent): this spec's model is the job's default on our models, what a
+  // fallback runs, so no pick of ours applies (chosen stays null).
+  const chosen = chatgptPlan || resolvedJob.source !== 'setting' || resolvedJob.engine !== 'ours' ? null : parseAgentModel(resolvedJob.model)
+  // Where the turn runs when its job is set to a computer
+  // (docs/plans/models-and-jobs.md, "Built: conversations on a local model").
+  // A Claude Code setting that reaches this rebuild is already a fallback:
+  // the hand-over to the person's own agent happens before the chat runs, so
+  // here it runs on our models and says so. A local-model setting runs on the
+  // computer when it is ready (localConversationTurn), else by the job's rule.
+  const local = chatgptPlan
+    ? { decision: null, fellBack: null }
+    : await localConversationTurn(supabase, {
+        claims,
+        resolved: resolvedJob,
+        turnJobKey: turnJob.jobKey,
+        liveTurn,
+        attachments: (turn.route?.attachmentKinds?.length ?? 0) + (turn.systemContext?.chatFiles?.length ?? 0) > 0,
+      })
+  const localTurn = local.decision
+  const jobEngine: JobEngine = chatgptPlan ? 'chatgpt_plan' : localTurn ? 'local' : 'ours'
   const threadOpts = { device: isDevice, chosen }
   const modelId = chatThreadModel(route.tier, threadOpts)
   const model = chatgptPlan ? `openai/${chatgptPlan.model}` : gatewayModelSlug(modelId)
@@ -939,13 +977,20 @@ export async function rebuildChatSpec(
       messagesModel = null
     }
   }
-  const firstStepCache = firstStepCacheRule({
+  // A turn on the computer's model makes no Gateway call to cache.
+  const firstStepCache = localTurn ? null : firstStepCacheRule({
     jobKey: turnJob.jobKey,
     checkIn,
     planTurn: chatgptPlan !== null,
     turnModel: model,
     messagesModel,
   })
+  // What the chat-agent reads to run the turn on the computer (its
+  // window: the route bounds each call to it), and the fallback's record.
+  const localSpecFields = {
+    ...(localTurn ? { computerModel: { window: LOCAL_MODEL_WINDOW_TOKENS } } : {}),
+    ...(local.fellBack ? { fellBack: local.fellBack } : {}),
+  }
   const modelPolicy: ChatModelPolicy = chatgptPlan
     ? { contextWindowTokens: PLAN_CONTEXT_WINDOW_TOKENS, reasoning: chatgptPlan.reasoning }
     : chatThreadPolicy(route.tier, threadOpts)
@@ -1068,13 +1113,19 @@ export async function rebuildChatSpec(
   ]
   // The split variant keeps the per-turn layers out of the system prompt;
   // otherwise they rejoin it in the layered order of before.
+  // A turn on the computer's model reads a bounded prompt (localPromptSections):
+  // its window is 32K, shared with the tools and the conversation.
+  const promptStable = localTurn ? localPromptSections(stable, LOCAL_STABLE_CAPS, LOCAL_STABLE_TOTAL_CHARS) : stable
+  const promptTurnContext = localTurn ? localPromptSections(turnContext, {}, LOCAL_TURN_CONTEXT_TOTAL_CHARS, LOCAL_TURN_SECTION_CHARS) : turnContext
   const systemPrompt = opts.splitTurnContext
-    ? joinStablePrompt(stable)
-    : joinChatSystemPrompt([...stable, ...turnContext])
+    ? joinStablePrompt(promptStable)
+    : joinChatSystemPrompt([...promptStable, ...promptTurnContext])
   const surfacePrompt = isDevice ? `${DEVICE_ASK_NOTE}\n\n${systemPrompt}` : systemPrompt
   const identityNote = chatgptPlan
     ? modelIdentityNote(chatgptPlan.model, { label: planModelLabel(chatgptPlan.model), slug: model, via: "on the person's own ChatGPT plan" })
-    : modelIdentityNote(modelId)
+    : localTurn
+      ? localIdentityNote(localTurn)
+      : modelIdentityNote(modelId)
   // The helper roster, right after the identity line, on every turn of the
   // person's own main chat: never a device ask (its own one-shot session), a
   // teammate's chat, or a turn on the person's ChatGPT plan (its helpers run
@@ -1085,7 +1136,7 @@ export async function rebuildChatSpec(
   // Not a check-in's either: its one helper's model is fixed in code (light).
   // It names the model the agent runs on: the person's pick, or Auto's.
   const rosterMain: RosterMainModel | null = chosen ? { name: agentModelName(chosen), premium: isPremiumAgentModel(chosen) } : null
-  const helperRoster = !chatgptPlan && !isDevice && !claims.teammateId && !checkIn ? `${renderHelperModelRoster(STRONG_DAILY_CAP, rosterMain)}\n\n` : ''
+  const helperRoster = !chatgptPlan && !localTurn && !isDevice && !claims.teammateId && !checkIn ? `${renderHelperModelRoster(STRONG_DAILY_CAP, rosterMain)}\n\n` : ''
   const systemPromptWithIdentity = `${identityNote}\n\n${helperRoster}${surfacePrompt}`
 
   // Advertised proxy surface. inherit-all (null) enumerates the whole registry
@@ -1104,6 +1155,9 @@ export async function rebuildChatSpec(
   const ceilingTools: ChatSpec['ceilingTools'] = []
   for (const name of advertisedNames) {
     if (seen.has(name)) continue
+    // Never offered on the computer's model: a tool that sends something
+    // outside the workspace with no one holding it (off-server-tools.ts).
+    if (localTurn && withheldOnLocalChat(name)) continue
     seen.add(name)
     const inputSchema = opts.includeSchemas ? schemaForTool(name, externalMcp) : null
     // A connected server's tool is never a registry tool, so it has no guide.
@@ -1195,7 +1249,10 @@ export async function rebuildChatSpec(
     // ceiling still decides.
     ...(guestNoteSections.length ? [READ_GUEST_CONVERSATION_TOOL] : []),
   ]
-  const coreToolNames = computeCoreToolNames(ceiling, ceilingTools, externalMcpToolNames, extraCoreToolNames)
+  const fullCoreToolNames = computeCoreToolNames(ceiling, ceilingTools, externalMcpToolNames, extraCoreToolNames)
+  // The computer's model gets the short core (LOCAL_CHAT_CORE_TOOLS): every
+  // other tool stays reachable through search_tools.
+  const coreToolNames = localTurn ? fullCoreToolNames.filter((name) => LOCAL_CHAT_CORE_TOOLS.has(name)) : fullCoreToolNames
 
   // Per-user Gateway attribution (Phase A). The feature matches the surface's
   // logUsage: 'ai_chat' (persist-eve-turn.ts) or 'device_ask' (/api/device/ask).
@@ -1221,7 +1278,7 @@ export async function rebuildChatSpec(
   const skills = skillLoad ? skillLoad.skills.map(({ isSystem: _isSystem, ...skill }) => skill) : null
   // Only the split variant carries the per-turn sections on their own.
   const turnContextField = opts.splitTurnContext
-    ? { turnContext, ...(heldKeys.length > 0 ? { turnContextHeld: heldKeys } : {}) }
+    ? { turnContext: promptTurnContext, ...(heldKeys.length > 0 ? { turnContextHeld: heldKeys } : {}) }
     : {}
   // The cards, for the read_card proxy to forward (never prompt text).
   const cardsField = { ...(cards.length ? { cards } : {}), ...(timeZone ? { timeZone } : {}) }
@@ -1235,7 +1292,9 @@ export async function rebuildChatSpec(
     // return path so the note has maximum salience for weaker models regardless
     // of variant (see systemPromptWithIdentity above).
     return {
-      systemPrompt: `${systemPromptWithIdentity}${buildSkillsPromptSection(skills)}${await canonLoad}${focus.section ? `\n\n${focus.section}` : ''}`,
+      systemPrompt: localTurn
+        ? `${systemPromptWithIdentity}${capText(buildSkillsPromptSection(skills), LOCAL_SKILLS_CHARS)}${capText(await canonLoad, LOCAL_CANON_CHARS)}${focus.section ? `\n\n${capText(focus.section, LOCAL_FOCUS_CHARS)}` : ''}`
+        : `${systemPromptWithIdentity}${buildSkillsPromptSection(skills)}${await canonLoad}${focus.section ? `\n\n${focus.section}` : ''}`,
       model,
       ceiling,
       ceilingTools,
@@ -1247,6 +1306,7 @@ export async function rebuildChatSpec(
       modelRoute,
       ...(turnJob.jobKey ? { jobKey: turnJob.jobKey } : {}),
       jobEngine,
+      ...localSpecFields,
       ...(firstStepCache ? { firstStepCache } : {}),
       ...helperModelsField,
       ...chatgptPlanField,
@@ -1256,7 +1316,7 @@ export async function rebuildChatSpec(
   }
 
   return {
-    systemPrompt: `${systemPromptWithIdentity}${await canonLoad}`,
+    systemPrompt: `${systemPromptWithIdentity}${localTurn ? capText(await canonLoad, LOCAL_CANON_CHARS) : await canonLoad}`,
     model,
     ceiling,
     ceilingTools,
@@ -1266,6 +1326,7 @@ export async function rebuildChatSpec(
     modelRoute,
     ...(turnJob.jobKey ? { jobKey: turnJob.jobKey } : {}),
     jobEngine,
+    ...localSpecFields,
     ...(firstStepCache ? { firstStepCache } : {}),
     ...helperModelsField,
     ...chatgptPlanField,
@@ -1350,10 +1411,11 @@ export function chatTurnJob(
 
 /**
  * The person's setting for a chat turn's job, or null (Auto). The main
- * agent's pick ('main_messages') from the account, its one store
- * (agent-model-store.ts), as every turn did before; any other job's row in
- * one query. Never throws: a
- * failed read is Auto, as a spec that can't be built would be.
+ * agent's two jobs read it through the one reader the settings page uses
+ * (readConversationJobSetting: the job's row, and for 'main_messages' the
+ * account's pick), so a turn runs what the page shows; any other job's row in
+ * one query. Never throws: a failed read is Auto, as a spec that can't be
+ * built would be.
  */
 async function loadChatTurnSetting(
   supabase: SupabaseClient,
@@ -1361,12 +1423,9 @@ async function loadChatTurnSetting(
   turnJob: { jobKey: JobKey | null; settable: boolean },
 ): Promise<JobSetting | null> {
   if (!turnJob.settable || !turnJob.jobKey) return null
-  if (turnJob.jobKey === 'main_messages') {
-    const pick = await readSavedAgentModel(supabase, userId)
-    return pick ? accountPickSetting(pick) : null
-  }
+  const jobKey = turnJob.jobKey
+  if (jobKey === 'main_messages' || jobKey === 'main_scheduled') return readConversationJobSetting(supabase, userId, jobKey)
   try {
-    const jobKey = turnJob.jobKey
     const rows = await readJobSettings(supabase, userId, [jobKey])
     return rows.find((r) => r.jobKey === jobKey) ?? null
   } catch (err) {
@@ -1375,6 +1434,178 @@ async function loadChatTurnSetting(
   }
 }
 
+/** A turn whose job is set to a computer but that runs on our models (ChatSpec.fellBack). */
+export type ChatFellBack = { from: 'local' | 'claude_code'; reason: string }
+
+/**
+ * Why a turn whose job is set to the computer's model runs on ours anyway,
+ * or null when it may run there. Only the person's own home thread runs
+ * there (localConversationJob); a chat during a live meeting stays with the
+ * meeting's models; and a message with a file or picture runs on ours,
+ * because the computer's model is sent text only (local-model-wire.ts) and
+ * would answer without having seen it. Pure.
+ */
+export function localTurnUnsupported(args: {
+  claims: ChatRunTokenClaims
+  turnJobKey: JobKey | null
+  liveTurn: boolean
+  attachments: boolean
+}): string | null {
+  const job = localConversationJob(args.claims)
+  if (!job || job !== args.turnJobKey) return 'this conversation always runs on our models'
+  if (args.liveTurn) return 'a chat during a live meeting runs on our models'
+  if (args.attachments) return 'this message has a file or picture, which the model on your computer can’t read, so it ran on our models'
+  return null
+}
+
+/**
+ * Whether the person's own Claude Code could have answered this turn
+ * (own-agent-turn.ts ownAgentTurnJob, from the token's side): the person's
+ * own messages from the app or a channel (never a call), and the home turns
+ * it takes. Never a turn that carries a yes on a card (`approval`), another
+ * person's words (THIRD_PARTY_HOME_TURN_REASONS), a guest's, a teammate's, a
+ * relay, a device ask or the idle compaction: those always run here, so they
+ * are not recorded as falling back from it. Pure.
+ */
+export function ownAgentMayTakeTurn(claims: ChatRunTokenClaims): boolean {
+  if (claims.teammateId || claims.guestId || claims.relay) return false
+  if (claims.surface === 'device_ask' || claims.surface === 'call' || claims.surface === THIRD_PARTY_AGENT_SURFACE) return false
+  if (claims.server === 'idle_compaction') return false
+  if (claims.server === 'home_turn') {
+    const reason = claims.homeTurnReason
+    return !!reason && reason !== 'approval' && !THIRD_PARTY_HOME_TURN_REASONS.has(reason)
+  }
+  return true
+}
+
+/**
+ * Where a turn whose job is set to a computer runs (see the call in
+ * rebuildChatSpec). Never throws: a failed read of the computer is the
+ * computer not being there.
+ */
+async function localConversationTurn(
+  supabase: SupabaseClient,
+  args: { claims: ChatRunTokenClaims; resolved: ResolvedJob; turnJobKey: JobKey | null; liveTurn: boolean; attachments: boolean },
+): Promise<{ decision: Extract<LocalDecision, { kind: 'local' }> | null; fellBack: ChatFellBack | null }> {
+  const { resolved } = args
+  if (resolved.engine === 'claude_code') {
+    // Only a turn the person's own agent could have taken fell back: one it
+    // never takes by design (ownAgentMayTakeTurn) just runs here.
+    if (!ownAgentMayTakeTurn(args.claims)) return { decision: null, fellBack: null }
+    return { decision: null, fellBack: { from: 'claude_code', reason: 'this turn reached the chat instead of your own agent, so it ran on our models' } }
+  }
+  if (resolved.engine !== 'local') return { decision: null, fellBack: null }
+  const unsupported = localTurnUnsupported(args)
+  if (unsupported) return { decision: null, fellBack: { from: 'local', reason: unsupported } }
+  const decision = await routeConversationLocal(supabase, { userId: args.claims.userId, resolved }).catch(() => null)
+  if (!decision) return { decision: null, fellBack: { from: 'local', reason: 'your computer couldn’t be checked, so it ran on our models' } }
+  if (decision.kind === 'local') return { decision, fellBack: null }
+  // A scheduled turn the rule skips should not have started (its writer
+  // checks first); one that did is answered rather than dropped half-way.
+  if (decision.kind === 'skip') {
+    return { decision: null, fellBack: { from: 'local', reason: `${decision.reason.replace(/, so this run was skipped$/, '')}, and this turn had already started, so it ran on our models` } }
+  }
+  return { decision: null, fellBack: { from: 'local', reason: decision.kind === 'ours' ? decision.reason : localDecisionWords(decision) } }
+}
+
+/**
+ * The prompt a turn on the computer's model reads. Its window is 32K
+ * (LOCAL_MODEL_WINDOW_TOKENS), shared with the tools and the conversation, so
+ * each section is capped and the whole bounded: what is cut ends with a
+ * note, and the agent can still read the rest (load_skill, read_canon, its
+ * tools). The web and connected-server sections go: those tools are
+ * withheld there. chars/4 ≈ tokens; chat-local-budget.test.ts measures it.
+ */
+export const LOCAL_STABLE_CAPS: Readonly<Record<string, number>> = {
+  'web-access': 0,
+  mcp: 0,
+  agent: 3000,
+  skill: 3000,
+  words: 1200,
+  'workspace-brief': 4000,
+  profile: 1500,
+  memory: 3000,
+}
+export const LOCAL_STABLE_TOTAL_CHARS = 16_000
+export const LOCAL_TURN_CONTEXT_TOTAL_CHARS = 8_000
+export const LOCAL_TURN_SECTION_CHARS = 2_500
+export const LOCAL_SKILLS_CHARS = 2_000
+export const LOCAL_CANON_CHARS = 1_200
+export const LOCAL_FOCUS_CHARS = 2_000
+
+const CUT_NOTE = '\n[… cut to fit the model on the person’s computer]'
+
+/** `text` within `max` characters, with the cut note when cut. Pure. */
+export function capText(text: string, max: number): string {
+  if (text.length <= max) return text
+  if (max <= CUT_NOTE.length) return ''
+  return `${text.slice(0, max - CUT_NOTE.length)}${CUT_NOTE}`
+}
+
+/** Sections capped one by one (a cap of 0 drops it), then in order until `total`. Pure. */
+export function localPromptSections(
+  sections: readonly ChatPromptSection[],
+  caps: Readonly<Record<string, number>>,
+  total: number,
+  eachMax = Number.POSITIVE_INFINITY,
+): ChatPromptSection[] {
+  const out: ChatPromptSection[] = []
+  let left = total
+  for (const section of sections) {
+    const cap = Math.min(caps[section.key] ?? Number.POSITIVE_INFINITY, eachMax, Math.max(0, left))
+    if (cap <= 0) continue
+    const markdown = capText(section.markdown, cap)
+    if (!markdown) continue
+    out.push({ ...section, markdown })
+    left -= markdown.length
+  }
+  return out
+}
+
+/** The first line of a turn on the computer's model: what runs it, and what it can't do there. */
+export function localIdentityNote(d: Extract<LocalDecision, { kind: 'local' }>): string {
+  return `You are running on ${d.modelLabel}, a model on ${d.computer}, the person's own computer. Here you can't reach the web, start quick helpers, or send anything outside Native Intelligence without the person's approval: a call that would is held as a card for them. When you need a tool that isn't listed, find it with search_tools.`
+}
+
+/**
+ * The tools a turn on the computer's model starts with: the main chat's core
+ * reads and writes, memory, and the held-call result, minus what is withheld
+ * there. `show` (its card schemas are the largest core tool) and the rest
+ * are one search_tools away.
+ */
+export const LOCAL_CHAT_CORE_TOOLS: ReadonlySet<string> = new Set(
+  [...CORE_TOOL_NAMES, ...MAIN_CHAT_MEMORY_TOOL_NAMES, ...APPROVAL_RESULT_TOOL_NAMES, ...CHECK_IN_WRITE_TOOLS].filter(
+    (name) => name !== 'show' && !withheldOnLocalChat(name),
+  ),
+)
+
+/**
+ * A scheduled home turn's two settings in one read: its own job's row, and
+ * the person's messages' effective setting (their row, else the account's
+ * pick: conversation-setting.ts mainMessagesSetting). A failed read is no
+ * row: Auto, and "unknown" for the cache rule.
+ */
+async function loadScheduledTurnSettings(
+  supabase: SupabaseClient,
+  userId: string,
+): Promise<{ scheduled: JobSetting | null; messages: JobSetting | null }> {
+  const [rows, pick] = await Promise.all([
+    Promise.resolve()
+      .then(() => readJobSettings(supabase, userId, ['main_scheduled', 'main_messages']))
+      .catch((err) => {
+        console.warn('[chat-spec] job setting read failed, running Auto:', err instanceof Error ? err.message : String(err))
+        return [] as JobSetting[]
+      }),
+    Promise.resolve()
+      .then(() => readSavedAgentModel(supabase, userId))
+      .catch(() => null),
+  ])
+  const messagesRow = rows.find((r) => r.jobKey === 'main_messages') ?? null
+  return {
+    scheduled: rows.find((r) => r.jobKey === 'main_scheduled') ?? null,
+    messages: mainMessagesSetting(messagesRow, pick)?.setting ?? null,
+  }
+}
 
 /** The turn-context key of a channel turn's line (TURN_CONTEXT_KEYS). */
 const CHANNEL_SECTION_KEY = 'channel'

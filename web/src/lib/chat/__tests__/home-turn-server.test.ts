@@ -26,7 +26,7 @@ vi.mock('@/lib/chat/idle-compaction-signal', () => ({ signalChatSessionActivity:
 import { HOME_TURN_TOKEN_MAX_TTL_MS, verifyChatRunToken } from '@/lib/chat/chat-run-token'
 import { IDLE_COMPACTION_QUIET_MS } from '@/lib/chat/idle-compaction'
 import { buildTeammateReport, teammateReportMessageId, TEAMMATE_REPORT_KIND } from '@/lib/chat/teammate-report'
-import { CHECK_IN_GUIDANCE, HOME_TURN_KIND, homeTurnTag, type HomeTurnRequestedData } from '@/lib/chat/home-turn'
+import { CHECK_IN_GUIDANCE, HOME_TURN_KIND, HOME_TURN_QUIET, homeTurnTag, type HomeTurnRequestedData } from '@/lib/chat/home-turn'
 import { renderChannelTurnBody } from '@/lib/chat/channel-turn'
 import {
   attributeHomeTurnEvent,
@@ -62,7 +62,9 @@ import {
   SessionTailError,
   withHomeTurnPrimer,
   HOME_TURN_SEND_MAX_CHARS,
+  ownAgentMarkMetadata,
 } from '../home-turn-server'
+import { renderConversationPrimer } from '../conversation-history'
 
 // ── An in-memory database (just what these paths query) ─────────────────────
 
@@ -84,7 +86,8 @@ function get(row: Row, col: string): unknown {
   if (!col.includes('->')) return row[col]
   let cur: unknown = row
   for (const key of col.split(/->>?/)) cur = cur && typeof cur === 'object' ? (cur as Row)[key] : undefined
-  return cur
+  // `->>` reads text, as Postgres does: a JSON true is 'true'.
+  return col.includes('->>') && (typeof cur === 'boolean' || typeof cur === 'number') ? String(cur) : cur
 }
 
 function memDb(seed: Record<string, Row[]>) {
@@ -976,6 +979,72 @@ describe('finishHomeTurn', () => {
     const unfinished: HomeTurnReadResult = { done: false, state: newHomeTurnReadState(row.id, 0) }
     expect((await finishHomeTurn(db.client, DATA, row, unfinished)).outcome).toBe('watch_exhausted')
     expect(db.tables.chat_messages).toHaveLength(before)
+  })
+})
+
+describe('a turn set to the person’s own Claude Code (own-agent-turn.ts)', () => {
+  const mark = (threadSessionId: string | null) => ({ answeredBy: 'claude_code' as const, label: 'Claude Code on Studio Mac', sessionId: 'la-1', model: 'opus', threadSessionId })
+  async function answeredRead(reply: string) {
+    const { db, plan, row } = await claimed()
+    const eve = scriptedSession(ownTurn(homeTurnTag(row.id), 'd-own', reply))
+    const sent = (await sendHomeTurn(db.client, DATA, plan, row, { makeClient: eve.makeClient, budgetMs: 1000 })) as { result: HomeTurnReadResult }
+    // The read as ownAgentHomeTurnResult builds it: the reply's parts, marked as Claude Code's.
+    const read: HomeTurnReadResult = { ...sent.result, state: { ...sent.result.state, ownAgent: mark(plan.sessionId) } }
+    return { db, plan, row, read }
+  }
+  const metaOf = (db: ReturnType<typeof memDb>, rowId: string) =>
+    (db.tables.chat_messages.find((m) => (m.ui_message as { id: string }).id === `home-turn:${rowId}`)!.ui_message as { metadata: Row }).metadata
+
+  it('ownAgentMarkMetadata: who answered, or that it fell back and why', () => {
+    expect(ownAgentMarkMetadata(undefined)).toEqual({})
+    expect(ownAgentMarkMetadata(mark('s'))).toEqual({ answered_by: 'Claude Code on Studio Mac', answered_engine: 'claude_code', own_agent_session: 'la-1', answered_model: 'opus' })
+    expect(ownAgentMarkMetadata({ fellBackFrom: 'claude_code', reason: 'x'.repeat(400) })).toEqual({ fell_back_from: 'claude_code', fell_back_reason: 'x'.repeat(300) })
+  })
+
+  it('writes Claude Code’s reply with its source line, and releases the thread’s session', async () => {
+    const { db, row, read } = await answeredRead('Moved your call to Wednesday at 10.')
+    expect(await finishHomeTurn(db.client, DATA, row, read)).toEqual({ outcome: 'written', written: true })
+    expect(metaOf(db, row.id)).toMatchObject({ answered_by: 'Claude Code on Studio Mac', answered_engine: 'claude_code', own_agent_session: 'la-1' })
+    expect(db.tables.chat_conversations[0].eve_session_id).toBeNull()
+  })
+
+  it('continuity: the next turn on our models starts a fresh session, primed with the thread Claude Code answered in', async () => {
+    const { db, row, read } = await answeredRead('Moved your call to Wednesday at 10.')
+    await finishHomeTurn(db.client, DATA, row, read)
+    // The stored thread now holds the answer, so the primer a fresh session gets carries it.
+    const primer = await renderConversationPrimer(db.client, { conversationId: CONV, userId: USER, workspaceId: WS })
+    expect(primer).toContain('Moved your call to Wednesday at 10.')
+    // The next server turn (a new report comes in): the row names no session, so a fresh one is made and primed.
+    db.tables.chat_messages.push(reportRow('cccccccc-cccc-4ccc-8ccc-cccccccccccc', 'needs_review', 0))
+    const eve = creatingEve()
+    const next = await planHomeTurn(db.client, DATA, {
+      ensureSession: (previous) => ensureHomeSession(db.client, DATA, { previous }, { makeClient: eve.makeClient }),
+      renderPrimer: () => renderConversationPrimer(db.client, { conversationId: CONV, userId: USER, workspaceId: WS }),
+    })
+    expect(next).toMatchObject({ ok: true, sessionId: 'sess-new', fromIndex: 0, primer: expect.stringContaining('Moved your call to Wednesday at 10.') })
+  })
+
+  it('never releases a session the person’s window moved the thread to meanwhile', async () => {
+    const { db, row, read } = await answeredRead('Done.')
+    db.tables.chat_conversations[0].eve_session_id = 'sess-browser'
+    await finishHomeTurn(db.client, DATA, row, read)
+    expect(db.tables.chat_conversations[0].eve_session_id).toBe('sess-browser')
+  })
+
+  it('a quiet answer writes nothing and releases nothing', async () => {
+    const { db, row, read } = await answeredRead(HOME_TURN_QUIET)
+    expect((await finishHomeTurn(db.client, DATA, row, read)).written).toBe(false)
+    expect(db.tables.chat_conversations[0].eve_session_id).toBe('sess-home')
+  })
+
+  it('a turn that fell back to our models says so on its reply', async () => {
+    const { db, plan, row } = await claimed()
+    const eve = scriptedSession(ownTurn(homeTurnTag(row.id), 'd-own', 'Here is your digest.'))
+    const sent = (await sendHomeTurn(db.client, DATA, { ...plan, ownAgentFellBack: 'Studio Mac isn’t connected, so our models answered' }, row, { makeClient: eve.makeClient, budgetMs: 1000 })) as { result: HomeTurnReadResult }
+    await finishHomeTurn(db.client, DATA, row, sent.result)
+    expect(metaOf(db, row.id)).toMatchObject({ fell_back_from: 'claude_code', fell_back_reason: 'Studio Mac isn’t connected, so our models answered' })
+    expect(metaOf(db, row.id)).not.toHaveProperty('answered_by')
+    expect(db.tables.chat_conversations[0].eve_session_id).toBe('sess-home')
   })
 })
 
@@ -2297,5 +2366,89 @@ describe('sendHomeTurn: eve has no run for the thread’s session (409 session_n
     expect(isSendSessionGoneError(new ClientError(409, JSON.stringify({ code: 'session_stranded' })))).toBe(false)
     expect(isSendSessionGoneError(new ClientError(423, '{}'))).toBe(false)
     expect(isSendSessionGoneError({ status: 409, code: 'session_not_active' })).toBe(false)
+  })
+})
+
+describe('an in-app message handed to the person’s own Claude Code (735, reason app_message)', () => {
+  const APP_DATA: HomeTurnRequestedData = { conversationId: CONV, userId: USER, workspaceId: WS, workItemIds: [], reason: 'app_message' }
+  const typed = (id: string, text: string, minutesAgo: number, handed = true) => ({
+    conversation_id: CONV,
+    user_id: USER,
+    workspace_id: WS,
+    role: 'user',
+    created_at: new Date(Date.now() - minutesAgo * 60_000).toISOString(),
+    // The browser's own row shape (persistEveTurn), plus the hand-over's mark.
+    ui_message: { id, role: 'user', parts: [{ type: 'text', text }], metadata: { eve_written: true, ...(handed ? { handed_over: true } : {}) } },
+  })
+  const appSeed = (over: { turns?: Row[]; settings?: unknown; conv?: Row } = {}) =>
+    baseSeed({ reports: [typed('m-old', 'answered in the browser', 4, false), typed('m-1', 'What is on my calendar tomorrow?', 2), typed('m-2', 'and Friday?', 1)], ...over })
+
+  it('plans the handed-over messages no earlier in-app turn carried, oldest first, never the browser’s own', async () => {
+    const plan = (await planHomeTurn(memDb(appSeed()).client, APP_DATA)) as HomeTurnPlan
+    expect(plan.ok).toBe(true)
+    expect(plan.channelMessages).toEqual([
+      { messageId: 'm-1', text: 'What is on my calendar tomorrow?' },
+      { messageId: 'm-2', text: 'and Friday?' },
+    ])
+    expect(plan.dedupeKey).toBe(homeTurnDedupeKey('app_message', ['m-1', 'm-2']))
+    const carried = { conversation_id: CONV, user_id: USER, reason: 'app_message', status: 'done', text_message_ids: ['m-1'], created_at: 'x', updated_at: new Date().toISOString() }
+    const next = (await planHomeTurn(memDb(appSeed({ turns: [carried] })).client, APP_DATA)) as HomeTurnPlan
+    expect(next.channelMessages?.map((m) => m.messageId)).toEqual(['m-2'])
+    const all = { ...carried, text_message_ids: ['m-1', 'm-2'] }
+    expect(await planHomeTurn(memDb(appSeed({ turns: [all] })).client, APP_DATA)).toMatchObject({ ok: false, reason: 'nothing_new' })
+  })
+
+  it('is the home thread only, and runs whatever the autonomy switch says (it is the person speaking)', async () => {
+    expect(await planHomeTurn(memDb(appSeed({ conv: { is_home: null } })).client, APP_DATA)).toMatchObject({ ok: false, reason: 'not_home' })
+    expect(await planHomeTurn(memDb(appSeed({ settings: { agent_autonomy: { mode: 'off' } } })).client, APP_DATA)).toMatchObject({ ok: true })
+  })
+
+  it('a fresh session’s primer leads, and leaves out the words the turn carries', async () => {
+    const plan = (await realPlanHomeTurn(memDb(appSeed({ conv: { eve_session_id: null } })).client, APP_DATA, {
+      peekTail: async () => TAIL,
+      ensureSession: async () => ({ ok: true, sessionId: 'sess-new', created: true }),
+      renderPrimer: async () => 'Conversation so far: …',
+    })) as HomeTurnPlan
+    expect(plan).toMatchObject({ ok: true, sessionId: 'sess-new', primer: 'Conversation so far: …' })
+    const body = withHomeTurnPrimer('[YOUR MESSAGE · x] hi', plan.primer, { lead: true })
+    expect(body.indexOf('Conversation so far')).toBeLessThan(body.indexOf('[YOUR MESSAGE'))
+  })
+
+  it('on our models: sends the person’s words in their own frame, as an acting home turn, and writes an ordinary reply', async () => {
+    const db = memDb(appSeed())
+    const plan = (await planHomeTurn(db.client, APP_DATA)) as HomeTurnPlan
+    const { row } = (await claimHomeTurn(db.client, APP_DATA, plan)) as { row: HomeTurnRow }
+    expect(db.tables.home_turn[0]).toMatchObject({ reason: 'app_message', text_message_ids: ['m-1', 'm-2'] })
+    const eve = scriptedSession(ownTurn(homeTurnTag(row.id), 'd-own', 'Two meetings tomorrow; Friday is clear.'))
+    const fellBack = { ...plan, ownAgentFellBack: 'Studio Mac isn’t connected, so our models answered' }
+    const sent = (await sendHomeTurn(db.client, APP_DATA, fellBack, row, { makeClient: eve.makeClient, budgetMs: 1000 })) as { result: HomeTurnReadResult }
+    expect(String(eve.sends[0].message)).toBe(`[YOUR MESSAGE · ${homeTurnTag(row.id)}] The person wrote to you in the app’s chat (2 messages, oldest first):\nWhat is on my calendar tomorrow?\nand Friday?`)
+    expect(verifyChatRunToken(eve.tokens[0])).toMatchObject({ server: 'home_turn', homeTurnReason: 'app_message' })
+    expect(await finishHomeTurn(db.client, APP_DATA, row, sent.result, homeTurnLabel(plan, 'app_message'))).toMatchObject({ outcome: 'written', written: true })
+    const reply = db.tables.chat_messages.find((m) => (m.ui_message as { id: string }).id === `home-turn:${row.id}`)!.ui_message as { metadata: Row }
+    expect(reply.metadata).toMatchObject({ kind: HOME_TURN_KIND, reason: 'app_message', fell_back_from: 'claude_code' })
+    expect(reply.metadata).not.toHaveProperty('channel')
+    expect(reply.metadata).not.toHaveProperty('label')
+  })
+
+  it('continuity: in the app → handed to Claude Code → back on our models, the next typed message’s session is primed with the exchange', async () => {
+    const db = memDb(appSeed())
+    const plan = (await planHomeTurn(db.client, APP_DATA)) as HomeTurnPlan
+    const { row } = (await claimHomeTurn(db.client, APP_DATA, plan)) as { row: HomeTurnRow }
+    const eve = scriptedSession(ownTurn(homeTurnTag(row.id), 'd-own', 'Tomorrow: standup at 9 and lunch with Dana.'))
+    const sent = (await sendHomeTurn(db.client, APP_DATA, plan, row, { makeClient: eve.makeClient, budgetMs: 1000 })) as { result: HomeTurnReadResult }
+    // As ownAgentHomeTurnResult builds it: Claude Code answered.
+    const read: HomeTurnReadResult = {
+      ...sent.result,
+      state: { ...sent.result.state, ownAgent: { answeredBy: 'claude_code', label: 'Claude Code on Studio Mac', sessionId: 'la-1', model: null, threadSessionId: plan.sessionId } },
+    }
+    await finishHomeTurn(db.client, APP_DATA, row, read)
+    // The thread's eve session never saw the exchange: released, so the
+    // browser's next mint answers no session and its send starts a fresh one
+    // primed with the stored thread (eve-chat-transport conversationLeftHandle).
+    expect(db.tables.chat_conversations[0].eve_session_id).toBeNull()
+    const primer = await renderConversationPrimer(db.client, { conversationId: CONV, userId: USER, workspaceId: WS })
+    expect(primer).toContain('What is on my calendar tomorrow?')
+    expect(primer).toContain('Tomorrow: standup at 9 and lunch with Dana.')
   })
 })

@@ -71,6 +71,16 @@ export function ModelsView({ initialTab }: { initialTab?: ModelsTab }) {
     }
   }, [])
 
+  // After a setup from a picker: read every row again, keeping the ones shown if the read fails.
+  const reload = useCallback(() => {
+    fetch(AI_JOBS_URL, { cache: 'no-store' })
+      .then(async (res) => {
+        const body: unknown = res.ok ? await res.json() : null
+        if (isJobsResponse(body)) setLoad({ kind: 'ready', data: body })
+      })
+      .catch(() => {})
+  }, [])
+
   const replaceJob = useCallback((job: AiJobView) => {
     setLoad((current) => (current.kind === 'ready' ? { kind: 'ready', data: withJob(current.data, job) } : current))
   }, [])
@@ -105,7 +115,7 @@ export function ModelsView({ initialTab }: { initialTab?: ModelsTab }) {
               Couldn’t load your models. Try again in a moment.
             </p>
           ) : (
-            <JobsTab data={load.data} onReplace={replaceJob} />
+            <JobsTab data={load.data} onReplace={replaceJob} onReload={reload} />
           )}
         </div>
       </div>

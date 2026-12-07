@@ -23,7 +23,20 @@ export interface FakeState {
    * The person's computers (public.user_device), for phase 4's local model.
    * Unset: user_device and local_model_call aren't there (no computer can take a job).
    */
-  devices?: Array<{ user_id: string; id: string; name: string; last_seen_at: string; local_models: unknown; capabilities: string[]; removed_at?: string | null }>
+  devices?: Array<{
+    user_id: string
+    id: string
+    name: string
+    last_seen_at: string
+    local_models: unknown
+    capabilities: string[]
+    removed_at?: string | null
+    platform?: string | null
+    /** Migration 734: the coding agents allowed there for background jobs. */
+    background_agents?: string[] | null
+  }>
+  /** The computers' environments (public.environment, kind mac): their coding agents' offers. Unset: not there. */
+  environments?: Array<{ owner_user_id: string; device_id: string; kind: 'mac'; offered_workers: unknown }>
   /** Every table query, for counting. */
   queries: Array<{ op: string; filters: Array<[string, unknown]> }>
 }
@@ -34,7 +47,7 @@ export function fakeState(): FakeState {
 
 export function fakeSupabase(state: FakeState): SupabaseClient {
   const from = (table: string) => {
-    if (table === 'user_device' || table === 'local_model_call') return deviceTable(state, table)
+    if (table === 'user_device' || table === 'local_model_call' || table === 'environment') return deviceTable(state, table)
     if (table !== 'ai_job_setting') throw new Error(`unexpected table ${table}`)
     const filters: Array<[string, unknown]> = []
     let op = 'select'
@@ -95,12 +108,16 @@ export function fakeSupabase(state: FakeState): SupabaseClient {
   } as unknown as SupabaseClient
 }
 
-/** user_device (filtered by eq and is) and local_model_call (empty), read only; missing when `devices` is unset. */
+/** user_device (filtered by eq and is), environment and local_model_call (empty), read only; missing when `devices` is unset. */
 function deviceTable(state: FakeState, table: string) {
   const filters: Array<[string, unknown]> = []
   const run = () => {
     if (!state.devices) return { data: null, error: { code: 'PGRST205', message: `Could not find the table public.${table}` } }
     if (table === 'local_model_call') return { data: [], error: null }
+    if (table === 'environment') {
+      if (!state.environments) return { data: null, error: { code: 'PGRST205', message: 'Could not find the table public.environment' } }
+      return { data: state.environments.filter((e) => filters.every(([c, v]) => ((e as Record<string, unknown>)[c] ?? null) === v)), error: null }
+    }
     return { data: state.devices.filter((d) => filters.every(([c, v]) => ((d as Record<string, unknown>)[c] ?? null) === v)), error: null }
   }
   const builder: Record<string, unknown> = {

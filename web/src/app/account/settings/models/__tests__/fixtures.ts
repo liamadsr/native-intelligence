@@ -14,6 +14,7 @@ import type { AiJobWaitItem } from '@/lib/ai/jobs/wait-types'
 import { jobDefinition, jobModelLabel, type JobKey } from '@/lib/ai/jobs/catalog'
 import type { JobPlanContext, JobSetting, JobUsagePlan } from '@/lib/ai/jobs/store'
 import { buildAiJobsResponse, buildJobView, type StoredJobSetting } from '@/lib/ai/jobs/view'
+import { buildJobPlaces } from '@/lib/ai/jobs/places'
 
 export interface FixturePick {
   engine?: 'ours' | 'chatgpt_plan' | 'local' | 'claude_code'
@@ -71,6 +72,31 @@ export const ANA_LAPTOP: OwnAgentDevice = {
   ],
 }
 
+/**
+ * A made-up Mac that needs setting up from the picker: models found on it
+ * but none picked, and Claude Code installed but not yet allowed.
+ */
+export const MAPLE_MAC: OwnAgentDevice = {
+  deviceId: 'aa000000-0000-4000-8000-0000000000a3',
+  name: 'Maple Mac',
+  online: true,
+  platform: 'macos',
+  capabilities: ['localAgent', 'backgroundJobs', 'localModels', 'localModelCalls'],
+  backgroundAgents: [],
+  offers: ANA_LAPTOP.offers,
+  localModels: {
+    canRunLocal: true,
+    servers: [{ id: 'ollama', kind: 'ollama', url: 'http://127.0.0.1:11434', running: true, models: ['qwen3:32b', 'gemma4:12b'], onThisComputer: true }],
+    chosen: null,
+  },
+}
+
+/** Maple Mac once its yes and its model are in: ready for a local model (as readLocalComputers would say). */
+export const MAPLE_READY: LocalComputerView = { deviceId: MAPLE_MAC.deviceId, name: MAPLE_MAC.name, modelLabel: 'qwen3:32b', online: true }
+
+/** Maple Mac once Claude Code is allowed there. */
+export const MAPLE_ALLOWED: OwnAgentDevice = { ...MAPLE_MAC, backgroundAgents: ['claude-code'] }
+
 /** That Mac as the Jobs tab's picker sees it (the real ownAgentComputerViews). */
 export const ANA_LAPTOP_AGENT: OwnAgentComputerView = ownAgentComputerViews([ANA_LAPTOP])[0]
 
@@ -109,9 +135,10 @@ function withCost(job: AiJobView, usd: number | undefined): AiJobView {
   return { ...job, cost30d: { costUsd: usd, calls: Math.max(1, Math.round(usd * 50)), byModel: [], since: '2026-11-05T00:00:00.000Z' } }
 }
 
-/** The builder's context, with the phase 5 computers. */
+/** The builder's context, with the phase 5 computers and every place (the real buildJobPlaces, as the GET route builds it). */
 function viewContext(plan: JobUsagePlan | null, planConnected: boolean | undefined, localComputers?: LocalComputerView[], ownAgentDevices?: OwnAgentDevice[]) {
-  return { plan, planContext: planContext(plan, planConnected), localComputers, ownAgentDevices }
+  const places = buildJobPlaces({ plan, planConnected: planConnected === true, devices: ownAgentDevices ?? [], ready: localComputers ?? [] })
+  return { plan, planContext: planContext(plan, planConnected), localComputers, ownAgentDevices, places }
 }
 
 export function makeResponse(opts: FixtureOptions = {}): AiJobsResponse {

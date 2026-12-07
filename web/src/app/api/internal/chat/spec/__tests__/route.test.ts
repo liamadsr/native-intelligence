@@ -174,6 +174,19 @@ describe('GET /api/internal/chat/spec', () => {
     expect(await (await GET(req({ secret: SECRET, token: server }))).json()).toMatchObject({ helpersAllowed: false })
   })
 
+  it('quick helpers: none on a turn on the person’s computer, nor on one whose job is set to it but fell back (the helpers tool re-reads this mid-turn)', async () => {
+    const base = { systemPrompt: 'SP', model: 'm', ceiling: null, ceilingTools: ['find', 'create_email_draft'].map((name) => ({ name })) }
+    for (const over of [{ jobEngine: 'local' }, { jobEngine: 'ours', fellBack: { from: 'local', reason: 'Studio Mac isn’t connected, so it ran on our models' } }]) {
+      rebuildState.spec = { ...base, ...over }
+      const body = await (await GET(req({ secret: SECRET, token: validToken() }))).json()
+      expect(body, JSON.stringify(over)).toMatchObject({ helpersAllowed: false, helperToolNames: [] })
+      expect(body.helpersRefusal).toMatch(/model on the person’s computer/)
+    }
+    // A fallback from Claude Code is no computer's model: helpers as usual.
+    rebuildState.spec = { ...base, jobEngine: 'ours', fellBack: { from: 'claude_code', reason: 'r' } }
+    expect(await (await GET(req({ secret: SECRET, token: validToken() }))).json()).toMatchObject({ helpersAllowed: true })
+  })
+
   it('surfaces a usage/billing Response thrown by the rebuild verbatim', async () => {
     rebuildState.throws = new Response(JSON.stringify({ error: 'Usage limit exceeded' }), { status: 429 })
     const res = await GET(req({ secret: SECRET, token: validToken() }))

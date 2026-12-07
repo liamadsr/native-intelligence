@@ -5,7 +5,7 @@
  * (src/lib/chatgpt/plan-caller.ts). No new secret: the family's existing
  * internal secret and its verified, unexpired run token must both hold.
  *
- * Two families run a job on a computer's model (docs/plans/models-and-jobs.md,
+ * Three families run a job on a computer's model (docs/plans/models-and-jobs.md,
  * phase 4):
  *   - agent_run (the work agent: the Dreamer, helpers, meeting prep): the
  *     run's row in the claimed workspace, the person a member of it, and the
@@ -16,6 +16,16 @@
  *     was minted to run on that computer (`local-model/<device>`), for a
  *     person, who is a member of the workspace it names (or exists, with
  *     none).
+ *
+ *   - chat (the main agent's conversation turns, "Built: conversations on a
+ *     local model"): the chat-run token bound to its live rows
+ *     (chatRunBinding), its person a member of its workspace, and the turn
+ *     one of the person's own home thread (localConversationJob: never a
+ *     teammate's chat, a guest, a device ask, a phone call, a relay or the
+ *     server's compaction). The computer is never what the caller says: it
+ *     is re-read each call from the person's CURRENT setting for the turn's
+ *     job (readConversationJobSetting), which must still be a local model
+ *     the job may take. Each call is given CHAT_LOCAL_CALL_MS (its `until`).
  *
  * The computer is always the token's own person's (the route reads it by
  * (user, device): another person's computer is never reached).
@@ -38,11 +48,21 @@ import { getServiceClient } from '@/lib/admin'
 import { workRunJobKey } from '@/lib/agent-run/run-work-spec-rebuild'
 import { WORK_RUN_USAGE_FEATURE } from '@/lib/agent-run/work-run-usage'
 import { utilityJobKey, UTILITY_KIND_SPECS } from '@/lib/eve/utility/spec'
-import type { JobKey } from '@/lib/ai/jobs/catalog'
+import { engineSelectableFor, jobDefinition, type JobKey } from '@/lib/ai/jobs/catalog'
+import {
+  CHAT_RUN_SECRET_HEADER,
+  CHAT_RUN_TOKEN_HEADER,
+  verifyChatRunToken,
+  verifyInternalSecret as verifyChatSecret,
+} from '@/lib/chat/chat-run-token'
+import { chatRunBinding } from '@/lib/chat/surface-run-guard'
+import { CHAT_USAGE_FEATURE } from '@/lib/chat/chat-usage-meter'
+import { readConversationJobSetting } from '@/lib/ai/jobs/conversation-setting'
+import { CHAT_LOCAL_CALL_MS, localConversationJob } from '@/lib/ai/jobs/local-route'
 import { deviceOfLocalSlug } from './local-model-wire'
 import type { LocalCallSubject } from './local-model-calls'
 
-export type LocalCallerFamily = 'agent_run' | 'utility'
+export type LocalCallerFamily = 'agent_run' | 'utility' | 'chat'
 
 export interface LocalModelCaller {
   family: LocalCallerFamily
@@ -55,6 +75,8 @@ export interface LocalModelCaller {
   subject: LocalCallSubject
   /** Epoch ms the caller stops waiting (a one-shot's one deadline, C7); absent: the route's own time-outs. */
   until?: number
+  /** A chat turn's conversation (its usage row names it). */
+  conversationId?: string
 }
 
 /** A member row for (user, workspace); false on absence or a failed read. */
@@ -132,9 +154,37 @@ async function utilityCaller(token: string | null): Promise<LocalModelCaller | n
   }
 }
 
+async function chatCaller(token: string | null, now = Date.now()): Promise<LocalModelCaller | null> {
+  const claims = verifyChatRunToken(token)
+  if (!claims) return null
+  const jobKey = localConversationJob(claims)
+  if (!jobKey) return null
+  if ((await chatRunBinding(claims).catch(() => null)) !== 'bound') return null
+  if (!(await isMember(claims.userId, claims.workspaceId))) return null
+  // The computer comes from the person's current setting, never from the caller.
+  const setting = await readConversationJobSetting(getServiceClient(), claims.userId, jobKey)
+  if (!setting || setting.engine !== 'local' || !setting.deviceId) return null
+  if (!engineSelectableFor(jobDefinition(jobKey), 'local')) return null
+  return {
+    family: 'chat',
+    userId: claims.userId,
+    workspaceId: claims.workspaceId,
+    deviceId: setting.deviceId,
+    jobKey,
+    feature: CHAT_USAGE_FEATURE,
+    // local_model_call's subject is 'agent_run' or 'utility' (migration 733):
+    // a chat call is a one-call subject like a utility's, its conversation
+    // carried on the usage row.
+    subject: { kind: 'utility' },
+    until: now + CHAT_LOCAL_CALL_MS,
+    conversationId: claims.conversationId,
+  }
+}
+
 const FAMILIES = [
   { family: 'agent_run', secretHeader: AGENT_RUN_SECRET_HEADER, tokenHeader: AGENT_RUN_TOKEN_HEADER, verifySecret: verifyAgentRunSecret, callerOf: agentRunCaller },
   { family: 'utility', secretHeader: UTILITY_SECRET_HEADER, tokenHeader: UTILITY_TOKEN_HEADER, verifySecret: verifyUtilityInternalSecret, callerOf: utilityCaller },
+  { family: 'chat', secretHeader: CHAT_RUN_SECRET_HEADER, tokenHeader: CHAT_RUN_TOKEN_HEADER, verifySecret: verifyChatSecret, callerOf: (t: string | null) => chatCaller(t) },
 ] as const
 
 /** The call's job, person and computer, or null: no family, a bad secret, a bad token, or claims that don't bind. */
@@ -149,4 +199,5 @@ export async function localModelCallerFrom(request: Request): Promise<LocalModel
 export const LOCAL_CALLER_HEADERS: Readonly<Record<LocalCallerFamily, { secret: string; token: string }>> = {
   agent_run: { secret: AGENT_RUN_SECRET_HEADER, token: AGENT_RUN_TOKEN_HEADER },
   utility: { secret: UTILITY_SECRET_HEADER, token: UTILITY_TOKEN_HEADER },
+  chat: { secret: CHAT_RUN_SECRET_HEADER, token: CHAT_RUN_TOKEN_HEADER },
 }

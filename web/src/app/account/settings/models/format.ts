@@ -8,6 +8,8 @@ import type { JobEngine, JobPayer, JobPlace } from '@/lib/ai/jobs/catalog'
 export const AI_JOBS_URL = '/api/account/ai-jobs'
 export const AI_JOBS_ACTIVITY_URL = '/api/account/ai-jobs/activity'
 export const MODELS_SETTINGS_HREF = '/account/settings/models'
+/** Connecting a paid account's ChatGPT plan (the same consent as "Continue with ChatGPT", in connect mode). */
+export const CHATGPT_CONNECT_HREF = '/auth/chatgpt?connect=1'
 /** The job whose model Preferences shows: the main agent, the person's own messages. */
 export const MAIN_AGENT_JOB = 'main_messages'
 

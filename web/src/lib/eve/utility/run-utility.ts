@@ -401,7 +401,8 @@ export const LOCAL_UTILITY_TIMEOUT_MS = 240_000
  * One utility call's wall clock, from its start (C7), with its fallback in it:
  *   - `totalMs`: the caller's own limit (`timeoutMs`) when it gave one, never
  *     stretched (a route's maxDuration, a browser step's deadline); else the
- *     kind's, which a computer's model stretches to LOCAL_UTILITY_TIMEOUT_MS;
+ *     kind's, which a computer's model stretches to the kind's localTimeoutMs
+ *     (LOCAL_UTILITY_TIMEOUT_MS when it names none);
  *   - `attemptMs`: what the first attempt gets. On a computer's model whose
  *     job falls back, the fallback on ours keeps its share of the total (the
  *     kind's own time, at most half) and the computer gets the rest.
@@ -414,7 +415,8 @@ export function utilityCallClock(
   fallbackOnLoss: boolean,
 ): { totalMs: number; attemptMs: number } {
   const kindMs = UTILITY_KIND_SPECS[kind].timeoutMs
-  const totalMs = Math.max(0, timeoutMs !== undefined ? timeoutMs : local ? Math.max(kindMs, LOCAL_UTILITY_TIMEOUT_MS) : kindMs)
+  const localMs = UTILITY_KIND_SPECS[kind].localTimeoutMs ?? LOCAL_UTILITY_TIMEOUT_MS
+  const totalMs = Math.max(0, timeoutMs !== undefined ? timeoutMs : local ? Math.max(kindMs, localMs) : kindMs)
   if (!local || !fallbackOnLoss) return { totalMs, attemptMs: totalMs }
   return { totalMs, attemptMs: totalMs - Math.min(kindMs, Math.floor(totalMs / 2)) }
 }

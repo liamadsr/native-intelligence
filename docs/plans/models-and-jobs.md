@@ -720,3 +720,371 @@ everywhere); their PGlite tests pass.
 - **`firstStepCacheRule` is unchanged;** its comment states the break-even (about 78% of the
   affected scheduled turns must be a single call) and that the mix is to be measured from
   usage rows after roll-out.
+
+## Built: the main agent on your Claude Code
+
+The main agent's turns can be answered by the person's own Claude Code on their own
+computer, chosen per job: `main_messages` (their own messages from Slack, by text and in team
+chat) and `main_scheduled` (the turns it takes on its own in the home thread: check-ins, the
+digest, the Dreamer's and helpers' reports, relays). The TURN is handed over, as in phase 5:
+our server calls no model there, never sees the sign-in and sends nothing through the
+person's plan. The computer's side is phase 5's, unchanged (restricted Claude Code, only the
+MCP server `ni`, `report` and `finish {summary}`, the fixed "call get_job_brief first"
+instructions): no desktop release. **No migration:** the session is 734's `background` row
+with no run, and the turn it answers is in its key.
+
+**The session's subject** (`src/lib/local-agent/chat-turn-key.ts`, `store.ts
+createChatTurnSession`): `own-agent-turn:<m|s>:<conversation>:<home_turn row>`, no folder,
+no conversation, no run, `started_by` the person (their message) or the agent (a scheduled
+turn), the person's words kept for the reviewer, a 5-minute queue. `authorizeMacBody` serves
+it to the two tool routes as a `chat_turn` (a run's job stays a `work_run`); every other door
+refuses it, as any background job. `person-agent.test.ts` holds its one caller.
+
+**Its tools** (`background-tools.ts`, the tool routes): `get_job_brief` first (the main
+agent's own system prompt for the turn, the conversation so far, the new message and how to
+answer: the finish summary IS the reply, at most 8,000 characters; a scheduled turn may
+finish with `[quiet]`), then the main chat's ceiling for its class on a coding agent, less
+the tools withheld off our servers (at most 64, then search/call). Each call: the turn must
+still wait for it (else 409 and the session stops), the kill switch and a paused workspace,
+200 calls per turn, then the Mac body's worker path (the write budget, the blocking reviewer
+on the person's stored words, every risky call held as their card in the home thread; a
+scheduled turn is unattended, so an outward call gets `NEEDS_PERSON`).
+
+**The wait** (`src/lib/chat/own-agent-turn.ts`, run by `src/lib/inngest/{home-turn,
+slack-turn,text-turn,team-chat-turn}.ts` between the claim and the send):
+- `own-agent-start`: the job on Claude Code and the computer ready (online, `backgroundJobs`,
+  Claude Code offered and allowed, fewer than 2 background jobs) → the session, then the ring.
+  Not ready: the person's messages run on our models at once; a scheduled turn follows its
+  rule, `skip` skips it (the row fails unsent, so what it carried waits for the next turn),
+  a wait runs on our models now (a waiting turn would hold the thread's lease).
+- `own-agent-check-n` / `own-agent-wait-n`: woken by the session's end
+  (`local-agent/own-agent-turn.settled`) or every 15 s, at most 48 times; the row's lease
+  is touched at every look. **Claim deadline 45 s**: not taken by then, the session is
+  cancelled where it stands and the turn runs on our models. **Ceiling 10 minutes**: the
+  computer is asked to stop; its end is the answer.
+- the send step: the session's finish becomes the read result, and the SAME finish path
+  writes it (`home-turn:<row>`, its source line "<label> · Claude Code on <computer>";
+  a channel turn posts it back). Metadata: `answered_by`, `answered_engine`,
+  `own_agent_session`, `answered_model`; a turn that fell back carries `fell_back_from` and
+  `fell_back_reason`.
+
+**No fall-back once it started.** A session that ended without a finish after its computer
+took it may already have changed something, and no durable "it wrote" marker exists without
+a migration, so the rule is stricter than "after a write": once claimed, the reply tells the
+person what happened and that nothing was run again on our models.
+
+**Its end** (`settleActionRunStatus` → `settleOwnAgentChatTurn`): one usage row once the
+computer took it (zero cost, feature `ai_chat`, engine `claude_code`, place `device`, payer
+`own_agent`, the turn's job), the agent ended, the turn woken.
+
+**eve continuity.** After Claude Code's answer is written, the thread's eve session is
+released (only while the row still names the one the turn was planned on). The next server
+turn makes a fresh session primed with the stored thread, the answer included; an open window
+whose mint no longer names its handle's session drops it and re-mints with the history
+primer (`conversationLeftHandle`, home thread only). Tested: `home-turn-server.test.ts`
+"continuity", `eve-chat-transport-conversation-left.test.ts`.
+
+**What the agent can't do on Claude Code:** the tools withheld off our servers (`web_fetch`,
+`web_search`, `update_action`, `complete_action`, `create_actions_batch`,
+`get_url_inspection`), every tool the Mac body never gets (`MAC_EXCLUDED_TOOLS`: relays,
+helpers, local agents, the browser and screen tools, cards, live-meeting tools), the
+attended-only tools on a scheduled turn, and eve's own pickers (`ask_user`) and attachments.
+
+**The person's messages typed in the app's chat** (migration **735**, reason `app_message`).
+Only their own home thread, on their own token (no teammate, guest, focus, persona, skill,
+surface, server or relay), plain text with no file, reply or reaction, and no eve turn still
+running in the window. The window never streams Claude Code: the message becomes a home turn,
+and the reply arrives as the turn's `home-turn:<row>` message through the chat's live
+conversation (`use-live-conversation.ts`, held while useChat is busy, merged by id).
+- **The mint** (`api/account/chat/eve-session`, `ownAgentTakesAppMessages`): `handOver: true`
+  only on a home mint with nothing focused, with `main_messages` set to Claude Code
+  (`readConversationJobSetting`, the caller's client) and the computer ready now (the same
+  readiness the turn's start checks, on the service client). Never throws: a failed read is no.
+- **The transport** (`eve-chat-transport.ts startSend` → `hand-over-stream.ts`): POSTs
+  `{ messageId, parts }` to `api/account/chat/hand-over` instead of an eve turn; emits nothing
+  (useChat stays `submitted`, the thinking state); polls `GET ?messageId=` every 2.5 s; closes on
+  `answered` or `quiet`, errors with "Your agent couldn't answer this one. Send it again to
+  retry." on `failed`, a refused POST (the route's words), 6 failed reads in a row or 30
+  minutes. Stop POSTs `hand-over/stop` and closes. The window writes nothing itself.
+- **The route** (`app-message-hand-over.ts handOverAppMessage`): requireWorkspace, the run
+  token (its user, `handOverClaimsOk`), the home thread, the job on Claude Code, then
+  `persistEveTurn` (the browser's own write: role user, `onSend`, panel titles) with
+  `metadata.handed_over = true`; a row the autosave wrote first gets the mark; an assistant row
+  under the id is 409 `MESSAGE_CONFLICT`. Then the event `home/app-message-turn.requested`, id
+  `app-message:<conversation>:<message>` (Inngest drops a repeat). Refusals: 409
+  `NOT_MAIN_AGENT`, 409 `NOT_CLAUDE_CODE`, 400 `NOT_TEXT` / `EMPTY`.
+- **The turn** (`src/lib/inngest/app-message-turn.ts`): no debounce, concurrency 1 per
+  conversation, the thread's lease (waits 30 × 20 s; still busy: a skipped row `busy`, which the
+  chat reads as failed). The plan carries every handed-over user row no earlier app_message row
+  carried (`text_message_ids`), so two messages sent while the first waits become one turn, and a
+  retried event finds nothing new. Then own-agent-start / the waits / the send, as above (job
+  `main_messages`; not ready → our models at once, the reply marked `fell_back_from`). The words
+  ride no step output (redacted plan, hydrated in the step, finished in the step). The turn's
+  body: `[YOUR MESSAGE · <tag>] The person wrote to you in the app's chat:` and the words; on
+  Claude Code the brief's `message`. Token principal `home_turn` / reason `app_message`, in
+  HOME_TURN_ACTING_REASONS: writes inside Native Intelligence run, outward calls are held as
+  cards. The reply never routes to a text or banner (`ROUTED_HOME_TURN_REASONS` leaves it out):
+  it was asked in the chat.
+- **Stop** (`stopAppMessageTurn`): before a row exists, a skipped row (`error 'stopped'`)
+  carries the message, so the turn finds nothing new; while Claude Code works on it, its session
+  is asked to stop and its end is the reply. A turn that fell back to our models is not stopped
+  (its reply still arrives).
+- **A second message** while the first is pending is queued by the chat (there is no eve turn
+  to steer) and goes out as its own hand-over after; the server runs it behind the first.
+- `agent_ask`, `agent_answer` and `guest_ask` are NOT wired: `ownAgentTurnJob` returns null
+  for them (and for any guest's turn): another person's words never drive the owner's Claude
+  Code, and are answered by the owner's agent on our models.
+
+**The gate: the in-app hand-over switches on by itself once 735 is applied; nothing else
+waits for it.** 735 widens `home_turn_reason_check` with `app_message` and adds the marker
+`public.home_turn_takes_app_message()` (`select true`, executable by `service_role` only).
+`appMessageTurnsReady` (`src/lib/chat/app-message-ready.ts`) calls it through rpc, keeps a
+yes for the life of the process and a no or an error for 60 s, and is asked only after the
+cheaper checks say the job is on Claude Code (an ordinary mint never pays for it). Until it
+answers yes: the mint says no `handOver`, so the message runs on our models through the
+ordinary eve turn (`rebuildChatSpec` records it as a fallback from claude_code, the reply and
+the usage row); the hand-over POST is refused with 409 `APP_MESSAGE_TURNS_OFF` before anything
+is written; Stop does nothing. Slack, texts, team chat and the scheduled turns use reasons the
+check already takes and never ask the marker (tested with it saying no).
+
+Values written into constrained columns, checked against the migrations: `home_turn.reason`
+`app_message` (the 333 → 720 check; widened by 735, and every row with it sits behind the gate:
+the turn's row, its `busy` skip row, the stop row); `status` `skipped` (333's check allows it);
+`error` `busy` / `stopped` (only `home_turn_error_length`, at most 1,000 characters);
+`dedupe_key` `app_message:<40 hex>:stopped` (60 characters, the limit is 200);
+`text_message_ids` at most 10 per turn (`CHANNEL_TURN_MAX_MESSAGES`; 413's cap is 20);
+`chat_messages.ui_message.metadata.handed_over` (jsonb, no check). `HomeTurnSkip` is a type
+only: the skip reason lands in `error`.
+
+### Not verified
+- A real turn on a real Claude Code and subscription: the claim within 45 s, the brief, the
+  calls, the finish written as the reply.
+- The in-app path end to end in a browser: the thinking state while it waits, the reply
+  arriving through the live conversation and the stream closing, Stop, a second message
+  queued behind the first, a reload while one waits (the waiting state is not restored; the
+  reply still lands).
+- An open app window re-attaching after a release (pure check tested, not the live window).
+- Inngest's `waitForEvent` `if` expression and the event-id dedupe on the real Inngest server
+  (tested with fakes).
+- A handed-over message keeps only its text: mention chips and other metadata the chat's own
+  save adds are not on the handed row unless the autosave wrote it first.
+- The deploy-reload guard does not know a hand-over is pending (a roll-out reload drops the
+  waiting state; the reply still lands).
+- Turns that carry a yes on a card (`approval`) and calls stay on our models.
+- The usage row of a turn that fell back: `rebuildChatSpec` stamps `fellBack` for a
+  `main_messages` spec on Claude Code and the meter carries it to the ledger
+  (`fellBackFrom`), but only once `keys.ts` maps `app_message`; not run against a real agent.
+
+## Built: conversations on a local model
+
+The main agent's turns (`main_messages`, `main_scheduled`) and the replies it gives when it
+attends a meeting (`meetings`, `meeting_reply`) can run on the model on the person's own
+computer. Unlike Claude Code above, the TURN stays ours: the chat agent runs it on eve as
+always, and only its model steps go to the computer, through the local-model adapter
+(`agents/chat-agent/lib/local-model.ts`, byte-identical to the utility's and the work
+agent's) → `/api/internal/local-model/v1/chat/completions` → the `local_model_call` queue →
+the desktop app. **No migration, no desktop change:** the queue's `utility` subject carries a
+chat call (733 allows only `agent_run` and `utility`), its conversation on the usage row.
+
+**Who may call** (`local-model-caller.ts`, family `chat`): the chat agent's own secret and run
+token, re-derived on every call. Only the person's own turns (`localConversationJob` in
+`src/lib/ai/jobs/local-route.ts`): never a teammate's chat, a guest, a relay, a device ask, a
+phone call or the idle compaction. The conversation must still be bound to the token, the
+person a member, the person's CURRENT setting for the turn's job a computer, and that job
+allowed on one; the computer is the setting's, never the request's. A call waits at most
+4 minutes for the computer (`CHAT_LOCAL_CALL_MS`). `/ready` answers the chat family
+`local` or `ours`, never a refusal: a conversation is always answered.
+
+**Where a turn runs** (`chat-run-rebuild.ts localConversationTurn`, spec fields `jobEngine`,
+`computerModel`, `fellBack`): on the person's ChatGPT plan, the plan; set to the computer and
+the computer ready, the computer (the spec's model is still the job's default on ours: what a
+step runs on if the computer goes mid-turn). Otherwise our models, recorded as a fallback with
+the reason: the computer gone or without a model (by its rule; `skip` and `wait` cannot apply
+to a message the person is waiting on, nor to a scheduled turn that already started), a
+message with a file or picture (the computer's model is sent text only), a chat during a live
+meeting. A Claude Code setting that reaches the chat is a fallback too (the hand-over above
+happens before the chat runs), so the usage row of a turn that fell back from Claude Code now
+says so. Each step asks `/ready` first (`agents/chat-agent/lib/chat-model.ts localChatStep`);
+a computer that went away clears the turn's state and the rest runs on ours, recorded as
+"your computer wasn't there when this turn needed it".
+
+**Fitting 32K** (measured: `src/lib/chat/__tests__/chat-run-rebuild-local-model.test.ts`,
+characters / 4, every section at its worst): prompt 6,022 tokens (stable sections capped at
+16,000 characters in all, per-turn context at 8,000), the 10 starting tools 5,242: 11,264 of
+the 20,000 budget. A step adds at most the three newest tools `search_tools` found
+(`LOCAL_DISCOVERED_TOOLS`; the three largest the registry has are 5,697 + 4,791 + 2,197).
+The local turn's first line names its own model and computer, no helper roster, no web
+(`web_search`/`web_fetch` answer "not on the computer's model"), no `show` and no quick
+helpers. The session is never compacted to 32K: it keeps our model's window, and the route
+sends the computer a bounded VIEW of it (`local-model-wire.ts boundChatRequest`): the system
+and tools whole, 4,000 tokens kept for the answer, tool results cut to 12,000 characters
+(3,000 if still too big), the newest messages that fit starting at one of the person's own,
+and a note saying how many earlier ones were left out. A turn whose instructions leave no
+room, or whose newest message alone is too large, is refused in a sentence (413).
+
+**What it may not do** (`off-server-tools.ts withheldOnLocalChat`, the tool route's
+`local-turn.ts`): the tools withheld off our servers plus the cloud browser (`open_browser`,
+`run_browser_task`) are never offered to the computer, and refused if called
+(`WITHHELD_ON_LOCAL_MODEL`). Every risky call (any class `riskClassOf` gives, a chat-native
+reviewed tool, any external MCP call) is held as the person's card, enforced whatever
+`ACTION_REVIEW_MODE` says: in the chat they are typing in, or on a home turn in the home
+thread with a ping, including what a home turn otherwise runs on its own (its own deletes, a
+read-shaped app call, the person's own calendar). Whether a call's turn is on the computer is
+read server-side from the person's current setting and the computer's state; the agent's
+`localTurn` flag can only add holds. A failed read goes by the agent's flag (held when it says
+local; failing closed would hold every person's risky calls), and a "not set to a computer" is
+read once per turn per process. On such a turn `start_helper`, `answer_guest`,
+`message_local_agent` and `stop_local_agent` are refused (`WITHHELD_ON_LOCAL_MODEL`), and the
+quick `helpers` tool starts nothing on a turn whose job is set to the computer, on it or fallen
+back from it. Never on the computer (nor handed to Claude Code): a home turn that carries
+another person's words (`guest_ask`, `agent_ask`, `agent_answer`; `THIRD_PARTY_HOME_TURN_REASONS`
+in `local-route.ts`). A turn handed to Claude Code is bounded by its reason exactly as on our
+models (`background-tools.ts chatTurnMayCall` → `serverTurnMayCall`: the digest reads, the
+check-in keeps its set); turns it never takes by design (`approval`, the third-party reasons)
+are not stamped `fell_back_from`.
+
+**Billing** (`chat-usage-meter.ts`, `agents/chat-agent/lib/turn-usage.ts`): each call on the
+computer is one free usage row written by the local-model route (engine `local`, place
+`device`, the computer's id, payer `local`, the job). The chat meter skips a turn wholly on
+the computer, bills only our steps of a mixed one (`local_steps` in metadata) and puts
+`fell_back_from` on the ledger and `fell_back_reason` in metadata for a fallback.
+
+**Meetings.** A reply the agent gives when it attends a meeting (`meeting_reply`) waits 30 s
+in all on a computer: 15 s for the computer, 15 s for our model if the computer drops it.
+**The live copilot stays on our models** (`turn-composition.ts resolveLiveAgentModel`): one
+call to a computer's model at a time against a tick of up to 8 steps in 120 s, and the batch
+pass's 50 steps over a whole meeting don't fit 32K. The page should say: "On a model on your
+computer, only the replies your agent gives when it attends a meeting for you run there; live
+notes and the copilot stay on our models."
+
+### Not verified
+- A real local model answering a real chat turn end to end (adapter → route → queue → desktop
+  → answer streamed): every piece is tested with fakes, never together.
+- A real model's behaviour inside the bounded view and the 32K window (tool choice with 10
+  starting tools, the left-out note) and its speed against the 4-minute call deadline.
+- The mid-turn fallback with a real computer going to sleep; a card made from a local turn's
+  hold on a real home turn, and its ping.
+- `eve build` for the chat agent: it could not run on the build machine (microsandbox's local
+  database refused to start: migrations it applied are missing), unrelated to this change.
+- A scheduled turn the rule says to skip is not stopped before it starts: the home turn's
+  writer does not check yet; one that starts runs on ours and says so.
+
+## Built: local models found for you, one per job
+
+The owner's ask (2026-12-06): find the Ollama and LM Studio models already on the person's
+Mac and offer each as its own option for each job, instead of one chosen model per computer.
+Each model is "<model> on <computer>" in the job's picker, with its server (and its window,
+when known) on a grey line under it, grouped by computer; past 12 options the picker has a
+search box and "Show all (N)". **No migration**: the setting row already stores `model`.
+**web/agents/local-agent did not change**, nor the three adapters (`agents/*/lib/local-model.ts`),
+so nothing is re-vendored.
+
+**One yes per model server.** Ollama, LM Studio and an added server on this computer each need
+one confirm on the Mac before any job may send them text (`servers.rs jobs_confirm_text`:
+it names the server and its address, says the job's instructions, the person's messages and
+what the job reads go to it; for Ollama or LM Studio that it stays on the computer, and for
+Ollama that the app may open it for a job when it isn't running; for an added server, as the
+older confirm for added servers says, that its maker could not be checked and that jobs use it
+only if it is on this computer). The yes is kept in `model.json` (`allowedServers`), and only
+that list counts: the model chosen for the agent on this computer is NOT a yes for its server's
+other models. The chosen model itself needs none: a call naming no model, or the chosen one,
+goes to it exactly as in 0.2.118 (no usable check either). So a person from 0.2.118 keeps their
+chosen model for jobs (the web counts it allowed: `jobModelsOf`), and any other model asks for
+the server's yes first. What the app reports as `allowed` (the server list, the tray's check
+marks, the Engines tab's "Jobs may use its models" and Turn off) is that list only, so Turn
+off really takes the yes back. An added server on the person's network never gets one
+(`ON_YOUR_NETWORK`): it stays for the agent on this computer only. The yes is taken back,
+without a confirm, from the tray (Model › "Jobs may use …", a `jobs:<id>` item) and from the
+Engines tab ("Turn off").
+
+**Found on disk** (`desktop/src-tauri/src/local_agent/installed.rs`, macOS only; nothing on
+Windows): the default paths checked, and how:
+- Ollama: `/Applications/Ollama.app`, `~/Applications/Ollama.app`, or an `ollama` command in
+  `/opt/homebrew/bin` or `/usr/local/bin`, canonicalised: a link into `Ollama.app` counts as
+  the app; a command that is not the app's (Homebrew's formula) is reported but never started
+  (not signed by the maker). Models: `~/.ollama/models/manifests/<registry>/<ns>/<model>/<tag>`
+  (`registry.ollama.ai/library/qwen3/1.7b` is `qwen3:1.7b`), or under `OLLAMA_MODELS`;
+  `-cloud` models and embedding-only names are left out. Verified on this Mac: the app, both
+  links (`/opt/homebrew/bin/ollama` and `/usr/local/bin/ollama` → the app's own binary) and the
+  three models on disk, read by the scan (`model_calls.rs live_detect`, ignored test) and the
+  same three that the running Ollama server listed.
+- LM Studio: `/Applications/LM Studio.app` or `~/Applications/LM Studio.app`. Reported as
+  installed, but its models on disk are NOT offered and the app is NEVER opened for a job
+  (`installed.rs can_start`): not proven (not installed on this Mac; its folder names
+  `<publisher>/<model>` probably differ from the ids its server lists, and opening the app
+  doesn't necessarily start its server). While its server runs, its models are listed from the
+  server as before. The scan of `~/.lmstudio/models/<publisher>/<model>/` (else
+  `~/.cache/lm-studio/models`) is kept, unit-tested only, for when it is proven.
+- Not looked for: llama.cpp, Jan and the like (no maker-signed app to check the listener
+  against, so the port's owner can't be proven).
+
+**Started on a call.** A job's call names its model (`model` in the queued request). The
+desktop sends it to an allowed server on this computer that has it running, else, for Ollama
+only, if its app is installed and the model is on disk, opens the maker-signed app
+(`codesign --verify` against the port's own Developer ID requirement, then `open -g -a`) and
+waits at most 45 s for its server to answer with the maker's process.
+
+**The usable-model rule on the desktop** (`model_calls.rs check_usable`, before a call to a
+job's own model that isn't the chosen one): tools, not a cloud model, a context window of at
+least 32,768 tokens as the call will load it (Ollama: loaded with no options, then `/api/ps`,
+else the Modelfile's `num_ctx`; LM Studio: `loaded_context_length`, else for a model not
+loaded yet `max_context_length`). Model information and a load only, never a generation. The
+window is remembered and reported (`contextWindows`), and the picker says when a model's window
+is too small (disabled, with the sentence). The chosen model is NOT checked: it is called as in
+0.2.118 (an Ollama at its default ~4K context, or an LM Studio model not loaded, keeps working
+as it did).
+
+**Heartbeat cost.** The relay asks `local_models_list` once a minute; the app reuses its last
+look at the servers (ports, `lsof`, `codesign`, the model folders) for 5 minutes
+(`LOOK_AGAIN_AFTER`), and looks again right after a change of the model or of a server's yes,
+after a model call (it may have opened Ollama), and when asked with `fresh: true`. The list
+never makes the tray's Model menu appear for a person who never used it (`ServersSeen` only
+refreshes a menu already there).
+
+**The server's side.** Every call re-derives the model from the person's CURRENT setting
+(`resolveJob` in the completions route): the request's model is never trusted, only the
+setting's, and only when the setting is local on that very computer. A model no longer on the
+computer, a server whose yes was taken back, a window under 32,768 or an app too old each
+answer 424 with a sentence (`jobModelProblem`), shown in the job's row too. The chat is bounded
+by the model's reported window (`localWindowTokens`: 32,000 to 131,072), not a fixed 32K. Saving
+a local job with a model needs the computer to support it (`computer.perJob`) and the sentence
+to be empty (400 `DEVICE_NOT_READY` otherwise). A computer with the capability whose yes for
+the model's server hasn't arrived yet (the confirm is up, or the heartbeat with the answer is
+on its way) is told so ("… hasn't confirmed yet: answer the question on …"), never "update the
+app".
+
+**Limit: the setting stores the model's name only.** With the same name on two servers of one
+computer, the desktop's order decides which one answers (Ollama, then LM Studio, then the added
+servers, among those allowed for jobs), except the chosen model's name, which goes to the
+chosen server. The picker shows one option per name, on the server that will answer.
+
+**Wire, and older apps/servers:**
+- Desktop status and heartbeat: `localModelPerJob` (sent only with `localModels` and
+  `localModelCalls`; capability `localModelPerJob` in `MAC_CAPABILITIES`).
+- `local_models_list` servers gain `installed`, `diskModels`, `allowed`, `contextWindows`.
+- `POST /api/account/local-models` takes `{deviceId, serverForJobs: {server, jobs}}`; the
+  desktop request is `(ollama|lmstudio|<added url>, no model)` for a yes, `off:<id>` to take it
+  back. Refused with 409 `APP_TOO_OLD` for a computer without the capability.
+- The queued `local_model_call` carries `model` only for a computer with the capability.
+- An older desktop never reports the capability, so it gets no per-job options, no `model` in a
+  call, and keeps the one chosen model as before. An older server never sends `model`, so a new
+  desktop uses its chosen model as before. `{server:'ollama'}` with no model, which used to be
+  refused ("pick one of its models"), is now the server's yes for jobs.
+
+**Note for the conversation work:** `chat-run-rebuild.ts` still gives a local turn
+`computerModel: { window: LOCAL_MODEL_WINDOW_TOKENS }` (32K); the route bounds each call by the
+real window, so a larger model only gets more room at the route, not in the turn's own budget.
+
+### Not verified
+- LM Studio on a real Mac (its folder layout, its `/api/v0/models/<publisher>/<model>` id, the
+  start and the window read). Hence no disk models offered and no start for it: only its
+  running server's own list, checked like any other per-job model.
+- An `ollama` from Homebrew's formula (not the app): unit-tested only.
+- The desktop app's own confirm, tray item and Engines buttons with a person clicking them: the
+  confirm and the take-back are tested through the actor, the page with a harness.
+- A per-job call end to end through our server's relay (route → queue → desktop → answer): the
+  desktop half ran for real (`scripts/local-model-live-try.ts --real job:ollama:qwen3:1.7b`), the
+  server half with fakes.
+- The Windows build: `cargo check --target x86_64-pc-windows-msvc` stops in `ring`'s build
+  script on this Mac (no Windows SDK); the new code is behind `cfg(target_os = "macos")` and
+  checked by reading.

@@ -86,6 +86,8 @@ export interface OwnAgentDevice {
   backgroundAgents: string[] | null
   /** Its coding agents' offers (environment.offered_workers); null: not known. */
   offers: MacWorkerOffer[] | null
+  /** What its app last said of its local models (user_device.local_models, raw); absent or null: nothing said. Read for the Jobs tab's places. */
+  localModels?: unknown
 }
 
 /** Why a computer can't take a background job on an agent now, or null when it can. */
@@ -120,7 +122,11 @@ export function ownAgentRefusal(device: OwnAgentDevice | null, engine: OwnAgentE
   return null
 }
 
-/** The agent's models for the picker: the computer's offer when it takes one, else the registry's. Pure. */
+/** The agent's models and efforts on one computer, for the picker: the computer's offer when it takes one, else the registry's. Pure. */
+export function ownAgentOffer(device: OwnAgentDevice, engine: OwnAgentEngine): MacWorkerOffer | null {
+  return offerFor(device, OWN_AGENT_WORKER[engine])
+}
+
 function offerFor(device: OwnAgentDevice, worker: string): MacWorkerOffer | null {
   const offered = device.offers?.find((o) => o.id === worker)
   return offered?.takesModel ? offered : registryOffer(worker)

@@ -135,7 +135,7 @@ describe('Engines tab', () => {
     expect(studio.querySelector('[data-engine-agent="codex"]')?.getAttribute('data-allowed')).toBe('yes')
     expect(card(LAPTOP).querySelector('[data-engine-agent="codex"]')?.getAttribute('data-allowed')).toBe('no')
     expect(card(LAPTOP).querySelector('[data-engine-agent="codex"]')?.textContent).toContain('not set up')
-    expect(studio.querySelector('[data-engine-local-in-use]')?.textContent).toBe('In use: qwen3:32b on Ollama')
+    expect(studio.querySelector('[data-engine-local-in-use]')?.textContent).toBe('The agent on this computer: qwen3:32b on Ollama')
     const added = studio.querySelector('[data-engine-server="http://192.168.1.20:11434"]')!
     expect(added.querySelector('[data-engine-added-by-you]')?.textContent).toBe('Added by you')
     expect(studio.querySelector('[data-engine-server="ollama"] [data-engine-added-by-you]')).toBeNull()

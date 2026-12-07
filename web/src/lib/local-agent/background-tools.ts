@@ -23,16 +23,18 @@
  * The claims are built from the session row, never from what the agent says.
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
-import type { BackgroundBody } from './agent-access'
+import type { BackgroundBody, ChatTurnBackgroundBody } from './agent-access'
 import { rebuildWorkRunSpec } from '@/lib/agent-run/run-work-spec-rebuild'
 import type { AgentRunTokenClaims } from '@/lib/agent-run/agent-run-token'
 import { runWorkRunToolCall } from '@/lib/agent-run/work-run-tool-call'
 import { workerLabel } from '@/lib/environments/types'
-import { WORKER_CALL_TOOL, WORKER_LISTED_NAME_RE, WORKER_SEARCH_TOOL, WORKER_TOOLS_MAX, WORKER_TOOLS_VERSION, WORKER_INSTRUCTIONS_MAX, workerSearch, type WorkerToolEntry } from './worker-tools'
+import { WORKER_CALL_TOOL, WORKER_LISTED_NAME_RE, WORKER_PINNED_TOOLS, WORKER_SEARCH_TOOL, WORKER_TOOLS_MAX, WORKER_TOOLS_VERSION, WORKER_INSTRUCTIONS_MAX, workerSearch, type WorkerToolEntry } from './worker-tools'
 import type { ToolInputJsonSchema } from '@/lib/ai/tool-schemas'
 import { actionReviewMode } from '@/lib/safety/review-mode'
 import { AGENT_PAUSED_CODE, AGENT_PAUSED_REASON, checkAgentPaused } from '@/lib/work/agent-paused'
 import { withheldOffServer } from './off-server-tools'
+import { getToolDefinition } from '@/lib/ai/tool-registry'
+import { registryToolInputSchemas } from '@/lib/ai/tool-schemas'
 import { WRITE_BUDGET_CODE, WRITE_BUDGET_MESSAGE, countWorkerWrite } from './worker-write-budget'
 
 /**
@@ -81,7 +83,7 @@ export interface BackgroundToolDeps {
  * (the kill switch) or the workspace's agents paused stop the job; nothing
  * runs. A paused read that fails counts as paused.
  */
-async function backgroundSwitchRefusal(svc: SupabaseClient, body: BackgroundBody, deps: BackgroundToolDeps): Promise<Answer | null> {
+async function backgroundSwitchRefusal(svc: SupabaseClient, body: BackgroundBody | ChatTurnBackgroundBody, deps: BackgroundToolDeps): Promise<Answer | null> {
   const shadow = (deps.reviewerMode ?? actionReviewMode)() === 'shadow'
   const paused = !shadow && (await (deps.paused ?? ((s, w) => checkAgentPaused(s, w, 'flow_step', { failClosed: true })))(svc, body.session.workspaceId))
   if (!shadow && !paused) return null
@@ -249,4 +251,187 @@ export async function backgroundToolCall(
     return { status: 429, body: { error: WRITE_BUDGET_MESSAGE, code: WRITE_BUDGET_CODE } }
   }
   return runWorkRunToolCall(claims, { toolName: call.toolName, input: call.input }, { ownAgent: true })
+}
+
+// ── A main-agent turn on the person's own Claude Code ───────────────────────
+//
+// The same restricted Claude Code, answering one turn of the person's main
+// agent (src/lib/chat/own-agent-turn.ts). Its tools are the main chat's for
+// its caller class on a coding agent (agent-access.ts macWorkerCeiling: the
+// Mac's exclusions and the attended-only tools its class is denied), less
+// what no job off our servers gets (off-server-tools.ts). The list carries
+// get_job_brief first, then the ceiling's registry tools (the board's
+// first) up to the adapter's 64, with search_tools / call_tool when they
+// don't fit. A call passes the background checks here (the kill switch and
+// the workspace's pause stop the job, the job's turn still waiting for it,
+// the 200-call bound, get_job_brief, the withheld tools), then the Mac body's
+// worker path in the tool route: ceiling, caller policy, go-ahead refusal,
+// write budget, the blocking reviewer on the person's stored words, every
+// risky call held as the person's card in their home thread (at most five
+// per job), an unattended scheduled turn's refused NEEDS_PERSON.
+
+/** What the agent is told about answering a turn, by its job. Pure. */
+export function chatTurnHowToAnswer(job: 'main_messages' | 'main_scheduled'): string {
+  const common = [
+    `Your finish summary IS your reply: it is posted to the person exactly as you write it (at most 8,000 characters). Write only the reply: no preamble, no notes about this job or its tools.`,
+    'You cannot ask the person anything except in that reply: if you need something from them, ask it there and finish.',
+    'Anything that sends, deletes or changes something outside Native Intelligence is held as a card in their home chat for them to approve: say so in your reply rather than trying another way.',
+  ]
+  if (job === 'main_scheduled') {
+    return [
+      'This turn was started by Native Intelligence, not by a message from the person: the update below is what came in.',
+      ...common,
+      'If nothing in it is worth telling them, finish with exactly [quiet] and nothing is posted.',
+    ].join('\n')
+  }
+  return ['Answer the person’s message below as their main agent.', ...common].join('\n')
+}
+
+/** What a chat turn's Claude Code reads about its tools. Pure. */
+export function chatTurnInstructions(args: { worker: string; label: string; tools: readonly string[] }): string {
+  const lines = [
+    `You are ${workerLabel(args.worker)}, answering one turn of a person's main agent in Native Intelligence, on their computer (${args.label}).`,
+    `Call ${JOB_BRIEF_TOOL} first: it holds the agent's instructions, the conversation so far, the new message and how to answer. Work only through these tools: you have no shell and no files of theirs.`,
+    'When you are done, call finish: its summary is the reply the person reads.',
+  ]
+  if (args.tools.includes(WORKER_SEARCH_TOOL)) lines.push('More tools than are listed: find them with search_tools, call them with call_tool.')
+  const text = lines.join('\n')
+  return text.length > WORKER_INSTRUCTIONS_MAX ? text.slice(0, WORKER_INSTRUCTIONS_MAX) : text
+}
+
+/** The list a chat turn's adapter takes: get_job_brief, the ceiling's registry tools (pinned first), at most 64. Pure. */
+export function chatTurnToolEntries(ceiling: ReadonlySet<string>): WorkerToolEntry[] {
+  const names = [...ceiling].filter((n) => !withheldOffServer(n) && WORKER_LISTED_NAME_RE.test(n) && n !== JOB_BRIEF_TOOL && !!getToolDefinition(n))
+  const pinned = new Set(WORKER_PINNED_TOOLS)
+  names.sort((a, b) => Number(pinned.has(b)) - Number(pinned.has(a)) || a.localeCompare(b))
+  const schemas = registryToolInputSchemas()
+  const entry = (name: string): WorkerToolEntry => {
+    const schema = schemas.get(name)
+    return {
+      name,
+      description: getToolDefinition(name)!.description,
+      inputSchema: schema && (schema as { type?: unknown }).type === 'object' ? schema : ({ type: 'object', additionalProperties: true } as ToolInputJsonSchema),
+    }
+  }
+  if (names.length + 1 <= WORKER_TOOLS_MAX) return [JOB_BRIEF_ENTRY, ...names.map(entry)]
+  return [JOB_BRIEF_ENTRY, ...names.slice(0, WORKER_TOOLS_MAX - 3).map(entry), SEARCH_ENTRY, CALL_ENTRY]
+}
+
+/** The chat turn's ceiling (see above): the main chat's for its class on a coding agent, less the withheld tools. */
+export async function chatTurnCeiling(svc: SupabaseClient, body: ChatTurnBackgroundBody, externalMcpToolNames: readonly string[] = []): Promise<Set<string>> {
+  const { resolveChatCeiling } = await import('@/lib/chat/chat-ceiling')
+  const { chatTurnMacBody, macWorkerCeiling } = await import('./agent-access')
+  const mac = chatTurnMacBody(body)
+  const chat = await resolveChatCeiling(svc, { workspaceId: body.session.workspaceId, agentToolCeiling: null, externalMcpToolNames: [...externalMcpToolNames] })
+  const ceiling = macWorkerCeiling(chat, externalMcpToolNames, { caller: mac.caller, localModel: false })
+  for (const name of [...ceiling]) if (withheldOffServer(name)) ceiling.delete(name)
+  return ceiling
+}
+
+/**
+ * The job's turn while it still waits for this session (an ended one gets
+ * nothing, and stops): its reason, which decides what it may call
+ * (chatTurnMayCall). Null once it no longer waits.
+ */
+async function chatTurnGoing(svc: SupabaseClient, body: ChatTurnBackgroundBody): Promise<{ reason: string | null } | null> {
+  const { data, error } = await svc.from('home_turn').select('status, reason').eq('id', body.session.turnId).eq('conversation_id', body.session.conversationId).maybeSingle()
+  if (error) throw new Error(error.message)
+  const row = data as { status?: string; reason?: unknown } | null
+  if (row?.status !== 'claimed') return null
+  return { reason: typeof row.reason === 'string' ? row.reason : null }
+}
+
+/**
+ * Whether a handed turn may call `toolName`, exactly as the server's own turn
+ * of the same reason would (chat-ceiling.ts serverTurnMayCall, with the
+ * principal homeTurnToken mints): a channel's reason is the person speaking
+ * (`channel_turn`); every other reason a `home_turn` with its token reason, so
+ * the digest stays read-only, the check-in keeps its narrow set and only the
+ * acting reasons write. A reason it doesn't know is a home turn naming none:
+ * read-only. Pure but for the import.
+ */
+export async function chatTurnMayCall(reason: string | null, toolName: string): Promise<boolean> {
+  const { serverTurnMayCall } = await import('@/lib/chat/chat-ceiling')
+  const { isHomeTurnTokenReason } = await import('@/lib/chat/chat-run-token')
+  if (reason && CHANNEL_TURN_REASONS.has(reason)) return serverTurnMayCall(toolName, 'channel_turn')
+  return serverTurnMayCall(toolName, 'home_turn', reason && isHomeTurnTokenReason(reason) ? reason : undefined)
+}
+
+/**
+ * The reasons whose turn is the person speaking from a channel
+ * (home-turn-server.ts channelOfReason): its token is `channel_turn`. A
+ * call's and another person's agent's never reach Claude Code
+ * (ownAgentTurnJob), and if one did it would read as a channel the same way.
+ */
+const CHANNEL_TURN_REASONS: ReadonlySet<string> = new Set(['slack', 'text', 'team_chat', 'agent_ask', 'call'])
+
+async function refuseTurnOver(svc: SupabaseClient, body: ChatTurnBackgroundBody): Promise<Answer> {
+  const { stopOwnAgentSession } = await import('@/lib/agent-run/own-agent-run')
+  await stopOwnAgentSession(svc, { userId: body.session.userId, sessionId: body.session.id })
+  return { status: 409, body: { error: 'This turn is no longer waiting for an answer. Stop now.', code: 'TURN_NOT_ACTIVE' } }
+}
+
+/** GET /api/local-agent/agent/tools for a chat turn. */
+export async function chatTurnToolsAnswer(svc: SupabaseClient, body: ChatTurnBackgroundBody, deps: BackgroundToolDeps = {}): Promise<Answer> {
+  const turn = await chatTurnGoing(svc, body)
+  if (!turn) return refuseTurnOver(svc, body)
+  const switched = await backgroundSwitchRefusal(svc, body, deps)
+  if (switched) return switched
+  // Only what the turn's reason may call is listed (the call is checked again).
+  const ceiling = await chatTurnCeiling(svc, body)
+  for (const name of [...ceiling]) if (!(await chatTurnMayCall(turn.reason, name))) ceiling.delete(name)
+  const tools = chatTurnToolEntries(ceiling)
+  return {
+    status: 200,
+    body: {
+      version: WORKER_TOOLS_VERSION,
+      instructions: chatTurnInstructions({ worker: body.session.worker, label: `${workerLabel(body.session.worker)} on ${body.session.deviceName}`, tools: tools.map((t) => t.name) }),
+      tools,
+    },
+  }
+}
+
+/**
+ * The background checks of a chat turn's call (see above), before the tool
+ * route's worker path. An answer to return as is, or the call to run (a
+ * call_tool's inner one).
+ */
+export async function chatTurnToolPrecheck(
+  svc: SupabaseClient,
+  body: ChatTurnBackgroundBody,
+  outer: { toolName: string; input: unknown },
+  deps: BackgroundToolDeps & { brief?: (body: ChatTurnBackgroundBody) => Promise<Record<string, unknown> | null> } = {},
+): Promise<{ answer: Answer } | { call: { toolName: string; input: unknown } }> {
+  let call = outer
+  if (outer.toolName === WORKER_CALL_TOOL) {
+    const inner = (outer.input ?? {}) as { name?: unknown; input?: unknown }
+    if (typeof inner.name !== 'string' || !inner.name || inner.name === WORKER_CALL_TOOL) {
+      return { answer: { status: 400, body: { error: 'call_tool needs the name of the tool to call', code: 'BAD_REQUEST' } } }
+    }
+    call = { toolName: inner.name, input: inner.input ?? {} }
+  }
+  const turn = await chatTurnGoing(svc, body)
+  if (!turn) return { answer: await refuseTurnOver(svc, body) }
+  const switched = await backgroundSwitchRefusal(svc, body, deps)
+  if (switched) return { answer: switched }
+  if (!countBackgroundCall(body.session.id)) return { answer: { status: 429, body: { error: TOOL_CALL_LIMIT_MESSAGE, code: TOOL_CALL_LIMIT_CODE } } }
+  if (call.toolName === JOB_BRIEF_TOOL) {
+    const brief = await (deps.brief ?? (async (b) => (await import('@/lib/chat/own-agent-turn-brief')).chatTurnBrief(svc, b)))(body)
+    if (!brief) return { answer: { status: 404, body: { error: 'This turn can’t be read.', code: 'TURN_NOT_FOUND' } } }
+    return { answer: { status: 200, body: { output: brief } } }
+  }
+  if (withheldOffServer(call.toolName)) {
+    return { answer: { status: 403, body: { error: `'${call.toolName}' isn't one of this turn's tools`, code: 'TOOL_OUT_OF_CEILING' } } }
+  }
+  // The turn's own reason bounds it as on our models (a digest reads, a
+  // check-in keeps its set): no more on Claude Code than there.
+  if (!(await chatTurnMayCall(turn.reason, call.toolName))) {
+    return {
+      answer: {
+        status: 403,
+        body: { error: `'${call.toolName}' isn't available in this update. Tell the person what you would do instead in your reply.`, code: 'SERVER_TURN_READ_ONLY' },
+      },
+    }
+  }
+  return { call }
 }

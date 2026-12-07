@@ -38,6 +38,8 @@ import {
 import { withChatCompactionWindowFor } from './compaction-window.js'
 import { personMessageSeq, quoteVerified, recentPersonMessages, recentPersonMessageTurns } from './person-messages.js'
 import { currentTurnModel } from './turn-model-selection.js'
+import type { LocalModelProxy } from './local-model.js'
+import { localStepActive } from './local-turn.js'
 import { isMacHost } from './host.js'
 import { MAC_PROBE_TIMEOUT_MS, macRouteState, macRouteTarget } from './mac-host.js'
 
@@ -284,6 +286,16 @@ export interface ChatSpec {
    * app, and on every turn that caches as before.
    */
   firstStepCache?: unknown
+  /** Where the turn's job runs (src/lib/ai/jobs/catalog.ts JobEngine): 'local' on the person's computer's model. */
+  jobEngine?: unknown
+  /**
+   * The turn runs on the model on the person's computer (shape-guarded with
+   * ./local-model.ts validLocalModel): ./chat-model.ts asks before each step
+   * (localModelReadiness) and runs the step there, else on `model`.
+   */
+  computerModel?: unknown
+  /** The job is set to a computer but this turn runs on our models: from which engine, and why. Carried to the usage report. */
+  fellBack?: unknown
 }
 
 /** One keyed section of the per-turn context, as it rides the spec wire.
@@ -408,6 +420,45 @@ export function chatGptPlanProxy(runToken: string): { baseURL: string; fetch: ty
       headers.set(CHAT_RUN_TOKEN_HEADER, runToken)
       return fetch(input, { ...init, headers })
     },
+  }
+}
+
+/**
+ * The local-model route (src/app/api/internal/local-model/v1): a turn on the
+ * person's computer's model calls it with this base URL and a fetch that adds
+ * the internal secret and the run token as it goes (never the provider's
+ * `headers`: ./local-model.ts). No redirect is followed with them.
+ */
+export function localModelProxy(runToken: string): LocalModelProxy {
+  return {
+    baseURL: `${appBaseUrl()}/api/internal/local-model/v1`,
+    fetch: (input, init) => {
+      const headers = new Headers(init?.headers)
+      headers.delete('authorization')
+      headers.set(CHAT_RUN_SECRET_HEADER, internalSecret())
+      headers.set(CHAT_RUN_TOKEN_HEADER, runToken)
+      return fetch(input, { ...init, headers, redirect: 'error' })
+    },
+  }
+}
+
+/**
+ * Before a step on the computer's model: 'local' when the app says the
+ * computer is ready for this turn's job, else 'ours'. A conversation is
+ * never refused: a failed ask runs the step on our models.
+ */
+export async function localModelReadiness(runToken: string): Promise<'local' | 'ours'> {
+  try {
+    const res = await fetch(`${appBaseUrl()}/api/internal/local-model/v1/ready`, {
+      method: 'GET',
+      headers: { [CHAT_RUN_SECRET_HEADER]: internalSecret(), [CHAT_RUN_TOKEN_HEADER]: runToken },
+      redirect: 'error',
+    })
+    if (!res.ok) return 'ours'
+    const body = (await res.json()) as { where?: unknown }
+    return body.where === 'local' ? 'local' : 'ours'
+  } catch {
+    return 'ours'
   }
 }
 
@@ -1269,6 +1320,9 @@ export async function dispatchChatTool(
         ...cardsField(extras.cards),
         ...(extras.timeZone ? { timeZone: extras.timeZone } : {}),
         ...(extras.helper === true ? { helper: true } : {}),
+        // This step runs on the person's computer's model: the route holds
+        // every risky call (it also checks for itself; this only adds holds).
+        ...(localStepActive() ? { localTurn: true } : {}),
         // The evidence rule (lib/person-messages.ts): a remember of a profile
         // fact says whether its quote is the person's own words. Only `true`
         // saves it active; anything else is a proposal.

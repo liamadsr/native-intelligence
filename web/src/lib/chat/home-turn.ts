@@ -35,7 +35,7 @@ import {
   teammateReportContextLine,
   type TeammateReport,
 } from './teammate-report'
-import { CALL_CHANNEL, NI_CHANNEL, renderChannelTurnBody, SLACK_CHANNEL, SMS_CHANNEL, TEAM_CHAT_CHANNEL, type PlannedChannelMessage } from './channel-turn'
+import { appMessageTurnBody, CALL_CHANNEL, NI_CHANNEL, renderChannelTurnBody, SLACK_CHANNEL, SMS_CHANNEL, TEAM_CHAT_CHANNEL, type PlannedChannelMessage } from './channel-turn'
 import { guestAskTurnLines, type HomeTurnGuestAsks } from '@/lib/guests/guest-ask-lines'
 import { AGENT_ANSWER_GUIDANCE, agentAnswerTurnLines, type HomeTurnAgentAnswers } from '@/lib/agent-links/answer-lines'
 import { isIsoInstant } from '@/lib/presence/presence'
@@ -68,8 +68,15 @@ export const HOME_TURN_REQUESTED_EVENT = 'home/turn.requested' as const
  * researcher reporting to it (notify_parent): the plan reads its undelivered
  * reports (dreamer_report), and the agent decides what, if anything, to tell
  * the person. The report itself is never shown to them.
+ * 735 (docs/plans/models-and-jobs.md): 'app_message' is the person typing to
+ * their agent in the app's chat while the main agent's messages are set to
+ * their own Claude Code: the message is handed over as a home turn
+ * (api/account/chat/hand-over) instead of an eve turn from the browser, in
+ * the home thread only, with its own event and consumer
+ * (src/lib/inngest/app-message-turn.ts). The plan carries the person's
+ * handed-over messages no earlier such turn carried (APP_MESSAGE_HANDED_KEY).
  */
-export const HOME_TURN_REASONS = ['helper_report', 'event', 'digest', 'text', 'slack', 'guest_ask', 'agent_ask', 'agent_answer', 'check_in', 'approval', 'call', 'team_chat', 'dreamer'] as const
+export const HOME_TURN_REASONS = ['helper_report', 'event', 'digest', 'text', 'slack', 'guest_ask', 'agent_ask', 'agent_answer', 'check_in', 'approval', 'call', 'team_chat', 'dreamer', 'app_message'] as const
 export type HomeTurnReason = (typeof HOME_TURN_REASONS)[number]
 
 /** A home_turn row's life. Mirrors migration 333's check. */
@@ -91,6 +98,19 @@ export const APPROVAL_TURN_REQUESTED_EVENT = 'home/approval-turn.requested' as c
 /** Batches a few cards approved in a row into one turn, per conversation. */
 export const APPROVAL_TURN_DEBOUNCE_PERIOD = '5s'
 export const APPROVAL_TURN_DEBOUNCE_TIMEOUT = '30s'
+
+/**
+ * The event an in-app message handed to the person's own Claude Code is
+ * requested with (reason 'app_message'): its own consumer, with no debounce,
+ * since the person is waiting in the chat for the answer.
+ */
+export const APP_MESSAGE_TURN_REQUESTED_EVENT = 'home/app-message-turn.requested' as const
+/**
+ * The user row's ui_message.metadata key that marks a message the app handed
+ * over (true): the plan gathers these, never the event's word for which, and
+ * the browser's own eve turns never carry it.
+ */
+export const APP_MESSAGE_HANDED_KEY = 'handed_over' as const
 
 /** The debounce that batches reports into one turn, per conversation (Liam: 90 s). */
 export const HOME_TURN_DEBOUNCE_PERIOD = '90s'
@@ -727,6 +747,9 @@ export function buildHomeTurnBody(
     case 'call':
       // The person's own words on a call, as GPT-Live heard them (./channel-turn.ts).
       return renderChannelTurnBody(CALL_CHANNEL, homeTurnTag(rowId), input.channelMessages ?? [])
+    case 'app_message':
+      // The person's own words typed in the app's chat (./channel-turn.ts appMessageTurnBody).
+      return appMessageTurnBody(homeTurnTag(rowId), input.channelMessages ?? [])
     case 'agent_ask':
       // Another person's agent's words to the half made for them, framed as data (./channel-turn.ts).
       return renderChannelTurnBody(NI_CHANNEL, homeTurnTag(rowId), input.channelMessages ?? [])

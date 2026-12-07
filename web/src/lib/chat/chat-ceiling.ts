@@ -367,12 +367,16 @@ export function checkInMayCall(toolName: string): boolean {
  * agent's answer, a call the person approved having run (445: the agent
  * carries on with what they asked for), and the Dreamer's report (720,
  * docs/plans/dreamer.md: unlike a helper's report it may start a helper, as
- * serverTurnMayCall bars only 'helper_report'). A guest's ask and the daily digest
+ * serverTurnMayCall bars only 'helper_report'), and the person's own message
+ * typed in the app when it runs here after their Claude Code couldn't take it
+ * (735, 'app_message': they asked for it, but no one is watching the stream
+ * to approve a card live, so what leaves Native Intelligence is held as one,
+ * as for the other acting updates). A guest's ask and the daily digest
  * stay read-only, as their guidance says: a guest's words never drive a
  * write, and the digest only reports. So does a home token that names no
  * reason.
  */
-export const HOME_TURN_ACTING_REASONS: ReadonlySet<string> = new Set<HomeTurnTokenReason>(['helper_report', 'event', 'agent_answer', 'approval', 'dreamer'])
+export const HOME_TURN_ACTING_REASONS: ReadonlySet<string> = new Set<HomeTurnTokenReason>(['helper_report', 'event', 'agent_answer', 'approval', 'dreamer', 'app_message'])
 
 /** True when a home turn minted for `reason` acts on its own ({@link HOME_TURN_ACTING_REASONS}). */
 export function homeTurnActs(reason: HomeTurnTokenReason | undefined): boolean {

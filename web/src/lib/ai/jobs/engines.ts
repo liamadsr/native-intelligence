@@ -50,6 +50,8 @@ export interface EngineComputer {
   localModels: LocalModelsReport | null
   /** Its app can be asked to change its local model from here (the `localModels` capability). */
   canChangeLocalModel: boolean
+  /** Its app runs a model per job and takes a model server's yes for jobs (`localModelPerJob`). */
+  localModelPerJob: boolean
   /** What isn't available on this computer, in plain words (Windows). Empty: nothing to say. */
   notes: string[]
   /** The jobs set to think on this computer's local model (phase 4), by their labels. Empty: none. */
@@ -212,6 +214,7 @@ export function buildEnginesResponse(input: {
         // Windows: nothing to show or change (WINDOWS_NOTES says why), whatever a row says.
         localModels: platform === 'windows' ? null : cleanLocalModels(extra?.localModels),
         canChangeLocalModel: platform !== 'windows' && (extra?.capabilities ?? []).includes('localModels'),
+        localModelPerJob: platform !== 'windows' && (extra?.capabilities ?? []).includes('localModelPerJob'),
         notes: platform === 'windows' ? [...WINDOWS_NOTES] : [],
         localJobs: localJobs(m.deviceId),
         backgroundAgents: backgroundAgentsOf(agents, extra, platform, agentJobs),

@@ -2,6 +2,7 @@
  * The shape of /api/account/ai-jobs (GET, PUT [key], DELETE [key]): the
  * contract the Models settings page builds against. Client-safe: types only.
  */
+import type { LocalJobModel } from '@/lib/local-agent/local-models-view'
 import type {
   JobAutoRule,
   JobEffort,
@@ -51,8 +52,87 @@ export interface AiJobsResponse {
    * before migration 734.
    */
   ownAgentComputers: OwnAgentComputerView[]
+  /**
+   * Every place a job could run besides our models, ready or not, so the
+   * Jobs tab can offer each one and start its setup from the picker: the
+   * person's ChatGPT plan, and per computer its local model and its Claude
+   * Code. Built from the reads this answer already makes (places.ts).
+   */
+  places: JobPlacesView
   groups: AiJobGroupView[]
 }
+
+/** Every place besides our models, ready or not (the Jobs tab's picker). */
+export interface JobPlacesView {
+  /**
+   * The person's ChatGPT plan: `connected` (a job it is wired for can be set
+   * to it), `can_connect` (a paid account, not connected: the connect link),
+   * `needs_paid_plan` (choosing it per job needs a paid plan),
+   * `already_on_plan` (a free ChatGPT account: everything runs on it).
+   */
+  chatgpt: 'connected' | 'can_connect' | 'needs_paid_plan' | 'already_on_plan'
+  /** The person's computers with the desktop app, set up or not. Empty: none. */
+  computers: ComputerPlaceView[]
+}
+
+/** One computer, as a place a job could run. */
+export interface ComputerPlaceView {
+  deviceId: string
+  name: string
+  online: boolean
+  platform: 'mac' | 'windows' | 'other'
+  localModel: LocalModelPlace
+  claudeCode: ClaudeCodePlace
+}
+
+/** One model a computer's model server has, which the page can ask it to use. */
+export interface LocalModelFound {
+  /** The server's id as the ask takes it (`ollama`, `lmstudio`, or an added server's address). */
+  server: string
+  /** "Ollama", "LM Studio". */
+  serverName: string
+  models: string[]
+}
+
+/**
+ * A computer's local model for a job:
+ *   - `ready`: a model is picked there, on a server on the computer itself,
+ *     and its app answers model calls. `contextWindow` is the model's window
+ *     in tokens when the computer reports one (no app reports one yet: null).
+ *   - `needs_model`: the app can be asked, and models were found on a server
+ *     on the computer itself; the page offers them (`found`). The ask is the
+ *     Engines tab's (POST /api/account/local-models { deviceId, server, model }).
+ *   - `models` ("Local models found for you, one per job": an app with
+ *     `localModelPerJob`): every model the computer offers jobs, each its
+ *     own option, on a server on the computer itself (running, or installed
+ *     and started for a call). One whose server has the person's yes is
+ *     picked at once; one whose server doesn't starts the computer's confirm
+ *     (POST /api/account/local-models { deviceId, serverForJobs: { server,
+ *     jobs: true } }) and is saved on its yes. `chosen`: the model picked on
+ *     the computer itself for its own agent (null: none), which a job saved
+ *     before keeps running.
+ *   - `unavailable`: one sentence why (Windows, an app too old, no model
+ *     server found, offline).
+ */
+export type LocalModelPlace =
+  | { state: 'ready'; modelLabel: string; contextWindow: number | null }
+  | { state: 'needs_model'; found: LocalModelFound[] }
+  | { state: 'models'; models: LocalJobModel[]; chosen: string | null }
+  | { state: 'unavailable'; reason: string }
+
+/**
+ * A computer's Claude Code for a job:
+ *   - `on`: the computer's yes for it is given; jobs can be set to it.
+ *   - `off`: not yet; `canAsk` when the page may ask the computer now
+ *     (online; POST /api/account/local-models { deviceId, backgroundAgent:
+ *     { worker: 'claude-code', allow: true } }), else `reason` says why not.
+ *   - `unavailable`: one sentence why (not installed, an app too old, Windows).
+ * `models` and `efforts` are what it offers (its default is offered apart).
+ */
+export type ClaudeCodePlace =
+  | { state: 'on'; models: Array<{ id: string; label: string }>; efforts: string[] }
+  | { state: 'off'; canAsk: boolean; reason: string | null; models: Array<{ id: string; label: string }>; efforts: string[] }
+  | { state: 'unavailable'; reason: string }
 
 /** The agents a background job may be handed to (phase 5): Claude Code only (Codex can't be restricted). */
 export type OwnAgentEngine = 'claude_code' | 'codex'
@@ -95,9 +175,19 @@ export interface OwnAgentChoiceView {
 export interface LocalComputerView {
   deviceId: string
   name: string
-  /** The model picked there: a label (the computer runs its own choice). */
+  /**
+   * The model a job runs there: on `localComputers`, the model picked on the
+   * computer itself (empty when none is); on a job's `localComputer`, the
+   * job's own model when it names one. A label: the computer runs it.
+   */
   modelLabel: string
   online: boolean
+  /** Its app runs a model named per job ("Local models found for you, one per job"). */
+  perJob?: boolean
+  /** Every model it offers jobs (perJob only), allowed or not, one per name. */
+  models?: LocalJobModel[]
+  /** On a job's `localComputer`: why the job's own model can't run there now, in one sentence; null when it can. */
+  problem?: string | null
 }
 
 /** One group of rows, in catalog order. */
@@ -146,6 +236,12 @@ export interface AiJobView {
   models: JobModelOption[]
   /** Every engine the job will take, each saying whether it can be chosen now. */
   engines: JobEngineOption[]
+  /**
+   * On a job a person can set: the places it can't take at all (not in its
+   * list, or never for this job), one line each with the reason ("Claude
+   * Code can't run this job."). Empty on a locked row.
+   */
+  otherEngines: JobEngineOption[]
   /** The effort levels a person may pick on some model; empty when effort changes nothing for this job. Per model: `models[].efforts`. */
   efforts: JobEffort[]
   /** Spend over the last 30 days; null when it spent nothing in the window, or the cost could not be read. */
@@ -248,10 +344,16 @@ export interface JobModelOption {
 export interface JobEngineOption {
   id: JobEngine
   label: string
-  /** Can be chosen for this job now. */
+  /** Can be chosen for this job now (a place of it is ready). */
   selectable: boolean
   /** Why not, when not. */
   reason: string | null
+  /**
+   * The job takes this engine at all now (its catalog list, wired): a place
+   * of it that isn't set up yet can be set up from the picker. False when the
+   * job can't run on it whatever is set up. Absent: as `selectable`.
+   */
+  jobTakes?: boolean
 }
 
 /** A job's spend over the last 30 days (the usage ledger's, package C). */

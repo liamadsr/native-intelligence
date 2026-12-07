@@ -91,6 +91,7 @@ import { attendedOnlyToolsDeniedTo, decideAction, type CallerClass } from '@/lib
 import { macNativeToolEntries } from './agent-seams'
 import { codeRequestIdOf } from './code-thread'
 import { readSessionWorker } from './session-worker'
+import { chatTurnOfKey, type ChatTurnJob } from './chat-turn-key'
 import { workerLabel } from '@/lib/environments/types'
 import { workerCeiling } from './worker-tools'
 import { LOCAL_AGENT_MODEL_SLUG, checkSessionToken, type TokenSessionRow } from './relay'
@@ -206,8 +207,70 @@ function wordsOf(value: unknown): string[] {
  */
 export interface BackgroundBody {
   background: true
+  /** What the job works on: a work run (734), the only subject before the main agent's turns. */
+  subject?: 'work_run'
   claims: ModelTokenClaims
   session: { id: string; userId: string; workspaceId: string; agentRunId: string; worker: string }
+}
+
+/**
+ * A background job that answers one main-agent turn on the person's own
+ * Claude Code (store.ts createChatTurnSession): no run, its subject in its
+ * key. Its tool calls take the worker path of the Mac body's tool route
+ * (chatTurnMacBody below): the main chat's ceiling for its caller class,
+ * the blocking reviewer on the person's stored words, every risky call
+ * held as the person's card.
+ */
+export interface ChatTurnBackgroundBody {
+  background: true
+  subject: 'chat_turn'
+  claims: ModelTokenClaims
+  session: {
+    id: string
+    userId: string
+    workspaceId: string
+    worker: string
+    job: ChatTurnJob
+    conversationId: string
+    /** The home_turn row the turn is. */
+    turnId: string
+    startedBy: string
+    request: string
+    createdAt: string
+    startWords: string[]
+    deviceName: string
+  }
+}
+
+/**
+ * The Mac body a chat turn's tool calls run as: the turn's conversation, its
+ * class (the person's own message: person_remote; a scheduled turn:
+ * unattended, by `started_by`), the person's message as the reviewer's
+ * evidence, Claude Code as its worker (so localModelGate holds every risky
+ * call), never a local model or a Code tab job. Pure.
+ */
+export function chatTurnMacBody(body: ChatTurnBackgroundBody): MacBody {
+  const s = body.session
+  return {
+    claims: body.claims,
+    session: {
+      id: s.id,
+      userId: s.userId,
+      workspaceId: s.workspaceId,
+      conversationId: s.conversationId,
+      startedBy: s.startedBy,
+      mode: 'background',
+      request: s.request,
+      createdAt: s.createdAt,
+      startWords: s.startWords,
+      localModel: false,
+      deviceName: s.deviceName,
+      folderLabel: 'your home chat',
+      worker: s.worker,
+      codeJob: false,
+    },
+    caller: macCallerClass(s.startedBy),
+  }
 }
 
 /** The code a door that serves no background job answers one with. */
@@ -222,8 +285,8 @@ export const BACKGROUND_JOB_CODE = 'BACKGROUND_JOB'
  * its run and coding agent read from its row.
  */
 export async function authorizeMacBody(request: Request, svc: SupabaseClient): Promise<MacBody | Response>
-export async function authorizeMacBody(request: Request, svc: SupabaseClient, opts: { background: 'allow' }): Promise<MacBody | BackgroundBody | Response>
-export async function authorizeMacBody(request: Request, svc: SupabaseClient, opts: { background?: 'allow' } = {}): Promise<MacBody | BackgroundBody | Response> {
+export async function authorizeMacBody(request: Request, svc: SupabaseClient, opts: { background: 'allow' }): Promise<MacBody | BackgroundBody | ChatTurnBackgroundBody | Response>
+export async function authorizeMacBody(request: Request, svc: SupabaseClient, opts: { background?: 'allow' } = {}): Promise<MacBody | BackgroundBody | ChatTurnBackgroundBody | Response> {
   const checked = await checkSessionToken<MacSessionRow>(request, svc, MAC_SESSION_COLUMNS)
   if (!checked.ok) return checked.response
   const { claims, session } = checked
@@ -250,6 +313,29 @@ export async function authorizeMacBody(request: Request, svc: SupabaseClient, op
       .maybeSingle()
     if (ownError) return apiError('This background job can’t be read', { status: 503, code: 'UNAVAILABLE' })
     const row = own as { agent_run_id?: string | null; worker?: string | null } | null
+    // A main-agent turn: no run, its subject in its key (store.ts chatTurnOfKey).
+    const turn = row && !row.agent_run_id ? chatTurnOfKey(session.idempotency_key) : null
+    if (turn && row?.worker) {
+      return {
+        background: true,
+        subject: 'chat_turn',
+        claims,
+        session: {
+          id: session.id,
+          userId: session.user_id,
+          workspaceId: session.workspace_id,
+          worker: row.worker,
+          job: turn.job,
+          conversationId: turn.conversationId,
+          turnId: turn.turnId,
+          startedBy: session.started_by,
+          request: session.request,
+          createdAt: session.created_at,
+          startWords: wordsOf(session.start_words),
+          deviceName: session.device?.name?.trim() || 'your computer',
+        },
+      }
+    }
     if (!row?.agent_run_id || !row.worker) return conflict('This background job has no run to work on', undefined, BACKGROUND_JOB_CODE)
     return {
       background: true,

@@ -9,7 +9,6 @@ import {
   homeTurnLogLine,
   planHomeTurn,
   recordSkippedHomeTurn,
-  sendHomeTurn,
   type HomeTurnClaim,
   type HomeTurnPlan,
   type HomeTurnPlanResult,
@@ -18,6 +17,7 @@ import {
   type HomeTurnStepResult,
 } from '@/lib/chat/home-turn-server'
 import { hydrateChannelPlan, plannedMessageIds, redactChannelPlan } from '@/lib/chat/channel-turn-server'
+import { ownAgentSend, runOwnAgentHomeTurn, startOwnAgentHomeTurn } from '@/lib/chat/own-agent-turn'
 import {
   TEAM_CHAT_TURN_REQUESTED_EVENT,
   postAsAgent,
@@ -143,10 +143,21 @@ export const teamChatTurn = inngest.createFunction(
       // turn still runs, and the reply stays in their conversation.
       console.warn(teamChatTurnLogLine({ conversationId: data.conversationId, rowId: turnRow.id, messages, outcome: 'no_target' }))
     }
+    // The job set to the person's own Claude Code (src/lib/chat/own-agent-turn.ts): its answer, or our models at once.
+    const own = await runOwnAgentHomeTurn(
+      step,
+      data,
+      turnRow,
+      async () => {
+        const supabase = getServiceClient()
+        return startOwnAgentHomeTurn(supabase, data, () => hydrateChannelPlan(supabase, data, turnPlan), turnRow)
+      },
+      getServiceClient,
+    )
     let step_ = (await step.run('send', async () => {
       const supabase = getServiceClient()
       const hydrated = await hydrateChannelPlan(supabase, data, turnPlan)
-      return teamChatTurnStep(supabase, data, turnRow, target, () => sendHomeTurn(supabase, data, hydrated, turnRow), false)
+      return teamChatTurnStep(supabase, data, turnRow, target, () => ownAgentSend(supabase, data, hydrated, turnRow, own), false)
     })) as TeamChatTurnStep
     for (let n = 1; n <= HOME_TURN_MAX_READ_STEPS && step_.kind === 'reading'; n++) {
       const state = step_.state

@@ -11,7 +11,10 @@
  *      and run token; the computer is the token's own person's);
  *   2. cleans the request (local-model-wire.ts: messages, tools and the
  *      sampling knobs only; no model, no address; 413 past 4 MiB);
- *   3. checks the computer is online with a model picked (else 424
+ *   3. reads the job's model from the person's setting now ("Local models
+ *      found for you, one per job": never from the caller), and checks the
+ *      computer is online and offers it from a server it allowed, or, for a
+ *      job with no model of its own, has a model picked (else 424
  *      COMPUTER_UNAVAILABLE: the AI SDK does not retry a 424, so the step
  *      fails at once with the plain sentence);
  *   4. queues it (local_model_call, migration 733), rings the computer, and
@@ -25,10 +28,14 @@
  *   6. logs the call's one usage row: at no cost, engine `local`, place
  *      `device`, the computer, payer `local`, its tokens (auth.ts drops every
  *      other row a local step would make).
- * What reaches the computer is the cleaned request only: no header, no
- * secret, no token, no address.
+ * What reaches the computer is the cleaned request only, plus the job's own
+ * model's name when it has one: no header, no secret, no token, no address.
+ * The computer checks the model again (a server it allowed lists it now).
+ * A chat turn is bounded to the window the computer read for that model
+ * (localWindowTokens), else the assumed 32K.
  */
 import { getServiceClient } from '@/lib/admin'
+import { resolveJob } from '@/lib/ai/jobs/resolve'
 import { logUsage } from '@/lib/ai/auth'
 import { localModelCallerFrom } from '@/lib/local-agent/local-model-caller'
 import {
@@ -39,13 +46,16 @@ import {
   readDeviceModel,
 } from '@/lib/local-agent/local-model-calls'
 import {
+  boundChatRequest,
   checkChatReply,
   cleanChatRequest,
+  localWindowTokens,
   completionAsSse,
   LOCAL_MODEL_PROVIDER,
   MAX_LOCAL_REQUEST_BYTES,
 } from '@/lib/local-agent/local-model-wire'
 import { ringDoorbell } from '@/lib/local-agent/doorbell'
+import { withheldOffServer, withheldOnLocalChat } from '@/lib/local-agent/off-server-tools'
 
 export const dynamic = 'force-dynamic'
 /** Pick-up (45 s) plus the answer (5 min), and a little to spare. */
@@ -77,22 +87,38 @@ export async function POST(request: Request) {
   } catch {
     return openAiError(400, 'BAD_REQUEST', 'The request is not JSON.')
   }
-  const cleaned = cleanChatRequest(body, bytes)
+  // A chat turn withholds the cloud browser's navigation too (withheldOnLocalChat).
+  const cleaned = cleanChatRequest(body, bytes, caller.family === 'chat' ? withheldOnLocalChat : withheldOffServer)
   if (!cleaned.ok) return openAiError(cleaned.status, cleaned.code, cleaned.message)
-
   const svc = getServiceClient()
-  const device = await readDeviceModel(svc, caller.userId, caller.deviceId).catch(() => null)
+  // The job's own model, from the person's setting as it is now (never from the caller): only while the job is still set to this computer.
+  const resolved = await resolveJob(caller.jobKey, { userId: caller.userId, supabase: svc }).catch(() => null)
+  const own = resolved?.engine === 'local' && resolved.deviceId === caller.deviceId ? (resolved.localModel ?? null) : null
+  const device = await readDeviceModel(svc, caller.userId, caller.deviceId, Date.now(), own).catch(() => null)
   const computer = device?.name.trim() || 'your computer'
   if (!deviceReady(device)) {
     const why = !device
       ? 'That computer isn’t one of yours any more.'
       : !device.online
         ? `${computer} isn’t connected.`
-        : device.networkServer
-          ? `${computer}’s model is served by another machine on its network, and a job’s model calls only go to a model server on the computer itself.`
-          : `${computer} has no local model picked.`
+        : device.modelProblem
+          ? device.modelProblem
+          : device.networkServer
+            ? `${computer}’s model is served by another machine on its network, and a job’s model calls only go to a model server on the computer itself.`
+            : `${computer} has no local model picked.`
     return openAiError(424, 'COMPUTER_UNAVAILABLE', why)
   }
+
+  // A chat turn's call is a view of the home thread, bounded to the
+  // computer's window (boundChatRequest): the session keeps our long window.
+  let call = cleaned.request
+  if (caller.family === 'chat') {
+    const bounded = boundChatRequest(call, localWindowTokens(device.contextWindow))
+    if (!bounded.ok) return openAiError(413, 'REQUEST_TOO_LARGE', bounded.message)
+    call = bounded.request
+  }
+  // The computer runs the job's own model only when the job names one (an app that takes it: deviceReady checked).
+  const queued = device.perJob ? { ...call, model: device.modelLabel } : call
 
   const startedAt = Date.now()
   if (caller.until !== undefined && startedAt >= caller.until) {
@@ -105,7 +131,7 @@ export async function POST(request: Request) {
       deviceId: caller.deviceId,
       jobKey: caller.jobKey,
       subject: caller.subject,
-      request: cleaned.request,
+      request: queued,
       modelLabel: device.modelLabel,
     })
   } catch {
@@ -136,6 +162,7 @@ export async function POST(request: Request) {
       local_model_call: callId,
       ...(caller.workspaceId ? { workspace_id: caller.workspaceId } : {}),
       ...(caller.subject.kind === 'agent_run' ? { agent_run_id: caller.subject.id } : {}),
+      ...(caller.conversationId ? { conversation_id: caller.conversationId } : {}),
     },
     ledger: { jobKey: caller.jobKey, engine: 'local', place: 'device', deviceId: caller.deviceId, payer: 'local' },
   }).catch(() => {})

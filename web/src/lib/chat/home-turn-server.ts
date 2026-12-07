@@ -106,6 +106,7 @@ import {
   internalSecret,
   isHomeTurnTokenReason,
   mintChatRunToken,
+  type ChatRunTokenClaims,
 } from '@/lib/chat/chat-run-token'
 import { persistEveMessage, type EveMessagePart } from '@/lib/chat/eve-message-writer'
 import {
@@ -119,10 +120,11 @@ import {
 } from '@/lib/chat/eve-turn-parts'
 import { signalChatSessionActivity } from '@/lib/chat/idle-compaction-signal'
 import { TEAMMATE_REPORT_KIND, oneLine, parseTeammateReport, type TeammateReport } from '@/lib/chat/teammate-report'
-import { MESSAGE_LABEL_KEY } from '@/lib/chat/message-time'
+import { MESSAGE_ANSWERED_BY_KEY, MESSAGE_LABEL_KEY } from '@/lib/chat/message-time'
 import { eveDispatchOrigin } from '@/lib/eve/dispatch-origin'
 import { readAgentPausedState } from '@/lib/work/agent-paused'
 import {
+  APP_MESSAGE_HANDED_KEY,
   HOME_TURN_KIND,
   HOME_TURN_MAX_REPORTS,
   HOME_TURN_REASONS,
@@ -253,6 +255,8 @@ export type HomeTurnSkip =
   | 'question_pending'
   | 'lookup_failed'
   | 'duplicate'
+  /** An in-app message waited its full time for another turn's lease: recorded so the chat stops waiting. */
+  | 'busy'
 
 /** One report the turn delivers: its chat_messages id and what it says. */
 export interface PlannedReport {
@@ -309,6 +313,12 @@ export interface HomeTurnPlan {
    * fallback), never Native Intelligence's fallback model.
    */
   chatgptPlan?: true
+  /**
+   * The turn's job is set to the person's own Claude Code, which couldn't
+   * take it (own-agent-turn.ts): it runs here, on our models, and its reply
+   * says it fell back, and why. Set by the consumer after the plan step.
+   */
+  ownAgentFellBack?: string
 }
 
 export type HomeTurnPlanResult =
@@ -453,12 +463,22 @@ export function channelOfReason(reason: HomeTurnReason): MessageChannel | null {
 }
 
 /**
- * The text_message_ids column of a channel turn's row, and nothing for any
- * other reason. Migration 411 added it for texts; since 413 it holds every
- * channel's carried messages (one column, read per reason).
+ * True for a reason whose turn carries the person's own messages: a
+ * channel's, or an in-app message handed to their Claude Code
+ * ('app_message', which is no channel: its reply stays in the app). Pure.
+ */
+export function carriesPersonMessages(reason: HomeTurnReason): boolean {
+  return channelOfReason(reason) !== null || reason === 'app_message'
+}
+
+/**
+ * The text_message_ids column of a turn that carries the person's messages,
+ * and nothing for any other reason. Migration 411 added it for texts; since
+ * 413 it holds every channel's carried messages, and since 735 an in-app
+ * turn's (one column, read per reason).
  */
 function channelColumns(reason: HomeTurnReason, messages: readonly PlannedChannelMessage[] | undefined): { text_message_ids?: string[] } {
-  return channelOfReason(reason) ? { text_message_ids: (messages ?? []).map((m) => m.messageId) } : {}
+  return carriesPersonMessages(reason) ? { text_message_ids: (messages ?? []).map((m) => m.messageId) } : {}
 }
 
 /**
@@ -477,19 +497,25 @@ export async function undeliveredChannelMessages(
   now: number = Date.now(),
 ): Promise<PlannedChannelMessage[]> {
   const channel = channelOfReason(reason)
-  if (!channel) return []
-  const [messages, turns] = await Promise.all([
-    supabase
-      .from('chat_messages')
-      .select('created_at, ui_message')
-      .eq('conversation_id', scope.conversationId)
-      .eq('user_id', scope.userId)
-      .eq('workspace_id', scope.workspaceId)
-      .eq('role', 'user')
-      // A text Phase 1 SMS wrote (kind text_message) still counts, so one sent
+  if (!channel && reason !== 'app_message') return []
+  const rows = supabase
+    .from('chat_messages')
+    .select('created_at, ui_message')
+    .eq('conversation_id', scope.conversationId)
+    .eq('user_id', scope.userId)
+    .eq('workspace_id', scope.workspaceId)
+    .eq('role', 'user')
+  // An in-app message is one the app handed over (api/account/chat/hand-over
+  // marks its row), never one the browser's own eve turn answered.
+  const theirs = channel
+    ? // A text Phase 1 SMS wrote (kind text_message) still counts, so one sent
       // just before the channels became one layer is still answered.
-      .in('ui_message->metadata->>kind', channel === SMS_CHANNEL ? [CHANNEL_MESSAGE_KIND, LEGACY_TEXT_MESSAGE_KIND] : [CHANNEL_MESSAGE_KIND])
-      .eq('ui_message->metadata->>channel', channel)
+      rows
+        .in('ui_message->metadata->>kind', channel === SMS_CHANNEL ? [CHANNEL_MESSAGE_KIND, LEGACY_TEXT_MESSAGE_KIND] : [CHANNEL_MESSAGE_KIND])
+        .eq('ui_message->metadata->>channel', channel)
+    : rows.eq(`ui_message->metadata->>${APP_MESSAGE_HANDED_KEY}`, 'true')
+  const [messages, turns] = await Promise.all([
+    theirs
       .gte('created_at', new Date(now - CHANNEL_TURN_WINDOW_MS).toISOString())
       .order('created_at', { ascending: false })
       .limit(CHANNEL_TURN_MAX_MESSAGES * 2),
@@ -1007,8 +1033,9 @@ export async function planHomeTurn(
     let approvals: HomeTurnApprovals | undefined
     let dreamer: HomeTurnDreamer | undefined
     let channelMessages: PlannedChannelMessage[] | undefined
-    if (channelOfReason(data.reason)) {
-      // The person's messages no earlier turn of the channel carried (never the payload's word for which).
+    if (carriesPersonMessages(data.reason)) {
+      // The person's messages no earlier turn of the channel (or, for an
+      // in-app turn, of the app) carried (never the payload's word for which).
       const pending = await undeliveredChannelMessages(supabase, data, data.reason, deps.now)
       if (pending.length === 0) return { ok: false, reason: 'nothing_new' }
       channelMessages = pending
@@ -1405,6 +1432,25 @@ async function claimRow(
 }
 
 /** Settle or annotate a row (and touch its lease). Never throws. */
+/**
+ * Settle a claimed turn that never sent anything as failed (a scheduled turn
+ * whose job on the person's own Claude Code skips it: own-agent-turn.ts). A
+ * failed row is claimed again by the next turn with its key, so what it
+ * carried waits for that one. Never throws.
+ */
+export async function failUnsentHomeTurn(supabase: SupabaseClient, rowId: string, error: string): Promise<void> {
+  await updateRow(supabase, rowId, { status: 'failed', error: error.slice(0, 200) })
+}
+
+/**
+ * Touch a claimed turn's row (the lease a second run checks against
+ * HOME_TURN_RESUME_AFTER_MS): a turn waiting on the person's own Claude Code
+ * (own-agent-turn.ts) touches it at every look. Never throws.
+ */
+export async function touchHomeTurn(supabase: SupabaseClient, rowId: string): Promise<void> {
+  await updateRow(supabase, rowId, {})
+}
+
 async function updateRow(supabase: SupabaseClient, rowId: string, patch: Record<string, unknown>): Promise<void> {
   try {
     const { error } = await supabase.from('home_turn').update({ ...patch, updated_at: new Date().toISOString() }).eq('id', rowId)
@@ -1427,6 +1473,55 @@ export interface HomeTurnReadState {
   parts: EveTurnPartsSnapshot
   /** The session the turn went to when the send moved it off the plan's (isSendSessionGoneError); absent: the plan's. */
   sessionId?: string
+  /** The person's own Claude Code answered the turn, or it fell back from there to our models (own-agent-turn.ts). */
+  ownAgent?: OwnAgentTurnMark
+}
+
+/**
+ * How a main-agent turn set to the person's own Claude Code went
+ * (src/lib/chat/own-agent-turn.ts), carried to the reply's metadata: who
+ * answered (the message's source line names "Claude Code on <computer>"),
+ * or that it fell back to our models and why.
+ */
+export type OwnAgentTurnMark =
+  | {
+      answeredBy: 'claude_code'
+      /** "Claude Code on <computer>", for the message's source line. */
+      label: string
+      sessionId: string
+      model: string | null
+      /** The thread's eve session when the turn was planned: released once the answer is written (the next turn on our models starts fresh, primed with it). */
+      threadSessionId: string | null
+    }
+  | { fellBackFrom: 'claude_code'; reason: string }
+
+/** The reply's metadata for a turn's own-agent mark. Pure. */
+export function ownAgentMarkMetadata(mark: OwnAgentTurnMark | undefined): Record<string, unknown> {
+  if (!mark) return {}
+  if ('answeredBy' in mark) {
+    return { [MESSAGE_ANSWERED_BY_KEY]: mark.label, answered_engine: 'claude_code', own_agent_session: mark.sessionId, ...(mark.model ? { answered_model: mark.model } : {}) }
+  }
+  return { fell_back_from: 'claude_code', fell_back_reason: mark.reason.slice(0, 300) }
+}
+
+/**
+ * After Claude Code's answer is written, the thread's eve session no longer
+ * holds the whole conversation: it is released (only while it is still the
+ * one the turn was planned on), so the next turn on our models starts a
+ * fresh session primed with the stored thread, the exchange included
+ * (ensureHomeSession's primer for a server turn; the mint's history primer
+ * for the person's window, which drops a handle whose session the thread no
+ * longer names: eve-chat-transport.ts). Best-effort.
+ */
+export async function releaseThreadSession(supabase: SupabaseClient, data: HomeTurnRequestedData, sessionId: string): Promise<void> {
+  const { error } = await supabase
+    .from('chat_conversations')
+    .update({ eve_session_id: null })
+    .eq('id', data.conversationId)
+    .eq('user_id', data.userId)
+    .eq('workspace_id', data.workspaceId)
+    .eq('eve_session_id', sessionId)
+  if (error) console.warn(`[home-turn] releasing the thread's session failed for conversation ${data.conversationId}: ${error.message}`)
 }
 
 /** How a read ended. */
@@ -1547,6 +1642,7 @@ export async function readHomeTurnEvents(
   const sink = { emit: () => {} }
   const state = (): HomeTurnReadState => ({
     ...(start.sessionId ? { sessionId: start.sessionId } : {}),
+    ...(start.ownAgent ? { ownAgent: start.ownAgent } : {}),
     nextIndex,
     ownDeliveryIds: own,
     seenOwn,
@@ -1672,6 +1768,52 @@ export type HomeTurnStepResult =
   | { kind: 'failed'; error: string }
 
 /**
+ * The update a turn sends (its primer apart): the send's, and what the
+ * person's own Claude Code is handed when it answers the turn instead
+ * (own-agent-turn.ts). Null when there is nothing to say. Pure.
+ */
+export function homeTurnUpdateBody(rowId: string, reason: HomeTurnRequestedData['reason'], plan: HomeTurnPlan): string | null {
+  return buildHomeTurnBody(rowId, reason, {
+    reports: plan.reports.map((r) => r.report),
+    digest: plan.digest ?? null,
+    events: plan.events ?? null,
+    guestAsks: plan.guestAsks ?? null,
+    agentAnswers: plan.agentAnswers ?? null,
+    checkIn: plan.checkIn ?? null,
+    approvals: plan.approvals ?? null,
+    dreamer: plan.dreamer ?? null,
+    channelMessages: plan.channelMessages ?? [],
+    channelPlace: plan.channelPlace,
+  })
+}
+
+/** A read state that carries the plan's fall-back from Claude Code, if any. Pure. */
+function withFellBack(state: HomeTurnReadState, plan: HomeTurnPlan): HomeTurnReadState {
+  return plan.ownAgentFellBack ? { ...state, ownAgent: { fellBackFrom: 'claude_code', reason: plan.ownAgentFellBack } } : state
+}
+
+/**
+ * The claims a home turn's server token carries (homeTurnToken's), with an
+ * expiry: the spec rebuild's input when the person's own Claude Code is
+ * handed the turn's brief (own-agent-turn.ts), so its system prompt is the
+ * one the turn would have had on our models.
+ */
+export function homeTurnClaims(data: HomeTurnRequestedData, ttlMs = HOME_TURN_READ_TOKEN_TTL_MS): ChatRunTokenClaims {
+  const channel = channelOfReason(data.reason)
+  const principal = channel
+    ? ({ server: 'channel_turn', surface: channel } as const)
+    : ({ server: 'home_turn', ...(isHomeTurnTokenReason(data.reason) ? { homeTurnReason: data.reason } : {}) } as const)
+  return {
+    conversationId: data.conversationId,
+    workspaceId: data.workspaceId,
+    userId: data.userId,
+    ...principal,
+    ...(channel && data.guestId ? { guestId: data.guestId } : {}),
+    exp: Date.now() + ttlMs,
+  } as ChatRunTokenClaims
+}
+
+/**
  * Step 3: send the message (once), then read. The row moves claimed → sent
  * TOGETHER with the turn's start index (the plan's tail), in one conditional
  * update, before anything is sent: a retried step finds the row `sent` and
@@ -1700,22 +1842,11 @@ export async function sendHomeTurn(
     if (current?.status !== 'sent' || current.stream_position == null) return { kind: 'failed', error: 'send_unconfirmed' }
     // The row names the session the send went to (a fresh one when eve refused the plan's).
     const sentTo = current.eve_session_id && current.eve_session_id !== plan.sessionId ? current.eve_session_id : undefined
-    return continueHomeTurn(supabase, data, plan, row, newHomeTurnReadState(row.id, current.stream_position, null, sentTo), io)
+    return continueHomeTurn(supabase, data, plan, row, withFellBack(newHomeTurnReadState(row.id, current.stream_position, null, sentTo), plan), io)
   }
 
-  const update = buildHomeTurnBody(row.id, data.reason, {
-    reports: plan.reports.map((r) => r.report),
-    digest: plan.digest ?? null,
-    events: plan.events ?? null,
-    guestAsks: plan.guestAsks ?? null,
-    agentAnswers: plan.agentAnswers ?? null,
-    checkIn: plan.checkIn ?? null,
-    approvals: plan.approvals ?? null,
-    dreamer: plan.dreamer ?? null,
-    channelMessages: plan.channelMessages ?? [],
-    channelPlace: plan.channelPlace,
-  })
-  const body = update ? withHomeTurnPrimer(update, plan.primer, { lead: channelOfReason(data.reason) !== null }) : null
+  const update = homeTurnUpdateBody(row.id, data.reason, plan)
+  const body = update ? withHomeTurnPrimer(update, plan.primer, { lead: carriesPersonMessages(data.reason) }) : null
   if (!update || !body) {
     await updateRow(supabase, row.id, { status: 'failed', error: 'empty_body' })
     return { kind: 'failed', error: 'empty_body' }
@@ -1756,7 +1887,7 @@ export async function sendHomeTurn(
     }
     ;({ session, response, sessionId, fromIndex } = moved)
   }
-  const start = newHomeTurnReadState(row.id, fromIndex, acceptedDeliveryIdOf(response), sessionId === plan.sessionId ? undefined : sessionId)
+  const start = withFellBack(newHomeTurnReadState(row.id, fromIndex, acceptedDeliveryIdOf(response), sessionId === plan.sessionId ? undefined : sessionId), plan)
   const sendSession = session
   return { kind: 'read', result: await readBudgeted(session, row.id, start, budgetMs, budgetContinuer(() => sendSession)) }
 }
@@ -1830,7 +1961,7 @@ async function moveToFreshSession(
     fromIndex = tail.tailIndex + 1
     const carried = plan.channelMessages ? new Set(plan.channelMessages.map((m) => m.messageId)) : undefined
     const primer = tail.tailIndex < 0 ? await (io.renderPrimer ?? (() => renderFreshSessionPrimer(supabase, data, carried)))().catch(() => null) : null
-    body = withHomeTurnPrimer(update, primer, { lead: channelOfReason(data.reason) !== null })
+    body = withHomeTurnPrimer(update, primer, { lead: carriesPersonMessages(data.reason) })
     const { data: moved, error } = await supabase
       .from('home_turn')
       .update({ status: 'sent', eve_session_id: sessionId, stream_position: fromIndex, updated_at: new Date().toISOString() })
@@ -1918,6 +2049,8 @@ export function homeTurnLabel(plan: Pick<HomeTurnPlan, 'reports'>, reason: HomeT
   if (reason === 'agent_ask') return 'Their agent asked'
   if (reason === 'approval') return 'After your approval'
   if (reason === 'dreamer') return 'From your researcher'
+  // The person's own message typed in the app: its reply is an ordinary one, with no line.
+  if (reason === 'app_message') return ''
   if (plan.reports.length === 1) return oneLine(plan.reports[0].report.title, HOME_TURN_LABEL_CHARS) || 'Update'
   return plan.reports.length > 1 ? `${plan.reports.length} updates` : 'Update'
 }
@@ -2001,6 +2134,7 @@ export async function finishHomeTurn(
         reason: data.reason,
         ...(label ? { [MESSAGE_LABEL_KEY]: label } : {}),
         ...urgentMeta,
+        ...ownAgentMarkMetadata(state.ownAgent),
       },
     })
     written = result.written
@@ -2026,6 +2160,7 @@ export async function finishHomeTurn(
         ...(opts.prepOnly ? { prep_only: true } : {}),
         ...(quietButHeld ? { ended_quiet: true } : {}),
         ...urgentMeta,
+        ...ownAgentMarkMetadata(state.ownAgent),
       },
     })
     written = result.written
@@ -2039,6 +2174,11 @@ export async function finishHomeTurn(
     ...(state.eveTurnId ? { eve_turn_id: state.eveTurnId } : {}),
     error: read.done ? (read.end === 'completed' ? null : read.end) : 'watch_exhausted',
   })
+  // Claude Code answered (own-agent-turn.ts): the thread's eve session never
+  // saw the exchange, so it is released and the next turn starts fresh, primed
+  // with the stored thread. A check-in never touched the thread's session.
+  const own = state.ownAgent
+  if (written && own && 'answeredBy' in own && own.threadSessionId && data.reason !== 'check_in') await releaseThreadSession(supabase, data, own.threadSessionId)
   // A check-in never touched the home thread's session: nothing for its idle compaction.
   if (data.reason !== 'check_in') signalChatSessionActivity({ conversationId: data.conversationId, workspaceId: data.workspaceId, userId: data.userId, source: 'turn' })
   // Never the reply's words (an Inngest step output): a channel turn's post re-reads the stored reply.

@@ -137,8 +137,17 @@ describe('resolveJobFromSetting', () => {
       model: jobDefinition('dreamer').default.model,
       effort: jobDefinition('dreamer').default.effort ?? null,
     })
-    // A computer's model runs only the server jobs wired for it (phase 4): not meetings.
+    // A computer's model runs only the jobs wired for it: not quick asks or skills (meetings take one since the conversation jobs).
+    expect(resolveJobFromSetting('skills', setting('skills', { engine: 'local', deviceId: '00000000-0000-4000-8000-000000000001' }), PAID)).toMatchObject({
+      engine: 'ours',
+      settingIgnored: 'engine_not_allowed',
+    })
     expect(resolveJobFromSetting('meetings', setting('meetings', { engine: 'local', deviceId: '00000000-0000-4000-8000-000000000001' }), PAID)).toMatchObject({
+      engine: 'local',
+      settingIgnored: null,
+    })
+    // Claude Code never runs meetings.
+    expect(resolveJobFromSetting('meetings', setting('meetings', { engine: 'claude_code', deviceId: '00000000-0000-4000-8000-000000000001' }), PAID)).toMatchObject({
       engine: 'ours',
       settingIgnored: 'engine_not_allowed',
     })
@@ -151,6 +160,18 @@ describe('resolveJobFromSetting', () => {
       settingIgnored: null,
     })
     expect(resolveJobFromSetting('main_messages', setting('main_messages', { engine: 'chatgpt_plan' }), PAID).settingIgnored).toBe('engine_not_allowed')
+  })
+
+  it('one per job: a local model by name; the job’s default stays what a fallback runs', () => {
+    const mac = '00000000-0000-4000-8000-000000000001'
+    const dreamer = jobDefinition('dreamer')
+    const out = resolveJobFromSetting('dreamer', setting('dreamer', { engine: 'local', deviceId: mac, model: 'qwen3:1.7b' }), PAID)
+    expect(out).toMatchObject({ engine: 'local', deviceId: mac, localModel: 'qwen3:1.7b', model: dreamer.default.model, settingIgnored: null })
+    expect(resolveJobFromSetting('dreamer', setting('dreamer', { engine: 'local', deviceId: mac }), PAID).localModel).toBeNull()
+    expect(resolveJobFromSetting('drafts', setting('drafts', { model: MAIN_MODEL }), PAID).localModel).toBeUndefined()
+    for (const bad of ['has space', 'x'.repeat(201), '']) {
+      expect(checkJobSetting(dreamer, setting('dreamer', { engine: 'local', deviceId: mac, model: bad || 'a\u0001' })), bad).toBe('model_not_allowed')
+    }
   })
 
   it('phase 2: a job set to the person\'s ChatGPT plan runs its plan model while a plan is connected, else Auto', () => {
@@ -223,7 +244,7 @@ describe('resolveJobs / resolveJob (reading the rows)', () => {
     const state = fakeState()
     state.rows.push(
       row(USER, 'drafts', { model: 'claude-haiku-5-5' }),
-      // A stray row for the main agent: never read, the account decides.
+      // A row on our models for the main agent counts for nothing: the account's pick decides.
       row(USER, 'main_messages', { model: 'claude-opus-5-5' }),
       row('someone-else', 'memory', { model: 'gpt-5.6-luna' }),
     )
@@ -236,8 +257,20 @@ describe('resolveJobs / resolveJob (reading the rows)', () => {
     expect(state.queries).toHaveLength(1)
     expect(state.queries[0].filters).toEqual([
       ['user_id', USER],
-      ['job_key', ['drafts', 'memory']],
+      ['job_key', ['drafts', 'main_messages', 'memory']],
     ])
+  })
+
+  it('the main agent\'s own messages: a row on another engine is the setting, else the account\'s pick', async () => {
+    const DEVICE = '00000000-0000-4000-8000-000000000001'
+    const state = fakeState()
+    state.rows.push(row(USER, 'main_messages', { engine: 'local', device_id: DEVICE, if_unavailable: 'fallback' }))
+    state.metadata[USER] = { agent_model: 'gpt-5.6-terra' }
+    const out = await resolveJob('main_messages', { userId: USER, supabase: fakeSupabase(state), plan: PAID })
+    expect(out).toMatchObject({ engine: 'local', deviceId: DEVICE, source: 'setting', rule: { ifUnavailable: 'fallback' }, ruleSource: 'setting' })
+    // Its row gone: the pick again.
+    state.rows.length = 0
+    expect(await resolveJob('main_messages', { userId: USER, supabase: fakeSupabase(state), plan: PAID })).toMatchObject({ engine: 'ours', model: 'gpt-5.6-terra' })
   })
 
   it('no table yet: the main agent\'s pick still applies (it lives on the account)', async () => {

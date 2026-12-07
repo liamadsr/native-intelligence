@@ -107,6 +107,7 @@
  * (expiry ignored — the run already happened): a forged surface claim is not a
  * free turn.
  */
+import { currentFellBack } from '../lib/local-turn.js'
 import { defineHook } from 'eve/hooks'
 import { defineState } from 'eve/context'
 import { isLocalBrowserHandoffStep } from '../lib/browser-permission-handoff.js'
@@ -312,6 +313,8 @@ async function settle(event: unknown, ctx: HookCtx, outcome: SettleOutcome): Pro
     const contextParts = turnId ? contextPartsFor(turnId) : null
     // How the turn's model was chosen (auto model selection), for the usage row.
     const modelRoute = report ? currentTurnModelRoute() : null
+    // A job set to a computer whose turn ran (or finished) on our models: the row says so.
+    const fellBack = report ? currentFellBack() : null
     const current = report
       ? [
           withHelperOf(
@@ -320,6 +323,7 @@ async function settle(event: unknown, ctx: HookCtx, outcome: SettleOutcome): Pro
               ...(cardTokens === null ? {} : { cardContextTokens: cardTokens }),
               ...(contextParts ? { contextParts } : {}),
               ...(modelRoute ? { modelRoute } : {}),
+              ...(fellBack ? { fellBack } : {}),
             }),
             ctx,
           ),

@@ -50,6 +50,7 @@ export const HOME_TURN_REASON_JOB: Record<HomeTurnReason, JobKey> = {
   slack: 'main_messages',
   team_chat: 'main_messages',
   approval: 'main_messages',
+  app_message: 'main_messages',
   call: 'phone_calls',
   helper_report: 'main_scheduled',
   event: 'main_scheduled',

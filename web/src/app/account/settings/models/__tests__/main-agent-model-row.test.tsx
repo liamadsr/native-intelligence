@@ -17,7 +17,7 @@ vi.mock('next/link', () => ({
 }))
 
 import { MainAgentModelRow, mainAgentModelText } from '../main-agent-model-row'
-import { makeResponse, modelId } from './fixtures'
+import { ANA_LAPTOP, MAPLE_MAC, MAPLE_READY, makeResponse, modelId } from './fixtures'
 import type { AiJobsResponse } from '@/lib/ai/jobs/api-types'
 
 let container: HTMLDivElement
@@ -61,6 +61,13 @@ describe('MainAgentModelRow', () => {
     expect(mainAgentModelText(chosen)).toBe('Claude Sonnet 5.5')
     const free = makeResponse({ plan: 'chatgpt' })
     expect(mainAgentModelText(free)).toBe(free.chatgptPlanModel!.label)
+  })
+
+  it('names the computer when the main agent runs on one: its local model, or Claude Code', () => {
+    const local = makeResponse({ localComputers: [MAPLE_READY], ownAgentDevices: [MAPLE_MAC], settings: { main_messages: { engine: 'local', deviceId: MAPLE_MAC.deviceId } } })
+    expect(mainAgentModelText(local)).toBe('qwen3:32b on Maple Mac')
+    const own = makeResponse({ ownAgentDevices: [ANA_LAPTOP], settings: { main_messages: { engine: 'claude_code', deviceId: ANA_LAPTOP.deviceId } } })
+    expect(mainAgentModelText(own)).toBe('Claude Code on Ana’s MacBook')
   })
 
   it('keeps the link when the read fails', async () => {

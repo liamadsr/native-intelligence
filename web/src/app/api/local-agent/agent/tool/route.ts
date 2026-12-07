@@ -60,6 +60,14 @@
  *    risky call held for the person. Nothing above applies to it but the
  *    token, session, workspace and membership checks and the usage limit.
  *
+ * 10. A main-agent turn on the person's own Claude Code (a background job with
+ *    no run: src/lib/chat/own-agent-turn.ts): the background checks
+ *    (background-tools.ts chatTurnToolPrecheck: the switches, the turn still
+ *    waiting, the 200-call bound, `get_job_brief`, the tools no job off our
+ *    servers gets), then 8 as a job on a coding agent (chatTurnMacBody: the
+ *    person's own message is person_remote, a scheduled turn unattended; the
+ *    reviewer's evidence the person's message stored at the hand-over).
+ *
  * Status writes are an agent's (one hop from the person), id-based tools are
  * fenced to the session's workspace, and a session token carries no JWT, so
  * the tools that call back into the app as the person are not here.
@@ -80,7 +88,9 @@ import {
 import { callerMayCall, callerRefusalMessage } from '@/lib/safety/caller'
 import {
   authorizeMacBody,
+  chatTurnMacBody,
   macCeiling,
+  type MacBody,
   macCreateToolsOptions,
   macDispatchContext,
   macExcludedTools,
@@ -96,7 +106,8 @@ import { isMacNativeTool, runMacNativeTool, unattendedToolReview } from '@/lib/l
 import { createMacWebTools, isMacWebTool } from '@/lib/local-agent/web-tools'
 import { chatgptPlanFor } from '@/lib/chatgpt/plan-route'
 import { unattendedGoAheadRefusal } from '@/lib/ai/tools/go-ahead'
-import { backgroundToolCall } from '@/lib/local-agent/background-tools'
+import { backgroundToolCall, chatTurnToolPrecheck } from '@/lib/local-agent/background-tools'
+import { withheldOffServer } from '@/lib/local-agent/off-server-tools'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -124,36 +135,6 @@ export async function POST(request: Request) {
   if (authorized instanceof Response) return authorized
   const usage = await usageRefusal(authorized.session.userId, authorized.session.workspaceId)
   if (usage) return usage
-  if ('background' in authorized) {
-    let call: MacToolCallBody
-    try {
-      call = (await request.json()) as MacToolCallBody
-    } catch {
-      return badRequest('invalid JSON body')
-    }
-    if (!call || typeof call !== 'object' || typeof call.toolName !== 'string' || !call.toolName) return badRequest('missing toolName')
-    try {
-      const answered = await backgroundToolCall(svc, authorized, { toolName: call.toolName, input: call.input ?? {} })
-      return NextResponse.json(answered.body, { status: answered.status })
-    } catch (err) {
-      console.error('[local-agent] background tool failed:', err instanceof Error ? err.message : err)
-      return apiError('Could not run that just now. Try again.', { status: 503, code: 'UNAVAILABLE' })
-    }
-  }
-  // A job a loop started (L5): its class, and the loop's saved request as the
-  // reviewer's evidence. A failed read refuses: never the attended policy.
-  let unattended: Awaited<ReturnType<typeof unattendedToolReview>>
-  try {
-    unattended = await unattendedToolReview(svc, { userId: authorized.session.userId, sessionId: authorized.session.id })
-  } catch (err) {
-    console.error('[local-agent] unattended review lookup failed:', err instanceof Error ? err.message : err)
-    return apiError('Could not check how this job was started. Try again.', { status: 503, code: 'UNAVAILABLE' })
-  }
-  // The kill switch or the workspace's pause reached a loop's job mid-flight:
-  // nothing runs, and the job was asked to stop (S1, S2).
-  if (unattended && 'refused' in unattended) return apiError(unattended.reason, { status: 403, code: unattended.code })
-  const mac = unattended ? { ...authorized, caller: unattended.caller } : authorized
-
   let body: MacToolCallBody
   try {
     body = (await request.json()) as MacToolCallBody
@@ -161,8 +142,48 @@ export async function POST(request: Request) {
     return badRequest('invalid JSON body')
   }
   if (!body || typeof body !== 'object' || Array.isArray(body)) return badRequest('invalid JSON body')
-  const toolName = body.toolName
-  if (!toolName || typeof toolName !== 'string') return badRequest('missing toolName')
+  if (!body.toolName || typeof body.toolName !== 'string') return badRequest('missing toolName')
+  let toolName: string = body.toolName
+  let input: unknown = body.input
+
+  let mac: MacBody
+  let unattended: Awaited<ReturnType<typeof unattendedToolReview>> = null
+  if ('background' in authorized && authorized.subject !== 'chat_turn') {
+    try {
+      const answered = await backgroundToolCall(svc, authorized, { toolName, input: input ?? {} })
+      return NextResponse.json(answered.body, { status: answered.status })
+    } catch (err) {
+      console.error('[local-agent] background tool failed:', err instanceof Error ? err.message : err)
+      return apiError('Could not run that just now. Try again.', { status: 503, code: 'UNAVAILABLE' })
+    }
+  } else if ('background' in authorized) {
+    // A main-agent turn on the person's Claude Code (10): the background checks,
+    // then everything below as a job on a coding agent (chatTurnMacBody).
+    try {
+      const pre = await chatTurnToolPrecheck(svc, authorized, { toolName, input: input ?? {} })
+      if ('answer' in pre) return NextResponse.json(pre.answer.body, { status: pre.answer.status })
+      toolName = pre.call.toolName
+      input = pre.call.input
+    } catch (err) {
+      console.error('[local-agent] chat turn tool check failed:', err instanceof Error ? err.message : err)
+      return apiError('Could not run that just now. Try again.', { status: 503, code: 'UNAVAILABLE' })
+    }
+    mac = chatTurnMacBody(authorized)
+  } else {
+    // A job a loop started (L5): its class, and the loop's saved request as the
+    // reviewer's evidence. A failed read refuses: never the attended policy.
+    try {
+      unattended = await unattendedToolReview(svc, { userId: authorized.session.userId, sessionId: authorized.session.id })
+    } catch (err) {
+      console.error('[local-agent] unattended review lookup failed:', err instanceof Error ? err.message : err)
+      return apiError('Could not check how this job was started. Try again.', { status: 503, code: 'UNAVAILABLE' })
+    }
+    // The kill switch or the workspace's pause reached a loop's job mid-flight:
+    // nothing runs, and the job was asked to stop (S1, S2).
+    if (unattended && 'refused' in unattended) return apiError(unattended.reason, { status: 403, code: unattended.code })
+    mac = unattended ? { ...authorized, caller: unattended.caller } : authorized
+  }
+  const chatTurn = 'background' in authorized
 
   const ctx = macDispatchContext(svc, mac)
   if (unattended) {
@@ -202,7 +223,7 @@ export async function POST(request: Request) {
         svc,
         { userId: mac.session.userId, workspaceId: mac.session.workspaceId, sessionId: mac.session.id },
         toolName,
-        body.input,
+        input,
         { callId: body.callId, turnId: body.turnId, sessionId: body.sessionId },
       )
       return NextResponse.json(result.body, { status: result.status })
@@ -231,7 +252,7 @@ export async function POST(request: Request) {
       defer: deferAfterResponse,
       chatgptPlan,
     })
-    return runTool(ctx, toolName, body.input, scope, web, { sideEffect: null })
+    return runTool(ctx, toolName, input, scope, web, { sideEffect: null })
   }
 
   // ── CEILING (re-derived from the session, never model-visible) ─────────────
@@ -247,6 +268,8 @@ export async function POST(request: Request) {
   })
   const ceilingOpts = { caller: mac.caller, localModel: mac.session.localModel, codeJob: mac.session.codeJob }
   const ceiling = worker ? macWorkerCeiling(chatCeiling, externalMcpToolNames, ceilingOpts) : macCeiling(chatCeiling, externalMcpToolNames, ceilingOpts)
+  // A main-agent turn off our servers never gets what no such job gets (off-server-tools.ts).
+  if (chatTurn) for (const name of [...ceiling]) if (withheldOffServer(name)) ceiling.delete(name)
   if (toolName !== 'search_tools' && !ceiling.has(toolName)) {
     // Fail-closed boundary (F1 lesson). An out-of-ceiling or unknown call never executes.
     return outOfCeiling(toolName, "is not in this conversation's ceiling")
@@ -264,12 +287,12 @@ export async function POST(request: Request) {
   // searches) are internal writes the reviewer never sees, so the agent, or
   // text it read, could claim the yes and run them in a loop.
   if (unattended || worker) {
-    const noYes = unattendedGoAheadRefusal(body.input)
+    const noYes = unattendedGoAheadRefusal(input)
     if (noYes) return NextResponse.json({ output: noYes })
   }
   // A coding agent's writes are bounded per job (worker-write-budget.ts:
   // process-local counts), last before the call runs: refused ones don't count.
-  if (worker && !countWorkerWrite(mac.session.id, toolName, body.input).allowed) {
+  if (worker && !countWorkerWrite(mac.session.id, toolName, input).allowed) {
     return apiError(WRITE_BUDGET_MESSAGE, { status: 429, code: WRITE_BUDGET_CODE })
   }
 
@@ -278,7 +301,7 @@ export async function POST(request: Request) {
   return runTool(
     ctx,
     toolName,
-    body.input,
+    input,
     scope,
     {
       // A worker has no dynamic loading: its search answers each match's schema (worker-tools.ts).

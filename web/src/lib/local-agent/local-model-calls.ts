@@ -36,7 +36,8 @@
  * route answers the agent at once with a plain reason, and nothing hangs.
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { chosenServerOnThisComputer, cleanLocalModels } from './local-models'
+import { chosenServerOnThisComputer, cleanLocalModels, jobModelsOf, type LocalJobModel, type LocalModelsReport } from './local-models'
+import { jobModelProblem } from './local-models-view'
 import { isOnline } from './store'
 import { MAX_REPORTED_COMPLETION_TOKENS, MAX_REPORTED_PROMPT_TOKENS } from './local-model-wire'
 
@@ -65,14 +66,37 @@ export interface DeviceModel {
   modelLabel: string | null
   /** A model is picked there, but on another machine on its network (S1): no job's calls go to it. */
   networkServer: boolean
+  /**
+   * The job named its own model there ("Local models found for you, one per
+   * job"): the app takes it (`localModelPerJob`), and the call carries it.
+   */
+  perJob: boolean
+  /** The model's window as the computer last read it, else null. */
+  contextWindow: number | null
+  /** Why the job's own model can't run there now, in one sentence; null when it can (or no model was named). */
+  modelProblem: string | null
+}
+
+/**
+ * The job's own model on a computer: whether it can run there, and why not.
+ * Only a model a server on the computer itself lists (running, or installed
+ * and startable), whose server has the person's yes for jobs. Pure.
+ */
+export function jobModelOn(report: LocalModelsReport | null, model: string, computer: string): { found: LocalJobModel | null; problem: string | null } {
+  const models = jobModelsOf(report)
+  return { found: models.find((m) => m.model === model) ?? null, problem: jobModelProblem(models, model, computer) }
 }
 
 const isMissing = (e: { code?: string; message?: string } | null | undefined) =>
   !!e && (e.code === '42P01' || e.code === 'PGRST205' || e.code === '42703' || /does not exist|could not find/i.test(e.message ?? ''))
 
-/** The person's computer and its chosen model, or null (not theirs, or gone). */
-export async function readDeviceModel(svc: Svc, userId: string, deviceId: string, now = Date.now()): Promise<DeviceModel | null> {
-  const { data, error } = await svc.from('user_device').select('id, name, last_seen_at, local_models, capabilities').eq('user_id', userId).eq('id', deviceId).maybeSingle()
+/**
+ * The person's computer and the model a job runs on there, or null (not
+ * theirs, or gone: removed from their computers too). `jobModel`: the job's own model (its setting), else the
+ * model picked on the computer.
+ */
+export async function readDeviceModel(svc: Svc, userId: string, deviceId: string, now = Date.now(), jobModel: string | null = null): Promise<DeviceModel | null> {
+  const { data, error } = await svc.from('user_device').select('id, name, last_seen_at, local_models, capabilities').eq('user_id', userId).eq('id', deviceId).is('removed_at', null).maybeSingle()
   if (error) {
     if (isMissing(error)) return null
     throw new Error(`device read failed: ${error.message}`)
@@ -81,17 +105,44 @@ export async function readDeviceModel(svc: Svc, userId: string, deviceId: string
   const row = data as { id: string; name: string | null; last_seen_at: string | null; local_models: unknown; capabilities?: unknown }
   const report = cleanLocalModels(row.local_models)
   const chosen = report?.chosen ?? null
-  const answers = Array.isArray(row.capabilities) && row.capabilities.includes('localModelCalls')
+  const caps = Array.isArray(row.capabilities) ? (row.capabilities as unknown[]) : []
+  const answers = caps.includes('localModelCalls')
+  const name = row.name ?? ''
+  const online = isOnline(row.last_seen_at, now)
+  if (jobModel) {
+    // The job's own model: an app that takes one, the model on a server it allowed (S1: on the computer itself).
+    if (!answers || !caps.includes('localModelPerJob')) {
+      const problem = `Update the Native Intelligence app on ${name || 'that computer'} to run ${jobModel} for this job.`
+      return { deviceId: row.id, name, online, capable: false, modelLabel: null, networkServer: false, perJob: false, contextWindow: null, modelProblem: problem }
+    }
+    const { found, problem } = jobModelOn(report, jobModel, name || 'that computer')
+    const capable = !problem
+    return {
+      deviceId: row.id,
+      name,
+      online,
+      capable,
+      modelLabel: capable ? jobModel : null,
+      networkServer: false,
+      perJob: true,
+      contextWindow: found?.contextWindow ?? null,
+      modelProblem: problem,
+    }
+  }
   const picked = answers && report?.canRunLocal === true && !!chosen?.server && !!chosen.model
   // A job's calls go only to a model server on the computer itself (S1).
   const here = picked && chosenServerOnThisComputer(report)
+  const window = here ? (report!.servers.find((s) => s.id === chosen!.server)?.contextWindows[chosen!.model!] ?? null) : null
   return {
     deviceId: row.id,
-    name: row.name ?? '',
-    online: isOnline(row.last_seen_at, now),
+    name,
+    online,
     capable: here,
     modelLabel: here ? chosen!.model : null,
     networkServer: picked && !here,
+    perJob: false,
+    contextWindow: window,
+    modelProblem: null,
   }
 }
 
@@ -104,8 +155,13 @@ export function deviceReady(d: DeviceModel | null): d is DeviceModel & { modelLa
 export interface LocalComputer {
   deviceId: string
   name: string
+  /** The model picked on the computer itself; empty when none is (a job then names its own). */
   modelLabel: string
   online: boolean
+  /** The app takes a job's own model (`localModelPerJob`). */
+  perJob?: boolean
+  /** Every model it offers jobs (perJob only), allowed or not. */
+  models?: LocalJobModel[]
 }
 
 /**
@@ -125,11 +181,21 @@ export async function readLocalComputers(svc: Svc, userId: string, now = Date.no
     for (const r of (data ?? []) as Array<{ id: string; name: string | null; last_seen_at: string | null; local_models: unknown; capabilities?: unknown }>) {
       const report = cleanLocalModels(r.local_models)
       const chosen = report?.chosen ?? null
-      const answers = Array.isArray(r.capabilities) && r.capabilities.includes('localModelCalls')
-      if (!answers || report?.canRunLocal !== true || !chosen?.server || !chosen.model) continue
+      const caps = Array.isArray(r.capabilities) ? (r.capabilities as unknown[]) : []
+      if (!caps.includes('localModelCalls')) continue
       // Its model is on another machine on the network: not for a job (S1; the Engines card says why).
-      if (!chosenServerOnThisComputer(report)) continue
-      out.push({ deviceId: r.id, name: r.name || 'Your computer', modelLabel: chosen.model, online: isOnline(r.last_seen_at, now) })
+      const chosenHere = report?.canRunLocal === true && !!chosen?.server && !!chosen.model && chosenServerOnThisComputer(report)
+      const perJob = caps.includes('localModelPerJob')
+      // One per job: a model on a server it allowed for jobs is enough, with no model picked on the computer.
+      const models = perJob ? jobModelsOf(report) : []
+      if (!chosenHere && !models.some((m) => m.allowed && !m.problem)) continue
+      out.push({
+        deviceId: r.id,
+        name: r.name || 'Your computer',
+        modelLabel: chosenHere ? chosen!.model! : '',
+        online: isOnline(r.last_seen_at, now),
+        ...(perJob ? { perJob: true, models } : {}),
+      })
     }
     return out
   } catch {

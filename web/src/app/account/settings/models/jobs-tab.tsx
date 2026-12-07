@@ -11,6 +11,9 @@
  *  - On a free account the ChatGPT plan's model runs: one sentence says so,
  *    and the rows show what they run on, with nothing to pick.
  *  - A group with nothing in it is left out.
+ *  - Every row a person can set offers every place it could run
+ *    (`places`); a setup started from one row reads the page again, so the
+ *    other rows see the computer's new state.
  *  - Spend from before costs were split by job (the main chat's and work
  *    runs' older usage, `earlierCost30d`) is one line under the groups, only
  *    when there is some.
@@ -22,7 +25,16 @@ import { MAIN_AGENT_JOB, formatUsd } from './format'
 
 const DIVIDER = <div className="mx-5 border-t border-dashed border-border" />
 
-export function JobsTab({ data, onReplace }: { data: AiJobsResponse; onReplace: (job: AiJobView) => void }) {
+export function JobsTab({
+  data,
+  onReplace,
+  onReload,
+}: {
+  data: AiJobsResponse
+  onReplace: (job: AiJobView) => void
+  /** Read every row again (a setup from a picker changed a computer). */
+  onReload?: () => void
+}) {
   const onPlan = data.plan === 'chatgpt'
   const modeFor = (job: AiJobView): JobRowMode =>
     onPlan ? 'plan' : !data.settingsAvailable && job.key !== MAIN_AGENT_JOB ? 'readonly' : 'edit'
@@ -49,7 +61,7 @@ export function JobsTab({ data, onReplace }: { data: AiJobsResponse; onReplace: 
               {group.jobs.map((job, i) => (
                 <Fragment key={job.key}>
                   {i > 0 && DIVIDER}
-                  <JobRow job={job} mode={modeFor(job)} onReplace={onReplace} />
+                  <JobRow job={job} mode={modeFor(job)} onReplace={onReplace} places={data.places} onPlacesChanged={onReload} placesSavable={data.settingsAvailable} />
                 </Fragment>
               ))}
               {group.services.map((service, i) => (

@@ -47,7 +47,6 @@ import {
   type JobRule,
 } from './catalog'
 import {
-  ACCOUNT_KEPT_JOBS,
   planConnectionReady,
   planContextFromUsage,
   readJobSettings,
@@ -57,6 +56,8 @@ import {
   type UsagePlanRow,
 } from './store'
 import { ownAgentChoiceProblem } from './own-agent'
+import { readSavedAgentModel } from '../agent-model-store'
+import { accountPickSetting, mainMessagesSetting } from './conversation-setting'
 
 /** Why a person's setting did not apply. */
 export type JobSettingIgnored =
@@ -115,7 +116,17 @@ export interface ResolvedJob {
    * a fallback runs. Absent otherwise.
    */
   ownAgent?: { worker: string; model: string | null; effort: string | null }
+  /**
+   * On a computer's model (engine local), the model the person picked for
+   * this job there ("Local models found for you, one per job"); null: the
+   * model picked on the computer itself. `model` above stays the job's
+   * default on our models: what a fallback runs. Absent on other engines.
+   */
+  localModel?: string | null
 }
+
+/** A local model's name as a setting holds it (user's setting column: 1 to 200 characters, printable, no spaces). */
+export const LOCAL_MODEL_NAME = /^[\x21-\x7e]{1,200}$/
 
 const PAYER_BY_ENGINE: Record<JobEngine, JobPayer> = {
   ours: 'credits',
@@ -173,9 +184,10 @@ export function checkJobSetting(
     if (problem === 'effort') return 'effort_not_allowed'
   }
   if (setting.engine === 'local') {
-    // The computer runs the model the person picked there (its name is a
-    // label on the page, never saved here), at its own settings.
-    if (setting.model !== null) return 'model_not_allowed'
+    // A model on that computer, by name (the computer checks it is one a
+    // server it allowed lists, and runs it at its own settings), or null for
+    // the model picked on the computer itself.
+    if (setting.model !== null && !LOCAL_MODEL_NAME.test(setting.model)) return 'model_not_allowed'
     if (setting.effort !== null) return 'effort_not_allowed'
   }
   if (setting.engine === 'ours') {
@@ -286,8 +298,8 @@ function resolveModel(job: JobDefinition, setting: JobSetting | null, plan: JobP
     jobKey: job.key,
     engine,
     // On a computer's model (`local`): the job's default stays the model it
-    // falls back to; the computer runs its own.
-    model: setting.model ?? job.default.model,
+    // falls back to; the computer runs the job's own (`localModel`) or its own.
+    model: engine === 'local' ? job.default.model : setting.model ?? job.default.model,
     effort: engine === 'local' ? null : setting.effort ?? job.default.effort ?? null,
     place: placeFor(job, engine),
     deviceId: onComputer ? setting.deviceId : null,
@@ -297,6 +309,7 @@ function resolveModel(job: JobDefinition, setting: JobSetting | null, plan: JobP
     source: 'setting',
     settingIgnored: null,
     autoRule: null,
+    ...(engine === 'local' ? { localModel: setting.model } : {}),
   }
 }
 
@@ -339,9 +352,9 @@ export async function resolveJobs<K extends JobKey>(keys: readonly K[], ctx: Res
   if (!userId) return resolveJobsFromSettings(keys, [], { premiumAllowed: false, chatgptPlan: false })
 
   // Only a person's own, configurable jobs read a setting; the plan matters to every job (the free tier).
-  // The main agent's pick is read from the account, its one store (agent-model-store.ts).
+  // The main agent's own messages also read the account's pick (./conversation-setting.ts decides between the two).
   const needRows = keys.filter((k) => isJobConfigurable(jobDefinition(k)) || isJobRuleConfigurable(jobDefinition(k)))
-  const needAccount = needRows.filter((k) => ACCOUNT_KEPT_JOBS.has(k))
+  const needMain = needRows.includes('main_messages' as K)
   const settingsLoad: Promise<readonly JobSetting[]> = ctx.settings
     ? Promise.resolve(ctx.settings)
     : needRows.length === 0
@@ -350,14 +363,16 @@ export async function resolveJobs<K extends JobKey>(keys: readonly K[], ctx: Res
           .then(async (supabase) => {
             // The rows and the account are read apart: a failed row read (or
             // no table yet) leaves the main agent's pick standing.
-            const [rows, account] = await Promise.all([
+            const [rows, pick] = await Promise.all([
               readJobSettings(supabase, userId, needRows).catch((err) => {
                 console.warn('[ai-jobs] settings read failed, running Auto:', err instanceof Error ? err.message : String(err))
                 return [] as JobSetting[]
               }),
-              needAccount.length > 0 ? accountKeptSettings(supabase, userId) : Promise.resolve([]),
+              needMain ? accountPick(supabase, userId) : Promise.resolve(null),
             ])
-            return [...rows, ...account]
+            if (!needMain) return rows
+            const main = mainMessagesSetting(rows.find((r) => r.jobKey === 'main_messages') ?? null, pick)
+            return [...rows.filter((r) => r.jobKey !== 'main_messages'), ...(main ? [main.setting] : [])]
           })
           .catch((err) => {
             console.warn('[ai-jobs] settings read failed, running Auto:', err instanceof Error ? err.message : String(err))
@@ -386,27 +401,12 @@ export async function resolveJobs<K extends JobKey>(keys: readonly K[], ctx: Res
   return resolveJobsFromSettings(keys, settings, plan)
 }
 
-/** The main agent's pick, from the account (its one store), as its job's setting; none for Auto. */
-async function accountKeptSettings(supabase: SupabaseClient, userId: string): Promise<JobSetting[]> {
-  const { readSavedAgentModel } = await import('../agent-model-store')
-  const model = await readSavedAgentModel(supabase, userId)
-  return model ? [accountPickSetting(model)] : []
+/** The main agent's pick on the account (null: none, or it couldn't be read). */
+async function accountPick(supabase: SupabaseClient, userId: string): Promise<string | null> {
+  return readSavedAgentModel(supabase, userId).catch(() => null)
 }
 
-/** The main agent's pick (a model id) as the setting of 'main_messages'. Pure. */
-export function accountPickSetting(model: string): JobSetting {
-  return {
-    jobKey: 'main_messages',
-    engine: 'ours',
-    model,
-    effort: null,
-    deviceId: null,
-    ifUnavailable: null,
-    waitMinutes: null,
-    waitThen: null,
-    updatedAt: null,
-  }
-}
+export { accountPickSetting }
 
 /** One job for one person (see resolveJobs). */
 export async function resolveJob(jobKey: JobKey, ctx: ResolveJobContext): Promise<ResolvedJob> {

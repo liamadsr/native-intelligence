@@ -25,8 +25,9 @@ vi.mock('next/link', () => ({
 import { ModelsView } from '../models-view'
 import type { AiJobsResponse } from '@/lib/ai/jobs/api-types'
 import { JOB_CATALOG, jobDefinition, type JobKey } from '@/lib/ai/jobs/catalog'
-import { ANA_LAPTOP, ANA_STUDIO, CODEX_BACKGROUND_REASON, jobAfterReset, jobAfterSave, makeActivity, makeResponse, makeWaiting, modelId, type FixturePick } from './fixtures'
-import { LOCAL_MODEL_NOTE, OWN_AGENT_NOTE } from '../job-row'
+import { ANA_LAPTOP, ANA_STUDIO, CODEX_BACKGROUND_REASON, MAPLE_ALLOWED, MAPLE_MAC, MAPLE_READY, jobAfterReset, jobAfterSave, makeActivity, makeResponse, makeWaiting, modelId, type FixturePick } from './fixtures'
+import { LOCAL_CONVERSATION_NOTE, LOCAL_MODEL_NOTE, MEETINGS_LOCAL_NOTE, OWN_AGENT_NOTE, OWN_CONVERSATION_NOTE, SETUP_SAVE_RETRY_MS } from '../job-row'
+import { ASK_POLL_MS, ASK_POLL_TRIES } from '../use-computer-ask'
 
 let container: HTMLDivElement
 let root: Root
@@ -44,8 +45,10 @@ const state: {
   wait: (id: string, action: string) => Response
   /** A DELETE's answer, by the part it cleared (null: all of it). */
   del: ((key: JobKey, part: string | null) => Response) | null
+  /** The computer's answer to a request (GET /api/account/local-models/<id>): its status. */
+  askStatus: () => string
   calls: Call[]
-} = { get: makeResponse(), put: () => new Response('{}'), activity: () => new Response('{}'), wait: () => new Response('{}'), del: null, calls: [] }
+} = { get: makeResponse(), put: () => new Response('{}'), activity: () => new Response('{}'), wait: () => new Response('{}'), del: null, askStatus: () => 'confirmed', calls: [] }
 
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
@@ -56,6 +59,8 @@ const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
   state.calls.push({ url, method, body: init?.body ? JSON.parse(String(init.body)) : undefined })
   if (url === '/api/account/ai-jobs/activity') return state.activity()
   if (url === '/api/account/ai-jobs') return json(state.get)
+  if (url === '/api/account/local-models' && method === 'POST') return json({ request: { id: 'req-1' } })
+  if (url === '/api/account/local-models/req-1') return json({ request: { status: state.askStatus(), message: null } })
   const waitCall = /^\/api\/account\/ai-jobs\/waits\/([^/]+)\/(run-now|cancel)$/.exec(url)
   if (waitCall && method === 'POST') return state.wait(waitCall[1], waitCall[2])
   const [path, query] = url.replace('/api/account/ai-jobs/', '').split('?')
@@ -77,12 +82,12 @@ async function mount(props: Record<string, unknown> = {}) {
 }
 
 const row = (key: string) => container.querySelector<HTMLElement>(`[data-job-row="${key}"]`)!
-/** A row's picker: the effort one first when it has one, the model one last. */
-const trigger = (key: string, what: 'model' | 'effort' = 'model'): HTMLButtonElement | null => {
-  const all = [...row(key).querySelectorAll<HTMLButtonElement>('button[aria-haspopup="listbox"]')]
-  if (what === 'model') return all.at(-1) ?? null
-  return all.length > 1 ? all[0] : null
-}
+/** A row's picker by what it picks: the engine ("Runs on"), the model or the effort (the rule's own control is apart). */
+const trigger = (key: string, what: 'model' | 'effort' | 'engine' = 'model'): HTMLButtonElement | null =>
+  [...row(key).querySelectorAll<HTMLButtonElement>('button[aria-haspopup="listbox"]')].find((b) => {
+    const label = document.getElementById((b.getAttribute('aria-labelledby') ?? '').split(' ')[0])?.textContent ?? ''
+    return label.endsWith(` ${what}`)
+  }) ?? null
 /** What a picker shows (its value, without its screen-reader name). */
 const valueOf = (el: Element) => el.querySelector('[data-select-value]')?.textContent ?? ''
 /** A control's accessible name, from its aria-labelledby. */
@@ -99,6 +104,14 @@ async function click(el: HTMLElement) {
   await flush()
 }
 
+/** Close the open picker by picking what it already shows (changes nothing). */
+async function closePicker() {
+  await click(options().find((o) => o.getAttribute('aria-selected') === 'true')!)
+  await act(async () => {
+    await new Promise((r) => setTimeout(r, 0))
+  })
+}
+
 const MAIN = jobDefinition('main_messages')
 
 beforeEach(() => {
@@ -108,6 +121,7 @@ beforeEach(() => {
   state.activity = () => json(makeActivity())
   state.wait = () => json({ ok: true, status: 'cancelled' })
   state.del = null
+  state.askStatus = () => 'confirmed'
   fetchMock.mockClear()
   vi.stubGlobal('fetch', fetchMock)
   container = document.createElement('div')
@@ -142,30 +156,40 @@ describe('Jobs', () => {
     expect(row('dreamer').querySelector('[data-job-where]')?.textContent).toMatch(/^Runs on /)
   })
 
-  it('the engine picker only where more than one engine can really be chosen', async () => {
-    const engineTrigger = (key: string) =>
-      [...row(key).querySelectorAll<HTMLButtonElement>('button[aria-haspopup="listbox"]')].find((b) => nameOf(b).includes('engine')) ?? null
-    // No plan connected: one engine, no picker anywhere.
+  it('every row a person can set shows where it runs (“Runs on”), even with one place to pick; locked rows don’t', async () => {
     await mount()
-    expect(container.querySelectorAll('[data-job-row] button[aria-haspopup="listbox"]').length).toBeGreaterThan(0)
-    expect(JOB_CATALOG.some((j) => row(j.key) && engineTrigger(j.key))).toBe(false)
-    act(() => root.unmount())
-    root = createRoot(container)
-    // Connected: drafts can go on the plan, the main agent and coding can't.
-    state.get = makeResponse({ planConnected: true })
+    for (const j of JOB_CATALOG) {
+      if (!row(j.key)) continue
+      const view = state.get.groups.flatMap((g) => g.jobs).find((x) => x.key === j.key)!
+      expect(!!trigger(j.key, 'engine'), j.key).toBe(!view.locked)
+    }
+    // No plan connected: our models is the one pick; the plan can be connected from the picker on the jobs it is wired for.
+    expect(valueOf(trigger('drafts', 'engine')!)).toBe('Our models')
+    await click(trigger('drafts', 'engine')!)
+    expect(option('Your ChatGPT plan').hasAttribute('disabled')).toBe(false)
+    expect(option('Your ChatGPT plan').textContent).toContain('Connect your ChatGPT plan')
+    await closePicker()
+    // The main agent: the plan can't be chosen for it (it runs there by itself on a free account).
+    await click(trigger('main_messages', 'engine')!)
+    expect(option('Your ChatGPT plan').hasAttribute('disabled')).toBe(true)
+    // No computer at all: one line each, saying the desktop app on a Mac is needed.
+    expect(option('A local model').hasAttribute('disabled')).toBe(true)
+    expect(option('A local model').textContent).toContain('A local model needs the Native Intelligence desktop app on a Mac.')
+    expect(option('Your Claude Code').textContent).toContain('Claude Code needs the Native Intelligence desktop app on a Mac.')
+  })
+
+  it('a job that can’t take a place at all says so in one line', async () => {
     await mount()
-    expect(engineTrigger('drafts')).not.toBeNull()
-    expect(valueOf(engineTrigger('drafts')!)).toBe('Our models')
-    expect(engineTrigger('main_messages')).toBeNull()
-    expect(JOB_CATALOG.filter((j) => j.group === 'coding').some((j) => engineTrigger(j.key))).toBe(false)
+    await click(trigger('memory', 'engine')!)
+    expect(option('Your Claude Code').hasAttribute('disabled')).toBe(true)
+    expect(option('Your Claude Code').textContent).toContain('Claude Code can’t run this job.')
   })
 
   it('choosing the ChatGPT plan saves the engine, and the plan’s model replaces the pickers', async () => {
     state.get = makeResponse({ planConnected: true })
     state.put = (key, body) => json({ job: jobAfterSave(key, body as never, 'paid', true) })
     await mount()
-    const engine = [...row('drafts').querySelectorAll<HTMLButtonElement>('button[aria-haspopup="listbox"]')].find((b) => nameOf(b).includes('engine'))!
-    await click(engine)
+    await click(trigger('drafts', 'engine')!)
     await click(option('Your ChatGPT plan'))
     const put = state.calls.find((c) => c.method === 'PUT')
     expect(put).toEqual({ url: '/api/account/ai-jobs/drafts', method: 'PUT', body: { engine: 'chatgpt_plan', model: null, effort: null } })
@@ -327,9 +351,16 @@ describe('Jobs', () => {
     state.get = makeResponse({ localComputers: [ANA_STUDIO] })
     state.put = (key, body) => json({ job: jobAfterSave(key, body as never, 'paid', false, [ANA_STUDIO]) })
     await mount()
-    // The main agent, meetings, quick asks and coding are never offered it.
-    for (const key of ['main_messages', 'main_scheduled', 'meetings', 'quick_asks', 'skills'] as const) if (row(key)) expect(engineTrigger(key)).toBeNull()
-    expect(JOB_CATALOG.filter((j) => j.group === 'coding').some((j) => row(j.key) && engineTrigger(j.key))).toBe(false)
+    // The main agent's two jobs and meetings are offered it; skills never are (a line says so).
+    for (const key of ['main_messages', 'main_scheduled', 'meetings'] as const) {
+      await click(engineTrigger(key)!)
+      expect(option('A local model on Ana’s Studio').hasAttribute('disabled'), key).toBe(false)
+      await closePicker()
+    }
+    await click(engineTrigger('skills')!)
+    expect(option('A local model on Ana’s Studio')).toBeUndefined()
+    expect(option('A local model').hasAttribute('disabled')).toBe(true)
+    await closePicker()
     await click(engineTrigger('dreamer')!)
     const local = option('A local model on Ana’s Studio')
     expect(local.textContent).toContain('qwen3:32b')
@@ -360,7 +391,14 @@ describe('Jobs', () => {
       state.get = makeResponse({ ownAgentDevices: AGENTS })
       putAgent()
       await mount()
-      for (const key of ['main_messages', 'meetings', 'quick_asks'] as const) if (row(key)) expect(engineTrigger(key)).toBeNull()
+      // The main agent is offered it; meetings never are (one line says so).
+      await click(engineTrigger('main_messages')!)
+      expect(option('Your Claude Code on Ana’s MacBook').hasAttribute('disabled')).toBe(false)
+      await closePicker()
+      await click(engineTrigger('meetings')!)
+      expect(option('Your Claude Code on Ana’s MacBook')).toBeUndefined()
+      expect(option('Your Claude Code').textContent).toContain('Claude Code can’t run this job.')
+      await closePicker()
       await click(engineTrigger('dreamer')!)
       const own = option('Your Claude Code on Ana’s MacBook')
       expect(own).toBeDefined()
@@ -382,11 +420,13 @@ describe('Jobs', () => {
       expect(row('dreamer').querySelector('[data-job-rule]')).not.toBeNull()
     })
 
-    it('no computer said yes: no own-agent option, no Codex line, nothing said about it', async () => {
+    it('no computer: no own-agent option on any computer, no Codex line; the picker says the desktop app is needed', async () => {
       await mount()
-      expect(container.textContent).not.toContain('Your Claude Code on')
       expect(container.querySelector('[data-job-own-note]')).toBeNull()
-      expect(engineTrigger('dreamer')).toBeNull()
+      await click(engineTrigger('dreamer')!)
+      expect(options().some((o) => o.textContent?.includes('Your Claude Code on'))).toBe(false)
+      expect(option('Codex')).toBeUndefined()
+      expect(option('Your Claude Code').hasAttribute('disabled')).toBe(true)
     })
 
     it('a chosen agent: its model from that computer (null is its default) and its effort; each change saves the agent kept', async () => {
@@ -470,6 +510,150 @@ describe('Jobs', () => {
         waitThen: null,
       })
     })
+  })
+
+  describe('a place that needs setting up starts its setup from the picker, then saves the job there', () => {
+    const MAIN_LABEL = MAIN.label
+    const engine = () => trigger('main_messages', 'engine')!
+    beforeEach(() => {
+      state.get = makeResponse({ ownAgentDevices: [MAPLE_MAC] })
+    })
+    afterEach(() => {
+      vi.useRealTimers()
+    })
+    /** The server after a save: the row, and the page's next read, show the job there. */
+    const saving = (devices: typeof MAPLE_MAC[], ready: typeof MAPLE_READY[] = []) => (key: JobKey, body: unknown) => {
+      state.get = makeResponse({ ownAgentDevices: devices, localComputers: ready, settings: { [key]: body as FixturePick } })
+      return json({ job: jobAfterSave(key, body as never, 'paid', false, ready, devices) })
+    }
+
+    it('lists the computer’s local model and Claude Code as places to set up', async () => {
+      await mount()
+      await click(engine())
+      expect(option('A local model on Maple Mac').hasAttribute('disabled')).toBe(false)
+      expect(option('A local model on Maple Mac').textContent).toContain('Set up')
+      expect(option('Your Claude Code on Maple Mac').hasAttribute('disabled')).toBe(false)
+      expect(option('Your Claude Code on Maple Mac').textContent).toContain('Maple Mac asks you to confirm')
+    })
+
+    it('Claude Code, confirmed: asks the computer, says “Confirm on…”, then saves the job there', async () => {
+      state.put = saving([MAPLE_ALLOWED])
+      let answer = 'pending'
+      state.askStatus = () => answer
+      vi.useFakeTimers({ toFake: ['setTimeout'] })
+      await mount()
+      await click(engine())
+      await click(option('Your Claude Code on Maple Mac'))
+      expect(state.calls.find((c) => c.method === 'POST')).toEqual({
+        url: '/api/account/local-models',
+        method: 'POST',
+        body: { deviceId: MAPLE_MAC.deviceId, backgroundAgent: { worker: 'claude-code', allow: true } },
+      })
+      expect(row('main_messages').querySelector('[data-job-setup="confirm"]')?.textContent).toBe('Confirm on Maple Mac…')
+      expect(state.calls.some((c) => c.method === 'PUT')).toBe(false)
+      answer = 'confirmed'
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(ASK_POLL_MS)
+      })
+      await flush()
+      expect(state.calls.find((c) => c.method === 'PUT')).toEqual({
+        url: '/api/account/ai-jobs/main_messages',
+        method: 'PUT',
+        body: { engine: 'claude_code', model: null, effort: null, deviceId: MAPLE_MAC.deviceId },
+      })
+      expect(row('main_messages').querySelector('[data-job-where]')?.textContent).toBe('Runs on your Claude Code on Maple Mac')
+      expect(row('main_messages').querySelector('[data-job-own-note]')?.textContent).toBe(OWN_CONVERSATION_NOTE)
+      // The page reads every row again: the other rows see the computer's yes.
+      expect(state.calls.filter((c) => c.url === '/api/account/ai-jobs' && c.method === 'GET').length).toBe(2)
+    })
+
+    it('a save the app hasn’t caught up with yet is tried again until it lands', async () => {
+      let refusals = 2
+      state.put = (key, body) =>
+        refusals-- > 0
+          ? json({ error: 'Maple Mac hasn’t allowed Claude Code to run background jobs.', code: 'AGENT_NOT_ALLOWED' }, 400)
+          : saving([MAPLE_ALLOWED])(key, body)
+      vi.useFakeTimers({ toFake: ['setTimeout'] })
+      await mount()
+      await click(engine())
+      await click(option('Your Claude Code on Maple Mac'))
+      await flush()
+      expect(row('main_messages').querySelector('[data-job-setup="saving"]')?.textContent).toBe('Maple Mac said yes. Saving…')
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(SETUP_SAVE_RETRY_MS * 2)
+      })
+      await flush()
+      expect(state.calls.filter((c) => c.method === 'PUT')).toHaveLength(3)
+      expect(row('main_messages').querySelector('[data-job-setup="saved"]')).not.toBeNull()
+      expect(row('main_messages').querySelector('[data-job-where]')?.textContent).toBe('Runs on your Claude Code on Maple Mac')
+    })
+
+    it('declined: says so in the row, and the job stays where it was', async () => {
+      state.askStatus = () => 'declined'
+      await mount()
+      await click(engine())
+      await click(option('Your Claude Code on Maple Mac'))
+      await flush()
+      expect(row('main_messages').querySelector('[data-job-setup="ended"]')?.textContent).toBe('Maple Mac said no, so this job stays where it was.')
+      expect(state.calls.some((c) => c.method === 'PUT')).toBe(false)
+      expect(valueOf(engine())).toBe('Our models')
+    })
+
+    it('no answer in time: says so in the row, and nothing is saved', async () => {
+      state.askStatus = () => 'pending'
+      vi.useFakeTimers({ toFake: ['setTimeout'] })
+      await mount()
+      await click(engine())
+      await click(option('Your Claude Code on Maple Mac'))
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(ASK_POLL_MS * ASK_POLL_TRIES)
+      })
+      await flush()
+      expect(row('main_messages').querySelector('[data-job-setup="ended"]')?.textContent).toBe(
+        'Maple Mac didn’t answer in time, so this job stays where it was. Is the Native Intelligence app open on it?',
+      )
+      expect(state.calls.some((c) => c.method === 'PUT')).toBe(false)
+    })
+
+    it('a local model: the models found there to choose from, the computer’s confirm, then the save', async () => {
+      state.put = saving([MAPLE_MAC], [MAPLE_READY])
+      await mount()
+      await click(engine())
+      await click(option('A local model on Maple Mac'))
+      const choose = row('main_messages').querySelector('[data-job-setup="choose"]')!
+      expect([...choose.querySelectorAll('[data-job-setup-model]')].map((b) => b.textContent)).toEqual(['qwen3:32b', 'gemma4:12b'])
+      await click(choose.querySelector<HTMLButtonElement>('[data-job-setup-model="qwen3:32b"]')!)
+      await flush()
+      expect(state.calls.find((c) => c.method === 'POST')!.body).toEqual({ deviceId: MAPLE_MAC.deviceId, server: 'ollama', model: 'qwen3:32b' })
+      expect(state.calls.find((c) => c.method === 'PUT')!.body).toEqual({ engine: 'local', model: null, effort: null, deviceId: MAPLE_MAC.deviceId })
+      expect(row('main_messages').querySelector('[data-job-where]')?.textContent).toBe('Runs on qwen3:32b on Maple Mac')
+      expect(row('main_messages').querySelector('[data-job-local-note]')?.textContent).toBe(LOCAL_CONVERSATION_NOTE)
+      expect(row('main_messages').querySelector('[data-job-local]')?.textContent).toBe('qwen3:32b')
+    })
+
+    it('an offline computer: both places shown, not pickable, with the sentence', async () => {
+      state.get = makeResponse({ ownAgentDevices: [{ ...MAPLE_MAC, online: false }] })
+      await mount()
+      await click(engine())
+      for (const label of ['A local model on Maple Mac', 'Your Claude Code on Maple Mac']) {
+        expect(option(label).hasAttribute('disabled'), label).toBe(true)
+        expect(option(label).textContent, label).toContain('Maple Mac is offline. Open the Native Intelligence app on it to set this up.')
+      }
+      expect(MAIN_LABEL).toBeTruthy()
+    })
+  })
+
+  it('meetings on a local model: the conversation note and the live copilot’s fallback', async () => {
+    state.get = makeResponse({ localComputers: [MAPLE_READY], ownAgentDevices: [MAPLE_MAC], settings: { meetings: { engine: 'local', deviceId: MAPLE_MAC.deviceId } } })
+    await mount()
+    expect(row('meetings').querySelector('[data-job-local-note]')?.textContent).toBe(`${LOCAL_CONVERSATION_NOTE} ${MEETINGS_LOCAL_NOTE}`)
+  })
+
+  it('before settings can be saved, the main agent stays on our models: no place to pick', async () => {
+    state.get = makeResponse({ settingsAvailable: false, ownAgentDevices: [ANA_LAPTOP] })
+    await mount()
+    expect(trigger('main_messages', 'engine')).toBeNull()
+    expect(trigger('main_messages')).not.toBeNull()
   })
 
   it('no computer with a model picked: no local option, and nothing said about it (phase 4)', async () => {

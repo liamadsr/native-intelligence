@@ -930,6 +930,7 @@ fn status_report_serializes_camel_case_without_empty_fields() {
         base_branch: true,
         local_models: true,
         local_model_calls: true,
+        local_model_per_job: true,
         workers: vec![super::workers::WorkerOffer {
             id: "claude-code".into(),
             label: "Claude Code".into(),

@@ -594,7 +594,7 @@ impl LocalServer {
         }
     }
 
-    fn parse(s: &str) -> Option<LocalServer> {
+    pub fn parse(s: &str) -> Option<LocalServer> {
         LocalServer::ALL.into_iter().find(|v| v.as_str() == s)
     }
 
@@ -917,6 +917,14 @@ pub async fn detect_all() -> Vec<Detected> {
     vec![ollama, lmstudio]
 }
 
+/// One server, as [`detect_all`] looks at it (a start of its app waits on this).
+pub(super) async fn detect_checked_one(server: LocalServer) -> Detected {
+    match detect_client() {
+        Some(client) => detect_checked(client, server).await,
+        None => Detected::down(server),
+    }
+}
+
 /// [`detect_at`] on the server's own port, counted as running only when the
 /// process listening there is its maker's ([`check_listener_on`]): anything
 /// on this Mac (another user's process, a sandboxed app) could take a free
@@ -994,7 +1002,7 @@ pub fn lsof_pids(out: &str) -> Vec<i32> {
 
 /// A system tool, with a clean environment: whether it exited 0, and its
 /// stdout.
-async fn run_tool(program: &str, args: &[&str]) -> Result<(bool, String), String> {
+pub(super) async fn run_tool(program: &str, args: &[&str]) -> Result<(bool, String), String> {
     let mut cmd = tokio::process::Command::new(program);
     cmd.no_console();
     cmd.args(args)
@@ -1335,6 +1343,15 @@ struct Stored {
     /// Switching the agent off in the menu bar clears its entry.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     background_agents: Vec<String>,
+    /// The model servers whose models background jobs and conversations may
+    /// use, one per job ("Built: local models found for you, one per job"),
+    /// by id: `ollama`, `lmstudio`, or an added server's URL. Written by Rust
+    /// only, after the person's yes in a native confirm; taken back in the
+    /// menu bar or from Settings with no confirm. The chosen model's server
+    /// is NOT a yes for its other models (the chosen model itself needs
+    /// none). A file without it (every one before) reads as none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    allowed_servers: Vec<String>,
 }
 
 /// A well-formed remembered yes: (worker id, folder realpath). Anything else
@@ -1378,6 +1395,7 @@ impl Stored {
             worker_folders: Vec::new(),
             servers: Vec::new(),
             background_agents: Vec::new(),
+            allowed_servers: Vec::new(),
         }
     }
 
@@ -1560,6 +1578,7 @@ impl L4 {
             servers,
             local_model: self.found.caps.local_model,
             workers,
+            allowed_servers: self.stored.allowed_servers.clone(),
         };
     }
 
@@ -1678,6 +1697,20 @@ pub struct LocalModelServer {
     pub on_this_computer: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub refused: Option<String>,
+    /// Its app is installed here (Ollama and LM Studio only). With
+    /// `running: false`: installed, not running.
+    pub installed: bool,
+    /// Installed, not running, and its maker's app can be opened for a job:
+    /// the models it keeps on disk (names only). Empty otherwise.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub disk_models: Vec<String>,
+    /// The person said yes to its models for jobs on this computer, in a
+    /// native confirm (`allowedServers` only: the chosen model being on it
+    /// is not a yes for its other models). Only a server on this computer can be.
+    pub allowed: bool,
+    /// The context each model got when a job last called it here, in tokens.
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub context_windows: std::collections::BTreeMap<String, u32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -1701,6 +1734,9 @@ pub struct L4View {
     pub local_model: bool,
     /// The workers the tray offers, and whether each is allowed.
     pub workers: Vec<WorkerItem>,
+    /// The model servers whose models jobs may use, by the person's own yes
+    /// (the tray's way to take it back).
+    pub allowed_servers: Vec<String>,
 }
 
 impl Default for L4View {
@@ -1710,7 +1746,33 @@ impl Default for L4View {
             servers: None,
             local_model: false,
             workers: Vec::new(),
+            allowed_servers: Vec::new(),
         }
+    }
+}
+
+/// How long `local_models_list` reuses its last look at this computer's
+/// servers when the relay's heartbeat asks (once a minute): detection runs
+/// `lsof` and `codesign` and reads the model folders.
+pub const LOOK_AGAIN_AFTER: Duration = Duration::from_secs(300);
+
+/// `local_models_list`'s last look at this computer's servers.
+#[derive(Debug, Clone)]
+pub(super) struct ServersLooked {
+    at: std::time::Instant,
+    servers: Option<Vec<Detected>>,
+    installed: Vec<super::installed::Installed>,
+    local_model: bool,
+}
+
+/// The Model menu's ids for a server's jobs yes: `jobs:<id>` (a click takes it back).
+pub const JOBS_MENU: &str = "jobs:";
+
+/// A server's name for a menu or a confirm: Ollama, LM Studio, or its address.
+pub fn server_name(id: &str) -> String {
+    match LocalServer::parse(id) {
+        Some(s) => s.name().to_string(),
+        None => id.to_string(),
     }
 }
 
@@ -1738,7 +1800,8 @@ impl L4View {
     /// choice isn't the relay (the way back to it). Otherwise there's
     /// nothing to pick, and the relay it is.
     pub fn model_shown(&self) -> bool {
-        self.choice != Some(ModelChoice::Relay)
+        !self.allowed_servers.is_empty()
+            || self.choice != Some(ModelChoice::Relay)
             || (self.local_model
                 && self
                     .servers
@@ -1824,6 +1887,18 @@ impl L4View {
         if !local.is_empty() {
             lines.push(MenuLine::Separator);
             lines.extend(local);
+        }
+        // The servers whose models jobs may use, by the person's yes: unchecking takes it back.
+        if !self.allowed_servers.is_empty() {
+            lines.push(MenuLine::Separator);
+            lines.push(MenuLine::Note("Background Jobs May Use".into()));
+            for id in &self.allowed_servers {
+                lines.push(MenuLine::Choice {
+                    id: format!("{JOBS_MENU}{id}"),
+                    label: short(&server_name(id), 60),
+                    checked: true,
+                });
+            }
         }
         lines
     }
@@ -1923,6 +1998,9 @@ pub(super) enum Cmd {
     Registry(Option<Registry>),
     /// A start looked at the servers.
     Servers(Vec<Detected>),
+    /// `local_models_list` looked at the servers: kept for the tray only when
+    /// something looked already (a list never makes the Model menu appear).
+    ServersSeen(Vec<Detected>),
     /// [`watch`]: look now? A folder is shared and local agents are on.
     Watching {
         reply: oneshot::Sender<bool>,
@@ -1981,6 +2059,8 @@ pub(super) struct LocalHeld {
     servers: Option<Vec<Detected>>,
     added: Vec<super::servers::AddedServer>,
     local_model: bool,
+    /// model.json's `allowedServers`.
+    allowed_servers: Vec<String>,
 }
 
 /// A change the person said yes to, natively.
@@ -1992,6 +2072,9 @@ pub enum Change {
     Local { server: LocalServer, model: String },
     /// Back to Native Intelligence's models.
     Relay,
+    /// Let jobs use `id`'s models (`allowed`), or no longer: `ollama`,
+    /// `lmstudio`, or an added server's URL.
+    AllowServer { id: String, allowed: bool },
 }
 
 impl Actor {
@@ -2030,6 +2113,13 @@ impl Actor {
                 self.l4.found.servers = Some(servers);
                 self.l4.looked = true;
                 self.l4.refresh_view();
+            }
+            Cmd::ServersSeen(servers) => {
+                if self.l4.looked {
+                    self.log_servers(Some(&servers));
+                    self.l4.found.servers = Some(servers);
+                    self.l4.refresh_view();
+                }
             }
             Cmd::Watching { reply } => {
                 // A background yes (phase 5) needs the coding agents watched
@@ -2072,6 +2162,7 @@ impl Actor {
                     servers: self.l4.looked.then(|| self.l4.found.servers.clone()).flatten(),
                     added: self.l4.stored.added(),
                     local_model: self.l4.found.caps.local_model,
+                    allowed_servers: self.l4.stored.allowed_servers.clone(),
                 });
             }
             Cmd::Change { change, reply } => {
@@ -2209,6 +2300,7 @@ impl Actor {
             return Err("unavailable in this build".into());
         }
         match change {
+            Change::AllowServer { id, allowed } => self.allow_server(&id, allowed),
             Change::Relay => self.set_model(ModelChoice::Relay),
             Change::Local { server, model } => self.set_model(ModelChoice::Local { server, model }),
             Change::Add { server, model } => {
@@ -2242,6 +2334,40 @@ impl Actor {
                 Ok(())
             }
         }
+    }
+
+    /// A model server's yes for jobs, kept or taken back. Taking it back is
+    /// never refused and holds for this run even when it can't be saved.
+    /// The chosen model is not touched: it keeps its own yes (its server's
+    /// other models no longer go to jobs).
+    pub(super) fn allow_server(&mut self, id: &str, allowed: bool) -> Result<(), String> {
+        if !self.enabled {
+            return Err("unavailable in this build".into());
+        }
+        if id.is_empty() || id.len() > 200 {
+            return Err("that isn't a model server".into());
+        }
+        let mut stored = self.l4.stored.clone();
+        stored.allowed_servers.retain(|s| s != id);
+        if allowed {
+            stored.allowed_servers.push(id.to_string());
+        }
+        if stored == self.l4.stored {
+            return Ok(());
+        }
+        if let Err(e) = self.save_l4(stored.clone()) {
+            if allowed {
+                return Err(e);
+            }
+            crate::log_to_file(&format!("[local-agent] jobs no longer use {id} for now, but that couldn't be saved ({e})"));
+            self.l4.stored = stored;
+            self.l4.refresh_view();
+        }
+        crate::log_to_file(&format!(
+            "[local-agent] jobs {} the models of {id} on this computer",
+            if allowed { "may use" } else { "no longer use" }
+        ));
+        Ok(())
     }
 
     /// Read model.json (part of [`Actor::load`]).
@@ -2520,13 +2646,36 @@ impl LocalAgentService {
     /// model call with the model picked here, and nowhere else
     /// ([`super::model_calls`]).
     pub(crate) async fn call_local_model(&self, request: &serde_json::Value) -> Result<serde_json::Value, String> {
-        let choice = self.ask(|reply| super::Cmd::Workers(Cmd::Choice { reply })).await?;
-        super::model_calls::call(choice, request).await
+        let held = self.ask(|reply| super::Cmd::Workers(Cmd::Local { reply })).await?;
+        let ctx = super::model_calls::Ctx {
+            choice: held.choice,
+            allowed_servers: held.allowed_servers,
+            added: held.added,
+        };
+        let out = super::model_calls::call(ctx, request).await;
+        // A call may have opened a model server: the next list looks again.
+        self.forget_servers_look();
+        out
+    }
+
+    /// The next `local_models_list` looks at the servers again.
+    fn forget_servers_look(&self) {
+        if let Ok(mut l) = self.servers_looked.lock() {
+            *l = None;
+        }
+    }
+
+    /// A model server's yes for jobs, taken back (the tray, or Settings
+    /// through `local_models_request_change`). Never asks.
+    pub(crate) async fn allow_server(&self, id: String, allowed: bool) -> Result<(), String> {
+        self.change_local_model(Change::AllowServer { id, allowed }).await
     }
 
     /// The tray's Model menu (native only: no command calls it).
     pub(crate) async fn set_model(&self, choice: ModelChoice) -> Result<(), String> {
-        self.ask(|reply| super::Cmd::Workers(Cmd::Set { choice, reply })).await?
+        let out = self.ask(|reply| super::Cmd::Workers(Cmd::Set { choice, reply })).await?;
+        self.forget_servers_look();
+        out
     }
 
     /// Tests elsewhere in local_agent: the person's yes to a worker, as the
@@ -2547,25 +2696,94 @@ impl LocalAgentService {
     /// their models, and which one is chosen. Read-only; names only (the
     /// server keeps a model's name as a label). The added servers are asked
     /// now, each on its checked address; the fixed-port ones are as the
-    /// watcher last found them.
-    pub(crate) async fn local_models_list(&self) -> Result<LocalModelsList, String> {
-        let held = self.ask(|reply| super::Cmd::Workers(Cmd::Local { reply })).await?;
-        let mut servers: Vec<LocalModelServer> = held
-            .servers
-            .iter()
-            .flatten()
-            .map(|d| LocalModelServer {
-                id: d.server.as_str().into(),
+    /// looked at now (the watcher only looks while a folder is shared). Ollama and LM
+    /// Studio installed but not running are listed too, with the models they
+    /// keep on disk ([`super::installed`]; Ollama only), and each server says
+    /// whether the person said yes to its models for jobs.
+    ///
+    /// The relay's heartbeat asks once a minute: the last look is reused for
+    /// [`LOOK_AGAIN_AFTER`] unless `fresh` (an explicit ask), and it is
+    /// forgotten after any change of the model or of a server's yes, and
+    /// after a model call. A list never makes the tray's Model menu appear.
+    pub(crate) async fn local_models_list(&self, fresh: bool) -> Result<LocalModelsList, String> {
+        let mut held = self.ask(|reply| super::Cmd::Workers(Cmd::Local { reply })).await?;
+        let enabled = super::LOCAL_AGENT_RUNS_HERE;
+        let reused = if fresh {
+            None
+        } else {
+            self.servers_looked
+                .lock()
+                .ok()
+                .and_then(|l| l.clone())
+                .filter(|l| l.at.elapsed() < LOOK_AGAIN_AFTER)
+        };
+        let looked = match reused {
+            Some(l) => l,
+            None => {
+                // Looked at now: the watcher looks only while a folder is shared.
+                let mut l = ServersLooked {
+                    at: std::time::Instant::now(),
+                    servers: held.servers.clone(),
+                    installed: super::installed::scan_here().await,
+                    local_model: held.local_model,
+                };
+                if enabled {
+                    let found = detect_all().await;
+                    let _ = self.cmds.send(super::Cmd::Workers(Cmd::ServersSeen(found.clone())));
+                    l.servers = Some(found);
+                    if !l.local_model {
+                        l.local_model = self.resolver.resolve(false).await.agent_dir.as_deref().is_some_and(|d| bundle_caps(d).local_model);
+                    }
+                    if let Ok(mut cache) = self.servers_looked.lock() {
+                        *cache = Some(l.clone());
+                    }
+                }
+                l
+            }
+        };
+        held.servers = looked.servers;
+        held.local_model = held.local_model || looked.local_model;
+        let installed = looked.installed;
+        let windows = super::model_calls::known_windows();
+        let ctx = super::model_calls::Ctx {
+            choice: held.choice.clone(),
+            allowed_servers: held.allowed_servers.clone(),
+            added: held.added.clone(),
+        };
+        let windows_of = |id: &str| -> std::collections::BTreeMap<String, u32> {
+            windows.iter().filter(|(s, _, _)| s == id).map(|(_, m, t)| (m.clone(), *t)).collect()
+        };
+        let mut servers: Vec<LocalModelServer> = Vec::new();
+        for d in held.servers.iter().flatten() {
+            let id = d.server.as_str();
+            let on_disk = installed.iter().find(|i| i.server == d.server);
+            let mut refused = d.refused.map(str::to_string);
+            // Only a build outside the app is there (Homebrew's): it is never started, and when it runs its port is refused.
+            if !d.running && refused.is_none() && on_disk.is_some_and(|i| i.command_only) {
+                refused = Some(NOT_SIGNED.into());
+            }
+            if !d.running && refused.is_none() && on_disk.is_none() {
+                // Neither running nor installed: nothing to say about it.
+                continue;
+            }
+            // Only Ollama is opened for a job and has its models on disk offered (LM Studio unproven).
+            let startable = !d.running && refused.is_none() && super::installed::can_start(d.server) && on_disk.is_some_and(|i| i.app.is_some());
+            servers.push(LocalModelServer {
+                id: id.into(),
                 name: d.server.name().into(),
                 url: d.server.base_url().trim_end_matches("/v1").into(),
-                kind: d.server.as_str().into(),
+                kind: id.into(),
                 running: d.running,
                 models: d.models.iter().take(LIST_MODELS).cloned().collect(),
                 added_by_you: false,
                 on_this_computer: true,
-                refused: d.refused.map(str::to_string),
-            })
-            .collect();
+                refused,
+                installed: on_disk.is_some(),
+                disk_models: if startable { on_disk.map(|i| i.models.iter().take(LIST_MODELS).cloned().collect()).unwrap_or_default() } else { Vec::new() },
+                allowed: ctx.allowed(id),
+                context_windows: windows_of(id),
+            });
+        }
         // Each added server asked at once, each on its own checked address.
         let mut asks = tokio::task::JoinSet::new();
         for (i, a) in held.added.iter().cloned().enumerate() {
@@ -2590,6 +2808,10 @@ impl LocalAgentService {
                     added_by_you: true,
                     on_this_computer: here,
                     refused: found.err(),
+                    installed: false,
+                    disk_models: Vec::new(),
+                    allowed: false,
+                    context_windows: Default::default(),
                 };
                 (i, line)
             });
@@ -2601,7 +2823,11 @@ impl LocalAgentService {
             }
         }
         added.sort_by_key(|(i, _)| *i);
-        servers.extend(added.into_iter().map(|(_, l)| l));
+        servers.extend(added.into_iter().map(|(_, mut l)| {
+            l.allowed = l.on_this_computer && ctx.allowed(&l.id);
+            l.context_windows = windows_of(&l.id);
+            l
+        }));
         let chosen = match held.choice {
             Ok(ModelChoice::Relay) => Some(LocalChosen { server: None, model: None }),
             Ok(ModelChoice::Local { server, model }) => Some(LocalChosen {
@@ -2623,7 +2849,10 @@ impl LocalAgentService {
 
     /// After the person's yes in the native confirm: keep the change.
     pub(crate) async fn change_local_model(&self, change: Change) -> Result<(), String> {
-        self.ask(|reply| super::Cmd::Workers(Cmd::Change { change, reply })).await?
+        let out = self.ask(|reply| super::Cmd::Workers(Cmd::Change { change, reply })).await?;
+        // Right after a yes or a take-back, the list looks again.
+        self.forget_servers_look();
+        out
     }
 
     /// `local_models_request_change`: a change Settings › Models asked for.
@@ -2640,6 +2869,20 @@ impl LocalAgentService {
         let model = model.filter(|m| !m.is_empty());
         if let Some(m) = &model {
             check_model_id(m)?;
+        }
+        // A server's yes for jobs, taken back: never asked, never refused.
+        if let Some(id) = server.strip_prefix(JOBS_OFF) {
+            if model.is_some() || !(LocalServer::parse(id).is_some() || servers::check_url(id).is_ok_and(|u| u.url == id)) {
+                return Err("that isn't a model server".into());
+            }
+            self.allow_server(id.to_string(), false).await?;
+            return Ok(CONFIRMED.into());
+        }
+        // A server's yes for jobs ("Built: local models found for you, one per job"): one confirm per server.
+        if model.is_none() {
+            if let Some(answer) = self.ask_jobs_yes(&server).await? {
+                return Ok(answer);
+            }
         }
         let (pending, title, body) = match server.as_str() {
             "relay" => {
@@ -2725,6 +2968,61 @@ impl LocalAgentService {
         };
         self.change_local_model(change).await?;
         Ok(CONFIRMED.into())
+    }
+
+    /// `local_models_request_change { server, model: none }` for a server on
+    /// this computer: the person's yes to its models for jobs, asked once
+    /// ("Not now" the default; no answer is a no). Ollama or LM Studio, or a
+    /// server already added whose every address is loopback. `None`: the
+    /// request is the older one (an address not added yet: add it).
+    async fn ask_jobs_yes(&self, server: &str) -> Result<Option<String>, String> {
+        use super::prompts::{NativePrompt, LOCAL_MODEL_ALLOW, LOCAL_MODEL_DENY};
+        let held = self.ask(|reply| super::Cmd::Workers(Cmd::Local { reply })).await?;
+        let (name, url, kind) = match LocalServer::parse(server) {
+            Some(fixed) => (
+                fixed.name().to_string(),
+                fixed.base_url().trim_end_matches("/v1").to_string(),
+                super::servers::JobsServer::Found { opens: super::installed::can_start(fixed) },
+            ),
+            None => {
+                let Some(added) = held.added.iter().find(|a| a.url == server) else {
+                    return Ok(None);
+                };
+                // Checked now, as a call will be: only a server on this computer.
+                let resolved = resolve_added(&added.url).await.map_err(|_| ADDED_NOT_USABLE.to_string())?;
+                if !resolved.on_this_computer {
+                    return Err(super::servers::ON_YOUR_NETWORK.into());
+                }
+                (format!("{} (added by you)", added.kind.name()), added.url.clone(), super::servers::JobsServer::Added)
+            }
+        };
+        let ctx = super::model_calls::Ctx {
+            choice: held.choice,
+            allowed_servers: held.allowed_servers,
+            added: held.added,
+        };
+        if ctx.allowed(server) {
+            return Ok(Some(CONFIRMED.into()));
+        }
+        let (title, body) = super::servers::jobs_confirm_text(&name, &url, kind);
+        let prompt = NativePrompt {
+            title,
+            body,
+            allow: LOCAL_MODEL_ALLOW.into(),
+            deny: LOCAL_MODEL_DENY.into(),
+            warning: true,
+        };
+        let (answer, wait) = self
+            .ask(|reply| super::Cmd::Workers(Cmd::AskLocalModel { prompt, reply }))
+            .await??;
+        let up = LocalModelAsk(self.cmds.clone());
+        let yes = matches!(tokio::time::timeout(wait, answer).await, Ok(Ok(true)));
+        drop(up);
+        if !yes {
+            return Ok(Some(DECLINED.into()));
+        }
+        self.allow_server(server.to_string(), true).await?;
+        Ok(Some(CONFIRMED.into()))
     }
 
     pub(super) async fn offered_workers(&self) -> Vec<WorkerOffer> {
@@ -2975,6 +3273,10 @@ pub(super) fn login_run_for(launch: &LaunchConfig, id: &str) -> Result<WorkerRun
 /// `local_agent_background_request`'s answers.
 pub const CONFIRMED: &str = "confirmed";
 pub const DECLINED: &str = "declined";
+
+/// `local_models_request_change`'s `server` for taking a server's yes for
+/// jobs back: `off:<id>` (no confirm).
+pub const JOBS_OFF: &str = "off:";
 
 /// A second `local_models_request_change` while one confirm is up.
 pub const ANOTHER_LOCAL_MODEL_ASK: &str = "another request is waiting for an answer on this computer";
@@ -3365,6 +3667,7 @@ mod tests {
             worker_folders: vec![serde_json::json!({ "worker": "codex", "folder": "/Users/x/site" }), serde_json::json!("newer")],
             servers: vec![],
             background_agents: vec!["codex".into()],
+            allowed_servers: vec!["ollama".into()],
         };
         newer.save(&path).unwrap();
         assert_eq!(Stored::load(&path), newer, "a newer Native Intelligence's values survive");
@@ -4105,6 +4408,7 @@ mod tests {
                 worker_folders: Vec::new(),
                 servers: Vec::new(),
                 background_agents: Vec::new(),
+                allowed_servers: Vec::new(),
             },
             found,
             looked: true,
@@ -6119,12 +6423,111 @@ done
         assert!(rig.rec.asked.lock().unwrap().is_empty());
     }
 
+    impl Rig {
+        fn stored_allowed(&self) -> Vec<String> {
+            let text = std::fs::read_to_string(self.base.join("data/local-agent").join(STORE_FILE)).unwrap_or_default();
+            serde_json::from_str::<Stored>(&text).map(|s| s.allowed_servers).unwrap_or_default()
+        }
+    }
+
+    #[tokio::test]
+    async fn a_servers_yes_for_jobs_is_one_confirm_saying_what_is_sent_and_is_taken_back_without_one() {
+        let rig = rig_with(None);
+        // No answer: a no, nothing saved.
+        rig.rec.hold.store(true, Ordering::SeqCst);
+        assert_eq!(rig.svc.local_model_request("ollama".into(), None).await.unwrap(), DECLINED);
+        assert!(rig.stored_allowed().is_empty());
+        rig.rec.hold.store(false, Ordering::SeqCst);
+        assert_eq!(rig.svc.local_model_request("ollama".into(), None).await.unwrap(), CONFIRMED);
+        let asked = rig.rec.asked.lock().unwrap().clone();
+        assert_eq!(asked.len(), 2);
+        assert_eq!(asked[1].title, "Let Native Intelligence use the models in Ollama on this computer?");
+        assert!(asked[1].body.contains("send their text to it"), "{}", asked[1].body);
+        assert_eq!(rig.stored_allowed(), vec!["ollama".to_string()]);
+        // Already allowed: no second confirm.
+        assert_eq!(rig.svc.local_model_request("ollama".into(), None).await.unwrap(), CONFIRMED);
+        assert_eq!(rig.rec.asked.lock().unwrap().len(), 2);
+        // Taken back: no confirm, saved.
+        assert_eq!(rig.svc.local_model_request("off:ollama".into(), None).await.unwrap(), CONFIRMED);
+        assert!(rig.stored_allowed().is_empty());
+        assert_eq!(rig.rec.asked.lock().unwrap().len(), 2);
+        // Never a model with a take-back, never something that isn't a server.
+        assert!(rig.svc.local_model_request("off:ollama".into(), Some("m".into())).await.is_err());
+        assert!(rig.svc.local_model_request("off:nonsense".into(), None).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn an_added_server_on_your_network_never_gets_a_yes_for_jobs() {
+        let rig = rig_with(Some(r#"{"servers":[{"url":"http://192.0.2.1:11434","kind":"ollama"}]}"#));
+        // Not this computer (here not even private): refused before any confirm.
+        assert!(rig.svc.local_model_request("http://192.0.2.1:11434".into(), None).await.is_err());
+        assert!(rig.rec.asked.lock().unwrap().is_empty());
+        assert!(rig.stored_allowed().is_empty());
+    }
+
+    #[tokio::test]
+    async fn an_added_loopback_server_gets_its_own_yes_for_jobs() {
+        let rig = rig_with(Some(r#"{"servers":[{"url":"http://127.0.0.1:9","kind":"ollama"}]}"#));
+        assert_eq!(rig.svc.local_model_request("http://127.0.0.1:9".into(), None).await.unwrap(), CONFIRMED);
+        let asked = rig.rec.asked.lock().unwrap().clone();
+        assert!(asked[0].title.contains("Ollama (added by you)"), "{}", asked[0].title);
+        assert_eq!(rig.stored_allowed(), vec!["http://127.0.0.1:9".to_string()]);
+    }
+
+    #[tokio::test]
+    async fn the_chosen_models_server_is_not_a_yes_for_jobs_its_other_models_need_the_confirm() {
+        // A 0.2.118-era person: a model chosen on an added loopback server, no allowedServers.
+        let rig = rig_with(Some(
+            r#"{"model":{"kind":"added","url":"http://127.0.0.1:9","model":"m"},"servers":[{"url":"http://127.0.0.1:9","kind":"ollama"}]}"#,
+        ));
+        let list = rig.svc.local_models_list(true).await.unwrap();
+        let line = list.servers.iter().find(|s| s.id == "http://127.0.0.1:9").unwrap();
+        assert!(line.on_this_computer && !line.allowed, "reported allowed by the choice alone");
+        // Its yes for jobs is asked, not assumed.
+        assert_eq!(rig.svc.local_model_request("http://127.0.0.1:9".into(), None).await.unwrap(), CONFIRMED);
+        assert_eq!(rig.rec.asked.lock().unwrap().len(), 1, "the confirm was put up");
+        assert_eq!(rig.stored_allowed(), vec!["http://127.0.0.1:9".to_string()]);
+        let list = rig.svc.local_models_list(false).await.unwrap();
+        assert!(list.servers.iter().find(|s| s.id == "http://127.0.0.1:9").unwrap().allowed);
+        // Turn off takes it back for real; the chosen model stays chosen.
+        rig.svc.allow_server("http://127.0.0.1:9".into(), false).await.unwrap();
+        let list = rig.svc.local_models_list(false).await.unwrap();
+        assert!(!list.servers.iter().find(|s| s.id == "http://127.0.0.1:9").unwrap().allowed, "Turn off didn't take");
+        assert_eq!(list.chosen.and_then(|c| c.model).as_deref(), Some("m"));
+    }
+
+    #[tokio::test]
+    async fn the_heartbeats_list_reuses_its_last_look_and_never_makes_the_model_menu_appear() {
+        let rig = rig_with(None);
+        let _ = rig.svc.local_models_list(false).await.unwrap();
+        let first = rig.svc.servers_looked.lock().unwrap().as_ref().map(|l| l.at);
+        if super::super::LOCAL_AGENT_RUNS_HERE {
+            assert!(first.is_some(), "the look is kept");
+        }
+        let _ = rig.svc.local_models_list(false).await.unwrap();
+        assert_eq!(rig.svc.servers_looked.lock().unwrap().as_ref().map(|l| l.at), first, "looked again within {LOOK_AGAIN_AFTER:?}");
+        // The list never makes the tray's Model menu appear (nothing looked before it).
+        let view = rig.svc.models().await.unwrap();
+        assert_eq!(view.servers, None);
+        assert!(!view.model_shown());
+        // A change (a yes, a take-back) forgets the look: the next list looks again.
+        rig.svc.allow_server("ollama".into(), false).await.unwrap();
+        assert!(rig.svc.servers_looked.lock().unwrap().is_none());
+        // An explicit ask looks again now.
+        let _ = rig.svc.local_models_list(false).await.unwrap();
+        let again = rig.svc.servers_looked.lock().unwrap().as_ref().map(|l| l.at);
+        let _ = rig.svc.local_models_list(true).await.unwrap();
+        if super::super::LOCAL_AGENT_RUNS_HERE {
+            assert_ne!(rig.svc.servers_looked.lock().unwrap().as_ref().map(|l| l.at), again);
+        }
+    }
+
     #[tokio::test]
     async fn the_servers_list_says_which_are_on_this_computer() {
         let rig = rig_with(Some(
             r#"{"servers":[{"url":"http://127.0.0.1:9","kind":"ollama"},{"url":"http://192.0.2.1:11434","kind":"ollama"}]}"#,
         ));
-        let list = rig.svc.local_models_list().await.unwrap();
+        let list = rig.svc.local_models_list(true).await.unwrap();
         let here = |url: &str| list.servers.iter().find(|s| s.url == url).unwrap().on_this_computer;
         assert!(here("http://127.0.0.1:9"));
         assert!(!here("http://192.0.2.1:11434"), "not this computer (here not even private)");
