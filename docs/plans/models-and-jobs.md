@@ -1088,3 +1088,18 @@ real window, so a larger model only gets more room at the route, not in the turn
 - The Windows build: `cargo check --target x86_64-pc-windows-msvc` stops in `ring`'s build
   script on this Mac (no Windows SDK); the new code is behind `cfg(target_os = "macos")` and
   checked by reading.
+
+Released in desktop 0.2.119 (2026-12-07, macOS). Nothing on this list was tried in the released app:
+
+- [ ] Settings › Models › Engines: each server's state (Running / Installed, not running), its models with their
+      window, and "Not allowed for jobs yet" with Allow.
+- [ ] Allow: one confirm on the Mac naming the server and its address; then "Jobs may use its models".
+- [ ] A job's picker lists "<model> on <this Mac>" with Ollama (and the window) under it; past 12 options, the
+      search and Show all work. Pick one; the row says it runs there.
+- [ ] Run that job (or Dreamer's next run): it answers from the Mac; the usage row is engine `local`.
+- [ ] Quit Ollama, run it again: the app opens Ollama in the background and the job still answers.
+- [ ] Take the yes back from the tray: the job's row says the server doesn't have the yes any more, and its next
+      call is refused with that sentence.
+- [ ] The agent on this computer still answers on its chosen model, and a job set to that model still runs with
+      no yes for its server (even at Ollama's default context).
+- [ ] On Windows: the app builds and runs; no local models are listed (macOS only).
