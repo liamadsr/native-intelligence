@@ -33,7 +33,11 @@ export async function GET(request: Request) {
   if (!caller) return Response.json({ where: 'ours' })
   const svc = getServiceClient()
   if (caller.family === 'chat') {
-    const device = await readDeviceModel(svc, caller.userId, caller.deviceId).catch(() => null)
+    // The job's own model, as the completions route reads it: a computer with
+    // no model of its own picked is still ready for a job that names one.
+    const resolved = await resolveJob(caller.jobKey, { userId: caller.userId, supabase: svc }).catch(() => null)
+    const own = resolved?.engine === 'local' && resolved.deviceId === caller.deviceId ? (resolved.localModel ?? null) : null
+    const device = await readDeviceModel(svc, caller.userId, caller.deviceId, Date.now(), own).catch(() => null)
     return Response.json({ where: deviceReady(device) ? 'local' : 'ours' })
   }
   if (caller.subject.kind !== 'agent_run') return Response.json({ where: 'ours' })

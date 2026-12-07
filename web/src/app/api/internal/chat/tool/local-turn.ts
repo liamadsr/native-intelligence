@@ -74,7 +74,7 @@ export async function chatTurnOnLocalModel(
       if (turnKey) rememberNoLocalSetting(turnKey, now)
       return false
     }
-    const device = await readDeviceModel(supabase, claims.userId, row.deviceId, opts.now)
+    const device = await readDeviceModel(supabase, claims.userId, row.deviceId, now, row.model ?? null)
     return deviceReady(device)
   } catch (err) {
     // The agent's word decides (it said not local, or we would not be here).
