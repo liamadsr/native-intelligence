@@ -105,9 +105,11 @@ import {
   composeLiveAgentContextBlock,
   composeLiveAgentMessage,
   composeLiveAgentTranscriptBlock,
-  resolveLiveAgentModel,
+  resolveLiveAgentRoute,
   resolveLiveAgentPersona,
 } from '@/lib/live-agent/turn-composition'
+import { batchMessageFits, estimateTokens, planLocalBatchFit, promptClearlyExceeds } from '@/lib/live-agent/local-transcript-fit'
+import { condenseTranscriptOnComputer } from '@/lib/live-agent/local-batch-condense'
 
 // Live runs finish in a few seconds, but a batch run processes a whole meeting
 // transcript in one call and needs more headroom. 600s gives long meetings room
@@ -664,15 +666,21 @@ export async function POST(req: Request) {
     // (`chatgpt-plan/<model>`), which the spec route serves as the plan and
     // the usage row logs at no cost.
     // Otherwise the person's model for the 'meetings' job (their AI job
-    // setting), else Flash: resolveLiveAgentModel.
-    const selectedModel = chatgptPlan
-      ? planModelSlug(PLAN_HELPER_MODEL)
+    // setting), else Flash: resolveLiveAgentRoute.
+    // On a computer, the route also hands back the window of its model, from
+    // the one device read its decision makes (no second read for the fit below).
+    const modelRoute = chatgptPlan
+      ? { model: planModelSlug(PLAN_HELPER_MODEL), localWindow: null }
       : // Never on a computer: an eval capture (graded against our models), and a call's
         // capture (its server turns live inside a five-minute lease, and the notes are the
         // whole call's, not one person's to move to their computer).
-        await resolveLiveAgentModel(supabase, workspaceId, recipe, { userId: user.id, service: getServiceClient(), ...(isEvalCapture || onCallCapture ? { oursOnly: true } : {}) })
+        await resolveLiveAgentRoute(supabase, workspaceId, recipe, { userId: user.id, service: getServiceClient(), ...(isEvalCapture || onCallCapture ? { oursOnly: true } : {}) })
+    // Both may still move to our model below, before the run token is minted:
+    // a first prompt that can't fit the computer's window (local-transcript-fit.ts).
+    let selectedModel = modelRoute.model
     /** The person's computer this turn's model calls go to, when their Meetings setting names one that is there. */
-    const localTurnDevice = deviceOfLocalSlug(selectedModel)
+    let localTurnDevice = deviceOfLocalSlug(selectedModel)
+    const localWindow = localTurnDevice ? modelRoute.localWindow : null
 
     // ── The model call runs on eve (LIVE-AGENT-DESIGN §12 Steps 3–5) ──
     //
@@ -716,17 +724,62 @@ export async function POST(req: Request) {
     // facts + package manifest + capture state with the corrections log) then
     // Block 3 (the fresh transcript window, or notes + the whole transcript for
     // a batch).
-    const message = composeLiveAgentMessage(
-      composeLiveAgentContextBlock({
-        dynamicContext,
-        directivesBlock,
-        externalMcpBlock,
-        productFactsBlock,
-        packageBlock,
-        captureState,
-      }),
+    const contextBlock = composeLiveAgentContextBlock({
+      dynamicContext,
+      directivesBlock,
+      externalMcpBlock,
+      productFactsBlock,
+      packageBlock,
+      captureState,
+    })
+
+    // ── A batch on the person's computer that its window can't hold ──
+    // (local-transcript-fit.ts, 2026-12-07: the local server cut a one-hour
+    // meeting's prompt to its 32K window without a word, and the notes came
+    // out wrong.) The meeting is read in parts on that same computer first,
+    // and the pass reads the notes. Anything that goes wrong there, or a
+    // meeting too long to read well on it, runs the pass on our model with the
+    // whole transcript instead (`localFallback`), never on bad notes. A batch
+    // that fits, and every other turn, is untouched: the window came with the
+    // model, so this costs no read.
+    let condensedParts: string[] | undefined
+    /** Why this turn left the person's computer for our model, when it did. */
+    let localFallback: string | null = null
+    /** How long condensing took (it comes out of the turn's own wall below). */
+    let condenseMs = 0
+    if (isBatch && localTurnDevice && localWindow !== null && !isEvalCapture) {
+      const plan = planLocalBatchFit({
+        transcript: batchTranscript,
+        userNotes: batchUserNotes,
+        window: localWindow,
+        contextTokens: estimateTokens(contextBlock),
+      })
+      if (!plan.fits && plan.tooLong) {
+        localFallback = 'the meeting is too long to read on that computer'
+      } else if (!plan.fits) {
+        const condensed = await condenseTranscriptOnComputer({
+          parts: plan.parts,
+          perPartTokens: plan.perPartTokens,
+          model: selectedModel,
+          workspaceId,
+          userId: user.id,
+        })
+        condenseMs = condensed.ms
+        if (condensed.ok) condensedParts = condensed.notes
+        else localFallback = condensed.reason
+      }
+    }
+    const batchBlock = () =>
+      composeLiveAgentTranscriptBlock({
+        isBatch: true,
+        batchUserNotes,
+        batchTranscript,
+        ...(condensedParts ? { condensedParts } : {}),
+      })
+    let message = composeLiveAgentMessage(
+      contextBlock,
       isBatch
-        ? composeLiveAgentTranscriptBlock({ isBatch: true, batchUserNotes, batchTranscript })
+        ? batchBlock()
         : composeLiveAgentTranscriptBlock({
             isBatch: false,
             recentChunks: recent_chunks || [],
@@ -734,6 +787,25 @@ export async function POST(req: Request) {
             ...(recordOnly ? { recordOnly: true } : {}),
           }),
     )
+    // Last check, any turn on a computer: a first prompt that can't fit its
+    // window would be cut there without a word. The batch counts its own
+    // overhead and answer (the condensed notes included, should they run long);
+    // a tick or record turn moves only when its message alone is larger.
+    if (localTurnDevice && localWindow !== null && !localFallback) {
+      const tooBig = isBatch ? !batchMessageFits(message, localWindow) : promptClearlyExceeds(message, localWindow)
+      if (tooBig) localFallback = condensedParts ? 'the notes of its parts did not fit that computer' : 'its prompt does not fit that computer'
+    }
+    if (localFallback) {
+      // On our model, whole: the run token below is signed with this model, and
+      // the budget, the wall and the usage row all read it from here on.
+      console.warn(`[live-agent] ${turnKind} turn for ${capture_id} runs on our model instead of the computer: ${localFallback}`)
+      selectedModel = surfaceModel('live_agent')
+      localTurnDevice = null
+      if (condensedParts && isBatch) {
+        condensedParts = undefined
+        message = composeLiveAgentMessage(contextBlock, batchBlock())
+      }
+    }
     // The message a reduced-context RETRY sends when the provider rejected or
     // failed the first attempt (turn-budget.ts shouldRetryLiveTurn): the
     // optional blocks (connected MCP servers, the package manifest, the
@@ -753,7 +825,7 @@ export async function POST(req: Request) {
           captureState,
         }),
         isBatch
-          ? composeLiveAgentTranscriptBlock({ isBatch: true, batchUserNotes, batchTranscript })
+          ? batchBlock()
           : composeLiveAgentTranscriptBlock({
               isBatch: false,
               recentChunks: reducedRetryChunks(recent_chunks || []),
@@ -933,6 +1005,10 @@ export async function POST(req: Request) {
         // the NEWEST window, the staleness the guard itself measures.
         ...(queueStart !== undefined ? { queue_wait_ms: Math.max(0, startTime - queueStart) } : {}),
         ...timingSummary,
+        // A batch the computer read in parts first, or a turn moved off it.
+        ...(condensedParts ? { local_condensed_parts: condensedParts.length } : {}),
+        ...(condenseMs > 0 ? { local_condense_ms: condenseMs } : {}),
+        ...(localFallback ? { local_fallback: localFallback } : {}),
         ...(windowFlushedAt !== undefined && timingSummary.time_to_first_say_ms !== undefined
           ? { nudge_age_ms: Math.max(0, startTime + timingSummary.time_to_first_say_ms - windowFlushedAt) }
           : {}),
@@ -964,6 +1040,8 @@ export async function POST(req: Request) {
             jobKey: 'meetings',
             engine: chatgptPlan ? 'chatgpt_plan' : 'ours',
             payer: chatgptPlan ? 'chatgpt_plan' : payerFromStepBilling(result.gatewayBilling, { webSearch: webSearchCost !== null }),
+            // Set to the computer, moved to ours before it started (above).
+            ...(localFallback ? { fellBackFrom: 'local' as const } : {}),
           },
       inputTokens: result.usage.inputTokens ?? 0,
       outputTokens: result.usage.outputTokens ?? 0,
@@ -1587,7 +1665,12 @@ export async function POST(req: Request) {
     // reading first, cancels the session, and still logs what ran.
     const wall = new AbortController()
     // A turn on the person's computer may take longer (LOCAL_TURN_WALL_SECONDS).
-    const wallTimer = setTimeout(() => wall.abort(), (localTurnDevice ? LOCAL_TURN_WALL_SECONDS : maxDuration - 30) * 1000)
+    // Time spent condensing the meeting on the computer comes out of it (on the
+    // computer or, after a fallback, on ours), so condensing and the turn
+    // together stay inside LOCAL_TURN_WALL_SECONDS, under the edge's 15 minutes.
+    const baseWallMs = (localTurnDevice ? LOCAL_TURN_WALL_SECONDS : maxDuration - 30) * 1000
+    const wallMs = condenseMs > 0 ? Math.min(baseWallMs, LOCAL_TURN_WALL_SECONDS * 1000 - condenseMs) : baseWallMs
+    const wallTimer = setTimeout(() => wall.abort(), Math.max(0, wallMs))
     // A turn abandoned while its create POST is still pending past the grace
     // keeps that POST alive to the function's own deadline, so the session it
     // starts is cancelled whenever its id arrives (a cold mount can take longer

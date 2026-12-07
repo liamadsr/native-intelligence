@@ -80,6 +80,7 @@ export const FEATURE_JOB: Readonly<Record<string, JobKey | null>> = {
   memory_capture: UTILITY_KIND_JOB.memory_capture,
   'look_ahead.extract': UTILITY_KIND_JOB.look_ahead_extract,
   'meeting_agent.reply': UTILITY_KIND_JOB.meeting_reply,
+  'live_agent.condense': UTILITY_KIND_JOB.meeting_condense,
   draft_review: UTILITY_KIND_JOB.draft_review,
   coding_precheck: UTILITY_KIND_JOB.coding_precheck,
   code_review: UTILITY_KIND_JOB.code_review,

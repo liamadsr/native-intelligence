@@ -51,9 +51,10 @@ function token(kind: UtilityKind, extra: Partial<{ params: Record<string, string
  * The kinds that run on the Gateway. The plan-only kinds (plan_decision,
  * eval_judge, plan_web_search) refuse any model off the person's own ChatGPT
  * plan, so the per-kind tables below, which mint a Gateway model, leave them
- * out; their own test pins them.
+ * out; their own test pins them. So does meeting_condense, which runs only on
+ * the person's computer.
  */
-type GatewayKind = Exclude<UtilityKind, 'plan_decision' | 'eval_judge' | 'plan_web_search'>
+type GatewayKind = Exclude<UtilityKind, 'plan_decision' | 'eval_judge' | 'plan_web_search' | 'meeting_condense'>
 
 async function spec(kind: UtilityKind, extra?: Parameters<typeof token>[1]) {
   const res = await get({ secret: SECRET, token: token(kind, extra) })
@@ -267,6 +268,18 @@ describe('utility spec route — the quality layer', () => {
       expect((await get({ secret: SECRET, token: token(kind, { model: 'deepseek-v4-flash' }) })).status, kind).toBe(422)
       expect((await spec(kind, { model: 'chatgpt-plan/gpt-6.1-sol' })).model, kind).toBe('openai/gpt-6.1-sol')
     }
+  })
+
+  it('meeting_condense runs only on the person’s computer: any other model is refused', async () => {
+    const params = { part: '2', parts: '3', words: '900' }
+    for (const model of ['deepseek-v4-flash', 'chatgpt-plan/gpt-6-luna']) {
+      expect((await get({ secret: SECRET, token: token('meeting_condense', { model, params }) })).status, model).toBe(422)
+    }
+    const s = (await spec('meeting_condense', { model: 'local-model/aa000000-0000-4000-8000-0000000000a1', params })) as Record<string, unknown>
+    expect(s).toMatchObject({ model: 'local-model/computer', maxSteps: 1, maxOutputTokens: 6_000, localModel: { window: 32_000 } })
+    expect(String(s.systemPrompt)).toContain('This is part 2 of 3')
+    expect(String(s.systemPrompt)).toContain('Write at most 900 words.')
+    expect(s).not.toHaveProperty('providerOptions')
   })
 
   it("names the web-research agent on plan_web_search's spec, and on no other kind's", async () => {

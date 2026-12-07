@@ -112,7 +112,7 @@ export const LOCAL_CONVERSATION_NOTE =
   'Answers arrive whole, not word by word, and it can’t reach the web. Anything that sends, shares or posts waits for your yes. A smaller model on your computer may do this less well than ours.'
 
 /** Meetings on a computer's model: everything about a call runs there, one call at a time, so it is slower; with the computer off, the live parts run on our models. */
-export const MEETINGS_LOCAL_NOTE = 'Live notes, the suggestions it makes during a call, the notes after a meeting and your chat with your agent during a call all run there. They are slower than on our models, and when that computer is off they run on our models instead.'
+export const MEETINGS_LOCAL_NOTE = 'Live notes, the suggestions it makes during a call, the notes after a meeting and your chat with your agent during a call all run there. They are slower than on our models, and when that computer is off they run on our models instead. A long meeting is read in parts first, so its notes take longer.'
 
 /** A conversation job on the person's own Claude Code. */
 export const OWN_CONVERSATION_NOTE =

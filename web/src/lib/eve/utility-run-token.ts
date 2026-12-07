@@ -88,6 +88,7 @@ export const UTILITY_KINDS = [
   'plan_web_search',
   'look_ahead_extract',
   'meeting_reply',
+  'meeting_condense',
 ] as const
 
 export type UtilityKind = (typeof UTILITY_KINDS)[number]

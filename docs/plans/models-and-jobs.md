@@ -972,6 +972,30 @@ turn's token; the abandoned-capture finalizer waits 14 minutes for a pass, past 
 Not proven: a real call's ticks on a computer (a tick may land after the moment it was about),
 and a long meeting's after-meeting pass inside a small window.
 
+**A long meeting is read in parts on the computer (2026-12-07).** Found the same day on
+production: the after-meeting pass puts the whole transcript into its first prompt, and a
+one-hour meeting (978 transcript segments) on a computer's model with a 32K window reported
+exactly 32,756 input tokens on its first call (a second Reprocess of it: 32,757). The local
+server had cut the prompt to its window without a word, so the instructions or part of the
+meeting were gone and the notes came out wrong. The pass's own overhead without the transcript
+(system prompt and tools) measured about 15–16K tokens, so a 32K window holds only about 10K
+tokens of transcript. Built (`src/lib/live-agent/local-transcript-fit.ts`,
+`local-batch-condense.ts`, the live-agent route): for a batch signed to a computer, the route
+checks the fit with the window that came with the model (`resolveLiveAgentRoute`, the same
+device read, no second one). Tokens are counted at 3 characters each; the pass may read
+window − 18K (overhead) − 4K (its answer) tokens of notes, transcript and its context block.
+A meeting that fits runs as before. One that doesn't is split on line boundaries into even
+parts of at most half of min(window, 32K), and each part is condensed on the same computer by a
+`meeting_condense` utility call (job `meetings`, feature `live_agent.condense`, pinned with the
+turn's `local-model/<device>` slug), one after another, to its share of what is left after the
+person's own notes (those always go in whole). The pass then reads "notes of each part", named as
+such. More than 8 parts, a share under 600 tokens, a part that fails or comes back empty, the
+computer going away, condensing past 6 minutes, or notes that still don't fit: the pass runs on
+our model with the whole transcript, its usage row `fell_back_from: local`. Condensing comes out
+of the turn's 13-minute wall. Any live turn whose first prompt is larger than the computer's
+window also moves to our model before it starts. Not proven: a real long meeting on a real
+computer (how long the parts take on a laptop, and whether the notes hold what the pass needs).
+
 **The chat during a call follows Meetings (2026-12-07).** What the person types to their agent
 during one of their own calls is a chat-agent turn in the capture's conversation. It used to be
 refused the computer ("a chat during a live meeting runs on our models"); now where it runs is

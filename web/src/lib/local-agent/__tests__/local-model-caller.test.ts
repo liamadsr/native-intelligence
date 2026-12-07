@@ -78,6 +78,12 @@ describe('localModelCallerFrom', () => {
     expect(caller?.until).toBeUndefined()
   })
 
+  it('a long meeting’s part condensed on the computer: the meetings job, under its own feature', async () => {
+    const token = mintUtilityToken({ kind: 'meeting_condense', workspaceId: WS, userId: ANA, model: localModelSlug(ANA_MAC), params: { part: '1', parts: '2', words: '900' } })
+    const caller = await localModelCallerFrom(req({ [UTILITY_SECRET_HEADER]: SECRETS.UTILITY_INTERNAL_SECRET, [UTILITY_TOKEN_HEADER]: token }))
+    expect(caller).toMatchObject({ family: 'utility', deviceId: ANA_MAC, jobKey: 'meetings', feature: 'live_agent.condense' })
+  })
+
   it('a one-shot’s `until` (C7) rides to the route; a malformed one is refused', async () => {
     const until = Date.now() + 60_000
     const token = mintUtilityToken({ kind: 'draft_followup', workspaceId: WS, userId: ANA, model: localModelSlug(ANA_MAC), params: {}, until })

@@ -37,8 +37,9 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import type { ToolSet } from 'ai'
 import { surfaceModel } from '@/lib/ai/model-defaults'
 import { resolveJob } from '@/lib/ai/jobs/resolve'
-import { routeLocalJob } from '@/lib/ai/jobs/local-route'
-import { localModelSlug } from '@/lib/local-agent/local-model-wire'
+import { decideLocal } from '@/lib/ai/jobs/local-route'
+import { localModelSlug, localWindowTokens } from '@/lib/local-agent/local-model-wire'
+import { readDeviceModel } from '@/lib/local-agent/local-model-calls'
 import { readJobSettings } from '@/lib/ai/jobs/store'
 import { namespacedToolName } from '@/lib/mcp-client/adapter'
 import {
@@ -355,26 +356,57 @@ export function composeLiveAgentSystemPrompt({
  * turns there are slower and can miss a live turn's deadlines.
  */
 export async function resolveLiveAgentModel(
+  supabase: SupabaseClient,
+  workspaceId: string,
+  recipe: LiveAgentRecipe | null,
+  person?: { userId: string; service: SupabaseClient; /** Never a computer's model (an eval capture). */ oursOnly?: boolean },
+): Promise<string> {
+  return (await resolveLiveAgentRoute(supabase, workspaceId, recipe, person)).model
+}
+
+/**
+ * resolveLiveAgentModel with the window of the computer's model when the turn
+ * is signed to one (`localWindow`, localWindowTokens of what the computer
+ * reported, the same reading the spec route makes), from the ONE device read
+ * the decision already makes (routeLocalJob's, here inline): the cloud route
+ * needs it to know whether the batch fits (local-transcript-fit.ts), and must
+ * not read the computer twice. Null off a computer.
+ */
+export async function resolveLiveAgentRoute(
   _supabase: SupabaseClient,
   _workspaceId: string,
   _recipe: LiveAgentRecipe | null,
   person?: { userId: string; service: SupabaseClient; /** Never a computer's model (an eval capture). */ oursOnly?: boolean },
-): Promise<string> {
+): Promise<{ model: string; localWindow: number | null }> {
   const fixed = surfaceModel('live_agent')
-  if (!person) return fixed
+  const ours = (model: string) => ({ model, localWindow: null })
+  if (!person) return ours(fixed)
   try {
     const settings = await readJobSettings(person.service, person.userId, ['meetings'])
-    if (settings.length === 0) return fixed
+    if (settings.length === 0) return ours(fixed)
     const resolved = await resolveJob('meetings', { userId: person.userId, supabase: person.service, settings })
     if (resolved.engine === 'local') {
-      if (resolved.source !== 'setting' || person.oursOnly) return fixed
-      const decision = await routeLocalJob(person.service, { userId: person.userId, resolved, canWait: false })
-      return decision.kind === 'local' ? localModelSlug(decision.deviceId) : fixed
+      if (resolved.source !== 'setting' || person.oursOnly) return ours(fixed)
+      // routeLocalJob, inline, so the device read also gives the window.
+      const deviceId = resolved.deviceId ?? ''
+      const device = deviceId
+        ? await readDeviceModel(person.service, person.userId, deviceId, Date.now(), resolved.localModel ?? null).catch(() => null)
+        : null
+      const decision = decideLocal({
+        jobKey: resolved.jobKey,
+        deviceId,
+        device,
+        saved: resolved.ruleSource === 'setting' ? resolved.rule : null,
+        canWait: false,
+      })
+      return decision.kind === 'local'
+        ? { model: localModelSlug(decision.deviceId), localWindow: localWindowTokens(device?.contextWindow) }
+        : ours(fixed)
     }
-    return resolved.source === 'setting' && resolved.engine === 'ours' ? resolved.model : fixed
+    return ours(resolved.source === 'setting' && resolved.engine === 'ours' ? resolved.model : fixed)
   } catch (err) {
     console.warn('[live-agent] meetings job setting read failed, running Auto:', err instanceof Error ? err.message : String(err))
-    return fixed
+    return ours(fixed)
   }
 }
 
@@ -455,13 +487,25 @@ export function composeLiveAgentContextBlock({
  *           agent understands what led up to the current window — but only
  *           extracts from the fresh window.
  *   batch → the user's own notes (if any) + the entire meeting transcript,
- *           processed in one pass. The notes come first and are flagged as
- *           high-signal: they're what the user chose to write down, so they
+ *           processed in one pass; or, for a meeting too long for the model on
+ *           the person's computer, the notes of each part made there first
+ *           (`condensedParts`), named as such, never as the full transcript.
+ *           The user's notes come first and are flagged as high-signal: they're what the user chose to write down, so they
  *           often name the exact actions/decisions that matter most.
  */
 export function composeLiveAgentTranscriptBlock(
   input:
-    | { isBatch: true; batchUserNotes: string; batchTranscript: string }
+    | {
+        isBatch: true
+        batchUserNotes: string
+        batchTranscript: string
+        /**
+         * The meeting read in parts on the person's computer first
+         * (local-transcript-fit.ts): each part's notes, in order. Present, it
+         * stands in for the transcript, and the block says what it is.
+         */
+        condensedParts?: readonly string[]
+      }
     | {
         isBatch: false
         recentChunks: readonly string[]
@@ -483,8 +527,14 @@ export function composeLiveAgentTranscriptBlock(
           input.batchUserNotes +
           '\n\n---\n\n'
         : '') +
-      'Full meeting transcript (process the entire conversation below):\n' +
-      input.batchTranscript
+      (input.condensedParts && input.condensedParts.length > 0
+        ? 'The meeting was too long to read whole on this model. Below are detailed notes of ' +
+          'each part, in order, made from the full transcript (process all of them as the ' +
+          'meeting):\n\n' +
+          input.condensedParts
+            .map((notes, i, all) => `Part ${i + 1} of ${all.length}:\n${notes.trim()}`)
+            .join('\n\n')
+        : 'Full meeting transcript (process the entire conversation below):\n' + input.batchTranscript)
     )
   }
   const prior = input.priorTranscript?.trim()
