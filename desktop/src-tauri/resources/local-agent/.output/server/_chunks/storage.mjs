@@ -9,7 +9,7 @@ const _assets = { ["eve-skill-index:skills.json"]: {
 	meta: {
 		"type": "application/json",
 		"etag": "\"19-rMkh6NjlVvfDxnRkVcdY8U+y7sM\"",
-		"mtime": "2026-12-03T15:15:18.898Z"
+		"mtime": "2026-12-07T01:25:47.303Z"
 	}
 } };
 const normalizeKey = function normalizeKey(key) {
