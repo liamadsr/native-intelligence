@@ -146,7 +146,7 @@ export type ConversationEngineJobKey = (typeof CONVERSATION_ENGINE_JOB_KEYS)[num
 /**
  * Which conversation jobs each computer engine is wired for at run time. The
  * runtime belongs elsewhere: a local model for the three conversation jobs
- * (the chat's spec rebuild, and meetings' replies; the live copilot stays on ours), and Claude Code for the main
+ * (the chat's spec rebuild, meetings' replies and the person's chat during a call; the live copilot stays on ours), and Claude Code for the main
  * agent's two jobs (the chat's hand-over to the person's own agent). This
  * list exists so ONE line can take a place off the page and off the save
  * route (engineSelectableFor reads it): drop a key here and that job no

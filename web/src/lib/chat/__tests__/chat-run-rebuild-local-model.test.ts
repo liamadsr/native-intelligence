@@ -19,6 +19,8 @@ const state = vi.hoisted(() => ({
   readJobSettings: vi.fn(),
   /** The computer the local-model setting names, as readDeviceModel reads it. */
   device: null as Record<string, unknown> | null,
+  /** Whether the conversation is one of the person's own calls still going (the gate's answer). */
+  liveCall: false,
   buildChatSystemPrompt: vi.fn(async (..._args: unknown[]) => ({
     stable: [{ key: 'base', markdown: 'SYSTEM_PROMPT' }],
     turnContext: [{ key: 'time', markdown: 'Current date and time: CLOCK' }],
@@ -70,7 +72,10 @@ vi.mock('@/lib/website/section', () => ({
   WEBSITE_SECTION_KEY: 'website',
   websiteForChatSpec: vi.fn(async () => ({ section: null, held: false })),
 }))
-vi.mock('@/lib/live-agent/live-turn-gate', () => ({ isLiveCallTurn: async () => false }))
+vi.mock('@/lib/live-agent/live-turn-gate', () => ({
+  isLiveCallTurn: async () => state.liveCall,
+  isLiveCallConversation: async () => state.liveCall,
+}))
 vi.mock('../recent-section', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../recent-section')>()),
   buildRecentSection: vi.fn(async () => null),
@@ -121,6 +126,7 @@ beforeEach(() => {
   state.saved = null
   state.jobRows = [row('main_messages', 'local')]
   state.device = { ...READY }
+  state.liveCall = false
   state.readJobSettings.mockClear()
 })
 
@@ -217,6 +223,60 @@ describe('rebuildChatSpec — a conversation on the person’s computer', () => 
       const spec = await rebuildChatSpec(claims({ server: 'home_turn', homeTurnReason: reason as never }), {}, SPLIT)
       expect(spec.jobEngine, reason).toBe('ours')
       expect(spec.computerModel, reason).toBeUndefined()
+    }
+  })
+})
+
+describe('rebuildChatSpec — the person’s chat during one of their own calls follows Meetings', () => {
+  const LIVE = { systemContext: { liveCaptureId: 'cap-1' } }
+
+  it('Meetings set to the computer: the chat runs there, counted under Meetings, with the note-taker’s line', async () => {
+    state.liveCall = true
+    state.jobRows = [row('meetings', 'local')]
+    const spec = await rebuildChatSpec(claims(), LIVE, SPLIT)
+    expect(spec.jobEngine).toBe('local')
+    expect(spec.jobKey).toBe('meetings')
+    expect(spec.fellBack).toBeUndefined()
+    expect(spec.coreToolNames).toContain('tell_note_taker')
+  })
+
+  it('Meetings on our models: the chat runs on ours even when the main agent’s messages are set to the computer, and is no fallback', async () => {
+    state.liveCall = true
+    state.jobRows = [row('main_messages', 'local')]
+    const spec = await rebuildChatSpec(claims(), LIVE, SPLIT)
+    expect(spec.jobEngine).toBe('ours')
+    expect(spec.fellBack).toBeUndefined()
+  })
+
+  it('a turn that did not ask as live, in a call’s conversation, still follows Meetings', async () => {
+    state.liveCall = true
+    state.jobRows = [row('main_messages', 'local'), row('meetings', 'local', { deviceId: MAC })]
+    const spec = await rebuildChatSpec(claims(), {}, SPLIT)
+    expect(spec.jobEngine).toBe('local')
+    expect(spec.jobKey).toBe('meetings')
+  })
+
+  it('Meetings set to the computer and the computer off: our models, with the reason', async () => {
+    state.liveCall = true
+    state.jobRows = [row('meetings', 'local')]
+    state.device = { ...READY, online: false }
+    const spec = await rebuildChatSpec(claims(), LIVE, SPLIT)
+    expect(spec.jobEngine).toBe('ours')
+    expect(spec.fellBack?.from).toBe('local')
+  })
+
+  it('outside a call the Meetings setting places no chat', async () => {
+    state.jobRows = [row('meetings', 'local')]
+    const spec = await rebuildChatSpec(claims(), {}, SPLIT)
+    expect(spec.jobEngine).toBe('ours')
+  })
+
+  it('never a channel’s, a server’s or a relayed turn of a call’s conversation', async () => {
+    state.liveCall = true
+    state.jobRows = [row('meetings', 'local')]
+    for (const over of [{ surface: 'slack' }, { server: 'home_turn', homeTurnReason: 'digest' }, { relay: true }] as Array<Partial<ChatRunTokenClaims>>) {
+      const spec = await rebuildChatSpec(claims(over), LIVE, SPLIT)
+      expect(spec.jobEngine, JSON.stringify(over)).toBe('ours')
     }
   })
 })

@@ -17,6 +17,7 @@ import { jobDefinition, type JobKey, type JobRule, type JobWaitThen } from './ca
 import { decideUnavailable, effectiveJobRule } from './offline'
 import { chatTurnJobOf, type ChatTurnJobClaims } from './keys'
 import type { ResolvedJob } from './resolve'
+import { isLiveCallConversation, LIVE_CALL_ENDED_GRACE_MS } from '@/lib/live-agent/live-turn-gate'
 
 export type LocalDecision =
   /** Run on the computer's model. `fallbackOnLoss`: the rule falls back, so losing the computer mid-job moves it to our models. */
@@ -167,6 +168,42 @@ export function localConversationJob(claims: ChatTurnJobClaims): 'main_messages'
   if (claims.surface === THIRD_PARTY_AGENT_SURFACE) return null
   const job = chatTurnJobOf(claims)
   return job === 'main_messages' || job === 'main_scheduled' ? job : null
+}
+
+/**
+ * Whether a turn could be the person's own chat with their agent during a
+ * call: their own message typed in the app (never a channel's, a server's or
+ * a relayed one). Whether the conversation IS a call's is a read
+ * (isLiveCallConversation). Pure.
+ */
+export function mayBeLiveCallChat(claims: ChatTurnJobClaims): boolean {
+  return localConversationJob(claims) === 'main_messages' && !claims.server && !claims.surface && !claims.relay
+}
+
+/**
+ * The job whose setting places a chat turn on a computer. The person's chat
+ * with their agent during one of their own calls follows Meetings ("Your
+ * agent during a live meeting"), not the main agent's messages: the owner's
+ * word, 2026-12-07. Every other turn: localConversationJob. One read of the
+ * conversation, only for a turn that could be a call's chat. A call that
+ * ended a little while ago still counts (LIVE_CALL_ENDED_GRACE_MS), so a turn
+ * that started during it keeps its place.
+ */
+export async function localTurnJob(
+  svc: SupabaseClient,
+  claims: ChatTurnJobClaims & { conversationId: string; workspaceId: string; userId: string },
+  now?: number,
+): Promise<'main_messages' | 'main_scheduled' | 'meetings' | null> {
+  const base = localConversationJob(claims)
+  if (!mayBeLiveCallChat(claims)) return base
+  const live = await isLiveCallConversation(svc, {
+    conversationId: claims.conversationId,
+    workspaceId: claims.workspaceId,
+    userId: claims.userId,
+    endedGraceMs: LIVE_CALL_ENDED_GRACE_MS,
+    now,
+  })
+  return live ? 'meetings' : base
 }
 
 /**

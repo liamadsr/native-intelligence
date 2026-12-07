@@ -58,7 +58,7 @@ import {
 import { chatRunBinding } from '@/lib/chat/surface-run-guard'
 import { CHAT_USAGE_FEATURE } from '@/lib/chat/chat-usage-meter'
 import { readConversationJobSetting } from '@/lib/ai/jobs/conversation-setting'
-import { CHAT_LOCAL_CALL_MS, localConversationJob } from '@/lib/ai/jobs/local-route'
+import { CHAT_LOCAL_CALL_MS, localConversationJob, localTurnJob } from '@/lib/ai/jobs/local-route'
 import { deviceOfLocalSlug } from './local-model-wire'
 import type { LocalCallSubject } from './local-model-calls'
 
@@ -157,12 +157,21 @@ async function utilityCaller(token: string | null): Promise<LocalModelCaller | n
 async function chatCaller(token: string | null, now = Date.now()): Promise<LocalModelCaller | null> {
   const claims = verifyChatRunToken(token)
   if (!claims) return null
-  const jobKey = localConversationJob(claims)
-  if (!jobKey) return null
+  if (!localConversationJob(claims)) return null
   if ((await chatRunBinding(claims).catch(() => null)) !== 'bound') return null
   if (!(await isMember(claims.userId, claims.workspaceId))) return null
+  // The person's chat during one of their own calls follows Meetings (localTurnJob).
+  let jobKey = await localTurnJob(getServiceClient(), claims, now)
+  if (!jobKey) return null
   // The computer comes from the person's current setting, never from the caller.
-  const setting = await readConversationJobSetting(getServiceClient(), claims.userId, jobKey)
+  let setting = await readConversationJobSetting(getServiceClient(), claims.userId, jobKey)
+  // A call's chat whose Meetings setting is not a computer: the turn can only
+  // be here under the conversation's own job (it did not ask as live).
+  if (jobKey === 'meetings' && (!setting || setting.engine !== 'local' || !setting.deviceId)) {
+    jobKey = localConversationJob(claims)
+    if (!jobKey) return null
+    setting = await readConversationJobSetting(getServiceClient(), claims.userId, jobKey)
+  }
   if (!setting || setting.engine !== 'local' || !setting.deviceId) return null
   if (!engineSelectableFor(jobDefinition(jobKey), 'local')) return null
   return {

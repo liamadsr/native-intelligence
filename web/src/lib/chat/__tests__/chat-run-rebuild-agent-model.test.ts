@@ -81,7 +81,7 @@ vi.mock('@/lib/website/section', () => ({
   WEBSITE_SECTION_KEY: 'website',
   websiteForChatSpec: vi.fn(async () => ({ section: null, held: false })),
 }))
-vi.mock('@/lib/live-agent/live-turn-gate', () => ({ isLiveCallTurn: async () => false }))
+vi.mock('@/lib/live-agent/live-turn-gate', () => ({ isLiveCallConversation: async () => false, isLiveCallTurn: async () => false }))
 vi.mock('../recent-section', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../recent-section')>()),
   buildRecentSection: vi.fn(async () => null),

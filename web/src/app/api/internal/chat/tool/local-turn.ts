@@ -38,7 +38,7 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { ChatRunTokenClaims } from '@/lib/chat/chat-run-token'
-import { localConversationJob } from '@/lib/ai/jobs/local-route'
+import { localConversationJob, localTurnJob } from '@/lib/ai/jobs/local-route'
 import { readJobSettings } from '@/lib/ai/jobs/store'
 import { deviceReady, readDeviceModel } from '@/lib/local-agent/local-model-calls'
 import { withheldOnLocalChat } from '@/lib/local-agent/off-server-tools'
@@ -68,8 +68,13 @@ export async function chatTurnOnLocalModel(
   try {
     // The job's own row decides the engine: the account's pick only ever
     // names a model of ours (conversation-setting.ts mainMessagesSetting).
-    const rows = await readJobSettings(supabase, claims.userId, [jobKey])
-    const row = rows.find((r) => r.jobKey === jobKey)
+    // The person's chat during one of their own calls follows Meetings (localTurnJob).
+    // Either row set to a computer counts (local-model-caller.ts chatCaller):
+    // more holds, never fewer.
+    const settingJob = (await localTurnJob(supabase, claims, now)) ?? jobKey
+    const rows = await readJobSettings(supabase, claims.userId, settingJob === jobKey ? [jobKey] : [settingJob, jobKey])
+    const isLocal = (r: (typeof rows)[number] | undefined) => !!r && r.engine === 'local' && !!r.deviceId
+    const row = [rows.find((r) => r.jobKey === settingJob), rows.find((r) => r.jobKey === jobKey)].find(isLocal)
     if (!row || row.engine !== 'local' || !row.deviceId) {
       if (turnKey) rememberNoLocalSetting(turnKey, now)
       return false

@@ -357,7 +357,8 @@ export async function resolveLiveAgentModel(
     const resolved = await resolveJob('meetings', { userId: person.userId, supabase: person.service, settings })
     // A meetings job set to a model on the person's computer runs only the
     // agent's spoken replies there (meeting_reply, a short utility call with
-    // its own 30 s clock). The live copilot stays on our models: the
+    // its own 30 s clock) and the person's own chat with it during the call
+    // (a chat-agent turn: local-route.ts localTurnJob). The live copilot stays on our models: the
     // computer answers one call at a time, and a copilot tick (up to 8 steps
     // in 120 s, each re-reading the live transcript) or a meeting's batch
     // (up to 50 steps over the whole meeting, past a 32K window) would queue

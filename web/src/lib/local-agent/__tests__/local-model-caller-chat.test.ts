@@ -16,6 +16,14 @@ const state = vi.hoisted(() => ({
   binding: 'bound' as string,
   setting: null as null | Record<string, unknown>,
   settingReads: [] as string[],
+  /** A job's own setting, when a test tells the jobs apart. */
+  byJob: {} as Record<string, null | Record<string, unknown>>,
+  /** Whether the conversation is one of the person's own calls (the gate's answer). */
+  liveCall: false,
+}))
+vi.mock('@/lib/live-agent/live-turn-gate', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/live-agent/live-turn-gate')>()),
+  isLiveCallConversation: async () => state.liveCall,
 }))
 vi.mock('@/lib/admin', () => ({
   getServiceClient: () => ({
@@ -33,7 +41,7 @@ vi.mock('@/lib/chat/surface-run-guard', () => ({ chatRunBinding: async () => sta
 vi.mock('@/lib/ai/jobs/conversation-setting', () => ({
   readConversationJobSetting: async (_svc: unknown, _user: string, jobKey: string) => {
     state.settingReads.push(jobKey)
-    return state.setting
+    return jobKey in state.byJob ? state.byJob[jobKey] : state.setting
   },
 }))
 
@@ -56,6 +64,8 @@ beforeEach(() => {
   state.binding = 'bound'
   state.setting = { engine: 'local', deviceId: ANA_MAC }
   state.settingReads = []
+  state.byJob = {}
+  state.liveCall = false
   vi.spyOn(console, 'info').mockImplementation(() => {})
   vi.spyOn(console, 'warn').mockImplementation(() => {})
 })
@@ -81,6 +91,29 @@ describe('localModelCallerFrom — the chat family', () => {
     expect(caller!.until!).toBeGreaterThanOrEqual(before + CHAT_LOCAL_CALL_MS)
     expect(caller!.until!).toBeLessThanOrEqual(Date.now() + CHAT_LOCAL_CALL_MS)
     expect(state.settingReads).toEqual(['main_messages'])
+  })
+
+  it('the person’s chat during one of their own calls follows Meetings', async () => {
+    state.liveCall = true
+    const caller = await localModelCallerFrom(req(chatHeaders()))
+    expect(caller).toMatchObject({ family: 'chat', jobKey: 'meetings', deviceId: ANA_MAC })
+    expect(state.settingReads).toEqual(['meetings'])
+  })
+
+  it('a call’s chat whose Meetings setting is not a computer goes by the conversation’s own job', async () => {
+    state.liveCall = true
+    state.byJob = { meetings: { engine: 'ours', deviceId: null } }
+    const caller = await localModelCallerFrom(req(chatHeaders()))
+    expect(caller).toMatchObject({ family: 'chat', jobKey: 'main_messages', deviceId: ANA_MAC })
+    expect(state.settingReads).toEqual(['meetings', 'main_messages'])
+    state.byJob = { meetings: null, main_messages: null }
+    expect(await localModelCallerFrom(req(chatHeaders()))).toBeNull()
+  })
+
+  it('a channel’s, a server’s or a relayed turn of a call’s conversation never reads Meetings', async () => {
+    state.liveCall = true
+    await localModelCallerFrom(req(chatHeaders({ server: 'home_turn', homeTurnReason: 'digest' } as never)))
+    expect(state.settingReads).toEqual(['main_scheduled'])
   })
 
   it('a scheduled turn reads the scheduled job’s setting', async () => {

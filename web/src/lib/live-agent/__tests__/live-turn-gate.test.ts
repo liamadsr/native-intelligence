@@ -4,7 +4,7 @@
  */
 import { describe, it, expect } from 'vitest'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { isLiveCallTurn } from '../live-turn-gate'
+import { isLiveCallConversation, isLiveCallTurn, LIVE_CALL_ENDED_GRACE_MS } from '../live-turn-gate'
 
 const CAP = '11111111-2222-4333-8444-555555555555'
 const OTHER = '99999999-2222-4333-8444-555555555555'
@@ -71,5 +71,40 @@ describe('isLiveCallTurn', () => {
     expect(filters).toHaveLength(0)
     const failed = client({ conversation: { capture_id: CAP }, capture: { id: CAP, ended_at: null }, error: true })
     expect(await isLiveCallTurn(failed.supabase, input())).toBe(false)
+  })
+})
+
+describe('isLiveCallConversation', () => {
+  const conv = { conversationId: 'conv-1', workspaceId: 'ws-1', userId: 'user-1' }
+  const ENDED = '2026-10-15T10:00:00Z'
+  const at = (minutes: number) => Date.parse(ENDED) + minutes * 60_000
+
+  it('a capture’s conversation, the caller’s own capture, still going: with no capture id from the client', async () => {
+    const { supabase, filters } = client({ conversation: { capture_id: CAP }, capture: { id: CAP, ended_at: null } })
+    expect(await isLiveCallConversation(supabase, conv)).toBe(true)
+    expect(filters).toEqual(
+      expect.arrayContaining([
+        ['chat_conversations', 'id', 'conv-1'],
+        ['chat_conversations', 'user_id', 'user-1'],
+        ['captures', 'id', CAP],
+        ['captures', 'workspace_id', 'ws-1'],
+        ['captures', 'user_id', 'user-1'],
+      ]),
+    )
+  })
+
+  it('not a call’s: an ordinary conversation, a capture that is not the caller’s, a failed read', async () => {
+    expect(await isLiveCallConversation(client({ conversation: { capture_id: null } }).supabase, conv)).toBe(false)
+    expect(await isLiveCallConversation(client({ conversation: null }).supabase, conv)).toBe(false)
+    expect(await isLiveCallConversation(client({ conversation: { capture_id: CAP }, capture: null }).supabase, conv)).toBe(false)
+    expect(await isLiveCallConversation(client({ conversation: { capture_id: CAP }, capture: { id: CAP, ended_at: null }, error: true }).supabase, conv)).toBe(false)
+    expect(await isLiveCallConversation({} as SupabaseClient, conv)).toBe(false)
+  })
+
+  it('an ended call counts only within the grace asked for', async () => {
+    const ended = () => client({ conversation: { capture_id: CAP }, capture: { id: CAP, ended_at: ENDED } }).supabase
+    expect(await isLiveCallConversation(ended(), { ...conv, now: at(1) })).toBe(false)
+    expect(await isLiveCallConversation(ended(), { ...conv, endedGraceMs: LIVE_CALL_ENDED_GRACE_MS, now: at(5) })).toBe(true)
+    expect(await isLiveCallConversation(ended(), { ...conv, endedGraceMs: LIVE_CALL_ENDED_GRACE_MS, now: at(16) })).toBe(false)
   })
 })
