@@ -29,6 +29,18 @@ export type ExtractionDonePayload = {
   [key: string]: unknown
 }
 
+/**
+ * What to tell a person whose Reprocess ran no model, or null when it ran (or
+ * was skipped for a reason that needs no words). Without this the button spins
+ * for a moment and stops, which reads as a failure.
+ */
+export function reprocessSkipNote(payload: ExtractionDonePayload | null | undefined): string | null {
+  if (payload?.skipped === 'empty_transcript') {
+    return 'This capture has no transcript, so there is nothing to reprocess.'
+  }
+  return null
+}
+
 type StreamEvent =
   | { type: 'text'; text: string }
   | { type: 'tool'; tool: string }
