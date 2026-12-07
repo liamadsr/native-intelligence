@@ -973,6 +973,10 @@ notes and the copilot stay on our models."
 
 The owner's ask (2026-12-06): find the Ollama and LM Studio models already on the person's
 Mac and offer each as its own option for each job, instead of one chosen model per computer.
+Since 2026-12-07 the row is two steps (the owner's word): the first picker says where only ("A local model on
+<computer>", one line per computer), and picking it saves nothing; the second picker then lists that computer's
+models by their own names, and a pick there saves. What follows describes each model's line in that second picker.
+
 Each model is "<model> on <computer>" in the job's picker, with its server (and its window,
 when known) on a grey line under it, grouped by computer; past 12 options the picker has a
 search box and "Show all (N)". **No migration**: the setting row already stores `model`.
@@ -1094,7 +1098,8 @@ Released in desktop 0.2.119 (2026-12-07, macOS). Nothing on this list was tried 
 - [ ] Settings › Models › Engines: each server's state (Running / Installed, not running), its models with their
       window, and "Not allowed for jobs yet" with Allow.
 - [ ] Allow: one confirm on the Mac naming the server and its address; then "Jobs may use its models".
-- [ ] A job's picker lists "<model> on <this Mac>" with Ollama (and the window) under it; past 12 options, the
+- [ ] A job's first picker lists "A local model on <this Mac>"; picked, the second lists each model with Ollama
+      (and the window) under it; past 12 options, the
       search and Show all work. Pick one; the row says it runs there.
 - [ ] Run that job (or Dreamer's next run): it answers from the Mac; the usage row is engine `local`.
 - [ ] Quit Ollama, run it again: the app opens Ollama in the background and the job still answers.

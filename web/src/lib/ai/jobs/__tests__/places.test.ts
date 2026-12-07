@@ -50,6 +50,17 @@ describe('buildJobPlaces', () => {
     expect(bare.localModel).toMatchObject({ state: 'unavailable', reason: 'No local model was found on Birch Mac. Install Ollama or LM Studio there and download a model.' })
     expect(bare.claudeCode).toMatchObject({ state: 'unavailable', reason: 'Claude Code isn’t set up on Birch Mac. Install it, then allow it from the Native Intelligence menu bar icon there.' })
   })
+  it('a computer whose own agent is on a local model offers no coding agent: Claude Code says that, not "isn’t set up"', () => {
+    const local = places(device({ offers: [], localModels: { ...MODELS, chosen: { server: 'ollama', model: 'qwen3:32b' } } })).computers[0]
+    expect(local.claudeCode).toEqual({
+      state: 'unavailable',
+      reason:
+        'Birch Mac’s own agent is set to a local model, and coding agents stay off there while it is. To use Claude Code, pick Native Intelligence in the menu bar’s Local Agents → Model on Birch Mac. Jobs here can still use its local models.',
+    })
+    // On Native Intelligence's models and still not offered: not installed, or not allowed there.
+    const relay = places(device({ offers: [], localModels: { ...MODELS, chosen: { server: null, model: null } } })).computers[0]
+    expect(relay.claudeCode).toMatchObject({ reason: expect.stringContaining('isn’t set up on Birch Mac') })
+  })
   it('one per job: every model found, running or on disk, each its own option, allowed or not', () => {
     const models = {
       canRunLocal: true,

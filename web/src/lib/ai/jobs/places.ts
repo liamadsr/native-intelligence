@@ -68,6 +68,14 @@ export function claudeCodePlace(device: OwnAgentDevice, platform: ComputerPlaceV
     return { state: 'unavailable', reason: `Update the Native Intelligence app on ${name} to use Claude Code from here.` }
   }
   if (device.offers !== null && !device.offers.some((o) => o.id === worker)) {
+    // The computer's own agent on a local model keeps every coding agent off there (a coding agent sends the folder to
+    // its maker), so its app offers none, installed and allowed or not: say that, not "isn't set up".
+    if (cleanLocalModels(device.localModels ?? null)?.chosen?.model) {
+      return {
+        state: 'unavailable',
+        reason: `${name}’s own agent is set to a local model, and coding agents stay off there while it is. To use Claude Code, pick Native Intelligence in the menu bar’s Local Agents → Model on ${name}. Jobs here can still use its local models.`,
+      }
+    }
     return { state: 'unavailable', reason: `Claude Code isn’t set up on ${name}. Install it, then allow it from the Native Intelligence menu bar icon there.` }
   }
   const offer = ownAgentOffer(device, 'claude_code')

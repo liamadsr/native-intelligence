@@ -19,6 +19,10 @@
  * The effort offered is the chosen model's (`models[].efforts`): switching to
  * a model that can't run the effort set puts the effort back to Auto.
  *
+ * Two steps: the first picker says where the job runs, the second which model
+ * there. A computer that runs a model per job is one place; picking it saves
+ * nothing, the second picker then lists its models and a pick there saves.
+ *
  * Phase 2: a line under the job says where its next run happens (as the
  * Engines tab's cards say it). Every row a person can set has a "Runs on"
  * picker (./place-options.ts): our models, the person's ChatGPT plan, and per
@@ -67,7 +71,7 @@ import { SettingsSelect, type SettingsSelectOption } from '@/components/settings
 import type { AiJobMutationResponse, AiJobView, FixedServiceView, JobPlacesView } from '@/lib/ai/jobs/api-types'
 import type { OwnAgentEngine } from '@/lib/ai/jobs/api-types'
 import { AI_JOBS_URL, CHATGPT_CONNECT_HREF, effortLabel, formatUsd, resetUrl, saveErrorFrom, SAVE_FAILED, whereItRuns } from './format'
-import { localModelValue, PICKER_SEARCH_AFTER, PLACE, placeChoice, placeOptions } from './place-options'
+import { localModelOptions, localModelValue, PICKER_SEARCH_AFTER, PLACE, placeChoice, placeOptions } from './place-options'
 import { PlaceSetupLine, setupEndedWords, type SetupState } from './place-setup'
 import { UnavailableRule } from './unavailable-rule'
 import { useComputerAsk } from './use-computer-ask'
@@ -161,6 +165,8 @@ export function JobRow({
   // A place being set up from the picker, and the pick to save once its computer says yes.
   const [setup, setSetup] = useState<SetupState | null>(null)
   const target = useRef<{ pick: Pick; name: string } | null>(null)
+  // Step one done, step two not yet: a computer picked as the place, its model still to choose. Nothing is saved.
+  const [choosing, setChoosing] = useState<{ deviceId: string; name: string } | null>(null)
   const { post } = useComputerAsk((answer) => {
     const t = target.current
     if (!t) return
@@ -291,17 +297,29 @@ export function JobRow({
   const engineOptions: SettingsSelectOption<string>[] = placeOptions(job, places)
   // The job's own model on a computer (one per job), when it names one.
   const ownLocalModel = onLocal ? shown.model : null
-  // Saved to a computer, or a model there, that can't take it now: still shown, so the picker names it.
-  if (ownLocalModel && shown.deviceId && !engineOptions.some((o) => o.value === localModelValue(shown.deviceId!, ownLocalModel))) {
+  // The computer whose models the second picker lists: the one just picked, else the saved one (a model per job there).
+  const savedPlace = onLocal && shown.deviceId ? places?.computers.find((c) => c.deviceId === shown.deviceId) : undefined
+  const savedPerJob = onLocal && !!shown.deviceId && (!!ownLocalModel || savedPlace?.localModel.state === 'models')
+  const modelsOn = choosing?.deviceId ?? (savedPerJob ? shown.deviceId! : null)
+  const localPlaceValue = modelsOn ? `${PLACE.localPlace}${modelsOn}` : ''
+  // Saved to a computer that can't take it now: still shown, so the picker names it.
+  if (savedPerJob && !choosing && !engineOptions.some((o) => o.value === localPlaceValue)) {
     engineOptions.push({
-      value: localModelValue(shown.deviceId, ownLocalModel),
-      label: `${ownLocalModel} on ${job.localComputer?.name || 'a computer that can’t take it now'}`,
-      description: job.localComputer?.problem ?? 'Pick another model, or another engine.',
+      value: localPlaceValue,
+      label: `A local model on ${job.localComputer?.name || 'a computer that can’t take it now'}`,
+      description: job.localComputer?.problem ?? 'Pick another place.',
       disabled: true,
     })
-  } else if (onLocal && !ownLocalModel && shown.deviceId && !computers.some((c) => c.deviceId === shown.deviceId && c.modelLabel)) {
+  } else if (onLocal && !savedPerJob && shown.deviceId && !computers.some((c) => c.deviceId === shown.deviceId && c.modelLabel)) {
     engineOptions.push({ value: `${LOCAL_PREFIX}${shown.deviceId}`, label: 'A local model on a computer that can’t take it now', description: 'Pick another engine, or pick a model on that computer.', disabled: true })
   }
+  // Step two for a computer: its models. The saved one stays listed when the computer no longer offers it.
+  const localOptions: SettingsSelectOption<string>[] = modelsOn ? localModelOptions(job, places, modelsOn) : []
+  const savedModelOption = !choosing && ownLocalModel ? localOptions.find((o) => o.value === localModelValue(modelsOn!, ownLocalModel) || o.value === localModelValue(modelsOn!, ownLocalModel, true) || o.value === `${PLACE.blocked}lm:${modelsOn}/${ownLocalModel}`) : undefined
+  if (!choosing && ownLocalModel && modelsOn && !savedModelOption) {
+    localOptions.push({ value: localModelValue(modelsOn, ownLocalModel), label: ownLocalModel, description: job.localComputer?.problem ?? 'Not found on that computer now. Pick another model.', disabled: true })
+  }
+  const localModelPicked = choosing ? '' : ownLocalModel ? (savedModelOption?.value ?? localModelValue(modelsOn ?? '', ownLocalModel)) : `${LOCAL_PREFIX}${shown.deviceId ?? ''}`
   // Saved to an own agent the computer can't take now: still shown, so the picker names it.
   if (onOwn && shown.deviceId && !ownComputers.some((c) => c.deviceId === shown.deviceId)) {
     engineOptions.push({
@@ -319,6 +337,14 @@ export function JobRow({
   function pickPlace(value: string) {
     const choice = placeChoice(value, places)
     if (!choice) return
+    if (choice.kind === 'local_place') {
+      // Where only: the second picker lists that computer's models, and a pick there saves.
+      setStatus(null)
+      setSetup(null)
+      setChoosing(savedPerJob && shown.deviceId === choice.deviceId ? null : { deviceId: choice.deviceId, name: choice.name })
+      return
+    }
+    setChoosing(null)
     if (choice.kind === 'connect_chatgpt') {
       window.location.assign(CHATGPT_CONNECT_HREF)
       return
@@ -356,8 +382,10 @@ export function JobRow({
     )
   }
   // An own agent's trigger names the agent and the computer in few words (the option says it in full).
-  const engineTrigger = onOwn ? `${agentLabelOf(job, shown.deviceId)} · ${ownNameOf(job, shown.deviceId) || 'not available'}` : undefined
-  const engineValue = onLocal ? (ownLocalModel ? localModelValue(shown.deviceId ?? '', ownLocalModel) : `${LOCAL_PREFIX}${shown.deviceId ?? ''}`) : onOwn ? `${OWN_PREFIX}${shown.deviceId ?? ''}` : shown.engine
+  const engineTrigger = modelsOn
+    ? `Local model · ${choosing?.name ?? savedPlace?.name ?? job.localComputer?.name ?? 'not available'}`
+    : onOwn ? `${agentLabelOf(job, shown.deviceId)} · ${ownNameOf(job, shown.deviceId) || 'not available'}` : undefined
+  const engineValue = modelsOn ? localPlaceValue : onLocal ? `${LOCAL_PREFIX}${shown.deviceId ?? ''}` : onOwn ? `${OWN_PREFIX}${shown.deviceId ?? ''}` : shown.engine
   const local = job.localComputer && job.localComputer.deviceId === shown.deviceId ? job.localComputer : (computers.find((c) => c.deviceId === shown.deviceId) ?? null)
   const localName = local?.name || ''
   const localWords = ownLocalModel
@@ -490,13 +518,24 @@ export function JobRow({
                 triggerLabel={engineTrigger}
                 onChange={pickPlace}
                 disabled={saving || settingUp}
-                width={onOwn ? 'w-64' : 'w-60'}
+                width={onOwn || modelsOn ? 'w-64' : 'w-60'}
                 panelWidth="w-80"
-                searchAfter={PICKER_SEARCH_AFTER}
-                searchLabel="Search models and computers"
               />
             )}
-            {onLocal && ownLocalModel ? null : onLocal ? (
+            {modelsOn ? (
+              <SettingsSelect
+                ariaLabel={`${job.label} model`}
+                value={localModelPicked}
+                options={localOptions}
+                triggerLabel={choosing ? <span className="text-muted-foreground">Choose a model</span> : undefined}
+                onChange={pickPlace}
+                disabled={saving || settingUp}
+                width="w-60"
+                panelWidth="w-80"
+                searchAfter={PICKER_SEARCH_AFTER}
+                searchLabel="Search models"
+              />
+            ) : onLocal ? (
               <span data-job-value="" data-job-local="" className={VALUE_TEXT}>
                 {local?.modelLabel || 'Local model'}
               </span>
@@ -584,7 +623,15 @@ export function JobRow({
           startSetup(setup.deviceId, setup.name, { engine: 'local', model: null, effort: null, deviceId: setup.deviceId }, { server, model })
         }}
       />
-      {onLocal && mode === 'edit' && (
+      {choosing && mode === 'edit' && (
+        <p data-job-choose-model="" className="-mt-2 flex items-center gap-3 px-5 pb-3 text-xs text-muted-foreground">
+          <span>Choose a model on {choosing.name}. Nothing changes until you do.</span>
+          <button type="button" onClick={() => setChoosing(null)} className="text-foreground/80 underline-offset-2 hover:text-foreground hover:underline">
+            Cancel
+          </button>
+        </p>
+      )}
+      {onLocal && !choosing && mode === 'edit' && (
         <p data-job-local-note="" className="-mt-2 px-5 pb-3 text-xs text-muted-foreground">
           {conversation ? LOCAL_CONVERSATION_NOTE : LOCAL_MODEL_NOTE}
           {job.key === 'meetings' && ` ${MEETINGS_LOCAL_NOTE}`}
