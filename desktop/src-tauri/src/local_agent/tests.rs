@@ -931,6 +931,7 @@ fn status_report_serializes_camel_case_without_empty_fields() {
         local_models: true,
         local_model_calls: true,
         local_model_per_job: true,
+        local_model_calls_at_once: 2,
         workers: vec![super::workers::WorkerOffer {
             id: "claude-code".into(),
             label: "Claude Code".into(),
@@ -3426,6 +3427,7 @@ async fn status_says_the_local_capabilities_only_where_the_agent_runs() {
     let s = rig.svc.status().await.unwrap();
     assert_eq!(s.local_models, super::LOCAL_AGENT_RUNS_HERE);
     assert_eq!(s.local_model_calls, super::LOCAL_AGENT_RUNS_HERE);
+    assert_eq!(s.local_model_calls_at_once, if super::LOCAL_AGENT_RUNS_HERE { 2 } else { 0 });
     assert_eq!(s.background_jobs, super::LOCAL_AGENT_RUNS_HERE);
     rig.svc.shutdown().await;
 }

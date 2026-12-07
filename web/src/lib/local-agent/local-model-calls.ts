@@ -344,6 +344,17 @@ export async function jobHeldByMeeting(svc: Svc, userId: string, jobKey: JobKey,
 }
 
 /**
+ * A pending call as the computer is told of it. `waitedOn`: a meeting or a
+ * person is waiting on it now ({@link localCallPriority} 0 or 1). A computer
+ * whose app answers two calls at once keeps one of the two for these, so
+ * background work never fills both (relay-core.ts takeModelCalls).
+ */
+export interface PendingLocalCall {
+  id: string
+  waitedOn: boolean
+}
+
+/**
  * The computer's pending calls (ids only: it claims each to read it), in the
  * order it should take them: {@link localCallPriority}, then oldest first.
  * While a meeting uses the computer ({@link meetingHoldOn}), the calls of
@@ -351,7 +362,7 @@ export async function jobHeldByMeeting(svc: Svc, userId: string, jobKey: JobKey,
  * would be listed. An app that answers in the order it first saw the calls
  * (before 2026-12-07) still answers every one. None without the table.
  */
-export async function pendingLocalCallIds(svc: Svc, userId: string, deviceId: string, now = Date.now()): Promise<string[]> {
+export async function pendingLocalCalls(svc: Svc, userId: string, deviceId: string, now = Date.now()): Promise<PendingLocalCall[]> {
   const { data, error } = await svc
     .from(LOCAL_CALL_TABLE)
     .select('id, job_key, created_at')
@@ -372,7 +383,12 @@ export async function pendingLocalCallIds(svc: Svc, userId: string, deviceId: st
   if (listed.some((r) => heldDuringMeeting(r.job_key)) && (await meetingHoldOn(svc, userId, deviceId, now))) {
     listed = rows.filter((r) => !heldDuringMeeting(r.job_key)).slice(0, PENDING_LISTED)
   }
-  return listed.map((r) => r.id)
+  return listed.map((r) => ({ id: r.id, waitedOn: r.priority <= 1 }))
+}
+
+/** {@link pendingLocalCalls}, ids only. */
+export async function pendingLocalCallIds(svc: Svc, userId: string, deviceId: string, now = Date.now()): Promise<string[]> {
+  return (await pendingLocalCalls(svc, userId, deviceId, now)).map((c) => c.id)
 }
 
 /**

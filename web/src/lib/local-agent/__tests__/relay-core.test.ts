@@ -1477,11 +1477,11 @@ describe('relay: model calls for server jobs', () => {
     expect(heartbeatBody(DEVICE, { ...all, localModelCalls: false }, new Set(), false, null).capabilities).toEqual(['localModels'])
   })
 
-  function withCalls(opts: { calls: string[]; answers?: boolean; reply?: (req: unknown) => Promise<unknown> }) {
+  function withCalls(opts: { calls: Array<string | { id: string; waitedOn?: true }>; answers?: boolean; atOnce?: number; reply?: (req: unknown) => Promise<unknown> }) {
     return boot({
       setup: (x) => {
         const status = x.bridge.status.getMockImplementation()!
-        x.bridge.status.mockImplementation(async () => ({ ...(await status()), localModels: true, ...(opts.answers === false ? {} : { localModelCalls: true }) }))
+        x.bridge.status.mockImplementation(async () => ({ ...(await status()), localModels: true, ...(opts.answers === false ? {} : { localModelCalls: true }), ...(opts.atOnce ? { localModelCallsAtOnce: opts.atOnce } : {}) }))
         Object.assign(x.bridge, {
           callLocalModel: vi.fn(async (req: unknown) => {
             x.log.push(`model ${JSON.stringify(req)}`)
@@ -1490,7 +1490,7 @@ describe('relay: model calls for server jobs', () => {
           }),
         })
         x.server.on('POST', /\/device\/model-calls\/[^/]+$/, (r) => ({ status: 200, body: r.body?.action === 'claim' ? { request: REQUEST } : { ok: true } }))
-        ;(x.server.state.pending as Record<string, unknown>).localModelCalls = opts.calls.map((id) => ({ id }))
+        ;(x.server.state.pending as Record<string, unknown>).localModelCalls = opts.calls.map((c) => (typeof c === 'string' ? { id: c } : c))
       },
     })
   }
@@ -1574,6 +1574,107 @@ describe('relay: model calls for server jobs', () => {
     release()
     await settle()
     expect(h.server.requests.filter((r) => r.body?.action === 'claim').map((r) => r.path.split('/').pop())).toEqual([C1])
+  })
+
+  describe('a desktop that answers two calls at once', () => {
+    const C3 = 'cccccccc-3333-4333-8333-cccccccccccc'
+    const held = () => {
+      let release!: () => void
+      const gate = new Promise<void>((r) => (release = r))
+      return { gate, release }
+    }
+    const claimed = (h: { server: { requests: Array<{ path: string; body?: Record<string, unknown> | null }> } }) =>
+      h.server.requests.filter((r) => r.body?.action === 'claim').map((r) => r.path.split('/').pop())
+
+    it('a meeting’s call starts beside a background call already in flight', async () => {
+      const g = held()
+      let n = 0
+      const h = await withCalls({
+        calls: [C1],
+        atOnce: 2,
+        reply: async () => {
+          if (++n === 1) await g.gate
+          return REPLY
+        },
+      })
+      await settle()
+      ;(h.server.state.pending as Record<string, unknown>).localModelCalls = [{ id: C2, waitedOn: true }]
+      await h.relay.ring()
+      await settle()
+      // C1 is still answering: C2 was claimed and answered meanwhile.
+      expect(claimed(h)).toEqual([C1, C2])
+      expect(h.server.requests.filter((r) => r.body?.action === 'answer').map((r) => r.path.split('/').pop())).toEqual([C2])
+      g.release()
+      await settle()
+    })
+
+    it('background calls never hold both: the second waits, and a waited-on call listed after it is taken', async () => {
+      const g = held()
+      let n = 0
+      const h = await withCalls({
+        calls: [C1, C2, { id: C3, waitedOn: true }],
+        atOnce: 2,
+        reply: async () => {
+          if (++n === 1) await g.gate
+          return REPLY
+        },
+      })
+      await settle()
+      expect(claimed(h)).toEqual([C1, C3])
+      g.release()
+      await settle()
+      expect(claimed(h)).toEqual([C1, C3, C2])
+    })
+
+    it('two waited-on calls run together, and no third', async () => {
+      const g = held()
+      const h = await withCalls({
+        calls: [{ id: C1, waitedOn: true }, { id: C2, waitedOn: true }, { id: C3, waitedOn: true }],
+        atOnce: 2,
+        reply: async () => {
+          await g.gate
+          return REPLY
+        },
+      })
+      await settle()
+      expect(claimed(h)).toEqual([C1, C2])
+      g.release()
+      await settle()
+      expect(claimed(h)).toEqual([C1, C2, C3])
+    })
+
+    it('a desktop that says more than two still gets two', async () => {
+      const g = held()
+      const h = await withCalls({
+        calls: [{ id: C1, waitedOn: true }, { id: C2, waitedOn: true }, { id: C3, waitedOn: true }],
+        atOnce: 8,
+        reply: async () => {
+          await g.gate
+          return REPLY
+        },
+      })
+      await settle()
+      expect(claimed(h)).toEqual([C1, C2])
+      g.release()
+      await settle()
+    })
+
+    it('a desktop before it (no number) answers one at a time, waited on or not', async () => {
+      const g = held()
+      let n = 0
+      const h = await withCalls({
+        calls: [C1, { id: C2, waitedOn: true }],
+        reply: async () => {
+          if (++n === 1) await g.gate
+          return REPLY
+        },
+      })
+      await settle()
+      expect(claimed(h)).toEqual([C1])
+      g.release()
+      await settle()
+      expect(claimed(h)).toEqual([C1, C2])
+    })
   })
 
   it('a server before the order (oldest first, as listed) is answered in that order', async () => {
