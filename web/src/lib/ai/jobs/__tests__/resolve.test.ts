@@ -162,6 +162,18 @@ describe('resolveJobFromSetting', () => {
     expect(resolveJobFromSetting('main_messages', setting('main_messages', { engine: 'chatgpt_plan' }), PAID).settingIgnored).toBe('engine_not_allowed')
   })
 
+  it('one per job: a local model by name; the job’s default stays what a fallback runs', () => {
+    const mac = '00000000-0000-4000-8000-000000000001'
+    const dreamer = jobDefinition('dreamer')
+    const out = resolveJobFromSetting('dreamer', setting('dreamer', { engine: 'local', deviceId: mac, model: 'qwen3:1.7b' }), PAID)
+    expect(out).toMatchObject({ engine: 'local', deviceId: mac, localModel: 'qwen3:1.7b', model: dreamer.default.model, settingIgnored: null })
+    expect(resolveJobFromSetting('dreamer', setting('dreamer', { engine: 'local', deviceId: mac }), PAID).localModel).toBeNull()
+    expect(resolveJobFromSetting('drafts', setting('drafts', { model: MAIN_MODEL }), PAID).localModel).toBeUndefined()
+    for (const bad of ['has space', 'x'.repeat(201), '']) {
+      expect(checkJobSetting(dreamer, setting('dreamer', { engine: 'local', deviceId: mac, model: bad || 'a\u0001' })), bad).toBe('model_not_allowed')
+    }
+  })
+
   it('phase 2: a job set to the person\'s ChatGPT plan runs its plan model while a plan is connected, else Auto', () => {
     const CONNECTED = { ...PAID, planConnected: true }
     expect(resolveJobFromSetting('drafts', setting('drafts', { engine: 'chatgpt_plan' }), CONNECTED)).toMatchObject({

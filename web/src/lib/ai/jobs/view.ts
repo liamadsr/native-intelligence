@@ -3,6 +3,7 @@
  * of a PUT's body. Pure: the routes read the settings and the plan, these
  * build the answer.
  */
+import { jobModelProblem } from '@/lib/local-agent/local-models-view'
 import { PLAN_MAIN_MODEL, planModelLabel } from '@/lib/chatgpt/plan-models'
 import { AGENT_MODEL_OPTIONS } from '../agent-model'
 import {
@@ -202,7 +203,8 @@ function settingView(stored: StoredJobSetting): JobSettingView {
   return {
     engine: s.engine,
     model: s.model,
-    modelLabel: s.model ? jobModelLabel(s.model) : null,
+    // A local model's name is its own label (it is no model of ours).
+    modelLabel: s.model ? (s.engine === 'local' ? s.model : jobModelLabel(s.model)) : null,
     effort: s.effort,
     deviceId: s.deviceId,
     ifUnavailable: s.ifUnavailable,
@@ -311,7 +313,13 @@ export function settingAfterReset(setting: JobSetting, part: 'engine' | 'rule'):
 /** The computer a job set to a local model thinks on; a placeholder with no name when it can't now. Pure. */
 function localComputerOf(resolved: ReturnType<typeof resolveJobFromSetting>, ctx: JobViewContext): LocalComputerView | null {
   if (resolved.engine !== 'local' || !resolved.deviceId) return null
-  return (ctx.localComputers ?? []).find((c) => c.deviceId === resolved.deviceId) ?? { deviceId: resolved.deviceId, name: '', modelLabel: '', online: false }
+  const computer = (ctx.localComputers ?? []).find((c) => c.deviceId === resolved.deviceId)
+  const own = resolved.localModel ?? null
+  if (!computer) return { deviceId: resolved.deviceId, name: '', modelLabel: own ?? '', online: false }
+  if (!own) return computer.modelLabel ? computer : { ...computer, name: '' }
+  // The job's own model: the computer must still offer it, from a server it allowed.
+  const problem = computer.perJob ? jobModelProblem(computer.models, own, computer.name) : `Update the Native Intelligence app on ${computer.name} to run ${own} for this job.`
+  return { ...computer, modelLabel: own, problem }
 }
 
 /** The whole GET answer. `settings` by job key (at most one each). Pure. */

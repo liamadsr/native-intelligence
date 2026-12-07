@@ -25,6 +25,10 @@ vi.mock('../spec-client', () => ({
   turnCtxFromAuth: () => 'ENC',
 }))
 
+// This turn's own mark that its step runs on the person's computer's model (../local-turn.ts).
+const localStep = vi.hoisted(() => ({ on: false }))
+vi.mock('../local-turn', () => ({ localStepActive: () => localStep.on }))
+
 import {
   HELPER_RESULT_MAX_CHARS,
   assembleHelperResults,
@@ -57,7 +61,10 @@ const baseSpec = (extra: Partial<ChatSpec> = {}): ChatSpec => ({
 
 const MAIL_PACK = { area: 'mail', name: 'Mail', playbookSkill: 'mail-playbook', toolNames: ['list_emails'], cardKinds: [], markdown: '# Mail\nTriage by sender.' }
 
-beforeEach(() => fetchChatSpec.mockReset())
+beforeEach(() => {
+  fetchChatSpec.mockReset()
+  localStep.on = false
+})
 
 describe('what the workflow body imports stays Workflow-VM safe (eve build fails otherwise)', () => {
   const read = (rel: string) => readFileSync(join(__dirname, '..', rel), 'utf8')
@@ -170,6 +177,15 @@ describe('the gate (first step)', () => {
     const out = await prepareHelpers(ctx, [{ label: 'Acme', task: 'Research Acme' }])
     expect(fetchChatSpec).toHaveBeenCalledWith('tok.sig', 'ENC', { skills: true })
     expect(out).toMatchObject({ ok: true, tasks: [{ label: 'Acme', agent: 'helper' }], unknownSkills: [] })
+  })
+
+  it('a call from a step on the person’s computer’s model starts no helper, whatever the spec says now (the computer may have gone since)', async () => {
+    localStep.on = true
+    fetchChatSpec.mockResolvedValue(baseSpec())
+    const ctx = { session: { auth: { current: { attributes: { chatRunToken: 'tok.sig' } } } } } as never
+    const out = await prepareHelpers(ctx, [{ label: 'Acme', task: 'Research Acme' }])
+    expect(out).toMatchObject({ ok: false, reason: expect.stringMatching(/model on the person’s computer/) })
+    expect(fetchChatSpec).not.toHaveBeenCalled()
   })
 
   it('asks each task\'s tier beside the spec, and sends a Strong task to helper_strong', async () => {

@@ -116,7 +116,17 @@ export interface ResolvedJob {
    * a fallback runs. Absent otherwise.
    */
   ownAgent?: { worker: string; model: string | null; effort: string | null }
+  /**
+   * On a computer's model (engine local), the model the person picked for
+   * this job there ("Local models found for you, one per job"); null: the
+   * model picked on the computer itself. `model` above stays the job's
+   * default on our models: what a fallback runs. Absent on other engines.
+   */
+  localModel?: string | null
 }
+
+/** A local model's name as a setting holds it (user's setting column: 1 to 200 characters, printable, no spaces). */
+export const LOCAL_MODEL_NAME = /^[\x21-\x7e]{1,200}$/
 
 const PAYER_BY_ENGINE: Record<JobEngine, JobPayer> = {
   ours: 'credits',
@@ -174,9 +184,10 @@ export function checkJobSetting(
     if (problem === 'effort') return 'effort_not_allowed'
   }
   if (setting.engine === 'local') {
-    // The computer runs the model the person picked there (its name is a
-    // label on the page, never saved here), at its own settings.
-    if (setting.model !== null) return 'model_not_allowed'
+    // A model on that computer, by name (the computer checks it is one a
+    // server it allowed lists, and runs it at its own settings), or null for
+    // the model picked on the computer itself.
+    if (setting.model !== null && !LOCAL_MODEL_NAME.test(setting.model)) return 'model_not_allowed'
     if (setting.effort !== null) return 'effort_not_allowed'
   }
   if (setting.engine === 'ours') {
@@ -287,8 +298,8 @@ function resolveModel(job: JobDefinition, setting: JobSetting | null, plan: JobP
     jobKey: job.key,
     engine,
     // On a computer's model (`local`): the job's default stays the model it
-    // falls back to; the computer runs its own.
-    model: setting.model ?? job.default.model,
+    // falls back to; the computer runs the job's own (`localModel`) or its own.
+    model: engine === 'local' ? job.default.model : setting.model ?? job.default.model,
     effort: engine === 'local' ? null : setting.effort ?? job.default.effort ?? null,
     place: placeFor(job, engine),
     deviceId: onComputer ? setting.deviceId : null,
@@ -298,6 +309,7 @@ function resolveModel(job: JobDefinition, setting: JobSetting | null, plan: JobP
     source: 'setting',
     settingIgnored: null,
     autoRule: null,
+    ...(engine === 'local' ? { localModel: setting.model } : {}),
   }
 }
 

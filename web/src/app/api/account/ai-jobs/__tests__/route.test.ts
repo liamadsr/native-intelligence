@@ -259,6 +259,28 @@ describe('PUT /api/account/ai-jobs/[key]', () => {
     expect(job(body, 'skills').localComputers).toEqual([])
   })
 
+  it('a job’s own model on a computer whose yes for its server is still on its way: waiting for that yes, not an update', async () => {
+    const seen = new Date().toISOString()
+    const NEW_MAC = 'aa000000-0000-4000-8000-0000000000a3'
+    const OLD_MAC = 'aa000000-0000-4000-8000-0000000000a4'
+    const FOUND = { canRunLocal: true, servers: [{ id: 'ollama', kind: 'ollama', url: 'http://127.0.0.1:11434', running: true, models: ['qwen3:1.7b'], onThisComputer: true, allowed: false }], chosen: { server: null, model: null } }
+    hoisted.state.devices = [
+      { user_id: USER, id: NEW_MAC, name: 'Ana’s Studio', last_seen_at: seen, local_models: FOUND, capabilities: ['localModels', 'localModelCalls', 'localModelPerJob'] },
+      { user_id: USER, id: OLD_MAC, name: 'Ana’s Laptop', last_seen_at: seen, local_models: FOUND, capabilities: ['localModels', 'localModelCalls'] },
+    ]
+    const refused = async (deviceId: string) => {
+      const res = await put('dreamer', { engine: 'local', deviceId, model: 'qwen3:1.7b' })
+      expect(res.status).toBe(400)
+      return (await readJson(res)) as { code: string; error?: string; message?: string }
+    }
+    const waiting = await refused(NEW_MAC)
+    expect(waiting.code).toBe('DEVICE_NOT_READY')
+    expect(JSON.stringify(waiting)).toContain('Ana’s Studio hasn’t confirmed yet: answer the question on Ana’s Studio to let jobs use Ollama')
+    expect(JSON.stringify(waiting)).not.toContain('update the Native Intelligence app')
+    expect(JSON.stringify(await refused(OLD_MAC))).toContain('update the Native Intelligence app on it')
+    expect(hoisted.state.rows).toEqual([])
+  })
+
   it('a premium model needs a paid plan; Auto\'s own model never does; an unknown plan saves', async () => {
     hoisted.state.usageRow = { reason: 'within_limits', is_paid_plan: false }
     const res = await put('main_messages', { model: 'claude-opus-5-5' })

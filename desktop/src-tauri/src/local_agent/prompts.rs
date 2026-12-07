@@ -74,6 +74,8 @@ pub const BACKGROUND_DENY: &str = "Don't allow";
 pub const LOCAL_MODEL_USE: &str = "Use it";
 pub const LOCAL_MODEL_ADD: &str = "Add it";
 pub const LOCAL_MODEL_DENY: &str = "Not now";
+/// A model server's yes for jobs (one per server).
+pub const LOCAL_MODEL_ALLOW: &str = "Allow";
 
 /// A pull request's title and body, at most, in characters (longer is cut).
 const MAX_TITLE: usize = 256;

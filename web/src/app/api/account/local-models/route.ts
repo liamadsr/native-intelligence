@@ -3,7 +3,7 @@ import { getServiceClient } from '@/lib/admin'
 import { requireUser } from '@/lib/api-auth'
 import { badRequest } from '@/lib/api-errors'
 import { deviceTokenRefusal } from '@/lib/ai/jobs/route-helpers'
-import { parseBackgroundAgentChange, parseLocalModelChange, requestBackgroundAgent, requestLocalModelChange } from '@/lib/local-agent/local-models'
+import { parseBackgroundAgentChange, parseLocalModelChange, parseServerForJobs, requestBackgroundAgent, requestLocalModelChange } from '@/lib/local-agent/local-models'
 import { errorResponse } from '@/lib/local-agent/http'
 import { crossSiteRefusal } from '@/lib/security/same-origin'
 
@@ -20,6 +20,11 @@ import { crossSiteRefusal } from '@/lib/security/same-origin'
  * jobs there: Claude Code only (Codex: 409 AGENT_NOT_ALLOWED, with the
  * sentence why), on a computer whose app says `backgroundJobs` (else 409
  * APP_TOO_OLD). The same: only the person's yes there counts.
+ *
+ * `{ deviceId, serverForJobs: { server, jobs } }` asks the computer to let
+ * jobs use one model server's models (`jobs: true`: its confirm) or to stop
+ * (`false`: no confirm), on a computer whose app says `localModelPerJob`
+ * (else 409 APP_TOO_OLD).
  */
 export async function POST(request: Request) {
   const crossSite = crossSiteRefusal(request)
@@ -36,7 +41,7 @@ export async function POST(request: Request) {
       const view = await requestBackgroundAgent(getServiceClient(), auth.user.id, body.deviceId, change)
       return NextResponse.json({ request: view })
     }
-    const change = parseLocalModelChange(body)
+    const change = body.serverForJobs !== undefined ? parseServerForJobs(body.serverForJobs) : parseLocalModelChange(body)
     const view = await requestLocalModelChange(getServiceClient(), auth.user.id, body.deviceId, change)
     return NextResponse.json({ request: view })
   } catch (err) {

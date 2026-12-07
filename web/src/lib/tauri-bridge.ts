@@ -671,6 +671,11 @@ export interface LocalAgentStatus {
    *  server jobs' model calls with its picked model). The relay says
    *  `localModelCalls` in its heartbeat's capabilities. */
   localModelCalls?: boolean;
+  /** "Local models found for you, one per job": a model call may name its own
+   *  model, `local_models_request_change` takes a server's yes for jobs (no
+   *  model) and `off:<id>`, and `local_models_list` reports installed servers.
+   *  The relay says `localModelPerJob` in its heartbeat's capabilities. */
+  localModelPerJob?: boolean;
   /** Models-and-jobs phase 5: this desktop starts background jobs on a coding
    *  agent (`local_agent_start`'s `background`) and has
    *  `local_agent_background_request`. The relay says `backgroundJobs` in its
@@ -932,6 +937,7 @@ export function toLocalAgentStatus(raw: unknown): LocalAgentStatus | null {
     ...(r.baseBranch === true ? { baseBranch: true } : {}),
     ...(r.localModels === true ? { localModels: true } : {}),
     ...(r.localModelCalls === true ? { localModelCalls: true } : {}),
+    ...(r.localModelPerJob === true ? { localModelPerJob: true } : {}),
     ...(r.backgroundJobs === true
       ? {
           backgroundJobs: true,

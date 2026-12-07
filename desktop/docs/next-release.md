@@ -58,3 +58,37 @@ Check on a Mac with Apple silicon after the build:
       Save on this computer makes it here and the agent hands over the Studio link.
 - [ ] On Windows x64: the same, with Media Foundation (`h264_mf`); its encoder rungs are only proven on a real
       Windows computer.
+
+## Local models found for you, one per job
+
+The web side is merged with it, but nothing changes for a person until this build is installed: an app without it
+never reports `localModelPerJob`, so its computer keeps the one chosen model and the old picker.
+
+This build:
+- Finds Ollama and LM Studio on the Mac, running or only installed, and Ollama's models on disk
+  (`src-tauri/src/local_agent/installed.rs`), and reports them with each model's context window. LM Studio is
+  reported as installed, but its models are listed only while its server runs, and it is never opened for a job
+  (unproven: not installed on the build Mac).
+- Asks once per model server ("Let Native Intelligence use the models in … on this computer?") before any job may
+  send it text; the model already chosen on this computer is not a yes for its server's other models. The yes is
+  taken back from the tray (Model › "Jobs may use …") or the Engines tab, with no confirm.
+- Runs each job on the model its setting names, on an allowed server here, and opens the maker-signed Ollama app
+  when it is installed but not running (at most 45 s).
+- Refuses, before the call, a job's own model without tools, a cloud model, or one whose window is under 32,768
+  tokens. The model chosen for the agent on this computer is called as before, unchecked.
+- Reuses its look at the servers for 5 minutes on the once-a-minute heartbeat.
+
+Check on a Mac after the build (with Ollama installed, and LM Studio if possible: it was never tried for real):
+
+- [ ] Settings › Models › Engines: each server's state (Running / Installed, not running), its models with their
+      window, and "Not allowed for jobs yet" with Allow.
+- [ ] Allow: one confirm on the Mac naming the server and its address; then "Jobs may use its models".
+- [ ] A job's picker lists "<model> on <this Mac>" with Ollama (and the window) under it; past 12 options, the
+      search and Show all work. Pick one; the row says it runs there.
+- [ ] Run that job (or Dreamer's next run): it answers from the Mac; the usage row is engine `local`.
+- [ ] Quit Ollama, run it again: the app opens Ollama in the background and the job still answers.
+- [ ] Take the yes back from the tray: the job's row says the server doesn't have the yes any more, and its next
+      call is refused with that sentence.
+- [ ] The agent on this computer still answers on its chosen model, and a job set to that model still runs with
+      no yes for its server (even at Ollama's default context).
+- [ ] On Windows: the app builds and runs; no local models are listed (macOS only).

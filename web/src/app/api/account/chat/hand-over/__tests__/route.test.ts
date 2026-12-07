@@ -13,7 +13,20 @@ const SECRET = 'test-chat-internal-secret-abcdefghij'
 
 type Row = Record<string, unknown>
 let tables: Record<string, Row[]>
-const db = () => memoryDb(tables)
+// A Stop that raced another past its read: its insert meets the first one's dedupe key.
+let homeTurnInsertConflict = false
+const db = () => {
+  const real = memoryDb(tables) as unknown as { from: (t: string) => Record<string, unknown> }
+  if (!homeTurnInsertConflict) return real
+  return {
+    ...real,
+    from: (t: string) => {
+      const q = real.from(t)
+      if (t !== 'home_turn') return q
+      return { ...q, select: (q.select as (...a: unknown[]) => unknown).bind(q), insert: async () => ({ data: null, error: { code: '23505', message: 'duplicate key value violates unique constraint "home_turn_dedupe_key"' } }) }
+    },
+  }
+}
 
 vi.mock('@/lib/admin', () => ({ getServiceClient: () => db() }))
 const requireWorkspaceMock = vi.fn()
@@ -22,6 +35,8 @@ const jobSetting = vi.fn()
 vi.mock('@/lib/ai/jobs/conversation-setting', () => ({ readConversationJobSetting: (...a: unknown[]) => jobSetting(...a) }))
 const sent: unknown[] = []
 vi.mock('@/lib/inngest/client', () => ({ inngest: { send: async (e: unknown) => (sent.push(e), { ids: ['x'] }) } }))
+const ready = vi.fn(async () => true)
+vi.mock('@/lib/chat/app-message-ready', () => ({ appMessageTurnsReady: () => ready() }))
 const requestStop = vi.fn(async () => undefined)
 vi.mock('@/lib/local-agent/store', () => ({ requestStop: (...a: unknown[]) => requestStop(...(a as [])) }))
 // The chat's own write of the person's message, kept to what the hand-over relies on: one row per id.
@@ -77,8 +92,11 @@ beforeEach(() => {
     local_agent_session: [],
   }
   sent.length = 0
+  homeTurnInsertConflict = false
   persistCalls.length = 0
   requestStop.mockClear()
+  ready.mockReset()
+  ready.mockResolvedValue(true)
   jobSetting.mockReset()
   jobSetting.mockResolvedValue({ engine: 'claude_code' })
   requireWorkspaceMock.mockReset()
@@ -193,6 +211,31 @@ describe('POST /api/account/chat/hand-over: the write and the turn', () => {
   })
 })
 
+describe('before migration 735 (the marker function absent)', () => {
+  it('the hand-over is refused with APP_MESSAGE_TURNS_OFF, and nothing is written or sent', async () => {
+    ready.mockResolvedValue(false)
+    const res = await POST(post(own(), { messageId: 'm1', parts: text('hi') }))
+    expect(res.status).toBe(409)
+    expect((await res.json()).code).toBe('APP_MESSAGE_TURNS_OFF')
+    expect(tables.chat_messages).toHaveLength(0)
+    expect(sent).toHaveLength(0)
+  })
+
+  it('asked only once the job is on Claude Code (an ordinary refusal never pays for it)', async () => {
+    jobSetting.mockResolvedValue({ engine: 'ours' })
+    await POST(post(own(), { messageId: 'm1', parts: text('hi') }))
+    expect(ready).not.toHaveBeenCalled()
+  })
+
+  it('Stop does nothing: no row is written', async () => {
+    ready.mockResolvedValue(false)
+    const res = await STOP(post(own(), { messageId: 'm1' }, '/api/account/chat/hand-over/stop'))
+    expect(await res.json()).toEqual({ stopped: 'none' })
+    expect(tables.home_turn).toHaveLength(0)
+    expect(requestStop).not.toHaveBeenCalled()
+  })
+})
+
 describe('GET /api/account/chat/hand-over: where the turn stands', () => {
   const turn = (row: Row) =>
     tables.home_turn.push({ conversation_id: 'home-1', user_id: 'user-1', reason: 'app_message', text_message_ids: ['m1'], created_at: '2026-12-06T10:00:00Z', ...row })
@@ -243,6 +286,13 @@ describe('POST /api/account/chat/hand-over/stop', () => {
     tables.home_turn[0].status = 'done'
     expect(await (await stop('m1')).json()).toEqual({ stopped: 'none' })
     expect(requestStop).not.toHaveBeenCalled()
+  })
+
+  it('a second Stop that raced the first past its read: already stopped, never a 500', async () => {
+    homeTurnInsertConflict = true
+    const res = await stop('m1')
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ stopped: 'queued' })
   })
 
   it('refuses another person’s token', async () => {

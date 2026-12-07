@@ -23,6 +23,9 @@ const auth = vi.hoisted(() => ({ logUsage: vi.fn(async () => undefined) }))
 vi.mock('@/lib/ai/auth', () => auth)
 
 const server = vi.hoisted(() => ({ touchHomeTurn: vi.fn(async () => undefined), sendHomeTurn: vi.fn(async () => ({ kind: 'sent' })) }))
+const readyMod = vi.hoisted(() => ({ appMessageTurnsReady: vi.fn(async () => true) }))
+vi.mock('../app-message-ready', () => readyMod)
+
 const jobSetting = vi.hoisted(() => ({ readConversationJobSetting: vi.fn() }))
 vi.mock('@/lib/ai/jobs/conversation-setting', () => jobSetting)
 
@@ -93,6 +96,11 @@ describe('ownAgentTurnJob', () => {
     expect(ownAgentTurnJob({ reason: 'approval' } as never)).toBeNull()
     expect(ownAgentTurnJob({ reason: 'call' } as never)).toBeNull()
     expect(ownAgentTurnJob({ reason: 'slack', guestId: 'g1' } as never)).toBeNull()
+  })
+  it('never hands over another person’s words: a guest’s ask, another agent asking or answering (they stay on our models)', () => {
+    for (const reason of ['guest_ask', 'agent_ask', 'agent_answer']) expect(ownAgentTurnJob({ reason } as never), reason).toBeNull()
+    // The person's own scheduled turns still go.
+    for (const reason of ['digest', 'check_in', 'helper_report', 'event', 'dreamer']) expect(ownAgentTurnJob({ reason } as never), reason).toBe('main_scheduled')
   })
 })
 
@@ -189,6 +197,20 @@ describe('ownAgentTakesAppMessages (the chat mint’s handOver)', () => {
     expect(await ownAgentTakesAppMessages(reader, ids, { service: () => service })).toBe(false)
   })
 
+  it('no before migration 735 (the marker says not ready), asked on the service client only once the setting is Claude Code', async () => {
+    jobSetting.readConversationJobSetting.mockResolvedValue({ engine: 'claude_code' })
+    resolve.resolveJob.mockResolvedValue(resolved)
+    devices.readOwnAgentDevices.mockResolvedValue([readyDevice()])
+    readyMod.appMessageTurnsReady.mockResolvedValueOnce(false)
+    expect(await ownAgentTakesAppMessages(reader, ids, { service: () => service })).toBe(false)
+    expect(readyMod.appMessageTurnsReady).toHaveBeenCalledWith(service)
+    expect(resolve.resolveJob).not.toHaveBeenCalled()
+    readyMod.appMessageTurnsReady.mockClear()
+    jobSetting.readConversationJobSetting.mockResolvedValue({ engine: 'ours' })
+    expect(await ownAgentTakesAppMessages(reader, ids, { service: () => service })).toBe(false)
+    expect(readyMod.appMessageTurnsReady).not.toHaveBeenCalled()
+  })
+
   it('no when a read fails: it never throws', async () => {
     jobSetting.readConversationJobSetting.mockRejectedValue(new Error('db down'))
     expect(await ownAgentTakesAppMessages(reader, ids, { service: () => service })).toBe(false)
@@ -205,10 +227,46 @@ describe('startOwnAgentHomeTurn', () => {
     ownAgent: { worker: 'claude-code', model: 'opus', effort: 'high' },
     ...over,
   })
+  beforeEach(() => {
+    jobSetting.readConversationJobSetting.mockResolvedValue({ jobKey: 'main_messages', engine: 'claude_code', deviceId: DEVICE })
+  })
   it('does nothing for a job not on Claude Code', async () => {
     resolve.resolveJob.mockResolvedValue({ engine: 'gateway', ownAgent: null })
     expect(await startOwnAgentHomeTurn(svc, data(), plan, { id: ROW })).toEqual({ kind: 'none' })
     expect(store.createChatTurnSession).not.toHaveBeenCalled()
+  })
+  it('a person who changed nothing: the one setting read, and nothing else (no resolve, no computer, no plan)', async () => {
+    for (const setting of [null, { jobKey: 'main_messages', engine: 'ours', model: 'anthropic/claude-sonnet-4.6' }, { jobKey: 'main_messages', engine: 'local', deviceId: DEVICE }]) {
+      vi.clearAllMocks()
+      jobSetting.readConversationJobSetting.mockResolvedValue(setting)
+      const hydrate = vi.fn(async () => plan)
+      expect(await startOwnAgentHomeTurn(svc, data(), hydrate, { id: ROW })).toEqual({ kind: 'none' })
+      expect(jobSetting.readConversationJobSetting).toHaveBeenCalledTimes(1)
+      expect(jobSetting.readConversationJobSetting).toHaveBeenCalledWith(svc, USER, 'main_messages')
+      expect(resolve.resolveJob).not.toHaveBeenCalled()
+      expect(devices.readOwnAgentDevices).not.toHaveBeenCalled()
+      expect(ownRun.liveBackgroundJobs).not.toHaveBeenCalled()
+      expect(hydrate).not.toHaveBeenCalled()
+    }
+  })
+  it('a turn Claude Code never takes reads nothing at all', async () => {
+    for (const reason of ['guest_ask', 'agent_answer', 'approval', 'call']) {
+      expect(await startOwnAgentHomeTurn(svc, data({ reason }), plan, { id: ROW }), reason).toEqual({ kind: 'none' })
+    }
+    expect(jobSetting.readConversationJobSetting).not.toHaveBeenCalled()
+    expect(resolve.resolveJob).not.toHaveBeenCalled()
+  })
+  it('hydrates a channel turn’s plan only once it is handed over', async () => {
+    resolve.resolveJob.mockResolvedValue(resolved())
+    devices.readOwnAgentDevices.mockResolvedValue([readyDevice({ online: false })])
+    const hydrate = vi.fn(async () => plan)
+    expect((await startOwnAgentHomeTurn(svc, data(), hydrate, { id: ROW })).kind).toBe('ours')
+    expect(hydrate).not.toHaveBeenCalled()
+    devices.readOwnAgentDevices.mockResolvedValue([readyDevice()])
+    store.createChatTurnSession.mockResolvedValue({ created: true, session: { id: SESSION, status: 'queued', createdAt: '2026-12-06T10:00:00.000Z' } })
+    expect((await startOwnAgentHomeTurn(svc, data(), hydrate, { id: ROW })).kind).toBe('handed')
+    expect(hydrate).toHaveBeenCalledTimes(1)
+    expect(store.createChatTurnSession.mock.calls[0][1].personWords).toEqual(['Can you move Tuesday’s call?'])
   })
   it('makes the session with the turn’s words and the person’s own, then rings the computer', async () => {
     resolve.resolveJob.mockResolvedValue(resolved())
@@ -242,6 +300,29 @@ describe('startOwnAgentHomeTurn', () => {
     const out = await startOwnAgentHomeTurn(svc, data({ reason: 'digest' }), plan, { id: ROW })
     expect(out.kind).toBe('skip')
     expect(store.createChatTurnSession).not.toHaveBeenCalled()
+  })
+})
+
+describe('Slack, texts, team chat and scheduled turns do not wait for migration 735', () => {
+  it('each hands over with the marker saying not ready, and never asks it', async () => {
+    readyMod.appMessageTurnsReady.mockResolvedValue(false)
+    jobSetting.readConversationJobSetting.mockResolvedValue({ engine: 'claude_code', deviceId: DEVICE })
+    resolve.resolveJob.mockResolvedValue({ engine: 'claude_code', deviceId: DEVICE, ruleSource: 'default', rule: { ifUnavailable: 'fallback', waitMinutes: null, waitThen: null }, ownAgent: { worker: 'claude-code', model: 'opus', effort: 'high' } })
+    devices.readOwnAgentDevices.mockResolvedValue([readyDevice()])
+    store.createChatTurnSession.mockResolvedValue({ created: true, session: { id: SESSION, status: 'queued', createdAt: '2026-12-06T10:00:00.000Z' } })
+    const plan = {
+      fromIndex: 0,
+      sessionId: 'eve-1',
+      reports: [],
+      channelMessages: [{ text: 'Can you move Tuesday’s call?' }],
+      digest: { date: '2026-12-06', timeZone: 'UTC', counts: ['2 waiting on you'], lines: ['- 2026-12-06 07:10 Ready for your review: the Q4 plan'] },
+    } as never
+    for (const reason of ['slack', 'text', 'team_chat', 'digest']) {
+      const start = await startOwnAgentHomeTurn(svc, data({ reason }), plan, { id: ROW })
+      expect([reason, start.kind]).toEqual([reason, 'handed'])
+    }
+    expect(readyMod.appMessageTurnsReady).not.toHaveBeenCalled()
+    readyMod.appMessageTurnsReady.mockResolvedValue(true)
   })
 })
 

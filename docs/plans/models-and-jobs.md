@@ -831,15 +831,30 @@ conversation (`use-live-conversation.ts`, held while useChat is busy, merged by 
   (its reply still arrives).
 - **A second message** while the first is pending is queued by the chat (there is no eve turn
   to steer) and goes out as its own hand-over after; the server runs it behind the first.
-- `agent_ask` (`agent-link-turn.ts`) is NOT wired: every such turn is a guest's
-  (`agent-link-turn.ts:77` refuses one without `guestId`), and `ownAgentTurnJob` returns null
-  for a guest's turn (`own-agent-turn.ts:115`): a linked agent's ask is another person's words,
-  answered by the owner's agent on our models.
+- `agent_ask`, `agent_answer` and `guest_ask` are NOT wired: `ownAgentTurnJob` returns null
+  for them (and for any guest's turn): another person's words never drive the owner's Claude
+  Code, and are answered by the owner's agent on our models.
 
-**Before rolling out:** apply migration 735 (`home_turn_reason_check` plus `app_message`) on
-PROD first; without it the hand-over's turn row and its stop row are refused by the check.
-Package A's `keys.ts` needs `app_message: 'main_messages'` in `HOME_TURN_REASON_JOB` (the type
-requires it; without it a fallen-back turn's spec and usage row name `main_scheduled`).
+**The gate: the in-app hand-over switches on by itself once 735 is applied; nothing else
+waits for it.** 735 widens `home_turn_reason_check` with `app_message` and adds the marker
+`public.home_turn_takes_app_message()` (`select true`, executable by `service_role` only).
+`appMessageTurnsReady` (`src/lib/chat/app-message-ready.ts`) calls it through rpc, keeps a
+yes for the life of the process and a no or an error for 60 s, and is asked only after the
+cheaper checks say the job is on Claude Code (an ordinary mint never pays for it). Until it
+answers yes: the mint says no `handOver`, so the message runs on our models through the
+ordinary eve turn (`rebuildChatSpec` records it as a fallback from claude_code, the reply and
+the usage row); the hand-over POST is refused with 409 `APP_MESSAGE_TURNS_OFF` before anything
+is written; Stop does nothing. Slack, texts, team chat and the scheduled turns use reasons the
+check already takes and never ask the marker (tested with it saying no).
+
+Values written into constrained columns, checked against the migrations: `home_turn.reason`
+`app_message` (the 333 → 720 check; widened by 735, and every row with it sits behind the gate:
+the turn's row, its `busy` skip row, the stop row); `status` `skipped` (333's check allows it);
+`error` `busy` / `stopped` (only `home_turn_error_length`, at most 1,000 characters);
+`dedupe_key` `app_message:<40 hex>:stopped` (60 characters, the limit is 200);
+`text_message_ids` at most 10 per turn (`CHANNEL_TURN_MAX_MESSAGES`; 413's cap is 20);
+`chat_messages.ui_message.metadata.handed_over` (jsonb, no check). `HomeTurnSkip` is a type
+only: the skip reason lands in `error`.
 
 ### Not verified
 - A real turn on a real Claude Code and subscription: the claim within 45 s, the brief, the
@@ -916,7 +931,17 @@ reviewed tool, any external MCP call) is held as the person's card, enforced wha
 thread with a ping, including what a home turn otherwise runs on its own (its own deletes, a
 read-shaped app call, the person's own calendar). Whether a call's turn is on the computer is
 read server-side from the person's current setting and the computer's state; the agent's
-`localTurn` flag can only add holds; a failed read holds.
+`localTurn` flag can only add holds. A failed read goes by the agent's flag (held when it says
+local; failing closed would hold every person's risky calls), and a "not set to a computer" is
+read once per turn per process. On such a turn `start_helper`, `answer_guest`,
+`message_local_agent` and `stop_local_agent` are refused (`WITHHELD_ON_LOCAL_MODEL`), and the
+quick `helpers` tool starts nothing on a turn whose job is set to the computer, on it or fallen
+back from it. Never on the computer (nor handed to Claude Code): a home turn that carries
+another person's words (`guest_ask`, `agent_ask`, `agent_answer`; `THIRD_PARTY_HOME_TURN_REASONS`
+in `local-route.ts`). A turn handed to Claude Code is bounded by its reason exactly as on our
+models (`background-tools.ts chatTurnMayCall` → `serverTurnMayCall`: the digest reads, the
+check-in keeps its set); turns it never takes by design (`approval`, the third-party reasons)
+are not stamped `fell_back_from`.
 
 **Billing** (`chat-usage-meter.ts`, `agents/chat-agent/lib/turn-usage.ts`): each call on the
 computer is one free usage row written by the local-model route (engine `local`, place
@@ -943,3 +968,123 @@ notes and the copilot stay on our models."
   database refused to start: migrations it applied are missing), unrelated to this change.
 - A scheduled turn the rule says to skip is not stopped before it starts: the home turn's
   writer does not check yet; one that starts runs on ours and says so.
+
+## Built: local models found for you, one per job
+
+The owner's ask (2026-12-06): find the Ollama and LM Studio models already on the person's
+Mac and offer each as its own option for each job, instead of one chosen model per computer.
+Each model is "<model> on <computer>" in the job's picker, with its server (and its window,
+when known) on a grey line under it, grouped by computer; past 12 options the picker has a
+search box and "Show all (N)". **No migration**: the setting row already stores `model`.
+**web/agents/local-agent did not change**, nor the three adapters (`agents/*/lib/local-model.ts`),
+so nothing is re-vendored.
+
+**One yes per model server.** Ollama, LM Studio and an added server on this computer each need
+one confirm on the Mac before any job may send them text (`servers.rs jobs_confirm_text`:
+it names the server and its address, says the job's instructions, the person's messages and
+what the job reads go to it; for Ollama or LM Studio that it stays on the computer, and for
+Ollama that the app may open it for a job when it isn't running; for an added server, as the
+older confirm for added servers says, that its maker could not be checked and that jobs use it
+only if it is on this computer). The yes is kept in `model.json` (`allowedServers`), and only
+that list counts: the model chosen for the agent on this computer is NOT a yes for its server's
+other models. The chosen model itself needs none: a call naming no model, or the chosen one,
+goes to it exactly as in 0.2.118 (no usable check either). So a person from 0.2.118 keeps their
+chosen model for jobs (the web counts it allowed: `jobModelsOf`), and any other model asks for
+the server's yes first. What the app reports as `allowed` (the server list, the tray's check
+marks, the Engines tab's "Jobs may use its models" and Turn off) is that list only, so Turn
+off really takes the yes back. An added server on the person's network never gets one
+(`ON_YOUR_NETWORK`): it stays for the agent on this computer only. The yes is taken back,
+without a confirm, from the tray (Model › "Jobs may use …", a `jobs:<id>` item) and from the
+Engines tab ("Turn off").
+
+**Found on disk** (`desktop/src-tauri/src/local_agent/installed.rs`, macOS only; nothing on
+Windows): the default paths checked, and how:
+- Ollama: `/Applications/Ollama.app`, `~/Applications/Ollama.app`, or an `ollama` command in
+  `/opt/homebrew/bin` or `/usr/local/bin`, canonicalised: a link into `Ollama.app` counts as
+  the app; a command that is not the app's (Homebrew's formula) is reported but never started
+  (not signed by the maker). Models: `~/.ollama/models/manifests/<registry>/<ns>/<model>/<tag>`
+  (`registry.ollama.ai/library/qwen3/1.7b` is `qwen3:1.7b`), or under `OLLAMA_MODELS`;
+  `-cloud` models and embedding-only names are left out. Verified on this Mac: the app, both
+  links (`/opt/homebrew/bin/ollama` and `/usr/local/bin/ollama` → the app's own binary) and the
+  three models on disk, read by the scan (`model_calls.rs live_detect`, ignored test) and the
+  same three that the running Ollama server listed.
+- LM Studio: `/Applications/LM Studio.app` or `~/Applications/LM Studio.app`. Reported as
+  installed, but its models on disk are NOT offered and the app is NEVER opened for a job
+  (`installed.rs can_start`): not proven (not installed on this Mac; its folder names
+  `<publisher>/<model>` probably differ from the ids its server lists, and opening the app
+  doesn't necessarily start its server). While its server runs, its models are listed from the
+  server as before. The scan of `~/.lmstudio/models/<publisher>/<model>/` (else
+  `~/.cache/lm-studio/models`) is kept, unit-tested only, for when it is proven.
+- Not looked for: llama.cpp, Jan and the like (no maker-signed app to check the listener
+  against, so the port's owner can't be proven).
+
+**Started on a call.** A job's call names its model (`model` in the queued request). The
+desktop sends it to an allowed server on this computer that has it running, else, for Ollama
+only, if its app is installed and the model is on disk, opens the maker-signed app
+(`codesign --verify` against the port's own Developer ID requirement, then `open -g -a`) and
+waits at most 45 s for its server to answer with the maker's process.
+
+**The usable-model rule on the desktop** (`model_calls.rs check_usable`, before a call to a
+job's own model that isn't the chosen one): tools, not a cloud model, a context window of at
+least 32,768 tokens as the call will load it (Ollama: loaded with no options, then `/api/ps`,
+else the Modelfile's `num_ctx`; LM Studio: `loaded_context_length`, else for a model not
+loaded yet `max_context_length`). Model information and a load only, never a generation. The
+window is remembered and reported (`contextWindows`), and the picker says when a model's window
+is too small (disabled, with the sentence). The chosen model is NOT checked: it is called as in
+0.2.118 (an Ollama at its default ~4K context, or an LM Studio model not loaded, keeps working
+as it did).
+
+**Heartbeat cost.** The relay asks `local_models_list` once a minute; the app reuses its last
+look at the servers (ports, `lsof`, `codesign`, the model folders) for 5 minutes
+(`LOOK_AGAIN_AFTER`), and looks again right after a change of the model or of a server's yes,
+after a model call (it may have opened Ollama), and when asked with `fresh: true`. The list
+never makes the tray's Model menu appear for a person who never used it (`ServersSeen` only
+refreshes a menu already there).
+
+**The server's side.** Every call re-derives the model from the person's CURRENT setting
+(`resolveJob` in the completions route): the request's model is never trusted, only the
+setting's, and only when the setting is local on that very computer. A model no longer on the
+computer, a server whose yes was taken back, a window under 32,768 or an app too old each
+answer 424 with a sentence (`jobModelProblem`), shown in the job's row too. The chat is bounded
+by the model's reported window (`localWindowTokens`: 32,000 to 131,072), not a fixed 32K. Saving
+a local job with a model needs the computer to support it (`computer.perJob`) and the sentence
+to be empty (400 `DEVICE_NOT_READY` otherwise). A computer with the capability whose yes for
+the model's server hasn't arrived yet (the confirm is up, or the heartbeat with the answer is
+on its way) is told so ("… hasn't confirmed yet: answer the question on …"), never "update the
+app".
+
+**Limit: the setting stores the model's name only.** With the same name on two servers of one
+computer, the desktop's order decides which one answers (Ollama, then LM Studio, then the added
+servers, among those allowed for jobs), except the chosen model's name, which goes to the
+chosen server. The picker shows one option per name, on the server that will answer.
+
+**Wire, and older apps/servers:**
+- Desktop status and heartbeat: `localModelPerJob` (sent only with `localModels` and
+  `localModelCalls`; capability `localModelPerJob` in `MAC_CAPABILITIES`).
+- `local_models_list` servers gain `installed`, `diskModels`, `allowed`, `contextWindows`.
+- `POST /api/account/local-models` takes `{deviceId, serverForJobs: {server, jobs}}`; the
+  desktop request is `(ollama|lmstudio|<added url>, no model)` for a yes, `off:<id>` to take it
+  back. Refused with 409 `APP_TOO_OLD` for a computer without the capability.
+- The queued `local_model_call` carries `model` only for a computer with the capability.
+- An older desktop never reports the capability, so it gets no per-job options, no `model` in a
+  call, and keeps the one chosen model as before. An older server never sends `model`, so a new
+  desktop uses its chosen model as before. `{server:'ollama'}` with no model, which used to be
+  refused ("pick one of its models"), is now the server's yes for jobs.
+
+**Note for the conversation work:** `chat-run-rebuild.ts` still gives a local turn
+`computerModel: { window: LOCAL_MODEL_WINDOW_TOKENS }` (32K); the route bounds each call by the
+real window, so a larger model only gets more room at the route, not in the turn's own budget.
+
+### Not verified
+- LM Studio on a real Mac (its folder layout, its `/api/v0/models/<publisher>/<model>` id, the
+  start and the window read). Hence no disk models offered and no start for it: only its
+  running server's own list, checked like any other per-job model.
+- An `ollama` from Homebrew's formula (not the app): unit-tested only.
+- The desktop app's own confirm, tray item and Engines buttons with a person clicking them: the
+  confirm and the take-back are tested through the actor, the page with a harness.
+- A per-job call end to end through our server's relay (route → queue → desktop → answer): the
+  desktop half ran for real (`scripts/local-model-live-try.ts --real job:ollama:qwen3:1.7b`), the
+  server half with fakes.
+- The Windows build: `cargo check --target x86_64-pc-windows-msvc` stops in `ring`'s build
+  script on this Mac (no Windows SDK); the new code is behind `cfg(target_os = "macos")` and
+  checked by reading.

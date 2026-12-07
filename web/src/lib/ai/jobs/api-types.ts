@@ -2,6 +2,7 @@
  * The shape of /api/account/ai-jobs (GET, PUT [key], DELETE [key]): the
  * contract the Models settings page builds against. Client-safe: types only.
  */
+import type { LocalJobModel } from '@/lib/local-agent/local-models-view'
 import type {
   JobAutoRule,
   JobEffort,
@@ -101,12 +102,22 @@ export interface LocalModelFound {
  *   - `needs_model`: the app can be asked, and models were found on a server
  *     on the computer itself; the page offers them (`found`). The ask is the
  *     Engines tab's (POST /api/account/local-models { deviceId, server, model }).
+ *   - `models` ("Local models found for you, one per job": an app with
+ *     `localModelPerJob`): every model the computer offers jobs, each its
+ *     own option, on a server on the computer itself (running, or installed
+ *     and started for a call). One whose server has the person's yes is
+ *     picked at once; one whose server doesn't starts the computer's confirm
+ *     (POST /api/account/local-models { deviceId, serverForJobs: { server,
+ *     jobs: true } }) and is saved on its yes. `chosen`: the model picked on
+ *     the computer itself for its own agent (null: none), which a job saved
+ *     before keeps running.
  *   - `unavailable`: one sentence why (Windows, an app too old, no model
  *     server found, offline).
  */
 export type LocalModelPlace =
   | { state: 'ready'; modelLabel: string; contextWindow: number | null }
   | { state: 'needs_model'; found: LocalModelFound[] }
+  | { state: 'models'; models: LocalJobModel[]; chosen: string | null }
   | { state: 'unavailable'; reason: string }
 
 /**
@@ -164,9 +175,19 @@ export interface OwnAgentChoiceView {
 export interface LocalComputerView {
   deviceId: string
   name: string
-  /** The model picked there: a label (the computer runs its own choice). */
+  /**
+   * The model a job runs there: on `localComputers`, the model picked on the
+   * computer itself (empty when none is); on a job's `localComputer`, the
+   * job's own model when it names one. A label: the computer runs it.
+   */
   modelLabel: string
   online: boolean
+  /** Its app runs a model named per job ("Local models found for you, one per job"). */
+  perJob?: boolean
+  /** Every model it offers jobs (perJob only), allowed or not, one per name. */
+  models?: LocalJobModel[]
+  /** On a job's `localComputer`: why the job's own model can't run there now, in one sentence; null when it can. */
+  problem?: string | null
 }
 
 /** One group of rows, in catalog order. */

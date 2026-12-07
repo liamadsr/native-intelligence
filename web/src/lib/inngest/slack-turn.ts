@@ -169,7 +169,7 @@ export const slackTurn = inngest.createFunction(
       turnRow,
       async () => {
         const supabase = getServiceClient()
-        return startOwnAgentHomeTurn(supabase, data, await hydrateChannelPlan(supabase, data, turnPlan), turnRow)
+        return startOwnAgentHomeTurn(supabase, data, () => hydrateChannelPlan(supabase, data, turnPlan), turnRow)
       },
       getServiceClient,
     )

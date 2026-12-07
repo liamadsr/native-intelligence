@@ -18,9 +18,23 @@
  * from the model: the person's CURRENT setting for the turn's job is read
  * again, and the computer must be ready (a turn on a computer that is gone
  * runs on our models). The agent also says so with the call (`localTurn`,
- * from its own durable turn state): that can only ADD holds, never remove
- * one. A failed read holds: holding too much is safe, holding too little is
- * the bug.
+ * from its own durable turn state, set by its code from the server's spec at
+ * the turn's start, never by the model): that can only ADD holds, never
+ * remove one.
+ *
+ * The cost for everyone else (every risky or withheld call of every chat
+ * asks): the setting is read at most once per turn per process for a person
+ * whose job is NOT set to a computer (NO_LOCAL_SETTING_TURNS), and the
+ * computer's state only when it is. Caching that "no" cannot hold less than
+ * reading it at every call: a turn's place is decided when it starts (the
+ * spec), so a setting that changes to a computer mid-turn never moves the
+ * turn there, and one that changes away from it is a "no" either way; the
+ * agent's own word still holds the turn that did start there.
+ *
+ * A failed read falls back to the agent's word (held when it says local,
+ * not otherwise) with a warning: failing closed here would hold every risky
+ * call of EVERY person's chat, people with no setting at all, until the read
+ * recovers.
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { ChatRunTokenClaims } from '@/lib/chat/chat-run-token'
@@ -43,21 +57,82 @@ export function mayNeedLocalHold(toolName: string, input: unknown): boolean {
 export async function chatTurnOnLocalModel(
   supabase: SupabaseClient,
   claims: ChatRunTokenClaims,
-  opts: { agentSaysLocal: boolean; now?: number },
+  opts: { agentSaysLocal: boolean; now?: number; turn?: { sessionId?: unknown; turnId?: unknown } },
 ): Promise<boolean> {
   const jobKey = localConversationJob(claims)
   if (!jobKey) return false
   if (opts.agentSaysLocal) return true
+  const now = opts.now ?? Date.now()
+  const turnKey = localTurnKey(claims, jobKey, opts.turn)
+  if (turnKey && noLocalSettingCached(turnKey, now)) return false
   try {
     // The job's own row decides the engine: the account's pick only ever
     // names a model of ours (conversation-setting.ts mainMessagesSetting).
     const rows = await readJobSettings(supabase, claims.userId, [jobKey])
     const row = rows.find((r) => r.jobKey === jobKey)
-    if (!row || row.engine !== 'local' || !row.deviceId) return false
+    if (!row || row.engine !== 'local' || !row.deviceId) {
+      if (turnKey) rememberNoLocalSetting(turnKey, now)
+      return false
+    }
     const device = await readDeviceModel(supabase, claims.userId, row.deviceId, opts.now)
     return deviceReady(device)
-  } catch {
-    return true
+  } catch (err) {
+    // The agent's word decides (it said not local, or we would not be here).
+    console.warn('[chat-tool] local-turn setting read failed; going by the agent’s word (not local):', err instanceof Error ? err.message : String(err))
+    return false
+  }
+}
+
+/** How long a turn's "no computer setting" is kept: longer than any chat turn runs. */
+export const NO_LOCAL_SETTING_TTL_MS = 15 * 60 * 1000
+/** At most this many turns are remembered (the oldest go first). */
+const NO_LOCAL_SETTING_MAX = 5000
+/** Turns (person, conversation, eve session and turn) whose job was read as not set to a computer. Process-local. */
+const NO_LOCAL_SETTING_TURNS = new Map<string, number>()
+
+/** The cache key of a call's turn, or null when the call names no turn (then every call reads). Pure. */
+function localTurnKey(claims: ChatRunTokenClaims, jobKey: string, turn: { sessionId?: unknown; turnId?: unknown } | undefined): string | null {
+  const sessionId = turn?.sessionId
+  const turnId = turn?.turnId
+  if (typeof sessionId !== 'string' || !sessionId || sessionId.length > 200) return null
+  if (typeof turnId !== 'string' || !turnId || turnId.length > 200) return null
+  return [claims.userId, claims.conversationId, jobKey, sessionId, turnId].join('|')
+}
+
+function noLocalSettingCached(key: string, now: number): boolean {
+  const at = NO_LOCAL_SETTING_TURNS.get(key)
+  if (at === undefined) return false
+  if (now - at > NO_LOCAL_SETTING_TTL_MS) {
+    NO_LOCAL_SETTING_TURNS.delete(key)
+    return false
+  }
+  return true
+}
+
+function rememberNoLocalSetting(key: string, now: number): void {
+  if (NO_LOCAL_SETTING_TURNS.size >= NO_LOCAL_SETTING_MAX) {
+    const oldest = NO_LOCAL_SETTING_TURNS.keys().next().value
+    if (oldest !== undefined) NO_LOCAL_SETTING_TURNS.delete(oldest)
+  }
+  NO_LOCAL_SETTING_TURNS.set(key, now)
+}
+
+/** Tests only: forget every remembered turn. */
+export function __resetLocalTurnCache(): void {
+  NO_LOCAL_SETTING_TURNS.clear()
+}
+
+/**
+ * The refusal a chat-native tool gets on a local turn (start_helper,
+ * answer_guest, message_local_agent, stop_local_agent): none of them can be
+ * replayed from a card, and each would let a model we do not run reach
+ * outside Native Intelligence (a helper's web, a guest's text, a coding
+ * agent's open question).
+ */
+export function localTurnNativeRefusal(toolName: string) {
+  return {
+    error: `'${toolName}' isn't available while you run on the model on the person's computer. Nothing ran. Tell the person in one line what you would do, so they can do it or ask again.`,
+    code: 'WITHHELD_ON_LOCAL_MODEL',
   }
 }
 

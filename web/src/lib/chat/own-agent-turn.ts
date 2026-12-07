@@ -54,6 +54,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { jobDefinition, OWN_AGENT_WORKER, isOwnAgentEngine } from '@/lib/ai/jobs/catalog'
 import { HOME_TURN_REASON_JOB } from '@/lib/ai/jobs/keys'
+import { THIRD_PARTY_HOME_TURN_REASONS } from '@/lib/ai/jobs/local-route'
 import { effectiveJobRule } from '@/lib/ai/jobs/offline'
 import { resolveJob } from '@/lib/ai/jobs/resolve'
 import { readConversationJobSetting } from '@/lib/ai/jobs/conversation-setting'
@@ -76,6 +77,7 @@ import {
   type HomeTurnStepResult,
 } from './home-turn-server'
 import { homeTurnMessageId } from './home-turn'
+import { appMessageTurnsReady } from './app-message-ready'
 
 type Svc = SupabaseClient
 
@@ -109,10 +111,16 @@ async function sendWithInngest(event: { name: string; id?: string; data: Record<
  * The job of a home turn that Claude Code may answer, or null. Not a turn
  * that carries the person's yes on a card (`approval`: the approved call ran
  * on our server, and eve's turn that held it goes on there), not a call, not
- * a guest's turn (their agent is the owner's, on our models). Pure.
+ * a guest's turn (their agent is the owner's, on our models), not a turn
+ * that carries another person's words. Pure.
  */
 export function ownAgentTurnJob(data: Pick<HomeTurnRequestedData, 'reason' | 'guestId'>): ChatTurnJob | null {
   if (data.guestId || data.reason === 'approval' || data.reason === 'call') return null
+  // Another person's words (a guest's ask, another person's agent asking or
+  // answering) never drive the owner's Claude Code and never go to their
+  // computer: those turns stay on our models (local-route.ts
+  // THIRD_PARTY_HOME_TURN_REASONS), where a guest's ask is also answered.
+  if (THIRD_PARTY_HOME_TURN_REASONS.has(data.reason)) return null
   // The person's message typed in the app (735): always theirs to answer, whatever the reason table says.
   if (data.reason === 'app_message') return 'main_messages'
   const job = (HOME_TURN_REASON_JOB as Record<string, string>)[data.reason]
@@ -254,7 +262,9 @@ async function ownAgentReadiness(
  * the job's row or the account's pick) and the computer ready now, by the
  * same check the hand-over makes. Never throws: a read that fails is no.
  * Readiness can change before the turn runs; the turn then falls back to our
- * models itself, server-side, as any of the job's turns.
+ * models itself, server-side, as any of the job's turns. Off until migration
+ * 735 is applied (app-message-ready.ts), asked only once the setting says
+ * Claude Code.
  */
 export async function ownAgentTakesAppMessages(
   reader: Svc,
@@ -267,6 +277,8 @@ export async function ownAgentTakesAppMessages(
     const setting = await readConversationJobSetting(reader, ids.userId, 'main_messages')
     if (setting?.engine !== 'claude_code') return false
     const svc = deps.service ? await deps.service() : reader
+    // The database must take the turn's reason (migration 735): until then the message runs on our models.
+    if (!(await appMessageTurnsReady(svc))) return false
     const ready = await ownAgentReadiness(svc, 'main_messages', ids, deps)
     return ready.kind === 'decided' && ready.decision.kind === 'hand_over'
   } catch {
@@ -290,28 +302,36 @@ export function ownAgentTurnRequest(update: string): string {
 
 /**
  * Step 1 (see the header). `plan` must be the hydrated one (a channel turn's
- * words read back), and the step returns ids and labels only, never words.
- * Idempotent on the turn: a retried step finds the session it made.
+ * words read back), or a loader for it, read only once the turn is handed
+ * over; the step returns ids and labels only, never words. Idempotent on the
+ * turn: a retried step finds the session it made.
+ *
+ * Every turn of every person passes here, so the job's stored setting is
+ * read first, alone (readConversationJobSetting): a person whose job isn't
+ * on a computer's own agent costs that one read and nothing else.
  */
 export async function startOwnAgentHomeTurn(
   svc: Svc,
   data: HomeTurnRequestedData,
-  plan: HomeTurnPlan,
+  plan: HomeTurnPlan | (() => Promise<HomeTurnPlan>),
   row: Pick<HomeTurnRow, 'id'>,
   deps: { now?: number } = {},
 ): Promise<OwnAgentTurnStart> {
   const job = ownAgentTurnJob(data)
   if (!job) return { kind: 'none' }
+  const setting = await readConversationJobSetting(svc, data.userId, job)
+  if (!setting || !isOwnAgentEngine(setting.engine)) return { kind: 'none' }
   const ready = await ownAgentReadiness(svc, job, data, deps)
   if (ready.kind !== 'decided') return ready
   const { resolved, engine, deviceId, device, liveOnDevice, saved, decision } = ready
   if (decision.kind !== 'hand_over') return decision
-  const update = homeTurnUpdateBody(row.id, data.reason, plan)
+  const hydrated = typeof plan === 'function' ? await plan() : plan
+  const update = homeTurnUpdateBody(row.id, data.reason, hydrated)
   if (!update) return { kind: 'none' }
 
   const { createChatTurnSession, isOwnAgentFull, ringBackgroundSession } = await import('@/lib/local-agent/store')
   const label = `${OWN_AGENT_LABELS[engine]} on ${decision.computer}`
-  const personWords = job === 'main_messages' ? (plan.channelMessages ?? []).map((m) => m.text) : []
+  const personWords = job === 'main_messages' ? (hydrated.channelMessages ?? []).map((m) => m.text) : []
   let made: Awaited<ReturnType<typeof createChatTurnSession>>
   try {
     made = await createChatTurnSession(svc, {

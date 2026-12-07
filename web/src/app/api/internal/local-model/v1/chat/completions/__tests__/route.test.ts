@@ -14,6 +14,8 @@ const enqueued = vi.hoisted(() => [] as unknown[])
 const logged = vi.hoisted(() => [] as unknown[])
 const rings = vi.hoisted(() => [] as unknown[])
 const awaited = vi.hoisted(() => [] as unknown[])
+const resolved = vi.hoisted(() => ({ value: null as unknown }))
+const deviceReads = vi.hoisted(() => [] as unknown[])
 
 vi.mock('@/lib/admin', () => ({ getServiceClient: () => ({}) }))
 vi.mock('@/lib/ai/auth', () => ({ logUsage: vi.fn(async (_u: string, row: unknown) => void logged.push(row)) }))
@@ -21,10 +23,12 @@ vi.mock('@/lib/local-agent/local-model-caller', () => ({ localModelCallerFrom: a
 vi.mock('@/lib/local-agent/doorbell', () => ({ ringDoorbell: async (_s: unknown, _u: string, p: unknown) => void rings.push(p) }))
 vi.mock('@/lib/local-agent/local-model-calls', async (orig) => ({
   ...(await orig<typeof import('@/lib/local-agent/local-model-calls')>()),
-  readDeviceModel: async () => device.value,
+  readDeviceModel: async (_s: unknown, _u: string, _d: string, _now: number, jobModel: unknown) => (deviceReads.push(jobModel), device.value),
   enqueueLocalCall: async (_s: unknown, input: unknown) => (enqueued.push(input), 'call-1'),
   awaitLocalCall: async (_s: unknown, _id: string, deps: unknown) => (awaited.push(deps), outcome.value),
 }))
+
+vi.mock('@/lib/ai/jobs/resolve', () => ({ resolveJob: async () => resolved.value }))
 
 import { POST } from '../route'
 
@@ -32,7 +36,7 @@ const ANA = '0a000000-0000-4000-8000-00000000000a'
 const ANA_MAC = 'aa000000-0000-4000-8000-0000000000a1'
 const RUN = 'c1000000-0000-4000-8000-0000000000c1'
 const WS = 'd1000000-0000-4000-8000-0000000000d1'
-const READY = { deviceId: ANA_MAC, name: 'Ana’s Studio', online: true, capable: true, modelLabel: 'qwen3:32b', networkServer: false }
+const READY = { deviceId: ANA_MAC, name: 'Ana’s Studio', online: true, capable: true, modelLabel: 'qwen3:32b', networkServer: false, perJob: false, contextWindow: null, modelProblem: null }
 const CALLER = { family: 'agent_run', userId: ANA, workspaceId: WS, deviceId: ANA_MAC, jobKey: 'dreamer', feature: 'work_run', subject: { kind: 'agent_run', id: RUN } }
 
 function post(body: unknown, headers: Record<string, string> = {}) {
@@ -58,6 +62,8 @@ beforeEach(() => {
   logged.length = 0
   rings.length = 0
   awaited.length = 0
+  deviceReads.length = 0
+  resolved.value = { engine: 'local', deviceId: ANA_MAC, localModel: null }
 })
 
 describe('local-model chat completions route', () => {
@@ -77,6 +83,35 @@ describe('local-model chat completions route', () => {
     const res = await post(BODY)
     expect(res.status).toBe(424)
     expect((await res.json()).error.message).toMatch(/another machine on its network/)
+    expect(enqueued).toHaveLength(0)
+  })
+
+  it('one per job: the model comes from the person’s setting now, never the caller, and rides on the queued request', async () => {
+    resolved.value = { engine: 'local', deviceId: ANA_MAC, localModel: 'qwen3:1.7b' }
+    device.value = { ...READY, modelLabel: 'qwen3:1.7b', perJob: true, contextWindow: 40_960 }
+    expect((await post({ ...BODY, model: 'something-else' })).status).toBe(200)
+    expect(deviceReads).toEqual(['qwen3:1.7b'])
+    const queued = enqueued[0] as { request: { model?: string }; modelLabel: string }
+    expect(queued.request.model).toBe('qwen3:1.7b')
+    expect(queued.modelLabel).toBe('qwen3:1.7b')
+  })
+
+  it('a job set elsewhere, or to another computer, names no model: the computer’s own pick runs, as before', async () => {
+    resolved.value = { engine: 'local', deviceId: 'another-mac', localModel: 'qwen3:1.7b' }
+    expect((await post(BODY)).status).toBe(200)
+    expect(deviceReads).toEqual([null])
+    expect((enqueued[0] as { request: Record<string, unknown> }).request).not.toHaveProperty('model')
+    resolved.value = null
+    expect((await post(BODY)).status).toBe(200)
+    expect(deviceReads).toEqual([null, null])
+  })
+
+  it('424 with the plain sentence when the job’s own model is gone', async () => {
+    resolved.value = { engine: 'local', deviceId: ANA_MAC, localModel: 'qwen3:1.7b' }
+    device.value = { ...READY, capable: false, modelLabel: null, perJob: true, modelProblem: 'qwen3:1.7b isn’t on Ana’s Studio any more. Pick another model for this job.' }
+    const res = await post(BODY)
+    expect(res.status).toBe(424)
+    expect((await res.json()).error.message).toBe('qwen3:1.7b isn’t on Ana’s Studio any more. Pick another model for this job.')
     expect(enqueued).toHaveLength(0)
   })
 

@@ -21,6 +21,9 @@
  *     runs (a skipped row carrying the message). One running on our models
  *     isn't stopped here: its reply still arrives.
  *
+ * Off until migration 735 is applied (app-message-ready.ts): the mint says
+ * no, the hand-over is refused (`not_ready`) and Stop does nothing.
+ *
  * Only the person's own home thread, on their own token (not a teammate's,
  * a guest's, a focused or a server's), with the job on Claude Code, and text
  * only (an attachment's turn stays in the browser).
@@ -31,6 +34,7 @@ import type { EveMessagePart } from './eve-message-writer'
 import { APP_MESSAGE_HANDED_KEY, APP_MESSAGE_TURN_REQUESTED_EVENT, type HomeTurnRequestedData } from './home-turn'
 import { homeTurnDedupeKey } from './home-turn-server'
 import { persistEveTurn } from './persist-eve-turn'
+import { appMessageTurnsReady } from './app-message-ready'
 import { readConversationJobSetting } from '@/lib/ai/jobs/conversation-setting'
 import { chatTurnSessionKey } from '@/lib/local-agent/chat-turn-key'
 
@@ -47,6 +51,8 @@ export type HandOverRefusal =
   | 'empty'
   /** The id names a message of another kind already in the thread. */
   | 'conflict'
+  /** The database doesn't take the turn yet (migration 735 not applied): the chat sends it on our models. */
+  | 'not_ready'
 
 export type HandOverResult = { ok: true; written: boolean } | { ok: false; refusal: HandOverRefusal }
 
@@ -146,7 +152,7 @@ export async function handOverAppMessage(
   svc: Svc,
   claims: ChatRunTokenClaims,
   input: { messageId: string; parts: unknown },
-  deps: { send?: SendEvent; persist?: typeof persistEveTurn; jobSetting?: typeof readConversationJobSetting } = {},
+  deps: { send?: SendEvent; persist?: typeof persistEveTurn; jobSetting?: typeof readConversationJobSetting; ready?: (svc: Svc) => Promise<boolean> } = {},
 ): Promise<HandOverResult> {
   if (!handOverClaimsOk(claims) || !isAppMessageId(input.messageId)) return { ok: false, refusal: 'not_main_agent' }
   const parts = handOverParts(input.parts)
@@ -154,6 +160,8 @@ export async function handOverAppMessage(
   if (!(await isOwnHomeThread(svc, claims))) return { ok: false, refusal: 'not_main_agent' }
   const setting = await (deps.jobSetting ?? readConversationJobSetting)(svc, claims.userId, 'main_messages')
   if (setting?.engine !== 'claude_code') return { ok: false, refusal: 'not_claude_code' }
+  // Nothing is written before the database takes the turn (735): its row would be refused.
+  if (!(await (deps.ready ?? appMessageTurnsReady)(svc))) return { ok: false, refusal: 'not_ready' }
 
   // The browser's own write of the person's message (transport persistUserMessageNow), plus the mark.
   const written = await (deps.persist ?? persistEveTurn)(svc, claims, {
@@ -228,8 +236,10 @@ export async function stopAppMessageTurn(
   svc: Svc,
   claims: ChatRunTokenClaims,
   messageId: string,
-  deps: { requestStop?: (svc: Svc, userId: string, sessionId: string) => Promise<unknown> } = {},
+  deps: { requestStop?: (svc: Svc, userId: string, sessionId: string) => Promise<unknown>; ready?: (svc: Svc) => Promise<boolean> } = {},
 ): Promise<{ stopped: 'session' | 'queued' | 'none' }> {
+  // Before 735 no hand-over turn exists, and its stop row would be refused: nothing to stop.
+  if (!(await (deps.ready ?? appMessageTurnsReady)(svc))) return { stopped: 'none' }
   const row = await carryingRow(svc, claims, messageId)
   if (!row) {
     // Ended before it runs: a skipped row carries it, so the turn's plan finds nothing new.
@@ -246,7 +256,9 @@ export async function stopAppMessageTurn(
       eve_session_id: null,
       error: 'stopped',
     })
-    if (error) throw new Error(`hand-over: stop failed: ${error.message}`)
+    // A second Stop (a double click, a retried request) that raced this one
+    // past the read meets the first one's row on its dedupe key: already stopped.
+    if (error && (error as { code?: string }).code !== '23505') throw new Error(`hand-over: stop failed: ${error.message}`)
     return { stopped: 'queued' }
   }
   if (row.status !== 'claimed' && row.status !== 'sent') return { stopped: 'none' }

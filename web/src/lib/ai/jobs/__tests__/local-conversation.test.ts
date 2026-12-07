@@ -9,7 +9,7 @@ import type { JobRule } from '../catalog'
 import { decideConversationLocal, localConversationJob } from '../local-route'
 
 const MAC = 'aa000000-0000-4000-8000-0000000000a1'
-const ready = { deviceId: MAC, name: 'Ana’s Studio', online: true, capable: true, modelLabel: 'qwen3:32b', networkServer: false }
+const ready = { deviceId: MAC, name: 'Ana’s Studio', online: true, capable: true, modelLabel: 'qwen3:32b', networkServer: false, perJob: false, contextWindow: null, modelProblem: null }
 const off = { ...ready, online: false }
 const SKIP: JobRule = { ifUnavailable: 'skip', waitMinutes: null, waitThen: null }
 const FALLBACK: JobRule = { ifUnavailable: 'fallback', waitMinutes: null, waitThen: null }
@@ -33,6 +33,17 @@ describe('localConversationJob', () => {
     expect(localConversationJob({ server: 'channel_turn', surface: 'call' })).toBeNull()
     expect(localConversationJob({ server: 'home_turn', homeTurnReason: 'call' })).toBeNull()
     expect(localConversationJob({ server: 'idle_compaction' })).toBeNull()
+  })
+
+  it('never a home turn that carries another person’s words, nor another person’s agent’s message', () => {
+    for (const reason of ['guest_ask', 'agent_ask', 'agent_answer']) {
+      expect(localConversationJob({ server: 'home_turn', homeTurnReason: reason }), reason).toBeNull()
+    }
+    expect(localConversationJob({ server: 'channel_turn', surface: 'dial8' })).toBeNull()
+    // The person's own scheduled turns still may.
+    for (const reason of ['digest', 'check_in', 'helper_report', 'event', 'dreamer']) {
+      expect(localConversationJob({ server: 'home_turn', homeTurnReason: reason }), reason).toBe('main_scheduled')
+    }
   })
 })
 

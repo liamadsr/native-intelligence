@@ -5,7 +5,9 @@
  * from the person's current setting and the computer's state (the agent's
  * word can only add holds); EVERY risky call is held as the person's card,
  * enforced whatever the reviewer's mode; a home turn holds even what it would
- * otherwise run on its own; a failed read holds. Made-up ids.
+ * otherwise run on its own; a failed read goes by the agent's word (held
+ * when it says local), and a "not set to a computer" is read once per turn.
+ * Made-up ids.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -13,11 +15,13 @@ const state = vi.hoisted(() => ({
   rows: [] as Array<Record<string, unknown>>,
   device: null as null | Record<string, unknown>,
   throwRead: false,
+  reads: 0,
   gated: [] as Array<Record<string, unknown>>,
 }))
 vi.mock('@/lib/ai/jobs/store', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/ai/jobs/store')>()),
   readJobSettings: async () => {
+    state.reads++
     if (state.throwRead) throw new Error('down')
     return state.rows
   },
@@ -41,7 +45,10 @@ import type { ChatRunTokenClaims } from '@/lib/chat/chat-run-token'
 import type { ToolDispatchContext } from '@/lib/chat/chat-tool-dispatch'
 import type { GateRequest } from '@/lib/safety/action-review'
 import {
+  __resetLocalTurnCache,
   chatTurnOnLocalModel,
+  localTurnNativeRefusal,
+  NO_LOCAL_SETTING_TTL_MS,
   LOCAL_HOME_TURN_HOLD,
   LOCAL_TURN_HOLD,
   localHomeTurnGate,
@@ -59,7 +66,9 @@ beforeEach(() => {
   state.rows = [{ jobKey: 'main_messages', engine: 'local', deviceId: MAC }]
   state.device = { ...READY }
   state.throwRead = false
+  state.reads = 0
   state.gated = []
+  __resetLocalTurnCache()
 })
 
 describe('chatTurnOnLocalModel', () => {
@@ -80,9 +89,63 @@ describe('chatTurnOnLocalModel', () => {
     expect(await chatTurnOnLocalModel(svc, claims(), { agentSaysLocal: true })).toBe(true)
   })
 
-  it('a failed read holds', async () => {
+  it('a failed read goes by the agent’s word: not held when it says not local (every chat would hold otherwise), held when it says local', async () => {
     state.throwRead = true
-    expect(await chatTurnOnLocalModel(svc, claims(), { agentSaysLocal: false })).toBe(true)
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    expect(await chatTurnOnLocalModel(svc, claims(), { agentSaysLocal: false })).toBe(false)
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('local-turn setting read failed'), 'down')
+    expect(await chatTurnOnLocalModel(svc, claims(), { agentSaysLocal: true })).toBe(true)
+    warn.mockRestore()
+  })
+
+  it('a failed read is never remembered: the next call of the turn reads again', async () => {
+    const turn = { sessionId: 'sess-1', turnId: 'turn-1' }
+    state.throwRead = true
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    await chatTurnOnLocalModel(svc, claims(), { agentSaysLocal: false, turn })
+    state.throwRead = false
+    expect(await chatTurnOnLocalModel(svc, claims(), { agentSaysLocal: false, turn })).toBe(true)
+    expect(state.reads).toBe(2)
+    vi.mocked(console.warn).mockRestore()
+  })
+
+  it('a person with no setting: one read per turn, however many risky calls it makes', async () => {
+    state.rows = []
+    const turn = { sessionId: 'sess-1', turnId: 'turn-1' }
+    for (let i = 0; i < 5; i++) expect(await chatTurnOnLocalModel(svc, claims(), { agentSaysLocal: false, turn })).toBe(false)
+    expect(state.reads).toBe(1)
+    // A new turn reads again; so does a call that names no turn.
+    await chatTurnOnLocalModel(svc, claims(), { agentSaysLocal: false, turn: { sessionId: 'sess-1', turnId: 'turn-2' } })
+    await chatTurnOnLocalModel(svc, claims(), { agentSaysLocal: false })
+    expect(state.reads).toBe(3)
+    // Past the time a turn lasts, it reads again.
+    await chatTurnOnLocalModel(svc, claims(), { agentSaysLocal: false, turn, now: Date.now() + NO_LOCAL_SETTING_TTL_MS + 1000 })
+    expect(state.reads).toBe(4)
+  })
+
+  it('a turn set to a computer is never cached: the computer is checked at every call', async () => {
+    const turn = { sessionId: 'sess-1', turnId: 'turn-1' }
+    expect(await chatTurnOnLocalModel(svc, claims(), { agentSaysLocal: false, turn })).toBe(true)
+    state.device = { ...READY, online: false }
+    expect(await chatTurnOnLocalModel(svc, claims(), { agentSaysLocal: false, turn })).toBe(false)
+    state.device = { ...READY }
+    expect(await chatTurnOnLocalModel(svc, claims(), { agentSaysLocal: false, turn })).toBe(true)
+    expect(state.reads).toBe(3)
+  })
+
+  it('the agent’s word still holds a turn whose "no" was remembered', async () => {
+    state.rows = []
+    const turn = { sessionId: 'sess-1', turnId: 'turn-1' }
+    await chatTurnOnLocalModel(svc, claims(), { agentSaysLocal: false, turn })
+    expect(await chatTurnOnLocalModel(svc, claims(), { agentSaysLocal: true, turn })).toBe(true)
+  })
+
+  it('never a home turn that carries another person’s words (a guest’s ask, another agent asking or answering)', async () => {
+    for (const reason of ['guest_ask', 'agent_answer']) {
+      expect(await chatTurnOnLocalModel(svc, claims({ server: 'home_turn', homeTurnReason: reason } as never), { agentSaysLocal: true }), reason).toBe(false)
+    }
+    state.rows = [{ jobKey: 'main_scheduled', engine: 'local', deviceId: MAC }]
+    expect(await chatTurnOnLocalModel(svc, claims({ server: 'home_turn', homeTurnReason: 'digest' } as never), { agentSaysLocal: false })).toBe(true)
   })
 
   it('never a turn that is not the person’s own (a teammate’s chat, a guest, a device ask)', async () => {
@@ -140,6 +203,18 @@ describe('localHomeTurnGate', () => {
     const r = request({ toolName: 'send_email', input: { to: 'kim@example.com' }, sideEffect: 'external-write' } as never)
     await localHomeTurnGate(r, run)
     expect(state.gated[0]).toBe(r)
+  })
+})
+
+describe('localTurnNativeRefusal', () => {
+  it('names the tool, says nothing ran, and carries the withheld code', () => {
+    expect(localTurnNativeRefusal('answer_guest')).toMatchObject({ code: 'WITHHELD_ON_LOCAL_MODEL', error: expect.stringMatching(/answer_guest.*Nothing ran/) })
+  })
+})
+
+describe('mayNeedLocalHold: the chat-native tools a local turn refuses are always asked about', () => {
+  it('start_helper, answer_guest, message_local_agent and stop_local_agent', () => {
+    for (const name of ['start_helper', 'answer_guest', 'message_local_agent', 'stop_local_agent']) expect(mayNeedLocalHold(name, {}), name).toBe(true)
   })
 })
 

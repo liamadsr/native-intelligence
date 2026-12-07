@@ -340,6 +340,42 @@ pub fn confirm_text(target: ConfirmFor<'_>, model: Option<&str>) -> (String, Str
     (title, body)
 }
 
+/// Who the jobs confirm names ([`jobs_confirm_text`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum JobsServer {
+    /// Ollama or LM Studio on its own port, its maker checked; `opens`: its
+    /// app may be opened for a job when it isn't running (Ollama only).
+    Found { opens: bool },
+    /// An address the person added (loopback, checked now): nothing vouches for what answers there.
+    Added,
+}
+
+/// The one confirm per model server for jobs: what a yes lets through, and where to.
+pub fn jobs_confirm_text(name: &str, url: &str, server: JobsServer) -> (String, String) {
+    let name = short(name, 60);
+    let mut body = format!(
+        "{name} at {}. The background jobs and conversations you set to one of its models will send their text to it: \
+         the job's instructions, your messages and what the job reads, which can include your mail, contacts and notes.",
+        short(url, 80)
+    );
+    match server {
+        JobsServer::Found { opens } => {
+            body.push_str(" It stays on this computer.");
+            if opens {
+                body.push_str(&format!(" If {name} isn't running, Native Intelligence may open it for a job."));
+            }
+        }
+        JobsServer::Added => {
+            body.push(' ');
+            body.push_str(MAKER_UNCHECKED);
+            body.push(' ');
+            body.push_str(JOBS_HERE_ONLY);
+        }
+    }
+    body.push_str(&format!(" Each job's model is picked in Settings › Models. {ONLY_YOU}"));
+    (format!("Let Native Intelligence use the models in {name} on this computer?"), body)
+}
+
 fn short(s: &str, max: usize) -> String {
     let mut out: String = s.chars().filter(|c| !c.is_control()).take(max).collect();
     if s.chars().count() > max {
@@ -444,6 +480,26 @@ mod tests {
         assert_eq!(title, "Add the model server at http://127.0.0.1:8080?");
         assert!(body.contains("maker could not be checked") && body.contains("nothing is sent to it until one is picked"));
         assert!(!body.contains(SENDS));
+    }
+
+    #[test]
+    fn the_jobs_confirm_names_the_server_and_says_what_is_sent() {
+        let (title, body) = jobs_confirm_text("Ollama", "http://127.0.0.1:11434", JobsServer::Found { opens: true });
+        assert_eq!(title, "Let Native Intelligence use the models in Ollama on this computer?");
+        assert!(body.starts_with("Ollama at http://127.0.0.1:11434. The background jobs and conversations you set"));
+        assert!(body.contains("mail, contacts and notes") && body.ends_with("only you can say yes here."));
+        assert!(body.contains("It stays on this computer. If Ollama isn't running, Native Intelligence may open it for a job."), "{body}");
+        // A server never opened (LM Studio): no such sentence.
+        let (_, body) = jobs_confirm_text("LM Studio", "http://127.0.0.1:1234", JobsServer::Found { opens: false });
+        assert!(body.contains("It stays on this computer.") && !body.contains("may open it"), "{body}");
+    }
+
+    #[test]
+    fn the_jobs_confirm_for_an_added_server_says_its_maker_is_unchecked_and_promises_no_more() {
+        let (_, body) = jobs_confirm_text("Ollama (added by you)", "http://127.0.0.1:9", JobsServer::Added);
+        assert!(body.contains(MAKER_UNCHECKED) && body.contains(JOBS_HERE_ONLY), "{body}");
+        assert!(!body.contains("It stays on this computer") && !body.contains("may open it"), "{body}");
+        assert!(body.ends_with("only you can say yes here."));
     }
 
     #[test]

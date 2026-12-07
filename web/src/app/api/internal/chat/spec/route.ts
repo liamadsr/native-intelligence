@@ -40,10 +40,10 @@ import { decodeChatTurnContext } from '@/lib/chat/chat-spec-turn'
 import { chatRunBindingRefusal } from '@/lib/chat/surface-run-guard'
 import { helperSpecFields } from '@/lib/chat/helpers-gate'
 
-/** The helper fields of a turn on the person's computer's model: none, and why. */
+/** The helper fields of a turn whose job is set to the person's computer's model (on it, or fallen back from it): none, and why. */
 const LOCAL_TURN_HELPERS = {
   helpersAllowed: false,
-  helpersRefusal: 'Quick helpers don’t start while you run on the model on the person’s computer: it answers one call at a time. Do the work yourself in this turn.',
+  helpersRefusal: 'Quick helpers don’t start while this conversation is set to the model on the person’s computer. Do the work yourself in this turn.',
   helperToolNames: [] as string[],
 }
 
@@ -136,8 +136,13 @@ export async function GET(request: Request) {
   // call (src/lib/chat/helpers-gate.ts). The chat-agent's `helpers` tool reads
   // the flag in its first step; the helper's tool resolver reads the names.
   // A turn on the model on the person's computer starts no quick helpers: the
-  // computer answers one call at a time, and a helper on our models would
-  // take the work off it.
-  const helpers = spec.jobEngine === 'local' ? LOCAL_TURN_HELPERS : helperSpecFields(claims, spec.ceilingTools)
+  // computer answers one call at a time, a helper on our models would take
+  // the work off it, and a helper has the web (a model we do not run could
+  // carry what it read out through it). Nor does a turn whose job is set to
+  // the computer but runs on ours (`fellBack` from 'local'): the `helpers`
+  // tool reads this spec again in its own step, so a computer that went away
+  // between the local step that asked for helpers and that read would
+  // otherwise start them from the computer's call.
+  const helpers = spec.jobEngine === 'local' || spec.fellBack?.from === 'local' ? LOCAL_TURN_HELPERS : helperSpecFields(claims, spec.ceilingTools)
   return NextResponse.json({ ...spec, ...helpers })
 }

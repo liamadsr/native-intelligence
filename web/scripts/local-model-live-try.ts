@@ -22,7 +22,10 @@
  *
  * Real (a later step; the model on this computer answers, no data leaves it):
  *   cd web && npx tsx scripts/local-model-live-try.ts --real ollama:qwen3:32b
- * (or lmstudio:<model>, or added:http://192.168.1.20:11434:<model>). The
+ * (or lmstudio:<model>, or added:http://192.168.1.20:11434:<model>, or
+ * job:ollama:<model> for a job's own model: nothing chosen on the computer,
+ * that server allowed for jobs, the model named in the request as the route
+ * names it, its window read and checked before the call). The
  * desktop's whole check runs: on macOS the fixed-port server must be its
  * maker's signed app, an added server a private address that lists the model.
  */
@@ -37,9 +40,11 @@ const DESKTOP = resolve(__dirname, '../../desktop/src-tauri')
 const args = process.argv.slice(2)
 const realAt = args.indexOf('--real')
 const real = realAt >= 0 ? args[realAt + 1] : null
-if (realAt >= 0 && !real) throw new Error('--real takes ollama:<model>, lmstudio:<model> or added:<url>:<model>')
+if (realAt >= 0 && !real) throw new Error('--real takes ollama:<model>, lmstudio:<model>, added:<url>:<model> or job:<server>:<model>')
+// A job's own model: `job:<server>:<model>`.
+const job = real?.startsWith('job:') ? { server: real.split(':')[1], model: real.split(':').slice(2).join(':') } : null
 // The model the computer runs: after `ollama:` / `lmstudio:`, or after an added server's address.
-const MODEL = !real ? 'qwen3:32b' : real.startsWith('added:') ? real.slice(real.lastIndexOf(':') + 1) : real.slice(real.indexOf(':') + 1)
+const MODEL = !real ? 'qwen3:32b' : job ? job.model : real.startsWith('added:') ? real.slice(real.lastIndexOf(':') + 1) : real.slice(real.indexOf(':') + 1)
 
 // 1. What the job's agent posts (made-up content).
 const posted = {
@@ -96,7 +101,10 @@ async function main() {
   writeFileSync(requestFile, JSON.stringify(cleaned.ok ? cleaned.request : null))
 
   const env: Record<string, string> = { ...(process.env as Record<string, string>), NI_LIVE_TRY_REQUEST: requestFile, NI_LIVE_TRY_REPLY: replyFile }
-  if (real) {
+  if (job) {
+    env.NI_LIVE_TRY_CHOICE = `job:${job.model}`
+    env.NI_LIVE_TRY_ALLOW = job.server
+  } else if (real) {
     env.NI_LIVE_TRY_CHOICE = real
   } else {
     await new Promise<void>((ok) => fake.listen(0, '127.0.0.1', ok))
@@ -120,6 +128,8 @@ async function main() {
     child.on('close', (status) => done({ status, output }))
   })
   if (run.status !== 0) throw new Error(`the desktop side failed:\n${run.output}`)
+  // The desktop's own line for a job's own model: what it answered and the window it read.
+  for (const line of run.output.split('\n')) if (line.startsWith('[live-try]')) console.log(line)
   const out = JSON.parse(readFileSync(replyFile, 'utf8')) as { reply?: unknown; reason?: string }
   if (out.reason) throw new Error(`the desktop refused or failed the call: ${out.reason}`)
 

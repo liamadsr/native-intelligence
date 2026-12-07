@@ -50,6 +50,22 @@ export const MAX_LOCAL_REQUEST_BYTES = 4 * 1024 * 1024
  * lib/local-model.ts and the utility spec say the same (drift-tested).
  */
 export const LOCAL_MODEL_WINDOW_TOKENS = 32_000
+/**
+ * The most of a reported window a conversation turn's view is bounded to: a
+ * larger window costs the computer more time per call than a turn is worth.
+ */
+export const LOCAL_MODEL_WINDOW_CAP_TOKENS = 131_072
+
+/**
+ * The window a turn's view is bounded to: the computer's reading of the
+ * model's window when it has one (an app with `localModelPerJob` reads it
+ * before each call, and refuses a model under 32,768), kept between the
+ * assumed window and the cap; else the assumed window. Pure.
+ */
+export function localWindowTokens(reported: number | null | undefined): number {
+  if (typeof reported !== 'number' || !Number.isFinite(reported)) return LOCAL_MODEL_WINDOW_TOKENS
+  return Math.min(LOCAL_MODEL_WINDOW_CAP_TOKENS, Math.max(LOCAL_MODEL_WINDOW_TOKENS, Math.floor(reported)))
+}
 /** The largest answer taken back from the computer: 1 MiB. */
 export const MAX_LOCAL_REPLY_BYTES = 1024 * 1024
 

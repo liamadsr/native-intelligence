@@ -24,6 +24,9 @@ import {
 } from '@/lib/ai/jobs/store'
 import { buildJobView, mergeJobSettingBody, parseJobSettingBody, settingAfterReset, type StoredJobSetting } from '@/lib/ai/jobs/view'
 import { readLocalComputers } from '@/lib/local-agent/local-model-calls'
+import { jobModelProblem } from '@/lib/local-agent/local-models-view'
+import { cleanLocalModels, jobModelsOf } from '@/lib/local-agent/local-models'
+import type { OwnAgentDevice } from '@/lib/ai/jobs/own-agent'
 
 /**
  * /api/account/ai-jobs/[key] — one job's setting for the signed-in person.
@@ -39,7 +42,8 @@ import { readLocalComputers } from '@/lib/local-agent/local-model-calls'
  *    jobs it is wired for),
  *    MODEL_NOT_ALLOWED, EFFORT_NOT_ALLOWED, DEVICE_NOT_READY (a local model on a
  *    computer that isn't the person's, or has no model picked or an app too
- *    old to answer), PLAN_REQUIRED (a premium model on
+ *    old to answer, or a job's own model the computer doesn't offer from a
+ *    server it allowed), PLAN_REQUIRED (a premium model on
  *    an unpaid plan, 403), BAD_REQUEST, SETTINGS_UNAVAILABLE (503: migration
  *    729 not applied; the main agent's pick still saves, to the account).
  *    The person's own coding agent (phase 5, engine claude_code): only one of
@@ -63,6 +67,26 @@ import { readLocalComputers } from '@/lib/local-agent/local-model-calls'
  */
 
 type Params = { params: Promise<{ key: string }> }
+
+/**
+ * Why a job's own model can't be saved on a computer that isn't ready for it
+ * (readLocalComputers left it out). An app that takes a model per job but
+ * whose yes for the model's server hasn't arrived (the confirm is up there,
+ * or the heartbeat with the answer is on its way): waiting for that yes,
+ * not an update. Pure.
+ */
+function notReadyForJobModel(device: OwnAgentDevice | null, model: string): string {
+  const caps = device?.capabilities ?? []
+  if (!device || !caps.includes('localModelPerJob') || !caps.includes('localModelCalls')) {
+    return 'That computer can’t run a model chosen per job: update the Native Intelligence app on it.'
+  }
+  const name = device.name || 'That computer'
+  const models = jobModelsOf(cleanLocalModels(device.localModels ?? null))
+  const found = models.find((m) => m.model === model)
+  const waiting = `${name} hasn’t confirmed yet: answer the question on ${name} to let jobs use ${found?.serverName ?? 'its model server'}, and the job is saved once it does.`
+  if (found && !found.allowed) return waiting
+  return jobModelProblem(models, model, name) ?? waiting
+}
 
 /** The context a returned row is built with: the plan, whether a ChatGPT plan is connected (false on any error), the computers a job can think on, every place. */
 async function viewPlan(service: ReturnType<typeof getServiceClient>, userId: string, plan: Awaited<ReturnType<typeof readUsagePlan>>) {
@@ -145,7 +169,18 @@ export async function PUT(request: Request, { params }: Params) {
   // person's own devices only: another person's computer is never found).
   if (parsed.setting.engine === 'local') {
     const computers = await readLocalComputers(service, user.id)
-    if (!computers.some((c) => c.deviceId === parsed.setting.deviceId)) {
+    const computer = computers.find((c) => c.deviceId === parsed.setting.deviceId)
+    const own = parsed.setting.model
+    if (own) {
+      // The job's own model: one the computer offers jobs, on a server it has the person's yes for (the yes may still be on its way: DEVICE_NOT_READY is tried again).
+      let problem: string | null
+      if (computer?.perJob) problem = jobModelProblem(computer.models, own, computer.name)
+      else {
+        const [device] = parsed.setting.deviceId ? await readOwnAgentDevices(service, user.id, { deviceId: parsed.setting.deviceId }) : []
+        problem = notReadyForJobModel(device ?? null, own)
+      }
+      if (problem) return apiError(problem, { status: 400, code: 'DEVICE_NOT_READY' })
+    } else if (!computer?.modelLabel) {
       return apiError('That computer can’t run this job: pick a local model on it on the Engines tab first.', { status: 400, code: 'DEVICE_NOT_READY' })
     }
   }

@@ -97,7 +97,7 @@ beforeEach(() => {
 })
 
 describe('decideLocal', () => {
-  const ready = { deviceId: ANA_MAC, name: 'Ana’s Studio', online: true, capable: true, modelLabel: 'qwen3:32b', networkServer: false }
+  const ready = { deviceId: ANA_MAC, name: 'Ana’s Studio', online: true, capable: true, modelLabel: 'qwen3:32b', networkServer: false, perJob: false, contextWindow: null, modelProblem: null }
   it('there: runs on it, and losing it mid-job falls back only when the rule does', () => {
     expect(decideLocal({ jobKey: 'dreamer', deviceId: ANA_MAC, device: ready, saved: WAIT_1H, canWait: true })).toMatchObject({ kind: 'local', modelLabel: 'qwen3:32b', fallbackOnLoss: true })
     expect(decideLocal({ jobKey: 'dreamer', deviceId: ANA_MAC, device: ready, saved: SKIP, canWait: true })).toMatchObject({ kind: 'local', fallbackOnLoss: false })

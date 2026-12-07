@@ -11,16 +11,26 @@
  *     saves the job there once the setup is confirmed;
  *   - not possible (Windows, an app too old, nothing installed, offline):
  *     shown, not pickable, with its sentence.
+ * A computer whose app runs a model per job lists each model found there as
+ * its own option, "<model> on <computer>", its server's name on the line
+ * under it, grouped under the computer: one whose server has the person's
+ * yes saves at once; one whose server doesn't starts that yes (the
+ * computer's confirm) and saves on it; one that can't run a job says why.
  * No computer at all: one line each for a local model and Claude Code,
  * saying the desktop app on a Mac is needed. An engine the job can't take at
  * all is one line with its reason.
  */
 import type { AiJobView, JobEngineOption, JobPlacesView, LocalModelFound } from '@/lib/ai/jobs/api-types'
+import type { LocalJobModel } from '@/lib/local-agent/local-models-view'
 import type { SettingsSelectOption } from '@/components/settings/settings-select'
 
 /** The picker's value for each kind of option. */
 export const PLACE = {
   local: 'local:',
+  /** `lm:<deviceId>/<model>`: one model on a computer, its server allowed. */
+  localModel: 'lm:',
+  /** `setup-lm:<deviceId>/<model>`: one model whose server needs the computer's yes first. */
+  setupLocalModel: 'setup-lm:',
   own: 'own:',
   setupLocal: 'setup-local:',
   setupOwn: 'setup-own:',
@@ -34,11 +44,33 @@ export type PlaceChoice =
   | { kind: 'chatgpt_plan' }
   | { kind: 'connect_chatgpt' }
   | { kind: 'local'; deviceId: string }
+  | { kind: 'local_model'; deviceId: string; model: string }
+  | { kind: 'setup_local_model'; deviceId: string; name: string; model: string; server: string; serverName: string }
   | { kind: 'own'; deviceId: string }
   | { kind: 'setup_local'; deviceId: string; name: string; found: LocalModelFound[] }
   | { kind: 'setup_own'; deviceId: string; name: string }
 
 const SETUP_BADGE = 'Set up'
+
+/** The picker's value for one model on one computer (a device id has no '/'). */
+export const localModelValue = (deviceId: string, model: string, setup = false) => `${setup ? PLACE.setupLocalModel : PLACE.localModel}${deviceId}/${model}`
+
+function splitModelValue(rest: string): { deviceId: string; model: string } | null {
+  const at = rest.indexOf('/')
+  return at > 0 && at < rest.length - 1 ? { deviceId: rest.slice(0, at), model: rest.slice(at + 1) } : null
+}
+
+/** The line under a model's option: its server, and what a job there should know. */
+function modelLine(m: LocalJobModel, name: string): string {
+  const parts = [m.serverName]
+  if (!m.running) parts.push(`${name} starts it for a job`)
+  if (m.contextWindow) parts.push(`${Math.round(m.contextWindow / 1024)}K window`)
+  if (!m.allowed) parts.push(`${name} asks you to allow ${m.serverName} first`)
+  return parts.join(' · ')
+}
+
+/** Past this many options the picker is cut, with a search box and "Show all". */
+export const PICKER_SEARCH_AFTER = 12
 
 const engineOf = (job: AiJobView, id: string): JobEngineOption | undefined => job.engines.find((e) => e.id === id)
 const blockedLine = (key: string, label: string, reason: string | null): SettingsSelectOption<string> => ({
@@ -82,8 +114,27 @@ export function placeOptions(job: AiJobView, places: JobPlacesView | null | unde
 
   for (const { deviceId, name } of ids) {
     const place = computers.find((c) => c.deviceId === deviceId)
-    if (takesLocal) {
-      const ready = local!.selectable ? job.localComputers.find((c) => c.deviceId === deviceId) : undefined
+    if (takesLocal && place?.localModel.state === 'models') {
+      // One per job: each model found there is its own option, under the computer.
+      const { models, chosen } = place.localModel
+      const group = name
+      if (!local!.selectable && local!.reason) {
+        options.push({ ...blockedLine(`local:${deviceId}`, `A local model on ${name}`, local!.reason), group })
+      } else {
+        // A job saved before to the model picked on the computer itself keeps that option.
+        if (chosen && job.setting?.engine === 'local' && job.setting.deviceId === deviceId && !job.setting.model) {
+          options.push({ value: `${PLACE.local}${deviceId}`, label: `${chosen} on ${name}`, description: `The model picked on ${name} for its own agent.`, group })
+        }
+        for (const m of models) {
+          const label = `${m.model} on ${name}`
+          if (m.problem) options.push({ ...blockedLine(`lm:${deviceId}/${m.model}`, label, m.problem), group })
+          else if (m.allowed) options.push({ value: localModelValue(deviceId, m.model), label, description: modelLine(m, name), group })
+          else if (place.online) options.push({ value: localModelValue(deviceId, m.model, true), label, description: modelLine(m, name), badge: SETUP_BADGE, group })
+          else options.push({ ...blockedLine(`lm:${deviceId}/${m.model}`, label, `${name} is offline. Open the Native Intelligence app on it to allow ${m.serverName}.`), group })
+        }
+      }
+    } else if (takesLocal) {
+      const ready = local!.selectable ? job.localComputers.find((c) => c.deviceId === deviceId && c.modelLabel) : undefined
       const label = `A local model on ${name}`
       if (ready) {
         options.push({ value: `${PLACE.local}${deviceId}`, label, description: `${ready.modelLabel}, on ${name}. Nothing is billed here.` })
@@ -135,6 +186,18 @@ export function placeChoice(value: string, places: JobPlacesView | null | undefi
   if (value === 'chatgpt_plan') return { kind: 'chatgpt_plan' }
   if (value === PLACE.connectChatgpt) return { kind: 'connect_chatgpt' }
   if (value.startsWith(PLACE.local)) return { kind: 'local', deviceId: value.slice(PLACE.local.length) }
+  if (value.startsWith(PLACE.localModel)) {
+    const v = splitModelValue(value.slice(PLACE.localModel.length))
+    return v ? { kind: 'local_model', ...v } : null
+  }
+  if (value.startsWith(PLACE.setupLocalModel)) {
+    const v = splitModelValue(value.slice(PLACE.setupLocalModel.length))
+    const c = v ? places?.computers.find((p) => p.deviceId === v.deviceId) : undefined
+    if (!v || !c || c.localModel.state !== 'models') return null
+    const m = c.localModel.models.find((x) => x.model === v.model)
+    if (!m || m.allowed) return m ? { kind: 'local_model', ...v } : null
+    return { kind: 'setup_local_model', deviceId: c.deviceId, name: c.name, model: m.model, server: m.server, serverName: m.serverName }
+  }
   if (value.startsWith(PLACE.own)) return { kind: 'own', deviceId: value.slice(PLACE.own.length) }
   const computer = (id: string) => places?.computers.find((c) => c.deviceId === id)
   if (value.startsWith(PLACE.setupLocal)) {

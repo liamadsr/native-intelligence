@@ -1471,6 +1471,12 @@ describe('relay: model calls for server jobs', () => {
     expect(heartbeatBody(DEVICE, { grants: [], jobs: [], localModelCalls: true }, new Set(), false, null).capabilities).toEqual([])
   })
 
+  it('a desktop that runs a model per job says so, only beside answering model calls', () => {
+    const all = { grants: [], jobs: [], localModels: true, localModelCalls: true, localModelPerJob: true }
+    expect(heartbeatBody(DEVICE, all, new Set(), false, null).capabilities).toEqual(['localModels', 'localModelCalls', 'localModelPerJob'])
+    expect(heartbeatBody(DEVICE, { ...all, localModelCalls: false }, new Set(), false, null).capabilities).toEqual(['localModels'])
+  })
+
   function withCalls(opts: { calls: string[]; answers?: boolean; reply?: (req: unknown) => Promise<unknown> }) {
     return boot({
       setup: (x) => {

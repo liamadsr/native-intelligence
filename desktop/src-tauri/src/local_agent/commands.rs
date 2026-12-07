@@ -272,9 +272,11 @@ pub async fn local_agent_events(
 /// one chosen (models-and-jobs phase 2). Read-only, and names only: the
 /// relay sends it with the heartbeat, so Settings › Models can show it. Any
 /// window of the app's two origins may read it, as `local_agent_status`.
+/// The heartbeat's ask reuses the last look at the servers for a few minutes;
+/// `fresh: true` looks again now.
 #[tauri::command]
-pub async fn local_models_list(svc: State<'_, LocalAgentService>) -> Result<super::workers::LocalModelsList, String> {
-    svc.local_models_list().await
+pub async fn local_models_list(svc: State<'_, LocalAgentService>, fresh: Option<bool>) -> Result<super::workers::LocalModelsList, String> {
+    svc.local_models_list(fresh.unwrap_or(false)).await
 }
 
 /// A server job's model call (models-and-jobs phase 4), handed over by the

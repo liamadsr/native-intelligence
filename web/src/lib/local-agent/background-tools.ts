@@ -328,13 +328,42 @@ export async function chatTurnCeiling(svc: SupabaseClient, body: ChatTurnBackgro
   return ceiling
 }
 
-/** Whether the job's turn still waits for this session (an ended one gets nothing, and stops). */
-async function chatTurnGoing(svc: SupabaseClient, body: ChatTurnBackgroundBody): Promise<boolean> {
-  const { data, error } = await svc.from('home_turn').select('status').eq('id', body.session.turnId).eq('conversation_id', body.session.conversationId).maybeSingle()
+/**
+ * The job's turn while it still waits for this session (an ended one gets
+ * nothing, and stops): its reason, which decides what it may call
+ * (chatTurnMayCall). Null once it no longer waits.
+ */
+async function chatTurnGoing(svc: SupabaseClient, body: ChatTurnBackgroundBody): Promise<{ reason: string | null } | null> {
+  const { data, error } = await svc.from('home_turn').select('status, reason').eq('id', body.session.turnId).eq('conversation_id', body.session.conversationId).maybeSingle()
   if (error) throw new Error(error.message)
-  const status = (data as { status?: string } | null)?.status
-  return status === 'claimed'
+  const row = data as { status?: string; reason?: unknown } | null
+  if (row?.status !== 'claimed') return null
+  return { reason: typeof row.reason === 'string' ? row.reason : null }
 }
+
+/**
+ * Whether a handed turn may call `toolName`, exactly as the server's own turn
+ * of the same reason would (chat-ceiling.ts serverTurnMayCall, with the
+ * principal homeTurnToken mints): a channel's reason is the person speaking
+ * (`channel_turn`); every other reason a `home_turn` with its token reason, so
+ * the digest stays read-only, the check-in keeps its narrow set and only the
+ * acting reasons write. A reason it doesn't know is a home turn naming none:
+ * read-only. Pure but for the import.
+ */
+export async function chatTurnMayCall(reason: string | null, toolName: string): Promise<boolean> {
+  const { serverTurnMayCall } = await import('@/lib/chat/chat-ceiling')
+  const { isHomeTurnTokenReason } = await import('@/lib/chat/chat-run-token')
+  if (reason && CHANNEL_TURN_REASONS.has(reason)) return serverTurnMayCall(toolName, 'channel_turn')
+  return serverTurnMayCall(toolName, 'home_turn', reason && isHomeTurnTokenReason(reason) ? reason : undefined)
+}
+
+/**
+ * The reasons whose turn is the person speaking from a channel
+ * (home-turn-server.ts channelOfReason): its token is `channel_turn`. A
+ * call's and another person's agent's never reach Claude Code
+ * (ownAgentTurnJob), and if one did it would read as a channel the same way.
+ */
+const CHANNEL_TURN_REASONS: ReadonlySet<string> = new Set(['slack', 'text', 'team_chat', 'agent_ask', 'call'])
 
 async function refuseTurnOver(svc: SupabaseClient, body: ChatTurnBackgroundBody): Promise<Answer> {
   const { stopOwnAgentSession } = await import('@/lib/agent-run/own-agent-run')
@@ -344,10 +373,14 @@ async function refuseTurnOver(svc: SupabaseClient, body: ChatTurnBackgroundBody)
 
 /** GET /api/local-agent/agent/tools for a chat turn. */
 export async function chatTurnToolsAnswer(svc: SupabaseClient, body: ChatTurnBackgroundBody, deps: BackgroundToolDeps = {}): Promise<Answer> {
-  if (!(await chatTurnGoing(svc, body))) return refuseTurnOver(svc, body)
+  const turn = await chatTurnGoing(svc, body)
+  if (!turn) return refuseTurnOver(svc, body)
   const switched = await backgroundSwitchRefusal(svc, body, deps)
   if (switched) return switched
-  const tools = chatTurnToolEntries(await chatTurnCeiling(svc, body))
+  // Only what the turn's reason may call is listed (the call is checked again).
+  const ceiling = await chatTurnCeiling(svc, body)
+  for (const name of [...ceiling]) if (!(await chatTurnMayCall(turn.reason, name))) ceiling.delete(name)
+  const tools = chatTurnToolEntries(ceiling)
   return {
     status: 200,
     body: {
@@ -377,7 +410,8 @@ export async function chatTurnToolPrecheck(
     }
     call = { toolName: inner.name, input: inner.input ?? {} }
   }
-  if (!(await chatTurnGoing(svc, body))) return { answer: await refuseTurnOver(svc, body) }
+  const turn = await chatTurnGoing(svc, body)
+  if (!turn) return { answer: await refuseTurnOver(svc, body) }
   const switched = await backgroundSwitchRefusal(svc, body, deps)
   if (switched) return { answer: switched }
   if (!countBackgroundCall(body.session.id)) return { answer: { status: 429, body: { error: TOOL_CALL_LIMIT_MESSAGE, code: TOOL_CALL_LIMIT_CODE } } }
@@ -388,6 +422,16 @@ export async function chatTurnToolPrecheck(
   }
   if (withheldOffServer(call.toolName)) {
     return { answer: { status: 403, body: { error: `'${call.toolName}' isn't one of this turn's tools`, code: 'TOOL_OUT_OF_CEILING' } } }
+  }
+  // The turn's own reason bounds it as on our models (a digest reads, a
+  // check-in keeps its set): no more on Claude Code than there.
+  if (!(await chatTurnMayCall(turn.reason, call.toolName))) {
+    return {
+      answer: {
+        status: 403,
+        body: { error: `'${call.toolName}' isn't available in this update. Tell the person what you would do instead in your reply.`, code: 'SERVER_TURN_READ_ONLY' },
+      },
+    }
   }
   return { call }
 }

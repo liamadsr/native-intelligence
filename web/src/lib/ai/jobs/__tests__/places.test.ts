@@ -50,6 +50,41 @@ describe('buildJobPlaces', () => {
     expect(bare.localModel).toMatchObject({ state: 'unavailable', reason: 'No local model was found on Birch Mac. Install Ollama or LM Studio there and download a model.' })
     expect(bare.claudeCode).toMatchObject({ state: 'unavailable', reason: 'Claude Code isn’t set up on Birch Mac. Install it, then allow it from the Native Intelligence menu bar icon there.' })
   })
+  it('one per job: every model found, running or on disk, each its own option, allowed or not', () => {
+    const models = {
+      canRunLocal: true,
+      servers: [
+        { id: 'ollama', kind: 'ollama', url: 'http://127.0.0.1:11434', running: false, models: [], installed: true, diskModels: ['qwen3:1.7b'], allowed: true },
+        { id: 'lmstudio', kind: 'lmstudio', url: 'http://127.0.0.1:1234', running: true, models: ['qwen/qwen3-8b'], allowed: false },
+      ],
+      chosen: { server: null, model: null },
+    }
+    const caps = ['localModels', 'localModelCalls', 'localModelPerJob']
+    const p = places(device({ capabilities: caps, localModels: models })).computers[0]
+    expect(p.localModel).toMatchObject({ state: 'models', chosen: null })
+    expect(p.localModel.state === 'models' && p.localModel.models.map((m) => [m.model, m.serverName, m.allowed, m.running])).toEqual([
+      ['qwen3:1.7b', 'Ollama', true, false],
+      ['qwen/qwen3-8b', 'LM Studio', false, true],
+    ])
+    // Nothing found: the same sentence as before.
+    const bare = places(device({ capabilities: caps, localModels: { ...models, servers: [] } })).computers[0]
+    expect(bare.localModel).toMatchObject({ state: 'unavailable', reason: 'No local model was found on Birch Mac. Install Ollama or LM Studio there and download a model.' })
+    // Windows: as before.
+    expect(places(device({ capabilities: caps, localModels: models, platform: 'windows' })).computers[0].localModel).toMatchObject({ reason: 'Local models run on macOS only for now.' })
+  })
+  it('one per job, a model chosen on the computer before: that model is ready, the server’s others ask for its yes', () => {
+    const caps = ['localModels', 'localModelCalls', 'localModelPerJob']
+    const models = {
+      canRunLocal: true,
+      servers: [{ id: 'ollama', kind: 'ollama', url: 'http://127.0.0.1:11434', running: true, models: ['qwen3:32b', 'gemma4:12b'], allowed: false }],
+      chosen: { server: 'ollama', model: 'qwen3:32b' },
+    }
+    const p = places(device({ capabilities: caps, localModels: models })).computers[0]
+    expect(p.localModel.state === 'models' && p.localModel.models.map((m) => [m.model, m.allowed])).toEqual([
+      ['qwen3:32b', true],
+      ['gemma4:12b', false],
+    ])
+  })
   it('the ChatGPT plan: on it, connected, can connect, or needs a paid plan', () => {
     expect(places(device(), false, 'chatgpt').chatgpt).toBe('already_on_plan')
     expect(places(device(), false, 'paid', true).chatgpt).toBe('connected')

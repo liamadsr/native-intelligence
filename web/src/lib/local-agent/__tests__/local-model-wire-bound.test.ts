@@ -9,6 +9,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import {
+  localWindowTokens,
   boundChatRequest,
   cleanChatRequest,
   LOCAL_ANSWER_RESERVE_TOKENS,
@@ -84,5 +85,15 @@ describe('a local chat call’s tools', () => {
     const cleaned = cleanChatRequest(body, JSON.stringify(body).length, withheldOnLocalChat)
     expect(cleaned.ok).toBe(true)
     if (cleaned.ok) expect(cleaned.request.tools!.map((t) => t.function.name)).toEqual(['list_actions'])
+  })
+})
+
+describe('the window a turn is bounded to', () => {
+  it('the computer’s reading of the model’s window, kept between the assumed 32K and the cap; else the assumed', () => {
+    expect(localWindowTokens(null)).toBe(LOCAL_MODEL_WINDOW_TOKENS)
+    expect(localWindowTokens(40_960)).toBe(40_960)
+    expect(localWindowTokens(4_096)).toBe(LOCAL_MODEL_WINDOW_TOKENS)
+    expect(localWindowTokens(1_000_000)).toBe(131_072)
+    expect(localWindowTokens(Number.NaN)).toBe(LOCAL_MODEL_WINDOW_TOKENS)
   })
 })

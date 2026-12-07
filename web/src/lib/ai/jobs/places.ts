@@ -12,7 +12,7 @@
  * whether a ChatGPT plan is connected. No read of its own. Pure.
  */
 import { BACKGROUND_WORKERS } from '@/lib/environments/types'
-import { cleanLocalModels } from '@/lib/local-agent/local-models'
+import { cleanLocalModels, jobModelsOf } from '@/lib/local-agent/local-models'
 import type { ClaudeCodePlace, ComputerPlaceView, JobPlacesView, LocalComputerView, LocalModelFound, LocalModelPlace } from './api-types'
 import { OWN_AGENT_WORKER } from './catalog'
 import { ownAgentOffer, type OwnAgentDevice } from './own-agent'
@@ -31,13 +31,21 @@ const offline = (name: string) => `${name} is offline. Open the Native Intellige
 
 /** A computer's local model as a place. Pure. */
 export function localModelPlace(device: OwnAgentDevice, platform: ComputerPlaceView['platform'], ready: LocalComputerView | undefined): LocalModelPlace {
-  // Ready: readLocalComputers already checked everything (the app answers, a model on the computer itself, the queue there).
-  if (ready) return { state: 'ready', modelLabel: ready.modelLabel, contextWindow: null }
   const name = device.name || 'this computer'
   if (platform === 'windows') return { state: 'unavailable', reason: 'Local models run on macOS only for now.' }
+  // One per job: every model found there is its own option, set up or not (an app that takes a job's own model).
+  const caps = device.capabilities
+  if (caps.includes('localModelPerJob') && caps.includes('localModelCalls')) {
+    const report = cleanLocalModels(device.localModels ?? null)
+    const models = jobModelsOf(report)
+    if (models.length > 0) return { state: 'models', models, chosen: ready?.modelLabel || null }
+    if (!device.online) return { state: 'unavailable', reason: offline(name) }
+    return { state: 'unavailable', reason: `No local model was found on ${name}. Install Ollama or LM Studio there and download a model.` }
+  }
+  // Ready: readLocalComputers already checked everything (the app answers, a model on the computer itself, the queue there).
+  if (ready && ready.modelLabel) return { state: 'ready', modelLabel: ready.modelLabel, contextWindow: null }
   if (!device.online) return { state: 'unavailable', reason: offline(name) }
   const report = cleanLocalModels(device.localModels ?? null)
-  const caps = device.capabilities
   if (!report || report.canRunLocal !== true || !caps.includes('localModels') || !caps.includes('localModelCalls')) {
     return { state: 'unavailable', reason: `Update the Native Intelligence app on ${name} to use a local model there.` }
   }

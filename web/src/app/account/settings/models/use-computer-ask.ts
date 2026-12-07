@@ -25,8 +25,12 @@ export type Ask =
   | { kind: 'done'; status: string; message: string | null }
   | { kind: 'error'; message: string }
 
-/** What a request to a computer asks for: a local model, or an agent's yes for background jobs. */
-export type AskBody = { server: string; model: string | null } | { backgroundAgent: { worker: string; allow: boolean } }
+/** What a request to a computer asks for: a local model, an agent's yes for background jobs, or a model server's yes for jobs. */
+export type AskBody =
+  | { server: string; model: string | null }
+  | { backgroundAgent: { worker: string; allow: boolean } }
+  /** One model server's yes for jobs (`jobs: true`: the computer's confirm) or its take-back. */
+  | { serverForJobs: { server: string; jobs: boolean } }
 
 /**
  * Ask a computer, then follow the request until it's answered. `onAnswer`

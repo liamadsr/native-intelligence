@@ -298,9 +298,11 @@ export interface MacEnvironment {
  * `localModelCalls` (phase 4): the app has `local_models_call`, so a server
  * job set to its model can send it model calls. `backgroundJobs` (phase 5):
  * the app starts background jobs on the person's own coding agent, restricted
- * to our tools, and has `local_agent_background_request`.
+ * to our tools, and has `local_agent_background_request`. `localModelPerJob`
+ * ("Local models found for you, one per job"): a model call may name the
+ * job's own model, and the app takes a model server's yes for jobs.
  */
-export const MAC_CAPABILITIES = ['baseBranch', 'localModels', 'localModelCalls', 'backgroundJobs'] as const
+export const MAC_CAPABILITIES = ['baseBranch', 'localModels', 'localModelCalls', 'backgroundJobs', 'localModelPerJob'] as const
 export type MacCapability = (typeof MAC_CAPABILITIES)[number]
 
 /**

@@ -17,7 +17,7 @@ vi.mock('@/lib/agent-run/work-run-tool-call', () => ({ runWorkRunToolCall: h.run
 vi.mock('@/lib/agent-run/own-agent-run', () => ({ stopOwnAgentSession: h.stopOwnAgentSession }))
 vi.mock('@/lib/work/agent-paused', () => ({ AGENT_PAUSED_CODE: 'AGENT_PAUSED', AGENT_PAUSED_REASON: 'The workspace’s agents are paused', checkAgentPaused: async () => false }))
 
-import { BACKGROUND_TOOL_CALLS_MAX, EVE_ONLY_TOOLS, JOB_BRIEF_TOOL, __resetBackgroundCallCounts, backgroundInstructions, backgroundToolCall, backgroundToolEntries, backgroundToolsAnswer, chatTurnHowToAnswer, chatTurnInstructions, chatTurnToolEntries, chatTurnToolPrecheck } from '../background-tools'
+import { BACKGROUND_TOOL_CALLS_MAX, EVE_ONLY_TOOLS, JOB_BRIEF_TOOL, __resetBackgroundCallCounts, backgroundInstructions, backgroundToolCall, backgroundToolEntries, backgroundToolsAnswer, chatTurnHowToAnswer, chatTurnInstructions, chatTurnMayCall, chatTurnToolEntries, chatTurnToolPrecheck } from '../background-tools'
 import { WORKER_TOOLS_MAX } from '../worker-tools'
 import { WORKER_WRITES_PER_WINDOW, __resetWorkerWriteBudget } from '../worker-write-budget'
 import type { BackgroundBody, ChatTurnBackgroundBody } from '../agent-access'
@@ -196,7 +196,7 @@ describe('a chat turn', () => {
       deviceName: 'Studio Mac',
     },
   }
-  const claimed = svcWith({ status: 'claimed' })
+  const claimed = svcWith({ status: 'claimed', reason: 'slack' })
   const ok = { reviewerMode: () => 'default', paused: async () => false }
 
   it('lists get_job_brief first, never a withheld tool, and stays within 64', () => {
@@ -242,6 +242,51 @@ describe('a chat turn', () => {
     expect(shadow).toEqual({ answer: { status: 409, body: expect.objectContaining({ code: 'REVIEWER_NOT_BLOCKING' }) } })
     const paused = await chatTurnToolPrecheck(claimed, CHAT_BODY, { toolName: 'list_contacts', input: {} }, { reviewerMode: () => 'default', paused: async () => true })
     expect(paused).toEqual({ answer: { status: 409, body: expect.objectContaining({ code: 'AGENT_PAUSED' }) } })
+  })
+
+  describe('its reason bounds it exactly as the server’s own turn of that reason (serverTurnMayCall)', () => {
+    const turn = (reason: string) => svcWith({ status: 'claimed', reason })
+    const refused = { answer: { status: 403, body: expect.objectContaining({ code: 'SERVER_TURN_READ_ONLY' }) } }
+
+    it('the digest stays read-only: a read runs, a write is refused', async () => {
+      expect(await chatTurnToolPrecheck(turn('digest'), CHAT_BODY, { toolName: 'list_contacts', input: {} }, ok)).toEqual({ call: { toolName: 'list_contacts', input: {} } })
+      for (const toolName of ['create_action', 'send_email', 'delete_action', 'update_contact']) {
+        expect(await chatTurnToolPrecheck(turn('digest'), CHAT_BODY, { toolName, input: {} }, ok), toolName).toEqual(refused)
+      }
+      // call_tool can't route around it.
+      expect(await chatTurnToolPrecheck(turn('digest'), CHAT_BODY, { toolName: 'call_tool', input: { name: 'create_action', input: {} } }, ok)).toEqual(refused)
+    })
+
+    it('the check-in keeps its narrow set: an internal-text read runs; outside text, mail and writes do not', async () => {
+      expect('call' in (await chatTurnToolPrecheck(turn('check_in'), CHAT_BODY, { toolName: 'list_actions', input: {} }, ok))).toBe(true)
+      for (const toolName of ['get_document', 'send_email', 'create_action', 'answer_guest']) {
+        expect(await chatTurnToolPrecheck(turn('check_in'), CHAT_BODY, { toolName, input: {} }, ok), toolName).toEqual(refused)
+      }
+    })
+
+    it('a guest’s ask, were one ever handed over, would be read-only too', async () => {
+      expect(await chatTurnToolPrecheck(turn('guest_ask'), CHAT_BODY, { toolName: 'create_action', input: {} }, ok)).toEqual(refused)
+      expect('call' in (await chatTurnToolPrecheck(turn('guest_ask'), CHAT_BODY, { toolName: 'list_contacts', input: {} }, ok))).toBe(true)
+    })
+
+    it('an acting update writes (its outward calls are held downstream); the person’s own message is not held to reads', async () => {
+      for (const reason of ['event', 'dreamer', 'app_message', 'slack', 'text', 'team_chat']) {
+        expect('call' in (await chatTurnToolPrecheck(turn(reason), CHAT_BODY, { toolName: 'create_action', input: {} }, ok)), reason).toBe(true)
+      }
+    })
+
+    it('a turn whose reason can’t be read is read-only', async () => {
+      expect(await chatTurnToolPrecheck(svcWith({ status: 'claimed' }), CHAT_BODY, { toolName: 'create_action', input: {} }, ok)).toEqual(refused)
+    })
+
+    it('chatTurnMayCall matches serverTurnMayCall reason by reason', async () => {
+      const { serverTurnMayCall } = await import('@/lib/chat/chat-ceiling')
+      for (const reason of ['digest', 'check_in', 'event', 'helper_report', 'dreamer', 'app_message', 'agent_answer']) {
+        for (const tool of ['create_action', 'list_contacts', 'start_helper', 'update_now', 'send_email']) {
+          expect(await chatTurnMayCall(reason, tool), `${reason} ${tool}`).toBe(serverTurnMayCall(tool, 'home_turn', reason as never))
+        }
+      }
+    })
   })
 
   it('caps a turn at 200 calls', async () => {

@@ -58,6 +58,8 @@ describe('readDeviceModel', () => {
     expect(offline?.online).toBe(false)
     expect(deviceReady(offline)).toBe(false)
     expect(await readDeviceModel(db().svc, ANA, BEN_PC)).toBeNull()
+    // A computer the person removed is gone, as readLocalComputers has it.
+    expect(await readDeviceModel(db(device({ removed_at: new Date().toISOString() })).svc, ANA, ANA_MAC)).toBeNull()
   })
 
   it('a model picked on another machine on the network is not one a job may call (S1)', async () => {
@@ -74,6 +76,61 @@ describe('readDeviceModel', () => {
     // An added server the computer says is on itself (a loopback name) is.
     expect(deviceReady(await readDeviceModel(db(device({ local_models: lan(true) })).svc, ANA, ANA_MAC))).toBe(true)
     expect(await readLocalComputers(db(device({ local_models: lan(true) })).svc, ANA)).toHaveLength(1)
+  })
+})
+
+describe('one per job: the job’s own model on a computer', () => {
+  const PER_JOB = ['localModels', 'localModelCalls', 'localModelPerJob']
+  const found = (allowed: boolean, extra: Row = {}) => ({
+    canRunLocal: true,
+    servers: [{ id: 'ollama', kind: 'ollama', url: 'http://127.0.0.1:11434', running: false, models: [], installed: true, diskModels: ['qwen3:1.7b'], allowed, contextWindows: { 'qwen3:1.7b': 40960 }, ...extra }],
+    chosen: { server: null, model: null },
+  })
+
+  it('ready with no model picked on the computer: a server it allowed has the model (here installed, started for the call)', async () => {
+    const m = await readDeviceModel(db(device({ capabilities: PER_JOB, local_models: found(true) })).svc, ANA, ANA_MAC, Date.now(), 'qwen3:1.7b')
+    expect(m).toMatchObject({ capable: true, modelLabel: 'qwen3:1.7b', perJob: true, contextWindow: 40960, modelProblem: null })
+    expect(deviceReady(m)).toBe(true)
+    expect(await readLocalComputers(db(device({ capabilities: PER_JOB, local_models: found(true) })).svc, ANA)).toMatchObject([{ deviceId: ANA_MAC, modelLabel: '', perJob: true }])
+  })
+
+  it('not ready, with the plain sentence: no yes for its server, the model gone, a window too small, an older app', async () => {
+    const read = (caps: string[], models: unknown, model = 'qwen3:1.7b') => readDeviceModel(db(device({ capabilities: caps, local_models: models })).svc, ANA, ANA_MAC, Date.now(), model)
+    expect((await read(PER_JOB, found(false)))?.modelProblem).toBe('Ollama on Ana’s Studio doesn’t have your yes for jobs any more. Allow it again, or pick another model.')
+    expect((await read(PER_JOB, found(true), 'gone:7b'))?.modelProblem).toBe('gone:7b isn’t on Ana’s Studio any more. Pick another model for this job.')
+    expect((await read(PER_JOB, found(true, { contextWindows: { 'qwen3:1.7b': 4096 } })))?.modelProblem).toMatch(/4,096 tokens/)
+    const old = await read(['localModels', 'localModelCalls'], { ...MODELS })
+    expect(old).toMatchObject({ capable: false, perJob: false })
+    expect(old?.modelProblem).toBe('Update the Native Intelligence app on Ana’s Studio to run qwen3:1.7b for this job.')
+    // A server not on the computer itself never takes a job's model (S1), allowed or not.
+    const LAN = 'http://192.168.1.20:11434'
+    const lan = { canRunLocal: true, servers: [{ id: LAN, kind: 'ollama', url: LAN, running: true, models: ['qwen3:1.7b'], addedByYou: true, allowed: true }], chosen: null }
+    expect(deviceReady(await read(PER_JOB, lan))).toBe(false)
+    // No computer has the job's model picked for it: the computer's own pick, unchanged, for a job with none.
+    expect(await readLocalComputers(db(device({ capabilities: PER_JOB, local_models: found(false) })).svc, ANA)).toEqual([])
+  })
+})
+
+describe('one per job: a person whose app had a model chosen before (no yes for jobs on its server)', () => {
+  const PER_JOB = ['localModels', 'localModelCalls', 'localModelPerJob']
+  // The app reports the server's own yes only: the chosen model alone doesn't make it allowed.
+  const chosenOnly = {
+    canRunLocal: true,
+    servers: [
+      { id: 'ollama', kind: 'ollama', url: 'http://127.0.0.1:11434', running: true, models: ['qwen3:32b', 'qwen3:1.7b'], allowed: false },
+      { id: 'lmstudio', kind: 'lmstudio', url: 'http://127.0.0.1:1234', running: true, models: ['qwen3:32b'], allowed: false },
+    ],
+    chosen: { server: 'lmstudio', model: 'qwen3:32b' },
+  }
+  const read = (model: string) => readDeviceModel(db(device({ capabilities: PER_JOB, local_models: chosenOnly })).svc, ANA, ANA_MAC, Date.now(), model)
+
+  it('the chosen model stays usable (on its own server); the server’s other models need the yes', async () => {
+    expect(deviceReady(await read('qwen3:32b'))).toBe(true)
+    expect((await read('qwen3:1.7b'))?.modelProblem).toBe('Ollama on Ana’s Studio doesn’t have your yes for jobs any more. Allow it again, or pick another model.')
+    const [computer] = await readLocalComputers(db(device({ capabilities: PER_JOB, local_models: chosenOnly })).svc, ANA)
+    // The same name on Ollama first: the chosen one is LM Studio's (where the app sends it), allowed.
+    expect(computer.models?.find((m) => m.model === 'qwen3:32b')).toMatchObject({ server: 'lmstudio', allowed: true })
+    expect(computer.models?.find((m) => m.model === 'qwen3:1.7b')).toMatchObject({ server: 'ollama', allowed: false })
   })
 })
 

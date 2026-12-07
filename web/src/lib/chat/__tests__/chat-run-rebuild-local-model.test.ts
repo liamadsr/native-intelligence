@@ -198,6 +198,47 @@ describe('rebuildChatSpec — a conversation on the person’s computer', () => 
     expect(spec.model).toBe('anthropic/claude-haiku-5.5')
     expect(spec.fellBack?.from).toBe('claude_code')
   })
+
+  it('a turn Claude Code never takes by design (a yes on a card, another person’s words) is not recorded as a fallback from it', async () => {
+    state.jobRows = [row('main_messages', 'claude_code', { deviceId: MAC }), row('main_scheduled', 'claude_code', { deviceId: MAC })]
+    for (const reason of ['approval', 'guest_ask', 'agent_answer']) {
+      const spec = await rebuildChatSpec(claims({ server: 'home_turn', homeTurnReason: reason as never }), {}, SPLIT)
+      expect(spec.jobEngine, reason).toBe('ours')
+      expect(spec.fellBack, reason).toBeUndefined()
+    }
+    // One it does take, reaching the chat, is.
+    const digest = await rebuildChatSpec(claims({ server: 'home_turn', homeTurnReason: 'digest' }), {}, SPLIT)
+    expect(digest.fellBack?.from).toBe('claude_code')
+  })
+
+  it('a guest’s ask or another agent’s answer never runs on the computer, whatever the setting', async () => {
+    state.jobRows = [row('main_scheduled', 'local')]
+    for (const reason of ['guest_ask', 'agent_answer']) {
+      const spec = await rebuildChatSpec(claims({ server: 'home_turn', homeTurnReason: reason as never }), {}, SPLIT)
+      expect(spec.jobEngine, reason).toBe('ours')
+      expect(spec.computerModel, reason).toBeUndefined()
+    }
+  })
+})
+
+describe('ownAgentMayTakeTurn', () => {
+  it('the person’s own messages and the home turns Claude Code takes; never the rest', async () => {
+    const { ownAgentMayTakeTurn } = await import('../chat-run-rebuild')
+    expect(ownAgentMayTakeTurn(claims())).toBe(true)
+    expect(ownAgentMayTakeTurn(claims({ server: 'channel_turn', surface: 'slack' }))).toBe(true)
+    for (const reason of ['digest', 'check_in', 'event', 'dreamer', 'app_message', 'helper_report']) {
+      expect(ownAgentMayTakeTurn(claims({ server: 'home_turn', homeTurnReason: reason as never })), reason).toBe(true)
+    }
+    for (const reason of ['approval', 'guest_ask', 'agent_answer']) {
+      expect(ownAgentMayTakeTurn(claims({ server: 'home_turn', homeTurnReason: reason as never })), reason).toBe(false)
+    }
+    expect(ownAgentMayTakeTurn(claims({ server: 'home_turn' }))).toBe(false)
+    expect(ownAgentMayTakeTurn(claims({ server: 'channel_turn', surface: 'call' }))).toBe(false)
+    expect(ownAgentMayTakeTurn(claims({ server: 'channel_turn', surface: 'dial8' as never }))).toBe(false)
+    expect(ownAgentMayTakeTurn(claims({ server: 'idle_compaction' }))).toBe(false)
+    expect(ownAgentMayTakeTurn(claims({ relay: 'r-1' }))).toBe(false)
+    expect(ownAgentMayTakeTurn(claims({ guestId: 'g-1' }))).toBe(false)
+  })
 })
 
 describe('the computer’s window', () => {

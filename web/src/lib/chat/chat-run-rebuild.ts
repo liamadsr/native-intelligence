@@ -92,7 +92,7 @@ import { chatTurnJobOf, isJobKey, type JobEngine, type JobKey } from '@/lib/ai/j
 import { resolveJobFromSetting, type ResolvedJob } from '@/lib/ai/jobs/resolve'
 import { mainMessagesSetting, readConversationJobSetting } from '@/lib/ai/jobs/conversation-setting'
 import { readSavedAgentModel } from '@/lib/ai/agent-model-store'
-import { localConversationJob, localDecisionWords, routeConversationLocal, type LocalDecision } from '@/lib/ai/jobs/local-route'
+import { THIRD_PARTY_AGENT_SURFACE, THIRD_PARTY_HOME_TURN_REASONS, localConversationJob, localDecisionWords, routeConversationLocal, type LocalDecision } from '@/lib/ai/jobs/local-route'
 import { withheldOnLocalChat } from '@/lib/local-agent/off-server-tools'
 import { LOCAL_MODEL_WINDOW_TOKENS } from '@/lib/local-agent/local-model-wire'
 import { planContextFromUsage, readJobSettings, type JobSetting } from '@/lib/ai/jobs/store'
@@ -1459,6 +1459,26 @@ export function localTurnUnsupported(args: {
 }
 
 /**
+ * Whether the person's own Claude Code could have answered this turn
+ * (own-agent-turn.ts ownAgentTurnJob, from the token's side): the person's
+ * own messages from the app or a channel (never a call), and the home turns
+ * it takes. Never a turn that carries a yes on a card (`approval`), another
+ * person's words (THIRD_PARTY_HOME_TURN_REASONS), a guest's, a teammate's, a
+ * relay, a device ask or the idle compaction: those always run here, so they
+ * are not recorded as falling back from it. Pure.
+ */
+export function ownAgentMayTakeTurn(claims: ChatRunTokenClaims): boolean {
+  if (claims.teammateId || claims.guestId || claims.relay) return false
+  if (claims.surface === 'device_ask' || claims.surface === 'call' || claims.surface === THIRD_PARTY_AGENT_SURFACE) return false
+  if (claims.server === 'idle_compaction') return false
+  if (claims.server === 'home_turn') {
+    const reason = claims.homeTurnReason
+    return !!reason && reason !== 'approval' && !THIRD_PARTY_HOME_TURN_REASONS.has(reason)
+  }
+  return true
+}
+
+/**
  * Where a turn whose job is set to a computer runs (see the call in
  * rebuildChatSpec). Never throws: a failed read of the computer is the
  * computer not being there.
@@ -1469,6 +1489,9 @@ async function localConversationTurn(
 ): Promise<{ decision: Extract<LocalDecision, { kind: 'local' }> | null; fellBack: ChatFellBack | null }> {
   const { resolved } = args
   if (resolved.engine === 'claude_code') {
+    // Only a turn the person's own agent could have taken fell back: one it
+    // never takes by design (ownAgentMayTakeTurn) just runs here.
+    if (!ownAgentMayTakeTurn(args.claims)) return { decision: null, fellBack: null }
     return { decision: null, fellBack: { from: 'claude_code', reason: 'this turn reached the chat instead of your own agent, so it ran on our models' } }
   }
   if (resolved.engine !== 'local') return { decision: null, fellBack: null }
