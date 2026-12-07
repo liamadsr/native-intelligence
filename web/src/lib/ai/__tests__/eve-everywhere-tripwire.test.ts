@@ -351,7 +351,7 @@ const PROVIDER_IMPORT_ALLOWLIST: Record<string, { modules: string[]; names?: str
   // agent's copy runs the main agent's conversation turns there ("Built:
   // conversations on a local model").
   ...Object.fromEntries(
-    ['chat-agent', 'utility', 'work-agent'].map((agent) => [
+    ['chat-agent', 'utility', 'work-agent', 'live-agent'].map((agent) => [
       `agents/${agent}/lib/local-model.ts`,
       {
         modules: ['@ai-sdk/openai'],

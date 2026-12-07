@@ -58,8 +58,8 @@ export const CAPTURE_ABANDONED_EVENT = 'capture/abandoned.finalize'
  *  in its own invocation — the non-streaming route ignores a caller that went
  *  away — and the function checks for its stamp after BATCH_SETTLE. */
 const BATCH_WAIT_MS = 240_000
-/** Past the route's own 600s ceiling: by then the batch has stamped or failed. */
-const BATCH_SETTLE = '11m'
+/** Past the route's longest wall (13 minutes when the pass runs on the person's computer, turn-budget.ts LOCAL_TURN_WALL_SECONDS): by then the batch has stamped or failed. */
+const BATCH_SETTLE = '14m'
 /** The owner's token lives for the call and is revoked after; this is the backstop. */
 const RUN_TOKEN_TTL_MS = 30 * 60 * 1000
 

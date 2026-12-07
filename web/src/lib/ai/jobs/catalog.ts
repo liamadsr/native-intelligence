@@ -99,8 +99,9 @@ export const PLAN_ENGINE_JOBS: ReadonlySet<JobKey> = new Set<JobKey>(['drafts', 
  *   - main_messages, main_scheduled, meetings: the conversation jobs. The
  *     person chose to wait on their own computer: answers arrive whole, the
  *     web stays off, and a risky call waits as an approval card. Their
- *     runtime is the chat's; for meetings only the replies (the live copilot
- *     stays on our models), gated one line at a time by
+ *     runtime is the chat's; for meetings the replies, the person's chat
+ *     during a call, and the live agent's own turns (the copilot, the notes
+ *     and the pass after a meeting), gated one line at a time by
  *     CONVERSATION_ENGINE_JOBS_WIRED.
  * NOT here: quick asks (a device or a guest waits on a fixed fast model),
  * skills (a loop's runs can belong to the workspace, not the person), coding
@@ -146,7 +147,7 @@ export type ConversationEngineJobKey = (typeof CONVERSATION_ENGINE_JOB_KEYS)[num
 /**
  * Which conversation jobs each computer engine is wired for at run time. The
  * runtime belongs elsewhere: a local model for the three conversation jobs
- * (the chat's spec rebuild, meetings' replies and the person's chat during a call; the live copilot stays on ours), and Claude Code for the main
+ * (the chat's spec rebuild, meetings' replies, the person's chat during a call and the live agent's turns), and Claude Code for the main
  * agent's two jobs (the chat's hand-over to the person's own agent). This
  * list exists so ONE line can take a place off the page and off the save
  * route (engineSelectableFor reads it): drop a key here and that job no

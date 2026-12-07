@@ -14,14 +14,19 @@
  *  - Every row a person can set offers every place it could run
  *    (`places`); a setup started from one row reads the page again, so the
  *    other rows see the computer's new state.
+ *  - Above the groups, "Everything" (./everything-row.tsx): one place and
+ *    model for every job that can take it, written to each job's own
+ *    setting. Not there when fewer than two jobs can be set.
  *  - Spend from before costs were split by job (the main chat's and work
  *    runs' older usage, `earlierCost30d`) is one line under the groups, only
  *    when there is some.
  */
 import { Fragment } from 'react'
 import type { AiJobView, AiJobsResponse } from '@/lib/ai/jobs/api-types'
-import { FixedServiceRow, JobRow, type JobRowMode } from './job-row'
-import { MAIN_AGENT_JOB, formatUsd } from './format'
+import { FixedServiceRow, JobRow } from './job-row'
+import { formatUsd } from './format'
+import { jobRowMode } from './apply-to-all'
+import { EverythingRow } from './everything-row'
 
 const DIVIDER = <div className="mx-5 border-t border-dashed border-border" />
 
@@ -36,8 +41,7 @@ export function JobsTab({
   onReload?: () => void
 }) {
   const onPlan = data.plan === 'chatgpt'
-  const modeFor = (job: AiJobView): JobRowMode =>
-    onPlan ? 'plan' : !data.settingsAvailable && job.key !== MAIN_AGENT_JOB ? 'readonly' : 'edit'
+  const modeFor = (job: AiJobView) => jobRowMode(data, job)
 
   return (
     <div className="space-y-8">
@@ -51,6 +55,8 @@ export function JobsTab({
           For now only the main agent’s model can be changed here; the other jobs show what they run on.
         </p>
       ) : null}
+
+      <EverythingRow data={data} onReplace={onReplace} />
 
       {data.groups
         .filter((g) => g.jobs.length > 0 || g.services.length > 0)

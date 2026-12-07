@@ -13,9 +13,10 @@
  * a byte-identical copy at lib/local-model.ts (an agent bundles only its own
  * folder): the utility agent (one-shots: drafts, memory, notes from
  * recordings, the look-ahead), the work agent (the Dreamer, helpers,
- * meeting prep) and the chat agent (the main agent's conversation turns,
+ * meeting prep), the chat agent (the main agent's conversation turns,
  * which uses the live model and the turn state only: its own resolver keeps
- * the home thread's long window, lib/chat-model.ts).
+ * the home thread's long window, lib/chat-model.ts) and the live agent (a
+ * meeting's copilot, its notes and the pass after it).
  * agents/utility/lib/__tests__/local-model-drift.test.ts keeps them equal. It imports nothing agent-specific: each agent passes its own
  * connection (its spec-client's localModelProxy: the route's base URL, and a
  * fetch carrying that agent's run secret and token).

@@ -64,7 +64,7 @@
  * control clears the rule (?part=rule), worded "Use the job's own rule" when
  * the row's Reset is there too.
  */
-import { useRef, useState } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import { Check, Lock } from 'lucide-react'
 import { oneAtATime } from '@/lib/account-setting'
 import { SettingsSelect, type SettingsSelectOption } from '@/components/settings/settings-select'
@@ -93,7 +93,7 @@ const LOCAL_PREFIX = PLACE.local
 /** The engine picker's value for a computer's own agent. */
 const OWN_PREFIX = PLACE.own
 /** The own agent's model picker's value for the agent's own default. */
-const AGENT_DEFAULT = 'agent-default'
+export const AGENT_DEFAULT = 'agent-default'
 
 const isOwnEngine = (e: string | null | undefined): e is OwnAgentEngine => e === 'claude_code' || e === 'codex'
 const usesDevice = (e: Pick['engine']) => e === 'local' || isOwnEngine(e)
@@ -111,8 +111,8 @@ const CONVERSATION_JOBS = new Set(['main_messages', 'main_scheduled', 'meetings'
 export const LOCAL_CONVERSATION_NOTE =
   'Answers arrive whole, not word by word, and it can’t reach the web. Anything that sends, shares or posts waits for your yes. A smaller model on your computer may do this less well than ours.'
 
-/** Meetings on a computer's model: only the replies run there. A computer takes one call at a time, and the live copilot's ticks can't queue behind it. */
-export const MEETINGS_LOCAL_NOTE = 'Your chat with your agent during a call runs there, and so do the replies it gives when it attends a meeting for you. Live notes and the suggestions it makes on its own during a call stay on our models.'
+/** Meetings on a computer's model: everything about a call runs there, one call at a time, so it is slower; with the computer off, the live parts run on our models. */
+export const MEETINGS_LOCAL_NOTE = 'Live notes, the suggestions it makes during a call, the notes after a meeting and your chat with your agent during a call all run there. They are slower than on our models, and when that computer is off they run on our models instead.'
 
 /** A conversation job on the person's own Claude Code. */
 export const OWN_CONVERSATION_NOTE =
@@ -130,7 +130,8 @@ const EFFORT_DESCRIPTIONS: Record<string, string> = {
   standard: 'Thinks longer before it answers.',
 }
 
-const ROW = 'flex items-center justify-between gap-6 px-5 py-4'
+/** A row's frame (also "Everything" above the groups, ./everything-row.tsx). */
+export const ROW = 'flex items-center justify-between gap-6 px-5 py-4'
 const VALUE_TEXT = 'flex max-w-[16rem] shrink-0 items-center gap-1.5 text-right text-[13px] text-muted-foreground'
 
 function isChanged(job: AiJobView, pick: Pick): boolean {
@@ -624,12 +625,9 @@ export function JobRow({
         }}
       />
       {choosing && mode === 'edit' && (
-        <p data-job-choose-model="" className="-mt-2 flex items-center gap-3 px-5 pb-3 text-xs text-muted-foreground">
-          <span>Choose a model on {choosing.name}. Nothing changes until you do.</span>
-          <button type="button" onClick={() => setChoosing(null)} className="text-foreground/80 underline-offset-2 hover:text-foreground hover:underline">
-            Cancel
-          </button>
-        </p>
+        <ChooseModelLine marker="data-job-choose-model" onCancel={() => setChoosing(null)}>
+          Choose a model on {choosing.name}. Nothing changes until you do.
+        </ChooseModelLine>
       )}
       {onLocal && !choosing && mode === 'edit' && (
         <p data-job-local-note="" className="-mt-2 px-5 pb-3 text-xs text-muted-foreground">
@@ -691,6 +689,18 @@ export function JobRow({
         </p>
       )}
     </div>
+  )
+}
+
+/** Step one done, step two not yet: the line under a row that says a model is still to choose, with Cancel. */
+export function ChooseModelLine({ marker, onCancel, children }: { marker: string; onCancel: () => void; children: ReactNode }) {
+  return (
+    <p {...{ [marker]: '' }} className="-mt-2 flex items-center gap-3 px-5 pb-3 text-xs text-muted-foreground">
+      <span>{children}</span>
+      <button type="button" onClick={onCancel} className="text-foreground/80 underline-offset-2 hover:text-foreground hover:underline">
+        Cancel
+      </button>
+    </p>
   )
 }
 

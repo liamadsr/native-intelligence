@@ -215,3 +215,19 @@ describe('readLiveTurn enforces the output budget and the deadline', () => {
     expect(res.cancelled()).toBe(0)
   })
 })
+
+describe('liveTurnBudget — a turn on the person’s computer', () => {
+  it('the same steps and output, three times the wall clock; the batch keeps none', async () => {
+    const { LIVE_TURN_BUDGETS, LOCAL_TURN_DEADLINE_FACTOR, LOCAL_TURN_WALL_SECONDS, liveTurnBudget } = await import('../turn-budget')
+    const { LIVE_AGENT_TOKEN_TTL_MS } = await import('../live-agent-run-token')
+    for (const kind of ['tick', 'record', 'batch'] as const) {
+      expect(liveTurnBudget(kind, false)).toBe(LIVE_TURN_BUDGETS[kind])
+      const local = liveTurnBudget(kind, true)
+      expect({ ...local, deadlineMs: null }).toEqual({ ...LIVE_TURN_BUDGETS[kind], deadlineMs: null })
+    }
+    expect(liveTurnBudget('tick', true).deadlineMs).toBe(LIVE_TURN_BUDGETS.tick.deadlineMs! * LOCAL_TURN_DEADLINE_FACTOR)
+    expect(liveTurnBudget('batch', true).deadlineMs).toBeNull()
+    // Under the turn token's life, so its tools still answer at the end.
+    expect(LOCAL_TURN_WALL_SECONDS * 1000).toBeLessThan(LIVE_AGENT_TOKEN_TTL_MS)
+  })
+})

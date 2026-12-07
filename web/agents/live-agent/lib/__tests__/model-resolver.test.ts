@@ -64,8 +64,10 @@ describe('live-agent model resolver', () => {
     const chosen = await model.events['session.started']({}, ctx)
     expect(await model.events['turn.started']({}, ctx)).toEqual(chosen)
     expect(await model.events['step.started']({}, ctx)).toEqual(chosen)
-    // The spec was read once, at session.started.
-    expect(fetchLiveAgentSpec).toHaveBeenCalledTimes(1)
+    // Read at session.started only: once for the model, once for whether it
+    // runs on the person's computer (one request in the real client, which
+    // keeps a turn's spec). Never again at a turn or a step.
+    expect(fetchLiveAgentSpec).toHaveBeenCalledTimes(2)
   })
 
   it('returns the spec’s slug (the recipe → workspace chain is resolved server-side)', async () => {
@@ -82,6 +84,39 @@ describe('live-agent model resolver', () => {
       modelContextWindowTokens: 200_000,
       modelOptions: { providerOptions: { gateway: gatewayTelemetry } },
     })
+  })
+
+  it('a turn on the person’s computer: each step goes to the app’s local-model route with this agent’s own secret; a computer that is gone runs the turn’s own model', async () => {
+    const env = { ...process.env }
+    process.env.LIVE_AGENT_INTERNAL_SECRET = 'live-secret'
+    process.env.NEXT_PUBLIC_APP_URL = 'http://127.0.0.1:3002'
+    let where = 'local'
+    const fetchMock = vi.fn(async (..._a: unknown[]) => Response.json({ where }))
+    vi.stubGlobal('fetch', fetchMock)
+    try {
+      fetchLiveAgentSpec.mockResolvedValue(spec({ webAccess: false, localModel: { window: 48_000 } }))
+      // The session's selection is the guard: the Gateway may serve it from no host.
+      expect(await model.events['session.started']({}, ctx)).toMatchObject({
+        modelContextWindowTokens: 48_000,
+        modelOptions: { providerOptions: { gateway: { only: ['local-model'] } } },
+      })
+      const step = (await model.events['step.started']({}, ctx)) as { model: { provider: string; modelId: string }; modelContextWindowTokens: number }
+      expect(step.model.provider).toContain('local-model')
+      expect(step.modelContextWindowTokens).toBe(48_000)
+      const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
+      expect(url).toBe('http://127.0.0.1:3002/api/internal/local-model/v1/ready')
+      const headers = new Headers(init.headers)
+      expect(headers.get('x-live-agent-secret')).toBe('live-secret')
+      expect(headers.get('x-live-agent-token')).toBe('tok.sig')
+      // The computer has gone: this step and the rest run on the turn's own model.
+      where = 'ours'
+      expect(await model.events['step.started']({}, ctx)).toEqual({ model: 'anthropic/claude-sonnet-4.5', modelContextWindowTokens: 200_000 })
+      expect(await model.events['step.started']({}, ctx)).toEqual({ model: 'anthropic/claude-sonnet-4.5', modelContextWindowTokens: 200_000 })
+      expect(fetchMock).toHaveBeenCalledTimes(2)
+    } finally {
+      vi.unstubAllGlobals()
+      process.env = env
+    }
   })
 
   it('fails the session (throws) when the spec can’t be fetched — never a blind default', async () => {

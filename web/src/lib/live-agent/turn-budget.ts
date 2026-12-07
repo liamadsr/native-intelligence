@@ -63,6 +63,30 @@ export const LIVE_TURN_BUDGETS: Readonly<Record<LiveTurnKind, LiveTurnBudget>> =
 }
 
 /**
+ * A turn on the model on the person's own computer (their Meetings setting):
+ * the same steps and output, with three times the wall clock. A computer's
+ * model reads the prompt and writes at a fraction of a hosted model's speed,
+ * and answers one call at a time, so a tick's 120 s would cut most turns
+ * there before their first tool call.
+ */
+export const LOCAL_TURN_DEADLINE_FACTOR = 3
+
+/**
+ * The wall clock of a whole turn on the person's computer, seconds: the
+ * pass after a meeting reads all of it, which there takes longer than the
+ * route's usual wall. Under the turn token's 15 minutes
+ * (LIVE_AGENT_TOKEN_TTL_MS) and the edge's 15-minute read time-out.
+ */
+export const LOCAL_TURN_WALL_SECONDS = 13 * 60
+
+/** A turn's budget, by its kind and where its model runs. Pure. */
+export function liveTurnBudget(kind: LiveTurnKind, onComputer: boolean): LiveTurnBudget {
+  const budget = LIVE_TURN_BUDGETS[kind]
+  if (!onComputer || budget.deadlineMs === null) return budget
+  return { ...budget, deadlineMs: budget.deadlineMs * LOCAL_TURN_DEADLINE_FACTOR }
+}
+
+/**
  * Streamed characters per output token, for turning a token budget into a
  * character count the route can measure on the stream (eve reports a step's
  * tokens only once it completes, which is too late to stop a runaway). Prose

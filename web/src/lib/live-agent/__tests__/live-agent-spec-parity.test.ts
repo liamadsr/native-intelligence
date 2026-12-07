@@ -1105,3 +1105,25 @@ describe("a live turn on the person's own ChatGPT plan (the free tier)", () => {
   })
 })
 
+
+describe('a turn signed to the model on the person’s computer', () => {
+  beforeEach(() => {
+    process.env.GATEWAY_USER_TAGGING = 'all'
+    process.env.LIVE_AGENT_INTERNAL_SECRET = 'parity-secret'
+    delete process.env.USE_GATEWAY
+  })
+
+  it('the spec carries localModel, keeps the live agent’s own model for a step after the computer goes, and turns the web off', async () => {
+    const { claims } = await runRoute({ capture_id: FIX.captureId, recent_chunks: ['Speaker 1: ship Friday'] }, {})
+    const local = { ...claims, model: 'local-model/aa000000-0000-4000-8000-0000000000a1' }
+    const spec = await rebuildLiveAgentSpec(local, { supabase: createFakeSupabase(meetingFixture({})).client })
+    const own = await rebuildLiveAgentSpec({ ...claims, model: 'deepseek-v4-flash' }, { supabase: createFakeSupabase(meetingFixture({})).client })
+    // The computer could not be read here: the assumed 32K window.
+    expect(spec!.localModel).toEqual({ window: 32_000 })
+    expect(spec!.model).toBe(own!.model)
+    expect(spec!.webAccess).toBe(false)
+    expect(spec!.systemPrompt).not.toContain(WEB_ACCESS_GUIDANCE)
+    expect(spec).not.toHaveProperty('chatgptPlan')
+    expect(own).not.toHaveProperty('localModel')
+  })
+})
