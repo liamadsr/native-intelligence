@@ -155,7 +155,7 @@ import {
 import { CARDS_SECTION_KEY, parseCardContext, renderCardsSection, type CardContextEntry } from '@/lib/chat-cards/context'
 import { cardKindAllowed, personalCardKindsFor } from './personal-card-kinds'
 import { isTimeZone } from '@/lib/chat-cards/calendar'
-import { isLiveCallConversation, isLiveCallTurn } from '@/lib/live-agent/live-turn-gate'
+import { isLiveCallConversation, isLiveCallTurn, LIVE_CALL_ENDED_GRACE_MS } from '@/lib/live-agent/live-turn-gate'
 import { buildEnvironmentSection, ENVIRONMENT_SECTION_KEY } from './environment-section'
 import { LOCAL_AGENT_TOOL_NAMES } from '@/lib/ai/tools/local-agent'
 import { CLOUD_CODING_TOOL_NAMES } from '@/lib/ai/tools/cloud-coding'
@@ -958,14 +958,20 @@ export async function rebuildChatSpec(
   // Meetings, not the main agent's messages (the owner's word, 2026-12-07;
   // local-route.ts localTurnJob is the same rule on the model-call side). A
   // turn that did not ask as live but whose main job is set to a computer is
-  // checked too, so both sides name the same job. Our own model of such a
+  // checked too, with the same grace after the call's end as that side
+  // (LIVE_CALL_ENDED_GRACE_MS), so both sides name the same job. Our own model of such a
   // turn stays the main agent's pick: only where it runs follows Meetings.
   const callChat =
     !chatgptPlan &&
     mayBeLiveCallChat(claims) &&
     (liveTurn ||
       (resolvedJob.engine === 'local' &&
-        (await isLiveCallConversation(supabase, { conversationId: claims.conversationId, workspaceId: claims.workspaceId, userId: claims.userId }))))
+        (await isLiveCallConversation(supabase, {
+          conversationId: claims.conversationId,
+          workspaceId: claims.workspaceId,
+          userId: claims.userId,
+          endedGraceMs: LIVE_CALL_ENDED_GRACE_MS,
+        }))))
   const placeJob = callChat
     ? resolveJobFromSetting(
         'meetings',
@@ -983,8 +989,8 @@ export async function rebuildChatSpec(
         attachments: (turn.route?.attachmentKinds?.length ?? 0) + (turn.systemContext?.chatFiles?.length ?? 0) > 0,
       })
   const localTurn = local.decision
-  // The job a turn on the computer is counted under: Meetings for a call's chat.
-  const specJobKey: JobKey | null = callChat && localTurn ? 'meetings' : turnJob.jobKey
+  // The job a turn on the computer (or one that fell back from it) is named under: Meetings for a call's chat.
+  const specJobKey: JobKey | null = callChat && (localTurn || local.fellBack) ? 'meetings' : turnJob.jobKey
   const jobEngine: JobEngine = chatgptPlan ? 'chatgpt_plan' : localTurn ? 'local' : 'ours'
   const threadOpts = { device: isDevice, chosen }
   const modelId = chatThreadModel(route.tier, threadOpts)

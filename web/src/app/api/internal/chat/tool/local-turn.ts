@@ -38,7 +38,7 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { ChatRunTokenClaims } from '@/lib/chat/chat-run-token'
-import { localConversationJob, localTurnJob } from '@/lib/ai/jobs/local-route'
+import { localConversationJob, localTurnJob, mayBeLiveCallChat } from '@/lib/ai/jobs/local-route'
 import { readJobSettings } from '@/lib/ai/jobs/store'
 import { deviceReady, readDeviceModel } from '@/lib/local-agent/local-model-calls'
 import { withheldOnLocalChat } from '@/lib/local-agent/off-server-tools'
@@ -71,16 +71,26 @@ export async function chatTurnOnLocalModel(
     // The person's chat during one of their own calls follows Meetings (localTurnJob).
     // Either row set to a computer counts (local-model-caller.ts chatCaller):
     // more holds, never fewer.
-    const settingJob = (await localTurnJob(supabase, claims, now)) ?? jobKey
-    const rows = await readJobSettings(supabase, claims.userId, settingJob === jobKey ? [jobKey] : [settingJob, jobKey])
-    const isLocal = (r: (typeof rows)[number] | undefined) => !!r && r.engine === 'local' && !!r.deviceId
-    const row = [rows.find((r) => r.jobKey === settingJob), rows.find((r) => r.jobKey === jobKey)].find(isLocal)
-    if (!row || row.engine !== 'local' || !row.deviceId) {
+    // The conversation is read only when Meetings is set to a computer.
+    const callChat = mayBeLiveCallChat(claims)
+    const rows = await readJobSettings(supabase, claims.userId, callChat ? [jobKey, 'meetings'] : [jobKey])
+    const local = rows.filter((r) => r.engine === 'local' && !!r.deviceId)
+    const own = local.find((r) => r.jobKey === jobKey)
+    const meetings = callChat ? local.find((r) => r.jobKey === 'meetings') : undefined
+    const candidates = [
+      ...(own ? [own] : []),
+      ...(meetings && (await localTurnJob(supabase, claims, now)) === 'meetings' ? [meetings] : []),
+    ]
+    if (candidates.length === 0) {
       if (turnKey) rememberNoLocalSetting(turnKey, now)
       return false
     }
-    const device = await readDeviceModel(supabase, claims.userId, row.deviceId, now, row.model ?? null)
-    return deviceReady(device)
+    // Any of them ready is a turn that may be on a computer.
+    for (const row of candidates) {
+      const device = await readDeviceModel(supabase, claims.userId, row.deviceId as string, now, row.model ?? null)
+      if (deviceReady(device)) return true
+    }
+    return false
   } catch (err) {
     // The agent's word decides (it said not local, or we would not be here).
     console.warn('[chat-tool] local-turn setting read failed; going by the agent’s word (not local):', err instanceof Error ? err.message : String(err))

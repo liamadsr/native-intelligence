@@ -74,7 +74,7 @@ vi.mock('@/lib/website/section', () => ({
 }))
 vi.mock('@/lib/live-agent/live-turn-gate', () => ({
   isLiveCallTurn: async () => state.liveCall,
-  isLiveCallConversation: async () => state.liveCall,
+  LIVE_CALL_ENDED_GRACE_MS: 900_000, isLiveCallConversation: async () => state.liveCall,
 }))
 vi.mock('../recent-section', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../recent-section')>()),

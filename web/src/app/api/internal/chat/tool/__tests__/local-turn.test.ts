@@ -19,6 +19,8 @@ const state = vi.hoisted(() => ({
   gated: [] as Array<Record<string, unknown>>,
   /** Whether the conversation is one of the person's own calls (the gate's answer). */
   liveCall: false,
+  /** Computers that are off. */
+  off: [] as string[],
 }))
 vi.mock('@/lib/live-agent/live-turn-gate', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/live-agent/live-turn-gate')>()),
@@ -34,7 +36,7 @@ vi.mock('@/lib/ai/jobs/store', async (importOriginal) => ({
 }))
 vi.mock('@/lib/local-agent/local-model-calls', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/local-agent/local-model-calls')>()),
-  readDeviceModel: async () => state.device,
+  readDeviceModel: async (_s: unknown, _u: unknown, deviceId: string) => (state.off.includes(deviceId) ? { ...state.device, online: false } : state.device),
 }))
 vi.mock('@/lib/safety/action-review', async (importOriginal) => {
   const real = await importOriginal<typeof import('@/lib/safety/action-review')>()
@@ -75,6 +77,7 @@ beforeEach(() => {
   state.reads = 0
   state.gated = []
   state.liveCall = false
+  state.off = []
   __resetLocalTurnCache()
 })
 
@@ -240,5 +243,18 @@ describe('mayNeedLocalHold: the chat-native tools a local turn refuses are alway
 describe('withheldOnLocalTurnBody', () => {
   it('names the tool and a code the agent can act on', () => {
     expect(withheldOnLocalTurnBody('open_browser')).toMatchObject({ code: 'WITHHELD_ON_LOCAL_MODEL', error: expect.stringContaining('open_browser') })
+  })
+})
+
+describe('chatTurnOnLocalModel — two computers', () => {
+  it('a call’s chat with Meetings on a computer that is off and the conversation’s own job on one that is ready: still held', async () => {
+    const OTHER = 'bb000000-0000-4000-8000-0000000000b2'
+    state.liveCall = true
+    state.off = [OTHER]
+    state.rows = [
+      { jobKey: 'meetings', engine: 'local', deviceId: OTHER },
+      { jobKey: 'main_messages', engine: 'local', deviceId: MAC },
+    ]
+    expect(await chatTurnOnLocalModel(svc, claims(), { agentSaysLocal: false })).toBe(true)
   })
 })
