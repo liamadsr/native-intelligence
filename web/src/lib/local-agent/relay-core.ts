@@ -737,9 +737,18 @@ export function createLocalAgentRelay(deps: RelayDeps): LocalAgentRelay {
   const detached = new Set<string>()
   /** Local-model asks (phase 2) whose native confirm is open: never shown twice. */
   const localAsks = new Set<string>()
-  /** Server jobs' model calls taken or queued here (phase 4): answered one at a time, in order. */
-  const modelCalls = new Set<string>()
-  let modelCallChain: Promise<void> = Promise.resolve()
+  /**
+   * Server jobs' model calls (phase 4), answered one at a time (a laptop runs
+   * one model answer well, not several). `modelCallLine` is the server's
+   * latest pending list, in its order (a meeting's calls first, background
+   * work held while a meeting uses this computer: local-model-calls.ts
+   * pendingLocalCallIds), replaced whole at every drain, so a call listed
+   * later can overtake one listed earlier that hasn't started. A server
+   * before 2026-12-07 lists them oldest first, and they are answered in that
+   * order. `modelCallTaken`: the call in flight, never taken twice.
+   */
+  let modelCallLine: { ids: string[]; status: LocalAgentStatus; dev: LocalAgentDevice } | null = null
+  let modelCallTaken: string | null = null
   /** Stops for sessions being claimed: carried out once the start lands. */
   const stopWanted = new Set<string>()
   /**
@@ -1660,17 +1669,10 @@ export function createLocalAgentRelay(deps: RelayDeps): LocalAgentRelay {
       localAsks.add(r.id)
       void askLocalModel(r, status, dev).finally(() => localAsks.delete(r.id))
     }
-    // Server jobs' model calls for this computer's model (phase 4): one at a
-    // time (a laptop runs one model answer well, not several), never inline.
-    for (const id of pending.localModelCalls) {
-      if (disposed) return
-      if (modelCalls.has(id)) continue
-      modelCalls.add(id)
-      modelCallChain = modelCallChain
-        .then(() => (disposed ? undefined : answerModelCall(id, status, dev)))
-        .catch(() => {})
-        .finally(() => modelCalls.delete(id))
-    }
+    // Server jobs' model calls for this computer's model (phase 4): the
+    // server's order, one at a time, never inline.
+    modelCallLine = { ids: pending.localModelCalls.filter((id) => id !== modelCallTaken), status, dev }
+    takeNextModelCall()
     // A delivered message the server no longer lists is settled.
     const listed = new Set(pending.messages.map((m) => m.id))
     for (const id of delivered) if (!listed.has(id) && !unacked.has(id)) delivered.delete(id)
@@ -1715,6 +1717,26 @@ export function createLocalAgentRelay(deps: RelayDeps): LocalAgentRelay {
     }
     await answer(res.value, null)
     if (res.value === 'confirmed') void heartbeat()
+  }
+
+  /**
+   * When no model call is in flight, take the first of the server's latest
+   * list (the one in flight just ended, or a drain brought a new list). A
+   * call it lists again after it was answered is claimed in vain (409) and
+   * passed over.
+   */
+  function takeNextModelCall() {
+    if (disposed || modelCallTaken !== null || !modelCallLine) return
+    const line = modelCallLine
+    const id = line.ids.shift()
+    if (id === undefined) return
+    modelCallTaken = id
+    void answerModelCall(id, line.status, line.dev)
+      .catch(() => {})
+      .finally(() => {
+        modelCallTaken = null
+        takeNextModelCall()
+      })
   }
 
   /**

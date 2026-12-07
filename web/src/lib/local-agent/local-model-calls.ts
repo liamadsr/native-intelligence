@@ -29,25 +29,114 @@
  * nobody read (the route's request was cut off), expires calls left
  * `pending` or `claimed`, and deletes rows older than a day.
  *
- * Time-outs: a call nobody picks up in {@link LOCAL_CALL_PICKUP_MS} is
- * `expired` (the computer is asleep or its app is closed); a picked-up call
- * not answered in {@link LOCAL_CALL_ANSWER_MS}, or whose computer stops
- * checking in meanwhile (ONLINE_WINDOW_MS), is `expired` too. Either way the
- * route answers the agent at once with a plain reason, and nothing hangs.
+ * Order (2026-12-07): a computer answers one call at a time, so its pending
+ * list is in the order it should take them ({@link localCallPriority}: a
+ * meeting's calls first, then the ones a person is waiting on, then the
+ * rest, each oldest first), and while a meeting uses that computer's model
+ * ({@link meetingHoldOn}) the calls of the jobs that can wait are not listed
+ * at all ({@link heldDuringMeeting}): a call in flight can't be interrupted,
+ * and one background step takes minutes. They carry on when it ends.
+ *
+ * Time-outs: a call nobody picks up in {@link LOCAL_CALL_PICKUP_MS} while
+ * the computer is free to take it is `expired` (the computer is asleep or its
+ * app is closed). The clock doesn't run while the computer is busy with
+ * another call or the call is held for a meeting: that is only checked once
+ * the pick-up time has passed, so an ordinary call costs nothing more. A
+ * call kept waiting that way gives up after {@link LOCAL_CALL_QUEUE_MS} in
+ * all, and says why (`busy`). A picked-up call not answered in
+ * {@link LOCAL_CALL_ANSWER_MS}, or whose computer stops checking in
+ * meanwhile (ONLINE_WINDOW_MS), is `expired` too. Either way the route
+ * answers the agent with a plain reason, and nothing hangs.
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { chosenServerOnThisComputer, cleanLocalModels, jobModelsOf, type LocalJobModel, type LocalModelsReport } from './local-models'
 import { jobModelProblem } from './local-models-view'
 import { isOnline } from './store'
 import { MAX_REPORTED_COMPLETION_TOKENS, MAX_REPORTED_PROMPT_TOKENS } from './local-model-wire'
+import { JOB_KEYS, jobDefinition, type JobKey } from '@/lib/ai/jobs/catalog'
+import { readJobSettings } from '@/lib/ai/jobs/store'
 
 type Svc = SupabaseClient
 
 export const LOCAL_CALL_TABLE = 'local_model_call'
-/** How long a call waits for the computer to pick it up. */
+/** How long a call waits for the computer to pick it up, counted only while the computer is free to. */
 export const LOCAL_CALL_PICKUP_MS = 45_000
 /** How long a picked-up call may take to answer (a long local generation on a slow computer). */
 export const LOCAL_CALL_ANSWER_MS = 5 * 60_000
+/**
+ * The longest a call waits in all for its turn while the computer is busy
+ * with other calls or a meeting holds it. Three minutes: a background step
+ * already in flight takes one to three and a half, and every caller stops
+ * sooner or soon after (a chat turn's call at four minutes, a meeting's at
+ * its lease, a work run's request is cut by its own fetch at five), so a call
+ * that waits longer would only be answered for nobody.
+ */
+export const LOCAL_CALL_QUEUE_MS = 3 * 60_000
+/**
+ * A meeting holds a computer's background calls while its calls reached that
+ * computer this recently, or its capture was written this recently: three
+ * minutes covers a quiet stretch of the meeting, and lets go of a capture
+ * left open by a recorder that died (abandoned.ts).
+ */
+export const MEETING_HOLD_MS = 3 * 60_000
+/** Pending calls read to put in order, and listed to the computer. */
+const PENDING_SCAN = 24
+const PENDING_LISTED = 4
+
+/** Why a call gave up waiting for its turn (its row's reason). */
+export const BUSY_REASON = 'your computer was busy with another model call'
+export const MEETING_BUSY_REASON = 'your computer was busy with a meeting'
+
+const isJobKey = (k: string): k is JobKey => (JOB_KEYS as readonly string[]).includes(k)
+
+/**
+ * A call's place in its computer's line, lower first, from its job alone
+ * (the catalog's urgency): a meeting's calls (0), then a job someone is
+ * waiting on now (1: the person's own messages), then 'soon' (2: scheduled
+ * turns, drafts, helpers, briefings), then 'whenever' (3: the Dreamer,
+ * memory). A job the catalog doesn't know waits with 'soon'. Pure.
+ */
+export function localCallPriority(jobKey: string): number {
+  if (jobKey === 'meetings') return 0
+  if (!isJobKey(jobKey)) return 2
+  const urgency = jobDefinition(jobKey).urgency
+  return urgency === 'now' ? 1 : urgency === 'soon' ? 2 : 3
+}
+
+/**
+ * Whether a job's calls wait while a meeting uses the computer: every one
+ * nobody is waiting on now. Not a recording's own title and notes
+ * (`recording_notes`): they are written right after the meeting's pass, inside
+ * the hold's last minutes, and are part of what the person is waiting for. Pure.
+ */
+export function heldDuringMeeting(jobKey: string): boolean {
+  return jobKey !== 'recording_notes' && localCallPriority(jobKey) >= 2
+}
+
+/**
+ * Whether a meeting is using this computer's model now: a meeting's call
+ * reached it in the last {@link MEETING_HOLD_MS}, or the person's Meetings
+ * job runs on it and one of their captures is open and was written that
+ * recently (a live recorder writes on every utterance, so this covers the
+ * first minute of a meeting, before its first call). Only read when a held
+ * job's call is waiting. A failed read is no meeting: background work is
+ * never held for ever on a read that can't be done.
+ */
+export async function meetingHoldOn(svc: Svc, userId: string, deviceId: string, now = Date.now()): Promise<boolean> {
+  const since = new Date(now - MEETING_HOLD_MS).toISOString()
+  try {
+    const [calls, captures, settings] = await Promise.all([
+      svc.from(LOCAL_CALL_TABLE).select('id').eq('user_id', userId).eq('device_id', deviceId).eq('job_key', 'meetings').gt('created_at', since).limit(1),
+      svc.from('captures').select('id').eq('user_id', userId).is('ended_at', null).neq('status', 'archived').neq('is_eval', true).gt('updated_at', since).limit(1),
+      readJobSettings(svc, userId, ['meetings']).catch(() => []),
+    ])
+    if (!calls.error && (calls.data ?? []).length > 0) return true
+    const meetingsHere = settings.some((s) => s.jobKey === 'meetings' && s.engine === 'local' && s.deviceId === deviceId)
+    return meetingsHere && !captures.error && (captures.data ?? []).length > 0
+  } catch {
+    return false
+  }
+}
 /** How often a picked-up call checks that its computer still checks in. */
 const ALIVE_CHECK_MS = 10_000
 /** Rows older than this are deleted when a new call is written (their request and answer were cleared already). */
@@ -228,7 +317,8 @@ export async function enqueueLocalCall(svc: Svc, input: EnqueueInput, now = Date
       request: input.request,
       model_label: input.modelLabel.slice(0, 256),
       created_at: new Date(now).toISOString(),
-      expires_at: new Date(now + LOCAL_CALL_PICKUP_MS + LOCAL_CALL_ANSWER_MS + 60_000).toISOString(),
+      // Its whole wait in the line, then its answer, and a minute to spare: the sweep never ends a call still waiting its turn.
+      expires_at: new Date(now + Math.max(LOCAL_CALL_PICKUP_MS, LOCAL_CALL_QUEUE_MS) + LOCAL_CALL_ANSWER_MS + 60_000).toISOString(),
     })
     .select('id')
     .maybeSingle()
@@ -236,22 +326,53 @@ export async function enqueueLocalCall(svc: Svc, input: EnqueueInput, now = Date
   return (data as { id: string }).id
 }
 
-/** The computer's pending calls (ids only: it claims each to read it), oldest first. None without the table. */
+/**
+ * Whether a job set to a computer's model would now only wait there: it is a
+ * job that can wait, set to a local model on a computer a meeting is using
+ * ({@link meetingHoldOn}). A job's start reads it (the Dreamer's), so a run
+ * isn't begun only to have every call held. False on any failed read.
+ */
+export async function jobHeldByMeeting(svc: Svc, userId: string, jobKey: JobKey, now = Date.now()): Promise<boolean> {
+  if (!heldDuringMeeting(jobKey)) return false
+  try {
+    const [setting] = await readJobSettings(svc, userId, [jobKey])
+    if (!setting || setting.engine !== 'local' || !setting.deviceId) return false
+    return await meetingHoldOn(svc, userId, setting.deviceId, now)
+  } catch {
+    return false
+  }
+}
+
+/**
+ * The computer's pending calls (ids only: it claims each to read it), in the
+ * order it should take them: {@link localCallPriority}, then oldest first.
+ * While a meeting uses the computer ({@link meetingHoldOn}), the calls of
+ * jobs that can wait are left out; the hold is read only when one of them
+ * would be listed. An app that answers in the order it first saw the calls
+ * (before 2026-12-07) still answers every one. None without the table.
+ */
 export async function pendingLocalCallIds(svc: Svc, userId: string, deviceId: string, now = Date.now()): Promise<string[]> {
   const { data, error } = await svc
     .from(LOCAL_CALL_TABLE)
-    .select('id')
+    .select('id, job_key, created_at')
     .eq('user_id', userId)
     .eq('device_id', deviceId)
     .eq('status', 'pending')
     .gt('expires_at', new Date(now).toISOString())
     .order('created_at', { ascending: true })
-    .limit(4)
+    .limit(PENDING_SCAN)
   if (error) {
     if (isMissing(error)) return []
     throw new Error(`local model calls read failed: ${error.message}`)
   }
-  return ((data ?? []) as Array<{ id: string }>).map((r) => r.id)
+  const rows = ((data ?? []) as Array<{ id: string; job_key: string; created_at: string }>).map((r, i) => ({ ...r, priority: localCallPriority(r.job_key), i }))
+  // Stable: the read's own order (oldest first) breaks a tie.
+  rows.sort((a, b) => a.priority - b.priority || a.i - b.i)
+  let listed = rows.slice(0, PENDING_LISTED)
+  if (listed.some((r) => heldDuringMeeting(r.job_key)) && (await meetingHoldOn(svc, userId, deviceId, now))) {
+    listed = rows.filter((r) => !heldDuringMeeting(r.job_key)).slice(0, PENDING_LISTED)
+  }
+  return listed.map((r) => r.id)
 }
 
 /**
@@ -319,8 +440,10 @@ function tokensOf(reply: unknown): { input_tokens?: number; output_tokens?: numb
 export type LocalCallOutcome =
   | { kind: 'answered'; reply: unknown }
   | { kind: 'failed'; reason: string }
-  /** Nobody picked it up in time: the computer is asleep, or its app closed. */
+  /** Nobody picked it up in time while the computer was free to: it is asleep, or its app closed. */
   | { kind: 'not_picked_up' }
+  /** It waited its turn too long ({@link LOCAL_CALL_QUEUE_MS}): the computer was busy with other calls, or a meeting held it. */
+  | { kind: 'busy'; meeting: boolean }
   /** Picked up but not answered in time, or the computer stopped checking in. */
   | { kind: 'timed_out'; lost: boolean }
   /** The agent hung up first. */
@@ -332,11 +455,55 @@ export interface AwaitDeps {
   signal?: AbortSignal
   pickupMs?: number
   answerMs?: number
+  queueMs?: number
   /** Epoch ms the caller stops waiting (C7): the call is expired then, as when it hangs up. */
   until?: number
 }
 
-type CallRow = { status: string; created_at: string; claimed_at: string | null; reply: unknown; reason: string | null; device_id: string; user_id: string }
+type CallRow = { status: string; created_at: string; claimed_at: string | null; reply: unknown; reason: string | null; device_id: string; user_id: string; job_key: string }
+
+/** Why a pending call hasn't been taken, as far as the computer's other calls and a meeting say. */
+interface QueueState {
+  /** Since when the computer has been free to take it (epoch ms); `now` while it isn't. */
+  freeSince: number
+  why: 'busy' | 'meeting' | null
+}
+
+/**
+ * Read why a pending call is still waiting (rule 3 of 2026-12-07), only once
+ * its pick-up time has passed: held for a meeting, or another of the
+ * computer's calls is in flight (claimed, inside its answer time, and the
+ * computer still checking in), or one ended only lately. A failed read says
+ * nothing (the plain pick-up clock then decides).
+ */
+async function queueStateOf(svc: Svc, callId: string, row: CallRow, now: number, answerMs: number): Promise<QueueState> {
+  const created = Date.parse(row.created_at)
+  const free: QueueState = { freeSince: created, why: null }
+  try {
+    const [held, others] = await Promise.all([
+      heldDuringMeeting(row.job_key) ? meetingHoldOn(svc, row.user_id, row.device_id, now) : Promise.resolve(false),
+      svc
+        .from(LOCAL_CALL_TABLE)
+        .select('id, status, answered_at')
+        .eq('user_id', row.user_id)
+        .eq('device_id', row.device_id)
+        .neq('id', callId)
+        .gt('claimed_at', new Date(now - answerMs).toISOString()),
+    ])
+    if (held) return { freeSince: now, why: 'meeting' }
+    if (others.error) return free
+    const rows = (others.data ?? []) as Array<{ status: string; answered_at: string | null }>
+    if (rows.some((r) => r.status === 'claimed')) {
+      // A call in flight on a computer that stopped checking in is its own waiter's to end (lost): not busy.
+      const { data } = await svc.from('user_device').select('last_seen_at').eq('user_id', row.user_id).eq('id', row.device_id).maybeSingle()
+      if (isOnline((data as { last_seen_at?: string | null } | null)?.last_seen_at ?? null, now)) return { freeSince: now, why: 'busy' }
+    }
+    const ended = rows.map((r) => (r.answered_at ? Date.parse(r.answered_at) : NaN)).filter((n) => Number.isFinite(n) && n > created)
+    return ended.length > 0 ? { freeSince: Math.max(...ended), why: 'busy' } : free
+  } catch {
+    return free
+  }
+}
 
 /** Move a call out of `from` (pending or claimed) to `expired`, clearing its request. True when this write did it. */
 async function expireCall(svc: Svc, callId: string, from: 'pending' | 'claimed', reason: string): Promise<boolean> {
@@ -389,10 +556,15 @@ export async function awaitLocalCall(svc: Svc, callId: string, deps: AwaitDeps =
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)))
   const pickupMs = deps.pickupMs ?? LOCAL_CALL_PICKUP_MS
   const answerMs = deps.answerMs ?? LOCAL_CALL_ANSWER_MS
+  const queueMs = deps.queueMs ?? LOCAL_CALL_QUEUE_MS
   let delay = 150
   let lastAliveCheck = now()
+  // The pick-up clock runs from here (the row's creation until a check moves it).
+  let freeSince = 0
+  // What kept the call waiting when last read (queueStateOf), if anything did.
+  let waitedOn: QueueState['why'] = null
   for (;;) {
-    const { data, error } = await svc.from(LOCAL_CALL_TABLE).select('status, created_at, claimed_at, reply, reason, device_id, user_id').eq('id', callId).maybeSingle()
+    const { data, error } = await svc.from(LOCAL_CALL_TABLE).select('status, created_at, claimed_at, reply, reason, device_id, user_id, job_key').eq('id', callId).maybeSingle()
     if (error) throw new Error(`local model call read failed: ${error.message}`)
     const row = data as CallRow | null
     if (!row) return { kind: 'failed', reason: 'The call to your computer was removed.' }
@@ -402,14 +574,39 @@ export async function awaitLocalCall(svc: Svc, callId: string, deps: AwaitDeps =
       return { kind: 'answered', reply: row.reply }
     }
     if (row.status === 'failed') return { kind: 'failed', reason: row.reason ?? 'Your computer couldn’t run the model.' }
-    if (row.status === 'expired') return row.claimed_at ? { kind: 'timed_out', lost: false } : { kind: 'not_picked_up' }
+    if (row.status === 'expired') {
+      if (row.claimed_at) return { kind: 'timed_out', lost: false }
+      if (row.reason === BUSY_REASON || row.reason === MEETING_BUSY_REASON) return { kind: 'busy', meeting: row.reason === MEETING_BUSY_REASON }
+      return { kind: 'not_picked_up' }
+    }
     if (deps.signal?.aborted || (deps.until !== undefined && t >= deps.until)) {
+      // The caller's deadline came while the call only waited its turn: say what kept it.
+      if (!deps.signal?.aborted && row.status === 'pending' && waitedOn) {
+        const meeting = waitedOn === 'meeting'
+        if (await expireCall(svc, callId, 'pending', meeting ? MEETING_BUSY_REASON : BUSY_REASON)) return { kind: 'busy', meeting }
+        continue
+      }
       if (await expireCall(svc, callId, row.status === 'claimed' ? 'claimed' : 'pending', 'the job stopped waiting')) return { kind: 'aborted' }
       continue
     }
-    if (row.status === 'pending' && t - Date.parse(row.created_at) > pickupMs) {
-      if (await expireCall(svc, callId, 'pending', 'your computer didn’t pick it up')) return { kind: 'not_picked_up' }
-      continue
+    if (row.status === 'pending') {
+      const created = Date.parse(row.created_at)
+      // Kept waiting its turn too long: say what kept it.
+      if (waitedOn && t - created > queueMs) {
+        const meeting = waitedOn === 'meeting'
+        if (await expireCall(svc, callId, 'pending', meeting ? MEETING_BUSY_REASON : BUSY_REASON)) return { kind: 'busy', meeting }
+        continue
+      }
+      if (t - Math.max(created, freeSince) > pickupMs) {
+        // Only now, past the pick-up time, is it worth asking whether the computer was free to take it.
+        const state = await queueStateOf(svc, callId, row, t, answerMs)
+        freeSince = Math.max(freeSince, state.freeSince)
+        if (state.why) waitedOn = state.why
+        if (t - Math.max(created, freeSince) > pickupMs) {
+          if (await expireCall(svc, callId, 'pending', 'your computer didn’t pick it up')) return { kind: 'not_picked_up' }
+          continue
+        }
+      }
     }
     if (row.status === 'claimed' && row.claimed_at) {
       if (t - Date.parse(row.claimed_at) > answerMs) {
@@ -438,6 +635,11 @@ export function outcomeReason(o: Exclude<LocalCallOutcome, { kind: 'answered' }>
       return o.reason
     case 'not_picked_up':
       return `${name} didn’t pick up the model call (it may be asleep, or the app closed).`
+    case 'busy':
+      // The computer was there all along: never "asleep" for a call that only waited its turn.
+      return o.meeting
+        ? `${name} was busy with a meeting, so this model call stopped waiting for it.`
+        : `${name} was busy with another model call, so this one stopped waiting for it.`
     case 'timed_out':
       return o.lost ? `${name} stopped checking in while its model was answering.` : `The model on ${name} took too long to answer.`
     case 'aborted':

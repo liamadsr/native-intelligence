@@ -18,7 +18,9 @@
  *      COMPUTER_UNAVAILABLE: the AI SDK does not retry a 424, so the step
  *      fails at once with the plain sentence);
  *   4. queues it (local_model_call, migration 733), rings the computer, and
- *      waits for its answer (local-model-calls.ts: 45 s to pick up, 5 min to
+ *      waits for its answer (local-model-calls.ts: 45 s to pick up while the
+ *      computer is free to, at most 3 min in all for its turn while the
+ *      computer is busy with other calls or a meeting holds it, 5 min to
  *      answer, a computer that stops checking in is given up on after 10 s;
  *      a one-shot's token names when its caller stops waiting, and the call
  *      is expired then, as when the agent hangs up);
@@ -58,8 +60,8 @@ import { ringDoorbell } from '@/lib/local-agent/doorbell'
 import { withheldOffServer, withheldOnLocalChat } from '@/lib/local-agent/off-server-tools'
 
 export const dynamic = 'force-dynamic'
-/** Pick-up (45 s) plus the answer (5 min), and a little to spare. */
-export const maxDuration = 360
+/** The wait for its turn (3 min at most) plus the answer (5 min), and a little to spare: under the edge's 15 minutes. */
+export const maxDuration = 540
 
 /** An OpenAI-shaped error, which the AI SDK reads into its error. */
 function openAiError(status: number, code: string, message: string): Response {
