@@ -671,6 +671,9 @@ export interface LocalAgentStatus {
    *  server jobs' model calls with its picked model). The relay says
    *  `localModelCalls` in its heartbeat's capabilities. */
   localModelCalls?: boolean;
+  /** How many server jobs' model calls this desktop answers at once (2 since
+   *  0.2.120). Absent: one at a time, as every desktop before it. */
+  localModelCallsAtOnce?: number;
   /** "Local models found for you, one per job": a model call may name its own
    *  model, `local_models_request_change` takes a server's yes for jobs (no
    *  model) and `off:<id>`, and `local_models_list` reports installed servers.
@@ -937,6 +940,9 @@ export function toLocalAgentStatus(raw: unknown): LocalAgentStatus | null {
     ...(r.baseBranch === true ? { baseBranch: true } : {}),
     ...(r.localModels === true ? { localModels: true } : {}),
     ...(r.localModelCalls === true ? { localModelCalls: true } : {}),
+    ...(typeof r.localModelCallsAtOnce === 'number' && Number.isInteger(r.localModelCallsAtOnce) && r.localModelCallsAtOnce > 1
+      ? { localModelCallsAtOnce: r.localModelCallsAtOnce }
+      : {}),
     ...(r.localModelPerJob === true ? { localModelPerJob: true } : {}),
     ...(r.backgroundJobs === true
       ? {

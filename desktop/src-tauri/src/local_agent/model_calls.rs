@@ -2,7 +2,7 @@
 //! computer (docs/plans/models-and-jobs.md, phase 4: `local_models_call`).
 //!
 //! The job stays on Native Intelligence's server: its agent loop, its tools,
-//! its data. Only one model call at a time comes here, through the relay
+//! its data. Only its model calls come here, a few at a time, through the relay
 //! (the page claims it from the app, hands its request to this command, and
 //! posts the answer back). This side:
 //!
@@ -22,7 +22,7 @@
 //!   the chosen one and `stream` to false. The POST carries
 //!   `content-type: application/json` and nothing else: no key, no cookie, no
 //!   header of the app's.
-//! - **Bounded.** One call at a time ([`ONE_AT_A_TIME`]), a request of at
+//! - **Bounded.** Two calls at a time ([`CALLS_AT_ONCE`]), a request of at
 //!   most [`MAX_REQUEST_BYTES`], an answer of at most [`MAX_REPLY_BYTES`],
 //!   [`CALL_TIMEOUT`] in all; no proxy and no redirect.
 //!
@@ -189,9 +189,16 @@ pub fn known_windows() -> Vec<(String, String, u32)> {
         .unwrap_or_default()
 }
 
-/// One call at a time on this computer: a local model answers one call at a
-/// time anyway, and a second would only wait inside the server.
-pub static ONE_AT_A_TIME: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
+/// How many calls this computer answers at once. Two: a meeting's or a
+/// person's call no longer waits minutes behind a background job's. The page
+/// decides which calls get the slots (it keeps one for the calls a person is
+/// waiting on) and learns the number from the status
+/// ([`super::StatusReport::local_model_calls_at_once`]). Whether the two run
+/// side by side or one waits inside the model server is that server's
+/// setting (Ollama's `OLLAMA_NUM_PARALLEL`, LM Studio's "Max Concurrent
+/// Predictions"): a third never reaches it from here.
+pub const CALLS_AT_ONCE: usize = 2;
+pub static AT_ONCE: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(CALLS_AT_ONCE);
 
 /// The body sent to the model server: the request's allowed fields, the
 /// chosen model, `stream: false`. `Err` with a sentence when it is refused.
@@ -526,14 +533,14 @@ pub async fn target(ctx: &Ctx, request: &Value) -> Result<(Target, bool), String
     }
 }
 
-/// The whole call: one at a time, to a server and model the person said
+/// The whole call: at most [`CALLS_AT_ONCE`] at a time, to a server and model the person said
 /// yes to on this computer (a job's own model checked usable first), and
 /// nowhere else.
 pub async fn call(ctx: Ctx, request: &Value) -> Result<Value, String> {
-    let _turn = tokio::time::timeout(CALL_TIMEOUT, ONE_AT_A_TIME.acquire())
+    let _turn = tokio::time::timeout(CALL_TIMEOUT, AT_ONCE.acquire())
         .await
-        .map_err(|_| "this computer's model is busy with another call".to_string())?
-        .map_err(|_| "this computer's model is busy with another call".to_string())?;
+        .map_err(|_| "this computer's model is busy with other calls".to_string())?
+        .map_err(|_| "this computer's model is busy with other calls".to_string())?;
     let prepared = tokio::time::timeout(PREPARE_TIMEOUT, async {
         let (t, per_job) = target(&ctx, request).await?;
         // The chosen model works as it did: only a job's own model is checked.
@@ -942,11 +949,11 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn one_call_at_a_time() {
-        let held = ONE_AT_A_TIME.acquire().await.unwrap();
-        assert!(ONE_AT_A_TIME.try_acquire().is_err());
+    async fn two_calls_at_a_time_and_no_more() {
+        let held = AT_ONCE.acquire_many(CALLS_AT_ONCE as u32).await.unwrap();
+        assert!(AT_ONCE.try_acquire().is_err());
         drop(held);
-        // Free again (another test's call may take it for a moment: waited for, not tried once).
-        assert!(tokio::time::timeout(CALL_TIMEOUT, ONE_AT_A_TIME.acquire()).await.is_ok_and(|p| p.is_ok()));
+        // Free again (another test's call may take a slot for a moment: waited for, not tried once).
+        assert!(tokio::time::timeout(CALL_TIMEOUT, AT_ONCE.acquire()).await.is_ok_and(|p| p.is_ok()));
     }
 }

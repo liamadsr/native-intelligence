@@ -3,6 +3,18 @@
 Merged changes that do nothing for people until a new desktop build is released (`./release.sh`, on the Mac).
 Remove an entry once a release has shipped it.
 
+## Local models: two model calls at once
+
+The app answers two of the server's model calls at a time instead of one (`CALLS_AT_ONCE` in
+`src-tauri/src/local_agent/model_calls.rs`) and reports the number in its status. The page keeps one of
+the two for a meeting's or a person's call, so a background job (the Dreamer) never makes a meeting or a
+chat wait for its step to end. With an older app nothing changes: one call at a time, a meeting's first.
+Whether the two are answered side by side depends on the model server (Ollama's `OLLAMA_NUM_PARALLEL`,
+LM Studio's "Max Concurrent Predictions").
+
+To check on the released build: record a meeting on a local model while a second job runs on the same
+computer, and see the meeting's live notes keep arriving.
+
 ## Studio: exports on this computer, with our own FFmpeg
 
 Every Studio export in the desktop app goes to our server today: FFmpeg's pin in

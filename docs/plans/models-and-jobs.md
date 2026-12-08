@@ -1047,6 +1047,25 @@ then carried on), and whether a work run's step that waited its turn and then an
 is cut by the agent's own fetch (Node's default five-minute wait for a response's headers)
 before the route's limits.
 
+**Two calls at once on the computer (2026-12-07).** A call in flight can't be interrupted, so
+even with the order above a meeting's call that arrives while a background step is answering
+waits for it. The desktop app now answers two calls at once (`CALLS_AT_ONCE` in
+`model_calls.rs`, from the release after 0.2.119) and says so in its status
+(`localModelCallsAtOnce`; a desktop before it says nothing and stays at one). The server's
+pending list marks the calls a meeting or a person waits on (`waitedOn`: priority 0 or 1), and
+the page (`takeModelCalls` in `relay-core.ts`) takes up to two, of which at most one is a call
+nobody waits on: background work never holds both, so the next meeting or chat call starts at
+once. Two waited-on calls run together (two chats, or a chat beside a meeting). Whether the two
+are answered side by side or one waits inside the model server is that server's setting, not
+ours: Ollama's `OLLAMA_NUM_PARALLEL` (chosen from memory on Apple's MLX engine when unset, 1
+elsewhere) and LM Studio's "Max Concurrent Predictions" (4 by default, its llama.cpp engine
+only). Ollama multiplies a model's context allocation by that number. No setting of ours.
+
+Not proven: nothing ran on a real computer. Owed: two calls answered together on a real model
+server and how much slower each is, memory with two contexts on a 32K window, and a call that
+waits inside a model server that answers one at a time (it is claimed, so its five-minute
+answer clock and the desktop's 290-second limit run while it waits).
+
 ### Not verified
 - A real local model answering a real chat turn end to end (adapter → route → queue → desktop
   → answer streamed): every piece is tested with fakes, never together.

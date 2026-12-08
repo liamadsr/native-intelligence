@@ -18,7 +18,7 @@
  * and every upload renews the lease (2 min) and moves the ledger (ledger.ts).
  */
 
-import { pendingLocalCallIds } from './local-model-calls'
+import { pendingLocalCalls, type PendingLocalCall } from './local-model-calls'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { ensureMacEnvironment } from '@/lib/environments/mac'
 import { BACKGROUND_GRANT, BACKGROUND_WORKERS, cleanWorkerOffers, isBaseBranch, isMissingColumnError, isMacCapability, isModelChoice, isWorkerId, type MacCapability, type MacWorkerOffer } from '@/lib/environments/types'
@@ -505,7 +505,7 @@ export interface PendingWork {
    * local-model-calls.ts), oldest first: the relay claims each by id and
    * answers it. Absent when there is none.
    */
-  localModelCalls?: Array<{ id: string }>
+  localModelCalls?: Array<{ id: string; waitedOn?: true }>
 }
 
 function resumeOf(r: DbSession): { eveSessionId: string; streamIndex: number } | null {
@@ -583,8 +583,9 @@ export async function pendingFor(svc: Svc, userId: string, deviceId: string): Pr
   const asks = await takeLocalModelRequests(svc, userId, deviceId, now)
   if (asks.length > 0) out.localModelRequests = asks
   // Best effort: before 733 (no table) or on a failed read, the calls wait for the next poll.
-  const calls = await pendingLocalCallIds(svc, userId, deviceId, now).catch(() => [] as string[])
-  if (calls.length > 0) out.localModelCalls = calls.map((id) => ({ id }))
+  const calls = await pendingLocalCalls(svc, userId, deviceId, now).catch(() => [] as PendingLocalCall[])
+  // `waitedOn` only when true: a page before it reads the id alone.
+  if (calls.length > 0) out.localModelCalls = calls.map((c) => (c.waitedOn ? { id: c.id, waitedOn: true } : { id: c.id }))
   return out
 }
 

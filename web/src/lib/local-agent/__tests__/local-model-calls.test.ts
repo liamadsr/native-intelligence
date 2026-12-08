@@ -8,6 +8,7 @@ import {
   enqueueLocalCall,
   outcomeReason,
   pendingLocalCallIds,
+  pendingLocalCalls,
   readDeviceModel,
   readLocalComputers,
   sweepLocalCalls,
@@ -326,6 +327,13 @@ describe('the order a computer takes its calls in', () => {
     const mine = await enqueueJob(svc, 'main_messages', t0 - 2_000)
     // Only four are listed: the Dreamer's newer call waits for a later list.
     expect(await pendingLocalCallIds(svc, ANA, ANA_MAC, t0)).toEqual([mine, drafts, helpers, dreamer])
+    // Each says whether a meeting or a person waits on it: a computer answering two at once keeps a slot for those.
+    expect(await pendingLocalCalls(svc, ANA, ANA_MAC, t0)).toEqual([
+      { id: mine, waitedOn: true },
+      { id: drafts, waitedOn: false },
+      { id: helpers, waitedOn: false },
+      { id: dreamer, waitedOn: false },
+    ])
     const meeting = await enqueueJob(svc, 'meetings', t0 - 1_000)
     // The meeting's call is the newest and goes first; while it is there the jobs that can wait are not listed.
     expect(await pendingLocalCallIds(svc, ANA, ANA_MAC, t0)).toEqual([meeting, mine])
