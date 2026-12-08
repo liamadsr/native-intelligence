@@ -16,6 +16,7 @@ import {
   jobHeldByMeeting,
   localCallPriority,
   meetingHoldOn,
+  MEETING_START_HOLD_MS,
   BUSY_REASON,
   MEETING_BUSY_REASON,
   LOCAL_CALL_KEEP_MS,
@@ -376,6 +377,25 @@ describe('background calls held while a meeting uses the computer', () => {
     // An ended capture, or an archived one, holds nothing.
     expect(await meetingHoldOn(seed([capture(t0 - 10_000, { ended_at: new Date(t0).toISOString() })], [meetingsHere]), ANA, ANA_MAC, t0)).toBe(false)
     expect(await meetingHoldOn(seed([capture(t0 - 10_000, { status: 'archived' })], [meetingsHere]), ANA, ANA_MAC, t0)).toBe(false)
+  })
+
+  it('a recording nobody has spoken in yet holds it from its start, for ten minutes and no longer', async () => {
+    const t0 = Date.now()
+    // Started 3 min 19 s ago and never written since: people are still joining.
+    const quiet = (startedAgo: number, over: Row = {}) => {
+      const at = new Date(t0 - startedAgo).toISOString()
+      return { id: CAPTURE, user_id: ANA, workspace_id: WS, status: 'ready', ended_at: null, created_at: at, updated_at: at, ...over }
+    }
+    const seed = (captures: Row[], settings: Row[]) => fakeDb({ user_device: [device()], captures, ai_job_setting: settings }) as unknown as SupabaseClient
+    expect(await meetingHoldOn(seed([quiet(199_000)], [meetingsHere]), ANA, ANA_MAC, t0)).toBe(true)
+    expect(await meetingHoldOn(seed([quiet(MEETING_START_HOLD_MS - 1_000)], [meetingsHere]), ANA, ANA_MAC, t0)).toBe(true)
+    // A recorder that died at its start lets go.
+    expect(await meetingHoldOn(seed([quiet(MEETING_START_HOLD_MS + 1_000)], [meetingsHere]), ANA, ANA_MAC, t0)).toBe(false)
+    // Meetings on our models, an ended recording, an eval's or an archived one: no hold.
+    expect(await meetingHoldOn(seed([quiet(199_000)], []), ANA, ANA_MAC, t0)).toBe(false)
+    expect(await meetingHoldOn(seed([quiet(199_000, { ended_at: new Date(t0).toISOString() })], [meetingsHere]), ANA, ANA_MAC, t0)).toBe(false)
+    expect(await meetingHoldOn(seed([quiet(199_000, { is_eval: true })], [meetingsHere]), ANA, ANA_MAC, t0)).toBe(false)
+    expect(await meetingHoldOn(seed([quiet(199_000, { status: 'archived' })], [meetingsHere]), ANA, ANA_MAC, t0)).toBe(false)
   })
 
   it('a Dreamer set to that computer waits to start; one on our models, or with no meeting, doesn’t', async () => {
