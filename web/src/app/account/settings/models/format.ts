@@ -1,6 +1,7 @@
 /**
- * Words and numbers for Settings › Models: the API's codes and kinds as the
- * page says them. Pure.
+ * Words and numbers for Settings › Model providers (the route stays
+ * /account/settings/models): the API's codes and kinds as the page says
+ * them. Pure.
  */
 import type { AiJobErrorCode } from '@/lib/ai/jobs/api-types'
 import type { JobEngine, JobPayer, JobPlace } from '@/lib/ai/jobs/catalog'
@@ -13,11 +14,21 @@ export const CHATGPT_CONNECT_HREF = '/auth/chatgpt?connect=1'
 /** The job whose model Preferences shows: the main agent, the person's own messages. */
 export const MAIN_AGENT_JOB = 'main_messages'
 
-/** The page's tabs (`?tab=` names one). */
+/**
+ * The page's tabs (`?tab=` names one): the main one (`jobs`: the providers
+ * and the job list) and Activity. `engines` is the main tab too: the Engines
+ * tab it named is now the providers block at its top, and the ChatGPT
+ * connect still comes back to `?tab=engines`.
+ */
 export type ModelsTab = 'jobs' | 'engines' | 'activity'
 
 export function isModelsTab(v: unknown): v is ModelsTab {
   return v === 'jobs' || v === 'engines' || v === 'activity'
+}
+
+/** The tab a `?tab=` value opens: Activity, else the main one. */
+export function shownTab(tab: ModelsTab): 'jobs' | 'activity' {
+  return tab === 'activity' ? 'activity' : 'jobs'
 }
 
 /** A refused save, in a few plain words. */
@@ -29,10 +40,10 @@ const SAVE_ERRORS: Record<AiJobErrorCode, string> = {
   JOB_LOCKED: 'This job can’t be changed.',
   ENGINE_NOT_AVAILABLE: 'That isn’t available for this job yet.',
   DEVICE_REQUIRED: 'Choose a computer for this job first.',
-  DEVICE_NOT_READY: 'That computer can’t run this job. Pick a local model on it on the Engines tab first.',
+  DEVICE_NOT_READY: 'That computer can’t run this job. Add a local model on it under Configured providers first.',
   NOT_FOUND: 'This job is gone. Reload the page.',
   BAD_REQUEST: 'Couldn’t save that setting.',
-  AGENT_NOT_ALLOWED: 'That computer hasn’t said yes to background jobs for this agent. Ask it on the Engines tab first.',
+  AGENT_NOT_ALLOWED: 'That computer hasn’t said yes to background jobs for this agent. Add it under Configured providers first.',
 }
 
 export const SAVE_FAILED = 'Couldn’t save. The job keeps the setting it had.'
@@ -87,8 +98,8 @@ export function engineLabel(engine: JobEngine): string {
 }
 
 /**
- * Where a job's next run happens, in a few words (the Jobs tab's line under
- * each job, agreeing with the Engines tab's cards): the engine, and the
+ * Where a job's next run happens, in a few words (what a job's info button
+ * says, agreeing with the providers above the list): the engine, and the
  * place when it isn't our server.
  */
 /** Where a job runs, for "Runs on …": "our models", "your ChatGPT plan", "Claude Code · your computer". */

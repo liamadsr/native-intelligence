@@ -24,7 +24,8 @@ import { ModelsView } from '../models-view'
 import type { AiJobsBulkItem, AiJobsBulkResult, AiJobsResponse } from '@/lib/ai/jobs/api-types'
 import type { JobKey } from '@/lib/ai/jobs/catalog'
 import { ANA_LAPTOP, ANA_STUDIO, jobAfterReset, jobAfterSave, makeResponse } from './fixtures'
-import { EVERYTHING_LINE, EVERYTHING_PROMPT } from '../everything-row'
+import { EVERYTHING_LINE, EVERYTHING_PROMPT, EVERYTHING_SHORT } from '../everything-row'
+import { readAbout } from './info'
 
 let container: HTMLDivElement
 let root: Root
@@ -91,7 +92,8 @@ const trigger = (name: string) =>
 const options = () => [...document.querySelectorAll('[role="option"]')] as HTMLElement[]
 const option = (label: string) => options().find((o) => o.textContent?.startsWith(label))!
 const section = () => container.querySelector('[data-everything]')
-const where = (key: string) => container.querySelector(`[data-job-row="${key}"] [data-job-where]`)?.textContent
+/** Where a job runs, as its info button says it. */
+const where = async (key: string) => (await readAbout(container.querySelector(`[data-job-row="${key}"]`)!))?.querySelector('[data-job-where]')?.textContent
 const bulkCalls = () => state.calls.filter((c) => c.url === '/api/account/ai-jobs/bulk')
 
 describe('Everything', () => {
@@ -100,7 +102,10 @@ describe('Everything', () => {
     await mount()
     const s = section()!
     expect(s.querySelector('h3')?.textContent).toBe('Everything')
-    expect(s.textContent).toContain(EVERYTHING_LINE)
+    // One short line on the row; the whole sentence behind its info button.
+    expect(s.textContent).toContain(EVERYTHING_SHORT)
+    expect(s.textContent).not.toContain(EVERYTHING_LINE)
+    expect((await readAbout(s))!.querySelector('[data-everything-about]')?.textContent).toBe(EVERYTHING_LINE)
     expect(s.compareDocumentPosition(container.querySelector('[data-job-group]')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(trigger('Everything engine')!.textContent).toContain(EVERYTHING_PROMPT)
     expect(trigger('Everything model')).toBeUndefined()
@@ -123,9 +128,9 @@ describe('Everything', () => {
     expect(items).toHaveLength(9)
     expect(items.find((i) => i.key === 'dreamer')).toEqual({ key: 'dreamer', setting: expect.objectContaining({ engine: 'local', model: null, effort: null, deviceId: ANA_STUDIO.deviceId }) })
     expect(items.some((i) => i.key === 'skills')).toBe(false)
-    expect(where('dreamer')).toBe('Runs on qwen3:32b on Ana’s Studio')
-    expect(where('memory')).toBe('Runs on qwen3:32b on Ana’s Studio')
-    expect(where('skills')).not.toContain('Ana’s Studio')
+    expect(await where('dreamer')).toBe('Runs on qwen3:32b on Ana’s Studio')
+    expect(await where('memory')).toBe('Runs on qwen3:32b on Ana’s Studio')
+    expect(await where('skills')).not.toContain('Ana’s Studio')
     expect(section()!.querySelector('[data-everything-done]')?.textContent).toContain(
       '9 jobs now run on qwen3:32b on Ana’s Studio. 2 stay as they were, as they can’t run there: Skills and flows and Cloud coding runs.',
     )
@@ -148,12 +153,12 @@ describe('Everything', () => {
     const items = bulkCalls()[0].body.items
     expect(items.find((i) => i.key === 'dreamer')).toEqual({ key: 'dreamer', setting: { engine: 'ours', model: 'claude-opus-5-5', effort: null } })
     expect(items.find((i) => i.key === 'meetings')).toEqual({ key: 'meetings', reset: 'engine' })
-    expect(where('dreamer')).toBe('Runs on our models')
+    expect(await where('dreamer')).toBe('Runs on our models')
     expect(trigger('Dreamer model')!.textContent).toContain('Claude Opus 5.5')
     const done = section()!.querySelector('[data-everything-done]')!.textContent!
     expect(done).toBe('9 jobs now run on Claude Opus 5.5. 1 uses Auto instead, as it can’t run Claude Opus 5.5: Meeting copilot and replies. Undo')
     expect(section()!.querySelector('[data-everything-failed]')?.textContent).toBe(
-      '1 couldn’t be saved and keeps its setting: Drafts and writing help (That computer can’t run this job. Pick a local model on it on the Engines tab first).',
+      '1 couldn’t be saved and keeps its setting: Drafts and writing help (That computer can’t run this job. Add a local model on it under Configured providers first).',
     )
 
     state.refuse = new Set()
@@ -163,7 +168,7 @@ describe('Everything', () => {
     expect(undo.find((i) => i.key === 'dreamer')).toEqual({ key: 'dreamer', setting: expect.objectContaining({ engine: 'local', model: null, effort: null, deviceId: ANA_STUDIO.deviceId }) })
     expect(undo.find((i) => i.key === 'memory')).toEqual({ key: 'memory', reset: 'engine' })
     expect(undo.some((i) => i.key === 'drafts')).toBe(false)
-    expect(where('dreamer')).toBe('Runs on qwen3:32b on Ana’s Studio')
+    expect(await where('dreamer')).toBe('Runs on qwen3:32b on Ana’s Studio')
     expect(section()!.querySelector('[data-everything-done]')?.textContent).toContain('Put back as they were.')
   })
 

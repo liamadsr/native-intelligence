@@ -1,7 +1,7 @@
 'use client'
 
 /**
- * Settings › Models › Activity: what is running now and what ran lately, by
+ * Settings › Model providers › Activity: what is running now and what ran lately, by
  * job (GET /api/account/ai-jobs/activity, AiJobActivityResponse). Each row:
  * the job, its model, where it ran, who paid, its cost and when; a mark when
  * it fell back from the engine it was set to; a link to the run when it has

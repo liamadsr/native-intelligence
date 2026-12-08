@@ -117,7 +117,7 @@ export function ownAgentRefusal(device: OwnAgentDevice | null, engine: OwnAgentE
     return { code: 'AGENT_NOT_ALLOWED', problem: `${label} isn’t switched on on ${name}. Allow it from the Native Intelligence menu bar icon there.` }
   }
   if (!device.backgroundAgents.includes(worker)) {
-    return { code: 'AGENT_NOT_ALLOWED', problem: `${name} hasn’t allowed ${label} to run background jobs. Allow it on the Engines tab; ${name} asks you to confirm.` }
+    return { code: 'AGENT_NOT_ALLOWED', problem: `${name} hasn’t allowed ${label} to run background jobs. Add it under Configured providers; ${name} asks you to confirm.` }
   }
   return null
 }

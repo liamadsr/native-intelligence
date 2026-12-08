@@ -2,7 +2,7 @@
 
 /**
  * Settings › Preferences › Assistant › Model: the model the main agent runs
- * on for the person's own messages, and a link to Settings › Models, where it
+ * on for the person's own messages, and a link to Settings › Model providers, where it
  * is changed with every other job. Read from GET /api/account/ai-jobs (the
  * `main_messages` row). The link opens Models inside the settings overlay, or
  * as a page in full-page settings (useSettingsNavigate).

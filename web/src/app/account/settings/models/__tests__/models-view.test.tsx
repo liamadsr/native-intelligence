@@ -28,6 +28,7 @@ import { JOB_CATALOG, jobDefinition, type JobKey } from '@/lib/ai/jobs/catalog'
 import { ANA_LAPTOP, ANA_STUDIO, CODEX_BACKGROUND_REASON, MAPLE_ALLOWED, MAPLE_MAC, MAPLE_READY, jobAfterReset, jobAfterSave, makeActivity, makeResponse, makeWaiting, modelId, type FixturePick } from './fixtures'
 import { LOCAL_CONVERSATION_NOTE, LOCAL_MODEL_NOTE, MEETINGS_LOCAL_NOTE, OWN_AGENT_NOTE, OWN_CONVERSATION_NOTE, SETUP_SAVE_RETRY_MS } from '../job-row'
 import { ASK_POLL_MS, ASK_POLL_TRIES } from '../use-computer-ask'
+import { readAbout } from './info'
 
 let container: HTMLDivElement
 let root: Root
@@ -82,6 +83,8 @@ async function mount(props: Record<string, unknown> = {}) {
 }
 
 const row = (key: string) => container.querySelector<HTMLElement>(`[data-job-row="${key}"]`)!
+/** What a row's info button says (its explanation is there, not under the row). */
+const about = async (key: string) => (await readAbout(row(key)))!
 /** A row's picker by what it picks: the engine ("Runs on"), the model or the effort (the rule's own control is apart). */
 const trigger = (key: string, what: 'model' | 'effort' | 'engine' = 'model'): HTMLButtonElement | null =>
   [...row(key).querySelectorAll<HTMLButtonElement>('button[aria-haspopup="listbox"]')].find((b) => {
@@ -142,18 +145,57 @@ describe('Jobs', () => {
     expect(groups).toEqual(['conversations', 'background', 'skills', 'coding', 'fixed'])
     const rows = [...container.querySelectorAll('[data-job-row]')].map((r) => r.getAttribute('data-job-row'))
     expect(rows).toEqual(JOB_CATALOG.map((j) => j.key))
-    expect(row('main_messages').querySelector('[data-job-cost]')?.textContent).toBe('$4.12 in the last 30 days')
-    expect(row('main_scheduled').querySelector('[data-job-cost]')?.textContent).toBe('under $0.01 in the last 30 days')
+    expect((await about('main_messages')).querySelector('[data-job-cost]')?.textContent).toBe('$4.12 in the last 30 days')
+    expect((await about('main_scheduled')).querySelector('[data-job-cost]')?.textContent).toBe('under $0.01 in the last 30 days')
     // No cost known: nothing, not $0.00.
-    expect(row('memory').querySelector('[data-job-cost]')).toBeNull()
+    expect((await about('memory')).querySelector('[data-job-cost]')).toBeNull()
+    // Never on the row itself.
+    expect(row('main_messages').querySelector('[data-job-cost]')).toBeNull()
     expect(valueOf(trigger('dreamer')!)).toBe('Auto · DeepSeek V4 Flash')
     expect(valueOf(trigger('main_messages')!)).toBe('Auto · Claude Haiku 5.5')
   })
 
-  it('each row says where it runs', async () => {
+  it('each row’s info button says where it runs, the job in full, and the Auto explanation', async () => {
     await mount()
-    expect(row('main_messages').querySelector('[data-job-where]')?.textContent).toMatch(/^Runs on /)
-    expect(row('dreamer').querySelector('[data-job-where]')?.textContent).toMatch(/^Runs on /)
+    const main = await about('main_messages')
+    expect(main.querySelector('[data-job-where]')?.textContent).toMatch(/^Runs on /)
+    expect(main.textContent).toContain(MAIN.description)
+    expect(main.querySelector('[data-job-auto-note]')?.textContent).toContain('Claude Haiku 5.5')
+    expect((await about('dreamer')).querySelector('[data-job-where]')?.textContent).toMatch(/^Runs on /)
+    expect((await about('helpers')).querySelector('[data-job-auto-note]')?.textContent).toBe(jobDefinition('helpers').autoNote)
+  })
+
+  it('a row is its name, an info button named for it, its one-line description and the pickers: no explanation under it', async () => {
+    await mount()
+    const r = row('dreamer')
+    const info = r.querySelector<HTMLButtonElement>('[data-info-button]')!
+    expect(info.getAttribute('aria-label')).toBe(`About ${jobDefinition('dreamer').label}`)
+    expect(info.className).toContain('size-6')
+    expect(r.querySelector('.line-clamp-1')?.textContent).toBe(jobDefinition('dreamer').description)
+    expect(r.querySelector('[data-job-where]')).toBeNull()
+    expect(r.querySelector('[data-job-rule-default]')).toBeNull()
+  })
+
+  it('the info button opens on click and on focus, says its note, and Escape closes it', async () => {
+    state.get = makeResponse({ localComputers: [ANA_STUDIO], settings: { dreamer: { engine: 'local', deviceId: ANA_STUDIO.deviceId } } })
+    await mount()
+    const info = row('dreamer').querySelector<HTMLButtonElement>('[data-info-button]')!
+    expect(document.querySelector('[data-info-content]')).toBeNull()
+    await click(info)
+    expect(info.getAttribute('aria-expanded')).toBe('true')
+    const panel = document.querySelector<HTMLElement>('[data-info-content]')!
+    expect(panel.getAttribute('aria-label')).toBe(`About ${jobDefinition('dreamer').label}`)
+    expect(panel.querySelector('[data-job-local-note]')?.textContent).toBe(LOCAL_MODEL_NOTE)
+    await act(async () => {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    })
+    expect(document.querySelector('[data-info-content]')).toBeNull()
+    expect(info.getAttribute('aria-expanded')).toBe('false')
+    // Keyboard: focus opens it, leaving closes it (it wasn't clicked).
+    await act(async () => info.focus())
+    expect(document.querySelector('[data-info-content]')).not.toBeNull()
+    await act(async () => info.blur())
+    expect(document.querySelector('[data-info-content]')).toBeNull()
   })
 
   it('every row a person can set shows where it runs (“Runs on”), even with one place to pick; locked rows don’t', async () => {
@@ -194,7 +236,7 @@ describe('Jobs', () => {
     const put = state.calls.find((c) => c.method === 'PUT')
     expect(put).toEqual({ url: '/api/account/ai-jobs/drafts', method: 'PUT', body: { engine: 'chatgpt_plan', model: null, effort: null } })
     expect(row('drafts').querySelector('[data-job-value]')).not.toBeNull()
-    expect(row('drafts').querySelector('[data-job-where]')?.textContent).toContain('ChatGPT')
+    expect((await about('drafts')).querySelector('[data-job-where]')?.textContent).toContain('ChatGPT')
   })
 
   it('leaves out a group with nothing in it', async () => {
@@ -307,9 +349,9 @@ describe('Jobs', () => {
   it('a Strong pick says it counts toward the daily Strong limit; a cheaper one says nothing', async () => {
     state.get = makeResponse({ settings: { helpers: { model: modelId('helpers', 'Claude Opus 5.5') }, dreamer: { model: modelId('dreamer', 'Claude Haiku 5.5') } } })
     await mount()
-    expect(row('helpers').querySelector('[data-job-cap-note]')?.textContent).toBe(jobDefinition('helpers').dailyCapNote)
-    expect(row('dreamer').querySelector('[data-job-cap-note]')).toBeNull()
-    expect(row('main_messages').querySelector('[data-job-cap-note]')).toBeNull()
+    expect((await about('helpers')).querySelector('[data-job-cap-note]')?.textContent).toBe(jobDefinition('helpers').dailyCapNote)
+    expect((await about('dreamer')).querySelector('[data-job-cap-note]')).toBeNull()
+    expect((await about('main_messages')).querySelector('[data-job-cap-note]')).toBeNull()
   })
 
   it('effort is a second control where the job has levels, and saves with the model kept', async () => {
@@ -333,16 +375,21 @@ describe('Jobs', () => {
     expect(row('main_messages').querySelector('[data-job-changed]')).toBeNull()
   })
 
-  it('a locked job and a fixed service show their value and reason, with no control', async () => {
+  it('a locked job and a fixed service show their value with a lock and no control; the reason is behind the info button', async () => {
     await mount()
     const knowledge = jobDefinition('knowledge')
     expect(trigger('knowledge')).toBeNull()
     expect(row('knowledge').querySelector('[data-job-value]')?.textContent).toBe('DeepSeek V4 Flash')
-    expect(row('knowledge').textContent).toContain(knowledge.lockedReason!)
+    expect(row('knowledge').querySelector('[data-job-value] svg')).not.toBeNull()
+    expect(row('knowledge').textContent).not.toContain(knowledge.lockedReason!)
+    expect((await about('knowledge')).querySelector('[data-job-locked-reason]')?.textContent).toBe(knowledge.lockedReason)
     const services = [...container.querySelectorAll<HTMLElement>('[data-fixed-service]')]
     expect(services.length).toBeGreaterThan(0)
-    for (const s of services) expect(s.querySelector('button')).toBeNull()
-    expect(container.querySelector('[data-fixed-service="transcription"]')!.textContent).toContain('Deepgram')
+    // The info button is the only button.
+    for (const s of services) expect([...s.querySelectorAll('button')].map((b) => b.getAttribute('data-info-button'))).toEqual([''])
+    const transcription = container.querySelector<HTMLElement>('[data-fixed-service="transcription"]')!
+    expect(transcription.textContent).toContain('Deepgram')
+    expect((await readAbout(transcription))!.querySelector('[data-job-locked-reason]')?.textContent).toBeTruthy()
   })
 
   it('a computer with a model picked is offered as “A local model on <computer>” to background jobs only (phase 4)', async () => {
@@ -372,8 +419,10 @@ describe('Jobs', () => {
     })
     // The model and computer replace the pickers; the rule and the one sentence show.
     expect(row('dreamer').querySelector('[data-job-local]')?.textContent).toBe('qwen3:32b')
-    expect(row('dreamer').querySelector('[data-job-where]')?.textContent).toBe('Runs on qwen3:32b on Ana’s Studio')
-    expect(row('dreamer').querySelector('[data-job-local-note]')?.textContent).toBe(LOCAL_MODEL_NOTE)
+    const said = await about('dreamer')
+    expect(said.querySelector('[data-job-where]')?.textContent).toBe('Runs on qwen3:32b on Ana’s Studio')
+    expect(said.querySelector('[data-job-local-note]')?.textContent).toBe(LOCAL_MODEL_NOTE)
+    expect(row('dreamer').querySelector('[data-job-local-note]')).toBeNull()
     expect(row('dreamer').querySelector('[data-job-rule]')).not.toBeNull()
   })
 
@@ -411,10 +460,11 @@ describe('Jobs', () => {
         method: 'PUT',
         body: { engine: 'claude_code', model: null, effort: null, deviceId: ANA_LAPTOP.deviceId },
       })
-      expect(row('dreamer').querySelector('[data-job-where]')?.textContent).toBe('Runs on your Claude Code on Ana’s MacBook')
+      const said = await about('dreamer')
+      expect(said.querySelector('[data-job-where]')?.textContent).toBe('Runs on your Claude Code on Ana’s MacBook')
       expect(valueOf(named('dreamer', 'model'))).toBe('Claude Code’s default')
       expect(valueOf(named('dreamer', 'effort'))).toBe('Auto')
-      expect(row('dreamer').querySelector('[data-job-own-note]')?.textContent).toBe(OWN_AGENT_NOTE)
+      expect(said.querySelector('[data-job-own-note]')?.textContent).toBe(OWN_AGENT_NOTE)
       expect(OWN_AGENT_NOTE).toBe('Runs with your Claude subscription, with Native Intelligence’s tools only: it can’t send, share or post anything, or reach the web.')
       expect(LOCAL_MODEL_NOTE).toMatch(/can’t send, share or post anything, or reach the web\.$/)
       expect(row('dreamer').querySelector('[data-job-rule]')).not.toBeNull()
@@ -422,7 +472,7 @@ describe('Jobs', () => {
 
     it('no computer: no own-agent option on any computer, no Codex line; the picker says the desktop app is needed', async () => {
       await mount()
-      expect(container.querySelector('[data-job-own-note]')).toBeNull()
+      expect((await about('dreamer')).querySelector('[data-job-own-note]')).toBeNull()
       await click(engineTrigger('dreamer')!)
       expect(options().some((o) => o.textContent?.includes('Your Claude Code on'))).toBe(false)
       expect(option('Codex')).toBeUndefined()
@@ -455,19 +505,20 @@ describe('Jobs', () => {
         groups: data.groups.map((g) => ({ ...g, jobs: g.jobs.map((j) => (j.key === 'dreamer' ? { ...j, ownAgent: { ...j.ownAgent!, problem } } : j)) })),
       }
       await mount()
+      // A problem stays under the row; the note is behind the info button.
       expect(row('dreamer').querySelector('[data-job-own-problem]')?.textContent).toBe(problem)
-      expect(row('dreamer').querySelector('[data-job-own-note]')?.textContent).toBe(OWN_AGENT_NOTE)
+      expect((await about('dreamer')).querySelector('[data-job-own-note]')?.textContent).toBe(OWN_AGENT_NOTE)
     })
 
     it('a save the computer hasn’t allowed shows the server’s sentence, and the old pick comes back', async () => {
       state.get = makeResponse({ ownAgentDevices: AGENTS })
-      const message = 'Claude Code on Ana’s MacBook hasn’t said yes to background jobs. Ask it on the Engines tab.'
+      const message = 'Claude Code on Ana’s MacBook hasn’t said yes to background jobs. Add it under Configured providers.'
       state.put = () => json({ error: message, code: 'AGENT_NOT_ALLOWED' }, 403)
       await mount()
       await click(engineTrigger('dreamer')!)
       await click(option('Your Claude Code on Ana’s MacBook'))
       expect(row('dreamer').querySelector('[role="alert"]')?.textContent).toBe(message)
-      expect(row('dreamer').querySelector('[data-job-own-note]')).toBeNull()
+      expect((await about('dreamer')).querySelector('[data-job-own-note]')).toBeNull()
     })
 
     it('engine and rule both set: the row’s Reset clears the engine (?part=engine), the rule control’s own button clears the rule (?part=rule)', async () => {
@@ -484,7 +535,7 @@ describe('Jobs', () => {
       await click(ruleReset()!)
       expect(state.calls.at(-1)).toMatchObject({ method: 'DELETE', url: '/api/account/ai-jobs/dreamer?part=rule' })
       expect(ruleReset()).toBeNull()
-      expect(row('dreamer').querySelector('[data-job-where]')?.textContent).toBe('Runs on your Claude Code on Ana’s MacBook')
+      expect((await about('dreamer')).querySelector('[data-job-where]')?.textContent).toBe('Runs on your Claude Code on Ana’s MacBook')
       await click(rowReset()!)
       expect(state.calls.at(-1)).toMatchObject({ method: 'DELETE', url: '/api/account/ai-jobs/dreamer?part=engine' })
       expect(row('dreamer').querySelector('[data-job-rule]')).toBeNull()
@@ -561,8 +612,9 @@ describe('Jobs', () => {
         method: 'PUT',
         body: { engine: 'claude_code', model: null, effort: null, deviceId: MAPLE_MAC.deviceId },
       })
-      expect(row('main_messages').querySelector('[data-job-where]')?.textContent).toBe('Runs on your Claude Code on Maple Mac')
-      expect(row('main_messages').querySelector('[data-job-own-note]')?.textContent).toBe(OWN_CONVERSATION_NOTE)
+      const said = await about('main_messages')
+      expect(said.querySelector('[data-job-where]')?.textContent).toBe('Runs on your Claude Code on Maple Mac')
+      expect(said.querySelector('[data-job-own-note]')?.textContent).toBe(OWN_CONVERSATION_NOTE)
       // The page reads every row again: the other rows see the computer's yes.
       expect(state.calls.filter((c) => c.url === '/api/account/ai-jobs' && c.method === 'GET').length).toBe(2)
     })
@@ -585,7 +637,7 @@ describe('Jobs', () => {
       await flush()
       expect(state.calls.filter((c) => c.method === 'PUT')).toHaveLength(3)
       expect(row('main_messages').querySelector('[data-job-setup="saved"]')).not.toBeNull()
-      expect(row('main_messages').querySelector('[data-job-where]')?.textContent).toBe('Runs on your Claude Code on Maple Mac')
+      expect((await about('main_messages')).querySelector('[data-job-where]')?.textContent).toBe('Runs on your Claude Code on Maple Mac')
     })
 
     it('declined: says so in the row, and the job stays where it was', async () => {
@@ -626,8 +678,9 @@ describe('Jobs', () => {
       await flush()
       expect(state.calls.find((c) => c.method === 'POST')!.body).toEqual({ deviceId: MAPLE_MAC.deviceId, server: 'ollama', model: 'qwen3:32b' })
       expect(state.calls.find((c) => c.method === 'PUT')!.body).toEqual({ engine: 'local', model: null, effort: null, deviceId: MAPLE_MAC.deviceId })
-      expect(row('main_messages').querySelector('[data-job-where]')?.textContent).toBe('Runs on qwen3:32b on Maple Mac')
-      expect(row('main_messages').querySelector('[data-job-local-note]')?.textContent).toBe(LOCAL_CONVERSATION_NOTE)
+      const said = await about('main_messages')
+      expect(said.querySelector('[data-job-where]')?.textContent).toBe('Runs on qwen3:32b on Maple Mac')
+      expect(said.querySelector('[data-job-local-note]')?.textContent).toBe(LOCAL_CONVERSATION_NOTE)
       expect(row('main_messages').querySelector('[data-job-local]')?.textContent).toBe('qwen3:32b')
     })
 
@@ -646,7 +699,7 @@ describe('Jobs', () => {
   it('meetings on a local model: the conversation note and what else runs there', async () => {
     state.get = makeResponse({ localComputers: [MAPLE_READY], ownAgentDevices: [MAPLE_MAC], settings: { meetings: { engine: 'local', deviceId: MAPLE_MAC.deviceId } } })
     await mount()
-    expect(row('meetings').querySelector('[data-job-local-note]')?.textContent).toBe(`${LOCAL_CONVERSATION_NOTE} ${MEETINGS_LOCAL_NOTE}`)
+    expect((await about('meetings')).querySelector('[data-job-local-note]')?.textContent).toBe(`${LOCAL_CONVERSATION_NOTE} ${MEETINGS_LOCAL_NOTE}`)
   })
 
   it('before settings can be saved, the main agent stays on our models: no place to pick', async () => {
@@ -665,10 +718,12 @@ describe('Jobs', () => {
   it('a job on a computer has its rule for when that computer isn’t available, preselected and said in plain words (phase 3)', async () => {
     await mount()
     const rule = row('computer_coding').querySelector<HTMLElement>('[data-job-rule]')!
-    expect(rule.textContent).toContain('If that computer isn’t available:')
+    expect(rule.textContent).toContain('If that computer is off:')
     const pickers = [...rule.querySelectorAll<HTMLButtonElement>('button[aria-haspopup="listbox"]')]
     expect(pickers.map(valueOf)).toEqual(['Wait up to', '6 hours', 'then skip this run'])
-    expect(rule.querySelector('[data-job-rule-default]')?.textContent).toBe(
+    // Its default, in words, is behind the info button.
+    expect(rule.querySelector('[data-job-rule-default]')).toBeNull()
+    expect((await about('computer_coding')).querySelector('[data-job-rule-default]')?.textContent).toBe(
       'Its default. When you start it: wait up to 6 hours for it, then skip this run. From an action or a loop: skip this run.',
     )
     // Only a job on a computer: nothing on our servers' jobs.
@@ -697,12 +752,13 @@ describe('Jobs', () => {
     expect(pickers().map(valueOf)).toEqual(['Wait up to', '6 hours', 'then skip this run'])
   })
 
-  it('before settings can be saved, the rule is words, with no control', async () => {
+  it('before settings can be saved, the rule is words behind the info button, with no control', async () => {
     state.get = makeResponse({ settingsAvailable: false })
     await mount()
-    const rule = row('computer_coding').querySelector<HTMLElement>('[data-job-rule]')!
+    expect(row('computer_coding').querySelector('[data-job-rule]')).toBeNull()
+    const rule = (await about('computer_coding')).querySelector<HTMLElement>('[data-job-rule]')!
     expect(rule.querySelector('button')).toBeNull()
-    expect(rule.querySelector('[data-job-rule-words]')?.textContent).toBe('If that computer isn’t available: wait up to 6 hours, then skip this run.')
+    expect(rule.querySelector('[data-job-rule-words]')?.textContent).toBe('If that computer is off: wait up to 6 hours, then skip this run.')
   })
 
   it('the Auto row’s line explains a rule when Auto follows one', async () => {
@@ -735,7 +791,7 @@ describe('Jobs', () => {
     await mount()
     for (const key of ['cloud_coding', 'code_review', 'coding_precheck']) {
       expect(row(key).querySelector('[data-job-value]')?.textContent, key).toBe('Not on your ChatGPT plan')
-      expect(row(key).querySelector('[data-job-plan-unavailable]')?.textContent, key).toContain('Coding agents aren')
+      expect((await about(key)).querySelector('[data-job-plan-unavailable]')?.textContent, key).toContain('Coding agents aren')
       expect(row(key).querySelector('[data-job-on-plan]'), key).toBeNull()
     }
     for (const key of ['draft_review', 'computer_coding', 'helpers', 'dreamer']) {
@@ -867,6 +923,27 @@ describe('Activity', () => {
     await openActivity()
     expect(container.querySelector('[data-activity-note="failed"]')).not.toBeNull()
     expect(container.querySelector('[data-activity-section]')).toBeNull()
+  })
+
+  it('the page is “Model providers”, with two tabs: Models and Activity', async () => {
+    await mount()
+    expect(container.querySelector('h1')?.textContent).toBe('Model providers')
+    expect([...container.querySelectorAll('[role="tab"]')].map((t) => t.textContent)).toEqual(['Models', 'Activity'])
+  })
+
+  it('?tab=engines opens the Models tab, with the providers at its top', async () => {
+    await mount({ initialTab: 'engines' })
+    expect(container.querySelector('[role="tab"][data-detail-tab="jobs"]')?.getAttribute('aria-selected')).toBe('true')
+    expect(container.querySelector('[data-providers]')).not.toBeNull()
+    expect(container.querySelector('[data-job-group]')).not.toBeNull()
+    expect(container.querySelector('[data-providers]')!.compareDocumentPosition(container.querySelector('[data-everything]')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('the providers and the jobs are read at once; providers that can’t be read are one quiet line, the jobs still show', async () => {
+    await mount()
+    expect(state.calls.some((c) => c.url === '/api/account/ai-jobs/engines')).toBe(true)
+    expect(container.querySelector('[data-providers-note="failed"]')).not.toBeNull()
+    expect(container.querySelector('[data-job-group]')).not.toBeNull()
   })
 
   it('switching tabs reads activity only when it opens', async () => {

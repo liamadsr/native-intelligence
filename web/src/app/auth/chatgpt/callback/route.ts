@@ -110,7 +110,7 @@ export async function GET(request: NextRequest) {
   )
 }
 
-/** Where connect mode lands: the Engines tab, saying how it went. */
+/** Where connect mode lands: Settings › Model providers (`?tab=engines` opens its Models tab), saying how it went. */
 const ENGINES_TAB = '/account/settings/models?tab=engines'
 
 /**

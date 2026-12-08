@@ -1,7 +1,7 @@
 'use client'
 
 /**
- * "Everything", at the top of Settings › Models › Jobs: one place and one
+ * "Everything", above the job list of Settings › Model providers: one place and one
  * model there for every job at once (the owner's ask, 2026-12-07: "Run
  * everything on …", whether our models, the person's ChatGPT plan, their
  * Claude Code or a local model).
@@ -20,6 +20,9 @@
  * shares now, if they share one, else "Choose where everything runs".
  * Not shown when fewer than two jobs can be set (a free ChatGPT account,
  * before the database holds settings).
+ *
+ * Few words, as the rows (2026-12-08): "All jobs", its info button
+ * (EVERYTHING_LINE, in full, ./info-popover.tsx), one short line, the pickers.
  */
 import { useMemo, useState } from 'react'
 import { Check } from 'lucide-react'
@@ -28,6 +31,7 @@ import { SettingsSelect, type SettingsSelectOption } from '@/components/settings
 import type { AiJobView, AiJobsBulkItem, AiJobsBulkResponse, AiJobsResponse } from '@/lib/ai/jobs/api-types'
 import { AI_JOBS_URL, saveErrorFrom } from './format'
 import { AGENT_DEFAULT, ChooseModelLine, ROW } from './job-row'
+import { InfoPopover } from './info-popover'
 import { localModelOptions, PICKER_SEARCH_AFTER, PLACE, placeChoice, placeOptions } from './place-options'
 import { configurableJobs, placeValueOf, planEverything, sharedChoice, summarize, undoItemFor, type EverythingChoice } from './apply-to-all'
 
@@ -35,8 +39,10 @@ export const AI_JOBS_BULK_URL = `${AI_JOBS_URL}/bulk`
 
 const AUTO = 'auto'
 
-/** The copy under the heading. */
+/** What its info button says. */
 export const EVERYTHING_LINE = 'Pick one place and one model for every job. Each job can still be changed below.'
+/** The one short line on the row. */
+export const EVERYTHING_SHORT = 'One place and model for every job.'
 export const EVERYTHING_PROMPT = 'Choose where everything runs'
 export const EVERYTHING_FAILED = 'Couldn’t save. Every job keeps the setting it had.'
 
@@ -186,8 +192,17 @@ export function EverythingRow({ data, onReplace }: { data: AiJobsResponse; onRep
     <section data-everything="">
       <h3 className="mb-3 text-sm font-medium text-muted-foreground">Everything</h3>
       <div className="rounded-xl border border-border bg-card">
-        <div className={`${ROW} flex-wrap gap-y-3`}>
-          <p className="min-w-[16rem] flex-1 text-[13px] text-muted-foreground">{EVERYTHING_LINE}</p>
+        <div className={`${ROW} flex-wrap gap-y-2`}>
+          <div className="min-w-[14rem] flex-1">
+            <p className="flex min-h-6 items-center gap-x-1.5 text-sm font-medium">
+              <span>All jobs</span>
+              <InfoPopover label="About All jobs">
+                <p data-everything-about="">{EVERYTHING_LINE}</p>
+                <p>A job that can’t run at the place picked stays as it is; the line after a change names it, with Undo.</p>
+              </InfoPopover>
+            </p>
+            <p className="line-clamp-1 text-[13px] text-muted-foreground">{EVERYTHING_SHORT}</p>
+          </div>
           <div className="ml-auto flex shrink-0 flex-wrap items-center justify-end gap-2">
             <SettingsSelect
               ariaLabel="Everything engine"
@@ -221,7 +236,7 @@ export function EverythingRow({ data, onReplace }: { data: AiJobsResponse; onRep
           </ChooseModelLine>
         )}
         {result?.done && (
-          <p role="status" data-everything-done="" className="-mt-2 flex items-start gap-1.5 px-5 pb-4 text-xs text-muted-foreground">
+          <p role="status" data-everything-done="" className="-mt-1 flex items-start gap-1.5 px-5 pb-3 text-xs text-muted-foreground">
             <Check className="mt-px h-3.5 w-3.5 shrink-0 text-emerald-500" />
             <span>
               {result.done}
@@ -242,7 +257,7 @@ export function EverythingRow({ data, onReplace }: { data: AiJobsResponse; onRep
           </p>
         )}
         {result?.failed && (
-          <p role="alert" data-everything-failed="" className="-mt-2 px-5 pb-4 text-xs text-destructive">
+          <p role="alert" data-everything-failed="" className="-mt-1 px-5 pb-3 text-xs text-destructive">
             {result.failed}
           </p>
         )}

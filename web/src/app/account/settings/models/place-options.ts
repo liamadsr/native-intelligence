@@ -1,5 +1,5 @@
 /**
- * The "Runs on" picker's options for one job of Settings › Models › Jobs, in
+ * The "Runs on" picker's options for one job of Settings › Model providers › Models, in
  * order: Our models, Your ChatGPT plan, then per computer "A local model on
  * <name>" and "Your Claude Code on <name>". Built from the job's row and the
  * page's places (AiJobsResponse.places). Pure.

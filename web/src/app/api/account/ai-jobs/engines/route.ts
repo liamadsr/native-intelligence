@@ -6,7 +6,7 @@ import { readEngines } from '@/lib/ai/jobs/engines'
 import { deviceTokenRefusal } from '@/lib/ai/jobs/route-helpers'
 
 /**
- * GET /api/account/ai-jobs/engines — the Engines tab of Settings › Models
+ * GET /api/account/ai-jobs/engines — Configured providers on Settings › Model providers
  * (src/lib/ai/jobs/engines.ts): our models' cost (and, for an admin, calls
  * our own key should have taken), the ChatGPT plan's connection, and each
  * computer's agents and local models. The person's own, across workspaces.

@@ -2,7 +2,7 @@ import { isModelsTab } from './format'
 import { ModelsView } from './models-view'
 
 export const metadata = {
-  title: 'Models – Settings',
+  title: 'Model providers – Settings',
 }
 
 export default async function ModelsSettingsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {

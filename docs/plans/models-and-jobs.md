@@ -1238,3 +1238,20 @@ Released in desktop 0.2.119 (2026-12-07, macOS). Nothing on this list was tried 
   runs". Hidden when fewer than two jobs can be set (a free ChatGPT account, before migration 729).
 - Not offered from it: a model whose server still needs the computer's yes (set it up on one job first), connecting
   the ChatGPT plan, and setting up a computer.
+
+## Built: the page becomes "Model providers" (2026-12-08)
+
+Settings › Models is now Settings › Model providers (the nav label, the page's h1 and its title), with two tabs:
+Models and Activity. The Engines tab is gone: `?tab=engines`, which the ChatGPT connect flow still lands on, opens
+Models. Its top is "Configured providers" (`providers-section.tsx`): one row per place that can run a job (our models,
+with their cost; the ChatGPT plan when connected; each computer's local model servers that are allowed, chosen or
+added by the person; each Claude Code with background jobs on), each with a Manage button that opens what the Engines
+cards held (`provider-details.tsx`: the server's models, Allow / Turn off, Use our models, Disconnect, the coding
+agents). An "Add provider" menu lists what can still be added: connect the ChatGPT plan, a computer's local model
+server or Claude Code (both still asked on the computer, as before), a server's address, or the desktop app when
+there is no computer. Below come "All jobs" (the Everything row, its long sentence behind its info button) and the
+jobs, each row down to its name, one line and its pickers; where it runs, the notes about local models, Claude Code
+and Auto, its rule when a computer is off, its cost and why it is locked moved into an info button beside its name
+(`info-popover.tsx`, open on hover or focus, pinned by a click). Saves, resets, setups and the computer's asks are
+unchanged; after one, both the providers and the jobs are read again. The server's sentences that said "the Engines
+tab" now say "Configured providers".
