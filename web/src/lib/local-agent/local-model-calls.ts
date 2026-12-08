@@ -79,6 +79,14 @@ export const LOCAL_CALL_QUEUE_MS = 3 * 60_000
  * left open by a recorder that died (abandoned.ts).
  */
 export const MEETING_HOLD_MS = 3 * 60_000
+/**
+ * A recording holds them for this long from its start whether or not it is
+ * written: nobody may speak in a meeting's first minutes (people still
+ * joining), so nothing writes the capture and no call is made, and a
+ * background call taken then is in the way of the meeting's first one.
+ * Bounded, so a recorder that died at once holds no longer than this.
+ */
+export const MEETING_START_HOLD_MS = 10 * 60_000
 /** Pending calls read to put in order, and listed to the computer. */
 const PENDING_SCAN = 24
 const PENDING_LISTED = 4
@@ -117,22 +125,27 @@ export function heldDuringMeeting(jobKey: string): boolean {
  * Whether a meeting is using this computer's model now: a meeting's call
  * reached it in the last {@link MEETING_HOLD_MS}, or the person's Meetings
  * job runs on it and one of their captures is open and was written that
- * recently (a live recorder writes on every utterance, so this covers the
- * first minute of a meeting, before its first call). Only read when a held
+ * recently (a live recorder writes on every utterance) or was started in
+ * the last {@link MEETING_START_HOLD_MS} (a meeting nobody has spoken in
+ * yet). Together they cover a meeting before its first call. Only read when a held
  * job's call is waiting. A failed read is no meeting: background work is
  * never held for ever on a read that can't be done.
  */
 export async function meetingHoldOn(svc: Svc, userId: string, deviceId: string, now = Date.now()): Promise<boolean> {
   const since = new Date(now - MEETING_HOLD_MS).toISOString()
+  const startedSince = new Date(now - MEETING_START_HOLD_MS).toISOString()
+  const open = () => svc.from('captures').select('id').eq('user_id', userId).is('ended_at', null).neq('status', 'archived').neq('is_eval', true)
   try {
-    const [calls, captures, settings] = await Promise.all([
+    const [calls, captures, started, settings] = await Promise.all([
       svc.from(LOCAL_CALL_TABLE).select('id').eq('user_id', userId).eq('device_id', deviceId).eq('job_key', 'meetings').gt('created_at', since).limit(1),
-      svc.from('captures').select('id').eq('user_id', userId).is('ended_at', null).neq('status', 'archived').neq('is_eval', true).gt('updated_at', since).limit(1),
+      open().gt('updated_at', since).limit(1),
+      open().gt('created_at', startedSince).limit(1),
       readJobSettings(svc, userId, ['meetings']).catch(() => []),
     ])
     if (!calls.error && (calls.data ?? []).length > 0) return true
     const meetingsHere = settings.some((s) => s.jobKey === 'meetings' && s.engine === 'local' && s.deviceId === deviceId)
-    return meetingsHere && !captures.error && (captures.data ?? []).length > 0
+    if (!meetingsHere) return false
+    return (!captures.error && (captures.data ?? []).length > 0) || (!started.error && (started.data ?? []).length > 0)
   } catch {
     return false
   }

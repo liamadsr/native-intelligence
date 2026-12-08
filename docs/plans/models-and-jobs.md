@@ -1028,7 +1028,10 @@ or the app closed)" while the computer was busy. Those windows lost their live n
   call on that computer in the last 3 minutes, or the person's Meetings job set to that computer
   and one of their captures open and written in the last 3 minutes (a live recorder writes on
   every utterance, so this covers the minute before the first call, and a capture left open by
-  a dead recorder stops holding after 3 minutes). A failed read holds nothing. A Dreamer run set
+  a dead recorder stops holding after 3 minutes), or started in the last 10 minutes whether
+  written or not (`MEETING_START_HOLD_MS`, 2026-12-08: in a real meeting nobody spoke for the
+  first four minutes, the capture went unwritten, and a scheduled turn was taken 3 min 19 s in,
+  before the meeting's first call). A failed read holds nothing. A Dreamer run set
   to a computer the meeting is using waits to start: it looks again every 10 minutes, and skips
   its slot (`in_meeting`) after an hour.
 - *A queued call is not "not picked up".* The 45 s pick-up clock runs only while the computer is
