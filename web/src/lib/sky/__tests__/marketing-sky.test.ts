@@ -110,7 +110,7 @@ describe('marketing sky wash', () => {
             const strength = washedStrength(scene.strength, MARKETING_SKY_WASH[0])
             for (const stop of [scene.top, scene.upper, scene.lower, scene.horizon]) {
               for (const v of [1, corner]) {
-                const shown = mix(PAGE_SURFACE_LIGHT, stop.map((c) => c * v) as Rgb, strength)
+                const shown = mix(PAGE_SURFACE_LIGHT, [stop[0] * v, stop[1] * v, stop[2] * v], strength)
                 worst = Math.min(worst, contrast(rl(shown), grey))
               }
             }
