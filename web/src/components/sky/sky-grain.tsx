@@ -4,10 +4,11 @@
  * under the UI. It breaks up the smooth fill so a clear sky stops reading as
  * a flat colour hue, and hides any banding in the slow fades.
  *
- * Not in the shader: the canvas is drawn at a quarter resolution, so grain
- * there would upscale into blotches. Here the browser rasterises the SVG once
- * at full device resolution and composites it: static, no animation, no
- * per-frame work (WebKit keeps style and layout busy for a CSS animation).
+ * Used on the signed-out pages, whose sky starts as CSS gradients (the app's
+ * canvas draws its own grain in the shader, on device pixels). The browser
+ * rasterises the SVG once at full device resolution and composites it:
+ * static, no animation, no per-frame work (WebKit keeps style and layout busy
+ * for a CSS animation).
  */
 
 /**

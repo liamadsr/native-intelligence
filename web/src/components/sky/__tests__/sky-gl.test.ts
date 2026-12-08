@@ -1,16 +1,16 @@
 // @vitest-environment jsdom
 /**
  * The GL wrapper hands the scene to the shader: with a fake WebGL context,
- * each draw sets the uniforms from the scene, the cirrus amount among them
- * (uTwi.z), and the fragment shader draws the close-up cloud's wisps as silky
- * strands by it.
+ * each draw sets the uniforms from the scene (the four gradient colours, the
+ * cirrus amount among them), and redraws the field texture only when the
+ * field itself changes.
  */
 import { describe, expect, it, vi } from 'vitest'
 import { SKY_PRESETS } from '@/lib/sky/dev-override'
 import { computeSkyScene } from '@/lib/sky/scene'
 import { CLEAR_SKY, type SkyWeather } from '@/lib/sky/weather'
 import { SkyGL, type SkyFrame } from '../sky-gl'
-import { CLOSEUP_WISP_ALPHA, SKY_FRAGMENT } from '../sky-shader'
+import { SKY_FRAGMENT } from '../sky-shader'
 
 function fakeGl() {
   const uniforms = new Map<string, number[]>()
@@ -26,7 +26,30 @@ function fakeGl() {
     TRIANGLES: 6,
     COMPILE_STATUS: 7,
     LINK_STATUS: 8,
+    TEXTURE_2D: 9,
+    RGBA: 10,
+    UNSIGNED_BYTE: 11,
+    FRAMEBUFFER: 12,
+    COLOR_ATTACHMENT0: 13,
+    FRAMEBUFFER_COMPLETE: 14,
+    TEXTURE0: 15,
     isContextLost: () => false,
+    getExtension: () => null,
+    bindAttribLocation: () => {},
+    createTexture: () => ({}),
+    bindTexture: () => {},
+    texImage2D: () => {},
+    texParameteri: () => {},
+    activeTexture: () => {},
+    createFramebuffer: () => ({}),
+    bindFramebuffer: vi.fn(),
+    framebufferTexture2D: () => {},
+    checkFramebufferStatus: () => 14,
+    deleteTexture: () => {},
+    deleteFramebuffer: () => {},
+    deleteProgram: () => {},
+    deleteBuffer: () => {},
+    uniform1i: () => {},
     createShader: () => ({}),
     shaderSource: () => {},
     compileShader: () => {},
@@ -61,6 +84,8 @@ const frame = (weather: SkyWeather): SkyFrame => ({
   time: 0,
   cloudX: 0,
   cloudY: 0,
+  fieldWidth: 25,
+  fieldHeight: 12,
 })
 
 describe('SkyGL', () => {
@@ -104,16 +129,41 @@ describe('SkyGL', () => {
     expect(clear.scene.sunPattern).toBeGreaterThan(0)
   })
 
-  it('the shader draws thin cloud as silky strands by cirrus, see-through', () => {
+  it('sends the four gradient colours (uTop, uUpper, uLower, uHorizon)', () => {
+    const { ctx, uniforms } = fakeGl()
+    const canvas = document.createElement('canvas')
+    vi.spyOn(canvas, 'getContext').mockReturnValue(ctx as unknown as WebGLRenderingContext)
+    const sky = SkyGL.create(canvas)
+    const clear = frame(CLEAR_SKY)
+    sky!.draw(100, 50, clear)
+    expect(uniforms.get('uTop')).toEqual([...clear.scene.top])
+    expect(uniforms.get('uUpper')).toEqual([...clear.scene.upper])
+    expect(uniforms.get('uLower')).toEqual([...clear.scene.lower])
+    expect(uniforms.get('uHorizon')).toEqual([...clear.scene.horizon])
+  })
+
+  it('redraws the field texture only when the field changes (its size, time or offset)', () => {
+    const { ctx } = fakeGl()
+    const canvas = document.createElement('canvas')
+    vi.spyOn(canvas, 'getContext').mockReturnValue(ctx as unknown as WebGLRenderingContext)
+    const sky = SkyGL.create(canvas)
+    const f = frame(CLEAR_SKY)
+    sky!.draw(100, 50, f)
+    // The field pass and the sky pass.
+    expect(ctx.drawArrays).toHaveBeenCalledTimes(2)
+    // Same field, a new strength (a theme fade): the sky pass alone.
+    sky!.draw(100, 50, { ...f, scene: { ...f.scene, strength: 0.5 } })
+    expect(ctx.drawArrays).toHaveBeenCalledTimes(3)
+    sky!.draw(100, 50, { ...f, time: 1 })
+    expect(ctx.drawArrays).toHaveBeenCalledTimes(5)
+    sky!.draw(100, 50, { ...f, time: 1, cloudX: 0.5 })
+    expect(ctx.drawArrays).toHaveBeenCalledTimes(7)
+    sky!.draw(100, 50, { ...f, time: 1, cloudX: 0.5, fieldWidth: 30 })
+    expect(ctx.drawArrays).toHaveBeenCalledTimes(9)
+  })
+
+  it('the shader draws high cloud as strands by cirrus', () => {
     expect(SKY_FRAGMENT).toContain('float ci = uTwi.z;')
-    // Fibrous with high cloud (and partly for any thin sky's wisps)…
-    expect(SKY_FRAGMENT).toContain('float fib = thin * mix(0.55, 1.0, smoothstep(0.2, 0.8, ci));')
-    // …drawn out along the wind: wider across the screen than up it.
-    expect(SKY_FRAGMENT).toContain('vec2 stretch = vec2(mix(1.0, 0.4, fib), mix(1.0, 1.8, fib));')
-    // Thin cloud is see-through: visible enough to watch drift, never a lid.
-    expect(SKY_FRAGMENT).toContain('col = mix(col, fcol, fa * mix(SOLID_ALPHA, WISP_ALPHA, thin));')
-    expect(SKY_FRAGMENT).toContain(`#define WISP_ALPHA ${CLOSEUP_WISP_ALPHA.toFixed(3)}`)
-    expect(CLOSEUP_WISP_ALPHA).toBeGreaterThan(0.3)
-    expect(CLOSEUP_WISP_ALPHA).toBeLessThanOrEqual(0.8)
+    expect(SKY_FRAGMENT).toContain('if (ci > 0.01) {')
   })
 })

@@ -18,12 +18,11 @@
  * loop), and once ready the sky fades in once, a one-shot CSS opacity
  * transition (no keyframes).
  *
- * Rain and snow: an empty host over the sky canvas and under the grain, into
- * which the controller puts a full-resolution canvas only while something is
- * falling (sky-precip.ts). The grain sits over it too, so a streak is in the
- * same photograph as the sky behind it (at 6% soft-light it doesn't soften
- * anything), and on the signed-out pages their own grain over the whole
- * mount does the same.
+ * Rain and snow: an empty host over the sky canvas, into which the controller
+ * puts a full-resolution canvas only while something is falling
+ * (sky-precip.ts). The sky's grain is drawn in its own shader, on device
+ * pixels; on the signed-out pages a grain layer over the whole mount covers
+ * their CSS gradients too (marketing-sky.tsx).
  */
 
 import { useEffect, useRef, useState } from 'react'
@@ -37,7 +36,6 @@ import { getThisWebviewLabel } from '@/lib/tauri-bridge'
 import { listenScoped } from '@/lib/tauri-unlisten'
 import { MAIN_WINDOW_LABEL, PIXEL_FOCUS_EVENT, mainFocusBroadcastApplies } from '@/app/account/(dashboard)/backdrop/pixel-canvas-gate'
 import { SkyController, type SkySource } from './sky-controller'
-import { SkyGrain } from './sky-grain'
 
 const sourceOf = (s: SkyState): SkySource => ({
   weather: s.weather,
@@ -62,15 +60,9 @@ export interface SkyCanvasProps {
    * arrive softly rather than pop.
    */
   alwaysFade?: boolean
-  /**
-   * The static grain layer over the canvas (and its no-WebGL fallback). The
-   * signed-out pages turn it off here and lay their own over the whole mount,
-   * gradients included, so it's never doubled.
-   */
-  grain?: boolean
 }
 
-export function SkyCanvas({ surfaceVar, wash, themed = false, alwaysFade = false, grain = true }: SkyCanvasProps = {}) {
+export function SkyCanvas({ surfaceVar, wash, themed = false, alwaysFade = false }: SkyCanvasProps = {}) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const precipHostRef = useRef<HTMLDivElement>(null)
   const controllerRef = useRef<SkyController | null>(null)
@@ -149,7 +141,6 @@ export function SkyCanvas({ surfaceVar, wash, themed = false, alwaysFade = false
       {fallback && <SkyFallback scene={fallback.scene} surface={fallback.surface} />}
       {/* The controller's rain and snow canvas goes in here, only while something falls; React renders nothing into it. */}
       <div ref={precipHostRef} data-sky-precip-host="" className="absolute inset-0" />
-      {grain && <SkyGrain />}
     </div>
   )
 }

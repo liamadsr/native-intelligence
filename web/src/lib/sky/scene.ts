@@ -6,12 +6,15 @@
  * can be checked without a GPU.
  */
 
-import { clamp01, luminance, mix, scale, skyPalette, smoothstep, type Rgb } from './palette'
+import { clamp01, luminance, middleStops, mix, scale, skyPalette, smoothstep, type Rgb } from './palette'
 import { solarPosition } from './sun'
 import type { SkyWeather } from './weather'
 
 export interface SkyScene {
   top: Rgb
+  /** The gradient's two middle colours, about 30° and 10° up (palette.ts SkyPalette). */
+  upper: Rgb
+  lower: Rgb
   horizon: Rgb
   sun: Rgb
   /** Sun on screen, 0..1 with y up (off the window below the horizon, or past its top at a high noon). */
@@ -30,16 +33,16 @@ export interface SkyScene {
    * 0..1: the weather's `cirrus` (high cloud): none without it, gone under
    * dense cloud, fog or anything falling, day and night alike (thin high
    * cloud catches the last light at dusk and the city's glow at night). The
-   * shader draws the close-up cloud's thin wisps as silky strands with it,
-   * and more of them (`veil`).
+   * shader draws it as long soft strands at a gentle angle over the field,
+   * and the field folds a little more with it (`veil`).
    */
   cirrus: number
   /**
-   * 0..1: the thin cloud every dry sky has (the shader's uVeil.x), drawn as
-   * the close-up cloud's translucent wisps (lib/sky/cloud-closeup.ts
-   * WISP_COVER): present as ambience (BASE_VEIL, a clear sky included, never
-   * read as overcast), more with the forecast's high cloud and cover. Not
-   * data: the conditions line still says "Clear".
+   * 0..1: the thin cloud every dry sky has (the shader's uVeil.x), counted
+   * toward how much the field folds (lib/sky/sky-field.ts VEIL_DENSITY):
+   * present as ambience (BASE_VEIL, a clear sky included, never read as
+   * overcast), more with the forecast's high cloud and cover. Not data: the
+   * conditions line still says "Clear".
    */
   veil: number
   /**
@@ -111,7 +114,7 @@ export interface SceneInput {
 }
 
 /**
- * The clouds' drift, in cloud offset units per second (cloud-closeup.ts): a
+ * The clouds' drift, in cloud offset units per second (sky-field.ts FIELD_DRIFT): a
  * steady speed, nudged by the wind and the cloud, not set by them. It once
  * scaled with the wind, so a still clear day crawled and a breezy cloudy one
  * raced (Liam, 10-10: "when there's little clouds there isn't enough
@@ -165,7 +168,8 @@ const VIEW_FOLLOWS_SUN = 0.6
 export function computeSkyScene({ date, latitude, longitude, weather, dark, dim: dimIn = false }: SceneInput): SkyScene {
   const dim = dimIn && !dark
   const { elevation, azimuth } = solarPosition(date, latitude, longitude)
-  const p = skyPalette(elevation, weather)
+  // The light theme's day is the deeper, photograph-like one (palette.ts PHOTO_STOPS).
+  const p = skyPalette(elevation, weather, !dark && !dim)
 
   // The viewer faces the equator: south in the north, north in the south, so
   // the sun crosses from left (east) to right (west) in the north.
@@ -212,31 +216,18 @@ export function computeSkyScene({ date, latitude, longitude, weather, dark, dim:
     cloudShade = scale(cloudShade, 1 - 0.5 * p.daylight)
     sun = mix(sun, scale(sun, 0.7), p.daylight * smoothstep(4, 14, elevation))
   }
-  if (!dark && !dim) {
-    // A near-black night mixed over a pale surface only makes grey. In the
-    // light theme the night sky is a deep, saturated ultramarine instead, shown a
-    // little more strongly, so it reads as night rather than as dust. In
-    // twilight the top is lifted to a clearer blue-hour blue instead, so the
-    // dawn and dusk sky stays blue above its glow rather than slate.
-    // The horizon lifts to a periwinkle (the skyglow warms it toward a soft
-    // grey-mauve), so the night keeps its range, and night clouds stay in the
-    // blue family, lighter and darker blues, never grey.
-    const night = 1 - smoothstep(-14, -3, elevation)
-    const blueHour = smoothstep(-15, -7, elevation) * (1 - smoothstep(-1, 6, elevation))
-    top = mix(mix(top, [0.03, 0.09, 0.38], 0.85 * night), [0.12, 0.22, 0.6], 0.4 * blueHour)
-    horizon = mix(horizon, [0.44, 0.55, 0.88], 0.85 * night)
-    cloudLit = mix(cloudLit, [0.24, 0.34, 0.7], 0.8 * night)
-    cloudShade = mix(cloudShade, [0.06, 0.11, 0.38], 0.8 * night)
-  }
-  // In the light theme a dusk or night sky mixed over a pale surface at the
-  // day's strength loses its range (the darkest it can reach is a quarter
-  // white): shown more strongly once the sun is down (the day and golden
-  // hour as before).
+  // The light theme's four colours are the palette's own (PHOTO_STOPS, night
+  // included); the dark and dim themes re-derive the middle two from their
+  // toned ends.
+  const { upper, lower } = dark || dim ? middleStops(top, horizon) : p
+  // The light theme shows the sky at full strength, day and night, as a
+  // photograph would (Liam, 12-07): mixed over a pale surface, a deep blue
+  // came out washed and milky, and a dusk or night sky lost its range.
   const strength = dim
     ? DIM_STRENGTH
     : dark
       ? 0.82 - 0.12 * p.daylight
-      : 0.74 + 0.02 * p.daylight + LIGHT_NIGHT_STRENGTH_LIFT * (1 - smoothstep(-6, 4, elevation))
+      : LIGHT_STRENGTH
 
   // High thin cloud, day and night (hidden as the dense cover closes in).
   // Guarded: a reading from before the field existed has none.
@@ -257,6 +248,8 @@ export function computeSkyScene({ date, latitude, longitude, weather, dark, dim:
   const precipKind = weather.precip === 'rain' ? 1 : weather.precip === 'snow' ? 2 : weather.precip === 'sleet' ? 3 : 0
   return {
     top,
+    upper,
+    lower,
     horizon,
     sun,
     sunX,
@@ -405,16 +398,16 @@ export function exposeColour(c: Rgb, gain: number, saturate: number): Rgb {
  * toward that surface: `strength * (1 - wash)`, the same as laying the
  * surface colour over the sky at opacity `wash`, alike at every point (the
  * signed-out pages, where text sits right on the sky). A washed sky starts
- * from at most WASHED_STRENGTH_CAP: the light theme's stronger night
- * (LIGHT_NIGHT_STRENGTH_LIFT) is for range behind the app's cards, and
- * behind bare text it would cost the 4.5:1 the wash was measured for.
+ * from at most WASHED_STRENGTH_CAP: the light theme's full strength
+ * (LIGHT_STRENGTH) is for the sky behind the app's cards, and behind bare
+ * text it would cost the 4.5:1 the wash was measured for.
  */
 export function washedStrength(strength: number, wash: number): number {
   const w = clamp01(wash)
   return (w > 0 ? Math.min(strength, WASHED_STRENGTH_CAP) : strength) * (1 - w)
 }
 
-/** The most a washed sky's own strength counts for (a light-theme day's). */
+/** The most a washed sky's own strength counts for (what a light-theme day's was when the wash was measured). */
 export const WASHED_STRENGTH_CAP = 0.76
 
 /** The clear-sky texture amount at night, against 1 by day: a clear night is textured too, gently. */
@@ -422,8 +415,8 @@ export const NIGHT_TEXTURE = 0.7
 
 /**
  * The thin cloud's floor (SkyScene.veil): every dry sky has some, so even a
- * clear one has a real sky's texture. At this cover the shader shows a few
- * translucent wisps drifting by, over roughly a tenth of the screen.
+ * clear one has a real sky's texture: at this cover the field folds the
+ * gradient about as much as a fifth of cloud would (sky-field.ts).
  */
 export const BASE_VEIL = 0.3
 
@@ -433,12 +426,12 @@ export const BASE_VEIL = 0.3
  * in or near a town). A soft grey-mauve with a hint of warmth, deeper in the
  * dark theme.
  */
-export const SKYGLOW_LIGHT: Rgb = [0.66, 0.57, 0.5]
+export const SKYGLOW_LIGHT: Rgb = [0.31, 0.3, 0.37]
 export const SKYGLOW_DARK: Rgb = [0.27, 0.26, 0.38]
 export const SKYGLOW_AMOUNT = 0.62
 
-/** How much more strongly the light theme shows a sky once the sun is down (0.76 by day, 0.92 at night). */
-export const LIGHT_NIGHT_STRENGTH_LIFT = 0.18
+/** How strongly the light theme shows the sky over its surface: fully, day and night. */
+export const LIGHT_STRENGTH = 1
 
 /**
  * How strongly the clear sky's texture shows (SkyScene sunPattern, texture,

@@ -23,6 +23,67 @@ describe('skyPalette', () => {
     expect(p.daylight).toBe(1)
   })
 
+  it("gives the light theme a photograph's day: a steel-blue top through a clear blue to a pale lower band", () => {
+    for (const e of [20, 27, 45, 55]) {
+      const base = skyPalette(e, clear)
+      const photo = skyPalette(e, clear, true)
+      // A deep steel blue at the top, still blue...
+      expect(luminance(photo.top)).toBeLessThan(luminance(base.top) * 0.75)
+      expect(photo.top[2]).toBeGreaterThan(photo.top[0] * 2.5)
+      // ...through a clearer blue to a pale, nearly white band low down (what
+      // the field folds up into the blue), over a pale horizon.
+      expect(luminance(photo.upper)).toBeGreaterThan(luminance(photo.top))
+      expect(luminance(photo.lower)).toBeGreaterThan(luminance(photo.upper))
+      expect(luminance(photo.lower)).toBeGreaterThan(0.75)
+      expect(photo.upper[2]).toBeGreaterThan(photo.upper[0] * 1.4)
+      expect(luminance(photo.horizon)).toBeGreaterThan(0.75)
+      expect(luminance(photo.horizon) - luminance(photo.top)).toBeGreaterThan(0.5)
+      // Clouds' shaded sides a cool grey, darker than the base's, so white cloud stands out.
+      expect(luminance(photo.cloudShade)).toBeLessThan(luminance(base.cloudShade))
+      expect(photo.cloudShade[2]).toBeGreaterThan(photo.cloudShade[0])
+    }
+  })
+
+  it("gives the light theme a photograph's low sun, dusk and night", () => {
+    // Sun on the horizon: a slate top over a golden horizon.
+    const low = skyPalette(2, clear, true)
+    expect(low.top[2]).toBeGreaterThan(low.top[0])
+    expect(low.horizon[0]).toBeGreaterThan(low.horizon[1])
+    expect(low.horizon[1]).toBeGreaterThan(low.horizon[2])
+    // Dusk: a calm periwinkle low over a mauve horizon, a blue top.
+    const dusk = skyPalette(-4, clear, true)
+    expect(dusk.lower[2]).toBeGreaterThan(dusk.lower[0])
+    expect(dusk.horizon[0]).toBeGreaterThan(dusk.horizon[1])
+    expect(dusk.top[2]).toBeGreaterThan(dusk.top[0])
+    // Night: a near-black navy easing to a dim grey-violet, never black.
+    for (const e of [-18, -30, -60]) {
+      const night = skyPalette(e, clear, true)
+      expect(luminance(night.top)).toBeLessThan(0.12)
+      expect(luminance(night.top)).toBeGreaterThan(0.04)
+      expect(night.top[2]).toBeGreaterThan(night.top[0])
+      expect(luminance(night.horizon)).toBeGreaterThan(luminance(night.lower))
+      expect(luminance(night.lower)).toBeGreaterThan(luminance(night.upper))
+      expect(luminance(night.upper)).toBeGreaterThan(luminance(night.top))
+    }
+  })
+
+  it('derives the middle colours from the ends for the other themes', () => {
+    for (const e of [-30, -6, 2, 20, 45]) {
+      const p = skyPalette(e, clear)
+      const lum = luminance
+      // Between the ends, the lower one nearer the horizon.
+      expect(lum(p.upper)).toBeGreaterThanOrEqual(Math.min(lum(p.top), lum(p.horizon)) - 0.02)
+      expect(lum(p.upper)).toBeLessThanOrEqual(Math.max(lum(p.top), lum(p.horizon)) + 0.02)
+      expect(Math.abs(lum(p.lower) - lum(p.horizon))).toBeLessThan(Math.abs(lum(p.upper) - lum(p.horizon)) + 1e-9)
+    }
+  })
+
+  it('keeps the light theme blue under broken cloud and greys it only as the sky closes', () => {
+    const day = (cover: number) => skyPalette(30, { ...clear, cloudCover: cover }, true)
+    expect(chroma(day(0.6).top)).toBeCloseTo(chroma(day(0).top), 6)
+    expect(chroma(day(1).top)).toBeLessThan(chroma(day(0).top) * 0.6)
+  })
+
   it('has a warm horizon at golden hour', () => {
     const p = skyPalette(4, clear)
     expect(p.horizon[0]).toBeGreaterThan(p.horizon[2])

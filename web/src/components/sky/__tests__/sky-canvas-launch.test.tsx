@@ -126,7 +126,7 @@ describe('SkyCanvas on launch', () => {
     expect(ctl.setSource.mock.calls.at(-1)![0]).toEqual(first)
   })
 
-  it('hands the controller an empty host for the crisp rain and snow canvas, over the sky and under the grain', async () => {
+  it('hands the controller an empty host for the crisp rain and snow canvas, over the sky', async () => {
     window.localStorage.setItem(SKY_CACHE_KEY, JSON.stringify(reading))
     const { layer } = await mount()
     const precipHost = layer().querySelector('[data-sky-precip-host]')
@@ -134,7 +134,7 @@ describe('SkyCanvas on launch', () => {
     expect(ctl.options?.precipHost).toBe(precipHost)
     expect(precipHost!.childElementCount).toBe(0)
     const order = [...layer().children].map((el) => (el.hasAttribute('data-sky-canvas') ? 'sky' : el.hasAttribute('data-sky-precip-host') ? 'precip' : el.hasAttribute('data-sky-grain') ? 'grain' : '?'))
-    expect(order).toEqual(['sky', 'precip', 'grain'])
+    expect(order).toEqual(['sky', 'precip'])
   })
 
   it('dev: the sky preview settings reach the controller live, snapping while the time slider drags', async () => {

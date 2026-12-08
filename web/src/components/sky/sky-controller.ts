@@ -9,7 +9,7 @@
  * the rendering timer hot at display rate): ~30 fps while rain, snow or sleet
  * is falling, ~24 fps otherwise (on a 120 Hz display; display frames round
  * it to ~20 on 60 Hz), ~15 fps with another app in front (the drift
- * moves under a texel a frame at quarter resolution, so it reads smooth).
+ * moves under a field texel a frame, so it reads smooth).
  * Frozen means no loop and no
  * timer of the loop's: the canvas keeps its last frame. Anything that changes
  * the picture while frozen (the weather, the theme, the sun having moved, a
@@ -45,12 +45,25 @@ import { computeSkyScene, lerpScene, washedStrength, type SkyScene } from '@/lib
 import type { SkyActivity } from '@/lib/sky/sky-activity'
 import type { SkyWeather } from '@/lib/sky/weather'
 import { applyOverrideTime } from '@/lib/sky/dev-override'
+import { FIELD_RESOLUTION } from '@/lib/sky/sky-field'
 import { SkyGL } from './sky-gl'
+import { SKY_MAX_DPR } from './sky-shader'
 import { PRECIP_MAX_DPR, SkyPrecip, createPrecipFrame, isFalling, precipBackdrop } from './sky-precip'
 import { markSkyTone, skyTone } from '@/lib/sky/sky-tone'
+import { subscribeMedia } from '@/lib/media-query'
 
-/** Canvas pixels per CSS pixel, regardless of devicePixelRatio. */
-export const SKY_RESOLUTION = 0.25
+/**
+ * Canvas pixels per CSS pixel: the device's own, up to SKY_MAX_DPR, so the
+ * grain and the dither sit on real pixels (the slow field under them is
+ * drawn at FIELD_RESOLUTION, sky-field.ts).
+ */
+export function skyCanvasScale(devicePixelRatio: number): number {
+  return Math.min(SKY_MAX_DPR, Math.max(1, devicePixelRatio || 1))
+}
+/** Where the cloud offset wraps (sky-field.ts FIELD_DRIFT screen heights each). */
+export const OFFSET_WRAP = 20_000
+/** Where the field's own clock wraps. */
+export const TIME_WRAP = 100_000
 /** ~30 fps while something is falling (rain, snow, sleet)… */
 export const FRAME_MS_PRECIP = 33
 /** …~24 fps for clouds alone (Liam, 10-10: the drift sped up in steps, so smaller steps a frame). */
@@ -145,6 +158,9 @@ export class SkyController {
   private dim = false
   private width = 0
   private height = 0
+  /** The field texture's size (FIELD_RESOLUTION of the CSS size). */
+  private fieldWidth = 1
+  private fieldHeight = 1
 
   private time = 0
   private cloudX = 0
@@ -223,6 +239,19 @@ export class SkyController {
       window.addEventListener('resize', onResize)
       this.cleanups.push(() => window.removeEventListener('resize', onResize))
     }
+    // The pixel ratio alone (the window moved to a display of another
+    // density) changes no CSS size, so nothing above hears it: a query for
+    // the ratio now, armed again for the new one after each change.
+    let stopRatio = () => {}
+    const armRatio = () => {
+      stopRatio()
+      stopRatio = subscribeMedia(`(resolution: ${window.devicePixelRatio || 1}dppx)`, () => {
+        armRatio()
+        this.resize()
+      })
+    }
+    armRatio()
+    this.cleanups.push(() => stopRatio())
 
     // Theme: the `dark` class (the app follows the system) and inline theme
     // variables on <html>. The sky never changes them; it follows them.
@@ -388,8 +417,11 @@ export class SkyController {
     const cssH = this.canvas.clientHeight
     this.cssWidth = cssW
     this.cssHeight = cssH
-    const w = Math.max(1, Math.round(cssW * SKY_RESOLUTION))
-    const h = Math.max(1, Math.round(cssH * SKY_RESOLUTION))
+    const scale = skyCanvasScale(window.devicePixelRatio)
+    const w = Math.max(1, Math.round(cssW * scale))
+    const h = Math.max(1, Math.round(cssH * scale))
+    this.fieldWidth = Math.max(1, Math.round(cssW * FIELD_RESOLUTION))
+    this.fieldHeight = Math.max(1, Math.round(cssH * FIELD_RESOLUTION))
     if (w !== this.width || h !== this.height) {
       this.width = w
       this.height = h
@@ -467,10 +499,12 @@ export class SkyController {
       this.time += step
       this.cloudX -= this.scene.windX * step
       this.cloudY -= this.scene.windY * step
-      // Keep the offsets small so the shader's float precision never runs out.
-      if (Math.abs(this.cloudX) > 1000) this.cloudX %= 1000
-      if (Math.abs(this.cloudY) > 1000) this.cloudY %= 1000
-      if (this.time > 10_000) this.time %= 10_000
+      // Keep the offsets within the shader's float precision. The field's
+      // noise doesn't repeat, so a wrap is a jump: these take a day or more of
+      // drifting to reach, against the five-minute calm runs.
+      if (Math.abs(this.cloudX) > OFFSET_WRAP) this.cloudX %= OFFSET_WRAP
+      if (Math.abs(this.cloudY) > OFFSET_WRAP) this.cloudY %= OFFSET_WRAP
+      if (this.time > TIME_WRAP) this.time %= TIME_WRAP
     }
     if (this.blend) {
       const t = (ts - this.blend.at) / BLEND_MS
@@ -526,6 +560,8 @@ export class SkyController {
       time: this.time,
       cloudX: this.cloudX,
       cloudY: this.cloudY,
+      fieldWidth: this.fieldWidth,
+      fieldHeight: this.fieldHeight,
     })
     this.drawPrecip(scene)
   }
