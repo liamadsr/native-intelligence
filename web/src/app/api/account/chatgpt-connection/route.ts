@@ -9,7 +9,7 @@ import { crossSiteRefusal } from '@/lib/security/same-origin'
 
 /**
  * DELETE /api/account/chatgpt-connection — disconnect the signed-in person's
- * ChatGPT plan (Settings › Models › Engines; docs/plans/models-and-jobs.md
+ * ChatGPT plan (Settings › Model providers; docs/plans/models-and-jobs.md
  * phase 2). A paid account only: a free account runs on its plan and signs
  * in with it, so it has nothing to disconnect here. Connecting is
  * /auth/chatgpt?connect=1 (the same consent and token handling as the

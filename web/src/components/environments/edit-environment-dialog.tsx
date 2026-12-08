@@ -226,7 +226,7 @@ function ConfirmStep({
 
 // ── A Mac ───────────────────────────────────────────────────────────────────
 
-/** Where a computer's engines are listed (Settings › Models › Engines). */
+/** Where a computer's models and agents are listed (Settings › Model providers; `?tab=engines` opens it). */
 export const ENGINES_TAB_HREF = '/account/settings/models?tab=engines'
 
 const NATIVE_AGENT = 'native'
@@ -272,7 +272,7 @@ function AgentOnComputer({
       <div className="flex items-center justify-between gap-2">
         <span className={SECTION_LABEL}>Agent on this computer</span>
         <a href={ENGINES_TAB_HREF} data-environment-engines-link="" className="text-[12px] text-muted-foreground underline-offset-2 hover:text-foreground hover:underline">
-          Engines
+          Model providers
         </a>
       </div>
       {choices.length > 1 ? (

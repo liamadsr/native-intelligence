@@ -31,7 +31,7 @@ import { crossSiteRefusal } from '@/lib/security/same-origin'
  *    The person's own coding agent (phase 5, engine claude_code): only one of
  *    the person's own computers whose app runs background jobs
  *    (DEVICE_NOT_READY otherwise) and whose own yes for that agent is given
- *    (AGENT_NOT_ALLOWED: ask on the Engines tab first); the agent's model and
+ *    (AGENT_NOT_ALLOWED: add it under Configured providers first); the agent's model and
  *    effort are its registry's (MODEL_NOT_ALLOWED, EFFORT_NOT_ALLOWED).
  *  • DELETE: back to Auto (the row goes). Resetting a job with no row, or
  *    before migration 729, is not an error. `?part=engine` resets the

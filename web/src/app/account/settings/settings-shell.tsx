@@ -67,8 +67,8 @@ const navSections: NavSection[] = [
       // Native Intelligence as an MCP server, for Claude Code / Cursor.
       { href: '/account/settings/mcp', label: 'NI MCP', icon: Terminal },
       { href: '/account/settings/environments', label: 'Environments', icon: Server },
-      // Every AI job and the model it runs on (docs/plans/models-and-jobs.md §5).
-      { href: '/account/settings/models', label: 'Models', icon: BrainCircuit },
+      // Where AI work can run, and the model each job runs on (docs/plans/models-and-jobs.md §5).
+      { href: '/account/settings/models', label: 'Model providers', icon: BrainCircuit },
       { href: '/account/settings/autonomy', label: 'Autonomy', icon: Sparkles },
       { href: '/account/settings/memory', label: 'Memory', icon: Lightbulb },
       { href: '/account/settings/vocabulary', label: 'Vocabulary', icon: SpellCheck },

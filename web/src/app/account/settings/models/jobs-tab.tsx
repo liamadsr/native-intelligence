@@ -1,9 +1,11 @@
 'use client'
 
 /**
- * Settings › Models › Jobs: every AI job in the catalog's groups, each a
- * section with a card of rows (./job-row.tsx). Built from GET
- * /api/account/ai-jobs (AiJobsResponse), which the page reads once.
+ * The job list of Settings › Model providers (under "Configured providers"):
+ * every AI job in the catalog's groups, each a section with a card of rows
+ * (./job-row.tsx: one tight row per job, its explanation behind an info
+ * button). Built from GET /api/account/ai-jobs (AiJobsResponse), which the
+ * page reads once.
  *
  *  - Before the database can hold a job's setting (`settingsAvailable`
  *    false) only the main agent's row can be saved: one sentence says so, the

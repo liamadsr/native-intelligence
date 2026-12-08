@@ -1,5 +1,5 @@
 /**
- * "Everything" on Settings › Models › Jobs: one place and one model there,
+ * "Everything" on Settings › Model providers › Models: one place and one model there,
  * applied to every job that can take it. Pure: which jobs take a choice, the
  * setting each gets, what to put back for an undo, and the one line that
  * says what happened. Nothing here is stored: the choice writes each job's

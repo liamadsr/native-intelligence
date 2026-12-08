@@ -3,7 +3,7 @@
 /**
  * Settings → Preferences → Assistant: the person's own agent, on every
  * platform. Its name (./assistant-name-section.tsx) and the model it runs on,
- * one card. The model is changed in Settings › Models with every other job;
+ * one card. The model is changed in Settings › Model providers with every other job;
  * this row shows it and links there (./models/main-agent-model-row.tsx).
  */
 import { AssistantNameSection } from './assistant-name-section'

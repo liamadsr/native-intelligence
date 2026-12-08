@@ -3,8 +3,8 @@
 /**
  * Setting up a place from a job's "Runs on" picker (./job-row.tsx): the
  * models found on a computer to choose from, and one line that follows the
- * computer's confirm and the save after it. The same look as the Engines
- * tab's ask lines; nothing shows when there is nothing to say.
+ * computer's confirm and the save after it. The same look as the providers'
+ * ask lines (./provider-details.tsx); nothing shows when there is nothing to say.
  */
 import { Check, Loader2 } from 'lucide-react'
 import type { LocalModelFound } from '@/lib/ai/jobs/api-types'
@@ -36,7 +36,7 @@ export function PlaceSetupLine({
   if (!setup) return null
   if (setup.kind === 'choose_model') {
     return (
-      <div data-job-setup="choose" className="-mt-2 space-y-1.5 px-5 pb-4">
+      <div data-job-setup="choose" className="-mt-1 space-y-1.5 px-5 pb-3">
         <p className="text-xs text-muted-foreground">Choose a model on {setup.name}. {setup.name} asks you to confirm.</p>
         <ul className="flex flex-wrap items-center gap-1.5">
           {setup.found.flatMap((s) =>
@@ -65,7 +65,7 @@ export function PlaceSetupLine({
   }
   if (setup.kind === 'confirm' || setup.kind === 'saving') {
     return (
-      <p role="status" data-job-setup={setup.kind} className="-mt-2 flex items-center gap-1.5 px-5 pb-4 text-xs text-muted-foreground">
+      <p role="status" data-job-setup={setup.kind} className="-mt-1 flex items-center gap-1.5 px-5 pb-3 text-xs text-muted-foreground">
         <Loader2 className="h-3 w-3 animate-spin" />
         {setup.kind === 'confirm' ? `Confirm on ${setup.name}…` : `${setup.name} said yes. Saving…`}
       </p>
@@ -73,14 +73,14 @@ export function PlaceSetupLine({
   }
   if (setup.kind === 'saved') {
     return (
-      <p role="status" data-job-setup="saved" className="-mt-2 flex items-center gap-1 px-5 pb-4 text-xs text-muted-foreground">
+      <p role="status" data-job-setup="saved" className="-mt-1 flex items-center gap-1 px-5 pb-3 text-xs text-muted-foreground">
         <Check className="h-3.5 w-3.5 text-emerald-500" />
         Saved. Its next run uses {setup.label}.
       </p>
     )
   }
   return (
-    <p role="alert" data-job-setup="ended" className="-mt-2 px-5 pb-4 text-xs text-muted-foreground">
+    <p role="alert" data-job-setup="ended" className="-mt-1 px-5 pb-3 text-xs text-muted-foreground">
       {setup.message}
     </p>
   )

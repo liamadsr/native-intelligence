@@ -151,7 +151,7 @@ describe('the Jobs tab and the ChatGPT plan engine', () => {
 
   it('offered only on a connected plan, and only for the jobs it runs end to end', () => {
     expect(engine('drafts', { ...PAID, planContext: { ...PAID.planContext, planConnected: true } })).toMatchObject({ selectable: true, reason: null })
-    expect(engine('drafts', PAID)).toMatchObject({ selectable: false, reason: 'Connect your ChatGPT plan on the Engines tab first.' })
+    expect(engine('drafts', PAID)).toMatchObject({ selectable: false, reason: 'Add your ChatGPT plan under Configured providers first.' })
     expect(engine('main_messages', { ...PAID, planContext: { ...PAID.planContext, planConnected: true } })).toMatchObject({ selectable: false })
     // A free account already runs on its plan: nothing to choose.
     expect(engine('drafts', { plan: 'chatgpt' as never, planContext: { premiumAllowed: false, chatgptPlan: true, planConnected: true } })).toMatchObject({ selectable: false })

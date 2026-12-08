@@ -2,9 +2,9 @@
 
 /**
  * Asking one of the person's computers for a change, and following the
- * request until the computer answers, for both tabs of Settings › Models:
- * the Engines tab's local model and background-job switches, and the Jobs
- * tab's picker when a place it offers needs setting up first.
+ * request until the computer answers, for Settings › Model providers: the
+ * Configured providers' local model and background-job switches and Add
+ * provider menu, and a job's picker when a place it offers needs setting up first.
  *
  * A change is only ASKED (POST /api/account/local-models): the computer shows
  * its own confirm, and only a yes there changes anything. The request is

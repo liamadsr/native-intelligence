@@ -1,7 +1,7 @@
 'use client'
 
 /**
- * Settings › Models › Activity: "Waiting for a computer" (phase 3). Each job
+ * Settings › Model providers › Activity: "Waiting for a computer" (phase 3). Each job
  * held for one of the person's computers: what it is, which computer, since
  * when and until when, and what happens then; "Run now on our models" (only
  * when something else can run it: coding, a cloud environment linked to its

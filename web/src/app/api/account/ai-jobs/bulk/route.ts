@@ -12,7 +12,7 @@ import { crossSiteRefusal } from '@/lib/security/same-origin'
 
 /**
  * PUT /api/account/ai-jobs/bulk — many jobs' settings at once, for the
- * signed-in person ("Everything" on Settings › Models: one place and model
+ * signed-in person ("Everything" on Settings › Model providers: one place and model
  * applied to every job that can take it).
  *
  * Body (AiJobsBulkBody): `{ items: [{ key, setting } | { key, reset: 'engine' }] }`,

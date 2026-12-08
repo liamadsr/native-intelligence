@@ -1,9 +1,18 @@
 'use client'
 
 /**
- * One row of Settings › Models › Jobs: a job, the model it runs on and, where
- * the job has one, its effort; its cost over 30 days; a "Changed" mark and
- * Reset when it is off Auto.
+ * One row of Settings › Model providers' job list: a job, the model it runs
+ * on and, where the job has one, its effort; a "Changed" mark and Reset when
+ * it is off Auto.
+ *
+ * Few words on the row (the owner's ask, 2026-12-08): its name, an info
+ * button (./info-popover.tsx), its one-line description, and the pickers on
+ * the right. The explanation is behind the info button: the description in
+ * full, "Runs on …", the notes below (LOCAL_MODEL_NOTE and the others), the
+ * Auto explanation, the daily-cap note, the rule's default words, a locked
+ * job's reason and its cost over 30 days. Under the row only states and
+ * controls: the rule's control, the setup and save lines, problems and
+ * errors.
  *
  * A pick saves at once (PUT /api/account/ai-jobs/[key]; Auto on both controls
  * is a DELETE, the row going back to Auto) and shows at once; a refused save
@@ -14,7 +23,7 @@
  * database can't hold its setting yet), `plan` (a free account: the ChatGPT
  * plan's model runs, nothing to pick; a job on the plan says so, and a job
  * the plan doesn't include says that instead). A locked job always shows its
- * value and its reason, with a lock, and no control.
+ * value with a lock, and no control; its reason is behind the info button.
  *
  * The effort offered is the chosen model's (`models[].efforts`): switching to
  * a model that can't run the effort set puts the effort back to Auto.
@@ -23,8 +32,7 @@
  * there. A computer that runs a model per job is one place; picking it saves
  * nothing, the second picker then lists its models and a pick there saves.
  *
- * Phase 2: a line under the job says where its next run happens (as the
- * Engines tab's cards say it). Every row a person can set has a "Runs on"
+ * Phase 2: its info button says where its next run happens. Every row a person can set has a "Runs on"
  * picker (./place-options.ts): our models, the person's ChatGPT plan, and per
  * computer a local model and Claude Code, ready or not. A place that needs
  * setting up starts its setup from the picker (a model to choose, the
@@ -37,7 +45,8 @@
  * how they answer there: whole answers, no web, sends wait for a yes.
  *
  * Phase 3: a job that runs on a computer has its rule for when that computer
- * isn't available under its row (unavailable-rule.tsx), even on a locked row
+ * isn't available under its row (unavailable-rule.tsx: the control, when it
+ * can be changed; else its words behind the info button), even on a locked row
  * (coding on a computer: what it runs on is the computer's, the rule is the
  * person's). Nothing shows for a job on our servers.
  *
@@ -45,8 +54,8 @@
  * computers. The engine picker offers "A local model on <computer>" for each
  * computer whose app answers model calls with a model picked there
  * (`job.localComputers`); set to one, the row shows that model and computer
- * instead of the model and effort pickers, the rule control, and one
- * sentence: a smaller model may do worse, and there it can't send, share or
+ * instead of the model and effort pickers, the rule control, and (behind the
+ * info button) one sentence: a smaller model may do worse, and there it can't send, share or
  * post anything, or reach the web (S2: off-server-tools.ts withholds the
  * rest; nothing of that kind is in any work run's ceiling).
  *
@@ -56,8 +65,9 @@
  * <computer>" for each computer that said yes (`job.ownAgentComputers`);
  * Codex shows there as not selectable, with its reason. Set to one, the row
  * shows the agent's model (null: the agent's own default) and effort from
- * that computer's offer, the rule control, and one sentence. A problem with
- * the agent (`ownAgent.problem`) is said plainly.
+ * that computer's offer, the rule control, and (behind the info button) one
+ * sentence. A problem with the agent (`ownAgent.problem`) is said plainly,
+ * under the row.
  *
  * Resets never show twice for one thing (`job.resets`): the row's Reset
  * clears the engine part (DELETE ?part=engine, the rule kept); the rule
@@ -72,8 +82,9 @@ import type { AiJobMutationResponse, AiJobView, FixedServiceView, JobPlacesView 
 import type { OwnAgentEngine } from '@/lib/ai/jobs/api-types'
 import { AI_JOBS_URL, CHATGPT_CONNECT_HREF, effortLabel, formatUsd, resetUrl, saveErrorFrom, SAVE_FAILED, whereItRuns } from './format'
 import { localModelOptions, localModelValue, PICKER_SEARCH_AFTER, PLACE, placeChoice, placeOptions } from './place-options'
+import { InfoPopover } from './info-popover'
 import { PlaceSetupLine, setupEndedWords, type SetupState } from './place-setup'
-import { UnavailableRule } from './unavailable-rule'
+import { RuleAbout, UnavailableRule } from './unavailable-rule'
 import { useComputerAsk } from './use-computer-ask'
 
 export type JobRowMode = 'edit' | 'readonly' | 'plan'
@@ -130,8 +141,12 @@ const EFFORT_DESCRIPTIONS: Record<string, string> = {
   standard: 'Thinks longer before it answers.',
 }
 
-/** A row's frame (also "Everything" above the groups, ./everything-row.tsx). */
-export const ROW = 'flex items-center justify-between gap-6 px-5 py-4'
+/** A row's frame (also "Everything" above the groups, ./everything-row.tsx): one tight row, about two lines tall. */
+export const ROW = 'flex items-center justify-between gap-4 px-5 py-3'
+/** A line under a row (a state, a control or a problem: never an explanation, which is behind the info button). */
+export const UNDER = '-mt-1 px-5 pb-3 text-xs'
+/** A small mark beside a row's name ("Changed"). */
+export const BADGE = 'rounded-full border border-border px-1.5 py-px text-[10px] font-normal text-muted-foreground'
 const VALUE_TEXT = 'flex max-w-[16rem] shrink-0 items-center gap-1.5 text-right text-[13px] text-muted-foreground'
 
 function isChanged(job: AiJobView, pick: Pick): boolean {
@@ -326,7 +341,7 @@ export function JobRow({
     engineOptions.push({
       value: `${OWN_PREFIX}${shown.deviceId}`,
       label: job.ownAgent?.name ? `Your ${job.ownAgent.agentLabel} on ${job.ownAgent.name}` : 'Your coding agent on a computer that can’t take it now',
-      description: job.ownAgent?.problem ?? 'Pick another engine, or turn background jobs on for it on the Engines tab.',
+      description: job.ownAgent?.problem ?? 'Pick another place, or add its Claude Code under Configured providers above.',
       disabled: true,
     })
   }
@@ -460,53 +475,60 @@ export function JobRow({
   const showReset = showControls && (pending ? isChanged(job, pending) : changed && resets.engine)
   const onPlan = mode === 'plan' && job.onChatgptPlan
 
+  // What the info button says (./info-popover.tsx): the job in full, where it runs, and why.
+  const autoWords = job.autoNote ?? `Auto keeps it on today’s model for this job, ${job.default.modelLabel}.`
+  const about = (
+    <>
+      <p className="text-foreground">{job.description}</p>
+      <p data-job-where="">Runs on {onLocal ? localWords : onOwn ? ownWords : whereItRuns(job.resolved)}</p>
+      {locked && job.lockedReason && (
+        <p data-job-locked-reason="" className="flex items-start gap-1.5">
+          <Lock className="mt-0.5 h-3 w-3 shrink-0" aria-hidden />
+          <span>{job.lockedReason}</span>
+        </p>
+      )}
+      {planUnavailable && <p data-job-plan-unavailable="">{planUnavailable}</p>}
+      {onLocal && !choosing && mode === 'edit' && (
+        <p data-job-local-note="">
+          {conversation ? LOCAL_CONVERSATION_NOTE : LOCAL_MODEL_NOTE}
+          {job.key === 'meetings' && ` ${MEETINGS_LOCAL_NOTE}`}
+        </p>
+      )}
+      {onOwn && mode === 'edit' && <p data-job-own-note="">{conversation ? OWN_CONVERSATION_NOTE : OWN_AGENT_NOTE}</p>}
+      {showControls && !onLocal && !onOwn && !onPlanEngine && !modelsOn && <p data-job-auto-note="">{autoWords}</p>}
+      {status?.kind !== 'error' && !heldBack && capNote && <p data-job-cap-note="">{capNote}</p>}
+      {job.unavailableRule && mode !== 'plan' && <RuleAbout job={job} rule={job.unavailableRule} editable={mode === 'edit' && job.unavailableRule.editable} />}
+      {job.cost30d && job.cost30d.costUsd > 0 && <p data-job-cost="">{formatUsd(job.cost30d.costUsd)} in the last 30 days</p>}
+    </>
+  )
+
   return (
     <div data-job-row={job.key}>
-      <div className={`${ROW} flex-wrap gap-y-3`}>
-        <div className="min-w-[16rem] flex-1">
-          <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-medium">
+      <div className={`${ROW} flex-wrap gap-y-2`}>
+        <div className="min-w-[14rem] flex-1">
+          <p className="flex min-h-6 flex-wrap items-center gap-x-1.5 text-sm font-medium">
             <span>{job.label}</span>
+            <InfoPopover label={`About ${job.label}`}>{about}</InfoPopover>
             {changed && !locked && (
-              <span data-job-changed="" className="rounded-full border border-border px-1.5 py-px text-[10px] font-normal text-muted-foreground">
+              <span data-job-changed="" className={BADGE}>
                 Changed
               </span>
             )}
+            {showReset && (
+              <button
+                type="button"
+                onClick={() => void save({ engine: 'ours', model: null, effort: null, deviceId: null })}
+                disabled={saving}
+                aria-label={`Reset ${job.label} to Auto`}
+                className="text-xs font-normal text-foreground/80 underline-offset-2 hover:text-foreground hover:underline disabled:opacity-60"
+              >
+                Reset
+              </button>
+            )}
           </p>
-          <p className="text-[13px] text-muted-foreground">{job.description}</p>
-          <p data-job-where="" className="mt-1 text-xs text-muted-foreground">
-            Runs on {onLocal ? localWords : onOwn ? ownWords : whereItRuns(job.resolved)}
+          <p className="line-clamp-1 text-[13px] text-muted-foreground" title={job.description}>
+            {job.description}
           </p>
-          {locked && job.lockedReason && (
-            <p className="mt-1 flex items-start gap-1.5 text-xs text-muted-foreground">
-              <Lock className="mt-px h-3 w-3 shrink-0" />
-              <span>{job.lockedReason}</span>
-            </p>
-          )}
-          {planUnavailable && (
-            <p data-job-plan-unavailable="" className="mt-1 text-xs text-muted-foreground">
-              {planUnavailable}
-            </p>
-          )}
-          {((job.cost30d && job.cost30d.costUsd > 0) || showReset) && (
-            <p className="mt-1 flex items-center gap-3 text-xs text-muted-foreground">
-              {job.cost30d && job.cost30d.costUsd > 0 && (
-                <span data-job-cost="">
-                  {formatUsd(job.cost30d.costUsd)} in the last 30 days
-                </span>
-              )}
-              {showReset && (
-                <button
-                  type="button"
-                  onClick={() => void save({ engine: 'ours', model: null, effort: null, deviceId: null })}
-                  disabled={saving}
-                  aria-label={`Reset ${job.label} to Auto`}
-                  className="text-foreground/80 underline-offset-2 hover:text-foreground hover:underline disabled:opacity-60"
-                >
-                  Reset
-                </button>
-              )}
-            </p>
-          )}
         </div>
 
         {showControls ? (
@@ -575,40 +597,40 @@ export function JobRow({
               </span>
             ) : (
               <>
-            {modelEfforts.length > 0 && (
-              <SettingsSelect
-                ariaLabel={`${job.label} effort`}
-                value={effortValue}
-                options={effortOptions}
-                onChange={(v) => void save({ engine: 'ours', model: shown.model, effort: v === AUTO ? null : v })}
-                disabled={saving}
-                width="w-28"
-                panelWidth="w-64"
-              />
-            )}
-            <SettingsSelect
-              ariaLabel={`${job.label} model`}
-              value={modelValue}
-              options={modelOptions}
-              triggerLabel={modelTrigger}
-              onChange={(v) => {
-                const model = v === AUTO ? null : v
-                // An effort the new model can't run goes back to Auto.
-                const effort = shown.effort !== null && effortsFor(model).includes(shown.effort as never) ? shown.effort : null
-                void save({ engine: 'ours', model, effort })
-              }}
-              disabled={saving}
-              width="w-60"
-            />
+                {modelEfforts.length > 0 && (
+                  <SettingsSelect
+                    ariaLabel={`${job.label} effort`}
+                    value={effortValue}
+                    options={effortOptions}
+                    onChange={(v) => void save({ engine: 'ours', model: shown.model, effort: v === AUTO ? null : v })}
+                    disabled={saving}
+                    width="w-28"
+                    panelWidth="w-64"
+                  />
+                )}
+                <SettingsSelect
+                  ariaLabel={`${job.label} model`}
+                  value={modelValue}
+                  options={modelOptions}
+                  triggerLabel={modelTrigger}
+                  onChange={(v) => {
+                    const model = v === AUTO ? null : v
+                    // An effort the new model can't run goes back to Auto.
+                    const effort = shown.effort !== null && effortsFor(model).includes(shown.effort as never) ? shown.effort : null
+                    void save({ engine: 'ours', model, effort })
+                  }}
+                  disabled={saving}
+                  width="w-60"
+                />
               </>
             )}
           </div>
         ) : (
           <span data-job-value="" className={VALUE_TEXT}>
-            {locked && !planUnavailable && <Lock className="h-3.5 w-3.5 shrink-0" />}
+            {locked && !planUnavailable && <Lock className="h-3.5 w-3.5 shrink-0" aria-label="Locked" />}
             <span>{planUnavailable ? 'Not on your ChatGPT plan' : job.resolved.modelLabel}</span>
             {onPlan && (
-              <span data-job-on-plan="" className="rounded-full border border-border px-1.5 py-px text-[10px] text-muted-foreground">
+              <span data-job-on-plan="" className={BADGE}>
                 ChatGPT plan
               </span>
             )}
@@ -616,6 +638,18 @@ export function JobRow({
         )}
       </div>
 
+      {job.unavailableRule && mode !== 'plan' && (
+        <div className={UNDER}>
+          <UnavailableRule
+            job={job}
+            rule={job.unavailableRule}
+            editable={mode === 'edit' && job.unavailableRule.editable}
+            canReset={resets.rule}
+            besideRowReset={resets.engine && showControls}
+            onReplace={onReplace}
+          />
+        </div>
+      )}
       <PlaceSetupLine
         setup={setup}
         onCancel={() => setSetup(null)}
@@ -629,63 +663,33 @@ export function JobRow({
           Choose a model on {choosing.name}. Nothing changes until you do.
         </ChooseModelLine>
       )}
-      {onLocal && !choosing && mode === 'edit' && (
-        <p data-job-local-note="" className="-mt-2 px-5 pb-3 text-xs text-muted-foreground">
-          {conversation ? LOCAL_CONVERSATION_NOTE : LOCAL_MODEL_NOTE}
-          {job.key === 'meetings' && ` ${MEETINGS_LOCAL_NOTE}`}
-        </p>
-      )}
       {ownLocalModel && mode === 'edit' && !pending && job.localComputer?.problem && (
-        <p data-job-local-problem="" className="-mt-2 px-5 pb-3 text-xs text-amber-700 dark:text-amber-400">
+        <p data-job-local-problem="" className={`${UNDER} text-amber-700 dark:text-amber-400`}>
           {job.localComputer.problem}
         </p>
       )}
       {onOwn && mode === 'edit' && !pending && ownAgent?.problem && (
-        <p data-job-own-problem="" className="-mt-2 px-5 pb-3 text-xs text-amber-700 dark:text-amber-400">
+        <p data-job-own-problem="" className={`${UNDER} text-amber-700 dark:text-amber-400`}>
           {ownAgent.problem}
         </p>
       )}
-      {onOwn && mode === 'edit' && (
-        <p data-job-own-note="" className="-mt-2 px-5 pb-3 text-xs text-muted-foreground">
-          {conversation ? OWN_CONVERSATION_NOTE : OWN_AGENT_NOTE}
-        </p>
-      )}
-      {job.unavailableRule && mode !== 'plan' && (
-        <div className="-mt-2 px-5 pb-4">
-          <UnavailableRule
-            job={job}
-            rule={job.unavailableRule}
-            editable={mode === 'edit' && job.unavailableRule.editable}
-            canReset={resets.rule}
-            besideRowReset={resets.engine && showControls}
-            onReplace={onReplace}
-          />
-        </div>
-      )}
       {status?.kind === 'error' && (
-        <p role="alert" className="-mt-2 px-5 pb-4 text-xs text-destructive">
+        <p role="alert" className={`${UNDER} text-destructive`}>
           {status.message}
         </p>
       )}
       {!status && heldBack && (
-        <p className="-mt-2 px-5 pb-4 text-xs text-muted-foreground">
-          {job.setting?.modelLabel ?? 'That model'} needs a paid plan, so this job runs on Auto for now.
-        </p>
+        <p className={`${UNDER} text-muted-foreground`}>{job.setting?.modelLabel ?? 'That model'} needs a paid plan, so this job runs on Auto for now.</p>
       )}
       {!status && planGone && (
-        <p data-job-plan-gone="" className="-mt-2 px-5 pb-4 text-xs text-muted-foreground">
+        <p data-job-plan-gone="" className={`${UNDER} text-muted-foreground`}>
           Your ChatGPT plan isn’t connected, so this job runs on our models for now.
         </p>
       )}
       {status?.kind === 'saved' && (
-        <p role="status" className="-mt-2 flex items-center gap-1 px-5 pb-4 text-xs text-muted-foreground">
+        <p role="status" className={`${UNDER} flex items-center gap-1 text-muted-foreground`}>
           <Check className="h-3.5 w-3.5 text-emerald-500" />
           {status.reset ? `Back to Auto. Its next run uses ${status.modelLabel}.` : `Saved. Its next run uses ${status.modelLabel}.`}
-        </p>
-      )}
-      {status?.kind !== 'error' && !heldBack && capNote && (
-        <p data-job-cap-note="" className="-mt-2 px-5 pb-4 text-xs text-muted-foreground">
-          {capNote}
         </p>
       )}
     </div>
@@ -695,7 +699,7 @@ export function JobRow({
 /** Step one done, step two not yet: the line under a row that says a model is still to choose, with Cancel. */
 export function ChooseModelLine({ marker, onCancel, children }: { marker: string; onCancel: () => void; children: ReactNode }) {
   return (
-    <p {...{ [marker]: '' }} className="-mt-2 flex items-center gap-3 px-5 pb-3 text-xs text-muted-foreground">
+    <p {...{ [marker]: '' }} className={`${UNDER} flex items-center gap-3 text-muted-foreground`}>
       <span>{children}</span>
       <button type="button" onClick={onCancel} className="text-foreground/80 underline-offset-2 hover:text-foreground hover:underline">
         Cancel
@@ -715,19 +719,27 @@ function ownNameOf(job: AiJobView, deviceId: string | null | undefined): string 
   return job.ownAgentComputers.find((c) => c.deviceId === deviceId)?.name || (chosen && chosen.deviceId === deviceId ? chosen.name : '')
 }
 
-/** A service of its own (Fixed group): what it runs on, never set. */
+/** A service of its own (Fixed group): what it runs on, with a lock, never set; why it is fixed is behind its info button. */
 export function FixedServiceRow({ service }: { service: FixedServiceView }) {
   return (
     <div data-fixed-service={service.key} className={ROW}>
-      <div className="min-w-0">
-        <p className="text-sm font-medium">{service.label}</p>
-        <p className="text-[13px] text-muted-foreground">{service.description}</p>
-        <p className="mt-1 flex items-start gap-1.5 text-xs text-muted-foreground">
-          <Lock className="mt-px h-3 w-3 shrink-0" />
-          <span>{service.lockedReason}</span>
+      <div className="min-w-0 flex-1">
+        <p className="flex min-h-6 items-center gap-x-1.5 text-sm font-medium">
+          <span>{service.label}</span>
+          <InfoPopover label={`About ${service.label}`}>
+            <p className="text-foreground">{service.description}</p>
+            <p data-job-locked-reason="" className="flex items-start gap-1.5">
+              <Lock className="mt-0.5 h-3 w-3 shrink-0" aria-hidden />
+              <span>{service.lockedReason}</span>
+            </p>
+          </InfoPopover>
+        </p>
+        <p className="line-clamp-1 text-[13px] text-muted-foreground" title={service.description}>
+          {service.description}
         </p>
       </div>
       <span data-job-value="" className={VALUE_TEXT}>
+        <Lock className="h-3.5 w-3.5 shrink-0" aria-label="Locked" />
         <span>{service.runsOn}</span>
       </span>
     </div>
