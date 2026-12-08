@@ -172,6 +172,7 @@
     "zod": "^4.3.6"
   },
   "devDependencies": {
+    "@moreplease/glslang": "16.6.0-1",
     "@playwright/test": "^1.60.0",
     "@tailwindcss/postcss": "^4.2.0",
     "@types/d3-force": "^3.0.10",
