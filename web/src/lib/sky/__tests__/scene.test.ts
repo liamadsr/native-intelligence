@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { applyOverrideTime, parseSkyOverride, SKY_PRESETS } from '../dev-override'
 import { BASE_VEIL, clearSkyTexture, computeSkyScene, DIM_STRENGTH, exposeColour, isSunRising, lerpScene, NIGHT_TEXTURE, longitudeFromOffset, skyPhase, standardTimezoneOffset, viewY, VIEW_BOTTOM_DEG, VIEW_TOP_DEG } from '../scene'
-import { chroma, luminance } from '../palette'
+import { chroma, luminance, skyPalette } from '../palette'
 import { CLEAR_SKY } from '../weather'
 
 // London, the June solstice.
@@ -33,10 +33,14 @@ describe('computeSkyScene', () => {
     expect(dawn.sunX).toBeLessThan(0.35)
     // Below the horizon, so below the window's horizon line.
     expect(dawn.sunY).toBeLessThan(viewY(0))
-    expect(dawn.glowAmount).toBeGreaterThan(0.5)
+    // The twilight glow and belt at their full strength in the dark theme; the
+    // light theme's four colours carry most of it, so there they're a touch on top.
+    expect(at('07:00', { dark: true }).glowAmount).toBeGreaterThan(0.5)
+    expect(dawn.glowAmount).toBeGreaterThan(0.2)
     const dusk = at('19:00')
     expect(dusk.sunX).toBeGreaterThan(0.65)
-    expect(dusk.beltAmount).toBeGreaterThan(0.5)
+    expect(at('19:00', { dark: true }).beltAmount).toBeGreaterThan(0.5)
+    expect(dusk.beltAmount).toBeGreaterThan(0.2)
     // The horizon gets more of the window than a straight line would give it.
     expect(viewY(10)).toBeGreaterThan((10 - VIEW_BOTTOM_DEG) / (VIEW_TOP_DEG - VIEW_BOTTOM_DEG))
     expect(viewY(VIEW_TOP_DEG)).toBeCloseTo(1)
@@ -133,7 +137,7 @@ describe('computeSkyScene', () => {
   it('keeps the twilight glow luminous in the dark theme while it dims the day', () => {
     const light = scene('2024-06-21T03:50:00Z')
     const dark = scene('2024-06-21T03:50:00Z', { dark: true })
-    expect(light.glowAmount).toBeGreaterThan(0.5)
+    expect(dark.glowAmount).toBeGreaterThan(0.5)
     expect(luminance(dark.glow)).toBeGreaterThan(luminance(light.glow) * 0.75)
   })
 
@@ -151,21 +155,28 @@ describe('computeSkyScene', () => {
     expect(Math.hypot(calm.windX, calm.windY)).toBeLessThan(Math.hypot(s.windX, s.windY))
   })
 
-  it('dims a day sky in the dark theme; keeps the dark night deep and lifts it to blue hour in the light theme', () => {
+  it("dims a day sky in the dark theme; keeps its night a saturated deep blue, the light theme's a near-black navy", () => {
     const lightDay = scene('2024-06-21T12:00:00Z')
     const darkDay = scene('2024-06-21T12:00:00Z', { dark: true })
-    expect(luminance(darkDay.top)).toBeLessThan(luminance(lightDay.top) * 0.6)
+    // Dimmed from the palette's own day (the light theme has its deeper,
+    // photograph-like one), and still a deep blue, not a teal or a grey.
+    expect(luminance(darkDay.top)).toBeLessThan(luminance(skyPalette(darkDay.elevation, CLEAR_SKY).top) * 0.6)
+    expect(darkDay.top[2]).toBeGreaterThan(darkDay.top[1] * 1.5)
     const lightNight = scene('2024-12-21T00:00:00Z')
     const darkNight = scene('2024-12-21T00:00:00Z', { dark: true })
     expect(luminance(darkNight.top)).toBeLessThan(0.1)
-    // Both themes keep a saturated deep blue at night, never slate grey.
-    for (const n of [lightNight, darkNight]) {
-      expect(n.top[2]).toBeGreaterThan(n.top[0] * 4)
-      expect(chroma(n.top)).toBeGreaterThan(0.2)
-    }
-    // The light theme shows a sky without daylight more strongly, so it keeps its range over a pale surface.
-    expect(lightNight.strength).toBeGreaterThan(scene('2024-06-21T12:00:00Z').strength)
-    expect(lightNight.strength).toBeLessThanOrEqual(0.95)
+    // The dark theme keeps a saturated deep blue at night, never slate grey…
+    expect(darkNight.top[2]).toBeGreaterThan(darkNight.top[0] * 4)
+    expect(chroma(darkNight.top)).toBeGreaterThan(0.2)
+    // …the light theme a photograph's near-black navy, still blue, never black.
+    expect(luminance(lightNight.top)).toBeLessThan(0.12)
+    expect(luminance(lightNight.top)).toBeGreaterThan(0.04)
+    expect(lightNight.top[2]).toBeGreaterThan(lightNight.top[0] * 2)
+    // The light theme shows the sky at full strength, day and night, so a
+    // deep blue stays deep over a pale surface; the dark theme dims it.
+    expect(lightDay.strength).toBe(1)
+    expect(lightNight.strength).toBe(1)
+    expect(darkDay.strength).toBeLessThan(1)
   })
 
   it('carries precipitation through', () => {
@@ -351,9 +362,12 @@ describe('clear-sky texture', () => {
 describe('the app\u2019s dark theme (dim): the same sky exposed for the dark, never a filter', () => {
   const noon = '2026-06-21T12:00:00Z'
   const sat = (c: readonly [number, number, number]) => chroma(c) / Math.max(luminance(c), 1e-6)
+  // The sky the dim theme exposes: the palette's own day (the light theme
+  // shows a deeper, photograph-like one of its own).
+  const sameSky = (weather = CLEAR_SKY) => skyPalette(scene(noon, { weather, dim: true }).elevation, weather)
 
   it('darkens a bright day sky but makes it more saturated, keeping its hue', () => {
-    const light = scene(noon)
+    const light = sameSky()
     const dim = scene(noon, { dim: true })
     expect(luminance(dim.top)).toBeLessThan(luminance(light.top) * 0.6)
     expect(sat(dim.top)).toBeGreaterThan(sat(light.top) * 1.2)
@@ -366,9 +380,9 @@ describe('the app\u2019s dark theme (dim): the same sky exposed for the dark, ne
 
   it('keeps the clouds bright against the deeper sky: more contrast, not less', () => {
     const fair = { weather: SKY_PRESETS.fair }
-    const light = scene(noon, fair)
+    const light = sameSky(SKY_PRESETS.fair)
     const dim = scene(noon, { ...fair, dim: true })
-    const contrast = (s: typeof light) => luminance(s.cloudLit) / luminance(s.top)
+    const contrast = (s: Pick<typeof dim, 'cloudLit' | 'top'>) => luminance(s.cloudLit) / luminance(s.top)
     expect(contrast(dim)).toBeGreaterThan(contrast(light) * 1.2)
     // Still darker overall, and the glare calmed.
     expect(luminance(dim.cloudLit)).toBeLessThan(luminance(light.cloudLit))
@@ -378,8 +392,8 @@ describe('the app\u2019s dark theme (dim): the same sky exposed for the dark, ne
   it('darkens a full deck more, with no blue for it to stand out against', () => {
     const fair = scene(noon, { weather: SKY_PRESETS.fair, dim: true })
     const overcast = scene(noon, { weather: SKY_PRESETS.overcast, dim: true })
-    const lightOvercast = scene(noon, { weather: SKY_PRESETS.overcast })
-    expect(luminance(overcast.cloudLit) / luminance(lightOvercast.cloudLit)).toBeLessThan(luminance(fair.cloudLit) / luminance(scene(noon, { weather: SKY_PRESETS.fair }).cloudLit))
+    const lightOvercast = sameSky(SKY_PRESETS.overcast)
+    expect(luminance(overcast.cloudLit) / luminance(lightOvercast.cloudLit)).toBeLessThan(luminance(fair.cloudLit) / luminance(sameSky(SKY_PRESETS.fair).cloudLit))
   })
 
   it('leaves a night as it is (no light-theme lift), shown nearly fully over the dark surface', () => {

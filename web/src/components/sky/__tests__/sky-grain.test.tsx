@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 /**
- * The photographic grain over the sky: a static CSS layer (never in the
- * quarter-resolution shader), over the canvas and over the no-WebGL fallback
- * gradient, under the UI, at a barely-there opacity, with nothing animated.
- * The signed-out pages lay one over their whole mount (gradients and canvas)
- * and turn the canvas's own off, so it is never doubled.
+ * The photographic grain over the sky. The app's canvas draws its own, in the
+ * shader on device pixels, so the app's sky mount lays no CSS grain. The
+ * signed-out pages, whose sky starts as CSS gradients, lay one static CSS
+ * grain layer over their whole mount, at a barely-there opacity, with
+ * nothing animated.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, createElement as h } from 'react'
@@ -41,10 +41,6 @@ function grainOf(el: ParentNode): HTMLDivElement[] {
   return Array.from(el.querySelectorAll<HTMLDivElement>('[data-sky-grain]'))
 }
 
-function follows(a: Element, b: Element): boolean {
-  return Boolean(b.compareDocumentPosition(a) & Node.DOCUMENT_POSITION_FOLLOWING)
-}
-
 describe('SkyGrain', () => {
   it('is static: no animation or transition, a fixed tiling image, a soft blend, no pointer events', () => {
     const html = renderToString(h(SkyGrain))
@@ -71,8 +67,8 @@ describe('SkyGrain', () => {
     expect(html).toContain(`dark:opacity-[${SKY_GRAIN_OPACITY.dark}]`)
   })
 
-  it('is not in the quarter-resolution shader (it would upscale into blotches)', () => {
-    expect(SKY_FRAGMENT).not.toMatch(/grain/i)
+  it("is the shader's own on the app's canvas, drawn on device pixels", () => {
+    expect(SKY_FRAGMENT).toContain('outc += (gn - 0.5) * GRAIN;')
   })
 })
 
@@ -106,27 +102,19 @@ describe('SkyCanvas grain', () => {
     return host.querySelector<HTMLDivElement>('[data-sky-layer]')!
   }
 
-  it('lays one grain layer over the canvas, inside the sky layer (under the UI)', async () => {
+  it('lays no CSS grain over the canvas (the shader draws its own)', async () => {
     const layer = await mountCanvas()
-    const grains = grainOf(layer)
-    expect(grains).toHaveLength(1)
-    expect(follows(grains[0], layer.querySelector('canvas')!)).toBe(true)
+    expect(layer.querySelector('canvas')).toBeTruthy()
+    expect(grainOf(layer)).toHaveLength(0)
   })
 
-  it('lays it over the no-WebGL fallback gradient too', async () => {
+  it('nor over the no-WebGL fallback gradient', async () => {
     const layer = await mountCanvas()
     expect(ctl.options).toHaveLength(1)
     const scene = computeSkyScene({ date: new Date(NOW), latitude: 40.7, longitude: -74, weather: SKY_PRESETS.clear, dark: false })
     act(() => (ctl.options[0] as Options).onFallback(scene, [1, 1, 1]))
     const fallback = Array.from(layer.querySelectorAll<HTMLDivElement>('div')).find((d) => d.style.background.includes('linear-gradient'))
     expect(fallback).toBeTruthy()
-    const grains = grainOf(layer)
-    expect(grains).toHaveLength(1)
-    expect(follows(grains[0], fallback!)).toBe(true)
-  })
-
-  it('can be turned off (the public mount lays its own)', async () => {
-    const layer = await mountCanvas({ grain: false })
     expect(grainOf(layer)).toHaveLength(0)
   })
 })
@@ -143,11 +131,11 @@ describe('MarketingSky grain', () => {
     expect(grainAt).toBeGreaterThan(html.lastIndexOf('--sky-light'))
   })
 
-  it('passes grain={false} to the canvas it loads, so the mount has exactly one', async () => {
+  it('lays its one grain layer last, over the gradients and the canvas it loads', async () => {
     const fs = await import('node:fs')
     const path = await import('node:path')
     const src = fs.readFileSync(path.resolve(__dirname, '../marketing-sky.tsx'), 'utf8')
-    expect(src).toMatch(/<Canvas [^>]*grain=\{false\}/)
+    expect(src).not.toMatch(/grain=/)
     // Text sits right on the sky here: it dims with the dark theme (the app's is exposed for the dark instead).
     expect(src).toMatch(/<Canvas [^>]*\bthemed\b/)
     // The mount's own grain is its last layer: over the gradients and the canvas.

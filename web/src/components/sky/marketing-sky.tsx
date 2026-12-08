@@ -17,8 +17,9 @@
  *    short timeout (never requestIdleCallback), and the canvas fades in once
  *    over the gradient. Every layer is `fixed inset-0`: nothing shifts.
  *  - Reduced motion or Save-Data: the gradient only, no WebGL code at all.
- *  - One static grain layer (sky-grain.tsx) over all of it, gradients and
- *    canvas alike, from the first paint; the canvas's own is off here.
+ *  - One static grain layer (sky-grain.tsx) over all of it from the first
+ *    paint, for the gradients; the canvas draws its own as well, faint
+ *    enough that the two together still read as one film's.
  *  - One WebGL context, disposed with the canvas on unmount (a route change).
  *
  * Motion follows the app's rules (sky-activity.ts): scrolling, a click or a
@@ -132,7 +133,7 @@ export function MarketingSky() {
             transition: `opacity ${GRADIENT_FADE_MS}ms ease-out`,
           }}
         />
-        {Canvas && <Canvas key={wash.join(',')} surfaceVar="--background" wash={wash} themed alwaysFade grain={false} />}
+        {Canvas && <Canvas key={wash.join(',')} surfaceVar="--background" wash={wash} themed alwaysFade />}
         <SkyGrain />
       </div>
     </>

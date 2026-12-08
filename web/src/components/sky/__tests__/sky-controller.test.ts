@@ -11,7 +11,7 @@ import { CALM_MS, MAX_CALM_RUN_MS, createSkyActivity, type SkyActivity } from '@
 import { CLEAR_SKY } from '@/lib/sky/weather'
 import { SKY_PRESETS, applyOverrideTime } from '@/lib/sky/dev-override'
 import { computeSkyScene, type SkyScene } from '@/lib/sky/scene'
-import { CLOSEUP_FRONT_SPEED, CLOUD_DRIFT } from '@/lib/sky/cloud-closeup'
+import { FIELD_DRIFT } from '@/lib/sky/sky-field'
 
 const gl = vi.hoisted(() => ({
   lost: false,
@@ -23,7 +23,18 @@ const gl = vi.hoisted(() => ({
 
 vi.mock('../sky-gl', () => ({ SkyGL: { create: vi.fn(() => gl) } }))
 
-import { BLEND_MS, FRAME_MS_BACKGROUND, FRAME_MS_CALM, FRAME_MS_PRECIP, SkyController, type SkySource } from '../sky-controller'
+import {
+  BLEND_MS,
+  FRAME_MS_BACKGROUND,
+  FRAME_MS_CALM,
+  FRAME_MS_PRECIP,
+  OFFSET_WRAP,
+  SkyController,
+  TIME_WRAP,
+  skyCanvasScale,
+  type SkySource,
+} from '../sky-controller'
+import { SKY_MAX_DPR } from '../sky-shader'
 
 const EASE_MS = 1_500
 /** A display frame. */
@@ -253,10 +264,10 @@ describe('SkyController', () => {
     expect(end.time - start.time).toBeGreaterThan(8)
     // The drift uniform moved straight across the layer…
     expect(Math.abs(end.cloudY - start.cloudY)).toBeLessThan(1e-6)
-    // …by a visible amount: the near cloud, on a 900 px tall window, well
-    // over a hundred pixels in ten seconds.
-    const moved = Math.abs(end.cloudX - start.cloudX) * CLOUD_DRIFT * CLOSEUP_FRONT_SPEED
-    expect(moved * 900).toBeGreaterThan(100)
+    // …by a visible amount: the field, on a 900 px tall window, several
+    // pixels a second (a fold crosses the screen in a minute and a half or so).
+    const moved = Math.abs(end.cloudX - start.cloudX) * FIELD_DRIFT
+    expect(moved * 900).toBeGreaterThan(60)
   })
 
   it('the calm run cap eases the loop to a stop, and the next activity starts it again', () => {
@@ -535,5 +546,21 @@ describe('SkyController', () => {
       // Thin cirrus never brings the dense cloud field in.
       expect(lastScene().cloudCover).toBe(0)
     })
+  })
+})
+
+describe('sky canvas size', () => {
+  it("draws on the device's own pixels, up to SKY_MAX_DPR, never under one per CSS pixel", () => {
+    expect(skyCanvasScale(1)).toBe(1)
+    expect(skyCanvasScale(2)).toBe(2)
+    expect(skyCanvasScale(3)).toBe(SKY_MAX_DPR)
+    expect(skyCanvasScale(0)).toBe(1)
+    expect(skyCanvasScale(Number.NaN)).toBe(1)
+  })
+
+  it('wraps the drift only after a day or more of it (the field never repeats, so a wrap is a jump)', () => {
+    // At the fastest drift (about half a unit a second), in hours.
+    expect(OFFSET_WRAP / 0.5 / 3600).toBeGreaterThan(10)
+    expect(TIME_WRAP / 3600).toBeGreaterThan(24)
   })
 })
