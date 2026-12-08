@@ -109,6 +109,17 @@ export function codingAgentConnectHint(macName: string | null | undefined): stri
 }
 
 /**
+ * Why a computer whose own agent is on a local model offers no coding agent,
+ * and what to do: a desktop app before 2026-12-08 offers none while it is; a
+ * newer one keeps them for jobs (a job in a folder is still refused there).
+ * So not offered there means an older app, or not installed and allowed.
+ */
+export function codingAgentOnLocalModelWords(macName: string | null | undefined, label: string): string {
+  const name = macName || 'that Mac'
+  return `${name}’s own agent is set to a local model, and older versions of the app keep coding agents off while it is. Update the Native Intelligence app on ${name}, then allow ${label} from its menu bar icon (Local Agents → Coding Agents).`
+}
+
+/**
  * A database answer that means "this column isn't there yet" (migration 658
  * not applied, or applied but PostgREST's schema cache not reloaded):
  * Postgres' undefined_column (42703), or PostgREST's unknown column

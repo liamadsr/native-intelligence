@@ -1255,3 +1255,25 @@ and Auto, its rule when a computer is off, its cost and why it is locked moved i
 (`info-popover.tsx`, open on hover or focus, pinned by a click). Saves, resets, setups and the computer's asks are
 unchanged; after one, both the providers and the jobs are read again. The server's sentences that said "the Engines
 tab" now say "Configured providers".
+
+## Built: Claude Code on a computer whose own agent is on a local model (2026-12-08)
+
+Found the day the page went live: the owner's computer, its own agent on a local model, offered no coding agent,
+so Add provider listed neither Claude Code nor Codex and gave no way to learn they exist.
+
+- **Why the desktop offered none.** A local model keeps the computer's folders on it, and a coding agent sends
+  what it reads to its maker. The desktop therefore refused every coding agent while the model was local, and
+  said so by offering none.
+- **What changed on the desktop.** That reason holds for a job in a folder and not for a background job, which
+  is given an empty scratch folder and only our tools. So coding agents stay offered on a local model, a
+  background job starts and keeps running there (the switch to a local model no longer stops it), and a job in
+  a folder is still refused at its start, with the sentence it always had. The server reads no model mode for a
+  coding agent, so nothing changes there. Needs a desktop release.
+- **What changed on the page.** Add provider lists a coding agent the computer doesn't offer, not pickable,
+  with how it gets there: install and allow it, or, when the computer's own agent is on a local model, update
+  the app first (an older one offers none there). Codex says why it can't run background jobs. The job
+  pickers' Claude Code line says the same. The menu's search matches the words typed in a name or description,
+  no longer letter by letter.
+- **Not done.** A coding job in a folder on a computer set to a local model: still refused. Relaxing it would
+  let a folder yes given earlier send that folder to the agent's maker after the person picked a local model
+  to keep things on the computer; that is the owner's decision.

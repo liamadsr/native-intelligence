@@ -659,8 +659,10 @@ Node over HTTPS all work; `shortcuts list` is refused.
 - **A `tool` row for the manager tools too.** The agent reports its own call
   of `finish` as a tool call, so it shows as a tool beside the `finish` event.
 - **The worker sends the folder's contents to Anthropic or OpenAI** on the
-  person's account, which is the point. The desktop refuses workers while the
-  Mac is set to a local model, and the worker refuses them too.
+  person's account, which is the point. The desktop refuses a worker in a
+  folder while the Mac is set to a local model, and the worker refuses a
+  local model's settings too. A background job runs there (2026-12-08): it is
+  given no folder of the Mac's, only our tools.
 - **Terms:** Anthropic allows a person's unmodified Claude Code, signed in
   with their own plan, inside another product (docs/plans/local-agents.md,
   appendix); the worker runs their installed `claude` as is. For Codex on a

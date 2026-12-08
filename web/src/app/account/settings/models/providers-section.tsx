@@ -30,6 +30,8 @@
  *    shows "Confirm on <computer>…" and the answer, and a yes reads the
  *    providers and the jobs again. An agent that can't (Codex), or a
  *    computer that is offline, is listed but can't be picked, with why;
+ *    so is a coding agent the computer doesn't offer (not installed or
+ *    allowed there, or an older app on a local model), with how to set it up;
  *  - per computer that can be asked, "A model server on <computer>" opens
  *    the add-by-address form in the list;
  *  - a computer with nothing of the above and no row still says why (its
@@ -46,6 +48,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command'
 import type { EngineComputer, EnginesResponse } from '@/lib/ai/jobs/engines'
 import type { LocalModelServerView } from '@/lib/local-agent/local-models-view'
+import { CODEX_BACKGROUND_REASON, codingAgentConnectHint, codingAgentOnLocalModelWords } from '@/lib/environments/types'
 import { formatUsd } from './format'
 import {
   AddServerForm,
@@ -84,6 +87,13 @@ export function configuredServers(computer: EngineComputer): LocalModelServerVie
 
 function modelsWords(n: number): string {
   return `${n} ${n === 1 ? 'model' : 'models'}`
+}
+
+/** How a coding agent this computer doesn't offer gets there. */
+function agentSetupWords(computer: EngineComputer, id: string, label: string): string {
+  if (id === 'codex') return CODEX_BACKGROUND_REASON
+  if (computer.localModels?.chosen?.model) return codingAgentOnLocalModelWords(computer.name, label)
+  return `Not set up on ${computer.name} yet. ${codingAgentConnectHint(computer.name)}`
 }
 
 // ── What can be added ──────────────────────────────────────────────────────
@@ -180,6 +190,19 @@ export function addEntries(data: EnginesResponse): AddEntry[] {
               : !c.canChangeLocalModel
                 ? 'Update the Native Intelligence app on it to add its models from here.'
                 : 'No model server found on it. Install Ollama or LM Studio there.',
+        disabled: true,
+        action: null,
+      })
+    }
+    // A coding agent the computer doesn't offer is still listed, with how it gets there:
+    // hiding it left no way to learn that Claude Code can be set up at all.
+    for (const a of c.codingAgents) {
+      if (a.allowed) continue
+      own.push({
+        id: `agent:${c.deviceId}:${a.id}`,
+        icon: Terminal,
+        name: `${a.label} on ${c.name}`,
+        description: agentSetupWords(c, a.id, a.label),
         disabled: true,
         action: null,
       })
@@ -446,6 +469,11 @@ function ProviderRow({
 
 // ── Add provider ───────────────────────────────────────────────────────────
 
+/** The menu's search: the words typed, as they are, in an entry's name or description (no fuzzy matching: the descriptions are sentences). */
+function matchesSearch(_value: string, search: string, keywords?: string[]): number {
+  return (keywords ?? []).join(' ').toLowerCase().includes(search.trim().toLowerCase()) ? 1 : 0
+}
+
 function AddProviderMenu({ entries, disabled, onPick }: { entries: AddEntry[]; disabled: boolean; onPick: (entry: AddEntry) => void }) {
   const [open, setOpen] = useState(false)
   const searchable = entries.length > ADD_SEARCH_AFTER
@@ -463,7 +491,7 @@ function AddProviderMenu({ entries, disabled, onPick }: { entries: AddEntry[]; d
             {NOTHING_TO_ADD}
           </p>
         ) : (
-          <Command label="Add provider">
+          <Command label="Add provider" filter={matchesSearch}>
             {searchable && <CommandInput placeholder="Search providers" />}
             <CommandList className="max-h-[360px]">
               <CommandEmpty>Nothing matches.</CommandEmpty>
@@ -471,7 +499,8 @@ function AddProviderMenu({ entries, disabled, onPick }: { entries: AddEntry[]; d
                 {entries.map((entry) => (
                   <CommandItem
                     key={entry.id}
-                    value={`${entry.name} ${entry.description} ${entry.id}`}
+                    value={entry.id}
+                    keywords={[entry.name, entry.description]}
                     disabled={entry.disabled}
                     data-provider-add-entry={entry.id}
                     data-provider-add-href={entry.action?.kind === 'link' ? entry.action.href : undefined}

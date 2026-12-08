@@ -88,10 +88,11 @@
 //! - local model: the launcher gets the local server and no relay URL (its
 //!   session token still comes, for the Native Intelligence tools: teammate-agent C1);
 //! - worker: neither relay variable nor the dev key; it uses its vendor;
-//! - while the model is local, worker jobs are refused (a worker sends the
-//!   folder to its vendor);
+//! - while the model is local, worker jobs in a folder are refused (a worker
+//!   sends the folder to its vendor). A background job (phase 5) runs: it is
+//!   given no folder of this computer's and only our tools (2026-12-08);
 //! - switching to a local model stops or parks the jobs still on the relay or
-//!   a worker, and taking back a worker's yes stops its jobs.
+//!   a worker in a folder, and taking back a worker's yes stops its jobs.
 //!
 //! Every refusal happens in the command handler ([`LocalAgentService::check_start`]),
 //! before a slot is taken, an idle job parked or a worktree made, and none
@@ -1583,11 +1584,13 @@ impl L4 {
     }
 
     /// What a start may name right now, as far as Rust last looked: a
-    /// bundle that runs workers, the relay chosen (a local model refuses
-    /// them), and of its registry the agents allowed and installed. A start
-    /// still checks it all again.
+    /// bundle that runs workers, and of its registry the agents allowed and
+    /// installed. A start still checks it all again. Offered on a local
+    /// model too (2026-12-08): a background job, which is given no folder
+    /// of this computer's, runs there; a job in a folder is still refused at
+    /// its start ([`LocalAgentService::plan_run`]), with the reason.
     fn offered(&self) -> Vec<WorkerOffer> {
-        if !self.found.caps.workers || !self.choice().is_ok_and(|c| c.is_relay()) {
+        if !self.found.caps.workers || self.choice().is_err() {
             return Vec::new();
         }
         self.found
@@ -1632,8 +1635,7 @@ impl L4 {
         };
         if !self.offered().iter().any(|o| o.id == id) {
             return Err(format!(
-                "{} isn't available on this computer right now: allow it in {WORKERS_WHERE}, with its CLI installed \
-                 and Native Intelligence's model chosen",
+                "{} isn't available on this computer right now: allow it in {WORKERS_WHERE}, with its CLI installed",
                 worker.label
             ));
         }
@@ -2329,7 +2331,7 @@ impl Actor {
                     choice.label()
                 ));
                 if was.map_or(true, |w| w.is_relay()) {
-                    self.stop_jobs_where("this computer switched to a local model", |_| true);
+                    self.stop_jobs_where("this computer switched to a local model", leaves_on_local_model);
                 }
                 Ok(())
             }
@@ -2462,6 +2464,7 @@ impl Actor {
     /// only on a bundle that runs local models. A switch from the relay to a
     /// local model stops (or parks, when idle) every job still on the relay
     /// or a worker: from then on, nothing of this Mac's may leave it that way.
+    /// A background job keeps running ([`leaves_on_local_model`]).
     fn set_model(&mut self, choice: ModelChoice) -> Result<(), String> {
         if !self.enabled {
             return Err("unavailable in this build".into());
@@ -2500,7 +2503,7 @@ impl Actor {
             choice.label()
         ));
         if !choice.is_relay() && was.map_or(true, |w| w.is_relay()) {
-            self.stop_jobs_where("this Mac switched to a local model", |_| true);
+            self.stop_jobs_where("this Mac switched to a local model", leaves_on_local_model);
         }
         Ok(())
     }
@@ -2593,7 +2596,9 @@ impl Actor {
     /// moment's choice and yes (they may have changed since).
     pub(super) fn run_spec(&mut self, job_id: &str) -> Result<RunSpec, String> {
         let run = self.l4.checked.remove(job_id).ok_or(CHANGED)?;
-        if self.l4.choice()? != run.model {
+        // A background job's coding agent doesn't run on this computer's model: a change of it is none of its.
+        let own_model = run.worker.as_ref().is_some_and(|w| w.restricted);
+        if !own_model && self.l4.choice()? != run.model {
             return Err(CHANGED.into());
         }
         let recorded = self.state.job(job_id).and_then(|j| j.worker.clone());
@@ -2608,7 +2613,7 @@ impl Actor {
             return Err(CHANGED.into());
         }
         if let Some(w) = &run.worker {
-            if !self.l4.stored.allowed(&w.worker.id) || !run.model.is_relay() {
+            if !self.l4.stored.allowed(&w.worker.id) || (!w.restricted && !run.model.is_relay()) {
                 return Err(CHANGED.into());
             }
         }
@@ -3170,7 +3175,11 @@ impl LocalAgentService {
         // A background job's refusals for want of its worker carry the prefix (phase 5).
         let refuse = |e: String| if background { not_allowed(&e) } else { e };
         let model = pre.choice?;
-        check_mode(local_model, &model)?;
+        // The recorded mode narrows our own agent's tools; a coding agent never thinks on this
+        // computer's model, and the server reads no mode for one.
+        if worker.is_none() {
+            check_mode(local_model, &model)?;
+        }
         let Some(id) = worker else {
             // Only a coding agent is started on a chosen model (721); never ours.
             if choice.0.is_some() || choice.1.is_some() {
@@ -3208,7 +3217,10 @@ impl LocalAgentService {
         // Its model and effort (721): only what this bundle's registry lists for it.
         check_model_choice(&worker, choice.0.as_deref(), choice.1.as_deref())?;
         let name = &worker.label;
-        if !model.is_relay() {
+        // A local model keeps this computer's folders on it, and a coding agent sends what it
+        // reads to its maker. A background job has no folder of this computer's (its scratch
+        // folder is empty, and it runs restricted to our tools), so it alone runs.
+        if !model.is_relay() && !background {
             return Err(refuse(format!(
                 "this Mac uses a local model: the model runs here, and Native Intelligence tools still go through Native Intelligence. To use \
                  {name}, pick Native Intelligence in {WHERE}"
@@ -3305,6 +3317,13 @@ impl Drop for LocalModelAsk {
     fn drop(&mut self) {
         let _ = self.0.send(super::Cmd::Workers(Cmd::LocalModelAsked));
     }
+}
+
+/// A switch to a local model stops this job: it thinks on the relay, or it is
+/// a coding agent in one of this computer's folders. Not a background job:
+/// it has no folder of this computer's and its coding agent sees only our tools.
+fn leaves_on_local_model(job: &Job) -> bool {
+    !(job.background && job.worker.is_some())
 }
 
 /// A background start or resume (phase 5): its worker is named, its
@@ -4649,8 +4668,8 @@ mod tests {
         assert_eq!(l4(ModelChoice::Relay, found(Caps::default()), &["codex"]).offered(), Vec::<WorkerOffer>::new());
         assert_eq!(
             l4(local(LocalServer::Ollama, "m"), found(BOTH), &["codex"]).offered(),
-            Vec::<WorkerOffer>::new(),
-            "a local model refuses workers"
+            vec![offer("codex", "Codex")],
+            "offered on a local model too: a start in a folder is refused there, a background job runs"
         );
     }
 
@@ -6650,6 +6669,38 @@ done
         let refused = rig.start_background(background_args(Some("claude-code"))).await.unwrap_err();
         assert!(refused.starts_with(BACKGROUND_NOT_ALLOWED), "{refused}");
         assert_eq!(rig.asked().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn on_a_local_model_a_background_job_runs_and_a_job_in_a_folder_is_still_refused() {
+        let rig = rig().await;
+        let both = || rig.found(vec![found(LocalServer::Ollama, true, &["llama3.1:8b"])], &["claude-code"]);
+        both().await;
+        rig.svc.allow_worker("claude-code".into(), true).await.unwrap();
+        rig.svc.background_request("claude-code".into(), true).await.unwrap();
+        // One started on the relay keeps running through the switch; a job in a folder is parked.
+        let before = rig.start_background(background_args(Some("claude-code"))).await.unwrap();
+        let folder = rig.start(Some("claude-code")).await.unwrap();
+        rig.waiting(&before).await;
+        rig.waiting(&folder).await;
+        rig.svc.set_model(local(LocalServer::Ollama, "llama3.1:8b")).await.unwrap();
+        assert_eq!(rig.exit_of(&folder).await.event["reason"], PARKED);
+        both().await;
+        // Still offered, and its background yes still stands.
+        let status = rig.svc.status().await.unwrap();
+        assert_eq!(status.workers.iter().map(|w| w.id.as_str()).collect::<Vec<_>>(), ["claude-code"]);
+        assert_eq!(status.background_agents, ["claude-code"]);
+        // A background start runs, restricted, on the coding agent's own model: no local server is handed over.
+        let id = rig.start_background(background_args(Some("claude-code"))).await.unwrap();
+        let got = rig.given(&id, 0).await;
+        assert_eq!((got["restricted"].as_str(), got["mode"].as_str()), ("1", "read"));
+        assert_eq!(got["folder"], rig.scratch(&id).display().to_string());
+        // A start in a folder would send the folder to its vendor: refused, as before.
+        let refused = rig.start(Some("claude-code")).await.unwrap_err();
+        assert!(refused.contains("this Mac uses a local model"), "{refused}");
+        // And the one from before the switch was never stopped.
+        rig.svc.stop(before.clone()).await.unwrap();
+        assert_ne!(rig.exit_of(&before).await.event["reason"], PARKED);
     }
 
     #[tokio::test]

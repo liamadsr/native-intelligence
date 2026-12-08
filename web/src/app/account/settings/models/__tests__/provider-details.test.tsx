@@ -274,7 +274,12 @@ describe('Add provider', () => {
     await mount(makeEngines())
     await openMenu()
     const ids = [...document.querySelectorAll('[data-provider-add-entry]')].map((e) => e.getAttribute('data-provider-add-entry'))
-    expect(ids).toEqual(['chatgpt', `address:${STUDIO}`, `computer:${LAPTOP}`, `computer:${DESKTOP_PC}`])
+    expect(ids).toEqual(['chatgpt', `address:${STUDIO}`, `computer:${LAPTOP}`, `agent:${LAPTOP}:claude-code`, `agent:${LAPTOP}:codex`, `computer:${DESKTOP_PC}`])
+    // A coding agent the laptop doesn't offer is listed all the same, not pickable, with how it gets there.
+    expect(entry(`agent:${LAPTOP}:claude-code`)?.getAttribute('data-disabled')).toBe('true')
+    expect(entry(`agent:${LAPTOP}:claude-code`)?.textContent).toContain('Claude Code on Travel laptop')
+    expect(entry(`agent:${LAPTOP}:claude-code`)?.textContent).toContain('Not set up on Travel laptop yet. Install it and sign in on Travel laptop')
+    expect(entry(`agent:${LAPTOP}:codex`)?.textContent).toContain(CODEX_BACKGROUND_REASON)
     expect(entry(`computer:${LAPTOP}`)?.getAttribute('data-disabled')).toBe('true')
     expect(entry(`computer:${LAPTOP}`)?.textContent).toMatch(/Last seen .+ Open the Native Intelligence app on it/)
     expect(entry(`computer:${DESKTOP_PC}`)?.getAttribute('data-disabled')).toBe('true')
@@ -282,6 +287,22 @@ describe('Add provider', () => {
     expect(entry(`computer:${DESKTOP_PC}`)?.textContent).not.toMatch(/\bMac\b/)
     // Few entries: no search box.
     expect(document.querySelector('[data-provider-add-menu] input')).toBeNull()
+  })
+
+  it('a computer whose own agent is on a local model and offers no coding agent: Claude Code is listed with the app update it needs', () => {
+    const base = makeEngines()
+    const studio = base.computers.find((c) => c.deviceId === STUDIO)!
+    const onLocal = {
+      ...studio,
+      codingAgents: studio.codingAgents.map((a) => ({ ...a, allowed: false })),
+      backgroundAgents: [],
+      localModels: { ...studio.localModels!, chosen: { server: 'ollama', model: 'qwen3:32b' } },
+    }
+    const claude = addEntries({ ...base, computers: [onLocal] }).find((e) => e.id === `agent:${STUDIO}:claude-code`)!
+    expect(claude).toMatchObject({ name: 'Claude Code on Studio computer', disabled: true, action: null })
+    expect(claude.description).toBe(
+      'Studio computer’s own agent is set to a local model, and older versions of the app keep coding agents off while it is. Update the Native Intelligence app on Studio computer, then allow Claude Code from its menu bar icon (Local Agents → Coding Agents).',
+    )
   })
 
   it('no computer at all: one entry, the desktop app', async () => {
