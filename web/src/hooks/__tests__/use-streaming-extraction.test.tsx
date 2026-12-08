@@ -20,7 +20,7 @@ vi.mock('@/lib/supabase/client', () => ({
   createClient: () => ({ auth: { getSession: async () => ({ data: { session: null } }) } }),
 }))
 
-import { useStreamingExtraction, type ExtractionDonePayload } from '../use-streaming-extraction'
+import { useStreamingExtraction, reprocessSkipNote, type ExtractionDonePayload } from '../use-streaming-extraction'
 
 type Chunk = { done: boolean; value?: Uint8Array }
 
@@ -212,5 +212,19 @@ describe('useStreamingExtraction — token coalescing', () => {
     act(() => root.unmount())
     expect(frames.size).toBe(0)
     root = createRoot(container) // for afterEach
+  })
+})
+
+describe('reprocessSkipNote', () => {
+  it('says a capture without a transcript has nothing to reprocess', () => {
+    expect(
+      reprocessSkipNote({ ok: true, skipped: 'empty_transcript', text: '', tool_calls: 0, auto_applied: 0 }),
+    ).toBe('This capture has no transcript, so there is nothing to reprocess.')
+  })
+
+  it('says nothing for a run that ran, another skip, or no payload', () => {
+    expect(reprocessSkipNote({ ok: true, text: 'notes', tool_calls: 2, auto_applied: 1 })).toBeNull()
+    expect(reprocessSkipNote({ ok: true, skipped: 'auto_archived_junk', text: '', tool_calls: 0, auto_applied: 0 })).toBeNull()
+    expect(reprocessSkipNote(null)).toBeNull()
   })
 })

@@ -773,6 +773,11 @@ pub struct StatusReport {
     /// the `localModelPerJob` capability with it; without it the server never
     /// names a model and this app answers with the model picked here, as before.
     pub local_model_per_job: bool,
+    /// How many server jobs' model calls this app answers at once
+    /// ([`model_calls::CALLS_AT_ONCE`]); 0 where it answers none. An app
+    /// before this field answered one at a time and says nothing, which the
+    /// page reads as one.
+    pub local_model_calls_at_once: u32,
     /// L4: the coding agents a start may name in `worker` right now, as
     /// Rust last looked ([`workers::WorkerOffer`]: `id`, `label`): in the
     /// bundle's registry, allowed on this Mac, the CLI on the login shell's
@@ -1385,6 +1390,7 @@ impl LocalAgentService {
             local_models: LOCAL_AGENT_RUNS_HERE,
             local_model_calls: LOCAL_AGENT_RUNS_HERE,
             local_model_per_job: LOCAL_AGENT_RUNS_HERE,
+            local_model_calls_at_once: if LOCAL_AGENT_RUNS_HERE { model_calls::CALLS_AT_ONCE as u32 } else { 0 },
             workers,
             background_jobs: LOCAL_AGENT_RUNS_HERE,
             background_agents,

@@ -8,10 +8,20 @@ import {
   enqueueLocalCall,
   outcomeReason,
   pendingLocalCallIds,
+  pendingLocalCalls,
   readDeviceModel,
   readLocalComputers,
   sweepLocalCalls,
+  heldDuringMeeting,
+  jobHeldByMeeting,
+  localCallPriority,
+  meetingHoldOn,
+  BUSY_REASON,
+  MEETING_BUSY_REASON,
   LOCAL_CALL_KEEP_MS,
+  LOCAL_CALL_PICKUP_MS,
+  LOCAL_CALL_QUEUE_MS,
+  MEETING_HOLD_MS,
 } from '../local-model-calls'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
@@ -280,5 +290,249 @@ describe('awaitLocalCall time-outs (never hangs)', () => {
     expect(t - t0).toBeLessThan(10_000)
     expect(d.tables.local_model_call[0]).toMatchObject({ status: 'expired', request: null })
     expect(await claimLocalCall(svc, ANA, ANA_MAC, id)).toBeNull()
+  })
+})
+
+// ── 2026-12-07: a meeting's calls first, background held while it records, a queued call is not "not picked up" ──
+
+const enqueueJob = (svc: SupabaseClient, jobKey: string, now: number) =>
+  enqueueLocalCall(svc, { userId: ANA, deviceId: ANA_MAC, jobKey, subject: { kind: 'utility' }, request: REQUEST, modelLabel: 'qwen3:32b' }, now)
+const CAPTURE = 'ca000000-0000-4000-8000-0000000000c1'
+const WS = 'ws000000-0000-4000-8000-0000000000a1'
+/** Ana's Meetings job set to her Studio's model (ai_job_setting, 729). */
+const meetingsHere = { user_id: ANA, job_key: 'meetings', engine: 'local', model: null, effort: null, device_id: ANA_MAC, if_unavailable: null, wait_minutes: null, wait_then: null, updated_at: null }
+
+describe('the order a computer takes its calls in', () => {
+  it('a meeting’s calls, then the ones a person waits on, then the rest by urgency; oldest first within each', () => {
+    expect(localCallPriority('meetings')).toBe(0)
+    expect(localCallPriority('main_messages')).toBe(1)
+    expect(localCallPriority('main_scheduled')).toBe(2)
+    expect(localCallPriority('helpers')).toBe(2)
+    expect(localCallPriority('drafts')).toBe(2)
+    expect(localCallPriority('dreamer')).toBe(3)
+    expect(localCallPriority('memory')).toBe(3)
+    expect(localCallPriority('not_a_job')).toBe(2)
+    // A recording's own title and notes follow the meeting's pass: never held by it.
+    expect(['meetings', 'main_messages', 'recording_notes'].map(heldDuringMeeting)).toEqual([false, false, false])
+    expect(['main_scheduled', 'drafts', 'helpers', 'briefings', 'dreamer', 'memory'].every(heldDuringMeeting)).toBe(true)
+  })
+
+  it('the pending list is in that order; a meeting’s newest call goes to the front, and its background calls wait', async () => {
+    const { svc } = db()
+    const t0 = Date.now()
+    const dreamer = await enqueueJob(svc, 'dreamer', t0 - 6_000)
+    const drafts = await enqueueJob(svc, 'drafts', t0 - 5_000)
+    const helpers = await enqueueJob(svc, 'helpers', t0 - 4_000)
+    await enqueueJob(svc, 'dreamer', t0 - 3_000)
+    const mine = await enqueueJob(svc, 'main_messages', t0 - 2_000)
+    // Only four are listed: the Dreamer's newer call waits for a later list.
+    expect(await pendingLocalCallIds(svc, ANA, ANA_MAC, t0)).toEqual([mine, drafts, helpers, dreamer])
+    // Each says whether a meeting or a person waits on it: a computer answering two at once keeps a slot for those.
+    expect(await pendingLocalCalls(svc, ANA, ANA_MAC, t0)).toEqual([
+      { id: mine, waitedOn: true },
+      { id: drafts, waitedOn: false },
+      { id: helpers, waitedOn: false },
+      { id: dreamer, waitedOn: false },
+    ])
+    const meeting = await enqueueJob(svc, 'meetings', t0 - 1_000)
+    // The meeting's call is the newest and goes first; while it is there the jobs that can wait are not listed.
+    expect(await pendingLocalCallIds(svc, ANA, ANA_MAC, t0)).toEqual([meeting, mine])
+  })
+})
+
+describe('background calls held while a meeting uses the computer', () => {
+  it('held while a meeting’s calls reach this computer, released once they stop', async () => {
+    const { svc } = db()
+    const t0 = Date.now()
+    const dreamer = await enqueueJob(svc, 'dreamer', t0)
+    const mine = await enqueueJob(svc, 'main_messages', t0)
+    expect(await pendingLocalCallIds(svc, ANA, ANA_MAC, t0)).toEqual([mine, dreamer])
+    // A meeting's call on Ana's Studio, answered a moment ago.
+    const meeting = await enqueueJob(svc, 'meetings', t0)
+    await claimLocalCall(svc, ANA, ANA_MAC, meeting, t0)
+    await answerLocalCall(svc, ANA, ANA_MAC, meeting, { reply: { choices: [] } }, t0)
+    expect(await meetingHoldOn(svc, ANA, ANA_MAC, t0)).toBe(true)
+    expect(await pendingLocalCallIds(svc, ANA, ANA_MAC, t0)).toEqual([mine])
+    // Ben's computer is not held by Ana's meeting.
+    expect(await meetingHoldOn(svc, BEN, BEN_PC, t0)).toBe(false)
+    // The meeting's calls stop: the Dreamer's call is listed again.
+    const later = t0 + MEETING_HOLD_MS + 1_000
+    expect(await pendingLocalCallIds(svc, ANA, ANA_MAC, later)).toEqual([mine, dreamer])
+  })
+
+  it('a capture being recorded holds it before the meeting’s first call, only when Meetings runs on this computer, and not for ever', async () => {
+    const t0 = Date.now()
+    const capture = (updatedAt: number, over: Row = {}) => ({ id: CAPTURE, user_id: ANA, workspace_id: WS, status: 'ready', ended_at: null, updated_at: new Date(updatedAt).toISOString(), ...over })
+    const seed = (captures: Row[], settings: Row[]) => {
+      const d = fakeDb({ user_device: [device()], captures, ai_job_setting: settings })
+      return d as unknown as SupabaseClient
+    }
+    expect(await meetingHoldOn(seed([capture(t0 - 10_000)], [meetingsHere]), ANA, ANA_MAC, t0)).toBe(true)
+    // Meetings runs on our models (or another computer): this computer's line isn't the meeting's.
+    expect(await meetingHoldOn(seed([capture(t0 - 10_000)], []), ANA, ANA_MAC, t0)).toBe(false)
+    expect(await meetingHoldOn(seed([capture(t0 - 10_000)], [{ ...meetingsHere, device_id: BEN_PC }]), ANA, ANA_MAC, t0)).toBe(false)
+    // A capture left open by a recorder that died stops holding once it stops being written.
+    expect(await meetingHoldOn(seed([capture(t0 - MEETING_HOLD_MS - 1_000)], [meetingsHere]), ANA, ANA_MAC, t0)).toBe(false)
+    // An ended capture, or an archived one, holds nothing.
+    expect(await meetingHoldOn(seed([capture(t0 - 10_000, { ended_at: new Date(t0).toISOString() })], [meetingsHere]), ANA, ANA_MAC, t0)).toBe(false)
+    expect(await meetingHoldOn(seed([capture(t0 - 10_000, { status: 'archived' })], [meetingsHere]), ANA, ANA_MAC, t0)).toBe(false)
+  })
+
+  it('a Dreamer set to that computer waits to start; one on our models, or with no meeting, doesn’t', async () => {
+    const t0 = Date.now()
+    const dreamerHere = { ...meetingsHere, job_key: 'dreamer' }
+    const seed = (settings: Row[], meetingCall: boolean) => {
+      const d = fakeDb({ user_device: [device()], ai_job_setting: settings })
+      if (meetingCall) d.tables.local_model_call = [{ id: 'c1', user_id: ANA, device_id: ANA_MAC, job_key: 'meetings', status: 'answered', created_at: new Date(t0 - 20_000).toISOString() }]
+      return d as unknown as SupabaseClient
+    }
+    expect(await jobHeldByMeeting(seed([dreamerHere], true), ANA, 'dreamer', t0)).toBe(true)
+    expect(await jobHeldByMeeting(seed([dreamerHere], false), ANA, 'dreamer', t0)).toBe(false)
+    expect(await jobHeldByMeeting(seed([], true), ANA, 'dreamer', t0)).toBe(false)
+    expect(await jobHeldByMeeting(seed([{ ...dreamerHere, device_id: BEN_PC }], true), ANA, 'dreamer', t0)).toBe(false)
+    // The person's own messages are never held.
+    expect(await jobHeldByMeeting(seed([{ ...meetingsHere, job_key: 'main_messages' }], true), ANA, 'main_messages', t0)).toBe(false)
+  })
+
+  it('a read that fails holds nothing', async () => {
+    const broken = { from: () => { throw new Error('down') } } as unknown as SupabaseClient
+    expect(await meetingHoldOn(broken, ANA, ANA_MAC)).toBe(false)
+  })
+})
+
+describe('a queued call is not “not picked up” (rule 3)', () => {
+  /** A fake clock whose sleeps run `at` once each time passes, keeping the computer checking in. */
+  function clock(d: ReturnType<typeof db>['d'], t0: number, at: Array<[number, () => Promise<unknown>]> = []) {
+    let t = t0
+    const due = [...at]
+    return {
+      now: () => t,
+      sleep: async (ms: number) => {
+        t += ms
+        d.tables.user_device[0].last_seen_at = new Date(t).toISOString()
+        while (due.length > 0 && t - t0 >= due[0][0]) await due.shift()![1]()
+      },
+      elapsed: () => t - t0,
+    }
+  }
+
+  it('queued behind a call in flight: the pick-up clock waits, and it is answered when its turn comes', async () => {
+    const { d, svc } = db()
+    const t0 = Date.now()
+    const first = await enqueueJob(svc, 'dreamer', t0)
+    await claimLocalCall(svc, ANA, ANA_MAC, first, t0)
+    const mine = await enqueueJob(svc, 'meetings', t0)
+    const reply = { choices: [{ message: { content: 'Noted.' } }] }
+    // The Dreamer's step takes 100 s; the meeting's call is taken at once after it.
+    const c = clock(d, t0, [
+      [100_000, () => answerLocalCall(svc, ANA, ANA_MAC, first, { reply: { choices: [] } }, t0 + 100_000)],
+      [101_000, () => claimLocalCall(svc, ANA, ANA_MAC, mine, t0 + 101_000)],
+      [110_000, () => answerLocalCall(svc, ANA, ANA_MAC, mine, { reply }, t0 + 110_000)],
+    ])
+    const out = await awaitLocalCall(svc, mine, { now: c.now, sleep: c.sleep })
+    expect(out).toEqual({ kind: 'answered', reply })
+    expect(c.elapsed()).toBeGreaterThan(LOCAL_CALL_PICKUP_MS)
+  })
+
+  it('kept busy past the bound: given up, saying the computer was busy, never that it was asleep', async () => {
+    const { d, svc } = db()
+    const t0 = Date.now()
+    const first = await enqueueJob(svc, 'helpers', t0)
+    await claimLocalCall(svc, ANA, ANA_MAC, first, t0)
+    const mine = await enqueueJob(svc, 'main_messages', t0)
+    const c = clock(d, t0)
+    const out = await awaitLocalCall(svc, mine, { now: c.now, sleep: c.sleep })
+    expect(out).toEqual({ kind: 'busy', meeting: false })
+    expect(c.elapsed()).toBeGreaterThan(LOCAL_CALL_QUEUE_MS)
+    expect(c.elapsed()).toBeLessThan(LOCAL_CALL_QUEUE_MS + 5_000)
+    expect(d.tables.local_model_call.find((r) => r.id === mine)).toMatchObject({ status: 'expired', reason: BUSY_REASON, request: null })
+    const sentence = outcomeReason(out as { kind: 'busy'; meeting: boolean }, 'Ana’s Studio')
+    expect(sentence).toBe('Ana’s Studio was busy with another model call, so this one stopped waiting for it.')
+    expect(sentence).not.toMatch(/asleep|app closed/)
+    // A second reader of the row hears the same.
+    expect(await awaitLocalCall(svc, mine, { sleep: noSleep })).toEqual({ kind: 'busy', meeting: false })
+  })
+
+  it('held for a meeting past the bound: given up, saying the computer was busy with a meeting', async () => {
+    const { d, svc } = db()
+    const t0 = Date.now()
+    const mine = await enqueueJob(svc, 'dreamer', t0)
+    // The meeting's calls keep reaching the computer, one every 20 s, each answered at once.
+    const ticks: Array<[number, () => Promise<unknown>]> = []
+    for (let s = 0; s <= 240; s += 20) {
+      ticks.push([s * 1_000, async () => {
+        const id = await enqueueJob(svc, 'meetings', t0 + s * 1_000)
+        await claimLocalCall(svc, ANA, ANA_MAC, id, t0 + s * 1_000)
+        await answerLocalCall(svc, ANA, ANA_MAC, id, { reply: { choices: [] } }, t0 + s * 1_000)
+      }])
+    }
+    await ticks.shift()![1]()
+    const c = clock(d, t0, ticks)
+    const out = await awaitLocalCall(svc, mine, { now: c.now, sleep: c.sleep })
+    expect(out).toEqual({ kind: 'busy', meeting: true })
+    expect(d.tables.local_model_call.find((r) => r.id === mine)).toMatchObject({ status: 'expired', reason: MEETING_BUSY_REASON })
+    expect(outcomeReason(out as { kind: 'busy'; meeting: boolean }, 'Ana’s Studio')).toBe('Ana’s Studio was busy with a meeting, so this model call stopped waiting for it.')
+  })
+
+  it('the caller’s own deadline comes while the call waits behind another: busy, not “the job stopped waiting”', async () => {
+    const { d, svc } = db()
+    const t0 = Date.now()
+    const first = await enqueueJob(svc, 'dreamer', t0)
+    await claimLocalCall(svc, ANA, ANA_MAC, first, t0)
+    const mine = await enqueueJob(svc, 'meetings', t0)
+    const c = clock(d, t0)
+    expect(await awaitLocalCall(svc, mine, { now: c.now, sleep: c.sleep, until: t0 + 90_000 })).toEqual({ kind: 'busy', meeting: false })
+    expect(c.elapsed()).toBeLessThan(92_000)
+  })
+
+  it('a free computer that never takes it is still “not picked up” at the pick-up time', async () => {
+    const { d, svc } = db()
+    const t0 = Date.now()
+    const mine = await enqueueJob(svc, 'main_messages', t0)
+    const c = clock(d, t0)
+    expect(await awaitLocalCall(svc, mine, { now: c.now, sleep: c.sleep })).toEqual({ kind: 'not_picked_up' })
+    expect(c.elapsed()).toBeLessThan(LOCAL_CALL_PICKUP_MS + 2_000)
+  })
+
+  it('the call before it ended: the pick-up clock runs from then, and a computer that then goes quiet is “not picked up”', async () => {
+    const { d, svc } = db()
+    const t0 = Date.now()
+    const first = await enqueueJob(svc, 'helpers', t0)
+    await claimLocalCall(svc, ANA, ANA_MAC, first, t0)
+    const mine = await enqueueJob(svc, 'main_messages', t0)
+    const c = clock(d, t0, [[60_000, () => answerLocalCall(svc, ANA, ANA_MAC, first, { reply: { choices: [] } }, t0 + 60_000)]])
+    expect(await awaitLocalCall(svc, mine, { now: c.now, sleep: c.sleep })).toEqual({ kind: 'not_picked_up' })
+    expect(c.elapsed()).toBeGreaterThan(60_000 + LOCAL_CALL_PICKUP_MS)
+    expect(c.elapsed()).toBeLessThan(60_000 + 2 * LOCAL_CALL_PICKUP_MS)
+  })
+
+  it('a call in flight on a computer that stopped checking in is not “busy”: the waiting call is not picked up', async () => {
+    const { d, svc } = db()
+    const t0 = Date.now()
+    const first = await enqueueJob(svc, 'helpers', t0)
+    await claimLocalCall(svc, ANA, ANA_MAC, first, t0)
+    const mine = await enqueueJob(svc, 'main_messages', t0)
+    d.tables.user_device[0].last_seen_at = new Date(t0 - 10 * 60_000).toISOString()
+    let t = t0
+    const out = await awaitLocalCall(svc, mine, { now: () => t, sleep: async (ms) => void (t += ms) })
+    expect(out).toEqual({ kind: 'not_picked_up' })
+    expect(t - t0).toBeLessThan(LOCAL_CALL_PICKUP_MS + 2_000)
+  })
+})
+
+describe('the sweep and a call waiting its turn', () => {
+  it('a call queued for minutes is not swept before its whole wait and answer are over', async () => {
+    const { d, svc } = db()
+    const now = Date.now()
+    // Queued 7 minutes ago: past the old end (pick-up + answer + a minute), inside the new one.
+    const waited = await enqueueJob(svc, 'dreamer', now - 7 * 60_000)
+    // Queued past the whole wait, the answer and a minute.
+    const gone = await enqueueJob(svc, 'dreamer', now - (LOCAL_CALL_QUEUE_MS + 5 * 60_000 + 61_000))
+    await sweepLocalCalls(svc, now)
+    const row = (id: string) => d.tables.local_model_call.find((r) => r.id === id)
+    expect(row(waited)).toMatchObject({ status: 'pending' })
+    expect(row(gone)).toMatchObject({ status: 'expired', request: null })
+    // And it is still listed and claimable.
+    expect(await pendingLocalCallIds(svc, ANA, ANA_MAC, now)).toEqual([waited])
   })
 })

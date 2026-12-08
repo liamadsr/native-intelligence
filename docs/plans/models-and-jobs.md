@@ -1006,6 +1006,66 @@ A call that ended within 15 minutes still counts on the model-call side, so a tu
 during it is not refused half-way. The turn keeps the note-taker's line (`tell_note_taker`) on
 the computer's short tool list. Its model on OUR models is still the main agent's pick.
 
+**A meeting's calls go first on the computer (2026-12-07).** Found the same day on production:
+during a recorded meeting a Dreamer run on the same computer (steps of 1 to 3.5 minutes) was
+answered one call at a time in the order the calls arrived, and 8 of the meeting's calls sat
+behind a Dreamer call for more than 45 s and were expired as "didn’t pick up (it may be asleep,
+or the app closed)" while the computer was busy. Those windows lost their live notes. Built
+(`local-model-calls.ts`, `relay-core.ts`, `inngest/dreamer.ts`; no migration, no setting):
+- *Order.* The device's pending list is ordered by job (`localCallPriority`, from the catalog's
+  urgency): `meetings` first, then jobs someone waits on now (`main_messages`), then `soon`
+  (scheduled turns, drafts, helpers, briefings), then `whenever` (the Dreamer, memory), oldest
+  first within each (the 24 oldest are read, and the first 4 listed, as 4 were before). The page no longer chains calls in
+  the order it first saw them: it keeps the server's latest list and, when no call is in flight,
+  takes the first one, so a meeting's call listed later overtakes background calls that haven't
+  started. Still one call at a time; a call in flight is never interrupted. The wire is
+  unchanged (`{ id }` items): an older page answers in the new order it is told, a newer page
+  answers an older server's oldest-first list in that order.
+- *Background held during a meeting.* While a meeting uses the computer, the calls of every job
+  that isn't `now` (`heldDuringMeeting`; a recording's own title and notes, `recording_notes`, are
+  never held: they follow the meeting's pass) are left out of its list, and listed again when the
+  meeting stops (`meetingHoldOn`, read only when such a call would be listed): a `meetings`
+  call on that computer in the last 3 minutes, or the person's Meetings job set to that computer
+  and one of their captures open and written in the last 3 minutes (a live recorder writes on
+  every utterance, so this covers the minute before the first call, and a capture left open by
+  a dead recorder stops holding after 3 minutes). A failed read holds nothing. A Dreamer run set
+  to a computer the meeting is using waits to start: it looks again every 10 minutes, and skips
+  its slot (`in_meeting`) after an hour.
+- *A queued call is not "not picked up".* The 45 s pick-up clock runs only while the computer is
+  free to take the call. Only once 45 s have passed does the waiter read why it is still waiting
+  (no extra read on an ordinary call): held for a meeting, or another of the computer's calls
+  claimed inside its answer time on a computer still checking in, or one that ended lately (the
+  clock then runs from that end). A call kept waiting that way gives up after 3 minutes in all
+  (`LOCAL_CALL_QUEUE_MS`; a chat turn's call stops at 4, a live turn's at its lease), with the
+  reason "your computer was busy with another model call" or "…with a meeting", and the job is
+  told "<computer> was busy with a meeting, so this model call stopped waiting for it", never
+  "asleep". A call's `expires_at` now covers that wait (3 + 5 + 1 minutes), so the sweep never
+  ends a call still in line; the route's `maxDuration` is 540 s.
+Not proven: nothing here ran on a real computer. Owed: a real recorded meeting on a local model
+with a Dreamer run on the same computer (the meeting's calls taken first, the Dreamer's held and
+then carried on), and whether a work run's step that waited its turn and then answered slowly
+is cut by the agent's own fetch (Node's default five-minute wait for a response's headers)
+before the route's limits.
+
+**Two calls at once on the computer (2026-12-07).** A call in flight can't be interrupted, so
+even with the order above a meeting's call that arrives while a background step is answering
+waits for it. The desktop app now answers two calls at once (`CALLS_AT_ONCE` in
+`model_calls.rs`, from the release after 0.2.119) and says so in its status
+(`localModelCallsAtOnce`; a desktop before it says nothing and stays at one). The server's
+pending list marks the calls a meeting or a person waits on (`waitedOn`: priority 0 or 1), and
+the page (`takeModelCalls` in `relay-core.ts`) takes up to two, of which at most one is a call
+nobody waits on: background work never holds both, so the next meeting or chat call starts at
+once. Two waited-on calls run together (two chats, or a chat beside a meeting). Whether the two
+are answered side by side or one waits inside the model server is that server's setting, not
+ours: Ollama's `OLLAMA_NUM_PARALLEL` (chosen from memory on Apple's MLX engine when unset, 1
+elsewhere) and LM Studio's "Max Concurrent Predictions" (4 by default, its llama.cpp engine
+only). Ollama multiplies a model's context allocation by that number. No setting of ours.
+
+Not proven: nothing ran on a real computer. Owed: two calls answered together on a real model
+server and how much slower each is, memory with two contexts on a 32K window, and a call that
+waits inside a model server that answers one at a time (it is claimed, so its five-minute
+answer clock and the desktop's 290-second limit run while it waits).
+
 ### Not verified
 - A real local model answering a real chat turn end to end (adapter → route → queue → desktop
   → answer streamed): every piece is tested with fakes, never together.

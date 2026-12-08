@@ -54,6 +54,17 @@ describe('model calls on the computer', () => {
     expect((await callPOST(post({ deviceId: DEVICE, action: 'answer', reply: { choices: [] } }), params(id))).status).toBe(409)
   })
 
+  it('the list is in the order to take them, in the same shape an older app reads ({ id } each, nothing it must know)', async () => {
+    const t0 = Date.now()
+    const dreamer = await enqueueLocalCall(db as never, { userId: USER, deviceId: DEVICE, jobKey: 'dreamer', subject: { kind: 'utility' }, request: REQUEST, modelLabel: 'qwen3:32b' }, t0 - 2_000)
+    const mine = await enqueueLocalCall(db as never, { userId: USER, deviceId: DEVICE, jobKey: 'main_messages', subject: { kind: 'utility' }, request: REQUEST, modelLabel: 'qwen3:32b' }, t0 - 1_000)
+    const pending = await (await pendingGET(new Request(`http://localhost/api/x?deviceId=${DEVICE}`))).json()
+    // The person's own (a meeting's, a chat's) says so: a desktop with two slots keeps one for these.
+    expect(pending.localModelCalls).toEqual([{ id: mine, waitedOn: true }, { id: dreamer }])
+    // An older app answers in the order it is told and claims each by its id, as before.
+    for (const id of [mine, dreamer]) expect((await callPOST(post({ deviceId: DEVICE, action: 'claim' }), params(id))).status).toBe(200)
+  })
+
   it('another person can’t claim it; signed out is 401', async () => {
     const id = await queue()
     m.user = OTHER
