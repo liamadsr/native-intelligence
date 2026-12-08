@@ -26,9 +26,10 @@ import { CLEAR_SKY } from './weather'
  * The even wash toward the page background, [light, dark]: half way, in both
  * themes. Measured on the drawn sky (1440x900, New York, the 0.1% of pixels
  * least favourable to the text left out: stars, the sun's core), with the
- * sky-page greys in tailwind.css (muted 25% light, 80% dark), the worst case:
- *   light: the night (blue-hour indigo): text 8.7:1, muted 4.6:1
- *   dark:  the sunset glow:               text 6.5:1, muted 4.7:1
+ * sky-page greys in tailwind.css (muted 22% light, 80% dark), the worst case:
+ *   light: a stormy night, at the top corners: text 7.7:1, muted 4.6:1
+ *          (its four colours, a year of New York skies: marketing-sky.test.ts)
+ *   dark:  the sunset glow:                     text 6.5:1, muted 4.7:1
  * Noon, sunset, overcast and night all clear 4.5:1 for body text in both.
  */
 export const MARKETING_SKY_WASH: readonly [number, number] = [0.5, 0.5]

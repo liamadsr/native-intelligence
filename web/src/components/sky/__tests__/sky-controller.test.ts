@@ -372,6 +372,39 @@ describe('SkyController', () => {
     expect(gl.draw.mock.calls.length).toBe(draws)
     expect(vi.getTimerCount()).toBe(0)
   })
+
+  it('a change of pixel ratio alone (a display of another density) resizes the canvas; dispose stops listening', () => {
+    type FakeList = { media: string; matches: boolean; listeners: Set<() => void>; addEventListener: (t: string, l: () => void) => void; removeEventListener: (t: string, l: () => void) => void }
+    const lists: FakeList[] = []
+    vi.stubGlobal('matchMedia', (media: string) => {
+      const list: FakeList = {
+        media,
+        matches: false,
+        listeners: new Set(),
+        addEventListener: (_t, l) => void list.listeners.add(l),
+        removeEventListener: (_t, l) => void list.listeners.delete(l),
+      }
+      lists.push(list)
+      return list
+    })
+    const armed = () => lists.filter((l) => l.media.startsWith('(resolution') && l.listeners.size > 0)
+    Object.defineProperty(canvas, 'clientWidth', { configurable: true, value: 400 })
+    Object.defineProperty(canvas, 'clientHeight', { configurable: true, value: 200 })
+    vi.stubGlobal('devicePixelRatio', 1)
+    mount(createSkyActivity())
+    expect([canvas.width, canvas.height]).toEqual([400, 200])
+    expect(armed().map((l) => l.media)).toEqual(['(resolution: 1dppx)'])
+
+    // Same CSS size, twice the pixels: no resize event, only the ratio's query.
+    vi.stubGlobal('devicePixelRatio', 2)
+    for (const l of [...armed()[0].listeners]) l()
+    expect([canvas.width, canvas.height]).toEqual([800, 400])
+    expect(armed().map((l) => l.media)).toEqual(['(resolution: 2dppx)'])
+
+    controller!.dispose()
+    controller = null
+    expect(armed()).toEqual([])
+  })
   describe('blend', () => {
     const sceneOf = (call: unknown[]) => (call[2] as { scene: SkyScene }).scene
     const lastScene = () => sceneOf(gl.draw.mock.calls[gl.draw.mock.calls.length - 1])

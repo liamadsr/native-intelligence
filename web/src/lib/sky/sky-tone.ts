@@ -12,7 +12,7 @@
  * scene changes; tailwind.css turns that into `--sky-ink`. No mark (no sky:
  * a test, a page without one) leaves the theme's muted foreground.
  */
-import { luminance, mix, type Rgb } from './palette'
+import { luminance, mix, smoothstep, type Rgb } from './palette'
 import type { SkyScene } from './scene'
 
 export type SkyTone = 'light' | 'dark'
@@ -21,12 +21,23 @@ export type SkyTone = 'light' | 'dark'
 export const SKY_TONE_ATTR = 'skyTone'
 
 /**
- * The tone of the sky as shown mid-screen: halfway from the zenith to the
- * horizon, mixed over the surface at the scene's strength (as the shader
- * mixes it), dark under half luminance.
+ * The clear sky's colour at height `g` of the window (0 the bottom, 1 the
+ * top): the four colours from the horizon up, each overlapping the next, as
+ * the shader mixes them (sky-shader.ts skyAt).
  */
-export function skyTone(scene: Pick<SkyScene, 'top' | 'horizon' | 'strength'>, surface: Rgb): SkyTone {
-  const shown = mix(surface, mix(scene.top, scene.horizon, 0.5), scene.strength)
+export function gradientAt(scene: Pick<SkyScene, 'top' | 'upper' | 'lower' | 'horizon'>, g: number): Rgb {
+  const col = mix(scene.horizon, scene.lower, smoothstep(0, 0.45, g))
+  const withUpper = mix(col, scene.upper, smoothstep(0.32, 0.78, g))
+  return mix(withUpper, scene.top, smoothstep(0.62, 1, g))
+}
+
+/**
+ * The tone of the sky as shown mid-screen: the gradient halfway up (mostly
+ * its lower middle colour by day), mixed over the surface at the scene's
+ * strength (as the shader mixes it), dark under half luminance.
+ */
+export function skyTone(scene: Pick<SkyScene, 'top' | 'upper' | 'lower' | 'horizon' | 'strength'>, surface: Rgb): SkyTone {
+  const shown = mix(surface, gradientAt(scene, 0.5), scene.strength)
   return luminance(shown) < 0.5 ? 'dark' : 'light'
 }
 

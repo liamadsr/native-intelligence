@@ -96,7 +96,7 @@ precision mediump float;
 #endif
 `
 
-/** A precision-safe hash (Dave Hoskins), and value noise with the quintic fade. */
+/** A precision-safe hash (Dave Hoskins' "Hash without Sine", MIT), and value noise with the quintic fade. */
 const NOISE = /* glsl */ `
 float hash(vec2 p) {
   vec3 p3 = fract(vec3(p.xyx) * 0.1031);

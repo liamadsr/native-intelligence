@@ -7,7 +7,7 @@
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { mix } from '../palette'
+import { mix, type Rgb } from '../palette'
 import { computeSkyScene, WASHED_STRENGTH_CAP, washedStrength } from '../scene'
 import { SKY_PRESETS } from '../dev-override'
 import {
@@ -77,6 +77,48 @@ describe('marketing sky wash', () => {
     expect(lightTop[2]).toBeGreaterThan(lightTop[0]) // blue over red
     expect(lightHorizon[2]).toBeGreaterThanOrEqual(lightHorizon[0])
     expect(darkTop[2]).toBeGreaterThan(darkTop[0])
+  })
+
+  it("keeps the light sky pages' muted grey at 4.5:1 on the darkest washed sky: a stormy night, at a corner", () => {
+    // The grey the sky pages set (tailwind.css), and the shader's vignette at a corner.
+    const css = readFileSync(join(process.cwd(), 'src/styles/tailwind.css'), 'utf8')
+    const block = css.slice(css.indexOf('body:has([data-marketing-sky]) {'))
+    const greyPct = Number(/--color-muted-foreground: hsl\(0 0% (\d+)%\)/.exec(block)?.[1])
+    expect(greyPct).toBeGreaterThan(0)
+    const shader = readFileSync(join(process.cwd(), 'src/components/sky/sky-shader.ts'), 'utf8')
+    const vignette = Number(/export const SKY_VIGNETTE = ([\d.]+)/.exec(shader)?.[1])
+    expect(vignette).toBeGreaterThan(0)
+    const corner = 1 - vignette * 0.5
+
+    const lin = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)
+    const rl = (c: Rgb) => 0.2126 * lin(c[0]) + 0.7152 * lin(c[1]) + 0.0722 * lin(c[2])
+    const contrast = (a: number, b: number) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)
+    const grey = rl([greyPct / 100, greyPct / 100, greyPct / 100])
+
+    let worst = Infinity
+    for (const day of [0, 91, 182, 273]) {
+      for (let minute = 0; minute < 1440; minute += 20) {
+        for (const cloudCover of [0, 0.97]) {
+          for (const storm of [false, true]) {
+            const scene = computeSkyScene({
+              date: new Date(Date.UTC(2026, 0, 1 + day, 0, minute)),
+              latitude: 40.7,
+              longitude: -74,
+              weather: { cloudCover, storm, fog: false, precip: 'none' } as never,
+              dark: false,
+            })
+            const strength = washedStrength(scene.strength, MARKETING_SKY_WASH[0])
+            for (const stop of [scene.top, scene.upper, scene.lower, scene.horizon]) {
+              for (const v of [1, corner]) {
+                const shown = mix(PAGE_SURFACE_LIGHT, stop.map((c) => c * v) as Rgb, strength)
+                worst = Math.min(worst, contrast(rl(shown), grey))
+              }
+            }
+          }
+        }
+      }
+    }
+    expect(worst).toBeGreaterThanOrEqual(4.5)
   })
 
   it('parses the dev wash override strictly', () => {

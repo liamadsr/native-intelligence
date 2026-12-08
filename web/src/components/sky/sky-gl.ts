@@ -72,6 +72,15 @@ export class SkyGL {
   init(): boolean {
     const gl = this.gl
     if (gl.isContextLost()) return false
+    // Nothing from before (a lost context's handles) survives a rebuild,
+    // failed or not: a failed one leaves nothing to draw with.
+    this.program = null
+    this.fieldProgram = null
+    this.texture = null
+    this.framebuffer = null
+    this.fieldKey = ''
+    this.fieldW = 0
+    this.fieldH = 0
     const program = link(gl, SKY_FRAGMENT)
     const fieldProgram = program && link(gl, SKY_FIELD_FRAGMENT)
     if (!program || !fieldProgram) {
@@ -91,11 +100,6 @@ export class SkyGL {
     gl.useProgram(program)
     gl.uniform1i(this.loc.uField, 0)
     // The texture and its framebuffer are made at the first draw's size.
-    this.texture = null
-    this.framebuffer = null
-    this.fieldKey = ''
-    this.fieldW = 0
-    this.fieldH = 0
     return true
   }
 
@@ -128,13 +132,16 @@ export class SkyGL {
       gl.bindFramebuffer(gl.FRAMEBUFFER, null)
     }
 
-    // 2. The sky, at full size, from it.
+    // 2. The sky, at full size, from it: the drawing buffer's own size, which
+    // a browser may make smaller than the canvas asked for (a huge one).
+    const bw = gl.drawingBufferWidth || width
+    const bh = gl.drawingBufferHeight || height
     const l = this.loc
-    gl.viewport(0, 0, width, height)
+    gl.viewport(0, 0, bw, bh)
     gl.useProgram(this.program)
     gl.activeTexture(gl.TEXTURE0)
     gl.bindTexture(gl.TEXTURE_2D, this.texture)
-    gl.uniform2f(l.uRes, width, height)
+    gl.uniform2f(l.uRes, bw, bh)
     gl.uniform1f(l.uTime, f.time)
     gl.uniform2f(l.uCloud, f.cloudX, f.cloudY)
     rgb(gl, l.uTop, s.top)

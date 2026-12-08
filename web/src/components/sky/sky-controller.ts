@@ -50,6 +50,7 @@ import { SkyGL } from './sky-gl'
 import { SKY_MAX_DPR } from './sky-shader'
 import { PRECIP_MAX_DPR, SkyPrecip, createPrecipFrame, isFalling, precipBackdrop } from './sky-precip'
 import { markSkyTone, skyTone } from '@/lib/sky/sky-tone'
+import { subscribeMedia } from '@/lib/media-query'
 
 /**
  * Canvas pixels per CSS pixel: the device's own, up to SKY_MAX_DPR, so the
@@ -238,6 +239,19 @@ export class SkyController {
       window.addEventListener('resize', onResize)
       this.cleanups.push(() => window.removeEventListener('resize', onResize))
     }
+    // The pixel ratio alone (the window moved to a display of another
+    // density) changes no CSS size, so nothing above hears it: a query for
+    // the ratio now, armed again for the new one after each change.
+    let stopRatio = () => {}
+    const armRatio = () => {
+      stopRatio()
+      stopRatio = subscribeMedia(`(resolution: ${window.devicePixelRatio || 1}dppx)`, () => {
+        armRatio()
+        this.resize()
+      })
+    }
+    armRatio()
+    this.cleanups.push(() => stopRatio())
 
     // Theme: the `dark` class (the app follows the system) and inline theme
     // variables on <html>. The sky never changes them; it follows them.

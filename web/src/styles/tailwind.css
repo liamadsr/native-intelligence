@@ -1264,13 +1264,14 @@ html[data-desktop] :is(.overflow-y-auto, .overflow-auto, .overflow-x-auto) {
    (lib/sky/marketing-sky.ts MARKETING_SKY_WASH) so it holds 4.5:1. The
    muted grey can't on its own (it is tuned for a flat white or near-black
    page), so on these pages it is a stronger grey and the wash does the rest:
-   25% in the light theme, 80% in the dark one, for the site's own colours
-   and fumadocs' alike. Tailwind's `--color-*` are computed on :root, so the
-   override is on them. */
+   22% in the light theme (the light sky's night is a deep navy, its stormy
+   corners darkest: lib/sky/__tests__/marketing-sky.test.ts measures it), 80%
+   in the dark one, for the site's own colours and fumadocs' alike.
+   Tailwind's `--color-*` are computed on :root, so the override is on them. */
 body:has([data-marketing-sky]) {
   background-color: transparent;
-  --color-muted-foreground: hsl(0 0% 25%);
-  --color-fd-muted-foreground: hsl(0 0% 25%);
+  --color-muted-foreground: hsl(0 0% 22%);
+  --color-fd-muted-foreground: hsl(0 0% 22%);
 }
 .dark body:has([data-marketing-sky]) {
   --color-muted-foreground: hsl(0 0% 80%);
