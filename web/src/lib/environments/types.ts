@@ -55,8 +55,8 @@ export const WORKER_ID_RE = /^[a-z][a-z0-9-]{0,31}$/
 /** What the selector calls our own agent. */
 export const NATIVE_WORKER_LABEL = 'Native Intelligence'
 
-/** Where the person switches a coding agent on, in the Mac app. */
-export const WORKER_SWITCH_HINT = 'Switch one on in the Mac app’s menu: Local Agents → Coding Agents.'
+/** How a coding agent comes to be offered on a Mac. */
+export const WORKER_SWITCH_HINT = 'Install it and sign in on the Mac; an up-to-date Native Intelligence app there finds it by itself.'
 
 /**
  * A model or an effort a coding agent may be started on, as the Mac names it
@@ -103,20 +103,35 @@ export const KNOWN_CODING_AGENTS: readonly MacWorkerOffer[] = [
   { id: 'codex', label: 'Codex' },
 ]
 
-/** How a coding agent a Mac doesn't offer gets there, in one line (naming the Mac when known). */
-export function codingAgentConnectHint(macName: string | null | undefined): string {
-  return `Install it and sign in on ${macName || 'that Mac'}, then allow it from the Native Intelligence menu bar icon (Local Agents → Coding Agents).`
+/**
+ * The first desktop version that offers every coding agent it finds installed,
+ * with no tick in its menu (the owner's decision, 2026-12-09). Before it, an
+ * agent had to be switched on in the menu bar, and (before 0.2.121) none was
+ * offered while the computer's own agent was on a local model.
+ */
+const OFFERS_INSTALLED_CODING_AGENTS = [0, 2, 122]
+
+/** This computer's app offers whatever coding agent is installed there (so one it doesn't offer isn't installed). Unknown version: no. */
+export function offersInstalledCodingAgents(appVersion: string | null | undefined): boolean {
+  const m = /^(\d+)\.(\d+)\.(\d+)/.exec(appVersion ?? '')
+  if (!m) return false
+  for (let i = 0; i < 3; i++) {
+    const d = Number(m[i + 1]) - OFFERS_INSTALLED_CODING_AGENTS[i]
+    if (d !== 0) return d > 0
+  }
+  return true
 }
 
-/**
- * Why a computer whose own agent is on a local model offers no coding agent,
- * and what to do: a desktop app before 2026-12-08 offers none while it is; a
- * newer one keeps them for jobs (a job in a folder is still refused there).
- * So not offered there means an older app, or not installed and allowed.
- */
-export function codingAgentOnLocalModelWords(macName: string | null | undefined, label: string): string {
+/** How a coding agent a Mac doesn't offer gets there, in one line (naming the Mac when known). */
+export function codingAgentConnectHint(macName: string | null | undefined): string {
+  return `Install it and sign in on ${macName || 'that Mac'}. An up-to-date Native Intelligence app there finds it by itself.`
+}
+
+/** Why a computer doesn't offer a coding agent, and the one thing to do: update an older app, else install the agent. */
+export function codingAgentMissingWords(macName: string | null | undefined, label: string, appVersion: string | null | undefined): string {
   const name = macName || 'that Mac'
-  return `${name}’s own agent is set to a local model, and older versions of the app keep coding agents off while it is. Update the Native Intelligence app on ${name}, then allow ${label} from its menu bar icon (Local Agents → Coding Agents).`
+  if (!offersInstalledCodingAgents(appVersion)) return `Update the Native Intelligence app on ${name} to use ${label} from here.`
+  return `${label} isn’t installed on ${name}. Install it and sign in there, then add it here.`
 }
 
 /**

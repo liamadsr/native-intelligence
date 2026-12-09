@@ -67,7 +67,17 @@ describe('workerLaunchFromEnv', () => {
       tmpdir: join(root, 'tmp'),
       lang: 'en_US.UTF-8',
       restricted: false,
+      check: null,
     })
+  })
+
+  it('reads a setup check (LOCAL_AGENT_CHECK): read mode only, and its test message restricted only', () => {
+    expect(workerLaunchFromEnv({ ...env, LOCAL_AGENT_CHECK: 'signin' }, REGISTRY).check).toBe('signin')
+    expect(workerLaunchFromEnv({ ...env, LOCAL_AGENT_CHECK: 'turn', LOCAL_AGENT_RESTRICTED: '1' }, REGISTRY)).toMatchObject({ check: 'turn', restricted: true })
+    expect(() => workerLaunchFromEnv({ ...env, LOCAL_AGENT_CHECK: 'turn' }, REGISTRY)).toThrow('runs restricted only')
+    expect(() => workerLaunchFromEnv({ ...env, LOCAL_AGENT_CHECK: 'later' }, REGISTRY)).toThrow('unreadable LOCAL_AGENT_CHECK')
+    const edit = { ...env, LOCAL_AGENT_CHECK: 'signin', LOCAL_AGENT_MODE: 'edit', LOCAL_AGENT_EXTRA_READ: join(root, 'home/repo/.git') }
+    expect(() => workerLaunchFromEnv(edit, REGISTRY)).toThrow('runs in read mode only')
   })
 
   it.each<[Record<string, string>, RegExp]>([

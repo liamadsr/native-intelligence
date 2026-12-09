@@ -278,7 +278,7 @@ describe('Add provider', () => {
     // A coding agent the laptop doesn't offer is listed all the same, not pickable, with how it gets there.
     expect(entry(`agent:${LAPTOP}:claude-code`)?.getAttribute('data-disabled')).toBe('true')
     expect(entry(`agent:${LAPTOP}:claude-code`)?.textContent).toContain('Claude Code on Travel laptop')
-    expect(entry(`agent:${LAPTOP}:claude-code`)?.textContent).toContain('Not set up on Travel laptop yet. Install it and sign in on Travel laptop')
+    expect(entry(`agent:${LAPTOP}:claude-code`)?.textContent).toContain('Update the Native Intelligence app on Travel laptop to use Claude Code from here.')
     expect(entry(`agent:${LAPTOP}:codex`)?.textContent).toContain(CODEX_BACKGROUND_REASON)
     expect(entry(`computer:${LAPTOP}`)?.getAttribute('data-disabled')).toBe('true')
     expect(entry(`computer:${LAPTOP}`)?.textContent).toMatch(/Last seen .+ Open the Native Intelligence app on it/)
@@ -300,9 +300,14 @@ describe('Add provider', () => {
     }
     const claude = addEntries({ ...base, computers: [onLocal] }).find((e) => e.id === `agent:${STUDIO}:claude-code`)!
     expect(claude).toMatchObject({ name: 'Claude Code on Studio computer', disabled: true, action: null })
-    expect(claude.description).toBe(
-      'Studio computer’s own agent is set to a local model, and older versions of the app keep coding agents off while it is. Update the Native Intelligence app on Studio computer, then allow Claude Code from its menu bar icon (Local Agents → Coding Agents).',
-    )
+    // An app that still wants a tick in its menu (or keeps agents off on a local model): update it.
+    expect(claude.description).toBe('Update the Native Intelligence app on Studio computer to use Claude Code from here.')
+    for (const appVersion of ['0.2.121', null]) {
+      expect(addEntries({ ...base, computers: [{ ...onLocal, appVersion }] }).find((e) => e.id === `agent:${STUDIO}:claude-code`)!.description).toBe(claude.description)
+    }
+    // An app that offers whatever is installed: it isn't installed there.
+    const updated = addEntries({ ...base, computers: [{ ...onLocal, appVersion: '0.2.122' }] }).find((e) => e.id === `agent:${STUDIO}:claude-code`)!
+    expect(updated.description).toBe('Claude Code isn’t installed on Studio computer. Install it and sign in there, then add it here.')
   })
 
   it('no computer at all: one entry, the desktop app', async () => {
@@ -340,7 +345,7 @@ describe('Add provider', () => {
     await openMenu()
     const claude = entry(`agent:${STUDIO}:claude-code`)!
     expect(claude.textContent).toContain('Claude Code on Studio computer')
-    expect(claude.textContent).toContain('Studio computer asks you to confirm.')
+    expect(claude.textContent).toContain('Studio computer asks you to confirm, then checks it is signed in and sends a test message.')
     const codex = entry(`agent:${STUDIO}:codex`)!
     expect(codex.getAttribute('data-disabled')).toBe('true')
     expect(codex.textContent).toContain(CODEX_BACKGROUND_REASON)

@@ -5054,7 +5054,7 @@ async fn as_worker(rig: &Rig, script: &str) -> LaunchConfig {
             clis: vec!["claude-code".into()],
         })))
         .unwrap();
-    rig.svc.allow_worker_as_tray("claude-code").await.unwrap();
+    // Installed and listed: available with nothing to tick (2026-12-09).
     launch
 }
 

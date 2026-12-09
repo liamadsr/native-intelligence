@@ -37,8 +37,10 @@
 //!   another folder (a parent or a sub-folder included), or a folder whose
 //!   path now resolves elsewhere. It is for the path: a folder deleted and
 //!   made again at the same path keeps it. It covers reading and, once the
-//!   folder is shared for editing, changes (the confirm says so). Switching the worker off in the menu bar
-//!   forgets all of its folders. Where there is no yes yet: no answer within
+//!   folder is shared for editing, changes (the confirm says so). Removing the
+//!   worker in Settings › Model providers (`local_agent_background_request
+//!   { allow: false }`) forgets all of its folders, and switching Local
+//!   Agents off forgets every worker's. Where there is no yes yet: no answer within
 //!   [`super::Timing::worker_confirm`] is a no, one confirm is up at a time
 //!   ([`ONE_CONFIRM`]), and after a no (or no answer) that folder's workers
 //!   aren't asked about again for [`super::Timing::worker_backoff`]
@@ -162,7 +164,8 @@ pub fn started_notice(label: &str, mode: GrantMode, resumed: bool, agent: Option
             format!("{agent} {verb} in {folder} for Native Intelligence"),
             format!(
                 "A Native Intelligence cloud agent or one of your loops {verb} your own {agent}, {what}, as you allowed for \
-                 this folder. You can stop it from the menu bar's Local Agents menu, or switch {agent} off there."
+                 this folder. You can stop it from the menu bar's Local Agents menu, or remove {agent} in Settings \u{203A} \
+                 Model providers."
             ),
         ),
     }
@@ -175,9 +178,10 @@ pub fn background_notice(agent: &str, resumed: bool) -> (String, String) {
     let agent = shown(agent, SHOWN_LABEL);
     (
         format!("{agent} {verb} a background job for Native Intelligence"),
-        "It runs with Native Intelligence's tools only, in an empty folder of its own, as you allowed. \
-         You can stop it from the menu bar's Local Agents menu, or turn background jobs off there."
-            .to_string(),
+        format!(
+            "It runs with Native Intelligence's tools only, in an empty folder of its own, as you allowed. You can stop \
+             it from the menu bar's Local Agents menu, or remove {agent} in Settings \u{203A} Model providers."
+        ),
     )
 }
 
@@ -225,7 +229,7 @@ pub fn backed_off(left: Duration) -> String {
 }
 
 /// "N min", rounded up, at least 1.
-fn minutes(d: Duration) -> String {
+pub(super) fn minutes(d: Duration) -> String {
     format!("{} min", d.as_secs().div_ceil(60).max(1))
 }
 
@@ -325,8 +329,8 @@ mod tests {
         assert_eq!(
             body,
             "A Native Intelligence cloud agent or one of your loops started your own Claude Code, to read this folder, \
-             as you allowed for this folder. You can stop it from the menu bar's Local Agents menu, or switch Claude \
-             Code off there."
+             as you allowed for this folder. You can stop it from the menu bar's Local Agents menu, or remove Claude \
+             Code in Settings \u{203A} Model providers."
         );
         let (long, _) = started_notice("site", GrantMode::Read, false, Some(&"n".repeat(200)));
         assert!(long.chars().count() < 110 && long.contains("\u{2026} started in site"), "{long}");

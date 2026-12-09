@@ -43,6 +43,8 @@ export interface EngineComputer {
   platform: 'mac' | 'windows' | 'other'
   online: boolean
   lastSeenAt: string | null
+  /** Its app's version, as it last said; null: not said. */
+  appVersion: string | null
   /** The agent new coding conversations start on there: null is Native Intelligence's own. */
   worker: string | null
   codingAgents: EngineCodingAgent[]
@@ -209,6 +211,7 @@ export function buildEnginesResponse(input: {
         platform,
         online: m.online,
         lastSeenAt: m.lastSeenAt,
+        appVersion: m.appVersion || null,
         worker: m.worker ?? null,
         codingAgents: agents,
         // Windows: nothing to show or change (WINDOWS_NOTES says why), whatever a row says.
