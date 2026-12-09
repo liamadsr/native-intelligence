@@ -12,7 +12,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { SentenceError, type AgentProcess, type Launchers, type LinkEvents, type SessionParams } from '../lib/agent-link'
 import { buildAgentProfile, type AgentProfileInput } from '../lib/agent-profile'
 import { BACKGROUND_MAX_TURNS, BUILTIN_TOOLS, claudeArgs, claudeStreamLink, restrictedInitRefusal, restrictedToolAllowed } from '../lib/claude-stream'
-import { RESTRICTED_OFF, codexAppServerLink, codexArgs, restrictedItemRefusal, restrictedThreadRefusal, restrictedVersionOk, threadParams } from '../lib/codex-app-server'
+import { RESTRICTED_OFF, codexAppServerLink, codexArgs, restrictedItemRefusal, restrictedThreadRefusal, restrictedVersionOk, threadParams, userAgentVersion } from '../lib/codex-app-server'
 import { WorkerDriver } from '../lib/driver'
 import { BACKGROUND_FINISH_NUDGE, BACKGROUND_INSTRUCTIONS, JOB_BRIEF_TOOL, backgroundInstructions } from '../lib/instructions'
 import { BACKGROUND_MANAGER_TOOLS, MANAGER_TOOLS, createManagerTools, managerToolsFor } from '../lib/manager-tools'
@@ -267,8 +267,15 @@ describe('codex-app-server, restricted: what it is started with', () => {
   })
 
   it('takes only a Codex from the version these limits were found on, and one that says its version', () => {
-    for (const ok of ['0.169.0', '0.169.4', '0.170.0', '1.0.0', '9.9.9', '0.169.0-alpha.1']) expect(restrictedVersionOk(ok), ok).toBe(true)
-    for (const no of ['0.168.9', '0.34.0', '0.9.999', 'unknown', '', null]) expect(restrictedVersionOk(no), String(no)).toBe(false)
+    for (const ok of ['0.169.0', '0.169.4', '0.170.0', '1.0.0', '9.9.9', '0.170.0-alpha.1']) expect(restrictedVersionOk(ok), ok).toBe(true)
+    // A pre-release of the very version is older than it; a number with anything after it is not read.
+    for (const no of ['0.168.9', '0.34.0', '0.9.999', '0.169.0-alpha.1', '0.169.0 beta', 'unknown', '', null]) expect(restrictedVersionOk(no), String(no)).toBe(false)
+  })
+
+  it('reads Codex’s own version from its user agent’s first token only', () => {
+    expect(userAgentVersion('native-intelligence/0.169.0 (Mac OS 27.2.0; arm64) unknown (native-intelligence; 1)')).toBe('0.169.0')
+    expect(userAgentVersion('p/0.170.0-alpha.2 (Mac OS 27.2.0; arm64)')).toBe('0.170.0-alpha.2')
+    for (const none of ['codex (Mac OS 27.2.0; arm64)', 'Mac OS 27.2.0', '', null, 3]) expect(userAgentVersion(none)).toBeNull()
   })
 
   it('checks the thread’s answer: read-only and never asking, or what it says instead', () => {
@@ -281,12 +288,12 @@ describe('codex-app-server, restricted: what it is started with', () => {
   })
 
   it('lets through messages, Codex’s bookkeeping, our tools and a file change it rejected; nothing else', () => {
-    for (const type of ['userMessage', 'agentMessage', 'reasoning', 'plan', 'contextCompaction', 'functionCallOutput', 'collabAgentToolCall', 'subAgentActivity']) expect(restrictedItemRefusal({ type }, 'ni'), type).toBeNull()
+    for (const type of ['userMessage', 'agentMessage', 'reasoning', 'plan', 'contextCompaction', 'functionCallOutput']) expect(restrictedItemRefusal({ type }, 'ni'), type).toBeNull()
     expect(restrictedItemRefusal({ type: 'mcpToolCall', server: 'ni', tool: 'finish' }, 'ni')).toBeNull()
     expect(restrictedItemRefusal({ type: 'mcpToolCall', server: 'codex_apps', tool: 'github_create_issue' }, 'ni')).toBe('a tool of another MCP server (codex_apps)')
     for (const status of ['inProgress', 'declined', 'failed']) expect(restrictedItemRefusal({ type: 'fileChange', status }, 'ni'), status).toBeNull()
     expect(restrictedItemRefusal({ type: 'fileChange', status: 'completed' }, 'ni')).toBe('a file change that went through')
-    for (const type of ['commandExecution', 'webSearch', 'imageView', 'imageGeneration', 'dynamicToolCall', 'sleep', 'hookPrompt', 'enteredReviewMode', 'somethingNew']) expect(restrictedItemRefusal({ type }, 'ni'), type).toBe(`a ${type} item`)
+    for (const type of ['commandExecution', 'collabAgentToolCall', 'subAgentActivity', 'webSearch', 'imageView', 'imageGeneration', 'dynamicToolCall', 'sleep', 'hookPrompt', 'enteredReviewMode', 'somethingNew']) expect(restrictedItemRefusal({ type }, 'ni'), type).toBe(`a ${type} item`)
     expect(restrictedItemRefusal({}, 'ni')).toBe('an item with no type')
   })
 })

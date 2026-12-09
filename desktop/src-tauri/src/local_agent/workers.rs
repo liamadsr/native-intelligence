@@ -228,8 +228,7 @@ pub struct Worker {
     pub efforts: Vec<String>,
     /// It may run the server's background jobs, unattended and restricted
     /// (the registry's `backgroundJobs`, models-and-jobs phase 5). Absent:
-    /// false. Codex's is false: it can't yet be started with its own
-    /// file-editing tool turned off.
+    /// false.
     pub background_jobs: bool,
 }
 
@@ -2171,7 +2170,7 @@ impl Actor {
     }
 
     /// [`Cmd::SetupBegin`]: one setup at a time, for an agent whose registry
-    /// entry runs background jobs (Codex: refused, its own sentence), on a
+    /// entry runs background jobs, on a
     /// bundle that runs workers, with local agents on.
     fn setup_begin(&mut self, worker: &str) -> Result<Option<SetupBegun>, String> {
         if !self.enabled {
@@ -2340,7 +2339,7 @@ impl Actor {
         let tmp = super::canonical_or(tmp);
         let tmp = tmp.to_str().ok_or("its temp folder's path is not valid UTF-8")?;
         // Both checks run restricted: only an agent whose entry runs
-        // background jobs gets here (`background_eligible`: Codex is refused).
+        // background jobs gets here (`background_eligible`).
         let run = RunSpec {
             model: ModelChoice::Relay,
             local: None,

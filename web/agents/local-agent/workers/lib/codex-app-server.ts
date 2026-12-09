@@ -55,12 +55,16 @@
  *       - our MCP server is pre-approved in its settings
  *         (`default_tools_approval_mode: "approve"`: with `never`, Codex
  *         refuses an MCP call that would need asking);
- *       - every item of every thread (a sub-agent's too: it gets the same
- *         limits, seen) is checked as it arrives (restrictedItemRefusal): a
- *         command, a file change that went through, a web search, an image,
- *         a tool of another MCP server or a kind this code doesn't know stops
- *         the job at once (the process killed, `fatal`). A file change Codex
- *         itself rejected is shown as a failed tool, and the job goes on.
+ *       - every item of every thread is checked as it arrives
+ *         (restrictedItemRefusal): a command, a file change that went
+ *         through, a web search, an image, a sub-agent (seen to get the same
+ *         limits, and its items to arrive here, but these jobs have none), a
+ *         tool of another MCP server or a kind this code doesn't know stops
+ *         the job at once (the process killed, `fatal`); so do a command's or
+ *         a patch's own notifications, a turn diff that is not empty and a
+ *         thread this code did not start. A file change Codex itself rejected
+ *         is shown as a failed tool, and the job goes on. This is the
+ *         backstop: the three limits above are what keep it from happening.
  *     Every approval Codex asks for is declined, but one for a tool of our
  *     own server. A Codex older than MIN_RESTRICTED_VERSION, or one that
  *     can't say its version, is refused before a thread exists. The fence
@@ -129,22 +133,34 @@ export function codexArgs(restricted: boolean): string[] {
 /** The oldest Codex a background job runs on: the one these limits were found on. */
 export const MIN_RESTRICTED_VERSION = [0, 169, 0] as const
 
-/** Whether `version` ("0.169.0") is at least MIN_RESTRICTED_VERSION. Unreadable: no. */
+/** Whether `version` ("0.169.0") is at least MIN_RESTRICTED_VERSION (a pre-release of that very version is older). Unreadable: no. */
 export function restrictedVersionOk(version: string | null): boolean {
-  const m = /^(\d+)\.(\d+)\.(\d+)/.exec(version ?? '')
+  const m = /^(\d+)\.(\d+)\.(\d+)(-[0-9A-Za-z.-]+)?$/.exec(version ?? '')
   if (!m) return false
   const v = [Number(m[1]), Number(m[2]), Number(m[3])]
   for (let i = 0; i < 3; i += 1) if (v[i] !== MIN_RESTRICTED_VERSION[i]) return v[i] > MIN_RESTRICTED_VERSION[i]
-  return true
+  return m[4] === undefined
 }
 
 /** The items a background job's threads may hold besides a tool of ours: messages and Codex's own bookkeeping. */
-const RESTRICTED_ITEMS: ReadonlySet<string> = new Set(['userMessage', 'agentMessage', 'reasoning', 'plan', 'contextCompaction', 'functionCallOutput', 'collabAgentToolCall', 'subAgentActivity'])
+const RESTRICTED_ITEMS: ReadonlySet<string> = new Set(['userMessage', 'agentMessage', 'reasoning', 'plan', 'contextCompaction', 'functionCallOutput'])
+
+/** Notifications that only a command or a file change of Codex's own sends: in a background job, each stops it. */
+const RESTRICTED_NOTIFICATIONS: ReadonlySet<string> = new Set(['item/commandExecution/outputDelta', 'item/commandExecution/terminalInteraction', 'item/fileChange/outputDelta', 'item/fileChange/patchUpdated'])
+
+/** Codex's own version from its user agent's first token (`name/0.169.0 (…)`), pre-release tag included; never a number further in (the system's). */
+export function userAgentVersion(userAgent: unknown): string | null {
+  return /^[^/\s]+\/(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)(?:\s|$)/.exec(typeof userAgent === 'string' ? userAgent : '')?.[1] ?? null
+}
 
 /**
  * An item of a background job, checked: null when it may be there, else what
  * was seen (the job stops). A tool of our own server may; a file change only
  * while Codex has not let it through (`completed` is one that was written).
+ * A sub-agent is not: these jobs have none (the instructions say so).
+ * This is the backstop, not the barrier: an item is reported as it starts or
+ * after it ran, so what keeps a command or a write from happening is the
+ * features being off, Codex's read-only sandbox and the fence.
  */
 export function restrictedItemRefusal(item: Record<string, unknown>, server: string): string | null {
   const type = typeof item.type === 'string' ? item.type : ''
@@ -296,12 +312,16 @@ class CodexAppServer implements AgentLink {
     }
     // Codex says where it keeps its state and reads its config: it must be the job's private home, never the person's own.
     const home = this.ctx.home
+    // A background job needs the answer: a Codex that doesn't say where its settings are is not started.
+    if (home && this.restricted && typeof res.codexHome !== 'string') throw new SentenceError(`${this.ctx.label} did not say where it keeps its settings, so the job was not started.`)
     if (home && typeof res.codexHome === 'string' && !inside(res.codexHome, home)) {
       throw new SentenceError(`${this.ctx.label} started with its settings folder outside this job's own home (${res.codexHome.slice(0, 200)}), so the job was not started.`)
     }
     rpc.notify('initialized')
     const version = versionIn(String(res.userAgent ?? '')) ?? (await this.cliVersion()) ?? 'unknown'
-    if (this.restricted && !restrictedVersionOk(version)) {
+    // A background job goes by Codex's own version only (the user agent's first token, else `codex --version`), tag and all.
+    const own = this.restricted ? (userAgentVersion(res.userAgent) ?? (await this.cliVersionExact())) : null
+    if (this.restricted && !restrictedVersionOk(own)) {
       throw new SentenceError(`${this.ctx.label}${version === 'unknown' ? '' : ` ${version}`} on this Mac is too old to run background jobs: update Codex on this Mac (for example \`npm install -g @openai/codex@latest\`), then try again.`)
     }
     return { version }
@@ -321,6 +341,16 @@ class CodexAppServer implements AgentLink {
   private async cliVersion(): Promise<string | null> {
     try {
       return versionIn((await this.launch.run(['--version'], Math.min(10_000, this.ctx.setupTimeoutMs))).stdout)
+    } catch {
+      return null
+    }
+  }
+
+  /** `codex --version`'s whole version, pre-release tag included, or null. */
+  private async cliVersionExact(): Promise<string | null> {
+    try {
+      const out = (await this.launch.run(['--version'], Math.min(10_000, this.ctx.setupTimeoutMs))).stdout
+      return /(?:^|\s)(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)\s*$/.exec(out.trim())?.[1] ?? null
     } catch {
       return null
     }
@@ -465,8 +495,17 @@ class CodexAppServer implements AgentLink {
   private onNotification(method: string, params: Record<string, unknown>) {
     if (this.violated) return
     // A background job: every thread's items (a sub-agent's too), before anything is shown.
-    if (this.restricted && (method === 'item/started' || method === 'item/completed')) {
-      const refusal = restrictedItemRefusal(obj(params.item), this.mcpName)
+    if (this.restricted) {
+      const refusal =
+        method === 'item/started' || method === 'item/completed'
+          ? restrictedItemRefusal(obj(params.item), this.mcpName)
+          : RESTRICTED_NOTIFICATIONS.has(method)
+            ? `${method}`
+            : method === 'turn/diff/updated' && typeof params.diff === 'string' && params.diff.trim()
+              ? 'a turn that changed files'
+              : method === 'thread/started' && this.threadId !== null && obj(params.thread).id !== this.threadId
+                ? 'another thread (a sub-agent)'
+                : null
       if (refusal) return this.violation(refusal)
     }
     if (!this.ours(params)) return

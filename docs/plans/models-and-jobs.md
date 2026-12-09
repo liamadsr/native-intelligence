@@ -1299,7 +1299,7 @@ Agents submenu is gone.
   off forgets every yes.
 - **The page's reasons.** An agent a computer doesn't offer says one of two
   things: update the app (before 0.2.122), or it isn't installed there.
-- **Not changed.** Codex still can't run background jobs (it can from 0.2.123: see below). A job in a folder is
+- **Not changed.** A job in a folder is
   still refused while the computer's own agent is on a local model.
 - **Release.** The bundled adapter has to be vendored again from main after the
   merge (`desktop/scripts/local-agent-bundle.sh`): until then a setup stops with
