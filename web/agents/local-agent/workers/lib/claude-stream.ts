@@ -282,6 +282,11 @@ class ClaudeStream implements AgentLink {
     return id
   }
 
+  /** The setup's sign-in check: a new session's `initialize` handshake, which names the login's token source. */
+  async checkSignIn(p: SessionParams): Promise<void> {
+    await this.open(p, { start: randomUUID() })
+  }
+
   async resume(sessionId: string, p: SessionParams): Promise<void> {
     if (!UUID.test(sessionId)) throw new SentenceError(`${this.ctx.label} can't pick up this session: its id is not one Claude Code made. Start a new job.`)
     await this.open(p, { resume: sessionId })

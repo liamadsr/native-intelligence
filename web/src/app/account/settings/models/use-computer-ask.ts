@@ -17,7 +17,7 @@ export const LOCAL_MODELS_URL = '/api/account/local-models'
 
 /** How often a request is followed, and how many times before it counts as unanswered. */
 export const ASK_POLL_MS = 2000
-export const ASK_POLL_TRIES = 60
+export const ASK_POLL_TRIES = 150
 
 export type Ask =
   | { kind: 'asking' }

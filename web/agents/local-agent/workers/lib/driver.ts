@@ -259,6 +259,50 @@ export class WorkerDriver {
     }
   }
 
+  /**
+   * Setup check (LOCAL_AGENT_CHECK=signin, run.ts): whether the CLI finds a
+   * login, after `initialize`. Claude Code: a session's `initialize`
+   * handshake (its token source); Codex: `account/read`. Throws the
+   * registry's `signInHint` when it finds none, else a sentence. No message
+   * is sent.
+   */
+  async checkSignIn(): Promise<void> {
+    this.settingUp += 1
+    try {
+      if (!this.link.checkSignIn) return
+      await within(this.link.checkSignIn(this.sessionParams()), this.setupMs, () => new SentenceError(`${this.label} did not say in time whether it is signed in`))
+    } catch (err) {
+      throw new Error(this.describe(err, 'could not start'))
+    } finally {
+      this.settingUp -= 1
+    }
+  }
+
+  /**
+   * Setup check (LOCAL_AGENT_CHECK=turn): one session, one message, and the
+   * text it answered. Throws a sentence when it can't start, isn't signed
+   * in (the `signInHint`), ends the turn any other way than normally, or
+   * answers nothing. Nothing is written to the desktop meanwhile.
+   */
+  async testTurn(text: string, timeoutMs: number): Promise<string> {
+    this.settingUp += 1
+    try {
+      const id = await within(this.link.start(this.sessionParams()), this.setupMs, () => new SentenceError(`${this.label} did not start a session in time`))
+      if (!isSessionId(id)) throw new SentenceError(`${this.label} answered with a session id this app can't keep`)
+      this.message = ''
+      this.messageId = null
+      const reason = await within(this.link.prompt(text), timeoutMs, () => new SentenceError(`${this.label} did not answer within ${Math.round(timeoutMs / 1000)} seconds`))
+      if (reason !== 'end_turn') throw new SentenceError(`${this.label} ended the turn (${cut(String(reason))}).`)
+      const answer = this.message.trim()
+      if (!answer) throw new SentenceError(`${this.label} answered with no text.`)
+      return cut(answer, 200)
+    } catch (err) {
+      throw new Error(this.describe(err, 'failed the test message'))
+    } finally {
+      this.settingUp -= 1
+    }
+  }
+
   private describe(err: unknown, what: string): string {
     if (err instanceof AuthRequiredError) return this.opts.entry.signInHint
     if (err instanceof SentenceError) return err.message

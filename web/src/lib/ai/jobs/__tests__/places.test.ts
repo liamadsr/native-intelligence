@@ -48,18 +48,21 @@ describe('buildJobPlaces', () => {
     expect(old.claudeCode).toMatchObject({ state: 'unavailable', reason: 'Update the Native Intelligence app on Birch Mac to use Claude Code from here.' })
     const bare = places(device({ offers: [], localModels: { ...MODELS, servers: [] } })).computers[0]
     expect(bare.localModel).toMatchObject({ state: 'unavailable', reason: 'No local model was found on Birch Mac. Install Ollama or LM Studio there and download a model.' })
-    expect(bare.claudeCode).toMatchObject({ state: 'unavailable', reason: 'Claude Code isn’t set up on Birch Mac. Install it, then allow it from the Native Intelligence menu bar icon there.' })
+    expect(bare.claudeCode).toMatchObject({ state: 'unavailable', reason: 'Update the Native Intelligence app on Birch Mac to use Claude Code from here.' })
+    expect(places(device({ appVersion: '0.2.122', offers: [], localModels: { ...MODELS, servers: [] } })).computers[0].claudeCode).toMatchObject({ state: 'unavailable', reason: 'Claude Code isn’t installed on Birch Mac. Install it and sign in there, then add it here.' })
   })
-  it('a computer whose own agent is on a local model offers no coding agent: Claude Code says that, not "isn’t set up"', () => {
-    const local = places(device({ offers: [], localModels: { ...MODELS, chosen: { server: 'ollama', model: 'qwen3:32b' } } })).computers[0]
-    expect(local.claudeCode).toEqual({
-      state: 'unavailable',
-      reason:
-        'Birch Mac’s own agent is set to a local model, and older versions of the app keep coding agents off while it is. Update the Native Intelligence app on Birch Mac, then allow Claude Code from its menu bar icon (Local Agents → Coding Agents).',
-    })
-    // On Native Intelligence's models and still not offered: not installed, or not allowed there.
-    const relay = places(device({ offers: [], localModels: { ...MODELS, chosen: { server: null, model: null } } })).computers[0]
-    expect(relay.claudeCode).toMatchObject({ reason: expect.stringContaining('isn’t set up on Birch Mac') })
+  it('a coding agent the computer doesn’t offer: update an older app, else install it, whatever model its own agent is on', () => {
+    for (const chosen of [{ server: 'ollama', model: 'qwen3:32b' }, { server: null, model: null }]) {
+      for (const [appVersion, installIt] of [['0.2.122', true], ['0.3.0', true], ['0.2.121', false], [null, false]] as const) {
+        const p = places(device({ appVersion, offers: [], localModels: { ...MODELS, chosen } })).computers[0]
+        expect(p.claudeCode).toEqual({
+          state: 'unavailable',
+          reason: installIt
+            ? 'Claude Code isn’t installed on Birch Mac. Install it and sign in there, then add it here.'
+            : 'Update the Native Intelligence app on Birch Mac to use Claude Code from here.',
+        })
+      }
+    }
   })
   it('one per job: every model found, running or on disk, each its own option, allowed or not', () => {
     const models = {

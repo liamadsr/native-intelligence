@@ -113,6 +113,12 @@ export interface AgentLink {
   prompt(text: string): Promise<StopReason>
   /** End the running turn as soon as the agent can (the driver kills the process after its grace period). */
   cancel(): void
+  /**
+   * The setup's sign-in check (driver.ts checkSignIn), after `initialize`:
+   * resolves when a login was found (or the CLI can't say), rejects with an
+   * AuthRequiredError when none was. Sends no message. Absent: not checked.
+   */
+  checkSignIn?(p: SessionParams): Promise<void>
 }
 
 export interface LinkContext {

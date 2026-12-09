@@ -11,7 +11,7 @@
  * the computers ready for a local model (readLocalComputers), the plan and
  * whether a ChatGPT plan is connected. No read of its own. Pure.
  */
-import { BACKGROUND_WORKERS, codingAgentOnLocalModelWords } from '@/lib/environments/types'
+import { BACKGROUND_WORKERS, codingAgentMissingWords } from '@/lib/environments/types'
 import { cleanLocalModels, jobModelsOf } from '@/lib/local-agent/local-models'
 import type { ClaudeCodePlace, ComputerPlaceView, JobPlacesView, LocalComputerView, LocalModelFound, LocalModelPlace } from './api-types'
 import { OWN_AGENT_WORKER } from './catalog'
@@ -68,12 +68,7 @@ export function claudeCodePlace(device: OwnAgentDevice, platform: ComputerPlaceV
     return { state: 'unavailable', reason: `Update the Native Intelligence app on ${name} to use Claude Code from here.` }
   }
   if (device.offers !== null && !device.offers.some((o) => o.id === worker)) {
-    // An older app on a computer whose own agent is on a local model offers no coding agent, installed and allowed
-    // or not (a newer one keeps them for jobs): say that, not just "isn't set up".
-    if (cleanLocalModels(device.localModels ?? null)?.chosen?.model) {
-      return { state: 'unavailable', reason: codingAgentOnLocalModelWords(name, 'Claude Code') }
-    }
-    return { state: 'unavailable', reason: `Claude Code isn’t set up on ${name}. Install it, then allow it from the Native Intelligence menu bar icon there.` }
+    return { state: 'unavailable', reason: codingAgentMissingWords(name, 'Claude Code', device.appVersion) }
   }
   const offer = ownAgentOffer(device, 'claude_code')
   const models = (offer?.models ?? []).map((m) => ({ id: m.id, label: m.label }))

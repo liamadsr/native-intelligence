@@ -226,6 +226,12 @@ class CodexAppServer implements AgentLink {
     if (res.account === null && res.requiresOpenaiAuth !== false) throw new AuthRequiredError()
   }
 
+  /** The setup's sign-in check: `account/read` (no thread is started). Unrestricted only, like every Codex start. */
+  async checkSignIn(p: SessionParams): Promise<void> {
+    this.refuseRestricted(p)
+    await this.checkLogin()
+  }
+
   async start(p: SessionParams): Promise<string> {
     this.refuseRestricted(p)
     this.mcpName = p.mcp.name

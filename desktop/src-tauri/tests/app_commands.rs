@@ -247,11 +247,12 @@ fn local_agent_command_sources(dir: &Path) -> String {
         .join("\n")
 }
 
-/// The model this Mac's local agents use, and the person's yes to a worker,
-/// are native only, like the off switch (teammate-agent L4): no command sets
-/// them (`local_agent_status` only says whether the model is local). Outside
-/// workers.rs only the tray's menus set them, and nothing builds the actor's
-/// L4 messages or reads the L4 view by hand.
+/// The model this Mac's local agents use is native only, like the off switch
+/// (teammate-agent L4): no command sets it (`local_agent_status` only says
+/// whether the model is local). Outside workers.rs only the tray's menu sets
+/// it, and nothing builds the actor's L4 messages or reads the L4 view by
+/// hand. There is no per-agent yes in the tray any more (2026-12-09): no
+/// file has one to call.
 #[test]
 fn the_local_agent_model_and_workers_are_set_from_the_tray_only() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -268,7 +269,7 @@ fn the_local_agent_model_and_workers_are_set_from_the_tray_only() {
                 let src = read_source(&p).unwrap();
                 // `/` on every platform (Windows displays `\\`).
                 let file = p.strip_prefix(dir).unwrap().display().to_string().replace('\\', "/");
-                for needle in [".set_model(", ".allow_worker(", "Cmd::Set {", "Cmd::Allow {", ".models("] {
+                for needle in [".set_model(", ".allow_worker(", "Cmd::Set {", "Cmd::Allow {", "Cmd::SetupBegin", "Cmd::BackgroundAnswer", ".models("] {
                     if src.contains(needle) {
                         found.insert((file.clone(), needle));
                     }
@@ -277,7 +278,8 @@ fn the_local_agent_model_and_workers_are_set_from_the_tray_only() {
         }
     }
     let tray = |n| ("src/tray.rs".to_string(), n);
-    assert_eq!(found, BTreeSet::from([tray(".set_model("), tray(".allow_worker(")]));
+    assert_eq!(found, BTreeSet::from([tray(".set_model(")]));
+    assert!(!workers.contains("fn allow_worker("), "no per-agent yes to set");
 }
 
 /// Local agents (web l0-contract §4, l1-contract C): every

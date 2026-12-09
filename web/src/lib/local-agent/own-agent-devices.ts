@@ -8,7 +8,7 @@ import { cleanWorkerOffers, isMissingColumnError, type MacWorkerOffer } from '@/
 import type { OwnAgentDevice } from '@/lib/ai/jobs/own-agent'
 import { isOnline } from './store'
 
-type DeviceRow = { id: string; name: string | null; last_seen_at: string | null; platform?: string | null; capabilities?: unknown; background_agents?: unknown; local_models?: unknown }
+type DeviceRow = { id: string; name: string | null; last_seen_at: string | null; platform?: string | null; app_version?: string | null; capabilities?: unknown; background_agents?: unknown; local_models?: unknown }
 
 function toDevice(r: DeviceRow, offers: Map<string, MacWorkerOffer[] | null>, now: number): OwnAgentDevice {
   return {
@@ -16,6 +16,7 @@ function toDevice(r: DeviceRow, offers: Map<string, MacWorkerOffer[] | null>, no
     name: r.name ?? '',
     online: isOnline(r.last_seen_at, now),
     platform: r.platform ?? '',
+    appVersion: r.app_version ?? null,
     capabilities: Array.isArray(r.capabilities) ? (r.capabilities as unknown[]).filter((c): c is string => typeof c === 'string') : [],
     backgroundAgents: Array.isArray(r.background_agents) ? (r.background_agents as unknown[]).filter((w): w is string => typeof w === 'string') : null,
     offers: offers.has(r.id) ? (offers.get(r.id) ?? null) : null,
@@ -32,7 +33,7 @@ function toDevice(r: DeviceRow, offers: Map<string, MacWorkerOffer[] | null>, no
 export async function readOwnAgentDevices(svc: SupabaseClient, userId: string, opts: { deviceId?: string; now?: number } = {}): Promise<OwnAgentDevice[]> {
   const now = opts.now ?? Date.now()
   try {
-    let q = svc.from('user_device').select('id, name, last_seen_at, platform, capabilities, background_agents, local_models').eq('user_id', userId).is('removed_at', null)
+    let q = svc.from('user_device').select('id, name, last_seen_at, platform, app_version, capabilities, background_agents, local_models').eq('user_id', userId).is('removed_at', null)
     if (opts.deviceId) q = q.eq('id', opts.deviceId)
     const { data, error } = await q
     if (error) return []
