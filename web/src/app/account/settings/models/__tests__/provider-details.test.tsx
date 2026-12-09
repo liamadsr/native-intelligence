@@ -29,7 +29,7 @@ import { addressProblem, CHATGPT_CONNECT_HREF, ENGINES_URL, LOCAL_MODELS_URL, se
 import { ADD_SEARCH_AFTER, addEntries, DESKTOP_DOWNLOAD_HREF, NOTHING_TO_ADD, ProvidersSection, type EnginesLoad } from '../providers-section'
 import { WINDOWS_NOTES, type EnginesResponse } from '@/lib/ai/jobs/engines'
 import { DESKTOP_PC, LAPTOP, makeEngines, NOW, STUDIO } from './engines-fixtures'
-import { CODEX_BACKGROUND_REASON } from './fixtures'
+import { codexUpdateWords } from '@/lib/environments/types'
 import { jobDefinition } from '@/lib/ai/jobs/catalog'
 
 let container: HTMLDivElement
@@ -279,7 +279,7 @@ describe('Add provider', () => {
     expect(entry(`agent:${LAPTOP}:claude-code`)?.getAttribute('data-disabled')).toBe('true')
     expect(entry(`agent:${LAPTOP}:claude-code`)?.textContent).toContain('Claude Code on Travel laptop')
     expect(entry(`agent:${LAPTOP}:claude-code`)?.textContent).toContain('Update the Native Intelligence app on Travel laptop to use Claude Code from here.')
-    expect(entry(`agent:${LAPTOP}:codex`)?.textContent).toContain(CODEX_BACKGROUND_REASON)
+    expect(entry(`agent:${LAPTOP}:codex`)?.textContent).toContain(codexUpdateWords('Travel laptop'))
     expect(entry(`computer:${LAPTOP}`)?.getAttribute('data-disabled')).toBe('true')
     expect(entry(`computer:${LAPTOP}`)?.textContent).toMatch(/Last seen .+ Open the Native Intelligence app on it/)
     expect(entry(`computer:${DESKTOP_PC}`)?.getAttribute('data-disabled')).toBe('true')
@@ -338,7 +338,7 @@ describe('Add provider', () => {
     expect(container.querySelector<HTMLButtonElement>('[data-provider-add]')!.disabled).toBe(true)
   })
 
-  it('Claude Code with background jobs off: listed with its confirm; Codex listed, not pickable, with its reason', async () => {
+  it('Claude Code with background jobs off: listed with its confirm; Codex on an older app listed, not pickable, with the update sentence', async () => {
     answer = 'pending'
     await mount(makeEngines({ background: 'off' }))
     expect(agentRow(STUDIO)).toBeNull()
@@ -348,7 +348,7 @@ describe('Add provider', () => {
     expect(claude.textContent).toContain('Studio computer asks you to confirm, then checks it is signed in and sends a test message.')
     const codex = entry(`agent:${STUDIO}:codex`)!
     expect(codex.getAttribute('data-disabled')).toBe('true')
-    expect(codex.textContent).toContain(CODEX_BACKGROUND_REASON)
+    expect(codex.textContent).toContain(codexUpdateWords('Studio computer'))
     await click(codex)
     expect(calls.some((c) => c.method === 'POST')).toBe(false)
     await click(claude)
@@ -464,10 +464,10 @@ describe('Background jobs on a computer’s own agent (phase 5)', () => {
     expect(agentRow(STUDIO)!.querySelector<HTMLButtonElement>('[data-engine-background-off]')!.disabled).toBe(true)
   })
 
-  it('an agent that can’t run background jobs shows its reason only', async () => {
+  it('an agent that can’t run background jobs there (Codex on an older app) shows its reason only', async () => {
     await mount(makeEngines({ background: 'on' }))
     const codex = agentRow(STUDIO)!.querySelector('[data-engine-background-agent="codex"]')!
-    expect(codex.textContent).toBe(CODEX_BACKGROUND_REASON)
+    expect(codex.textContent).toBe(codexUpdateWords('Studio computer'))
     expect(codex.querySelector('button')).toBeNull()
   })
 

@@ -25,8 +25,8 @@ vi.mock('next/link', () => ({
 import { ModelsView } from '../models-view'
 import type { AiJobsResponse } from '@/lib/ai/jobs/api-types'
 import { JOB_CATALOG, jobDefinition, type JobKey } from '@/lib/ai/jobs/catalog'
-import { ANA_LAPTOP, ANA_STUDIO, CODEX_BACKGROUND_REASON, MAPLE_ALLOWED, MAPLE_MAC, MAPLE_READY, jobAfterReset, jobAfterSave, makeActivity, makeResponse, makeWaiting, modelId, type FixturePick } from './fixtures'
-import { LOCAL_CONVERSATION_NOTE, LOCAL_MODEL_NOTE, MEETINGS_LOCAL_NOTE, OWN_AGENT_NOTE, OWN_CONVERSATION_NOTE, SETUP_SAVE_RETRY_MS } from '../job-row'
+import { ANA_LAPTOP, ANA_LAPTOP_CODEX, ANA_STUDIO, CODEX_UPDATE, MAPLE_ALLOWED, MAPLE_MAC, MAPLE_READY, jobAfterReset, jobAfterSave, makeActivity, makeResponse, makeWaiting, modelId, type FixturePick } from './fixtures'
+import { LOCAL_CONVERSATION_NOTE, LOCAL_MODEL_NOTE, MEETINGS_LOCAL_NOTE, SETUP_SAVE_RETRY_MS, ownAgentNote, ownConversationNote } from '../job-row'
 import { ASK_POLL_MS, ASK_POLL_TRIES } from '../use-computer-ask'
 import { readAbout } from './info'
 
@@ -436,7 +436,7 @@ describe('Jobs', () => {
       [...row(key).querySelectorAll<HTMLButtonElement>('button[aria-haspopup="listbox"]')].find((b) => nameOf(b).startsWith(`${jobDefinition(key as JobKey).label} ${what}`))!
     const putAgent = () => (state.put = (key, body) => json({ job: jobAfterSave(key, body as never, 'paid', false, undefined, AGENTS) }))
 
-    it('the engine picker offers “Your Claude Code on <computer>”, Codex shown with its reason and not pickable; choosing saves the agent and its computer', async () => {
+    it('the engine picker offers “Your Claude Code on <computer>”, Codex on an older app shown with the update sentence and not pickable; choosing saves the agent and its computer', async () => {
       state.get = makeResponse({ ownAgentDevices: AGENTS })
       putAgent()
       await mount()
@@ -451,9 +451,9 @@ describe('Jobs', () => {
       await click(engineTrigger('dreamer')!)
       const own = option('Your Claude Code on Ana’s MacBook')
       expect(own).toBeDefined()
-      const codex = option('Codex')
+      const codex = option('Your Codex on Ana’s MacBook')
       expect(codex.hasAttribute('disabled')).toBe(true)
-      expect(codex.textContent).toContain(CODEX_BACKGROUND_REASON)
+      expect(codex.textContent).toContain(CODEX_UPDATE)
       await click(own)
       expect(state.calls.find((c) => c.method === 'PUT')).toEqual({
         url: '/api/account/ai-jobs/dreamer',
@@ -464,8 +464,8 @@ describe('Jobs', () => {
       expect(said.querySelector('[data-job-where]')?.textContent).toBe('Runs on your Claude Code on Ana’s MacBook')
       expect(valueOf(named('dreamer', 'model'))).toBe('Claude Code’s default')
       expect(valueOf(named('dreamer', 'effort'))).toBe('Auto')
-      expect(said.querySelector('[data-job-own-note]')?.textContent).toBe(OWN_AGENT_NOTE)
-      expect(OWN_AGENT_NOTE).toBe('Runs with your Claude subscription, with Native Intelligence’s tools only: it can’t send, share or post anything, or reach the web.')
+      expect(said.querySelector('[data-job-own-note]')?.textContent).toBe(ownAgentNote('claude_code'))
+      expect(ownAgentNote('claude_code')).toBe('Runs with your Claude subscription, with Native Intelligence’s tools only: it can’t send, share or post anything, or reach the web.')
       expect(LOCAL_MODEL_NOTE).toMatch(/can’t send, share or post anything, or reach the web\.$/)
       expect(row('dreamer').querySelector('[data-job-rule]')).not.toBeNull()
     })
@@ -497,6 +497,29 @@ describe('Jobs', () => {
       expect(state.calls.filter((c) => c.method === 'PUT').at(-1)!.body).toEqual({ engine: 'claude_code', model: null, effort: null, deviceId: ANA_LAPTOP.deviceId })
     })
 
+    it('on app 0.2.123 with its yes, Codex is offered as Claude Code is; choosing saves Codex and its computer', async () => {
+      state.get = makeResponse({ ownAgentDevices: [ANA_LAPTOP_CODEX] })
+      state.put = (key, body) => json({ job: jobAfterSave(key, body as never, 'paid', false, undefined, [ANA_LAPTOP_CODEX]) })
+      await mount()
+      await click(engineTrigger('meetings')!)
+      expect(option('Your Codex on Ana’s MacBook')).toBeUndefined()
+      await closePicker()
+      await click(engineTrigger('dreamer')!)
+      expect(option('Your Claude Code on Ana’s MacBook').hasAttribute('disabled')).toBe(false)
+      const codex = option('Your Codex on Ana’s MacBook')
+      expect(codex.hasAttribute('disabled')).toBe(false)
+      expect(codex.textContent).toContain('Runs on Ana’s MacBook with your Codex sign-in.')
+      await click(codex)
+      expect(state.calls.find((c) => c.method === 'PUT')).toEqual({
+        url: '/api/account/ai-jobs/dreamer',
+        method: 'PUT',
+        body: { engine: 'codex', model: null, effort: null, deviceId: ANA_LAPTOP.deviceId },
+      })
+      const said = await about('dreamer')
+      expect(said.querySelector('[data-job-where]')?.textContent).toBe('Runs on your Codex on Ana’s MacBook')
+      expect(said.querySelector('[data-job-own-note]')?.textContent).toBe(ownAgentNote('codex'))
+    })
+
     it('a problem with the agent is said plainly', async () => {
       const data = makeResponse({ ownAgentDevices: AGENTS, settings: { dreamer: ON_AGENT } })
       const problem = 'Ana’s MacBook took back its yes for background jobs, so the next run follows the rule below.'
@@ -507,7 +530,7 @@ describe('Jobs', () => {
       await mount()
       // A problem stays under the row; the note is behind the info button.
       expect(row('dreamer').querySelector('[data-job-own-problem]')?.textContent).toBe(problem)
-      expect((await about('dreamer')).querySelector('[data-job-own-note]')?.textContent).toBe(OWN_AGENT_NOTE)
+      expect((await about('dreamer')).querySelector('[data-job-own-note]')?.textContent).toBe(ownAgentNote('claude_code'))
     })
 
     it('a save the computer hasn’t allowed shows the server’s sentence, and the old pick comes back', async () => {
@@ -614,7 +637,7 @@ describe('Jobs', () => {
       })
       const said = await about('main_messages')
       expect(said.querySelector('[data-job-where]')?.textContent).toBe('Runs on your Claude Code on Maple Mac')
-      expect(said.querySelector('[data-job-own-note]')?.textContent).toBe(OWN_CONVERSATION_NOTE)
+      expect(said.querySelector('[data-job-own-note]')?.textContent).toBe(ownConversationNote('claude_code'))
       // The page reads every row again: the other rows see the computer's yes.
       expect(state.calls.filter((c) => c.url === '/api/account/ai-jobs' && c.method === 'GET').length).toBe(2)
     })

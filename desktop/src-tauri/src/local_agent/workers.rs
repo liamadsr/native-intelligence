@@ -1592,8 +1592,7 @@ impl L4 {
     }
 
     /// `id` may be set up for background jobs: a bundle that runs workers,
-    /// whose registry lists it with `backgroundJobs` (Codex: its own
-    /// sentence). Its label. Whether it is installed is looked at by the
+    /// whose registry lists it with `backgroundJobs`. Its label. Whether it is installed is looked at by the
     /// setup itself, then and there.
     fn background_eligible(&self, id: &str) -> Result<String, String> {
         if !self.found.caps.workers {
@@ -1629,16 +1628,9 @@ impl L4 {
 pub const BACKGROUND_NOT_ALLOWED: &str = "BACKGROUND_NOT_ALLOWED:";
 /// `local_agent_start`'s `grantId` for a background job: never a grant.
 pub const BACKGROUND_GRANT: &str = "background";
-/// The one sentence for Codex wherever background jobs are offered.
-pub const CODEX_NO_BACKGROUND: &str =
-    "Codex can\u{2019}t yet be started with its own file-editing tool turned off, so it can\u{2019}t run background jobs.";
-
 /// A worker whose registry entry doesn't run background jobs (or isn't there).
 fn cant_run_background(id: &str, label: Option<&str>) -> String {
-    if id == "codex" {
-        return CODEX_NO_BACKGROUND.into();
-    }
-    format!("{} can't run background jobs", label.unwrap_or(id))
+    format!("{} can\u{2019}t run background jobs in this version of Native Intelligence.", label.unwrap_or(id))
 }
 
 /// A refusal of a background start, with its prefix.
@@ -7112,13 +7104,13 @@ done
     }
 
     #[tokio::test]
-    async fn a_background_start_is_refused_for_codex_a_real_grant_a_branch_or_an_edit() {
+    async fn a_background_start_is_refused_for_an_agent_not_marked_a_real_grant_a_branch_or_an_edit() {
         let rig = rig().await;
         rig.found(vec![], &["claude-code", "codex"]).await;
-        // Codex can't yet run without its own file-editing tool.
+        // This rig's registry leaves Codex unmarked (`backgroundJobs: false`, as bundles before 0.2.123 did).
         assert_eq!(
             rig.set_up("codex").await.unwrap_err(),
-            CODEX_NO_BACKGROUND
+            "Codex can\u{2019}t run background jobs in this version of Native Intelligence."
         );
         assert!(rig.set_up("cursor").await.is_err(), "not in the registry");
         assert!(rig.svc.background_request("../x".into(), false).await.is_err(), "not an id");

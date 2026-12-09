@@ -41,6 +41,7 @@ const places = (online: boolean, models: LocalJobModel[]): JobPlacesView => ({
       platform: 'mac',
       localModel: { state: 'models', models, chosen: null },
       claudeCode: { state: 'unavailable', reason: 'n/a' },
+      codex: { state: 'unavailable', reason: 'n/a' },
     },
   ],
 })

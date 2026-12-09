@@ -44,8 +44,8 @@ type Svc = SupabaseClient
 export type HandOverRefusal =
   /** Not the person's own main-agent conversation (their home thread, on their own token). */
   | 'not_main_agent'
-  /** The main agent's messages aren't set to Claude Code. */
-  | 'not_claude_code'
+  /** The main agent's messages aren't set to the person's own coding agent (Claude Code or Codex). */
+  | 'not_own_agent'
   /** A message with anything but text (an attachment): its turn stays in the browser. */
   | 'not_text'
   | 'empty'
@@ -159,7 +159,7 @@ export async function handOverAppMessage(
   if (!parts.ok) return { ok: false, refusal: parts.refusal }
   if (!(await isOwnHomeThread(svc, claims))) return { ok: false, refusal: 'not_main_agent' }
   const setting = await (deps.jobSetting ?? readConversationJobSetting)(svc, claims.userId, 'main_messages')
-  if (setting?.engine !== 'claude_code') return { ok: false, refusal: 'not_claude_code' }
+  if (!setting || (setting.engine !== 'claude_code' && setting.engine !== 'codex')) return { ok: false, refusal: 'not_own_agent' }
   // Nothing is written before the database takes the turn (735): its row would be refused.
   if (!(await (deps.ready ?? appMessageTurnsReady)(svc))) return { ok: false, refusal: 'not_ready' }
 

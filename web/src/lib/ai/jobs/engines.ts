@@ -21,7 +21,7 @@ import { OWN_KEY_VENDORS } from '@/lib/ai/auth'
 import { isAdminEmail } from '@/lib/admin-emails'
 import { readConnectionSummary, type ConnectionSummary } from '@/lib/chatgpt/connection'
 import { listMacs } from '@/lib/environments/store'
-import { BACKGROUND_WORKERS, CODEX_BACKGROUND_REASON, KNOWN_CODING_AGENTS, type MacEnvironment, type MacWorkerOffer } from '@/lib/environments/types'
+import { BACKGROUND_WORKERS, backgroundWorkerVersionRefusal, KNOWN_CODING_AGENTS, type MacEnvironment, type MacWorkerOffer } from '@/lib/environments/types'
 import { cleanLocalModels, type LocalModelsReport } from '@/lib/local-agent/local-models'
 import { readJobCosts30d, type JobCosts30d } from './cost'
 import { jobDefinition, isJobKey, isOwnAgentEngine, OWN_AGENT_WORKER } from './catalog'
@@ -80,7 +80,7 @@ export interface EngineBackgroundAgent {
    * - `on`: the computer's yes is given; jobs set to it run there.
    * - `off`: it can be asked for (`canAsk`).
    * - `unavailable`: it can't run background jobs here; `reason` says why
-   *   in one sentence (Codex, an app too old, the agent not allowed).
+   *   in one sentence (an app too old, the agent not allowed, Windows).
    */
   state: 'on' | 'off' | 'unavailable'
   reason: string | null
@@ -144,15 +144,16 @@ export interface DeviceExtras {
 
 /**
  * Per coding agent this computer offers: whether it may run background jobs
- * (phase 5). Claude Code: on (the computer's yes is given), off (it can be
- * asked: the app says `backgroundJobs`), or unavailable with the reason.
- * Codex: unavailable, always. Pure.
+ * (phase 5). Claude Code and Codex: on (the computer's yes is given), off
+ * (it can be asked: the app says `backgroundJobs`, and for Codex it is at
+ * least 0.2.123), or unavailable with the reason. Pure.
  */
 export function backgroundAgentsOf(
   agents: readonly EngineCodingAgent[],
   extra: DeviceExtras | undefined,
   platform: EngineComputer['platform'],
   jobsOn: (worker: string) => string[],
+  computer: { name: string; appVersion: string | null } = { name: '', appVersion: null },
 ): EngineBackgroundAgent[] {
   const capable = (extra?.capabilities ?? []).includes('backgroundJobs') && extra?.backgroundAgents != null
   const allowed = extra?.backgroundAgents ?? []
@@ -160,10 +161,11 @@ export function backgroundAgentsOf(
     .filter((a) => a.allowed)
     .map((a) => {
       const base = { id: a.id, label: a.label, jobs: jobsOn(a.id) }
-      if (a.id === 'codex') return { ...base, state: 'unavailable' as const, reason: CODEX_BACKGROUND_REASON, canAsk: false }
       if (!BACKGROUND_WORKERS.includes(a.id)) return { ...base, state: 'unavailable' as const, reason: `${a.label} can’t run background jobs.`, canAsk: false }
       if (platform === 'windows') return { ...base, state: 'unavailable' as const, reason: 'Coding agents run on macOS only.', canAsk: false }
       if (!capable) return { ...base, state: 'unavailable' as const, reason: 'Update the Native Intelligence app on this computer to run background jobs on it.', canAsk: false }
+      const tooOld = backgroundWorkerVersionRefusal(a.id, computer.name || 'this computer', computer.appVersion)
+      if (tooOld) return { ...base, state: 'unavailable' as const, reason: tooOld, canAsk: false }
       return { ...base, state: allowed.includes(a.id) ? ('on' as const) : ('off' as const), reason: null, canAsk: true }
     })
 }
@@ -220,7 +222,7 @@ export function buildEnginesResponse(input: {
         localModelPerJob: platform !== 'windows' && (extra?.capabilities ?? []).includes('localModelPerJob'),
         notes: platform === 'windows' ? [...WINDOWS_NOTES] : [],
         localJobs: localJobs(m.deviceId),
-        backgroundAgents: backgroundAgentsOf(agents, extra, platform, agentJobs),
+        backgroundAgents: backgroundAgentsOf(agents, extra, platform, agentJobs, { name: m.deviceName || m.name, appVersion: m.appVersion || null }),
       }
     }),
   }

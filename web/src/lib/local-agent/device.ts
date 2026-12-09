@@ -21,7 +21,7 @@
 import { pendingLocalCalls, type PendingLocalCall } from './local-model-calls'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { ensureMacEnvironment } from '@/lib/environments/mac'
-import { BACKGROUND_GRANT, BACKGROUND_WORKERS, cleanWorkerOffers, isBaseBranch, isMissingColumnError, isMacCapability, isModelChoice, isWorkerId, type MacCapability, type MacWorkerOffer } from '@/lib/environments/types'
+import { BACKGROUND_GRANT, BACKGROUND_WORKERS, backgroundWorkerVersionRefusal, cleanWorkerOffers, isBaseBranch, isMissingColumnError, isMacCapability, isModelChoice, isWorkerId, type MacCapability, type MacWorkerOffer } from '@/lib/environments/types'
 import { LEDGER_SILENT_TOOLS, moveTurn, nextTurn, stepFromTool, turnStatus, type LedgerMove } from './ledger'
 import { noteDeviceBeat } from './presence'
 import { isGithubPullRequestUrl, isSessionBranch } from './pull-request'
@@ -834,6 +834,16 @@ export async function claimSession(
     if (!isWorkerId(row.worker) || !BACKGROUND_WORKERS.includes(row.worker)) {
       await failSession(svc, row, 'This background job has no coding agent that may run it.')
       return null
+    }
+    // Codex only on an app that starts it restricted (its version, as it last said).
+    if (row.worker === 'codex') {
+      const { data: dev } = await svc.from('user_device').select('name, app_version').eq('id', input.deviceId).eq('user_id', userId).maybeSingle()
+      const d = dev as { name?: string | null; app_version?: string | null } | null
+      const tooOld = backgroundWorkerVersionRefusal(row.worker, d?.name || 'this computer', d?.app_version ?? null)
+      if (tooOld) {
+        await failSession(svc, row, tooOld)
+        return null
+      }
     }
     if (input.workers !== true) {
       await failSession(svc, row, WORKER_PAGE_OUTDATED_REASON)

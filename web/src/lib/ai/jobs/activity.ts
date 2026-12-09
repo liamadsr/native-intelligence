@@ -22,7 +22,7 @@ import { CHATGPT_PLAN_PROVIDER } from '@/lib/chatgpt/plan-models'
 import { AGENT_RUN_LIVE_STATUSES } from '@/lib/agent-run/types'
 import type { AiJobActivityItem, AiJobActivityResponse, AiJobActivityStatus } from './activity-types'
 import type { AiJobWaitItem } from './wait-types'
-import { isJobEngine, jobDefinition, jobModelLabel, type JobEngine, type JobKey, type JobPayer, type JobPlace } from './catalog'
+import { isJobEngine, isOwnAgentEngine, jobDefinition, jobModelLabel, type JobEngine, type JobKey, type JobPayer, type JobPlace } from './catalog'
 import { AMBIGUOUS_FEATURES, JOB_PAYERS, JOB_PLACES, agentRunJobKey, agentRunPlace, jobKeyOfUsageRow, localAgentEngine, payerForEngine } from './usage'
 
 /**
@@ -356,8 +356,8 @@ async function readRecent(db: Db, userId: string, since: string): Promise<AiJobA
 }
 
 /** What a row handed to the person's own coding agent says it ran on. Pure. */
-export function ownAgentRanOn(computer: string | null | undefined): string {
-  return `Your Claude Code on ${computer?.trim() || 'your computer'}`
+export function ownAgentRanOn(computer: string | null | undefined, engine: JobEngine = 'claude_code'): string {
+  return `Your ${engine === 'codex' ? 'Codex' : 'Claude Code'} on ${computer?.trim() || 'your computer'}`
 }
 
 /** The agent run an Activity row is about (`agent_run:<id>`, `run:agent_run:<id>:…`), or null. Pure. */
@@ -367,21 +367,38 @@ export function activityRunIdOf(itemId: string): string | null {
 }
 
 /**
- * Name the computer on every row that ran on the person's own coding agent
- * ("Your Claude Code on <name>"): its run's computer (734), then that
- * computer's name. Tolerant: a failed read leaves "your computer".
+ * Name the agent and the computer on every row that ran on the person's own
+ * coding agent ("Your Codex on <name>"): its run's computer (734), then that
+ * computer's name; a live run's agent is its session's. Tolerant: a failed
+ * read leaves "your computer".
  */
 export async function labelOwnAgentRows(db: Db, userId: string, items: AiJobActivityItem[]): Promise<AiJobActivityItem[]> {
-  const own = items.filter((i) => i.engine === 'claude_code')
+  const own = items.filter((i) => i.engine !== null && isOwnAgentEngine(i.engine))
   if (own.length === 0) return items
   const runIds = [...new Set(own.map((i) => activityRunIdOf(i.id)).filter((id): id is string => !!id))]
   const deviceOfRun = new Map<string, string>()
+  const engineOfRun = new Map<string, JobEngine>()
   const names = new Map<string, string>()
   try {
     if (runIds.length > 0) {
-      const runs = await db.from('agent_run').select('id, own_agent_device_id').eq('triggered_by', userId).in('id', runIds)
-      for (const r of ((runs?.data ?? []) as Array<{ id: string; own_agent_device_id?: string | null }>)) {
+      const runs = await db.from('agent_run').select('id, own_agent_device_id, own_agent_session_id').eq('triggered_by', userId).in('id', runIds)
+      const sessionOfRun = new Map<string, string>()
+      for (const r of ((runs?.data ?? []) as Array<{ id: string; own_agent_device_id?: string | null; own_agent_session_id?: string | null }>)) {
         if (r.own_agent_device_id) deviceOfRun.set(r.id, r.own_agent_device_id)
+        if (r.own_agent_session_id) sessionOfRun.set(r.id, r.own_agent_session_id)
+      }
+      const sessionIds = [...new Set(sessionOfRun.values())]
+      if (sessionIds.length > 0) {
+        const sessions = await db.from('local_agent_session').select('id, worker').eq('user_id', userId).in('id', sessionIds)
+        const engineOfSession = new Map<string, JobEngine>()
+        for (const r of ((sessions?.data ?? []) as Array<{ id: string; worker?: string | null }>)) {
+          const engine = localAgentEngine(r)
+          if (engine && isOwnAgentEngine(engine)) engineOfSession.set(r.id, engine)
+        }
+        for (const [runId, sessionId] of sessionOfRun) {
+          const engine = engineOfSession.get(sessionId)
+          if (engine) engineOfRun.set(runId, engine)
+        }
       }
     }
     const deviceIds = [...new Set(deviceOfRun.values())]
@@ -393,10 +410,11 @@ export async function labelOwnAgentRows(db: Db, userId: string, items: AiJobActi
     // Unnamed: "your computer".
   }
   return items.map((i) => {
-    if (i.engine !== 'claude_code') return i
+    if (i.engine === null || !isOwnAgentEngine(i.engine)) return i
     const runId = activityRunIdOf(i.id)
     const device = runId ? deviceOfRun.get(runId) : undefined
-    return { ...i, ranOn: ownAgentRanOn(device ? names.get(device) : null) }
+    const engine = (runId ? engineOfRun.get(runId) : undefined) ?? i.engine
+    return { ...i, engine, ranOn: ownAgentRanOn(device ? names.get(device) : null, engine) }
   })
 }
 

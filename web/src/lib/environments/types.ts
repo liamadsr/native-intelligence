@@ -111,15 +111,47 @@ export const KNOWN_CODING_AGENTS: readonly MacWorkerOffer[] = [
  */
 const OFFERS_INSTALLED_CODING_AGENTS = [0, 2, 122]
 
-/** This computer's app offers whatever coding agent is installed there (so one it doesn't offer isn't installed). Unknown version: no. */
-export function offersInstalledCodingAgents(appVersion: string | null | undefined): boolean {
+/**
+ * The first desktop version whose app starts Codex restricted (our tools
+ * only, no shell, no files) for a background job. Older apps refuse Codex for
+ * them themselves.
+ */
+const RUNS_CODEX_BACKGROUND_JOBS = [0, 2, 123]
+
+/** Whether `appVersion` ("0.2.122") is at least `min`. Unknown version: no. */
+function appVersionAtLeast(appVersion: string | null | undefined, min: readonly number[]): boolean {
   const m = /^(\d+)\.(\d+)\.(\d+)/.exec(appVersion ?? '')
   if (!m) return false
   for (let i = 0; i < 3; i++) {
-    const d = Number(m[i + 1]) - OFFERS_INSTALLED_CODING_AGENTS[i]
+    const d = Number(m[i + 1]) - min[i]
     if (d !== 0) return d > 0
   }
   return true
+}
+
+/** This computer's app offers whatever coding agent is installed there (so one it doesn't offer isn't installed). Unknown version: no. */
+export function offersInstalledCodingAgents(appVersion: string | null | undefined): boolean {
+  return appVersionAtLeast(appVersion, OFFERS_INSTALLED_CODING_AGENTS)
+}
+
+/** This computer's app starts Codex restricted, so it can run background jobs on it. Unknown version: no. */
+export function runsCodexBackgroundJobs(appVersion: string | null | undefined): boolean {
+  return appVersionAtLeast(appVersion, RUNS_CODEX_BACKGROUND_JOBS)
+}
+
+/** Why a computer's app is too old to run background jobs on Codex, naming the computer when known. */
+export function codexUpdateWords(macName: string | null | undefined): string {
+  return `Update the Native Intelligence app on ${macName || 'that Mac'} to use Codex for these jobs.`
+}
+
+/**
+ * Why this computer's app can't run background jobs on `worker` (a
+ * BACKGROUND_WORKERS id) for its version alone, or null when it can: Codex
+ * needs RUNS_CODEX_BACKGROUND_JOBS. Pure.
+ */
+export function backgroundWorkerVersionRefusal(worker: string, macName: string | null | undefined, appVersion: string | null | undefined): string | null {
+  if (worker === 'codex' && !runsCodexBackgroundJobs(appVersion)) return codexUpdateWords(macName)
+  return null
 }
 
 /** How a coding agent a Mac doesn't offer gets there, in one line (naming the Mac when known). */
@@ -338,11 +370,12 @@ export type MacCapability = (typeof MAC_CAPABILITIES)[number]
  */
 export const BACKGROUND_GRANT = 'background'
 
-/** The coding agents a background job may be handed to: Claude Code only (registry `backgroundJobs`). */
-export const BACKGROUND_WORKERS: readonly string[] = ['claude-code']
-
-/** Why Codex is never offered for background jobs, everywhere it shows. */
-export const CODEX_BACKGROUND_REASON = 'Codex can’t yet be started with its own file-editing tool turned off, so it can’t run background jobs.'
+/**
+ * The coding agents a background job may be handed to (registry
+ * `backgroundJobs`): each is started restricted by the computer's app. Codex
+ * only on an app that runs it so (backgroundWorkerVersionRefusal).
+ */
+export const BACKGROUND_WORKERS: readonly string[] = ['claude-code', 'codex']
 
 export function isMacCapability(v: unknown): v is MacCapability {
   return typeof v === 'string' && (MAC_CAPABILITIES as readonly string[]).includes(v)

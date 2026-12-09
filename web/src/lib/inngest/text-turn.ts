@@ -141,7 +141,7 @@ export const textTurn = inngest.createFunction(
     const turnPlan = plan
     const turnRow = row
     const texts = turnPlan.channelMessages?.length
-    // The job set to the person's own Claude Code (src/lib/chat/own-agent-turn.ts): its answer, or our models at once.
+    // The job set to the person's own Claude Code or Codex (src/lib/chat/own-agent-turn.ts): its answer, or our models at once.
     const own = await runOwnAgentHomeTurn(
       step,
       data,

@@ -94,6 +94,19 @@ describe('buildEnginesResponse', () => {
     expect(office.codingAgents).toEqual([])
   })
 
+  it('Codex may be asked about on app 0.2.123; an older app says to update', () => {
+    const offered = [{ id: 'claude-code', label: 'Claude Code' }, { id: 'codex', label: 'Codex' }]
+    const extras = (deviceId: string) => new Map([[deviceId, { platform: 'macos', capabilities: ['backgroundJobs'], backgroundAgents: [], localModels: null }]])
+    const codexOf = (appVersion: string | undefined) => {
+      const m = mac({ appVersion, offeredWorkers: offered })
+      return buildEnginesResponse({ ...base, macs: [m], extras: extras(m.deviceId) }).computers[0].backgroundAgents.find((a) => a.id === 'codex')
+    }
+    expect(codexOf('0.2.123')).toMatchObject({ state: 'off', canAsk: true, reason: null })
+    for (const v of ['0.2.122', undefined]) {
+      expect(codexOf(v)).toMatchObject({ state: 'unavailable', canAsk: false, reason: 'Update the Native Intelligence app on Studio computer to use Codex for these jobs.' })
+    }
+  })
+
   it('a Windows computer is offered no model change and shows no local models, whatever its row says (C11)', () => {
     const win = mac({ deviceId: 'd2000000-0000-4000-8000-000000000002', deviceName: 'Office PC' })
     const out = buildEnginesResponse({

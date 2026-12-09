@@ -215,7 +215,7 @@ export interface BackgroundBody {
 
 /**
  * A background job that answers one main-agent turn on the person's own
- * Claude Code (store.ts createChatTurnSession): no run, its subject in its
+ * Claude Code or Codex (store.ts createChatTurnSession): no run, its subject in its
  * key. Its tool calls take the worker path of the Mac body's tool route
  * (chatTurnMacBody below): the main chat's ceiling for its caller class,
  * the blocking reviewer on the person's stored words, every risky call
@@ -246,7 +246,7 @@ export interface ChatTurnBackgroundBody {
  * The Mac body a chat turn's tool calls run as: the turn's conversation, its
  * class (the person's own message: person_remote; a scheduled turn:
  * unattended, by `started_by`), the person's message as the reviewer's
- * evidence, Claude Code as its worker (so localModelGate holds every risky
+ * evidence, the session's coding agent as its worker (so localModelGate holds every risky
  * call), never a local model or a Code tab job. Pure.
  */
 export function chatTurnMacBody(body: ChatTurnBackgroundBody): MacBody {

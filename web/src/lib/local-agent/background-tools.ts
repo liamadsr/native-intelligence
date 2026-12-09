@@ -253,9 +253,9 @@ export async function backgroundToolCall(
   return runWorkRunToolCall(claims, { toolName: call.toolName, input: call.input }, { ownAgent: true })
 }
 
-// ── A main-agent turn on the person's own Claude Code ───────────────────────
+// ── A main-agent turn on the person's own Claude Code or Codex ──────────────
 //
-// The same restricted Claude Code, answering one turn of the person's main
+// The same restricted coding agent, answering one turn of the person's main
 // agent (src/lib/chat/own-agent-turn.ts). Its tools are the main chat's for
 // its caller class on a coding agent (agent-access.ts macWorkerCeiling: the
 // Mac's exclusions and the attended-only tools its class is denied), less
@@ -287,7 +287,7 @@ export function chatTurnHowToAnswer(job: 'main_messages' | 'main_scheduled'): st
   return ['Answer the person’s message below as their main agent.', ...common].join('\n')
 }
 
-/** What a chat turn's Claude Code reads about its tools. Pure. */
+/** What a chat turn's coding agent reads about its tools. Pure. */
 export function chatTurnInstructions(args: { worker: string; label: string; tools: readonly string[] }): string {
   const lines = [
     `You are ${workerLabel(args.worker)}, answering one turn of a person's main agent in Native Intelligence, on their computer (${args.label}).`,
@@ -360,7 +360,7 @@ export async function chatTurnMayCall(reason: string | null, toolName: string): 
 /**
  * The reasons whose turn is the person speaking from a channel
  * (home-turn-server.ts channelOfReason): its token is `channel_turn`. A
- * call's and another person's agent's never reach Claude Code
+ * call's and another person's agent's never reach the person's own agent
  * (ownAgentTurnJob), and if one did it would read as a channel the same way.
  */
 const CHANNEL_TURN_REASONS: ReadonlySet<string> = new Set(['slack', 'text', 'team_chat', 'agent_ask', 'call'])
@@ -424,7 +424,7 @@ export async function chatTurnToolPrecheck(
     return { answer: { status: 403, body: { error: `'${call.toolName}' isn't one of this turn's tools`, code: 'TOOL_OUT_OF_CEILING' } } }
   }
   // The turn's own reason bounds it as on our models (a digest reads, a
-  // check-in keeps its set): no more on Claude Code than there.
+  // check-in keeps its set): no more on the person's own agent than there.
   if (!(await chatTurnMayCall(turn.reason, call.toolName))) {
     return {
       answer: {

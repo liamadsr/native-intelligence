@@ -3,10 +3,12 @@
  * phase 5): which of their computers can take a background job on it, and
  * what a setting may name.
  *
- * A computer can run a background job on Claude Code when, all at once:
+ * A computer can run a background job on Claude Code or Codex when, all at once:
  *   - it is the person's own and not removed;
  *   - its app says `backgroundJobs` (user_device.capabilities): it starts the
  *     agent restricted to our tools, with no folder of the person's;
+ *   - for Codex, its app is at least 0.2.123 (runsCodexBackgroundJobs): older
+ *     apps can't start Codex restricted;
  *   - it offers the agent now (environment.offered_workers);
  *   - the person said yes to that agent for background jobs ON THAT COMPUTER
  *     (user_device.background_agents, migration 734). Only the computer's own
@@ -14,8 +16,7 @@
  * Whether it is online is not part of it: a job may be set to a computer
  * that sleeps, and its rule says what happens then.
  *
- * Codex is never offered (CODEX_BACKGROUND_REASON). Coding agents run on
- * macOS only.
+ * Coding agents run on macOS only.
  *
  * Pure (the reader is src/lib/local-agent/own-agent-devices.ts).
  *
@@ -25,15 +26,13 @@
 import registry from '../../../../agents/local-agent/workers/registry.json'
 import {
   BACKGROUND_WORKERS,
-  CODEX_BACKGROUND_REASON,
+  backgroundWorkerVersionRefusal,
   modelChoiceRefusal,
   codingAgentMissingWords,
   type MacWorkerOffer,
 } from '@/lib/environments/types'
 import type { OwnAgentChoiceView, OwnAgentComputerView, OwnAgentEngine } from './api-types'
 import { OWN_AGENT_WORKER } from './catalog'
-
-export { CODEX_BACKGROUND_REASON }
 
 /** The agent's name for people. */
 export const OWN_AGENT_LABELS: Record<OwnAgentEngine, string> = { claude_code: 'Claude Code', codex: 'Codex' }
@@ -108,7 +107,6 @@ const isWindows = (platform: string) => platform.toLowerCase().startsWith('win')
  */
 export function ownAgentRefusal(device: OwnAgentDevice | null, engine: OwnAgentEngine): OwnAgentRefusal | null {
   const label = OWN_AGENT_LABELS[engine]
-  if (engine === 'codex') return { code: 'AGENT_NOT_ALLOWED', problem: CODEX_BACKGROUND_REASON }
   if (!device) return { code: 'DEVICE_NOT_READY', problem: 'That computer was removed, so this job runs as the rule below says.' }
   const name = device.name || 'that computer'
   if (isWindows(device.platform)) return { code: 'DEVICE_NOT_READY', problem: `Coding agents run on macOS only, so ${name} can’t run background jobs.` }
@@ -116,6 +114,8 @@ export function ownAgentRefusal(device: OwnAgentDevice | null, engine: OwnAgentE
     return { code: 'DEVICE_NOT_READY', problem: `The Native Intelligence app on ${name} can’t run background jobs yet. Update the app.` }
   }
   const worker = OWN_AGENT_WORKER[engine]
+  const tooOld = backgroundWorkerVersionRefusal(worker, name, device.appVersion)
+  if (tooOld) return { code: 'DEVICE_NOT_READY', problem: tooOld }
   if (device.offers !== null && !device.offers.some((o) => o.id === worker)) {
     return { code: 'AGENT_NOT_ALLOWED', problem: codingAgentMissingWords(name, label, device.appVersion) }
   }
@@ -135,9 +135,8 @@ function offerFor(device: OwnAgentDevice, worker: string): MacWorkerOffer | null
   return offered?.takesModel ? offered : registryOffer(worker)
 }
 
-/** The computers that can take a background job on Claude Code, for the Jobs tab's picker. Pure. */
-export function ownAgentComputerViews(devices: readonly OwnAgentDevice[]): OwnAgentComputerView[] {
-  const engine: OwnAgentEngine = 'claude_code'
+/** The computers that can take a background job on `engine`'s agent, for the Jobs tab's picker. Pure. */
+export function ownAgentComputerViews(devices: readonly OwnAgentDevice[], engine: OwnAgentEngine): OwnAgentComputerView[] {
   return devices
     .filter((d) => ownAgentRefusal(d, engine) === null)
     .map((d) => {

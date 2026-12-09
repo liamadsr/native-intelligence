@@ -30,7 +30,8 @@ describe('validFellBack', () => {
   it('keeps a known engine and a trimmed reason; drops anything else', () => {
     expect(validFellBack({ from: 'local', reason: '  gone  ' })).toEqual({ from: 'local', reason: 'gone' })
     expect(validFellBack({ from: 'claude_code', reason: 'x'.repeat(400) })!.reason).toHaveLength(300)
-    expect(validFellBack({ from: 'codex', reason: 'x' })).toBeNull()
+    expect(validFellBack({ from: 'codex', reason: 'Its app is too old.' })).toEqual({ from: 'codex', reason: 'Its app is too old.' })
+    expect(validFellBack({ from: 'cursor', reason: 'x' })).toBeNull()
     expect(validFellBack('local')).toBeNull()
     expect(validFellBack(null)).toBeNull()
   })
