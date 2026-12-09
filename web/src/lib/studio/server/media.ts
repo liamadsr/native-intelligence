@@ -7,12 +7,13 @@ import type { EditorAsset, EditorProject } from '../engine/contracts'
 import type { EditorJob } from '../engine/api'
 import { commitBlob, createBlobWrite, uploadKey } from './blobs'
 import type { StudioContext } from './context'
-import { StudioError } from './errors'
+import { notFoundError, StudioError } from './errors'
 import { exportFonts } from './fonts'
 import { cancelJob, getJob, queueJob, toEditorJob, waitForJob, type JobRow } from './jobs'
 import { noteExportWatched } from './delivery'
 import { typeForName } from './media-types'
-import { COLLECTIONS, listRecords } from './records'
+import { getAssets } from './assets'
+import { COLLECTIONS, getRecord, listRecords } from './records'
 import { getVideoRow, validateVideo } from './videos'
 import { checkOpenLocalExports, localToken } from './local-jobs'
 import { STUDIO_RENDER_VERSION } from '../engine/render-version'
@@ -99,6 +100,30 @@ export async function importSlides(ctx: StudioContext, body: { uploadKey?: unkno
   const blob = await takeUpload(ctx, body.uploadKey, MAX_DECK_BYTES, 'Slide decks must be nonempty and at most 500 MB')
   const row = await queueJob(ctx, 'slides', { uploadKey: blob.key, name })
   return answer(ctx, row, !!options.wait, (job) => ({ deck: (job.result as { deck?: unknown } | undefined)?.deck }), options.signal)
+}
+
+/** A slide deck as the importer stored it. */
+export type SlideDeckRecord = { schemaVersion: 1; id: string; name: string; pageAssetIds: string[]; width: number; height: number; createdAt: string }
+
+/**
+ * One deck with its pages from the library, in order: what a take presents (the Record dialog and the floating
+ * control show the pages; the recording keeps them). Null when the deck is gone or a page has left the library.
+ */
+export async function slideDeckPages(ctx: StudioContext, deckId: string): Promise<{ deck: SlideDeckRecord; pages: EditorAsset[] } | null> {
+  if (!/^[a-f0-9]{64}$/.test(deckId)) return null
+  const deck = await getRecord<SlideDeckRecord>(ctx, COLLECTIONS.slides, deckId)
+  if (!deck || !Array.isArray(deck.pageAssetIds) || !deck.pageAssetIds.length) return null
+  const assets = await getAssets(ctx, deck.pageAssetIds)
+  const pages = deck.pageAssetIds.map((id) => assets.get(id))
+  if (pages.some((page) => !page || page.kind !== 'image')) return null
+  return { deck, pages: pages as EditorAsset[] }
+}
+
+/** GET slides/:id: one deck and its pages. */
+export async function getSlideDeck(ctx: StudioContext, deckId: string) {
+  const found = await slideDeckPages(ctx, deckId)
+  if (!found) throw notFoundError('That slide deck is no longer in the library.')
+  return found
 }
 
 /** The workspace's slide decks, newest first. */

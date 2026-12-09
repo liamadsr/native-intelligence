@@ -173,4 +173,10 @@ describe('the recording request', () => {
   it('needs the screen upload', () => {
     expect(() => recordingRequest(take, { camera: 'uploads/c' }, { kind: 'new' })).toThrow(/screen recording was not uploaded/)
   })
+  it('names the deck it presented by its id, with what was done with it (the Studio reads the pages itself)', () => {
+    const pages = [{ id: 'page-1', name: 'Slide 1.png', kind: 'image' as const, file: `assets/${'1'.repeat(64)}.png`, sha256: '1'.repeat(64), bytes: 10, hasAudio: false, sourceCursorHidden: false }]
+    const slides = { deckId: 'a'.repeat(64), name: 'Deck', pages, changes: [{ ms: 0, page: 0 }], shows: [4000], hides: [], presses: [5000] }
+    expect(recordingRequest({ ...take, slides }, { screen: 'uploads/s' }, { kind: 'new' }).slides).toEqual({ deckId: 'a'.repeat(64), changes: [{ ms: 0, page: 0 }], shows: [4000], hides: [], presses: [5000] })
+    expect(recordingRequest(take, { screen: 'uploads/s' }, { kind: 'new' })).not.toHaveProperty('slides')
+  })
 })

@@ -11,7 +11,7 @@ import {
   AppWindow, ArrowLeft, CircleCheck, FolderDown, MonitorUp, TriangleAlert, ArrowLeftRight, ArrowRight, ChartGantt, ChartSpline, Check, ChevronDown, ChevronRight, CircleSmall,
   Component, Download, Eraser, Eye, File, FileText, Film, Folder, Frame, GalleryHorizontalEnd, Grid2x2Plus, Hand, History,
   House, Image, Keyboard, Layers, LayoutGrid, LayoutPanelLeft, Lock, Magnet, Mic, MousePointer2, Music, MoreHorizontal, PanelLeft, PanelRight,
-  Pause, Pencil, Play, Plus, RefreshCw, Redo2, RotateCcw, Save, ScanEye, Scissors, ScrollText, Search, Settings2, Share2, Slash, Slice,
+  Pause, Pencil, Play, Plus, Presentation, RefreshCw, Redo2, RotateCcw, Save, ScanEye, Scissors, ScrollText, Search, Settings2, Share2, Slash, Slice,
   Sparkles, Spline, StepBack, StepForward, Trash2, Type, Undo2, Users, Video, Volume2, WandSparkles, Webcam, X, ZoomIn,
   type LucideIcon,
 } from 'lucide-react';
@@ -32,7 +32,7 @@ const ICONS = {
   audio: Volume2, sound: Music, background: Frame, cursor: MousePointer2, zoom: ZoomIn, motion: Spline,
   presenter: Webcam, agent: Sparkles, components: Component, layout: LayoutPanelLeft,
   // Recording.
-  record: CircleSmall, screen: AppWindow, mic: Mic, camera: Video, prompter: ScrollText, share: MonitorUp,
+  record: CircleSmall, screen: AppWindow, mic: Mic, camera: Video, prompter: ScrollText, share: MonitorUp, slides: Presentation,
   // How something ended, and where a file goes.
   done: CircleCheck, warning: TriangleAlert, saveTo: FolderDown,
   // Playback.

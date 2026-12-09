@@ -8,11 +8,13 @@
  * time, the microphone's level, Stop, and Cancel (a second click confirms:
  * it deletes the take). Drag it anywhere by its body.
  *
- * With a script or a checklist for the take, and a desktop build that can grow the control
+ * With a script, a checklist or a slide deck for the take, and a desktop build that can grow the control
  * (studio_recorder_control_size), the pill opens into a panel under it: the script, following the speaker from
- * the words heard live (`studio-recorder://live-words`), and the checklist (components/studio/prompter). The panel
- * is the same content-protected window, so it is never in the recording either. Resize it from its corner; the
- * button beside Cancel folds it back to the pill. The content comes from the Studio page (lib/studio/prompter/channel.ts).
+ * the words heard live (`studio-recorder://live-words`), the checklist, and the deck to present (Back, Next, a
+ * press on the slide: components/studio/prompter). The panel is the same content-protected window, so it is never
+ * in the recording either: the take's edit shows the deck's own pages where it was presented. Each press here goes
+ * to the Studio page, timed (`studio-prompter://slide`). Resize it from its corner; the button beside Cancel folds
+ * it back to the pill. The content comes from the Studio page (lib/studio/prompter/channel.ts).
  *
  * It only talks to the desktop: `studio-recorder://status` for the time and
  * level, `studio-recorder://stopped` to go away when the take ends from the
@@ -20,13 +22,15 @@
  * here is the same studio_recorder_stop the Studio page calls; the page
  * learns the result from `studio-recorder://stopped`.
  *
- * Development: ?session=dev&simulate=1 plays a made-up take through the panel (dev-harness.ts; not in production builds).
+ * Development: ?session=dev&simulate=1 plays a made-up take through the panel (dev-harness.ts; not in production builds);
+ * &slides=1 adds a made-up deck to present.
  */
 import { useHudTheme } from '@/lib/hud-theme'
 import { StudioRecorderError, studioRecorder } from '@/lib/tauri-bridge'
-import { askForContent, dropHandoff, readHandoff, sayHello, type PrompterHandoff } from '@/lib/studio/prompter/channel'
+import { askForContent, dropHandoff, readHandoff, sayHello, sendSlidePress, type PrompterHandoff } from '@/lib/studio/prompter/channel'
 import { hear, NOTHING_HEARD, type Heard, type LiveWordsEvent } from '@/lib/studio/prompter/live-words'
 import { PrompterPanel } from '@/components/studio/prompter/PrompterPanel'
+import { SlidesPresenter } from '@/components/studio/prompter/SlidesPresenter'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 type Phase = 'recording' | 'confirm-cancel' | 'finishing' | 'failed'
@@ -75,6 +79,9 @@ export default function StudioRecorderControlPage() {
   const [heard, setHeard] = useState<Heard>(NOTHING_HEARD)
   const [panel, setPanel] = useState<'closed' | 'open' | 'unavailable'>('closed')
   const size = useRef(PANEL_DEFAULT)
+  // The deck: the page up here (this window presents it), and which part the panel shows when there is also a script.
+  const [slidePage, setSlidePage] = useState<number | null>(null)
+  const [view, setView] = useState<'slides' | 'script'>('slides')
 
   useEffect(() => {
     document.title = 'Recording'
@@ -83,7 +90,23 @@ export default function StudioRecorderControlPage() {
     setSimulate(params.get('simulate') === '1')
   }, [])
 
-  const hasContent = !!content && (content.lines.length > 0 || content.items.length > 0)
+  const slides = content?.slides ?? null
+  const hasScript = !!content && (content.lines.length > 0 || content.items.length > 0)
+  const hasContent = hasScript || !!slides
+  // The page the deck opens on is the Studio page's (a reload of this window carries on); then this window's own.
+  useEffect(() => { if (slides && slidePage === null) setSlidePage(slides.page) }, [slides, slidePage])
+  const page = slidePage ?? slides?.page ?? 0
+  const goSlide = useCallback((next: number) => {
+    setSlidePage(next)
+    if (sessionId && !simulate) sendSlidePress({ sessionId, kind: 'go', page: next, at: Date.now() })
+  }, [sessionId, simulate])
+  const showSlides = useCallback(() => {
+    if (sessionId && !simulate) sendSlidePress({ sessionId, kind: 'show', at: Date.now() })
+  }, [sessionId, simulate])
+  // Any press in this window: a whole-display take sees it as a click, which must not count as one in the app.
+  const pressed = useCallback(() => {
+    if (slides && sessionId && !simulate) sendSlidePress({ sessionId, kind: 'press', at: Date.now() })
+  }, [slides, sessionId, simulate])
 
   /** Grow into the panel (or fold back): an older desktop build can't, and keeps the pill. */
   const openPanel = useCallback(async (open: boolean) => {
@@ -134,9 +157,10 @@ export default function StudioRecorderControlPage() {
   useEffect(() => {
     if (process.env.NODE_ENV !== 'production' && simulate) {
       let stop = () => {}
-      void import('./dev-harness').then(({ DEMO, playTake, devHarnessAllowed }) => {
+      void import('./dev-harness').then(({ DEMO, DEMO_SLIDES, playTake, devHarnessAllowed }) => {
         if (!devHarnessAllowed()) return
-        setContent(DEMO)
+        // ?slides=1 adds a deck to present.
+        setContent(new URLSearchParams(location.search).get('slides') === '1' ? { ...DEMO, slides: DEMO_SLIDES } : DEMO)
         stop = playTake((event) => setHeard((h) => hear(h, event)), setElapsedMs)
       })
       return () => stop()
@@ -277,10 +301,10 @@ export default function StudioRecorderControlPage() {
           type="button"
           onClick={() => void openPanel(!open)}
           className="h-8 shrink-0 rounded-full px-2 text-xs font-medium text-neutral-600 hover:bg-black/5 dark:text-neutral-300 dark:hover:bg-white/10"
-          aria-label={open ? 'Hide the script and checklist' : 'Show the script and checklist'}
+          aria-label={open ? (slides ? 'Hide the slides' : 'Hide the script and checklist') : (slides ? 'Show the slides' : 'Show the script and checklist')}
           aria-expanded={open}
         >
-          {open ? 'Hide' : content?.lines.length ? 'Script' : 'List'}
+          {open ? 'Hide' : slides ? 'Slides' : content?.lines.length ? 'Script' : 'List'}
         </button>
       ) : null}
       <button
@@ -305,15 +329,29 @@ export default function StudioRecorderControlPage() {
     </div>
   )
 
+  const showing = slides && (!hasScript || view === 'slides') ? 'slides' : 'script'
+
   return (
-    <>
+    <div className="contents" onPointerDownCapture={pressed}>
       <style>{PAGE_CSS}</style>
       {open && content ? (
         <div className="flex h-screen w-screen flex-col gap-1.5 p-1">
           <div className="h-12 shrink-0">{pill}</div>
-          <div className="relative flex min-h-0 flex-1 flex-col rounded-2xl border border-black/10 bg-white/95 p-3 shadow-lg backdrop-blur-xl dark:border-white/10 dark:bg-neutral-900/95"
+          <div className="relative flex min-h-0 flex-1 flex-col gap-2 rounded-2xl border border-black/10 bg-white/95 p-3 shadow-lg backdrop-blur-xl dark:border-white/10 dark:bg-neutral-900/95"
             style={{ userSelect: 'text', WebkitUserSelect: 'text' }}>
-            <PrompterPanel lines={content.lines} items={content.items} heard={heard} following={content.following} variant="hud" className="min-h-0 flex-1" />
+            {slides && hasScript ? (
+              <div role="tablist" aria-label="What the panel shows" className="flex shrink-0 gap-1 self-start rounded-full bg-black/5 p-0.5 text-xs font-medium dark:bg-white/10">
+                {(['slides', 'script'] as const).map((v) => (
+                  <button key={v} type="button" role="tab" aria-selected={showing === v} onClick={() => setView(v)}
+                    className={`h-6 rounded-full px-2.5 ${showing === v ? 'bg-white shadow-sm dark:bg-neutral-800' : 'text-neutral-600 dark:text-neutral-300'}`}>
+                    {v === 'slides' ? 'Slides' : content.lines.length ? 'Script' : 'List'}
+                  </button>
+                ))}
+              </div>
+            ) : null}
+            {showing === 'slides' && slides
+              ? <SlidesPresenter name={slides.name} pages={slides.pages} page={page} go={goSlide} show={showSlides} variant="hud" className="min-h-0 flex-1" />
+              : <PrompterPanel lines={content.lines} items={content.items} heard={heard} following={content.following} variant="hud" className="min-h-0 flex-1" />}
             <span
               role="separator"
               aria-label="Resize"
@@ -329,6 +367,6 @@ export default function StudioRecorderControlPage() {
       ) : (
         <div className="flex h-screen w-screen items-center justify-center p-1">{pill}</div>
       )}
-    </>
+    </div>
   )
 }

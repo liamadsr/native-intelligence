@@ -11,7 +11,9 @@
 // A take belongs to the workspace it started in (workspace-pin.ts). Signing out forgets everything here (reset).
 import type { EditorProject } from '@/lib/studio/engine/contracts'
 import { registerRecordingGuard, postRecordingNotice } from '@/lib/studio/recording-bus'
-import { answerHellos, dropHandoff, sendContent, writeHandoff, type PrompterHandoff } from '@/lib/studio/prompter/channel'
+import { answerHellos, dropHandoff, listenSlidePresses, sendContent, writeHandoff, type HandoffSlides, type PrompterHandoff } from '@/lib/studio/prompter/channel'
+import { assetHref } from '@/lib/studio/engine/asset-base'
+import { SlideLog, screenZero, type PresentedDeck, type SlideAction } from './slides'
 import { openRecorder, listBrowserDevices, unlockDeviceLabels, uploadTake, submitTake, recordingRequest, plainError, listSavedTakes, discardSavedTake, recoverSavedTake, type BrowserRecorder, type DesktopRecorder, type DeviceOption, type EndReason, type FinishedTake, type LiveTrackStatus, type Recorder, type RecorderPermissionName, type RecorderPermissions, type RecorderTargets, type SavedTake, type ScreenChoice, type SharedSurface, type TakePlacement, type UploadProgress } from '.'
 import { nativeDraftStore, provisionalRecord, type Draft, type DraftBridge, type DraftStore, type FilingState } from './provisional'
 import { Filer, localTracks, settleRecording, type FilingApi, type Settled } from './filing'
@@ -31,8 +33,11 @@ export type RecordingSession = { id: string; status: 'preparing' | 'countdown' |
   retry?: boolean;
   /** The Mac app: the take opened in the editor at Stop from the files on the computer (provisional.ts), filed meanwhile. */
   draft?: Draft };
-/** What Start records. */
-export type RecordingStart = { screen: ScreenChoice; cameraId: string | null | false; microphoneId: string | null | false; systemAudio: boolean; countdownSeconds?: number; placement: TakePlacement; title?: string };
+/** What Start records: the screen, camera and microphone, and the slide deck presented while it records. */
+export type RecordingStart = { screen: ScreenChoice; cameraId: string | null | false; microphoneId: string | null | false; systemAudio: boolean; countdownSeconds?: number; placement: TakePlacement; title?: string;
+  slides?: PresentedDeck | null };
+/** The deck presented in the take recording now: its name, each page's picture, and the page up. */
+export type Presenting = { name: string; pages: string[]; page: number };
 export type RecorderState = { state: 'checking' } | { state: 'unavailable'; reason: string } | { state: 'desktop' } | { state: 'browser'; desktopShell: boolean };
 /** A teleprompter mark, ms after the screen started: the line it moved to, or a retake of it. */
 export type PrompterMark = { ms: number; beat?: number; retake?: number };
@@ -49,9 +54,11 @@ export type RecordingSnapshot = {
   loadingTargets: boolean; working: boolean; error: string | null; uploads: UploadProgress[]; liveTracks: LiveTrackStatus[]; savedTakes: SavedTake[];
   filing: Record<string, FilingState>; filed: string[]; drafts: DraftStore | null; heard: Record<string, TakeWord[]>; openElsewhere: string[];
   localTakes: LocalTakeRow[]; localBusy: string[];
+  /** The slide deck of the take recording now (the Record dialog presents it in a browser take). */
+  presenting: Presenting | null;
 };
 const INITIAL: RecordingSnapshot = { recorderState: { state: 'checking' }, takeLive: null, targets: null, permissions: null, browserDevices: null, share: null, sessions: [], selectedId: null,
-  loadingTargets: false, working: false, error: null, uploads: [], liveTracks: [], savedTakes: [], filing: {}, filed: [], drafts: null, heard: {}, openElsewhere: [], localTakes: [], localBusy: [] };
+  loadingTargets: false, working: false, error: null, uploads: [], liveTracks: [], savedTakes: [], filing: {}, filed: [], drafts: null, heard: {}, openElsewhere: [], localTakes: [], localBusy: [], presenting: null };
 
 type Say = (text: string, error?: boolean) => void;
 type Hooks = { opener?: typeof openRecorder; win?: Pick<Window, 'addEventListener' | 'removeEventListener'> | null };
@@ -72,6 +79,10 @@ export class RecordingController {
   private cleanups: (() => void)[] = [];
   private marks: PrompterMark[] = [];
   private screenStart: number | null = null;
+  /** The take's slide deck and every press on it; when its screen's first frame was taken (ms since the epoch). */
+  private slideLog: SlideLog | null = null;
+  private zero: number | null = null;
+  private slidesOff: (() => void) | null = null;
   private countdownCancel: (() => void) | null = null;
   private ended: (reason: EndReason) => void = () => {};
   /** The Studio card, while one is on screen: says what happens (else the shell's notices do). */
@@ -150,16 +161,50 @@ export class RecordingController {
   /** The script and checklist of the take recording now, for the floating control. */
   handOff = (handoff: PrompterHandoff) => {
     if (!this.snap.takeLive || this.snap.takeLive.sessionId !== handoff.sessionId) return;
-    this.handoff = handoff;
-    writeHandoff(handoff);
-    void sendContent(handoff);
+    // The deck is the take's own (chosen at Start): it goes with whatever script the dialog hands over.
+    const slides = this.handoffSlides();
+    this.handoff = { ...handoff, ...(slides ? { slides } : {}) };
+    writeHandoff(this.handoff);
+    void sendContent(this.handoff);
     this.handoffOff ??= answerHellos(handoff.sessionId, () => this.handoff);
+    // Presses on the deck in the floating control, timed where they were made.
+    if (slides) this.slidesOff ??= listenSlidePresses(handoff.sessionId, press => this.slide(press.kind === 'go' ? { kind: 'go', page: press.page ?? 0 } : { kind: press.kind }, press.at));
   };
   /** The take ended: its copy for the control goes. */
   private endHandoff() {
     this.handoffOff?.(); this.handoffOff = null;
+    this.slidesOff?.(); this.slidesOff = null;
     if (this.handoff) dropHandoff(this.handoff.sessionId);
     this.handoff = null;
+  }
+  /** The deck as the control shows it: each page's picture by its address on this origin. */
+  private handoffSlides(): HandoffSlides | null {
+    const log = this.slideLog;
+    if (!log) return null;
+    const origin = typeof location === 'undefined' ? 'http://localhost' : location.href;
+    return { name: log.deck.name, pages: log.deck.pages.map(page => new URL(assetHref(page.file), origin).href), page: log.page };
+  }
+
+  // ---- the slides ------------------------------------------------------------------------------------------------
+
+  /**
+   * A press on the take's deck (the Record dialog's presenter, or the floating control's, `at` when it was made there).
+   * Noted on the take's clock at Stop; the page up is kept for the control (a reload of it opens on that page).
+   */
+  slide = (action: SlideAction, at = Date.now()) => {
+    const log = this.slideLog;
+    if (!log) return;
+    const before = log.page, page = log.note(action, at);
+    if (page === before) return;
+    this.set(s => ({ presenting: s.presenting ? { ...s.presenting, page } : s.presenting }));
+    if (this.handoff?.slides) { this.handoff = { ...this.handoff, slides: { ...this.handoff.slides, page } }; writeHandoff(this.handoff); }
+  };
+  /** The take's deck placed on its screen file's clock, for its edit; and forgotten. */
+  private takeSlides(durationSeconds: number) {
+    const log = this.slideLog, zero = this.zero;
+    this.slideLog = null; this.zero = null;
+    if (this.snap.presenting) this.set({ presenting: null });
+    return log && zero !== null ? log.onClock(zero, durationSeconds * 1000) : undefined;
   }
 
   // ---- the recorder ----------------------------------------------------------------------------------------------
@@ -330,7 +375,9 @@ export class RecordingController {
     this.set({ takeLive: null });
     let finished: FinishedTake;
     try { finished = await rec.stop(); }
-    catch (cause) { this.patch(id, { status: 'failed', step: undefined, error: message(cause) }); return; }
+    catch (cause) { this.takeSlides(0); this.patch(id, { status: 'failed', step: undefined, error: message(cause) }); return; }
+    const slides = this.takeSlides(finished.durationSeconds);
+    if (slides) finished = { ...finished, slides };
     await this.finish(id, finished, placement, title);
   };
 
@@ -343,8 +390,11 @@ export class RecordingController {
     const id = crypto.randomUUID(), punch = options.placement.kind === 'punch' ? { projectId: options.placement.projectId, fromFrame: options.placement.fromFrame, toFrame: options.placement.toFrame } : options.placement.kind === 'beats' ? { projectId: options.placement.projectId, fromFrame: 0, toFrame: 0, beatIds: options.placement.beatIds } : undefined;
     const session: RecordingSession = { id, status: 'preparing', createdAt: new Date().toISOString(), camera: options.cameraId !== false, microphone: options.microphoneId !== false, elapsedMs: 0, ...(punch ? { punch } : {}) };
     pinWorkspace();
-    this.current = id; this.marks = []; this.screenStart = null;
-    this.set(s => ({ sessions: [session, ...s.sessions].slice(0, 20), selectedId: id, liveTracks: [] }));
+    this.current = id; this.marks = []; this.screenStart = null; this.zero = null;
+    // The deck opens on its first page; presses during the countdown count from the take's first frame.
+    const deck = options.slides && options.slides.pages.length ? options.slides : null;
+    this.slideLog = deck ? new SlideLog(deck) : null;
+    this.set(s => ({ sessions: [session, ...s.sessions].slice(0, 20), selectedId: id, liveTracks: [], presenting: deck ? { name: deck.name, pages: deck.pages.map(page => assetHref(page.file)), page: 0 } : null }));
     try {
       await rec.prepare({ screen: options.screen, camera: options.cameraId === false ? null : { deviceId: options.cameraId }, microphone: options.microphoneId === false ? null : { deviceId: options.microphoneId }, systemAudio: options.systemAudio, hideCursor: true });
       this.set({ working: false });
@@ -352,23 +402,30 @@ export class RecordingController {
       let cancelled = false; this.countdownCancel = () => { cancelled = true; };
       for (let left = Math.max(0, Math.min(10, options.countdownSeconds ?? 3)); left > 0 && !cancelled; left--) { this.patch(id, { status: 'countdown', countdownRemaining: left }); await sleep(1000); }
       this.countdownCancel = null;
-      if (cancelled || this.current !== id) { await rec.cancel().catch(() => {}); this.patch(id, { status: 'cancelled' }); this.current = null; return null; }
+      if (cancelled || this.current !== id) { await rec.cancel().catch(() => {}); this.takeSlides(0); this.patch(id, { status: 'cancelled' }); this.current = null; return null; }
       // Named in the person's own time zone (the server only knows UTC).
       this.take = { placement: options.placement, title: options.title ?? `Recording · ${new Date().toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' })}` };
       this.ended = reason => {
         if (this.current !== id) return;
-        if (reason.kind === 'cancelled') { this.current = null; void rec.cancel().catch(() => {}); this.patch(id, { status: 'cancelled', level: null }); this.endHandoff(); this.set({ takeLive: null }); this.claimed.add(id); this.notify('Recording cancelled.'); return; }
+        if (reason.kind === 'cancelled') { this.current = null; void rec.cancel().catch(() => {}); this.takeSlides(0); this.patch(id, { status: 'cancelled', level: null }); this.endHandoff(); this.set({ takeLive: null }); this.claimed.add(id); this.notify('Recording cancelled.'); return; }
         if (reason.kind !== 'error') this.notify(reason.kind === 'share-ended' ? 'Sharing ended, so the recording stopped.' : 'Recording stopped.');
         void this.stopTake(id, reason);
       };
-      await rec.start({ onStatus: status => { if (this.current !== id) return; this.patch(id, { elapsedMs: status.elapsedMs, level: status.level }); if (status.tracks) this.set({ liveTracks: status.tracks }); }, onEnded: reason => this.ended(reason) });
-      this.screenStart = performance.now();
-      this.set({ takeLive: rec.liveInfo?.() ?? null });
+      await rec.start({ onStatus: status => { if (this.current !== id) return;
+        // When the screen's first frame was taken: the recorder's own count of how long it has recorded says it best.
+        if (this.zero !== null) this.zero = screenZero(this.zero, [{ now: Date.now(), elapsedMs: status.elapsedMs }]);
+        this.patch(id, { elapsedMs: status.elapsedMs, level: status.level }); if (status.tracks) this.set({ liveTracks: status.tracks }); }, onEnded: reason => this.ended(reason) });
+      this.screenStart = performance.now(); this.zero = Date.now();
+      const takeLive = rec.liveInfo?.() ?? null;
+      this.set({ takeLive });
+      // A deck with no script: the floating control gets the deck on its own (the dialog hands over a script, if any).
+      if (takeLive && this.slideLog && !this.handoff) this.handOff({ sessionId: takeLive.sessionId, following: takeLive.following, lines: [], items: [] });
       this.patch(id, { status: 'recording', countdownRemaining: undefined, elapsedMs: 0 });
       return { ...session, status: 'recording' };
     } catch (cause) {
       this.countdownCancel = null;
       if (this.current === id) this.current = null;
+      this.takeSlides(0);
       await rec.cancel().catch(() => {});
       this.set(s => ({ error: message(cause), sessions: s.sessions.filter(item => item.id !== id) }));
       return null;
@@ -393,6 +450,7 @@ export class RecordingController {
     this.current = null;
     try { await rec?.cancel(); } catch { /* already stopped */ }
     this.claimed.add(id);
+    this.takeSlides(0);
     this.patch(id, { status: 'cancelled', level: null });
     this.endHandoff();
     this.set({ takeLive: null });
@@ -420,7 +478,7 @@ export class RecordingController {
     for (const off of this.cleanups.splice(0)) { try { off(); } catch { /* gone */ } }
     try { this.recorder?.dispose(); } catch { /* gone */ }
     this.recorder = null; this.filer = null; this.opening = null; this.operation = false; this.current = null; this.pending = null; this.take = null;
-    this.marks = []; this.screenStart = null; this.held = []; this.claimed.clear();
+    this.marks = []; this.screenStart = null; this.slideLog = null; this.zero = null; this.held = []; this.claimed.clear();
     this.endHandoff();
     // Every copy left for the floating control, this take's or an older one's.
     dropHandoff(null);

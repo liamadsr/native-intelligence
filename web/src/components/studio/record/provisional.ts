@@ -146,7 +146,7 @@ export function provisionalDraft(input: { take: FinishedTake; media: LocalMedia;
   }
   let project: EditorProject
   try {
-    project = buildTakeProject({ id: input.projectId, title: input.title, media: takeMedia, transcript })
+    project = buildTakeProject({ id: input.projectId, title: input.title, media: takeMedia, transcript, slides: take.slides ?? null })
   } catch {
     return null
   }

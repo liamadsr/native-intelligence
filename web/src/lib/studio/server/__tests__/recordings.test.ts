@@ -217,6 +217,14 @@ describe('the request', () => {
     expect(desktop.punch).toEqual({ projectId: ID, fromFrame: 10, toFrame: 20 })
   })
 
+  it('takes the deck a take presented and what was done with it', () => {
+    const parsed = RecordingInputSchema.parse({ screen: { uploadKey: key(1), name: 'Screen.mov' }, slides: { deckId: 'a'.repeat(64), changes: [{ ms: 0, page: 0 }, { ms: 4000, page: 1 }] } })
+    expect(parsed.slides).toEqual({ deckId: 'a'.repeat(64), changes: [{ ms: 0, page: 0 }, { ms: 4000, page: 1 }], shows: [], hides: [], presses: [] })
+    expect(() => RecordingInputSchema.parse({ screen: { uploadKey: key(1), name: 'S.mov' }, slides: { deckId: 'not-a-deck', changes: [] } })).toThrow()
+    expect(() => RecordingInputSchema.parse({ screen: { uploadKey: key(1), name: 'S.mov' }, slides: { deckId: 'a'.repeat(64), changes: [{ ms: -1, page: 0 }] } })).toThrow()
+    expect(() => RecordingInputSchema.parse({ screen: { uploadKey: key(1), name: 'S.mov' }, slides: { deckId: 'a'.repeat(64), changes: [], pages: [] } })).toThrow()
+  })
+
   it('refuses keys that are not uploads, a backwards punch, and a punch with beats', () => {
     expect(() => RecordingInputSchema.parse({ screen: { uploadKey: 'assets/x', name: 'Screen.webm' } })).toThrow()
     expect(() => RecordingInputSchema.parse({ screen: { uploadKey: key(1), name: 'S.webm' }, punch: { projectId: ID, fromFrame: 20, toFrame: 10 } })).toThrow()

@@ -21,7 +21,7 @@ export function useManualRecording(notify: (text: string, error?: boolean) => vo
     claimed: controller.claimed, wordsSettled: controller.wordsSettled, refreshLocalTakes: controller.refreshLocalTakes, retryLocal: controller.retryLocal,
     discardLocal: controller.discardLocal, refreshTargets: controller.refreshTargets, refreshSessions: controller.refreshSessions, checkPermissions: controller.checkPermissions,
     requestPermissions: controller.requestPermissions, unlockDevices: controller.unlockDevices, chooseShare: controller.chooseShare, clearShare: controller.clearShare,
-    start: controller.start, stop: controller.stop, cancel: controller.cancel, retry: controller.retry, mark: controller.mark, openPartial: controller.openPartial,
+    start: controller.start, stop: controller.stop, cancel: controller.cancel, retry: controller.retry, mark: controller.mark, slide: controller.slide, openPartial: controller.openPartial,
     refreshSavedTakes: controller.refreshSavedTakes, recoverSaved: controller.recoverSaved, discardSaved: controller.discardSaved, refile: controller.refile,
     adopted: controller.adopted, releaseTake: controller.releaseTake, wordsTaken: controller.wordsTaken, takeKey: controller.takeKey,
   }), [snap, active, selected, controller]);

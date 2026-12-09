@@ -29,6 +29,24 @@ export const DEMO: PrompterHandoff = {
   ],
 }
 
+/** A made-up deck for ?slides=1: each page a picture drawn here (the real control shows the Studio's own pages). */
+function page(n: number, title: string, line: string): string {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900"><rect width="1600" height="900" fill="#f6f5f1"/>`
+    + `<rect x="0" y="0" width="1600" height="14" fill="#2f6f5e"/><text x="120" y="380" font-family="Helvetica, Arial" font-size="96" font-weight="700" fill="#1d1d1b">${title}</text>`
+    + `<text x="120" y="480" font-family="Helvetica, Arial" font-size="44" fill="#5b5b56">${line}</text><text x="1480" y="840" text-anchor="end" font-family="Helvetica, Arial" font-size="32" fill="#9a9a93">${n}</text></svg>`
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
+}
+export const DEMO_SLIDES: NonNullable<PrompterHandoff['slides']> = {
+  name: 'Pipeline view launch',
+  pages: [
+    page(1, 'The new pipeline view', 'Deals by stage, at a glance'),
+    page(2, 'Drag between stages', 'The forecast follows on its own'),
+    page(3, 'Filters you can save', 'Owner, stage and close date'),
+    page(4, 'Thanks for watching', 'Try it in your workspace today'),
+  ],
+  page: 0,
+}
+
 /** What the made-up speaker says, a few words per final, as a recognizer sends them. */
 export const TAKE: string[] = [
   'hi I am Sam and today', 'I will show you how the new pipeline view works',

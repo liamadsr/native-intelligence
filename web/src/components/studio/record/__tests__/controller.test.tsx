@@ -271,3 +271,44 @@ describe('a Mac take stopped from the floating control with no Studio on screen'
     mac.reset()
   })
 })
+
+describe('a take that presents a slide deck', () => {
+  const page = (n: number) => ({ id: `page-${n}`, name: `Slide ${n}.png`, kind: 'image' as const, file: `assets/${String(n).repeat(64)}.png`, sha256: String(n).repeat(64), bytes: 10, width: 1920, height: 1080, hasAudio: false, sourceCursorHidden: false })
+  const deck = { deckId: 'a'.repeat(64), name: 'Launch deck', pages: [page(1), page(2), page(3)] }
+  const sentBody = () => {
+    const call = vi.mocked(fetch).mock.calls.find(([url, init]) => String(url).includes('/recordings') && (init as RequestInit | undefined)?.method === 'POST')
+    return call ? JSON.parse(String((call[1] as RequestInit).body)) : null
+  }
+
+  it('shows the deck while it records, keeps each press, and sends them with the take', async () => {
+    await controller.start({ ...START, slides: deck })
+    expect(controller.getSnapshot().presenting).toMatchObject({ name: 'Launch deck', page: 0 })
+    expect(controller.getSnapshot().presenting?.pages).toHaveLength(3)
+    controller.slide({ kind: 'go', page: 2 })
+    controller.slide({ kind: 'hide' })
+    controller.slide({ kind: 'show' })
+    expect(controller.getSnapshot().presenting?.page).toBe(2)
+    await act(async () => { await controller.stop(controller.getSnapshot().sessions[0]!.id) })
+    await settle()
+    const body = sentBody()
+    expect(body.slides.deckId).toBe(deck.deckId)
+    expect(body.slides.changes.map((c: { page: number }) => c.page)).toEqual([0, 2])
+    expect(body.slides.hides).toHaveLength(1)
+    expect(body.slides.shows).toHaveLength(1)
+    // The take is over: nothing is presented any more, and a press goes nowhere.
+    expect(controller.getSnapshot().presenting).toBeNull()
+    controller.slide({ kind: 'go', page: 1 })
+    expect(controller.getSnapshot().presenting).toBeNull()
+  })
+
+  it('sends no slides for a take without a deck, and forgets the deck of a cancelled take', async () => {
+    await controller.start(START)
+    expect(controller.getSnapshot().presenting).toBeNull()
+    await act(async () => { await controller.stop(controller.getSnapshot().sessions[0]!.id) })
+    await settle()
+    expect(sentBody()).not.toHaveProperty('slides')
+    await controller.start({ ...START, slides: deck })
+    await act(async () => { await controller.cancel(controller.getSnapshot().sessions[0]!.id) })
+    expect(controller.getSnapshot().presenting).toBeNull()
+  })
+})
