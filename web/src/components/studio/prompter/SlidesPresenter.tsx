@@ -92,10 +92,10 @@ export function SlidesPresenter({ name, pages, page, go, show, variant = 'page',
         ← Back
       </button>
       <span className="flex-1" />
-      {pages[current + 1] ? <span className="flex items-center gap-1.5 text-[11px] text-neutral-500 dark:text-neutral-400">
-        Next
-        <img src={pages[current + 1]} alt="" className="rounded-sm ring-1 ring-black/10 dark:ring-white/10" style={{ height: 32, width: 'auto', objectFit: 'contain' }} draggable={false} />
-      </span> : <span className="text-[11px] text-neutral-500 dark:text-neutral-400">Last slide</span>}
+      {/* The next page, small, beside the one Next button (no word of its own: two "Next"s read as two buttons). */}
+      {pages[current + 1]
+        ? <img src={pages[current + 1]} alt="" title="The next slide" className="rounded-sm opacity-80 ring-1 ring-black/10 dark:ring-white/10" style={{ height: 32, width: 'auto', objectFit: 'contain' }} draggable={false} />
+        : <span className="text-[11px] text-neutral-500 dark:text-neutral-400">Last slide</span>}
       <button
         type="button"
         onClick={() => step(1)}
