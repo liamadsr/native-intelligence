@@ -2506,6 +2506,10 @@ var ClaudeStream = class {
     await this.open(p, { start: id });
     return id;
   }
+  /** The setup's sign-in check: a new session's `initialize` handshake, which names the login's token source. */
+  async checkSignIn(p) {
+    await this.open(p, { start: randomUUID() });
+  }
   async resume(sessionId, p) {
     if (!UUID.test(sessionId)) throw new SentenceError(`${this.ctx.label} can't pick up this session: its id is not one Claude Code made. Start a new job.`);
     await this.open(p, { resume: sessionId });
@@ -3337,6 +3341,11 @@ var CodexAppServer = class {
     }
     if (res.account === null && res.requiresOpenaiAuth !== false) throw new AuthRequiredError();
   }
+  /** The setup's sign-in check: `account/read` (no thread is started). Unrestricted only, like every Codex start. */
+  async checkSignIn(p) {
+    this.refuseRestricted(p);
+    await this.checkLogin();
+  }
   async start(p) {
     this.refuseRestricted(p);
     this.mcpName = p.mcp.name;
@@ -3997,6 +4006,48 @@ ${e}`;
       this.settingUp -= 1;
     }
   }
+  /**
+   * Setup check (LOCAL_AGENT_CHECK=signin, run.ts): whether the CLI finds a
+   * login, after `initialize`. Claude Code: a session's `initialize`
+   * handshake (its token source); Codex: `account/read`. Throws the
+   * registry's `signInHint` when it finds none, else a sentence. No message
+   * is sent.
+   */
+  async checkSignIn() {
+    this.settingUp += 1;
+    try {
+      if (!this.link.checkSignIn) return;
+      await within3(this.link.checkSignIn(this.sessionParams()), this.setupMs, () => new SentenceError(`${this.label} did not say in time whether it is signed in`));
+    } catch (err) {
+      throw new Error(this.describe(err, "could not start"));
+    } finally {
+      this.settingUp -= 1;
+    }
+  }
+  /**
+   * Setup check (LOCAL_AGENT_CHECK=turn): one session, one message, and the
+   * text it answered. Throws a sentence when it can't start, isn't signed
+   * in (the `signInHint`), ends the turn any other way than normally, or
+   * answers nothing. Nothing is written to the desktop meanwhile.
+   */
+  async testTurn(text, timeoutMs) {
+    this.settingUp += 1;
+    try {
+      const id = await within3(this.link.start(this.sessionParams()), this.setupMs, () => new SentenceError(`${this.label} did not start a session in time`));
+      if (!isSessionId(id)) throw new SentenceError(`${this.label} answered with a session id this app can't keep`);
+      this.message = "";
+      this.messageId = null;
+      const reason = await within3(this.link.prompt(text), timeoutMs, () => new SentenceError(`${this.label} did not answer within ${Math.round(timeoutMs / 1e3)} seconds`));
+      if (reason !== "end_turn") throw new SentenceError(`${this.label} ended the turn (${cut(String(reason))}).`);
+      const answer = this.message.trim();
+      if (!answer) throw new SentenceError(`${this.label} answered with no text.`);
+      return cut(answer, 200);
+    } catch (err) {
+      throw new Error(this.describe(err, "failed the test message"));
+    } finally {
+      this.settingUp -= 1;
+    }
+  }
   describe(err, what) {
     if (err instanceof AuthRequiredError) return this.opts.entry.signInHint;
     if (err instanceof SentenceError) return err.message;
@@ -4225,6 +4276,11 @@ ${e}`;
 // agents/local-agent/workers/lib/env.ts
 import { accessSync, constants as fsConstants2, lstatSync as lstatSync2, realpathSync as realpathSync3, statSync as statSync3 } from "node:fs";
 import { basename as basename2, join as join2 } from "node:path";
+function checkFromEnv(value) {
+  if (value === void 0 || value === "") return null;
+  if (value === "signin" || value === "turn") return value;
+  throw new WorkerLaunchError(`this check can't start: the app passed an unreadable LOCAL_AGENT_CHECK (${JSON.stringify(value.slice(0, 20))})`);
+}
 var WorkerLaunchError = class extends Error {
   constructor(message2) {
     super(message2);
@@ -4301,6 +4357,9 @@ function workerLaunchFromEnv(env, registry) {
   if (mode !== "read" && mode !== "edit") throw new WorkerLaunchError(`unsupported mode: ${JSON.stringify(mode ?? null)}`);
   const restricted = restrictedFromEnv(env.LOCAL_AGENT_RESTRICTED);
   if (restricted && mode !== "read") throw new WorkerLaunchError("a background job (LOCAL_AGENT_RESTRICTED) runs in read mode only");
+  const check = checkFromEnv(env.LOCAL_AGENT_CHECK);
+  if (check && mode !== "read") throw new WorkerLaunchError("a setup check (LOCAL_AGENT_CHECK) runs in read mode only");
+  if (check === "turn" && !restricted) throw new WorkerLaunchError("a setup test message (LOCAL_AGENT_CHECK=turn) runs restricted only");
   const toolPath = env.LOCAL_AGENT_TOOL_PATH;
   if (!toolPath) throw new WorkerLaunchError("LOCAL_AGENT_TOOL_PATH is missing");
   const folder = env.LOCAL_AGENT_FOLDER;
@@ -4348,7 +4407,8 @@ function workerLaunchFromEnv(env, registry) {
     lang: env.LANG || "en_US.UTF-8",
     model,
     effort,
-    restricted
+    restricted,
+    check
   };
 }
 
@@ -4530,6 +4590,9 @@ function toolchainEnv(realHome, exists) {
 
 // agents/local-agent/workers/lib/run.ts
 var AGENT_TMP_PREFIX = "/private/tmp/dial8-agent-";
+var CHECK_MESSAGE = "This is a short test from Native Intelligence. Reply with OK, as text only, and call no tool.";
+var CHECK_SETUP_MS = 12e3;
+var CHECK_TURN_MS = 32e3;
 var O_EXLOCK = 32;
 function acquireJobLock(dir) {
   const exlock = process.platform === "darwin" ? O_EXLOCK : 0;
@@ -4604,8 +4667,9 @@ async function runWorker(opts = {}) {
     await teardown(0);
   };
   let chain = gate;
+  let check = null;
   const onLine = (line) => {
-    if (!line.trim() || exiting) return;
+    if (!line.trim() || exiting || check) return;
     if (workspace?.handleLine(line)) return;
     if (Buffer.byteLength(line) > MAX_LINE_BYTES) {
       write({ type: "event", event: { kind: "error", message: `a message on stdin was longer than ${MAX_LINE_BYTES} bytes and was dropped` } });
@@ -4649,6 +4713,7 @@ async function runWorker(opts = {}) {
     const { entry } = launch;
     label = entry.label;
     worker = launch.worker;
+    check = launch.check;
     const cfg = await resolveHostFolder(
       { folder: launch.folder, mode: launch.mode, toolPath: launch.toolPath, ...launch.extraRead ? { extraRead: launch.extraRead } : {} },
       { sessionId: launch.jobId, home: launch.home, tmpRoot: launch.tmpdir, lang: launch.lang, env }
@@ -4721,11 +4786,12 @@ async function runWorker(opts = {}) {
         // The person's model and effort (721), checked against the entry at launch (env.ts).
         model: launch.model,
         effort: launch.effort,
-        ...launch.restricted ? { restricted: true } : {}
+        ...launch.restricted ? { restricted: true } : {},
+        ...check ? { setupTimeoutMs: CHECK_SETUP_MS } : {}
       },
       {
         write: (msg) => {
-          if (!silenced) write(msg);
+          if (!silenced && !check) write(msg);
         },
         log,
         fatal: fatal2,
@@ -4742,8 +4808,27 @@ async function runWorker(opts = {}) {
     return fatal2(err instanceof WorkerLaunchError || err instanceof AgentHomeError ? err.message : `${label} could not start: ${message(err)}`);
   }
   if (exiting) return;
+  if (check) return runCheck(check, driver, { worker, version, label, log, done: (line) => {
+    if (exiting) return;
+    process.stdout.write(`${JSON.stringify(line)}
+`);
+    silenced = true;
+    void shutdown(500);
+  } });
   write({ type: "ready", port: 0, worker, workerVersion: version });
   openGate();
+}
+async function runCheck(step, driver, o) {
+  try {
+    if (step === "signin") await driver.checkSignIn();
+    else {
+      const said = await driver.testTurn(CHECK_MESSAGE, CHECK_TURN_MS);
+      o.log(`[worker] ${o.label} answered its test message (${said.length} characters)`);
+    }
+    o.done({ type: "check", ok: true, step, worker: o.worker, workerVersion: o.version });
+  } catch (err) {
+    o.done({ type: "check", ok: false, step, worker: o.worker, message: message(err) });
+  }
 }
 function runReturnLogins(env = process.env, registry) {
   const write = (msg) => process.stdout.write(`${JSON.stringify(msg)}
