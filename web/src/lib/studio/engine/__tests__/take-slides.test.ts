@@ -82,6 +82,23 @@ describe('a take with a slide deck', () => {
     expect(buildTakeProject({ id: ID, title: 'x', media: media(screen), slides: slides({ pages: [] }) }).slideDeck).toBeUndefined()
   })
 
+  it('lists a page once when two pages look the same (one picture), keeping the deck’s order', () => {
+    const screen = video('screen-1', 1, 20, 30)
+    const project = cutOf(screen, slides({ pages: [pages[0]!, pages[1]!, pages[0]!], changes: [{ ms: 0, page: 0 }, { ms: 5000, page: 2 }] }))
+    expect(project.slideDeck?.pageAssetIds).toEqual(['page-1', 'page-2', 'page-1'])
+    expect(project.assets.filter((a) => a.kind === 'image').map((a) => a.id)).toEqual(['page-1', 'page-2'])
+    expect(() => EditorProjectSchema.parse(project)).not.toThrow()
+  })
+
+  it('opens on the app when the person left for it during the countdown, then follows Next', () => {
+    const screen = video('screen-1', 1, 20, 30)
+    // Every countdown event lands at 0; the hide made last there says the take opens on what was shared.
+    const project = cutOf(screen, slides({ changes: [{ ms: 0, page: 0 }, { ms: 6000, page: 1 }], hides: [0], opensOn: 'screen' }))
+    expect(shots(project)).toEqual([['screen', 0, 180], ['slides', 180, 600]])
+    // Without it, a hide at 0 does not outrank the opening page (the order there is unknown).
+    expect(shots(cutOf(screen, slides({ changes: [{ ms: 0, page: 0 }, { ms: 6000, page: 1 }], hides: [0] })))).toEqual([['slides', 0, 600]])
+  })
+
   it('without slide events keeps the cut takes always had', () => {
     const screen = video('screen-1', 1, 20, 30, { trace: trace([action(4000, 'click')]) })
     const whole = buildTakeProject({ id: ID, title: 'x', media: media(screen) })

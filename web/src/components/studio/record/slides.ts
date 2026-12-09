@@ -50,6 +50,9 @@ export class SlideLog {
   onClock(zero: number, durationMs: number): TakeSlides {
     const ms = (at: number) => Math.max(0, Math.min(Math.max(0, durationMs), Math.round(at - zero)))
     const of = (kind: Entry['kind']) => this.entries.filter((e) => e.kind === kind)
+    // Before the first frame every press lands at 0, so the order they were made in says what the take opens on.
+    let opensOn: 'slides' | 'screen' = 'slides'
+    for (const e of this.entries) if (e.at <= zero && e.kind !== 'press') opensOn = e.kind === 'hide' ? 'screen' : 'slides'
     return {
       deckId: this.deck.deckId,
       name: this.deck.name,
@@ -58,6 +61,7 @@ export class SlideLog {
       shows: of('show').slice(-MOST).map((e) => ms(e.at)),
       hides: of('hide').slice(-MOST).map((e) => ms(e.at)),
       presses: of('press').slice(-MOST).map((e) => ms(e.at)),
+      ...(opensOn === 'screen' ? { opensOn } : {}),
     }
   }
 }

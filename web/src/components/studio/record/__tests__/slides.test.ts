@@ -30,6 +30,22 @@ describe('SlideLog', () => {
     expect(slides.shows).toEqual([200])
   })
 
+  it('says what the take opens on from the order of the countdown’s presses', () => {
+    // Left for the app during the countdown: opens on the app.
+    const away = new SlideLog(deck, 0, 1_000)
+    away.note({ kind: 'hide' }, 2_000)
+    away.note({ kind: 'press' }, 2_500)
+    expect(away.onClock(4_000, 10_000).opensOn).toBe('screen')
+    // Then Next before the first frame: opens on the slides again.
+    away.note({ kind: 'go', page: 1 }, 3_000)
+    expect(away.onClock(4_000, 10_000).opensOn).toBeUndefined()
+    // A hide after the first frame is a cut in the take, not its opening.
+    const later = new SlideLog(deck, 0, 1_000)
+    later.note({ kind: 'hide' }, 6_000)
+    expect(later.onClock(4_000, 10_000)).toMatchObject({ hides: [2_000] })
+    expect(later.onClock(4_000, 10_000).opensOn).toBeUndefined()
+  })
+
   it('keeps presses after the end at the end', () => {
     const log = new SlideLog(deck, 0, 0)
     log.note({ kind: 'go', page: 1 }, 50_000)

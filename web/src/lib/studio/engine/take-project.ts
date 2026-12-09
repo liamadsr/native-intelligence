@@ -54,6 +54,12 @@ export type SlideEvents = {
   hides: number[]
   /** Other presses on the floating control (its script, its buttons): a whole-display take sees them as clicks. */
   presses: number[]
+  /**
+   * What was on screen at the first frame, from the order of what was done before it (the countdown): the slides,
+   * unless the person left for their app after their last press on the deck. Every event before the first frame is at
+   * 0, so their order is lost there: this keeps it.
+   */
+  opensOn?: 'slides' | 'screen'
 }
 
 /** A deck presented in a take: the deck, its pages in order (images in the library), and what was done with it. */
@@ -105,12 +111,15 @@ export function firstCut(clip: EditorClip, screen: EditorAsset, options: { camer
     .filter((a) => a.kind === 'click' || a.kind === 'type')
     .map((a) => a.t)
     .filter((t) => !pressed.some((p) => t >= p - PRESS_BEFORE_MS && t <= p + PRESS_AFTER_MS))
+  // What opens the take is said once, at 0; everything else counts from after the first frame.
+  const after = (ms: number) => ms > 0
   const focus = [
+    { ms: 0, slides: events.opensOn !== 'screen' },
     ...appSwitches(screen.trace).map((ms) => ({ ms, slides: false })),
-    ...events.shows.map((ms) => ({ ms, slides: true })),
-    ...events.hides.map((ms) => ({ ms, slides: false })),
+    ...events.shows.filter(after).map((ms) => ({ ms, slides: true })),
+    ...events.hides.filter(after).map((ms) => ({ ms, slides: false })),
   ]
-  const shots = recordedShotTimeline({ focus, slideChanges: events.changes.map((c) => c.ms), appInput, durationMs })
+  const shots = recordedShotTimeline({ focus, slideChanges: events.changes.map((c) => c.ms).filter(after), appInput: appInput.filter(after), durationMs })
   return shots.length > 1 || shots[0]?.main === 'slides' ? clipsFromShots(clip, fps, shots, options.camera) : whole
 }
 
@@ -129,7 +138,7 @@ export function takeDeck(slides: TakeSlides, screen: EditorAsset, durationMs: nu
     .sort((a, b) => a.ms - b.ms)
     .slice(0, 19_999)
   if (!changes.length || changes[0]!.ms > 0) changes.unshift({ ms: 0, page: 0 })
-  const events = { changes, shows: times(slides.shows), hides: times(slides.hides), presses: times(slides.presses) }
+  const events: SlideEvents = { changes, shows: times(slides.shows), hides: times(slides.hides), presses: times(slides.presses), ...(slides.opensOn === 'screen' ? { opensOn: 'screen' as const } : {}) }
   const deck: SlideDeck = { id: slides.deckId, name: (slides.name || 'Slides').slice(0, 250), pageAssetIds: pages.map((p) => p.id), screenAssetId: screen.id, changes }
   return { deck, pages, events }
 }
@@ -291,7 +300,11 @@ export function buildTakeProject(input: { id: string; title: string; media: Take
   const presenter = camera ? syncedPresenter(project, screen, camera) : null
   if (presenter && camera) project = { ...project, assets: [...project.assets, camera.asset], presenterTrack: presenter }
   const presented = input.slides ? takeDeck(input.slides, screen, (screen.sourceFrames / screen.sourceFps) * 1000) : null
-  if (presented) project = { ...project, assets: [...project.assets, ...presented.pages.filter((p) => !project.assets.some((a) => a.id === p.id))], slideDeck: presented.deck }
+  // A page is named by its picture's bytes, so two pages that look the same (two blank slides) are one asset, listed once.
+  if (presented) {
+    const known = new Set(project.assets.map((a) => a.id))
+    project = { ...project, assets: [...project.assets, ...presented.pages.filter((p) => !known.has(p.id) && !!known.add(p.id))], slideDeck: presented.deck }
+  }
   project = { ...project, clips: firstCut(whole, screen, { camera: !!presenter, slides: !!project.slideDeck, events: presented?.events }) }
   for (const [name, audio] of [['Microphone', microphone], ['Screen sound', systemAudio]] as const) {
     if (!audio) continue

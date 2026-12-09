@@ -222,12 +222,14 @@ function LiveTake({ session, close, ...props }: Props & Extra & { session: Recor
   // is the floating control's (or the browser's own bar, or the Studio's recording bar); "Show" brings this back. A
   // browser take that shows its script or its slides here keeps them: the browser has no floating control.
   const keepOpen = kind === 'browser' && (inPage || !!rec.presenting);
-  // Leaving this page for what is shared (another window, another tab) puts it on screen in the video.
+  // Leaving this page for what is shared (another window, another tab) puts it on screen in the video: from the
+  // countdown on (it says to switch then), and at once when the page has already been left as recording starts.
   const slide = rec.slide;
   useEffect(() => {
-    if (!presenting || !recording) return;
+    if (!presenting) return;
     const away = () => slide({ kind: 'hide' });
     const hidden = () => { if (document.visibilityState === 'hidden') away(); };
+    if (document.visibilityState === 'hidden' || !document.hasFocus()) away();
     window.addEventListener('blur', away);
     document.addEventListener('visibilitychange', hidden);
     return () => { window.removeEventListener('blur', away); document.removeEventListener('visibilitychange', hidden); };
@@ -391,11 +393,14 @@ export function useDecks(on: boolean, deckId: string) {
   return { decks, chosen, error, importing, importDeck };
 }
 
-/** What the Slides row says (one short line), by where the deck is presented and what is shared. */
-export function slidesWhere(kind: string, on: boolean, chosen: boolean, wholeScreen: boolean): { text: string; warn?: boolean } {
+/**
+ * What the Slides row says (one short line), by where the deck is presented and what is shared: `inShare` is a
+ * browser share this page is in (the whole screen, or this window), so the slides shown here would be recorded.
+ */
+export function slidesWhere(kind: string, on: boolean, chosen: boolean, inShare: boolean): { text: string; warn?: boolean } {
   if (!on) return { text: 'Optional. Present a deck while you record.' };
   if (!chosen) return { text: 'Choose a deck, or import one.' };
-  if (kind === 'browser' && wholeScreen) return { text: 'Your whole screen is shared, so these slides show in it.', warn: true };
+  if (kind === 'browser' && inShare) return { text: 'Your share includes this page, so these slides show in it.', warn: true };
   return { text: kind === 'desktop' ? 'In the floating control, never in the picture.' : 'Shown here while you record, never in the picture.' };
 }
 
@@ -534,7 +539,8 @@ function Setup(props: Props & Extra) {
           </div> : null}
         </SourceRow>
         {slidesOffered ? (() => {
-          const where = slidesWhere(kind, prefs.slides, !!decks.chosen, rec.share?.surface === 'monitor');
+          // The same test as the script's: a tab, or a window other than this one, leaves this page out of the share.
+          const where = slidesWhere(kind, prefs.slides, !!decks.chosen, kind === 'browser' && !!rec.share && !prompter.allowed);
           const listed = decks.decks ?? [];
           const value = listed.some(deck => deck.id === prefs.deckId) ? prefs.deckId : '';
           return <SourceRow icon="slides" name="Slides" off={!prefs.slides} state={<span className={where.warn ? 'rd-note-warn' : undefined}>{where.text}</span>}

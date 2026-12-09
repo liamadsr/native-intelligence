@@ -178,5 +178,6 @@ describe('the recording request', () => {
     const slides = { deckId: 'a'.repeat(64), name: 'Deck', pages, changes: [{ ms: 0, page: 0 }], shows: [4000], hides: [], presses: [5000] }
     expect(recordingRequest({ ...take, slides }, { screen: 'uploads/s' }, { kind: 'new' }).slides).toEqual({ deckId: 'a'.repeat(64), changes: [{ ms: 0, page: 0 }], shows: [4000], hides: [], presses: [5000] })
     expect(recordingRequest(take, { screen: 'uploads/s' }, { kind: 'new' })).not.toHaveProperty('slides')
+    expect(recordingRequest({ ...take, slides: { ...slides, opensOn: 'screen' } }, { screen: 'uploads/s' }, { kind: 'new' }).slides).toMatchObject({ opensOn: 'screen' })
   })
 })

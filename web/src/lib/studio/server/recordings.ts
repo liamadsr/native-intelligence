@@ -36,11 +36,18 @@ import { claimLiveTake, isLiveKey, retireLiveTake, stopLiveJobs, loadTake, parse
 import { getRecord, putRecord } from './records'
 import { createVideo, getVideoRow, openVideo, saveVideo } from './videos'
 import { attachTakeTrack, buildTakeProject as buildTake, firstCut, parseSyncLabel, placeTake, resyncAudio, syncedAudioSegments, syncedPresenter, syncLabel, takeTitle, traceFocus, voiceAsset, wordsOnVoiceClock, type Placement, type SyncedAsset, type TakeMedia, type TakeSlides } from '../engine/take-project'
-/** The engine's builder, its refusal (a screen that is not a video) answered as the Studio's own 400, as it was before it moved. */
+/**
+ * The engine's builder, its refusal (a screen that is not a video) answered as the Studio's own 400, as it was before
+ * it moved. A deck the take presented never fails the take: built without it when it can't be built with it.
+ */
 function buildTakeProject(input: Parameters<typeof buildTake>[0]): ReturnType<typeof buildTake> {
   try {
     return buildTake(input)
   } catch (error) {
+    if (input.slides) {
+      console.warn('[studio] take built without its slide deck', { deckId: input.slides.deckId, error: error instanceof Error ? error.message : String(error) })
+      return buildTakeProject({ ...input, slides: null })
+    }
     throw new StudioError(error instanceof Error ? error.message : 'The take could not be built.')
   }
 }
@@ -84,6 +91,7 @@ const SlidesSchema = z.object({
   shows: z.array(takeMs).max(20_000).default([]),
   hides: z.array(takeMs).max(20_000).default([]),
   presses: z.array(takeMs).max(20_000).default([]),
+  opensOn: z.enum(['slides', 'screen']).optional(),
 }).strict()
 
 export const RecordingInputSchema = z.object({
