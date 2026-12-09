@@ -7,7 +7,8 @@ import { Icon, type IconName } from './icons';
 import { clockLabel, openCameraPreview, recentRecordings, type DesktopApp, type LiveTrackStatus, type RecordingView, type DesktopDisplay, type DeviceOption, type RecorderPermissionName, type ScreenChoice, type TakePlacement } from '../record';
 import { importSlides, request } from './client';
 import type { EditorAsset } from '@/lib/studio/engine/contracts';
-import type { PresentedDeck } from '../record/slides';
+import { libraryDeck, type PresentedDeck } from '../record/slides';
+import { localDeckRefusal, readLocalDeck } from '../record/local-deck';
 import { SlidesPresenter } from '../prompter/SlidesPresenter';
 import { Modal, StudioSelect } from './controls';
 import type { ManualRecording, RecordingSession, RecordingStart } from './useManualRecording';
@@ -358,27 +359,66 @@ const STUDIO = '/api/account/studio';
 /** What the deck importer takes; a Keynote file is turned away before it is uploaded. */
 const DECK_TYPES = '.pdf,.pptx,.ppt,.odp,.key,application/pdf';
 const KEYNOTE = 'Keynote decks can’t be read here. Export it as PDF from Keynote (File › Export To › PDF) and import that.';
+/** What the picker for a deck on this computer offers. */
+const LOCAL_DECK_TYPES = '.pdf,application/pdf';
+
+/**
+ * A deck opened from this computer (record/local-deck.ts): presented from the pictures drawn here, and saved to the
+ * library behind it for the take's video (`saved`: its pages there, or null when it could not be saved).
+ */
+type LocalDeck = { deckId: string; name: string; pictures: string[]; saved: Promise<EditorAsset[] | null>; state: 'saving' | 'saved' | 'failed'; error?: string };
+
+/** A deck in the library, with its pages. */
+const libraryPages = (deckId: string) => request<{ deck: DeckSummary; pages: EditorAsset[] }>(`${STUDIO}/slides/${encodeURIComponent(deckId)}`);
 
 /**
  * The workspace's slide decks, and the chosen one with its pages (read when it is chosen, so Start is instant).
- * `importDeck` adds one (a PDF, PowerPoint or OpenDocument file) and answers its id.
+ * `importDeck` adds one (a PDF, PowerPoint or OpenDocument file) and answers its id. `openLocal` opens a PDF from this
+ * computer: read and drawn here, it is presented at once, and saved to the library behind it (nothing waits for that).
  */
 export function useDecks(on: boolean, deckId: string) {
   const [decks, setDecks] = useState<DeckSummary[] | null>(null);
   const [chosen, setChosen] = useState<PresentedDeck | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [importing, setImporting] = useState(false);
+  const [local, setLocal] = useState<LocalDeck | null>(null);
+  const [reading, setReading] = useState<{ done: number; total: number } | null>(null);
   const refresh = useCallback(async () => { try { const r = await request<{ decks: DeckSummary[] }>(`${STUDIO}/slides`); setDecks(r.decks ?? []); } catch { setDecks([]); } }, []);
   useEffect(() => { if (on && decks === null) void refresh(); }, [on, decks, refresh]);
   useEffect(() => {
-    setChosen(null);
+    // The same deck stays up while its library copy is read (a deck from this computer, once saved there).
+    setChosen(previous => previous?.deckId === deckId ? previous : null);
     if (!on || !deckId) return;
+    if (local && local.deckId === deckId && local.state !== 'saved') {
+      setError(null);
+      setChosen({ deckId, name: local.name, pictures: local.pictures, saved: local.saved });
+      return;
+    }
     let alive = true;
-    void request<{ deck: DeckSummary; pages: EditorAsset[] }>(`${STUDIO}/slides/${encodeURIComponent(deckId)}`)
-      .then(r => { if (alive) { setError(null); setChosen({ deckId: r.deck.id, name: r.deck.name, pages: r.pages }); } })
+    void libraryPages(deckId)
+      .then(r => { if (alive) { setError(null); setChosen(libraryDeck(r.deck.id, r.deck.name, r.pages)); } })
       .catch(cause => { if (alive) setError(cause instanceof Error ? cause.message : 'That deck could not be read.'); });
     return () => { alive = false; };
-  }, [on, deckId]);
+  }, [on, deckId, local]);
+  /** The deck from this computer saved to the library: its pages there, or null (and why, for the row). */
+  const save = (file: File, id: string): Promise<EditorAsset[] | null> => importSlides<{ deck?: DeckSummary }>(file)
+    .then(async () => { const found = await libraryPages(id); void refresh(); return found.pages; })
+    .then(pages => { setLocal(l => l?.deckId === id ? { ...l, state: 'saved' } : l); return pages; },
+      cause => { setLocal(l => l?.deckId === id ? { ...l, state: 'failed', error: cause instanceof Error ? cause.message : 'It could not be saved.' } : l); return null; });
+  const openLocal = async (file: File): Promise<string | null> => {
+    setError(null);
+    const refusal = localDeckRefusal(file.name, file.size);
+    if (refusal) { setError(refusal); return null; }
+    setReading({ done: 0, total: 0 });
+    try {
+      const read = await readLocalDeck(file, { onProgress: (done, total) => setReading({ done, total }) });
+      // The same file is in the library already: that deck.
+      if (decks?.some(deck => deck.id === read.deckId)) return read.deckId;
+      setLocal({ ...read, saved: save(file, read.deckId), state: 'saving' });
+      return read.deckId;
+    } catch (cause) { setError(cause instanceof Error ? cause.message : 'That deck could not be read.'); return null; }
+    finally { setReading(null); }
+  };
   const importDeck = async (file: File): Promise<string | null> => {
     setError(null);
     if (/\.key$/i.test(file.name)) { setError(KEYNOTE); return null; }
@@ -390,7 +430,7 @@ export function useDecks(on: boolean, deckId: string) {
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'That deck could not be imported.'); return null; }
     finally { setImporting(false); }
   };
-  return { decks, chosen, error, importing, importDeck };
+  return { decks, chosen, error, importing, importDeck, local, reading, openLocal };
 }
 
 /**
@@ -441,6 +481,7 @@ function Setup(props: Props & Extra) {
   const slidesOn = slidesOffered && prefs.slides;
   const decks = useDecks(slidesOn, prefs.deckId);
   const deckFile = useRef<HTMLInputElement>(null);
+  const localDeckFile = useRef<HTMLInputElement>(null);
   const deckWaiting = slidesOn && !decks.chosen;
   const ready = (kind === 'desktop' ? !!option && !blocking : kind === 'browser' ? !!rec.share : false) && !deckWaiting;
   const begin = () => {
@@ -542,18 +583,28 @@ function Setup(props: Props & Extra) {
           // The same test as the script's: a tab, or a window other than this one, leaves this page out of the share.
           const where = slidesWhere(kind, prefs.slides, !!decks.chosen, kind === 'browser' && !!rec.share && !prompter.allowed);
           const listed = decks.decks ?? [];
-          const value = listed.some(deck => deck.id === prefs.deckId) ? prefs.deckId : '';
+          // A deck opened from this computer, listed until the library has it.
+          const local = decks.local && !listed.some(deck => deck.id === decks.local?.deckId) ? decks.local : null;
+          const value = listed.some(deck => deck.id === prefs.deckId) || local?.deckId === prefs.deckId ? prefs.deckId : '';
+          const busy = locked || decks.importing || !!decks.reading;
+          const slidesWord = (n: number) => `${n} ${n === 1 ? 'slide' : 'slides'}`;
           return <SourceRow icon="slides" name="Slides" off={!prefs.slides} state={<span className={where.warn ? 'rd-note-warn' : undefined}>{where.text}</span>}
             control={<RowSwitch label="Present slides while you record" checked={prefs.slides} disabled={locked} onChange={slides => setPrefs({ slides })} />}>
             {prefs.slides ? <>
-              <StudioSelect size="normal" aria-label="Slide deck" value={value} disabled={locked || decks.importing || decks.decks === null} onChange={v => setPrefs({ deckId: v })}>
-                {!value ? <option value="">{decks.decks === null ? 'Finding your decks…' : listed.length ? 'Choose a deck…' : 'No decks yet: import one'}</option> : null}
-                {listed.map(deck => <option key={deck.id} value={deck.id}>{deck.name} · {deck.pageAssetIds.length} {deck.pageAssetIds.length === 1 ? 'slide' : 'slides'}</option>)}
+              <StudioSelect size="normal" aria-label="Slide deck" value={value} disabled={busy || decks.decks === null} onChange={v => setPrefs({ deckId: v })}>
+                {!value ? <option value="">{decks.decks === null ? 'Finding your decks…' : listed.length || local ? 'Choose a deck…' : 'No decks yet: open or import one'}</option> : null}
+                {local ? <option value={local.deckId}>{local.name} · {slidesWord(local.pictures.length)} · from this computer</option> : null}
+                {listed.map(deck => <option key={deck.id} value={deck.id}>{deck.name} · {slidesWord(deck.pageAssetIds.length)}</option>)}
               </StudioSelect>
-              <button type="button" className="rd-link" disabled={locked || decks.importing} onClick={() => deckFile.current?.click()}>{decks.importing ? 'Importing the deck…' : 'Import a deck (PDF or PowerPoint)'}</button>
+              <button type="button" className="rd-link" disabled={busy} onClick={() => localDeckFile.current?.click()}>
+                {decks.reading ? (decks.reading.total ? `Reading the deck… ${decks.reading.done} of ${decks.reading.total}` : 'Reading the deck…') : 'Open a PDF from this computer'}</button>
+              <input ref={localDeckFile} type="file" hidden accept={LOCAL_DECK_TYPES} aria-label="Slide deck on this computer" onChange={event => { const file = event.target.files?.[0]; event.target.value = '';
+                if (file) void decks.openLocal(file).then(id => { if (id) setPrefs({ deckId: id }); }); }} />
+              <button type="button" className="rd-link" disabled={busy} onClick={() => deckFile.current?.click()}>{decks.importing ? 'Importing the deck…' : 'Import a deck (PDF or PowerPoint)'}</button>
               <input ref={deckFile} type="file" hidden accept={DECK_TYPES} aria-label="Slide deck file" onChange={event => { const file = event.target.files?.[0]; event.target.value = '';
                 if (file) void decks.importDeck(file).then(id => { if (id) setPrefs({ deckId: id }); }); }} />
               {decks.error ? <small className="rd-note rd-note-warn" role="alert">{decks.error}</small> : null}
+              {local?.state === 'failed' && local.deckId === prefs.deckId ? <small className="rd-note rd-note-warn" role="alert">These slides could not be saved to the Studio ({local.error}), so they show while you record but won’t be in the video.</small> : null}
             </> : null}
           </SourceRow>;
         })() : null}

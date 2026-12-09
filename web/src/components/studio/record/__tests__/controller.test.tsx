@@ -11,7 +11,9 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { onRecordingNotice, recordingBusy, stopRecording, resetRecording, type RecordingNotice } from '@/lib/studio/recording-bus'
 import { setClientWorkspaceId } from '@/lib/workspace-fetch'
-import { RecordingController, replaceRecordingController, type RecordingStart } from '../controller'
+import { DECK_NOT_SAVED, RecordingController, replaceRecordingController, type RecordingStart } from '../controller'
+import { libraryDeck } from '../slides'
+import type { EditorAsset } from '@/lib/studio/engine/contracts'
 import type { FinishedTake, Recorder, RecorderHandlers, TakeFile } from '../types'
 import { handoffKey, writeHandoff } from '@/lib/studio/prompter/channel'
 import { useManualRecording, type ManualRecording } from '../../ui/useManualRecording'
@@ -274,7 +276,7 @@ describe('a Mac take stopped from the floating control with no Studio on screen'
 
 describe('a take that presents a slide deck', () => {
   const page = (n: number) => ({ id: `page-${n}`, name: `Slide ${n}.png`, kind: 'image' as const, file: `assets/${String(n).repeat(64)}.png`, sha256: String(n).repeat(64), bytes: 10, width: 1920, height: 1080, hasAudio: false, sourceCursorHidden: false })
-  const deck = { deckId: 'a'.repeat(64), name: 'Launch deck', pages: [page(1), page(2), page(3)] }
+  const deck = libraryDeck('a'.repeat(64), 'Launch deck', [page(1), page(2), page(3)])
   const sentBody = () => {
     const call = vi.mocked(fetch).mock.calls.find(([url, init]) => String(url).includes('/recordings') && (init as RequestInit | undefined)?.method === 'POST')
     return call ? JSON.parse(String((call[1] as RequestInit).body)) : null
@@ -299,6 +301,32 @@ describe('a take that presents a slide deck', () => {
     expect(controller.getSnapshot().presenting).toBeNull()
     controller.slide({ kind: 'go', page: 1 })
     expect(controller.getSnapshot().presenting).toBeNull()
+  })
+
+  it('presents a deck opened from this computer from its own pictures, and names it once the Studio has saved it', async () => {
+    let saved: (pages: EditorAsset[] | null) => void = () => {}
+    const local = { deckId: 'b'.repeat(64), name: 'From the Mac', pictures: ['data:image/jpeg;base64,AA', 'data:image/jpeg;base64,BB'], saved: new Promise<EditorAsset[] | null>((resolve) => { saved = resolve }) }
+    await controller.start({ ...START, slides: local })
+    expect(controller.getSnapshot().presenting?.pages).toEqual(local.pictures)
+    controller.slide({ kind: 'go', page: 1 })
+    const id = controller.getSnapshot().sessions[0]!.id
+    let stopping: Promise<unknown> = Promise.resolve()
+    // Stop waits for the deck to reach the Studio's library before the take is filed.
+    await act(async () => { stopping = controller.stop(id); await new Promise((r) => setTimeout(r, 20)) })
+    expect(sentBody()).toBeNull()
+    await act(async () => { saved([page(1), page(2)]); await stopping })
+    await settle()
+    expect(sentBody().slides).toMatchObject({ deckId: 'b'.repeat(64) })
+    expect(sentBody().slides.changes.map((c: { page: number }) => c.page)).toEqual([0, 1])
+  })
+
+  it('makes the take without its slides, and says so, when a deck from this computer could not be saved', async () => {
+    const local = { deckId: 'c'.repeat(64), name: 'From the Mac', pictures: ['data:image/jpeg;base64,AA'], saved: Promise.resolve(null) }
+    await controller.start({ ...START, slides: local })
+    await act(async () => { await controller.stop(controller.getSnapshot().sessions[0]!.id) })
+    await settle()
+    expect(sentBody()).not.toHaveProperty('slides')
+    expect(controller.getSnapshot().sessions[0]!.note).toContain(DECK_NOT_SAVED)
   })
 
   it('sends no slides for a take without a deck, and forgets the deck of a cancelled take', async () => {

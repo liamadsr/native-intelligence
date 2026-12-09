@@ -3,11 +3,20 @@
 // because the presses come from two windows (the Record dialog and the Mac's floating control) and the take's start on
 // the screen file's clock is only known well once it has recorded a while. At Stop the log is placed on that clock:
 // what the take's edit opens with (engine/take-project.ts takeDeck and firstCut). No UI here.
+import { assetHref } from '@/lib/studio/engine/asset-base'
 import type { EditorAsset } from '@/lib/studio/engine/contracts'
 import type { TakeSlides } from '@/lib/studio/engine/take-project'
 
-/** A deck chosen for a take: its id, its name and its pages (images in the Studio's library), in order. */
-export type PresentedDeck = { deckId: string; name: string; pages: EditorAsset[] }
+/**
+ * A deck chosen for a take: its id, its name and a picture to show of each page, in order. A deck from the Studio's
+ * library has its `pages` (the images the take's edit shows). A deck opened from this computer (local-deck.ts) has
+ * pictures drawn here, and `saved`: its pages once the Studio's library holds it, null when it could not be saved.
+ */
+export type PresentedDeck = { deckId: string; name: string; pictures: string[]; pages?: EditorAsset[]; saved?: Promise<EditorAsset[] | null> }
+
+/** A deck of the library's, presented from its pages. */
+export const libraryDeck = (deckId: string, name: string, pages: EditorAsset[]): PresentedDeck =>
+  ({ deckId, name, pages, pictures: pages.map((page) => assetHref(page.file)) })
 
 /** A press on the deck: to a page, the slides shown again, back to the app, or another press on the control. */
 export type SlideAction = { kind: 'go'; page: number } | { kind: 'show' } | { kind: 'hide' } | { kind: 'press' }
@@ -29,7 +38,7 @@ export class SlideLog {
   }
 
   private clamp(page: number) {
-    return Math.max(0, Math.min(this.deck.pages.length - 1, Math.round(Number.isFinite(page) ? page : 0)))
+    return Math.max(0, Math.min(this.deck.pictures.length - 1, Math.round(Number.isFinite(page) ? page : 0)))
   }
 
   /** Note a press; answers the page up after it. A move to the page already up only shows the slides again. */
@@ -45,9 +54,10 @@ export class SlideLog {
 
   /**
    * The log on the screen file's clock: `zero` is when its first frame was taken (ms since the epoch), `durationMs`
-   * how long it is. Presses before the first frame (the countdown) count from 0, the last of them winning.
+   * how long it is. Presses before the first frame (the countdown) count from 0, the last of them winning. `pages`:
+   * the deck's in the library (a deck opened from this computer has them once saved there), else the deck's own.
    */
-  onClock(zero: number, durationMs: number): TakeSlides {
+  onClock(zero: number, durationMs: number, pages = this.deck.pages ?? []): TakeSlides {
     const ms = (at: number) => Math.max(0, Math.min(Math.max(0, durationMs), Math.round(at - zero)))
     const of = (kind: Entry['kind']) => this.entries.filter((e) => e.kind === kind)
     // Before the first frame every press lands at 0, so the order they were made in says what the take opens on.
@@ -56,7 +66,7 @@ export class SlideLog {
     return {
       deckId: this.deck.deckId,
       name: this.deck.name,
-      pages: this.deck.pages,
+      pages,
       changes: of('go').slice(-MOST).map((e) => ({ ms: ms(e.at), page: (e as { page: number }).page })),
       shows: of('show').slice(-MOST).map((e) => ms(e.at)),
       hides: of('hide').slice(-MOST).map((e) => ms(e.at)),

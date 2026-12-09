@@ -12,7 +12,7 @@
 import type { EditorProject } from '@/lib/studio/engine/contracts'
 import { registerRecordingGuard, postRecordingNotice } from '@/lib/studio/recording-bus'
 import { answerHellos, dropHandoff, listenSlidePresses, sendContent, writeHandoff, type HandoffSlides, type PrompterHandoff } from '@/lib/studio/prompter/channel'
-import { assetHref } from '@/lib/studio/engine/asset-base'
+import type { TakeSlides } from '@/lib/studio/engine/take-project'
 import { SlideLog, screenZero, type PresentedDeck, type SlideAction } from './slides'
 import { openRecorder, listBrowserDevices, unlockDeviceLabels, uploadTake, submitTake, recordingRequest, plainError, listSavedTakes, discardSavedTake, recoverSavedTake, type BrowserRecorder, type DesktopRecorder, type DeviceOption, type EndReason, type FinishedTake, type LiveTrackStatus, type Recorder, type RecorderPermissionName, type RecorderPermissions, type RecorderTargets, type SavedTake, type ScreenChoice, type SharedSurface, type TakePlacement, type UploadProgress } from '.'
 import { nativeDraftStore, provisionalRecord, type Draft, type DraftBridge, type DraftStore, type FilingState } from './provisional'
@@ -46,6 +46,10 @@ export const manualSessionActive = (session: RecordingSession | null | undefined
 const recordingNow = (session: RecordingSession) => session.status === 'countdown' || session.status === 'recording';
 const message = (error: unknown) => error instanceof WorkspaceMovedError ? error.message : plainError(error);
 const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
+/** How long Stop waits for a deck opened from this computer to reach the Studio's library before filing the take. */
+const DECK_WAIT_MS = 60_000;
+/** What a take says when its deck opened from this computer could not be saved to the Studio. */
+export const DECK_NOT_SAVED = 'The slides could not be saved to the Studio, so this take was made without them.';
 
 /** Everything the Studio card reads (one snapshot per change). */
 export type RecordingSnapshot = {
@@ -177,12 +181,12 @@ export class RecordingController {
     if (this.handoff) dropHandoff(this.handoff.sessionId);
     this.handoff = null;
   }
-  /** The deck as the control shows it: each page's picture by its address on this origin. */
+  /** The deck as the control shows it: each page's picture by its address on this origin (or drawn here, as data). */
   private handoffSlides(): HandoffSlides | null {
     const log = this.slideLog;
     if (!log) return null;
     const origin = typeof location === 'undefined' ? 'http://localhost' : location.href;
-    return { name: log.deck.name, pages: log.deck.pages.map(page => new URL(assetHref(page.file), origin).href), page: log.page };
+    return { name: log.deck.name, pages: log.deck.pictures.map(picture => new URL(picture, origin).href), page: log.page };
   }
 
   // ---- the slides ------------------------------------------------------------------------------------------------
@@ -199,12 +203,30 @@ export class RecordingController {
     this.set(s => ({ presenting: s.presenting ? { ...s.presenting, page } : s.presenting }));
     if (this.handoff?.slides) { this.handoff = { ...this.handoff, slides: { ...this.handoff.slides, page } }; writeHandoff(this.handoff); }
   };
-  /** The take's deck placed on its screen file's clock, for its edit; and forgotten. */
-  private takeSlides(durationSeconds: number) {
+  /** The take's deck, forgotten (its log and clock answered, for its edit). */
+  private dropSlides() {
     const log = this.slideLog, zero = this.zero;
     this.slideLog = null; this.zero = null;
     if (this.snap.presenting) this.set({ presenting: null });
-    return log && zero !== null ? log.onClock(zero, durationSeconds * 1000) : undefined;
+    return log && zero !== null ? { log, zero } : null;
+  }
+  /**
+   * The take's deck placed on its screen file's clock, for its edit; and forgotten. A deck opened from this computer is
+   * waited for (a while) to reach the Studio's library, whose pages the edit shows; one that could not be saved there
+   * leaves the take without its slides, and says so.
+   */
+  private async takeSlides(id: string, durationSeconds: number): Promise<{ slides?: TakeSlides; note?: string }> {
+    const taken = this.dropSlides();
+    if (!taken) return {};
+    let pages = taken.log.deck.pages;
+    if (!pages?.length && taken.log.deck.saved) {
+      this.patch(id, { step: 'Saving the slides' });
+      const saved = await Promise.race([taken.log.deck.saved.catch(() => null), sleep(DECK_WAIT_MS).then(() => undefined)]);
+      // Still on its way: the take names the deck all the same, and the Studio uses it if it is there by then.
+      if (saved === null) return { note: DECK_NOT_SAVED };
+      pages = saved ?? undefined;
+    }
+    return { slides: taken.log.onClock(taken.zero, durationSeconds * 1000, pages) };
   }
 
   // ---- the recorder ----------------------------------------------------------------------------------------------
@@ -375,9 +397,10 @@ export class RecordingController {
     this.set({ takeLive: null });
     let finished: FinishedTake;
     try { finished = await rec.stop(); }
-    catch (cause) { this.takeSlides(0); this.patch(id, { status: 'failed', step: undefined, error: message(cause) }); return; }
-    const slides = this.takeSlides(finished.durationSeconds);
+    catch (cause) { this.dropSlides(); this.patch(id, { status: 'failed', step: undefined, error: message(cause) }); return; }
+    const { slides, note } = await this.takeSlides(id, finished.durationSeconds);
     if (slides) finished = { ...finished, slides };
+    if (note) finished = { ...finished, note: [finished.note, note].filter(Boolean).join(' ') };
     await this.finish(id, finished, placement, title);
   };
 
@@ -392,9 +415,9 @@ export class RecordingController {
     pinWorkspace();
     this.current = id; this.marks = []; this.screenStart = null; this.zero = null;
     // The deck opens on its first page; presses during the countdown count from the take's first frame.
-    const deck = options.slides && options.slides.pages.length ? options.slides : null;
+    const deck = options.slides && options.slides.pictures.length ? options.slides : null;
     this.slideLog = deck ? new SlideLog(deck) : null;
-    this.set(s => ({ sessions: [session, ...s.sessions].slice(0, 20), selectedId: id, liveTracks: [], presenting: deck ? { name: deck.name, pages: deck.pages.map(page => assetHref(page.file)), page: 0 } : null }));
+    this.set(s => ({ sessions: [session, ...s.sessions].slice(0, 20), selectedId: id, liveTracks: [], presenting: deck ? { name: deck.name, pages: deck.pictures, page: 0 } : null }));
     try {
       await rec.prepare({ screen: options.screen, camera: options.cameraId === false ? null : { deviceId: options.cameraId }, microphone: options.microphoneId === false ? null : { deviceId: options.microphoneId }, systemAudio: options.systemAudio, hideCursor: true });
       this.set({ working: false });
@@ -402,12 +425,12 @@ export class RecordingController {
       let cancelled = false; this.countdownCancel = () => { cancelled = true; };
       for (let left = Math.max(0, Math.min(10, options.countdownSeconds ?? 3)); left > 0 && !cancelled; left--) { this.patch(id, { status: 'countdown', countdownRemaining: left }); await sleep(1000); }
       this.countdownCancel = null;
-      if (cancelled || this.current !== id) { await rec.cancel().catch(() => {}); this.takeSlides(0); this.patch(id, { status: 'cancelled' }); this.current = null; return null; }
+      if (cancelled || this.current !== id) { await rec.cancel().catch(() => {}); this.dropSlides(); this.patch(id, { status: 'cancelled' }); this.current = null; return null; }
       // Named in the person's own time zone (the server only knows UTC).
       this.take = { placement: options.placement, title: options.title ?? `Recording · ${new Date().toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' })}` };
       this.ended = reason => {
         if (this.current !== id) return;
-        if (reason.kind === 'cancelled') { this.current = null; void rec.cancel().catch(() => {}); this.takeSlides(0); this.patch(id, { status: 'cancelled', level: null }); this.endHandoff(); this.set({ takeLive: null }); this.claimed.add(id); this.notify('Recording cancelled.'); return; }
+        if (reason.kind === 'cancelled') { this.current = null; void rec.cancel().catch(() => {}); this.dropSlides(); this.patch(id, { status: 'cancelled', level: null }); this.endHandoff(); this.set({ takeLive: null }); this.claimed.add(id); this.notify('Recording cancelled.'); return; }
         if (reason.kind !== 'error') this.notify(reason.kind === 'share-ended' ? 'Sharing ended, so the recording stopped.' : 'Recording stopped.');
         void this.stopTake(id, reason);
       };
@@ -425,7 +448,7 @@ export class RecordingController {
     } catch (cause) {
       this.countdownCancel = null;
       if (this.current === id) this.current = null;
-      this.takeSlides(0);
+      this.dropSlides();
       await rec.cancel().catch(() => {});
       this.set(s => ({ error: message(cause), sessions: s.sessions.filter(item => item.id !== id) }));
       return null;
@@ -450,7 +473,7 @@ export class RecordingController {
     this.current = null;
     try { await rec?.cancel(); } catch { /* already stopped */ }
     this.claimed.add(id);
-    this.takeSlides(0);
+    this.dropSlides();
     this.patch(id, { status: 'cancelled', level: null });
     this.endHandoff();
     this.set({ takeLive: null });
