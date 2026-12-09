@@ -4,7 +4,7 @@
 // and put the slides on screen in the take's edit; a press on the slide puts them back on screen without changing
 // page (after showing the app). The edit cuts to the app again when the person clicks or types in it (the Mac) or
 // leaves this page (a browser take): record/controller.ts keeps the presses, engine/take-project.ts makes the cut.
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
 import { cn } from '@/lib/utils'
 
 type Props = {
@@ -16,6 +16,10 @@ type Props = {
   show: () => void
   /** The floating control: tighter, and the keys work anywhere in its window. */
   variant?: 'hud' | 'page'
+  /** Folded: no pictures, only the slide count and Back / Next (the keys still work). */
+  compact?: boolean
+  /** At the end of the header row (the floating control's Hide / Show). */
+  aside?: ReactNode
   className?: string
 }
 
@@ -26,7 +30,7 @@ export function slideKey(key: string): 1 | -1 | 0 {
   return 0
 }
 
-export function SlidesPresenter({ name, pages, page, go, show, variant = 'page', className }: Props) {
+export function SlidesPresenter({ name, pages, page, go, show, variant = 'page', compact = false, aside, className }: Props) {
   const hud = variant === 'hud'
   const last = pages.length - 1
   const current = Math.max(0, Math.min(last, page))
@@ -70,8 +74,9 @@ export function SlidesPresenter({ name, pages, page, go, show, variant = 'page',
       <span className="uppercase tracking-wide">Slides</span>
       <span className="min-w-0 flex-1 truncate" title={name}>{name}</span>
       <span role="status" aria-live="polite">Slide {current + 1} of {pages.length}</span>
+      {aside}
     </div>
-    <button
+    {compact ? null : <button
       type="button"
       onClick={show}
       className={cn('relative flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded-lg bg-black/[0.04] ring-1 ring-black/10 hover:ring-2 hover:ring-emerald-500/60 dark:bg-white/[0.05] dark:ring-white/10', !hud && 'aspect-video max-h-72')}
@@ -80,7 +85,7 @@ export function SlidesPresenter({ name, pages, page, go, show, variant = 'page',
     >
       {/* Sized inline: the Studio's stylesheet reverts image sizes, which a utility class would lose to. */}
       <img src={pages[current]} alt={`Slide ${current + 1}`} style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }} draggable={false} />
-    </button>
+    </button>}
     <div className="flex items-center gap-2">
       <button
         type="button"
@@ -93,7 +98,7 @@ export function SlidesPresenter({ name, pages, page, go, show, variant = 'page',
       </button>
       <span className="flex-1" />
       {/* The next page, small, beside the one Next button (no word of its own: two "Next"s read as two buttons). */}
-      {pages[current + 1]
+      {compact ? null : pages[current + 1]
         ? <img src={pages[current + 1]} alt="" title="The next slide" className="rounded-sm opacity-80 ring-1 ring-black/10 dark:ring-white/10" style={{ height: 32, width: 'auto', objectFit: 'contain' }} draggable={false} />
         : <span className="text-[11px] text-neutral-500 dark:text-neutral-400">Last slide</span>}
       <button

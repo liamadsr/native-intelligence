@@ -41,7 +41,7 @@ export function PrompterSetup({ store, scripts, beatLines, disabled }: Props) {
       : <>
         <label className="sr-only" htmlFor="rd-prompter-script">Script</label>
         <textarea id="rd-prompter-script" className="rd-prompter-text w-full resize-y rounded-md border px-2.5 py-2 text-sm" rows={4} maxLength={MAX_SCRIPT_CHARS} disabled={disabled}
-          placeholder="Paste or type what you’ll say. One line per thought. You don’t have to read it word for word."
+          placeholder="Paste or type what you’ll say, one line per thought. Markdown shows formatted while you record. You don’t have to read it word for word."
           value={content.script} onChange={(e) => set({ script: e.target.value })} />
         {scripts.length ? <StudioSelect size="normal" aria-label="Use a script" value="" disabled={disabled} onChange={useScript}>
           <option value="">Use a script…</option>

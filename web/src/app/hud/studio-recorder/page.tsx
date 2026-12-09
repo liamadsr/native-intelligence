@@ -9,9 +9,10 @@
  * it deletes the take). Drag it anywhere by its body.
  *
  * With a script, a checklist or a slide deck for the take, and a desktop build that can grow the control
- * (studio_recorder_control_size), the pill opens into a panel under it: the script, following the speaker from
- * the words heard live (`studio-recorder://live-words`), the checklist, and the deck to present (Back, Next, a
- * press on the slide: components/studio/prompter). The panel is the same content-protected window, so it is never
+ * (studio_recorder_control_size), the pill opens into panels under it: the script (pasted markdown drawn as such),
+ * following the speaker from the words heard live (`studio-recorder://live-words`), and the checklist, in one; the deck
+ * to present (Back, Next, a press on the slide: components/studio/prompter) in another, so both show at once, each
+ * folding on its own. The panels are the same content-protected window, so they are never
  * in the recording either: the take's edit shows the deck's own pages where it was presented. Each press here goes
  * to the Studio page, timed (`studio-prompter://slide`). Resize it from its corner; the button beside Cancel folds
  * it back to the pill. The content comes from the Studio page (lib/studio/prompter/channel.ts).
@@ -50,19 +51,32 @@ nextjs-portal { display: none !important; }
 @keyframes studio-rec-pulse { 0%, 100% { opacity: 1 } 50% { opacity: .35 } }
 `
 
-/** The pill's size, and the panel's first size (then the person's, remembered on this computer). */
+/** The pill's size, and the panel's first size (then the person's, remembered on this computer): taller with both
+ *  the slides and the script, each in its own panel. */
 const PILL = { width: 300, height: 56 }
 const PANEL_DEFAULT = { width: 420, height: 480 }
+const PANEL_BOTH = { width: 440, height: 820 }
 const PANEL_KEY = 'ni:studio:prompter-panel-size'
+const panelKey = (both: boolean) => (both ? `${PANEL_KEY}-both` : PANEL_KEY)
+/** Which of the two panels the person folded (remembered on this computer). */
+const FOLDED_KEY = 'ni:studio:prompter-folded'
+type Folded = { slides: boolean; script: boolean }
 /** How often an open panel is fitted to its display again (one unplugged or rearranged). */
 const REFIT_MS = 5000
 
-function readPanelSize(): { width: number; height: number } {
+function readPanelSize(both: boolean): { width: number; height: number } {
   try {
-    const v = JSON.parse(localStorage.getItem(PANEL_KEY) ?? 'null') as { width?: unknown; height?: unknown } | null
+    const v = JSON.parse(localStorage.getItem(panelKey(both)) ?? 'null') as { width?: unknown; height?: unknown } | null
     if (v && typeof v.width === 'number' && typeof v.height === 'number') return { width: v.width, height: v.height }
   } catch { /* a preference only */ }
-  return PANEL_DEFAULT
+  return both ? PANEL_BOTH : PANEL_DEFAULT
+}
+
+function readFolded(): Folded {
+  try {
+    const v = JSON.parse(localStorage.getItem(FOLDED_KEY) ?? 'null') as Partial<Folded> | null
+    return { slides: v?.slides === true, script: v?.script === true }
+  } catch { return { slides: false, script: false } }
 }
 
 export default function StudioRecorderControlPage() {
@@ -79,9 +93,15 @@ export default function StudioRecorderControlPage() {
   const [heard, setHeard] = useState<Heard>(NOTHING_HEARD)
   const [panel, setPanel] = useState<'closed' | 'open' | 'unavailable'>('closed')
   const size = useRef(PANEL_DEFAULT)
-  // The deck: the page up here (this window presents it), and which part the panel shows when there is also a script.
+  // The deck: the page up here (this window presents it). With a script too, each has its own panel, either folded.
   const [slidePage, setSlidePage] = useState<number | null>(null)
-  const [view, setView] = useState<'slides' | 'script'>('slides')
+  const [folded, setFolded] = useState<Folded>({ slides: false, script: false })
+  useEffect(() => { setFolded(readFolded()) }, [])
+  const fold = useCallback((which: keyof Folded) => setFolded((f) => {
+    const next = { ...f, [which]: !f[which] }
+    try { localStorage.setItem(FOLDED_KEY, JSON.stringify(next)) } catch { /* a preference only */ }
+    return next
+  }), [])
 
   useEffect(() => {
     document.title = 'Recording'
@@ -93,6 +113,7 @@ export default function StudioRecorderControlPage() {
   const slides = content?.slides ?? null
   const hasScript = !!content && (content.lines.length > 0 || content.items.length > 0)
   const hasContent = hasScript || !!slides
+  const both = !!slides && hasScript
   // The page the deck opens on is the Studio page's (a reload of this window carries on); then this window's own.
   useEffect(() => { if (slides && slidePage === null) setSlidePage(slides.page) }, [slides, slidePage])
   const page = slidePage ?? slides?.page ?? 0
@@ -112,13 +133,21 @@ export default function StudioRecorderControlPage() {
   const openPanel = useCallback(async (open: boolean) => {
     if (simulate) { setPanel(open ? 'open' : 'closed'); return }
     try {
-      if (open) size.current = readPanelSize()
+      if (open) size.current = readPanelSize(both)
       await studioRecorder.controlSize(open ? size.current.width : PILL.width, open ? size.current.height : PILL.height)
       setPanel(open ? 'open' : 'closed')
     } catch {
       setPanel(open ? 'unavailable' : 'closed')
     }
-  }, [simulate])
+  }, [simulate, both])
+
+  // The script or the deck arrived after the panel opened with the other: the size for both.
+  const sizedFor = useRef(both)
+  useEffect(() => {
+    if (sizedFor.current === both) return
+    sizedFor.current = both
+    if (panel === 'open') void openPanel(true)
+  }, [both, panel, openPanel])
 
   // The content: the copy the Studio page left for this take, then the page's own answer (and any later change).
   useEffect(() => {
@@ -253,7 +282,7 @@ export default function StudioRecorderControlPage() {
   }
   const onResizeUp = () => {
     resize.current = null
-    try { localStorage.setItem(PANEL_KEY, JSON.stringify(size.current)) } catch { /* a preference only */ }
+    try { localStorage.setItem(panelKey(both), JSON.stringify(size.current)) } catch { /* a preference only */ }
   }
 
   const finishing = phase === 'finishing'
@@ -301,10 +330,10 @@ export default function StudioRecorderControlPage() {
           type="button"
           onClick={() => void openPanel(!open)}
           className="h-8 shrink-0 rounded-full px-2 text-xs font-medium text-neutral-600 hover:bg-black/5 dark:text-neutral-300 dark:hover:bg-white/10"
-          aria-label={open ? (slides ? 'Hide the slides' : 'Hide the script and checklist') : (slides ? 'Show the slides' : 'Show the script and checklist')}
+          aria-label={`${open ? 'Hide' : 'Show'} the ${both ? 'slides and script' : slides ? 'slides' : 'script and checklist'}`}
           aria-expanded={open}
         >
-          {open ? 'Hide' : slides ? 'Slides' : content?.lines.length ? 'Script' : 'List'}
+          {open ? 'Hide' : both ? 'Show' : slides ? 'Slides' : content?.lines.length ? 'Script' : 'List'}
         </button>
       ) : null}
       <button
@@ -329,7 +358,19 @@ export default function StudioRecorderControlPage() {
     </div>
   )
 
-  const showing = slides && (!hasScript || view === 'slides') ? 'slides' : 'script'
+  // Each panel's own card. With both, each folds on its own (the open one takes the room); alone, the pill hides it.
+  const card = 'flex min-h-0 flex-col rounded-2xl border border-black/10 bg-white/95 p-3 shadow-lg backdrop-blur-xl dark:border-white/10 dark:bg-neutral-900/95'
+  const scriptName = content?.lines.length ? 'script' : 'checklist'
+  const foldButton = (which: keyof Folded, label: string) => (
+    <button type="button" onClick={() => fold(which)} aria-expanded={!folded[which]}
+      aria-label={`${folded[which] ? 'Show' : 'Hide'} the ${label}`}
+      className="-my-1 h-6 shrink-0 rounded px-1.5 text-[11px] font-medium text-neutral-500 hover:bg-black/5 dark:text-neutral-400 dark:hover:bg-white/10">
+      {folded[which] ? 'Show' : 'Hide'}
+    </button>
+  )
+  const slidesFolded = both && folded.slides, scriptFolded = both && folded.script
+  const slidesSize = !both ? 'flex-1' : slidesFolded ? 'shrink-0' : scriptFolded ? 'flex-1' : 'shrink-0 basis-[44%]'
+  const scriptSize = scriptFolded ? 'shrink-0' : 'flex-1'
 
   return (
     <div className="contents" onPointerDownCapture={pressed}>
@@ -337,21 +378,26 @@ export default function StudioRecorderControlPage() {
       {open && content ? (
         <div className="flex h-screen w-screen flex-col gap-1.5 p-1">
           <div className="h-12 shrink-0">{pill}</div>
-          <div className="relative flex min-h-0 flex-1 flex-col gap-2 rounded-2xl border border-black/10 bg-white/95 p-3 shadow-lg backdrop-blur-xl dark:border-white/10 dark:bg-neutral-900/95"
-            style={{ userSelect: 'text', WebkitUserSelect: 'text' }}>
-            {slides && hasScript ? (
-              <div role="tablist" aria-label="What the panel shows" className="flex shrink-0 gap-1 self-start rounded-full bg-black/5 p-0.5 text-xs font-medium dark:bg-white/10">
-                {(['slides', 'script'] as const).map((v) => (
-                  <button key={v} type="button" role="tab" aria-selected={showing === v} onClick={() => setView(v)}
-                    className={`h-6 rounded-full px-2.5 ${showing === v ? 'bg-white shadow-sm dark:bg-neutral-800' : 'text-neutral-600 dark:text-neutral-300'}`}>
-                    {v === 'slides' ? 'Slides' : content.lines.length ? 'Script' : 'List'}
-                  </button>
-                ))}
-              </div>
+          <div className="relative flex min-h-0 flex-1 flex-col gap-1.5" style={{ userSelect: 'text', WebkitUserSelect: 'text' }}>
+            {slides ? (
+              <section aria-label="Slides panel" className={`${card} ${slidesSize}`}>
+                <SlidesPresenter name={slides.name} pages={slides.pages} page={page} go={goSlide} show={showSlides} variant="hud"
+                  compact={slidesFolded} aside={both ? foldButton('slides', 'slides') : null} className="min-h-0 flex-1" />
+              </section>
             ) : null}
-            {showing === 'slides' && slides
-              ? <SlidesPresenter name={slides.name} pages={slides.pages} page={page} go={goSlide} show={showSlides} variant="hud" className="min-h-0 flex-1" />
-              : <PrompterPanel lines={content.lines} items={content.items} heard={heard} following={content.following} variant="hud" className="min-h-0 flex-1" />}
+            {hasScript ? (
+              <section aria-label={scriptName === 'script' ? 'Script panel' : 'Checklist panel'} className={`${card} ${scriptSize}`}>
+                {scriptFolded ? (
+                  <div className="flex items-center gap-1.5 text-[11px] font-medium text-neutral-500 dark:text-neutral-400">
+                    <span className="flex-1 uppercase tracking-wide">{scriptName === 'script' ? 'Script' : 'Checklist'}</span>
+                    {foldButton('script', scriptName)}
+                  </div>
+                ) : null}
+                {/* Folded, it stays mounted (hidden): following and the checks carry on. */}
+                <PrompterPanel lines={content.lines} items={content.items} heard={heard} following={content.following} variant="hud"
+                  aside={both ? foldButton('script', scriptName) : null} className={scriptFolded ? 'hidden' : 'min-h-0 flex-1'} />
+              </section>
+            ) : null}
             <span
               role="separator"
               aria-label="Resize"

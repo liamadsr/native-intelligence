@@ -5,21 +5,27 @@
 // `process.env.NODE_ENV !== 'production'` branch, which the production build removes with the file (pinned in
 // __tests__/dev-harness.test.ts), and it refuses to run in production besides.
 import type { PrompterHandoff } from '@/lib/studio/prompter/channel'
+import { linesOf } from '@/lib/studio/prompter/follow'
 import type { LiveWordsEvent } from '@/lib/studio/prompter/live-words'
 
 export const DEMO: PrompterHandoff = {
   sessionId: 'dev',
   following: 'on',
-  lines: [
-    'Hi, I’m Sam, and today I’ll show you how the new pipeline view works.',
-    'First, open the deals board from the sidebar.',
-    'Every column is a stage, and you can drag a deal between stages.',
-    'When you drop a deal into Won, the forecast updates on its own.',
+  // Pasted as markdown, as a script often is: headings, lists, bold, a quote (each still one line to follow).
+  lines: linesOf([
+    '## Opening',
+    'Hi, I’m Sam, and today I’ll show you how the **new pipeline view** works.',
+    '## The board',
+    '- First, open the deals board from the sidebar.',
+    '- Every column is a stage, and you can *drag a deal* between stages.',
+    '- When you drop a deal into **Won**, the forecast updates on its own.',
+    '## Filters',
     'Next, let’s look at the filters at the top of the board.',
-    'You can filter by owner, by stage, or by close date.',
-    'Save a filter and it shows up in the sidebar for everyone on your team.',
-    'That’s the new pipeline view. Thanks for watching.',
-  ].map((text) => ({ text })),
+    '1. You can filter by owner, by stage, or by close date.',
+    '2. Save a filter and it shows up in the sidebar for everyone on your team.',
+    '---',
+    '> That’s the new pipeline view. Thanks for watching.',
+  ].join('\n')),
   items: [
     { id: 'd1', text: 'Open the deals board' },
     { id: 'd2', text: 'Drag a deal between stages' },
