@@ -55,7 +55,7 @@ describe('buildJobPlaces', () => {
     expect(local.claudeCode).toEqual({
       state: 'unavailable',
       reason:
-        'Birch Mac’s own agent is set to a local model, and coding agents stay off there while it is. To use Claude Code, pick Native Intelligence in the menu bar’s Local Agents → Model on Birch Mac. Jobs here can still use its local models.',
+        'Birch Mac’s own agent is set to a local model, and older versions of the app keep coding agents off while it is. Update the Native Intelligence app on Birch Mac, then allow Claude Code from its menu bar icon (Local Agents → Coding Agents).',
     })
     // On Native Intelligence's models and still not offered: not installed, or not allowed there.
     const relay = places(device({ offers: [], localModels: { ...MODELS, chosen: { server: null, model: null } } })).computers[0]
