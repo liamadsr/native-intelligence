@@ -4,6 +4,7 @@
 // (what can be picked as the screen, which permissions there are).
 //
 // No UI here.
+import type { TakeSlides } from '@/lib/studio/engine/take-project'
 
 /** Which recorder makes the take. */
 export type RecorderKind = 'desktop' | 'browser'
@@ -181,6 +182,8 @@ export type FinishedTake = {
   wordsPending?: boolean
   /** Mac: what moves the recorder's words (ms after its start) onto the screen file's clock. */
   wordsShiftMs?: number
+  /** The slide deck presented while it recorded, and what was done with it on the screen file's clock. */
+  slides?: TakeSlides
 }
 
 /** A part of an upload, as POST /uploads hands them out. */

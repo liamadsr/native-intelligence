@@ -1,7 +1,7 @@
 // A finished take as an edit, and a take placed into another video: pure, shared by the Studio's server (which builds
 // the edit it files, server/recordings.ts) and the Mac app's page (which opens the same edit at Stop from the files on
 // the computer, before the Studio has filed them: components/studio/record/provisional.ts).
-import { EditorProjectSchema, defaultCaptions, defaultPresentation, neutralMotion, type EditorAsset, type EditorAudioTrack, type EditorClip, type EditorProject, type EditorTranscript, type PresenterTrack } from './contracts'
+import { EditorProjectSchema, defaultCaptions, defaultPresentation, neutralMotion, type EditorAsset, type EditorAudioTrack, type EditorClip, type EditorProject, type EditorTranscript, type PresenterTrack, type SlideDeck } from './contracts'
 import { neutralMotionVisual } from './motion-contracts'
 import { punchIn } from './punch'
 import { recordIntoBeats, useTakeForBeat as takeForBeat, type PrompterMark } from './record-take'
@@ -44,21 +44,103 @@ export function traceFocus(trace: EditorAsset['trace']): { ms: number; slides: b
   return out.sort((a, b) => a.ms - b.ms)
 }
 
+/** What the person did with a slide deck while recording, on the screen take's clock (ms since its first frame). */
+export type SlideEvents = {
+  /** The page on screen from each time on; the first is the page the take opened on (at 0). */
+  changes: { ms: number; page: number }[]
+  /** A press on the slide itself: the slides back on screen without a page change. */
+  shows: number[]
+  /** The person went back to their app without touching it (they left the Studio's page while presenting there). */
+  hides: number[]
+  /** Other presses on the floating control (its script, its buttons): a whole-display take sees them as clicks. */
+  presses: number[]
+  /**
+   * What was on screen at the first frame, from the order of what was done before it (the countdown): the slides,
+   * unless the person left for their app after their last press on the deck. Every event before the first frame is at
+   * 0, so their order is lost there: this keeps it.
+   */
+  opensOn?: 'slides' | 'screen'
+}
+
+/** A deck presented in a take: the deck, its pages in order (images in the library), and what was done with it. */
+export type TakeSlides = SlideEvents & { deckId: string; name: string; pages: EditorAsset[] }
+
+/** How far around a press on the control a click is the control's, not the app's (the two clocks are measured apart). */
+const PRESS_BEFORE_MS = 500
+const PRESS_AFTER_MS = 1000
+
+/** The times the person switched apps during the take (the trace's focus rows whose app changed), on the screen clock. */
+function appSwitches(trace: EditorAsset['trace']): number[] {
+  const raw = trace ? (trace as Record<string, unknown>).focus : null
+  if (!Array.isArray(raw)) return []
+  const out: number[] = []
+  let last: unknown
+  raw.forEach((entry, index) => {
+    if (!entry || typeof entry !== 'object') return
+    const e = entry as Record<string, unknown>
+    const ms = typeof e.t === 'number' ? e.t : typeof e.ms === 'number' ? e.ms : NaN
+    const app = e.pid ?? e.bundleId ?? e.app
+    if (index > 0 && app !== last && Number.isFinite(ms) && ms > 0) out.push(ms)
+    last = app
+  })
+  return out
+}
+
 /**
- * The first cut by what was shown: the whole take as one clip, split where the trace says the focus moved to a
- * source the edit can show. Today that source is the slides window (`slides`); with no deck in the take, every shot
- * is the screen and the take stays one clip, its webcam bubble on when there is a camera.
+ * The first cut by what was shown: the whole take as one clip, split where it moved between the slides and the app.
+ * With slide events (a deck presented from the Record dialog or the floating control): a page change or a press on
+ * the slide shows the slides; a click or typing in the app, switching apps or leaving the Studio's page shows the app.
+ * Without them, the trace's focus rows marked `slides` (takes made before). With no deck every shot is the screen and
+ * the take stays one clip, its webcam bubble on when there is a camera.
  */
-export function firstCut(clip: EditorClip, screen: EditorAsset, options: { camera: boolean; slides: boolean }): EditorClip[] {
+export function firstCut(clip: EditorClip, screen: EditorAsset, options: { camera: boolean; slides: boolean; events?: SlideEvents | null }): EditorClip[] {
   const fps = screen.sourceFps!
   const durationMs = (screen.sourceFrames! / fps) * 1000
-  const focus = traceFocus(screen.trace)
-  if (options.slides && focus.length) {
-    const appInput = (screen.trace?.actions ?? []).filter((a) => a.kind === 'click').map((a) => a.t)
-    const shots = recordedShotTimeline({ focus, slideChanges: [], appInput, durationMs })
-    if (shots.length > 1) return clipsFromShots(clip, fps, shots, options.camera)
+  const whole = [{ ...clip, view: { main: 'screen' as const, bubble: options.camera } }]
+  if (!options.slides) return whole
+  const actions = screen.trace?.actions ?? []
+  const events = options.events
+  if (!events) {
+    const focus = traceFocus(screen.trace)
+    if (!focus.length) return whole
+    const shots = recordedShotTimeline({ focus, slideChanges: [], appInput: actions.filter((a) => a.kind === 'click').map((a) => a.t), durationMs })
+    return shots.length > 1 ? clipsFromShots(clip, fps, shots, options.camera) : whole
   }
-  return [{ ...clip, view: { main: 'screen', bubble: options.camera } }]
+  const pressed = [...events.changes.map((c) => c.ms), ...events.shows, ...events.presses]
+  const appInput = actions
+    .filter((a) => a.kind === 'click' || a.kind === 'type')
+    .map((a) => a.t)
+    .filter((t) => !pressed.some((p) => t >= p - PRESS_BEFORE_MS && t <= p + PRESS_AFTER_MS))
+  // What opens the take is said once, at 0; everything else counts from after the first frame.
+  const after = (ms: number) => ms > 0
+  const focus = [
+    { ms: 0, slides: events.opensOn !== 'screen' },
+    ...appSwitches(screen.trace).map((ms) => ({ ms, slides: false })),
+    ...events.shows.filter(after).map((ms) => ({ ms, slides: true })),
+    ...events.hides.filter(after).map((ms) => ({ ms, slides: false })),
+  ]
+  const shots = recordedShotTimeline({ focus, slideChanges: events.changes.map((c) => c.ms).filter(after), appInput: appInput.filter(after), durationMs })
+  return shots.length > 1 || shots[0]?.main === 'slides' ? clipsFromShots(clip, fps, shots, options.camera) : whole
+}
+
+/**
+ * A take's deck as the edit keeps it, with its events cleaned: inside the take, in order, on pages the deck has, the
+ * opening page at 0. Null when the deck has no page the take can show.
+ */
+export function takeDeck(slides: TakeSlides, screen: EditorAsset, durationMs: number): { deck: SlideDeck; pages: EditorAsset[]; events: SlideEvents } | null {
+  const pages = slides.pages.filter((page) => page.kind === 'image').slice(0, 500)
+  if (!pages.length || pages.length !== slides.pages.length || !/^[a-f0-9]{64}$/.test(slides.deckId)) return null
+  const at = (ms: number) => Math.max(0, Math.min(durationMs, Math.round(ms)))
+  const times = (list: number[]) => list.filter(Number.isFinite).map(at).sort((a, b) => a - b).slice(0, 20_000)
+  const changes = slides.changes
+    .filter((c) => Number.isFinite(c.ms) && Number.isInteger(c.page) && c.page >= 0 && c.page < pages.length)
+    .map((c) => ({ ms: at(c.ms), page: c.page }))
+    .sort((a, b) => a.ms - b.ms)
+    .slice(0, 19_999)
+  if (!changes.length || changes[0]!.ms > 0) changes.unshift({ ms: 0, page: 0 })
+  const events: SlideEvents = { changes, shows: times(slides.shows), hides: times(slides.hides), presses: times(slides.presses), ...(slides.opensOn === 'screen' ? { opensOn: 'screen' as const } : {}) }
+  const deck: SlideDeck = { id: slides.deckId, name: (slides.name || 'Slides').slice(0, 250), pageAssetIds: pages.map((p) => p.id), screenAssetId: screen.id, changes }
+  return { deck, pages, events }
 }
 
 /** The camera as the presenter bubble (bottom right), synced to the screen take's clock. */
@@ -181,8 +263,8 @@ export function wordsOnVoiceClock(words: { text: string; startMs: number; endMs:
   })
 }
 
-/** The edit a finished take opens as (or the take that is placed into another video). */
-export function buildTakeProject(input: { id: string; title: string; media: TakeMedia; transcript?: EditorTranscript | null }): EditorProject {
+/** The edit a finished take opens as (or the take that is placed into another video), with the deck it presented. */
+export function buildTakeProject(input: { id: string; title: string; media: TakeMedia; transcript?: EditorTranscript | null; slides?: TakeSlides | null }): EditorProject {
   const { screen, camera, microphone, systemAudio } = input.media
   if (screen.kind !== 'video' || !screen.sourceFps || !screen.sourceFrames || !screen.width || !screen.height) throw new Error('The screen recording could not be read as a video.')
   const fps = Math.max(1, Math.min(60, Math.round(screen.sourceFps)))
@@ -217,7 +299,13 @@ export function buildTakeProject(input: { id: string; title: string; media: Take
   }
   const presenter = camera ? syncedPresenter(project, screen, camera) : null
   if (presenter && camera) project = { ...project, assets: [...project.assets, camera.asset], presenterTrack: presenter }
-  project = { ...project, clips: firstCut(whole, screen, { camera: !!presenter, slides: !!project.slideDeck }) }
+  const presented = input.slides ? takeDeck(input.slides, screen, (screen.sourceFrames / screen.sourceFps) * 1000) : null
+  // A page is named by its picture's bytes, so two pages that look the same (two blank slides) are one asset, listed once.
+  if (presented) {
+    const known = new Set(project.assets.map((a) => a.id))
+    project = { ...project, assets: [...project.assets, ...presented.pages.filter((p) => !known.has(p.id) && !!known.add(p.id))], slideDeck: presented.deck }
+  }
+  project = { ...project, clips: firstCut(whole, screen, { camera: !!presenter, slides: !!project.slideDeck, events: presented?.events }) }
   for (const [name, audio] of [['Microphone', microphone], ['Screen sound', systemAudio]] as const) {
     if (!audio) continue
     const track = syncedTrack(project, name, screen, audio)

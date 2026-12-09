@@ -81,6 +81,8 @@ export function recordingRequest(take: FinishedTake, keys: Partial<Record<TakeRo
     sourceCursorHidden: take.sourceCursorHidden,
     ...(take.transcript?.words.length ? { transcript: { words: take.transcript.words.slice(0, 40_000) } } : {}),
     durationSeconds: Math.max(0, take.durationSeconds),
+    // The deck by its id (the Studio reads its pages from the library), and what was done with it.
+    ...(take.slides ? { slides: { deckId: take.slides.deckId, changes: take.slides.changes, shows: take.slides.shows, hides: take.slides.hides, presses: take.slides.presses, ...(take.slides.opensOn ? { opensOn: take.slides.opensOn } : {}) } } : {}),
     ...(placement.kind === 'punch' ? { punch: { projectId: placement.projectId, fromFrame: placement.fromFrame, toFrame: placement.toFrame } } : {}),
     ...(placement.kind === 'beats'
       ? { beats: { projectId: placement.projectId, beatIds: placement.beatIds, marks: placement.marks, ...(placement.extraCameraSlots ? { extraCameraSlots: placement.extraCameraSlots } : {}) } }

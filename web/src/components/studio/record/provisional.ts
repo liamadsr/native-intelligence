@@ -144,9 +144,11 @@ export function provisionalDraft(input: { take: FinishedTake; media: LocalMedia;
       if (parsed.success) transcript = parsed.data
     }
   }
+  // As the Studio does: a deck that can't go into the draft leaves it out rather than losing the draft.
+  const build = (slides: typeof take.slides | null) => buildTakeProject({ id: input.projectId, title: input.title, media: takeMedia, transcript, slides: slides ?? null })
   let project: EditorProject
   try {
-    project = buildTakeProject({ id: input.projectId, title: input.title, media: takeMedia, transcript })
+    try { project = build(take.slides) } catch (error) { if (!take.slides) throw error; project = build(null) }
   } catch {
     return null
   }

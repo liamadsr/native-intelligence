@@ -5,21 +5,27 @@
 // `process.env.NODE_ENV !== 'production'` branch, which the production build removes with the file (pinned in
 // __tests__/dev-harness.test.ts), and it refuses to run in production besides.
 import type { PrompterHandoff } from '@/lib/studio/prompter/channel'
+import { linesOf } from '@/lib/studio/prompter/follow'
 import type { LiveWordsEvent } from '@/lib/studio/prompter/live-words'
 
 export const DEMO: PrompterHandoff = {
   sessionId: 'dev',
   following: 'on',
-  lines: [
-    'Hi, I’m Sam, and today I’ll show you how the new pipeline view works.',
-    'First, open the deals board from the sidebar.',
-    'Every column is a stage, and you can drag a deal between stages.',
-    'When you drop a deal into Won, the forecast updates on its own.',
+  // Pasted as markdown, as a script often is: headings, lists, bold, a quote (each still one line to follow).
+  lines: linesOf([
+    '## Opening',
+    'Hi, I’m Sam, and today I’ll show you how the **new pipeline view** works.',
+    '## The board',
+    '- First, open the deals board from the sidebar.',
+    '- Every column is a stage, and you can *drag a deal* between stages.',
+    '- When you drop a deal into **Won**, the forecast updates on its own.',
+    '## Filters',
     'Next, let’s look at the filters at the top of the board.',
-    'You can filter by owner, by stage, or by close date.',
-    'Save a filter and it shows up in the sidebar for everyone on your team.',
-    'That’s the new pipeline view. Thanks for watching.',
-  ].map((text) => ({ text })),
+    '1. You can filter by owner, by stage, or by close date.',
+    '2. Save a filter and it shows up in the sidebar for everyone on your team.',
+    '---',
+    '> That’s the new pipeline view. Thanks for watching.',
+  ].join('\n')),
   items: [
     { id: 'd1', text: 'Open the deals board' },
     { id: 'd2', text: 'Drag a deal between stages' },
@@ -27,6 +33,24 @@ export const DEMO: PrompterHandoff = {
     { id: 'd4', text: 'Filter by owner and close date' },
     { id: 'd5', text: 'Saved filters for the team' },
   ],
+}
+
+/** A made-up deck for ?slides=1: each page a picture drawn here (the real control shows the Studio's own pages). */
+function page(n: number, title: string, line: string): string {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900"><rect width="1600" height="900" fill="#f6f5f1"/>`
+    + `<rect x="0" y="0" width="1600" height="14" fill="#2f6f5e"/><text x="120" y="380" font-family="Helvetica, Arial" font-size="96" font-weight="700" fill="#1d1d1b">${title}</text>`
+    + `<text x="120" y="480" font-family="Helvetica, Arial" font-size="44" fill="#5b5b56">${line}</text><text x="1480" y="840" text-anchor="end" font-family="Helvetica, Arial" font-size="32" fill="#9a9a93">${n}</text></svg>`
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
+}
+export const DEMO_SLIDES: NonNullable<PrompterHandoff['slides']> = {
+  name: 'Pipeline view launch',
+  pages: [
+    page(1, 'The new pipeline view', 'Deals by stage, at a glance'),
+    page(2, 'Drag between stages', 'The forecast follows on its own'),
+    page(3, 'Filters you can save', 'Owner, stage and close date'),
+    page(4, 'Thanks for watching', 'Try it in your workspace today'),
+  ],
+  page: 0,
 }
 
 /** What the made-up speaker says, a few words per final, as a recognizer sends them. */

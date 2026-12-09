@@ -35,12 +35,19 @@ import type { ImportInput } from './job-contract'
 import { claimLiveTake, isLiveKey, retireLiveTake, stopLiveJobs, loadTake, parseLiveKey, reopenLiveTake, sealLiveTrack, sealStoppedTake, TRACK_MAX_PIECES, unclaimLiveTake, type SealedTrack, type TakeRecord } from './live-takes'
 import { getRecord, putRecord } from './records'
 import { createVideo, getVideoRow, openVideo, saveVideo } from './videos'
-import { attachTakeTrack, buildTakeProject as buildTake, firstCut, parseSyncLabel, placeTake, resyncAudio, syncedAudioSegments, syncedPresenter, syncLabel, takeTitle, traceFocus, voiceAsset, wordsOnVoiceClock, type Placement, type SyncedAsset, type TakeMedia } from '../engine/take-project'
-/** The engine's builder, its refusal (a screen that is not a video) answered as the Studio's own 400, as it was before it moved. */
+import { attachTakeTrack, buildTakeProject as buildTake, firstCut, parseSyncLabel, placeTake, resyncAudio, syncedAudioSegments, syncedPresenter, syncLabel, takeTitle, traceFocus, voiceAsset, wordsOnVoiceClock, type Placement, type SyncedAsset, type TakeMedia, type TakeSlides } from '../engine/take-project'
+/**
+ * The engine's builder, its refusal (a screen that is not a video) answered as the Studio's own 400, as it was before
+ * it moved. A deck the take presented never fails the take: built without it when it can't be built with it.
+ */
 function buildTakeProject(input: Parameters<typeof buildTake>[0]): ReturnType<typeof buildTake> {
   try {
     return buildTake(input)
   } catch (error) {
+    if (input.slides) {
+      console.warn('[studio] take built without its slide deck', { deckId: input.slides.deckId, error: error instanceof Error ? error.message : String(error) })
+      return buildTakeProject({ ...input, slides: null })
+    }
     throw new StudioError(error instanceof Error ? error.message : 'The take could not be built.')
   }
 }
@@ -71,6 +78,21 @@ const MainFileSchema = z.object({ uploadKey, name: fileName, pieces, partial, fr
 const SyncedFileSchema = z.object({ uploadKey, name: fileName, offsetSeconds: offset, pieces, partial, frameRate, sha256: fileSha256 }).strict()
 const WordSchema = z.object({ text: z.string().trim().min(1).max(500), startMs: z.number().finite().nonnegative(), endMs: z.number().finite().nonnegative() }).strict()
 const projectId = z.string().refine(isUuid, 'Not a video id')
+const takeMs = z.number().finite().nonnegative().max(24 * 3600 * 1000)
+/**
+ * A slide deck presented while recording (from the Record dialog, or the Mac's floating control, which no recording
+ * shows), and what was done with it, in ms on the screen file's clock: the page shown from each time on (the first
+ * is the opening page), presses on the slide that brought it back, the times the person left the Studio's page for
+ * their app, and other presses on the control (a whole-display take sees those as clicks that are not the app's).
+ */
+const SlidesSchema = z.object({
+  deckId: z.string().regex(/^[a-f0-9]{64}$/, 'Not a slide deck'),
+  changes: z.array(z.object({ ms: takeMs, page: z.number().int().min(0).max(499) }).strict()).max(20_000),
+  shows: z.array(takeMs).max(20_000).default([]),
+  hides: z.array(takeMs).max(20_000).default([]),
+  presses: z.array(takeMs).max(20_000).default([]),
+  opensOn: z.enum(['slides', 'screen']).optional(),
+}).strict()
 
 export const RecordingInputSchema = z.object({
   title: z.string().trim().min(1).max(200).optional(),
@@ -84,6 +106,7 @@ export const RecordingInputSchema = z.object({
   /** Words heard in the take, in ms on the screen file's clock. */
   transcript: z.object({ words: z.array(WordSchema).min(1).max(40_000) }).strict().optional(),
   durationSeconds: z.number().finite().nonnegative().max(24 * 3600).optional(),
+  slides: SlidesSchema.optional(),
   /**
    * A new video's id, chosen by the recorder: the Mac app opens the take in the editor at Stop, under this id, before
    * the Studio has filed it (web/src/components/studio/record/provisional.ts). Only for a new video, never one that
@@ -662,10 +685,31 @@ async function registerHeard(ctx: StudioContext, input: RecordingInput, media: T
   }
 }
 
+/**
+ * The deck a take presented, from the library, with what was done with it; null when it presented none, or when the
+ * deck or one of its pages has left the library since (the take is made all the same, without its slides).
+ */
+async function presentedSlides(ctx: StudioContext, input: RecordingInput): Promise<TakeSlides | null> {
+  if (!input.slides) return null
+  try {
+    const { slideDeckPages } = await import('./media')
+    const found = await slideDeckPages(ctx, input.slides.deckId)
+    if (!found) {
+      console.error('[studio] a take presented a slide deck that is no longer in the library; it is made without its slides')
+      return null
+    }
+    return { ...input.slides, deckId: found.deck.id, name: found.deck.name, pages: found.pages }
+  } catch (error) {
+    console.error('[studio] reading a take’s slide deck failed; it is made without its slides:', error instanceof Error ? error.message : error)
+    return null
+  }
+}
+
 /** Build the take and save it as a new video, or place it into the video it was recorded for. */
 async function buildRecording(ctx: StudioContext, record: RecordingRecord, media: TakeMedia): Promise<Pick<RecordingRecord, 'projectId' | 'placed' | 'media' | 'voiceAssetId' | 'note'>> {
   const input = record.input
   const transcript = await registerHeard(ctx, input, media)
+  const slides = await presentedSlides(ctx, input)
   const at = new Date(record.createdAt)
   const stored = {
     screenAssetId: media.screen.id,
@@ -678,7 +722,7 @@ async function buildRecording(ctx: StudioContext, record: RecordingRecord, media
   const target = input.punch ?? input.beats
   if (target) {
     try {
-      const take = buildTakeProject({ id: record.id, title: input.title ?? takeTitle(at), media, transcript })
+      const take = buildTakeProject({ id: record.id, title: input.title ?? takeTitle(at), media, transcript, slides })
       const placement: Placement = input.punch
         ? { kind: 'punch', fromFrame: input.punch.fromFrame, toFrame: input.punch.toFrame }
         : { kind: 'beats', beatIds: input.beats!.beatIds, marks: input.beats!.marks, extraCameraSlots: input.beats!.extraCameraSlots ?? ['B', 'C', 'D'] }
@@ -687,7 +731,7 @@ async function buildRecording(ctx: StudioContext, record: RecordingRecord, media
     } catch (error) {
       // As before: a take that cannot go where it was meant to opens as its own video, and says why.
       console.error('[studio] placing a take failed; it opens as its own video:', error instanceof Error ? error.message : error)
-      const project = buildTakeProject({ id: record.id, title: input.title ?? takeTitle(at), media, transcript })
+      const project = buildTakeProject({ id: record.id, title: input.title ?? takeTitle(at), media, transcript, slides })
       await saveNew(ctx, project)
       return {
         projectId: project.id, placed: 'new', media: stored, ...(voiceAssetId ? { voiceAssetId } : {}),
@@ -695,7 +739,7 @@ async function buildRecording(ctx: StudioContext, record: RecordingRecord, media
       }
     }
   }
-  const project = buildTakeProject({ id: input.projectId ?? record.id, title: input.title ?? takeTitle(at), media, transcript })
+  const project = buildTakeProject({ id: input.projectId ?? record.id, title: input.title ?? takeTitle(at), media, transcript, slides })
   await saveNew(ctx, project)
   return { projectId: project.id, placed: 'new', media: stored, ...(voiceAssetId ? { voiceAssetId } : {}) }
 }
@@ -900,6 +944,6 @@ export async function switchBeatTake(ctx: StudioContext, videoId: string, beatId
     return asset && entry ? { asset, offsetSeconds: entry.offsetSeconds } : null
   }
   const media: TakeMedia = { screen, camera: synced(stored.camera), microphone: synced(stored.microphone), systemAudio: synced(stored.systemAudio) }
-  const take = buildTakeProject({ id: record.id, title: record.input.title ?? takeTitle(new Date(record.createdAt)), media })
+  const take = buildTakeProject({ id: record.id, title: record.input.title ?? takeTitle(new Date(record.createdAt)), media, slides: await presentedSlides(ctx, record.input) })
   return placeIntoVideo(ctx, videoId, take, { kind: 'use-take', beatId }, { sessionId, at: record.createdAt, screenAssetId: screen.id })
 }
