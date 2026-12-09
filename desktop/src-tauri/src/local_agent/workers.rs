@@ -38,10 +38,16 @@
 //! with network access. Which agents there are is data, not code: the
 //! entries of the bundle's `workers/registry.json` ([`Registry`]: an id, a
 //! label, the CLI's name), read only from the bundle on disk, never from the
-//! page or the network. Each needs the person's yes, per Mac, in the tray
-//! (Local Agents → Coding Agents; off by default), and a bundle that lists
-//! `"workers"` and carries the adapter and the registry ([`WorkerFiles`]);
-//! and then a yes in a native confirm for each launch ([`super::starts`]).
+//! page or the network. Every agent the registry lists and this computer has
+//! installed is available, with nothing to tick (the owner's decision,
+//! 2026-12-09: the tray's per-agent "Allow …" items are gone), on a bundle
+//! that lists `"workers"` and carries the adapter and the registry
+//! ([`WorkerFiles`]). What still needs the person is native: a yes in a
+//! confirm before an agent first works in a folder ([`super::starts`]), and
+//! a yes in a confirm before it runs background jobs unattended
+//! ([`LocalAgentService::background_request`], which first checks the agent is
+//! installed and signed in and, after the yes, sends it one test message:
+//! [`super::setup`]).
 //! The bundle ships no third party's code for them: the adapter, our own
 //! script, starts the person's CLI itself. `local_agent_start { worker }`
 //! names a registry id; Rust then runs the one adapter for every worker,
@@ -92,7 +98,14 @@
 //!   sends the folder to its vendor). A background job (phase 5) runs: it is
 //!   given no folder of this computer's and only our tools (2026-12-08);
 //! - switching to a local model stops or parks the jobs still on the relay or
-//!   a worker in a folder, and taking back a worker's yes stops its jobs.
+//!   a worker in a folder;
+//! - a coding agent is no longer switched on or off in the tray (2026-12-09):
+//!   what can be taken back is the person's yes. Removing an agent in
+//!   Settings › Model providers (`local_agent_background_request { allow:
+//!   false }`, no confirm) forgets its folders' yeses and its background yes
+//!   and stops (or parks) its jobs; switching Local Agents off stops every
+//!   job and forgets every agent's yeses. A yes clicked in a confirm that was
+//!   up while it was taken back is not kept.
 //!
 //! Every refusal happens in the command handler ([`LocalAgentService::check_start`]),
 //! before a slot is taken, an idle job parked or a worktree made, and none
@@ -136,11 +149,10 @@ const TITLE_MODEL_MAX: usize = 40;
 /// The bundle capabilities ([`Caps`]).
 const CAP_LOCAL_MODEL: &str = "local-model";
 const CAP_WORKERS: &str = "workers";
-/// The model choice and the workers' yes, in `<app_data>/local-agent/`.
+/// The model choice and the person's yeses, in `<app_data>/local-agent/`.
 const STORE_FILE: &str = "model.json";
 /// Where the person changes them.
 const WHERE: &str = "the menu bar's Local Agents → Model";
-const WORKERS_WHERE: &str = "the menu bar's Local Agents → Coding Agents";
 /// The stored choice doesn't parse (a newer Native Intelligence wrote it, or a hand edit).
 const UNREADABLE: &str =
     "this Mac's model choice can't be read by this version of Native Intelligence; pick one again in the menu bar's \
@@ -321,20 +333,6 @@ fn parse_worker_models(v: Option<&Value>, bad: &dyn Fn(&str) -> String) -> Resul
 fn yes_folder(grant_path: &str) -> Option<String> {
     let real = super::folder::canonical_dir(Path::new(grant_path)).ok()?;
     (real.to_str() == Some(grant_path)).then(|| grant_path.to_string())
-}
-
-/// A worker's tray item: what a yes means, plainly.
-fn allow_label(label: &str) -> String {
-    format!("Allow {label} (your own {label} account, with network access)")
-}
-
-/// The Coding Agents menu's background-jobs item, after its own prefix:
-/// `background:<id>` (an id is never a worker id: it holds a `:`).
-pub const BACKGROUND_MENU: &str = "background:";
-
-/// Its label: what a yes means, plainly.
-fn background_label(label: &str) -> String {
-    format!("Let {label} Run Background Jobs (Native Intelligence's tools only)")
 }
 
 /// A registry key, as the adapter's registry has it: a lowercase letter,
@@ -1317,15 +1315,17 @@ impl RunSpec {
     }
 }
 
-/// model.json: the choice and the workers' yes. Unknown values are kept as
-/// they are, so a newer Native Intelligence's survive this one's saves.
+/// model.json: the choice and the person's yeses.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Stored {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     model: Option<Value>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    allowed_workers: Vec<String>,
+    /// The tray's per-agent ticks of the builds before 2026-12-09. Never
+    /// read: an agent installed here is available without one. Kept as it
+    /// is, so an older build that shares this file still finds its ticks.
+    #[serde(default, rename = "allowedWorkers", skip_serializing_if = "Vec::is_empty")]
+    legacy_allowed_workers: Vec<Value>,
     /// The folders the person said yes to, per worker
     /// (`{"worker": "<id>", "folder": "<realpath>"}`; [`remembered_yes`]).
     /// Raw JSON: an entry of another shape is kept as it is and grants
@@ -1340,8 +1340,9 @@ struct Stored {
     servers: Vec<Value>,
     /// The coding agents the person said yes to for background jobs on this
     /// computer (models-and-jobs phase 5), by registry id: written by Rust
-    /// only, after their yes in a native confirm ([`super::prompts::background_prompt`]).
-    /// Switching the agent off in the menu bar clears its entry.
+    /// only, after their yes in a native confirm ([`super::prompts::background_prompt`])
+    /// and a test message the agent answered. Removing the agent in Settings,
+    /// or switching Local Agents off, clears its entry.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     background_agents: Vec<String>,
     /// The model servers whose models background jobs and conversations may
@@ -1373,8 +1374,8 @@ fn remembered_yes(entry: &Value) -> Option<(&str, &str)> {
 
 impl Stored {
     /// Missing: nothing chosen. Unreadable: the choice can't be read
-    /// (launches are refused until the person picks again) and no worker is
-    /// allowed.
+    /// (launches are refused until the person picks again) and no yes is
+    /// remembered.
     fn load(path: &Path) -> Stored {
         match std::fs::read(path) {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Stored::default(),
@@ -1392,7 +1393,7 @@ impl Stored {
     fn unreadable() -> Stored {
         Stored {
             model: Some(Value::String("unreadable".into())),
-            allowed_workers: Vec::new(),
+            legacy_allowed_workers: Vec::new(),
             worker_folders: Vec::new(),
             servers: Vec::new(),
             background_agents: Vec::new(),
@@ -1420,14 +1421,16 @@ impl Stored {
         std::fs::rename(&tmp, path)
     }
 
-    fn allowed(&self, id: &str) -> bool {
-        self.allowed_workers.iter().any(|w| w == id)
+    /// The person said yes to `id` for background jobs here.
+    fn background(&self, id: &str) -> bool {
+        self.background_agents.iter().any(|w| w == id)
     }
 
-    /// The person said yes to `id` for background jobs here, and it is
-    /// still switched on.
-    fn background(&self, id: &str) -> bool {
-        self.allowed(id) && self.background_agents.iter().any(|w| w == id)
+    /// Every yes for `id` taken back: its folders and its background yes.
+    fn forget(&mut self, id: &str) {
+        self.worker_folders
+            .retain(|e| e.get("worker").and_then(Value::as_str) != Some(id));
+        self.background_agents.retain(|w| w != id);
     }
 
     /// The added servers model.json holds in their own shape.
@@ -1456,22 +1459,8 @@ pub struct Found {
     pub clis: Vec<String>,
 }
 
-/// One line of the Coding Agents menu: a registry entry, or an id the
-/// person allowed that this bundle's registry doesn't list (`label` none),
-/// kept so the yes can be taken back.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct WorkerItem {
-    pub id: String,
-    pub label: Option<String>,
-    pub allowed: bool,
-    /// Its background-jobs line (phase 5): `Some(on)` when the tray shows
-    /// one (it is allowed and its registry entry runs background jobs, or
-    /// the yes is on: the way to take it back); `None`, no line.
-    pub background: Option<bool>,
-}
-
 /// A coding agent a start may name right now (`local_agent_status`'s
-/// `workers`): in the bundle's registry, allowed on this Mac, its CLI found.
+/// `workers`): in the bundle's registry, its CLI found on this computer.
 /// `takesModel` (721): a start may name a model and an effort from its
 /// lists (its registry's); absent when it lists none.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
@@ -1498,8 +1487,14 @@ pub(super) struct L4 {
     /// Runs the command handler checked, for the launch to re-check.
     checked: HashMap<String, RunSpec>,
     detect: Detector,
-    /// The background-jobs confirm is up (one at a time).
+    /// A background setup is under way, its confirm or its checks (one at a time).
     asking_background: bool,
+    /// Bumped whenever a yes is taken back (an agent removed, Local Agents
+    /// switched off): a setup that began before keeps nothing.
+    revoked: u64,
+    /// Tests: the setup checks' stand-in ([`super::setup::FakeProbe`]);
+    /// none in the app.
+    fake_probe: Option<super::setup::FakeProbe>,
     /// The local-model confirm is up (one at a time).
     asking_local_model: bool,
 }
@@ -1514,6 +1509,8 @@ impl Default for L4 {
             checked: HashMap::new(),
             detect: real_detector(),
             asking_background: false,
+            revoked: 0,
+            fake_probe: None,
             asking_local_model: false,
         }
     }
@@ -1547,45 +1544,18 @@ impl L4 {
                 })
                 .collect()
         });
-        // A registry entry installed on this Mac (and run by the bundle), or
-        // one already allowed; then any other id allowed (the way back).
-        let registry = self.found.registry.as_ref().map(Registry::workers).unwrap_or_default();
-        let mut workers: Vec<WorkerItem> = registry
-            .iter()
-            .filter(|w| self.stored.allowed(&w.id) || (self.found.caps.workers && self.found.clis.contains(&w.id)))
-            .map(|w| {
-                let on = self.stored.background(&w.id);
-                WorkerItem {
-                    id: w.id.clone(),
-                    label: Some(w.label.clone()),
-                    allowed: self.stored.allowed(&w.id),
-                    background: (on || (self.stored.allowed(&w.id) && w.background_jobs)).then_some(on),
-                }
-            })
-            .collect();
-        for id in &self.stored.allowed_workers {
-            if is_worker_id(id) && !workers.iter().any(|w| &w.id == id) {
-                let on = self.stored.background(id);
-                workers.push(WorkerItem {
-                    id: id.clone(),
-                    label: None,
-                    allowed: true,
-                    background: on.then_some(true),
-                });
-            }
-        }
         self.view = L4View {
             choice,
             servers,
             local_model: self.found.caps.local_model,
-            workers,
             allowed_servers: self.stored.allowed_servers.clone(),
         };
     }
 
     /// What a start may name right now, as far as Rust last looked: a
-    /// bundle that runs workers, and of its registry the agents allowed and
-    /// installed. A start still checks it all again. Offered on a local
+    /// bundle that runs workers, and of its registry the agents installed on
+    /// this computer (each is available with nothing to tick, 2026-12-09). A
+    /// start still checks it all again. Offered on a local
     /// model too (2026-12-08): a background job, which is given no folder
     /// of this computer's, runs there; a job in a folder is still refused at
     /// its start ([`LocalAgentService::plan_run`]), with the reason.
@@ -1599,7 +1569,7 @@ impl L4 {
             .map(Registry::workers)
             .unwrap_or_default()
             .iter()
-            .filter(|w| self.stored.allowed(&w.id) && self.found.clis.contains(&w.id))
+            .filter(|w| self.found.clis.contains(&w.id))
             .map(|w| WorkerOffer {
                 id: w.id.clone(),
                 label: w.label.clone(),
@@ -1608,6 +1578,21 @@ impl L4 {
                 efforts: w.efforts.clone(),
             })
             .collect()
+    }
+
+    /// `id` may be set up for background jobs: a bundle that runs workers,
+    /// whose registry lists it with `backgroundJobs` (Codex: its own
+    /// sentence). Its label. Whether it is installed is looked at by the
+    /// setup itself, then and there.
+    fn background_eligible(&self, id: &str) -> Result<String, String> {
+        if !self.found.caps.workers {
+            return Err(NO_WORKERS.into());
+        }
+        let entry = self.found.registry.as_ref().and_then(|r| r.get(id));
+        match entry.filter(|w| w.background_jobs) {
+            Some(w) => Ok(w.label.clone()),
+            None => Err(cant_run_background(id, entry.map(|w| w.label.as_str()))),
+        }
     }
 
     /// `local_agent_status`'s `backgroundAgents` (phase 5): the agents the
@@ -1626,21 +1611,6 @@ impl L4 {
         self.found.registry.as_ref().and_then(|r| r.get(id)).is_some_and(|w| w.background_jobs)
     }
 
-    /// `id` may be given the background yes now: its registry entry runs
-    /// background jobs and a start may name it ([`L4::offered`]). Its label.
-    fn background_eligible(&self, id: &str) -> Result<String, String> {
-        let entry = self.found.registry.as_ref().and_then(|r| r.get(id));
-        let Some(worker) = entry.filter(|w| w.background_jobs) else {
-            return Err(cant_run_background(id, entry.map(|w| w.label.as_str())));
-        };
-        if !self.offered().iter().any(|o| o.id == id) {
-            return Err(format!(
-                "{} isn't available on this computer right now: allow it in {WORKERS_WHERE}, with its CLI installed",
-                worker.label
-            ));
-        }
-        Ok(worker.label.clone())
-    }
 }
 
 /// Phase 5: a background start refused for want of the person's background
@@ -1724,7 +1694,8 @@ pub struct LocalChosen {
     pub model: Option<String>,
 }
 
-/// What the tray draws for L4: the Model and Coding Agents submenus.
+/// What the tray draws for L4: the Model submenu. (The Coding Agents
+/// submenu is gone since 2026-12-09: there is nothing to tick there.)
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct L4View {
     /// `None`: model.json holds a choice this build can't read.
@@ -1734,8 +1705,6 @@ pub struct L4View {
     pub servers: Option<Vec<Detected>>,
     /// The bundle runs local models.
     pub local_model: bool,
-    /// The workers the tray offers, and whether each is allowed.
-    pub workers: Vec<WorkerItem>,
     /// The model servers whose models jobs may use, by the person's own yes
     /// (the tray's way to take it back).
     pub allowed_servers: Vec<String>,
@@ -1747,7 +1716,6 @@ impl Default for L4View {
             choice: Some(ModelChoice::Relay),
             servers: None,
             local_model: false,
-            workers: Vec::new(),
             allowed_servers: Vec::new(),
         }
     }
@@ -1781,7 +1749,7 @@ pub fn server_name(id: &str) -> String {
 /// One line of an L4 submenu.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MenuLine {
-    /// A check item; `id` is [`ModelChoice::menu_id`] or [`Worker::id`].
+    /// A check item; `id` is [`ModelChoice::menu_id`] or a server's jobs yes ([`JOBS_MENU`]).
     Choice { id: String, label: String, checked: bool },
     /// Disabled text.
     Note(String),
@@ -1904,46 +1872,6 @@ impl L4View {
         }
         lines
     }
-
-    /// The Coding Agents submenu: a worker installed on this Mac (and run by
-    /// the bundle), or one already allowed (the way to take it back).
-    pub fn workers_shown(&self) -> bool {
-        !self.workers.is_empty()
-    }
-
-    /// Each agent's yes, and under it (phase 5) its background-jobs yes,
-    /// id [`BACKGROUND_MENU`]`<id>`.
-    pub fn workers_menu(&self) -> Vec<MenuLine> {
-        let mut lines = Vec::new();
-        for w in &self.workers {
-            lines.push(MenuLine::Choice {
-                id: w.id.clone(),
-                label: match &w.label {
-                    Some(label) => allow_label(label),
-                    None => format!("Allow {} (not in this build)", w.id),
-                },
-                checked: w.allowed,
-            });
-            if let Some(on) = w.background {
-                lines.push(MenuLine::Choice {
-                    id: format!("{BACKGROUND_MENU}{}", w.id),
-                    label: background_label(w.label.as_deref().unwrap_or(&w.id)),
-                    checked: on,
-                });
-            }
-        }
-        lines
-    }
-
-    /// Whether the tray shows `id` as allowed.
-    pub fn worker_allowed(&self, id: &str) -> bool {
-        self.workers.iter().any(|w| w.id == id && w.allowed)
-    }
-
-    /// Whether the tray shows `id`'s background jobs as on.
-    pub fn background_on(&self, id: &str) -> bool {
-        self.workers.iter().any(|w| w.id == id && w.background == Some(true))
-    }
 }
 
 /// What the command handler needs from the actor before a start or resume.
@@ -1959,8 +1887,6 @@ pub(super) struct Precheck {
     recorded_choice: (Option<String>, Option<String>),
     /// The job's session as this Mac recorded it.
     session: Option<String>,
-    /// The ids the person allowed.
-    allowed: Vec<String>,
     /// The ids the person said yes to for background jobs (phase 5).
     background_agents: Vec<String>,
     /// The job Rust has a record of is a background job.
@@ -1983,12 +1909,6 @@ pub(super) enum Cmd {
         choice: ModelChoice,
         reply: Reply<()>,
     },
-    /// The tray's Coding Agents menu, by id.
-    Allow {
-        worker: String,
-        allowed: bool,
-        reply: Reply<()>,
-    },
     /// What a start may name, for `local_agent_status`.
     Offered {
         reply: oneshot::Sender<Vec<WorkerOffer>>,
@@ -2003,7 +1923,7 @@ pub(super) enum Cmd {
     /// `local_models_list` looked at the servers: kept for the tray only when
     /// something looked already (a list never makes the Model menu appear).
     ServersSeen(Vec<Detected>),
-    /// [`watch`]: look now? A folder is shared and local agents are on.
+    /// [`watch`]: look now? Local agents are on.
     Watching {
         reply: oneshot::Sender<bool>,
     },
@@ -2036,22 +1956,47 @@ pub(super) enum Cmd {
     BackgroundAgents {
         reply: oneshot::Sender<Vec<String>>,
     },
-    /// `local_agent_background_request { allow: true }`: put the native
-    /// confirm up (`None`: the yes is there already).
-    AskBackground {
+    /// `local_agent_background_request { allow: true }` begins: one at a
+    /// time, local agents on, an agent that may run background jobs. `None`:
+    /// the yes is there already; else the take-backs counted so far (the yes
+    /// is kept only if none comes), its label, and (tests) the checks' stand-in.
+    SetupBegin {
         worker: String,
-        reply: Reply<Option<(oneshot::Receiver<bool>, Duration)>>,
+        reply: Reply<Option<SetupBegun>>,
     },
-    /// The person's answer to it: true, a yes (kept, if still eligible).
+    /// It is over, whatever became of it.
+    SetupEnd,
+    /// Put the background-jobs confirm up for the agent called `label`.
+    AskBackground {
+        label: String,
+        reply: Reply<(oneshot::Receiver<bool>, Duration)>,
+    },
+    /// The setup passed every step: keep the yes, unless a yes was taken
+    /// back since it began (`since`) or local agents were switched off.
     BackgroundAnswer {
         worker: String,
-        yes: bool,
+        since: u64,
         reply: Reply<bool>,
     },
-    /// Take the background yes back (Settings, or the tray).
+    /// Take every yes for the agent back (Settings' remove): no confirm.
     BackgroundOff {
         worker: String,
         reply: Reply<()>,
+    },
+    /// A setup check's run ([`super::setup`]): its folders, fence markers and
+    /// environment, made by the actor as for a background job's launch.
+    ProbePrepare {
+        worker: Worker,
+        bin: String,
+        probe: super::setup::Probe,
+        launch: LaunchConfig,
+        reply: Reply<super::setup::ProbeRun>,
+    },
+    /// Its adapter exited (or never got going): sweep its fence, return its
+    /// logins, and remove what was made for it.
+    ProbeDone {
+        job_id: String,
+        logins: super::fence::LoginReturn,
     },
 }
 
@@ -2092,9 +2037,6 @@ impl Actor {
             Cmd::Set { choice, reply } => {
                 let _ = reply.send(self.set_model(choice));
             }
-            Cmd::Allow { worker, allowed, reply } => {
-                let _ = reply.send(self.allow_worker(&worker, allowed));
-            }
             Cmd::Offered { reply } => {
                 let _ = reply.send(self.l4.offered());
             }
@@ -2124,14 +2066,10 @@ impl Actor {
                 }
             }
             Cmd::Watching { reply } => {
-                // A background yes (phase 5) needs the coding agents watched
-                // too, with no folder shared.
-                let _ = reply.send(
-                    self.enabled
-                        && !self.closing
-                        && !self.state.off
-                        && (!self.state.grants.is_empty() || self.has_background_yes()),
-                );
+                // Whenever local agents are on (2026-12-09): an installed
+                // coding agent is available with no folder shared and no yes
+                // yet, so Settings can offer its setup.
+                let _ = reply.send(self.enabled && !self.closing && !self.state.off);
             }
             Cmd::Precheck { job_id, reply } => {
                 let job = job_id.as_deref().and_then(|id| self.state.job(id));
@@ -2149,7 +2087,6 @@ impl Actor {
                     recorded: job.and_then(|j| j.worker.clone()),
                     recorded_choice: (job.and_then(|j| j.worker_model.clone()), job.and_then(|j| j.worker_effort.clone())),
                     session: job.and_then(|j| j.session_id.clone()),
-                    allowed: self.l4.stored.allowed_workers.clone(),
                     background_agents: self.l4.stored.background_agents.clone(),
                     recorded_background: job.is_some_and(|j| j.background),
                     detect: self.l4.detect.clone(),
@@ -2179,41 +2116,183 @@ impl Actor {
             Cmd::BackgroundAgents { reply } => {
                 let _ = reply.send(self.l4.background_agents());
             }
-            Cmd::AskBackground { worker, reply } => {
-                let _ = reply.send(self.ask_background(&worker));
+            Cmd::SetupBegin { worker, reply } => {
+                let _ = reply.send(self.setup_begin(&worker));
             }
-            Cmd::BackgroundAnswer { worker, yes, reply } => {
-                let _ = reply.send(self.background_answer(&worker, yes));
+            Cmd::SetupEnd => {
+                self.l4.asking_background = false;
+            }
+            Cmd::AskBackground { label, reply } => {
+                let _ = reply.send(self.ask_background(&label));
+            }
+            Cmd::BackgroundAnswer { worker, since, reply } => {
+                let _ = reply.send(self.background_answer(&worker, since));
             }
             Cmd::BackgroundOff { worker, reply } => {
                 let _ = reply.send(self.background_off(&worker));
             }
+            Cmd::ProbePrepare {
+                worker,
+                bin,
+                probe,
+                launch,
+                reply,
+            } => {
+                let _ = reply.send(self.probe_prepare(worker, bin, probe, &launch));
+            }
+            Cmd::ProbeDone { job_id, logins } => {
+                self.probe_done(&job_id, &logins);
+            }
         }
     }
 
-    /// Put up the background-jobs confirm for `worker` ([`super::prompts::background_prompt`]),
-    /// through the same seam as a worker's launch confirm ([`super::Host::ask`]):
-    /// only for an agent its registry marks `backgroundJobs` and a start may
-    /// name now; never twice at once; nothing when the yes is there already.
-    fn ask_background(&mut self, worker: &str) -> Result<Option<(oneshot::Receiver<bool>, Duration)>, String> {
+    /// [`Cmd::SetupBegin`]: one setup at a time, for an agent whose registry
+    /// entry runs background jobs (Codex: refused, its own sentence), on a
+    /// bundle that runs workers, with local agents on.
+    fn setup_begin(&mut self, worker: &str) -> Result<Option<SetupBegun>, String> {
         if !self.enabled {
             return Err("unavailable in this build".into());
         }
         check_worker_id(worker)?;
+        if self.state.off {
+            return Err(LOCAL_AGENTS_OFF.into());
+        }
         let label = self.l4.background_eligible(worker)?;
         if self.l4.stored.background(worker) {
             return Ok(None);
         }
         if self.l4.asking_background {
-            return Err("another question about background jobs is waiting for your answer on this computer".into());
+            return Err("another coding agent is being set up on this computer: finish that first".into());
+        }
+        self.l4.asking_background = true;
+        Ok(Some(SetupBegun {
+            since: self.l4.revoked,
+            label,
+            fake: self.l4.fake_probe.clone(),
+        }))
+    }
+
+    /// A setup check's run ([`super::setup`]): made as a background job's
+    /// launch is, under an id of its own (`setup-<uuid>`) that no job has.
+    fn probe_prepare(
+        &mut self,
+        worker: Worker,
+        bin: String,
+        probe: super::setup::Probe,
+        launch: &LaunchConfig,
+    ) -> Result<super::setup::ProbeRun, String> {
+        if self.closing || self.state.off {
+            return Err(LOCAL_AGENTS_OFF.into());
+        }
+        let job_id = format!("setup-{}", uuid::Uuid::new_v4().simple());
+        let made = self.probe_files(&job_id, worker, bin, probe, launch);
+        if made.is_err() {
+            self.probe_cleanup(&job_id);
+        }
+        made
+    }
+
+    fn probe_files(
+        &mut self,
+        job_id: &str,
+        worker: Worker,
+        bin: String,
+        probe: super::setup::Probe,
+        launch: &LaunchConfig,
+    ) -> Result<super::setup::ProbeRun, String> {
+        let fence_dir = self.paths.fence_dir();
+        super::fence::make_markers(&fence_dir, job_id).map_err(|e| format!("can't make its fence markers: {e}"))?;
+        let folder = self.make_scratch(job_id)?;
+        let dir = self.paths.job_dir(job_id);
+        super::create_private_dir(&dir).map_err(|e| format!("can't create its folder: {e}"))?;
+        let tmp = self.paths.job_tmp(job_id);
+        super::create_private_dir(&tmp).map_err(|e| format!("can't create its temp folder: {e}"))?;
+        let tmp = super::canonical_or(tmp);
+        let tmp = tmp.to_str().ok_or("its temp folder's path is not valid UTF-8")?;
+        // The sign-in check of an agent that can't run restricted (Codex)
+        // runs unrestricted: it starts no session and gets no message.
+        let restricted = probe == super::setup::Probe::Turn || worker.background_jobs;
+        let run = RunSpec {
+            model: ModelChoice::Relay,
+            local: None,
+            worker: Some(WorkerRun {
+                adapter: WorkerFiles::for_launch(launch).adapter,
+                worker,
+                bin,
+                fence_dir: fence_dir.to_str().ok_or("the fence folder's path is not valid UTF-8")?.to_string(),
+                closed_ports: self.closed_ports(),
+                tools_file: None,
+                model: None,
+                effort: None,
+                restricted,
+            }),
+        };
+        let mut env = super::config::launcher_env(
+            launch,
+            super::LaunchEnv {
+                job_id,
+                folder: &folder,
+                mode: "read",
+                tmpdir: tmp,
+                model_token: None,
+                extra_read: None,
+                run: Some(&run),
+            },
+        );
+        let logins = super::fence::LoginReturn {
+            program: launch.node.clone(),
+            args: vec![run.entry(launch).into_os_string(), "--return-logins".into()],
+            cwd: dir.clone(),
+            env: env.clone(),
+        };
+        env.push(("LOCAL_AGENT_CHECK".into(), probe.env().into()));
+        Ok(super::setup::ProbeRun {
+            job_id: job_id.to_string(),
+            program: launch.node.clone(),
+            args: vec![run.entry(launch).into_os_string()],
+            cwd: dir,
+            env,
+            logins,
+        })
+    }
+
+    /// [`Cmd::ProbeDone`]: the check's run ended as a job's does (the fence
+    /// swept, then its logins returned), and what was made for it goes.
+    fn probe_done(&mut self, job_id: &str, logins: &super::fence::LoginReturn) {
+        if !job_id.starts_with("setup-") || !super::is_safe_id(job_id) {
+            return;
+        }
+        super::fence::end_of_run(&self.fence, &self.paths.fence_dir(), job_id, Some(logins));
+        self.probe_cleanup(job_id);
+    }
+
+    fn probe_cleanup(&mut self, job_id: &str) {
+        super::fence::remove_markers(&self.paths.fence_dir(), job_id);
+        self.remove_scratch(job_id);
+        for dir in [self.paths.job_dir(job_id), self.paths.job_tmp(job_id)] {
+            match std::fs::remove_dir_all(&dir) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                    crate::log_to_file(&format!("[local-agent:{job_id}] {}: {e}", dir.display()));
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// Put up the background-jobs confirm for the agent called `label`
+    /// ([`super::prompts::background_prompt`]), through the same seam as a
+    /// worker's launch confirm ([`super::Host::ask`]), during a setup
+    /// ([`Actor::setup_begin`]) only.
+    fn ask_background(&mut self, label: &str) -> Result<(oneshot::Receiver<bool>, Duration), String> {
+        if !self.l4.asking_background || self.state.off {
+            return Err(LOCAL_AGENTS_OFF.into());
         }
         let wait = self.timing.worker_confirm;
-        let prompt = super::prompts::background_prompt(&label, wait);
+        let prompt = super::prompts::background_prompt(label, wait);
         crate::log_to_file(&format!("[local-agent] asking: {}", prompt.title));
         let (tx, rx) = oneshot::channel();
-        self.l4.asking_background = true;
         self.host.ask(&prompt, wait, tx);
-        Ok(Some((rx, wait)))
+        Ok((rx, wait))
     }
 
     /// Put up `local_models_request_change`'s confirm, through the same seam
@@ -2235,12 +2314,13 @@ impl Actor {
         Ok((rx, wait))
     }
 
-    /// The answer to [`Actor::ask_background`]'s confirm. A yes is kept only
-    /// while `worker` is still eligible (it may have been switched off meanwhile).
-    fn background_answer(&mut self, worker: &str, yes: bool) -> Result<bool, String> {
+    /// A setup passed every step: keep the yes, unless a yes was taken back
+    /// since it began (`since`: the agent removed, or Local Agents switched
+    /// off, meanwhile) or the agent is no longer eligible.
+    fn background_answer(&mut self, worker: &str, since: u64) -> Result<bool, String> {
         self.l4.asking_background = false;
-        if !yes {
-            crate::log_to_file(&format!("[local-agent] background jobs on {worker}: the person didn't say yes"));
+        if self.l4.revoked != since || self.state.off {
+            crate::log_to_file(&format!("[local-agent] background jobs on {worker}: taken back during its setup, not kept"));
             return Ok(false);
         }
         self.l4.background_eligible(worker)?;
@@ -2255,31 +2335,54 @@ impl Actor {
         Ok(true)
     }
 
-    /// Take the background yes for `worker` back: no confirm, any id of the
-    /// right shape (taking a yes back is never refused). Its background jobs
-    /// stop (or park).
+    /// Settings › Model providers' remove: every yes for `worker` taken
+    /// back (its folders and its background yes), with no confirm, for any
+    /// id of the right shape (taking a yes back is never refused). Every job
+    /// of it stops (or parks), and a start of it still being prepared is
+    /// stopped too. Off holds for this run even when it can't be saved.
     fn background_off(&mut self, worker: &str) -> Result<(), String> {
         if !self.enabled {
             return Err("unavailable in this build".into());
         }
         check_worker_id(worker)?;
-        let mut stored = self.l4.stored.clone();
-        stored.background_agents.retain(|w| w != worker);
-        if stored != self.l4.stored {
-            if let Err(e) = self.save_l4(stored.clone()) {
-                // Off holds for this run even when it can't be saved.
-                crate::log_to_file(&format!(
-                    "[local-agent] background jobs on {worker} are off for now, but that couldn't be saved ({e})"
-                ));
-                self.l4.stored = stored;
-                self.l4.refresh_view();
-            }
-            crate::log_to_file(&format!("[local-agent] background jobs no longer run on {worker} on this computer"));
-        }
-        self.stop_jobs_where(&format!("background jobs on {worker} were switched off"), |j| {
-            j.background && j.worker.as_deref() == Some(worker)
+        self.forget_yeses(Some(worker));
+        self.stop_jobs_where(&format!("{worker} was removed on this computer"), |j| {
+            j.worker.as_deref() == Some(worker)
         });
+        for p in self.preparing.values_mut() {
+            if p.worker.as_ref().is_some_and(|w| w.id == worker) {
+                p.stopped = true;
+            }
+        }
         Ok(())
+    }
+
+    /// Every yes for `worker` (all agents': `None`) forgotten: its folders'
+    /// and its background yes. A setup under way keeps nothing. Held in
+    /// memory even when it can't be saved (a full disk): never left on
+    /// against the person.
+    pub(super) fn forget_yeses(&mut self, worker: Option<&str>) {
+        self.l4.revoked += 1;
+        let mut stored = self.l4.stored.clone();
+        match worker {
+            Some(id) => stored.forget(id),
+            None => {
+                stored.worker_folders.clear();
+                stored.background_agents.clear();
+            }
+        }
+        if stored == self.l4.stored {
+            return;
+        }
+        let who = worker.unwrap_or("every coding agent");
+        if let Err(e) = self.save_l4(stored.clone()) {
+            crate::log_to_file(&format!(
+                "[local-agent] {who}'s yeses are taken back for now, but that couldn't be saved ({e})"
+            ));
+            self.l4.stored = stored;
+            self.l4.refresh_view();
+        }
+        crate::log_to_file(&format!("[local-agent] {who}: its yeses on this computer are taken back"));
     }
 
     /// A background job's worker may run now (phase 5): its yes holds.
@@ -2287,9 +2390,14 @@ impl Actor {
         self.l4.stored.background(worker)
     }
 
+    /// How many times a yes was taken back this run ([`Actor::forget_yeses`]).
+    pub(super) fn yeses_taken_back(&self) -> u64 {
+        self.l4.revoked
+    }
+
     /// Any coding agent holds a background yes (phase 5).
     pub(super) fn has_background_yes(&self) -> bool {
-        self.l4.stored.background_agents.iter().any(|id| self.l4.stored.background(id))
+        !self.l4.stored.background_agents.is_empty()
     }
 
     /// A change from Settings, after the person's yes in the native confirm
@@ -2399,22 +2507,17 @@ impl Actor {
     /// The person said yes to `worker` in the folder shared as `grant_path`
     /// ([`starts`](super::starts)), and that is still that folder: its
     /// realpath now is the grant's path (a folder replaced by a link to
-    /// somewhere else isn't), and the worker is switched on.
+    /// somewhere else isn't).
     pub(super) fn worker_remembered(&self, worker: &str, grant_path: &str) -> bool {
-        self.l4.stored.allowed(worker)
-            && yes_folder(grant_path).is_some_and(|f| self.l4.stored.remembers(worker, &f))
+        yes_folder(grant_path).is_some_and(|f| self.l4.stored.remembers(worker, &f))
     }
 
     /// Remember the person's yes to `worker` in the folder shared as
     /// `grant_path` (its realpath now, if that is still the grant's path), in
     /// model.json: written by Rust only, never sent to or read from the page.
     pub(super) fn remember_worker_folder(&mut self, worker: &str, grant_path: &str) {
-        // Only while it is switched on: a yes clicked after the person
-        // switched it off (its folders forgotten) must not bring one back.
-        if !self.l4.stored.allowed(worker) {
-            crate::log_to_file(&format!("[local-agent] not remembering a yes for {worker}: it is switched off"));
-            return;
-        }
+        // A yes clicked in a confirm that was up while the agent was removed
+        // is never kept: the caller asks only for a start not stopped meanwhile.
         let Some(folder) = yes_folder(grant_path).filter(|_| is_worker_id(worker)) else {
             crate::log_to_file(&format!("[local-agent] not remembering a yes for {worker}: {grant_path} isn't that folder now"));
             return;
@@ -2508,57 +2611,6 @@ impl Actor {
         Ok(())
     }
 
-    /// The tray's Coding Agents menu, by id. A yes needs a bundle that runs
-    /// workers and lists this one in its registry; taking it back (any id)
-    /// stops (or parks) that worker's jobs.
-    fn allow_worker(&mut self, id: &str, allowed: bool) -> Result<(), String> {
-        if !self.enabled {
-            return Err("unavailable in this build".into());
-        }
-        check_worker_id(id)?;
-        let listed = self.l4.found.registry.as_ref().and_then(|r| r.get(id)).cloned();
-        if allowed && (!self.l4.found.caps.workers || listed.is_none()) {
-            return Err(NO_WORKERS.into());
-        }
-        let name = listed.map_or_else(|| id.to_string(), |w| w.label);
-        let mut stored = self.l4.stored.clone();
-        stored.allowed_workers.retain(|w| w != id);
-        if allowed {
-            stored.allowed_workers.push(id.to_string());
-        } else {
-            // Switched off: every folder it had a yes for is forgotten, so
-            // switching it on again asks afresh.
-            stored
-                .worker_folders
-                .retain(|e| e.get("worker").and_then(Value::as_str) != Some(id));
-            // And its background yes (phase 5): switching it on again asks afresh.
-            stored.background_agents.retain(|w| w != id);
-        }
-        if stored == self.l4.stored {
-            return Ok(());
-        }
-        if let Err(e) = self.save_l4(stored.clone()) {
-            if allowed {
-                return Err(e);
-            }
-            // Off holds for this run of the app even when it can't be saved
-            // (a full disk): never leave the agent on against the click.
-            crate::log_to_file(&format!(
-                "[local-agent] {name} is off for now, but that couldn't be saved ({e}): it may be on again after a relaunch"
-            ));
-            self.l4.stored = stored;
-            self.l4.refresh_view();
-        }
-        crate::log_to_file(&format!(
-            "[local-agent] {name} is {} on this Mac",
-            if allowed { "allowed" } else { "no longer allowed" }
-        ));
-        if !allowed {
-            self.stop_jobs_where(&format!("{name} is no longer allowed"), |j| j.worker.as_deref() == Some(id));
-        }
-        Ok(())
-    }
-
     /// Park the idle jobs that match and stop the others (cancelled,
     /// resumable). Starts still being prepared are left alone: their launch
     /// re-checks the choice and the yes ([`Actor::run_spec`]) and refuses
@@ -2613,7 +2665,7 @@ impl Actor {
             return Err(CHANGED.into());
         }
         if let Some(w) = &run.worker {
-            if !self.l4.stored.allowed(&w.worker.id) || (!w.restricted && !run.model.is_relay()) {
+            if !w.restricted && !run.model.is_relay() {
                 return Err(CHANGED.into());
             }
         }
@@ -2681,19 +2733,6 @@ impl LocalAgentService {
         let out = self.ask(|reply| super::Cmd::Workers(Cmd::Set { choice, reply })).await?;
         self.forget_servers_look();
         out
-    }
-
-    /// Tests elsewhere in local_agent: the person's yes to a worker, as the
-    /// tray gives it (tests/app_commands.rs keeps the real call to the tray).
-    #[cfg(test)]
-    pub(super) async fn allow_worker_as_tray(&self, worker: &str) -> Result<(), String> {
-        self.allow_worker(worker.to_string(), true).await
-    }
-
-    /// The tray's Coding Agents menu, by id (native only: no command calls it).
-    pub(crate) async fn allow_worker(&self, worker: String, allowed: bool) -> Result<(), String> {
-        self.ask(|reply| super::Cmd::Workers(Cmd::Allow { worker, allowed, reply }))
-            .await?
     }
 
     /// `local_agent_status`'s `workers`: what a start may name right now.
@@ -3043,30 +3082,91 @@ impl LocalAgentService {
             .unwrap_or_default()
     }
 
-    /// `local_agent_background_request` (phase 5): `allow`, the person's yes
-    /// to `worker` running background jobs on this computer, asked in a
-    /// native confirm (never twice: a yes already given answers at once);
-    /// not `allow`, the yes taken back, with no confirm. `"confirmed"` or
-    /// `"declined"`; `Err` with a sentence for an agent that can't run them
-    /// or isn't available here.
+    /// `local_agent_background_request` (phase 5; one-click since
+    /// 2026-12-09, [`super::setup`]): `allow`, set the agent up for
+    /// background jobs on this computer: installed, signed in, the person's
+    /// yes in a native confirm, then one test message it must answer; only
+    /// then is the yes kept. A yes already there answers at once. Not
+    /// `allow`: the agent removed, every yes for it taken back, with no
+    /// confirm. `"confirmed"` or `"declined"` (a no, or no answer); `Err`
+    /// with a sentence for anything else.
     pub(crate) async fn background_request(&self, worker: String, allow: bool) -> Result<String, String> {
         check_worker_id(&worker)?;
         if !allow {
             self.ask(|reply| super::Cmd::Workers(Cmd::BackgroundOff { worker, reply })).await??;
             return Ok(CONFIRMED.into());
         }
-        let asked = self
-            .ask(|reply| super::Cmd::Workers(Cmd::AskBackground { worker: worker.clone(), reply }))
-            .await??;
-        let Some((answer, wait)) = asked else {
+        let launch = self.launch_config().await?;
+        self.background_setup(worker, launch).await
+    }
+
+    /// [`LocalAgentService::background_request`]'s setup, on `launch`.
+    pub(super) async fn background_setup(&self, worker: String, launch: LaunchConfig) -> Result<String, String> {
+        check_worker_id(&worker)?;
+        let Some(begun) = self
+            .ask(|reply| super::Cmd::Workers(Cmd::SetupBegin { worker: worker.clone(), reply }))
+            .await??
+        else {
             return Ok(CONFIRMED.into());
         };
+        // Whatever becomes of it (an error, a no, the caller gone), it ends.
+        let _end = SetupEnd(self.cmds.clone());
+        let label = begun.label.clone();
+        // 1. Installed: its CLI on the login shell's PATH, looked for now.
+        let run = login_run_for(&launch, &worker).map_err(|_| not_installed(&label, &worker, &launch))?;
+        // 2. Signed in.
+        self.probe(&begun, &run, &launch, super::setup::Probe::SignIn)
+            .await
+            .map_err(|why| signed_in_unknown(&label, why))?;
+        // 3. The person's yes, in the native confirm.
+        let (answer, wait) = self
+            .ask(|reply| super::Cmd::Workers(Cmd::AskBackground { label: label.clone(), reply }))
+            .await??;
         // No answer within its wait is a no; the alert closes itself.
-        let yes = matches!(tokio::time::timeout(wait, answer).await, Ok(Ok(true)));
+        if !matches!(tokio::time::timeout(wait, answer).await, Ok(Ok(true))) {
+            crate::log_to_file(&format!("[local-agent] background jobs on {worker}: the person didn't say yes"));
+            return Ok(DECLINED.into());
+        }
+        // 4. One test message it must answer.
+        self.probe(&begun, &run, &launch, super::setup::Probe::Turn)
+            .await
+            .map_err(|why| format!("{label}'s test message failed, so it isn't set up for background jobs: {why}"))?;
+        let since = begun.since;
         let kept = self
-            .ask(|reply| super::Cmd::Workers(Cmd::BackgroundAnswer { worker, yes, reply }))
+            .ask(|reply| super::Cmd::Workers(Cmd::BackgroundAnswer { worker, since, reply }))
             .await??;
         Ok(if kept { CONFIRMED } else { DECLINED }.into())
+    }
+
+    /// One setup check: the stand-in's answer in tests, else the adapter in
+    /// check mode, prepared and cleaned up by the actor.
+    async fn probe(
+        &self,
+        begun: &SetupBegun,
+        run: &WorkerRun,
+        launch: &LaunchConfig,
+        probe: super::setup::Probe,
+    ) -> Result<(), String> {
+        if let Some(fake) = &begun.fake {
+            return fake(probe, &run.worker.id);
+        }
+        let made = self
+            .ask(|reply| {
+                super::Cmd::Workers(Cmd::ProbePrepare {
+                    worker: run.worker.clone(),
+                    bin: run.bin.clone(),
+                    probe,
+                    launch: launch.clone(),
+                    reply,
+                })
+            })
+            .await??;
+        let out = super::setup::run(&made, probe.within()).await;
+        let _ = self.cmds.send(super::Cmd::Workers(Cmd::ProbeDone {
+            job_id: made.job_id.clone(),
+            logins: made.logins.clone(),
+        }));
+        out
     }
 
     async fn precheck(&self, job_id: Option<String>) -> Result<Precheck, String> {
@@ -3226,9 +3326,6 @@ impl LocalAgentService {
                  {name}, pick Native Intelligence in {WHERE}"
             )));
         }
-        if !pre.allowed.iter().any(|a| a == id) {
-            return Err(refuse(format!("{name} isn't allowed on this Mac; the person can allow it in {WORKERS_WHERE}")));
-        }
         let Some(bin) = find_cli(&launch.tool_path, &worker.cli) else {
             return Err(refuse(format!(
                 "{name} isn't installed on this Mac: there's no `{}` on your login shell's PATH. Native Intelligence doesn't \
@@ -3286,6 +3383,50 @@ pub(super) fn login_run_for(launch: &LaunchConfig, id: &str) -> Result<WorkerRun
 pub const CONFIRMED: &str = "confirmed";
 pub const DECLINED: &str = "declined";
 
+/// A setup or its confirm while Local Agents are switched off.
+pub const LOCAL_AGENTS_OFF: &str = "Local Agents are switched off in the menu bar: switch them on, then try again";
+
+/// [`Cmd::SetupBegin`]'s answer: a setup under way.
+pub(super) struct SetupBegun {
+    /// The take-backs counted when it began.
+    since: u64,
+    label: String,
+    fake: Option<super::setup::FakeProbe>,
+}
+
+/// Clears the one-setup-at-a-time mark when dropped, whatever becomes of the
+/// setup (finished, refused, or dropped by its caller).
+struct SetupEnd(mpsc::UnboundedSender<super::Cmd>);
+
+impl Drop for SetupEnd {
+    fn drop(&mut self) {
+        let _ = self.0.send(super::Cmd::Workers(Cmd::SetupEnd));
+    }
+}
+
+/// Setup step 1's sentence: the agent's CLI isn't on the login shell's PATH.
+fn not_installed(label: &str, id: &str, launch: &LaunchConfig) -> String {
+    let cli = BundleWorkers::read(launch, true)
+        .registry
+        .and_then(|r| r.get(id).map(|w| w.cli.clone()))
+        .unwrap_or_else(|| id.to_string());
+    format!(
+        "{label} isn't installed on this computer: there's no `{cli}` on your login shell's PATH. Native Intelligence \
+         doesn't install it; install {label} yourself, sign in to it, then try again"
+    )
+}
+
+/// Setup step 2's sentence: the adapter's own (the registry's `signInHint`
+/// when it found no login, else why the agent couldn't start), or, when the
+/// check itself got no answer ([`super::setup::run`]'s "it …"), that.
+fn signed_in_unknown(label: &str, why: String) -> String {
+    if why.starts_with("it ") || why.starts_with("its ") {
+        format!("{label} couldn't be checked, so it isn't set up for background jobs: {why}")
+    } else {
+        why
+    }
+}
+
 /// `local_models_request_change`'s `server` for taking a server's yes for
 /// jobs back: `off:<id>` (no confirm).
 pub const JOBS_OFF: &str = "off:";
@@ -3339,7 +3480,7 @@ fn check_background(pre: &Precheck, worker: Option<&str>, bundle: &BundleWorkers
         return Err(not_allowed(&cant_run_background(id, entry.map(|w| w.label.as_str()))));
     }
     let name = entry.map_or(id, |w| w.label.as_str());
-    let yes = pre.background_agents.iter().any(|w| w == id) && pre.allowed.iter().any(|w| w == id);
+    let yes = pre.background_agents.iter().any(|w| w == id);
     if !yes {
         return Err(not_allowed(&format!(
             "{name} hasn't been allowed to run background jobs on this computer"
@@ -3682,7 +3823,7 @@ mod tests {
         assert_eq!(Stored::load(&path), Stored::default(), "missing: nothing chosen");
         let newer = Stored {
             model: Some(serde_json::json!({ "kind": "local", "server": "vllm", "model": "m" })),
-            allowed_workers: vec!["codex".into(), "cursor".into()],
+            legacy_allowed_workers: vec![serde_json::json!("codex"), serde_json::json!("cursor")],
             worker_folders: vec![serde_json::json!({ "worker": "codex", "folder": "/Users/x/site" }), serde_json::json!("newer")],
             servers: vec![],
             background_agents: vec!["codex".into()],
@@ -3695,11 +3836,14 @@ mod tests {
             use std::os::unix::fs::PermissionsExt;
             assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
         }
-        assert!(newer.allowed("codex") && !newer.allowed("claude-code"));
+        // An older build's ticks are kept for it, as written, and read by nothing here.
+        let raw: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(raw["allowedWorkers"], serde_json::json!(["codex", "cursor"]));
+        assert!(newer.background("codex") && !newer.background("claude-code"));
         std::fs::write(&path, "{ not json").unwrap();
         let broken = Stored::load(&path);
         assert!(ModelChoice::from_stored(broken.model.as_ref()).is_err(), "unreadable: never the relay");
-        assert!(broken.allowed_workers.is_empty(), "and no worker allowed");
+        assert!(broken.worker_folders.is_empty() && broken.background_agents.is_empty(), "and no yes remembered");
     }
 
     #[test]
@@ -4415,15 +4559,16 @@ mod tests {
     }
 
     /// The view for `stored` and `found`, as the actor computes it.
-    fn view(choice: ModelChoice, found: Found, allowed: &[&str]) -> L4View {
-        l4(choice, found, allowed).view
+    fn view(choice: ModelChoice, found: Found, ticked: &[&str]) -> L4View {
+        l4(choice, found, ticked).view
     }
 
-    fn l4(choice: ModelChoice, found: Found, allowed: &[&str]) -> L4 {
+    /// `ticked`: an older build's per-agent ticks in model.json (read by nothing).
+    fn l4(choice: ModelChoice, found: Found, ticked: &[&str]) -> L4 {
         let mut l4 = L4 {
             stored: Stored {
                 model: choice.to_stored(),
-                allowed_workers: allowed.iter().map(|w| w.to_string()).collect(),
+                legacy_allowed_workers: ticked.iter().map(|w| Value::from(*w)).collect(),
                 worker_folders: Vec::new(),
                 servers: Vec::new(),
                 background_agents: Vec::new(),
@@ -4602,40 +4747,24 @@ mod tests {
             registry: Some(registry()),
             clis: clis.iter().map(|c| c.to_string()).collect(),
         };
-        assert!(!view(ModelChoice::Relay, clis(BOTH, &[]), &[]).workers_shown(), "nothing installed");
+        let ids = |l: L4| l.offered().into_iter().map(|o| o.id).collect::<Vec<_>>();
+        assert!(ids(l4(ModelChoice::Relay, clis(BOTH, &[]), &[])).is_empty(), "nothing installed");
         assert!(
-            !view(ModelChoice::Relay, clis(Caps::default(), &["claude-code"]), &[]).workers_shown(),
+            ids(l4(ModelChoice::Relay, clis(Caps::default(), &["claude-code"]), &[])).is_empty(),
             "a bundle without workers"
         );
         let no_registry = Found {
             registry: None,
             ..clis(BOTH, &["claude-code"])
         };
-        assert!(!view(ModelChoice::Relay, no_registry, &[]).workers_shown(), "a bundle without a registry");
-        let v = view(ModelChoice::Relay, clis(BOTH, &["claude-code", "codex"]), &[]);
-        assert_eq!(
-            v.workers_menu(),
-            vec![
-                choice(
-                    "claude-code",
-                    "Allow Claude Code (your own Claude Code account, with network access)",
-                    false
-                ),
-                choice("codex", "Allow Codex (your own Codex account, with network access)", false),
-            ],
-            "each from the registry's label"
-        );
-        // Allowed and since uninstalled (or an older bundle): still there, to take back.
-        let kept = view(ModelChoice::Relay, clis(Caps::default(), &[]), &["codex"]);
-        assert_eq!(
-            kept.workers_menu(),
-            vec![choice("codex", "Allow Codex (your own Codex account, with network access)", true)]
-        );
-        assert!(kept.worker_allowed("codex") && !kept.worker_allowed("claude-code"));
-        // One the registry no longer lists (or before Rust read it): named by
-        // its id; a stored id of another shape is left out.
-        let gone = view(ModelChoice::Relay, Found::default(), &["cursor", "Not An Id"]);
-        assert_eq!(gone.workers_menu(), vec![choice("cursor", "Allow cursor (not in this build)", true)]);
+        assert!(ids(l4(ModelChoice::Relay, no_registry, &[])).is_empty(), "a bundle without a registry");
+        // Allowed by default (2026-12-09): listed and installed is enough.
+        assert_eq!(ids(l4(ModelChoice::Relay, clis(BOTH, &["claude-code", "codex"]), &[])), ["claude-code", "codex"]);
+        // An older build's ticks change nothing, either way.
+        assert_eq!(ids(l4(ModelChoice::Relay, clis(BOTH, &["codex"]), &["claude-code", "cursor"])), ["codex"]);
+        // The tray has no Coding Agents menu: the view carries only the model.
+        let v = view(ModelChoice::Relay, clis(BOTH, &["claude-code", "codex"]), &["codex"]);
+        assert!(!v.model_menu().iter().any(|l| matches!(l, MenuLine::Choice { id, .. } if id == "codex" || id == "claude-code")));
     }
 
     #[test]
@@ -4651,24 +4780,22 @@ mod tests {
             label: label.into(),
             ..WorkerOffer::default()
         };
-        assert_eq!(l4(ModelChoice::Relay, found(BOTH), &[]).offered(), Vec::<WorkerOffer>::new(), "nothing allowed");
-        assert_eq!(
-            l4(ModelChoice::Relay, found(BOTH), &["codex", "cursor"]).offered(),
-            vec![offer("codex", "Codex")],
-            "allowed, listed and installed"
-        );
+        let both = vec![offer("claude-code", "Claude Code"), offer("codex", "Codex")];
+        assert_eq!(l4(ModelChoice::Relay, found(BOTH), &[]).offered(), both, "listed and installed: nothing to tick");
+        assert_eq!(l4(ModelChoice::Relay, found(BOTH), &["codex", "cursor"]).offered(), both, "old ticks change nothing");
         let installed_one = Found {
             clis: vec!["claude-code".into()],
             ..found(BOTH)
         };
         assert_eq!(
-            l4(ModelChoice::Relay, installed_one, &["codex", "claude-code"]).offered(),
-            vec![offer("claude-code", "Claude Code")]
+            l4(ModelChoice::Relay, installed_one, &["codex"]).offered(),
+            vec![offer("claude-code", "Claude Code")],
+            "only what is installed"
         );
-        assert_eq!(l4(ModelChoice::Relay, found(Caps::default()), &["codex"]).offered(), Vec::<WorkerOffer>::new());
+        assert_eq!(l4(ModelChoice::Relay, found(Caps::default()), &[]).offered(), Vec::<WorkerOffer>::new());
         assert_eq!(
-            l4(local(LocalServer::Ollama, "m"), found(BOTH), &["codex"]).offered(),
-            vec![offer("codex", "Codex")],
+            l4(local(LocalServer::Ollama, "m"), found(BOTH), &[]).offered(),
+            both,
             "offered on a local model too: a start in a folder is refused there, a background job runs"
         );
     }
@@ -4794,6 +4921,10 @@ done
         /// sweep runs; the login return is only recorded).
         fence_calls: Arc<Mutex<Vec<String>>>,
         logins: Arc<Mutex<Vec<super::super::fence::LoginReturn>>>,
+        /// The setup checks' answers (sign-in, test message): passed unless set.
+        probe_answers: Arc<Mutex<(Result<(), String>, Result<(), String>)>>,
+        /// The setup checks run, in order: (check, agent).
+        probes: Arc<Mutex<Vec<(super::super::setup::Probe, String)>>>,
     }
 
     fn rig_with(model_json: Option<&str>) -> Rig {
@@ -4883,6 +5014,17 @@ done
                 got.lock().unwrap().push(run.clone());
             }),
         };
+        let probe_answers = Arc::new(Mutex::new((Ok(()), Ok(()))));
+        let probes = Arc::new(Mutex::new(Vec::new()));
+        let (answers, ran) = (probe_answers.clone(), probes.clone());
+        actor.l4.fake_probe = Some(Arc::new(move |probe, worker: &str| {
+            ran.lock().unwrap().push((probe, worker.to_string()));
+            let a = answers.lock().unwrap();
+            match probe {
+                super::super::setup::Probe::SignIn => a.0.clone(),
+                super::super::setup::Probe::Turn => a.1.clone(),
+            }
+        }));
         tokio::spawn(actor.run());
         Rig {
             svc,
@@ -4895,6 +5037,8 @@ done
             looks,
             fence_calls,
             logins,
+            probe_answers,
+            probes,
         }
     }
 
@@ -4993,6 +5137,16 @@ done
             self.svc.models().await.unwrap();
         }
 
+        /// Settings › Model providers' remove: every yes for `worker` taken back.
+        async fn remove(&self, worker: &str) {
+            assert_eq!(self.svc.background_request(worker.into(), false).await.unwrap(), CONFIRMED);
+        }
+
+        /// Settings' one-click setup, on the rig's bundle.
+        async fn set_up(&self, worker: &str) -> Result<String, String> {
+            self.svc.background_setup(worker.into(), self.launch.clone()).await
+        }
+
         async fn choose_local(&self, model: &str) {
             self.found(vec![found(LocalServer::Ollama, true, &[model])], &[]).await;
             self.svc.set_model(local(LocalServer::Ollama, model)).await.unwrap();
@@ -5000,29 +5154,11 @@ done
     }
 
     #[tokio::test]
-    async fn a_worker_needs_the_persons_yes_then_runs_its_adapter_without_the_relay() {
+    async fn an_installed_worker_is_allowed_by_default_then_runs_its_adapter_without_the_relay() {
         let rig = rig().await;
-        assert_eq!(
-            rig.start(Some("claude-code")).await.unwrap_err(),
-            "Claude Code isn't allowed on this Mac; the person can allow it in the menu bar's Local Agents → \
-             Coding Agents"
-        );
-        assert!(rig.jobs_on_disk().jobs.is_empty() && rig.rec.events.lock().unwrap().is_empty());
-        // The yes needs a bundle that runs workers (Rust has looked).
+        // Nothing to tick (2026-12-09): listed in the registry and installed.
         rig.found(vec![], &["claude-code"]).await;
-        rig.svc.allow_worker("claude-code".into(), true).await.unwrap();
-        assert_eq!(rig.on_disk().allowed_workers, vec!["claude-code".to_string()]);
-        rig.svc.models().await.unwrap();
-        assert_eq!(
-            rig.rec.last_tray().unwrap().l4.workers,
-            vec![WorkerItem {
-                id: "claude-code".into(),
-                label: Some("Claude Code".into()),
-                allowed: true,
-                background: Some(false),
-            }],
-            "the tray redraws with it"
-        );
+        assert!(rig.on_disk().legacy_allowed_workers.is_empty(), "no yes stored for it");
         assert_eq!(
             rig.svc.status().await.unwrap().workers,
             vec![WorkerOffer {
@@ -5030,7 +5166,7 @@ done
                 label: "Claude Code".into(),
                 ..WorkerOffer::default()
             }],
-            "and the page may now name it"
+            "the page may name it"
         );
 
         let id = rig.start(Some("claude-code")).await.unwrap();
@@ -5078,7 +5214,6 @@ done
     async fn every_worker_launch_waits_for_a_yes_on_the_mac_and_a_no_runs_nothing() {
         let rig = rig().await;
         rig.found(vec![], &["claude-code"]).await;
-        rig.svc.allow_worker("claude-code".into(), true).await.unwrap();
         let args = StartArgs {
             job_id: Some(uuid::Uuid::new_v4().to_string()),
             ..rig.args(Some("claude-code"))
@@ -5142,7 +5277,6 @@ done
     async fn a_worker_confirm_nobody_answers_is_a_no_and_one_is_up_at_a_time() {
         let rig = rig().await;
         rig.found(vec![], &["claude-code"]).await;
-        rig.svc.allow_worker("claude-code".into(), true).await.unwrap();
         rig.rec.hold.store(true, Ordering::SeqCst);
         let meanwhile = async {
             let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
@@ -5178,7 +5312,6 @@ done
     async fn a_stop_while_the_person_is_asked_wins_over_their_yes() {
         let rig = rig().await;
         rig.found(vec![], &["claude-code"]).await;
-        rig.svc.allow_worker("claude-code".into(), true).await.unwrap();
         rig.rec.hold.store(true, Ordering::SeqCst);
         let id = uuid::Uuid::new_v4().to_string();
         let args = StartArgs {
@@ -5198,7 +5331,7 @@ done
         let (started, ()) = tokio::join!(rig.svc.start_with(args, rig.launch.clone()), meanwhile);
         assert_eq!(started.unwrap_err(), "stopped before it started");
         assert!(rig.jobs_on_disk().jobs.is_empty() && rig.rec.events.lock().unwrap().is_empty());
-        // The person did say yes, and the agent is still on: remembered.
+        // The person did say yes, and nothing was taken back: remembered.
         assert_eq!(rig.on_disk().worker_folders.len(), 1);
     }
 
@@ -5206,7 +5339,6 @@ done
     async fn a_yes_after_the_agent_was_switched_off_is_not_remembered() {
         let rig = rig().await;
         rig.found(vec![], &["claude-code"]).await;
-        rig.svc.allow_worker("claude-code".into(), true).await.unwrap();
         rig.rec.hold.store(true, Ordering::SeqCst);
         let meanwhile = async {
             let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
@@ -5214,8 +5346,8 @@ done
                 assert!(tokio::time::Instant::now() < deadline, "never asked");
                 tokio::time::sleep(Duration::from_millis(10)).await;
             }
-            // Switched off in the menu bar while the confirm is up, then "Run".
-            rig.svc.allow_worker("claude-code".into(), false).await.unwrap();
+            // Removed in Settings while the confirm is up, then "Run".
+            rig.remove("claude-code").await;
             let yes = rig.rec.open.lock().unwrap().pop().unwrap();
             let _ = yes.send(true);
         };
@@ -5223,29 +5355,25 @@ done
         assert!(started.is_err(), "it doesn't run");
         assert!(rig.on_disk().worker_folders.is_empty(), "and the folder isn't brought back");
         rig.rec.hold.store(false, Ordering::SeqCst);
-        rig.svc.allow_worker("claude-code".into(), true).await.unwrap();
         rig.start(Some("claude-code")).await.unwrap();
-        assert_eq!(rig.rec.asked.lock().unwrap().len(), 2, "switched on again: asked afresh");
+        assert_eq!(rig.rec.asked.lock().unwrap().len(), 2, "asked afresh");
     }
 
     #[tokio::test]
-    async fn switching_off_holds_even_when_it_cant_be_saved() {
+    async fn removing_holds_even_when_it_cant_be_saved() {
         let rig = rig().await;
         rig.found(vec![], &["claude-code"]).await;
-        rig.svc.allow_worker("claude-code".into(), true).await.unwrap();
         let id = rig.start(Some("claude-code")).await.unwrap();
         rig.waiting(&id).await;
+        assert_eq!(rig.on_disk().worker_folders.len(), 1, "the folder's yes is remembered");
         // The save's temp file can't be written: a folder is in its place.
         std::fs::create_dir_all(rig.base.join("data/local-agent").join(format!("{STORE_FILE}.tmp"))).unwrap();
-        rig.svc.allow_worker("claude-code".into(), false).await.unwrap();
-        let view = rig.svc.models().await.unwrap();
-        assert!(!view.worker_allowed("claude-code"), "off, in memory");
-        assert_eq!(rig.on_disk().allowed_workers, ["claude-code"], "on disk as it was");
+        rig.remove("claude-code").await;
+        assert_eq!(rig.on_disk().worker_folders.len(), 1, "on disk as it was");
         rig.exit_of(&id).await;
-        assert!(rig.start(Some("claude-code")).await.unwrap_err().contains("isn't allowed on this Mac"));
-        // Switching on fails closed.
-        assert!(rig.svc.allow_worker("claude-code".into(), true).await.is_err());
-        assert!(!rig.svc.models().await.unwrap().worker_allowed("claude-code"));
+        // Forgotten in memory: the next start asks again.
+        rig.start(Some("claude-code")).await.unwrap();
+        assert_eq!(rig.rec.asked.lock().unwrap().len(), 2, "asked again, the yes taken back for this run");
     }
 
     #[tokio::test]
@@ -5253,7 +5381,7 @@ done
         let mut rig = rig_with(Some(r#"{"allowedWorkers":["claude-code"],"workerFolders":5}"#));
         rig.grant = rig.svc.add_grant(rig.base.join("home/project"), GrantMode::Read).await.unwrap().id;
         rig.found(vec![], &["claude-code"]).await;
-        assert!(rig.svc.status().await.unwrap().workers.is_empty(), "nothing allowed");
+        assert!(rig.svc.status().await.unwrap().workers.is_empty(), "an unreadable model.json: nothing offered");
         assert!(rig.start(Some("claude-code")).await.is_err());
         assert!(rig.rec.asked.lock().unwrap().is_empty() && rig.rec.events.lock().unwrap().is_empty(), "nothing ran");
     }
@@ -5268,7 +5396,6 @@ done
         let mut rig = rig_tuned(None, |t| t.idle_check_every = Duration::from_secs(3600));
         rig.grant = rig.svc.add_grant(rig.base.join("home/project"), GrantMode::Read).await.unwrap().id;
         rig.found(vec![], &["claude-code"]).await;
-        rig.svc.allow_worker("claude-code".into(), true).await.unwrap();
         let id = rig.start(Some("claude-code")).await.unwrap();
         rig.waiting(&id).await;
         tokio::time::sleep(Duration::from_millis(300)).await;
@@ -5304,8 +5431,6 @@ done
         let sub = rig.svc.add_grant(sub, GrantMode::Read).await.unwrap().id;
         let sibling = rig.svc.add_grant(sibling, GrantMode::Read).await.unwrap().id;
         rig.found(vec![], &["claude-code", "codex"]).await;
-        rig.svc.allow_worker("claude-code".into(), true).await.unwrap();
-        rig.svc.allow_worker("codex".into(), true).await.unwrap();
         rig.start(Some("claude-code")).await.unwrap();
         assert_eq!(rig.rec.asked.lock().unwrap().len(), 1);
         rig.start(Some("claude-code")).await.unwrap();
@@ -5326,22 +5451,25 @@ done
     }
 
     #[tokio::test]
-    async fn switching_a_worker_off_forgets_its_folders() {
+    async fn removing_a_worker_forgets_its_folders_and_stops_its_jobs() {
         let rig = rig().await;
         rig.found(vec![], &["claude-code", "codex"]).await;
-        rig.svc.allow_worker("claude-code".into(), true).await.unwrap();
-        rig.svc.allow_worker("codex".into(), true).await.unwrap();
         let first = rig.start(Some("claude-code")).await.unwrap();
-        rig.start(Some("codex")).await.unwrap();
+        let other = rig.start(Some("codex")).await.unwrap();
         assert_eq!(rig.on_disk().worker_folders.len(), 2);
         rig.waiting(&first).await;
-        rig.svc.allow_worker("claude-code".into(), false).await.unwrap();
+        rig.waiting(&other).await;
+        rig.remove("claude-code").await;
         let folders = rig.on_disk().worker_folders;
         assert_eq!(folders.len(), 1, "Codex's yes stays: {folders:?}");
         assert_eq!(folders[0]["worker"], "codex");
-        rig.svc.allow_worker("claude-code".into(), true).await.unwrap();
+        rig.exit_of(&first).await;
+        assert!(
+            !rig.rec.events.lock().unwrap().iter().any(|e| e.job_id == other && e.event["reason"].is_string()),
+            "Codex's job runs on"
+        );
         rig.start(Some("claude-code")).await.unwrap();
-        assert_eq!(rig.rec.asked.lock().unwrap().len(), 3, "switched on again: asked afresh");
+        assert_eq!(rig.rec.asked.lock().unwrap().len(), 3, "asked afresh");
     }
 
     #[tokio::test]
@@ -5382,7 +5510,6 @@ done
         // Deleted and made again at the same path: the yes is for the path,
         // so it still holds (by design).
         let kept = Stored {
-            allowed_workers: vec!["claude-code".into()],
             worker_folders: vec![serde_json::json!({ "worker": "claude-code", "folder": site_s })],
             ..Stored::default()
         };
@@ -5396,7 +5523,6 @@ done
         std::os::unix::fs::symlink(&elsewhere, &site).unwrap();
         assert_eq!(yes_folder(site_s), None, "now resolves elsewhere: no yes");
         let stored = Stored {
-            allowed_workers: vec!["claude-code".into()],
             worker_folders: vec![serde_json::json!({ "worker": "claude-code", "folder": site_s })],
             ..Stored::default()
         };
@@ -5424,7 +5550,6 @@ done
         std::fs::create_dir_all(rig.base.join("home/other")).unwrap();
         let other = rig.svc.add_grant(rig.base.join("home/other"), GrantMode::Read).await.unwrap().id;
         rig.found(vec![], &["claude-code"]).await;
-        rig.svc.allow_worker("claude-code".into(), true).await.unwrap();
         rig.rec.answers.lock().unwrap().push_back(false);
         assert_eq!(rig.start(Some("claude-code")).await.unwrap_err(), SAID_NO);
         let err = rig.start(Some("claude-code")).await.unwrap_err();
@@ -5453,7 +5578,6 @@ done
     async fn a_job_waiting_on_its_confirm_is_reported_live() {
         let rig = rig().await;
         rig.found(vec![], &["claude-code"]).await;
-        rig.svc.allow_worker("claude-code".into(), true).await.unwrap();
         rig.rec.hold.store(true, Ordering::SeqCst);
         let id = uuid::Uuid::new_v4().to_string();
         let args = StartArgs {
@@ -5539,7 +5663,6 @@ while IFS= read -r line; do case "$line" in *'"type":"stop"'*) exit 0;; esac; do
     async fn a_server_supplied_session_never_reaches_a_worker() {
         let rig = rig().await;
         rig.found(vec![], &["claude-code"]).await;
-        rig.svc.allow_worker("claude-code".into(), true).await.unwrap();
         let with_resume = |id: Option<&str>, session: &str| StartArgs {
             job_id: id.map(str::to_string),
             resume: Some(super::super::ResumeArgs {
@@ -5611,7 +5734,6 @@ while IFS= read -r line; do case "$line" in *'"type":"stop"'*) exit 0;; esac; do
         let rig = rig().await;
         std::fs::remove_file(rig.base.join("bin/codex")).unwrap();
         rig.found(vec![], &["claude-code"]).await;
-        rig.svc.allow_worker("codex".into(), true).await.unwrap();
         // Every slot holds an idle job: a start that went ahead would park one.
         for _ in 0..MAX_RUNNING {
             let id = rig.start(None).await.unwrap();
@@ -5664,7 +5786,6 @@ while IFS= read -r line; do case "$line" in *'"type":"stop"'*) exit 0;; esac; do
         let rig = rig().await;
         std::fs::write(rig.base.join("agent/BUNDLE.json"), r#"{"webCommit":"eecf7a3d4"}"#).unwrap();
         rig.found(vec![], &["claude-code"]).await;
-        rig.svc.allow_worker("claude-code".into(), true).await.unwrap();
         assert_eq!(rig.start(Some("claude-code")).await.unwrap_err(), NO_WORKERS);
         std::fs::write(rig.base.join("agent/BUNDLE.json"), r#"{"capabilities":["workers"]}"#).unwrap();
         // Without either the adapter or the registry, the capability is off.
@@ -5756,7 +5877,6 @@ while IFS= read -r line; do case "$line" in *'"type":"stop"'*) exit 0;; esac; do
 
         // A worker would send the folder to its vendor.
         rig.found(vec![], &["claude-code"]).await;
-        rig.svc.allow_worker("claude-code".into(), true).await.unwrap();
         assert_eq!(
             rig.start(Some("claude-code")).await.unwrap_err(),
             "this Mac uses a local model: the model runs here, and Native Intelligence tools still go through Native Intelligence. To use \
@@ -5829,7 +5949,6 @@ while IFS= read -r line; do case "$line" in *'"type":"stop"'*) exit 0;; esac; do
     async fn switching_to_a_local_model_parks_or_stops_what_runs_on_the_relay_or_a_worker() {
         let rig = rig().await;
         rig.found(vec![], &["claude-code"]).await;
-        rig.svc.allow_worker("claude-code".into(), true).await.unwrap();
         let idle = rig.start(None).await.unwrap();
         let worker = rig.start(Some("claude-code")).await.unwrap();
         let busy = rig.start(None).await.unwrap();
@@ -5856,17 +5975,16 @@ while IFS= read -r line; do case "$line" in *'"type":"stop"'*) exit 0;; esac; do
                 .count()
         };
         let before = exits();
-        rig.svc.allow_worker("claude-code".into(), false).await.unwrap();
+        rig.remove("claude-code").await;
         let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
         while exits() == before {
             assert!(tokio::time::Instant::now() < deadline, "the worker kept running");
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
-        assert_eq!(
-            rig.resume(&worker).await.unwrap_err(),
-            "Claude Code isn't allowed on this Mac; the person can allow it in the menu bar's Local Agents → \
-             Coding Agents"
-        );
+        // Its folder's yes went with it: the next launch asks again.
+        let asked = rig.rec.asked.lock().unwrap().len();
+        rig.resume(&worker).await.unwrap();
+        assert_eq!(rig.rec.asked.lock().unwrap().len(), asked + 1, "asked again");
     }
 
     /// Asks to widen its fence as soon as it starts.
@@ -5881,7 +5999,6 @@ while IFS= read -r line; do case "$line" in *'"type":"stop"'*) exit 0;; esac; do
     async fn a_worker_can_never_widen_its_fence() {
         let rig = rig().await;
         rig.found(vec![], &["claude-code"]).await;
-        rig.svc.allow_worker("claude-code".into(), true).await.unwrap();
         std::fs::write(rig.base.join("agent/workers/worker.sh"), FENCE_ASKER).unwrap();
         let id = rig.start(Some("claude-code")).await.unwrap();
         // Refused without asking: the Recorder would panic if asked.
@@ -5898,7 +6015,6 @@ while IFS= read -r line; do case "$line" in *'"type":"stop"'*) exit 0;; esac; do
     async fn a_worker_never_gets_the_session_token_on_stdin_either() {
         let rig = rig().await;
         rig.found(vec![], &["claude-code"]).await;
-        rig.svc.allow_worker("claude-code".into(), true).await.unwrap();
         let worker = rig.start(Some("claude-code")).await.unwrap();
         let eve = rig.start(None).await.unwrap();
         rig.waiting(&worker).await;
@@ -5936,7 +6052,6 @@ while IFS= read -r line; do case "$line" in *'"type":"stop"'*) exit 0;; esac; do
     async fn workers_take_the_same_slots_and_are_parked_like_eve() {
         let rig = rig().await;
         rig.found(vec![], &["claude-code"]).await;
-        rig.svc.allow_worker("claude-code".into(), true).await.unwrap();
         let mut ids = Vec::new();
         for _ in 0..MAX_RUNNING {
             let id = rig.start(Some("claude-code")).await.unwrap();
@@ -5967,12 +6082,12 @@ while IFS= read -r line; do case "$line" in *'"type":"stop"'*) exit 0;; esac; do
         );
         rig.svc.set_model(ModelChoice::Relay).await.unwrap();
         assert_eq!(rig.on_disk().model, None);
-        assert_eq!(rig.on_disk().allowed_workers, vec!["codex".to_string()], "the yes is kept");
+        assert_eq!(rig.on_disk().legacy_allowed_workers, vec![Value::from("codex")], "an older build's tick is kept");
         rig.start(None).await.unwrap();
     }
 
     #[tokio::test]
-    async fn rust_looks_only_while_a_folder_is_shared_and_agents_are_on() {
+    async fn rust_looks_whenever_agents_are_on_even_with_no_folder_shared() {
         let rig = rig().await;
         let looks = Arc::new(AtomicUsize::new(0));
         let n = looks.clone();
@@ -5992,9 +6107,9 @@ while IFS= read -r line; do case "$line" in *'"type":"stop"'*) exit 0;; esac; do
         while !rig
             .rec
             .last_tray()
-            .is_some_and(|t| t.l4.model_shown() && t.l4.workers_shown())
+            .is_some_and(|t| t.l4.model_shown())
         {
-            assert!(tokio::time::Instant::now() < deadline, "the submenus never showed");
+            assert!(tokio::time::Instant::now() < deadline, "the model menu never showed");
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
         let quiet = || {
@@ -6015,8 +6130,18 @@ while IFS= read -r line; do case "$line" in *'"type":"stop"'*) exit 0;; esac; do
             assert!(tokio::time::Instant::now() < deadline, "no look once back on");
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
+        // No folder shared: an installed coding agent is still looked for,
+        // so Settings can offer its setup (2026-12-09).
         rig.svc.remove_grant(rig.grant.clone()).await.unwrap();
-        quiet().await;
+        let before = looks.load(Ordering::SeqCst);
+        while looks.load(Ordering::SeqCst) == before {
+            assert!(tokio::time::Instant::now() < deadline, "no look with no folder shared");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert_eq!(
+            rig.svc.status().await.unwrap().workers.iter().map(|w| w.id.as_str()).collect::<Vec<_>>(),
+            ["codex"]
+        );
     }
 
     #[test]
@@ -6064,9 +6189,8 @@ while IFS= read -r line; do case "$line" in *'"type":"stop"'*) exit 0;; esac; do
             worker: Some("codex".into()),
             ..Job::new("j", "g", "r", super::super::state::JobStatus::Starting, "t")
         });
-        actor.l4.checked.insert("j".into(), worker.clone());
-        assert_eq!(actor.run_spec("j"), Err(CHANGED.into()), "the yes was taken back");
-        actor.l4.stored.allowed_workers = vec!["codex".into()];
+        // No per-agent yes to check (2026-12-09): a folder's yes is the
+        // launch's own check ([`Actor::worker_remembered`], or its confirm).
         actor.l4.checked.insert("j".into(), worker.clone());
         assert_eq!(actor.run_spec("j"), Ok(worker.clone()));
         // A new check drops an older result: only a fresh one reaches a launch.
@@ -6078,8 +6202,9 @@ while IFS= read -r line; do case "$line" in *'"type":"stop"'*) exit 0;; esac; do
         });
         assert!(!actor.l4.checked.contains_key("j"));
         assert!(rx.try_recv().is_ok_and(|p| !p.live && p.recorded.as_deref() == Some("codex")));
-        // Taking back Codex's yes leaves an unrelated start alone; a Codex
-        // start being prepared is refused by its launch (above), not here.
+        // Stopping Codex's jobs leaves an unrelated start alone (a Codex
+        // start being prepared is stopped by the removal itself:
+        // [`Actor::background_off`]).
         actor.preparing.insert(
             "eve-start".into(),
             super::super::Preparing {
@@ -6091,9 +6216,10 @@ while IFS= read -r line; do case "$line" in *'"type":"stop"'*) exit 0;; esac; do
                 worker: None,
                 created_at: "t".into(),
                 branch: None,
+                yeses_at: 0,
             },
         );
-        actor.stop_jobs_where("Codex is no longer allowed", |j| j.worker.as_deref() == Some("codex"));
+        actor.stop_jobs_where("codex was removed on this computer", |j| j.worker.as_deref() == Some("codex"));
         assert!(!actor.preparing["eve-start"].stopped);
     }
 
@@ -6177,7 +6303,6 @@ done
     async fn a_workers_finish_never_commits_a_file_that_runs_by_itself() {
         let rig = rig().await;
         rig.found(vec![], &["claude-code"]).await;
-        rig.svc.allow_worker("claude-code".into(), true).await.unwrap();
         std::fs::write(rig.base.join("agent/workers/worker.sh"), WORKER_EDIT).unwrap();
         let repo = rig.base.join("home/repo");
         std::fs::create_dir_all(&repo).unwrap();
@@ -6231,7 +6356,6 @@ done
     async fn a_workers_exit_sweeps_its_fence_then_returns_its_logins() {
         let rig = rig().await;
         rig.found(vec![], &["claude-code"]).await;
-        rig.svc.allow_worker("claude-code".into(), true).await.unwrap();
         let eve = rig.start(None).await.unwrap();
         rig.waiting(&eve).await;
         rig.svc.stop(eve.clone()).await.unwrap();
@@ -6271,7 +6395,6 @@ done
     async fn a_worker_that_never_got_going_is_swept_and_its_logins_returned_before_its_folder_goes() {
         let rig = rig().await;
         rig.found(vec![], &["claude-code"]).await;
-        rig.svc.allow_worker("claude-code".into(), true).await.unwrap();
         let mut launch = rig.launch.clone();
         launch.node = rig.base.join("no-such-node");
         let id = uuid::Uuid::new_v4().to_string();
@@ -6314,7 +6437,6 @@ done
     async fn a_workers_commit_waits_for_the_sweep_outside_its_adapters_tree() {
         let rig = rig().await;
         rig.found(vec![], &["claude-code"]).await;
-        rig.svc.allow_worker("claude-code".into(), true).await.unwrap();
         std::fs::write(rig.base.join("agent/workers/worker.sh"), WORKER_CLEAN_EDIT).unwrap();
         let repo = rig.base.join("home/repo");
         std::fs::create_dir_all(&repo).unwrap();
@@ -6361,7 +6483,6 @@ done
     async fn a_worker_is_told_the_ports_of_our_listeners_running_when_it_launches() {
         let rig = rig().await;
         rig.found(vec![], &["claude-code"]).await;
-        rig.svc.allow_worker("claude-code".into(), true).await.unwrap();
         // Our own agent's job, its eve server on 4123 (its `ready` line).
         let eve = rig.start(None).await.unwrap();
         rig.waiting(&eve).await;
@@ -6585,7 +6706,6 @@ done
     async fn a_background_job_runs_only_on_the_background_yes_restricted_in_an_empty_private_folder() {
         let rig = rig().await;
         rig.found(vec![], &["claude-code"]).await;
-        rig.svc.allow_worker("claude-code".into(), true).await.unwrap();
         let status = rig.svc.status().await.unwrap();
         assert!(status.background_jobs, "this app takes background starts");
         assert!(status.background_agents.is_empty(), "no background yes yet");
@@ -6597,28 +6717,17 @@ done
         assert!(rig.jobs_on_disk().jobs.is_empty());
 
         // The yes: one native confirm, its safe button the default.
-        assert_eq!(rig.svc.background_request("claude-code".into(), true).await.unwrap(), CONFIRMED);
+        assert_eq!(rig.set_up("claude-code").await.unwrap(), CONFIRMED);
         let asked = rig.asked();
         assert_eq!(asked.len(), 1);
         assert_eq!(asked[0].deny, super::super::prompts::BACKGROUND_DENY);
         assert!(asked[0].title.contains("Claude Code") && asked[0].body.contains("Dreamer"), "{:?}", asked[0]);
         assert!(asked[0].body.contains("subscription") && asked[0].body.contains("no shell, no files and no web"));
         // Asked once: a second yes is already there.
-        assert_eq!(rig.svc.background_request("claude-code".into(), true).await.unwrap(), CONFIRMED);
+        assert_eq!(rig.set_up("claude-code").await.unwrap(), CONFIRMED);
         assert_eq!(rig.asked().len(), 1, "never asked twice");
         assert_eq!(rig.on_disk().background_agents, vec!["claude-code".to_string()]);
         assert_eq!(rig.svc.status().await.unwrap().background_agents, vec!["claude-code".to_string()]);
-        rig.svc.models().await.unwrap();
-        let tray = rig.rec.last_tray().unwrap();
-        assert!(tray.l4.background_on("claude-code"), "the tray shows the yes");
-        assert!(
-            tray.l4.workers_menu().contains(&MenuLine::Choice {
-                id: format!("{BACKGROUND_MENU}claude-code"),
-                label: background_label("Claude Code"),
-                checked: true,
-            }),
-            "and offers to turn it off"
-        );
 
         // Now it starts, with no confirm: read only, restricted, in a fresh
         // scratch folder of its own.
@@ -6676,8 +6785,7 @@ done
         let rig = rig().await;
         let both = || rig.found(vec![found(LocalServer::Ollama, true, &["llama3.1:8b"])], &["claude-code"]);
         both().await;
-        rig.svc.allow_worker("claude-code".into(), true).await.unwrap();
-        rig.svc.background_request("claude-code".into(), true).await.unwrap();
+        rig.set_up("claude-code").await.unwrap();
         // One started on the relay keeps running through the switch; a job in a folder is parked.
         let before = rig.start_background(background_args(Some("claude-code"))).await.unwrap();
         let folder = rig.start(Some("claude-code")).await.unwrap();
@@ -6707,8 +6815,7 @@ done
     async fn a_background_resume_runs_in_a_fresh_scratch_folder_again() {
         let rig = rig().await;
         rig.found(vec![], &["claude-code"]).await;
-        rig.svc.allow_worker("claude-code".into(), true).await.unwrap();
-        rig.svc.background_request("claude-code".into(), true).await.unwrap();
+        rig.set_up("claude-code").await.unwrap();
         let id = rig.start_background(background_args(Some("claude-code"))).await.unwrap();
         rig.given(&id, 0).await;
         rig.waiting(&id).await;
@@ -6734,20 +6841,15 @@ done
         let rig = rig().await;
         rig.found(vec![], &["claude-code", "codex"]).await;
         // Codex can't yet run without its own file-editing tool.
-        rig.svc.allow_worker("codex".into(), true).await.unwrap();
         assert_eq!(
-            rig.svc.background_request("codex".into(), true).await.unwrap_err(),
+            rig.set_up("codex").await.unwrap_err(),
             CODEX_NO_BACKGROUND
         );
-        // Not offered here (not allowed in the tray): an error, no confirm.
-        let err = rig.svc.background_request("claude-code".into(), true).await.unwrap_err();
-        assert!(err.contains("isn't available on this computer"), "{err}");
-        assert!(rig.svc.background_request("cursor".into(), true).await.is_err(), "not in the registry");
+        assert!(rig.set_up("cursor").await.is_err(), "not in the registry");
         assert!(rig.svc.background_request("../x".into(), false).await.is_err(), "not an id");
         assert!(rig.asked().is_empty(), "none of these asked");
 
-        rig.svc.allow_worker("claude-code".into(), true).await.unwrap();
-        rig.svc.background_request("claude-code".into(), true).await.unwrap();
+        rig.set_up("claude-code").await.unwrap();
         assert_eq!(rig.svc.status().await.unwrap().background_agents, vec!["claude-code".to_string()]);
 
         let codex = rig.start_background(background_args(Some("codex"))).await.unwrap_err();
@@ -6776,9 +6878,8 @@ done
     async fn a_no_or_no_answer_leaves_background_jobs_off() {
         let rig = rig().await;
         rig.found(vec![], &["claude-code"]).await;
-        rig.svc.allow_worker("claude-code".into(), true).await.unwrap();
         rig.rec.answers.lock().unwrap().push_back(false);
-        assert_eq!(rig.svc.background_request("claude-code".into(), true).await.unwrap(), DECLINED);
+        assert_eq!(rig.set_up("claude-code").await.unwrap(), DECLINED);
         assert!(rig.on_disk().background_agents.is_empty());
         assert!(rig.svc.status().await.unwrap().background_agents.is_empty());
         // Off when already off: confirmed, nothing asked.
@@ -6787,33 +6888,122 @@ done
     }
 
     #[tokio::test]
-    async fn switching_a_coding_agent_off_in_the_tray_clears_its_background_yes() {
+    async fn removing_a_coding_agent_clears_its_background_yes() {
         let rig = rig().await;
         rig.found(vec![], &["claude-code"]).await;
-        rig.svc.allow_worker("claude-code".into(), true).await.unwrap();
-        rig.svc.background_request("claude-code".into(), true).await.unwrap();
+        rig.set_up("claude-code").await.unwrap();
         let id = rig.start_background(background_args(Some("claude-code"))).await.unwrap();
         rig.given(&id, 0).await;
-        rig.svc.allow_worker("claude-code".into(), false).await.unwrap();
+        rig.remove("claude-code").await;
         rig.exit_of(&id).await;
         assert!(rig.on_disk().background_agents.is_empty(), "the yes goes with the agent");
         assert!(rig.svc.status().await.unwrap().background_agents.is_empty());
-        rig.svc.models().await.unwrap();
-        let tray = rig.rec.last_tray().unwrap();
-        assert!(!tray.l4.background_on("claude-code"));
-        assert!(
-            !tray.l4.workers_menu().iter().any(|l| matches!(l, MenuLine::Choice { id, .. } if id.starts_with(BACKGROUND_MENU))),
-            "no background item for an agent that isn't allowed"
+        let refused = rig.start_background(background_args(Some("claude-code"))).await.unwrap_err();
+        assert!(refused.starts_with(BACKGROUND_NOT_ALLOWED), "{refused}");
+        // Set up again: the whole setup, the confirm included.
+        assert_eq!(rig.set_up("claude-code").await.unwrap(), CONFIRMED);
+        assert_eq!(rig.asked().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn setup_checks_installed_signed_in_the_yes_then_a_test_message_and_only_then_keeps_it() {
+        use super::super::setup::Probe;
+        let rig = rig().await;
+        rig.found(vec![], &["claude-code"]).await;
+        assert_eq!(rig.set_up("claude-code").await.unwrap(), CONFIRMED);
+        assert_eq!(
+            *rig.probes.lock().unwrap(),
+            vec![(Probe::SignIn, "claude-code".to_string()), (Probe::Turn, "claude-code".to_string())],
+            "signed in, then (after the yes) the test message"
         );
-        // Allowed again: the background yes isn't back by itself.
-        rig.svc.allow_worker("claude-code".into(), true).await.unwrap();
+        assert_eq!(rig.asked().len(), 1);
+        assert_eq!(rig.asked()[0].title, "Let Claude Code run your background jobs?");
+        assert!(rig.asked()[0].body.contains("one short test message"));
+        assert_eq!(rig.on_disk().background_agents, ["claude-code"]);
+        // Already set up: nothing checked or asked again.
+        assert_eq!(rig.set_up("claude-code").await.unwrap(), CONFIRMED);
+        assert_eq!(rig.probes.lock().unwrap().len(), 2);
+        assert_eq!(rig.asked().len(), 1);
+        // A no: the test message is never sent.
+        rig.remove("claude-code").await;
+        rig.probes.lock().unwrap().clear();
+        rig.rec.answers.lock().unwrap().push_back(false);
+        assert_eq!(rig.set_up("claude-code").await.unwrap(), DECLINED);
+        assert_eq!(*rig.probes.lock().unwrap(), vec![(Probe::SignIn, "claude-code".to_string())]);
+        assert!(rig.on_disk().background_agents.is_empty());
+    }
+
+    #[tokio::test]
+    async fn setup_refuses_an_agent_not_installed_not_signed_in_or_not_answering_and_keeps_no_yes() {
+        let rig = rig().await;
+        rig.found(vec![], &["claude-code"]).await;
+        // Not signed in: the adapter's sentence (the registry's hint), no confirm.
+        let hint = "Claude Code isn't signed in on this Mac. Open Terminal, run `claude`, then `/login`.";
+        rig.probe_answers.lock().unwrap().0 = Err(hint.into());
+        assert_eq!(rig.set_up("claude-code").await.unwrap_err(), hint);
+        assert!(rig.asked().is_empty(), "never asked");
+        // The check itself got no answer.
+        rig.probe_answers.lock().unwrap().0 = Err("it didn't answer within 30 seconds".into());
+        assert_eq!(
+            rig.set_up("claude-code").await.unwrap_err(),
+            "Claude Code couldn't be checked, so it isn't set up for background jobs: it didn't answer within 30 seconds"
+        );
+        // Signed in, the yes, then the test message fails.
+        rig.probe_answers.lock().unwrap().0 = Ok(());
+        rig.probe_answers.lock().unwrap().1 = Err("Claude Code ended the turn (max_tokens).".into());
+        assert_eq!(
+            rig.set_up("claude-code").await.unwrap_err(),
+            "Claude Code's test message failed, so it isn't set up for background jobs: Claude Code ended the turn \
+             (max_tokens)."
+        );
+        assert_eq!(rig.asked().len(), 1, "asked, then the message failed");
+        // Not installed: no CLI on the PATH. Nothing checked, nothing asked.
+        rig.probe_answers.lock().unwrap().1 = Ok(());
+        std::fs::remove_file(rig.base.join("bin/claude")).unwrap();
+        rig.probes.lock().unwrap().clear();
+        assert_eq!(
+            rig.set_up("claude-code").await.unwrap_err(),
+            "Claude Code isn't installed on this computer: there's no `claude` on your login shell's PATH. Native \
+             Intelligence doesn't install it; install Claude Code yourself, sign in to it, then try again"
+        );
+        assert!(rig.probes.lock().unwrap().is_empty());
+        assert_eq!(rig.asked().len(), 1);
+        assert!(rig.on_disk().background_agents.is_empty(), "no yes kept by any of them");
         assert!(rig.svc.status().await.unwrap().background_agents.is_empty());
-        rig.svc.models().await.unwrap();
-        assert!(rig.rec.last_tray().unwrap().l4.workers_menu().contains(&MenuLine::Choice {
-            id: format!("{BACKGROUND_MENU}claude-code"),
-            label: background_label("Claude Code"),
-            checked: false,
-        }));
+        // Each ended its setup: another may begin (it fails, as not installed).
+        assert!(rig.set_up("claude-code").await.unwrap_err().contains("isn't installed"));
+    }
+
+    #[tokio::test]
+    async fn a_setup_whose_yes_is_taken_back_meanwhile_keeps_nothing_and_one_runs_at_a_time() {
+        let rig = rig().await;
+        rig.found(vec![], &["claude-code"]).await;
+        rig.rec.hold.store(true, Ordering::SeqCst);
+        let meanwhile = async {
+            let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+            while rig.rec.open.lock().unwrap().is_empty() {
+                assert!(tokio::time::Instant::now() < deadline, "never asked");
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            assert!(rig.set_up("claude-code").await.unwrap_err().contains("being set up"), "one at a time");
+            // Removed in Settings while its confirm is up, then "Allow".
+            rig.remove("claude-code").await;
+            let yes = rig.rec.open.lock().unwrap().pop().unwrap();
+            let _ = yes.send(true);
+        };
+        let (set, ()) = tokio::join!(rig.set_up("claude-code"), meanwhile);
+        assert_eq!(set.unwrap(), DECLINED, "taken back meanwhile: not kept");
+        assert!(rig.on_disk().background_agents.is_empty());
+        // Local Agents switched off: refused, and every yes goes.
+        rig.rec.hold.store(false, Ordering::SeqCst);
+        assert_eq!(rig.set_up("claude-code").await.unwrap(), CONFIRMED);
+        let id = rig.start(Some("claude-code")).await.unwrap();
+        rig.waiting(&id).await;
+        assert_eq!(rig.on_disk().worker_folders.len(), 1);
+        rig.svc.set_off(true).await.unwrap();
+        let stored = rig.on_disk();
+        assert!(stored.background_agents.is_empty() && stored.worker_folders.is_empty(), "every yes forgotten");
+        assert_eq!(rig.set_up("claude-code").await.unwrap_err(), LOCAL_AGENTS_OFF);
     }
 
     #[test]

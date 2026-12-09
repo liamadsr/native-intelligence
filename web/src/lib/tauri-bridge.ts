@@ -659,9 +659,8 @@ export interface LocalAgentStatus {
    *  server in its heartbeat (`capabilities`). Absent: an older desktop, which
    *  branches from HEAD. */
   baseBranch?: boolean;
-  /** The coding agents a start may name in `worker` right now (switched on
-   *  in the Mac app's menu, Local Agents → Coding Agents, and their CLI
-   *  found). An empty list: none. Absent: a desktop that can't run them. */
+  /** The coding agents a start may name in `worker` right now (their CLI
+   *  found on the Mac; an app before 0.2.122 also wanted a tick in its menu). An empty list: none. Absent: a desktop that can't run them. */
   workers?: LocalAgentWorkerOffer[];
   /** Models-and-jobs phase 2: this desktop has `local_models_list` and
    *  `local_models_request_change`. The relay says `localModels` in its

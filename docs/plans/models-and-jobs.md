@@ -1277,3 +1277,30 @@ so Add provider listed neither Claude Code nor Codex and gave no way to learn th
 - **Not done.** A coding job in a folder on a computer set to a local model: still refused. Relaxing it would
   let a folder yes given earlier send that folder to the agent's maker after the person picked a local model
   to keep things on the computer; that is the owner's decision.
+
+## Built: coding agents on by default, one-click setup (2026-12-09)
+
+The owner's decision: no per-agent tick in the menu bar. The desktop app
+(0.2.122 on) offers every coding agent it finds installed, and the Coding
+Agents submenu is gone.
+
+- **Setup is one click on the page plus one yes on the computer.** Add
+  provider › Claude Code asks the computer, which checks the agent is installed,
+  checks it is signed in (no model turn, 30 s at most), shows the one native
+  confirm, then sends a test message (60 s at most) and keeps the yes only if it
+  answers. Each failure comes back as one sentence the page shows as is.
+- **What consent is left.** The native confirm for background jobs, and the
+  native confirm before a coding agent works in a folder. A page alone can take
+  a yes back; it can never add one.
+- **Taking it back.** Removing the agent under Configured providers forgets its
+  background yes and its folder yeses and stops its jobs. Switching Local Agents
+  off forgets every yes.
+- **The page's reasons.** An agent a computer doesn't offer says one of two
+  things: update the app (before 0.2.122), or it isn't installed there.
+- **Not changed.** Codex still can't run background jobs. A job in a folder is
+  still refused while the computer's own agent is on a local model.
+- **Release.** The bundled adapter has to be vendored again from main after the
+  merge (`desktop/scripts/local-agent-bundle.sh`): until then a setup stops with
+  "too old to check it".
+- **Not proven:** a setup against the real Claude Code, the real confirm
+  window, Windows.

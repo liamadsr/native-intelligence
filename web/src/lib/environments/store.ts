@@ -493,7 +493,7 @@ export async function assertMacOffers(svc: Svc, environmentId: string, worker: s
     'conflict',
     offers === null
       ? 'This Mac hasn’t told Native Intelligence which coding agents it offers yet. Open Native Intelligence on it, then choose again.'
-      : `This Mac doesn’t offer ${workerLabel(worker)} right now. Switch it on in the Mac app’s menu: Local Agents → Coding Agents, then choose again.`,
+      : `This Mac doesn’t offer ${workerLabel(worker)} right now. Install it and sign in on the Mac, then choose again.`,
     { code: WORKER_NOT_OFFERED_CODE },
   )
 }

@@ -48,7 +48,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command'
 import type { EngineComputer, EnginesResponse } from '@/lib/ai/jobs/engines'
 import type { LocalModelServerView } from '@/lib/local-agent/local-models-view'
-import { CODEX_BACKGROUND_REASON, codingAgentConnectHint, codingAgentOnLocalModelWords } from '@/lib/environments/types'
+import { CODEX_BACKGROUND_REASON, codingAgentMissingWords } from '@/lib/environments/types'
 import { formatUsd } from './format'
 import {
   AddServerForm,
@@ -92,8 +92,7 @@ function modelsWords(n: number): string {
 /** How a coding agent this computer doesn't offer gets there. */
 function agentSetupWords(computer: EngineComputer, id: string, label: string): string {
   if (id === 'codex') return CODEX_BACKGROUND_REASON
-  if (computer.localModels?.chosen?.model) return codingAgentOnLocalModelWords(computer.name, label)
-  return `Not set up on ${computer.name} yet. ${codingAgentConnectHint(computer.name)}`
+  return codingAgentMissingWords(computer.name, label, computer.appVersion)
 }
 
 // ── What can be added ──────────────────────────────────────────────────────
@@ -159,7 +158,7 @@ export function addEntries(data: EnginesResponse): AddEntry[] {
         name: `${a.label} on ${c.name}`,
         description: askable
           ? c.online
-            ? `Run background jobs with your ${a.label}. ${c.name} asks you to confirm.`
+            ? `Run background jobs with your ${a.label}. ${c.name} checks it is signed in, asks you to confirm, and sends a test message.`
             : offline
           : (a.reason ?? `${a.label} can’t run background jobs on this computer.`),
         disabled: !askable || !c.online,
@@ -215,7 +214,7 @@ export function addEntries(data: EnginesResponse): AddEntry[] {
 // ── The section ────────────────────────────────────────────────────────────
 
 /** An ask started from Add provider: what it adds, and on which computer. */
-type Pending = { label: string; computer: string; icon: LucideIcon }
+type Pending = { label: string; computer: string; icon: LucideIcon; waiting: string }
 
 export function ProvidersSection({ load, onChanged }: { load: EnginesLoad; onChanged: () => void }) {
   const [pending, setPending] = useState<Pending | null>(null)
@@ -251,7 +250,13 @@ export function ProvidersSection({ load, onChanged }: { load: EnginesLoad; onCha
       return
     }
     setAdding(null)
-    setPending({ label: entry.name, computer: action.computer, icon: entry.icon })
+    setPending({
+      label: entry.name,
+      computer: action.computer,
+      icon: entry.icon,
+      // An agent's add checks it first and tests it after the yes: say so while it runs.
+      waiting: 'backgroundAgent' in action.body ? `Checking it on ${action.computer}. Confirm there when it asks…` : `Confirm on ${action.computer}…`,
+    })
     void post(action.deviceId, action.body)
   }
 
@@ -287,7 +292,7 @@ export function ProvidersSection({ load, onChanged }: { load: EnginesLoad; onCha
                   onCancel={() => setAdding(null)}
                   onSubmit={(url, model) => {
                     setAdding(null)
-                    setPending({ label: `A model server on ${addingComputer.name}`, computer: addingComputer.name, icon: Network })
+                    setPending({ label: `A model server on ${addingComputer.name}`, computer: addingComputer.name, icon: Network, waiting: `Confirm on ${addingComputer.name}…` })
                     void post(addingComputer.deviceId, { server: url, model })
                   }}
                 />
@@ -298,7 +303,7 @@ export function ProvidersSection({ load, onChanged }: { load: EnginesLoad; onCha
                 <ProviderIcon icon={pending.icon} />
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-medium">{pending.label}</p>
-                  <AskLine ask={ask} name={pending.computer} waiting={`Confirm on ${pending.computer}…`} />
+                  <AskLine ask={ask} name={pending.computer} waiting={pending.waiting} />
                 </div>
                 {!busy && (
                   <button

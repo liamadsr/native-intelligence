@@ -60,7 +60,18 @@
 //!   most [`starts::MAX_REMOTE_STARTS_PER_HOUR`] jobs start in any hour
 //!   (kept in state.json), and a worker's launches run only after the
 //!   person's yes in a native confirm, start and resume alike, each yes
-//!   lasting an hour.
+//!   lasting an hour. The per-agent tick in the menu bar (Local Agents →
+//!   Coding Agents) that a worker also needed was removed on the owner's
+//!   decision of 2026-12-09: every coding agent the bundle's registry lists
+//!   and this computer has installed is available. What consent remains is
+//!   native and per use: the confirm before an agent first works in a
+//!   folder (then remembered for that folder and agent), the confirm before
+//!   it runs background jobs unattended (after checks that it is installed
+//!   and signed in, and kept only if it answers a test message:
+//!   [`setup`]), the hourly start cap, and the Local Agents switch. Removing
+//!   an agent in Settings › Model providers, or switching Local Agents off,
+//!   takes its yeses back and stops its jobs. A page can ask for any of it,
+//!   but nothing it asks runs a coding agent without one of those clicks.
 //! - **The model URL is Rust's**: built from the app's own API origin
 //!   ([`config::model_base_url`]); the webview passes only the server's
 //!   per-session token.
@@ -180,6 +191,7 @@ mod supervisor;
 #[cfg(all(test, unix))]
 mod tests;
 pub(crate) mod servers;
+mod setup;
 pub(crate) mod workers;
 mod workspace_tools;
 
@@ -348,7 +360,7 @@ pub struct TrayView {
     pub off: bool,
     /// Jobs with a launcher, and starts being prepared; by folder.
     pub jobs: Vec<TrayJob>,
-    /// Local Agents → Model and → Coding Agents ([`workers`]).
+    /// Local Agents → Model ([`workers`]).
     pub l4: workers::L4View,
 }
 
@@ -780,8 +792,8 @@ pub struct StatusReport {
     pub local_model_calls_at_once: u32,
     /// L4: the coding agents a start may name in `worker` right now, as
     /// Rust last looked ([`workers::WorkerOffer`]: `id`, `label`): in the
-    /// bundle's registry, allowed on this Mac, the CLI on the login shell's
-    /// PATH, and the relay chosen. Empty: none (a start naming one is
+    /// bundle's registry and the CLI on the login shell's PATH (nothing to
+    /// tick since 2026-12-09), and the relay chosen. Empty: none (a start naming one is
     /// refused with a sentence for the person). A start checks it all again.
     pub workers: Vec<workers::WorkerOffer>,
     /// Models-and-jobs phase 5: `local_agent_start` takes `background` and
@@ -1044,6 +1056,10 @@ struct Preparing {
     created_at: String,
     /// An edit job's branch: a new job never gets one another job has.
     branch: Option<String>,
+    /// The yeses taken back so far when it was planned
+    /// ([`Actor::yeses_taken_back`]): a yes clicked in its confirm is
+    /// remembered for the folder only if none was taken back since.
+    yeses_at: u64,
 }
 
 /// What a running edit job needs for its commits and its push.
@@ -1267,7 +1283,7 @@ impl LocalAgentService {
             enabled,
         );
         tauri::async_runtime::spawn(actor.run());
-        // The tray's Model and Coding Agents submenus follow this Mac ([`workers`]).
+        // The tray's Model submenu follows this Mac ([`workers`]).
         if enabled {
             tauri::async_runtime::spawn(workers::watch(service.cmds.clone(), resolver.clone()));
             tauri::async_runtime::spawn(return_leftover_logins(service.cmds.clone(), resolver.clone()));
@@ -2251,6 +2267,10 @@ impl Actor {
         for p in self.preparing.values_mut() {
             p.stopped = true;
         }
+        // Every coding agent's yes is taken back with it (2026-12-09: there
+        // is no per-agent switch in the menu bar any more): its folders' and
+        // its background yes. Switching on again asks afresh.
+        self.forget_yeses(None);
         // A push the person allowed stops too: whichever step runs ends, and
         // no pull request is opened.
         for (id, stop) in &self.pushes {
@@ -3256,6 +3276,7 @@ impl Actor {
                 worker,
                 created_at: existing.as_ref().map_or_else(now_stamp, |j| j.created_at.clone()),
                 branch: edit.as_ref().map(|e| e.branch.clone()),
+                yeses_at: self.yeses_taken_back(),
             },
         );
         Ok(Plan::Launch(LaunchPlan {
@@ -3336,7 +3357,10 @@ impl Actor {
     /// What a launch's confirm said, in the command log; a no (or no
     /// answer) holds off `grant_id`'s next confirm. `None`: it had none, and
     /// the person is told it started, unless they were told before.
-    fn admit(&mut self, job_id: &str, grant_id: &str, answer: Option<Answer>, resumed: bool) -> Result<Admit, String> {
+    /// `keep`: a yes may be remembered for the folder; false when a yes was
+    /// taken back while its confirm was up (the agent removed, or Local
+    /// Agents switched off): a yes clicked then is never kept.
+    fn admit(&mut self, job_id: &str, grant_id: &str, answer: Option<Answer>, resumed: bool, keep: bool) -> Result<Admit, String> {
         let announced = starts::still_announced(self.state.job(job_id).and_then(|j| j.announced_at), starts::now_ms());
         match answer {
             None if announced => Ok(Admit::Announced),
@@ -3344,7 +3368,7 @@ impl Actor {
             Some(Ok(worker)) => {
                 self.log.append(job_id, Who::You, "allowed the coding agent to work in this folder");
                 // Remembered for this worker in this folder ([`starts`]).
-                if let Some(grant) = self.state.grant(grant_id).cloned() {
+                if let Some(grant) = self.state.grant(grant_id).cloned().filter(|_| keep) {
                     self.remember_worker_folder(&worker, &grant.path);
                 }
                 Ok(Admit::Confirmed)
@@ -3466,9 +3490,11 @@ impl Actor {
         launch: &LaunchConfig,
     ) -> Result<StartResult, String> {
         let job_id = plan.job_id.clone();
-        let stopped = self.preparing.remove(&job_id).is_some_and(|p| p.stopped);
+        let prepared_as = self.preparing.remove(&job_id);
+        let stopped = prepared_as.as_ref().is_some_and(|p| p.stopped);
+        let keep = prepared_as.is_some_and(|p| p.yeses_at == self.yeses_taken_back()) && !self.state.off;
         let resumed = self.state.job(&job_id).is_some_and(|j| j.session_id.is_some()) || args.resume.is_some();
-        let admit = self.admit(&job_id, &args.grant_id, plan.answer.take(), resumed)?;
+        let admit = self.admit(&job_id, &args.grant_id, plan.answer.take(), resumed, keep)?;
         let prepared = prepared?;
         if stopped {
             return Err("stopped before it started".into());
@@ -3718,6 +3744,7 @@ impl Actor {
                 worker: Some(worker),
                 created_at: job.created_at.clone(),
                 branch: job.branch.clone(),
+                yeses_at: self.yeses_taken_back(),
             },
         );
         Ok(Some(confirm))
@@ -3736,7 +3763,8 @@ impl Actor {
         // The slot its confirm held; a stop or the off switch meanwhile wins.
         let held = answer.is_some().then(|| self.preparing.remove(job_id)).flatten();
         let grant_id = self.state.job(job_id).map(|j| j.grant_id.clone()).unwrap_or_default();
-        let admit = self.admit(job_id, &grant_id, answer, true)?;
+        let keep = held.as_ref().is_some_and(|p| p.yeses_at == self.yeses_taken_back()) && !self.state.off;
+        let admit = self.admit(job_id, &grant_id, answer, true, keep)?;
         if admit == Admit::Confirmed && !held.is_some_and(|p| !p.stopped) {
             return Err("stopped before it started".into());
         }

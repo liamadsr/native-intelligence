@@ -29,6 +29,10 @@
  *                                     folder is an empty scratch folder the desktop made.
  *                                     Only with LOCAL_AGENT_MODE=read; unset, empty or `0`: not
  *                                     restricted; anything else refused
+ *   LOCAL_AGENT_CHECK                 optional: a setup check instead of a job (run.ts):
+ *                                     `signin` (is the CLI signed in?) or `turn` (one test
+ *                                     message; restricted only). Unset or empty: a job;
+ *                                     anything else refused
  *   LOCAL_AGENT_FENCE_DIR             the desktop's fence folder, holding the empty files
  *                                     `<job id>` and `<job id>.open` (agent-profile.ts: how
  *                                     the desktop finds this job's processes)
@@ -72,6 +76,18 @@ export interface WorkerLaunch {
   readonly effort: string | null
   /** LOCAL_AGENT_RESTRICTED=1: a background job, our tools only (read mode). */
   readonly restricted: boolean
+  /** LOCAL_AGENT_CHECK: a setup check (run.ts), not a job; null for a job. */
+  readonly check: SetupCheck | null
+}
+
+/** The setup's checks (LOCAL_AGENT_CHECK). */
+export type SetupCheck = 'signin' | 'turn'
+
+/** LOCAL_AGENT_CHECK: `signin` or `turn`; unset or empty, none; anything else refused. */
+export function checkFromEnv(value: string | undefined): SetupCheck | null {
+  if (value === undefined || value === '') return null
+  if (value === 'signin' || value === 'turn') return value
+  throw new WorkerLaunchError(`this check can't start: the app passed an unreadable LOCAL_AGENT_CHECK (${JSON.stringify(value.slice(0, 20))})`)
 }
 
 export class WorkerLaunchError extends Error {
@@ -174,6 +190,10 @@ export function workerLaunchFromEnv(env: WorkerEnv, registry: Registry): WorkerL
   // A background job only reads (its folder is an empty scratch folder): never an edit job, never a worktree.
   const restricted = restrictedFromEnv(env.LOCAL_AGENT_RESTRICTED)
   if (restricted && mode !== 'read') throw new WorkerLaunchError('a background job (LOCAL_AGENT_RESTRICTED) runs in read mode only')
+  // A setup check reads nothing of this computer's; its test message runs restricted, as a background job does.
+  const check = checkFromEnv(env.LOCAL_AGENT_CHECK)
+  if (check && mode !== 'read') throw new WorkerLaunchError('a setup check (LOCAL_AGENT_CHECK) runs in read mode only')
+  if (check === 'turn' && !restricted) throw new WorkerLaunchError('a setup test message (LOCAL_AGENT_CHECK=turn) runs restricted only')
   const toolPath = env.LOCAL_AGENT_TOOL_PATH
   if (!toolPath) throw new WorkerLaunchError('LOCAL_AGENT_TOOL_PATH is missing')
   // The folder must already be a realpath: the fence (resolveHostFolder) re-checks it and the grant.
@@ -227,5 +247,6 @@ export function workerLaunchFromEnv(env: WorkerEnv, registry: Registry): WorkerL
     model,
     effort,
     restricted,
+    check,
   }
 }

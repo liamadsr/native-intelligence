@@ -27,6 +27,7 @@ import {
   BACKGROUND_WORKERS,
   CODEX_BACKGROUND_REASON,
   modelChoiceRefusal,
+  codingAgentMissingWords,
   type MacWorkerOffer,
 } from '@/lib/environments/types'
 import type { OwnAgentChoiceView, OwnAgentComputerView, OwnAgentEngine } from './api-types'
@@ -81,6 +82,8 @@ export interface OwnAgentDevice {
   name: string
   online: boolean
   platform: string
+  /** Its app's version, as it last said; absent or null: not known. */
+  appVersion?: string | null
   capabilities: string[]
   /** The agents allowed there for background jobs; null: not said (or before 734). */
   backgroundAgents: string[] | null
@@ -114,7 +117,7 @@ export function ownAgentRefusal(device: OwnAgentDevice | null, engine: OwnAgentE
   }
   const worker = OWN_AGENT_WORKER[engine]
   if (device.offers !== null && !device.offers.some((o) => o.id === worker)) {
-    return { code: 'AGENT_NOT_ALLOWED', problem: `${label} isn’t switched on on ${name}. Allow it from the Native Intelligence menu bar icon there.` }
+    return { code: 'AGENT_NOT_ALLOWED', problem: codingAgentMissingWords(name, label, device.appVersion) }
   }
   if (!device.backgroundAgents.includes(worker)) {
     return { code: 'AGENT_NOT_ALLOWED', problem: `${name} hasn’t allowed ${label} to run background jobs. Add it under Configured providers; ${name} asks you to confirm.` }

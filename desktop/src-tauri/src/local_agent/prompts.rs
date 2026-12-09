@@ -923,7 +923,7 @@ pub enum WorkerLaunch<'a> {
 /// (P1-1). The folder, the worker's `name` (its label in the bundle's
 /// registry, plain ASCII words), the job's request and the message are
 /// Rust's; it says a yes is remembered for this folder until the worker is
-/// switched off ([`super::starts`]). Deny is the default, and no answer
+/// removed in Settings or local agents are switched off ([`super::starts`]). Deny is the default, and no answer
 /// within `wait` is a no.
 pub fn worker_prompt(
     name: &str,
@@ -953,9 +953,9 @@ pub fn worker_prompt(
         body: format!(
             "A Native Intelligence cloud agent or one of your loops wants to run your own {name}, on your own account and with \
              network access, in {}.\n\n{what}\n\nA yes is remembered for this folder: {name} can then work here whenever \
-             Native Intelligence asks, without asking again, until you switch {name} off in the menu bar. That covers \
-             reading and, when you have shared the folder for editing, changing files there. With no answer within {}, it \
-             doesn't run.",
+             Native Intelligence asks, without asking again, until you remove {name} in Settings \u{203A} Model providers \
+             or switch Local Agents off in the menu bar. That covers reading and, when you have shared the folder for \
+             editing, changing files there. With no answer within {}, it doesn't run.",
             shown(path, SHOWN_PATH),
             super::human(wait)
         ),
@@ -978,8 +978,9 @@ pub fn background_prompt(name: &str, wait: Duration) -> NativePrompt {
              like the Dreamer. It runs on your own {name} account, so it uses your subscription.\n\n\
              It gets Native Intelligence's tools only: no shell, no files and no web of its own. Anything risky asks \
              you first.\n\n\
-             Turn it off here in the menu bar (Local Agents \u{2192} Coding Agents) or in Settings. With no answer \
-             within {}, nothing changes.",
+             After your yes it gets one short test message, and it is set up only if it answers. Turn it off by \
+             removing {name} in Settings \u{203A} Model providers, or by switching Local Agents off in the menu bar. \
+             With no answer within {}, nothing changes.",
             super::human(wait)
         ),
         allow: BACKGROUND_ALLOW.into(),
@@ -1750,8 +1751,9 @@ mod tests {
             "A Native Intelligence cloud agent or one of your loops wants to run your own Claude Code, on your own account and \
              with network access, in /Users/x/code/site.\n\nIts task: \u{201C}Fix the login redirect\u{201D}\n\n\
              A yes is remembered for this folder: Claude Code can then work here whenever Native Intelligence asks, without \
-             asking again, until you switch Claude Code off in the menu bar. That covers reading and, when you have shared \
-             the folder for editing, changing files there. With no answer within 2 min, it doesn't run."
+             asking again, until you remove Claude Code in Settings \u{203A} Model providers or switch Local Agents off in \
+             the menu bar. That covers reading and, when you have shared the folder for editing, changing files there. With \
+             no answer within 2 min, it doesn't run."
         );
         assert_eq!((p.allow.as_str(), p.deny.as_str()), ("Run Claude Code", WORKER_DENY));
         assert_eq!(alert_buttons(&p), (WORKER_DENY, "Run Claude Code"), "deny is the default");
@@ -1792,7 +1794,7 @@ mod tests {
             },
             Duration::from_secs(60),
         );
-        assert!(long.body.chars().count() < 1_100, "{}", long.body);
+        assert!(long.body.chars().count() < 1_200, "{}", long.body);
     }
 
     fn read_check(home: &Path, p: &Path) -> Result<PathBuf, String> {

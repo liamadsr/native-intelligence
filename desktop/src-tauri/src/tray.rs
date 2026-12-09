@@ -47,8 +47,6 @@ const LOCAL_AGENTS_TOGGLE: &str = "local-agents-toggle";
 const LOCAL_AGENT_STOP: &str = "local-agent-stop-";
 /// + [`ModelChoice::menu_id`].
 const LOCAL_AGENT_MODEL: &str = "local-agent-model:";
-/// + a worker's registry id ([`Worker::id`](crate::local_agent::workers::Worker::id)).
-const LOCAL_AGENT_WORKER: &str = "local-agent-worker:";
 const QUIT: &str = "quit";
 /// Windows only: the notices the installer carries (Licenses/
 /// THIRD_PARTY_NOTICES.txt beside Dial8.exe). macOS shows them from the app
@@ -458,16 +456,14 @@ fn append_local_agents(menu: &Menu<tauri::Wry>, app: &AppHandle) {
     if l4.model_shown() {
         append_l4_submenu(menu, app, "local-agent-model", &l4.model_title(), &native_id(LOCAL_AGENT_MODEL), l4.model_menu());
     }
-    if l4.workers_shown() {
-        append_l4_submenu(menu, app, "local-agent-workers", "Coding Agents", &native_id(LOCAL_AGENT_WORKER), l4.workers_menu());
-    }
 }
 
-/// Local Agents → Model and → Coding Agents (teammate-agent L4): Native Intelligence or a
-/// model on Ollama or LM Studio on this Mac, and the person's yes to each
-/// coding agent the bundle's registry lists. Each only when there is something to pick
+/// Local Agents → Model (teammate-agent L4): Native Intelligence or a model
+/// on Ollama or LM Studio on this Mac, only when there is something to pick
 /// ([`crate::local_agent::workers::L4View`]). Native only, like the switch:
-/// no webview command changes them.
+/// no webview command changes it. (The Coding Agents submenu is gone since
+/// 2026-12-09: every installed coding agent is available with nothing to
+/// tick; its setup and removal are in Settings › Model providers.)
 fn append_l4_submenu(
     menu: &Menu<tauri::Wry>,
     app: &AppHandle,
@@ -976,57 +972,6 @@ fn handle_native_menu_event(app: &AppHandle, id: &str) {
                 let Some(svc) = app.try_state::<LocalAgentService>() else { return };
                 if let Err(e) = svc.set_model(choice).await {
                     tlog(&format!("choosing the local agents' model failed: {e}"));
-                    // The check item flipped itself; put it back.
-                    std::thread::spawn(move || rebuild_tray_menu(&app));
-                }
-            });
-        }
-        // A coding agent's background yes (phase 5): turning it on puts up
-        // the same native confirm Settings does; off needs none.
-        _ if id
-            .strip_prefix(LOCAL_AGENT_WORKER)
-            .is_some_and(|rest| rest.starts_with(crate::local_agent::workers::BACKGROUND_MENU)) =>
-        {
-            let worker = id[LOCAL_AGENT_WORKER.len() + crate::local_agent::workers::BACKGROUND_MENU.len()..].to_string();
-            if !crate::local_agent::workers::is_worker_id(&worker) {
-                return;
-            }
-            let on = LOCAL_AGENTS
-                .lock()
-                .unwrap()
-                .as_ref()
-                .is_some_and(|v| v.l4.background_on(&worker));
-            let app = app.clone();
-            tauri::async_runtime::spawn(async move {
-                let Some(svc) = app.try_state::<LocalAgentService>() else { return };
-                let put_back = match svc.background_request(worker, !on).await {
-                    Ok(answer) => answer != crate::local_agent::workers::CONFIRMED,
-                    Err(e) => {
-                        tlog(&format!("background jobs on a coding agent: {e}"));
-                        true
-                    }
-                };
-                if put_back {
-                    // The check item flipped itself; put it back.
-                    std::thread::spawn(move || rebuild_tray_menu(&app));
-                }
-            });
-        }
-        _ if id.starts_with(LOCAL_AGENT_WORKER) => {
-            let worker = id[LOCAL_AGENT_WORKER.len()..].to_string();
-            if !crate::local_agent::workers::is_worker_id(&worker) {
-                return;
-            }
-            let allowed = LOCAL_AGENTS
-                .lock()
-                .unwrap()
-                .as_ref()
-                .is_some_and(|v| v.l4.worker_allowed(&worker));
-            let app = app.clone();
-            tauri::async_runtime::spawn(async move {
-                let Some(svc) = app.try_state::<LocalAgentService>() else { return };
-                if let Err(e) = svc.allow_worker(worker, !allowed).await {
-                    tlog(&format!("allowing a coding agent failed: {e}"));
                     // The check item flipped itself; put it back.
                     std::thread::spawn(move || rebuild_tray_menu(&app));
                 }

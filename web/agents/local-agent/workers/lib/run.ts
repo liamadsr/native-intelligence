@@ -18,6 +18,14 @@
  *   5. `ready`, then the stdin lines, one at a time, in order (like the
  *      launcher's chain).
  *
+ * A setup check (LOCAL_AGENT_CHECK, env.ts; the desktop's setup.rs) runs
+ * steps 1 to 4 the same way, then, instead of `ready`, one check and one
+ * line, `{"type":"check","ok":true|false,"step":…,"message"?}`, and tears
+ * down: `signin` asks the CLI whether it is signed in (driver.ts
+ * checkSignIn), `turn` sends one restricted test message (CHECK_MESSAGE).
+ * Nothing else is written to stdout meanwhile, and stdin lines are ignored
+ * (its end still tears down).
+ *
  * A background job (LOCAL_AGENT_RESTRICTED, env.ts) runs the same way, with
  * its restrictions passed down: the summary-only manager tools and no
  * `ask_manager` (manager-tools.ts), the restricted fence (agent-profile.ts:
@@ -35,7 +43,7 @@ import { nodeRuntimeRoot, resolveHostFolder } from '../../lib/host-folder-sandbo
 import { AgentHomeError, prepareAgentHome, returnLoginFiles } from './agent-home.js'
 import { agentReadRoots, buildAgentProfile } from './agent-profile.js'
 import { WorkerDriver } from './driver.js'
-import { WorkerLaunchError, workerLaunchFromEnv, type WorkerEnv } from './env.js'
+import { WorkerLaunchError, workerLaunchFromEnv, type SetupCheck, type WorkerEnv } from './env.js'
 import { createPromptBroker } from '../../launcher/prompts.js'
 import { MANAGER_TOOLS, createManagerTools } from './manager-tools.js'
 import { TOOL_RESULT_LINE_MAX, createWorkspaceBridge, loadToolsFile, type WorkspaceBridge } from './workspace-tools.js'
@@ -48,6 +56,13 @@ import { entryEnv, loadRegistry, type Registry } from './registry.js'
 
 /** Where each job's agent temp folder is made (mkdtemp), removed at exit: short, because Claude Code keeps unix sockets there. */
 export const AGENT_TMP_PREFIX = '/private/tmp/dial8-agent-'
+
+/** The setup's test message (LOCAL_AGENT_CHECK=turn). */
+export const CHECK_MESSAGE = 'This is a short test from Native Intelligence. Reply with OK, as text only, and call no tool.'
+/** A check's setup steps (the CLI's version, its handshake, a session's start), each: inside the desktop's 30 s. */
+export const CHECK_SETUP_MS = 12_000
+/** How long the test message may take, after its session started: inside the desktop's 60 s. */
+export const CHECK_TURN_MS = 32_000
 
 /** macOS open(2) O_EXLOCK (<fcntl.h>); Node does not export it. */
 const O_EXLOCK = 0x20
@@ -142,8 +157,10 @@ export async function runWorker(opts: { env?: WorkerEnv; registry?: Registry } =
     await teardown(0)
   }
   let chain: Promise<unknown> = gate
+  /** A setup check (LOCAL_AGENT_CHECK): one answer line, no job. */
+  let check: SetupCheck | null = null
   const onLine = (line: string) => {
-    if (!line.trim() || exiting) return
+    if (!line.trim() || exiting || check) return
     // A workspace tool's answer (one for no waiting call is logged and dropped); the only line allowed past 256 KB.
     if (workspace?.handleLine(line)) return
     if (Buffer.byteLength(line) > MAX_LINE_BYTES) {
@@ -193,6 +210,7 @@ export async function runWorker(opts: { env?: WorkerEnv; registry?: Registry } =
     const { entry } = launch
     label = entry.label
     worker = launch.worker
+    check = launch.check
     const cfg = await resolveHostFolder(
       { folder: launch.folder, mode: launch.mode, toolPath: launch.toolPath, ...(launch.extraRead ? { extraRead: launch.extraRead } : {}) },
       { sessionId: launch.jobId, home: launch.home, tmpRoot: launch.tmpdir, lang: launch.lang, env },
@@ -273,10 +291,12 @@ export async function runWorker(opts: { env?: WorkerEnv; registry?: Registry } =
         model: launch.model,
         effort: launch.effort,
         ...(launch.restricted ? { restricted: true } : {}),
+        ...(check ? { setupTimeoutMs: CHECK_SETUP_MS } : {}),
       },
       {
         write: (msg) => {
-          if (!silenced) write(msg)
+          // A setup check's only line is its answer.
+          if (!silenced && !check) write(msg)
         },
         log,
         fatal,
@@ -294,8 +314,43 @@ export async function runWorker(opts: { env?: WorkerEnv; registry?: Registry } =
   }
 
   if (exiting) return // a stop or EOF arrived during the launch: teardown is under way
+  if (check) return runCheck(check, driver!, { worker, version, label, log, done: (line) => {
+    if (exiting) return
+    process.stdout.write(`${JSON.stringify(line)}\n`)
+    silenced = true
+    void shutdown(500)
+  } })
   write({ type: 'ready', port: 0, worker, workerVersion: version })
   openGate()
+}
+
+/** A setup check's answer line (setup.rs reads it). */
+export interface CheckLine {
+  readonly type: 'check'
+  readonly ok: boolean
+  readonly step: SetupCheck
+  readonly worker: string
+  readonly workerVersion?: string
+  /** Why it failed: a sentence for the person (the registry's `signInHint` when not signed in). */
+  readonly message?: string
+}
+
+/** Run the check on a driver that has initialized, then hand its one line to `done`. */
+export async function runCheck(
+  step: SetupCheck,
+  driver: Pick<WorkerDriver, 'checkSignIn' | 'testTurn'>,
+  o: { worker: string; version: string; label: string; log: (line: string) => void; done: (line: CheckLine) => void },
+): Promise<void> {
+  try {
+    if (step === 'signin') await driver.checkSignIn()
+    else {
+      const said = await driver.testTurn(CHECK_MESSAGE, CHECK_TURN_MS)
+      o.log(`[worker] ${o.label} answered its test message (${said.length} characters)`)
+    }
+    o.done({ type: 'check', ok: true, step, worker: o.worker, workerVersion: o.version })
+  } catch (err) {
+    o.done({ type: 'check', ok: false, step, worker: o.worker, message: message(err) })
+  }
 }
 
 /**

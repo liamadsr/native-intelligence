@@ -294,6 +294,33 @@ No relay URL, session token or dev key, and any of them (`NI_CREDENTIALS`) is
 fatal; so is a `LOCAL_AGENT_LOCAL_MODEL_*` setting. An older desktop's
 `LOCAL_AGENT_ACP_DIR` is ignored.
 
+**Which agents may run.** Since 2026-12-09 (the owner's decision) there is no
+per-agent tick in the menu bar: an agent the registry lists and the desktop
+finds installed is available. Each launch in a folder still waits for the
+person's native confirm (or a remembered yes for that folder), and removing
+the agent in Settings › Model providers, or switching Local Agents off,
+forgets its folder yeses and its background yes and stops its jobs.
+
+**Setup checks (`LOCAL_AGENT_CHECK`).** Setting an agent up for background
+jobs (the desktop's `local_agent/setup.rs`) runs the worker twice with the
+same fence, environment and job dir rules as a job, in an empty scratch
+folder, read mode, plus `LOCAL_AGENT_CHECK`:
+- `signin`: after `initialize`, the link's `checkSignIn` (Claude Code: a new
+  session's `initialize` handshake and its token source; Codex:
+  `account/read`, no thread). No message is sent. Codex runs it unrestricted
+  (it refuses restricted mode), Claude Code restricted.
+- `turn`: restricted only (`LOCAL_AGENT_RESTRICTED=1`, else fatal): one
+  session and one message (`CHECK_MESSAGE` in `lib/run.ts`, "Reply with OK");
+  it passes only when the turn ends normally with some text.
+
+Instead of `ready`, the worker writes one line and tears down:
+`{"type":"check","ok":true|false,"step":"signin"|"turn","worker":…,"workerVersion"?,"message"?}`.
+`message` is a sentence for the person; not signed in, it is the entry's
+`signInHint`. A launch it can't make is the usual `fatal`. Nothing else goes
+to stdout meanwhile, and stdin lines are ignored (its end still tears down).
+The desktop gives `signin` 30 s and `turn` 60 s, then stops the process group.
+Any other `LOCAL_AGENT_CHECK` value is fatal; unset or empty is a job.
+
 **The fence marker (a contract).** Before each worker launch the desktop
 makes two empty files in a folder of its own that the agent can't write (under
 the app's data folder in the person's real home), `<fence dir>/<job id>` and

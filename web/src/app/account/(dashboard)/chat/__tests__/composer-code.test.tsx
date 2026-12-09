@@ -317,7 +317,7 @@ describe('the Code tab', () => {
     expect(menu.textContent).toContain('Your agents')
     expect(menu.textContent).toContain('Needs connection')
     expect(q('[data-code-agent-needs-connection="codex"]')!.getAttribute('data-disabled')).not.toBeNull()
-    expect(q('[data-code-agent-connect-hint]')!.textContent).toContain('Install it and sign in on Studio Mac, then allow it from the Native Intelligence menu bar icon')
+    expect(q('[data-code-agent-connect-hint]')!.textContent).toContain('Install it and sign in on Studio Mac. The Native Intelligence app there finds it by itself.')
   })
 
   it('a send starts the job with the person’s words, clears the box, keeps the choice, opens its own view, and the thread shows one compact line', async () => {
