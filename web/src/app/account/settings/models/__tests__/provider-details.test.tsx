@@ -345,7 +345,7 @@ describe('Add provider', () => {
     await openMenu()
     const claude = entry(`agent:${STUDIO}:claude-code`)!
     expect(claude.textContent).toContain('Claude Code on Studio computer')
-    expect(claude.textContent).toContain('Studio computer checks it is signed in, asks you to confirm, and sends a test message.')
+    expect(claude.textContent).toContain('Studio computer asks you to confirm, then checks it is signed in and sends a test message.')
     const codex = entry(`agent:${STUDIO}:codex`)!
     expect(codex.getAttribute('data-disabled')).toBe('true')
     expect(codex.textContent).toContain(CODEX_BACKGROUND_REASON)

@@ -1487,8 +1487,16 @@ pub(super) struct L4 {
     /// Runs the command handler checked, for the launch to re-check.
     checked: HashMap<String, RunSpec>,
     detect: Detector,
-    /// A background setup is under way, its confirm or its checks (one at a time).
-    asking_background: bool,
+    /// The background setup under way, its confirm or its checks (one at a
+    /// time), and the token of the next one.
+    setup: Option<SetupUnderWay>,
+    setup_seq: u64,
+    /// Agents whose setup the person said no to (or didn't answer), and
+    /// when: not asked about again for [`super::Timing::worker_backoff`].
+    refused_background: HashMap<String, std::time::Instant>,
+    /// Setup checks running now, by their run's id: stopped with Local
+    /// Agents, with their agent's removal, and at quit.
+    checks: HashMap<String, CheckLive>,
     /// Bumped whenever a yes is taken back (an agent removed, Local Agents
     /// switched off): a setup that began before keeps nothing.
     revoked: u64,
@@ -1508,7 +1516,10 @@ impl Default for L4 {
             view: L4View::default(),
             checked: HashMap::new(),
             detect: real_detector(),
-            asking_background: false,
+            setup: None,
+            setup_seq: 0,
+            refused_background: HashMap::new(),
+            checks: HashMap::new(),
             revoked: 0,
             fake_probe: None,
             asking_local_model: false,
@@ -1964,16 +1975,24 @@ pub(super) enum Cmd {
         worker: String,
         reply: Reply<Option<SetupBegun>>,
     },
-    /// It is over, whatever became of it.
-    SetupEnd,
-    /// Put the background-jobs confirm up for the agent called `label`.
+    /// Setup `token` is over, whatever became of it; `declined`: the person
+    /// said no (or didn't answer), so its agent isn't asked about again for
+    /// a while.
+    SetupEnd {
+        token: u64,
+        worker: String,
+        declined: bool,
+    },
+    /// Put the background-jobs confirm up for setup `token`'s agent, `label`.
     AskBackground {
+        token: u64,
         label: String,
         reply: Reply<(oneshot::Receiver<bool>, Duration)>,
     },
-    /// The setup passed every step: keep the yes, unless a yes was taken
+    /// Setup `token` passed every step: keep the yes, unless a yes was taken
     /// back since it began (`since`) or local agents were switched off.
     BackgroundAnswer {
+        token: u64,
         worker: String,
         since: u64,
         reply: Reply<bool>,
@@ -1986,17 +2005,23 @@ pub(super) enum Cmd {
     /// A setup check's run ([`super::setup`]): its folders, fence markers and
     /// environment, made by the actor as for a background job's launch.
     ProbePrepare {
+        token: u64,
         worker: Worker,
         bin: String,
         probe: super::setup::Probe,
         launch: LaunchConfig,
         reply: Reply<super::setup::ProbeRun>,
     },
+    /// Its adapter's process (group) started: `pid`, to end it with Local
+    /// Agents, its agent's removal or the app.
+    ProbeStarted { job_id: String, pid: Option<u32> },
     /// Its adapter exited (or never got going): sweep its fence, return its
-    /// logins, and remove what was made for it.
+    /// logins, and remove what was made for it. The answer: why the actor
+    /// stopped it, if it did.
     ProbeDone {
         job_id: String,
         logins: super::fence::LoginReturn,
+        reply: oneshot::Sender<Option<String>>,
     },
 }
 
@@ -2119,29 +2144,36 @@ impl Actor {
             Cmd::SetupBegin { worker, reply } => {
                 let _ = reply.send(self.setup_begin(&worker));
             }
-            Cmd::SetupEnd => {
-                self.l4.asking_background = false;
+            Cmd::SetupEnd { token, worker, declined } => {
+                if self.l4.setup.as_ref().is_some_and(|s| s.token == token) {
+                    self.l4.setup = None;
+                }
+                if declined {
+                    self.l4.refused_background.insert(worker, std::time::Instant::now());
+                }
             }
-            Cmd::AskBackground { label, reply } => {
-                let _ = reply.send(self.ask_background(&label));
+            Cmd::AskBackground { token, label, reply } => {
+                let _ = reply.send(self.ask_background(token, &label));
             }
-            Cmd::BackgroundAnswer { worker, since, reply } => {
-                let _ = reply.send(self.background_answer(&worker, since));
+            Cmd::BackgroundAnswer { token, worker, since, reply } => {
+                let _ = reply.send(self.background_answer(token, &worker, since));
             }
             Cmd::BackgroundOff { worker, reply } => {
                 let _ = reply.send(self.background_off(&worker));
             }
             Cmd::ProbePrepare {
+                token,
                 worker,
                 bin,
                 probe,
                 launch,
                 reply,
             } => {
-                let _ = reply.send(self.probe_prepare(worker, bin, probe, &launch));
+                let _ = reply.send(self.probe_prepare(token, worker, bin, probe, &launch));
             }
-            Cmd::ProbeDone { job_id, logins } => {
-                self.probe_done(&job_id, &logins);
+            Cmd::ProbeStarted { job_id, pid } => self.probe_started(&job_id, pid),
+            Cmd::ProbeDone { job_id, logins, reply } => {
+                let _ = reply.send(self.probe_done(&job_id, &logins));
             }
         }
     }
@@ -2161,35 +2193,110 @@ impl Actor {
         if self.l4.stored.background(worker) {
             return Ok(None);
         }
-        if self.l4.asking_background {
-            return Err("another coding agent is being set up on this computer: finish that first".into());
+        if self.l4.setup.is_some() {
+            return Err(ANOTHER_SETUP.into());
         }
-        self.l4.asking_background = true;
+        // A no holds for a while: a page can't put the confirm straight back up.
+        let backoff = self.timing.worker_backoff;
+        self.l4.refused_background.retain(|_, at| at.elapsed() < backoff);
+        if let Some(at) = self.l4.refused_background.get(worker) {
+            return Err(setup_backed_off(&label, backoff.saturating_sub(at.elapsed())));
+        }
+        // Its checks count toward the hour's cap on launches (counted at the yes).
+        let id = setup_run_id(worker)?;
+        self.check_starts(&id, super::starts::now_ms())?;
+        self.l4.setup_seq += 1;
+        let token = self.l4.setup_seq;
+        self.l4.setup = Some(SetupUnderWay {
+            token,
+            worker: worker.to_string(),
+            id,
+        });
         Ok(Some(SetupBegun {
+            token,
             since: self.l4.revoked,
             label,
             fake: self.l4.fake_probe.clone(),
         }))
     }
 
+    /// Setup `token` is the one under way, with local agents on; else the
+    /// sentence why not.
+    fn setup_current(&self, token: u64) -> Result<&SetupUnderWay, String> {
+        if self.closing || self.state.off {
+            return Err(LOCAL_AGENTS_OFF.into());
+        }
+        self.l4.setup.as_ref().filter(|s| s.token == token).ok_or_else(|| ANOTHER_SETUP.into())
+    }
+
     /// A setup check's run ([`super::setup`]): made as a background job's
     /// launch is, under an id of its own (`setup-<uuid>`) that no job has.
     fn probe_prepare(
         &mut self,
+        token: u64,
         worker: Worker,
         bin: String,
         probe: super::setup::Probe,
         launch: &LaunchConfig,
     ) -> Result<super::setup::ProbeRun, String> {
-        if self.closing || self.state.off {
-            return Err(LOCAL_AGENTS_OFF.into());
+        let setup = self.setup_current(token)?;
+        if setup.worker != worker.id {
+            return Err(ANOTHER_SETUP.into());
         }
-        let job_id = format!("setup-{}", uuid::Uuid::new_v4().simple());
-        let made = self.probe_files(&job_id, worker, bin, probe, launch);
-        if made.is_err() {
-            self.probe_cleanup(&job_id);
+        if probe == super::setup::Probe::SignIn {
+            // The first process after the yes: the setup counts as a launch.
+            let id = setup.id.clone();
+            let now = super::starts::now_ms();
+            self.check_starts(&id, now)?;
+            self.count_start(&id, now);
         }
-        made
+        let job_id = setup_run_id(&worker.id)?;
+        let made = self.probe_files(&job_id, worker.clone(), bin, probe, launch);
+        match made {
+            Ok(mut run) => {
+                let (stop, stopped) = tokio::sync::watch::channel(None);
+                run.stop = Some(stopped);
+                self.l4.checks.insert(
+                    job_id,
+                    CheckLive {
+                        worker: worker.id,
+                        pid: None,
+                        stopped: None,
+                        stop,
+                    },
+                );
+                Ok(run)
+            }
+            Err(e) => {
+                self.probe_cleanup(&job_id);
+                Err(e)
+            }
+        }
+    }
+
+    /// [`Cmd::ProbeStarted`]: its process group, to end; at once if it was
+    /// stopped before it started.
+    fn probe_started(&mut self, job_id: &str, pid: Option<u32>) {
+        if let Some(check) = self.l4.checks.get_mut(job_id) {
+            check.pid = pid;
+            if check.stopped.is_some() {
+                check.kill();
+            }
+        }
+    }
+
+    /// End the running setup checks of `worker` (every agent's: `None`):
+    /// their process groups killed at once, and their setup told `why`.
+    pub(super) fn stop_checks(&mut self, worker: Option<&str>, why: &str) {
+        for (id, check) in self.l4.checks.iter_mut() {
+            if worker.is_some_and(|w| w != check.worker) || check.stopped.is_some() {
+                continue;
+            }
+            crate::log_to_file(&format!("[local-agent:{id}] stopping its setup check: {why}"));
+            check.stopped = Some(why.to_string());
+            let _ = check.stop.send(Some(why.to_string()));
+            check.kill();
+        }
     }
 
     fn probe_files(
@@ -2200,8 +2307,39 @@ impl Actor {
         probe: super::setup::Probe,
         launch: &LaunchConfig,
     ) -> Result<super::setup::ProbeRun, String> {
+        super::fence::make_markers(&self.paths.fence_dir(), job_id)
+            .map_err(|e| format!("can't make its fence markers: {e}"))?;
+        let (program, entry, cwd, mut env) = self.probe_env(job_id, worker, bin, launch)?;
+        let logins = super::fence::LoginReturn {
+            program: program.clone(),
+            args: vec![entry.clone().into_os_string(), "--return-logins".into()],
+            cwd: cwd.clone(),
+            env: env.clone(),
+        };
+        env.push(("LOCAL_AGENT_CHECK".into(), probe.env().into()));
+        Ok(super::setup::ProbeRun {
+            job_id: job_id.to_string(),
+            program,
+            args: vec![entry.into_os_string()],
+            cwd,
+            env,
+            logins,
+            stop: None,
+        })
+    }
+
+    /// A setup check's launch (also its logins' return after a crash,
+    /// [`Actor::return_setup_logins`]): an empty scratch folder, read mode,
+    /// restricted, its own job folders. The program, the adapter's entry,
+    /// the cwd and the environment (without `LOCAL_AGENT_CHECK`).
+    fn probe_env(
+        &mut self,
+        job_id: &str,
+        worker: Worker,
+        bin: String,
+        launch: &LaunchConfig,
+    ) -> Result<(PathBuf, PathBuf, PathBuf, Vec<(String, String)>), String> {
         let fence_dir = self.paths.fence_dir();
-        super::fence::make_markers(&fence_dir, job_id).map_err(|e| format!("can't make its fence markers: {e}"))?;
         let folder = self.make_scratch(job_id)?;
         let dir = self.paths.job_dir(job_id);
         super::create_private_dir(&dir).map_err(|e| format!("can't create its folder: {e}"))?;
@@ -2209,9 +2347,8 @@ impl Actor {
         super::create_private_dir(&tmp).map_err(|e| format!("can't create its temp folder: {e}"))?;
         let tmp = super::canonical_or(tmp);
         let tmp = tmp.to_str().ok_or("its temp folder's path is not valid UTF-8")?;
-        // The sign-in check of an agent that can't run restricted (Codex)
-        // runs unrestricted: it starts no session and gets no message.
-        let restricted = probe == super::setup::Probe::Turn || worker.background_jobs;
+        // Both checks run restricted: only an agent whose entry runs
+        // background jobs gets here (`background_eligible`: Codex is refused).
         let run = RunSpec {
             model: ModelChoice::Relay,
             local: None,
@@ -2224,10 +2361,10 @@ impl Actor {
                 tools_file: None,
                 model: None,
                 effort: None,
-                restricted,
+                restricted: true,
             }),
         };
-        let mut env = super::config::launcher_env(
+        let env = super::config::launcher_env(
             launch,
             super::LaunchEnv {
                 job_id,
@@ -2239,34 +2376,48 @@ impl Actor {
                 run: Some(&run),
             },
         );
-        let logins = super::fence::LoginReturn {
-            program: launch.node.clone(),
-            args: vec![run.entry(launch).into_os_string(), "--return-logins".into()],
-            cwd: dir.clone(),
-            env: env.clone(),
-        };
-        env.push(("LOCAL_AGENT_CHECK".into(), probe.env().into()));
-        Ok(super::setup::ProbeRun {
-            job_id: job_id.to_string(),
-            program: launch.node.clone(),
-            args: vec![run.entry(launch).into_os_string()],
-            cwd: dir,
-            env,
-            logins,
-        })
+        Ok((launch.node.clone(), run.entry(launch), dir, env))
     }
 
     /// [`Cmd::ProbeDone`]: the check's run ended as a job's does (the fence
     /// swept, then its logins returned), and what was made for it goes.
-    fn probe_done(&mut self, job_id: &str, logins: &super::fence::LoginReturn) {
+    fn probe_done(&mut self, job_id: &str, logins: &super::fence::LoginReturn) -> Option<String> {
+        let stopped = self.l4.checks.remove(job_id).and_then(|c| c.stopped);
         if !job_id.starts_with("setup-") || !super::is_safe_id(job_id) {
-            return;
+            return stopped;
         }
         super::fence::end_of_run(&self.fence, &self.paths.fence_dir(), job_id, Some(logins));
         self.probe_cleanup(job_id);
+        stopped
     }
 
-    fn probe_cleanup(&mut self, job_id: &str) {
+    /// A setup check the last run of the app left (it quit or crashed while
+    /// one ran; [`super::Actor::sweep_fences_at_start`]), its fence swept
+    /// clean: its logins go back as at its end, with this launch config,
+    /// and what was made for it goes. Its agent comes from its id.
+    pub(super) fn return_setup_logins(&mut self, job_id: &str, launch: &LaunchConfig) {
+        let back = setup_run_worker(job_id)
+            .ok_or_else(|| "its id doesn't name its coding agent".to_string())
+            .and_then(|worker| login_run_for(launch, worker))
+            .and_then(|run| self.probe_env(job_id, run.worker, run.bin, launch));
+        match back {
+            Ok((program, entry, cwd, env)) => {
+                let logins = super::fence::LoginReturn {
+                    program,
+                    args: vec![entry.into_os_string(), "--return-logins".into()],
+                    cwd,
+                    env,
+                };
+                super::fence::end_of_run(&self.fence, &self.paths.fence_dir(), job_id, Some(&logins));
+            }
+            Err(e) => crate::log_to_file(&format!(
+                "[local-agent:{job_id}] a setup check's coding agent login can't be returned: {e}"
+            )),
+        }
+        self.probe_cleanup(job_id);
+    }
+
+    pub(super) fn probe_cleanup(&mut self, job_id: &str) {
         super::fence::remove_markers(&self.paths.fence_dir(), job_id);
         self.remove_scratch(job_id);
         for dir in [self.paths.job_dir(job_id), self.paths.job_tmp(job_id)] {
@@ -2283,10 +2434,8 @@ impl Actor {
     /// ([`super::prompts::background_prompt`]), through the same seam as a
     /// worker's launch confirm ([`super::Host::ask`]), during a setup
     /// ([`Actor::setup_begin`]) only.
-    fn ask_background(&mut self, label: &str) -> Result<(oneshot::Receiver<bool>, Duration), String> {
-        if !self.l4.asking_background || self.state.off {
-            return Err(LOCAL_AGENTS_OFF.into());
-        }
+    fn ask_background(&mut self, token: u64, label: &str) -> Result<(oneshot::Receiver<bool>, Duration), String> {
+        self.setup_current(token)?;
         let wait = self.timing.worker_confirm;
         let prompt = super::prompts::background_prompt(label, wait);
         crate::log_to_file(&format!("[local-agent] asking: {}", prompt.title));
@@ -2317,9 +2466,8 @@ impl Actor {
     /// A setup passed every step: keep the yes, unless a yes was taken back
     /// since it began (`since`: the agent removed, or Local Agents switched
     /// off, meanwhile) or the agent is no longer eligible.
-    fn background_answer(&mut self, worker: &str, since: u64) -> Result<bool, String> {
-        self.l4.asking_background = false;
-        if self.l4.revoked != since || self.state.off {
+    fn background_answer(&mut self, token: u64, worker: &str, since: u64) -> Result<bool, String> {
+        if self.l4.revoked != since || self.setup_current(token).is_err() {
             crate::log_to_file(&format!("[local-agent] background jobs on {worker}: taken back during its setup, not kept"));
             return Ok(false);
         }
@@ -2346,6 +2494,7 @@ impl Actor {
         }
         check_worker_id(worker)?;
         self.forget_yeses(Some(worker));
+        self.stop_checks(Some(worker), &format!("{worker} was removed on this computer"));
         self.stop_jobs_where(&format!("{worker} was removed on this computer"), |j| {
             j.worker.as_deref() == Some(worker)
         });
@@ -3084,9 +3233,9 @@ impl LocalAgentService {
 
     /// `local_agent_background_request` (phase 5; one-click since
     /// 2026-12-09, [`super::setup`]): `allow`, set the agent up for
-    /// background jobs on this computer: installed, signed in, the person's
-    /// yes in a native confirm, then one test message it must answer; only
-    /// then is the yes kept. A yes already there answers at once. Not
+    /// background jobs on this computer: installed (no process), the
+    /// person's yes in a native confirm, then signed in and one test message
+    /// it must answer (its first processes); only then is the yes kept. A yes already there answers at once. Not
     /// `allow`: the agent removed, every yes for it taken back, with no
     /// confirm. `"confirmed"` or `"declined"` (a no, or no answer); `Err`
     /// with a sentence for anything else.
@@ -3100,7 +3249,8 @@ impl LocalAgentService {
         self.background_setup(worker, launch).await
     }
 
-    /// [`LocalAgentService::background_request`]'s setup, on `launch`.
+    /// [`LocalAgentService::background_request`]'s setup, on `launch`. No
+    /// process of the agent starts before the person's yes.
     pub(super) async fn background_setup(&self, worker: String, launch: LaunchConfig) -> Result<String, String> {
         check_worker_id(&worker)?;
         let Some(begun) = self
@@ -3110,49 +3260,59 @@ impl LocalAgentService {
             return Ok(CONFIRMED.into());
         };
         // Whatever becomes of it (an error, a no, the caller gone), it ends.
-        let _end = SetupEnd(self.cmds.clone());
+        let mut end = SetupEnd {
+            cmds: self.cmds.clone(),
+            token: begun.token,
+            worker: worker.clone(),
+            declined: false,
+        };
+        let token = begun.token;
         let label = begun.label.clone();
-        // 1. Installed: its CLI on the login shell's PATH, looked for now.
+        // 1. Installed: its CLI on the login shell's PATH, looked for now (no process).
         let run = login_run_for(&launch, &worker).map_err(|_| not_installed(&label, &worker, &launch))?;
-        // 2. Signed in.
-        self.probe(&begun, &run, &launch, super::setup::Probe::SignIn)
-            .await
-            .map_err(|why| signed_in_unknown(&label, why))?;
-        // 3. The person's yes, in the native confirm.
+        // 2. The person's yes, in the native confirm, before anything runs.
         let (answer, wait) = self
-            .ask(|reply| super::Cmd::Workers(Cmd::AskBackground { label: label.clone(), reply }))
+            .ask(|reply| super::Cmd::Workers(Cmd::AskBackground { token, label: label.clone(), reply }))
             .await??;
         // No answer within its wait is a no; the alert closes itself.
         if !matches!(tokio::time::timeout(wait, answer).await, Ok(Ok(true))) {
             crate::log_to_file(&format!("[local-agent] background jobs on {worker}: the person didn't say yes"));
+            end.declined = true;
             return Ok(DECLINED.into());
         }
+        // 3. Signed in.
+        self.probe(&begun, &run, &launch, super::setup::Probe::SignIn)
+            .await
+            .map_err(|e| e.sentence(|why| signed_in_unknown(&label, why)))?;
         // 4. One test message it must answer.
         self.probe(&begun, &run, &launch, super::setup::Probe::Turn)
             .await
-            .map_err(|why| format!("{label}'s test message failed, so it isn't set up for background jobs: {why}"))?;
+            .map_err(|e| {
+                e.sentence(|why| format!("{label}'s test message failed, so it isn't set up for background jobs: {why}"))
+            })?;
         let since = begun.since;
         let kept = self
-            .ask(|reply| super::Cmd::Workers(Cmd::BackgroundAnswer { worker, since, reply }))
+            .ask(|reply| super::Cmd::Workers(Cmd::BackgroundAnswer { token, worker, since, reply }))
             .await??;
         Ok(if kept { CONFIRMED } else { DECLINED }.into())
     }
 
     /// One setup check: the stand-in's answer in tests, else the adapter in
-    /// check mode, prepared and cleaned up by the actor.
+    /// check mode, prepared, watched and cleaned up by the actor.
     async fn probe(
         &self,
         begun: &SetupBegun,
         run: &WorkerRun,
         launch: &LaunchConfig,
         probe: super::setup::Probe,
-    ) -> Result<(), String> {
-        if let Some(fake) = &begun.fake {
-            return fake(probe, &run.worker.id);
+    ) -> Result<(), ProbeFailed> {
+        if let Some(answer) = begun.fake.as_ref().and_then(|fake| fake(probe, &run.worker.id)) {
+            return answer.map_err(ProbeFailed::Said);
         }
         let made = self
             .ask(|reply| {
                 super::Cmd::Workers(Cmd::ProbePrepare {
+                    token: begun.token,
                     worker: run.worker.clone(),
                     bin: run.bin.clone(),
                     probe,
@@ -3160,13 +3320,25 @@ impl LocalAgentService {
                     reply,
                 })
             })
-            .await??;
-        let out = super::setup::run(&made, probe.within()).await;
+            .await
+            .and_then(|r| r)
+            .map_err(ProbeFailed::Stopped)?;
+        let cmds = self.cmds.clone();
+        let job_id = made.job_id.clone();
+        let out = super::setup::run(&made, probe.within(), move |pid| {
+            let _ = cmds.send(super::Cmd::Workers(Cmd::ProbeStarted { job_id, pid }));
+        })
+        .await;
+        let (tx, rx) = oneshot::channel();
         let _ = self.cmds.send(super::Cmd::Workers(Cmd::ProbeDone {
             job_id: made.job_id.clone(),
             logins: made.logins.clone(),
+            reply: tx,
         }));
-        out
+        if let Ok(Some(why)) = rx.await {
+            return Err(ProbeFailed::Stopped(why));
+        }
+        out.map_err(ProbeFailed::Said)
     }
 
     async fn precheck(&self, job_id: Option<String>) -> Result<Precheck, String> {
@@ -3386,21 +3558,102 @@ pub const DECLINED: &str = "declined";
 /// A setup or its confirm while Local Agents are switched off.
 pub const LOCAL_AGENTS_OFF: &str = "Local Agents are switched off in the menu bar: switch them on, then try again";
 
+/// A second setup while one is under way (or a late step of one that ended).
+pub const ANOTHER_SETUP: &str = "another coding agent is being set up on this computer: finish that first";
+
+/// A setup asked again too soon after the person's no.
+fn setup_backed_off(label: &str, left: Duration) -> String {
+    format!(
+        "{label} wasn't set up for background jobs a few minutes ago (no yes), so Native Intelligence won't ask \
+         about it again for {}",
+        super::starts::minutes(left)
+    )
+}
+
+/// A setup check's run id: `setup-<agent>-<uuid>`, so a check the app left
+/// running at a crash names its agent ([`setup_run_worker`]).
+fn setup_run_id(worker: &str) -> Result<String, String> {
+    let id = format!("setup-{worker}-{}", uuid::Uuid::new_v4().simple());
+    if super::is_safe_id(&id) {
+        Ok(id)
+    } else {
+        Err("this coding agent's id is too long to set it up".into())
+    }
+}
+
+/// The agent a setup check's run id names ([`setup_run_id`]).
+pub(super) fn setup_run_worker(job_id: &str) -> Option<&str> {
+    let (worker, uuid) = job_id.strip_prefix("setup-")?.rsplit_once('-')?;
+    (uuid.len() == 32 && uuid.bytes().all(|b| b.is_ascii_hexdigit()) && is_worker_id(worker)).then_some(worker)
+}
+
+/// The setup under way (the actor's side).
+pub(super) struct SetupUnderWay {
+    token: u64,
+    worker: String,
+    /// Its id in the hour's cap on launches.
+    id: String,
+}
+
+/// A setup check that runs now (the actor's side).
+pub(super) struct CheckLive {
+    worker: String,
+    /// Its process group, once started.
+    pid: Option<u32>,
+    /// Why the actor stopped it, if it did.
+    stopped: Option<String>,
+    stop: tokio::sync::watch::Sender<Option<String>>,
+}
+
+impl CheckLive {
+    fn kill(&self) {
+        if let Some(pid) = self.pid {
+            super::supervisor::signal_group(pid, super::supervisor::Signal::Kill);
+        }
+    }
+}
+
+/// How a setup check failed: its own sentence (worded by the step), or the
+/// actor stopped it (the sentence as it is).
+enum ProbeFailed {
+    Said(String),
+    Stopped(String),
+}
+
+impl ProbeFailed {
+    fn sentence(self, step: impl FnOnce(String) -> String) -> String {
+        match self {
+            ProbeFailed::Said(why) => step(why),
+            ProbeFailed::Stopped(why) => why,
+        }
+    }
+}
+
 /// [`Cmd::SetupBegin`]'s answer: a setup under way.
 pub(super) struct SetupBegun {
+    token: u64,
     /// The take-backs counted when it began.
     since: u64,
     label: String,
     fake: Option<super::setup::FakeProbe>,
 }
 
-/// Clears the one-setup-at-a-time mark when dropped, whatever becomes of the
-/// setup (finished, refused, or dropped by its caller).
-struct SetupEnd(mpsc::UnboundedSender<super::Cmd>);
+/// Ends setup `token` when dropped, whatever becomes of it (finished,
+/// refused, or dropped by its caller); `declined` holds the next ask back.
+struct SetupEnd {
+    cmds: mpsc::UnboundedSender<super::Cmd>,
+    token: u64,
+    worker: String,
+    declined: bool,
+}
 
 impl Drop for SetupEnd {
     fn drop(&mut self) {
-        let _ = self.0.send(super::Cmd::Workers(Cmd::SetupEnd));
+        let _ = self.cmds.send(super::Cmd::Workers(Cmd::SetupEnd {
+            token: self.token,
+            worker: std::mem::take(&mut self.worker),
+            declined: self.declined,
+        }));
     }
 }
 
@@ -4881,6 +5134,14 @@ mod tests {
     /// eve's launcher, or a worker's adapter: says which script ran and what
     /// it was given, then waits for a message (never answering one) or a stop.
     const STAND_IN: &str = r#"
+# A setup check: what it was given, to checks.log beside the bundle, then its
+# answer (or, with a `hang` file there, a child that never answers).
+if [ -n "$LOCAL_AGENT_CHECK" ]; then
+  printf 'check=%s|worker=%s|restricted=%s|mode=%s|folder=%s|empty=%s|cwd=%s|markers=%s|id=%s\n' "$LOCAL_AGENT_CHECK" "${LOCAL_AGENT_WORKER:-none}" "${LOCAL_AGENT_RESTRICTED:-none}" "${LOCAL_AGENT_MODE:-none}" "${LOCAL_AGENT_FOLDER:-none}" "$( [ -d "$LOCAL_AGENT_FOLDER" ] && [ -z "$(ls -A "$LOCAL_AGENT_FOLDER")" ] && echo yes || echo no )" "$(pwd -P)" "$( [ -f "${LOCAL_AGENT_FENCE_DIR:-/none}/$LOCAL_AGENT_JOB_ID" ] && [ -f "${LOCAL_AGENT_FENCE_DIR:-/none}/$LOCAL_AGENT_JOB_ID.open" ] && echo yes || echo no )" "$LOCAL_AGENT_JOB_ID" >> "$LOCAL_AGENT_DIR/checks.log"
+  if [ -f "$LOCAL_AGENT_DIR/hang" ]; then sleep 30 & echo $! > "$LOCAL_AGENT_DIR/hang.pid"; wait; fi
+  printf '{"type":"check","ok":true,"step":"%s"}\n' "$LOCAL_AGENT_CHECK"
+  exit 0
+fi
 # Our own agent's launcher names its eve server's port; a worker's adapter none.
 if [ -z "$LOCAL_AGENT_WORKER" ]; then printf '{"type":"ready","port":4123}\n'; else printf '{"type":"ready","port":0}\n'; fi
 while IFS= read -r line; do
@@ -4925,6 +5186,8 @@ done
         probe_answers: Arc<Mutex<(Result<(), String>, Result<(), String>)>>,
         /// The setup checks run, in order: (check, agent).
         probes: Arc<Mutex<Vec<(super::super::setup::Probe, String)>>>,
+        /// Set: the checks run the bundle's adapter (the stand-in) for real.
+        real_probes: Arc<std::sync::atomic::AtomicBool>,
     }
 
     fn rig_with(model_json: Option<&str>) -> Rig {
@@ -4933,6 +5196,12 @@ done
 
     /// `tune`: the timing, before the actor starts.
     fn rig_tuned(model_json: Option<&str>, tune: impl FnOnce(&mut Timing)) -> Rig {
+        rig_seeded(model_json, tune, |_| {})
+    }
+
+    /// `seed`: what the last run of the app left in the rig's folder, before
+    /// the actor starts.
+    fn rig_seeded(model_json: Option<&str>, tune: impl FnOnce(&mut Timing), seed: impl FnOnce(&Path)) -> Rig {
         let dir = tempfile::tempdir().unwrap();
         let base = std::fs::canonicalize(dir.path()).unwrap();
         let root = base.join("data/local-agent");
@@ -4944,6 +5213,7 @@ done
             // `{base}`: the rig's own folder, for paths model.json names.
             std::fs::write(root.join(STORE_FILE), json.replace("{base}", base.to_str().unwrap())).unwrap();
         }
+        seed(&base);
         let launch = launch_config(&base);
         std::fs::write(&launch.launcher, STAND_IN).unwrap();
         // The bundle's one adapter and its registry.
@@ -5016,14 +5286,18 @@ done
         };
         let probe_answers = Arc::new(Mutex::new((Ok(()), Ok(()))));
         let probes = Arc::new(Mutex::new(Vec::new()));
-        let (answers, ran) = (probe_answers.clone(), probes.clone());
+        let real_probes = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let (answers, ran, real) = (probe_answers.clone(), probes.clone(), real_probes.clone());
         actor.l4.fake_probe = Some(Arc::new(move |probe, worker: &str| {
             ran.lock().unwrap().push((probe, worker.to_string()));
+            if real.load(Ordering::SeqCst) {
+                return None;
+            }
             let a = answers.lock().unwrap();
-            match probe {
+            Some(match probe {
                 super::super::setup::Probe::SignIn => a.0.clone(),
                 super::super::setup::Probe::Turn => a.1.clone(),
-            }
+            })
         }));
         tokio::spawn(actor.run());
         Rig {
@@ -5039,6 +5313,7 @@ done
             logins,
             probe_answers,
             probes,
+            real_probes,
         }
     }
 
@@ -6906,7 +7181,7 @@ done
     }
 
     #[tokio::test]
-    async fn setup_checks_installed_signed_in_the_yes_then_a_test_message_and_only_then_keeps_it() {
+    async fn setup_checks_installed_then_the_yes_then_signed_in_and_a_test_message_and_only_then_keeps_it() {
         use super::super::setup::Probe;
         let rig = rig().await;
         rig.found(vec![], &["claude-code"]).await;
@@ -6914,7 +7189,7 @@ done
         assert_eq!(
             *rig.probes.lock().unwrap(),
             vec![(Probe::SignIn, "claude-code".to_string()), (Probe::Turn, "claude-code".to_string())],
-            "signed in, then (after the yes) the test message"
+            "after the yes: signed in, then the test message"
         );
         assert_eq!(rig.asked().len(), 1);
         assert_eq!(rig.asked()[0].title, "Let Claude Code run your background jobs?");
@@ -6924,31 +7199,48 @@ done
         assert_eq!(rig.set_up("claude-code").await.unwrap(), CONFIRMED);
         assert_eq!(rig.probes.lock().unwrap().len(), 2);
         assert_eq!(rig.asked().len(), 1);
-        // A no: the test message is never sent.
-        rig.remove("claude-code").await;
-        rig.probes.lock().unwrap().clear();
+    }
+
+    #[tokio::test]
+    async fn no_process_of_the_agent_starts_before_the_yes_and_a_no_holds_the_next_ask_back() {
+        let rig = rig().await;
+        rig.found(vec![], &["claude-code"]).await;
         rig.rec.answers.lock().unwrap().push_back(false);
         assert_eq!(rig.set_up("claude-code").await.unwrap(), DECLINED);
-        assert_eq!(*rig.probes.lock().unwrap(), vec![(Probe::SignIn, "claude-code".to_string())]);
+        assert!(rig.probes.lock().unwrap().is_empty(), "no check ran: the person said no");
+        assert!(!rig.base.join("agent/checks.log").exists(), "nothing of the agent ran");
         assert!(rig.on_disk().background_agents.is_empty());
+        // Asked again at once: refused, no confirm.
+        let held = rig.set_up("claude-code").await.unwrap_err();
+        assert!(held.starts_with("Claude Code wasn't set up for background jobs a few minutes ago"), "{held}");
+        assert_eq!(rig.asked().len(), 1);
+        // No answer is a no too, after the hold.
+        past_the_backoff().await;
+        rig.rec.hold.store(true, Ordering::SeqCst);
+        assert_eq!(rig.set_up("claude-code").await.unwrap(), DECLINED);
+        rig.rec.hold.store(false, Ordering::SeqCst);
+        assert!(rig.set_up("claude-code").await.unwrap_err().contains("won't ask about it again"));
+        assert!(rig.probes.lock().unwrap().is_empty());
+        past_the_backoff().await;
+        assert_eq!(rig.set_up("claude-code").await.unwrap(), CONFIRMED);
     }
 
     #[tokio::test]
     async fn setup_refuses_an_agent_not_installed_not_signed_in_or_not_answering_and_keeps_no_yes() {
         let rig = rig().await;
         rig.found(vec![], &["claude-code"]).await;
-        // Not signed in: the adapter's sentence (the registry's hint), no confirm.
+        // Not signed in: after the yes, the adapter's sentence (the registry's hint).
         let hint = "Claude Code isn't signed in on this Mac. Open Terminal, run `claude`, then `/login`.";
         rig.probe_answers.lock().unwrap().0 = Err(hint.into());
         assert_eq!(rig.set_up("claude-code").await.unwrap_err(), hint);
-        assert!(rig.asked().is_empty(), "never asked");
+        assert_eq!(rig.asked().len(), 1, "asked first");
         // The check itself got no answer.
         rig.probe_answers.lock().unwrap().0 = Err("it didn't answer within 30 seconds".into());
         assert_eq!(
             rig.set_up("claude-code").await.unwrap_err(),
             "Claude Code couldn't be checked, so it isn't set up for background jobs: it didn't answer within 30 seconds"
         );
-        // Signed in, the yes, then the test message fails.
+        // Signed in, then the test message fails.
         rig.probe_answers.lock().unwrap().0 = Ok(());
         rig.probe_answers.lock().unwrap().1 = Err("Claude Code ended the turn (max_tokens).".into());
         assert_eq!(
@@ -6956,7 +7248,7 @@ done
             "Claude Code's test message failed, so it isn't set up for background jobs: Claude Code ended the turn \
              (max_tokens)."
         );
-        assert_eq!(rig.asked().len(), 1, "asked, then the message failed");
+        assert_eq!(rig.asked().len(), 3);
         // Not installed: no CLI on the PATH. Nothing checked, nothing asked.
         rig.probe_answers.lock().unwrap().1 = Ok(());
         std::fs::remove_file(rig.base.join("bin/claude")).unwrap();
@@ -6967,7 +7259,7 @@ done
              Intelligence doesn't install it; install Claude Code yourself, sign in to it, then try again"
         );
         assert!(rig.probes.lock().unwrap().is_empty());
-        assert_eq!(rig.asked().len(), 1);
+        assert_eq!(rig.asked().len(), 3);
         assert!(rig.on_disk().background_agents.is_empty(), "no yes kept by any of them");
         assert!(rig.svc.status().await.unwrap().background_agents.is_empty());
         // Each ended its setup: another may begin (it fails, as not installed).
@@ -6985,7 +7277,7 @@ done
                 assert!(tokio::time::Instant::now() < deadline, "never asked");
                 tokio::time::sleep(Duration::from_millis(10)).await;
             }
-            assert!(rig.set_up("claude-code").await.unwrap_err().contains("being set up"), "one at a time");
+            assert_eq!(rig.set_up("claude-code").await.unwrap_err(), ANOTHER_SETUP, "one at a time");
             // Removed in Settings while its confirm is up, then "Allow".
             rig.remove("claude-code").await;
             let yes = rig.rec.open.lock().unwrap().pop().unwrap();
@@ -7004,6 +7296,222 @@ done
         let stored = rig.on_disk();
         assert!(stored.background_agents.is_empty() && stored.worker_folders.is_empty(), "every yes forgotten");
         assert_eq!(rig.set_up("claude-code").await.unwrap_err(), LOCAL_AGENTS_OFF);
+    }
+
+    /// The actor's side of the one-at-a-time mark: a late end of one setup
+    /// never ends the next, and a stale setup's steps are refused.
+    #[tokio::test]
+    async fn a_late_end_of_one_setup_never_ends_the_next() {
+        let rig = rig().await;
+        rig.found(vec![], &["claude-code"]).await;
+        let begin = || async {
+            rig.svc
+                .ask(|reply| super::super::Cmd::Workers(Cmd::SetupBegin { worker: "claude-code".into(), reply }))
+                .await
+                .unwrap()
+        };
+        let a = begin().await.unwrap().unwrap();
+        // A's yes is kept: its mark stays until A ends.
+        let since = a.since;
+        let kept = rig
+            .svc
+            .ask(|reply| {
+                super::super::Cmd::Workers(Cmd::BackgroundAnswer {
+                    token: a.token,
+                    worker: "claude-code".into(),
+                    since,
+                    reply,
+                })
+            })
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(kept);
+        rig.remove("claude-code").await;
+        assert_eq!(begin().await.err().unwrap(), ANOTHER_SETUP, "still A's until it ends");
+        let end = |token: u64| {
+            let _ = rig.svc.cmds.send(super::super::Cmd::Workers(Cmd::SetupEnd {
+                token,
+                worker: "claude-code".into(),
+                declined: false,
+            }));
+        };
+        end(a.token);
+        let b = begin().await.unwrap().unwrap();
+        // A's end arrives again, late: B is still the one under way.
+        end(a.token);
+        assert_eq!(begin().await.err().unwrap(), ANOTHER_SETUP);
+        let stale = rig
+            .svc
+            .ask(|reply| {
+                super::super::Cmd::Workers(Cmd::AskBackground { token: a.token, label: "Claude Code".into(), reply })
+            })
+            .await
+            .unwrap()
+            .err()
+            .unwrap();
+        assert_eq!(stale, ANOTHER_SETUP, "A's late confirm is refused as another setup, not as switched off");
+        end(b.token);
+        assert!(begin().await.unwrap().is_some());
+    }
+
+    /// What the actor wrote for a real check run, from the stand-in's log.
+    fn check_log(rig: &Rig) -> Vec<BTreeMap<String, String>> {
+        std::fs::read_to_string(rig.base.join("agent/checks.log"))
+            .unwrap_or_default()
+            .lines()
+            .map(|l| {
+                l.split('|')
+                    .filter_map(|kv| kv.split_once('='))
+                    .map(|(k, v)| (k.to_string(), v.to_string()))
+                    .collect()
+            })
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn a_real_check_runs_the_adapter_restricted_in_an_empty_scratch_folder_then_returns_its_logins() {
+        let rig = rig().await;
+        rig.found(vec![], &["claude-code"]).await;
+        rig.real_probes.store(true, Ordering::SeqCst);
+        assert_eq!(rig.set_up("claude-code").await.unwrap(), CONFIRMED);
+        let log = check_log(&rig);
+        assert_eq!(log.len(), 2, "{log:?}");
+        assert_eq!(
+            log.iter().map(|l| l["check"].as_str()).collect::<Vec<_>>(),
+            ["signin", "turn"]
+        );
+        let root = rig.base.join("data/local-agent");
+        for l in &log {
+            assert_eq!((l["worker"].as_str(), l["restricted"].as_str(), l["mode"].as_str()), ("claude-code", "1", "read"));
+            assert_eq!(l["empty"], "yes", "an empty folder");
+            assert!(l["folder"].starts_with(root.join("background").to_str().unwrap()), "a scratch folder: {l:?}");
+            assert!(!l["folder"].contains("home/project"));
+            assert_eq!(l["markers"], "yes");
+            assert!(l["id"].starts_with("setup-claude-code-"), "{l:?}");
+            assert_eq!(l["cwd"], root.join("jobs").join(&l["id"]).display().to_string());
+        }
+        // Each check: swept, its logins returned, then everything made for it gone.
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        while rig.logins.lock().unwrap().len() < 2 {
+            assert!(tokio::time::Instant::now() < deadline, "logins not returned");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        let logins = rig.logins.lock().unwrap().clone();
+        for (run, l) in logins.iter().zip(&log) {
+            assert_eq!(run.args.last().unwrap(), "--return-logins");
+            assert!(!run.env.iter().any(|(k, _)| k == "LOCAL_AGENT_CHECK"));
+            assert!(run.env.iter().any(|(k, v)| k == "LOCAL_AGENT_RESTRICTED" && v == "1"));
+            let id = &l["id"];
+            assert!(!root.join("jobs").join(id).exists() && !rig.scratch(id).exists());
+            assert!(!root.join("fence").join(id).exists() && !root.join("fence").join(format!("{id}.open")).exists());
+        }
+        assert!(rig.fence_calls.lock().unwrap().iter().any(|c| c.starts_with("sweep")));
+    }
+
+    #[tokio::test]
+    async fn switching_local_agents_off_kills_a_running_check_at_once_and_keeps_nothing() {
+        let rig = rig().await;
+        rig.found(vec![], &["claude-code"]).await;
+        rig.real_probes.store(true, Ordering::SeqCst);
+        std::fs::write(rig.base.join("agent/hang"), "").unwrap();
+        let started = std::time::Instant::now();
+        let meanwhile = async {
+            let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+            while !rig.base.join("agent/hang.pid").exists() {
+                assert!(tokio::time::Instant::now() < deadline, "the check never started");
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            rig.svc.set_off(true).await.unwrap();
+        };
+        let (set, ()) = tokio::join!(rig.set_up("claude-code"), meanwhile);
+        assert_eq!(set.unwrap_err(), LOCAL_AGENTS_OFF);
+        assert!(started.elapsed() < Duration::from_secs(10), "not waited out (30 s)");
+        #[cfg(target_os = "macos")]
+        {
+            let pid: i32 = std::fs::read_to_string(rig.base.join("agent/hang.pid")).unwrap().trim().parse().unwrap();
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            // SAFETY: signal 0 only asks whether the pid exists.
+            assert!(unsafe { libc::kill(pid, 0) } != 0, "the check's child was left running");
+        }
+        assert!(rig.on_disk().background_agents.is_empty());
+        assert_eq!(check_log(&rig).len(), 1, "the test message never ran");
+        // Its logins still went back, and its folders went.
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        while rig.logins.lock().unwrap().is_empty() {
+            assert!(tokio::time::Instant::now() < deadline, "logins not returned");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        let id = check_log(&rig)[0]["id"].clone();
+        assert!(!rig.base.join("data/local-agent/jobs").join(&id).exists());
+    }
+
+    #[tokio::test]
+    async fn removing_the_agent_kills_its_running_check() {
+        let rig = rig().await;
+        rig.found(vec![], &["claude-code"]).await;
+        rig.real_probes.store(true, Ordering::SeqCst);
+        std::fs::write(rig.base.join("agent/hang"), "").unwrap();
+        let meanwhile = async {
+            let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+            while !rig.base.join("agent/hang.pid").exists() {
+                assert!(tokio::time::Instant::now() < deadline, "the check never started");
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            rig.remove("claude-code").await;
+        };
+        let (set, ()) = tokio::join!(rig.set_up("claude-code"), meanwhile);
+        assert_eq!(set.unwrap_err(), "claude-code was removed on this computer");
+        assert!(rig.on_disk().background_agents.is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_setup_check_the_last_run_left_gets_its_logins_back_and_its_folders_cleaned() {
+        let id = format!("setup-claude-code-{}", uuid::Uuid::new_v4().simple());
+        let unnamed = "setup-0123";
+        let rig = rig_seeded(None, |_| {}, |base| {
+            let root = base.join("data/local-agent");
+            std::fs::create_dir_all(root.join("fence")).unwrap();
+            for job in [id.as_str(), unnamed] {
+                std::fs::write(root.join("fence").join(job), "").unwrap();
+                std::fs::write(root.join("fence").join(format!("{job}.open")), "").unwrap();
+            }
+            std::fs::create_dir_all(root.join("jobs").join(&id).join("home")).unwrap();
+            std::fs::create_dir_all(root.join("background").join(&id)).unwrap();
+            std::fs::create_dir_all(base.join("tmp").join(&id)).unwrap();
+        });
+        let root = rig.base.join("data/local-agent");
+        assert!(rig.svc.ask(|reply| super::super::Cmd::LeftoverLogins { reply }).await.unwrap());
+        // An id that names no agent: no record, its markers go at once.
+        assert!(!root.join("fence").join(unnamed).exists());
+        rig.svc
+            .cmds
+            .send(super::super::Cmd::ReturnLeftoverLogins { launch: rig.launch.clone() })
+            .unwrap();
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        while rig.logins.lock().unwrap().is_empty() {
+            assert!(tokio::time::Instant::now() < deadline, "logins not returned");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        let run = rig.logins.lock().unwrap()[0].clone();
+        assert_eq!(run.args.last().unwrap(), "--return-logins");
+        assert_eq!(run.cwd, root.join("jobs").join(&id));
+        assert!(run.env.iter().any(|(k, v)| k == "LOCAL_AGENT_WORKER" && v == "claude-code"));
+        assert!(run.env.iter().any(|(k, v)| k == "LOCAL_AGENT_RESTRICTED" && v == "1"));
+        // Then everything made for it goes.
+        rig.svc.status().await.unwrap();
+        for gone in [
+            root.join("jobs").join(&id),
+            root.join("background").join(&id),
+            rig.base.join("tmp").join(&id),
+            root.join("fence").join(&id),
+            root.join("fence").join(format!("{id}.open")),
+        ] {
+            assert!(!gone.exists(), "{} left", gone.display());
+        }
+        assert_eq!(setup_run_worker(&id), Some("claude-code"));
+        assert_eq!(setup_run_worker(unnamed), None);
+        assert_eq!(setup_run_worker("setup-../x-0123456789abcdef0123456789abcdef"), None);
     }
 
     #[test]

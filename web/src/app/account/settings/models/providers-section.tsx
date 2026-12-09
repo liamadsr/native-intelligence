@@ -158,7 +158,7 @@ export function addEntries(data: EnginesResponse): AddEntry[] {
         name: `${a.label} on ${c.name}`,
         description: askable
           ? c.online
-            ? `Run background jobs with your ${a.label}. ${c.name} checks it is signed in, asks you to confirm, and sends a test message.`
+            ? `Run background jobs with your ${a.label}. ${c.name} asks you to confirm, then checks it is signed in and sends a test message.`
             : offline
           : (a.reason ?? `${a.label} can’t run background jobs on this computer.`),
         disabled: !askable || !c.online,
@@ -255,7 +255,7 @@ export function ProvidersSection({ load, onChanged }: { load: EnginesLoad; onCha
       computer: action.computer,
       icon: entry.icon,
       // An agent's add checks it first and tests it after the yes: say so while it runs.
-      waiting: 'backgroundAgent' in action.body ? `Checking it on ${action.computer}. Confirm there when it asks…` : `Confirm on ${action.computer}…`,
+      waiting: 'backgroundAgent' in action.body ? `Confirm on ${action.computer}. It then checks the sign-in and sends a test message…` : `Confirm on ${action.computer}…`,
     })
     void post(action.deviceId, action.body)
   }

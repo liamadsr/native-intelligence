@@ -56,7 +56,7 @@ export const WORKER_ID_RE = /^[a-z][a-z0-9-]{0,31}$/
 export const NATIVE_WORKER_LABEL = 'Native Intelligence'
 
 /** How a coding agent comes to be offered on a Mac. */
-export const WORKER_SWITCH_HINT = 'Install it and sign in on the Mac; the Native Intelligence app there finds it by itself.'
+export const WORKER_SWITCH_HINT = 'Install it and sign in on the Mac; an up-to-date Native Intelligence app there finds it by itself.'
 
 /**
  * A model or an effort a coding agent may be started on, as the Mac names it
@@ -124,7 +124,7 @@ export function offersInstalledCodingAgents(appVersion: string | null | undefine
 
 /** How a coding agent a Mac doesn't offer gets there, in one line (naming the Mac when known). */
 export function codingAgentConnectHint(macName: string | null | undefined): string {
-  return `Install it and sign in on ${macName || 'that Mac'}. The Native Intelligence app there finds it by itself.`
+  return `Install it and sign in on ${macName || 'that Mac'}. An up-to-date Native Intelligence app there finds it by itself.`
 }
 
 /** Why a computer doesn't offer a coding agent, and the one thing to do: update an older app, else install the agent. */

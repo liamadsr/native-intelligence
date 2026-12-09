@@ -3,25 +3,37 @@
 //! from Settings › Model providers, in this order
 //! ([`super::LocalAgentService::background_request`]):
 //!
-//!   1. **Installed:** its CLI is on the login shell's PATH (looked for now).
-//!   2. **Signed in:** the adapter in check mode (`LOCAL_AGENT_CHECK=signin`,
+//!   1. **Installed:** its CLI is on the login shell's PATH (looked for
+//!      now; no process).
+//!   2. **The person's yes**, in the native confirm
+//!      ([`super::prompts::background_prompt`]). Nothing of the agent runs
+//!      before it: a page can't make the person's CLI start. A no (or no
+//!      answer) holds the next ask for that agent back for
+//!      [`super::Timing::worker_backoff`]; a setup counts toward the hour's
+//!      cap on launches ([`super::starts`]).
+//!   3. **Signed in:** the adapter in check mode (`LOCAL_AGENT_CHECK=signin`,
 //!      the README in `web/agents/local-agent/workers/`): it starts the CLI
 //!      as a job would, asks whether a login is there (Claude Code: the
-//!      `initialize` handshake's token source; Codex: `initialize` and
-//!      `account/read`) and answers one line. Within [`SIGN_IN_WITHIN`].
-//!   3. **The person's yes**, in the native confirm
-//!      ([`super::prompts::background_prompt`]).
+//!      `initialize` handshake's token source) and answers one line. Within
+//!      [`SIGN_IN_WITHIN`].
 //!   4. **A test message**, `LOCAL_AGENT_CHECK=turn`: one restricted turn
 //!      ("Reply with OK"), no folder of this computer's (an empty scratch
 //!      folder, as a background job gets), Native Intelligence's tools only.
-//!      Within [`TURN_WITHIN`]. The yes is kept only if it answered.
+//!      Within [`TURN_WITHIN`].
+//!
+//! The yes is kept only after both checks pass; a failed check returns its
+//! sentence and keeps nothing.
 //!
 //! Each check is a run of the adapter made by the actor exactly as a
 //! background job's launch is (its own job folder, fence markers, scratch
 //! folder and environment), and ended like one: the fence swept and the
 //! logins returned ([`super::fence::end_of_run`]), its folders removed. Its
 //! process group is ended whatever happens: stdin closed (the adapter tears
-//! down), then SIGTERM, then SIGKILL ([`run`]). No child is left behind.
+//! down), then SIGTERM, then SIGKILL ([`run`]). The actor knows each running
+//! check: switching Local Agents off, removing the agent, or quitting kills
+//! its group at once. One the app crashed during is found by its id
+//! (`setup-<agent>-<uuid>`) at the next start: swept, its logins returned,
+//! its folders removed.
 
 use std::ffi::OsString;
 use std::path::PathBuf;
@@ -84,11 +96,14 @@ pub struct ProbeRun {
     pub env: Vec<(String, String)>,
     /// How its logins go back after the sweep.
     pub logins: LoginReturn,
+    /// The actor's stop (Local Agents off, the agent removed, the app
+    /// quitting): its reason, once set.
+    pub stop: Option<tokio::sync::watch::Receiver<Option<String>>>,
 }
 
 /// Tests: the checks' outcome without an adapter (`Err` with the adapter's
-/// sentence). None in the app: the adapter runs.
-pub type FakeProbe = Arc<dyn Fn(Probe, &str) -> Result<(), String> + Send + Sync>;
+/// sentence); `None`: the adapter runs after all. None in the app.
+pub type FakeProbe = Arc<dyn Fn(Probe, &str) -> Option<Result<(), String>> + Send + Sync>;
 
 /// The adapter's answer in one stdout line: `{"type":"check","ok":true}`,
 /// `{"type":"check","ok":false,"message":…}`, or a `fatal` (it couldn't
@@ -113,9 +128,10 @@ pub fn answer_in(line: &str) -> Option<Result<(), String>> {
     }
 }
 
-/// Run one check: its answer within `within`, else a sentence. The adapter's
-/// process group is gone when this returns.
-pub async fn run(run: &ProbeRun, within: Duration) -> Result<(), String> {
+/// Run one check: its answer within `within`, else a sentence. `started`
+/// gets its process (group) id as soon as it runs. The adapter's process
+/// group is gone when this returns; at once when the actor stops it.
+pub async fn run(run: &ProbeRun, within: Duration, started: impl FnOnce(Option<u32>)) -> Result<(), String> {
     let mut cmd = Command::new(&run.program);
     cmd.no_console();
     cmd.args(&run.args)
@@ -130,6 +146,7 @@ pub async fn run(run: &ProbeRun, within: Duration) -> Result<(), String> {
     cmd.process_group(0);
     let mut child = cmd.spawn().map_err(|e| format!("its check could not start ({e})"))?;
     let pid = child.id();
+    started(pid);
     let job = run.job_id.clone();
     // Kept open until the answer: its end tells the adapter to tear down.
     let stdin = child.stdin.take();
@@ -160,10 +177,33 @@ pub async fn run(run: &ProbeRun, within: Duration) -> Result<(), String> {
         }
         Err("its check ended without an answer".to_string())
     };
-    let answer = match tokio::time::timeout(within, read).await {
-        Ok(a) => a,
-        Err(_) => Err(format!("it didn't answer within {} seconds", within.as_secs())),
+    let mut stop = run.stop.clone();
+    let stopped = async move {
+        let Some(stop) = stop.as_mut() else {
+            return std::future::pending::<String>().await;
+        };
+        loop {
+            if let Some(why) = stop.borrow_and_update().clone() {
+                return why;
+            }
+            if stop.changed().await.is_err() {
+                return std::future::pending::<String>().await;
+            }
+        }
     };
+    let (answer, cut) = tokio::select! {
+        a = tokio::time::timeout(within, read) => (match a {
+            Ok(a) => a,
+            Err(_) => Err(format!("it didn't answer within {} seconds", within.as_secs())),
+        }, false),
+        why = stopped => (Err(why), true),
+    };
+    if cut {
+        if let Some(pid) = pid {
+            signal_group(pid, Signal::Kill);
+        }
+        let _ = child.kill().await;
+    }
     drop(stdin);
     // The adapter tears down on its stdin's end; then its group is ended.
     if tokio::time::timeout(EXIT_GRACE, child.wait()).await.is_err() {
@@ -226,6 +266,7 @@ mod tests {
                 cwd: dir,
                 env: Vec::new(),
             },
+            stop: None,
         }
     }
 
@@ -233,12 +274,12 @@ mod tests {
     #[tokio::test]
     async fn a_check_answers_or_runs_out_of_time_and_leaves_nothing_running() {
         let ok = sh(r#"echo '{"type":"event"}'; echo '{"type":"check","ok":true}'; cat >/dev/null"#);
-        assert_eq!(run(&ok, Duration::from_secs(5)).await, Ok(()));
+        assert_eq!(run(&ok, Duration::from_secs(5), |_| {}).await, Ok(()));
         let no = sh(r#"echo '{"type":"check","ok":false,"message":"not signed in"}'"#);
-        assert_eq!(run(&no, Duration::from_secs(5)).await, Err("not signed in".into()));
+        assert_eq!(run(&no, Duration::from_secs(5), |_| {}).await, Err("not signed in".into()));
         let silent = sh("exit 0");
         assert_eq!(
-            run(&silent, Duration::from_secs(5)).await,
+            run(&silent, Duration::from_secs(5), |_| {}).await,
             Err("its check ended without an answer".into())
         );
         // One that never answers and ignores its stdin and SIGTERM: killed.
@@ -249,7 +290,7 @@ mod tests {
         ));
         let started = std::time::Instant::now();
         assert_eq!(
-            run(&stuck, Duration::from_millis(300)).await,
+            run(&stuck, Duration::from_millis(300), |_| {}).await,
             Err("it didn't answer within 0 seconds".into())
         );
         assert!(started.elapsed() < Duration::from_secs(8));
@@ -260,6 +301,27 @@ mod tests {
             // SAFETY: signal 0 only asks whether the pid exists.
             let alive = unsafe { libc::kill(pid, 0) } == 0;
             assert!(!alive, "the check's child was left running");
+        }
+        let _ = std::fs::remove_file(pidfile);
+        // Stopped by the actor: at once, its group with it, its reason as the answer.
+        let pidfile = std::env::temp_dir().join(format!("ni-setup-stop-{}.pid", std::process::id()));
+        let mut held = sh(&format!("sleep 30 & echo $! > {}; wait", pidfile.display()));
+        let (stop, stopped) = tokio::sync::watch::channel(None);
+        held.stop = Some(stopped);
+        let started = std::time::Instant::now();
+        let stopper = async {
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            let _ = stop.send(Some("Local Agents were switched off".to_string()));
+        };
+        let (got, ()) = tokio::join!(run(&held, Duration::from_secs(30), |_| {}), stopper);
+        assert_eq!(got, Err("Local Agents were switched off".into()));
+        assert!(started.elapsed() < Duration::from_secs(3), "not waited out");
+        #[cfg(target_os = "macos")]
+        {
+            let pid: i32 = std::fs::read_to_string(&pidfile).unwrap().trim().parse().unwrap();
+            std::thread::sleep(Duration::from_millis(100));
+            // SAFETY: signal 0 only asks whether the pid exists.
+            assert!(unsafe { libc::kill(pid, 0) } != 0, "the stopped check's child was left running");
         }
         let _ = std::fs::remove_file(pidfile);
     }

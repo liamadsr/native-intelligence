@@ -978,7 +978,8 @@ pub fn background_prompt(name: &str, wait: Duration) -> NativePrompt {
              like the Dreamer. It runs on your own {name} account, so it uses your subscription.\n\n\
              It gets Native Intelligence's tools only: no shell, no files and no web of its own. Anything risky asks \
              you first.\n\n\
-             After your yes it gets one short test message, and it is set up only if it answers. Turn it off by \
+             After your yes it is checked (signed in, then one short test message), and it is set up only if it \
+             answers. Turn it off by \
              removing {name} in Settings \u{203A} Model providers, or by switching Local Agents off in the menu bar. \
              With no answer within {}, nothing changes.",
             super::human(wait)

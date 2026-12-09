@@ -302,13 +302,16 @@ the agent in Settings › Model providers, or switching Local Agents off,
 forgets its folder yeses and its background yes and stops its jobs.
 
 **Setup checks (`LOCAL_AGENT_CHECK`).** Setting an agent up for background
-jobs (the desktop's `local_agent/setup.rs`) runs the worker twice with the
+jobs (the desktop's `local_agent/setup.rs`) asks the person first (no
+process of the agent runs before their yes in the native confirm), then runs
+the worker twice with the
 same fence, environment and job dir rules as a job, in an empty scratch
 folder, read mode, plus `LOCAL_AGENT_CHECK`:
 - `signin`: after `initialize`, the link's `checkSignIn` (Claude Code: a new
   session's `initialize` handshake and its token source; Codex:
-  `account/read`, no thread). No message is sent. Codex runs it unrestricted
-  (it refuses restricted mode), Claude Code restricted.
+  `account/read`, no thread). No message is sent. The desktop runs it restricted
+  (Codex is refused background jobs before anything runs); Codex's check
+  here works unrestricted only, as Codex refuses restricted mode.
 - `turn`: restricted only (`LOCAL_AGENT_RESTRICTED=1`, else fatal): one
   session and one message (`CHECK_MESSAGE` in `lib/run.ts`, "Reply with OK");
   it passes only when the turn ends normally with some text.

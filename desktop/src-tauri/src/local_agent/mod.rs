@@ -1346,6 +1346,7 @@ impl LocalAgentService {
             l4: workers::L4::default(),
             fence: fence::Ops::default(),
             leftover_logins: Vec::new(),
+            leftover_setups: Vec::new(),
             queued: HashMap::new(),
             queue_seq: 0,
             tidying: HashSet::new(),
@@ -2122,6 +2123,9 @@ pub(crate) struct Actor {
     /// Jobs whose fence was swept clean at app start, waiting for a launch
     /// config to return their logins ([`Actor::return_leftover_logins`]).
     leftover_logins: Vec<String>,
+    /// Setup checks the last run left ([`workers`]' `setup-<agent>-<uuid>`),
+    /// swept clean, for the same.
+    leftover_setups: Vec<String>,
     /// The cap over the jobs started in the last hour ([`starts`]; their
     /// stamps are in state.json).
     starts: StartWindow,
@@ -2271,6 +2275,8 @@ impl Actor {
         // is no per-agent switch in the menu bar any more): its folders' and
         // its background yes. Switching on again asks afresh.
         self.forget_yeses(None);
+        // A setup check running now ends at once (its setup keeps nothing).
+        self.stop_checks(None, workers::LOCAL_AGENTS_OFF);
         // A push the person allowed stops too: whichever step runs ends, and
         // no pull request is opened.
         for (id, stop) in &self.pushes {
@@ -2522,6 +2528,18 @@ impl Actor {
             match self.state.job(&id) {
                 Some(job) if job.worker.is_some() && swept.clean => self.leftover_logins.push(id),
                 Some(_) => {}
+                // A setup check the app quit or crashed during: its logins
+                // go back and its folders go once a launch config can be
+                // had; one not swept clean stays for the next start.
+                None if workers::setup_run_worker(&id).is_some() => {
+                    if swept.clean {
+                        self.leftover_setups.push(id);
+                    } else {
+                        crate::log_to_file(&format!(
+                            "[local-agent:{id}] a setup check's processes are still running: left for the next start"
+                        ));
+                    }
+                }
                 None if self.writable => {
                     if swept.clean {
                         crate::log_to_file(&format!(
@@ -2540,6 +2558,9 @@ impl Actor {
     /// once more and, if empty, gets `--return-logins` with the environment
     /// its launch would have.
     fn return_leftover_logins(&mut self, launch: &LaunchConfig) {
+        for id in std::mem::take(&mut self.leftover_setups) {
+            self.return_setup_logins(&id, launch);
+        }
         for id in std::mem::take(&mut self.leftover_logins) {
             if self.live.contains_key(&id) || self.preparing.contains_key(&id) {
                 continue;
@@ -2723,7 +2744,7 @@ impl Actor {
                 let _ = reply.send(());
             }
             Cmd::LeftoverLogins { reply } => {
-                let _ = reply.send(!self.leftover_logins.is_empty());
+                let _ = reply.send(!self.leftover_logins.is_empty() || !self.leftover_setups.is_empty());
             }
             Cmd::ReturnLeftoverLogins { launch } => self.return_leftover_logins(&launch),
             Cmd::Shutdown { reply } => self.begin_shutdown(reply),
@@ -5225,6 +5246,9 @@ impl Actor {
     fn begin_shutdown(&mut self, reply: oneshot::Sender<()>) {
         self.closing = true;
         self.drop_queue();
+        // A setup check's process group is killed now: nothing outlives the
+        // app (its logins go back at the next start, sweep_fences_at_start).
+        self.stop_checks(None, "the app is quitting");
         if let Some(sd) = &mut self.shutdown {
             sd.replies.push(reply);
             return;

@@ -418,7 +418,7 @@ export function useThisMac({ enabled = true }: { enabled?: boolean } = {}): This
   useEffect(() => {
     if (!enabled) return
     void checkLocalAgents()
-    // A coding agent may be switched on in the Mac's menu bar meanwhile: the window coming back reads it again.
+    // A coding agent may have been installed on the Mac meanwhile: the window coming back reads it again.
     if (typeof window === 'undefined') return
     const onFocus = () => void checkLocalAgents({ force: true })
     window.addEventListener('focus', onFocus)

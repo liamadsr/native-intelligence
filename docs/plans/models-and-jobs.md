@@ -1285,10 +1285,11 @@ The owner's decision: no per-agent tick in the menu bar. The desktop app
 Agents submenu is gone.
 
 - **Setup is one click on the page plus one yes on the computer.** Add
-  provider › Claude Code asks the computer, which checks the agent is installed,
-  checks it is signed in (no model turn, 30 s at most), shows the one native
-  confirm, then sends a test message (60 s at most) and keeps the yes only if it
-  answers. Each failure comes back as one sentence the page shows as is.
+  provider › Claude Code asks the computer, which checks the agent is installed
+  (no process), shows the one native confirm, and only after the yes checks it
+  is signed in (no model turn, 30 s at most) and sends a test message (60 s at
+  most). It keeps the yes only if the test answers. A no holds off asking again
+  for a few minutes. Each failure comes back as one sentence the page shows as is.
 - **What consent is left.** The native confirm for background jobs, and the
   native confirm before a coding agent works in a folder. A page alone can take
   a yes back; it can never add one.

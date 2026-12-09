@@ -229,7 +229,7 @@ pub fn backed_off(left: Duration) -> String {
 }
 
 /// "N min", rounded up, at least 1.
-fn minutes(d: Duration) -> String {
+pub(super) fn minutes(d: Duration) -> String {
     format!("{} min", d.as_secs().div_ceil(60).max(1))
 }
 
