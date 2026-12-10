@@ -184,15 +184,17 @@ any export, made here or on the server, to a place picked in the native save pan
 - **What is downloaded on first use, pinned and checked:** Node (the local agent's
   `local_agent/runtime.json`, shared), Chrome's headless shell and our FFmpeg with ffprobe
   (`studio_local/components.json`, whose `downloadHosts` are the only hosts any of them may come from).
-  FFmpeg's pin is a placeholder until its build is hosted and pinned (below); until then the status
-  says FFmpeg is not available for this version yet and every export runs on the server.
+  FFmpeg is pinned at `7.1.5-r5` since 0.2.124 (macOS); a build without a pin (0.2.123 and older,
+  and every Windows release so far) says FFmpeg is not available for this version yet and every export
+  runs on the server.
 - **Where an export runs:** on this computer whenever it can (the Export dialog says so, with
   "Export on our server instead" beside it and the way back); on the server when it can't, with the
   sentence why (`web/src/components/studio/ui/local-export.ts`, `ExportLocal.tsx`). With the server's
   `STUDIO_SERVER_EXPORT=off`: on this computer only, never the server. Where it can't, the dialog
   says what fixes it. The agent's export goes to the person's open app, whose main window offers it
-  (`web/src/components/studio/ui/agent-exports.ts`, `web/src/hooks/use-agent-exports.ts`). Turn it off
-  only after a release carries the FFmpeg pin (`docs/next-release.md`).
+  (`web/src/components/studio/ui/agent-exports.ts`, `web/src/hooks/use-agent-exports.ts`). The macOS
+  release 0.2.124 carries the FFmpeg pin; no Windows release does yet (its signing isn't set up), so
+  with it off a Windows app cannot export at all.
 - **The app's own sentences** for a computer that can't export (`studio_local_status`'s `reason`)
   never say where the video goes instead: the page decides, by the server's setting.
 - **Signing of the downloads (macOS):** the app downloads Node, Chrome and FFmpeg itself (reqwest),
