@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { requireAdmin, getAdminServiceClient, listAllAuthUsers } from '@/lib/admin'
 import { getPostHogServerClient, serverDefaultProperties } from '@/lib/posthog'
 import { sendCampaignEmail, getUnsubscribeUrl, BASE_URL } from '@/lib/email'
+import { LEGACY_USERS_AUDIENCE, isMissingTable, legacyRecipients, readLegacyUsers } from '@/lib/legacy-users'
 
 export async function POST(
   request: Request,
@@ -63,6 +64,75 @@ export async function POST(
       { error: 'Step has no email template configured' },
       { status: 400 },
     )
+  }
+
+  // Former Dial8 users have no account here: email only, never once unsubscribed.
+  if (campaign.audience_source === LEGACY_USERS_AUDIENCE) {
+    if (!sendsEmail || !templateSlug) {
+      return NextResponse.json(
+        { error: 'Former Dial8 users have no account here, so they get email only: pick a step that sends an email' },
+        { status: 400 },
+      )
+    }
+    const { data: rows, error: readError } = await readLegacyUsers(supabase)
+    if (readError) {
+      return NextResponse.json(
+        { error: isMissingTable(readError) ? 'No former Dial8 users are loaded yet' : readError.message },
+        { status: isMissingTable(readError) ? 400 : 500 },
+      )
+    }
+    const { send, unsubscribed, unknown } = legacyRecipients(rows, user_ids)
+    if (send.length === 0) {
+      return NextResponse.json({ error: 'No former Dial8 users to send to (unsubscribed ones are left out)' }, { status: 400 })
+    }
+
+    let sent = 0
+    let failed = 0
+    for (const person of send) {
+      try {
+        await sendCampaignEmail({
+          to: person.email,
+          step: templateSlug,
+          campaignId: campaign.id,
+          supabase,
+          templateVars: {
+            unsubscribe_url: getUnsubscribeUrl(person.email),
+            download_url: `${BASE_URL}/api/download`,
+          },
+        })
+        sent++
+      } catch {
+        failed++
+      }
+    }
+
+    getPostHogServerClient()?.capture({
+      distinctId: admin.id,
+      event: 'admin_campaign_sent',
+      properties: {
+        ...serverDefaultProperties,
+        campaign_id: id,
+        campaign_title: campaign.title,
+        audience_source: LEGACY_USERS_AUDIENCE,
+        step_id: step_id ?? null,
+        delivery_channel: deliveryChannel,
+        target_count: send.length,
+        email_success: sent,
+        email_failed: failed,
+        skipped_unsubscribed: unsubscribed,
+      },
+    })
+
+    return NextResponse.json({
+      success: sent,
+      failed,
+      total: send.length,
+      skipped: { unsubscribed, unknown },
+      details: {
+        in_app: { success: 0, failed: 0 },
+        email: { success: sent, failed },
+      },
+    })
   }
 
   // Determine target users

@@ -138,12 +138,15 @@ export function CreateCampaignButton() {
               <SelectContent>
                 <SelectItem value="early_access">Early Access Waitlist</SelectItem>
                 <SelectItem value="auth_users">All Registered Users</SelectItem>
+                <SelectItem value="legacy_users">Former Dial8 Users</SelectItem>
               </SelectContent>
             </Select>
             <p className="text-xs text-muted-foreground">
               {audienceSource === 'early_access'
                 ? 'Targets users from the early access waitlist.'
-                : 'Targets all registered app users.'}
+                : audienceSource === 'legacy_users'
+                  ? 'Targets the people who signed up for Dial8 before the move to the cloud. Email only, sent by hand.'
+                  : 'Targets all registered app users.'}
             </p>
           </div>
 

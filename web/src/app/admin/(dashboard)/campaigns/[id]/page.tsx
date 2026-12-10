@@ -13,6 +13,7 @@ import { getUserAvatar, buildUserTierMap } from '@/lib/campaign-utils'
 import { readAll } from '@/lib/prospecting/exclusions'
 import { fetchAllRows } from '@/lib/supabase/paging'
 import type { CampaignUser, UserTier } from '@/lib/campaign-types'
+import { LEGACY_USERS_AUDIENCE, isMissingTable, legacyCampaignUser, readLegacyUsers } from '@/lib/legacy-users'
 
 export const dynamic = 'force-dynamic'
 
@@ -222,6 +223,34 @@ export default async function CampaignDetailPage({
     }
   }
 
+  // Former Dial8 users (no account here); one who signed up again is found by email.
+  let legacyData: {
+    users: CampaignUser[]
+    counts: { all: number; hasAccount: number; unsubscribed: number }
+  } | null = null
+
+  if (campaign.audience_source === LEGACY_USERS_AUDIENCE) {
+    const [{ data: rows, error: legacyError }, accounts] = await Promise.all([
+      readLegacyUsers(supabase),
+      listAllAuthUsers(supabase),
+    ])
+    if (legacyError && !isMissingTable(legacyError)) {
+      console.error('[admin/campaigns] legacy_users read failed:', legacyError.message)
+    }
+    const accountEmails = new Set(
+      accounts.map((u) => u.email?.trim().toLowerCase()).filter((e): e is string => !!e),
+    )
+    const users = rows.map((r) => legacyCampaignUser(r, accountEmails))
+    legacyData = {
+      users,
+      counts: {
+        all: users.length,
+        hasAccount: users.filter((u) => u.campaignStatus === 'has_account').length,
+        unsubscribed: users.filter((u) => u.campaignStatus === 'unsubscribed').length,
+      },
+    }
+  }
+
   if (campaign.audience_source === 'auth_users') {
     const [users, { data: purchases, error: purchasesError }] = await Promise.all([
       listAllAuthUsers(supabase),
@@ -299,6 +328,15 @@ export default async function CampaignDetailPage({
               </>
             )}
 
+            {legacyData && (
+              <>
+                <div className="h-4 w-px bg-border" />
+                <Stat label="Former users" value={legacyData.counts.all} />
+                <Stat label="Have an account here" value={legacyData.counts.hasAccount} />
+                <Stat label="Unsubscribed" value={legacyData.counts.unsubscribed} />
+              </>
+            )}
+
             {authUsersData && (
               <>
                 <div className="h-4 w-px bg-border" />
@@ -353,6 +391,32 @@ export default async function CampaignDetailPage({
             <CampaignAudienceSection
               campaignId={campaign.id}
               users={authUsersData.users}
+              steps={allSteps.map((s) => ({
+                id: s.id,
+                step_name: s.step_name,
+                step_order: s.step_order,
+                delivery_channel: s.delivery_channel,
+              }))}
+            />
+          </CardContent>
+        </Card>
+      )}
+
+      {/* Audience for former Dial8 users: email steps, sent by hand */}
+      {legacyData && (
+        <Card className="mt-6">
+          <CardHeader>
+            <CardTitle className="text-base">Audience</CardTitle>
+            <p className="text-sm text-muted-foreground">
+              People who signed up for Dial8 before the move to the cloud. They have no account here, so
+              they get email steps only, and never once they unsubscribe.
+            </p>
+          </CardHeader>
+          <CardContent>
+            <CampaignAudienceSection
+              campaignId={campaign.id}
+              users={legacyData.users}
+              audience="legacy_users"
               steps={allSteps.map((s) => ({
                 id: s.id,
                 step_name: s.step_name,

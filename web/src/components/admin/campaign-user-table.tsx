@@ -110,6 +110,11 @@ interface CampaignUserTableProps {
   extraColumns?: CampaignColumnDef[]
   bulkActions?: CampaignAction[]
   emptyMessage?: string
+  /**
+   * False for people with no account here (former Dial8 users): no tier,
+   * no purchases, and no link to a profile that does not exist.
+   */
+  hasAccounts?: boolean
 }
 
 export function CampaignUserTable({
@@ -119,6 +124,7 @@ export function CampaignUserTable({
   extraColumns = [],
   bulkActions = [],
   emptyMessage = 'No users found.',
+  hasAccounts = true,
 }: CampaignUserTableProps) {
   const router = useRouter()
   const savedViews = useSavedViews(campaignSlug)
@@ -232,26 +238,28 @@ export function CampaignUserTable({
               </SelectContent>
             </Select>
 
-            <Select
-              value={filters.tier}
-              onValueChange={(v) =>
-                updateFilter((f) => ({
-                  ...f,
-                  tier: v as FilterConfig['tier'],
-                }))
-              }
-            >
-              <SelectTrigger className="h-8 w-[130px] text-xs">
-                <SelectValue placeholder="Tier" />
-              </SelectTrigger>
-              <SelectContent>
-                {TIER_OPTIONS.map((opt) => (
-                  <SelectItem key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            {hasAccounts && (
+              <Select
+                value={filters.tier}
+                onValueChange={(v) =>
+                  updateFilter((f) => ({
+                    ...f,
+                    tier: v as FilterConfig['tier'],
+                  }))
+                }
+              >
+                <SelectTrigger className="h-8 w-[130px] text-xs">
+                  <SelectValue placeholder="Tier" />
+                </SelectTrigger>
+                <SelectContent>
+                  {TIER_OPTIONS.map((opt) => (
+                    <SelectItem key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
 
             <Select
               value={filters.signedUpDays?.toString() ?? 'any'}
@@ -295,32 +303,34 @@ export function CampaignUserTable({
               </SelectContent>
             </Select>
 
-            <Select
-              value={
-                filters.hasPurchase === null
-                  ? 'any'
-                  : filters.hasPurchase
-                    ? 'yes'
-                    : 'no'
-              }
-              onValueChange={(v) =>
-                updateFilter((f) => ({
-                  ...f,
-                  hasPurchase: v === 'any' ? null : v === 'yes',
-                }))
-              }
-            >
-              <SelectTrigger className="h-8 w-[130px] text-xs">
-                <SelectValue placeholder="Purchases" />
-              </SelectTrigger>
-              <SelectContent>
-                {PURCHASE_OPTIONS.map((opt) => (
-                  <SelectItem key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            {hasAccounts && (
+              <Select
+                value={
+                  filters.hasPurchase === null
+                    ? 'any'
+                    : filters.hasPurchase
+                      ? 'yes'
+                      : 'no'
+                }
+                onValueChange={(v) =>
+                  updateFilter((f) => ({
+                    ...f,
+                    hasPurchase: v === 'any' ? null : v === 'yes',
+                  }))
+                }
+              >
+                <SelectTrigger className="h-8 w-[130px] text-xs">
+                  <SelectValue placeholder="Purchases" />
+                </SelectTrigger>
+                <SelectContent>
+                  {PURCHASE_OPTIONS.map((opt) => (
+                    <SelectItem key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
 
             {!isDefaultFilters(filters) && (
               <Button
@@ -358,7 +368,7 @@ export function CampaignUserTable({
                     </TableHead>
                   )}
                   <TableHead>User</TableHead>
-                  <TableHead>Tier</TableHead>
+                  {hasAccounts && <TableHead>Tier</TableHead>}
                   <TableHead>Status</TableHead>
                   {extraColumns.map((col) => (
                     <TableHead key={col.key}>{col.header}</TableHead>
@@ -385,11 +395,14 @@ export function CampaignUserTable({
                         id={user.id}
                         email={user.email}
                         avatarUrl={user.avatarUrl}
+                        linkToProfile={hasAccounts}
                       />
                     </TableCell>
-                    <TableCell>
-                      <TierBadge tier={user.tier} />
-                    </TableCell>
+                    {hasAccounts && (
+                      <TableCell>
+                        <TierBadge tier={user.tier} />
+                      </TableCell>
+                    )}
                     <TableCell>
                       <Badge variant={user.campaignStatusVariant} className="text-xs">
                         {user.campaignStatus}
