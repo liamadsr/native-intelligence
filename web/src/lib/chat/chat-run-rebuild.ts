@@ -1469,7 +1469,7 @@ async function loadChatTurnSetting(
 }
 
 /** A turn whose job is set to a computer but that runs on our models (ChatSpec.fellBack). */
-export type ChatFellBack = { from: 'local' | 'claude_code'; reason: string }
+export type ChatFellBack = { from: 'local' | 'claude_code' | 'codex'; reason: string }
 
 /**
  * Why a turn whose job is set to the computer's model runs on ours anyway,
@@ -1522,11 +1522,11 @@ async function localConversationTurn(
   args: { claims: ChatRunTokenClaims; resolved: ResolvedJob; turnJobKey: JobKey | null; liveTurn: boolean; attachments: boolean },
 ): Promise<{ decision: Extract<LocalDecision, { kind: 'local' }> | null; fellBack: ChatFellBack | null }> {
   const { resolved } = args
-  if (resolved.engine === 'claude_code') {
+  if (resolved.engine === 'claude_code' || resolved.engine === 'codex') {
     // Only a turn the person's own agent could have taken fell back: one it
     // never takes by design (ownAgentMayTakeTurn) just runs here.
     if (!ownAgentMayTakeTurn(args.claims)) return { decision: null, fellBack: null }
-    return { decision: null, fellBack: { from: 'claude_code', reason: 'this turn reached the chat instead of your own agent, so it ran on our models' } }
+    return { decision: null, fellBack: { from: resolved.engine, reason: 'this turn reached the chat instead of your own agent, so it ran on our models' } }
   }
   if (resolved.engine !== 'local') return { decision: null, fellBack: null }
   const unsupported = localTurnUnsupported(args)

@@ -1,12 +1,12 @@
 /**
  * A work run handed to the person's own coding agent on their computer
  * (docs/plans/models-and-jobs.md, phase 5): the Dreamer or a helper whose job
- * the person set to "Your Claude Code on <computer>".
+ * the person set to "Your Claude Code on <computer>" or "Your Codex on <computer>".
  *
  * What is handed over is the job's TASK, never a model call: our server does
  * not call the agent, does not see its sign-in and does not route anything
- * through the person's plan. The computer's app starts its own Claude Code,
- * restricted (our tools only, over our MCP server `ni`; no shell, no files, no
+ * through the person's plan. The computer's app starts the agent (Claude
+ * Code or Codex), restricted (our tools only, over our MCP server `ni`; no shell, no files, no
  * folder of the person's; `report` and `finish {summary}` its only manager
  * tools) in a background session (734, store.ts createBackgroundSession).
  * The agent reads the run's whole brief with `get_job_brief`
@@ -23,7 +23,7 @@
  * stamped (agent_run.own_agent_device_id / own_agent_session_id) and set
  * running; no eve session starts. Not ready → the job's rule (phase 3):
  * wait for the computer (an ai_job_wait on the run), fall back to our models
- * (stamped fell_back_from 'claude_code'), or skip.
+ * (stamped fell_back_from with the agent's engine), or skip.
  *
  * At the session's end (settleOwnAgentSession, from store.ts
  * settleActionRunStatus, which every end of a job's turn passes): a finish
@@ -37,7 +37,7 @@
  * every later dispatch to our models); one that skips fails it with the
  * reason. An interrupted session is ended too, so it no longer holds one of
  * the computer's two places. One usage row per session end: no cost,
- * engine claude_code, place device, payer own_agent.
+ * the agent's engine, place device, payer own_agent.
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { workRunJobKey } from './run-work-spec-rebuild'
@@ -45,7 +45,7 @@ import { settleQueuedRun } from './work-run-local-route'
 import { settleWorkRun } from './settle-work-run'
 import { emitChildSettled } from './delegation'
 import { mirrorAgentRunStatus } from '@/lib/work/agent-run-mirror'
-import { jobDefinition, OWN_AGENT_ENGINE_JOBS, isOwnAgentEngine, OWN_AGENT_WORKER, type JobKey, type JobRule, type JobWaitThen } from '@/lib/ai/jobs/catalog'
+import { jobDefinition, OWN_AGENT_ENGINE_JOBS, isOwnAgentEngine, ownAgentEngineOfWorker, OWN_AGENT_WORKER, type JobKey, type JobRule, type JobWaitThen } from '@/lib/ai/jobs/catalog'
 import { decideUnavailable, effectiveJobRule } from '@/lib/ai/jobs/offline'
 import { ruleFallsBack } from '@/lib/ai/jobs/local-route'
 import { resolveJob, type ResolvedJob } from '@/lib/ai/jobs/resolve'
@@ -164,11 +164,11 @@ async function readRun(svc: Svc, ref: Ref): Promise<RunRow | null> {
   return (data as RunRow | null) ?? null
 }
 
-/** Stamp a run as fallen back from the person's own agent (732's column; 734's cleared). */
-export async function stampOwnAgentFellBack(svc: Svc, ref: Ref): Promise<void> {
+/** Stamp a run as fallen back from the person's own agent, `engine` (732's column; 734's cleared). */
+export async function stampOwnAgentFellBack(svc: Svc, ref: Ref, engine: OwnAgentEngine): Promise<void> {
   const { error } = await svc
     .from('agent_run')
-    .update({ fell_back_from: 'claude_code', own_agent_device_id: null, own_agent_session_id: null })
+    .update({ fell_back_from: engine, own_agent_device_id: null, own_agent_session_id: null })
     .eq('id', ref.agentRunId)
     .eq('workspace_id', ref.workspaceId)
   if (error && !isMissingColumn(error)) throw new Error(`run stamp failed: ${error.message}`)
@@ -196,7 +196,7 @@ export async function liveBackgroundJobs(svc: Svc, userId: string, deviceId: str
 export async function routeWorkRunOwnAgent(svc: Svc, ref: Ref, opts: { afterWait?: boolean; now?: number } = {}): Promise<WorkRunOwnAgentRoute> {
   const run = await readRun(svc, ref)
   if (!run || !run.triggered_by) return { kind: 'unchanged' }
-  if (run.fell_back_from === 'claude_code') return { kind: 'ours' }
+  if (run.fell_back_from === 'claude_code' || run.fell_back_from === 'codex') return { kind: 'ours' }
   // A retried dispatch after the hand-over: never a second session.
   if (run.own_agent_session_id) return { kind: 'handed', sessionId: run.own_agent_session_id }
   if (run.ai_team_member_id || run.flow_id) return { kind: 'unchanged' }
@@ -207,11 +207,11 @@ export async function routeWorkRunOwnAgent(svc: Svc, ref: Ref, opts: { afterWait
   // A wait's end stamps every run it falls back 'local' (run-waits.ts: its
   // rule ran out, or the person clicked Run now): on our models, and the run
   // records the engine it really fell back from.
+  const engine = resolved.engine as OwnAgentEngine
   if (run.fell_back_from) {
-    await stampOwnAgentFellBack(svc, ref)
+    await stampOwnAgentFellBack(svc, ref, engine)
     return { kind: 'ours' }
   }
-  const engine = resolved.engine as OwnAgentEngine
   const deviceId = resolved.deviceId ?? ''
   const [device] = deviceId ? await readOwnAgentDevices(svc, run.triggered_by, { deviceId, now: opts.now }) : []
   const liveOnDevice = device ? await liveBackgroundJobs(svc, run.triggered_by, deviceId) : 0
@@ -236,7 +236,7 @@ export async function routeWorkRunOwnAgent(svc: Svc, ref: Ref, opts: { afterWait
       // Not reached: a full computer is never handed to.
       return { kind: 'skipped', reason: `${next.computer} has no room for this job` }
     case 'ours':
-      await stampOwnAgentFellBack(svc, ref)
+      await stampOwnAgentFellBack(svc, ref, engine)
       return { kind: 'ours' }
     case 'wait': {
       const waitId = await startJobWait(svc, {
@@ -254,7 +254,7 @@ export async function routeWorkRunOwnAgent(svc: Svc, ref: Ref, opts: { afterWait
       // Nothing would wake the run: its rule's `then` applies now.
       if (!waitId) {
         if (next.then === 'fallback') {
-          await stampOwnAgentFellBack(svc, ref)
+          await stampOwnAgentFellBack(svc, ref, engine)
           return { kind: 'ours' }
         }
         const reason = `${next.computer} isn’t connected, so this run was skipped`
@@ -267,6 +267,13 @@ export async function routeWorkRunOwnAgent(svc: Svc, ref: Ref, opts: { afterWait
       await settleQueuedRun(svc, ref, { status: 'failed', reason: next.reason })
       return { kind: 'skipped', reason: next.reason }
   }
+}
+
+/** The session's worker for an own agent's registry id: Claude Code or Codex, nothing else. Pure. */
+export function backgroundWorkerOf(worker: string): 'claude-code' | 'codex' {
+  const engine = ownAgentEngineOfWorker(worker)
+  if (!engine) throw new Error(`${worker} doesn’t run background jobs`)
+  return OWN_AGENT_WORKER[engine] as 'claude-code' | 'codex'
 }
 
 /** The task line the session carries (the brief itself is get_job_brief's). Pure. */
@@ -301,7 +308,7 @@ async function handOver(
         userId: args.run.triggered_by,
         workspaceId: ref.workspaceId,
         deviceId: args.deviceId,
-        worker: own.worker === OWN_AGENT_WORKER.claude_code ? 'claude-code' : (() => { throw new Error('only Claude Code runs background jobs') })(),
+        worker: backgroundWorkerOf(own.worker),
         model: own.model,
         effort: own.effort,
         agentRunId: ref.agentRunId,
@@ -449,6 +456,8 @@ type SessionForSettle = {
   last_signal_text: string | null
   error: string | null
   agent_run_id?: string | null
+  /** The coding agent the session ran (`claude-code`, `codex`). */
+  worker?: string | null
   requested_model?: string | null
   created_at: string
   stop_requested_at?: string | null
@@ -511,7 +520,7 @@ async function applyOwnAgentEnding(
     // on our models. The stamp sends every later dispatch there.
     const { data: back } = await svc
       .from('agent_run')
-      .update({ status: 'queued', fell_back_from: 'claude_code', own_agent_device_id: null, own_agent_session_id: null })
+      .update({ status: 'queued', fell_back_from: ownAgentEngineOfWorker(session.worker) ?? 'claude_code', own_agent_device_id: null, own_agent_session_id: null })
       .eq('id', agentRunId)
       .eq('workspace_id', session.workspace_id)
       .eq('status', row.status)
@@ -561,16 +570,18 @@ export const OWN_AGENT_USAGE_FEATURE = 'work_run'
 
 /**
  * One usage row per background session's end: no cost (the person's own
- * agent, on their own plan, on their computer), engine claude_code, place
+ * agent, on their own plan, on their computer), the agent's engine, place
  * device, the computer, payer own_agent, the run's job. No tokens: the agent
  * reports none to us. Keyed by the session: written once.
  */
 export async function logOwnAgentUsage(svc: Svc, session: SessionForSettle, jobKey: JobKey): Promise<void> {
   try {
     const { logUsage } = await import('@/lib/ai/auth')
-    const model = session.requested_model ? `claude-code/${session.requested_model}` : 'claude-code/default'
+    const engine = ownAgentEngineOfWorker(session.worker) ?? 'claude_code'
+    const worker = OWN_AGENT_WORKER[engine]
+    const model = session.requested_model ? `${worker}/${session.requested_model}` : `${worker}/default`
     await logUsage(session.user_id, {
-      provider: 'claude-code',
+      provider: worker,
       model,
       feature: OWN_AGENT_USAGE_FEATURE,
       inputTokens: 0,
@@ -579,7 +590,7 @@ export async function logOwnAgentUsage(svc: Svc, session: SessionForSettle, jobK
       costUsd: 0,
       idempotencyKey: `own-agent-session:${session.id}`,
       metadata: { workspace_id: session.workspace_id, ...(session.agent_run_id ? { agent_run_id: session.agent_run_id } : {}), own_agent_session: session.id },
-      ledger: { jobKey, engine: 'claude_code', place: 'device', deviceId: session.device_id, payer: 'own_agent' },
+      ledger: { jobKey, engine, place: 'device', deviceId: session.device_id, payer: 'own_agent' },
     })
   } catch (err) {
     console.warn('[own-agent] usage row failed:', err instanceof Error ? err.message : err)

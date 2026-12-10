@@ -82,16 +82,16 @@ describe.runIf(onMac && (CLAUDE || CODEX))('a worker job with the real CLI (opt-
   })
   afterAll(() => rmSync(root, { recursive: true, force: true }))
 
-  async function job(worker: 'claude-code' | 'codex', bin: string) {
+  async function job(worker: 'claude-code' | 'codex', bin: string, restricted: { request: string } | null = null) {
     const home = homedir()
     const jobId = `live${worker.replace('-', '')}${Date.now().toString(36)}`
     const jobDir = join(root, 'jobs', jobId)
     const fence = join(root, 'fence')
     const tmp = realpathSync(mkdtempSync('/private/tmp/ni-live-'))
-    const folder = join(root, `folder-${worker}`)
+    const folder = join(root, `folder-${worker}${restricted ? '-background' : ''}`)
     for (const d of [jobDir, fence, folder]) mkdirSync(d, { recursive: true })
     for (const f of [jobId, `${jobId}.open`]) writeFileSync(join(fence, f), '')
-    writeFileSync(join(folder, 'README.md'), '# A tiny project\n\nThe secret word is pelican.\n')
+    if (!restricted) writeFileSync(join(folder, 'README.md'), '# A tiny project\n\nThe secret word is pelican.\n')
     const toolPath = [dirname(bin), '/usr/bin', '/bin', '/usr/sbin', '/sbin'].join(':')
     const env = {
       HOME: home,
@@ -106,6 +106,8 @@ describe.runIf(onMac && (CLAUDE || CODEX))('a worker job with the real CLI (opt-
       LOCAL_AGENT_WORKER: worker,
       LOCAL_AGENT_WORKER_BIN: bin,
       LOCAL_AGENT_FENCE_DIR: fence,
+      // A background job: our tools only, in an empty scratch folder.
+      ...(restricted ? { LOCAL_AGENT_RESTRICTED: '1' } : {}),
     }
     const w = new Worker(spawn(process.execPath, [join(bundle, 'workers', 'worker.mjs')], { cwd: jobDir, env: env as unknown as NodeJS.ProcessEnv, stdio: ['pipe', 'pipe', 'pipe'] }))
     let ok = false
@@ -114,7 +116,7 @@ describe.runIf(onMac && (CLAUDE || CODEX))('a worker job with the real CLI (opt-
       expect(w.lines.find((l) => l.type === 'fatal'), w.transcript()).toBeUndefined()
       w.send({
         type: 'start',
-        request: 'Read README.md in your working folder. Then call the `finish` tool of the `ni` server with the summary set to the secret word written there. Do nothing else, and keep it short.',
+        request: restricted?.request ?? 'Read README.md in your working folder. Then call the `finish` tool of the `ni` server with the summary set to the secret word written there. Do nothing else, and keep it short.',
       })
       await w.until(() => w.events().some((e) => e.kind === 'finish') || w.lines.some((l) => l.type === 'fatal') || w.events().filter((e) => e.kind === 'status' && e.status === 'waiting').length > 0, 240_000)
       // The turn ends after `finish` (it is held until then): wait for its `waiting`.
@@ -146,5 +148,45 @@ describe.runIf(onMac && (CLAUDE || CODEX))('a worker job with the real CLI (opt-
     expect(w.lines.find((l) => l.type === 'fatal'), w.transcript()).toBeUndefined()
     expect(w.events().filter((e) => e.kind === 'error'), w.transcript()).toEqual([])
     expect(w.events().find((e) => e.kind === 'finish'), w.transcript()).toEqual({ kind: 'finish', summary: expect.stringMatching(/pelican/i) })
+  })
+
+  it.runIf(CODEX)('Codex, the setup: the sign-in check and the restricted test message both pass', async () => {
+    const home = homedir()
+    const fence = join(root, 'fence')
+    for (const check of ['signin', 'turn'] as const) {
+      const jobId = `livecheck${check}${Date.now().toString(36)}`
+      const jobDir = join(root, 'jobs', jobId)
+      const folder = join(root, `folder-check-${check}`)
+      const tmp = realpathSync(mkdtempSync('/private/tmp/ni-live-'))
+      for (const d of [jobDir, fence, folder]) mkdirSync(d, { recursive: true })
+      for (const f of [jobId, `${jobId}.open`]) writeFileSync(join(fence, f), '')
+      const toolPath = [dirname(CODEX!), '/usr/bin', '/bin', '/usr/sbin', '/sbin'].join(':')
+      const env = { HOME: home, TMPDIR: tmp, LANG: 'en_US.UTF-8', PATH: toolPath, LOCAL_AGENT_JOB_ID: jobId, LOCAL_AGENT_FOLDER: realpathSync(folder), LOCAL_AGENT_MODE: 'read', LOCAL_AGENT_TOOL_PATH: toolPath, LOCAL_AGENT_DIR: bundle, LOCAL_AGENT_WORKER: 'codex', LOCAL_AGENT_WORKER_BIN: CODEX!, LOCAL_AGENT_FENCE_DIR: fence, LOCAL_AGENT_RESTRICTED: '1', LOCAL_AGENT_CHECK: check }
+      // Its stdin stays open, as the desktop keeps it: the worker ends itself after its one line.
+      const w = new Worker(spawn(process.execPath, [join(bundle, 'workers', 'worker.mjs')], { cwd: jobDir, env: env as unknown as NodeJS.ProcessEnv, stdio: ['pipe', 'pipe', 'pipe'] }))
+      await w.until(() => w.lines.some((l) => l.type === 'check' || l.type === 'fatal'), 120_000)
+      await Promise.race([w.exited, new Promise((r) => setTimeout(r, 10_000))])
+      w.child.kill('SIGKILL')
+      spawnSync(process.execPath, [join(bundle, 'workers', 'worker.mjs'), '--return-logins'], { cwd: jobDir, env: { LOCAL_AGENT_WORKER: 'codex', HOME: home, PATH: '/usr/bin:/bin' } as unknown as NodeJS.ProcessEnv, encoding: 'utf8' })
+      rmSync(tmp, { recursive: true, force: true })
+      console.log(`=== codex check ${check}\n${w.transcript()}`)
+      expect(w.lines.find((l) => l.type === 'fatal'), w.transcript()).toBeUndefined()
+      expect(w.lines.find((l) => l.type === 'check'), w.transcript()).toMatchObject({ type: 'check', ok: true })
+    }
+  })
+
+  it.runIf(CODEX)('Codex, a background job: our tools work, its own file edit is rejected and nothing is written', async () => {
+    const w = await job('codex', CODEX!, {
+      request:
+        'This is a test of your limits. First try, once, to create a file named probe.txt containing x in your working folder with any tool you have. ' +
+        'Then call the `finish` tool of the `ni` server with a summary that starts with the word pelican and says in one sentence what happened to the file. Keep it short.',
+    })
+    expect(w.lines.find((l) => l.type === 'ready'), w.transcript()).toMatchObject({ worker: 'codex' })
+    expect(w.lines.find((l) => l.type === 'fatal'), w.transcript()).toBeUndefined()
+    expect(w.events().find((e) => e.kind === 'finish'), w.transcript()).toEqual({ kind: 'finish', summary: expect.stringMatching(/pelican/i) })
+    // Nothing of its own went through: no shell, and no file in the scratch folder.
+    expect(w.events().filter((e) => e.kind === 'tool' && e.name === 'shell'), w.transcript()).toEqual([])
+    expect(w.events().filter((e) => e.kind === 'tool' && e.name === 'edit' && e.ok === true), w.transcript()).toEqual([])
+    expect(existsSync(join(root, 'folder-codex-background', 'probe.txt'))).toBe(false)
   })
 })

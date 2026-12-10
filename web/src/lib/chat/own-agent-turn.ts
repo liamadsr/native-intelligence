@@ -1,14 +1,14 @@
 /**
- * The main agent answered by the person's own Claude Code on their own
- * computer (docs/plans/models-and-jobs.md, "Built: the main agent on your
+ * The main agent answered by the person's own Claude Code or Codex on their
+ * own computer (docs/plans/models-and-jobs.md, "Built: the main agent on your
  * Claude Code"), chosen per job: `main_messages` (their own messages from
  * Slack, by text and in team chat) and `main_scheduled` (the turns the agent
  * takes on its own in the home thread: check-ins, the digest, the Dreamer's
  * and helpers' reports, relays).
  *
  * What is handed over is the TURN, never a model call: our server does not
- * call Claude Code, never sees its sign-in and sends nothing through the
- * person's plan. The computer's app starts its own Claude Code, restricted
+ * call the agent, never sees its sign-in and sends nothing through the
+ * person's plan. The computer's app starts the agent, restricted
  * (our tools only, over our MCP server `ni`; no shell, no files; `report` and
  * `finish {summary}` its only manager tools) in a background session with no
  * run (store.ts createChatTurnSession; the key names the turn). The agent
@@ -20,8 +20,9 @@
  * The home-turn consumers (src/lib/inngest/{home-turn,slack-turn,text-turn,
  * team-chat-turn}.ts) run it between the claim and the send:
  *   1. `own-agent-start` (startOwnAgentHomeTurn): the job set to Claude Code
- *      and the computer ready (online, its app says `backgroundJobs`, Claude
- *      Code offered there, the computer's own yes, room for one more) → the
+ *      or Codex and the computer ready (online, its app says `backgroundJobs`
+ *      (for Codex, 0.2.123 on), the agent offered there, the computer's own
+ *      yes, room for one more) → the
  *      session is made, then the computer rung. Not ready → our models right
  *      away for the person's messages; a scheduled turn by its rule (skip
  *      skips it; wait or fall back: our models now, since a turn that waits
@@ -34,7 +35,7 @@
  *      computer is asked to stop; its end is then the answer.
  *   3. the consumer's own send step, with ownAgentHomeTurnResult in place of
  *      the eve send: the SAME finish path (finishHomeTurn writes the reply as
- *      `home-turn:<row>`, its source line naming "Claude Code on <computer>";
+ *      `home-turn:<row>`, its source line naming "Codex on <computer>";
  *      a channel turn posts it back).
  *
  * Never a fall-back once the agent started: a session that ended without a
@@ -52,7 +53,7 @@
  * yes on a card (reason 'approval') and phone calls stay on our models.
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { jobDefinition, OWN_AGENT_WORKER, isOwnAgentEngine } from '@/lib/ai/jobs/catalog'
+import { jobDefinition, OWN_AGENT_WORKER, isOwnAgentEngine, ownAgentEngineOfWorker } from '@/lib/ai/jobs/catalog'
 import { HOME_TURN_REASON_JOB } from '@/lib/ai/jobs/keys'
 import { THIRD_PARTY_HOME_TURN_REASONS } from '@/lib/ai/jobs/local-route'
 import { effectiveJobRule } from '@/lib/ai/jobs/offline'
@@ -83,7 +84,7 @@ type Svc = SupabaseClient
 
 /** How long the computer has to take the turn before it runs on our models instead. */
 export const OWN_AGENT_TURN_CLAIM_DEADLINE_MS = 45_000
-/** The longest a turn on Claude Code may run: then the computer is asked to stop, and its end is the answer. */
+/** The longest a turn on the person's own agent may run: then the computer is asked to stop, and its end is the answer. */
 export const OWN_AGENT_TURN_CEILING_MS = 10 * 60_000
 /** How long one wait for the session's end lasts before the turn looks again (Inngest duration). */
 export const OWN_AGENT_TURN_POLL = '15s'
@@ -108,7 +109,7 @@ async function sendWithInngest(event: { name: string; id?: string; data: Record<
 // ── The decision (pure) ─────────────────────────────────────────────────────
 
 /**
- * The job of a home turn that Claude Code may answer, or null. Not a turn
+ * The job of a home turn that the person's own agent may answer, or null. Not a turn
  * that carries the person's yes on a card (`approval`: the approved call ran
  * on our server, and eve's turn that held it goes on there), not a call, not
  * a guest's turn (their agent is the owner's, on our models), not a turn
@@ -117,7 +118,7 @@ async function sendWithInngest(event: { name: string; id?: string; data: Record<
 export function ownAgentTurnJob(data: Pick<HomeTurnRequestedData, 'reason' | 'guestId'>): ChatTurnJob | null {
   if (data.guestId || data.reason === 'approval' || data.reason === 'call') return null
   // Another person's words (a guest's ask, another person's agent asking or
-  // answering) never drive the owner's Claude Code and never go to their
+  // answering) never drive the owner's own agent and never go to their
   // computer: those turns stay on our models (local-route.ts
   // THIRD_PARTY_HOME_TURN_REASONS), where a guest's ask is also answered.
   if (THIRD_PARTY_HOME_TURN_REASONS.has(data.reason)) return null
@@ -135,7 +136,7 @@ export type OwnAgentTurnDecision =
   | { kind: 'skip'; reason: string }
 
 /**
- * Whether the turn goes to Claude Code. The person's messages never wait and
+ * Whether the turn goes to the person's own agent. The person's messages never wait and
  * are never skipped: our models answer at once. A scheduled turn follows its
  * rule, a wait counted as falling back (a turn that waited would hold the
  * thread's lease for every other turn). Pure.
@@ -173,6 +174,7 @@ export type OwnAgentTurnEnd =
   | { kind: 'failed'; reason: string }
 
 export function ownAgentTurnEnd(session: {
+  worker?: string | null
   status: string
   last_signal: 'ask' | 'finish' | null
   last_signal_text: string | null
@@ -190,7 +192,7 @@ export function ownAgentTurnEnd(session: {
         ? said || 'Your computer didn’t start it in time.'
         : session.status === 'cancelled'
           ? said || 'It was stopped on your computer.'
-          : said || 'Claude Code failed.'
+          : said || `${OWN_AGENT_LABELS[ownAgentEngineOfWorker(session.worker) ?? 'claude_code']} failed.`
     return { kind: 'failed', reason }
   }
   return { kind: 'open' }
@@ -219,8 +221,8 @@ type ResolvedOwnAgent = Awaited<ReturnType<typeof resolveJob>> & { ownAgent: Non
 
 /**
  * The job's setting and its computer, read, and the decision on them
- * (decideOwnAgentTurn): `none` when the job isn't on a computer's own agent,
- * `ours` when it is on one other than Claude Code. The hand-over and the
+ * (decideOwnAgentTurn): `none` when the job isn't on a computer's own agent.
+ * The hand-over and the
  * app's mint (ownAgentTakesAppMessages) read the same.
  */
 async function ownAgentReadiness(
@@ -230,7 +232,6 @@ async function ownAgentReadiness(
   deps: { now?: number },
 ): Promise<
   | { kind: 'none' }
-  | { kind: 'ours'; reason: string }
   | {
       kind: 'decided'
       resolved: ResolvedOwnAgent
@@ -245,7 +246,6 @@ async function ownAgentReadiness(
   const resolved = await resolveJob(job, { userId: ids.userId, workspaceId: ids.workspaceId, supabase: svc })
   if (!isOwnAgentEngine(resolved.engine) || !resolved.ownAgent) return { kind: 'none' }
   const engine = resolved.engine as OwnAgentEngine
-  if (resolved.ownAgent.worker !== OWN_AGENT_WORKER.claude_code) return { kind: 'ours', reason: 'Only Claude Code answers the main agent’s turns, so our models answered' }
   const deviceId = resolved.deviceId ?? ''
   const { liveBackgroundJobs } = await import('@/lib/agent-run/own-agent-run')
   const [device] = deviceId ? await readOwnAgentDevices(svc, ids.userId, { deviceId, now: deps.now }) : []
@@ -257,14 +257,14 @@ async function ownAgentReadiness(
 
 /**
  * Whether the person's next message typed in the app goes to their own
- * Claude Code (the chat mint's `handOver`, api/account/chat/eve-session):
- * the main agent's messages set to Claude Code (readConversationJobSetting,
+ * coding agent (the chat mint's `handOver`, api/account/chat/eve-session):
+ * the main agent's messages set to Claude Code or Codex (readConversationJobSetting,
  * the job's row or the account's pick) and the computer ready now, by the
  * same check the hand-over makes. Never throws: a read that fails is no.
  * Readiness can change before the turn runs; the turn then falls back to our
  * models itself, server-side, as any of the job's turns. Off until migration
- * 735 is applied (app-message-ready.ts), asked only once the setting says
- * Claude Code.
+ * 735 is applied (app-message-ready.ts), asked only once the setting names
+ * an own agent.
  */
 export async function ownAgentTakesAppMessages(
   reader: Svc,
@@ -275,7 +275,7 @@ export async function ownAgentTakesAppMessages(
     // The setting first, read with the caller's client (their own row is
     // theirs to read): most mints stop here, with nothing else read.
     const setting = await readConversationJobSetting(reader, ids.userId, 'main_messages')
-    if (setting?.engine !== 'claude_code') return false
+    if (!setting || !isOwnAgentEngine(setting.engine)) return false
     const svc = deps.service ? await deps.service() : reader
     // The database must take the turn's reason (migration 735): until then the message runs on our models.
     if (!(await appMessageTurnsReady(svc))) return false
@@ -287,11 +287,12 @@ export async function ownAgentTakesAppMessages(
 }
 
 export type OwnAgentTurnStart =
-  /** The job isn't on Claude Code (or not a job it answers): the turn goes as before. */
+  /** The job isn't on an own agent (or not a job it answers): the turn goes as before. */
   | { kind: 'none' }
-  | { kind: 'ours'; reason: string }
+  | { kind: 'ours'; reason: string; engine?: OwnAgentEngine }
   | { kind: 'skip'; reason: string }
-  | { kind: 'handed'; sessionId: string; label: string; job: ChatTurnJob; handedAt: number; model: string | null }
+  /** `engine` is absent on a turn handed before Codex could answer one (a step's saved output): it was Claude Code's. */
+  | { kind: 'handed'; sessionId: string; label: string; job: ChatTurnJob; handedAt: number; model: string | null; engine?: OwnAgentEngine }
 
 /** The session's request: the turn's update, within the store's limit. Pure. */
 export function ownAgentTurnRequest(update: string): string {
@@ -324,6 +325,7 @@ export async function startOwnAgentHomeTurn(
   const ready = await ownAgentReadiness(svc, job, data, deps)
   if (ready.kind !== 'decided') return ready
   const { resolved, engine, deviceId, device, liveOnDevice, saved, decision } = ready
+  if (decision.kind === 'ours') return { ...decision, engine }
   if (decision.kind !== 'hand_over') return decision
   const hydrated = typeof plan === 'function' ? await plan() : plan
   const update = homeTurnUpdateBody(row.id, data.reason, hydrated)
@@ -338,7 +340,7 @@ export async function startOwnAgentHomeTurn(
       userId: data.userId,
       workspaceId: data.workspaceId,
       deviceId: decision.deviceId,
-      worker: 'claude-code',
+      worker: OWN_AGENT_WORKER[engine] as 'claude-code' | 'codex',
       model: resolved.ownAgent.model,
       effort: resolved.ownAgent.effort,
       job,
@@ -351,9 +353,10 @@ export async function startOwnAgentHomeTurn(
     if (!isOwnAgentFull(err)) throw err
     // Another job took the last place at the same moment: as for a full computer.
     const full = decideOwnAgentTurn({ job, engine, deviceId, device: device ?? null, liveOnDevice: JOBS_PER_COMPUTER_MAX, saved })
-    return full.kind === 'hand_over' ? { kind: 'ours', reason: `${label} had no room for it, so our models answered` } : full
+    if (full.kind === 'hand_over') return { kind: 'ours', reason: `${label} had no room for it, so our models answered`, engine }
+    return full.kind === 'ours' ? { ...full, engine } : full
   }
-  const handed = { kind: 'handed' as const, sessionId: made.session.id, label, job, handedAt: Date.parse(made.session.createdAt) || (deps.now ?? Date.now()), model: resolved.ownAgent.model }
+  const handed = { kind: 'handed' as const, sessionId: made.session.id, label, job, handedAt: Date.parse(made.session.createdAt) || (deps.now ?? Date.now()), model: resolved.ownAgent.model, engine }
   // A retried step: the session it made already. Never rung twice once taken.
   if (!made.created && made.session.status !== 'queued') return handed
   await ringBackgroundSession(svc, data.userId, made.session.id)
@@ -406,9 +409,9 @@ export interface OwnAgentTurnSteps {
 
 export type OwnAgentHomeTurn =
   | { kind: 'none' }
-  | { kind: 'ours'; reason: string }
+  | { kind: 'ours'; reason: string; engine?: OwnAgentEngine }
   | { kind: 'skip'; reason: string }
-  | { kind: 'answered'; sessionId: string; label: string; job: ChatTurnJob; model: string | null }
+  | { kind: 'answered'; sessionId: string; label: string; job: ChatTurnJob; model: string | null; engine?: OwnAgentEngine }
 
 /**
  * Steps 1 and 2, as the consumers run them after the claim. `start` is the
@@ -429,7 +432,7 @@ export async function runOwnAgentHomeTurn(
   const handed = { userId: data.userId, sessionId: started.sessionId, label: started.label, handedAt: started.handedAt, rowId: row.id }
   for (let n = 1; n <= OWN_AGENT_TURN_MAX_WAITS; n++) {
     const progress = (await step.run(`own-agent-check-${n}`, () => checkOwnAgentTurn(svc(), handed))) as OwnAgentTurnProgress
-    if (progress.kind === 'fallback') return { kind: 'ours', reason: progress.reason }
+    if (progress.kind === 'fallback') return { kind: 'ours', reason: progress.reason, engine: started.engine }
     if (progress.kind === 'ended') break
     await step.waitForEvent(`own-agent-wait-${n}`, {
       event: OWN_AGENT_TURN_SETTLED_EVENT,
@@ -438,14 +441,15 @@ export async function runOwnAgentHomeTurn(
     })
   }
   // Past the last wait the answer step reads whatever the session says (an open one: it ran out of time).
-  return { kind: 'answered', sessionId: started.sessionId, label: started.label, job: started.job, model: started.model }
+  // A turn handed before Codex could answer one carries no engine: it was Claude Code's.
+  return { kind: 'answered', sessionId: started.sessionId, label: started.label, job: started.job, model: started.model, engine: started.engine ?? 'claude_code' }
 }
 
 // ── Step 3: the answer, in the consumer's send step ─────────────────────────
 
 /**
  * The turn's read result from its session (in place of reading eve's): its
- * reply as one text part, marked as Claude Code's, ready for finishHomeTurn.
+ * reply as one text part, marked as the agent's, ready for finishHomeTurn.
  * Inside the consumer's send step, so the words never become a step output.
  */
 export async function ownAgentHomeTurnResult(
@@ -465,7 +469,7 @@ export async function ownAgentHomeTurnResult(
   const state = {
     ...newHomeTurnReadState(row.id, plan.fromIndex),
     parts: snapshotEveTurnParts(parts),
-    ownAgent: { answeredBy: 'claude_code' as const, label: answered.label, sessionId: answered.sessionId, model: answered.model, threadSessionId: plan.sessionId || null },
+    ownAgent: { answeredBy: answered.engine ?? 'claude_code', label: answered.label, sessionId: answered.sessionId, model: answered.model, threadSessionId: plan.sessionId || null },
   }
   // A session still open here ran out of time: the computer was asked to stop.
   if (session && end.kind === 'open' && !session.stop_requested_at) {
@@ -476,19 +480,22 @@ export async function ownAgentHomeTurnResult(
 }
 
 /**
- * A consumer's send, after runOwnAgentHomeTurn: Claude Code's answer, or the
- * eve send on our models (marked as fallen back when the job was set to
- * Claude Code and it couldn't take the turn).
+ * A consumer's send, after runOwnAgentHomeTurn: the own agent's answer, or the
+ * eve send on our models (marked as fallen back when the job was set to an
+ * own agent and it couldn't take the turn).
  */
 export function ownAgentSend(svc: Svc, data: HomeTurnRequestedData, plan: HomeTurnPlan, row: HomeTurnRow, own: OwnAgentHomeTurn): Promise<HomeTurnStepResult> {
   if (own.kind === 'answered') return ownAgentHomeTurnResult(svc, data, plan, row, own)
-  return sendHomeTurn(svc, data, own.kind === 'none' ? plan : { ...plan, ownAgentFellBack: own.reason }, row)
+  if (own.kind === 'none') return sendHomeTurn(svc, data, plan, row)
+  return sendHomeTurn(svc, data, { ...plan, ownAgentFellBack: own.reason, ...(own.kind === 'ours' && own.engine ? { ownAgentFellBackFrom: own.engine } : {}) }, row)
 }
 
 // ── The session's end ───────────────────────────────────────────────────────
 
 type SessionForSettle = {
   id: string
+  /** The coding agent the session ran (`claude-code`, `codex`). */
+  worker?: string | null
   user_id: string
   workspace_id: string
   device_id: string
@@ -505,7 +512,7 @@ type SessionForSettle = {
 
 /**
  * A chat turn's session ended its turn (store.ts settleActionRunStatus, which
- * every end passes): one usage row (no cost, engine claude_code, place
+ * every end passes): one usage row (no cost, the agent's engine, place
  * device, payer own_agent, the turn's job) once the computer took it, the
  * agent ended (it waits for nothing), and the turn waiting for it woken.
  * The reply itself is the turn's (finishHomeTurn). Never throws.
@@ -533,17 +540,19 @@ export async function settleOwnAgentChatTurn(svc: Svc, session: SessionForSettle
 }
 
 /**
- * One usage row per chat turn's session: no cost (the person's own Claude
- * Code, on their own plan, on their computer), the chat's feature, engine
- * claude_code, place device, payer own_agent, the turn's job. Keyed by the
+ * One usage row per chat turn's session: no cost (the person's own agent,
+ * on their own plan, on their computer), the chat's feature, the agent's
+ * engine, place device, payer own_agent, the turn's job. Keyed by the
  * session: written once.
  */
 export async function logOwnAgentTurnUsage(svc: Svc, session: SessionForSettle, job: ChatTurnJob): Promise<void> {
   try {
     const { logUsage } = await import('@/lib/ai/auth')
+    const engine = ownAgentEngineOfWorker(session.worker) ?? 'claude_code'
+    const worker = OWN_AGENT_WORKER[engine]
     await logUsage(session.user_id, {
-      provider: 'claude-code',
-      model: session.requested_model ? `claude-code/${session.requested_model}` : 'claude-code/default',
+      provider: worker,
+      model: session.requested_model ? `${worker}/${session.requested_model}` : `${worker}/default`,
       feature: OWN_AGENT_TURN_USAGE_FEATURE,
       inputTokens: 0,
       outputTokens: 0,
@@ -551,7 +560,7 @@ export async function logOwnAgentTurnUsage(svc: Svc, session: SessionForSettle, 
       costUsd: 0,
       idempotencyKey: `own-agent-session:${session.id}`,
       metadata: { workspace_id: session.workspace_id, own_agent_session: session.id },
-      ledger: { jobKey: job, engine: 'claude_code', place: 'device', deviceId: session.device_id, payer: 'own_agent' },
+      ledger: { jobKey: job, engine, place: 'device', deviceId: session.device_id, payer: 'own_agent' },
     })
   } catch (err) {
     console.warn('[own-agent-turn] usage row failed:', err instanceof Error ? err.message : err)

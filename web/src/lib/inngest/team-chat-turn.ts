@@ -143,7 +143,7 @@ export const teamChatTurn = inngest.createFunction(
       // turn still runs, and the reply stays in their conversation.
       console.warn(teamChatTurnLogLine({ conversationId: data.conversationId, rowId: turnRow.id, messages, outcome: 'no_target' }))
     }
-    // The job set to the person's own Claude Code (src/lib/chat/own-agent-turn.ts): its answer, or our models at once.
+    // The job set to the person's own Claude Code or Codex (src/lib/chat/own-agent-turn.ts): its answer, or our models at once.
     const own = await runOwnAgentHomeTurn(
       step,
       data,

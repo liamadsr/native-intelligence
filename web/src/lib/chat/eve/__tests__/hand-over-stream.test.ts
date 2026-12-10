@@ -76,9 +76,9 @@ describe('handOverStream', () => {
   })
 
   it('a refused hand-over errors with the route’s words and never polls', async () => {
-    const { calls, request } = app(['answered'], Response.json({ error: 'Your agent’s messages aren’t set to Claude Code.', code: 'NOT_CLAUDE_CODE' }, { status: 409 }))
+    const { calls, request } = app(['answered'], Response.json({ error: 'Your agent’s messages aren’t set to your own coding agent.', code: 'NOT_OWN_AGENT' }, { status: 409 }))
     const { error } = await settle(handOverStream({ request, messageId: 'm1', parts }, noWait))
-    expect(error?.message).toBe('Your agent’s messages aren’t set to Claude Code.')
+    expect(error?.message).toBe('Your agent’s messages aren’t set to your own coding agent.')
     expect(calls).toHaveLength(1)
   })
 

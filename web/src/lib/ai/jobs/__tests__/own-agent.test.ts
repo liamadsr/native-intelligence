@@ -6,7 +6,6 @@
  */
 import { describe, expect, it } from 'vitest'
 import {
-  CODEX_BACKGROUND_REASON,
   ownAgentChoiceProblem,
   ownAgentChoiceView,
   ownAgentComputerViews,
@@ -18,6 +17,7 @@ import { activityRunIdOf, agentRunActivityItem, labelOwnAgentRows, ownAgentRanOn
 import { cleanBackgroundAgents, parseHeartbeat } from '@/lib/local-agent/device'
 import { parseBackgroundAgentChange } from '@/lib/local-agent/local-models'
 import { LocalAgentError } from '@/lib/local-agent/store'
+import { backgroundWorkerVersionRefusal, codexUpdateWords, runsCodexBackgroundJobs } from '@/lib/environments/types'
 
 const MAC = 'aa000000-0000-4000-8000-0000000000a1'
 const RUN = 'c1000000-0000-4000-8000-0000000000c1'
@@ -40,7 +40,6 @@ describe('ownAgentRefusal', () => {
   })
 
   it('every other case says why, in the page’s words', () => {
-    expect(ownAgentRefusal(device(), 'codex')).toEqual({ code: 'AGENT_NOT_ALLOWED', problem: CODEX_BACKGROUND_REASON })
     expect(ownAgentRefusal(null, 'claude_code')?.code).toBe('DEVICE_NOT_READY')
     expect(ownAgentRefusal(device({ platform: 'windows' }), 'claude_code')?.problem).toContain('macOS only')
     expect(ownAgentRefusal(device({ capabilities: [] }), 'claude_code')?.problem).toContain('Update the app')
@@ -51,10 +50,69 @@ describe('ownAgentRefusal', () => {
   })
 })
 
+const codexMac = (over: Partial<OwnAgentDevice> = {}): OwnAgentDevice =>
+  device({
+    appVersion: '0.2.123',
+    backgroundAgents: ['claude-code', 'codex'],
+    offers: [{ id: 'claude-code', label: 'Claude Code' }, { id: 'codex', label: 'Codex' }],
+    ...over,
+  })
+
+describe('Codex', () => {
+  it('runs background jobs from app 0.2.123 on; an older or unknown version: no', () => {
+    expect(runsCodexBackgroundJobs('0.2.123')).toBe(true)
+    expect(runsCodexBackgroundJobs('0.2.130')).toBe(true)
+    expect(runsCodexBackgroundJobs('0.3.0')).toBe(true)
+    expect(runsCodexBackgroundJobs('1.0.0')).toBe(true)
+    expect(runsCodexBackgroundJobs('0.2.122')).toBe(false)
+    expect(runsCodexBackgroundJobs('0.1.999')).toBe(false)
+    expect(runsCodexBackgroundJobs(null)).toBe(false)
+    expect(runsCodexBackgroundJobs(undefined)).toBe(false)
+    expect(runsCodexBackgroundJobs('dev')).toBe(false)
+    expect(codexUpdateWords('Studio Mac')).toBe('Update the Native Intelligence app on Studio Mac to use Codex for these jobs.')
+    expect(backgroundWorkerVersionRefusal('claude-code', 'Studio Mac', null)).toBeNull()
+    expect(backgroundWorkerVersionRefusal('codex', 'Studio Mac', '0.2.123')).toBeNull()
+    expect(backgroundWorkerVersionRefusal('codex', 'Studio Mac', '0.2.122')).toBe(codexUpdateWords('Studio Mac'))
+  })
+
+  it('a computer on 0.2.123 that said yes to Codex can take one, as for Claude Code', () => {
+    expect(ownAgentRefusal(codexMac(), 'codex')).toBeNull()
+    expect(ownAgentRefusal(codexMac(), 'claude_code')).toBeNull()
+  })
+
+  it('an app older than 0.2.123, or of no known version, is told to update, whatever else it says', () => {
+    const update = { code: 'DEVICE_NOT_READY', problem: 'Update the Native Intelligence app on Studio Mac to use Codex for these jobs.' }
+    expect(ownAgentRefusal(codexMac({ appVersion: '0.2.122' }), 'codex')).toEqual(update)
+    expect(ownAgentRefusal(codexMac({ appVersion: null }), 'codex')).toEqual(update)
+    expect(ownAgentRefusal(codexMac({ appVersion: undefined }), 'codex')).toEqual(update)
+    // Claude Code there is unaffected.
+    expect(ownAgentRefusal(codexMac({ appVersion: '0.2.122' }), 'claude_code')).toBeNull()
+  })
+
+  it('on 0.2.123: not installed, or no yes there, says so as for Claude Code', () => {
+    expect(ownAgentRefusal(codexMac({ offers: [{ id: 'claude-code', label: 'Claude Code' }] }), 'codex')?.problem).toBe('Codex isn’t installed on Studio Mac. Install it and sign in there, then add it here.')
+    expect(ownAgentRefusal(codexMac({ backgroundAgents: ['claude-code'] }), 'codex')).toMatchObject({ code: 'AGENT_NOT_ALLOWED', problem: expect.stringContaining('hasn’t allowed Codex') })
+  })
+
+  it('the picker lists a Codex computer per agent, with Codex’s own efforts', () => {
+    const views = ownAgentComputerViews([codexMac(), codexMac({ deviceId: 'old', appVersion: '0.2.122' })], 'codex')
+    expect(views).toHaveLength(1)
+    expect(views[0]).toMatchObject({ deviceId: MAC, engine: 'codex', agentLabel: 'Codex' })
+    expect(views[0].efforts).toEqual(['low', 'medium', 'high'])
+  })
+
+  it('a row set to Codex on an old app says to update', () => {
+    expect(ownAgentChoiceView({ engine: 'codex', deviceId: MAC, model: null, effort: null }, [codexMac({ appVersion: '0.2.122' })])).toMatchObject({
+      engine: 'codex', agentLabel: 'Codex', problem: 'Update the Native Intelligence app on Studio Mac to use Codex for these jobs.',
+    })
+  })
+})
+
 describe('settings and views', () => {
-  it('only Claude Code may run background jobs (the registry and the code agree)', () => {
+  it('Claude Code and Codex may run background jobs (the registry and the code agree)', () => {
     expect(registryAllowsBackground('claude-code')).toBe(true)
-    expect(registryAllowsBackground('codex')).toBe(false)
+    expect(registryAllowsBackground('codex')).toBe(true)
+    expect(registryAllowsBackground('gemini')).toBe(false)
   })
 
   it('a model and effort the agent lists, or its default', () => {
@@ -65,7 +123,7 @@ describe('settings and views', () => {
   })
 
   it('the picker lists only computers that can take one, with the agent’s models', () => {
-    const views = ownAgentComputerViews([device(), device({ deviceId: 'other', backgroundAgents: [] })])
+    const views = ownAgentComputerViews([device(), device({ deviceId: 'other', backgroundAgents: [] })], 'claude_code')
     expect(views).toHaveLength(1)
     expect(views[0]).toMatchObject({ deviceId: MAC, name: 'Studio Mac', engine: 'claude_code', agentLabel: 'Claude Code', online: false })
     expect(views[0].models.map((m) => m.id)).toEqual(['opus', 'sonnet', 'haiku'])
@@ -87,10 +145,11 @@ describe('the computer’s own yes', () => {
     expect(parseHeartbeat({ deviceId: MAC, grants: [] })).not.toHaveProperty('backgroundAgents')
   })
 
-  it('the page may ask about Claude Code only; Codex is refused with its reason', () => {
+  it('the page may ask about Claude Code and Codex; any other agent is refused', () => {
     expect(parseBackgroundAgentChange({ worker: 'claude-code', allow: true })).toEqual({ worker: 'claude-code', allow: true })
+    expect(parseBackgroundAgentChange({ worker: 'codex', allow: true })).toEqual({ worker: 'codex', allow: true })
     expect(() => parseBackgroundAgentChange({ worker: 'claude-code' })).toThrow(LocalAgentError)
-    expect(() => parseBackgroundAgentChange({ worker: 'codex', allow: true })).toThrow(CODEX_BACKGROUND_REASON)
+    expect(() => parseBackgroundAgentChange({ worker: 'gemini', allow: true })).toThrow('That coding agent can’t run background jobs.')
   })
 })
 
@@ -122,5 +181,23 @@ describe('Activity', () => {
     ])
     expect(out[0]).toMatchObject({ ranOn: 'Your Claude Code on Studio Mac' })
     expect(out[1]).not.toHaveProperty('ranOn')
+  })
+
+  it('a live run on Codex: its session’s agent names it', async () => {
+    expect(ownAgentRanOn('Studio Mac', 'codex')).toBe('Your Codex on Studio Mac')
+    const SESSION = 'b1000000-0000-4000-8000-0000000000b1'
+    const rows: Record<string, unknown[]> = {
+      agent_run: [{ id: RUN, own_agent_device_id: MAC, own_agent_session_id: SESSION }],
+      local_agent_session: [{ id: SESSION, worker: 'codex' }],
+      user_device: [{ id: MAC, name: 'Studio Mac' }],
+    }
+    const db = {
+      from: (table: string) => {
+        const b: Record<string, unknown> = { select: () => b, eq: () => b, in: async () => ({ data: rows[table] ?? [], error: null }) }
+        return b
+      },
+    }
+    const [item] = await labelOwnAgentRows(db as never, 'user-1', [{ id: `agent_run:${RUN}`, engine: 'claude_code' } as never])
+    expect(item).toMatchObject({ engine: 'codex', ranOn: 'Your Codex on Studio Mac' })
   })
 })

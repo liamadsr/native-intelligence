@@ -211,4 +211,21 @@ describe('requestBackgroundAgent (phase 5): the page only asks; the computer’s
     expect(f.requests.at(-1)).toMatchObject({ kind: 'background_agent', server: 'claude-code', model: null, allow: true })
     expect(f.requests.find((r) => r.id === 'model-ask')?.status).toBe('pending')
   })
+
+  it('Codex: asked on app 0.2.123; an older or unknown app is told to update, and nothing is queued; taking it back always works', async () => {
+    const ok = fakeSvc({ id: DEVICE, user_id: USER, name: 'Birch Mac', app_version: '0.2.123', capabilities: ['backgroundJobs'], removed_at: null })
+    await requestBackgroundAgent(ok.svc, USER, DEVICE, { worker: 'codex', allow: true })
+    expect(ok.requests.at(-1)).toMatchObject({ kind: 'background_agent', server: 'codex', allow: true })
+    for (const app_version of ['0.2.122', null]) {
+      const old = fakeSvc({ id: DEVICE, user_id: USER, name: 'Birch Mac', app_version, capabilities: ['backgroundJobs'], removed_at: null })
+      await expect(requestBackgroundAgent(old.svc, USER, DEVICE, { worker: 'codex', allow: true })).rejects.toMatchObject({
+        code: 'conflict',
+        message: 'Update the Native Intelligence app on Birch Mac to use Codex for these jobs.',
+        details: { code: 'APP_TOO_OLD' },
+      })
+      expect(old.requests).toEqual([])
+      await requestBackgroundAgent(old.svc, USER, DEVICE, { worker: 'codex', allow: false })
+      expect(old.requests.at(-1)).toMatchObject({ server: 'codex', allow: false })
+    }
+  })
 })

@@ -614,10 +614,11 @@ workspace-wide jobs. `ENABLED_ENGINES` gains `claude_code` only.
 - The fence: outbound 443 (the vendor's API; Seatbelt can't filter by host) and the MCP port
   on this computer only; no listening, no UDP, no other local port. The folder is an empty
   scratch folder per job, read-only.
-- **Codex is not offered.** Its `apply_patch` tool is registered whenever the model catalog
-  sets `apply_patch_tool_type`, with no setting to turn it off, and it reports no tool list
-  to check against. The page and the computer say: "Codex can't yet be started with its own
-  file-editing tool turned off, so it can't run background jobs."
+- **Codex, from desktop 0.2.123.** Until then Codex was not offered: its `apply_patch` tool
+  could not be turned off. The adapter now starts it restricted (its own features switched
+  off, a read-only sandbox, every item checked; see "Built: Codex for background jobs"). On
+  an older app the page says: "Update the Native Intelligence app on <computer> to use Codex
+  for these jobs."
 
 **The computer's own yes** (`desktop/src-tauri`): one per (agent, background jobs), asked by
 a native confirm ("Don't allow" is the default) when the page asks
@@ -1298,10 +1299,26 @@ Agents submenu is gone.
   off forgets every yes.
 - **The page's reasons.** An agent a computer doesn't offer says one of two
   things: update the app (before 0.2.122), or it isn't installed there.
-- **Not changed.** Codex still can't run background jobs. A job in a folder is
+- **Not changed.** A job in a folder is
   still refused while the computer's own agent is on a local model.
 - **Release.** The bundled adapter has to be vendored again from main after the
   merge (`desktop/scripts/local-agent-bundle.sh`): until then a setup stops with
   "too old to check it".
 - **Not proven:** a setup against the real Claude Code, the real confirm
   window, Windows.
+
+## Built: Codex for background jobs (2026-12-09)
+
+The worker adapter starts Codex restricted for a background job, as it does Claude Code
+(registry `backgroundJobs: true`), from desktop 0.2.123.
+
+- **Where Codex is offered.** Wherever Claude Code is, on the same jobs (the Dreamer,
+  helpers, the main agent's two jobs) and under the same conditions: the computer's app says
+  `backgroundJobs`, offers Codex, and the person said yes to Codex there. One more: the app
+  is at least 0.2.123 (`runsCodexBackgroundJobs`). An older or unknown version shows Codex as
+  unavailable with "Update the Native Intelligence app on <computer> to use Codex for these
+  jobs.", and the server refuses a Codex yes, a Codex start and a Codex claim there with the
+  same sentence.
+- **What a Codex job records.** Its session's worker is `codex`; its usage rows, its run's
+  fall-back stamp and a chat turn's marks name the `codex` engine.
+- **Not verified.** A real Codex job started from the page.

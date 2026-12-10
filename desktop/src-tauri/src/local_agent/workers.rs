@@ -228,8 +228,7 @@ pub struct Worker {
     pub efforts: Vec<String>,
     /// It may run the server's background jobs, unattended and restricted
     /// (the registry's `backgroundJobs`, models-and-jobs phase 5). Absent:
-    /// false. Codex's is false: it can't yet be started with its own
-    /// file-editing tool turned off.
+    /// false.
     pub background_jobs: bool,
 }
 
@@ -1592,8 +1591,7 @@ impl L4 {
     }
 
     /// `id` may be set up for background jobs: a bundle that runs workers,
-    /// whose registry lists it with `backgroundJobs` (Codex: its own
-    /// sentence). Its label. Whether it is installed is looked at by the
+    /// whose registry lists it with `backgroundJobs`. Its label. Whether it is installed is looked at by the
     /// setup itself, then and there.
     fn background_eligible(&self, id: &str) -> Result<String, String> {
         if !self.found.caps.workers {
@@ -1629,16 +1627,9 @@ impl L4 {
 pub const BACKGROUND_NOT_ALLOWED: &str = "BACKGROUND_NOT_ALLOWED:";
 /// `local_agent_start`'s `grantId` for a background job: never a grant.
 pub const BACKGROUND_GRANT: &str = "background";
-/// The one sentence for Codex wherever background jobs are offered.
-pub const CODEX_NO_BACKGROUND: &str =
-    "Codex can\u{2019}t yet be started with its own file-editing tool turned off, so it can\u{2019}t run background jobs.";
-
 /// A worker whose registry entry doesn't run background jobs (or isn't there).
 fn cant_run_background(id: &str, label: Option<&str>) -> String {
-    if id == "codex" {
-        return CODEX_NO_BACKGROUND.into();
-    }
-    format!("{} can't run background jobs", label.unwrap_or(id))
+    format!("{} can\u{2019}t run background jobs in this version of Native Intelligence.", label.unwrap_or(id))
 }
 
 /// A refusal of a background start, with its prefix.
@@ -2179,7 +2170,7 @@ impl Actor {
     }
 
     /// [`Cmd::SetupBegin`]: one setup at a time, for an agent whose registry
-    /// entry runs background jobs (Codex: refused, its own sentence), on a
+    /// entry runs background jobs, on a
     /// bundle that runs workers, with local agents on.
     fn setup_begin(&mut self, worker: &str) -> Result<Option<SetupBegun>, String> {
         if !self.enabled {
@@ -2348,7 +2339,7 @@ impl Actor {
         let tmp = super::canonical_or(tmp);
         let tmp = tmp.to_str().ok_or("its temp folder's path is not valid UTF-8")?;
         // Both checks run restricted: only an agent whose entry runs
-        // background jobs gets here (`background_eligible`: Codex is refused).
+        // background jobs gets here (`background_eligible`).
         let run = RunSpec {
             model: ModelChoice::Relay,
             local: None,
@@ -7112,13 +7103,13 @@ done
     }
 
     #[tokio::test]
-    async fn a_background_start_is_refused_for_codex_a_real_grant_a_branch_or_an_edit() {
+    async fn a_background_start_is_refused_for_an_agent_not_marked_a_real_grant_a_branch_or_an_edit() {
         let rig = rig().await;
         rig.found(vec![], &["claude-code", "codex"]).await;
-        // Codex can't yet run without its own file-editing tool.
+        // This rig's registry leaves Codex unmarked (`backgroundJobs: false`, as bundles before 0.2.123 did).
         assert_eq!(
             rig.set_up("codex").await.unwrap_err(),
-            CODEX_NO_BACKGROUND
+            "Codex can\u{2019}t run background jobs in this version of Native Intelligence."
         );
         assert!(rig.set_up("cursor").await.is_err(), "not in the registry");
         assert!(rig.svc.background_request("../x".into(), false).await.is_err(), "not an id");

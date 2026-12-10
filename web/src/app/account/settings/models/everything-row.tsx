@@ -4,7 +4,7 @@
  * "Everything", above the job list of Settings › Model providers: one place and one
  * model there for every job at once (the owner's ask, 2026-12-07: "Run
  * everything on …", whether our models, the person's ChatGPT plan, their
- * Claude Code or a local model).
+ * Claude Code, Codex or a local model).
  *
  * The same two steps as a row (./job-row.tsx): where, then the model there.
  * The places are the ones some job's row offers (./place-options.ts), each
@@ -28,11 +28,11 @@ import { useMemo, useState } from 'react'
 import { Check } from 'lucide-react'
 import { oneAtATime } from '@/lib/account-setting'
 import { SettingsSelect, type SettingsSelectOption } from '@/components/settings/settings-select'
-import type { AiJobView, AiJobsBulkItem, AiJobsBulkResponse, AiJobsResponse } from '@/lib/ai/jobs/api-types'
+import type { AiJobView, AiJobsBulkItem, AiJobsBulkResponse, AiJobsResponse, OwnAgentEngine } from '@/lib/ai/jobs/api-types'
 import { AI_JOBS_URL, saveErrorFrom } from './format'
 import { AGENT_DEFAULT, ChooseModelLine, ROW } from './job-row'
 import { InfoPopover } from './info-popover'
-import { localModelOptions, PICKER_SEARCH_AFTER, PLACE, placeChoice, placeOptions } from './place-options'
+import { localModelOptions, OWN_AGENTS, PICKER_SEARCH_AFTER, PLACE, placeChoice, placeOptions } from './place-options'
 import { configurableJobs, placeValueOf, planEverything, sharedChoice, summarize, undoItemFor, type EverythingChoice } from './apply-to-all'
 
 export const AI_JOBS_BULK_URL = `${AI_JOBS_URL}/bulk`
@@ -48,6 +48,14 @@ export const EVERYTHING_FAILED = 'Couldn’t save. Every job keeps the setting i
 
 type Result = { done: string | null; failed: string | null; undo: AiJobsBulkItem[] | null; undone?: boolean }
 
+/** An own agent's place value (`own:<engine>:<deviceId>`), read. */
+function ownPlaceOf(value: string): { engine: OwnAgentEngine; deviceId: string } | null {
+  const choice = placeChoice(value, null)
+  return choice?.kind === 'own' ? { engine: choice.engine, deviceId: choice.deviceId } : null
+}
+
+const agentLabel = (engine: OwnAgentEngine) => OWN_AGENTS.find((a) => a.engine === engine)?.label ?? 'Your coding agent'
+
 /** The places some job offers, enabled, in the row's order: ours, the plan, then each computer. */
 function placeList(jobs: AiJobView[], data: AiJobsResponse): SettingsSelectOption<string>[] {
   const counts = new Map<string, { option: SettingsSelectOption<string>; jobs: number }>()
@@ -61,13 +69,19 @@ function placeList(jobs: AiJobView[], data: AiJobsResponse): SettingsSelectOptio
       else counts.set(o.value, { option: o, jobs: 1 })
     }
   }
+  const ownOf = (value: string) => (value.startsWith(PLACE.own) ? ownPlaceOf(value) : null)
   const computerOrder = (value: string) => {
-    const id = value.slice(value.indexOf(':') + 1)
+    const id = ownOf(value)?.deviceId ?? value.slice(value.indexOf(':') + 1)
     const i = data.places.computers.findIndex((c) => c.deviceId === id)
     return i < 0 ? data.places.computers.length : i
   }
+  // Per computer: its local model, then each own agent in OWN_AGENTS' order.
+  const slot = (value: string) => {
+    const own = ownOf(value)
+    return own ? 1 + OWN_AGENTS.findIndex((a) => a.engine === own.engine) : 0
+  }
   const rank = (value: string) =>
-    value === 'ours' ? 0 : value === 'chatgpt_plan' ? 1 : 2 + computerOrder(value) * 2 + (value.startsWith(PLACE.own) ? 1 : 0)
+    value === 'ours' ? 0 : value === 'chatgpt_plan' ? 1 : 2 + computerOrder(value) * (1 + OWN_AGENTS.length) + slot(value)
   return [...counts.values()]
     .sort((a, b) => rank(a.option.value) - rank(b.option.value))
     .map(({ option, jobs: n }) => ({
@@ -181,7 +195,10 @@ export function EverythingRow({ data, onReplace }: { data: AiJobsResponse; onRep
   function pickModel(value: string) {
     const place = placeValue
     if (place === 'ours') void apply({ place: 'ours', model: value === AUTO ? null : value })
-    else if (place.startsWith(PLACE.own)) void apply({ place: 'own', deviceId: place.slice(PLACE.own.length), model: value === AGENT_DEFAULT ? null : value })
+    else if (place.startsWith(PLACE.own)) {
+      const own = ownPlaceOf(place)
+      if (own) void apply({ place: 'own', engine: own.engine, deviceId: own.deviceId, model: value === AGENT_DEFAULT ? null : value })
+    }
     else if (place.startsWith(PLACE.localPlace)) {
       const choice = placeChoice(value, data.places)
       if (choice?.kind === 'local_model') void apply({ place: 'local', deviceId: choice.deviceId, model: choice.model })
@@ -330,11 +347,11 @@ function modelOptions(placeValue: string, jobs: AiJobView[], data: AiJobsRespons
       return { value: `${PLACE.blocked}${o.value}`, label: o.label, description: `${name} asks you to allow ${server} first: pick this model on one job below.`, disabled: true }
     })
   }
-  if (placeValue.startsWith(PLACE.own)) {
-    const deviceId = placeValue.slice(PLACE.own.length)
-    const name = computerName(data, deviceId)
-    const offer = jobs.flatMap((j) => j.ownAgentComputers ?? []).find((c) => c.deviceId === deviceId && c.engine === 'claude_code')
-    const label = offer?.agentLabel ?? 'Claude Code'
+  const own = placeValue.startsWith(PLACE.own) ? ownPlaceOf(placeValue) : null
+  if (own) {
+    const name = computerName(data, own.deviceId)
+    const offer = jobs.flatMap((j) => j.ownAgentComputers ?? []).find((c) => c.deviceId === own.deviceId && c.engine === own.engine)
+    const label = offer?.agentLabel ?? agentLabel(own.engine)
     return [
       { value: AGENT_DEFAULT, label: `${label}’s default`, description: `Whatever ${label} uses on ${name}.` },
       ...(offer?.models ?? []).map((m) => ({ value: m.id, label: m.label })),
@@ -360,8 +377,8 @@ function choiceWords(choice: EverythingChoice, jobs: AiJobView[], data: AiJobsRe
     }
     case 'own': {
       const name = computerName(data, choice.deviceId)
-      const offer = jobs.flatMap((j) => j.ownAgentComputers ?? []).find((c) => c.deviceId === choice.deviceId)
-      const agent = offer?.agentLabel ?? 'Claude Code'
+      const offer = jobs.flatMap((j) => j.ownAgentComputers ?? []).find((c) => c.deviceId === choice.deviceId && c.engine === choice.engine)
+      const agent = offer?.agentLabel ?? agentLabel(choice.engine)
       const model = choice.model ? (offer?.models.find((m) => m.id === choice.model)?.label ?? choice.model) : null
       return { target: model ? `${model} in your ${agent} on ${name}` : `your ${agent} on ${name}`, instead: `${agent}’s default`, modelLabel: model ?? undefined }
     }

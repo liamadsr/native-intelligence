@@ -62,7 +62,7 @@
     "label": "Codex",
     "cli": "codex",
     "driver": "codex-app-server",
-    "backgroundJobs": false,
+    "backgroundJobs": true,
     "homeFolders": [
       ".codex"
     ],

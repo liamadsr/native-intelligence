@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import type { AiJobView, AiJobsResponse, JobPlacesView } from '@/lib/ai/jobs/api-types'
-import { ANA_LAPTOP, ANA_STUDIO, makeResponse } from './fixtures'
+import { ANA_LAPTOP, ANA_LAPTOP_CODEX, ANA_STUDIO, makeResponse } from './fixtures'
 import { configurableJobs, listNames, planEverything, sharedChoice, summarize, undoItemFor } from '../apply-to-all'
 
 const keys = (xs: Array<{ key: string }>) => xs.map((x) => x.key)
@@ -35,6 +35,7 @@ function withMaple(data: AiJobsResponse): { data: AiJobsResponse; places: JobPla
           ],
         },
         claudeCode: { state: 'unavailable', reason: 'Claude Code isn’t installed on Maple Mac.' },
+        codex: { state: 'unavailable', reason: 'Codex isn’t installed on Maple Mac.' },
       },
     ],
   }
@@ -107,11 +108,20 @@ describe('planEverything', () => {
   it('Claude Code on a computer: the jobs that hand work to it, the model where it is offered, else its default', () => {
     const data = everywhere()
     const jobs = configurableJobs(data)
-    const plan = planEverything(jobs, data.places, { place: 'own', deviceId: LAPTOP, model: 'opus' })
+    const plan = planEverything(jobs, data.places, { place: 'own', engine: 'claude_code', deviceId: LAPTOP, model: 'opus' })
     expect(keys(plan.items)).toEqual(['main_messages', 'main_scheduled', 'dreamer', 'helpers'])
     expect(plan.items[2].item).toEqual({ key: 'dreamer', setting: { engine: 'claude_code', model: 'opus', effort: null, deviceId: LAPTOP } })
-    const unknown = planEverything(jobs, data.places, { place: 'own', deviceId: LAPTOP, model: 'made-up' })
+    const unknown = planEverything(jobs, data.places, { place: 'own', engine: 'claude_code', deviceId: LAPTOP, model: 'made-up' })
     expect(unknown.items[0]).toMatchObject({ item: { setting: { model: null } }, defaultInstead: true })
+  })
+
+  it('Codex on a computer on 0.2.123: the same jobs, saved as Codex; on an older app, none', () => {
+    const data = makeResponse({ ownAgentDevices: [ANA_LAPTOP_CODEX] })
+    const plan = planEverything(configurableJobs(data), data.places, { place: 'own', engine: 'codex', deviceId: LAPTOP, model: null })
+    expect(keys(plan.items)).toEqual(['main_messages', 'main_scheduled', 'dreamer', 'helpers'])
+    expect(plan.items[2].item).toEqual({ key: 'dreamer', setting: { engine: 'codex', model: null, effort: null, deviceId: LAPTOP } })
+    const old = makeResponse({ ownAgentDevices: [{ ...ANA_LAPTOP_CODEX, appVersion: '0.2.122' }] })
+    expect(planEverything(configurableJobs(old), old.places, { place: 'own', engine: 'codex', deviceId: LAPTOP, model: null }).items).toEqual([])
   })
 })
 

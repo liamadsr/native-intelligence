@@ -48,6 +48,14 @@ events) is the driver's; how one CLI is started and spoken to is its link
   the folder (its own permission checks off: Claude Code's
   `bypassPermissions`, Codex's `approvalPolicy: "never"` and
   `sandbox: "danger-full-access"`, since its sandbox can't nest inside ours).
+  A background job (`LOCAL_AGENT_RESTRICTED=1`) is the opposite: our MCP
+  server's tools only. Claude Code is started with its own tools named off
+  and its tool list checked (`lib/claude-stream.ts`). Codex reports no tool
+  list, so it is started with its own features switched off, a read-only
+  thread that never asks, our server pre-approved, and every item of every
+  thread checked as it arrives (`lib/codex-app-server.ts`, whose header says
+  what each limit was seen to do on Codex 0.169.0; older ones are refused).
+  Either one that does something of its own is killed and the job ends.
   The safety is one
   Seatbelt profile around the agent's whole process tree
   (`agent-profile.ts`); macOS refuses a second `sandbox-exec` inside a
@@ -269,7 +277,8 @@ stop and exit handling as for the launcher.
 **Nothing else to install.** The worker starts the person's own CLI, the one
 the desktop found; no package of either vendor is in the bundle or fetched.
 Codex needs a version with `codex app-server` (0.169.0 seen; 0.34.0 has none
-and gets a sentence asking to update it).
+and gets a sentence asking to update it). A background job needs Codex
+0.169.0 or newer (an older one gets its own sentence asking to update it).
 
 **Environment.** The launcher's fence environment, built from scratch
 (`HOME`, `TMPDIR`, `LANG`, `PATH`, `LOCAL_AGENT_JOB_ID`, `_FOLDER`, `_MODE`,
@@ -309,9 +318,8 @@ same fence, environment and job dir rules as a job, in an empty scratch
 folder, read mode, plus `LOCAL_AGENT_CHECK`:
 - `signin`: after `initialize`, the link's `checkSignIn` (Claude Code: a new
   session's `initialize` handshake and its token source; Codex:
-  `account/read`, no thread). No message is sent. The desktop runs it restricted
-  (Codex is refused background jobs before anything runs); Codex's check
-  here works unrestricted only, as Codex refuses restricted mode.
+  `account/read`, no thread). No message is sent. The desktop runs it
+  restricted, for either agent.
 - `turn`: restricted only (`LOCAL_AGENT_RESTRICTED=1`, else fatal): one
   session and one message (`CHECK_MESSAGE` in `lib/run.ts`, "Reply with OK");
   it passes only when the turn ends normally with some text.

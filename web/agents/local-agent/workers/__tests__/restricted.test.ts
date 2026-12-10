@@ -12,13 +12,14 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { SentenceError, type AgentProcess, type Launchers, type LinkEvents, type SessionParams } from '../lib/agent-link'
 import { buildAgentProfile, type AgentProfileInput } from '../lib/agent-profile'
 import { BACKGROUND_MAX_TURNS, BUILTIN_TOOLS, claudeArgs, claudeStreamLink, restrictedInitRefusal, restrictedToolAllowed } from '../lib/claude-stream'
-import { codexAppServerLink } from '../lib/codex-app-server'
+import { RESTRICTED_OFF, codexAppServerLink, codexArgs, restrictedItemRefusal, restrictedThreadRefusal, restrictedVersionOk, threadParams, userAgentVersion } from '../lib/codex-app-server'
 import { WorkerDriver } from '../lib/driver'
 import { BACKGROUND_FINISH_NUDGE, BACKGROUND_INSTRUCTIONS, JOB_BRIEF_TOOL, backgroundInstructions } from '../lib/instructions'
 import { BACKGROUND_MANAGER_TOOLS, MANAGER_TOOLS, createManagerTools, managerToolsFor } from '../lib/manager-tools'
 import { BACKGROUND_SERVER_INSTRUCTIONS, handleRpcMessage, startManagerMcp } from '../lib/mcp-http'
 import type { NormalizedEvent } from '../lib/protocol'
-import { CODEX_BACKGROUND_REFUSAL, loadRegistry } from '../lib/registry'
+import { loadRegistry } from '../lib/registry'
+import { linkHarness } from './fixtures/links'
 const REGISTRY = loadRegistry()
 
 const SESSION = '6f1d2c3b-4a5e-4f60-8172-93a4b5c6d7e8'
@@ -244,25 +245,161 @@ describe('claude-stream, restricted: checked as it runs', () => {
   })
 })
 
-describe('codex-app-server, restricted', () => {
-  it('refuses before the process is ever started, with the contract’s sentence', async () => {
-    let spawned = 0
-    const launchers: Launchers = {
-      spawn: () => {
-        spawned += 1
-        throw new Error('must not start')
-      },
-      run: async () => {
-        throw new Error('must not run')
-      },
-    }
-    const events: LinkEvents = { text: () => {}, toolStart: () => {}, toolEnd: () => {}, error: () => {}, model: () => {}, log: () => {} }
-    const link = codexAppServerLink(launchers, events, { label: 'Codex', setupTimeoutMs: 1000, restricted: true })
-    await expect(link.initialize()).rejects.toThrow(new SentenceError(CODEX_BACKGROUND_REFUSAL))
-    const plain = codexAppServerLink(launchers, events, { label: 'Codex', setupTimeoutMs: 1000 })
-    await expect(plain.start(params)).rejects.toThrow(CODEX_BACKGROUND_REFUSAL)
-    await expect(plain.resume('thr_1', params)).rejects.toThrow(CODEX_BACKGROUND_REFUSAL)
-    expect(spawned).toBe(0)
+describe('codex-app-server, restricted: what it is started with', () => {
+  it('switches Codex’s own features off on the command line, in the form an unknown name does not stop', () => {
+    expect(codexArgs(false)).toEqual(['app-server'])
+    const args = codexArgs(true)
+    expect(args.slice(0, 3)).toEqual(['app-server', '-c', 'web_search="disabled"'])
+    for (const f of ['shell_tool', 'unified_exec', 'apps', 'plugins', 'view_image', 'computer_use', 'browser_use', 'multi_agent', 'memories', 'hooks']) expect(args.join(' ')).toContain(`-c features.${f}=false`)
+    // Never `--disable` (Codex exits on a name it no longer knows), and never the runner it calls our tools through.
+    expect(args).not.toContain('--disable')
+    expect(RESTRICTED_OFF as readonly string[]).not.toContain('code_mode_host')
+    expect(args).toHaveLength(3 + 2 * RESTRICTED_OFF.length)
+  })
+
+  it('starts the thread read-only, never asking, with our server pre-approved; a usual job as before', () => {
+    const p = threadParams({ ...params, restricted: true })
+    expect(p).toMatchObject({ approvalPolicy: 'never', sandbox: 'read-only', cwd: '/x/scratch' })
+    expect(p.config.mcp_servers.ni).toEqual({ url: 'http://127.0.0.1:41234/mcp', http_headers: { Authorization: 'Bearer tok' }, default_tools_approval_mode: 'approve' })
+    const usual = threadParams({ ...params, restricted: false })
+    expect(usual).toMatchObject({ approvalPolicy: 'never', sandbox: 'danger-full-access' })
+    expect(usual.config.mcp_servers.ni).not.toHaveProperty('default_tools_approval_mode')
+  })
+
+  it('takes only a Codex from the version these limits were found on, and one that says its version', () => {
+    for (const ok of ['0.169.0', '0.169.4', '0.170.0', '1.0.0', '9.9.9', '0.170.0-alpha.1']) expect(restrictedVersionOk(ok), ok).toBe(true)
+    // A pre-release of the very version is older than it; a number with anything after it is not read.
+    for (const no of ['0.168.9', '0.34.0', '0.9.999', '0.169.0-alpha.1', '0.169.0 beta', 'unknown', '', null]) expect(restrictedVersionOk(no), String(no)).toBe(false)
+  })
+
+  it('reads Codex’s own version from its user agent’s first token only', () => {
+    expect(userAgentVersion('native-intelligence/0.169.0 (Mac OS 27.2.0; arm64) unknown (native-intelligence; 1)')).toBe('0.169.0')
+    expect(userAgentVersion('p/0.170.0-alpha.2 (Mac OS 27.2.0; arm64)')).toBe('0.170.0-alpha.2')
+    for (const none of ['codex (Mac OS 27.2.0; arm64)', 'Mac OS 27.2.0', '', null, 3]) expect(userAgentVersion(none)).toBeNull()
+  })
+
+  it('checks the thread’s answer: read-only and never asking, or what it says instead', () => {
+    expect(restrictedThreadRefusal({ sandbox: { type: 'readOnly', networkAccess: false }, approvalPolicy: 'never' })).toBeNull()
+    expect(restrictedThreadRefusal({ sandbox: { type: 'dangerFullAccess' }, approvalPolicy: 'never' })).toBe('sandbox "dangerFullAccess"')
+    expect(restrictedThreadRefusal({ sandbox: { type: 'workspaceWrite' }, approvalPolicy: 'never' })).toBe('sandbox "workspaceWrite"')
+    expect(restrictedThreadRefusal({ sandbox: 'read-only', approvalPolicy: 'never' })).toBe('sandbox null')
+    expect(restrictedThreadRefusal({ sandbox: { type: 'readOnly' }, approvalPolicy: 'on-request' })).toBe('approval policy "on-request"')
+    expect(restrictedThreadRefusal({})).toBe('sandbox null')
+  })
+
+  it('lets through messages, Codex’s bookkeeping, our tools and a file change it rejected; nothing else', () => {
+    for (const type of ['userMessage', 'agentMessage', 'reasoning', 'plan', 'contextCompaction', 'functionCallOutput']) expect(restrictedItemRefusal({ type }, 'ni'), type).toBeNull()
+    expect(restrictedItemRefusal({ type: 'mcpToolCall', server: 'ni', tool: 'finish' }, 'ni')).toBeNull()
+    expect(restrictedItemRefusal({ type: 'mcpToolCall', server: 'codex_apps', tool: 'github_create_issue' }, 'ni')).toBe('a tool of another MCP server (codex_apps)')
+    for (const status of ['inProgress', 'declined', 'failed']) expect(restrictedItemRefusal({ type: 'fileChange', status }, 'ni'), status).toBeNull()
+    expect(restrictedItemRefusal({ type: 'fileChange', status: 'completed' }, 'ni')).toBe('a file change that went through')
+    for (const type of ['commandExecution', 'collabAgentToolCall', 'subAgentActivity', 'webSearch', 'imageView', 'imageGeneration', 'dynamicToolCall', 'sleep', 'hookPrompt', 'enteredReviewMode', 'somethingNew']) expect(restrictedItemRefusal({ type }, 'ni'), type).toBe(`a ${type} item`)
+    expect(restrictedItemRefusal({}, 'ni')).toBe('an item with no type')
+  })
+})
+
+describe('codex-app-server, restricted: checked as it runs', () => {
+  const cleanups: (() => Promise<void>)[] = []
+  afterEach(async () => {
+    for (const c of cleanups.splice(0)) await c()
+  })
+  async function codexSetup(opts: Record<string, unknown> = {}, restricted = true) {
+    const h = await linkHarness('fake-codex.mjs', opts)
+    cleanups.push(h.close)
+    const fatal: string[] = []
+    const argv: string[][] = []
+    const launchers: Launchers = { ...h.launchers, spawn: (args) => (argv.push([...args]), h.launchers.spawn(args)) }
+    const link = codexAppServerLink(launchers, { ...h.events, fatal: (m) => fatal.push(m) }, { label: 'Codex', setupTimeoutMs: 5000, ...(restricted ? { restricted: true } : {}) })
+    return { ...h, link, fatal, argv }
+  }
+
+  it('starts with its features off, a read-only thread, and runs a turn that calls our tools', async () => {
+    const t = await codexSetup()
+    await t.link.initialize()
+    expect(t.argv).toEqual([codexArgs(true)])
+    // Restricted from the context alone: the session need not say it again.
+    await t.link.start(t.params)
+    expect(t.requests().find((r) => r.method === 'thread/start')!.params).toMatchObject({ sandbox: 'read-only', approvalPolicy: 'never', config: { mcp_servers: { ni: { default_tools_approval_mode: 'approve' } } } })
+    expect(await t.link.prompt('hello')).toBe('end_turn')
+    expect(t.calls.map((c) => c.kind)).toContain('finish')
+    expect(t.fatal).toEqual([])
+  })
+
+  it('is not started when Codex answers a thread that is not read-only', async () => {
+    const t = await codexSetup({ fullAccess: true })
+    await t.link.initialize()
+    await expect(t.link.start(t.params)).rejects.toThrow(new SentenceError('Codex did not start with its own tools limited, so the job was not started.'))
+    expect(t.seen.logs).toContain('[worker] restricted session not started: Codex answered sandbox "dangerFullAccess"')
+    expect(t.requests().some((r) => r.method === 'turn/start')).toBe(false)
+  })
+
+  it('refuses a restricted session on a process started for a usual job', async () => {
+    const t = await codexSetup({}, false)
+    await t.link.initialize()
+    expect(t.argv).toEqual([['app-server']])
+    await expect(t.link.start({ ...t.params, restricted: true })).rejects.toThrow('Codex was not started for a background job, so this one was not started.')
+    await expect(t.link.resume('thr_1', { ...t.params, restricted: true })).rejects.toThrow(/not started for a background job/)
+    expect(t.requests().some((r) => r.method === 'thread/start' || r.method === 'thread/resume')).toBe(false)
+  })
+
+  it('stops the job when a file change goes through or a command runs', async () => {
+    const t = await codexSetup()
+    await t.link.initialize()
+    await t.link.start(t.params)
+    await expect(t.link.prompt('TOOLS')).rejects.toThrow()
+    expect(t.fatal).toEqual(['Codex tried to use one of its own tools, so the job was stopped.'])
+    expect(t.seen.logs).toContain('[worker] restricted session stopped: a file change that went through')
+    // Nothing after it is shown: not the command, not the text.
+    expect(t.seen.toolStarts.map((s) => s.name)).toEqual(['edit'])
+    expect(t.text()).not.toContain('Done')
+    expect(t.children[0].killed).toBe(true)
+  })
+
+  it('stops the job for a sub-agent’s own step, on its own thread', async () => {
+    const t = await codexSetup({ subCommand: true })
+    await t.link.initialize()
+    await t.link.start(t.params)
+    await expect(t.link.prompt('TOOLS')).rejects.toThrow()
+    expect(t.fatal).toEqual(['Codex tried to use one of its own tools, so the job was stopped.'])
+    expect(t.seen.logs).toContain('[worker] restricted session stopped: a commandExecution item')
+    expect(t.seen.toolStarts).toEqual([])
+  })
+
+  it('declines every approval but one for a tool of our own server', async () => {
+    const t = await codexSetup({ moreApprovals: true })
+    await t.link.initialize()
+    await t.link.start(t.params)
+    expect(await t.link.prompt('APPROVAL')).toBe('end_turn')
+    const said = JSON.parse(t.text().replace('approvals: ', '')) as unknown[]
+    expect(said).toEqual([
+      { decision: 'decline' },
+      { code: -32601, message: 'item/tool/requestUserInput is not supported by this client' },
+      { decision: 'decline' },
+      { action: 'accept', content: {}, _meta: null },
+      { action: 'decline', content: null, _meta: null },
+    ])
+    expect(t.seen.logs.filter((l) => l.includes('declined'))).toHaveLength(3)
+    expect(t.fatal).toEqual([])
+  })
+
+  it('not restricted: none of these checks', async () => {
+    const t = await codexSetup({ subCommand: true }, false)
+    await t.link.initialize()
+    await t.link.start(t.params)
+    expect(await t.link.prompt('TOOLS')).toBe('end_turn')
+    expect(t.fatal).toEqual([])
+    expect(t.seen.toolStarts.map((s) => s.name)).toEqual(['edit', 'shell'])
+  })
+
+  it('refuses a Codex older than the one these limits were found on, before any thread', async () => {
+    const t = await codexSetup({ agentVersion: '0.150.0' })
+    await expect(t.link.initialize()).rejects.toThrow(
+      new SentenceError('Codex 0.150.0 on this Mac is too old to run background jobs: update Codex on this Mac (for example `npm install -g @openai/codex@latest`), then try again.'),
+    )
+    expect(t.requests().some((r) => r.method === 'thread/start' || r.method === 'account/read')).toBe(false)
+    // A usual job on the same Codex starts as before.
+    const usual = await codexSetup({ agentVersion: '0.150.0' }, false)
+    await expect(usual.link.initialize()).resolves.toEqual({ version: '0.150.0' })
   })
 })
 
@@ -299,11 +436,11 @@ describe('the driver, restricted', () => {
     return { driver, fatal, starts, ctxs, initialized: () => initialized }
   }
 
-  it('refuses a restricted start of an entry not marked backgroundJobs (Codex) before its CLI starts', async () => {
+  it('starts Codex for a background job as it does Claude Code (its registry entry is marked)', async () => {
     const d = driverFor('codex', true)
-    await expect(d.driver.initialize()).rejects.toThrow(CODEX_BACKGROUND_REFUSAL)
-    expect(d.initialized()).toBe(0)
-    // Not restricted, Codex starts as before.
+    await expect(d.driver.initialize()).resolves.toEqual({ version: '9.9.9' })
+    expect(d.initialized()).toBe(1)
+    expect(d.ctxs[0]).toMatchObject({ restricted: true })
     await expect(driverFor('codex', false).driver.initialize()).resolves.toEqual({ version: '9.9.9' })
   })
 

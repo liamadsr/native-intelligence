@@ -17,14 +17,14 @@
  *   - your ChatGPT plan: the plan, the plan's own model;
  *   - a local model on a computer (one per job): that model on that computer;
  *     a computer whose model is picked on it: that computer, its model;
- *   - your Claude Code on a computer: that computer, the chosen model when
- *     the computer offers it to that job, else Claude Code's default; effort
- *     Auto (the agent's usual).
+ *   - your Claude Code or Codex on a computer: that computer, the chosen
+ *     model when the computer offers it to that job, else the agent's
+ *     default; effort Auto (the agent's usual).
  */
-import type { AiJobView, AiJobsBulkItem, AiJobsResponse, JobPlacesView } from '@/lib/ai/jobs/api-types'
+import type { AiJobView, AiJobsBulkItem, AiJobsResponse, JobPlacesView, OwnAgentEngine } from '@/lib/ai/jobs/api-types'
 import type { JobRowMode } from './job-row'
 import { MAIN_AGENT_JOB } from './format'
-import { PLACE, placeOptions } from './place-options'
+import { ownValue, PLACE, placeOptions } from './place-options'
 
 /** The row's mode for a job: `plan` on a free ChatGPT account, `readonly` before the database holds settings (all but the main agent), else `edit`. */
 export function jobRowMode(data: Pick<AiJobsResponse, 'plan' | 'settingsAvailable'>, job: Pick<AiJobView, 'key'>): JobRowMode {
@@ -36,12 +36,12 @@ export function configurableJobs(data: AiJobsResponse): AiJobView[] {
   return data.groups.flatMap((g) => g.jobs).filter((j) => !j.locked && jobRowMode(data, j) === 'edit')
 }
 
-/** One choice for every job. `model` null: Auto on our models, the computer's own model, Claude Code's default. */
+/** One choice for every job. `model` null: Auto on our models, the computer's own model, the own agent's default. */
 export type EverythingChoice =
   | { place: 'ours'; model: string | null }
   | { place: 'chatgpt_plan' }
   | { place: 'local'; deviceId: string; model: string | null }
-  | { place: 'own'; deviceId: string; model: string | null }
+  | { place: 'own'; engine: OwnAgentEngine; deviceId: string; model: string | null }
 
 /** The row option a job must offer (enabled) to take the choice. */
 export function placeValueOf(choice: EverythingChoice): string {
@@ -54,7 +54,7 @@ export function placeValueOf(choice: EverythingChoice): string {
       // A model per job: the computer is one place; a computer whose model is picked there: that computer.
       return choice.model ? `${PLACE.localPlace}${choice.deviceId}` : `${PLACE.local}${choice.deviceId}`
     case 'own':
-      return `${PLACE.own}${choice.deviceId}`
+      return ownValue(choice.engine, choice.deviceId)
   }
 }
 
@@ -102,9 +102,9 @@ export function planEverything(jobs: AiJobView[], places: JobPlacesView | null |
         add({ key: job.key, setting: { engine: 'local', model: choice.model, effort: null, deviceId: choice.deviceId } })
         break
       case 'own': {
-        const offered = (job.ownAgentComputers ?? []).find((c) => c.deviceId === choice.deviceId)?.models ?? []
+        const offered = (job.ownAgentComputers ?? []).find((c) => c.engine === choice.engine && c.deviceId === choice.deviceId)?.models ?? []
         const takesModel = choice.model !== null && offered.some((m) => m.id === choice.model)
-        add({ key: job.key, setting: { engine: 'claude_code', model: takesModel ? choice.model : null, effort: null, deviceId: choice.deviceId } }, choice.model !== null && !takesModel)
+        add({ key: job.key, setting: { engine: choice.engine, model: takesModel ? choice.model : null, effort: null, deviceId: choice.deviceId } }, choice.model !== null && !takesModel)
         break
       }
     }
@@ -133,8 +133,8 @@ export function sharedChoice(jobs: AiJobView[]): EverythingChoice | null {
           ? { place: 'chatgpt_plan' }
           : s.engine === 'local' && s.deviceId
             ? { place: 'local', deviceId: s.deviceId, model: s.model }
-            : s.engine === 'claude_code' && s.deviceId
-              ? { place: 'own', deviceId: s.deviceId, model: s.model }
+            : (s.engine === 'claude_code' || s.engine === 'codex') && s.deviceId
+              ? { place: 'own', engine: s.engine, deviceId: s.deviceId, model: s.model }
               : null
     if (!choice) return null
     const key = JSON.stringify(choice)

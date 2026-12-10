@@ -18,17 +18,18 @@
  *  - Per computer, each model server that jobs may use, that the agent on
  *    that computer uses, or that the person added ("Ollama on Studio
  *    computer": its models and whether the computer is online), and each
- *    coding agent whose background jobs are on ("Claude Code on …").
+ *    coding agent whose background jobs are on ("Claude Code on …", "Codex on …").
  *
  * Add provider (a popover menu, searchable past six entries) lists what
  * isn't configured, each with what picking it does:
  *  - Your ChatGPT plan → the connect consent (CHATGPT_CONNECT_HREF), for a
  *    paid account that hasn't connected it;
  *  - per computer, each model server found there that jobs may not use yet
- *    → asks the computer (`serverForJobs`), and Claude Code whose background
- *    jobs are off → asks the computer (`backgroundAgent`); the row list then
- *    shows "Confirm on <computer>…" and the answer, and a yes reads the
- *    providers and the jobs again. An agent that can't (Codex), or a
+ *    → asks the computer (`serverForJobs`), and Claude Code or Codex whose
+ *    background jobs are off → asks the computer (`backgroundAgent`); the row
+ *    list then shows "Confirm on <computer>…" and the answer, and a yes reads
+ *    the providers and the jobs again. An agent that can't (Codex on an app
+ *    older than 0.2.123), or a
  *    computer that is offline, is listed but can't be picked, with why;
  *    so is a coding agent the computer doesn't offer (not installed or
  *    allowed there, or an older app on a local model), with how to set it up;
@@ -48,7 +49,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command'
 import type { EngineComputer, EnginesResponse } from '@/lib/ai/jobs/engines'
 import type { LocalModelServerView } from '@/lib/local-agent/local-models-view'
-import { CODEX_BACKGROUND_REASON, codingAgentMissingWords } from '@/lib/environments/types'
+import { backgroundWorkerVersionRefusal, codingAgentMissingWords } from '@/lib/environments/types'
 import { formatUsd } from './format'
 import {
   AddServerForm,
@@ -89,10 +90,9 @@ function modelsWords(n: number): string {
   return `${n} ${n === 1 ? 'model' : 'models'}`
 }
 
-/** How a coding agent this computer doesn't offer gets there. */
+/** How a coding agent this computer doesn't offer gets there (an app too old for it first). */
 function agentSetupWords(computer: EngineComputer, id: string, label: string): string {
-  if (id === 'codex') return CODEX_BACKGROUND_REASON
-  return codingAgentMissingWords(computer.name, label, computer.appVersion)
+  return backgroundWorkerVersionRefusal(id, computer.name, computer.appVersion) ?? codingAgentMissingWords(computer.name, label, computer.appVersion)
 }
 
 // ── What can be added ──────────────────────────────────────────────────────
@@ -129,7 +129,7 @@ export function addEntries(data: EnginesResponse): AddEntry[] {
       id: 'computer',
       icon: Download,
       name: 'A computer of yours',
-      description: 'The desktop app adds your computer’s local models and its Claude Code. Get the app.',
+      description: 'The desktop app adds your computer’s local models and its Claude Code or Codex. Get the app.',
       action: { kind: 'link', href: DESKTOP_DOWNLOAD_HREF },
     })
     return entries
@@ -194,7 +194,7 @@ export function addEntries(data: EnginesResponse): AddEntry[] {
       })
     }
     // A coding agent the computer doesn't offer is still listed, with how it gets there:
-    // hiding it left no way to learn that Claude Code can be set up at all.
+    // hiding it left no way to learn that Claude Code or Codex can be set up at all.
     for (const a of c.codingAgents) {
       if (a.allowed) continue
       own.push({

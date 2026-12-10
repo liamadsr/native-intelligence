@@ -31,7 +31,7 @@ export interface AiJobActivityItem {
   link: string | null
   /**
    * Phase 5: a run handed to the person's own coding agent (engine
-   * claude_code): "Your Claude Code on <computer name>". Absent otherwise.
+   * claude_code or codex): "Your Claude Code on <computer name>". Absent otherwise.
    */
   ranOn?: string
 }

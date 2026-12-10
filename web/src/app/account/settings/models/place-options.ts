@@ -1,25 +1,26 @@
 /**
  * The "Runs on" picker's options for one job of Settings › Model providers › Models, in
  * order: Our models, Your ChatGPT plan, then per computer "A local model on
- * <name>" and "Your Claude Code on <name>". Built from the job's row and the
+ * <name>", "Your Claude Code on <name>" and "Your Codex on <name>". Built from the job's row and the
  * page's places (AiJobsResponse.places). Pure.
  *
  * Every place the job can take is listed, ready or not:
  *   - ready: picking it saves the job there;
- *   - needs setup (a local model to choose, Claude Code not yet allowed, the
+ *   - needs setup (a local model to choose, Claude Code or Codex not yet allowed, the
  *     ChatGPT plan not connected): picking it starts that setup, and the row
  *     saves the job there once the setup is confirmed;
- *   - not possible (Windows, an app too old, nothing installed, offline):
+ *   - not possible (Windows, an app too old (for Codex, older than 0.2.123),
+ *     nothing installed, offline):
  *     shown, not pickable, with its sentence.
  * Two steps (the owner's word, 2026-12-07): this picker says WHERE only. A
  * computer whose app runs a model per job is one option here, "A local model
  * on <computer>"; picking it saves nothing: the row's second picker then
  * lists that computer's models (localModelOptions) and a pick there saves.
- * No computer at all: one line each for a local model and Claude Code,
- * saying the desktop app on a Mac is needed. An engine the job can't take at
+ * No computer at all: one line each for a local model, Claude Code and
+ * Codex, saying the desktop app on a Mac is needed. An engine the job can't take at
  * all is one line with its reason.
  */
-import type { AiJobView, JobEngineOption, JobPlacesView, LocalModelFound } from '@/lib/ai/jobs/api-types'
+import type { AiJobView, ComputerPlaceView, JobEngineOption, JobPlacesView, LocalModelFound, OwnAgentEngine, OwnAgentPlace } from '@/lib/ai/jobs/api-types'
 import type { LocalJobModel } from '@/lib/local-agent/local-models-view'
 import type { SettingsSelectOption } from '@/components/settings/settings-select'
 
@@ -32,8 +33,10 @@ export const PLACE = {
   localModel: 'lm:',
   /** `setup-lm:<deviceId>/<model>`: one model whose server needs the computer's yes first. */
   setupLocalModel: 'setup-lm:',
+  /** `own:<engine>:<deviceId>`: a computer's own coding agent (ownValue). */
   own: 'own:',
   setupLocal: 'setup-local:',
+  /** `setup-own:<engine>:<deviceId>`: an own agent the computer asks the person to allow first. */
   setupOwn: 'setup-own:',
   connectChatgpt: 'connect:chatgpt',
   blocked: 'blocked:',
@@ -48,11 +51,30 @@ export type PlaceChoice =
   | { kind: 'local_place'; deviceId: string; name: string }
   | { kind: 'local_model'; deviceId: string; model: string }
   | { kind: 'setup_local_model'; deviceId: string; name: string; model: string; server: string; serverName: string }
-  | { kind: 'own'; deviceId: string }
+  | { kind: 'own'; engine: OwnAgentEngine; deviceId: string }
   | { kind: 'setup_local'; deviceId: string; name: string; found: LocalModelFound[] }
-  | { kind: 'setup_own'; deviceId: string; name: string }
+  | { kind: 'setup_own'; engine: OwnAgentEngine; deviceId: string; name: string }
 
 const SETUP_BADGE = 'Set up'
+
+/** The own agents, in the picker's order, with their names and what each runs with. */
+export const OWN_AGENTS: ReadonlyArray<{ engine: OwnAgentEngine; worker: string; label: string; runsWith: string }> = [
+  { engine: 'claude_code', worker: 'claude-code', label: 'Claude Code', runsWith: 'your Claude subscription' },
+  { engine: 'codex', worker: 'codex', label: 'Codex', runsWith: 'your Codex sign-in' },
+]
+
+/** The picker's value for a computer's own agent (a device id has no ':'). */
+export const ownValue = (engine: OwnAgentEngine, deviceId: string, setup = false) => `${setup ? PLACE.setupOwn : PLACE.own}${engine}:${deviceId}`
+
+function splitOwnValue(rest: string): { engine: OwnAgentEngine; deviceId: string } | null {
+  const at = rest.indexOf(':')
+  if (at <= 0 || at >= rest.length - 1) return null
+  const engine = rest.slice(0, at)
+  return engine === 'claude_code' || engine === 'codex' ? { engine, deviceId: rest.slice(at + 1) } : null
+}
+
+const ownPlaceOf = (place: ComputerPlaceView | undefined, engine: OwnAgentEngine): OwnAgentPlace | undefined =>
+  engine === 'codex' ? place?.codex : place?.claudeCode
 
 /** The picker's value for one model on one computer (a device id has no '/'). */
 export const localModelValue = (deviceId: string, model: string, setup = false) => `${setup ? PLACE.setupLocalModel : PLACE.localModel}${deviceId}/${model}`
@@ -100,18 +122,23 @@ export function placeOptions(job: AiJobView, places: JobPlacesView | null | unde
     }
   }
 
-  // Each computer: its local model, then its Claude Code.
+  // Each computer: its local model, then its Claude Code, then its Codex.
   const local = engineOf(job, 'local')
-  const own = engineOf(job, 'claude_code')
   const takesLocal = !!local && local.jobTakes !== false
-  const takesOwn = !!own && own.jobTakes !== false
-  const ownReady = (job.ownAgentComputers ?? []).filter((c) => c.engine === 'claude_code')
+  const owns = OWN_AGENTS.map((a) => {
+    const option = engineOf(job, a.engine)
+    return { ...a, option, takes: !!option && option.jobTakes !== false, ready: (job.ownAgentComputers ?? []).filter((c) => c.engine === a.engine) }
+  })
+  const ownReady = owns.flatMap((o) => o.ready)
   const computers = places?.computers ?? []
   // Every computer the page knows, the places' first, then any ready one the places don't name.
   const ids: Array<{ deviceId: string; name: string }> = [
     ...computers.map((c) => ({ deviceId: c.deviceId, name: c.name })),
     ...job.localComputers.filter((c) => !computers.some((p) => p.deviceId === c.deviceId)).map((c) => ({ deviceId: c.deviceId, name: c.name })),
-    ...ownReady.filter((c) => !computers.some((p) => p.deviceId === c.deviceId) && !job.localComputers.some((l) => l.deviceId === c.deviceId)).map((c) => ({ deviceId: c.deviceId, name: c.name })),
+    ...ownReady
+      .filter((c, i) => ownReady.findIndex((o) => o.deviceId === c.deviceId) === i)
+      .filter((c) => !computers.some((p) => p.deviceId === c.deviceId) && !job.localComputers.some((l) => l.deviceId === c.deviceId))
+      .map((c) => ({ deviceId: c.deviceId, name: c.name })),
   ]
 
   for (const { deviceId, name } of ids) {
@@ -146,34 +173,33 @@ export function placeOptions(job: AiJobView, places: JobPlacesView | null | unde
         options.push(blockedLine(`local:${deviceId}`, label, local!.reason))
       }
     }
-    if (takesOwn) {
-      const ready = own!.selectable ? ownReady.find((c) => c.deviceId === deviceId) : undefined
-      const label = `Your Claude Code on ${name}`
-      const cc = place?.claudeCode
+    for (const own of owns) {
+      if (!own.takes) continue
+      const ready = own.option!.selectable ? own.ready.find((c) => c.deviceId === deviceId) : undefined
+      const label = `Your ${own.label} on ${name}`
+      const at = ownPlaceOf(place, own.engine)
+      const key = `own:${own.engine}:${deviceId}`
       if (ready) {
-        options.push({ value: `${PLACE.own}${deviceId}`, label, description: `Runs on ${name} with your Claude subscription. Nothing is billed here.` })
-      } else if (cc?.state === 'off' && cc.canAsk) {
-        options.push({ value: `${PLACE.setupOwn}${deviceId}`, label, description: `${name} asks you to confirm before Claude Code runs jobs there.`, badge: SETUP_BADGE })
-      } else if (cc?.state === 'off') {
-        options.push(blockedLine(`own:${deviceId}`, label, cc.reason))
-      } else if (cc?.state === 'unavailable') {
-        options.push(blockedLine(`own:${deviceId}`, label, cc.reason))
-      } else if (cc?.state === 'on') {
-        options.push(blockedLine(`own:${deviceId}`, label, own!.reason))
+        options.push({ value: ownValue(own.engine, deviceId), label, description: `Runs on ${name} with ${own.runsWith}. Nothing is billed here.` })
+      } else if (at?.state === 'off' && at.canAsk) {
+        options.push({ value: ownValue(own.engine, deviceId, true), label, description: `${name} asks you to confirm before ${own.label} runs jobs there.`, badge: SETUP_BADGE })
+      } else if (at?.state === 'off' || at?.state === 'unavailable') {
+        options.push(blockedLine(key, label, at.reason))
+      } else if (at?.state === 'on') {
+        options.push(blockedLine(key, label, own.option!.reason))
       }
     }
   }
 
   // A computer engine the job takes but can't use anywhere listed above: one line with the reason (no computer at all, or not wired yet).
   if (local && (!takesLocal || ids.length === 0)) options.push(blockedLine('local', 'A local model', local.reason))
-  if (own && (!takesOwn || ids.length === 0)) options.push(blockedLine('claude_code', 'Your Claude Code', own.reason))
-  // Codex: named only beside a Claude Code that can be chosen, with its reason.
-  const codex = engineOf(job, 'codex')
-  if (codex && !codex.selectable && codex.reason && ownReady.length > 0 && own?.selectable) options.push(blockedLine('codex', codex.label, codex.reason))
+  for (const own of owns) {
+    if (own.option && (!own.takes || ids.length === 0)) options.push(blockedLine(own.engine, `Your ${own.label}`, own.option.reason))
+  }
 
   // The engines the job can't take at all.
   for (const e of job.otherEngines ?? []) {
-    const label = e.id === 'local' ? 'A local model' : e.id === 'claude_code' ? 'Your Claude Code' : e.label
+    const label = e.id === 'local' ? 'A local model' : (OWN_AGENTS.find((a) => a.engine === e.id) ? `Your ${e.label}` : e.label)
     options.push(blockedLine(e.id, label, e.reason))
   }
   return options
@@ -228,7 +254,10 @@ export function placeChoice(value: string, places: JobPlacesView | null | undefi
     if (!m || m.allowed) return m ? { kind: 'local_model', ...v } : null
     return { kind: 'setup_local_model', deviceId: c.deviceId, name: c.name, model: m.model, server: m.server, serverName: m.serverName }
   }
-  if (value.startsWith(PLACE.own)) return { kind: 'own', deviceId: value.slice(PLACE.own.length) }
+  if (value.startsWith(PLACE.own)) {
+    const v = splitOwnValue(value.slice(PLACE.own.length))
+    return v ? { kind: 'own', ...v } : null
+  }
   const computer = (id: string) => places?.computers.find((c) => c.deviceId === id)
   if (value.startsWith(PLACE.setupLocal)) {
     const c = computer(value.slice(PLACE.setupLocal.length))
@@ -236,9 +265,10 @@ export function placeChoice(value: string, places: JobPlacesView | null | undefi
     return { kind: 'setup_local', deviceId: c.deviceId, name: c.name, found: c.localModel.found }
   }
   if (value.startsWith(PLACE.setupOwn)) {
-    const c = computer(value.slice(PLACE.setupOwn.length))
-    if (!c) return null
-    return { kind: 'setup_own', deviceId: c.deviceId, name: c.name }
+    const v = splitOwnValue(value.slice(PLACE.setupOwn.length))
+    const c = v ? computer(v.deviceId) : undefined
+    if (!v || !c) return null
+    return { kind: 'setup_own', engine: v.engine, deviceId: c.deviceId, name: c.name }
   }
   return null
 }

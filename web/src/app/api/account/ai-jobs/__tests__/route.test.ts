@@ -78,7 +78,7 @@ describe('GET /api/account/ai-jobs', () => {
     expect(body.groups.map((g) => g.key)).toEqual([...JOB_GROUPS])
     expect(body.groups.flatMap((g) => g.jobs).map((j) => j.key)).toEqual(JOB_CATALOG.map((j) => j.key))
     expect(body.groups.find((g) => g.key === 'fixed')!.services.length).toBeGreaterThan(0)
-    expect(body).toMatchObject({ plan: 'paid', premiumAllowed: true, chatgptPlanModel: null, enabledEngines: ['ours', 'chatgpt_plan', 'local', 'claude_code'], settingsAvailable: true, localComputers: [], ownAgentComputers: [] })
+    expect(body).toMatchObject({ plan: 'paid', premiumAllowed: true, chatgptPlanModel: null, enabledEngines: ['ours', 'chatgpt_plan', 'local', 'claude_code', 'codex'], settingsAvailable: true, localComputers: [], ownAgentComputers: [] })
     for (const j of body.groups.flatMap((g) => g.jobs)) {
       expect(j.setting, j.key).toBeNull()
       expect(j.resolved.source, j.key).toBe('auto')
