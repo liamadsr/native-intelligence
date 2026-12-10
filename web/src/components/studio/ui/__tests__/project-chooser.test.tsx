@@ -79,6 +79,9 @@ describe('the Studio’s home, a page of the Studio', () => {
     expect(starts).toEqual(['New recording', 'New blank video', 'New Studio project'])
     act(() => host!.querySelector<HTMLButtonElement>('.chooser-start.record')!.click())
     expect(props.onRecord).toHaveBeenCalled()
+    // Nothing to search, and the starts are in the page: no Search or New over them.
+    expect(host!.querySelector('input[type="search"]')).toBeNull()
+    expect(host!.querySelector('[data-studio-new="studio"]')).toBeNull()
   })
 
   it('Esc goes back to the video; Tab is never held inside it', async () => {
@@ -88,6 +91,15 @@ describe('the Studio’s home, a page of the Studio', () => {
     act(() => { search.dispatchEvent(tab) })
     expect(tab.defaultPrevented).toBe(false)
     act(() => { search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })) })
+    expect(props.close).toHaveBeenCalledTimes(1)
+  })
+
+  it('⌘O from its search goes back to the video, as it does from anywhere in the Studio (never the browser’s Open)', async () => {
+    const props = await render()
+    const search = host!.querySelector<HTMLInputElement>('.chooser-search')!
+    const open = new KeyboardEvent('keydown', { key: 'o', metaKey: true, bubbles: true, cancelable: true })
+    act(() => { search.dispatchEvent(open) })
+    expect(open.defaultPrevented).toBe(true)
     expect(props.close).toHaveBeenCalledTimes(1)
   })
 

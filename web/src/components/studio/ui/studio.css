@@ -1004,8 +1004,6 @@
 .ni-studio .ov-inner{max-width:1200px;margin:0 auto;padding:28px 32px 48px}
 .ni-studio .ov-head{display:grid;grid-template-columns:minmax(0,1fr) minmax(300px,400px);gap:28px;align-items:start;margin-bottom:32px}
 .ni-studio .ov-title{min-width:0}
-.ni-studio .film-kicker{font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--st-text)}
-.ni-studio .ov-title h1{margin:6px 0 12px;font-size:18px;line-height:28px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ni-studio .ov-meta{display:flex;flex-wrap:wrap;gap:6px}
 .ni-studio .ov-meta span{padding:3px 10px;border-radius:999px;background:var(--st-raised-glass);border:1px solid var(--st-line);color:var(--st-text-2);font-size:12px}
 .ni-studio .ov-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-top:20px}
@@ -1228,7 +1226,6 @@
 .ni-studio .app-main{flex:1;min-width:0;min-height:0;display:flex;flex-direction:column;overflow:hidden}
 .ni-studio .with-tabs .app-header{grid-template-columns:minmax(0,1fr) auto;height:48px;padding:0 16px 0 20px}
 .ni-studio .studio-tabs{position:relative;z-index:30;height:var(--st-tabs-h);flex:none;display:flex;align-items:center;gap:4px;padding:0 10px;overflow-x:auto;overflow-y:hidden;scrollbar-width:none}
-.ni-studio .studio-tabs-group{display:flex;align-items:center;gap:4px}
 .ni-studio .studio-tabs .studio-tab{height:28px;flex:none;display:inline-flex;align-items:center;margin:0;padding:0 12px;border:1px solid color-mix(in oklab,var(--st-text) 6%,transparent);border-radius:999px;background:color-mix(in oklab,var(--st-text) 3%,transparent);color:var(--st-text-faint);font-size:13px;line-height:1;white-space:nowrap;transition:background-color .15s,color .15s}
 .ni-studio .studio-tabs .studio-tab:hover:not(:disabled):not(.active){background:color-mix(in oklab,var(--st-text) 6%,transparent);color:var(--st-text)}
 .ni-studio .studio-tabs .studio-tab.active{border-color:color-mix(in oklab,var(--st-text) 8%,transparent);background:color-mix(in oklab,var(--st-text) 10%,transparent);color:var(--st-text)}
@@ -1501,7 +1498,7 @@
 .ni-studio{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}
 .ni-studio :is(.ov-page,.sb-page,.cast-page,.film-page,.project-page,.chooser,.modal,.cg-panel,.cost-pop){font-size:14px;line-height:1.43}
 .ni-studio :is(.ov-page,.sb-page,.cast-page,.film-page,.project-page,.chooser,.modal) :is(small,.hint){font-size:12px;line-height:16px}
-.ni-studio :is(.film-kicker,.brand-kit-label){font-size:11px;font-weight:500;letter-spacing:.05em;color:var(--st-text-faint)}
+.ni-studio .brand-kit-label{font-size:11px;font-weight:500;letter-spacing:.05em;color:var(--st-text-faint)}
 .ni-studio .brand-kit-label,.ni-studio :is(.modal,.chooser,.film-page,.project-page,.inputs-panel) .field-label{font-size:12px;font-weight:500;letter-spacing:0;text-transform:none;color:var(--st-text-faint)}
 .ni-studio :is(.timecode,.ruler-mark,.clip-duration,.field-label output,.cost-chip,.hdr-save,.ov-time,.ov-len,.sb-len,.chooser-meta){font-variant-numeric:tabular-nums}
 

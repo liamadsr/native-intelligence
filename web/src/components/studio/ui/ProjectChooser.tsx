@@ -5,7 +5,6 @@ import { adShapes, ratio, statusLabel } from './project-shapes';
 import { request, remove } from './client';
 import { isMenuKey, useContextMenu } from './ContextMenu';
 import { Icon } from './icons';
-import { rememberPage } from './FilmPages';
 import { CardHeaderSlot, useCardHeaderSlots } from '@/components/chat-cards/card-header-slot';
 import { StudioHeaderActions, under } from './studio-header';
 
@@ -13,7 +12,8 @@ type Props = {
   currentProjectId: string | null; currentTitle?: string; refreshKey: string; disabled: boolean;
   /** Esc goes back to the video only when there is one to go back to. */
   canClose: boolean; close: () => void;
-  onProject: (id: string) => void; onRecord: () => void; onNew: () => void; onRenameCurrent: (title: string) => void; onDeleted: (id: string, remaining: ProjectSummary[]) => void;
+  /** Open a video; `'project'`: on its Studio project's page (a new Studio project, named there). */
+  onProject: (id: string, page?: 'project') => void; onRecord: () => void; onNew: () => void; onRenameCurrent: (title: string) => void; onDeleted: (id: string, remaining: ProjectSummary[]) => void;
   /** Open a Studio project's own page (its name on this page, its menu's Open). */
   onStudioProject: (campaign: CampaignSummary) => void;
 };
@@ -113,10 +113,11 @@ export function ProjectChooser({ currentProjectId, currentTitle, refreshKey, dis
   const newStudioProject = (at: { clientX: number; clientY: number; currentTarget?: EventTarget | null }) => openMenu(at, adShapes.map(shape => ({ label: `First video: ${shape.label}`, disabled, run: () => void act(async () => {
     const { campaign } = await request<{ campaign: { id: string } }>('/api/account/studio/campaigns', { title: 'Untitled Studio project', projectIds: [] });
     const { project } = await request<{ project: { id: string } }>(`/api/account/studio/campaigns/${encodeURIComponent(campaign.id)}/new-ad`, { width: shape.width, height: shape.height, title: 'Untitled video' });
-    rememberPage(project.id, 'project'); await refresh(); onProject(project.id);
+    await refresh(); onProject(project.id, 'project');
   }) })));
   const groupMenu = (event: React.MouseEvent, c: CampaignSummary) => openMenu(event, [
-    { label: 'Open Studio project', run: () => onStudioProject(c), disabled: disabled || !c.ads.some(a => !a.variantOf) },
+    // The whole project, not the videos a search left in its group.
+    { label: 'Open Studio project', run: () => onStudioProject(campaigns.find(x => x.id === c.id) ?? c), disabled: disabled || !(campaigns.find(x => x.id === c.id) ?? c).ads.some(a => !a.variantOf) },
     { label: 'Rename Studio project', run: () => setRenamingGroup({ id: c.id, title: c.title }) },
     { label: 'New video…', run: () => newAd(event, c) },
     { separator: true },
@@ -187,8 +188,12 @@ export function ProjectChooser({ currentProjectId, currentTitle, refreshKey, dis
   const searchKey = (event: React.KeyboardEvent<HTMLInputElement>) => {
     // The header is outside the Studio, so its keys reach the Studio only from here: Esc clears, then goes back.
     if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); if (query) setQuery(''); else if (canClose) close(); }
+    // ⌘O toggles the home (App.tsx); from here the browser would open a file instead.
+    else if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'o') { event.preventDefault(); event.stopPropagation(); if (canClose) close(); }
     else if (event.key === 'ArrowDown') { event.preventDefault(); grid.current?.querySelector<HTMLElement>('.chooser-card[tabindex="0"]')?.focus(); }
   };
+  // An empty Studio has nothing to search, and its three starts are in the page.
+  const emptyStudio = projects !== null && !projects.length && !campaigns.length;
   const controls = <>
     <label className="hdr-search"><Icon name="search" size={14} /><input ref={searchRef} className="chooser-search" type="search" placeholder="Search videos" aria-label="Search videos" value={query} onChange={e => setQuery(e.target.value)} onKeyDown={searchKey} /></label>
     <button className="primary hdr-new" data-studio-new="studio" disabled={disabled} aria-haspopup="menu" onClick={newMenu}><Icon name="plus" size={14} /><span>New</span><Icon name="chevron" size={12} /></button>
@@ -196,9 +201,9 @@ export function ProjectChooser({ currentProjectId, currentTitle, refreshKey, dis
 
   return <div className="chooser-backdrop">
     <section className="chooser" aria-label="Studio: all projects and videos" data-studio-chooser="">
-      {inCard ? <CardHeaderSlot side="right"><StudioHeaderActions>{controls}</StudioHeaderActions></CardHeaderSlot> : null}
+      {inCard && !emptyStudio ? <CardHeaderSlot side="right"><StudioHeaderActions>{controls}</StudioHeaderActions></CardHeaderSlot> : null}
       <section className="chooser-main">
-        {inCard ? null : <div className="chooser-toolbar">{controls}</div>}
+        {inCard || emptyStudio ? null : <div className="chooser-toolbar">{controls}</div>}
         {error ? <p className="rec-error chooser-error" role="alert">{error}</p> : null}
         <div ref={grid} className="chooser-groups" role="listbox" aria-label="Studio projects and videos" onKeyDown={gridKey}>
           {groups.map(c => { const full = campaigns.find(x => x.id === c.id) ?? c, openable = full.ads.some(a => !a.variantOf);

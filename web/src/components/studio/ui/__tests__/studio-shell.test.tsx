@@ -46,7 +46,7 @@ const answer = (url: string) => {
   if (url.includes('/studio/campaigns/for/')) return json({ campaign: filed ? fernhill : lone })
   if (url.endsWith('/ad-batches')) return json({ batches: [], reels: [] })
   if (url.endsWith('/studio/campaigns')) return json({ campaigns: filed ? [fernhill] : [] })
-  if (url.endsWith('/studio/projects')) return json({ projects: [] })
+  if (url.endsWith('/studio/projects')) return json({ projects: fernhill.ads })
   if (url.includes('/studio/fonts')) return json({ faces: [] })
   if (url.includes('/studio/app-profiles')) return json({ profiles: [] })
   if (url.includes('/browser/places')) return json({ places: [] })
@@ -116,7 +116,7 @@ describe('the Studio’s shell', () => {
 
   it('the Studio’s home: a page after the editor in the reading order, no tabs, the editor and its header inert and hidden meanwhile; back to the video, all reachable again', async () => {
     await mount()
-    await more('All projects and videos')
+    await more('All videos')
     const chooser = page()!
     expect(chooser).not.toBeNull()
     // No tab row on the home: only a video has pages.
@@ -220,19 +220,51 @@ describe('the Studio in a card', () => {
     expect(host!.querySelector('.project-page h1')).toBeNull()
     expect(host!.querySelector('.project-count')!.textContent).toBe('1 video')
     expect(onPlace).toHaveBeenLastCalledWith(expect.objectContaining({ page: 'project', studioProject: { id: 'camp-fernhill', title: 'Fernhill spring' } }))
-    // The card's title still goes back to the Studio's home.
+    // A level up from the video: never remembered as the video's own page.
+    expect(localStorage.getItem(`ni:studio:page.${ID}`)).toBe('edit')
+    // The card's title still goes back to the Studio's home, which takes the whole header: the project's name and its
+    // New video go with its page.
     await act(async () => back!.go())
     await settle()
     expect(page()).not.toBeNull()
+    expect(trail.childElementCount).toBe(0)
+    expect(right.querySelector('[data-studio-new="video"]')).toBeNull()
+    expect(right.querySelector('[data-studio-new="studio"]')!.textContent).toBe('New')
   }, SLOW)
 
-  it('a link to a Studio project opens on its page', async () => {
+  it('a link to a Studio project opens on its page, and reports no other place first', async () => {
     filed = true
-    await inCard({ studioProjectId: 'camp-fernhill', ask: 1 })
+    const onPlace = vi.fn()
+    await inCard({ studioProjectId: 'camp-fernhill', ask: 1, onPlace })
     await vi.waitFor(() => { if (!host!.querySelector('.project-page .project-section')) throw new Error('no project page yet') }, { timeout: 20_000 })
     await settle()
     expect(crumbs()).toEqual(['Fernhill spring'])
     expect(main().querySelector('.studio-top')).toBeNull()
+    // The video the Studio opened on before the project's page came up is not a place of the card's.
+    expect(onPlace.mock.calls.map(([where]) => where.page)).toEqual(['project'])
+    expect(onPlace).toHaveBeenCalledWith(expect.objectContaining({ page: 'project', studioProject: { id: 'camp-fernhill', title: 'Fernhill spring' } }))
+  }, SLOW)
+
+  it('a link to a Studio project that is gone lands on the Studio’s home, and the card’s place is the video behind it', async () => {
+    filed = true
+    const onPlace = vi.fn()
+    await inCard({ studioProjectId: 'camp-gone', ask: 1, onPlace })
+    await vi.waitFor(() => { if (!page()) throw new Error('no home yet') }, { timeout: 20_000 })
+    await settle()
+    expect(host!.querySelector('.project-page')).toBeNull()
+    expect(onPlace).toHaveBeenLastCalledWith(expect.objectContaining({ videoId: ID, page: 'edit' }))
+  }, SLOW)
+
+  it('a video remembered on its Studio project’s page (before the page moved a level up) opens on its own page', async () => {
+    filed = true
+    localStorage.setItem(`ni:studio:page.${ID}`, 'project')
+    const onPlace = vi.fn()
+    await inCard({ onPlace })
+    await vi.waitFor(() => { if (!trail.querySelector('[data-studio-crumb="project"]')) throw new Error('no project yet') }, { timeout: 20_000 })
+    await settle()
+    expect(host!.querySelector('.project-page')).toBeNull()
+    expect(main().querySelector('.studio-top [aria-current="page"]')!.textContent).toBe('Edit')
+    expect(onPlace).toHaveBeenLastCalledWith(expect.objectContaining({ videoId: ID, page: 'edit' }))
   }, SLOW)
 
   it('a lone video asked for on a Studio project’s page opens on its own first page instead', async () => {

@@ -23,7 +23,9 @@ export const filmPages: { id: FilmPage; label: string }[] = [{ id: 'overview', l
 const pageKey = (projectId: string) => `ni:studio:page.${projectId}`;
 /** The page a video opens on: the one last used for it, else Script when it has a storyboard and Edit when it doesn't. */
 export function initialPage(project: EditorProject): FilmPage {
-  try { const saved = localStorage.getItem(pageKey(project.id)); if (saved && (saved === 'project' || filmPages.some(p => p.id === saved))) return saved as FilmPage; } catch { /* per-viewer convenience only */ }
+  // One of the video's own pages: a Studio project's page is a level up, never where a video opens (one remembered
+  // as `project` before it moved there opens on the video's first page).
+  try { const saved = localStorage.getItem(pageKey(project.id)); if (saved && filmPages.some(p => p.id === saved)) return saved as FilmPage; } catch { /* per-viewer convenience only */ }
   return project.storyboard?.beats.length ? 'overview' : 'edit';
 }
 export function rememberPage(projectId: string, page: FilmPage) { try { localStorage.setItem(pageKey(projectId), page); } catch { /* optional */ } }

@@ -179,6 +179,17 @@ describe('what the agent is told about the editor', () => {
     expect(studioOf(store)).toEqual({ ...HELLO, sp: { id: 'camp-spring', title: 'Spring launch' } })
   })
 
+  it('on a Studio project’s page: the note names the project the card is on, read from the Studio’s list', async () => {
+    const store = await renderCard(PROJECT_SPEC)
+    // The card is on a project, not a video: the list is read for the project's name.
+    expect(ws.reads).toBe(1)
+    ws.list = [{ id: 'camp-spring', title: 'Spring launch (renamed)', single: false, ads: [{ id: 'v-teaser' }] }]
+    const { link } = editor({ ...HELLO, page: 'project' })
+    await tell(link)
+    await store.settle()
+    expect(studioOf(store)).toEqual({ ...HELLO, page: 'project', sp: { id: 'camp-spring', title: 'Spring launch (renamed)' } })
+  })
+
   it('reads the editor as it is at that moment, and reports nothing as the playhead or the selection move', async () => {
     const store = await renderCard(VIDEO_SPEC)
     const { state, link } = editor(HELLO)

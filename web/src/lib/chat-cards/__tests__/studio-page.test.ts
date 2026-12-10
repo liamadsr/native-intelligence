@@ -6,7 +6,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import { getEdition, withEffectiveSurface } from '@/lib/editions/manifest'
-import { PAGE_KINDS, SHOW_PAGE_KIND_NAMES, isPageCardSpec, pageTab } from '../pages'
+import { PAGE_KINDS, SHOW_PAGE_KIND_NAMES, isPageCardSpec, pageTab, upgradeSavedPageSpec } from '../pages'
 import { normalizePageInput } from '../page-validate'
 import { cardForTarget, studioVideoLink } from '../open-card'
 import { CARD_PAGES, pagesFor } from '../page-menu'
@@ -21,6 +21,16 @@ describe('the Studio page card', () => {
     expect(isPageCardSpec({ kind: 'studio', title: 'Teaser', target: { type: 'studio_video', id: VIDEO }, tab: 'edit' })).toBe(true)
     expect(isPageCardSpec({ kind: 'studio', title: 'Teaser', target: { type: 'team', id: VIDEO } })).toBe(false)
     expect(pageTab('studio', undefined)).toBe('overview')
+  })
+
+  it('is titled "Studio" wherever it opens, a card saved with a video’s or a project’s name too', () => {
+    const saved = { kind: 'studio', title: 'Spring teaser', target: { type: 'studio_video', id: VIDEO, label: 'Spring teaser' }, tab: 'edit' }
+    expect(upgradeSavedPageSpec(saved)).toEqual({ ...saved, title: 'Studio' })
+    const studio = { kind: 'studio', title: 'Studio' }
+    expect(upgradeSavedPageSpec(studio)).toBe(studio)
+    // Other pages keep their names.
+    const files = { kind: 'files', title: 'Brand assets' }
+    expect(upgradeSavedPageSpec(files)).toBe(files)
   })
 
   it('show checks a target by name or id, and a video’s tab needs a video', () => {

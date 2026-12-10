@@ -88,6 +88,8 @@ export default function StudioCard(props: PageCardProps) {
   const place = React.useMemo(() => studioPlaceOf(at, tab), [at, tab])
   const placeRef = React.useRef(place)
   placeRef.current = place
+  const atRef = React.useRef(at)
+  atRef.current = at
 
   // Where the Studio last said it is (in the card's terms), and what it was last asked to open.
   const reported = React.useRef<StudioPlace | null>(null)
@@ -129,25 +131,32 @@ export default function StudioCard(props: PageCardProps) {
         const note = link.current?.note()
         if (!note) return null
         const list = studioList(workspaceId)
-        const project = list ? projectOfVideo(list, note.v.id) : null
+        // On a Studio project's page the card's place is the project itself; on a video, the project it is in.
+        const here = atRef.current
+        const project = here?.type === 'studio_project'
+          ? { id: here.id, title: list?.find((c) => c.id === here.id)?.title ?? here.label ?? 'Studio project' }
+          : list ? projectOfVideo(list, note.v.id) : null
         return { studio: project ? { ...note, sp: { id: project.id, title: project.title } } : note }
       },
       settle: () => link.current?.flush() ?? Promise.resolve(true),
     })
   }, [store, toolCallId, guest, workspaceId])
-  // Which Studio project a video is in comes from the Studio's list (components/studio/studio-list.ts), kept fresh
-  // while the card is open: read when there is none yet, when the Studio says its list changed, and when the open
-  // video is not in it (made since). Never at send time, never on a timer.
+  // Which Studio project a video is in, and a project's name, come from the Studio's list
+  // (components/studio/studio-list.ts), kept fresh while the card is open: read when there is none yet, when the
+  // Studio says its list changed, and when the open video or project is not in it (made since). Never at send time,
+  // never on a timer.
   const videoNow = place.videoId
+  const projectNow = place.projectId
   const revision = useStudioRevision()
   const readAt = React.useRef(revision)
   React.useEffect(() => {
-    if (guest || !workspaceId || !videoNow) return
+    if (guest || !workspaceId || (!videoNow && !projectNow)) return
     const list = studioList(workspaceId)
-    if (list && readAt.current === revision && list.some((c) => c.ads.some((a) => a.id === videoNow))) return
+    const known = list?.some((c) => (projectNow ? c.id === projectNow : c.ads.some((a) => a.id === videoNow)))
+    if (list && readAt.current === revision && known) return
     readAt.current = revision
     void readStudioList(workspaceId)
-  }, [guest, workspaceId, videoNow, revision])
+  }, [guest, workspaceId, videoNow, projectNow, revision])
 
   if (!workspaceId) return null
   return (

@@ -23,7 +23,8 @@ const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60))
 const FORMATS = ['instagram-feed', 'square', 'youtube', 'tiktok'];
 
 /** `openStudio`: back to the Studio's home (the breadcrumb's "Studio"); `changed`: the project's name or videos changed (the video's breadcrumb reads it again). */
-export function CampaignPage({ project, openAd, editCast, notify, refreshKey, openStudio, changed }: { project: EditorProject; openAd: (id: string) => void; editCast: () => void; notify: (text: string, error?: boolean) => void; refreshKey: string; openStudio: () => void; changed: () => void }) {
+/** `inFront`: the page is the level on screen (not under the Studio's home): only then is the card header its. `status`: whether the open video is saved. */
+export function CampaignPage({ project, openAd, editCast, notify, refreshKey, openStudio, changed, inFront, status }: { project: EditorProject; openAd: (id: string) => void; editCast: () => void; notify: (text: string, error?: boolean) => void; refreshKey: string; openStudio: () => void; changed: () => void; inFront: boolean; status?: React.ReactNode }) {
   const [campaign, setCampaign] = useState<CampaignSummary | null>(null), [busy, setBusy] = useState(false);
   const [notes, setNotes] = useState<string | null>(null);
   const openMenu = useContextMenu();
@@ -33,7 +34,7 @@ export function CampaignPage({ project, openAd, editCast, notify, refreshKey, op
   useEffect(() => { const again = () => void load(); window.addEventListener('focus', again); return () => window.removeEventListener('focus', again); }, [load]);
   const act = async (fn: () => Promise<void>) => { if (busy) return; setBusy(true); try { await fn(); await load(); changed(); } catch (e) { notify((e as Error).message, true); } finally { setBusy(false); } };
   const update = (patch: Record<string, unknown>) => campaign && act(async () => { await request(`/api/account/studio/campaigns/${encodeURIComponent(campaign.id)}`, patch); });
-  const header = <CardHeaderTrail onBack={openStudio} backLabel="Studio: all projects and videos"><EntityIcon kind="studio_project" size="sm" />
+  const header = !inFront ? null : <CardHeaderTrail onBack={openStudio} backLabel="Studio: all projects and videos"><EntityIcon kind="studio_project" size="sm" />
     {campaign ? <HeaderName name={campaign.title} label="Studio project name" disabled={busy} rename={title => void update({ title })} /> : <span className="min-w-0 truncate text-muted-foreground">Studio project</span>}</CardHeaderTrail>;
   if (!campaign) return <div className="film-page project-page">{header}<div className="film-main"><p className="project-loading">Loading the Studio project…</p></div></div>;
 
@@ -76,7 +77,7 @@ export function CampaignPage({ project, openAd, editCast, notify, refreshKey, op
 
   const extra = campaign.ads.length - roots.length;
   return <div className="film-page project-page">{header}
-    <CardHeaderSlot side="right"><StudioHeaderActions><button className="hdr-new" data-studio-new="video" disabled={busy} aria-haspopup="menu" onClick={newAd}><Icon name="plus" size={14} /><span>New video</span><Icon name="chevron" size={12} /></button></StudioHeaderActions></CardHeaderSlot>
+    {inFront ? <CardHeaderSlot side="right"><StudioHeaderActions>{status}<button className="hdr-new" data-studio-new="video" disabled={busy} aria-haspopup="menu" onClick={newAd}><Icon name="plus" size={14} /><span>New video</span><Icon name="chevron" size={12} /></button></StudioHeaderActions></CardHeaderSlot> : null}
     <div className="film-main project-main">
     <section className="project-section">
       <div className="project-section-head"><h2>Videos</h2><span className="project-count">{roots.length} video{roots.length === 1 ? '' : 's'}{extra ? ` · ${extra} more format${extra === 1 ? '' : 's'}` : ''}</span></div>

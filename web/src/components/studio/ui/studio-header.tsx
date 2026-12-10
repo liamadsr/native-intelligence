@@ -26,9 +26,9 @@ export function Crumb() {
 }
 
 /** A place of the breadcrumb before the last: a quiet button back to it (as the card's own title is). */
-export function CrumbButton({ label, title, onClick, crumb }: { label: string; title: string; onClick: () => void; crumb: string }) {
-  return <button type="button" onClick={onClick} title={title} data-studio-crumb={crumb}
-    className="block h-6 max-w-[14rem] shrink-0 truncate rounded px-1 leading-6 text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none">{label}</button>;
+export function CrumbButton({ label, title, onClick, crumb, disabled }: { label: string; title: string; onClick: () => void; crumb: string; disabled?: boolean }) {
+  return <button type="button" onClick={onClick} title={title} data-studio-crumb={crumb} disabled={disabled}
+    className="block h-6 max-w-[14rem] shrink-0 truncate rounded px-1 leading-6 text-muted-foreground transition-colors hover:text-foreground disabled:pointer-events-none disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none">{label}</button>;
 }
 
 /** Where a header button's menu opens (ContextMenu.tsx): under the button, not at the pointer. */
