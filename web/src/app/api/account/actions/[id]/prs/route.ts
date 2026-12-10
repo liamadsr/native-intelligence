@@ -5,6 +5,8 @@ import { fetchPrMetadata } from '@/lib/github/pr-metadata'
 import { getServiceClient } from '@/lib/supabase/service'
 import { COPILOT_PROVIDER, refreshCopilotLink, type CopilotTaskLink } from '@/lib/tasks/copilot-push'
 
+const COPILOT_REFRESH_EVERY_MS = 60_000
+
 /**
  * GET /api/account/actions/[id]/prs — List PRs linked to an action.
  *
@@ -32,7 +34,10 @@ export async function GET(
     .eq('completed', false)
     .limit(1)
     .maybeSingle()
-  if (copilotLink) {
+  // At most once a minute: the panel re-reads this list often, and each
+  // refresh is a GitHub call the list waits on.
+  const lastSynced = Date.parse(String((copilotLink as CopilotTaskLink | null)?.last_synced_at ?? ''))
+  if (copilotLink && !(Number.isFinite(lastSynced) && Date.now() - lastSynced < COPILOT_REFRESH_EVERY_MS)) {
     await refreshCopilotLink({ link: copilotLink as CopilotTaskLink, workspaceId, userId: user.id, supabase })
   }
 

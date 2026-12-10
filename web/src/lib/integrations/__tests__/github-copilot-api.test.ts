@@ -89,6 +89,7 @@ describe('createCopilotIssue', () => {
   it.each([
     [401, {}, 'unauthorized'],
     [403, { 'x-ratelimit-remaining': '0' }, 'rate_limited'],
+    [403, {}, 'not_found'],
     [404, {}, 'not_found'],
     [422, {}, 'unavailable'],
   ])('maps a %i to %s', async (status, headers, why) => {

@@ -25,7 +25,7 @@ import type { OverrideParseResult } from './push-overrides'
  *
  * The same three surfaces as the trackers' pushes (jira-push.ts and its
  * siblings): the "Push to…" menu, through POST /api/account/actions/[id]/copilot;
- * the chat tool `assign_action_to_copilot`; and its MCP twin. One link row per
+ * the chat tool `push_action_to_copilot`; and its MCP twin. One link row per
  * action in `action_external_task` (provider `copilot`, migration 738):
  *   external_scope  the repository, lower case (`owner/name`)
  *   external_id     the issue number
@@ -154,14 +154,17 @@ export function parseCopilotOverrides(raw: unknown): OverrideParseResult<Copilot
   return { ok: true, value: Object.keys(out).length > 0 ? out : undefined }
 }
 
-/** The workspace's repositories, lower case, as Settings › GitHub keeps them. */
+/**
+ * The workspace's repositories, lower case, as Settings › GitHub keeps them.
+ * Throws when they can't be read, so a failed read never passes for "none added".
+ */
 export async function workspaceRepos(supabase: SupabaseClient, workspaceId: string): Promise<string[]> {
   const { data, error } = await supabase
     .from('workspace_github_repo')
     .select('repo_full_name')
     .eq('workspace_id', workspaceId)
     .order('repo_full_name', { ascending: true })
-  if (error) return []
+  if (error) throw new Error(`Could not read the workspace's repositories: ${error.message}`)
   return ((data ?? []) as Array<{ repo_full_name: string }>).map((r) => r.repo_full_name.toLowerCase())
 }
 
@@ -193,7 +196,13 @@ function failureFor(why: GithubFailure, repo: string): { ok: false; code: Copilo
     return { ok: false, code: 'unauthorized', error: 'Reconnect GitHub to continue' }
   }
   if (why === 'not_found') {
-    return { ok: false, code: 'push_failed', error: `GitHub can't find ${repo} for your account` }
+    return {
+      ok: false,
+      code: 'push_failed',
+      error:
+        `GitHub won't let your account create issues in ${repo}. Check that you can push to it, ` +
+        "and that its organization allows Native Intelligence's GitHub app.",
+    }
   }
   if (why === 'rate_limited') {
     return { ok: false, code: 'push_failed', error: 'GitHub is rate-limiting requests; try again in a minute' }
@@ -316,7 +325,21 @@ export async function pushActionToCopilot(args: PushArgs): Promise<CopilotPushRe
     throw err
   }
 
-  // 7. The link.
+  // 7. GitHub drops an assignee the caller may not set, without an error, so the
+  //    issue can exist with Copilot not on it. That is no hand-off: take the
+  //    issue back and say so, rather than report a success Copilot never sees.
+  if (!issue.copilotAssigned) {
+    await closeOrphanedIssue(token, repo, issue.number, fetchImpl)
+    return {
+      ok: false,
+      code: 'copilot_unavailable',
+      error:
+        `GitHub created the issue in ${repo} but didn't assign it to Copilot, so it was closed again. ` +
+        'Your account needs push access to the repository and a paid Copilot plan.',
+    }
+  }
+
+  // 8. The link.
   const { data: inserted, error: insertError } = await supabase
     .from('action_external_task')
     .insert({
@@ -327,7 +350,7 @@ export async function pushActionToCopilot(args: PushArgs): Promise<CopilotPushRe
       external_scope: repo,
       external_url: issue.url,
       external_title: issue.title || title,
-      external_state_label: issue.copilotAssigned ? 'Copilot is working' : 'Issue created',
+      external_state_label: 'Copilot is working',
       completed: false,
       created_by: userId,
       last_synced_at: new Date().toISOString(),
@@ -354,6 +377,10 @@ export async function pushActionToCopilot(args: PushArgs): Promise<CopilotPushRe
         return { ok: true, link: winner, created: false }
       }
     }
+    // The link could not be kept (migration 738 not applied, the database
+    // down): Copilot would otherwise work an issue nothing points to, and a
+    // retry would make a second one. Take it back first.
+    await closeOrphanedIssue(token, repo, issue.number, fetchImpl)
     throw new Error(insertError.message)
   }
 
@@ -403,6 +430,13 @@ export async function refreshCopilotLink(args: {
     return { ok: false, code: 'not_found', error: 'The link names no GitHub issue' }
   }
   try {
+    // Only a repository this workspace added. Any member may write a link row,
+    // and the read goes with the VIEWER's token, so a row naming some other
+    // repository would have the viewer's access read it into the workspace.
+    const repos = await workspaceRepos(supabase, workspaceId)
+    if (!repos.includes(repo.toLowerCase())) {
+      return { ok: false, code: 'not_found', error: `${repo} isn't one of this workspace's repositories` }
+    }
     const token = await (args.readToken ?? defaultReadToken)(userId)
     if (!token) return { ok: false, code: 'not_connected', error: 'Connect GitHub to see where Copilot is' }
 
@@ -429,7 +463,7 @@ export async function refreshCopilotLink(args: {
       .maybeSingle()
 
     for (const pull of status.pulls) {
-      await linkPull(supabase, { workspaceId, actionId: link.action_id, repo, pull, userId, now })
+      await linkPull(supabase, { workspaceId, actionId: link.action_id, repo, pull, now })
     }
 
     return {
@@ -451,7 +485,7 @@ export function repoOfPullUrl(url: string): string | null {
 
 async function linkPull(
   supabase: SupabaseClient,
-  args: { workspaceId: string; actionId: string; repo: string; pull: Pick<CopilotPull, 'number' | 'url' | 'title' | 'state' | 'draft' | 'headBranch'>; userId: string | null; now: string },
+  args: { workspaceId: string; actionId: string; repo: string; pull: Pick<CopilotPull, 'number' | 'url' | 'title' | 'state' | 'draft' | 'headBranch'>; now: string },
 ): Promise<boolean> {
   const { error } = await supabase.from('action_github_pr').upsert(
     {
@@ -466,7 +500,8 @@ async function linkPull(
       pr_state: args.pull.state,
       pr_draft: args.pull.draft,
       head_branch: args.pull.headBranch,
-      ...(args.userId ? { created_by: args.userId } : {}),
+      // No created_by: an upsert would overwrite who first linked a pull
+      // request that was already on the action.
       last_synced_at: args.now,
     },
     { onConflict: 'action_id,repo_full_name,pr_number' },
@@ -505,10 +540,20 @@ export async function linkCopilotPullFromWebhook(
       .eq('external_scope', repo)
       .in('external_id', event.issueNumbers.map(String))
     if (error || !data) return 0
+    // Only workspaces that added this repository, as the PR automation's fence
+    // (pr-automation.ts eligibleWorkspaces): a link row is member-writable and
+    // could otherwise name any repository that delivers to this webhook.
+    const { data: addedRows, error: addedError } = await service
+      .from('workspace_github_repo')
+      .select('workspace_id')
+      .eq('repo_full_name', repo)
+    if (addedError) return 0
+    const added = new Set(((addedRows ?? []) as Array<{ workspace_id: string }>).map((r) => r.workspace_id))
     const now = new Date().toISOString()
     let linked = 0
     for (const row of data as Array<{ workspace_id: string; action_id: string }>) {
-      if (await linkPull(service, { workspaceId: row.workspace_id, actionId: row.action_id, repo, pull: event.pull, userId: null, now })) linked++
+      if (!added.has(row.workspace_id)) continue
+      if (await linkPull(service, { workspaceId: row.workspace_id, actionId: row.action_id, repo, pull: event.pull, now })) linked++
     }
     return linked
   } catch (err) {

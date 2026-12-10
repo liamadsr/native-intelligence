@@ -55,8 +55,10 @@ function failureOf(res: Response): GithubFailure {
   if (res.status === 429 || (res.status === 403 && (res.headers.get('x-ratelimit-remaining') === '0' || res.headers.has('retry-after')))) {
     return 'rate_limited'
   }
-  if (res.status === 403) return 'unauthorized'
-  if (res.status === 404 || res.status === 410) return 'not_found'
+  // A 403 that isn't a rate limit is a refusal for this repository (no push
+  // access, an organization that restricts the OAuth app), not a dead sign-in:
+  // "reconnect" would not fix it, so it reads as no access.
+  if (res.status === 403 || res.status === 404 || res.status === 410) return 'not_found'
   return 'unavailable'
 }
 
@@ -329,11 +331,13 @@ export async function readCopilotIssue(
   const issue = (data.repository as { issue?: Record<string, unknown> | null } | null | undefined)?.issue
   if (!issue) throw new GithubError('not_found')
 
-  const pulls = new Map<number, CopilotPull>()
+  // Keyed by URL: a pull request from another repository can close the issue
+  // too, and its number can equal one of this repository's.
+  const pulls = new Map<string, CopilotPull>()
   const closing = (issue.closedByPullRequestsReferences as { nodes?: Array<Record<string, unknown> | null> } | undefined)?.nodes ?? []
   for (const node of closing) {
     const pull = pullFrom(node)
-    if (pull) pulls.set(pull.number, pull)
+    if (pull) pulls.set(pull.url, pull)
   }
   const timeline = (issue.timelineItems as { nodes?: Array<{ source?: Record<string, unknown> | null } | null> } | undefined)?.nodes ?? []
   for (const item of timeline) {
@@ -341,7 +345,7 @@ export async function readCopilotIssue(
     const sourceRepo = (source?.repository as { nameWithOwner?: unknown } | undefined)?.nameWithOwner
     if (typeof sourceRepo !== 'string' || sourceRepo.toLowerCase() !== repoFullName.toLowerCase()) continue
     const pull = pullFrom(source)
-    if (pull && pull.byCopilot && !pulls.has(pull.number)) pulls.set(pull.number, pull)
+    if (pull && pull.byCopilot && !pulls.has(pull.url)) pulls.set(pull.url, pull)
   }
 
   const assignees = (issue.assignees as { nodes?: Array<{ login?: unknown } | null> } | undefined)?.nodes ?? []

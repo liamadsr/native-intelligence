@@ -51,6 +51,9 @@ interface DbRows {
   racedLink?: Record<string, unknown> | null
   /** Rows the webhook's lookup finds. */
   webhookLinks?: Array<Record<string, unknown>>
+  /** The workspace the repos rows belong to (default ws-1). */
+  reposWorkspace?: string
+  reposError?: boolean
 }
 
 function makeDb(rows: DbRows) {
@@ -108,7 +111,11 @@ function makeDb(rows: DbRows) {
       },
       then: (resolve: (v: unknown) => unknown) => {
         if (table === 'workspace_github_repo') {
-          return Promise.resolve({ data: (rows.repos ?? []).map((r) => ({ repo_full_name: r })), error: null }).then(resolve)
+          if (rows.reposError) return Promise.resolve({ data: null, error: { message: 'down' } }).then(resolve)
+          return Promise.resolve({
+            data: (rows.repos ?? []).map((r) => ({ repo_full_name: r, workspace_id: rows.reposWorkspace ?? 'ws-1' })),
+            error: null,
+          }).then(resolve)
         }
         if (table === 'action_external_task') return Promise.resolve({ data: rows.webhookLinks ?? [], error: null }).then(resolve)
         return Promise.resolve({ data: null, error: null }).then(resolve)
@@ -257,9 +264,25 @@ describe('pushActionToCopilot — the hand-off', () => {
     expect(api.closeOrphanedIssue).toHaveBeenCalledWith('gho_tok', 'acme/web', 12, expect.any(Function))
   })
 
-  it('throws on any other insert failure', async () => {
+  it('takes the issue back and throws on any other insert failure', async () => {
     const db = makeDb({ action: ACTION, repos: ['acme/web'], insertError: { code: '23514', message: 'check violated' } })
     await expect(pushActionToCopilot(args(db.client))).rejects.toThrow('check violated')
+    expect(api.closeOrphanedIssue).toHaveBeenCalledWith('gho_tok', 'acme/web', 12, expect.any(Function))
+  })
+
+  it('takes the issue back when GitHub left Copilot off it', async () => {
+    api.createCopilotIssue.mockResolvedValue({ ...ISSUE, copilotAssigned: false })
+    const db = makeDb({ action: ACTION, repos: ['acme/web'] })
+    const result = await pushActionToCopilot(args(db.client))
+    expect(result).toMatchObject({ ok: false, code: 'copilot_unavailable' })
+    expect(api.closeOrphanedIssue).toHaveBeenCalledWith('gho_tok', 'acme/web', 12, expect.any(Function))
+    expect(db.inserts).toHaveLength(0)
+  })
+
+  it("throws, rather than saying none are added, when the repositories can't be read", async () => {
+    const db = makeDb({ action: ACTION, reposError: true })
+    await expect(pushActionToCopilot(args(db.client))).rejects.toThrow("Could not read the workspace's repositories")
+    expect(api.createCopilotIssue).not.toHaveBeenCalled()
   })
 })
 
@@ -331,7 +354,7 @@ describe('refreshCopilotLink', () => {
       copilotAssigned: true,
       pulls: [{ number: 13, url: 'https://github.com/Acme/Web/pull/13', title: 'Fix login', state: 'open', draft: true, headBranch: 'copilot/fix-12', byCopilot: true }],
     })
-    const db = makeDb({})
+    const db = makeDb({ repos: ['acme/web'] })
     const result = await refreshCopilotLink({ link: LINK, workspaceId: 'ws-1', userId: 'u-1', supabase: db.client, readToken })
     expect(result).toMatchObject({ ok: true, link: { external_state_label: 'Copilot is working in draft PR #13', completed: false } })
     expect(api.readCopilotIssue).toHaveBeenCalledWith('gho_tok', 'acme/web', 12, expect.any(Function))
@@ -347,15 +370,24 @@ describe('refreshCopilotLink', () => {
         pr_state: 'open',
         pr_draft: true,
         head_branch: 'copilot/fix-12',
-        created_by: 'u-1',
       },
       opts: { onConflict: 'action_id,repo_full_name,pr_number' },
     })
+    // Who first linked a pull request is never overwritten by a refresh.
+    expect(db.upserts[0].row).not.toHaveProperty('created_by')
+  })
+
+  it("never reads a repository the workspace didn't add, whatever the link row says", async () => {
+    const db = makeDb({ repos: ['acme/web'] })
+    const result = await refreshCopilotLink({ link: { ...LINK, external_scope: 'private/secret' }, workspaceId: 'ws-1', userId: 'u-1', supabase: db.client, readToken })
+    expect(result).toMatchObject({ ok: false, code: 'not_found' })
+    expect(readToken).not.toHaveBeenCalled()
+    expect(api.readCopilotIssue).not.toHaveBeenCalled()
   })
 
   it('answers without a sign-in, and never throws on GitHub trouble', async () => {
     readToken.mockResolvedValueOnce(null)
-    const db = makeDb({})
+    const db = makeDb({ repos: ['acme/web'] })
     expect(await refreshCopilotLink({ link: LINK, workspaceId: 'ws-1', userId: 'u-1', supabase: db.client, readToken })).toMatchObject({ ok: false, code: 'not_connected' })
     api.readCopilotIssue.mockRejectedValue(new GithubError('rate_limited'))
     expect(await refreshCopilotLink({ link: LINK, workspaceId: 'ws-1', userId: 'u-1', supabase: db.client, readToken })).toMatchObject({ ok: false, code: 'unavailable' })
@@ -375,7 +407,7 @@ describe('linkCopilotPullFromWebhook', () => {
   const pull = { number: 13, url: 'https://github.com/Acme/Web/pull/13', title: 'Fix', state: 'open' as const, draft: false, headBranch: 'copilot/fix-12' }
 
   it("links Copilot's pull request to the action whose issue it closes", async () => {
-    const db = makeDb({ webhookLinks: [{ workspace_id: 'ws-1', action_id: 'act-1', external_id: '12' }] })
+    const db = makeDb({ repos: ['acme/web'], webhookLinks: [{ workspace_id: 'ws-1', action_id: 'act-1', external_id: '12' }] })
     const linked = await linkCopilotPullFromWebhook(db.client, { repoFullName: 'Acme/Web', issueNumbers: [12], pull, authorIsCopilot: true, authorAssociation: 'NONE' })
     expect(linked).toBe(1)
     const lookup = db.filters.find((f) => f.table === 'action_external_task')!
@@ -386,14 +418,20 @@ describe('linkCopilotPullFromWebhook', () => {
   })
 
   it("ignores a stranger's pull request, and one that closes nothing", async () => {
-    const db = makeDb({ webhookLinks: [{ workspace_id: 'ws-1', action_id: 'act-1', external_id: '12' }] })
+    const db = makeDb({ repos: ['acme/web'], webhookLinks: [{ workspace_id: 'ws-1', action_id: 'act-1', external_id: '12' }] })
     expect(await linkCopilotPullFromWebhook(db.client, { repoFullName: 'acme/web', issueNumbers: [12], pull, authorIsCopilot: false, authorAssociation: 'CONTRIBUTOR' })).toBe(0)
     expect(await linkCopilotPullFromWebhook(db.client, { repoFullName: 'acme/web', issueNumbers: [], pull, authorIsCopilot: true, authorAssociation: null })).toBe(0)
     expect(db.upserts).toHaveLength(0)
   })
 
+  it("ignores a link row in a workspace that didn't add the repository", async () => {
+    const db = makeDb({ repos: ['acme/web'], reposWorkspace: 'ws-other', webhookLinks: [{ workspace_id: 'ws-1', action_id: 'act-1', external_id: '12' }] })
+    expect(await linkCopilotPullFromWebhook(db.client, { repoFullName: 'acme/web', issueNumbers: [12], pull, authorIsCopilot: true, authorAssociation: null })).toBe(0)
+    expect(db.upserts).toHaveLength(0)
+  })
+
   it('takes a pull request from the repository’s own people', async () => {
-    const db = makeDb({ webhookLinks: [{ workspace_id: 'ws-1', action_id: 'act-1', external_id: '12' }] })
+    const db = makeDb({ repos: ['acme/web'], webhookLinks: [{ workspace_id: 'ws-1', action_id: 'act-1', external_id: '12' }] })
     expect(await linkCopilotPullFromWebhook(db.client, { repoFullName: 'acme/web', issueNumbers: [12], pull, authorIsCopilot: false, authorAssociation: 'MEMBER' })).toBe(1)
   })
 })
