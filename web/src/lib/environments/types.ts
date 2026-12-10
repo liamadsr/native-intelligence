@@ -151,13 +151,13 @@ export function offersInstalledCodingAgents(appVersion: string | null | undefine
   return appVersionAtLeast(appVersion, OFFERS_INSTALLED_CODING_AGENTS)
 }
 
-/** This computer's app knows `worker` at all (GitHub Copilot: 0.2.125 on). Any other id: yes. Unknown version: no for an agent with a floor. */
+/** This computer's app knows `worker` at all (GitHub Copilot: 0.2.126 on). Any other id: yes. Unknown version: no for an agent with a floor. */
 export function knowsCodingAgent(worker: string, appVersion: string | null | undefined): boolean {
   const min = codingAgentSpec(worker)?.minAppVersion
   return !min || appVersionAtLeast(appVersion, min)
 }
 
-/** This computer's app starts `worker` restricted, so it can run background jobs on it (Codex 0.2.123 on, GitHub Copilot 0.2.125 on). Unknown version: no for an agent with a floor. */
+/** This computer's app starts `worker` restricted, so it can run background jobs on it (Codex 0.2.123 on, GitHub Copilot 0.2.126 on). Unknown version: no for an agent with a floor. */
 export function runsBackgroundJobsOn(worker: string, appVersion: string | null | undefined): boolean {
   const min = codingAgentSpec(worker)?.minBackgroundVersion
   return !min || appVersionAtLeast(appVersion, min)

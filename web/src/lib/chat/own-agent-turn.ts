@@ -21,7 +21,7 @@
  * team-chat-turn}.ts) run it between the claim and the send:
  *   1. `own-agent-start` (startOwnAgentHomeTurn): the job set to Claude Code,
  *      Codex or GitHub Copilot and the computer ready (online, its app says
- *      `backgroundJobs` (for Codex, 0.2.123 on; GitHub Copilot, 0.2.125 on), the agent offered there, the computer's own
+ *      `backgroundJobs` (for Codex, 0.2.123 on; GitHub Copilot, 0.2.126 on), the agent offered there, the computer's own
  *      yes, room for one more) → the
  *      session is made, then the computer rung. Not ready → our models right
  *      away for the person's messages; a scheduled turn by its rule (skip

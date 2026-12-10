@@ -337,7 +337,7 @@ export function parseBackgroundAgentChange(body: unknown): BackgroundAgentChange
  * (`backgroundJobs`), to allow (or stop) a coding agent for them, and ring
  * it. The computer shows its own confirm for a yes; only that yes counts.
  * A yes for Codex or GitHub Copilot needs an app that starts it restricted
- * (Codex 0.2.123 on, GitHub Copilot 0.2.125 on: backgroundWorkerVersionRefusal).
+ * (Codex 0.2.123 on, GitHub Copilot 0.2.126 on: backgroundWorkerVersionRefusal).
  */
 export async function requestBackgroundAgent(svc: Svc, userId: string, deviceId: string, change: BackgroundAgentChange): Promise<LocalModelRequestView> {
   const { data: device, error } = await svc

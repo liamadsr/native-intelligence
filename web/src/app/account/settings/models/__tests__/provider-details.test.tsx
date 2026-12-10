@@ -284,7 +284,7 @@ describe('Add provider', () => {
       `agent:${LAPTOP}:copilot`,
       `computer:${DESKTOP_PC}`,
     ])
-    // GitHub Copilot needs an app at least 0.2.125: the studio's (0.2.118) is too old for it.
+    // GitHub Copilot needs an app at least 0.2.126: the studio's (0.2.118) is too old for it.
     expect(entry(`agent:${STUDIO}:copilot`)?.getAttribute('data-disabled')).toBe('true')
     expect(entry(`agent:${STUDIO}:copilot`)?.textContent).toContain('GitHub Copilot on Studio computer')
     expect(entry(`agent:${STUDIO}:copilot`)?.textContent).toContain('Update the Native Intelligence app on Studio computer to use GitHub Copilot for these jobs.')

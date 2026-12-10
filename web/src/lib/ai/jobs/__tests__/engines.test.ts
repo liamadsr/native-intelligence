@@ -108,14 +108,14 @@ describe('buildEnginesResponse', () => {
     }
   })
 
-  it('GitHub Copilot may be asked about on app 0.2.125; an older or unknown app says to update', () => {
+  it('GitHub Copilot may be asked about on app 0.2.126; an older or unknown app says to update', () => {
     const offered = [{ id: 'claude-code', label: 'Claude Code' }, { id: 'copilot', label: 'GitHub Copilot' }]
     const extras = (deviceId: string) => new Map([[deviceId, { platform: 'macos', capabilities: ['backgroundJobs'], backgroundAgents: ['copilot'], localModels: null }]])
     const copilotOf = (appVersion: string | undefined) => {
       const m = mac({ appVersion, offeredWorkers: offered })
       return buildEnginesResponse({ ...base, macs: [m], extras: extras(m.deviceId) }).computers[0].backgroundAgents.find((a) => a.id === 'copilot')
     }
-    expect(copilotOf('0.2.125')).toMatchObject({ label: 'GitHub Copilot', state: 'on', canAsk: true, reason: null })
+    expect(copilotOf('0.2.126')).toMatchObject({ label: 'GitHub Copilot', state: 'on', canAsk: true, reason: null })
     expect(copilotOf('0.3.0')).toMatchObject({ state: 'on' })
     for (const v of ['0.2.124', '0.2.123', undefined]) {
       expect(copilotOf(v)).toMatchObject({ state: 'unavailable', canAsk: false, reason: 'Update the Native Intelligence app on Studio computer to use GitHub Copilot for these jobs.' })

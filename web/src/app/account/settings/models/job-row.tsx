@@ -66,7 +66,7 @@
  * engine picker offers "Your Claude Code on <computer>", "Your Codex on
  * <computer>" and "Your GitHub Copilot on <computer>" for each computer that
  * said yes to that agent (`job.ownAgentComputers`); Codex on an app older
- * than 0.2.123, and GitHub Copilot older than 0.2.125, show as not
+ * than 0.2.123, and GitHub Copilot older than 0.2.126, show as not
  * selectable, with the reason. Set to one, the row
  * shows the agent's model (null: the agent's own default) and effort from
  * that computer's offer, the rule control, and (behind the info button) one

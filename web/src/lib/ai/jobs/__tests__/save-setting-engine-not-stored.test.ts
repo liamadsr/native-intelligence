@@ -16,7 +16,7 @@ vi.mock('@/lib/local-agent/own-agent-devices', () => ({
       name: 'Harbor Mac',
       online: true,
       platform: 'macos',
-      appVersion: '0.2.125',
+      appVersion: '0.2.126',
       capabilities: ['backgroundJobs'],
       backgroundAgents: ['claude-code', 'copilot'],
       offers: [

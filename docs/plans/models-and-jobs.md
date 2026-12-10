@@ -1335,7 +1335,7 @@ picker, usage, activity, fall-back records) reads those two.
 
 - **Where it is offered.** Wherever Codex is, on the same jobs (the Dreamer, helpers, the
   main agent's two jobs, and the agent for coding on a computer), under the same
-  conditions, from desktop app 0.2.125. An older or unknown app shows it as unavailable with
+  conditions, from desktop app 0.2.126. An older or unknown app shows it as unavailable with
   "Update the Native Intelligence app on <computer> to use GitHub Copilot for these jobs.",
   and the server refuses a GitHub Copilot yes, start and claim there with that sentence.
   The person's yes is per agent: a yes for Claude Code or Codex never counts for it.

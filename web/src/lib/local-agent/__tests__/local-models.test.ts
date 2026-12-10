@@ -229,8 +229,8 @@ describe('requestBackgroundAgent (phase 5): the page only asks; the computer’s
     }
   })
 
-  it('GitHub Copilot: asked on app 0.2.125; an older or unknown app is told to update, and nothing is queued; taking it back always works', async () => {
-    const ok = fakeSvc({ id: DEVICE, user_id: USER, name: 'Birch Mac', app_version: '0.2.125', capabilities: ['backgroundJobs'], removed_at: null })
+  it('GitHub Copilot: asked on app 0.2.126; an older or unknown app is told to update, and nothing is queued; taking it back always works', async () => {
+    const ok = fakeSvc({ id: DEVICE, user_id: USER, name: 'Birch Mac', app_version: '0.2.126', capabilities: ['backgroundJobs'], removed_at: null })
     await requestBackgroundAgent(ok.svc, USER, DEVICE, { worker: 'copilot', allow: true })
     expect(ok.requests.at(-1)).toMatchObject({ kind: 'background_agent', server: 'copilot', allow: true })
     for (const app_version of ['0.2.124', null]) {

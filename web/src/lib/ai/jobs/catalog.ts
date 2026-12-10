@@ -133,7 +133,7 @@ export const LOCAL_ENGINE_JOBS: ReadonlySet<JobKey> = new Set<JobKey>([
  *     at a time by CONVERSATION_ENGINE_JOBS_WIRED.
  * Every agent runs the same restricted background session (734), started by
  * the computer's app; Codex only on an app at least 0.2.123, GitHub Copilot
- * at least 0.2.125 (CODING_AGENTS' minBackgroundVersion, checked per
+ * at least 0.2.126 (CODING_AGENTS' minBackgroundVersion, checked per
  * computer in own-agent.ts).
  * NOT here: briefings (a meeting's prep is due at a time), one-shots
  * (drafts, memory, notes: a caller waits), meetings (a live call can't wait

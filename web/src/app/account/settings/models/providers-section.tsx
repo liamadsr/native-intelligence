@@ -30,7 +30,7 @@
  *    background jobs are off → asks the computer (`backgroundAgent`); the row
  *    list then shows "Confirm on <computer>…" and the answer, and a yes reads
  *    the providers and the jobs again. An agent that can't (Codex on an app
- *    older than 0.2.123, GitHub Copilot older than 0.2.125), or a
+ *    older than 0.2.123, GitHub Copilot older than 0.2.126), or a
  *    computer that is offline, is listed but can't be picked, with why;
  *    so is a coding agent the computer doesn't offer (not installed or
  *    allowed there, or an older app on a local model), with how to set it up;

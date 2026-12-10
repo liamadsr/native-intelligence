@@ -27,7 +27,7 @@
  *    only asks the computer (POST /api/account/local-models with
  *    `backgroundAgent`); turning it off needs no confirm there. An agent that
  *    can't (Codex on an app older than 0.2.123, GitHub Copilot older than
- *    0.2.125) shows its reason only.
+ *    0.2.126) shows its reason only.
  *  - Adding a server by address (`AddServerForm`), offered by Add provider.
  *
  * Every change to a computer is only ASKED (POST /api/account/local-models,

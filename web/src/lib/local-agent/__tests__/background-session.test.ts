@@ -114,14 +114,14 @@ describe('Codex', () => {
 })
 
 describe('GitHub Copilot', () => {
-  it('a GitHub Copilot job’s session names the copilot worker, and a computer on 0.2.125 or later claims it', async () => {
-    db.tables.user_device[0].app_version = '0.2.125'
+  it('a GitHub Copilot job’s session names the copilot worker, and a computer on 0.2.126 or later claims it', async () => {
+    db.tables.user_device[0].app_version = '0.2.126'
     const { session } = await make({ worker: 'copilot' })
     expect(db.tables.local_agent_session[0]).toMatchObject({ worker: 'copilot', mode: 'background' })
     expect(await claimSession(db as never, USER, session.id, { deviceId: DEVICE, runId: 'p1', workers: true, models: true })).toMatchObject({ background: true, worker: 'copilot' })
   })
 
-  it('a computer on an app older than 0.2.125, or of no known version, fails it with the update sentence', async () => {
+  it('a computer on an app older than 0.2.126, or of no known version, fails it with the update sentence', async () => {
     for (const version of ['0.2.124', '0.2.123', null]) {
       db = seeded()
       db.tables.user_device[0].app_version = version

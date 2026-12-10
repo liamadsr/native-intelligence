@@ -132,7 +132,7 @@ export type LocalModelPlace =
  *     says why not.
  *   - `unavailable`: one sentence why (not installed, an app too old, for
  *     Codex an app older than 0.2.123, for GitHub Copilot older than
- *     0.2.125, Windows).
+ *     0.2.126, Windows).
  * `models` and `efforts` are what it offers (its default is offered apart).
  */
 export type OwnAgentPlace =

@@ -122,7 +122,7 @@ describe('Codex', () => {
 const copilotMac = (over: Partial<OwnAgentDevice> = {}): OwnAgentDevice =>
   device({
     name: 'Harbor Mac',
-    appVersion: '0.2.125',
+    appVersion: '0.2.126',
     backgroundAgents: ['claude-code', 'copilot'],
     offers: [{ id: 'claude-code', label: 'Claude Code' }, { id: 'copilot', label: 'GitHub Copilot' }],
     ...over,
@@ -143,22 +143,22 @@ describe('GitHub Copilot', () => {
     expect(ownAgentRanOn('Harbor Mac', 'copilot')).toBe('Your GitHub Copilot on Harbor Mac')
   })
 
-  it('runs background jobs from app 0.2.125 on; an older or unknown version: no', () => {
-    for (const v of ['0.2.125', '0.2.200', '0.3.0', '1.0.0']) expect(runsBackgroundJobsOn('copilot', v), v).toBe(true)
+  it('runs background jobs from app 0.2.126 on; an older or unknown version: no', () => {
+    for (const v of ['0.2.126', '0.2.200', '0.3.0', '1.0.0']) expect(runsBackgroundJobsOn('copilot', v), v).toBe(true)
     for (const v of ['0.2.124', '0.2.123', '0.1.999', null, undefined, 'dev']) expect(runsBackgroundJobsOn('copilot', v), String(v)).toBe(false)
     // Codex's own floor is unchanged.
     expect(runsBackgroundJobsOn('codex', '0.2.123')).toBe(true)
     expect(backgroundWorkerUpdateWords('copilot', 'Harbor Mac')).toBe('Update the Native Intelligence app on Harbor Mac to use GitHub Copilot for these jobs.')
     expect(backgroundWorkerVersionRefusal('copilot', 'Harbor Mac', '0.2.124')).toBe(backgroundWorkerUpdateWords('copilot', 'Harbor Mac'))
-    expect(backgroundWorkerVersionRefusal('copilot', 'Harbor Mac', '0.2.125')).toBeNull()
+    expect(backgroundWorkerVersionRefusal('copilot', 'Harbor Mac', '0.2.126')).toBeNull()
   })
 
-  it('a computer on 0.2.125 that said yes to GitHub Copilot can take one', () => {
+  it('a computer on 0.2.126 that said yes to GitHub Copilot can take one', () => {
     expect(ownAgentRefusal(copilotMac(), 'copilot')).toBeNull()
     expect(ownAgentRefusal(copilotMac({ appVersion: '0.3.1' }), 'copilot')).toBeNull()
   })
 
-  it('an app older than 0.2.125, or of no known version, is told to update, whatever else it says', () => {
+  it('an app older than 0.2.126, or of no known version, is told to update, whatever else it says', () => {
     const update = { code: 'DEVICE_NOT_READY', problem: 'Update the Native Intelligence app on Harbor Mac to use GitHub Copilot for these jobs.' }
     for (const appVersion of ['0.2.124', '0.2.123', null, undefined]) expect(ownAgentRefusal(copilotMac({ appVersion }), 'copilot'), String(appVersion)).toEqual(update)
     // The other agents there are unaffected.
@@ -175,7 +175,7 @@ describe('GitHub Copilot', () => {
     expect(ownAgentRefusal(copilotMac({ backgroundAgents: ['copilot'], offers: offersAll }), 'claude_code')).toMatchObject({ code: 'AGENT_NOT_ALLOWED' })
   })
 
-  it('on 0.2.125, not installed says so; an app that doesn’t know it yet says to update', () => {
+  it('on 0.2.126, not installed says so; an app that doesn’t know it yet says to update', () => {
     expect(ownAgentRefusal(copilotMac({ offers: [{ id: 'claude-code', label: 'Claude Code' }] }), 'copilot')?.problem).toBe('GitHub Copilot isn’t installed on Harbor Mac. Install it and sign in there, then add it here.')
     expect(codingAgentMissingWords('Harbor Mac', 'GitHub Copilot', '0.2.124', 'copilot')).toBe('Update the Native Intelligence app on Harbor Mac to use GitHub Copilot from here.')
     expect(codingAgentMissingWords('Harbor Mac', 'Codex', '0.2.124', 'codex')).toBe('Codex isn’t installed on Harbor Mac. Install it and sign in there, then add it here.')

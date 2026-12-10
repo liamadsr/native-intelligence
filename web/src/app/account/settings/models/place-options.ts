@@ -11,7 +11,7 @@
  *     ChatGPT plan not connected): picking it starts that setup, and the row
  *     saves the job there once the setup is confirmed;
  *   - not possible (Windows, an app too old (for Codex, older than 0.2.123;
- *     for GitHub Copilot, older than 0.2.125),
+ *     for GitHub Copilot, older than 0.2.126),
  *     nothing installed, offline):
  *     shown, not pickable, with its sentence.
  * Two steps (the owner's word, 2026-12-07): this picker says WHERE only. A

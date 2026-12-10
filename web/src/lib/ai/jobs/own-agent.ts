@@ -8,7 +8,7 @@
  *   - it is the person's own and not removed;
  *   - its app says `backgroundJobs` (user_device.capabilities): it starts the
  *     agent restricted to our tools, with no folder of the person's;
- *   - for Codex, its app is at least 0.2.123, for GitHub Copilot 0.2.125
+ *   - for Codex, its app is at least 0.2.123, for GitHub Copilot 0.2.126
  *     (CODING_AGENTS' minBackgroundVersion, backgroundWorkerVersionRefusal):
  *     older apps can't start them restricted;
  *   - it offers the agent now (environment.offered_workers);
