@@ -21,6 +21,8 @@
 //                       file whose parts are not the sizes it was committed at
 //   local exports       never taken by a computer within 15 minutes: ended (jobs.ts endUntakenLocalExports); the
 //                       read counts of their attempts (local-jobs.ts) go after two days
+//   server exports      still queued from before exports left our server (server-export.ts): ended, since no worker
+//                       is handed one (jobs.ts endServerExports); counted with the local ones (`untaken`)
 //   recordings          not settled: still importing or being put together 10 minutes on are followed up (the
 //                       work after the worker's answer is lost when the app stops; the SQL reaper ends jobs
 //                       without it), so a take is made or offered back, never left to the week pass
@@ -31,7 +33,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { deleteBlob, getBlob, PENDING, type StoredBlob } from './blobs'
 import { blobParts } from './job-contract'
-import { endUntakenLocalExports } from './jobs'
+import { endServerExports, endUntakenLocalExports } from './jobs'
 import { LINK_SAFE_MS } from './live-takes'
 import { removeAll } from './storage'
 import { must, type StudioContext } from './context'
@@ -127,9 +129,14 @@ export async function sweepStudio(supabase: SupabaseClient, options: { now?: Dat
     }
   }
 
-  // 0. Local exports no computer took in time end (they would count as open jobs for good).
+  // 0. Local exports no computer took in time end, and so do server exports still queued from before exports left our
+  // server (both would count as open jobs for good).
   counts.untaken = await endUntakenLocalExports(supabase, null, now).catch((error) => {
     console.error("[studio-sweep] couldn't end untaken local exports:", error instanceof Error ? error.message : error)
+    return 0
+  })
+  counts.untaken += await endServerExports(supabase, now).catch((error) => {
+    console.error("[studio-sweep] couldn't end queued server exports:", error instanceof Error ? error.message : error)
     return 0
   })
 

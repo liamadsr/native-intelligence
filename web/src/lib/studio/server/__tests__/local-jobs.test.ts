@@ -15,19 +15,19 @@ vi.mock('@/lib/work/agent-run-mirror', () => ({ resolveMemberId: async () => 'me
 
 import { createBlobWrite } from '../blobs'
 import { createBlankVideo } from '../blank'
-import { activeJob, cancelJob, claimJob, getJob, MAX_OPEN_EXPORTS, queueJob, toEditorJob, UNTAKEN, videoExports } from '../jobs'
+import { activeJob, cancelJob, claimJob, getJob, queueJob, toEditorJob, UNTAKEN, videoExports } from '../jobs'
 import { ClaimBody, LOCAL_TOKEN_SECONDS, MAX_OPEN_LOCAL_EXPORTS, STUDIO_JOB_KINDS, type LocalTaken } from '../job-contract'
 import { handleLocalRunner, LOCAL_CALLS_PER_MINUTE, resetLocalCalls } from '../local-http'
-import { LOCAL_RETAKE_AFTER_MS, LOCAL_RUN_FLOOR_MS, localExportKey, localReadable, localJob, localRunLimit, localToken, moveToServer, readAllowance, scrubLocalText, startsLikeMp4 } from '../local-jobs'
+import { LOCAL_RETAKE_AFTER_MS, LOCAL_RUN_FLOOR_MS, localExportKey, localReadable, localJob, localRunLimit, localToken, readAllowance, scrubLocalText, startsLikeMp4 } from '../local-jobs'
 import { getBlob, PENDING } from '../blobs'
 import { sweepStudio } from '../sweep'
 import { forgetStudioSwitches } from '../auth'
 import { signLocalToken, verifyLocalToken } from '../local-token'
-import { CODE_SCENES_REFUSAL, queueExport, RENDER_VERSION_REFUSAL, startExport } from '../media'
+import { CODE_SCENES_REFUSAL, RENDER_VERSION_REFUSAL, startExport } from '../media'
 import { STUDIO_RENDER_VERSION } from '../../engine/render-version'
 import { jobView } from '../../agent/job-tools'
 import { signModelToken } from '@/lib/local-agent/tokens'
-import { AVA, fakeContext, OTHER_WS, WS } from './fake'
+import { AVA, fakeContext, legacyServerExport, OTHER_WS, WS } from './fake'
 
 const BEN = 'b2b2b2b2-1111-4222-8333-777777777777'
 const CAL = 'c3c3c3c3-1111-4222-8333-888888888888'
@@ -127,14 +127,8 @@ describe('queueing an export for this computer', () => {
     await expect(startExport(env.ctx, video, { where: 'computer' })).rejects.toMatchObject({ code: 'RENDER_VERSION' })
     const scene = { ...video, layers: [{ id: 'l1', kind: 'scene', start: 0, duration: 30, style: { scene: { id: 'abcdef0123456789', name: 'Chart' } } }] }
     await expect(startExport(env.ctx, scene, { where: 'computer', renderVersion: STUDIO_RENDER_VERSION })).rejects.toMatchObject({ code: expect.stringMatching(/CODE_SCENES|INVALID/) })
-    expect(CODE_SCENES_REFUSAL).toMatch(/server/)
+    expect(CODE_SCENES_REFUSAL).not.toMatch(/server/)
     expect(rows().filter((j) => j.kind === 'local-export')).toHaveLength(0)
-  })
-
-  it('keeps the agent’s exports on the server', async () => {
-    const video = await createBlankVideo(env.ctx, { title: 'Spring launch', seconds: 2, fps: 30 })
-    const job = await queueExport(env.ctx, video, 'agent')
-    expect(row(job.id).kind).toBe('export')
   })
 
   it('is never a server worker’s to claim', async () => {
@@ -145,14 +139,6 @@ describe('queueing an export for this computer', () => {
     expect(row(job.id).status).toBe('queued')
   })
 
-  it('counts in the workspace’s open jobs but not in its exports', async () => {
-    const { job } = await queued()
-    const input = row(job.id).input as never
-    for (let i = 1; i < MAX_OPEN_EXPORTS; i++) await queueJob(env.ctx, 'local-export', input)
-    // Five local exports open: a server export may still be queued.
-    const video = await createBlankVideo(env.ctx, { title: 'More', seconds: 2, fps: 30 })
-    await expect(startExport(env.ctx, video)).resolves.toBeTruthy()
-  })
 })
 
 describe('the desktop app working it', () => {
@@ -292,10 +278,10 @@ describe('what the door refuses', () => {
     // A token naming Ben's job but Ava as its person: not hers, at the door and in the fence every call reads.
     expect((await call('take', signLocalToken({ jid: bens.job.id, uid: AVA, wid: WS }).token)).status).toBe(409)
     await expect(localJob(deps(), { jid: bens.job.id, uid: AVA, wid: WS, exp: 0 })).rejects.toMatchObject({ code: 'NOT_HELD' })
-    // Nor a server export of hers: only a local export is a computer's.
+    // Nor a server export of hers (one from before exports left our server): only a local export is a computer's.
     const video = await createBlankVideo(env.ctx, { title: 'Server one', seconds: 2, fps: 30 })
-    const server = await queueExport(env.ctx, video, 'editor')
-    await expect(localJob(deps(), { jid: server.id, uid: AVA, wid: WS, exp: 0 })).rejects.toMatchObject({ code: 'NOT_HELD' })
+    const server = legacyServerExport(env.tables, { project: video, title: 'Server one', source: 'editor' }, { videoId: video.id })
+    await expect(localJob(deps(), { jid: String(server.id), uid: AVA, wid: WS, exp: 0 })).rejects.toMatchObject({ code: 'NOT_HELD' })
     // Ava can't be handed a token for Ben's job at all.
     await expect(localToken(env.ctx, bens.job.id)).rejects.toMatchObject({ status: 404 })
     // Her job in another workspace: nothing there.
@@ -384,7 +370,7 @@ describe('a computer that goes quiet', () => {
     const quiet = () => Object.assign(row(job.id), { heartbeat_at: new Date(Date.now() - 10 * 60_000).toISOString(), claimed_at: new Date(Date.now() - 10 * 60_000).toISOString() })
     quiet()
     // Any server worker asking for work runs the stale rule: back in the queue, no worker of its own.
-    expect(await claimJob(deps(), 'server-worker', ['export'])).toBeNull()
+    expect(await claimJob(deps(), 'server-worker', ['stills'])).toBeNull()
     expect(row(job.id)).toMatchObject({ status: 'queued', worker_id: null, attempts: 1 })
     // The old attempt's token is done.
     expect((await call('progress', t.token, { progress: 0.5 })).status).toBe(409)
@@ -395,81 +381,10 @@ describe('a computer that goes quiet', () => {
       expect(t.job.attempts).toBe(attempt)
       expect((await call('blobs/write', t.token, { key: localExportKey({ id: job.id, attempts: attempt }), bytes: 40, contentType: 'video/mp4' })).status).toBe(200)
       quiet()
-      await claimJob(deps(), 'server-worker', ['export'])
+      await claimJob(deps(), 'server-worker', ['stills'])
     }
     expect(row(job.id)).toMatchObject({ status: 'failed' })
     await expect(localToken(env.ctx, job.id)).rejects.toMatchObject({ code: 'ENDED' })
-  })
-})
-
-describe('finishing on the server', () => {
-  it('moves a queued local export to the server as a new export, where a worker takes it', async () => {
-    const { job, token } = await queued()
-    const { job: moved, replaces } = await moveToServer(env.ctx, job.id)
-    expect(moved).toMatchObject({ kind: 'export', where: 'server', status: 'running' })
-    expect(replaces).toBe(job.id)
-    expect(row(job.id)).toMatchObject({ kind: 'local-export', status: 'cancelled', error: 'Moved to our server.' })
-    expect(row(moved.id)).toMatchObject({ kind: 'export', attempts: 0, input: { title: 'Spring launch', source: 'editor' } })
-    expect((row(moved.id).input as Record<string, unknown>).renderVersion).toBeUndefined()
-    expect((await claimJob(deps(), 'server-worker', ['export']))?.id).toBe(moved.id)
-    // The computer's token no longer takes it.
-    expect((await call('take', token)).status).toBe(409)
-  })
-
-  it('moves one a computer holds too (it slept, or the person would rather not wait): the computer no longer holds it', async () => {
-    const { job, token } = await queued()
-    const t = await taken(token)
-    expect((await call('progress', t.token, { progress: 0.4 })).status).toBe(200)
-    const { job: moved, replaces } = await moveToServer(env.ctx, job.id)
-    expect(replaces).toBe(job.id)
-    expect(moved).toMatchObject({ kind: 'export', where: 'server', status: 'running' })
-    expect(row(job.id)).toMatchObject({ kind: 'local-export', status: 'cancelled', cancel_requested: true, error: 'Moved to our server.' })
-    // The computer, still working, is told at its next call, and can neither store nor finish the export.
-    expect((await call('progress', t.token, { progress: 0.5 })).body).toMatchObject({ code: 'NOT_HELD' })
-    expect((await call('blobs/write', t.token, { key: localExportKey({ id: job.id, attempts: 1 }), bytes: 40, contentType: 'video/mp4' })).body).toMatchObject({ code: 'NOT_HELD' })
-    expect((await call('complete', t.token, { result: { kept: 'computer', bytes: 4_000_000, width: 1920, height: 1080, fps: 30, durationSeconds: 2 } })).body).toMatchObject({ code: 'NOT_HELD' })
-    expect(row(job.id).status).toBe('cancelled')
-    // A second press finds it ended, and queues nothing more.
-    await expect(moveToServer(env.ctx, job.id)).rejects.toMatchObject({ code: 'ENDED' })
-    expect(rows().filter((j) => j.kind === 'export' && !j.cancel_requested)).toHaveLength(1)
-  })
-
-  it('not another person’s, not past the export cap', async () => {
-    const bens = await queued({ as: BEN })
-    await expect(moveToServer(env.ctx, bens.job.id)).rejects.toMatchObject({ status: 404 })
-    const waiting = await queued()
-    for (let i = 0; i < MAX_OPEN_EXPORTS; i++) await queueJob(env.ctx, 'export', { project: {} as never, title: 'x' })
-    await expect(moveToServer(env.ctx, waiting.job.id)).rejects.toMatchObject({ status: 429 })
-    expect(row(waiting.job.id).kind).toBe('local-export')
-    expect(rows().filter((j) => j.kind === 'export' && j.input && (j.input as { title?: string }).title === 'Spring launch')).toHaveLength(0)
-  })
-
-  it('never passes the export cap by moving many at once', async () => {
-    const { job } = await queued()
-    const input = row(job.id).input as never
-    const ids = [job.id]
-    for (let i = 0; i < MAX_OPEN_EXPORTS + 2; i++) ids.push((await queueJob(env.ctx, 'local-export', input)).id)
-    const answers = await Promise.allSettled(ids.map((id) => moveToServer(env.ctx, id)))
-    expect(answers.filter((a) => a.status === 'fulfilled')).toHaveLength(MAX_OPEN_EXPORTS)
-    expect(rows().filter((j) => j.kind === 'export' && (j.status === 'queued' || j.status === 'running') && !j.cancel_requested)).toHaveLength(MAX_OPEN_EXPORTS)
-    // Those refused stay on the computer's side, untouched.
-    expect(rows().filter((j) => j.kind === 'local-export' && j.status === 'queued')).toHaveLength(ids.length - MAX_OPEN_EXPORTS)
-  })
-
-  it('stops the new server export again when the local one finished meanwhile', async () => {
-    const { job } = await queued()
-    // The computer finishes it just as the server's export is queued.
-    const rpc = env.ctx.supabase.rpc.bind(env.ctx.supabase)
-    env.ctx.supabase.rpc = (async (name: string, args: unknown) => {
-      const answer = await rpc(name as never, args as never)
-      if (name === 'studio_queue_job') Object.assign(row(job.id), { status: 'completed', worker_id: `local:${AVA}:x`, attempts: 1 })
-      return answer
-    }) as unknown as typeof env.ctx.supabase.rpc
-    await expect(moveToServer(env.ctx, job.id)).rejects.toMatchObject({ code: 'ENDED' })
-    env.ctx.supabase.rpc = rpc
-    expect(row(job.id).status).toBe('completed')
-    const server = rows().find((j) => j.kind === 'export')!
-    expect(server).toMatchObject({ status: 'cancelled' })
   })
 })
 
@@ -633,9 +548,10 @@ describe('pieces', () => {
     expect(startsLikeMp4(new TextEncoder().encode('<html><body>'))).toBe(false)
   })
 
-  it('reads a server export as one on the server', async () => {
+  it('reads a server export (one from before exports left our server) as one on the server', async () => {
     const video = await createBlankVideo(env.ctx, { title: 'Spring launch', seconds: 2, fps: 30 })
-    expect((await startExport(env.ctx, video)).job).toMatchObject({ kind: 'export', where: 'server' })
+    legacyServerExport(env.tables, { project: video, title: 'Spring launch', source: 'editor' }, { videoId: video.id })
+    expect(toEditorJob(rows()[0] as never)).toMatchObject({ kind: 'export', where: 'server' })
     expect(toEditorJob({ ...rows()[0]!, kind: 'transcribe' } as never).where).toBeUndefined()
   })
 })

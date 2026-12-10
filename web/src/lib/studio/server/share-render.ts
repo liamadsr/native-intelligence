@@ -4,7 +4,7 @@
 // the same day: "for the export I don't even think we should have a backend export option, it's too heavy." So a
 // link's video is a file that already exists, never one the server renders for it:
 //   - a finished export of the video's current cut, whoever made it (one made on a Mac and uploaded for sharing, or a
-//     server export while that path still exists), taken at once;
+//     server export finished before exports left our server, server-export.ts), taken at once;
 //   - otherwise the person's own export on their Mac, started by the Share dialog in the desktop app with "upload for
 //     sharing" (local-jobs.ts), named here by its job: the link says "Preparing" until the upload lands.
 // Nothing in this file queues a job. "Update to the current cut" is the same, with the old render playing until the

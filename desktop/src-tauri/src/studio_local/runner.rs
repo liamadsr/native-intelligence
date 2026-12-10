@@ -166,7 +166,7 @@ pub fn parse_line(line: &str) -> Option<RunnerEvent> {
     serde_json::from_str(line.trim()).ok()
 }
 
-/// The Studio took the job back ("Finish on the server", another computer):
+/// The Studio took the job back (stopped, or taken by another computer):
 /// a 409 NOT_HELD or ENDED, or a 401/403 (UNAUTHORIZED, FORBIDDEN), from any
 /// runner route; the runner reports those as cancelled, with its `code`, which
 /// decides. The runner's `code` says

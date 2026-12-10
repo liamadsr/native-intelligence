@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 /**
  * An export on the person's own computer, the page's side (../local-export.ts), with the desktop app stubbed: what the
- * computer can do (and why not, in plain words), starting there (and going to the server when it can't), and what the
- * dialog shows from the job and the app's events: running, waiting for this computer (asleep, quit) and carried on,
- * stopped, failed then finished on the server, done and uploaded, done and kept here.
+ * computer can do (and why not, in plain words that say what fixes it), starting there (and never anywhere else: an
+ * export never runs on our server), and what the dialog shows from the job and the app's events: running, waiting for
+ * this computer (asleep, quit) and carried on, stopped, failed, done and uploaded, done and kept here.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { EditorJob } from '@/lib/studio/engine/api'
@@ -11,7 +11,7 @@ import type { EditorProject } from '@/lib/studio/engine/contracts'
 import { STUDIO_RENDER_VERSION } from '@/lib/studio/engine/render-version'
 import { studioRefusal, type StudioLocalStatus } from '@/lib/tauri-bridge'
 import {
-  LOCAL_WORDS, STALL_MS, reasonFor, asSavedAgain, finishedWords, whenSavedHere, canSaveAgain, capabilityFor, markSavedAgain, capabilityOf, continueOnComputer, destinationOf, emptyRunner, finishOnServer, foldEvents, localView,
+  LOCAL_WORDS, STALL_MS, reasonFor, asSavedAgain, finishedWords, whenSavedHere, canSaveAgain, capabilityFor, markSavedAgain, capabilityOf, continueOnComputer, destinationOf, emptyRunner, foldEvents, localView,
   readLocalCapability, revealLabel, savesParts, startOnComputer,
 } from '../local-export'
 
@@ -24,7 +24,7 @@ const destination = { destinationId: 'd1', name: 'Spring launch.mp4' }
 const noPick = vi.fn(async () => null)
 
 describe('what this computer can do', () => {
-  it('in a browser, nothing is said: it exports on the server as before', async () => {
+  it('in a browser: nothing this computer can do (the dialog says exports are made in the Mac app)', async () => {
     expect(await readLocalCapability(null)).toEqual({ kind: 'browser' })
   })
 
@@ -45,7 +45,7 @@ describe('what this computer can do', () => {
     // A computer that can't: the app's own sentence, else ours.
     expect(capabilityOf({ ...ready, available: false, reason: 'This Mac is older than macOS 13.' })).toMatchObject({ reason: 'This Mac is older than macOS 13.' })
     expect(capabilityOf({ ...ready, available: false })).toMatchObject({ reason: LOCAL_WORDS.unsupported })
-    // A video only the server makes.
+    // A video with code scenes: no computer makes it.
     const scenes = { ...project, layers: [{ style: { scene: { id: 'chart' } } }] } as unknown as EditorProject
     expect(capabilityFor(capabilityOf(ready), scenes)).toMatchObject({ kind: 'unavailable', reason: LOCAL_WORDS.codeScenes })
     expect(capabilityFor(capabilityOf(ready), project)).toMatchObject({ kind: 'ready' })
@@ -73,57 +73,41 @@ describe('starting on this computer', () => {
     expect(destinationOf(JOB)).toEqual(destination)
   })
 
-  it('exports on the server, saying why, when the server refuses it for this computer', async () => {
-    const refused = Object.assign(new Error("This computer's Studio app is a different version from the Studio."), { code: 'RENDER_VERSION' })
-    const server = job({ id: 'srv', where: 'server' })
-    const request = requests({ '/api/account/studio/export:computer': refused, '/api/account/studio/export': { job: server } })
+  it('a refusal for this computer is said as the server said it, and nothing else is asked of the server', async () => {
+    const refused = Object.assign(new Error('This computer’s Native Intelligence app is a different version from the Studio. Update the app to export this video.'), { code: 'RENDER_VERSION' })
+    const request = requests({ '/api/account/studio/export:computer': refused })
     const start = vi.fn()
-    expect(await startOnComputer(project, destination, { request, bridge: { start }, pick: noPick })).toEqual({ job: server, notice: refused.message })
+    await expect(startOnComputer(project, destination, { request, bridge: { start }, pick: noPick })).rejects.toThrow('Update the app to export')
+    expect(request).toHaveBeenCalledTimes(1)
     expect(start).not.toHaveBeenCalled()
     const tooMany = Object.assign(new Error('You have 2 exports open on your computers.'), { code: 'TOO_MANY_LOCAL' })
     await expect(startOnComputer(project, destination, { request: requests({ '/api/account/studio/export:computer': tooMany }), bridge: { start }, pick: noPick })).rejects.toThrow('2 exports open')
   })
 
-  it('moves it to the server when the app cannot start it', async () => {
-    const moved = job({ id: 'srv', where: 'server' })
-    const request = requests({ '/api/account/studio/export:computer': { job: job(), local: { token: 'tok' } }, [`/api/account/studio/jobs/${JOB}/to-server`]: { job: moved, replaces: JOB } })
-    expect(await startOnComputer(project, destination, { request, bridge: { start: async () => { throw new Error('Command studio_local_export_start not found') } }, pick: noPick })).toEqual({ job: moved, notice: LOCAL_WORDS.failedStart })
+  it('an app that cannot start it: the export is stopped and its sentence said, never moved anywhere', async () => {
+    const request = requests({ '/api/account/studio/export:computer': { job: job(), local: { token: 'tok' } }, [`/api/account/studio/jobs/${JOB}/cancel`]: {} })
+    await expect(startOnComputer(project, destination, { request, bridge: { start: async () => { throw new Error('busy: An export is already running on this computer.') } }, pick: noPick }))
+      .rejects.toThrow('An export is already running on this computer.')
+    // An app without the command: ours.
+    await expect(startOnComputer(project, destination, { request, bridge: { start: async () => { throw new Error('Command studio_local_export_start not found') } }, pick: noPick }))
+      .rejects.toThrow(LOCAL_WORDS.failedStart)
+    const paths = (request as unknown as { mock: { calls: unknown[][] } }).mock.calls.map((c) => String(c[0]))
+    expect(paths.filter((p) => p.endsWith('/cancel'))).toHaveLength(2)
+    expect(paths.some((p) => p.includes('to-server'))).toBe(false)
+    expect(paths.filter((p) => p === '/api/account/studio/export')).toHaveLength(2)
   })
 })
 
-describe('with exports on our server off (STUDIO_SERVER_EXPORT=off)', () => {
-  const requests = (answers: Record<string, unknown>) => vi.fn(async (path: string, body?: unknown) => {
-    const key = `${path}${(body as { where?: string } | undefined)?.where ? ':computer' : ''}`
-    const answer = answers[key]
-    if (answer instanceof Error) throw answer
-    return answer
-  })
-
-  it('a refusal for this computer is said as the server said it, and nothing goes to the server', async () => {
-    const refused = Object.assign(new Error('This computer’s Native Intelligence app is a different version from the Studio. Update the app to export this video.'), { code: 'RENDER_VERSION' })
-    const request = requests({ '/api/account/studio/export:computer': refused })
-    await expect(startOnComputer(project, destination, { request: request as never, bridge: { start: vi.fn() }, pick: noPick }, true, false)).rejects.toThrow('Update the app to export')
-    expect(request).toHaveBeenCalledTimes(1)
-  })
-
-  it('an app that cannot start it: the export is stopped and its sentence said, never moved to the server', async () => {
-    const request = requests({ '/api/account/studio/export:computer': { job: job(), local: { token: 'tok' } }, [`/api/account/studio/jobs/${JOB}/cancel`]: {} })
-    await expect(startOnComputer(project, destination, { request: request as never, bridge: { start: async () => { throw new Error('busy: An export is already running on this computer.') } }, pick: noPick }, true, false))
-      .rejects.toThrow('An export is already running on this computer.')
-    const paths = request.mock.calls.map((c) => c[0])
-    expect(paths).toContain(`/api/account/studio/jobs/${JOB}/cancel`)
-    expect(paths.some((p) => p.includes('to-server'))).toBe(false)
-  })
-
-  it('the reasons say what fixes it, never the server; with it on, they say the server makes it', () => {
-    expect(reasonFor(LOCAL_WORDS.oldApp, false)).toBe(LOCAL_WORDS.oldAppLocal)
-    expect(reasonFor(LOCAL_WORDS.codeScenes, false)).toBe(LOCAL_WORDS.codeScenesLocal)
-    expect(reasonFor('FFmpeg is not available for this version yet, so this video exports on our server.', false)).toBe('FFmpeg is not available for this version yet.')
-    expect(reasonFor('FFmpeg is not available for this version of the app yet. Update the app to export.', false)).toBe('FFmpeg is not available for this version of the app yet. Update the app to export.')
-    for (const words of Object.values(LOCAL_WORDS).filter((w) => /Local$/.test(w))) expect(words).not.toMatch(/server/)
-    expect(reasonFor(LOCAL_WORDS.oldApp, true)).toBe(LOCAL_WORDS.oldApp)
-    expect(reasonFor('This computer’s video encoder did not work in a test.', true)).toBe(`This computer’s video encoder did not work in a test. ${LOCAL_WORDS.onServerAfter}`)
-    expect(capabilityFor({ kind: 'ready', platform: 'macos' }, { layers: [{ style: { scene: { id: 'abc' } } }] } as unknown as EditorProject, false)).toMatchObject({ kind: 'unavailable', reason: LOCAL_WORDS.codeScenesLocal })
+describe('the reasons', () => {
+  it('say what fixes it, never the server', () => {
+    for (const words of Object.values(LOCAL_WORDS)) expect(words).not.toMatch(/server/)
+    expect(reasonFor(LOCAL_WORDS.oldApp)).toBe(LOCAL_WORDS.oldApp)
+    // An app from before exports left our server says the server makes it: that part is taken off.
+    expect(reasonFor('FFmpeg is not available for this version yet, so this video exports on our server.')).toBe('FFmpeg is not available for this version yet.')
+    expect(reasonFor('FFmpeg is not available for this version of the app yet. Update the app to export.')).toBe('FFmpeg is not available for this version of the app yet. Update the app to export.')
+    expect(reasonFor('This computer’s video encoder did not work in a test')).toBe('This computer’s video encoder did not work in a test.')
+    expect(reasonFor(', so this video exports on our server.')).toBe(LOCAL_WORDS.unsupported)
+    expect(capabilityFor({ kind: 'unavailable', reason: 'This Mac is older than macOS 13, so this video exports on our server.', saveParts: true }, project)).toMatchObject({ reason: 'This Mac is older than macOS 13.' })
   })
 })
 
@@ -158,31 +142,10 @@ describe('what the dialog shows of it', () => {
     expect(localView(job({ progress: 0.5 }), back, at, at + STALL_MS + 6000).kind).toBe('rendering')
   })
 
-  it('failed, with the app’s sentence, then finished on the server', async () => {
+  it('failed, with the app’s sentence', async () => {
     const runner = foldEvents(emptyRunner(), [{ jobId: JOB, seq: 1, kind: 'failed', message: 'The video engine stopped: out of memory.' }], at)
     expect(localView(job(), runner, at, at)).toEqual({ kind: 'failed', message: 'The video engine stopped: out of memory.' })
     expect(localView(job({ status: 'failed', error: 'No computer took this export within 15 minutes.' }), emptyRunner(), at, at)).toEqual({ kind: 'failed', message: 'No computer took this export within 15 minutes.' })
-    const moved = job({ id: 'srv', where: 'server' })
-    const request = vi.fn(async () => ({ job: moved, replaces: JOB })) as unknown as <T>(path: string, body?: unknown) => Promise<T>
-    const cancel = vi.fn(async () => undefined)
-    expect(await finishOnServer(JOB, request, { cancel })).toEqual({ job: moved, moved: true })
-    // The app here stops the old one at once; one without the command is fine.
-    expect(cancel).toHaveBeenCalledWith(JOB)
-    expect(await finishOnServer(JOB, request, { cancel: async () => { throw new Error('Command studio_local_export_cancel not found') } })).toEqual({ job: moved, moved: true })
-  })
-
-  it('finishing on the server an export that ended meanwhile shows how it ended, without an error', async () => {
-    const finished = job({ status: 'completed', progress: 1, kept: 'computer' })
-    const request = vi.fn(async (path: string) => {
-      if (path.endsWith('/to-server')) throw Object.assign(new Error('That export has ended.'), { code: 'ENDED' })
-      return { job: finished }
-    }) as unknown as <T>(path: string, body?: unknown) => Promise<T>
-    const cancel = vi.fn(async () => undefined)
-    expect(await finishOnServer(JOB, request, { cancel })).toEqual({ job: finished, moved: false })
-    expect(request).toHaveBeenLastCalledWith(`/api/account/studio/jobs/${JOB}`)
-    expect(cancel).not.toHaveBeenCalled()
-    const other = vi.fn(async () => { throw Object.assign(new Error('Job not found'), { code: 'NOT_FOUND' }) }) as unknown as <T>(path: string, body?: unknown) => Promise<T>
-    await expect(finishOnServer(JOB, other)).rejects.toThrow('Job not found')
   })
 
   it('on another computer: not started here and nothing from the app here; no stall is read; a word from the app here wins', () => {
@@ -299,11 +262,11 @@ describe('a place the app no longer takes', () => {
     expect(closed).toEqual({ job: job(), notice: LOCAL_WORDS.needsPlace })
   })
 
-  it('other refusals from the app move it to the server with the app’s own sentence', async () => {
-    const moved = job({ id: 'srv', where: 'server' })
-    const req = (vi.fn(async (path: string) => path.endsWith('/to-server') ? { job: moved, replaces: JOB } : queued)) as unknown as <T>(path: string, body?: unknown) => Promise<T>
+  it('other refusals from the app stop the export, with the app’s own sentence', async () => {
+    const req = (vi.fn(async (path: string) => path.endsWith('/cancel') ? {} : queued)) as unknown as <T>(path: string, body?: unknown) => Promise<T>
     const busy = async () => { throw new Error('busy: Another export is running in the app.') }
-    expect(await startOnComputer(project, destination, { request: req, bridge: { start: busy }, pick: noPick })).toEqual({ job: moved, notice: `Another export is running in the app. ${LOCAL_WORDS.onServerNow}` })
+    await expect(startOnComputer(project, destination, { request: req, bridge: { start: busy }, pick: noPick })).rejects.toThrow('Another export is running in the app.')
+    expect(req).toHaveBeenLastCalledWith(`/api/account/studio/jobs/${JOB}/cancel`, {})
   })
 
   it('continue after the app was quit: the save panel opens again and it starts with the new place; a closed panel leaves it waiting', async () => {

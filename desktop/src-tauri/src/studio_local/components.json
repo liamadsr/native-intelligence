@@ -3,7 +3,8 @@
   "downloadHosts": [
     "nodejs.org",
     "remotion.media",
-    "storage.googleapis.com"
+    "storage.googleapis.com",
+    "pub-68f42b03823f4321b0938337ad51ef08.r2.dev"
   ],
   "chrome": {
     "comment": "Chrome's headless shell at the version the worker's Remotion is tested with (@remotion/renderer dist/browser/get-chrome-download-url.js TESTED_VERSION), from the same places Remotion downloads it: on a Mac with Apple silicon Remotion's own build (remotion.media), on Windows Google's Chrome for Testing. SHA-256s computed from the downloaded archives on 2026-11-13 (neither host publishes one). Bump with @remotion/renderer.",
@@ -45,49 +46,49 @@
   },
   "ffmpeg": {
     "comment": "Our LGPL FFmpeg and ffprobe with the system encoders (VideoToolbox, Media Foundation): built and packaged by .github/workflows/studio-ffmpeg.yml (studio-worker/scripts/ffmpeg/build.sh and package.sh), hosted by us on R2 beside the desktop releases, and filled in here by desktop/scripts/pin-studio-ffmpeg.mjs from the hosted zip (a zip holding <prefix>/ffmpeg and <prefix>/ffprobe, .exe on Windows, with the licence, NOTICE and source). A target whose url or hashes are null is a placeholder: the app says FFmpeg is not available for this version yet and exports on the server.",
-    "version": "unreleased",
+    "version": "7.1.5-r5",
     "targets": {
       "darwin-arm64": {
         "file": "studio-ffmpeg-darwin-arm64.zip",
-        "url": null,
-        "sha256": null,
-        "size": 0,
+        "url": "https://pub-68f42b03823f4321b0938337ad51ef08.r2.dev/studio-ffmpeg/7.1.5-r5/studio-ffmpeg-darwin-arm64.zip",
+        "sha256": "9036431111d0e3948fb9e877b3cd6a1081dc8fe7ceb173e397a667e1e1680fcb",
+        "size": 15703573,
         "prefix": "studio-ffmpeg-darwin-arm64",
-        "unpackedBytes": 0,
+        "unpackedBytes": 22146976,
         "binaries": [
           {
             "role": "ffmpeg",
             "path": "ffmpeg",
-            "sha256": null,
-            "size": 0
+            "sha256": "8edc24170aec4b5e522207daa5638820efcabcbdc6e811972e96e4fe3b857ad6",
+            "size": 5563328
           },
           {
             "role": "ffprobe",
             "path": "ffprobe",
-            "sha256": null,
-            "size": 0
+            "sha256": "6cde4e9df13be52ac666cc63fa011364f338c3d3ea8f89c52eff4cac243f3a3a",
+            "size": 5492784
           }
         ]
       },
       "win32-x64": {
         "file": "studio-ffmpeg-win32-x64.zip",
-        "url": null,
-        "sha256": null,
-        "size": 0,
+        "url": "https://pub-68f42b03823f4321b0938337ad51ef08.r2.dev/studio-ffmpeg/7.1.5-r5/studio-ffmpeg-win32-x64.zip",
+        "sha256": "d1acc893c9b45965cabb5700bd868ee571a7207854e5b419ddd06cbd30460bc0",
+        "size": 15757304,
         "prefix": "studio-ffmpeg-win32-x64",
-        "unpackedBytes": 0,
+        "unpackedBytes": 23100350,
         "binaries": [
           {
             "role": "ffmpeg",
             "path": "ffmpeg.exe",
-            "sha256": null,
-            "size": 0
+            "sha256": "e893d7c77817521bc8e08891fb943a7bb8f1919e56b34a08b41c96758fd81c79",
+            "size": 6073344
           },
           {
             "role": "ffprobe",
             "path": "ffprobe.exe",
-            "sha256": null,
-            "size": 0
+            "sha256": "2286d4d8065eb5c412b623d72c6f86b39d3e234bcc1b1f5803edfb41528dd694",
+            "size": 5936128
           }
         ]
       }

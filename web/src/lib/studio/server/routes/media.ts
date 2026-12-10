@@ -4,7 +4,7 @@
 // one-call import answered; otherwise, or when the job is still running, it answers {job} to poll.
 import { attachTranscript, importTimedTranscript, listAssets } from '../assets'
 import { exportParts, videoExports } from '../jobs'
-import { localToken, moveToServer, waitingAgentExports } from '../local-jobs'
+import { localToken, waitingAgentExports } from '../local-jobs'
 import { getSlideDeck, importPresenter, importSlides, importUpload, jobStatus, listSlideDecks, startExport, startUpload, stopJob } from '../media'
 import { route, type StudioRoute } from '../router'
 
@@ -26,15 +26,15 @@ export const mediaRoutes: StudioRoute[] = [
   // A transcript already registered for the asset; null tells the editor there is nothing to attach.
   route('POST', 'transcripts/attach', async ({ ctx, body }) => ({ transcript: await attachTranscript(ctx, (await body()).assetId) })),
 
-  // {project, where?: 'computer' | 'server', renderVersion?}: 'computer' runs it in the desktop app (local-jobs.ts).
+  // {project, where: 'computer', renderVersion}: run in the desktop app (local-jobs.ts). Anything else is refused: an
+  // export never runs on our server (server-export.ts).
   route('POST', 'export', async ({ ctx, body }) => {
     const b = await body()
     return startExport(ctx, b.project, { where: b.where, renderVersion: b.renderVersion })
   }),
-  // A token for the person's own export on their computer (the desktop app takes it with it), and "Finish on the server".
+  // A token for the person's own export on their computer (the desktop app takes it with it).
   route('POST', 'jobs/:id/local-token', async ({ ctx, params }) => localToken(ctx, params.id!)),
-  route('POST', 'jobs/:id/to-server', async ({ ctx, params }) => moveToServer(ctx, params.id!)),
-  // The agent's exports waiting for this person's computer (exports on our server off): the desktop app offers them.
+  // The agent's exports waiting for this person's computer: the desktop app offers them.
   route('GET', 'local-exports/waiting', async ({ ctx }) => waitingAgentExports(ctx)),
   route('GET', 'jobs/:id', async ({ ctx, params }) => jobStatus(ctx, params.id!)),
   route('POST', 'jobs/:id/cancel', async ({ ctx, params }) => stopJob(ctx, params.id!)),

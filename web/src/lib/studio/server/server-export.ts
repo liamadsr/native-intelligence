@@ -1,20 +1,18 @@
-// Whether a person's Studio export may run on our server: STUDIO_SERVER_EXPORT (deploy/app/.env.example). Empty is
-// on, as before: the editor exports on the person's computer when it can and on the server otherwise, and the agent's
-// export_studio_video renders on the server. `off`: a person's export runs on their own computer only, in the desktop
-// app (job-contract.ts `local-export`), and never on the server:
-//   - the editor's export with no `where: 'computer'` is refused (SERVER_EXPORT_OFF), and so is "Finish on the
-//     server" (local-jobs.ts moveToServer); the Export dialog draws neither (bootstrap's `serverExport`);
-//   - the agent's export is queued for the person's computer when its app is open there (agentExport, media.ts),
-//     and is refused with a sentence saying so otherwise.
-// The worker's other jobs (imports, stills, thumbnails, transcription, the agent's motion ads, reels and formats) are
-// not touched. The owner turns it off once a signed desktop release carries the Studio's FFmpeg
-// (desktop/docs/next-release.md): before that no computer can export.
-type Env = Record<string, string | undefined>
+// A person's Studio export never runs on our server. It runs on their own computer, in the desktop app
+// (job-contract.ts `local-export`), or not at all. The Studio worker shares the server with the app, so a render
+// there slows the app down for everyone (Liam, 11-30: "for the export I don't even think we should have a backend
+// export option, it's too heavy"; 12-10: it "should not even be possible"). There is no switch and no fallback:
+//   - nothing queues a server `export` (jobs.ts queueJob refuses the kind), whoever asks: the editor, the agent's
+//     export_studio_video (media.ts agentExport: the person's computer, or NEEDS_APP), or an old page's "Finish on the
+//     server" (its route is gone);
+//   - no server worker is handed one (jobs.ts claimJob), so one queued before this change is never rendered: the
+//     sweep ends it (jobs.ts endServerExports), saying so.
+// Server exports finished before this change are still read, listed, downloaded and shared like any other.
+// The worker's other jobs (imports, stills, thumbnails, transcription, checks, the agent's motion ads and reels)
+// are not touched here.
 
-/** True unless STUDIO_SERVER_EXPORT is `off` (any case, spaces around it ignored). Pure over the env. */
-export function serverExportOn(env: Env = process.env): boolean {
-  return (env.STUDIO_SERVER_EXPORT ?? '').trim().toLowerCase() !== 'off'
-}
-
-/** What a refused server export says (the editor shows it as is). */
+/** What an export asked of our server answers (the editor shows it as is). */
 export const SERVER_EXPORT_OFF = 'Exports are made in the Native Intelligence app on your computer, not on our server.'
+
+/** What a server export still queued from before ends with (jobs.ts endServerExports). */
+export const SERVER_EXPORT_ENDED = 'Exports no longer run on our server. Export the video again in the Native Intelligence app on your computer.'

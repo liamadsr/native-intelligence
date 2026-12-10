@@ -1892,7 +1892,6 @@
 .ni-studio .xd-dialog .xd-local-text span{color:var(--st-text-2)}
 .ni-studio .xd-dialog .xd-local-prepare .xd-progress{margin-top:2px}
 .ni-studio .xd-dialog .xd-local-meta{font-size:12px;color:var(--st-text-faint);font-variant-numeric:tabular-nums}
-.ni-studio .modal button.st-app-button.xd-local-instead{align-self:flex-start;margin-left:-10px}
 .ni-studio .xd-dialog p.xd-saved-here{align-items:center;margin:0 0 4px}
 .ni-studio .xd-dialog p.xd-saved-here>span{flex:1;min-width:0}
 .ni-studio .xd-dialog p.xd-saved-here .xd-file{color:inherit}
