@@ -101,7 +101,10 @@ export function deleteTimelineRanges(project: EditorProject, ranges: TimelineRan
       sourceStartFrame:segment.sourceStartFrame+Math.round(offset*presenterAsset.sourceFps!/fps),
       tracks:segment.tracks.map(track=>sliceMotionTrack(track,offset,localTo))}];
   }))}:null;
-  return normalizeProjectZooms({ ...project, clips, audioTracks, presenterTrack:presenterTrack?.segments.length?presenterTrack:null, voiceoverDraft: { ...project.voiceoverDraft, targetClipIds: [] }, automation: cutAutomation(project, cuts, mapFrame), ...(project.layers ? { layers: cutLayers(project.layers, cuts, mapFrame) } : {}), ...(project.storyboard ? { storyboard: cutBeats(project.storyboard, mapFrame) } : {}) });
+  // Markers in a cut go with it; the rest move up with their frames (one per frame).
+  const newTotal = mapFrame(total), markers = project.markers?.filter(m => !cuts.some(c => m.frame >= c.startFrame && m.frame < c.endFrame)).map(m => ({ ...m, frame: mapFrame(m.frame) }))
+    .filter((m, i, all) => m.frame < newTotal && all.findIndex(o => o.frame === m.frame) === i)
+  return normalizeProjectZooms({ ...project, clips, audioTracks, presenterTrack:presenterTrack?.segments.length?presenterTrack:null, voiceoverDraft: { ...project.voiceoverDraft, targetClipIds: [] }, automation: cutAutomation(project, cuts, mapFrame), ...(markers ? { markers } : {}), ...(project.layers ? { layers: cutLayers(project.layers, cuts, mapFrame) } : {}), ...(project.storyboard ? { storyboard: cutBeats(project.storyboard, mapFrame) } : {}) });
 }
 export type VoiceoverResult = { asset: EditorAsset; transcript: EditorTranscript; cached: boolean; requestHash: string };
 function voiceoverTarget(project: EditorProject, targetClipIds: string[]) {

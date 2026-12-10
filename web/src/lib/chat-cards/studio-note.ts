@@ -142,7 +142,7 @@ export function parseStudioNote(value: unknown): StudioNote | null {
 
 const PAGE_WORDS: Record<StudioNotePage, string> = {
   project: 'its Studio project’s page',
-  overview: 'the Overview page',
+  overview: 'the Script page (tab overview)',
   storyboard: 'the Storyboard page',
   cast: 'the Cast page',
   edit: 'the Edit page (the timeline)',

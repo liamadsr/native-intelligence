@@ -118,6 +118,9 @@ export const CaptionSchema = z.object({ enabled: z.boolean(), fontSize: finite.m
   color: z.enum(['light', 'dark']), reveal: z.enum(['line', 'word']), lineGrowth: z.enum(['full', 'expanding', 'centered']), wordAnimation: z.enum(['appear', 'fade', 'slide']),
   x: finite.min(0).max(1), y: finite.min(0).max(1), maxWords: z.number().int().min(1).max(12) }).strict();
 export const defaultCaptions: z.infer<typeof CaptionSchema> = { enabled: false, fontSize: 42, font: 'sans', color: 'light', reveal: 'line', lineGrowth: 'full', wordAnimation: 'appear', x: .5, y: .9, maxWords: 6 };
+/** A marker on the timeline: a frame of the film, with an optional name. */
+export const MarkerSchema = z.object({ id, frame: z.number().int().nonnegative().max(10_000_000), name: z.string().max(120).optional() }).strict();
+export type EditorMarker = z.infer<typeof MarkerSchema>;
 const EditorProjectV4Schema = z.object({ schemaVersion: z.literal(4), id, title: z.string().min(1).max(250),
   output: z.object({ width: finite.int().min(64).max(8192), height: finite.int().min(64).max(8192), fps: finite.int().min(1).max(60) }).strict()
     .refine((o) => o.width % 2 === 0 && o.height % 2 === 0, 'MP4 dimensions must be even'),
@@ -142,10 +145,13 @@ const EditorProjectV4Schema = z.object({ schemaVersion: z.literal(4), id, title:
   delivery: z.object({ format: z.string().regex(/^[a-z0-9-]{1,40}$/), focus: z.record(z.string(), z.object({ x: finite.min(0).max(1), y: finite.min(0).max(1) }).strict()).optional() }).strict().optional(),
   /** The storyboard: the film's beats in order (words, picture source, status, lock); placeholders are recorded into. */
   storyboard: StoryboardSchema.optional(),
+  /** Markers: named points on the timeline to come back to and snap to (M adds one at the playhead). Never drawn. */
+  markers: z.array(MarkerSchema).max(500).optional(),
 }).strict().superRefine((p, ctx) => {
   const issue = (message: string) => ctx.addIssue({ code: 'custom', message });
   const ids = new Set<string>();
   if (p.layers && new Set(p.layers.map(layer => layer.id)).size !== p.layers.length) issue('Layer ids must be unique');
+  if (p.markers && new Set(p.markers.map(marker => marker.id)).size !== p.markers.length) issue('Marker ids must be unique');
   if (p.sources && new Set(p.sources.map(source => source.id)).size !== p.sources.length) issue('Source ids must be unique');
   for (const cut of p.cutouts ?? []) { const source = p.assets.find(a => a.id === cut.assetId), cutout = p.assets.find(a => a.id === cut.cutoutAssetId);
     if (!source || source.kind !== 'video' || !cutout || cutout.kind !== 'video') issue('A subject cut-out references a missing video');

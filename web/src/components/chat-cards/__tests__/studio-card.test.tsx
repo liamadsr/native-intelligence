@@ -7,6 +7,8 @@
  *     its navigation to the app's sub-nav (that is Outreach's now);
  *   - where the Studio says it is becomes the card's place, never handed back
  *     to it as a request; a new place for the card (a link, the agent) is;
+ *     a Studio project's page is the project itself (Liam, 12-10: "Studio ›
+ *     Project › Video"), and a link to one opens the Studio there;
  *   - it tells the agent what the editor shows when a turn is sent with it in
  *     front (the video, its Studio project, the page, the playhead, the
  *     selection: card-store.ts provideLive), read then and only then, after
@@ -30,6 +32,7 @@ vi.mock('next/dynamic', () => ({
         'data-video': String(props.videoId ?? ''),
         'data-page': String(props.page ?? ''),
         'data-ask': String(props.ask ?? ''),
+        'data-project': String(props.studioProjectId ?? ''),
       })
     },
 }))
@@ -57,7 +60,8 @@ import type { StudioNote } from '@/lib/chat-cards/studio-note'
 import type { EditorChatLink } from '@/components/studio/ui/chat-note'
 
 const PAGE_SPEC = CARD_PAGES.find((p) => p.slug === 'studio')!.spec(new Date()) as PageCardSpec
-const VIDEO_SPEC = { kind: 'studio', title: 'Spring teaser', target: { type: 'studio_video', id: 'v-teaser', label: 'Spring teaser' } } as PageCardSpec
+const VIDEO_SPEC = { kind: 'studio', title: 'Studio', target: { type: 'studio_video', id: 'v-teaser', label: 'Spring teaser' } } as PageCardSpec
+const PROJECT_SPEC = { kind: 'studio', title: 'Studio', target: { type: 'studio_project', id: 'camp-spring', label: 'Spring launch' } } as PageCardSpec
 
 let wide = true
 let mount: ReturnType<typeof mountRoot> | null = null
@@ -68,6 +72,9 @@ beforeEach(() => {
   ws.list = null
   ws.reads = 0
   __resetStudioChangesForTests()
+  // A card keeps its place across stores (the person's reload): each test starts from its own spec.
+  localStorage.clear()
+  sessionStorage.clear()
   vi.stubGlobal('matchMedia', (query: string) => ({
     matches: query === RAIL_MEDIA ? wide : false,
     media: query,
@@ -115,6 +122,23 @@ describe('the Studio card’s place', () => {
     await act(async () => onPlace({ videoId: 'v-teaser', title: 'Spring teaser', page: 'project' }))
     expect([stub().getAttribute('data-video'), stub().getAttribute('data-ask')]).toEqual(['v-teaser', '0'])
   })
+
+  it('opens the Studio on a Studio project’s page from its link, with no video asked for', async () => {
+    await renderCard(PROJECT_SPEC)
+    expect([stub().getAttribute('data-project'), stub().getAttribute('data-video'), stub().getAttribute('data-page'), stub().getAttribute('data-ask')]).toEqual(['camp-spring', '', '', '0'])
+  })
+
+  it('keeps a Studio project’s page as the project itself, a video’s page as the video, and hands neither back', async () => {
+    const store = await renderCard(VIDEO_SPEC)
+    const onPlace = seen.props!.onPlace as (p: { videoId: string | null; title: string | null; page: string; studioProject?: { id: string; title: string } | null }) => void
+    const studioProject = { id: 'camp-spring', title: 'Spring launch' }
+    await act(async () => onPlace({ videoId: 'v-teaser', title: 'Spring teaser', page: 'project', studioProject }))
+    expect(store.state('card-studio')).toMatchObject({ at: { type: 'studio_project', id: 'camp-spring', label: 'Spring launch' } })
+    expect([stub().getAttribute('data-ask'), stub().getAttribute('data-project')]).toEqual(['0', ''])
+    await act(async () => onPlace({ videoId: 'v-teaser', title: 'Spring teaser', page: 'storyboard', studioProject }))
+    expect(store.state('card-studio')).toMatchObject({ at: { type: 'studio_video', id: 'v-teaser', label: 'Spring teaser' }, tab: 'storyboard' })
+    expect(stub().getAttribute('data-ask')).toBe('0')
+  })
 })
 
 describe('what the agent is told about the editor', () => {
@@ -153,6 +177,17 @@ describe('what the agent is told about the editor', () => {
     await store.settle()
     expect(state.flushes).toBe(1)
     expect(studioOf(store)).toEqual({ ...HELLO, sp: { id: 'camp-spring', title: 'Spring launch' } })
+  })
+
+  it('on a Studio project’s page: the note names the project the card is on, read from the Studio’s list', async () => {
+    const store = await renderCard(PROJECT_SPEC)
+    // The card is on a project, not a video: the list is read for the project's name.
+    expect(ws.reads).toBe(1)
+    ws.list = [{ id: 'camp-spring', title: 'Spring launch (renamed)', single: false, ads: [{ id: 'v-teaser' }] }]
+    const { link } = editor({ ...HELLO, page: 'project' })
+    await tell(link)
+    await store.settle()
+    expect(studioOf(store)).toEqual({ ...HELLO, page: 'project', sp: { id: 'camp-spring', title: 'Spring launch (renamed)' } })
   })
 
   it('reads the editor as it is at that moment, and reports nothing as the playhead or the selection move', async () => {

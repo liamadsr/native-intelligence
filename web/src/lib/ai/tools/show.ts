@@ -113,7 +113,7 @@ export const showInputSchema = z.object({
       'A page: what to open it on, by name or id: the team (team_board, required; teams), a sequence, a prospect list, an eval suite, ' +
         'a table (tables; a row by its id), a knowledge package (knowledge_library), an agent or skill (library), a video or Studio project (studio). Omit for the whole page',
     ),
-  tab: z.string().optional().describe('A page: evals (overview, cases, runs), library (agents, skills), tables (grid, board, calendar, gallery), studio on a video (overview, storyboard, cast, edit)'),
+  tab: z.string().optional().describe('A page: evals (overview, cases, runs), library (agents, skills), tables (grid, board, calendar, gallery), studio on a video (overview is its Script page, then cast, storyboard, edit)'),
 })
 
 export const readCardInputSchema = z.object({

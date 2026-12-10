@@ -106,7 +106,7 @@ export function createStudioAdsTools(userId: string, workspaceId?: string) {
     set_studio_brand_kit: tool({
       description:
         `Save a Studio project's brand kit (checked; merged into the kit that is there; the project's brand summary follows). ${KIT_FORMAT} ` +
-        'Logos are library PNG masks with transparency (their asset ids); the brand\'s font files are uploaded by the person on the project\'s overview page, matched to fonts.json by file name.',
+        'Logos are library PNG masks with transparency (their asset ids); the brand\'s font files are uploaded by the person on the Studio project\'s page, matched to fonts.json by file name.',
       inputSchema: z.object({ project_id: projectId, kit: z.record(z.string(), z.unknown()).describe('The kit, or the brand folder files (see the description)') }),
       execute: async ({ project_id, kit }) =>
         withStudio(async (ctx) => {

@@ -2,7 +2,7 @@
 
 /**
  * The Studio's list of Studio projects and their videos (`GET /api/account/studio/campaigns`, the list its
- * Projects and videos screen reads), kept for the Studio card (components/chat-cards/pages/studio-card.tsx): when
+ * home reads), kept for the Studio card (components/chat-cards/pages/studio-card.tsx): when
  * the person messages the agent with the Studio in front, the agent is told which Studio project the open video is
  * in (projectOfVideo), read from here at that moment, never fetched then.
  *
