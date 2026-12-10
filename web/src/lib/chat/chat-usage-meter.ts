@@ -152,7 +152,7 @@ export interface ChatTurnUsageReport {
    * models: from which engine, and why (`fell_back_from` on the ledger, the
    * reason in metadata).
    */
-  fellBack?: { from: 'local' | 'claude_code'; reason: string }
+  fellBack?: { from: 'local' | 'claude_code' | 'codex'; reason: string }
   /**
    * How the turn's model was chosen (auto model selection: the spec's
    * modelRoute, as the agent kept it). Metadata only (`model_route`).
@@ -369,10 +369,10 @@ export function parseChatTurnUsageReport(
 }
 
 /** A report's fallback record, or null when absent or malformed. */
-function parseFellBack(v: unknown): { from: 'local' | 'claude_code'; reason: string } | null {
+function parseFellBack(v: unknown): { from: 'local' | 'claude_code' | 'codex'; reason: string } | null {
   if (!v || typeof v !== 'object') return null
   const o = v as Record<string, unknown>
-  if (o.from !== 'local' && o.from !== 'claude_code') return null
+  if (o.from !== 'local' && o.from !== 'claude_code' && o.from !== 'codex') return null
   return { from: o.from, reason: typeof o.reason === 'string' ? o.reason.trim().slice(0, 300) : '' }
 }
 

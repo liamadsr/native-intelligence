@@ -34,7 +34,7 @@
  *
  * Phase 2: its info button says where its next run happens. Every row a person can set has a "Runs on"
  * picker (./place-options.ts): our models, the person's ChatGPT plan, and per
- * computer a local model and Claude Code, ready or not. A place that needs
+ * computer a local model, Claude Code and Codex, ready or not. A place that needs
  * setting up starts its setup from the picker (a model to choose, the
  * computer's confirm: ./use-computer-ask.ts, ./place-setup.tsx) and the job
  * is saved there once the computer says yes; one that can't be used says
@@ -59,11 +59,12 @@
  * post anything, or reach the web (S2: off-server-tools.ts withholds the
  * rest; nothing of that kind is in any work run's ceiling).
  *
- * Phase 5: a background job (the Dreamer, helpers) can be handed to the
- * person's own Claude Code on one of their computers, as a restricted
- * session (our tools only). The engine picker offers "Your Claude Code on
- * <computer>" for each computer that said yes (`job.ownAgentComputers`);
- * Codex shows there as not selectable, with its reason. Set to one, the row
+ * Phase 5: a background job (the Dreamer, helpers, the main agent's turns)
+ * can be handed to the person's own Claude Code or Codex on one of their
+ * computers, as a restricted session (our tools only). The engine picker
+ * offers "Your Claude Code on <computer>" and "Your Codex on <computer>" for
+ * each computer that said yes to that agent (`job.ownAgentComputers`); Codex
+ * on an app older than 0.2.123 shows as not selectable, with its reason. Set to one, the row
  * shows the agent's model (null: the agent's own default) and effort from
  * that computer's offer, the rule control, and (behind the info button) one
  * sentence. A problem with the agent (`ownAgent.problem`) is said plainly,
@@ -81,7 +82,7 @@ import { SettingsSelect, type SettingsSelectOption } from '@/components/settings
 import type { AiJobMutationResponse, AiJobView, FixedServiceView, JobPlacesView } from '@/lib/ai/jobs/api-types'
 import type { OwnAgentEngine } from '@/lib/ai/jobs/api-types'
 import { AI_JOBS_URL, CHATGPT_CONNECT_HREF, effortLabel, formatUsd, resetUrl, saveErrorFrom, SAVE_FAILED, whereItRuns } from './format'
-import { localModelOptions, localModelValue, PICKER_SEARCH_AFTER, PLACE, placeChoice, placeOptions } from './place-options'
+import { localModelOptions, localModelValue, OWN_AGENTS, ownValue, PICKER_SEARCH_AFTER, PLACE, placeChoice, placeOptions } from './place-options'
 import { InfoPopover } from './info-popover'
 import { PlaceSetupLine, setupEndedWords, type SetupState } from './place-setup'
 import { RuleAbout, UnavailableRule } from './unavailable-rule'
@@ -101,16 +102,19 @@ interface Pick {
 
 /** The engine picker's value for a computer's model. */
 const LOCAL_PREFIX = PLACE.local
-/** The engine picker's value for a computer's own agent. */
-const OWN_PREFIX = PLACE.own
 /** The own agent's model picker's value for the agent's own default. */
 export const AGENT_DEFAULT = 'agent-default'
 
 const isOwnEngine = (e: string | null | undefined): e is OwnAgentEngine => e === 'claude_code' || e === 'codex'
 const usesDevice = (e: Pick['engine']) => e === 'local' || isOwnEngine(e)
 
+/** What the person's own agent runs with ("your Claude subscription"). */
+const runsWith = (engine: OwnAgentEngine) => OWN_AGENTS.find((a) => a.engine === engine)?.runsWith ?? 'your own sign-in'
+
 /** The one sentence a job on the person's own agent shows. */
-export const OWN_AGENT_NOTE = 'Runs with your Claude subscription, with Native Intelligence’s tools only: it can’t send, share or post anything, or reach the web.'
+export function ownAgentNote(engine: OwnAgentEngine): string {
+  return `Runs with ${runsWith(engine)}, with Native Intelligence’s tools only: it can’t send, share or post anything, or reach the web.`
+}
 
 /** The one sentence a job on a computer's model shows. */
 export const LOCAL_MODEL_NOTE = 'A smaller model on your computer may do this less well than ours, and there it has Native Intelligence’s tools only: it can’t send, share or post anything, or reach the web.'
@@ -125,9 +129,10 @@ export const LOCAL_CONVERSATION_NOTE =
 /** Meetings on a computer's model: everything about a call runs there, one call at a time, so it is slower; with the computer off, the live parts run on our models. */
 export const MEETINGS_LOCAL_NOTE = 'Live notes, the suggestions it makes during a call, the notes after a meeting and your chat with your agent during a call all run there. They are slower than on our models, and when that computer is off they run on our models instead. A long meeting is read in parts first, so its notes take longer.'
 
-/** A conversation job on the person's own Claude Code. */
-export const OWN_CONVERSATION_NOTE =
-  'Runs with your Claude subscription on that computer. Answers arrive whole, not word by word, and it can’t reach the web. Anything that sends, shares or posts waits for your yes.'
+/** A conversation job on the person's own Claude Code or Codex. */
+export function ownConversationNote(engine: OwnAgentEngine): string {
+  return `Runs with ${runsWith(engine)} on that computer. Answers arrive whole, not word by word, and it can’t reach the web. Anything that sends, shares or posts waits for your yes.`
+}
 
 /** After a computer says yes, how often (and how many times) the save is tried while its app reports the change. */
 export const SETUP_SAVE_RETRY_MS = 3000
@@ -307,8 +312,9 @@ export function JobRow({
   const onPlanEngine = shown.engine === 'chatgpt_plan'
   const onLocal = shown.engine === 'local'
   const onOwn = isOwnEngine(shown.engine)
-  const ownSelectable = job.engines.some((e) => e.id === 'claude_code' && e.selectable)
-  const ownComputers = ownSelectable ? (job.ownAgentComputers ?? []).filter((c) => c.engine === 'claude_code') : []
+  const ownEngine: OwnAgentEngine = shown.engine === 'codex' ? 'codex' : 'claude_code'
+  const ownSelectable = job.engines.some((e) => e.id === ownEngine && e.selectable)
+  const ownComputers = ownSelectable ? (job.ownAgentComputers ?? []).filter((c) => c.engine === ownEngine) : []
   // Every place the job could run, ready or needing setup, and the ones it can't, with why (./place-options.ts).
   const engineOptions: SettingsSelectOption<string>[] = placeOptions(job, places)
   // The job's own model on a computer (one per job), when it names one.
@@ -339,9 +345,9 @@ export function JobRow({
   // Saved to an own agent the computer can't take now: still shown, so the picker names it.
   if (onOwn && shown.deviceId && !ownComputers.some((c) => c.deviceId === shown.deviceId)) {
     engineOptions.push({
-      value: `${OWN_PREFIX}${shown.deviceId}`,
+      value: ownValue(ownEngine, shown.deviceId),
       label: job.ownAgent?.name ? `Your ${job.ownAgent.agentLabel} on ${job.ownAgent.name}` : 'Your coding agent on a computer that can’t take it now',
-      description: job.ownAgent?.problem ?? 'Pick another place, or add its Claude Code under Configured providers above.',
+      description: job.ownAgent?.problem ?? `Pick another place, or add its ${OWN_AGENTS.find((a) => a.engine === ownEngine)!.label} under Configured providers above.`,
       disabled: true,
     })
   }
@@ -382,8 +388,8 @@ export function JobRow({
       return
     }
     if (choice.kind === 'setup_own') {
-      startSetup(choice.deviceId, choice.name, { engine: 'claude_code', model: null, effort: null, deviceId: choice.deviceId }, {
-        backgroundAgent: { worker: 'claude-code', allow: true },
+      startSetup(choice.deviceId, choice.name, { engine: choice.engine, model: null, effort: null, deviceId: choice.deviceId }, {
+        backgroundAgent: { worker: OWN_AGENTS.find((a) => a.engine === choice.engine)!.worker, allow: true },
       })
       return
     }
@@ -391,7 +397,7 @@ export function JobRow({
       choice.kind === 'local'
         ? { engine: 'local', model: null, effort: null, deviceId: choice.deviceId }
         : choice.kind === 'own'
-          ? { engine: 'claude_code', model: null, effort: null, deviceId: choice.deviceId }
+          ? { engine: choice.engine, model: null, effort: null, deviceId: choice.deviceId }
           : choice.kind === 'chatgpt_plan'
             ? { engine: 'chatgpt_plan', model: null, effort: null }
             : { engine: 'ours', model: null, effort: null },
@@ -400,8 +406,8 @@ export function JobRow({
   // An own agent's trigger names the agent and the computer in few words (the option says it in full).
   const engineTrigger = modelsOn
     ? `Local model · ${choosing?.name ?? savedPlace?.name ?? job.localComputer?.name ?? 'not available'}`
-    : onOwn ? `${agentLabelOf(job, shown.deviceId)} · ${ownNameOf(job, shown.deviceId) || 'not available'}` : undefined
-  const engineValue = modelsOn ? localPlaceValue : onLocal ? `${LOCAL_PREFIX}${shown.deviceId ?? ''}` : onOwn ? `${OWN_PREFIX}${shown.deviceId ?? ''}` : shown.engine
+    : onOwn ? `${agentLabelOf(job, ownEngine, shown.deviceId)} · ${ownNameOf(job, ownEngine, shown.deviceId) || 'not available'}` : undefined
+  const engineValue = modelsOn ? localPlaceValue : onLocal ? `${LOCAL_PREFIX}${shown.deviceId ?? ''}` : onOwn ? ownValue(ownEngine, shown.deviceId ?? '') : shown.engine
   const local = job.localComputer && job.localComputer.deviceId === shown.deviceId ? job.localComputer : (computers.find((c) => c.deviceId === shown.deviceId) ?? null)
   const localName = local?.name || ''
   const localWords = ownLocalModel
@@ -410,8 +416,8 @@ export function JobRow({
 
   // The own agent: its computer's offer (models, efforts) and what the server says of the choice.
   const ownComputer = onOwn ? (ownComputers.find((c) => c.deviceId === shown.deviceId) ?? null) : null
-  const ownAgent = onOwn && job.ownAgent && job.ownAgent.deviceId === shown.deviceId ? job.ownAgent : null
-  const agentLabel = ownComputer?.agentLabel ?? ownAgent?.agentLabel ?? 'Claude Code'
+  const ownAgent = onOwn && job.ownAgent && job.ownAgent.engine === ownEngine && job.ownAgent.deviceId === shown.deviceId ? job.ownAgent : null
+  const agentLabel = ownComputer?.agentLabel ?? ownAgent?.agentLabel ?? OWN_AGENTS.find((a) => a.engine === ownEngine)!.label
   const ownName = ownComputer?.name || ownAgent?.name || ''
   const ownWords = ownName ? `your ${agentLabel} on ${ownName}` : `${agentLabel} on a computer that can’t take it now`
   const agentDefault = `${agentLabel}’s default`
@@ -428,7 +434,7 @@ export function JobRow({
   ]
   const ownEffortValue = shown.effort && ownEfforts.includes(shown.effort) ? shown.effort : AUTO
   const saveOwn = (model: string | null, effort: string | null) =>
-    void save({ engine: 'claude_code', model, effort, deviceId: shown.deviceId ?? null })
+    void save({ engine: ownEngine, model, effort, deviceId: shown.deviceId ?? null })
 
   const modelOptions: SettingsSelectOption<string>[] = [
     {
@@ -494,7 +500,7 @@ export function JobRow({
           {job.key === 'meetings' && ` ${MEETINGS_LOCAL_NOTE}`}
         </p>
       )}
-      {onOwn && mode === 'edit' && <p data-job-own-note="">{conversation ? OWN_CONVERSATION_NOTE : OWN_AGENT_NOTE}</p>}
+      {onOwn && mode === 'edit' && <p data-job-own-note="">{conversation ? ownConversationNote(ownEngine) : ownAgentNote(ownEngine)}</p>}
       {showControls && !onLocal && !onOwn && !onPlanEngine && !modelsOn && <p data-job-auto-note="">{autoWords}</p>}
       {status?.kind !== 'error' && !heldBack && capNote && <p data-job-cap-note="">{capNote}</p>}
       {job.unavailableRule && mode !== 'plan' && <RuleAbout job={job} rule={job.unavailableRule} editable={mode === 'edit' && job.unavailableRule.editable} />}
@@ -709,14 +715,15 @@ export function ChooseModelLine({ marker, onCancel, children }: { marker: string
 }
 
 /** The agent's name for a job's own-agent computer (the offer's, else the saved choice's). */
-function agentLabelOf(job: AiJobView, deviceId: string | null | undefined): string {
-  return (job.ownAgentComputers.find((c) => c.deviceId === deviceId) ?? (job.ownAgent?.deviceId === deviceId ? job.ownAgent : null))?.agentLabel ?? 'Claude Code'
+function agentLabelOf(job: AiJobView, engine: OwnAgentEngine, deviceId: string | null | undefined): string {
+  const chosen = job.ownAgent?.engine === engine && job.ownAgent.deviceId === deviceId ? job.ownAgent : null
+  return (job.ownAgentComputers.find((c) => c.engine === engine && c.deviceId === deviceId) ?? chosen)?.agentLabel ?? OWN_AGENTS.find((a) => a.engine === engine)!.label
 }
 
 /** The computer's name for a job's own agent; empty when it can't take it now. */
-function ownNameOf(job: AiJobView, deviceId: string | null | undefined): string {
+function ownNameOf(job: AiJobView, engine: OwnAgentEngine, deviceId: string | null | undefined): string {
   const chosen = job.ownAgent
-  return job.ownAgentComputers.find((c) => c.deviceId === deviceId)?.name || (chosen && chosen.deviceId === deviceId ? chosen.name : '')
+  return job.ownAgentComputers.find((c) => c.engine === engine && c.deviceId === deviceId)?.name || (chosen && chosen.engine === engine && chosen.deviceId === deviceId ? chosen.name : '')
 }
 
 /** A service of its own (Fixed group): what it runs on, with a lock, never set; why it is fixed is behind its info button. */

@@ -91,13 +91,21 @@ async function runTurn(turnId, text) {
     },
     subagent() {
       notify('item/agentMessage/delta', { threadId: 'another-thread', turnId: 'x', itemId: 'x', delta: 'SUBAGENT' })
+      // A sub-agent's own step, on its own thread (`subCommand`: a command it ran).
+      if (opts.subCommand) notify('item/started', { threadId: 'another-thread', turnId: 'x', item: item('commandExecution', { id: 'sub-c1', command: 'echo hi', cwd: process.cwd(), status: 'inProgress', aggregatedOutput: null, exitCode: null }) })
       notify('item/completed', { threadId, turnId, item: item('reasoning', { id: 'r1', summary: ['thinking'], content: [] }) })
       notify('thread/tokenUsage/updated', { threadId, turnId, tokenUsage: {} })
     },
     async approval() {
       const a = await ask('item/commandExecution/requestApproval', { threadId, turnId, itemId: 'c1', command: 'rm -rf build', reason: 'cleanup' })
       const b = await ask('item/tool/requestUserInput', { threadId, turnId, itemId: 'q1', questions: [] })
-      return [a.result ?? a.error, b.result ?? b.error]
+      if (!opts.moreApprovals) return [a.result ?? a.error, b.result ?? b.error]
+      // What Codex 0.169.0 asks with approvals on: a file change, a tool of our server, a tool of another.
+      const elicit = (serverName) => ({ threadId, turnId, serverName, mode: 'form', _meta: { codex_approval_kind: 'mcp_tool_call', tool_name: 'finish' }, message: `Allow the ${serverName} MCP server to run tool "finish"?`, requestedSchema: { type: 'object', properties: {} } })
+      const c = await ask('item/fileChange/requestApproval', { threadId, turnId, itemId: 'f1', reason: null, grantRoot: null })
+      const d = await ask('mcpServer/elicitation/request', elicit('ni'))
+      const e = await ask('mcpServer/elicitation/request', elicit('github'))
+      return [a, b, c, d, e].map((r) => r.result ?? r.error)
     },
   }
   // An MCP tool call of our own server shows as an item too.
@@ -109,6 +117,9 @@ async function runTurn(turnId, text) {
   done('completed')
 }
 
+/** The thread's sandbox as Codex answers it (a policy object); `fullAccess`: one that ignored what was asked. */
+const sandboxOf = (p) => (p.sandbox === 'read-only' && !opts.fullAccess ? { type: 'readOnly', networkAccess: false } : { type: 'dangerFullAccess' })
+
 async function handle(msg) {
   log({ method: msg.method, params: msg.params })
   const reply = (result) => out({ id: msg.id, result })
@@ -116,7 +127,7 @@ async function handle(msg) {
   const p = msg.params ?? {}
   switch (msg.method) {
     case 'initialize':
-      return reply({ userAgent: 'native-intelligence/9.9.9 (Mac OS 27.2.0; arm64) unknown (native-intelligence; 1)', codexHome: `${env.HOME}/.codex`, platformFamily: 'unix', platformOs: 'macos' })
+      return reply({ userAgent: `native-intelligence/${opts.agentVersion ?? '9.9.9'} (Mac OS 27.2.0; arm64) unknown (native-intelligence; 1)`, codexHome: `${env.HOME}/.codex`, platformFamily: 'unix', platformOs: 'macos' })
     case 'initialized':
       return
     case 'account/read':
@@ -125,7 +136,7 @@ async function handle(msg) {
       threadId = randomUUID()
       writeFileSync(`${threads}/${threadId}`, '')
       setThread(p)
-      reply({ thread: { id: threadId, cwd: p.cwd }, model: 'fake', reasoningEffort: 'high', approvalPolicy: p.approvalPolicy, sandbox: p.sandbox })
+      reply({ thread: { id: threadId, cwd: p.cwd }, model: 'fake', reasoningEffort: 'high', approvalPolicy: p.approvalPolicy, sandbox: sandboxOf(p) })
       notify('thread/started', { thread: { id: threadId } })
       return connectMcp()
     }
@@ -133,7 +144,7 @@ async function handle(msg) {
       if (!existsSync(`${threads}/${p.threadId}`)) return fail(-32600, `no rollout found for thread id ${p.threadId}`)
       threadId = p.threadId
       setThread(p)
-      reply({ thread: { id: threadId, turns: [] }, model: 'fake-resumed', reasoningEffort: null })
+      reply({ thread: { id: threadId, turns: [] }, model: 'fake-resumed', reasoningEffort: null, approvalPolicy: p.approvalPolicy, sandbox: sandboxOf(p) })
       return connectMcp()
     }
     case 'turn/start': {

@@ -51,6 +51,17 @@ describe('buildJobPlaces', () => {
     expect(bare.claudeCode).toMatchObject({ state: 'unavailable', reason: 'Update the Native Intelligence app on Birch Mac to use Claude Code from here.' })
     expect(places(device({ appVersion: '0.2.122', offers: [], localModels: { ...MODELS, servers: [] } })).computers[0].claudeCode).toMatchObject({ state: 'unavailable', reason: 'Claude Code isn’t installed on Birch Mac. Install it and sign in there, then add it here.' })
   })
+  it('Codex: on app 0.2.123 as Claude Code is (on with its yes, askable without it); older or unknown: the update sentence', () => {
+    const offers = [{ id: 'claude-code', label: 'Claude Code' }, { id: 'codex', label: 'Codex' }]
+    expect(places(device({ appVersion: '0.2.123', offers, backgroundAgents: ['codex'] })).computers[0].codex).toMatchObject({ state: 'on' })
+    expect(places(device({ appVersion: '0.2.123', offers })).computers[0].codex).toMatchObject({ state: 'off', canAsk: true, reason: null })
+    const update = { state: 'unavailable', reason: 'Update the Native Intelligence app on Birch Mac to use Codex for these jobs.' }
+    for (const appVersion of ['0.2.122', null]) {
+      const p = places(device({ appVersion, offers, backgroundAgents: ['claude-code', 'codex'] })).computers[0]
+      expect(p.codex).toEqual(update)
+      expect(p.claudeCode).toMatchObject({ state: 'on' })
+    }
+  })
   it('a coding agent the computer doesn’t offer: update an older app, else install it, whatever model its own agent is on', () => {
     for (const chosen of [{ server: 'ollama', model: 'qwen3:32b' }, { server: null, model: null }]) {
       for (const [appVersion, installIt] of [['0.2.122', true], ['0.3.0', true], ['0.2.121', false], [null, false]] as const) {

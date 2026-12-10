@@ -162,7 +162,7 @@ export const slackTurn = inngest.createFunction(
       // runs, and the reply stays in the home thread.
       console.warn(slackTurnLogLine({ conversationId: data.conversationId, rowId: turnRow.id, messages, outcome: 'no_origin' }))
     }
-    // The job set to the person's own Claude Code (src/lib/chat/own-agent-turn.ts): its answer, or our models at once.
+    // The job set to the person's own Claude Code or Codex (src/lib/chat/own-agent-turn.ts): its answer, or our models at once.
     const own = await runOwnAgentHomeTurn(
       step,
       data,

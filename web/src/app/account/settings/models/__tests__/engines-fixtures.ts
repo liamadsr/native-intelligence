@@ -11,7 +11,7 @@
  */
 import { jobDefinition } from '@/lib/ai/jobs/catalog'
 import { buildEnginesResponse, type DeviceExtras, type EngineBackgroundAgent, type EnginesResponse } from '@/lib/ai/jobs/engines'
-import { CODEX_BACKGROUND_REASON } from './fixtures'
+import { codexUpdateWords } from '@/lib/environments/types'
 import type { MacEnvironment } from '@/lib/environments/types'
 
 export const NOW = Date.parse('2026-12-05T12:00:00.000Z')
@@ -104,7 +104,7 @@ export function backgroundAgents(state: 'on' | 'off' | 'none'): Map<string, Engi
           canAsk: state === 'off',
           jobs: state === 'on' ? [jobDefinition('dreamer').label, jobDefinition('helpers').label] : [],
         },
-        { id: 'codex', label: 'Codex', state: 'unavailable', reason: CODEX_BACKGROUND_REASON, canAsk: false, jobs: [] },
+        { id: 'codex', label: 'Codex', state: 'unavailable', reason: codexUpdateWords('Studio computer'), canAsk: false, jobs: [] },
       ],
     ],
     // A Windows computer has none (C11: no coding agent runs there).

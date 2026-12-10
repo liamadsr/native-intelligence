@@ -82,7 +82,8 @@ export interface ComputerPlaceView {
   online: boolean
   platform: 'mac' | 'windows' | 'other'
   localModel: LocalModelPlace
-  claudeCode: ClaudeCodePlace
+  claudeCode: OwnAgentPlace
+  codex: OwnAgentPlace
 }
 
 /** One model a computer's model server has, which the page can ask it to use. */
@@ -121,28 +122,30 @@ export type LocalModelPlace =
   | { state: 'unavailable'; reason: string }
 
 /**
- * A computer's Claude Code for a job:
+ * A computer's own coding agent (Claude Code or Codex) for a job:
  *   - `on`: the computer's yes for it is given; jobs can be set to it.
  *   - `off`: not yet; `canAsk` when the page may ask the computer now
  *     (online; POST /api/account/local-models { deviceId, backgroundAgent:
- *     { worker: 'claude-code', allow: true } }), else `reason` says why not.
- *   - `unavailable`: one sentence why (not installed, an app too old, Windows).
+ *     { worker: 'claude-code' | 'codex', allow: true } }), else `reason`
+ *     says why not.
+ *   - `unavailable`: one sentence why (not installed, an app too old, for
+ *     Codex an app older than 0.2.123, Windows).
  * `models` and `efforts` are what it offers (its default is offered apart).
  */
-export type ClaudeCodePlace =
+export type OwnAgentPlace =
   | { state: 'on'; models: Array<{ id: string; label: string }>; efforts: string[] }
   | { state: 'off'; canAsk: boolean; reason: string | null; models: Array<{ id: string; label: string }>; efforts: string[] }
   | { state: 'unavailable'; reason: string }
 
-/** The agents a background job may be handed to (phase 5): Claude Code only (Codex can't be restricted). */
+/** The agents a background job may be handed to (phase 5), each started restricted by the computer's app. */
 export type OwnAgentEngine = 'claude_code' | 'codex'
 
-/** One computer's own coding agent, for background jobs: "Your Claude Code on <name>". */
+/** One computer's own coding agent, for background jobs: "Your Claude Code on <name>", "Your Codex on <name>". */
 export interface OwnAgentComputerView {
   deviceId: string
   name: string
   engine: OwnAgentEngine
-  /** "Claude Code". */
+  /** "Claude Code", "Codex". */
   agentLabel: string
   online: boolean
   /** The agent's own models, from the computer's offer (its registry), the CLI's default first as null is offered separately. */
@@ -267,7 +270,7 @@ export interface AiJobView {
   /**
    * The computers whose own agent this job can be handed to (phase 5), on a
    * job that can run there (the Dreamer, helpers); empty otherwise. The
-   * picker offers "Your Claude Code on <name>" for each.
+   * picker offers "Your Claude Code on <name>" (or Codex) for each.
    */
   ownAgentComputers: OwnAgentComputerView[]
   /** The agent the job is set to, when its engine is claude_code / codex; null otherwise. */
@@ -384,7 +387,7 @@ export interface AiJobSettingBody {
   model?: string | null
   /** One of the job's `efforts`, or null. */
   effort?: string | null
-  /** Required with a computer engine (local, claude_code): one of the person's computers that can take it. */
+  /** Required with a computer engine (local, claude_code, codex): one of the person's computers that can take it. */
   deviceId?: string | null
   /**
    * With a computer engine, or alone (engine 'ours', no model, effort or
@@ -413,7 +416,7 @@ export type AiJobErrorCode =
   | 'EFFORT_NOT_ALLOWED'
   | 'PLAN_REQUIRED'
   | 'SETTINGS_UNAVAILABLE'
-  /** claude_code on a computer without that agent's yes for background jobs (ask on the computer first). */
+  /** claude_code / codex on a computer without that agent's yes for background jobs (ask on the computer first). */
   | 'AGENT_NOT_ALLOWED'
 
 /**
