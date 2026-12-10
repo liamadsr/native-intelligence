@@ -127,7 +127,10 @@ export async function POST(
       success: sent,
       failed,
       total: send.length,
-      skipped: { unsubscribed, unknown },
+      // The audience table's result dialog reads a count and its reason.
+      skipped: unsubscribed + unknown,
+      skippedReason: unknown > 0 ? 'unsubscribed or no longer on the list' : 'unsubscribed',
+      skippedDetail: { unsubscribed, unknown },
       details: {
         in_app: { success: 0, failed: 0 },
         email: { success: sent, failed },

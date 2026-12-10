@@ -132,7 +132,7 @@ export function CampaignUserTable({
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
   const [confirmAction, setConfirmAction] = useState<CampaignAction | null>(null)
   const [actionLoading, setActionLoading] = useState(false)
-  const [actionResult, setActionResult] = useState<{ success: number; failed: number; skipped?: number; error?: string } | null>(null)
+  const [actionResult, setActionResult] = useState<{ success: number; failed: number; skipped?: number; skippedReason?: string; error?: string } | null>(null)
 
   // Apply default view filters once loaded from localStorage
   const appliedInitial = useRef(false)
@@ -494,7 +494,7 @@ export function CampaignUserTable({
                     <p className="text-green-600">{actionResult.success} sent successfully</p>
                   )}
                   {(actionResult.skipped ?? 0) > 0 && (
-                    <p className="text-muted-foreground">{actionResult.skipped} skipped — already invited</p>
+                    <p className="text-muted-foreground">{actionResult.skipped} skipped — {actionResult.skippedReason ?? 'already invited'}</p>
                   )}
                   {actionResult.failed > 0 && (
                     <p className="text-destructive">{actionResult.failed} failed — check server logs</p>

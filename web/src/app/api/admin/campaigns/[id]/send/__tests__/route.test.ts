@@ -75,7 +75,14 @@ describe('send to former Dial8 users', () => {
     const res = await POST(req({ step_id: 's1' }), ctx)
     expect(res.status).toBe(200)
     const body = await res.json()
-    expect(body).toMatchObject({ success: 2, failed: 0, total: 2, skipped: { unsubscribed: 1, unknown: 0 } })
+    expect(body).toMatchObject({
+      success: 2,
+      failed: 0,
+      total: 2,
+      skipped: 1,
+      skippedReason: 'unsubscribed',
+      skippedDetail: { unsubscribed: 1, unknown: 0 },
+    })
     expect(hoisted.sendCampaignEmail.mock.calls.map((c) => c[0].to)).toEqual(['ann@example.com', 'cy@example.com'])
     expect(hoisted.sendCampaignEmail.mock.calls[0][0]).toMatchObject({
       step: 'comeback',
@@ -88,7 +95,7 @@ describe('send to former Dial8 users', () => {
 
   it('sends only to the chosen ones, still never to the unsubscribed', async () => {
     const res = await POST(req({ step_id: 's1', user_ids: ['c', 'b'] }), ctx)
-    expect(await res.json()).toMatchObject({ success: 1, skipped: { unsubscribed: 1 } })
+    expect(await res.json()).toMatchObject({ success: 1, skipped: 1, skippedDetail: { unsubscribed: 1, unknown: 0 } })
     expect(hoisted.sendCampaignEmail.mock.calls.map((c) => c[0].to)).toEqual(['cy@example.com'])
   })
 

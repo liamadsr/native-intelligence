@@ -36,9 +36,11 @@ create temp table legacy_import (
 -- HEADER MATCH (Postgres 15+): the first line must name these columns, in this order.
 copy legacy_import from stdin with (format csv, header match);
 SQL
-cat "$csv"
-# COPY reads to a line of its own that says \. : end the last row first.
-if [ -n "$(tail -c 1 "$csv")" ]; then echo; fi
+# The rows, normalised for COPY: no UTF-8 byte-order mark before the header
+# (HEADER MATCH would refuse it), Unix line endings (COPY takes the ending
+# from the header line, and the \. line below is a Unix one), and a newline
+# after the last row, so that \. is a line of its own: where COPY stops.
+LC_ALL=C awk '{ sub(/\r$/, ""); if (NR == 1) sub(/^\357\273\277/, ""); print }' "$csv"
 printf '%s\n' '\.'
 cat <<'SQL'
 insert into public.legacy_users
