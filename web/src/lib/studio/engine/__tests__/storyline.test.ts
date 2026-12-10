@@ -9,7 +9,8 @@ import { EditorProjectSchema, type EditorProject } from '../contracts'
 import { scheduleProject, projectDuration } from '../timeline'
 import { syncLabel } from '../take-project'
 import { FPS, storylineFixture as base } from './storyline-fixture'
-import { bladeAll, bladeClips, dropIndex, editPoints, mapFrame, moveClips, moveSpan, rippleDelete, rippleTrim, rippleTrimBy, rollEdit, slideClip, slipClip, timeMap, trimToFrame } from '../storyline'
+import { bladeAll, bladeClips, dropIndex, edgeRoom, editPoints, mapFrame, moveClips, moveSpan, rippleDelete, rippleTrim, rippleTrimBy, rollEdit, slideClip, slipClip, timeMap, trimToFrame } from '../storyline'
+import { deleteTimelineRanges } from '../transcript'
 
 const layer = (p: EditorProject, name: string) => p.layers?.find(l => l.name === name)
 const span = (p: EditorProject, name: string) => { const l = layer(p, name); return l ? [l.startFrame, l.endFrame] : null }
@@ -245,3 +246,91 @@ describe('a project without anything attached', () => {
     expect(syncLabel('screen', 0)).toMatch(/^sync:/)
   })
 })
+
+describe("the take's synced sound keeps the person's own edits", () => {
+  const mic = (p: EditorProject) => p.audioTracks.find(t => t.id === 'voice')!.segments
+  const editMic = (p: EditorProject, fn: (segments: ReturnType<typeof mic>) => ReturnType<typeof mic>) =>
+    valid({ ...p, audioTracks: p.audioTracks.map(t => t.id === 'voice' ? { ...t, segments: fn(t.segments) } : t) })
+
+  it('keeps a trimmed head trimmed through an edit elsewhere', () => {
+    const p = editMic(base(), segments => segments.map(s => s.id === 'voice-2' ? { ...s, startFrame: 360, trimStartSeconds: 12 } : s))
+    const q = valid(slipClip(p, 'c3', 30))
+    expect(mic(q).find(s => s.id === 'voice-2')).toMatchObject({ startFrame: 360, trimStartSeconds: 12, trimEndSeconds: 20 })
+    // Lengthening that clip's head does not bring back the sound cut from it.
+    expect(mic(valid(rippleTrimBy(p, 'c2', 'start', -30))).map(s => [s.id, s.startFrame, s.trimStartSeconds])).toContainEqual(['voice-2', 390, 12])
+  })
+
+  it('keeps a deleted piece deleted', () => {
+    const p = editMic(base(), segments => segments.filter(s => s.id !== 'voice-2'))
+    expect(voice(valid(rippleTrimBy(p, 'c3', 'end', -30)))).toEqual([[0, 0, 10], [600, 20, 29]])
+    expect(voice(valid(moveClips(p, ['c2'], 0)))).toEqual([[300, 0, 10], [600, 20, 30]])
+  })
+
+  it('keeps a split and each half its own gain, wherever the clip goes', () => {
+    const p = editMic(base(), segments => segments.flatMap(s => s.id !== 'voice-2' ? [s] : [{ ...s, trimEndSeconds: 15, gain: 0.8 }, { ...s, id: 'voice-2b', startFrame: 450, trimStartSeconds: 15, gain: 0.3 }]))
+    const q = valid(moveClips(p, ['c2'], 0))
+    expect(mic(q).filter(s => s.startFrame < 300).map(s => [s.id, s.startFrame, s.trimStartSeconds, s.trimEndSeconds, s.gain])).toEqual([['voice-2', 0, 10, 15, 0.8], ['voice-2b', 150, 15, 20, 0.3]])
+  })
+
+  it('gives footage an edit newly shows its sound', () => {
+    expect(voice(valid(rippleTrimBy(base(), 'c3', 'start', -30)))).toEqual([[0, 0, 10], [300, 10, 20], [600, 19, 30]])
+  })
+
+  it("gives each piece its own gain, fades and id when a clip's head grows into the clip before it", () => {
+    for (const p of [rollEdit(base(), 'c2', -9), rippleTrimBy(base(), 'c3', 'start', -9)]) {
+      const last = mic(valid(p)).at(-1)!
+      expect(last).toMatchObject({ id: 'voice-3', gain: 0.5, fadeOutSeconds: 0.5, trimStartSeconds: 19.7, trimEndSeconds: 30 })
+      expect(mic(p).filter(s => s.id === 'voice-2')).toHaveLength(1)
+    }
+    expect(mic(valid(slipClip(base(), 'c3', -9))).at(-1)).toMatchObject({ id: 'voice-3', gain: 0.5, trimStartSeconds: 19.7 })
+  })
+})
+
+describe('a clip that holds its last picture', () => {
+  /** A made-up blank-canvas ad: ten seconds of picture, then ten held. */
+  const held = () => {
+    const p = base()
+    return valid({ ...p, clips: [{ ...p.clips[0]!, holdEndFrames: 300 }], presenterTrack: null, audioTracks: p.audioTracks.filter(t => t.id !== 'voice'),
+      storyboard: undefined, markers: [], layers: p.layers!.filter(l => l.name === 'D' || l.name === 'B'), automation: undefined, voiceoverDraft: { ...p.voiceoverDraft, targetClipIds: [] } })
+  }
+
+  it('shortens and lengthens the hold from its end edge, keeping what sits on it', () => {
+    const q = valid(rippleTrimBy(held(), 'c1', 'end', -30))
+    expect([projectDuration(q), q.clips[0]!.holdEndFrames, q.clips[0]!.trimEndSourceFrame]).toEqual([570, 270, 300])
+    expect([span(q, 'D'), span(q, 'B')]).toEqual([[60, 120], [330, 420]])
+    const r = valid(rippleTrimBy(held(), 'c1', 'end', 60))
+    expect([projectDuration(r), r.clips[0]!.holdEndFrames, span(r, 'B')]).toEqual([660, 360, [330, 420]])
+  })
+
+  it('trims into the picture once the hold is gone, to exactly the frame asked', () => {
+    const q = valid(trimToFrame(held(), 'end', 200))
+    expect([projectDuration(q), q.clips[0]!.holdEndFrames, q.clips[0]!.trimEndSourceFrame]).toEqual([200, 0, 200])
+    expect([span(q, 'D'), span(q, 'B')]).toEqual([[60, 120], null])
+  })
+
+  it('lets its end edge go back through the hold and on into the picture', () => {
+    const s = scheduleProject(held())[0]!
+    const [left, right] = edgeRoom(s, 'end', FPS)
+    expect(left).toBeLessThan(-300)
+    expect(right).toBeGreaterThan(0)
+  })
+})
+
+describe('the camera beside the screen', () => {
+  it('shows the screen on clips that showed the camera once none of the camera is left', () => {
+    const p0 = base()
+    const p = valid({ ...p0, presenterTrack: { ...p0.presenterTrack!, segments: [{ ...p0.presenterTrack!.segments[0]!, startFrame: 300, endFrame: 600, sourceStartFrame: 300 }] },
+      clips: p0.clips.map(c => c.id === 'c1' ? { ...c, view: { main: 'camera', bubble: false } } : c) })
+    const q = valid(rippleDelete(p, ['c2']))
+    expect(q.presenterTrack).toBeNull()
+    expect(q.clips.find(c => c.id === 'c1')!.view).toMatchObject({ main: 'screen', bubble: false })
+  })
+})
+
+describe('markers through a range delete', () => {
+  it('go with the frames cut and move up with the rest', () => {
+    const p = valid(deleteTimelineRanges(base(), [{ startFrame: 400, endFrame: 500 }]))
+    expect(p.markers!.map(m => [m.id, m.frame])).toEqual([['m1', 120], ['m3', 590]])
+  })
+})
+

@@ -44,7 +44,7 @@ type Gesture = {pointerId:number; target:HTMLElement; x:number; width:number; du
 const signed=(frames:number,fps:number)=>`${frames<0?'−':'+'}${secondsLabel(Math.abs(frames)/fps)}`;
 /** A new id for the piece a cut makes. */
 const cutId=()=>`cut${Date.now().toString(36)}${Math.random().toString(36).slice(2,8)}`;
-export function Timeline({selectedBeatIds=[], selectBeats, recordBeats, recording=false, project, frame, selectedIds, selectedZoom, selectClip, selectZoom, seek, split, remove, append, reorder, addZoom, editZoom, editClip, beginEdit, endEdit, disabled, words, selectedWordIds, selectWord, deleteWords, selectedMotionLayerId, selectedMotionTrackId, selectMotion, editMotion, editMotionLayer, onTyping, setShot, cleanUp, punchIn, automationView, toggleAutomation, beforeServerEdit, afterServerEdit, changeProject, selectedLayerId=null, selectLayer, notify, selectedItems=[], selectItems, selectMixed, shuttle, playPause, showInspector}: {
+export function Timeline({selectedBeatIds=[], selectBeats, recordBeats, recording=false, project, frame, selectedIds, selectedZoom, selectClip, selectZoom, seek, split, remove, append, reorder, addZoom, editZoom, editClip, beginEdit, endEdit, disabled, words, selectedWordIds, selectWord, deleteWords, selectedMotionLayerId, selectedMotionTrackId, selectMotion, editMotion, editMotionLayer, onTyping, setShot, cleanUp, punchIn, automationView, toggleAutomation, beforeServerEdit, afterServerEdit, changeProject, selectedLayerId=null, selectLayer, notify, selectedItems=[], selectItems, selectMixed, shuttle, keysAllowed, playPause, showInspector}: {
   /** Open the inspector (on `tab`, or the one it has) when an action's next step is there: a layer just added, a layout's sources. */
   showInspector?: (tab?: InspectorTab) => void;
   /** Multi-selection of audio segments and layers (Delete removes them all; dragging one moves them together). */
@@ -53,6 +53,8 @@ export function Timeline({selectedBeatIds=[], selectBeats, recordBeats, recordin
   selectMixed?: (clipIds: string[], items: TimelineItem[]) => void;
   /** J, K, L: play backward, stop, play forward (faster with each press). */
   shuttle?: (direction: -1 | 0 | 1) => void;
+  /** Whether a key pressed now is the edit page's (the page is shown, nothing modal is open, no recording): the Studio's own rule. */
+  keysAllowed?: (event: KeyboardEvent) => boolean;
   selectedLayerId?: string|null; selectLayer?: (id: string|null) => void; notify?: (text: string, error?: boolean) => void;
   cleanUp?: () => void;
   /** Record a new take over the selection, or insert one at the playhead. */
@@ -222,7 +224,9 @@ export function Timeline({selectedBeatIds=[], selectBeats, recordBeats, recordin
       origin:moving[0]!.startFrame,length:moving.reduce((sum,x)=>sum+x.durationFrames,0),from:frame,started:false,...(op==='roll'?{left:part==='start'?prev!.clip.id:s.clip.id}:{})};
     // The pointer is followed on the window: a dragged clip is moved and redrawn while it is dragged, and the browser
     // drops its pointer capture when that happens.
-    const pid=e.pointerId,onMove=(m:PointerEvent)=>{if(gesture.current===g&&m.pointerId===pid)moveStoryRef.current(g as Gesture&StoryGesture,m);},
+    const pid=e.pointerId,onMove=(m:PointerEvent)=>{if(gesture.current!==g||m.pointerId!==pid)return;
+      // Released where the page never heard it (outside the window): the drag ends where it was.
+      if(m.buttons===0){finishRef.current(false);return;}moveStoryRef.current(g as Gesture&StoryGesture,m);},
       onUp=(m:PointerEvent)=>{if(gesture.current!==g||m.pointerId!==pid)return;moveStoryRef.current(g as Gesture&StoryGesture,m);finishRef.current(false);},
       onCancel=(m:PointerEvent)=>{if(gesture.current===g&&m.pointerId===pid)finishRef.current(true);};
     window.addEventListener('pointermove',onMove);window.addEventListener('pointerup',onUp);window.addEventListener('pointercancel',onCancel);
@@ -266,17 +270,24 @@ export function Timeline({selectedBeatIds=[], selectBeats, recordBeats, recordin
   const snapper=(edges:number[],delta:number,exclude:string[])=>{if(!snapOn)return delta;const width=area.current?.getBoundingClientRect().width??0;if(!width)return delta;const skip=new Set(exclude);
     const targets=[0,frame,...(project.markers??[]).map(m=>m.frame),...schedule.flatMap(s=>[s.startFrame,s.startFrame+s.durationFrames]),...timelineSpans(project).filter(span=>!skip.has(span.key)).flatMap(span=>[span.startFrame,span.endFrame])];
     return snapDelta(edges,targets,delta,8/width*duration);};
-  const keyState={selectedItems,selectItems,selectMixed,selectedIds,project,total,frame,playPause,zoomTime,density,seek,split,shuttle,changeProject,notify,automationView:!!automationView,disabled,range:shownRange};
+  const rootRef=useRef<HTMLElement|null>(null);
+  const keyState={keysAllowed,fps,selectedItems,selectItems,selectMixed,selectedIds,project,total,frame,playPause,zoomTime,density,seek,split,shuttle,changeProject,notify,automationView:!!automationView,disabled,range:shownRange};
   const stateRef=useRef(keyState);stateRef.current=keyState;
   useEffect(()=>{const typing=(e:KeyboardEvent)=>{const t=e.target instanceof HTMLElement?e.target:null;return !!t?.closest('input,textarea,select,[role=combobox],[contenteditable=true],[contenteditable=plaintext-only],[role=dialog]');};
     const down=(e:KeyboardEvent)=>{if(e.defaultPrevented||e.isComposing||typing(e))return;const st=stateRef.current,command=e.metaKey||e.ctrlKey;
+      // The edit page's keys only (the Studio says when: its page shown, nothing modal open, no recording, no panel that
+      // keeps its own keys), never in a menu or a list.
+      const target=e.target instanceof HTMLElement?e.target:document.body;
+      if(st.keysAllowed&&!st.keysAllowed(e)||target.closest('[role=menu],[role=menuitem],[role=menubar],[role=listbox],[role=option]'))return;
+      // ↑ ↓ Home End move the playhead only with the focus on the page or in the timeline, away from what moves with them.
+      const navigates=(target===document.body||target===document.documentElement||!!rootRef.current?.contains(target))&&!target.closest('.motion-curve-lane,[role=separator],[role=grid],[role=tablist]');
       // Hold Space over the timeline to pan; a tap still plays and pauses (on release).
       if((e.code==='Space'||e.key===' ')&&!command&&!e.altKey&&st.playPause&&(hovering.current||space.current.down)){e.preventDefault();if(!e.repeat&&!space.current.down){space.current={down:true,panned:false};setSpaceHeld(true);}return;}
       if(command&&!e.altKey&&e.key.toLowerCase()==='a'&&st.selectItems){e.preventDefault();const items=timelineSpans(st.project).map(span=>span.item);if(st.selectMixed)st.selectMixed(st.project.clips.map(c=>c.id),items);else st.selectItems(items);return;}
       if(command&&(e.key==='='||e.key==='+'||e.key==='-'||e.key==='_')){e.preventDefault();const box=scroll.current?.getBoundingClientRect();if(box)st.zoomTime(st.density*(e.key==='-'||e.key==='_'?1/1.5:1.5),box.left+box.width/2);return;}
       const key=e.key.toLowerCase(),edit=!st.disabled&&!!st.changeProject,control=e.target instanceof HTMLElement&&!!e.target.closest('[role=slider],.trim-handle,.zoom-block,.motion-layer-span,[data-item]');
       // ⌘B cuts at the playhead (the selected clips, else the clip there); ⇧⌘B cuts everything there.
-      if(e.metaKey&&!e.ctrlKey&&!e.altKey&&key==='b'){e.preventDefault();if(edit)st.split(e.shiftKey);return;}
+      if(command&&!e.altKey&&key==='b'){e.preventDefault();if(edit)st.split(e.shiftKey);return;}
       // ⌃' and ⌃; go to the next and previous marker.
       if(e.ctrlKey&&!e.metaKey&&!e.altKey&&(e.code==='Quote'||e.code==='Semicolon')){e.preventDefault();const marks=(st.project.markers??[]).map(m=>m.frame).sort((a,b)=>a-b),to=e.code==='Quote'?marks.find(f=>f>st.frame):marks.reverse().find(f=>f<st.frame);if(to!==undefined)st.seek(to);return;}
       if(command)return;
@@ -288,8 +299,8 @@ export function Timeline({selectedBeatIds=[], selectBeats, recordBeats, recordin
       if(e.key==='Escape'&&st.range){setRange(null);return;}
       if(e.key==='Escape'&&st.selectedItems.length&&st.selectItems){st.selectItems([]);return;}
       // ↑ and ↓ go to the previous and next edit point; Home and End to the film's start and end.
-      if(!control&&!e.shiftKey&&(e.key==='ArrowUp'||e.key==='ArrowDown')){e.preventDefault();const points=editPoints(st.project).map(f=>Math.min(f,st.total-1)),to=e.key==='ArrowDown'?points.find(f=>f>st.frame):points.reverse().find(f=>f<st.frame);if(to!==undefined)st.seek(to);return;}
-      if(!control&&(e.key==='Home'||e.key==='End')){e.preventDefault();st.seek(e.key==='Home'?0:st.total-1);return;}
+      if(navigates&&!control&&!e.shiftKey&&(e.key==='ArrowUp'||e.key==='ArrowDown')){e.preventDefault();const points=editPoints(st.project).map(f=>Math.min(f,st.total-1)),to=e.key==='ArrowDown'?points.find(f=>f>st.frame):points.reverse().find(f=>f<st.frame);if(to!==undefined)st.seek(to);return;}
+      if(navigates&&!control&&(e.key==='Home'||e.key==='End')){e.preventDefault();st.seek(e.key==='Home'?0:st.total-1);return;}
       // , and . nudge the selected sounds and layers a frame (Shift: ten).
       if((e.code==='Comma'||e.code==='Period')&&st.selectedItems.length&&edit){e.preventDefault();const by=(e.code==='Comma'?-1:1)*(e.shiftKey?10:1),items=st.selectedItems;st.changeProject!(p=>moveItems(p,items,by,projectDuration(p)));return;}
       // J, K, L shuttle (in Automation, L is the line tool).
@@ -297,9 +308,9 @@ export function Timeline({selectedBeatIds=[], selectBeats, recordBeats, recordin
       // I and O mark a range; X marks the clip under the playhead; Delete takes the range out of everything.
       if(!e.shiftKey&&(key==='i'||key==='o')&&st.changeProject){e.preventDefault();const f=st.frame;setRange(r=>key==='i'?{start:f,end:r&&r.end>f?r.end:st.total}:{start:r&&r.start<f+1?r.start:0,end:Math.min(st.total,f+1)});return;}
       if(!e.shiftKey&&key==='x'&&st.changeProject){e.preventDefault();const s=scheduleProject(st.project).find(x=>st.frame>=x.startFrame&&st.frame<x.startFrame+x.durationFrames);if(s)setRange({start:s.startFrame,end:s.startFrame+s.durationFrames});return;}
-      if((e.key==='Backspace'||e.key==='Delete')&&st.range&&edit&&!control){e.preventDefault();const cut=st.range;if(cut.start<=0&&cut.end>=st.total){st.notify?.('A video keeps at least one frame',true);return;}st.changeProject!(p=>deleteTimelineRanges(p,[{startFrame:cut.start,endFrame:cut.end}]));setRange(null);st.seek(cut.start);st.notify?.(`Removed ${secondsLabel((cut.end-cut.start)/fps)} from everything · ⌘Z to undo`);return;}
+      if((e.key==='Backspace'||e.key==='Delete')&&st.range&&edit&&!control){e.preventDefault();const cut=st.range;if(cut.start<=0&&cut.end>=st.total){st.notify?.('A video keeps at least one frame',true);return;}try{deleteTimelineRanges(st.project,[{startFrame:cut.start,endFrame:cut.end}]);}catch(err){st.notify?.(err instanceof Error?err.message:'That range can’t be removed',true);return;}st.changeProject!(p=>deleteTimelineRanges(p,[{startFrame:cut.start,endFrame:cut.end}]));setRange(null);st.seek(cut.start);st.notify?.(`Removed ${secondsLabel((cut.end-cut.start)/st.fps)} from everything · ⌘Z to undo`);return;}
       // M adds a marker at the playhead.
-      if(!e.shiftKey&&key==='m'&&edit){e.preventDefault();const f=Math.min(st.frame,st.total-1);if((st.project.markers??[]).some(m=>m.frame===f))return;st.changeProject!(p=>({...p,markers:[...(p.markers??[]),{id:`marker-${Date.now().toString(36)}${Math.random().toString(36).slice(2,6)}`,frame:f}].sort((a,b)=>a.frame-b.frame)}));st.notify?.(`Marker at ${secondsLabel(f/fps)} · ⌃' and ⌃; jump between markers`);return;}
+      if(!e.shiftKey&&key==='m'&&edit){e.preventDefault();const f=Math.min(st.frame,st.total-1);if((st.project.markers??[]).some(m=>m.frame===f))return;st.changeProject!(p=>({...p,markers:[...(p.markers??[]),{id:`marker-${Date.now().toString(36)}${Math.random().toString(36).slice(2,6)}`,frame:f}].sort((a,b)=>a.frame-b.frame)}));st.notify?.(`Marker at ${secondsLabel(f/st.fps)} · ⌃' and ⌃; jump between markers`);return;}
       // ⇧Z fits the whole film in view.
       if(e.shiftKey&&key==='z'){e.preventDefault();finishRef.current(true);scrollStart.current=0;setDensity(1);return;}
       if(e.shiftKey)return;
@@ -375,7 +386,7 @@ export function Timeline({selectedBeatIds=[], selectBeats, recordBeats, recordin
     if(changeProject)openMenu(e,[{label:'Add text at playhead',run:()=>addLayer('text')},{label:'Add zoom at playhead',run:()=>addZoom()}]);
   };
   const seekPointer = (e: React.PointerEvent) => { const box = laneRect(); if (box) seek(Math.max(0, Math.min(total - 1, Math.round((e.clientX - box.left) / box.width * duration)))); };
-  return <section className={`timeline ${automationView?'automation-on':''}`}  aria-label="Editing timeline" style={{['--lane-scale' as string]:laneScale,['--track-h' as string]:`${TRACK_HEIGHT}px`}}>{trackHeightCss?<style>{trackHeightCss}</style>:null}<div className="timeline-toolbar">
+  return <section ref={rootRef} className={`timeline ${automationView?'automation-on':''}`}  aria-label="Editing timeline" style={{['--lane-scale' as string]:laneScale,['--track-h' as string]:`${TRACK_HEIGHT}px`}}>{trackHeightCss?<style>{trackHeightCss}</style>:null}<div className="timeline-toolbar">
         {/* One row in clear groups (Liam, 11-24: "it's too hectic lets have clear dropdown with clean groupings"): the
             tools; delete; everything that adds to the video in one Add menu, grouped; Punch in; and on the
             right, View (what the timeline shows) and its zoom. */}

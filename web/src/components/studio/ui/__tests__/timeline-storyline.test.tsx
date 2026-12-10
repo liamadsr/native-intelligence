@@ -27,10 +27,10 @@ beforeEach(() => {
   HTMLElement.prototype.releasePointerCapture ??= () => {}
   globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} } as unknown as typeof ResizeObserver
 })
-afterEach(() => { act(() => root?.unmount()); host?.remove(); root = null; host = null; setStudioRoot(null); vi.restoreAllMocks() })
+afterEach(() => { act(() => root?.unmount()); host?.remove(); root = null; host = null; live.keysAllowed = undefined; setStudioRoot(null); vi.restoreAllMocks() })
 
 type Spies = { begin: ReturnType<typeof vi.fn>; end: ReturnType<typeof vi.fn>; split: ReturnType<typeof vi.fn>; shuttle: ReturnType<typeof vi.fn> }
-const live: { project: EditorProject; frame: number; selected: string[] } = { project: storylineFixture(), frame: 0, selected: [] }
+const live: { project: EditorProject; frame: number; selected: string[]; keysAllowed?: (e: KeyboardEvent) => boolean } = { project: storylineFixture(), frame: 0, selected: [] }
 
 function Harness({ frame: startFrame, spies }: { frame: number; spies: Spies }) {
   const [project, setProject] = useState(storylineFixture), [frame, setFrame] = useState(startFrame)
@@ -42,7 +42,7 @@ function Harness({ frame: startFrame, spies }: { frame: number; spies: Spies }) 
     beginEdit={spies.begin} endEdit={spies.end} disabled={false} words={[]} selectedWordIds={[]} selectWord={() => {}} deleteWords={() => {}}
     selectedMotionLayerId="primary" selectedMotionTrackId={null} selectMotion={() => {}} editMotion={() => {}} editMotionLayer={() => {}}
     changeProject={fn => setProject(p => fn(p))} selectedItems={items} selectItems={setItems}
-    selectMixed={(ids, picked) => { setSelectedIds(ids); setItems(picked) }} shuttle={spies.shuttle} />
+    selectMixed={(ids, picked) => { setSelectedIds(ids); setItems(picked) }} shuttle={spies.shuttle} keysAllowed={live.keysAllowed} />
 }
 
 function render(frame = 0) {
@@ -57,7 +57,7 @@ function render(frame = 0) {
 
 const clipButton = (id: string) => host!.querySelector(`[data-clip="${id}"] .clip-select`) as HTMLElement
 const handle = (id: string, side: 'start' | 'end') => host!.querySelector(`[data-clip="${id}"] .clip-trim.${side}`) as HTMLElement
-const pointer = (type: string, x: number) => new PointerEvent(type, { bubbles: true, cancelable: true, button: 0, pointerId: 1, clientX: x, clientY: 100 })
+const pointer = (type: string, x: number, buttons = type === 'pointerup' ? 0 : 1) => new PointerEvent(type, { bubbles: true, cancelable: true, button: 0, buttons, pointerId: 1, clientX: x, clientY: 100 })
 /** Press at `from`, move through the points, release at the last. */
 function drag(el: HTMLElement, from: number, ...to: number[]) {
   act(() => { el.dispatchEvent(pointer('pointerdown', from)) })
@@ -190,3 +190,76 @@ describe('keys', () => {
     expect(spies.shuttle.mock.calls).toEqual([[1], [-1], [0]])
   })
 })
+
+describe('keys belong to the edit page', () => {
+  /** A control outside the timeline (`role` given), holding the focus. */
+  const outside = (className: string, role?: string) => {
+    const box = document.createElement('div'); box.className = className; if (role) box.setAttribute('role', role)
+    const button = document.createElement('button'); box.appendChild(button); host!.appendChild(box); return button
+  }
+  const press = (target: HTMLElement, key: string, init: KeyboardEventInit = {}) => {
+    const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...init })
+    act(() => { target.dispatchEvent(event) })
+    return event
+  }
+
+  it('leaves every key alone when the Studio says the page is not the edit page (or a dialog is open)', () => {
+    live.keysAllowed = () => false
+    const spies = render(200)
+    key('m'); key('b', { metaKey: true }); key('j'); key('ArrowDown')
+    expect(live.project.markers!.map(m => m.frame)).toEqual([120, 450, 690])
+    expect(spies.split).not.toHaveBeenCalled()
+    expect(spies.shuttle).not.toHaveBeenCalled()
+    expect(live.frame).toBe(200)
+  })
+
+  it('moves the playhead with arrows, Home and End only from the page or the timeline, never from another control', () => {
+    const spies = render(450)
+    const nudge = outside('preview-layer-controls')
+    const event = press(nudge, 'ArrowUp')
+    expect(live.frame).toBe(450)
+    expect(event.defaultPrevented).toBe(false)
+    const bar = outside('timeline-resize', 'separator')
+    press(bar, 'Home')
+    expect(live.frame).toBe(450)
+    // The bar keeps its arrows, not the timeline's other keys.
+    press(bar, 'j')
+    expect(spies.shuttle).toHaveBeenCalledWith(-1)
+    key('ArrowUp')
+    expect(live.frame).toBe(300)
+  })
+
+  it('leaves menus their own keys', () => {
+    render(200)
+    const item = outside('context-menu', 'menu')
+    press(item, 'ArrowDown'); press(item, 'm')
+    expect(live.frame).toBe(200)
+    expect(live.project.markers!.map(m => m.frame)).toEqual([120, 450, 690])
+    // The same keys from the page do act.
+    key('m')
+    expect(live.project.markers!.map(m => m.frame)).toEqual([120, 200, 450, 690])
+  })
+
+  it('cuts with Ctrl+B too (Windows)', () => {
+    const spies = render(450)
+    key('b', { ctrlKey: true })
+    expect(spies.split).toHaveBeenCalledWith(false)
+  })
+})
+
+describe('a drag released outside the window', () => {
+  it('ends where it was at the next move with no button held', () => {
+    const spies = render()
+    const el = clipButton('c3')
+    act(() => { el.dispatchEvent(pointer('pointerdown', 750)) })
+    act(() => { el.dispatchEvent(pointer('pointermove', 300)) })
+    act(() => { el.dispatchEvent(pointer('pointermove', 40)) })
+    // Back over the page with the button already up: the drag is over, and later moves change nothing.
+    act(() => { window.dispatchEvent(pointer('pointermove', 600, 0)) })
+    act(() => { window.dispatchEvent(pointer('pointermove', 800, 0)) })
+    expect(spies.end).toHaveBeenCalledTimes(1)
+    expect(spies.end).toHaveBeenCalledWith(false)
+    expect(starts()).toEqual([['c3', 0], ['c1', 300], ['c2', 600]])
+  })
+})
+

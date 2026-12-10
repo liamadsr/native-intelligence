@@ -7,19 +7,21 @@
  *   is cut, they start at the cut with the rest of them; when everything under them is cut, they go too.
  * - Content (zoom and picture automation points, the camera recorded beside the screen, storyboard beats, markers) is
  *   tied to the frames it sits on: cut frames take it with them, kept frames carry it to their new place.
- * - The voice recorded with a take (its synced microphone and computer sound) is rebuilt under its clips after every edit,
- *   each piece keeping its gain, fades and id.
+ * - The sound recorded with a take (its synced microphone and computer sound) follows its clips: each clip keeps the
+ *   stretch of the recording it had, with the person's own edits to it (a piece cut out stays out, a split stays split,
+ *   each piece keeps its id, gain and fades), and footage an edit newly shows brings its sound along.
  * - Music stays where it is: a bed under the whole film does not jump about when the picture is rearranged.
  *
  * Every function here is pure: it takes a project and returns the edited one (or the same object when nothing
  * changed), so one call is one undo step and a drag recomputes from where it started.
  */
-import type { EditorProject, EditorClip } from './contracts'
+import type { EditorProject, EditorClip, EditorAudioTrack } from './contracts'
 import { clipTrim } from './interaction'
-import { scheduleProject, projectDuration, splitClip, trimClip, type ScheduledClip } from './timeline'
-import { parseSyncLabel, resyncAudio } from './take-project'
+import { scheduleProject, projectDuration, splitClip, trimClip, normalizeProjectZooms, type ScheduledClip } from './timeline'
+import { parseSyncLabel } from './take-project'
 import { segmentEndFrame } from './audio-segments'
-import { sliceMotionTrack } from './motion'
+import { sliceMotion, sliceMotionTrack } from './motion'
+import { clipView } from './shots'
 import { splitItem, timelineSpans } from './timeline-selection'
 
 /** Old timeline frames [from, to) now play at [at, atEnd). Frames no piece covers were cut. */
@@ -51,9 +53,9 @@ export function timeMap(before: EditorProject, after: EditorProject, origin: (cl
       const from = timelineFrame(o, fps, a), to = timelineFrame(o, fps, b), at = timelineFrame(n, fps, a), atEnd = timelineFrame(n, fps, b)
       if (to > from && atEnd > at) pieces.push({ from, to, at, atEnd })
     }
-    // The held last picture stays with its clip when both still end on the same source frame.
-    if (o.clip.holdEndFrames && n.clip.holdEndFrames && o.clip.trimEndSourceFrame === n.clip.trimEndSourceFrame)
-      pieces.push({ from: playedEnd(o), to: o.startFrame + o.durationFrames, at: playedEnd(n), atEnd: n.startFrame + n.durationFrames })
+    // The held last picture stays with its clip, frame for frame from its start (a shorter hold loses its end).
+    const hold = Math.min(o.clip.holdEndFrames, n.clip.holdEndFrames)
+    if (hold > 0) pieces.push({ from: playedEnd(o), to: playedEnd(o) + hold, at: playedEnd(n), atEnd: playedEnd(n) + hold })
   }
   return { pieces: pieces.sort((x, y) => x.from - y.from), oldTotal: projectDuration(before), newTotal: projectDuration(after) }
 }
@@ -121,7 +123,7 @@ function freshId(base: string, used: Set<string>, tag: string) {
  * Carry everything on the timeline from `before` to the clips of `after` (whose other fields are still `before`'s),
  * through `map`. See the top of this file for what moves how.
  */
-export function carryTimeline(before: EditorProject, after: EditorProject, map: TimeMap): EditorProject {
+export function carryTimeline(before: EditorProject, after: EditorProject, map: TimeMap, origin: (clipId: string) => string | undefined = id => id): EditorProject {
   const fps = after.output.fps, total = map.newTotal
   const point = <P extends { frame: number }>(points: P[]) => {
     const moved = points.flatMap(p => { const frame = mapFrame(map, p.frame); return frame === null ? [] : [{ ...p, frame }] }).sort((a, b) => a.frame - b.frame)
@@ -167,7 +169,11 @@ export function carryTimeline(before: EditorProject, after: EditorProject, map: 
     }
     presenterTrack = segments.length ? { ...presenter, segments } : null
   }
+  // No camera left: the clips that showed it show the screen (as a punch-in does when its take brings no camera).
+  const clips = presenter && !presenterTrack ? after.clips.map(clip => clipView(clip).main === 'camera' ? { ...clip, view: { ...clipView(clip), main: 'screen', bubble: false } } : clip) : after.clips
   // Beats follow their frames and stay in order without overlapping (a beat pushed by the one before keeps its length).
+  // A beat whose frames were all cut goes with them, as a marker on a deleted clip does (undo brings it back): kept,
+  // it would push every later beat off its footage.
   let storyboard = after.storyboard
   if (storyboard) {
     const beats = storyboard.beats.flatMap(beat => { const range = mapRange(map, beat.startFrame, beat.startFrame + beat.durationFrames); return range ? [{ ...beat, startFrame: range.start, durationFrames: range.end - range.start }] : [] })
@@ -175,38 +181,90 @@ export function carryTimeline(before: EditorProject, after: EditorProject, map: 
     let last = 0
     storyboard = { ...storyboard, beats: beats.map(beat => { const startFrame = Math.max(beat.startFrame, last); last = startFrame + beat.durationFrames; return startFrame === beat.startFrame ? beat : { ...beat, startFrame } }) }
   }
-  const carried: EditorProject = { ...after, audioTracks,
+  const carried: EditorProject = { ...after, clips, audioTracks,
     ...(after.layers ? { layers } : {}),
     presenterTrack: presenterTrack ?? null,
     ...(after.automation ? { automation: { lanes: after.automation.lanes.map(lane => ({ ...lane, points: point(lane.points) })).filter(lane => lane.points.length) } } : {}),
     ...(after.markers ? { markers: point(after.markers).filter(m => m.frame < total) } : {}),
     ...(storyboard ? { storyboard } : {}) }
-  return resyncKeeping(before, carried)
+  return carrySynced(before, carried, origin)
 }
 
+type AudioSegment = EditorAudioTrack['segments'][number]
+const EPS = 1e-6
+const seconds = (value: number) => Math.round(value * 1e6) / 1e6
+
 /**
- * Rebuild the take's synced voice under its clips (take-project's resyncAudio), each new piece keeping the id, gain
- * and fades of the piece it came from: the fade in only when it still starts where it did, the fade out only when it
- * still ends where it did.
+ * The take's own sound under the clips of `project` (whose other sound is already carried), from `before`'s. Each clip
+ * gets the stretch of the recording its clip in `before` (`origin`) had, as the person left it: pieces cut out stay
+ * out, splits stay, and each piece keeps the id, gain and fades of the piece it overlaps most (a fade only where its
+ * edge is still the same moment of the recording). Footage the edit newly shows brings its sound when the edge it
+ * grew from had sound. Clips played faster than real time get none, as take-project's resyncAudio does.
  */
-export function resyncKeeping(before: EditorProject, project: EditorProject): EditorProject {
-  const synced = resyncAudio(project)
-  if (synced === project) return project
-  const fps = project.output.fps, used = new Set<string>()
-  for (const track of synced.audioTracks) for (const s of track.segments) if (!parseSyncLabel(s.label)) used.add(s.id)
-  return { ...synced, audioTracks: synced.audioTracks.map(track => {
+function carrySynced(before: EditorProject, project: EditorProject, origin: (clipId: string) => string | undefined): EditorProject {
+  const fps = project.output.fps, oldSchedule = new Map(scheduleProject(before).map(s => [s.clip.id, s])), newSchedule = scheduleProject(project)
+  const out: { track: number; segment: AudioSegment; match?: AudioSegment; overlap: number }[] = []
+  let synced = false
+  project.audioTracks.forEach((track, trackIndex) => {
     const old = (before.audioTracks.find(t => t.id === track.id)?.segments ?? []).filter(s => parseSyncLabel(s.label))
-    return { ...track, segments: track.segments.map(s => {
-      if (!parseSyncLabel(s.label)) return s
-      const match = old.find(o => o.assetId === s.assetId && o.label === s.label && s.trimStartSeconds >= o.trimStartSeconds - 0.5 / fps && s.trimStartSeconds < o.trimEndSeconds)
-      if (!match) { used.add(s.id); return s }
-      const id = used.has(match.id) ? s.id : match.id
-      used.add(id)
-      const sameStart = Math.abs(s.trimStartSeconds - match.trimStartSeconds) < 1 / fps, sameEnd = Math.abs(s.trimEndSeconds - match.trimEndSeconds) < 1 / fps
-      return { ...s, id, ...(match.gain !== undefined ? { gain: match.gain } : {}),
-        ...(sameStart && match.fadeInSeconds !== undefined ? { fadeInSeconds: match.fadeInSeconds } : {}),
-        ...(sameEnd && match.fadeOutSeconds !== undefined ? { fadeOutSeconds: match.fadeOutSeconds } : {}) }
-    }) }
+    const keys = new Map<string, AudioSegment[]>()
+    for (const piece of old) keys.set(`${piece.assetId}|${piece.label}`, [...(keys.get(`${piece.assetId}|${piece.label}`) ?? []), piece])
+    if (keys.size) synced = true
+    for (const pieces of keys.values()) {
+      const { assetId, label } = pieces[0]!, sync = parseSyncLabel(label)!, audio = project.assets.find(a => a.id === assetId)
+      if (!audio || audio.kind !== 'audio') continue
+      const length = audio.durationSeconds ?? 0
+      // The stretch of the recording a clip plays: audio time = screen time - offset, inside the recording.
+      const range = (s: ScheduledClip | undefined) => {
+        if (!s || s.asset.id !== sync.screenAssetId || s.clip.playbackRate !== 1 || !s.asset.sourceFps) return null
+        const from = s.clip.trimStartSourceFrame / s.asset.sourceFps - sync.offsetSeconds, to = s.clip.trimEndSourceFrame / s.asset.sourceFps - sync.offsetSeconds
+        const start = Math.max(0, from), end = Math.min(length, to)
+        return end - start >= 1 / fps ? { from, start, end } : null
+      }
+      for (const n of newSchedule) {
+        const now = range(n)
+        if (!now) continue
+        const o = oldSchedule.get(origin(n.clip.id) ?? ''), was = range(o)
+        let kept: [number, number][] = [[now.start, now.end]], cuts: number[] = [], under: AudioSegment[] = []
+        if (o && was) {
+          const span = [o.startFrame, playedEnd(o)] as const
+          under = pieces.filter(p => p.startFrame < span[1] && segmentEndFrame(p, fps) > span[0] && Math.min(p.trimEndSeconds, was.end) > Math.max(p.trimStartSeconds, was.start))
+          kept = under.map(p => [Math.max(p.trimStartSeconds, was.start), Math.min(p.trimEndSeconds, was.end)])
+          if (now.start < was.start && under.some(p => p.trimStartSeconds <= was.start + 1 / fps)) kept.push([now.start, was.start])
+          if (now.end > was.end && under.some(p => p.trimEndSeconds >= was.end - 1 / fps)) kept.push([was.end, now.end])
+          // Where the person split or trimmed the sound inside the clip, it stays split.
+          cuts = under.flatMap(p => [p.trimStartSeconds, p.trimEndSeconds]).filter(t => t > was.start + EPS && t < was.end - EPS)
+        }
+        const merged: [number, number][] = []
+        for (const [a, b] of kept.map(([a, b]) => [Math.max(a, now.start), Math.min(b, now.end)] as [number, number]).filter(([a, b]) => b > a).sort((x, y) => x[0] - y[0])) {
+          const last = merged.at(-1)
+          if (last && a <= last[1] + EPS) last[1] = Math.max(last[1], b); else merged.push([a, b])
+        }
+        for (const [a, b] of merged) {
+          const edges = [a, ...cuts.filter(t => t > a + EPS && t < b - EPS).sort((x, y) => x - y), b]
+          for (let i = 0; i + 1 < edges.length; i++) {
+            const start = edges[i]!, end = edges[i + 1]!
+            if (end - start < 1 / fps) continue
+            let match: AudioSegment | undefined, overlap = 0
+            for (const p of under) { const shared = Math.min(end, p.trimEndSeconds) - Math.max(start, p.trimStartSeconds); if (shared > overlap) { overlap = shared; match = p } }
+            out.push({ track: trackIndex, match, overlap, segment: { id: '', assetId, startFrame: n.startFrame + Math.round((start - now.from) * fps), trimStartSeconds: seconds(start), trimEndSeconds: seconds(end), label,
+              ...(match?.gain !== undefined ? { gain: match.gain } : {}),
+              ...(match?.fadeInSeconds !== undefined && Math.abs(start - match.trimStartSeconds) < 1 / fps ? { fadeInSeconds: match.fadeInSeconds } : {}),
+              ...(match?.fadeOutSeconds !== undefined && Math.abs(end - match.trimEndSeconds) < 1 / fps ? { fadeOutSeconds: match.fadeOutSeconds } : {}) } })
+          }
+        }
+      }
+    }
+  })
+  if (!synced) return project
+  // Each old piece's id goes to the new piece that overlaps it most; the rest get fresh ones.
+  const used = new Set(project.audioTracks.flatMap(t => t.segments.filter(s => !parseSyncLabel(s.label)).map(s => s.id)))
+  for (const entry of [...out].sort((a, b) => b.overlap - a.overlap)) if (entry.match && !used.has(entry.match.id)) { entry.segment.id = entry.match.id; used.add(entry.match.id) }
+  for (const entry of out) if (!entry.segment.id) entry.segment.id = freshId(entry.match?.id ?? `sync-${entry.segment.assetId}`, used, 's')
+  return { ...project, audioTracks: project.audioTracks.map((track, index) => {
+    const pieces = out.filter(entry => entry.track === index).map(entry => entry.segment)
+    const rest = track.segments.filter(s => !parseSyncLabel(s.label))
+    return rest.length === track.segments.length && !pieces.length ? track : { ...track, segments: [...rest, ...pieces].sort((a, b) => a.startFrame - b.startFrame) }
   }) }
 }
 
@@ -220,7 +278,7 @@ export function lineage(before: EditorProject, after: EditorProject) {
 
 /** Apply a storyline edit: the new clips, then everything else carried to them. */
 function carry(before: EditorProject, after: EditorProject, map = timeMap(before, after, lineage(before, after))) {
-  return after === before ? before : carryTimeline(before, after, map)
+  return after === before ? before : carryTimeline(before, after, map, lineage(before, after))
 }
 
 /** Delete clips and close the gap (a ripple delete). Everything attached to them goes; everything after moves up. */
@@ -242,8 +300,25 @@ export function rippleTrim(project: EditorProject, clipId: string, startSourceFr
 export function rippleTrimBy(project: EditorProject, clipId: string, edge: 'start' | 'end', delta: number): EditorProject {
   const s = scheduleProject(project).find(v => v.clip.id === clipId)
   if (!s || !delta) return project
+  // A clip that holds its last picture ends with the hold: its end edge lengthens or shortens the hold first.
+  const hold = s.clip.holdEndFrames
+  if (edge === 'end' && hold) {
+    if (delta >= -hold) return carry(project, withHold(project, clipId, hold + Math.round(delta)))
+    const bare = withHold(project, clipId, 0), b = scheduleProject(bare).find(v => v.clip.id === clipId)!
+    const [start, end] = clipTrim(b.clip, b.asset, project.output.fps, 'end', delta + hold)
+    return carry(project, trimClip(bare, clipId, start, end))
+  }
   const [start, end] = clipTrim(s.clip, s.asset, project.output.fps, edge, delta)
   return rippleTrim(project, clipId, start, end)
+}
+
+/** A clip with its held last picture set to `hold` frames (its motion cut to its new length when it gets shorter). */
+function withHold(project: EditorProject, clipId: string, hold: number): EditorProject {
+  const s = scheduleProject(project).find(v => v.clip.id === clipId)
+  if (!s || s.clip.holdEndFrames === hold) return project
+  const length = s.durationFrames - s.clip.holdEndFrames + hold
+  return normalizeProjectZooms({ ...project, clips: project.clips.map(c => c.id !== clipId ? c : { ...c, holdEndFrames: hold,
+    motion: hold < c.holdEndFrames ? sliceMotion(c.motion, 0, length, project.output.fps, project.assets, c.playbackRate) : c.motion }) })
 }
 
 /** Trim the start or end of the clip under `frame` (or `clipId`) to `frame`: ⌥[ and ⌥]. */
@@ -306,13 +381,16 @@ const neighbours = (project: EditorProject, clipId: string) => {
   return { schedule, index, s: schedule[index], prev: schedule[index - 1], next: schedule[index + 1] }
 }
 
+/** The longest a held last picture can get by dragging (ten minutes at 30 fps). */
+const MAX_HOLD = 18000
+
 /** Timeline frames an edge can move: [most left, most right] for a clip's start or end edge. */
 export function edgeRoom(s: ScheduledClip, edge: 'start' | 'end', fps: number): [number, number] {
   const perSource = fps / s.asset.sourceFps! / s.clip.playbackRate, minimum = Math.max(1, Math.ceil(s.asset.sourceFps! * s.clip.playbackRate / fps))
   const played = s.durationFrames - s.clip.holdEndFrames, shrink = Math.max(0, played - Math.ceil(minimum * perSource))
-  return edge === 'start'
-    ? [-Math.floor(s.clip.trimStartSourceFrame * perSource), shrink]
-    : [-shrink, Math.floor((s.asset.sourceFrames! - s.clip.trimEndSourceFrame) * perSource)]
+  if (edge === 'start') return [-Math.floor(s.clip.trimStartSourceFrame * perSource), shrink]
+  // A held clip's end edge shortens the hold and then the footage, and lengthens the hold.
+  return s.clip.holdEndFrames ? [-(shrink + s.clip.holdEndFrames), MAX_HOLD - s.clip.holdEndFrames] : [-shrink, Math.floor((s.asset.sourceFrames! - s.clip.trimEndSourceFrame) * perSource)]
 }
 
 /**

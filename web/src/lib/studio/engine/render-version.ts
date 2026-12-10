@@ -25,7 +25,8 @@ export const RENDER_LEDGER: readonly { version: string; sources: string; chain: 
   { version: '2026-11-14.5', sources: '9dd4dbed4f62f5f3df9188450bcf7b02dc8f84898c2799544a799d7a27eacb07', chain: '1f8ebb79a557ef6716397e5209040b994d04b9583a5bb27755aa66c68a766362' },
   { version: '2026-11-14.6', sources: '7415b5f76de345255fa34f34fc16a83ae61c696e450b7c7cd76fb543adee7ab7', chain: '114616688c86076fdee3630d34d80ec77cde7f14ce17c1ef5545bb14c27b1f55' },
   { version: '2026-11-24.1', sources: '880dba734513dfdb56f5910303206044b49b01eebf8caa87746cb1231137749e', chain: 'a562fd1387f23f16b28eb637d46c9efa9d38032dfb81ab7df8cd37dbeecb4361' },
-  { version: '2026-12-10.1', sources: '5d17e94f35e2aa0508940b6e3523cc0e4a0f02cf93930f7e429f357732acdeee', chain: 'c8577ded273d3863f1fe397b7d68d7947735b228389859619c726dc33469de50' },]
+  { version: '2026-12-10.1', sources: '5d17e94f35e2aa0508940b6e3523cc0e4a0f02cf93930f7e429f357732acdeee', chain: 'c8577ded273d3863f1fe397b7d68d7947735b228389859619c726dc33469de50' },
+  { version: '2026-12-10.2', sources: 'b629ef7c88a896543f6d9ba4273793bd50999eed033ac397fbabcc3d857cddf7', chain: 'ae0f46c8cd391b7aff24f3cd7647cd375f98db14744f2de958909f578965f388' },]
 
 /** The version in force: the ledger's last line. */
 export const STUDIO_RENDER_VERSION = RENDER_LEDGER[RENDER_LEDGER.length - 1]!.version
