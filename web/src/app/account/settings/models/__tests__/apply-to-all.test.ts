@@ -36,6 +36,7 @@ function withMaple(data: AiJobsResponse): { data: AiJobsResponse; places: JobPla
         },
         claudeCode: { state: 'unavailable', reason: 'Claude Code isn’t installed on Maple Mac.' },
         codex: { state: 'unavailable', reason: 'Codex isn’t installed on Maple Mac.' },
+        copilot: { state: 'unavailable', reason: 'GitHub Copilot isn’t installed on Maple Mac.' },
       },
     ],
   }

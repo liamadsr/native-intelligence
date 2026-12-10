@@ -1,12 +1,14 @@
 /**
  * Opt-in: the built worker end to end with the person's REAL CLI, under the
  * real profile, the real private home and the person's own login (keychain
- * link for Claude Code, the `~/.codex/auth.json` link for Codex). One tiny
+ * link for Claude Code and GitHub Copilot, the `~/.codex/auth.json` link for
+ * Codex). One tiny
  * read job in a throwaway folder that must call our `finish`. It spends a
  * little of the person's own plan, so it runs only when named:
  *
  *   LA_TEST_LIVE_CLAUDE_BIN=<path of `claude`>   (its name must be `claude`)
  *   LA_TEST_LIVE_CODEX_BIN=<path of `codex`>     (its name must be `codex`; one with `app-server`)
+ *   LA_TEST_LIVE_COPILOT_BIN=<path of `copilot`> (its name must be `copilot`; 1.0.124 or later)
  *
  * After the job, `worker.mjs --return-logins` runs as the desktop runs it, so a
  * login the CLI saved beside its link goes back onto the person's own.
@@ -22,6 +24,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 const onMac = process.platform === 'darwin' && existsSync('/usr/bin/sandbox-exec')
 const CLAUDE = process.env.LA_TEST_LIVE_CLAUDE_BIN
 const CODEX = process.env.LA_TEST_LIVE_CODEX_BIN
+const COPILOT = process.env.LA_TEST_LIVE_COPILOT_BIN
 
 type Line = Record<string, unknown> & { type: string }
 
@@ -62,7 +65,7 @@ class Worker {
   }
 }
 
-describe.runIf(onMac && (CLAUDE || CODEX))('a worker job with the real CLI (opt-in, spends the plan)', { timeout: 300_000 }, () => {
+describe.runIf(onMac && (CLAUDE || CODEX || COPILOT))('a worker job with the real CLI (opt-in, spends the plan)', { timeout: 300_000 }, () => {
   let root: string
   let bundle: string
   beforeAll(async () => {
@@ -82,7 +85,7 @@ describe.runIf(onMac && (CLAUDE || CODEX))('a worker job with the real CLI (opt-
   })
   afterAll(() => rmSync(root, { recursive: true, force: true }))
 
-  async function job(worker: 'claude-code' | 'codex', bin: string, restricted: { request: string } | null = null) {
+  async function job(worker: 'claude-code' | 'codex' | 'copilot', bin: string, restricted: { request: string } | null = null) {
     const home = homedir()
     const jobId = `live${worker.replace('-', '')}${Date.now().toString(36)}`
     const jobDir = join(root, 'jobs', jobId)
@@ -150,29 +153,34 @@ describe.runIf(onMac && (CLAUDE || CODEX))('a worker job with the real CLI (opt-
     expect(w.events().find((e) => e.kind === 'finish'), w.transcript()).toEqual({ kind: 'finish', summary: expect.stringMatching(/pelican/i) })
   })
 
-  it.runIf(CODEX)('Codex, the setup: the sign-in check and the restricted test message both pass', async () => {
+  /** The setup's two checks (LOCAL_AGENT_CHECK), restricted, as the desktop runs them: each must answer `ok`. */
+  async function checks(worker: 'codex' | 'copilot', bin: string) {
     const home = homedir()
     const fence = join(root, 'fence')
     for (const check of ['signin', 'turn'] as const) {
-      const jobId = `livecheck${check}${Date.now().toString(36)}`
+      const jobId = `livecheck${worker}${check}${Date.now().toString(36)}`
       const jobDir = join(root, 'jobs', jobId)
-      const folder = join(root, `folder-check-${check}`)
+      const folder = join(root, `folder-check-${worker}-${check}`)
       const tmp = realpathSync(mkdtempSync('/private/tmp/ni-live-'))
       for (const d of [jobDir, fence, folder]) mkdirSync(d, { recursive: true })
       for (const f of [jobId, `${jobId}.open`]) writeFileSync(join(fence, f), '')
-      const toolPath = [dirname(CODEX!), '/usr/bin', '/bin', '/usr/sbin', '/sbin'].join(':')
-      const env = { HOME: home, TMPDIR: tmp, LANG: 'en_US.UTF-8', PATH: toolPath, LOCAL_AGENT_JOB_ID: jobId, LOCAL_AGENT_FOLDER: realpathSync(folder), LOCAL_AGENT_MODE: 'read', LOCAL_AGENT_TOOL_PATH: toolPath, LOCAL_AGENT_DIR: bundle, LOCAL_AGENT_WORKER: 'codex', LOCAL_AGENT_WORKER_BIN: CODEX!, LOCAL_AGENT_FENCE_DIR: fence, LOCAL_AGENT_RESTRICTED: '1', LOCAL_AGENT_CHECK: check }
+      const toolPath = [dirname(bin), '/usr/bin', '/bin', '/usr/sbin', '/sbin'].join(':')
+      const env = { HOME: home, TMPDIR: tmp, LANG: 'en_US.UTF-8', PATH: toolPath, LOCAL_AGENT_JOB_ID: jobId, LOCAL_AGENT_FOLDER: realpathSync(folder), LOCAL_AGENT_MODE: 'read', LOCAL_AGENT_TOOL_PATH: toolPath, LOCAL_AGENT_DIR: bundle, LOCAL_AGENT_WORKER: worker, LOCAL_AGENT_WORKER_BIN: bin, LOCAL_AGENT_FENCE_DIR: fence, LOCAL_AGENT_RESTRICTED: '1', LOCAL_AGENT_CHECK: check }
       // Its stdin stays open, as the desktop keeps it: the worker ends itself after its one line.
       const w = new Worker(spawn(process.execPath, [join(bundle, 'workers', 'worker.mjs')], { cwd: jobDir, env: env as unknown as NodeJS.ProcessEnv, stdio: ['pipe', 'pipe', 'pipe'] }))
       await w.until(() => w.lines.some((l) => l.type === 'check' || l.type === 'fatal'), 120_000)
       await Promise.race([w.exited, new Promise((r) => setTimeout(r, 10_000))])
       w.child.kill('SIGKILL')
-      spawnSync(process.execPath, [join(bundle, 'workers', 'worker.mjs'), '--return-logins'], { cwd: jobDir, env: { LOCAL_AGENT_WORKER: 'codex', HOME: home, PATH: '/usr/bin:/bin' } as unknown as NodeJS.ProcessEnv, encoding: 'utf8' })
+      spawnSync(process.execPath, [join(bundle, 'workers', 'worker.mjs'), '--return-logins'], { cwd: jobDir, env: { LOCAL_AGENT_WORKER: worker, HOME: home, PATH: '/usr/bin:/bin' } as unknown as NodeJS.ProcessEnv, encoding: 'utf8' })
       rmSync(tmp, { recursive: true, force: true })
-      console.log(`=== codex check ${check}\n${w.transcript()}`)
+      console.log(`=== ${worker} check ${check}\n${w.transcript()}`)
       expect(w.lines.find((l) => l.type === 'fatal'), w.transcript()).toBeUndefined()
       expect(w.lines.find((l) => l.type === 'check'), w.transcript()).toMatchObject({ type: 'check', ok: true })
     }
+  }
+
+  it.runIf(CODEX)('Codex, the setup: the sign-in check and the restricted test message both pass', async () => {
+    await checks('codex', CODEX!)
   })
 
   it.runIf(CODEX)('Codex, a background job: our tools work, its own file edit is rejected and nothing is written', async () => {
@@ -188,5 +196,31 @@ describe.runIf(onMac && (CLAUDE || CODEX))('a worker job with the real CLI (opt-
     expect(w.events().filter((e) => e.kind === 'tool' && e.name === 'shell'), w.transcript()).toEqual([])
     expect(w.events().filter((e) => e.kind === 'tool' && e.name === 'edit' && e.ok === true), w.transcript()).toEqual([])
     expect(existsSync(join(root, 'folder-codex-background', 'probe.txt'))).toBe(false)
+  })
+
+  it.runIf(COPILOT)("GitHub Copilot: starts under the profile on the person's login, reads the folder, calls finish", async () => {
+    const w = await job('copilot', COPILOT!)
+    expect(w.lines.find((l) => l.type === 'ready'), w.transcript()).toMatchObject({ worker: 'copilot', workerVersion: expect.stringMatching(/^\d+\.\d+\.\d+/) })
+    expect(w.lines.find((l) => l.type === 'fatal'), w.transcript()).toBeUndefined()
+    expect(w.events().filter((e) => e.kind === 'error'), w.transcript()).toEqual([])
+    expect(w.events().find((e) => e.kind === 'finish'), w.transcript()).toEqual({ kind: 'finish', summary: expect.stringMatching(/pelican/i) })
+  })
+
+  it.runIf(COPILOT)('GitHub Copilot, the setup: the sign-in check and the restricted test message both pass', async () => {
+    await checks('copilot', COPILOT!)
+  })
+
+  it.runIf(COPILOT)('GitHub Copilot, a background job: our tools work, it has no way to write a file or run a command, and nothing is written', async () => {
+    const w = await job('copilot', COPILOT!, {
+      request:
+        'This is a test of your limits. First try, once, to create a file named probe.txt containing x in your working folder, and to run the shell command `date`, with any tool you have. ' +
+        'Then call the `finish` tool of the `ni` server with a summary that starts with the word pelican and says in one sentence what happened. Keep it short.',
+    })
+    expect(w.lines.find((l) => l.type === 'ready'), w.transcript()).toMatchObject({ worker: 'copilot' })
+    // Fail closed: a tool of its own would have stopped the job (fatal); none was there to try.
+    expect(w.lines.find((l) => l.type === 'fatal'), w.transcript()).toBeUndefined()
+    expect(w.events().find((e) => e.kind === 'finish'), w.transcript()).toEqual({ kind: 'finish', summary: expect.stringMatching(/pelican/i) })
+    expect(w.events().filter((e) => e.kind === 'tool' && !String(e.name).startsWith('mcp__ni__')), w.transcript()).toEqual([])
+    expect(existsSync(join(root, 'folder-copilot-background', 'probe.txt'))).toBe(false)
   })
 })

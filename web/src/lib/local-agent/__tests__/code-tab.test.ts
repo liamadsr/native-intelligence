@@ -98,7 +98,10 @@ describe('the agent picker', () => {
     const sections = codeAgentSections(STUDIO, null)
     expect(sections.native).toEqual({ id: null, label: 'Native Intelligence' })
     expect(sections.yours).toEqual([{ id: 'claude-code', label: 'Claude Code' }])
-    expect(sections.needsConnection).toEqual([{ id: 'codex', label: 'Codex' }])
+    expect(sections.needsConnection).toEqual([
+      { id: 'codex', label: 'Codex' },
+      { id: 'copilot', label: 'GitHub Copilot' },
+    ])
   })
 
   it('on that Mac, what it offers right now; anywhere else, what it last told the server', () => {
@@ -110,8 +113,8 @@ describe('the agent picker', () => {
   it('nothing known about the Mac: every known agent needs connection', () => {
     const sections = codeAgentSections(mac({ offeredWorkers: null }), null)
     expect(sections.yours).toEqual([])
-    expect(sections.needsConnection.map((o) => o.id)).toEqual(['claude-code', 'codex'])
-    expect(codeAgentSections(null, null).needsConnection).toHaveLength(2)
+    expect(sections.needsConnection.map((o) => o.id)).toEqual(['claude-code', 'codex', 'copilot'])
+    expect(codeAgentSections(null, null).needsConnection).toHaveLength(3)
   })
 
   it('the default is the Mac’s saved worker while it offers it, else Native Intelligence; only an offered agent may be picked', () => {

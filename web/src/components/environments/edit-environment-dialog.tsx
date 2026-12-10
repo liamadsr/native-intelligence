@@ -306,7 +306,7 @@ function AgentOnComputer({
           ? 'New coding conversations here start on Native Intelligence’s agent.'
           : `New coding conversations here start on ${workerLabel(value, mac.offeredWorkers)}, signed in as you on this computer. When you start a task’s coding here, it is picked for you and you can change it. Chats, and cards started without picking, keep Native Intelligence’s agent.`}
         {modelsLine ? ` ${modelsLine}` : ''}
-        {choices.length === 1 ? ' Claude Code or Codex show up here once this computer reports them.' : ''}
+        {choices.length === 1 ? ' Claude Code, Codex or GitHub Copilot show up here once this computer reports them.' : ''}
       </p>
     </div>
   )

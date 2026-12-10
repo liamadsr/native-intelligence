@@ -90,6 +90,7 @@ const ENGINE_LABELS: Record<JobEngine, string> = {
   chatgpt_plan: 'Your ChatGPT plan',
   claude_code: 'Claude Code',
   codex: 'Codex',
+  copilot: 'GitHub Copilot',
   local: 'Local model',
 }
 

@@ -1,11 +1,12 @@
 import { getServiceClient } from '@/lib/admin'
 import { parseAgentModel, type AgentModelId } from '@/lib/ai/agent-model'
 import { AGENT_MODEL_JOB, readAccountAgentModel, saveAgentModel } from '@/lib/ai/agent-model-store'
-import { JOB_CATALOG, isJobKey, isOwnAgentEngine, type JobDefinition, type JobKey } from '@/lib/ai/jobs/catalog'
+import { JOB_CATALOG, JOB_ENGINE_LABELS, isJobEngine, isJobKey, isOwnAgentEngine, type JobDefinition, type JobKey } from '@/lib/ai/jobs/catalog'
 import { ownAgentRefusal, type OwnAgentDevice } from '@/lib/ai/jobs/own-agent'
 import { mainMessagesSetting } from '@/lib/ai/jobs/conversation-setting'
 import { buildJobPlaces } from '@/lib/ai/jobs/places'
 import {
+  JobEngineNotStoredError,
   JobSettingsUnavailableError,
   deleteJobSetting,
   planConnectionReady,
@@ -180,6 +181,10 @@ export async function saveJobSetting(service: Service, userId: string, job: JobD
   } catch (err) {
     if (err instanceof JobSettingsUnavailableError) {
       return refusal('Settings for this job can be saved once the database is updated.', 503, 'SETTINGS_UNAVAILABLE')
+    }
+    if (err instanceof JobEngineNotStoredError) {
+      const label = isJobEngine(err.engine) ? JOB_ENGINE_LABELS[err.engine] : 'This place'
+      return refusal(`${label} can be chosen for jobs once the database is updated.`, 503, 'ENGINE_UNAVAILABLE')
     }
     return internal('Could not save the setting', err)
   }

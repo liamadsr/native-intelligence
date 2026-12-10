@@ -1,5 +1,5 @@
 /**
- * The main agent answered by the person's own Claude Code or Codex on their
+ * The main agent answered by the person's own Claude Code, Codex or GitHub Copilot on their
  * own computer (docs/plans/models-and-jobs.md, "Built: the main agent on your
  * Claude Code"), chosen per job: `main_messages` (their own messages from
  * Slack, by text and in team chat) and `main_scheduled` (the turns the agent
@@ -19,9 +19,9 @@
  *
  * The home-turn consumers (src/lib/inngest/{home-turn,slack-turn,text-turn,
  * team-chat-turn}.ts) run it between the claim and the send:
- *   1. `own-agent-start` (startOwnAgentHomeTurn): the job set to Claude Code
- *      or Codex and the computer ready (online, its app says `backgroundJobs`
- *      (for Codex, 0.2.123 on), the agent offered there, the computer's own
+ *   1. `own-agent-start` (startOwnAgentHomeTurn): the job set to Claude Code,
+ *      Codex or GitHub Copilot and the computer ready (online, its app says
+ *      `backgroundJobs` (for Codex, 0.2.123 on; GitHub Copilot, 0.2.125 on), the agent offered there, the computer's own
  *      yes, room for one more) → the
  *      session is made, then the computer rung. Not ready → our models right
  *      away for the person's messages; a scheduled turn by its rule (skip
@@ -54,6 +54,7 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { jobDefinition, OWN_AGENT_WORKER, isOwnAgentEngine, ownAgentEngineOfWorker } from '@/lib/ai/jobs/catalog'
+import type { BackgroundWorkerId } from '@/lib/environments/types'
 import { HOME_TURN_REASON_JOB } from '@/lib/ai/jobs/keys'
 import { THIRD_PARTY_HOME_TURN_REASONS } from '@/lib/ai/jobs/local-route'
 import { effectiveJobRule } from '@/lib/ai/jobs/offline'
@@ -258,7 +259,7 @@ async function ownAgentReadiness(
 /**
  * Whether the person's next message typed in the app goes to their own
  * coding agent (the chat mint's `handOver`, api/account/chat/eve-session):
- * the main agent's messages set to Claude Code or Codex (readConversationJobSetting,
+ * the main agent's messages set to the person's own coding agent (readConversationJobSetting,
  * the job's row or the account's pick) and the computer ready now, by the
  * same check the hand-over makes. Never throws: a read that fails is no.
  * Readiness can change before the turn runs; the turn then falls back to our
@@ -340,7 +341,7 @@ export async function startOwnAgentHomeTurn(
       userId: data.userId,
       workspaceId: data.workspaceId,
       deviceId: decision.deviceId,
-      worker: OWN_AGENT_WORKER[engine] as 'claude-code' | 'codex',
+      worker: OWN_AGENT_WORKER[engine] as BackgroundWorkerId,
       model: resolved.ownAgent.model,
       effort: resolved.ownAgent.effort,
       job,
@@ -494,7 +495,7 @@ export function ownAgentSend(svc: Svc, data: HomeTurnRequestedData, plan: HomeTu
 
 type SessionForSettle = {
   id: string
-  /** The coding agent the session ran (`claude-code`, `codex`). */
+  /** The coding agent the session ran (`claude-code`, `codex`, `copilot`). */
   worker?: string | null
   user_id: string
   workspace_id: string

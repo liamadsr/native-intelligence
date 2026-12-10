@@ -14,7 +14,7 @@ import type { NormalizedEvent } from '../../lib/protocol'
 
 export const FIXTURES = __dirname
 
-export async function linkHarness(fixture: 'fake-claude.mjs' | 'fake-codex.mjs', opts: Record<string, unknown> = {}) {
+export async function linkHarness(fixture: 'fake-claude.mjs' | 'fake-codex.mjs' | 'fake-copilot.mjs', opts: Record<string, unknown> = {}) {
   const home = realpathSync(mkdtempSync(join(tmpdir(), 'la-link-')))
   const cwd = join(home, 'project')
   mkdirSync(cwd)

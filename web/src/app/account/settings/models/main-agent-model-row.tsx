@@ -13,15 +13,16 @@ import { BrainCircuit } from 'lucide-react'
 import type { AiJobsResponse } from '@/lib/ai/jobs/api-types'
 import { useSettingsNavigate } from '../settings-shell'
 import { AI_JOBS_URL, MAIN_AGENT_JOB, MODELS_SETTINGS_HREF } from './format'
+import { isOwnAgentValue } from './place-options'
 
 /** What the main agent runs on, in words, from the GET answer; null when the row is missing. Pure. */
 export function mainAgentModelText(data: AiJobsResponse): string | null {
   if (data.plan === 'chatgpt' && data.chatgptPlanModel) return data.chatgptPlanModel.label
   const job = data.groups.flatMap((g) => g.jobs).find((j) => j.key === MAIN_AGENT_JOB)
   if (!job) return null
-  // On a computer: the model there, or the own agent (Claude Code, Codex), and the computer.
+  // On a computer: the model there, or the own agent (Claude Code, Codex, GitHub Copilot), and the computer.
   if (job.resolved.engine === 'local' && job.localComputer?.name) return `${job.localComputer.modelLabel} on ${job.localComputer.name}`
-  if ((job.resolved.engine === 'claude_code' || job.resolved.engine === 'codex') && job.ownAgent?.name) return `${job.ownAgent.agentLabel} on ${job.ownAgent.name}`
+  if (isOwnAgentValue(job.resolved.engine) && job.ownAgent?.name) return `${job.ownAgent.agentLabel} on ${job.ownAgent.name}`
   return job.resolved.source === 'setting' ? job.resolved.modelLabel : `Auto · ${job.resolved.modelLabel}`
 }
 

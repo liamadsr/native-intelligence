@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { AuthRequiredError, type AgentLink, type LinkEvents, type LinkFactory, type StopReason } from '../lib/agent-link'
 import { claudeStreamLink } from '../lib/claude-stream'
 import { codexAppServerLink } from '../lib/codex-app-server'
+import { copilotAcpLink } from '../lib/copilot-acp'
 import { WorkerDriver } from '../lib/driver'
 import { WorkerLaunchError, checkFromEnv } from '../lib/env'
 import { loadRegistry } from '../lib/registry'
@@ -67,6 +68,24 @@ describe('the sign-in check of each link', () => {
     const signedOut = await make({ signedOut: true }, true)
     await signedOut.link.initialize()
     await expect(signedOut.link.checkSignIn!({ ...signedOut.params, restricted: true })).rejects.toBeInstanceOf(AuthRequiredError)
+  })
+
+  it('GitHub Copilot: a session with no tools, closed again, no message; restricted too', async () => {
+    const make = async (opts: Record<string, unknown>, restricted = false) => {
+      const h = await linkHarness('fake-copilot.mjs', opts)
+      cleanups.push(h.close)
+      return { ...h, link: copilotAcpLink(h.launchers, h.events, { label: 'GitHub Copilot', setupTimeoutMs: 5000, mcpTools: ['report', 'finish'], ...(restricted ? { restricted } : {}) }) }
+    }
+    for (const restricted of [false, true]) {
+      const ok = await make({}, restricted)
+      await ok.link.initialize()
+      await ok.link.checkSignIn!({ ...ok.params, restricted })
+      expect(ok.requests().find((r) => r.method === 'session/new')!.params).toEqual({ cwd: ok.cwd, mcpServers: [] })
+      expect(ok.requests().some((r) => r.method === 'session/prompt')).toBe(false)
+      const out = await make({ signedOut: true }, restricted)
+      await out.link.initialize()
+      await expect(out.link.checkSignIn!({ ...out.params, restricted })).rejects.toBeInstanceOf(AuthRequiredError)
+    }
   })
 })
 

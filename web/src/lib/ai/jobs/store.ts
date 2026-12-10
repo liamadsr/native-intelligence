@@ -79,6 +79,18 @@ export class JobSettingsUnavailableError extends Error {
   }
 }
 
+/**
+ * A save the table's checks refused for its engine: an engine newer than the
+ * database's lists (GitHub Copilot before migration 737). Postgres's
+ * check_violation (23514).
+ */
+export class JobEngineNotStoredError extends Error {
+  constructor(readonly engine: string) {
+    super(`ai_job_setting does not take engine ${engine} yet (a migration is not applied)`)
+    this.name = 'JobEngineNotStoredError'
+  }
+}
+
 /** PostgREST's "no such table in its schema cache", or Postgres's own "no such relation". */
 export function isMissingTableError(error: { code?: string | null } | null | undefined): boolean {
   return error?.code === 'PGRST205' || error?.code === '42P01'
@@ -158,6 +170,7 @@ export async function upsertJobSetting(supabase: SupabaseClient, userId: string,
     .single()
   if (error) {
     if (isMissingTableError(error)) throw new JobSettingsUnavailableError()
+    if (error.code === '23514') throw new JobEngineNotStoredError(setting.engine)
     throw new Error(`ai_job_setting save failed: ${error.message}`)
   }
   const saved = parseJobSettingRow(data as JobSettingRow)

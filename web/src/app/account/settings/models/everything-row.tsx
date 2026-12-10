@@ -4,7 +4,7 @@
  * "Everything", above the job list of Settings › Model providers: one place and one
  * model there for every job at once (the owner's ask, 2026-12-07: "Run
  * everything on …", whether our models, the person's ChatGPT plan, their
- * Claude Code, Codex or a local model).
+ * Claude Code, Codex, GitHub Copilot or a local model).
  *
  * The same two steps as a row (./job-row.tsx): where, then the model there.
  * The places are the ones some job's row offers (./place-options.ts), each

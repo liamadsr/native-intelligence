@@ -417,6 +417,7 @@ const CREDENTIAL_DIRS = [
   '.config/gcloud',
   '.config/stripe',
   '.codex',
+  '.copilot', // GitHub Copilot's own settings, sessions and its MCP servers' OAuth tokens
   '.cargo',
   '.local/share', // app tokens (auth.json and the like) when ~/.local lives elsewhere
 ] as const

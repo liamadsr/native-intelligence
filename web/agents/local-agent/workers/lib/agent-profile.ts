@@ -29,7 +29,7 @@
  *     (the worktree, its home, its temp folder, the keychain folder): all are
  *     on one volume, so a folder built under an innocent name anywhere could
  *     otherwise be renamed into the worktree whole. Its own state folders
- *     whose names are among them (`.claude`, `.codex`) are made, empty, by the
+ *     whose names are among them (`.claude`, `.codex`, `.copilot`) are made, empty, by the
  *     adapter before it starts (agent-home.ts), and their protected files
  *     (`settings.json`, `hooks/`, `config.toml`) stay unwritable;
  *   - pinned (no rename, replacement, removal or `chmod`; writing inside still

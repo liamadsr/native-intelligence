@@ -22,7 +22,7 @@ import { CHATGPT_PLAN_PROVIDER } from '@/lib/chatgpt/plan-models'
 import { AGENT_RUN_LIVE_STATUSES } from '@/lib/agent-run/types'
 import type { AiJobActivityItem, AiJobActivityResponse, AiJobActivityStatus } from './activity-types'
 import type { AiJobWaitItem } from './wait-types'
-import { isJobEngine, isOwnAgentEngine, jobDefinition, jobModelLabel, type JobEngine, type JobKey, type JobPayer, type JobPlace } from './catalog'
+import { JOB_ENGINE_LABELS, isJobEngine, isOwnAgentEngine, jobDefinition, jobModelLabel, type JobEngine, type JobKey, type JobPayer, type JobPlace } from './catalog'
 import { AMBIGUOUS_FEATURES, JOB_PAYERS, JOB_PLACES, agentRunJobKey, agentRunPlace, jobKeyOfUsageRow, localAgentEngine, payerForEngine } from './usage'
 
 /**
@@ -357,7 +357,7 @@ async function readRecent(db: Db, userId: string, since: string): Promise<AiJobA
 
 /** What a row handed to the person's own coding agent says it ran on. Pure. */
 export function ownAgentRanOn(computer: string | null | undefined, engine: JobEngine = 'claude_code'): string {
-  return `Your ${engine === 'codex' ? 'Codex' : 'Claude Code'} on ${computer?.trim() || 'your computer'}`
+  return `Your ${JOB_ENGINE_LABELS[isOwnAgentEngine(engine) ? engine : 'claude_code']} on ${computer?.trim() || 'your computer'}`
 }
 
 /** The agent run an Activity row is about (`agent_run:<id>`, `run:agent_run:<id>:…`), or null. Pure. */

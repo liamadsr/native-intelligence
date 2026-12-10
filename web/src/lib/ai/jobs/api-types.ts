@@ -15,6 +15,7 @@ import type {
   JobRule,
   JobUrgency,
   JobWaitThen,
+  OwnAgentJobEngine,
 } from './catalog'
 import type { ResolvedJob } from './resolve'
 import type { JobUsagePlan } from './store'
@@ -84,6 +85,7 @@ export interface ComputerPlaceView {
   localModel: LocalModelPlace
   claudeCode: OwnAgentPlace
   codex: OwnAgentPlace
+  copilot: OwnAgentPlace
 }
 
 /** One model a computer's model server has, which the page can ask it to use. */
@@ -122,14 +124,15 @@ export type LocalModelPlace =
   | { state: 'unavailable'; reason: string }
 
 /**
- * A computer's own coding agent (Claude Code or Codex) for a job:
+ * A computer's own coding agent (Claude Code, Codex or GitHub Copilot) for a job:
  *   - `on`: the computer's yes for it is given; jobs can be set to it.
  *   - `off`: not yet; `canAsk` when the page may ask the computer now
  *     (online; POST /api/account/local-models { deviceId, backgroundAgent:
- *     { worker: 'claude-code' | 'codex', allow: true } }), else `reason`
+ *     { worker: 'claude-code' | 'codex' | 'copilot', allow: true } }), else `reason`
  *     says why not.
  *   - `unavailable`: one sentence why (not installed, an app too old, for
- *     Codex an app older than 0.2.123, Windows).
+ *     Codex an app older than 0.2.123, for GitHub Copilot older than
+ *     0.2.125, Windows).
  * `models` and `efforts` are what it offers (its default is offered apart).
  */
 export type OwnAgentPlace =
@@ -138,14 +141,14 @@ export type OwnAgentPlace =
   | { state: 'unavailable'; reason: string }
 
 /** The agents a background job may be handed to (phase 5), each started restricted by the computer's app. */
-export type OwnAgentEngine = 'claude_code' | 'codex'
+export type OwnAgentEngine = OwnAgentJobEngine
 
-/** One computer's own coding agent, for background jobs: "Your Claude Code on <name>", "Your Codex on <name>". */
+/** One computer's own coding agent, for background jobs: "Your Claude Code on <name>", "Your Codex on <name>", "Your GitHub Copilot on <name>". */
 export interface OwnAgentComputerView {
   deviceId: string
   name: string
   engine: OwnAgentEngine
-  /** "Claude Code", "Codex". */
+  /** "Claude Code", "Codex", "GitHub Copilot". */
   agentLabel: string
   online: boolean
   /** The agent's own models, from the computer's offer (its registry), the CLI's default first as null is offered separately. */
@@ -154,7 +157,7 @@ export interface OwnAgentComputerView {
   efforts: string[]
 }
 
-/** The agent a job is set to (engine claude_code / codex): what the row shows. */
+/** The agent a job is set to (engine claude_code / codex / copilot): what the row shows. */
 export interface OwnAgentChoiceView {
   deviceId: string
   /** Empty when that computer is gone (the row says so). */
@@ -273,7 +276,7 @@ export interface AiJobView {
    * picker offers "Your Claude Code on <name>" (or Codex) for each.
    */
   ownAgentComputers: OwnAgentComputerView[]
-  /** The agent the job is set to, when its engine is claude_code / codex; null otherwise. */
+  /** The agent the job is set to, when its engine is claude_code / codex / copilot; null otherwise. */
   ownAgent: OwnAgentChoiceView | null
   /**
    * What a reset can clear, so the row never shows two buttons for one
@@ -387,7 +390,7 @@ export interface AiJobSettingBody {
   model?: string | null
   /** One of the job's `efforts`, or null. */
   effort?: string | null
-  /** Required with a computer engine (local, claude_code, codex): one of the person's computers that can take it. */
+  /** Required with a computer engine (local, claude_code, codex, copilot): one of the person's computers that can take it. */
   deviceId?: string | null
   /**
    * With a computer engine, or alone (engine 'ours', no model, effort or
@@ -416,7 +419,7 @@ export type AiJobErrorCode =
   | 'EFFORT_NOT_ALLOWED'
   | 'PLAN_REQUIRED'
   | 'SETTINGS_UNAVAILABLE'
-  /** claude_code / codex on a computer without that agent's yes for background jobs (ask on the computer first). */
+  /** claude_code / codex / copilot on a computer without that agent's yes for background jobs (ask on the computer first). */
   | 'AGENT_NOT_ALLOWED'
 
 /**

@@ -96,6 +96,7 @@
  */
 import { createHash } from 'node:crypto'
 import type { SupabaseClient } from '@supabase/supabase-js'
+import type { OwnAgentJobEngine } from '@/lib/ai/jobs/catalog'
 import { Client, ClientError } from 'eve/client'
 import type { ClientSession, HandleMessageStreamEvent, MessageResponse } from 'eve/client'
 import { checkUsageLimits } from '@/lib/ai/auth'
@@ -321,7 +322,7 @@ export interface HomeTurnPlan {
    */
   ownAgentFellBack?: string
   /** The own agent it fell back from (absent: Claude Code). */
-  ownAgentFellBackFrom?: 'claude_code' | 'codex'
+  ownAgentFellBackFrom?: OwnAgentJobEngine
 }
 
 export type HomeTurnPlanResult =
@@ -1476,19 +1477,19 @@ export interface HomeTurnReadState {
   parts: EveTurnPartsSnapshot
   /** The session the turn went to when the send moved it off the plan's (isSendSessionGoneError); absent: the plan's. */
   sessionId?: string
-  /** The person's own Claude Code or Codex answered the turn, or it fell back from there to our models (own-agent-turn.ts). */
+  /** The person's own coding agent answered the turn, or it fell back from there to our models (own-agent-turn.ts). */
   ownAgent?: OwnAgentTurnMark
 }
 
 /**
- * How a main-agent turn set to the person's own Claude Code or Codex went
+ * How a main-agent turn set to the person's own coding agent went
  * (src/lib/chat/own-agent-turn.ts), carried to the reply's metadata: who
  * answered (the message's source line names "Codex on <computer>"),
  * or that it fell back to our models and why.
  */
 export type OwnAgentTurnMark =
   | {
-      answeredBy: 'claude_code' | 'codex'
+      answeredBy: OwnAgentJobEngine
       /** "Claude Code on <computer>", for the message's source line. */
       label: string
       sessionId: string
@@ -1496,7 +1497,7 @@ export type OwnAgentTurnMark =
       /** The thread's eve session when the turn was planned: released once the answer is written (the next turn on our models starts fresh, primed with it). */
       threadSessionId: string | null
     }
-  | { fellBackFrom: 'claude_code' | 'codex'; reason: string }
+  | { fellBackFrom: OwnAgentJobEngine; reason: string }
 
 /** The reply's metadata for a turn's own-agent mark. Pure. */
 export function ownAgentMarkMetadata(mark: OwnAgentTurnMark | undefined): Record<string, unknown> {

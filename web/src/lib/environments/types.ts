@@ -94,14 +94,38 @@ export interface MacWorkerOffer {
 }
 
 /**
+ * The person's own coding agents we know of, one row each (the one source of
+ * truth for the web): the id the Mac's app reports and the job settings
+ * store (`worker`), the name people read, the first desktop version that
+ * knows the agent at all (null: every app that offers agents), and the first
+ * that starts it restricted (our tools only, no shell, no files) for a
+ * background job (null: every app that says `backgroundJobs`). Older apps
+ * refuse such a job themselves too.
+ */
+export interface CodingAgentSpec {
+  id: string
+  label: string
+  minAppVersion: readonly number[] | null
+  minBackgroundVersion: readonly number[] | null
+}
+
+export const CODING_AGENTS: readonly CodingAgentSpec[] = [
+  { id: 'claude-code', label: 'Claude Code', minAppVersion: null, minBackgroundVersion: null },
+  { id: 'codex', label: 'Codex', minAppVersion: null, minBackgroundVersion: [0, 2, 123] },
+  { id: 'copilot', label: 'GitHub Copilot', minAppVersion: [0, 2, 125], minBackgroundVersion: [0, 2, 125] },
+]
+
+/** A known coding agent's row, or null for any other id. Pure. */
+export function codingAgentSpec(id: string | null | undefined): CodingAgentSpec | null {
+  return CODING_AGENTS.find((a) => a.id === id) ?? null
+}
+
+/**
  * The coding agents the Mac app's registry knows (desktop's local_agent
  * workers registry): what a Mac may offer once the person has it there. The
  * Code tab lists one a Mac doesn't offer under "Needs connection".
  */
-export const KNOWN_CODING_AGENTS: readonly MacWorkerOffer[] = [
-  { id: 'claude-code', label: 'Claude Code' },
-  { id: 'codex', label: 'Codex' },
-]
+export const KNOWN_CODING_AGENTS: readonly MacWorkerOffer[] = CODING_AGENTS.map((a) => ({ id: a.id, label: a.label }))
 
 /**
  * The first desktop version that offers every coding agent it finds installed,
@@ -110,13 +134,6 @@ export const KNOWN_CODING_AGENTS: readonly MacWorkerOffer[] = [
  * offered while the computer's own agent was on a local model.
  */
 const OFFERS_INSTALLED_CODING_AGENTS = [0, 2, 122]
-
-/**
- * The first desktop version whose app starts Codex restricted (our tools
- * only, no shell, no files) for a background job. Older apps refuse Codex for
- * them themselves.
- */
-const RUNS_CODEX_BACKGROUND_JOBS = [0, 2, 123]
 
 /** Whether `appVersion` ("0.2.122") is at least `min`. Unknown version: no. */
 function appVersionAtLeast(appVersion: string | null | undefined, min: readonly number[]): boolean {
@@ -134,23 +151,41 @@ export function offersInstalledCodingAgents(appVersion: string | null | undefine
   return appVersionAtLeast(appVersion, OFFERS_INSTALLED_CODING_AGENTS)
 }
 
+/** This computer's app knows `worker` at all (GitHub Copilot: 0.2.125 on). Any other id: yes. Unknown version: no for an agent with a floor. */
+export function knowsCodingAgent(worker: string, appVersion: string | null | undefined): boolean {
+  const min = codingAgentSpec(worker)?.minAppVersion
+  return !min || appVersionAtLeast(appVersion, min)
+}
+
+/** This computer's app starts `worker` restricted, so it can run background jobs on it (Codex 0.2.123 on, GitHub Copilot 0.2.125 on). Unknown version: no for an agent with a floor. */
+export function runsBackgroundJobsOn(worker: string, appVersion: string | null | undefined): boolean {
+  const min = codingAgentSpec(worker)?.minBackgroundVersion
+  return !min || appVersionAtLeast(appVersion, min)
+}
+
 /** This computer's app starts Codex restricted, so it can run background jobs on it. Unknown version: no. */
 export function runsCodexBackgroundJobs(appVersion: string | null | undefined): boolean {
-  return appVersionAtLeast(appVersion, RUNS_CODEX_BACKGROUND_JOBS)
+  return runsBackgroundJobsOn('codex', appVersion)
+}
+
+/** Why a computer's app is too old to run background jobs on `worker`, naming the computer when known. */
+export function backgroundWorkerUpdateWords(worker: string, macName: string | null | undefined): string {
+  const label = codingAgentSpec(worker)?.label ?? workerLabel(worker)
+  return `Update the Native Intelligence app on ${macName || 'that Mac'} to use ${label} for these jobs.`
 }
 
 /** Why a computer's app is too old to run background jobs on Codex, naming the computer when known. */
 export function codexUpdateWords(macName: string | null | undefined): string {
-  return `Update the Native Intelligence app on ${macName || 'that Mac'} to use Codex for these jobs.`
+  return backgroundWorkerUpdateWords('codex', macName)
 }
 
 /**
  * Why this computer's app can't run background jobs on `worker` (a
- * BACKGROUND_WORKERS id) for its version alone, or null when it can: Codex
- * needs RUNS_CODEX_BACKGROUND_JOBS. Pure.
+ * BACKGROUND_WORKERS id) for its version alone, or null when it can: each
+ * agent's minBackgroundVersion (CODING_AGENTS). Pure.
  */
 export function backgroundWorkerVersionRefusal(worker: string, macName: string | null | undefined, appVersion: string | null | undefined): string | null {
-  if (worker === 'codex' && !runsCodexBackgroundJobs(appVersion)) return codexUpdateWords(macName)
+  if (!runsBackgroundJobsOn(worker, appVersion)) return backgroundWorkerUpdateWords(worker, macName)
   return null
 }
 
@@ -159,10 +194,14 @@ export function codingAgentConnectHint(macName: string | null | undefined): stri
   return `Install it and sign in on ${macName || 'that Mac'}. An up-to-date Native Intelligence app there finds it by itself.`
 }
 
-/** Why a computer doesn't offer a coding agent, and the one thing to do: update an older app, else install the agent. */
-export function codingAgentMissingWords(macName: string | null | undefined, label: string, appVersion: string | null | undefined): string {
+/**
+ * Why a computer doesn't offer a coding agent, and the one thing to do: update
+ * an older app (one that doesn't offer what is installed, or doesn't know
+ * `worker` yet), else install the agent.
+ */
+export function codingAgentMissingWords(macName: string | null | undefined, label: string, appVersion: string | null | undefined, worker?: string): string {
   const name = macName || 'that Mac'
-  if (!offersInstalledCodingAgents(appVersion)) return `Update the Native Intelligence app on ${name} to use ${label} from here.`
+  if (!offersInstalledCodingAgents(appVersion) || (worker !== undefined && !knowsCodingAgent(worker, appVersion))) return `Update the Native Intelligence app on ${name} to use ${label} from here.`
   return `${label} isn’t installed on ${name}. Install it and sign in there, then add it here.`
 }
 
@@ -373,9 +412,13 @@ export const BACKGROUND_GRANT = 'background'
 /**
  * The coding agents a background job may be handed to (registry
  * `backgroundJobs`): each is started restricted by the computer's app. Codex
- * only on an app that runs it so (backgroundWorkerVersionRefusal).
+ * and GitHub Copilot only on an app that runs them so
+ * (backgroundWorkerVersionRefusal).
  */
-export const BACKGROUND_WORKERS: readonly string[] = ['claude-code', 'codex']
+export const BACKGROUND_WORKERS: readonly string[] = CODING_AGENTS.map((a) => a.id)
+
+/** A BACKGROUND_WORKERS id, as a session for a background job or a main-agent turn names it. */
+export type BackgroundWorkerId = 'claude-code' | 'codex' | 'copilot'
 
 export function isMacCapability(v: unknown): v is MacCapability {
   return typeof v === 'string' && (MAC_CAPABILITIES as readonly string[]).includes(v)

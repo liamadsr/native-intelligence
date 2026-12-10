@@ -1,23 +1,25 @@
 /**
  * The "Runs on" picker's options for one job of Settings › Model providers › Models, in
  * order: Our models, Your ChatGPT plan, then per computer "A local model on
- * <name>", "Your Claude Code on <name>" and "Your Codex on <name>". Built from the job's row and the
+ * <name>", "Your Claude Code on <name>", "Your Codex on <name>" and "Your GitHub
+ * Copilot on <name>". Built from the job's row and the
  * page's places (AiJobsResponse.places). Pure.
  *
  * Every place the job can take is listed, ready or not:
  *   - ready: picking it saves the job there;
- *   - needs setup (a local model to choose, Claude Code or Codex not yet allowed, the
+ *   - needs setup (a local model to choose, a coding agent not yet allowed, the
  *     ChatGPT plan not connected): picking it starts that setup, and the row
  *     saves the job there once the setup is confirmed;
- *   - not possible (Windows, an app too old (for Codex, older than 0.2.123),
+ *   - not possible (Windows, an app too old (for Codex, older than 0.2.123;
+ *     for GitHub Copilot, older than 0.2.125),
  *     nothing installed, offline):
  *     shown, not pickable, with its sentence.
  * Two steps (the owner's word, 2026-12-07): this picker says WHERE only. A
  * computer whose app runs a model per job is one option here, "A local model
  * on <computer>"; picking it saves nothing: the row's second picker then
  * lists that computer's models (localModelOptions) and a pick there saves.
- * No computer at all: one line each for a local model, Claude Code and
- * Codex, saying the desktop app on a Mac is needed. An engine the job can't take at
+ * No computer at all: one line each for a local model and each coding agent,
+ * saying the desktop app on a Mac is needed. An engine the job can't take at
  * all is one line with its reason.
  */
 import type { AiJobView, ComputerPlaceView, JobEngineOption, JobPlacesView, LocalModelFound, OwnAgentEngine, OwnAgentPlace } from '@/lib/ai/jobs/api-types'
@@ -61,7 +63,14 @@ const SETUP_BADGE = 'Set up'
 export const OWN_AGENTS: ReadonlyArray<{ engine: OwnAgentEngine; worker: string; label: string; runsWith: string }> = [
   { engine: 'claude_code', worker: 'claude-code', label: 'Claude Code', runsWith: 'your Claude subscription' },
   { engine: 'codex', worker: 'codex', label: 'Codex', runsWith: 'your Codex sign-in' },
+  { engine: 'copilot', worker: 'copilot', label: 'GitHub Copilot', runsWith: 'your GitHub Copilot plan' },
 ]
+
+/** Whether `engine` names one of the own agents. */
+export const isOwnAgentValue = (engine: string | null | undefined): engine is OwnAgentEngine => OWN_AGENTS.some((a) => a.engine === engine)
+
+/** Which ComputerPlaceView field holds each own agent's place. */
+const OWN_AGENT_PLACE_FIELD: Record<OwnAgentEngine, 'claudeCode' | 'codex' | 'copilot'> = { claude_code: 'claudeCode', codex: 'codex', copilot: 'copilot' }
 
 /** The picker's value for a computer's own agent (a device id has no ':'). */
 export const ownValue = (engine: OwnAgentEngine, deviceId: string, setup = false) => `${setup ? PLACE.setupOwn : PLACE.own}${engine}:${deviceId}`
@@ -70,11 +79,10 @@ function splitOwnValue(rest: string): { engine: OwnAgentEngine; deviceId: string
   const at = rest.indexOf(':')
   if (at <= 0 || at >= rest.length - 1) return null
   const engine = rest.slice(0, at)
-  return engine === 'claude_code' || engine === 'codex' ? { engine, deviceId: rest.slice(at + 1) } : null
+  return isOwnAgentValue(engine) ? { engine, deviceId: rest.slice(at + 1) } : null
 }
 
-const ownPlaceOf = (place: ComputerPlaceView | undefined, engine: OwnAgentEngine): OwnAgentPlace | undefined =>
-  engine === 'codex' ? place?.codex : place?.claudeCode
+const ownPlaceOf = (place: ComputerPlaceView | undefined, engine: OwnAgentEngine): OwnAgentPlace | undefined => place?.[OWN_AGENT_PLACE_FIELD[engine]]
 
 /** The picker's value for one model on one computer (a device id has no '/'). */
 export const localModelValue = (deviceId: string, model: string, setup = false) => `${setup ? PLACE.setupLocalModel : PLACE.localModel}${deviceId}/${model}`
@@ -122,7 +130,7 @@ export function placeOptions(job: AiJobView, places: JobPlacesView | null | unde
     }
   }
 
-  // Each computer: its local model, then its Claude Code, then its Codex.
+  // Each computer: its local model, then its Claude Code, its Codex, its GitHub Copilot.
   const local = engineOf(job, 'local')
   const takesLocal = !!local && local.jobTakes !== false
   const owns = OWN_AGENTS.map((a) => {

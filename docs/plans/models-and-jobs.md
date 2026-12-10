@@ -1322,3 +1322,31 @@ The worker adapter starts Codex restricted for a background job, as it does Clau
 - **What a Codex job records.** Its session's worker is `codex`; its usage rows, its run's
   fall-back stamp and a chat turn's marks name the `codex` engine.
 - **Not verified.** A real Codex job started from the page.
+
+## Built: GitHub Copilot as a third own agent (2026-12-10, web side)
+
+GitHub Copilot joins Claude Code and Codex as the person's own coding agent: engine
+`copilot`, worker `copilot`, named "GitHub Copilot" ("your GitHub Copilot on <computer>").
+One table holds the three agents (`CODING_AGENTS` in `web/src/lib/environments/types.ts`:
+id, label, and the app version each needs), and the job catalog's
+`OWN_AGENT_JOB_ENGINES` in `web/src/lib/ai/jobs/catalog.ts`. Every list of own agents
+(the job picker, the Everything row, places, Engines, Add provider, the Code tab's agent
+picker, usage, activity, fall-back records) reads those two.
+
+- **Where it is offered.** Wherever Codex is, on the same jobs (the Dreamer, helpers, the
+  main agent's two jobs, and the agent for coding on a computer), under the same
+  conditions, from desktop app 0.2.125. An older or unknown app shows it as unavailable with
+  "Update the Native Intelligence app on <computer> to use GitHub Copilot for these jobs.",
+  and the server refuses a GitHub Copilot yes, start and claim there with that sentence.
+  The person's yes is per agent: a yes for Claude Code or Codex never counts for it.
+- **The database.** Migration 737 adds `copilot` to the six lists that name engines or
+  workers (`ai_job_setting` engine and device checks, `ai_usage_logs` engine and
+  fall-back, `ai_job_wait` engine, `agent_run` fall-back) and to the usage trigger's
+  lists. Before it is applied nothing changes, and choosing GitHub Copilot for a job is
+  refused with "GitHub Copilot can be chosen for jobs once the database is updated."
+  (503 `ENGINE_UNAVAILABLE`).
+- **The worker is another change.** The Mac app's registry entry and its adapter come
+  with the local agent's own change. The registry lists no models for GitHub Copilot, so a
+  job's model is checked against what the computer reports; with no computer to ask, only
+  its default model and effort can be saved.
+- **Not verified.** A real GitHub Copilot job started from the page.
