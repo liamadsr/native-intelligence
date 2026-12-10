@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import { LINKS } from '../lib/driver'
-import { CODEX_BACKGROUND_REFUSAL, DRIVERS, backgroundJobsRefusal, entryEnv, loadRegistry, modelChoiceRefusal, parseRegistry } from '../lib/registry'
+import { DRIVERS, backgroundJobsRefusal, entryEnv, loadRegistry, modelChoiceRefusal, parseRegistry } from '../lib/registry'
 const REGISTRY = loadRegistry()
 
 const good = {
@@ -61,20 +61,19 @@ describe('parseRegistry', () => {
 })
 
 describe('background jobs (backgroundJobs)', () => {
-  it('marks Claude Code and not Codex; Codex’s refusal is the contract’s one sentence', () => {
+  it('marks both Claude Code and Codex', () => {
     expect(REGISTRY['claude-code'].backgroundJobs).toBe(true)
-    expect(REGISTRY.codex.backgroundJobs).toBe(false)
+    expect(REGISTRY.codex.backgroundJobs).toBe(true)
     expect(backgroundJobsRefusal(REGISTRY['claude-code'])).toBeNull()
-    expect(backgroundJobsRefusal(REGISTRY.codex)).toBe('Codex can’t yet be started with its own file-editing tool turned off, so it can’t run background jobs.')
-    expect(CODEX_BACKGROUND_REFUSAL).toBe(backgroundJobsRefusal(REGISTRY.codex))
+    expect(backgroundJobsRefusal(REGISTRY.codex)).toBeNull()
   })
 
-  it('is false when absent, refused when not a boolean, and a Codex entry marked anyway is still refused', () => {
+  it('is false when absent, refused when not a boolean, and an entry not marked gets a plain sentence', () => {
     expect(parseRegistry({ demo: good }).demo.backgroundJobs).toBe(false)
     expect(backgroundJobsRefusal(parseRegistry({ demo: good }).demo)).toBe('Demo Agent can’t run background jobs in this version of Native Intelligence.')
     expect(() => parseRegistry({ demo: { ...good, backgroundJobs: 'yes' } })).toThrow(/backgroundJobs must be a boolean/)
     expect(backgroundJobsRefusal(parseRegistry({ demo: { ...good, backgroundJobs: true } }).demo)).toBeNull()
-    expect(backgroundJobsRefusal({ ...REGISTRY.codex, backgroundJobs: true })).toBe(CODEX_BACKGROUND_REFUSAL)
+    expect(backgroundJobsRefusal({ ...REGISTRY.codex, backgroundJobs: false })).toBe('Codex can’t run background jobs in this version of Native Intelligence.')
   })
 })
 

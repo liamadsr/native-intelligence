@@ -9,7 +9,7 @@ import { claudeStreamLink } from '../lib/claude-stream'
 import { codexAppServerLink } from '../lib/codex-app-server'
 import { WorkerDriver } from '../lib/driver'
 import { WorkerLaunchError, checkFromEnv } from '../lib/env'
-import { CODEX_BACKGROUND_REFUSAL, loadRegistry } from '../lib/registry'
+import { loadRegistry } from '../lib/registry'
 import { CHECK_MESSAGE, runCheck, type CheckLine } from '../lib/run'
 import { linkHarness } from './fixtures/links'
 
@@ -44,7 +44,7 @@ describe('the sign-in check of each link', () => {
     await expect(out.link.checkSignIn!({ ...out.params, restricted: true })).rejects.toBeInstanceOf(AuthRequiredError)
   })
 
-  it('Codex: account/read after initialize, with no thread; never restricted', async () => {
+  it('Codex: account/read after initialize, with no thread; restricted too', async () => {
     const make = async (opts: Record<string, unknown>, restricted = false) => {
       const h = await linkHarness('fake-codex.mjs', opts)
       cleanups.push(h.close)
@@ -58,8 +58,15 @@ describe('the sign-in check of each link', () => {
     const out = await make({ signedOut: true })
     await out.link.initialize()
     await expect(out.link.checkSignIn!(out.params)).rejects.toBeInstanceOf(AuthRequiredError)
+    // The setup runs it restricted, as it does Claude Code's.
     const restricted = await make({}, true)
-    await expect(restricted.link.checkSignIn!({ ...restricted.params, restricted: true })).rejects.toThrow(CODEX_BACKGROUND_REFUSAL)
+    await restricted.link.initialize()
+    await restricted.link.checkSignIn!({ ...restricted.params, restricted: true })
+    expect(restricted.requests().some((r) => r.method === 'account/read')).toBe(true)
+    expect(restricted.requests().some((r) => r.method === 'thread/start')).toBe(false)
+    const signedOut = await make({ signedOut: true }, true)
+    await signedOut.link.initialize()
+    await expect(signedOut.link.checkSignIn!({ ...signedOut.params, restricted: true })).rejects.toBeInstanceOf(AuthRequiredError)
   })
 })
 

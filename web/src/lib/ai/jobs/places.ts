@@ -1,7 +1,7 @@
 /**
  * Every place a job could run besides our models, ready or not, for the Jobs
  * tab's picker (AiJobsResponse.places): the person's ChatGPT plan, and per
- * computer its local model and its Claude Code. A place that isn't set up yet
+ * computer its local model, its Claude Code and its Codex. A place that isn't set up yet
  * says what its setup needs (a model to pick, the computer's yes), or in one
  * sentence why it can't be (Windows, an app too old, nothing installed,
  * offline).
@@ -11,11 +11,11 @@
  * the computers ready for a local model (readLocalComputers), the plan and
  * whether a ChatGPT plan is connected. No read of its own. Pure.
  */
-import { BACKGROUND_WORKERS, codingAgentMissingWords } from '@/lib/environments/types'
+import { BACKGROUND_WORKERS, backgroundWorkerVersionRefusal, codingAgentMissingWords } from '@/lib/environments/types'
 import { cleanLocalModels, jobModelsOf } from '@/lib/local-agent/local-models'
-import type { ClaudeCodePlace, ComputerPlaceView, JobPlacesView, LocalComputerView, LocalModelFound, LocalModelPlace } from './api-types'
+import type { ComputerPlaceView, OwnAgentEngine, OwnAgentPlace, JobPlacesView, LocalComputerView, LocalModelFound, LocalModelPlace } from './api-types'
 import { OWN_AGENT_WORKER } from './catalog'
-import { ownAgentOffer, type OwnAgentDevice } from './own-agent'
+import { OWN_AGENT_LABELS, ownAgentOffer, type OwnAgentDevice } from './own-agent'
 import { chatgptPlace } from './view'
 import type { JobUsagePlan } from './store'
 
@@ -59,18 +59,21 @@ export function localModelPlace(device: OwnAgentDevice, platform: ComputerPlaceV
   return { state: 'needs_model', found }
 }
 
-/** A computer's Claude Code as a place. Pure. */
-export function claudeCodePlace(device: OwnAgentDevice, platform: ComputerPlaceView['platform']): ClaudeCodePlace {
+/** A computer's own coding agent (Claude Code or Codex) as a place. Pure. */
+export function ownAgentPlace(device: OwnAgentDevice, platform: ComputerPlaceView['platform'], engine: OwnAgentEngine): OwnAgentPlace {
   const name = device.name || 'this computer'
-  const worker = OWN_AGENT_WORKER.claude_code
-  if (platform === 'windows') return { state: 'unavailable', reason: 'Claude Code runs here on macOS only for now.' }
+  const worker = OWN_AGENT_WORKER[engine]
+  const label = OWN_AGENT_LABELS[engine]
+  if (platform === 'windows') return { state: 'unavailable', reason: `${label} runs here on macOS only for now.` }
   if (!device.capabilities.includes('backgroundJobs') || device.backgroundAgents === null || !BACKGROUND_WORKERS.includes(worker)) {
-    return { state: 'unavailable', reason: `Update the Native Intelligence app on ${name} to use Claude Code from here.` }
+    return { state: 'unavailable', reason: `Update the Native Intelligence app on ${name} to use ${label} from here.` }
   }
+  const tooOld = backgroundWorkerVersionRefusal(worker, name, device.appVersion)
+  if (tooOld) return { state: 'unavailable', reason: tooOld }
   if (device.offers !== null && !device.offers.some((o) => o.id === worker)) {
-    return { state: 'unavailable', reason: codingAgentMissingWords(name, 'Claude Code', device.appVersion) }
+    return { state: 'unavailable', reason: codingAgentMissingWords(name, label, device.appVersion) }
   }
-  const offer = ownAgentOffer(device, 'claude_code')
+  const offer = ownAgentOffer(device, engine)
   const models = (offer?.models ?? []).map((m) => ({ id: m.id, label: m.label }))
   const efforts = [...(offer?.efforts ?? [])]
   if (device.backgroundAgents.includes(worker)) return { state: 'on', models, efforts }
@@ -95,7 +98,8 @@ export function buildJobPlaces(input: {
         online: d.online,
         platform,
         localModel: localModelPlace(d, platform, input.ready.find((c) => c.deviceId === d.deviceId)),
-        claudeCode: claudeCodePlace(d, platform),
+        claudeCode: ownAgentPlace(d, platform, 'claude_code'),
+        codex: ownAgentPlace(d, platform, 'codex'),
       }
     }),
   }

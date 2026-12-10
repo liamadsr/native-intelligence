@@ -194,22 +194,9 @@ export function modelChoiceRefusal(entry: RegistryEntry, model: string | null, e
   return null
 }
 
-/**
- * Why Codex runs no background job (the contract's one sentence, wherever it
- * shows): its `apply_patch` tool is registered whenever the model catalog sets
- * `apply_patch_tool_type`, with no setting to turn it off, and it reports no
- * tool list a restricted start could be checked against.
- */
-export const CODEX_BACKGROUND_REFUSAL = 'Codex can’t yet be started with its own file-editing tool turned off, so it can’t run background jobs.'
-
-/**
- * Null when the entry may run a background job (a restricted start); else the
- * sentence the person reads. Codex's link (`codex-app-server`) gets the
- * contract's sentence; any other entry not marked, a plain one.
- */
+/** Null when the entry may run a background job (a restricted start: `backgroundJobs`); else the sentence the person reads. */
 export function backgroundJobsRefusal(entry: RegistryEntry): string | null {
-  if (entry.backgroundJobs && entry.driver !== 'codex-app-server') return null
-  return entry.driver === 'codex-app-server' ? CODEX_BACKGROUND_REFUSAL : `${entry.label} can’t run background jobs in this version of Native Intelligence.`
+  return entry.backgroundJobs ? null : `${entry.label} can’t run background jobs in this version of Native Intelligence.`
 }
 
 /** `$NAME` placeholders in `s` replaced from `vars` (parseRegistry has already refused any other name). */

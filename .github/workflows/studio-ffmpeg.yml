@@ -19,7 +19,8 @@ concurrency:
 jobs:
   darwin-arm64:
     name: macOS arm64
-    runs-on: macos-14
+    # Apple silicon. GitHub keeps two macOS images at a time and retires the oldest (macos-14 was refused on 2026-12-10).
+    runs-on: macos-15
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262

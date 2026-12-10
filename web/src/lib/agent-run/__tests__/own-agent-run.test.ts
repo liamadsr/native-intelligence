@@ -218,6 +218,32 @@ describe('routeWorkRunOwnAgent', () => {
     expect(h.ring.mock.invocationCallOrder[0]).toBeGreaterThan(h.mirrorAgentRunStatus.mock.invocationCallOrder[0])
   })
 
+  it('a run set to Codex on a computer on 0.2.123 that said yes: the session names the codex worker', async () => {
+    h.resolveJob.mockResolvedValue({ ...RESOLVED, engine: 'codex', ownAgent: { worker: 'codex', model: null, effort: null } })
+    h.readOwnAgentDevices.mockResolvedValue([device({ appVersion: '0.2.123', backgroundAgents: ['codex'], offers: [{ id: 'codex', label: 'Codex' }] })])
+    const run = runRow()
+    const { svc } = fakeSvc(run)
+    expect(await routeWorkRunOwnAgent(svc, REF)).toEqual({ kind: 'handed', sessionId: SESSION })
+    expect(h.createBackgroundSession).toHaveBeenCalledWith(svc, expect.objectContaining({ worker: 'codex', deviceId: MAC, agentRunId: RUN }), { ring: false })
+  })
+
+  it('a run set to Codex on an older app never starts it there: the rule decides, with the update sentence', async () => {
+    h.resolveJob.mockResolvedValue({ ...RESOLVED, engine: 'codex', rule: SKIP, ownAgent: { worker: 'codex', model: null, effort: null } })
+    h.readOwnAgentDevices.mockResolvedValue([device({ appVersion: '0.2.122', backgroundAgents: ['codex'], offers: [{ id: 'codex', label: 'Codex' }] })])
+    const { svc } = fakeSvc(runRow())
+    expect(await routeWorkRunOwnAgent(svc, REF)).toMatchObject({ kind: 'skipped' })
+    expect(h.createBackgroundSession).not.toHaveBeenCalled()
+    expect(h.settleQueuedRun).toHaveBeenCalledWith(svc, REF, { status: 'failed', reason: 'Update the Native Intelligence app on Studio Mac to use Codex for these jobs, so this run was skipped' })
+  })
+
+  it('fallen back from Codex once: our models, and the stamp names Codex', async () => {
+    h.resolveJob.mockResolvedValue({ ...RESOLVED, engine: 'codex', ownAgent: { worker: 'codex', model: null, effort: null } })
+    expect(await routeWorkRunOwnAgent(fakeSvc(runRow({ fell_back_from: 'codex' })).svc, REF)).toEqual({ kind: 'ours' })
+    const run = runRow({ fell_back_from: 'local' })
+    expect(await routeWorkRunOwnAgent(fakeSvc(run).svc, REF)).toEqual({ kind: 'ours' })
+    expect(run.fell_back_from).toBe('codex')
+  })
+
   it('a stamp that fails ends the session before the computer is ever rung (C10)', async () => {
     const run = runRow()
     const { svc } = fakeSvc(run)

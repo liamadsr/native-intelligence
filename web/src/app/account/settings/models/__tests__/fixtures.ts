@@ -9,6 +9,7 @@
  */
 import type { AiJobView, AiJobsResponse, LocalComputerView, OwnAgentComputerView } from '@/lib/ai/jobs/api-types'
 import { ownAgentComputerViews, type OwnAgentDevice } from '@/lib/ai/jobs/own-agent'
+import { codexUpdateWords } from '@/lib/environments/types'
 import type { AiJobActivityResponse } from '@/lib/ai/jobs/activity-types'
 import type { AiJobWaitItem } from '@/lib/ai/jobs/wait-types'
 import { jobDefinition, jobModelLabel, type JobKey } from '@/lib/ai/jobs/catalog'
@@ -17,7 +18,7 @@ import { buildAiJobsResponse, buildJobView, type StoredJobSetting } from '@/lib/
 import { buildJobPlaces } from '@/lib/ai/jobs/places'
 
 export interface FixturePick {
-  engine?: 'ours' | 'chatgpt_plan' | 'local' | 'claude_code'
+  engine?: 'ours' | 'chatgpt_plan' | 'local' | 'claude_code' | 'codex'
   /** The computer, for `local` (phase 4). */
   deviceId?: string | null
   model?: string | null
@@ -98,9 +99,13 @@ export const MAPLE_READY: LocalComputerView = { deviceId: MAPLE_MAC.deviceId, na
 export const MAPLE_ALLOWED: OwnAgentDevice = { ...MAPLE_MAC, backgroundAgents: ['claude-code'] }
 
 /** That Mac as the Jobs tab's picker sees it (the real ownAgentComputerViews). */
-export const ANA_LAPTOP_AGENT: OwnAgentComputerView = ownAgentComputerViews([ANA_LAPTOP])[0]
+export const ANA_LAPTOP_AGENT: OwnAgentComputerView = ownAgentComputerViews([ANA_LAPTOP], 'claude_code')[0]
 
-export { CODEX_BACKGROUND_REASON } from '@/lib/ai/jobs/own-agent'
+/** What Codex says on Ana's MacBook, whose app is older than 0.2.123 (no version known). */
+export const CODEX_UPDATE = codexUpdateWords(ANA_LAPTOP.name)
+
+/** Ana's MacBook on app 0.2.123, with Codex allowed there too. */
+export const ANA_LAPTOP_CODEX: OwnAgentDevice = { ...ANA_LAPTOP, appVersion: '0.2.123', backgroundAgents: ['claude-code', 'codex'] }
 
 /** A job's model id by its label (from the job's own list), so a fixture names models as people see them. */
 export function modelId(key: JobKey, label: string): string {

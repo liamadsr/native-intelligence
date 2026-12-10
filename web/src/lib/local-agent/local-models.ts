@@ -17,7 +17,7 @@
  * and are checked there (private only, every address its name resolves to).
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { BACKGROUND_WORKERS, CODEX_BACKGROUND_REASON, isMissingColumnError, isWorkerId } from '@/lib/environments/types'
+import { BACKGROUND_WORKERS, backgroundWorkerVersionRefusal, isMissingColumnError, isWorkerId } from '@/lib/environments/types'
 import { ringDoorbell } from './doorbell'
 import { LocalAgentError } from './store'
 
@@ -321,12 +321,11 @@ export interface BackgroundAgentChange {
   allow: boolean
 }
 
-/** Parse `{ worker, allow }`; throws a bad_request LocalAgentError, or conflict for Codex (it can't be restricted). */
+/** Parse `{ worker, allow }`; throws a bad_request LocalAgentError, or conflict for an agent that can't run background jobs. */
 export function parseBackgroundAgentChange(body: unknown): BackgroundAgentChange {
   const b = (body ?? {}) as Record<string, unknown>
   if (!isWorkerId(b.worker)) throw new LocalAgentError('bad_request', 'worker must be a coding agent’s id, like claude-code')
   if (typeof b.allow !== 'boolean') throw new LocalAgentError('bad_request', 'allow must be true or false')
-  if (b.worker === 'codex') throw new LocalAgentError('conflict', CODEX_BACKGROUND_REASON, { code: 'AGENT_NOT_ALLOWED' })
   if (!BACKGROUND_WORKERS.includes(b.worker)) {
     throw new LocalAgentError('conflict', 'That coding agent can’t run background jobs.', { code: 'AGENT_NOT_ALLOWED' })
   }
@@ -337,22 +336,25 @@ export function parseBackgroundAgentChange(body: unknown): BackgroundAgentChange
  * Ask one of the person's own computers, whose app runs background jobs
  * (`backgroundJobs`), to allow (or stop) a coding agent for them, and ring
  * it. The computer shows its own confirm for a yes; only that yes counts.
+ * A yes for Codex needs an app that starts it restricted (0.2.123 on).
  */
 export async function requestBackgroundAgent(svc: Svc, userId: string, deviceId: string, change: BackgroundAgentChange): Promise<LocalModelRequestView> {
   const { data: device, error } = await svc
     .from('user_device')
-    .select('id, capabilities, removed_at')
+    .select('id, name, app_version, capabilities, removed_at')
     .eq('user_id', userId)
     .eq('id', deviceId)
     .maybeSingle()
   if (error) throw new Error(`device read failed: ${error.message}`)
-  const d = device as { id: string; capabilities?: string[] | null; removed_at?: string | null } | null
+  const d = device as { id: string; name?: string | null; app_version?: string | null; capabilities?: string[] | null; removed_at?: string | null } | null
   if (!d || d.removed_at) throw new LocalAgentError('not_found', 'That computer isn’t one of yours.')
   if (!(d.capabilities ?? []).includes('backgroundJobs')) {
     throw new LocalAgentError('conflict', 'The Native Intelligence app on that computer can’t run background jobs yet. Update the app.', {
       code: 'APP_TOO_OLD',
     })
   }
+  const tooOld = change.allow ? backgroundWorkerVersionRefusal(change.worker, d.name || 'that computer', d.app_version) : null
+  if (tooOld) throw new LocalAgentError('conflict', tooOld, { code: 'APP_TOO_OLD' })
   return queueRequest(svc, userId, deviceId, { server: change.worker, model: null, allow: change.allow }, 'background_agent')
 }
 

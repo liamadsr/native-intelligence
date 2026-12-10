@@ -20,7 +20,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { completeActionsForMergedPr, moveCardForRun, type CardRun } from '@/lib/actions/agent-finish'
 import { fetchPrMetadata } from '@/lib/github/pr-metadata'
 import { ensureMacEnvironment, macEnvironmentId } from '@/lib/environments/mac'
-import { isBaseBranch, isMissingColumnError, isModelChoice, isRepoFullName, isWorkerId } from '@/lib/environments/types'
+import { BACKGROUND_WORKERS, isBaseBranch, isMissingColumnError, isModelChoice, isRepoFullName, isWorkerId } from '@/lib/environments/types'
 import { CODE_JOB_KEY_PREFIX, CODE_REQUEST_ID_RE, codeJobKey, codeRequestIdOf } from './code-thread'
 import { ringDoorbell } from './doorbell'
 import { chatTurnOfKey, chatTurnSessionKey, type ChatTurnJob } from './chat-turn-key'
@@ -990,7 +990,7 @@ export async function settleActionRunStatus(svc: Svc, before: DbSession | null, 
         const { settleOwnAgentChatTurn } = await import('@/lib/chat/own-agent-turn')
         await settleOwnAgentChatTurn(svc, after)
       } catch (err) {
-        console.warn('[local-agent] settling a chat turn on Claude Code failed:', err instanceof Error ? err.message : err)
+        console.warn('[local-agent] settling a chat turn on the person’s own agent failed:', err instanceof Error ? err.message : err)
       }
       return
     }
@@ -1885,7 +1885,7 @@ export async function createBackgroundSession(
     userId: string
     workspaceId: string
     deviceId: string
-    worker: 'claude-code'
+    worker: 'claude-code' | 'codex'
     model: string | null
     effort: string | null
     agentRunId: string
@@ -1893,7 +1893,7 @@ export async function createBackgroundSession(
   },
   opts: { ring?: boolean } = {},
 ): Promise<{ session: SessionRow; created: boolean; deviceOnline: boolean }> {
-  if (input.worker !== 'claude-code') throw new LocalAgentError('bad_request', 'Only Claude Code runs background jobs')
+  if (!BACKGROUND_WORKERS.includes(input.worker)) throw new LocalAgentError('bad_request', 'Only Claude Code and Codex run background jobs')
   if (!isUuid(input.deviceId) || !isUuid(input.agentRunId)) throw new LocalAgentError('bad_request', 'deviceId and agentRunId must be uuids')
   for (const v of [input.model, input.effort]) {
     if (v !== null && !isModelChoice(v)) throw new LocalAgentError('bad_request', 'model and effort must be short ids')
@@ -1951,7 +1951,7 @@ export async function createBackgroundSession(
   return { session: toSessionRow(row), created: true, deviceOnline: isOnline(row.device?.last_seen_at, now) }
 }
 
-// ── A main-agent turn on the person's own Claude Code ───────────────────────
+// ── A main-agent turn on the person's own Claude Code or Codex ──────────────
 
 // The key carries the turn's subject (chat-turn-key.ts).
 export { CHAT_TURN_KEY_PREFIX, chatTurnOfKey, chatTurnSessionKey, type ChatTurnJob } from './chat-turn-key'
@@ -1964,13 +1964,13 @@ export { CHAT_TURN_KEY_PREFIX, chatTurnOfKey, chatTurnSessionKey, type ChatTurnJ
 export const CHAT_TURN_QUEUED_TTL_MS = 5 * 60_000
 
 /**
- * Hand one main-agent turn to the person's own Claude Code on one of their
+ * Hand one main-agent turn to the person's own Claude Code or Codex on one of their
  * computers (models-and-jobs, "the main agent on your Claude Code"). ONE
  * caller: src/lib/chat/own-agent-turn.ts, after it checked the computer is
  * ready. The person-agent test holds it to that caller.
  *
  * The same background session a work run's is (734: `mode: 'background'`, no
- * folder, `started_by` below, restricted Claude Code with our tools only), but
+ * folder, `started_by` below, the agent restricted to our tools only), but
  * with no run (`agent_run_id` null) and no conversation on the row: its
  * subject is in the key ({@link chatTurnSessionKey}). `started_by` is
  * 'person' for the person's own message (main_messages: they are away from
@@ -1979,8 +1979,8 @@ export const CHAT_TURN_QUEUED_TTL_MS = 5 * 60_000
  * NEEDS_PERSON). `start_words` holds the person's message, the reviewer's
  * evidence (agent-access.ts macPersonWords). Idempotent on the key.
  *
- * Nothing here touches a Claude sign-in: Claude Code runs on the person's
- * computer under its own, and our server never calls it.
+ * Nothing here touches a Claude or Codex sign-in: the agent runs on the
+ * person's computer under its own, and our server never calls it.
  */
 export async function createChatTurnSession(
   svc: Svc,
@@ -1988,7 +1988,7 @@ export async function createChatTurnSession(
     userId: string
     workspaceId: string
     deviceId: string
-    worker: 'claude-code'
+    worker: 'claude-code' | 'codex'
     model: string | null
     effort: string | null
     job: ChatTurnJob
@@ -1998,7 +1998,7 @@ export async function createChatTurnSession(
     personWords: readonly string[]
   },
 ): Promise<{ session: SessionRow; created: boolean }> {
-  if (input.worker !== 'claude-code') throw new LocalAgentError('bad_request', 'Only Claude Code answers the main agent’s turns')
+  if (!BACKGROUND_WORKERS.includes(input.worker)) throw new LocalAgentError('bad_request', 'Only Claude Code and Codex answer the main agent’s turns')
   if (!isUuid(input.deviceId) || !isUuid(input.conversationId) || !isUuid(input.turnId)) {
     throw new LocalAgentError('bad_request', 'deviceId, conversationId and turnId must be uuids')
   }

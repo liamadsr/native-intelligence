@@ -6,8 +6,8 @@
  *   POST { messageId, parts }  → writes the message into the home thread (as
  *     the chat's own write would, marked handed over) and asks for the turn.
  *     Idempotent on messageId. 409 NOT_MAIN_AGENT for any conversation but
- *     the person's home thread, 409 NOT_CLAUDE_CODE when the job isn't set to
- *     it, 400 NOT_TEXT / EMPTY for a message that can't be handed over, 409
+ *     the person's home thread, 409 NOT_OWN_AGENT when the job isn't set to
+ *     Claude Code or Codex, 400 NOT_TEXT / EMPTY for a message that can't be handed over, 409
  *     APP_MESSAGE_TURNS_OFF before migration 735 (src/lib/chat/app-message-ready.ts).
  *   GET ?messageId=  → { state }: queued, working, answered, quiet, or failed
  *     (with its error). The chat polls it while it waits.
@@ -23,12 +23,12 @@ import { handOverAuth } from './auth'
 export const dynamic = 'force-dynamic'
 
 const REFUSAL: Record<HandOverRefusal, { status: number; code: string; message: string }> = {
-  not_main_agent: { status: 409, code: 'NOT_MAIN_AGENT', message: 'Only your own chat with your agent is handed to Claude Code.' },
-  not_claude_code: { status: 409, code: 'NOT_CLAUDE_CODE', message: 'Your agent’s messages aren’t set to Claude Code.' },
-  not_text: { status: 400, code: 'NOT_TEXT', message: 'Only a text message is handed to Claude Code.' },
+  not_main_agent: { status: 409, code: 'NOT_MAIN_AGENT', message: 'Only your own chat with your agent is handed to your coding agent.' },
+  not_own_agent: { status: 409, code: 'NOT_OWN_AGENT', message: 'Your agent’s messages aren’t set to your own coding agent.' },
+  not_text: { status: 400, code: 'NOT_TEXT', message: 'Only a text message is handed to your coding agent.' },
   empty: { status: 400, code: 'EMPTY', message: 'The message is empty.' },
   conflict: { status: 409, code: 'MESSAGE_CONFLICT', message: 'Another message has this id.' },
-  not_ready: { status: 409, code: 'APP_MESSAGE_TURNS_OFF', message: 'Messages typed here can’t go to Claude Code yet. Send it again to answer it here.' },
+  not_ready: { status: 409, code: 'APP_MESSAGE_TURNS_OFF', message: 'Messages typed here can’t go to your coding agent yet. Send it again to answer it here.' },
 }
 
 export async function POST(request: NextRequest) {

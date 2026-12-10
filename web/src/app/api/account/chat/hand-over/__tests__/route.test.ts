@@ -138,11 +138,11 @@ describe('POST /api/account/chat/hand-over: auth and refusals', () => {
     expect(sent).toHaveLength(0)
   })
 
-  it('refuses when the main agent’s messages are not on Claude Code: 409 NOT_CLAUDE_CODE', async () => {
+  it('refuses when the main agent’s messages are not on Claude Code or Codex: 409 NOT_OWN_AGENT', async () => {
     jobSetting.mockResolvedValue({ engine: 'ours' })
     const res = await POST(post(own(), { messageId: 'm1', parts: text('hi') }))
     expect(res.status).toBe(409)
-    expect((await res.json()).code).toBe('NOT_CLAUDE_CODE')
+    expect((await res.json()).code).toBe('NOT_OWN_AGENT')
     expect(jobSetting).toHaveBeenCalledWith(expect.anything(), 'user-1', 'main_messages')
   })
 
@@ -176,6 +176,13 @@ describe('POST /api/account/chat/hand-over: the write and the turn', () => {
         data: { conversationId: 'home-1', userId: 'user-1', workspaceId: 'ws-1', workItemIds: [], reason: 'app_message' },
       },
     ])
+  })
+
+  it('hands the message over the same way when the job is on Codex', async () => {
+    jobSetting.mockResolvedValue({ engine: 'codex' })
+    const res = await POST(post(own(), { messageId: 'm1', parts: text('what’s on today?') }))
+    expect(res.status).toBe(200)
+    expect(sent).toHaveLength(1)
   })
 
   it('is idempotent on the message id: one row, the same event id', async () => {

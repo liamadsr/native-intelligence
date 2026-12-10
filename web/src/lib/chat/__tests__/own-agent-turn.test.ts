@@ -273,12 +273,29 @@ describe('startOwnAgentHomeTurn', () => {
     devices.readOwnAgentDevices.mockResolvedValue([readyDevice()])
     store.createChatTurnSession.mockResolvedValue({ created: true, session: { id: SESSION, status: 'queued', createdAt: '2026-12-06T10:00:00.000Z' } })
     const out = await startOwnAgentHomeTurn(svc, data(), plan, { id: ROW })
-    expect(out).toEqual({ kind: 'handed', sessionId: SESSION, label: 'Claude Code on Studio Mac', job: 'main_messages', handedAt: Date.parse('2026-12-06T10:00:00.000Z'), model: 'opus' })
+    expect(out).toEqual({ kind: 'handed', sessionId: SESSION, label: 'Claude Code on Studio Mac', job: 'main_messages', handedAt: Date.parse('2026-12-06T10:00:00.000Z'), model: 'opus', engine: 'claude_code' })
     const args = store.createChatTurnSession.mock.calls[0][1]
     expect(args).toMatchObject({ userId: USER, deviceId: DEVICE, worker: 'claude-code', job: 'main_messages', conversationId: CONV, turnId: ROW, model: 'opus', effort: 'high' })
     expect(args.personWords).toEqual(['Can you move Tuesday’s call?'])
     expect(args.request).toContain('Can you move Tuesday’s call?')
     expect(store.ringBackgroundSession).toHaveBeenCalledWith(svc, USER, SESSION)
+  })
+  it('a turn set to Codex on a computer on 0.2.123 that said yes: the session names the codex worker', async () => {
+    jobSetting.readConversationJobSetting.mockResolvedValue({ jobKey: 'main_messages', engine: 'codex', deviceId: DEVICE })
+    resolve.resolveJob.mockResolvedValue(resolved({ engine: 'codex', ownAgent: { worker: 'codex', model: null, effort: 'high' } }))
+    devices.readOwnAgentDevices.mockResolvedValue([readyDevice({ appVersion: '0.2.123', backgroundAgents: ['codex'], offers: [{ id: 'codex' } as never] })])
+    store.createChatTurnSession.mockResolvedValue({ created: true, session: { id: SESSION, status: 'queued', createdAt: '2026-12-06T10:00:00.000Z' } })
+    const out = await startOwnAgentHomeTurn(svc, data(), plan, { id: ROW })
+    expect(out).toMatchObject({ kind: 'handed', label: 'Codex on Studio Mac', engine: 'codex' })
+    expect(store.createChatTurnSession.mock.calls[0][1]).toMatchObject({ worker: 'codex', job: 'main_messages' })
+  })
+  it('a turn set to Codex on an older app never starts it there: it runs on our models', async () => {
+    jobSetting.readConversationJobSetting.mockResolvedValue({ jobKey: 'main_messages', engine: 'codex', deviceId: DEVICE })
+    resolve.resolveJob.mockResolvedValue(resolved({ engine: 'codex', ownAgent: { worker: 'codex', model: null, effort: null } }))
+    devices.readOwnAgentDevices.mockResolvedValue([readyDevice({ appVersion: '0.2.122', backgroundAgents: ['codex'], offers: [{ id: 'codex' } as never] })])
+    const out = await startOwnAgentHomeTurn(svc, data(), plan, { id: ROW })
+    expect(out.kind).toBe('ours')
+    expect(store.createChatTurnSession).not.toHaveBeenCalled()
   })
   it('never rings a session a retried step finds already taken', async () => {
     resolve.resolveJob.mockResolvedValue(resolved())
@@ -404,7 +421,8 @@ describe('runOwnAgentHomeTurn', () => {
       .mockResolvedValueOnce({ status: 'waiting', last_signal: 'finish', last_signal_text: 'Done', error: null, claimed_at: 'x', stop_requested_at: null })
     const s = steps()
     const out = await runOwnAgentHomeTurn(s, data(), { id: ROW }, async () => handed, () => svc)
-    expect(out).toEqual({ kind: 'answered', sessionId: SESSION, label: handed.label, job: 'main_messages', model: null })
+    // `handed` carries no engine, as a turn handed before Codex could answer one: it was Claude Code's.
+    expect(out).toEqual({ kind: 'answered', sessionId: SESSION, label: handed.label, job: 'main_messages', model: null, engine: 'claude_code' })
     expect(s.ids).toEqual(['own-agent-start', 'own-agent-check-1', 'own-agent-check-2'])
     expect(s.waits).toEqual([{ id: 'own-agent-wait-1', if: `async.data.sessionId == '${SESSION}'` }])
   })
@@ -428,6 +446,12 @@ describe('ownAgentHomeTurnResult and ownAgentSend', () => {
     expect(out.result.state.parts.parts.filter((p) => p.type === 'text').map((p) => p.text)).toEqual(['Moved it to Wednesday.'])
     expect(out.result.state.ownAgent).toEqual({ answeredBy: 'claude_code', label: answered.label, sessionId: SESSION, model: 'opus', threadSessionId: 'eve-1' })
     expect(store.requestStop).not.toHaveBeenCalled()
+  })
+
+  it('marks a Codex answer as Codex’s', async () => {
+    store.loadSession.mockResolvedValue({ status: 'waiting', last_signal: 'finish', last_signal_text: 'Done.', error: null, stop_requested_at: null })
+    const out = (await ownAgentHomeTurnResult(svc, data(), plan, { id: ROW }, { ...answered, label: 'Codex on Studio Mac', engine: 'codex' } as never)) as { kind: 'read'; result: { state: { ownAgent: unknown } } }
+    expect(out.result.state.ownAgent).toMatchObject({ answeredBy: 'codex', label: 'Codex on Studio Mac' })
   })
   it('stops a session still open at the answer, and says it ran out of time', async () => {
     store.loadSession.mockResolvedValue({ status: 'running', last_signal: null, last_signal_text: null, error: null, stop_requested_at: null })

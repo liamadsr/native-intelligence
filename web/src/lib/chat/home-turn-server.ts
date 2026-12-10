@@ -314,11 +314,14 @@ export interface HomeTurnPlan {
    */
   chatgptPlan?: true
   /**
-   * The turn's job is set to the person's own Claude Code, which couldn't
-   * take it (own-agent-turn.ts): it runs here, on our models, and its reply
-   * says it fell back, and why. Set by the consumer after the plan step.
+   * The turn's job is set to the person's own Claude Code or Codex, which
+   * couldn't take it (own-agent-turn.ts): it runs here, on our models, and
+   * its reply says it fell back, and why. Set by the consumer after the plan
+   * step.
    */
   ownAgentFellBack?: string
+  /** The own agent it fell back from (absent: Claude Code). */
+  ownAgentFellBackFrom?: 'claude_code' | 'codex'
 }
 
 export type HomeTurnPlanResult =
@@ -1473,19 +1476,19 @@ export interface HomeTurnReadState {
   parts: EveTurnPartsSnapshot
   /** The session the turn went to when the send moved it off the plan's (isSendSessionGoneError); absent: the plan's. */
   sessionId?: string
-  /** The person's own Claude Code answered the turn, or it fell back from there to our models (own-agent-turn.ts). */
+  /** The person's own Claude Code or Codex answered the turn, or it fell back from there to our models (own-agent-turn.ts). */
   ownAgent?: OwnAgentTurnMark
 }
 
 /**
- * How a main-agent turn set to the person's own Claude Code went
+ * How a main-agent turn set to the person's own Claude Code or Codex went
  * (src/lib/chat/own-agent-turn.ts), carried to the reply's metadata: who
- * answered (the message's source line names "Claude Code on <computer>"),
+ * answered (the message's source line names "Codex on <computer>"),
  * or that it fell back to our models and why.
  */
 export type OwnAgentTurnMark =
   | {
-      answeredBy: 'claude_code'
+      answeredBy: 'claude_code' | 'codex'
       /** "Claude Code on <computer>", for the message's source line. */
       label: string
       sessionId: string
@@ -1493,19 +1496,19 @@ export type OwnAgentTurnMark =
       /** The thread's eve session when the turn was planned: released once the answer is written (the next turn on our models starts fresh, primed with it). */
       threadSessionId: string | null
     }
-  | { fellBackFrom: 'claude_code'; reason: string }
+  | { fellBackFrom: 'claude_code' | 'codex'; reason: string }
 
 /** The reply's metadata for a turn's own-agent mark. Pure. */
 export function ownAgentMarkMetadata(mark: OwnAgentTurnMark | undefined): Record<string, unknown> {
   if (!mark) return {}
   if ('answeredBy' in mark) {
-    return { [MESSAGE_ANSWERED_BY_KEY]: mark.label, answered_engine: 'claude_code', own_agent_session: mark.sessionId, ...(mark.model ? { answered_model: mark.model } : {}) }
+    return { [MESSAGE_ANSWERED_BY_KEY]: mark.label, answered_engine: mark.answeredBy, own_agent_session: mark.sessionId, ...(mark.model ? { answered_model: mark.model } : {}) }
   }
-  return { fell_back_from: 'claude_code', fell_back_reason: mark.reason.slice(0, 300) }
+  return { fell_back_from: mark.fellBackFrom, fell_back_reason: mark.reason.slice(0, 300) }
 }
 
 /**
- * After Claude Code's answer is written, the thread's eve session no longer
+ * After the own agent's answer is written, the thread's eve session no longer
  * holds the whole conversation: it is released (only while it is still the
  * one the turn was planned on), so the next turn on our models starts a
  * fresh session primed with the stored thread, the exchange included
@@ -1787,9 +1790,9 @@ export function homeTurnUpdateBody(rowId: string, reason: HomeTurnRequestedData[
   })
 }
 
-/** A read state that carries the plan's fall-back from Claude Code, if any. Pure. */
+/** A read state that carries the plan's fall-back from an own agent, if any. Pure. */
 function withFellBack(state: HomeTurnReadState, plan: HomeTurnPlan): HomeTurnReadState {
-  return plan.ownAgentFellBack ? { ...state, ownAgent: { fellBackFrom: 'claude_code', reason: plan.ownAgentFellBack } } : state
+  return plan.ownAgentFellBack ? { ...state, ownAgent: { fellBackFrom: plan.ownAgentFellBackFrom ?? 'claude_code', reason: plan.ownAgentFellBack } } : state
 }
 
 /**

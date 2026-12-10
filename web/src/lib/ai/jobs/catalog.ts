@@ -64,7 +64,7 @@ export const COMPUTER_ENGINES = ['claude_code', 'codex', 'local'] as const satis
  * selectable set is that list narrowed to this one. A row naming any other
  * engine is ignored (it runs Auto) and refused on save.
  */
-export const ENABLED_ENGINES: readonly JobEngine[] = ['ours', 'chatgpt_plan', 'local', 'claude_code']
+export const ENABLED_ENGINES: readonly JobEngine[] = ['ours', 'chatgpt_plan', 'local', 'claude_code', 'codex']
 
 /**
  * The jobs a paid account may run on its own connected ChatGPT plan (phase
@@ -128,15 +128,16 @@ export const LOCAL_ENGINE_JOBS: ReadonlySet<JobKey> = new Set<JobKey>([
  *     (its risky calls held for the person's yes), its finish settling the
  *     run as the work agent's would (work-run-own-agent.ts);
  *   - main_messages, main_scheduled: the main agent's turns, on the person's
- *     own Claude Code with our tools only (answers whole, no web, a risky
- *     call held as an approval card). Their runtime is gated one line at a
- *     time by CONVERSATION_ENGINE_JOBS_WIRED.
+ *     own Claude Code or Codex with our tools only (answers whole, no web, a
+ *     risky call held as an approval card). Their runtime is gated one line
+ *     at a time by CONVERSATION_ENGINE_JOBS_WIRED.
+ * Both agents run the same restricted background session (734), started by
+ * the computer's app; Codex only on an app at least 0.2.123
+ * (runsCodexBackgroundJobs, checked per computer in own-agent.ts).
  * NOT here: briefings (a meeting's prep is due at a time), one-shots
  * (drafts, memory, notes: a caller waits), meetings (a live call can't wait
  * on a coding agent's start), quick asks, skills, coding (it has its own
- * agent choice), the reviewers, and the workspace's jobs. Codex is listed and
- * never selectable (CODEX_BACKGROUND_REASON): it can't be started without its
- * own file tool.
+ * agent choice), the reviewers, and the workspace's jobs.
  */
 export const OWN_AGENT_ENGINE_JOBS: ReadonlySet<JobKey> = new Set<JobKey>(['dreamer', 'helpers', 'main_messages', 'main_scheduled'])
 
@@ -147,20 +148,21 @@ export type ConversationEngineJobKey = (typeof CONVERSATION_ENGINE_JOB_KEYS)[num
 /**
  * Which conversation jobs each computer engine is wired for at run time. The
  * runtime belongs elsewhere: a local model for the three conversation jobs
- * (the chat's spec rebuild, meetings' replies, the person's chat during a call and the live agent's turns), and Claude Code for the main
+ * (the chat's spec rebuild, meetings' replies, the person's chat during a call and the live agent's turns), and Claude Code and Codex for the main
  * agent's two jobs (the chat's hand-over to the person's own agent). This
  * list exists so ONE line can take a place off the page and off the save
  * route (engineSelectableFor reads it): drop a key here and that job no
  * longer offers the engine, and a saved row for it runs Auto (the resolver's
  * own check).
  */
-export const CONVERSATION_ENGINE_JOBS_WIRED: { local: readonly JobKey[]; claude_code: readonly JobKey[] } = {
+export const CONVERSATION_ENGINE_JOBS_WIRED: { local: readonly JobKey[]; claude_code: readonly JobKey[]; codex: readonly JobKey[] } = {
   local: ['main_messages', 'main_scheduled', 'meetings'],
   claude_code: ['main_messages', 'main_scheduled'],
+  codex: ['main_messages', 'main_scheduled'],
 }
 
 /** Whether a conversation job's computer engine is wired; true for every other job (its own set decides). Pure. */
-function conversationEngineWired(key: JobKey, engine: 'local' | 'claude_code'): boolean {
+function conversationEngineWired(key: JobKey, engine: 'local' | 'claude_code' | 'codex'): boolean {
   if (!(CONVERSATION_ENGINE_JOB_KEYS as readonly string[]).includes(key)) return true
   return CONVERSATION_ENGINE_JOBS_WIRED[engine].includes(key)
 }
@@ -170,6 +172,13 @@ export const OWN_AGENT_WORKER: Record<'claude_code' | 'codex', string> = { claud
 
 export function isOwnAgentEngine(engine: JobEngine): engine is 'claude_code' | 'codex' {
   return engine === 'claude_code' || engine === 'codex'
+}
+
+/** The own-agent engine a worker (registry id) runs, or null for any other worker. Pure. */
+export function ownAgentEngineOfWorker(worker: string | null | undefined): 'claude_code' | 'codex' | null {
+  if (worker === OWN_AGENT_WORKER.claude_code) return 'claude_code'
+  if (worker === OWN_AGENT_WORKER.codex) return 'codex'
+  return null
 }
 
 export const JOB_ENGINE_LABELS: Record<JobEngine, string> = {
@@ -331,7 +340,7 @@ const SERVER_PLAN_ENGINES: readonly JobEngine[] = ['ours', 'chatgpt_plan']
 const SERVER_PLAN_LOCAL_ENGINES: readonly JobEngine[] = ['ours', 'chatgpt_plan', 'local']
 /** The Dreamer's and helpers': also the person's own coding agent (phase 5). */
 const SERVER_PLAN_LOCAL_AGENT_ENGINES: readonly JobEngine[] = ['ours', 'chatgpt_plan', 'local', 'claude_code', 'codex']
-/** The main agent's: the person's own computer's model or Claude Code too. */
+/** The main agent's: the person's own computer's model, Claude Code or Codex too. */
 const MAIN_AGENT_ENGINES: readonly JobEngine[] = SERVER_PLAN_LOCAL_AGENT_ENGINES
 
 const WORKSPACE_REASON = 'It runs for the whole workspace, not for one person, so it stays on Auto.'
@@ -702,9 +711,9 @@ export function engineSelectableFor(job: JobDefinition, engine: JobEngine): bool
   if (!job.engines.includes(engine) || !ENABLED_ENGINES.includes(engine)) return false
   if (engine === 'chatgpt_plan') return PLAN_ENGINE_JOBS.has(job.key) && jobPlanModel(job) !== null
   if (engine === 'local') return LOCAL_ENGINE_JOBS.has(job.key) && job.place === 'server' && conversationEngineWired(job.key, 'local')
-  // The person's own coding agent: the agent-run-shaped background jobs and
-  // the main agent's turns (codex never reaches here: it is not in ENABLED_ENGINES).
-  if (isOwnAgentEngine(engine)) return OWN_AGENT_ENGINE_JOBS.has(job.key) && job.place === 'server' && conversationEngineWired(job.key, 'claude_code')
+  // The person's own coding agent (Claude Code or Codex): the agent-run-shaped
+  // background jobs and the main agent's turns.
+  if (isOwnAgentEngine(engine)) return OWN_AGENT_ENGINE_JOBS.has(job.key) && job.place === 'server' && conversationEngineWired(job.key, engine)
   return true
 }
 

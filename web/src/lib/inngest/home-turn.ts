@@ -194,7 +194,7 @@ export async function runHomeTurn({ event, step }: HomeTurnRunContext) {
   if (!plan || !row) return { status: 'skipped', reason: 'busy' }
   const claimedPlan = plan
   const turnRow = row
-  // The job set to the person's own Claude Code (src/lib/chat/own-agent-turn.ts):
+  // The job set to the person's own Claude Code or Codex (src/lib/chat/own-agent-turn.ts):
   // handed over and waited for, or on our models marked as fallen back, or
   // (a scheduled turn whose rule skips) not at all: the row fails unsent, so
   // what it carried waits for the next turn.
@@ -204,7 +204,7 @@ export async function runHomeTurn({ event, step }: HomeTurnRunContext) {
     console.info(homeTurnLogLine({ conversationId: data.conversationId, rowId: turnRow.id, reports: claimedPlan.reports.length, outcome: 'own_agent_skipped' }))
     return { status: 'skipped', reason: 'own_agent_skipped', rowId: turnRow.id }
   }
-  const turnPlan = own.kind === 'ours' ? { ...claimedPlan, ownAgentFellBack: own.reason } : claimedPlan
+  const turnPlan = own.kind === 'ours' ? { ...claimedPlan, ownAgentFellBack: own.reason, ...(own.engine ? { ownAgentFellBackFrom: own.engine } : {}) } : claimedPlan
   let step_ = (await step.run('send', () =>
     own.kind === 'answered' ? ownAgentHomeTurnResult(getServiceClient(), data, turnPlan, turnRow, own) : sendHomeTurn(getServiceClient(), data, turnPlan, turnRow),
   )) as HomeTurnStepResult

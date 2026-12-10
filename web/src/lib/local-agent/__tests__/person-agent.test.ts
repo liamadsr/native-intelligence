@@ -236,9 +236,10 @@ describe('starts with no choice stay on Native Intelligence’s own agent, whate
     expect(fn).toMatch(/mode: 'background'/)
     expect(fn).toMatch(/folder_id: null/)
     expect(fn).not.toMatch(/mode: (input|args|opts)\./)
-    // Only Claude Code runs one (never Codex: CODEX_BACKGROUND_REASON).
+    // Only Claude Code and Codex run one (both started restricted by the computer), checked here and at the start.
+    expect(fn).toMatch(/if \(!BACKGROUND_WORKERS\.includes\(input\.worker\)\) throw/)
     const own = readFileSync(join(root, 'lib/agent-run/own-agent-run.ts'), 'utf8')
-    expect(own).toMatch(/worker: own\.worker === OWN_AGENT_WORKER\.claude_code \? 'claude-code'/)
+    expect(own).toMatch(/worker: backgroundWorkerOf\(own\.worker\)/)
   })
 
   /*
@@ -247,7 +248,7 @@ describe('starts with no choice stay on Native Intelligence’s own agent, whate
    * Claude Code on a computer that confirmed it starts the same restricted
    * background job, with nobody clicking, for that one turn. Same intent:
    * one door, always a background job (no folder, no shell, our tools only,
-   * every risky call held), Claude Code only.
+   * every risky call held), Claude Code or Codex only.
    */
   it('in the code: the chat turn start has one caller, the main agent turn hand-over, and always starts a background job', () => {
     const root = join(process.cwd(), 'src')
@@ -277,9 +278,9 @@ describe('starts with no choice stay on Native Intelligence’s own agent, whate
     expect(fn).toMatch(/conversation_id: null/)
     expect(fn).not.toMatch(/agent_run_id/)
     expect(fn).not.toMatch(/mode: (input|args|opts)\./)
-    expect(fn).toMatch(/if \(input\.worker !== 'claude-code'\) throw/)
+    expect(fn).toMatch(/if \(!BACKGROUND_WORKERS\.includes\(input\.worker\)\) throw/)
     const turn = readFileSync(join(root, 'lib/chat/own-agent-turn.ts'), 'utf8')
-    expect(turn).toMatch(/worker: 'claude-code'/)
-    expect(turn).toMatch(/resolved\.ownAgent\.worker !== OWN_AGENT_WORKER\.claude_code/)
+    expect(turn).toMatch(/worker: OWN_AGENT_WORKER\[engine\]/)
+    expect(turn).toMatch(/!isOwnAgentEngine\(resolved\.engine\)/)
   })
 })
