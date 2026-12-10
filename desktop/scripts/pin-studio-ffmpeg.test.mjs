@@ -78,7 +78,17 @@ function packageZip(target, { edit, sums, modes = {}, method = 8 } = {}) {
   return makeZip(entries);
 }
 
-const components = () => JSON.parse(readFileSync(COMPONENTS_JSON, 'utf8'));
+// The committed components.json with FFmpeg as the placeholder it was before its first pin, so these tests pin from a
+// clean start whatever the committed pin is.
+const components = () => {
+  const c = JSON.parse(readFileSync(COMPONENTS_JSON, 'utf8'));
+  c.ffmpeg.version = 'unreleased';
+  for (const t of Object.values(c.ffmpeg.targets)) {
+    Object.assign(t, { url: null, sha256: null, size: 0, unpackedBytes: 0 });
+    for (const b of t.binaries) Object.assign(b, { sha256: null, size: 0 });
+  }
+  return c;
+};
 const pinOf = (target) => components().ffmpeg.targets[target];
 const refused = (fn, pattern) => assert.throws(fn, (e) => e instanceof PinError && pattern.test(e.message), `expected a refusal matching ${pattern}`);
 
@@ -175,7 +185,7 @@ test('a pin fills the target, keeps the rest, and holds the host to downloadHost
 test('the CLI pins from a downloaded artifact, checks the hosted copy, and writes nothing on a refusal', async () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'pin-ffmpeg-'));
   const file = path.join(dir, 'components.json');
-  const original = readFileSync(COMPONENTS_JSON, 'utf8');
+  const original = formatComponents(components());
   writeFileSync(file, original);
   const zip = packageZip('darwin-arm64');
   // As a browser downloads the workflow's artifact: a zip holding the zip and its report.
