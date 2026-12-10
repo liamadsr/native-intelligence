@@ -88,7 +88,7 @@ describe('the note the agent reads', () => {
 
   it('on the overview: the video and the page alone', () => {
     const text = renderCardsSection([studioEntry({ v: EDIT.v, page: 'overview' })])!
-    expect(text).toContain('on the Overview page')
+    expect(text).toContain('on the Script page (tab overview)')
     expect(text).not.toContain('selected:')
     expect(text).toContain('"this" and "here" mean this video: read it with get_studio_video')
   })

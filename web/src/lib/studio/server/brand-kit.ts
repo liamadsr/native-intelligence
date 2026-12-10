@@ -217,7 +217,7 @@ async function roleFaces(ctx: StudioContext, role: KitFontRole, which: 'serif' |
 /** The kit as a job carries it, or a sentence saying what it still needs. */
 export async function jobKit(ctx: StudioContext, projectId: string): Promise<JobKit> {
   const kit = await readKit(ctx, projectId)
-  if (!kit) throw new StudioError('This Studio project has no brand kit yet. Add one on its overview page (or with set_studio_brand_kit).', 400, 'NO_BRAND_KIT')
+  if (!kit) throw new StudioError('This Studio project has no brand kit yet. Add one on its page in the Studio (or with set_studio_brand_kit).', 400, 'NO_BRAND_KIT')
   const v = await view(ctx, projectId, kit)
   const blocking = v.needs.filter((n) => !/logo mark|stands in/.test(n))
   if (blocking.length) throw new StudioError(`The brand kit isn't ready: ${blocking.join('; ')}.`, 400, 'BRAND_KIT_INCOMPLETE')

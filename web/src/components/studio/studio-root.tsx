@@ -8,8 +8,9 @@
  * files are served from; a workspace switch remounts it (the key), since everything it holds (the open video, its
  * undo history, the library) belongs to the workspace it was opened in.
  *
- * Its navigation is its own pages rail, a column of icons down its left edge, always there (./ui/AppRail.tsx): the app's sub-nav
- * beside its rail switches between Outreach's pages, the Studio one of them (Liam, 11-13).
+ * Its navigation is its own: three levels named by the card header's breadcrumb (Liam, 12-10: "Studio › Project ›
+ * Video"), and a video's pages as tabs on the page (./ui/AppRail.tsx). The app's sub-nav beside its rail switches
+ * between Outreach's pages, the Studio one of them (Liam, 11-13).
  *
  * If something in the editor breaks, the page says so with a way back instead of going blank: the edit is saved
  * on the server after every change.
@@ -58,10 +59,12 @@ export interface StudioRootProps {
   videoId?: string | null
   /** The page of that video to open on. */
   page?: StudioPage
-  /** Which request `videoId` and `page` are: a new number asks again, even for the same place (the Studio may have moved away since). */
+  /** The Studio project to open on, its own page (a link to one Studio project); instead of `videoId`. */
+  studioProjectId?: string | null
+  /** Which request `videoId`, `page` and `studioProjectId` are: a new number asks again, even for the same place (the Studio may have moved away since). */
   ask?: number
-  /** Told which video is open and on which page, whenever that changes. */
-  onPlace?: (place: { videoId: string | null; title: string | null; page: StudioPage }) => void
+  /** Told which video is open and on which page, whenever that changes, and the Studio project it is in once known (none: a lone video). */
+  onPlace?: (place: { videoId: string | null; title: string | null; page: StudioPage; studioProject?: { id: string; title: string } | null }) => void
   /**
    * Handed what the app's agent is told about the editor when the person messages it with the Studio in front (the
    * video, the playhead, the selection: ui/chat-note.ts) and how to save their edits first; null as the editor goes.
@@ -69,7 +72,7 @@ export interface StudioRootProps {
   onLive?: (link: EditorChatLink | null) => void
 }
 
-export default function StudioRoot({ workspaceId, videoId, page, ask, onPlace, onLive }: StudioRootProps) {
+export default function StudioRoot({ workspaceId, videoId, page, studioProjectId, ask, onPlace, onLive }: StudioRootProps) {
   // Set while rendering, before the editor's first read of a media address.
   setAssetBase(studioFileBase(workspaceId))
   setStudioWorkspace(workspaceId)
@@ -78,7 +81,7 @@ export default function StudioRoot({ workspaceId, videoId, page, ask, onPlace, o
     <div ref={rootRef} className="ni-studio ni-studio-root" data-studio-root="">
       <Recover key={workspaceId}>
         <ContextMenuProvider>
-          <App key={workspaceId} openVideoId={videoId ?? null} openPage={page} openAsk={ask} onPlace={onPlace} onLive={onLive} />
+          <App key={workspaceId} openVideoId={videoId ?? null} openPage={page} openStudioProjectId={studioProjectId ?? null} openAsk={ask} onPlace={onPlace} onLive={onLive} />
         </ContextMenuProvider>
       </Recover>
     </div>
