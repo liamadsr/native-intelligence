@@ -852,9 +852,28 @@
 .ni-studio .timeline-lanes.tool-hand,.ni-studio .timeline-lanes.tool-hand *{cursor:grab!important}.ni-studio .timeline-lanes.panning,.ni-studio .timeline-lanes.panning *{cursor:grabbing!important}
 .ni-studio .timeline-lanes.tool-blade,.ni-studio .timeline-lanes.tool-blade *{cursor:crosshair!important}
 .ni-studio .timeline-lanes.tool-zoom,.ni-studio .timeline-lanes.tool-zoom *{cursor:zoom-in!important}
-.ni-studio .timeline-lanes.tool-blade .timeline-ruler,.ni-studio .timeline-lanes.tool-zoom .timeline-ruler{cursor:pointer!important}
+.ni-studio .timeline-lanes.tool-zoom .timeline-ruler{cursor:pointer!important}
 .ni-studio .tl-marquee{position:absolute;z-index:30;pointer-events:none;border:1px solid var(--st-selected-line);background:var(--st-selected);border-radius:2px}
 .ni-studio .tl-blade-line{position:absolute;top:0;bottom:0;width:0;border-left:1px dashed var(--st-hue-orange);pointer-events:none;z-index:29}
+/* Over the ruler the Blade cuts every track: a solid line down all of them. */
+.ni-studio .tl-blade-line.all{border-left:2px solid var(--st-hue-orange);margin-left:-1px}
+/* The main storyline: each clip sits at its own frames (placed, not flowed), so a drag or a trim never reflows the lane. */
+.ni-studio .clip-lane>.clip-block{position:absolute;top:3px;bottom:3px;margin:0;border-left:1px solid transparent;border-right:1px solid transparent;background-clip:padding-box}
+.ni-studio .timeline-lanes.tool-select .clip-select{cursor:grab}.ni-studio .timeline-lanes.tool-select .clip-select:active{cursor:grabbing}
+.ni-studio .timeline-lanes.tool-trim .clip-select{cursor:ew-resize}.ni-studio .timeline-lanes.tool-trim .clip-trim{cursor:col-resize}
+/* Moving clips: the others slide aside; the gap they leave shows where the moved clips land; a copy follows the pointer. */
+.ni-studio .clip-lane.reordering>.clip-block{transition:left .14s ease,width .14s ease}
+.ni-studio .clip-block.drop-slot{background:none;box-shadow:none;outline:1px dashed var(--st-text-faint);outline-offset:-2px}
+.ni-studio .clip-block.drop-slot>*{visibility:hidden}
+.ni-studio .clip-ghost{position:absolute;top:1px;bottom:1px;z-index:9;pointer-events:none;display:flex;align-items:center;justify-content:center;padding:0 8px;overflow:hidden;border-radius:var(--st-r-md);color:var(--st-text);opacity:.94;background:linear-gradient(180deg,color-mix(in oklab,var(--st-hue-teal) var(--st-tint-strong),var(--st-raised)),color-mix(in oklab,var(--st-hue-teal) var(--st-tint-strong),var(--st-raised)));box-shadow:inset 0 0 0 1.5px var(--st-text),var(--st-elev-lg)}
+/* What a drag or trim is doing, by how much, at the edit. */
+.ni-studio .tl-edit-readout{position:absolute;top:-20px;transform:translateX(-50%);z-index:12;pointer-events:none;padding:1px 6px;border-radius:var(--st-r-sm);background:var(--st-popover);border:1px solid var(--st-line-strong);color:var(--st-text);font-size:11px;white-space:nowrap;font-variant-numeric:tabular-nums}
+/* Markers (M) sit on the ruler; a range (I, O or X) shades every lane. */
+.ni-studio .tl-marker{position:absolute;bottom:1px;width:10px;height:11px;margin-left:-5px;padding:0!important;border:0;border-radius:0;background:var(--st-hue-orange);clip-path:polygon(0 0,100% 0,100% 55%,50% 100%,0 55%);z-index:3;cursor:pointer}
+.ni-studio .tl-marker:hover{background:var(--st-hue-orange);filter:brightness(1.2)}
+.ni-studio .tl-range{position:absolute;top:0;bottom:0;z-index:7;pointer-events:none;background:color-mix(in oklab,var(--st-hue-amber) 9%,transparent);border-left:1.5px solid var(--st-hue-amber);border-right:1.5px solid var(--st-hue-amber)}
+.ni-studio .tl-range-mark{position:absolute;bottom:0;height:3px;background:var(--st-hue-amber);pointer-events:none}
+.ni-studio .shuttle-rate{font-size:11px;color:var(--st-text);font-variant-numeric:tabular-nums;padding:1px 6px;border-radius:var(--st-r-sm);background:var(--st-selected)}
 
 /* Transitions at cuts: a small ramp at the clip's head (or tail for the fade out). */
 .ni-studio .clip-transition{position:absolute;top:0;left:0;width:18px;height:100%;pointer-events:none;z-index:2;background:linear-gradient(to right,var(--st-fill-strong),transparent);border-left:2px solid var(--st-text-faint)}
@@ -1088,9 +1107,11 @@
 
 /* Format picker (preview header) and the platform's safe zones over the preview. */
 .ni-studio .format-picker{position:relative;display:inline-flex;align-items:center;gap:8px}
-.ni-studio .format-button{display:inline-flex;align-items:center;gap:8px;height:30px;padding:0 10px;border-radius:var(--st-r);border:1px solid transparent;background:var(--st-secondary);color:var(--st-text);font-size:12px}
-.ni-studio .format-button:hover:not(:disabled){background:var(--st-secondary-hover)}
-.ni-studio .format-button:hover{border-color:var(--st-line-strong)}.ni-studio .format-button:focus-visible{outline:2px solid var(--st-focus);outline-offset:2px}
+/* A pill like the page tabs above it (same faint fill and border), 24px like the other controls in a page's rows. */
+.ni-studio .format-picker .format-button{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 7px 0 10px;border-radius:999px;border:1px solid color-mix(in oklab,var(--st-text) 6%,transparent);background:color-mix(in oklab,var(--st-text) 3%,transparent);color:var(--st-text-2);font-size:12px;line-height:1}
+.ni-studio .format-picker .format-button:hover:not(:disabled),.ni-studio .format-picker .format-button[aria-expanded=true]{background:color-mix(in oklab,var(--st-text) 8%,transparent);color:var(--st-text)}
+.ni-studio .format-picker .format-button>svg{opacity:.6}.ni-studio .format-picker .format-button .format-meta{color:var(--st-text-faint)}
+.ni-studio .format-picker .format-button:focus-visible{outline:2px solid var(--st-focus);outline-offset:1px}
 .ni-studio .format-shape{display:inline-block;border:1.5px solid currentColor;border-radius:2px;opacity:.85;flex:none}
 .ni-studio .format-meta{color:var(--st-text-faint);font-variant-numeric:tabular-nums}.ni-studio .format-busy{color:var(--st-text)}.ni-studio .format-error{color:var(--st-warn-text);font-size:12px}
 .ni-studio .format-menu{position:absolute;top:36px;left:0;z-index:50;width:300px;padding:6px;border-radius:var(--st-r-xl);border:1px solid var(--st-line-strong);background:var(--st-popover);box-shadow:var(--st-elev-md)}
@@ -1260,6 +1281,8 @@
 .ni-studio .workspace:has(>.project-library:not([hidden]))>.asset-browser{flex-shrink:1}
 .ni-studio .workspace:has(>.asset-browser)>.project-library{flex-shrink:1;min-width:260px}
 .ni-studio .preview-toolbar:has(>.preview-format){justify-content:flex-start;gap:8px}
+/* Room for the 24px Format pill (the row's 22px pushed the old 30px button out of the top of the page). */
+.ni-studio .preview-toolbar:not(.motion-preview-toolbar):has(>.preview-format){padding-bottom:6px}
 .ni-studio .preview-toolbar:has(>.preview-format)>.quality-label{margin-left:auto;color:var(--st-text-faint);font-size:11px}
 .ni-studio .preview-toolbar:has(>.preview-format) .preview-format{display:flex;align-items:center;gap:10px}
 .ni-studio .preview-toolbar:has(>.preview-format) .preview-format>.format-meta{color:var(--st-text-faint);font-size:11px}
