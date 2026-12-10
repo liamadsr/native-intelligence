@@ -11,7 +11,7 @@ import {
   AppWindow, ArrowLeft, CircleCheck, FolderDown, MonitorUp, TriangleAlert, ArrowLeftRight, ArrowRight, ChartGantt, ChartSpline, Check, ChevronDown, ChevronRight, CircleSmall,
   Component, Download, Eraser, Eye, File, FileText, Film, Folder, Frame, GalleryHorizontalEnd, Grid2x2Plus, Hand, History,
   House, Image, Keyboard, Layers, LayoutGrid, LayoutPanelLeft, Lock, Magnet, Mic, MousePointer2, Music, MoreHorizontal, PanelLeft, PanelRight,
-  Pause, Pencil, Play, Plus, Presentation, RefreshCw, Redo2, RotateCcw, Save, ScanEye, Scissors, ScrollText, Search, Settings2, Share2, Slash, Slice,
+  Pause, Pencil, Play, Plus, Presentation, RefreshCw, Redo2, RotateCcw, Save, ScanEye, Scissors, ScrollText, Search, Settings2, Share2, Slash, Slice, UnfoldHorizontal,
   Sparkles, Spline, StepBack, StepForward, Trash2, Type, Undo2, Users, Video, Volume2, WandSparkles, Webcam, X, ZoomIn,
   type LucideIcon,
 } from 'lucide-react';
@@ -38,7 +38,7 @@ const ICONS = {
   // Playback.
   play: Play, pause: Pause, previous: StepBack, next: StepForward,
   // Editing tools: the timeline's, and the automation lane's.
-  select: MousePointer2, hand: Hand, blade: Slice, split: Scissors, snap: Magnet, automation: ChartSpline, transition: ArrowLeftRight,
+  select: MousePointer2, trim: UnfoldHorizontal, hand: Hand, blade: Slice, split: Scissors, snap: Magnet, automation: ChartSpline, transition: ArrowLeftRight,
   pencil: Pencil, line: Slash, eraser: Eraser, cleanup: WandSparkles,
   // The worker's checks.
   motionCheck: ScanEye, review: Eye,

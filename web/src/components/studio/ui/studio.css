@@ -855,6 +855,23 @@
 .ni-studio .timeline-lanes.tool-blade .timeline-ruler,.ni-studio .timeline-lanes.tool-zoom .timeline-ruler{cursor:pointer!important}
 .ni-studio .tl-marquee{position:absolute;z-index:30;pointer-events:none;border:1px solid var(--st-selected-line);background:var(--st-selected);border-radius:2px}
 .ni-studio .tl-blade-line{position:absolute;top:0;bottom:0;width:0;border-left:1px dashed var(--st-hue-orange);pointer-events:none;z-index:29}
+/* The main storyline: each clip sits at its own frames (placed, not flowed), so a drag or a trim never reflows the lane. */
+.ni-studio .clip-lane>.clip-block{position:absolute;top:3px;bottom:3px;margin:0;border-left:1px solid transparent;border-right:1px solid transparent;background-clip:padding-box}
+.ni-studio .timeline-lanes.tool-select .clip-select{cursor:grab}.ni-studio .timeline-lanes.tool-select .clip-select:active{cursor:grabbing}
+.ni-studio .timeline-lanes.tool-trim .clip-select{cursor:ew-resize}.ni-studio .timeline-lanes.tool-trim .clip-trim{cursor:col-resize}
+/* Moving clips: the others slide aside; the gap they leave shows where the moved clips land; a copy follows the pointer. */
+.ni-studio .clip-lane.reordering>.clip-block{transition:left .14s ease,width .14s ease}
+.ni-studio .clip-block.drop-slot{background:none;box-shadow:none;outline:1px dashed var(--st-text-faint);outline-offset:-2px}
+.ni-studio .clip-block.drop-slot>*{visibility:hidden}
+.ni-studio .clip-ghost{position:absolute;top:1px;bottom:1px;z-index:9;pointer-events:none;display:flex;align-items:center;justify-content:center;padding:0 8px;overflow:hidden;border-radius:var(--st-r-md);color:var(--st-text);opacity:.94;background:linear-gradient(180deg,color-mix(in oklab,var(--st-hue-teal) var(--st-tint-strong),var(--st-raised)),color-mix(in oklab,var(--st-hue-teal) var(--st-tint-strong),var(--st-raised)));box-shadow:inset 0 0 0 1.5px var(--st-text),var(--st-elev-lg)}
+/* What a drag or trim is doing, by how much, at the edit. */
+.ni-studio .tl-edit-readout{position:absolute;top:-20px;transform:translateX(-50%);z-index:12;pointer-events:none;padding:1px 6px;border-radius:var(--st-r-sm);background:var(--st-popover);border:1px solid var(--st-line-strong);color:var(--st-text);font-size:11px;white-space:nowrap;font-variant-numeric:tabular-nums}
+/* Markers (M) sit on the ruler; a range (I, O or X) shades every lane. */
+.ni-studio .tl-marker{position:absolute;bottom:1px;width:10px;height:11px;margin-left:-5px;padding:0!important;border:0;border-radius:0;background:var(--st-hue-orange);clip-path:polygon(0 0,100% 0,100% 55%,50% 100%,0 55%);z-index:3;cursor:pointer}
+.ni-studio .tl-marker:hover{background:var(--st-hue-orange);filter:brightness(1.2)}
+.ni-studio .tl-range{position:absolute;top:0;bottom:0;z-index:7;pointer-events:none;background:color-mix(in oklab,var(--st-hue-amber) 9%,transparent);border-left:1.5px solid var(--st-hue-amber);border-right:1.5px solid var(--st-hue-amber)}
+.ni-studio .tl-range-mark{position:absolute;bottom:0;height:3px;background:var(--st-hue-amber);pointer-events:none}
+.ni-studio .shuttle-rate{font-size:11px;color:var(--st-text);font-variant-numeric:tabular-nums;padding:1px 6px;border-radius:var(--st-r-sm);background:var(--st-selected)}
 
 /* Transitions at cuts: a small ramp at the clip's head (or tail for the fade out). */
 .ni-studio .clip-transition{position:absolute;top:0;left:0;width:18px;height:100%;pointer-events:none;z-index:2;background:linear-gradient(to right,var(--st-fill-strong),transparent);border-left:2px solid var(--st-text-faint)}

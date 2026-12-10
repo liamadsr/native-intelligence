@@ -265,13 +265,12 @@ export function moveClips(project: EditorProject, clipIds: string[], toIndex: nu
   return carry(project, { ...project, clips })
 }
 
-/** Where dropping at `frame` puts moved clips: before the first other clip whose middle is after it. */
+/**
+ * Where moved clips land when the middle of the dragged block is at `frame`: after every other clip whose middle (where
+ * it was when the drag began) is before it. A clip swaps places once the block's middle passes the other clip's.
+ */
 export function dropIndex(project: EditorProject, clipIds: string[], frame: number): number {
-  const rest = project.clips.filter(c => !clipIds.includes(c.id))
-  if (!rest.length) return 0
-  const schedule = scheduleProject({ ...project, clips: rest })
-  const index = schedule.findIndex(s => frame < s.startFrame + s.durationFrames / 2)
-  return index < 0 ? rest.length : index
+  return scheduleProject(project).filter(s => !clipIds.includes(s.clip.id) && s.startFrame + s.durationFrames / 2 < frame).length
 }
 
 /** Cut the clips under `frame` there (the selected ones when given, else whichever plays then): ⌘B. */
