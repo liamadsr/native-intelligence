@@ -161,6 +161,16 @@ export async function readJobSettingsState(
   return { settings, available: true }
 }
 
+/** The engine and device checks whose refusal means the database's lists don't take the engine yet (737). */
+const ENGINE_CHECKS = ['ai_job_setting_engine_check', 'ai_job_setting_device_check'] as const
+
+/** A check violation (23514) of one of ENGINE_CHECKS, named in the error's message or details; any other check is not. */
+function isEngineCheckViolation(error: { code?: string; message?: string; details?: string | null }): boolean {
+  if (error.code !== '23514') return false
+  const said = `${error.message ?? ''}\n${error.details ?? ''}`
+  return ENGINE_CHECKS.some((name) => said.includes(name))
+}
+
 /** Save the person's setting for one job (insert or replace). Returns what was saved. */
 export async function upsertJobSetting(supabase: SupabaseClient, userId: string, setting: JobSettingInput, now = new Date().toISOString()): Promise<JobSetting> {
   const { data, error } = await supabase
@@ -170,7 +180,7 @@ export async function upsertJobSetting(supabase: SupabaseClient, userId: string,
     .single()
   if (error) {
     if (isMissingTableError(error)) throw new JobSettingsUnavailableError()
-    if (error.code === '23514') throw new JobEngineNotStoredError(setting.engine)
+    if (isEngineCheckViolation(error)) throw new JobEngineNotStoredError(setting.engine)
     throw new Error(`ai_job_setting save failed: ${error.message}`)
   }
   const saved = parseJobSettingRow(data as JobSettingRow)

@@ -72,18 +72,38 @@ describe('saving GitHub Copilot before migration 737', () => {
 })
 
 describe('upsertJobSetting', () => {
-  it('turns the check’s refusal (23514) into JobEngineNotStoredError', async () => {
+  const save = async (error: Record<string, unknown>) => {
     const real = await vi.importActual<typeof import('@/lib/ai/jobs/store')>('@/lib/ai/jobs/store')
     const chain = {
       from: () => chain,
       upsert: () => chain,
       select: () => chain,
-      single: async () => ({ data: null, error: { code: '23514', message: 'violates check constraint' } }),
+      single: async () => ({ data: null, error }),
     }
     const err = await real
       .upsertJobSetting(chain as never, USER, { jobKey: 'dreamer', engine: 'copilot', model: null, effort: null, deviceId: MAC, ifUnavailable: null, waitMinutes: null, waitThen: null } as never)
       .catch((e: unknown) => e)
+    return { real, err }
+  }
+
+  it.each([
+    ['the engine check, in the message', { code: '23514', message: 'new row for relation "ai_job_setting" violates check constraint "ai_job_setting_engine_check"' }],
+    ['the device check, in the message', { code: '23514', message: 'new row for relation "ai_job_setting" violates check constraint "ai_job_setting_device_check"' }],
+    ['the engine check, in the details only', { code: '23514', message: 'violates check constraint', details: 'Failing row: ai_job_setting_engine_check' }],
+  ])('turns the refusal of %s into JobEngineNotStoredError', async (_what, error) => {
+    const { real, err } = await save(error)
     expect(err).toBeInstanceOf(real.JobEngineNotStoredError)
     expect((err as InstanceType<typeof real.JobEngineNotStoredError>).engine).toBe('copilot')
+  })
+
+  it.each([
+    ['an unnamed check', { code: '23514', message: 'violates check constraint' }],
+    ['another check', { code: '23514', message: 'new row for relation "ai_job_setting" violates check constraint "ai_job_setting_wait_minutes_check"', details: null }],
+    ['another error naming the engine check', { code: '23505', message: 'duplicate key ai_job_setting_engine_check' }],
+  ])('keeps the old path for %s', async (_what, error) => {
+    const { real, err } = await save(error)
+    expect(err).not.toBeInstanceOf(real.JobEngineNotStoredError)
+    expect(err).toBeInstanceOf(Error)
+    expect((err as Error).message).toMatch(/^ai_job_setting save failed: /)
   })
 })

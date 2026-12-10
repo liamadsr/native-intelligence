@@ -413,6 +413,8 @@ export type AiJobErrorCode =
   | 'NOT_FOUND'
   | 'JOB_LOCKED'
   | 'ENGINE_NOT_AVAILABLE'
+  /** The database's lists don't take the engine yet (GitHub Copilot before migration 737). */
+  | 'ENGINE_UNAVAILABLE'
   | 'DEVICE_REQUIRED'
   | 'DEVICE_NOT_READY'
   | 'MODEL_NOT_ALLOWED'

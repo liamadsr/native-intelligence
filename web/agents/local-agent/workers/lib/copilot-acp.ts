@@ -22,11 +22,25 @@
  *     no system prompt: the job's instructions go before the first message of
  *     each launch. A load replays the session's history as updates before it
  *     answers: none of it is shown. Copilot answers no model name: none is shown.
+ *   - **Login:** Copilot's own, from `copilot login`. No token variable is
+ *     passed (registry.ts refuses them in an entry's environment),
+ *     `~/.config/gh` is not readable inside the fence, and Copilot does not
+ *     pick `gh`'s login up by itself. That is not a wall around `gh`'s token:
+ *     a folder job's shell runs with the person's keychain reachable, as
+ *     Claude Code's does.
  *   - **A turn:** `session/prompt`, answered with its `stopReason` (and the
  *     turn's token usage, logged). Text from `agent_message_chunk`; tools from
  *     `tool_call` / `tool_call_update`. Thoughts, plans, usage, commands and
- *     the rest are not shown. A message that starts with "/" would be one of
- *     Copilot's own commands (`/allow-all`, `/add-dir`, …): it is sent as text.
+ *     the rest are not shown.
+ *   - **Every prompt starts with our own words** (composePrompt, PROMPT_LEAD),
+ *     one text block, on every turn of every job (first, later, resumed, the
+ *     setup's test message): Copilot reads the start of a prompt as its own
+ *     input shortcuts, outside the tool list, the deny rules and the update
+ *     check. Seen with 1.0.124 over ACP: a prompt `!date` RAN the shell
+ *     command (the date came back as message text, no `tool_call`, no
+ *     permission request) in a background job started with `--deny-tool
+ *     shell`; a leading `/` is one of its commands (`/allow-all`, `/add-dir`,
+ *     …). No prefix is matched: whatever the text, it goes after our lead-in.
  *   - **Copilot's requests:** a permission request is answered with its
  *     "allow once" option and logged (the fence is the guard; with
  *     `--allow-all-tools` none is expected); anything else is refused (-32601).
@@ -187,9 +201,25 @@ export function toolName(title: string, kind: unknown, server: string): string {
   return title.slice(0, 80) || 'tool'
 }
 
-/** What is sent for a message: text that would be one of Copilot's own commands goes as plain text. */
-export function messageText(text: string): string {
-  return /^\s*\//.test(text) ? `Message:\n${text}` : text
+/**
+ * How every prompt starts: our own plain words, so no text of a person's or a
+ * job's is ever the start of one (a leading `!` runs a shell command, a
+ * leading `/` is a command: see the header).
+ */
+export const PROMPT_LEAD = 'Native Intelligence'
+
+/**
+ * The one text of a `session/prompt`: the lead-in, then the job's instructions
+ * (before the first message of a launch) and the message. Throws if the
+ * result does not start with PROMPT_LEAD (it always does: the check is there
+ * so no change can drop it).
+ */
+export function composePrompt(instructions: string | null, text: string): string {
+  const body = instructions
+    ? `${PROMPT_LEAD}: the job's instructions, then the message.\n\n${instructions}\n\n---\n\nMessage:\n${text}`
+    : `${PROMPT_LEAD}: the message.\n\nMessage:\n${text}`
+  if (!body.startsWith(`${PROMPT_LEAD}: `)) throw new Error('a prompt must start with our own lead-in')
+  return body
 }
 
 type Turn = { resolve: (r: StopReason) => void; reject: (e: Error) => void }
@@ -365,9 +395,10 @@ class CopilotAcp implements AgentLink {
     const rpc = this.conn()
     if (!this.sessionId || this.turn) throw new Error(this.turn ? 'a turn is already running' : 'no session yet')
     this.cancelRequested = false
-    const body = this.pendingInstructions ? `${this.pendingInstructions}\n\n---\n\n${text}` : messageText(text)
+    const body = composePrompt(this.pendingInstructions, text)
     this.pendingInstructions = null
     const done = new Promise<StopReason>((resolve, reject) => (this.turn = { resolve, reject }))
+    // One text block, never more: nothing but our composed text reaches Copilot as input.
     rpc.request('session/prompt', { sessionId: this.sessionId, prompt: [{ type: 'text', text: body }] }).then(
       (res) => {
         const r = obj(res)

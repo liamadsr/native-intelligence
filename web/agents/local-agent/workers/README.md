@@ -693,8 +693,18 @@ Node over HTTPS all work; `shortcuts list` is refused.
   request but for one of our tools, and any `fs/*` or `terminal/*` request
   each kill the process and end the job with the same sentence as the other
   two ("GitHub Copilot tried to use one of its own tools, so the job was
-  stopped."). A message that starts with `/` (one of Copilot's own commands:
-  `/allow-all`, `/add-dir`, …) is sent as text after `Message:`.
+  stopped.").
+- **Every prompt starts with our own words** (`composePrompt`,
+  `PROMPT_LEAD`), as one text block, on every turn of every job: the first
+  of a launch, a later one, a resumed one and the setup's test message.
+  Copilot reads the start of a prompt as its own input shortcuts, outside the
+  tool list, the deny rules and the update check: seen with 1.0.124 over ACP,
+  a prompt `!date` ran the shell command (the date came back as message text,
+  with no `tool_call` and no permission request) in a session started with
+  `--deny-tool shell`, and a leading `/` is one of its commands
+  (`/allow-all`, `/add-dir`, …). No prefix is matched: whatever the text, it
+  goes after the lead-in, and the composer throws if a prompt would not start
+  with it.
   `COPILOT_ALLOW_PROCESS_SPAWN=0` would stop it starting any process, but
   Copilot then can't find its login, so it is not set.
 - **Instructions:** ACP has no system prompt; the job's instructions go
@@ -716,9 +726,13 @@ Node over HTTPS all work; `shortcuts list` is refused.
   says to run `copilot login` first.
 - **Login.** The keychain link: Copilot's own login, saved by `copilot
   login`. Outside the fence Copilot also takes the token of the person's `gh`
-  (`gh auth token`, a much broader token); inside it, it can't (no `gh`
-  config in the private home, and the token variables are never passed), so
-  a person signed in only through `gh` is told to run `copilot login`.
+  (`gh auth token`, a much broader token). Inside it, no token variable is
+  passed (`COPILOT_GITHUB_TOKEN`, `GH_TOKEN`, `GITHUB_TOKEN`), `~/.config/gh`
+  is not readable (no `gh` config in the private home either), and Copilot
+  does not pick `gh`'s login up by itself, so a person signed in only
+  through `gh` is told to run `copilot login`. That is not a wall around
+  `gh`'s token: a folder job's shell runs with the person's keychain
+  reachable, as Claude Code's does (see "The keychain" under Known risks).
   `~/.copilot` (its settings, sessions and its MCP servers' OAuth tokens) is
   read-protected like `~/.codex`.
 
@@ -736,11 +750,16 @@ the fence (no `copilot login` on this Mac), a resume, cancel or second turn
 through the worker (resume, by hand over ACP outside the fence: works), an
 edit job, a workspace tool, a token refresh, an expired login.
 
-Not closed: Copilot's own project files in a repository (`.github/hooks`,
-`.github/copilot-instructions.md` and the like) are not among the fence's
-auto-run names (`lib/seatbelt.ts`); an edit job could write them. A push
-shows any change under `.github` as risky. Under ACP the job's folder was
-seen untrusted (a repository hook did not run).
+Copilot's own project files in a repository: its hooks (`.github/hooks`
+and everything in it) and repository settings (`.github/copilot` itself,
+its `settings.json` and `settings.local.json`) are among the fence's
+auto-run names (`lib/seatbelt.ts`, and the desktop's commit check), for
+every worker. `.github` itself, its workflows and
+`.github/copilot-instructions.md` stay editable (a push shows any change
+under `.github` as risky). `.github` is not pinned, so a folder job could
+move a whole `.github` with hooks inside into place; a worker's commit
+refuses it (`worker_commit_refuses`). Under ACP the job's folder was seen
+untrusted (a repository hook did not run).
 
 ## Known risks
 

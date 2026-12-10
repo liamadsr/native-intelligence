@@ -1573,7 +1573,7 @@ export function createHostFolderSession(cfg: HostFolderConfig): { session: Sandb
   const refuseAutoRun = (path: string, hostPath: string, root: string): void => {
     if (hostPath !== root && isAutoRunConfig(hostPath.slice(root.length + 1))) {
       throw new HostFolderError(
-        `${path} holds commands the person's own tools run on their own (Claude Code settings, hooks and MCP servers, VS Code tasks, git hooks, npm and Yarn config): this job can't create, change, move or remove it. Describe the change in your finish summary instead.`,
+        `${path} holds commands the person's own tools run on their own (Claude Code settings, hooks and MCP servers, GitHub Copilot's repository hooks and settings, VS Code tasks, git hooks, npm and Yarn config): this job can't create, change, move or remove it. Describe the change in your finish summary instead.`,
       )
     }
   }

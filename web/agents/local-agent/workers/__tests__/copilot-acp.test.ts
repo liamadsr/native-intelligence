@@ -4,12 +4,12 @@
  * 1.0.124) run as a real process, with the real manager tools' MCP server:
  * usual jobs and background (restricted) ones.
  */
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { AuthRequiredError, SentenceError, type Launchers } from '../lib/agent-link'
-import { ALWAYS_ARGS, copilotAcpLink, copilotArgs, messageText, restrictedConfigRefusal, restrictedUpdateRefusal, restrictedVersionOk, toolName } from '../lib/copilot-acp'
+import { ALWAYS_ARGS, PROMPT_LEAD, composePrompt, copilotAcpLink, copilotArgs, restrictedConfigRefusal, restrictedUpdateRefusal, restrictedVersionOk, toolName } from '../lib/copilot-acp'
 import { copilotDistDir, copilotPackageVersion } from '../lib/copilot-dist'
 import { BACKGROUND_MANAGER_TOOLS } from '../lib/manager-tools'
 import { linkHarness } from './fixtures/links'
@@ -18,6 +18,9 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const TOOLS = BACKGROUND_MANAGER_TOOLS.map((t) => t.name)
 const STOP = 'GitHub Copilot tried to use one of its own tools, so the job was stopped.'
 const cleanups: (() => Promise<void>)[] = []
+/** What a first prompt of a launch is, and a later one. */
+const firstPrompt = (instructions: string, text: string) => `${PROMPT_LEAD}: the job's instructions, then the message.\n\n${instructions}\n\n---\n\nMessage:\n${text}`
+const laterPrompt = (text: string) => `${PROMPT_LEAD}: the message.\n\nMessage:\n${text}`
 afterEach(async () => {
   for (const c of cleanups.splice(0)) await c()
 })
@@ -54,7 +57,7 @@ describe('copilot-acp', () => {
     expect(await t.link.prompt('TOOLS')).toBe('end_turn')
     expect(await t.link.prompt('hello')).toBe('end_turn')
     const prompts = t.requests().filter((r) => r.method === 'session/prompt').map((r) => (r.params!.prompt as { text: string }[])[0].text)
-    expect(prompts).toEqual([`${t.params.instructions}\n\n---\n\nTOOLS`, 'hello'])
+    expect(prompts).toEqual([firstPrompt(t.params.instructions, 'TOOLS'), laterPrompt('hello')])
     // Text once, thoughts never; tools by kind, ours by server and tool.
     expect(t.text()).toBe(`Looking. Done ${'w'.repeat(100_000)}got: hello`)
     expect(t.seen.toolStarts.map((s) => [s.callId, s.name])).toEqual([
@@ -91,7 +94,7 @@ describe('copilot-acp', () => {
     expect(first.requests().find((r) => r.method === 'session/load')!.params).toMatchObject({ sessionId: id, cwd: first.cwd })
     expect(await again.prompt('go on')).toBe('end_turn')
     // A new launch: its instructions again, before its first message.
-    expect((first.requests().filter((r) => r.method === 'session/prompt').at(-1)!.params!.prompt as { text: string }[])[0].text).toBe(`${first.params.instructions}\n\n---\n\ngo on`)
+    expect((first.requests().filter((r) => r.method === 'session/prompt').at(-1)!.params!.prompt as { text: string }[])[0].text).toBe(firstPrompt(first.params.instructions, 'go on'))
     expect(first.text()).toBe(`${shown}got: go on`)
 
     const unknown = await setup()
@@ -99,15 +102,54 @@ describe('copilot-acp', () => {
     await expect(unknown.link.resume('01a1dbfc-62c6-7540-995b-2f8c9a20c505', unknown.params)).rejects.toThrow(/^Resource not found: Session 01a1dbfc/)
   })
 
-  it('sends a message that starts with a slash as text, never as one of its commands', async () => {
-    const t = await setup()
-    await t.link.initialize()
-    await t.link.start(t.params)
-    await t.link.prompt('hello')
-    await t.link.prompt('/allow-all on')
-    expect((t.requests().filter((r) => r.method === 'session/prompt').at(-1)!.params!.prompt as { text: string }[])[0].text).toBe('Message:\n/allow-all on')
-    expect(messageText('  /add-dir /')).toBe('Message:\n  /add-dir /')
-    expect(messageText('a /b')).toBe('a /b')
+  it('starts every prompt with our own words, one text block: a message is never read as one of its shortcuts', async () => {
+    const MESSAGES = ['!date', '  !date', '/allow-all', '@file', '']
+    const sent = (t: Awaited<ReturnType<typeof setup>>) =>
+      t.requests().filter((r) => r.method === 'session/prompt').map((r) => r.params!.prompt as { type: string; text: string }[])
+    const check = (t: Awaited<ReturnType<typeof setup>>, want: string[]) => {
+      const got = sent(t)
+      for (const blocks of got) {
+        expect(blocks).toHaveLength(1)
+        expect(blocks[0].type).toBe('text')
+        expect(blocks[0].text.startsWith(`${PROMPT_LEAD}: `)).toBe(true)
+      }
+      expect(got.map((b) => b[0].text)).toEqual(want)
+    }
+    for (const m of MESSAGES) {
+      // A first turn and a later one in the same launch.
+      const t = await setup()
+      await t.link.initialize()
+      const id = await t.link.start(t.params)
+      await t.link.prompt(m)
+      await t.link.prompt(m)
+      check(t, [firstPrompt(t.params.instructions, m), laterPrompt(m)])
+      t.children[0].stdin!.end()
+      await new Promise((r) => t.children[0].once('close', r))
+      // A resumed launch: its first turn, then a later one.
+      const again = t.make()
+      await again.initialize()
+      await again.resume(id, t.params)
+      await again.prompt(m)
+      await again.prompt(m)
+      check(t, [firstPrompt(t.params.instructions, m), laterPrompt(m), firstPrompt(t.params.instructions, m), laterPrompt(m)])
+      // A restricted session's turns too.
+      const r = await setup({}, true)
+      await r.link.initialize()
+      await r.link.start(r.params)
+      await r.link.prompt(m)
+      await r.link.prompt(m)
+      check(r, [firstPrompt(r.params.instructions, m), laterPrompt(m)])
+      // No instructions at all: still our words first.
+      const bare = await setup()
+      await bare.link.initialize()
+      await bare.link.start({ ...bare.params, instructions: '' })
+      await bare.link.prompt(m)
+      check(bare, [laterPrompt(m)])
+    }
+    for (const m of MESSAGES) {
+      expect(composePrompt(null, m).startsWith(`${PROMPT_LEAD}: `)).toBe(true)
+      expect(composePrompt('x', m).startsWith(`${PROMPT_LEAD}: `)).toBe(true)
+    }
   })
 
   it('cancels a turn with session/cancel: the turn ends as cancelled', async () => {
@@ -317,7 +359,7 @@ describe('copilotDistDir', () => {
   it('takes the npm package’s version beside the binary, and only that unpacked copy', () => {
     const r = made({ 'nm/@github/copilot-darwin-arm64/copilot': '', 'nm/@github/copilot-darwin-arm64/package.json': pkg('@github/copilot-darwin-arm64', '1.0.124'), [cache('1.0.124')]: '{}', [cache('1.0.130')]: '{}' })
     const bin = join(r, 'nm/@github/copilot-darwin-arm64/copilot')
-    expect(copilotPackageVersion(bin)).toBe('1.0.124')
+    expect(copilotPackageVersion(bin, 'darwin-arm64')).toBe('1.0.124')
     expect(copilotDistDir(bin, join(r, 'home'), 'darwin-arm64')).toBe(join(r, 'home/Library/Caches/copilot/pkg/darwin-arm64/1.0.124'))
     // Its version not unpacked yet: none (never another version's copy).
     const other = made({ 'nm/x/copilot': '', 'nm/x/package.json': pkg('@github/copilot', '1.0.140'), [cache('1.0.124')]: '{}' })
@@ -329,5 +371,30 @@ describe('copilotDistDir', () => {
     expect(copilotPackageVersion(join(r, 'bin/copilot'))).toBeNull()
     expect(copilotDistDir(join(r, 'bin/copilot'), join(r, 'home'), 'darwin-arm64')).toBe(join(r, 'home/Library/Caches/copilot/pkg/darwin-arm64/1.0.124'))
     expect(copilotDistDir(join(r, 'bin/copilot'), join(r, 'nobody'), 'darwin-arm64')).toBeNull()
+  })
+
+  it('takes only the two package names Copilot is installed as, never another with that prefix', () => {
+    const at = (name: string) => {
+      const r = made({ 'nm/p/copilot': '', 'nm/p/package.json': pkg(name, '1.0.124') })
+      return copilotPackageVersion(join(r, 'nm/p/copilot'), 'darwin-arm64')
+    }
+    expect(at('@github/copilot')).toBe('1.0.124')
+    expect(at('@github/copilot-darwin-arm64')).toBe('1.0.124')
+    for (const name of ['@github/copilot-evil', '@github/copilot-darwin-x64', '@github/copilotx', '@github/copilot-darwin-arm64-extra', 'copilot']) expect(at(name)).toBeNull()
+  })
+
+  it('takes a copy only when it is a folder under the cache, owned by this user', () => {
+    const uid = process.getuid!()
+    // A link out of the cache: none, even with a package.json there.
+    const r = made({ 'bin/copilot': '', 'elsewhere/1.0.124/package.json': '{}', 'home/Library/Caches/copilot/pkg/darwin-arm64/.keep': '' })
+    symlinkSync(join(r, 'elsewhere/1.0.124'), join(r, 'home/Library/Caches/copilot/pkg/darwin-arm64/1.0.124'))
+    expect(copilotDistDir(join(r, 'bin/copilot'), join(r, 'home'), 'darwin-arm64', uid)).toBeNull()
+    // A file, not a folder: none.
+    const f = made({ 'bin/copilot': '', 'home/Library/Caches/copilot/pkg/darwin-arm64/1.0.124': '' })
+    expect(copilotDistDir(join(f, 'bin/copilot'), join(f, 'home'), 'darwin-arm64', uid)).toBeNull()
+    // Someone else's folder: none; ours: taken.
+    const o = made({ 'bin/copilot': '', [cache('1.0.124')]: '{}' })
+    expect(copilotDistDir(join(o, 'bin/copilot'), join(o, 'home'), 'darwin-arm64', uid + 1)).toBeNull()
+    expect(copilotDistDir(join(o, 'bin/copilot'), join(o, 'home'), 'darwin-arm64', uid)).toBe(join(o, 'home/Library/Caches/copilot/pkg/darwin-arm64/1.0.124'))
   })
 })
