@@ -80,6 +80,12 @@ describe('dragging clips', () => {
     expect(clipButton('c3').parentElement!.style.left).toBe('0%')
   })
 
+  it('dragged past the end, a clip goes last (its copy stops at the end of the film)', () => {
+    render()
+    drag(clipButton('c1'), 150, 600, 1100, 1300)
+    expect(starts()).toEqual([['c2', 0], ['c3', 300], ['c1', 600]])
+  })
+
   it('a press without a drag only selects', () => {
     const spies = render()
     act(() => { clipButton('c2').dispatchEvent(pointer('pointerdown', 450)); clipButton('c2').dispatchEvent(pointer('pointerup', 451)); clipButton('c2').click() })

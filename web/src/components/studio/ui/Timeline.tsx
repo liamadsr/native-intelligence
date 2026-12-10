@@ -39,7 +39,7 @@ import type { ClipView } from '@/lib/studio/engine/contracts';
 export const secondsLabel = (seconds: number) => `${Math.floor(seconds / 60)}:${(seconds % 60).toFixed(2).padStart(5, '0')}`;
 /** A storyline edit by pointer: move clips, or trim an edge (ripple, roll) or the footage inside (slip, slide). */
 type StoryOp='move'|'ripple'|'roll'|'slip'|'slide';
-type StoryGesture={kind:'story'; op:StoryOp; mode:'start'|'end'|'body'; base:EditorProject; ids:string[]; origin:number; length:number; from:number; started:boolean; left?:string};
+type StoryGesture={kind:'story'; op:StoryOp; mode:'start'|'end'|'body'; base:EditorProject; ids:string[]; origin:number; length:number; from:number; started:boolean; left?:string; release?:()=>void};
 type Gesture = {pointerId:number; target:HTMLElement; x:number; width:number; duration:number; scheduled:ScheduledClip} & ({kind:'zoom'; zoom:EditorZoom; mode:ZoomEditMode}|{kind:'clip'; mode:'start'|'end'}|{kind:'layer'; layer:MotionLayer; mode:'move'|'start'|'end'}|StoryGesture);
 const signed=(frames:number,fps:number)=>`${frames<0?'−':'+'}${secondsLabel(Math.abs(frames)/fps)}`;
 /** A new id for the piece a cut makes. */
@@ -140,11 +140,13 @@ export function Timeline({selectedBeatIds=[], selectBeats, recordBeats, recordin
   const finish=useCallback((cancel:boolean)=>{const g=gesture.current;if(!g)return;gesture.current=null;
     if(g.kind!=='story'||g.started)endEdit(cancel);
     // A trim showed its edit point in the viewer: the playhead goes back where it was.
-    if(g.kind==='story'){setLockedSpan(null);setStoryUi(null);if(g.started){suppressClick.current=true;if(g.op!=='move')seek(g.from);}}
+    if(g.kind==='story'){g.release?.();setLockedSpan(null);setStoryUi(null);if(g.started){suppressClick.current=true;if(g.op!=='move')seek(g.from);}}
     if(g.target.hasPointerCapture(g.pointerId))g.target.releasePointerCapture(g.pointerId);},[endEdit,seek]);
   const finishRef=useRef(finish);finishRef.current=finish;
-  useEffect(()=>{const cancel=()=>finish(true);const escape=(e:KeyboardEvent)=>{if(e.key==='Escape'&&gesture.current){e.preventDefault();e.stopPropagation();cancel();}};window.addEventListener('blur',cancel);studioKeys.addEventListener('keydown',escape,true);return()=>{window.removeEventListener('blur',cancel);studioKeys.removeEventListener('keydown',escape,true);cancel();};},[finish]);
-  useEffect(()=>{finish(true);},[project.id,finish]);
+  // Through the ref: a gesture is cancelled when the timeline goes, the window loses focus or Esc is pressed, never because a
+  // callback it was given changed.
+  useEffect(()=>{const cancel=()=>finishRef.current(true);const escape=(e:KeyboardEvent)=>{if(e.key==='Escape'&&gesture.current){e.preventDefault();e.stopPropagation();cancel();}};window.addEventListener('blur',cancel);studioKeys.addEventListener('keydown',escape,true);return()=>{window.removeEventListener('blur',cancel);studioKeys.removeEventListener('keydown',escape,true);cancel();};},[]);
+  useEffect(()=>{finishRef.current(true);},[project.id]);
   useEffect(()=>{if(disabled)finish(true);},[disabled,finish]);
   // Track headers sit in a fixed column on the left; lanes (and every frame calculation) start after it.
   const HEAD=0; // headers live in their own fixed column, outside the scrolling lanes
@@ -218,18 +220,25 @@ export function Timeline({selectedBeatIds=[], selectBeats, recordBeats, recordin
     e.currentTarget.setPointerCapture(e.pointerId);
     const g:Gesture={pointerId:e.pointerId,target:e.currentTarget,x:e.clientX,width:box.width,duration,scheduled:s,kind:'story',op,mode:part,base:project,ids,
       origin:moving[0]!.startFrame,length:moving.reduce((sum,x)=>sum+x.durationFrames,0),from:frame,started:false,...(op==='roll'?{left:part==='start'?prev!.clip.id:s.clip.id}:{})};
-    gesture.current=g;if(op!=='move')beginStory(g);};
+    // The pointer is followed on the window: a dragged clip is moved and redrawn while it is dragged, and the browser
+    // drops its pointer capture when that happens.
+    const pid=e.pointerId,onMove=(m:PointerEvent)=>{if(gesture.current===g&&m.pointerId===pid)moveStoryRef.current(g as Gesture&StoryGesture,m);},
+      onUp=(m:PointerEvent)=>{if(gesture.current!==g||m.pointerId!==pid)return;moveStoryRef.current(g as Gesture&StoryGesture,m);finishRef.current(false);},
+      onCancel=(m:PointerEvent)=>{if(gesture.current===g&&m.pointerId===pid)finishRef.current(true);};
+    window.addEventListener('pointermove',onMove);window.addEventListener('pointerup',onUp);window.addEventListener('pointercancel',onCancel);
+    (g as Gesture&StoryGesture).release=()=>{window.removeEventListener('pointermove',onMove);window.removeEventListener('pointerup',onUp);window.removeEventListener('pointercancel',onCancel);};
+    gesture.current=g;if(op!=='move')beginStory(g as Gesture&StoryGesture);};
   const beginStory=(g:Gesture&StoryGesture)=>{g.started=true;setLockedSpan(projectDuration(g.base));beginEdit();if(!selectedIds.includes(g.scheduled.clip.id)||selectedWordIds.length)selectClip(g.scheduled.clip.id,false);};
   /** Snapping for clip edits: the playhead, markers, clip boundaries and items' edges of the project the drag began from. */
   const snapStory=(base:EditorProject,playhead:number,edges:number[],delta:number)=>{if(!snapOn)return delta;const width=area.current?.getBoundingClientRect().width??0;if(!width)return delta;const skip=new Set(edges);
     const targets=[0,playhead,...(base.markers??[]).map(m=>m.frame),...scheduleProject(base).flatMap(x=>[x.startFrame,x.startFrame+x.durationFrames]),...timelineSpans(base).flatMap(span=>[span.startFrame,span.endFrame])].filter(f=>!skip.has(f));
     return snapDelta(edges,targets,delta,8/width*duration);};
-  const moveStory=(g:Gesture&StoryGesture,e:React.PointerEvent<HTMLElement>)=>{const dx=e.clientX-g.x;
+  const moveStory=(g:Gesture&StoryGesture,e:{clientX:number})=>{const dx=e.clientX-g.x;
     if(!g.started){if(Math.abs(dx)<4)return;beginStory(g);}
-    e.preventDefault();e.stopPropagation();if(!changeProject)return;
+    if(!changeProject)return;
     const base=g.base,s=g.scheduled,delta=Math.round(dx/g.width*g.duration),end=s.startFrame+s.durationFrames,after=(next:EditorProject,id:string)=>scheduleProject(next).find(x=>x.clip.id===id)!;
     let next=base,at=s.startFrame,text='';
-    if(g.op==='move'){const blockStart=Math.max(0,g.origin+delta);next=moveClips(base,g.ids,dropIndex(base,g.ids,blockStart+g.length/2));
+    if(g.op==='move'){const raw=g.origin+delta,blockStart=Math.max(0,Math.min(projectDuration(base)-g.length,raw));next=moveClips(base,g.ids,dropIndex(base,g.ids,raw+g.length/2));
       changeProject(()=>next);setStoryUi({op:'move',at:blockStart,text:secondsLabel(blockStart/fps),ghost:{left:blockStart,width:g.length,label:g.ids.length>1?`${g.ids.length} clips`:s.asset.name}});return;}
     if(g.op==='ripple'){const d=g.mode==='end'?snapStory(base,g.from,[end],delta):delta;next=rippleTrimBy(base,s.clip.id,g.mode==='start'?'start':'end',d);const n=after(next,s.clip.id),grown=n.durationFrames-s.durationFrames;
       at=g.mode==='end'?Math.max(n.startFrame,n.startFrame+n.durationFrames-1):n.startFrame;text=`Ripple ${signed(grown,fps)}`;}
@@ -239,12 +248,13 @@ export function Timeline({selectedBeatIds=[], selectBeats, recordBeats, recordin
       at=s.startFrame;text=`Slip ${signed(shift,fps)}`;}
     else {next=slideClip(base,s.clip.id,snapStory(base,g.from,[s.startFrame,end],delta));const moved=after(next,s.clip.id).startFrame-s.startFrame;at=s.startFrame+moved;text=`Slide ${signed(moved,fps)}`;}
     changeProject(()=>next);setStoryUi({op:g.op,at,text});seek(at);};
-  const move=(e:React.PointerEvent<HTMLElement>)=>{const g=gesture.current;if(!g||g.pointerId!==e.pointerId)return;if(g.kind==='story'){moveStory(g,e);return;}e.preventDefault();e.stopPropagation();const delta=Math.round((e.clientX-g.x)/g.width*g.duration);
+  const move=(e:React.PointerEvent<HTMLElement>)=>{const g=gesture.current;if(!g||g.pointerId!==e.pointerId)return;if(g.kind==='story')return;e.preventDefault();e.stopPropagation();const delta=Math.round((e.clientX-g.x)/g.width*g.duration);
     if(g.kind==='zoom')editZoom(g.scheduled.clip.id,shiftedZoom(g.zoom,g.mode,delta,zoomBounds(g.zoom,g.scheduled.clip.zooms,g.scheduled.durationFrames)));
     else if(g.kind==='layer')editMotionLayer(g.scheduled.clip.id,g.layer.id,g.mode,delta);
     else if(g.kind==='clip'){const [start,end]=clipTrim(g.scheduled.clip,g.scheduled.asset,fps,g.mode,delta);editClip(g.scheduled.clip.id,start,end);}
   };
-  const pointerHandlers={onPointerMove:move,onPointerUp:(e:React.PointerEvent<HTMLElement>)=>{if(gesture.current?.pointerId!==e.pointerId)return;move(e);finish(false);},onPointerCancel:(e:React.PointerEvent<HTMLElement>)=>{if(gesture.current?.pointerId===e.pointerId)finish(true);},onLostPointerCapture:(e:React.PointerEvent<HTMLElement>)=>{if(gesture.current?.pointerId===e.pointerId)finish(true);}};
+  const pointerHandlers={onPointerMove:move,onPointerUp:(e:React.PointerEvent<HTMLElement>)=>{const g=gesture.current;if(g?.pointerId!==e.pointerId||g.kind==='story')return;move(e);finish(false);},onPointerCancel:(e:React.PointerEvent<HTMLElement>)=>{const g=gesture.current;if(g?.pointerId===e.pointerId&&g.kind!=='story')finish(true);},onLostPointerCapture:(e:React.PointerEvent<HTMLElement>)=>{const g=gesture.current;if(g?.pointerId===e.pointerId&&g.kind!=='story')finish(true);}};
+  const moveStoryRef=useRef(moveStory);moveStoryRef.current=moveStory;
   const nudge=(e:React.KeyboardEvent,scheduled:ScheduledClip,mode:ZoomEditMode,zoom?:EditorZoom)=>{if(e.key!=='ArrowLeft'&&e.key!=='ArrowRight')return;e.preventDefault();e.stopPropagation();if(disabled||gesture.current)return;const delta=(e.key==='ArrowRight'?1:-1)*(e.shiftKey?10:1)*(zoom?1:Math.max(1,fps/scheduled.asset.sourceFps!));if(zoom){selectZoom(scheduled.clip.id,zoom.id);editZoom(scheduled.clip.id,shiftedZoom(zoom,mode,delta,zoomBounds(zoom,scheduled.clip.zooms,scheduled.durationFrames)));}else{const [start,end]=clipTrim(scheduled.clip,scheduled.asset,fps,mode as 'start'|'end',delta);selectClip(scheduled.clip.id,false);editClip(scheduled.clip.id,start,end);}};
   const nudgeLayer=(event:React.KeyboardEvent,scheduled:ScheduledClip,layer:MotionLayer,mode:'move'|'start'|'end')=>{if(disabled||gesture.current||event.key!=='ArrowLeft'&&event.key!=='ArrowRight')return;event.preventDefault();event.stopPropagation();selectMotion(scheduled.clip.id,layer.id,null);editMotionLayer(scheduled.clip.id,layer.id,mode,(event.key==='ArrowRight'?1:-1)*(event.shiftKey?10:1));};
   // Edit tools (as in other video editors): Select (A or V), Trim (T), Hand (H, or hold Space), Blade (B or C) and Zoom (Z); N or S toggles snapping.
@@ -438,7 +448,7 @@ export function Timeline({selectedBeatIds=[], selectBeats, recordBeats, recordin
     return <div key={clip.id} data-clip={clip.id} className={`clip-block ${!selectedWordIds.length&&selectedIds.includes(clip.id)?'active':''}${moving?' drop-slot':''}`} style={{left:`${s.startFrame / duration * 100}%`,width:`${durationFrames / duration * 100}%`}}>
     <button className="clip-select" onPointerDown={e=>startStory(e,s,'body')} {...pointerHandlers} onClick={e=>{if(suppressClick.current){suppressClick.current=false;return;}selectClip(clip.id,e.metaKey||e.ctrlKey||e.shiftKey);}} onDoubleClick={()=>seek(s.startFrame)} aria-label={`Select clip ${asset.name}`} aria-pressed={selectedIds.includes(clip.id)} title={trimTool?'Drag to slip: other footage in the same place · ⌥-drag to slide it between its neighbours':'Click to select · drag to move it; the other clips close up around it'}><span className="clip-title">{asset.name}</span><span className="clip-duration">{secondsLabel(durationFrames/fps)} · {clip.playbackRate}×</span></button>{clip.transitionIn?<span className={`clip-transition ${clip.transitionIn.kind}`} title={`${clip.transitionIn.kind==='dissolve'?'Dissolve':clip.transitionIn.kind==='dip-black'?'Dip to black':'Dip to white'} · ${clip.transitionIn.seconds.toFixed(2)} s`} aria-label="Transition in"/>:null}{clip.transitionOut?<span className={`clip-transition out ${clip.transitionOut.kind}`} title={`Fade out · ${clip.transitionOut.seconds.toFixed(2)} s`} aria-label="Fade out"/>:null}{waveform?.length?<Waveform values={waveform}/>:null}
     {(['start','end'] as const).map(mode=><button key={mode} className={`trim-handle clip-trim ${mode}`} disabled={disabled} aria-label={`Trim clip ${asset.name} ${mode}`} title={trimTool?`Drag to roll the edit: this clip and its neighbour change together, the film keeps its length · Arrow keys ripple`:`Drag to trim ${mode}; the clips after follow · Arrow keys adjust`} onPointerDown={e=>startStory(e,s,mode)} {...pointerHandlers} onClick={e=>e.stopPropagation()} onKeyDown={e=>nudge(e,s,mode)}/>)}
-  </div>;})}{storyUi?.ghost?<div className="clip-ghost" aria-hidden="true" style={{left:`${storyUi.ghost.left/duration*100}%`,width:`${storyUi.ghost.width/duration*100}%`}}><span className="clip-title">{storyUi.ghost.label}</span></div>:null}{storyUi?<span className="tl-edit-readout" role="status" style={{left:`${Math.min(storyUi.at,duration)/duration*100}%`}}>{storyUi.text}</span>:null}</div>
+  </div>;})}{storyUi?.ghost?<div className="clip-ghost" aria-hidden="true" style={{left:`${storyUi.ghost.left/duration*100}%`,width:`${storyUi.ghost.width/duration*100}%`}}><span className="clip-title">{storyUi.ghost.label}</span></div>:null}{storyUi?<span className="tl-edit-readout" role="status" style={{left:`clamp(40px,${Math.min(storyUi.at,duration)/duration*100}%,calc(100% - 40px))`}}>{storyUi.text}</span>:null}</div>
   {changeProject&&layoutSources.length>1?<LayoutLane project={project} duration={duration} disabled={disabled} change={changeProject} beginEdit={beginEdit} endEdit={endEdit} seek={seek} notify={notify}
     selectClips={ids=>{ids.forEach((id,index)=>selectClip(id,index>0));}}/>:null}
   {setShot?<ShotLanes project={project} schedule={schedule} duration={duration} disabled={disabled} setShot={setShot} seek={seek} selectedIds={selectedWordIds.length?[]:selectedIds} selectClip={selectClip} overlay={automationView&&changeProject&&pictureParam!=='off'?<AutomationOverlay info={paramInfo(pictureParam)} points={lanePoints(project,pictureParam)} setPoints={points=>changeProject(p=>setLanePoints(p,pictureParam,points))} tool={tool} tone={paramTone[pictureParam]} duration={duration} disabled={disabled} beginEdit={beginEdit} endEdit={endEdit} seek={seek}/>:null}/>:null}
