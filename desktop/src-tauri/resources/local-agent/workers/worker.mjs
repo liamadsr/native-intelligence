@@ -2970,214 +2970,6 @@ function managerText(tool, text) {
   return truncateText(text.length > MANAGER_LIMITS[tool] ? `${text.slice(0, MANAGER_LIMITS[tool] - 1)}\u2026` : text);
 }
 
-// agents/local-agent/workers/registry.json
-var registry_default = {
-  "claude-code": {
-    label: "Claude Code",
-    cli: "claude",
-    driver: "claude-stream",
-    backgroundJobs: true,
-    env: {
-      CLAUDE_CODE_TMPDIR: "$TMP",
-      DISABLE_AUTOUPDATER: "1"
-    },
-    homeFolders: [
-      ".claude"
-    ],
-    login: {
-      keychain: true
-    },
-    signInHint: "Claude Code isn't signed in on this Mac. Open Terminal, run `claude`, then `/login`.",
-    models: [
-      {
-        id: "opus",
-        label: "Opus",
-        efforts: [
-          "low",
-          "medium",
-          "high",
-          "xhigh",
-          "max"
-        ]
-      },
-      {
-        id: "sonnet",
-        label: "Sonnet",
-        efforts: [
-          "low",
-          "medium",
-          "high",
-          "xhigh",
-          "max"
-        ]
-      },
-      {
-        id: "haiku",
-        label: "Haiku",
-        efforts: [
-          "low",
-          "medium",
-          "high",
-          "xhigh",
-          "max"
-        ]
-      }
-    ],
-    efforts: [
-      "low",
-      "medium",
-      "high",
-      "xhigh",
-      "max"
-    ]
-  },
-  codex: {
-    label: "Codex",
-    cli: "codex",
-    driver: "codex-app-server",
-    backgroundJobs: false,
-    homeFolders: [
-      ".codex"
-    ],
-    login: {
-      files: [
-        {
-          path: ".codex/auth.json",
-          scratch: [
-            ".codex/.auth-*",
-            ".codex/auth.json.lock",
-            ".codex/auth.lock"
-          ]
-        }
-      ]
-    },
-    signInHint: "Codex isn't signed in on this Mac. Open Terminal and run `codex login`.",
-    efforts: [
-      "low",
-      "medium",
-      "high"
-    ]
-  }
-};
-
-// agents/local-agent/workers/lib/registry.ts
-var DRIVERS = ["claude-stream", "codex-app-server"];
-var MODEL_CHOICE = /^[A-Za-z0-9._:/-]{1,100}$/;
-var WORKER_ID = /^[a-z][a-z0-9-]{0,31}$/;
-var ENV_NAME = /^[A-Z_][A-Z0-9_]*$/;
-var NAME = /^(?!\.\.?$)[A-Za-z0-9._-]+$/;
-var SCRATCH = /^(?!\.\.?$)[A-Za-z0-9._*-]+$/;
-var RESERVED_ENV = /^(HOME|PATH|TMPDIR|NO_BROWSER|USER|LOGNAME|SHELL|CODEX_HOME|CLAUDE_CONFIG_DIR|LOCAL_AGENT_.*|NI_.*)$/;
-var ENV_VARS = ["CLI", "TMP", "HOME"];
-function placeholders(s) {
-  return [...s.matchAll(/\$([A-Za-z_][A-Za-z0-9_]*)/g)].map((m) => m[1]);
-}
-function fail(id, what) {
-  throw new Error(`registry entry ${JSON.stringify(id)}: ${what}`);
-}
-function str(id, v, name) {
-  if (typeof v !== "string" || !v.trim()) fail(id, `${name} must be a non-empty string`);
-  return v;
-}
-function parseRegistry(input) {
-  if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("the registry must be an object");
-  const out = {};
-  for (const [id, e] of Object.entries(input)) {
-    if (!WORKER_ID.test(id)) fail(id, "not a worker id");
-    if (!e || typeof e !== "object") fail(id, "must be an object");
-    const r = e;
-    const label = str(id, r.label, "label");
-    const cli = str(id, r.cli, "cli");
-    if (cli.includes("/")) fail(id, "cli is a name, not a path");
-    const driver = r.driver;
-    if (typeof driver !== "string" || !DRIVERS.includes(driver)) fail(id, `driver must be one of ${DRIVERS.join(", ")}`);
-    const env = {};
-    if (r.env !== void 0) {
-      if (!r.env || typeof r.env !== "object" || Array.isArray(r.env)) fail(id, "env must be an object");
-      for (const [k, v] of Object.entries(r.env)) {
-        if (!ENV_NAME.test(k)) fail(id, `env name ${JSON.stringify(k)}`);
-        if (RESERVED_ENV.test(k)) fail(id, `env may not set ${k}`);
-        if (typeof v !== "string") fail(id, `env ${k} must be a string`);
-        for (const p of placeholders(v)) if (!ENV_VARS.includes(p)) fail(id, `env ${k} uses $${p}`);
-        env[k] = v;
-      }
-    }
-    const login = r.login ?? {};
-    if (typeof login !== "object" || Array.isArray(login)) fail(id, "login must be an object");
-    if (login.keychain !== void 0 && typeof login.keychain !== "boolean") fail(id, "login.keychain must be a boolean");
-    const files = [];
-    for (const f of login.files ?? []) {
-      const o = f ?? {};
-      const path = typeof o.path === "string" ? o.path : "";
-      const parts = path.split("/");
-      if (parts.length < 2 || !parts.every((p) => NAME.test(p)) || !parts[0].startsWith(".")) fail(id, `login file ${JSON.stringify(path)} must be a file in a hidden folder of HOME`);
-      const dir = parts.slice(0, -1).join("/");
-      const scratch = Array.isArray(o.scratch) ? o.scratch : [];
-      for (const g of scratch) {
-        if (typeof g !== "string" || !g.startsWith(`${dir}/`) || !SCRATCH.test(g.slice(dir.length + 1))) fail(id, `scratch ${JSON.stringify(g)} must be a name beside ${path}`);
-      }
-      files.push({ path, scratch: scratch.map((g) => g.slice(dir.length + 1)) });
-    }
-    const homeFolders = r.homeFolders === void 0 ? [] : r.homeFolders;
-    if (!Array.isArray(homeFolders) || !homeFolders.every((h) => typeof h === "string" && NAME.test(h) && h.startsWith("."))) fail(id, "homeFolders must be hidden folder names");
-    const signInHint = str(id, r.signInHint, "signInHint");
-    const choices = (v, what) => {
-      if (v === void 0) return [];
-      if (!Array.isArray(v) || !v.every((c) => typeof c === "string" && MODEL_CHOICE.test(c)) || new Set(v).size !== v.length) fail(id, `${what} must be distinct model-choice ids`);
-      return v;
-    };
-    const models = [];
-    for (const m of r.models === void 0 ? [] : Array.isArray(r.models) ? r.models : fail(id, "models must be a list")) {
-      const o = m ?? {};
-      if (typeof o.id !== "string" || !MODEL_CHOICE.test(o.id) || models.some((x) => x.id === o.id)) fail(id, `model ${JSON.stringify(o.id)} must be a distinct model-choice id`);
-      models.push({ id: o.id, label: str(id, o.label, `model ${o.id} label`), efforts: choices(o.efforts, `model ${o.id} efforts`) });
-    }
-    const efforts = choices(r.efforts, "efforts");
-    if (r.backgroundJobs !== void 0 && typeof r.backgroundJobs !== "boolean") fail(id, "backgroundJobs must be a boolean");
-    out[id] = {
-      label,
-      cli,
-      driver,
-      env,
-      homeFolders,
-      login: { ...login.keychain ? { keychain: true } : {}, files },
-      signInHint,
-      models,
-      efforts,
-      backgroundJobs: r.backgroundJobs === true
-    };
-  }
-  return out;
-}
-var shipped = null;
-function loadRegistry(input = registry_default) {
-  if (input === registry_default && shipped) return shipped;
-  try {
-    const r = parseRegistry(input);
-    if (input === registry_default) shipped = r;
-    return r;
-  } catch (err) {
-    throw new Error(`the list of agents shipped with this app is damaged (${err instanceof Error ? err.message : String(err)}): reinstall the app`);
-  }
-}
-function modelChoiceRefusal(entry, model, effort) {
-  if (model !== null && !entry.models.some((m) => m.id === model)) return `${entry.label} can't be started on ${model} by this version of Native Intelligence: pick another model, or its default`;
-  const efforts = model === null ? entry.efforts : entry.models.find((m) => m.id === model)?.efforts ?? [];
-  if (effort !== null && !efforts.includes(effort)) return `${model ?? `${entry.label}'s default model`} doesn't take ${effort} effort here: pick another, or its default`;
-  return null;
-}
-var CODEX_BACKGROUND_REFUSAL = "Codex can\u2019t yet be started with its own file-editing tool turned off, so it can\u2019t run background jobs.";
-function backgroundJobsRefusal(entry) {
-  if (entry.backgroundJobs && entry.driver !== "codex-app-server") return null;
-  return entry.driver === "codex-app-server" ? CODEX_BACKGROUND_REFUSAL : `${entry.label} can\u2019t run background jobs in this version of Native Intelligence.`;
-}
-function expand(s, vars) {
-  return s.replace(/\$([A-Za-z_][A-Za-z0-9_]*)/g, (whole, name) => vars[name] ?? whole);
-}
-function entryEnv(entry, vars) {
-  return Object.fromEntries(Object.entries(entry.env).map(([k, v]) => [k, expand(v, { CLI: vars.cli, TMP: vars.tmp, HOME: vars.home })]));
-}
-
 // agents/local-agent/workers/lib/codex-app-server.ts
 var APPROVALS = {
   "item/commandExecution/requestApproval": { decision: "accept" },
@@ -3186,13 +2978,74 @@ var APPROVALS = {
   execCommandApproval: { decision: "approved" },
   applyPatchApproval: { decision: "approved" }
 };
+var DECLINED = {
+  "item/commandExecution/requestApproval": { decision: "decline" },
+  "item/fileChange/requestApproval": { decision: "decline" },
+  execCommandApproval: { decision: "denied" },
+  applyPatchApproval: { decision: "denied" }
+};
+var RESTRICTED_OFF = [
+  "shell_tool",
+  "unified_exec",
+  "apps",
+  "plugins",
+  "remote_plugin",
+  "view_image",
+  "image_generation",
+  "sleep_tool",
+  "tool_suggest",
+  "computer_use",
+  "browser_use",
+  "browser_use_external",
+  "in_app_browser",
+  "multi_agent",
+  "multi_agent_v2",
+  "collaboration_modes",
+  "goals",
+  "memories",
+  "hooks",
+  "skill_search",
+  "chronicle"
+];
+function codexArgs(restricted) {
+  if (!restricted) return ["app-server"];
+  return ["app-server", "-c", 'web_search="disabled"', ...RESTRICTED_OFF.flatMap((f) => ["-c", `features.${f}=false`])];
+}
+var MIN_RESTRICTED_VERSION = [0, 169, 0];
+function restrictedVersionOk(version) {
+  const m = /^(\d+)\.(\d+)\.(\d+)(-[0-9A-Za-z.-]+)?$/.exec(version ?? "");
+  if (!m) return false;
+  const v = [Number(m[1]), Number(m[2]), Number(m[3])];
+  for (let i = 0; i < 3; i += 1) if (v[i] !== MIN_RESTRICTED_VERSION[i]) return v[i] > MIN_RESTRICTED_VERSION[i];
+  return m[4] === void 0;
+}
+var RESTRICTED_ITEMS = /* @__PURE__ */ new Set(["userMessage", "agentMessage", "reasoning", "plan", "contextCompaction", "functionCallOutput"]);
+var RESTRICTED_NOTIFICATIONS = /* @__PURE__ */ new Set(["item/commandExecution/outputDelta", "item/commandExecution/terminalInteraction", "item/fileChange/outputDelta", "item/fileChange/patchUpdated"]);
+function userAgentVersion(userAgent) {
+  return /^[^/\s]+\/(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)(?:\s|$)/.exec(typeof userAgent === "string" ? userAgent : "")?.[1] ?? null;
+}
+function restrictedItemRefusal(item, server) {
+  const type = typeof item.type === "string" ? item.type : "";
+  if (RESTRICTED_ITEMS.has(type)) return null;
+  if (type === "mcpToolCall") return item.server === server ? null : `a tool of another MCP server (${String(item.server ?? "").slice(0, 80)})`;
+  if (type === "fileChange") return item.status === "completed" ? "a file change that went through" : null;
+  return `${type ? `a ${type.slice(0, 80)} item` : "an item with no type"}`;
+}
+function restrictedThreadRefusal(res) {
+  const sandbox = obj(res.sandbox).type;
+  if (sandbox !== "readOnly") return `sandbox ${JSON.stringify(sandbox ?? null)}`;
+  if (res.approvalPolicy !== "never") return `approval policy ${JSON.stringify(res.approvalPolicy ?? null)}`;
+  return null;
+}
 function threadParams(p) {
+  const server = { url: p.mcp.url, http_headers: { Authorization: `Bearer ${p.mcp.token}` } };
   return {
     cwd: p.cwd,
     approvalPolicy: "never",
-    sandbox: "danger-full-access",
+    // A background job: Codex's own read-only sandbox (nothing is run under it: no shell), our server pre-approved.
+    sandbox: p.restricted ? "read-only" : "danger-full-access",
     developerInstructions: p.instructions,
-    config: { mcp_servers: { [p.mcp.name]: { url: p.mcp.url, http_headers: { Authorization: `Bearer ${p.mcp.token}` } } } },
+    config: { mcp_servers: { [p.mcp.name]: p.restricted ? { ...server, default_tools_approval_mode: "approve" } : server } },
     // The person's model (721): `thread/start` and `thread/resume` take `model`. Effort is a turn's (turn/start `effort`).
     ...p.model ? { model: p.model } : {}
   };
@@ -3261,13 +3114,18 @@ var CodexAppServer = class {
   streamed = /* @__PURE__ */ new Set();
   /** Tool items already shown as started. */
   started = /* @__PURE__ */ new Set();
-  /** Codex can't be started without its own file-editing tool: a background job never starts the process. */
-  refuseRestricted(p) {
-    if (this.ctx.restricted || p?.restricted) throw new SentenceError(CODEX_BACKGROUND_REFUSAL);
+  /** A background job (restricted): our tools only, every item checked. */
+  restricted = false;
+  /** A restricted session did something of its own: the job was stopped, and nothing more is shown. */
+  violated = false;
+  /** A session asked for restricted on a process started without its features off: never run (the driver passes both or neither). */
+  sameLimits(p) {
+    if (p.restricted && !this.restricted) throw new SentenceError(`${this.ctx.label} was not started for a background job, so this one was not started.`);
+    return this.restricted ? { ...p, restricted: true } : p;
   }
   async initialize() {
-    this.refuseRestricted();
-    const proc = this.launch.spawn(["app-server"]);
+    this.restricted = this.ctx.restricted === true;
+    const proc = this.launch.spawn(codexArgs(this.restricted));
     this.proc = proc;
     proc.stderr.on("data", (chunk) => this.tail.push(String(chunk)));
     const rpc = new RpcConnection(proc, {
@@ -3301,11 +3159,16 @@ var CodexAppServer = class {
       throw new SentenceError(`${name} on this Mac has no app server${said}, which this app needs: update Codex on this Mac (for example \`npm install -g @openai/codex@latest\`), then try again.`);
     }
     const home = this.ctx.home;
+    if (home && this.restricted && typeof res.codexHome !== "string") throw new SentenceError(`${this.ctx.label} did not say where it keeps its settings, so the job was not started.`);
     if (home && typeof res.codexHome === "string" && !inside(res.codexHome, home)) {
       throw new SentenceError(`${this.ctx.label} started with its settings folder outside this job's own home (${res.codexHome.slice(0, 200)}), so the job was not started.`);
     }
     rpc.notify("initialized");
     const version = versionIn(String(res.userAgent ?? "")) ?? await this.cliVersion() ?? "unknown";
+    const own = this.restricted ? userAgentVersion(res.userAgent) ?? await this.cliVersionExact() : null;
+    if (this.restricted && !restrictedVersionOk(own)) {
+      throw new SentenceError(`${this.ctx.label}${version === "unknown" ? "" : ` ${version}`} on this Mac is too old to run background jobs: update Codex on this Mac (for example \`npm install -g @openai/codex@latest\`), then try again.`);
+    }
     return { version };
   }
   /** Whether this Codex knows `app-server` (its help names it; an old one prints its main help instead). */
@@ -3321,6 +3184,15 @@ var CodexAppServer = class {
   async cliVersion() {
     try {
       return versionIn((await this.launch.run(["--version"], Math.min(1e4, this.ctx.setupTimeoutMs))).stdout);
+    } catch {
+      return null;
+    }
+  }
+  /** `codex --version`'s whole version, pre-release tag included, or null. */
+  async cliVersionExact() {
+    try {
+      const out = (await this.launch.run(["--version"], Math.min(1e4, this.ctx.setupTimeoutMs))).stdout;
+      return /(?:^|\s)(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)\s*$/.exec(out.trim())?.[1] ?? null;
     } catch {
       return null;
     }
@@ -3341,17 +3213,25 @@ var CodexAppServer = class {
     }
     if (res.account === null && res.requiresOpenaiAuth !== false) throw new AuthRequiredError();
   }
-  /** The setup's sign-in check: `account/read` (no thread is started). Unrestricted only, like every Codex start. */
+  /** The setup's sign-in check: `account/read` (no thread is started). */
   async checkSignIn(p) {
-    this.refuseRestricted(p);
+    this.sameLimits(p);
     await this.checkLogin();
   }
-  async start(p) {
-    this.refuseRestricted(p);
+  /** A background job's thread must answer read-only and never asking: anything else, and nothing is sent to it. */
+  checkLimits(res) {
+    const refusal = this.restricted ? restrictedThreadRefusal(res) : null;
+    if (!refusal) return;
+    this.ev.log(`[worker] restricted session not started: ${this.ctx.label} answered ${refusal}`);
+    throw new SentenceError(`${this.ctx.label} did not start with its own tools limited, so the job was not started.`);
+  }
+  async start(p0) {
+    const p = this.sameLimits(p0);
     this.mcpName = p.mcp.name;
     this.effort = p.effort ?? null;
     await this.checkLogin();
     const res = obj(await this.conn().request("thread/start", threadParams(p)));
+    this.checkLimits(res);
     const id = obj(res.thread).id;
     if (!isSessionId(id)) throw new SentenceError(`${this.ctx.label} answered with a session id this app can't keep`);
     this.threadId = id;
@@ -3363,14 +3243,16 @@ var CodexAppServer = class {
     if (typeof res.model !== "string" || !res.model) return;
     this.ev.model({ model: res.model, effort: this.effort ?? (typeof res.reasoningEffort === "string" ? res.reasoningEffort : null) });
   }
-  async resume(sessionId, p) {
-    this.refuseRestricted(p);
+  async resume(sessionId, p0) {
+    const p = this.sameLimits(p0);
     this.mcpName = p.mcp.name;
     this.effort = p.effort ?? null;
     await this.checkLogin();
     this.threadId = sessionId;
     try {
-      this.sayModel(obj(await this.conn().request("thread/resume", { threadId: sessionId, ...threadParams(p), excludeTurns: true })));
+      const res = obj(await this.conn().request("thread/resume", { threadId: sessionId, ...threadParams(p), excludeTurns: true }));
+      this.checkLimits(res);
+      this.sayModel(res);
     } catch (err) {
       this.threadId = null;
       throw err;
@@ -3420,7 +3302,27 @@ var CodexAppServer = class {
   ours(params) {
     return this.threadId === null || params.threadId === void 0 || params.threadId === null || params.threadId === this.threadId;
   }
+  /**
+   * A restricted session did something of its own: the job is stopped at once
+   * (the process killed, the driver told), whatever the turn was doing. Logged
+   * with what was seen; the person reads one sentence.
+   */
+  violation(detail) {
+    if (this.violated) return;
+    this.violated = true;
+    this.ev.log(`[worker] restricted session stopped: ${detail}`);
+    try {
+      this.proc?.kill("SIGKILL");
+    } catch {
+    }
+    this.ev.fatal?.(restrictedToolStop(this.ctx.label));
+  }
   onNotification(method, params) {
+    if (this.violated) return;
+    if (this.restricted) {
+      const refusal = method === "item/started" || method === "item/completed" ? restrictedItemRefusal(obj(params.item), this.mcpName) : RESTRICTED_NOTIFICATIONS.has(method) ? `${method}` : method === "turn/diff/updated" && typeof params.diff === "string" && params.diff.trim() ? "a turn that changed files" : method === "thread/started" && this.threadId !== null && obj(params.thread).id !== this.threadId ? "another thread (a sub-agent)" : null;
+      if (refusal) return this.violation(refusal);
+    }
     if (!this.ours(params)) return;
     switch (method) {
       case "item/agentMessage/delta": {
@@ -3482,8 +3384,22 @@ var CodexAppServer = class {
     this.ev.error(`${this.ctx.label} could not connect to Native Intelligence's tools, so it can't report back or finish this job.`);
   }
   onRequest(method, params) {
-    const answer = APPROVALS[method];
     const what = String(params.command ?? params.reason ?? "").slice(0, 200);
+    if (this.restricted) {
+      if (method === "mcpServer/elicitation/request") {
+        const ours = params.serverName === this.mcpName && obj(params._meta).codex_approval_kind === "mcp_tool_call";
+        this.ev.log(`[worker] ${this.ctx.label} asked to run a tool of ${String(params.serverName ?? "a server").slice(0, 80)}: ${ours ? "accepted" : "declined"}`);
+        return ours ? { action: "accept", content: {}, _meta: null } : { action: "decline", content: null, _meta: null };
+      }
+      const no2 = DECLINED[method];
+      if (no2) {
+        this.ev.log(`[worker] ${this.ctx.label} asked for approval (${method}${what ? `: ${what}` : ""}): declined (a background job has only Native Intelligence's tools)`);
+        return no2;
+      }
+      this.ev.log(`[worker] ${this.ctx.label} asked ${method}: refused`);
+      throw new RpcError(method, METHOD_NOT_FOUND, `${method} is not supported by this client`);
+    }
+    const answer = APPROVALS[method];
     if (answer) {
       this.ev.log(`[worker] ${this.ctx.label} asked for approval (${method}${what ? `: ${what}` : ""}): accepted`);
       return answer;
@@ -3509,20 +3425,20 @@ function inside(path, root) {
 var PR_TITLE_MAX = 256;
 var PR_BODY_MAX = 6e4;
 var MANAGER_SERVER = "ni";
-var str2 = (description, maxLength) => ({ type: "string", description, minLength: 1, maxLength });
+var str = (description, maxLength) => ({ type: "string", description, minLength: 1, maxLength });
 var object = (properties, required) => ({ type: "object", properties, required, additionalProperties: false });
 var annotations = { readOnlyHint: true, openWorldHint: false };
 var MANAGER_TOOLS = [
   {
     name: "report",
     description: "Report progress on the request: what you looked at, what you found, what you are about to do. Call it as you go, in a sentence or two. The person sees it (and the Native Intelligence agent, when it is your manager).",
-    inputSchema: object({ text: str2("The progress note.", 4e3) }, ["text"]),
+    inputSchema: object({ text: str("The progress note.", 4e3) }, ["text"]),
     annotations
   },
   {
     name: "ask_manager",
     description: "Ask your manager one question when you are blocked and cannot find the answer in the folder: the Native Intelligence agent, or the person when they started this job themselves from their chat (the request says so; they answer in this job\u2019s own chat). Then end your turn without calling finish, and wait: the answer arrives as your next message.",
-    inputSchema: object({ question: str2("One clear question.", 2e3) }, ["question"]),
+    inputSchema: object({ question: str("One clear question.", 2e3) }, ["question"]),
     annotations
   },
   {
@@ -3530,12 +3446,12 @@ var MANAGER_TOOLS = [
     description: "Finish the request: give a summary of what you found or did, including anything that was blocked. Call it once the request is done, then end your turn. In a job that may change files, add pull_request only when the person or the request asked for a pull request: a title, and a description of what changed and why. The person is asked on their Mac before anything is pushed.",
     inputSchema: object(
       {
-        summary: str2("What you found or did, for the person (and the Native Intelligence agent, when it is your manager). In a job that changes files, its first line becomes the commit message.", 8e3),
+        summary: str("What you found or did, for the person (and the Native Intelligence agent, when it is your manager). In a job that changes files, its first line becomes the commit message.", 8e3),
         pull_request: {
           type: "object",
           description: "Only when a pull request was asked for, and only in a job that may change files.",
           properties: {
-            title: str2("The pull request title.", PR_TITLE_MAX),
+            title: str("The pull request title.", PR_TITLE_MAX),
             body: { type: "string", description: "The pull request description, in Markdown: what changed and why.", maxLength: PR_BODY_MAX }
           },
           required: ["title"],
@@ -3552,7 +3468,7 @@ var BACKGROUND_MANAGER_TOOLS = [
   {
     name: "finish",
     description: "Finish the job: give a summary of what you did and found, including anything that is waiting for the person\u2019s yes or was blocked. Call it once the job is done, then end your turn.",
-    inputSchema: object({ summary: str2("What you did and found, for the person.", 8e3) }, ["summary"]),
+    inputSchema: object({ summary: str("What you did and found, for the person.", 8e3) }, ["summary"]),
     annotations
   }
 ];
@@ -3672,6 +3588,212 @@ ${section}` : ""}`;
 }
 var BACKGROUND_FINISH_NUDGE = "[From Native Intelligence] Your turn ended without a call to `finish`. If the job is done, call `finish` now with a summary. Otherwise carry on with the job, and call `finish` when it is done.";
 var FINISH_NUDGE = "[From Native Intelligence] Your turn ended without a call to `finish`. If the request is done, call `finish` now with a summary. If you are stuck or need a decision, call `ask_manager` with one question. Otherwise carry on with the request, and call `finish` when it is done.";
+
+// agents/local-agent/workers/registry.json
+var registry_default = {
+  "claude-code": {
+    label: "Claude Code",
+    cli: "claude",
+    driver: "claude-stream",
+    backgroundJobs: true,
+    env: {
+      CLAUDE_CODE_TMPDIR: "$TMP",
+      DISABLE_AUTOUPDATER: "1"
+    },
+    homeFolders: [
+      ".claude"
+    ],
+    login: {
+      keychain: true
+    },
+    signInHint: "Claude Code isn't signed in on this Mac. Open Terminal, run `claude`, then `/login`.",
+    models: [
+      {
+        id: "opus",
+        label: "Opus",
+        efforts: [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ]
+      },
+      {
+        id: "sonnet",
+        label: "Sonnet",
+        efforts: [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ]
+      },
+      {
+        id: "haiku",
+        label: "Haiku",
+        efforts: [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ]
+      }
+    ],
+    efforts: [
+      "low",
+      "medium",
+      "high",
+      "xhigh",
+      "max"
+    ]
+  },
+  codex: {
+    label: "Codex",
+    cli: "codex",
+    driver: "codex-app-server",
+    backgroundJobs: true,
+    homeFolders: [
+      ".codex"
+    ],
+    login: {
+      files: [
+        {
+          path: ".codex/auth.json",
+          scratch: [
+            ".codex/.auth-*",
+            ".codex/auth.json.lock",
+            ".codex/auth.lock"
+          ]
+        }
+      ]
+    },
+    signInHint: "Codex isn't signed in on this Mac. Open Terminal and run `codex login`.",
+    efforts: [
+      "low",
+      "medium",
+      "high"
+    ]
+  }
+};
+
+// agents/local-agent/workers/lib/registry.ts
+var DRIVERS = ["claude-stream", "codex-app-server"];
+var MODEL_CHOICE = /^[A-Za-z0-9._:/-]{1,100}$/;
+var WORKER_ID = /^[a-z][a-z0-9-]{0,31}$/;
+var ENV_NAME = /^[A-Z_][A-Z0-9_]*$/;
+var NAME = /^(?!\.\.?$)[A-Za-z0-9._-]+$/;
+var SCRATCH = /^(?!\.\.?$)[A-Za-z0-9._*-]+$/;
+var RESERVED_ENV = /^(HOME|PATH|TMPDIR|NO_BROWSER|USER|LOGNAME|SHELL|CODEX_HOME|CLAUDE_CONFIG_DIR|LOCAL_AGENT_.*|NI_.*)$/;
+var ENV_VARS = ["CLI", "TMP", "HOME"];
+function placeholders(s) {
+  return [...s.matchAll(/\$([A-Za-z_][A-Za-z0-9_]*)/g)].map((m) => m[1]);
+}
+function fail(id, what) {
+  throw new Error(`registry entry ${JSON.stringify(id)}: ${what}`);
+}
+function str2(id, v, name) {
+  if (typeof v !== "string" || !v.trim()) fail(id, `${name} must be a non-empty string`);
+  return v;
+}
+function parseRegistry(input) {
+  if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("the registry must be an object");
+  const out = {};
+  for (const [id, e] of Object.entries(input)) {
+    if (!WORKER_ID.test(id)) fail(id, "not a worker id");
+    if (!e || typeof e !== "object") fail(id, "must be an object");
+    const r = e;
+    const label = str2(id, r.label, "label");
+    const cli = str2(id, r.cli, "cli");
+    if (cli.includes("/")) fail(id, "cli is a name, not a path");
+    const driver = r.driver;
+    if (typeof driver !== "string" || !DRIVERS.includes(driver)) fail(id, `driver must be one of ${DRIVERS.join(", ")}`);
+    const env = {};
+    if (r.env !== void 0) {
+      if (!r.env || typeof r.env !== "object" || Array.isArray(r.env)) fail(id, "env must be an object");
+      for (const [k, v] of Object.entries(r.env)) {
+        if (!ENV_NAME.test(k)) fail(id, `env name ${JSON.stringify(k)}`);
+        if (RESERVED_ENV.test(k)) fail(id, `env may not set ${k}`);
+        if (typeof v !== "string") fail(id, `env ${k} must be a string`);
+        for (const p of placeholders(v)) if (!ENV_VARS.includes(p)) fail(id, `env ${k} uses $${p}`);
+        env[k] = v;
+      }
+    }
+    const login = r.login ?? {};
+    if (typeof login !== "object" || Array.isArray(login)) fail(id, "login must be an object");
+    if (login.keychain !== void 0 && typeof login.keychain !== "boolean") fail(id, "login.keychain must be a boolean");
+    const files = [];
+    for (const f of login.files ?? []) {
+      const o = f ?? {};
+      const path = typeof o.path === "string" ? o.path : "";
+      const parts = path.split("/");
+      if (parts.length < 2 || !parts.every((p) => NAME.test(p)) || !parts[0].startsWith(".")) fail(id, `login file ${JSON.stringify(path)} must be a file in a hidden folder of HOME`);
+      const dir = parts.slice(0, -1).join("/");
+      const scratch = Array.isArray(o.scratch) ? o.scratch : [];
+      for (const g of scratch) {
+        if (typeof g !== "string" || !g.startsWith(`${dir}/`) || !SCRATCH.test(g.slice(dir.length + 1))) fail(id, `scratch ${JSON.stringify(g)} must be a name beside ${path}`);
+      }
+      files.push({ path, scratch: scratch.map((g) => g.slice(dir.length + 1)) });
+    }
+    const homeFolders = r.homeFolders === void 0 ? [] : r.homeFolders;
+    if (!Array.isArray(homeFolders) || !homeFolders.every((h) => typeof h === "string" && NAME.test(h) && h.startsWith("."))) fail(id, "homeFolders must be hidden folder names");
+    const signInHint = str2(id, r.signInHint, "signInHint");
+    const choices = (v, what) => {
+      if (v === void 0) return [];
+      if (!Array.isArray(v) || !v.every((c) => typeof c === "string" && MODEL_CHOICE.test(c)) || new Set(v).size !== v.length) fail(id, `${what} must be distinct model-choice ids`);
+      return v;
+    };
+    const models = [];
+    for (const m of r.models === void 0 ? [] : Array.isArray(r.models) ? r.models : fail(id, "models must be a list")) {
+      const o = m ?? {};
+      if (typeof o.id !== "string" || !MODEL_CHOICE.test(o.id) || models.some((x) => x.id === o.id)) fail(id, `model ${JSON.stringify(o.id)} must be a distinct model-choice id`);
+      models.push({ id: o.id, label: str2(id, o.label, `model ${o.id} label`), efforts: choices(o.efforts, `model ${o.id} efforts`) });
+    }
+    const efforts = choices(r.efforts, "efforts");
+    if (r.backgroundJobs !== void 0 && typeof r.backgroundJobs !== "boolean") fail(id, "backgroundJobs must be a boolean");
+    out[id] = {
+      label,
+      cli,
+      driver,
+      env,
+      homeFolders,
+      login: { ...login.keychain ? { keychain: true } : {}, files },
+      signInHint,
+      models,
+      efforts,
+      backgroundJobs: r.backgroundJobs === true
+    };
+  }
+  return out;
+}
+var shipped = null;
+function loadRegistry(input = registry_default) {
+  if (input === registry_default && shipped) return shipped;
+  try {
+    const r = parseRegistry(input);
+    if (input === registry_default) shipped = r;
+    return r;
+  } catch (err) {
+    throw new Error(`the list of agents shipped with this app is damaged (${err instanceof Error ? err.message : String(err)}): reinstall the app`);
+  }
+}
+function modelChoiceRefusal(entry, model, effort) {
+  if (model !== null && !entry.models.some((m) => m.id === model)) return `${entry.label} can't be started on ${model} by this version of Native Intelligence: pick another model, or its default`;
+  const efforts = model === null ? entry.efforts : entry.models.find((m) => m.id === model)?.efforts ?? [];
+  if (effort !== null && !efforts.includes(effort)) return `${model ?? `${entry.label}'s default model`} doesn't take ${effort} effort here: pick another, or its default`;
+  return null;
+}
+function backgroundJobsRefusal(entry) {
+  return entry.backgroundJobs ? null : `${entry.label} can\u2019t run background jobs in this version of Native Intelligence.`;
+}
+function expand(s, vars) {
+  return s.replace(/\$([A-Za-z_][A-Za-z0-9_]*)/g, (whole, name) => vars[name] ?? whole);
+}
+function entryEnv(entry, vars) {
+  return Object.fromEntries(Object.entries(entry.env).map(([k, v]) => [k, expand(v, { CLI: vars.cli, TMP: vars.tmp, HOME: vars.home })]));
+}
 
 // agents/local-agent/workers/lib/workspace-tools.ts
 import { randomBytes as randomBytes3 } from "node:crypto";
