@@ -11,7 +11,7 @@ import { EditorComposition } from '@/lib/studio/engine/composition';
 import { familyOf, type FontFace } from '@/lib/studio/engine/font-faces';
 import { EditorProjectSchema, parseEditorProject, defaultPresentation, neutralMotion, type EditorAsset, type EditorClip, type EditorPreset, type EditorProject, type EditorZoom, type MotionTrack } from '@/lib/studio/engine/contracts';
 import { normalizeProjectZooms, projectDuration, scheduleProject } from '@/lib/studio/engine/timeline';
-import { bladeAll, bladeClips, moveClips, rippleDelete, rippleTrim } from '@/lib/studio/engine/storyline';
+import { bladeAll, bladeClips, deleteSelection, moveClips, rippleDelete, rippleTrim } from '@/lib/studio/engine/storyline';
 import { setShotRange } from '@/lib/studio/engine/shots';
 import type { AppProfileSummary, EditorJob } from '@/lib/studio/engine/api';
 import { bootstrap, importFile, request, saveProject } from './client';
@@ -46,7 +46,7 @@ import { createPresenterTrack } from '@/lib/studio/engine/presenter';
 import { usePresenterRecorder } from './usePresenterRecorder';
 import { PreviewPresenterControls } from './PreviewPresenterControls';
 import { LayerInspector } from './LayerInspector';
-import { liveItems, removeItems, type TimelineItem } from '@/lib/studio/engine/timeline-selection';
+import { liveItems, type TimelineItem } from '@/lib/studio/engine/timeline-selection';
 import { applyOps } from '@/lib/studio/engine/ops';
 import { BeatInspector } from './Storyboard';
 import { PreviewLayoutControls } from './PreviewLayoutControls';
@@ -430,7 +430,7 @@ export function App({ openVideoId = null, openPage, openAsk, onPlace, onLive }: 
   const selectMixed=useCallback((clipIds:string[],items:TimelineItem[])=>{selectItems(items);const ids=[...clipIds];pairedIds.current=ids;setSelectedIds(ids);if(ids.length){clearWordSelection();setSelectedZoom(null);setSelectedMotionLayerId('primary');setSelectedMotionTrackId(null);if(!items.length)setTab('clip');}},[selectItems,clearWordSelection]);
   /** Delete / Backspace and the trash button remove whatever is selected, most specific first: words, picked audio segments and layers, a layer, beats, a zoom, a motion layer, then clips. */
   const removeSelection=()=>{if(wordSelection.ids.length){deleteWords();return;}
-    if(selectedItems.length){const items=selectedItems,ids=selectedIds;change(p=>{const next=removeItems(p,items);return ids.length&&ids.length<next.clips.length?rippleDelete(next,ids):next;});selectItems([]);if(ids.length)setSelectedIds([]);return;}
+    if(selectedItems.length){const items=selectedItems,ids=selectedIds;change(p=>deleteSelection(p,ids,items));selectItems([]);if(ids.length)setSelectedIds([]);return;}
     if(selectedLayer){const layerId=selectedLayer.id;change(p=>({...p,layers:(p.layers??[]).filter(layer=>layer.id!==layerId)}));setSelectedLayerId(null);return;}
     if(selectedBeatIds.length){const ids=selectedBeatIds;change(p=>applyOps(p,ids.map(id=>({op:'remove_beat',args:{id}}))).project);setSelectedBeatIds([]);return;}
     if(selectedZoom){removeSelectedZoom();return;}

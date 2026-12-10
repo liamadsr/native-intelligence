@@ -263,3 +263,35 @@ describe('a drag released outside the window', () => {
   })
 })
 
+
+describe('the Blade on the ruler', () => {
+  const ruler = () => host!.querySelector('.timeline-ruler') as HTMLElement
+  const press = (x: number) => act(() => { ruler().dispatchEvent(pointer('pointerdown', x)) })
+
+  it('cuts every track where the ruler is clicked, one undo step each, without moving the playhead', () => {
+    render()
+    key('b')
+    press(360); press(480)
+    expect(scheduleProject(live.project).map(s => s.startFrame)).toEqual([0, 300, 360, 480, 600])
+    expect(live.project.audioTracks.find(t => t.id === 'music')!.segments.map(s => s.startFrame)).toEqual([0, 360, 480])
+    expect(live.project.layers!.filter(l => l.name === 'B').map(l => [l.startFrame, l.endFrame])).toEqual([[330, 360], [360, 420]])
+    expect(projectDuration(live.project)).toBe(900)
+    expect(live.frame).toBe(0)
+  })
+
+  it('snaps the cut to the playhead, and draws a solid line over the ruler', () => {
+    render(450)
+    key('b')
+    act(() => { ruler().dispatchEvent(pointer('pointermove', 455)) })
+    expect(host!.querySelector('.tl-blade-line.all')).not.toBeNull()
+    press(455)
+    expect(scheduleProject(live.project).map(s => s.startFrame)).toEqual([0, 300, 450, 600])
+  })
+
+  it('with the Select tool a press on the ruler moves the playhead and cuts nothing', () => {
+    render()
+    press(360)
+    expect(live.frame).toBe(360)
+    expect(scheduleProject(live.project)).toHaveLength(3)
+  })
+})

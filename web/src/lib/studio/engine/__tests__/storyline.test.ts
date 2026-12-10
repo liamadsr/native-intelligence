@@ -9,8 +9,9 @@ import { EditorProjectSchema, type EditorProject } from '../contracts'
 import { scheduleProject, projectDuration } from '../timeline'
 import { syncLabel } from '../take-project'
 import { FPS, storylineFixture as base } from './storyline-fixture'
-import { bladeAll, bladeClips, dropIndex, edgeRoom, editPoints, mapFrame, moveClips, moveSpan, rippleDelete, rippleTrim, rippleTrimBy, rollEdit, slideClip, slipClip, timeMap, trimToFrame } from '../storyline'
+import { bladeAll, bladeClips, deleteSelection, dropIndex, edgeRoom, editPoints, mapFrame, moveClips, moveSpan, rippleDelete, rippleTrim, rippleTrimBy, rollEdit, slideClip, slipClip, timeMap, trimToFrame } from '../storyline'
 import { deleteTimelineRanges } from '../transcript'
+import { marqueeItems, timelineSpans } from '../timeline-selection'
 
 const layer = (p: EditorProject, name: string) => p.layers?.find(l => l.name === name)
 const span = (p: EditorProject, name: string) => { const l = layer(p, name); return l ? [l.startFrame, l.endFrame] : null }
@@ -334,3 +335,47 @@ describe('markers through a range delete', () => {
   })
 })
 
+
+describe('cutting everything at two points and deleting what lies between', () => {
+  const cutTwice = () => { let n = 0; const once = bladeAll(base(), 360, () => `cut-${++n}`).project; return valid(bladeAll(once, 480, () => `cut-${++n}`).project) }
+  const music = (p: EditorProject) => p.audioTracks.find(t => t.id === 'music')!.segments.map(s => [s.startFrame, s.trimStartSeconds, s.trimEndSeconds])
+  const between = (p: EditorProject) => scheduleProject(p).filter(s => s.startFrame === 360).map(s => s.clip.id)
+
+  it('takes that stretch out of every track at once, the music too', () => {
+    const p = cutTwice(), lanes = new Set(timelineSpans(p).map(s => s.lane))
+    // Everything between the two cuts, as a rubber band across every lane picks it (the clip lane picks the clip).
+    const items = marqueeItems(p, 360, 479, lanes)
+    const after = valid(deleteSelection(p, between(p), items))
+    expect(projectDuration(after)).toBe(780)
+    expect(scheduleProject(after).map(s => [s.startFrame, s.clip.trimStartSourceFrame])).toEqual([[0, 0], [300, 300], [360, 480], [480, 600]])
+    // Text B keeps its piece before the first cut; the text after the second cut moves up 120 frames with its picture.
+    expect(after.layers!.filter(l => l.name === 'B').map(l => [l.startFrame, l.endFrame])).toEqual([[330, 360]])
+    expect([span(after, 'C'), span(after, 'A'), span(after, 'D')]).toEqual([[420, 540], [510, 570], [60, 120]])
+    // The music loses the same 4 seconds and closes up; the microphone stays in step with its picture.
+    expect(music(after)).toEqual([[0, 0, 12], [360, 16, 30]])
+    expect(voice(after)).toEqual([[0, 0, 10], [300, 10, 12], [360, 16, 20], [480, 20, 30]])
+    expect(after.audioTracks.find(t => t.id === 'sfx')!.segments[0]!.startFrame).toBe(630)
+    // The marker in the cut goes, the beat over it shrinks, and the rest move up.
+    expect(after.markers!.map(m => [m.id, m.frame])).toEqual([['m1', 120], ['m3', 570]])
+    expect(after.storyboard!.beats.map(b => [b.id, b.startFrame, b.durationFrames])).toEqual([['b1', 0, 300], ['b2', 300, 180], ['b3', 480, 300]])
+  })
+
+  it('does the same when only the clip between the cuts is deleted: what sits on it goes with it', () => {
+    const p = cutTwice(), after = valid(deleteSelection(p, between(p), []))
+    expect(projectDuration(after)).toBe(780)
+    expect(music(after)).toEqual([[0, 0, 12], [360, 16, 30]])
+    expect(after.layers!.filter(l => l.name === 'B').map(l => [l.startFrame, l.endFrame])).toEqual([[330, 360]])
+  })
+
+  it('leaves the music where it is when none of it lies wholly under the deleted picture', () => {
+    const before = base(), after = valid(deleteSelection(before, ['c2'], []))
+    expect(projectDuration(after)).toBe(600)
+    expect(music(after)).toEqual(music(before))
+  })
+
+  it('with only items selected, lifts them and leaves the film as long as it was', () => {
+    const p = cutTwice(), items = marqueeItems(p, 360, 479, new Set(timelineSpans(p).map(s => s.lane))), after = valid(deleteSelection(p, [], items))
+    expect(projectDuration(after)).toBe(900)
+    expect(music(after)).toEqual([[0, 0, 12], [480, 16, 30]])
+  })
+})

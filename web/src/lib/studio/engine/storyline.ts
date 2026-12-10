@@ -10,7 +10,9 @@
  * - The sound recorded with a take (its synced microphone and computer sound) follows its clips: each clip keeps the
  *   stretch of the recording it had, with the person's own edits to it (a piece cut out stays out, a split stays split,
  *   each piece keeps its id, gain and fades), and footage an edit newly shows brings its sound along.
- * - Music stays where it is: a bed under the whole film does not jump about when the picture is rearranged.
+ * - Music stays where it is: a bed under the whole film does not jump about when the picture is rearranged. The one
+ *   exception is a delete that takes a piece of music lying wholly under the removed picture (as after cutting everything
+ *   at two points): that piece goes with the picture and its track closes up, so every track stays in step.
  *
  * Every function here is pure: it takes a project and returns the edited one (or the same object when nothing
  * changed), so one call is one undo step and a drag recomputes from where it started.
@@ -19,10 +21,10 @@ import type { EditorProject, EditorClip, EditorAudioTrack } from './contracts'
 import { clipTrim } from './interaction'
 import { scheduleProject, projectDuration, splitClip, trimClip, normalizeProjectZooms, type ScheduledClip } from './timeline'
 import { parseSyncLabel } from './take-project'
-import { segmentEndFrame } from './audio-segments'
+import { clampFades, segmentEndFrame } from './audio-segments'
 import { sliceMotion, sliceMotionTrack } from './motion'
 import { clipView } from './shots'
-import { splitItem, timelineSpans } from './timeline-selection'
+import { removeItems, splitItem, timelineSpans, type TimelineItem } from './timeline-selection'
 
 /** Old timeline frames [from, to) now play at [at, atEnd). Frames no piece covers were cut. */
 export type Piece = { from: number; to: number; at: number; atEnd: number }
@@ -283,10 +285,67 @@ function carry(before: EditorProject, after: EditorProject, map = timeMap(before
 
 /** Delete clips and close the gap (a ripple delete). Everything attached to them goes; everything after moves up. */
 export function rippleDelete(project: EditorProject, clipIds: string[]): EditorProject {
+  return rippleDeleteWith(project, clipIds, musicUnder(project, clipIds))
+}
+
+/**
+ * Delete a selection (Delete): its sounds and layers, and its clips with the gap closed. Cut everything at two points,
+ * select what lies between and delete it: the film loses that stretch on every track at once. Music under the removed
+ * picture goes as in a ripple delete, also when its piece there was among the selected. With every clip selected the
+ * clips stay (a video keeps at least one).
+ */
+export function deleteSelection(project: EditorProject, clipIds: string[], items: TimelineItem[]): EditorProject {
+  const ripple = clipIds.length > 0 && clipIds.length < project.clips.length
+  const music = ripple ? musicUnder(project, clipIds) : new Set<string>(), lifted = removeItems(project, items)
+  return ripple ? rippleDeleteWith(lifted, clipIds, music) : lifted
+}
+
+function rippleDeleteWith(project: EditorProject, clipIds: string[], music: Set<string>): EditorProject {
   const gone = new Set(clipIds), clips = project.clips.filter(c => !gone.has(c.id))
   if (clips.length === project.clips.length) return project
   if (!clips.length) throw new Error('A video keeps at least one clip.')
-  return carry(project, { ...project, clips, voiceoverDraft: { ...project.voiceoverDraft, targetClipIds: project.voiceoverDraft.targetClipIds.filter(id => !gone.has(id)) } })
+  const after = { ...project, clips, voiceoverDraft: { ...project.voiceoverDraft, targetClipIds: project.voiceoverDraft.targetClipIds.filter(id => !gone.has(id)) } }
+  const map = timeMap(project, after, lineage(project, after))
+  return closeMusic(project, carry(project, after, map), map, music)
+}
+
+/** The music tracks with a piece lying wholly under the picture of `clipIds` (touching clips count as one stretch). */
+function musicUnder(project: EditorProject, clipIds: string[]): Set<string> {
+  const ids = new Set(clipIds), fps = project.output.fps, spans: { start: number; end: number }[] = []
+  for (const s of scheduleProject(project)) {
+    if (!ids.has(s.clip.id)) continue
+    const last = spans.at(-1), end = s.startFrame + s.durationFrames
+    if (last && last.end === s.startFrame) last.end = end; else spans.push({ start: s.startFrame, end })
+  }
+  const under = (segment: AudioSegment) => { const end = segmentEndFrame(segment, fps); return spans.some(span => segment.startFrame >= span.start && end <= span.end) }
+  return new Set(project.audioTracks.filter(track => track.role === 'music' && track.segments.some(under)).map(track => track.id))
+}
+
+/** Cut those music tracks like the picture: their frames under removed picture go, the rest close up with it. */
+function closeMusic(before: EditorProject, project: EditorProject, map: TimeMap, trackIds: Set<string>): EditorProject {
+  if (!trackIds.size) return project
+  const fps = project.output.fps
+  return { ...project, audioTracks: project.audioTracks.map(track => {
+    const old = before.audioTracks.find(t => t.id === track.id)
+    if (!old || !trackIds.has(track.id)) return track
+    const used = new Set(old.segments.map(s => s.id))
+    const segments = old.segments.flatMap(segment => {
+      const end = segmentEndFrame(segment, fps)
+      // The kept stretches, joined where they still play on from each other (the map has a piece per clip).
+      const kept = keptPieces(map, segment.startFrame, end).reduce<{ from: number; to: number; at: number }[]>((out, piece) => {
+        const last = out.at(-1)
+        if (last && last.to === piece.from && last.at + (last.to - last.from) === piece.at) last.to = piece.to; else out.push({ ...piece })
+        return out
+      }, [])
+      return kept.map((piece, index) => clampFades({ ...segment,
+        id: index === 0 ? segment.id : freshId(segment.id, used, 'm'), startFrame: piece.at,
+        trimStartSeconds: piece.from === segment.startFrame ? segment.trimStartSeconds : seconds(segment.trimStartSeconds + (piece.from - segment.startFrame) / fps),
+        trimEndSeconds: piece.to === end ? segment.trimEndSeconds : seconds(segment.trimStartSeconds + (piece.to - segment.startFrame) / fps),
+        ...(segment.fadeInSeconds !== undefined && piece.from !== segment.startFrame ? { fadeInSeconds: 0 } : {}),
+        ...(segment.fadeOutSeconds !== undefined && piece.to !== end ? { fadeOutSeconds: 0 } : {}) }))
+    }).filter(segment => segment.trimEndSeconds > segment.trimStartSeconds + EPS).sort((a, b) => a.startFrame - b.startFrame)
+    return { ...track, segments }
+  }) }
 }
 
 /** Set a clip's source in and out (source frames) and let the clips after it follow (a ripple trim). */
