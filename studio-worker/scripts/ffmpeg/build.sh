@@ -39,7 +39,9 @@ if [ "$got" != "$SHA256" ]; then echo "ffmpeg-${VERSION}.tar.xz is $got, not the
 if command -v gpg >/dev/null && [ -z "${FFMPEG_SKIP_GPG:-}" ]; then
   curl -fsSL --retry 3 -o "$tarball.asc" "$URL.asc"
   curl -fsSL --retry 3 -o "$work/ffmpeg-devel.asc" https://ffmpeg.org/ffmpeg-devel.asc
-  export GNUPGHOME="$work/gnupg"; mkdir -p -m 700 "$GNUPGHOME"
+  export GNUPGHOME="$work/gnupg"; mkdir -p "$GNUPGHOME"
+  # Owner only where the file system has Unix permissions. MSYS2 on Windows refuses the change, and gpg only warns there.
+  chmod 700 "$GNUPGHOME" 2>/dev/null || true
   gpg --batch --quiet --import "$work/ffmpeg-devel.asc" 2>/dev/null || true
   status="$(gpg --batch --status-fd 1 --verify "$tarball.asc" "$tarball" 2>/dev/null || true)"
   echo "$status" | grep -q "VALIDSIG $KEY_FPR" || { echo "the signature of ffmpeg-${VERSION}.tar.xz is not FFmpeg's release key" >&2; exit 1; }
