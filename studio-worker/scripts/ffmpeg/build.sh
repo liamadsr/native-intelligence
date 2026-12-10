@@ -62,17 +62,18 @@ PARSERS="h264,aac,mjpeg,png"
 BSFS="trace_headers,h264_metadata,h264_mp4toannexb"   # h264_metadata brings H.264 header parsing (cbs_h264), which trace_headers needs; the concat demuxer asks for h264_mp4toannexb
 
 common=(--disable-everything --disable-autodetect --disable-doc --disable-debug --disable-ffplay --disable-network
-  --disable-shared --enable-static --enable-pthreads --enable-zlib --enable-avdevice --enable-indev=lavfi
+  --disable-shared --enable-static --enable-zlib --enable-avdevice --enable-indev=lavfi
   --enable-protocol=file,pipe --enable-filter="$FILTERS" --enable-demuxer="$DEMUXERS" --enable-muxer="$MUXERS"
   --enable-decoder="$DECODERS" --enable-encoder="$ENCODERS" --enable-parser="$PARSERS" --enable-bsf="$BSFS")
 
 case "$(uname -s)" in
   Darwin)
-    platform=(--enable-videotoolbox --enable-encoder=h264_videotoolbox --extra-cflags=-mmacosx-version-min=12.0 --extra-ldflags=-mmacosx-version-min=12.0)
+    platform=(--enable-pthreads --enable-videotoolbox --enable-encoder=h264_videotoolbox --extra-cflags=-mmacosx-version-min=12.0 --extra-ldflags=-mmacosx-version-min=12.0)
     exe="" ;;
   MINGW*|MSYS*)
     # MSYS2 MINGW64 (gcc, mingw-w64): Media Foundation's encoder; zlib linked in statically; no DLLs beside the .exe.
-    platform=(--target-os=mingw32 --arch=x86_64 --enable-mediafoundation --enable-encoder=h264_mf --pkg-config-flags=--static --extra-ldflags=-static)
+    # Windows' own threads (FFmpeg's default there), not POSIX threads: those would need MinGW's winpthreads.
+    platform=(--target-os=mingw32 --arch=x86_64 --enable-w32threads --enable-mediafoundation --enable-encoder=h264_mf --pkg-config-flags=--static --extra-ldflags=-static)
     exe=".exe" ;;
   *) echo "build.sh builds for macOS and Windows (the desktop app); the server uses its image's FFmpeg" >&2; exit 1 ;;
 esac
@@ -84,7 +85,14 @@ case "$line" in *gpl*|*nonfree*|*x264*|*x265*|*fdk*) echo "refusing a configure 
 # Their output goes to logs; a failure prints the end of each (configure's reason is in ffbuild/config.log).
 show_log() { [ -f "$1" ] && { echo "---- the end of $1" >&2; tail -n "$2" "$1" >&2; }; return 0; }
 if ! ( cd "$src" && "${configure[@]}" > "$work/configure.log" 2>&1 ); then
-  echo "configure failed" >&2; show_log "$work/configure.log" 30; show_log "$src/ffbuild/config.log" 80; exit 1
+  echo "configure failed" >&2; show_log "$work/configure.log" 30; show_log "$src/ffbuild/config.log" 80
+  # "X requested but not found" comes at the end, long after X's own checks: show those.
+  missing="$(sed -n 's/^ERROR: \([^ ]*\) requested but not found.*/\1/p' "$work/configure.log" | head -n 1)"
+  if [ -n "$missing" ] && [ -f "$src/ffbuild/config.log" ]; then
+    echo "---- the checks for $missing in ffbuild/config.log" >&2
+    grep -n -A 40 -m 2 -E "^(check|require|test)[a-z_]* $missing( |$)" "$src/ffbuild/config.log" >&2 || true
+  fi
+  exit 1
 fi
 if ! ( cd "$src" && make -j"$jobs" ffmpeg$exe ffprobe$exe > "$work/make.log" 2>&1 ); then
   echo "make failed" >&2; show_log "$work/make.log" 80; exit 1
