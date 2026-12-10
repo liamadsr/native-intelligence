@@ -51,7 +51,7 @@ export function LocalAgentRelayMount() {
   }, [])
 
   useLocalAgentRelay(person?.id ?? null, person?.name ?? null)
-  // The Studio agent's exports waiting for this computer (exports on our server off): offered in the main window.
+  // The Studio agent's exports waiting for this computer (an export never runs on our server): offered in the main window.
   useAgentExports(person?.id ?? null)
   return null
 }

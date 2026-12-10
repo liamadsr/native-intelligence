@@ -7,8 +7,8 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { commitBlob, createBlobWrite, DEFAULT_WORKSPACE_BYTES, putBlobBytes, workspaceByteLimit } from '../blobs'
-import { claimJob, completeJob, getJob, MAX_OPEN_EXPORTS, MAX_OPEN_JOBS, queueJob } from '../jobs'
-import { fakeContext, OTHER_WS, WS } from './fake'
+import { claimJob, completeJob, getJob, MAX_OPEN_JOBS, queueJob } from '../jobs'
+import { fakeContext, legacyServerExport, OTHER_WS, WS } from './fake'
 
 let env: ReturnType<typeof fakeContext>
 beforeEach(() => {
@@ -56,10 +56,10 @@ describe('claiming fairly', () => {
 })
 
 describe('open job caps', () => {
-  it(`refuses a ${MAX_OPEN_JOBS + 1}th open job, and a ${MAX_OPEN_EXPORTS + 1}th open export, with a sentence (429)`, async () => {
-    for (let i = 0; i < MAX_OPEN_EXPORTS; i++) await queueJob(env.ctx, 'export', { project: {} as never, title: `Cut ${i}` })
-    await expect(queueJob(env.ctx, 'export', { project: {} as never, title: 'One more' })).rejects.toMatchObject({ status: 429, message: expect.stringMatching(/already has 5 exports waiting or running/) })
-    for (let i = MAX_OPEN_EXPORTS; i < MAX_OPEN_JOBS; i++) await stills()
+  it(`refuses a ${MAX_OPEN_JOBS + 1}th open job with a sentence (429)`, async () => {
+    // Exports have no place here: none is queued on our server (server-export.ts); a person's exports on their computer
+    // have their own cap (local-jobs.test.ts).
+    for (let i = 0; i < MAX_OPEN_JOBS; i++) await stills()
     await expect(stills()).rejects.toMatchObject({ status: 429, code: 'TOO_MANY_JOBS', message: expect.stringMatching(/already has 20 Studio jobs/) })
     // Another workspace is not held up, and a finished job frees a place.
     await expect(stills(other())).resolves.toMatchObject({ status: 'queued' })
@@ -131,12 +131,10 @@ describe('a worker’s result', () => {
     await completeJob(deps(), frames.id, 'w', { stills: [{ time: 1, key: `stills/${frames.id}/0.png`, width: 2, height: 2 }] })
     expect((await getJob(env.ctx, frames.id)).status).toBe('completed')
 
-    await queueJob(env.ctx, 'export', { project: {} as never, title: 'Spring launch' })
-    const first = (await claimJob(deps(), 'w1', ['export']))!
-    // The first worker went quiet; the job is taken back and claimed again.
-    Object.assign(row(first.id), { heartbeat_at: '2020-01-01T00:00:00Z' })
-    const second = (await claimJob(deps(), 'w2', ['export']))!
-    expect(second).toMatchObject({ id: first.id, attempts: 2 })
+    // A server export from before exports left our server (server-export.ts), on its second attempt: its first worker,
+    // w1, went quiet and w2 took it again.
+    const first = { id: String(legacyServerExport(env.tables, { project: {}, title: 'Spring launch' }, { worker: 'w2' }).id) }
+    Object.assign(row(first.id), { attempts: 2 })
     await store(`exports/${first.id}/1/video.mp4`)
     const result = (key: string) => ({ key, bytes: 30, width: 1920, height: 1080, fps: 30, durationSeconds: 2 })
     // The first attempt's file is not the second's, and the first worker no longer holds the job at all.

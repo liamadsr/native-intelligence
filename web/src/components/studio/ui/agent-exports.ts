@@ -1,7 +1,7 @@
 /**
- * The agent's exports, made on the person's own computer (exports on our server off: the server's
- * STUDIO_SERVER_EXPORT, lib/studio/server/server-export.ts). The agent's export_studio_video queues a `local-export`
- * for the person when their desktop app is open (media.ts agentExport); nothing on the server makes it. The app's
+ * The agent's exports, made on the person's own computer (never on our server: lib/studio/server/server-export.ts).
+ * The agent's export_studio_video queues a `local-export` for the person when their desktop app is open (media.ts
+ * agentExport); nothing on the server makes it. The app's
  * main window asks every so often which are waiting (GET /api/account/studio/local-exports/waiting) and offers each
  * one once ("Save on this computer" / "Not now"):
  *
@@ -51,7 +51,7 @@ export async function declineAgentExport(jobId: string, request: Request): Promi
 export async function runAgentExport(item: WaitingExport, deps: AgentExportDeps): Promise<AgentExportOutcome> {
   // The server already refused a video with code scenes for the computer (media.ts queueLocalExport): only this
   // computer's own readiness is read here, in the words for exports on this computer only.
-  const capability = capabilityFor(await readLocalCapability(deps.bridge), NO_SCENES, false);
+  const capability = capabilityFor(await readLocalCapability(deps.bridge), NO_SCENES);
   if (capability.kind === 'unavailable' || capability.kind === 'browser') {
     const message = capability.kind === 'unavailable' ? capability.reason : 'This computer can’t export.';
     await declineAgentExport(item.jobId, deps.request);

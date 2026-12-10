@@ -12,14 +12,12 @@ import type { EditorJob } from '@/lib/studio/engine/api'
 import type { EditorProject } from '@/lib/studio/engine/contracts'
 import { ExportDialog, exportFor, type ExportReceipt } from '../ExportDialog'
 import { RecordDialog } from '../RecordDialog'
-import { setStudioCapabilities, setStudioRoot, studioPortal } from '../../studio-env'
+import { setStudioRoot, studioPortal } from '../../studio-env'
 
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 let root: Root | null = null, host: HTMLElement | null = null
 beforeEach(() => {
-  // Exports on our server on, as the server says by default (bootstrap's capabilities).
-  setStudioCapabilities({ serverExport: true })
   vi.stubGlobal('fetch', vi.fn(async (url: string) => Response.json(url.includes('/exports') ? { exports: [] } : url.includes('/recordings') ? { recordings: [] } : {})))
   localStorage.setItem('ni:studio:record-prefs-v1', JSON.stringify({ microphone: true, camera: false, shareSound: true }))
 })
@@ -83,9 +81,12 @@ describe('the Running view', () => {
 })
 
 describe('the focus when a dialog opens', () => {
-  it('Export: Export MP4 to set up, Keep editing while it renders, Save when it is done', async () => {
+  it('Export: in a browser the dialog itself (nothing exports here), Keep editing while it renders, Save when it is done', async () => {
     await render(exportDialog(project(A, 'Video A'), null))
-    expect(focused()).toBe('Export MP4')
+    // A browser makes no export (never on our server): Export MP4 is off, and the focus is on the dialog, never Cancel.
+    const exportButton = [...document.querySelectorAll('[role="dialog"] button')].find((b) => b.textContent === 'Export MP4') as HTMLButtonElement
+    expect(exportButton.disabled).toBe(true)
+    expect(document.activeElement?.getAttribute('role')).toBe('dialog')
     act(() => root!.unmount()); root = null
     await render(exportDialog(project(A, 'Video A'), runningA))
     expect(focused()).toBe('Keep editing')

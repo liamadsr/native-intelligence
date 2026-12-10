@@ -51,6 +51,9 @@ beforeEach(() => {
   state.storage = fakeStorage()
 })
 
+/** The person's desktop app open and signed in on a computer (seen just now): the agent's export goes there. */
+const appOpen = () => { tables.user_device = [{ id: 'd-ava', user_id: AVA, removed_at: null, last_seen_at: new Date().toISOString() }] }
+
 async function blankVideo(title = 'Spring teaser', extra: Record<string, unknown> = {}) {
   const made = await call(ava(), 'create_studio_video', { title, seconds: 6, fps: 30, width: 640, height: 360, ...extra })
   expect(made).toMatchObject({ success: true })
@@ -150,10 +153,13 @@ describe('the Studio tools', () => {
     expect(Array.isArray(vertical.warnings)).toBe(true)
   })
 
-  it('export_studio_video queues the job; wait_for_studio_job returns the download link once the worker is done', async () => {
+  it('export_studio_video queues the job for the person’s computer; wait_for_studio_job returns the download link once it is done', async () => {
     const video = await blankVideo()
+    appOpen()
     const queued = await call(ava(), 'export_studio_video', { video_id: video.id })
-    expect(queued).toMatchObject({ success: true, job: { kind: 'export', status: 'queued', video_id: video.id }, video: { id: video.id } })
+    // On the person's own computer, in the desktop app: never on our server.
+    expect(queued).toMatchObject({ success: true, where: 'computer', job: { kind: 'export', where: 'computer', status: 'queued', video_id: video.id }, video: { id: video.id } })
+    expect(tables.studio_job.map((j) => j.kind)).toEqual(['local-export'])
     expect(studioVideoCardOf('export_studio_video', queued)?.verb).toBe('exporting')
     const jobId = (queued.job as { id: string }).id
     // The job never carries the edit back to the agent.
@@ -166,8 +172,16 @@ describe('the Studio tools', () => {
     expect(await call(ava(), 'get_studio_job', { job_id: 'a0a0a0a0-0000-4000-8000-000000000000' })).toMatchObject({ success: false, code: 'NOT_FOUND' })
   })
 
+  it('export_studio_video with no app open on the person’s computer says so and queues nothing (never our server)', async () => {
+    const video = await blankVideo()
+    const out = await call(ava(), 'export_studio_video', { video_id: video.id })
+    expect(out).toMatchObject({ success: false, code: 'NEEDS_APP' })
+    expect(tables.studio_job ?? []).toHaveLength(0)
+  })
+
   it('export_studio_video queues the job the editor would: the font faces its text uses included', async () => {
     const video = await blankVideo()
+    appOpen()
     await call(ava(), 'edit_studio_video', { video_id: video.id, edits: [{ op: 'add_text', args: { text: 'Your inbox, finally quiet', at: 0.5, look: 'hero' } }] })
     // The families its text names, installed in the workspace (as the editor's font loading leaves them).
     const { FONTS_COLLECTION, projectFamilies } = await import('@/lib/studio/server/fonts')

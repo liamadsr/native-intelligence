@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 /**
  * The Export dialog in the desktop app with the computer export (../ExportDialog.tsx, ../ExportLocal.tsx), the app
- * stubbed: where it will run and save, the first-time download, an export that waits for this computer, and where it
- * was saved. And the same dialog with an app that has none of it: as before.
+ * stubbed: where it will save, the first-time download, an export that waits for this computer, and where it was
+ * saved. An export is made on a computer or not at all: never on our server, and no button anywhere offers it.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act } from 'react'
@@ -16,7 +16,7 @@ vi.mock('@/lib/tauri-bridge', async (actual) => ({ studioRefusal: (await actual<
 vi.mock('@/lib/platform', () => ({ isDesktopApp: () => true }))
 const { ExportDialog } = await import('../ExportDialog')
 const { forgetLocalCapability } = await import('../ExportLocal')
-const { setStudioCapabilities, setStudioWorkspace } = await import('../../studio-env')
+const { setStudioWorkspace } = await import('../../studio-env')
 
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 const ready = { available: true, platform: 'macos', arch: 'arm64', components: { runtime: 'ready', chrome: 'ready', ffmpeg: 'ready' }, downloadBytes: 0, renderVersion: STUDIO_RENDER_VERSION }
@@ -26,8 +26,6 @@ const project = { id: VIDEO, title: 'Spring launch', layers: [], output: { width
 let root: Root | null = null, host: HTMLElement | null = null
 beforeEach(() => {
   forgetLocalCapability()
-  // Exports on our server on, as the server says by default; the last describe turns them off.
-  setStudioCapabilities({ serverExport: true })
   for (const fn of Object.values(app)) fn.mockReset()
   app.onPrepare.mockReturnValue(() => {}); app.onProgress.mockReturnValue(() => {}); app.events.mockResolvedValue([]); app.reveal.mockResolvedValue(undefined); app.onSave.mockReturnValue(() => {})
   vi.stubGlobal('fetch', vi.fn(async () => Response.json({ exports: [], presets: [] })))
@@ -43,6 +41,8 @@ async function render(job: EditorJob | null, start = vi.fn(), extra: Record<stri
 }
 const text = () => document.querySelector('[role="dialog"]')!.textContent ?? ''
 const button = (label: string) => [...document.querySelectorAll('[role="dialog"] button')].find((b) => b.textContent?.includes(label)) as HTMLButtonElement
+// Any button that would make or finish an export on our server: there must never be one.
+const servers = () => [...document.querySelectorAll('[role="dialog"] button')].filter((b) => /server/i.test(b.textContent ?? ''))
 
 describe('before Export', () => {
   it('says it exports on this computer, asks where to save, then starts it there', async () => {
@@ -70,23 +70,16 @@ describe('before Export', () => {
     expect(start).toHaveBeenLastCalledWith({ where: 'computer', destination: { destinationId: 'd2', name: 'Spring launch 2.mp4' } })
   })
 
-  it('this computer is the default, and Export on our server instead is a choice, with the way back', async () => {
+  it('this computer is the only place: no server choice', async () => {
     app.status.mockResolvedValue(ready)
     app.pickDestination.mockResolvedValue({ destinationId: 'd1', name: 'Spring launch.mp4' })
     const start = await render(null)
     expect(text()).toContain('Exports on this computer.')
-    await act(async () => { button('Export on our server instead').click() })
-    expect(text()).toContain('Exports on our server this time.')
-    expect(text()).not.toContain('Exports on this computer.')
+    expect(text()).not.toMatch(/server/i)
+    expect(servers()).toEqual([])
     await act(async () => { button('Export MP4').click() })
     await settle()
-    expect(start).toHaveBeenLastCalledWith()
-    expect(app.pickDestination).not.toHaveBeenCalled()
-    await act(async () => { button('Export on this computer').click() })
-    expect(text()).toContain('Exports on this computer.')
-    await act(async () => { button('Export MP4').click() })
-    await settle()
-    expect(start).toHaveBeenLastCalledWith({ where: 'computer', destination: { destinationId: 'd1', name: 'Spring launch.mp4' } })
+    expect(start).toHaveBeenCalledWith({ where: 'computer', destination: { destinationId: 'd1', name: 'Spring launch.mp4' } })
   })
 
   it('the app’s refusals show their sentence only, never the code', async () => {
@@ -100,16 +93,26 @@ describe('before Export', () => {
     expect(start).not.toHaveBeenCalled()
   })
 
-  it('an app without the computer export says why, and exports on our server as before', async () => {
+  it('an older app says to update, and Export does nothing', async () => {
     app.status.mockRejectedValue(new Error('Command studio_local_status not found'))
     const start = await render(null)
-    expect(text()).toContain('older than the Studio, so this video exports on our server')
+    expect(text()).toContain('Update the app to export.')
+    expect(text()).not.toMatch(/server/i)
+    expect(button('Export MP4').disabled).toBe(true)
     await act(async () => { button('Export MP4').click() })
-    expect(start).toHaveBeenCalledWith()
+    expect(start).not.toHaveBeenCalled()
     expect(app.pickDestination).not.toHaveBeenCalled()
   })
 
-  it('first use: asks once with the size, downloads with progress, then exports here; or exports on our server instead', async () => {
+  it('an app without FFmpeg yet: its own sentence, never the server', async () => {
+    app.status.mockResolvedValue({ ...ready, available: false, reason: 'FFmpeg is not available for this version yet, so this video exports on our server.' })
+    await render(null)
+    expect(text()).toContain('FFmpeg is not available for this version yet.')
+    expect(text()).not.toMatch(/server/i)
+    expect(button('Export MP4').disabled).toBe(true)
+  })
+
+  it('first use: asks once with the size, downloads with progress, then exports here; no server choice', async () => {
     app.status.mockResolvedValueOnce({ ...ready, components: { runtime: 'missing', chrome: 'missing', ffmpeg: 'ready' }, downloadBytes: 412_000_000 }).mockResolvedValue(ready)
     app.pickDestination.mockResolvedValue({ destinationId: 'd1', name: 'Spring launch.mp4' })
     let progress: ((event: { component: string; receivedBytes: number; totalBytes: number }) => void) | null = null
@@ -118,7 +121,7 @@ describe('before Export', () => {
     app.prepare.mockImplementation(() => new Promise<void>((resolve) => { finish = resolve }))
     const start = await render(null)
     expect(text()).toContain('one-time download of 412 MB')
-    expect(button('Export on our server instead')).toBeTruthy()
+    expect(servers()).toEqual([])
     await act(async () => { button('Download 412 MB and export').click() })
     await settle()
     await act(async () => { progress!({ component: 'chrome', receivedBytes: 103_000_000, totalBytes: 412_000_000 }) })
@@ -133,33 +136,30 @@ describe('before Export', () => {
 describe('while it runs and after', () => {
   const running: EditorJob = { id: JOB, kind: 'export', where: 'computer', status: 'running', progress: 0.3, logs: [], videoId: VIDEO }
 
-  it('waiting for this computer offers to continue here or finish on the server', async () => {
+  it('waiting for this computer offers to continue here, and nothing on the server', async () => {
     vi.useFakeTimers({ toFake: ['Date', 'setInterval'] })
     try {
       app.status.mockResolvedValue(ready)
       // Started on this computer: it knows where the file goes.
       localStorage.setItem('ni:studio:local-export-destinations', JSON.stringify({ [JOB]: { destinationId: 'd1', name: 'Spring launch.mp4' } }))
-      const continueHere = vi.fn(async () => null), moveToServer = vi.fn(async () => 'Our server could not take it just now. Try again.')
-      await render(running, vi.fn(), { continueHere, moveToServer })
+      const continueHere = vi.fn(async () => null)
+      await render(running, vi.fn(), { continueHere })
       expect(text()).toContain('Exporting on this computer')
       await act(async () => { vi.advanceTimersByTime(35_000) })
       expect(text()).toContain('The export is waiting for this computer')
-      await act(async () => { button('Finish on the server').click() })
-      await settle()
-      expect(moveToServer).toHaveBeenCalledWith(JOB)
-      expect(text()).toContain('could not take it just now')
+      expect(text()).not.toMatch(/server/i)
+      expect(servers()).toEqual([])
       await act(async () => { button('Continue on this computer').click() })
       await settle()
       expect(continueHere).toHaveBeenCalledWith(JOB, 'Spring launch.mp4')
     } finally { vi.useRealTimers() }
   })
 
-  it('on another computer: its own words, no stall, Cancel, Finish on the server and Keep editing', async () => {
+  it('on another computer: its own words, no stall, Cancel and Keep editing', async () => {
     vi.useFakeTimers({ toFake: ['Date', 'setInterval'] })
     try {
       app.status.mockResolvedValue(ready)
-      const moveToServer = vi.fn(async () => null)
-      await render({ ...running, progress: 0.42 }, vi.fn(), { moveToServer })
+      await render({ ...running, progress: 0.42 })
       expect(text()).toContain('Exporting on another computer')
       expect(text()).toContain('42%')
       expect(text()).toContain('It runs in the Native Intelligence app on the computer that started it, and is saved there.')
@@ -168,9 +168,7 @@ describe('while it runs and after', () => {
       await act(async () => { vi.advanceTimersByTime(10 * 60_000) })
       expect(text()).not.toContain('waiting for this computer')
       expect(button('Cancel export')).toBeTruthy()
-      await act(async () => { button('Finish on the server').click() })
-      await settle()
-      expect(moveToServer).toHaveBeenCalledWith(JOB)
+      expect(servers()).toEqual([])
     } finally { vi.useRealTimers() }
   })
 
@@ -257,16 +255,16 @@ describe('while it runs and after', () => {
     expect(button('Keep editing')).toBeTruthy()
   })
 
-  it('failed on this computer while the server still reads it running: on our server instead moves it, never a dead button', async () => {
+  it('failed on this computer while the server still reads it running: its sentence and Close, never a dead button', async () => {
     app.status.mockResolvedValue(ready)
     localStorage.setItem('ni:studio:local-export-destinations', JSON.stringify({ [JOB]: { destinationId: 'd1', name: 'Spring launch.mp4' } }))
     app.events.mockResolvedValue([{ jobId: JOB, seq: 1, kind: 'started' }, { jobId: JOB, seq: 2, kind: 'failed', message: 'The video engine stopped.' }])
-    const moveToServer = vi.fn(async () => null)
-    const start = await render(running, vi.fn(), { moveToServer })
+    const close = vi.fn()
+    const start = await render(running, vi.fn(), { close })
     expect(text()).toContain('The video engine stopped.')
-    await act(async () => { button('Export on our server instead').click() })
-    await settle()
-    expect(moveToServer).toHaveBeenCalledWith(JOB)
+    expect(servers()).toEqual([])
+    await act(async () => { button('Close').click() })
+    expect(close).toHaveBeenCalled()
     expect(start).not.toHaveBeenCalled()
   })
 
@@ -377,14 +375,14 @@ describe('while it runs and after', () => {
       expect(start).not.toHaveBeenCalled()
     })
 
-    it('a closed panel leaves it as it was; once the app no longer keeps it, its sentence and the server alone', async () => {
+    it('a closed panel leaves it as it was; once the app no longer keeps it, its sentence and Close', async () => {
       const id = 'save-again-2'
       app.status.mockResolvedValue(ready)
       app.events.mockResolvedValue(made(id))
       app.pickDestination.mockResolvedValueOnce(null).mockResolvedValue({ destinationId: 'd3', name: 'Spring launch.mp4' })
       probeOk(async () => { throw new Error('gone: The video is no longer kept on this computer. Export it again.') })
-      const moveToServer = vi.fn(async () => null)
-      const start = await render({ ...running, id }, vi.fn(), { moveToServer })
+      const close = vi.fn()
+      const start = await render({ ...running, id }, vi.fn(), { close })
       await act(async () => { button('Save it again…').click() })
       await settle()
       expect(app.saveAgain).toHaveBeenCalledTimes(1)
@@ -394,10 +392,10 @@ describe('while it runs and after', () => {
       expect(text()).toContain('The video is no longer kept on this computer. Export it again.')
       expect(text()).not.toContain('gone:')
       expect(button('Save it again…')).toBeUndefined()
-      // Still running on the server: moved there, not a second export.
-      await act(async () => { button('Export on our server instead').click() })
-      await settle()
-      expect(moveToServer).toHaveBeenCalledWith(id)
+      // Nothing is made again anywhere: Close, and the person exports it again if they want it.
+      expect(servers()).toEqual([])
+      await act(async () => { button('Close').click() })
+      expect(close).toHaveBeenCalled()
       expect(start).not.toHaveBeenCalled()
     })
 
@@ -410,7 +408,7 @@ describe('while it runs and after', () => {
       expect(text()).toContain('The export did not finish on this computer')
       expect(text()).toContain('The old file is open in another app')
       expect(button('Save it again…')).toBeUndefined()
-      expect(button('Export on our server instead')).toBeTruthy()
+      expect(servers()).toEqual([])
     })
 
     it('with the server’s copy there: the ordinary done view with Save…, the app’s sentence in small text', async () => {
@@ -427,73 +425,13 @@ describe('while it runs and after', () => {
     })
   })
 
-  it('failed on this computer: its sentence, and export on our server instead', async () => {
+  it('failed on this computer: its sentence, and Export again here; no server', async () => {
     app.status.mockResolvedValue(ready)
     const start = await render({ ...running, status: 'failed', error: 'The video engine stopped: out of memory.' })
+    expect(text()).toContain('The export did not finish on this computer')
     expect(text()).toContain('The video engine stopped: out of memory.')
-    await act(async () => { button('Export on our server instead').click() })
-    expect(start).toHaveBeenCalledWith()
-  })
-})
-
-describe('with exports on our server off (STUDIO_SERVER_EXPORT=off)', () => {
-  const running: EditorJob = { id: JOB, kind: 'export', where: 'computer', status: 'running', progress: 0.3, logs: [], videoId: VIDEO }
-  beforeEach(() => { setStudioCapabilities({ serverExport: false }) })
-  const servers = () => [...document.querySelectorAll('[role="dialog"] button')].filter((b) => /our server|on the server/i.test(b.textContent ?? ''))
-
-  it('ready: this computer only, no server choice', async () => {
-    app.status.mockResolvedValue(ready)
-    app.pickDestination.mockResolvedValue({ destinationId: 'd1', name: 'Spring launch.mp4' })
-    const start = await render(null)
-    expect(text()).toContain('Exports on this computer.')
     expect(servers()).toEqual([])
-    await act(async () => { button('Export MP4').click() })
-    await settle()
-    expect(start).toHaveBeenCalledWith({ where: 'computer', destination: { destinationId: 'd1', name: 'Spring launch.mp4' } })
-  })
-
-  it('first use: the download, and no server choice', async () => {
-    app.status.mockResolvedValue({ ...ready, components: { runtime: 'missing', chrome: 'missing', ffmpeg: 'ready' }, downloadBytes: 412_000_000 })
-    await render(null)
-    expect(text()).toContain('one-time download of 412 MB')
-    expect(servers()).toEqual([])
-  })
-
-  it('an older app says to update, and Export does nothing', async () => {
-    app.status.mockRejectedValue(new Error('Command studio_local_status not found'))
-    const start = await render(null)
-    expect(text()).toContain('Update the app to export.')
-    expect(text()).not.toContain('our server')
-    expect(button('Export MP4').disabled).toBe(true)
+    expect(button('Export MP4').disabled).toBe(false)
     expect(start).not.toHaveBeenCalled()
-  })
-
-  it('an app without FFmpeg yet: its own sentence, never the server', async () => {
-    app.status.mockResolvedValue({ ...ready, available: false, reason: 'FFmpeg is not available for this version yet, so this video exports on our server.' })
-    await render(null)
-    expect(text()).toContain('FFmpeg is not available for this version yet.')
-    expect(text()).not.toContain('our server')
-    expect(button('Export MP4').disabled).toBe(true)
-  })
-
-  it('waiting for this computer: continue here only', async () => {
-    vi.useFakeTimers({ toFake: ['Date', 'setInterval'] })
-    try {
-      app.status.mockResolvedValue(ready)
-      localStorage.setItem('ni:studio:local-export-destinations', JSON.stringify({ [JOB]: { destinationId: 'd1', name: 'Spring launch.mp4' } }))
-      await render(running, vi.fn(), { continueHere: vi.fn(async () => null), moveToServer: vi.fn(async () => null) })
-      await act(async () => { vi.advanceTimersByTime(35_000) })
-      expect(text()).toContain('The export is waiting for this computer')
-      expect(text()).not.toContain('our server')
-      expect(servers()).toEqual([])
-      expect(button('Continue on this computer')).toBeTruthy()
-    } finally { vi.useRealTimers() }
-  })
-
-  it('failed on this computer: its sentence and Close, no server', async () => {
-    app.status.mockResolvedValue(ready)
-    await render({ ...running, status: 'failed', error: 'The video engine stopped: out of memory.' })
-    expect(text()).toContain('The video engine stopped: out of memory.')
-    expect(servers()).toEqual([])
   })
 })

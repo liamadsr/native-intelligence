@@ -176,8 +176,8 @@ fn render_version(dir: &Path) -> Option<String> {
 }
 
 /// The sentence for a computer that cannot export. Pure. Never says where the
-/// video goes instead: the page decides that (whether our server may export
-/// it is the server's setting, STUDIO_SERVER_EXPORT).
+/// video goes instead: it goes nowhere else (an export never runs on our
+/// server, web/src/lib/studio/server/server-export.ts).
 pub fn unsupported_reason(os: &str, arch: &str) -> String {
     match (os, arch) {
         ("macos", _) => "Exporting on this computer needs a Mac with Apple silicon.".into(),
