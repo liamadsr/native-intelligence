@@ -4,13 +4,15 @@
 // follows the speaker (when the words come live) with the current line a third of the way down; scrolling by hand
 // pauses that until Resume. The checklist is checked by hand at any time, and checks itself when an item is clearly
 // said (never one the person unchecked). The text is the person's: nothing here logs it.
-import { useEffect, useRef, useState } from 'react'
+import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import type { Token, Tokens } from 'marked'
 import { cn } from '@/lib/utils'
 import type { ChecklistItem } from '@/lib/studio/prompter/checklist'
 import type { Following } from '@/lib/studio/prompter/channel'
 import { currentLine, type ScriptLine } from '@/lib/studio/prompter/follow'
 import type { Heard } from '@/lib/studio/prompter/live-words'
 import { easeStep, scrollTarget } from '@/lib/studio/prompter/scroll'
+import { decodeEntities, inlineTokens } from '@/lib/studio/prompter/script-markdown'
 import { usePrompter } from './usePrompter'
 
 const SIZE_KEY = 'ni:studio:prompter-text-size'
@@ -37,15 +39,59 @@ type Props = {
   following: Following
   /** Bigger text and a tighter frame in the floating control. */
   variant?: 'hud' | 'page'
+  /** At the end of the panel's first header row (the floating control's Hide). */
+  aside?: ReactNode
   className?: string
 }
 
-export function PrompterPanel({ lines, items, heard, following, variant = 'page', className }: Props) {
+/** A line's inline markdown, drawn from marked's tokens as elements (never as HTML). A link is only styled: a press on
+ *  a line starts the script there, and the floating control must never be navigated away. */
+function Inline({ tokens }: { tokens: Token[] }): ReactNode {
+  return tokens.map((t, i) => {
+    const inner = (t as { tokens?: Token[] }).tokens
+    switch (t.type) {
+      case 'strong': return <strong key={i} className="font-bold"><Inline tokens={inner ?? []} /></strong>
+      case 'em': return <em key={i}><Inline tokens={inner ?? []} /></em>
+      case 'del': return <s key={i}><Inline tokens={inner ?? []} /></s>
+      case 'codespan': return <code key={i} className="rounded bg-black/[0.06] px-1 font-mono text-[0.88em] dark:bg-white/10">{decodeEntities((t as Tokens.Codespan).text)}</code>
+      case 'link': return <span key={i} className="underline decoration-1 underline-offset-2"><Inline tokens={inner ?? []} /></span>
+      case 'image': return <span key={i}>{(t as Tokens.Image).text}</span>
+      case 'br': return <br key={i} />
+      case 'html': return null
+      default: return inner?.length ? <Inline key={i} tokens={inner} /> : 'text' in t && typeof t.text === 'string' ? decodeEntities(t.text) : null
+    }
+  })
+}
+
+const Markdown = memo(function Markdown({ md }: { md: string }) {
+  const tokens = useMemo(() => inlineTokens(md), [md])
+  return <Inline tokens={tokens} />
+})
+
+const MARKS: Partial<Record<NonNullable<ScriptLine['kind']>, string>> = { bullet: '•', task: '☐', done: '☑' }
+
+/** A script line as it was written: a heading bigger, a list item with its mark, a quote set in, code in mono. */
+function LineBody({ line, said }: { line: ScriptLine; said: number }) {
+  const words = line.md ? <Markdown md={line.md} />
+    : said > 0 ? <><span className="opacity-50">{line.text.slice(0, said)}</span>{line.text.slice(said)}</> : line.text
+  const mark = line.kind === 'number' ? `${line.n ?? 1}.` : line.kind ? MARKS[line.kind] : undefined
+  if (mark) return <span className="flex gap-[0.55em]"><span aria-hidden className="shrink-0 tabular-nums opacity-70">{mark}</span><span className={cn(line.kind === 'done' && 'line-through opacity-70')}>{words}</span></span>
+  switch (line.kind) {
+    case 'h1': return <span className="block text-[1.3em] font-bold leading-tight">{words}</span>
+    case 'h2': return <span className="block text-[1.15em] font-bold leading-tight">{words}</span>
+    case 'h3': return <span className="block font-bold">{words}</span>
+    case 'quote': return <span className="block border-l-2 border-black/20 pl-[0.6em] italic dark:border-white/30">{words}</span>
+    case 'code': return <span className="block whitespace-pre-wrap font-mono text-[0.85em]">{words}</span>
+    default: return words
+  }
+}
+
+export function PrompterPanel({ lines, items, heard, following, variant = 'page', aside, className }: Props) {
   const { index, place, checks, next, toggleItem, startAt } = usePrompter(lines, items, heard)
   const [size, setSize] = useState(() => readSize(variant === 'hud' ? 22 : 18))
   const [paused, setPaused] = useState(false)
   const view = useRef<HTMLDivElement | null>(null)
-  const rows = useRef<(HTMLParagraphElement | null)[]>([])
+  const rows = useRef<(HTMLDivElement | null)[]>([])
   const current = currentLine(index, place.shown)
   const live = following === 'on'
 
@@ -92,17 +138,20 @@ export function PrompterPanel({ lines, items, heard, following, variant = 'page'
         <span className="flex-1" />
         <button type="button" className="h-6 rounded px-1.5 hover:bg-black/5 disabled:opacity-40 dark:hover:bg-white/10" onClick={() => changeSize(-TEXT_SIZES.step)} disabled={size <= TEXT_SIZES.min} aria-label="Smaller text">A−</button>
         <button type="button" className="h-6 rounded px-1.5 hover:bg-black/5 disabled:opacity-40 dark:hover:bg-white/10" onClick={() => changeSize(TEXT_SIZES.step)} disabled={size >= TEXT_SIZES.max} aria-label="Bigger text">A+</button>
+        {aside}
       </div>
       <div ref={view} tabIndex={0} onWheel={takeOver} onTouchMove={takeOver} onKeyDown={onKey}
         onPointerDown={(e) => { if (e.target === e.currentTarget) takeOver() }}
         className={cn('min-h-0 flex-1 overflow-y-auto rounded-lg outline-none', !hud && 'max-h-72')}
         style={{ fontSize: size, lineHeight: 1.35 }} aria-label="Script lines">
-        {lines.map((line, i) => <p key={i} ref={(el) => { rows.current[i] = el }} onClick={() => { startAt(i); setPaused(false) }}
-          className={cn('cursor-pointer rounded-md px-2 py-1 transition-opacity', i === current ? 'bg-black/[0.04] font-semibold opacity-100 dark:bg-white/[0.06]' : 'opacity-45 hover:opacity-70')}
-          aria-current={i === current ? 'true' : undefined} title="Start here">
-          {line.label ? <span className="mr-1.5 text-[0.6em] font-medium uppercase tracking-wide text-neutral-500">{line.label}</span> : null}
-          {i === current && saidTo > 0 ? <><span className="opacity-50">{line.text.slice(0, saidTo)}</span>{line.text.slice(saidTo)}</> : line.text}
-        </p>)}
+        {lines.map((line, i) => line.kind === 'rule'
+          ? <div key={i} ref={(el) => { rows.current[i] = el }} aria-hidden className="px-2 py-2"><hr className="border-current opacity-20" /></div>
+          : <div key={i} ref={(el) => { rows.current[i] = el }} onClick={() => { startAt(i); setPaused(false) }}
+            className={cn('cursor-pointer rounded-md px-2 py-1 transition-opacity', i === current ? 'bg-black/[0.04] font-semibold opacity-100 dark:bg-white/[0.06]' : 'opacity-45 hover:opacity-70')}
+            aria-current={i === current ? 'true' : undefined} title="Start here">
+            {line.label ? <span className="mr-1.5 text-[0.6em] font-medium uppercase tracking-wide text-neutral-500">{line.label}</span> : null}
+            <LineBody line={line} said={i === current ? saidTo : 0} />
+          </div>)}
         {/* Room under the last line, so it too can sit a third of the way down. */}
         <div aria-hidden className={hud ? 'h-[60vh]' : 'h-24'} />
       </div>
@@ -112,6 +161,7 @@ export function PrompterPanel({ lines, items, heard, following, variant = 'page'
     {items.length ? <section aria-label="Checklist" className={cn('flex min-h-0 flex-col', lines.length ? 'max-h-[45%] shrink-0' : 'flex-1')}>
       <div className="flex items-center gap-1.5 pb-1 text-[11px] font-medium text-neutral-500 dark:text-neutral-400">
         <span className="uppercase tracking-wide">Checklist</span><span>{done} of {items.length}</span>
+        {lines.length ? null : <><span className="flex-1" />{aside}</>}
       </div>
       <ul className="min-h-0 space-y-1 overflow-y-auto">
         {items.map((item) => {

@@ -5,8 +5,10 @@
 // skip beyond the look-ahead, needs a stronger match, and a recovery must be unambiguous (a phrase the script
 // repeats never pulls the place to its other copy). Pure; tested in __tests__/follow.test.ts.
 import { tokenize, type Token } from './normalize'
+import { markdownLines, type MarkdownLine } from './script-markdown'
 
-export type ScriptLine = { text: string; label?: string }
+/** One line of the script: `text` is its words; a pasted markdown line also carries how it looks (script-markdown.ts). */
+export type ScriptLine = MarkdownLine & { label?: string }
 export type ScriptToken = Token & { line: number }
 export type ScriptIndex = { lines: ScriptLine[]; tokens: ScriptToken[]; /** Each line's first token (its next line's when it has none). */ lineStart: number[] }
 
@@ -40,9 +42,9 @@ export function indexScript(lines: ScriptLine[]): ScriptIndex {
   return { lines, tokens, lineStart }
 }
 
-/** Script text as lines: one per paragraph or line, blank lines dropped. */
+/** Script text as lines: one per line, blank lines dropped, markdown read (a heading, a list item, bold, …). */
 export function linesOf(text: string): ScriptLine[] {
-  return text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).map((t) => ({ text: t }))
+  return markdownLines(text)
 }
 
 /** A place in the script is the index of the last token read (-1: before the first). */

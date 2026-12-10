@@ -1,11 +1,15 @@
 import { sizeWords, type LocalTakeRow } from '../record/local-takes';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import { cn } from '@/lib/utils';
 import { Icon, type IconName } from './icons';
 import { clockLabel, openCameraPreview, recentRecordings, type DesktopApp, type LiveTrackStatus, type RecordingView, type DesktopDisplay, type DeviceOption, type RecorderPermissionName, type ScreenChoice, type TakePlacement } from '../record';
-import { request } from './client';
+import { importSlides, request } from './client';
+import type { EditorAsset } from '@/lib/studio/engine/contracts';
+import { libraryDeck, type PresentedDeck } from '../record/slides';
+import { localDeckRefusal, readLocalDeck } from '../record/local-deck';
+import { SlidesPresenter } from '../prompter/SlidesPresenter';
 import { Modal, StudioSelect } from './controls';
 import type { ManualRecording, RecordingSession, RecordingStart } from './useManualRecording';
 import { plainStep } from './record-steps';
@@ -23,7 +27,8 @@ import { usePrompterContent, type PrompterStore } from '../prompter/usePrompterC
  *
  * Setting up reads top to bottom as the steps go: the one first step (choose what to share, or which window or
  * display), then the other sources as a list of rows (each with its switch on the right, its device revealed when it
- * is on), then one action, Start, with what still stands in its way said beside it. Recording shows the time, the
+ * is on: the slide deck to present among them), then one action, Start, with what still stands in its way said
+ * beside it. Recording shows the time, the
  * microphone's level and Stop. Saving shows each file's progress. Styles: the "Record dialog" section of studio.css
  * (`rd-`). The recorder itself is ../record and ./useManualRecording.
  */
@@ -53,8 +58,8 @@ type Props = {
 };
 
 const prefsKey = 'ni:studio:record-prefs-v1';
-type Prefs = { microphone: boolean; microphoneId: string; camera: boolean; cameraId: string; scriptId: string; screenKey: string; systemAudio: boolean; shareSound: boolean };
-const defaults: Prefs = { microphone: true, microphoneId: '', camera: true, cameraId: '', scriptId: '', screenKey: '', systemAudio: false, shareSound: true };
+type Prefs = { microphone: boolean; microphoneId: string; camera: boolean; cameraId: string; scriptId: string; screenKey: string; systemAudio: boolean; shareSound: boolean; slides: boolean; deckId: string };
+const defaults: Prefs = { microphone: true, microphoneId: '', camera: true, cameraId: '', scriptId: '', screenKey: '', systemAudio: false, shareSound: true, slides: false, deckId: '' };
 type ScriptSummary = { id: string; title: string; beats: { text: string; seconds?: number; label?: string }[]; updatedAt: string };
 /** One camera choice everywhere: the Record dialog and the Storyboard inputs keep the same main camera. */
 export function rememberCameras(mainId: string | null, extraIds: string[]) {
@@ -212,10 +217,24 @@ function LiveTake({ session, close, ...props }: Props & Extra & { session: Recor
   // build whose floating control can't show it. A beats take keeps its one-line prompter, whose Next marks the beats.
   const following = kind === 'browser' ? 'browser' as const : rec.takeLive?.following === 'old-app' || props.panel === false ? 'old-app' as const : null;
   const inPage = prompter.allowed && !prompter.beats && following !== null && (prompter.lines.length > 0 || prompter.items.length > 0);
+  // The deck of a browser take is presented here (the Mac's is presented in the floating control).
+  const presenting = kind === 'browser' && (recording || session.status === 'countdown') ? rec.presenting : null;
   // Recording: the dialog gets out of the way, so the whole app can be used (and shown) while the take records. Stop
   // is the floating control's (or the browser's own bar, or the Studio's recording bar); "Show" brings this back. A
-  // browser take that shows its script here keeps it: the browser has no floating control to show it in.
-  const keepOpen = kind === 'browser' && inPage;
+  // browser take that shows its script or its slides here keeps them: the browser has no floating control.
+  const keepOpen = kind === 'browser' && (inPage || !!rec.presenting);
+  // Leaving this page for what is shared (another window, another tab) puts it on screen in the video: from the
+  // countdown on (it says to switch then), and at once when the page has already been left as recording starts.
+  const slide = rec.slide;
+  useEffect(() => {
+    if (!presenting) return;
+    const away = () => slide({ kind: 'hide' });
+    const hidden = () => { if (document.visibilityState === 'hidden') away(); };
+    if (document.visibilityState === 'hidden' || !document.hasFocus()) away();
+    window.addEventListener('blur', away);
+    document.addEventListener('visibilitychange', hidden);
+    return () => { window.removeEventListener('blur', away); document.removeEventListener('visibilitychange', hidden); };
+  }, [!!presenting, recording, slide]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (recording && !keepOpen && !closedOnRecord.has(session.id)) { closedOnRecord.add(session.id); close(); } }, [recording, keepOpen, session.id, close]);
   const uploads = rec.uploads as ReadonlyArray<{ role?: string; label?: string; fraction?: number; done?: boolean }>;
   // Finishing has two parts: the last of the files go up (short when they went up while recording), then the Studio
@@ -225,6 +244,7 @@ function LiveTake({ session, close, ...props }: Props & Extra & { session: Recor
   const saved = recording ? savedLine(rec.liveTracks ?? []) : null;
   const says = session.status === 'preparing' ? (kind === 'browser' ? 'If the browser asks for the camera or microphone, allow it.' : 'Getting the screen, camera and microphone ready.')
     : session.status === 'countdown' ? (kind === 'desktop' ? 'Switch to what you are recording. The floating Stop bar stays on top and out of the picture.' : 'Switch to what you are sharing. Stop here, or end the share from the browser’s own bar.')
+    : recording && rec.presenting ? (kind === 'desktop' ? 'Present from the floating control: Back and Next, or press the slide to show it. Clicking or typing in your app shows your app.' : 'Present here: Back and Next, or press the slide to show it. Going to what you shared shows it in the video.')
     : recording ? (kind === 'desktop' ? 'Use your app as usual. Your clicks and typing are timed for zooms. Stop from the floating bar or here.' : 'Use what you are sharing. Come back here to stop, or end the share from the browser’s bar.')
     : uploading ? 'Keep this window open until the files are up.'
     : 'You can close this: the Studio finishes the video on its own. It then shows in your videos, and here under Record.';
@@ -244,6 +264,8 @@ function LiveTake({ session, close, ...props }: Props & Extra & { session: Recor
     <p className="rd-live-says">{says}</p>
     {finishing && session.note ? <p className="rd-saved rd-saved-warn"><Icon name="warning" size={14} />{session.note}</p> : null}
     {prompter.allowed && prompter.beats && prompter.lines.length && (recording || session.status === 'countdown') ? <Prompter lines={prompter.lines} recording={recording} mark={rec.mark} /> : null}
+    {presenting ? <div className="rec-prompter rd-prompter-live"><SlidesPresenter name={presenting.name} pages={presenting.pages} page={presenting.page}
+      go={page => slide({ kind: 'go', page })} show={() => slide({ kind: 'show' })} /></div> : null}
     {inPage && following && (recording || session.status === 'countdown') ? <div className="rec-prompter rd-prompter-live"><PrompterPanel lines={prompter.lines} items={prompter.items} heard={NOTHING_HEARD} following={following} /></div> : null}
     {uploading && uploads.length ? <Uploads items={uploads} /> : null}
     {uploading ? null : <div className="rd-foot rd-foot-live">
@@ -331,12 +353,105 @@ function PreparingElsewhere({ open }: { open: (session: RecordingSession) => voi
   </li>)}</ul>;
 }
 
+/** A slide deck in the workspace's library, as GET /slides lists it. */
+type DeckSummary = { id: string; name: string; pageAssetIds: string[]; createdAt: string };
+const STUDIO = '/api/account/studio';
+/** What the deck importer takes; a Keynote file is turned away before it is uploaded. */
+const DECK_TYPES = '.pdf,.pptx,.ppt,.odp,.key,application/pdf';
+const KEYNOTE = 'Keynote decks can’t be read here. Export it as PDF from Keynote (File › Export To › PDF) and import that.';
+/** What the picker for a deck on this computer offers. */
+const LOCAL_DECK_TYPES = '.pdf,application/pdf';
+
+/**
+ * A deck opened from this computer (record/local-deck.ts): presented from the pictures drawn here, and saved to the
+ * library behind it for the take's video (`saved`: its pages there, or null when it could not be saved).
+ */
+type LocalDeck = { deckId: string; name: string; pictures: string[]; saved: Promise<EditorAsset[] | null>; state: 'saving' | 'saved' | 'failed'; error?: string };
+
+/** A deck in the library, with its pages. */
+const libraryPages = (deckId: string) => request<{ deck: DeckSummary; pages: EditorAsset[] }>(`${STUDIO}/slides/${encodeURIComponent(deckId)}`);
+
+/**
+ * The workspace's slide decks, and the chosen one with its pages (read when it is chosen, so Start is instant).
+ * `importDeck` adds one (a PDF, PowerPoint or OpenDocument file) and answers its id. `openLocal` opens a PDF from this
+ * computer: read and drawn here, it is presented at once, and saved to the library behind it (nothing waits for that).
+ */
+export function useDecks(on: boolean, deckId: string) {
+  const [decks, setDecks] = useState<DeckSummary[] | null>(null);
+  const [chosen, setChosen] = useState<PresentedDeck | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [importing, setImporting] = useState(false);
+  const [local, setLocal] = useState<LocalDeck | null>(null);
+  const [reading, setReading] = useState<{ done: number; total: number } | null>(null);
+  const refresh = useCallback(async () => { try { const r = await request<{ decks: DeckSummary[] }>(`${STUDIO}/slides`); setDecks(r.decks ?? []); } catch { setDecks([]); } }, []);
+  useEffect(() => { if (on && decks === null) void refresh(); }, [on, decks, refresh]);
+  useEffect(() => {
+    // The same deck stays up while its library copy is read (a deck from this computer, once saved there).
+    setChosen(previous => previous?.deckId === deckId ? previous : null);
+    if (!on || !deckId) return;
+    if (local && local.deckId === deckId && local.state !== 'saved') {
+      setError(null);
+      setChosen({ deckId, name: local.name, pictures: local.pictures, saved: local.saved });
+      return;
+    }
+    let alive = true;
+    void libraryPages(deckId)
+      .then(r => { if (alive) { setError(null); setChosen(libraryDeck(r.deck.id, r.deck.name, r.pages)); } })
+      .catch(cause => { if (alive) setError(cause instanceof Error ? cause.message : 'That deck could not be read.'); });
+    return () => { alive = false; };
+  }, [on, deckId, local]);
+  /** The deck from this computer saved to the library: its pages there, or null (and why, for the row). */
+  const save = (file: File, id: string): Promise<EditorAsset[] | null> => importSlides<{ deck?: DeckSummary }>(file)
+    .then(async () => { const found = await libraryPages(id); void refresh(); return found.pages; })
+    .then(pages => { setLocal(l => l?.deckId === id ? { ...l, state: 'saved' } : l); return pages; },
+      cause => { setLocal(l => l?.deckId === id ? { ...l, state: 'failed', error: cause instanceof Error ? cause.message : 'It could not be saved.' } : l); return null; });
+  const openLocal = async (file: File): Promise<string | null> => {
+    setError(null);
+    const refusal = localDeckRefusal(file.name, file.size);
+    if (refusal) { setError(refusal); return null; }
+    setReading({ done: 0, total: 0 });
+    try {
+      const read = await readLocalDeck(file, { onProgress: (done, total) => setReading({ done, total }) });
+      // The same file is in the library already: that deck.
+      if (decks?.some(deck => deck.id === read.deckId)) return read.deckId;
+      setLocal({ ...read, saved: save(file, read.deckId), state: 'saving' });
+      return read.deckId;
+    } catch (cause) { setError(cause instanceof Error ? cause.message : 'That deck could not be read.'); return null; }
+    finally { setReading(null); }
+  };
+  const importDeck = async (file: File): Promise<string | null> => {
+    setError(null);
+    if (/\.key$/i.test(file.name)) { setError(KEYNOTE); return null; }
+    setImporting(true);
+    try {
+      const answer = await importSlides<{ deck?: DeckSummary }>(file);
+      await refresh();
+      return answer.deck?.id ?? null;
+    } catch (cause) { setError(cause instanceof Error ? cause.message : 'That deck could not be imported.'); return null; }
+    finally { setImporting(false); }
+  };
+  return { decks, chosen, error, importing, importDeck, local, reading, openLocal };
+}
+
+/**
+ * What the Slides row says (one short line), by where the deck is presented and what is shared: `inShare` is a
+ * browser share this page is in (the whole screen, or this window), so the slides shown here would be recorded.
+ */
+export function slidesWhere(kind: string, on: boolean, chosen: boolean, inShare: boolean): { text: string; warn?: boolean } {
+  if (!on) return { text: 'Optional. Present a deck while you record.' };
+  if (!chosen) return { text: 'Choose a deck, or import one.' };
+  if (kind === 'browser' && inShare) return { text: 'Your share includes this page, so these slides show in it.', warn: true };
+  return { text: kind === 'desktop' ? 'In the floating control, never in the picture.' : 'Shown here while you record, never in the picture.' };
+}
+
 function Setup(props: Props & Extra) {
   const rec = props.recording, kind = rec.recorderState.state;
   const [prefs, setPrefsState] = useState<Prefs>(defaults);
   useEffect(() => { const saved = readPrefs(), inputs = props.cameraInputs;
-    // The project's own inputs win: what the Storyboard inputs say is what this dialog shows.
-    setPrefsState(inputs ? { ...saved, camera: !!inputs.main, cameraId: inputs.main ?? '' } : saved); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+    // The project's own inputs win: what the Storyboard inputs say is what this dialog shows. A take into a video that
+    // presents a deck presents the same one (its slides then follow on in the same lane).
+    const deck = props.punch?.deckId ? { slides: true, deckId: props.punch.deckId } : {};
+    setPrefsState({ ...(inputs ? { ...saved, camera: !!inputs.main, cameraId: inputs.main ?? '' } : saved), ...deck }); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const cameras: DeviceOption[] = (kind === 'desktop' ? rec.targets?.cameras : rec.browserDevices?.cameras) ?? [];
   const microphones: DeviceOption[] = (kind === 'desktop' ? rec.targets?.microphones : rec.browserDevices?.microphones) ?? [];
   const setPrefs = (patch: Partial<Prefs>) => setPrefsState(current => { const next = { ...current, ...patch }; try { localStorage.setItem(prefsKey, JSON.stringify(next)); } catch { /* preference only */ }
@@ -361,19 +476,27 @@ function Setup(props: Props & Extra) {
   const cameraId = prefs.camera ? (cameras.some(item => item.id === prefs.cameraId) ? prefs.cameraId : '') : '';
   const microphoneId = microphones.some(item => item.id === prefs.microphoneId) ? prefs.microphoneId : '';
   const unnamed = kind === 'browser' && [...cameras, ...microphones].some(item => /^(Camera|Microphone) \d+$/.test(item.name));
-  const ready = kind === 'desktop' ? !!option && !blocking : kind === 'browser' ? !!rec.share : false;
+  // Slides: presented in the floating control (a desktop build that can grow it) or in this dialog (a browser take).
+  const slidesOffered = kind === 'browser' || (kind === 'desktop' && props.panel !== false);
+  const slidesOn = slidesOffered && prefs.slides;
+  const decks = useDecks(slidesOn, prefs.deckId);
+  const deckFile = useRef<HTMLInputElement>(null);
+  const localDeckFile = useRef<HTMLInputElement>(null);
+  const deckWaiting = slidesOn && !decks.chosen;
+  const ready = (kind === 'desktop' ? !!option && !blocking : kind === 'browser' ? !!rec.share : false) && !deckWaiting;
   const begin = () => {
     if (!ready || locked) return;
     const screen: ScreenChoice = kind === 'desktop' ? option!.choice : { kind: 'shared' };
     const punch = props.punch;
     const placement: TakePlacement = !punch ? { kind: 'new' } : punch.beatIds?.length ? { kind: 'beats', projectId: punch.projectId, beatIds: punch.beatIds, marks: [] } : { kind: 'punch', projectId: punch.projectId, fromFrame: punch.fromFrame, toFrame: punch.toFrame };
     void props.start({ screen, cameraId: prefs.camera ? (cameraId || null) : false, microphoneId: prefs.microphone ? (microphoneId || null) : false,
-      systemAudio: kind === 'desktop' ? prefs.systemAudio : !!rec.share?.hasAudio && prefs.shareSound, countdownSeconds: 3, placement });
+      systemAudio: kind === 'desktop' ? prefs.systemAudio : !!rec.share?.hasAudio && prefs.shareSound, countdownSeconds: 3, placement,
+      slides: slidesOn ? decks.chosen : null });
   };
   const defaultName = (list: DeviceOption[]) => list.find(item => item.isDefault)?.name;
   // What still stands between the person and Start, said beside it.
-  const hint = kind === 'browser' ? (rec.share ? 'A 3 second countdown, then use what you shared.' : 'Choose what to share first.')
-    : kind === 'desktop' ? (!option ? 'Choose a window or display first.' : blocking ? 'Allow the access above first.' : 'A 3 second countdown, then use your app.')
+  const hint = kind === 'browser' ? (!rec.share ? 'Choose what to share first.' : deckWaiting ? 'Choose a slide deck first.' : 'A 3 second countdown, then use what you shared.')
+    : kind === 'desktop' ? (!option ? 'Choose a window or display first.' : blocking ? 'Allow the access above first.' : deckWaiting ? 'Choose a slide deck first.' : 'A 3 second countdown, then use your app.')
     : kind === 'checking' ? 'Getting the recorder ready.' : 'Recording is not available here.';
   const hintId = React.useId();
   const shared = rec.share, sharedName = shared ? (shared.surface === 'monitor' ? 'Entire screen' : shared.label || 'Shared') : '';
@@ -456,6 +579,35 @@ function Setup(props: Props & Extra) {
             {!locked ? <CameraPreview deviceId={cameraId || null} /> : null}
           </div> : null}
         </SourceRow>
+        {slidesOffered ? (() => {
+          // The same test as the script's: a tab, or a window other than this one, leaves this page out of the share.
+          const where = slidesWhere(kind, prefs.slides, !!decks.chosen, kind === 'browser' && !!rec.share && !prompter.allowed);
+          const listed = decks.decks ?? [];
+          // A deck opened from this computer, listed until the library has it.
+          const local = decks.local && !listed.some(deck => deck.id === decks.local?.deckId) ? decks.local : null;
+          const value = listed.some(deck => deck.id === prefs.deckId) || local?.deckId === prefs.deckId ? prefs.deckId : '';
+          const busy = locked || decks.importing || !!decks.reading;
+          const slidesWord = (n: number) => `${n} ${n === 1 ? 'slide' : 'slides'}`;
+          return <SourceRow icon="slides" name="Slides" off={!prefs.slides} state={<span className={where.warn ? 'rd-note-warn' : undefined}>{where.text}</span>}
+            control={<RowSwitch label="Present slides while you record" checked={prefs.slides} disabled={locked} onChange={slides => setPrefs({ slides })} />}>
+            {prefs.slides ? <>
+              <StudioSelect size="normal" aria-label="Slide deck" value={value} disabled={busy || decks.decks === null} onChange={v => setPrefs({ deckId: v })}>
+                {!value ? <option value="">{decks.decks === null ? 'Finding your decks…' : listed.length || local ? 'Choose a deck…' : 'No decks yet: open or import one'}</option> : null}
+                {local ? <option value={local.deckId}>{local.name} · {slidesWord(local.pictures.length)} · from this computer</option> : null}
+                {listed.map(deck => <option key={deck.id} value={deck.id}>{deck.name} · {slidesWord(deck.pageAssetIds.length)}</option>)}
+              </StudioSelect>
+              <button type="button" className="rd-link" disabled={busy} onClick={() => localDeckFile.current?.click()}>
+                {decks.reading ? (decks.reading.total ? `Reading the deck… ${decks.reading.done} of ${decks.reading.total}` : 'Reading the deck…') : 'Open a PDF from this computer'}</button>
+              <input ref={localDeckFile} type="file" hidden accept={LOCAL_DECK_TYPES} aria-label="Slide deck on this computer" onChange={event => { const file = event.target.files?.[0]; event.target.value = '';
+                if (file) void decks.openLocal(file).then(id => { if (id) setPrefs({ deckId: id }); }); }} />
+              <button type="button" className="rd-link" disabled={busy} onClick={() => deckFile.current?.click()}>{decks.importing ? 'Importing the deck…' : 'Import a deck (PDF or PowerPoint)'}</button>
+              <input ref={deckFile} type="file" hidden accept={DECK_TYPES} aria-label="Slide deck file" onChange={event => { const file = event.target.files?.[0]; event.target.value = '';
+                if (file) void decks.importDeck(file).then(id => { if (id) setPrefs({ deckId: id }); }); }} />
+              {decks.error ? <small className="rd-note rd-note-warn" role="alert">{decks.error}</small> : null}
+              {local?.state === 'failed' && local.deckId === prefs.deckId ? <small className="rd-note rd-note-warn" role="alert">These slides could not be saved to the Studio ({local.error}), so they show while you record but won’t be in the video.</small> : null}
+            </> : null}
+          </SourceRow>;
+        })() : null}
         <SourceRow icon="prompter" name="Script & checklist" off={!prompter.lines.length && !prompter.items.length}
           state={prompterWhere(kind, props.panel, prompter.allowed, prompter.lines.length + prompter.items.length > 0)}>
           <PrompterSetup store={props.store} scripts={prompter.scripts} beatLines={prompter.beats ? prompter.lines : null} disabled={locked} />

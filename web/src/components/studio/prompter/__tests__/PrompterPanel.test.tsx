@@ -80,7 +80,7 @@ describe('the script', () => {
 
   it('starts at a line the person clicks', async () => {
     await show()
-    const fourth = host!.querySelectorAll('[aria-label="Script lines"] p')[3] as HTMLElement
+    const fourth = host!.querySelectorAll('[aria-label="Script lines"] [title="Start here"]')[3] as HTMLElement
     await act(async () => { fourth.click() })
     expect(currentLine()).toContain('When you drop a deal')
   })
@@ -151,3 +151,25 @@ describe('the checklist', () => {
     expect(host!.querySelector('[aria-label="Checklist"]')).toBeNull()
   })
 })
+
+describe('a script pasted as markdown', () => {
+  it('shows it formatted, and still follows the words', async () => {
+    const lines = linesOf('# The new pipeline\nEvery **column** is a stage, see [the docs](https://example.com).\n- Drag a deal between stages\n3. Watch the `forecast` update\n---\n> Questions?')
+    const rerender = await show('on', lines, [])
+    expect(host!.querySelector('span.text-\\[1\\.3em\\]')?.textContent).toBe('The new pipeline')
+    expect(host!.querySelector('strong')?.textContent).toBe('column')
+    expect(host!.querySelector('code')?.textContent).toBe('forecast')
+    expect(host!.querySelector('hr')).not.toBeNull()
+    // A link is only styled: pressing the line starts the script there, never navigates the control.
+    expect(host!.querySelector('a')).toBeNull()
+    expect(text()).toContain('the docs')
+    expect(text()).toContain('•Drag a deal between stages')
+    expect(text()).toContain('3.Watch the forecast update')
+    expect(text()).not.toContain('**')
+    await say(rerender, 'every column is a stage')
+    expect(currentLine()).toContain('Every column is a stage')
+    await say(rerender, 'see the docs and drag a deal between')
+    expect(currentLine()).toContain('Drag a deal between stages')
+  })
+})
+

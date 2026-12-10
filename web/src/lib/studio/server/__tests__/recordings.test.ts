@@ -1,6 +1,6 @@
 // The take -> video builder and how a take is placed into an open video (punch-in, storyboard beats), with made-up
 // media: a 10 s screen take at 60 fps with an input trace, a camera that started 0.25 s late, a microphone 0.1 s early.
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { EditorProjectSchema, type EditorAsset, type EditorProject } from '../../engine/contracts'
 import { scheduleProject } from '../../engine/timeline'
 import {
@@ -215,6 +215,26 @@ describe('the request', () => {
     const desktop = RecordingInputSchema.parse({ recorder: 'desktop', screen: { uploadKey: key(1), name: 'Screen.mov' }, trace, sourceCursorHidden: true, transcript: { words: [{ text: 'hi', startMs: 0, endMs: 200 }] },
       punch: { projectId: ID, fromFrame: 10, toFrame: 20 } })
     expect(desktop.punch).toEqual({ projectId: ID, fromFrame: 10, toFrame: 20 })
+  })
+
+  it('takes the deck a take presented and what was done with it', () => {
+    const parsed = RecordingInputSchema.parse({ screen: { uploadKey: key(1), name: 'Screen.mov' }, slides: { deckId: 'a'.repeat(64), changes: [{ ms: 0, page: 0 }, { ms: 4000, page: 1 }] } })
+    expect(parsed.slides).toEqual({ deckId: 'a'.repeat(64), changes: [{ ms: 0, page: 0 }, { ms: 4000, page: 1 }], shows: [], hides: [], presses: [] })
+    expect(RecordingInputSchema.parse({ screen: { uploadKey: key(1), name: 'S.mov' }, slides: { deckId: 'a'.repeat(64), changes: [], opensOn: 'screen' } }).slides?.opensOn).toBe('screen')
+    expect(() => RecordingInputSchema.parse({ screen: { uploadKey: key(1), name: 'S.mov' }, slides: { deckId: 'a'.repeat(64), changes: [], opensOn: 'app' } })).toThrow()
+    expect(() => RecordingInputSchema.parse({ screen: { uploadKey: key(1), name: 'S.mov' }, slides: { deckId: 'not-a-deck', changes: [] } })).toThrow()
+    expect(() => RecordingInputSchema.parse({ screen: { uploadKey: key(1), name: 'S.mov' }, slides: { deckId: 'a'.repeat(64), changes: [{ ms: -1, page: 0 }] } })).toThrow()
+    expect(() => RecordingInputSchema.parse({ screen: { uploadKey: key(1), name: 'S.mov' }, slides: { deckId: 'a'.repeat(64), changes: [], pages: [] } })).toThrow()
+  })
+
+  it('makes the take without its deck when the deck can’t go in, rather than failing the take', () => {
+    const page = { id: 'not a page id', name: 'Slide 1.png', kind: 'image' as const, file: `assets/${hex(40)}.png`, sha256: hex(40), bytes: 10, width: 1920, height: 1080, hasAudio: false, sourceCursorHidden: false }
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const project = buildTakeProject({ id: ID, title: 'x', media, slides: { deckId: 'a'.repeat(64), name: 'Deck', pages: [page], changes: [{ ms: 0, page: 0 }], shows: [], hides: [], presses: [] } })
+    expect(project.slideDeck).toBeUndefined()
+    expect(project.clips).toHaveLength(1)
+    expect(warn).toHaveBeenCalledOnce()
+    warn.mockRestore()
   })
 
   it('refuses keys that are not uploads, a backwards punch, and a punch with beats', () => {

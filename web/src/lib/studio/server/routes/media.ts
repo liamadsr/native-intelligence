@@ -5,7 +5,7 @@
 import { attachTranscript, importTimedTranscript, listAssets } from '../assets'
 import { exportParts, videoExports } from '../jobs'
 import { localToken, moveToServer, waitingAgentExports } from '../local-jobs'
-import { importPresenter, importSlides, importUpload, jobStatus, listSlideDecks, startExport, startUpload, stopJob } from '../media'
+import { getSlideDeck, importPresenter, importSlides, importUpload, jobStatus, listSlideDecks, startExport, startUpload, stopJob } from '../media'
 import { route, type StudioRoute } from '../router'
 
 const waits = (url: URL) => url.searchParams.get('wait') === '1' || url.searchParams.get('wait') === 'true'
@@ -16,6 +16,7 @@ export const mediaRoutes: StudioRoute[] = [
   route('POST', 'presenter/import', async ({ ctx, body, url, request }) => importPresenter(ctx, await body(), { wait: waits(url), signal: request.signal })),
   route('POST', 'slides/import', async ({ ctx, body, url, request }) => importSlides(ctx, await body(), { wait: waits(url), signal: request.signal })),
   route('GET', 'slides', async ({ ctx }) => ({ decks: await listSlideDecks(ctx) })),
+  route('GET', 'slides/:id', async ({ ctx, params }) => getSlideDeck(ctx, params.id!)),
   route('GET', 'assets', async ({ ctx }) => ({ assets: await listAssets(ctx) })),
 
   route('POST', 'transcripts/import', async ({ ctx, body }) => {

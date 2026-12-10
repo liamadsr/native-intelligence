@@ -152,3 +152,57 @@ describe('the control’s prompter', () => {
     expect(localStorage.getItem(handoffKey(SESSION))).toBeNull()
   })
 })
+
+describe('the control with a deck and a script', () => {
+  const PAGES = ['/assets/a.png', '/assets/b.png', '/assets/c.png']
+  const BOTH: PrompterHandoff = { ...HANDOFF, slides: { name: 'Pipeline view launch', pages: PAGES, page: 0 } }
+  const button = (label: string) => document.querySelector(`[aria-label="${label}"]`) as HTMLButtonElement | null
+
+  it('shows each in its own panel at once, taller, each folding on its own', async () => {
+    writeHandoff(BOTH)
+    await mount()
+    expect(desktop.controlSize).toHaveBeenCalledWith(440, 820)
+    expect(document.querySelector('[aria-label="Slides panel"] [data-testid="slides-presenter"]')).not.toBeNull()
+    expect(document.querySelector('[aria-label="Script panel"] [data-testid="prompter-panel"]')).not.toBeNull()
+    expect(document.querySelector('[role="tablist"]')).toBeNull()
+    expect(document.querySelector('img[alt="Slide 1"]')).not.toBeNull()
+
+    // The script folded: it keeps following, and comes back where the speaker is.
+    await act(async () => { button('Hide the script')!.click() })
+    expect(document.querySelector('[data-testid="prompter-panel"]')?.className).toContain('hidden')
+    await speak('every column is a stage')
+    await speak('and you can drag a deal')
+    await act(async () => { button('Show the script')!.click() })
+    expect(current()).toContain('Every column is a stage')
+    expect(JSON.parse(localStorage.getItem('ni:studio:prompter-folded')!)).toEqual({ slides: false, script: false })
+
+    // The slides folded: no pictures, Back and Next still there.
+    await act(async () => { button('Hide the slides')!.click() })
+    expect(document.querySelector('img[alt="Slide 1"]')).toBeNull()
+    await act(async () => { button('Next slide')!.click() })
+    expect(document.body.textContent).toContain('Slide 2 of 3')
+    expect(JSON.parse(localStorage.getItem('ni:studio:prompter-folded')!)).toEqual({ slides: true, script: false })
+  })
+
+  it('remembers a size for both apart from one alone', async () => {
+    localStorage.setItem('ni:studio:prompter-panel-size', JSON.stringify({ width: 400, height: 500 }))
+    localStorage.setItem('ni:studio:prompter-panel-size-both', JSON.stringify({ width: 600, height: 880 }))
+    writeHandoff(BOTH)
+    await mount()
+    expect(desktop.controlSize).toHaveBeenCalledWith(600, 880)
+    act(() => root!.unmount()); root = null
+    writeHandoff(HANDOFF)
+    await mount()
+    expect(desktop.controlSize).toHaveBeenLastCalledWith(400, 500)
+  })
+
+  it('has no fold buttons with only one of them: the pill hides it', async () => {
+    writeHandoff({ ...HANDOFF, lines: [], items: [], slides: BOTH.slides })
+    await mount()
+    expect(button('Hide the slides')).not.toBeNull()
+    expect(button('Hide the slides')!.textContent).toBe('Hide')
+    expect(document.querySelectorAll('[aria-label="Hide the slides"]').length).toBe(1)
+    expect(document.querySelector('[aria-label="Script panel"]')).toBeNull()
+  })
+})
+
