@@ -14,6 +14,7 @@ import { deliverEndedExport } from './delivery'
 import { asStudioError, conflictError, notFoundError, StudioError } from './errors'
 import { blobObject, blobParts, type ClaimedJob, type ExportResult, type ImportInput, type LocalJobIO, type LocalJobKind, type SlidesInput, type SlidesResult, type StudioJobIO, type StudioJobKind, type StudioJobStatus, type TranscribeInput, type TranscribeResult } from './job-contract'
 import { COLLECTIONS, putRecord } from './records'
+import { SERVER_EXPORT_ENDED, SERVER_EXPORT_OFF } from './server-export'
 import type { StudioStorage } from './storage'
 import { KEEP } from './sweep'
 
@@ -89,6 +90,21 @@ export async function endUntakenLocalExports(supabase: SupabaseClient, workspace
   return ended?.length ?? 0
 }
 
+/**
+ * End the server exports still queued (every workspace's, for the sweep): exports no longer run on our server
+ * (server-export.ts) and no worker is handed one (claimJob), so one queued before that would otherwise read as running
+ * for good. Failed, saying so. One running when the change came finishes on its worker as it would have. Answers how
+ * many ended.
+ */
+export async function endServerExports(supabase: SupabaseClient, now = Date.now()): Promise<number> {
+  const ended = must(
+    await supabase.from('studio_job').update({ status: 'failed', error: SERVER_EXPORT_ENDED, updated_at: new Date(now).toISOString() })
+      .eq('kind', 'export').eq('status', 'queued').select('id'),
+    'end server exports',
+  ) as { id: string }[] | null
+  return ended?.length ?? 0
+}
+
 /** True when PostgREST says a function is not there (a migration not applied yet). */
 const missingFunction = (error: { code?: string } | null) => error?.code === 'PGRST202' || error?.code === '42883'
 
@@ -99,6 +115,8 @@ const missingFunction = (error: { code?: string } | null) => error?.code === 'PG
  * first and inserted after, as before.
  */
 export async function queueJob<K extends AnyJobKind>(ctx: StudioContext, kind: K, input: AnyJobIO[K]['input'] & Record<string, unknown>, videoId: string | null = null): Promise<JobRow> {
+  // An export never runs on our server (server-export.ts): only the person's computer is queued one (`local-export`).
+  if (kind === 'export') throw new StudioError(SERVER_EXPORT_OFF, 409, 'SERVER_EXPORT_OFF')
   const video = videoId && isUuid(videoId) ? videoId : null
   // A local export no computer took is not counted against the caps: it has ended.
   await endUntakenLocalExports(ctx.supabase, ctx.workspaceId)
@@ -349,9 +367,15 @@ export type WorkerDeps = { supabase: SupabaseClient; storage?: StudioStorage; de
 /** The context of the workspace a job belongs to, acting for nobody (the worker). */
 export const jobContext = (deps: WorkerDeps, row: Pick<JobRow, 'workspace_id'>): StudioContext => ({ supabase: deps.supabase, storage: deps.storage, workspaceId: row.workspace_id, userId: null })
 
-/** Take the oldest queued job of these kinds for this worker (stale ones go back in the queue first). */
+/**
+ * Take the oldest queued job of these kinds for this worker (stale ones go back in the queue first). Never an export,
+ * whatever the worker asks for (server-export.ts): one queued before exports left our server waits for the sweep to
+ * end it (endServerExports), never for a worker.
+ */
 export async function claimJob(deps: WorkerDeps, workerId: string, kinds: StudioJobKind[]): Promise<ClaimedJob | null> {
-  const rows = must(await deps.supabase.rpc('studio_claim_job', { p_worker: workerId, p_kinds: kinds }), 'claim a job') as JobRow[] | JobRow | null
+  const asked = kinds.filter((kind) => kind !== 'export')
+  if (!asked.length) return null
+  const rows = must(await deps.supabase.rpc('studio_claim_job', { p_worker: workerId, p_kinds: asked }), 'claim a job') as JobRow[] | JobRow | null
   const row = Array.isArray(rows) ? rows[0] : rows
   if (!row) return null
   // Only the kinds asked for come back (studio_claim_job), and ClaimBody asks only for a server worker's kinds.

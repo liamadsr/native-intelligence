@@ -1,22 +1,20 @@
 /**
  * An export on the person's own computer, the page's side.
  *
- * In the desktop app (macOS and Windows), when its engine is the Studio's own render version, an export runs on the
- * computer (lib/studio/server/job-contract.ts, "the person's own computer") and is saved where the person chose;
- * otherwise, and in a browser, it runs on our server as before. There is no setting for it: this computer when it can.
- * Unless exports on our server are switched off (the server's STUDIO_SERVER_EXPORT, bootstrap's `serverExport`): then
- * this computer only, and where it can't, the dialog says why and what fixes it (`server` false below), never the server.
+ * An export runs on the person's own computer, in the desktop app, when its engine is the Studio's own render version
+ * (lib/studio/server/job-contract.ts, "the person's own computer"), and is saved where the person chose. It never runs
+ * on our server (lib/studio/server/server-export.ts): where this computer can't make it (a browser, an older app, code
+ * scenes), the dialog says why and what fixes it, and nothing is exported.
  *
  *   readLocalCapability   what this computer can do: nothing (a browser), not (with the reason, in one sentence),
  *                         not yet (a first-time download, of a size), or yes. The desktop app's status command answers;
  *                         a build without it ("command … not found") is an app older than the Studio's computer export.
  *   startOnComputer       queue the export for this computer (POST export {where: 'computer'}) and hand its token to the
- *                         app; a video only the server can make (another render version, code scenes) or an app that
- *                         cannot start it goes to the server instead, with the sentence saying why.
+ *                         app; what the server refuses (another render version, code scenes, too many) or an app that
+ *                         cannot start it is said, and nothing else is queued.
  *   localView             what the dialog shows of an export on this computer, from the job as the server reads it and
- *                         the app's own events: rendering, waiting for this computer (asleep, quit: continue here or
- *                         finish on the server), saved and uploading, done (also in the Studio, or kept here only),
- *                         failed, stopped.
+ *                         the app's own events: rendering, waiting for this computer (asleep, quit: continue here),
+ *                         saved and uploading, done (also in the Studio, or kept here only), failed, stopped.
  *
  * Paths on the computer never reach the page: the app answers a destination's id and its file name only.
  */
@@ -33,48 +31,29 @@ export type LocalCapability =
   | { kind: 'ready'; platform: 'macos' | 'windows' | 'other'; encoder?: string };
 
 export const LOCAL_WORDS = {
-  oldApp: 'This computer’s Native Intelligence app is older than the Studio, so this video exports on our server. Update the app to export on this computer.',
-  otherVersion: 'This computer’s app is a different version from the Studio, so this video exports on our server.',
-  codeScenes: 'This video uses code scenes, which only our server makes, so it exports there.',
-  unsupported: 'This computer can’t make videos, so this video exports on our server.',
-  failedStart: 'This computer could not start the export, so it runs on our server instead.',
+  // Why this computer can't export: what fixes it. Nothing is exported instead (never on our server).
+  oldApp: 'This computer’s Native Intelligence app is older than the Studio. Update the app to export.',
+  otherVersion: 'This computer’s app is a different version from the Studio. Update the app to export.',
+  codeScenes: 'This video uses code scenes, which this computer can’t make. Take them out to export it.',
+  unsupported: 'This computer can’t make videos. Export it from the Native Intelligence app on a Mac with Apple silicon.',
+  failedStart: 'This computer could not start the export. Try again.',
+  browserOnly: 'Exports are made in the Native Intelligence app on your Mac. Open this video there to export it.',
   stalled: 'This computer stopped working on the export: it may have slept, or the app was quit.',
   elsewhere: 'It runs in the Native Intelligence app on the computer that started it, and is saved there.',
-  onServerNow: 'It runs on our server instead.',
   unknownPlace: 'The app no longer knows where this file is.',
   needsPlace: 'The export waits on this computer until you choose where to save it. Continue it from here.',
   uploadFailed: 'It could not be uploaded for sharing.',
   saveFailed: 'The video was made, but it could not be saved where you chose.',
   lost: 'The video was made on this computer, but the app no longer knows where it is.',
-  // With exports on our server off: what fixes it, never the server.
-  browserOnly: 'Exports are made in the Native Intelligence app on your Mac. Open this video there to export it.',
-  oldAppLocal: 'This computer’s Native Intelligence app is older than the Studio. Update the app to export.',
-  otherVersionLocal: 'This computer’s app is a different version from the Studio. Update the app to export.',
-  codeScenesLocal: 'This video uses code scenes, which this computer can’t make. Take them out to export it.',
-  unsupportedLocal: 'This computer can’t make videos. Export it from the Native Intelligence app on a Mac with Apple silicon.',
-  failedStartLocal: 'This computer could not start the export. Try again.',
-  onServerAfter: 'This video exports on our server instead.',
 } as const;
 
-/** What a computer that can't export says without the server (STUDIO_SERVER_EXPORT off), for the page's own sentences. */
-const LOCAL_INSTEAD: Record<string, string> = {
-  [LOCAL_WORDS.oldApp]: LOCAL_WORDS.oldAppLocal,
-  [LOCAL_WORDS.otherVersion]: LOCAL_WORDS.otherVersionLocal,
-  [LOCAL_WORDS.codeScenes]: LOCAL_WORDS.codeScenesLocal,
-  [LOCAL_WORDS.unsupported]: LOCAL_WORDS.unsupportedLocal,
-};
-/** Desktop builds before this change end their reasons with this; newer ones never say where the video goes. */
+/** Desktop builds from before exports left our server end their reasons with this: it is taken off. */
 const SERVER_TAIL = /,?\s*so this video exports on our server\.?\s*$/i;
 
-/**
- * Why this computer can't export, as the dialog says it: with exports on our server on, saying the server makes it
- * (an app's own sentence that does not say so already gets it added); off, what fixes it, and never the server. Pure.
- */
-export function reasonFor(reason: string, server: boolean): string {
-  if (!server && LOCAL_INSTEAD[reason]) return LOCAL_INSTEAD[reason];
-  if (server) return /our server/i.test(reason) ? reason : `${reason.trim().replace(/([^.!?])$/, '$1.')} ${LOCAL_WORDS.onServerAfter}`;
+/** Why this computer can't export, as the dialog says it: the app's own sentence, never saying the server makes it. Pure. */
+export function reasonFor(reason: string): string {
   const own = reason.replace(SERVER_TAIL, '').trim();
-  return own ? own.replace(/([^.!?])$/, '$1.') : LOCAL_WORDS.unsupportedLocal;
+  return own ? own.replace(/([^.!?])$/, '$1.') : LOCAL_WORDS.unsupported;
 }
 
 /** Whether an error is a desktop command this build does not have (or may not call). */
@@ -96,7 +75,7 @@ export function capabilityOf(status: StudioLocalStatus | 'missing' | 'browser'):
   return { kind: 'ready', platform: platformOf(status.platform), ...(status.encoder ? { encoder: status.encoder } : {}) };
 }
 
-/** Whether an edit plays code scenes, which only the server makes (the server's own check: lib/studio/server/media.ts playsCodeScenes). */
+/** Whether an edit plays code scenes, which a computer doesn't make (the server's own check: lib/studio/server/media.ts playsCodeScenes). */
 export function playsCodeScenes(project: EditorProject): boolean {
   return ((project as { layers?: unknown[] }).layers ?? []).some(layer => {
     const scene = (layer as { style?: { scene?: { id?: unknown } } }).style?.scene;
@@ -104,17 +83,14 @@ export function playsCodeScenes(project: EditorProject): boolean {
   });
 }
 
-/**
- * The capability for this video: one with code scenes exports on the server whatever the computer can do (or, with
- * exports on our server off, not at all). `server`: whether exports on our server are on (the reasons say so).
- */
-export function capabilityFor(capability: LocalCapability, project: EditorProject, server = true): LocalCapability {
-  if ((capability.kind === 'ready' || capability.kind === 'prepare') && playsCodeScenes(project)) return { kind: 'unavailable', reason: reasonFor(LOCAL_WORDS.codeScenes, server), saveParts: true };
-  if (capability.kind === 'unavailable') return { ...capability, reason: reasonFor(capability.reason, server) };
+/** The capability for this video: one with code scenes can't be exported, whatever the computer can do. */
+export function capabilityFor(capability: LocalCapability, project: EditorProject): LocalCapability {
+  if ((capability.kind === 'ready' || capability.kind === 'prepare') && playsCodeScenes(project)) return { kind: 'unavailable', reason: LOCAL_WORDS.codeScenes, saveParts: true };
+  if (capability.kind === 'unavailable') return { ...capability, reason: reasonFor(capability.reason) };
   return capability;
 }
 
-/** Can a server export be saved through the app's own save (any size): its status command answered. */
+/** Can a finished export kept in the Studio be saved through the app's own save (any size): its status command answered. */
 export const savesParts = (capability: LocalCapability) => capability.kind === 'ready' || capability.kind === 'prepare' || (capability.kind === 'unavailable' && capability.saveParts);
 
 export type LocalBridge = {
@@ -188,7 +164,6 @@ export function finishedWords(job: EditorJob, outcome: HereOutcome | null): { te
 
 type Request = <T>(path: string, body?: unknown) => Promise<T>;
 type Started = { job: EditorJob; notice?: string };
-const codeOf = (error: unknown) => (error as { code?: string } | null)?.code;
 
 /** A place the app no longer takes (used once already, or forgotten with the app's last run): ask where to save again. */
 const asksAgain = (error: unknown) => { const code = studioRefusal(error).code; return code === 'used' || code === 'unknown-destination'; };
@@ -212,22 +187,14 @@ async function startWith(jobId: string, token: string, destination: StudioExport
 }
 
 /**
- * Export `project` on this computer, saved at `destination`, uploaded for sharing unless `upload` is false. A video the
- * server refuses for the computer (another render version, code scenes), or an app that cannot start the job, is
- * exported on the server instead; `notice` then says why. A place the app no longer takes asks where to save again
- * (startWith), never the server: a closed panel leaves the export waiting for this computer, saying so. Throws what
- * the server said for anything else (too many).
+ * Export `project` on this computer, saved at `destination`, uploaded for sharing unless `upload` is false. What the
+ * server refuses (another render version, code scenes, too many) is thrown with its own sentence, which says what fixes
+ * it; an app that cannot start the job has the export stopped and says why. Nothing is ever exported on our server
+ * instead. A place the app no longer takes asks where to save again (startWith): a closed panel leaves the export
+ * waiting for this computer, saying so.
  */
-export async function startOnComputer(project: EditorProject, destination: StudioExportDestination, deps: { request: Request; bridge: Pick<LocalBridge, 'start'>; pick: PickPlace }, upload = true, serverExport = true): Promise<Started> {
-  let queued: { job: EditorJob; local?: { token: string } };
-  try { queued = await deps.request('/api/account/studio/export', { project, where: 'computer', renderVersion: STUDIO_RENDER_VERSION }); }
-  catch (error) {
-    const code = codeOf(error);
-    // Without the server (STUDIO_SERVER_EXPORT off) the server's own sentence says what fixes it; nothing else is queued.
-    if (!serverExport || (code !== 'RENDER_VERSION' && code !== 'CODE_SCENES')) throw error;
-    const server = await deps.request<{ job: EditorJob }>('/api/account/studio/export', { project });
-    return { job: server.job, notice: error instanceof Error && error.message ? error.message : code === 'CODE_SCENES' ? LOCAL_WORDS.codeScenes : LOCAL_WORDS.otherVersion };
-  }
+export async function startOnComputer(project: EditorProject, destination: StudioExportDestination, deps: { request: Request; bridge: Pick<LocalBridge, 'start'>; pick: PickPlace }, upload = true): Promise<Started> {
+  const queued = await deps.request<{ job: EditorJob; local?: { token: string } }>('/api/account/studio/export', { project, where: 'computer', renderVersion: STUDIO_RENDER_VERSION });
   // Remembered first: an export waiting for a place is still this computer's (Continue asks for one).
   rememberDestination(queued.job.id, destination);
   try {
@@ -237,15 +204,11 @@ export async function startOnComputer(project: EditorProject, destination: Studi
     if (started !== destination) rememberDestination(queued.job.id, started);
     return { job: queued.job };
   } catch (error) {
-    // The app's own sentence when it said why (busy, updating, its encoder missing), else ours.
+    // The app's own sentence when it said why (busy, updating, its encoder missing), else ours. The queued export is
+    // stopped (the app never took it); nothing is exported anywhere else.
     const said = studioRefusal(error);
-    if (!serverExport) {
-      // Never the server: the queued export is stopped (the app never took it), and the sentence is said.
-      try { await deps.request(`/api/account/studio/jobs/${encodeURIComponent(queued.job.id)}/cancel`, {}); } catch { /* it ends untaken in 15 minutes */ }
-      throw new Error(said.code && said.message ? said.message : LOCAL_WORDS.failedStartLocal);
-    }
-    const moved = await finishOnServer(queued.job.id, deps.request);
-    return { job: moved.job, notice: said.code && said.message ? `${said.message} ${LOCAL_WORDS.onServerNow}` : LOCAL_WORDS.failedStart };
+    try { await deps.request(`/api/account/studio/jobs/${encodeURIComponent(queued.job.id)}/cancel`, {}); } catch { /* it ends untaken in 15 minutes */ }
+    throw new Error(said.code && said.message ? said.message : LOCAL_WORDS.failedStart);
   }
 }
 
@@ -265,24 +228,6 @@ export async function continueOnComputer(jobId: string, suggestedName: string, d
   if (!started) return 'cancelled';
   rememberDestination(jobId, started);
   return 'started';
-}
-
-/**
- * "Finish on the server": the export moves to our server, queued or still running on a computer (that computer is
- * refused at its next call and stops). Answers the job to follow: the server's new one (`moved`), after which the app
- * here is told to stop the old one at once (a failure, or an app without the command, is left to the server's refusal).
- * When the export ended meanwhile (409 ENDED: it most likely finished), the old job read again, to show how it ended.
- * Throws anything else the server said.
- */
-export async function finishOnServer(jobId: string, request: Request, bridge?: Pick<LocalBridge, 'cancel'>): Promise<{ job: EditorJob; moved: boolean }> {
-  try {
-    const { job } = await request<{ job: EditorJob; replaces: string }>(`/api/account/studio/jobs/${encodeURIComponent(jobId)}/to-server`, {});
-    if (bridge) { try { await bridge.cancel(jobId); } catch { /* the server refuses it at its next call */ } }
-    return { job, moved: true };
-  } catch (error) {
-    if (codeOf(error) !== 'ENDED') throw error;
-    return { job: (await request<{ job: EditorJob }>(`/api/account/studio/jobs/${encodeURIComponent(jobId)}`)).job, moved: false };
-  }
 }
 
 /** How long an export on this computer may go without a word from the app before the dialog offers to carry it on. */

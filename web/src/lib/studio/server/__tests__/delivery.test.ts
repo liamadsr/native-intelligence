@@ -32,10 +32,10 @@ vi.mock('@/lib/work/agent-run-mirror', () => ({
   resolveMemberId: vi.fn(async (_db: unknown, _ws: string, userId: string) => (userId ? `member-of-${userId}` : null)),
 }))
 
-import { claimJob, completeJob, failJob, queueJob } from '../jobs'
+import { completeJob, failJob, queueJob } from '../jobs'
 import { deliverEndedExport, exportFacts, exportSourceOf, noteExportWatched, shouldDeliverExport, WATCH_COLLECTION, WATCHING_MS } from '../delivery'
 import { createBlobWrite, commitBlob } from '../blobs'
-import { AVA, fakeContext, WS } from './fake'
+import { AVA, fakeContext, legacyServerExport, WS } from './fake'
 
 let env: ReturnType<typeof fakeContext>
 const deps = () => ({ supabase: env.ctx.supabase, storage: env.ctx.storage })
@@ -50,13 +50,15 @@ beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => undefined)
 })
 
-/** An export job of `source`, claimed by worker `w`, its file stored. */
+/**
+ * An export job of `source`, claimed by worker `w`, its file stored: one on our server from before exports left it
+ * (server-export.ts), still delivered when its worker finishes it. Exports on a computer are delivered alike
+ * (local-jobs.test.ts).
+ */
 async function runningExport(source?: string) {
-  const row = await queueJob(env.ctx, 'export', { project: {} as never, title: 'Spring launch', ...(source ? { source } : {}) }, null)
-  env.tables.studio_job!.find((j) => j.id === row.id)!.video_id = VIDEO
-  const claimed = await claimJob(deps(), 'w', ['export'])
+  const row = legacyServerExport(env.tables, { project: {}, title: 'Spring launch', ...(source ? { source } : {}) }, { worker: 'w', videoId: VIDEO }) as { id: string; attempts: number }
   // The export's own folder for this attempt (job-contract.ts).
-  const key = `exports/${row.id}/${claimed!.attempts}/video.mp4`
+  const key = `exports/${row.id}/${row.attempts}/video.mp4`
   const write = await createBlobWrite(env.ctx, { key, bytes: 30, contentType: 'video/mp4' })
   for (const part of write.parts) env.storage.put(part.url.replace('fake://upload/', ''), new Uint8Array(part.bytes))
   await commitBlob(env.ctx, key)

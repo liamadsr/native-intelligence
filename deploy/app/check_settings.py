@@ -150,7 +150,6 @@ MAY_BE_EMPTY = {
     "STUDIO_WORKER_SECRET": "empty: the Studio worker is refused, so nothing is imported, rendered or exported (../studio/README.md)",
     "STUDIO_PROVIDER_WORKSPACES": "empty: no workspace may make narration or generated shots on the worker's provider accounts",
     "STUDIO_CODE_SCENES": "a switch: empty is off (the Studio's code scenes do not run; on needs it in ../studio/.env too)",
-    "STUDIO_SERVER_EXPORT": "a switch: empty is on (a person's Studio export may run on our server); off: on their computer only, once a desktop release carries the Studio's FFmpeg",
 }
 
 SWITCH = {"NI_LIVE": "set by step 21 of ../README.md, never before"}

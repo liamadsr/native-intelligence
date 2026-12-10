@@ -26,7 +26,7 @@ import { generateNarration, listVoices, NARRATION_COLLECTION, previewNarration, 
 import { createBlankVideo } from '../blank'
 import { openVideo, saveVideo } from '../videos'
 import { jobView } from '../../agent/job-tools'
-import { fakeContext, fakeDb, fakeStorage, OTHER_WS, WS, AVA } from './fake'
+import { fakeContext, fakeDb, fakeStorage, legacyServerExport, OTHER_WS, WS, AVA } from './fake'
 
 let env: ReturnType<typeof fakeContext>
 beforeEach(() => {
@@ -179,7 +179,8 @@ describe('a worker’s result is tied to the bytes its job stored (ownAsset)', (
 
 describe('a worker’s writes are fenced to its own job’s files', () => {
   it('refuses to replace a file another job committed, writes its own again, and answers a stored library file as there', async () => {
-    const a = await held('export', { title: 'A' }, 'w-a')
+    // Another job's file: a server export's from before exports left our server (server-export.ts).
+    const a = String(legacyServerExport(env.tables, { title: 'A' }, { worker: 'w-a' }).id)
     await store(`exports/${a}/1/video.mp4`, 20)
     await store('thumbs/v-1.jpg', 5)
     const b = await held('stills', { times: [0] }, 'w-b')

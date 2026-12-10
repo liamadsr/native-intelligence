@@ -283,6 +283,23 @@ export function fakeStorage() {
 }
 
 /** A context over a fake database and bucket, for the made-up workspace. */
+/**
+ * A server export from before exports left our server (server-export.ts): nothing queues one now and no worker is
+ * handed one, so a test of what still happens to one (its worker finishing it, its delivery, the sweep ending a queued
+ * one) puts the row in itself. `worker`: claimed by it (running, attempt 1), as studio_claim_job left it; without one,
+ * still queued.
+ */
+export function legacyServerExport(tables: Record<string, Row[]>, input: Row, options: { worker?: string; workspaceId?: string; videoId?: string | null; createdBy?: string | null } = {}): Row {
+  const at = nowIso()
+  const row: Row = {
+    ...DEFAULTS.studio_job!(), id: randomUUID(), created_at: at, updated_at: at, workspace_id: options.workspaceId ?? WS, video_id: options.videoId ?? null,
+    kind: 'export', input: clone(input), created_by: options.createdBy === undefined ? AVA : options.createdBy,
+    ...(options.worker ? { status: 'running', worker_id: options.worker, attempts: 1, claimed_at: at, heartbeat_at: at } : {}),
+  }
+  ;(tables.studio_job ??= []).push(row)
+  return clone(row)
+}
+
 export function fakeContext(tables: Record<string, Row[]> = {}) {
   const db = fakeDb(tables)
   const storage = fakeStorage()

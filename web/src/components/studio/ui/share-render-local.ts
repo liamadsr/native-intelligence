@@ -5,7 +5,7 @@
 // own export on this computer, saved where they choose and uploaded for sharing (local-export.ts's path, the desktop
 // app's `upload`). The share then waits for that job ("Preparing" on the link) until the upload lands.
 //
-// Unlike the Export dialog's start (startOnComputer), nothing here ever falls back to our server: a computer that
+// Like every export (lib/studio/server/server-export.ts), nothing here ever falls back to our server: a computer that
 // can't make this video says why and no share is made.
 import type { EditorJob } from '@/lib/studio/engine/api';
 import type { EditorProject } from '@/lib/studio/engine/contracts';
@@ -32,7 +32,7 @@ export async function startShareRender(
   deps: { request: Request; bridge: Pick<LocalBridge, 'status' | 'start' | 'pickDestination'> },
 ): Promise<{ jobId: string } | { error: string } | null> {
   // `server: false`: a share's video is never made on our server (Liam, 11-30), so its refusal never says it goes there.
-  const capability = capabilityFor(await readLocalCapability(deps.bridge), project, false);
+  const capability = capabilityFor(await readLocalCapability(deps.bridge), project);
   if (capability.kind === 'prepare') return { error: SHARE_RENDER_WORDS.prepare };
   if (capability.kind !== 'ready') return { error: capability.kind === 'unavailable' ? capability.reason || SHARE_RENDER_WORDS.notHere : SHARE_RENDER_WORDS.notHere };
   let destination: StudioExportDestination | null;

@@ -6,13 +6,14 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { commitBlob, createBlobWrite, deleteBlob, getBlob, readBlob } from '../blobs'
-import { cancelJob, claimJob, completeJob, failJob, getJob, queueJob, reportProgress, videoExports, waitForJob } from '../jobs'
+import { cancelJob, claimJob, completeJob, endServerExports, failJob, getJob, queueJob, reportProgress, videoExports, waitForJob } from '../jobs'
+import { SERVER_EXPORT_ENDED, SERVER_EXPORT_OFF } from '../server-export'
 import { importPresenter, importSlides, importUpload, listSlideDecks, startExport, startUpload } from '../media'
 import { requestTranscription } from '../transcription'
 import { serveBlob, type PartFetch } from '../files'
 import { createBlankVideo } from '../blank'
 import { attachTranscript, getAsset, registerAsset } from '../assets'
-import { fakeContext, WS } from './fake'
+import { fakeContext, legacyServerExport, WS } from './fake'
 import type { StudioContext } from '../context'
 
 let env: ReturnType<typeof fakeContext>
@@ -133,38 +134,54 @@ describe('jobs', () => {
     expect(await getJob(env.ctx, running.id)).toMatchObject({ status: 'cancelled', error: 'Cancelled.' })
   })
 
-  it('queues an export of a checked edit and gives a download link when done', async () => {
+  it('never makes an export on our server: nothing queues one, and no worker is handed one', async () => {
+    const video = await createBlankVideo(env.ctx, { title: 'Spring launch', seconds: 2, fps: 30 })
+    // The editor asking without `where: 'computer'` (an old page), and anything queueing the kind itself.
+    await expect(startExport(env.ctx, video)).rejects.toMatchObject({ status: 409, code: 'SERVER_EXPORT_OFF', message: SERVER_EXPORT_OFF })
+    await expect(startExport(env.ctx, video, { where: 'server' })).rejects.toMatchObject({ code: 'SERVER_EXPORT_OFF' })
+    await expect(queueJob(env.ctx, 'export', { project: video, title: 'Spring launch' })).rejects.toMatchObject({ status: 409, code: 'SERVER_EXPORT_OFF' })
+    expect((env.tables.studio_job ?? []).filter((j) => j.kind === 'export')).toEqual([])
+    // One queued before the change is never handed out, whatever a worker asks for; the other kinds still are.
+    const old = legacyServerExport(env.tables, { project: video, title: 'Spring launch' }, { videoId: video.id })
+    expect(await claimJob(deps(), 'w', ['export'])).toBeNull()
+    const stills = await queueJob(env.ctx, 'stills', { project: {} as never, times: [1], scale: 1 })
+    expect(await claimJob(deps(), 'w', ['export', 'stills'])).toMatchObject({ id: stills.id, kind: 'stills' })
+    expect(await claimJob(deps(), 'w', ['export', 'stills'])).toBeNull()
+    expect(env.tables.studio_job!.find((j) => j.id === old.id)).toMatchObject({ status: 'queued', worker_id: null })
+    // The sweep's step ends it, saying so; only queued server exports.
+    expect(await endServerExports(env.ctx.supabase)).toBe(1)
+    expect(await getJob(env.ctx, String(old.id))).toMatchObject({ status: 'failed', error: SERVER_EXPORT_ENDED })
+    expect(await endServerExports(env.ctx.supabase)).toBe(0)
+    expect(env.tables.studio_job!.find((j) => j.id === stills.id)).toMatchObject({ status: 'running' })
+  })
+
+  it('a server export from before, finished by its worker, gives a download link', async () => {
     const video = await createBlankVideo(env.ctx, { title: 'Spring / launch', seconds: 2, fps: 30 })
-    const { job } = await startExport(env.ctx, video)
-    const claimed = await claimJob(deps(), 'w', ['export'])
-    expect(claimed).toMatchObject({ id: job.id, videoId: video.id, input: { title: 'Spring / launch' } })
-    // The job names its video, so the editor shows it only on that video's Export dialog.
-    expect(job.videoId).toBe(video.id)
-    const key = `exports/${job.id}/${claimed!.attempts}/video.mp4`
+    const row = legacyServerExport(env.tables, { project: video, title: 'Spring / launch', source: 'editor' }, { worker: 'w', videoId: video.id })
+    const key = `exports/${row.id}/1/video.mp4`
     putAll(await createBlobWrite(env.ctx, { key, bytes: 30, contentType: 'video/mp4' }))
     await commitBlob(env.ctx, key)
-    await completeJob(deps(), job.id, 'w', { key, bytes: 30, width: 1920, height: 1080, fps: 30, durationSeconds: 2 })
-    expect((await getJob(env.ctx, job.id)).downloadUrl).toBe(`/api/account/studio/file/${WS}/${key}?download=Spring%20launch.mp4`)
-    await expect(startExport(env.ctx, { ...video, assets: [] })).rejects.toThrow(/not valid/)
+    await completeJob(deps(), String(row.id), 'w', { key, bytes: 30, width: 1920, height: 1080, fps: 30, durationSeconds: 2 })
+    expect(await getJob(env.ctx, String(row.id))).toMatchObject({ videoId: video.id, where: 'server', downloadUrl: `/api/account/studio/file/${WS}/${key}?download=Spring%20launch.mp4` })
   })
 
   it('lists a video’s finished exports still kept, newest first, and none of its cancelled ones or another video’s', async () => {
     const video = await createBlankVideo(env.ctx, { title: 'Spring launch', seconds: 2, fps: 30 })
     const other = await createBlankVideo(env.ctx, { title: 'Other', seconds: 2, fps: 30 })
-    const finish = async (project: unknown) => {
-      const { job } = await startExport(env.ctx, project)
-      const claimed = await claimJob(deps(), 'w', ['export'])
-      const key = `exports/${job.id}/${claimed!.attempts}/video.mp4`
+    // Server exports from before exports left our server (exports on a computer are listed alike: local-jobs.test.ts).
+    const finish = async (project: { id: string; title: string }) => {
+      const id = String(legacyServerExport(env.tables, { project, title: project.title, source: 'editor' }, { worker: 'w', videoId: project.id }).id)
+      const key = `exports/${id}/1/video.mp4`
       putAll(await createBlobWrite(env.ctx, { key, bytes: 30, contentType: 'video/mp4' }))
       await commitBlob(env.ctx, key)
-      await completeJob(deps(), job.id, 'w', { key, bytes: 30, width: 1920, height: 1080, fps: 30, durationSeconds: 2 })
-      return job.id
+      await completeJob(deps(), id, 'w', { key, bytes: 30, width: 1920, height: 1080, fps: 30, durationSeconds: 2 })
+      return id
     }
     const first = await finish(video)
     const second = await finish(video)
     await finish(other)
-    const { job: stopped } = await startExport(env.ctx, video)
-    await cancelJob(env.ctx, stopped.id)
+    const stopped = String(legacyServerExport(env.tables, { project: video, title: video.title }, { videoId: video.id }).id)
+    await cancelJob(env.ctx, stopped)
     const { exports } = await videoExports(env.ctx, video.id)
     expect(exports.map((item) => item.id)).toEqual([second, first])
     expect(exports[0]).toMatchObject({ status: 'completed', title: 'Spring launch', downloadUrl: expect.stringContaining('?download=Spring%20launch.mp4') })

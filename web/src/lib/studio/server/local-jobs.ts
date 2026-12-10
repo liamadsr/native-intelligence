@@ -8,8 +8,8 @@
 // studio_queue_job counts it in the workspace's 20 open jobs, not in its 5 exports; the stale rule in
 // studio_claim_job (run whenever a server worker asks for work) puts a running one whose computer went quiet for
 // 180 s back in the queue, and fails it after 3 attempts. Back in the queue it waits: no server worker asks for this
-// kind. The person's computer takes it again by id, or the person moves it to the server (moveToServer).
-import { cancelJob, completeJob, endUntakenLocalExports, failJob, jobContext, LOCAL_TAKE_WITHIN_MS, queueJob, reportProgress, toEditorJob, type JobRow, type WorkerDeps } from './jobs'
+// kind. The person's computer takes it again by id; it never moves to the server (server-export.ts).
+import { completeJob, endUntakenLocalExports, failJob, jobContext, LOCAL_TAKE_WITHIN_MS, reportProgress, toEditorJob, type JobRow, type WorkerDeps } from './jobs'
 import { ASSET_KEY, checkBlobKey, commitBlob, createBlobWrite, getBlob, PENDING, readBlob, storageOf } from './blobs'
 import { isUuid, must, type StudioContext } from './context'
 import { conflictError, notFoundError, StudioError } from './errors'
@@ -19,7 +19,6 @@ import { getRecord, putRecord } from './records'
 import type { EditorJob } from '../engine/api'
 import type { EditorProject } from '../engine/contracts'
 import { projectDuration } from '../engine/timeline'
-import { SERVER_EXPORT_OFF, serverExportOn } from './server-export'
 
 /** Where a local export's attempt stores its video: the only key it may write. */
 export const localExportKey = (job: { id: string; attempts: number }) => `exports/${job.id}/${job.attempts}/video.mp4`
@@ -86,7 +85,7 @@ export async function localJob(deps: WorkerDeps, claims: LocalTokenClaims, optio
   if (!(await studioSwitchedOn(deps.supabase, claims.wid))) throw new StudioError('The Studio is not enabled for this workspace.', 403, 'FEATURE_DISABLED')
   if (options.held && (!claims.w || found.worker_id !== claims.w || found.status !== 'running')) throw notYours()
   if (options.held && Date.now() - Date.parse(found.claimed_at ?? found.created_at) > localRunLimit(found.input)) {
-    await failJob(deps, found.id, claims.w!, 'This export ran longer than an export on a computer may. Export it again, or on our server.').catch(() => undefined)
+    await failJob(deps, found.id, claims.w!, 'This export ran longer than an export on a computer may. Export it again.').catch(() => undefined)
     throw conflictError('This export ran longer than an export on a computer may.', 'TOO_LONG')
   }
   return found
@@ -262,39 +261,6 @@ export async function fileLocalExport(ctx: StudioContext, row: JobRow, raw: Reco
 }
 
 /**
- * "Finish on the server": a NEW export of the same edit is queued for the server's worker through the one queue
- * function (its lock and its caps, the export cap included), then the person's local export is stopped, whether it
- * still waits for a computer or runs on one. It is theirs and they asked: a computer that slept or quit holds its
- * export "running" until the stale rule puts it back, minutes later, and the person should not have to wait that out.
- * A computer still working on it learns at its next call (NOT_HELD: the job is no longer running under its attempt)
- * and stops; what it had stored is the sweep's. When the local export ended meanwhile (it finished, was stopped, or
- * another press moved it), the new export is stopped again and the answer is ENDED.
- * The editor follows the new job (`replaces` names the one it stood in for). A new job starts with its own attempts.
- */
-export async function moveToServer(ctx: StudioContext, jobId: string): Promise<{ job: EditorJob; replaces: string }> {
-  if (!isUuid(jobId) || !ctx.userId) throw notFoundError('Job not found')
-  if (!serverExportOn()) throw new StudioError(SERVER_EXPORT_OFF, 409, 'SERVER_EXPORT_OFF')
-  const row = must(await ctx.supabase.from('studio_job').select('*').eq('workspace_id', ctx.workspaceId).eq('id', jobId).maybeSingle(), 'read that job') as LocalRow | null
-  if (!row || row.kind !== 'local-export' || row.created_by !== ctx.userId) throw notFoundError('Job not found')
-  const ended = () => conflictError('That export has ended.', 'ENDED')
-  if ((row.status !== 'queued' && row.status !== 'running') || row.cancel_requested) throw ended()
-  const { renderVersion: _renderVersion, ...input } = row.input
-  void _renderVersion
-  const server = await queueJob(ctx, 'export', { ...(input as ExportInput & Record<string, unknown>), source: 'editor' }, row.video_id)
-  const stopped = must(
-    await ctx.supabase.from('studio_job').update({ status: 'cancelled', cancel_requested: true, error: 'Moved to our server.', updated_at: new Date().toISOString() })
-      .eq('id', jobId).eq('workspace_id', ctx.workspaceId).eq('created_by', ctx.userId).eq('kind', 'local-export').in('status', ['queued', 'running']).eq('cancel_requested', false)
-      .select('id'),
-    'move that export',
-  ) as { id: string }[] | null
-  if (!stopped?.length) {
-    await cancelJob(ctx, server.id)
-    throw ended()
-  }
-  return { job: toEditorJob(server), replaces: jobId }
-}
-
-/**
  * Queue-time limit of an export on a computer: one person has at most MAX_OPEN_LOCAL_EXPORTS open (those no computer
  * took in time are ended first, so they never count).
  */
@@ -304,7 +270,7 @@ export async function checkOpenLocalExports(ctx: StudioContext): Promise<void> {
     await ctx.supabase.from('studio_job').select('id').eq('workspace_id', ctx.workspaceId).eq('created_by', ctx.userId).eq('kind', 'local-export').in('status', ['queued', 'running']).limit(MAX_OPEN_LOCAL_EXPORTS),
     'count your exports',
   ) as { id: string }[] | null
-  if ((open?.length ?? 0) >= MAX_OPEN_LOCAL_EXPORTS) throw new StudioError(`You already have ${MAX_OPEN_LOCAL_EXPORTS} exports waiting for or running on your computer. Wait for one to finish${serverExportOn() ? ', or finish one on our server' : ', or cancel one'}.`, 429, 'TOO_MANY_LOCAL')
+  if ((open?.length ?? 0) >= MAX_OPEN_LOCAL_EXPORTS) throw new StudioError(`You already have ${MAX_OPEN_LOCAL_EXPORTS} exports waiting for or running on your computer. Wait for one to finish, or cancel one.`, 429, 'TOO_MANY_LOCAL')
 }
 
 /** An export the agent queued for this person's computer that no computer has taken yet (agentExport, media.ts). */
