@@ -32,13 +32,14 @@ describe('the Studio page card', () => {
     expect(normalizePageInput({ kind: 'studio', title: 'Studio', tab: 'overview' })).toEqual({ ok: true, value: { kind: 'studio', title: 'Studio' } })
   })
 
-  it('opens on a video (and its tab) from a chip, a card or its link', () => {
+  it('opens on a video (and its tab) or a Studio project from a chip, a card or its link; the card is “Studio” either way', () => {
+    // The place is the header's breadcrumb after the card's title ("Studio › <project> › <video>").
     expect(cardForTarget({ type: 'studio_video', id: VIDEO, title: 'Spring teaser', tab: 'edit' })).toEqual({
-      spec: { kind: 'studio', title: 'Spring teaser', target: { type: 'studio_video', id: VIDEO, label: 'Spring teaser' }, tab: 'edit' },
+      spec: { kind: 'studio', title: 'Studio', target: { type: 'studio_video', id: VIDEO, label: 'Spring teaser' }, tab: 'edit' },
     })
     expect(cardForTarget({ type: 'studio_project', id: VIDEO, title: 'Fernhill spring', tab: 'edit' })?.spec).toEqual({
       kind: 'studio',
-      title: 'Fernhill spring',
+      title: 'Studio',
       target: { type: 'studio_project', id: VIDEO, label: 'Fernhill spring' },
     })
     expect(studioVideoLink(VIDEO)).toBe(`/account?page=studio&video=${VIDEO}`)

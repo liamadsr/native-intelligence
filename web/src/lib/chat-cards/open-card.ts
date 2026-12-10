@@ -343,12 +343,14 @@ export function cardForTarget(target: OpenTarget, now: Date = new Date()): Targe
       return { spec: { kind: 'team_board', title: label(target.title, 'Team board'), target: { type: 'team', id: target.id, label: label(target.title, 'Team') } } }
     case 'studio_video':
     case 'studio_project': {
+      // The card is "Studio" whatever it opens on: the place is the header's breadcrumb after it
+      // ("Studio › <project> › <video>", components/studio/ui/App.tsx).
       const noun = target.type === 'studio_video' ? 'Video' : 'Studio project'
       const tab = target.type === 'studio_video' && target.tab && STUDIO_TABS.includes(target.tab) ? target.tab : null
       return {
         spec: {
           kind: 'studio',
-          title: label(target.title, noun),
+          title: 'Studio',
           target: { type: target.type, id: target.id, label: label(target.title, noun) },
           ...(tab ? { tab } : {}),
         },

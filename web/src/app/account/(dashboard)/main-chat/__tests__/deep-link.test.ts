@@ -34,7 +34,7 @@ describe('deepLinkCard', () => {
     expect(deepLinkCard(new URLSearchParams(`page=studio&video=${VIDEO}`))).toEqual({
       param: 'page',
       also: ['video'],
-      request: { spec: { kind: 'studio', title: 'Video', target: { type: 'studio_video', id: VIDEO, label: 'Video' } }, from: 'link' },
+      request: { spec: { kind: 'studio', title: 'Studio', target: { type: 'studio_video', id: VIDEO, label: 'Video' } }, from: 'link' },
     })
     expect(deepLinkCard(new URLSearchParams(`page=studio&studio_project=${VIDEO}`))?.request.spec).toMatchObject({ kind: 'studio', target: { type: 'studio_project', id: VIDEO } })
     expect(deepLinkCard(new URLSearchParams('page=studio&video=not-an-id'))).toEqual({ param: 'page', request: { spec: { kind: 'studio', title: 'Studio' }, from: 'link' } })

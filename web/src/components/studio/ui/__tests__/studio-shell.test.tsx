@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 /**
  * The Studio's shell as it mounts (studio-root.tsx and ./App.tsx, rendered for real; only the video player and the
- * server are stand-ins): the pages rail is first in the row and in the reading order, always there, and Projects and
- * videos is a page beside it. While that page is shown the editor and its header are inert (and hidden from
- * assistive technology), so no Tab from the rail or the page lands on the covered Undo, Record, Export or timeline.
+ * server are stand-ins). Three levels (Liam, 12-10: "Studio › Project › Video"): on a video its page tabs are first in
+ * the row and in the reading order; the Studio's home is a page over the video, and while it is shown the editor and
+ * its header are inert (and hidden from assistive technology), so no Tab from the page lands on the covered Undo,
+ * Record, Export or timeline; a Studio project's page has no tabs, its name and New video in the card's header.
  * jsdom does not skip inert subtrees when tabbing, so the order is checked by document position and the inert
  * attribute on every covered control's ancestry. Fixtures are made up.
  */
@@ -33,10 +34,18 @@ const project = EditorProjectSchema.parse({
   presentation: structuredClone(defaultPresentation), cursor: { style: 'glass', size: 24, clickFeedback: true }, presenterTrack: null,
   audioTracks: [], transcripts: [], captions: { ...defaultCaptions }, captionCorrections: {}, voiceoverDraft: { text: '', targetClipIds: [] }, layers: [],
 })
+const now = '2026-12-01T10:00:00.000Z'
+/** The Studio project the video is in, when a test puts it in one (`filed`); else the server's wrapper of a lone video. */
+const fernhill = { id: 'camp-fernhill', title: 'Fernhill spring', single: false, castCount: 0, createdAt: now, updatedAt: now, notes: '',
+  ads: [{ id: ID, title: project.title, updatedAt: now, durationSeconds: 20, clipCount: 1, hasCamera: false, hasSlides: false, thumbnail: { assetId: 'screen-1', seconds: 1 }, width: 1920, height: 1080, castCount: 0, status: 'draft' }] }
+const lone = { ...fernhill, id: `single-${ID}`, title: project.title, single: true }
+let filed = false
 const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })
 const answer = (url: string) => {
   if (url.includes('/studio/bootstrap')) return json({ project, projectDigest: 'd1', projects: [{ id: ID, title: project.title }], presets: [], assets: project.assets, job: null })
-  if (url.includes('/studio/campaigns')) return json({ campaigns: [] })
+  if (url.includes('/studio/campaigns/for/')) return json({ campaign: filed ? fernhill : lone })
+  if (url.endsWith('/ad-batches')) return json({ batches: [], reels: [] })
+  if (url.endsWith('/studio/campaigns')) return json({ campaigns: filed ? [fernhill] : [] })
   if (url.endsWith('/studio/projects')) return json({ projects: [] })
   if (url.includes('/studio/fonts')) return json({ faces: [] })
   if (url.includes('/studio/app-profiles')) return json({ profiles: [] })
@@ -47,6 +56,7 @@ const answer = (url: string) => {
 
 let root: Root | null = null, host: HTMLElement | null = null
 beforeEach(() => {
+  filed = false
   localStorage.clear()
   localStorage.setItem(`ni:studio:page.${ID}`, 'edit')
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => answer(String(input))))
@@ -55,7 +65,7 @@ beforeEach(() => {
   host = document.body.appendChild(document.createElement('div'))
   root = createRoot(host)
 })
-afterEach(() => { act(() => root?.unmount()); host?.remove(); root = null; host = null; vi.unstubAllGlobals() })
+afterEach(() => { act(() => root?.unmount()); host?.remove(); root = null; host = null; vi.unstubAllGlobals(); vi.restoreAllMocks() })
 
 // The whole Studio is one large module graph. It is loaded once, with time to spare: in a full suite on a busy
 // machine the first import alone has taken longer than a test's default five seconds (seen twice, as timeouts).
@@ -72,19 +82,28 @@ async function mount() {
 const main = () => host!.querySelector<HTMLElement>('main.app')!
 const editor = () => main().querySelector<HTMLElement>(':scope > .app-main')!
 const rail = () => main().querySelector<HTMLElement>(':scope > .studio-top > nav[data-studio-rail]')!
+const settle = async () => { for (let i = 0; i < 4; i++) await act(async () => {}) }
+/** The editor's More menu (its own header outside a card), and one of its items. */
+async function more(label: string) {
+  await act(async () => host!.querySelector<HTMLButtonElement>('.app-header .hdr-more')!.click())
+  const item = [...host!.querySelectorAll<HTMLButtonElement>('.hdr-menu [role="menuitem"]')].find(b => b.textContent?.startsWith(label))
+  expect(item, label).toBeDefined()
+  await act(async () => item!.click())
+  await settle()
+}
 const page = () => host!.querySelector<HTMLElement>('[data-studio-chooser]')
 const before = (a: Node, b: Node) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)
 /** What the Tab key could land on in the editor: its controls not under an inert ancestor. */
 const reachable = (within: HTMLElement) => [...within.querySelectorAll<HTMLElement>('button:not(:disabled),input:not(:disabled),select,textarea,[tabindex]:not([tabindex="-1"])')].filter(el => !el.closest('[inert]'))
 
 describe('the Studio’s shell', () => {
-  it('puts the pages rail first in the row and the reading order, before the editor, always there', async () => {
+  it('puts a video’s page tabs first in the row and the reading order, before the editor', async () => {
     await mount()
     // The tab row comes first, and the page tabs first in it after the Browser's toggle.
     expect(main().firstElementChild).toBe(rail().parentElement)
     expect(rail().previousElementSibling?.querySelector('[aria-label="Browser"]')).not.toBeNull()
     expect(before(rail(), editor())).toBe(true)
-    expect(rail().querySelectorAll('[data-rail-item]')).toHaveLength(6)
+    expect([...rail().querySelectorAll<HTMLElement>('[data-rail-item]')].map(b => b.textContent)).toEqual(['Script', 'Cast', 'Storyboard', 'Edit'])
     // The Edit page's side panels open and close from the tab row, each on its panel's side, not from the header
     // (Liam, 11-24: there they were "easy to miss"): the Browser's before the tabs, the inspector's after them.
     const row = [...rail().parentElement!.querySelectorAll('button')].map(b => b.getAttribute('aria-label'))
@@ -95,14 +114,14 @@ describe('the Studio’s shell', () => {
     expect(reachable(editor()).length).toBeGreaterThan(0)
   }, SLOW)
 
-  it('Projects and videos: a page after the editor in the reading order, the editor and its header inert and hidden meanwhile; back to the video, all reachable again', async () => {
+  it('the Studio’s home: a page after the editor in the reading order, no tabs, the editor and its header inert and hidden meanwhile; back to the video, all reachable again', async () => {
     await mount()
-    await act(async () => rail().querySelector<HTMLButtonElement>('[data-rail-item="projects"]')!.click())
-    for (let i = 0; i < 3; i++) await act(async () => {})
+    await more('All projects and videos')
     const chooser = page()!
     expect(chooser).not.toBeNull()
-    // Rail, then the covered editor (skipped), then the page.
-    expect(before(rail(), chooser)).toBe(true)
+    // No tab row on the home: only a video has pages.
+    expect(main().querySelector('.studio-top')).toBeNull()
+    // The covered editor (skipped), then the page.
     expect(before(editor(), chooser)).toBe(true)
     expect(editor().hasAttribute('inert')).toBe(true)
     expect(editor().getAttribute('aria-hidden')).toBe('true')
@@ -113,13 +132,15 @@ describe('the Studio’s shell', () => {
       expect(control!.closest('[inert]'), label).not.toBeNull()
     }
     expect(reachable(editor())).toEqual([])
-    // The rail and the page stay reachable.
-    expect(reachable(rail()).length).toBeGreaterThan(0)
+    // The page stays reachable.
     expect(reachable(chooser).length).toBeGreaterThan(0)
-    // The rail's Edit leaves the page: the editor is live again.
-    await act(async () => rail().querySelector<HTMLButtonElement>('[data-rail-item="edit"]')!.click())
-    for (let i = 0; i < 3; i++) await act(async () => {})
+    // Esc leaves the page: the video, its tabs and the editor are live again. (The Studio hears keys only while it is
+    // laid out, studio-env.ts; jsdom lays out nothing.)
+    vi.spyOn(Element.prototype, 'getClientRects').mockReturnValue([{}] as unknown as DOMRectList)
+    await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })) })
+    await settle()
     expect(page()).toBeNull()
+    expect(rail()).not.toBeNull()
     expect(editor().hasAttribute('inert')).toBe(false)
     expect(reachable(editor()).length).toBeGreaterThan(0)
   }, SLOW)
@@ -127,9 +148,10 @@ describe('the Studio’s shell', () => {
 
 /**
  * In a card (pages/studio-card.tsx; Liam, 11-22: a page's controls live in its card's header, a place inside it is the
- * header's breadcrumb, no routine Saved): the video's name is the breadcrumb, renamed in place, whose title goes back
- * to Projects and videos; Undo, Record and Export stand at the header's right, in the Studio's scope; the editor draws
- * no header of its own.
+ * header's breadcrumb, no routine Saved): the breadcrumb names the three levels (Liam, 12-10): the card's title
+ * ("Studio") back to the Studio's home, the video's Studio project to its page, and the video, renamed in place; a
+ * video's Undo, Record and Export stand at the header's right, in the Studio's scope; the editor draws no header of its
+ * own. The home's Search and New, and a Studio project's New video, stand there too.
  */
 describe('the Studio in a card', () => {
   let right: HTMLDivElement, trail: HTMLDivElement, back: { go: () => void; label: string } | null
@@ -140,17 +162,25 @@ describe('the Studio in a card', () => {
   })
   afterEach(() => { right.remove(); trail.remove() })
 
-  it('puts the video’s name in the breadcrumb and the editor’s actions at the header’s right; the title goes to Projects and videos', async () => {
+  async function inCard(props: Partial<React.ComponentProps<typeof StudioRoot>> = {}) {
     const { CardHeaderSlotsProvider } = await import('@/components/chat-cards/card-header-slot')
     await act(async () => root!.render(
       <CardHeaderSlotsProvider value={{ left: null, right, trail, setBack: next => { back = next } }}>
-        <StudioRoot workspaceId="ws-fernhill" />
+        <StudioRoot workspaceId="ws-fernhill" {...props} />
       </CardHeaderSlotsProvider>,
     ))
+  }
+  /** The places the breadcrumb names after the card's title, in order. */
+  const crumbs = () => [...trail.children].map(el => el.textContent?.trim()).filter(Boolean)
+
+  it('puts a lone video’s name in the breadcrumb and the editor’s actions at the header’s right; the title goes to the Studio’s home', async () => {
+    await inCard()
     await vi.waitFor(() => { if (!trail.querySelector('.hdr-title')) throw new Error('not open yet') }, { timeout: 20_000 })
-    for (let i = 0; i < 3; i++) await act(async () => {})
+    await settle()
     expect(trail.querySelector('.hdr-title')!.textContent).toBe('Fernhill spring teaser')
-    expect(back!.label).toBe('Projects and videos')
+    // A lone video: no Studio project between the Studio and the video.
+    expect(trail.querySelector('[data-studio-crumb="project"]')).toBeNull()
+    expect(back!.label).toBe('Studio: all projects and videos')
     const actions = right.querySelector<HTMLElement>('[data-studio-header-actions]')!
     expect(actions.closest('.ni-studio')).not.toBeNull()
     expect(actions.querySelector('button[aria-label="Undo (⌘Z)"]')).not.toBeNull()
@@ -158,12 +188,60 @@ describe('the Studio in a card', () => {
     // No header in the editor, and no routine Saved anywhere.
     expect(main().querySelector('header.app-header')).toBeNull()
     expect(right.textContent).not.toContain('Saved')
-    // The title: back to Projects and videos, and the breadcrumb goes with the video.
+    // The title: back to the Studio's home. The breadcrumb goes with the video; the header's right holds the home's
+    // Search and New instead of the editor's actions.
     await act(async () => back!.go())
-    for (let i = 0; i < 3; i++) await act(async () => {})
+    await settle()
     expect(page()).not.toBeNull()
     expect(trail.childElementCount).toBe(0)
-    expect(right.childElementCount).toBe(0)
+    expect(right.querySelector('button[aria-label="Undo (⌘Z)"]')).toBeNull()
+    expect(right.querySelector('input[type="search"]')!.getAttribute('aria-label')).toBe('Search videos')
+    expect(right.querySelector('[data-studio-new="studio"]')!.textContent).toBe('New')
+  }, SLOW)
+
+  it('a video in a Studio project: the project in the breadcrumb opens its page, named in the header with New video there, no tabs; the place reported is the project', async () => {
+    filed = true
+    const onPlace = vi.fn()
+    await inCard({ onPlace })
+    await vi.waitFor(() => { if (!trail.querySelector('[data-studio-crumb="project"]')) throw new Error('no project yet') }, { timeout: 20_000 })
+    await settle()
+    expect(crumbs()).toEqual(['Fernhill spring', 'Fernhill spring teaser'])
+    expect(onPlace).toHaveBeenLastCalledWith({ videoId: ID, title: project.title, page: 'edit', studioProject: { id: 'camp-fernhill', title: 'Fernhill spring' } })
+    // The project's place: its page.
+    await act(async () => trail.querySelector<HTMLButtonElement>('[data-studio-crumb="project"]')!.click())
+    await vi.waitFor(() => { if (!host!.querySelector('.project-page .project-section')) throw new Error('no project page yet') }, { timeout: 10_000 })
+    await settle()
+    expect(main().querySelector('.studio-top')).toBeNull()
+    expect(crumbs()).toEqual(['Fernhill spring'])
+    expect(trail.querySelector('[aria-label="Studio project name: Fernhill spring. Rename"]')).not.toBeNull()
+    expect(right.querySelector('[data-studio-new="video"]')!.textContent).toBe('New video')
+    expect(right.querySelector('button[aria-label="Undo (⌘Z)"]')).toBeNull()
+    // No title row in the page: the header names it.
+    expect(host!.querySelector('.project-page h1')).toBeNull()
+    expect(host!.querySelector('.project-count')!.textContent).toBe('1 video')
+    expect(onPlace).toHaveBeenLastCalledWith(expect.objectContaining({ page: 'project', studioProject: { id: 'camp-fernhill', title: 'Fernhill spring' } }))
+    // The card's title still goes back to the Studio's home.
+    await act(async () => back!.go())
+    await settle()
+    expect(page()).not.toBeNull()
+  }, SLOW)
+
+  it('a link to a Studio project opens on its page', async () => {
+    filed = true
+    await inCard({ studioProjectId: 'camp-fernhill', ask: 1 })
+    await vi.waitFor(() => { if (!host!.querySelector('.project-page .project-section')) throw new Error('no project page yet') }, { timeout: 20_000 })
+    await settle()
+    expect(crumbs()).toEqual(['Fernhill spring'])
+    expect(main().querySelector('.studio-top')).toBeNull()
+  }, SLOW)
+
+  it('a lone video asked for on a Studio project’s page opens on its own first page instead', async () => {
+    localStorage.setItem(`ni:studio:page.${ID}`, 'project')
+    await inCard()
+    await vi.waitFor(() => { if (!trail.querySelector('.hdr-title')) throw new Error('not open yet') }, { timeout: 20_000 })
+    await settle()
+    expect(host!.querySelector('.project-page')).toBeNull()
+    expect(main().querySelector('.studio-top [aria-current="page"]')!.textContent).toBe('Edit')
   }, SLOW)
 })
 

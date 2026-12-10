@@ -6,12 +6,16 @@ import { request, remove } from './client';
 import { isMenuKey, useContextMenu } from './ContextMenu';
 import { Icon } from './icons';
 import { rememberPage } from './FilmPages';
+import { CardHeaderSlot, useCardHeaderSlots } from '@/components/chat-cards/card-header-slot';
+import { StudioHeaderActions, under } from './studio-header';
 
 type Props = {
   currentProjectId: string | null; currentTitle?: string; refreshKey: string; disabled: boolean;
   /** Esc goes back to the video only when there is one to go back to. */
   canClose: boolean; close: () => void;
   onProject: (id: string) => void; onRecord: () => void; onNew: () => void; onRenameCurrent: (title: string) => void; onDeleted: (id: string, remaining: ProjectSummary[]) => void;
+  /** Open a Studio project's own page (its name on this page, its menu's Open). */
+  onStudioProject: (campaign: CampaignSummary) => void;
 };
 const message = (error: unknown) => error instanceof Error ? error.message : String(error);
 const length = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.round(seconds % 60)).padStart(2, '0')}`;
@@ -30,18 +34,23 @@ function Thumb({ project }: { project: ProjectSummary }) {
     : <img alt="" loading="lazy" src={`/api/account/studio/projects/${encodeURIComponent(project.id)}/thumbnail.jpg?v=${encodeURIComponent(project.updatedAt)}`} onError={() => setFailed(true)} />}</span>;
 }
 
-/** The project chooser (Logic Pro style), the Studio rail's Projects and videos page (AppRail.tsx), drawn beside the rail as a page of the Studio, not a dialog: ways to start on the left (New recording, New blank video, New Studio project); on the right, projects (a campaign: many ads with
- *  the same people and brand) as groups of their ads, then single videos. Click selects, double-click or Open opens;
- *  right-click (or the menu key) has Open, Rename, Duplicate, Move to a project, status and Delete (to the trash).
- *  Drag a video onto a project to file it there, or onto another single video to make a project of the two. */
-export function ProjectChooser({ currentProjectId, currentTitle, refreshKey, disabled, canClose, close, onProject, onRecord, onNew, onRenameCurrent, onDeleted }: Props) {
+/** The Studio's home, its top level (Liam, 12-10: "Studio › Project › Video"): every Studio project (a campaign: videos
+ *  with the same people and brand) as a group of its videos, then the videos not in a project. A page of the Studio over
+ *  the editor, not a dialog, with no title row of its own: the card's title is its name, and its header holds Search
+ *  and New (a recording, a blank video, a Studio project). A project's name opens the project's page. Click selects,
+ *  double-click or Enter opens; right-click (or the menu key) has Open, Rename, Duplicate, Move to a project, status
+ *  and Delete (to the trash). Drag a video onto a project to file it there, or onto another lone video to make a
+ *  project of the two. Esc (or ⌘O again) goes back to the video open behind it. Outside a card (tests) Search and New
+ *  stand at the top of the page. */
+export function ProjectChooser({ currentProjectId, currentTitle, refreshKey, disabled, canClose, close, onProject, onRecord, onNew, onRenameCurrent, onDeleted, onStudioProject }: Props) {
   const [projects, setProjects] = useState<ProjectSummary[] | null>(null);
   const [campaigns, setCampaigns] = useState<CampaignSummary[]>([]), [renamingGroup, setRenamingGroup] = useState<{ id: string; title: string } | null>(null), [dropOn, setDropOn] = useState<string | null>(null);
   const [query, setQuery] = useState(''), [error, setError] = useState<string | null>(null), [selected, setSelected] = useState<string | null>(currentProjectId);
   const [menu, setMenu] = useState<string | null>(null), [renaming, setRenaming] = useState<{ id: string; title: string } | null>(null), [confirming, setConfirming] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const openMenu = useContextMenu();
-  const epoch = useRef(0), search = useRef<HTMLInputElement>(null);
+  const epoch = useRef(0), searchFocused = useRef(false), grid = useRef<HTMLDivElement>(null);
+  const inCard = useCardHeaderSlots() !== null;
   const refresh = useCallback(async () => {
     const mine = ++epoch.current;
     try { const [result, grouped] = await Promise.all([request<{ projects: ProjectSummary[] }>('/api/account/studio/projects'), request<{ campaigns: CampaignSummary[] }>('/api/account/studio/campaigns')]);
@@ -49,7 +58,9 @@ export function ProjectChooser({ currentProjectId, currentTitle, refreshKey, dis
     catch (cause) { if (mine === epoch.current) setError(message(cause)); }
   }, []);
   useEffect(() => { void refresh(); }, [refresh, refreshKey]);
-  useEffect(() => { const previous = document.activeElement as HTMLElement | null; search.current?.focus(); return () => { previous?.focus?.(); }; }, []);
+  useEffect(() => { const previous = document.activeElement as HTMLElement | null; return () => { previous?.focus?.(); }; }, []);
+  // The search takes the focus as the page opens (once: the header's slot may come a moment after the page).
+  const searchRef = useCallback((input: HTMLInputElement | null) => { if (input && !searchFocused.current) { searchFocused.current = true; input.focus(); } }, []);
   const titled = <T extends ProjectSummary>(p: T): T => p.id === currentProjectId && currentTitle ? { ...p, title: currentTitle } : p;
   const { groups, singles, rows } = useMemo(() => {
     const q = query.trim().toLowerCase(), hit = (title: string, group?: string) => !q || title.toLowerCase().includes(q) || !!group?.toLowerCase().includes(q);
@@ -99,12 +110,13 @@ export function ProjectChooser({ currentProjectId, currentTitle, refreshKey, dis
     ...(c.ads[0] ? [{ separator: true } as const, { label: `Copy of ${c.ads[0].title}`, run: () => void act(async () => { const { project } = await request<{ project: { id: string } }>(`/api/account/studio/campaigns/${encodeURIComponent(c.id)}/new-ad`, { from: c.ads[0]!.id }); await refresh(); onProject(project.id); }), disabled }] : []),
   ]);
   /** A new Studio project with its first video, in the shape picked, opened on the project's overview (where it is named). */
-  const newStudioProject = (event: { clientX: number; clientY: number; currentTarget?: EventTarget | null }) => openMenu(event, adShapes.map(shape => ({ label: `First video: ${shape.label}`, disabled, run: () => void act(async () => {
+  const newStudioProject = (at: { clientX: number; clientY: number; currentTarget?: EventTarget | null }) => openMenu(at, adShapes.map(shape => ({ label: `First video: ${shape.label}`, disabled, run: () => void act(async () => {
     const { campaign } = await request<{ campaign: { id: string } }>('/api/account/studio/campaigns', { title: 'Untitled Studio project', projectIds: [] });
     const { project } = await request<{ project: { id: string } }>(`/api/account/studio/campaigns/${encodeURIComponent(campaign.id)}/new-ad`, { width: shape.width, height: shape.height, title: 'Untitled video' });
     rememberPage(project.id, 'project'); await refresh(); onProject(project.id);
   }) })));
   const groupMenu = (event: React.MouseEvent, c: CampaignSummary) => openMenu(event, [
+    { label: 'Open Studio project', run: () => onStudioProject(c), disabled: disabled || !c.ads.some(a => !a.variantOf) },
     { label: 'Rename Studio project', run: () => setRenamingGroup({ id: c.id, title: c.title }) },
     { label: 'New video…', run: () => newAd(event, c) },
     { separator: true },
@@ -118,8 +130,8 @@ export function ProjectChooser({ currentProjectId, currentTitle, refreshKey, dis
     onDrop: (e: React.DragEvent) => { const ad = e.dataTransfer.getData(AD_DRAG); setDropOn(null); if (!ad) return; e.preventDefault(); e.stopPropagation();
       const single = target.startsWith('single-') ? target.slice('single-'.length) : null; if (ad === single || groupOf(ad)?.id === target) return; moveTo(target, ad, e); },
   });
-  // Esc steps back one level: rename, then the ⋯ menu, then the chooser itself (when a project is open behind it). Tab is
-  // not held inside: the chooser is a page of the Studio, and the rail beside it (first in the reading order) stays usable.
+  // Esc steps back one level: rename, then the ⋯ menu, then the Studio's home itself (when a video is open behind it).
+  // Tab is not held inside: the home is a page of the Studio, and the card header (its Search and New) stays usable.
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
       if (event.key === 'Escape') { event.preventDefault(); if (renaming) setRenaming(null); else if (renamingGroup) setRenamingGroup(null); else if (menu) { setMenu(null); setConfirming(null); } else if (canClose) close(); return; }
@@ -165,47 +177,57 @@ export function ProjectChooser({ currentProjectId, currentTitle, refreshKey, dis
     </div>;
   };
 
+  // New: the three ways to start (once the page's left column), opened under the header's button. A Studio project
+  // asks its first video's shape next, at the same place.
+  const newMenu = (event: React.MouseEvent<HTMLElement>) => { const at = under(event); openMenu(at, [
+    { label: 'Recording', detail: 'Your app, slides and camera in one take', run: onRecord, disabled },
+    { label: 'Blank video', detail: 'A canvas of any shape. Describe it and the agent builds it', run: onNew, disabled },
+    { label: 'Studio project', detail: 'Videos that share their people, brand and media', run: () => newStudioProject(at), disabled: disabled || busy },
+  ]); };
+  const searchKey = (event: React.KeyboardEvent<HTMLInputElement>) => {
+    // The header is outside the Studio, so its keys reach the Studio only from here: Esc clears, then goes back.
+    if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); if (query) setQuery(''); else if (canClose) close(); }
+    else if (event.key === 'ArrowDown') { event.preventDefault(); grid.current?.querySelector<HTMLElement>('.chooser-card[tabindex="0"]')?.focus(); }
+  };
+  const controls = <>
+    <label className="hdr-search"><Icon name="search" size={14} /><input ref={searchRef} className="chooser-search" type="search" placeholder="Search videos" aria-label="Search videos" value={query} onChange={e => setQuery(e.target.value)} onKeyDown={searchKey} /></label>
+    <button className="primary hdr-new" data-studio-new="studio" disabled={disabled} aria-haspopup="menu" onClick={newMenu}><Icon name="plus" size={14} /><span>New</span><Icon name="chevron" size={12} /></button>
+  </>;
+
   return <div className="chooser-backdrop">
-    <section className="chooser" aria-label="Projects and videos" data-studio-chooser="">
-      <aside className="chooser-side">
-        <div className="chooser-brand"><span className="chooser-brand-mark"><span /></span><strong>Studio</strong></div>
-        <span className="chooser-side-label">New</span>
-        <button className="chooser-start record" disabled={disabled} onClick={onRecord}><span className="chooser-start-icon"><span className="rec-dot" /></span><span><b>New recording</b><small>Your app, slides and camera in one take</small></span></button>
-        <button className="chooser-start" disabled={disabled} onClick={onNew}><span className="chooser-start-icon"><Icon name="plus" size={16} /></span><span><b>New blank video</b><small>A canvas of any shape. Describe it and the agent builds it</small></span></button>
-        <button className="chooser-start" data-chooser-start="studio-project" disabled={disabled || busy} onClick={newStudioProject}><span className="chooser-start-icon"><Icon name="stack" size={16} /></span><span><b>New Studio project</b><small>Videos that share their people, brand and media</small></span></button>
-        <p className="chooser-side-note">Studio projects, videos and their media are kept in this workspace.</p>
-      </aside>
+    <section className="chooser" aria-label="Studio: all projects and videos" data-studio-chooser="">
+      {inCard ? <CardHeaderSlot side="right"><StudioHeaderActions>{controls}</StudioHeaderActions></CardHeaderSlot> : null}
       <section className="chooser-main">
-        <header className="chooser-head">
-          <div><h2>Projects and videos</h2>{projects ? <span>{groups.length ? `${groups.length} Studio project${groups.length === 1 ? '' : 's'} · ` : ''}{projects.length} video{projects.length === 1 ? '' : 's'} in this workspace · newest first</span> : <span>Loading…</span>}</div>
-          <input ref={search} className="chooser-search" type="search" placeholder="Search videos" aria-label="Search videos" value={query} onChange={e => setQuery(e.target.value)} />
-        </header>
+        {inCard ? null : <div className="chooser-toolbar">{controls}</div>}
         {error ? <p className="rec-error chooser-error" role="alert">{error}</p> : null}
-        <div className="chooser-groups" role="listbox" aria-label="Projects and videos" onKeyDown={gridKey}>
-          {groups.map(c => <section key={c.id} className={`chooser-group${dropOn === c.id ? ' drop' : ''}`} aria-label={c.title} {...dropProps(c.id)}>
+        <div ref={grid} className="chooser-groups" role="listbox" aria-label="Studio projects and videos" onKeyDown={gridKey}>
+          {groups.map(c => { const full = campaigns.find(x => x.id === c.id) ?? c, openable = full.ads.some(a => !a.variantOf);
+            return <section key={c.id} className={`chooser-group${dropOn === c.id ? ' drop' : ''}`} aria-label={c.title} {...dropProps(c.id)}>
             <header className="chooser-group-head" onContextMenu={e => groupMenu(e, c)}>
               {renamingGroup?.id === c.id ? <input className="chooser-rename group" autoFocus aria-label="Studio project name" value={renamingGroup.title} maxLength={160}
                 onFocus={e => e.currentTarget.select()} onChange={e => setRenamingGroup({ id: c.id, title: e.target.value })} onBlur={commitGroupRename}
                 onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); commitGroupRename(); } if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setRenamingGroup(null); } }} />
-                : <h3 title="Right-click to rename or ungroup" onDoubleClick={() => setRenamingGroup({ id: c.id, title: c.title })}>{c.title}</h3>}
+                : <h3>{openable ? <button className="chooser-group-open" data-studio-project-open={c.id} disabled={disabled} title={`Open ${c.title}: its videos, cast, brand and notes`}
+                    onClick={() => onStudioProject(full)}>{c.title}<Icon name="chevronRight" size={14} /></button>
+                  : <span title="Right-click to rename or ungroup">{c.title}</span>}</h3>}
               <span>{c.ads.length} video{c.ads.length === 1 ? '' : 's'}{c.outputs.length ? ` · ${c.outputs.length} more format${c.outputs.length === 1 ? '' : 's'}` : ''}{c.castCount ? ` · cast of ${c.castCount}` : ''}</span>
               <button className="chooser-group-new" disabled={disabled || busy} onClick={e => newAd(e, c)}><Icon name="plus" size={14} />New video</button>
             </header>
             <div className="chooser-grid">{c.ads.map(p => card(p, c.outputs.filter(o => o.variantOf === p.id), c.ads.find(a => a.id === p.id)?.status))}
               {!c.ads.length ? <div className="chooser-group-empty">No videos yet. Drag a video here, or make a new one.</div> : null}</div>
-          </section>)}
+          </section>; })}
           {singles.length ? <section className="chooser-group singles">
-            {groups.length ? <header className="chooser-group-head"><h3>Single videos</h3><span>Drag one onto another, or onto a Studio project, to group them</span></header> : null}
+            {groups.length ? <header className="chooser-group-head"><h3>Videos not in a project</h3><span>Drag one onto another, or onto a Studio project, to group them</span></header> : null}
             <div className="chooser-grid">{singles.map(p => card(p, [], undefined))}</div>
           </section> : null}
-          {projects && !rows.length ? <div className="chooser-empty">{query ? <><strong>No projects match “{query}”</strong><span>Try another word from the title.</span></>
-            : <><strong>No videos yet</strong><span>Record your app, slides and camera in one take, or start from a blank canvas. No recording needed for a new video: add titles, images and motion, or describe the video and let your agent build it.</span></>}</div> : null}
+          {projects && !rows.length ? query ? <div className="chooser-empty"><strong>No videos match “{query}”</strong><span>Try another word from the title.</span></div>
+            : <div className="chooser-empty"><strong>No videos yet</strong><span>Record your app, slides and camera in one take, or start from a blank canvas. No recording needed for a new video: add titles, images and motion, or describe the video and let your agent build it.</span>
+              <div className="chooser-starts">
+                <button className="chooser-start record" disabled={disabled} onClick={onRecord}><span className="chooser-start-icon"><span className="rec-dot" /></span><span><b>New recording</b><small>Your app, slides and camera in one take</small></span></button>
+                <button className="chooser-start" disabled={disabled} onClick={onNew}><span className="chooser-start-icon"><Icon name="plus" size={16} /></span><span><b>New blank video</b><small>A canvas of any shape. Describe it and the agent builds it</small></span></button>
+                <button className="chooser-start" data-chooser-start="studio-project" disabled={disabled || busy} onClick={e => newStudioProject(e)}><span className="chooser-start-icon"><Icon name="stack" size={16} /></span><span><b>New Studio project</b><small>Videos that share their people, brand and media</small></span></button>
+              </div></div> : null}
         </div>
-        <footer className="chooser-foot">
-          <span>{chosen ? <>Selected: <b title={chosen.title}>{chosen.title}</b></> : 'Double-click a video to open it'}</span>
-          {canClose && chosen?.id !== currentProjectId ? <button title="Back to the video open now (Esc)" onClick={close}>Back to the video</button> : null}
-          <button className="primary" disabled={!chosen || disabled} onClick={() => chosen && open(chosen.id)}>{chosen?.id === currentProjectId ? 'Back to the video' : 'Open'}</button>
-        </footer>
       </section>
     </section>
   </div>;

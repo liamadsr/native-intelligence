@@ -1,4 +1,4 @@
-// The "Static ads" section of a Studio project's overview page: its batches newest first, each ad's images by size
+// The "Static ads" section of a Studio project's page: its batches newest first, each ad's images by size
 // (click to open full size, download), the brand check's findings per ad (errors first), the report and the contact
 // sheet; then reels made from the brand's footage (the video, its strip). Hidden when the project has none. Motion ads
 // are videos: they sit in the Ads grid above.

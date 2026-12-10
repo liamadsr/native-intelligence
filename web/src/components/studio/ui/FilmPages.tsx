@@ -11,15 +11,17 @@ import { Icon } from './icons';
 import { studioSelectOpen } from './controls';
 import { addBeatAt, CastAddForm, FormatButtons, InputsPanel, nextSelection, removeCast, sourceLabel, sourceTone, startFromScript, statusLabel, useBrowserChoosesScreen, VersionsPanel } from './Storyboard';
 
-// The film's pages for the prompt-first workflow: Overview (the film at a glance and its script outline), Storyboard
-// (the beats as cards, with the beat inspector beside them) and Cast. Edit is the editor itself, in App.tsx. Everything
-// here edits the same project through `change`, so undo, autosave and the agent's edits work exactly as on the timeline.
+// A video's pages for the prompt-first workflow, in the order a video is made (Liam, 12-10): Script (the film at a
+// glance, its readiness and its script outline; the agent's and the links' tab name for it is still `overview`),
+// Cast (the people, props and places generated shots are made from), Storyboard (the beats as cards, with the beat
+// inspector beside them) and Edit, the editor itself, in App.tsx. Everything here edits the same project through
+// `change`, so undo, autosave and the agent's edits work exactly as on the timeline.
 
-/** A film's pages, plus 'project': the overview of the project (campaign) the film is one ad of. */
+/** A video's pages, plus 'project': the page of the Studio project the video is in (CampaignPage.tsx), one level up. */
 export type FilmPage = 'project' | 'overview' | 'storyboard' | 'cast' | 'edit';
-export const filmPages: { id: FilmPage; label: string }[] = [{ id: 'overview', label: 'Overview' }, { id: 'storyboard', label: 'Storyboard' }, { id: 'cast', label: 'Cast' }, { id: 'edit', label: 'Edit' }];
+export const filmPages: { id: FilmPage; label: string }[] = [{ id: 'overview', label: 'Script' }, { id: 'cast', label: 'Cast' }, { id: 'storyboard', label: 'Storyboard' }, { id: 'edit', label: 'Edit' }];
 const pageKey = (projectId: string) => `ni:studio:page.${projectId}`;
-/** The page a project opens on: the one last used for it, else Overview when it has a storyboard and Edit when it doesn't. */
+/** The page a video opens on: the one last used for it, else Script when it has a storyboard and Edit when it doesn't. */
 export function initialPage(project: EditorProject): FilmPage {
   try { const saved = localStorage.getItem(pageKey(project.id)); if (saved && (saved === 'project' || filmPages.some(p => p.id === saved))) return saved as FilmPage; } catch { /* per-viewer convenience only */ }
   return project.storyboard?.beats.length ? 'overview' : 'edit';
@@ -88,7 +90,8 @@ function EmptyStoryboard({ project, change, frame, duration, disabled, goEdit, t
 
 type Common = { project: EditorProject; change: Change; frame: number; duration: number; disabled: boolean; openBeat: (id: string) => void; editAt: (frame: number) => void; goEdit: () => void };
 
-/** Overview: the film at a glance (length, shape, look, readiness) and the script as an outline, beat by beat. */
+/** Script (the `overview` page): the film at a glance (length, shape, look, readiness) and the script as an outline, beat
+ *  by beat. The video's name is the card header's (App.tsx), so the page does not repeat it. */
 export function OverviewPage({ project, change, frame, duration, disabled, openBeat, editAt, goEdit, savedKey }: Common & { savedKey: string }) {
   const board = project.storyboard, beats = sortBeats(board?.beats ?? []), fps = project.output.fps;
   const [checks, setChecks] = useState<Check[] | null>(null), [checkError, setCheckError] = useState('');
@@ -103,8 +106,6 @@ export function OverviewPage({ project, change, frame, duration, disabled, openB
   return <div className="film-page ov-page"><div className="ov-inner">
     <header className="ov-head">
       <div className="ov-title">
-        <span className="film-kicker">Video</span>
-        <h1 title={project.title}>{project.title}</h1>
         <div className="ov-meta">{meta.map(m => <span key={m}>{m}</span>)}</div>
         {beats.length ? <div className="ov-stats">
           <div><b>{words}</b><span>words in the script</span></div>
@@ -203,7 +204,7 @@ export function StoryboardPage({ project, change, frame, duration, disabled, ope
   return <div className="film-page sb-page">
     <div className="film-main">
       <div className="sb-toolbar film-toolbar">
-        <div className="film-toolbar-title"><h2>Storyboard</h2><span>{beats.length ? `${beats.length} beats · ${beats.filter(isPlaceholder).length} to record · ${chosen.length ? `${chosen.length} selected` : 'shift-click to select several'}${spent ? ` · ${spent} credits spent` : ''}` : 'No beats yet'}</span></div>
+        <div className="film-toolbar-title"><span>{beats.length ? `${beats.length} beats · ${beats.filter(isPlaceholder).length} to record · ${chosen.length ? `${chosen.length} selected` : 'shift-click to select several'}${spent ? ` · ${spent} credits spent` : ''}` : 'No beats yet'}</span></div>
         <div className="film-toolbar-actions">
           <button className="sb-record" disabled={recording || !recordable || disabled} title={recordLabel} aria-label={recordLabel} onClick={() => missingInputs ? setPanel('inputs') : record(chosen.map(b => b.id))}><span className="rec-dot" />{chosen.length > 1 && recordable ? `Record ${chosen.length} beats` : 'Record beat'}</button>
           <span className="film-toolbar-sep" />
@@ -254,7 +255,7 @@ export function CastPage({ project, change, openBeat }: { project: EditorProject
   const cast = project.storyboard?.cast ?? [], beats = sortBeats(project.storyboard?.beats ?? []);
   return <div className="film-page cast-page">
     <div className="film-main">
-      <div className="film-toolbar"><div className="film-toolbar-title"><h2>Cast</h2><span>People, props and places for generated shots. Beats use them as references, and every video in this Studio project shares them.</span></div></div>
+      <div className="film-toolbar"><div className="film-toolbar-title"><span>People, props and places for generated shots. Beats use them as references, and every video in this Studio project shares them.</span></div></div>
       {!cast.length ? <div className="film-empty"><div className="film-empty-mark"><Icon name="people" size={22} /></div><h2>No cast yet</h2>
         <p>Add a person (from their own photos, with consent), a prop or a place on the right. Generated beats then use them as references, so the same face and product show up shot after shot.</p></div> :
         <div className="cast-grid">{cast.map(c => { const images = c.assetIds.map(id => project.assets.find(a => a.id === id)).filter(a => !!a), used = beats.filter(b => b.generation?.references?.includes(c.id));

@@ -1,29 +1,31 @@
 'use client'
 
 /**
- * The Studio as a card: making videos and ads. Studio projects and their videos, each video's overview, storyboard
- * and cast, and the editor (the preview, the timeline, the inspector), all inside the card.
+ * The Studio as a card: making videos and ads. Studio projects and their videos, each video's script, cast and
+ * storyboard, and the editor (the preview, the timeline, the inspector), all inside the card.
  *
  * The Studio is one of Outreach's pages (Liam, 11-13: "it should be part of the outreach page"): the sub-nav
- * beside the app's rail switches between Outreach's pages, so the Studio's own navigation (its Projects and videos,
- * the Studio project's overview, the video's Overview, Storyboard, Cast and Edit) is its own pages rail, a column of
- * icons down its left edge, always there (components/studio/ui/AppRail.tsx).
+ * beside the app's rail switches between Outreach's pages. The Studio's own navigation is three levels, named by
+ * the card header's breadcrumb (Liam, 12-10: "Studio › Project › Video"): the Studio's home (every Studio project
+ * and video), a Studio project's page, and a video, whose pages (Script, Cast, Storyboard, Edit) are tabs on the
+ * page (components/studio/ui/AppRail.tsx). The card is titled "Studio" whatever it was opened on.
  *
- * The card's header is the editor's (ui/App.tsx; Liam, 11-22: a page's controls live in its card's header): the
- * open video's name is its breadcrumb ("Studio › <video>", renamed in place, the title back to Projects and videos),
- * and Undo, Redo, Record, Export and the editor's menu stand at its right. The editor draws no header row of its own.
+ * The card's header is the Studio's (ui/App.tsx; Liam, 11-22: a page's controls live in its card's header): the
+ * place is its breadcrumb ("Studio › <project> › <video>", the video renamed in place, "Studio" back to the home),
+ * and the level's actions stand at its right (a video's Undo, Redo, Record, Share, Export and menu). The Studio draws
+ * no header row of its own.
  *
  * The editor is a large bundle with a video player in it, and it measures the window as it mounts: it loads the
  * first time a Studio card is opened, in the browser only, never on the server.
  *
- * Where the card is, is a video and one of its pages (overview, storyboard, cast, edit). The place moves two ways,
- * and the two must not answer each other:
+ * Where the card is, is a video and one of its pages (overview, storyboard, cast, edit), or a Studio project (its
+ * page). The place moves two ways, and the two must not answer each other:
  *
  *   The Studio moves   the person opens another video or page inside it. The card keeps the place (so it opens
  *                      there again, and the agent's note says what the person is looking at). The Studio is not
  *                      told: it is already there.
- *   The card moves     a link to one video, the agent showing the video it just made, the header's Back. The
- *                      Studio is asked to go there.
+ *   The card moves     a link to one video or Studio project, the agent showing the video it just made, the
+ *                      header's Back. The Studio is asked to go there.
  *
  * So a place the Studio itself reported is never handed back to it as a request. Without that, the two would
  * trade places for ever (the card asking for the page the Studio just left). Each request is a new one (`ask`
@@ -53,24 +55,29 @@ const StudioRoot = dynamic(() => import('@/components/studio/studio-root'), {
 
 const VIDEO_PAGES: readonly StudioPage[] = ['overview', 'storyboard', 'cast', 'edit']
 
-/** A place in the Studio: one video and which of its pages (none: the Studio project it is in), or nowhere in particular. */
+/**
+ * A place in the Studio: one video and which of its pages (none: the one it opens on), one Studio project (its
+ * page: `projectId`, no video), or nowhere in particular (where the person left off).
+ */
 export interface StudioPlace {
   videoId: string | null
+  projectId: string | null
   page: StudioPage | null
 }
+
+const NOWHERE: StudioPlace = { videoId: null, projectId: null, page: null }
 
 /** The place a card's `at` and `tab` name. */
 export function studioPlaceOf(at: { type: string; id: string } | null | undefined, tab: string | undefined): StudioPlace {
-  if (at?.type !== 'studio_video') return { videoId: null, page: null }
-  return { videoId: at.id, page: VIDEO_PAGES.find((p) => p === tab) ?? null }
+  if (at?.type === 'studio_project') return { videoId: null, projectId: at.id, page: 'project' }
+  if (at?.type !== 'studio_video') return NOWHERE
+  return { videoId: at.id, projectId: null, page: VIDEO_PAGES.find((p) => p === tab) ?? null }
 }
 
-const samePlace = (a: StudioPlace, b: StudioPlace) => a.videoId === b.videoId && a.page === b.page
+const samePlace = (a: StudioPlace, b: StudioPlace) => a.videoId === b.videoId && a.projectId === b.projectId && a.page === b.page
 
-/** What the Studio is asked to open: a place (`page` may be its Studio project's overview), and which request it is. */
-interface StudioAsk {
-  videoId: string | null
-  page: StudioPage | null
+/** What the Studio is asked to open: a place, and which request it is. */
+interface StudioAsk extends StudioPlace {
   n: number
 }
 
@@ -92,14 +99,19 @@ export default function StudioCard(props: PageCardProps) {
     setAsked((current) => (!where && samePlace(current, place) ? current : { ...place, n: current.n + 1 }))
   }, [place])
 
-  // Where the Studio is, as it says: the card keeps it.
+  // Where the Studio is, as it says: the card keeps it. On a Studio project's page that is the project itself (so a
+  // reload, the header's history and the agent see the project); a video's page, the video.
   const onPlace = React.useCallback<NonNullable<StudioRootProps['onPlace']>>(
-    ({ videoId, title, page }) => {
+    ({ videoId, title, page, studioProject }) => {
       if (!videoId) return
-      const now: StudioPlace = { videoId, page: page === 'project' ? null : page }
+      const onProject = page === 'project' && !!studioProject
+      const now: StudioPlace = onProject
+        ? { videoId: null, projectId: studioProject.id, page: 'project' }
+        : { videoId, projectId: null, page: page === 'project' ? null : page }
       reported.current = now
       if (samePlace(placeRef.current, now)) return
-      go({ type: 'studio_video', id: videoId, ...(title ? { label: title } : {}) } as Parameters<typeof go>[0], now.page ?? undefined)
+      if (onProject) go({ type: 'studio_project', id: studioProject.id, label: studioProject.title } as Parameters<typeof go>[0])
+      else go({ type: 'studio_video', id: videoId, ...(title ? { label: title } : {}) } as Parameters<typeof go>[0], now.page ?? undefined)
     },
     [go],
   )
@@ -144,7 +156,8 @@ export default function StudioCard(props: PageCardProps) {
         <StudioRoot
           workspaceId={workspaceId}
           videoId={asked.videoId}
-          page={asked.page ?? undefined}
+          page={asked.page && asked.page !== 'project' ? asked.page : undefined}
+          studioProjectId={asked.projectId}
           ask={asked.n}
           onPlace={onPlace}
           onLive={onLive}

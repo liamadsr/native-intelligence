@@ -1,18 +1,18 @@
 // @vitest-environment jsdom
 /**
- * The Studio's pages as tabs across the top (../AppRail.tsx; Liam, 11-24, of the earlier column of icons down the left
- * edge: "the buttons are just floating on the sides"; he chose tabs on top): Projects, Project, then the video's
- * Overview, Storyboard, Cast and Edit, each a pill with its short name on screen and its full name for assistive
- * technology and in its tooltip (with ⌘O where it applies); the page on screen says so; nothing to open without a
- * video; everything held while a presenter take records; any page closes the chooser. And it is always there: the
- * editor mounts it first, a row across the Studio's top, with the page's content under it (studio.css).
+ * A video's pages as tabs across the top (../AppRail.tsx; Liam, 11-24, of the earlier column of icons down the left
+ * edge: "the buttons are just floating on the sides"; he chose tabs on top). Since 12-10 the Studio has three levels
+ * (Liam: "Studio › Project › Video"): the Studio's home and a Studio project's page are reached from the card header's
+ * breadcrumb, and only a video has tabs, in the order a video is made: Script, Cast, Storyboard, Edit. The page on
+ * screen says so; everything is held while a presenter take records. And it is always there on a video: the editor
+ * mounts it first, a row across the Studio's top, with the page's content under it (studio.css).
  */
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { AppRail, RAIL_LABELS } from '../AppRail'
+import { AppRail } from '../AppRail'
 import type { FilmPage } from '../FilmPages'
 
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -22,7 +22,7 @@ afterEach(() => { act(() => root?.unmount()); host?.remove(); root = null; host 
 
 type Props = Parameters<typeof AppRail>[0]
 function render(over: Partial<Props> = {}) {
-  const props: Props = { page: 'edit', hasProject: true, chooserOpen: false, settingsOpen: false, locked: false, openProjects: vi.fn(), openPage: vi.fn(), ...over }
+  const props: Props = { page: 'edit', locked: false, openPage: vi.fn(), ...over }
   host = host ?? document.body.appendChild(document.createElement('div'))
   root = root ?? createRoot(host)
   act(() => root!.render(<AppRail {...props} />))
@@ -33,60 +33,39 @@ const items = () => [...nav().querySelectorAll<HTMLButtonElement>('[data-rail-it
 const item = (id: string) => nav().querySelector<HTMLButtonElement>(`[data-rail-item="${id}"]`)!
 const current = () => items().filter(b => b.getAttribute('aria-current') === 'page').map(b => b.dataset.railItem)
 
-describe('the Studio’s page tabs', () => {
-  it('lists Projects, Project, then the video’s pages: short names on screen, full names for assistive technology', () => {
+describe('a video’s page tabs', () => {
+  it('lists the video’s pages in the order a video is made: Script, Cast, Storyboard, Edit', () => {
     render()
-    expect(nav().getAttribute('aria-label')).toBe('Studio pages')
-    expect(items().map(b => b.dataset.railItem)).toEqual(['projects', 'project', 'overview', 'storyboard', 'cast', 'edit'])
-    expect(items().map(b => b.textContent)).toEqual(['Projects', 'Project', 'Overview', 'Storyboard', 'Cast', 'Edit'])
-    expect(items().map(b => b.getAttribute('aria-label'))).toEqual([RAIL_LABELS.projects, RAIL_LABELS.project, 'Overview', 'Storyboard', 'Cast', 'Edit'])
-    expect(RAIL_LABELS).toEqual({ projects: 'Projects and videos', project: 'Project overview' })
-    // The video's four grouped under their own name, so Overview is never taken for the Studio project's.
-    expect(nav().querySelector('[role="group"]')!.getAttribute('aria-label')).toBe('Video')
-  })
-
-  it('gives Projects and videos its shortcut: ⌘O on a Mac, in its tooltip and to assistive technology', () => {
-    vi.spyOn(navigator, 'platform', 'get').mockReturnValue('MacIntel')
-    render()
-    expect(item('projects').getAttribute('title')).toBe('Projects and videos (⌘O)')
-    expect(item('projects').getAttribute('aria-keyshortcuts')).toBe('Meta+O')
-    expect(item('edit').getAttribute('title')).toBe('Edit')
-  })
-
-  it('says Ctrl+O on Windows and Linux', () => {
-    vi.spyOn(navigator, 'platform', 'get').mockReturnValue('Win32')
-    render()
-    expect(item('projects').getAttribute('aria-keyshortcuts')).toBe('Control+O')
-    expect(item('projects').getAttribute('title')).toBe('Projects and videos (Ctrl+O)')
+    expect(nav().getAttribute('aria-label')).toBe('Video pages')
+    // `overview` is the Script page's id: saved links, remembered pages and the agent's tab names keep working.
+    expect(items().map(b => b.dataset.railItem)).toEqual(['overview', 'cast', 'storyboard', 'edit'])
+    expect(items().map(b => b.textContent)).toEqual(['Script', 'Cast', 'Storyboard', 'Edit'])
+    expect(items().map(b => b.getAttribute('title'))).toEqual(['Script', 'Cast', 'Storyboard', 'Edit'])
+    // No tab for the Studio's home or a Studio project: the breadcrumb leads there.
+    expect(item('projects')).toBeNull()
+    expect(item('project')).toBeNull()
   })
 
   it('says which page is on screen, and only that one', () => {
-    for (const page of ['project', 'overview', 'storyboard', 'cast', 'edit'] as FilmPage[]) {
+    for (const page of ['overview', 'cast', 'storyboard', 'edit'] as FilmPage[]) {
       render({ page })
       expect(current()).toEqual([page])
       expect(item(page).classList.contains('active')).toBe(true)
     }
-    // The chooser open (or no video at all): Projects and videos is the page.
-    render({ page: 'edit', chooserOpen: true })
-    expect(current()).toEqual(['projects'])
-    // Apps setup: none of them.
-    render({ page: 'edit', settingsOpen: true })
+    // A Studio project's page is not one of a video's: none of them.
+    render({ page: 'project' })
     expect(current()).toEqual([])
   })
 
-  it('opens what is pressed; keeps ⌘O on Projects and videos', () => {
+  it('opens what is pressed', () => {
     const props = render()
     act(() => item('storyboard').click())
     expect(props.openPage).toHaveBeenCalledWith('storyboard')
-    act(() => item('project').click())
-    expect(props.openPage).toHaveBeenCalledWith('project')
-    act(() => item('projects').click())
-    expect(props.openProjects).toHaveBeenCalledTimes(1)
+    act(() => item('overview').click())
+    expect(props.openPage).toHaveBeenCalledWith('overview')
   })
 
-  it('without a video: only Projects and videos; during a presenter take: nothing', () => {
-    render({ hasProject: false, chooserOpen: true })
-    expect(items().filter(b => !b.disabled).map(b => b.dataset.railItem)).toEqual(['projects'])
+  it('during a presenter take: nothing', () => {
     render({ locked: true })
     expect(items().every(b => b.disabled)).toBe(true)
   })
@@ -97,7 +76,7 @@ describe('the Studio’s page tabs', () => {
 describe('the tabs’ stylesheet', () => {
   const css = readFileSync(join(__dirname, '..', 'studio.css'), 'utf8')
 
-  it('are a row across the Studio’s top in the app’s page-tab look, and the chooser under them leaves them uncovered', () => {
+  it('are a row across the Studio’s top in the app’s page-tab look; the Studio’s home starts at the card’s top', () => {
     expect(css).toMatch(/\.ni-studio \.app\.with-tabs\{flex-direction:column;--st-tabs-h:48px\}/)
     const row = /\.ni-studio \.studio-tabs\{([^}]*)\}/.exec(css)![1]!
     expect(row).toContain('height:var(--st-tabs-h)')
@@ -107,9 +86,10 @@ describe('the tabs’ stylesheet', () => {
     expect(tab).toContain('height:28px')
     expect(tab).toContain('border-radius:999px')
     expect(tab).toContain('font-size:13px')
-    expect(css).toMatch(/\.ni-studio \.app\.with-tabs \.chooser-backdrop\{top:var\(--st-tabs-h\)\}/)
+    // Only a video has the row, so nothing makes room for it on the home (ProjectChooser.tsx) or a project's page.
+    expect(css).not.toMatch(/\.chooser-backdrop\{top:var\(--st-tabs-h\)\}/)
     expect(css).not.toMatch(/--st-rail-w|\.app-rail\b|\.rail-button\b/)
-    // The chooser is a page under the tabs: no dim, no frame.
+    // The Studio's home is a page of the Studio: no dim, no frame.
     // The ground is the app's card, not a fill of the Studio's own (Liam, 11-14): the root, the chooser and the pages
     // that fill the root paint nothing, and the editor a page covers is not drawn meanwhile.
     expect(css).toMatch(/\.ni-studio \.chooser-backdrop\{padding:0;background:transparent\}/)

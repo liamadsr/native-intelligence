@@ -7,7 +7,7 @@ import React, { createContext, useCallback, useContext, useEffect, useLayoutEffe
 import { createPortal } from 'react-dom';
 
 export type MenuItem =
-  | { label: string; hint?: string; run: () => void; disabled?: boolean; danger?: boolean; confirm?: { text: string; action?: string; /** a lone item: open straight on the question */ immediate?: boolean } }
+  | { label: string; hint?: string; /** a second, quieter line under the label */ detail?: string; run: () => void; disabled?: boolean; danger?: boolean; confirm?: { text: string; action?: string; /** a lone item: open straight on the question */ immediate?: boolean } }
   | { separator: true };
 type Opening = { x: number; y: number; items: MenuItem[]; returnFocus: HTMLElement | null };
 type OpenMenu = (event: { clientX: number; clientY: number; currentTarget?: EventTarget | null; target?: EventTarget | null; preventDefault?: () => void; stopPropagation?: () => void }, items: MenuItem[]) => void;
@@ -73,6 +73,6 @@ function Menu({ menu, close }: { menu: Opening; close: () => void }) {
       <button role="menuitem" onClick={() => lone ? finish() : setAsking(null)}>Cancel</button>
     </> : menu.items.map((item, i) => 'separator' in item ? <span key={i} className="context-sep" aria-hidden="true" />
       : <button key={i} role="menuitem" className={item.danger ? 'danger' : undefined} disabled={item.disabled} onClick={() => choose(item)}>
-          <span>{item.label}</span>{item.hint ? <kbd>{item.hint}</kbd> : null}</button>)}
+          <span>{item.label}{item.detail ? <small className="context-detail">{item.detail}</small> : null}</span>{item.hint ? <kbd>{item.hint}</kbd> : null}</button>)}
   </div>;
 }
