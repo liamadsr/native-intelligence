@@ -3,9 +3,16 @@ import { requireWorkspace } from '@/lib/api-auth'
 import { badRequest, notFound, serverError } from '@/lib/api-errors'
 import { fetchPrMetadata } from '@/lib/github/pr-metadata'
 import { getServiceClient } from '@/lib/supabase/service'
+import { COPILOT_PROVIDER, refreshCopilotLink, type CopilotTaskLink } from '@/lib/tasks/copilot-push'
 
 /**
  * GET /api/account/actions/[id]/prs — List PRs linked to an action.
+ *
+ * An action handed to GitHub Copilot that isn't finished is read from GitHub
+ * first (refreshCopilotLink, with the caller's own sign-in), so the pull
+ * request Copilot opened shows here as soon as it exists, even in a
+ * repository without our webhook. Best-effort: a failed read lists what is
+ * stored.
  */
 export async function GET(
   _request: Request,
@@ -14,7 +21,20 @@ export async function GET(
   const { id } = await params
   const auth = await requireWorkspace()
   if (auth instanceof Response) return auth
-  const { supabase, workspaceId } = auth
+  const { supabase, user, workspaceId } = auth
+
+  const { data: copilotLink } = await supabase
+    .from('action_external_task')
+    .select('*')
+    .eq('action_id', id)
+    .eq('provider', COPILOT_PROVIDER)
+    .eq('workspace_id', workspaceId)
+    .eq('completed', false)
+    .limit(1)
+    .maybeSingle()
+  if (copilotLink) {
+    await refreshCopilotLink({ link: copilotLink as CopilotTaskLink, workspaceId, userId: user.id, supabase })
+  }
 
   const { data: prs, error } = await supabase
     .from('action_github_pr')
