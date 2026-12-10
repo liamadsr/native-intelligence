@@ -81,7 +81,14 @@ esac
 configure=(./configure "${common[@]}" "${platform[@]}")
 line="${configure[*]}"
 case "$line" in *gpl*|*nonfree*|*x264*|*x265*|*fdk*) echo "refusing a configure line with GPL or non-free parts: $line" >&2; exit 1 ;; esac
-( cd "$src" && "${configure[@]}" > "$work/configure.log" && make -j"$jobs" ffmpeg$exe ffprobe$exe > "$work/make.log" )
+# Their output goes to logs; a failure prints the end of each (configure's reason is in ffbuild/config.log).
+show_log() { [ -f "$1" ] && { echo "---- the end of $1" >&2; tail -n "$2" "$1" >&2; }; return 0; }
+if ! ( cd "$src" && "${configure[@]}" > "$work/configure.log" 2>&1 ); then
+  echo "configure failed" >&2; show_log "$work/configure.log" 30; show_log "$src/ffbuild/config.log" 80; exit 1
+fi
+if ! ( cd "$src" && make -j"$jobs" ffmpeg$exe ffprobe$exe > "$work/make.log" 2>&1 ); then
+  echo "make failed" >&2; show_log "$work/make.log" 80; exit 1
+fi
 
 cp "$src/ffmpeg$exe" "$src/ffprobe$exe" "$out/bin/"
 for b in "$out/bin/ffmpeg$exe" "$out/bin/ffprobe$exe"; do strip "$b" 2>/dev/null || true; done
