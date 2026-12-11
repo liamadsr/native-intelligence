@@ -1,5 +1,5 @@
 /**
- * Workspace routing for the three push tools: push_action_to_{asana,jira,linear}.
+ * Workspace routing for the push tools: push_action_to_{asana,jira,linear,copilot}.
  *
  * Each tool takes an action_id (or identifier) and pushes it through the
  * WORKSPACE'S connected integration (Asana project / Jira project / Linear
@@ -22,14 +22,20 @@ const hoistedPush = vi.hoisted(() => ({
   pushActionToAsana: vi.fn(),
   pushActionToJira: vi.fn(),
   pushActionToLinear: vi.fn(),
+  pushActionToCopilot: vi.fn(),
 }))
 vi.mock('@/lib/tasks/asana-push', () => ({ pushActionToAsana: hoistedPush.pushActionToAsana }))
 vi.mock('@/lib/tasks/jira-push', () => ({ pushActionToJira: hoistedPush.pushActionToJira }))
 vi.mock('@/lib/tasks/linear-push', () => ({ pushActionToLinear: hoistedPush.pushActionToLinear }))
+vi.mock('@/lib/tasks/copilot-push', async (importOriginal) => ({
+  ...((await importOriginal()) as Record<string, unknown>),
+  pushActionToCopilot: hoistedPush.pushActionToCopilot,
+}))
 
 const { createAsanaTools } = await import('../asana')
 const { createJiraTools } = await import('../jira')
 const { createLinearTools } = await import('../linear')
+const { createCopilotTools } = await import('../copilot')
 
 const USER_ID = 'user-1'
 const WS_ACTIVE = 'ws-1'
@@ -82,6 +88,7 @@ const PROVIDERS = [
   { name: 'asana' as const, factory: createAsanaTools, tool: 'push_action_to_asana', mock: hoistedPush.pushActionToAsana },
   { name: 'jira' as const, factory: createJiraTools, tool: 'push_action_to_jira', mock: hoistedPush.pushActionToJira },
   { name: 'linear' as const, factory: createLinearTools, tool: 'push_action_to_linear', mock: hoistedPush.pushActionToLinear },
+  { name: 'copilot' as const, factory: createCopilotTools, tool: 'push_action_to_copilot', mock: hoistedPush.pushActionToCopilot },
 ]
 
 beforeEach(() => {
@@ -140,5 +147,27 @@ describe.each(PROVIDERS)('$tool — workspace routing', ({ factory, tool, mock }
     expect(mock).not.toHaveBeenCalled()
     // The fenced run must not learn the id exists in another workspace at all.
     expect(log.some((e) => e.table === 'member')).toBe(false)
+  })
+})
+
+describe('push_action_to_copilot — its own params', () => {
+  it('validates the repository, branch and guidance through the route’s parser', async () => {
+    const { supabase } = makeSupabase({ actions: [LOCAL_ACTION], memberOf: [WS_ACTIVE] })
+    const execute = createCopilotTools(USER_ID, supabase, WS_ACTIVE).push_action_to_copilot.execute as unknown as (a: unknown, o: unknown) => Promise<Record<string, unknown>>
+    await execute({ action_id: 'a-local', repo_full_name: 'Acme/Web', base_branch: 'develop', instructions: 'Add a test' }, EXEC_OPTS)
+    expect(hoistedPush.pushActionToCopilot).toHaveBeenCalledWith(
+      expect.objectContaining({ overrides: { repo_full_name: 'acme/web', base_branch: 'develop', instructions: 'Add a test' } }),
+    )
+    hoistedPush.pushActionToCopilot.mockClear()
+    const bad = await execute({ action_id: 'a-local', repo_full_name: 'not a repo' }, EXEC_OPTS)
+    expect(bad).toMatchObject({ success: false })
+    expect(hoistedPush.pushActionToCopilot).not.toHaveBeenCalled()
+  })
+
+  it('reports a coded failure for the model to read', async () => {
+    hoistedPush.pushActionToCopilot.mockResolvedValue({ ok: false, code: 'copilot_unavailable', error: 'Needs a paid Copilot plan' })
+    const { supabase } = makeSupabase({ actions: [LOCAL_ACTION], memberOf: [WS_ACTIVE] })
+    const execute = createCopilotTools(USER_ID, supabase, WS_ACTIVE).push_action_to_copilot.execute as unknown as (a: unknown, o: unknown) => Promise<Record<string, unknown>>
+    expect(await execute({ action_id: 'a-local' }, EXEC_OPTS)).toEqual({ success: false, error: 'Needs a paid Copilot plan', code: 'copilot_unavailable' })
   })
 })

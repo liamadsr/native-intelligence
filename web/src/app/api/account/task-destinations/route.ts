@@ -12,6 +12,9 @@ import {
   isLinearDestinationConfigured,
   loadLinearSyncState,
 } from '@/lib/tasks/linear-config'
+import { COPILOT_PROVIDER, workspaceRepos } from '@/lib/tasks/copilot-push'
+import { storedGithubToken } from '@/lib/oauth/github-token'
+import { getServiceClient } from '@/lib/supabase/service'
 
 /**
  * GET /api/account/task-destinations — where this workspace can push actions.
@@ -55,7 +58,7 @@ export interface TaskDestination {
 export async function GET(): Promise<Response> {
   const auth = await requireWorkspaceMember()
   if (auth instanceof Response) return auth
-  const { workspaceId } = auth
+  const { workspaceId, supabase, user } = auth
 
   try {
     const destinations: TaskDestination[] = []
@@ -117,6 +120,21 @@ export async function GET(): Promise<Response> {
               .filter((part): part is string => !!part)
               .join(' › ') || null
           : null,
+      })
+    }
+
+    // GitHub Copilot's coding agent (copilot-push.ts): not a tracker, but the
+    // same gesture — hand the action over, get a link back. It goes with the
+    // CALLER's own GitHub sign-in, so the row shows only for someone who has
+    // one; "configured" means the workspace has added a repository to push into.
+    const githubToken = await storedGithubToken(getServiceClient(), user.id)
+    if (githubToken) {
+      const repos = await workspaceRepos(supabase, workspaceId)
+      destinations.push({
+        provider: COPILOT_PROVIDER,
+        name: 'GitHub Copilot',
+        configured: repos.length > 0,
+        destinationLabel: repos.length === 1 ? repos[0] : repos.length > 1 ? `${repos.length} repositories` : null,
       })
     }
 

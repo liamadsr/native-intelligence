@@ -96,6 +96,7 @@ import { AsanaIcon, JiraIcon, LinearIcon } from '@/components/brand-icons'
 import {
   LENS_PROVIDERS,
   LINEAR_PRIORITY_NAMES,
+  isLensProvider,
   type LensDetails,
   type LensFailureCode,
   type LensFields,
@@ -114,12 +115,19 @@ import {
  */
 const PROVIDER_RANK: Record<string, number> = { asana: 0, jira: 1, linear: 2 }
 
-/** Providers whose links the switcher can offer, ordered canonically. */
+/**
+ * Providers whose links the switcher can offer, ordered canonically.
+ *
+ * Only the lens's own providers: an action can also be linked to something the
+ * lens has no live fields for (a GitHub Copilot issue, copilot-push.ts), and a
+ * tab for it would open on the app's own fields under "Live from the linked
+ * ticket".
+ */
 export function orderLensProviders(providers: string[]): string[] {
   const seen = new Set<string>()
   const out: string[] = []
   for (const provider of providers) {
-    if (typeof provider !== 'string' || provider.length === 0) continue
+    if (!isLensProvider(provider)) continue
     if (seen.has(provider)) continue
     seen.add(provider)
     out.push(provider)

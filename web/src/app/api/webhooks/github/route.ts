@@ -8,12 +8,15 @@ import { ciEventFrom, handleCiFailure } from '@/lib/coding/ci-fix'
 import { prChangeFromPullRequest, recordPrChange, recordPrCiFailure } from '@/lib/agent-events/pr-changed'
 import { onBranchCreated, onPullRequest, pullEventFrom } from '@/lib/github/pr-automation'
 import { onChecksFailed, onPrComment, onReviewRequested, recordPull } from '@/lib/github/pr-notices'
+import { closingIssueNumbers, isCopilotLogin } from '@/lib/integrations/github-copilot-api'
+import { linkCopilotPullFromWebhook } from '@/lib/tasks/copilot-push'
 
 /**
  * POST /api/webhooks/github — Handle GitHub webhook events.
  *
  * Supports:
- * - pull_request.opened / edited — auto-link PRs mentioning action identifiers (e.g. ENG-42)
+ * - pull_request.opened / edited — auto-link PRs mentioning action identifiers (e.g. ENG-42),
+ *   and PRs closing an issue an action handed to GitHub Copilot (copilot-push.ts)
  * - pull_request.closed — update PR state to closed/merged
  * - pull_request.reopened — update PR state back to open
  * - pull_request.synchronize — update sync timestamp
@@ -160,12 +163,22 @@ export async function POST(request: Request) {
   }
 
   if (action === 'opened' || action === 'edited') {
+    // A pull request that closes an issue an action handed to GitHub Copilot
+    // (copilot-push.ts) is linked to that action, whatever its title says.
+    const copilotLinked = await linkCopilotPullFromWebhook(supabase, {
+      repoFullName,
+      issueNumbers: closingIssueNumbers(pr.body),
+      pull: { number: prNumber, url: prUrl, title: prTitle, state: prState === 'merged' ? 'merged' : prState === 'closed' ? 'closed' : 'open', draft: !!prDraft, headBranch: headBranch ?? null },
+      authorIsCopilot: isCopilotLogin(pr.user?.login),
+      authorAssociation: typeof pr.author_association === 'string' ? pr.author_association : null,
+    })
+
     // Scan title and body for action identifiers like ENG-42, PROJ-123
     const text = `${prTitle} ${pr.body || ''}`
     const identifiers = extractActionIdentifiers(text)
 
     if (identifiers.length === 0) {
-      return NextResponse.json({ ok: true, linked: 0, automation })
+      return NextResponse.json({ ok: true, linked: copilotLinked, automation })
     }
 
     // Find which workspaces have GitHub connected and access to this repo
@@ -177,7 +190,7 @@ export async function POST(request: Request) {
       .eq('capability', 'github')
 
     if (!githubAccounts || githubAccounts.length === 0) {
-      return NextResponse.json({ ok: true, linked: 0, reason: 'no_github_accounts', automation })
+      return NextResponse.json({ ok: true, linked: copilotLinked, reason: 'no_github_accounts', automation })
     }
 
     let totalLinked = 0
@@ -230,7 +243,7 @@ export async function POST(request: Request) {
       await emitPrStatusChange({ links: linked, repoFullName, prNumber, prState: 'open', deliveryId })
     }
 
-    return NextResponse.json({ ok: true, linked: totalLinked, automation })
+    return NextResponse.json({ ok: true, linked: totalLinked + copilotLinked, automation })
   }
 
   if (action === 'closed' || action === 'reopened' || action === 'synchronize') {
