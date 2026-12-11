@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { requireAdmin, getAdminServiceClient } from '@/lib/admin'
 import { sendEmail, getUnsubscribeUrl, getEmailTemplate, getEmailCampaignBySlug, BASE_URL } from '@/lib/email'
+import { OPT_OUT_LIST_MISSING, isMissingTable, isOptedOut, readEmailOptOuts } from '@/lib/email-opt-outs'
 
 export async function POST(
   request: Request,
@@ -30,6 +31,20 @@ export async function POST(
 
   const user = userData.user
 
+  // The email never goes to an address that unsubscribed (migration 739). An
+  // account holder has no unsubscribed flag of its own, so without the list
+  // nothing is done: retry without the email, or apply 739 first.
+  let optedOut = false
+  if (emailUser && user.email) {
+    const optOuts = await readEmailOptOuts(supabase)
+    if (optOuts.error) {
+      return isMissingTable(optOuts.error)
+        ? NextResponse.json({ error: OPT_OUT_LIST_MISSING }, { status: 503 })
+        : NextResponse.json({ error: optOuts.error.message }, { status: 500 })
+    }
+    optedOut = isOptedOut(optOuts.data, user.email)
+  }
+
   // Calculate new trial end date
   const existingOverride = user.user_metadata?.trial_end_override
     ? new Date(user.user_metadata.trial_end_override as string)
@@ -52,7 +67,7 @@ export async function POST(
 
   // Send win-back email if requested and user has an email
   let emailSent = false
-  if (emailUser && user.email) {
+  if (emailUser && user.email && !optedOut) {
     try {
       const unsubscribeUrl = getUnsubscribeUrl(user.email)
       const downloadUrl = `${BASE_URL}/api/download`
@@ -103,5 +118,6 @@ export async function POST(
     user: updated?.user,
     trial_end_override: newEndDate.toISOString(),
     email_sent: emailSent,
+    ...(optedOut ? { email_skipped: 'unsubscribed' } : {}),
   })
 }

@@ -1,0 +1,66 @@
+-- ============================================================
+-- 739: the email addresses that used an unsubscribe link, whoever they are
+-- ============================================================
+-- NUMBER: 739 is the first number free on main (newest 736) and in the open
+-- pull requests (737 and 738 are taken) when this was written. Re-list
+-- main's migrations before merging, and renumber (the file, this line and
+-- src/lib/__tests__/migration-739.test.ts) if one took it meanwhile.
+--
+-- HOW TO APPLY: on the server's database, as the row "Apply a database
+-- migration" in deploy/README.md says: piped into psql in the database
+-- container, `-v ON_ERROR_STOP=1 --single-transaction`. It ends by telling
+-- the data API to reload its schema. Safe to run twice.
+--
+-- PROD ORDER: apply this BEFORE rolling out the code that reads it. The
+-- unsubscribe link passes over a missing table, and the early-access and
+-- former-user sends fall back to their own unsubscribed flag, but a campaign
+-- email to account holders (the auth_users audience, the trial-extension
+-- emails) is refused while the table is missing: they have no flag of their
+-- own, and nothing else records their opt-out.
+--
+-- What it does: one table, keyed by the lower-cased address, written by the
+-- unsubscribe link for every valid token (as well as the early_access and
+-- legacy_users flags it already sets) and read by every admin campaign email
+-- send. It starts with the opt-outs those two flags already hold, so a person
+-- who unsubscribed from an early-access or former-user email and has an
+-- account is left out of account-holder campaigns too. No address is written
+-- in this file (the repository is public): the copy reads the database's own
+-- rows.
+
+create table if not exists public.email_unsubscribes (
+  email text primary key,
+  -- When the link was used; for the copied opt-outs below, when this ran
+  -- (early_access keeps no time) or legacy_users' own time.
+  unsubscribed_at timestamptz not null default now(),
+  constraint email_unsubscribes_email_check check (email <> '' and email = lower(btrim(email)))
+);
+
+comment on table public.email_unsubscribes is
+  'Email addresses (lower-cased) that used an unsubscribe link of an admin campaign email. Every campaign email send leaves them out.';
+
+alter table public.email_unsubscribes enable row level security;
+
+revoke all on table public.email_unsubscribes from public, anon, authenticated;
+grant all on table public.email_unsubscribes to service_role;
+
+-- The opt-outs already recorded as flags. Re-running adds only new ones.
+insert into public.email_unsubscribes (email)
+select distinct lower(btrim(email))
+from public.early_access
+where unsubscribed and btrim(email) <> ''
+on conflict (email) do nothing;
+
+-- legacy_users comes with 736; a database without it has nothing to copy.
+do $$
+begin
+  if to_regclass('public.legacy_users') is not null then
+    insert into public.email_unsubscribes (email, unsubscribed_at)
+    select email, coalesce(unsubscribed_at, now())
+    from public.legacy_users
+    where unsubscribed
+    on conflict (email) do nothing;
+  end if;
+end
+$$;
+
+notify pgrst, 'reload schema';
