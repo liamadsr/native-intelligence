@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { requireAdmin, getAdminServiceClient } from '@/lib/admin'
 import { sendEmail, getUnsubscribeUrl, getEmailTemplate, getEmailCampaignBySlug, BASE_URL } from '@/lib/email'
+import { OPT_OUT_LIST_MISSING, isMissingTable, isOptedOut, readEmailOptOuts } from '@/lib/email-opt-outs'
 
 export async function POST(request: Request) {
   try {
@@ -24,8 +25,13 @@ export async function POST(request: Request) {
   let success = 0
   let failed = 0
   let skipped = 0
+  // send-invite: why the skipped ones were skipped.
+  let notWaitlisted = 0
+  let unsubscribed = 0
   // extend-trial: users whose trial was extended but whose email did not go out.
   const emailFailed: string[] = []
+  // extend-trial: extended, and not emailed because the address unsubscribed.
+  let emailUnsubscribed = 0
 
   switch (action) {
     case 'send-invite': {
@@ -61,6 +67,13 @@ export async function POST(request: Request) {
 
       console.log('[bulk-action/send-invite] Using template slug:', inviteTemplateSlug)
 
+      // The opt-out list (migration 739) as well as the row's own flag.
+      // Without 739 the flag alone decides.
+      const optOuts = await readEmailOptOuts(supabase)
+      if (optOuts.error && !isMissingTable(optOuts.error)) {
+        return NextResponse.json({ error: optOuts.error.message }, { status: 500 })
+      }
+
       for (const userId of userIds) {
         try {
           const { data: user } = await supabase
@@ -72,6 +85,13 @@ export async function POST(request: Request) {
           if (!user || user.status !== 'waitlisted') {
             console.log(`[bulk-action/send-invite] Skipping ${userId}: user=${!!user} status=${user?.status}`)
             skipped++
+            notWaitlisted++
+            continue
+          }
+
+          if (user.unsubscribed || isOptedOut(optOuts.data, user.email)) {
+            skipped++
+            unsubscribed++
             continue
           }
 
@@ -142,7 +162,19 @@ export async function POST(request: Request) {
       let wbTemplateSlug: string | null = null
       let wbCampaignId: string | null = null
 
+      // Account holders have no unsubscribed flag of their own: an address on
+      // the opt-out list (migration 739) gets no win-back email, and without
+      // the list nobody does (the trials are still extended).
+      let optedOut: ReadonlySet<string> = new Set()
       if (emailUsers) {
+        const optOuts = await readEmailOptOuts(supabase)
+        if (optOuts.error) {
+          return isMissingTable(optOuts.error)
+            ? NextResponse.json({ error: OPT_OUT_LIST_MISSING }, { status: 503 })
+            : NextResponse.json({ error: optOuts.error.message }, { status: 500 })
+        }
+        optedOut = optOuts.data
+
         const wbCampaign = await getEmailCampaignBySlug('win-back', supabase)
         if (wbCampaign) {
           wbCampaignId = wbCampaign.id
@@ -189,7 +221,9 @@ export async function POST(request: Request) {
             continue
           }
 
-          if (emailUsers && user.email && wbTemplateSlug) {
+          if (emailUsers && user.email && wbTemplateSlug && isOptedOut(optedOut, user.email)) {
+            emailUnsubscribed++
+          } else if (emailUsers && user.email && wbTemplateSlug) {
             try {
               const unsubscribeUrl = getUnsubscribeUrl(user.email)
               const downloadUrl = `${BASE_URL}/api/download`
@@ -274,6 +308,15 @@ export async function POST(request: Request) {
     success,
     failed,
     skipped,
+    // The audience table's result dialog reads the reason (send-invite).
+    ...(skipped > 0 ? { skippedReason: skipReason(notWaitlisted, unsubscribed) } : {}),
     ...(emailFailed.length > 0 ? { email_failed: emailFailed } : {}),
+    ...(emailUnsubscribed > 0 ? { email_unsubscribed: emailUnsubscribed } : {}),
   })
+}
+
+function skipReason(notWaitlisted: number, unsubscribed: number): string {
+  if (unsubscribed === 0) return 'already invited'
+  if (notWaitlisted === 0) return 'unsubscribed'
+  return `${notWaitlisted} already invited, ${unsubscribed} unsubscribed`
 }

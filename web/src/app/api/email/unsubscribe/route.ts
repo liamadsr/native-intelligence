@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { getServiceClient } from '@/lib/admin'
 import { verifyUnsubscribeToken } from '@/lib/email'
-import { isMissingTable } from '@/lib/legacy-users'
+import { isMissingTable, recordEmailOptOut } from '@/lib/email-opt-outs'
 import { getPostHogServerClient, serverDefaultProperties } from '@/lib/posthog'
 
 export async function GET(request: Request) {
@@ -38,7 +38,15 @@ export async function GET(request: Request) {
     .eq('email', email.trim().toLowerCase())
     .eq('unsubscribed', false)
 
-  const error = earlyAccessError ?? (isMissingTable(legacyError) ? null : legacyError)
+  // The opt-out by address (migration 739), whoever it belongs to: the only
+  // record for a person with an account here. Every campaign email send reads
+  // it. Before 739 is applied the table is not there: the flags above still hold.
+  const { error: optOutError } = await recordEmailOptOut(supabase, email)
+
+  const error =
+    earlyAccessError ??
+    (isMissingTable(legacyError) ? null : legacyError) ??
+    (isMissingTable(optOutError) ? null : optOutError)
   if (error) {
     console.error('Unsubscribe error:', error.message)
     return new NextResponse(unsubscribePage('Something went wrong. Please try again.', false), {

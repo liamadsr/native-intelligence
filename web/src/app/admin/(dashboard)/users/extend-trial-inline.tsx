@@ -49,7 +49,9 @@ export function ExtendTrialInline({
 
       const data = await res.json()
       const endDate = new Date(data.trial_end_override).toLocaleDateString()
-      setResult(`Extended to ${endDate}${data.email_sent ? ' + email sent' : ''}`)
+      setResult(
+        `Extended to ${endDate}${data.email_sent ? ' + email sent' : ''}${data.email_skipped ? ` (no email: ${data.email_skipped})` : ''}`,
+      )
       setTimeout(() => {
         setOpen(false)
         setResult(null)

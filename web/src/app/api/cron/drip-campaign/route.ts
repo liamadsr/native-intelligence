@@ -7,6 +7,7 @@ import {
   getUnsubscribeUrl,
   BASE_URL,
 } from '@/lib/email'
+import { isMissingTable, isOptedOut, readEmailOptOuts } from '@/lib/email-opt-outs'
 
 interface CampaignStep {
   id: string
@@ -84,9 +85,20 @@ export async function GET(request: Request) {
     return NextResponse.json({ message: 'No active cron campaigns', sent: 0 })
   }
 
+  // The opt-out list (migration 739): an address that unsubscribed from any
+  // campaign email, its early_access row's flag aside (a link signed for the
+  // same address in another case, or used before the row was made). Without
+  // 739 the row's flag alone decides; any other failure sends nothing.
+  const optOuts = await readEmailOptOuts(supabase)
+  if (optOuts.error && !isMissingTable(optOuts.error)) {
+    console.error('Failed to read the unsubscribe list:', optOuts.error.message)
+    return NextResponse.json({ error: 'Database query failed' }, { status: 500 })
+  }
+
   let totalSent = 0
   let totalSkipped = 0
   let totalFailed = 0
+  let totalUnsubscribed = 0
 
   for (const campaign of campaigns as Campaign[]) {
     // Sort steps by step_order and filter active ones
@@ -122,6 +134,11 @@ export async function GET(request: Request) {
     }
 
     for (const user of users) {
+      if (isOptedOut(optOuts.data, user.email)) {
+        totalUnsubscribed++
+        continue
+      }
+
       const lastStep = user.last_email_step as string | null
       const nextStep = getNextStepFromDB(emailSteps, lastStep)
 
@@ -171,6 +188,7 @@ export async function GET(request: Request) {
     message: 'Drip campaign processed',
     sent: totalSent,
     skipped: totalSkipped,
+    unsubscribed: totalUnsubscribed,
     failed: totalFailed,
   })
 }
