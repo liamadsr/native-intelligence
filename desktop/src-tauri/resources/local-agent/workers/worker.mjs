@@ -4,9 +4,9 @@ import { createRequire as __niRequire } from 'node:module'; const require = __ni
 import { pathToFileURL } from "node:url";
 
 // agents/local-agent/workers/lib/run.ts
-import { constants as fsConstants3, existsSync as existsSync2, mkdtempSync, openSync as openSync2, realpathSync as realpathSync4, rmSync as rmSync2 } from "node:fs";
+import { constants as fsConstants3, existsSync as existsSync3, mkdtempSync, openSync as openSync2, realpathSync as realpathSync5, rmSync as rmSync2 } from "node:fs";
 import { userInfo as userInfo2 } from "node:os";
-import { dirname as dirname2, join as join4 } from "node:path";
+import { dirname as dirname3, join as join6 } from "node:path";
 
 // agents/local-agent/lib/host-folder-sandbox.ts
 import { spawn as spawnChild } from "node:child_process";
@@ -458,6 +458,7 @@ function isAutoRunConfig(rel) {
   return c.some((name, i) => {
     const rest = c.slice(i + 1);
     if (name === ".claude") return rest.length === 0 || rest[0] === "hooks" || rest.length === 1 && (rest[0] === "settings.json" || rest[0] === "settings.local.json");
+    if (name === ".github") return rest[0] === "hooks" || rest[0] === "copilot" && (rest.length === 1 || rest.length === 2 && (rest[1] === "settings.json" || rest[1] === "settings.local.json"));
     if (name === ".vscode") return rest.length === 0 || rest.length === 1 && (rest[0] === "tasks.json" || rest[0] === "mcp.json");
     if (name === ".husky") return true;
     if (name === ".yarn") return rest.length === 0 || rest[0] === "releases" || rest[0] === "plugins";
@@ -469,11 +470,15 @@ var GIT_AT_ANY_DEPTH = [`${anyCase(".git")}(/.*)?`];
 var APP_AT_ANY_DEPTH = [`[^/]*\\.${anyCase("app")}(/.*)?`];
 var AUTO_RUN_AT_ANY_DEPTH = [
   `${anyCase(".claude")}(/(${anyCase("settings.json")}|${anyCase("settings.local.json")}|${anyCase("hooks")}(/.*)?))?`,
+  `${anyCase(".github")}/(${anyCase("hooks")}(/.*)?|${anyCase("copilot")}(/(${anyCase("settings.json")}|${anyCase("settings.local.json")}))?)`,
   `${anyCase(".vscode")}(/(${anyCase("tasks.json")}|${anyCase("mcp.json")}))?`,
   `${anyCase(".husky")}(/.*)?`,
   `${anyCase(".yarn")}(/(${anyCase("releases")}|${anyCase("plugins")})(/.*)?)?`,
   ...[...AUTO_RUN_IN_FOLDER].map(([dir, file]) => `${anyCase(dir)}(/${anyCase(file)})?`),
   ...AUTO_RUN_FILES.map(anyCase)
+];
+var COPILOT_HOME_AT_ANY_DEPTH = [
+  `${anyCase(".copilot")}/(${anyCase("settings.json")}|${anyCase("mcp-config.json")}|${anyCase("permissions-config.json")}|${anyCase("hooks")}(/.*)?)`
 ];
 var DOTENV_AT_ANY_DEPTH = [`${anyCase(".env")}(\\.[^/]*)?`];
 var SECRET_AT_ANY_DEPTH = [
@@ -483,7 +488,7 @@ var SECRET_AT_ANY_DEPTH = [
 ];
 var DOTENV_PLACEHOLDER_AT_ANY_DEPTH = [`${anyCase(".env")}(\\.[^/]*)?\\.(${DOTENV_PLACEHOLDERS.map(anyCase).join("|")})`];
 var MAX_SBPL_STRING = 1023;
-var NAMES_AT_ANY_DEPTH = { git: GIT_AT_ANY_DEPTH, app: APP_AT_ANY_DEPTH, autoRun: AUTO_RUN_AT_ANY_DEPTH };
+var NAMES_AT_ANY_DEPTH = { git: GIT_AT_ANY_DEPTH, app: APP_AT_ANY_DEPTH, autoRun: AUTO_RUN_AT_ANY_DEPTH, copilotHome: COPILOT_HOME_AT_ANY_DEPTH };
 function namesBelow(root, names, opts = {}) {
   return names.map((name) => {
     const re = `^${regexLiteral(root.replace(/\/+$/, ""))}/${opts.nested ? "[^/]+/" : ""}(.*/)?${name}$`;
@@ -807,6 +812,8 @@ var CREDENTIAL_DIRS = [
   ".config/gcloud",
   ".config/stripe",
   ".codex",
+  ".copilot",
+  // GitHub Copilot's own settings, sessions and its MCP servers' OAuth tokens
   ".cargo",
   ".local/share"
   // app tokens (auth.json and the like) when ~/.local lives elsewhere
@@ -1685,7 +1692,7 @@ function createHostFolderSession(cfg) {
   const refuseAutoRun = (path, hostPath, root) => {
     if (hostPath !== root && isAutoRunConfig(hostPath.slice(root.length + 1))) {
       throw new HostFolderError(
-        `${path} holds commands the person's own tools run on their own (Claude Code settings, hooks and MCP servers, VS Code tasks, git hooks, npm and Yarn config): this job can't create, change, move or remove it. Describe the change in your finish summary instead.`
+        `${path} holds commands the person's own tools run on their own (Claude Code settings, hooks and MCP servers, GitHub Copilot's repository hooks and settings, VS Code tasks, git hooks, npm and Yarn config): this job can't create, change, move or remove it. Describe the change in your finish summary instead.`
       );
     }
   };
@@ -2013,6 +2020,104 @@ function prepareAgentHome(jobDir, realHome, entry) {
   return { home, folders, ...keychain ? { keychain } : {}, loginFiles };
 }
 
+// agents/local-agent/workers/lib/copilot-account.ts
+import { mkdirSync as mkdirSync2, readFileSync, renameSync as renameSync2, writeFileSync } from "node:fs";
+import { join as join2 } from "node:path";
+var HOST = /^https:\/\/[a-z0-9.-]{1,200}$/i;
+var LOGIN = /^[a-z0-9][a-z0-9_-]{0,99}$/i;
+var KIND = /^[a-z][a-z0-9_-]{0,39}$/i;
+var MAX_BYTES = 256 * 1024;
+function parse(file) {
+  try {
+    const text = readFileSync(file, "utf8");
+    if (text.length > MAX_BYTES) return null;
+    const value = JSON.parse(text.replace(/^\s*\/\/.*$/gm, ""));
+    return value && typeof value === "object" && !Array.isArray(value) ? value : null;
+  } catch {
+    return null;
+  }
+}
+function account(value) {
+  if (!value || typeof value !== "object") return null;
+  const { host, login, kind } = value;
+  if (typeof host !== "string" || !HOST.test(host)) return null;
+  if (typeof login !== "string" || !LOGIN.test(login)) return null;
+  if (kind !== void 0 && (typeof kind !== "string" || !KIND.test(kind))) return null;
+  return { host, login, ...kind !== void 0 ? { kind } : {} };
+}
+function copilotAccounts(realHome) {
+  const config = parse(join2(realHome, ".copilot", "config.json"));
+  if (!config) return { users: [], last: null };
+  const users = (Array.isArray(config.loggedInUsers) ? config.loggedInUsers : []).map(account).filter((u) => u !== null).slice(0, 8);
+  const last = account(config.lastLoggedInUser);
+  return { users, last: last ? { host: last.host, login: last.login } : null };
+}
+function seedCopilotAccount(realHome, copilotHome) {
+  const { users, last } = copilotAccounts(realHome);
+  if (!users.length) return false;
+  mkdirSync2(copilotHome, { recursive: true, mode: 448 });
+  const file = join2(copilotHome, "config.json");
+  const own = parse(file) ?? {};
+  const next = { ...own, loggedInUsers: users, ...last ? { lastLoggedInUser: last } : {} };
+  const tmp = `${file}.${process.pid}.tmp`;
+  writeFileSync(tmp, JSON.stringify(next, null, 2), { mode: 384 });
+  renameSync2(tmp, file);
+  return true;
+}
+
+// agents/local-agent/workers/lib/copilot-dist.ts
+import { existsSync as existsSync2, readdirSync as readdirSync2, readFileSync as readFileSync2, realpathSync as realpathSync2, statSync as statSync2 } from "node:fs";
+import { dirname as dirname2, join as join3 } from "node:path";
+var VERSION = /^(\d+)\.(\d+)\.(\d+)$/;
+var PLATFORM = `${process.platform}-${process.arch}`;
+function copilotPackageVersion(bin, platform = PLATFORM) {
+  const names = ["@github/copilot", `@github/copilot-${platform}`];
+  let dir;
+  try {
+    dir = dirname2(realpathSync2(bin));
+  } catch {
+    return null;
+  }
+  for (let i = 0; i < 2; i += 1, dir = dirname2(dir)) {
+    try {
+      const pkg = JSON.parse(readFileSync2(join3(dir, "package.json"), "utf8"));
+      if (typeof pkg.name === "string" && names.includes(pkg.name) && typeof pkg.version === "string" && VERSION.test(pkg.version)) return pkg.version;
+    } catch {
+    }
+  }
+  return null;
+}
+var newer = (a, b) => {
+  const [x, y] = [VERSION.exec(a).slice(1).map(Number), VERSION.exec(b).slice(1).map(Number)];
+  for (let i = 0; i < 3; i += 1) if (x[i] !== y[i]) return x[i] > y[i];
+  return false;
+};
+function copilotDistDir(bin, home, platform = PLATFORM, uid = process.getuid?.()) {
+  const pkgRoot = join3(home, "Library", "Caches", "copilot", "pkg");
+  const root = join3(pkgRoot, platform);
+  const ok = (v) => {
+    try {
+      const real = realpathSync2(join3(root, v));
+      if (!real.startsWith(`${realpathSync2(pkgRoot)}/`)) return null;
+      const st = statSync2(real);
+      if (!st.isDirectory() || uid === void 0 || st.uid !== uid) return null;
+      return existsSync2(join3(real, "package.json")) ? real : null;
+    } catch {
+      return null;
+    }
+  };
+  const version = copilotPackageVersion(bin, platform);
+  if (version) return ok(version);
+  let names;
+  try {
+    names = readdirSync2(root).filter((n) => VERSION.test(n));
+  } catch {
+    return null;
+  }
+  const newest = names.reduce((best, n) => best === null || newer(n, best) ? n : best, null);
+  return newest ? ok(newest) : null;
+}
+
 // agents/local-agent/workers/lib/agent-profile.ts
 var ALLOWED_MACH_NAMES = [
   "com.apple.SecurityServer",
@@ -2082,7 +2187,7 @@ function buildAgentProfile(input) {
   const writable = [...[input.agentHome, input.agentTmp, ...keychain].map(sub), ...input.loginFiles.map((f) => loginFileRules(f, true))].join(" ");
   const noLinks = [...input.loginFiles.map((f) => norm(f.dir)), ...keychain].map(sub).join(" ");
   const writableRoots = [...edit ? [folder] : [], input.agentHome, input.agentTmp, ...keychain];
-  const neverWritten = [NAMES_AT_ANY_DEPTH.git, NAMES_AT_ANY_DEPTH.app, NAMES_AT_ANY_DEPTH.autoRun].flatMap((names) => writableRoots.map((root) => namesBelow(root, names))).join(" ");
+  const neverWritten = [NAMES_AT_ANY_DEPTH.git, NAMES_AT_ANY_DEPTH.app, NAMES_AT_ANY_DEPTH.autoRun, NAMES_AT_ANY_DEPTH.copilotHome].flatMap((names) => writableRoots.map((root) => namesBelow(root, names))).join(" ");
   const pinned = [
     ...new Set([folder, input.agentHome, ...input.homeFolders ?? [], input.agentTmp, ...keychain, ...input.loginFiles.map((f) => f.dir), input.fenceDir, marker.denied, marker.open].map(norm))
   ];
@@ -2614,8 +2719,8 @@ var ClaudeStream = class {
       this.ev.log(`[worker] ${this.ctx.label} refused its initialize request (${String(r.error ?? r.subtype).slice(0, 200)}): taken as started`);
       return h.resolve();
     }
-    const account = obj(obj(r.response).account);
-    if (account.tokenSource === "none" && !account.apiKeySource && !account.email) return h.reject(new AuthRequiredError());
+    const account2 = obj(obj(r.response).account);
+    if (account2.tokenSource === "none" && !account2.apiKeySource && !account2.email) return h.reject(new AuthRequiredError());
     h.resolve();
   }
   /**
@@ -2767,7 +2872,7 @@ var ClaudeStream = class {
 var claudeStreamLink = (launchers, events, ctx) => new ClaudeStream(launchers, events, ctx);
 
 // agents/local-agent/workers/lib/codex-app-server.ts
-import { realpathSync as realpathSync2 } from "node:fs";
+import { realpathSync as realpathSync3 } from "node:fs";
 
 // agents/local-agent/workers/lib/jsonrpc.ts
 var METHOD_NOT_FOUND = -32601;
@@ -2781,9 +2886,10 @@ var RpcError = class extends Error {
   }
 };
 var RpcConnection = class {
-  constructor(io, handlers) {
+  constructor(io, handlers, opts = {}) {
     this.io = io;
     this.handlers = handlers;
+    this.opts = opts;
     io.stdin.on("error", () => {
     });
     jsonLines(io.stdout, (msg) => this.onMessage(msg), handlers.other);
@@ -2793,7 +2899,7 @@ var RpcConnection = class {
   closed = null;
   send(msg) {
     if (this.closed) return;
-    this.io.stdin.write(`${JSON.stringify(msg)}
+    this.io.stdin.write(`${JSON.stringify(this.opts.jsonrpc ? { jsonrpc: "2.0", ...msg } : msg)}
 `);
   }
   request(method, params) {
@@ -2857,7 +2963,7 @@ function createLineSplitter(onLine, opts = {}) {
   let parts = [];
   let size = 0;
   let skipping = false;
-  const join5 = (last) => {
+  const join7 = (last) => {
     if (parts.length === 0) return last;
     const out = new Uint8Array(size + last.length);
     let at = 0;
@@ -2880,7 +2986,7 @@ function createLineSplitter(onLine, opts = {}) {
           if (!skipping) opts.onTooLong?.();
           skipping = false;
         } else {
-          emit(join5(chunk.subarray(start, nl)));
+          emit(join7(chunk.subarray(start, nl)));
         }
         parts = [];
         size = 0;
@@ -2899,7 +3005,7 @@ function createLineSplitter(onLine, opts = {}) {
       size += rest.length;
     },
     end() {
-      if (size > 0 && !skipping) emit(join5(new Uint8Array(0)));
+      if (size > 0 && !skipping) emit(join7(new Uint8Array(0)));
       parts = [];
       size = 0;
       skipping = false;
@@ -3412,7 +3518,7 @@ var codexAppServerLink = (launchers, events, ctx) => new CodexAppServer(launcher
 function inside(path, root) {
   const real = (p2) => {
     try {
-      return realpathSync2(p2);
+      return realpathSync3(p2);
     } catch {
       return p2;
     }
@@ -3521,6 +3627,376 @@ function createManagerTools(emit, mode = "read", opts = {}) {
     }
   };
 }
+
+// agents/local-agent/workers/lib/copilot-acp.ts
+var ALWAYS_ARGS = ["--acp", "--no-auto-update", "--disable-builtin-mcps", "--no-custom-instructions", "--no-ask-user", "--allow-all-mcp-server-instructions"];
+var RESTRICTED_DENY = ["shell", "write", "read", "url", "memory"];
+var copilotToolName = (server, tool) => `${server}-${tool}`;
+function copilotArgs(restricted, server, tools = []) {
+  if (!restricted) return [...ALWAYS_ARGS, "--allow-all-tools", "--allow-all-paths", "--allow-all-urls"];
+  if (tools.length === 0) return null;
+  return [
+    ...ALWAYS_ARGS,
+    "--available-tools",
+    ...tools.map((t) => copilotToolName(server, t)),
+    "--allow-tool",
+    server,
+    ...RESTRICTED_DENY.flatMap((k) => ["--deny-tool", k]),
+    "--disallow-temp-dir"
+  ];
+}
+var MIN_RESTRICTED_VERSION2 = [1, 0, 124];
+function restrictedVersionOk2(version) {
+  const m = /^(\d+)\.(\d+)\.(\d+)(-[0-9A-Za-z.-]+)?$/.exec(version ?? "");
+  if (!m) return false;
+  const v = [Number(m[1]), Number(m[2]), Number(m[3])];
+  for (let i = 0; i < 3; i += 1) if (v[i] !== MIN_RESTRICTED_VERSION2[i]) return v[i] > MIN_RESTRICTED_VERSION2[i];
+  return m[4] === void 0;
+}
+var QUIET_UPDATES = /* @__PURE__ */ new Set([
+  "agent_message_chunk",
+  "agent_thought_chunk",
+  "user_message_chunk",
+  "plan",
+  "usage_update",
+  "available_commands_update",
+  "config_option_update",
+  "current_mode_update",
+  "session_info_update"
+]);
+var AUTOPILOT = /#autopilot$/;
+function restrictedConfigRefusal(configOptions, needAllowAll) {
+  const opts = (Array.isArray(configOptions) ? configOptions : []).map(obj);
+  const allow = opts.find((o) => o.id === "allow_all");
+  if (allow ? allow.currentValue !== "off" : needAllowAll) return `permissions ${JSON.stringify(allow?.currentValue ?? null)}`;
+  const mode = opts.find((o) => o.id === "mode");
+  if (mode && typeof mode.currentValue === "string" && AUTOPILOT.test(mode.currentValue)) return "autopilot mode";
+  return null;
+}
+function restrictedUpdateRefusal(update, server, tools, ours) {
+  const kind = typeof update.sessionUpdate === "string" ? update.sessionUpdate : "";
+  if (kind === "tool_call") {
+    const id = typeof update.toolCallId === "string" ? update.toolCallId : "";
+    const title = typeof update.title === "string" ? update.title : "";
+    if (!id) return "a tool call with no id";
+    if (update.kind !== void 0 && update.kind !== "other") return `a ${String(update.kind).slice(0, 40)} tool call (${title.slice(0, 80)})`;
+    if (!title.startsWith(`${server}-`) || !tools.has(title.slice(server.length + 1))) return `a call to ${title.slice(0, 80) || "an unnamed tool"}`;
+    ours.add(id);
+    return null;
+  }
+  if (kind === "tool_call_update") {
+    const id = typeof update.toolCallId === "string" ? update.toolCallId : "";
+    if (!ours.has(id)) return `an update of a tool call that is not ours (${id.slice(0, 80)})`;
+    if (update.kind !== void 0 && update.kind !== null && update.kind !== "other") return `a tool call that became ${String(update.kind).slice(0, 40)}`;
+    if (typeof update.title === "string" && !(update.title.startsWith(`${server}-`) && tools.has(update.title.slice(server.length + 1)))) return `a tool call renamed ${update.title.slice(0, 80)}`;
+    return null;
+  }
+  if (kind === "config_option_update") return restrictedConfigRefusal(update.configOptions, false);
+  if (kind === "current_mode_update") return typeof update.currentModeId === "string" && AUTOPILOT.test(update.currentModeId) ? "autopilot mode" : null;
+  if (QUIET_UPDATES.has(kind)) return null;
+  return kind ? `a ${kind.slice(0, 80)} update` : "an update with no kind";
+}
+function contentText2(content) {
+  return (Array.isArray(content) ? content : []).map((raw) => {
+    const c = obj(raw);
+    if (c.type === "content") {
+      const inner = obj(c.content);
+      return inner.type === "text" && typeof inner.text === "string" ? inner.text : `[${String(inner.type ?? "content")}]`;
+    }
+    if (c.type === "diff") return `[diff ${String(c.path ?? "")}]`;
+    return `[${String(c.type ?? "content")}]`;
+  }).join("\n");
+}
+var KIND_NAMES = { execute: "shell", edit: "edit", read: "read", delete: "delete", move: "move", search: "search", fetch: "fetch", think: "think" };
+function toolName(title, kind, server) {
+  if (title.startsWith(`${server}-`) && (kind === void 0 || kind === "other")) return `mcp__${server}__${title.slice(server.length + 1)}`;
+  if (typeof kind === "string" && KIND_NAMES[kind]) return KIND_NAMES[kind];
+  return title.slice(0, 80) || "tool";
+}
+var PROMPT_LEAD = "Native Intelligence";
+function composePrompt(instructions, text) {
+  const body = instructions ? `${PROMPT_LEAD}: the job's instructions, then the message.
+
+${instructions}
+
+---
+
+Message:
+${text}` : `${PROMPT_LEAD}: the message.
+
+Message:
+${text}`;
+  if (!body.startsWith(`${PROMPT_LEAD}: `)) throw new Error("a prompt must start with our own lead-in");
+  return body;
+}
+var CopilotAcp = class {
+  constructor(launch, ev, ctx) {
+    this.launch = launch;
+    this.ev = ev;
+    this.ctx = ctx;
+  }
+  proc = null;
+  rpc = null;
+  exited = null;
+  tail = tailBuffer(2e3);
+  sessionId = null;
+  turn = null;
+  cancelRequested = false;
+  /** Our MCP server's name: the tools are named for it on the command line, before a session says it. */
+  mcpName = MANAGER_SERVER;
+  /** The job's instructions, sent before the first message of this launch (ACP has no system prompt). */
+  pendingInstructions = null;
+  /** A `session/load` is replaying the session's history: nothing of it is shown. */
+  loading = false;
+  /** Tool calls already shown, with their names. */
+  tools = /* @__PURE__ */ new Map();
+  restricted = false;
+  violated = false;
+  allowedTools = /* @__PURE__ */ new Set();
+  /** A background job's tool calls of our own server, let through. */
+  ours = /* @__PURE__ */ new Set();
+  /** A session asked for restricted on a process started without its limits: never run (the driver passes both or neither). */
+  sameLimits(p) {
+    if (p.restricted && !this.restricted) throw new SentenceError(`${this.ctx.label} was not started for a background job, so this one was not started.`);
+    return this.restricted ? { ...p, restricted: true } : p;
+  }
+  async initialize() {
+    this.restricted = this.ctx.restricted === true;
+    const tools = [...new Set(this.ctx.mcpTools ?? [])];
+    this.allowedTools = new Set(tools);
+    const args = copilotArgs(this.restricted, this.mcpName, tools);
+    if (!args) {
+      this.ev.log("[worker] restricted session not started: no tool names to limit Copilot to");
+      throw new SentenceError(`${this.ctx.label} could not be started with its own tools limited, so the job was not started.`);
+    }
+    const proc = this.launch.spawn(args);
+    this.proc = proc;
+    proc.stderr.on("data", (chunk) => this.tail.push(String(chunk)));
+    const rpc = new RpcConnection(
+      proc,
+      {
+        notification: (method, params) => this.onNotification(method, obj(params)),
+        request: (method, params) => this.onRequest(method, obj(params)),
+        other: (line) => {
+          this.tail.push(`${line}
+`);
+          this.ev.log(`[agent] ${line.slice(0, 500)}`);
+        }
+      },
+      { jsonrpc: true }
+    );
+    this.rpc = rpc;
+    proc.once("close", (code, signal) => this.onClose(code, signal));
+    let res;
+    try {
+      res = obj(
+        await within3(
+          rpc.request("initialize", {
+            protocolVersion: 1,
+            clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false, _meta: { "github.com/copilot": { interactive: false } } },
+            clientInfo: { name: "native-intelligence", title: "Native Intelligence", version: "1" }
+          }),
+          this.ctx.setupTimeoutMs,
+          () => new SentenceError(`${this.ctx.label} did not answer in time`)
+        )
+      );
+    } catch (err) {
+      if (err instanceof SentenceError) throw err;
+      const last = this.tail.text.split("\n").map((l) => l.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "").trim()).filter(Boolean).at(-1);
+      const said = last ? ` (${last.slice(0, 400)})` : "";
+      if (this.exited) throw new SentenceError(`${this.ctx.label} on this Mac could not start${said}: update GitHub Copilot on this Mac (for example \`npm install -g @github/copilot@latest\`), then try again.`);
+      throw new SentenceError(`${this.ctx.label} could not start: ${err instanceof Error ? err.message : String(err)}`);
+    }
+    const info = obj(res.agentInfo);
+    const own = typeof info.version === "string" ? info.version : null;
+    const version = own ?? "unknown";
+    if (this.restricted && !restrictedVersionOk2(own)) {
+      throw new SentenceError(`${this.ctx.label}${own ? ` ${own}` : ""} on this Mac is too old to run background jobs: update GitHub Copilot on this Mac (for example \`npm install -g @github/copilot@latest\`), then try again.`);
+    }
+    return { version };
+  }
+  conn() {
+    if (this.exited) throw this.exited;
+    if (!this.rpc) throw new Error("not started");
+    return this.rpc;
+  }
+  /** Copilot's "Authentication required" as the sign-in sentence; anything else as it is. */
+  signIn(err) {
+    if (err instanceof RpcError && /authenticat/i.test(err.message)) return new AuthRequiredError(err.message);
+    return err;
+  }
+  sessionParams(p) {
+    return {
+      cwd: p.cwd,
+      mcpServers: [{ type: "http", name: p.mcp.name, url: p.mcp.url, headers: [{ name: "Authorization", value: `Bearer ${p.mcp.token}` }] }]
+    };
+  }
+  /** The setup's sign-in check: a session with no tools of ours, closed again. No message is sent. */
+  async checkSignIn(p0) {
+    const p = this.sameLimits(p0);
+    let res;
+    try {
+      res = obj(await this.conn().request("session/new", { cwd: p.cwd, mcpServers: [] }));
+    } catch (err) {
+      throw this.signIn(err);
+    }
+    if (typeof res.sessionId === "string") this.rpc?.request("session/close", { sessionId: res.sessionId }).catch(() => {
+    });
+  }
+  /** A background job's session must ask before anything and not be in autopilot: else nothing is sent to it. */
+  checkLimits(res) {
+    const refusal = this.restricted ? restrictedConfigRefusal(res.configOptions, true) : null;
+    if (!refusal) return;
+    this.ev.log(`[worker] restricted session not started: ${this.ctx.label} answered ${refusal}`);
+    throw new SentenceError(`${this.ctx.label} did not start with its own tools limited, so the job was not started.`);
+  }
+  begin(p) {
+    if (this.restricted && p.mcp.name !== this.mcpName) throw new SentenceError(`${this.ctx.label} was not started for this job's tools, so the job was not started.`);
+    this.mcpName = p.mcp.name;
+    this.pendingInstructions = p.instructions || null;
+    if (p.model || p.effort) this.ev.log(`[worker] ${this.ctx.label} keeps its own model: the one chosen is not passed`);
+  }
+  async start(p0) {
+    const p = this.sameLimits(p0);
+    this.begin(p);
+    let res;
+    try {
+      res = obj(await this.conn().request("session/new", this.sessionParams(p)));
+    } catch (err) {
+      throw this.signIn(err);
+    }
+    this.checkLimits(res);
+    if (!isSessionId(res.sessionId)) throw new SentenceError(`${this.ctx.label} answered with a session id this app can't keep`);
+    this.sessionId = res.sessionId;
+    return res.sessionId;
+  }
+  async resume(sessionId, p0) {
+    const p = this.sameLimits(p0);
+    this.begin(p);
+    this.sessionId = sessionId;
+    this.loading = true;
+    try {
+      const res = obj(await this.conn().request("session/load", { sessionId, ...this.sessionParams(p) }));
+      this.checkLimits(res);
+    } catch (err) {
+      this.sessionId = null;
+      throw this.signIn(err);
+    } finally {
+      this.loading = false;
+    }
+  }
+  async prompt(text) {
+    const rpc = this.conn();
+    if (!this.sessionId || this.turn) throw new Error(this.turn ? "a turn is already running" : "no session yet");
+    this.cancelRequested = false;
+    const body = composePrompt(this.pendingInstructions, text);
+    this.pendingInstructions = null;
+    const done = new Promise((resolve, reject) => this.turn = { resolve, reject });
+    rpc.request("session/prompt", { sessionId: this.sessionId, prompt: [{ type: "text", text: body }] }).then(
+      (res) => {
+        const r = obj(res);
+        const usage = obj(r.usage);
+        if (Object.keys(usage).length) this.ev.log(`[worker] ${this.ctx.label} turn usage: ${JSON.stringify(usage).slice(0, 300)}`);
+        const stop = typeof r.stopReason === "string" ? r.stopReason : "end_turn";
+        this.endTurn((t) => t.resolve(this.cancelRequested && stop === "end_turn" ? "cancelled" : stop));
+      },
+      (err) => this.endTurn((t) => t.reject(this.signIn(err)))
+    );
+    return done;
+  }
+  cancel() {
+    if (!this.turn || this.exited) return;
+    this.cancelRequested = true;
+    this.rpc?.notify("session/cancel", { sessionId: this.sessionId });
+  }
+  endTurn(settle) {
+    const t = this.turn;
+    this.turn = null;
+    if (t) settle(t);
+  }
+  onClose(code, signal) {
+    const last = this.tail.text.split("\n").map((l) => l.trim()).filter(Boolean).at(-1);
+    this.exited = new Error(`it exited (${signal ?? `exit code ${code}`})${last ? `: ${last.slice(0, 300)}` : ""}`);
+    this.rpc?.close(this.exited);
+    const cancelled = this.cancelRequested;
+    this.endTurn((t) => cancelled ? t.resolve("cancelled") : t.reject(this.exited));
+  }
+  /** A restricted session did something of its own: the job is stopped at once (the process killed, the driver told). */
+  violation(detail) {
+    if (this.violated) return;
+    this.violated = true;
+    this.ev.log(`[worker] restricted session stopped: ${detail}`);
+    try {
+      this.proc?.kill("SIGKILL");
+    } catch {
+    }
+    this.ev.fatal?.(restrictedToolStop(this.ctx.label));
+  }
+  onNotification(method, params) {
+    if (this.violated || method !== "session/update") return;
+    const update = obj(params.update);
+    if (this.loading) return;
+    if (this.restricted) {
+      const refusal = this.sessionId !== null && params.sessionId !== this.sessionId ? "an update of another session" : restrictedUpdateRefusal(update, this.mcpName, this.allowedTools, this.ours);
+      if (refusal) return this.violation(refusal);
+    } else if (this.sessionId !== null && params.sessionId !== this.sessionId) {
+      return;
+    }
+    switch (update.sessionUpdate) {
+      case "agent_message_chunk": {
+        const c = obj(update.content);
+        if (c.type !== "text" || typeof c.text !== "string" || !c.text) return;
+        return this.ev.text(c.text, typeof update.messageId === "string" ? update.messageId : null);
+      }
+      case "tool_call":
+      case "tool_call_update":
+        return this.onTool(update);
+      default:
+        return;
+    }
+  }
+  onTool(update) {
+    const id = typeof update.toolCallId === "string" ? update.toolCallId : null;
+    if (!id) return;
+    let name = this.tools.get(id);
+    if (name === void 0) {
+      name = toolName(typeof update.title === "string" ? update.title : "", update.kind, this.mcpName);
+      this.tools.set(id, name);
+      this.ev.toolStart({ callId: id, name, input: update.rawInput ?? {} });
+    }
+    if (update.status === "completed" || update.status === "failed") {
+      const output = contentText2(update.content) || (update.rawOutput === void 0 ? "" : JSON.stringify(update.rawOutput).slice(0, 1e4));
+      this.ev.toolEnd({ callId: id, name, ok: update.status === "completed", output });
+    }
+  }
+  onRequest(method, params) {
+    if (method === "session/request_permission") {
+      const call = obj(params.toolCall);
+      const id = typeof call.toolCallId === "string" ? call.toolCallId : "";
+      const title = String(call.title ?? "").slice(0, 200);
+      const options = (Array.isArray(params.options) ? params.options : []).map(obj);
+      const pick = (kind) => options.find((o) => o.kind === kind)?.optionId;
+      if (this.restricted) {
+        const ours = this.ours.has(id) || title.startsWith(`${this.mcpName}-`) && this.allowedTools.has(title.slice(this.mcpName.length + 1)) && (call.kind === void 0 || call.kind === "other");
+        if (!ours) {
+          this.violation(`a permission request for ${title || "a tool"}`);
+          return { outcome: { outcome: "cancelled" } };
+        }
+        this.ours.add(id);
+      }
+      const yes2 = pick("allow_once") ?? pick("allow_always");
+      this.ev.log(`[worker] ${this.ctx.label} asked for permission (${title}): ${yes2 ? "allowed once" : "no option to allow"}`);
+      return yes2 ? { outcome: { outcome: "selected", optionId: yes2 } } : { outcome: { outcome: "cancelled" } };
+    }
+    if (this.restricted && (method.startsWith("fs/") || method.startsWith("terminal/"))) {
+      this.violation(`a ${method} request`);
+      throw new RpcError(method, METHOD_NOT_FOUND, `${method} is not supported by this client`);
+    }
+    this.ev.log(`[worker] ${this.ctx.label} asked ${method}: refused`);
+    throw new RpcError(method, METHOD_NOT_FOUND, `${method} is not supported by this client`);
+  }
+};
+var copilotAcpLink = (launchers, events, ctx) => new CopilotAcp(launchers, events, ctx);
 
 // agents/local-agent/workers/lib/instructions.ts
 var WORKER_INSTRUCTIONS = `# Working for Native Intelligence
@@ -3676,17 +4152,37 @@ var registry_default = {
       "medium",
       "high"
     ]
+  },
+  copilot: {
+    label: "GitHub Copilot",
+    cli: "copilot",
+    driver: "copilot-acp",
+    backgroundJobs: true,
+    env: {
+      COPILOT_HOME: "$HOME/.copilot",
+      COPILOT_CACHE_HOME: "$HOME/.cache/copilot",
+      COPILOT_AUTO_UPDATE: "false",
+      COPILOT_DISABLE_LOGIN_SHELL_ENV: "1",
+      COPILOT_PLUGIN_DIR_ONLY: "true"
+    },
+    homeFolders: [
+      ".copilot"
+    ],
+    login: {
+      keychain: true
+    },
+    signInHint: "GitHub Copilot isn't signed in on this Mac. Open Terminal and run `copilot login`."
   }
 };
 
 // agents/local-agent/workers/lib/registry.ts
-var DRIVERS = ["claude-stream", "codex-app-server"];
+var DRIVERS = ["claude-stream", "codex-app-server", "copilot-acp"];
 var MODEL_CHOICE = /^[A-Za-z0-9._:/-]{1,100}$/;
 var WORKER_ID = /^[a-z][a-z0-9-]{0,31}$/;
 var ENV_NAME = /^[A-Z_][A-Z0-9_]*$/;
 var NAME = /^(?!\.\.?$)[A-Za-z0-9._-]+$/;
 var SCRATCH = /^(?!\.\.?$)[A-Za-z0-9._*-]+$/;
-var RESERVED_ENV = /^(HOME|PATH|TMPDIR|NO_BROWSER|USER|LOGNAME|SHELL|CODEX_HOME|CLAUDE_CONFIG_DIR|LOCAL_AGENT_.*|NI_.*)$/;
+var RESERVED_ENV = /^(HOME|PATH|TMPDIR|NO_BROWSER|USER|LOGNAME|SHELL|CODEX_HOME|CLAUDE_CONFIG_DIR|COPILOT_GITHUB_TOKEN|GH_TOKEN|GITHUB_TOKEN|LOCAL_AGENT_.*|NI_.*)$/;
 var ENV_VARS = ["CLI", "TMP", "HOME"];
 function placeholders(s) {
   return [...s.matchAll(/\$([A-Za-z_][A-Za-z0-9_]*)/g)].map((m) => m[1]);
@@ -3797,7 +4293,7 @@ function entryEnv(entry, vars) {
 
 // agents/local-agent/workers/lib/workspace-tools.ts
 import { randomBytes as randomBytes3 } from "node:crypto";
-import { readFileSync, statSync as statSync2 } from "node:fs";
+import { readFileSync as readFileSync3, statSync as statSync3 } from "node:fs";
 import { isAbsolute } from "node:path";
 var TOOLS_FILE_MAX_BYTES = 1024 * 1024;
 var MAX_WORKSPACE_TOOLS = 64;
@@ -3823,10 +4319,10 @@ function loadToolsFile(path, log, absolute = isAbsolute) {
   if (!absolute(path)) return none("LOCAL_AGENT_TOOLS_FILE is not absolute");
   let raw;
   try {
-    const st = statSync2(path);
+    const st = statSync3(path);
     if (!st.isFile()) return none(`${path} is not a file`);
     if (st.size > TOOLS_FILE_MAX_BYTES) return none(`${path} is over ${TOOLS_FILE_MAX_BYTES} bytes`);
-    raw = JSON.parse(readFileSync(path, "utf8"));
+    raw = JSON.parse(readFileSync3(path, "utf8"));
   } catch (err) {
     return none(`${path} could not be read (${err instanceof Error ? err.message : String(err)})`);
   }
@@ -3990,7 +4486,8 @@ function createWorkspaceBridge(tools, io, opts = {}) {
 // agents/local-agent/workers/lib/driver.ts
 var LINKS = {
   "claude-stream": claudeStreamLink,
-  "codex-app-server": codexAppServerLink
+  "codex-app-server": codexAppServerLink,
+  "copilot-acp": copilotAcpLink
 };
 var PUSH_NOTES = {
   yes: "The person agreed to your pull request: the app is pushing the branch and opening the pull request itself. You will not see the result. Do not push or open a pull request yourself.",
@@ -4027,7 +4524,7 @@ var WorkerDriver = class {
       }
     };
     const make = deps.link ?? LINKS[opts.entry.driver];
-    this.link = make(launchers, events, { label: opts.entry.label, setupTimeoutMs: this.setupMs, ...opts.agentHome ? { home: opts.agentHome } : {}, ...opts.restricted ? { restricted: true } : {} });
+    this.link = make(launchers, events, { label: opts.entry.label, setupTimeoutMs: this.setupMs, ...opts.agentHome ? { home: opts.agentHome } : {}, ...opts.restricted ? { restricted: true } : {}, ...opts.mcpTools ? { mcpTools: opts.mcpTools } : {} });
   }
   sessionId = null;
   streamIndex = 0;
@@ -4396,8 +4893,8 @@ ${e}`;
 };
 
 // agents/local-agent/workers/lib/env.ts
-import { accessSync, constants as fsConstants2, lstatSync as lstatSync2, realpathSync as realpathSync3, statSync as statSync3 } from "node:fs";
-import { basename as basename2, join as join2 } from "node:path";
+import { accessSync, constants as fsConstants2, lstatSync as lstatSync2, realpathSync as realpathSync4, statSync as statSync4 } from "node:fs";
+import { basename as basename2, join as join4 } from "node:path";
 function checkFromEnv(value) {
   if (value === void 0 || value === "") return null;
   if (value === "signin" || value === "turn") return value;
@@ -4422,11 +4919,11 @@ function realDir(path, name) {
   if (!path || !path.startsWith("/")) throw new WorkerLaunchError(`${name} is missing or not absolute`);
   let real;
   try {
-    real = realpathSync3(path);
+    real = realpathSync4(path);
   } catch {
     throw new WorkerLaunchError(`${name} does not exist: ${path}`);
   }
-  if (!statSync3(real).isDirectory()) throw new WorkerLaunchError(`${name} is not a folder: ${path}`);
+  if (!statSync4(real).isDirectory()) throw new WorkerLaunchError(`${name} is not a folder: ${path}`);
   return real;
 }
 function fenceDirFromEnv(dir, jobId) {
@@ -4434,7 +4931,7 @@ function fenceDirFromEnv(dir, jobId) {
   if (!dir || !dir.startsWith("/")) throw missing("LOCAL_AGENT_FENCE_DIR is missing or not absolute");
   let real;
   try {
-    real = realpathSync3(dir);
+    real = realpathSync4(dir);
   } catch {
     throw missing(`${dir} does not exist`);
   }
@@ -4442,7 +4939,7 @@ function fenceDirFromEnv(dir, jobId) {
   for (const name of [jobId, `${jobId}.open`]) {
     let ok = false;
     try {
-      ok = lstatSync2(join2(real, name)).isFile();
+      ok = lstatSync2(join4(real, name)).isFile();
     } catch {
     }
     if (!ok) throw missing(`${name} is not in ${dir}`);
@@ -4506,12 +5003,12 @@ function workerLaunchFromEnv(env, registry) {
   if (basename2(binPath) !== entry.cli) throw new WorkerLaunchError(`LOCAL_AGENT_WORKER_BIN is not ${entry.label}'s CLI (${entry.cli}): ${binPath}`);
   let bin;
   try {
-    bin = realpathSync3(binPath);
+    bin = realpathSync4(binPath);
     accessSync(bin, fsConstants2.X_OK);
   } catch {
     throw new WorkerLaunchError(`the ${entry.label} CLI is not an executable file: ${binPath}`);
   }
-  if (!statSync3(bin).isFile()) throw new WorkerLaunchError(`LOCAL_AGENT_WORKER_BIN is not a file: ${binPath}`);
+  if (!statSync4(bin).isFile()) throw new WorkerLaunchError(`LOCAL_AGENT_WORKER_BIN is not a file: ${binPath}`);
   return {
     worker,
     entry,
@@ -4697,7 +5194,7 @@ ${opts.workspaceInstructions}` } : opts.restricted ? { instructions: base } : {}
 }
 
 // agents/local-agent/workers/lib/toolchains.ts
-import { join as join3 } from "node:path";
+import { join as join5 } from "node:path";
 var TOOLCHAIN_VARS = [
   { name: "RUSTUP_HOME", root: ".rustup", present: ".rustup/toolchains" },
   { name: "NVM_DIR", root: ".nvm", present: ".nvm" },
@@ -4706,7 +5203,7 @@ var TOOLCHAIN_VARS = [
 ];
 function toolchainEnv(realHome, exists) {
   const env = {};
-  for (const v of TOOLCHAIN_VARS) if (exists(join3(realHome, v.present))) env[v.name] = join3(realHome, v.root);
+  for (const v of TOOLCHAIN_VARS) if (exists(join5(realHome, v.present))) env[v.name] = join5(realHome, v.root);
   return env;
 }
 
@@ -4719,7 +5216,7 @@ var O_EXLOCK = 32;
 function acquireJobLock(dir) {
   const exlock = process.platform === "darwin" ? O_EXLOCK : 0;
   try {
-    return openSync2(join4(dir, ".launcher.lock"), fsConstants3.O_RDWR | fsConstants3.O_CREAT | exlock | fsConstants3.O_NONBLOCK, 384);
+    return openSync2(join6(dir, ".launcher.lock"), fsConstants3.O_RDWR | fsConstants3.O_CREAT | exlock | fsConstants3.O_NONBLOCK, 384);
   } catch (err) {
     const code = err.code;
     if (code === "EAGAIN" || code === "EWOULDBLOCK") return null;
@@ -4728,7 +5225,7 @@ function acquireJobLock(dir) {
 }
 function realpathOrNull(p) {
   try {
-    return realpathSync4(p);
+    return realpathSync5(p);
   } catch {
     return null;
   }
@@ -4841,11 +5338,17 @@ async function runWorker(opts = {}) {
       { sessionId: launch.jobId, home: launch.home, tmpRoot: launch.tmpdir, lang: launch.lang, env }
     );
     if (exiting) return;
-    const node = realpathSync4(process.execPath);
-    const prepared = prepareAgentHome(realpathSync4(process.cwd()), launch.home, entry);
+    const node = realpathSync5(process.execPath);
+    const prepared = prepareAgentHome(realpathSync5(process.cwd()), launch.home, entry);
     const agentHome = prepared.home;
-    agentTmp = realpathSync4(mkdtempSync(AGENT_TMP_PREFIX));
+    agentTmp = realpathSync5(mkdtempSync(AGENT_TMP_PREFIX));
     const extraEnv = entryEnv(entry, { cli: launch.bin, tmp: agentTmp, home: agentHome });
+    const copilotDist = entry.driver === "copilot-acp" ? copilotDistDir(launch.bin, launch.home) : null;
+    if (entry.driver === "copilot-acp") {
+      if (!copilotDist) throw new WorkerLaunchError(`${label} isn't set up on this Mac yet. Open Terminal and run \`copilot login\`, then try again.`);
+      extraEnv.COPILOT_CLI_DIST_DIR = copilotDist;
+      seedCopilotAccount(launch.home, extraEnv.COPILOT_HOME ?? join6(agentHome, ".copilot"));
+    }
     const manager = createManagerTools((event, pullRequest) => driver?.onManagerEvent(event, pullRequest), launch.mode, { restricted: launch.restricted });
     const tools = loadToolsFile(launch.toolsFile, log);
     workspace = tools ? createWorkspaceBridge(tools, { write: (line) => !silenced && write(line), log, turn: () => driver?.currentTurnId() ?? null }) : null;
@@ -4859,9 +5362,9 @@ async function runWorker(opts = {}) {
     if (exiting) return;
     const readRoots = agentReadRoots(
       // This Node, for a CLI that is a `#!/usr/bin/env node` script (an npm install of Codex).
-      { bin: launch.bin, toolPath: launch.toolPath, home: launch.home, extra: [(await nodeRuntimeRoot(node)).runtime] },
+      { bin: launch.bin, toolPath: launch.toolPath, home: launch.home, extra: [(await nodeRuntimeRoot(node)).runtime, ...copilotDist ? [copilotDist] : []] },
       realpathOrNull,
-      existsSync2
+      existsSync3
     );
     const profile = buildAgentProfile({
       home: launch.home,
@@ -4885,9 +5388,9 @@ async function runWorker(opts = {}) {
     });
     const environment = agentEnv(
       // The person's tool PATH first; this Node last, for a CLI that is a `#!/usr/bin/env node` script.
-      { home: agentHome, path: `${launch.toolPath}:${dirname2(node)}`, lang: launch.lang, tmpdir: agentTmp, user: userInfo2().username },
+      { home: agentHome, path: `${launch.toolPath}:${dirname3(node)}`, lang: launch.lang, tmpdir: agentTmp, user: userInfo2().username },
       // The person's toolchains (read-only), then the registry entry's own settings.
-      { ...toolchainEnv(launch.home, existsSync2), ...extraEnv }
+      { ...toolchainEnv(launch.home, existsSync3), ...extraEnv }
     );
     const sandboxed = { cwd: launch.folder, env: environment };
     const launchers = {
@@ -4909,6 +5412,8 @@ async function runWorker(opts = {}) {
         model: launch.model,
         effort: launch.effort,
         ...launch.restricted ? { restricted: true } : {},
+        // Every tool the MCP server lists, as it lists them (mcp-http.ts): a CLI may have to be told them by name.
+        mcpTools: [...managerToolsFor(launch.restricted).map((t) => t.name), ...tools?.tools.map((t) => t.name) ?? []],
         ...check ? { setupTimeoutMs: CHECK_SETUP_MS } : {}
       },
       {
@@ -4960,7 +5465,7 @@ function runReturnLogins(env = process.env, registry) {
     const all = registry ?? loadRegistry();
     if (!worker || !Object.hasOwn(all, worker)) throw new WorkerLaunchError(`no worker is called ${JSON.stringify(worker ?? null)}`);
     if (!env.HOME?.startsWith("/")) throw new WorkerLaunchError("HOME is missing or not absolute");
-    const returned = returnLoginFiles(realpathSync4(process.cwd()), realpathSync4(env.HOME), all[worker], (l) => process.stderr.write(`${l}
+    const returned = returnLoginFiles(realpathSync5(process.cwd()), realpathSync5(env.HOME), all[worker], (l) => process.stderr.write(`${l}
 `));
     write({ type: "logins", returned });
     return 0;
