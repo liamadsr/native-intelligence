@@ -1,4 +1,4 @@
-// The Brand panel of a Studio project's overview page: the brand summary, and, on Edit, the project's brand kit:
+// The Brand panel of a Studio project's page: the brand summary, and, on Edit, the project's brand kit:
 // name, palette (named colour tokens), the two font roles (upload the brand's files or name a free family), the
 // logos with the approved logo colour per ground, and the rest of the kit as raw JSON ("Brand rules"), where a brand
 // folder's brand.json, fonts.json, rules.json or sound.json can also be pasted. Errors show where they happened.

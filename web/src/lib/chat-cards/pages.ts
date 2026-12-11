@@ -520,8 +520,9 @@ export function pageBaseQuery(spec: PageCardSpec): CardQuery {
 }
 
 /**
- * A card saved before Knowledge split in two (Liam, 11-21), in a chat's show
- * result or opened card: on Knowledge's old library tab, or on a package,
+ * A Studio card saved with a video's or a Studio project's name is titled
+ * "Studio", as every Studio card is now. A card saved before Knowledge split
+ * in two (Liam, 11-21), in a chat's show result or opened card: on Knowledge's old library tab, or on a package,
  * it is the Library's now, and opens there; on its old claims tab, it is
  * Knowledge, which has no tabs. Every other value comes back as it is, for
  * the checks to judge.
@@ -529,6 +530,9 @@ export function pageBaseQuery(spec: PageCardSpec): CardQuery {
 export function upgradeSavedPageSpec(value: unknown): unknown {
   if (!value || typeof value !== 'object') return value
   const v = value as Record<string, unknown>
+  // The Studio's card is "Studio" wherever it opens (its header names the project and video after it): one saved
+  // with a video's or a project's name is too.
+  if (v.kind === 'studio' && typeof v.title === 'string' && v.title !== PAGE_KINDS.studio.label) return { ...v, title: PAGE_KINDS.studio.label }
   if (v.kind !== 'knowledge' || (v.tab === undefined && v.target === undefined)) return value
   const { tab, ...rest } = v
   const onPackage = (v.target as { type?: unknown } | undefined)?.type === 'package'

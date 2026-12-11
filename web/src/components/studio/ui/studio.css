@@ -852,9 +852,28 @@
 .ni-studio .timeline-lanes.tool-hand,.ni-studio .timeline-lanes.tool-hand *{cursor:grab!important}.ni-studio .timeline-lanes.panning,.ni-studio .timeline-lanes.panning *{cursor:grabbing!important}
 .ni-studio .timeline-lanes.tool-blade,.ni-studio .timeline-lanes.tool-blade *{cursor:crosshair!important}
 .ni-studio .timeline-lanes.tool-zoom,.ni-studio .timeline-lanes.tool-zoom *{cursor:zoom-in!important}
-.ni-studio .timeline-lanes.tool-blade .timeline-ruler,.ni-studio .timeline-lanes.tool-zoom .timeline-ruler{cursor:pointer!important}
+.ni-studio .timeline-lanes.tool-zoom .timeline-ruler{cursor:pointer!important}
 .ni-studio .tl-marquee{position:absolute;z-index:30;pointer-events:none;border:1px solid var(--st-selected-line);background:var(--st-selected);border-radius:2px}
 .ni-studio .tl-blade-line{position:absolute;top:0;bottom:0;width:0;border-left:1px dashed var(--st-hue-orange);pointer-events:none;z-index:29}
+/* Over the ruler the Blade cuts every track: a solid line down all of them. */
+.ni-studio .tl-blade-line.all{border-left:2px solid var(--st-hue-orange);margin-left:-1px}
+/* The main storyline: each clip sits at its own frames (placed, not flowed), so a drag or a trim never reflows the lane. */
+.ni-studio .clip-lane>.clip-block{position:absolute;top:3px;bottom:3px;margin:0;border-left:1px solid transparent;border-right:1px solid transparent;background-clip:padding-box}
+.ni-studio .timeline-lanes.tool-select .clip-select{cursor:grab}.ni-studio .timeline-lanes.tool-select .clip-select:active{cursor:grabbing}
+.ni-studio .timeline-lanes.tool-trim .clip-select{cursor:ew-resize}.ni-studio .timeline-lanes.tool-trim .clip-trim{cursor:col-resize}
+/* Moving clips: the others slide aside; the gap they leave shows where the moved clips land; a copy follows the pointer. */
+.ni-studio .clip-lane.reordering>.clip-block{transition:left .14s ease,width .14s ease}
+.ni-studio .clip-block.drop-slot{background:none;box-shadow:none;outline:1px dashed var(--st-text-faint);outline-offset:-2px}
+.ni-studio .clip-block.drop-slot>*{visibility:hidden}
+.ni-studio .clip-ghost{position:absolute;top:1px;bottom:1px;z-index:9;pointer-events:none;display:flex;align-items:center;justify-content:center;padding:0 8px;overflow:hidden;border-radius:var(--st-r-md);color:var(--st-text);opacity:.94;background:linear-gradient(180deg,color-mix(in oklab,var(--st-hue-teal) var(--st-tint-strong),var(--st-raised)),color-mix(in oklab,var(--st-hue-teal) var(--st-tint-strong),var(--st-raised)));box-shadow:inset 0 0 0 1.5px var(--st-text),var(--st-elev-lg)}
+/* What a drag or trim is doing, by how much, at the edit. */
+.ni-studio .tl-edit-readout{position:absolute;top:-20px;transform:translateX(-50%);z-index:12;pointer-events:none;padding:1px 6px;border-radius:var(--st-r-sm);background:var(--st-popover);border:1px solid var(--st-line-strong);color:var(--st-text);font-size:11px;white-space:nowrap;font-variant-numeric:tabular-nums}
+/* Markers (M) sit on the ruler; a range (I, O or X) shades every lane. */
+.ni-studio .tl-marker{position:absolute;bottom:1px;width:10px;height:11px;margin-left:-5px;padding:0!important;border:0;border-radius:0;background:var(--st-hue-orange);clip-path:polygon(0 0,100% 0,100% 55%,50% 100%,0 55%);z-index:3;cursor:pointer}
+.ni-studio .tl-marker:hover{background:var(--st-hue-orange);filter:brightness(1.2)}
+.ni-studio .tl-range{position:absolute;top:0;bottom:0;z-index:7;pointer-events:none;background:color-mix(in oklab,var(--st-hue-amber) 9%,transparent);border-left:1.5px solid var(--st-hue-amber);border-right:1.5px solid var(--st-hue-amber)}
+.ni-studio .tl-range-mark{position:absolute;bottom:0;height:3px;background:var(--st-hue-amber);pointer-events:none}
+.ni-studio .shuttle-rate{font-size:11px;color:var(--st-text);font-variant-numeric:tabular-nums;padding:1px 6px;border-radius:var(--st-r-sm);background:var(--st-selected)}
 
 /* Transitions at cuts: a small ramp at the clip's head (or tail for the fade out). */
 .ni-studio .clip-transition{position:absolute;top:0;left:0;width:18px;height:100%;pointer-events:none;z-index:2;background:linear-gradient(to right,var(--st-fill-strong),transparent);border-left:2px solid var(--st-text-faint)}
@@ -914,11 +933,7 @@
 
 /* ── Project chooser ── */
 .ni-studio .chooser-backdrop{position:fixed;inset:0;z-index:45;display:flex;align-items:center;justify-content:center;padding:32px;background:var(--st-overlay)}
-.ni-studio .chooser{width:min(1180px,100%);height:min(780px,100%);display:grid;grid-template-columns:256px minmax(0,1fr);background:var(--st-raised-glass);border:1px solid var(--st-line-strong);border-radius:var(--st-r-2xl);overflow:hidden;box-shadow:var(--st-elev-lg)}
-.ni-studio .chooser-side{display:flex;flex-direction:column;gap:8px;padding:20px 16px;background:var(--st-panel-glass);border-right:1px solid var(--st-line);min-height:0}
-.ni-studio .chooser-brand{display:flex;align-items:center;gap:10px;padding:2px 4px 6px}.ni-studio .chooser-brand strong{font-size:14px}
-.ni-studio .chooser-brand-mark{width:26px;height:26px;border-radius:var(--st-r);background:var(--st-primary);display:grid;place-items:center}.ni-studio .chooser-brand-mark span{width:8px;height:8px;border-radius:50%;background:var(--st-on-primary)}
-.ni-studio .chooser-side-label{margin:16px 4px 2px;font-size:11px;letter-spacing:.07em;text-transform:uppercase;color:var(--st-text-faint)}
+.ni-studio .chooser{width:min(1180px,100%);height:min(780px,100%);display:flex;flex-direction:column;background:var(--st-raised-glass);border:1px solid var(--st-line-strong);border-radius:var(--st-r-2xl);overflow:hidden;box-shadow:var(--st-elev-lg)}
 .ni-studio .chooser-start{display:flex;align-items:flex-start;justify-content:flex-start;gap:12px;width:100%;padding:12px;text-align:left;white-space:normal;border:1px solid var(--st-line);background:var(--st-raised-glass);border-radius:var(--st-r-xl)}
 .ni-studio .chooser-start:hover:not(:disabled){background:var(--st-hover);border-color:var(--st-line-strong)}
 .ni-studio .chooser-start b{display:block;font-size:14px;font-weight:600;color:var(--st-text)}
@@ -926,13 +941,9 @@
 .ni-studio .chooser-start-icon{flex:none;width:30px;height:30px;border-radius:var(--st-r);display:grid;place-items:center;background:var(--st-control-glass);color:var(--st-text)}
 .ni-studio .chooser-start.record .chooser-start-icon{background:var(--st-danger-soft)}
 .ni-studio .chooser-start.record .rec-dot{width:10px;height:10px;background:var(--st-danger);box-shadow:0 0 0 3px color-mix(in oklab,var(--st-danger) 20%,transparent)}
-.ni-studio .chooser-side-note{margin:auto 4px 0;font-size:12px;line-height:16px;color:var(--st-text-faint)}
 .ni-studio .chooser-main{display:flex;flex-direction:column;min-width:0;min-height:0}
-.ni-studio .chooser-head{display:flex;align-items:center;gap:16px;padding:20px 24px 16px}
-.ni-studio .chooser-head>div{min-width:0}.ni-studio .chooser-head h2{margin:0;font-size:18px;font-weight:600}.ni-studio .chooser-head>div>span{display:block;margin-top:2px;font-size:12px;color:var(--st-text-faint)}
-.ni-studio .chooser-search{margin-left:auto;width:260px;padding:7px 11px;background:var(--st-panel-glass);border:1px solid var(--st-input);border-radius:var(--st-r);font-size:14px}
+.ni-studio .chooser-search{width:260px;padding:7px 11px;background:var(--st-panel-glass);border:1px solid var(--st-input);border-radius:var(--st-r);font-size:14px}
 .ni-studio .chooser-search:focus{border-color:var(--st-focus)}
-.ni-studio .chooser-close{flex:none;width:30px;height:30px;padding:0;color:var(--st-text-2)}
 .ni-studio .chooser-error{margin:0 24px 8px}
 .ni-studio .chooser-grid{flex:1;min-height:0;overflow-y:auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(212px,1fr));gap:14px;align-content:start;padding:4px 20px 24px}
 .ni-studio .chooser-card{position:relative;display:flex;flex-direction:column;padding:8px;border:1px solid transparent;border-radius:var(--st-r-xl);cursor:default;user-select:none;outline:none}
@@ -958,19 +969,15 @@
 .ni-studio .chooser-menu-sep{height:1px;margin:4px 6px;background:var(--st-line)}
 .ni-studio .chooser-confirm{padding:6px 10px;font-size:12px;line-height:16px;color:var(--st-text);white-space:normal}
 .ni-studio .chooser-empty{grid-column:1/-1;display:flex;flex-direction:column;align-items:center;gap:6px;max-width:440px;margin:60px auto;text-align:center}.ni-studio .chooser-empty strong{font-size:14px}.ni-studio .chooser-empty span{font-size:14px;line-height:20px;color:var(--st-text-faint)}
-.ni-studio .chooser-foot{display:flex;align-items:center;gap:8px;padding:12px 20px;border-top:1px solid var(--st-line);background:var(--st-panel-glass)}
-.ni-studio .chooser-foot>span{flex:1;min-width:0;font-size:12px;color:var(--st-text-faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.ni-studio .chooser-foot b{font-weight:500;color:var(--st-text)}
-.ni-studio .chooser-foot button{padding:7px 14px}
-@container studio (max-width:1100px){.ni-studio .chooser{grid-template-columns:220px minmax(0,1fr)}.ni-studio .chooser-backdrop{padding:20px}}
 
-/* ── Pages: Overview, Storyboard, Cast ── */
+/* ── Pages: Script (overview), Storyboard, Cast ── */
 .ni-studio .film-pages{flex:1;min-height:0;display:flex;overflow:hidden;background:var(--st-bg)}
 .ni-studio .film-page{flex:1;min-width:0;min-height:0;display:flex}
 .ni-studio .film-main{flex:1;min-width:0;min-height:0;display:flex;flex-direction:column;overflow-y:auto;padding:20px 24px 32px}
 .ni-studio .film-side{width:384px;flex:none;min-height:0;overflow-y:auto;padding:16px 16px 24px;background:var(--st-panel-glass);border-left:1px solid var(--st-line)}
 @container studio (max-width:1350px){.ni-studio .film-side{width:340px}}
 .ni-studio .film-toolbar{display:flex;align-items:flex-end;justify-content:space-between;flex-wrap:wrap;gap:12px 16px;margin-bottom:18px}
-.ni-studio .film-toolbar-title{min-width:0}.ni-studio .film-toolbar-title h2{margin:0;font-size:18px;font-weight:600}.ni-studio .film-toolbar-title>span{display:block;margin-top:3px;font-size:12px;color:var(--st-text-faint)}
+.ni-studio .film-toolbar-title{min-width:0}.ni-studio .film-toolbar-title h2{margin:0;font-size:18px;font-weight:600}.ni-studio .film-toolbar-title>span{display:block;font-size:12px;color:var(--st-text-faint)}
 .ni-studio .film-toolbar-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .ni-studio .film-toolbar-actions>button{padding:6px 11px;font-size:14px;border:1px solid transparent;background:var(--st-secondary);border-radius:var(--st-r)}
 .ni-studio .film-toolbar-actions>button:hover:not(:disabled){background:var(--st-secondary-hover)}
@@ -1011,13 +1018,11 @@
 .ni-studio .ov-script-docs{position:relative;margin-left:auto;display:flex;align-items:baseline;gap:6px;flex-wrap:wrap}.ni-studio .ov-script-docs .ov-script-note{font-size:12px;color:var(--st-text-faint);font-style:normal;max-width:360px}
 .ni-studio .ov-doc-picker{position:absolute;right:0;top:calc(100% + 6px);z-index:20;width:300px;max-height:320px;overflow:auto;padding:8px;border-radius:var(--st-r);background:var(--st-popover);border:1px solid var(--st-line-strong);box-shadow:var(--st-elev-md)}.ni-studio .ov-doc-picker input{width:100%;box-sizing:border-box;margin:0 0 6px;padding:6px 8px;border-radius:var(--st-r-md);border:1px solid var(--st-input);background:var(--st-popover);color:inherit;font-size:14px}.ni-studio .ov-doc-picker p{margin:6px 4px;font-size:14px;color:var(--st-text-faint)}.ni-studio .ov-doc-picker ul{list-style:none;margin:0;padding:0}.ni-studio .ov-doc-picker li button{display:block;width:100%;text-align:left;padding:6px 8px;border:0;border-radius:var(--st-r-md);background:none;color:inherit;font-size:14px;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ni-studio .ov-doc-picker li button:hover{background:var(--st-hover)}
 
-/* Overview */
+/* Script (the overview page) */
 .ni-studio .ov-page{display:block;overflow-y:auto}
 .ni-studio .ov-inner{max-width:1200px;margin:0 auto;padding:28px 32px 48px}
 .ni-studio .ov-head{display:grid;grid-template-columns:minmax(0,1fr) minmax(300px,400px);gap:28px;align-items:start;margin-bottom:32px}
 .ni-studio .ov-title{min-width:0}
-.ni-studio .film-kicker{font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--st-text)}
-.ni-studio .ov-title h1{margin:6px 0 12px;font-size:18px;line-height:28px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ni-studio .ov-meta{display:flex;flex-wrap:wrap;gap:6px}
 .ni-studio .ov-meta span{padding:3px 10px;border-radius:999px;background:var(--st-raised-glass);border:1px solid var(--st-line);color:var(--st-text-2);font-size:12px}
 .ni-studio .ov-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-top:20px}
@@ -1102,9 +1107,11 @@
 
 /* Format picker (preview header) and the platform's safe zones over the preview. */
 .ni-studio .format-picker{position:relative;display:inline-flex;align-items:center;gap:8px}
-.ni-studio .format-button{display:inline-flex;align-items:center;gap:8px;height:30px;padding:0 10px;border-radius:var(--st-r);border:1px solid transparent;background:var(--st-secondary);color:var(--st-text);font-size:12px}
-.ni-studio .format-button:hover:not(:disabled){background:var(--st-secondary-hover)}
-.ni-studio .format-button:hover{border-color:var(--st-line-strong)}.ni-studio .format-button:focus-visible{outline:2px solid var(--st-focus);outline-offset:2px}
+/* A pill like the page tabs above it (same faint fill and border), 24px like the other controls in a page's rows. */
+.ni-studio .format-picker .format-button{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 7px 0 10px;border-radius:999px;border:1px solid color-mix(in oklab,var(--st-text) 6%,transparent);background:color-mix(in oklab,var(--st-text) 3%,transparent);color:var(--st-text-2);font-size:12px;line-height:1}
+.ni-studio .format-picker .format-button:hover:not(:disabled),.ni-studio .format-picker .format-button[aria-expanded=true]{background:color-mix(in oklab,var(--st-text) 8%,transparent);color:var(--st-text)}
+.ni-studio .format-picker .format-button>svg{opacity:.6}.ni-studio .format-picker .format-button .format-meta{color:var(--st-text-faint)}
+.ni-studio .format-picker .format-button:focus-visible{outline:2px solid var(--st-focus);outline-offset:1px}
 .ni-studio .format-shape{display:inline-block;border:1.5px solid currentColor;border-radius:2px;opacity:.85;flex:none}
 .ni-studio .format-meta{color:var(--st-text-faint);font-variant-numeric:tabular-nums}.ni-studio .format-busy{color:var(--st-text)}.ni-studio .format-error{color:var(--st-warn-text);font-size:12px}
 .ni-studio .format-menu{position:absolute;top:36px;left:0;z-index:50;width:300px;padding:6px;border-radius:var(--st-r-xl);border:1px solid var(--st-line-strong);background:var(--st-popover);box-shadow:var(--st-elev-md)}
@@ -1240,7 +1247,6 @@
 .ni-studio .app-main{flex:1;min-width:0;min-height:0;display:flex;flex-direction:column;overflow:hidden}
 .ni-studio .with-tabs .app-header{grid-template-columns:minmax(0,1fr) auto;height:48px;padding:0 16px 0 20px}
 .ni-studio .studio-tabs{position:relative;z-index:30;height:var(--st-tabs-h);flex:none;display:flex;align-items:center;gap:4px;padding:0 10px;overflow-x:auto;overflow-y:hidden;scrollbar-width:none}
-.ni-studio .studio-tabs-group{display:flex;align-items:center;gap:4px}
 .ni-studio .studio-tabs .studio-tab{height:28px;flex:none;display:inline-flex;align-items:center;margin:0;padding:0 12px;border:1px solid color-mix(in oklab,var(--st-text) 6%,transparent);border-radius:999px;background:color-mix(in oklab,var(--st-text) 3%,transparent);color:var(--st-text-faint);font-size:13px;line-height:1;white-space:nowrap;transition:background-color .15s,color .15s}
 .ni-studio .studio-tabs .studio-tab:hover:not(:disabled):not(.active){background:color-mix(in oklab,var(--st-text) 6%,transparent);color:var(--st-text)}
 .ni-studio .studio-tabs .studio-tab.active{border-color:color-mix(in oklab,var(--st-text) 8%,transparent);background:color-mix(in oklab,var(--st-text) 10%,transparent);color:var(--st-text)}
@@ -1260,8 +1266,7 @@
 .ni-studio .studio-top .panel-toggle.active{border-color:color-mix(in oklab,var(--st-text) 8%,transparent);background:color-mix(in oklab,var(--st-text) 10%,transparent);color:var(--st-text)}
 .ni-studio .studio-top .panel-toggle:focus-visible{outline:2px solid var(--st-focus);outline-offset:1px}
 .ni-studio .studio-top .panel-toggle svg{width:15px;height:15px}
-/* Projects and videos (the chooser) is one of the tabs' pages: it takes the content's place under the tabs, never theirs. */
-.ni-studio .app.with-tabs .chooser-backdrop{top:var(--st-tabs-h)}
+/* Only a video has the tab row (AppRail.tsx): the Studio's home and a Studio project's page start at the card's top. */
 /* The Edit view's preview toolbar: the format and the frame size, and the preview quality on the right (the side
    panels' toggles are in the header). The frame size and the quality stay on one line, and leave first when the
    preview is narrow. */
@@ -1276,6 +1281,8 @@
 .ni-studio .workspace:has(>.project-library:not([hidden]))>.asset-browser{flex-shrink:1}
 .ni-studio .workspace:has(>.asset-browser)>.project-library{flex-shrink:1;min-width:260px}
 .ni-studio .preview-toolbar:has(>.preview-format){justify-content:flex-start;gap:8px}
+/* Room for the 24px Format pill (the row's 22px pushed the old 30px button out of the top of the page). */
+.ni-studio .preview-toolbar:not(.motion-preview-toolbar):has(>.preview-format){padding-bottom:6px}
 .ni-studio .preview-toolbar:has(>.preview-format)>.quality-label{margin-left:auto;color:var(--st-text-faint);font-size:11px}
 .ni-studio .preview-toolbar:has(>.preview-format) .preview-format{display:flex;align-items:center;gap:10px}
 .ni-studio .preview-toolbar:has(>.preview-format) .preview-format>.format-meta{color:var(--st-text-faint);font-size:11px}
@@ -1309,8 +1316,9 @@
    every other page (Liam, 11-22: "a bit less tall and more slick … clean like apple made it"). */
 [data-card-header] .ni-studio .with-tabs .app-header .hdr-right[data-studio-header-actions]{gap:2px}
 [data-card-header] .ni-studio .with-tabs .app-header .hdr-right[data-studio-header-actions]>button,[data-card-header] .ni-studio .with-tabs .app-header .hdr-right[data-studio-header-actions] .cost-chip,[data-card-header] .ni-studio .with-tabs .app-header .hdr-right[data-studio-header-actions] .hdr-menu-wrap>button{height:24px;min-width:24px;border-radius:999px;font-size:12px;gap:4px}
-[data-card-header] .ni-studio .with-tabs .app-header .hdr-right[data-studio-header-actions]>button:not(.hdr-record):not(.hdr-share):not(.primary),[data-card-header] .ni-studio .with-tabs .app-header .hdr-right[data-studio-header-actions] .hdr-menu-wrap>button{width:24px;min-width:24px;padding:0}
-[data-card-header] .ni-studio .with-tabs .app-header .hdr-right[data-studio-header-actions] :is(.hdr-record,.hdr-share,.primary,.cost-chip){padding:0 10px}
+[data-card-header] .ni-studio .with-tabs .app-header .hdr-right[data-studio-header-actions]>button:not(.hdr-record):not(.hdr-share):not(.primary):not(.hdr-new),[data-card-header] .ni-studio .with-tabs .app-header .hdr-right[data-studio-header-actions] .hdr-menu-wrap>button{width:24px;min-width:24px;padding:0}
+[data-card-header] .ni-studio .with-tabs .app-header .hdr-right[data-studio-header-actions] :is(.hdr-record,.hdr-share,.primary,.hdr-new,.cost-chip){padding:0 10px}
+[data-card-header] .ni-studio .with-tabs .app-header .hdr-right[data-studio-header-actions] .hdr-new svg:last-child{width:12px;height:12px;opacity:.7}
 [data-card-header] .ni-studio .with-tabs .app-header .hdr-right[data-studio-header-actions] .primary{margin-left:2px}
 [data-card-header] .ni-studio .with-tabs .app-header .hdr-right[data-studio-header-actions] :is(button,.cost-chip) svg{width:14px;height:14px}
 
@@ -1356,15 +1364,10 @@
 /* A project's overview (CampaignPage): its ads, what they share, notes. */
 .ni-studio .project-main{overflow-y:auto;padding:26px 34px 40px;display:flex;flex-direction:column;gap:26px}
 .ni-studio .project-loading{color:var(--st-text-faint);padding:40px}
-.ni-studio .project-head{display:flex;flex-direction:column;gap:4px}
-.ni-studio .project-kicker{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--st-text-faint)}
-.ni-studio .project-head h1{margin:0;font-size:18px;font-weight:600;color:var(--st-text);cursor:text;align-self:flex-start;border-radius:var(--st-r-md);padding:0 4px;margin-left:-4px}
-.ni-studio .project-head h1:hover{background:var(--st-hover)}
-.ni-studio .project-title-input{font-size:18px;font-weight:600;max-width:560px;padding:0 4px;margin-left:-5px;background:var(--st-raised-glass);border:1px solid var(--st-line-strong);border-radius:var(--st-r-md);color:var(--st-text)}
-.ni-studio .project-head p{margin:0;color:var(--st-text-faint);font-size:14px}
 .ni-studio .project-section{display:flex;flex-direction:column;gap:12px}
 .ni-studio .project-section-head{display:flex;align-items:center;gap:10px}
 .ni-studio .project-section-head h2{margin:0;font-size:14px;font-weight:600;color:var(--st-text)}
+.ni-studio .project-count{font-size:12px;color:var(--st-text-faint)}
 .ni-studio .project-new{margin-left:auto;display:flex;align-items:center;gap:6px;padding:6px 13px;border:0;border-radius:var(--st-r-md);background:var(--st-selected);color:var(--st-text);font-size:12px}
 .ni-studio .project-new:hover:not(:disabled){background:var(--st-hover)}
 .ni-studio .project-link{margin-left:auto;padding:4px 10px;border:0;border-radius:var(--st-r-md);background:transparent;color:var(--st-text);font-size:12px}
@@ -1448,7 +1451,7 @@
 /* Background: built-in starters under your images; transcription progress (server jobs). */
 .ni-studio .bg-starters{margin-top:14px}
 .ni-studio .transcription-controls .transcription-progress{display:block;width:100%;margin:6px 0 10px}
-/* Brand kit (BrandKitPanel) and static ads (StaticAdsSection) on a Studio project's overview page. */
+/* Brand kit (BrandKitPanel) and static ads (StaticAdsSection) on a Studio project's page. */
 .ni-studio .brand-kit.editing{grid-column:1/-1}
 .ni-studio .brand-kit-form{display:flex;flex-direction:column;gap:14px;font-size:14px}
 .ni-studio .brand-kit-label{display:block;font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--st-text-faint);margin-bottom:4px}
@@ -1518,7 +1521,7 @@
 .ni-studio{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}
 .ni-studio :is(.ov-page,.sb-page,.cast-page,.film-page,.project-page,.chooser,.modal,.cg-panel,.cost-pop){font-size:14px;line-height:1.43}
 .ni-studio :is(.ov-page,.sb-page,.cast-page,.film-page,.project-page,.chooser,.modal) :is(small,.hint){font-size:12px;line-height:16px}
-.ni-studio :is(.film-kicker,.project-kicker,.chooser-side-label,.brand-kit-label){font-size:11px;font-weight:500;letter-spacing:.05em;color:var(--st-text-faint)}
+.ni-studio .brand-kit-label{font-size:11px;font-weight:500;letter-spacing:.05em;color:var(--st-text-faint)}
 .ni-studio .brand-kit-label,.ni-studio :is(.modal,.chooser,.film-page,.project-page,.inputs-panel) .field-label{font-size:12px;font-weight:500;letter-spacing:0;text-transform:none;color:var(--st-text-faint)}
 .ni-studio :is(.timecode,.ruler-mark,.clip-duration,.field-label output,.cost-chip,.hdr-save,.ov-time,.ov-len,.sb-len,.chooser-meta){font-variant-numeric:tabular-nums}
 
@@ -1550,7 +1553,7 @@
 .ni-studio :is(.subtle-button,.full-button):hover:not(:disabled){background:var(--st-secondary-hover)}
 .ni-studio .full-button{min-height:32px;padding:6px 12px}
 .ni-studio :is(.film-toolbar-actions,.project-section-head,.film-section-head,.ov-actions,.cast-card-actions,.chooser-group-head,.ov-script-docs,.ov-ready-head) button{min-height:32px;padding:0 12px;font-size:12px;font-weight:500;border-radius:var(--st-r-md)}
-.ni-studio .modal-actions button,.ni-studio .chooser-foot button{min-height:36px;padding:8px 16px;font-size:14px;font-weight:500}
+.ni-studio .modal-actions button{min-height:36px;padding:8px 16px;font-size:14px;font-weight:500}
 
 /* Tab strips and segmented choices: the app's tabs (a muted track, the chosen one lifted onto the background). */
 .ni-studio :is(.segmented,.hdr-tabs,.record-mode-tabs,.project-library-tabs){display:flex;gap:2px;padding:3px;background:var(--st-secondary);border:0;border-radius:var(--st-r)}
@@ -1817,15 +1820,29 @@
 }
 .ni-studio .rd-dialog .rd-foot-live .rd-foot-actions{flex:1;justify-content:space-between}
 
-/* Projects and videos is one of the tabs' pages (AppRail.tsx), drawn as a page of the Studio: it takes the content's
-   place under the tabs (top:var(--st-tabs-h), with the tabs' rules), on the Studio's own ground, and dims nothing
-   (a dim inside the card would stop at the card's title bar). No frame, no close button: the tabs, Esc and ⌘O leave
-   it; its side column of starts and its footer sit on the same ground, set apart by space. */
+/* The Studio's home (ProjectChooser.tsx), its top level, drawn as a page of the Studio over the video open behind it:
+   the card's whole body, on the Studio's own ground, dimming nothing (a dim inside the card would stop at the card's
+   title bar). No frame, no title row, no close button: the card header names it and holds its Search and New; a
+   project's name, a video, Esc and ⌘O leave it. Outside a card the two stand in a row at its top. */
 .ni-studio .chooser-backdrop{padding:0;background:transparent}
 .ni-studio .chooser{width:100%;height:100%;border:0;border-radius:0;box-shadow:none;background:transparent}
-.ni-studio .chooser-side{background:transparent;border-right:0;padding:16px 16px 20px 8px}
-.ni-studio .chooser-foot{background:transparent}
-@container studio (max-width:1100px){.ni-studio .chooser-backdrop{padding:0}}
+.ni-studio .chooser-toolbar{display:flex;align-items:center;justify-content:flex-end;gap:8px;padding:14px 20px 6px}
+.ni-studio .chooser-groups{padding-top:12px}
+.ni-studio .chooser-group-head h3{display:flex;min-width:0}
+.ni-studio .chooser-group-head .chooser-group-open{display:inline-flex;align-items:center;gap:4px;min-height:0;margin:-2px 0 -2px -6px;padding:2px 6px;border:0;border-radius:var(--st-r-md);background:transparent;color:inherit;font:inherit;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ni-studio .chooser-group-head .chooser-group-open:hover:not(:disabled){background:var(--st-hover)}
+.ni-studio .chooser-group-head .chooser-group-open svg{flex:none;color:var(--st-text-faint)}
+.ni-studio .chooser-starts{display:flex;flex-direction:column;gap:8px;width:min(360px,100%);margin-top:14px}
+.ni-studio .context-menu .context-detail{display:block;margin-top:1px;font-size:12px;line-height:16px;color:var(--st-text-faint);white-space:normal}
+/* The header's Search and New (the Studio's home) and New video (a Studio project's page): 24px pills like the rest. */
+.ni-studio .hdr-search{display:inline-flex;align-items:center;gap:6px;height:24px;width:200px;margin:0 4px 0 0;padding:0 10px;border-radius:999px;background:color-mix(in oklab,var(--st-text) 6%,transparent);color:var(--st-text-faint)}
+.ni-studio .hdr-search:focus-within{background:color-mix(in oklab,var(--st-text) 9%,transparent);color:var(--st-text-2)}
+.ni-studio .hdr-search svg{flex:none}
+.ni-studio .hdr-search input.chooser-search{flex:1;min-width:0;width:auto;height:22px;min-height:0;margin:0;padding:0;border:0;background:transparent;color:var(--st-text);font-size:12px;outline:none;box-shadow:none}
+.ni-studio .hdr-search input.chooser-search::-webkit-search-cancel-button{display:none}
+.ni-studio .chooser-toolbar .hdr-new{display:inline-flex;align-items:center;gap:4px;height:28px;padding:0 12px;border:0;border-radius:999px;font-size:12px;font-weight:500}
+.ni-studio .with-tabs .app-header .hdr-right .hdr-new:not(.primary){display:inline-flex;align-items:center;border:0;background:color-mix(in oklab,var(--st-text) 6%,transparent);color:var(--st-text);font-weight:500}
+.ni-studio .with-tabs .app-header .hdr-right .hdr-new:not(.primary):hover:not(:disabled){background:color-mix(in oklab,var(--st-text) 10%,transparent)}
 /* Record dialog: where the take is while it records (one calm line), the Studio making it a video, a take brought back. */
 .ni-studio .rd-dialog p.rd-saved{display:inline-flex;align-items:center;gap:6px;margin:14px auto 0;padding:4px 10px;border-radius:999px;font-size:13px;line-height:18px;color:var(--st-text-2);background:var(--st-sunken-glass)}
 .ni-studio .rd-dialog p.rd-saved>svg{flex:none}

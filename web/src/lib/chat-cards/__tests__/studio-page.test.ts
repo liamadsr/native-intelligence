@@ -6,7 +6,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import { getEdition, withEffectiveSurface } from '@/lib/editions/manifest'
-import { PAGE_KINDS, SHOW_PAGE_KIND_NAMES, isPageCardSpec, pageTab } from '../pages'
+import { PAGE_KINDS, SHOW_PAGE_KIND_NAMES, isPageCardSpec, pageTab, upgradeSavedPageSpec } from '../pages'
 import { normalizePageInput } from '../page-validate'
 import { cardForTarget, studioVideoLink } from '../open-card'
 import { CARD_PAGES, pagesFor } from '../page-menu'
@@ -23,6 +23,16 @@ describe('the Studio page card', () => {
     expect(pageTab('studio', undefined)).toBe('overview')
   })
 
+  it('is titled "Studio" wherever it opens, a card saved with a video’s or a project’s name too', () => {
+    const saved = { kind: 'studio', title: 'Spring teaser', target: { type: 'studio_video', id: VIDEO, label: 'Spring teaser' }, tab: 'edit' }
+    expect(upgradeSavedPageSpec(saved)).toEqual({ ...saved, title: 'Studio' })
+    const studio = { kind: 'studio', title: 'Studio' }
+    expect(upgradeSavedPageSpec(studio)).toBe(studio)
+    // Other pages keep their names.
+    const files = { kind: 'files', title: 'Brand assets' }
+    expect(upgradeSavedPageSpec(files)).toBe(files)
+  })
+
   it('show checks a target by name or id, and a video’s tab needs a video', () => {
     expect(normalizePageInput({ kind: 'studio', title: 'Spring teaser', target: 'Spring teaser', tab: 'Storyboard' })).toEqual({
       ok: true,
@@ -32,13 +42,14 @@ describe('the Studio page card', () => {
     expect(normalizePageInput({ kind: 'studio', title: 'Studio', tab: 'overview' })).toEqual({ ok: true, value: { kind: 'studio', title: 'Studio' } })
   })
 
-  it('opens on a video (and its tab) from a chip, a card or its link', () => {
+  it('opens on a video (and its tab) or a Studio project from a chip, a card or its link; the card is “Studio” either way', () => {
+    // The place is the header's breadcrumb after the card's title ("Studio › <project> › <video>").
     expect(cardForTarget({ type: 'studio_video', id: VIDEO, title: 'Spring teaser', tab: 'edit' })).toEqual({
-      spec: { kind: 'studio', title: 'Spring teaser', target: { type: 'studio_video', id: VIDEO, label: 'Spring teaser' }, tab: 'edit' },
+      spec: { kind: 'studio', title: 'Studio', target: { type: 'studio_video', id: VIDEO, label: 'Spring teaser' }, tab: 'edit' },
     })
     expect(cardForTarget({ type: 'studio_project', id: VIDEO, title: 'Fernhill spring', tab: 'edit' })?.spec).toEqual({
       kind: 'studio',
-      title: 'Fernhill spring',
+      title: 'Studio',
       target: { type: 'studio_project', id: VIDEO, label: 'Fernhill spring' },
     })
     expect(studioVideoLink(VIDEO)).toBe(`/account?page=studio&video=${VIDEO}`)
