@@ -75,7 +75,7 @@ describe('send invites', () => {
     expect(hoisted.updates).toContainEqual({ values: { unsubscribed: true }, id: 'e2' })
   })
 
-  it("goes by the rows' own flag while the opt-out list is not there yet", async () => {
+  it('still sends while the opt-out list is not there yet (the query keeps the row flag)', async () => {
     hoisted.optOuts = { data: [], error: { code: 'PGRST205', message: 'not in the schema cache' } }
     expect(await (await POST(req({ batchSize: 10 }))).json()).toMatchObject({ sent: 2, unsubscribed: 0 })
   })

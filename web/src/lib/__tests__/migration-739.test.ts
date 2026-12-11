@@ -29,7 +29,8 @@ describe('migration 739', () => {
     expect(BODY).toContain('create table if not exists public.email_unsubscribes (')
     expect(BODY).toContain('email text primary key')
     expect(BODY).toContain('unsubscribed_at timestamptz not null default now()')
-    expect(BODY).toContain("check (email <> '' and email = lower(btrim(email)))")
+    // The app's key (optOutKey: trim, then lower-case), whitespace of any kind.
+    expect(BODY).toContain("check (email <> '' and email = lower(regexp_replace(email, '^\\s+|\\s+$', '', 'g')))")
     expect(BODY).not.toMatch(/@[a-z0-9-]+\.[a-z]/)
     expect(BODY).not.toMatch(/\bvalues\b|\bcopy\b|\bupdate\b|\bdelete\b|\btruncate\b|\bdrop\b/)
   })
@@ -38,8 +39,9 @@ describe('migration 739', () => {
     const inserts = BODY.match(/insert into public\.email_unsubscribes[^;]*;/g) ?? []
     expect(inserts).toHaveLength(2)
     expect(inserts[0]).toContain('from public.early_access where unsubscribed')
-    expect(inserts[0]).toContain('lower(btrim(email))')
-    expect(inserts[1]).toContain('from public.legacy_users where unsubscribed')
+    expect(inserts[1]).toContain('from public.legacy_users l')
+    expect(inserts[1]).toContain('where l.unsubscribed')
+    for (const insert of inserts) expect(insert).toContain("lower(regexp_replace(")
     for (const insert of inserts) expect(insert).toContain('on conflict (email) do nothing')
     // A database without 736 has no legacy_users: the copy is skipped, not an error.
     expect(BODY).toContain("if to_regclass('public.legacy_users') is not null then")

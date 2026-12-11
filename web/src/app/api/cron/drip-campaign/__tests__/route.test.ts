@@ -69,7 +69,7 @@ describe('drip campaign', () => {
     expect(hoisted.sendCampaignEmail.mock.calls[0][0]).toMatchObject({ step: 'tips', earlyAccessId: 'e1' })
   })
 
-  it("goes by the rows' own flag while the opt-out list is not there yet", async () => {
+  it('still sends while the opt-out list is not there yet (the query keeps the row flag)', async () => {
     hoisted.optOuts = { data: [], error: { code: 'PGRST205', message: 'not in the schema cache' } }
     const res = await GET(new Request('https://example.test/api/cron/drip-campaign'))
     expect(await res.json()).toMatchObject({ sent: 3, unsubscribed: 0 })

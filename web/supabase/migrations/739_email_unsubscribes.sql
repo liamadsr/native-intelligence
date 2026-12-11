@@ -32,7 +32,9 @@ create table if not exists public.email_unsubscribes (
   -- When the link was used; for the copied opt-outs below, when this ran
   -- (early_access keeps no time) or legacy_users' own time.
   unsubscribed_at timestamptz not null default now(),
-  constraint email_unsubscribes_email_check check (email <> '' and email = lower(btrim(email)))
+  -- The app's key (optOutKey): trimmed of any whitespace, lower-cased.
+  constraint email_unsubscribes_email_check
+    check (email <> '' and email = lower(regexp_replace(email, '^\s+|\s+$', '', 'g')))
 );
 
 comment on table public.email_unsubscribes is
@@ -43,11 +45,12 @@ alter table public.email_unsubscribes enable row level security;
 revoke all on table public.email_unsubscribes from public, anon, authenticated;
 grant all on table public.email_unsubscribes to service_role;
 
--- The opt-outs already recorded as flags. Re-running adds only new ones.
+-- The opt-outs already recorded as flags, as the app keys them. Re-running
+-- adds only new ones.
 insert into public.email_unsubscribes (email)
-select distinct lower(btrim(email))
+select distinct lower(regexp_replace(email, '^\s+|\s+$', '', 'g'))
 from public.early_access
-where unsubscribed and btrim(email) <> ''
+where unsubscribed and regexp_replace(email, '^\s+|\s+$', '', 'g') <> ''
 on conflict (email) do nothing;
 
 -- legacy_users comes with 736; a database without it has nothing to copy.
@@ -55,9 +58,11 @@ do $$
 begin
   if to_regclass('public.legacy_users') is not null then
     insert into public.email_unsubscribes (email, unsubscribed_at)
-    select email, coalesce(unsubscribed_at, now())
-    from public.legacy_users
-    where unsubscribed
+    select k.email, min(coalesce(l.unsubscribed_at, now()))
+    from public.legacy_users l
+    cross join lateral (select lower(regexp_replace(l.email, '^\s+|\s+$', '', 'g')) as email) k
+    where l.unsubscribed and k.email <> ''
+    group by k.email
     on conflict (email) do nothing;
   end if;
 end
