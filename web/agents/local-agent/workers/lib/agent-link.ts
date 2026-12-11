@@ -6,10 +6,12 @@
  *   - `claude-stream` (claude-stream.ts): Claude Code's `-p` mode with
  *     stream-json in and out, one long-lived process per job;
  *   - `codex-app-server` (codex-app-server.ts): `codex app-server`, line
- *     JSON-RPC over stdio (jsonrpc.ts).
+ *     JSON-RPC over stdio (jsonrpc.ts);
+ *   - `copilot-acp` (copilot-acp.ts): `copilot --acp`, the Agent Client
+ *     Protocol, line JSON-RPC 2.0 over stdio (jsonrpc.ts).
  *
- * Both start the person's own CLI directly (`LOCAL_AGENT_WORKER_BIN`): nothing
- * of either vendor ships with the app. A link never spawns anything itself:
+ * Each starts the person's own CLI directly (`LOCAL_AGENT_WORKER_BIN`): nothing
+ * of any vendor ships with the app. A link never spawns anything itself:
  * it gets two launchers from run.ts, both under the job's Seatbelt profile,
  * and the driver watches the long-lived process the first one starts (its
  * stderr, an unexpected exit, the kill at a stop).
@@ -130,6 +132,12 @@ export interface LinkContext {
   readonly home?: string
   /** A background job (LOCAL_AGENT_RESTRICTED): our tools only. A link that can't start its CLI so refuses at `initialize`. */
   readonly restricted?: boolean
+  /**
+   * Every tool our MCP server lists for this launch (the manager tools, then
+   * the workspace tools), for a CLI that must be told by name, before it
+   * starts, which tools it may have (copilot-acp.ts, restricted).
+   */
+  readonly mcpTools?: readonly string[]
 }
 
 export type LinkFactory = (launchers: Launchers, events: LinkEvents, ctx: LinkContext) => AgentLink

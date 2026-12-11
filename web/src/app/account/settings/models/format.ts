@@ -39,6 +39,7 @@ const SAVE_ERRORS: Record<AiJobErrorCode, string> = {
   SETTINGS_UNAVAILABLE: 'This job can’t be changed yet, so it stays on Auto.',
   JOB_LOCKED: 'This job can’t be changed.',
   ENGINE_NOT_AVAILABLE: 'That isn’t available for this job yet.',
+  ENGINE_UNAVAILABLE: 'That agent can be chosen for jobs once the database is updated.',
   DEVICE_REQUIRED: 'Choose a computer for this job first.',
   DEVICE_NOT_READY: 'That computer can’t run this job. Add a local model on it under Configured providers first.',
   NOT_FOUND: 'This job is gone. Reload the page.',
@@ -90,6 +91,7 @@ const ENGINE_LABELS: Record<JobEngine, string> = {
   chatgpt_plan: 'Your ChatGPT plan',
   claude_code: 'Claude Code',
   codex: 'Codex',
+  copilot: 'GitHub Copilot',
   local: 'Local model',
 }
 

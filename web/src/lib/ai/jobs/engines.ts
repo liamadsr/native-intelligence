@@ -73,7 +73,7 @@ export interface EngineComputer {
  * change (GET /api/account/local-models/[id]).
  */
 export interface EngineBackgroundAgent {
-  /** The worker id (`claude-code`, `codex`). */
+  /** The worker id (`claude-code`, `codex`, `copilot`). */
   id: string
   label: string
   /**
@@ -144,9 +144,10 @@ export interface DeviceExtras {
 
 /**
  * Per coding agent this computer offers: whether it may run background jobs
- * (phase 5). Claude Code and Codex: on (the computer's yes is given), off
- * (it can be asked: the app says `backgroundJobs`, and for Codex it is at
- * least 0.2.123), or unavailable with the reason. Pure.
+ * (phase 5). Claude Code, Codex and GitHub Copilot: on (the computer's yes
+ * is given), off (it can be asked: the app says `backgroundJobs`, and for
+ * Codex it is at least 0.2.123, for GitHub Copilot 0.2.126), or unavailable
+ * with the reason. Pure.
  */
 export function backgroundAgentsOf(
   agents: readonly EngineCodingAgent[],

@@ -133,6 +133,7 @@ const PAYER_BY_ENGINE: Record<JobEngine, JobPayer> = {
   chatgpt_plan: 'chatgpt_plan',
   claude_code: 'own_agent',
   codex: 'own_agent',
+  copilot: 'own_agent',
   local: 'local',
 }
 

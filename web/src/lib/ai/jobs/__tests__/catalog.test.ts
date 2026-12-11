@@ -77,7 +77,7 @@ describe('the catalog: shape', () => {
   })
 
   it('a workspace job and a locked row say why; a person may set only the rest: our models, and the ChatGPT plan only where it is wired (phase 2)', () => {
-    expect(ENABLED_ENGINES).toEqual(['ours', 'chatgpt_plan', 'local', 'claude_code', 'codex'])
+    expect(ENABLED_ENGINES).toEqual(['ours', 'chatgpt_plan', 'local', 'claude_code', 'codex', 'copilot'])
     for (const job of JOB_CATALOG) {
       if (job.owner === 'workspace') expect(job.lockedReason, job.key).toBeTruthy()
       if (isJobConfigurable(job)) {
@@ -85,21 +85,24 @@ describe('the catalog: shape', () => {
         const local = LOCAL_ENGINE_JOBS.has(job.key)
         const own = OWN_AGENT_ENGINE_JOBS.has(job.key) && job.engines.includes('claude_code')
         const codex = OWN_AGENT_ENGINE_JOBS.has(job.key) && job.engines.includes('codex')
-        expect(selectableEngines(job), job.key).toEqual(['ours', ...(plan ? ['chatgpt_plan'] : []), ...(local ? ['local'] : []), ...(own ? ['claude_code'] : []), ...(codex ? ['codex'] : [])])
+        const copilot = OWN_AGENT_ENGINE_JOBS.has(job.key) && job.engines.includes('copilot')
+        expect(selectableEngines(job), job.key).toEqual(['ours', ...(plan ? ['chatgpt_plan'] : []), ...(local ? ['local'] : []), ...(own ? ['claude_code'] : []), ...(codex ? ['codex'] : []), ...(copilot ? ['copilot'] : [])])
       } else expect(selectableEngines(job), job.key).toEqual([])
     }
     // Phase 4, and the conversation jobs since: a computer's model runs the background server jobs, the main agent's two
     // jobs and meetings; never quick asks, skills, coding or the reviewers.
     expect([...LOCAL_ENGINE_JOBS].sort()).toEqual(['briefings', 'drafts', 'dreamer', 'helpers', 'main_messages', 'main_scheduled', 'meetings', 'memory', 'recording_notes'])
-    // Phase 5, and the main agent since: the person's own Claude Code or Codex runs the Dreamer, helpers and the main agent.
+    // Phase 5, and the main agent since: the person's own Claude Code, Codex or GitHub Copilot runs the Dreamer, helpers and the main agent.
     expect([...OWN_AGENT_ENGINE_JOBS].sort()).toEqual(['dreamer', 'helpers', 'main_messages', 'main_scheduled'])
     for (const key of ['dreamer', 'helpers', 'main_messages', 'main_scheduled'] as const) {
       expect(selectableEngines(jobDefinition(key)), key).toContain('claude_code')
       expect(selectableEngines(jobDefinition(key)), key).toContain('codex')
+      expect(selectableEngines(jobDefinition(key)), key).toContain('copilot')
     }
     for (const key of ['meetings', 'briefings', 'memory', 'drafts', 'skills', 'quick_asks'] as const) {
       expect(selectableEngines(jobDefinition(key)), key).not.toContain('claude_code')
       expect(selectableEngines(jobDefinition(key)), key).not.toContain('codex')
+      expect(selectableEngines(jobDefinition(key)), key).not.toContain('copilot')
     }
     for (const key of ['main_messages', 'main_scheduled', 'meetings'] as const) expect(selectableEngines(jobDefinition(key)), key).toContain('local')
     for (const key of ['quick_asks', 'skills', 'cloud_coding', 'computer_coding', 'code_review'] as const) {
@@ -114,7 +117,7 @@ describe('the catalog: shape', () => {
   })
 
   it('the conversation jobs take a computer only while CONVERSATION_ENGINE_JOBS_WIRED says their runtime is there', () => {
-    expect(CONVERSATION_ENGINE_JOBS_WIRED).toEqual({ local: ['main_messages', 'main_scheduled', 'meetings'], claude_code: ['main_messages', 'main_scheduled'], codex: ['main_messages', 'main_scheduled'] })
+    expect(CONVERSATION_ENGINE_JOBS_WIRED).toEqual({ local: ['main_messages', 'main_scheduled', 'meetings'], claude_code: ['main_messages', 'main_scheduled'], codex: ['main_messages', 'main_scheduled'], copilot: ['main_messages', 'main_scheduled'] })
     const wired = CONVERSATION_ENGINE_JOBS_WIRED as unknown as { local: string[]; claude_code: string[] }
     const saved = { local: [...wired.local], claude_code: [...wired.claude_code] }
     try {

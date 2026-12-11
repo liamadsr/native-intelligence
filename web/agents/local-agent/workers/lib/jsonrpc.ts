@@ -1,9 +1,11 @@
 /**
  * A JSON-RPC connection, one message per line, over a child's stdio: what
- * `codex app-server` speaks (codex-app-server.ts). Codex leaves out the
- * `"jsonrpc": "2.0"` member, so lines are read with or without it and sent
- * without it. Requests, notifications, and the agent's own requests answered;
- * nothing more.
+ * `codex app-server` (codex-app-server.ts) and `copilot --acp`
+ * (copilot-acp.ts) speak. Codex leaves out the `"jsonrpc": "2.0"` member, so
+ * lines are read with or without it, and sent without it unless the
+ * connection is made with `{ jsonrpc: true }` (the Agent Client Protocol's
+ * JSON-RPC 2.0). Requests, notifications, and the agent's own requests
+ * answered; nothing more.
  */
 import type { Readable, Writable } from 'node:stream'
 import { jsonLines } from './agent-link.js'
@@ -41,6 +43,7 @@ export class RpcConnection {
   constructor(
     private readonly io: { readonly stdin: Writable; readonly stdout: Readable },
     private readonly handlers: RpcHandlers,
+    private readonly opts: { readonly jsonrpc?: boolean } = {},
   ) {
     io.stdin.on('error', () => {}) // an agent that died: its exit says why
     jsonLines(io.stdout, (msg) => this.onMessage(msg), handlers.other)
@@ -48,7 +51,7 @@ export class RpcConnection {
 
   private send(msg: object) {
     if (this.closed) return
-    this.io.stdin.write(`${JSON.stringify(msg)}\n`)
+    this.io.stdin.write(`${JSON.stringify(this.opts.jsonrpc ? { jsonrpc: '2.0', ...msg } : msg)}\n`)
   }
 
   request<T = unknown>(method: string, params: unknown): Promise<T> {

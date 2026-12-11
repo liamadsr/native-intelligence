@@ -1,12 +1,13 @@
 /**
  * A work run handed to the person's own coding agent on their computer
  * (docs/plans/models-and-jobs.md, phase 5): the Dreamer or a helper whose job
- * the person set to "Your Claude Code on <computer>" or "Your Codex on <computer>".
+ * the person set to "Your Claude Code on <computer>", "Your Codex on <computer>" or "Your
+ * GitHub Copilot on <computer>".
  *
  * What is handed over is the job's TASK, never a model call: our server does
  * not call the agent, does not see its sign-in and does not route anything
  * through the person's plan. The computer's app starts the agent (Claude
- * Code or Codex), restricted (our tools only, over our MCP server `ni`; no shell, no files, no
+ * Code, Codex or GitHub Copilot), restricted (our tools only, over our MCP server `ni`; no shell, no files, no
  * folder of the person's; `report` and `finish {summary}` its only manager
  * tools) in a background session (734, store.ts createBackgroundSession).
  * The agent reads the run's whole brief with `get_job_brief`
@@ -46,6 +47,7 @@ import { settleWorkRun } from './settle-work-run'
 import { emitChildSettled } from './delegation'
 import { mirrorAgentRunStatus } from '@/lib/work/agent-run-mirror'
 import { jobDefinition, OWN_AGENT_ENGINE_JOBS, isOwnAgentEngine, ownAgentEngineOfWorker, OWN_AGENT_WORKER, type JobKey, type JobRule, type JobWaitThen } from '@/lib/ai/jobs/catalog'
+import type { BackgroundWorkerId } from '@/lib/environments/types'
 import { decideUnavailable, effectiveJobRule } from '@/lib/ai/jobs/offline'
 import { ruleFallsBack } from '@/lib/ai/jobs/local-route'
 import { resolveJob, type ResolvedJob } from '@/lib/ai/jobs/resolve'
@@ -196,7 +198,7 @@ export async function liveBackgroundJobs(svc: Svc, userId: string, deviceId: str
 export async function routeWorkRunOwnAgent(svc: Svc, ref: Ref, opts: { afterWait?: boolean; now?: number } = {}): Promise<WorkRunOwnAgentRoute> {
   const run = await readRun(svc, ref)
   if (!run || !run.triggered_by) return { kind: 'unchanged' }
-  if (run.fell_back_from === 'claude_code' || run.fell_back_from === 'codex') return { kind: 'ours' }
+  if (isOwnAgentEngine(run.fell_back_from)) return { kind: 'ours' }
   // A retried dispatch after the hand-over: never a second session.
   if (run.own_agent_session_id) return { kind: 'handed', sessionId: run.own_agent_session_id }
   if (run.ai_team_member_id || run.flow_id) return { kind: 'unchanged' }
@@ -269,11 +271,11 @@ export async function routeWorkRunOwnAgent(svc: Svc, ref: Ref, opts: { afterWait
   }
 }
 
-/** The session's worker for an own agent's registry id: Claude Code or Codex, nothing else. Pure. */
-export function backgroundWorkerOf(worker: string): 'claude-code' | 'codex' {
+/** The session's worker for an own agent's registry id: Claude Code, Codex or GitHub Copilot, nothing else. Pure. */
+export function backgroundWorkerOf(worker: string): BackgroundWorkerId {
   const engine = ownAgentEngineOfWorker(worker)
   if (!engine) throw new Error(`${worker} doesn’t run background jobs`)
-  return OWN_AGENT_WORKER[engine] as 'claude-code' | 'codex'
+  return OWN_AGENT_WORKER[engine] as BackgroundWorkerId
 }
 
 /** The task line the session carries (the brief itself is get_job_brief's). Pure. */
@@ -456,7 +458,7 @@ type SessionForSettle = {
   last_signal_text: string | null
   error: string | null
   agent_run_id?: string | null
-  /** The coding agent the session ran (`claude-code`, `codex`). */
+  /** The coding agent the session ran (`claude-code`, `codex`, `copilot`). */
   worker?: string | null
   requested_model?: string | null
   created_at: string

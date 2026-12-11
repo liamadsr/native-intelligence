@@ -29,9 +29,17 @@
  *     (the worktree, its home, its temp folder, the keychain folder): all are
  *     on one volume, so a folder built under an innocent name anywhere could
  *     otherwise be renamed into the worktree whole. Its own state folders
- *     whose names are among them (`.claude`, `.codex`) are made, empty, by the
- *     adapter before it starts (agent-home.ts), and their protected files
- *     (`settings.json`, `hooks/`, `config.toml`) stay unwritable;
+ *     whose names are among them (`.claude`, `.codex`) are made, empty, by
+ *     the adapter before it starts (agent-home.ts), and their protected files
+ *     (`.claude/settings.json` and `hooks/`, `.codex/config.toml`) stay
+ *     unwritable. Copilot's `.copilot` (its COPILOT_HOME) is made the same
+ *     way, and in it `settings.json`, `mcp-config.json`,
+ *     `permissions-config.json` and `hooks/` can't be made at any depth either
+ *     (seatbelt.ts NAMES_AT_ANY_DEPTH.copilotHome). Not protected there:
+ *     `config.json`, which Copilot writes at every start (its first-launch
+ *     time; it also holds trusted folders, accounts and installed plugins),
+ *     nor `installed-plugins`, `session-state`, `session-store.db`, `logs` or
+ *     `settings.json.lock`, which it makes as it starts;
  *   - pinned (no rename, replacement, removal or `chmod`; writing inside still
  *     works): the folder, its home and the folders made in it, its temp
  *     folder, the real keychain folder and the real folder of each login file.
@@ -197,7 +205,7 @@ export function buildAgentProfile(input: AgentProfileInput): string {
   const noLinks = [...input.loginFiles.map((f) => norm(f.dir)), ...keychain].map(sub).join(' ')
   // The names no writable place may hold, at any depth (a `.git` never in the worktree, nor built elsewhere).
   const writableRoots = [...(edit ? [folder] : []), input.agentHome, input.agentTmp, ...keychain]
-  const neverWritten = [NAMES_AT_ANY_DEPTH.git, NAMES_AT_ANY_DEPTH.app, NAMES_AT_ANY_DEPTH.autoRun].flatMap((names) => writableRoots.map((root) => namesBelow(root, names))).join(' ')
+  const neverWritten = [NAMES_AT_ANY_DEPTH.git, NAMES_AT_ANY_DEPTH.app, NAMES_AT_ANY_DEPTH.autoRun, NAMES_AT_ANY_DEPTH.copilotHome].flatMap((names) => writableRoots.map((root) => namesBelow(root, names))).join(' ')
   const pinned = [
     ...new Set([folder, input.agentHome, ...(input.homeFolders ?? []), input.agentTmp, ...keychain, ...input.loginFiles.map((f) => f.dir), input.fenceDir, marker.denied, marker.open].map(norm)),
   ]

@@ -1,4 +1,4 @@
-// What the two stand-in CLIs (fake-claude.mjs, fake-codex.mjs) share: their
+// What the stand-in CLIs (fake-claude.mjs, fake-codex.mjs, fake-copilot.mjs) share: their
 // options, a log of what they were asked, the probe operations a test can run
 // inside the fence, an MCP client for the manager tools, and the scripted
 // turns. Node built-ins only: in the e2e test they run under the worker's real

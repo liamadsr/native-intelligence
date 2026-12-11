@@ -77,7 +77,7 @@ describe('createBackgroundSession', () => {
     expect(db.tables.local_agent_session).toHaveLength(1)
   })
 
-  it('refuses anything but Claude Code and Codex, and ids that aren’t uuids', async () => {
+  it('refuses anything but Claude Code, Codex and GitHub Copilot, and ids that aren’t uuids', async () => {
     await expect(make({ worker: 'gemini' as never })).rejects.toMatchObject({ code: 'bad_request' })
     await expect(make({ agentRunId: 'not-a-run' })).rejects.toMatchObject({ code: 'bad_request' })
     expect(db.tables.local_agent_session ?? []).toHaveLength(0)
@@ -110,6 +110,29 @@ describe('Codex', () => {
     db.tables.user_device[0].app_version = '0.2.122'
     const { session } = await make()
     expect(await claimSession(db as never, USER, session.id, { deviceId: DEVICE, runId: 'p1', workers: true, models: true })).toMatchObject({ worker: 'claude-code' })
+  })
+})
+
+describe('GitHub Copilot', () => {
+  it('a GitHub Copilot job’s session names the copilot worker, and a computer on 0.2.126 or later claims it', async () => {
+    db.tables.user_device[0].app_version = '0.2.126'
+    const { session } = await make({ worker: 'copilot' })
+    expect(db.tables.local_agent_session[0]).toMatchObject({ worker: 'copilot', mode: 'background' })
+    expect(await claimSession(db as never, USER, session.id, { deviceId: DEVICE, runId: 'p1', workers: true, models: true })).toMatchObject({ background: true, worker: 'copilot' })
+  })
+
+  it('a computer on an app older than 0.2.126, or of no known version, fails it with the update sentence', async () => {
+    for (const version of ['0.2.124', '0.2.123', null]) {
+      db = seeded()
+      db.tables.user_device[0].app_version = version
+      const { session } = await make({ worker: 'copilot' })
+      expect(await claimSession(db as never, USER, session.id, { deviceId: DEVICE, runId: 'p1', workers: true, models: true })).toBeNull()
+      expect(getSessionRow(session.id)).toMatchObject({ status: 'failed' })
+      expect(settle.settleOwnAgentSession).toHaveBeenLastCalledWith(
+        expect.anything(),
+        expect.objectContaining({ id: session.id, status: 'failed', error: 'Update the Native Intelligence app on Liam’s MacBook to use GitHub Copilot for these jobs.' }),
+      )
+    }
   })
 })
 

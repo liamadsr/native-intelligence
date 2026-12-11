@@ -238,6 +238,7 @@ describe('buildSeatbeltProfile (edit mode)', () => {
       expect(deny).toContain(`(regex #"^${root}/(.*/)?[^/]*\\.[Aa][Pp][Pp](/.*)?$")`)
       for (const name of [
         '\\.[Cc][Ll][Aa][Uu][Dd][Ee](/([Ss][Ee][Tt][Tt][Ii][Nn][Gg][Ss]\\.[Jj][Ss][Oo][Nn]|[Ss][Ee][Tt][Tt][Ii][Nn][Gg][Ss]\\.[Ll][Oo][Cc][Aa][Ll]\\.[Jj][Ss][Oo][Nn]|[Hh][Oo][Oo][Kk][Ss](/.*)?))?',
+        '\\.[Gg][Ii][Tt][Hh][Uu][Bb]/([Hh][Oo][Oo][Kk][Ss](/.*)?|[Cc][Oo][Pp][Ii][Ll][Oo][Tt](/([Ss][Ee][Tt][Tt][Ii][Nn][Gg][Ss]\\.[Jj][Ss][Oo][Nn]|[Ss][Ee][Tt][Tt][Ii][Nn][Gg][Ss]\\.[Ll][Oo][Cc][Aa][Ll]\\.[Jj][Ss][Oo][Nn]))?)',
         '\\.[Vv][Ss][Cc][Oo][Dd][Ee](/([Tt][Aa][Ss][Kk][Ss]\\.[Jj][Ss][Oo][Nn]|[Mm][Cc][Pp]\\.[Jj][Ss][Oo][Nn]))?',
         '\\.[Hh][Uu][Ss][Kk][Yy](/.*)?',
         '\\.[Yy][Aa][Rr][Nn](/([Rr][Ee][Ll][Ee][Aa][Ss][Ee][Ss]|[Pp][Ll][Uu][Gg][Ii][Nn][Ss])(/.*)?)?',
@@ -641,6 +642,8 @@ describe('auto-run configs (edit mode)', () => {
     '.pnpmfile.cjs', 'pkg/.pre-commit-config.yaml', 'lefthook.yml', 'lefthook.yaml', '.lefthook.yml', '.yarn/releases', '.yarn/releases/yarn-4.5.cjs',
     '.yarn/plugins/@yarnpkg/plugin-x.cjs', '.codex/config.toml', '.cursor/mcp.json', 'web/.gemini/settings.json', '.vscode/mcp.json',
     '.yarn', '.codex', '.cursor', 'web/.gemini',
+    '.github/hooks', '.github/hooks/x/y.json', 'pkg/.GitHub/Hooks/h.json', '.github/copilot', '.github/copilot/settings.json',
+    '.github/copilot/settings.local.json', 'web/.github/Copilot/Settings.Local.json',
   ])('%s is one', (rel) => {
     expect(isAutoRunConfig(rel)).toBe(true)
   })
@@ -651,6 +654,8 @@ describe('auto-run configs (edit mode)', () => {
     '.mcp.json.bak', 'mcp.json', 'husky/pre-commit', 'docs/npmrc.md', 'sub.npmrc', '.yarnrc.yml.bak', '.yarn/cache/x.zip', '.yarn/sdks/x',
     '.codex/AGENTS.md', '.cursor/rules/a.mdc', '.gemini/GEMINI.md', 'lefthook.yml.bak', 'pnpmfile.cjs',
     'config.toml', 'constructor/x', 'x/.codex/sub/config.toml',
+    '.github', '.github/workflows', '.github/workflows/ci.yml', '.github/copilot-instructions.md', '.github/copilot/notes.md',
+    '.github/copilot/x/settings.json', 'hooks/x.json', 'copilot/settings.json',
   ])('%s is not', (rel) => {
     expect(isAutoRunConfig(rel)).toBe(false)
   })

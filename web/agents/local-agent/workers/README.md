@@ -1,12 +1,12 @@
 # Workers: the person's own coding agent on the local agent's rails
 
 L4 in `docs/plans/teammate-agent.md`. A job can run the person's own Claude
-Code or Codex as its worker instead of Native Intelligence's eve agent. The
+Code, Codex or GitHub Copilot as its worker instead of Native Intelligence's eve agent. The
 rails stay the same: the session, the ledger, the bridge and the grant. The
 desktop starts this worker instead of the launcher; it speaks the launcher's
 JSON lines to the desktop and starts the person's own CLI directly
 (`LOCAL_AGENT_WORKER_BIN`, found by the desktop): nothing of either vendor
-ships with the app or is fetched by it.
+ships with the app or is fetched by it, of any vendor.
 
 What is generic (turns, the queue, the held `finish`, the push prompt, the
 events) is the driver's; how one CLI is started and spoken to is its link
@@ -15,7 +15,10 @@ events) is the driver's; how one CLI is started and spoken to is its link
 - `claude-stream` (`lib/claude-stream.ts`): Claude Code in print mode with
   stream-json in and out, one long-lived process per launch of a job;
 - `codex-app-server` (`lib/codex-app-server.ts`): `codex app-server`, line
-  JSON-RPC over its stdio (`lib/jsonrpc.ts`).
+  JSON-RPC over its stdio (`lib/jsonrpc.ts`);
+- `copilot-acp` (`lib/copilot-acp.ts`): `copilot --acp`, the Agent Client
+  Protocol, line JSON-RPC 2.0 over its stdio (`lib/jsonrpc.ts`). See
+  "GitHub Copilot" below.
 
 | File | What it is |
 | --- | --- |
@@ -24,7 +27,8 @@ events) is the driver's; how one CLI is started and spoken to is its link
 | `lib/run.ts` | One job end to end: the job lock, the launch checks, the grant, the private home, the MCP server, the profile, the two sandboxed launchers, the link's `initialize`, `ready`, stdin, teardown. |
 | `lib/driver.ts` | The session: start / resume / send / stop, turns, the queue, the held `finish`, the `finish` nudge, the link's events mapped to the launcher's, the agent's process watched. |
 | `lib/agent-link.ts` | The seam: what a link does (`initialize`, `start`, `resume`, `prompt`, `cancel`) and tells (text, tools, errors). |
-| `lib/claude-stream.ts`, `lib/codex-app-server.ts`, `lib/jsonrpc.ts` | The two links, and Codex's JSON-RPC connection (no SDK). |
+| `lib/claude-stream.ts`, `lib/codex-app-server.ts`, `lib/copilot-acp.ts`, `lib/jsonrpc.ts` | The three links, and the JSON-RPC connection Codex and Copilot share (no SDK). |
+| `lib/copilot-dist.ts` | The copy of Copilot's package the person's own Copilot unpacked, which a job runs on read-only. |
 | `lib/agent-profile.ts` | The ONE Seatbelt profile around the agent's whole process tree. |
 | `lib/agent-home.ts` | The job's private home and the links to the person's existing login. |
 | `lib/manager-tools.ts`, `lib/mcp-http.ts` | `report`, `ask_manager`, `finish` as an MCP server on 127.0.0.1 (Streamable HTTP, a per-launch bearer). |
@@ -253,8 +257,8 @@ events) is the driver's; how one CLI is started and spoken to is its link
 | --- | --- |
 | `label` | The agent's name in sentences. |
 | `cli` | The executable the desktop looks up on PATH; `LOCAL_AGENT_WORKER_BIN` must have this name. It is run as `[the CLI, ...args]`, the realpath of what the desktop passed, never looked up again. |
-| `driver` | The link: `claude-stream` or `codex-app-server`. |
-| `env` | Extra environment: `$CLI`, `$TMP` (its temp folder), `$HOME` (its private home). Never `HOME`, `PATH`, `TMPDIR`, `NO_BROWSER`, `USER`, `LOGNAME`, `SHELL`, `LOCAL_AGENT_*` or `NI_*`. |
+| `driver` | The link: `claude-stream`, `codex-app-server` or `copilot-acp`. |
+| `env` | Extra environment: `$CLI`, `$TMP` (its temp folder), `$HOME` (its private home). Never `HOME`, `PATH`, `TMPDIR`, `NO_BROWSER`, `USER`, `LOGNAME`, `SHELL`, `CODEX_HOME`, `CLAUDE_CONFIG_DIR`, a GitHub token (`COPILOT_GITHUB_TOKEN`, `GH_TOKEN`, `GITHUB_TOKEN`: one would win over Copilot's login), `LOCAL_AGENT_*` or `NI_*`. |
 | `homeFolders` | Its own state folders, made empty in its home before it starts (their names are ones it can't create). |
 | `login` | `keychain: true`, and/or `files: [{ path, scratch }]`: single login files of HOME and the names their save makes beside them. |
 | `signInHint` | The sentence for a person whose agent isn't signed in. |
@@ -263,7 +267,11 @@ Today: Claude Code (`claude-stream`; `CLAUDE_CODE_TMPDIR=$TMP`, without which
 it tries `/tmp/claude-<uid>` and fails in the fence; `DISABLE_AUTOUPDATER=1`;
 its `.claude`; login in the keychain), and Codex (`codex-app-server`; its
 `.codex`, login in `~/.codex/auth.json` with the scratch names `.auth-*`,
-`auth.json.lock` and `auth.lock`). The desktop reads only `label` and `cli`.
+`auth.json.lock` and `auth.lock`), and GitHub Copilot (`copilot-acp`; a
+private `COPILOT_HOME` and `COPILOT_CACHE_HOME` in its home, no auto-update,
+no login shell, plugins from its own folder only; its `.copilot`; login in
+the keychain; no models or efforts offered: its session names none). The
+desktop reads only `label` and `cli`.
 
 ## The desktop's side
 
@@ -279,11 +287,16 @@ the desktop found; no package of either vendor is in the bundle or fetched.
 Codex needs a version with `codex app-server` (0.169.0 seen; 0.34.0 has none
 and gets a sentence asking to update it). A background job needs Codex
 0.169.0 or newer (an older one gets its own sentence asking to update it).
+GitHub Copilot needs `--acp`; a background job needs 1.0.124 or newer (the
+version its limits were found on; an older one gets the same kind of
+sentence). The desktop looks for the CLI on the login shell's PATH, then in
+HOME's `.local/bin` and `.npm-global/bin` (`find_worker_cli`), where the
+agents' own installers and npm put it.
 
 **Environment.** The launcher's fence environment, built from scratch
 (`HOME`, `TMPDIR`, `LANG`, `PATH`, `LOCAL_AGENT_JOB_ID`, `_FOLDER`, `_MODE`,
 `_TOOL_PATH`, `_DIR`, and `_EXTRA_READ` in edit mode), plus:
-- `LOCAL_AGENT_WORKER`: a registry key (`claude-code` | `codex`);
+- `LOCAL_AGENT_WORKER`: a registry key (`claude-code` | `codex` | `copilot`);
 - `LOCAL_AGENT_WORKER_BIN`: the absolute path of the person's CLI from the
   desktop's PATH lookup, named as the entry's `cli`; run as given (after
   realpath), PATH never searched;
@@ -641,6 +654,117 @@ the private `CARGO_HOME`), `node -v`, `npm -v`, `python3 --version`,
 `uv --version`, `bun --version`, `whoami`, curl, `git ls-remote` (with the
 osxkeychain helper configured: no hang, no prompt), `npm view`, Python and
 Node over HTTPS all work; `shortcuts list` is refused.
+
+## GitHub Copilot
+
+`lib/copilot-acp.ts`, shapes seen with Copilot 1.0.124 on a real login
+(2026-12-10). The desktop's id for it is `copilot`.
+
+- **Always** on its command line: `--acp --no-auto-update
+  --disable-builtin-mcps --no-custom-instructions --no-ask-user
+  --allow-all-mcp-server-instructions`. A folder's AGENTS.md (and Copilot's
+  other instruction files) is not loaded as instructions: the job's
+  instructions tell the agent to read it, as for Claude Code. No GitHub MCP
+  server of the person's account; never a newer Copilot it downloaded.
+- **A usual job** adds `--allow-all-tools --allow-all-paths
+  --allow-all-urls`: the fence is the guard, as for the other two. A
+  permission request that comes anyway is answered with its "allow once"
+  option and logged.
+- **A background job** (restricted): our server's tools only, by name, then
+  denials and a check of everything that arrives:
+
+  ```
+  copilot --acp --no-auto-update --disable-builtin-mcps --no-custom-instructions
+    --no-ask-user --allow-all-mcp-server-instructions
+    --available-tools ni-<each tool our server lists>
+    --allow-tool ni --deny-tool shell --deny-tool write --deny-tool read
+    --deny-tool url --deny-tool memory --disallow-temp-dir
+  ```
+
+  run.ts passes the tool names (`LinkContext.mcpTools`: the manager tools,
+  then the workspace tools); with none the job is not started. Seen for real:
+  the model lists our tool and Copilot's own `multi_tool_use.parallel`
+  wrapper only, and says it has no file or shell tool. The session's answer
+  must have permissions `off` and a mode that is not autopilot, or nothing is
+  sent to it. Then every update is checked (`restrictedUpdateRefusal`): a
+  tool call that is not `ni-<one of our tools>` of kind `other`, an update of
+  a tool call not let through, a kind of update this code doesn't know,
+  another session's update, permissions or mode changed, a permission
+  request but for one of our tools, and any `fs/*` or `terminal/*` request
+  each kill the process and end the job with the same sentence as the other
+  two ("GitHub Copilot tried to use one of its own tools, so the job was
+  stopped.").
+- **Every prompt starts with our own words** (`composePrompt`,
+  `PROMPT_LEAD`), as one text block, on every turn of every job: the first
+  of a launch, a later one, a resumed one and the setup's test message.
+  Copilot reads the start of a prompt as its own input shortcuts, outside the
+  tool list, the deny rules and the update check: seen with 1.0.124 over ACP,
+  a prompt `!date` ran the shell command (the date came back as message text,
+  with no `tool_call` and no permission request) in a session started with
+  `--deny-tool shell`, and a leading `/` is one of its commands
+  (`/allow-all`, `/add-dir`, …). No prefix is matched: whatever the text, it
+  goes after the lead-in, and the composer throws if a prompt would not start
+  with it.
+  `COPILOT_ALLOW_PROCESS_SPAWN=0` would stop it starting any process, but
+  Copilot then can't find its login, so it is not set.
+- **Instructions:** ACP has no system prompt; the job's instructions go
+  before the first message of each launch.
+- **Resume:** `session/load`, seen for real: it replays the session's
+  history as updates before it answers (none of it is shown again), and the
+  next turn knows what the earlier one did. An unknown id: "Resource not
+  found" (-32002), and the resume fails as Codex's does.
+- **Cancel:** the `session/cancel` notification; the turn answers `cancelled`.
+- **Usage:** each turn's token counts come with its answer; they are logged
+  (the launcher's events carry no usage).
+- **Its package.** The binary unpacks its code (about 335 MB) into its cache
+  folder at every first run of a version, `--version` included. Inside the
+  fence that fails: the package holds an `.app` bundle and `.mcp.json` files,
+  names no writable place of the fence may hold. So the job runs on the copy
+  the person's own Copilot unpacked in `~/Library/Caches/copilot/pkg/`, read
+  only (`COPILOT_CLI_DIST_DIR`, `lib/copilot-dist.ts`): the version of the npm
+  package beside the binary, else the newest copy. With none, the launch
+  says to run `copilot login` first.
+- **Login.** The keychain link: Copilot's own login, saved by `copilot
+  login`. Outside the fence Copilot also takes the token of the person's `gh`
+  (`gh auth token`, a much broader token). Inside it, no token variable is
+  passed (`COPILOT_GITHUB_TOKEN`, `GH_TOKEN`, `GITHUB_TOKEN`), `~/.config/gh`
+  is not readable (no `gh` config in the private home either), and Copilot
+  does not pick `gh`'s login up by itself, so a person signed in only
+  through `gh` is told to run `copilot login`. That is not a wall around
+  `gh`'s token: a folder job's shell runs with the person's keychain
+  reachable, as Claude Code's does (see "The keychain" under Known risks).
+  `~/.copilot` (its settings, sessions and its MCP servers' OAuth tokens) is
+  read-protected like `~/.codex`.
+
+Login, the account's name: `copilot login` saves the token in the keychain
+and the account's name in `~/.copilot/config.json`; Copilot 1.0.124 looks in
+the keychain only for an account its settings name. So before each launch the
+worker copies that name, and only that (`loggedInUsers`, `lastLoggedInUser`:
+host, login, kind, each checked), into the job's own `config.json`
+(`lib/copilot-account.ts`). No token is in that file, and the person's
+trusted folders and plugins are not carried over.
+
+Live (`worker.live.test.ts`, `LA_TEST_LIVE_COPILOT_BIN=<copilot>`, 1.0.124
+from npm, 2026-12-10, on Copilot's own keychain login after `copilot login`,
+with the shipped entry under the real profile): all three tests passed. A
+folder job read the README and called `finish`; the setup's sign-in check and
+restricted test message both answered `ok`; a background job asked to write a
+file and run `date`, then sent a `!` message, had no tool for any of it, and
+nothing was written. Before the account's name was copied, the same sign-in
+answered "isn't signed in". Not verified: a resume, cancel or second turn of
+a folder job through the worker (resume, by hand over ACP outside the fence:
+works), an edit job, a workspace tool, a token refresh, an expired login.
+
+Copilot's own project files in a repository: its hooks (`.github/hooks`
+and everything in it) and repository settings (`.github/copilot` itself,
+its `settings.json` and `settings.local.json`) are among the fence's
+auto-run names (`lib/seatbelt.ts`, and the desktop's commit check), for
+every worker. `.github` itself, its workflows and
+`.github/copilot-instructions.md` stay editable (a push shows any change
+under `.github` as risky). `.github` is not pinned, so a folder job could
+move a whole `.github` with hooks inside into place; a worker's commit
+refuses it (`worker_commit_refuses`). Under ACP the job's folder was seen
+untrusted (a repository hook did not run).
 
 ## Known risks
 

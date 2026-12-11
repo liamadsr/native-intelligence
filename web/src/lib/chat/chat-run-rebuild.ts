@@ -88,7 +88,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { getServiceClient } from '@/lib/admin'
 import { agentModelName, isPremiumAgentModel, parseAgentModel } from '@/lib/ai/agent-model'
-import { chatTurnJobOf, isJobKey, type JobEngine, type JobKey } from '@/lib/ai/jobs/catalog'
+import { chatTurnJobOf, isJobKey, isOwnAgentEngine, type JobEngine, type JobKey, type OwnAgentJobEngine } from '@/lib/ai/jobs/catalog'
 import { resolveJobFromSetting, type ResolvedJob } from '@/lib/ai/jobs/resolve'
 import { mainMessagesSetting, readConversationJobSetting } from '@/lib/ai/jobs/conversation-setting'
 import { readSavedAgentModel } from '@/lib/ai/agent-model-store'
@@ -1469,7 +1469,7 @@ async function loadChatTurnSetting(
 }
 
 /** A turn whose job is set to a computer but that runs on our models (ChatSpec.fellBack). */
-export type ChatFellBack = { from: 'local' | 'claude_code' | 'codex'; reason: string }
+export type ChatFellBack = { from: 'local' | OwnAgentJobEngine; reason: string }
 
 /**
  * Why a turn whose job is set to the computer's model runs on ours anyway,
@@ -1522,7 +1522,7 @@ async function localConversationTurn(
   args: { claims: ChatRunTokenClaims; resolved: ResolvedJob; turnJobKey: JobKey | null; liveTurn: boolean; attachments: boolean },
 ): Promise<{ decision: Extract<LocalDecision, { kind: 'local' }> | null; fellBack: ChatFellBack | null }> {
   const { resolved } = args
-  if (resolved.engine === 'claude_code' || resolved.engine === 'codex') {
+  if (isOwnAgentEngine(resolved.engine)) {
     // Only a turn the person's own agent could have taken fell back: one it
     // never takes by design (ownAgentMayTakeTurn) just runs here.
     if (!ownAgentMayTakeTurn(args.claims)) return { decision: null, fellBack: null }

@@ -15,6 +15,9 @@ const FLAT = BODY.replace(/\s+/g, ' ')
 
 const list = (values: readonly string[]) => values.map((v) => `'${v}'`).join(', ')
 
+/** The engines before 737, which adds 'copilot' to each of this file's lists (migration-737.pglite.test.ts pins those to the code's). */
+const BEFORE_737 = (values: readonly string[]) => values.filter((v) => v !== 'copilot')
+
 describe('migration 730 (text checks of the SQL file)', () => {
   it('is the only 730 and holds no backslash', () => {
     const numbers = readdirSync(DIR).map((f) => Number(f.split('_')[0]))
@@ -47,11 +50,11 @@ describe('migration 730 (text checks of the SQL file)', () => {
   })
 
   it('its lists are the code’s', () => {
-    expect(FLAT).toContain(`engine is null or engine in (${list(JOB_ENGINES)})`)
-    expect(FLAT).toContain(`fell_back_from is null or fell_back_from in (${list(JOB_ENGINES)})`)
+    expect(FLAT).toContain(`engine is null or engine in (${list(BEFORE_737(JOB_ENGINES))})`)
+    expect(FLAT).toContain(`fell_back_from is null or fell_back_from in (${list(BEFORE_737(JOB_ENGINES))})`)
     expect(FLAT).toContain(`place is null or place in (${list(JOB_PLACES)})`)
     expect(FLAT).toContain(`payer is null or payer in (${list(JOB_PAYERS)})`)
-    expect(FLAT).toContain(`v in (${list(JOB_ENGINES)})`)
+    expect(FLAT).toContain(`v in (${list(BEFORE_737(JOB_ENGINES))})`)
     expect(FLAT).toContain(`v in (${list(JOB_PLACES)})`)
     expect(FLAT).toContain(`v in (${list(JOB_PAYERS)})`)
     expect(FLAT).toContain("job_key is null or job_key ~ '^[a-z][a-z0-9_]{1,63}$'")
