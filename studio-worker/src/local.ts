@@ -160,6 +160,38 @@ export function forTheApp(text: string, o: { home: string; workDir: string; toke
   return out
 }
 
+/**
+ * What the person is told when the job's render version is not this app's. Every side agreed when the export was
+ * queued, so they differ only later: the app updated since (continuing a stalled export takes the job as it was), and
+ * the video is exported again; or the Studio moved on before this app did (an agent's export offered to a window
+ * loaded before a roll-out), and the app is updated. Versions are `YYYY-MM-DD.N` (render-version.ts); N compares as a
+ * number, so `.10` is newer than `.9`. Pure.
+ */
+export function versionMismatch(mine: string, asked: string): string {
+  const order = compareRenderVersions(mine, asked)
+  if (order > 0) return 'This app was updated after this export started. Export the video again.'
+  if (order < 0) return "This computer's Native Intelligence app is a different version from the Studio. Update the app to export this video."
+  return `This app exports as version ${mine}, but the Studio asked for ${asked}. Update the app, reload the Studio and export again.`
+}
+
+/** Which render version is newer: positive when `a` is, negative when `b` is, 0 when either is not `YYYY-MM-DD.N`. Pure. */
+export function compareRenderVersions(a: string, b: string): number {
+  const parse = (v: string) => /^(\d{4}-\d{2}-\d{2})\.(\d+)$/.exec(v)
+  const x = parse(a)
+  const y = parse(b)
+  if (!x || !y) return 0
+  if (x[1] !== y[1]) return x[1]! < y[1]! ? -1 : 1
+  return Math.sign(Number(x[2]) - Number(y[2]))
+}
+
+/**
+ * An export's own message without the old advice to export on the server, which no longer exists: jobs/export.ts still
+ * ends one message so, and it is a render file (a change there is a new render version), so it is mended here. Pure.
+ */
+export function withoutServerAdvice(message: string): string {
+  return message.replace(/: export it on the server$/, '.')
+}
+
 export async function runLocal(o: LocalRun): Promise<{ file: string; result: ExportResult | null }> {
   const why = destinationProblem(o.destination, existsSync, o.overwrite) ?? pathProblem(o.workDir)
   if (why) throw new JobError(why)
@@ -168,7 +200,7 @@ export async function runLocal(o: LocalRun): Promise<{ file: string; result: Exp
   if (named !== null && named !== o.jobId) throw new JobError('The token is for another job')
   // Every build carries its render version; one without is refused, not trusted.
   const mine = engineRenderVersion()
-  if (mine === null) throw new JobError('This app has no render version: export it on the server')
+  if (mine === null) throw new JobError("This copy of the Native Intelligence app can't export videos. Update the app to export this video.")
   const config = localConfig(o)
   const client = new AppClient({ appUrl: config.appUrl, secret: '', workerId: 'local', local: { token: o.token }, ...(o.fetch ? { fetch: o.fetch } : {}) })
   const scrub = (text: string) => forTheApp(text, { home: homedir(), workDir: config.workDir, tokens: [o.token, client.currentToken()] })
@@ -197,13 +229,13 @@ export async function runLocal(o: LocalRun): Promise<{ file: string; result: Exp
   try {
     if (job.id !== o.jobId || job.kind !== 'local-export') throw new JobError('The token is for another job')
     // The server checked the version when it queued the job; a desktop app updated since then is held to it again.
-    if (job.input.renderVersion !== mine) throw new JobError(`This app draws exports as version ${mine}, the Studio asked for ${job.input.renderVersion}: export it on the server`)
+    if (job.input.renderVersion !== mine) throw new JobError(versionMismatch(mine, job.input.renderVersion))
     await mkdir(scratch, { recursive: true })
     // Which encoder settings make a right file on this computer, at this video's size and rate (encoder-probe.ts).
     const out = job.input.project.output
     const probe = await probeEncoder(config.fastEncoder, { width: out.width, height: out.height, fps: out.fps }, scratch, signal)
     o.emit({ type: 'encoder', profile: probe.profile, rung: probe.rung, tried: probe.tried })
-    if (!probe.rung) throw new JobError(`This computer cannot encode the video (${probe.tried.map((t) => `${t.rung}: ${t.why}`).join('; ')}): export it on the server`)
+    if (!probe.rung) throw new JobError(`This computer can't encode this video (${probe.tried.map((t) => `${t.rung}: ${t.why}`).join('; ')}). A smaller size or a lower frame rate may export.`)
     config.encoderRung = probe.rung
     // Tabs for this computer and this video's size (config.ts, localTabs; the server's rule is its CPU quota), unless
     // STUDIO_RENDER_CONCURRENCY says how many (localConfig keeps it).
@@ -258,7 +290,7 @@ export async function runLocal(o: LocalRun): Promise<{ file: string; result: Exp
     // Cancelled: by the person (the app's answer), by the desktop app, or the Studio took the job back (moved it to the
     // server, the person left): 401, 403 or 409 from any call. The desktop app exits 2 for these.
     const cancelled = signal.aborted || (err instanceof AppError && [401, 403, 409].includes(err.status))
-    const message = cancelled ? 'Cancelled' : err instanceof JobError ? err.message : `The export failed on this computer: ${String((err as Error)?.message ?? err).split('\n')[0]!.slice(0, 500)}`
+    const message = cancelled ? 'Cancelled' : err instanceof JobError ? withoutServerAdvice(err.message) : `The export failed on this computer: ${String((err as Error)?.message ?? err).split('\n')[0]!.slice(0, 500)}`
     await sending
     await client.fail(job.id, scrub(message)).catch(() => undefined)
     // The refusal that ended it: the error itself, or the progress answer that stopped the run (its abort reason's cause).

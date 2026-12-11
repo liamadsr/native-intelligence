@@ -10,7 +10,8 @@ import { mkdtemp, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { AppClient, AppError } from '../src/app-client.ts'
-import { destinationProblem, forTheApp, localConfig, parseArgs, runLocal, takeTokenFromEnv, tokenJobId } from '../src/local.ts'
+import { compareRenderVersions, destinationProblem, forTheApp, localConfig, parseArgs, runLocal, takeTokenFromEnv, tokenJobId, versionMismatch, withoutServerAdvice } from '../src/local.ts'
+import { engineRenderVersion } from '../src/render.ts'
 import { toolPath, setTools } from '../src/platform.ts'
 import { FakeApp } from './fake-app.ts'
 
@@ -168,4 +169,42 @@ test('a part stored by an earlier try counts as stored; used-up reads are not as
   assert.ok(calls.includes('POST /api/local-agent/studio-export/blobs/commit'))
   await assert.rejects(client.readBlob('j', 'assets/x.mp4', join(dir, 'x.mp4')), (e: AppError) => e.code === 'TOO_MANY_READS')
   assert.equal(calls.filter((c) => c.endsWith('/blobs/read')).length, 1, 'asked once')
+})
+
+test('a render version that is not the job\'s: the advice follows which side is newer', () => {
+  assert.ok(compareRenderVersions('2026-12-10.2', '2026-11-24.1') > 0)
+  assert.ok(compareRenderVersions('2026-11-24.1', '2026-12-10.2') < 0)
+  assert.ok(compareRenderVersions('2026-12-10.10', '2026-12-10.9') > 0, '.10 is newer than .9')
+  assert.equal(compareRenderVersions('2026-12-10.2', '2026-12-10.2'), 0)
+  assert.equal(compareRenderVersions('v', '2026-12-10.2'), 0)
+  assert.match(versionMismatch('2026-12-10.2', '2026-11-24.1'), /updated after this export started\. Export the video again/)
+  assert.match(versionMismatch('2026-11-24.1', '2026-12-10.2'), /Update the app to export this video/)
+  assert.match(versionMismatch('2026-12-10.2', 'v'), /version 2026-12-10\.2, but the Studio asked for v\. Update the app, reload the Studio and export again/)
+  for (const m of [versionMismatch('a', 'b'), versionMismatch('2026-12-10.2', '2026-11-24.1'), versionMismatch('2026-11-24.1', '2026-12-10.2')]) {
+    assert.doesNotMatch(m, /on the server/)
+  }
+})
+
+test("an export's message never sends the person to the server, which no longer exports", () => {
+  assert.equal(withoutServerAdvice('The video came out wrong on this computer (2 frames short): export it on the server'), 'The video came out wrong on this computer (2 frames short).')
+  assert.equal(withoutServerAdvice('Nothing to mend'), 'Nothing to mend')
+})
+
+test('a job queued for another render version is refused after the take, and the Studio is told why', async () => {
+  const mine = engineRenderVersion()
+  assert.ok(mine, 'the engine has a render version')
+  const dir = await mkdtemp(join(tmpdir(), 'local-'))
+  const app = new FakeApp({ secret: 's', dir: join(dir, 'app'), partBytes: 64 })
+  await app.start()
+  try {
+    const job = app.queue('local-export', { project: { assets: [] }, title: 'T', renderVersion: '2000-01-01.1', source: 'editor' })
+    const events: { type: string; error?: string }[] = []
+    await assert.rejects(runLocal({ appUrl: app.url, token: app.mintLocal(job), jobId: job.id, destination: join(dir, 'x.mp4'), workDir: join(dir, 'w'),
+      ffmpeg: process.execPath, ffprobe: process.execPath, emit: (e) => events.push(e as { type: string; error?: string }) }), /updated after this export started/)
+    assert.match(String(job.error), /updated after this export started\. Export the video again\./)
+    assert.match(String(events.find((e) => e.type === 'failed')?.error), /Export the video again/)
+  } finally {
+    await app.stop()
+    setTools({ ffmpeg: 'ffmpeg', ffprobe: 'ffprobe' })
+  }
 })
