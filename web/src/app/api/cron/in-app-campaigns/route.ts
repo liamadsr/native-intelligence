@@ -150,7 +150,11 @@ export async function GET(request: Request) {
         .map((r) => ({ id: r.user_id as string, email: r.email, anchor: r.invited_at as string }))
     }
 
-    // Default: auth_users — anchor on account creation, only users who've
+    // Any other audience has no in-app inbox here: former Dial8 users
+    // ('legacy_users') have no account. Nobody, never everyone.
+    if (audience !== 'auth_users') return []
+
+    // auth_users — anchor on account creation, only users who've
     // signed in at least once (avoids messaging dormant signups).
     const all = await listAllAuthUsers(supabase)
     return all
