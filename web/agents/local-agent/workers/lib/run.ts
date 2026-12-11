@@ -41,6 +41,7 @@ import { userInfo } from 'node:os'
 import { dirname, join } from 'node:path'
 import { nodeRuntimeRoot, resolveHostFolder } from '../../lib/host-folder-sandbox.js'
 import { AgentHomeError, prepareAgentHome, returnLoginFiles } from './agent-home.js'
+import { seedCopilotAccount } from './copilot-account.js'
 import { copilotDistDir } from './copilot-dist.js'
 import { agentReadRoots, buildAgentProfile } from './agent-profile.js'
 import { WorkerDriver } from './driver.js'
@@ -229,6 +230,8 @@ export async function runWorker(opts: { env?: WorkerEnv; registry?: Registry } =
     if (entry.driver === 'copilot-acp') {
       if (!copilotDist) throw new WorkerLaunchError(`${label} isn't set up on this Mac yet. Open Terminal and run \`copilot login\`, then try again.`)
       extraEnv.COPILOT_CLI_DIST_DIR = copilotDist
+      // Copilot finds its keychain login only for an account its settings name (copilot-account.ts).
+      seedCopilotAccount(launch.home, extraEnv.COPILOT_HOME ?? join(agentHome, '.copilot'))
     }
     // The agent can call the tools only once it runs, and it runs only after the driver exists.
     const manager = createManagerTools((event, pullRequest) => driver?.onManagerEvent(event, pullRequest), launch.mode, { restricted: launch.restricted })

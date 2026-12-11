@@ -736,19 +736,24 @@ Node over HTTPS all work; `shortcuts list` is refused.
   `~/.copilot` (its settings, sessions and its MCP servers' OAuth tokens) is
   read-protected like `~/.codex`.
 
+Login, the account's name: `copilot login` saves the token in the keychain
+and the account's name in `~/.copilot/config.json`; Copilot 1.0.124 looks in
+the keychain only for an account its settings name. So before each launch the
+worker copies that name, and only that (`loggedInUsers`, `lastLoggedInUser`:
+host, login, kind, each checked), into the job's own `config.json`
+(`lib/copilot-account.ts`). No token is in that file, and the person's
+trusted folders and plugins are not carried over.
+
 Live (`worker.live.test.ts`, `LA_TEST_LIVE_COPILOT_BIN=<copilot>`, 1.0.124
-from npm, 2026-12-10): on this Mac Copilot is signed in only through `gh`, so
-the shipped entry answered the setup's sign-in check with the sign-in
-sentence, as it should. With a build whose entry also linked
-`~/.config/gh/hosts.yml` (verification only, not shipped) all three tests
-passed under the real profile: a folder job read the README with Copilot's
-own read tool and called `finish`; the setup's sign-in check and restricted
-test message both answered `ok`; a background job asked to write a file and
-run `date` had no tool for either, said so in `finish`, and nothing was
-written. Not verified: a sign-in through Copilot's own keychain login under
-the fence (no `copilot login` on this Mac), a resume, cancel or second turn
-through the worker (resume, by hand over ACP outside the fence: works), an
-edit job, a workspace tool, a token refresh, an expired login.
+from npm, 2026-12-10, on Copilot's own keychain login after `copilot login`,
+with the shipped entry under the real profile): all three tests passed. A
+folder job read the README and called `finish`; the setup's sign-in check and
+restricted test message both answered `ok`; a background job asked to write a
+file and run `date`, then sent a `!` message, had no tool for any of it, and
+nothing was written. Before the account's name was copied, the same sign-in
+answered "isn't signed in". Not verified: a resume, cancel or second turn of
+a folder job through the worker (resume, by hand over ACP outside the fence:
+works), an edit job, a workspace tool, a token refresh, an expired login.
 
 Copilot's own project files in a repository: its hooks (`.github/hooks`
 and everything in it) and repository settings (`.github/copilot` itself,
