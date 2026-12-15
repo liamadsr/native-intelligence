@@ -20,7 +20,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { completeActionsForMergedPr, moveCardForRun, type CardRun } from '@/lib/actions/agent-finish'
 import { fetchPrMetadata } from '@/lib/github/pr-metadata'
 import { ensureMacEnvironment, macEnvironmentId } from '@/lib/environments/mac'
-import { BACKGROUND_WORKERS, isBaseBranch, isMissingColumnError, isModelChoice, isRepoFullName, isWorkerId } from '@/lib/environments/types'
+import { BACKGROUND_WORKERS, isBaseBranch, type BackgroundWorkerId, isMissingColumnError, isModelChoice, isRepoFullName, isWorkerId } from '@/lib/environments/types'
 import { CODE_JOB_KEY_PREFIX, CODE_REQUEST_ID_RE, codeJobKey, codeRequestIdOf } from './code-thread'
 import { ringDoorbell } from './doorbell'
 import { chatTurnOfKey, chatTurnSessionKey, type ChatTurnJob } from './chat-turn-key'
@@ -1885,7 +1885,7 @@ export async function createBackgroundSession(
     userId: string
     workspaceId: string
     deviceId: string
-    worker: 'claude-code' | 'codex'
+    worker: BackgroundWorkerId
     model: string | null
     effort: string | null
     agentRunId: string
@@ -1893,7 +1893,7 @@ export async function createBackgroundSession(
   },
   opts: { ring?: boolean } = {},
 ): Promise<{ session: SessionRow; created: boolean; deviceOnline: boolean }> {
-  if (!BACKGROUND_WORKERS.includes(input.worker)) throw new LocalAgentError('bad_request', 'Only Claude Code and Codex run background jobs')
+  if (!BACKGROUND_WORKERS.includes(input.worker)) throw new LocalAgentError('bad_request', 'Only Claude Code, Codex and GitHub Copilot run background jobs')
   if (!isUuid(input.deviceId) || !isUuid(input.agentRunId)) throw new LocalAgentError('bad_request', 'deviceId and agentRunId must be uuids')
   for (const v of [input.model, input.effort]) {
     if (v !== null && !isModelChoice(v)) throw new LocalAgentError('bad_request', 'model and effort must be short ids')
@@ -1951,7 +1951,7 @@ export async function createBackgroundSession(
   return { session: toSessionRow(row), created: true, deviceOnline: isOnline(row.device?.last_seen_at, now) }
 }
 
-// ── A main-agent turn on the person's own Claude Code or Codex ──────────────
+// ── A main-agent turn on the person's own coding agent ──────────────────────
 
 // The key carries the turn's subject (chat-turn-key.ts).
 export { CHAT_TURN_KEY_PREFIX, chatTurnOfKey, chatTurnSessionKey, type ChatTurnJob } from './chat-turn-key'
@@ -1964,7 +1964,7 @@ export { CHAT_TURN_KEY_PREFIX, chatTurnOfKey, chatTurnSessionKey, type ChatTurnJ
 export const CHAT_TURN_QUEUED_TTL_MS = 5 * 60_000
 
 /**
- * Hand one main-agent turn to the person's own Claude Code or Codex on one of their
+ * Hand one main-agent turn to the person's own Claude Code, Codex or GitHub Copilot on one of their
  * computers (models-and-jobs, "the main agent on your Claude Code"). ONE
  * caller: src/lib/chat/own-agent-turn.ts, after it checked the computer is
  * ready. The person-agent test holds it to that caller.
@@ -1988,7 +1988,7 @@ export async function createChatTurnSession(
     userId: string
     workspaceId: string
     deviceId: string
-    worker: 'claude-code' | 'codex'
+    worker: BackgroundWorkerId
     model: string | null
     effort: string | null
     job: ChatTurnJob
@@ -1998,7 +1998,7 @@ export async function createChatTurnSession(
     personWords: readonly string[]
   },
 ): Promise<{ session: SessionRow; created: boolean }> {
-  if (!BACKGROUND_WORKERS.includes(input.worker)) throw new LocalAgentError('bad_request', 'Only Claude Code and Codex answer the main agent’s turns')
+  if (!BACKGROUND_WORKERS.includes(input.worker)) throw new LocalAgentError('bad_request', 'Only Claude Code, Codex and GitHub Copilot answer the main agent’s turns')
   if (!isUuid(input.deviceId) || !isUuid(input.conversationId) || !isUuid(input.turnId)) {
     throw new LocalAgentError('bad_request', 'deviceId, conversationId and turnId must be uuids')
   }

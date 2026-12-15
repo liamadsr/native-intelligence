@@ -215,7 +215,7 @@ export interface BackgroundBody {
 
 /**
  * A background job that answers one main-agent turn on the person's own
- * Claude Code or Codex (store.ts createChatTurnSession): no run, its subject in its
+ * Claude Code, Codex or GitHub Copilot (store.ts createChatTurnSession): no run, its subject in its
  * key. Its tool calls take the worker path of the Mac body's tool route
  * (chatTurnMacBody below): the main chat's ceiling for its caller class,
  * the blocking reviewer on the person's stored words, every risky call

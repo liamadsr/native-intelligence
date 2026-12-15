@@ -112,6 +112,8 @@ describe('agent runs and computer jobs', () => {
   it('a computer job’s engine and payer', () => {
     expect(localAgentEngine({ worker: 'claude-code' })).toBe('claude_code')
     expect(localAgentEngine({ worker: 'codex' })).toBe('codex')
+    expect(localAgentEngine({ worker: 'copilot' })).toBe('copilot')
+    expect(payerForEngine('copilot')).toBe('own_agent')
     expect(localAgentEngine({ worker: 'someone-else' })).toBeNull()
     expect(localAgentEngine({ local_model: true })).toBe('local')
     expect(localAgentEngine({})).toBe('ours')

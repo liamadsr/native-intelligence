@@ -26,7 +26,8 @@
  *    it may run background jobs ("Background jobs: On/Off"). Turning it on
  *    only asks the computer (POST /api/account/local-models with
  *    `backgroundAgent`); turning it off needs no confirm there. An agent that
- *    can't (Codex on an app older than 0.2.123) shows its reason only.
+ *    can't (Codex on an app older than 0.2.123, GitHub Copilot older than
+ *    0.2.126) shows its reason only.
  *  - Adding a server by address (`AddServerForm`), offered by Add provider.
  *
  * Every change to a computer is only ASKED (POST /api/account/local-models,

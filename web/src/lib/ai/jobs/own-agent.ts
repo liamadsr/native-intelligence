@@ -3,12 +3,14 @@
  * phase 5): which of their computers can take a background job on it, and
  * what a setting may name.
  *
- * A computer can run a background job on Claude Code or Codex when, all at once:
+ * A computer can run a background job on Claude Code, Codex or GitHub Copilot
+ * when, all at once:
  *   - it is the person's own and not removed;
  *   - its app says `backgroundJobs` (user_device.capabilities): it starts the
  *     agent restricted to our tools, with no folder of the person's;
- *   - for Codex, its app is at least 0.2.123 (runsCodexBackgroundJobs): older
- *     apps can't start Codex restricted;
+ *   - for Codex, its app is at least 0.2.123, for GitHub Copilot 0.2.126
+ *     (CODING_AGENTS' minBackgroundVersion, backgroundWorkerVersionRefusal):
+ *     older apps can't start them restricted;
  *   - it offers the agent now (environment.offered_workers);
  *   - the person said yes to that agent for background jobs ON THAT COMPUTER
  *     (user_device.background_agents, migration 734). Only the computer's own
@@ -20,22 +22,25 @@
  *
  * Pure (the reader is src/lib/local-agent/own-agent-devices.ts).
  *
- * Nothing here handles a Claude or Codex sign-in: the agent's own sign-in
+ * Nothing here handles a Claude, Codex or GitHub sign-in: the agent's own sign-in
  * stays on the person's computer, and our server never calls it.
  */
 import registry from '../../../../agents/local-agent/workers/registry.json'
 import {
   BACKGROUND_WORKERS,
+  codingAgentSpec,
   backgroundWorkerVersionRefusal,
   modelChoiceRefusal,
   codingAgentMissingWords,
   type MacWorkerOffer,
 } from '@/lib/environments/types'
 import type { OwnAgentChoiceView, OwnAgentComputerView, OwnAgentEngine } from './api-types'
-import { OWN_AGENT_WORKER } from './catalog'
+import { OWN_AGENT_JOB_ENGINES, OWN_AGENT_WORKER } from './catalog'
 
 /** The agent's name for people. */
-export const OWN_AGENT_LABELS: Record<OwnAgentEngine, string> = { claude_code: 'Claude Code', codex: 'Codex' }
+export const OWN_AGENT_LABELS = Object.fromEntries(
+  OWN_AGENT_JOB_ENGINES.map((e) => [e, codingAgentSpec(OWN_AGENT_WORKER[e])?.label ?? OWN_AGENT_WORKER[e]]),
+) as Record<OwnAgentEngine, string>
 
 type RegistryEntry = { label?: string; backgroundJobs?: boolean; models?: Array<{ id: string; label: string; efforts?: string[] }>; efforts?: string[] }
 
@@ -117,7 +122,7 @@ export function ownAgentRefusal(device: OwnAgentDevice | null, engine: OwnAgentE
   const tooOld = backgroundWorkerVersionRefusal(worker, name, device.appVersion)
   if (tooOld) return { code: 'DEVICE_NOT_READY', problem: tooOld }
   if (device.offers !== null && !device.offers.some((o) => o.id === worker)) {
-    return { code: 'AGENT_NOT_ALLOWED', problem: codingAgentMissingWords(name, label, device.appVersion) }
+    return { code: 'AGENT_NOT_ALLOWED', problem: codingAgentMissingWords(name, label, device.appVersion, worker) }
   }
   if (!device.backgroundAgents.includes(worker)) {
     return { code: 'AGENT_NOT_ALLOWED', problem: `${name} hasn’t allowed ${label} to run background jobs. Add it under Configured providers; ${name} asks you to confirm.` }

@@ -1,7 +1,7 @@
 /**
  * Drives one worker job: the desktop's `start` / `resume` / `send` / `stop` on
  * one side, the person's own CLI on the other through its link
- * (agent-link.ts: claude-stream.ts, codex-app-server.ts), and the launcher's
+ * (agent-link.ts: claude-stream.ts, codex-app-server.ts, copilot-acp.ts), and the launcher's
  * lines in between (protocol.ts). Nothing here knows which CLI it is: the
  * registry entry (registry.ts) names the link, and the link does the rest.
  *
@@ -42,6 +42,7 @@ import type { LocalAgentMode } from '../../lib/seatbelt.js'
 import { AuthRequiredError, SentenceError, within, type AgentLink, type AgentProcess, type Launchers, type LinkEvents, type LinkFactory, type StopReason } from './agent-link.js'
 import { claudeStreamLink } from './claude-stream.js'
 import { codexAppServerLink } from './codex-app-server.js'
+import { copilotAcpLink } from './copilot-acp.js'
 import { BACKGROUND_FINISH_NUDGE, FINISH_NUDGE, backgroundInstructions, workerInstructions } from './instructions.js'
 import { MANAGER_SERVER } from './manager-tools.js'
 import { tailBuffer } from './process.js'
@@ -55,6 +56,7 @@ import { newCallId } from './workspace-tools.js'
 export const LINKS: Readonly<Record<DriverName, LinkFactory>> = {
   'claude-stream': claudeStreamLink,
   'codex-app-server': codexAppServerLink,
+  'copilot-acp': copilotAcpLink,
 }
 
 /**
@@ -105,6 +107,8 @@ export interface DriverOptions {
    * job when it sees one of the CLI's own tools.
    */
   readonly restricted?: boolean
+  /** Every tool our MCP server lists for this launch, passed on to the link (LinkContext.mcpTools). */
+  readonly mcpTools?: readonly string[]
 }
 
 export interface DriverDeps {
@@ -180,7 +184,7 @@ export class WorkerDriver {
       },
     }
     const make = deps.link ?? LINKS[opts.entry.driver]
-    this.link = make(launchers, events, { label: opts.entry.label, setupTimeoutMs: this.setupMs, ...(opts.agentHome ? { home: opts.agentHome } : {}), ...(opts.restricted ? { restricted: true } : {}) })
+    this.link = make(launchers, events, { label: opts.entry.label, setupTimeoutMs: this.setupMs, ...(opts.agentHome ? { home: opts.agentHome } : {}), ...(opts.restricted ? { restricted: true } : {}), ...(opts.mcpTools ? { mcpTools: opts.mcpTools } : {}) })
   }
 
   private get label() {

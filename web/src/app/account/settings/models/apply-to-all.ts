@@ -17,14 +17,14 @@
  *   - your ChatGPT plan: the plan, the plan's own model;
  *   - a local model on a computer (one per job): that model on that computer;
  *     a computer whose model is picked on it: that computer, its model;
- *   - your Claude Code or Codex on a computer: that computer, the chosen
+ *   - your Claude Code, Codex or GitHub Copilot on a computer: that computer, the chosen
  *     model when the computer offers it to that job, else the agent's
  *     default; effort Auto (the agent's usual).
  */
 import type { AiJobView, AiJobsBulkItem, AiJobsResponse, JobPlacesView, OwnAgentEngine } from '@/lib/ai/jobs/api-types'
 import type { JobRowMode } from './job-row'
 import { MAIN_AGENT_JOB } from './format'
-import { ownValue, PLACE, placeOptions } from './place-options'
+import { isOwnAgentValue, ownValue, PLACE, placeOptions } from './place-options'
 
 /** The row's mode for a job: `plan` on a free ChatGPT account, `readonly` before the database holds settings (all but the main agent), else `edit`. */
 export function jobRowMode(data: Pick<AiJobsResponse, 'plan' | 'settingsAvailable'>, job: Pick<AiJobView, 'key'>): JobRowMode {
@@ -116,7 +116,7 @@ export function planEverything(jobs: AiJobView[], places: JobPlacesView | null |
 export function undoItemFor(job: AiJobView): AiJobsBulkItem {
   const s = job.setting
   if (!s || (s.engine === 'ours' && s.model === null && s.effort === null)) return { key: job.key, reset: 'engine' }
-  const onComputer = s.engine === 'local' || s.engine === 'claude_code' || s.engine === 'codex'
+  const onComputer = s.engine === 'local' || isOwnAgentValue(s.engine)
   return { key: job.key, setting: { engine: s.engine, model: s.model, effort: s.effort, ...(onComputer ? { deviceId: s.deviceId, ifUnavailable: s.ifUnavailable, waitMinutes: s.waitMinutes, waitThen: s.waitThen } : {}) } }
 }
 
@@ -133,7 +133,7 @@ export function sharedChoice(jobs: AiJobView[]): EverythingChoice | null {
           ? { place: 'chatgpt_plan' }
           : s.engine === 'local' && s.deviceId
             ? { place: 'local', deviceId: s.deviceId, model: s.model }
-            : (s.engine === 'claude_code' || s.engine === 'codex') && s.deviceId
+            : isOwnAgentValue(s.engine) && s.deviceId
               ? { place: 'own', engine: s.engine, deviceId: s.deviceId, model: s.model }
               : null
     if (!choice) return null

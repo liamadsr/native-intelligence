@@ -1,7 +1,7 @@
 /**
  * Every place a job could run besides our models, ready or not, for the Jobs
  * tab's picker (AiJobsResponse.places): the person's ChatGPT plan, and per
- * computer its local model, its Claude Code and its Codex. A place that isn't set up yet
+ * computer its local model, its Claude Code, its Codex and its GitHub Copilot. A place that isn't set up yet
  * says what its setup needs (a model to pick, the computer's yes), or in one
  * sentence why it can't be (Windows, an app too old, nothing installed,
  * offline).
@@ -59,7 +59,7 @@ export function localModelPlace(device: OwnAgentDevice, platform: ComputerPlaceV
   return { state: 'needs_model', found }
 }
 
-/** A computer's own coding agent (Claude Code or Codex) as a place. Pure. */
+/** A computer's own coding agent (Claude Code, Codex or GitHub Copilot) as a place. Pure. */
 export function ownAgentPlace(device: OwnAgentDevice, platform: ComputerPlaceView['platform'], engine: OwnAgentEngine): OwnAgentPlace {
   const name = device.name || 'this computer'
   const worker = OWN_AGENT_WORKER[engine]
@@ -71,7 +71,7 @@ export function ownAgentPlace(device: OwnAgentDevice, platform: ComputerPlaceVie
   const tooOld = backgroundWorkerVersionRefusal(worker, name, device.appVersion)
   if (tooOld) return { state: 'unavailable', reason: tooOld }
   if (device.offers !== null && !device.offers.some((o) => o.id === worker)) {
-    return { state: 'unavailable', reason: codingAgentMissingWords(name, label, device.appVersion) }
+    return { state: 'unavailable', reason: codingAgentMissingWords(name, label, device.appVersion, worker) }
   }
   const offer = ownAgentOffer(device, engine)
   const models = (offer?.models ?? []).map((m) => ({ id: m.id, label: m.label }))
@@ -100,6 +100,7 @@ export function buildJobPlaces(input: {
         localModel: localModelPlace(d, platform, input.ready.find((c) => c.deviceId === d.deviceId)),
         claudeCode: ownAgentPlace(d, platform, 'claude_code'),
         codex: ownAgentPlace(d, platform, 'codex'),
+        copilot: ownAgentPlace(d, platform, 'copilot'),
       }
     }),
   }

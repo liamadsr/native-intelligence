@@ -7,7 +7,7 @@
  *     the chat's own write would, marked handed over) and asks for the turn.
  *     Idempotent on messageId. 409 NOT_MAIN_AGENT for any conversation but
  *     the person's home thread, 409 NOT_OWN_AGENT when the job isn't set to
- *     Claude Code or Codex, 400 NOT_TEXT / EMPTY for a message that can't be handed over, 409
+ *     Claude Code, Codex or GitHub Copilot, 400 NOT_TEXT / EMPTY for a message that can't be handed over, 409
  *     APP_MESSAGE_TURNS_OFF before migration 735 (src/lib/chat/app-message-ready.ts).
  *   GET ?messageId=  → { state }: queued, working, answered, quiet, or failed
  *     (with its error). The chat polls it while it waits.

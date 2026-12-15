@@ -10,7 +10,7 @@
  *   LOCAL_AGENT_TOOL_PATH             PATH for the agent and its commands
  *   LOCAL_AGENT_DIR                   the bundle (unused here; the launcher's contract)
  *   LOCAL_AGENT_EXTRA_READ            edit mode: the repository's `.git`
- *   LOCAL_AGENT_WORKER                a registry key (`claude-code` | `codex`)
+ *   LOCAL_AGENT_WORKER                a registry key (`claude-code` | `codex` | `copilot`)
  *   LOCAL_AGENT_WORKER_BIN            absolute path of the person's CLI, found by the
  *                                     desktop; run exactly, PATH is never searched
  *   LOCAL_AGENT_CLOSED_PORTS          optional: comma-separated ports of the app's own local

@@ -253,7 +253,7 @@ export async function backgroundToolCall(
   return runWorkRunToolCall(claims, { toolName: call.toolName, input: call.input }, { ownAgent: true })
 }
 
-// ── A main-agent turn on the person's own Claude Code or Codex ──────────────
+// ── A main-agent turn on the person's own coding agent ──────────────────────
 //
 // The same restricted coding agent, answering one turn of the person's main
 // agent (src/lib/chat/own-agent-turn.ts). Its tools are the main chat's for

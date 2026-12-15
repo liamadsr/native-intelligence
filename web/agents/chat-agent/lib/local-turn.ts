@@ -16,7 +16,7 @@
 import { defineState } from 'eve/context'
 import { turnLocalModel } from './local-model.js'
 
-export type ChatFellBack = { from: 'local' | 'claude_code' | 'codex'; reason: string }
+export type ChatFellBack = { from: 'local' | 'claude_code' | 'codex' | 'copilot'; reason: string }
 
 export const turnFellBack = defineState<ChatFellBack | null>('chat-agent.fell-back', () => null)
 
@@ -24,7 +24,7 @@ export const turnFellBack = defineState<ChatFellBack | null>('chat-agent.fell-ba
 export function validFellBack(value: unknown): ChatFellBack | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null
   const v = value as { from?: unknown; reason?: unknown }
-  if (v.from !== 'local' && v.from !== 'claude_code' && v.from !== 'codex') return null
+  if (v.from !== 'local' && v.from !== 'claude_code' && v.from !== 'codex' && v.from !== 'copilot') return null
   const reason = typeof v.reason === 'string' ? v.reason.trim().slice(0, 300) : ''
   return { from: v.from, reason }
 }

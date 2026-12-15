@@ -113,6 +113,7 @@ const CREDENTIAL_DIRS: &[&str] = &[
     ".kube",
     ".config/gh",
     ".codex",
+    ".copilot",
     ".cargo",
 ];
 

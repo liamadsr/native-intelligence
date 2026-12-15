@@ -78,7 +78,7 @@ describe('GET /api/account/ai-jobs', () => {
     expect(body.groups.map((g) => g.key)).toEqual([...JOB_GROUPS])
     expect(body.groups.flatMap((g) => g.jobs).map((j) => j.key)).toEqual(JOB_CATALOG.map((j) => j.key))
     expect(body.groups.find((g) => g.key === 'fixed')!.services.length).toBeGreaterThan(0)
-    expect(body).toMatchObject({ plan: 'paid', premiumAllowed: true, chatgptPlanModel: null, enabledEngines: ['ours', 'chatgpt_plan', 'local', 'claude_code', 'codex'], settingsAvailable: true, localComputers: [], ownAgentComputers: [] })
+    expect(body).toMatchObject({ plan: 'paid', premiumAllowed: true, chatgptPlanModel: null, enabledEngines: ['ours', 'chatgpt_plan', 'local', 'claude_code', 'codex', 'copilot'], settingsAvailable: true, localComputers: [], ownAgentComputers: [] })
     for (const j of body.groups.flatMap((g) => g.jobs)) {
       expect(j.setting, j.key).toBeNull()
       expect(j.resolved.source, j.key).toBe('auto')
@@ -92,13 +92,14 @@ describe('GET /api/account/ai-jobs', () => {
     expect(main.default).toMatchObject({ model: MAIN_MODEL, modelLabel: 'Claude Haiku 5.5', engine: 'ours', place: 'server' })
     // The main agent takes every engine; with no computer the two computer
     // engines say the desktop app on a Mac is needed; Codex is never offered.
-    expect(main.engines.map((e) => e.id)).toEqual(['ours', 'chatgpt_plan', 'local', 'claude_code', 'codex'])
+    expect(main.engines.map((e) => e.id)).toEqual(['ours', 'chatgpt_plan', 'local', 'claude_code', 'codex', 'copilot'])
     expect(main.engines[0]).toMatchObject({ id: 'ours', selectable: true, reason: null, jobTakes: true })
     // The plan runs the main agent only on a free account (by itself); PLAN_ENGINE_JOBS is unchanged.
     expect(main.engines.find((e) => e.id === 'chatgpt_plan')).toMatchObject({ selectable: false, jobTakes: false, reason: 'Your ChatGPT plan can’t run this job.' })
     expect(main.engines.find((e) => e.id === 'local')).toMatchObject({ selectable: false, jobTakes: true, reason: 'A local model needs the Native Intelligence desktop app on a Mac.' })
     expect(main.engines.find((e) => e.id === 'claude_code')).toMatchObject({ selectable: false, jobTakes: true, reason: 'Claude Code needs the Native Intelligence desktop app on a Mac.' })
     expect(main.engines.find((e) => e.id === 'codex')).toMatchObject({ selectable: false })
+    expect(main.engines.find((e) => e.id === 'copilot')).toMatchObject({ selectable: false, jobTakes: true, reason: 'GitHub Copilot needs the Native Intelligence desktop app on a Mac.' })
     expect(main.otherEngines).toEqual([])
     // A job that can't take an engine at all says so in one line.
     expect(job(body, 'memory').otherEngines.map((e) => e.id)).toEqual(expect.arrayContaining(['claude_code']))

@@ -7,8 +7,10 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { AuthRequiredError, type AgentLink, type LinkEvents, type LinkFactory, type StopReason } from '../lib/agent-link'
 import { claudeStreamLink } from '../lib/claude-stream'
 import { codexAppServerLink } from '../lib/codex-app-server'
+import { PROMPT_LEAD, copilotAcpLink } from '../lib/copilot-acp'
 import { WorkerDriver } from '../lib/driver'
 import { WorkerLaunchError, checkFromEnv } from '../lib/env'
+import { BACKGROUND_MANAGER_TOOLS } from '../lib/manager-tools'
 import { loadRegistry } from '../lib/registry'
 import { CHECK_MESSAGE, runCheck, type CheckLine } from '../lib/run'
 import { linkHarness } from './fixtures/links'
@@ -67,6 +69,24 @@ describe('the sign-in check of each link', () => {
     const signedOut = await make({ signedOut: true }, true)
     await signedOut.link.initialize()
     await expect(signedOut.link.checkSignIn!({ ...signedOut.params, restricted: true })).rejects.toBeInstanceOf(AuthRequiredError)
+  })
+
+  it('GitHub Copilot: a session with no tools, closed again, no message; restricted too', async () => {
+    const make = async (opts: Record<string, unknown>, restricted = false) => {
+      const h = await linkHarness('fake-copilot.mjs', opts)
+      cleanups.push(h.close)
+      return { ...h, link: copilotAcpLink(h.launchers, h.events, { label: 'GitHub Copilot', setupTimeoutMs: 5000, mcpTools: ['report', 'finish'], ...(restricted ? { restricted } : {}) }) }
+    }
+    for (const restricted of [false, true]) {
+      const ok = await make({}, restricted)
+      await ok.link.initialize()
+      await ok.link.checkSignIn!({ ...ok.params, restricted })
+      expect(ok.requests().find((r) => r.method === 'session/new')!.params).toEqual({ cwd: ok.cwd, mcpServers: [] })
+      expect(ok.requests().some((r) => r.method === 'session/prompt')).toBe(false)
+      const out = await make({ signedOut: true }, restricted)
+      await out.link.initialize()
+      await expect(out.link.checkSignIn!({ ...out.params, restricted })).rejects.toBeInstanceOf(AuthRequiredError)
+    }
   })
 })
 
@@ -147,6 +167,26 @@ describe('the driver’s check steps', () => {
     // A turn that never ends.
     ;(never.driver as unknown as { link: AgentLink }).link.prompt = () => new Promise(() => {})
     await expect(never.driver.testTurn(CHECK_MESSAGE, 50)).rejects.toThrow('Claude Code did not answer within 0 seconds')
+  })
+})
+
+describe('GitHub Copilot’s test message', () => {
+  it.each(['!date', '  !date', '/allow-all', '@file', '', CHECK_MESSAGE])('starts with our own words, in one text block: %j', async (message) => {
+    const h = await linkHarness('fake-copilot.mjs')
+    cleanups.push(h.close)
+    const driver = new WorkerDriver(
+      { entry: REGISTRY.copilot, mode: 'read', cwd: h.cwd, mcp: { url: h.mcp.url, token: h.mcp.token }, setupTimeoutMs: 5000, restricted: true, mcpTools: BACKGROUND_MANAGER_TOOLS.map((t) => t.name) },
+      { write: () => {}, log: () => {}, fatal: () => {} },
+      { launchers: h.launchers },
+    )
+    await driver.initialize()
+    // The stand-in calls `finish` after its text, so the driver hears no answer: only what was sent is checked here.
+    await driver.testTurn(message, 5000).catch(() => {})
+    const prompts = h.requests().filter((r) => r.method === 'session/prompt').map((r) => r.params!.prompt as { type: string; text: string }[])
+    expect(prompts).toHaveLength(1)
+    expect(prompts[0]).toHaveLength(1)
+    expect(prompts[0][0].text.startsWith(`${PROMPT_LEAD}: `)).toBe(true)
+    expect(prompts[0][0].text.endsWith(`\nMessage:\n${message}`)).toBe(true)
   })
 })
 

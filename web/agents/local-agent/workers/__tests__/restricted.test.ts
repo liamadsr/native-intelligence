@@ -404,14 +404,14 @@ describe('codex-app-server, restricted: checked as it runs', () => {
 })
 
 describe('the driver, restricted', () => {
-  function driverFor(worker: 'claude-code' | 'codex', restricted: boolean) {
+  function driverFor(worker: 'claude-code' | 'codex' | 'copilot', restricted: boolean, mcpTools?: readonly string[]) {
     const fatal: string[] = []
     const starts: SessionParams[] = []
     const ctxs: unknown[] = []
     let initialized = 0
     const launchers: Launchers = { spawn: () => { throw new Error('no process here') }, run: async () => ({ code: 0, signal: null, stdout: '', stderr: '' }) }
     const driver = new WorkerDriver(
-      { entry: REGISTRY[worker], mode: 'read', cwd: '/x/scratch', mcp: { url: 'http://127.0.0.1:1/mcp', token: 't' }, setupTimeoutMs: 2000, restricted, workspaceInstructions: 'Use get_job_brief.' },
+      { entry: REGISTRY[worker], mode: 'read', cwd: '/x/scratch', mcp: { url: 'http://127.0.0.1:1/mcp', token: 't' }, setupTimeoutMs: 2000, restricted, workspaceInstructions: 'Use get_job_brief.', ...(mcpTools ? { mcpTools } : {}) },
       { write: () => {}, log: () => {}, fatal: (m) => fatal.push(m) },
       {
         launchers,
@@ -442,6 +442,12 @@ describe('the driver, restricted', () => {
     expect(d.initialized()).toBe(1)
     expect(d.ctxs[0]).toMatchObject({ restricted: true })
     await expect(driverFor('codex', false).driver.initialize()).resolves.toEqual({ version: '9.9.9' })
+  })
+
+  it('starts GitHub Copilot for a background job with the names of our server’s tools in its context', async () => {
+    const d = driverFor('copilot', true, ['report', 'finish', JOB_BRIEF_TOOL])
+    await expect(d.driver.initialize()).resolves.toEqual({ version: '9.9.9' })
+    expect(d.ctxs[0]).toMatchObject({ label: 'GitHub Copilot', restricted: true, mcpTools: ['report', 'finish', JOB_BRIEF_TOOL] })
   })
 
   it('gives Claude Code the restricted context, the background instructions and the restricted session', async () => {

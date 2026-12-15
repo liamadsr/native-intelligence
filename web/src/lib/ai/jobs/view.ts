@@ -19,6 +19,7 @@ import {
   defaultJobRule,
   isComputerEngine,
   isOwnAgentEngine,
+  OWN_AGENT_JOB_ENGINES,
   isJobConfigurable,
   isJobRuleConfigurable,
   jobRunsOnComputer,
@@ -88,7 +89,7 @@ function ownAgentComputersOf(ctx: JobViewContext, engines: readonly OwnAgentEngi
   return engines.flatMap((engine) => ownAgentComputerViews(ctx.ownAgentDevices ?? [], engine))
 }
 
-const OWN_AGENT_ENGINES: readonly OwnAgentEngine[] = ['claude_code', 'codex']
+const OWN_AGENT_ENGINES: readonly OwnAgentEngine[] = OWN_AGENT_JOB_ENGINES
 
 /** One job's 30-day cost from the context: its own; null when it spent nothing in the window or the cost was not read. */
 function jobCost30d(key: JobKey, ctx: JobViewContext): JobCost30d | null {
@@ -141,6 +142,7 @@ const PLACE_NAMES: Partial<Record<JobEngine, string>> = {
   local: 'A local model',
   claude_code: 'Claude Code',
   codex: 'Codex',
+  copilot: 'GitHub Copilot',
 }
 
 /** Whether the person has any computer with the desktop app (the places, else the ready lists). */
@@ -189,7 +191,7 @@ function engineOptions(job: JobDefinition, ctx: JobViewContext): JobEngineOption
 /** On a job a person can set: the places it can't take at all, one line each. Pure. */
 function otherEngineOptions(job: JobDefinition): JobEngineOption[] {
   if (!isJobConfigurable(job)) return []
-  return (['chatgpt_plan', 'local', 'claude_code', 'codex'] as const)
+  return (['chatgpt_plan', 'local', ...OWN_AGENT_JOB_ENGINES] as const)
     .filter((id) => !job.engines.includes(id))
     .map((id) => ({ id, label: JOB_ENGINE_LABELS[id], selectable: false, reason: `${PLACE_NAMES[id]} can’t run this job.`, jobTakes: false }))
 }

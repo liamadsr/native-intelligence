@@ -18,14 +18,18 @@ const good = {
 }
 
 describe('the shipped registry', () => {
-  it('has the two workers the desktop sends, each driven by its own link and nothing installed', () => {
-    expect(Object.keys(REGISTRY).sort()).toEqual(['claude-code', 'codex'])
+  it('has the three workers the desktop sends, each driven by its own link and nothing installed', () => {
+    expect(Object.keys(REGISTRY).sort()).toEqual(['claude-code', 'codex', 'copilot'])
     expect(REGISTRY['claude-code']).toMatchObject({ label: 'Claude Code', cli: 'claude', driver: 'claude-stream', login: { keychain: true } })
     expect(REGISTRY['claude-code'].env).toEqual({ CLAUDE_CODE_TMPDIR: '$TMP', DISABLE_AUTOUPDATER: '1' })
     expect(REGISTRY.codex).toMatchObject({ label: 'Codex', cli: 'codex', driver: 'codex-app-server', homeFolders: ['.codex'], env: {} })
     // Only the login file is shared, never the folder (its settings, rules and skills would run outside the fence).
     expect(REGISTRY.codex.login).toEqual({ files: [{ path: '.codex/auth.json', scratch: ['.auth-*', 'auth.json.lock', 'auth.lock'] }] })
     expect(REGISTRY['claude-code']).toMatchObject({ homeFolders: ['.claude'], login: { keychain: true, files: [] } })
+    // Copilot: its login is in the keychain; its settings, cache and plugins stay in the job's own home; no model choice.
+    expect(REGISTRY.copilot).toMatchObject({ label: 'GitHub Copilot', cli: 'copilot', driver: 'copilot-acp', backgroundJobs: true, homeFolders: ['.copilot'], login: { keychain: true, files: [] }, models: [], efforts: [] })
+    expect(REGISTRY.copilot.env).toEqual({ COPILOT_HOME: '$HOME/.copilot', COPILOT_CACHE_HOME: '$HOME/.cache/copilot', COPILOT_AUTO_UPDATE: 'false', COPILOT_DISABLE_LOGIN_SHELL_ENV: '1', COPILOT_PLUGIN_DIR_ONLY: 'true' })
+    expect(REGISTRY.copilot.signInHint).toBe("GitHub Copilot isn't signed in on this Mac. Open Terminal and run `copilot login`.")
     for (const e of Object.values(REGISTRY)) expect(Object.keys(e).sort()).toEqual(['backgroundJobs', 'cli', 'driver', 'efforts', 'env', 'homeFolders', 'label', 'login', 'models', 'signInHint'])
   })
 
@@ -40,7 +44,7 @@ describe('parseRegistry', () => {
   })
 
   it.each<[string, Record<string, unknown>, RegExp]>([
-    ['an unknown driver', { driver: 'acp' }, /driver must be one of claude-stream, codex-app-server/],
+    ['an unknown driver', { driver: 'acp' }, /driver must be one of claude-stream, codex-app-server, copilot-acp/],
     ['no driver', { driver: undefined }, /driver must be one of/],
     ['an unknown placeholder in the env', { env: { X: '$NODE' } }, /env X uses \$NODE/],
     ['a path as the CLI name', { cli: '/usr/bin/demo' }, /cli is a name/],
@@ -49,7 +53,7 @@ describe('parseRegistry', () => {
     ['a scratch name in another folder', { login: { files: [{ path: '.demo/auth.json', scratch: ['.other/x'] }] } }, /must be a name beside/],
     ['a scratch name that is a path', { login: { files: [{ path: '.demo/auth.json', scratch: ['.demo/a/b'] }] } }, /must be a name beside/],
     ['a home folder that is a path', { homeFolders: ['.a/b'] }, /homeFolders/],
-    ...['HOME', 'PATH', 'TMPDIR', 'NO_BROWSER', 'LOCAL_AGENT_FOLDER', 'NI_MCP_TOKEN'].map((k): [string, Record<string, unknown>, RegExp] => [`env setting ${k}`, { env: { [k]: 'x' } }, new RegExp(`may not set ${k}`)]),
+    ...['HOME', 'PATH', 'TMPDIR', 'NO_BROWSER', 'LOCAL_AGENT_FOLDER', 'NI_MCP_TOKEN', 'GH_TOKEN', 'GITHUB_TOKEN', 'COPILOT_GITHUB_TOKEN'].map((k): [string, Record<string, unknown>, RegExp] => [`env setting ${k}`, { env: { [k]: 'x' } }, new RegExp(`may not set ${k}`)]),
     ['no sign-in sentence', { signInHint: '' }, /signInHint/],
   ])('refuses %s', (_what, patch, expected) => {
     expect(() => parseRegistry({ demo: { ...good, ...patch } })).toThrow(expected)
@@ -61,11 +65,11 @@ describe('parseRegistry', () => {
 })
 
 describe('background jobs (backgroundJobs)', () => {
-  it('marks both Claude Code and Codex', () => {
-    expect(REGISTRY['claude-code'].backgroundJobs).toBe(true)
-    expect(REGISTRY.codex.backgroundJobs).toBe(true)
-    expect(backgroundJobsRefusal(REGISTRY['claude-code'])).toBeNull()
-    expect(backgroundJobsRefusal(REGISTRY.codex)).toBeNull()
+  it('marks Claude Code, Codex and GitHub Copilot', () => {
+    for (const id of ['claude-code', 'codex', 'copilot']) {
+      expect(REGISTRY[id].backgroundJobs).toBe(true)
+      expect(backgroundJobsRefusal(REGISTRY[id])).toBeNull()
+    }
   })
 
   it('is false when absent, refused when not a boolean, and an entry not marked gets a plain sentence', () => {

@@ -17,9 +17,10 @@ import { crossSiteRefusal } from '@/lib/security/same-origin'
  *
  * `{ deviceId, backgroundAgent: { worker, allow } }` (phase 5) asks the
  * computer instead to allow (or stop) one coding agent running background
- * jobs there: Claude Code only (Codex: 409 AGENT_NOT_ALLOWED, with the
- * sentence why), on a computer whose app says `backgroundJobs` (else 409
- * APP_TOO_OLD). The same: only the person's yes there counts.
+ * jobs there: Claude Code, Codex or GitHub Copilot (any other: 409
+ * AGENT_NOT_ALLOWED, with the sentence why), on a computer whose app says
+ * `backgroundJobs` (else 409 APP_TOO_OLD) and, for a yes for Codex or GitHub
+ * Copilot, is recent enough to start it restricted (else 409 APP_TOO_OLD). The same: only the person's yes there counts.
  *
  * `{ deviceId, serverForJobs: { server, jobs } }` asks the computer to let
  * jobs use one model server's models (`jobs: true`: its confirm) or to stop

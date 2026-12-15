@@ -1,6 +1,6 @@
 //! L4 on the desktop (web/docs/plans/teammate-agent.md, WS-F):
 //! which model this Mac's local agents use, and running a worker adapter
-//! (Claude Code, Codex) instead of eve's launcher when a job asks for one.
+//! (Claude Code, Codex, GitHub Copilot) instead of eve's launcher when a job asks for one.
 //!
 //! **What the bundle can do.** Both are off unless the agent bundle says it
 //! supports them: `BUNDLE.json`'s `capabilities` lists `"local-model"` (its
@@ -1118,6 +1118,23 @@ pub fn find_cli(path: &str, cli: &str) -> Option<PathBuf> {
         .filter(|d| d.starts_with('/'))
         .map(|d| Path::new(d).join(cli))
         .find(|p| is_executable(p))
+}
+
+/// Folders of HOME where coding agents' own installers and npm put their
+/// command, which a login shell's PATH can lack (an installer that added it
+/// to a shell file the probe doesn't read): `~/.local/bin` (Claude Code's and
+/// GitHub Copilot's installers) and `~/.npm-global/bin` (npm's usual global
+/// prefix of one's own).
+pub const USER_BIN_DIRS: &[&str] = &[".local/bin", ".npm-global/bin"];
+
+/// A coding agent's `cli`: on `path` first, else in one of [`USER_BIN_DIRS`] of `home`.
+pub fn find_worker_cli(path: &str, home: &str, cli: &str) -> Option<PathBuf> {
+    find_cli(path, cli).or_else(|| {
+        if !home.starts_with('/') {
+            return None;
+        }
+        USER_BIN_DIRS.iter().map(|d| Path::new(home).join(d).join(cli)).find(|p| is_executable(p))
+    })
 }
 
 /// A start or resume names the model mode the server recorded for its session
@@ -3489,7 +3506,7 @@ impl LocalAgentService {
                  {name}, pick Native Intelligence in {WHERE}"
             )));
         }
-        let Some(bin) = find_cli(&launch.tool_path, &worker.cli) else {
+        let Some(bin) = find_worker_cli(&launch.tool_path, &launch.home, &worker.cli) else {
             return Err(refuse(format!(
                 "{name} isn't installed on this Mac: there's no `{}` on your login shell's PATH. Native Intelligence doesn't \
                  install it; install it yourself, then start the job again",
@@ -3524,7 +3541,7 @@ impl LocalAgentService {
 pub(super) fn login_run_for(launch: &LaunchConfig, id: &str) -> Result<WorkerRun, String> {
     let bundle = BundleWorkers::read(launch, true);
     let worker = bundle.registry.as_ref().ok_or(NO_WORKERS)?.resolve(id)?.clone();
-    let bin = find_cli(&launch.tool_path, &worker.cli)
+    let bin = find_worker_cli(&launch.tool_path, &launch.home, &worker.cli)
         .ok_or_else(|| format!("there's no `{}` on the login shell's PATH", worker.cli))?
         .to_str()
         .ok_or("the CLI's path is not valid UTF-8")?
@@ -3783,10 +3800,11 @@ pub(super) async fn watch(cmds: mpsc::UnboundedSender<super::Cmd>, resolver: Arc
             let clis = match registry.as_ref().filter(|_| caps.workers) {
                 Some(registry) => {
                     let path = resolver.shell_path().await;
+                    let home = resolver.home_str();
                     registry
                         .workers()
                         .iter()
-                        .filter(|w| find_cli(&path, &w.cli).is_some())
+                        .filter(|w| find_worker_cli(&path, &home, &w.cli).is_some())
                         .map(|w| w.id.clone())
                         .collect()
                 }
@@ -4366,6 +4384,24 @@ mod tests {
         assert_eq!(find_cli(&path, "claude"), Some(b.join("claude")));
         assert_eq!(find_cli(&path, "codex"), None);
         assert_eq!(find_cli("bin:.", "claude"), None);
+    }
+
+    #[test]
+    fn a_coding_agent_is_also_found_in_homes_own_bin_folders_after_the_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().join("home");
+        let on_path = dir.path().join("bin");
+        std::fs::create_dir_all(&on_path).unwrap();
+        executable(&home.join(".local/bin/copilot"));
+        executable(&home.join(".npm-global/bin/codex"));
+        let (path, home_s) = (on_path.display().to_string(), home.display().to_string());
+        assert_eq!(find_worker_cli(&path, &home_s, "copilot"), Some(home.join(".local/bin/copilot")));
+        assert_eq!(find_worker_cli(&path, &home_s, "codex"), Some(home.join(".npm-global/bin/codex")));
+        // The login shell's PATH comes first.
+        executable(&on_path.join("copilot"));
+        assert_eq!(find_worker_cli(&path, &home_s, "copilot"), Some(on_path.join("copilot")));
+        assert_eq!(find_worker_cli(&path, &home_s, "claude"), None);
+        assert_eq!(find_worker_cli(&path, "relative", "codex"), None, "a HOME that is not absolute: the PATH only");
     }
 
     #[test]

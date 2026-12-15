@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { getServiceClient } from '@/lib/admin'
 import { verifyUnsubscribeToken } from '@/lib/email'
+import { isMissingTable } from '@/lib/legacy-users'
 import { getPostHogServerClient, serverDefaultProperties } from '@/lib/posthog'
 
 export async function GET(request: Request) {
@@ -24,11 +25,20 @@ export async function GET(request: Request) {
 
   const supabase = getServiceClient()
 
-  const { error } = await supabase
+  const { error: earlyAccessError } = await supabase
     .from('early_access')
     .update({ unsubscribed: true })
     .eq('email', email)
 
+  // Former Dial8 users (migration 736; their emails are stored lower-cased).
+  // Before 736 is applied the table is not there, and nobody in it to unsubscribe.
+  const { error: legacyError } = await supabase
+    .from('legacy_users')
+    .update({ unsubscribed: true, unsubscribed_at: new Date().toISOString() })
+    .eq('email', email.trim().toLowerCase())
+    .eq('unsubscribed', false)
+
+  const error = earlyAccessError ?? (isMissingTable(legacyError) ? null : legacyError)
   if (error) {
     console.error('Unsubscribe error:', error.message)
     return new NextResponse(unsubscribePage('Something went wrong. Please try again.', false), {

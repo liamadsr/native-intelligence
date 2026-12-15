@@ -72,6 +72,11 @@ describe('meterChatTurn on the computer', () => {
     expect(logged().ledger).toMatchObject({ engine: 'ours', fellBackFrom: 'claude_code' })
   })
 
+  it('a GitHub Copilot setting that reached the chat: the ledger says so too', async () => {
+    await meterChatTurn(payer, report({ fellBack: { from: 'copilot', reason: 'this turn reached the chat instead of your own agent, so it ran on our models' } }))
+    expect(logged().ledger).toMatchObject({ engine: 'ours', fellBackFrom: 'copilot' })
+  })
+
   it('an ordinary turn carries neither', async () => {
     await meterChatTurn(payer, report())
     expect(logged().ledger).not.toHaveProperty('fellBackFrom')

@@ -36,6 +36,7 @@ import { homeTurnDedupeKey } from './home-turn-server'
 import { persistEveTurn } from './persist-eve-turn'
 import { appMessageTurnsReady } from './app-message-ready'
 import { readConversationJobSetting } from '@/lib/ai/jobs/conversation-setting'
+import { isOwnAgentEngine } from '@/lib/ai/jobs/catalog'
 import { chatTurnSessionKey } from '@/lib/local-agent/chat-turn-key'
 
 type Svc = SupabaseClient
@@ -44,7 +45,7 @@ type Svc = SupabaseClient
 export type HandOverRefusal =
   /** Not the person's own main-agent conversation (their home thread, on their own token). */
   | 'not_main_agent'
-  /** The main agent's messages aren't set to the person's own coding agent (Claude Code or Codex). */
+  /** The main agent's messages aren't set to the person's own coding agent (Claude Code, Codex or GitHub Copilot). */
   | 'not_own_agent'
   /** A message with anything but text (an attachment): its turn stays in the browser. */
   | 'not_text'
@@ -159,7 +160,7 @@ export async function handOverAppMessage(
   if (!parts.ok) return { ok: false, refusal: parts.refusal }
   if (!(await isOwnHomeThread(svc, claims))) return { ok: false, refusal: 'not_main_agent' }
   const setting = await (deps.jobSetting ?? readConversationJobSetting)(svc, claims.userId, 'main_messages')
-  if (!setting || (setting.engine !== 'claude_code' && setting.engine !== 'codex')) return { ok: false, refusal: 'not_own_agent' }
+  if (!setting || !isOwnAgentEngine(setting.engine)) return { ok: false, refusal: 'not_own_agent' }
   // Nothing is written before the database takes the turn (735): its row would be refused.
   if (!(await (deps.ready ?? appMessageTurnsReady)(svc))) return { ok: false, refusal: 'not_ready' }
 

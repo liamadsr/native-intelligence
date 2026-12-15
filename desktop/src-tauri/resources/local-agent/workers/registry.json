@@ -84,5 +84,25 @@
       "medium",
       "high"
     ]
+  },
+  "copilot": {
+    "label": "GitHub Copilot",
+    "cli": "copilot",
+    "driver": "copilot-acp",
+    "backgroundJobs": true,
+    "env": {
+      "COPILOT_HOME": "$HOME/.copilot",
+      "COPILOT_CACHE_HOME": "$HOME/.cache/copilot",
+      "COPILOT_AUTO_UPDATE": "false",
+      "COPILOT_DISABLE_LOGIN_SHELL_ENV": "1",
+      "COPILOT_PLUGIN_DIR_ONLY": "true"
+    },
+    "homeFolders": [
+      ".copilot"
+    ],
+    "login": {
+      "keychain": true
+    },
+    "signInHint": "GitHub Copilot isn't signed in on this Mac. Open Terminal and run `copilot login`."
   }
 }

@@ -1927,6 +1927,8 @@ describe.runIf(onMac)('auto-run configs and secret-named files in an edit worktr
       '.claude/settings.json',
       '.claude/settings.local.json',
       '.claude/hooks/x.sh',
+      '.github/hooks/x.json',
+      '.github/copilot/settings.json',
       '.vscode/tasks.json',
       'pkg/.CLAUDE/Settings.json',
       '.mcp.json',
@@ -1959,7 +1961,7 @@ describe.runIf(onMac)('auto-run configs and secret-named files in an edit worktr
   it('ordinary edits still work: the rest of .claude and .vscode, docs, and .env files in the scratch dir', async () => {
     const r = await session.run({
       command:
-        'echo "DEBUG=" >> .env.example && echo more >> .claude/commands/review.md && mkdir -p .claude/agents && echo a > .claude/agents/a.md && echo "{\\"x\\":1}" > .vscode/settings.json && echo more >> docs/a.md && echo x > docs/npmrc.md && echo a > .codex/AGENTS.md && mkdir -p .cursor/rules && echo r > .cursor/rules/a.mdc && echo g > .gemini/GEMINI.md && mkdir -p .yarn/cache && echo z > .yarn/cache/z.zip && echo T=1 > "$TMPDIR/.env" && cat "$TMPDIR/.env"',
+        'echo "DEBUG=" >> .env.example && echo more >> .claude/commands/review.md && mkdir -p .claude/agents && echo a > .claude/agents/a.md && echo "{\\"x\\":1}" > .vscode/settings.json && echo more >> docs/a.md && echo x > docs/npmrc.md && echo a > .codex/AGENTS.md && mkdir -p .cursor/rules && echo r > .cursor/rules/a.mdc && echo g > .gemini/GEMINI.md && mkdir -p .yarn/cache && echo z > .yarn/cache/z.zip && mkdir -p .github/workflows && echo w > .github/workflows/ci.yml && echo i > .github/copilot-instructions.md && echo T=1 > "$TMPDIR/.env" && cat "$TMPDIR/.env"',
     })
     expect(r.exitCode, r.stderr).toBe(0)
     expect(r.stdout).toBe('T=1\n')
@@ -1968,5 +1970,7 @@ describe.runIf(onMac)('auto-run configs and secret-named files in an edit worktr
     expect(readFileSync(join(worktree, '.env.example'), 'utf8')).toBe('API_KEY=\nDEBUG=\n')
     expect(readFileSync(join(worktree, '.vscode', 'settings.json'), 'utf8')).toBe('{"x":1}\n')
     expect(readFileSync(join(worktree, '.claude', 'agents', 'a.md'), 'utf8')).toBe('a\n')
+    expect(readFileSync(join(worktree, '.github', 'workflows', 'ci.yml'), 'utf8')).toBe('w\n')
+    expect(readFileSync(join(worktree, '.github', 'copilot-instructions.md'), 'utf8')).toBe('i\n')
   })
 })

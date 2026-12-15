@@ -33,6 +33,7 @@ const places: JobPlacesView = {
       },
       claudeCode: { state: 'unavailable', reason: 'n/a' },
       codex: { state: 'unavailable', reason: 'n/a' },
+      copilot: { state: 'unavailable', reason: 'n/a' },
     },
   ],
 }

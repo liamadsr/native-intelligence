@@ -12,7 +12,8 @@ import {
 } from '@/components/ui/select'
 import { CampaignUserTable } from '@/components/admin/campaign-user-table'
 import { Users } from 'lucide-react'
-import type { CampaignUser, CampaignAction } from '@/lib/campaign-types'
+import type { CampaignUser, CampaignAction, CampaignColumnDef } from '@/lib/campaign-types'
+import { LEGACY_STATUS_OPTIONS } from '@/lib/legacy-users'
 
 interface CampaignStep {
   id: string
@@ -26,15 +27,34 @@ const statusOptions = [
   { value: 'not_sent', label: 'Not Sent' },
 ]
 
+// Former Dial8 users: who they were on the old server.
+const legacyColumns: CampaignColumnDef[] = [
+  {
+    key: 'name',
+    header: 'Name',
+    render: (u) => <span className="text-xs">{(u.extra.name as string | null) ?? '—'}</span>,
+  },
+  {
+    key: 'plan',
+    header: 'Old plan',
+    render: (u) => <span className="text-xs text-muted-foreground">{(u.extra.plan as string | null) ?? '—'}</span>,
+  },
+]
+
 export function CampaignAudienceSection({
   campaignId,
   users,
   steps,
+  audience = 'auth_users',
 }: {
   campaignId: string
   users: CampaignUser[]
   steps: CampaignStep[]
+  /** 'legacy_users': former Dial8 users, email only, unsubscribed ones never sent to. */
+  audience?: 'auth_users' | 'legacy_users'
 }) {
+  const legacy = audience === 'legacy_users'
+  const reachable = legacy ? users.filter((u) => u.campaignStatus !== 'unsubscribed').length : users.length
   const router = useRouter()
   const [pickedStepId, setSelectedStepId] = useState<string>(
     steps.length > 0 ? steps[0].id : '',
@@ -50,7 +70,9 @@ export function CampaignAudienceSection({
     const stepLabel = steps.find((s) => s.id === selectedStepId)?.step_name ?? 'selected step'
     if (
       !confirm(
-        `Send "${stepLabel}" to ALL ${users.length} active users? This includes users who may have already received this campaign.`,
+        legacy
+          ? `Send "${stepLabel}" by email to ALL ${reachable} former Dial8 users? Unsubscribed ones are left out. This includes people who may have already received this campaign.`
+          : `Send "${stepLabel}" to ALL ${users.length} active users? This includes users who may have already received this campaign.`,
       )
     )
       return
@@ -136,7 +158,7 @@ export function CampaignAudienceSection({
             disabled={sendingAll || steps.length === 0}
           >
             <Users className="mr-1.5 h-3.5 w-3.5" />
-            {sendingAll ? 'Sending...' : 'Send to All Users'}
+            {sendingAll ? 'Sending...' : legacy ? 'Send to All Former Users' : 'Send to All Users'}
           </Button>
         </div>
       </div>
@@ -151,9 +173,11 @@ export function CampaignAudienceSection({
       <CampaignUserTable
         campaignSlug={`campaign-${campaignId}`}
         users={users}
-        statusOptions={statusOptions}
+        statusOptions={legacy ? LEGACY_STATUS_OPTIONS : statusOptions}
+        extraColumns={legacy ? legacyColumns : undefined}
         bulkActions={bulkActions}
-        emptyMessage="No active users found."
+        emptyMessage={legacy ? 'No former Dial8 users are loaded yet.' : 'No active users found.'}
+        hasAccounts={!legacy}
       />
     </div>
   )

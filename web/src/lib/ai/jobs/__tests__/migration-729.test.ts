@@ -16,6 +16,9 @@ const STATEMENTS = BODY.split(';').map((s) => s.replace(/\s+/g, ' ').trim()).fil
 
 const list = (values: readonly string[]) => values.map((v) => `'${v}'`).join(', ')
 
+/** The engines before 737, which adds 'copilot' to each of this file's lists (migration-737.pglite.test.ts pins those to the code's). */
+const BEFORE_737 = (values: readonly string[]) => values.filter((v) => v !== 'copilot')
+
 describe('migration 729 (text checks of the SQL file)', () => {
   it('is the only 729, holds no backslash, is its own transaction with a lock timeout, reloads the data API', () => {
     const numbers = readdirSync(DIR).map((f) => Number(f.split('_')[0]))
@@ -45,10 +48,10 @@ describe('migration 729 (text checks of the SQL file)', () => {
   })
 
   it('its CHECK lists are the code\'s', () => {
-    expect(FLAT).toContain(`engine in (${list(JOB_ENGINES)})`)
+    expect(FLAT).toContain(`engine in (${list(BEFORE_737(JOB_ENGINES))})`)
     expect(FLAT).toContain(`if_unavailable in (${list(IF_UNAVAILABLE)})`)
     expect(FLAT).toContain(`wait_then in (${list(WAIT_THEN)})`)
-    expect(FLAT).toContain(`(engine in (${list(COMPUTER_ENGINES)})) = (device_id is not null)`)
+    expect(FLAT).toContain(`(engine in (${list(BEFORE_737(COMPUTER_ENGINES))})) = (device_id is not null)`)
     expect(FLAT).toContain('references public.user_device (user_id, id) on delete cascade')
     // A CASE: an OR of ANDs is NULL (so passes) when if_unavailable is null.
     expect(FLAT).toContain(
