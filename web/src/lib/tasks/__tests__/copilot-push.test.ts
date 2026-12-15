@@ -134,7 +134,7 @@ function makeDb(rows: DbRows) {
 }
 
 const ACTION = { id: 'act-1', identifier: 'ENG-42', title: 'Fix login', description: 'Users are logged out on refresh.' }
-const ISSUE = { number: 12, nodeId: 'I_1', url: 'https://github.com/acme/web/issues/12', title: 'ENG-42: Fix login', state: 'open', copilotAssigned: true }
+const ISSUE = { number: 12, nodeId: 'I_1', url: 'https://github.com/acme/web/issues/12', title: 'Fix login', state: 'open', copilotAssigned: true }
 const readToken = vi.fn()
 
 function args(supabase: SupabaseClient, extra: Record<string, unknown> = {}) {
@@ -223,7 +223,7 @@ describe('pushActionToCopilot — the hand-off', () => {
       'gho_tok',
       {
         repoFullName: 'acme/web',
-        title: 'ENG-42: Fix login',
+        title: 'Fix login',
         body: expect.stringContaining('Users are logged out on refresh.'),
         baseBranch: null,
         customInstructions: null,
@@ -237,7 +237,7 @@ describe('pushActionToCopilot — the hand-off', () => {
       external_id: '12',
       external_scope: 'acme/web',
       external_url: 'https://github.com/acme/web/issues/12',
-      external_title: 'ENG-42: Fix login',
+      external_title: 'Fix login',
       external_state_label: 'Copilot is working',
       completed: false,
       created_by: 'u-1',
@@ -287,17 +287,28 @@ describe('pushActionToCopilot — the hand-off', () => {
 })
 
 describe('the issue text', () => {
-  it('puts the identifier first unless the title already has it', () => {
-    expect(copilotIssueTitle({ identifier: 'ENG-42', title: 'Fix login' })).toBe('ENG-42: Fix login')
-    expect(copilotIssueTitle({ identifier: 'ENG-42', title: 'ENG-42 fix login' })).toBe('ENG-42 fix login')
-    expect(copilotIssueTitle({ identifier: null, title: '  ' })).toBe('Untitled action')
-    expect(copilotIssueTitle({ identifier: 'ENG-42', title: 'x' }, 'Own title')).toBe('Own title')
+  it("is the action's own title, with no identifier", () => {
+    expect(copilotIssueTitle({ title: 'Fix login' })).toBe('Fix login')
+    expect(copilotIssueTitle({ title: '  ' })).toBe('Untitled action')
+    expect(copilotIssueTitle({ title: 'x' }, ' Own title ')).toBe('Own title')
+    // The identifier is never added: a pull request naming it would link to
+    // the action of that name in any workspace.
+    expect(copilotIssueTitle({ identifier: 'ENG-42', title: 'Fix login' } as { title: string })).not.toContain('ENG-42')
   })
 
-  it('ends the body with the way back to the action', () => {
-    const body = copilotIssueBody({ id: 'act-1', identifier: 'ENG-42', description: 'Do it' })
-    expect(body).toBe('Do it\n\n---\nAssigned to Copilot from [ENG-42 in Native Intelligence](https://nativeintelligence.dev/account?action=act-1).')
-    expect(copilotIssueBody({ id: 'act-1', identifier: null, description: null })).toContain('this action in Native Intelligence')
+  it('ends the body with the way back to the action, and no identifier', () => {
+    const body = copilotIssueBody({ id: 'act-1', identifier: 'ENG-42', description: 'Do it' } as { id: string; description: string })
+    expect(body).toBe('Do it\n\n---\nAssigned to Copilot from [this action in Native Intelligence](https://nativeintelligence.dev/account?action=act-1).')
+    expect(body).not.toContain('ENG-42')
+    expect(copilotIssueBody({ id: 'act-1', description: null })).toContain('this action in Native Intelligence')
+  })
+
+  it('keeps the identifier out of the issue GitHub is asked to make', async () => {
+    const db = makeDb({ action: ACTION, repos: ['acme/web'] })
+    await pushActionToCopilot(args(db.client))
+    const sent = api.createCopilotIssue.mock.calls[0][1] as { title: string; body: string }
+    expect(sent.title).not.toContain('ENG-42')
+    expect(sent.body).not.toContain('ENG-42')
   })
 })
 
@@ -327,17 +338,19 @@ describe('parseCopilotOverrides', () => {
 
 describe('copilotStateOf', () => {
   const base = { state: 'open' as const, stateReason: null, copilotAssigned: true, pulls: [] }
-  const pull = (n: number, state: 'open' | 'closed' | 'merged', draft = false) => ({
-    number: n, url: `https://github.com/acme/web/pull/${n}`, title: 't', state, draft, headBranch: 'copilot/x', byCopilot: true,
+  const pull = (n: number, state: 'open' | 'closed' | 'merged', draft = false, reviewRequested = false) => ({
+    number: n, url: `https://github.com/acme/web/pull/${n}`, title: 't', state, draft, headBranch: 'copilot/x', byCopilot: true, reviewRequested,
   })
   it.each([
     [base, 'Copilot is working', false],
     [{ ...base, copilotAssigned: false }, 'Not assigned to Copilot', false],
     [{ ...base, pulls: [pull(13, 'open', true)] }, 'Copilot is working in draft PR #13', false],
+    [{ ...base, pulls: [pull(13, 'open', true, true)] }, 'PR #13 waits for your review', false],
     [{ ...base, pulls: [pull(13, 'open')] }, 'PR #13 ready for review', false],
     [{ ...base, pulls: [pull(13, 'closed')] }, 'PR #13 closed', false],
     [{ ...base, state: 'closed' as const, pulls: [pull(13, 'merged')] }, 'Merged in #13', true],
-    [{ ...base, state: 'closed' as const, stateReason: 'COMPLETED' }, 'Issue closed', true],
+    // A closed issue isn't done: only a merged pull request is.
+    [{ ...base, state: 'closed' as const, stateReason: 'COMPLETED' }, 'Issue closed', false],
     [{ ...base, state: 'closed' as const, stateReason: 'NOT_PLANNED' }, 'Issue closed, not planned', false],
   ])('%#', (status, label, completed) => {
     expect(copilotStateOf(status)).toEqual({ label, completed })

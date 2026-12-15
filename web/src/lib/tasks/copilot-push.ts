@@ -10,6 +10,8 @@ import {
   type CopilotIssueStatus,
   type CopilotPull,
 } from '@/lib/integrations/github-copilot-api'
+import { beginStateFor, doneStateFor, movedByHandSince, reviewStateFor } from '@/lib/actions/agent-finish'
+import { move, otherOpenLinks, stepAllowed, teamStates, type Step } from '@/lib/github/pr-automation'
 import { storedGithubToken } from '@/lib/oauth/github-token'
 import { getServiceClient } from '@/lib/supabase/service'
 import type { OverrideParseResult } from './push-overrides'
@@ -30,7 +32,7 @@ import type { OverrideParseResult } from './push-overrides'
  *   external_scope  the repository, lower case (`owner/name`)
  *   external_id     the issue number
  *   external_state_label  where Copilot is ("Copilot is working", "Draft PR #12", …)
- *   completed       the issue was closed as done, or Copilot's pull request merged
+ *   completed       Copilot's pull request merged (never Copilot's own word, nor a closed issue)
  * Idempotency is the trackers' model: a pre-check, backed by UNIQUE
  * (action_id, provider); the loser of a race takes Copilot off the issue it
  * just made and closes it as not planned.
@@ -44,7 +46,9 @@ import type { OverrideParseResult } from './push-overrides'
  * request to the action (action_github_pr), where the action panel's pull
  * request list, the Reviews page and the existing automation find it. The
  * GitHub webhook does the same the moment Copilot opens one
- * (linkCopilotPullFromWebhook).
+ * (linkCopilotPullFromWebhook). Both move the action with the pull request
+ * (moveCopilotAction): in progress while Copilot works in its draft, in
+ * review once it is finished, done only when the pull request is merged.
  */
 
 export const COPILOT_PROVIDER = 'copilot'
@@ -173,21 +177,24 @@ export function actionDeepLink(actionId: string): string {
   return `${appUrl()}/account?action=${actionId}`
 }
 
-/** The issue title: the identifier first, so the branch and PR automation can name the action. */
-export function copilotIssueTitle(action: { identifier: string | null; title: string | null }, override?: string): string {
-  if (override) return override
-  const title = action.title?.trim() || 'Untitled action'
-  const identifier = action.identifier?.trim()
-  return identifier && !title.includes(identifier) ? `${identifier}: ${title}` : title
+/**
+ * The issue title: the action's own title, without its identifier. GitHub
+ * issues are public on a public repository, and the webhook links any pull
+ * request naming an identifier to the action of that name in every workspace
+ * with GitHub (the "ENG-42" rule), so the identifier stays out. The link is
+ * the issue number on action_external_task. Pure.
+ */
+export function copilotIssueTitle(action: { title: string | null }, override?: string): string {
+  if (override?.trim()) return override.trim()
+  return action.title?.trim() || 'Untitled action'
 }
 
-/** The issue body: the action's description, then the way back. Pure. */
-export function copilotIssueBody(action: { id: string; identifier: string | null; description: string | null }): string {
+/** The issue body: the action's description, then the way back, with no identifier (as the title). Pure. */
+export function copilotIssueBody(action: { id: string; description: string | null }): string {
   const parts: string[] = []
   const description = action.description?.trim()
   if (description) parts.push(description)
-  const ref = action.identifier ? `${action.identifier} in Native Intelligence` : 'this action in Native Intelligence'
-  parts.push(`---\nAssigned to Copilot from [${ref}](${actionDeepLink(action.id)}).`)
+  parts.push(`---\nAssigned to Copilot from [this action in Native Intelligence](${actionDeepLink(action.id)}).`)
   return parts.join('\n\n')
 }
 
@@ -391,18 +398,109 @@ export async function pushActionToCopilot(args: PushArgs): Promise<CopilotPushRe
 // Where Copilot is
 // ---------------------------------------------------------------------------
 
-/** One line on where the work stands, and whether it is done. Pure. */
+/**
+ * One line on where the work stands, and whether it is done. Done means
+ * Copilot's pull request was merged, and nothing else: Copilot saying it has
+ * finished, or the issue being closed, leaves the review to the person. Pure.
+ */
 export function copilotStateOf(status: CopilotIssueStatus): { label: string; completed: boolean } {
   const merged = status.pulls.find((p) => p.state === 'merged')
   if (merged) return { label: `Merged in #${merged.number}`, completed: true }
   if (status.state === 'closed') {
     const done = status.stateReason !== 'NOT_PLANNED' && status.stateReason !== 'DUPLICATE'
-    return { label: done ? 'Issue closed' : 'Issue closed, not planned', completed: done }
+    return { label: done ? 'Issue closed' : 'Issue closed, not planned', completed: false }
   }
   const open = status.pulls.find((p) => p.state === 'open')
-  if (open) return { label: open.draft ? `Copilot is working in draft PR #${open.number}` : `PR #${open.number} ready for review`, completed: false }
+  if (open) {
+    if (!open.draft) return { label: `PR #${open.number} ready for review`, completed: false }
+    if (open.reviewRequested) return { label: `PR #${open.number} waits for your review`, completed: false }
+    return { label: `Copilot is working in draft PR #${open.number}`, completed: false }
+  }
   if (status.pulls.length > 0) return { label: `PR #${status.pulls[0].number} closed`, completed: false }
   return { label: status.copilotAssigned ? 'Copilot is working' : 'Not assigned to Copilot', completed: false }
+}
+
+// ---------------------------------------------------------------------------
+// The action follows Copilot's pull request
+// ---------------------------------------------------------------------------
+
+/**
+ * The step Copilot's pull request asks of its action. Pure.
+ *   a draft Copilot is still working in        → begin  (in progress, only from Backlog/Todo)
+ *   out of draft, or a review asked for          → review (the team's review state)
+ *   merged                                       → done   (the team's first completed state)
+ * A pull request closed without a merge moves nothing.
+ */
+export function copilotStepFor(pull: Pick<CopilotPull, 'state' | 'draft' | 'reviewRequested'>): 'begin' | 'review' | 'done' | null {
+  if (pull.state === 'merged') return 'done'
+  if (pull.state !== 'open') return null
+  return !pull.draft || pull.reviewRequested ? 'review' : 'begin'
+}
+
+/**
+ * Move the action a Copilot issue was made from as its pull request moves
+ * (copilotStepFor), with the PR automation's own guards (pr-automation.ts):
+ * forward only (begin < review < done), never out of a state a person closed
+ * it in, never after a person moved it by hand since the last automatic
+ * move, and done only once no other open pull request linked to the action
+ * holds it. It runs for the action's Copilot link alone, so the team's
+ * identifier automation switch doesn't fence it: assigning Copilot is the ask.
+ * The move is the person's who handed the action to Copilot. SERVICE client.
+ * Never throws; answers whether the action moved.
+ */
+export async function moveCopilotAction(
+  svc: SupabaseClient,
+  args: { workspaceId: string; actionId: string; repoFullName: string; pull: Pick<CopilotPull, 'number' | 'state' | 'draft' | 'reviewRequested'> },
+): Promise<boolean> {
+  try {
+    const step = copilotStepFor(args.pull)
+    if (!step) return false
+    const { data: linkData } = await svc
+      .from('action_github_pr')
+      .select('id, auto_step, status_before_id, auto_moved_at')
+      .eq('action_id', args.actionId)
+      .eq('repo_full_name', args.repoFullName)
+      .eq('pr_number', args.pull.number)
+      .maybeSingle()
+    const link = linkData as { id: string; auto_step: Step | null; status_before_id: string | null; auto_moved_at: string | null } | null
+    if (!link || !stepAllowed(link.auto_step, step)) return false
+
+    const [{ data: actionData }, { data: handoff }] = await Promise.all([
+      svc.from('actions').select('id, workspace_id, team_id, status_id').eq('id', args.actionId).eq('workspace_id', args.workspaceId).maybeSingle(),
+      svc.from('action_external_task').select('created_by').eq('action_id', args.actionId).eq('provider', COPILOT_PROVIDER).maybeSingle(),
+    ])
+    const action = actionData as { id: string; workspace_id: string; team_id: string | null; status_id: string | null } | null
+    const actor = (handoff as { created_by?: string | null } | null)?.created_by
+    if (!action || !actor) return false
+
+    const states = await teamStates(svc, action.team_id)
+    const current = states.find((s) => s.id === action.status_id)
+    // A person closed it (Done or Canceled): never reopened or moved from here.
+    if (current && (current.category === 'completed' || current.category === 'canceled')) return false
+    if (link.auto_moved_at && (await movedByHandSince(svc, action.id, link.auto_moved_at))) return false
+
+    let target: string | null = null
+    if (step === 'begin') target = beginStateFor(states, action.status_id)
+    else if (step === 'review') target = reviewStateFor(states, action.status_id)
+    else target = (await otherOpenLinks(svc, action.id, { repoFullName: args.repoFullName, number: args.pull.number })) ? null : doneStateFor(states)
+    // Done waits while another open pull request holds the action: the step
+    // isn't taken, so the merge is tried again on the next refresh.
+    if (step === 'done' && !target) return false
+
+    const to = await move(svc, action, target, actor)
+    await svc
+      .from('action_github_pr')
+      .update({
+        auto_step: step,
+        status_before_id: link.status_before_id ?? action.status_id,
+        ...(to ? { auto_moved_at: new Date().toISOString() } : {}),
+      })
+      .eq('id', link.id)
+    return !!to
+  } catch (err) {
+    console.warn('[copilot-push] could not move the action:', err instanceof Error ? err.message : err)
+    return false
+  }
 }
 
 export type CopilotRefreshResult =
@@ -422,6 +520,8 @@ export async function refreshCopilotLink(args: {
   supabase: SupabaseClient
   fetchImpl?: typeof fetch
   readToken?: (userId: string) => Promise<string | null>
+  /** The client that moves the action (moveCopilotAction). Defaults to the service client. */
+  service?: () => SupabaseClient
 }): Promise<CopilotRefreshResult> {
   const { link, workspaceId, userId, supabase } = args
   const repo = link.external_scope
@@ -462,8 +562,15 @@ export async function refreshCopilotLink(args: {
       .select()
       .maybeSingle()
 
+    const moving = status.pulls.filter((p) => copilotStepFor(p))
+    const service = moving.length > 0 ? (args.service ?? getServiceClient)() : null
     for (const pull of status.pulls) {
-      await linkPull(supabase, { workspaceId, actionId: link.action_id, repo, pull, now })
+      const linked = await linkPull(supabase, { workspaceId, actionId: link.action_id, repo, pull, now })
+      // The action follows the pull request: in review once Copilot is
+      // finished, done only when it is merged.
+      if (linked && service && moving.includes(pull)) {
+        await moveCopilotAction(service, { workspaceId, actionId: link.action_id, repoFullName: repoOfPullUrl(pull.url) ?? repo, pull })
+      }
     }
 
     return {
@@ -511,35 +618,59 @@ async function linkPull(
 }
 
 /**
- * The GitHub webhook's half: a pull request opened or edited in a repository
- * whose body closes an issue that was handed to Copilot from an action is
- * linked to that action at once, without waiting for a refresh. Only a pull
- * request Copilot itself authored, or one from the repository's own people,
- * counts. SERVICE client (the webhook's). Never throws; answers how many
- * links it wrote.
+ * The GitHub webhook's half: a pull request event in a repository, for a pull
+ * request that works an issue handed to Copilot from an action (its body
+ * closes the issue, or a refresh already linked it), links it to that action
+ * at once and moves the action as copilotStepFor says, without waiting for a
+ * refresh. Only a pull request Copilot itself authored, or one from the
+ * repository's own people, counts. SERVICE client (the webhook's). Never
+ * throws; answers how many links it wrote.
  */
 export async function linkCopilotPullFromWebhook(
   service: SupabaseClient,
   event: {
     repoFullName: string
     issueNumbers: number[]
-    pull: Pick<CopilotPull, 'number' | 'url' | 'title' | 'state' | 'draft' | 'headBranch'>
+    pull: Pick<CopilotPull, 'number' | 'url' | 'title' | 'state' | 'draft' | 'headBranch' | 'reviewRequested'>
     authorIsCopilot: boolean
     authorAssociation: string | null
   },
 ): Promise<number> {
   try {
-    if (event.issueNumbers.length === 0) return 0
     const trusted = event.authorIsCopilot || ['OWNER', 'MEMBER', 'COLLABORATOR'].includes(event.authorAssociation ?? '')
     if (!trusted) return 0
     const repo = event.repoFullName.toLowerCase()
-    const { data, error } = await service
-      .from('action_external_task')
-      .select('workspace_id, action_id, external_id')
-      .eq('provider', COPILOT_PROVIDER)
-      .eq('external_scope', repo)
-      .in('external_id', event.issueNumbers.map(String))
-    if (error || !data) return 0
+    const rows = new Map<string, { workspace_id: string; action_id: string }>()
+    if (event.issueNumbers.length > 0) {
+      const { data, error } = await service
+        .from('action_external_task')
+        .select('workspace_id, action_id, external_id')
+        .eq('provider', COPILOT_PROVIDER)
+        .eq('external_scope', repo)
+        .in('external_id', event.issueNumbers.map(String))
+      if (error) return 0
+      for (const r of (data ?? []) as Array<{ workspace_id: string; action_id: string }>) rows.set(r.action_id, r)
+    }
+    // A pull request a refresh linked already (Copilot's draft before its body
+    // closes the issue): its later events move the action too.
+    const { data: prLinks, error: prError } = await service
+      .from('action_github_pr')
+      .select('action_id')
+      .eq('repo_full_name', event.repoFullName)
+      .eq('pr_number', event.pull.number)
+    if (!prError && prLinks && prLinks.length > 0) {
+      const ids = [...new Set((prLinks as Array<{ action_id: string }>).map((r) => r.action_id))].filter((id) => !rows.has(id))
+      if (ids.length > 0) {
+        const { data: handed } = await service
+          .from('action_external_task')
+          .select('workspace_id, action_id')
+          .eq('provider', COPILOT_PROVIDER)
+          .eq('external_scope', repo)
+          .in('action_id', ids)
+        for (const r of (handed ?? []) as Array<{ workspace_id: string; action_id: string }>) rows.set(r.action_id, r)
+      }
+    }
+    if (rows.size === 0) return 0
     // Only workspaces that added this repository, as the PR automation's fence
     // (pr-automation.ts eligibleWorkspaces): a link row is member-writable and
     // could otherwise name any repository that delivers to this webhook.
@@ -551,9 +682,11 @@ export async function linkCopilotPullFromWebhook(
     const added = new Set(((addedRows ?? []) as Array<{ workspace_id: string }>).map((r) => r.workspace_id))
     const now = new Date().toISOString()
     let linked = 0
-    for (const row of data as Array<{ workspace_id: string; action_id: string }>) {
+    for (const row of rows.values()) {
       if (!added.has(row.workspace_id)) continue
-      if (await linkPull(service, { workspaceId: row.workspace_id, actionId: row.action_id, repo, pull: event.pull, now })) linked++
+      if (!(await linkPull(service, { workspaceId: row.workspace_id, actionId: row.action_id, repo, pull: event.pull, now }))) continue
+      linked++
+      await moveCopilotAction(service, { workspaceId: row.workspace_id, actionId: row.action_id, repoFullName: repoOfPullUrl(event.pull.url) ?? event.repoFullName, pull: event.pull })
     }
     return linked
   } catch (err) {

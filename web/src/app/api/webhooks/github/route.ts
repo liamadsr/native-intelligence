@@ -157,22 +157,33 @@ export async function POST(request: Request) {
   const automation = pullEvent ? await onPullRequest(supabase, pullEvent) : { linked: 0, moved: 0 }
   // Phase 3: its author and head kept (for failing checks later), and a review request told.
   await recordPull(supabase, payload)
+  // A pull request working an issue an action handed to GitHub Copilot
+  // (copilot-push.ts) is linked to that action, whatever its title says, and
+  // the action follows it: in review once Copilot is finished (out of draft,
+  // or a review asked for), done only when it is merged.
+  const copilotLinked = COPILOT_PULL_ACTIONS.has(action)
+    ? await linkCopilotPullFromWebhook(supabase, {
+        repoFullName,
+        issueNumbers: closingIssueNumbers(pr.body),
+        pull: {
+          number: prNumber,
+          url: prUrl,
+          title: prTitle,
+          state: prState === 'merged' ? 'merged' : prState === 'closed' ? 'closed' : 'open',
+          draft: !!prDraft,
+          headBranch: headBranch ?? null,
+          reviewRequested: action === 'review_requested' || (Array.isArray(pr.requested_reviewers) && pr.requested_reviewers.length > 0),
+        },
+        authorIsCopilot: isCopilotLogin(pr.user?.login),
+        authorAssociation: typeof pr.author_association === 'string' ? pr.author_association : null,
+      })
+    : 0
   if (action === 'review_requested') {
     const told = await onReviewRequested(supabase, payload, deliveryId)
     return NextResponse.json({ ok: true, told, automation })
   }
 
   if (action === 'opened' || action === 'edited') {
-    // A pull request that closes an issue an action handed to GitHub Copilot
-    // (copilot-push.ts) is linked to that action, whatever its title says.
-    const copilotLinked = await linkCopilotPullFromWebhook(supabase, {
-      repoFullName,
-      issueNumbers: closingIssueNumbers(pr.body),
-      pull: { number: prNumber, url: prUrl, title: prTitle, state: prState === 'merged' ? 'merged' : prState === 'closed' ? 'closed' : 'open', draft: !!prDraft, headBranch: headBranch ?? null },
-      authorIsCopilot: isCopilotLogin(pr.user?.login),
-      authorAssociation: typeof pr.author_association === 'string' ? pr.author_association : null,
-    })
-
     // Scan title and body for action identifiers like ENG-42, PROJ-123
     const text = `${prTitle} ${pr.body || ''}`
     const identifiers = extractActionIdentifiers(text)
@@ -323,6 +334,8 @@ export async function POST(request: Request) {
  * loops: the repo's owner, its org's members and its collaborators. Never a
  * CONTRIBUTOR, FIRST_TIMER, FIRST_TIME_CONTRIBUTOR, MANNEQUIN or NONE.
  */
+/** The pull request events that can move an action handed to Copilot. */
+const COPILOT_PULL_ACTIONS: ReadonlySet<string> = new Set(['opened', 'edited', 'reopened', 'ready_for_review', 'review_requested', 'closed'])
 const LOOP_FIRING_AUTHORS: ReadonlySet<string> = new Set(['OWNER', 'MEMBER', 'COLLABORATOR'])
 
 function verifySignature(secret: string, payload: string, signature: string): boolean {

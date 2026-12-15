@@ -41,7 +41,7 @@ export function createCopilotTools(
           .describe("owner/name of one of the workspace's repositories. Defaults to its only one."),
         base_branch: z.string().optional().describe("Branch Copilot starts from. Defaults to the repository's default branch."),
         instructions: z.string().optional().describe('Extra guidance for Copilot beyond the action itself'),
-        title: z.string().optional().describe("Issue title. Defaults to the action's identifier and title."),
+        title: z.string().optional().describe("Issue title. Defaults to the action's title (the identifier stays out of GitHub)."),
       }),
       execute: async ({ action_id, identifier, ...overrideFields }) => {
         let id = action_id

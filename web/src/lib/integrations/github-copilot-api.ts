@@ -258,7 +258,7 @@ query CopilotIssue($owner: String!, $name: String!, $number: Int!) {
       url
       assignees(first: 20) { nodes { login } }
       closedByPullRequestsReferences(first: 10, includeClosedPrs: true) {
-        nodes { number url title state isDraft headRefName author { login } }
+        nodes { number url title state isDraft headRefName author { login } reviewRequests(first: 1) { totalCount } }
       }
       timelineItems(first: 50, itemTypes: [CROSS_REFERENCED_EVENT]) {
         nodes {
@@ -267,6 +267,7 @@ query CopilotIssue($owner: String!, $name: String!, $number: Int!) {
               ... on PullRequest {
                 number url title state isDraft headRefName
                 author { login }
+                reviewRequests(first: 1) { totalCount }
                 repository { nameWithOwner }
               }
             }
@@ -286,6 +287,8 @@ export interface CopilotPull {
   draft: boolean
   headBranch: string | null
   byCopilot: boolean
+  /** Someone's review is asked for: Copilot asks the person who assigned it once it has finished, while its pull request may still be a draft. */
+  reviewRequested?: boolean
 }
 
 export interface CopilotIssueStatus {
@@ -301,6 +304,7 @@ function pullFrom(raw: Record<string, unknown> | null | undefined): CopilotPull 
   if (!raw || typeof raw.number !== 'number' || typeof raw.url !== 'string') return null
   const state = raw.state === 'MERGED' ? 'merged' : raw.state === 'CLOSED' ? 'closed' : 'open'
   const author = (raw.author as { login?: unknown } | null | undefined)?.login
+  const requested = (raw.reviewRequests as { totalCount?: unknown } | null | undefined)?.totalCount
   return {
     number: raw.number,
     url: raw.url,
@@ -309,6 +313,7 @@ function pullFrom(raw: Record<string, unknown> | null | undefined): CopilotPull 
     draft: raw.isDraft === true,
     headBranch: typeof raw.headRefName === 'string' ? raw.headRefName : null,
     byCopilot: isCopilotLogin(typeof author === 'string' ? author : null),
+    reviewRequested: typeof requested === 'number' && requested > 0,
   }
 }
 
