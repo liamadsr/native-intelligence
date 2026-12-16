@@ -38,7 +38,7 @@ vi.mock('bot-avatars', async (importActual) => {
   }
 })
 
-const { AGENT_BOT_MOVE_MS, AgentBot, GLANCE_EVERY_MS, GLANCE_FIRST_MS, GLANCE_FRAME_MS, GLANCE_HOLD_MS, GLANCE_LIMIT, GLANCE_SPREAD_MS, HOP_MS, easeGaze, glanceAway } = await import('../agent-bot')
+const { AGENT_BOT_MOVE_MS, AgentBot, GLANCE_EVERY_MS, GLANCE_FIRST_MS, GLANCE_FRAME_MS, GLANCE_HOLD_MS, GLANCE_LIMIT, GLANCE_SPREAD_MS, HOP_MS, REST_PITCH, easeGaze, glanceAway } = await import('../agent-bot')
 const { DEFAULT_AGENT_LOOK } = await import('@/lib/bots/agent-look')
 const { __resetAgentLookForTests, saveAgentLook } = await import('@/lib/bots/agent-look-store')
 
@@ -191,6 +191,26 @@ describe('the agent’s bot', () => {
     expect(vi.getTimerCount()).toBe(0)
   })
 
+  it('work that came and went while nobody watched leaves no burst running when the person comes back', async () => {
+    watching.value = false
+    vi.useFakeTimers()
+    await render(<AgentBot state="working" active size={56} />)
+    await render(<AgentBot state="default" active size={56} />)
+    watching.value = true
+    await render(<AgentBot state="default" active size={56} className="back" />)
+    expect(paused()).toBe('true')
+  })
+
+  it('in a burst the package’s own idle turns and jumps are off: it would end mid-turn or mid-air', async () => {
+    await render(<AgentBot state="working" active size={56} />)
+    expect(props()).toMatchObject({ turn: 0, jumpEvery: 0 })
+  })
+
+  it('REST_PITCH is the package’s own', async () => {
+    const { restPose } = await vi.importActual<typeof import('bot-avatars')>('bot-avatars')
+    for (const state of ['default', 'working', 'sleeping'] as const) expect(REST_PITCH[state]).toBeCloseTo(restPose(state).pitch)
+  })
+
   it('does not follow the mouse: nothing listens to it move, a move changes nothing, and the package is told to leave it alone', async () => {
     const listened = [vi.spyOn(document, 'addEventListener'), vi.spyOn(window, 'addEventListener')]
     vi.useFakeTimers()
@@ -323,6 +343,16 @@ describe('a click on it', () => {
     expect(vi.getTimerCount()).toBe(0)
   })
 
+  it('gone mid-hop, it leaves no timer or frame behind', async () => {
+    vi.useFakeTimers()
+    await render(<AgentBot state="default" active size={56} />)
+    await click()
+    await advance(400)
+    expect(moving()).toBe(true)
+    await act(async () => root.render(null))
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
   it('does nothing under reduced motion', async () => {
     vi.stubGlobal('matchMedia', (q: string) => ({ matches: q.includes('reduce'), addEventListener() {}, removeEventListener() {} }))
     await render(<AgentBot state="default" active size={56} />)
@@ -364,6 +394,48 @@ describe('looking round', () => {
       await advance(SETTLE)
       expect(pose()).toEqual({ yaw: 0, pitch: 0 })
     }
+  })
+
+  it('a glance that comes due during a burst starts as it ends; one a burst cut short does not come back', async () => {
+    vi.useFakeTimers()
+    vi.spyOn(Math, 'random').mockReturnValue(0.5)
+    // Due at 800 ms, held till 2150: still on when a 1400 ms burst ends.
+    await render(<AgentBot state="default" active size={56} nudge={0} burstMs={1400} />)
+    await render(<AgentBot state="default" active size={56} nudge={1} burstMs={1400} />)
+    await advance(1400)
+    expect(pose().yaw).toBe(0)
+    await advance(GLANCE_FRAME_MS * 10)
+    expect(Math.abs(pose().yaw)).toBeGreaterThan(0.2)
+    // The next one, cut short by a short burst well within its hold.
+    await advance(GLANCE_FIRST_MS + HOLD + WAIT - 1400)
+    expect(Math.abs(pose().yaw)).toBeGreaterThan(0.2)
+    await render(<AgentBot state="default" active size={56} nudge={2} burstMs={200} />)
+    await advance(200)
+    for (let i = 0; i < 12; i++) {
+      await advance(GLANCE_FRAME_MS)
+      expect(pose().yaw).toBe(0)
+    }
+  })
+
+  it('working, it glances from the state’s own rest pitch and back to it', async () => {
+    vi.useFakeTimers()
+    vi.spyOn(Math, 'random').mockReturnValue(0.5)
+    await render(<AgentBot state="working" active size={56} burstMs={100} />)
+    await advance(GLANCE_FIRST_MS + SETTLE)
+    expect(pose()).toEqual({ yaw: away.yaw, pitch: away.pitch + REST_PITCH.working })
+    await advance(HOLD)
+    expect(pose()).toEqual({ yaw: 0, pitch: REST_PITCH.working })
+  })
+
+  it('a new look gets its own early glance', async () => {
+    vi.useFakeTimers()
+    vi.spyOn(Math, 'random').mockReturnValue(0.5)
+    await render(<AgentBot state="default" active size={56} />)
+    await advance(GLANCE_FIRST_MS + HOLD + SETTLE + 100)
+    expect(pose().yaw).toBe(0)
+    await render(<AgentBot state="default" active size={56} look={{ ...DEFAULT_AGENT_LOOK, hat: 'beret' }} />)
+    await advance(GLANCE_FIRST_MS + SETTLE)
+    expect(pose()).toEqual(away)
   })
 
   it('left mid-glance, it waits facing forward, with no timer', async () => {

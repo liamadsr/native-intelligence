@@ -41,8 +41,10 @@
  * It does not follow the mouse (Liam, 2026-12-16: "I don't love how it looks
  * when it follows the mouse ... make it look around by itself once in a
  * while"; it did from 10-23). The package would, for a pointer near it while
- * it animates, so its `interactive` is off; `turn` 0 keeps it facing forward
- * in a burst, where one ends.
+ * it animates, so its `interactive` is off. In an idle burst (after work, the
+ * voice bird's hops) its own turns and jumps are off too (`turn`, `jumpEvery`
+ * 0), so one doesn't end mid-turn or mid-air; its nod up or down has no such
+ * prop, so the head can still settle by a few degrees as a burst ends.
  * When the agent starts something its state turns to working, and the burst
  * that change starts is the package's hops.
  *
@@ -109,6 +111,8 @@ const HOP_AGAIN_MS = 1000
  * its own rest pitch and roll, which the package fills in.
  */
 const REST_POSE = { yaw: 0 }
+/** Each state's rest pitch, radians (the package's `restPose`, pinned by the test): glances and hops turn the head from there. */
+export const REST_PITCH: Record<BotAvatarState, number> = { default: 0, working: (5 * Math.PI) / 180, sleeping: (-16 * Math.PI) / 180 }
 
 /** How much bigger than its box it is drawn (then scaled down): past 224 device px at 56px on a 2× screen, for the top texture. */
 const SUPERSAMPLE = 2.05
@@ -204,7 +208,8 @@ export const AgentBot = memo(function AgentBot({
   const watched = watchedGiven === undefined ? watchedHere : active && watchedGiven
   const [reduced] = useState(prefersReducedMotion)
   const watching = watched && !reduced
-  const [burst, setBurst] = useState(state !== 'default')
+  // Only the effect below starts one, with the timer that ends it: begun here, one nobody watched would never end.
+  const [burst, setBurst] = useState(false)
   const last = useRef({ state, nudge })
   // One timer per burst, and none while it can't move anyway.
   useEffect(() => {
@@ -338,11 +343,11 @@ export const AgentBot = memo(function AgentBot({
   // A burst faces forward and ends so: a glance it cut short is over. One that came due during it, or a hop, starts now.
   useEffect(() => {
     if (animated) {
-      gazeRef.current = null
-      setGaze(null)
+      faceForward()
     } else if (held && watching && target.current) nextFrame()
   }, [animated, held, watching])
 
+  const turned = hop ?? gaze
   // At least 113px drawn: past 224 device px on a 2× screen (the top texture) for a smaller bot too (the voice bird's 48).
   const drawn = Math.max(Math.round(size * SUPERSAMPLE), 113)
   return (
@@ -362,8 +367,9 @@ export const AgentBot = memo(function AgentBot({
           state={state}
           size={drawn}
           paused={!animated}
-          pose={animated ? undefined : (hop ?? gaze ?? REST_POSE)}
+          pose={animated ? undefined : turned ? { ...turned, pitch: turned.pitch + REST_PITCH[state] } : REST_POSE}
           turn={0}
+          jumpEvery={0}
           interactive={false}
           style={CANVAS_STYLE}
         />
