@@ -19,6 +19,8 @@ vi.mock('bot-avatars', async () => {
   const { AGENT_LOOK_TYPES } = await import('@/lib/bots/agent-look')
   return {
     botAvatarPresets: Object.fromEntries(AGENT_LOOK_TYPES.map((t) => [t, { label: t[0].toUpperCase() + t.slice(1) }])),
+    // The motion engine a click's hop runs on (agent-bot.test.tsx has the real one).
+    BotAvatarSim: class {},
     BotAvatar: (p: Record<string, unknown>) => createElement('canvas', { 'data-stub-bot': p.type, 'data-props': JSON.stringify(p) }),
   }
 })

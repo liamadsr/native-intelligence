@@ -2769,27 +2769,6 @@ export const tauriBridge = {
     }
   },
 
-  /** Follow the pointer for the panel (the agent's face in the circle looks at it), or stop. */
-  dictateWatchPointer: async (on: boolean): Promise<void> => {
-    if (!isDesktopApp()) return;
-    try {
-      await invoke<void>("dictate_watch_pointer", { on });
-    } catch {
-      /* an older desktop: the face looks ahead */
-    }
-  },
-
-  /** `dictate://pointer`: the pointer in the panel page's own CSS px, while watched. */
-  onDictatePointer: (cb: (x: number, y: number) => void): (() => void) => {
-    if (!isDesktopApp()) return () => {};
-    return listenScoped((gate) =>
-      listen<{ x: number; y: number }>("dictate://pointer", gate((p) => {
-        if (!p || typeof p.x !== "number" || typeof p.y !== "number") return;
-        cb(p.x, p.y);
-      })),
-    );
-  },
-
   /** `dictate://toggle`, for the dictation panel. */
   onDictateToggle: (cb: (payload: DictateTogglePayload) => void): (() => void) => {
     if (!isDesktopApp()) return () => {};

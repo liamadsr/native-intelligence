@@ -31,6 +31,8 @@ vi.mock('@/hooks/use-watched', () => ({
 vi.mock('bot-avatars', async () => {
   const { createElement } = await import('react')
   return {
+    // The motion engine a click's hop runs on (agent-bot.test.tsx has the real one).
+    BotAvatarSim: class {},
     BotAvatar: (p: Record<string, unknown>) =>
       createElement('canvas', { 'data-stub-bot': p.type, 'data-state': p.state, 'data-paused': String(!!p.paused) }),
   }
@@ -168,9 +170,9 @@ describe('here', () => {
     // Only the bird takes the pointer.
     expect(layer()!.className).toContain('pointer-events-none')
     expect(bird()!.className).toContain('pointer-events-auto')
-    // The agent's bot, moving while watched.
+    // The agent's bot, idle: it looks round by itself (agent-bot.tsx).
     expect(bot()!.getAttribute('data-stub-bot')).toBe(DEFAULT_AGENT_LOOK.type)
-    expect(bot()!.getAttribute('data-paused')).toBe('false')
+    expect(bot()!.getAttribute('data-state')).toBe('default')
   })
 
   it('stands on its look’s own base: another shape, other feet', async () => {

@@ -2,11 +2,12 @@
 /**
  * The agent's face (agent-bot.tsx): `bot-avatars` in the person's look (the
  * default until they pick one), fabric; its box held while the renderer
- * loads; moving only in bursts (on mount, a state or look change, a nudge)
- * and only while watched, else held; one tracker for the pointer anywhere in
- * the window, the head eased toward it frame by frame till it is there, a
- * move ending an idle burst at once; its canvas never takes the pointer;
- * decorative. The renderer is stubbed (jsdom has no canvas).
+ * loads; animated by the package only in bursts (a state change, a nudge) and
+ * only while watched, else held; never following the mouse; idle, looking
+ * round by itself now and then, the head eased frame by frame; a click on it
+ * a hop (the package's own jump, from its real motion engine) that lands
+ * facing forward; its canvas never takes the pointer; decorative. The renderer
+ * is stubbed (jsdom has no canvas).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act } from 'react'
@@ -20,9 +21,10 @@ vi.mock('@/hooks/use-watched', () => ({
   },
 }))
 const draws = vi.hoisted(() => ({ n: 0 }))
-vi.mock('bot-avatars', async () => {
+vi.mock('bot-avatars', async (importActual) => {
   const { createElement } = await import('react')
   return {
+    BotAvatarSim: (await importActual<typeof import('bot-avatars')>()).BotAvatarSim,
     // Each render of the package's BotAvatar is a frame drawn (its layout effect draws on every render).
     BotAvatar: (p: Record<string, unknown>) =>
       (draws.n++,
@@ -36,7 +38,7 @@ vi.mock('bot-avatars', async () => {
   }
 })
 
-const { AGENT_BOT_MOVE_MS, AgentBot, GAZE_FRAME_MS, GLANCE_EVERY_MS, GLANCE_HOLD_MS, GLANCE_LIMIT, GLANCE_SPREAD_MS, easeGaze, gazeToward, glanceAway } = await import('../agent-bot')
+const { AGENT_BOT_MOVE_MS, AgentBot, GLANCE_EVERY_MS, GLANCE_FIRST_MS, GLANCE_FRAME_MS, GLANCE_HOLD_MS, GLANCE_LIMIT, GLANCE_SPREAD_MS, HOP_MS, easeGaze, glanceAway } = await import('../agent-bot')
 const { DEFAULT_AGENT_LOOK } = await import('@/lib/bots/agent-look')
 const { __resetAgentLookForTests, saveAgentLook } = await import('@/lib/bots/agent-look-store')
 
@@ -47,6 +49,7 @@ let host: HTMLElement
 beforeEach(() => {
   watching.value = true
   watching.calls = []
+  draws.n = 0
   window.localStorage.clear()
   __resetAgentLookForTests()
   // The account takes every look saved (the profile PATCH).
@@ -114,14 +117,14 @@ describe('the agent’s bot', () => {
   })
 
   it('is still while nobody watches: its surface off screen, or the person away', async () => {
-    await render(<AgentBot state="default" active={false} size={56} />)
+    await render(<AgentBot state="working" active={false} size={56} />)
     // No minute-without-input rule by default: its motion is bounded by events.
     expect(watching.calls.at(-1)).toEqual([false, { idle: false }])
     expect(paused()).toBe('true')
-    await render(<AgentBot state="default" active size={56} />)
+    await render(<AgentBot state="working" active size={56} />)
     expect(paused()).toBe('false')
     watching.value = false
-    await render(<AgentBot state="working" active size={56} />)
+    await render(<AgentBot state="sleeping" active size={56} />)
     expect(paused()).toBe('true')
   })
 
@@ -130,42 +133,51 @@ describe('the agent’s bot', () => {
     expect(watching.calls.at(-1)).toEqual([true, { idle: true }])
   })
 
-  it('moves in a burst when it appears, then holds still facing forward, its state keeping its own rest pitch and roll', async () => {
+  it('working, it moves in a burst when it appears, then holds still facing forward, its state keeping its own rest pitch and roll', async () => {
     vi.useFakeTimers()
-    await render(<AgentBot state="sleeping" active size={56} />)
+    await render(<AgentBot state="working" active size={56} />)
     expect(paused()).toBe('false')
     expect(canvas()!.hasAttribute('data-pose')).toBe(false)
+    vi.spyOn(Math, 'random').mockReturnValue(0.5)
     await act(async () => vi.advanceTimersByTime(AGENT_BOT_MOVE_MS))
     expect(paused()).toBe('true')
     expect(JSON.parse(canvas()!.getAttribute('data-pose')!)).toEqual({ yaw: 0 })
-    // Only the next idle glance's.
-    expect(vi.getTimerCount()).toBe(1)
   })
 
-  it('a state change, a look change or a nudge starts another burst; burstMs sets its length', async () => {
+  it('idle, the package never animates it: not when it appears, nor on a new look', async () => {
+    vi.useFakeTimers()
+    await render(<AgentBot state="default" active size={56} />)
+    expect(paused()).toBe('true')
+    await render(<AgentBot state="default" active size={56} look={{ ...DEFAULT_AGENT_LOOK, hat: 'beret' }} />)
+    expect(paused()).toBe('true')
+  })
+
+  it('a state change or a nudge starts another burst; burstMs sets its length; a new look mid-burst doesn’t leave it running', async () => {
     vi.useFakeTimers()
     await render(<AgentBot state="default" active size={56} nudge={0} burstMs={1400} />)
-    await act(async () => vi.advanceTimersByTime(1400))
     expect(paused()).toBe('true')
-    await render(<AgentBot state="sleeping" active size={56} nudge={0} burstMs={1400} />)
+    await render(<AgentBot state="working" active size={56} nudge={0} burstMs={1400} />)
     expect(paused()).toBe('false')
     await act(async () => vi.advanceTimersByTime(1400))
     expect(paused()).toBe('true')
-    await render(<AgentBot state="sleeping" active size={56} nudge={1} burstMs={1400} />)
+    // Back to idle: the package plays the change out.
+    await render(<AgentBot state="default" active size={56} nudge={0} burstMs={1400} />)
     expect(paused()).toBe('false')
     await act(async () => vi.advanceTimersByTime(1400))
     expect(paused()).toBe('true')
-    await render(<AgentBot state="sleeping" active size={56} nudge={1} burstMs={1400} look={{ ...DEFAULT_AGENT_LOOK, hat: 'beret' }} />)
+    await render(<AgentBot state="default" active size={56} nudge={1} burstMs={1400} />)
     expect(paused()).toBe('false')
+    await render(<AgentBot state="default" active size={56} nudge={1} burstMs={1400} look={{ ...DEFAULT_AGENT_LOOK, hat: 'beret' }} />)
+    expect(paused()).toBe('true')
   })
 
-  it('never moves unwatched, burst or pointer, and holds no timer then', async () => {
+  it('never moves unwatched, by itself or on a click, and holds no timer then', async () => {
     watching.value = false
     vi.useFakeTimers()
     await render(<AgentBot state="working" active size={56} />)
     expect(paused()).toBe('true')
     expect(vi.getTimerCount()).toBe(0)
-    await act(async () => void document.dispatchEvent(new PointerEvent('pointermove', { clientX: 10, clientY: 10 })))
+    await act(async () => host.querySelector<HTMLElement>('[data-agent-bot]')!.click())
     expect(paused()).toBe('true')
     expect(canvas()!.hasAttribute('data-pose') && JSON.parse(canvas()!.getAttribute('data-pose')!)).toEqual({ yaw: 0 })
     expect(vi.getTimerCount()).toBe(0)
@@ -179,173 +191,223 @@ describe('the agent’s bot', () => {
     expect(vi.getTimerCount()).toBe(0)
   })
 
-  it('watches the pointer anywhere in the window: a move ends the idle burst, the head eases toward it a frame at a time, then no more frames', async () => {
-    vi.useFakeTimers()
-    await render(<AgentBot state="default" active size={56} />)
-    const face = host.querySelector<HTMLElement>('[data-agent-bot]')!
-    face.getBoundingClientRect = () => ({ left: 1000, top: 40, width: 56, height: 56, right: 1056, bottom: 96, x: 1000, y: 40, toJSON: () => ({}) }) as DOMRect
-    const box = face.getBoundingClientRect()
-    const move = (x: number, y: number) => act(async () => void document.dispatchEvent(new PointerEvent('pointermove', { clientX: x, clientY: y })))
-    const pose = () => JSON.parse(canvas()!.getAttribute('data-pose')!) as { yaw: number; pitch: number }
-    expect(paused()).toBe('false')
-    // Mid idle burst, the pointer moves (down and to the left): the burst ends there and then, the head on its way.
-    await move(200, 600)
-    await act(async () => vi.advanceTimersByTime(0))
-    expect(paused()).toBe('true')
-    const goal = gazeToward(box, 200, 600)
-    expect(goal.yaw).toBeLessThan(0)
-    expect(goal.pitch).toBeLessThan(0)
-    const first = pose()
-    expect(first).toEqual(easeGaze(null, goal))
-    // Frame by frame toward it, then there, then no more frames.
-    for (let i = 0; i < 40; i++) await act(async () => vi.advanceTimersByTime(GAZE_FRAME_MS))
-    expect(pose()).toEqual(goal)
-    // No frame after that till a glance: it holds there.
-    await act(async () => vi.advanceTimersByTime(GLANCE_EVERY_MS - 40 * GAZE_FRAME_MS - 1))
-    expect(pose()).toEqual(goal)
-    // Up and to the right: eased, not jumped.
-    await move(1500, 0)
-    await act(async () => vi.advanceTimersByTime(0))
-    const step = pose()
-    const goal2 = gazeToward(box, 1500, 0)
-    expect(step.yaw).toBeGreaterThan(goal.yaw)
-    expect(step.yaw).toBeLessThan(goal2.yaw)
-    for (let i = 0; i < 40; i++) await act(async () => vi.advanceTimersByTime(GAZE_FRAME_MS))
-    expect(pose()).toEqual(goal2)
-  })
-
-  it('the working hops play out before it watches the pointer', async () => {
+  it('does not follow the mouse: nothing listens to it move, a move changes nothing, and the package is told to leave it alone', async () => {
+    const listened = [vi.spyOn(document, 'addEventListener'), vi.spyOn(window, 'addEventListener')]
     vi.useFakeTimers()
     await render(<AgentBot state="working" active size={56} />)
-    host.querySelector<HTMLElement>('[data-agent-bot]')!.getBoundingClientRect = () => ({ left: 1000, top: 40, width: 56, height: 56, right: 1056, bottom: 96, x: 1000, y: 40, toJSON: () => ({}) }) as DOMRect
-    await act(async () => void document.dispatchEvent(new PointerEvent('pointermove', { clientX: 200, clientY: 600 })))
-    await act(async () => vi.advanceTimersByTime(GAZE_FRAME_MS))
+    for (const add of listened) expect(add.mock.calls.map(([type]) => type).filter((type) => /move|over|enter/.test(type))).toEqual([])
+    const move = (x: number, y: number) => act(async () => void document.dispatchEvent(new PointerEvent('pointermove', { clientX: x, clientY: y, bubbles: true })))
+    // Mid-burst: it plays on, facing forward.
+    await move(200, 600)
     expect(paused()).toBe('false')
-    expect(canvas()!.hasAttribute('data-pose')).toBe(false)
-    await act(async () => vi.advanceTimersByTime(AGENT_BOT_MOVE_MS))
-    expect(paused()).toBe('true')
-    // Held now: the head sets off toward where the pointer went.
-    await act(async () => vi.advanceTimersByTime(0))
-    expect(JSON.parse(canvas()!.getAttribute('data-pose')!).yaw).toBeLessThan(0)
-  })
-
-  it('watches nothing unwatched: no listener, the pose unmoved', async () => {
-    watching.value = false
-    const add = vi.spyOn(document, 'addEventListener')
+    expect(props()).toMatchObject({ interactive: false, turn: 0 })
+    await render(<AgentBot state="default" active={false} size={56} />)
     await render(<AgentBot state="default" active size={56} />)
-    expect(add.mock.calls.some(([type]) => type === 'pointermove')).toBe(false)
-    add.mockRestore()
-  })
-})
-
-describe('frames', () => {
-  const at = { left: 1000, top: 40, width: 56, height: 56, right: 1056, bottom: 96, x: 1000, y: 40, toJSON: () => ({}) }
-  it('never closer than GAZE_FRAME_MS, however fast the pointer moves (a 120 Hz mouse included)', async () => {
-    vi.useFakeTimers()
-    await render(<AgentBot state="default" active size={56} />)
-    host.querySelector<HTMLElement>('[data-agent-bot]')!.getBoundingClientRect = () => at as DOMRect
-    // The pointer passing just in front of it, 2.5 px every 8 ms (a 120 Hz mouse) for a second: each step turns the head
-    // by more than can't be seen yet less than one ease covers, so each would be a frame of its own without the spacing.
     const start = draws.n
-    for (let i = 0; i < 125; i++) {
-      await act(async () => void document.dispatchEvent(new PointerEvent('pointermove', { clientX: 870 + i * 2.5, clientY: 68 })))
-      await act(async () => vi.advanceTimersByTime(8))
-    }
-    const perSecond = draws.n - start
-    expect(perSecond).toBeGreaterThan(10)
-    expect(perSecond).toBeLessThanOrEqual(Math.ceil(1000 / GAZE_FRAME_MS) + 2)
-  })
-
-  it('a turn too small to see draws nothing', async () => {
-    vi.useFakeTimers()
-    await render(<AgentBot state="default" active size={56} />)
-    host.querySelector<HTMLElement>('[data-agent-bot]')!.getBoundingClientRect = () => at as DOMRect
-    await act(async () => void document.dispatchEvent(new PointerEvent('pointermove', { clientX: 100, clientY: 700 })))
-    await act(async () => vi.advanceTimersByTime(GAZE_FRAME_MS * 40))
-    const start = draws.n
-    // A pixel's nudge far from the bot turns the head by far less than GAZE_SETTLED.
-    await act(async () => void document.dispatchEvent(new PointerEvent('pointermove', { clientX: 101, clientY: 700 })))
-    await act(async () => vi.advanceTimersByTime(GAZE_FRAME_MS * 3))
+    await move(1500, 0)
+    await move(10, 900)
+    await act(async () => vi.advanceTimersByTime(GLANCE_FIRST_MS - 1))
     expect(draws.n).toBe(start)
+    expect(pose()).toEqual({ yaw: 0 })
   })
 })
 
-describe('idle glances', () => {
-  it('with the pointer at rest it glances off now and then, holds it, and looks back; a move ends a glance', async () => {
+const pose = () => JSON.parse(canvas()!.getAttribute('data-pose')!) as { yaw: number; pitch: number }
+/** Time passing a frame at a time, each its own act: React commits, and so draws, between them. */
+async function advance(ms: number) {
+  for (let left = ms; left > 0; left -= GLANCE_FRAME_MS) await act(async () => vi.advanceTimersByTime(Math.min(left, GLANCE_FRAME_MS)))
+}
+
+describe('a click on it', () => {
+  const bot = () => host.querySelector<HTMLElement>('[data-agent-bot]')!
+  const click = () => act(async () => bot().click())
+  const moving = () => bot().hasAttribute('data-moving')
+  /** The drawn bot's matrix: [sx, 0, 0, sy, x, y]; null when it is only scaled into its box. */
+  const matrix = () => /^matrix\((.*)\)$/.exec(canvas()!.parentElement!.style.transform)?.[1].split(',').map(Number) ?? null
+  // Past the first glance, long before the next.
+  const REST = GLANCE_FIRST_MS + GLANCE_HOLD_MS * 2 + 1500
+
+  it('hops: crouches, jumps with a full turn, and lands where it stood, facing forward; the button around it hears the click once', async () => {
     vi.useFakeTimers()
-    vi.spyOn(Math, 'random').mockReturnValue(0.5)
-    // With random 0.5: a glance GLANCE_EVERY_MS + half the spread after the last move, held 1.5 × GLANCE_HOLD_MS.
-    const wait = GLANCE_EVERY_MS + GLANCE_SPREAD_MS / 2
-    const hold = GLANCE_HOLD_MS * 1.5
-    const settle = 600
-    await render(<AgentBot state="default" active size={56} />)
-    const face = host.querySelector<HTMLElement>('[data-agent-bot]')!
-    face.getBoundingClientRect = () => ({ left: 1000, top: 40, width: 56, height: 56, right: 1056, bottom: 96, x: 1000, y: 40, toJSON: () => ({}) }) as DOMRect
-    const pose = () => JSON.parse(canvas()!.getAttribute('data-pose')!) as { yaw: number; pitch: number }
-    const advance = (ms: number) => act(async () => vi.advanceTimersByTime(ms))
-    await act(async () => void document.dispatchEvent(new PointerEvent('pointermove', { clientX: 800, clientY: 300 })))
-    const looking = gazeToward(face.getBoundingClientRect(), 800, 300)
-    await advance(settle)
-    expect(pose()).toEqual(looking)
-    // The glance: off to one side, eased there.
-    await advance(wait - settle + settle)
-    const away = glanceAway(looking, () => 0.5)
-    expect(pose()).toEqual(away)
-    expect(Math.abs(away.yaw - looking.yaw)).toBeGreaterThan(0.2)
-    // Held, then back.
-    await advance(hold)
-    await advance(settle)
-    expect(pose()).toEqual(looking)
-    // Mid the next glance, a move: straight to the pointer, glance over.
-    await advance(wait - settle + 200)
-    expect(pose()).not.toEqual(looking)
-    await act(async () => void document.dispatchEvent(new PointerEvent('pointermove', { clientX: 1028, clientY: 900 })))
-    await advance(settle)
-    expect(pose()).toEqual(gazeToward(face.getBoundingClientRect(), 1028, 900))
+    vi.spyOn(Math, 'random').mockReturnValue(0.99)
+    const onClick = vi.fn()
+    await render(
+      <button type="button" onClick={onClick}>
+        <AgentBot state="default" active size={56} />
+      </button>,
+    )
+    await advance(REST)
+    expect(moving()).toBe(false)
+    expect(matrix()).toBeNull()
+    await click()
+    expect(onClick).toHaveBeenCalledTimes(1)
+    const frames: { yaw: number; pitch: number; m: number[] }[] = []
+    for (let t = 0; t < HOP_MS - 40; t += 16) {
+      await act(async () => vi.advanceTimersByTime(16))
+      expect(moving()).toBe(true)
+      // Ours, not the package's own animation.
+      expect(paused()).toBe('true')
+      frames.push({ ...pose(), m: matrix()! })
+    }
+    const k = 56 / 115
+    // Off the ground by a quarter of itself, squashed on it, once right round.
+    expect(Math.min(...frames.map((f) => f.m[5]))).toBeLessThan(-0.2 * 56)
+    expect(Math.min(...frames.map((f) => f.m[3] / k))).toBeLessThan(0.9)
+    expect(Math.max(...frames.map((f) => Math.abs(f.yaw)))).toBeGreaterThan(Math.PI * 1.9)
+    // It starts and ends within a pixel of rest: no jump cut.
+    for (const f of [frames[0], frames.at(-1)!]) {
+      expect(Math.abs(Math.sin(f.yaw))).toBeLessThan(0.01)
+      expect(f.pitch).toBe(0)
+      expect(Math.abs(f.m[5])).toBeLessThan(1)
+      expect(Math.abs(f.m[0] / k - 1)).toBeLessThan(0.02)
+    }
+    await advance(200)
+    expect(moving()).toBe(false)
+    expect(matrix()).toBeNull()
+    expect(pose()).toEqual({ yaw: 0 })
   })
 
-  it('after GLANCE_LIMIT glances with the pointer still they stop, till it moves', async () => {
+  it('sets off from the way the head was turned, and the glance is over', async () => {
     vi.useFakeTimers()
     vi.spyOn(Math, 'random').mockReturnValue(0.5)
     await render(<AgentBot state="default" active size={56} />)
-    host.querySelector<HTMLElement>('[data-agent-bot]')!.getBoundingClientRect = () =>
-      ({ left: 1000, top: 40, width: 56, height: 56, right: 1056, bottom: 96, x: 1000, y: 40, toJSON: () => ({}) }) as DOMRect
-    await act(async () => vi.advanceTimersByTime(AGENT_BOT_MOVE_MS))
-    const cycle = GLANCE_EVERY_MS + GLANCE_SPREAD_MS / 2 + GLANCE_HOLD_MS * 1.5
-    await act(async () => vi.advanceTimersByTime(cycle * (GLANCE_LIMIT + 2)))
+    await advance(GLANCE_FIRST_MS + GLANCE_FRAME_MS * 10)
+    const was = pose().yaw
+    expect(Math.abs(was)).toBeGreaterThan(0.2)
+    await click()
+    expect(pose().yaw).toBeCloseTo(was)
+    await act(async () => vi.advanceTimersByTime(16))
+    expect(Math.abs(pose().yaw - was)).toBeLessThan(0.1)
+    await advance(HOP_MS + GLANCE_FRAME_MS * 40)
+    expect(pose().yaw).toBe(0)
+  })
+
+  it('a click while it is in the air leaves it be; one as it lands hops again', async () => {
+    vi.useFakeTimers()
+    vi.spyOn(Math, 'random').mockReturnValue(0.99)
+    await render(<AgentBot state="default" active size={56} />)
+    await advance(REST)
+    await click()
+    await advance(500)
+    await click()
+    await advance(HOP_MS - 400)
+    expect(moving()).toBe(false)
+    await click()
+    await advance(1200)
+    await click()
+    await advance(HOP_MS - 100)
+    expect(moving()).toBe(true)
+    await advance(200)
+    expect(moving()).toBe(false)
+  })
+
+  it('plays out when the click opens something over it (the side panel’s editor), then rests with no timer', async () => {
+    vi.useFakeTimers()
+    const { useState } = await import('react')
+    function Opens() {
+      const [open, setOpen] = useState(false)
+      return (
+        <button type="button" onClick={() => setOpen(true)}>
+          <AgentBot state="default" active={!open} size={56} />
+        </button>
+      )
+    }
+    await render(<Opens />)
+    await click()
+    await advance(600)
+    expect(moving()).toBe(true)
+    expect(Math.abs(pose().yaw)).toBeGreaterThan(1)
+    await advance(HOP_MS)
+    expect(moving()).toBe(false)
+    expect(pose()).toEqual({ yaw: 0 })
     expect(vi.getTimerCount()).toBe(0)
-    await act(async () => void document.dispatchEvent(new PointerEvent('pointermove', { clientX: 10, clientY: 10 })))
-    await act(async () => vi.advanceTimersByTime(GAZE_FRAME_MS * 30))
-    // Moving again: the next glance waits on its timer.
-    expect(vi.getTimerCount()).toBe(1)
   })
 
-  it('glances toward the side it has room on, within reach', () => {
-    expect(glanceAway({ yaw: 0.5, pitch: 0 }, () => 0.5).yaw).toBeLessThan(0.5)
-    expect(glanceAway({ yaw: -0.5, pitch: 0 }, () => 0.5).yaw).toBeGreaterThan(-0.5)
+  it('does nothing under reduced motion', async () => {
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: q.includes('reduce'), addEventListener() {}, removeEventListener() {} }))
+    await render(<AgentBot state="default" active size={56} />)
+    await click()
+    expect(moving()).toBe(false)
+    expect(matrix()).toBeNull()
+  })
+})
+
+describe('looking round', () => {
+  // With random 0.5: the first glance after GLANCE_FIRST_MS, each held 1.5 × GLANCE_HOLD_MS, the next GLANCE_EVERY_MS + half the spread after it.
+  const WAIT = GLANCE_EVERY_MS + GLANCE_SPREAD_MS / 2
+  const HOLD = GLANCE_HOLD_MS * 1.5
+  const SETTLE = GLANCE_FRAME_MS * 30
+  const away = glanceAway(() => 0.5)
+
+  it('soon after it appears, then now and then, it glances off, eased a frame at a time, holds it, and looks back, with no frames between', async () => {
+    vi.useFakeTimers()
+    vi.spyOn(Math, 'random').mockReturnValue(0.5)
+    await render(<AgentBot state="default" active size={56} />)
+    for (const wait of [GLANCE_FIRST_MS, WAIT - SETTLE]) {
+      const start = draws.n
+      await advance(wait - 1)
+      expect(draws.n).toBe(start)
+      expect(pose().yaw).toBe(0)
+      // (A zero timer is a millisecond to the fake clock.)
+      await advance(1)
+      await advance(1)
+      expect(pose()).toEqual(easeGaze({ yaw: 0, pitch: 0 }, away))
+      await advance(SETTLE)
+      expect(pose()).toEqual(away)
+      const there = draws.n
+      expect(there - start).toBeGreaterThan(8)
+      expect(there - start).toBeLessThanOrEqual(31)
+      await advance(HOLD - SETTLE - 2)
+      expect(draws.n).toBe(there)
+      expect(pose()).toEqual(away)
+      await advance(1)
+      await advance(SETTLE)
+      expect(pose()).toEqual({ yaw: 0, pitch: 0 })
+    }
+  })
+
+  it('left mid-glance, it waits facing forward, with no timer', async () => {
+    vi.useFakeTimers()
+    vi.spyOn(Math, 'random').mockReturnValue(0.5)
+    await render(<AgentBot state="default" active size={56} />)
+    await advance(GLANCE_FIRST_MS + GLANCE_FRAME_MS * 10)
+    expect(Math.abs(pose().yaw)).toBeGreaterThan(0.2)
+    await render(<AgentBot state="default" active={false} size={56} />)
+    expect(pose()).toEqual({ yaw: 0 })
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('after GLANCE_LIMIT glances without input they stop, till a key, a click or a scroll', async () => {
+    vi.useFakeTimers()
+    vi.spyOn(Math, 'random').mockReturnValue(0.5)
+    await render(<AgentBot state="default" active size={56} />)
+    await advance((WAIT + HOLD) * (GLANCE_LIMIT + 2))
+    expect(vi.getTimerCount()).toBe(0)
+    await act(async () => void document.dispatchEvent(new PointerEvent('pointermove', { clientX: 10, clientY: 10, bubbles: true })))
+    expect(vi.getTimerCount()).toBe(0)
+    await act(async () => void window.dispatchEvent(new KeyboardEvent('keydown', { key: 'a' })))
+    expect(vi.getTimerCount()).toBe(1)
+    // Input while one waits doesn't put it off.
+    await advance(WAIT - 1)
+    await act(async () => void window.dispatchEvent(new KeyboardEvent('keydown', { key: 'b' })))
+    await advance(1)
+    await advance(SETTLE)
+    expect(pose()).toEqual(away)
+  })
+
+  it('glances to either side, far enough to see, within reach', () => {
+    expect(glanceAway(() => 0.2).yaw).toBeLessThan(0)
+    expect(glanceAway(() => 0.8).yaw).toBeGreaterThan(0)
     for (const r of [0, 0.3, 0.7, 0.99]) {
-      const g = glanceAway({ yaw: 0.1, pitch: 0.3 }, () => r)
+      const g = glanceAway(() => r)
+      expect(Math.abs(g.yaw)).toBeGreaterThanOrEqual(0.3)
       expect(Math.abs(g.yaw)).toBeLessThanOrEqual(0.6)
       expect(Math.abs(g.pitch)).toBeLessThanOrEqual(0.35)
     }
   })
-})
 
-describe('gazeToward and easeGaze', () => {
-  const box = { left: 100, top: 100, width: 50, height: 50 }
-  it('turns to the viewer’s right for a pointer to the right, tips up for one above, eases out far away, still when straight on', () => {
-    expect(gazeToward(box, 125, 125)).toEqual({ yaw: 0, pitch: 0 })
-    expect(gazeToward(box, 400, 125).yaw).toBeGreaterThan(0)
-    expect(gazeToward(box, -200, 125).yaw).toBeLessThan(0)
-    expect(gazeToward(box, 125, -200).pitch).toBeGreaterThan(0)
-    expect(gazeToward(box, 125, 900).pitch).toBeLessThan(0)
-    expect(gazeToward(box, 99999, 125).yaw).toBeLessThanOrEqual(0.6)
-    expect(gazeToward(box, 125, -99999).pitch).toBeLessThanOrEqual(0.35)
-  })
-
-  it('eases part of the way each frame (from facing forward at first), and lands exactly once close', () => {
+  it('eases part of the way each frame, and lands exactly once close', () => {
     const to = { yaw: 0.5, pitch: -0.2 }
-    expect(easeGaze(null, to)).toEqual(easeGaze({ yaw: 0, pitch: 0 }, to))
     const one = easeGaze({ yaw: 0, pitch: 0 }, to)
     expect(one.yaw).toBeGreaterThan(0)
     expect(one.yaw).toBeLessThan(0.5)
