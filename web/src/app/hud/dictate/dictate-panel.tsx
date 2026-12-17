@@ -39,7 +39,7 @@
  */
 import { CAPTURE_LEVEL_GAIN, ComposerVoiceGlow } from '@/app/account/(dashboard)/chat/composer-voice-glow'
 import { BOT_GLASS_ENTER, BOT_GLASS_MUTED } from '@/components/agent-ui/glass'
-import { AgentBot, preloadAgentBot, type PointerFeed } from '@/components/bots/agent-bot'
+import { AgentBot, preloadAgentBot } from '@/components/bots/agent-bot'
 import { MetalRing } from '@/components/read-aloud/listen-metal'
 import { useDictation } from '@/hooks/use-dictation'
 import { useHudTheme } from '@/lib/hud-theme'
@@ -87,16 +87,6 @@ export const CIRCLE = 104
 /** The agent's face in the circle, px. */
 const FACE = 56
 
-/** The face follows the mouse over any app: the desktop sends where it is
- *  (the page can't see it, and the panel never has focus) while a face shows. */
-const followPointer: PointerFeed = (onPoint) => {
-  void tauriBridge.dictateWatchPointer(true)
-  const off = tauriBridge.onDictatePointer(onPoint)
-  return () => {
-    off()
-    void tauriBridge.dictateWatchPointer(false)
-  }
-}
 /** "As round as the box allows": CSS and metal-fx clamp it to half the shorter side. */
 const ROUND = 9999
 
@@ -650,14 +640,13 @@ export function DictatePanel() {
           >
             <TalkRing state={ringState} level={ringState === 'speaking' ? speakingLevel : micLevel} />
             {/* The agent's own face, as in the app, so you know who you're
-                talking to: hopping while it works, and looking at the mouse
-                wherever it is on the screen. */}
+                talking to: hopping while it works, and looking around now and
+                then. */}
             <AgentBot
               state={ringState === 'thinking' ? 'working' : 'default'}
               active
               watched
               size={FACE}
-              pointer={followPointer}
               className="relative"
             />
             {/* Only on hover: how to make it go. */}
