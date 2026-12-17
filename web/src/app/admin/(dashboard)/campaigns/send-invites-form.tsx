@@ -8,7 +8,7 @@ import { Label } from '@/components/ui/label'
 export function SendInvitesForm({ waitlistedCount }: { waitlistedCount: number }) {
   const [batchSize, setBatchSize] = useState(10)
   const [loading, setLoading] = useState(false)
-  const [result, setResult] = useState<{ sent: number; failed: number } | null>(null)
+  const [result, setResult] = useState<{ sent: number; failed: number; unsubscribed?: number } | null>(null)
   const [error, setError] = useState('')
 
   async function handleSend() {
@@ -65,6 +65,7 @@ export function SendInvitesForm({ waitlistedCount }: { waitlistedCount: number }
       {result && (
         <span className="text-sm text-green-600 dark:text-green-400">
           Sent {result.sent}, failed {result.failed}
+          {result.unsubscribed ? `, ${result.unsubscribed} left out (unsubscribed)` : ''}
         </span>
       )}
 

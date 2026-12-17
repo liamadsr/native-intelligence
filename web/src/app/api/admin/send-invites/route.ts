@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { requireAdmin, getAdminServiceClient } from '@/lib/admin'
 import { sendEmail, getUnsubscribeUrl, getEmailTemplate, getEmailCampaignBySlug, BASE_URL } from '@/lib/email'
+import { isMissingTable, isOptedOut, readEmailOptOuts } from '@/lib/email-opt-outs'
 
 export async function POST(request: Request) {
   try {
@@ -67,10 +68,24 @@ export async function POST(request: Request) {
     return NextResponse.json({ sent: 0, failed: 0, message: 'No waitlisted users' })
   }
 
+  // The opt-out list (migration 739) as well as the row's own flag. Without
+  // 739 the flag alone decides.
+  const optOuts = await readEmailOptOuts(supabase)
+  if (optOuts.error && !isMissingTable(optOuts.error)) {
+    return NextResponse.json({ error: 'Database query failed' }, { status: 500 })
+  }
+
   let sent = 0
   let failed = 0
+  let unsubscribed = 0
 
   for (const user of users) {
+    if (isOptedOut(optOuts.data, user.email)) {
+      // Bring the row's flag in line, so it stops taking a place in the batch.
+      await supabase.from('early_access').update({ unsubscribed: true }).eq('id', user.id)
+      unsubscribed++
+      continue
+    }
     try {
       const unsubscribeUrl = getUnsubscribeUrl(user.email)
       const downloadUrl = `${BASE_URL}/api/download`
@@ -127,5 +142,5 @@ export async function POST(request: Request) {
     }
   }
 
-  return NextResponse.json({ sent, failed })
+  return NextResponse.json({ sent, failed, unsubscribed })
 }

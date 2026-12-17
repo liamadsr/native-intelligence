@@ -2,7 +2,8 @@ import { NextResponse } from 'next/server'
 import { requireAdmin, getAdminServiceClient, listAllAuthUsers } from '@/lib/admin'
 import { getPostHogServerClient, serverDefaultProperties } from '@/lib/posthog'
 import { sendCampaignEmail, getUnsubscribeUrl, BASE_URL } from '@/lib/email'
-import { LEGACY_USERS_AUDIENCE, isMissingTable, legacyRecipients, readLegacyUsers } from '@/lib/legacy-users'
+import { LEGACY_USERS_AUDIENCE, legacyRecipients, readLegacyUsers } from '@/lib/legacy-users'
+import { OPT_OUT_LIST_MISSING, isMissingTable, isOptedOut, readEmailOptOuts } from '@/lib/email-opt-outs'
 
 export async function POST(
   request: Request,
@@ -81,7 +82,15 @@ export async function POST(
         { status: isMissingTable(readError) ? 400 : 500 },
       )
     }
-    const { send, unsubscribed, unknown } = legacyRecipients(rows, user_ids)
+    // The opt-out list (739) as well as the row's own flag: an address that
+    // unsubscribed from another campaign's email before this row was loaded.
+    // Without 739 the flag alone decides.
+    const optOuts = await readEmailOptOuts(supabase)
+    if (optOuts.error && !isMissingTable(optOuts.error)) {
+      return NextResponse.json({ error: optOuts.error.message }, { status: 500 })
+    }
+    const flagged = rows.map((r) => (isOptedOut(optOuts.data, r.email) ? { ...r, unsubscribed: true } : r))
+    const { send, unsubscribed, unknown } = legacyRecipients(flagged, user_ids)
     if (send.length === 0) {
       return NextResponse.json({ error: 'No former Dial8 users to send to (unsubscribed ones are left out)' }, { status: 400 })
     }
@@ -138,22 +147,44 @@ export async function POST(
     })
   }
 
-  // Determine target users
-  let targetUserIds: string[]
-
-  if (user_ids && user_ids.length > 0) {
-    targetUserIds = user_ids
-  } else {
+  // Account holders (the auth_users audience). One read of the accounts and,
+  // for an email, of the opt-out list, before anything is sent: a failure
+  // after the in-app loop would leave messages a retry doubles.
+  const needsAccounts = !(user_ids && user_ids.length > 0) || sendsEmail
+  let accounts: Awaited<ReturnType<typeof listAllAuthUsers>> = []
+  if (needsAccounts) {
     try {
-      const allUsers = await listAllAuthUsers(supabase)
-      targetUserIds = allUsers.filter((u) => u.last_sign_in_at).map((u) => u.id)
+      accounts = await listAllAuthUsers(supabase)
     } catch (error) {
       return NextResponse.json({ error: (error as Error).message }, { status: 500 })
     }
   }
 
+  const targetUserIds =
+    user_ids && user_ids.length > 0 ? user_ids : accounts.filter((u) => u.last_sign_in_at).map((u) => u.id)
+
   if (targetUserIds.length === 0) {
     return NextResponse.json({ error: 'No target users found' }, { status: 400 })
+  }
+
+  // Who gets the email: never an address that unsubscribed (migration 739).
+  // Account holders have no unsubscribed flag of their own, so without the
+  // list nobody is emailed.
+  const emailTargets: (string | null)[] = []
+  let optedOutCount = 0
+  if (sendsEmail) {
+    const optOuts = await readEmailOptOuts(supabase)
+    if (optOuts.error) {
+      return isMissingTable(optOuts.error)
+        ? NextResponse.json({ error: OPT_OUT_LIST_MISSING }, { status: 503 })
+        : NextResponse.json({ error: optOuts.error.message }, { status: 500 })
+    }
+    const emailById = new Map(accounts.map((u) => [u.id, u.email ?? null]))
+    for (const userId of targetUserIds) {
+      const email = emailById.get(userId) ?? null
+      if (isOptedOut(optOuts.data, email)) optedOutCount++
+      else emailTargets.push(email)
+    }
   }
 
   let inAppSuccess = 0
@@ -162,6 +193,7 @@ export async function POST(
   let emailFailed = 0
 
   // --- In-App delivery ---
+  // An unsubscribe is from email: an in-app message still goes to everyone.
   if (deliveryChannel === 'in_app' || deliveryChannel === 'both') {
     const messageTitle = (step?.message_title as string) || campaign.message_title
     const messageBody = (step?.message_body as string) || campaign.message_body
@@ -208,12 +240,7 @@ export async function POST(
 
   // --- Email delivery ---
   if (sendsEmail && templateSlug) {
-    // Get user emails for email delivery
-    const allUsers = await listAllAuthUsers(supabase)
-    const userMap = new Map(allUsers.map((u) => [u.id, u.email ?? '']))
-
-    for (const userId of targetUserIds) {
-      const email = userMap.get(userId)
+    for (const email of emailTargets) {
       if (!email) {
         emailFailed++
         continue
@@ -252,6 +279,7 @@ export async function POST(
       in_app_failed: inAppFailed,
       email_success: emailSuccess,
       email_failed: emailFailed,
+      skipped_unsubscribed: optedOutCount,
     },
   })
 
@@ -259,6 +287,10 @@ export async function POST(
     success: inAppSuccess + emailSuccess,
     failed: inAppFailed + emailFailed,
     total: targetUserIds.length,
+    // The audience table's result dialog reads a count and its reason.
+    skipped: optedOutCount,
+    skippedReason: deliveryChannel === 'both' ? 'unsubscribed from email (the in-app message still went)' : 'unsubscribed',
+    skippedDetail: { unsubscribed: optedOutCount },
     details: {
       in_app: { success: inAppSuccess, failed: inAppFailed },
       email: { success: emailSuccess, failed: emailFailed },

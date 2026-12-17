@@ -95,7 +95,10 @@ export function CampaignAudienceSection({
         alert(result.error ?? 'Failed to send')
         return
       }
-      alert(`Sent to ${result.success} users (${result.failed} failed)`)
+      alert(
+        `Sent to ${result.success} users (${result.failed} failed)` +
+          (result.skipped ? `. ${result.skipped} left out: ${result.skippedReason ?? 'unsubscribed'}` : ''),
+      )
       router.refresh()
     } catch {
       alert('Something went wrong')

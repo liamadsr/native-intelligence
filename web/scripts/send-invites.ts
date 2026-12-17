@@ -54,6 +54,35 @@ function getUnsubscribeUrl(email: string): string {
   return `${BASE_URL}/api/email/unsubscribe?email=${encodeURIComponent(email)}&token=${token}`
 }
 
+/**
+ * The opt-out list (email_unsubscribes, migration 739; src/lib/email-opt-outs.ts
+ * in the app), keyed by the trimmed, lower-cased address: an address that
+ * unsubscribed from any campaign email, whatever its early_access row says.
+ * Before 739 is applied the table is not there and the row's flag alone
+ * decides; any other failure stops the run before anything is sent.
+ */
+async function readOptOuts(): Promise<Set<string>> {
+  const optedOut = new Set<string>()
+  const page = 1000
+  for (let from = 0; ; from += page) {
+    const { data, error } = await supabase
+      .from('email_unsubscribes')
+      .select('email')
+      .order('email', { ascending: true })
+      .range(from, from + page - 1)
+    if (error) {
+      if (error.code === 'PGRST205' || error.code === '42P01') {
+        console.warn('The unsubscribe list (migration 739) is not in the database yet: going by early_access.unsubscribed alone.')
+        return optedOut
+      }
+      console.error('Failed to read the unsubscribe list:', error.message)
+      process.exit(1)
+    }
+    for (const row of data ?? []) optedOut.add(row.email)
+    if (!data || data.length < page) return optedOut
+  }
+}
+
 // Parse --batch=N argument
 function parseBatchSize(): number {
   const batchArg = process.argv.find((arg) => arg.startsWith('--batch='))
@@ -108,10 +137,20 @@ async function main() {
 
   console.log(`Found ${users.length} users to invite.\n`)
 
+  const optedOut = await readOptOuts()
+
   let sent = 0
   let failed = 0
+  let unsubscribed = 0
 
   for (const user of users) {
+    if (optedOut.has(String(user.email).trim().toLowerCase())) {
+      // Bring the row's flag in line, so it stops taking a place in the batch.
+      await supabase.from('early_access').update({ unsubscribed: true }).eq('id', user.id)
+      console.log(`  - ${user.email}: unsubscribed, not invited`)
+      unsubscribed++
+      continue
+    }
     try {
       const unsubscribeUrl = getUnsubscribeUrl(user.email)
       const downloadUrl = `${BASE_URL}/api/download`
@@ -174,7 +213,7 @@ async function main() {
     }
   }
 
-  console.log(`\nDone! Sent: ${sent}, Failed: ${failed}`)
+  console.log(`\nDone! Sent: ${sent}, Failed: ${failed}, Unsubscribed (left out): ${unsubscribed}`)
 }
 
 main().catch((err) => {
