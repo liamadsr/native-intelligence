@@ -84,12 +84,12 @@ describe('computeWorkRunCeiling', () => {
   })
 
   it('excludes every push_action_to_* tool — each creates a real third-party issue/task', () => {
-    for (const name of ['push_action_to_asana', 'push_action_to_jira', 'push_action_to_linear']) {
+    for (const name of ['push_action_to_asana', 'push_action_to_jira', 'push_action_to_linear', 'push_action_to_copilot']) {
       expect(ceiling.has(name)).toBe(false)
     }
     // Pinned by name, not by prefix scan, so a future rename cannot quietly
-    // empty this check: the three names must still be real registry tools.
-    for (const name of ['push_action_to_asana', 'push_action_to_jira', 'push_action_to_linear']) {
+    // empty this check: the names must still be real registry tools.
+    for (const name of ['push_action_to_asana', 'push_action_to_jira', 'push_action_to_linear', 'push_action_to_copilot']) {
       expect(ALL_TOOL_NAMES).toContain(name)
     }
   })
@@ -179,6 +179,8 @@ describe('computeWorkRunCeiling', () => {
     expect([...WORK_RUN_EXCLUDED_TOOLS].sort()).toEqual(
       [
         ...HISTORIC_EXCLUDED,
+        // GitHub Copilot hand-off: creates a real GitHub issue that Copilot works (external write).
+        'push_action_to_copilot',
         'start_eval_run',
         // Work agents use their native policy-gated delegation tool, never
         // chat's root-launching registry tools (background helpers).

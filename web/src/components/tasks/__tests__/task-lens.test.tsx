@@ -386,6 +386,9 @@ describe('defaultLens / orderLensProviders — the default-lens rule', () => {
 
   it('de-duplicates, because an optimistic patch can add a link twice', () => {
     expect(orderLensProviders(['jira', 'jira', 'asana'])).toEqual(['asana', 'jira'])
+    // A link the lens has no live fields for (a GitHub Copilot issue) is never a tab.
+    expect(orderLensProviders(['copilot', 'jira'])).toEqual(['jira'])
+    expect(defaultLens(['copilot'])).toBe('dial8')
   })
 })
 

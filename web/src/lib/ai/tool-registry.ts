@@ -206,6 +206,7 @@ export const TOOL_CATEGORIES: ToolCategory[] = [
       { name: 'push_action_to_asana', sideEffect: 'external-write', label: 'Push to Asana', description: 'Push an action to the workspace\'s connected Asana project as a task and link the two' },
       { name: 'push_action_to_jira', sideEffect: 'external-write', label: 'Push to Jira', description: 'Push an action to the workspace\'s connected Jira project as an issue and link the two' },
       { name: 'push_action_to_linear', sideEffect: 'external-write', label: 'Push to Linear', description: 'Push an action to the workspace\'s connected Linear team as an issue and link the two' },
+      { name: 'push_action_to_copilot', sideEffect: 'external-write', label: 'Assign to Copilot', description: 'Hand an action to GitHub Copilot\'s coding agent as an issue in one of the workspace\'s repositories; its pull request is linked back' },
     ],
   },
   {
@@ -1614,6 +1615,7 @@ const NON_PREFIX_MUTATING_TOOLS: string[] = [
   'push_action_to_asana',
   'push_action_to_jira',
   'push_action_to_linear',
+  'push_action_to_copilot',
   // Stages sequence enrollments (writes sequence_enrollment rows). `enroll_`
   // isn't a Native Intelligence write verb and renaming would misdescribe the staging
   // semantics, so it lives here.

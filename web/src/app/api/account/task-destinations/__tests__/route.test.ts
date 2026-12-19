@@ -46,6 +46,11 @@ vi.mock('@/lib/tasks/linear-config', async (importOriginal) => {
   return { ...actual, loadLinearSyncState: hoisted.loadLinearSyncState }
 })
 
+const copilot = vi.hoisted(() => ({ storedGithubToken: vi.fn(), workspaceRepos: vi.fn() }))
+vi.mock('@/lib/oauth/github-token', () => ({ storedGithubToken: copilot.storedGithubToken }))
+vi.mock('@/lib/supabase/service', () => ({ getServiceClient: () => ({}) }))
+vi.mock('@/lib/tasks/copilot-push', () => ({ COPILOT_PROVIDER: 'copilot', workspaceRepos: copilot.workspaceRepos }))
+
 import { GET } from '../route'
 
 const CONFIGURED = {
@@ -93,7 +98,9 @@ const LINEAR_CONFIGURED = {
 
 beforeEach(() => {
   vi.clearAllMocks()
-  auth.result = { workspaceId: 'ws-1', member: { id: 'm-1', role: 'member' } }
+  auth.result = { workspaceId: 'ws-1', supabase: {}, user: { id: 'u-1' }, member: { id: 'm-1', role: 'member' } }
+  copilot.storedGithubToken.mockResolvedValue(null)
+  copilot.workspaceRepos.mockResolvedValue([])
   hoisted.loadAsanaSyncState.mockResolvedValue(CONFIGURED)
   hoisted.loadJiraSyncState.mockResolvedValue(null)
   hoisted.loadLinearSyncState.mockResolvedValue(null)
@@ -360,5 +367,36 @@ describe('GET /api/account/task-destinations — two providers', () => {
     expect(raw).not.toContain('webhook')
     expect(raw).not.toContain('state_map')
     expect(raw).not.toContain('s-done')
+  })
+})
+
+describe('GET /api/account/task-destinations — GitHub Copilot', () => {
+  it('lists no Copilot row for someone without a GitHub sign-in', async () => {
+    copilot.workspaceRepos.mockResolvedValue(['acme/web'])
+    const body = await (await GET()).json()
+    expect(body.destinations.map((d: { provider: string }) => d.provider)).not.toContain('copilot')
+    expect(copilot.storedGithubToken).toHaveBeenCalledWith({}, 'u-1')
+  })
+
+  it('is configured with the one repository as its label', async () => {
+    copilot.storedGithubToken.mockResolvedValue('gho_test')
+    copilot.workspaceRepos.mockResolvedValue(['acme/web'])
+    const body = await (await GET()).json()
+    expect(body.destinations).toContainEqual({
+      provider: 'copilot',
+      name: 'GitHub Copilot',
+      configured: true,
+      destinationLabel: 'acme/web',
+    })
+  })
+
+  it('counts several repositories, and is unconfigured with none', async () => {
+    copilot.storedGithubToken.mockResolvedValue('gho_test')
+    copilot.workspaceRepos.mockResolvedValue(['acme/api', 'acme/web'])
+    let body = await (await GET()).json()
+    expect(body.destinations.find((d: { provider: string }) => d.provider === 'copilot').destinationLabel).toBe('2 repositories')
+    copilot.workspaceRepos.mockResolvedValue([])
+    body = await (await GET()).json()
+    expect(body.destinations.find((d: { provider: string }) => d.provider === 'copilot')).toMatchObject({ configured: false, destinationLabel: null })
   })
 })
