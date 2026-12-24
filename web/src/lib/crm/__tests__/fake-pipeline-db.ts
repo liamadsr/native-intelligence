@@ -114,7 +114,10 @@ export function fakePipelineDb(rows: Record<string, Row[]>, opts: { rpc?: (name:
         return q
       },
       contains(col: string, v: unknown) {
-        filters.push((r) => contains(r[col], v))
+        // supabase-js sends an array of objects as `cs.{[object Object]}`, which the database refuses: a jsonb needle must be text (jsonbNeedle).
+        if (Array.isArray(v) && v.some((x) => x !== null && typeof x === 'object')) throw new Error(`fake contains(${col}): an array of objects is not valid jsonb on the wire, use jsonbNeedle`)
+        const want: unknown = typeof v === 'string' ? JSON.parse(v) : v
+        filters.push((r) => contains(r[col], want))
         return q
       },
       or(expr: string) {
