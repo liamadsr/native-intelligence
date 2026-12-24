@@ -21,6 +21,7 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { parsePrepFireKey } from './meeting-soon'
+import { jsonbNeedle } from '@/lib/supabase/jsonb-needle'
 import { parsePrepTaskIds } from './meeting-prep'
 import { prepTimeLabel } from './meeting-time'
 import { MEETING_PREP_KEY, parseMeetingPrepRef, type MeetingPrepRef } from './prep-ref'
@@ -162,7 +163,7 @@ export async function provenPrepDocIds(
           .eq('workspace_id', args.workspaceId)
           .eq('member_id', memberId)
           .not('agent_run_id', 'is', null)
-          .contains('deliverables', [{ id: docId }])
+          .contains('deliverables', jsonbNeedle([{ id: docId }]))
           .limit(3)
         if (error) return []
         return ((data as Array<{ agent_run_id?: unknown; deliverables?: unknown }> | null) ?? [])

@@ -31,6 +31,7 @@ import { filterVisibleCompanies, filterVisibleContacts, isCompanyVisibleTo } fro
 import { fieldReferenceCheck } from './custom-field-references'
 import { isStrangerContactSource } from '@/lib/ai/tools/web-derived'
 import { wrapUntrusted } from '@/lib/email/untrusted'
+import { jsonbNeedle } from '@/lib/supabase/jsonb-needle'
 import { applyOps, CHANGE_SELECT, listTables, ROW_SELECT, summarizeChange, undoChange, type TableActor } from '@/lib/tables/store'
 import { touchedBy } from '@/lib/tables/ops'
 import { isComputedType, type DataChange, type DataColumn, type DataRow, type DataTable } from '@/lib/tables/types'
@@ -668,7 +669,7 @@ export async function changesForDeal(db: SupabaseClient, workspaceId: string, de
       .select(CHANGE_SELECT)
       .eq('workspace_id', workspaceId)
       .eq('table_id', deal.pipeline_id)
-      .contains('changes', [shape])
+      .contains('changes', jsonbNeedle([shape]))
       .order('created_at', { ascending: false })
       .limit(n)
   const [one, many] = await Promise.all([read({ row_id: deal.id }), read({ row_ids: [deal.id] })])
