@@ -18,8 +18,8 @@ import type { UIMessageChunk } from 'ai'
 
 export const HAND_OVER_ROUTE = '/api/account/chat/hand-over'
 export const HAND_OVER_STOP_ROUTE = '/api/account/chat/hand-over/stop'
-/** How often the chat asks where its turn stands. */
-export const HAND_OVER_POLL_MS = 2_500
+/** How often the chat asks where its turn stands: the reply shows only once it hears it is there. */
+export const HAND_OVER_POLL_MS = 1_000
 /**
  * The longest the chat waits: a turn may wait 10 minutes for the thread's
  * lease (app-message-turn.ts), run 10 on Claude Code, then be stopped and

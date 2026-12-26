@@ -40,7 +40,7 @@ import { WRITE_BUDGET_CODE, WRITE_BUDGET_MESSAGE, countWorkerWrite } from './wor
 /**
  * The bounds a work run has on our servers, for a background job too (its
  * model is the person's own coding agent, so eve's session limits can't
- * apply): at most BACKGROUND_TOOL_CALLS_MAX tool calls per job (here), the
+ * apply): at most BACKGROUND_TOOL_CALLS_MAX tool calls per job, or per turn of a main-agent session (here), the
  * worker write budget (worker-write-budget.ts: writes per window and per
  * job), a step bound on the agent itself (claude-stream.ts
  * BACKGROUND_MAX_TURNS, `--max-turns`) and a work run's wall time (the
@@ -54,15 +54,15 @@ export const TOOL_CALL_LIMIT_MESSAGE = `Nothing ran: this background job has rea
 const MAX_TRACKED_SESSIONS = 5000
 const callCounts = new Map<string, number>()
 
-/** Count one call of a background job: allowed (and counted) while under the bound. */
-function countBackgroundCall(sessionId: string): boolean {
-  const used = callCounts.get(sessionId) ?? 0
+/** Count one call of a background job (its session, or a main-agent session's turn): allowed (and counted) while under the bound. */
+function countBackgroundCall(job: string): boolean {
+  const used = callCounts.get(job) ?? 0
   if (used >= BACKGROUND_TOOL_CALLS_MAX) return false
-  if (!callCounts.has(sessionId) && callCounts.size >= MAX_TRACKED_SESSIONS) {
+  if (!callCounts.has(job) && callCounts.size >= MAX_TRACKED_SESSIONS) {
     const oldest = callCounts.keys().next().value
     if (oldest !== undefined) callCounts.delete(oldest)
   }
-  callCounts.set(sessionId, used + 1)
+  callCounts.set(job, used + 1)
   return true
 }
 
@@ -414,7 +414,8 @@ export async function chatTurnToolPrecheck(
   if (!turn) return { answer: await refuseTurnOver(svc, body) }
   const switched = await backgroundSwitchRefusal(svc, body, deps)
   if (switched) return { answer: switched }
-  if (!countBackgroundCall(body.session.id)) return { answer: { status: 429, body: { error: TOOL_CALL_LIMIT_MESSAGE, code: TOOL_CALL_LIMIT_CODE } } }
+  // Per turn: one session may answer many (store.ts continueChatTurnSession).
+  if (!countBackgroundCall(`${body.session.id}:${body.session.turnId}`)) return { answer: { status: 429, body: { error: TOOL_CALL_LIMIT_MESSAGE, code: TOOL_CALL_LIMIT_CODE } } }
   if (call.toolName === JOB_BRIEF_TOOL) {
     const brief = await (deps.brief ?? (async (b) => (await import('@/lib/chat/own-agent-turn-brief')).chatTurnBrief(svc, b)))(body)
     if (!brief) return { answer: { status: 404, body: { error: 'This turn can’t be read.', code: 'TURN_NOT_FOUND' } } }
