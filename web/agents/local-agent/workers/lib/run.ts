@@ -48,7 +48,7 @@ import { WorkerDriver } from './driver.js'
 import { WorkerLaunchError, workerLaunchFromEnv, type SetupCheck, type WorkerEnv } from './env.js'
 import { createPromptBroker } from '../../launcher/prompts.js'
 import { MANAGER_TOOLS, createManagerTools, managerToolsFor } from './manager-tools.js'
-import { TOOL_RESULT_LINE_MAX, createWorkspaceBridge, loadToolsFile, type WorkspaceBridge } from './workspace-tools.js'
+import { COPILOT_OUTPUT_MAX, TOOL_RESULT_LINE_MAX, createWorkspaceBridge, loadToolsFile, type WorkspaceBridge } from './workspace-tools.js'
 import { workspaceSection } from './instructions.js'
 import { startManagerMcp, type ManagerMcpServer } from './mcp-http.js'
 import { agentEnv, killBelow, processesBelow, runSandboxed, spawnSandboxed } from './process.js'
@@ -237,7 +237,7 @@ export async function runWorker(opts: { env?: WorkerEnv; registry?: Registry } =
     const manager = createManagerTools((event, pullRequest) => driver?.onManagerEvent(event, pullRequest), launch.mode, { restricted: launch.restricted })
     // The workspace tools, read once: no file (or a bad one) and the job runs as without.
     const tools = loadToolsFile(launch.toolsFile, log)
-    workspace = tools ? createWorkspaceBridge(tools, { write: (line) => !silenced && write(line), log, turn: () => driver?.currentTurnId() ?? null }) : null
+    workspace = tools ? createWorkspaceBridge(tools, { write: (line) => !silenced && write(line), log, turn: () => driver?.currentTurnId() ?? null }, launch.restricted && entry.driver === 'copilot-acp' ? { outputMax: COPILOT_OUTPUT_MAX } : {}) : null
     const managerNames = new Set<string>(MANAGER_TOOLS.map((t) => t.name))
     const bridge = workspace
     mcp = await startManagerMcp(

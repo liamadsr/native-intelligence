@@ -121,7 +121,7 @@ export function localModelFromClaimBody(body: Record<string, unknown>): boolean 
  */
 const MAC_SESSION_COLUMNS =
   'conversation_id, started_by, mode, request, created_at, idempotency_key, local_model, start_words, ' +
-  'folder:device_folder!folder_id(label), device:user_device!local_agent_session_device_fk(name)'
+  'folder:device_folder!folder_id(label), device:user_device!local_agent_session_device_fk(name, app_version)'
 
 interface MacSessionRow extends TokenSessionRow {
   conversation_id: string | null
@@ -133,7 +133,7 @@ interface MacSessionRow extends TokenSessionRow {
   local_model: boolean | null
   start_words: string[] | null
   folder?: { label?: string | null } | null
-  device?: { name?: string | null } | null
+  device?: { name?: string | null; app_version?: string | null } | null
 }
 
 /** The job, as the checks proved it. */
@@ -210,7 +210,7 @@ export interface BackgroundBody {
   /** What the job works on: a work run (734), the only subject before the main agent's turns. */
   subject?: 'work_run'
   claims: ModelTokenClaims
-  session: { id: string; userId: string; workspaceId: string; agentRunId: string; worker: string }
+  session: { id: string; userId: string; workspaceId: string; agentRunId: string; worker: string; /** Its computer's desktop app. */ appVersion?: string | null }
 }
 
 /**
@@ -239,6 +239,8 @@ export interface ChatTurnBackgroundBody {
     createdAt: string
     startWords: string[]
     deviceName: string
+    /** Its computer's desktop app. */
+    appVersion?: string | null
   }
 }
 
@@ -333,6 +335,7 @@ export async function authorizeMacBody(request: Request, svc: SupabaseClient, op
           createdAt: session.created_at,
           startWords: wordsOf(session.start_words),
           deviceName: session.device?.name?.trim() || 'your computer',
+          appVersion: session.device?.app_version ?? null,
         },
       }
     }
@@ -340,7 +343,7 @@ export async function authorizeMacBody(request: Request, svc: SupabaseClient, op
     return {
       background: true,
       claims,
-      session: { id: session.id, userId: session.user_id, workspaceId: session.workspace_id, agentRunId: row.agent_run_id, worker: row.worker },
+      session: { id: session.id, userId: session.user_id, workspaceId: session.workspace_id, agentRunId: row.agent_run_id, worker: row.worker, appVersion: session.device?.app_version ?? null },
     }
   }
   if (!session.conversation_id) {

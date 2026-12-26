@@ -1371,7 +1371,8 @@ picker, usage, activity, fall-back records) reads those two.
 
 - **Where it is offered.** Wherever Codex is, on the same jobs (the Dreamer, helpers, the
   main agent's two jobs, and the agent for coding on a computer), under the same
-  conditions, from desktop app 0.2.126. An older or unknown app shows it as unavailable with
+  conditions, from desktop app 0.2.127 (0.2.126 lists it, and stops every job at its first
+  step). An older or unknown app shows it as unavailable with
   "Update the Native Intelligence app on <computer> to use GitHub Copilot for these jobs.",
   and the server refuses a GitHub Copilot yes, start and claim there with that sentence.
   The person's yes is per agent: a yes for Claude Code or Codex never counts for it.
@@ -1386,3 +1387,60 @@ picker, usage, activity, fall-back records) reads those two.
   job's model is checked against what the computer reports; with no computer to ask, only
   its default model and effort can be saved.
 - **Not verified.** A real GitHub Copilot job started from the page.
+
+## Built: the person's own agents on a par with our models (2026-12-26)
+
+The aim: the main agent works the same whichever model answers. All three own agents take one
+path on the server (`own-agent-turn.ts`, `own-agent-turn-brief.ts`, `background-tools.ts`), so
+what follows holds for each, and `OWN_AGENT_JOB_ENGINES` drives the tests: a new agent is run
+through the same conversation, brief and spec tests by being added there.
+
+**What it is told.** A session's brief used to be our models' stable prompt and the thread.
+It now also has the standing instructions (`agents/chat-agent/instructions.md`, read at run
+time), what the person told us about themselves, and `context`: the sections our models get
+before a message (the clock, the Now file, the log, their environment, approvals' outcomes,
+guests' notes, and what came with the message). `rebuildChatSpec`'s `ownAgent` builds it, says
+which agent is answering, and names what isn't available there instead of describing our web
+tools and helpers.
+
+**What came with the message** (the record they had open, a selection, a mention, the mail they
+are replying to) goes with the hand-over (`handed-context.ts`), is kept on the message's row, and
+is in the brief. An open session is told again only when it changed.
+
+**A message too long to hand over** (12,000 characters or 15,000 bytes) goes to our models. It
+used to be refused, and so was its retry.
+
+**Its tools.** What our models start with (`find`, the calendar, captures) is listed first; the
+list was alphabetical after the board's, and stops at 64. `search_tools` no longer names a tool
+the turn's reason would refuse. A team chat's turn keeps that surface's exclusions
+(`isToolExcludedForSurface`), which only our models' turn had.
+
+**Long tool results.** Each CLI gives its model only so much of one result. Found with the real
+programs and a text of known length: Claude Code 2.1.358 puts one over 50,000 characters in a
+file, Codex 0.180.0 cuts the middle out past about 12 KB, GitHub Copilot 1.0.129 puts one of
+20,000 bytes or more in a file. A background job can't open the file. So Codex answered without
+most of the thread, and GitHub Copilot without any of its brief. Now (`brief-parts.ts`) a brief
+longer than the agent reads at once is handed over in parts. From desktop 0.2.127 the adapter
+raises Claude Code's and Codex's limits for every tool, and cuts GitHub Copilot's results to
+19,000 bytes with a note.
+
+**GitHub Copilot stopped every background job at its first step**: it guesses a tool's kind from
+its name, and called our `get_job_brief` a `read`, which the adapter took for its own. Ours are
+now known by name whatever their kind (`copilot-acp.ts ourToolKindOk`). Needs desktop 0.2.127,
+so that is the version it is offered from.
+
+### Not on a par yet
+
+- No live text or tool steps, and a second message waits for the first.
+- Attachments, replies to one message, reactions, a persona, a skill or a focus, phone
+  calls and meetings go to our models, and so does a turn whose computer is away. The chat doesn't
+  say so (`fell_back_reason` is stored), and that turn doesn't get what came with the message.
+- No web, status changes on actions, `remember`, `update_now`, skills, cards, helpers or browser:
+  held back on purpose (`off-server-tools.ts`, the caller's class).
+- A yes on a card runs its follow-up on our models.
+- Our usage limit stops a turn that costs us nothing.
+- Nothing is remembered from these chats overnight (the pass reads eve's sessions).
+
+### Not verified
+
+A real model behind any of the three, a computer's own app, and the browser.

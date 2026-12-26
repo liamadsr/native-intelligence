@@ -111,6 +111,8 @@ export const APP_MESSAGE_TURN_REQUESTED_EVENT = 'home/app-message-turn.requested
  * the browser's own eve turns never carry it.
  */
 export const APP_MESSAGE_HANDED_KEY = 'handed_over' as const
+/** The user row's ui_message.metadata key with what came with that message (handed-context.ts). */
+export const HANDED_CONTEXT_KEY = 'handed_context' as const
 
 /** The debounce that batches reports into one turn, per conversation (Liam: 90 s). */
 export const HOME_TURN_DEBOUNCE_PERIOD = '90s'

@@ -21,7 +21,7 @@
  * team-chat-turn}.ts) run it between the claim and the send:
  *   1. `own-agent-start` (startOwnAgentHomeTurn): the job set to Claude Code,
  *      Codex or GitHub Copilot and the computer ready (online, its app says
- *      `backgroundJobs` (for Codex, 0.2.123 on; GitHub Copilot, 0.2.126 on), the agent offered there, the computer's own
+ *      `backgroundJobs` (for Codex, 0.2.123 on; GitHub Copilot, 0.2.127 on), the agent offered there, the computer's own
  *      yes, room for one more) → the
  *      session is made, then the computer rung. Not ready → our models right
  *      away for the person's messages; a scheduled turn by its rule (skip
@@ -382,6 +382,7 @@ export async function startOwnAgentHomeTurn(
       effort: resolved.ownAgent.effort,
       update,
       personWords,
+      label,
       now: deps.now,
     })
     if (continued) return { kind: 'handed', ...continued, label, job, handedAt: deps.now ?? Date.now(), model: resolved.ownAgent.model, engine }
@@ -427,7 +428,7 @@ async function continueOpenSession(
   data: HomeTurnRequestedData,
   plan: HomeTurnPlan,
   row: Pick<HomeTurnRow, 'id'>,
-  turn: { deviceId: string; worker: BackgroundWorkerId; model: string | null; effort: string | null; update: string; personWords: readonly string[]; now?: number },
+  turn: { deviceId: string; worker: BackgroundWorkerId; model: string | null; effort: string | null; update: string; personWords: readonly string[]; label: string; now?: number },
 ): Promise<{ sessionId: string; messageId: string } | null> {
   const store = await import('@/lib/local-agent/store')
   const ids = { userId: data.userId, workspaceId: data.workspaceId, conversationId: data.conversationId }
@@ -441,6 +442,7 @@ async function continueOpenSession(
         lastTurnId: last.turnId,
         carried: (plan.channelMessages ?? []).map((m) => m.messageId),
         update: turn.update,
+        label: turn.label,
         now: turn.now,
         parked: (turn.now ?? Date.now()) - Date.parse(open.updated_at) >= FOLLOW_UP_PARKED_AFTER_MS,
       })

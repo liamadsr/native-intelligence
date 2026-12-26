@@ -247,7 +247,7 @@ describe('copilot-acp, restricted', () => {
 
   it('lets through text, bookkeeping and our tools; nothing else', () => {
     const tools = new Set(['report', 'finish'])
-    const ours = new Set<string>()
+    const ours = new Map()
     const check = (u: Record<string, unknown>) => restrictedUpdateRefusal(u, 'ni', tools, ours)
     expect(check({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'x' } })).toBeNull()
     expect(check({ sessionUpdate: 'usage_update', used: 1 })).toBeNull()
@@ -267,6 +267,34 @@ describe('copilot-acp, restricted', () => {
     expect(toolName('Viewing README.md', 'read', 'ni')).toBe('read')
     expect(toolName('ni-finish', 'execute', 'ni')).toBe('shell')
     expect(toolName('github-search', 'other', 'ni')).toBe('github-search')
+  })
+
+  it('takes our tools whatever kind Copilot guesses from their names, and still no command', () => {
+    // As the real Copilot (1.0.124 and 1.0.129) names the kinds of our own tools.
+    const seen: Array<[string, string]> = [
+      ['get_job_brief', 'read'],
+      ['list_captures', 'read'],
+      ['create_action', 'edit'],
+      ['update_capture', 'edit'],
+      ['delete_vocabulary_word', 'delete'],
+      ['rename_bot', 'move'],
+      ['search_tools', 'search'],
+      ['run_prospect_discovery', 'execute'],
+      ['call_tool', 'other'],
+    ]
+    const tools = new Set(seen.map(([name]) => name))
+    const ours = new Map()
+    const check = (u: Record<string, unknown>) => restrictedUpdateRefusal(u, 'ni', tools, ours)
+    for (const [name, kind] of seen) {
+      expect(check({ sessionUpdate: 'tool_call', toolCallId: name, title: `ni-${name}`, kind })).toBeNull()
+      expect(check({ sessionUpdate: 'tool_call_update', toolCallId: name, kind, status: 'completed' })).toBeNull()
+      expect(toolName(`ni-${name}`, kind, 'ni', tools)).toBe(`mcp__ni__${name}`)
+    }
+    // A command wearing one of our names, a file of its own, a call that turns into a command or another tool.
+    expect(check({ sessionUpdate: 'tool_call', toolCallId: 'x', title: 'ni-get_job_brief', kind: 'execute' })).toBe('a execute tool call (ni-get_job_brief)')
+    expect(check({ sessionUpdate: 'tool_call', toolCallId: 'x', title: 'Viewing notes.md', kind: 'read' })).toBe('a read tool call (Viewing notes.md)')
+    expect(check({ sessionUpdate: 'tool_call_update', toolCallId: 'get_job_brief', kind: 'execute' })).toBe('a tool call that became execute')
+    expect(check({ sessionUpdate: 'tool_call_update', toolCallId: 'get_job_brief', title: 'ni-create_action' })).toBe('a tool call renamed ni-create_action')
   })
 
   it('starts with our tools only and runs a turn that calls them', async () => {

@@ -1475,14 +1475,28 @@ export class EveChatTransport implements ChatTransport<UIMessage> {
       }
     }
 
+    // What comes with the message (step 2), once the card in front has settled.
+    const turnContext = async () => {
+      await settled
+      return encodeTurnContext(
+        options,
+        this.cardContext(),
+        browserTimeZone(),
+        this.opts.getCardContext ? currentSurroundings() : null,
+        turnRouteSignals(userText, readChatFiles(options)),
+      )
+    }
+
     // The message goes to the person's own Claude Code as a home turn
     // (./hand-over-stream.ts): no eve turn, no session, no write from here
     // (the route writes the message); the reply arrives as the turn's message
     // through the live conversation. Plain text only, and never over a turn
     // of eve's still running (that send steers it).
+    const handedCtx = mint.handOver ? await turnContext() : ''
     if (
       canHandOver({
         handOver: mint.handOver,
+        ctx: handedCtx,
         lastUser,
         files: readChatFiles(options).length,
         replyNotes: readReplyNotes(options).length,
@@ -1492,7 +1506,7 @@ export class EveChatTransport implements ChatTransport<UIMessage> {
         eveTurnRunning: !!existing?.turn && !existing.turn.settled,
       })
     ) {
-      return this.handOverSend(chatId, mint, lastUser as UIMessage, abortSignal)
+      return this.handOverSend(chatId, mint, lastUser as UIMessage, handedCtx, abortSignal)
     }
 
     // 2 — base64url-encode the PER-TURN context (systemContext, and the
@@ -1502,15 +1516,7 @@ export class EveChatTransport implements ChatTransport<UIMessage> {
     // Every chat says what zone the person is in: the chat's clock reads in
     // it (and a calendar card's days). A chat that draws cards (the main
     // chat) also sends the person's local conditions (lib/sky/surroundings.ts).
-    const mainChat = !!this.opts.getCardContext
-    await settled
-    const ctx = encodeTurnContext(
-      options,
-      this.cardContext(),
-      browserTimeZone(),
-      mainChat ? currentSurroundings() : null,
-      turnRouteSignals(userText, readChatFiles(options)),
-    )
+    const ctx = await turnContext()
 
     // 3 — get-or-create the durable eve session (continues across turns). Refresh
     //     the cached session's token + ctx so THIS turn sends the fresh short-lived
@@ -1585,7 +1591,7 @@ export class EveChatTransport implements ChatTransport<UIMessage> {
    * ./hand-over-stream.ts, its requests carrying the person's auth and this
    * mint's run token.
    */
-  private handOverSend(chatId: string, mint: ChatRunMintResult, lastUser: UIMessage, abortSignal: AbortSignal | undefined): ReadableStream<UIMessageChunk> {
+  private handOverSend(chatId: string, mint: ChatRunMintResult, lastUser: UIMessage, ctx: string, abortSignal: AbortSignal | undefined): ReadableStream<UIMessageChunk> {
     const announced = this.handOverAnnounced.has(chatId) || this.sessions.get(chatId)?.conversationAnnounced
     if (!announced) {
       this.handOverAnnounced.add(chatId)
@@ -1611,7 +1617,7 @@ export class EveChatTransport implements ChatTransport<UIMessage> {
         signal: timeoutSignal(PERSIST_FETCH_TIMEOUT_MS),
       })
     }
-    return handOverStream({ request, messageId: lastUser.id, parts, abortSignal }, this.opts.handOverStreamDeps)
+    return handOverStream({ request, messageId: lastUser.id, parts, ctx, abortSignal }, this.opts.handOverStreamDeps)
   }
 
   /**

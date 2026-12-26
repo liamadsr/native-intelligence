@@ -11,6 +11,7 @@
  *    Stop posts the stop and closes;
  *  - canHandOver: plain text the person typed, never over a running eve turn.
  */
+import { decodeChatTurnContext } from '../../chat-spec-turn'
 import { describe, it, expect, vi } from 'vitest'
 import type { ChatTransport, UIMessage, UIMessageChunk } from 'ai'
 import { EveChatTransport } from '../eve-chat-transport'
@@ -156,7 +157,22 @@ describe('the transport hands the message over when the mint says so', () => {
     expect(h.created).not.toHaveBeenCalled()
     expect(h.persisted).toEqual([])
     expect(h.ensured).toEqual(['conv-1'])
-    expect(h.requests[0]).toEqual({ path: HAND_OVER_ROUTE, method: 'POST', body: { messageId: 'm1', parts: [{ type: 'text', text: 'hello' }] }, token: 'tok-1' })
+    expect(h.requests[0]).toEqual({ path: HAND_OVER_ROUTE, method: 'POST', body: { messageId: 'm1', parts: [{ type: 'text', text: 'hello' }], ctx: expect.any(String) }, token: 'tok-1' })
+  })
+
+  it('sends what they had open or attached with it, as it does to our models', async () => {
+    const h = transport(true)
+    const opts = sendOpts()
+    await settle(await h.t.sendMessages({ ...opts, body: { ...(opts.body as object), systemContext: { attachedNoteIds: ['n1'] } } } as never))
+    const { ctx } = h.requests[0].body as { ctx: string }
+    expect(decodeChatTurnContext(ctx).systemContext).toMatchObject({ attachedNoteIds: ['n1'] })
+  })
+
+  it('a message longer than a hand-over takes goes to our models, not nowhere', async () => {
+    const h = transport(true)
+    await settle(await h.t.sendMessages(sendOpts('x'.repeat(12_001))).catch(() => new ReadableStream<UIMessageChunk>({ start: (c) => c.close() })))
+    expect(h.requests).toEqual([])
+    expect(h.created).toHaveBeenCalled()
   })
 
   it('a second message is its own hand-over (its own turn, queued behind the first by the server)', async () => {
@@ -184,6 +200,10 @@ describe('canHandOver', () => {
   })
   it('never without the mint’s say-so, over a running eve turn, for a teammate, persona or skill', () => {
     expect(canHandOver({ ...base, handOver: undefined })).toBe(false)
+    // Longer than a hand-over takes: by its characters, its bytes, or what comes with it.
+    expect(canHandOver({ ...base, lastUser: { parts: [{ type: 'text', text: 'x'.repeat(12_001) }] } })).toBe(false)
+    expect(canHandOver({ ...base, lastUser: { parts: [{ type: 'text', text: '漢'.repeat(6_000) }] } })).toBe(false)
+    expect(canHandOver({ ...base, ctx: 'x'.repeat(16_001) })).toBe(false)
     expect(canHandOver({ ...base, eveTurnRunning: true })).toBe(false)
     expect(canHandOver({ ...base, teammate: true })).toBe(false)
     expect(canHandOver({ ...base, agentId: 'a' })).toBe(false)

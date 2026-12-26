@@ -124,10 +124,18 @@ export const RESTRICTED_OFF = [
   'chronicle',
 ] as const
 
+/**
+ * The most of one tool result Codex gives its model, in tokens: enough for
+ * the longest ours hands over (workspace-tools.ts TOOL_OUTPUT_MAX). Its own
+ * default is about 12 KB, the middle cut out: a job's brief lost its history
+ * and half its instructions to it (seen with the real Codex 0.180.0).
+ */
+export const TOOL_OUTPUT_TOKENS = 70_000
+
 /** `codex`'s arguments: `app-server`, and for a background job its own features switched off. */
 export function codexArgs(restricted: boolean): string[] {
   if (!restricted) return ['app-server']
-  return ['app-server', '-c', 'web_search="disabled"', ...RESTRICTED_OFF.flatMap((f) => ['-c', `features.${f}=false`])]
+  return ['app-server', '-c', 'web_search="disabled"', '-c', `tool_output_token_limit=${TOOL_OUTPUT_TOKENS}`, ...RESTRICTED_OFF.flatMap((f) => ['-c', `features.${f}=false`])]
 }
 
 /** The oldest Codex a background job runs on: the one these limits were found on. */
