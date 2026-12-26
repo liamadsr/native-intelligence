@@ -1,0 +1,76 @@
+// @vitest-environment jsdom
+/** The sign-up form with open sign-up off (a business email) and on (any address but a throwaway one). */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { act, createElement as h, type FunctionComponent } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+
+;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+
+const signUp = vi.hoisted(() => vi.fn(async (_args: { email: string }) => ({ data: { session: null }, error: null })))
+
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }),
+  useSearchParams: () => new URLSearchParams('mode=signup'),
+}))
+vi.mock('@/lib/platform', () => ({ isDesktopApp: () => false }))
+vi.mock('@/lib/supabase/client', () => ({ createClient: () => ({ auth: { signUp } }) }))
+vi.mock('@/lib/tauri-bridge', () => ({ tauriBridge: {} }))
+vi.mock('@/components/desktop/window-drag-strip', () => ({ WindowDragStrip: () => null }))
+vi.mock('@/components/link', () => ({
+  Link: ({ children, href }: { children: unknown; href: string }) => h('a', { href }, children as never),
+}))
+vi.mock('@/components/logo', () => ({ Logo: () => null }))
+
+import { DISPOSABLE_EMAIL_MESSAGE, WORK_EMAIL_REQUIRED_MESSAGE } from '@/lib/auth/work-email'
+import { LoginForm } from '../login-form'
+
+describe('LoginForm: who may sign up', () => {
+  let container: HTMLDivElement
+  let root: Root
+
+  beforeEach(() => {
+    signUp.mockClear()
+    container = document.createElement('div')
+    document.body.append(container)
+    root = createRoot(container)
+  })
+  afterEach(() => {
+    act(() => root.unmount())
+    container.remove()
+  })
+
+  const type = (id: string, value: string) => {
+    const input = container.querySelector<HTMLInputElement>(`#${id}`)!
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value)
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  }
+  async function submit(openSignup: boolean, email: string) {
+    await act(async () => root.render(h(LoginForm as FunctionComponent<{ openSignup: boolean }>, { openSignup })))
+    await act(async () => {
+      type('email', email)
+      type('password', 'long-enough-1')
+    })
+    await act(async () => {
+      container.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    })
+    return container.querySelector('[data-testid="auth-error"]')?.textContent ?? null
+  }
+
+  it('off: asks for a business email and refuses a personal one', async () => {
+    expect(await submit(false, 'jo@gmail.com')).toBe(WORK_EMAIL_REQUIRED_MESSAGE)
+    expect(container.textContent).toContain('Business email required.')
+    expect(signUp).not.toHaveBeenCalled()
+  })
+
+  it('on: takes a personal address and says there is no card', async () => {
+    expect(await submit(true, 'jo@gmail.com')).toBeNull()
+    expect(container.textContent).toContain('Free for 7 days, no card needed.')
+    expect(container.textContent).not.toContain('Business email required.')
+    expect(signUp.mock.calls[0]![0].email).toBe('jo@gmail.com')
+  })
+
+  it('on: still refuses a throwaway address', async () => {
+    expect(await submit(true, 'jo@mailinator.com')).toBe(DISPOSABLE_EMAIL_MESSAGE)
+    expect(signUp).not.toHaveBeenCalled()
+  })
+})

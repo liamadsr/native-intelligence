@@ -20,6 +20,7 @@ import StartTrialPage from '../page'
  */
 
 const getBillingAccess = vi.hoisted(() => vi.fn())
+const startOpenTrial = vi.hoisted(() => vi.fn())
 const redirect = vi.hoisted(() =>
   vi.fn((url: string) => {
     // Like Next's: it throws, so nothing after it runs.
@@ -35,11 +36,12 @@ vi.mock('@/lib/supabase/server', () => ({
 }))
 vi.mock('@/lib/supabase/service', () => ({ getServiceClient: () => ({}) }))
 vi.mock('@/lib/billing/access.server', () => ({ getBillingAccess }))
+vi.mock('@/lib/billing/open-trial.server', () => ({ startOpenTrial }))
 // The view is a client component with its own UI graph; this test is about
 // what the page mounts around it.
 vi.mock('../start-trial-view', () => ({ StartTrialView: () => null }))
 
-function access(overrides: { allowed: boolean }) {
+function access(overrides: { allowed: boolean; state?: string; hasUsedTrial?: boolean; canSkipPayment?: boolean }) {
   return {
     state: overrides.allowed ? 'trialing' : 'none',
     hasUsedTrial: false,
@@ -59,6 +61,7 @@ function elements(node: ReactNode): ReactElement[] {
 
 beforeEach(() => {
   getBillingAccess.mockReset()
+  startOpenTrial.mockReset().mockResolvedValue(false)
   redirect.mockClear()
 })
 
@@ -80,5 +83,35 @@ describe('StartTrialPage', () => {
     await expect(StartTrialPage({ searchParams: Promise.resolve({}) })).rejects.toThrow(
       'NEXT_REDIRECT:/account',
     )
+  })
+})
+
+describe('StartTrialPage while open sign-up is on (migration 740)', () => {
+  const visit = (session_id?: string) => StartTrialPage({ searchParams: Promise.resolve({ session_id }) })
+
+  it('starts a trial with no card and lets a new person straight in', async () => {
+    getBillingAccess.mockResolvedValue(access({ allowed: false }))
+    startOpenTrial.mockResolvedValue(true)
+    await expect(visit()).rejects.toThrow('NEXT_REDIRECT:/account')
+    expect(startOpenTrial).toHaveBeenCalledWith('user-1')
+  })
+
+  it('asks for the card when the database says no', async () => {
+    getBillingAccess.mockResolvedValue(access({ allowed: false }))
+    await visit()
+    expect(redirect).not.toHaveBeenCalled()
+  })
+
+  it('starts none for a used trial, a failed payment, an admin’s invitee or a return from Checkout', async () => {
+    startOpenTrial.mockResolvedValue(true)
+    getBillingAccess.mockResolvedValueOnce(access({ allowed: false, hasUsedTrial: true }))
+    await visit()
+    getBillingAccess.mockResolvedValueOnce(access({ allowed: false, state: 'past_due' }))
+    await visit()
+    getBillingAccess.mockResolvedValueOnce(access({ allowed: false, canSkipPayment: true }))
+    await visit()
+    getBillingAccess.mockResolvedValueOnce(access({ allowed: false }))
+    await visit('cs_1')
+    expect(startOpenTrial).not.toHaveBeenCalled()
   })
 })

@@ -50,7 +50,7 @@ function buildLlmsTxt(): string {
 
 > Native Intelligence is one workspace for a whole company, where meetings, mail, chat, docs, tasks and customers share one memory, and agents use that memory to do the busywork. Calls are captured by a desktop app, so no bot joins the meeting.
 
-Native Intelligence brings a team's everyday tools into one app: email (Gmail and Outlook), team chat and calls, calendar and booking links, bot-free meeting capture with a live agent, tasks, projects and initiatives, docs, tables and files, and a CRM (companies, contacts, deals). Everything the team says and writes feeds a shared knowledge graph of decisions, commitments and facts, each with its source, so anyone can ask a question and get an answer drawn from calls, threads and documents at once. Agents act on that memory: they turn commitments into tasks, keep projects and customer records current, run flows on triggers (a new email, a channel message, a new document, a finished meeting, a schedule), and take on tasks such as writing code and opening a pull request. The workspace also includes a Studio for videos and ads and an SEO area, and the whole workspace is exposed over the Model Context Protocol (MCP). Web app plus a native macOS app for capture (Windows coming). Free 7-day trial (card required); Pro is $99 per user/month; every teammate gets their own 7-day trial, then their seat is paid. Teams and enterprises via sales for volume pricing.
+Native Intelligence brings a team's everyday tools into one app: email (Gmail and Outlook), team chat and calls, calendar and booking links, bot-free meeting capture with a live agent, tasks, projects and initiatives, docs, tables and files, and a CRM (companies, contacts, deals). Everything the team says and writes feeds a shared knowledge graph of decisions, commitments and facts, each with its source, so anyone can ask a question and get an answer drawn from calls, threads and documents at once. Agents act on that memory: they turn commitments into tasks, keep projects and customer records current, run flows on triggers (a new email, a channel message, a new document, a finished meeting, a schedule), and take on tasks such as writing code and opening a pull request. The workspace also includes a Studio for videos and ads and an SEO area, and the whole workspace is exposed over the Model Context Protocol (MCP). Web app plus a native macOS app for capture (Windows coming). Free 7-day trial; Pro is $99 per user/month; every teammate gets their own 7-day trial, then their seat is paid. Teams and enterprises via sales for volume pricing.
 
 ## Key concepts
 
@@ -73,7 +73,7 @@ ${docsSection()}
 ## Pages
 
 - [Home](${BASE}): One workspace for the whole company: shared memory across meetings, mail, chat, docs, tasks and customers, and agents that do the busywork.
-- [Pricing](${BASE}/pricing): 7-day free trial (card required), Pro, and Enterprise plans.
+- [Pricing](${BASE}/pricing): 7-day free trial, Pro, and Enterprise plans.
 - [AI Work Environment](${BASE}/ai-work-environment): What an AI work environment is and how Native Intelligence implements one.
 - [Blog](${BASE}/blog): Product updates and writing.
 - [Release Notes](${BASE}/release-notes): What's new in Native Intelligence.

@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { DEMO_ONLY_REASON, demoVisitorOutside } from '@/lib/demo/demo-mode'
 import { NonRetriableError } from 'inngest'
 import { getServiceClient } from '@/lib/supabase/service'
+import { lacksPaidSeat } from '@/lib/billing/open-trial.server'
 import { isChatGptPlanUsage } from '@/lib/chatgpt/plan-models'
 
 /**
@@ -46,6 +47,23 @@ export async function guardBackgroundUsage(userId: string | null | undefined, wo
     )
   }
   await refuseDemoVisitorElsewhere(userId, row, workspaceId)
+}
+
+/**
+ * For a job that buys data (prospecting, enrichment): paid for outside the AI
+ * usage log, so no trial cap sees it, and refused without a paid seat
+ * (migration 740). Beside the usage guard, not instead of it.
+ */
+export async function guardPaidData(userId: string | null | undefined): Promise<void> {
+  if (await lacksPaidSeat(userId)) {
+    throw new NonRetriableError(`Usage limit reached for user ${userId} (needs a subscription); skipping a job that buys data.`)
+  }
+}
+
+/** Both guards, for a run that uses AI and buys data (prospecting). */
+export async function guardPaidDataRun(userId: string | null | undefined, workspaceId?: string | null): Promise<void> {
+  await guardPaidData(userId)
+  await guardBackgroundUsage(userId, workspaceId)
 }
 
 /**

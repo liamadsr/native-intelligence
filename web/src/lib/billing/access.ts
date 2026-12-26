@@ -15,6 +15,11 @@ import { isAdminEmail } from '@/lib/admin-emails'
  *     AI runs on their own ChatGPT plan, so it costs Native Intelligence nothing. An
  *     `exhausted` plan still lets them in (AI just stops and says so); a
  *     subscription, when present, wins.
+ *   • a NO-CARD trial: while open sign-up is on (migration 740,
+ *     ./open-trial.server.ts) the start-trial page starts one instead of
+ *     asking for a card. It lets them in until its days are over, also once
+ *     its AI cap is reached (AI stops and says so). Having had one counts as
+ *     a used trial: Checkout then charges at once.
  *   • a place in a DEMO workspace: a member or guest of a workspace an admin
  *     flagged in `demo_workspace` (migration 669, src/lib/demo/demo-mode.ts).
  *     No seat is granted: it lasts while they are a member there, the app
@@ -54,6 +59,8 @@ export type BillingState =
   | 'none'
   /** The ChatGPT free tier: no subscription, AI on the person's own ChatGPT plan. */
   | 'chatgpt'
+  /** A trial started with no card (migration 740). */
+  | 'open_trial'
   /** A visitor to a demo workspace: no seat, allowed only inside `demoWorkspaceId`. */
   | 'demo'
 
@@ -74,7 +81,7 @@ export interface BillingAccess {
   cancelAtPeriodEnd: boolean
   /** False for complimentary `granted_%` rows — nothing to manage in Stripe. */
   hasStripe: boolean
-  /** A real Stripe subscription (trial or paid) has existed before — no second free trial. */
+  /** A real Stripe subscription (trial or paid) or a no-card trial has existed before — no second free trial. */
   hasUsedTrial: boolean
   /** Signed up through an admin invite → may skip the card. */
   canSkipPayment: boolean
@@ -98,16 +105,23 @@ export function classifyBillingAccess(
     invitedByAdmin: boolean
     email?: string | null
     chatgptPlan?: ChatGptPlanStatus
+    /** When this person's no-card trial ends or ended (my_open_trial(), migration 740); null when they never had one. */
+    openTrialEndsAt?: string | null
     /** my_demo_seat_workspace() for this person (migration 669), when they have one. */
     demoWorkspaceId?: string | null
   },
   now: Date = new Date(),
 ): BillingAccess {
-  const access = { ...classifySubscription(rows, opts, now), demoWorkspaceId: null }
+  const seat = classifySubscription(rows, opts, now)
+  const access = { ...seat, hasUsedTrial: seat.hasUsedTrial || !!opts.openTrialEndsAt, demoWorkspaceId: null }
   // A subscription that lets them in wins; otherwise the ChatGPT free tier
   // does (the same order as check_ai_usage_limit, migration 409).
   if (!access.allowed && (opts.chatgptPlan === 'active' || opts.chatgptPlan === 'exhausted')) {
     return { ...access, state: 'chatgpt', allowed: true }
+  }
+  // Then a no-card trial that is still running (migration 740).
+  if (!access.allowed && opts.openTrialEndsAt && new Date(opts.openTrialEndsAt).getTime() > now.getTime()) {
+    return { ...access, state: 'open_trial', allowed: true, periodEnd: opts.openTrialEndsAt }
   }
   // Last, a demo workspace's visitor (the same order as check_ai_usage_limit,
   // migration 669): in, but only inside that workspace.

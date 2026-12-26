@@ -203,6 +203,12 @@ export function buildUsageLimitMessage(body: UsageLimitBody): string {
     return "Your Native Intelligence trial or subscription isn't active. Start a free trial or update billing in Settings → Billing to keep going."
   }
 
+  // A no-card trial's AI ran out (migration 740): OPEN_TRIAL_LIMIT_MESSAGE in
+  // src/lib/billing/open-trial.ts, word for word.
+  if (reason === 'open_trial_limit_exceeded') {
+    return 'The AI included in your free trial has run out. Everything you made is still here. Subscribe in Settings → Billing to keep going.'
+  }
+
   let message = reason ? `${headline}: ${reason}` : headline
   // Ensure the reason/headline clause ends with a period before the reset note.
   if (!/[.!?]$/.test(message)) message += '.'
