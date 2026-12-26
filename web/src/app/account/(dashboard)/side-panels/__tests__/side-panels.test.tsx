@@ -79,6 +79,8 @@ vi.mock('@/hooks/use-watched', () => ({ useWatched: (active = true) => active })
 vi.mock('bot-avatars', async () => {
   const { createElement } = await import('react')
   return {
+    // The motion engine a click's hop runs on (agent-bot.test.tsx has the real one).
+    BotAvatarSim: class {},
     BotAvatar: (p: Record<string, unknown>) =>
       createElement('canvas', { 'data-stub-bot': p.type, 'data-state': p.state, 'data-paused': String(!!p.paused) }),
   }
