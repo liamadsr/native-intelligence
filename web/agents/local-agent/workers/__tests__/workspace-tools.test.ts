@@ -10,7 +10,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { WORKSPACE_CONTENT_NOTE, workerInstructions, workspaceSection } from '../lib/instructions'
 import { MANAGER_TOOLS } from '../lib/manager-tools'
 import { SERVER_INSTRUCTIONS, handleRpcMessage, startManagerMcp } from '../lib/mcp-http'
-import { CALL_ID, TOOL_OUTPUT_MAX, createWorkspaceBridge, loadToolsFile, resultForAgent, type ToolCallLine, type WorkspaceTools } from '../lib/workspace-tools'
+import { CALL_ID, COPILOT_OUTPUT_MAX, TOOL_OUTPUT_MAX, createWorkspaceBridge, loadToolsFile, resultForAgent, type ToolCallLine, type WorkspaceTools } from '../lib/workspace-tools'
 
 let root: string
 beforeAll(() => {
@@ -82,12 +82,12 @@ describe('loadToolsFile', () => {
 })
 
 /** A fake desktop: the lines the bridge writes, and a way to answer them. */
-function rig(opts: { tools?: string[]; timeoutMs?: number; turn?: string | null } = {}) {
+function rig(opts: { tools?: string[]; timeoutMs?: number; turn?: string | null; outputMax?: number } = {}) {
   const lines: ToolCallLine[] = []
   const logs: string[] = []
   let turn: string | null = opts.turn === undefined ? 'turn_abcdefgh' : opts.turn
   const tools: WorkspaceTools = { instructions: '', tools: (opts.tools ?? ['get_action', 'search_tools', 'call_tool']).map((t) => tool(t)) }
-  const bridge = createWorkspaceBridge(tools, { write: (l) => lines.push(l), log: (l) => logs.push(l), turn: () => turn }, { timeoutMs: opts.timeoutMs ?? 60_000 })
+  const bridge = createWorkspaceBridge(tools, { write: (l) => lines.push(l), log: (l) => logs.push(l), turn: () => turn }, { timeoutMs: opts.timeoutMs ?? 60_000, outputMax: opts.outputMax })
   const answer = (id: string, a: Record<string, unknown>) => bridge.handleLine(JSON.stringify({ type: 'tool_result', id, ...a }))
   const signal = () => new AbortController().signal
   return { bridge, lines, logs, answer, signal, setTurn: (t: string | null) => (turn = t) }
@@ -178,6 +178,16 @@ describe('a call through the desktop', () => {
     expect(big.text).toMatch(/\[cut: the result was 400000 bytes; only the first part is shown\]$/)
     expect(big.text).not.toContain('�')
     expect(resultForAgent({ ok: true, output: null }).text).toBe('null')
+  })
+
+  it('keeps an answer under what GitHub Copilot gives its model in a background job', async () => {
+    const r = rig({ outputMax: COPILOT_OUTPUT_MAX })
+    const p = r.bridge.call('get_action', {}, r.signal())
+    await tick()
+    r.answer(r.lines[0].id, { ok: true, output: 'x'.repeat(50_000) })
+    const { text } = await p
+    expect(new TextEncoder().encode(text).length).toBeLessThan(20_000)
+    expect(text).toContain('only the first part is shown')
   })
 
   it("answers the agent after the timeout (the call may still have run), and ignores a late, a repeated or an unknown answer", async () => {

@@ -112,7 +112,7 @@ describe('authorizeMacBody: every call proves the token, the session, the worksp
     expect(body).toEqual({
       background: true,
       claims: expect.objectContaining({ sid: SID, uid: USER, wid: WS }),
-      session: { id: SID, userId: USER, workspaceId: WS, agentRunId: RUN, worker: 'claude-code' },
+      session: { id: SID, userId: USER, workspaceId: WS, agentRunId: RUN, worker: 'claude-code', appVersion: null },
     })
     // Without a run, nothing is served.
     const none = (await authorizeMacBody(request(), db({ ...bg, agent_run_id: null }) as unknown as SupabaseClient, { background: 'allow' })) as Response

@@ -588,9 +588,21 @@ export async function rebuildChatSpec(
      * spec's thread is Auto's, as before the pick existed.
      */
     callerModel?: boolean
+    /**
+     * The turn is answered by the person's own coding agent on their computer
+     * (own-agent-turn-brief.ts), named here ("Codex on Studio Mac"). It gets
+     * what our models get, the per-turn sections and the Now file included
+     * (it has no session of ours that would hold an earlier copy), and is
+     * told what it runs on and what it can't do there instead of our model's
+     * name, our helpers' roster and our web tools. Implies `callerModel` and
+     * `splitTurnContext`.
+     */
+    ownAgent?: { label: string }
   } = {},
 ): Promise<ChatSpec> {
   const supabase = getServiceClient()
+  const splitTurnContext = opts.splitTurnContext === true || opts.ownAgent !== undefined
+  const callerModel = opts.callerModel === true || opts.ownAgent !== undefined
   const isDevice = claims.surface === 'device_ask'
   // The main agent's check-in (docs/plans/now-file.md "The check-in"): a fresh
   // session whose context is the standing instructions, its `now` section,
@@ -679,7 +691,7 @@ export async function rebuildChatSpec(
   // agent reads as "no new lines" (the log is append-only, never cleared).
   // Never a check-in's: its body carries the events it needs, as log lines.
   const logLoad: Promise<LogTurnContextSection | null> =
-    opts.splitTurnContext && !claims.teammateId && !isDevice && !liveTurn && !checkIn
+    splitTurnContext && !claims.teammateId && !isDevice && !liveTurn && !checkIn
       ? zoneLoad.then((timeZone) => buildLogSection(supabase, { workspaceId: claims.workspaceId, userId: claims.userId, timeZone })).catch((err) => {
           console.warn('[chat-spec] log section skipped:', err instanceof Error ? err.message : err)
           return null
@@ -691,8 +703,8 @@ export async function rebuildChatSpec(
   // session; every other turn in the home thread holds the key, and so does
   // a failed read; a Slack channel thread has none (src/lib/now/now-section.ts).
   const nowLoad: Promise<NowSpecResult> =
-    opts.splitTurnContext && !claims.teammateId && !isDevice && !liveTurn
-      ? nowForChatSpec(supabase, claims, { timeZone: zoneLoad })
+    splitTurnContext && !claims.teammateId && !isDevice && !liveTurn
+      ? nowForChatSpec(supabase, claims, { timeZone: zoneLoad, ...(opts.ownAgent ? { always: true } : {}) })
       : Promise.resolve({ section: null, held: false })
   // A new person's getting started (docs/plans/getting-started-skill.md):
   // the main chat's turns while it lasts, the person's own and the home
@@ -701,21 +713,21 @@ export async function rebuildChatSpec(
   // keeps the Now file only. A failed read is held
   // (src/lib/onboarding/getting-started.ts).
   const gettingStartedLoad: Promise<GettingStartedSpecResult> =
-    opts.splitTurnContext && !claims.teammateId && !isDevice && !liveTurn && !checkIn
+    splitTurnContext && !claims.teammateId && !isDevice && !liveTurn && !checkIn
       ? gettingStartedForChatSpec(supabase, claims)
       : Promise.resolve({ section: null, held: false })
   // An owner who signed up by text (src/lib/onboarding/text-setup.ts): the
   // same chats, and a text turn reads it too (that's where they are). A
   // failed read is held.
   const textSetupLoad: Promise<TextSetupSpecResult> =
-    opts.splitTurnContext && !claims.teammateId && !isDevice && !liveTurn && !checkIn
+    splitTurnContext && !claims.teammateId && !isDevice && !liveTurn && !checkIn
       ? textSetupForChatSpec(supabase, claims)
       : Promise.resolve({ section: null, held: false })
   // A business's connected website (roadmap track E, src/lib/website/section.ts):
   // the same chats, a text turn too (owners change their site by text). A
   // failed read is held.
   const websiteLoad: Promise<WebsiteSpecResult> =
-    opts.splitTurnContext && !claims.teammateId && !isDevice && !liveTurn && !checkIn
+    splitTurnContext && !claims.teammateId && !isDevice && !liveTurn && !checkIn
       ? websiteForChatSpec(supabase, claims)
       : Promise.resolve({ section: null, held: false })
   // The recent exchange (A3): the same chats, the conversation's last few
@@ -723,8 +735,9 @@ export async function rebuildChatSpec(
   // after a checkpoint (agents/chat-agent/lib/turn-context.ts); best-effort,
   // a failed read leaves it out.
   // Never a check-in's: the home thread's words are exactly what it must not hold.
+  // Nor the person's own agent's: its brief carries the thread itself.
   const recentLoad: Promise<ChatPromptSection | null> =
-    opts.splitTurnContext && !claims.teammateId && !isDevice && !liveTurn && !checkIn
+    splitTurnContext && !opts.ownAgent && !claims.teammateId && !isDevice && !liveTurn && !checkIn
       ? buildRecentSection(supabase, { conversationId: claims.conversationId, workspaceId: claims.workspaceId, userId: claims.userId }).catch((err) => {
           console.warn('[chat-spec] recent section skipped:', err instanceof Error ? err.message : err)
           return null
@@ -738,7 +751,7 @@ export async function rebuildChatSpec(
   // started (which carries none) still has it. A failed read is held
   // (turnContextHeld): the agent keeps the version it has, never a `cleared`.
   const environmentLoad: Promise<{ section: ChatPromptSection | null; folderCount: number; kind: 'mac' | 'cloud' | null } | 'failed'> =
-    opts.splitTurnContext && !claims.teammateId && !isDevice && !checkIn
+    splitTurnContext && !claims.teammateId && !isDevice && !checkIn
       ? buildEnvironmentSection(supabase, { userId: claims.userId, workspaceId: claims.workspaceId, conversationId: claims.conversationId })
           .catch((err) => {
             console.warn('[chat-spec] environment section held:', err instanceof Error ? err.message : err)
@@ -754,7 +767,7 @@ export async function rebuildChatSpec(
   // context (no person's message behind it) must never use it up.
   const personTurn = !claims.server && turn.systemContext != null
   const awayLoad: Promise<ChatPromptSection | null> =
-    opts.splitTurnContext && !claims.teammateId && !isDevice && personTurn
+    splitTurnContext && !claims.teammateId && !isDevice && personTurn
       ? zoneLoad
           .then((timeZone) => buildAwaySection(supabase, { conversationId: claims.conversationId, workspaceId: claims.workspaceId, userId: claims.userId, timeZone }))
           .catch((err) => {
@@ -766,7 +779,7 @@ export async function rebuildChatSpec(
   // notes land (guest access): the two loads below read it. A failed read is
   // "not home" (those sections wait for the next turn).
   const homeThreadLoad: Promise<boolean> =
-    opts.splitTurnContext && !isDevice && !checkIn && !claims.teammateId
+    splitTurnContext && !isDevice && !checkIn && !claims.teammateId
       ? isHomeConversation(supabase, { conversationId: claims.conversationId, workspaceId: claims.workspaceId, userId: claims.userId }).catch(() => false)
       : Promise.resolve(false)
   // How each held call this conversation raised ended (GEN-1172): one
@@ -778,7 +791,7 @@ export async function rebuildChatSpec(
   // sends them. A check-in (its own session, docs/plans/now-file.md) carries
   // none: the person's chat and the approval turn do.
   const approvalsLoad: Promise<ChatPromptSection[]> =
-    opts.splitTurnContext && !isDevice && !checkIn
+    splitTurnContext && !isDevice && !checkIn
       ? homeThreadLoad
           .then((homeThread) => buildApprovalOutcomeSections(supabase, { conversationId: claims.conversationId, workspaceId: claims.workspaceId, userId: claims.userId, homeThread }))
           .catch((err) => {
@@ -826,7 +839,7 @@ export async function rebuildChatSpec(
   // setting made for them, else Auto (MAIN_MODEL). A teammate's chat, a
   // device ask, a phone call's turn and the Mac body read no setting: they
   // run as before (Auto, or their fixed model).
-  const turnJob = chatTurnJob(claims, { callerModel: opts.callerModel === true })
+  const turnJob = chatTurnJob(claims, { callerModel })
   // A scheduled turn in the home thread also reads the person's own pick, only
   // to know whether their next message runs the same model as this turn (and
   // so could read the prompt cache this turn writes: firstStepCacheRule). It
@@ -887,7 +900,8 @@ export async function rebuildChatSpec(
       // through the Gateway on eve's credentials — this app's USE_GATEWAY switch
       // has no bearing on them. So the guidance ships unconditionally. See
       // WebAccessMode in ai/system-prompt.ts.
-      webAccess: 'always',
+      // The person's own agent has none (off-server-tools.ts): no guidance for tools it isn't given.
+      webAccess: opts.ownAgent ? 'never' : 'always',
     }),
     usageLoad,
     settingsLoad,
@@ -1148,7 +1162,7 @@ export async function rebuildChatSpec(
   // its window is 32K, shared with the tools and the conversation.
   const promptStable = localTurn ? localPromptSections(stable, LOCAL_STABLE_CAPS, LOCAL_STABLE_TOTAL_CHARS) : stable
   const promptTurnContext = localTurn ? localPromptSections(turnContext, {}, LOCAL_TURN_CONTEXT_TOTAL_CHARS, LOCAL_TURN_SECTION_CHARS) : turnContext
-  const systemPrompt = opts.splitTurnContext
+  const systemPrompt = splitTurnContext
     ? joinStablePrompt(promptStable)
     : joinChatSystemPrompt([...promptStable, ...promptTurnContext])
   const surfacePrompt = isDevice ? `${DEVICE_ASK_NOTE}\n\n${systemPrompt}` : systemPrompt
@@ -1156,7 +1170,9 @@ export async function rebuildChatSpec(
     ? modelIdentityNote(chatgptPlan.model, { label: planModelLabel(chatgptPlan.model), slug: model, via: "on the person's own ChatGPT plan" })
     : localTurn
       ? localIdentityNote(localTurn)
-      : modelIdentityNote(modelId)
+      : opts.ownAgent
+        ? ownAgentIdentityNote(opts.ownAgent.label)
+        : modelIdentityNote(modelId)
   // The helper roster, right after the identity line, on every turn of the
   // person's own main chat: never a device ask (its own one-shot session), a
   // teammate's chat, or a turn on the person's ChatGPT plan (its helpers run
@@ -1167,7 +1183,7 @@ export async function rebuildChatSpec(
   // Not a check-in's either: its one helper's model is fixed in code (light).
   // It names the model the agent runs on: the person's pick, or Auto's.
   const rosterMain: RosterMainModel | null = chosen ? { name: agentModelName(chosen), premium: isPremiumAgentModel(chosen) } : null
-  const helperRoster = !chatgptPlan && !localTurn && !isDevice && !claims.teammateId && !checkIn ? `${renderHelperModelRoster(STRONG_DAILY_CAP, rosterMain)}\n\n` : ''
+  const helperRoster = !chatgptPlan && !localTurn && !opts.ownAgent && !isDevice && !claims.teammateId && !checkIn ? `${renderHelperModelRoster(STRONG_DAILY_CAP, rosterMain)}\n\n` : ''
   const systemPromptWithIdentity = `${identityNote}\n\n${helperRoster}${surfacePrompt}`
 
   // Advertised proxy surface. inherit-all (null) enumerates the whole registry
@@ -1311,7 +1327,7 @@ export async function rebuildChatSpec(
   // area's pack (agents/chat-agent/tools/workspace_tools.ts).
   const skills = skillLoad ? skillLoad.skills.map(({ isSystem: _isSystem, ...skill }) => skill) : null
   // Only the split variant carries the per-turn sections on their own.
-  const turnContextField = opts.splitTurnContext
+  const turnContextField = splitTurnContext
     ? { turnContext: promptTurnContext, ...(heldKeys.length > 0 ? { turnContextHeld: heldKeys } : {}) }
     : {}
   // The cards, for the read_card proxy to forward (never prompt text).
@@ -1599,6 +1615,21 @@ export function localPromptSections(
 /** The first line of a turn on the computer's model: what runs it, and what it can't do there. */
 export function localIdentityNote(d: Extract<LocalDecision, { kind: 'local' }>): string {
   return `You are running on ${d.modelLabel}, a model on ${d.computer}, the person's own computer. Here you can't reach the web, start quick helpers, or send anything outside Native Intelligence without the person's approval: a call that would is held as a card for them. When you need a tool that isn't listed, find it with search_tools.`
+}
+
+/**
+ * What the person's own coding agent reads in place of our model's name: what
+ * it runs on, and what the main agent does elsewhere that it can't do here,
+ * so its standing instructions never send it looking for a tool it isn't
+ * given. The tools themselves are bounded in code
+ * (local-agent/background-tools.ts); this only says so.
+ */
+export function ownAgentIdentityNote(label: string): string {
+  return [
+    `You are running on ${label}, the person's own coding agent on their own computer, answering as their main agent. When asked which AI is answering, say that.`,
+    "Your instructions describe the main agent everywhere it runs. On this computer some of it isn't available: searching or reading the web, showing cards, pickers and plans (write it out instead), changing an action's status, remembering a preference or changing the Now file, loading a skill, starting helpers or other agents, and the browser. Never say you did one of these. When the person asks for one, do what you can with your tools and say in a sentence what is left.",
+    "A tool that isn't listed may still be there: search_tools finds it and call_tool calls it.",
+  ].join('\n')
 }
 
 /**

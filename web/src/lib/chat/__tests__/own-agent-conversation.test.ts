@@ -1,5 +1,6 @@
 /**
  * The person's messages typed in the app, answered by their own coding agent
+ * (each of OWN_AGENT_JOB_ENGINES: a new one is held to all of this too)
  * in ONE session (own-agent-turn.ts, store.ts continueChatTurnSession): the
  * real turn, store and device code over an in-memory database, with a
  * stand-in for the computer that claims, reports and takes messages through
@@ -24,9 +25,12 @@ import { liveBackgroundJobs } from '@/lib/agent-run/own-agent-run'
 import { CONV, DEVICE, USER, WS, seeded, type FakeDb, type Row } from '@/lib/local-agent/__tests__/fake-db'
 import { ownAgentHomeTurnResult, runOwnAgentHomeTurn, startOwnAgentHomeTurn, type OwnAgentHomeTurn } from '../own-agent-turn'
 import { homeTurnMessageId } from '../home-turn'
+import { OWN_AGENT_JOB_ENGINES, OWN_AGENT_WORKER, type OwnAgentJobEngine } from '@/lib/ai/jobs/catalog'
+import { OWN_AGENT_LABELS } from '@/lib/ai/jobs/own-agent'
 
 const turnId = (n: number) => `a0000000-0000-4000-8000-00000000000${n}`
-const LABEL = 'Claude Code on Studio Mac'
+let engine: OwnAgentJobEngine = 'claude_code'
+let LABEL = ''
 let db: FakeDb
 let clock = 0
 const tick = () => new Date(Date.now() - 600_000 + ++clock * 1000).toISOString()
@@ -35,17 +39,24 @@ const messages = () => db.tables.local_agent_message ?? []
 
 const setup = (model: string | null = null) =>
   resolve.resolveJob.mockResolvedValue({
-    engine: 'claude_code', deviceId: DEVICE, ruleSource: 'default', rule: { ifUnavailable: 'fallback', waitMinutes: null, waitThen: null }, ownAgent: { worker: 'claude-code', model, effort: null },
+    engine, deviceId: DEVICE, ruleSource: 'default', rule: { ifUnavailable: 'fallback', waitMinutes: null, waitThen: null }, ownAgent: { worker: OWN_AGENT_WORKER[engine], model, effort: null },
   })
+
+/** The main agent's messages on this one of the person's agents. */
+function use(which: OwnAgentJobEngine) {
+  engine = which
+  LABEL = `${OWN_AGENT_LABELS[which]} on Studio Mac`
+  setup()
+  devices.readOwnAgentDevices.mockResolvedValue([
+    { deviceId: DEVICE, name: 'Studio Mac', online: true, platform: 'macos', capabilities: ['backgroundJobs'], appVersion: '9.9.9', backgroundAgents: [OWN_AGENT_WORKER[engine]], offers: [{ id: OWN_AGENT_WORKER[engine] }] },
+  ])
+}
 
 beforeEach(() => {
   vi.clearAllMocks()
   clock = 0
   db = seeded({ home_turn: [], chat_messages: [], local_agent_session: [], local_agent_message: [], local_agent_event: [] })
-  setup()
-  devices.readOwnAgentDevices.mockResolvedValue([
-    { deviceId: DEVICE, name: 'Studio Mac', online: true, platform: 'macos', capabilities: ['backgroundJobs'], backgroundAgents: ['claude-code'], offers: [{ id: 'claude-code' }] },
-  ])
+  use('claude_code')
   vi.spyOn(console, 'warn').mockImplementation(() => {})
 })
 
@@ -112,7 +123,11 @@ async function say(n: number, text: string, mac: { work: () => Promise<void> }, 
 const finish = (summary: string) => [{ kind: 'finish', summary }]
 const speak = (text: string) => [{ kind: 'message', text }]
 
-describe('a conversation with the person’s own agent', () => {
+describe.each(OWN_AGENT_JOB_ENGINES)('a conversation with the person’s own agent: %s', (each) => {
+  beforeEach(() => {
+    use(each)
+  })
+
   it('starts the agent once: the next messages go into the session it has open', async () => {
     const heard: string[] = []
     const mac = computer((text) => (heard.push(text), text === 'start' ? finish('Hello.') : speak(`Answer ${heard.length}`)))

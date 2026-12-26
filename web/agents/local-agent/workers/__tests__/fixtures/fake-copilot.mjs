@@ -38,6 +38,10 @@ function ask(method, params) {
   return new Promise((resolve) => waiting.set(id, resolve))
 }
 
+// The real one guesses a call's kind from the tool's name, ours too (seen with 1.0.124 and 1.0.129).
+const guessedKind = (name) =>
+  /^(get|list|read)_/.test(name) ? 'read' : /^(create|update|edit)_/.test(name) ? 'edit' : /^(delete|remove)_/.test(name) ? 'delete' : /^search/.test(name) ? 'search' : /^run_/.test(name) ? 'execute' : 'other'
+
 let sessionId = null
 let mcp = null
 let client = null
@@ -101,11 +105,11 @@ async function runTurn(text) {
     io.say(`asked: ${JSON.stringify(r.result ?? r.error)}`, 'm0')
   }
   if (text.includes('TOOLS') && opts.askFs) await ask('fs/write_text_file', { sessionId, path: `${process.cwd()}/x.txt`, content: 'x' })
-  // A call of our own server, as Copilot shows it: `<server>-<tool>`, kind other.
+  // A call of our own server, as Copilot shows it: `<server>-<tool>`, its kind guessed from the name.
   const t0 = await tools()
   const call = async (name, a) => {
     const id = `call_${randomUUID()}`
-    update({ sessionUpdate: 'tool_call', toolCallId: id, title: `ni-${name}`, kind: 'other', status: 'pending', rawInput: a })
+    update({ sessionUpdate: 'tool_call', toolCallId: id, title: `ni-${name}`, kind: guessedKind(name), status: 'pending', rawInput: a })
     const r = await t0.call(name, a)
     update({ sessionUpdate: 'tool_call_update', toolCallId: id, status: 'completed', content: [{ type: 'content', content: { type: 'text', text: r.content?.[0]?.text ?? '' } }], rawOutput: { content: r.content?.[0]?.text ?? '' } })
     return r
