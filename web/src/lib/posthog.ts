@@ -136,8 +136,9 @@ export type ProductEvent =
   // state) and `document_visibility`, so a nudge drawn into a hidden HUD shows
   // as one. `live_hud_ensured` is the recording window putting back a HUD
   // that vanished (a restart, a lost window): carries `reason` (what checked)
-  // and `result` (what the desktop found, e.g. created or restored), sent
-  // only when it had to act. Never the nudge's words: ids and kinds only.
+  // and `result` (what the desktop did, e.g. created or restored) and, for a
+  // restore, `cause` (minimized, hidden, off_screen), sent only when it had
+  // to act. Never the nudge's words: ids and kinds only.
   | 'live_hud_open_requested'
   | 'live_hud_close_requested'
   | 'live_hud_nudge_received'

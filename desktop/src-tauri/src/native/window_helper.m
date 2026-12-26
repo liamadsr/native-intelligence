@@ -311,19 +311,50 @@ bool window_style_traffic_lights(void *ns_window, double diameter, double center
 }
 
 // The agent HUD as a non-activating panel (window_helper.h,
-// window_make_overlay_panel). The panel class is made at runtime, once per
-// window class, as an NSPanel subclass that carries over everything the
-// window's own class (tao's TaoWindow) adds to NSWindow: its methods
-// (canBecomeKeyWindow, which reads tao's `focusable`, and sendEvent:, which
-// drags a movable-by-background window) and its ivars, by name, as tao reads
-// them. So tao's set_focusable and dragging still work on the swapped window.
-// It never becomes main: a panel shouldn't take Native Intelligence's menu bar. Main thread
-// only (objc_getClass then objc_allocateClassPair isn't atomic).
+// window_overlay_panel_begin). The window is ALLOCATED as a panel, never turned
+// into one later: once its web view is attached, WebKit observes the window
+// (contentLayoutRect, titlebarAppearsTransparent), so its class is a KVO
+// subclass of tao's and AppKit's bookkeeping is tied to it. Swapping the class
+// then loses those observers, and the window throws when it is torn down.
+//
+// tao creates every window with `[TaoWindow alloc]`. Our +alloc on that class
+// hands back the panel class for the one window asked for, and is NSObject's
+// for every other.
+//
+// The panel class is an NSPanel subclass that carries over everything tao's
+// window class adds to NSWindow: its methods (canBecomeKeyWindow, which reads
+// tao's `focusable`, and sendEvent:, which drags a movable-by-background
+// window) and its ivars, by name, as tao reads them. So tao's set_focusable and
+// dragging still work. It never becomes main: a panel shouldn't take Native
+// Intelligence's menu bar. Main thread only.
 static BOOL ni_overlay_panel_no(id self, SEL _cmd) { return NO; }
 
+// The non-activating style has to be there when the window is created: set
+// later, it doesn't reach the window server, and a click would activate Native
+// Intelligence and pull the user out of their full-screen call. tao passes and
+// sets its own masks, so both ways in add it.
+static id ni_overlay_panel_init(id self, SEL _cmd, NSRect rect, NSWindowStyleMask mask,
+                                NSBackingStoreType backing, BOOL defer) NS_RETURNS_RETAINED;
+static id ni_overlay_panel_init(id self, SEL _cmd, NSRect rect, NSWindowStyleMask mask,
+                                NSBackingStoreType backing, BOOL defer) {
+    typedef id (*Init)(id, SEL, NSRect, NSWindowStyleMask, NSBackingStoreType, BOOL) NS_RETURNS_RETAINED;
+    Init init = (Init)class_getMethodImplementation([NSPanel class], _cmd);
+    return init(self, _cmd, rect, mask | NSWindowStyleMaskNonactivatingPanel, backing, defer);
+}
+
+static void ni_overlay_panel_set_style(id self, SEL _cmd, NSWindowStyleMask mask) {
+    typedef void (*Set)(id, SEL, NSWindowStyleMask);
+    Set set = (Set)class_getMethodImplementation([NSPanel class], _cmd);
+    set(self, _cmd, mask | NSWindowStyleMaskNonactivatingPanel);
+}
+
+// Overrides an inherited NSPanel method, with that method's own signature.
+static void ni_override(Class cls, SEL sel, IMP imp) {
+    class_replaceMethod(cls, sel, imp, method_getTypeEncoding(class_getInstanceMethod([NSPanel class], sel)));
+}
+
 static Class ni_overlay_panel_class(Class source) {
-    char name[256];
-    snprintf(name, sizeof name, "NiOverlayPanel_%s", class_getName(source));
+    static const char *name = "NiOverlayPanel";
     Class existing = objc_getClass(name);
     if (existing != Nil) {
         return existing;
@@ -354,10 +385,9 @@ static Class ni_overlay_panel_class(Class source) {
     }
     free(methods);
 
-    // BOOL is `signed char` on x86_64 and `bool` on arm64: encode it.
-    char types[8];
-    snprintf(types, sizeof types, "%s@:", @encode(BOOL));
-    class_replaceMethod(made, @selector(canBecomeMainWindow), (IMP)ni_overlay_panel_no, types);
+    ni_override(made, @selector(canBecomeMainWindow), (IMP)ni_overlay_panel_no);
+    ni_override(made, @selector(initWithContentRect:styleMask:backing:defer:), (IMP)ni_overlay_panel_init);
+    ni_override(made, @selector(setStyleMask:), (IMP)ni_overlay_panel_set_style);
     objc_registerClassPair(made);
     return made;
 }
@@ -374,24 +404,56 @@ static bool ni_class_defines(Class cls, SEL sel) {
     return found;
 }
 
-// Whether each of `from`'s own ivars sits at the same offset in `to`, so a
-// window re-classed from one to the other keeps its values where its methods
-// look for them.
-static bool ni_ivars_line_up(Class from, Class to) {
-    unsigned int count = 0;
-    Ivar *ivars = class_copyIvarList(from, &count);
-    bool same = true;
-    for (unsigned int i = 0; i < count && same; i++) {
-        Ivar there = class_getInstanceVariable(to, ivar_getName(ivars[i]));
-        same = there != NULL && ivar_getOffset(there) == ivar_getOffset(ivars[i]);
+// The panel class tao's next window is allocated as, or Nil. Main thread only.
+static Class ni_next_window_class = Nil;
+
+// +alloc for tao's window class. Plain pointers, so ARC leaves the +1 an alloc
+// returns to the caller.
+static void *ni_tao_window_alloc(void *self, SEL _cmd) {
+    void *cls = self;
+    if (ni_next_window_class != Nil && [NSThread isMainThread]) {
+        cls = (__bridge void *)ni_next_window_class;
+        ni_next_window_class = Nil;
     }
-    free(ivars);
-    return same;
+    typedef void *(*Alloc)(void *, SEL);
+    Alloc alloc = (Alloc)class_getMethodImplementation(object_getClass([NSWindow class]), _cmd);
+    return alloc(cls, _cmd);
 }
 
-int window_make_overlay_panel(void *ns_window) {
+int window_overlay_panel_begin(void) {
+    if (![NSThread isMainThread]) {
+        return NI_OVERLAY_NOT_MAIN_THREAD;
+    }
+    Class tao = objc_getClass("TaoWindow");
+    if (tao == Nil || class_getSuperclass(tao) != [NSWindow class]) {
+        return NI_OVERLAY_NO_TAO_CLASS;
+    }
+    // Its methods are copied as they are: one that tears the object down would
+    // run against the panel's layout. tao defines none.
+    if (ni_class_defines(tao, NSSelectorFromString(@"dealloc"))
+        || ni_class_defines(tao, NSSelectorFromString(@".cxx_destruct"))
+        || ni_class_defines(tao, NSSelectorFromString(@".cxx_construct"))) {
+        return NI_OVERLAY_CLASS_NOT_COPYABLE;
+    }
+    Class panel = ni_overlay_panel_class(tao);
+    if (panel == Nil) {
+        return NI_OVERLAY_CLASS_NOT_COPYABLE;
+    }
+    // Adds nothing the second time: the class keeps our +alloc.
+    class_addMethod(object_getClass(tao), @selector(alloc), (IMP)ni_tao_window_alloc, "@@:");
+    ni_next_window_class = panel;
+    return NI_OVERLAY_OK;
+}
+
+void window_overlay_panel_end(void) {
+    if ([NSThread isMainThread]) {
+        ni_next_window_class = Nil;
+    }
+}
+
+int window_configure_overlay_panel(void *ns_window) {
     if (ns_window == NULL) {
-        return NI_OVERLAY_NOT_A_PLAIN_WINDOW;
+        return NI_OVERLAY_NOT_A_PANEL;
     }
 
     @autoreleasepool {
@@ -399,42 +461,11 @@ int window_make_overlay_panel(void *ns_window) {
         // Stay up when the user hides Native Intelligence (Cmd+H): the HUD is for the call,
         // not the app. Applies to a plain window too, so it's set either way.
         window.canHide = NO;
-
-        Class current = object_getClass(window);
-        if (![current isSubclassOfClass:[NSPanel class]]) {
-            // Only tao's own window class, straight off NSWindow: anything
-            // else (a KVO subclass, say) would be copied wrong.
-            if (class_getSuperclass(current) != [NSWindow class]) {
-                return NI_OVERLAY_NOT_A_PLAIN_WINDOW;
-            }
-            // Its methods are copied as they are: one that tears the object
-            // down would run against the panel's layout. tao defines none.
-            if (ni_class_defines(current, NSSelectorFromString(@"dealloc"))
-                || ni_class_defines(current, NSSelectorFromString(@".cxx_destruct"))
-                || ni_class_defines(current, NSSelectorFromString(@".cxx_construct"))) {
-                return NI_OVERLAY_CLASS_NOT_COPYABLE;
-            }
-            Class panelClass = ni_overlay_panel_class(current);
-            // object_setClass reinterprets the existing allocation: the new
-            // class must fit in it, and keep tao's ivars where they were.
-            if (panelClass == Nil
-                || class_getInstanceSize(panelClass) > class_getInstanceSize(current)
-                || !ni_ivars_line_up(current, panelClass)) {
-                return NI_OVERLAY_DID_NOT_FIT;
-            }
-            object_setClass(window, panelClass);
+        if (![window isKindOfClass:[NSPanel class]]) {
+            return NI_OVERLAY_NOT_A_PANEL;
         }
 
         NSPanel *panel = (NSPanel *)window;
-        panel.styleMask |= NSWindowStyleMaskNonactivatingPanel;
-        // Setting the non-activating style after the window exists doesn't
-        // reach the window server on its own: a click would still activate
-        // Native Intelligence (and pull the user out of their full-screen call). This private
-        // setter is what the style sets at creation; skipped where it's gone.
-        SEL preventsActivation = NSSelectorFromString(@"_setPreventsActivation:");
-        if ([panel respondsToSelector:preventsActivation]) {
-            ((void (*)(id, SEL, BOOL))objc_msgSend)(panel, preventsActivation, YES);
-        }
         panel.hidesOnDeactivate = NO;
         panel.floatingPanel = YES;
         panel.level = NSFloatingWindowLevel;

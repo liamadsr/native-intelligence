@@ -159,10 +159,12 @@ extern "C" {
         diameter: f64,
         center_y: f64,
     ) -> bool;
-    // window_helper.m — make a floating HUD a non-activating panel that shows on
-    // every Space, full-screen ones included (the agent HUD during a
-    // full-screen call). 0, or why the window was left a plain window.
-    fn window_make_overlay_panel(ns_window: *mut std::ffi::c_void) -> std::ffi::c_int;
+    // window_helper.m — build the next window as a non-activating panel, and set
+    // it to show on every Space, full-screen ones included (the agent HUD during
+    // a full-screen call). 0, or why the window is a plain window.
+    fn window_overlay_panel_begin() -> std::ffi::c_int;
+    fn window_overlay_panel_end();
+    fn window_configure_overlay_panel(ns_window: *mut std::ffi::c_void) -> std::ffi::c_int;
     // window_helper.m — bring a window to the front without making it key.
     fn window_order_front_without_focus(ns_window: *mut std::ffi::c_void);
 }
@@ -205,19 +207,43 @@ pub(crate) fn clear_window_background(ns_window: *mut std::ffi::c_void) {
 #[cfg(not(target_os = "macos"))]
 pub(crate) fn clear_window_background(_ns_window: *mut std::ffi::c_void) {}
 
-/// Make a floating HUD a non-activating panel that floats over every Space,
-/// full-screen apps included (window_helper.m). Main thread, before the window
-/// is first shown. Err says why the window couldn't be converted and keeps its
-/// old behavior.
+/// Why a HUD could not be the overlay panel (window_helper.h NI_OVERLAY_*).
 #[cfg(target_os = "macos")]
-pub(crate) fn make_overlay_panel(ns_window: *mut std::ffi::c_void) -> Result<(), &'static str> {
-    // window_helper.h NI_OVERLAY_*
-    match unsafe { window_make_overlay_panel(ns_window) } {
+fn overlay_result(code: i32) -> Result<(), &'static str> {
+    match code {
         0 => Ok(()),
-        1 => Err("its class is not a plain NSWindow subclass"),
-        2 => Err("tao's window class has a destructor"),
-        _ => Err("the panel class did not fit"),
+        1 => Err("it was not built as a panel"),
+        2 => Err("tao's window class can't be copied"),
+        3 => Err("tao's window class was not found"),
+        4 => Err("it was not built on the main thread"),
+        _ => Err("unknown reason"),
     }
+}
+
+/// Run `build`, which creates ONE window, with that window allocated as a
+/// non-activating panel (window_helper.m window_overlay_panel_begin). On the
+/// main thread, where Tauri creates the window before `build` returns, so no
+/// other window can take its place. Err says why it will be a normal window
+/// instead; `build` runs either way.
+#[cfg(target_os = "macos")]
+pub(crate) fn build_overlay_panel<T>(build: impl FnOnce() -> T) -> (T, Result<(), &'static str>) {
+    struct End;
+    impl Drop for End {
+        fn drop(&mut self) {
+            unsafe { window_overlay_panel_end() }
+        }
+    }
+    let armed = overlay_result(unsafe { window_overlay_panel_begin() });
+    let _end = End;
+    (build(), armed)
+}
+
+/// Make a panel built by `build_overlay_panel` float over every Space,
+/// full-screen apps included, and stay up when Native Intelligence is hidden.
+/// Main thread, before the window is first shown.
+#[cfg(target_os = "macos")]
+pub(crate) fn configure_overlay_panel(ns_window: *mut std::ffi::c_void) -> Result<(), &'static str> {
+    overlay_result(unsafe { window_configure_overlay_panel(ns_window) })
 }
 
 /// Bring a window to the front without making it key (window_helper.m), so a

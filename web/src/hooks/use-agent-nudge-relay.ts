@@ -118,7 +118,15 @@ export function useAgentNudgeRelay(captureId: string | null, liveModeEnabled: bo
           return
         }
         if (result !== 'visible') {
-          trackHudEvent('live_hud_ensured', { capture_id: captureId, reason, result })
+          // "restored:off_screen": what the desktop did, and what was wrong
+          // (older builds say only "restored").
+          const [outcome, cause] = result.split(':')
+          trackHudEvent('live_hud_ensured', {
+            capture_id: captureId,
+            reason,
+            result: outcome,
+            ...(cause ? { cause } : {}),
+          })
         }
       })
     const heartbeat = setInterval(() => void ensureHud('heartbeat'), HUD_HEARTBEAT_MS)
