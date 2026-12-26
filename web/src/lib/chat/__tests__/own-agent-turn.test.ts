@@ -7,6 +7,8 @@ const store = vi.hoisted(() => ({
   loadSession: vi.fn(),
   endQueuedSession: vi.fn(),
   requestStop: vi.fn(async () => undefined),
+  chatTurnMessageState: vi.fn(),
+  dropChatTurnMessage: vi.fn(),
 }))
 vi.mock('@/lib/local-agent/store', () => store)
 
@@ -35,6 +37,7 @@ vi.mock('../home-turn-server', async (importOriginal) => {
 })
 
 import {
+  OWN_AGENT_FOLLOW_UP_DEADLINE_MS,
   OWN_AGENT_REPLY_MAX_CHARS,
   OWN_AGENT_TURN_CEILING_MS,
   OWN_AGENT_TURN_CLAIM_DEADLINE_MS,
@@ -141,8 +144,23 @@ describe('the reply', () => {
   it('reads the end from the session row', () => {
     expect(ownAgentTurnEnd({ status: 'running', last_signal: null, last_signal_text: null, error: null })).toEqual({ kind: 'open' })
     expect(ownAgentTurnEnd({ status: 'waiting', last_signal: 'finish', last_signal_text: ' Done. ', error: null })).toEqual({ kind: 'finished', summary: 'Done.' })
+    // Open for the next message, which hasn't been answered.
+    expect(ownAgentTurnEnd({ status: 'waiting', last_signal: null, last_signal_text: null, error: null })).toEqual({ kind: 'open' })
     expect(ownAgentTurnEnd({ status: 'interrupted', last_signal: null, last_signal_text: null, error: null }).kind).toBe('failed')
     expect(ownAgentTurnEnd({ status: 'failed', last_signal: null, last_signal_text: null, error: 'boom' })).toEqual({ kind: 'failed', reason: 'boom' })
+  })
+  it('an answer stands whatever became of the session behind it', () => {
+    for (const status of ['cancelled', 'interrupted', 'expired', 'failed']) {
+      expect(ownAgentTurnEnd({ status, last_signal: 'finish', last_signal_text: 'Done.', error: 'stopped' }), status).toEqual({ kind: 'finished', summary: 'Done.' })
+    }
+    // Still working: the end hasn't come yet.
+    expect(ownAgentTurnEnd({ status: 'running', last_signal: 'finish', last_signal_text: 'Done.', error: null })).toEqual({ kind: 'open' })
+    // No words, and something went wrong: that is what the person is told.
+    expect(ownAgentTurnEnd({ status: 'waiting', last_signal: 'finish', last_signal_text: '', error: 'Claude Code hit its limit' })).toEqual({ kind: 'failed', reason: 'Claude Code hit its limit' })
+  })
+  it('says nothing was done when the agent never got to a tool (it isn’t signed in)', () => {
+    const text = ownAgentReplyText({ kind: 'failed', reason: 'Claude Code isn’t signed in' }, 'main_messages', who, false)
+    expect(text).toBe(`${who} stopped before it answered. Claude Code isn’t signed in. Nothing was done, so you can ask again.`)
   })
   it('writes the finish summary as the reply, at most 8,000 characters', () => {
     expect(ownAgentReplyText({ kind: 'finished', summary: 'Booked it.' }, 'main_messages', who)).toBe('Booked it.')
@@ -391,6 +409,45 @@ describe('checkOwnAgentTurn', () => {
   })
 })
 
+describe('checkOwnAgentTurn, a message into the session the computer has open', () => {
+  const handedAt = Date.parse('2026-12-06T10:00:00.000Z')
+  const args = { userId: USER, sessionId: SESSION, label: 'Claude Code on Studio Mac', handedAt, rowId: ROW, messageId: 'm1' }
+  const open = (over: Record<string, unknown> = {}) => ({ status: 'waiting', last_signal: null, last_signal_text: null, error: null, claimed_at: '2026-12-06T10:00:00.000Z', stop_requested_at: null, ...over })
+  beforeEach(() => {
+    store.dropChatTurnMessage.mockResolvedValue(true)
+  })
+
+  it('waits while the message is on its way, and starts over past the deadline', async () => {
+    store.loadSession.mockResolvedValue(open())
+    store.chatTurnMessageState.mockResolvedValue('pending')
+    expect(await checkOwnAgentTurn(svc, args, { now: handedAt + OWN_AGENT_FOLLOW_UP_DEADLINE_MS - 1 })).toEqual({ kind: 'working' })
+    expect(store.dropChatTurnMessage).not.toHaveBeenCalled()
+    expect(await checkOwnAgentTurn(svc, args, { now: handedAt + OWN_AGENT_FOLLOW_UP_DEADLINE_MS })).toEqual({ kind: 'start_over' })
+  })
+  it('goes on there when the computer took it at the last moment', async () => {
+    store.loadSession.mockResolvedValue(open())
+    store.chatTurnMessageState.mockResolvedValue('pending')
+    store.dropChatTurnMessage.mockResolvedValue(false)
+    expect(await checkOwnAgentTurn(svc, args, { now: handedAt + OWN_AGENT_FOLLOW_UP_DEADLINE_MS })).toEqual({ kind: 'working' })
+  })
+  it('starts over at once when the computer refused it', async () => {
+    store.loadSession.mockResolvedValue(open({ status: 'cancelled', error: 'Your Mac no longer has this local agent', stop_requested_at: '2026-12-06T10:00:01.000Z' }))
+    store.chatTurnMessageState.mockResolvedValue('failed')
+    expect(await checkOwnAgentTurn(svc, args, { now: handedAt + 1000 })).toEqual({ kind: 'start_over' })
+  })
+  it('never starts over once the agent has the message, or after the person’s stop', async () => {
+    store.loadSession.mockResolvedValue(open({ status: 'failed', error: 'Claude Code crashed' }))
+    store.chatTurnMessageState.mockResolvedValue('delivered')
+    expect(await checkOwnAgentTurn(svc, args, { now: handedAt + 60_000 })).toEqual({ kind: 'ended' })
+    store.loadSession.mockResolvedValue(open({ status: 'cancelled', stop_requested_at: '2026-12-06T10:00:01.000Z' }))
+    for (const state of ['pending', 'failed']) {
+      store.chatTurnMessageState.mockResolvedValue(state)
+      expect(await checkOwnAgentTurn(svc, args, { now: handedAt + 60_000 }), state).toEqual({ kind: 'ended' })
+    }
+    expect(store.dropChatTurnMessage).not.toHaveBeenCalled()
+  })
+})
+
 describe('runOwnAgentHomeTurn', () => {
   function steps(): OwnAgentTurnSteps & { ids: string[]; waits: Array<{ id: string; if?: string }> } {
     const ids: string[] = []
@@ -494,12 +551,12 @@ describe('settleOwnAgentChatTurn', () => {
       expect.objectContaining({
         feature: 'ai_chat',
         costUsd: 0,
-        idempotencyKey: `own-agent-session:${SESSION}`,
+        idempotencyKey: `own-agent-session:${SESSION}:${ROW}`,
         ledger: { jobKey: 'main_messages', engine: 'claude_code', place: 'device', deviceId: DEVICE, payer: 'own_agent' },
       }),
     )
     expect(ownRun.stopOwnAgentSession).toHaveBeenCalledWith(svc, { userId: USER, sessionId: SESSION })
-    expect(send).toHaveBeenCalledWith({ name: OWN_AGENT_TURN_SETTLED_EVENT, id: `own-agent-turn-settled:${SESSION}:waiting`, data: { sessionId: SESSION } })
+    expect(send).toHaveBeenCalledWith({ name: OWN_AGENT_TURN_SETTLED_EVENT, id: `own-agent-turn-settled:${SESSION}:${ROW}:waiting`, data: { sessionId: SESSION } })
   })
   it('records nothing for a session no computer took, but still wakes the turn', async () => {
     const send = vi.fn(async () => undefined)

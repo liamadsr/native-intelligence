@@ -122,15 +122,22 @@ const HOME_TURN_FALLBACK_LABELS: Record<string, string> = {
  * digest"), drawn on a line above it, or null for any other message.
  */
 export function messageSourceLabel(message: MaybeMessage): string | null {
-  const meta = metadataOf(message)
-  if (!meta || meta.kind !== HOME_TURN_KIND) return null
-  const label = meta[MESSAGE_LABEL_KEY]
-  const named = typeof label === 'string' && label.trim() ? label.trim() : (typeof meta.reason === 'string' && HOME_TURN_FALLBACK_LABELS[meta.reason]) || null
-  // Who answered, when it wasn't our models (the person's own Claude Code).
-  const by = meta[MESSAGE_ANSWERED_BY_KEY]
-  const answeredBy = typeof by === 'string' && by.trim() ? by.trim().slice(0, 80) : null
+  const { named, answeredBy } = messageSource(message)
   return named && answeredBy ? `${named} · ${answeredBy}` : named ?? answeredBy
 }
+
+/** Its parts: what the agent posted it as, and who answered when it wasn't our models (the person's own Claude Code). */
+function messageSource(message: MaybeMessage): { named: string | null; answeredBy: string | null } {
+  const meta = metadataOf(message)
+  if (!meta || meta.kind !== HOME_TURN_KIND) return { named: null, answeredBy: null }
+  const label = meta[MESSAGE_LABEL_KEY]
+  const named = typeof label === 'string' && label.trim() ? label.trim() : (typeof meta.reason === 'string' && HOME_TURN_FALLBACK_LABELS[meta.reason]) || null
+  const by = meta[MESSAGE_ANSWERED_BY_KEY]
+  return { named, answeredBy: typeof by === 'string' && by.trim() ? by.trim().slice(0, 80) : null }
+}
+
+/** Who answers when it is our models: said only where the person's own agent answered before. */
+export const OUR_ANSWERS_LABEL = 'Native Intelligence'
 
 /** A row the list draws: a line (a new day, what the agent posted, or both) or a message. */
 export type DayLineRow<M> =
@@ -145,18 +152,31 @@ export type DayLineRow<M> =
  * pages' last), so a day running across that seam gets one line, not two;
  * null draws the first message's day. A message with no time joins the day
  * before it. O(n), one pass.
+ *
+ * A reply that only says who answered it ("Claude Code on <computer>", no
+ * name of its own) gets that line when the answerer changes, not above every
+ * reply: a conversation with the person's own agent reads as
+ * one, not as a new chat per message. When our models answer after it, the
+ * line says so once ({@link OUR_ANSWERS_LABEL}).
  */
 export function withDayLines<M extends MaybeMessage & { id: string }>(
   messages: readonly M[],
   opts: { dayBefore?: number | null; now?: number; timeZone?: string } = {},
 ): DayLineRow<M>[] {
   const out: DayLineRow<M>[] = []
+  let lastAnswer: string | null = null
   let lastDay = opts.dayBefore != null ? dayKey(opts.dayBefore, opts.timeZone) : null
   for (const message of messages) {
     const time = messageTime(message)
     const day = time !== null ? dayKey(time, opts.timeZone) : null
     const newDay = day !== null && day !== lastDay
-    const source = messageSourceLabel(message)
+    const { named, answeredBy } = messageSource(message)
+    let source = messageSourceLabel(message)
+    if (isReply(message)) {
+      if (!named && answeredBy === lastAnswer) source = null
+      else if (!source && lastAnswer) source = OUR_ANSWERS_LABEL
+      lastAnswer = answeredBy
+    }
     if (newDay || source) {
       const parts = [newDay && time !== null ? dayLabel(time, opts) : null, source].filter((p): p is string => !!p)
       out.push({ type: 'line', key: `line-${message.id}`, label: parts.join(' · ') })
@@ -165,6 +185,12 @@ export function withDayLines<M extends MaybeMessage & { id: string }>(
     out.push({ type: 'message', message, time })
   }
   return out
+}
+
+/** The agent's own reply (never a teammate's report, or another row that isn't its answer). */
+function isReply(message: MaybeMessage): boolean {
+  const kind = metadataOf(message)?.kind
+  return (message as { role?: unknown }).role === 'assistant' && (kind === undefined || kind === HOME_TURN_KIND)
 }
 
 /** The time of the last message that says one, or null. */

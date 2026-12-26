@@ -126,7 +126,7 @@ describe('ownAgentSessionEnd', () => {
 
 type Row = Record<string, unknown>
 
-/** agent_run (one row) and local_agent_session (a live count): the calls these functions make. */
+/** agent_run (one row) and local_agent_session (so many live jobs): the calls these functions make. */
 function fakeSvc(run: Row | null, opts: { liveCount?: number } = {}) {
   const updates: Array<{ table: string; patch: Row; filters: Array<[string, string, unknown]> }> = []
   const svc = {
@@ -143,7 +143,7 @@ function fakeSvc(run: Row | null, opts: { liveCount?: number } = {}) {
           return true
         })
       const answer = () => {
-        if (table === 'local_agent_session') return { data: null, count: opts.liveCount ?? 0, error: null }
+        if (table === 'local_agent_session') return { data: Array.from({ length: opts.liveCount ?? 0 }, () => ({ status: 'running', last_signal: null, stop_requested_at: null, idempotency_key: null })), error: null }
         if (table !== 'agent_run') return { data: null, error: null }
         if (patch) {
           const hit = matches()
@@ -159,7 +159,8 @@ function fakeSvc(run: Row | null, opts: { liveCount?: number } = {}) {
         eq: (k: string, v: unknown) => (filters.push(['eq', k, v]), b),
         is: (k: string, v: unknown) => (filters.push(['is', k, v]), b),
         in: (k: string, v: unknown) => (filters.push(['in', k, v]), b),
-        maybeSingle: async () => answer(),
+        limit: () => b,
+        maybeSingle: async () => (table === 'local_agent_session' ? { data: null, error: null } : answer()),
         then: (r: (x: unknown) => unknown) => Promise.resolve(answer()).then(r),
       }
       return b

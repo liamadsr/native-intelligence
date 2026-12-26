@@ -189,6 +189,17 @@ export const QUEUED_TTL_MS = 6 * 60 * 60_000
 export const LOOP_QUEUED_TTL_MS = 15 * 60_000
 /** An idle (waiting / interrupted) session expires after this long with no activity. */
 export const IDLE_TTL_MS = 24 * 60 * 60_000
+/**
+ * How long the main agent's session on the person's own coding agent stays
+ * open after its last answer, for their next message (findWarmChatSession).
+ * The computer's app ends the idle process itself after ten minutes and
+ * resumes it for a message; the row is reaped a little later than this.
+ */
+export const CHAT_SESSION_IDLE_MS = 60 * 60_000
+/** After this long a session's instructions are old (memory, connections, the day): the next message starts a new one. */
+export const CHAT_SESSION_MAX_AGE_MS = 4 * 60 * 60_000
+/** At most this many follow-up messages in one session, then a new one. */
+export const CHAT_SESSION_MAX_MESSAGES = 30
 export { IDLE_REASON, LOOP_EXPIRED_REASON }
 /** The lease is renewed only when less than this remains (fewer realtime row updates). */
 export const LEASE_RENEW_BELOW_MS = 60_000
@@ -493,11 +504,11 @@ export type Staleness = 'expired' | 'idle' | 'interrupted'
  *   idle         waiting / interrupted with no activity for 24 h (→ expired:
  *                the model relay and token refresh then refuse it, until the
  *                person's own message picks it up again: addMessage,
- *                reviveSession)
+ *                reviveSession); a main-agent session after idleTtlOf
  *   interrupted  starting / running with a lapsed lease
  */
 export function staleness(
-  r: Pick<DbSession, 'status' | 'expires_at' | 'lease_expires_at'> & { updated_at?: string | null },
+  r: Pick<DbSession, 'status' | 'expires_at' | 'lease_expires_at'> & { updated_at?: string | null; idempotency_key?: string | null },
   now = Date.now(),
 ): Staleness | null {
   if (r.status === 'queued' && r.expires_at && Date.parse(r.expires_at) < now) return 'expired'
@@ -511,12 +522,17 @@ export function staleness(
   if (
     (r.status === 'waiting' || r.status === 'interrupted') &&
     r.updated_at &&
-    Date.parse(r.updated_at) < now - IDLE_TTL_MS &&
+    Date.parse(r.updated_at) < now - idleTtlOf(r) &&
     !(r.lease_expires_at && Date.parse(r.lease_expires_at) >= now)
   ) {
     return 'idle'
   }
   return null
+}
+
+/** How long an idle session of this kind lives: a chat turn's only as long as the next message may continue it (and a little more). */
+function idleTtlOf(r: { idempotency_key?: string | null }): number {
+  return chatTurnOfKey(r.idempotency_key) ? CHAT_SESSION_IDLE_MS + 15 * 60_000 : IDLE_TTL_MS
 }
 
 /**
@@ -561,7 +577,7 @@ export async function reapIfStale(svc: Svc, r: DbSession, now = Date.now()): Pro
     .eq('status', r.status)
   if (to === 'expired') q = q.lt('expires_at', at)
   else if (to === 'interrupted') q = q.lt('lease_expires_at', at)
-  else q = q.lt('updated_at', nowIso(now - IDLE_TTL_MS))
+  else q = q.lt('updated_at', nowIso(now - idleTtlOf(r)))
   const { data } = await q.select(SESSION_SELECT).maybeSingle()
   if (!data) {
     // Lost the race: re-read what won.
@@ -1853,6 +1869,19 @@ export function isOwnAgentFull(err: unknown): boolean {
   return err instanceof LocalAgentError && (err.details as { code?: string } | undefined)?.code === OWN_AGENT_FULL_CODE
 }
 
+/**
+ * Insert a background session. When the computer is full, a main-agent
+ * session kept open only for the person's next message gives up its place
+ * (endWarmChatSessions), and the insert is tried once more.
+ */
+async function insertBackground(svc: Svc, ids: { userId: string; deviceId: string }, row: Record<string, unknown>) {
+  const insert = () => svc.from('local_agent_session').insert(row).select(SESSION_SELECT).maybeSingle()
+  const first = await insert()
+  if (!first.error?.message?.includes(OWN_AGENT_FULL_CODE)) return first
+  const freed = await endWarmChatSessions(svc, { userId: ids.userId, deviceId: ids.deviceId }, WARM_REPLACED_REASON)
+  return freed > 0 ? insert() : first
+}
+
 /** Tell the computer a background session waits for it (handOver rings LAST, after the run is stamped: C10). */
 export async function ringBackgroundSession(svc: Svc, userId: string, sessionId: string): Promise<void> {
   await ringDoorbell(svc, userId, { reason: 'start', sessionId })
@@ -1906,27 +1935,23 @@ export async function createBackgroundSession(
     return { session: toSessionRow(row), created: false, deviceOnline: isOnline(row.device?.last_seen_at) }
   }
   const now = Date.now()
-  const { data, error } = await svc
-    .from('local_agent_session')
-    .insert({
-      user_id: input.userId,
-      workspace_id: input.workspaceId,
-      device_id: input.deviceId,
-      folder_id: null,
-      conversation_id: null,
-      started_by: 'agent',
-      mode: 'background',
-      worker: input.worker,
-      ...(input.model ? { requested_model: input.model } : {}),
-      ...(input.effort ? { requested_effort: input.effort } : {}),
-      agent_run_id: input.agentRunId,
-      request,
-      status: 'queued',
-      expires_at: nowIso(now + BACKGROUND_QUEUED_TTL_MS),
-      idempotency_key: key,
-    })
-    .select(SESSION_SELECT)
-    .maybeSingle()
+  const { data, error } = await insertBackground(svc, input, {
+    user_id: input.userId,
+    workspace_id: input.workspaceId,
+    device_id: input.deviceId,
+    folder_id: null,
+    conversation_id: null,
+    started_by: 'agent',
+    mode: 'background',
+    worker: input.worker,
+    ...(input.model ? { requested_model: input.model } : {}),
+    ...(input.effort ? { requested_effort: input.effort } : {}),
+    agent_run_id: input.agentRunId,
+    request,
+    status: 'queued',
+    expires_at: nowIso(now + BACKGROUND_QUEUED_TTL_MS),
+    idempotency_key: key,
+  })
   if (error || !data) {
     if (error?.code === UNIQUE_VIOLATION) {
       const raced = await sessionByKey(svc, input.userId, key)
@@ -2010,27 +2035,23 @@ export async function createChatTurnSession(
   const existing = await sessionByKey(svc, input.userId, key)
   if (existing) return { session: toSessionRow(await reapIfStale(svc, existing)), created: false }
   const words = personWordsOf(input.personWords)
-  const { data, error } = await svc
-    .from('local_agent_session')
-    .insert({
-      user_id: input.userId,
-      workspace_id: input.workspaceId,
-      device_id: input.deviceId,
-      folder_id: null,
-      conversation_id: null,
-      started_by: input.job === 'main_messages' ? 'person' : 'agent',
-      mode: 'background',
-      worker: input.worker,
-      ...(input.model ? { requested_model: input.model } : {}),
-      ...(input.effort ? { requested_effort: input.effort } : {}),
-      request,
-      ...(words.length ? { start_words: words } : {}),
-      status: 'queued',
-      expires_at: nowIso(Date.now() + CHAT_TURN_QUEUED_TTL_MS),
-      idempotency_key: key,
-    })
-    .select(SESSION_SELECT)
-    .maybeSingle()
+  const { data, error } = await insertBackground(svc, input, {
+    user_id: input.userId,
+    workspace_id: input.workspaceId,
+    device_id: input.deviceId,
+    folder_id: null,
+    conversation_id: null,
+    started_by: input.job === 'main_messages' ? 'person' : 'agent',
+    mode: 'background',
+    worker: input.worker,
+    ...(input.model ? { requested_model: input.model } : {}),
+    ...(input.effort ? { requested_effort: input.effort } : {}),
+    request,
+    ...(words.length ? { start_words: words } : {}),
+    status: 'queued',
+    expires_at: nowIso(Date.now() + CHAT_TURN_QUEUED_TTL_MS),
+    idempotency_key: key,
+  })
   if (error || !data) {
     if (error?.code === UNIQUE_VIOLATION) {
       const raced = await sessionByKey(svc, input.userId, key)
@@ -2051,6 +2072,168 @@ export async function createChatTurnSession(
     throw macRemoved()
   }
   return { session: toSessionRow(row), created: true }
+}
+
+// ── One conversation, one session ───────────────────────────────────────────
+//
+// The person's messages typed in the app are answered in ONE session of their
+// coding agent, not one each: a session that answered stays open (idle, its
+// process parked by the computer's app after ten minutes), and the next
+// message goes into it as the next turn. The session's key and request are
+// moved onto the new turn first (continueChatTurnSession), so everything that
+// reads them (the tool route's checks, the brief, a stop, the settle) follows
+// the turn it works on now. No scheduled turn and no channel's turn does this.
+
+/** Why a session kept open for the next message was ended: another job needed its place, or it can't be continued. */
+export const WARM_REPLACED_REASON = 'Another job needed its place.'
+export const WARM_RENEWED_REASON = 'A new session took over the conversation.'
+
+/** A main-agent session that answered its turn and only waits for the person's next message. Pure. */
+export function isWarmChatSession(r: Pick<DbSession, 'status' | 'last_signal' | 'stop_requested_at' | 'idempotency_key'>): boolean {
+  return r.status === 'waiting' && r.last_signal === 'finish' && !r.stop_requested_at && chatTurnOfKey(r.idempotency_key)?.job === 'main_messages'
+}
+
+async function warmChatSessions(svc: Svc, args: { userId: string; deviceId?: string; conversationId?: string }): Promise<DbSession[]> {
+  let q = svc.from('local_agent_session').select(SESSION_SELECT).eq('user_id', args.userId).eq('mode', 'background').eq('status', 'waiting')
+  if (args.deviceId) q = q.eq('device_id', args.deviceId)
+  const { data, error } = await q.order('updated_at', { ascending: false }).limit(20)
+  if (error) throw new Error(`open main-agent sessions read failed: ${error.message}`)
+  return ((data ?? []) as DbSession[]).filter((r) => isWarmChatSession(r) && (!args.conversationId || chatTurnOfKey(r.idempotency_key)?.conversationId === args.conversationId))
+}
+
+/**
+ * The open session the person's next message in this conversation can go
+ * into, or null: on the same computer, the same coding agent, model and
+ * effort as the job is set to now, used within CHAT_SESSION_IDLE_MS, and
+ * neither older than CHAT_SESSION_MAX_AGE_MS nor past
+ * CHAT_SESSION_MAX_MESSAGES.
+ */
+export async function findWarmChatSession(
+  svc: Svc,
+  args: { userId: string; workspaceId: string; deviceId: string; worker: BackgroundWorkerId; model: string | null; effort: string | null; conversationId: string },
+  now = Date.now(),
+): Promise<DbSession | null> {
+  const row = (await warmChatSessions(svc, args)).find(
+    (r) =>
+      r.workspace_id === args.workspaceId &&
+      r.worker === args.worker &&
+      (r.requested_model ?? null) === args.model &&
+      (r.requested_effort ?? null) === args.effort &&
+      !!r.eve_session_id &&
+      Date.parse(r.updated_at) >= now - CHAT_SESSION_IDLE_MS &&
+      Date.parse(r.created_at) >= now - CHAT_SESSION_MAX_AGE_MS,
+  )
+  if (!row) return null
+  const { data, error } = await svc.from('local_agent_message').select('id').eq('session_id', row.id).eq('user_id', args.userId).limit(CHAT_SESSION_MAX_MESSAGES)
+  if (error) throw new Error(`session messages read failed: ${error.message}`)
+  return ((data ?? []) as unknown[]).length < CHAT_SESSION_MAX_MESSAGES ? row : null
+}
+
+/** End the person's open main-agent sessions (one computer's, or one conversation's): nothing runs in them. How many ended. */
+export async function endWarmChatSessions(svc: Svc, args: { userId: string; deviceId?: string; conversationId?: string }, reason: string): Promise<number> {
+  let ended = 0
+  for (const r of await warmChatSessions(svc, args)) if (await endIdle(svc, r, reason)) ended++
+  return ended
+}
+
+/** The message a turn's words go into its open session with: one per turn, so a retried step sends it once. */
+const chatTurnMessageKey = (turnId: string) => `own-agent-turn-message:${turnId}`
+
+/**
+ * Put the next turn into the open session `session` (findWarmChatSession):
+ * its row first (key, request, the person's words, the last answer cleared),
+ * as one write from exactly the idle state that was read, then the message
+ * the computer hands the agent, then the doorbell. Null when the row moved on
+ * meanwhile (ended, reaped, taken): nothing was written, and the caller makes
+ * a new session. The row goes first because the tool route reads the turn
+ * from it: the agent must never work on the new message as the old turn.
+ *
+ * The row stays `waiting`: no signal on it now reads as "not answered yet"
+ * (own-agent-turn.ts ownAgentTurnEnd), and `claimed_at` is this turn's start.
+ */
+export async function continueChatTurnSession(
+  svc: Svc,
+  session: DbSession,
+  turn: { conversationId: string; turnId: string; request: string; personWords: readonly string[]; text: string },
+): Promise<{ session: SessionRow; messageId: string } | null> {
+  const request = cleanText(turn.request, 'request', LOCAL_AGENT_REQUEST_MAX_BYTES)
+  const text = cleanText(turn.text, 'text', LOCAL_AGENT_MESSAGE_MAX_BYTES)
+  const words = personWordsOf(turn.personWords)
+  const { data, error } = await svc
+    .from('local_agent_session')
+    .update({
+      idempotency_key: chatTurnSessionKey('main_messages', turn.conversationId, turn.turnId),
+      request,
+      start_words: words.length ? words : null,
+      last_signal: null,
+      last_signal_text: null,
+      error: null,
+      claimed_at: nowIso(),
+    })
+    .eq('id', session.id)
+    .eq('user_id', session.user_id)
+    .eq('status', 'waiting')
+    .eq('last_signal', 'finish')
+    .eq('idempotency_key', session.idempotency_key as string)
+    .eq('updated_at', session.updated_at)
+    .is('stop_requested_at', null)
+    .select(SESSION_SELECT)
+    .maybeSingle()
+  if (error) throw new Error(`continuing a main-agent session failed: ${error.message}`)
+  if (!data) return null
+  const row = data as DbSession
+  return { session: toSessionRow(row), messageId: await sendChatTurnMessage(svc, row, turn.turnId, text) }
+}
+
+/** The turn's message into its session, once (a retry finds the one it sent), and the doorbell. */
+export async function sendChatTurnMessage(svc: Svc, row: Pick<DbSession, 'id' | 'user_id'>, turnId: string, text: string): Promise<string> {
+  const key = chatTurnMessageKey(turnId)
+  let messageId = await messageByKey(svc, row.user_id, row.id, key)
+  if (!messageId) {
+    const { data, error } = await svc
+      .from('local_agent_message')
+      .insert({ session_id: row.id, user_id: row.user_id, author: 'agent', text, policy: 'queue', status: 'pending', idempotency_key: key })
+      .select('id')
+      .maybeSingle()
+    messageId = (data as { id?: string } | null)?.id ?? (error?.code === UNIQUE_VIOLATION ? await messageByKey(svc, row.user_id, row.id, key) : null)
+    if (!messageId) throw new Error(`main-agent message insert failed: ${error?.message ?? 'no row'}`)
+    // In the transcript, in order with the computer's events: where this turn's own begin (device.ts lastTurnMessage).
+    const { error: evError } = await svc
+      .from('local_agent_event')
+      .insert({ session_id: row.id, user_id: row.user_id, source: 'server', kind: 'inbound', payload: { author: 'agent', text, policy: 'queue', messageId } })
+    if (evError) console.warn('[local-agent] inbound event insert failed:', evError.message)
+  }
+  await ringDoorbell(svc, row.user_id, { reason: 'message', sessionId: row.id })
+  return messageId
+}
+
+/** The session that has this turn of the person's messages already (a retried step's), or null. */
+export async function chatTurnSession(svc: Svc, userId: string, conversationId: string, turnId: string): Promise<DbSession | null> {
+  return sessionByKey(svc, userId, chatTurnSessionKey('main_messages', conversationId, turnId))
+}
+
+/** Whether the computer took a turn's message: delivered, refused (`failed`), or still on its way. */
+export async function chatTurnMessageState(svc: Svc, userId: string, messageId: string): Promise<'pending' | 'delivered' | 'failed'> {
+  return (await messageTaken(svc, userId, messageId)) ?? 'pending'
+}
+
+/**
+ * The computer never took the turn's message into the open session (it lost
+ * the job, or didn't answer): take the message back and let the session go,
+ * its key given up so the turn can have a new session. False: it took the
+ * message after all, and the turn goes on there. Nothing of the turn ran.
+ */
+export async function dropChatTurnMessage(svc: Svc, args: { userId: string; sessionId: string; messageId: string }): Promise<boolean> {
+  if ((await chatTurnMessageState(svc, args.userId, args.messageId)) !== 'failed' && !(await takeBackMessage(svc, args.userId, args.messageId, null))) return false
+  const at = nowIso()
+  const { error } = await svc
+    .from('local_agent_session')
+    .update({ status: 'cancelled', error: WARM_RENEWED_REASON, stop_requested_at: at, ended_at: at, lease_expires_at: null, idempotency_key: null })
+    .eq('id', args.sessionId)
+    .eq('user_id', args.userId)
+  if (error) throw new Error(`letting a main-agent session go failed: ${error.message}`)
+  await ringDoorbell(svc, args.userId, { reason: 'stop', sessionId: args.sessionId })
+  return true
 }
 
 /**

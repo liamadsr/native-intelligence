@@ -216,7 +216,8 @@ export function fakeDb(seed: Record<string, Row[]> = {}, options: FakeDbOptions 
             }
             // A card's edit job is told by its KEY, as 659's lane index tells it.
             const lane = (r: Row) => !(typeof r.idempotency_key === 'string' && ACTION_KEY_RE.test(r.idempotency_key) && r.mode === 'edit')
-            if (lane(row) && rows.some((r) => live(r) && r.folder_id === row.folder_id && lane(r))) {
+            // (A background job has no folder, and a null folder never collides.)
+            if (row.folder_id && lane(row) && rows.some((r) => live(r) && r.folder_id === row.folder_id && lane(r))) {
               return { data: null, error: { message: 'duplicate key value violates unique constraint "local_agent_session_one_live_per_folder_lane"', code: '23505' } }
             }
           }
