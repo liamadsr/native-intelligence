@@ -6,6 +6,10 @@ import { Check } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import type { Metadata } from 'next'
 import { appUrl } from '@/lib/app-url'
+import { openSignupOn } from '@/lib/billing/open-trial.server'
+
+// What a trial asks for follows the open sign-up switch (migration 740), read again every few minutes.
+export const revalidate = 300
 
 export const metadata: Metadata = {
   title: 'Pricing',
@@ -105,7 +109,8 @@ function FeatureCell({ value }: { value: FeatureValue }) {
   return <span className="block text-center text-sm">{value}</span>
 }
 
-export default function PricingPage() {
+export default async function PricingPage() {
+  const openSignup = await openSignupOn()
   return (
     <PageLayout>
       <main>
@@ -116,8 +121,10 @@ export default function PricingPage() {
               Simple pricing for your whole team.
             </h1>
             <p className="mt-6 text-lg text-muted-foreground max-w-2xl mx-auto">
-              Try everything free for 7 days, then $99 per seat. Add a card to start;
-              cancel before the trial ends and you pay nothing. Every seat gets the whole
+              {openSignup
+                ? 'Try it free for 7 days with no card, then $99 per seat. '
+                : 'Try everything free for 7 days, then $99 per seat. Add a card to start; cancel before the trial ends and you pay nothing. '}
+              Every seat gets the whole
               workspace: mail, chat, bot-free meeting capture, docs, tasks, customers, and
               the agents that work across them.
             </p>
@@ -137,7 +144,7 @@ export default function PricingPage() {
                       <div className="space-y-1">
                         <div className="font-semibold text-foreground">Free trial</div>
                         <div className="text-2xl font-semibold text-foreground">$0</div>
-                        <div className="text-xs text-muted-foreground">7 days &middot; card required</div>
+                        <div className="text-xs text-muted-foreground">7 days &middot; {openSignup ? 'no card needed' : 'card required'}</div>
                       </div>
                     </th>
                     <th className="w-[20%] border-x border-border bg-primary/5 p-4 text-center">

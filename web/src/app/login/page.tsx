@@ -3,6 +3,7 @@ import { getServiceClient } from '@/lib/admin'
 import { resolveSignupInvite } from '@/lib/admin/signup-invites'
 import { isGoogleSignInEnabled } from '@/lib/auth/google-sign-in'
 import { isChatGptSignInEnabled } from '@/lib/chatgpt/config'
+import { openSignupOn } from '@/lib/billing/open-trial.server'
 import { redirect } from 'next/navigation'
 import { accountRedirectTarget } from '@/lib/auth/login-redirect'
 import { LoginForm } from './login-form'
@@ -52,6 +53,7 @@ export default async function AccountLoginPage({
       invitedEmail={invited?.email ?? null}
       chatGptSignIn={isChatGptSignInEnabled()}
       googleOnNi={isGoogleSignInEnabled()}
+      openSignup={await openSignupOn()}
     />
   )
 }

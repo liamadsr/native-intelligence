@@ -2,11 +2,28 @@ import { sendEmail, BASE_URL } from '@/lib/email'
 import { escapeHtml } from '@/lib/email/plain-text-to-html'
 import { getServiceClient } from '@/lib/admin'
 import { requireWorkspace, requireWorkspaceMember } from '@/lib/api-auth'
-import { badRequest, conflict, forbidden, serverError } from '@/lib/api-errors'
+import { badRequest, conflict, forbidden, rateLimited, serverError } from '@/lib/api-errors'
+import { lacksPaidSeat } from '@/lib/billing/open-trial.server'
 import { trackServerEvent } from '@/lib/posthog'
 import { canManageJoining, decideInvite } from '@/lib/workspace-join/roles'
 import { readMembersCanInvite } from '@/lib/workspace-join/settings'
 import { NextResponse, type NextRequest } from 'next/server'
+
+/** Invites a person without a paid seat may send in 24 hours, over all their workspaces. */
+const TRIAL_INVITES_PER_DAY = 10
+
+/** Invites this person sent in the last 24 hours. A read that fails counts as the limit: nothing is sent on a guess. */
+async function invitesToday(userId: string): Promise<number> {
+  const db = getServiceClient()
+  const { data: seats, error: seatsError } = await db.from('member').select('id').eq('user_id', userId)
+  if (seatsError || !seats) return TRIAL_INVITES_PER_DAY
+  const { count, error } = await db
+    .from('invite')
+    .select('id', { count: 'exact', head: true })
+    .in('invited_by', seats.map((seat) => seat.id))
+    .gte('created_at', new Date(Date.now() - 24 * 60 * 60_000).toISOString())
+  return error ? TRIAL_INVITES_PER_DAY : (count ?? 0)
+}
 
 export async function GET() {
   const auth = await requireWorkspace()
@@ -100,6 +117,12 @@ export async function POST(request: NextRequest) {
     .maybeSingle()
 
   if (existingInvite) return conflict('An invite is already pending for this email')
+
+  // Anyone can open an account while open sign-up is on (migration 740), and an
+  // invite is an email to a stranger with words the sender chose.
+  if ((await lacksPaidSeat(user.id)) && (await invitesToday(user.id)) >= TRIAL_INVITES_PER_DAY) {
+    return rateLimited(`On the free trial you can invite ${TRIAL_INVITES_PER_DAY} people a day. Try again tomorrow, or subscribe in Settings → Billing.`)
+  }
 
   const { data: invite, error } = await db
     .from('invite')

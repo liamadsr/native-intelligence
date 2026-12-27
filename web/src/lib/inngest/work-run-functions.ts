@@ -20,6 +20,7 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { inngest } from './client'
+import { isUsageAllowed } from './usage-guard'
 import { getServiceClient } from '@/lib/admin'
 import { packageVisibleTo } from '@/lib/knowledge/package-acl'
 import {
@@ -386,10 +387,9 @@ export const workRunExecute = inngest.createFunction(
       return { ok: true, status: guardStatus, skipped: true }
     }
 
-    // 3. Guard: a run with no task can't proceed. Settle it failed rather than
-    //    dispatching an empty session.
-    if (!ctx.task.trim()) {
-      await step.run('mark-failed-precondition', async () => {
+    // Settle the run failed before any session exists, with why.
+    const failBeforeSession = (error: string) =>
+      step.run('mark-failed-precondition', async () => {
         const { data: run } = await supabase
           .from('agent_run')
           .select('action_id')
@@ -397,7 +397,7 @@ export const workRunExecute = inngest.createFunction(
           .maybeSingle()
         await supabase
           .from('agent_run')
-          .update({ status: 'failed', error_message: 'No task text for this work run.', finished_at: new Date().toISOString() })
+          .update({ status: 'failed', error_message: error, finished_at: new Date().toISOString() })
           .eq('id', agent_run_id)
         const actionId = (run?.action_id as string | null) ?? null
         if (actionId) {
@@ -406,10 +406,15 @@ export const workRunExecute = inngest.createFunction(
         await mirrorAgentRunStatus(
           supabase,
           { agentRunId: agent_run_id, workspaceId: workspace_id },
-          { status: 'failed', error: 'No task text for this work run.' },
+          { status: 'failed', error },
         )
         await emitChildSettled(supabase, { childRunId: agent_run_id, workspaceId: workspace_id })
       })
+
+    // 3. Guard: a run with no task can't proceed. Settle it failed rather than
+    //    dispatching an empty session.
+    if (!ctx.task.trim()) {
+      await failBeforeSession('No task text for this work run.')
       return { ok: false, reason: 'no task' }
     }
 
@@ -458,6 +463,18 @@ export const workRunExecute = inngest.createFunction(
           )
     if (local.kind === 'waiting') return { ok: true, waiting: true, waitId: local.waitId }
     if (local.kind === 'skipped') return { ok: false, reason: local.reason }
+
+    // 3c. On our models, a person whose AI use is over starts no session (a
+    //     no-card trial at its cap, no seat at all): its spend is only counted
+    //     once a turn ends. A model on their own computer costs us nothing.
+    const allowed =
+      local.where === 'local' ||
+      !ctx.triggeredBy ||
+      (await step.run('usage-check', () => isUsageAllowed(supabase, ctx.triggeredBy, workspace_id)))
+    if (!allowed) {
+      await failBeforeSession('Your AI use has run out. Check Settings → Billing, then start it again.')
+      return { ok: false, reason: 'usage limit' }
+    }
 
     const session = await step.run('create-eve-session', () =>
       startWorkEveSession({

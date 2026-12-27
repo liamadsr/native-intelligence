@@ -44,7 +44,7 @@
  */
 
 import { inngest } from './client'
-import { guardBackgroundUsageOnPlan } from './usage-guard'
+import { guardBackgroundUsageOnPlan, guardPaidData } from './usage-guard'
 import {
   enrichContact,
   enrichCompany,
@@ -99,6 +99,7 @@ async function guardUsage(
   record: { table: 'contact' | 'company'; recordId: string },
 ) {
   try {
+    await guardPaidData(data.userId)
     await guardBackgroundUsageOnPlan(data.userId, data.workspaceId)
   } catch (err) {
     // The row was marked pending for this run, which won't happen: back to its

@@ -12,6 +12,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
+import { OPEN_TRIAL_LIMIT_MESSAGE, OPEN_TRIAL_LIMIT_REASON } from '@/lib/billing/open-trial'
 import {
   closeUsageLimit,
   getUsageLimitSnapshot,
@@ -114,6 +115,7 @@ export function UsageLimitDialog() {
 function title(info: UsageLimitInfo | null): string {
   if (!info) return ''
   if (info.message) return info.reason === 'demo_workspace_only' ? 'Only in the demo workspace' : 'The demo\'s AI budget is used up'
+  if (info.reason === OPEN_TRIAL_LIMIT_REASON) return 'Your free trial\'s AI has run out'
   if (info.isPaidPlan) return 'You\'ve used up this month\'s tokens'
   return 'You\'ve used up your allowance'
 }
@@ -121,6 +123,7 @@ function title(info: UsageLimitInfo | null): string {
 function description(info: UsageLimitInfo | null): string {
   if (!info) return ''
   if (info.message) return info.message
+  if (info.reason === OPEN_TRIAL_LIMIT_REASON) return OPEN_TRIAL_LIMIT_MESSAGE
   if (info.isPaidPlan) {
     const resetCopy = formatResetCopy(info.usageResetDate)
     const resetLine = resetCopy

@@ -122,7 +122,7 @@ import {
   type ProspectingRunCancelEvent,
   type ProspectingRunRequestedEvent,
 } from './client'
-import { guardBackgroundUsage, guardBackgroundUsageOnPlan } from './usage-guard'
+import { guardBackgroundUsageOnPlan, guardPaidDataRun } from './usage-guard'
 import { chatgptPlanFor } from '@/lib/chatgpt/plan-route'
 import { planDeepSearch } from '@/lib/web-research/plan-deep-search'
 import { getServiceClient } from '@/lib/supabase/service'
@@ -339,7 +339,7 @@ export const prospectingRunExecute = inngest.createFunction(
             supabase,
             deepSearch: planSearcher ? (args) => planDeepSearch(args, planSearcher) : deepSearch,
             now: () => new Date(),
-            guardUsage: planSearcher ? async (id, ws) => { await guardBackgroundUsageOnPlan(id, ws) } : guardBackgroundUsage,
+            guardUsage: planSearcher ? async (id, ws) => { await guardBackgroundUsageOnPlan(id, ws) } : guardPaidDataRun,
             // Discovery's parked-domain gate — one GET per candidate domain,
             // so a for-sale page never becomes a row (see ./parked).
             probeDomain: probeParkedDomain,

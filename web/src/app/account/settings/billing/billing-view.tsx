@@ -32,6 +32,8 @@ interface BillingStatus {
     ends_at: string | null
     days_remaining: number
   }
+  /** A trial with no card, running or over; null (or absent, from an older server) for everyone else. */
+  open_trial?: { active: boolean; ends_at: string; days_remaining: number; ai_used_percent: number } | null
   credits: {
     balance_usd: number
     lifetime_granted_usd: number
@@ -161,6 +163,9 @@ export function BillingView() {
   }
 
   const isSubscriber = status.plan.name === 'subscriber'
+  const openTrial = status.open_trial ?? null
+  // The first subscription starts with a card-backed trial unless one with no card came before it.
+  const subscribeLabel = openTrial ? 'Subscribe' : 'Start free trial'
   const usagePercent = status.usage.cost_limit
     ? Math.min(100, (status.usage.cost_used / status.usage.cost_limit) * 100)
     : 0
@@ -201,7 +206,7 @@ export function BillingView() {
               <div>
                 <div className="flex items-center gap-2">
                   <span className="font-medium">
-                    {isSubscriber ? 'Pro' : 'No plan'}
+                    {isSubscriber ? 'Pro' : openTrial?.active ? 'Free trial' : 'No plan'}
                   </span>
                   {isSubscriber ? (
                     <Badge variant="default" className="text-xs">
@@ -209,7 +214,7 @@ export function BillingView() {
                     </Badge>
                   ) : (
                     <Badge variant="secondary" className="text-xs">
-                      Inactive
+                      {openTrial?.active ? 'Active' : 'Inactive'}
                     </Badge>
                   )}
                 </div>
@@ -230,7 +235,11 @@ export function BillingView() {
                   </p>
                 ) : (
                   <p className="text-sm text-muted-foreground">
-                    Start a free trial to use Native Intelligence.
+                    {openTrial?.active
+                      ? `${openTrial.days_remaining} day${openTrial.days_remaining !== 1 ? 's' : ''} left. No card on file, so nothing is charged when it ends.`
+                      : openTrial
+                        ? 'Your free trial has ended. Subscribe to keep using Native Intelligence.'
+                        : 'Start a free trial to use Native Intelligence.'}
                   </p>
                 )}
               </div>
@@ -262,13 +271,25 @@ export function BillingView() {
                 ) : (
                   <Crown className="mr-1.5 h-3.5 w-3.5" />
                 )}
-                Start free trial
+                {subscribeLabel}
               </Button>
             )}
           </div>
 
+          {openTrial?.active && (
+            <div className="p-4">
+              <div className="mb-2 flex items-center justify-between">
+                <span className="text-sm text-muted-foreground">AI used in this trial</span>
+                <span className="text-xs tabular-nums text-muted-foreground">{openTrial.ai_used_percent}%</span>
+              </div>
+              <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
+                <div className="h-full rounded-full bg-primary" style={{ width: `${openTrial.ai_used_percent}%` }} />
+              </div>
+            </div>
+          )}
+
           {/* Usage */}
-          {status.usage.cost_limit != null && (
+          {!openTrial && status.usage.cost_limit != null && (
             <div className="p-4">
               <div className="mb-2 flex items-center justify-between">
                 <span className="text-sm text-muted-foreground">AI Usage This Period</span>
@@ -303,15 +324,20 @@ export function BillingView() {
       </div>
 
       {/* Credits */}
-      <CreditsSection
-        credits={status.credits}
-        actionLoading={actionLoading}
-        onBuy={handleBuyCredits}
-      />
+      {/* Credits don't lift a no-card trial's limit, so none are sold on it. */}
+      {!openTrial?.active && (
+        <CreditsSection
+          credits={status.credits}
+          actionLoading={actionLoading}
+          onBuy={handleBuyCredits}
+        />
+      )}
 
       {/* Plans comparison table */}
       <PlanComparisonTable
         isSubscriber={isSubscriber}
+        subscribeLabel={subscribeLabel}
+        cardNote={!isSubscriber && !openTrial ? 'Card required' : ''}
         hasStripe={status.subscription?.has_stripe ?? false}
         actionLoading={actionLoading}
         onUpgrade={handleUpgrade}
@@ -473,12 +499,16 @@ function FeatureCell({ value }: { value: FeatureValue }) {
 
 function PlanComparisonTable({
   isSubscriber,
+  subscribeLabel,
+  cardNote,
   hasStripe,
   actionLoading,
   onUpgrade,
   onManage,
 }: {
   isSubscriber: boolean
+  subscribeLabel: string
+  cardNote: string
   hasStripe: boolean
   actionLoading: string | null
   onUpgrade: () => void
@@ -522,7 +552,7 @@ function PlanComparisonTable({
               <th className="p-4" />
               <td className="p-4 text-center">
                 <span className="text-xs text-muted-foreground">
-                  {!isSubscriber ? 'Card required' : ''}
+                  {cardNote}
                 </span>
               </td>
               <td className="border-x bg-background p-4 text-center">
@@ -555,7 +585,7 @@ function PlanComparisonTable({
                     {actionLoading === 'upgrade' && (
                       <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
                     )}
-                    Start free trial
+                    {subscribeLabel}
                   </Button>
                 )}
               </td>

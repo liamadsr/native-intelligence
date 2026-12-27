@@ -53,6 +53,7 @@
  *    is left input-available, never force-completed.
  */
 
+import { OPEN_TRIAL_LIMIT_MESSAGE, OPEN_TRIAL_LIMIT_REASON } from '@/lib/billing/open-trial'
 import { browserTimeZone } from '@/lib/chat-cards/calendar'
 import { currentSurroundings } from '@/lib/sky/surroundings'
 import { turnRouteSignals, type TurnRouteSignals } from '@/lib/ai/model-route'
@@ -3750,6 +3751,7 @@ function usageLimitMintMessage(body: Record<string, unknown>): string {
   if (reason === 'subscription_required') {
     return 'Your Native Intelligence trial or subscription isn\'t active. Start a free trial or update billing in Settings → Billing to keep going.'
   }
+  if (reason === OPEN_TRIAL_LIMIT_REASON) return OPEN_TRIAL_LIMIT_MESSAGE
   // A demo workspace's refusals (migration 669) carry their own plain words.
   if (reason === 'demo_cost_limit_exceeded' || reason === 'demo_workspace_only') {
     const own = str(body.message)

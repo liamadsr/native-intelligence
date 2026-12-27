@@ -45,6 +45,8 @@
  */
 import { createHash } from 'crypto'
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { NEEDS_SEAT_MESSAGE } from '@/lib/billing/open-trial'
+import { lacksPaidSeat } from '@/lib/billing/open-trial.server'
 import { chatgptPlanFor } from '@/lib/chatgpt/plan-route'
 import { inngest } from '@/lib/inngest/client'
 import { mirrorEvalRunQueued, settleEvalWorkFromRow } from '@/lib/work/eval-run-mirror'
@@ -99,7 +101,8 @@ export class EvalRunError extends Error {
       | 'EVAL_SPEED_UNAVAILABLE'
       | 'EVAL_RUN_NOT_FOUND'
       | 'EVAL_RUN_INSERT_FAILED'
-      | 'EVAL_USAGE_UNAVAILABLE',
+      | 'EVAL_USAGE_UNAVAILABLE'
+      | 'EVAL_NEEDS_SEAT',
     message: string,
   ) {
     super(message)
@@ -215,6 +218,8 @@ export async function startEvalRun(
   } catch {
     throw new EvalRunError('EVAL_USAGE_UNAVAILABLE', "The usage check couldn't be read, so the run wasn't queued. Try again in a moment.")
   }
+  // An eval run has its own budget, outside a no-card trial's cap (migration 740).
+  if (!onPlan && (await lacksPaidSeat(args.userId))) throw new EvalRunError('EVAL_NEEDS_SEAT', NEEDS_SEAT_MESSAGE)
   const speed: EvalSpeed = args.speed ?? 'instant'
   // Refuse a watched speed rather than queue a run that cannot finish. The
   // driver below is `server` whatever the speed says, and the server driver

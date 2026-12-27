@@ -6,10 +6,13 @@ const hoisted = vi.hoisted(() => ({
   mirrorQueued: vi.fn(async () => ({})),
   settleFromRow: vi.fn(async () => {}),
   onPlan: vi.fn(async (_userId: string) => false),
+  lacksPaidSeat: vi.fn(async (_userId: string) => false),
 }))
 vi.mock('@/lib/inngest/client', () => ({ inngest: { send: hoisted.send } }))
 // Whether the person runs on their own ChatGPT plan (src/lib/chatgpt/plan-route.ts).
 vi.mock('@/lib/chatgpt/plan-route', () => ({ chatgptPlanFor: hoisted.onPlan }))
+// Whether they hold no paid seat (src/lib/billing/open-trial.server.ts).
+vi.mock('@/lib/billing/open-trial.server', () => ({ lacksPaidSeat: hoisted.lacksPaidSeat }))
 // The work-ledger mirror (Sequence row 6); its own suite covers what it writes.
 vi.mock('@/lib/work/eval-run-mirror', () => ({
   mirrorEvalRunQueued: hoisted.mirrorQueued,
@@ -121,6 +124,13 @@ describe('startEvalRun', () => {
     )
     expect(payload.status).toBe('queued')
     expect(payload.started_by).toBe(USER)
+  })
+
+  it('queues nothing for a person with no paid seat: a trial’s cap can’t see an eval run (migration 740)', async () => {
+    hoisted.lacksPaidSeat.mockResolvedValueOnce(true)
+    const { client, queries } = fixture()
+    await expect(startEvalRun(client, { workspaceId: WS, userId: USER, suiteId: SUITE, mode: 'batch' })).rejects.toMatchObject({ code: 'EVAL_NEEDS_SEAT' })
+    expect(queries.filter((q) => q.op === 'insert')).toHaveLength(0)
   })
 
   // The trials and the judges run on the person's own plan: their run costs

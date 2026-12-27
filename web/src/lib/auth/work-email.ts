@@ -23,6 +23,11 @@
  * `public.invite`, which is why the client pre-check is skipped when the
  * login form was reached from an invite link (`?redirect=/invite/...`).
  *
+ * OPEN SIGN-UP SWITCHES THE RULE OFF. While `open_signup.enabled` is true
+ * (migration 740, off by default) the hook lets any address in but a
+ * throwaway one (`DISPOSABLE_EMAIL_DOMAINS`), and the login page passes
+ * `openSignup` so the form asks for the same.
+ *
  * KEEP `FREE_EMAIL_DOMAINS` IN SYNC with `public.is_free_email_domain`
  * (migration 241). The database list is the one that decides; this list only
  * decides whether the form bothers the server. Drift is not a security bug,
@@ -65,6 +70,22 @@ export const FREE_EMAIL_DOMAINS: ReadonlySet<string> = new Set([
 ])
 
 /**
+ * Throwaway mailboxes: refused even while open sign-up is on. KEEP IN SYNC
+ * with `public.is_disposable_email_domain` (migration 740, which decides).
+ */
+export const DISPOSABLE_EMAIL_DOMAINS: ReadonlySet<string> = new Set([
+  'mailinator.com', 'guerrillamail.com', '10minutemail.com', 'temp-mail.org',
+  'yopmail.com', 'sharklasers.com', 'trashmail.com', 'getnada.com',
+])
+
+/** What the hook says to a throwaway address while open sign-up is on. */
+export const DISPOSABLE_EMAIL_MESSAGE =
+  "Temporary email addresses can't be used to sign up. Use an address you keep."
+
+/** Shown under the email field while open sign-up is on. */
+export const OPEN_SIGNUP_HINT = 'Free for 7 days, no card needed.'
+
+/**
  * The message the server hook returns when it rejects a signup. The client
  * shows the same words so the inline pre-check and the server rejection read
  * identically. Also used as the marker the OAuth callback matches on.
@@ -96,6 +117,12 @@ export function emailDomain(email: string | null | undefined): string | null {
 export function isFreeEmailDomain(email: string | null | undefined): boolean {
   const domain = emailDomain(email)
   return domain !== null && FREE_EMAIL_DOMAINS.has(domain)
+}
+
+/** True when the address is on a throwaway domain. */
+export function isDisposableEmail(email: string | null | undefined): boolean {
+  const domain = emailDomain(email)
+  return domain !== null && DISPOSABLE_EMAIL_DOMAINS.has(domain)
 }
 
 /** True when a syntactically usable address is NOT on a free-mail domain. */

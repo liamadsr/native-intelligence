@@ -18,6 +18,7 @@ import {
 import { formatRelativeTime } from '@/lib/campaign-utils'
 import { SignupInviteForm } from './signup-invite-form'
 import { SignupInviteActions } from './signup-invite-actions'
+import { OpenSignupCard } from './open-signup-card'
 
 export const dynamic = 'force-dynamic'
 
@@ -50,6 +51,8 @@ export default async function InvitesPage() {
         <MetricCard title="Signed up" value={counts.used} />
         <MetricCard title="Expired" value={counts.expired} />
       </div>
+
+      <OpenSignupCard />
 
       <Card className="mt-6">
         <CardHeader>
