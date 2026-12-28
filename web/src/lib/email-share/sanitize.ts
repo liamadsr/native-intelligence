@@ -44,6 +44,9 @@ export function sanitizeSharedEmailHtml(html: string, opts: { images?: boolean }
       '*': ['style', 'class', 'title', 'align', 'valign', 'bgcolor', 'color', 'width', 'height', 'border', 'cellpadding', 'cellspacing'],
       a: ['href', 'target', 'rel'],
       img: ['src', 'alt'],
+      // A cell over several columns or rows, as the app keeps them (email-sanitize.ts).
+      td: ['colspan', 'rowspan'],
+      th: ['colspan', 'rowspan'],
     },
     allowedSchemes: ['http', 'https', 'mailto', 'cid'],
     allowedSchemesByTag: { img: ['http', 'https', 'cid', 'data'] },
