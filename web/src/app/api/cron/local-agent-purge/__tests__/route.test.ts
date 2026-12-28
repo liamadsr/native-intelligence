@@ -63,7 +63,7 @@ describe('GET /api/cron/local-agent-purge', () => {
     hoisted.purge.mockResolvedValueOnce({ ...result, ok: false })
     const res = await GET(request())
     expect(res.status).toBe(500)
-    // So is a failed purge of the short jobs' rows (741).
+    // So is a failed purge of the short jobs' rows (742).
     hoisted.purgeTasks.mockResolvedValueOnce({ ok: false, deleted: 0 })
     expect((await GET(request())).status).toBe(500)
   })

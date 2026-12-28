@@ -285,7 +285,7 @@ describe('starts with no choice stay on Native Intelligence’s own agent, whate
   })
 
   /*
-   * The other sibling (migration 741): one short task or one meeting turn of
+   * The other sibling (migration 742): one short task or one meeting turn of
    * a job the person set to their own coding agent. Same intent, same start.
    */
   it('in the code: the short task start has one caller, and always starts a background job', () => {

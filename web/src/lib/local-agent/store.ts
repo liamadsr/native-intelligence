@@ -1011,7 +1011,7 @@ export async function settleActionRunStatus(svc: Svc, before: DbSession | null, 
       }
       return
     }
-    // A short task (741) has no run either: whoever waits for it reads its row (own-agent-task.ts).
+    // A short task (742) has no run either: whoever waits for it reads its row (own-agent-task.ts).
     if (ownAgentTaskOfKey(after.idempotency_key)) {
       try {
         const { settleOwnAgentTask } = await import('./own-agent-task')
@@ -2090,7 +2090,7 @@ export async function createChatTurnSession(
 /**
  * Hand one short piece of work (a title, a draft, a memory pass, a turn of
  * the meeting copilot) to the person's own Claude Code, Codex or GitHub
- * Copilot (models-and-jobs, migration 741). ONE caller:
+ * Copilot (models-and-jobs, migration 742). ONE caller:
  * src/lib/local-agent/own-agent-task.ts, after it checked the computer is
  * ready. The person-agent test holds it to that caller.
  *

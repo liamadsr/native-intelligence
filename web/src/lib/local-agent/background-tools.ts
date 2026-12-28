@@ -462,7 +462,7 @@ export async function chatTurnToolPrecheck(
 // ── One short task on the person's own coding agent ─────────────────────────
 //
 // A title, a draft, a memory pass, the look-ahead, or one turn of the meeting
-// copilot (own-agent-task.ts, migration 741). A one-shot has two tools:
+// copilot (own-agent-task.ts, migration 742). A one-shot has two tools:
 // get_job_brief, and submit_answer, whose input is the answer's own schema and
 // is checked here so a wrong shape can be put right at once. A meeting turn
 // has get_job_brief and the turn's own ceiling, run by live-tool-call.ts under

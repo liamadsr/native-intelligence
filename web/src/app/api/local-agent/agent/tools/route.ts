@@ -25,7 +25,7 @@
  * turn of the person's main agent (src/lib/chat/own-agent-turn.ts) gets the
  * main chat's tools for its caller class on a coding agent, with
  * `get_job_brief` first (background-tools.ts chatTurnToolsAnswer). One that does a
- * short task (741: a title, a draft, a meeting turn) gets that task's tools
+ * short task (742: a title, a draft, a meeting turn) gets that task's tools
  * (background-tools.ts taskToolsAnswer).
  */
 import { NextResponse } from 'next/server'

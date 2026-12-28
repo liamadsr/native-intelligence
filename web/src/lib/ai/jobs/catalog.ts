@@ -136,7 +136,7 @@ export const LOCAL_ENGINE_JOBS: ReadonlySet<JobKey> = new Set<JobKey>([
  * at least 0.2.127 (CODING_AGENTS' minBackgroundVersion, checked per
  * computer in own-agent.ts).
  *   - drafts, memory, recording_notes, briefings' look-ahead: one short task
- *     for a caller that waits (own-agent-task.ts, migration 741). Meeting
+ *     for a caller that waits (own-agent-task.ts, migration 742). Meeting
  *     prep is a work run, handed over as dreamer's and helpers' are;
  *   - meetings: each turn of the live agent and the pass after the meeting
  *     (own-agent-live-turn.ts), with the turn's own tools and ceiling.

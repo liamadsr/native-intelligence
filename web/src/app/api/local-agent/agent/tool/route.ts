@@ -68,7 +68,7 @@
  *    person's own message is person_remote, a scheduled turn unattended; the
  *    reviewer's evidence the person's message stored at the hand-over).
  *
- * 11. One short task on the person's own coding agent (741: a title, a draft,
+ * 11. One short task on the person's own coding agent (742: a title, a draft,
  *    a turn of the meeting copilot): only that task's tools
  *    (background-tools.ts taskToolCall), after the same checks as 9.
  *

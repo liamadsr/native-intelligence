@@ -1,7 +1,7 @@
 /**
  * The key of a background session that does one short piece of work on the
  * person's own coding agent (store.ts createOwnAgentTaskSession; migration
- * 741's own_agent_task row). Its own small module, no imports: the Mac body's
+ * 742's own_agent_task row). Its own small module, no imports: the Mac body's
  * checks and the store read it without loading each other.
  */
 

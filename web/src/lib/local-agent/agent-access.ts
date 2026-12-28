@@ -247,7 +247,7 @@ export interface ChatTurnBackgroundBody {
 
 /**
  * A background job that does one short task (store.ts createOwnAgentTaskSession,
- * migration 741): no run, its task in its key. Served by background-tools.ts
+ * migration 742): no run, its task in its key. Served by background-tools.ts
  * taskToolsAnswer and taskToolCall alone.
  */
 export interface TaskBackgroundBody {
@@ -361,7 +361,7 @@ export async function authorizeMacBody(request: Request, svc: SupabaseClient, op
         },
       }
     }
-    // One short task (741): its row in its key.
+    // One short task (742): its row in its key.
     const taskId = row && !row.agent_run_id ? ownAgentTaskOfKey(session.idempotency_key) : null
     if (taskId && row?.worker) {
       return {

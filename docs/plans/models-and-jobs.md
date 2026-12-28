@@ -1457,13 +1457,13 @@ The line held to is unchanged: the unmodified program runs on the person's compu
 own sign-in. We never see or keep that sign-in, and no model call of ours goes through their
 plan. What is handed over is the task.
 
-**One short task** (`src/lib/local-agent/own-agent-task.ts`, migration 741). A caller that waits
+**One short task** (`src/lib/local-agent/own-agent-task.ts`, migration 742). A caller that waits
 (a title, a draft, a memory pass, one meeting turn) writes an `own_agent_task` row and starts the
 same restricted background session as every other handed-over job, its key naming the row. The
 agent reads `get_job_brief`, and hands in `submit_answer`, whose input is the answer's own JSON
 Schema: a wrong shape is refused with what is wrong, so it can be put right. The caller polls. The
 private text is cleared when it stops waiting, and `local-agent-purge` deletes the row after a day.
-Without migration 741 all of this runs on our models.
+Without migration 742 all of this runs on our models.
 
 **One-shots** (`src/lib/eve/utility/own-agent-utility.ts`): `runUtilityTask` hands the kind's own
 prompt and message over. Not picked up, failed or out of time: the job's "if it can't be reached"
@@ -1497,4 +1497,4 @@ against the person's plan.
 
 No real agent has done any of this: the tests stand in for the computer. To see on a real one: a
 draft, a memory pass, a meeting with the copilot on (how many nudges arrive in time, how many
-notices show) and the pass after it. Migration 741 was run twice on PGlite, not on the server.
+notices show) and the pass after it. Migration 742 was run twice on PGlite, not on the server.

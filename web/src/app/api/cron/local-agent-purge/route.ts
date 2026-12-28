@@ -14,7 +14,7 @@ export const maxDuration = 60
  * src/lib/local-agent/retention.ts. First, the jobs left idle past their
  * time are reaped (store.ts reapStaleSessions), so a question nobody
  * answered stops reading as waiting on the person. Last, the short tasks handed
- * to a coding agent (own_agent_task, 741) go after a day.
+ * to a coding agent (own_agent_task, 742) go after a day.
  *
  * Schedule: daily from the server's cron at 03:40 UTC (vercel.json), GET with
  * `Authorization: Bearer ${CRON_SECRET}`.

@@ -1,5 +1,5 @@
 /**
- * One short task on the person's own coding agent (migration 741): handed over
+ * One short task on the person's own coding agent (migration 742): handed over
  * as a restricted background session, waited for, and its private text gone
  * whatever became of it. Plus its tools: a one-shot can only read its brief and
  * hand in an answer of the right shape; a meeting turn's calls run under the
@@ -148,7 +148,7 @@ describe('runOwnAgentTask', () => {
     expect(session().stop_requested_at).toBeTruthy()
   })
 
-  it('a database without migration 741 says it isn’t ready, and starts nothing', async () => {
+  it('a database without migration 742 says it isn’t ready, and starts nothing', async () => {
     const none = { from: () => ({ insert: () => ({ select: () => ({ single: async () => ({ data: null, error: { code: 'PGRST205', message: 'no table' } }) }) }) }) }
     expect(await runOwnAgentTask(none as never, args(), FAST)).toMatchObject({ kind: 'lost', notReady: true, began: false })
   })

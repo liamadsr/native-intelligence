@@ -187,7 +187,7 @@ async function closeTask(svc: Svc, taskId: string): Promise<void> {
   if (error) console.warn('[own-agent-task] closing failed:', error.message)
 }
 
-/** Delete the rows older than a day (the daily purge). A database without 741 has none. */
+/** Delete the rows older than a day (the daily purge). A database without 742 has none. */
 export async function purgeOwnAgentTasks(svc: Svc, now = Date.now()): Promise<{ ok: boolean; deleted: number }> {
   const { count, error } = await svc
     .from('own_agent_task')
@@ -201,7 +201,7 @@ export async function purgeOwnAgentTasks(svc: Svc, now = Date.now()): Promise<{ 
   return { ok: true, deleted: count ?? 0 }
 }
 
-/** The database is from before migration 741. Pure. */
+/** The database is from before migration 742. Pure. */
 function isMissingTable(error: { code?: string; message?: string }): boolean {
   return error.code === '42P01' || error.code === 'PGRST205'
 }

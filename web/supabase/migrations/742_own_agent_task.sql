@@ -1,11 +1,11 @@
 -- ============================================================
--- 741: short jobs and meetings on the person's own coding agent
+-- 742: short jobs and meetings on the person's own coding agent
 --      (docs/plans/models-and-jobs.md, "Built: every job that can run on
 --      your own coding agent")
 -- ============================================================
--- NUMBER: 741 is the first free number after main's newest (740) when this
+-- NUMBER: 742 is the first free number after main's newest (741) when this
 -- was written. Re-list main's migrations before merging, and renumber (the
--- file, this line and src/lib/ai/jobs/__tests__/migration-741.pglite.test.ts)
+-- file, this line and src/lib/ai/jobs/__tests__/migration-742.pglite.test.ts)
 -- if main took it meanwhile.
 --
 -- HOW TO APPLY: on the server's database, as the row "Apply a database
@@ -70,7 +70,7 @@ revoke all on table public.own_agent_task from public, anon, authenticated;
 grant select, insert, update, delete on table public.own_agent_task to service_role;
 
 comment on table public.own_agent_task is
-  'One short piece of work on the person''s own coding agent (741): its background session''s key names it. Service role only; its private text is cleared when the answer is read, and the row purged after a day.';
+  'One short piece of work on the person''s own coding agent (742): its background session''s key names it. Service role only; its private text is cleared when the answer is read, and the row purged after a day.';
 
 -- 2. One more call, atomically ---------------------------------------------------
 

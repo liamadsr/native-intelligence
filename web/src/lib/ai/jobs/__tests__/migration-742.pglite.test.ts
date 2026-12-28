@@ -1,5 +1,5 @@
 /**
- * Migration 741 (short jobs and meetings on the person's own coding agent:
+ * Migration 742 (short jobs and meetings on the person's own coding agent:
  * own_agent_task and own_agent_task_add_call), RUN on PGlite twice, and its
  * rules asserted. Plus text checks that run everywhere.
  *
@@ -12,8 +12,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { attempt, loadPglite, runFile, SUPABASE_BASE, type Db } from './pglite-migrations'
 
 const DIR = join(process.cwd(), 'supabase/migrations')
-const SQL_741 = readFileSync(join(DIR, '741_own_agent_task.sql'), 'utf8')
-const FLAT = SQL_741.split('\n').filter((l) => !l.trim().startsWith('--')).join('\n').replace(/\s+/g, ' ')
+const SQL_742 = readFileSync(join(DIR, '742_own_agent_task.sql'), 'utf8')
+const FLAT = SQL_742.split('\n').filter((l) => !l.trim().startsWith('--')).join('\n').replace(/\s+/g, ' ')
 
 // Made-up people, workspaces and computers.
 const ANA = '0a000000-0000-4000-8000-00000000000a'
@@ -25,10 +25,10 @@ const insertTask = (over: { id?: string; jobKey?: string; kind?: string; calls?:
   `insert into public.own_agent_task (${over.id ? 'id, ' : ''}user_id, workspace_id, device_id, job_key, kind, ${over.calls ? 'calls, ' : ''}expires_at)
    values (${over.id ? `'${over.id}', ` : ''}'${ANA}', '${TEAM}', '${ANA_MAC}', '${over.jobKey ?? 'drafts'}', '${over.kind ?? 'email_draft_reply'}', ${over.calls ? `'${over.calls}'::jsonb, ` : ''}now() + interval '5 minutes')`
 
-describe('migration 741 (text checks)', () => {
-  it('is the only 741, in its own transaction, guarded, additive, and reloads the schema', () => {
+describe('migration 742 (text checks)', () => {
+  it('is the only 742, in its own transaction, guarded, additive, and reloads the schema', () => {
     const numbers = readdirSync(DIR).map((f) => Number(f.split('_')[0]))
-    expect(numbers.filter((n) => n === 741)).toHaveLength(1)
+    expect(numbers.filter((n) => n === 742)).toHaveLength(1)
     expect(FLAT).not.toMatch(/drop table|drop column|delete from|alter table public\.(?!own_agent_task )/i)
     expect(FLAT).toMatch(/^\s*begin; SET LOCAL lock_timeout = '5s';/)
     expect(FLAT).toContain("notify pgrst, 'reload schema'; commit;")
@@ -44,7 +44,7 @@ describe('migration 741 (text checks)', () => {
 
 const PGlite = await loadPglite()
 
-describe.skipIf(!PGlite)('migration 741 on PGlite (applied twice)', () => {
+describe.skipIf(!PGlite)('migration 742 on PGlite (applied twice)', () => {
   let db: Db
 
   beforeAll(async () => {
@@ -52,8 +52,8 @@ describe.skipIf(!PGlite)('migration 741 on PGlite (applied twice)', () => {
     await db.exec(SUPABASE_BASE)
     await db.exec('create table if not exists public.workspace (id uuid primary key);')
     await db.exec(`insert into auth.users values ('${ANA}'); insert into public.workspace (id) values ('${TEAM}');`)
-    await runFile(db, SQL_741)
-    await runFile(db, SQL_741)
+    await runFile(db, SQL_742)
+    await runFile(db, SQL_742)
   })
 
   afterAll(async () => {
