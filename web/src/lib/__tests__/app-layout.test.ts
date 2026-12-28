@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { setMainFilled } from '@/app/account/(dashboard)/side-panels/side-panel-store'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { applyAppLayout, getAppLayout, getChatSize, leaveFullChat, setChatSize, APP_LAYOUT_STORAGE_KEY, CHAT_HIDDEN_STORAGE_KEY } from '../app-layout'
+import { applyAppLayout, getAppLayout, getChatSize, leaveFullChat, setChatSize, APP_LAYOUT_STORAGE_KEY, CHAT_HIDDEN_STORAGE_KEY, DEFAULT_APP_LAYOUT } from '../app-layout'
 import { applyBackground, getStoredBackgroundId } from '../app-background'
 import { frontCard, holdFrontCard, showChat } from '@/components/chat-cards/front-card'
 
@@ -19,11 +19,12 @@ describe('the app layout', () => {
     applyAppLayout('floating')
   })
 
-  it('floats until the person picks full width', () => {
-    expect(getAppLayout()).toBe('floating')
-    expect(window.localStorage.getItem(APP_LAYOUT_STORAGE_KEY)).toBeNull()
+  it('stores either pick, so nothing stored is nobody’s choice', () => {
+    expect(DEFAULT_APP_LAYOUT).toBe('wide')
+    expect(window.localStorage.getItem(APP_LAYOUT_STORAGE_KEY)).toBe('floating')
     applyAppLayout('wide')
     expect(getAppLayout()).toBe('wide')
+    expect(window.localStorage.getItem(APP_LAYOUT_STORAGE_KEY)).toBe('wide')
   })
 
   it('keeps a background per layout: the sky floating, plain full width until picked', () => {
@@ -35,6 +36,16 @@ describe('the app layout', () => {
     applyBackground('none')
     applyAppLayout('floating')
     expect(getStoredBackgroundId()).toBe('sky')
+  })
+
+  it('full width keeps the background picked before it was the default, until it has one of its own', () => {
+    applyBackground('custom')
+    applyAppLayout('wide')
+    expect(getStoredBackgroundId()).toBe('custom')
+    applyBackground('none')
+    expect(getStoredBackgroundId()).toBe('none')
+    applyAppLayout('floating')
+    expect(getStoredBackgroundId()).toBe('custom')
   })
 
   it('goes back from full to the side', () => {

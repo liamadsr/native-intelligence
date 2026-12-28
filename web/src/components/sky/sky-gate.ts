@@ -3,7 +3,7 @@
 /**
  * Which motion the shell backdrop runs: the live sky when it's the app's
  * background (Preferences → Background → Sky, `<html data-app-bg="sky">`, the
- * default, or, in dev, a `?sky=` / `?skyTime=` override in the URL), the
+ * floating layout's default, or, in dev, a `?sky=` / `?skyTime=` override in the URL), the
  * dotted twinkle otherwise. Tiny on purpose: the dashboard shell reads it
  * statically and fetches the WebGL module only when it's the sky.
  *

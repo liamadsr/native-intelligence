@@ -1,12 +1,14 @@
 /**
  * The app's layout (Preferences → Layout), a choice kept on this device:
  *
- *   floating  the default: the rail, the panels and the pages are glass cards
- *             floating over the background.
- *   wide      a traditional app window: the rail, its list panel and the page
+ *   wide      the default: a traditional app window: the rail, its list panel and the page
  *             fill the window edge to edge, a hairline between them, and the
  *             chat is a column beside the page, the whole window, or hidden (ChatSize).
  *             Each column is as wide as the person drags it (lib/wide-columns.ts).
+ *   floating  the rail, the panels and the pages are glass cards floating over
+ *             the background.
+ *
+ * Only a pick is stored, either one, so nothing stored is nobody's choice.
  *
  * Both are attributes on <html>, set before first paint (theme-script.tsx),
  * and what `wide` looks like is CSS (styles/app-layout-wide.css, from `md` up
@@ -17,6 +19,8 @@
  * components/use-app-layout.ts.
  */
 export type AppLayout = 'floating' | 'wide'
+
+export const DEFAULT_APP_LAYOUT: AppLayout = 'wide'
 
 /** The chat while a page is open, in `wide`: a column beside it, the whole window, or put away. */
 export type ChatSize = 'side' | 'full' | 'hidden'
@@ -35,7 +39,7 @@ export function columnKeptHidden(): boolean {
   }
 }
 
-/** The layout on screen. */
+/** The layout on screen: what the theme script put there, from the person's pick or the default. */
 export function getAppLayout(): AppLayout {
   if (typeof document === 'undefined') return 'floating'
   return document.documentElement.getAttribute(APP_LAYOUT_ATTR) === 'wide' ? 'wide' : 'floating'
@@ -51,8 +55,7 @@ export function applyAppLayout(layout: AppLayout): void {
     html.removeAttribute(CHAT_SIZE_ATTR)
   }
   try {
-    if (layout === 'wide') window.localStorage.setItem(APP_LAYOUT_STORAGE_KEY, 'wide')
-    else window.localStorage.removeItem(APP_LAYOUT_STORAGE_KEY)
+    window.localStorage.setItem(APP_LAYOUT_STORAGE_KEY, layout)
   } catch {
     // Storage refused: the choice lasts until the window closes.
   }

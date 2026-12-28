@@ -52,11 +52,11 @@ describe('applyBackground + getStoredBackgroundId', () => {
     expect(getStoredBackgroundId()).toBe(CUSTOM_BACKGROUND_ID)
   })
 
-  it('does not persist the default (removes the key)', () => {
+  it('persists a pick of the default too: a pick is told from none', () => {
     applyBackground(CUSTOM_BACKGROUND_ID)
     expect(window.localStorage.getItem(BACKGROUND_STORAGE_KEY)).toBe(CUSTOM_BACKGROUND_ID)
     applyBackground(DEFAULT_BACKGROUND_ID)
-    expect(window.localStorage.getItem(BACKGROUND_STORAGE_KEY)).toBeNull()
+    expect(window.localStorage.getItem(BACKGROUND_STORAGE_KEY)).toBe(DEFAULT_BACKGROUND_ID)
   })
 
   it('ignores unknown ids and falls back to default', () => {

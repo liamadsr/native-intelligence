@@ -23,6 +23,7 @@ import {
   availableBackgrounds,
   getStoredBackgroundId,
   applyBackground,
+  showStoredBackground,
   reconcileCustomBackground,
   CUSTOM_BACKGROUND_ID,
   DEFAULT_BACKGROUND_ID,
@@ -232,8 +233,8 @@ function BackgroundSwatch({
 }
 
 const LAYOUTS: Array<{ id: AppLayout; name: string; description: string }> = [
-  { id: 'floating', name: 'Floating', description: 'Panels float over the background' },
   { id: 'wide', name: 'Full width', description: 'Pages fill the window, with the chat beside them' },
+  { id: 'floating', name: 'Floating', description: 'Panels float over the background' },
 ]
 
 /** A layout's small picture: the rail, the list panel and the page, apart or edge to edge with the chat's column. */
@@ -535,9 +536,7 @@ export function PreferencesView() {
   // Each layout keeps its own background (app-background.ts): the one it had comes back with it.
   function handleLayout(next: AppLayout) {
     applyAppLayout(next)
-    const background = getStoredBackgroundId()
-    applyBackground(background)
-    setActiveBackgroundId(background)
+    setActiveBackgroundId(showStoredBackground())
   }
 
   function handleBackground(backgroundId: string) {

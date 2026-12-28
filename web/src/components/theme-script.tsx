@@ -6,7 +6,7 @@ import {
   WIDE_BACKGROUND_STORAGE_KEY,
   WIDE_DEFAULT_BACKGROUND_ID,
 } from '@/lib/app-background'
-import { APP_LAYOUT_ATTR, APP_LAYOUT_STORAGE_KEY, CHAT_HIDDEN_STORAGE_KEY, CHAT_SIZE_ATTR } from '@/lib/app-layout'
+import { APP_LAYOUT_ATTR, APP_LAYOUT_STORAGE_KEY, CHAT_HIDDEN_STORAGE_KEY, CHAT_SIZE_ATTR, DEFAULT_APP_LAYOUT } from '@/lib/app-layout'
 import { WIDE_COLUMNS_STORAGE_KEY } from '@/lib/wide-columns'
 import {
   CUSTOM_BG_LIGHT_KEY,
@@ -15,6 +15,9 @@ import {
   CUSTOM_BG_DARK_VAR,
 } from '@/lib/custom-background'
 import { MATCH_MEDIA_SHIM_SCRIPT } from '@/lib/media-query'
+
+/** Where the demo's frames are served (components/demo/demo-frame.tsx). */
+const DEMO_PATH = '/demo/'
 
 /**
  * Inline script that runs before React hydration to prevent flash.
@@ -53,8 +56,10 @@ export function ThemeScript() {
         var vars = isDark ? (themes[themeId] && themes[themeId].dark) : (themes[themeId] && themes[themeId].light);
         if (vars) { Object.keys(vars).forEach(function(k) { document.documentElement.style.setProperty(k, vars[k]); }); }
       }
-      // The wide layout (lib/app-layout.ts), before first paint so the floating one never flashes.
-      var isWide = localStorage.getItem('${APP_LAYOUT_STORAGE_KEY}') === 'wide';
+      // The layout (lib/app-layout.ts), before first paint so the other one never flashes: full width unless the person picked floating.
+      // The public pages' demo frames (components/demo) are made for the floating one: it is their default.
+      var defaultLayout = location.pathname.indexOf('${DEMO_PATH}') === 0 ? 'floating' : '${DEFAULT_APP_LAYOUT}';
+      var isWide = (localStorage.getItem('${APP_LAYOUT_STORAGE_KEY}') || defaultLayout) === 'wide';
       if (isWide) {
         document.documentElement.setAttribute('${APP_LAYOUT_ATTR}', 'wide');
         document.documentElement.setAttribute('${CHAT_SIZE_ATTR}', localStorage.getItem('${CHAT_HIDDEN_STORAGE_KEY}') === '1' ? 'hidden' : 'side');
@@ -69,7 +74,8 @@ export function ThemeScript() {
         });
       } catch (e) {}
       var defaultBgId = isWide ? '${WIDE_DEFAULT_BACKGROUND_ID}' : '${DEFAULT_BACKGROUND_ID}';
-      var bgId = localStorage.getItem(isWide ? '${WIDE_BACKGROUND_STORAGE_KEY}' : '${BACKGROUND_STORAGE_KEY}') || defaultBgId;
+      // Full width has the background picked for it, else the one picked before it was the default (app-background.ts).
+      var bgId = (isWide && localStorage.getItem('${WIDE_BACKGROUND_STORAGE_KEY}')) || localStorage.getItem('${BACKGROUND_STORAGE_KEY}') || defaultBgId;
       // Glass is desktop-only (app-background.ts availableBackgrounds). The
       // page only goes see-through once the desktop confirms
       // (window-backdrop-sync.tsx); here it just keeps the sky from starting.
