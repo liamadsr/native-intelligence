@@ -48,7 +48,8 @@ export interface HudRecordingState {
   at: number
 }
 
-export type HudRecordingActionType = 'pause' | 'resume' | 'stop' | 'open'
+/** `hide`: put the panel away, the call still recording (./hud-hidden.ts). */
+export type HudRecordingActionType = 'pause' | 'resume' | 'stop' | 'open' | 'hide'
 
 /** A click on the HUD's controls, for the window recording `captureId`. */
 export interface HudRecordingAction {
@@ -63,9 +64,11 @@ export interface HudRecordingHandlers {
   stopRecording: () => unknown
   /** Back to the capture: its card in the main chat. */
   openCapture: (captureId: string) => void
+  /** The HUD's panel out of sight for this capture. */
+  hidePanel: (captureId: string) => void
 }
 
-const ACTIONS: readonly HudRecordingActionType[] = ['pause', 'resume', 'stop', 'open']
+const ACTIONS: readonly HudRecordingActionType[] = ['pause', 'resume', 'stop', 'open', 'hide']
 const isText = (v: unknown): v is string => typeof v === 'string' && v.length > 0
 
 /** The state from the recording's own values. */
@@ -132,6 +135,9 @@ export function runHudRecordingAction(payload: unknown, captureId: string, handl
       break
     case 'open':
       handlers.openCapture(captureId)
+      break
+    case 'hide':
+      handlers.hidePanel(captureId)
       break
   }
   return true

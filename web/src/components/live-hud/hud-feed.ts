@@ -51,6 +51,8 @@ export interface AgentHudActions {
   beforeSend?: () => Promise<void>
   /** A click on the header's recording controls: run by the recording's own handlers. */
   sendRecordingAction?: (action: HudRecordingAction) => void
+  /** Put the panel away for this call, which keeps recording (lib/live-agent/hud-hidden.ts). None: no hide button. */
+  hidePanel?: (captureId: string) => void
   /**
    * Save the call's goal from the HUD's goal line ('' clears it; lib/live-agent/hud-goal.ts),
    * written by the recording's window. Resolves false when it wasn't saved. None: no goal

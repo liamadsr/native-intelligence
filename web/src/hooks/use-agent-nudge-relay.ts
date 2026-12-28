@@ -29,6 +29,10 @@
  * the main window, and every HUD_HEARTBEAT_MS. A desktop build without the
  * command keeps the one show at the start.
  *
+ * HIDDEN BY THE PERSON (lib/live-agent/hud-hidden.ts): the window goes out of
+ * sight, its page and history kept, and none of the checks above bring it back
+ * until the person does. Nudges are still pushed, so it has them all then.
+ *
  * The Realtime subscription stays up for the WHOLE capture. It also
  * RESUBSCRIBES on CHANNEL_ERROR/TIMED_OUT/CLOSED with a capped backoff, so a
  * single mid-meeting channel failure doesn't silently kill HUD delivery for the
@@ -41,6 +45,7 @@ import { useEffect } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import { isDesktopApp } from '@/lib/platform'
 import { trackHudEvent } from '@/lib/hud-telemetry'
+import { liveHudHidden, subscribeLiveHudHidden } from '@/lib/live-agent/hud-hidden'
 import {
   nudgeChannelName,
   NUDGE_EVENT,
@@ -84,14 +89,30 @@ export function useAgentNudgeRelay(captureId: string | null, liveModeEnabled: bo
     // missing open. `ipc_ok` is only that the desktop took the call (its
     // show_agent_hud returns nothing, even when the window fails to build):
     // the HUD's own live_hud_loaded / live_hud_shown say it came up.
-    void enqueue(async () => {
-      if (cancelled) return
+    let hidden = liveHudHidden(captureId)
+    const openHud = () => enqueue(async () => {
+      if (cancelled || hidden) return
       const b = await getBridge()
       await b.showAgentHud().then(
         () => trackHudEvent('live_hud_open_requested', { capture_id: captureId, ipc_ok: true }),
         (e: unknown) =>
           trackHudEvent('live_hud_open_requested', { capture_id: captureId, ipc_ok: false, error: String(e) }),
       )
+    })
+    void openHud()
+    const unsubscribeHidden = subscribeLiveHudHidden(() => {
+      const next = liveHudHidden(captureId)
+      if (next === hidden) return
+      hidden = next
+      if (!next) {
+        void openHud()
+        return
+      }
+      void enqueue(async () => {
+        if (cancelled || !hidden) return
+        const b = await getBridge()
+        await b.hideAgentHudTransient().catch(() => {})
+      })
     })
 
     // Put the HUD back if it went missing (KEPT UP above). In the queue, so a
@@ -102,7 +123,7 @@ export function useAgentNudgeRelay(captureId: string | null, liveModeEnabled: bo
     let ensureSupported = true
     const ensureHud = (reason: HudEnsureReason) =>
       enqueue(async () => {
-        if (cancelled || !ensureSupported) return
+        if (cancelled || hidden || !ensureSupported) return
         const b = await getBridge()
         let result: string
         try {
@@ -307,6 +328,7 @@ export function useAgentNudgeRelay(captureId: string | null, liveModeEnabled: bo
 
     return () => {
       cancelled = true
+      unsubscribeHidden()
       clearInterval(heartbeat)
       unlistenFocus?.()
       cleanupChannel?.()
