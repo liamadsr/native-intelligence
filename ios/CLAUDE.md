@@ -2,6 +2,10 @@
 
 Guidance for Claude Code in this repository. `README.md` has the layout and build steps.
 
+Before any work on a screen, iPhone, watch or widget, read the master design file, and design
+a new feature there before building it: the links and the rule are in "One design file" in
+[`../CLAUDE.md`](../CLAUDE.md#one-design-file).
+
 ## Building
 
 - Simulator builds need no signing, so verify every change with one:
