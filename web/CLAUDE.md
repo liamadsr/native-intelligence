@@ -6,6 +6,10 @@ Production runs on our own server, and merging to `main` deploys nothing: read "
 production works" in [`../CLAUDE.md`](../CLAUDE.md) before calling a change live, applying a
 migration or changing a production setting.
 
+Before any work on a screen, web or desktop, read the master design file, and design a new
+feature there before building it: the links and the rule are in "One design file" in
+[`../CLAUDE.md`](../CLAUDE.md#one-design-file).
+
 ## Project Overview
 
 Native Intelligence is a cross-platform workspace combining meeting capture, project management, and CRM — think Linear meets Granola. This repository contains the web application (Next.js) which serves both the marketing site and the full SaaS dashboard.
