@@ -28,7 +28,7 @@ import type { OverrideParseResult } from './push-overrides'
  * The same three surfaces as the trackers' pushes (jira-push.ts and its
  * siblings): the "Push to…" menu, through POST /api/account/actions/[id]/copilot;
  * the chat tool `push_action_to_copilot`; and its MCP twin. One link row per
- * action in `action_external_task` (provider `copilot`, migration 738):
+ * action in `action_external_task` (provider `copilot`, migration 741):
  *   external_scope  the repository, lower case (`owner/name`)
  *   external_id     the issue number
  *   external_state_label  where Copilot is ("Copilot is working", "Draft PR #12", …)
@@ -384,7 +384,7 @@ export async function pushActionToCopilot(args: PushArgs): Promise<CopilotPushRe
         return { ok: true, link: winner, created: false }
       }
     }
-    // The link could not be kept (migration 738 not applied, the database
+    // The link could not be kept (migration 741 not applied, the database
     // down): Copilot would otherwise work an issue nothing points to, and a
     // retry would make a second one. Take it back first.
     await closeOrphanedIssue(token, repo, issue.number, fetchImpl)

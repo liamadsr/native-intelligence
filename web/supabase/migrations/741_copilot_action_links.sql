@@ -1,11 +1,9 @@
 -- ============================================================
--- 738: an action handed to GitHub Copilot's cloud agent
+-- 741: an action handed to GitHub Copilot's cloud agent
 --      (src/lib/tasks/copilot-push.ts)
 -- ============================================================
--- NUMBER: 738 because main's newest was 735 when this was written, an open
--- pull request holds 736 and the Copilot-as-a-local-agent branch holds 737.
--- Re-list main's migrations before merging, and renumber (the file, this line
--- and src/lib/tasks/__tests__/migration-738.test.ts) if one of them moved.
+-- NUMBER: 741 because main's newest was 740 at merge (Dec 28), and an open
+-- pull request holds 739. First written as 738; it was never applied as 738.
 --
 -- HOW TO APPLY: on the server's database, as the row "Apply a database
 -- migration" in deploy/README.md says: piped into psql in the database

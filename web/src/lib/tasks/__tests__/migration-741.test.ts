@@ -1,5 +1,5 @@
 /**
- * Migration 738: action_external_task.provider takes 'copilot'. TEXT CHECKS of
+ * Migration 741: action_external_task.provider takes 'copilot'. TEXT CHECKS of
  * the SQL file (no Postgres engine is a dependency of this repository): the
  * check is 217's three trackers plus 'copilot', added NOT VALID then validated,
  * inside its own begin/commit, with the schema reload after, and the provider
@@ -20,13 +20,13 @@ const flat = (s: string) =>
     .replace(/\s+/g, ' ')
     .trim()
     .toLowerCase()
-const BODY = flat(read('738_copilot_action_links.sql'))
+const BODY = flat(read('741_copilot_action_links.sql'))
 const providers = (body: string) =>
   /action_external_task_provider_check check \(provider in \(([^)]*)\)\)/.exec(body)?.[1].split(',').map((v) => v.trim().replace(/'/g, '')) ?? []
 
-describe('migration 738', () => {
-  it('is the only 738', () => {
-    expect(readdirSync(DIR).filter((f) => f.startsWith('738_'))).toEqual(['738_copilot_action_links.sql'])
+describe('migration 741', () => {
+  it('is the only 741', () => {
+    expect(readdirSync(DIR).filter((f) => f.startsWith('741_'))).toEqual(['741_copilot_action_links.sql'])
   })
 
   it("widens 217's provider check by the push's provider", () => {
