@@ -9,6 +9,7 @@ import { navRowClass, navSectionLabelClass } from '@/lib/nav-styles'
 import { useIsDesktop } from '@/components/desktop-titlebar'
 import { useMeetingAgentOn } from '@/hooks/use-meeting-agent-on'
 import { MACOS_TRAFFIC_LIGHT_WIDTH } from '@/lib/platform'
+import type { SettingsPath } from '../(dashboard)/settings-overlay'
 
 const SIDEBAR_MIN = 180
 const SIDEBAR_MAX = 320
@@ -33,20 +34,28 @@ function useSidebarCookieWidth() {
   return width
 }
 
+/**
+ * A menu link's address: only a page the dashboard's settings overlay has.
+ * A type error on a new item here means its page is missing from
+ * `settingsPages` in ../(dashboard)/settings-overlay.tsx: add it there.
+ */
+type SettingsHref = '/account/settings' | `/account/settings/${Exclude<SettingsPath, ''>}`
+
 interface NavItem {
-  href: string
+  href: SettingsHref
   label: string
   icon: typeof Mic
   /** Only in the desktop app (a desktop-only feature). */
   desktopOnly?: boolean
 }
 
-interface NavSection {
+export interface NavSection {
   title: string
   items: NavItem[]
 }
 
-const navSections: NavSection[] = [
+/** The settings menu. Exported for the overlay's test, which opens every item. */
+export const navSections: NavSection[] = [
   {
     title: 'Account',
     items: [
@@ -174,7 +183,7 @@ export function SettingsShell({
   const meetingsOn = useMeetingAgentOn()
   const baseSections = withMeetingsItem(navSections, meetingsOn, Headphones)
 
-  const sections = isLocal
+  const sections: NavSection[] = isLocal
     ? [
         ...baseSections,
         {
