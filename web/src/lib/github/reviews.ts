@@ -13,22 +13,42 @@
  * Client-safe and pure.
  */
 
-export const REVIEW_SECTIONS = ['review_requests', 'authored', 'assigned', 'involves'] as const
+/** Whose pull requests: the page's menu. `any`, everything with the person's name on it, is where it opens. */
+export const REVIEW_SECTIONS = ['any', 'review_requests', 'authored', 'assigned', 'involves', 'repositories'] as const
 export type ReviewSection = (typeof REVIEW_SECTIONS)[number]
 
 export const SECTION_LABEL: Record<ReviewSection, string> = {
-  review_requests: 'Review requests',
-  authored: 'Authored by me',
+  any: 'From anyone',
+  review_requests: 'Asked for my review',
+  authored: 'Opened by me or my agents',
   assigned: 'Assigned to me',
-  involves: 'Involves me',
+  involves: 'Mentions me, or I commented',
+  repositories: 'Everything in my repositories',
 }
 
-const SECTION_QUALIFIER: Record<ReviewSection, string> = {
-  review_requests: 'review-requested:@me',
-  authored: 'author:@me',
-  assigned: 'assignee:@me',
-  involves: 'involves:@me',
+/** What the page says when a choice finds nothing. */
+export const SECTION_NOTHING: Record<ReviewSection, string> = {
+  any: 'No pull requests yet. When you or an agent opens one on GitHub, it shows up here.',
+  review_requests: 'None asked for your review',
+  authored: 'None opened by you or your agents',
+  assigned: 'None assigned to you',
+  involves: 'None mention you, and you commented on none',
+  repositories: 'None in your repositories',
 }
+
+/** GitHub's search with OR and brackets needs its advanced type (SEARCH_QUERY). `involves` leaves out review requests. */
+const SECTION_QUALIFIER: Record<ReviewSection, string> = {
+  any: '(involves:@me OR review-requested:@me)',
+  review_requests: 'review-requested:@me',
+  // Copilot opens its pull requests as itself, assigned to whoever asked for them.
+  authored: '(author:@me OR (author:app/copilot-swe-agent assignee:@me))',
+  assigned: 'assignee:@me',
+  involves: '(mentions:@me OR commenter:@me)',
+  repositories: 'user:@me',
+}
+
+/** The open ones that wait for the person's review, theirs or a team's of theirs. */
+export const ASKED_QUERY = 'is:pr archived:false is:open review-requested:@me'
 
 export const REVIEW_STATES = ['open', 'closed', 'all'] as const
 export type ReviewStateFilter = (typeof REVIEW_STATES)[number]
@@ -76,7 +96,7 @@ export function parseReviewFilters(params: URLSearchParams | Record<string, stri
   const get = (k: string): string | null => (params instanceof URLSearchParams ? params.get(k) : (params[k] ?? null))
   const review = get('review')
   return {
-    section: oneOf(REVIEW_SECTIONS, get('section'), 'review_requests'),
+    section: oneOf(REVIEW_SECTIONS, get('section'), 'any'),
     state: oneOf(REVIEW_STATES, get('state'), 'open'),
     repo: clean(get('repo'), REPO_RE),
     author: clean(get('author'), LOGIN_RE),
@@ -141,17 +161,23 @@ const PR_FIELDS = `
   headRefOid
   baseRefName
   viewerCanUpdate
+  viewerDidAuthor
   author { login avatarUrl }
   labels(first: 10) { nodes { name color } }
   assignees(first: 10) { nodes { login avatarUrl } }
   repository { nameWithOwner viewerPermission mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed }
-  commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
+  commits(last: 1) { nodes { commit { committedDate statusCheckRollup { state } } } }
+  comments(last: 10) { nodes { createdAt author { __typename login } } }
+  reviews(last: 20) { nodes { submittedAt state body author { __typename login } } }
+  reviewThreads(last: 20) { nodes { isResolved comments(last: 1) { nodes { createdAt author { __typename login } } } } }
+  timelineItems(last: 1, itemTypes: [REVIEW_REQUESTED_EVENT]) { nodes { ... on ReviewRequestedEvent { createdAt } } }
 `
 
 export const SEARCH_QUERY = `
-query ReviewsSearch($q: String!, $first: Int!, $after: String) {
+query ReviewsSearch($q: String!, $first: Int!, $after: String, $askedQ: String!, $withAsked: Boolean!) {
   viewer { login databaseId }
-  search(query: $q, type: ISSUE, first: $first, after: $after) {
+  asked: search(query: $askedQ, type: ISSUE_ADVANCED, first: 100) @include(if: $withAsked) { nodes { ... on PullRequest { id } } }
+  search(query: $q, type: ISSUE_ADVANCED, first: $first, after: $after) {
     issueCount
     pageInfo { hasNextPage endCursor }
     nodes { ... on PullRequest { ${PR_FIELDS} } }
@@ -168,6 +194,7 @@ query ReviewsPull($owner: String!, $name: String!, $number: Int!) {
       commits(last: 1) {
         nodes {
           commit {
+            committedDate
             statusCheckRollup {
               state
               contexts(first: 50) {
@@ -218,6 +245,19 @@ export interface ReviewPr {
   /** The person's permission on the repository (ADMIN, MAINTAIN, WRITE, TRIAGE, READ). */
   permission: string | null
   mergeMethods: MergeMethod[]
+  /** GitHub says the person opened it: they did, or an agent working under their name. */
+  byViewer: boolean
+  /** Theirs to look after: opened under their name, or assigned to them (as Copilot's are). */
+  mine: boolean
+  /** Their review is asked for, or a team's of theirs (filled from the search's `asked`), and since when. */
+  reviewAsked: boolean
+  reviewAskedAt: string | null
+  /** The last push, as near as GitHub tells it: the head commit's date, never before the pull request was opened. */
+  pushedAt: string | null
+  /** Since when a reviewer's request for changes stands. */
+  changesAskedAt: string | null
+  /** The newest comment from another person that no reply or push has followed (never a bot's). */
+  unansweredAt: string | null
   /** The actions this pull request is linked to that the person can see (filled by the server). */
   linked: Array<{ id: string; identifier: string | null; title: string | null }>
 }
@@ -228,8 +268,58 @@ const str = (v: unknown): string | null => (typeof v === 'string' ? v : null)
 const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0)
 const nodes = (v: unknown): Json[] => (Array.isArray(obj(v).nodes) ? (obj(v).nodes as unknown[]).map(obj) : [])
 
-/** One GraphQL PullRequest node as a ReviewPr, or null for anything else (an issue, a node GitHub hid). */
-export function normalizePr(raw: unknown): ReviewPr | null {
+interface Said {
+  at: string
+  login: string
+  bot: boolean
+}
+
+/** Who said something, and when; null without a date or an author (a deleted account). */
+function said(node: Json, dateField: 'createdAt' | 'submittedAt' = 'createdAt'): Said | null {
+  const at = str(node[dateField])
+  const author = obj(node.author)
+  const login = str(author.login)
+  if (!at || !login) return null
+  return { at, login, bot: author.__typename === 'Bot' || /(?:\[bot\]|-bot)$/i.test(login) }
+}
+
+const later = (a: string | null, b: string | null): string | null => (!a ? b : !b ? a : Date.parse(a) >= Date.parse(b) ? a : b)
+
+/** Since when a reviewer's request for changes stands: each reviewer's last word counts. */
+function changesAskedSince(n: Json): string | null {
+  const last = new Map<string, { state: string; at: string }>()
+  for (const review of nodes(n.reviews)) {
+    const who = said(review, 'submittedAt')
+    const state = str(review.state)
+    if (who && (state === 'APPROVED' || state === 'CHANGES_REQUESTED' || state === 'DISMISSED')) last.set(who.login, { state, at: who.at })
+  }
+  let since: string | null = null
+  for (const { state, at } of last.values()) if (state === 'CHANGES_REQUESTED' && (!since || Date.parse(at) < Date.parse(since))) since = at
+  return since
+}
+
+/** The newest comment from another person with no word from the viewer, and no push, after it. */
+function unansweredSince(n: Json, viewer: string | null, pushedAt: string | null): string | null {
+  if (!viewer) return null
+  const all = [
+    ...nodes(n.comments).map((c) => said(c)),
+    // A review's own words; an approval's ask nothing.
+    ...nodes(n.reviews).filter((r) => r.state !== 'APPROVED' && r.state !== 'PENDING' && !!str(r.body)?.trim()).map((r) => said(r, 'submittedAt')),
+    ...nodes(n.reviewThreads).filter((t) => t.isResolved !== true).map((t) => { const c = nodes(t.comments)[0]; return c ? said(c) : null }),
+  ].filter((s): s is Said => !!s)
+  const me = viewer.toLowerCase()
+  let answered = pushedAt
+  let asked: string | null = null
+  for (const s of all) {
+    if (s.login.toLowerCase() === me) answered = later(answered, s.at)
+    else if (!s.bot) asked = later(asked, s.at)
+  }
+  if (!asked) return null
+  return answered && Date.parse(answered) >= Date.parse(asked) ? null : asked
+}
+
+/** One GraphQL PullRequest node as a ReviewPr, or null for anything else (an issue, a node GitHub hid). `viewer`: the person's own login. */
+export function normalizePr(raw: unknown, viewer: string | null = null): ReviewPr | null {
   const n = obj(raw)
   const repo = obj(n.repository)
   const repoName = str(repo.nameWithOwner)
@@ -241,6 +331,9 @@ export function normalizePr(raw: unknown): ReviewPr | null {
   if (repo.mergeCommitAllowed === true) methods.push('merge')
   if (repo.rebaseMergeAllowed === true) methods.push('rebase')
   const author = obj(n.author)
+  const assignees = nodes(n.assignees).filter((a) => str(a.login)).map((a) => ({ login: str(a.login)!, avatarUrl: str(a.avatarUrl) }))
+  const byViewer = n.viewerDidAuthor === true
+  const pushedAt = later(str(obj(obj(nodes(n.commits)[0]).commit).committedDate), str(n.createdAt))
   return {
     id: str(n.id)!,
     repo: repoName,
@@ -263,9 +356,16 @@ export function normalizePr(raw: unknown): ReviewPr | null {
     baseRef: str(n.baseRefName),
     author: str(author.login) ? { login: str(author.login)!, avatarUrl: str(author.avatarUrl) } : null,
     labels: nodes(n.labels).filter((l) => str(l.name)).map((l) => ({ name: str(l.name)!, color: str(l.color) })),
-    assignees: nodes(n.assignees).filter((a) => str(a.login)).map((a) => ({ login: str(a.login)!, avatarUrl: str(a.avatarUrl) })),
+    assignees,
     permission: str(repo.viewerPermission),
     mergeMethods: methods,
+    byViewer,
+    mine: byViewer || (!!viewer && assignees.some((a) => a.login.toLowerCase() === viewer.toLowerCase())),
+    reviewAsked: false,
+    reviewAskedAt: str(obj(nodes(n.timelineItems)[0]).createdAt),
+    pushedAt,
+    changesAskedAt: changesAskedSince(n),
+    unansweredAt: unansweredSince(n, viewer, pushedAt),
     linked: [],
   }
 }

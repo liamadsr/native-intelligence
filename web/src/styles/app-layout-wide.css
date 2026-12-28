@@ -206,7 +206,6 @@
   }
   [data-nav-slot='mail'] nav > div,
   [data-nav-slot='actions'] nav > div,
-  [data-nav-slot='reviews'] nav > div,
   [data-nav-slot='team-chat'] nav > div {
     gap: 0;
   }
@@ -215,8 +214,6 @@
       [data-mail-more],
       [data-tasks-row],
       [data-page-group-row],
-      [data-reviews-panel-section],
-      [data-reviews-panel-state],
       [data-team-chat-panel-row]
     ) {
     display: flex;
@@ -229,7 +226,7 @@
     font-size: 13.5px;
     text-align: left;
   }
-  [data-nav-slot] :is([data-mail-row], [data-tasks-row], [data-page-group-row], [data-reviews-panel-section], [data-reviews-panel-state]) > span[aria-hidden]:first-child {
+  [data-nav-slot] :is([data-mail-row], [data-tasks-row], [data-page-group-row]) > span[aria-hidden]:first-child {
     display: none;
   }
   /* A tag's dot, and a conversation's face or sign, tell rows apart: they stand under the sections' icons. */
@@ -240,7 +237,7 @@
     display: flex;
     width: 17px;
   }
-  [data-nav-slot] :is([data-mail-row], [data-tasks-row], [data-page-group-row], [data-reviews-panel-section], [data-reviews-panel-state], [data-team-chat-panel-row]) .truncate:not([data-team-chat-hint]) {
+  [data-nav-slot] :is([data-mail-row], [data-tasks-row], [data-page-group-row], [data-team-chat-panel-row]) .truncate:not([data-team-chat-hint]) {
     font-size: 13.5px;
   }
   [data-nav-slot] :is([data-mail-count], [data-team-chat-count]) {
@@ -252,11 +249,6 @@
   }
   [data-nav-slot] [data-team-chat-mode] {
     margin: 2px 0 0 29px;
-  }
-  /* The state filter under a section's rows: chosen in words, so the tint stays the open place's alone. */
-  [data-nav-slot] [data-reviews-panel-state][aria-current='true'],
-  [data-nav-slot] button[data-reviews-panel-state][aria-current='true']:not([data-recents-more]):hover {
-    background: transparent;
   }
 
   /* Hover and the selected row; under an unfolded list the row in it is the one selected. */

@@ -84,7 +84,8 @@ export function stubPr(key: string, title?: string): ReviewPr | null {
   return {
     id: key, repo, number: Number(n), title: title ?? key, url: `https://github.com/${repo}/pull/${n}`, state: 'open', draft: false,
     mergeable: null, mergeState: null, reviewDecision: null, checks: null, createdAt: '', updatedAt: '', additions: 0, deletions: 0,
-    changedFiles: 0, headRef: null, headSha: null, baseRef: null, author: null, labels: [], assignees: [], permission: null, mergeMethods: [], linked: [],
+    changedFiles: 0, headRef: null, headSha: null, baseRef: null, author: null, labels: [], assignees: [], permission: null, mergeMethods: [],
+    byViewer: false, mine: false, reviewAsked: false, reviewAskedAt: null, pushedAt: null, changesAskedAt: null, unansweredAt: null, linked: [],
   }
 }
 
@@ -116,6 +117,7 @@ export function PullDetail({
   onPrev,
   onNext,
   onMerged,
+  onRefused,
   onOpenAction,
 }: {
   prKey: string
@@ -125,6 +127,8 @@ export function PullDetail({
   onPrev?: () => void
   onNext?: () => void
   onMerged: () => void
+  /** GitHub didn't merge it: its row says what it waits for now. */
+  onRefused?: () => void
   onOpenAction: (id: string) => void
 }) {
   const start = React.useMemo(() => summary ?? stubPr(prKey, fallbackTitle), [summary, prKey, fallbackTitle])
@@ -188,6 +192,7 @@ export function PullDetail({
       const json = (await res.json().catch(() => ({}))) as { error?: string }
       if (!res.ok) {
         toast.error(json.error ?? 'GitHub did not merge it.')
+        onRefused?.()
         void load()
         return
       }

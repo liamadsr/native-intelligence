@@ -15,6 +15,7 @@ const hoisted = vi.hoisted(() => ({
   readFiles: vi.fn(),
   merge: vi.fn(),
   linked: vi.fn(async () => new Map()),
+  open: vi.fn(),
   identity: [] as Array<[string, unknown]>,
 }))
 vi.mock('@/lib/github/identity', () => ({ recordGithubIdentity: async (_s: unknown, userId: string, gh: unknown) => (hoisted.identity.push([userId, gh]), true) }))
@@ -29,10 +30,11 @@ vi.mock('@/lib/oauth/github-token', () => ({
 }))
 vi.mock('@/lib/github/reviews-server', async (orig) => {
   const real = await orig<typeof import('@/lib/github/reviews-server')>()
-  return { ...real, searchReviews: hoisted.search, readPull: hoisted.readPull, readFiles: hoisted.readFiles, mergePull: hoisted.merge, linkedActionsFor: hoisted.linked }
+  return { ...real, searchReviews: hoisted.search, readOpenReviews: hoisted.open, readPull: hoisted.readPull, readFiles: hoisted.readFiles, mergePull: hoisted.merge, linkedActionsFor: hoisted.linked }
 })
 
 import { GET as list } from '../route'
+import { GET as needsYou } from '../needs-you/route'
 import { GET as one } from '../pull/route'
 import { POST as merge } from '../merge/route'
 import { GithubError } from '@/lib/github/reviews-server'
@@ -44,6 +46,7 @@ beforeEach(() => {
   hoisted.auth = member()
   hoisted.token = 'tok'
   hoisted.tokenFor.length = 0
+  hoisted.open.mockReset()
   hoisted.search.mockReset()
   hoisted.readPull.mockReset()
   hoisted.readFiles.mockReset()
@@ -124,5 +127,33 @@ describe('POST /api/account/github/reviews/merge', () => {
     hoisted.auth = member('guest')
     expect((await merge(post({ repo: 'acme/app', number: 3, method: 'squash', sha: SHA }))).status).toBe(403)
     expect(hoisted.merge).not.toHaveBeenCalled()
+  })
+})
+
+describe('GET /api/account/github/reviews/needs-you', () => {
+  it("counts with the page's own rule, over the person's own token", async () => {
+    const now = new Date().toISOString()
+    hoisted.open.mockResolvedValue([
+      { state: 'open', reviewAsked: true, reviewAskedAt: now, updatedAt: now, createdAt: now, headRef: 'x' },
+      { state: 'merged', reviewAsked: true, updatedAt: now, createdAt: now, headRef: 'x' },
+    ])
+    const res = await needsYou()
+    expect(await res.json()).toEqual({ count: 1 })
+    expect(hoisted.tokenFor).toEqual(['user-1'])
+    expect(hoisted.open).toHaveBeenCalledWith('tok')
+  })
+
+  it('answers 0 to a guest and without GitHub, asking GitHub nothing', async () => {
+    hoisted.auth = member('guest')
+    expect(await (await needsYou()).json()).toEqual({ count: 0 })
+    hoisted.auth = member()
+    hoisted.token = null
+    expect(await (await needsYou()).json()).toEqual({ count: 0 })
+    expect(hoisted.open).not.toHaveBeenCalled()
+  })
+
+  it('passes on that GitHub is down', async () => {
+    hoisted.open.mockRejectedValue(new GithubError('GitHub is not answering.', 502))
+    expect((await needsYou()).ok).toBe(false)
   })
 })

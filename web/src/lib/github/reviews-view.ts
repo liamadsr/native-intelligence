@@ -9,6 +9,8 @@
  *                    state, the sort, and each filter that is one plain
  *                    value (`repo is acme/app`). Everything else is applied
  *                    to the rows it returns.
+ *   attentionGroups  the page's own groups, while the person picked no
+ *                    grouping: Needs you, Open, Quiet, Closed (needs-you.ts).
  *   selectPrRows     the view's filters, then its sort, then its grouping
  *                    (GroupedResults, the board's columns in their order).
  *
@@ -29,6 +31,7 @@ import {
   type ReviewSort,
   type ReviewStateFilter,
 } from './reviews'
+import { attentionOf, checksRunning, compareNeeds, mergeUnknown, writtenBy, type AttentionGroup, type NeedsYou } from './needs-you'
 
 export type PrReview = 'approved' | 'changes_requested' | 'review_required' | 'none'
 export type PrChecks = 'passing' | 'failing' | 'pending' | 'none'
@@ -50,6 +53,13 @@ export interface ReviewPrRow {
   review: PrReview
   checks: PrChecks
   author: string | null
+  /** The agent that wrote it, "You", or the login. */
+  written_by: string | null
+  /** Where it stands on the page, and what it asks of the person. */
+  attention: AttentionGroup
+  needs: NeedsYou | null
+  /** Not their turn yet: its checks run, or GitHub still works out whether it merges. */
+  waiting_on: 'checks' | 'github' | null
   assignees: string[]
   labels: string[]
   linked: ReviewPr['linked']
@@ -72,7 +82,8 @@ function checksOf(pr: ReviewPr): PrChecks {
   return 'none'
 }
 
-export function toPrRow(pr: ReviewPr): ReviewPrRow {
+export function toPrRow(pr: ReviewPr, now: number = Date.now()): ReviewPrRow {
+  const { group, needs } = attentionOf(pr, now)
   return {
     id: prKey(pr.repo, pr.number),
     title: pr.title,
@@ -86,6 +97,10 @@ export function toPrRow(pr: ReviewPr): ReviewPrRow {
     review: REVIEW_OF[pr.reviewDecision ?? ''] ?? 'none',
     checks: checksOf(pr),
     author: pr.author?.login ?? null,
+    written_by: writtenBy(pr),
+    attention: group,
+    needs,
+    waiting_on: pr.state !== 'open' || needs ? null : checksRunning(pr) ? 'checks' : !pr.draft && mergeUnknown(pr) ? 'github' : null,
     assignees: pr.assignees.map((a) => a.login),
     labels: pr.labels.map((l) => l.name),
     linked: pr.linked,
@@ -279,6 +294,33 @@ export function groupRows(rows: readonly ReviewPrRow[], field: string, opts: { b
   if (field === 'board_column' && opts.board) out = out.filter((g) => g.key !== 'closed')
   else if (order) out = out.filter((g) => g.items.length > 0)
   if (!order) out.sort((a, b) => (a.key === '__none' ? 1 : b.key === '__none' ? -1 : a.label.localeCompare(b.label)))
+  return out
+}
+
+const ATTENTION_LABEL: Record<AttentionGroup, string> = { needs: 'Needs you', open: 'Open', quiet: 'Quiet for over 30 days', closed: 'Closed' }
+
+/**
+ * The page's own groups. Needs you keeps its order (what is asked first, then
+ * the longest wait); the others keep the view's. `closed`: how many GitHub
+ * has and whether more can be read; `emptyNote` stands under an empty "Needs you".
+ */
+export function attentionGroups(
+  sorted: readonly ReviewPrRow[],
+  opts: { emptyNote: string | null; closed: { count: number; manual: boolean; note?: string } | null },
+): GroupedResults[] {
+  const of = (g: AttentionGroup) => sorted.filter((r) => r.attention === g)
+  const items = (rows: readonly ReviewPrRow[]) => rows as unknown as Record<string, unknown>[]
+  const needs = of('needs').sort((a, b) => compareNeeds(a.needs!, b.needs!))
+  const out: GroupedResults[] = []
+  if (needs.length || opts.emptyNote) out.push({ key: 'needs', label: ATTENTION_LABEL.needs, items: items(needs), metadata: { note: opts.emptyNote } })
+  const open = of('open')
+  if (open.length) out.push({ key: 'open', label: ATTENTION_LABEL.open, items: items(open) })
+  const quiet = of('quiet')
+  if (quiet.length) out.push({ key: 'quiet', label: ATTENTION_LABEL.quiet, items: items(quiet), metadata: { collapsed: true } })
+  if (opts.closed) {
+    const { count, manual, note } = opts.closed
+    out.push({ key: 'closed', label: ATTENTION_LABEL.closed, items: items(of('closed')), metadata: { lazy: true, collapsed: false, count, manual, note } })
+  }
   return out
 }
 

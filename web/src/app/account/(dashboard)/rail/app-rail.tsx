@@ -118,6 +118,7 @@ import { COLUMN_CARD_SKIN } from '@/components/attention/card-skin'
 import { isDefaultRailPrefs, type RailPrefs } from '@/lib/rail-prefs'
 import { saveRailPrefs, useRailPrefs } from '@/lib/rail-prefs-store'
 import { useInboxUnread } from '@/components/inbox/inbox-store'
+import { useReviewsNeedYou } from '@/components/chat-cards/reviews-needs-store'
 import { useNotifications } from '@/app/account/notification-context'
 import {
   activeRailItem,
@@ -280,6 +281,20 @@ function HomeInboxDot() {
   )
 }
 
+/** Reviews' dot: a pull request needs the person (lib/github/needs-you.ts). In the wide layout's column it ends the row. */
+function ReviewsDot({ named }: { named: boolean }) {
+  const { notifications } = useNotifications()
+  const needs = useReviewsNeedYou(notifications.find((n) => n.type.startsWith('github_'))?.id ?? null)
+  if (!needs) return null
+  return (
+    <span
+      title="Something needs you"
+      data-app-rail-reviews-dot=""
+      className={named ? 'size-2 shrink-0 rounded-full bg-[var(--wide-unread)]' : 'pointer-events-none absolute right-1.5 top-1.5 size-1.5 rounded-full bg-primary ring-2 ring-sidebar'}
+    />
+  )
+}
+
 /** Save the bar (when it changed): the bar moves at once, then the account takes it. */
 function commit(next: RailPrefs | null): boolean {
   if (!next) return false
@@ -345,6 +360,7 @@ function PageButton({
       ) : (
         <Icon className="size-[18px]" strokeWidth={1.75} />
       )}
+      {def.id === 'reviews' && <ReviewsDot named={named} />}
     </button>
   )
   return (

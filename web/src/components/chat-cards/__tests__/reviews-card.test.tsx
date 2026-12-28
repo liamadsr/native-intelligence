@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 /**
  * The Reviews card (docs/plans/github-reviews.md, "Reviews on the app's own
- * list"): a section's pull requests from GET /api/account/github/reviews on
- * the shared ViewList and ViewBoard, the view's filters narrowing GitHub's
- * search, a pull request opened over the list as a record (description,
+ * list"): the person's pull requests from GET /api/account/github/reviews on
+ * the shared ViewList and ViewBoard, what needs the person on top, All / Open /
+ * Closed and whose in the header, the view's filters narrowing GitHub's search, a pull request opened over the list as a record (description,
  * files, checks, properties, linked actions) and a merge that always confirms
  * first, pinned to the head commit shown.
  */
@@ -40,6 +40,7 @@ import type { ReviewPr } from '@/lib/github/reviews'
 
 const spec: PageCardSpec = { kind: 'reviews', title: 'Reviews' }
 const SHA = 'd'.repeat(40)
+const ago = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString()
 
 const pr = (n: number, over: Partial<ReviewPr> = {}): ReviewPr => ({
   id: `PR_${n}`,
@@ -53,8 +54,8 @@ const pr = (n: number, over: Partial<ReviewPr> = {}): ReviewPr => ({
   mergeState: 'CLEAN',
   reviewDecision: 'APPROVED',
   checks: 'SUCCESS',
-  createdAt: '2026-11-20T10:00:00Z',
-  updatedAt: '2026-11-21T10:00:00Z',
+  createdAt: ago(48),
+  updatedAt: ago(n),
   additions: 12,
   deletions: 3,
   changedFiles: 1,
@@ -66,12 +67,19 @@ const pr = (n: number, over: Partial<ReviewPr> = {}): ReviewPr => ({
   assignees: [],
   permission: 'WRITE',
   mergeMethods: ['squash', 'merge'],
+  byViewer: true,
+  mine: true,
+  reviewAsked: false,
+  reviewAskedAt: null,
+  pushedAt: ago(n),
+  changesAskedAt: null,
+  unansweredAt: null,
   linked: [],
   ...over,
 })
 
 const READY = pr(1, { linked: [{ id: 'act-1', identifier: 'ENG-1', title: 'Fix it' }] })
-const DRAFT = pr(2, { draft: true })
+const DRAFT = pr(2, { draft: true, mine: false, byViewer: false })
 const FAILING = pr(3, { checks: 'FAILURE' })
 const CLOSED = pr(4, { state: 'closed' })
 
@@ -85,6 +93,8 @@ let mount: ReturnType<typeof mountRoot>
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { 'Content-Type': 'application/json' } })
 
 beforeEach(() => {
+  // jsdom has none: nothing scrolls into view by itself, so the closed ones wait for their button.
+  vi.stubGlobal('IntersectionObserver', class { observe() {} unobserve() {} disconnect() {} })
   asked.length = 0
   posts.length = 0
   localStorage.clear()
@@ -105,7 +115,13 @@ beforeEach(() => {
   vi.stubGlobal('fetch', async (input: unknown, init?: RequestInit) => {
     const url = new URL(String(input), 'http://localhost')
     asked.push(`${url.pathname}${url.search}`)
-    if (url.pathname === '/api/account/github/reviews') return json({ viewer: { login: 'dana' }, total: list.length, cursor: null, prs: list })
+    if (url.pathname === '/api/account/github/reviews') {
+      const open = url.searchParams.get('state') === 'open'
+      const prs = list.filter((p) => (p.state === 'open') === open)
+      if (open) return json({ viewer: { login: 'dana' }, total: prs.length, cursor: null, prs })
+      const from = Number(url.searchParams.get('after') ?? 0)
+      return json({ viewer: { login: 'dana' }, total: prs.length, cursor: from + 20 < prs.length ? String(from + 20) : null, prs: prs.slice(from, from + 20) })
+    }
     if (url.pathname === '/api/account/github/reviews/pull') return pull(url.searchParams.get('repo')!, Number(url.searchParams.get('number')))
     if (url.pathname === '/api/account/github/reviews/merge') {
       posts.push(JSON.parse(String(init?.body)))
@@ -129,6 +145,13 @@ const settle = async () => {
 const q = <T extends Element = HTMLElement>(sel: string) => (mount.container.querySelector<T>(sel) ?? document.body.querySelector<T>(sel))
 const rows = () => Array.from(mount.container.querySelectorAll<HTMLElement>('[data-list-row-id]')).map((r) => r.dataset.listRowId)
 const row = (id: string) => `[data-list-row-id="${id}"]`
+const groups = () => Array.from(mount.container.querySelectorAll<HTMLElement>('[data-list-group]')).map((g) => [g.dataset.listGroup, g.querySelectorAll('button span')[1].textContent])
+/** A menu opens on a press down, not a click. */
+const pickWhose = async (section: string) => {
+  await act(async () => void q('[data-reviews-whose]')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })))
+  await settle()
+  await click(`[role="menuitemradio"][data-reviews-section="${section}"]`)
+}
 const click = async (sel: string) => {
   await act(async () => q(sel)!.click())
   await settle()
@@ -142,25 +165,107 @@ async function render(lists?: Record<string, Record<string, unknown>>) {
 }
 
 describe('ReviewsCard', () => {
-  it('opens on review requests, open, recently updated, and lists each pull request on the shared list', async () => {
+  it("opens on everything, what needs the person on top in its order, whatever an older page saved on the device", async () => {
+    localStorage.setItem('ni:reviews:prefs', JSON.stringify({ section: 'review_requests', state: 'open' }))
+    list = [
+      FAILING,
+      pr(5, { draft: true, headRef: 'claude/pickup-form' }),
+      READY,
+      pr(6, { reviewAsked: true, mine: false, byViewer: false, headRef: 'copilot/captions' }),
+      pr(7, { checks: 'PENDING' }),
+      pr(8, { draft: true, updatedAt: ago(24 * 40), pushedAt: ago(24 * 40) }),
+      CLOSED,
+    ]
     await render()
-    expect(asked[0]).toBe('/api/account/github/reviews?section=review_requests')
-    expect(rows()).toEqual(['acme/app#1', 'acme/app#2', 'acme/app#3', 'acme/app#4'])
-    const r = q(row('acme/app#1'))!
-    expect(r.textContent).toContain('Change 1')
-    expect(r.textContent).toContain('#1')
-    expect(r.textContent).toContain('Approved')
-    expect(r.textContent).toContain('+12')
-    expect(r.textContent).toContain('ENG-1')
+    expect(asked.filter((a) => a.includes('/reviews?'))).toEqual(['/api/account/github/reviews?section=any&state=open', '/api/account/github/reviews?section=any&state=closed'])
+    expect(groups()).toEqual([['needs', '4'], ['open', '1'], ['quiet', '1'], ['closed', '1']])
+    // The quiet one is folded.
+    expect(rows()).toEqual(['acme/app#6', 'acme/app#1', 'acme/app#5', 'acme/app#3', 'acme/app#7', 'acme/app#4'])
+    const text = (id: string) => q(row(id))!.textContent
+    expect(text('acme/app#6')).toContain('Asked for your review')
+    expect(text('acme/app#6')).toContain('Copilot')
+    expect(text('acme/app#1')).toContain('Ready to merge')
+    expect(text('acme/app#5')).toContain('Finished draft')
+    expect(text('acme/app#5')).toContain('Claude Code')
+    expect(text('acme/app#3')).toContain('Checks fail')
+    expect(text('acme/app#3')).toContain('You')
+    expect(text('acme/app#7')).toContain('Checks running')
+    await click('[data-list-group="quiet"] button')
+    expect(rows()).toContain('acme/app#8')
   })
 
-  it('asks again for each section and state, and remembers them on this device', async () => {
+  it('says nothing needs them, and still shows the rest', async () => {
+    list = [pr(7, { checks: 'PENDING' }), CLOSED]
     await render()
-    await click('[data-reviews-section="authored"]')
-    expect(asked.at(-1)).toBe('/api/account/github/reviews?section=authored')
-    await click('[data-reviews-state="all"]')
-    expect(asked.at(-1)).toBe('/api/account/github/reviews?section=authored&state=all')
-    expect(JSON.parse(localStorage.getItem('ni:reviews:prefs')!)).toEqual({ section: 'authored', state: 'all' })
+    expect(q('[data-group-note]')!.textContent).toBe('Nothing needs you. Each one below comes up here when it’s your turn.')
+    expect(rows()).toEqual(['acme/app#7', 'acme/app#4'])
+  })
+
+  it('All, Open and Closed pick what shows, asking GitHub nothing more', async () => {
+    await render()
+    const before = asked.length
+    await click('[data-reviews-state="open"]')
+    expect(groups().map(([key]) => key)).toEqual(['needs', 'open'])
+    await click('[data-reviews-state="closed"]')
+    expect(rows()).toEqual(['acme/app#4'])
+    expect(asked.length).toBe(before)
+  })
+
+  it('reads every open one, page after page, and the closed ones 20 at a time', async () => {
+    list = Array.from({ length: 45 }, (_, i) => pr(100 + i, { state: 'merged' }))
+    await render()
+    expect(groups()).toEqual([['needs', '0'], ['closed', '45']])
+    expect(rows()).toHaveLength(20)
+    const more = Array.from(mount.container.querySelectorAll('button')).find((b) => b.textContent === 'Show more (25)')!
+    await act(async () => more.click())
+    await settle()
+    expect(rows()).toHaveLength(40)
+    expect(asked.at(-1)).toBe('/api/account/github/reviews?section=any&state=closed&after=20')
+  })
+
+  it('narrows to whose from the menu, and offers a way back when that finds nothing', async () => {
+    await render()
+    list = []
+    await pickWhose('assigned')
+    expect(asked.slice(-2)).toEqual(['/api/account/github/reviews?section=assigned&state=open', '/api/account/github/reviews?section=assigned&state=closed'])
+    expect(q('[data-reviews-empty]')!.textContent).toBe('None assigned to you')
+    list = [READY]
+    await click('[data-reviews-everything]')
+    expect(asked.at(-1)).toBe('/api/account/github/reviews?section=any&state=closed')
+    expect(rows()).toEqual(['acme/app#1'])
+  })
+
+  it('says so when there are none at all, with nothing to go back to', async () => {
+    list = []
+    await render()
+    expect(q('[data-reviews-empty]')!.textContent).toBe('No pull requests yet. When you or an agent opens one on GitHub, it shows up here.')
+    expect(q('[data-reviews-everything]')).toBeNull()
+  })
+
+  it('a merged one leaves "Needs you" for the top of Closed at once, though the search still says open', async () => {
+    await render()
+    expect(groups()[0]).toEqual(['needs', '2'])
+    await click(row('acme/app#1'))
+    await click('[data-reviews-merge]')
+    await act(async () => document.body.querySelector<HTMLElement>('[data-reviews-merge-confirm]')!.click())
+    await settle()
+    expect(groups()[0]).toEqual(['needs', '1'])
+    expect(rows().slice(-2)).toEqual(['acme/app#1', 'acme/app#4'])
+  })
+
+  it('asks again while GitHub still works out whether one merges', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      list = [pr(1, { mergeable: 'UNKNOWN', mergeState: 'UNKNOWN' })]
+      await render()
+      expect(q(row('acme/app#1'))!.textContent).toContain('Checking')
+      list = [READY]
+      await act(async () => void (await vi.advanceTimersByTimeAsync(3_100)))
+      await settle()
+      expect(q(row('acme/app#1'))!.textContent).toContain('Ready to merge')
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it("narrows GitHub's search by the view's plain filters and sort, and applies the rest to the rows", async () => {
@@ -224,10 +329,11 @@ describe('ReviewsCard', () => {
   it('steps to the next pull request from the open one', async () => {
     await render()
     await click(row('acme/app#1'))
-    const next = Array.from(document.body.querySelectorAll<HTMLButtonElement>('button')).find((b) => b.querySelector('.lucide-chevron-down'))!
+    const next = Array.from(document.body.querySelectorAll<HTMLButtonElement>('button')).find((b) => b.querySelector('.lucide-chevron-down') && !b.closest('[data-reviews-whose], [data-list-group]'))!
     await act(async () => next.click())
     await settle()
-    expect(q('[data-reviews-panel="acme/app#2"]')).not.toBeNull()
+    // The next row as the page groups them: the other one that needs the person.
+    expect(q('[data-reviews-panel="acme/app#3"]')).not.toBeNull()
   })
 
   it('shows the files changed as a read-only diff', async () => {
@@ -288,7 +394,7 @@ describe('ReviewsCard', () => {
     await key('j')
     await key('Enter')
     await settle()
-    expect(q('[data-reviews-panel="acme/app#2"]')).not.toBeNull()
+    expect(q('[data-reviews-panel="acme/app#3"]')).not.toBeNull()
   })
 })
 
