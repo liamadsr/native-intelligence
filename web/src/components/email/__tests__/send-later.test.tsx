@@ -15,7 +15,7 @@ import { act, createElement as h } from 'react'
 const toasts = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }))
 vi.mock('sonner', () => ({ toast: toasts }))
 
-import { SendLaterButton } from '../send-later-button'
+import { SEND_PILL, SendLaterButton } from '../send-later-button'
 import { DraftEditor } from '../draft-editor'
 import { ScheduledList, filterScheduled } from '../scheduled-list'
 
@@ -53,6 +53,17 @@ async function openButton(onSchedule: (at: Date) => unknown) {
 }
 
 describe('SendLaterButton', () => {
+  it('is a pair with the Send beside it: the same shape and size (Liam, 12-28)', async () => {
+    await act(async () =>
+      root.render(h(DraftEditor, { initial: { to: ['sam@harborline.example'], cc: [], subject: 'Pilot scope', body: 'Hello' }, sending: false, onSend: vi.fn(), onSendLater: vi.fn(), onCancel: vi.fn() } as never)),
+    )
+    for (const name of ['Send', 'Send later']) {
+      const classes = buttonNamed(name)!.className.split(' ')
+      expect(classes).toEqual(expect.arrayContaining(SEND_PILL.split(' ')))
+      expect(classes).not.toContain('rounded-md')
+    }
+  })
+
   it('offers tomorrow and Monday at 8:00 AM, and picking one schedules it', async () => {
     const onSchedule = vi.fn()
     await openButton(onSchedule)

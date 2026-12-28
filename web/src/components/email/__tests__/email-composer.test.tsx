@@ -44,6 +44,7 @@ vi.mock('../compose-editor', () => ({
 }))
 // Send later's picker is its own test (send-later.test.tsx): here a button that picks tomorrow.
 vi.mock('../send-later-button', () => ({
+  SEND_PILL: '',
   SendLaterButton: (p: { onSchedule: (at: Date) => void; disabled?: boolean }) =>
     h('button', { 'data-fake-send-later': '', disabled: p.disabled, onClick: () => p.onSchedule(new Date(Date.now() + 86_400_000)) }, 'Send later'),
 }))
