@@ -37,6 +37,9 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import type { ToolSet } from 'ai'
 import { surfaceModel } from '@/lib/ai/model-defaults'
 import { resolveJob } from '@/lib/ai/jobs/resolve'
+import { OWN_AGENT_WORKER, isOwnAgentEngine, type OwnAgentJobEngine } from '@/lib/ai/jobs/catalog'
+import { ownAgentSlug } from '@/lib/local-agent/own-agent-slug'
+import { readOwnAgentTaskProblem, type OwnAgentTarget } from '@/lib/local-agent/own-agent-task'
 import { decideLocal } from '@/lib/ai/jobs/local-route'
 import { localModelSlug, localWindowTokens } from '@/lib/local-agent/local-model-wire'
 import { readDeviceModel } from '@/lib/local-agent/local-model-calls'
@@ -354,6 +357,11 @@ export function composeLiveAgentSystemPrompt({
  * runs on Flash: a live turn can't wait, and a meeting with no notes is
  * worse than one on our models. The computer answers one call at a time, so
  * turns there are slower and can miss a live turn's deadlines.
+ *
+ * Set to the person's own Claude Code, Codex or GitHub Copilot: that agent's
+ * name (own-agent-slug.ts), and the turn is handed to it
+ * (own-agent-live-turn.ts), under the same rule: when its computer can't take
+ * it now, the turn runs on Flash.
  */
 export async function resolveLiveAgentModel(
   supabase: SupabaseClient,
@@ -362,6 +370,17 @@ export async function resolveLiveAgentModel(
   person?: { userId: string; service: SupabaseClient; /** Never a computer's model (an eval capture). */ oursOnly?: boolean },
 ): Promise<string> {
   return (await resolveLiveAgentRoute(supabase, workspaceId, recipe, person)).model
+}
+
+/** Where a live turn runs (resolveLiveAgentRoute). */
+export interface LiveAgentRoute {
+  model: string
+  /** The window of the computer's model; null off a computer. */
+  localWindow: number | null
+  /** The turn goes to the person's own coding agent, there and on that model (`model` then only names it). */
+  ownAgent?: OwnAgentTarget
+  /** It was set to an own agent that couldn't take it now. */
+  fellBackFrom?: OwnAgentJobEngine
 }
 
 /**
@@ -377,7 +396,7 @@ export async function resolveLiveAgentRoute(
   _workspaceId: string,
   _recipe: LiveAgentRecipe | null,
   person?: { userId: string; service: SupabaseClient; /** Never a computer's model (an eval capture). */ oursOnly?: boolean },
-): Promise<{ model: string; localWindow: number | null }> {
+): Promise<LiveAgentRoute> {
   const fixed = surfaceModel('live_agent')
   const ours = (model: string) => ({ model, localWindow: null })
   if (!person) return ours(fixed)
@@ -402,6 +421,17 @@ export async function resolveLiveAgentRoute(
       return decision.kind === 'local'
         ? { model: localModelSlug(decision.deviceId), localWindow: localWindowTokens(device?.contextWindow) }
         : ours(fixed)
+    }
+    if (isOwnAgentEngine(resolved.engine)) {
+      const engine = resolved.engine
+      if (resolved.source !== 'setting' || person.oursOnly) return ours(fixed)
+      const target: OwnAgentTarget = { engine, deviceId: resolved.deviceId ?? '', model: resolved.ownAgent?.model ?? null, effort: resolved.ownAgent?.effort ?? null }
+      const problem = await readOwnAgentTaskProblem(person.service, person.userId, target).catch(() => 'your computer couldn’t be checked')
+      if (problem) {
+        console.warn(`[live-agent] a turn runs on our model, not the person's own agent: ${problem}`)
+        return { ...ours(fixed), fellBackFrom: engine }
+      }
+      return { ...ours(ownAgentSlug(OWN_AGENT_WORKER[engine], target.model)), ownAgent: target }
     }
     return ours(resolved.source === 'setting' && resolved.engine === 'ours' ? resolved.model : fixed)
   } catch (err) {

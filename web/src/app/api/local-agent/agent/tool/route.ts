@@ -68,6 +68,10 @@
  *    person's own message is person_remote, a scheduled turn unattended; the
  *    reviewer's evidence the person's message stored at the hand-over).
  *
+ * 11. One short task on the person's own coding agent (742: a title, a draft,
+ *    a turn of the meeting copilot): only that task's tools
+ *    (background-tools.ts taskToolCall), after the same checks as 9.
+ *
  * Status writes are an agent's (one hop from the person), id-based tools are
  * fenced to the session's workspace, and a session token carries no JWT, so
  * the tools that call back into the app as the person are not here.
@@ -106,7 +110,7 @@ import { isMacNativeTool, runMacNativeTool, unattendedToolReview } from '@/lib/l
 import { createMacWebTools, isMacWebTool } from '@/lib/local-agent/web-tools'
 import { chatgptPlanFor } from '@/lib/chatgpt/plan-route'
 import { unattendedGoAheadRefusal } from '@/lib/ai/tools/go-ahead'
-import { backgroundToolCall, chatTurnMayCall, chatTurnToolPrecheck } from '@/lib/local-agent/background-tools'
+import { backgroundToolCall, chatTurnMayCall, chatTurnToolPrecheck, taskToolCall } from '@/lib/local-agent/background-tools'
 import { withheldOffServer } from '@/lib/local-agent/off-server-tools'
 
 export const runtime = 'nodejs'
@@ -152,7 +156,8 @@ export async function POST(request: Request) {
   let turnReason: string | null = null
   if ('background' in authorized && authorized.subject !== 'chat_turn') {
     try {
-      const answered = await backgroundToolCall(svc, authorized, { toolName, input: input ?? {} })
+      const call = { toolName, input: input ?? {} }
+      const answered = authorized.subject === 'task' ? await taskToolCall(svc, authorized, call) : await backgroundToolCall(svc, authorized, call)
       return NextResponse.json(answered.body, { status: answered.status })
     } catch (err) {
       console.error('[local-agent] background tool failed:', err instanceof Error ? err.message : err)

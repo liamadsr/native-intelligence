@@ -6,6 +6,7 @@ import { isDeviceToken, resolveDeviceToken } from '@/lib/device-tokens'
 import { inngest } from '@/lib/inngest/client'
 import { CHATGPT_PLAN_PROVIDER } from '@/lib/chatgpt/plan-models'
 import { LOCAL_MODEL_PROVIDER } from '@/lib/local-agent/local-model-wire'
+import { ownAgentWorkerOfSlug } from '@/lib/local-agent/own-agent-slug'
 import { DEMO_CAP_REACHED_MESSAGE, DEMO_CAP_REACHED_REASON, DEMO_ONLY_MESSAGE, DEMO_ONLY_REASON, DEMO_UNREADABLE_MESSAGE, DEMO_USAGE_REASON, isDemoWorkspace, readDemoWorkspace } from '@/lib/demo/demo-mode'
 import { getCurrentWorkspaceId } from '@/lib/workspace'
 import type { JobPayer } from '@/lib/ai/jobs/catalog'
@@ -315,6 +316,8 @@ export async function runLogUsageRpc(
   // caller's onUsage) would count it twice: it is dropped here, as logged.
   const onComputer = params.provider === LOCAL_MODEL_PROVIDER || params.model.startsWith(`${LOCAL_MODEL_PROVIDER}/`)
   if (onComputer && typeof params.metadata?.local_model_call !== 'string') return { error: null, duplicate: true }
+  // The person's own coding agent, on their own plan: nothing of ours was spent.
+  const onOwnAgent = ownAgentWorkerOfSlug(params.model) !== null
   const ledger = await ledgerMetadataOf(params)
   const args = {
     p_user_id: userId,
@@ -335,7 +338,7 @@ export async function runLogUsageRpc(
         : { ...(params.metadata ?? {}), ...ledger },
     // skipBilling (eval runs) and plan steps: force a zero cost into the RPC so
     // nothing accrues to the user's Native Intelligence plan; any real cost rides in metadata only.
-    p_cost_usd: params.skipBilling || onPlan || onComputer ? 0 : (params.costUsd ?? null),
+    p_cost_usd: params.skipBilling || onPlan || onComputer || onOwnAgent ? 0 : (params.costUsd ?? null),
     p_audio_seconds: params.audioSeconds ?? 0,
   }
   if (params.idempotencyKey) {

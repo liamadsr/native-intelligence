@@ -36,6 +36,22 @@ const hoisted = vi.hoisted(() => ({
   authenticateUser: vi.fn(async (..._a: unknown[]) => ({ user: { id: 'user-1' } })),
   checkUsageLimits: vi.fn(async (..._a: unknown[]) => {}),
   clients: [] as Array<Record<string, unknown>>,
+  /** The person's ai_job_setting rows. */
+  readJobSettings: vi.fn(async (..._a: unknown[]): Promise<unknown[]> => {
+    throw new Error('no settings here')
+  }),
+  runOwnAgentTask: vi.fn(),
+}))
+
+vi.mock('@/lib/ai/jobs/store', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/ai/jobs/store')>()),
+  readJobSettings: hoisted.readJobSettings,
+  readUsagePlanRow: async () => ({ is_paid_plan: true }),
+}))
+vi.mock('@/lib/local-agent/own-agent-task', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/local-agent/own-agent-task')>()),
+  readOwnAgentTaskProblem: async () => null,
+  runOwnAgentTask: hoisted.runOwnAgentTask,
 }))
 
 vi.mock('eve/client', async (importOriginal) => ({
@@ -269,6 +285,20 @@ describe('/api/ai/complete — server path on the eve utility agent', () => {
   })
 })
 
+describe('/api/ai/complete — drafts set to the person’s own coding agent', () => {
+  it('its answer comes whole, no eve session is made, and the row says who ran it at no cost of ours', async () => {
+    const own = { jobKey: 'drafts', engine: 'claude_code', model: 'opus', effort: null, deviceId: '33333333-3333-4333-8333-333333333333', ifUnavailable: null, waitMinutes: null, waitThen: null, updatedAt: null }
+    hoisted.readJobSettings.mockResolvedValueOnce([own]).mockResolvedValueOnce([own])
+    hoisted.runOwnAgentTask.mockResolvedValue({ kind: 'done', answer: '- test', text: '', calls: [], sessionId: 's' })
+    const res = await post({ context: '# Plan' })
+    expect(res.status).toBe(200)
+    expect(await res.text()).toBe('- test')
+    expect(hoisted.createTaskSession).not.toHaveBeenCalled()
+    expect(hoisted.logUsage).toHaveBeenCalledTimes(1)
+    expect((hoisted.logUsage.mock.calls[0] as unknown[])[1]).toMatchObject({ provider: 'claude-code', model: 'claude-code/opus', inputTokens: 0, metadata: { job_key: 'drafts', engine: 'claude_code', payer: 'own_agent' } })
+  })
+})
+
 describe('/api/ai/complete — wall clock', () => {
   afterEach(() => {
     vi.useRealTimers()
@@ -347,7 +377,8 @@ describe('/api/ai/complete — wall clock', () => {
 
   it('routeModelTimeoutMs: capped at the kind default, cut by elapsed time, null under 10s', () => {
     const kind = UTILITY_KIND_SPECS.note_continuation.timeoutMs
-    const max = maxDuration * 1000
+    // The streamed answer's own budget (the route's maxDuration also holds the person's own agent).
+    const max = 60_000
     expect(routeModelTimeoutMs(kind, 1_000, max, 1_000)).toBe(kind)
     expect(routeModelTimeoutMs(kind, 1_000, max, 4_000)).toBe(kind)
     expect(routeModelTimeoutMs(kind, 0, max, 10_000)).toBe(43_000)

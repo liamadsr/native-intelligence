@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'vitest'
 import type { AiJobView, AiJobsResponse, JobPlacesView } from '@/lib/ai/jobs/api-types'
 import { ANA_LAPTOP, ANA_LAPTOP_CODEX, ANA_STUDIO, makeResponse } from './fixtures'
-import { configurableJobs, listNames, planEverything, sharedChoice, summarize, undoItemFor } from '../apply-to-all'
+import { configurableJobs, fixedJobNames, listNames, planEverything, sharedChoice, staysOn, summarize, undoItemFor } from '../apply-to-all'
 
 const keys = (xs: Array<{ key: string }>) => xs.map((x) => x.key)
 const STUDIO = ANA_STUDIO.deviceId
@@ -110,8 +110,10 @@ describe('planEverything', () => {
     const data = everywhere()
     const jobs = configurableJobs(data)
     const plan = planEverything(jobs, data.places, { place: 'own', engine: 'claude_code', deviceId: LAPTOP, model: 'opus' })
-    expect(keys(plan.items)).toEqual(['main_messages', 'main_scheduled', 'dreamer', 'helpers'])
-    expect(plan.items[2].item).toEqual({ key: 'dreamer', setting: { engine: 'claude_code', model: 'opus', effort: null, deviceId: LAPTOP } })
+    expect(keys(plan.items)).toEqual(['main_messages', 'main_scheduled', 'meetings', 'dreamer', 'helpers', 'briefings', 'memory', 'recording_notes', 'drafts'])
+    expect(plan.items[3].item).toEqual({ key: 'dreamer', setting: { engine: 'claude_code', model: 'opus', effort: null, deviceId: LAPTOP } })
+    // What can't go there, each with where it still runs.
+    expect(plan.skipped.map((s) => [s.key, s.stays.split(' (')[0]])).toEqual([['skills', 'our models'], ['cloud_coding', 'our models']])
     const unknown = planEverything(jobs, data.places, { place: 'own', engine: 'claude_code', deviceId: LAPTOP, model: 'made-up' })
     expect(unknown.items[0]).toMatchObject({ item: { setting: { model: null } }, defaultInstead: true })
   })
@@ -119,10 +121,28 @@ describe('planEverything', () => {
   it('Codex on a computer on 0.2.123: the same jobs, saved as Codex; on an older app, none', () => {
     const data = makeResponse({ ownAgentDevices: [ANA_LAPTOP_CODEX] })
     const plan = planEverything(configurableJobs(data), data.places, { place: 'own', engine: 'codex', deviceId: LAPTOP, model: null })
-    expect(keys(plan.items)).toEqual(['main_messages', 'main_scheduled', 'dreamer', 'helpers'])
-    expect(plan.items[2].item).toEqual({ key: 'dreamer', setting: { engine: 'codex', model: null, effort: null, deviceId: LAPTOP } })
+    expect(keys(plan.items)).toEqual(['main_messages', 'main_scheduled', 'meetings', 'dreamer', 'helpers', 'briefings', 'memory', 'recording_notes', 'drafts'])
+    expect(plan.items[3].item).toEqual({ key: 'dreamer', setting: { engine: 'codex', model: null, effort: null, deviceId: LAPTOP } })
     const old = makeResponse({ ownAgentDevices: [{ ...ANA_LAPTOP_CODEX, appVersion: '0.2.122' }] })
     expect(planEverything(configurableJobs(old), old.places, { place: 'own', engine: 'codex', deviceId: LAPTOP, model: null }).items).toEqual([])
+  })
+})
+
+describe('staysOn', () => {
+  it('names where a job runs now: our model, a model on a computer, the person’s own agent, the plan', () => {
+    const data = makeResponse({
+      localComputers: [ANA_STUDIO],
+      ownAgentDevices: [ANA_LAPTOP],
+      planConnected: true,
+      settings: { memory: { engine: 'local', deviceId: STUDIO }, drafts: { engine: 'claude_code', deviceId: LAPTOP, model: 'opus' }, briefings: { engine: 'chatgpt_plan' } },
+    })
+    const job = (k: string) => data.groups.flatMap((g) => g.jobs).find((j) => j.key === k)!
+    expect(staysOn(job('skills'))).toBe(`our models (${job('skills').resolved.modelLabel})`)
+    expect(staysOn(job('memory'))).toBe('qwen3:32b on Ana’s Studio')
+    expect(staysOn(job('drafts'))).toBe('your Claude Code on Ana’s MacBook')
+    expect(staysOn(job('briefings'))).toBe('your ChatGPT plan')
+    expect(fixedJobNames(data)).toEqual(expect.arrayContaining(['Quick asks and guests', 'Knowledge', 'Coding on a computer']))
+    expect(fixedJobNames(data)).not.toContain('Memory')
   })
 })
 
@@ -150,17 +170,19 @@ describe('sharedChoice', () => {
 describe('summarize', () => {
   it('says how many now run there, which stayed and why, in one line', () => {
     const saved = Array.from({ length: 12 }, (_, i) => ({ label: `Job ${i}`, defaultInstead: false }))
-    expect(summarize({ target: 'qwen3:32b on Maple Mac', saved, skipped: ['Skills and flows', 'Cloud coding runs', 'Memory', 'Drafts', 'Dreamer'], failed: [] })).toEqual({
-      done: '12 jobs now run on qwen3:32b on Maple Mac. 5 stay as they were, as they can’t run there: Skills and flows, Cloud coding runs, Memory and 2 more.',
+    expect(summarize({ target: 'qwen3:32b on Maple Mac', saved, skipped: [{ label: 'Skills and flows', stays: 'our models (Auto)' }, { label: 'Memory', stays: 'your Claude Code on Maple Mac' }], failed: [] })).toEqual({
+      done: '12 jobs now run on qwen3:32b on Maple Mac. 2 stay as they were, as they can’t run there.',
+      stayed: [{ label: 'Skills and flows', stays: 'our models (Auto)' }, { label: 'Memory', stays: 'your Claude Code on Maple Mac' }],
       failed: null,
     })
     expect(
       summarize({ target: 'Claude Opus 5.5', saved: [{ label: 'Dreamer', defaultInstead: false }, { label: 'Meetings', defaultInstead: true }], skipped: [], failed: [{ label: 'Drafts', message: 'That model needs a paid plan.' }], instead: 'Auto', modelLabel: 'Claude Opus 5.5' }),
     ).toEqual({
       done: '1 job now runs on Claude Opus 5.5. 1 uses Auto instead, as it can’t run Claude Opus 5.5: Meetings.',
+      stayed: [],
       failed: '1 couldn’t be saved and keeps its setting: Drafts (That model needs a paid plan).',
     })
-    expect(summarize({ target: 'x', saved: [], skipped: ['Skills and flows'], failed: [] }).done).toBe('1 stays as it was, as it can’t run there: Skills and flows.')
+    expect(summarize({ target: 'x', saved: [], skipped: [{ label: 'Skills and flows', stays: 'our models' }], failed: [] }).done).toBe('1 stays as it was, as it can’t run there.')
   })
 
   it('lists names plainly', () => {
