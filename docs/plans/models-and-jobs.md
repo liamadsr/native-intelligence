@@ -1270,7 +1270,7 @@ Released in desktop 0.2.119 (2026-12-07, macOS). Nothing on this list was tried 
   written by the very steps the single save uses (`src/lib/ai/jobs/save-setting.ts`, which `[key]` now calls too); a
   refused job is reported with its code and never stops the others.
 - One line says what happened ("9 jobs now run on qwen3:32b on Maple Mac. 2 stay as they were, as they can't run
-  there: …"), names refused jobs with why, and offers Undo (the saved jobs' engine parts put back). The rows update in
+  there: …"; since 2026-12-28 the ones that stay are a list, each with where it runs), names refused jobs with why, and offers Undo (the saved jobs' engine parts put back). The rows update in
   place. Nothing of its own is stored: the trigger shows the choice every job shares, else "Choose where everything
   runs". Hidden when fewer than two jobs can be set (a free ChatGPT account, before migration 729).
 - Not offered from it: a model whose server still needs the computer's yes (set it up on one job first), connecting
@@ -1444,3 +1444,57 @@ so that is the version it is offered from.
 ### Not verified
 
 A real model behind any of the three, a computer's own app, and the browser.
+
+## Built: every job that can run on your own coding agent (2026-12-28)
+
+The owner's decision: whatever can technically run on the person's own Claude Code, Codex or
+GitHub Copilot may, and choosing it under "All jobs" moves all of it. Until now only the main
+agent (both jobs), the Dreamer and the helpers could. Meetings, Look-ahead and prep, Memory,
+Notes from recordings and Drafts now can too: nine of the eleven jobs a person sets, the same
+nine a computer's own model takes (`OWN_AGENT_ENGINE_JOBS`).
+
+The line held to is unchanged: the unmodified program runs on the person's computer with their
+own sign-in. We never see or keep that sign-in, and no model call of ours goes through their
+plan. What is handed over is the task.
+
+**One short task** (`src/lib/local-agent/own-agent-task.ts`, migration 742). A caller that waits
+(a title, a draft, a memory pass, one meeting turn) writes an `own_agent_task` row and starts the
+same restricted background session as every other handed-over job, its key naming the row. The
+agent reads `get_job_brief`, and hands in `submit_answer`, whose input is the answer's own JSON
+Schema: a wrong shape is refused with what is wrong, so it can be put right. The caller polls. The
+private text is cleared when it stops waiting, and `local-agent-purge` deletes the row after a day.
+Without migration 742 all of this runs on our models.
+
+**One-shots** (`src/lib/eve/utility/own-agent-utility.ts`): `runUtilityTask` hands the kind's own
+prompt and message over. Not picked up, failed or out of time: the job's "if it can't be reached"
+rule. A one-shot can't wait, so a `wait` rule applies its `then` at once. "Continue writing" is
+streamed on our models and arrives whole from an agent.
+
+**Meetings** (`src/lib/live-agent/own-agent-live-turn.ts`): each copilot turn, the person's "note
+this" and the pass after the meeting. The same prompt, ceiling and guards, since the tool route and
+this path share `live-tool-call.ts`. A turn that wrote nothing runs on our models whatever the rule
+says; one that wrote is never run a second time.
+
+**What stays on our models**, and none of it counts as a fallback:
+
+- Skills and flows (a run can belong to the workspace, with nobody's plan to run on) and cloud
+  coding (the cloud sandbox has no sign-in of the person's).
+- Inside Meetings: replying to someone in a call, chat typed during a call, and the captures of
+  calls and evals. Inside Drafts: text for a web form. All are needed within seconds.
+- The web-research kinds (they need our web tools) and any one-shot whose message carries a file.
+- The locked jobs: quick asks, the reviewers, the workspace's own work.
+
+**The page** names every job that stayed and where it runs, under "All jobs", and the locked ones
+behind its info button. Meetings' and Drafts' rows say which parts stay on our models.
+
+**What to expect.** An agent needs some seconds to start, so a nudge is often late: one older than
+45 seconds is dropped, and an assist-only copilot's reads are refused after 25. At most two
+background jobs run at once on one computer, and a third goes by the rule. The desktop app shows a
+notice for each session (20 an hour at most). A long meeting uses many short sessions, all counted
+against the person's plan.
+
+### Not verified
+
+No real agent has done any of this: the tests stand in for the computer. To see on a real one: a
+draft, a memory pass, a meeting with the copilot on (how many nudges arrive in time, how many
+notices show) and the pass after it. Migration 742 was run twice on PGlite, not on the server.

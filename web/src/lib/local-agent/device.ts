@@ -53,6 +53,7 @@ import {
   type LocalAgentStatus,
 } from './store'
 import { chatTurnOfKey } from './chat-turn-key'
+import { ownAgentTaskOfKey } from './own-agent-task-key'
 import { codeJobClaimRequest } from './code-thread'
 import { cleanLocalModels, mirrorBackgroundAgents, mirrorLocalModels, takeLocalModelRequests, type LocalModelsReport, type PendingLocalModelRequestOut } from './local-models'
 import { revivalRefusedReason } from './transcript-view'
@@ -1249,7 +1250,8 @@ async function applyDerived(
 ): Promise<DbSession> {
   let current = row
   for (let attempt = 0; attempt < 2; attempt++) {
-    const answersTurns = !!chatTurnOfKey(current.idempotency_key)
+    // A short task (742) answers one too: its last words count when it never finished.
+    const answersTurns = !!chatTurnOfKey(current.idempotency_key) || !!ownAgentTaskOfKey(current.idempotency_key)
     const serverAsk = current.last_signal === 'ask' && (await serverAskIsNewest(svc, current))
     let derived = deriveFromEvents(current, events, { serverAsk })
     if (derived.needsLastMessage && !answersTurns) {

@@ -60,8 +60,8 @@
  * post anything, or reach the web (S2: off-server-tools.ts withholds the
  * rest; nothing of that kind is in any work run's ceiling).
  *
- * Phase 5: a background job (the Dreamer, helpers, the main agent's turns)
- * can be handed to the person's own Claude Code, Codex or GitHub Copilot on
+ * Phase 5: a job of the person's (the main agent's turns, meetings and every
+ * background job; not skills or cloud coding) can be handed to the person's own Claude Code, Codex or GitHub Copilot on
  * one of their computers, as a restricted session (our tools only). The
  * engine picker offers "Your Claude Code on <computer>", "Your Codex on
  * <computer>" and "Your GitHub Copilot on <computer>" for each computer that
@@ -135,6 +135,16 @@ export const MEETINGS_LOCAL_NOTE = 'Live notes, the suggestions it makes during 
 /** A conversation job on the person's own coding agent. */
 export function ownConversationNote(engine: OwnAgentEngine): string {
   return `Runs with ${runsWith(engine)} on that computer. Answers arrive whole, not word by word, and it can’t reach the web. Anything that sends, shares or posts waits for your yes.`
+}
+
+/** Meetings on the person's own coding agent. */
+export function ownMeetingsNote(engine: OwnAgentEngine): string {
+  return `Runs with ${runsWith(engine)} on that computer, with Native Intelligence’s tools only: the live notes, the suggestions during a call and the notes after it. It starts afresh for each part of the meeting, so it is slower than our models, and a suggestion that comes too late is dropped. Its answers to people in a call, and your chat with your agent during one, stay on our models: someone is waiting. When that computer can’t take a part, our models do it.`
+}
+
+/** What of a job stays on our models when it is on the person's own coding agent, where something does. */
+export const OWN_AGENT_STAYS: Readonly<Record<string, string>> = {
+  drafts: 'Continue-writing arrives whole, not word by word. Text for a web form stays on our models, as it is needed within seconds, and so does a draft from a file.',
 }
 
 /** After a computer says yes, how often (and how many times) the save is tried while its app reports the change. */
@@ -503,7 +513,12 @@ export function JobRow({
           {job.key === 'meetings' && ` ${MEETINGS_LOCAL_NOTE}`}
         </p>
       )}
-      {onOwn && mode === 'edit' && <p data-job-own-note="">{conversation ? ownConversationNote(ownEngine) : ownAgentNote(ownEngine)}</p>}
+      {onOwn && mode === 'edit' && (
+        <p data-job-own-note="">
+          {job.key === 'meetings' ? ownMeetingsNote(ownEngine) : conversation ? ownConversationNote(ownEngine) : ownAgentNote(ownEngine)}
+          {OWN_AGENT_STAYS[job.key] && ` ${OWN_AGENT_STAYS[job.key]}`}
+        </p>
+      )}
       {showControls && !onLocal && !onOwn && !onPlanEngine && !modelsOn && <p data-job-auto-note="">{autoWords}</p>}
       {status?.kind !== 'error' && !heldBack && capNote && <p data-job-cap-note="">{capNote}</p>}
       {job.unavailableRule && mode !== 'plan' && <RuleAbout job={job} rule={job.unavailableRule} editable={mode === 'edit' && job.unavailableRule.editable} />}

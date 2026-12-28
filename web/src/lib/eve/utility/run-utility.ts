@@ -72,6 +72,8 @@ import { PLAN_MODELS, planModelSlug } from '@/lib/chatgpt/plan-models'
 import type { JobEngine, JobKey } from '@/lib/ai/jobs/catalog'
 import { payerFromStepBilling, type GatewayStepBilling, type UsageLedger } from '@/lib/ai/jobs/usage'
 import { deviceOfLocalSlug } from '@/lib/local-agent/local-model-wire'
+import type { OwnAgentTarget } from '@/lib/local-agent/own-agent-task'
+import { OwnAgentUtilityError, ownAgentUtilityLedger, ownAgentUtilityModel, runUtilityOnOwnAgent } from './own-agent-utility'
 import { resolveUtilityRoute, utilityEngineForModel, utilityJobKey, utilityPlanModel, UTILITY_KIND_SPECS, type UtilityAgent, type UtilityRoute } from './spec'
 
 /** The named eve mount for the utility agent (see next.config.mjs). */
@@ -421,6 +423,13 @@ export function utilityCallClock(
   return { totalMs, attemptMs: totalMs - Math.min(kindMs, Math.floor(totalMs / 2)) }
 }
 
+/** The call is the person's own coding agent's: no session of ours is made for it (runUtilityTask). */
+class HandedToOwnAgent extends Error {
+  constructor(readonly target: OwnAgentTarget) {
+    super('[utility] handed to the person’s own agent')
+  }
+}
+
 export function runUtilityTask(args: UtilityRunBase): Promise<UtilityTextResult>
 export function runUtilityTask<T>(
   args: UtilityRunBase & { outputSchema: z.ZodType<T> },
@@ -434,6 +443,10 @@ export function runUtilityTask<T>(
  * Both attempts share one deadline (utilityCallClock, C7): the fallback runs
  * in what is left of it, and the computer's queued call is given up on when
  * its attempt's time is over (the token's `until`).
+ * A call set to the person's own Claude Code, Codex or GitHub Copilot goes to
+ * their computer as a task (own-agent-utility.ts) on the same clock and the
+ * same rule. One that can't be handed over at all (it carries a file) runs on
+ * our models, which is no fallback.
  */
 export async function runUtilityTask<T>(
   args: UtilityRunBase & { outputSchema?: z.ZodType<T> },
@@ -444,6 +457,7 @@ export async function runUtilityTask<T>(
     if (fixed) return { model: fixed, fellBackFrom: null }
     route = await resolveUtilityRoute(args.kind, args.supabase ?? getServiceClient(), args.workspaceId, args.userId)
     if (route.skipped) throw new UtilitySkippedError(args.kind, route.skipped)
+    if (route.ownAgent) throw new HandedToOwnAgent(route.ownAgent)
     return { model: route.model, fellBackFrom: route.fellBackFrom }
   }
   // One deadline for the whole call, its fallback included (C7).
@@ -458,6 +472,7 @@ export async function runUtilityTask<T>(
     return await runUtilityTaskOnce<T>(args, pick, { startEnd: totalEnd, endFor: attemptEnd })
   } catch (err) {
     const r = route as UtilityRoute | null
+    if (err instanceof HandedToOwnAgent && r) return runHanded<T>(args, r, err.target, begun)
     if (!r || !deviceOfLocalSlug(r.model) || !r.fallbackOnLoss || args.signal?.aborted) throw err
     // No time left of the caller's: the computer's failure stands.
     if (Date.now() >= totalEnd) throw err
@@ -465,6 +480,44 @@ export async function runUtilityTask<T>(
     const fallbackModel = r.fallbackModel
     const end = totalEnd
     return runUtilityTaskOnce<T>(args, async () => ({ model: fallbackModel, fellBackFrom: 'local' }), { startEnd: end, endFor: () => end })
+  }
+}
+
+/** The call on the person's own agent, then on ours when it is lost and the job's rule falls back. */
+async function runHanded<T>(
+  args: UtilityRunBase & { outputSchema?: z.ZodType<T> },
+  route: UtilityRoute,
+  target: OwnAgentTarget,
+  begun: number,
+): Promise<UtilityTextResult | UtilityObjectResult<T>> {
+  const { kind } = args
+  const clock = utilityCallClock(kind, args.timeoutMs, true, route.fallbackOnLoss)
+  try {
+    const answered = await runUtilityOnOwnAgent<T>(args.supabase ?? getServiceClient(), {
+      kind,
+      workspaceId: args.workspaceId,
+      userId: args.userId!,
+      message: args.message,
+      params: args.params ?? {},
+      outputSchema: args.outputSchema,
+      target,
+      deadline: begun + clock.attemptMs,
+      signal: args.signal,
+    })
+    const model = ownAgentUtilityModel(target)
+    const usage: UtilityRunUsage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, costUsd: 0, steps: 1, ledger: ownAgentUtilityLedger(kind, target) }
+    try {
+      args.onUsage?.({ model, jobKey: utilityJobKey(kind), jobEngine: target.engine, complete: true, inputTokensReported: false, outputTokensReported: false, generationIds: [], usage })
+    } catch { console.warn(`[utility] ${kind} usage observer failed`) }
+    const base: UtilityTextResult = { text: answered.text, model, usage }
+    return args.outputSchema ? { ...base, object: answered.object as T } : base
+  } catch (err) {
+    const never = err instanceof OwnAgentUtilityError && err.never
+    if (args.signal?.aborted || (!route.fallbackOnLoss && !never)) throw err
+    const end = begun + (never ? utilityCallClock(kind, args.timeoutMs, false, false).totalMs : clock.totalMs)
+    if (Date.now() >= end) throw err
+    console.warn(`[utility] ${kind} not done on the person’s own agent, running on ours:`, err instanceof Error ? err.message : String(err))
+    return runUtilityTaskOnce<T>(args, async () => ({ model: route.fallbackModel, fellBackFrom: never ? null : target.engine }), { startEnd: end, endFor: () => end })
   }
 }
 
@@ -675,7 +728,9 @@ export async function streamUtilityText(args: UtilityStreamArgs): Promise<Utilit
   if (!chosen) {
     const route = await resolveUtilityRoute(kind, args.supabase ?? getServiceClient(), workspaceId, userId)
     if (route.skipped) throw new UtilitySkippedError(kind, route.skipped)
-    chosen = route.model
+    // The person's own coding agent answers whole, never as a stream: a caller
+    // that can take that asks runUtilityTask (stream-route.ts ownAgentUtilityResponse).
+    chosen = route.ownAgent ? route.fallbackModel : route.model
     fellBackFrom = route.fellBackFrom
   }
   const model: string = chosen

@@ -2,15 +2,24 @@ import { surfaceModel } from '@/lib/ai/model-defaults'
 import { getCurrentWorkspaceId } from '@/lib/workspace'
 import { authenticateUser } from '@/lib/ai/auth'
 import { usageOnPlan } from '@/lib/chatgpt/plan-route'
-import { routeModelTimeoutMs, streamUtilityResponse } from '@/lib/eve/utility/stream-route'
+import { ownAgentUtilityResponse, routeModelTimeoutMs, streamUtilityResponse } from '@/lib/eve/utility/stream-route'
 import { badRequest } from '@/lib/api-errors'
-import { UTILITY_KIND_SPECS } from '@/lib/eve/utility/spec'
+import { getServiceClient } from '@/lib/supabase/service'
+import { UTILITY_KIND_SPECS, resolveUtilityRoute } from '@/lib/eve/utility/spec'
 
-export const maxDuration = 60
+export const maxDuration = 120
+
+/** The budget of a streamed answer on our models, from the request's start. */
+const STREAMED_BUDGET_MS = 60_000
+/**
+ * On the person's own coding agent, which has to start first: half of it is
+ * the agent's, and the rest keeps our models' usual time when it isn't done.
+ */
+const OWN_AGENT_BUDGET_MS = 90_000
 
 export async function POST(req: Request) {
   // The eve session's timer starts only after the pre-work below; its budget
-  // is measured from here so the whole invocation fits in maxDuration.
+  // is measured from here so a streamed answer ends within STREAMED_BUDGET_MS.
   const routeStartedAt = Date.now()
   try {
     const { user } = await authenticateUser(req)
@@ -35,6 +44,16 @@ export async function POST(req: Request) {
     const workspaceId = await getCurrentWorkspaceId()
     const model = surfaceModel('drafting')
 
+    // The person set drafts to their own Claude Code, Codex or Copilot, and
+    // their computer can take it now: it writes this too, whole. Every other
+    // setting keeps the fast streamed answer below.
+    if (!chatgptPlan) {
+      const route = await resolveUtilityRoute('note_continuation', getServiceClient(), workspaceId, user.id)
+      if (route.ownAgent) {
+        return await ownAgentUtilityResponse({ userId: user.id, feature: 'ai_complete', prompt: context, kind: 'note_continuation', workspaceId, timeoutMs: OWN_AGENT_BUDGET_MS, signal: req.signal })
+      }
+    }
+
     // `await`, so a session that cannot start lands in the catch below.
     return await streamUtilityResponse({
       userId: user.id,
@@ -47,7 +66,7 @@ export async function POST(req: Request) {
       timeoutMs: routeModelTimeoutMs(
         UTILITY_KIND_SPECS.note_continuation.timeoutMs,
         routeStartedAt,
-        maxDuration * 1000,
+        STREAMED_BUDGET_MS,
       ),
     })
   } catch (error) {

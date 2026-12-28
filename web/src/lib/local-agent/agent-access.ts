@@ -92,6 +92,7 @@ import { macNativeToolEntries } from './agent-seams'
 import { codeRequestIdOf } from './code-thread'
 import { readSessionWorker } from './session-worker'
 import { chatTurnOfKey, type ChatTurnJob } from './chat-turn-key'
+import { ownAgentTaskOfKey } from './own-agent-task-key'
 import { workerLabel } from '@/lib/environments/types'
 import { workerCeiling } from './worker-tools'
 import { LOCAL_AGENT_MODEL_SLUG, checkSessionToken, type TokenSessionRow } from './relay'
@@ -245,6 +246,27 @@ export interface ChatTurnBackgroundBody {
 }
 
 /**
+ * A background job that does one short task (store.ts createOwnAgentTaskSession,
+ * migration 742): no run, its task in its key. Served by background-tools.ts
+ * taskToolsAnswer and taskToolCall alone.
+ */
+export interface TaskBackgroundBody {
+  background: true
+  subject: 'task'
+  claims: ModelTokenClaims
+  session: {
+    id: string
+    userId: string
+    workspaceId: string
+    worker: string
+    /** The own_agent_task row. */
+    taskId: string
+    deviceName: string
+    appVersion?: string | null
+  }
+}
+
+/**
  * The Mac body a chat turn's tool calls run as: the turn's conversation, its
  * class (the person's own message: person_remote; a scheduled turn:
  * unattended, by `started_by`), the person's message as the reviewer's
@@ -287,8 +309,8 @@ export const BACKGROUND_JOB_CODE = 'BACKGROUND_JOB'
  * its run and coding agent read from its row.
  */
 export async function authorizeMacBody(request: Request, svc: SupabaseClient): Promise<MacBody | Response>
-export async function authorizeMacBody(request: Request, svc: SupabaseClient, opts: { background: 'allow' }): Promise<MacBody | BackgroundBody | ChatTurnBackgroundBody | Response>
-export async function authorizeMacBody(request: Request, svc: SupabaseClient, opts: { background?: 'allow' } = {}): Promise<MacBody | BackgroundBody | ChatTurnBackgroundBody | Response> {
+export async function authorizeMacBody(request: Request, svc: SupabaseClient, opts: { background: 'allow' }): Promise<MacBody | BackgroundBody | ChatTurnBackgroundBody | TaskBackgroundBody | Response>
+export async function authorizeMacBody(request: Request, svc: SupabaseClient, opts: { background?: 'allow' } = {}): Promise<MacBody | BackgroundBody | ChatTurnBackgroundBody | TaskBackgroundBody | Response> {
   const checked = await checkSessionToken<MacSessionRow>(request, svc, MAC_SESSION_COLUMNS)
   if (!checked.ok) return checked.response
   const { claims, session } = checked
@@ -334,6 +356,24 @@ export async function authorizeMacBody(request: Request, svc: SupabaseClient, op
           request: session.request,
           createdAt: session.created_at,
           startWords: wordsOf(session.start_words),
+          deviceName: session.device?.name?.trim() || 'your computer',
+          appVersion: session.device?.app_version ?? null,
+        },
+      }
+    }
+    // One short task (742): its row in its key.
+    const taskId = row && !row.agent_run_id ? ownAgentTaskOfKey(session.idempotency_key) : null
+    if (taskId && row?.worker) {
+      return {
+        background: true,
+        subject: 'task',
+        claims,
+        session: {
+          id: session.id,
+          userId: session.user_id,
+          workspaceId: session.workspace_id,
+          worker: row.worker,
+          taskId,
           deviceName: session.device?.name?.trim() || 'your computer',
           appVersion: session.device?.app_version ?? null,
         },

@@ -222,7 +222,7 @@ describe('Jobs', () => {
 
   it('a job that can’t take a place at all says so in one line', async () => {
     await mount()
-    await click(trigger('memory', 'engine')!)
+    await click(trigger('skills', 'engine')!)
     expect(option('Your Claude Code').hasAttribute('disabled')).toBe(true)
     expect(option('Your Claude Code').textContent).toContain('Claude Code can’t run this job.')
   })
@@ -440,11 +440,11 @@ describe('Jobs', () => {
       state.get = makeResponse({ ownAgentDevices: AGENTS })
       putAgent()
       await mount()
-      // The main agent is offered it; meetings never are (one line says so).
+      // The main agent is offered it; skills never are (one line says so).
       await click(engineTrigger('main_messages')!)
       expect(option('Your Claude Code on Ana’s MacBook').hasAttribute('disabled')).toBe(false)
       await closePicker()
-      await click(engineTrigger('meetings')!)
+      await click(engineTrigger('skills')!)
       expect(option('Your Claude Code on Ana’s MacBook')).toBeUndefined()
       expect(option('Your Claude Code').textContent).toContain('Claude Code can’t run this job.')
       await closePicker()
@@ -501,7 +501,7 @@ describe('Jobs', () => {
       state.get = makeResponse({ ownAgentDevices: [ANA_LAPTOP_CODEX] })
       state.put = (key, body) => json({ job: jobAfterSave(key, body as never, 'paid', false, undefined, [ANA_LAPTOP_CODEX]) })
       await mount()
-      await click(engineTrigger('meetings')!)
+      await click(engineTrigger('skills')!)
       expect(option('Your Codex on Ana’s MacBook')).toBeUndefined()
       await closePicker()
       await click(engineTrigger('dreamer')!)
