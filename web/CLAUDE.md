@@ -200,9 +200,9 @@ new UI in **Full width** first, then once in **Floating**. A phone (under `md`) 
 - **Floating** is the first look, kept as a choice: glass panels over a background.
 - **Backgrounds** (`src/lib/app-background.ts`) are kept per layout: Full width starts with none,
   Floating with the sky.
-- **The public pages' demo** (`src/app/demo`, `src/components/demo`) still opens in Floating: its
-  crops (`demo-screens.ts`) and pictures (`public/screens/demo`) are made for it, and
-  `components/theme-script.tsx` picks it for `/demo/`.
+- **The public pages' demo** (`src/app/demo`, `src/components/demo`) runs this same app.
+  `components/theme-script.tsx` picks its layout, and its crops (`demo-screens.ts`) and pictures
+  (`public/screens/demo`) are measured for that one: change them together.
 - **Logo:** `src/components/logo.tsx` and `public/brand/`, and no other drawing of it. The letter is
   black on light and white on dark, the ball is blue on both, and the app icon is a white tile.
 
