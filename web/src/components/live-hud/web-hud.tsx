@@ -35,6 +35,7 @@ import { useOptionalRecordingStable } from '@/hooks/recording-context'
 import { isDesktopApp } from '@/lib/platform'
 import { runVoiceIdHudAction, type VoiceIdHudAction } from '@/lib/live-agent/voice-id-hud'
 import { claimHudRecordingControls, runHudRecordingAction, type HudRecordingAction } from '@/lib/live-agent/hud-recording'
+import { hideLiveHud, useLiveHudHidden } from '@/lib/live-agent/hud-hidden'
 import { openActiveCapture } from '@/components/capture/recording-status'
 import { saveHudGoal } from './save-hud-goal'
 import { useHudTelemetry } from './use-hud-telemetry'
@@ -71,10 +72,12 @@ export function LiveHudMount() {
 export function WebHud({ captureId, store = inPageHudFeed }: { captureId: string; store?: HudFeedStore }) {
   const [live, setLive] = useState(true)
   const onLiveChange = useCallback((v: boolean) => setLive(v), [])
+  // Hidden for this call: the feed goes on, so the panel comes back with all of it.
+  const hidden = useLiveHudHidden(captureId)
   return (
     <>
       <InPageHudFeed captureId={captureId} store={store} onLiveChange={onLiveChange} />
-      {live && <WebHudPanel captureId={captureId} store={store} />}
+      {live && !hidden && <WebHudPanel captureId={captureId} store={store} />}
     </>
   )
 }
@@ -110,6 +113,7 @@ function WebHudPanel({ captureId, store }: { captureId: string; store: HudFeedSt
         resumeRecording: r.resumeRecording,
         stopRecording: r.stopRecording,
         openCapture: openActiveCapture,
+        hidePanel: hideLiveHud,
       })
     },
     [captureId],
@@ -119,7 +123,7 @@ function WebHudPanel({ captureId, store }: { captureId: string; store: HudFeedSt
   // What this panel saw, for PostHog (./use-hud-telemetry.ts).
   const onSayShown = useHudTelemetry({ host: 'page', captureId, nudges: feed.nudges, hasConversation: !!feed.conversation })
   const actions = useMemo<AgentHudActions>(
-    () => ({ sendVoiceIdAction, beforeSend, sendRecordingAction, saveGoal, onSayShown }),
+    () => ({ sendVoiceIdAction, beforeSend, sendRecordingAction, hidePanel: hideLiveHud, saveGoal, onSayShown }),
     [sendVoiceIdAction, beforeSend, sendRecordingAction, saveGoal, onSayShown],
   )
   // The call's audio level for the chat box's glow: the recording's level store.

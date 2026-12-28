@@ -14,7 +14,7 @@
  *   • the capture's notepad pushing the content counts too.
  */
 import { describe, expect, it } from 'vitest'
-import {
+import { planColumns,
   CHANGES_PANEL_WIDTH_PX,
   CHAT_CONTENT_MAX_PX,
   LEFT_RESERVE_PX,
@@ -219,5 +219,19 @@ describe('a page’s sub-nav with its card in front (Liam, 11-11: its card draws
     expect(planSpace({ width: 1700, right: true, left: true, leftPinned: true })).toMatchObject({ right: 'room', left: 'room' })
     // Room for neither: both float.
     expect(planSpace({ width: 900, right: true, left: true, leftPinned: true })).toEqual({ right: 'float', left: 'float', insetLeft: 0, insetRight: 0 })
+  })
+})
+
+describe('the wide layout’s columns', () => {
+  it('narrows the right one down to its least before it floats', () => {
+    const at = (width: number) => planColumns({ width, right: true, rightWidth: 380 })
+    expect(at(740)).toMatchObject({ right: 'room', insetRight: 380 })
+    expect(at(700)).toMatchObject({ right: 'room', insetRight: 340 })
+    expect(at(659)).toMatchObject({ right: 'float', insetRight: 0 })
+  })
+
+  it('keeps the left column in the wide layout, the right panel floating where the chat would be too narrow', () => {
+    expect(planColumns({ width: 900, right: true, rightWidth: 380, left: true, leftWidth: 248 })).toEqual({ right: 'float', left: 'room', insetLeft: 248, insetRight: 0 })
+    expect(planColumns({ width: 900, right: false, left: false })).toMatchObject({ left: 'off', insetLeft: 0 })
   })
 })

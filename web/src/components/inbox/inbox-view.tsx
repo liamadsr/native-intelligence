@@ -47,7 +47,7 @@ import { cn } from '@/lib/utils'
 import { relativeTime } from '@/lib/work/presentation'
 import { TeamChatView } from '@/app/account/(dashboard)/views/team-chat-view'
 import { EmailLayout, type MailCardOptions } from '@/components/email/email-layout'
-import { setRightPanelOpen, setSidePanelView } from '@/app/account/(dashboard)/side-panels/side-panel-store'
+import { openSidePanelView } from '@/app/account/(dashboard)/side-panels/side-panel-store'
 import {
   DEFAULT_INBOX_FILTER,
   HOLD_CHOICES,
@@ -61,6 +61,9 @@ import {
   type InboxItem,
   type InboxStatus,
 } from '@/lib/inbox/items'
+import { NO_DOUBLES, withoutDoubles, type ForYouDoubles } from '@/lib/inbox/for-you-doubles'
+import { setInboxForYou } from '@/lib/inbox/for-you-filter'
+import { filterOrder, type FilterOption } from '@/app/account/(dashboard)/page-panel/filter-row'
 import type { CardRecordType } from '@/lib/chat-cards/kinds'
 import { DETAIL_TAB_ROW } from '@/components/views/page-tabs'
 import { keepFocusAfterFlip } from '@/app/account/(dashboard)/page-panel/hub-open'
@@ -74,6 +77,7 @@ import {
   inboxRows,
   inboxTitleOf,
   openInboxFilter,
+  retryInbox,
   setInboxCursor,
   setInboxFilter,
   useInbox,
@@ -89,7 +93,9 @@ function typing(target: EventTarget | null): boolean {
 
 function ItemIcon({ item }: { item: InboxItem }) {
   const Icon = item.source === 'mail' ? Mail : item.category === 'messages' ? MessagesSquare : item.category === 'mentions' ? AtSign : Bell
-  return <Icon className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
+  // The section it belongs to, whose colour it wears in the wide layout's left column (app-layout-wide.css).
+  const section = item.source === 'mail' ? 'mail' : item.category === 'messages' ? 'team-chat' : undefined
+  return <Icon className="h-4 w-4 shrink-0 text-muted-foreground" data-section={section} data-inbox-icon="" aria-hidden />
 }
 
 type OpenOpts = Parameters<typeof inboxOpen>[1]
@@ -155,6 +161,31 @@ const STATUSES: ReadonlyArray<{ key: InboxStatus; label: string }> = [
   { key: 'held', label: 'Held for later' },
 ]
 
+/** The Types the filter offers: those the list has, and any already chosen. */
+const offeredKinds = (filter: InboxState['filter'], counts: ReadonlyMap<string, number>) => INBOX_KINDS.filter((k) => counts.has(k.key) || filter.kinds.includes(k.key))
+
+/** The menu's options as the wide layout's row has them (page-panel/filter-row.tsx): one status, any types, and All for neither. */
+/** `forYou`: what the agent brought, a filter of its own right after All, over the others. */
+export function inboxFilterOptions(s: Pick<InboxState, 'filter' | 'data'>, forYou?: { on: boolean; count: number }): FilterOption[] {
+  // For you alone shows: the list's own filter waits under it.
+  const filter = forYou?.on ? DEFAULT_INBOX_FILTER : s.filter
+  const counts = inboxKindCounts(s.data)
+  const options = filterOrder(
+    STATUSES.map((st) => ({
+      key: st.key,
+      label: st.label,
+      on: st.key === 'all' ? !forYou?.on && isDefaultInboxFilter(filter) : filter.status === st.key,
+      count: st.key === 'held' ? s.data?.held.length : undefined,
+      onPress: () => setInboxFilter(st.key === 'all' ? DEFAULT_INBOX_FILTER : { ...filter, status: filter.status === st.key ? 'all' : st.key }),
+    })),
+    offeredKinds(filter, counts).map((k) => ({ key: k.key, label: k.label, on: filter.kinds.includes(k.key), count: counts.get(k.key), onPress: () => setInboxFilter(toggleInboxKind(filter, k.key)) })),
+    s.data !== null,
+  )
+  if (!forYou) return options
+  const { on, count } = forYou
+  return [options[0], { key: 'for-you', label: 'For you', on, count, onPress: () => (on ? setInboxFilter(DEFAULT_INBOX_FILTER) : setInboxForYou(true)) }, ...options.slice(1)]
+}
+
 /**
  * Incoming's filter (Liam, 11-24: "the same type of filter for the incoming
  * view with the different notifications we support with all being the
@@ -180,7 +211,7 @@ export function InboxFilterButton({ s, className, variant = 'panel' }: { s: Inbo
   const filter = s.filter
   const counts = useMemo(() => inboxKindCounts(s.data), [s.data])
   const on = (filter.status === 'all' ? 0 : 1) + filter.kinds.length
-  const kinds = INBOX_KINDS.filter((k) => counts.has(k.key) || filter.kinds.includes(k.key))
+  const kinds = offeredKinds(filter, counts)
   return (
     <DropdownMenu open={open} onOpenChange={setOpen}>
       <DropdownMenuTrigger asChild>
@@ -243,7 +274,7 @@ export function InboxFilterButton({ s, className, variant = 'panel' }: { s: Inbo
  * For you's row, the loading and empty notes. `lit`: the row whose item is
  * open beside the list.
  */
-export function InboxList({ s, forYouCount = 0, opts = {}, dense = false }: { s: InboxState; forYouCount?: number; opts?: OpenOpts; dense?: boolean }) {
+export function InboxList({ s, forYouCount = 0, opts = {}, dense = false, noMatch, empty }: { s: InboxState; forYouCount?: number; opts?: OpenOpts; dense?: boolean; /** Said when the filter leaves nothing. */ noMatch?: ReactNode; /** Said when there is nothing at all, in place of being all caught up. */ empty?: ReactNode }) {
   const rows = useMemo(() => inboxRows(s), [s])
   const mailById = useMemo(() => inboxMailById(s.data), [s.data, s.headers]) // eslint-disable-line react-hooks/exhaustive-deps -- headers: the live subjects arrived
   const cursor = Math.min(s.cursor, Math.max(0, rows.length - 1))
@@ -260,10 +291,7 @@ export function InboxList({ s, forYouCount = 0, opts = {}, dense = false }: { s:
         <button
           type="button"
           data-inbox-for-you=""
-          onClick={() => {
-            setSidePanelView('forYou')
-            setRightPanelOpen(true)
-          }}
+          onClick={() => openSidePanelView('forYou')}
           className={cn('mb-1 flex w-full items-center gap-2.5 rounded-xl text-left text-muted-foreground hover:bg-accent/60 hover:text-foreground', dense ? 'px-2 py-1.5 text-[13px]' : 'px-3 py-2 text-sm')}
         >
           <Sparkles className="h-4 w-4 shrink-0" />
@@ -273,7 +301,23 @@ export function InboxList({ s, forYouCount = 0, opts = {}, dense = false }: { s:
         </button>
       )}
       {s.data === null ? (
-        <p className="py-10 text-center text-sm text-muted-foreground">{s.failed ? 'The inbox could not be read. It tries again in a minute.' : 'Loading…'}</p>
+        <div className="flex flex-col items-center gap-2 py-10 text-center text-sm text-muted-foreground">
+          <p>{s.failed ? 'The inbox could not be read. It tries again in a minute.' : 'Loading…'}</p>
+          {s.failed && (
+            <button
+              type="button"
+              data-inbox-retry=""
+              onClick={retryInbox}
+              className="rounded-full px-2 py-0.5 font-medium text-foreground hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              Try again
+            </button>
+          )}
+        </div>
+      ) : rows.length === 0 && noMatch && !isDefaultInboxFilter(s.filter) ? (
+        noMatch
+      ) : rows.length === 0 && empty && isDefaultInboxFilter(s.filter) ? (
+        empty
       ) : rows.length === 0 ? (
         <div className={cn('flex flex-col items-center gap-2 text-center', dense ? 'py-8' : 'py-16')} data-inbox-empty="">
           <InboxIcon className="h-7 w-7 text-muted-foreground/60" />
@@ -385,8 +429,11 @@ export function InboxView({
   forYouCount = 0,
   onOpenRecord,
   covered = false,
+  doubles = NO_DOUBLES,
   onBeside,
 }: {
+  /** What the panel's list leaves out (the wide layout: it is in For you). */
+  doubles?: ForYouDoubles
   /** How many of For you's cards wait (its own list, opened from one row here). */
   forYouCount?: number
   /** Open a record over the inbox, in its card (the page card's RecordOverlay). Absent: its own card. */
@@ -396,7 +443,8 @@ export function InboxView({
   /** Bring this card in front (an item opened from the panel while another card is). */
   onBeside?: () => void
 }) {
-  const s = useInbox(true)
+  const all = useInbox(true)
+  const s = useMemo(() => ({ ...all, data: withoutDoubles(all.data, doubles) }), [all, doubles])
   const opts = useMemo(() => ({ onOpenRecord, beside: onBeside }), [onOpenRecord, onBeside])
   const opened = inboxOpened(s)
   const pane = opened && (opened.open.kind === 'team_chat' || opened.open.kind === 'mail') ? opened : null

@@ -23,12 +23,18 @@
  *               Not while a coding chat is the current one: the panel is
  *               that chat's details there (docs/plans/one-home.md).
  *
+ * In the wide layout the side panel's stands at the end of the right column's
+ * header (chat-size-controls.tsx), after its tabs, as a switch: pressed, its
+ * view takes the column over; pressed again, the tab under it is back. For
+ * you has no button there: its count is on the Incoming tab (Liam, 12-28).
+ *
  * Each is lit only while its own view is on screen (side-panel-store.ts
  * shownView), so at most one is.
  */
 import { Inbox, createLucideIcon } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useModKeyLabel } from '@/lib/hotkeys'
+import { useAppLayout } from '@/components/use-app-layout'
 import { TOP_BAR_PILL, TOP_BAR_TIP } from '../top-bar/pill-style'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useAgentsSummary } from '../chat/chat-widgets'
@@ -64,12 +70,14 @@ export function SidePanelToggle({ variant = 'pill' }: { variant?: 'pill' | 'head
   // Lit only while the sections are on screen (not while For you shows).
   const open = shownView(state) === 'panel'
   const shortcut = useModKeyLabel('\\')
+  const wide = useAppLayout() === 'wide'
   // A coding chat is the current one: the panel holds its details. The agents
   // running and the connectors' dot are the agent's own, not shown there.
   const onCode = state.chatKind !== 'agent'
   const running = onCode ? 0 : agents.running
   const attention = !onCode && state.connectionsAttention
-  const label = [onCode ? 'Coding chat details' : 'Side panel', running > 0 ? `${running} running` : null, attention ? 'a connection needs you' : null].filter(Boolean).join(', ')
+  const name = onCode ? 'Coding chat details' : wide ? 'Properties' : 'Side panel'
+  const label = [name, running > 0 ? `${running} running` : null, attention ? 'a connection needs you' : null].filter(Boolean).join(', ')
   // A new coding chat, nothing sent: there is nothing for it to open, so no button
   // (Liam, 11-16: it "shows with the notification bubble even though nothing
   // is there and clicking it does nothing"; "hide empty widgets").
@@ -80,7 +88,7 @@ export function SidePanelToggle({ variant = 'pill' }: { variant?: 'pill' | 'head
         <button
           type="button"
           data-side-panel-toggle=""
-          aria-expanded={open}
+          {...(state.column || state.mainFilled ? { 'aria-pressed': open } : { 'aria-expanded': open })}
           aria-controls={RIGHT_PANEL_ID}
           aria-label={label}
           onMouseDown={(e) => e.stopPropagation()}
@@ -112,7 +120,7 @@ export function SidePanelToggle({ variant = 'pill' }: { variant?: 'pill' | 'head
         </button>
       </TooltipTrigger>
       <TooltipContent side="bottom" sideOffset={6} collisionPadding={8} avoidCollisions={false} className={TOP_BAR_TIP}>
-        <span>{onCode ? 'Coding chat details' : 'Side panel'}</span>
+        <span>{wide ? `${open ? 'Hide' : 'Show'} ${onCode ? 'details' : 'properties'}` : name}</span>
         <kbd className="inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-[4px] border bg-muted/60 px-1 text-[10px] font-medium text-muted-foreground">{shortcut}</kbd>
       </TooltipContent>
     </Tooltip>
@@ -131,8 +139,8 @@ export function ForYouToggle({ variant = 'pill' }: { variant?: 'pill' | 'header'
   const shown = shownView(state) === 'forYou'
   // The agent's own, and never a coding agent's work (Liam, 11-20). While a coding chat is the current one the
   // panel is that chat's details: no For you there (a coding chat that waits on you is its row in Recent; docs/plans/one-home.md).
-  const entries = useForYouEntries()
-  if (entries.length === 0 || state.chatKind !== 'agent') return null
+  const count = useForYouEntries().length
+  if (count === 0 || state.chatKind !== 'agent') return null
   return (
     <Tooltip>
       <TooltipTrigger asChild>
@@ -141,7 +149,7 @@ export function ForYouToggle({ variant = 'pill' }: { variant?: 'pill' | 'header'
           data-for-you-panel-toggle=""
           aria-expanded={shown}
           aria-controls={RIGHT_PANEL_ID}
-          aria-label={`For you, ${entries.length}`}
+          aria-label={`For you, ${count}`}
           onMouseDown={(e) => e.stopPropagation()}
           onClick={() => toggleSidePanelView('forYou')}
           // The top bar's pill (a phone): lit while For you is off screen,
@@ -162,7 +170,7 @@ export function ForYouToggle({ variant = 'pill' }: { variant?: 'pill' | 'header'
         >
           {/* An inbox tray, not a house: Home is the app rail's (Liam, 11-09: "why do I see two home icons?"). */}
           <Inbox data-for-you-icon="" className={variant === 'header' ? 'size-[18px]' : 'h-4 w-4'} strokeWidth={variant === 'header' ? 1.75 : 2} />
-          <span className="text-[11px] font-medium tabular-nums">{entries.length}</span>
+          <span className="text-[11px] font-medium tabular-nums">{count}</span>
         </button>
       </TooltipTrigger>
       <TooltipContent side="bottom" sideOffset={6} collisionPadding={8} avoidCollisions={false} className={TOP_BAR_TIP}>

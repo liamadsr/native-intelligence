@@ -127,6 +127,8 @@ export function AgentHud() {
       .then(({ emit }) => emit(HUD_RECORDING_ACTION_EVENT, action))
       .catch(() => {})
   }, [])
+  // The recording window hides this one (and shows it again from the main app).
+  const hidePanel = useCallback((captureId: string) => sendRecordingAction({ captureId, type: 'hide' }), [sendRecordingAction])
   const beforeSend = useCallback(() => flushRecordingWindow(captureRef.current), [])
   // The goal line's saves: written by the recording window, for the call's capture.
   const callCaptureId = feed.recording?.captureId ?? captureId
@@ -134,8 +136,8 @@ export function AgentHud() {
   goalCapture.current = callCaptureId
   const saveGoal = useCallback((goal: string) => requestHudGoal(goalCapture.current, goal), [])
   const actions = useMemo(
-    () => ({ sendVoiceIdAction, beforeSend, sendRecordingAction, saveGoal, onSayShown }),
-    [sendVoiceIdAction, beforeSend, sendRecordingAction, saveGoal, onSayShown],
+    () => ({ sendVoiceIdAction, beforeSend, sendRecordingAction, hidePanel, saveGoal, onSayShown }),
+    [sendVoiceIdAction, beforeSend, sendRecordingAction, hidePanel, saveGoal, onSayShown],
   )
   useSpokenAsks(feed.conversation, beforeSend)
   const audioLevels = useWindowAudioLevels()

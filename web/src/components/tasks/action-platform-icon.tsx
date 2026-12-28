@@ -38,17 +38,14 @@ import { AsanaIcon, JiraIcon, LinearIcon } from '@/components/brand-icons'
 import { cn } from '@/lib/utils'
 
 /**
- * THE NI MARK — the app icon, painted as a mask.
+ * THE NI MARK, painted as a mask.
  *
- * `Mark` from `@/components/logo` is the constellation-of-dots used on the
- * marketing site. The mark that means "this is a Native Intelligence item" is the one the
- * product wears: `public/icon.png`, the same file `src/app/layout.tsx` serves as
- * the favicon and the apple-touch icon. Sitting in a row beside the Jira, Asana
- * and Linear brand marks, the icon has to be the one a user recognises from the
- * tab strip and the dock — anything else reads as a fourth vendor.
+ * The same drawing as `Mark` from `@/components/logo`, in one colour: sitting in a
+ * row beside the Jira, Asana and Linear brand marks, it has to dim and tint with
+ * the row, which the two-colour mark can't.
  *
- * IT IS A MASK, NOT AN <img>. The PNG is solid black with a transparent ground
- * (its vector source is `public/brand/ni-mark.svg`). A raw <img> would be invisible against a dark
+ * IT IS A MASK, NOT AN <img>. The PNG is `public/brand/ni-mark.png`, a black letter on a
+ * transparent ground (drawn from `ni-mark.svg`). A raw <img> would be invisible against a dark
  * sidebar and unable to dim with the row. Painting `currentColor` THROUGH the
  * PNG's alpha channel gives an SVG's tinting behaviour from a raster source: it
  * inherits `text-*` like every sibling glyph, so one `text-muted-foreground/70`
@@ -60,8 +57,8 @@ import { cn } from '@/lib/utils'
  */
 const NI_MARK_STYLE: React.CSSProperties = {
   backgroundColor: 'currentColor',
-  WebkitMaskImage: "url('/icon.png')",
-  maskImage: "url('/icon.png')",
+  WebkitMaskImage: "url('/brand/ni-mark.png')",
+  maskImage: "url('/brand/ni-mark.png')",
   WebkitMaskSize: 'contain',
   maskSize: 'contain',
   WebkitMaskRepeat: 'no-repeat',

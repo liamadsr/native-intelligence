@@ -36,6 +36,7 @@ vi.mock('@/hooks/recording-context', () => ({
 }))
 
 import { LiveHudMount } from '../web-hud'
+import { hideLiveHud, showLiveHud } from '@/lib/live-agent/hud-hidden'
 import { CAPTURE_LEVEL_GAIN } from '@/app/account/(dashboard)/chat/composer-voice-glow'
 import {
   HUD_GUTTER,
@@ -189,4 +190,18 @@ it('Escape collapses the chat while it is expanded', async () => {
   await act(async () => props().onChatExpandedChange(true))
   await act(async () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })))
   expect(props().collapseRequest).toBe(before + 1)
+})
+
+describe('the panel hidden for a call', () => {
+  it('draws nothing until it is shown again, the call recording on', async () => {
+    await act(async () => root.render(h(LiveHudMount)))
+    const stub = () => container.ownerDocument.querySelector('[data-view-stub]')
+    expect(stub()).not.toBeNull()
+    await act(async () => (view.last!.actions as { hidePanel: (id: string) => void }).hidePanel('cap-1'))
+    expect(stub()).toBeNull()
+    await act(async () => showLiveHud('cap-1'))
+    expect(stub()).not.toBeNull()
+    await act(async () => hideLiveHud('cap-0'))
+    expect(stub()).not.toBeNull()
+  })
 })

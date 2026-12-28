@@ -37,6 +37,8 @@ import { openTarget } from '@/lib/chat-cards/open-card'
 import { notificationCardTarget } from '@/app/account/notification-open'
 import { resolveNotificationDetailPanel } from '@/app/account/notification-panel'
 import { DEFAULT_INBOX_FILTER, filterInbox, parseInboxFilter, type InboxItem, type InboxListFilter, type InboxMailRow } from '@/lib/inbox/items'
+import { withoutDoubles, NO_DOUBLES, type ForYouDoubles } from '@/lib/inbox/for-you-doubles'
+import { setInboxForYou } from '@/lib/inbox/for-you-filter'
 import { CARD_RECORD_TYPES, type CardRecordType } from '@/lib/chat-cards/kinds'
 
 export type InboxMail = InboxMailRow & {
@@ -318,6 +320,12 @@ export async function loadInbox(): Promise<void> {
   if (json.mail.length > 0) void fillHeaders(json.mail).then(() => set({ headers: state.headers + 1 }))
 }
 
+/** Read it again now ("Try again"). */
+export function retryInbox(): void {
+  set({ failed: false })
+  void loadInbox()
+}
+
 function startReading(): () => void {
   void loadInbox()
   const timer = setInterval(() => void loadInbox(), REFRESH_MS)
@@ -350,9 +358,10 @@ export function useInbox(reading: boolean): InboxState {
  * Whether anything in the inbox is unread, for Home's rail icon (Liam, 11-24:
  * Inbox lives in Home, so Home carries its dot). Read once here, on the
  * window's focus, and whenever `poke` changes (a notification arriving
- * realtime): no timer of its own. Null until known.
+ * realtime): no timer of its own. Null until known. `doubles`: what the wide
+ * layout's list leaves out for being in For you is not counted either.
  */
-export function useInboxUnread(poke: unknown): boolean | null {
+export function useInboxUnread(poke: unknown, doubles: ForYouDoubles = NO_DOUBLES): boolean | null {
   const s = useSyncExternalStore(subscribe, inboxState, () => INITIAL)
   useEffect(() => {
     void loadInbox()
@@ -362,7 +371,7 @@ export function useInboxUnread(poke: unknown): boolean | null {
     window.addEventListener('focus', onFocus)
     return () => window.removeEventListener('focus', onFocus)
   }, [])
-  return s.data ? s.data.items.some((i) => i.unread) : null
+  return s.data ? withoutDoubles(s.data, doubles)!.items.some((i) => i.unread) : null
 }
 
 // ── What the list shows ──────────────────────────────────────────────────
@@ -393,6 +402,8 @@ export function inboxOpened(s: Pick<InboxState, 'data' | 'filter' | 'openKey'>):
 // ── Moves ────────────────────────────────────────────────────────────────
 
 export function setInboxFilter(filter: InboxListFilter): void {
+  // One of the list's own filters: no longer For you alone (the wide layout).
+  setInboxForYou(false)
   set({ filter, cursor: 0 })
   try {
     window.localStorage.setItem(INBOX_FILTER_KEY, JSON.stringify({ status: filter.status, kinds: filter.kinds }))

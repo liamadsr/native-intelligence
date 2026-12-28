@@ -102,7 +102,7 @@ import { isEmptyAppPress, popoverLayerOpen } from '@/components/chat-cards/outsi
 import { followWindowDragPress, isWindowDragPress, watchWindowMoves } from '@/components/chat-cards/window-drag-press'
 import { KindIcon } from '@/components/chat-cards/show-tool-card'
 import {
-  besideAppRail,
+  minimizesIntoTile,
   TILE_SLOT_ATTR,
   clearMinimized,
   minimizeIntoKey,
@@ -133,7 +133,7 @@ export function EmptyPressMinimizes() {
       following = null
       if (e.button !== 0 || e.defaultPrevented) return
       const front = frontCard()
-      if (!front || !besideAppRail() || popoverLayerOpen() || !isEmptyAppPress(e.target)) return
+      if (!front || !minimizesIntoTile() || popoverLayerOpen() || !isEmptyAppPress(e.target)) return
       const putAway = () => {
         // Its flight into the tile first, out of full screen a frame later (minimized-card.ts minimizeSoon).
         if (front.minimize) front.minimize()

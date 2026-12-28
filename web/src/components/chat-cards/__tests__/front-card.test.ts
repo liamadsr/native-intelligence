@@ -104,3 +104,19 @@ describe('the card in front', () => {
     expect(minimize).toHaveBeenCalledTimes(1)
   })
 })
+
+describe('the history the rail’s Back and Forward go by', () => {
+  it('is the page’s in front, else the live capture’s notes in the main column, else none', async () => {
+    const { holdColumnHistory, holdFrontCard: hold, mainHistory } = await import('../front-card')
+    const notes = {} as never
+    const page = {} as never
+    const releaseNotes = holdColumnHistory(notes)
+    expect(mainHistory()).toBe(notes)
+    const releasePage = hold({ id: 'p', spec: { kind: 'page', title: 'Tasks' } as never, close: () => {}, history: page })
+    expect(mainHistory()).toBe(page)
+    releasePage()
+    expect(mainHistory()).toBe(notes)
+    releaseNotes()
+    expect(mainHistory()).toBeNull()
+  })
+})

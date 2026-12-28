@@ -29,6 +29,7 @@
  * steps are.
  */
 import * as React from 'react'
+import { cn } from '@/lib/utils'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { CARD_HEADER_ICON_BUTTON } from './card-header-button'
 
@@ -340,11 +341,12 @@ const RAIL_HISTORY_BUTTON =
  * Back and Forward: the same pair, icons, labels and tooltips a window's
  * header had (window-history.tsx on main), bound to one card's history. In a
  * card's header (`card`), or in the app rail's header for the page in front
- * (`rail`; Liam, 11-21: "move the back and forward button out from the main
+ * (`rail`, or `rail-even` where they are spaced as its other buttons are: the wide layout; Liam, 11-21: "move the back and forward button out from the main
  * pages to the top left").
  */
-export function CardHistoryButtons({ history, variant = 'card' }: { history: CardHistory; variant?: 'card' | 'rail' }) {
-  const rail = variant === 'rail'
+export function CardHistoryButtons({ history, variant = 'card' }: { history: CardHistory; variant?: 'card' | 'rail' | 'rail-even' }) {
+  const rail = variant !== 'card'
+  const even = variant === 'rail-even'
   React.useSyncExternalStore(history.subscribe, history.getVersion, history.getVersion)
   const groupRef = React.useRef<HTMLDivElement>(null)
   // A button the step disabled while it had the focus (Back pressed to the
@@ -359,7 +361,7 @@ export function CardHistoryButtons({ history, variant = 'card' }: { history: Car
     ;(other ?? cardFrameOf(stuck))?.focus({ preventScroll: true })
   })
   return (
-    <div ref={groupRef} className={`flex shrink-0 items-center ${rail ? 'gap-px' : 'gap-0.5'}`} role="group" aria-label={rail ? 'Page history' : 'Card history'}>
+    <div ref={groupRef} className={`flex shrink-0 items-center ${rail && !even ? 'gap-px' : 'gap-0.5'}`} role="group" aria-label={rail ? 'Page history' : 'Card history'}>
       {([-1, 1] as const).map((delta) => {
         const back = delta === -1
         const Icon = back ? ChevronLeft : ChevronRight
@@ -379,7 +381,7 @@ export function CardHistoryButtons({ history, variant = 'card' }: { history: Car
             title={tip}
             disabled={back ? !history.canGoBack : !history.canGoForward}
             onClick={() => history.go(delta)}
-            className={`${rail ? RAIL_HISTORY_BUTTON : `flex size-7 shrink-0 items-center justify-center ${CARD_HEADER_ICON_BUTTON}`} disabled:opacity-30 disabled:hover:bg-transparent`}
+            className={`${rail ? cn(RAIL_HISTORY_BUTTON, even && 'size-8') : `flex size-7 shrink-0 items-center justify-center ${CARD_HEADER_ICON_BUTTON}`} disabled:opacity-30 disabled:hover:bg-transparent`}
           >
             <Icon className={rail ? 'size-[18px]' : 'size-3.5'} strokeWidth={rail ? 1.75 : 2} aria-hidden />
           </button>

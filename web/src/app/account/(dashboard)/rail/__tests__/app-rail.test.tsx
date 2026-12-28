@@ -21,7 +21,7 @@ import type { CardSpec } from '@/lib/chat-cards/kinds'
 import { __resetRailPrefsForTests } from '@/lib/rail-prefs-store'
 import { RAIL_PAGES_STORAGE_KEY } from '@/lib/rail-prefs'
 import { __resetInboxStoreForTests } from '@/components/inbox/inbox-store'
-import { resetSidePanelStore, setPagePanelContent } from '../../side-panels/side-panel-store'
+import { resetSidePanelStore, setPagePanelContent, setPagePanelShown } from '../../side-panels/side-panel-store'
 
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -106,6 +106,63 @@ describe('the app rail', () => {
     // Mail before Drive, as saved.
     expect(bar[0]).toBe('mail')
     expect(bar.indexOf('drive')).toBeGreaterThan(bar.indexOf('mail'))
+  })
+
+  // Liam, 12-27: the profile at the bottom left (Settings is in its menu), no workspace at the top.
+  it('has the profile alone at its foot in the wide layout only, and the workspace in the header only in the floating one', async () => {
+    await render()
+    expect(container.querySelector('[data-app-rail-foot]')).toBeNull()
+    document.documentElement.setAttribute('data-app-layout', 'wide')
+    try {
+      await render()
+      await act(async () => {})
+      const header = container.querySelector<HTMLElement>('[data-app-rail-header]')!
+      expect(header.querySelector('[data-app-rail-item="workspace"]')).toBeNull()
+      expect(header.querySelector('[data-app-rail-item="search"]')).not.toBeNull()
+      // The column's button, Search, Back, Forward, no line between them (Liam, 12-27), the first there on every page.
+      const row = () => Array.from(header.querySelectorAll('button')).map((el) => el.getAttribute('aria-label'))
+      expect(row()).toEqual(['Show sidebar', 'Search', 'Go back', 'Go forward'])
+      expect(header.querySelector('.w-px')).toBeNull()
+      expect(item('page-panel')).toHaveProperty('disabled', false)
+      act(() => setPagePanelShown(true))
+      expect(row()).toEqual(['Hide sidebar', 'Search', 'Go back', 'Go forward'])
+      act(() => setPagePanelShown(false))
+      const foot = container.querySelector<HTMLElement>('[data-app-rail-nav] [data-app-rail-foot]')!
+      expect(Array.from(foot.querySelectorAll<HTMLElement>('[data-app-rail-item]')).map((el) => el.dataset.appRailItem)).toEqual(['workspace'])
+      expect(foot.querySelector('[data-variant="rail"]')).not.toBeNull()
+    } finally {
+      await act(async () => document.documentElement.removeAttribute('data-app-layout'))
+    }
+    expect(container.querySelector('[data-app-rail-foot]')).toBeNull()
+  })
+
+  // Liam, 12-28, design B: the rail and the list as one column of names.
+  describe('as the wide layout’s labeled column', () => {
+    beforeEach(() => document.documentElement.setAttribute('data-app-layout', 'wide'))
+    afterEach(() => act(async () => document.documentElement.removeAttribute('data-app-layout')))
+    const nav = () => container.querySelector<HTMLElement>('[data-nav-column]')!
+    const headings = () => Array.from(nav().querySelectorAll('h2')).map((el) => el.textContent)
+
+    it('names every row, in the bar’s order, with a place for each section’s list under its row and none for Home', async () => {
+      await render()
+      const names = Array.from(nav().querySelectorAll('.ni-nav-row')).map((el) => el.textContent)
+      expect(names.slice(0, 4)).toEqual(['New', 'Home', 'Drive', 'Mail'])
+      expect(names.at(-1)).toBe('Customize')
+      expect(headings()).toEqual(['Customers'])
+      for (const page of nav().querySelectorAll<HTMLElement>('[data-app-rail-page]')) {
+        expect((page.nextElementSibling as HTMLElement).dataset.navSlot).toBe(page.dataset.section)
+      }
+      // Recent and Incoming are a view of the right panel.
+      expect(nav().querySelector('[data-nav-slot="home"]')).toBeNull()
+    })
+
+    it('is one list without headings in the person’s own order', async () => {
+      localStorage.setItem(RAIL_PAGES_STORAGE_KEY, JSON.stringify({ order: ['contacts', 'mail', 'agents', 'drive'], hidden: [] }))
+      __resetRailPrefsForTests()
+      await render()
+      expect(headings()).toEqual([])
+      expect(nav().querySelectorAll('.ni-nav-row')[2].textContent).toBe('Contacts')
+    })
   })
 
   it('draws the header (the workspace’s thumbnail, Search), then Create, Home and every page that is on', async () => {

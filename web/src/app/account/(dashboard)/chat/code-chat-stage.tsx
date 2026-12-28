@@ -50,7 +50,7 @@ import { useAssistantName } from '@/lib/voice/assistant-name-store'
 import { FIRST_TIME_KEY, FIRST_TIME_LINE } from './one-home-decisions'
 import { showOnlyCoding } from '../page-panel/use-recents-filter'
 import { setHomeSide } from '../page-panel/home-side'
-import { openCodeChanges, setPagePanelOpen } from '../side-panels/side-panel-store'
+import { openCodeChanges, setPagePanelOpen, showRecentPanel } from '../side-panels/side-panel-store'
 
 export function CodeChatStage() {
   const state = useSidePanelState()
@@ -178,8 +178,10 @@ function NewChat({ listHere }: { listHere: boolean }) {
               onClick={() => {
                 // Recent, on its coding chats only, on screen.
                 showOnlyCoding()
-                setHomeSide('recent')
-                setPagePanelOpen(true)
+                if (!showRecentPanel('recent')) {
+                  setHomeSide('recent')
+                  setPagePanelOpen(true)
+                }
                 dismiss()
               }}
               className="shrink-0 rounded-full px-2 py-0.5 font-medium text-foreground hover:bg-foreground/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"

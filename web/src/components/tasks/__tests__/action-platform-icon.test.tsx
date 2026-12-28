@@ -87,11 +87,9 @@ describe('ActionPlatformIcon — what it claims', () => {
   /**
    * NEW (the icon rework). Liam: "You're not using the correct dilate icon."
    *
-   * The component drew `Mark` from `@/components/logo` — the marketing
-   * constellation-of-dots. The mark that means "this is a Native Intelligence item" is the one
-   * the PRODUCT wears: `public/icon.png`, the NI mark that layout.tsx serves
-   * as the favicon. Sitting in a row beside the Jira, Asana and Linear brand
-   * marks, anything else reads as a fourth vendor.
+   * The mark that means "this is a Native Intelligence item" is the NI mark
+   * (`public/brand/ni-mark.png`). Sitting in a row beside the Jira, Asana and
+   * Linear brand marks, anything else reads as a fourth vendor.
    *
    * Asserted through `data-ni-mark` rather than by hunting the svg paths the
    * old glyph had: the point is WHICH artwork, and the artwork is now a raster.
@@ -100,13 +98,13 @@ describe('ActionPlatformIcon — what it claims', () => {
     await render({ links: [] })
     const glyph = container.querySelector('[data-ni-mark]') as HTMLElement
     expect(glyph).toBeTruthy()
-    // The marketing Mark is an <svg> of ~20 circles; the app mark is not.
+    // `Mark` from components/logo is a two-colour <svg>; this one is a mask.
     expect(container.querySelector('svg')).toBeNull()
   })
 
   /**
-   * NEW (the icon rework). The PNG is solid black on transparent and there is no
-   * SVG source of it in the repo, so it is painted as a MASK: `currentColor`
+   * NEW (the icon rework). The PNG is a black letter on transparent (drawn from
+   * `public/brand/ni-mark.svg`), so it is painted as a MASK: `currentColor`
    * through the alpha channel. A raw <img> would be invisible on a dark sidebar
    * and unable to dim with a disabled row; the mask inherits `text-*` like every
    * sibling glyph, which is one rule covering light, dark and disabled at once.
@@ -115,7 +113,7 @@ describe('ActionPlatformIcon — what it claims', () => {
     await render({ links: [] })
     const glyph = container.querySelector('[data-ni-mark]') as HTMLElement
     expect(glyph.style.backgroundColor).toBe('currentcolor')
-    expect(glyph.style.maskImage).toContain('/icon.png')
+    expect(glyph.style.maskImage).toContain('/brand/ni-mark.png')
     expect(glyph.style.maskSize).toBe('contain')
     // Never an <img>: that is the version that disappears in dark mode.
     expect(container.querySelector('img')).toBeNull()

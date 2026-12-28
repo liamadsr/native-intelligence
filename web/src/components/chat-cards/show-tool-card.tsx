@@ -82,8 +82,8 @@ import { useLiveCaptureDockSlot } from './card-dock-slot'
 import { CARD_GLASS_FRAME, CardGlass } from './card-glass'
 import { COLUMN_CARD_SKIN } from '@/components/attention/card-skin'
 import { SKY_PILL, SkyHeaderRow } from './sky-header-row'
-import { frontCard, holdFrontCard } from './front-card'
-import { besideAppRail, minimizeCard, minimizeSoon, minimizedCard, minimizedFlightKey, recheckMinimized, subscribeBesideAppRail, subscribeMinimized } from './minimized-card'
+import { frontCard, holdColumnHistory, holdFrontCard } from './front-card'
+import { besideAppRail, minimizeCard, minimizeSoon, minimizedCard, minimizedFlightKey, minimizesIntoTile, recheckMinimized, subscribeBesideAppRail, subscribeMinimized } from './minimized-card'
 import { landTileFlight } from '@/lib/chat/tile-flight'
 import { PANEL_GUTTER_PX } from '@/app/account/(dashboard)/side-panels/space-plan'
 import { CARD_LAYER_Z } from '@/lib/layers'
@@ -544,6 +544,14 @@ export function ShowToolCard({
   // Minimized into the tile (a press outside the notepad, or out of full
   // screen by an empty press or Esc): still docked and mounted, its notepad
   // out of sight until the tile brings it back (card-store.ts dockAway).
+  const columnHeader = docked ? (dock?.headerHost ?? null) : null
+  // The wide layout's column is the capture's whole page: brought full screen (before the layout changed), it goes back there.
+  const inColumn = dockMatch && !!dock?.column
+  React.useEffect(() => {
+    if (!inColumn || !fullScreen) return
+    store.setDockAway(false)
+    store.exitFullScreen()
+  }, [inColumn, fullScreen, store])
   const dockAway = dockMatch && store.docked() === toolCallId && store.dockAway()
   const bodyShown = fullScreen ? true : kept ? docked : !collapsed && seen
   const [bodyKept, setBodyKept] = React.useState(false)
@@ -705,6 +713,9 @@ export function ShowToolCard({
   // card's id, so a remount (a card opened during a turn joining the thread
   // once it settles) keeps its steps.
   const history = store.history(toolCallId)
+  // In the wide layout's column its Back and Forward are the rail's, as a page's are.
+  const historyInRail = columnHeader !== null
+  React.useLayoutEffect(() => (historyInRail ? holdColumnHistory(history) : undefined), [historyInRail, history])
   // The record open over the card's page (an action opened from My Actions:
   // the `open` channel of card-body.tsx useOpenRecords, read where its Back
   // reads it): the header names it after the page's title, as a trail
@@ -810,7 +821,7 @@ export function ShowToolCard({
       following?.()
       following = null
       if (e.button !== 0 || e.defaultPrevented) return
-      if (frontCard() || !besideAppRail() || popoverLayerOpen() || !isOutsideDockPress(e.target, frameRef.current)) return
+      if (frontCard() || !minimizesIntoTile() || popoverLayerOpen() || !isOutsideDockPress(e.target, frameRef.current)) return
       if (isWindowDragPress(e.target)) {
         following = followWindowDragPress(e, () => {
           following = null
@@ -834,7 +845,7 @@ export function ShowToolCard({
     const check = () => {
       const tile = minimizedCard()
       // No tile shows without the app rail (a narrow window): the notepad comes back there too.
-      if (!tile || tile.id !== toolCallId || tile.store !== store || !besideAppRail()) store.setDockAway(false)
+      if (!tile || tile.id !== toolCallId || tile.store !== store || !minimizesIntoTile()) store.setDockAway(false)
     }
     check()
     const stop = subscribeMinimized(check)
@@ -1042,7 +1053,7 @@ export function ShowToolCard({
       {/* The live capture's notepad: Full screen here in its header, not
           round over its corner (Liam, 11-20: nothing floats at the foot of
           the capture's page; its corner sat on the page's last row). */}
-      {dockMatch && !fullScreen && (
+      {dockMatch && !fullScreen && !inColumn && (
         <button
           type="button"
           onClick={() => store.enterFullScreen(toolCallId)}
@@ -1241,7 +1252,7 @@ export function ShowToolCard({
         </div>
       ) : (
         <div className="relative z-10 flex h-full min-h-0 flex-col">
-          {header}
+          {inDock && columnHeader ? createPortal(renderHeader(true), columnHeader) : header}
           <BodySlot host={bodyHost} className="min-h-0 flex-1" dormant={!inDock && dormant ? (sleeping ? 'asleep' : 'waking') : undefined} />
           {pulse}
           {/* Over the pulse; between them, the page underneath still takes
