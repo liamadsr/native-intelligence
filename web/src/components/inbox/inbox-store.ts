@@ -23,7 +23,8 @@
  *             asked by whichever list opened it, taken by the card.
  *
  * Verbs: Done (E) archives the item's notifications, or the mail thread as
- * Mail's E does, with Undo; Hold (H) puts it off until a time.
+ * Mail's E does, with Undo; Hold (H) puts it off until a time. Done on the
+ * item open beside the list opens the next one in its place (nextInPane).
  *
  * With nothing subscribed at all, it is forgotten (a test, a sign-out): the
  * next one reads afresh. Flat cost: one read a minute while on screen.
@@ -451,10 +452,36 @@ function markRead(item: InboxItem): void {
   void post('/api/account/inbox/notifications', { action: 'read', ids: unread.slice(0, 200) }).catch(() => null)
 }
 
-export async function inboxDone(item: InboxItem): Promise<void> {
+/** Drawn beside the list (the Inbox card's pane): a conversation or a mail thread. Anything else opens a card of its own. */
+const opensInPane = (item: InboxItem): boolean => item.open.kind === 'team_chat' || item.open.kind === 'mail'
+
+/**
+ * What takes the place of the open item once it is done: the next row down
+ * that opens beside the list, else the nearest one up; null when none is
+ * left. Rows that open a card of their own are passed over: they stay in the
+ * list, and finishing an email never moves the person to another page.
+ */
+export function nextInPane(rows: readonly InboxItem[], key: string): InboxItem | null {
+  const at = rows.findIndex((r) => r.key === key)
+  if (at < 0) return null
+  return rows.slice(at + 1).find(opensInPane) ?? rows.slice(0, at).reverse().find(opensInPane) ?? null
+}
+
+/**
+ * Done. `rows`: the list as it is on screen, given while the open item is on
+ * screen too: when that is the item done, the next one opens in its place, so
+ * the person works through them one after another. Without it, it just closes.
+ */
+export async function inboxDone(item: InboxItem, rows?: readonly InboxItem[]): Promise<void> {
+  const wasOpen = state.openKey === item.key
+  const next = wasOpen && rows ? nextInPane(rows, item.key) : null
   markDone(item)
   removeLocally(item.key)
-  if (state.openKey === item.key) set({ openKey: null })
+  if (wasOpen) set({ openKey: next?.key ?? null })
+  if (next && rows) {
+    setInboxCursor(rows.filter((r) => r.key !== item.key).indexOf(next))
+    markRead(next)
+  }
   let ok = false
   /** The server's reason for a failure, in plain words (thread-triage.ts failureOf). */
   let why: string | null = null
@@ -524,7 +551,7 @@ export async function inboxHold(item: InboxItem, until: Date | null): Promise<vo
  */
 export async function inboxOpen(item: InboxItem, opts: { beside?: () => void; onOpenRecord?: (record: { type: CardRecordType; id: string; label?: string }) => void } = {}): Promise<void> {
   markRead(item)
-  if (item.open.kind === 'team_chat' || item.open.kind === 'mail') {
+  if (opensInPane(item)) {
     set({ openKey: item.key })
     opts.beside?.()
     return

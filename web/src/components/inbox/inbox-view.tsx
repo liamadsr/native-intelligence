@@ -26,8 +26,8 @@
  * the card's RecordOverlay); anything else its own card, as its banner opens
  * it (notification-open.ts).
  *
- * Verbs: Done (E), Hold (H), J / K move (with an item open, J / K open the
- * next one in its place), Enter or O opens, Esc closes the item. For you's
+ * Verbs: Done (E), Hold (H), J / K move (with an item open, J / K and Done
+ * open the next one in its place), Enter or O opens, Esc closes the item. For you's
  * cards stay in For you: one row says how many wait there and opens it.
  */
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
@@ -98,7 +98,23 @@ function ItemIcon({ item }: { item: InboxItem }) {
   return <Icon className="h-4 w-4 shrink-0 text-muted-foreground" data-section={section} data-inbox-icon="" aria-hidden />
 }
 
-type OpenOpts = Parameters<typeof inboxOpen>[1]
+type OpenOpts = Parameters<typeof inboxOpen>[1] & {
+  /** Whether the open item is on screen (the panel's list can be there without it). Absent: it is. */
+  showing?: () => boolean
+}
+
+/** Done, from the list: the open item's place is taken by the next one, the focus kept in the list so E goes on. */
+function doneFromList(item: InboxItem, s: InboxState, opts: OpenOpts, from: Element): void {
+  const showing = opts.showing?.() ?? true
+  if (showing && s.openKey === item.key) {
+    const list = from.closest<HTMLElement>('[data-inbox-list]') ?? (from instanceof HTMLElement ? from : null)
+    if (list) {
+      list.focus({ preventScroll: true })
+      keepFocusAfterFlip(list)
+    }
+  }
+  void inboxDone(item, showing ? inboxRows(s) : undefined)
+}
 
 /**
  * The list's keys (src/lib/shortcuts.ts, scope inbox), for whichever draws
@@ -144,7 +160,7 @@ export function inboxKeyDown(e: KeyboardEvent<HTMLElement>, s: InboxState, opts:
     openInboxFilter()
   } else if (key === 'e' && current && s.filter.status !== 'held') {
     e.preventDefault()
-    void inboxDone(current)
+    doneFromList(current, s, opts, e.target as Element)
   } else if (key === 'h' && current) {
     e.preventDefault()
     void inboxHold(current, s.filter.status === 'held' ? null : holdUntil('tomorrow'))
@@ -380,7 +396,7 @@ export function InboxList({ s, forYouCount = 0, opts = {}, dense = false, noMatc
                     ) : (
                       <>
                         <HoldMenu onPick={(choice) => void inboxHold(item, holdUntil(choice))} />
-                        <button type="button" data-inbox-done="" title="Done (E)" aria-label="Done" onClick={() => void inboxDone(item)} className="rounded p-1 text-muted-foreground hover:bg-background hover:text-foreground">
+                        <button type="button" data-inbox-done="" title="Done (E)" aria-label="Done" onClick={(e) => doneFromList(item, s, opts, e.currentTarget)} className="rounded p-1 text-muted-foreground hover:bg-background hover:text-foreground">
                           <Check className="h-3.5 w-3.5" />
                         </button>
                       </>

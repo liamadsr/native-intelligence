@@ -246,4 +246,77 @@ describe('Inbox’s panel', () => {
     const holds = fetchMock.mock.calls.filter(([url]) => url === '/api/account/inbox/hold')
     expect(holds).toHaveLength(1)
   })
+
+  describe('Done on the open item opens the next one (Liam, 12-28: "it goes to a blank screen. It should go to the next one")', () => {
+    const FRONT = { id: 'in1', spec: { kind: 'inbox', title: 'Inbox' }, close: () => {} }
+    const mail = (n: number) => item(`mail:t${n}`, { source: 'mail', category: 'mail', open: { kind: 'mail', threadIndexId: `t${n}`, providerThreadId: `pt${n}`, accountId: null }, notificationIds: [], type: 'mail' })
+    // A meeting's reminder: it opens a card of its own, not beside the list.
+    const reminder = item('r', { category: 'other', type: 'reminder', open: { kind: 'none' } })
+    const list = () => container.querySelector<HTMLElement>('[data-inbox-list="panel"]')!
+    const row = (k: string) => container.querySelector<HTMLElement>(`[data-inbox-row="${k}"]`)!
+    const check = (k: string) => act(async () => row(k).querySelector<HTMLButtonElement>('[data-inbox-done]')!.click())
+    const show = async (items: unknown[], front: unknown = FRONT) => {
+      fetchMock.mockImplementation(async (url: string) =>
+        String(url).includes('/triage') ? new Response(JSON.stringify({ threads: [{ status: 'changed' }] }), { status: 200 }) : new Response(JSON.stringify({ items, held: [], mail: [], updated: 1 }), { status: 200 }),
+      )
+      await render(front)
+    }
+
+    it('one after another with its check, the row lit and the focus in the list; the last one leaves nothing open', async () => {
+      await show([mail(1), mail(2), mail(3)])
+      await act(async () => row('mail:t1').click())
+      await check('mail:t1')
+      expect(inboxState().openKey).toBe('mail:t2')
+      expect(row('mail:t2').getAttribute('aria-current')).toBe('true')
+      expect(document.activeElement).toBe(list())
+      await check('mail:t2')
+      expect(inboxState().openKey).toBe('mail:t3')
+      await check('mail:t3')
+      expect(inboxState().openKey).toBeNull()
+      expect(rows()).toHaveLength(0)
+    })
+
+    it('one after another with E', async () => {
+      await show([mail(1), mail(2), mail(3)])
+      await act(async () => row('mail:t2').click())
+      await key(list(), 'e')
+      expect([inboxState().openKey, inboxState().cursor]).toEqual(['mail:t3', 1])
+      // The last row: the one above it.
+      await key(list(), 'e')
+      expect([inboxState().openKey, inboxState().cursor]).toEqual(['mail:t1', 0])
+    })
+
+    it('passes over what opens a card of its own, which stays in the list', async () => {
+      await show([mail(1), reminder, mail(2)])
+      await act(async () => row('mail:t1').click())
+      await key(list(), 'e')
+      expect([inboxState().openKey, inboxState().cursor]).toEqual(['mail:t2', 1])
+      await key(list(), 'e')
+      expect(inboxState().openKey).toBeNull()
+      expect(rows().map((r) => r.getAttribute('data-inbox-row'))).toEqual(['r'])
+    })
+
+    it('stays within the filter', async () => {
+      await show([mail(1), item('a'), mail(2)])
+      act(() => setInboxFilter({ status: 'all', kinds: ['mail'] }))
+      await act(async () => row('mail:t1').click())
+      await check('mail:t1')
+      expect(inboxState().openKey).toBe('mail:t2')
+    })
+
+    it('another row done leaves the open one open', async () => {
+      await show([mail(1), mail(2), mail(3)])
+      await act(async () => row('mail:t2').click())
+      await check('mail:t1')
+      expect(inboxState().openKey).toBe('mail:t2')
+    })
+
+    it('with another page in front, opens (and reads) nothing unseen', async () => {
+      await show([mail(1), item('a')], { id: 'c1', spec: { kind: 'calendar', title: 'Calendar' }, close: () => {} })
+      await act(async () => row('mail:t1').click())
+      await check('mail:t1')
+      expect(inboxState().openKey).toBeNull()
+      expect(inboxState().data!.items[0].unread).toBe(true)
+    })
+  })
 })
