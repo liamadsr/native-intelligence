@@ -20,11 +20,29 @@ describe('the demo screens', () => {
   it('a recording that presses a control after opening names it, and holds no address outside the made-up ones', () => {
     const transcript = JSON.parse(readFileSync('src/lib/demo/snapshots/app/transcript.json', 'utf8')) as { then?: string[] }
     expect(transcript.then).toEqual(['Transcripts'])
+    // The recorder has to press what the recording says was pressed, or the next run loses it.
+    const recorder = readFileSync('scripts/record-demo-screens.ts', 'utf8')
+    for (const screen of DEMO_SCREENS) {
+      const { then } = JSON.parse(readFileSync(`src/lib/demo/snapshots/app/${screen}.json`, 'utf8')) as { then?: string[] }
+      const line = recorder.match(new RegExp(`^  ${screen}: \\{.*$`, 'm'))?.[0] ?? ''
+      expect(line.match(/then: \[(.*?)\]/)?.[1]).toBe(then?.map((control) => `'${control}'`).join(', '))
+    }
     for (const screen of DEMO_SCREENS) {
       const text = readFileSync(`src/lib/demo/snapshots/app/${screen}.json`, 'utf8')
       const real = (text.match(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g) ?? []).filter((address) => !/\.(test|example)$/i.test(address))
       expect(real).toEqual([])
     }
+  })
+
+  // Without this answer the knowledge screen, which opens on its map, waits on it forever (scripts/build-demo-knowledge-map.ts).
+  it('the knowledge screen has a map of every claim in its list', () => {
+    const { answers } = JSON.parse(readFileSync('src/lib/demo/snapshots/app/knowledge.json', 'utf8')) as {
+      answers: Record<string, { data: unknown[]; counts: { claims: number; edges: number }; tiles: unknown[] }>
+    }
+    const map = answers['/api/account/knowledge/map']
+    expect(map.counts.claims).toBe(answers['POST /api/account/views/query'].data.length)
+    expect(map.counts.edges).toBeGreaterThan(0)
+    expect(map.tiles.length).toBeGreaterThan(0)
   })
 
   it('a screen\u2019s cut lies inside the window it was recorded in, so the frame never shows past the app\u2019s edge', () => {

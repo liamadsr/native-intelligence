@@ -63,9 +63,12 @@ interface Profile {
 }
 
 
-/** Press a control by its label or its text. The page is inert to a person; this is the demo's own hand. */
+/**
+ * Press a control of the open window by its label or its text: only there, because the chat beside it
+ * can hold one of the same name (the task board's own List). The page is inert to a person; this is the demo's own hand.
+ */
 function press(name: string): boolean {
-  const controls = [...document.querySelectorAll<HTMLElement>('button,[role="button"],[role="tab"]')]
+  const controls = [...document.querySelectorAll<HTMLElement>(['button', '[role="button"]', '[role="tab"]'].map((control) => `[data-chat-card-fullscreen] ${control}`).join())]
   const control = controls.find((el) => el.getAttribute('aria-label') === name) ?? controls.find((el) => el.textContent?.trim().startsWith(name))
   control?.click()
   return Boolean(control)
