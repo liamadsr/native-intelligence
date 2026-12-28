@@ -6,8 +6,8 @@
  * it looks the way the app does in a window. It is a picture: `inert`, which
  * the framed page is too, so nothing in it takes a click, a key or focus.
  *
- * UNDER THE FRAME IS A PICTURE OF THE SAME SCREEN (`poster`, taken by the
- * recorder: scripts/record-demo-screens.ts). The frame fades in over it only
+ * UNDER THE FRAME IS A PICTURE OF THE SAME SCREEN (`poster`, taken by
+ * scripts/shoot-demo-screens.ts). The frame fades in over it only
  * once the app says the screen is drawn, so the slot is never empty: not
  * while the app starts, not if it fails to, and not where it is never loaded.
  *

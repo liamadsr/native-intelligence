@@ -57,16 +57,16 @@ export function ThemeScript() {
         if (vars) { Object.keys(vars).forEach(function(k) { document.documentElement.style.setProperty(k, vars[k]); }); }
       }
       // The layout (lib/app-layout.ts), before first paint so the other one never flashes: full width unless the person picked floating.
-      // The public pages' demo frames (components/demo) are made for the floating one: it is their default.
-      var defaultLayout = location.pathname.indexOf('${DEMO_PATH}') === 0 ? 'floating' : '${DEFAULT_APP_LAYOUT}';
-      var isWide = (localStorage.getItem('${APP_LAYOUT_STORAGE_KEY}') || defaultLayout) === 'wide';
+      // The public pages' demo frames (components/demo) are a picture of the app as it starts, cut to measure: there the visitor's own picks don't count.
+      var picks = location.pathname.indexOf('${DEMO_PATH}') === 0 ? { getItem: function() { return null; } } : localStorage;
+      var isWide = (picks.getItem('${APP_LAYOUT_STORAGE_KEY}') || '${DEFAULT_APP_LAYOUT}') === 'wide';
       if (isWide) {
         document.documentElement.setAttribute('${APP_LAYOUT_ATTR}', 'wide');
-        document.documentElement.setAttribute('${CHAT_SIZE_ATTR}', localStorage.getItem('${CHAT_HIDDEN_STORAGE_KEY}') === '1' ? 'hidden' : 'side');
+        document.documentElement.setAttribute('${CHAT_SIZE_ATTR}', picks.getItem('${CHAT_HIDDEN_STORAGE_KEY}') === '1' ? 'hidden' : 'side');
       }
       // Its columns as the person left them (lib/wide-columns.ts); on their own, so a bad value stops nothing else.
       try {
-        var columns = JSON.parse(localStorage.getItem('${WIDE_COLUMNS_STORAGE_KEY}') || '{}');
+        var columns = JSON.parse(picks.getItem('${WIDE_COLUMNS_STORAGE_KEY}') || '{}');
         // The chat's own width, from when each thing at the right had one.
         if (typeof columns.right !== 'number') columns.right = columns.chat;
         ['list', 'right'].forEach(function(id) {
@@ -75,7 +75,7 @@ export function ThemeScript() {
       } catch (e) {}
       var defaultBgId = isWide ? '${WIDE_DEFAULT_BACKGROUND_ID}' : '${DEFAULT_BACKGROUND_ID}';
       // Full width has the background picked for it, else the one picked before it was the default (app-background.ts).
-      var bgId = (isWide && localStorage.getItem('${WIDE_BACKGROUND_STORAGE_KEY}')) || localStorage.getItem('${BACKGROUND_STORAGE_KEY}') || defaultBgId;
+      var bgId = (isWide && picks.getItem('${WIDE_BACKGROUND_STORAGE_KEY}')) || picks.getItem('${BACKGROUND_STORAGE_KEY}') || defaultBgId;
       // Glass is desktop-only (app-background.ts availableBackgrounds). The
       // page only goes see-through once the desktop confirms
       // (window-backdrop-sync.tsx); here it just keeps the sky from starting.

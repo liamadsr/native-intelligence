@@ -20,6 +20,13 @@ describe('the demo screens', () => {
   it('a recording that presses a control after opening names it, and holds no address outside the made-up ones', () => {
     const transcript = JSON.parse(readFileSync('src/lib/demo/snapshots/app/transcript.json', 'utf8')) as { then?: string[] }
     expect(transcript.then).toEqual(['Transcripts'])
+    // The recorder has to press what the recording says was pressed, or the next run loses it.
+    const recorder = readFileSync('scripts/record-demo-screens.ts', 'utf8')
+    for (const screen of DEMO_SCREENS) {
+      const { then } = JSON.parse(readFileSync(`src/lib/demo/snapshots/app/${screen}.json`, 'utf8')) as { then?: string[] }
+      const line = recorder.match(new RegExp(`^  ${screen}: \\{.*$`, 'm'))?.[0] ?? ''
+      expect(line.match(/then: \[(.*?)\]/)?.[1]).toBe(then?.map((control) => `'${control}'`).join(', '))
+    }
     for (const screen of DEMO_SCREENS) {
       const text = readFileSync(`src/lib/demo/snapshots/app/${screen}.json`, 'utf8')
       const real = (text.match(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g) ?? []).filter((address) => !/\.(test|example)$/i.test(address))

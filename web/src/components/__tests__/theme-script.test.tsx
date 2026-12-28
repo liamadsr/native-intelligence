@@ -18,6 +18,8 @@ function open(stored: Record<string, string>) {
   for (const [key, value] of Object.entries(stored)) window.localStorage.setItem(key, value)
   const source = renderToStaticMarkup(<ThemeScript />).replace(/^<script>|<\/script>$/g, '')
   new Function(source)()
+  // On a demo page the app reads the demo's own storage, which starts empty (lib/demo/demo-storage.ts), not this one.
+  if (location.pathname.startsWith('/demo/')) window.localStorage.clear()
   expect(html.getAttribute('data-app-bg')).toBe(getStoredBackgroundId())
   return [getAppLayout(), html.getAttribute('data-app-bg'), html.getAttribute('data-chat-size')]
 }
@@ -31,10 +33,12 @@ describe('before first paint', () => {
     expect(window.localStorage).toHaveLength(0)
   })
 
-  it('is floating in the public pages’ demo frames, unless picked', () => {
-    window.history.replaceState(null, '', '/demo/app?screen=mail')
-    expect(open({})).toEqual(['floating', 'sky', null])
-    expect(open({ 'ni-app-layout': 'wide' })).toEqual(['wide', 'none', 'side'])
+  it('is full width and plain in the public pages’ demo frames, whatever the visitor picked for their own app', () => {
+    window.history.replaceState(null, '', '/demo/app?screen=ask')
+    expect(open({})).toEqual(['wide', 'none', 'side'])
+    expect(open({ 'ni-app-layout': 'floating', 'ni-app-background': 'custom', 'ni-wide-chat-hidden': '1' })).toEqual(['wide', 'none', 'side'])
+    expect(open({ 'ni-wide-columns': '{"list":300,"right":500}' })).toEqual(['wide', 'none', 'side'])
+    expect(document.documentElement.style.getPropertyValue('--wide-list-set')).toBe('')
     window.history.replaceState(null, '', '/')
   })
 
