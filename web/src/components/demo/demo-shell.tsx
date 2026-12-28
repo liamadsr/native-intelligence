@@ -30,11 +30,14 @@ import { minimizeFrontCards } from '@/components/chat-cards/front-card'
 import { OPEN_CARD_EVENT, openTarget, type OpenTarget } from '@/lib/chat-cards/open-card'
 import { DemoWorkspace } from './demo-workspace'
 import { installDemoFetch, type DemoSnapshot } from '@/lib/demo/demo-fetch'
+import { holdDemoClock, releaseDemoClock } from '@/lib/demo/demo-clock'
 import { isDemoStorage } from '@/lib/demo/demo-storage'
 import { DEMO_READY_MESSAGE, DEMO_SCREEN_MESSAGE, DEMO_SCREENS, type DemoScreen } from './demo-screens'
 
 
 interface Recording {
+  /** When the workspace it was recorded from was seeded: the day the page runs on (lib/demo/demo-clock.ts). */
+  day: string
   /** The detail of the app's own `ni:open-card` event for this screen. */
   open: unknown
   /** What to hand `openTarget` when the screen's own steps sent no such event. */
@@ -102,6 +105,8 @@ export function DemoShell({ screen: first }: { screen: DemoScreen }) {
     void RECORDINGS[screen]()
       .then((loaded) => {
         if (!live) return
+        // Before the app reads a date from it.
+        holdDemoClock(loaded.day)
         if (!added.current.has(screen)) added.current.set(screen, installDemoFetch(loaded.answers))
         setBase((had) => had ?? loaded)
         setCurrent(loaded)
@@ -119,6 +124,7 @@ export function DemoShell({ screen: first }: { screen: DemoScreen }) {
     return () => {
       for (const remove of installed.values()) remove()
       installed.clear()
+      releaseDemoClock()
     }
   }, [])
 

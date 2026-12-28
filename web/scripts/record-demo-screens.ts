@@ -9,7 +9,8 @@
  *     under /api/account/ (the app reads some lists with a POST), and
  *   - the app's own request to open that screen (the last `ni:open-card`
  *     window event, lib/chat-cards/open-card.ts), which the demo sends again,
- * to src/lib/demo/snapshots/app/<screen>.json. Then
+ * to src/lib/demo/snapshots/app/<screen>.json, with the day the workspace was
+ * seeded, which the demo's clock is held on (src/lib/demo/demo-clock.ts). Then
  * it takes the screens' pictures from the demo itself
  * (scripts/shoot-demo-screens.ts, which also runs on its own). Run it again after
  * the app's screens or their answers change, and commit what it writes.
@@ -25,11 +26,12 @@
  *   node node_modules/.bin/tsx scripts/record-demo-screens.ts [--port=3002] [--shots=<dir>]
  */
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { createClient } from '@supabase/supabase-js'
+import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import { chromium, type Page } from 'playwright'
 import { DEMO_SCREENS, DEMO_WINDOWS, type DemoScreen } from '../src/components/demo/demo-screens'
 import { shootDemoScreens } from './shoot-demo-screens'
 import { DEMO_USER_EMAIL, PROD_SUPABASE_REF, demoSupabaseTarget } from '../src/lib/demo/demo-workspace-guard'
+import { SEED } from '../src/lib/demo/seed'
 
 type Step = { click: string } | { clickText: string } | { search: string }
 interface Screen {
@@ -86,7 +88,7 @@ if (!demoSupabaseTarget(url)) throw new Error('refusing: not DEV or a local Supa
 if (key.includes(PROD_SUPABASE_REF)) throw new Error("refusing: the service role key is PROD's")
 
 /** Answers never saved, whatever they hold: a person's mail and connected accounts. */
-const NEVER = [/^\/api\/account\/email/, /^\/api\/account\/mail/, /^\/api\/account\/messages/, /^\/api\/oauth\//]
+const NEVER = [/^\/api\/account\/email/, /^\/api\/account\/mail/, /^\/api\/account\/inbox/, /^\/api\/account\/messages/, /^\/api\/oauth\//]
 const EMPTY: Record<string, unknown> = { '/api/oauth/status': { accounts: [] }, '/api/account/messages': { messages: [] }, '/api/account/email/agent-drafts': { drafts: [] } }
 
 let keepChat = false
@@ -161,6 +163,17 @@ function conversation(which: 'ask' | 'memory', projectId: string) {
   ]
 }
 
+/**
+ * A contact's email threads come from the signed-in person's mailbox, which is never saved. The
+ * record keeps the ones its own made-up timeline names instead, so its totals agree with it.
+ */
+interface TimelineRow { id: string; interaction_type: string; title: string | null; summary: string | null; occurred_at: string }
+function madeUpThreads(timeline: TimelineRow[]) {
+  return timeline
+    .filter((row) => row.interaction_type.startsWith('email_'))
+    .map((row) => ({ id: row.id, provider_thread_id: `demo-${row.id}`, subject: row.title, snippet: row.summary, last_message_at: row.occurred_at, needs_reply: false }))
+}
+
 function scrub(path: string, body: unknown): unknown {
   const bare = path.split('?')[0]
   if (bare in EMPTY) return EMPTY[bare]
@@ -169,12 +182,19 @@ function scrub(path: string, body: unknown): unknown {
   // The demo is a picture: no nudge to enrol a voice over it.
   if (bare === '/api/account/voice-profile') return { ...(body as object), enrolled: true }
   if (bare === '/api/account/onboarding' && body && typeof body === 'object') return { ...(body as object), connectedAccounts: [] }
+  if (/^\/api\/account\/contacts\/[0-9a-f-]{36}$/.test(bare) && body && typeof body === 'object' && 'contact' in body) {
+    const { contact } = body as { contact: { interactions?: TimelineRow[] } }
+    return { ...body, contact: { ...contact, email_threads: madeUpThreads(contact.interactions ?? []) } }
+  }
   return body
 }
 
-function assertMadeUp(name: string, json: string) {
+const REAL_ADDRESS = /[A-Za-z0-9._%+-]+@(?![A-Za-z0-9.-]+\.(?:test|example)\b)[A-Za-z0-9.-]+\.[A-Za-z]{2,}/i
+function assertMadeUp(name: string, json: string, answers: Record<string, unknown>) {
   const real = [...new Set(json.match(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g) ?? [])].filter((e) => !/\.(test|example)$/i.test(e))
-  if (real.length) throw new Error(`${name}: refusing to save, it holds ${real.length} address(es) outside .test/.example`)
+  // Named by the request that brought them, never by the address itself.
+  const from = Object.keys(answers).filter((path) => REAL_ADDRESS.test(JSON.stringify(answers[path]))).map((path) => path.split(/[?#]/)[0])
+  if (real.length) throw new Error(`${name}: refusing to save, it holds ${real.length} address(es) outside .test/.example, in ${[...new Set(from)].join(', ')}`)
   if (/eyJ[A-Za-z0-9_-]{20,}|access_token|refresh_token/.test(json)) throw new Error(`${name}: refusing to save, it holds something token-like`)
 }
 
@@ -209,6 +229,15 @@ async function run(page: Page, steps: Step[]) {
   }
 }
 
+/** When the demo person's workspace was seeded. Every seeded date is counted from then, so that is the day a recording is of. */
+async function seededOn(admin: SupabaseClient, userId: string): Promise<string> {
+  const member = await admin.from('member').select('workspace_id').eq('user_id', userId).limit(1).maybeSingle()
+  if (member.error || !member.data) throw new Error('the demo person has no workspace')
+  const call = await admin.from('captures').select('created_at').eq('workspace_id', member.data.workspace_id).eq('title', MEETING).contains('metadata', SEED).limit(1).maybeSingle()
+  if (call.error || !call.data) throw new Error(`no "${MEETING}" in the demo workspace: seed it first (scripts/demo-workspace.ts)`)
+  return new Date(call.data.created_at as string).toISOString()
+}
+
 async function main() {
   const admin = createClient(url, key, { auth: { persistSession: false } })
   const browser = await chromium.launch({ channel: 'chrome' })
@@ -220,6 +249,7 @@ async function main() {
     if (only.length && !only.includes(name)) continue
     const { data, error } = await admin.auth.admin.generateLink({ type: 'magiclink', email: DEMO_USER_EMAIL })
     if (error || !data.properties?.hashed_token) throw new Error(`generateLink: ${error?.message ?? 'no token'}`)
+    const day = await seededOn(admin, data.user.id)
     const context = await browser.newContext({ viewport: DEMO_WINDOWS[name as DemoScreen], deviceScaleFactor: 2, colorScheme: 'dark', timezoneId: 'America/Los_Angeles' })
     const page = await context.newPage()
     if (chat) {
@@ -293,8 +323,8 @@ async function main() {
       if (found.error || !found.data) throw new Error(`${name}: no ${wanted.type} "${wanted.title}" in the demo workspace`)
       target = { type: wanted.type, id: found.data.id, title: wanted.title }
     }
-    const out = JSON.stringify({ open, target, ...(then?.length ? { then } : {}), answers })
-    assertMadeUp(name, out)
+    const out = JSON.stringify({ day, open, target, ...(then?.length ? { then } : {}), answers })
+    assertMadeUp(name, out, answers)
     writeFileSync(`${OUT}/${name}.json`, out)
     console.log(`${name}: ${Object.keys(answers).length} answers, ${out.length} bytes, ${open ? 'open request saved' : target ? 'target saved' : chat ? 'the home chat' : 'NOTHING TO OPEN IT WITH'}`)
   }

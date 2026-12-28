@@ -68,6 +68,15 @@ const MILESTONES = [
   { key: 'launch', name: 'Launch', status: 'pending', target: 28, sort: 1 },
 ] as const
 
+/** Maya's notes, from what was said on the kickoff call (TRANSCRIPT) and who works there (COMPANIES). */
+export const MAYA_NOTES = `Owns Larkspur Coffee, a neighborhood roaster in Portland with two cafés and a growing wholesale business. Theo runs marketing and Rosa runs wholesale.
+
+- **Wants:** to sell bean subscriptions online. Customers ask at the counter every day.
+- **Decided:** ordering on Shopify, the warm editorial look, no wholesale prices on the site.
+- **Homepage:** subscriptions first, then the cafés, then wholesale.
+- **Launch:** first week of next month, ahead of the holiday blend.
+- **Next from Maya:** photos from last month’s roastery shoot.`
+
 const COMPANIES = [
   {
     name: 'Larkspur Coffee',
@@ -80,7 +89,7 @@ const COMPANIES = [
     description: 'Neighborhood roaster with two cafés and a growing wholesale business. Relaunching their site with online bean subscriptions.',
     tags: ['client', 'active project'],
     contacts: [
-      { first: 'Maya', last: 'Okafor', title: 'Owner & Head Roaster', email: 'maya@larkspurcoffee.example', phone: '(503) 555-0111', type: 'customer', strength: 'strong' },
+      { first: 'Maya', last: 'Okafor', title: 'Owner & Head Roaster', email: 'maya@larkspurcoffee.example', phone: '(503) 555-0111', type: 'customer', strength: 'strong', notes: MAYA_NOTES },
       { first: 'Theo', last: 'Lindqvist', title: 'Marketing Manager', email: 'theo@larkspurcoffee.example', phone: '(503) 555-0112', type: 'customer', strength: 'warm' },
       { first: 'Rosa', last: 'Delgado', title: 'Wholesale Lead', email: 'rosa@larkspurcoffee.example', phone: '(503) 555-0113', type: 'customer', strength: 'neutral' },
     ],
@@ -764,6 +773,7 @@ async function seedCrm(ctx: Ctx): Promise<ContactMap> {
               job_title: p.title,
               relationship_type: p.type,
               relationship_strength: p.strength,
+              notes: 'notes' in p ? p.notes : null,
               source: 'manual',
               visibility: 'workspace',
               created_by_member_id: memberId,
@@ -940,7 +950,9 @@ async function seedActions(
 
 async function seedInteractions(ctx: Ctx, contacts: ContactMap, captureId: string): Promise<void> {
   const { admin, workspaceId } = ctx
-  const rows: { email: string; type: string; ref?: string; title: string; summary: string; days: number }[] = [
+  // `justNow`: an hour before the seeding, so it is today's and never ahead of the clock.
+  const rows: { email: string; type: string; ref?: string; title: string; summary: string; days: number; justNow?: true }[] = [
+    { email: 'maya@larkspurcoffee.example', type: 'email_received', title: 'Re: Homepage design review', summary: 'Maya confirmed the homepage design review.', days: 0, justNow: true },
     { email: 'maya@larkspurcoffee.example', type: 'capture', ref: 'capture', title: CAPTURE_TITLE, summary: 'Agreed on Shopify for subscriptions and the warm editorial direction.', days: -1 },
     { email: 'theo@larkspurcoffee.example', type: 'capture', ref: 'capture', title: CAPTURE_TITLE, summary: 'Theo owns the menu and wholesale copy.', days: -1 },
     { email: 'maya@larkspurcoffee.example', type: 'email_sent', title: 'Kickoff agenda', summary: 'Sent the agenda and the three moodboard directions.', days: -2 },
@@ -960,7 +972,7 @@ async function seedInteractions(ctx: Ctx, contacts: ContactMap, captureId: strin
   for (const r of rows) {
     const contact = contacts.get(r.email)
     if (!contact) continue
-    const occurredAt = at(r.days, 18)
+    const occurredAt = r.justNow ? at(-1 / 24) : at(r.days, 18)
     const prev = latest.get(contact.id)
     latest.set(contact.id, { at: !prev || occurredAt > prev.at ? occurredAt : prev.at, count: (prev?.count ?? 0) + 1 })
     const demoKey = `${r.email}:${r.type}:${r.title}`
