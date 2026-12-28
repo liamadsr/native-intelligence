@@ -2,6 +2,17 @@
 
 Repo-specific gotchas for future syncs. Read this first.
 
+## Status: not synced any more (2026-12-28)
+
+The design system to use and update is the "Native Intelligence design system" artifact on
+claude.ai. Its guides, tokens, components and logos are kept by hand. This kit is not synced into
+it: a sync could overwrite cards such as Button and Tabs.
+
+The kit's last sync lives on as a separate artifact, "Dial8 Design System": claude.ai/design has
+closed and its project was moved there. It keeps the old name, colors and logo; leave it as it is.
+`projectId` in `web/design-sync.config.json` is still the closed project's. The notes below are for
+building the kit, and for a sync if one is ever wanted again.
+
 ## What this kit is
 
 `@native-intelligence/ui` is a workspace package (`packages/ui/`) **built from the app's own source**.
