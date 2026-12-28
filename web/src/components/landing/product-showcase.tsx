@@ -238,7 +238,7 @@ export function ProductShowcase() {
         {/* The window steps back to make room, from `md` up where there is something to make room for. */}
         <motion.div
           style={reduced ? undefined : { scale }}
-          className="relative max-md:!scale-100 max-md:!transform-none"
+          className="relative rounded-[0.9rem] shadow-2xl ring-1 ring-foreground/10 max-md:!scale-100 max-md:!transform-none"
         >
           {SCREENS.map((screen, i) => (
             <img

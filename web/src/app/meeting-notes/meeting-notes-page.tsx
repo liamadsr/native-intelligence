@@ -152,7 +152,7 @@ function Hero() {
               onClick={() => {
                 posthog?.capture('cta_clicked', { location: 'meeting_notes_hero', type: 'download_macos' })
               }}
-              className="inline-flex items-center justify-center gap-2 py-3 px-7 text-base rounded-full border border-border bg-background shadow-sm whitespace-nowrap font-medium text-foreground hover:bg-accent transition-colors"
+              className="inline-flex items-center justify-center gap-2 py-3 px-7 text-base rounded-full border border-foreground/15 bg-background shadow-sm whitespace-nowrap font-medium text-foreground hover:bg-accent transition-colors"
             >
               Download for macOS
             </a>

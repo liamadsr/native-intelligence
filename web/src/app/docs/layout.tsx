@@ -34,7 +34,7 @@ export default function Layout({ children }: { children: ReactNode }) {
             <div className="flex gap-2 pb-1">
               <a
                 href="/login?mode=signin"
-                className="inline-flex h-9 flex-1 items-center justify-center rounded-full border border-border bg-background/40 px-3 text-sm font-medium whitespace-nowrap text-foreground transition-colors hover:bg-accent"
+                className="inline-flex h-9 flex-1 items-center justify-center rounded-full border border-foreground/15 bg-background/40 px-3 text-sm font-medium whitespace-nowrap text-foreground transition-colors hover:bg-accent"
               >
                 Sign in
               </a>

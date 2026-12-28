@@ -123,6 +123,7 @@ export const PLANNING_CALL_SCENARIO: LiveAgentScenario = {
     { title: 'Move the spring launch to March 20', kind: 'decision', afterCall: 3 },
     { title: 'Update the dates in Onboarding v3', kind: 'action', afterCall: 4 },
   ],
+  chat: { ask: 'What did Lena offer if the full delivery slips?', answer: '200 units on March 4 and the rest on March 18. It’s in Lena’s email from this morning.' },
 }
 
 // ─── Building blocks ────────────────────────────────────────────────────────
@@ -540,18 +541,7 @@ function MemorySection() {
         <FeatureStage
           title="Knowledge graph"
           description="Every customer, person, call, doc and task is linked to the others. Agents read those links before they act, so you don’t have to brief them."
-          visual={
-            // The app's own Knowledge map, as it looks on a made-up studio's workspace.
-            <img
-              src="/screens/knowledge-graph-window.webp"
-              alt="The knowledge graph: what the workspace knows, clustered around its clients, people, meetings, documents and tasks"
-              width={1256}
-              height={783}
-              loading="lazy"
-              decoding="async"
-              className="h-auto w-full rounded-2xl shadow-2xl ring-1 ring-foreground/10"
-            />
-          }
+          visual={<AppScreen screen="knowledge" cut />}
         />
       </div>
     </SectionContainer>
@@ -772,7 +762,7 @@ function CTASection() {
           <PrimaryCta location="home_cta" />
           <a
             href="/pricing"
-            className="inline-flex items-center justify-center gap-2 py-3 px-7 text-base rounded-full border border-border bg-background shadow-sm whitespace-nowrap font-medium text-foreground hover:bg-accent transition-colors"
+            className="inline-flex items-center justify-center gap-2 py-3 px-7 text-base rounded-full border border-foreground/15 bg-background shadow-sm whitespace-nowrap font-medium text-foreground hover:bg-accent transition-colors"
           >
             See pricing
           </a>

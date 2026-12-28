@@ -59,7 +59,7 @@ export default async function RoadmapPage() {
                 href={ROADMAP_ISSUES_URL}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center justify-center gap-2 py-3 px-6 text-base rounded-full border border-border whitespace-nowrap font-medium text-foreground hover:bg-accent transition-colors"
+                className="inline-flex items-center justify-center gap-2 py-3 px-6 text-base rounded-full border border-foreground/15 whitespace-nowrap font-medium text-foreground hover:bg-accent transition-colors"
               >
                 View on GitHub
                 <ArrowUpRight className="h-4 w-4" aria-hidden />
@@ -68,7 +68,7 @@ export default async function RoadmapPage() {
                 href={ROADMAP_PROJECT_URL}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center justify-center gap-2 py-3 px-6 text-base rounded-full border border-border whitespace-nowrap font-medium text-foreground hover:bg-accent transition-colors"
+                className="inline-flex items-center justify-center gap-2 py-3 px-6 text-base rounded-full border border-foreground/15 whitespace-nowrap font-medium text-foreground hover:bg-accent transition-colors"
               >
                 Timeline on GitHub
                 <ArrowUpRight className="h-4 w-4" aria-hidden />

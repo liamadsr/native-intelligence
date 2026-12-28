@@ -161,7 +161,7 @@ export function StackCalculator() {
           aria-label="Scroll apps left"
           onClick={() => scrollBy(-1)}
           disabled={atStart}
-          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-border text-foreground transition-opacity hover:bg-accent disabled:opacity-30"
+          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-foreground/15 text-foreground transition-opacity hover:bg-accent disabled:opacity-30"
         >
           <ArrowLeft className="h-4 w-4" />
         </button>
@@ -176,7 +176,7 @@ export function StackCalculator() {
           aria-label="Scroll apps right"
           onClick={() => scrollBy(1)}
           disabled={atEnd}
-          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-border text-foreground transition-opacity hover:bg-accent disabled:opacity-30"
+          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-foreground/15 text-foreground transition-opacity hover:bg-accent disabled:opacity-30"
         >
           <ArrowRight className="h-4 w-4" />
         </button>

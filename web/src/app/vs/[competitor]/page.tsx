@@ -105,7 +105,7 @@ function Hero({ competitor }: { competitor: Competitor }) {
           )}
           <Link
             href="/pricing"
-            className="inline-flex items-center justify-center gap-2 py-3 px-6 text-base rounded-full border border-border whitespace-nowrap font-medium text-foreground hover:bg-accent transition-colors"
+            className="inline-flex items-center justify-center gap-2 py-3 px-6 text-base rounded-full border border-foreground/15 whitespace-nowrap font-medium text-foreground hover:bg-accent transition-colors"
           >
             See pricing
           </Link>
@@ -307,7 +307,7 @@ function Cta() {
           )}
           <Link
             href="/pricing"
-            className="inline-flex items-center justify-center gap-2 py-3 px-6 text-base rounded-full border border-border whitespace-nowrap font-medium text-foreground hover:bg-accent transition-colors"
+            className="inline-flex items-center justify-center gap-2 py-3 px-6 text-base rounded-full border border-foreground/15 whitespace-nowrap font-medium text-foreground hover:bg-accent transition-colors"
           >
             See pricing
           </Link>

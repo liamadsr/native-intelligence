@@ -201,7 +201,7 @@ export function FeaturePageView({ slug }: { slug: string }) {
               <SignupCta location={`feature_${feature.slug}_cta`} />
               <Link
                 href="/pricing"
-                className="inline-flex items-center justify-center rounded-full border border-border bg-background px-6 py-2.5 text-base font-medium whitespace-nowrap text-foreground shadow-sm transition-colors hover:bg-accent"
+                className="inline-flex items-center justify-center rounded-full border border-foreground/15 bg-background px-6 py-2.5 text-base font-medium whitespace-nowrap text-foreground shadow-sm transition-colors hover:bg-accent"
               >
                 See pricing
               </Link>

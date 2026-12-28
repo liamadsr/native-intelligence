@@ -3,9 +3,8 @@
 /**
  * The live sky behind a whole public page: fixed, full viewport, under
  * everything (`-z-10`, pointer-events none), the page's text right on it.
- * Mounted once for the site by PublicSky (public-sky.tsx) from the root
- * providers, so one canvas serves every public page; it replaced the old hero
- * gradients.
+ * The public pages had it until 2026-12-28 and are on the plain background now
+ * (Liam). Only the developer previews (app/dev) mount it, as the app's sky.
  *
  * Built so the page is judged on its own speed, not the sky's:
  *  - The server renders a static CSS gradient (a neutral clear daytime sky,
