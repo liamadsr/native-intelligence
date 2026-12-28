@@ -34,6 +34,16 @@ unchanged and still imports `@/components/ui/*` directly.
 - Marketing `button.tsx` (collides with `ui/button` Button) and `link.tsx` (pulls
   `next/link`, no router in the preview runtime) — excluded.
 
+## Colors, and what the kit does not show
+
+- `packages/ui/src/styles.css` holds a COPY of the app's default theme (`:root` and `.dark` in
+  `src/styles/tailwind.css`). Until 2026-12-28 the copy was the Midnight theme by mistake. Copy it
+  again when the app's changes.
+- The logo comes from `src/components/logo.tsx`, so a new build of the kit has the current mark.
+- The app's layout is not in the kit: its columns, section icons and side tabs live in the dashboard
+  and reach stores. "Look and layout" in `web/CLAUDE.md` describes them. Lay screens out full
+  width (three columns, no cards over a sky), which is the default since 2026-12-28.
+
 ## Fonts (SHIPPED — do not revert to runtimeFontPrefixes)
 
 Kit uses `Inter` (sans) and `Noto Serif` (heading). The APP loads these via Next/Google
