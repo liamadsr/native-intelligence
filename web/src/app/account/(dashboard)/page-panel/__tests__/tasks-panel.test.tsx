@@ -67,6 +67,7 @@ function controls(over: Partial<TasksCardControls> = {}): TasksCardControls {
     place: null,
     setScope: (s) => calls.push(`scope:${s}`),
     go: (p) => calls.push(`go:${p}`),
+    closeRecord: () => calls.push('close-record'),
     show: () => calls.push('show'),
     ...over,
   }
@@ -192,7 +193,7 @@ describe('the Tasks sub-nav', () => {
     expect(lit()).toEqual(['All projects'])
   })
 
-  it('rows move the card: a view, a place inside it; the lit row does nothing more', async () => {
+  it('rows move the card: a view, a place inside it; the lit row only closes a record open over it', async () => {
     act(() => root.render(<Row />))
     await openActionsPage()
     act(() => publishTasksCard(controls()))
@@ -203,7 +204,7 @@ describe('the Tasks sub-nav', () => {
     act(() => row('My projects').click())
     act(() => row('Milestones').click())
     act(() => row('Initiatives').click())
-    expect(calls).toEqual(['scope:created', 'go:projects', 'go:my-projects', 'go:milestones', 'go:initiatives'])
+    expect(calls).toEqual(['close-record', 'scope:created', 'go:projects', 'go:my-projects', 'go:milestones', 'go:initiatives'])
   })
 
   it('never lists saved views: they are the card’s toolbar’s own (Liam, 11-20)', async () => {
@@ -237,9 +238,9 @@ describe('the Tasks sub-nav', () => {
     expect(lit()).toEqual(['Field crew'])
     act(() => publishTasksCard(controls({ place: 'teams' })))
     expect(lit()).toEqual(['All teams'])
-    // The lit row does nothing more.
+    // The lit row only closes a record open over it.
     act(() => row('All teams').click())
-    expect(calls).toEqual(['go:team:t-field', 'go:teams'])
+    expect(calls).toEqual(['go:team:t-field', 'go:teams', 'close-record'])
   })
 
   it('a record opened over the page as its own card in front: the page stays selected, a row puts the page’s card back first', async () => {

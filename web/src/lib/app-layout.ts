@@ -83,7 +83,12 @@ export function keepColumnHidden(hidden: boolean): void {
   }
 }
 
+/** The chat has the whole window, over any page in front. */
+export function isFullChat(): boolean {
+  return getAppLayout() === 'wide' && getChatSize() === 'full'
+}
+
 /** The page in front on screen again, when the chat had the whole window. */
 export function leaveFullChat(): void {
-  if (getAppLayout() === 'wide' && getChatSize() === 'full') setChatSize(columnKeptHidden() ? 'hidden' : 'side')
+  if (isFullChat()) setChatSize(columnKeptHidden() ? 'hidden' : 'side')
 }

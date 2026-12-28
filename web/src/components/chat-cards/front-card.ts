@@ -56,6 +56,8 @@ export interface FrontCard {
    * (minimized-card.ts minimizeSoon). Where absent, `close`.
    */
   minimize?: () => void
+  /** Its page's own top level, whatever is open in it (its rail item pressed again). */
+  toTop?: () => void
 }
 
 /** On <html> while a card is held full screen (from the ask, its layer drawn or waking). */
@@ -118,6 +120,11 @@ export function subscribeFrontCard(listener: () => void): () => void {
   return () => {
     listeners.delete(listener)
   }
+}
+
+/** The page in front back on its own top level (its list), whatever is open in it. */
+export function frontPageToTop(): void {
+  frontCard()?.toTop?.()
 }
 
 /** Put every full-screen card back: the chat in front again. */

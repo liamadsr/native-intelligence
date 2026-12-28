@@ -114,8 +114,8 @@ export function TasksPanel({ active, mode, front, onContent }: PagePanelProps) {
   const press = (act: TasksRowAct, key: string) =>
     run((c) => {
       const inFront = c.cardId === frontRef.current?.id
-      // Where the card is already: nothing more.
-      if (key === litTasksRow(c) && inFront) return
+      // Where the card is already: a record open over it closes, nothing more.
+      if (key === litTasksRow(c) && inFront) return c.closeRecord()
       // A record opened over the page as its own card is in front: the page's card comes back first.
       if (!inFront) c.show()
       if (act.kind === 'scope') c.setScope(act.scope)
