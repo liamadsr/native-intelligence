@@ -24,19 +24,28 @@
  * blocker tells it it went idle ({@link reloadIfIdle}). The chat thread itself
  * is written to storage on pagehide (tabs/tab-context.tsx), so a reload keeps it.
  *
- * ONCE PER BUILD. A window reloads at most once for a given server build
- * (sessionStorage), so a CDN still serving the old bundle can never loop it.
+ * ONE RELOAD AT A TIME. The desktop's cache-buster reloads after a roll-out too;
+ * whichever comes first marks it and the other stays out (lib/deploy-reload-mark.ts).
+ *
+ * A FEW TIMES PER BUILD AT MOST. Once the mark has lapsed, a window still on the old
+ * build (the reload failed, or landed on the old build mid-swap) may try again,
+ * {@link MAX_RELOADS_PER_BUILD} times in all for a given server build
+ * (sessionStorage), so a server still handing out the old bundle can never loop it.
  *
  * {@link reloadForStaleStream} is the backstop: the eve transports call it with
  * any stream error, and an unsupported-stream-version error reloads at once
  * instead of surfacing (the page shows the thread as stored on reload).
  */
 import { clientBuildId } from './build-id'
+import { readDeployReloadMark, writeDeployReloadMark } from './deploy-reload-mark'
 
 /** The response header a deployment stamps with its build id (next.config.mjs). */
 export const BUILD_HEADER = 'x-ni-build'
 /** Where a window notes the server build it last reloaded for (survives the reload). */
 export const RELOADED_FOR_KEY = 'ni:deploy-reloaded-for'
+/** How many times it has reloaded for that build. */
+export const RELOAD_TRIES_KEY = 'ni:deploy-reload-tries'
+export const MAX_RELOADS_PER_BUILD = 3
 /** A window back in view re-asks the server only if it has not heard from it for this long. */
 export const RECHECK_AFTER_MS = 60_000
 
@@ -47,9 +56,15 @@ const blockers = new Set<Blocker>()
 let staleFor: string | null = null
 let lastHeardAt = 0
 let installed = false
-let reloading = false
+/** This page, as the mark names it (the inline cache-buster reads the same value). */
+let page = pageId()
+let testPages = 0
 
-/** For tests: a reload stand-in, and a reset of the module state. */
+function pageId(): string {
+  return typeof performance === 'undefined' ? '' : String(performance.timeOrigin)
+}
+
+/** For tests: a reload stand-in, and a reset of the module state (a new page). */
 let doReload: () => void = () => window.location.reload()
 export function __setReloadForTests(fn: () => void): void {
   doReload = fn
@@ -58,7 +73,7 @@ export function __resetDeployReloadForTests(): void {
   blockers.clear()
   staleFor = null
   lastHeardAt = 0
-  reloading = false
+  page = `${pageId()}#${++testPages}`
 }
 
 /**
@@ -97,7 +112,7 @@ export function noteResponseBuild(res: Pick<Response, 'headers'>): void {
 
 /** Reload now if this window is stale and nothing registered is busy. */
 export function reloadIfIdle(): boolean {
-  if (!staleFor || reloading || typeof window === 'undefined') return false
+  if (!staleFor || typeof window === 'undefined') return false
   for (const isBusy of blockers) {
     try {
       if (isBusy()) return false
@@ -105,7 +120,7 @@ export function reloadIfIdle(): boolean {
       return false // an unreadable blocker counts as busy
     }
   }
-  return reloadOnceFor(staleFor)
+  return reloadFor(staleFor) === 'reloaded'
 }
 
 /**
@@ -118,8 +133,7 @@ export function reloadForStaleStream(err: unknown): boolean {
   if (!isUnsupportedStreamVersionError(err) || typeof window === 'undefined') return false
   // Once per server build: the version itself stands in when no build is known.
   const build = staleFor ?? `stream:${String((err as Error).message).match(/version: (\w+)/)?.[1] ?? 'unknown'}`
-  if (!reloadOnceFor(build)) return false
-  return true
+  return reloadFor(build, true) !== 'no'
 }
 
 /** eve's client throws `TypeError("Unsupported message stream version: N.")` (client/stream-version.js). */
@@ -128,17 +142,31 @@ export function isUnsupportedStreamVersionError(err: unknown): boolean {
   return /Unsupported message stream version/.test(message)
 }
 
-function reloadOnceFor(build: string): boolean {
+/**
+ * Reload for this server build, unless a reload is already under way from this
+ * page ('under-way'), or one was just made for it or it had its tries ('no').
+ * `urgent` is the stream backstop: once per build, without waiting out a reload the
+ * cache-buster made.
+ */
+function reloadFor(build: string, urgent = false): 'reloaded' | 'under-way' | 'no' {
+  const now = Date.now()
+  const mark = readDeployReloadMark(now)
+  if (mark?.page === page) return 'under-way'
   try {
-    if (window.sessionStorage.getItem(RELOADED_FOR_KEY) === build) return false
-    window.sessionStorage.setItem(RELOADED_FOR_KEY, build)
-    if (window.sessionStorage.getItem(RELOADED_FOR_KEY) !== build) return false
+    const store = window.sessionStorage
+    const tries = store.getItem(RELOADED_FOR_KEY) === build ? Number(store.getItem(RELOAD_TRIES_KEY)) || 1 : 0
+    if (tries >= MAX_RELOADS_PER_BUILD) return 'no'
+    // Urgent interrupts whatever is busy, so it goes once and never as a retry.
+    if (urgent ? tries > 0 : mark?.build === build) return 'no'
+    store.setItem(RELOADED_FOR_KEY, build)
+    store.setItem(RELOAD_TRIES_KEY, String(tries + 1))
+    if (store.getItem(RELOADED_FOR_KEY) !== build) return 'no'
+    writeDeployReloadMark({ build, at: now, page })
   } catch {
-    return false // can't note it, so it could loop: never reload
+    return 'no' // can't note it, so it could loop: never reload
   }
-  reloading = true
   doReload()
-  return true
+  return 'reloaded'
 }
 
 /**
