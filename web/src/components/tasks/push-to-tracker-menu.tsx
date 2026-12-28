@@ -57,7 +57,8 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Check, ExternalLink, Loader2, MoreHorizontal, Plug, Upload, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { openExternalUrl } from '@/lib/open-external'
-import { AsanaIcon, JiraIcon, LinearIcon } from '@/components/brand-icons'
+import { AsanaIcon, GitHubIcon, JiraIcon, LinearIcon } from '@/components/brand-icons'
+import { CopilotComposePanel } from './copilot-compose-panel'
 import {
   PushComposePanel,
   type ComposeLayout,
@@ -115,7 +116,7 @@ export interface ExternalTaskLink {
  * must be added HERE too, or its existing links are never fetched on load and
  * the menu silently offers to push an already-linked action again.
  */
-const LINK_PROVIDERS = ['asana', 'jira', 'linear'] as const
+const LINK_PROVIDERS = ['asana', 'jira', 'linear', 'copilot'] as const
 
 /** Failure codes that are fixed in Settings rather than by retrying. */
 const SETUP_CODES = new Set(['not_configured', 'not_connected', 'reconnect_required'])
@@ -124,6 +125,7 @@ function ProviderIcon({ provider, className }: { provider: string; className?: s
   if (provider === 'asana') return <AsanaIcon className={className} />
   if (provider === 'jira') return <JiraIcon className={className} />
   if (provider === 'linear') return <LinearIcon className={className} />
+  if (provider === 'copilot') return <GitHubIcon className={className} />
 
   // A provider we have no brand mark for still gets a sensible glyph rather
   // than a hole in the menu.
@@ -501,7 +503,8 @@ export function PushToTrackerMenu({
 
   const openSettings = useCallback(
     (provider?: string) => {
-      const subPath = provider ? `connectors/${provider}/tasks` : 'connectors'
+      // GitHub Copilot goes with the person's GitHub sign-in, whose page is the GitHub connector's.
+      const subPath = provider === 'copilot' ? 'connectors/github/github' : provider ? `connectors/${provider}/tasks` : 'connectors'
       if (onOpenSettings) {
         onOpenSettings(subPath)
         return
@@ -786,7 +789,33 @@ export function PushToTrackerMenu({
    * rather than re-render, because every field's state (and the "entering
    * compose mode is mounting" contract the form is built on) is per-session.
    */
-  const composeNode = composing ? (
+  const onComposeCreate = async (overrides: ComposeOverrides) => {
+    if (!composing) return false
+    const ok = await handlePush(composing, overrides)
+    // Compose mode ends on success only. A failed push keeps every choice
+    // intact: the fixable failures (a required field, a project that
+    // rejected the type) are fixed in this very strip, and tearing it down
+    // would make the user rebuild the form to change one field.
+    if (ok) {
+      setOpen(false)
+      changeCompose(null)
+    }
+    return ok
+  }
+
+  // GitHub Copilot is no tracker: its form asks for a repository, a branch and
+  // guidance for the agent rather than a project and an assignee, so it has its
+  // own panel with the same contract (copilot-compose-panel.tsx).
+  const composeNode = composing?.provider === 'copilot' ? (
+    <CopilotComposePanel
+      key={composing.provider}
+      providerName={composing.name}
+      defaultTitle={actionTitle ?? ''}
+      layout={composeLayout}
+      onCancel={() => changeCompose(null)}
+      onCreate={onComposeCreate}
+    />
+  ) : composing ? (
     <PushComposePanel
       key={composing.provider}
       provider={composing.provider as ComposeProvider}
@@ -795,18 +824,7 @@ export function PushToTrackerMenu({
       onOpenSettings={onOpenSettings}
       layout={composeLayout}
       onCancel={() => changeCompose(null)}
-      onCreate={async (overrides) => {
-        const ok = await handlePush(composing, overrides)
-        // Compose mode ends on success only. A failed push keeps every choice
-        // intact: the fixable failures (a required field, a project that
-        // rejected the type) are fixed in this very strip, and tearing it down
-        // would make the user rebuild the form to change one field.
-        if (ok) {
-          setOpen(false)
-          changeCompose(null)
-        }
-        return ok
-      }}
+      onCreate={onComposeCreate}
     />
   ) : null
 

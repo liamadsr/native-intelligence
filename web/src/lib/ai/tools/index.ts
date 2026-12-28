@@ -59,6 +59,7 @@ import { createEntityLinkTools } from './entity-links'
 import { createPackageTools } from './packages'
 import { createAsanaTools } from './asana'
 import { createJiraTools } from './jira'
+import { createCopilotTools } from './copilot'
 import { createLinearTools } from './linear'
 import { createLibraryTools } from './library'
 import { createSequenceTools } from './sequences'
@@ -606,6 +607,8 @@ export function createTools(
     ...createAsanaTools(userId, supabase, workspaceId, strict),
     ...createJiraTools(userId, supabase, workspaceId, strict),
     ...createLinearTools(userId, supabase, workspaceId, strict),
+    // GitHub Copilot's coding agent: an action becomes an issue assigned to Copilot (copilot-push.ts).
+    ...createCopilotTools(userId, supabase, workspaceId, strict),
     // Skill authoring — the tools behind the /create-skill system skill, which
     // replaced the hardcoded "Save as skill" button.
     ...createLibraryTools(userId, supabase, workspaceId, strict, createPolicy),
