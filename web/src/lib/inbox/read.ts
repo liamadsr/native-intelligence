@@ -53,10 +53,12 @@ export async function readInbox(
   scope: { userId: string; workspaceId: string; memberId: string },
   now: Date = new Date(),
 ): Promise<InboxRead> {
-  const reach = await noticeTeammateReach(supabase, { userId: scope.userId, recipientIds: [scope.memberId] })
-  const accountIds = await getWorkspaceEmailAccountIds(supabase, scope.userId, scope.workspaceId).catch(() => [] as string[])
+  // Each read waits only for what it needs: the notices for the bots' reach,
+  // the mail for the mailboxes, the holds for nothing.
+  const reading = noticeTeammateReach(supabase, { userId: scope.userId, recipientIds: [scope.memberId] })
+  const mailboxes = getWorkspaceEmailAccountIds(supabase, scope.userId, scope.workspaceId).catch(() => [] as string[])
 
-  const readMail = (columns: string) =>
+  const readMail = (columns: string, accountIds: string[]) =>
     supabase
       .from('email_thread_index')
       .select(columns)
@@ -68,14 +70,16 @@ export async function readInbox(
       .order('last_message_at', { ascending: false, nullsFirst: false })
       .limit(INBOX_MAIL_MAX)
   const [notices, holds, firstMail] = await Promise.all([
-    plainNotices(supabase.from('notification').select(NOTIFICATION_COLUMNS).eq('recipient_id', scope.memberId).eq('is_archived', false), reach.orphans)
-      .order('created_at', { ascending: false })
-      .limit(INBOX_NOTIFICATIONS_MAX),
+    reading.then((reach) =>
+      plainNotices(supabase.from('notification').select(NOTIFICATION_COLUMNS).eq('recipient_id', scope.memberId).eq('is_archived', false), reach.orphans)
+        .order('created_at', { ascending: false })
+        .limit(INBOX_NOTIFICATIONS_MAX),
+    ),
     supabase.from('inbox_hold').select('item_key, held_until, held_at').eq('user_id', scope.userId).eq('workspace_id', scope.workspaceId),
-    accountIds.length === 0 ? Promise.resolve({ data: [], error: null }) : readMail(MAIL_MARK_COLUMNS),
+    mailboxes.then(async (ids): Promise<Pick<Awaited<ReturnType<typeof readMail>>, 'data' | 'error'>> => (ids.length === 0 ? { data: [], error: null } : await readMail(MAIL_MARK_COLUMNS, ids))),
   ])
   // Before migration 722: the rows without the mark.
-  const mail = firstMail.error && isPre722Error(firstMail.error) ? await readMail(MAIL_COLUMNS) : firstMail
+  const mail = firstMail.error && isPre722Error(firstMail.error) ? await readMail(MAIL_COLUMNS, await mailboxes) : firstMail
   if (notices.error) throw new Error(`inbox: notifications read failed: ${notices.error.message}`)
   if (holds.error && !isMissingRelation(holds.error, 'inbox_hold')) throw new Error(`inbox: holds read failed: ${holds.error.message}`)
   // Mail that can't be read leaves mail out, never the inbox.

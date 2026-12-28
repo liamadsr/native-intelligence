@@ -157,20 +157,24 @@ export const myRecentWork: Source = async (supabase, viewer) => {
   const rows = ((data ?? []) as Array<{ kind: string; id: string; at: string }>).filter((r) => RECENT_WORK_KINDS.has(r.kind) && !!r.id && !!r.at)
   if (!rows.length) return []
   const refs = rows.map((r) => ({ type: r.kind, id: r.id }))
-  const hidden = await hiddenPrivateRefs(supabase, refs, viewer.userId, viewer.workspaceId)
-  const kept = rows.filter((r) => !hidden.has(k(r.kind, r.id)))
 
   // Channels are named as team chat names them (a DM by its other person); the rest by their registry label.
-  const channelIds = kept.filter((r) => r.kind === 'team_chat_channel').map((r) => r.id)
+  // Read beside the fence, under the same RLS, not after it: a hidden record's label is dropped with its row below.
+  const channelIds = rows.filter((r) => r.kind === 'team_chat_channel').map((r) => r.id)
   const byType = new Map<string, Set<string>>()
-  for (const r of kept) {
+  for (const r of rows) {
     if (r.kind === 'team_chat_channel') continue
     ;(byType.get(r.kind) ?? byType.set(r.kind, new Set()).get(r.kind)!).add(r.id)
   }
-  const [labels, channelNames] = await Promise.all([resolveEntityLabels(supabase, viewer.workspaceId, byType), channelLabels(supabase, viewer, channelIds)])
+  const [hidden, labels, channelNames] = await Promise.all([
+    hiddenPrivateRefs(supabase, refs, viewer.userId, viewer.workspaceId),
+    resolveEntityLabels(supabase, viewer.workspaceId, byType),
+    channelLabels(supabase, viewer, channelIds),
+  ])
 
   const out: RecentSourceEntry[] = []
-  for (const r of kept) {
+  for (const r of rows) {
+    if (hidden.has(k(r.kind, r.id))) continue
     // An agent chat is the caller's own (713 reads only theirs, under their RLS): an untitled one still shows.
     const label =
       r.kind === 'team_chat_channel' ? channelNames.get(r.id) : (labels.get(k(r.kind, r.id)) ?? (r.kind === 'conversation' ? 'Untitled chat' : undefined))
