@@ -26,11 +26,11 @@
  * the card's RecordOverlay); anything else its own card, as its banner opens
  * it (notification-open.ts).
  *
- * Verbs: Done (E), Hold (H), J / K move (with an item open, J / K and Done
- * open the next one in its place), Enter or O opens, Esc closes the item. For you's
+ * Verbs: Done (E), Hold (H), J / K move (with an item open, J / K, Done and
+ * Hold open the next one in its place), Enter or O opens, Esc closes the item. For you's
  * cards stay in For you: one row says how many wait there and opens it.
  */
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { AtSign, Bell, Check, Clock, Inbox as InboxIcon, ListFilter, Mail, MessagesSquare, Sparkles, Undo2, X } from 'lucide-react'
 import {
   DropdownMenu,
@@ -103,17 +103,24 @@ type OpenOpts = Parameters<typeof inboxOpen>[1] & {
   showing?: () => boolean
 }
 
-/** Done, from the list: the open item's place is taken by the next one, the focus kept in the list so E goes on. */
-function doneFromList(item: InboxItem, s: InboxState, opts: OpenOpts, from: Element): void {
+/** The list on screen, the card's or the panel's: the keys' home. */
+const listOnScreen = (): HTMLElement | null => document.querySelector<HTMLElement>('[data-inbox-list]')
+
+/**
+ * Done, or held `until` a time: the open item's place is taken by the next
+ * one, the focus put in the list so E and H go on.
+ */
+function settle(item: InboxItem, s: InboxState, opts: OpenOpts, until?: Date): void {
   const showing = opts.showing?.() ?? true
   if (showing && s.openKey === item.key) {
-    const list = from.closest<HTMLElement>('[data-inbox-list]') ?? (from instanceof HTMLElement ? from : null)
+    const list = listOnScreen()
     if (list) {
       list.focus({ preventScroll: true })
       keepFocusAfterFlip(list)
     }
   }
-  void inboxDone(item, showing ? inboxRows(s) : undefined)
+  const rows = showing ? inboxRows(s) : undefined
+  void (until ? inboxHold(item, until, rows) : inboxDone(item, rows))
 }
 
 /**
@@ -160,10 +167,11 @@ export function inboxKeyDown(e: KeyboardEvent<HTMLElement>, s: InboxState, opts:
     openInboxFilter()
   } else if (key === 'e' && current && s.filter.status !== 'held') {
     e.preventDefault()
-    doneFromList(current, s, opts, e.target as Element)
+    settle(current, s, opts)
   } else if (key === 'h' && current) {
     e.preventDefault()
-    void inboxHold(current, s.filter.status === 'held' ? null : holdUntil('tomorrow'))
+    if (s.filter.status === 'held') void inboxHold(current, null)
+    else settle(current, s, opts, holdUntil('tomorrow'))
   } else if (e.key === 'Escape' && s.openKey) {
     e.preventDefault()
     closeInboxItem()
@@ -395,8 +403,8 @@ export function InboxList({ s, forYouCount = 0, opts = {}, dense = false, noMatc
                       </button>
                     ) : (
                       <>
-                        <HoldMenu onPick={(choice) => void inboxHold(item, holdUntil(choice))} />
-                        <button type="button" data-inbox-done="" title="Done (E)" aria-label="Done" onClick={(e) => doneFromList(item, s, opts, e.currentTarget)} className="rounded p-1 text-muted-foreground hover:bg-background hover:text-foreground">
+                        <HoldMenu onPick={(choice) => settle(item, s, opts, holdUntil(choice))} />
+                        <button type="button" data-inbox-done="" title="Done (E)" aria-label="Done" onClick={() => settle(item, s, opts)} className="rounded p-1 text-muted-foreground hover:bg-background hover:text-foreground">
                           <Check className="h-3.5 w-3.5" />
                         </button>
                       </>
@@ -413,13 +421,17 @@ export function InboxList({ s, forYouCount = 0, opts = {}, dense = false, noMatc
 }
 
 /** A mail thread alone, in the pane (EmailLayout's `single`): never the Mail page's list and reader. */
-function InboxMailThread({ threadId }: { threadId: string }) {
-  const card = useMemo<MailCardOptions>(() => ({ initial: { folder: 'inbox', search: '', accounts: null, threadId }, fullScreen: true, single: true }), [threadId])
+function InboxMailThread({ threadId, onArchive }: { threadId: string; onArchive: () => void }) {
+  const card = useMemo<MailCardOptions>(() => ({ initial: { folder: 'inbox', search: '', accounts: null, threadId }, fullScreen: true, single: true, onArchive }), [threadId, onArchive])
   return <EmailLayout card={card} />
 }
 
 /** The item open: just that item (a conversation, a mail thread), with Close. */
-function InboxPane({ item, children }: { item: InboxItem; children?: ReactNode }) {
+function InboxPane({ item, s, opts, children }: { item: InboxItem; s: InboxState; opts: OpenOpts; children?: ReactNode }) {
+  // The email's own Archive (its button, or E in it) is the list's Done: the next one opens, with Undo.
+  const now = useRef({ item, s, opts })
+  now.current = { item, s, opts }
+  const archive = useCallback(() => settle(now.current.item, now.current.s, now.current.opts), [])
   return (
     <div className="relative flex min-h-0 min-w-0 flex-1 flex-col" data-inbox-pane="" data-inbox-pane-kind={item.open.kind}>
       <button
@@ -434,7 +446,7 @@ function InboxPane({ item, children }: { item: InboxItem; children?: ReactNode }
       {item.open.kind === 'team_chat' ? (
         <TeamChatView key={item.key} compact single focus={{ type: 'message', id: item.open.messageId }} />
       ) : item.open.kind === 'mail' ? (
-        <InboxMailThread key={item.key} threadId={item.open.providerThreadId} />
+        <InboxMailThread key={item.key} threadId={item.open.providerThreadId} onArchive={archive} />
       ) : null}
       {children}
     </div>
@@ -470,7 +482,7 @@ export function InboxView({
     return (
       <div className="flex h-full min-h-0" data-inbox-view="" data-inbox-covered="" onKeyDown={(e) => inboxKeyDown(e, s, opts)} tabIndex={-1}>
         {pane ? (
-          <InboxPane item={pane} />
+          <InboxPane item={pane} s={s} opts={opts} />
         ) : (
           // Nothing open: a quiet note, the list being the panel's (docs/plans/hub-panels.md, decision 2).
           <div className="flex flex-1 flex-col items-center justify-center gap-2 px-6 text-center" data-inbox-none-open="">
@@ -497,7 +509,7 @@ export function InboxView({
         </div>
         <p className="hidden shrink-0 px-4 pb-2 text-[11px] text-muted-foreground md:block">{INBOX_KEYS_HINT}</p>
       </div>
-      {pane && <InboxPane item={pane} />}
+      {pane && <InboxPane item={pane} s={s} opts={opts} />}
     </div>
   )
 }
@@ -510,7 +522,15 @@ function HoldMenu({ onPick }: { onPick: (choice: HoldChoice) => void }) {
           <Clock className="h-3.5 w-3.5" />
         </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-48">
+      <DropdownMenuContent
+        align="end"
+        className="w-48"
+        onCloseAutoFocus={(e) => {
+          // The row it was on may have left the list: the keys stay with the list, not nowhere.
+          e.preventDefault()
+          listOnScreen()?.focus({ preventScroll: true })
+        }}
+      >
         <p className="px-2 pb-1 pt-0.5 text-xs font-medium text-muted-foreground">Hold until</p>
         {HOLD_CHOICES.map((choice) => (
           <DropdownMenuItem key={choice} data-inbox-hold-option={choice} onSelect={() => onPick(choice)}>

@@ -16,7 +16,13 @@ import { act, useSyncExternalStore } from 'react'
 vi.mock('sonner', () => ({ toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }) }))
 vi.mock('@/components/desktop-titlebar', () => ({ useHasTrafficLights: () => false, useIsDesktop: () => false }))
 vi.mock('@/app/account/(dashboard)/views/team-chat-view', () => ({ TeamChatView: () => null }))
-vi.mock('@/components/email/email-layout', () => ({ EmailLayout: () => null }))
+const mailCard = vi.hoisted(() => ({ current: null as { onArchive?: () => void } | null }))
+vi.mock('@/components/email/email-layout', () => ({
+  EmailLayout: ({ card }: { card: { onArchive?: () => void } }) => {
+    mailCard.current = card
+    return null
+  },
+}))
 const forYou = vi.hoisted(() => ({ entries: [] as unknown[] }))
 vi.mock('../../chat/for-you-column', async () => {
   const { forYouDoubles, NO_DOUBLES } = await import('@/lib/inbox/for-you-doubles')
@@ -308,6 +314,25 @@ describe('Inbox’s panel', () => {
       await show([mail(1), mail(2), mail(3)])
       await act(async () => row('mail:t2').click())
       await check('mail:t1')
+      expect(inboxState().openKey).toBe('mail:t2')
+    })
+
+    it('H holds the open one for later and opens the next', async () => {
+      await show([mail(1), mail(2)])
+      await act(async () => row('mail:t1').click())
+      await key(list(), 'h')
+      expect(fetchMock.mock.calls.filter(([url]) => url === '/api/account/inbox/hold')).toHaveLength(1)
+      expect(inboxState().openKey).toBe('mail:t2')
+    })
+
+    it('the open email’s own Archive is Done: archived once, with the next one opened', async () => {
+      await show([mail(1), mail(2)])
+      const { InboxView } = await import('@/components/inbox/inbox-view')
+      await act(async () => root.render(<InboxView />))
+      await act(async () => row('mail:t1').click())
+      await act(async () => mailCard.current!.onArchive!())
+      const posts = fetchMock.mock.calls.filter(([, init]) => (init as RequestInit | undefined)?.method === 'POST').map(([url]) => url)
+      expect(posts).toEqual(['/api/account/email/threads/triage'])
       expect(inboxState().openKey).toBe('mail:t2')
     })
 

@@ -23,8 +23,8 @@
  *             asked by whichever list opened it, taken by the card.
  *
  * Verbs: Done (E) archives the item's notifications, or the mail thread as
- * Mail's E does, with Undo; Hold (H) puts it off until a time. Done on the
- * item open beside the list opens the next one in its place (nextInPane).
+ * Mail's E does, with Undo; Hold (H) puts it off until a time. Either, on
+ * the item open beside the list, opens the next one in its place (nextInPane).
  *
  * With nothing subscribed at all, it is forgotten (a test, a sign-out): the
  * next one reads afresh. Flat cost: one read a minute while on screen.
@@ -456,7 +456,7 @@ function markRead(item: InboxItem): void {
 const opensInPane = (item: InboxItem): boolean => item.open.kind === 'team_chat' || item.open.kind === 'mail'
 
 /**
- * What takes the place of the open item once it is done: the next row down
+ * What takes the place of the open item once it is done or held: the next row down
  * that opens beside the list, else the nearest one up; null when none is
  * left. Rows that open a card of their own are passed over: they stay in the
  * list, and finishing an email never moves the person to another page.
@@ -468,20 +468,26 @@ export function nextInPane(rows: readonly InboxItem[], key: string): InboxItem |
 }
 
 /**
- * Done. `rows`: the list as it is on screen, given while the open item is on
- * screen too: when that is the item done, the next one opens in its place, so
- * the person works through them one after another. Without it, it just closes.
+ * An item leaves the list (done, or held for later). `rows`: the list as it is
+ * on screen, given while the open item is on screen too: when that is the item
+ * leaving, the next one opens in its place, so the person works through them
+ * one after another. Without it, it just closes.
  */
-export async function inboxDone(item: InboxItem, rows?: readonly InboxItem[]): Promise<void> {
+function leaveList(item: InboxItem, rows?: readonly InboxItem[]): void {
   const wasOpen = state.openKey === item.key
   const next = wasOpen && rows ? nextInPane(rows, item.key) : null
-  markDone(item)
   removeLocally(item.key)
   if (wasOpen) set({ openKey: next?.key ?? null })
   if (next && rows) {
     setInboxCursor(rows.filter((r) => r.key !== item.key).indexOf(next))
     markRead(next)
   }
+}
+
+/** Done. `rows`: see leaveList. */
+export async function inboxDone(item: InboxItem, rows?: readonly InboxItem[]): Promise<void> {
+  markDone(item)
+  leaveList(item, rows)
   let ok = false
   /** The server's reason for a failure, in plain words (thread-triage.ts failureOf). */
   let why: string | null = null
@@ -532,8 +538,9 @@ export async function inboxDone(item: InboxItem, rows?: readonly InboxItem[]): P
   })
 }
 
-export async function inboxHold(item: InboxItem, until: Date | null): Promise<void> {
-  if (until) removeLocally(item.key)
+/** Hold until a time (into Held for later), or bring back now (null). `rows`: see leaveList. */
+export async function inboxHold(item: InboxItem, until: Date | null, rows?: readonly InboxItem[]): Promise<void> {
+  if (until) leaveList(item, rows)
   const res = await post('/api/account/inbox/hold', { item_key: item.key, until: until ? until.toISOString() : null }).catch(() => null)
   if (!res?.ok) toast.error(until ? 'That could not be held' : 'That could not be brought back')
   else if (until) toast.success(`Held until ${until.toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' })}`, { action: { label: 'Undo', onClick: () => void inboxHold(item, null) } })
