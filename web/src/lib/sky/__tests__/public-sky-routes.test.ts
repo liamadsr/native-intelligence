@@ -9,7 +9,6 @@ import { publicSkyShowsOn } from '../public-sky-routes'
 describe('publicSkyShowsOn', () => {
   it('shows on the public pages, including ones nobody listed', () => {
     for (const path of [
-      '/',
       '/blog',
       '/blog/hello-world',
       '/docs',
@@ -32,6 +31,10 @@ describe('publicSkyShowsOn', () => {
     ]) {
       expect(publicSkyShowsOn(path), path).toBe(true)
     }
+  })
+
+  it('leaves the home page on the plain background', () => {
+    expect(publicSkyShowsOn('/')).toBe(false)
   })
 
   it('stays out of the app shells, callbacks, popups, overlays, share and handoff pages', () => {

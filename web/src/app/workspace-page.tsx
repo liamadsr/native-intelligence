@@ -541,18 +541,7 @@ function MemorySection() {
         <FeatureStage
           title="Knowledge graph"
           description="Every customer, person, call, doc and task is linked to the others. Agents read those links before they act, so you don’t have to brief them."
-          visual={
-            // The app's own Knowledge map, as it looks on a made-up studio's workspace.
-            <img
-              src="/screens/knowledge-graph-window.webp"
-              alt="The knowledge graph: what the workspace knows, clustered around its clients, people, meetings, documents and tasks"
-              width={1256}
-              height={783}
-              loading="lazy"
-              decoding="async"
-              className="h-auto w-full rounded-2xl shadow-2xl ring-1 ring-foreground/10"
-            />
-          }
+          visual={<AppScreen screen="knowledge" cut />}
         />
       </div>
     </SectionContainer>

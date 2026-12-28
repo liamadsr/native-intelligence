@@ -3,8 +3,8 @@
 /**
  * The app's full-width window for the landing demos (its real one:
  * styles/app-layout-wide.css): a page in the middle column and, where there is
- * room, the chat in the column at its right, a shade off and behind one thin
- * line. No glass, no shadow inside the window, no sky.
+ * room, the chat or the page's properties in the column at its right, a shade
+ * off and behind one thin line. No glass, no shadow inside the window, no sky.
  *
  * The app's own tokens exist only under its layout attribute, which the public
  * pages do not carry, so the few used here are set on the window (WIDE_TOKENS).
@@ -48,9 +48,9 @@ function RecordingPill({ time, className }: { time: string; className?: string }
 }
 
 /**
- * The window. The chat column needs 760px of the window's own pixels; under
- * that only the page shows, with the timer in its header, as in the app with
- * the chat put away.
+ * The window. The right column needs 760px of the window's own pixels; under
+ * that only the page shows (a recording's timer goes to its header), as in the
+ * app with the column put away.
  */
 export function DemoWindow({
   title,
@@ -59,6 +59,7 @@ export function DemoWindow({
   activeTab,
   recordingTime,
   chat,
+  properties,
   children,
   className,
 }: {
@@ -66,9 +67,12 @@ export function DemoWindow({
   icon?: LucideIcon
   tabs: DemoWindowTab[]
   activeTab: string
-  recordingTime: string
+  /** The call's timer, while the page is a capture that records. */
+  recordingTime?: string
   /** What is in the chat, at its foot. */
-  chat: ReactNode
+  chat?: ReactNode
+  /** The page's properties, in the chat's place. */
+  properties?: ReactNode
   children: ReactNode
   className?: string
 }) {
@@ -80,7 +84,7 @@ export function DemoWindow({
             <div className="flex h-12 shrink-0 items-center gap-2 pl-4 pr-3">
               <Icon className="size-4 shrink-0 text-muted-foreground" strokeWidth={1.75} />
               <span className="min-w-0 truncate text-sm font-medium">{title}</span>
-              <RecordingPill time={recordingTime} className="ml-auto @min-[760px]:hidden" />
+              {recordingTime && <RecordingPill time={recordingTime} className="ml-auto @min-[760px]:hidden" />}
             </div>
             <div className="flex h-10 shrink-0 items-center gap-1.5 overflow-hidden px-3">
               {tabs.map((tab) => (
@@ -100,22 +104,31 @@ export function DemoWindow({
           </div>
 
           <div className="hidden w-[320px] shrink-0 flex-col border-l border-[var(--wide-line)] bg-[var(--wide-outer)] @min-[760px]:flex">
-            <div className="flex h-12 shrink-0 items-center gap-4 px-4 text-sm font-medium text-muted-foreground">
-              <span className="border-b-2 border-foreground py-1 text-foreground">Chat</span>
-              <span className="border-b-2 border-transparent py-1">Recent</span>
-              <span className="border-b-2 border-transparent py-1">Incoming</span>
-            </div>
-            <div className="flex min-h-0 flex-1 flex-col justify-end gap-4 overflow-hidden px-4 pb-5 text-sm/6">{chat}</div>
-            <div className="shrink-0 px-3 pb-3">
-              <div className="flex h-12 items-center gap-2 rounded-full border border-foreground/10 bg-[var(--wide-main)] pl-2 pr-1.5 text-sm text-muted-foreground">
-                <RecordingPill time={recordingTime} className="text-foreground" />
-                <Plus className="size-4 shrink-0" />
-                <span className="min-w-0 truncate">Continue chat</span>
-                <span className="ml-auto flex size-8 shrink-0 items-center justify-center rounded-full bg-foreground/45 text-background">
-                  <ArrowUp className="size-4" />
-                </span>
-              </div>
-            </div>
+            {properties ? (
+              <>
+                <div className="flex h-12 shrink-0 items-center px-5 text-sm font-medium">Properties</div>
+                <div className="px-3">{properties}</div>
+              </>
+            ) : (
+              <>
+                <div className="flex h-12 shrink-0 items-center gap-4 px-4 text-sm font-medium text-muted-foreground">
+                  <span className="border-b-2 border-foreground py-1 text-foreground">Chat</span>
+                  <span className="border-b-2 border-transparent py-1">Recent</span>
+                  <span className="border-b-2 border-transparent py-1">Incoming</span>
+                </div>
+                <div className="flex min-h-0 flex-1 flex-col justify-end gap-4 overflow-hidden px-4 pb-5 text-sm/6">{chat}</div>
+                <div className="shrink-0 px-3 pb-3">
+                  <div className="flex h-12 items-center gap-2 rounded-full border border-foreground/10 bg-[var(--wide-main)] pl-2 pr-1.5 text-sm text-muted-foreground">
+                    {recordingTime && <RecordingPill time={recordingTime} className="text-foreground" />}
+                    <Plus className="size-4 shrink-0" />
+                    <span className="min-w-0 truncate">Continue chat</span>
+                    <span className="ml-auto flex size-8 shrink-0 items-center justify-center rounded-full bg-foreground/45 text-background">
+                      <ArrowUp className="size-4" />
+                    </span>
+                  </div>
+                </div>
+              </>
+            )}
           </div>
         </div>
       </div>

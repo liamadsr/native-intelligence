@@ -53,4 +53,6 @@ export const DEMO_CUTS: Partial<Record<DemoScreen, { x: number; y: number; width
   transcript: { x: 248, y: 0, width: 732, height: 644 },
   list: { x: 248, y: 0, width: 932, height: 700 },
   chat: { x: 302, y: 36, width: 624, height: 644 },
+  // Its window has the right column open: the graph is what is between the two.
+  knowledge: { x: 248, y: 0, width: 812, height: 620 },
 }

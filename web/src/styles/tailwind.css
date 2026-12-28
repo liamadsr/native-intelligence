@@ -1254,7 +1254,7 @@ html[data-desktop] :is(.overflow-y-auto, .overflow-auto, .overflow-x-auto) {
 }
 
 /* ── Sky pages ────────────────────────────────────────────────────────────
-   Every public page has the live sky behind it (components/sky/public-sky.tsx,
+   Every public page but the home page has the live sky behind it (components/sky/public-sky.tsx,
    mounted once from the root providers; the signed-in app has its own). It
    is a fixed layer at z -10 in the root stacking context, so <body>'s own
    fill (bg-background, and fumadocs' base rule on the blog and docs) would

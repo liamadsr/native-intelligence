@@ -3,8 +3,7 @@
 /**
  * The agent's day: all twenty-four hours of it, on one dial.
  *
- * The page's background is the live sky (components/sky/marketing-sky.tsx),
- * so the picture is the sky's own clock. The dial is a whole day: noon at the
+ * The dial is a whole day: noon at the
  * top, midnight at the bottom, and a hairline out to either side for the horizon,
  * sunrise on the left and sunset on the right, lit as the sun comes and goes. A marker goes all the way
  * round it, the sun above the horizon and a crescent moon below, stopping at each

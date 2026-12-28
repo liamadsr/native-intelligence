@@ -60,5 +60,5 @@ function lazyDemo<P extends object>(load: () => Promise<ComponentType<P>>, heigh
 export const HudTipsDemo = lazyDemo(() => import('./hud-tips-demo').then((m) => m.HudTipsDemo), 500)
 export const LiveAgentDemo = lazyDemo<{ scenario?: LiveAgentScenario; tools?: boolean }>(() => import('./live-agent-demo').then((m) => m.LiveAgentDemo), 410)
 export const ContextPackageDemo = lazyDemo(() => import('./context-package-demo').then((m) => m.ContextPackageDemo), 480)
-export const ExecutionDemo = lazyDemo(() => import('./execution-demo').then((m) => m.ExecutionDemo), 510)
+export const ExecutionDemo = lazyDemo(() => import('./execution-demo').then((m) => m.ExecutionDemo), 410)
 export const IntelligenceLoopDemo = lazyDemo(() => import('./intelligence-loop-demo').then((m) => m.IntelligenceLoopDemo), 420)

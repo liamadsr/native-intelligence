@@ -10,7 +10,7 @@ import { cn } from '@/lib/utils'
 import { DemoFrame } from './demo-frame'
 import type { DemoScreen } from './demo-screens'
 
-export type AppScreenName = Extract<DemoScreen, 'chat' | 'list' | 'notes' | 'transcript' | 'contact'>
+export type AppScreenName = Extract<DemoScreen, 'chat' | 'list' | 'notes' | 'transcript' | 'contact' | 'knowledge'>
 
 const LABELS: Record<AppScreenName, string> = {
   chat: 'The chat in the app: asked what was agreed with a customer, the agent lists the decisions and names the call they were made on',
@@ -18,6 +18,7 @@ const LABELS: Record<AppScreenName, string> = {
   notes: 'A finished meeting’s notes in the app: the overview, the goals and what was discussed',
   transcript: 'A meeting in the app with its transcript open, each line under the name of the person who said it',
   contact: 'A customer’s record in the app: notes, recent activity and what the workspace knows about them',
+  knowledge: 'The knowledge graph in the app: what the workspace knows, clustered around its clients, people, meetings, documents and tasks',
 }
 
 /** `cut`: only the screen's open window, for a slot too narrow for the whole app (a half-width panel). */

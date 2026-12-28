@@ -9,6 +9,7 @@
  *  - /s: a shared capture or document, read like the app's content.
  *  - /dev: developer tools.
  *  - /api: not pages.
+ *  - the home page: on the plain background, like the full-width app it shows.
  */
 
 const EXCLUDED = [
@@ -28,6 +29,6 @@ const EXCLUDED = [
 
 /** Whether the public sky belongs behind the page at `pathname`. */
 export function publicSkyShowsOn(pathname: string | null | undefined): boolean {
-  if (!pathname) return false
+  if (!pathname || pathname === '/') return false
   return !EXCLUDED.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`))
 }
