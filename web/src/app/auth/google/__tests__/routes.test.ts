@@ -102,6 +102,7 @@ describe('GET /auth/google', () => {
       response_type: 'code',
       scope: 'openid email profile',
       code_challenge_method: 'S256',
+      prompt: 'select_account',
     })
     // Google is sent the nonce's hash, never the raw value.
     expect(authorize.searchParams.get('nonce')).toMatch(/^[0-9a-f]{64}$/)
@@ -113,10 +114,16 @@ describe('GET /auth/google', () => {
     expect(setCookie).toMatch(/Secure/i)
   })
 
+  it("asks for Google's list of accounts in the desktop's sign-in sheet too", async () => {
+    const { authorize } = await begin(`?desktop=1&bind=${'a'.repeat(48)}`)
+    expect(authorize.searchParams.get('prompt')).toBe('select_account')
+  })
+
   it("asks for an account on the admins' domain for the admin panel (ADMIN_EMAILS)", async () => {
     vi.stubEnv('ADMIN_EMAILS', 'liam@dial8.ai')
     const { authorize } = await begin('?admin=1')
     expect(authorize.searchParams.get('hd')).toBe('dial8.ai')
+    expect(authorize.searchParams.get('prompt')).toBe('select_account')
   })
 
   it('sends no domain hint when ADMIN_EMAILS names no one, or more than one domain', async () => {
