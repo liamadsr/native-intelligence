@@ -445,7 +445,7 @@
     border-radius: 0;
   }
 
-  /* No Minimize beside the chat's full screen, its look-alike: Home and Esc leave the page. */
+  /* No Minimize beside the chat's full screen, its look-alike: Home leaves the page. */
   html[data-app-layout='wide'] .card-page-layer [data-card-header-close] {
     display: none;
   }

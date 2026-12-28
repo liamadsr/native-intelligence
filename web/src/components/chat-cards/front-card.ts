@@ -169,7 +169,7 @@ export function mainHistory(): CardHistory | null {
 /**
  * Put the full-screen card back as a minimize the person asked for (Home on
  * the rail): the one in front by its own `minimize` (its flight into the
- * tile first, the same sequence as an empty press or Esc; Liam, 11-11: "the
+ * tile first, the same sequence as an empty press; Liam, 11-11: "the
  * entire open sequence needs to happen smoother"), anything under it, or a
  * card with none, by `close`.
  */

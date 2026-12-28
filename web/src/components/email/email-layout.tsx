@@ -59,6 +59,7 @@ import type { ViewFilter } from '@/lib/views/types'
 import type { EmailReplyRequest } from '@/lib/email/reply-in-chat'
 import { getJsonOnce } from '@/lib/email/inflight-get'
 import { publishMailCard, unpublishMailCard } from '@/components/chat-cards/mail-card-controls'
+import { popoverLayerOpen } from '@/components/chat-cards/outside-card-press'
 import { MAIL_FOLDER_ENTRIES as folders, type FolderCounts } from './mail-folders'
 import { ScheduledList } from './scheduled-list'
 import { useOwnSubnavShown } from '@/app/account/(dashboard)/page-panel/subnav-on-screen'
@@ -821,7 +822,12 @@ export function EmailLayout({ onReplyRequest, card }: EmailLayoutProps) {
     // inside a card. Where the focus is decides, never what is on screen.
     const cardOwns = (e: KeyboardEvent) => {
       const frame = rootRef.current?.closest('[data-chat-card], [data-chat-card-fullscreen]')
-      return !!frame && e.target instanceof Node && frame.contains(e.target)
+      if (!frame || !(e.target instanceof Node)) return false
+      if (frame.contains(e.target)) return true
+      // Esc with the focus nowhere (the row just pressed gave way to the
+      // thread): the Mail page in front still closes its thread. A menu or a
+      // dialog that is open takes that Esc itself.
+      return e.key === 'Escape' && e.target === document.body && cardRef.current?.fullScreen === true && !popoverLayerOpen()
     }
     const pageOwns = (e: KeyboardEvent) => isWindowFocusedRef.current && !inChatCard(e.target)
 
@@ -847,7 +853,7 @@ export function EmailLayout({ onReplyRequest, card }: EmailLayoutProps) {
         case 'Escape':
           if (selectedThread) {
             setSelectedThread(null)
-            // In a card, closing the thread is all Esc does (not leaving full screen).
+            // In a card, closing the thread is all Esc does.
             if (isCard) e.preventDefault()
           }
           break
