@@ -11,9 +11,17 @@
  * another takes its place (Liam, 11-11: the panel persists when you open
  * something), so what the person just touched moves up; no timer. Three small
  * reads at a time, never two at once (one asked meanwhile runs right after).
+ * With nothing to show yet, each list shows as it is answered (the slowest
+ * holds no other back); a list already on screen is replaced once, when all
+ * three are in, so its rows move once at most, and not while the pointer is
+ * on them (`hold`): the new order waits until it leaves.
+ * The last lists are kept in memory (`remembered`, this page load only): a
+ * panel mounted again shows them at once and reads quietly behind. With
+ * `preload` (the wide layout, where Recent is a tab on every page) the first
+ * read runs shortly after the app starts, once, so the tab opens with rows.
  * In the window's workspace: another workspace's list never shows.
- * Fail-soft: a failed read keeps the last list (or nothing, before the
- * first).
+ * Fail-soft: a failed read keeps the last list; `failed` says it, for the
+ * panel with nothing to show (its error and "Try again").
  *
  * What the person opened here is remembered per device (SEEN_KEY), so a dot
  * stays gone across reloads and comes back only with something new.
@@ -35,6 +43,9 @@ export const RECENTS_INBOX_LIMIT = RECENTS_PAGE
 /** How many of the person's own records one read asks for (the feed's most). */
 export const RECENTS_MINE_LIMIT = FEED_MAX_LIMIT
 
+/** With `preload`: how long after the start the first read runs, so it never competes with the page's own. */
+export const RECENTS_PRELOAD_MS = 1_500
+
 interface Lists {
   workspaceId: string | null
   inbox: FeedEntry[] | null
@@ -43,6 +54,20 @@ interface Lists {
   sources: RecentSourceEntry[] | null
   /** When the lists were last answered: the clock the rows' times and groups read against. */
   readAt: Date | null
+  /** The last read left something out: with nothing to show, the panel says so. */
+  failed: boolean
+  /** All three were answered at least once (well or not): what is here is the list, not a part of it. */
+  settled: boolean
+}
+
+const nothingOf = (workspaceId: string | null): Lists => ({ workspaceId, inbox: null, recent: null, sources: null, readAt: null, failed: false, settled: false })
+
+/** The last lists read in this page load, for a panel mounted again. Never stored: a reload or a sign-out starts afresh. */
+let remembered: Lists | null = null
+
+/** Tests: as after a reload. */
+export function forgetRecents(): void {
+  remembered = null
 }
 
 /** The direct reads: their entries, or null when the read failed. */
@@ -78,15 +103,35 @@ export interface Recents {
   items: RecentItem[]
   /** When they were read (null before the first answer): the clock their times read against. */
   readAt: Date | null
+  /** The first read is still on its way: `items` may be only a part of the list. */
+  loading: boolean
+  /** The last read failed, whole or in part. */
+  failed: boolean
+  /** The pointer is on the rows (true) or left them (false): a new order waits until it leaves. */
+  hold: (on: boolean) => void
+  /** Read again now (the panel's "Try again"). */
+  retry: () => void
   /** The person opened `item`: its dot goes, remembered. */
   markOpened: (item: RecentItem) => void
 }
 
-/** `frontId`: the card full screen beside the panel, or null; its closing reads again. */
-export function useRecents(active: boolean, frontId: string | null = null, codeReview?: ReadonlySet<string>): Recents {
+/** `frontId`: the card full screen beside the panel, or null; its closing reads again. `preload`: read once before it is first shown. */
+export function useRecents(active: boolean, frontId: string | null = null, codeReview?: ReadonlySet<string>, preload = false): Recents {
   // The window's workspace, as its requests name it (lib/workspace-fetch.ts).
   const workspaceId = getClientWorkspaceId()
-  const [lists, setLists] = useState<Lists>({ workspaceId, inbox: null, recent: null, sources: null, readAt: null })
+  const [lists, setLists] = useState<Lists>(() => (remembered?.workspaceId === workspaceId ? remembered : nothingOf(workspaceId)))
+  // The newest lists (`lists` is behind them only while the pointer holds the rows still).
+  const newest = useRef(lists)
+  const holding = useRef(false)
+  const show = useCallback((next: Lists) => {
+    newest.current = next
+    remembered = next
+    setLists((was) => (holding.current && was.workspaceId === next.workspaceId && (was.inbox?.length || was.recent?.length || was.sources?.length) ? was : next))
+  }, [])
+  const hold = useCallback((on: boolean) => {
+    holding.current = on
+    if (!on) setLists(newest.current)
+  }, [])
   const [seen, setSeen] = useState<SeenMap | null>(null)
   const inFlight = useRef(false)
   // A read asked for while one runs: it runs once that one is answered.
@@ -102,11 +147,20 @@ export function useRecents(active: boolean, frontId: string | null = null, codeR
     }
     inFlight.current = true
     const forWorkspace = getClientWorkspaceId()
+    // Nothing whole to show yet: each list shows as it comes. A list on screen is replaced once, below.
+    const before = newest.current.workspaceId === forWorkspace ? newest.current : nothingOf(forWorkspace)
+    const early = <T,>(key: 'inbox' | 'recent' | 'sources', answer: T): T => {
+      if (!before.settled && answer && getClientWorkspaceId() === forWorkspace) {
+        const was = newest.current.workspaceId === forWorkspace ? newest.current : before
+        show({ ...was, [key]: answer, readAt: was.readAt ?? new Date() })
+      }
+      return answer
+    }
     try {
       const [inbox, recent, sources] = await Promise.all([
-        readFeedEntries(paletteInboxUrl(new Date(), RECENTS_INBOX_LIMIT)),
-        readFeedEntries(paletteRecentUrl(RECENTS_MINE_LIMIT)),
-        readRecentSources(),
+        readFeedEntries(paletteInboxUrl(new Date(), RECENTS_INBOX_LIMIT)).then((r) => early('inbox', r)),
+        readFeedEntries(paletteRecentUrl(RECENTS_MINE_LIMIT)).then((r) => early('recent', r)),
+        readRecentSources().then((r) => early('sources', r)),
       ])
       // The window moved to another workspace meanwhile (or learned its own,
       // on a first load): this answer is not its. Read again for the one it
@@ -115,19 +169,18 @@ export function useRecents(active: boolean, frontId: string | null = null, codeR
         again.current = true
         return
       }
-      const readAt = new Date()
-      setLists((was) => {
-        const same = was.workspaceId === forWorkspace
-        // A failed read keeps what was there (this workspace's).
-        if (same && !inbox && !recent && !sources) return was
-        return {
+      // A failed read keeps what was there (this workspace's).
+      if (!inbox && !recent && !sources) show({ ...before, failed: true, settled: true })
+      else
+        show({
           workspaceId: forWorkspace,
-          inbox: inbox ?? (same ? was.inbox : null),
-          recent: recent ?? (same ? was.recent : null),
-          sources: sources ?? (same ? was.sources : null),
-          readAt,
-        }
-      })
+          inbox: inbox ?? before.inbox,
+          recent: recent ?? before.recent,
+          sources: sources ?? before.sources,
+          readAt: new Date(),
+          failed: !inbox || !recent || !sources,
+          settled: true,
+        })
     } finally {
       inFlight.current = false
       if (again.current) {
@@ -135,17 +188,32 @@ export function useRecents(active: boolean, frontId: string | null = null, codeR
         void read()
       }
     }
-  }, [])
+  }, [show])
+
+  // Before the panel is first shown: one read, a moment after the start.
+  useEffect(() => {
+    if (!preload || active) return
+    if (newest.current.settled && newest.current.workspaceId === workspaceId) return
+    const timer = setTimeout(() => {
+      setSeen((was) => was ?? readSeen())
+      void read()
+    }, RECENTS_PRELOAD_MS)
+    return () => clearTimeout(timer)
+  }, [preload, active, workspaceId, read])
 
   useEffect(() => {
-    if (!active) return
+    if (!active) {
+      // Off screen the pointer is on none of its rows (it may leave with no event).
+      hold(false)
+      return
+    }
     // What was opened here, read once the panel first shows.
     setSeen((was) => was ?? readSeen())
     void read()
     const onFocus = () => void read()
     window.addEventListener('focus', onFocus)
     return () => window.removeEventListener('focus', onFocus)
-  }, [active, workspaceId, read, codeTick])
+  }, [active, workspaceId, read, hold, codeTick])
 
   // The card in front closing (put back, or another opened in its place):
   // read again, so what it touched moves up. Not when one opens over none.
@@ -162,6 +230,11 @@ export function useRecents(active: boolean, frontId: string | null = null, codeR
   const sources = ofWorkspace ? lists.sources : null
   const items = useMemo(() => mergeRecents({ inbox, recent, sources, seen: seen ?? {}, ...(codeReview ? { codeReview } : {}) }), [inbox, recent, sources, seen, codeReview])
 
+  const retry = useCallback(() => {
+    show({ ...newest.current, failed: false, settled: newest.current.readAt !== null })
+    void read()
+  }, [read, show])
+
   const markOpened = useCallback((item: RecentItem) => {
     if (!item.inboxAt) return
     const inboxAt = item.inboxAt
@@ -172,5 +245,8 @@ export function useRecents(active: boolean, frontId: string | null = null, codeR
     })
   }, [])
 
-  return { items, readAt: ofWorkspace ? lists.readAt : null, markOpened }
+  const loading = !ofWorkspace || !lists.settled
+  // A first list with nothing in it says nothing yet: the others are on their way.
+  const readAt = ofWorkspace && (lists.settled || items.length > 0) ? lists.readAt : null
+  return { items, readAt, loading, failed: ofWorkspace && lists.failed, hold, retry, markOpened }
 }

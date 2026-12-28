@@ -30,7 +30,7 @@
  *
  * A plain module. Flat cost: a few values, one cached object, its listeners.
  */
-import { closeFrontCards } from '@/components/chat-cards/front-card'
+import { showChat } from '@/components/chat-cards/front-card'
 import { getClientWorkspaceId } from '@/lib/workspace-fetch'
 import { closeCodeChanges, setPanelChatKind } from '../side-panels/side-panel-store'
 import { getCodeView, selectCodeChat, subscribeCodeView } from './code-chat-live'
@@ -114,7 +114,7 @@ export interface CurrentChatFrom {
 function apply(next: CurrentChat, opts: CurrentChatFrom, save = true): void {
   const was = getCurrentChat()
   // A coding chat draws where the thread stands: a full-screen card would cover it.
-  if (next.kind !== 'agent' && !opts.keepCards) closeFrontCards()
+  if (next.kind !== 'agent' && !opts.keepCards) showChat()
   if (next.kind !== 'agent') selectCodeChat(next.kind === 'code' ? next.sessionId : null)
   const nextOnCode = next.kind !== 'agent'
   if (next.kind === 'agent' && agentUnseen) agentUnseen = false

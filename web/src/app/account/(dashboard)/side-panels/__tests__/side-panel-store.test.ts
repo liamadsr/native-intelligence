@@ -21,7 +21,10 @@
  *     change heard;
  *   • a toggle puts the chat back at the same distance from its bottom.
  */
+import { __resetHomeSideForTests, homeSide } from '../../page-panel/home-side'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { inboxForYou, setInboxForYou } from '@/lib/inbox/for-you-filter'
+import * as store from '../side-panel-store'
 import {
   ORDER_KEY,
   PAGE_PANEL_OPEN_KEY,
@@ -587,5 +590,176 @@ describe('the page panel’s button (Liam, 11-11: “a button for opening and cl
     expect(getSidePanelState()).toMatchObject({ pagePanelOpen: true, pagePanelFloatOk: false })
     expect(heard).toHaveBeenCalledTimes(2)
     off()
+  })
+})
+
+describe('one column beside a page or a capture (the wide layout)', () => {
+  const s = store.getSidePanelState
+  beforeEach(() => {
+    window.localStorage.clear()
+    store.resetSidePanelStore()
+  })
+
+  it('starts with the chat, whatever the panel was, and gives Home its panel back as it was', () => {
+    store.setRightPanelOpen(true)
+    store.setMainFilled(true)
+    expect(store.rightShown(s())).toBe(false)
+    store.toggleSidePanelView('panel')
+    expect(store.shownView(s())).toBe('panel')
+    store.toggleSidePanelView('panel')
+    expect(store.shownView(s())).toBeNull()
+    store.setMainFilled(false)
+    expect(s()).toMatchObject({ rightOpen: true, view: 'panel', cover: null })
+    expect(store.shownView(s())).toBe('panel')
+  })
+
+  it('one view swaps to the other, a new capture uncovers the chat, and nothing of it is saved', () => {
+    store.setForYouContent(true)
+    store.setMainFilled(true)
+    const saved = { ...window.localStorage }
+    store.toggleSidePanelView('forYou')
+    expect([s().pageTab, inboxForYou()]).toEqual(['inbox', true])
+    store.toggleSidePanelView('panel')
+    expect(store.shownView(s())).toBe('panel')
+    // ⌘\\ puts the whole column away, and back on its tab.
+    store.toggleRightPanel()
+    expect(store.columnShown(s())).toBe(false)
+    store.toggleRightPanel()
+    expect([store.columnShown(s()), s().pageTab]).toEqual([true, 'inbox'])
+    store.openSidePanelView('forYou')
+    store.setCaptureColumnOpen(true)
+    expect(store.shownView(s())).toBeNull()
+    expect({ ...window.localStorage }).toEqual(saved)
+  })
+
+})
+
+describe('the wide layout’s one right column: tabs, and views over them', () => {
+  const s = store.getSidePanelState
+  beforeEach(() => {
+    window.localStorage.clear()
+    __resetHomeSideForTests()
+    store.resetSidePanelStore()
+    store.setSideColumn(true)
+    store.setForYouContent(true)
+  })
+
+  it('Home shows Recent or Incoming, the one chosen last; a page starts on Chat, and leaves Home’s as it was', () => {
+    expect(store.shownView(s())).toBe('recent')
+    store.selectSideTab('inbox')
+    expect(homeSide()).toBe('inbox')
+    store.setMainFilled(true)
+    expect(s().pageTab).toBe('chat')
+    expect(store.shownView(s())).toBeNull()
+    store.selectSideTab('recent')
+    expect(store.sideCover(s())).toBe('recent')
+    store.setMainFilled(false)
+    expect(homeSide()).toBe('inbox')
+    store.setMainFilled(true)
+    expect(s().pageTab).toBe('chat')
+  })
+
+  it('the properties go over the tab, and off, or a tab pressed, give the column back', () => {
+    store.setMainFilled(true)
+    store.selectSideTab('inbox')
+    store.toggleSidePanelView('panel')
+    expect(store.shownView(s())).toBe('panel')
+    store.toggleSidePanelView('panel')
+    expect([store.shownView(s()), s().pageTab]).toEqual(['recent', 'inbox'])
+    store.toggleSidePanelView('panel')
+    store.selectSideTab('chat')
+    expect(store.columnShown(s())).toBe(true)
+    expect(store.shownView(s())).toBeNull()
+  })
+
+  it('For you is Incoming with only that, from anywhere, and asked for again it stays', () => {
+    const forYou = () => [store.columnShown(s()), store.shownView(s()), inboxForYou()]
+    // Home, on Recent.
+    store.openSidePanelView('forYou')
+    expect([homeSide(), ...forYou()]).toEqual(['inbox', true, 'recent', true])
+    store.toggleSidePanelView('forYou')
+    expect([homeSide(), ...forYou()]).toEqual(['inbox', true, 'recent', true])
+    // Beside a page, with the chat; over the properties; with the column away.
+    store.setMainFilled(true)
+    store.openSidePanelView('forYou')
+    expect([s().pageTab, ...forYou()]).toEqual(['inbox', true, 'recent', true])
+    store.toggleSidePanelView('panel')
+    store.toggleSidePanelView('forYou')
+    expect(forYou()).toEqual([true, 'recent', true])
+    store.toggleColumn()
+    store.toggleSidePanelView('forYou')
+    expect(forYou()).toEqual([true, 'recent', true])
+  })
+
+  it('another tab, or a page left, drops the filter a link put on; one picked by hand stays', () => {
+    store.openSidePanelView('forYou')
+    store.selectSideTab('recent')
+    store.selectSideTab('inbox')
+    expect(inboxForYou()).toBe(false)
+    store.setMainFilled(true)
+    store.openSidePanelView('forYou')
+    store.setMainFilled(false)
+    expect(inboxForYou()).toBe(false)
+    setInboxForYou(true)
+    store.selectSideTab('recent')
+    expect(inboxForYou()).toBe(true)
+  })
+
+  it('without room beside the chat it starts away on Home, opens over it by hand, and is not put away for good', () => {
+    store.setColumnTight(true)
+    expect([store.columnShown(s()), store.shownView(s())]).toEqual([false, null])
+    store.toggleColumn()
+    expect([store.columnShown(s()), store.shownView(s())]).toEqual([true, 'recent'])
+    store.toggleColumn()
+    expect([store.columnShown(s()), s().columnHidden]).toEqual([false, false])
+    store.openSidePanelView('forYou')
+    expect(store.columnShown(s())).toBe(true)
+    store.toggleColumn()
+    // A page gives way to it, and a wider window has it again.
+    store.setMainFilled(true)
+    expect(store.columnShown(s())).toBe(true)
+    store.setMainFilled(false)
+    store.setColumnTight(false)
+    expect(store.columnShown(s())).toBe(true)
+  })
+
+  it('one button hides the column on every page, Home too, and it is remembered', () => {
+    store.toggleColumn()
+    expect(store.columnShown(s())).toBe(false)
+    store.setMainFilled(true)
+    expect(store.columnShown(s())).toBe(false)
+    store.resetSidePanelStore()
+    store.setSideColumn(true)
+    expect(store.columnShown(s())).toBe(false)
+    // A view brings it for as long as it is on.
+    store.toggleSidePanelView('panel')
+    expect(store.columnShown(s())).toBe(true)
+    store.toggleSidePanelView('panel')
+    expect(store.columnShown(s())).toBe(false)
+    store.toggleColumn()
+    expect(store.shownView(s())).toBe('recent')
+  })
+
+  it('a row opened from Home’s tab keeps that tab; a new capture, and a chat picked, go to Chat', () => {
+    store.keepTabForPage('inbox')
+    store.setMainFilled(true)
+    expect(s().pageTab).toBe('inbox')
+    store.showChatColumn()
+    expect(s().pageTab).toBe('chat')
+    store.selectSideTab('recent')
+    store.setCaptureColumnOpen(true)
+    expect(s().pageTab).toBe('chat')
+  })
+
+  it('a coding chat’s Changes open over the tab', () => {
+    store.setPanelChatKind('code')
+    expect(store.shownView(s())).toBe('recent')
+    store.openCodeChanges()
+    expect(store.codeChangesShown(s())).toBe(true)
+  })
+
+  it('the floating layout never shows them', () => {
+    store.setSideColumn(false)
+    expect(store.shownView(s())).not.toBe('recent')
   })
 })

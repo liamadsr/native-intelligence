@@ -674,6 +674,7 @@ export function useSwitchWorkspace() {
 
 export function WorkspaceSwitcher({
   variant = 'icon',
+  withName = false,
 }: {
   /** `pill` — the top bar's far-right [ ◍ ] pill: the avatar alone (the
    *  workspace's name heads the menu it opens), opening the workspace/account
@@ -687,8 +688,11 @@ export function WorkspaceSwitcher({
    *  workspace's thumbnail and name, flat inside the header's pill, at its
    *  far left; its menu drops below it. */
   variant?: 'icon' | 'full' | 'tab' | 'pill' | 'rail' | 'header'
+  /** The `rail` variant with the person's name after the picture (the wide layout's left column). */
+  withName?: boolean
 }) {
   const router = useRouter()
+  const { currentMemberDisplayName } = useContext(WorkspaceCacheCtx)
   const { workspaces, currentId, userEmail, userAvatarUrl, loaded, setCurrentId, refresh } = useContext(WorkspaceCacheCtx)
   const [creating, setCreating] = useState(false)
   const [open, setOpen] = useState(false)
@@ -1072,7 +1076,10 @@ export function WorkspaceSwitcher({
           title={current.name}
           // No square behind the avatar (Liam, 11-09): the circle alone says
           // hover (its edge darkens) and open (its ring).
-          className="group flex size-9 items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className={cn(
+            'group flex items-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+            withName ? 'h-10 w-full gap-2 rounded-lg px-1.5 text-left hover:bg-foreground/[0.05]' : 'size-9 justify-center rounded-full',
+          )}
         >
           <span
             className={cn(
@@ -1094,6 +1101,7 @@ export function WorkspaceSwitcher({
               current.name.charAt(0).toUpperCase()
             )}
           </span>
+          {withName && <span className="ph-no-capture min-w-0 flex-1 truncate text-[13.5px] text-foreground">{currentMemberDisplayName || userEmail || current.name}</span>}
         </button>
         {panel}
         {createOverlay}

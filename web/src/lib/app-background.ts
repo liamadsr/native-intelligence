@@ -17,6 +17,7 @@
 
 import { getCustomBackground } from './custom-background'
 import { desktopOS } from './platform'
+import { getAppLayout } from './app-layout'
 
 export interface BackgroundDefinition {
   id: string
@@ -98,15 +99,30 @@ export const BACKGROUND_STORAGE_KEY = 'ni-app-background'
  * back here too. */
 export const DEFAULT_BACKGROUND_ID = SKY_BACKGROUND_ID
 
+/**
+ * The wide layout (lib/app-layout.ts) keeps a background of its own, plain
+ * until the person picks one: trying it never changes the floating layout's.
+ */
+export const WIDE_BACKGROUND_STORAGE_KEY = 'ni-app-background-wide'
+export const WIDE_DEFAULT_BACKGROUND_ID = 'none'
+
+/** Where the layout on screen keeps its background, and what it has when nothing is stored. */
+function backgroundSlot(): { key: string; fallback: string } {
+  return getAppLayout() === 'wide'
+    ? { key: WIDE_BACKGROUND_STORAGE_KEY, fallback: WIDE_DEFAULT_BACKGROUND_ID }
+    : { key: BACKGROUND_STORAGE_KEY, fallback: DEFAULT_BACKGROUND_ID }
+}
+
 export function getBackgroundById(id: string): BackgroundDefinition | undefined {
   return backgrounds.find((b) => b.id === id)
 }
 
 export function getStoredBackgroundId(): string {
   if (typeof window === 'undefined') return DEFAULT_BACKGROUND_ID
-  const stored = localStorage.getItem(BACKGROUND_STORAGE_KEY)
+  const { key, fallback } = backgroundSlot()
+  const stored = localStorage.getItem(key)
   if (stored && isUsableBackground(stored)) return stored
-  return DEFAULT_BACKGROUND_ID
+  return fallback
 }
 
 /**
@@ -114,13 +130,14 @@ export function getStoredBackgroundId(): string {
  * The shell's CSS keys off the attribute, so this is all that's needed.
  */
 export function applyBackground(id: string) {
-  const bg = isUsableBackground(id) ? id : DEFAULT_BACKGROUND_ID
+  const { key, fallback } = backgroundSlot()
+  const bg = isUsableBackground(id) ? id : fallback
   document.documentElement.setAttribute('data-app-bg', bg)
 
-  if (bg === DEFAULT_BACKGROUND_ID) {
-    localStorage.removeItem(BACKGROUND_STORAGE_KEY)
+  if (bg === fallback) {
+    localStorage.removeItem(key)
   } else {
-    localStorage.setItem(BACKGROUND_STORAGE_KEY, bg)
+    localStorage.setItem(key, bg)
   }
 }
 
@@ -136,8 +153,9 @@ export function reconcileCustomBackground(): string {
   const hasAny =
     getCustomBackground('light') !== null || getCustomBackground('dark') !== null
   if (!hasAny) {
-    applyBackground(DEFAULT_BACKGROUND_ID)
-    return DEFAULT_BACKGROUND_ID
+    const { fallback } = backgroundSlot()
+    applyBackground(fallback)
+    return fallback
   }
   return current
 }

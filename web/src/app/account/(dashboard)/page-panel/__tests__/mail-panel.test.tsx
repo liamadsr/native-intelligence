@@ -48,6 +48,8 @@ vi.mock('../../side-panels/side-panels', async () => {
 
 import { PAGE_PANELS, PagePanelHost, pageKeyOf } from '../page-panel'
 import { MailPanel } from '../mail-panel'
+import { MailTitle } from '../mail-accounts-menu'
+import { setNavSlot } from '../nav-slots'
 import * as store from '../../side-panels/side-panel-store'
 import { holdFrontCard } from '@/components/chat-cards/front-card'
 import {
@@ -320,5 +322,49 @@ describe('the Mail sub-nav', () => {
     act(() => store.setPagePanelOpen(false))
     await flush()
     expect(calls).toEqual([])
+  })
+})
+
+// Liam, 12-28, design B: unfolded in the wide layout's one labeled column.
+describe('the Mail sub-nav in the wide layout', () => {
+  let slot: HTMLDivElement
+  beforeEach(() => {
+    document.documentElement.setAttribute('data-app-layout', 'wide')
+    slot = document.createElement('div')
+    document.body.appendChild(slot)
+    setNavSlot('mail', slot)
+  })
+  afterEach(async () => {
+    await act(async () => {
+      setNavSlot('mail', null)
+      document.documentElement.removeAttribute('data-app-layout')
+    })
+    slot.remove()
+  })
+  const inSlot = () => [...slot.querySelectorAll('[data-mail-row]')].map((r) => r.getAttribute('data-mail-row'))
+  const more = () => slot.querySelector<HTMLButtonElement>('[data-mail-more]')
+
+  it('stands in the column under Mail’s row: the everyday folders, the rest under More, no accounts', async () => {
+    hoisted.labels = [label('l1', 'Client', '#f59e0b')]
+    await showPanel()
+    expect(panel()).toBeNull()
+    expect(inSlot()).toEqual(['folder:inbox', 'folder:starred', 'folder:drafts', 'folder:sent'])
+    act(() => more()!.click())
+    expect(inSlot()).toEqual(['folder:inbox', 'folder:starred', 'folder:drafts', 'folder:sent', 'folder:review', 'folder:scheduled', 'folder:archive', 'folder:spam', 'folder:trash', 'label:l1'])
+    act(() => more()!.click())
+    expect(inSlot()).toHaveLength(4)
+  })
+
+  it('keeps the rest open while the list is in one of them', async () => {
+    await showPanel({ folder: 'archive' })
+    expect(inSlot()).toContain('folder:archive')
+    expect(more()).toBeNull()
+  })
+
+  it('has the accounts in the page’s title, beside the folder’s name', () => {
+    act(() => root.render(<MailTitle folder="sent" accounts={null} onAccounts={() => {}} />))
+    expect(container.textContent).toBe('SentAll accounts')
+    act(() => root.render(<MailTitle folder="inbox" accounts={['acct-home']} onAccounts={() => {}} />))
+    expect(container.textContent).toBe('Inboxsam@home.example')
   })
 })

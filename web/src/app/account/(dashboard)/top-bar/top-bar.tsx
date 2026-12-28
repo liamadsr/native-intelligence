@@ -6,10 +6,12 @@ import { useHasTrafficLights, subscribeMounted, getMountedSnapshot, getMountedSe
 import { topBarLeftInset } from './insets'
 import { useRecordingStable } from '@/hooks/recording-context'
 import { TooltipProvider } from '@/components/ui/tooltip'
+import { useAppLayout } from '@/components/use-app-layout'
 import { useOptionalSettingsOverlay } from '../settings-overlay'
 import { useHotkeys } from '@/lib/hotkeys'
 import { WorkspaceSwitcher } from '../../workspace-switcher'
 import { ListenModeToggle } from '@/components/read-aloud/listen-mode-toggle'
+import { useSidePanelState } from '../side-panels/side-panels'
 import { ForYouToggle, SidePanelToggle } from '../side-panels/side-panel-toggles'
 import { ComposerCaptureButton } from '../chat/composer-capture-button'
 import { COLUMN_CARD_SKIN } from '@/components/attention/card-skin'
@@ -54,6 +56,9 @@ export function TopBar() {
   const settingsOverlay = useOptionalSettingsOverlay()
   const recording = useRecordingStable()
   const { isRecording, startRecording } = recording
+  const wide = useAppLayout() === 'wide'
+  // There, beside a page or a capture, these are in the headers of the page and the chat's column (chat-size-controls.tsx).
+  const inColumns = useSidePanelState().mainFilled
 
   // Global hotkeys
   useHotkeys([
@@ -176,7 +181,7 @@ export function TopBar() {
             (its mic button sits beside it).
             Draws nothing where read-aloud can't play (a browser). z-10 lifts
             it above the WindowDragStrip. */}
-        <ListenModeToggle className="z-10" />
+        {!inColumns && <ListenModeToggle className="z-10" />}
         {/* From `md` up, the right header (Liam, 11-09: "move the capture
             button and make a component like the one we have on the left"):
             one glass pill, as the app rail's header is (rail/app-rail.tsx),
@@ -189,8 +194,10 @@ export function TopBar() {
             shows. Below `md` they are the bar's pills, For you's first, and
             Capture stays in the composer. After hydration only (their
             Tooltips take a useId, see above). */}
-        {mounted && (
+        {mounted && !inColumns && (
           <TooltipProvider delayDuration={300}>
+            {/* The wide layout has the panel's two at the end of the right column's header (chat-size-controls.tsx), and Capture in the composer. */}
+            {!wide && (
             <div
               data-top-bar-right-header=""
               // -my-px: its 42px in the bar's 40px row, level with the rail's header (3px from the top, as it is).
@@ -201,6 +208,7 @@ export function TopBar() {
               <ForYouToggle variant="header" />
               <SidePanelToggle variant="header" />
             </div>
+            )}
             <div data-tab-bar-phone-only="" className="contents md:hidden">
               <ForYouToggle />
               <SidePanelToggle />

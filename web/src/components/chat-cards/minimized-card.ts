@@ -72,6 +72,7 @@ export { MINIMIZE_FLIGHT_MS } from '@/lib/chat/tile-flight'
 import type { ChatCardStore } from './card-store'
 import { closeFrontCards } from './front-card'
 import { mediaMatches, subscribeMedia } from '@/lib/media-query'
+import { getAppLayout } from '@/lib/app-layout'
 
 export interface MinimizedCard {
   /** The card's id in its store. */
@@ -108,6 +109,15 @@ const APP_RAIL_ATTR = 'data-app-rail'
 export function besideAppRail(): boolean {
   if (typeof window === 'undefined') return false
   return mediaMatches(DESKTOP_QUERY) && document.documentElement.hasAttribute(APP_RAIL_ATTR)
+}
+
+/**
+ * A card put away goes into the tile. Not in the wide layout (lib/app-layout.ts):
+ * its pages are the window itself, the rail and Recent bring them back, and
+ * there is no empty space round a page to press.
+ */
+export function minimizesIntoTile(): boolean {
+  return besideAppRail() && getAppLayout() !== 'wide'
 }
 
 /** Tells `listener` when besideAppRail may have changed: the window crossing `md`, or the rail coming or going. */
@@ -172,7 +182,7 @@ export function minimizedAlive(card: MinimizedCard): boolean {
  * longer is.
  */
 export function minimizeCard(card: MinimizedCard, frame: HTMLElement | null, { fly = true }: { fly?: boolean } = {}): void {
-  if (!hosts || !besideAppRail() || !minimizedAlive(card)) return
+  if (!hosts || !minimizesIntoTile() || !minimizedAlive(card)) return
   // A switch, not a minimize: another card took its place full screen (the
   // rail, a sub-nav row, Search, a record opened over it). The tile is left
   // as it was (Liam, 11-11: "when I switch pages it also come back it should
@@ -218,7 +228,7 @@ export function minimizeCard(card: MinimizedCard, frame: HTMLElement | null, { f
  */
 export function minimizeSoon(card: MinimizedCard, frame: HTMLElement | null, exit: () => void): void {
   if (leaving && leaving.id === card.id && leaving.store === card.store) return
-  const would = !!hosts && !!frame && besideAppRail() && minimizedAlive(card) && card.store.fullScreen() === card.id && canFly()
+  const would = !!hosts && !!frame && minimizesIntoTile() && minimizedAlive(card) && card.store.fullScreen() === card.id && canFly()
   const slot = would ? document.querySelector<HTMLElement>(`[${TILE_SLOT_ATTR}]`) : null
   const to = tileEndOf(slot)
   if (!slot || !to) {

@@ -26,6 +26,8 @@ vi.mock('@/components/capture/recording-status', () => ({
   recordingDotClass: () => 'bg-red-500',
 }))
 
+vi.mock('../composer-recording-pill', () => ({ ComposerRecordingPill: () => h('i', { 'data-pill': '' }) }))
+
 import { ComposerCaptureButton, type ComposerRecording } from '../composer-capture-button'
 
 let container: HTMLDivElement
@@ -42,7 +44,7 @@ function state(over: Record<string, unknown>) {
   fns = actions()
   rec.value = { isRecording: false, isStarting: false, captureId: null, transcriptionStatus: 'connected', isPaused: false, isAgentFinalizing: false, ...fns, ...over }
 }
-const render = () => act(() => root.render(h(TooltipProvider, null, h(ComposerCaptureButton, { recording: rec.value as unknown as ComposerRecording }))))
+const render = (variant?: 'corner') => act(() => root.render(h(TooltipProvider, null, h(ComposerCaptureButton, { recording: rec.value as unknown as ComposerRecording, variant }))))
 const button = (label: string) => container.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)
 
 beforeEach(() => {
@@ -109,6 +111,33 @@ describe('Capture in the composer', () => {
     state({ isRecording: true, captureId: 'cap-1' })
     rec.inHud = true
     render()
+    expect(container.querySelector('button')).toBeNull()
+  })
+})
+
+describe('Capture at the top right in the wide layout, the chat hidden', () => {
+  it('idle: a thin line icon with no ring; starts a capture, as elsewhere', () => {
+    state({})
+    render('corner')
+    const start = button('Start capture')!
+    expect(start.querySelector('svg.lucide-circle-dot')).not.toBeNull()
+    expect(start.innerHTML).not.toContain('red')
+    act(() => start.click())
+    expect(fns.startRecording).toHaveBeenCalledTimes(1)
+  })
+
+  it('starting: the same icon, no red and no second start', () => {
+    state({ isStarting: true })
+    render('corner')
+    expect(button('Start capture')!.disabled).toBe(true)
+    expect(button('Start capture')!.querySelector('.animate-ping')).toBeNull()
+  })
+
+  it('recording: the pill, the HUD showing the controls or not', () => {
+    rec.inHud = true
+    state({ isRecording: true, captureId: 'cap-1' })
+    render('corner')
+    expect(container.querySelector('[data-pill]')).not.toBeNull()
     expect(container.querySelector('button')).toBeNull()
   })
 })

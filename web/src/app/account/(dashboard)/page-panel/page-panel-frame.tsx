@@ -61,13 +61,15 @@
  *           starts after it (pagePanelReserve, set on <html> by the host).
  */
 import { createContext, useContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { cn } from '@/lib/utils'
 import { useHasTrafficLights } from '@/components/desktop-titlebar'
 import { COLUMN_CARD_SKIN } from '@/components/attention/card-skin'
 import { playEntrance } from '@/lib/motion/palette-entrance'
-import { PANEL_TOP, SLIDE_CLASS, SLIDE_STYLE, useComposerReserve } from '../side-panels/side-panels'
+import { PANEL_TOP, SLIDE_CLASS, closeSideView, SLIDE_STYLE, useComposerReserve } from '../side-panels/side-panels'
 import { MINIMIZED_TILE_BAND_PX, PAGE_PANEL_HEIGHT_SHARE, PAGE_PANEL_WIDTH_PX, PANEL_GUTTER_PX, type PanelMode } from '../side-panels/space-plan'
 import { topBarLeftInset } from '../top-bar/insets'
+import { useNavColumn, useNavSlot } from './nav-slots'
 import { PAGE_PANEL_ID } from './page-panel-types'
 import { HUB_PLACE_ATTR, isHubPlace } from '../rail/selected-place'
 
@@ -177,7 +179,36 @@ export function PagePanelFrame({
     if (shown && !wasShown.current && swapping) playEntrance(cardRef.current)
     wasShown.current = shown
   }, [shown, swapping])
+  // The wide layout: unfolded in the left column, under its section's row; Home's, a view of the right panel.
+  const column = useNavColumn()
+  const slot = useNavSlot(page)
   if (!mounted) return null
+  if (column) {
+    if (!slot) return null
+    return createPortal(
+      <div
+        role="group"
+        aria-label={label}
+        data-page-panel={page}
+        {...(isHubPlace(page) ? { [HUB_PLACE_ATTR]: page } : null)}
+        data-page-panel-mode={mode}
+        hidden={!shown || held}
+        // Drawn in the right panel from here, so its Esc doesn't reach that panel's own.
+        onKeyDown={
+          page === 'home'
+            ? (e) => {
+                if (e.key !== 'Escape' || e.defaultPrevented) return
+                e.preventDefault()
+                closeSideView()
+              }
+            : undefined
+        }
+      >
+        {children}
+      </div>,
+      slot,
+    )
+  }
   return (
     <aside
       ref={frameRef}

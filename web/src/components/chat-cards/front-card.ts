@@ -35,6 +35,9 @@
  */
 import type { CardSpec } from '@/lib/chat-cards/kinds'
 import type { CardHistory } from './card-history'
+import { showChatColumn } from '@/app/account/(dashboard)/side-panels/side-panel-store'
+import { getAppLayout, leaveFullChat } from '@/lib/app-layout'
+import { mediaMatches } from '@/lib/media-query'
 
 export interface FrontCard {
   /** The card's id (its tool call or opened-card id). */
@@ -95,6 +98,8 @@ function notify(): void {
 export function holdFrontCard(card: FrontCard): () => void {
   const entry = { ...card }
   entries = [...entries, entry]
+  // The wide layout: a page opened while the chat has the whole window is what the person asked to see.
+  leaveFullChat()
   notify()
   return () => {
     if (!entries.includes(entry)) return
@@ -118,6 +123,47 @@ export function subscribeFrontCard(listener: () => void): () => void {
 /** Put every full-screen card back: the chat in front again. */
 export function closeFrontCards(): void {
   for (const entry of [...entries].reverse()) entry.close()
+}
+
+/** The wide layout (lib/app-layout.ts), a page in front: the chat has a place of its own beside it. */
+export function chatBesidePage(): boolean {
+  return entries.length > 0 && getAppLayout() === 'wide' && mediaMatches('(min-width: 48rem)')
+}
+
+/**
+ * The chat on screen, for a message sent or a chat picked. Beside a page
+ * (chatBesidePage) the page stays, and a hidden or covered chat comes back; otherwise
+ * every card goes back.
+ */
+export function showChat(): void {
+  if (chatBesidePage()) showChatColumn()
+  else closeFrontCards()
+}
+
+/** The wide layout: the live capture's notes are the main column, so what asks for them puts the page in front away. */
+export function showCaptureColumn(): void {
+  if (getAppLayout() !== 'wide' || !mediaMatches('(min-width: 48rem)')) return
+  closeFrontCards()
+  leaveFullChat()
+}
+
+let columnHistory: CardHistory | null = null
+
+/** The wide layout: the live capture's card is the main column, and the rail's Back and Forward are its own (it isn't full screen). Returns the release. */
+export function holdColumnHistory(history: CardHistory): () => void {
+  columnHistory = history
+  notify()
+  return () => {
+    if (columnHistory !== history) return
+    columnHistory = null
+    notify()
+  }
+}
+
+/** The history of what fills the main column: the page in front, else the live capture's notes; null on Home. */
+export function mainHistory(): CardHistory | null {
+  const front = frontCard()
+  return front ? (front.history ?? null) : columnHistory
 }
 
 /**
