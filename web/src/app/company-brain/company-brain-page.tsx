@@ -6,6 +6,7 @@ import { EarlyAccessForm } from '@/components/early-access-form'
 import { useSignupHref } from '@/components/signup-href'
 import { IntegrationsDemo } from '@/components/landing/integrations-demo'
 import { LiveAgentDemo } from '@/components/landing/lazy-demos'
+import { WorkSyncMap } from '@/components/landing/work-sync-map'
 import { AppScreen } from '@/components/demo/app-screen'
 import { SlackIcon, JiraIcon, LinearIcon, AsanaIcon } from '@/components/brand-icons'
 import { isDesktopApp } from '@/lib/platform'
@@ -337,7 +338,7 @@ function HowItWorksSection() {
   )
 }
 
-// Section 4: Keystone — system of record, theme-aware app rendering
+// Section 4: Keystone — system of record, and the way work moves through it
 function SystemOfRecordSection() {
   return (
     <SectionContainer id="system-of-record">
@@ -348,23 +349,13 @@ function SystemOfRecordSection() {
         description="Push work out to wherever it gets done. Native Intelligence stays the master copy — the one place that always knows the current state, because two-way sync pulls every change back the moment it happens elsewhere."
       />
 
-      {/* App rendering — theme-aware (light/dark variants) */}
       <motion.div
         initial={{ opacity: 0, y: 30 }}
         whileInView={{ opacity: 1, y: 0 }}
         viewport={{ once: true, margin: '-50px' }}
         transition={{ duration: 0.6, delay: 0.2 }}
       >
-        <img
-          src="/screenshots/dial8-conversation-shipped-work-light.png"
-          alt="Native Intelligence as the source of truth: an action item pushed out to a connected tool, kept current by two-way sync as it moves through to shipped work."
-          className="w-full rounded-2xl dark:hidden"
-        />
-        <img
-          src="/screenshots/dial8-conversation-shipped-work-dark.png"
-          alt="Native Intelligence as the source of truth: an action item pushed out to a connected tool, kept current by two-way sync as it moves through to shipped work."
-          className="hidden w-full rounded-2xl dark:block"
-        />
+        <WorkSyncMap />
       </motion.div>
     </SectionContainer>
   )

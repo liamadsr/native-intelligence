@@ -123,6 +123,7 @@ export const PLANNING_CALL_SCENARIO: LiveAgentScenario = {
     { title: 'Move the spring launch to March 20', kind: 'decision', afterCall: 3 },
     { title: 'Update the dates in Onboarding v3', kind: 'action', afterCall: 4 },
   ],
+  chat: { ask: 'What did Lena offer if the full delivery slips?', answer: '200 units on March 4 and the rest on March 18. It’s in Lena’s email from this morning.' },
 }
 
 // ─── Building blocks ────────────────────────────────────────────────────────
