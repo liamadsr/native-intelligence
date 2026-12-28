@@ -34,7 +34,7 @@
 
 import * as React from 'react'
 import { ChevronDown } from 'lucide-react'
-import { AsanaIcon, JiraIcon, LinearIcon } from '@/components/brand-icons'
+import { AsanaIcon, GitHubIcon, JiraIcon, LinearIcon } from '@/components/brand-icons'
 import { cn } from '@/lib/utils'
 
 /**
@@ -94,7 +94,7 @@ export function NiMark({ className }: { className?: string }) {
  * client bundle. A provider missing here still renders — as the generic dot
  * below — so the failure mode is a dull icon, never a hole in the row.
  */
-export type PlatformProvider = 'asana' | 'jira' | 'linear'
+export type PlatformProvider = 'asana' | 'jira' | 'linear' | 'copilot'
 
 /** The minimum a link has to carry for this icon to draw it. */
 export interface PlatformLink {
@@ -108,6 +108,7 @@ const PROVIDER_NAMES: Record<string, string> = {
   asana: 'Asana',
   jira: 'Jira',
   linear: 'Linear',
+  copilot: 'GitHub Copilot',
 }
 
 export function providerDisplayName(provider: string): string {
@@ -118,6 +119,7 @@ function ProviderMark({ provider, className }: { provider: string; className?: s
   if (provider === 'asana') return <AsanaIcon className={className} />
   if (provider === 'jira') return <JiraIcon className={className} />
   if (provider === 'linear') return <LinearIcon className={className} />
+  if (provider === 'copilot') return <GitHubIcon className={className} />
   // A provider we have no brand mark for is still a real link, so it gets a
   // neutral dot rather than disappearing from the stack and making the count
   // disagree with what is drawn.
@@ -140,7 +142,7 @@ function ProviderMark({ provider, className }: { provider: string; className?: s
  * that DRAWS the stack collapses all of them — and any future source — instead
  * of chasing each one.
  */
-const PROVIDER_RANK: Record<string, number> = { asana: 0, jira: 1, linear: 2 }
+const PROVIDER_RANK: Record<string, number> = { asana: 0, jira: 1, linear: 2, copilot: 3 }
 
 /**
  * De-duplicate by provider, then order canonically.

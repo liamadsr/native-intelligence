@@ -95,7 +95,7 @@ export async function eligibleWorkspaces(svc: SupabaseClient, repoFullName: stri
     .map((m) => ({ workspaceId: m.workspace_id, userId }))
 }
 
-interface ActionRow {
+export interface ActionRow {
   id: string
   workspace_id: string
   team_id: string | null
@@ -126,14 +126,14 @@ async function actionsNamed(svc: SupabaseClient, workspaceId: string, identifier
   return rows.filter((r) => r.team_id && on.has(r.team_id))
 }
 
-async function teamStates(svc: SupabaseClient, teamId: string | null): Promise<TeamState[]> {
+export async function teamStates(svc: SupabaseClient, teamId: string | null): Promise<TeamState[]> {
   if (!teamId) return []
   const { data } = await svc.from('workflow_state').select('id, name, category, sort_order').eq('team_id', teamId).order('sort_order', { ascending: true })
   return (data ?? []) as TeamState[]
 }
 
 /** Move one action, guarded on the state it was read in. The state it moved to, or null. */
-async function move(svc: SupabaseClient, action: ActionRow, to: string | null, actorUserId: string): Promise<string | null> {
+export async function move(svc: SupabaseClient, action: Pick<ActionRow, 'id' | 'workspace_id' | 'team_id' | 'status_id'>, to: string | null, actorUserId: string): Promise<string | null> {
   if (!to || to === action.status_id) return null
   let write = svc.from('actions').update({ status_id: to }).eq('id', action.id).eq('workspace_id', action.workspace_id)
   write = action.status_id ? write.eq('status_id', action.status_id) : write.is('status_id', null)
@@ -265,7 +265,7 @@ interface LinkRow {
 }
 
 /** Another pull request linked to the action is still open (a draft too): it holds the action where it is. */
-async function otherOpenLinks(svc: SupabaseClient, actionId: string, ev: Pick<PullEvent, 'repoFullName' | 'number'>): Promise<boolean> {
+export async function otherOpenLinks(svc: SupabaseClient, actionId: string, ev: Pick<PullEvent, 'repoFullName' | 'number'>): Promise<boolean> {
   const { data, error } = await svc.from('action_github_pr').select('repo_full_name, pr_number, pr_state').eq('action_id', actionId)
   if (error) return true
   return ((data ?? []) as Array<{ repo_full_name: string; pr_number: number; pr_state: string | null }>).some(
