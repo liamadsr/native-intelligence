@@ -69,7 +69,7 @@ export function DemoWindow({
   activeTab: string
   /** The call's timer, while the page is a capture that records. */
   recordingTime?: string
-  /** What is in the chat, at its foot. */
+  /** What is in the chat, at its foot. Without it or `properties` the window is the page alone. */
   chat?: ReactNode
   /** The page's properties, in the chat's place. */
   properties?: ReactNode
@@ -103,33 +103,35 @@ export function DemoWindow({
             <div className="relative min-h-0 flex-1 overflow-hidden">{children}</div>
           </div>
 
-          <div className="hidden w-[320px] shrink-0 flex-col border-l border-[var(--wide-line)] bg-[var(--wide-outer)] @min-[760px]:flex">
-            {properties ? (
-              <>
-                <div className="flex h-12 shrink-0 items-center px-5 text-sm font-medium">Properties</div>
-                <div className="px-3">{properties}</div>
-              </>
-            ) : (
-              <>
-                <div className="flex h-12 shrink-0 items-center gap-4 px-4 text-sm font-medium text-muted-foreground">
-                  <span className="border-b-2 border-foreground py-1 text-foreground">Chat</span>
-                  <span className="border-b-2 border-transparent py-1">Recent</span>
-                  <span className="border-b-2 border-transparent py-1">Incoming</span>
-                </div>
-                <div className="flex min-h-0 flex-1 flex-col justify-end gap-4 overflow-hidden px-4 pb-5 text-sm/6">{chat}</div>
-                <div className="shrink-0 px-3 pb-3">
-                  <div className="flex h-12 items-center gap-2 rounded-full border border-foreground/10 bg-[var(--wide-main)] pl-2 pr-1.5 text-sm text-muted-foreground">
-                    {recordingTime && <RecordingPill time={recordingTime} className="text-foreground" />}
-                    <Plus className="size-4 shrink-0" />
-                    <span className="min-w-0 truncate">Continue chat</span>
-                    <span className="ml-auto flex size-8 shrink-0 items-center justify-center rounded-full bg-foreground/45 text-background">
-                      <ArrowUp className="size-4" />
-                    </span>
+          {(chat || properties) && (
+            <div className="hidden w-[320px] shrink-0 flex-col border-l border-[var(--wide-line)] bg-[var(--wide-outer)] @min-[760px]:flex">
+              {properties ? (
+                <>
+                  <div className="flex h-12 shrink-0 items-center px-5 text-sm font-medium">Properties</div>
+                  <div className="px-3">{properties}</div>
+                </>
+              ) : (
+                <>
+                  <div className="flex h-12 shrink-0 items-center gap-4 px-4 text-sm font-medium text-muted-foreground">
+                    <span className="border-b-2 border-foreground py-1 text-foreground">Chat</span>
+                    <span className="border-b-2 border-transparent py-1">Recent</span>
+                    <span className="border-b-2 border-transparent py-1">Incoming</span>
                   </div>
-                </div>
-              </>
-            )}
-          </div>
+                  <div className="flex min-h-0 flex-1 flex-col justify-end gap-4 overflow-hidden px-4 pb-5 text-sm/6">{chat}</div>
+                  <div className="shrink-0 px-3 pb-3">
+                    <div className="flex h-12 items-center gap-2 rounded-full border border-foreground/10 bg-[var(--wide-main)] pl-2 pr-1.5 text-sm text-muted-foreground">
+                      {recordingTime && <RecordingPill time={recordingTime} className="text-foreground" />}
+                      <Plus className="size-4 shrink-0" />
+                      <span className="min-w-0 truncate">Continue chat</span>
+                      <span className="ml-auto flex size-8 shrink-0 items-center justify-center rounded-full bg-foreground/45 text-background">
+                        <ArrowUp className="size-4" />
+                      </span>
+                    </div>
+                  </div>
+                </>
+              )}
+            </div>
+          )}
         </div>
       </div>
     </div>

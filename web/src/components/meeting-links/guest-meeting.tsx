@@ -3,7 +3,7 @@
 /**
  * A meeting guest's page (calls plan, phase 7): someone without an account
  * who opened a meeting link. Light on purpose: no app around it (the public
- * sky behind, clear glass on it: meeting-card.tsx), and the
+ * plain page behind, clear glass on it: meeting-card.tsx), and the
  * LiveKit SDK is fetched only once a member has let them in
  * (src/lib/team-calls/call-session.ts loads it on connect).
  *
@@ -848,7 +848,7 @@ function GuestCall({
         </div>
       </div>
       <footer className="flex shrink-0 justify-center px-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-3">
-        {/* The controls' dock: one glass bar on the sky. */}
+        {/* The controls' dock: one glass bar. */}
         <div className={cn('flex items-center gap-2 rounded-full p-2', MEETING_GLASS)}>
         <IconButton glass label={snap.mic === 'on' ? 'Mute' : 'Unmute'} onClick={() => void session.toggleMic()} active={snap.mic !== 'on'} data-guest-mic={snap.mic}>
           {snap.mic === 'on' ? <Mic className="h-5 w-5" /> : <MicOff className="h-5 w-5" />}

@@ -4,14 +4,13 @@ import { cn } from '@/lib/utils'
 import { LocalTime } from './local-time'
 
 /**
- * A clear glass panel on the public sky (components/sky/public-sky.tsx, behind
- * every page under /m): the page's own surface colour, mostly see-through, so
- * the weather shows through it in both themes. No fill or glow of its own.
+ * A clear panel on the page's plain background: the page's own surface colour,
+ * with a thin edge. No fill or glow of its own.
  */
 export const MEETING_GLASS = 'border border-foreground/10 bg-background/55 text-foreground shadow-xl dark:bg-white/[0.07] shadow-black/5 backdrop-blur-2xl dark:shadow-none'
 
 /**
- * The frame of every public meeting page (src/app/m/[token]): the sky behind
+ * The frame of every public meeting page (src/app/m/[token]): the plain page behind
  * (nothing here paints a background), our name at the top, the page's content
  * in the middle of what is left, and one line at the foot saying what this is.
  * Someone invited to a meeting meets Native Intelligence here first.

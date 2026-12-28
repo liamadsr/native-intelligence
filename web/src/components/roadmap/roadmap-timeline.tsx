@@ -51,7 +51,7 @@ function RoadmapCard({ item }: { item: RoadmapItem }) {
           target="_blank"
           rel="noopener noreferrer"
           aria-label={`Vote on “${item.title}” on GitHub`}
-          className="inline-flex items-center gap-1 rounded-full border border-border px-3 py-1 text-xs font-medium text-foreground transition-colors hover:bg-accent"
+          className="inline-flex items-center gap-1 rounded-full border border-foreground/15 px-3 py-1 text-xs font-medium text-foreground transition-colors hover:bg-accent"
         >
           Vote
           <ArrowUpRight className="size-3" aria-hidden />
@@ -128,7 +128,7 @@ export function RoadmapFallback({ className }: { className?: string }) {
         href={ROADMAP_ISSUES_URL}
         target="_blank"
         rel="noopener noreferrer"
-        className="mt-4 inline-flex items-center gap-1.5 rounded-full border border-border px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-accent"
+        className="mt-4 inline-flex items-center gap-1.5 rounded-full border border-foreground/15 px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-accent"
       >
         See the roadmap on GitHub
         <ArrowUpRight className="size-3.5" aria-hidden />

@@ -180,7 +180,7 @@ function Hero() {
                   onClick={() => {
                     posthog?.capture('cta_clicked', { location: 'company_brain_hero', type: 'sign_up' })
                   }}
-                  className="inline-flex items-center justify-center gap-2 py-2.5 px-5 text-sm sm:py-3 sm:px-6 sm:text-base rounded-full border border-border bg-background shadow-sm whitespace-nowrap font-medium text-foreground hover:bg-accent transition-colors"
+                  className="inline-flex items-center justify-center gap-2 py-2.5 px-5 text-sm sm:py-3 sm:px-6 sm:text-base rounded-full border border-foreground/15 bg-background shadow-sm whitespace-nowrap font-medium text-foreground hover:bg-accent transition-colors"
                 >
                   Sign up free
                 </a>
@@ -189,7 +189,7 @@ function Hero() {
                   onClick={() => {
                     posthog?.capture('cta_clicked', { location: 'company_brain_hero', type: 'waitlist' })
                   }}
-                  className="inline-flex items-center justify-center gap-2 py-2.5 px-5 text-sm sm:py-3 sm:px-6 sm:text-base rounded-full border border-border bg-background shadow-sm whitespace-nowrap font-medium text-foreground hover:bg-accent transition-colors"
+                  className="inline-flex items-center justify-center gap-2 py-2.5 px-5 text-sm sm:py-3 sm:px-6 sm:text-base rounded-full border border-foreground/15 bg-background shadow-sm whitespace-nowrap font-medium text-foreground hover:bg-accent transition-colors"
                 >
                   Join the Waitlist
                 </a>
@@ -574,7 +574,7 @@ function CTASection() {
               )}
               <a
                 href={signupHref}
-                className="inline-flex items-center justify-center gap-2 py-3 px-6 text-base rounded-full border border-border bg-background shadow-sm whitespace-nowrap font-medium text-foreground hover:bg-accent transition-colors"
+                className="inline-flex items-center justify-center gap-2 py-3 px-6 text-base rounded-full border border-foreground/15 bg-background shadow-sm whitespace-nowrap font-medium text-foreground hover:bg-accent transition-colors"
               >
                 Sign up free
               </a>

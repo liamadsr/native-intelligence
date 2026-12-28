@@ -1,6 +1,6 @@
 /**
- * The sky on the public pages (everything outside the signed-in app:
- * public-sky-routes.ts): the pure parts, so they can be checked without a
+ * The sky the public pages had until 2026-12-28 (they are on the plain
+ * background now), kept for the developer previews (app/dev): the pure parts, so they can be checked without a
  * browser.
  *
  * Text sits right on the sky there (Liam: full page, no panels, no column

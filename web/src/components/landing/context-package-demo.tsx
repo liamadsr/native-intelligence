@@ -2,21 +2,20 @@
 
 /**
  * Landing demo of a shared context package feeding the live agent on a call:
- * the package as it opens in the chat's Knowledge card (DemoCard: the
- * Knowledge header with its search and no surface picker since the Library
- * became its own page, Liam, 11-21; the package as the active filter, shared
+ * the package as it opens on the app's Knowledge page, in the full-width
+ * window (DemoWindow: the package as the active filter, shared
  * with the sales team, one row per piece), and floating over it the live agent's heads-up as
  * the HUD draws it (LiveChatRowView, components/live-chat/live-chat.tsx, on
  * the HUD's glass), each tip lighting the row it was drawn from. Content is
  * FICTIONAL.
  */
 import { useEffect, useMemo, useState } from 'react'
-import { Search, Users } from 'lucide-react'
+import { Users } from 'lucide-react'
 import { LiveChatRowView } from '@/components/live-chat/live-chat'
 import { BotFaceChip } from '@/components/bots/bot-face-chip'
 import { GlassBackdrop } from '@/components/agent-ui/glass-backdrop'
 import { cn } from '@/lib/utils'
-import { DemoCard, DemoSky } from './demo-card'
+import { DemoWindow } from './demo-window'
 
 const ITEMS = [
   { title: 'Product overview', meta: 'What Atlas Pro is, who it’s for', kind: 'doc' },
@@ -35,6 +34,7 @@ const TIPS: { text: string; item: number; nudge: 'insight' | 'suggestion' | 'rem
   { text: 'Close with the ROI walkthrough from the demo script’s last section.', item: 4, nudge: 'suggestion' },
 ]
 
+const PACKAGE = 'Atlas Pro · Sales Pack'
 const TIP_MS = 4200
 const AGENT = 'Sales Agent'
 
@@ -48,53 +48,41 @@ export function ContextPackageDemo() {
   const current = TIPS[tip]
 
   return (
-    <DemoSky className="p-3 sm:p-4">
-      <div className="relative [zoom:0.8]">
-        <DemoCard title="Knowledge" className="h-[560px]">
-          <div className="flex h-11 shrink-0 items-center gap-2 px-4">
-            <span className="text-sm font-medium">Knowledge</span>
-            <Search className="ml-auto h-4 w-4 text-muted-foreground" />
-          </div>
-          <div className="flex h-9 shrink-0 items-center gap-1.5 px-3">
-            <span className="inline-flex items-center rounded-full border border-foreground bg-foreground px-3 py-1 text-xs font-medium text-background">
-              Atlas Pro · Sales Pack
-            </span>
-            <span className="inline-flex items-center rounded-full border border-border bg-background px-3 py-1 text-xs text-muted-foreground">All knowledge</span>
-            <span className="ml-auto inline-flex items-center gap-1.5 text-xs text-muted-foreground">
-              <Users className="h-3.5 w-3.5" />
-              Shared with Sales
-            </span>
-          </div>
-          <div className="min-h-0 flex-1 px-3 pt-1">
-            {ITEMS.map((item, i) => (
-              <div
-                key={item.title}
-                className={cn(
-                  'flex items-center gap-3 rounded-lg px-3 py-2 transition-colors duration-500',
-                  i === current.item ? 'bg-primary/[0.07] ring-1 ring-primary/25' : '',
-                )}
-              >
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-medium">{item.title}</p>
-                  <p className="truncate text-xs text-muted-foreground">{item.meta}</p>
-                </div>
-                <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">{item.kind}</span>
+    <div className="relative">
+      <DemoWindow title="Knowledge" className="h-[500px]" tabs={[{ label: PACKAGE }, { label: 'All knowledge' }]} activeTab={PACKAGE}>
+        <p className="flex items-center gap-1.5 px-6 pb-1 pt-3 text-xs text-muted-foreground">
+          <Users className="h-3.5 w-3.5" />
+          Shared with Sales
+        </p>
+        <div className="px-3 pt-1">
+          {ITEMS.map((item, i) => (
+            <div
+              key={item.title}
+              className={cn(
+                'flex items-center gap-3 rounded-lg px-3 py-2 transition-colors duration-500',
+                i === current.item ? 'bg-primary/[0.07] ring-1 ring-primary/25' : '',
+              )}
+            >
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-medium">{item.title}</p>
+                <p className="truncate text-xs text-muted-foreground">{item.meta}</p>
               </div>
-            ))}
-          </div>
-        </DemoCard>
-
-        {/* The live agent's heads-up, on the HUD's glass, drawn from the lit row. */}
-        <div className="absolute -bottom-2 right-2 isolate w-[330px] max-w-[calc(100%-1rem)] p-2.5 sm:-right-2">
-          <GlassBackdrop />
-          <div key={tip} className="animate-in fade-in slide-in-from-bottom-1 duration-300">
-            <LiveChatRowView row={{ kind: 'say', id: `tip-${tip}`, text: current.text, nudgeKind: current.nudge }} name={AGENT} avatar={avatar} thinking={false} />
-          </div>
-          <p className="px-1.5 pt-1.5 text-[11px] text-[hsl(0_0%_36%)] dark:text-[hsl(0_0%_72%)]">
-            From the package: {ITEMS[current.item].title}
-          </p>
+              <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">{item.kind}</span>
+            </div>
+          ))}
         </div>
+      </DemoWindow>
+
+      {/* The live agent's heads-up, on the HUD's glass, drawn from the lit row. */}
+      <div aria-hidden inert className="pointer-events-none absolute -bottom-3 right-2 isolate w-[330px] max-w-[calc(100%-1rem)] select-none p-2.5 [zoom:0.8] sm:-right-3">
+        <GlassBackdrop />
+        <div key={tip} className="animate-in fade-in slide-in-from-bottom-1 duration-300">
+          <LiveChatRowView row={{ kind: 'say', id: `tip-${tip}`, text: current.text, nudgeKind: current.nudge }} name={AGENT} avatar={avatar} thinking={false} />
+        </div>
+        <p className="px-1.5 pt-1.5 text-[11px] text-[hsl(0_0%_36%)] dark:text-[hsl(0_0%_72%)]">
+          From the package: {ITEMS[current.item].title}
+        </p>
       </div>
-    </DemoSky>
+    </div>
   )
 }

@@ -101,7 +101,7 @@ export function CallBadges({ notes, small = false, onOpenNotes }: { notes: Pick<
 
 /**
  * One person (or a shared screen) in the call. A meeting guest is labelled "Guest".
- * `glass`: the tile sits on the public sky (a meeting guest's page), so with no
+ * `glass`: the tile sits on the plain page (a meeting guest's page), so with no
  * video it is clear glass, not the app's muted fill.
  */
 export function TileView({
@@ -308,7 +308,7 @@ export function IconButton({
   danger?: boolean
   small?: boolean
   disabled?: boolean
-  /** On the public sky (a meeting guest's page): a clear resting fill, not the app's muted one. */
+  /** On the plain page (a meeting guest's page): a clear resting fill, not the app's muted one. */
   glass?: boolean
   children: React.ReactNode
 } & Record<`data-${string}`, string | undefined>) {

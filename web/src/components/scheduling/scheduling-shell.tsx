@@ -2,8 +2,7 @@
  * The public scheduling pages' frame and pieces: a business's booking page
  * (/book/<slug>), a booking link's page (/book/<handle>/<slug>), a time
  * offer's page (/t/<token>) and a guest's manage page (/b/<token>). One glass
- * card on the public sky (components/sky/public-sky.tsx, behind every public
- * page), as the app's own floating cards are (attention/card-skin.ts), the
+ * card on the page's plain background, as the app's own floating cards are (attention/card-skin.ts), the
  * footer under it on a chip of the same glass. Its controls are the app's shapes: a day
  * is a rounded tile, a time a pill, the picked one the primary button's fill.
  */
@@ -18,7 +17,7 @@ export function SchedulingShell({ children }: { children: ReactNode }) {
   return (
     <div className="flex min-h-dvh flex-col items-center justify-center gap-4 p-4 text-foreground sm:p-6 lg:p-8" data-scheduling-shell="">
       <Card className={cn('w-full max-w-lg rounded-2xl border-border/60', COLUMN_CARD_SKIN, 'dark:shadow-sm')}>{children}</Card>
-      {/* On its own glass: the sky behind it can be day or night in either theme. */}
+      {/* On its own glass, like the card. */}
       <p className="rounded-full bg-background/60 px-3 py-1 text-xs text-muted-foreground backdrop-blur-md">Scheduling by Native Intelligence</p>
     </div>
   )

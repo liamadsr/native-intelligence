@@ -2,7 +2,7 @@
  * The landing page's map of the workspace: one entry per area the app's rail
  * offers, each with the rail's own icon (app/account/(dashboard)/rail/
  * rail-icons.ts), so the page names the same places a new member finds when
- * they sign in. Each is a pane of clear glass over the sky, a link to the
+ * they sign in. Each is a pane of clear glass, a link to the
  * area's page, and says which apps the area stands in for (the same list the
  * calculator above it adds up: lib/marketing/replace-apps.ts). Under the
  * pointer a tile lights where the pointer is and its arrow steps out. No
