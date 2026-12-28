@@ -31,9 +31,15 @@ const FAR = '1200px 0px'
 /** Below this the app is not loaded: a phone gets the picture. */
 const MIN_WIDTH = 1024
 
-export function demoPoster(screen: DemoScreen): string {
-  return `/screens/demo/${screen}.webp`
+/** The picture of a screen in the page's theme: the app follows the page's, so the picture under it does too. */
+export function demoPoster(screen: DemoScreen, theme: 'dark' | 'light' = 'dark'): string {
+  return `/screens/demo/${screen}${theme === 'light' ? '-light' : ''}.webp`
 }
+
+const THEMES = [
+  { theme: 'dark', className: 'hidden dark:block' },
+  { theme: 'light', className: 'dark:hidden' },
+] as const
 
 /** Whether this visitor gets the app itself, or keeps the picture. */
 export function wantsLiveDemo(win: Pick<Window, 'innerWidth' | 'navigator'>): boolean {
@@ -165,9 +171,11 @@ export function DemoFrame({
 
   return (
     <div ref={ref} role="img" aria-label={label} className={className} style={{ position: 'relative', width: '100%', aspectRatio: `${view.width} / ${view.height}`, overflow: 'hidden' }}>
-      {poster && (
-        <img src={demoPoster(screen)} alt="" aria-hidden loading="lazy" decoding="async" style={{ position: 'absolute', left: `${(-view.x / view.width) * 100}%`, top: `${(-view.y / view.height) * 100}%`, width: `${(width / view.width) * 100}%`, height: `${(height / view.height) * 100}%`, maxWidth: 'none' }} />
-      )}
+      {poster &&
+        // The hidden one is never fetched: it is lazy, and drawn nowhere.
+        THEMES.map(({ theme, className: shown }) => (
+          <img key={theme} src={demoPoster(screen, theme)} className={shown} alt="" aria-hidden loading="lazy" decoding="async" style={{ position: 'absolute', left: `${(-view.x / view.width) * 100}%`, top: `${(-view.y / view.height) * 100}%`, width: `${(width / view.width) * 100}%`, height: `${(height / view.height) * 100}%`, maxWidth: 'none' }} />
+        ))}
       {settled && near && everWanted && scale > 0 && (
         <iframe
           ref={frameRef}

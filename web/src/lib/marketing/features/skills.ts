@@ -12,6 +12,7 @@ export const skills: FeaturePage = {
     'Every team has a way it does things: the format of a weekly update, the questions asked on a first call, the checklist before a launch. Usually it lives in someone’s head, and every new request to an assistant starts from scratch.',
     'Skills put that way of working into the workspace. The chat can save one from a conversation that went well, and the same skill then runs from a slash command, inside an agent, in a flow on a schedule, or on a live call.',
   ],
+  demo: 'skills',
   sections: [
     {
       id: 'what',

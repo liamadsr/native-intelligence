@@ -37,6 +37,7 @@ export const crm: FeaturePage = {
       nav: 'Deals',
       title: 'Deals in pipelines you shape.',
       body: 'A pipeline holds your deals in stages you name, shown as a board you drag cards across. Add the fields your team tracks, from amounts and dates to owners and links to contacts.',
+      demo: 'deals',
     },
     {
       id: 'kept-current',
