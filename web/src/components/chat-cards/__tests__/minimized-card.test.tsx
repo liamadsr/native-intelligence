@@ -454,7 +454,6 @@ describe('the tile at the bottom left', () => {
       { id: 'list', spec: LIST },
     ])
     const exits: Array<[string, string, () => void]> = [
-      ['team', 'Esc', () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))],
       ['team', 'its X', () => (layer()!.querySelector('[data-testid="card-close"]') as HTMLElement).click()],
       ['team', 'Home', () => minimizeFrontCards()],
       ['team', 'a send', () => closeFrontCards()],

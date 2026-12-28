@@ -140,7 +140,7 @@ describe('ShowToolCard', () => {
     expect(frame.querySelector(':scope > [data-card-glass]')?.className).toContain('backdrop-blur-md')
   })
 
-  it('goes full screen on the stage, focused, and Esc or a click outside puts it back', async () => {
+  it('goes full screen on the stage, focused; a click outside puts it back, Esc never does', async () => {
     const store = new ChatCardStore()
     store.setCards([{ id: 'c1', spec: spec('Due') }])
     await render(wideHost(store, [h(ShowToolCard, { key: 'c1', toolCallId: 'c1', spec: spec('Due'), count: 3 })]))
@@ -151,10 +151,11 @@ describe('ShowToolCard', () => {
     expect(overlay.querySelector('[data-card-body]')?.getAttribute('data-focused')).toBe('true')
     expect(container.textContent).toContain('full screen')
 
+    // A page stays where the person is (Liam, 12-28).
     await act(async () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })))
-    expect(document.querySelector('[data-chat-card-fullscreen]')).toBeNull()
+    expect(store.fullScreen()).toBe('c1')
+    expect(document.querySelector('[data-chat-card-fullscreen]')).not.toBeNull()
 
-    await act(async () => store.enterFullScreen('c1'))
     const again = document.querySelector('[data-chat-card-fullscreen="c1"]') as HTMLElement
     await act(async () => again.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 })))
     expect(document.querySelector('[data-chat-card-fullscreen]')).toBeNull()
@@ -169,7 +170,7 @@ describe('ShowToolCard', () => {
     expect(container.querySelector('[data-chat-card-pill="c1"]')?.textContent).toBe('Showed 1 action · Due')
   })
 
-  it('is a pill in a narrow host (the bot bubble, a run chat) that opens full screen over the window', async () => {
+  it('is a pill in a narrow host (the bot bubble, a run chat) that opens full screen over the window, a pop-up Esc puts back', async () => {
     await render(h(ShowToolCard, { toolCallId: 'n1', spec: spec('Mine'), count: 2 }))
     expect(container.querySelector('[data-chat-card="n1"]')).toBeNull()
     await act(async () => (container.querySelector('[data-chat-card-pill="n1"]') as HTMLElement).click())

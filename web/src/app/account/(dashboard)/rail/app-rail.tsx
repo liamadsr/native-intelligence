@@ -48,7 +48,7 @@
  *   Home     (Liam, 11-11: "I think we should add a homepage icon on the
  *            navside for it", back after 11-09's "we don't need this
  *            button"): the chat. Puts away whatever card is in front, as a
- *            page's X and Esc do (front-card.ts minimizeFrontCards: into the tile). Fixed at
+ *            page's X does (front-card.ts minimizeFrontCards: into the tile). Fixed at
  *            the bar's top: not in Customize bar, never dragged, unpinned or
  *            counted in the person's saved order.
  *   a page   opens as `/` opens it (openTarget `page`): full screen in the
@@ -466,7 +466,7 @@ function CustomizeBar({
 }
 
 /**
- * The rail's Home: a page in front goes back into its tile, as its X and Esc
+ * The rail's Home: a page in front goes back into its tile, as its X
  * do (minimizeFrontCards). Pressed on Home with nothing in front, it goes to
  * the agent's chat (docs/plans/one-home.md, decision 6: Home's own button is
  * a way home from a coding chat; one-home-decisions.ts).

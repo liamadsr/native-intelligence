@@ -24,6 +24,10 @@ describe('the shortcut registry', () => {
     expect(findShortcutConflicts()).toEqual([])
   })
 
+  it('has no Esc that leaves a page: only ones that close or clear something open in it', () => {
+    expect(SHORTCUTS.filter((s) => s.keys.includes('escape') && (s.scope === 'global' || s.scope === 'page-card'))).toEqual([])
+  })
+
   it('catches two shortcuts on the same keys where both can fire', () => {
     const extra: ShortcutDef = { id: 'x', keys: ['shift+mod+k'], label: 'X', section: 'General', scope: 'mail' }
     const clash: ShortcutDef = { id: 'y', keys: ['mod+shift+k'], label: 'Y', section: 'General', scope: 'global' }

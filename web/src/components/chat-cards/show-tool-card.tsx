@@ -19,7 +19,8 @@
  *               rail, Liam 11-11: "you can still see the main chat input even
  *               when you have a panel open"; a message sent from it puts the
  *               card back in the chat); the X, the button under it, a click
- *               outside it or Esc puts it back, and from `md` up beside the
+ *               outside it puts it back (Esc only where it opened over the
+ *               window from a narrow host: a page stays, Liam, 12-28), and from `md` up beside the
  *               rail it minimizes into the tile at the bottom left on its
  *               way (Liam, 11-11: "minimize and animate that same way and go
  *               to the bottom left … click on it again and bring it back";
@@ -783,7 +784,7 @@ export function ShowToolCard({
   React.useLayoutEffect(() => {
     specRef.current = spec
   })
-  // Out of full screen as a minimize the person asked for (Esc, an empty
+  // Out of full screen as a minimize the person asked for (an empty
   // press: EmptyPressMinimizes): the flight into the tile first, the store
   // letting it go a frame later (minimized-card.ts minimizeSoon; Liam, 11-11:
   // "its better but the animation isnt as smooth"). At once where it would
@@ -856,16 +857,19 @@ export function ShowToolCard({
     }
   }, [dockAway, fullScreen, store, toolCallId])
 
-  // Esc puts a full-screen card back, unless a popover inside it is open.
+  // Esc never leaves a page (Liam, 12-28: it closes an open email or a
+  // pop-up, and otherwise the person stays where they are). A card a narrow
+  // host (the bot bubble, a run chat) opened over the window is a pop-up: Esc
+  // puts that one back, unless a popover inside it is open.
   React.useEffect(() => {
-    if (!fullScreen) return
+    if (!fullScreen || host.wide) return
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || e.defaultPrevented || anotherLayerOpen()) return
       minimizeFromFullScreen()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [fullScreen, minimizeFromFullScreen])
+  }, [fullScreen, host.wide, minimizeFromFullScreen])
 
   // Full screen, it is the card in front for the app rail (front-card.ts):
   // the rail lights its page, Home or New put it back, and beside the rail
@@ -889,7 +893,7 @@ export function ShowToolCard({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fullScreen, toolCallId, store])
 
-  // Leaving full screen, however it goes (an empty press, Esc, its X, Home,
+  // Leaving full screen, however it goes (an empty press, its X, Home,
   // Minimize, a send, another card taking the front), it minimizes into the
   // tile at the bottom left (./minimized-card.ts; Liam, 11-11): told the
   // moment its store lets it go, while its frame is still on screen for the
@@ -1072,7 +1076,7 @@ export function ShowToolCard({
       {pageClose && (
         <button
           type="button"
-          // As an empty press or Esc: its flight into the tile first (minimizeFromFullScreen), one sequence whatever closes it.
+          // As an empty press: its flight into the tile first (minimizeFromFullScreen), one sequence whatever closes it.
           onClick={minimizeFromFullScreen}
           aria-label="Minimize"
           title="Minimize"

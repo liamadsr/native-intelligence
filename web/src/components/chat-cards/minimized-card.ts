@@ -6,7 +6,7 @@
  * it back into the view so it's like minimizing and maximizing kind of so I
  * always have like the last thing I looked at on the bottom left").
  *
- *   In      a card minimized (a press on an empty part of the app, Esc, the
+ *   In      a card minimized (a press on an empty part of the app, the
  *           page's X, Home on the rail, a chat card's Minimize, a send from
  *           the composer: nothing else full screen after it) becomes the
  *           tile's card; another card taking its place (a page switch) does
@@ -212,7 +212,7 @@ export function minimizeCard(card: MinimizedCard, frame: HTMLElement | null, { f
 
 /**
  * Minimize `card` (full screen, its frame `frame` on screen) with its flight
- * first (an empty press, Esc, the page's X, Home on the rail): the frame's
+ * first (an empty press, the page's X, Home on the rail): the frame's
  * copy sets off for the tile's place now, the page's sub-nav leaving with it
  * (flight-scene.ts panelLeaves), the tile is drawn at once for the handover
  * (staged), and `exit` (its store letting it go, the shell's render after

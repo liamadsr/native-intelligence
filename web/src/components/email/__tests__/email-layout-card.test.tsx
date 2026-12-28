@@ -305,6 +305,23 @@ describe('keys act once', () => {
     expect(q('[data-card] [data-detail]')?.getAttribute('data-detail')).toBe('c1')
   })
 
+  it('with nothing focused, Esc closes the thread of the Mail page in front, and only that; an open menu takes it first', async () => {
+    await mount(cardOf({}, { fullScreen: true }), { page: false, fullScreen: true })
+    act(() => lists.card?.onThreadsLoaded?.([T('c1'), T('c2')]))
+    act(() => lists.card?.onThreadSelect(T('c1')))
+    const menu = document.createElement('div')
+    menu.setAttribute('role', 'menu')
+    menu.setAttribute('data-state', 'open')
+    document.body.append(menu)
+    key(document.body, 'Escape')
+    expect(q('[data-card] [data-detail]')).not.toBeNull()
+    menu.remove()
+    key(document.body, 'j')
+    expect(q('[data-card] [data-detail]')?.getAttribute('data-detail')).toBe('c1')
+    key(document.body, 'Escape')
+    expect(q('[data-card] [data-detail]')).toBeNull()
+  })
+
   it('the Mail page keeps its keys while a card of another kind is full screen', async () => {
     await act(async () => {
       root.render(
