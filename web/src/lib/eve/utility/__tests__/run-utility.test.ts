@@ -45,6 +45,9 @@ const hoisted = vi.hoisted(() => ({
   /** The person's ai_job_setting rows (src/lib/ai/jobs/store.ts readJobSettings). None: Auto. */
   readJobSettings: vi.fn(async (..._a: unknown[]): Promise<unknown[]> => []),
   usageRow: { reason: 'within_limits', is_paid_plan: true } as Record<string, unknown>,
+  /** Why the person's own coding agent can't take a task now (null: it can), and what becomes of one it takes. */
+  ownAgentProblem: vi.fn(async (..._a: unknown[]): Promise<string | null> => null),
+  runOwnAgentTask: vi.fn(),
 }))
 
 vi.mock('eve/client', async (importOriginal) => ({
@@ -74,6 +77,11 @@ vi.mock('@/lib/ai/jobs/store', async (importOriginal) => ({
   readJobSettings: hoisted.readJobSettings,
   // The plan, for the gate of a premium setting.
   readUsagePlanRow: async () => hoisted.usageRow,
+}))
+vi.mock('@/lib/local-agent/own-agent-task', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/local-agent/own-agent-task')>()),
+  readOwnAgentTaskProblem: hoisted.ownAgentProblem,
+  runOwnAgentTask: hoisted.runOwnAgentTask,
 }))
 vi.mock('next/server', () => ({ after: (work: unknown) => hoisted.after(work) }))
 vi.mock('@/lib/admin', () => ({ getServiceClient: () => ({ service: true }) }))
@@ -727,6 +735,95 @@ describe('runUtilityTask — the person\'s setting for the kind\'s AI job (src/l
     expect(hoisted.readJobSettings).not.toHaveBeenCalled()
     expect(onUsage.mock.calls[0][0]).toMatchObject({ jobKey: 'drafts', jobEngine: 'chatgpt_plan' })
     expect(out.usage.ledger).toEqual({ jobKey: 'drafts', engine: 'chatgpt_plan', payer: 'chatgpt_plan' })
+  })
+})
+
+describe('runUtilityTask: a job set to the person\'s own coding agent', () => {
+  const MAC = '33333333-3333-4333-8333-333333333333'
+  const onClaudeCode = (jobKey: string, ifUnavailable: string | null = null) => ({
+    jobKey, engine: 'claude_code', model: 'opus', effort: null, deviceId: MAC, ifUnavailable, waitMinutes: null, waitThen: null, updatedAt: null,
+  })
+  const draft = { kind: 'email_draft_reply' as const, workspaceId: 'ws-1', userId: 'user-1', message: 'the mail', params: { tone: 't', userName: 'n' } }
+  const lost = { kind: 'lost', reason: 'Claude Code didn’t pick it up in time', began: false, calls: [] }
+
+  beforeEach(() => {
+    hoisted.ownAgentProblem.mockReset()
+    hoisted.ownAgentProblem.mockResolvedValue(null)
+    hoisted.runOwnAgentTask.mockReset()
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+  })
+  afterEach(() => vi.mocked(console.warn).mockRestore())
+
+  it('the task is handed over with the kind\'s own instructions; no session of ours, no tokens, no cost', async () => {
+    hoisted.readJobSettings.mockResolvedValue([onClaudeCode('drafts')])
+    hoisted.runOwnAgentTask.mockResolvedValue({ kind: 'done', answer: 'Dear Ana', text: '', calls: [], sessionId: 's' })
+    const onUsage = vi.fn()
+    const out = await runUtilityTask({ ...draft, onUsage })
+    expect(out).toMatchObject({ text: 'Dear Ana', model: 'claude-code/opus', usage: { inputTokens: 0, outputTokens: 0, costUsd: 0 } })
+    expect(out.usage.ledger).toEqual({ jobKey: 'drafts', engine: 'claude_code', place: 'device', deviceId: MAC, payer: 'own_agent' })
+    expect(onUsage.mock.calls[0][0]).toMatchObject({ jobKey: 'drafts', jobEngine: 'claude_code', inputTokensReported: false })
+    expect(hoisted.createTaskSession).not.toHaveBeenCalled()
+    expect(hoisted.runOwnAgentTask.mock.calls[0][1]).toMatchObject({
+      jobKey: 'drafts', kind: 'email_draft_reply', userId: 'user-1', workspaceId: 'ws-1', target: { engine: 'claude_code', deviceId: MAC, model: 'opus' },
+      brief: { task: 'the mail', instructions: expect.any(String) },
+    })
+  })
+
+  it('a structured kind: checked against the caller\'s own schema, words read as JSON when it only finished', async () => {
+    hoisted.readJobSettings.mockResolvedValue([onClaudeCode('memory', 'fallback')])
+    const outputSchema = z.object({ facts: z.array(z.string()) })
+    const call = { kind: 'memory_capture' as const, workspaceId: 'ws-1', userId: 'user-1', message: 'm', outputSchema }
+    hoisted.runOwnAgentTask.mockResolvedValue({ kind: 'done', answer: null, text: '```json\n{"facts":["a"]}\n```', calls: [], sessionId: 's' })
+    expect((await runUtilityTask<{ facts: string[] }>(call)).object).toEqual({ facts: ['a'] })
+    // The wrong shape is no answer: ours, by the rule.
+    hoisted.runOwnAgentTask.mockResolvedValue({ kind: 'done', answer: { facts: 1 }, text: '', calls: [], sessionId: 's' })
+    respond({ message: '', data: { facts: ['ours'] } })
+    expect((await runUtilityTask<{ facts: string[] }>(call)).object).toEqual({ facts: ['ours'] })
+  })
+
+  it('lost: our model by the job\'s rule, and the row says it fell back; a rule that skips never runs ours', async () => {
+    hoisted.readJobSettings.mockResolvedValue([onClaudeCode('drafts', 'fallback')])
+    hoisted.runOwnAgentTask.mockResolvedValue(lost)
+    respond({ message: 'ours' })
+    const out = await runUtilityTask(draft)
+    expect(out).toMatchObject({ text: 'ours', model: 'claude-haiku-4-5-20251001' })
+    expect(out.usage.ledger).toMatchObject({ engine: 'ours', fellBackFrom: 'claude_code' })
+    hoisted.createTaskSession.mockClear()
+    hoisted.readJobSettings.mockResolvedValue([onClaudeCode('drafts', 'skip')])
+    await expect(runUtilityTask(draft)).rejects.toThrow('didn’t pick it up in time')
+    expect(hoisted.createTaskSession).not.toHaveBeenCalled()
+  })
+
+  it('the computer can\'t take it now: ours at once, nothing handed over; or skipped, saying why', async () => {
+    hoisted.ownAgentProblem.mockResolvedValue('Maple Mac isn’t connected')
+    hoisted.readJobSettings.mockResolvedValue([onClaudeCode('drafts', 'fallback')])
+    respond({ message: 'ours' })
+    expect((await runUtilityTask(draft)).usage.ledger).toMatchObject({ engine: 'ours', fellBackFrom: 'claude_code' })
+    expect(hoisted.runOwnAgentTask).not.toHaveBeenCalled()
+    hoisted.readJobSettings.mockResolvedValue([onClaudeCode('drafts', 'skip')])
+    await expect(runUtilityTask(draft)).rejects.toThrow('Maple Mac isn’t connected')
+  })
+
+  it('what someone waits on for seconds, and a message with a file, run on ours, which is no fallback', async () => {
+    hoisted.readJobSettings.mockResolvedValue([onClaudeCode('drafts', 'skip')])
+    respond({ message: 'ours' })
+    const field = await runUtilityTask({ kind: 'browser_field_text', workspaceId: 'ws-1', userId: 'user-1', message: 'm' })
+    expect(field.usage.ledger).toMatchObject({ engine: 'ours' })
+    expect(field.usage.ledger).not.toHaveProperty('fellBackFrom')
+    hoisted.readJobSettings.mockResolvedValue([onClaudeCode('meetings')])
+    respond({ message: '', data: {} })
+    expect((await runUtilityTask({ kind: 'meeting_reply', workspaceId: 'ws-1', userId: 'user-1', message: 'm' })).model).toBe('claude-haiku-4-5-20251001')
+    hoisted.readJobSettings.mockResolvedValue([onClaudeCode('drafts', 'skip')])
+    respond({ message: 'ours' })
+    const withFile = await runUtilityTask({ ...draft, message: [{ type: 'text', text: 'see' }, { type: 'file', data: 'AA==', mediaType: 'application/pdf' }] })
+    expect(withFile.usage.ledger).not.toHaveProperty('fellBackFrom')
+    expect(hoisted.runOwnAgentTask).not.toHaveBeenCalled()
+  })
+
+  it('a caller that only wants a model gets one our servers can run', async () => {
+    const { resolveUtilityModel } = await import('../spec')
+    hoisted.readJobSettings.mockResolvedValue([onClaudeCode('drafts')])
+    expect(await resolveUtilityModel('email_draft_reply', {} as never, 'ws-1', 'user-1')).toBe('claude-haiku-4-5-20251001')
   })
 })
 

@@ -7,6 +7,7 @@
  */
 import { CHATGPT_PLAN_PROVIDER, planModelFromSlug, planModelOfStep, planModelSlug } from '@/lib/chatgpt/plan-models'
 import { LOCAL_MODEL_PROVIDER } from '@/lib/local-agent/local-model-wire'
+import { ownAgentWorkerOfSlug } from '@/lib/local-agent/own-agent-slug'
 
 /**
  * The model nearly every AI surface runs on: DeepSeek V4 Flash, the cheapest
@@ -412,6 +413,9 @@ export function usageProviderLabel(modelId: string): string {
   // `local-model/<…>`: the model on the person's computer (phase 4). Its rows
   // are written by the local-model route alone, at no cost (logUsage).
   if (typeof modelId === 'string' && modelId.startsWith(`${LOCAL_MODEL_PROVIDER}/`)) return LOCAL_MODEL_PROVIDER
+  // `claude-code/opus`: the person's own coding agent, under its own name.
+  const agent = ownAgentWorkerOfSlug(modelId)
+  if (agent) return agent
   const provider = getModelProvider(modelId)
   return provider === 'anthropic' ? 'claude' : provider
 }

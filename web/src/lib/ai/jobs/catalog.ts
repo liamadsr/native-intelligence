@@ -135,12 +135,31 @@ export const LOCAL_ENGINE_JOBS: ReadonlySet<JobKey> = new Set<JobKey>([
  * the computer's app; Codex only on an app at least 0.2.123, GitHub Copilot
  * at least 0.2.127 (CODING_AGENTS' minBackgroundVersion, checked per
  * computer in own-agent.ts).
- * NOT here: briefings (a meeting's prep is due at a time), one-shots
- * (drafts, memory, notes: a caller waits), meetings (a live call can't wait
- * on a coding agent's start), quick asks, skills, coding (it has its own
- * agent choice), the reviewers, and the workspace's jobs.
+ *   - drafts, memory, recording_notes, briefings' look-ahead: one short task
+ *     for a caller that waits (own-agent-task.ts, migration 741). Meeting
+ *     prep is a work run, handed over as dreamer's and helpers' are;
+ *   - meetings: each turn of the live agent and the pass after the meeting
+ *     (own-agent-live-turn.ts), with the turn's own tools and ceiling.
+ * Parts of these jobs that stay on our models by design, never as a
+ * fallback (job-row.tsx says so): text for a web form's field and a reply to
+ * someone in a call (both waited on for seconds), the person's chat during a
+ * call, and a message that carries a file.
+ * NOT here: skills (a flow's runs can belong to the workspace), coding (it has
+ * its own agent choice; a cloud sandbox holds no sign-in of the person's),
+ * quick asks, the reviewers (another maker's model by rule), and the
+ * workspace's jobs.
  */
-export const OWN_AGENT_ENGINE_JOBS: ReadonlySet<JobKey> = new Set<JobKey>(['dreamer', 'helpers', 'main_messages', 'main_scheduled'])
+export const OWN_AGENT_ENGINE_JOBS: ReadonlySet<JobKey> = new Set<JobKey>([
+  'dreamer',
+  'helpers',
+  'main_messages',
+  'main_scheduled',
+  'meetings',
+  'briefings',
+  'memory',
+  'recording_notes',
+  'drafts',
+])
 
 /** The conversation jobs a computer's engine may take: the main agent's two jobs and meetings. */
 export const CONVERSATION_ENGINE_JOB_KEYS = ['main_messages', 'main_scheduled', 'meetings'] as const satisfies readonly JobKey[]
@@ -150,7 +169,8 @@ export type ConversationEngineJobKey = (typeof CONVERSATION_ENGINE_JOB_KEYS)[num
  * Which conversation jobs each computer engine is wired for at run time. The
  * runtime belongs elsewhere: a local model for the three conversation jobs
  * (the chat's spec rebuild, meetings' replies, the person's chat during a call and the live agent's turns), and the person's own coding agents for the main
- * agent's two jobs (the chat's hand-over to the person's own agent). This
+ * agent's two jobs (the chat's hand-over to the person's own agent) and the
+ * live agent's turns. This
  * list exists so ONE line can take a place off the page and off the save
  * route (engineSelectableFor reads it): drop a key here and that job no
  * longer offers the engine, and a saved row for it runs Auto (the resolver's
@@ -158,9 +178,9 @@ export type ConversationEngineJobKey = (typeof CONVERSATION_ENGINE_JOB_KEYS)[num
  */
 export const CONVERSATION_ENGINE_JOBS_WIRED: Record<'local' | OwnAgentJobEngine, readonly JobKey[]> = {
   local: ['main_messages', 'main_scheduled', 'meetings'],
-  claude_code: ['main_messages', 'main_scheduled'],
-  codex: ['main_messages', 'main_scheduled'],
-  copilot: ['main_messages', 'main_scheduled'],
+  claude_code: ['main_messages', 'main_scheduled', 'meetings'],
+  codex: ['main_messages', 'main_scheduled', 'meetings'],
+  copilot: ['main_messages', 'main_scheduled', 'meetings'],
 }
 
 /** Whether a conversation job's computer engine is wired; true for every other job (its own set decides). Pure. */
@@ -346,8 +366,7 @@ const CODING_MODELS = unique([SURFACE_MODELS.coding_runs, 'claude-opus-5-5', 'cl
 const DREAMER_ENTRY = helperModelEntry(helperModelForTier('think'))
 
 const SERVER_PLAN_ENGINES: readonly JobEngine[] = ['ours', 'chatgpt_plan']
-const SERVER_PLAN_LOCAL_ENGINES: readonly JobEngine[] = ['ours', 'chatgpt_plan', 'local']
-/** The Dreamer's and helpers': also the person's own coding agent (phase 5). */
+/** A person's server job: also a model on their computer, or their own coding agent there. */
 const SERVER_PLAN_LOCAL_AGENT_ENGINES: readonly JobEngine[] = ['ours', 'chatgpt_plan', 'local', ...OWN_AGENT_JOB_ENGINES]
 /** The main agent's: the person's own computer's model, or its own coding agent too. */
 const MAIN_AGENT_ENGINES: readonly JobEngine[] = SERVER_PLAN_LOCAL_AGENT_ENGINES
@@ -397,7 +416,7 @@ const JOBS: Record<JobKey, Omit<JobDefinition, 'key'>> = {
     owner: 'person',
     default: { engine: 'ours', model: SURFACE_MODELS.live_agent },
     models: FAST_MODELS,
-    engines: SERVER_PLAN_LOCAL_ENGINES,
+    engines: SERVER_PLAN_LOCAL_AGENT_ENGINES,
     efforts: [],
     urgency: 'now',
     place: 'server',
@@ -460,7 +479,7 @@ const JOBS: Record<JobKey, Omit<JobDefinition, 'key'>> = {
     owner: 'person',
     default: { engine: 'ours', model: SURFACE_MODELS.drafting },
     models: ROSTER_MODELS,
-    engines: SERVER_PLAN_LOCAL_ENGINES,
+    engines: SERVER_PLAN_LOCAL_AGENT_ENGINES,
     efforts: [],
     urgency: 'soon',
     place: 'server',
@@ -475,7 +494,7 @@ const JOBS: Record<JobKey, Omit<JobDefinition, 'key'>> = {
     owner: 'person',
     default: { engine: 'ours', model: SURFACE_MODELS.knowledge },
     models: ROSTER_MODELS,
-    engines: SERVER_PLAN_LOCAL_ENGINES,
+    engines: SERVER_PLAN_LOCAL_AGENT_ENGINES,
     efforts: [],
     urgency: 'whenever',
     place: 'server',
@@ -488,7 +507,7 @@ const JOBS: Record<JobKey, Omit<JobDefinition, 'key'>> = {
     owner: 'person',
     default: { engine: 'ours', model: SURFACE_MODELS.drafting },
     models: ROSTER_MODELS,
-    engines: SERVER_PLAN_LOCAL_ENGINES,
+    engines: SERVER_PLAN_LOCAL_AGENT_ENGINES,
     efforts: [],
     urgency: 'soon',
     place: 'server',
@@ -501,7 +520,7 @@ const JOBS: Record<JobKey, Omit<JobDefinition, 'key'>> = {
     owner: 'person',
     default: { engine: 'ours', model: SURFACE_MODELS.drafting },
     models: ROSTER_MODELS,
-    engines: SERVER_PLAN_LOCAL_ENGINES,
+    engines: SERVER_PLAN_LOCAL_AGENT_ENGINES,
     efforts: [],
     urgency: 'soon',
     place: 'server',
@@ -720,8 +739,8 @@ export function engineSelectableFor(job: JobDefinition, engine: JobEngine): bool
   if (!job.engines.includes(engine) || !ENABLED_ENGINES.includes(engine)) return false
   if (engine === 'chatgpt_plan') return PLAN_ENGINE_JOBS.has(job.key) && jobPlanModel(job) !== null
   if (engine === 'local') return LOCAL_ENGINE_JOBS.has(job.key) && job.place === 'server' && conversationEngineWired(job.key, 'local')
-  // The person's own coding agent (Claude Code, Codex, GitHub Copilot): the agent-run-shaped
-  // background jobs and the main agent's turns.
+  // The person's own coding agent (Claude Code, Codex, GitHub Copilot): every job
+  // of the person's that can be handed to it.
   if (isOwnAgentEngine(engine)) return OWN_AGENT_ENGINE_JOBS.has(job.key) && job.place === 'server' && conversationEngineWired(job.key, engine)
   return true
 }

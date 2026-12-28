@@ -24,7 +24,9 @@
  * `get_job_brief` (src/lib/local-agent/background-tools.ts). One that answers a
  * turn of the person's main agent (src/lib/chat/own-agent-turn.ts) gets the
  * main chat's tools for its caller class on a coding agent, with
- * `get_job_brief` first (background-tools.ts chatTurnToolsAnswer).
+ * `get_job_brief` first (background-tools.ts chatTurnToolsAnswer). One that does a
+ * short task (741: a title, a draft, a meeting turn) gets that task's tools
+ * (background-tools.ts taskToolsAnswer).
  */
 import { NextResponse } from 'next/server'
 import { apiError, conflict } from '@/lib/api-errors'
@@ -33,7 +35,7 @@ import { resolveChatCeiling } from '@/lib/chat/chat-ceiling'
 import { authorizeMacBody, macWorkerCeiling } from '@/lib/local-agent/agent-access'
 import { unattendedToolReview } from '@/lib/local-agent/agent-seams'
 import { actionIdOfJobKey } from '@/lib/local-agent/store'
-import { backgroundToolsAnswer, chatTurnToolsAnswer } from '@/lib/local-agent/background-tools'
+import { backgroundToolsAnswer, chatTurnToolsAnswer, taskToolsAnswer } from '@/lib/local-agent/background-tools'
 import { NOT_A_WORKER_JOB_CODE, WORKER_TOOLS_VERSION, workerInstructions, workerToolEntries, type WorkerCard } from '@/lib/local-agent/worker-tools'
 
 export const runtime = 'nodejs'
@@ -46,7 +48,8 @@ export async function GET(request: Request) {
   if ('background' in body) {
     try {
       // A main-agent turn on the person's Claude Code: the main chat's tools for its class (background-tools.ts).
-      const answered = body.subject === 'chat_turn' ? await chatTurnToolsAnswer(svc, body) : await backgroundToolsAnswer(svc, body)
+      const answered =
+        body.subject === 'chat_turn' ? await chatTurnToolsAnswer(svc, body) : body.subject === 'task' ? await taskToolsAnswer(svc, body) : await backgroundToolsAnswer(svc, body)
       return NextResponse.json(answered.body, { status: answered.status })
     } catch (err) {
       console.error('[local-agent] background tools failed:', err instanceof Error ? err.message : err)

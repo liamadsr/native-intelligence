@@ -283,4 +283,38 @@ describe('starts with no choice stay on Native Intelligence’s own agent, whate
     expect(turn).toMatch(/worker: OWN_AGENT_WORKER\[engine\]/)
     expect(turn).toMatch(/!isOwnAgentEngine\(resolved\.engine\)/)
   })
+
+  /*
+   * The other sibling (migration 741): one short task or one meeting turn of
+   * a job the person set to their own coding agent. Same intent, same start.
+   */
+  it('in the code: the short task start has one caller, and always starts a background job', () => {
+    const root = join(process.cwd(), 'src')
+    const callers: string[] = []
+    const walk = (dir: string) => {
+      for (const name of readdirSync(dir)) {
+        const p = join(dir, name)
+        if (statSync(p).isDirectory()) {
+          if (name !== '__tests__' && name !== 'node_modules') walk(p)
+          continue
+        }
+        if (!/\.(ts|tsx)$/.test(name)) continue
+        const text = readFileSync(p, 'utf8')
+        for (const m of text.matchAll(/createOwnAgentTaskSession\s*\(/g)) {
+          if (/function\s*$/.test(text.slice(Math.max(0, m.index! - 20), m.index!))) continue
+          callers.push(p.slice(root.length + 1))
+        }
+      }
+    }
+    walk(root)
+    expect(callers).toEqual(['lib/local-agent/own-agent-task.ts'])
+    const store = readFileSync(join(root, 'lib/local-agent/store.ts'), 'utf8')
+    const body = store.slice(store.indexOf('export async function createOwnAgentTaskSession('))
+    const fn = body.slice(0, body.indexOf('\n}\n'))
+    expect(fn).toMatch(/mode: 'background'/)
+    expect(fn).toMatch(/folder_id: null/)
+    expect(fn).toMatch(/conversation_id: null/)
+    expect(fn).not.toMatch(/mode: (input|args|opts)\./)
+    expect(fn).toMatch(/if \(!BACKGROUND_WORKERS\.includes\(input\.worker\)\) throw/)
+  })
 })

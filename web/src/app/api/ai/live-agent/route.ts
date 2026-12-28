@@ -58,7 +58,7 @@ import { liveLookupsAllowed } from '@/lib/live-agent/mcp-lookups'
 import { fenceCallCapture, isCallCapture, isCallCapture as isCallCaptureRow } from '@/lib/live-agent/call-capture-fence'
 import { verifyCallTurnKey } from '@/lib/live-agent/call-turn-key'
 import { callLiveTurnBusy, callNotesLive, callTurnLeaseUntil } from '@/lib/team-calls/call-turn-state'
-import { internalSecret, liveRecentTail, mintLiveAgentRunToken } from '@/lib/live-agent/live-agent-run-token'
+import { internalSecret, liveRecentTail, mintLiveAgentRunToken, verifyLiveAgentRunToken } from '@/lib/live-agent/live-agent-run-token'
 import { selectRiderOmissions } from '@/lib/live-agent/riders'
 import {
   LiveTurnAbandonedError,
@@ -106,10 +106,13 @@ import {
   composeLiveAgentMessage,
   composeLiveAgentTranscriptBlock,
   resolveLiveAgentRoute,
+  type LiveAgentRoute,
   resolveLiveAgentPersona,
 } from '@/lib/live-agent/turn-composition'
 import { batchMessageFits, estimateTokens, planLocalBatchFit, promptClearlyExceeds } from '@/lib/live-agent/local-transcript-fit'
 import { condenseTranscriptOnComputer } from '@/lib/live-agent/local-batch-condense'
+import { runLiveTurnOnOwnAgent } from '@/lib/live-agent/own-agent-live-turn'
+import type { OwnAgentJobEngine } from '@/lib/ai/jobs/catalog'
 
 // Live runs finish in a few seconds, but a batch run processes a whole meeting
 // transcript in one call and needs more headroom. 600s gives long meetings room
@@ -669,7 +672,7 @@ export async function POST(req: Request) {
     // setting), else Flash: resolveLiveAgentRoute.
     // On a computer, the route also hands back the window of its model, from
     // the one device read its decision makes (no second read for the fit below).
-    const modelRoute = chatgptPlan
+    const modelRoute: LiveAgentRoute = chatgptPlan
       ? { model: planModelSlug(PLAN_HELPER_MODEL), localWindow: null }
       : // Never on a computer: an eval capture (graded against our models), and a call's
         // capture (its server turns live inside a five-minute lease, and the notes are the
@@ -681,6 +684,11 @@ export async function POST(req: Request) {
     /** The person's computer this turn's model calls go to, when their Meetings setting names one that is there. */
     let localTurnDevice = deviceOfLocalSlug(selectedModel)
     const localWindow = localTurnDevice ? modelRoute.localWindow : null
+    /** The person's own coding agent this turn is handed to (own-agent-live-turn.ts), until it turns out it can't do it. */
+    let ownAgent = modelRoute.ownAgent ?? null
+    /** The own agent this turn was set to and did not run on. */
+    let ownAgentFellBack: OwnAgentJobEngine | null = modelRoute.fellBackFrom ?? null
+    let ownAgentFallback: string | null = null
 
     // ── The model call runs on eve (LIVE-AGENT-DESIGN §12 Steps 3–5) ──
     //
@@ -868,7 +876,7 @@ export async function POST(req: Request) {
     // device-token caller no longer in the workspace: the mount's model
     // resolver fails the session before any generation, nothing is billed, and
     // the route answers 500 (JSON) / an `error` event (stream).
-    const runToken = mintLiveAgentRunToken({
+    const mintRunToken = () => mintLiveAgentRunToken({
       captureId: capture_id,
       workspaceId,
       userId: user.id,
@@ -895,12 +903,14 @@ export async function POST(req: Request) {
       ...(callTurnNotAfter !== undefined && callTurnLease !== undefined ? { notAfter: callTurnNotAfter, callTurnLease } : {}),
     })
     // mintLiveAgentRunToken throws when no secret is configured, so it is set.
-    const client = liveAgentEveClient({
+    let runToken = mintRunToken()
+    const eveClient = () => liveAgentEveClient({
       runToken,
       workspaceId,
       userId: user.id,
       secret: internalSecret() as string,
     })
+    let client = eveClient()
     const stepCeiling = turnBudget.maxSteps
     // What readLiveTurn enforces beside the step ceiling: the output budget in
     // streamed characters, and the deadline.
@@ -1009,6 +1019,8 @@ export async function POST(req: Request) {
         ...(condensedParts ? { local_condensed_parts: condensedParts.length } : {}),
         ...(condenseMs > 0 ? { local_condense_ms: condenseMs } : {}),
         ...(localFallback ? { local_fallback: localFallback } : {}),
+        // A turn handed to the person's own agent that ran on our model after all.
+        ...(ownAgentFallback ? { own_agent_fallback: ownAgentFallback } : {}),
         ...(windowFlushedAt !== undefined && timingSummary.time_to_first_say_ms !== undefined
           ? { nudge_age_ms: Math.max(0, startTime + timingSummary.time_to_first_say_ms - windowFlushedAt) }
           : {}),
@@ -1036,12 +1048,15 @@ export async function POST(req: Request) {
         ? { jobKey: 'meetings', engine: 'ours', fellBackFrom: 'local', payer: payerFromStepBilling(result.gatewayBilling, { webSearch: false }) }
         : localTurnDevice
         ? { jobKey: 'meetings', engine: 'local', place: 'device', deviceId: localTurnDevice, payer: 'local' }
+        // The person's own coding agent did it, on their own plan: no tokens, no cost.
+        : ownAgent
+        ? { jobKey: 'meetings', engine: ownAgent.engine, place: 'device', deviceId: ownAgent.deviceId, payer: 'own_agent' }
         : {
             jobKey: 'meetings',
             engine: chatgptPlan ? 'chatgpt_plan' : 'ours',
             payer: chatgptPlan ? 'chatgpt_plan' : payerFromStepBilling(result.gatewayBilling, { webSearch: webSearchCost !== null }),
             // Set to the computer, moved to ours before it started (above).
-            ...(localFallback ? { fellBackFrom: 'local' as const } : {}),
+            ...(localFallback ? { fellBackFrom: 'local' as const } : ownAgentFellBack ? { fellBackFrom: ownAgentFellBack } : {}),
           },
       inputTokens: result.usage.inputTokens ?? 0,
       outputTokens: result.usage.outputTokens ?? 0,
@@ -1652,7 +1667,7 @@ export async function POST(req: Request) {
         // (usage still counts a late step N+1 — see toGenResult), plus the
         // spend of a failed first attempt that was retried.
         return await finalize(
-          withFailedAttemptUsage(toGenResult(observed, { maxSteps: stepCeiling }), failedAttempt),
+          withFailedAttemptUsage(toGenResult(observed, ownAgent ? {} : { maxSteps: stepCeiling }), failedAttempt),
           aborted,
         )
       } catch (e) {
@@ -1668,7 +1683,7 @@ export async function POST(req: Request) {
     // Time spent condensing the meeting on the computer comes out of it (on the
     // computer or, after a fallback, on ours), so condensing and the turn
     // together stay inside LOCAL_TURN_WALL_SECONDS, under the edge's 15 minutes.
-    const baseWallMs = (localTurnDevice ? LOCAL_TURN_WALL_SECONDS : maxDuration - 30) * 1000
+    const baseWallMs = (localTurnDevice || ownAgent ? LOCAL_TURN_WALL_SECONDS : maxDuration - 30) * 1000
     const wallMs = condenseMs > 0 ? Math.min(baseWallMs, LOCAL_TURN_WALL_SECONDS * 1000 - condenseMs) : baseWallMs
     const wallTimer = setTimeout(() => wall.abort(), Math.max(0, wallMs))
     // A turn abandoned while its create POST is still pending past the grace
@@ -1714,12 +1729,34 @@ export async function POST(req: Request) {
       if (!turn.terminal) await cancelSession()
       return turn
     }
+    // The turn on the person's own coding agent: its calls arrive as the same
+    // events. Null: it goes to our model after all, on a token of its own.
+    const runOwnAgentTurn = async (onEvent: (ev: MessageStreamEvent) => void): Promise<LiveTurnRead | null> => {
+      const claims = ownAgent ? verifyLiveAgentRunToken(runToken) : null
+      if (!ownAgent || !claims) return null
+      const ran = await runLiveTurnOnOwnAgent(getServiceClient(), { target: ownAgent, claims, kind: turnKind, message, onEvent, signal: wall.signal })
+      if (ran.kind === 'read') return ran.turn
+      console.warn(`[live-agent] ${turnKind} turn for ${capture_id} runs on our model instead of the person's own agent: ${ran.reason}`)
+      if (!ran.never) ownAgentFellBack = ownAgent.engine
+      ownAgentFallback = ran.reason
+      ownAgent = null
+      observed.splice(0)
+      selectedModel = surfaceModel('live_agent')
+      runToken = mintRunToken()
+      client = eveClient()
+      return null
+    }
     // The turn: one attempt, and ONE retry with reduced context when the
     // provider rejected or failed the model call before anything was written
     // (turn-budget.ts shouldRetryLiveTurn). The 2026-10-15 16:55 session died
     // on exactly that: a mid-stream invalid_request_error the provider marked
     // non-retryable, so eve failed the session and the window was lost.
     const runTurn = async (onEvent: (ev: MessageStreamEvent) => void): Promise<LiveTurnRead> => {
+      const handed = await runOwnAgentTurn(onEvent)
+      if (handed) {
+        if (handed.budgetHit) turnFacts.budgetHit = handed.budgetHit
+        return handed
+      }
       const turnStartedAt = Date.now()
       let turn = await runAttempt(message, onEvent)
       if (turn.outcome === 'failed' && shouldRetryLiveTurn(observed)) {

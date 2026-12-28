@@ -102,8 +102,8 @@ describe('GET /api/account/ai-jobs', () => {
     expect(main.engines.find((e) => e.id === 'copilot')).toMatchObject({ selectable: false, jobTakes: true, reason: 'GitHub Copilot needs the Native Intelligence desktop app on a Mac.' })
     expect(main.otherEngines).toEqual([])
     // A job that can't take an engine at all says so in one line.
-    expect(job(body, 'memory').otherEngines.map((e) => e.id)).toEqual(expect.arrayContaining(['claude_code']))
-    expect(job(body, 'memory').otherEngines.find((e) => e.id === 'claude_code')).toMatchObject({ selectable: false, reason: 'Claude Code can’t run this job.' })
+    expect(job(body, 'skills').otherEngines.map((e) => e.id)).toEqual(expect.arrayContaining(['claude_code']))
+    expect(job(body, 'skills').otherEngines.find((e) => e.id === 'claude_code')).toMatchObject({ selectable: false, reason: 'Claude Code can’t run this job.' })
     // No computer at all: places say so with an empty list.
     expect(body.places).toEqual({ chatgpt: 'can_connect', computers: [] })
     expect(job(body, 'knowledge')).toMatchObject({ locked: true, owner: 'workspace' })
@@ -474,8 +474,9 @@ describe('the main agent on any place (main_messages: a row for another engine, 
     const main = job(body, 'main_messages')
     expect(main.engines.find((e) => e.id === 'local')).toMatchObject({ selectable: true })
     expect(main.engines.find((e) => e.id === 'claude_code')).toMatchObject({ selectable: true })
-    // Meetings take a local model, not Claude Code.
-    expect(job(body, 'meetings').otherEngines.map((e) => e.id)).toContain('claude_code')
+    // Meetings take both too; skills neither.
+    expect(job(body, 'meetings').engines.find((e) => e.id === 'claude_code')).toMatchObject({ selectable: true })
+    expect(job(body, 'skills').otherEngines.map((e) => e.id)).toContain('claude_code')
   })
 
   it('a computer that has not allowed Claude Code: off, and it can be asked while online', async () => {

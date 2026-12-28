@@ -146,8 +146,8 @@ describe('resolveJobFromSetting', () => {
       engine: 'local',
       settingIgnored: null,
     })
-    // Claude Code never runs meetings.
-    expect(resolveJobFromSetting('meetings', setting('meetings', { engine: 'claude_code', deviceId: '00000000-0000-4000-8000-000000000001' }), PAID)).toMatchObject({
+    // Claude Code never runs skills.
+    expect(resolveJobFromSetting('skills', setting('skills', { engine: 'claude_code', deviceId: '00000000-0000-4000-8000-000000000001' }), PAID)).toMatchObject({
       engine: 'ours',
       settingIgnored: 'engine_not_allowed',
     })

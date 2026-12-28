@@ -26,6 +26,7 @@ const UNIQUES: Record<string, string[][]> = {
   // Migration 732: one wait per thing waiting.
   ai_job_wait: [['id'], ['subject_kind', 'subject_id']],
   local_model_call: [['id']],
+  own_agent_task: [['id']],
 }
 
 /** Migration 419's partial unique index: one live session per folder. */
@@ -72,6 +73,8 @@ const DEFAULTS: Record<string, () => Row> = {
   device_folder_setting: () => ({ base_branch: null, repo_full_name: null }),
   environment_default: () => ({ id: randomUUID(), project_id: null }),
   ai_job_wait: () => ({ id: randomUUID(), status: 'waiting', resolved_at: null, reason: null, workspace_id: null, label: '' }),
+  // Migration 741.
+  own_agent_task: () => ({ id: randomUUID(), brief: null, answer_schema: null, live: null, calls: [], answer: null, answered_at: null, closed_at: null }),
   // Migration 733.
   local_model_call: () => ({ id: randomUUID(), status: 'pending', claimed_at: null, answered_at: null, reply: null, reason: null, input_tokens: null, output_tokens: null }),
 }
@@ -317,6 +320,14 @@ export function fakeDb(seed: Record<string, Row[]> = {}, options: FakeDbOptions 
     // migration 410's local_agent_relay_acquire and 419's local_agent_teammate_ask, in memory.
     rpc: async (name: string, args?: unknown) => {
       if (name === 'local_agent_teammate_ask') return { data: teammateAsk(args as TeammateAskArgs) as unknown, error: null }
+      if (name === 'own_agent_task_add_call') {
+        // Migration 741: appended only while the task is open.
+        const { p_task, p_call } = args as { p_task: string; p_call: unknown }
+        const task = (tables.own_agent_task ?? []).find((r) => r.id === p_task && !r.closed_at)
+        if (!task) return { data: null, error: null }
+        task.calls = [...(task.calls as unknown[]), p_call]
+        return { data: (task.calls as unknown[]).length as unknown, error: null }
+      }
       if (name !== 'local_agent_relay_acquire') return { data: null, error: null }
       const a = args as { p_user_id: string; p_session_id: string; p_max: number; p_ttl_seconds: number }
       const slots = (tables.local_agent_relay_slot ??= [])
