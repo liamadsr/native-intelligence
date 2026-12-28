@@ -453,7 +453,7 @@ export function PageLayout({ children, sections, brandName }: PageLayoutProps) {
             transition={{ duration: 0.8, delay: 0.2 }}
           >
             <Link href="/" title="Go to homepage">
-              {/* Always the dark app icon — the light/marble variant is retired. */}
+              {/* The white app icon, in light and dark alike (Liam, 2026-12-28). */}
               <img
                 src="/brand/ni-app-icon.png"
                 alt="Native Intelligence"
