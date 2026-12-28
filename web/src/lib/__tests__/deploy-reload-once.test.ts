@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cacheBusterScript } from '@/components/desktop/cache-buster-script'
 import {
   MAX_RELOADS_PER_BUILD,
+  RELOADED_FOR_KEY,
   __resetDeployReloadForTests,
   __setReloadForTests,
   installDeployReload,
@@ -82,6 +83,14 @@ describe('deploy-reload first', () => {
     await cacheBuster('OLD', 'NEW', readDeployReloadMark()!.page)
     expect(replace).not.toHaveBeenCalled()
     expect(localStorage.getItem('ni_build_id')).toBe('OLD')
+  })
+
+  it('a reload made by a page from before the mark existed counts too', async () => {
+    sessionStorage.setItem(RELOADED_FOR_KEY, 'NEW')
+    newPage('NEW')
+    await cacheBuster('NEW', 'NEW')
+    expect(replace).not.toHaveBeenCalled()
+    expect(localStorage.getItem('ni_build_id')).toBe('NEW')
   })
 
   it('a build newer than the one just reloaded for still gets its reload', async () => {

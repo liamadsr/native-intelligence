@@ -1,4 +1,5 @@
 import { clientBuildId } from '@/lib/build-id'
+import { RELOADED_FOR_KEY } from '@/lib/deploy-reload'
 import { DEPLOY_RELOAD_MARK_KEY, DEPLOY_RELOAD_MARK_MS } from '@/lib/deploy-reload-mark'
 
 /**
@@ -50,6 +51,12 @@ export function cacheBusterScript(pageBuild: string | null): string {
                   if (!PAGE_BUILD || PAGE_BUILD === d.buildId) localStorage.setItem(KEY, d.buildId);
                   return;
                 }
+              }
+              // The other reload already brought this very build here (also one made by a page from
+              // before the mark existed, which left only this note).
+              if (PAGE_BUILD === d.buildId && sessionStorage.getItem('${RELOADED_FOR_KEY}') === d.buildId) {
+                localStorage.setItem(KEY, d.buildId);
+                return;
               }
               var needsReload = !stored || d.buildId !== stored;
               localStorage.setItem(KEY, d.buildId);
