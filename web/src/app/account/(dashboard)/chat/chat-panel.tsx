@@ -3716,6 +3716,8 @@ export const ChatPanel = forwardRef<ChatPanelHandle, {
               // z-indexed child (the scroll button); nothing in the message list
               // is position:fixed (lightboxes and pickers portal to <body>).
               'contain-paint',
+              // Its width decides where a message's time goes (chat-day-line.tsx).
+              '@container/chatstrip',
             )}
           >
             {/* In the persistent strip, anchor the conversation to the bottom so
@@ -3726,11 +3728,16 @@ export const ChatPanel = forwardRef<ChatPanelHandle, {
             <ChatContainerContent
               // The main chat's thread: its parent is what scrolls it (side-panels/side-panel-store.ts chatScroller).
               data-main-chat-thread={alwaysShowMessages ? '' : undefined}
+              // Up and down only: nothing past the column's edges (a message mid-swipe) may slide the thread sideways.
+              scrollClassName="overflow-y-auto overflow-x-hidden"
               className={cn(
                 // Its first and last lines clear the top bar and the composer
                 // floating over the scroller, once scrolled to either end (the
                 // composer's room is the last child, data-chat-bottom-inset).
-                'chat-reading-col w-full gap-4 px-5 pt-[var(--chat-top-inset,0px)]',
+                'chat-reading-col w-full gap-4 px-[var(--chat-thread-pad,1.25rem)] pt-[var(--chat-top-inset,0px)]',
+                // Beside a page nothing is drawn past the column, so what lies there (a toolbar last placed in the
+                // full chat's width) is no width to scroll to, even by code.
+                '@max-[700px]/chatstrip:overflow-x-clip',
                 // In-strip chat bottom-anchors its stack. No top band is
                 // reserved — the chat uses its full height and messages pass
                 // behind the HUDs.

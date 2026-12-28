@@ -44,6 +44,7 @@ vi.mock('../card-body', async () => {
 import { ShowToolCard } from '../show-tool-card'
 import { ChatCardHostProvider } from '../card-host'
 import { ChatCardStore, LIVE_CARDS } from '../card-store'
+import { minimizeFrontCards } from '../front-card'
 import { LiveCaptureDockSlotProvider, type DockedCard, type LiveCaptureDockSlot } from '../card-dock-slot'
 import { __resetMinimizedForTests, clearMinimized, minimizedCard, registerTileHost, restoreMinimized } from '../minimized-card'
 import { KeptCardHost } from '@/app/account/(dashboard)/chat/kept-card-host'
@@ -354,7 +355,7 @@ describe('the docked card', () => {
       expect(minimizedCard()).toBeNull()
     })
 
-    it('full screen, Esc minimizes it into the tile, not back to its notepad; “Back to notes” still does', async () => {
+    it('full screen, Esc leaves it be; a minimize puts it into the tile, not back to its notepad; “Back to notes” still does', async () => {
       withPages(1)
       store.setDocked('cap')
       await render({})
@@ -362,6 +363,8 @@ describe('the docked card', () => {
       await act(async () => {
         window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
       })
+      expect(store.fullScreen()).toBe('cap')
+      await act(async () => minimizeFrontCards())
       expect(store.fullScreen()).toBeNull()
       expect(store.dockAway()).toBe(true)
       expect(minimizedCard()?.id).toBe('cap')

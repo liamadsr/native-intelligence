@@ -321,6 +321,8 @@ export function LoginForm({
         provider: 'google',
         options: {
           redirectTo: signInReturnUrl('browser', window.location.origin),
+          // Google's list of accounts, as /auth/google asks for (lib/auth/google-sign-in).
+          queryParams: { prompt: 'select_account' },
         },
       })
 
@@ -340,6 +342,7 @@ export function LoginForm({
       options: {
         redirectTo: signInReturnUrl('desktop', window.location.origin),
         skipBrowserRedirect: true,
+        queryParams: { prompt: 'select_account' },
       },
     })
 

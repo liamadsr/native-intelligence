@@ -445,7 +445,7 @@
     border-radius: 0;
   }
 
-  /* No Minimize beside the chat's full screen, its look-alike: Home and Esc leave the page. */
+  /* No Minimize beside the chat's full screen, its look-alike: Home leaves the page. */
   html[data-app-layout='wide'] .card-page-layer [data-card-header-close] {
     display: none;
   }
@@ -461,6 +461,7 @@
     --chat-top-inset: 0px;
     /* A column this narrow is all for reading. */
     --chat-reading-width: min(100%, var(--chat-reading-max));
+    --chat-thread-pad: 1.75rem;
   }
   html[data-app-layout='wide'][data-card-front][data-chat-size='full'] #ni-chat-strip-slot {
     margin: 0 0 0 var(--wide-page-left) !important;
@@ -501,6 +502,7 @@
   html[data-app-layout='wide'][data-capture-column]:not([data-card-front]):not([data-chat-size='full']) [data-live-capture-chat-area] {
     left: calc(100% - var(--wide-right-w)) !important;
     --chat-reading-width: min(100%, var(--chat-reading-max));
+    --chat-thread-pad: 1.75rem;
   }
   html[data-app-layout='wide'][data-capture-column]:not([data-card-front]):is([data-chat-size='hidden'], [data-side-cover]) :is([data-live-capture-chat-area], [data-live-capture-chat-area] *) {
     visibility: hidden !important;

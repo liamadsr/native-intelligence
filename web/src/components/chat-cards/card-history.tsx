@@ -81,6 +81,8 @@ export class CardHistory {
   private restoredCount = new Map<string, number>()
   /** What writes a channel back to the card store when Back or Forward moves it. */
   private persisters = new Map<string, (value: unknown) => void>()
+  /** Where each channel stands on the page's own top level (toTop). */
+  private tops = new Map<string, (value: unknown) => unknown>()
   /** The card this one was opened from (Back past the first step goes there). */
   private origin: CardHop | null = null
   /** The card this one's Back left for (Forward past the last step goes there). */
@@ -223,6 +225,39 @@ export class CardHistory {
     return true
   }
 
+  setTop(key: string, top: (value: unknown) => unknown) {
+    this.tops.set(key, top)
+  }
+
+  /**
+   * The page's own top level, whatever is open in it (its rail item pressed
+   * again): one new step, so Back returns to what was open. It moves the
+   * channels as Back does, `restored` included. False when the card is there.
+   */
+  toTop(): boolean {
+    const from = this.entries[this.index]
+    const to: Entry = { ...from }
+    const moved: string[] = []
+    for (const [key, top] of this.tops) {
+      if (!(key in from)) continue
+      const value = top(from[key])
+      if (same(from[key], value)) continue
+      to[key] = value
+      moved.push(key)
+    }
+    if (!moved.length) return false
+    this.onward = null
+    this.entries = [...this.entries.slice(0, this.index + 1), to].slice(-MAX_CARD_HISTORY)
+    this.index = this.entries.length - 1
+    this.merging = false
+    for (const key of moved) {
+      this.restoredCount.set(key, (this.restoredCount.get(key) ?? 0) + 1)
+      this.persisters.get(key)?.(to[key])
+    }
+    this.emit()
+    return true
+  }
+
   restored(key: string): number {
     return this.restoredCount.get(key) ?? 0
   }
@@ -248,11 +283,13 @@ export function useCardHistory(): CardHistory | null {
  *
  * Outside a card (a page drawn on its own, a test) it is plain state.
  * `{ persist: false }` moves it without writing the store (the store moved first).
+ * `top`: where the channel stands on the page's own top level (CardHistory.toTop).
  */
 export function useCardNav<T>(
   key: string,
   init: () => T,
   persist?: (value: T) => void,
+  top?: (value: T) => T,
 ): { value: T; set: (value: T, opts?: { persist?: boolean }) => void; get: () => T; restored: number } {
   const history = useCardHistory()
   const [local, setLocal] = React.useState<T>(() => (history ? (undefined as T) : init()))
@@ -263,9 +300,12 @@ export function useCardNav<T>(
   React.useSyncExternalStore(history?.subscribe ?? noopSubscribe, history?.getVersion ?? zero, history?.getVersion ?? zero)
   const persistRef = React.useRef(persist)
   persistRef.current = persist
+  const topRef = React.useRef(top)
+  topRef.current = top
   React.useEffect(() => {
     if (!history) return
     history.setPersister(key, (value) => persistRef.current?.(value as T))
+    history.setTop(key, (value) => (topRef.current ? topRef.current(value as T) : value))
   }, [history, key])
   const set = React.useCallback(
     (value: T, opts?: { persist?: boolean }) => {

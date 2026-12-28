@@ -56,6 +56,27 @@ describe('CardHistory', () => {
     expect(history.length).toBe(3)
   })
 
+  it('goes to the page’s top level in one step, kept with the card, and Back returns to what was open', async () => {
+    const history = new CardHistory()
+    const kept: unknown[] = []
+    history.setTop('open', () => null)
+    history.setTop('place', () => null)
+    history.setPersister('open', (v) => kept.push(v))
+    history.read('open', () => null)
+    history.read('place', () => null)
+    expect(history.toTop()).toBe(false)
+    history.push('place', 'projects')
+    await nextTask()
+    history.push('open', 'a')
+    await nextTask()
+    expect(history.toTop()).toBe(true)
+    expect([history.read('open', () => 'x'), history.read('place', () => 'x')]).toEqual([null, null])
+    expect(kept).toEqual([null])
+    expect(history.restored('place')).toBe(1)
+    history.go(-1)
+    expect([history.read('open', () => null), history.read('place', () => null)]).toEqual(['a', 'projects'])
+  })
+
   it('makes one step of one event’s moves, and none of a move to where it is', async () => {
     const history = new CardHistory()
     history.read('place', () => ({ at: null }))

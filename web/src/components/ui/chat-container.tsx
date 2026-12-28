@@ -18,6 +18,8 @@ export type ChatContainerRootProps = {
 export type ChatContainerContentProps = {
   children: React.ReactNode
   className?: string
+  /** Classes for the element that scrolls: StickToBottom.Content draws it, inside the root. */
+  scrollClassName?: string
 } & React.HTMLAttributes<HTMLDivElement>
 
 export type ChatContainerScrollAnchorProps = {

@@ -458,6 +458,16 @@ describe('the app rail', () => {
     layer.remove()
   })
 
+  it('takes the page in front back to its main list when its own icon is clicked again', async () => {
+    const toTop = vi.fn()
+    await render()
+    await act(async () => {
+      releases.push(holdFrontCard({ id: 'c1', spec: { kind: 'team_chat', title: 'Team chat' }, close: () => {}, toTop }))
+    })
+    await act(async () => item('team-chat')!.click())
+    expect(toTop).toHaveBeenCalledTimes(1)
+  })
+
   it('marks its Search as the rail’s search button (the palette’s flight while the top bar is hidden)', async () => {
     await render()
     expect(item('search')?.getAttribute('data-search-button')).toBe('rail')

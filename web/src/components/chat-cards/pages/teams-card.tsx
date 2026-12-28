@@ -21,7 +21,7 @@ export default function TeamsCard(props: PageCardProps) {
   const quiet = usePageCardSurface(props, { quiet: true })
   const place = usePagePlace(props)
   const { teams } = useTeams()
-  const { value: board, set: setBoard } = useCardNav<{ id: string; name: string } | null>('team_board', () => null)
+  const { value: board, set: setBoard } = useCardNav<{ id: string; name: string } | null>('team_board', () => null, undefined, () => null)
   // Where the card opened: TeamsView reads it once, then owns the selection.
   // Back or Forward to another team opens it there again (a new TeamsView).
   const teamId = place.at?.type === 'team' ? place.at.id : null

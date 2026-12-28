@@ -3,6 +3,7 @@
 import { useEffect, useRef, useCallback } from 'react'
 import { prepareEmailForDisplay } from './email-sanitize'
 import { adaptEmailColors } from './email-colors'
+import { fitEmail, wrapEmail } from './email-fit'
 import { isOpenableUrl, openExternalUrl, openInSystemBrowser } from '@/lib/open-external'
 
 interface EmailContentProps {
@@ -18,9 +19,10 @@ interface EmailContentProps {
  */
 function renderEmail(root: ShadowRoot, html: string, dark: boolean) {
   const display = prepareEmailForDisplay(html, dark)
-  root.innerHTML = display.html
+  root.innerHTML = wrapEmail(display.html)
   ;(root.host as HTMLElement).dataset.emailMode = display.mode
   if (display.mode === 'adapt') adaptEmailColors(root, display.pageBackground)
+  fitEmail(root)
 }
 
 /**
@@ -85,7 +87,29 @@ export function EmailContent({ html, senderEmail }: EmailContentProps) {
     }
     root.addEventListener('error', handleError, true)
 
+    // Its width against ours, again when either changes: the pane resized, an
+    // image arrived, quoted text opened.
+    let frame = 0
+    const refit = () => {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(() => fitEmail(root))
+    }
+    root.addEventListener('load', refit, true)
+    root.addEventListener('toggle', refit, true)
+    let width = root.host.clientWidth
+    const resized = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => {
+      // Its height follows the fit: only a new width asks for another.
+      if (root.host.clientWidth === width) return
+      width = root.host.clientWidth
+      refit()
+    })
+    resized?.observe(root.host)
+
     return () => {
+      cancelAnimationFrame(frame)
+      resized?.disconnect()
+      root.removeEventListener('load', refit, true)
+      root.removeEventListener('toggle', refit, true)
       root.removeEventListener('click', handleClick)
       root.removeEventListener('error', handleError, true)
     }

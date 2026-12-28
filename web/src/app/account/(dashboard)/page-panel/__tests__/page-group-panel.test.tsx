@@ -144,6 +144,20 @@ describe('a page group’s sub-nav', () => {
     expect(asked).toEqual([])
   })
 
+  it('the lit row takes the page back to its main list, whatever is open in it', async () => {
+    act(() => root.render(<Row />))
+    await flush()
+    const toTop = vi.fn()
+    act(() => {
+      releases.push(holdFrontCard({ id: 'contacts-1', spec: ownSpec('contacts'), close: () => {}, toTop }))
+    })
+    await flush()
+    act(() => row('contacts', 'contacts').click())
+    expect(toTop).toHaveBeenCalledTimes(1)
+    act(() => row('contacts', 'companies').click())
+    expect(toTop).toHaveBeenCalledTimes(1)
+  })
+
   it('under a record opened from inside a member page: still the group’s, the member it came from lit', async () => {
     act(() => root.render(<Row />))
     await flush()
