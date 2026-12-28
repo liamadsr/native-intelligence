@@ -81,7 +81,7 @@ export function Footer({ brandName }: { brandName?: string } = {}) {
           <div className="h-px bg-linear-to-r from-transparent via-border to-transparent" />
           <div className="pt-8 flex justify-between items-center">
             <div className="flex items-center gap-4">
-              {/* Always the dark app icon — the light/marble variant is retired. */}
+              {/* The white app icon, in light and dark alike (Liam, 2026-12-28). */}
               {!brandName && (
                 <img
                   src="/brand/ni-app-icon.png"
