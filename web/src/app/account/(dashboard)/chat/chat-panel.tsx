@@ -1661,7 +1661,7 @@ export const ChatPanel = forwardRef<ChatPanelHandle, {
       thread,
       since,
       (words) => messageQuoteText(stripSuggestionMarkers(words), REACTION_EXCERPT_CHARS),
-      store ? (id, bubble) => store.get(id, bubble) : undefined,
+      store ? (message, bubble) => store.get(message, bubble) : undefined,
     )
   }
   useEffect(() => {
@@ -3055,13 +3055,15 @@ export const ChatPanel = forwardRef<ChatPanelHandle, {
   )
   // A swipe let go on a bubble of an agent message (use-swipe-to-reply.ts): reply
   // to that bubble (the whole message when it is its only one).
+  const streamingMessageIdRef = useRef<string | null>(null)
   const handleSwipeReply = useCallback(
     (row: HTMLElement, bubbleEl: HTMLElement) => {
       const message = messagesRef.current.find((m) => m.id === row.dataset.messageRow)
       if (!message) return
       const all = [...row.querySelectorAll<HTMLElement>('.chat-message-bubble')]
       const bubble = Math.max(0, all.indexOf(bubbleEl))
-      const bubbles = messageBubbles(message)
+      // Counted as the row draws them, a reply still arriving included.
+      const bubbles = messageBubbles(message, message.id === streamingMessageIdRef.current)
       const words = stripSuggestionMarkers(bubbles[bubble] ?? '')
       const quote = messageQuoteText(words)
       if (!quote) return
@@ -3436,6 +3438,7 @@ export const ChatPanel = forwardRef<ChatPanelHandle, {
     (status === 'submitted' || status === 'streaming') && newestMessage?.role === 'assistant'
       ? newestMessage.id
       : null
+  streamingMessageIdRef.current = streamingMessageId
 
   // The latest UNANSWERED clarifying question (ask_user),
   // surfaced as a floating popout over the chat rather than inline. A question

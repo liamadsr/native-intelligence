@@ -1007,6 +1007,26 @@ html[data-sky-tone] [data-on-sky] {
   max-width: calc(100% - 2.25rem - var(--chat-panel-inset));
 }
 
+/* A folded reply's preview (reply-document.tsx): four lines of 28px set close
+   together, headings the size of the text, so its foot never cuts a line in
+   half. The full spacing is in the reader. */
+[data-reply-preview] .prose {
+  font-size: 16px;
+  line-height: 28px;
+}
+[data-reply-preview] .prose :is(p, ul, ol, li, blockquote, table, h1, h2, h3, h4, h5, h6) {
+  margin-top: 0;
+  margin-bottom: 0;
+}
+[data-reply-preview] .prose :is(h1, h2, h3, h4, h5, h6) {
+  font-size: 16px;
+  line-height: 28px;
+  font-weight: 600;
+}
+[data-reply-preview] .prose hr {
+  display: none;
+}
+
 /* A kept page waits out of sight (show-tool-card.tsx, data-card-parked): its
    animations hold still until it is on screen again. */
 [data-card-parked] *,

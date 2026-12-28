@@ -1,15 +1,16 @@
 'use client'
 
 /**
- * The long part of a reply, folded (lib/chat/split-long-reply.ts): its title
- * and the first lines fading out, a block the person opens to read. Open, it
- * takes the whole window over the same soft backdrop as a full-screen card,
- * the text on one white page (Liam's reference: a story told in a block you
- * open, not a wall of text in the chat).
+ * The long part of a reply, folded (lib/chat/split-long-reply.ts): its title,
+ * its first four lines fading out and, at its foot, how much is inside; a block
+ * the person opens to read. Open, it takes the whole window over the same soft
+ * backdrop as a full-screen card, the text on one white page as tall as the
+ * text (Liam's reference: a story told in a block you open, not a wall of text
+ * in the chat).
  */
 import * as React from 'react'
 import { createPortal } from 'react-dom'
-import { Check, Copy, Minimize2, MoreHorizontal } from 'lucide-react'
+import { Check, Copy, Maximize2, Minimize2, MoreHorizontal } from 'lucide-react'
 import { MessageContent } from '@/components/ui/message'
 import {
   DropdownMenu,
@@ -20,6 +21,8 @@ import {
 import { isOutsideCardPress } from '@/components/chat-cards/outside-card-press'
 import { followWindowDragPress, isWindowDragPress } from '@/components/chat-cards/window-drag-press'
 import { WindowDragStrip } from '@/components/desktop/window-drag-strip'
+import { useOnSkyAttr } from '@/components/sky/on-sky'
+import { replyDocumentSize } from '@/lib/chat/split-long-reply'
 import { hasTrafficLights } from '@/lib/platform'
 import { cn } from '@/lib/utils'
 
@@ -27,8 +30,13 @@ import { cn } from '@/lib/utils'
 const ROUND_BUTTON =
   'inline-flex size-11 items-center justify-center rounded-full bg-background/80 text-foreground shadow-md shadow-black/10 backdrop-blur-sm transition-colors hover:bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
 
-export function ReplyDocument({ title, body }: { title: string | null; body: string }) {
+/** `arriving`: the reply is still being written, so how much is inside isn't known yet. */
+export function ReplyDocument({ title, body, arriving = false }: { title: string | null; body: string; arriving?: boolean }) {
   const [open, setOpen] = React.useState(false)
+  const size = React.useMemo(() => (arriving ? 'Still writing' : replyDocumentSize(body)), [arriving, body])
+  const sizeId = React.useId()
+  // In the main chat the foot's words sit on the sky through the box: ink by its tone.
+  const onSky = 'data-on-sky' in useOnSkyAttr()
   return (
     <>
       {/* A div acting as the button: the preview's markdown draws buttons of
@@ -46,23 +54,38 @@ export function ReplyDocument({ title, body }: { title: string | null; body: str
           setOpen(true)
         }}
         aria-label={title ? `Open “${title}”` : 'Open the full reply'}
+        aria-describedby={sizeId}
         className="group w-full cursor-pointer self-start rounded-[28px] border border-border/60 bg-black/[0.04] p-2 text-left shadow-sm transition-shadow hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:border-white/10 dark:bg-white/[0.06]"
       >
         {title && <div className="px-3 pb-2 pt-2.5 font-serif text-[22px] font-medium leading-tight text-foreground">{title}</div>}
-        {/* A preview only: nothing in it takes a click or the focus. */}
-        <div aria-hidden inert className="pointer-events-none relative max-h-[9.5rem] overflow-hidden rounded-[20px] bg-background px-4 py-3">
-          <MessageContent markdown className="max-w-none bg-transparent p-0 text-[15px]">
+        {/* A preview only: nothing in it takes a click or the focus. Four lines, set close (tailwind.css, data-reply-preview). */}
+        <div aria-hidden inert data-reply-preview="" className="pointer-events-none relative h-[8.5rem] overflow-hidden rounded-[20px] bg-background px-4 py-3">
+          <MessageContent markdown className="max-w-none bg-transparent p-0">
             {body}
           </MessageContent>
-          <div className="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-b from-transparent to-background" />
+          <div className="absolute inset-x-0 bottom-0 h-[52px] bg-gradient-to-b from-transparent to-background to-[78%]" />
+        </div>
+        <div
+          data-reply-foot=""
+          className={cn('flex items-center justify-between gap-3 px-3 pb-0.5 pt-2 text-[13px] leading-5', onSky ? 'text-[hsl(var(--sky-ink))]' : 'text-muted-foreground')}
+        >
+          <span id={sizeId}>{size}</span>
+          <span className={cn('inline-flex items-center gap-[7px] font-medium', !onSky && 'text-foreground')}>
+            Read it all
+            <Maximize2 className="size-3.5" strokeWidth={2} />
+          </span>
         </div>
       </div>
-      {open && <ReplyReader title={title} body={body} onClose={() => setOpen(false)} />}
+      {open && <ReplyReader title={title} body={body} arriving={arriving} onClose={() => setOpen(false)} />}
     </>
   )
 }
 
-function ReplyReader({ title, body, onClose }: { title: string | null; body: string; onClose: () => void }) {
+function ReplyReader({ title, body, arriving, onClose }: { title: string | null; body: string; arriving: boolean; onClose: () => void }) {
+  // Opened while the reply is being written, its page stays at the top for as
+  // long as it is open, the end of the reply included: centering it then would
+  // move the lines being read.
+  const [fromTop] = React.useState(arriving)
   const ref = React.useRef<HTMLDivElement>(null)
   const pageRef = React.useRef<HTMLElement>(null)
   const [copied, setCopied] = React.useState(false)
@@ -146,7 +169,14 @@ function ReplyReader({ title, body, onClose }: { title: string | null; body: str
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
-      <article ref={pageRef} className="min-h-0 w-full max-w-[760px] flex-1 select-text overflow-y-auto rounded-[28px] bg-background px-6 py-8 shadow-2xl sm:px-10 sm:py-10">
+      {/* As tall as its text, centered in the room under the top bar; past that room it shrinks to it and scrolls. */}
+      <article
+        ref={pageRef}
+        className={cn(
+          'min-h-0 w-full max-w-[760px] flex-initial select-text overflow-y-auto rounded-[28px] bg-background px-6 py-8 shadow-2xl dark:border dark:border-white/10 sm:px-10 sm:py-10',
+          fromTop ? 'mb-auto' : 'my-auto',
+        )}
+      >
         {title && <h1 className="mb-6 font-serif text-[30px] font-medium leading-tight text-foreground sm:text-[34px]">{title}</h1>}
         <MessageContent markdown className="max-w-none bg-transparent p-0 text-[15px] leading-relaxed">
           {body}
