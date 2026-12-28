@@ -80,6 +80,8 @@ export async function GET() {
     overflow: hidden; text-overflow: ellipsis; margin-top: 1px;
   }
 
+  .reminder { padding: 0 14px 9px; font-size: 11px; line-height: 14px; color: var(--muted); }
+
   .progress-bar {
     height: 3px; background: var(--progress-bg);
   }
@@ -221,6 +223,7 @@ export async function GET() {
           </div>
         </div>
       </div>
+      <div class="reminder">Make sure everyone knows, and is okay with it.</div>
       <div class="progress-bar" id="progressBar">
         <div class="progress-fill" id="progressFill"></div>
       </div>
@@ -453,14 +456,17 @@ export async function GET() {
         invoke('hide_meeting_hud').catch(function() {});
       };
 
-      var HUD_COLLAPSED_HEIGHT = 86;
-      var HUD_EXPANDED_HEIGHT = 310;
+      var HUD_COLLAPSED_HEIGHT = 110;
+      var HUD_EXPANDED_HEIGHT = 334;
       var HUD_WIDTH = 380;
 
       function resizeHud(expanded) {
         var h = expanded ? HUD_EXPANDED_HEIGHT : HUD_COLLAPSED_HEIGHT;
         invoke('resize_meeting_hud', { width: HUD_WIDTH, height: h }).catch(function() {});
       }
+
+      // The desktop app opens this window at 86px, too short for the reminder line.
+      resizeHud(false);
 
       chevronBtn.onclick = function(e) {
         e.stopPropagation();
