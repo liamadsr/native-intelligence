@@ -31,9 +31,12 @@ import {
 import { useRouter, useSearchParams } from 'next/navigation'
 import { useEffect, useState } from 'react'
 import {
+  DISPOSABLE_EMAIL_MESSAGE,
+  OPEN_SIGNUP_HINT,
   WORK_EMAIL_HINT,
   WORK_EMAIL_REQUIRED_ERROR_CODE,
   WORK_EMAIL_REQUIRED_MESSAGE,
+  isDisposableEmail,
   isFreeEmailDomain,
   isWorkEmailRejection,
 } from '@/lib/auth/work-email'
@@ -68,6 +71,7 @@ export function LoginForm({
   invitedEmail = null,
   chatGptSignIn = false,
   googleOnNi = false,
+  openSignup = false,
 }: {
   /** Address an admin signup invite was issued for (resolved by the page). */
   invitedEmail?: string | null
@@ -76,6 +80,8 @@ export function LoginForm({
   /** "Sign in with Google" runs Native Intelligence's own flow on this origin
    *  (lib/auth/google-sign-in, decided by the page); else Supabase's. */
   googleOnNi?: boolean
+  /** Any address may sign up, with no card (lib/billing/open-trial, decided by the page). */
+  openSignup?: boolean
 } = {}) {
   const router = useRouter()
   const searchParams = useSearchParams()
@@ -412,7 +418,11 @@ export function LoginForm({
 
     // Inline pre-check only — the server hook is the gate that counts, and
     // it is also what lets an invited personal address through.
-    if (!viaInvite && isFreeEmailDomain(email)) {
+    if (!viaInvite && openSignup && isDisposableEmail(email)) {
+      setError(DISPOSABLE_EMAIL_MESSAGE)
+      return
+    }
+    if (!viaInvite && !openSignup && isFreeEmailDomain(email)) {
       setError(WORK_EMAIL_REQUIRED_MESSAGE)
       return
     }
@@ -630,13 +640,13 @@ export function LoginForm({
                 id="email"
                 type="email"
                 autoComplete="email"
-                placeholder={mode === 'signup' && !viaInvite ? 'you@company.com' : 'you@example.com'}
+                placeholder={mode === 'signup' && !viaInvite && !openSignup ? 'you@company.com' : 'you@example.com'}
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 required
               />
               {mode === 'signup' && !viaInvite && (
-                <p className="text-xs text-muted-foreground">{WORK_EMAIL_HINT}</p>
+                <p className="text-xs text-muted-foreground">{openSignup ? OPEN_SIGNUP_HINT : WORK_EMAIL_HINT}</p>
               )}
             </div>
 

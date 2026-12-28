@@ -1,6 +1,8 @@
 import { after } from 'next/server'
 import { requireWorkspaceMember } from '@/lib/api-auth'
 import { apiError, serverError } from '@/lib/api-errors'
+import { NEEDS_SEAT_CODE, NEEDS_SEAT_MESSAGE } from '@/lib/billing/open-trial'
+import { lacksPaidSeat } from '@/lib/billing/open-trial.server'
 import { getServiceClient } from '@/lib/supabase/service'
 import { getAgentNumber } from '@/lib/sms/agent-number'
 import { WELCOME_TEXT } from '@/lib/sms/phone-verification'
@@ -22,6 +24,8 @@ export async function POST() {
   const auth = await requireWorkspaceMember()
   if (auth instanceof Response) return auth
   const { user } = auth
+  // A number is bought and rented: never without a paid seat (migration 740).
+  if (await lacksPaidSeat(user.id)) return apiError(NEEDS_SEAT_MESSAGE, { status: 403, code: NEEDS_SEAT_CODE })
   const supabase = getServiceClient()
 
   const result = await getAgentNumber(supabase, { userId: user.id })

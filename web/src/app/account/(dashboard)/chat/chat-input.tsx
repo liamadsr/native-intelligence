@@ -1,6 +1,6 @@
 'use client'
 
-import { createContext, memo, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
+import { createContext, memo, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { AlertCircle, ArrowUp, AudioLines, FileText, FolderOpen, ImageIcon, Lock, MousePointerClick, Paperclip, Plus, X, type LucideIcon } from 'lucide-react'
 import { EntityIcon } from '@/components/entities/entity-icon'
@@ -69,7 +69,11 @@ import {
   VoiceTranscript,
 } from './voice-controls'
 import { MicPicker } from './mic-picker'
+import { useAppLayout } from '@/components/use-app-layout'
+import { mediaMatches, subscribeMedia } from '@/lib/media-query'
 import { ComposerCaptureButton, type ComposerRecording } from './composer-capture-button'
+import { ComposerPlusMenu } from './composer-plus-menu'
+import { ComposerRecordingPill } from './composer-recording-pill'
 import type { ComposerEnvironment, ComposerFolders } from './composer-state'
 import { EnvironmentSelector } from '@/components/environments/environment-selector'
 import { CodeAgentPicker, CodeFolderPicker, CodeModelLine, CodeNoticeLine, ComposerTabs } from './composer-code-controls'
@@ -86,6 +90,10 @@ export interface ChatInputVoice {
 
 /** The composer's arrangement (ChatInput's `layout`). */
 export type ChatInputLayout = 'stacked' | 'inline'
+
+const FROM_MD = '(min-width: 768px)'
+const isFromMd = () => mediaMatches(FROM_MD)
+const subscribeFromMd = (onChange: () => void) => subscribeMedia(FROM_MD, () => onChange())
 
 /** One item of the + menu's Create group (a host's own: `createItems`). */
 export interface ComposerCreateItem {
@@ -1129,6 +1137,14 @@ export const ChatInput = memo(function ChatInput({
   const underRowOn = !!unavailable?.agent || environmentOn || !!code
   // A send the Code tab can't make now (a cloud environment, no folder, one
   // already going out): send stays off, and the line under the box says why.
+  const wideLayout = useAppLayout() === 'wide'
+  const fromMd = useSyncExternalStore(subscribeFromMd, isFromMd, () => false)
+  const widePlus = wideLayout && fromMd && mainComposer && !!recording
+  const openPlusMenu = (open: boolean) => {
+    setPlusMenuOpen(open)
+    // Local agents can be switched on (or off) on the Mac meanwhile.
+    if (open) folders?.recheck()
+  }
   const codeHeld = codeActive && !!code && (!!code.blocker || code.sending)
   // Something staged for the Chat tab (files, mentions, a skill, a selection): the Code tab says it isn't sent.
   const codeStaged =
@@ -1489,16 +1505,25 @@ export const ChatInput = memo(function ChatInput({
           className={inline ? 'flex min-h-[38px] items-center gap-1' : 'flex items-center gap-1.5 pb-0.5'}
           style={inline ? undefined : CONTROLS_ROW_PADDING}
         >
+          {/* The wide layout, from `md` up, in Code too: a recording's timer first, then a "+" that starts one. */}
+          {widePlus && recording && (
+            <>
+              {recording.isRecording && <ComposerRecordingPill recording={recording} />}
+              <ComposerPlusMenu
+                recording={recording}
+                open={plusMenuOpen}
+                onOpenChange={openPlusMenu}
+                onPickFiles={filesOff ? null : handleFileSelect}
+                folder={!codeActive && folders?.canPick ? { picking: folders.picking, pick: folders.pickFolder } : null}
+              />
+            </>
+          )}
           {/* "+" menu: files (or photos). Not in Code: the coding agent gets
               the words, and its folder is picked under the box. */}
-          {!codeActive && (
+          {!codeActive && !widePlus && (
           <Popover
             open={plusMenuOpen}
-            onOpenChange={(open) => {
-              setPlusMenuOpen(open)
-              // Local agents can be switched on (or off) on the Mac meanwhile.
-              if (open) folders?.recheck()
-            }}
+            onOpenChange={openPlusMenu}
           >
             <PopoverTrigger asChild>
               <Button
@@ -1598,7 +1623,7 @@ export const ChatInput = memo(function ChatInput({
           {/* Capture (the main chat's composer, given the recording): the record
               icon left of the mic, or a recording's controls
               (composer-capture-button.tsx). */}
-          {/* Below `md` only: from `md` up Capture is in the top bar's right header (top-bar/top-bar.tsx; Liam, 11-09). */}
+          {/* Below `md` only: from `md` up Capture is in the top bar's right header (top-bar/top-bar.tsx; Liam, 11-09), or in the "+" in the wide layout. */}
           {mainComposer && recording && (
             <div data-composer-capture-phone-only="" className="contents md:hidden">
               <ComposerCaptureButton recording={recording} />

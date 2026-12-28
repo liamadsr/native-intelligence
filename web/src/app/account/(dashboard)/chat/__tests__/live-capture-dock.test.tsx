@@ -23,11 +23,14 @@ const rec = vi.hoisted(() => ({
   value: null as null | { captureId: string | null; isRecording: boolean; isStarting: boolean; isPaused: boolean },
 }))
 
+vi.mock('@/lib/media-query', async (original) => ({ ...(await original<object>()), mediaMatches: () => true, subscribeMedia: () => () => {} }))
 vi.mock('@/hooks/recording-context', () => ({
   useOptionalRecordingStable: () => rec.value,
 }))
 
 import { DOCK_CARD_HEIGHT, LiveCaptureDockLayout, useLiveCaptureDockSlot, type LiveCaptureDockSlot } from '../live-capture-dock'
+import { applyAppLayout, getChatSize, setChatSize } from '@/lib/app-layout'
+import { getSidePanelState } from '../../side-panels/side-panel-store'
 import {
   DOCK_COMPOSER_CLEARANCE_REM,
   DOCK_SLIDE_MS,
@@ -218,5 +221,47 @@ describe('LiveCaptureDockLayout', () => {
     recording('cap-1', { isRecording: false })
     render({ attach: false })
     expect(dock()).toBeNull()
+  })
+})
+
+describe('LiveCaptureDockLayout in the wide layout', () => {
+  const html = document.documentElement
+  beforeEach(() => applyAppLayout('wide'))
+  afterEach(() => act(() => applyAppLayout('floating')))
+
+  it('makes the notes the main column: no slide, no card size, and the left list stays', () => {
+    recording('cap-1')
+    render()
+    expect(dock()!.getAttribute('data-live-capture-dock-mode')).toBe('column')
+    expect(dock()!.className).not.toContain('translate')
+    expect(dock()!.querySelector<HTMLElement>('[data-live-capture-dock-body]')!.style.height).toBe('')
+    expect(html.hasAttribute('data-capture-column')).toBe(true)
+    expect(getSidePanelState()).toMatchObject({ captureColumn: true, captureDock: false })
+  })
+
+  it('stays when a press in the chat would have put the card away', () => {
+    recording('cap-1')
+    render({ away: true })
+    expect(dock()!.hasAttribute('inert')).toBe(false)
+    expect(html.hasAttribute('data-capture-column')).toBe(true)
+  })
+
+  it('brings a full screen chat back to its column when a capture starts', () => {
+    setChatSize('full')
+    recording('cap-1')
+    render()
+    expect(getChatSize()).toBe('side')
+  })
+
+  it('leaves no empty column when the capture ends, and the chat is the same one throughout', () => {
+    render()
+    const chat = container.querySelector('[data-chat]')
+    recording('cap-1')
+    render()
+    recording(null)
+    render()
+    expect(html.hasAttribute('data-capture-column')).toBe(false)
+    expect(getSidePanelState().captureColumn).toBe(false)
+    expect(container.querySelector('[data-chat]')).toBe(chat)
   })
 })

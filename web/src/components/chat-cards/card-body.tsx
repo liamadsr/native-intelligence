@@ -62,6 +62,7 @@ import { CardHeaderSlot, CardHeaderSlotsProvider, useCardHeaderSlots } from './c
 import { CardErrorBoundary } from './card-error-boundary'
 import { WindowPropertiesButton, WindowPropertiesProvider, WindowPropertiesSidebar, useWindowPropertiesSidebarShown, type PropertiesFrame } from '@/components/views/window-properties'
 import { cn } from '@/lib/utils'
+import { useAppLayout } from '@/components/use-app-layout'
 import { CardOverlay, CardCovered } from './card-covered'
 import type { CardListNav } from '@/components/views/unified-view-layout'
 import { pageOfCard } from '@/app/account/(dashboard)/rail/rail-pages'
@@ -579,7 +580,9 @@ function useRoomForProperties(row: React.RefObject<HTMLDivElement | null>, fullS
  */
 function CardProperties({ focused, fullScreen, children }: { focused: boolean; fullScreen: boolean; children: React.ReactNode }) {
   const rowRef = React.useRef<HTMLDivElement>(null)
-  const embedded = useRoomForProperties(rowRef, fullScreen)
+  // In the wide layout the chat is the one column beside a page (Liam, 12-27): the properties stay behind their button.
+  const floating = useAppLayout() !== 'wide'
+  const embedded = useRoomForProperties(rowRef, fullScreen && floating) && floating
   const frame = React.useMemo<PropertiesFrame>(() => ({ isFocused: focused, tucked: false, embedded }), [focused, embedded])
   return (
     <WindowPropertiesProvider frame={frame}>

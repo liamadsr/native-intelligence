@@ -208,6 +208,22 @@ describe('a chat turn', () => {
     expect(names).not.toContain('not_a_registry_tool')
   })
 
+  it('lists what our models start with first, then the board’s, then the rest', () => {
+    const names = chatTurnToolEntries(new Set(['add_calendar_note', 'list_contacts', 'list_actions', 'find', 'get_calendar_events'])).map((t) => t.name)
+    expect(names.slice(0, 3)).toEqual([JOB_BRIEF_TOOL, 'find', 'get_calendar_events'])
+    expect(names.indexOf('list_actions')).toBeLessThan(names.indexOf('list_contacts'))
+  })
+
+  it('hands Codex on today’s app a long brief in parts', async () => {
+    const brief = vi.fn(async () => ({ instructions: 'line\n'.repeat(6_000), message: 'hi' }))
+    const codex = { ...CHAT_BODY, session: { ...CHAT_BODY.session, worker: 'codex', appVersion: '0.2.126' } }
+    const first = (await chatTurnToolPrecheck(claimed, codex, { toolName: JOB_BRIEF_TOOL, input: {} }, { ...ok, brief })) as unknown as { answer: { body: { output: { part: number; parts: number } } } }
+    expect(first.answer.body.output).toMatchObject({ part: 1, parts: 4 })
+    const last = (await chatTurnToolPrecheck(claimed, codex, { toolName: JOB_BRIEF_TOOL, input: { part: 4 } }, { ...ok, brief })) as unknown as { answer: { body: { output: { text: string } } } }
+    expect(last.answer.body.output.text).toContain('# message\nhi')
+    expect(brief).toHaveBeenCalledTimes(1)
+  })
+
   it('tells the agent its finish is the reply, and a scheduled turn how to stay quiet', () => {
     expect(chatTurnHowToAnswer('main_messages')).toContain('Your finish summary IS your reply')
     expect(chatTurnHowToAnswer('main_messages')).not.toContain('[quiet]')
@@ -223,7 +239,7 @@ describe('a chat turn', () => {
 
   it('unwraps call_tool and hands the inner call to the worker path', async () => {
     const out = await chatTurnToolPrecheck(claimed, CHAT_BODY, { toolName: 'call_tool', input: { name: 'list_contacts', input: { q: 'a' } } }, ok)
-    expect(out).toEqual({ call: { toolName: 'list_contacts', input: { q: 'a' } } })
+    expect(out).toEqual({ call: { toolName: 'list_contacts', input: { q: 'a' } }, reason: 'slack' })
   })
 
   it('refuses a withheld tool', async () => {
@@ -249,7 +265,7 @@ describe('a chat turn', () => {
     const refused = { answer: { status: 403, body: expect.objectContaining({ code: 'SERVER_TURN_READ_ONLY' }) } }
 
     it('the digest stays read-only: a read runs, a write is refused', async () => {
-      expect(await chatTurnToolPrecheck(turn('digest'), CHAT_BODY, { toolName: 'list_contacts', input: {} }, ok)).toEqual({ call: { toolName: 'list_contacts', input: {} } })
+      expect(await chatTurnToolPrecheck(turn('digest'), CHAT_BODY, { toolName: 'list_contacts', input: {} }, ok)).toEqual({ call: { toolName: 'list_contacts', input: {} }, reason: 'digest' })
       for (const toolName of ['create_action', 'send_email', 'delete_action', 'update_contact']) {
         expect(await chatTurnToolPrecheck(turn('digest'), CHAT_BODY, { toolName, input: {} }, ok), toolName).toEqual(refused)
       }

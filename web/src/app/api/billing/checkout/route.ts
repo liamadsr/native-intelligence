@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { getStripe, safeCheckoutOrigin } from '@/lib/stripe'
 import { classifyBillingAccess, TRIAL_DAYS } from '@/lib/billing/access'
+import { readMyOpenTrial } from '@/lib/billing/open-trial.server'
 import type { SubscriptionRow } from '@/app/api/billing/status/pick-subscription'
 
 /**
@@ -14,6 +15,10 @@ import type { SubscriptionRow } from '@/app/api/billing/status/pick-subscription
  *
  * Anyone who has held a real Stripe subscription before (a canceled trial, a
  * lapsed seat) gets no second trial: the Checkout charges immediately.
+ *
+ * So does anyone who has had a trial with no card (migration 740): a second
+ * free week, this one with no cap, is not theirs. They may subscribe while
+ * that trial still runs.
  *
  * Body (optional): { return: 'start-trial' | 'billing' } — where Stripe sends
  * the user back. The success URL carries the Checkout session id so the page
@@ -84,7 +89,7 @@ export async function POST(request: Request) {
     const cancelUrl =
       returnTo === 'start-trial' ? `${origin}/account/start-trial` : `${origin}/account/settings/billing`
 
-    const withTrial = !access.hasUsedTrial
+    const withTrial = !access.hasUsedTrial && !(await readMyOpenTrial(supabase))
 
     const session = await stripe.checkout.sessions.create({
       mode: 'subscription',

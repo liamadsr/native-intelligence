@@ -279,7 +279,7 @@ After the call
 type ClaimType = 'fact' | 'open_question' | 'inference' | 'decision_summary'
 type ClaimRelation = 'related_to' | 'depends_on' | 'supersedes'
 /** A seeded entity: 'capture', 'project', 'doc:brief', 'doc:playbook', 'co:<slug>', 'ct:<email>', 'act:<task key>'. */
-type Ref = string
+export type Ref = string
 
 interface ClaimSeed {
   key: string
@@ -459,19 +459,30 @@ export async function deleteClaimLinks(admin: SupabaseClient, workspaceId: strin
   return n
 }
 
-async function seedKnowledge(ctx: Ctx, refs: { projectId: string; captureId: string; contacts: ContactMap }): Promise<void> {
-  const { admin, workspaceId, memberId } = ctx
+/** What each entity a claim can point at is called, by Ref. */
+export function entityLabels(): Map<Ref, string> {
+  const labels = new Map<Ref, string>([['capture', CAPTURE_TITLE], ['project', PROJECT_NAME]])
+  for (const c of COMPANIES) {
+    labels.set(`co:${c.name.split(' ')[0].toLowerCase()}`, c.name)
+    for (const p of c.contacts) labels.set(`ct:${p.email}`, `${p.first} ${p.last}`)
+  }
+  for (const d of DOCUMENTS) labels.set(d.title.startsWith('Larkspur') ? 'doc:brief' : 'doc:playbook', d.title)
+  for (const a of ACTIONS) labels.set(`act:${a.key}`, a.title)
+  return labels
+}
 
-  // Every seeded entity a claim can point at, by Ref.
-  const ids = new Map<Ref, string>([['capture', refs.captureId], ['project', refs.projectId]])
-  const companies = check('company', await admin.from('company').select('id, name').eq('workspace_id', workspaceId).contains('metadata', SEED))
-  for (const c of companies ?? []) ids.set(`co:${(c.name as string).split(' ')[0].toLowerCase()}`, c.id as string)
-  for (const [email, c] of refs.contacts) ids.set(`ct:${email}`, c.id)
-  const docs = check('document', await admin.from('document').select('id, title').eq('workspace_id', workspaceId).contains('frontmatter', SEED))
-  for (const d of docs ?? []) ids.set((d.title as string).startsWith('Larkspur') ? 'doc:brief' : 'doc:playbook', d.id as string)
-  const acts = check('actions', await admin.from('actions').select('id, context_data').eq('workspace_id', workspaceId).contains('context_data', SEED))
-  for (const a of acts ?? []) ids.set(`act:${(a.context_data as { demo_key: string }).demo_key}`, a.id as string)
+export interface KnowledgeRows {
+  claimRows: Record<string, unknown>[]
+  sourceRows: Record<string, unknown>[]
+  linkRows: Record<string, unknown>[]
+}
 
+/**
+ * The claims and everything they link to, as rows, given the row id of each
+ * entity by Ref. No I/O: scripts/build-demo-knowledge-map.ts draws the website
+ * demo's knowledge map from the same rows.
+ */
+export function knowledgeRows(workspaceId: string, memberId: string, ids: Map<Ref, string>): KnowledgeRows {
   const companyOfContact = new Map<string, Ref>()
   for (const c of COMPANIES) for (const p of c.contacts) companyOfContact.set(`ct:${p.email}`, `co:${c.name.split(' ')[0].toLowerCase()}`)
   const projectActions = new Set(ACTIONS.filter((a) => a.project).map((a) => `act:${a.key}`))
@@ -540,6 +551,25 @@ async function seedKnowledge(ctx: Ctx, refs: { projectId: string; captureId: str
     for (const ref of c.commits ?? []) link(entityType(ref), resolve(ref), 'committed_to', 2)
     for (const [other, relation] of c.claims ?? []) link('claim', claimId(other), relation, 3)
   }
+
+  return { claimRows, sourceRows, linkRows }
+}
+
+async function seedKnowledge(ctx: Ctx, refs: { projectId: string; captureId: string; contacts: ContactMap }): Promise<void> {
+  const { admin, workspaceId, memberId } = ctx
+
+  // Every seeded entity a claim can point at, by Ref.
+  const ids = new Map<Ref, string>([['capture', refs.captureId], ['project', refs.projectId]])
+  const companies = check('company', await admin.from('company').select('id, name').eq('workspace_id', workspaceId).contains('metadata', SEED))
+  for (const c of companies ?? []) ids.set(`co:${(c.name as string).split(' ')[0].toLowerCase()}`, c.id as string)
+  for (const [email, c] of refs.contacts) ids.set(`ct:${email}`, c.id)
+  const docs = check('document', await admin.from('document').select('id, title').eq('workspace_id', workspaceId).contains('frontmatter', SEED))
+  for (const d of docs ?? []) ids.set((d.title as string).startsWith('Larkspur') ? 'doc:brief' : 'doc:playbook', d.id as string)
+  const acts = check('actions', await admin.from('actions').select('id, context_data').eq('workspace_id', workspaceId).contains('context_data', SEED))
+  for (const a of acts ?? []) ids.set(`act:${(a.context_data as { demo_key: string }).demo_key}`, a.id as string)
+
+  const { claimRows, sourceRows, linkRows } = knowledgeRows(workspaceId, memberId, ids)
+  const claimId = (key: string) => seededUuid(workspaceId, `claim:${key}`)
 
   const existing = check('claim', await admin.from('claim').select('id').eq('workspace_id', workspaceId).in('id', claimRows.map((r) => r.id as string)))
   const have = new Set((existing ?? []).map((r) => r.id as string))

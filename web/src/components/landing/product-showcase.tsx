@@ -4,7 +4,7 @@
  * The real app, on the page. Each tab is a screen of Native Intelligence
  * itself on a made-up studio's workspace: the app, running in a frame from a
  * recording (components/demo/demo-frame.tsx), over a picture of that same
- * screen which the recorder took (public/screens/demo). The picture is what a
+ * screen (public/screens/demo). The picture is what a
  * phone gets, and what shows until the app is up. A row of tabs names each
  * screen; it changes on its own every few seconds while it is on screen,
  * with the active tab filling as its time runs, and a click picks one and
@@ -51,7 +51,7 @@ const SCREENS = [
     tab: 'Tasks',
     live: 'tasks',
     src: '/screens/demo/tasks.webp',
-    alt: 'The task list: ten open tasks, each with its identifier, project, priority, due date and status',
+    alt: 'The task list: nine open tasks, each with its identifier, project, priority, due date and status, and the chat beside it',
     caption:
       'Your open tasks, each with its identifier, project, priority and due date.',
   },
@@ -59,7 +59,7 @@ const SCREENS = [
     tab: 'Meetings',
     live: 'meeting',
     src: '/screens/demo/meeting.webp',
-    alt: 'A finished meeting’s notes: overview, goals and discussion, with the date, length, project and participants beside them',
+    alt: 'A finished meeting’s notes: overview, goals and discussion, with the chat beside them',
     caption:
       'A finished call: the overview, goals, discussion and next steps, ready when you hang up.',
   },
@@ -67,7 +67,7 @@ const SCREENS = [
     tab: 'Memory',
     live: 'knowledge',
     src: '/screens/demo/knowledge.webp',
-    alt: 'The knowledge page: facts, decisions and open questions the workspace has learned, each with how sure it is',
+    alt: 'The knowledge map: what the workspace has learned, drawn as a graph around the clients, people, documents and tasks it is about, and the chat beside it',
     caption:
       'What the workspace knows: the facts, decisions and open questions from your calls, mail and docs.',
   },

@@ -132,7 +132,7 @@ build when a name from `scripts/open-source/denylist.txt` turns up in either.
 
 ### Tech Stack
 - Next.js 16 (App Router), React 19, TypeScript
-- Tailwind CSS with custom Switzer font
+- Tailwind CSS, Inter for the app and Noto Serif for headlines
 - Supabase (PostgreSQL, Auth, Realtime)
 - Inngest for background workflows
 - Stripe for payments
@@ -171,9 +171,40 @@ build when a name from `scripts/open-source/denylist.txt` turns up in either.
 
 ## Styling
 
-- Tailwind CSS with custom `Switzer` font family
+- Tailwind CSS. Fonts: Inter (`font-sans`) for the app, Noto Serif (`font-heading`) for headlines
 - Dark mode enabled via `class` strategy
 - Path alias: `@/*` maps to `./src/*`
+
+### Look and layout
+
+The app has two layouts (Settings › Preferences › Layout, `src/lib/app-layout.ts`). Design and check
+new UI in **Full width** first, then once in **Floating**. A phone (under `md`) looks the same in both.
+
+- **Full width (`wide`) is the default since 2026-12-28.** Everything about its look is in
+  `src/styles/app-layout-wide.css`, under `html[data-app-layout='wide']`. Three columns, each from
+  the window's top edge to its bottom edge with its own controls in its first 48px: the sections at
+  the left (248px), one page or the chat in the middle, one side column at the right (380px). People
+  drag the two edges (`src/lib/wide-columns.ts`).
+  - The outer columns are a shade off the middle one (`--wide-outer`, `--wide-main`), with one thin
+    line between (`--wide-line`). No cards, shadows, blur or rounded corners around a page.
+  - The right column shows one thing at a time: Chat, Recent, Incoming (tabs in words) or the page's
+    properties. Never put a second panel beside the page. Pages have no chat bar of their own.
+  - Each section has a color (`--section-*`), on its icon only, with a soft fill
+    (`rail/nav-icon.tsx`). A new section needs one, in light and dark, and its icon there.
+  - Blue means "yours or new": the picked row (`--wide-selected`, `--wide-selected-ink`), unread
+    (`--wide-unread`), the person's own words in chat (`--wide-own-words`) and the logo's dot. Not
+    buttons, not decoration. The agent's replies are plain text, without a bubble.
+  - Rows are 32px, 29px inside an open section, 13.5px text, 8px corners. Buttons at a column's top
+    are 28px with a 17px icon.
+  - A capture starts from the chat field's "+" menu and shows as a timer in that field.
+- **Floating** is the first look, kept as a choice: glass panels over a background.
+- **Backgrounds** (`src/lib/app-background.ts`) are kept per layout: Full width starts with none,
+  Floating with the sky.
+- **The public pages' demo** (`src/app/demo`, `src/components/demo`) runs this same app.
+  `components/theme-script.tsx` picks its layout, and its crops (`demo-screens.ts`) and pictures
+  (`public/screens/demo`) are measured for that one: change them together.
+- **Logo:** `src/components/logo.tsx` and `public/brand/`, and no other drawing of it. The letter is
+  black on light and white on dark, the ball is blue on both, and the app icon is a white tile.
 
 ## External Links
 

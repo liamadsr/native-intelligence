@@ -52,6 +52,7 @@ import {
   type LocalAgentMode,
   type LocalAgentStatus,
 } from './store'
+import { chatTurnOfKey } from './chat-turn-key'
 import { codeJobClaimRequest } from './code-thread'
 import { cleanLocalModels, mirrorBackgroundAgents, mirrorLocalModels, takeLocalModelRequests, type LocalModelsReport, type PendingLocalModelRequestOut } from './local-models'
 import { revivalRefusedReason } from './transcript-view'
@@ -1175,6 +1176,27 @@ async function lastStoredMessage(svc: Svc, userId: string, sessionId: string): P
 }
 
 /**
+ * What a main-agent turn that ended with no finish says: the agent's last
+ * words since the message that opened the turn (a session may answer many:
+ * store.ts continueChatTurnSession), or nothing when it spoke none, or when
+ * an error came after them (the row's `error` then says why). An earlier
+ * turn's answer is never this one's.
+ */
+async function lastTurnWords(svc: Svc, userId: string, sessionId: string): Promise<string> {
+  const { data } = await svc
+    .from('local_agent_event')
+    .select('kind, payload')
+    .eq('session_id', sessionId)
+    .eq('user_id', userId)
+    .in('kind', ['message', 'inbound', 'error'])
+    .order('id', { ascending: false })
+    .limit(1)
+    .maybeSingle()
+  const row = data as { kind?: string; payload?: { text?: unknown } } | null
+  return row?.kind === 'message' && typeof row.payload?.text === 'string' ? row.payload.text : ''
+}
+
+/**
  * The session's open question is the Mac body's to its teammate: the newest
  * server `ask` (askTeammate) holds the open question's words, and is newer
  * than the newest device `ask` of the session's current run. Another run's
@@ -1227,10 +1249,18 @@ async function applyDerived(
 ): Promise<DbSession> {
   let current = row
   for (let attempt = 0; attempt < 2; attempt++) {
+    const answersTurns = !!chatTurnOfKey(current.idempotency_key)
     const serverAsk = current.last_signal === 'ask' && (await serverAskIsNewest(svc, current))
     let derived = deriveFromEvents(current, events, { serverAsk })
-    if (derived.needsLastMessage) {
+    if (derived.needsLastMessage && !answersTurns) {
       derived = deriveFromEvents(current, events, { serverAsk, lastMessage: await lastStoredMessage(svc, current.user_id, current.id) })
+    }
+    // A main-agent turn that ended with no finish: its last words are its reply
+    // (own-agent-turn-brief.ts followUpText asks for just that). Written as the
+    // finish, so an open session with no signal is one that hasn't answered.
+    if (answersTurns && derived.turnEnded && !derived.askedAtEnd && !('last_signal' in derived.patch ? derived.patch.last_signal : current.last_signal)) {
+      derived.patch.last_signal = 'finish'
+      derived.patch.last_signal_text = (await lastTurnWords(svc, current.user_id, current.id)).slice(0, 20_000)
     }
     const nextTurnText = derived.turnEnded && !derived.askedAtEnd ? current.pending_turn_text ?? null : null
     const patch: Record<string, unknown> = {

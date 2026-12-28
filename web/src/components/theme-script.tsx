@@ -3,7 +3,11 @@ import {
   BACKGROUND_STORAGE_KEY,
   DEFAULT_BACKGROUND_ID,
   GLASS_BACKGROUND_ID,
+  WIDE_BACKGROUND_STORAGE_KEY,
+  WIDE_DEFAULT_BACKGROUND_ID,
 } from '@/lib/app-background'
+import { APP_LAYOUT_ATTR, APP_LAYOUT_STORAGE_KEY, CHAT_HIDDEN_STORAGE_KEY, CHAT_SIZE_ATTR, DEFAULT_APP_LAYOUT } from '@/lib/app-layout'
+import { WIDE_COLUMNS_STORAGE_KEY } from '@/lib/wide-columns'
 import {
   CUSTOM_BG_LIGHT_KEY,
   CUSTOM_BG_DARK_KEY,
@@ -11,6 +15,9 @@ import {
   CUSTOM_BG_DARK_VAR,
 } from '@/lib/custom-background'
 import { MATCH_MEDIA_SHIM_SCRIPT } from '@/lib/media-query'
+
+/** Where the demo's frames are served (components/demo/demo-frame.tsx). */
+const DEMO_PATH = '/demo/'
 
 /**
  * Inline script that runs before React hydration to prevent flash.
@@ -49,12 +56,31 @@ export function ThemeScript() {
         var vars = isDark ? (themes[themeId] && themes[themeId].dark) : (themes[themeId] && themes[themeId].light);
         if (vars) { Object.keys(vars).forEach(function(k) { document.documentElement.style.setProperty(k, vars[k]); }); }
       }
-      var bgId = localStorage.getItem('${BACKGROUND_STORAGE_KEY}') || '${DEFAULT_BACKGROUND_ID}';
+      // The layout (lib/app-layout.ts), before first paint so the other one never flashes: full width unless the person picked floating.
+      // The public pages' demo frames (components/demo) are a picture of the app as it starts, cut to measure: there the visitor's own picks don't count.
+      var picks = location.pathname.indexOf('${DEMO_PATH}') === 0 ? { getItem: function() { return null; } } : localStorage;
+      var isWide = (picks.getItem('${APP_LAYOUT_STORAGE_KEY}') || '${DEFAULT_APP_LAYOUT}') === 'wide';
+      if (isWide) {
+        document.documentElement.setAttribute('${APP_LAYOUT_ATTR}', 'wide');
+        document.documentElement.setAttribute('${CHAT_SIZE_ATTR}', picks.getItem('${CHAT_HIDDEN_STORAGE_KEY}') === '1' ? 'hidden' : 'side');
+      }
+      // Its columns as the person left them (lib/wide-columns.ts); on their own, so a bad value stops nothing else.
+      try {
+        var columns = JSON.parse(picks.getItem('${WIDE_COLUMNS_STORAGE_KEY}') || '{}');
+        // The chat's own width, from when each thing at the right had one.
+        if (typeof columns.right !== 'number') columns.right = columns.chat;
+        ['list', 'right'].forEach(function(id) {
+          if (typeof columns[id] === 'number') document.documentElement.style.setProperty('--wide-' + id + '-set', columns[id] + 'px');
+        });
+      } catch (e) {}
+      var defaultBgId = isWide ? '${WIDE_DEFAULT_BACKGROUND_ID}' : '${DEFAULT_BACKGROUND_ID}';
+      // Full width has the background picked for it, else the one picked before it was the default (app-background.ts).
+      var bgId = (isWide && picks.getItem('${WIDE_BACKGROUND_STORAGE_KEY}')) || picks.getItem('${BACKGROUND_STORAGE_KEY}') || defaultBgId;
       // Glass is desktop-only (app-background.ts availableBackgrounds). The
       // page only goes see-through once the desktop confirms
       // (window-backdrop-sync.tsx); here it just keeps the sky from starting.
       if (bgId === '${GLASS_BACKGROUND_ID}' && !document.documentElement.hasAttribute('data-desktop')) {
-        bgId = '${DEFAULT_BACKGROUND_ID}';
+        bgId = defaultBgId;
       }
       document.documentElement.setAttribute('data-app-bg', bgId);
       // Apply any uploaded custom background images as CSS variables BEFORE

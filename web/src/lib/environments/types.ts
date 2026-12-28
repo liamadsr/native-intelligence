@@ -112,7 +112,7 @@ export interface CodingAgentSpec {
 export const CODING_AGENTS: readonly CodingAgentSpec[] = [
   { id: 'claude-code', label: 'Claude Code', minAppVersion: null, minBackgroundVersion: null },
   { id: 'codex', label: 'Codex', minAppVersion: null, minBackgroundVersion: [0, 2, 123] },
-  { id: 'copilot', label: 'GitHub Copilot', minAppVersion: [0, 2, 125], minBackgroundVersion: [0, 2, 125] },
+  { id: 'copilot', label: 'GitHub Copilot', minAppVersion: [0, 2, 126], minBackgroundVersion: [0, 2, 127] },
 ]
 
 /** A known coding agent's row, or null for any other id. Pure. */
@@ -136,7 +136,7 @@ export const KNOWN_CODING_AGENTS: readonly MacWorkerOffer[] = CODING_AGENTS.map(
 const OFFERS_INSTALLED_CODING_AGENTS = [0, 2, 122]
 
 /** Whether `appVersion` ("0.2.122") is at least `min`. Unknown version: no. */
-function appVersionAtLeast(appVersion: string | null | undefined, min: readonly number[]): boolean {
+export function appVersionAtLeast(appVersion: string | null | undefined, min: readonly number[]): boolean {
   const m = /^(\d+)\.(\d+)\.(\d+)/.exec(appVersion ?? '')
   if (!m) return false
   for (let i = 0; i < 3; i++) {
@@ -157,7 +157,7 @@ export function knowsCodingAgent(worker: string, appVersion: string | null | und
   return !min || appVersionAtLeast(appVersion, min)
 }
 
-/** This computer's app starts `worker` restricted, so it can run background jobs on it (Codex 0.2.123 on, GitHub Copilot 0.2.126 on). Unknown version: no for an agent with a floor. */
+/** This computer's app starts `worker` restricted, so it can run background jobs on it (Codex 0.2.123 on, GitHub Copilot 0.2.127 on). Unknown version: no for an agent with a floor. */
 export function runsBackgroundJobsOn(worker: string, appVersion: string | null | undefined): boolean {
   const min = codingAgentSpec(worker)?.minBackgroundVersion
   return !min || appVersionAtLeast(appVersion, min)

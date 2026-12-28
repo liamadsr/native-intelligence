@@ -17,7 +17,26 @@ vi.mock('sonner', () => ({ toast: Object.assign(vi.fn(), { success: vi.fn(), err
 vi.mock('@/components/desktop-titlebar', () => ({ useHasTrafficLights: () => false, useIsDesktop: () => false }))
 vi.mock('@/app/account/(dashboard)/views/team-chat-view', () => ({ TeamChatView: () => null }))
 vi.mock('@/components/email/email-layout', () => ({ EmailLayout: () => null }))
-vi.mock('../../chat/for-you-column', () => ({ useForYouEntries: () => [] }))
+const forYou = vi.hoisted(() => ({ entries: [] as unknown[] }))
+vi.mock('../../chat/for-you-column', async () => {
+  const { forYouDoubles, NO_DOUBLES } = await import('@/lib/inbox/for-you-doubles')
+  let last: { of: unknown[]; is: unknown } | null = null
+  return {
+    useForYouEntries: () => forYou.entries,
+    useForYouDoubles: (on: boolean) => {
+      if (!on) return NO_DOUBLES
+      if (last?.of !== forYou.entries) last = { of: forYou.entries, is: forYouDoubles(forYou.entries as never) }
+      return last.is
+    },
+  }
+})
+const SHARED = vi.hoisted(() => ({ work: { rows: [] }, attention: { items: [] }, counts: new Map() }))
+vi.mock('@/components/work/agent-work-provider', () => ({ useOptionalAgentWorkShared: () => SHARED, useOptionalAgentWork: () => null }))
+// The group's own tests are its (components/attention): here, what it is given.
+vi.mock('@/components/attention/for-you-group', () => ({
+  ForYouGroup: ({ entries, all }: { entries: Array<{ id: string }>; all?: boolean }) => <div data-group={all ? 'all' : 'top'}>{entries.map((e) => e.id).join()}</div>,
+  GroupHeading: ({ children }: { children: string }) => <h3 data-incoming-heading="">{children}</h3>,
+}))
 vi.mock('../../side-panels/side-panels', async () => {
   const store = await import('../../side-panels/side-panel-store')
   return {
@@ -62,6 +81,7 @@ const opened: unknown[] = []
 const onOpen = (e: Event) => opened.push((e as CustomEvent).detail)
 
 beforeEach(() => {
+  forYou.entries = []
   __resetInboxStoreForTests()
   __resetHomeSideForTests()
   window.localStorage.clear()
@@ -113,6 +133,63 @@ describe('Inbox’s panel', () => {
     // The filter narrows the one list.
     act(() => setInboxFilter({ status: 'all', kinds: ['mail'] }))
     expect(rows().map((r) => r.getAttribute('data-inbox-row'))).toEqual(['mail:t1'])
+  })
+
+  it('in the wide layout’s column its filters are a row of words, Read and Held for later last; an empty one says so', async () => {
+    await act(async () => root.render(<InboxPanel active line mode="room" front={null} onContent={() => {}} />))
+    await act(async () => {})
+    const pills = () => [...container.querySelectorAll<HTMLButtonElement>('[data-filter-option]')]
+    const pressed = () => pills().filter((p) => p.getAttribute('aria-pressed') === 'true').map((p) => p.dataset.filterOption)
+    const press = (k: string) => act(() => pills().find((p) => p.dataset.filterOption === k)!.click())
+    expect(container.querySelector('[data-inbox-filter]')).toBeNull()
+    const order = pills().map((p) => p.dataset.filterOption)
+    expect(order.slice(0, 3)).toEqual(['all', 'for-you', 'unread'])
+    expect(order.slice(-2)).toEqual(['read', 'held'])
+    expect(order).toContain('mail')
+    expect(pressed()).toEqual(['all'])
+    press('mail')
+    expect(pressed()).toEqual(['mail'])
+    expect(rows().map((r) => r.getAttribute('data-inbox-row'))).toEqual(['mail:t1'])
+    press('held')
+    expect(pressed()).toEqual(['mail', 'held'])
+    const none = container.querySelector<HTMLElement>('[data-filter-empty]')!
+    expect(none.textContent).toContain('“Mail” and “Held for later”')
+    act(() => none.querySelector('button')!.click())
+    expect(pressed()).toEqual(['all'])
+  })
+
+  it('in the wide layout’s column For you stands on top, with All and Unread; a filter of its own; nothing twice', async () => {
+    const needs = item('w', { category: 'agents', type: 'work_needs_you', row: { target_type: 'work_item', target_id: 'w1' }, open: { kind: 'none' } })
+    fetchMock.mockImplementation(async () => new Response(JSON.stringify({ ...DATA, items: [...DATA.items, needs] }), { status: 200 }))
+    forYou.entries = [
+      { kind: 'review', id: 'w1', at, row: { id: 'w1' }, source: {} },
+      { kind: 'draft', id: 'd1', at, draft: { provider_thread_id: 'pt1' }, source: {} },
+    ]
+    const show = async () => act(async () => root.render(<InboxPanel active line mode="room" front={null} onContent={() => {}} />))
+    await show()
+    await act(async () => {})
+    const group = () => container.querySelector<HTMLElement>('[data-group]')
+    const press = (k: string) => act(() => container.querySelector<HTMLButtonElement>(`[data-filter-option="${k}"]`)!.click())
+    const keys = () => rows().map((r) => r.getAttribute('data-inbox-row'))
+    expect([group()?.dataset.group, group()?.textContent]).toEqual(['top', 'w1,d1'])
+    expect(container.querySelector('[data-incoming-heading]')?.textContent).toBe('Everything else')
+    // The work's notice and the drafted thread are in For you.
+    expect(keys()).toEqual(['a', 'b'])
+    press('unread')
+    expect(group()?.dataset.group).toBe('top')
+    press('messages')
+    expect(group()).toBeNull()
+    press('all')
+    press('for-you')
+    expect([group()?.dataset.group, rows().length]).toEqual(['all', 0])
+    // Settled: what still needs the person is back by itself; the filter says it has nothing.
+    forYou.entries = []
+    await show()
+    expect(container.querySelector('[data-for-you-empty]')?.textContent).toContain('Nothing for you right now.')
+    press('all')
+    expect(group()).toBeNull()
+    expect(container.querySelector('[data-incoming-heading]')).toBeNull()
+    expect(keys()).toEqual(['a', 'b', 'mail:t1', 'w'])
   })
 
   it('S goes to Home’s Recent side (home-side.ts), kept on this device; off its side it draws nothing', async () => {

@@ -176,18 +176,24 @@ export async function stampOwnAgentFellBack(svc: Svc, ref: Ref, engine: OwnAgent
   if (error && !isMissingColumn(error)) throw new Error(`run stamp failed: ${error.message}`)
 }
 
-/** Background jobs live on one computer now (a work run's or a chat turn's). */
+/**
+ * Background jobs live on one computer now (a work run's or a chat turn's). A
+ * main-agent session only kept open for the person's next message isn't one:
+ * it gives up its place to whatever needs it (store.ts insertBackground).
+ */
 export async function liveBackgroundJobs(svc: Svc, userId: string, deviceId: string): Promise<number> {
-  const { count, error } = await svc
+  const { data, error } = await svc
     .from('local_agent_session')
-    .select('id', { count: 'exact', head: true })
+    .select('status, last_signal, stop_requested_at, idempotency_key')
     .eq('user_id', userId)
     .eq('device_id', deviceId)
     .eq('mode', 'background')
     .in('status', ['queued', 'starting', 'running', 'waiting', 'interrupted'])
+    .limit(20)
   // A count that can't be read is a full computer (never more than it may run).
   if (error) return OWN_AGENT_JOBS_PER_COMPUTER_MAX
-  return count ?? 0
+  const { isWarmChatSession } = await import('@/lib/local-agent/store')
+  return ((data ?? []) as Array<Parameters<typeof isWarmChatSession>[0]>).filter((r) => !isWarmChatSession(r)).length
 }
 
 /**

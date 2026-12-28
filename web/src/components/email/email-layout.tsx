@@ -30,7 +30,9 @@ import { Mail, Pencil, RefreshCw } from 'lucide-react'
 import { fillHeaders, withCachedHeaders } from '@/lib/email/header-cache'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
-import { CardHeaderSlot } from '@/components/chat-cards/card-header-slot'
+import { CardHeaderSlot, CardHeaderTitle } from '@/components/chat-cards/card-header-slot'
+import { MailTitle } from '@/app/account/(dashboard)/page-panel/mail-accounts-menu'
+import { useNavColumn } from '@/app/account/(dashboard)/page-panel/nav-slots'
 import { CARD_HEADER_ICON_BUTTON } from '@/components/chat-cards/card-header-button'
 import {
   Select,
@@ -146,6 +148,7 @@ export function EmailLayout({ onReplyRequest, card }: EmailLayoutProps) {
   // The Mail sub-nav beside the rail on screen (Liam, 11-11): only then is it
   // the card's account and folder control (page-panel/subnav-on-screen.ts).
   const mailSubnavShown = useOwnSubnavShown(isCard ? 'mail' : null)
+  const navColumn = useNavColumn()
   const rootRef = useRef<HTMLDivElement>(null)
   const [activeFolder, setActiveFolder] = useState(() => cardInit?.folder ?? 'inbox')
   // A history target may be outside the loaded list. Its provider ID is enough
@@ -1040,6 +1043,11 @@ export function EmailLayout({ onReplyRequest, card }: EmailLayoutProps) {
       <div ref={rootRef} className="ph-no-capture flex h-full flex-col" data-mail-card="">
         {/* Unread, search and New email are the header's, as every page's
             controls are (Liam, 11-22: "howcome mail isn't updated yet"). */}
+        {navColumn && ownNavHidden && (
+          <CardHeaderTitle>
+            <MailTitle folder={activeFolder} accounts={filterAccountIds} onAccounts={setFilterAccountIds} />
+          </CardHeaderTitle>
+        )}
         <CardHeaderSlot side="right">
           <div data-mail-header-controls="" className="flex items-center gap-1.5">
             <button

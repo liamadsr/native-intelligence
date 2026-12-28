@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState, useRef } from 'react'
 import { ThinkingOrb } from 'thinking-orbs'
-import { Monitor, Moon, Sun, ChevronDown, Check, Palette, Paintbrush, Image as ImageIcon, Upload, X, Volume2, AppWindow } from 'lucide-react'
+import { Monitor, Moon, Sun, ChevronDown, Check, Palette, Paintbrush, Image as ImageIcon, Upload, X, Volume2, AppWindow, PanelsTopLeft } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Switch } from '@/components/ui/switch'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
@@ -23,6 +23,7 @@ import {
   availableBackgrounds,
   getStoredBackgroundId,
   applyBackground,
+  showStoredBackground,
   reconcileCustomBackground,
   CUSTOM_BACKGROUND_ID,
   DEFAULT_BACKGROUND_ID,
@@ -47,6 +48,8 @@ import {
 import { AssistantSection } from './assistant-section'
 import { WeatherLocationSection } from './weather-location-section'
 import { mediaMatches, subscribeMedia } from '@/lib/media-query'
+import { applyAppLayout, type AppLayout } from '@/lib/app-layout'
+import { useAppLayout } from '@/components/use-app-layout'
 
 type ThemeMode = 'system' | 'light' | 'dark'
 
@@ -229,6 +232,40 @@ function BackgroundSwatch({
   )
 }
 
+const LAYOUTS: Array<{ id: AppLayout; name: string; description: string }> = [
+  { id: 'wide', name: 'Full width', description: 'Pages fill the window, with the chat beside them' },
+  { id: 'floating', name: 'Floating', description: 'Panels float over the background' },
+]
+
+/** A layout's small picture: the rail, the list panel and the page, apart or edge to edge with the chat's column. */
+function LayoutSwatch({ layout, isActive, onClick }: { layout: (typeof LAYOUTS)[number]; isActive: boolean; onClick: () => void }) {
+  const wide = layout.id === 'wide'
+  const part = wide ? 'bg-background' : 'rounded-[4px] border border-border/70 bg-background'
+  return (
+    <button type="button" aria-pressed={isActive} onClick={onClick} className="group flex flex-col items-center gap-1.5" title={layout.description}>
+      <div
+        className={cn(
+          'relative h-16 w-24 rounded-xl border-2 transition-all',
+          isActive ? 'border-foreground shadow-sm' : 'border-transparent hover:border-foreground/20',
+        )}
+      >
+        <div className={cn('flex h-full w-full overflow-hidden rounded-[10px]', wide ? 'gap-px bg-border' : 'gap-1 bg-muted p-1.5')}>
+          <div className={cn('w-2', part)} />
+          <div className={cn('w-4', part)} />
+          <div className={cn('flex-1', part)} />
+          {wide && <div className={cn('w-5', part)} />}
+        </div>
+        {isActive && (
+          <div className="absolute -bottom-1 -right-1 flex h-4 w-4 items-center justify-center rounded-full bg-foreground text-background">
+            <Check className="h-2.5 w-2.5" strokeWidth={3} />
+          </div>
+        )}
+      </div>
+      <span className={cn('text-[11px] font-medium', isActive ? 'text-foreground' : 'text-muted-foreground')}>{layout.name}</span>
+    </button>
+  )
+}
+
 /**
  * One upload slot (Light or Dark) shown when the Custom background is active.
  * Handles pick → compress → persist, preview, and remove for that mode.
@@ -385,6 +422,7 @@ export function PreferencesView() {
   const [customLight, setCustomLight] = useState<string | null>(null)
   const [customDark, setCustomDark] = useState<string | null>(null)
   const [mounted, setMounted] = useState(false)
+  const layout = useAppLayout()
   const [darkMode, setDarkMode] = useState(false)
   // Glass's Opacity slider (percent, lib/window-backdrop.ts).
   const [glassOpacity, setGlassOpacityState] = useState(DEFAULT_GLASS_OPACITY)
@@ -495,6 +533,12 @@ export function PreferencesView() {
     applyThemeVariables(themeId)
   }
 
+  // Each layout keeps its own background (app-background.ts): the one it had comes back with it.
+  function handleLayout(next: AppLayout) {
+    applyAppLayout(next)
+    setActiveBackgroundId(showStoredBackground())
+  }
+
   function handleBackground(backgroundId: string) {
     setActiveBackgroundId(backgroundId)
     applyBackground(backgroundId)
@@ -577,6 +621,27 @@ export function PreferencesView() {
                   ))}
                 </div>
               )}
+            </div>
+          </div>
+
+          {/* Dashed divider */}
+          <div className="mx-5 border-t border-dashed border-border" />
+
+          {/* Layout row */}
+          <div className="px-5 py-4">
+            <div className="mb-4 flex items-center gap-3">
+              <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-muted">
+                <PanelsTopLeft className="h-4.5 w-4.5 text-muted-foreground" />
+              </div>
+              <div>
+                <p className="text-sm font-medium">Layout</p>
+                <p className="text-[13px] text-muted-foreground">Floating panels, or pages that fill the window</p>
+              </div>
+            </div>
+            <div className="flex items-center gap-4 overflow-x-auto rounded-lg bg-muted/40 px-4 py-3">
+              {LAYOUTS.map((l) => (
+                <LayoutSwatch key={l.id} layout={l} isActive={layout === l.id} onClick={() => handleLayout(l.id)} />
+              ))}
             </div>
           </div>
 

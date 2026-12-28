@@ -119,6 +119,22 @@ describe('withDayLines', () => {
     expect(lines(rows)).toEqual(['-- Friday, October 16', 'a', '-- Evening Brief', 'b', '-- Sunday, October 18 · Daily digest', 'c'])
   })
 
+  it('a conversation with the person’s own agent is named once, and again only when who answers changes', () => {
+    const t = '2026-10-18T13:00:00Z'
+    const user = (id: string) => ({ ...at(id, t), role: 'user' })
+    const reply = (id: string, answered_by?: string) => ({ ...at(id, t, answered_by ? { kind: 'home_turn', reason: 'app_message', answered_by } : {}), role: 'assistant' })
+    const mac = 'Claude Code on Studio Mac'
+    const seam = { ...opts, dayBefore: Date.parse(t) }
+    expect(lines(withDayLines([user('q1'), reply('a1', mac), user('q2'), reply('a2', mac), user('q3'), reply('a3', mac)], seam))).toEqual(['q1', `-- ${mac}`, 'a1', 'q2', 'a2', 'q3', 'a3'])
+    // Our models answered in between: said once, and the agent is named again when it is back.
+    expect(lines(withDayLines([reply('a1', mac), reply('a2'), reply('a3'), reply('a4', mac)], seam))).toEqual([`-- ${mac}`, 'a1', '-- Native Intelligence', 'a2', 'a3', `-- ${mac}`, 'a4'])
+    // A chat our models always answered says nothing.
+    expect(lines(withDayLines([user('q1'), reply('a1'), user('q2'), reply('a2')], seam))).toEqual(['q1', 'a1', 'q2', 'a2'])
+    // What the agent posted on its own keeps its name every time.
+    const brief = { ...at('b', t, { kind: 'home_turn', reason: 'digest', answered_by: mac }), role: 'assistant' }
+    expect(lines(withDayLines([reply('a1', mac), brief, reply('a2', mac)], seam))).toEqual([`-- ${mac}`, 'a1', `-- Daily digest · ${mac}`, 'b', 'a2'])
+  })
+
   it('keeps each message’s time on its row', () => {
     const rows = withDayLines([at('a', '2026-10-18T13:00:00Z'), at('b', null)], opts)
     expect(rows.filter((r) => r.type === 'message').map((r) => (r.type === 'message' ? r.time : 0))).toEqual([Date.parse('2026-10-18T13:00:00Z'), null])

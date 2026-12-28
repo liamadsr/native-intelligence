@@ -6,7 +6,7 @@ import { useChat, type UIMessage } from '@ai-sdk/react'
 import { useStickToBottom, type GetTargetScrollTop } from 'use-stick-to-bottom'
 import { isToolUIPart } from 'ai'
 import { ChatCardStore } from '@/components/chat-cards/card-store'
-import { closeFrontCards, setComposerReserve } from '@/components/chat-cards/front-card'
+import { chatBesidePage, setComposerReserve, showCaptureColumn, showChat } from '@/components/chat-cards/front-card'
 import { EMPTY_PRESS_ZONE_ATTR } from '@/components/chat-cards/outside-card-press'
 import { useSkyChatReport } from '@/lib/sky/use-sky-chat-report'
 import { ConditionsLine } from '@/components/sky/conditions-line'
@@ -60,6 +60,7 @@ import { ScrollButton } from '@/components/ui/scroll-button'
 import { ChatMessageList } from './chat-message-list'
 import { EarlierMessages, earlierDayBefore, useEarlierMessages } from './earlier-messages'
 import { KeptCardHost } from './kept-card-host'
+import { showChatColumn } from '../side-panels/side-panel-store'
 import { ChatFeedPublisher } from '../side-panels/chat-feed'
 import { compactChatContext, isCompactCommand } from '@/lib/chat/context-client'
 import { isCaptureCard, useLiveCaptureDockSlot } from '@/components/chat-cards/card-dock-slot'
@@ -87,6 +88,7 @@ import { usePostHog } from 'posthog-js/react'
 import { useOnboardingBriefPlaceholder } from './use-onboarding-brief-placeholder'
 import { ChatCapturePanel } from './chat-capture-panel'
 import { useRecordingStable } from '@/hooks/recording-context'
+import { ComposerRecordingRow } from './composer-recording-row'
 import { useReadAloud } from '@/hooks/use-read-aloud'
 import { useMessageFeedback } from '@/hooks/use-message-feedback'
 import { useVoiceAvailability } from '@/hooks/use-voice-availability'
@@ -632,6 +634,12 @@ const CATCH_UP_WAIT_MS = 6000
 
 /** How long a banner's click lets the thread draw what it holds before reading the message in (revealMessage, ms). */
 const REVEAL_SETTLE_MS = 500
+
+/** The caret in the composer, whose column comes back if the person hid or covered it (side-panel-store.ts). preventScroll: the strip is a fixed column. */
+function focusComposer(anchor: HTMLElement | null): void {
+  showChatColumn()
+  anchor?.querySelector('textarea')?.focus({ preventScroll: true })
+}
 
 export const ChatPanel = forwardRef<ChatPanelHandle, {
   /** Stable identity for the main chat in its workspace (main-chat/types.ts).
@@ -1384,6 +1392,7 @@ export const ChatPanel = forwardRef<ChatPanelHandle, {
   const [responseRunwayActive, setResponseRunwayActive] = useState(false)
   const pendingFocusAfterCountRef = useRef<number | null>(null)
   const prepareForResponse = useCallback(() => {
+    showChatColumn()
     pendingFocusAfterCountRef.current = messages.length
     setResponseRunwayActive(true)
     stopScrollFn()
@@ -1867,6 +1876,7 @@ export const ChatPanel = forwardRef<ChatPanelHandle, {
       const dock = dockRef.current
       const docking = !!dock && !dock.ending && isCaptureCard(request.spec, dock.captureId)
       if (docking) {
+        showCaptureColumn()
         const docked = openedCardOf(samePlace)
         if (docked) {
           if (request.seed) cardStore.update(docked, seedCardState(request.seed), { touch: true })
@@ -2307,8 +2317,9 @@ export const ChatPanel = forwardRef<ChatPanelHandle, {
    */
   function putCardsBackForSend(): void {
     if (!alwaysShowMessages) return
-    if (cardStore.fullScreen()) cardStore.putBackForSend()
-    closeFrontCards()
+    // The wide layout: the reply shows beside the page, which stays (and stays what the turn is about).
+    if (!chatBesidePage() && cardStore.fullScreen()) cardStore.putBackForSend()
+    showChat()
   }
 
   async function submitTurn(spoken: string | null, extra?: Pick<SystemContext, 'voiceAsk' | 'voiceMode'>): Promise<boolean> {
@@ -2818,7 +2829,7 @@ export const ChatPanel = forwardRef<ChatPanelHandle, {
       // Focus first: the send is async (skill lookup + transcript flush) and the
       // strip is always mounted beside the page, so the user should see the
       // caret land in the chat the instant they click.
-      inputAnchorRef.current?.querySelector('textarea')?.focus({ preventScroll: true })
+      focusComposer(inputAnchorRef.current)
 
       const recipe = await waitForSkillBySlug(() => recipeCommandsRef.current, PROSPECT_LIST_SKILL_SLUG)
       const text = buildProspectingSeedText(ctx)
@@ -2871,7 +2882,7 @@ export const ChatPanel = forwardRef<ChatPanelHandle, {
     async (ctx: ProspectingAskDetail) => {
       // Focus first — the skill lookup is async and the strip is already mounted
       // beside the page, so the caret should land the instant they click.
-      inputAnchorRef.current?.querySelector('textarea')?.focus({ preventScroll: true })
+      focusComposer(inputAnchorRef.current)
       setComposerHint(buildAskAboutListHint(ctx))
       const recipe = await waitForSkillBySlug(() => recipeCommandsRef.current, PROSPECT_LIST_SKILL_SLUG)
       if (!recipe) return
@@ -2903,7 +2914,7 @@ export const ChatPanel = forwardRef<ChatPanelHandle, {
       if (!accessToken) return
       // Focus first: the send is async (skill lookup + transcript flush), so the
       // caret should land in the chat the instant they click.
-      inputAnchorRef.current?.querySelector('textarea')?.focus({ preventScroll: true })
+      focusComposer(inputAnchorRef.current)
 
       const recipe = await waitForSkillBySlug(
         () => recipeCommandsRef.current,
@@ -2989,7 +3000,7 @@ export const ChatPanel = forwardRef<ChatPanelHandle, {
   const handleReplyToEmail = useCallback(
     (request: EmailReplyRequest) => {
       if (!accessToken) return
-      inputAnchorRef.current?.querySelector('textarea')?.focus({ preventScroll: true })
+      focusComposer(inputAnchorRef.current)
       const key = `${request.threadId}:${request.message?.id ?? ''}`
       const last = lastEmailReplyRef.current
       if (last && last.key === key && Date.now() - last.at < REPEAT_REPLY_MS) return
@@ -3015,7 +3026,7 @@ export const ChatPanel = forwardRef<ChatPanelHandle, {
       const checked = parseCardReplyRef(ref)
       if (!checked) return
       attachReplyCard(checked)
-      inputAnchorRef.current?.querySelector('textarea')?.focus({ preventScroll: true })
+      focusComposer(inputAnchorRef.current)
     },
     [attachReplyCard],
   )
@@ -3038,7 +3049,7 @@ export const ChatPanel = forwardRef<ChatPanelHandle, {
       const shape = replyBubbleShape(source, checked.role === 'user')
       launchFlight(messageReplyFlightKey(checked), source, { maxHeight: MESSAGE_REPLY_CHIP_MAX_PX })
       attachReplyMessage(checked, body, shape)
-      inputAnchorRef.current?.querySelector('textarea')?.focus({ preventScroll: true })
+      focusComposer(inputAnchorRef.current)
     },
     [attachReplyMessage],
   )
@@ -3324,7 +3335,7 @@ export const ChatPanel = forwardRef<ChatPanelHandle, {
     focusInput: () => {
       // preventScroll: the strip is a fixed column; a focus-scroll would nudge
       // the message list / page on every tab switch.
-      inputAnchorRef.current?.querySelector('textarea')?.focus({ preventScroll: true })
+      focusComposer(inputAnchorRef.current)
     },
     triggerSkill: runSkillNow,
     triggerSkillBySlug: (slug: string) => {
@@ -3940,6 +3951,7 @@ export const ChatPanel = forwardRef<ChatPanelHandle, {
           {composerCode.active && composerCode.held && <CodeHeldRow held={composerCode.held} onSendNow={composerCode.sendHeldNow} onEdit={returnCodeHeld} />}
           {replyCard && <CardReplyChip card={replyCard} onRemove={clearReplyCard} note={replyCardHeld ? CARD_REPLY_HELD_NOTE : null} />}
           {replyMessage && <MessageReplyChip reply={replyMessage} body={replyMessageBody} shape={replyMessageShape} />}
+          <ComposerRecordingRow recording={recording} />
           {inputControlsMounted ? (
             <ChatInput
               value={input}

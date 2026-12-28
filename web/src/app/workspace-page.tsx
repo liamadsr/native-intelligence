@@ -734,7 +734,7 @@ export const FAQ_ITEMS = [
   },
   {
     q: 'How much does it cost?',
-    a: `$${NI_PRICE_PER_SEAT} per seat per month, after a 7-day free trial. You add a card to start, and pay nothing if you cancel before the trial ends. The pricing page has the details.`,
+    a: `$${NI_PRICE_PER_SEAT} per seat per month, after a 7-day free trial. You pay nothing if you stop before the trial ends. The pricing page has the details, and says whether you need a card to start.`,
   },
 ]
 

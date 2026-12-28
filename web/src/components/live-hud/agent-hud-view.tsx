@@ -18,7 +18,8 @@
  *     (./hud-schedule-bar.tsx), and on its right the recording's controls
  *     (Liam, 10-15: moved from the top bar's Capture pill;
  *     ./hud-recording-controls.tsx): the elapsed time, back to the capture,
- *     pause / resume and stop, each click sent back through the host;
+ *     pause / resume and stop, each click sent back through the host, then
+ *     the panel's own hide button (./hud-hide-button.tsx);
  *     The header's background is the meeting's time (./hud-schedule-bar.tsx
  *     HudScheduleFill): it fills from the left, green to purple to red, as
  *     the scheduled time goes, and is all red past the end; only for a
@@ -77,6 +78,7 @@ import { HudPersonCard, usePrefetchHudPerson } from './hud-person-card'
 import { HudBriefingLine } from './hud-briefing-line'
 import { HudGoalLine } from './hud-goal-line'
 import { useLiveAgentName } from './use-live-agent-name'
+import { HudHideButton } from './hud-hide-button'
 
 export interface AgentHudViewProps {
   feed: AgentHudFeed
@@ -190,6 +192,7 @@ export function AgentHudView({
           {feed.schedule && <HudTimeLeft schedule={feed.schedule} />}
         </span>
         {recordingControls}
+        {recordingCaptureId && actions.hidePanel && <HudHideButton captureId={recordingCaptureId} onHide={actions.hidePanel} />}
         {headerActions}
       </div>
       <Participants state={voiceId} lastSpeaker={lastSpeaker} send={actions.sendVoiceIdAction} />

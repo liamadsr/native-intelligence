@@ -15,7 +15,8 @@
  */
 import { useEffect, useState, type ComponentType } from 'react'
 import { installDemoStorage } from '@/lib/demo/demo-storage'
-import type { DemoScreen } from './demo-screens'
+import { setChatSize } from '@/lib/app-layout'
+import { demoColumnOpen, type DemoScreen } from './demo-screens'
 
 export function DemoApp({ screen }: { screen: DemoScreen }) {
   const [Shell, setShell] = useState<ComponentType<{ screen: DemoScreen }> | null>(null)
@@ -24,6 +25,7 @@ export function DemoApp({ screen }: { screen: DemoScreen }) {
     let live = true
     document.documentElement.inert = true
     if (!installDemoStorage()) return
+    if (!demoColumnOpen(screen)) setChatSize('hidden')
     void import('./demo-shell')
       .then((m) => {
         if (live) setShell(() => m.DemoShell)
@@ -34,6 +36,8 @@ export function DemoApp({ screen }: { screen: DemoScreen }) {
     return () => {
       live = false
     }
+    // Once, for the screen the frame was loaded on: its window, and so its columns, stay the same.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   return Shell ? <Shell screen={screen} /> : null

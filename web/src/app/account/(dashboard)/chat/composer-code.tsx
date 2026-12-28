@@ -72,7 +72,7 @@ import { stampCreatedAt } from '@/lib/chat/message-time'
 import { fetchConversationSessions, fetchSessionPage, postCodeStart, postSessionMessage } from '@/components/local-agent/session-api'
 import type { ComposerEnvironment, ComposerFolders } from './composer-state'
 import { CodeJobLine } from './code-job-line'
-import { closeFrontCards } from '@/components/chat-cards/front-card'
+import { showChat } from '@/components/chat-cards/front-card'
 import { noteCodeChatsChanged } from '../page-panel/code-chats-store'
 import { getCodeView, openCodeChatKey, subscribeCodeView } from './code-chat-live'
 import { backToAgent, getCurrentChat, isOnCode, openCodingChat, pressCode, subscribeCurrentChat } from './current-chat-store'
@@ -410,7 +410,7 @@ export function useComposerCode(opts: UseComposerCodeOptions): ComposerCodeResul
       return
     }
     // Back on the agent: its chat in front again, whatever page was open over it (Liam, 11-16).
-    closeFrontCards()
+    showChat()
     backToAgent({ from: 'composer' })
   }, [setNotice])
   const pickAgent = useCallback((a: string | null) => update({ agent: a }), [update])

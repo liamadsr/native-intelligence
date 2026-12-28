@@ -15,7 +15,7 @@ import { startSkyFeed } from '@/lib/sky/sky-state'
 import { SkyDevPanelMount } from '@/components/sky/sky-dev-panel-mount'
 import { lazyComponent } from '@/lib/lazy-component'
 import { CardReplyBackdrop } from './chat/card-reply-chip'
-import { INSET_LEFT_VAR, INSET_RIGHT_VAR, RightSidePanel, rightPanelWidth, useSidePanelPlan, useSidePanelState } from './side-panels/side-panels'
+import { INSET_LEFT_VAR, INSET_RIGHT_VAR, RightSidePanel, rightPanelWidthCss, useSidePanelPlan, useSidePanelState } from './side-panels/side-panels'
 import { PagePanelHost } from './page-panel/page-panel'
 import { PANEL_GUTTER_PX, TOP_BAR_FADE_PX } from './side-panels/space-plan'
 import { WorkspaceCacheProvider, useWorkspaceId } from '../workspace-switcher'
@@ -74,6 +74,7 @@ import { TalkAnywhereHost } from '@/components/read-aloud/talk-anywhere-host'
 import { SilentMicNotice } from '@/components/desktop/silent-mic-notice'
 import { FadingBlur } from '@/components/ui/fading-blur'
 import { APP_RAIL_ATTR, AppRail } from './rail/app-rail'
+import { ChatSizeControls } from './chat-size-controls'
 import { EmptyPressMinimizes, MinimizedCardTile } from './minimized-card-tile'
 import { isWithinAppDomain } from '@/lib/app-url'
 import { checkPreviousOpen } from '@/lib/spreadsheets/open-marker'
@@ -194,7 +195,7 @@ function ChatRow({ avatarUrl, initials }: { avatarUrl: string | null; initials: 
   const rowRef = useRef<HTMLDivElement>(null)
   const plan = useSidePanelPlan(rowRef)
   // The right panel's reserve, wider while it shows a coding chat's Changes: the voice nudge stays left of it.
-  const rightReserve = rightPanelWidth(useSidePanelState()) + PANEL_GUTTER_PX
+  const rightReserve = `calc(${rightPanelWidthCss(useSidePanelState())} + ${PANEL_GUTTER_PX}px)`
   return (
     // `relative z-10` so the whole row sits above the shell-level photo.
     // While one of the chat composer's rising cards (Capture, Transcripts,
@@ -654,6 +655,8 @@ export function DashboardShell({
           <AppRail />
           {/* Top bar (from the rail to the right edge) — always visible (see TopBar). */}
           <DashboardTopBar />
+          {/* The wide layout's chat header and its edge to drag (Preferences → Layout): nothing in the floating one. */}
+          <ChatSizeControls />
           {/* Below the top bar: the full-bleed main chat. */}
           {/* The name the empty chat greets the person by (conditions-line.tsx). */}
           <GreetingNameProvider value={name}>

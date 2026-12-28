@@ -220,7 +220,8 @@ function usePullRequestState(live: CodeChatLive | null): PullRequestState {
 export function CodeChatPanel({ changes }: { changes: boolean }) {
   const { live } = useCodeView()
   const pr = usePullRequestState(live)
-  return changes ? <CodeChangesPanel pr={pr} /> : <CodeChatSections pr={pr} />
+  // Not read yet: the details' own loading, or what went wrong, never an empty panel.
+  return changes && live ? <CodeChangesPanel pr={pr} /> : <CodeChatSections pr={pr} />
 }
 
 /** The pull request offer as the Changes card and panel show it: while offered, or once asked (until the job works again). */

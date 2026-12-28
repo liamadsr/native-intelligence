@@ -3,7 +3,7 @@
  * Code as a home turn (src/lib/chat/app-message-hand-over.ts). The chat
  * calls it in place of an eve turn when its mint said `handOver`.
  *
- *   POST { messageId, parts }  → writes the message into the home thread (as
+ *   POST { messageId, parts, ctx? }  → writes the message into the home thread (as
  *     the chat's own write would, marked handed over) and asks for the turn.
  *     Idempotent on messageId. 409 NOT_MAIN_AGENT for any conversation but
  *     the person's home thread, 409 NOT_OWN_AGENT when the job isn't set to
@@ -40,10 +40,10 @@ export async function POST(request: NextRequest) {
   } catch {
     return badRequest('invalid JSON body')
   }
-  const body = (raw && typeof raw === 'object' ? raw : {}) as { messageId?: unknown; parts?: unknown }
+  const body = (raw && typeof raw === 'object' ? raw : {}) as { messageId?: unknown; parts?: unknown; ctx?: unknown }
   if (!isAppMessageId(body.messageId)) return badRequest('messageId required')
   try {
-    const result = await handOverAppMessage(getServiceClient(), claims, { messageId: body.messageId, parts: body.parts })
+    const result = await handOverAppMessage(getServiceClient(), claims, { messageId: body.messageId, parts: body.parts, ctx: body.ctx })
     if (!result.ok) {
       const r = REFUSAL[result.refusal]
       return apiError(r.message, { status: r.status, code: r.code })

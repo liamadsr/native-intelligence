@@ -36,6 +36,8 @@ import { generateOutreachDraft } from '@/lib/email/outreach-draft-generator'
 import { fileTrackedAction, launchWorkItem, markProposalApplied, planWorkItem, type WorkItemPlan } from '@/lib/work/start-work-item'
 import { startWorkOnMac } from '@/lib/environments/start'
 import { startCardCodingRun } from '@/lib/chat/cloud-coding-tools'
+import { NEEDS_SEAT_CODE, NEEDS_SEAT_MESSAGE } from '@/lib/billing/open-trial'
+import { lacksPaidSeat } from '@/lib/billing/open-trial.server'
 import { chatgptPlanFor } from '@/lib/chatgpt/plan-route'
 import { CHATGPT_PLAN_NO_CODING_REASON } from '@/lib/chatgpt/plan-models'
 import { parseWorkRunPlace, type WorkRunPlace, type WorkRunWhere } from './work-place'
@@ -694,6 +696,9 @@ async function startWorkCardIn(
   // A coding run is NI-paid compute in a cloud sandbox (start-agent's rule).
   if (runIn.kind === 'cloud' && (await chatgptPlanFor(userId))) {
     return NextResponse.json({ error: CHATGPT_PLAN_NO_CODING_REASON, code: 'CHATGPT_PLAN_NO_CODING' }, { status: 403 })
+  }
+  if (runIn.kind === 'cloud' && (await lacksPaidSeat(userId))) {
+    return NextResponse.json({ error: NEEDS_SEAT_MESSAGE, code: NEEDS_SEAT_CODE }, { status: 403 })
   }
   if (!(await claimWorkCard(supabase, card, memberId))) return alreadyResolved()
   const service = getServiceClient()

@@ -70,6 +70,7 @@ import {
   runHudRecordingAction,
   type HudRecordingHandlers,
 } from '@/lib/live-agent/hud-recording'
+import { hideLiveHud, liveHudHidden, subscribeLiveHudHidden, useLiveHudHidden } from '@/lib/live-agent/hud-hidden'
 import { HUD_SCHEDULE_EVENT } from '@/lib/live-agent/hud-schedule'
 import { HUD_BRIEF_EVENT } from '@/lib/live-agent/hud-brief'
 import { HUD_GOAL_ACTION_EVENT, HUD_GOAL_RESULT_EVENT, runHudGoalAction } from '@/lib/live-agent/hud-goal'
@@ -93,10 +94,12 @@ export function useVoiceIdInHud(): boolean {
 /** Is a live agent's HUD up right now, on either platform? A live capture
  *  recording: the desktop's HUD window, or the web's floating HUD
  *  (components/live-hud/web-hud.tsx LiveHudMount). Voice ID shows there, so
- *  the capture card leaves its own row out meanwhile. */
+ *  the capture card leaves its own row out meanwhile. Not while the person
+ *  has it hidden for this call. */
 export function useLiveHudUp(): boolean {
   const recording = useOptionalRecordingContext()
-  return !!recording && recording.isRecording && recording.liveModeEnabled && !!recording.captureId
+  const hidden = useLiveHudHidden(recording?.captureId)
+  return !!recording && !hidden && recording.isRecording && recording.liveModeEnabled && !!recording.captureId
 }
 
 export function VoiceIdHudPublisher() {
@@ -264,16 +267,28 @@ function Publisher({ captureId }: { captureId: string }) {
       openActiveCapture(id)
       void bringThisWindowForward()
     },
+    hidePanel: hideLiveHud,
   })
-  // The HUD listens, so it shows the controls: the top bar's pill steps aside.
+  // The HUD listens, so it shows the controls: the main app's step aside, but
+  // while the person has the HUD hidden (its page listens on, out of sight).
+  const listening = useRef(false)
   const releaseClaim = useRef<(() => void) | null>(null)
-  useEffect(
-    () => () => {
-      releaseClaim.current?.()
-      releaseClaim.current = null
-    },
-    [captureId],
-  )
+  const syncClaim = useCallback(() => {
+    if (listening.current && !liveHudHidden(captureId)) {
+      releaseClaim.current ??= claimHudRecordingControls(captureId)
+      return
+    }
+    releaseClaim.current?.()
+    releaseClaim.current = null
+  }, [captureId])
+  useEffect(() => {
+    const off = subscribeLiveHudHidden(syncClaim)
+    return () => {
+      off()
+      listening.current = false
+      syncClaim()
+    }
+  }, [syncClaim])
 
   // The HUD is listening: send it everything. A click there: run it here.
   useEffect(
@@ -288,7 +303,8 @@ function Publisher({ captureId }: { captureId: string }) {
             publishRecording()
             publishSchedule()
             publishBrief()
-            releaseClaim.current ??= claimHudRecordingControls(captureId)
+            listening.current = true
+            syncClaim()
           })),
           listen(HUD_RECORDING_ACTION_EVENT, gate((e: { payload: unknown }) => {
             runHudRecordingAction(e.payload, captureId, recordingHandlers.current)
@@ -319,7 +335,7 @@ function Publisher({ captureId }: { captureId: string }) {
         ])
         return unlistenEach(offs)
       }),
-    [captureId, publish, publishTranscript, publishConversation, publishRecording, publishSchedule, publishBrief],
+    [captureId, publish, publishTranscript, publishConversation, publishRecording, publishSchedule, publishBrief, syncClaim],
   )
 
   return null

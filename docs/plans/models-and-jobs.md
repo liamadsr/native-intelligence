@@ -732,7 +732,7 @@ our server calls no model there, never sees the sign-in and sends nothing throug
 person's plan. The computer's side is phase 5's, unchanged (restricted Claude Code, only the
 MCP server `ni`, `report` and `finish {summary}`, the fixed "call get_job_brief first"
 instructions): no desktop release. **No migration:** the session is 734's `background` row
-with no run, and the turn it answers is in its key.
+with no run, and the turn it answers (the newest, when it answers many) is in its key.
 
 **The session's subject** (`src/lib/local-agent/chat-turn-key.ts`, `store.ts
 createChatTurnSession`): `own-agent-turn:<m|s>:<conversation>:<home_turn row>`, no folder,
@@ -774,9 +774,45 @@ took it may already have changed something, and no durable "it wrote" marker exi
 a migration, so the rule is stricter than "after a write": once claimed, the reply tells the
 person what happened and that nothing was run again on our models.
 
-**Its end** (`settleActionRunStatus` → `settleOwnAgentChatTurn`): one usage row once the
-computer took it (zero cost, feature `ai_chat`, engine `claude_code`, place `device`, payer
-`own_agent`, the turn's job), the agent ended, the turn woken.
+An answer stands whatever became of the session right behind it (a stop, the app quitting).
+A turn that failed before it called any tool but the brief's (it isn't signed in, say) says
+nothing was done, instead of warning that something may have been.
+
+**Its end** (`settleActionRunStatus` → `settleOwnAgentChatTurn`): one usage row per turn once
+the computer took it (zero cost, feature `ai_chat`, engine `claude_code`, place `device`,
+payer `own_agent`, the turn's job), the turn woken, and the agent ended, unless the
+conversation goes on in it (next).
+
+**One session per conversation** (reason `app_message` only; `store.ts`
+`continueChatTurnSession`, `own-agent-turn.ts` `continueOpenSession`). A session that
+answered a message typed in the app stays open, and the next message goes into it as its next
+turn, so a conversation is one Claude Code session, not one per message. Each message used to
+start its own: a launch, `get_job_brief`, `finish` and a closing line are three requests to
+the model, and the computer announced a new job every time (at most 20 an hour).
+- **Which session:** same conversation, computer, agent, model and effort; answered within the
+  last hour, at most 4 hours old and 30 messages long; its last reply is in the thread.
+  Otherwise that one is ended and the turn gets a new session, as every other reason's does.
+- **The move:** the row takes the new turn's key, request and words in one conditional write,
+  then the message is queued and the computer rung. The row goes first because the tool
+  routes read the turn from it. `waiting` with no signal is a session that hasn't answered
+  yet; every turn that ends leaves a signal (`device.ts applyDerived`).
+- **What it is told** (`own-agent-turn-brief.ts followUpText`): the message, the time, and
+  whatever else was said in the thread since its last answer. It answers with its last
+  message, with no `finish`: one request instead of three, plus any tools it uses. Idle for nine minutes or more (the
+  app parks a job at ten and resumes it), it is asked for a `finish`, since a resumed process
+  asks for one anyway.
+- **Not taken:** a message the computer refuses, or doesn't take within 25 s, is taken back
+  and the turn starts over once in a new session. Nothing of it ran.
+- **The two places on a computer:** an open session that only waits is not counted as a
+  background job, and is ended when another job needs its place. It is reaped 75 minutes
+  after its last answer.
+- **In the chat**, "Claude Code on <computer>" is drawn when who answers changes, not above
+  every reply (`message-time.ts withDayLines`).
+
+Timed with the real Claude Code CLI (2.1.358, Linux) on this adapter against a stand-in model
+that takes a fixed time per request: three requests plus about 0.3 s for a new session, one
+plus 0.02 s for an open one, two plus about 0.2 s for a parked one. Not timed: the computer's
+own launch (the fence, the login), and the server's steps around the turn.
 
 **eve continuity.** After Claude Code's answer is written, the thread's eve session is
 released (only while the row still names the one the turn was planned on). The next server
@@ -803,7 +839,7 @@ conversation (`use-live-conversation.ts`, held while useChat is busy, merged by 
   readiness the turn's start checks, on the service client). Never throws: a failed read is no.
 - **The transport** (`eve-chat-transport.ts startSend` → `hand-over-stream.ts`): POSTs
   `{ messageId, parts }` to `api/account/chat/hand-over` instead of an eve turn; emits nothing
-  (useChat stays `submitted`, the thinking state); polls `GET ?messageId=` every 2.5 s; closes on
+  (useChat stays `submitted`, the thinking state); polls `GET ?messageId=` every second; closes on
   `answered` or `quiet`, errors with "Your agent couldn't answer this one. Send it again to
   retry." on `failed`, a refused POST (the route's words), 6 failed reads in a row or 30
   minutes. Stop POSTs `hand-over/stop` and closes. The window writes nothing itself.
@@ -1335,7 +1371,8 @@ picker, usage, activity, fall-back records) reads those two.
 
 - **Where it is offered.** Wherever Codex is, on the same jobs (the Dreamer, helpers, the
   main agent's two jobs, and the agent for coding on a computer), under the same
-  conditions, from desktop app 0.2.126. An older or unknown app shows it as unavailable with
+  conditions, from desktop app 0.2.127 (0.2.126 lists it, and stops every job at its first
+  step). An older or unknown app shows it as unavailable with
   "Update the Native Intelligence app on <computer> to use GitHub Copilot for these jobs.",
   and the server refuses a GitHub Copilot yes, start and claim there with that sentence.
   The person's yes is per agent: a yes for Claude Code or Codex never counts for it.
@@ -1350,3 +1387,60 @@ picker, usage, activity, fall-back records) reads those two.
   job's model is checked against what the computer reports; with no computer to ask, only
   its default model and effort can be saved.
 - **Not verified.** A real GitHub Copilot job started from the page.
+
+## Built: the person's own agents on a par with our models (2026-12-26)
+
+The aim: the main agent works the same whichever model answers. All three own agents take one
+path on the server (`own-agent-turn.ts`, `own-agent-turn-brief.ts`, `background-tools.ts`), so
+what follows holds for each, and `OWN_AGENT_JOB_ENGINES` drives the tests: a new agent is run
+through the same conversation, brief and spec tests by being added there.
+
+**What it is told.** A session's brief used to be our models' stable prompt and the thread.
+It now also has the standing instructions (`agents/chat-agent/instructions.md`, read at run
+time), what the person told us about themselves, and `context`: the sections our models get
+before a message (the clock, the Now file, the log, their environment, approvals' outcomes,
+guests' notes, and what came with the message). `rebuildChatSpec`'s `ownAgent` builds it, says
+which agent is answering, and names what isn't available there instead of describing our web
+tools and helpers.
+
+**What came with the message** (the record they had open, a selection, a mention, the mail they
+are replying to) goes with the hand-over (`handed-context.ts`), is kept on the message's row, and
+is in the brief. An open session is told again only when it changed.
+
+**A message too long to hand over** (12,000 characters or 15,000 bytes) goes to our models. It
+used to be refused, and so was its retry.
+
+**Its tools.** What our models start with (`find`, the calendar, captures) is listed first; the
+list was alphabetical after the board's, and stops at 64. `search_tools` no longer names a tool
+the turn's reason would refuse. A team chat's turn keeps that surface's exclusions
+(`isToolExcludedForSurface`), which only our models' turn had.
+
+**Long tool results.** Each CLI gives its model only so much of one result. Found with the real
+programs and a text of known length: Claude Code 2.1.358 puts one over 50,000 characters in a
+file, Codex 0.180.0 cuts the middle out past about 12 KB, GitHub Copilot 1.0.129 puts one of
+20,000 bytes or more in a file. A background job can't open the file. So Codex answered without
+most of the thread, and GitHub Copilot without any of its brief. Now (`brief-parts.ts`) a brief
+longer than the agent reads at once is handed over in parts. From desktop 0.2.127 the adapter
+raises Claude Code's and Codex's limits for every tool, and cuts GitHub Copilot's results to
+19,000 bytes with a note.
+
+**GitHub Copilot stopped every background job at its first step**: it guesses a tool's kind from
+its name, and called our `get_job_brief` a `read`, which the adapter took for its own. Ours are
+now known by name whatever their kind (`copilot-acp.ts ourToolKindOk`). Needs desktop 0.2.127,
+so that is the version it is offered from.
+
+### Not on a par yet
+
+- No live text or tool steps, and a second message waits for the first.
+- Attachments, replies to one message, reactions, a persona, a skill or a focus, phone
+  calls and meetings go to our models, and so does a turn whose computer is away. The chat doesn't
+  say so (`fell_back_reason` is stored), and that turn doesn't get what came with the message.
+- No web, status changes on actions, `remember`, `update_now`, skills, cards, helpers or browser:
+  held back on purpose (`off-server-tools.ts`, the caller's class).
+- A yes on a card runs its follow-up on our models.
+- Our usage limit stops a turn that costs us nothing.
+- Nothing is remembered from these chats overnight (the pass reads eve's sessions).
+
+### Not verified
+
+A real model behind any of the three, a computer's own app, and the browser.

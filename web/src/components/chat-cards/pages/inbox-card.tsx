@@ -16,12 +16,15 @@
 import * as React from 'react'
 import { InboxView } from '@/components/inbox/inbox-view'
 import { takeInboxRecord, useInbox } from '@/components/inbox/inbox-store'
-import { useForYouEntries } from '@/app/account/(dashboard)/chat/for-you-column'
+import { useForYouDoubles, useForYouEntries } from '@/app/account/(dashboard)/chat/for-you-column'
 import { useOwnSubnavShown } from '@/app/account/(dashboard)/page-panel/subnav-on-screen'
 import { useRailShown } from '@/app/account/(dashboard)/rail/rail-media'
 import { CardCovered } from '../card-covered'
 import type { PageCardProps } from './page-card'
 import { RecordOverlay, usePageRecords } from './record-overlay'
+import { useNavColumn } from '@/app/account/(dashboard)/page-panel/nav-slots'
+import { shownView } from '@/app/account/(dashboard)/side-panels/side-panel-store'
+import { useSidePanelState } from '@/app/account/(dashboard)/side-panels/side-panels'
 
 export default function InboxCard(props: PageCardProps) {
   const { fullScreen, store, toolCallId } = props
@@ -32,7 +35,12 @@ export default function InboxCard(props: PageCardProps) {
   const railShown = useRailShown()
   // Home's (Liam, 11-24): the Inbox is Home's Inbox side, so Home's panel beside it covers the list.
   const panelShown = useOwnSubnavShown('home')
-  const covered = !!fullScreen && railShown && panelShown
+  // In the wide layout that is a view of the right panel; turned off, the card shows its own list.
+  const column = useNavColumn()
+  const recentShown = shownView(useSidePanelState()) === 'recent'
+  const covered = !!fullScreen && railShown && (column ? recentShown : panelShown)
+  // What the column's list leaves out for being in For you, while that list is the one on screen.
+  const doubles = useForYouDoubles(column && covered)
   const show = React.useCallback(() => {
     if (store.fullScreen() !== toolCallId) store.enterFullScreen(toolCallId)
   }, [store, toolCallId])
@@ -54,7 +62,7 @@ export default function InboxCard(props: PageCardProps) {
   return (
     <div className="relative h-full min-h-0">
       <CardCovered covered={recordShown}>
-        <InboxView forYouCount={forYou.length} onOpenRecord={openRecord} covered={covered} onBeside={show} />
+        <InboxView forYouCount={column ? 0 : forYou.length} doubles={doubles} onOpenRecord={openRecord} covered={covered} onBeside={show} />
       </CardCovered>
       <RecordOverlay records={records} page={props} />
     </div>

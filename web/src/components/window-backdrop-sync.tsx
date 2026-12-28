@@ -13,7 +13,7 @@
  */
 
 import { useEffect } from 'react'
-import { BACKGROUND_STORAGE_KEY, getStoredBackgroundId, isGlassBackground } from '@/lib/app-background'
+import { BACKGROUND_STORAGE_KEY, WIDE_BACKGROUND_STORAGE_KEY, getStoredBackgroundId, isGlassBackground } from '@/lib/app-background'
 import { isDesktopApp } from '@/lib/platform'
 import {
   GLASS_OPACITY_EVENT,
@@ -59,7 +59,7 @@ export function WindowBackdropSync() {
     // Another window changed the background or the slider (localStorage is
     // shared): follow it here. The attribute change re-runs sync above.
     const onStorage = (e: StorageEvent) => {
-      if (e.key === BACKGROUND_STORAGE_KEY || e.key === null) {
+      if (e.key === BACKGROUND_STORAGE_KEY || e.key === WIDE_BACKGROUND_STORAGE_KEY || e.key === null) {
         root.setAttribute('data-app-bg', getStoredBackgroundId())
       }
       if (e.key === GLASS_OPACITY_STORAGE_KEY || e.key === null) {

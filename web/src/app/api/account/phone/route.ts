@@ -1,5 +1,7 @@
 import { requireUser, requireWorkspaceMember } from '@/lib/api-auth'
 import { apiError, badRequest, rateLimited, serverError } from '@/lib/api-errors'
+import { NEEDS_SEAT_CODE, NEEDS_SEAT_MESSAGE } from '@/lib/billing/open-trial'
+import { lacksPaidSeat } from '@/lib/billing/open-trial.server'
 import { getServiceClient } from '@/lib/supabase/service'
 import { startPhoneVerification } from '@/lib/sms/phone-verification'
 import { twilioConfig, twilioPhoneNumber } from '@/lib/twilio/config'
@@ -63,6 +65,8 @@ export async function POST(req: Request) {
   const auth = await requireWorkspaceMember()
   if (auth instanceof Response) return auth
   const { user, workspaceId } = auth
+  // Texts cost money no trial cap sees (migration 740).
+  if (await lacksPaidSeat(user.id)) return apiError(NEEDS_SEAT_MESSAGE, { status: 403, code: NEEDS_SEAT_CODE })
 
   let body: { phone?: unknown; consent?: unknown; consentVersion?: unknown }
   try {

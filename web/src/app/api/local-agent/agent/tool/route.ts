@@ -106,7 +106,7 @@ import { isMacNativeTool, runMacNativeTool, unattendedToolReview } from '@/lib/l
 import { createMacWebTools, isMacWebTool } from '@/lib/local-agent/web-tools'
 import { chatgptPlanFor } from '@/lib/chatgpt/plan-route'
 import { unattendedGoAheadRefusal } from '@/lib/ai/tools/go-ahead'
-import { backgroundToolCall, chatTurnToolPrecheck } from '@/lib/local-agent/background-tools'
+import { backgroundToolCall, chatTurnMayCall, chatTurnToolPrecheck } from '@/lib/local-agent/background-tools'
 import { withheldOffServer } from '@/lib/local-agent/off-server-tools'
 
 export const runtime = 'nodejs'
@@ -148,6 +148,8 @@ export async function POST(request: Request) {
 
   let mac: MacBody
   let unattended: Awaited<ReturnType<typeof unattendedToolReview>> = null
+  /** A main-agent turn's reason (chatTurnToolPrecheck): what its search_tools may name. */
+  let turnReason: string | null = null
   if ('background' in authorized && authorized.subject !== 'chat_turn') {
     try {
       const answered = await backgroundToolCall(svc, authorized, { toolName, input: input ?? {} })
@@ -164,6 +166,7 @@ export async function POST(request: Request) {
       if ('answer' in pre) return NextResponse.json(pre.answer.body, { status: pre.answer.status })
       toolName = pre.call.toolName
       input = pre.call.input
+      turnReason = pre.reason
     } catch (err) {
       console.error('[local-agent] chat turn tool check failed:', err instanceof Error ? err.message : err)
       return apiError('Could not run that just now. Try again.', { status: 503, code: 'UNAVAILABLE' })
@@ -269,7 +272,8 @@ export async function POST(request: Request) {
   const ceilingOpts = { caller: mac.caller, localModel: mac.session.localModel, codeJob: mac.session.codeJob }
   const ceiling = worker ? macWorkerCeiling(chatCeiling, externalMcpToolNames, ceilingOpts) : macCeiling(chatCeiling, externalMcpToolNames, ceilingOpts)
   // A main-agent turn off our servers never gets what no such job gets (off-server-tools.ts).
-  if (chatTurn) for (const name of [...ceiling]) if (withheldOffServer(name)) ceiling.delete(name)
+  // Nor what the turn's reason keeps from it, so search_tools never names a tool the call would refuse.
+  if (chatTurn) for (const name of [...ceiling]) if (withheldOffServer(name) || !(await chatTurnMayCall(turnReason, name))) ceiling.delete(name)
   if (toolName !== 'search_tools' && !ceiling.has(toolName)) {
     // Fail-closed boundary (F1 lesson). An out-of-ceiling or unknown call never executes.
     return outOfCeiling(toolName, "is not in this conversation's ceiling")
