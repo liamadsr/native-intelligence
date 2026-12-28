@@ -41,6 +41,12 @@ describe('sanitizeSharedEmailHtml', () => {
     expect(html).not.toMatch(/onerror|<script|javascript:/)
   })
 
+  it('keeps cells that span several columns or rows', () => {
+    const { html } = sanitizeSharedEmailHtml('<table><tr><td colspan="3">Order</td></tr><tr><th rowspan="2">A</th><td>B</td></tr></table>')
+    expect(html).toContain('<td colspan="3">Order</td>')
+    expect(html).toContain('<th rowspan="2">A</th>')
+  })
+
   it('nothing remote: nothing counted', () => {
     expect(sanitizeSharedEmailHtml('<p>Plain words</p>').blocked).toBe(0)
   })
