@@ -730,6 +730,23 @@ export function ShowToolCard({
   // and a place inside the page after the title (CardHeaderTrail), whose
   // `back` makes the title the way back to the page.
   const [back, setBack] = React.useState<CardHeaderBack | null>(null)
+  const backRef = React.useRef(back)
+  React.useLayoutEffect(() => {
+    backRef.current = back
+  })
+  // The title is the way back from a record open over the page too, to what it was opened over. A record's own
+  // card on another of its sections is not a record opened over it.
+  const ownRecord = spec.kind === 'record' && openRecord?.type === spec.record.type && openRecord.id === spec.record.id
+  const recordBack: CardHeaderBack | null =
+    openRecord && !ownRecord
+      ? {
+          go: () => {
+            history.push('open', null)
+            store.update(toolCallId, { open: null }, { touch: true })
+          },
+          label: `Back to ${spec.title}`,
+        }
+      : null
   const [slots, setSlots] = React.useState<CardHeaderSlots>(() => ({ left: null, right: null, trail: null, title: null, setBack }))
   const leftSlotRef = React.useCallback((left: HTMLElement | null) => setSlots((s) => (s.left === left ? s : { ...s, left })), [])
   const rightSlotRef = React.useCallback((right: HTMLElement | null) => setSlots((s) => (s.right === right ? s : { ...s, right })), [])
@@ -883,6 +900,10 @@ export function ShowToolCard({
         if (store.fullScreen() === toolCallId) store.exitFullScreen()
       },
       minimize: minimizeFromFullScreen,
+      // A page that keeps its place itself (a flow's editor) goes back by its own breadcrumb.
+      toTop: () => {
+        if (!history.toTop()) backRef.current?.go()
+      },
     })
     // `spec` as it went full screen: a card's kind never changes under its id,
     // and a reply's spec may be a new object each render.
@@ -1010,11 +1031,26 @@ export function ShowToolCard({
       </div>
     )
   }
+  const backButton = (to: CardHeaderBack, className: string) => (
+    <button
+      type="button"
+      onClick={to.go}
+      aria-label={to.label}
+      title={to.label}
+      data-card-header-back=""
+      className={cn(
+        'block h-6 shrink-0 truncate rounded leading-6 text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none',
+        className,
+      )}
+    >
+      {spec.title}
+    </button>
+  )
   const titleText = (island: boolean) =>
       openRecord?.label ? (
         // A record open over the page: the page, then the record, one line.
         <div data-card-header-trail="" className="flex min-w-0 flex-1 items-center gap-1.5 text-[13px]">
-          <span className="max-w-[40%] shrink-0 truncate text-muted-foreground">{spec.title}</span>
+          {recordBack ? backButton(recordBack, 'max-w-[40%]') : <span className="max-w-[40%] shrink-0 truncate text-muted-foreground">{spec.title}</span>}
           <ChevronRight aria-hidden className="size-3.5 shrink-0 text-muted-foreground/60" strokeWidth={1.75} />
           <EntityIcon kind={openRecord.type} size="sm" />
           {openRecord.ref && <span className="shrink-0 font-mono text-[11px] text-muted-foreground">{openRecord.ref}</span>}
@@ -1025,16 +1061,10 @@ export function ShowToolCard({
         // A place inside the page (CardHeaderTrail) follows it, the title then the way back to the page.
         <div data-card-header-title="" className={cn('ni-card-title flex items-center gap-1.5 text-[13px]', island ? 'min-w-0' : 'min-w-[6rem] flex-1 sm:flex-none')}>
           {back ? (
-            <button
-              type="button"
-              onClick={back.go}
-              aria-label={back.label}
-              title={back.label}
-              data-card-header-back=""
-              className="block h-6 max-w-[12rem] shrink-0 truncate rounded leading-6 text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
-            >
-              {spec.title}
-            </button>
+            backButton(back, 'max-w-[12rem]')
+          ) : recordBack ? (
+            // A record with no name to show yet (an action opened from the calendar).
+            backButton(recordBack, 'max-w-[12rem]')
           ) : (
             // Hidden while the page names itself in the title slot (CardHeaderTitle: the calendar's dates).
             <span className="ni-card-title-name min-w-0 truncate font-medium">{spec.title}</span>

@@ -107,10 +107,10 @@ import { pagesFor } from '@/lib/chat-cards/page-menu'
 import { openTarget } from '@/lib/chat-cards/open-card'
 import { openSearch } from '@/lib/chat/open-search'
 import { openCreateDialog } from '@/lib/create/open-create'
-import { leaveFullChat } from '@/lib/app-layout'
+import { isFullChat, leaveFullChat } from '@/lib/app-layout'
 import { useModKeyLabel } from '@/lib/hotkeys'
 import { goToFor, goToKeys, keysChips } from '@/lib/shortcuts'
-import { frontCard, mainHistory, minimizeFrontCards, subscribeFrontCard } from '@/components/chat-cards/front-card'
+import { frontCard, frontPageToTop, mainHistory, minimizeFrontCards, subscribeFrontCard } from '@/components/chat-cards/front-card'
 import { backToAgent } from '../chat/current-chat-store'
 import { HOME_PRESS_GOES_TO_AGENT } from '../chat/one-home-decisions'
 import { CardHistory, CardHistoryButtons } from '@/components/chat-cards/card-history'
@@ -123,6 +123,7 @@ import {
   activeRailItem,
   moveRailPage,
   moveRailPageBy,
+  ownPageOfCard,
   railLayout,
   railPagesFor,
   resetRailPrefs,
@@ -640,9 +641,14 @@ export function AppRail() {
         onOpen={() => {
           // A group: its member last used here, else its default (Liam, 11-11: page groups).
           const slug = members && isPageGroupId(def.id) ? (groupOpenSlug(def.id, members.map((m) => m.slug)) ?? page.slug) : page.slug
+          // Already in front, on screen: back to its main page, whatever is open in it. Under the full chat, the page
+          // comes back as it was left.
+          const front = frontCard()
+          const again = active === def.id && !isFullChat() && !!front && ownPageOfCard(front.spec)?.slug === slug
           openTarget({ type: 'page', slug }, { from: 'rail' })
-          // Already in front: nothing changes, so the page takes the keys back (a click left them on this button).
+          // The page takes the keys back (a click left them on this button).
           if (active === def.id) {
+            if (again) frontPageToTop()
             leaveFullChat()
             focusFrontPage()
           }

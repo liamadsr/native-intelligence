@@ -78,7 +78,7 @@ export default function MailCardBody({ toolCallId, spec, store, fullScreen, onCo
   const onCountRef = React.useRef(onCount)
   onCountRef.current = onCount
   // The layout reports every move and keeps the card store current itself.
-  const nav = useCardNav<MailPlace>('mail', () => ({ folder: initial.folder, threadId: initial.threadId }))
+  const nav = useCardNav<MailPlace>('mail', () => ({ folder: initial.folder, threadId: initial.threadId }), undefined, (at) => ({ ...at, threadId: null }))
   const { set: navigate } = nav
   const place = nav.value
   // A thread's card, full screen with a hub selected (home, Inbox), from `md`
