@@ -3113,9 +3113,10 @@ var RESTRICTED_OFF = [
   "skill_search",
   "chronicle"
 ];
+var TOOL_OUTPUT_TOKENS = 7e4;
 function codexArgs(restricted) {
   if (!restricted) return ["app-server"];
-  return ["app-server", "-c", 'web_search="disabled"', ...RESTRICTED_OFF.flatMap((f) => ["-c", `features.${f}=false`])];
+  return ["app-server", "-c", 'web_search="disabled"', "-c", `tool_output_token_limit=${TOOL_OUTPUT_TOKENS}`, ...RESTRICTED_OFF.flatMap((f) => ["-c", `features.${f}=false`])];
 }
 var MIN_RESTRICTED_VERSION = [0, 169, 0];
 function restrictedVersionOk(version) {
@@ -3673,22 +3674,33 @@ function restrictedConfigRefusal(configOptions, needAllowAll) {
   if (mode && typeof mode.currentValue === "string" && AUTOPILOT.test(mode.currentValue)) return "autopilot mode";
   return null;
 }
+function ourToolKindOk(tool, kind) {
+  if (kind === void 0 || kind === null) return true;
+  if (kind === "execute") return /(^|_)(run|exec|execute)(_|$)/.test(tool);
+  return kind === "other" || kind === "read" || kind === "edit" || kind === "delete" || kind === "search" || kind === "move" || kind === "fetch" || kind === "think";
+}
+function ourTool(title, server, tools) {
+  const name = title.startsWith(`${server}-`) ? title.slice(server.length + 1) : "";
+  return name && tools.has(name) ? name : null;
+}
 function restrictedUpdateRefusal(update, server, tools, ours) {
   const kind = typeof update.sessionUpdate === "string" ? update.sessionUpdate : "";
   if (kind === "tool_call") {
     const id = typeof update.toolCallId === "string" ? update.toolCallId : "";
     const title = typeof update.title === "string" ? update.title : "";
     if (!id) return "a tool call with no id";
-    if (update.kind !== void 0 && update.kind !== "other") return `a ${String(update.kind).slice(0, 40)} tool call (${title.slice(0, 80)})`;
-    if (!title.startsWith(`${server}-`) || !tools.has(title.slice(server.length + 1))) return `a call to ${title.slice(0, 80) || "an unnamed tool"}`;
-    ours.add(id);
+    const tool = ourTool(title, server, tools);
+    if (!tool) return update.kind !== void 0 && update.kind !== "other" ? `a ${String(update.kind).slice(0, 40)} tool call (${title.slice(0, 80)})` : `a call to ${title.slice(0, 80) || "an unnamed tool"}`;
+    if (!ourToolKindOk(tool, update.kind)) return `a ${String(update.kind).slice(0, 40)} tool call (${title.slice(0, 80)})`;
+    ours.set(id, { tool, kind: update.kind });
     return null;
   }
   if (kind === "tool_call_update") {
     const id = typeof update.toolCallId === "string" ? update.toolCallId : "";
-    if (!ours.has(id)) return `an update of a tool call that is not ours (${id.slice(0, 80)})`;
-    if (update.kind !== void 0 && update.kind !== null && update.kind !== "other") return `a tool call that became ${String(update.kind).slice(0, 40)}`;
-    if (typeof update.title === "string" && !(update.title.startsWith(`${server}-`) && tools.has(update.title.slice(server.length + 1)))) return `a tool call renamed ${update.title.slice(0, 80)}`;
+    const call = ours.get(id);
+    if (!call) return `an update of a tool call that is not ours (${id.slice(0, 80)})`;
+    if (typeof update.title === "string" && ourTool(update.title, server, tools) !== call.tool) return `a tool call renamed ${update.title.slice(0, 80)}`;
+    if (update.kind !== void 0 && update.kind !== null && update.kind !== "other" && update.kind !== call.kind) return `a tool call that became ${String(update.kind).slice(0, 40)}`;
     return null;
   }
   if (kind === "config_option_update") return restrictedConfigRefusal(update.configOptions, false);
@@ -3708,8 +3720,8 @@ function contentText2(content) {
   }).join("\n");
 }
 var KIND_NAMES = { execute: "shell", edit: "edit", read: "read", delete: "delete", move: "move", search: "search", fetch: "fetch", think: "think" };
-function toolName(title, kind, server) {
-  if (title.startsWith(`${server}-`) && (kind === void 0 || kind === "other")) return `mcp__${server}__${title.slice(server.length + 1)}`;
+function toolName(title, kind, server, ours) {
+  if (title.startsWith(`${server}-`) && (kind === void 0 || kind === "other" || ours?.has(title.slice(server.length + 1)))) return `mcp__${server}__${title.slice(server.length + 1)}`;
   if (typeof kind === "string" && KIND_NAMES[kind]) return KIND_NAMES[kind];
   return title.slice(0, 80) || "tool";
 }
@@ -3754,7 +3766,7 @@ var CopilotAcp = class {
   violated = false;
   allowedTools = /* @__PURE__ */ new Set();
   /** A background job's tool calls of our own server, let through. */
-  ours = /* @__PURE__ */ new Set();
+  ours = /* @__PURE__ */ new Map();
   /** A session asked for restricted on a process started without its limits: never run (the driver passes both or neither). */
   sameLimits(p) {
     if (p.restricted && !this.restricted) throw new SentenceError(`${this.ctx.label} was not started for a background job, so this one was not started.`);
@@ -3960,7 +3972,7 @@ var CopilotAcp = class {
     if (!id) return;
     let name = this.tools.get(id);
     if (name === void 0) {
-      name = toolName(typeof update.title === "string" ? update.title : "", update.kind, this.mcpName);
+      name = toolName(typeof update.title === "string" ? update.title : "", update.kind, this.mcpName, this.allowedTools);
       this.tools.set(id, name);
       this.ev.toolStart({ callId: id, name, input: update.rawInput ?? {} });
     }
@@ -3977,12 +3989,12 @@ var CopilotAcp = class {
       const options = (Array.isArray(params.options) ? params.options : []).map(obj);
       const pick = (kind) => options.find((o) => o.kind === kind)?.optionId;
       if (this.restricted) {
-        const ours = this.ours.has(id) || title.startsWith(`${this.mcpName}-`) && this.allowedTools.has(title.slice(this.mcpName.length + 1)) && (call.kind === void 0 || call.kind === "other");
-        if (!ours) {
+        const tool = ourTool(title, this.mcpName, this.allowedTools);
+        if (!this.ours.has(id) && !(tool && ourToolKindOk(tool, call.kind))) {
           this.violation(`a permission request for ${title || "a tool"}`);
           return { outcome: { outcome: "cancelled" } };
         }
-        this.ours.add(id);
+        if (tool && !this.ours.has(id)) this.ours.set(id, { tool, kind: call.kind });
       }
       const yes2 = pick("allow_once") ?? pick("allow_always");
       this.ev.log(`[worker] ${this.ctx.label} asked for permission (${title}): ${yes2 ? "allowed once" : "no option to allow"}`);
@@ -4304,6 +4316,7 @@ var CALL_ID = /^[A-Za-z0-9_-]{8,64}$/;
 var TOOL_CALL_LINE_MAX = 1024 * 1024;
 var TOOL_RESULT_LINE_MAX = 4 * 1024 * 1024;
 var TOOL_OUTPUT_MAX = 256 * 1024;
+var COPILOT_OUTPUT_MAX = 19e3;
 var TOOL_TIMEOUT_MS = 32e4;
 var MAX_IN_FLIGHT = 4;
 var MANAGER_NAMES = /* @__PURE__ */ new Set(["report", "ask_manager", "finish"]);
@@ -4356,10 +4369,10 @@ function cutBytes(text, max) {
   while (end > 0 && (bytes[end] & 192) === 128) end -= 1;
   return `${new TextDecoder().decode(bytes.subarray(0, end))}${note}`;
 }
-function resultForAgent(answer) {
+function resultForAgent(answer, max = TOOL_OUTPUT_MAX) {
   if (!answer.ok) return { text: answer.code ? `${answer.error} (${answer.code})` : answer.error, isError: true };
   const text = typeof answer.output === "string" ? answer.output : JSON.stringify(answer.output ?? null) ?? "null";
-  return { text: cutBytes(text, TOOL_OUTPUT_MAX), isError: false };
+  return { text: cutBytes(text, max), isError: false };
 }
 function parseToolResult(line) {
   let v;
@@ -4467,7 +4480,7 @@ function createWorkspaceBridge(tools, io, opts = {}) {
       inFlight.delete(answer.id);
       clearTimeout(c.timer);
       if (c.answered()) io.log(`[worker] tool_result for ${answer.id} came after the agent cancelled the call: dropped`);
-      else c.settle(resultForAgent(answer));
+      else c.settle(resultForAgent(answer, opts.outputMax));
       pump();
       return true;
     },
@@ -5040,6 +5053,7 @@ var MAX_BODY_BYTES = 2 * 1024 * 1024;
 var MAX_BATCH = 32;
 var SERVER_INSTRUCTIONS = "Native Intelligence, who gave you this job: use report for progress, ask_manager when you are blocked, and finish when the request is done.";
 var BACKGROUND_SERVER_INSTRUCTIONS = "Native Intelligence, who gave you this background job: use report for progress, and finish with a summary when the job is done.";
+var TOOL_META = { "anthropic/maxResultSizeChars": 262144 };
 var rpcError = (id, code, message2) => ({ jsonrpc: "2.0", id, error: { code, message: message2 } });
 var rpcResult = (id, result) => ({ jsonrpc: "2.0", id, result });
 function isRequest(v) {
@@ -5078,7 +5092,7 @@ async function handleRpcMessage(msg, ctx, signal) {
     case "ping":
       return rpcResult(msg.id, {});
     case "tools/list":
-      return rpcResult(msg.id, { tools: (ctx.tools ?? MANAGER_TOOLS).map(({ name, description, inputSchema, annotations: annotations2 }) => ({ name, description, inputSchema, ...annotations2 ? { annotations: annotations2 } : {} })) });
+      return rpcResult(msg.id, { tools: (ctx.tools ?? MANAGER_TOOLS).map(({ name, description, inputSchema, annotations: annotations2 }) => ({ name, description, inputSchema, ...ctx.restricted ? { _meta: TOOL_META } : {}, ...annotations2 ? { annotations: annotations2 } : {} })) });
     case "tools/call": {
       const name = msg.params?.name;
       if (typeof name !== "string") return rpcError(msg.id, -32602, "tools/call needs a tool name");
@@ -5132,6 +5146,7 @@ async function startManagerMcp(call, opts = {}) {
     call,
     inflight: /* @__PURE__ */ new Map(),
     log: opts.log,
+    ...opts.restricted ? { restricted: true } : {},
     ...opts.workspaceTools || opts.restricted ? { tools: [...manager, ...opts.workspaceTools ?? []] } : {},
     ...opts.workspaceInstructions ? { instructions: `${base}
 
@@ -5351,7 +5366,7 @@ async function runWorker(opts = {}) {
     }
     const manager = createManagerTools((event, pullRequest) => driver?.onManagerEvent(event, pullRequest), launch.mode, { restricted: launch.restricted });
     const tools = loadToolsFile(launch.toolsFile, log);
-    workspace = tools ? createWorkspaceBridge(tools, { write: (line) => !silenced && write(line), log, turn: () => driver?.currentTurnId() ?? null }) : null;
+    workspace = tools ? createWorkspaceBridge(tools, { write: (line) => !silenced && write(line), log, turn: () => driver?.currentTurnId() ?? null }, launch.restricted && entry.driver === "copilot-acp" ? { outputMax: COPILOT_OUTPUT_MAX } : {}) : null;
     const managerNames = new Set(MANAGER_TOOLS.map((t) => t.name));
     const bridge = workspace;
     mcp = await startManagerMcp(
