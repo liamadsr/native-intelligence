@@ -34,6 +34,17 @@ describe('the demo screens', () => {
     }
   })
 
+  // Without this answer the knowledge screen, which opens on its map, waits on it forever (scripts/build-demo-knowledge-map.ts).
+  it('the knowledge screen has a map of every claim in its list', () => {
+    const { answers } = JSON.parse(readFileSync('src/lib/demo/snapshots/app/knowledge.json', 'utf8')) as {
+      answers: Record<string, { data: unknown[]; counts: { claims: number; edges: number }; tiles: unknown[] }>
+    }
+    const map = answers['/api/account/knowledge/map']
+    expect(map.counts.claims).toBe(answers['POST /api/account/views/query'].data.length)
+    expect(map.counts.edges).toBeGreaterThan(0)
+    expect(map.tiles.length).toBeGreaterThan(0)
+  })
+
   it('a screen\u2019s cut lies inside the window it was recorded in, so the frame never shows past the app\u2019s edge', () => {
     for (const [screen, cut] of Object.entries(DEMO_CUTS)) {
       const window = DEMO_WINDOWS[screen as keyof typeof DEMO_WINDOWS]

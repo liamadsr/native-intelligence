@@ -62,7 +62,7 @@ const SCREENS: Record<string, Screen> = {
   ask: { steps: [], chat: 'ask' },
   tasks: { steps: [{ click: 'My Actions' }] },
   meeting: { steps: [{ search: 'Kickoff: Larkspur' }], target: { type: 'capture', title: 'Kickoff: Larkspur Coffee site relaunch' } },
-  knowledge: { steps: [{ search: 'Knowledge' }], target: { type: 'page', slug: 'knowledge' }, then: ['List'] },
+  knowledge: { steps: [{ search: 'Knowledge' }], target: { type: 'page', slug: 'knowledge' } },
   contact: { steps: [{ search: 'Maya Okafor' }], target: { type: 'contact', title: 'Maya Okafor' } },
   // For the pages whose demos sit in a column: a narrower window (DEMO_WINDOWS in components/demo/demo-screens.ts).
   chat: { steps: [], chat: 'memory' },

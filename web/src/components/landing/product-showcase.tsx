@@ -67,7 +67,7 @@ const SCREENS = [
     tab: 'Memory',
     live: 'knowledge',
     src: '/screens/demo/knowledge.webp',
-    alt: 'The knowledge page: facts, decisions and open questions the workspace has learned, each with how sure it is, and the chat beside them',
+    alt: 'The knowledge map: what the workspace has learned, drawn as a graph around the clients, people, documents and tasks it is about, and the chat beside it',
     caption:
       'What the workspace knows: the facts, decisions and open questions from your calls, mail and docs.',
   },
