@@ -11,17 +11,17 @@
  *
  *   side   open, on a window wide enough: a column down the window's right,
  *          under the top bar. The shell and a full-screen card's layer end
- *          at its left edge (CALL_DOCK_W_VAR). Toasts keep their corner, in
- *          the column: the call is as tall as what it holds, from the top,
- *          and never reaches the last CALL_TOAST_LANE_PX of the window.
+ *          at its left edge (CALL_DOCK_W_VAR). Toasts stand in
+ *          the middle of what it leaves (styles/tailwind.css). The call is as
+ *          tall as what it holds, from the top, and never reaches the last
+ *          CALL_TOAST_LANE_PX of the window.
  *   band   minimised: a small bar at the bottom right, in a band the shell,
- *          the card's layer, the minimized card's tile and the toasts end
- *          above (CALL_DOCK_B_VAR, CALL_TOAST_B_VAR).
+ *          the card's layer and the minimized card's tile end above
+ *          (CALL_DOCK_B_VAR).
  *   sheet  open on a narrow window, or opened to fill the window (a shared
  *          screen is read there): the whole window, over everything, until
  *          it is minimised or put back at the side. Nothing of the window is
- *          kept, nothing else shows; toasts stand above its row of controls
- *          (CALL_TOAST_B_VAR).
+ *          kept, nothing else shows but the toasts, at the top.
  *
  * Why a reserve and not a z-index: the app's root is its own stacking layer
  * (it is `position: fixed`, src/app/account/(dashboard)/layout.tsx), and a
@@ -40,10 +40,8 @@ export const CALL_DOCK_GUTTER_PX = 12
 /** The minimised bar's height, and the band it keeps: the gutter under it and a breath over it. */
 export const CALL_BAR_HEIGHT_PX = 48
 export const CALL_BAND_PX = CALL_DOCK_GUTTER_PX + CALL_BAR_HEIGHT_PX + 4
-/** Under the column at the side: where a toast stands (the corner toasts always had), so one never covers the call's controls. */
+/** Kept free under the column at the side. (Toasts stood there until they moved to the top.) */
 export const CALL_TOAST_LANE_PX = 112
-/** The sheet's row of controls (44px buttons, its padding): toasts stand above it. */
-export const CALL_SHEET_CONTROLS_PX = 72
 
 /**
  * The narrowest window the column stands beside: the app rail (60px), the
@@ -56,8 +54,6 @@ export const CALL_WIDE_QUERY = `(min-width: ${CALL_DOCK_MIN_WINDOW_PX}px)`
 /** On <html> while a call's panel is on screen: what it keeps of the window's right and bottom, px. */
 export const CALL_DOCK_W_VAR = '--call-dock-w'
 export const CALL_DOCK_B_VAR = '--call-dock-b'
-/** On <html> while a call's panel is on screen: how far above the window's bottom the toasts start, px (dashboard-shell.tsx). */
-export const CALL_TOAST_B_VAR = '--call-toast-b'
 /** On <html> while a call's panel is on screen: its place. */
 export const CALL_PLACE_ATTR = 'data-call-place'
 /** On <html> while the call is the column at the side: a page in front gives up its wide side padding (show-tool-card.tsx). */
@@ -75,13 +71,6 @@ export function callReserve(place: CallPlace): { right: number; bottom: number }
   return { right: 0, bottom: 0 }
 }
 
-/** How far the toasts move up for a place, px. */
-export function callToastLift(place: CallPlace): number {
-  if (place === 'band') return CALL_BAND_PX
-  if (place === 'sheet') return CALL_SHEET_CONTROLS_PX
-  return 0
-}
-
 /** Say on <html> what the call keeps (null: no call on screen, nothing kept). */
 export function writeCallPlace(place: CallPlace | null): void {
   if (typeof document === 'undefined') return
@@ -89,7 +78,6 @@ export function writeCallPlace(place: CallPlace | null): void {
   if (!place) {
     html.style.removeProperty(CALL_DOCK_W_VAR)
     html.style.removeProperty(CALL_DOCK_B_VAR)
-    html.style.removeProperty(CALL_TOAST_B_VAR)
     html.removeAttribute(CALL_PLACE_ATTR)
     html.removeAttribute(CALL_DOCK_ATTR)
     return
@@ -97,7 +85,6 @@ export function writeCallPlace(place: CallPlace | null): void {
   const { right, bottom } = callReserve(place)
   html.style.setProperty(CALL_DOCK_W_VAR, `${right}px`)
   html.style.setProperty(CALL_DOCK_B_VAR, `${bottom}px`)
-  html.style.setProperty(CALL_TOAST_B_VAR, `${callToastLift(place)}px`)
   html.setAttribute(CALL_PLACE_ATTR, place)
   if (place === 'side') html.setAttribute(CALL_DOCK_ATTR, '')
   else html.removeAttribute(CALL_DOCK_ATTR)

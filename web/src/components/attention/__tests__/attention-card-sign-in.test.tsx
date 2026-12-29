@@ -12,7 +12,7 @@ import { act, createElement as h } from 'react'
 
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
-vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
+vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 vi.mock('posthog-js/react', () => ({ usePostHog: () => ({ capture: vi.fn() }) }))
 vi.mock('@/app/account/workspace-switcher', () => ({ useWorkspaces: () => ({ workspaces: [{ id: 'ws-1', name: 'Fernhill Studio' }, { id: 'ws-2', name: 'Other' }], currentId: 'ws-1' }) }))
 

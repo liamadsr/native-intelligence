@@ -31,7 +31,7 @@ import { act, createElement as h, useState, type ReactNode } from 'react'
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 const toastError = vi.fn()
-vi.mock('sonner', () => ({ toast: { error: (m: string) => toastError(m) } }))
+vi.mock('@/lib/toast', () => ({ toast: { error: (m: string) => toastError(m) } }))
 
 const cachedJson = vi.fn()
 vi.mock('@/lib/cached-fetch', () => ({ cachedJson: (...a: unknown[]) => cachedJson(...a) }))

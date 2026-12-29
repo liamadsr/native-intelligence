@@ -6,7 +6,7 @@ import { PreferenceActionButton } from '@/components/views/preference-action'
 import dynamic from 'next/dynamic'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import { usePanelSection } from './use-panel-section'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'

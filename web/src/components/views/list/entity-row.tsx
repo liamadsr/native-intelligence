@@ -862,7 +862,7 @@ function EntityLeading({
       return (
         <>
           <GithubPrLeading item={item} />
-          <span className="text-[11px] text-muted-foreground font-mono w-14 truncate shrink-0">{item.identifier as string}</span>
+          <span className="text-[11px] text-muted-foreground font-mono w-14 truncate shrink-0 group-data-[tight]/reviews:hidden">{item.identifier as string}</span>
         </>
       )
     case 'lead':

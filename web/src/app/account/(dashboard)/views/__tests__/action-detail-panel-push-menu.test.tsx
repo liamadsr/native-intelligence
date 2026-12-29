@@ -34,7 +34,7 @@ import { act, createElement as h } from 'react'
 // unmocked, it opens a REAL Realtime socket to whatever Supabase URL the env
 // carries (on a Vercel build, prod; src/test/setup.ts fences fetch, not sockets).
 vi.mock('@/hooks/use-row-changes', () => ({ useRowChanges: () => {} }))
-vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
+vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 vi.mock('@/app/account/workspace-switcher', () => ({
   useWorkspaceId: () => 'ws-1',
   useCurrentMemberId: () => 'm-1',

@@ -28,7 +28,7 @@ vi.mock('../list/entity-row', () => ({
 }))
 
 const toastCalls: Array<{ message: string; action?: { label: string; onClick: () => void } }> = []
-vi.mock('sonner', () => ({
+vi.mock('@/lib/toast', () => ({
   toast: Object.assign(
     (message: string, opts?: { action?: { label: string; onClick: () => void } }) => { toastCalls.push({ message, action: opts?.action }) },
     { error: vi.fn(), success: vi.fn() },

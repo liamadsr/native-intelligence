@@ -35,7 +35,7 @@ vi.mock('@/lib/navigation-events', () => ({
 }))
 
 // --- sonner: inert ---
-vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
+vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 
 // --- Radix Dialog: render children only when `open`, expose no portal ---
 vi.mock('@radix-ui/react-dialog', () => {

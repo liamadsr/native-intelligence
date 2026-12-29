@@ -908,7 +908,7 @@ export const FILTERABLE_FIELDS: Record<ViewEntityType, FilterFieldDefinition[]> 
 // ============================================================
 
 export const DEFAULT_DISPLAY_PROPERTIES: Record<ViewEntityType, string[]> = {
-  github_pr: ['repo', 'author', 'review', 'checks', 'size', 'linked', 'updated_at'],
+  github_pr: ['reason', 'repo', 'author', 'updated_at'],
   lead: ['source', 'clock'],
   // The library's rows (views-everywhere): what it is, whose, how widely added.
   agent: ['library_description', 'library_provenance', 'library_installs'],
@@ -1039,14 +1039,16 @@ export interface DisplayPropertyDefinition {
 }
 
 export const DISPLAY_PROPERTIES: Record<ViewEntityType, DisplayPropertyDefinition[]> = {
-  // Read-only: GitHub's (reviews-view.ts builds each row; entity-row.tsx draws the checks, size and links).
   lead: [
     { field: 'source', label: 'Source' },
     { field: 'stage', label: 'Deal stage' },
     { field: 'clock', label: 'Waiting and follow-up' },
     { field: 'last_contact_at', label: 'Last got in touch' },
   ],
+  // Read-only: GitHub's (reviews-view.ts builds each row; entity-row.tsx draws the checks, size and links).
   github_pr: [
+    // Why it needs the person, or that its checks still run (lib/github/needs-you.ts).
+    { field: 'reason', label: 'What it needs' },
     { field: 'repo', label: 'Repository' },
     { field: 'author', label: 'Author' },
     { field: 'review', label: 'Review' },

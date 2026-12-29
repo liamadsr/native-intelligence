@@ -53,7 +53,7 @@ import {
   emitEntityDeleted,
 } from '@/lib/entity-events'
 import { format } from 'date-fns'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 
 const COLOR_PALETTE = [
   '#ef4444', '#f97316', '#f59e0b', '#eab308', '#22c55e', '#14b8a6', '#06b6d4', '#3b82f6',

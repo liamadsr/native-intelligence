@@ -15,7 +15,7 @@ import { outsideReadLabel } from '@/lib/safety/outside-label'
 
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 const toastMock = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn() }))
-vi.mock('sonner', () => ({ toast: toastMock }))
+vi.mock('@/lib/toast', () => ({ toast: toastMock }))
 
 const entry = (over: Partial<AgentMemoryEntry>): AgentMemoryEntry => ({
   id: 'e', teammateId: 'mate-1', teammateName: 'Quill', text: 'Dana likes bullets.', outsideReads: [], createdAt: new Date(Date.now() - 2 * 86_400_000).toISOString(), ...over,

@@ -37,7 +37,7 @@ vi.mock('@/lib/tauri-bridge', () => ({
     onCheckForUpdates: async () => () => {},
   },
 }))
-vi.mock('sonner', () => ({
+vi.mock('@/lib/toast', () => ({
   toast: {
     success: (...args: unknown[]) => m.success(...args),
     info: (...args: unknown[]) => m.info(...args),

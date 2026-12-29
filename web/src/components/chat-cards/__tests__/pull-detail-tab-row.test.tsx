@@ -13,7 +13,7 @@ import { createRoot, type Root } from 'react-dom/client'
 
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
-vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
+vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 vi.mock('@/components/ui/markdown', () => ({ Markdown: ({ children }: { children: string }) => React.createElement('div', { 'data-md': '' }, children) }))
 
 import { PullDetail } from '../pages/reviews/pull-detail'
@@ -42,6 +42,13 @@ const PR: ReviewPr = {
   headSha: 'd'.repeat(40),
   baseRef: 'main',
   author: { login: 'dana', avatarUrl: null },
+  byViewer: true,
+  mine: true,
+  reviewAsked: false,
+  reviewAskedAt: null,
+  pushedAt: null,
+  changesAskedAt: null, changesByViewer: false,
+  unansweredAt: null,
   labels: [],
   assignees: [],
   permission: 'WRITE',

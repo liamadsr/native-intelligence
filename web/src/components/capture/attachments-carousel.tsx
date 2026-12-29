@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { ChevronDown, ChevronLeft, ChevronRight, Download, FileText, Loader2, Paperclip, Plus, X, ZoomIn, ZoomOut } from 'lucide-react'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import { createClient } from '@/lib/supabase/client'
 import { downloadFile } from '@/lib/download'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'

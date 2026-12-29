@@ -46,7 +46,7 @@ import {
 import type { IEvent } from '@/calendar/interfaces'
 import { SYSTEM_BROWSER_PROPS } from '@/lib/open-external'
 import { Linkify } from '@/components/ui/linkify'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 
 interface CalendarEventDetailPanelProps {
   event: IEvent

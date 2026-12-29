@@ -22,7 +22,7 @@
  */
 import * as React from 'react'
 import { Sparkles } from 'lucide-react'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import { Button } from '@/components/ui/button'
 import { PageTitle } from '@/components/views/page-title'
 import { MAX_TRACKERS_PER_WORKSPACE } from '@/lib/seo/ai-visibility/limits'

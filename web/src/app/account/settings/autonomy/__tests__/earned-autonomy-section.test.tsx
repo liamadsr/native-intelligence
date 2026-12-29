@@ -8,7 +8,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createRoot, type Root } from 'react-dom/client'
 import { act, createElement as h } from 'react'
-vi.mock('sonner', () => ({ toast: Object.assign(vi.fn(), { error: vi.fn() }) }))
+vi.mock('@/lib/toast', () => ({ toast: Object.assign(vi.fn(), { error: vi.fn() }) }))
 import { EARNED_AUTONOMY_URL, EarnedAutonomySection } from '../earned-autonomy-section'
 import { summarizeKinds } from '@/lib/autonomy/records'
 

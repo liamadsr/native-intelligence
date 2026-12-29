@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { Check, ScrollText } from 'lucide-react'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import { PreferenceActionButton } from '@/components/views/preference-action'
 import { copyTextToClipboard } from '@/lib/clipboard'
 import { useOptionalRecordingStable } from '@/hooks/recording-context'

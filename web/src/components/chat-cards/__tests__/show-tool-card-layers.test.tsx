@@ -11,7 +11,7 @@ import { act, createElement as h, Suspense, useEffect, useState } from 'react'
 
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
-vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
+vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 vi.mock('../card-body', () => ({
   // A page with a layer of its own that closes on Esc, as the flow canvas does.
   default: function Body() {

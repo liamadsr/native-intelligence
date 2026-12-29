@@ -12,7 +12,7 @@
  */
 import { useCallback, useEffect, useState } from 'react'
 import { ThinkingOrb } from 'thinking-orbs'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import { PauseCircle, PlayCircle } from 'lucide-react'
 import { Switch } from '@/components/ui/switch'
 import { DELEGABLE_WORK_ROLES, WORK_ROLES, WORK_ROLE_LABELS, type WorkRole } from '@/lib/work/roles'

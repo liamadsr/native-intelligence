@@ -6,11 +6,18 @@
  * from what GitHub said. Drawn with the list's own chip (`chipClass`, passed
  * in by entity-row so the two never drift); dates and anything not here fall
  * through to the shared cells. Read-only: GitHub's.
+ *
+ * Where the page is short of room (its root says so: `group/reviews` with
+ * data-narrow, then data-tight, pages/reviews-card.tsx) a row gives up who
+ * wrote it, then its number and repository; on a phone it keeps its icon,
+ * its title, and what it needs or its time.
  */
 import * as React from 'react'
+import { CircleCheck, CircleDot, CircleX, MessageCircle, TriangleAlert, User, type LucideIcon } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { ChecksIcon, PrStateIcon } from '@/components/chat-cards/pages/reviews/icons'
 import type { ReviewPrRow } from '@/lib/github/reviews-view'
+import { REASON_LABEL, type NeedsReason } from '@/lib/github/needs-you'
 
 const REVIEW_WORD: Record<string, string> = {
   approved: 'Approved',
@@ -25,6 +32,56 @@ const CHECKS_ROLLUP: Record<string, 'SUCCESS' | 'FAILURE' | 'PENDING' | null> = 
   none: null,
 }
 
+const REASON_ICON: Record<NeedsReason, readonly [LucideIcon, string]> = {
+  review: [User, 'text-amber-500'],
+  ready: [CircleCheck, 'text-green-500'],
+  draft: [CircleCheck, 'text-amber-500'],
+  checks_fail: [CircleX, 'text-red-500'],
+  conflict: [TriangleAlert, 'text-red-500'],
+  changes: [CircleX, 'text-red-500'],
+  comment: [MessageCircle, 'text-amber-500'],
+}
+
+/** What it asks of the person, else what it waits for itself. */
+function ReasonChip({ row, chipClass }: { row: ReviewPrRow; chipClass: string }) {
+  if (!row.needs) {
+    if (!row.waiting_on) return null
+    return (
+      <span className={chipClass} data-pr-waiting={row.waiting_on}>
+        <CircleDot aria-hidden className={cn('size-3.5', row.waiting_on === 'checks' ? 'text-amber-500' : 'text-muted-foreground')} />
+        {row.waiting_on === 'checks' ? 'Checks running' : 'Checking'}
+      </span>
+    )
+  }
+  const { reason } = row.needs
+  const [Icon, tint] = REASON_ICON[reason]
+  return (
+    <span className={chipClass} data-pr-reason={reason}>
+      <Icon aria-hidden className={cn('size-3.5', tint)} />
+      {reason === 'review' ? (
+        <>
+          <span className="group-data-[tight]/reviews:hidden">{REASON_LABEL.review}</span>
+          <span className="hidden group-data-[tight]/reviews:inline">Review asked</span>
+        </>
+      ) : (
+        REASON_LABEL[reason]
+      )}
+    </span>
+  )
+}
+
+/** "25m", "3h", "5d", then the date. */
+function shortAgo(iso: string): string {
+  const t = Date.parse(iso)
+  if (!Number.isFinite(t)) return ''
+  const mins = Math.floor((Date.now() - t) / 60_000)
+  if (mins < 1) return 'now'
+  if (mins < 60) return `${mins}m`
+  if (mins < 1440) return `${Math.floor(mins / 60)}h`
+  if (mins < 10_080) return `${Math.floor(mins / 1440)}d`
+  return new Date(t).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+}
+
 /** The row's leading glyph: the pull request's state (open, draft, merged, closed). */
 export function GithubPrLeading({ item }: { item: Record<string, unknown> }) {
   const row = item as unknown as ReviewPrRow
@@ -36,9 +93,31 @@ export function githubPrCell(property: string, item: Record<string, unknown>, ch
   const row = item as unknown as ReviewPrRow
   switch (property) {
     case 'repo':
-      return <span className={cn(chipClass, 'max-w-[160px] truncate')}>{row.repo}</span>
+      return (
+        <span title={row.repo} className={cn(chipClass, 'max-w-[160px] group-data-[tight]/reviews:hidden')}>
+          <span className="truncate">{row.repo.split('/')[1]}</span>
+        </span>
+      )
     case 'author':
-      return row.author ? <span className={cn(chipClass, 'max-w-[120px] truncate')}>{row.author}</span> : null
+      return row.written_by ? (
+        <span title={row.author ?? undefined} className={cn(chipClass, 'max-w-[130px] group-data-[narrow]/reviews:hidden')}>
+          <span className="truncate">{row.written_by}</span>
+        </span>
+      ) : null
+    case 'reason':
+      return <ReasonChip row={row} chipClass={chipClass} />
+    // Under "Needs you", how long it has waited: that is the order there.
+    case 'updated_at': {
+      const at = row.needs?.since ?? row.updated_at
+      return (
+        <span
+          title={`${row.needs ? 'Waiting since' : 'Updated'} ${new Date(at).toLocaleString()}`}
+          className={cn('w-12 shrink-0 text-right text-xs tabular-nums text-muted-foreground group-data-[tight]/reviews:w-auto', (row.needs || row.waiting_on) && 'group-data-[tight]/reviews:hidden')}
+        >
+          {shortAgo(at)}
+        </span>
+      )
+    }
     case 'assignees':
       return row.assignees.length ? <span className={cn(chipClass, 'max-w-[160px] truncate')}>{row.assignees.join(', ')}</span> : null
     case 'review': {

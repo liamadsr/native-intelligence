@@ -3,7 +3,7 @@ vi.mock('@/lib/writing/review', async (original) => ({ ...(await original<object
 vi.mock('@/lib/customers/store', async (original) => ({ ...(await original<object>()), getBusinessProfile: vi.fn(async () => null) }))
 import { replyOf, writeLeadReply } from '../reply'
 import { sendLeadReply } from '../send'
-import { ANA, contact, lead, leadsDb, mailLead, message, thread, WS } from './fixtures'
+import { ANA, contact, lead, leadsDb, mailLead, message, thread, WS, type Tables } from './fixtures'
 
 const draft = (over = {}) => ({ id: 'dr-1', user_id: ANA, workspace_id: WS, provider_thread_id: 'th-1', status: 'pending_review', subject: 'Re: Couch cleaning', body_text: 'Yes, Tuesday works.', body_html: '<p>Yes, Tuesday works.</p>', to_emails: ['marcus@example.com'], cc_emails: null, created_at: '2026-12-28T15:01:00Z', ...over })
 
@@ -95,7 +95,7 @@ describe('sendLeadReply: nothing goes out without the person’s yes', () => {
 
   describe('when nobody can tell whether it went out', () => {
     const dropped = (async () => { throw new TypeError('fetch failed') }) as never
-    const row = (tables: { lead: Array<Record<string, unknown>> }) => tables.lead[0] as unknown as ReturnType<typeof mailLead>
+    const row = (tables: Tables) => tables.lead[0] as unknown as ReturnType<typeof mailLead>
 
     it('is answered when the mailbox has it', async () => {
       const { db, tables, deps } = setup()

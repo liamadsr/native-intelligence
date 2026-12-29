@@ -14,7 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createRoot, type Root } from 'react-dom/client'
 import { act, createElement as h } from 'react'
 
-vi.mock('sonner', () => ({ toast: vi.fn() }))
+vi.mock('@/lib/toast', () => ({ toast: vi.fn() }))
 vi.mock('@/lib/clipboard', () => ({ copyTextToClipboard: vi.fn(async () => true) }))
 
 import { MeetingsSection } from '../meetings-section'

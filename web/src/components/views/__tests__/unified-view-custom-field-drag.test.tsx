@@ -21,7 +21,7 @@ const updateItem = vi.fn()
 const removeItem = vi.fn()
 const toastError = vi.fn()
 
-vi.mock('sonner', () => ({
+vi.mock('@/lib/toast', () => ({
   toast: { error: (...args: unknown[]) => toastError(...args), success: vi.fn() },
 }))
 

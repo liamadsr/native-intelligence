@@ -62,7 +62,7 @@ import {
   Wrench,
 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import { truncateBreadcrumbTitle } from '../views/detail-breadcrumb-header'
 import { useCardHeaderSlots } from '@/components/chat-cards/card-header-slot'
 import { ViewHeader } from '../views/view-header'

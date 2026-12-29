@@ -58,6 +58,14 @@ const eslintConfig = defineConfig([
       "react/no-unescaped-entities": "off",
     },
   },
+  {
+    // Pop-up messages go through one wrapper, which gives each kind its look and its time.
+    files: ["src/**"],
+    ignores: ["src/lib/toast.tsx", "src/components/toast/**"],
+    rules: {
+      "no-restricted-imports": ["error", { paths: [{ name: "sonner", message: "Import `toast` from '@/lib/toast' (and AppToaster from '@/components/toast/app-toaster')." }] }],
+    },
+  },
   globalIgnores([".next/**", "out/**", "build/**", "next-env.d.ts"]),
 ]);
 

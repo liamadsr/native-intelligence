@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import dynamic from 'next/dynamic'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import {
   ChevronLeft,
   ChevronRight,
@@ -53,7 +53,7 @@ import { requestEmailReply } from '@/lib/email/reply-in-chat'
 import { composeDraftKey } from '@/lib/email/compose-drafts'
 import type { ComposeMode } from '@/lib/email/compose'
 import { EmailComposer } from './email-composer'
-import { archiveFailure } from '@/lib/email/archive-failure'
+import { toastRemovalFailed } from '@/lib/email/archive-failure'
 
 interface EmailLabel {
   id: string
@@ -91,6 +91,8 @@ interface FullEmailThread {
 export type ThreadUpdate =
   | { type: 'patch'; threadId: string; data: Partial<EmailThread> }
   | { type: 'remove'; threadId: string }
+  /** A removal the mailbox refused: the list reads it back. */
+  | { type: 'restore'; threadId: string }
 
 interface EmailThread {
   is_starred?: boolean
@@ -110,6 +112,8 @@ interface EmailThreadDetailProps {
   isStarred?: boolean
   onThreadUpdate?: (update: ThreadUpdate) => void
   onClose?: () => void
+  /** Archives it in place of this pane doing so (the inbox's Done, which opens the next one). */
+  onArchive?: () => void
   onPrev?: () => void
   onNext?: () => void
   /** Hands the thread (or one message on it) to the chat assistant to draft a reply. */
@@ -194,6 +198,7 @@ export function EmailThreadDetail({
   isStarred: isStarredProp,
   onThreadUpdate,
   onClose,
+  onArchive,
   onPrev,
   onNext,
   onReplyRequest,
@@ -340,12 +345,14 @@ export function EmailThreadDetail({
   }, [reloadKey, loadThread])
 
   const handleArchive = useCallback(async () => {
+    if (onArchive) return onArchive()
     onThreadUpdate?.({ type: 'remove', threadId })
     onClose?.()
     const res = await fetch(`/api/account/email/threads/${threadId}/archive`, { method: 'POST' }).catch(() => null)
-    // The server's reason when it gives one (Gmail without permission to change mail: lib/email/gmail-permission.ts).
-    if (!res?.ok) toast.error(await archiveFailure(res, 'Could not archive the email'))
-  }, [threadId, onClose, onThreadUpdate])
+    if (res?.ok) return
+    onThreadUpdate?.({ type: 'restore', threadId })
+    await toastRemovalFailed(res, 'archived')
+  }, [threadId, onArchive, onClose, onThreadUpdate])
 
   // The person's own reply (Reply, Reply all, Forward): the composer under
   // the thread's last message (email-composer.tsx). Opening another on the
@@ -402,7 +409,9 @@ export function EmailThreadDetail({
     onThreadUpdate?.({ type: 'remove', threadId })
     onClose?.()
     const res = await fetch(`/api/account/email/threads/${threadId}/trash`, { method: 'POST' }).catch(() => null)
-    if (!res?.ok) toast.error(await archiveFailure(res, 'Could not delete the email'))
+    if (res?.ok) return
+    onThreadUpdate?.({ type: 'restore', threadId })
+    await toastRemovalFailed(res, 'deleted')
   }, [threadId, onClose, onThreadUpdate])
 
   // A task about this thread: the action composer, titled "Follow up: <subject>"

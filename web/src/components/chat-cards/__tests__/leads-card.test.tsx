@@ -6,7 +6,7 @@ import { act } from 'react'
 import { makeStore, mountRoot } from './page-card-harness'
 
 const openSettings = vi.fn()
-vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
+vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 vi.mock('@/app/account/(dashboard)/settings-overlay', () => ({ useSettingsOverlay: () => ({ openSettings }), useOptionalSettingsOverlay: () => ({ openSettings }) }))
 
 import LeadsCard from '../pages/leads-card'

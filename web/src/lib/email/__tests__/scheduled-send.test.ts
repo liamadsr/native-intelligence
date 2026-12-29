@@ -112,7 +112,7 @@ beforeEach(() => {
       sent.push({ args })
       return sendResult
     }) as ScheduledSendDeps['sendDraft'],
-    notify: async (p) => void notices.push(p as unknown as Record<string, unknown>),
+    notify: async (p) => notices.push(p as unknown as Record<string, unknown>) > 0,
     queue: async (r) => void queued.push(r.id),
   }
 })

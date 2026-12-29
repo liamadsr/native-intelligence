@@ -15,7 +15,7 @@
  */
 import * as React from 'react'
 import { Copy, Loader2, Phone, Send, Sparkles } from 'lucide-react'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import { AgentBot } from '@/components/bots/agent-bot'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'

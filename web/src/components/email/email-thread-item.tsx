@@ -20,6 +20,7 @@ interface EmailThreadLabel {
 interface EmailThread {
   id: string
   provider_thread_id: string
+  folder?: string | null
   subject: string | null
   snippet: string | null
   from_email: string | null

@@ -27,7 +27,7 @@
  */
 import * as React from 'react'
 import { AlertTriangle, Link2 } from 'lucide-react'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import { Button } from '@/components/ui/button'
 import { PageTitle } from '@/components/views/page-title'
 import type { BacklinksOverview } from '@/lib/seo/backlinks/view'

@@ -5,7 +5,7 @@ import { Loader2, Send } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { EmailRecipientInput } from './email-recipient-input'
-import { SendLaterButton } from './send-later-button'
+import { SEND_PILL, SendLaterButton } from './send-later-button'
 import {
   MAX_DRAFT_BODY,
   MAX_DRAFT_RECIPIENTS,
@@ -98,7 +98,7 @@ export function DraftEditor({ initial, sending, onSend, onSendLater, onCancel }:
       />
 
       <div className="flex items-center gap-2 border-t border-border/40 pt-3">
-        <Button size="sm" className="gap-1.5" onClick={send} disabled={!canSend}>
+        <Button size="sm" className={SEND_PILL} onClick={send} disabled={!canSend}>
           {sending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
           {sending ? 'Sending…' : 'Send'}
         </Button>

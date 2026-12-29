@@ -39,7 +39,7 @@ import { act, createElement as h } from 'react'
 }
 
 const toastMock = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }))
-vi.mock('sonner', () => ({ toast: toastMock }))
+vi.mock('@/lib/toast', () => ({ toast: toastMock }))
 vi.mock('@/app/account/workspace-switcher', () => ({ useWorkspaceId: () => 'ws-1' }))
 vi.mock('@/lib/cached-fetch', () => ({
   cachedJson: async (url: string) => {

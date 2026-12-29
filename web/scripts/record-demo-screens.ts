@@ -11,7 +11,9 @@
  *     window event, lib/chat-cards/open-card.ts), which the demo sends again,
  * to src/lib/demo/snapshots/app/<screen>.json. Then
  * it takes the screens' pictures from the demo itself
- * (scripts/shoot-demo-screens.ts, which also runs on its own). Run it again after
+ * (scripts/shoot-demo-screens.ts, which also runs on its own). The screens the demo
+ * workspace has no account for (mail, team chat, the calendar…) and the customer's
+ * record's history are written by scripts/build-demo-screens.ts: run it after this. Run it again after
  * the app's screens or their answers change, and commit what it writes.
  *
  * DEV OR LOCAL ONLY, like scripts/demo-workspace.ts (the same guard), and
@@ -293,7 +295,9 @@ async function main() {
       if (found.error || !found.data) throw new Error(`${name}: no ${wanted.type} "${wanted.title}" in the demo workspace`)
       target = { type: wanted.type, id: found.data.id, title: wanted.title }
     }
-    const out = JSON.stringify({ open, target, ...(then?.length ? { then } : {}), answers })
+    // The day the demo moves the recording's dates from (lib/demo/demo-dates.ts). The map's own dates stay with the map built from them.
+    const asOf = new Date().toISOString().slice(0, 10)
+    const out = JSON.stringify({ open, target, ...(then?.length ? { then } : {}), ...(name === 'knowledge' ? {} : { asOf }), answers })
     assertMadeUp(name, out)
     writeFileSync(`${OUT}/${name}.json`, out)
     console.log(`${name}: ${Object.keys(answers).length} answers, ${out.length} bytes, ${open ? 'open request saved' : target ? 'target saved' : chat ? 'the home chat' : 'NOTHING TO OPEN IT WITH'}`)

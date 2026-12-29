@@ -19,7 +19,7 @@
  */
 import { useState } from 'react'
 import { Check, ChevronDown } from 'lucide-react'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import * as DropdownMenuPrimitive from '@radix-ui/react-dropdown-menu'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { cn } from '@/lib/utils'
@@ -64,7 +64,7 @@ export function StartAgentWhere({ place, enabled, disabled = false }: StartAgent
     place.pick(next)
     const mac = next ? (macs.find((m) => m.id === next) ?? null) : null
     const missing = unlinkedFolderSentence(mac, coding.repo)
-    if (mac && missing) toast(missing, { description: 'Link one so the agent can work in it.', action: { label: 'Choose a folder', onClick: () => setChoosing(true) } })
+    if (mac && missing) toast.warning(missing, { description: 'Link one so the agent can work in it.', action: { label: 'Choose a folder', onClick: () => setChoosing(true) } })
   }
 
   async function makeDefault() {

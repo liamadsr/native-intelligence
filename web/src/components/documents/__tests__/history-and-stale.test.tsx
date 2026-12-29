@@ -14,7 +14,7 @@ import { DocumentHistory } from '../document-history'
 import { StaleSectionsNote } from '../stale-sections-note'
 
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
-vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn() } }))
+vi.mock('@/lib/toast', () => ({ toast: { error: vi.fn(), success: vi.fn() } }))
 
 let root: Root
 let el: HTMLDivElement

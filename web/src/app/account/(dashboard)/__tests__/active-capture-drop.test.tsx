@@ -20,7 +20,7 @@ const onChanged = vi.hoisted(() => vi.fn((_cb: (id: string) => void) => () => {}
 
 vi.mock('@/hooks/recording-context', () => ({ useOptionalRecordingStable: () => recording.current }))
 vi.mock('@/lib/attachments/upload-client', () => ({ uploadAttachments }))
-vi.mock('sonner', () => ({ toast }))
+vi.mock('@/lib/toast', () => ({ toast }))
 vi.mock('@/lib/tauri-bridge', () => ({ tauriBridge: { captureAttachments: { onChanged } } }))
 
 import { ActiveCaptureDrop } from '../active-capture-drop'

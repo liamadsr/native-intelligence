@@ -28,7 +28,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import type { UIMessage } from '@ai-sdk/react'
 import { readModelChoice, writeModelChoice, type ModelChoice } from './code-model-choice'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import {
   ENVIRONMENTS_FRESH_MS,
   addEnvironmentFolder,

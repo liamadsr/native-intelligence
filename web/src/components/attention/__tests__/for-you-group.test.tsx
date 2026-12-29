@@ -17,7 +17,7 @@ vi.mock('@/hooks/use-open-teammate', () => ({ useOpenWorkItem: () => vi.fn() }))
 vi.mock('@/hooks/use-open-output', () => ({ useOpenOutput: () => vi.fn() }))
 vi.mock('@/app/account/workspace-switcher', () => ({ useWorkspaces: () => ({ workspaces: [], currentId: 'w' }) }))
 vi.mock('@/lib/bots/card-pickers', () => ({ useCardPickers: () => () => ({ loaded: true, members: [], aiMembers: [], projects: [] }) }))
-vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
+vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 
 import { ForYouGroup } from '../for-you-group'
 import { verbActs } from '../column-card-copy'

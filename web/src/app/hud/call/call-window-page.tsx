@@ -13,7 +13,7 @@
  * that carries it).
  */
 import { useEffect } from 'react'
-import { Toaster } from 'sonner'
+import { AppToaster } from '@/components/toast/app-toaster'
 import { useHudTheme } from '@/lib/hud-theme'
 import { TeamCallsProvider } from '@/components/team-calls/team-calls-provider'
 
@@ -55,7 +55,7 @@ export function CallWindowPage() {
           Joining the call…
         </div>
       </TeamCallsProvider>
-      <Toaster position="top-center" />
+      <AppToaster topBar={false} />
     </>
   )
 }

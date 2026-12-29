@@ -2,7 +2,7 @@
 
 /** A lead's own rows among its contact's properties: can they be texted, and the deal's stage, which closes the lead. */
 import * as React from 'react'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import { MessagesSquare, HandCoins } from 'lucide-react'
 import { PropertyRow } from '@/components/views/property-layout'
 import { EnumPanelField } from '@/components/views/properties'

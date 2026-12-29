@@ -25,7 +25,7 @@
 import * as React from 'react'
 import { createPortal } from 'react-dom'
 import { useVirtualizer } from '@tanstack/react-virtual'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import { format } from 'date-fns'
 import { ChevronDown, ChevronRight, Circle, CheckCircle2, Flag, PanelLeftClose, PanelLeftOpen, Settings2, Target, XCircle } from 'lucide-react'
 import { Skeleton } from '@/components/ui/skeleton'

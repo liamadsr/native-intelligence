@@ -13,7 +13,7 @@ import { CUSTOM_FIELD_ENTITIES } from '@/lib/crm/custom-fields'
 
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
-vi.mock('sonner', () => ({ toast: { error: vi.fn() } }))
+vi.mock('@/lib/toast', () => ({ toast: { error: vi.fn() } }))
 
 import { CustomFieldsGroup } from '../custom-fields-group'
 import { CustomFieldKindPicker, CustomFieldsSettingsView } from '@/app/account/settings/custom-fields/custom-fields-settings-view'
