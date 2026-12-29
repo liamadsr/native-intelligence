@@ -630,6 +630,9 @@ describe('utility kinds keep their pre-port model surface', () => {
     meeting_reply: 'drafting',
     // A long meeting condensed on the person's computer: only ever pinned there; nominal.
     meeting_condense: 'drafting',
+    // Leads: one mail read, one caller's reply (migration 743).
+    lead_intake: 'drafting',
+    lead_reply: 'drafting',
   } as const
 
   it.each(Object.entries(PRE_PORT_SURFACE))('%s resolves on %s', async (kind, surface) => {

@@ -8,8 +8,8 @@
  *   upsert (one row or many, `{ onConflict: 'a,b' }`: a row matching on those
  *   columns is updated, else inserted; `ignoreDuplicates: true` leaves a
  *   matching row as it is),
- *   eq, neq, in, is, gt, gte, lt, lte, not(col, 'is', null), not(col, 'in', '(a,b)'), contains,
- *   ilike ('%suffix' / 'prefix%' / '%mid%'), or('a.eq.x,b.cs.{"y"},c.is.null,d.ilike.*z*'),
+ *   eq, neq, in, is, gt, gte, lt, lte, not(col, 'is', null), not(col, 'in', '(a,b)'), contains, overlaps,
+ *   ilike ('%suffix' / 'prefix%' / '%mid%' / '%a%b%'), or('a.eq.x,b.cs.{"y"},c.is.null,d.ilike.*z*,e.lt.5'),
  *   order (strings or numbers), limit, range (fetchAllRows' pages), single,
  *   maybeSingle.
  *
@@ -27,7 +27,7 @@ type Filter = (r: Row) => boolean
 function orFilter(expr: string): Filter {
   const parts = expr.split(',').map((p) => p.trim()).filter(Boolean)
   const tests = parts.map((part): Filter => {
-    const m = /^([a-z_]+(?:->>[a-z_]+)?)\.(eq|cs|neq|is|ilike)\.(.*)$/.exec(part)
+    const m = /^([a-z_]+(?:->>[a-z_]+)?)\.(eq|cs|neq|is|ilike|lt)\.(.*)$/.exec(part)
     if (!m) throw new Error(`memory-db: or ${part}`)
     const [, col, op, raw] = m
     if (col.includes('->>')) {
@@ -39,6 +39,7 @@ function orFilter(expr: string): Filter {
     }
     // ilike in an or: PostgREST's `*` wildcards, read as likeFilter's `%`.
     if (op === 'ilike') return likeFilter(col, raw.replace(/^"(.*)"$/, '$1').replace(/\*/g, '%'))
+    if (op === 'lt') return (r) => r[col] != null && String(r[col]) < raw
     if (op === 'is') {
       if (raw !== 'null') throw new Error(`memory-db: or ${part}`)
       return (r) => r[col] === null || r[col] === undefined
@@ -57,6 +58,8 @@ function likeFilter(col: string, pattern: string): Filter {
   return (r) => {
     const v = typeof r[col] === 'string' ? (r[col] as string).toLowerCase() : null
     if (v === null) return false
+    // A wildcard inside ('%303%555%'): the parts in order.
+    if (p.slice(1, -1).includes('%')) return new RegExp(`^${p.split('%').map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('.*')}$`, 's').test(v)
     if (p.startsWith('%') && p.endsWith('%')) return v.includes(p.slice(1, -1))
     if (p.startsWith('%')) return v.endsWith(p.slice(1))
     if (p.endsWith('%')) return v.startsWith(p.slice(0, -1))
@@ -183,6 +186,7 @@ export function memoryDb(
         return filters.push((r) => r[k] != null), chain
       },
       contains: (k: string, vs: unknown[]) => (filters.push((r) => Array.isArray(r[k]) && vs.every((v) => (r[k] as unknown[]).includes(v))), chain),
+      overlaps: (k: string, vs: unknown[]) => (filters.push((r) => Array.isArray(r[k]) && vs.some((v) => (r[k] as unknown[]).includes(v))), chain),
       ilike: (k: string, pattern: string) => (filters.push(likeFilter(k, pattern)), chain),
       or: (expr: string) => (filters.push(orFilter(expr)), chain),
       order: (key: string, opts?: { ascending?: boolean }) => ((sort = { key, ascending: opts?.ascending !== false }), chain),

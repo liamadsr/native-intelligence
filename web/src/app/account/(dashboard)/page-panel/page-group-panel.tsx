@@ -27,7 +27,8 @@
  *   Kept    it wears KEEP_PLACE_ATTR (rail/selected-place.ts): what a press
  *           in it opens keeps the group selected.
  *
- * Flat cost: no read of its own, no timer; the rows come from the edition.
+ * Flat cost: no timer; the rows come from the edition. One read: how many
+ * leads wait for an answer (leads-waiting-count.tsx), beside Leads.
  */
 import { useLayoutEffect, useMemo, useRef, type ComponentType } from 'react'
 import { LayoutList } from 'lucide-react'
@@ -44,6 +45,7 @@ import { PAGE_GROUPS, lastGroupPage, rememberGroupPage, type PageGroupId } from 
 import { GROUP_PAGE_ICONS } from '../rail/rail-icons'
 import { PagePanelFrame } from './page-panel-frame'
 import type { PagePanelProps } from './page-panel-types'
+import { LeadsWaitingCount } from './leads-waiting-count'
 
 /** The rail's lit tint (rail/app-rail.tsx ITEM_ACTIVE), as tasks-panel.tsx's ROW_LIT. */
 const ROW_LIT = 'bg-foreground/[0.08] hover:bg-foreground/[0.08]'
@@ -119,6 +121,7 @@ export function PageGroupPanel({ group, active, mode, front, onContent }: PagePa
                     <Icon className="size-4" strokeWidth={1.75} />
                   </span>
                   <span className="min-w-0 flex-1 truncate text-[13px] text-foreground">{page.label}</span>
+                  {page.slug === 'leads' && <LeadsWaitingCount />}
                 </button>
               </li>
             )

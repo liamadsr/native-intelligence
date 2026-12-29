@@ -102,6 +102,9 @@ import {
 import { emitEntityUpdated } from '@/lib/entity-events'
 import { startFindContactEmail } from '../prospecting/start-event'
 import { LinkedDeals } from '@/components/crm/linked-deals'
+import { useLead } from '@/components/leads/use-leads'
+import { LeadReplyCard } from '@/components/leads/lead-reply'
+import { LeadProperties } from '@/components/leads/lead-properties'
 
 // ============================================================
 // Types
@@ -330,6 +333,9 @@ export function ContactDetailPanel({
   // Sequences: this contact's enrollments (active + history).
   const [enrollments, setEnrollments] = useState<ContactEnrollment[] | null>(null)
   const [addToSequenceOpen, setAddToSequenceOpen] = useState(false)
+
+  // Someone who got in touch: whose turn it is, and the reply waiting (the Leads page).
+  const { lead, setLead } = useLead(contactId)
 
   const notesTimeoutRef = useRef<NodeJS.Timeout | null>(null)
   const nameTimeoutRef = useRef<NodeJS.Timeout | null>(null)
@@ -752,7 +758,7 @@ export function ContactDetailPanel({
                           {contact.avatar_url ? (
                             <img src={contact.avatar_url} alt="" className="h-full w-full rounded-full object-cover" />
                           ) : (
-                            contact.full_name.charAt(0).toUpperCase()
+                            contact.full_name.match(/\p{L}/u)?.[0].toUpperCase() ?? <Phone className="h-4 w-4 text-muted-foreground" />
                           )}
                         </div>
                         <EntityTitleInput
@@ -769,6 +775,22 @@ export function ContactDetailPanel({
                         <HubspotHoldBadge contactId={contact.id} metadata={contact.metadata} onReleased={() => void reloadContact()} />
                       </div>
                     </div>
+
+                    {/* A lead waiting for an answer: the reply to approve. */}
+                    {lead && (
+                      <LeadReplyCard
+                        key={contactId}
+                        contactId={contactId}
+                        name={contact.full_name}
+                        phone={contact.phone}
+                        lead={lead}
+                        onLead={setLead}
+                        onChanged={() => {
+                          void reloadContact()
+                          emitEntityUpdated({ entityType: 'contact', id: contactId, fields: {} })
+                        }}
+                      />
+                    )}
 
                     {/* Notes */}
                     <div className="space-y-2">
@@ -1116,6 +1138,17 @@ export function ContactDetailPanel({
                           placeholder="Set company"
                         />
                         </OptionalProperty>
+                        {/* A lead's own: can they be texted, and the deal's stage, which closes it. */}
+                        {lead && (
+                          <LeadProperties
+                            contactId={contactId}
+                            lead={lead}
+                            onLead={(next) => {
+                              setLead(next)
+                              emitEntityUpdated({ entityType: 'contact', id: contactId, fields: {} })
+                            }}
+                          />
+                        )}
                         <OptionalProperty set={!!followupDate}>
                         <Popover>
                           <PopoverTrigger asChild>
@@ -1124,7 +1157,7 @@ export function ContactDetailPanel({
                               !followupDate && 'text-muted-foreground',
                             )}>
                               <CalendarIcon className="h-4 w-4 shrink-0" />
-                              <span>{followupDate ? formatDateForPicker(followupDate) : 'Set follow-up date'}</span>
+                              <span>{followupDate ? `Follow up ${formatDateForPicker(followupDate)}` : 'Set follow-up date'}</span>
                             </button>
                           </PopoverTrigger>
                           <PopoverContent className="w-auto p-0" align="start">

@@ -117,6 +117,7 @@ const settingsPages = {
   'vocabulary': lazy(() => import('../settings/vocabulary/vocabulary-settings-view').then(m => ({ default: m.VocabularySettingsView }))),
   'dictation': lazy(() => import('../settings/dictation/dictation-settings-view').then(m => ({ default: m.DictationSettingsView }))),
   'email-crm': lazy(() => import('../settings/email-crm/page')),
+  'leads': lazy(() => import('../settings/leads/page')),
   'mcp': lazy(() => import('../settings/mcp/mcp-settings-view').then(m => ({ default: m.McpSettingsView }))),
   'devices': lazy(() => import('../settings/devices/devices-settings-view').then(m => ({ default: m.DevicesSettingsView }))),
   'phone': lazy(() => import('../settings/phone/phone-settings-view').then(m => ({ default: m.PhoneSettingsView }))),

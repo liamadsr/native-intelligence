@@ -63,6 +63,7 @@ import { CardErrorBoundary } from './card-error-boundary'
 import { WindowPropertiesButton, WindowPropertiesProvider, WindowPropertiesSidebar, useWindowPropertiesSidebarShown, type PropertiesFrame } from '@/components/views/window-properties'
 import { cn } from '@/lib/utils'
 import { useAppLayout } from '@/components/use-app-layout'
+import type { AppLayout } from '@/lib/app-layout'
 import { CardOverlay, CardCovered } from './card-covered'
 import type { CardListNav } from '@/components/views/unified-view-layout'
 import { pageOfCard } from '@/app/account/(dashboard)/rail/rail-pages'
@@ -498,6 +499,7 @@ const PAGE_BODIES: Record<PageKind, React.LazyExoticComponent<React.ComponentTyp
   availability: React.lazy(() => import('./pages/availability-card')),
   files: React.lazy(() => import('./pages/files-card')),
   reviews: React.lazy(() => import('./pages/reviews-card')),
+  leads: React.lazy(() => import('./pages/leads-card')),
   studio: React.lazy(() => import('./pages/studio-card')),
   seo_audit: React.lazy(() => import('./pages/seo-audit-card')),
   seo_keywords: React.lazy(() => import('./pages/seo-keywords-card')),
@@ -550,6 +552,16 @@ const CARD_BODIES: Record<'list' | 'record' | 'calendar' | 'mail', (props: CardB
 export const EMBEDDED_PROPERTIES_MIN_PX = 920
 
 /**
+ * The same in the wide layout, where the page is the middle column: only once
+ * the reading width and the properties' column both fit whole (736 + 320), so
+ * a laptop keeps the button and a large screen shows them in the page.
+ */
+export const EMBEDDED_PROPERTIES_MIN_WIDE_PX = 1056
+
+/** The width a page needs, in this layout, to show its properties in the page. Pure. */
+export const embeddedPropertiesMinPx = (layout: AppLayout): number => (layout === 'wide' ? EMBEDDED_PROPERTIES_MIN_WIDE_PX : EMBEDDED_PROPERTIES_MIN_PX)
+
+/**
  * With the column beside it, the page keeps to its reading width (the detail
  * pages' 736px), and the two stand centred together, the column right where
  * the content ends (Liam, 10-19: "right next to where the content ends").
@@ -557,17 +569,17 @@ export const EMBEDDED_PROPERTIES_MIN_PX = 920
 const EMBEDDED_PAGE_WIDTH = 'max-w-[736px]'
 
 /** The row is wide enough for the properties' column (measured only while full screen). */
-function useRoomForProperties(row: React.RefObject<HTMLDivElement | null>, fullScreen: boolean): boolean {
+function useRoomForProperties(row: React.RefObject<HTMLDivElement | null>, fullScreen: boolean, minPx: number): boolean {
   const [roomy, setRoomy] = React.useState(false)
   React.useLayoutEffect(() => {
     const el = row.current
     if (!fullScreen || !el) return
-    const measure = () => setRoomy(el.getBoundingClientRect().width >= EMBEDDED_PROPERTIES_MIN_PX)
+    const measure = () => setRoomy(el.getBoundingClientRect().width >= minPx)
     measure()
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure)
     observer?.observe(el)
     return () => observer?.disconnect()
-  }, [row, fullScreen])
+  }, [row, fullScreen, minPx])
   return fullScreen && roomy
 }
 
@@ -584,9 +596,9 @@ function useRoomForProperties(row: React.RefObject<HTMLDivElement | null>, fullS
  */
 function CardProperties({ focused, fullScreen, children }: { focused: boolean; fullScreen: boolean; children: React.ReactNode }) {
   const rowRef = React.useRef<HTMLDivElement>(null)
-  // In the wide layout the chat is the one column beside a page (Liam, 12-27): the properties stay behind their button.
-  const floating = useAppLayout() !== 'wide'
-  const embedded = useRoomForProperties(rowRef, fullScreen && floating) && floating
+  // In the wide layout they stand inside the middle column once it has room for both (the approved Leads design,
+  // for every record); below that, behind their button.
+  const embedded = useRoomForProperties(rowRef, fullScreen, embeddedPropertiesMinPx(useAppLayout()))
   const frame = React.useMemo<PropertiesFrame>(() => ({ isFocused: focused, tucked: false, embedded }), [focused, embedded])
   return (
     <WindowPropertiesProvider frame={frame}>

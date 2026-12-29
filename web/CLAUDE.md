@@ -192,7 +192,10 @@ new UI in **Full width** first, then once in **Floating**. A phone (under `md`) 
   - The outer columns are a shade off the middle one (`--wide-outer`, `--wide-main`), with one thin
     line between (`--wide-line`). No cards, shadows, blur or rounded corners around a page.
   - The right column shows one thing at a time: Chat, Recent, Incoming (tabs in words) or the page's
-    properties. Never put a second panel beside the page. Pages have no chat bar of their own.
+    properties. Never put a second panel beside the page: a record's properties open behind its
+    Properties button, and stand inside the middle column, at 320px, only when that column has room
+    for them beside the 736px page (1056px, `EMBEDDED_PROPERTIES_MIN_WIDE_PX` in
+    `components/chat-cards/card-body.tsx`). Pages have no chat bar of their own.
   - Each section has a color (`--section-*`), on its icon only, with a soft fill
     (`rail/nav-icon.tsx`). A new section needs one, in light and dark, and its icon there.
   - Blue means "yours or new": the picked row (`--wide-selected`, `--wide-selected-ink`), unread

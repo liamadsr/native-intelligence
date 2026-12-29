@@ -166,9 +166,9 @@ describe('migrations 572-575 and 585', () => {
     // 642 (send later) adds 'email_send_failed' after it, and is the newest word on the type check since.
     // 671 (mentions everywhere) adds 'mentioned' after that, then 688 (record sharing) 'record_shared';
     // 695 (GitHub notices) adds the GitHub types and is the newest word since.
-    expect(types).toEqual(NOTIFICATION_TYPES.filter((t) => t !== 'email_send_failed' && t !== 'mentioned' && t !== 'record_shared' && t !== 'github_review_requested' && t !== 'github_pr_comment' && t !== 'github_checks_failed'))
+    expect(types).toEqual(NOTIFICATION_TYPES.filter((t) => t !== 'email_send_failed' && t !== 'mentioned' && t !== 'record_shared' && t !== 'github_review_requested' && t !== 'github_pr_comment' && t !== 'github_checks_failed' && t !== 'lead_new' && t !== 'lead_waiting'))
     const newest = (re: RegExp) => [...migrationsInOrder()].reverse().find((m) => re.test(m.sql))!.file
-    expect(newest(/add constraint notification_type_check/i)).toBe('695_github_notifications.sql')
+    expect(newest(/add constraint notification_type_check/i)).toBe('743_leads.sql')
     // 679 (the CRM around the company) adds 'company' to the target check (src/lib/crm/__tests__/migration-679-680.test.ts
     // holds that it adds nothing else). 687 (comments on canvases and spreadsheets) adds 'canvas' and 'spreadsheet'
     // (src/lib/canvas/__tests__/migration-687-692.test.ts holds that it is 679's list plus those two), and 688

@@ -50,7 +50,7 @@ export interface PageGroupDef {
 
 /** The groups (Liam, 11-11). */
 export const PAGE_GROUPS: Readonly<Record<PageGroupId, PageGroupDef>> = {
-  contacts: { id: 'contacts', label: 'Contacts', labelFrom: 'contacts', members: ['companies', 'contacts', 'deals'], defaultMember: 'contacts' },
+  contacts: { id: 'contacts', label: 'Contacts', labelFrom: 'contacts', members: ['leads', 'companies', 'contacts', 'deals'], defaultMember: 'contacts' },
   // Liam, 11-13: the Studio is "part of the outreach page": its last member,
   // no rail icon of its own any more. Its own pages (Overview, Storyboard,
   // Cast, Edit) are a column of icons down its left edge, inside its card

@@ -113,6 +113,10 @@
       "schedule": "25 * * * *"
     },
     {
+      "path": "/api/cron/lead-nudge",
+      "schedule": "*/5 * * * *"
+    },
+    {
       "path": "/api/cron/notification-purge",
       "schedule": "20 3 * * *"
     },

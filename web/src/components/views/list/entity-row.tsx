@@ -19,7 +19,7 @@ import { ThinkingOrb } from 'thinking-orbs'
 import { Badge } from '@/components/ui/badge'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
-import { AlarmClock, Boxes, Check, ChevronRight, ExternalLink, EyeOff, File as FileGlyph, FileImage, FileSpreadsheet, FileText, Film, FlaskConical, Loader2, Music, Play, Presentation, Repeat, Send, Telescope, Users, X, Zap } from 'lucide-react'
+import { AlarmClock, Boxes, Check, ChevronRight, ExternalLink, EyeOff, File as FileGlyph, FileImage, FileSpreadsheet, FileText, Film, FlaskConical, Loader2, Music, Phone, Play, Presentation, Repeat, Send, Telescope, Users, X, Zap } from 'lucide-react'
 import { ProjectIcon, isEmoji } from '@/components/ui/emoji-icon-picker'
 import {
   ContextMenu,
@@ -63,6 +63,7 @@ import { DISPLAY_PROPERTIES } from '@/lib/views/types'
 import { isCustomFieldPath } from '@/lib/views/custom-field-columns'
 import { CustomFieldCell } from './custom-field-cell'
 import { GithubPrLeading, githubPrCell } from './github-pr-cell'
+import { leadCell } from './lead-cell'
 import type { ViewEntityType, EditableDescriptor } from '@/lib/views/types'
 import {
   RELATIONSHIP_TYPE_OPTIONS, RELATIONSHIP_STRENGTH_OPTIONS,
@@ -515,6 +516,8 @@ function EntityRowImpl({
         ) : (
           getTitle(entityType, item)
         )}
+        {/* What a lead asked for, beside their name (the Leads page). */}
+        {entityType === 'lead' && !!item.request && <span className="font-normal text-muted-foreground max-md:block max-md:truncate max-md:text-xs md:ml-2.5">{item.request as string}</span>}
         {entityType === 'contact' && pickerContext?.currentMemberId && pickerContext.currentMemberId === (item.member_id as string) && (
           <Badge variant="secondary" className="ml-1.5 text-[10px] px-1.5 py-0 align-middle">Me</Badge>
         )}
@@ -717,6 +720,7 @@ export function getTitle(entityType: ViewEntityType, item: Record<string, unknow
     case 'skill':
       return (item.name as string) || 'Untitled'
     case 'github_pr': return (item.title as string) || 'Untitled pull request'
+    case 'lead': return (item.full_name as string) || 'Unnamed'
     // The Drive kinds (docs/plans/views-everywhere.md), with their own words for no title.
     case 'canvas': return (item.title as string) || 'Untitled canvas'
     case 'spreadsheet': return (item.title as string) || 'Untitled spreadsheet'
@@ -861,7 +865,16 @@ function EntityLeading({
           <span className="text-[11px] text-muted-foreground font-mono w-14 truncate shrink-0">{item.identifier as string}</span>
         </>
       )
+    case 'lead':
     case 'contact':
+      // A caller nobody named goes by their number: no letters to draw.
+      if (entityType === 'lead' && !/\p{L}/u.test((item.full_name as string) ?? '')) {
+        return (
+          <span aria-hidden className="grid size-6 shrink-0 place-items-center rounded-full bg-muted">
+            <Phone className="size-3 text-muted-foreground" />
+          </span>
+        )
+      }
       return (
         <Avatar className="h-6 w-6 shrink-0">
           <AvatarFallback className="text-[10px]">{getInitials((item.full_name as string) || '?')}</AvatarFallback>
@@ -2879,6 +2892,11 @@ function PropertyCell({ item, property, entityType, onPatch, pickerContext, canE
   if (entityType === 'github_pr') {
     const prCell = githubPrCell(property, item, chipClass)
     if (prCell !== undefined) return prCell
+  }
+  // A lead's source, clock and deal stage (the Leads page).
+  if (entityType === 'lead') {
+    const cell = leadCell(property, item, chipClass)
+    if (cell !== undefined) return cell
   }
   // A company's own stage and revenue (migration 679).
   if (entityType === 'company') {

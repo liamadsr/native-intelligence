@@ -26,6 +26,7 @@ const ENTITY_CONTEXT_REQUIREMENTS: Record<ViewEntityType, ContextKey[]> = {
   agent: [],
   skill: [],
   github_pr: [],
+  lead: [],
   // Owner and creator filters, the canvas's project chip.
   canvas: ['members', 'projects'],
   spreadsheet: ['members'],
