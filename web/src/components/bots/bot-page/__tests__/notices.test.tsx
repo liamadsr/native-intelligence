@@ -165,10 +165,10 @@ describe('Notices on a bot’s page', () => {
   })
 
   it('one face: on the agent’s page, a new notice of one of its workspace’s area faces reads the list again', async () => {
-    const { publishNoticeFaces, __resetNoticeFacesForTests } = await import('@/lib/bots/notice-faces')
-    publishNoticeFaces([
-      { id: 'writer', workspace_id: 'w1', name: 'Joseph', bot_character: 'chat', is_system: true, system_key: 'assistant' },
-      { id: 'mail', workspace_id: 'w1', name: 'Mail', bot_character: 'mail', is_system: true, system_key: 'mail' },
+    const { publishNoticeSpeakers, __resetNoticeSpeakersForTests } = await import('@/lib/bots/notice-speakers')
+    publishNoticeSpeakers([
+      { id: 'writer', workspace_id: 'w1', name: 'Joseph', is_system: true, system_key: 'assistant' },
+      { id: 'mail', workspace_id: 'w1', name: 'Mail', is_system: true, system_key: 'mail' },
     ])
     try {
       await render()
@@ -178,7 +178,7 @@ describe('Notices on a bot’s page', () => {
       await wait(BOT_NOTICES_REREAD_MS + 50)
       expect(fetchMock).toHaveBeenCalledTimes(2)
     } finally {
-      __resetNoticeFacesForTests()
+      __resetNoticeSpeakersForTests()
     }
   })
 

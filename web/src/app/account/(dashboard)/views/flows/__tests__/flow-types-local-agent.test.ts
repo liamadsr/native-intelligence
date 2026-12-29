@@ -17,7 +17,7 @@ const flow = {
     { id: 'draft', type: 'run_local_agent', config: { folder_id: '', request: '' }, condition: null, parent_id: null, enabled: false, bearer_token_present: false },
   ],
   canvas_layout: {}, created_by: 'u', created_at: '', updated_at: '', seed_key: null, ai_team_member_id: 'bot-1',
-  bot: { id: 'bot-1', name: 'Scout', bot_character: null, fronts_only: true, is_system: false, system_key: null },
+  bot: { id: 'bot-1', name: 'Scout', fronts_only: true, is_system: false, system_key: null },
 } as unknown as Flow
 
 describe('the editor and a Mac-job step', () => {

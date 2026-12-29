@@ -33,7 +33,6 @@ import type { WorkItem } from '@/lib/work/types'
 import type { LightWorkRow } from '@/lib/work/queries'
 
 import { countByOwner, cardLookupRows, type OwnedCard } from '@/lib/work/agent-work-lanes'
-import { BOT_CHARACTERS } from '@/lib/bots/bot-faces'
 import { openItem, openTeammate, resolveOpenTeammate, resolveTalk, type OpenTeammateSource, type TalkOutcome } from '../open-teammate'
 
 function row(id: string, over: Partial<WorkItem> = {}): WorkItem {
@@ -182,8 +181,8 @@ describe('openTeammate', () => {
       row('b', { workspace_id: 'w2', ai_team_member_id: 'writer-w2' }),
     ]
     const roster = [
-      { id: 'writer-w1', workspace_id: 'w1', bot_character: null },
-      { id: 'writer-w2', workspace_id: 'w2', bot_character: null },
+      { id: 'writer-w1', workspace_id: 'w1' },
+      { id: 'writer-w2', workspace_id: 'w2' },
     ]
     const out = openTeammate(['writer-w2', 'writer-w1'], 'open', { ...source(rows), roster }, n)
     expect(out).toEqual({ kind: 'bot-page', teammateId: 'writer-w1' })
@@ -206,8 +205,8 @@ describe('openTeammate', () => {
   it('nothing new, its page on the teammate in the workspace on screen (one bot for two Writers)', () => {
     const n = { ...nav(), currentWorkspaceId: 'w2' }
     const roster = [
-      { id: 'writer-w1', workspace_id: 'w1', bot_character: null },
-      { id: 'writer-w2', workspace_id: 'w2', bot_character: null },
+      { id: 'writer-w1', workspace_id: 'w1' },
+      { id: 'writer-w2', workspace_id: 'w2' },
     ]
     expect(openTeammate(['writer-w1', 'writer-w2'], 'open', { ...source([]), roster }, n)).toEqual({ kind: 'bot-page', teammateId: 'writer-w2' })
   })
@@ -276,21 +275,20 @@ describe('openTeammate', () => {
 })
 
 describe('openTeammate — talk', () => {
-  const [FACE] = BOT_CHARACTERS.map((c) => c.type)
-  // One face on three teammates, in three workspaces.
+  // Three teammates, in three workspaces.
   const roster = [
-    { id: 'writer-w1', workspace_id: 'w1', bot_character: FACE },
-    { id: 'writer-w2', workspace_id: 'w2', bot_character: FACE },
-    { id: 'writer-w3', workspace_id: 'w3', bot_character: FACE },
+    { id: 'writer-w1', workspace_id: 'w1' },
+    { id: 'writer-w2', workspace_id: 'w2' },
+    { id: 'writer-w3', workspace_id: 'w3' },
   ]
   const talkNav = (current: string | null = 'w1') => ({ ...nav(), currentWorkspaceId: current, talk: vi.fn<(t: TalkOutcome) => void>() })
   const ids = ['writer-w3', 'writer-w2', 'writer-w1']
 
-  it('opens the bubble on the one with something new, at its face, and navigates nowhere', () => {
+  it('opens the bubble on the one with something new, and navigates nowhere', () => {
     const n = talkNav()
     const src = { ...source([row('ask', { workspace_id: 'w2', status: 'needs_input', ai_team_member_id: 'writer-w2' })]), roster }
     const out = openTeammate(ids, 'talk', src, n)
-    expect(out).toEqual({ kind: 'talk', teammateIds: ids, teammateId: 'writer-w2', face: FACE })
+    expect(out).toEqual({ kind: 'talk', teammateIds: ids, teammateId: 'writer-w2' })
     expect(n.talk).toHaveBeenCalledWith(out)
     expect(n.open).not.toHaveBeenCalled()
   })
@@ -320,7 +318,7 @@ describe('openTeammate — talk', () => {
 
   it('asks for no bubble with nobody to talk to', () => {
     const n = talkNav()
-    expect(openTeammate([], 'talk', { ...source([]), roster }, n)).toEqual({ kind: 'talk', teammateIds: [], teammateId: null, face: null })
+    expect(openTeammate([], 'talk', { ...source([]), roster }, n)).toEqual({ kind: 'talk', teammateIds: [], teammateId: null })
     expect(n.talk).not.toHaveBeenCalled()
   })
 })

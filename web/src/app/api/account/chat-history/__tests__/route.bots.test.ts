@@ -45,7 +45,7 @@ const conv = (id: string, minute: number, over: Record<string, unknown> = {}) =>
   capture: null,
   ...over,
 })
-const writer = { id: TM, name: 'Writer', bot_character: 'writer' }
+const writer = { id: TM, name: 'Writer' }
 
 beforeEach(() => {
   state.failConversationRead = false

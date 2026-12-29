@@ -9,7 +9,7 @@
  *     speaks for. Picking one points the loop at that teammate.
  *   - A new agent for this loop: always a new work agent, made when you save
  *     (`bot_new`: never an existing teammate), under the name you give it (or,
- *     with none, the name of the face the server hands it).
+ *     with none, the next free "Agent").
  *   - The loop's own work agent (`fronts_only`): rename it or delete it here
  *     (through /api/account/work-bots/[id]); whoever can edit the loop may.
  *
@@ -30,7 +30,7 @@ import { cn } from '@/lib/utils'
 import { CARD_HEADER_PILL_BUTTON } from '@/components/chat-cards/card-header-button'
 import { SEEDED_BOT_KEYS, type EditorBot, type EditorState, type FlowBotOption, type FlowBotOptions, type FlowBotSummary } from './flow-types'
 
-/** What a new agent is called until it's named: the server names an unnamed one after the face it hands it. */
+/** What a new agent is called until it's named: the server calls an unnamed one the next free "Agent". */
 const NEW_AGENT_NAME = 'A new agent'
 
 /** What a teammate's agent speaks for, in a line. */

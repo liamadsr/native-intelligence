@@ -131,8 +131,6 @@ export function parseTeamCallRing(payload: string | null): string | null {
 /** A bot's banner: whose page a click opens its item on (bots v3 1b; notification-context.tsx nativeNotificationArgs `payload.bot`). */
 interface BannerBot {
   teammateId: string
-  /** Its face as the window that raised it knew it; null when it didn't. */
-  face: string | null
   workItemId: string | null
 }
 
@@ -147,7 +145,6 @@ export function parseBot(payload: string | null): BannerBot | null {
     if (!teammateId) return null
     return {
       teammateId,
-      face: asStringOrNull(bot.face),
       workItemId: asStringOrNull(bot.work_item_id),
     }
   } catch {

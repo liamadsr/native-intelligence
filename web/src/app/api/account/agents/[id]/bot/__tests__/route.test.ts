@@ -52,21 +52,20 @@ const give = (id: string, body: unknown = {}) =>
   })
 
 describe('POST /api/account/agents/[id]/bot', () => {
-  it('gives its author’s agent a work bot on the first free face, built on the agent', async () => {
+  it('gives its author’s agent a work bot, built on the agent', async () => {
     const res = await give('old')
     expect(res.status).toBe(201)
     expect((await readJson<{ bot_kind: string }>(res)).bot_kind).toBe('work_bot')
     const [mate] = h.db.rows('ai_team_member')
     expect(mate).toMatchObject({ agent_recipe_id: 'old', fronts_only: true, name: 'Sales Coach', allowed_side_effects: ['read'] })
-    expect(typeof mate.bot_character).toBe('string')
   })
 
-  it('an owner’s is a full teammate, wearing the face picked', async () => {
+  it('an owner’s is a full teammate', async () => {
     h.userId = 'user-owner'
     h.role = 'owner'
-    const res = await give('theirs', { bot_character: 'ember' })
+    const res = await give('theirs', {})
     expect(res.status).toBe(201)
-    expect(h.db.rows('ai_team_member')[0]).toMatchObject({ agent_recipe_id: 'theirs', bot_character: 'ember' })
+    expect(h.db.rows('ai_team_member')[0]).toMatchObject({ agent_recipe_id: 'theirs' })
     expect(h.db.rows('ai_team_member')[0].fronts_only).not.toBe(true)
   })
 
@@ -79,10 +78,6 @@ describe('POST /api/account/agents/[id]/bot', () => {
     expect((await readJson<{ code: string }>(again)).code).toBe('AGENT_HAS_BOT')
     expect(h.db.rows('ai_team_member')).toHaveLength(1)
   })
-
-  it('refuses a face that isn’t a bot', async () => {
-    expect((await give('old', { bot_character: 'nope' })).status).toBe(400)
-  })
 })
 
 describe('POST /api/account/agents/[id]/bot: its voice (bots-v4 B2)', () => {
@@ -91,12 +86,12 @@ describe('POST /api/account/agents/[id]/bot: its voice (bots-v4 B2)', () => {
     expect(h.db.rows('ai_team_member')[0]).toMatchObject({ agent_recipe_id: 'old', fronts_only: true, voice: 'lori' })
     h.userId = 'user-owner'
     h.role = 'owner'
-    expect((await give('theirs', { bot_character: 'ember', voice: 'tana' })).status).toBe(201)
-    expect(h.db.rows('ai_team_member').find((r) => r.agent_recipe_id === 'theirs')).toMatchObject({ bot_character: 'ember', voice: 'tana' })
+    expect((await give('theirs', { voice: 'tana' })).status).toBe(201)
+    expect(h.db.rows('ai_team_member').find((r) => r.agent_recipe_id === 'theirs')).toMatchObject({ voice: 'tana' })
   })
 
   it('with none picked, on Automatic', async () => {
-    expect((await give('old', { bot_character: 'ember' })).status).toBe(201)
+    expect((await give('old', {})).status).toBe(201)
     expect(h.db.rows('ai_team_member')[0].voice ?? null).toBeNull()
   })
 

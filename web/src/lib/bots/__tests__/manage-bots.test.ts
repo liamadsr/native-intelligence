@@ -35,7 +35,6 @@ const mate = (id: string, over: Record<string, unknown>) => ({
   system_key: null,
   fronts_only: true,
   role: null,
-  bot_character: 'berry',
   agent_recipe_id: 'anchor',
   ...over,
 })
@@ -58,13 +57,13 @@ function world(role: 'member' | 'owner' = 'member'): FakeSupabase {
   ])
   db.seed('team_member', [{ team_id: 'team-open', member_id: 'm-me', team_role: 'member' }])
   db.seed('ai_team_member', [
-    mate('tm-assistant', { name: 'Assistant', is_system: true, system_key: 'assistant', fronts_only: false, bot_character: 'chat', agent_recipe_id: 'loop-assistant', created_at: '2026-10-01T00:00:00Z' }),
+    mate('tm-assistant', { name: 'Assistant', is_system: true, system_key: 'assistant', fronts_only: false, agent_recipe_id: 'loop-assistant', created_at: '2026-10-01T00:00:00Z' }),
     mate('berry-1', { name: 'Berry', created_at: '2026-10-03T00:00:01Z' }),
     mate('berry-2', { name: 'Berry', created_at: '2026-10-03T00:00:02Z' }),
     mate('berry-3', { name: ' berry ', created_at: '2026-10-03T00:00:03Z' }),
-    mate('nova-1', { name: 'Nova', bot_character: 'nova', created_at: '2026-10-03T00:00:04Z' }),
-    mate('res-1', { name: 'Researcher', fronts_only: false, role: 'researcher', bot_character: 'research', agent_recipe_id: 'role-researcher', created_at: '2026-09-27T00:00:01Z' }),
-    mate('res-2', { name: 'Researcher', fronts_only: false, role: 'researcher', bot_character: 'research', agent_recipe_id: 'role-researcher-2', created_at: '2026-09-27T00:00:02Z' }),
+    mate('nova-1', { name: 'Nova', created_at: '2026-10-03T00:00:04Z' }),
+    mate('res-1', { name: 'Researcher', fronts_only: false, role: 'researcher', agent_recipe_id: 'role-researcher', created_at: '2026-09-27T00:00:01Z' }),
+    mate('res-2', { name: 'Researcher', fronts_only: false, role: 'researcher', agent_recipe_id: 'role-researcher-2', created_at: '2026-09-27T00:00:02Z' }),
     mate('hidden-1', { name: 'Hidden', team_id: 'team-secret', created_at: '2026-10-04T00:00:01Z' }),
     mate('hidden-2', { name: 'Hidden', team_id: 'team-secret', created_at: '2026-10-04T00:00:02Z' }),
   ])

@@ -13,7 +13,6 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, it, expect } from 'vitest'
 import { SYSTEM_TEAMMATE_KEYS } from '@/lib/work/system-teammates'
-import { BOT_CHARACTER_ORDER, FREE_BOT_CHARACTER_ORDER, SYSTEM_TEAMMATE_FACES } from '@/lib/bots/teammate-faces'
 import { migrationsInOrder } from '@/test/migration-sql'
 
 const DIR = resolve(__dirname, '../../../../supabase/migrations')
@@ -49,11 +48,12 @@ describe('migration 310', () => {
   })
 
   it('starts the Assistant on `chat`, and takes `chat` out of the free order', () => {
-    expect(fn(BODY, 'default_bot_character')).toContain(`when 'assistant' then '${SYSTEM_TEAMMATE_FACES.assistant}'`)
+    expect(fn(BODY, 'default_bot_character')).toContain(`when 'assistant' then 'chat'`)
     const free = fn(BODY, 'free_bot_character')
     // 310's free order: the crew's past `chat` alone (318 reserves the area faces' too).
-    expect([...free.matchAll(/'([a-z]+)'/g)].map((m) => m[1])).toEqual(BOT_CHARACTER_ORDER.filter((c) => c !== 'chat'))
-    expect(FREE_BOT_CHARACTER_ORDER).not.toContain('chat')
+    expect([...free.matchAll(/'([a-z]+)'/g)].map((m) => m[1])).toEqual([
+      'research', 'reconciler', 'sprout', 'writer', 'triage', 'extraction', 'berry', 'dev', 'nova', 'live', 'flows', 'notes', 'ember', 'scout', 'dew', 'coach', 'mail', 'knowledge', 'calendar', 'acorn', 'browser', 'shroom', 'deals',
+    ])
     expect(free).not.toContain("'chat'")
   })
 

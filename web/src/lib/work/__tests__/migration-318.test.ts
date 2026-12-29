@@ -14,7 +14,6 @@ import { AREA_KEYS } from '@/lib/packs/registry'
 /** The 16 page areas this migration knew; 384 adds content and marketing to the CHECKs, 621 studio. */
 const PAGE_AREAS = AREA_KEYS.filter((a) => a !== 'content' && a !== 'marketing' && a !== 'studio')
 import { SYSTEM_TEAMMATE_KEYS } from '../system-teammates'
-import { SYSTEM_TEAMMATE_FACES } from '@/lib/bots/teammate-faces'
 
 const MIGRATIONS = migrationsInOrder()
 const FILE = MIGRATIONS.find((m) => m.file === '318_area_faces.sql')!
@@ -74,12 +73,14 @@ describe('migration 318: the key lists', () => {
     }
   })
 
-  it('seeds every key, each on its own anchor recipe, and every face starts where the app says', () => {
+  it('seeds every key, each on its own anchor recipe, and each starts on its own character', () => {
     const seed = newest('seed_system_teammates').body
     for (const key of SYSTEM_TEAMMATE_KEYS) expect(seed).toContain(`'${key}', `)
     for (const key of SYSTEM_TEAMMATE_KEYS.filter((k) => k !== 'assistant')) expect(BODY).toContain(`'loop-${key}'`)
+    // The characters the database still hands out (the app no longer reads them).
+    const STARTING_FACES = { captures: 'triage', mail: 'mail', prospecting: 'scout', evals: 'coach', crm: 'deals', assistant: 'chat' }
     const defaults = newest('default_bot_character').body
-    for (const [key, face] of Object.entries(SYSTEM_TEAMMATE_FACES)) expect(defaults).toContain(`when '${key}' then '${face}'`)
+    for (const [key, face] of Object.entries(STARTING_FACES)) expect(defaults).toContain(`when '${key}' then '${face}'`)
     // A face already worn gives way to the next free one.
     expect(seed).toMatch(/a\.bot_character = public\.default_bot_character\(s\.system_key, null\)\s*\) then public\.free_bot_character\(p_workspace_id\)/)
   })

@@ -37,25 +37,23 @@ const savedFlow: Flow = {
   updated_at: '2026-10-01T00:00:00Z',
   seed_key: null,
   ai_team_member_id: 'tm-ember',
-  bot: { id: 'tm-ember', name: 'Ember', bot_character: 'ember', fronts_only: true, is_system: false, system_key: null },
+  bot: { id: 'tm-ember', name: 'Ember', fronts_only: true, is_system: false, system_key: null },
 }
 
 describe('the bot in buildSavePayload', () => {
   it('a new loop sends the teammate it picked, or bot_new and the name typed for a new agent', () => {
     expect(payload(editor({ bot: { kind: 'teammate', id: 'tm-writer' } }))).toMatchObject({ ai_team_member_id: 'tm-writer' })
-    // Unnamed: no bot_name, so the server names it after the face it hands it, never the loop.
+    // Unnamed: no bot_name, so the server names it, never after the loop.
     const unnamed = payload(editor({ bot: { kind: 'new', name: '' } }))
     expect(unnamed).toMatchObject({ bot_new: true })
     expect(unnamed).not.toHaveProperty('bot_name')
-    // No face is sent: a face could match a teammate already wearing it.
-    expect(unnamed).not.toHaveProperty('bot_character')
     expect(payload(editor({ bot: { kind: 'new', name: ' Briefer ' } }))).toMatchObject({ bot_new: true, bot_name: 'Briefer' })
   })
 
   it('a new loop with none picked leaves it to the server’s default', () => {
     const p = payload(editor())
     expect(p).not.toHaveProperty('ai_team_member_id')
-    expect(p).not.toHaveProperty('bot_character')
+    expect(p).not.toHaveProperty('bot_new')
   })
 
   it('a saved loop sends its bot only when it changed', () => {

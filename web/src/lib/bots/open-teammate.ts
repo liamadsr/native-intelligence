@@ -6,8 +6,8 @@
  * React), so what a bot can be asked, and where an item lands, grow here and
  * nowhere else.
  *
- * A bot stands for every teammate wearing its face, across workspaces (one bot
- * per face on screen), so it names a SET of teammates (`ai_team_member` ids).
+ * A bot may stand for several teammates, across workspaces, so a click names a
+ * SET of teammates (`ai_team_member` ids).
  * `open` reads what is NEW for them off the shell's shared source
  * (AgentWorkProvider): their `beckoning` (countByOwner; rows waiting on you
  * that you haven't opened, and pending cards), each item once
@@ -61,7 +61,6 @@
  * unit-tested here.
  */
 import type { OpenTarget } from '@/lib/chat-cards/open-card'
-import type { BotCharacterType } from '@/lib/bots/bot-faces'
 import {
   beckoningFor,
   cardLookupRows,
@@ -77,7 +76,6 @@ import { batchKeyOf, batchWorkItemId, isBatchKey } from './batch'
 import type { ItemFacts } from './item-lookup'
 import { localAgentSessionIdOf } from '@/lib/local-agent/transcript-view'
 import type { TeammateChatItem } from './teammate-chat-tab'
-import { asBotCharacter } from './teammate-faces'
 
 /**
  * What a bot asks of its teammates:
@@ -106,8 +104,8 @@ export interface OpenTeammateSource {
   cards: ReadonlyArray<OwnedCard & { title?: string | null; workspace_id?: string; run_key?: string | null }>
   /** countByOwner over all of it (the provider's `counts`). */
   counts: ReadonlyMap<string, OwnerCounts>
-  /** The roster (AgentWork.roster): where each teammate works, and its face. `talk` reads it. */
-  roster?: ReadonlyArray<Pick<RosterTeammate, 'id' | 'workspace_id' | 'bot_character'>>
+  /** The roster (AgentWork.roster): where each teammate works. `talk` reads it. */
+  roster?: ReadonlyArray<Pick<RosterTeammate, 'id' | 'workspace_id'>>
 }
 
 /** Where it goes: the tab actions and the workspace on screen. */
@@ -161,11 +159,8 @@ export type ItemOutcome = ItemPlace & { on: 'chat' | 'bot-page' | 'card' }
 /** An item nothing on screen could place, asked about first (the nav's `lookup`): `settled` is where it then went. */
 export type LookingOutcome = { kind: 'looking'; workItemId: string; settled: Promise<OpenTeammateOutcome> }
 
-/**
- * A bubble, held at `face` (the bot every one of `teammateIds` wears), starting
- * on `teammateId`; null ids or face when there's nobody, or no face, to hold it at.
- */
-export type TalkOutcome = { kind: 'talk'; teammateIds: string[]; teammateId: string | null; face: BotCharacterType | null }
+/** A chat with one of `teammateIds`, starting on `teammateId`; null when there's nobody. */
+export type TalkOutcome = { kind: 'talk'; teammateIds: string[]; teammateId: string | null }
 
 /** A teammate's bot's page. */
 export type BotPageOutcome = { kind: 'bot-page'; teammateId: string }
@@ -232,7 +227,7 @@ export function resolveOpenTeammate(teammateIds: readonly string[], source: Open
 }
 
 /**
- * Who a bot's bubble starts on, of the teammates wearing its face (decision 6):
+ * Who a bot's chat starts on, of the teammates it stands for (decision 6):
  * one with something new for you, else the one in the workspace on screen,
  * else the first. Of several with something new, the one on screen first.
  */
@@ -246,8 +241,7 @@ export function resolveTalk(
   const here = (id: string) =>
     !!currentWorkspaceId && source.roster?.find((t) => t.id === id)?.workspace_id === currentWorkspaceId
   const teammateId = ids.find((id) => hasNew(id) && here(id)) ?? ids.find(hasNew) ?? ids.find(here) ?? ids[0] ?? null
-  const face = teammateId ? asBotCharacter(source.roster?.find((t) => t.id === teammateId)?.bot_character) : null
-  return { kind: 'talk', teammateIds: ids, teammateId, face }
+  return { kind: 'talk', teammateIds: ids, teammateId }
 }
 
 /**

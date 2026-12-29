@@ -4,9 +4,8 @@
  * DELETE /api/account/flows/[id]  — delete
  *
  * PATCH changes a loop's bot (bots-v3 Phase 3, flow-bot.ts) with
- * `ai_team_member_id` (a teammate), `bot_new: true` (+ `bot_name`: always a new
- * work agent) or `bot_character` (+ `bot_name`: a work bot made for it). It can't clear it: a loop always has a bot. A work bot the
- * loop stops naming (a re-pick, or DELETE) is deleted when nothing else needs
+ * `ai_team_member_id` (a teammate) or `bot_new: true` (+ `bot_name`: a new
+ * work agent). It can't clear it: a loop always has a bot. A work bot the loop stops naming (a re-pick, or DELETE) is deleted when nothing else needs
  * it (retireWorkBotIfUnused): no other loop, no chat thread, no memory, no run.
  *
  * A page watch (page_changed) saved on, or switched on, is held to the

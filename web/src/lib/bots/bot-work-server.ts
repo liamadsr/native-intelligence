@@ -120,8 +120,6 @@ import { bubbleItems, seenItems, type BubbleItem, type BubbleRow } from './bubbl
 import { aiLimitedTeammates, type AiLimited } from './crew-state'
 import { cardReading, narrateItem } from './narration'
 import { narrateCardById, narrateWorkItemById, type NarrationAuth } from './narration-server'
-import { asBotCharacter } from './teammate-faces'
-import { AGENT_FACE } from './agent-face'
 import { TEAMMATE_REST_WORDS, teammateBotState, teammateRest } from './teammate-state'
 import { plainName } from '@/lib/chat/teammate-report'
 import { areaFaceKey } from '@/lib/work/work-area'
@@ -213,8 +211,6 @@ export interface BotRef {
   workspace_id: string
   /** Its workspace's name, when the caller is in more than one. */
   workspace?: string
-  /** The character it wears; null for none. */
-  face: string | null
   /**
    * This is you: the workspace's Assistant, the main agent's own face (one
    * face). What it holds is your own work (your area work included), so say
@@ -459,9 +455,8 @@ type TeammateRow = {
   name: string | null
   is_system: boolean | null
   system_key?: string | null
-  bot_character: unknown
 }
-const TEAMMATE_SELECT = 'id, workspace_id, team_id, name, is_system, system_key, bot_character'
+const TEAMMATE_SELECT = 'id, workspace_id, team_id, name, is_system, system_key'
 
 /**
  * The teammates the caller may talk to (the private-team rule,
@@ -521,13 +516,10 @@ async function readReachableBots(
     if (!reachable.has(r.id)) continue
     if (r.is_system && areaFaceKey(r.system_key) && agentIn.has(r.workspace_id)) continue
     const self = r.is_system === true && r.system_key === ASSISTANT_SYSTEM_KEY
-    const worn = asBotCharacter(r.bot_character)
     out.set(r.id, {
       bot_id: r.id,
       name: plainName(r.name?.trim() || '') || (self ? 'Assistant' : 'Teammate'),
       workspace_id: r.workspace_id,
-      // The agent wears its one look whatever the row says (one face).
-      face: self ? AGENT_FACE : worn,
       ...(self ? { self: true as const } : {}),
     })
   }
@@ -674,7 +666,6 @@ function refOf(bot: BotRef, workspaceNames: ReadonlyMap<string, string>): BotRef
     name: bot.name,
     workspace_id: bot.workspace_id,
     ...(workspace ? { workspace } : {}),
-    face: bot.face,
     ...(bot.self ? { self: true as const } : {}),
   }
 }

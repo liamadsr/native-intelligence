@@ -279,7 +279,7 @@ export interface Flow {
   seed_key?: string | null
   /** The teammate whose bot fronts this loop (bots-v3 Phase 3); null once its bot was deleted. */
   ai_team_member_id?: string | null
-  /** That teammate's face and name, when the reader may see it. */
+  /** That teammate's name, when the reader may see it. */
   bot?: FlowBotSummary | null
   /** Who it runs as (GET /api/account/flows/[id] only, F1). */
   owner?: { user_id: string | null; name: string | null }
@@ -293,7 +293,6 @@ export interface Flow {
 export interface FlowBotSummary {
   id: string
   name: string
-  bot_character: string | null
   fronts_only: boolean
   is_system: boolean
   system_key: string | null
@@ -302,7 +301,7 @@ export interface FlowBotSummary {
 /**
  * The agent the editor has picked (bots-v3 Phase 3): an existing teammate, or
  * a new one, for which saving always makes a new work agent named `name`
- * (blank: named after the face the server hands it).
+ * (blank: the server's next free "Agent").
  */
 export type EditorBot =
   | { kind: 'teammate'; id: string }
@@ -319,8 +318,7 @@ export interface FlowBotOption extends FlowBotSummary {
 /** What GET /api/account/flows/bots answers. */
 export interface FlowBotOptions {
   teammates: FlowBotOption[]
-  free_characters: string[]
-  suggested: { kind: 'teammate'; teammateId: string } | { kind: 'character'; character: string } | null
+  suggested: { kind: 'teammate'; teammateId: string } | { kind: 'new' } | null
 }
 
 /** The seeded loops that keep their own system teammate, Captures (the picker is read-only for them). */
@@ -1137,8 +1135,8 @@ export function editorSkillIds(editor: Pick<EditorState, 'actions'>): string[] {
 /**
  * The editor's agent as a save sends it: the teammate's id, or `bot_new` and,
  * when the person typed one, the new agent's name. `bot_new` always makes a
- * new work agent (it never reuses a teammate); unnamed, the server names it
- * after the face it hands it.
+ * new work agent (it never reuses a teammate); unnamed, the server calls it
+ * the next free "Agent".
  */
 export function botPayload(bot: EditorBot): Record<string, unknown> {
   if (bot.kind === 'teammate') return { ai_team_member_id: bot.id }

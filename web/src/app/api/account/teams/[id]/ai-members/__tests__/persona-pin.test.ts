@@ -295,7 +295,7 @@ describe('an agent’s work bot speaks for its agent (bots-v4 B1)', () => {
   })
 
   it('a team lead who isn’t its agent’s author can’t rename, re-face or remove it', async () => {
-    let res = await patch({ name: 'Mine now', bot_character: 'ember' })
+    let res = await patch({ name: 'Mine now' })
     expect(res.status).toBe(403)
     expect((await readJson<{ error: string }>(res)).error).toMatch(/only the persona’s author, or a workspace owner or admin/)
     res = await patch({ team_role: 'lead' })

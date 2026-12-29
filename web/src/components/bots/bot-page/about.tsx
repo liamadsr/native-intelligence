@@ -21,7 +21,7 @@ import { teammateAutonomyLine } from '@/lib/work/autonomy-line'
 import { WORK_ROLE_LABELS } from '@/lib/work/roles'
 import type { TeammateAbout } from '@/lib/work/teammate-about'
 import { teammateBlurb } from '@/lib/work/teammate-blurb'
-import { isAgentTeammate } from '@/lib/bots/agent-face'
+import { isAgentTeammate } from '@/lib/bots/agent-teammate'
 import { agentEditorTarget, useAgentEditor } from './agent-editor-seam'
 import { BotPageCard } from './bot-page-card'
 

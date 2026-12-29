@@ -3,8 +3,8 @@
  * A bot's notice speaks as the bot (bots v3 1b, notification-context.tsx):
  *
  *   • the OS banner's title is the teammate's name, its body the bot's
- *     sentence, and its payload names the bot (`payload.bot`: the teammate,
- *     its face, the run). It is never asked to be sticky;
+ *     sentence, and its payload names the bot (`payload.bot`: the teammate
+ *     and the run). It is never asked to be sticky;
  *   • in front, it always toasts, signed by the bot, the sound once;
  *   • a quiet notice (a run that left nothing) fires nothing;
  *   • a notice that names no teammate is exactly what it was.
@@ -15,7 +15,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createRoot, type Root } from 'react-dom/client'
 import { act, createElement as h } from 'react'
-import { BOT_CHARACTERS } from '@/lib/bots/bot-faces'
 
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -59,9 +58,8 @@ import {
   type Notification,
 } from '../notification-context'
 import { setNativeNotificationsDisabled } from '@/lib/native-notification-path'
-import { __resetNoticeFacesForTests, publishNoticeFaces } from '@/lib/bots/notice-faces'
+import { __resetNoticeSpeakersForTests } from '@/lib/bots/notice-speakers'
 
-const TRIAGE = BOT_CHARACTERS[0].type
 const SENTENCE = "I triaged 'Call with Acme': three proposals need you."
 
 function row(id: string, over: Partial<Notification> = {}): Notification {
@@ -119,8 +117,7 @@ beforeEach(() => {
   hoisted.insert = undefined
   hoisted.showNative.mockImplementation(async () => true)
   setNativeNotificationsDisabled(false)
-  __resetNoticeFacesForTests()
-  publishNoticeFaces([{ id: 'tm-triage', bot_character: TRIAGE }])
+  __resetNoticeSpeakersForTests()
   vi.stubGlobal('fetch', fetchMock)
   container = document.createElement('div')
   document.body.appendChild(container)
@@ -141,16 +138,11 @@ describe('the banner speaks as the bot', () => {
     expect(args.title).toBe('Triage')
     expect(args.body).toBe(SENTENCE)
     const payload = JSON.parse(args.payload)
-    expect(payload.bot).toEqual({ teammate_id: 'tm-triage', face: TRIAGE, work_item_id: 'job-1' })
+    expect(payload.bot).toEqual({ teammate_id: 'tm-triage', work_item_id: 'job-1' })
     expect(payload.notification_id).toBe('n1')
     // Transient: no alert style or interruption level is ever asked for (the
     // thread id only groups it: phase 7, notification-context-banner-polish).
     expect(Object.keys(args).sort()).toEqual(['body', 'id', 'payload', 'threadId', 'title'])
-  })
-
-  it('a face this window doesn’t know rides as null', () => {
-    __resetNoticeFacesForTests()
-    expect(JSON.parse(nativeNotificationArgs(row('n1')).payload).bot.face).toBeNull()
   })
 
   it('a notice that names no teammate is exactly what it was', () => {

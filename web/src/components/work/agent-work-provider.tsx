@@ -47,7 +47,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { useAgentWork, type AgentWork, type OnWorkRow } from '@/hooks/use-agent-work'
 import { useAttentionItems, type UseAttentionItems } from '@/hooks/use-attention-items'
 import { NO_BOT_OWNERS, botOwnersFromRoster, withBotOwner, withBotOwners, withCardOwners, type BotOwners } from '@/lib/work/bot-owner'
-import { agentFacedRoster, agentName, teammateOwnerOf } from '@/lib/bots/agent-face'
+import { agentName, teammateOwnerOf, withAgentName } from '@/lib/bots/agent-teammate'
 import { useAssistantName } from '@/lib/voice/assistant-name-store'
 import { useWorkspaceId } from '@/app/account/workspace-switcher'
 import { useShowAllWorkspaces } from '@/lib/workspace-span'
@@ -117,15 +117,15 @@ export function useWorkInSpan(work: AgentWork, workspaceId: string | null): Agen
 }
 
 /**
- * `work` as the one-face rule draws it (lib/bots/agent-face.ts, always-on-agent
- * §2c): every workspace's Assistant wears the agent's one look and its name
+ * `work` with one name for the agent (lib/bots/agent-teammate.ts, always-on-agent
+ * §2c): every workspace's Assistant carries it
  * (`name`: the person's saved assistant name, else "Assistant"). The area faces stay in
  * the roster (the owner rule reads them, and an id naming one still
  * resolves); drawnBots leaves them out. The same object
  * while nothing changes.
  */
 export function useAgentFacedWork(work: AgentWork, name: string): AgentWork {
-  const roster = useMemo(() => agentFacedRoster(work.roster, name), [work.roster, name])
+  const roster = useMemo(() => withAgentName(work.roster, name), [work.roster, name])
   return useMemo(() => (roster === work.roster ? work : { ...work, roster }), [work, roster])
 }
 

@@ -78,7 +78,6 @@ function mate(over: Record<string, unknown>) {
     autonomy: 'propose',
     is_system: false,
     system_key: null,
-    bot_character: null,
     created_at: ago(10 * DAY),
     ...over,
   }
@@ -102,7 +101,7 @@ beforeEach(() => {
     { id: 'team-private', workspace_id: 'w1', is_private: true },
   ])
   session.seed('ai_team_member', [
-    mate({ id: RESEARCHER, role: 'researcher', autonomy: 'attempt', bot_character: 'research' }),
+    mate({ id: RESEARCHER, role: 'researcher', autonomy: 'attempt' }),
     mate({ id: WRITER, role: 'writer' }),
     mate({ id: TRIAGE, team_id: null, is_system: true, system_key: 'triage' }),
   ])
@@ -186,7 +185,7 @@ describe('GET /api/account/agent-work?teammate=: the answer', () => {
       workspace_id: string
       items: Array<{ id: string }>
       chips: Record<string, unknown[]>
-      teammate: { id: string; bot_character: string | null; breaker: { paused: boolean; window: number } | null }
+      teammate: { id: string; breaker: { paused: boolean; window: number } | null }
       may_resume: boolean
       last_finished: { id: string; title: string; finished_at: string } | null
       window_days: number
@@ -195,7 +194,7 @@ describe('GET /api/account/agent-work?teammate=: the answer', () => {
     expect(body.workspace_id).toBe('w1')
     expect(body.items.map((i) => i.id)).toEqual(['r-live', 'r-child', 'w-root', 'r-done', 'r-review'])
     expect(body.chips).toEqual({ 'r-live': [{ entity_type: 'contact', entity_id: 'c1', wrote: true, label: 'Dana Lee' }] })
-    expect(body.teammate).toMatchObject({ id: RESEARCHER, bot_character: 'research', breaker: { paused: true, window: 2 } })
+    expect(body.teammate).toMatchObject({ id: RESEARCHER, breaker: { paused: true, window: 2 } })
     expect(body.may_resume).toBe(true)
     // A whole row, for the bubble's card: its title and when it finished.
     expect(body.last_finished).toMatchObject({ id: 'r-done', title: 'r-done' })
