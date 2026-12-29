@@ -5,14 +5,19 @@
  * list"): the person's GitHub pull requests, read live with their own sign-in
  * (GET /api/account/github/reviews), drawn with the app's own list parts.
  *
- *   Sections  Review requests, Authored by me, Assigned to me, Involves me,
- *             and Open / Closed / All: the page's sub-nav beside the rail
- *             (page-panel/reviews-panel.tsx), as My Actions' views are; pills
- *             in the card only while that sub-nav isn't on screen.
+ *   Opens on  everything with the person's name on it, so it never opens
+ *             empty: what needs them on top, each row saying why
+ *             (lib/github/needs-you.ts), then the other open ones, those
+ *             quiet for over 30 days (folded) and the closed ones.
+ *   Header    whose pull requests ("From anyone"), All / Open / Closed, the
+ *             layouts, search and Refresh. Short of room, the first two stand
+ *             in a row of their own. Neither is remembered: the page opens on
+ *             everything each time.
  *   Toolbar   the shared ViewToolbar: filter chips (Stage, State, Review,
  *             Checks, Repository, Author, Assignee, Labels, Linked work,
  *             dates) and the display settings (grouping, sort, properties).
- *             Kept with the card, as every page card's list is.
+ *             Kept with the card, as every page card's list is. A grouping
+ *             the person picks takes the place of the page's own groups.
  *   Rows      the shared ViewList and ViewBoard over the view kind
  *             `github_pr` (lib/views/types.ts); the board's columns are
  *             Draft, In review, Checks failing, Conflicts, Ready to merge,
@@ -21,25 +26,18 @@
  *             (reviews/pull-detail.tsx): the card's place `owner/name#12`,
  *             so a GitHub notice opens it too and Back walks it.
  *
- * GitHub's search narrows by the section, the state, the sort and each plain
- * filter; every filter, the grouping and the sort are then applied to the
- * rows on the page (lib/github/reviews-view.ts).
+ * GitHub's search narrows by whose, the sort and each plain filter; every
+ * filter, the grouping and the sort are then applied to the rows on the page
+ * (lib/github/reviews-view.ts). All / Open / Closed only picks which of them show.
  */
 import * as React from 'react'
 import Link from 'next/link'
 import { LayoutGrid, List, RefreshCw } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useHotkeys, type HotkeyDefinition } from '@/lib/hotkeys'
-import {
-  REVIEW_SECTIONS,
-  REVIEW_STATES,
-  SECTION_LABEL,
-  reviewFiltersQuery,
-  type ReviewPr,
-  type ReviewSection,
-  type ReviewStateFilter,
-} from '@/lib/github/reviews'
-import { localValuesOf, searchFiltersOf, selectPrRows, toPrRow, type ReviewPrRow } from '@/lib/github/reviews-view'
+import { SECTION_NOTHING, reviewFiltersQuery, type ReviewSection, type ReviewStateFilter } from '@/lib/github/reviews'
+import { countNeedsYou } from '@/lib/github/needs-you'
+import { attentionGroups, localValuesOf, searchFiltersOf, selectPrRows, toPrRow, type ReviewPrRow } from '@/lib/github/reviews-view'
 import { setLocalEnumOptions } from '@/lib/views/local-enum-options'
 import type { GroupedResults } from '@/lib/views/types'
 import { EntityIcon } from '@/components/entities/entity-icon'
@@ -51,17 +49,16 @@ import type { LayoutOption } from '@/components/views/view-layouts'
 import { ExpandableSearch } from '@/components/views/expandable-search'
 import { useViewConfig, type CardConfigSource, type ViewConfig } from '@/components/views/hooks/use-view'
 import { ListFocusProvider, listOwnsKeys, scrollListRowIntoView, stepListFocus } from '@/components/views/list-keyboard'
-import { useOwnSubnavShown } from '@/app/account/(dashboard)/page-panel/subnav-on-screen'
 import { CardCovered, CardOverlay } from '../card-covered'
 import { CARD_HEADER_ICON_BUTTON } from '../card-header-button'
 import { CardHeaderSlot, useCardHeaderSlots } from '../card-header-slot'
-import { PAGE_TAB_INSET, pageTabClass } from '@/components/views/page-tabs'
-import { publishReviewsCard, unpublishReviewsCard } from '../reviews-card-controls'
+import { setReviewsNeedYou } from '../reviews-needs-store'
 import { RecordOverlay, usePageRecords } from './record-overlay'
 import { usePagePlace, type PageCardProps } from './page-card'
 import { PullDetail } from './reviews/pull-detail'
+import { StateFilter, WhoseMenu } from './reviews/reviews-filter'
+import { useReviews } from './reviews/use-reviews'
 
-const PREFS_KEY = 'ni:reviews:prefs'
 /** The card keeps its list's changes here, as every page card's list (page-card.tsx). */
 const LIST_KEY = 'github_pr'
 
@@ -71,95 +68,15 @@ const LAYOUTS: LayoutOption[] = [
   { value: 'board', label: 'Board', Icon: LayoutGrid },
 ]
 
-interface Prefs {
-  section: ReviewSection
-  state: ReviewStateFilter
-}
+/** The page's own groups, as the shared list asks for a grouping. */
+const OWN_GROUPS = { field: 'attention', direction: 'asc' as const }
+const START_FOLDED: ReadonlySet<string> = new Set(['quiet'])
 
-const DEFAULT_PREFS: Prefs = { section: 'review_requests', state: 'open' }
+/** Under this the header has no room for both choices; under the second a row keeps its title and one chip. */
+const NARROW_PX = 720
+const TIGHT_PX = 520
 
-function readPrefs(): Prefs {
-  try {
-    const p = JSON.parse(window.localStorage.getItem(PREFS_KEY) ?? 'null') as Partial<Prefs & { filters: Partial<Prefs> }> | null
-    // An older page kept them inside `filters`.
-    const section = p?.section ?? p?.filters?.section
-    const state = p?.state ?? p?.filters?.state
-    return {
-      section: (REVIEW_SECTIONS as readonly string[]).includes(section ?? '') ? (section as ReviewSection) : DEFAULT_PREFS.section,
-      state: (REVIEW_STATES as readonly string[]).includes(state ?? '') ? (state as ReviewStateFilter) : DEFAULT_PREFS.state,
-    }
-  } catch {
-    return DEFAULT_PREFS
-  }
-}
-
-function writePrefs(p: Prefs) {
-  try {
-    window.localStorage.setItem(PREFS_KEY, JSON.stringify(p))
-  } catch {
-    /* private mode: kept for the visit only */
-  }
-}
-
-interface ReviewsAnswer {
-  total?: number
-  cursor?: string | null
-  prs?: ReviewPr[]
-  error?: string
-  code?: string
-}
-
-/** One section's pull requests from GitHub, page by page. */
-function useReviews(query: string) {
-  const [prs, setPrs] = React.useState<ReviewPr[]>([])
-  const [cursor, setCursor] = React.useState<string | null>(null)
-  const [total, setTotal] = React.useState<number | null>(null)
-  const [loading, setLoading] = React.useState(true)
-  const [loadingMore, setLoadingMore] = React.useState(false)
-  const [error, setError] = React.useState<{ message: string; code?: string } | null>(null)
-  const seq = React.useRef(0)
-
-  const load = React.useCallback(
-    async (after: string | null) => {
-      const n = ++seq.current
-      if (after) setLoadingMore(true)
-      else {
-        setLoading(true)
-        setError(null)
-      }
-      try {
-        const res = await fetch(`/api/account/github/reviews?${query}${after ? `&after=${encodeURIComponent(after)}` : ''}`)
-        const json = (await res.json().catch(() => ({}))) as ReviewsAnswer
-        if (n !== seq.current) return
-        if (!res.ok) {
-          setError({ message: json.error ?? 'Could not load your pull requests.', code: json.code })
-          if (!after) setPrs([])
-          setCursor(null)
-          return
-        }
-        const page = json.prs ?? []
-        setPrs((prev) => (after ? [...prev, ...page.filter((p) => !prev.some((q) => q.id === p.id))] : page))
-        setCursor(json.cursor ?? null)
-        setTotal(typeof json.total === 'number' ? json.total : null)
-      } catch {
-        if (n === seq.current) setError({ message: 'Could not reach the server.' })
-      } finally {
-        if (n === seq.current) {
-          setLoading(false)
-          setLoadingMore(false)
-        }
-      }
-    },
-    [query],
-  )
-
-  React.useEffect(() => {
-    void load(null)
-  }, [load])
-
-  return { prs, cursor, total, loading, loadingMore, error, reload: () => load(null), more: () => (cursor ? load(cursor) : undefined) }
-}
-
+const EVERYTHING = reviewFiltersQuery(searchFiltersOf('any', 'open', [], []))
 const NOOP = () => {}
 const NO_VIEW = async () => null
 
@@ -167,13 +84,25 @@ export default function ReviewsCard(props: PageCardProps) {
   const { toolCallId, store, onCount } = props
   const records = usePageRecords(toolCallId, store)
   const inCard = useCardHeaderSlots() !== null
-  const subnavShown = useOwnSubnavShown('reviews')
 
-  // The section and state: the sub-nav's, remembered on this device.
-  const [prefs, setPrefs] = React.useState<Prefs>(DEFAULT_PREFS)
-  React.useEffect(() => setPrefs(readPrefs()), [])
-  const setSection = React.useCallback((section: ReviewSection) => setPrefs((p) => (writePrefs({ ...p, section }), { ...p, section })), [])
-  const setState = React.useCallback((state: ReviewStateFilter) => setPrefs((p) => (writePrefs({ ...p, state }), { ...p, state })), [])
+  const [section, setSection] = React.useState<ReviewSection>('any')
+  const [state, setState] = React.useState<ReviewStateFilter>('all')
+
+  // The page's own width: beside the chat it can be narrow in a wide window.
+  const rootRef = React.useRef<HTMLDivElement>(null)
+  const [width, setWidth] = React.useState(0)
+  React.useLayoutEffect(() => {
+    const el = rootRef.current
+    if (!el) return
+    const measure = () => setWidth(el.clientWidth)
+    measure()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(measure)
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [])
+  const narrow = width > 0 && width < NARROW_PX
+  const tight = width > 0 && width < TIGHT_PX
 
   // The view (filters, grouping, sort, layout, properties): the shared config, kept with the card.
   const cardSource = React.useMemo<CardConfigSource>(
@@ -192,10 +121,14 @@ export default function ReviewsCard(props: PageCardProps) {
   const { config, updateConfig, isDirty, overrides, saveOverrides, discardOverrides } = useViewConfig(null, 'github_pr', undefined, false, undefined, 'workspace', cardSource, 'memory')
 
   const [search, setSearch] = React.useState('')
-  const query = reviewFiltersQuery(searchFiltersOf(prefs.section, prefs.state, config.filters, config.ordering))
-  const { prs, cursor, total, loading, loadingMore, error, reload, more } = useReviews(query)
+  const query = reviewFiltersQuery(searchFiltersOf(section, 'open', config.filters, config.ordering))
+  const { prs, closed, loading, openRead, reading, error, reload, moreClosed, merged } = useReviews(query)
 
-  const rows = React.useMemo(() => prs.map(toPrRow), [prs])
+  const rows = React.useMemo(() => prs.map((pr) => toPrRow(pr)), [prs])
+  // The dot in the left column goes with this page's own count, when it reads what the dot reads.
+  React.useEffect(() => {
+    if (openRead && query === EVERYTHING) setReviewsNeedYou(countNeedsYou(prs, Date.now()))
+  }, [openRead, query, prs])
   React.useEffect(() => {
     for (const [key, values] of Object.entries(localValuesOf(rows))) setLocalEnumOptions(key, values)
   }, [rows])
@@ -205,14 +138,56 @@ export default function ReviewsCard(props: PageCardProps) {
     return rows.filter((r) => r.title.toLowerCase().includes(q) || r.id.toLowerCase().includes(q) || (r.author ?? '').toLowerCase().includes(q))
   }, [rows, search])
   const layout = config.layout === 'board' ? 'board' : 'list'
-  const { data, flat, closedOffBoard } = React.useMemo(
-    () => selectPrRows(searched, { filters: config.filters, ordering: config.ordering, grouping: config.grouping, layout }),
-    [searched, config.filters, config.ordering, config.grouping, layout],
+  const inState = React.useMemo(() => (state === 'all' ? searched : searched.filter((r) => (r.state === 'open') === (state === 'open'))), [searched, state])
+  const picked = React.useMemo(
+    () => selectPrRows(inState, { filters: config.filters, ordering: config.ordering, grouping: config.grouping, layout }),
+    [inState, config.filters, config.ordering, config.grouping, layout],
   )
+  const { flat, closedOffBoard } = picked
+  // Something here hides rows GitHub sent: its totals no longer say what the list holds.
+  const narrowed = flat.length < inState.length || searched.length < rows.length
+  const ownGroups = layout === 'list' && !config.grouping
+  const closedShown = flat.filter((r) => r.state !== 'open').length
+  const closedCount = narrowed ? closedShown : Math.max(closed.total, closedShown)
+  const data = React.useMemo(() => {
+    if (!ownGroups) return picked.data
+    return attentionGroups(flat, {
+      emptyNote: state === 'closed' || narrowed ? null : tight ? 'Nothing needs you.' : 'Nothing needs you. Each one below comes up here when it’s your turn.',
+      closed:
+        state === 'open' || (closed.read && !closed.failed && !closed.cursor && closedShown === 0)
+          ? null
+          : // After a failed read only its button asks again, not the scroll.
+            { count: closedCount, manual: narrowed || closed.failed, ...(closed.failed && closedShown === 0 ? { note: 'Could not load the closed ones. Refresh tries again.' } : {}) },
+    })
+  }, [ownGroups, picked.data, flat, state, narrowed, tight, closed.read, closed.failed, closed.cursor, closedShown, closedCount])
+  const listConfig = React.useMemo(() => (ownGroups ? { ...config, grouping: OWN_GROUPS } : config), [ownGroups, config])
+  const groupLoadState = React.useMemo(
+    () => ({ closed: { loading: closed.loading, hasMore: !!closed.cursor, loaded: !closed.loading } }),
+    [closed.loading, closed.cursor],
+  )
+  const loadMoreClosed = React.useCallback(() => void moreClosed(), [moreClosed])
+  // Which groups are folded: the keys walk only the rows on screen.
+  const [folded, setFolded] = React.useState<ReadonlySet<string>>(START_FOLDED)
+  const onGroupToggle = React.useCallback((key: string, collapsed: boolean) => {
+    setFolded((prev) => {
+      const next = new Set(prev)
+      if (collapsed) next.add(key)
+      else next.delete(key)
+      return next
+    })
+  }, [])
 
+  const showEverything = () => {
+    setSection('any')
+    setState('all')
+    setSearch('')
+    if (config.filters.length > 0) updateConfig({ filters: [] })
+  }
+
+  const openCount = rows.filter((r) => r.state === 'open').length
   React.useEffect(() => {
-    onCount?.(loading ? null : (total ?? prs.length))
-  }, [onCount, loading, total, prs.length])
+    onCount?.(loading ? null : (state === 'closed' ? 0 : openCount) + (state === 'open' ? 0 : Math.max(closed.total, rows.length - openCount)))
+  }, [onCount, loading, state, openCount, closed.total, rows.length])
 
   // The pull request open over the list: the card's place, `owner/name#12`.
   const place = usePagePlace(props)
@@ -223,27 +198,6 @@ export default function ReviewsCard(props: PageCardProps) {
     [place],
   )
 
-  // The sub-nav moves this card (reviews-card-controls.ts).
-  React.useEffect(() => {
-    publishReviewsCard({
-      cardId: toolCallId,
-      section: prefs.section,
-      state: prefs.state,
-      setSection: (s) => {
-        if (place.at) place.go(null)
-        setSection(s)
-      },
-      setState: (s) => {
-        if (place.at) place.go(null)
-        setState(s)
-      },
-      show: () => {
-        if (store.fullScreen() !== toolCallId) store.enterFullScreen(toolCallId)
-      },
-    })
-  }, [toolCallId, prefs.section, prefs.state, place, setSection, setState, store])
-  React.useEffect(() => () => unpublishReviewsCard(toolCallId), [toolCallId])
-
   // ── The keyboard, as in every list (list-keyboard.tsx): J/K and the arrows move, Enter or O opens. ──
   const listRootRef = React.useRef<HTMLDivElement>(null)
   // The rows in the order they stand on screen: group by group when grouped.
@@ -251,9 +205,9 @@ export default function ReviewsCard(props: PageCardProps) {
     const grouped = data.length > 0 && 'items' in (data[0] as object)
     if (!grouped) return flat.map((r) => r.id)
     const seen = new Set<string>()
-    for (const g of data as GroupedResults[]) for (const item of g.items) seen.add(item.id as string)
+    for (const g of data as GroupedResults[]) if (!ownGroups || !folded.has(g.key)) for (const item of g.items) seen.add(item.id as string)
     return [...seen]
-  }, [data, flat])
+  }, [data, flat, folded, ownGroups])
   const [focusedId, setFocusedId] = React.useState<string | null>(null)
   const liveFocusedId = focusedId && ids.includes(focusedId) ? focusedId : null
   const keysOn = !openKey && !records.current
@@ -301,13 +255,32 @@ export default function ReviewsCard(props: PageCardProps) {
 
   const notConnected = error?.code === 'github_not_connected' || error?.code === 'github_unauthorized'
 
+  // Short of room, or outside a card (no header to stand in): a row of their own over the list.
+  const ownRow = narrow || !inCard
+  const choices = (
+    <>
+      <WhoseMenu value={section} onChange={setSection} />
+      <StateFilter value={state} onChange={setState} />
+    </>
+  )
+  const settled = !loading && (state === 'open' || closed.read)
+  // Older closed ones may still match: their button stays in reach.
+  const nothing = !settled || (rows.length > 0 && flat.length > 0) || (state !== 'open' && (closed.failed || !!closed.cursor)) ? null : nothingSays({ section, state, any: rows.length > 0, filtered: narrowed || config.filters.length > 0 })
+
   return (
-    <div className="relative h-full min-h-0">
+    <div
+      ref={rootRef}
+      data-narrow={narrow ? '' : undefined}
+      data-tight={tight ? '' : undefined}
+      // On a phone every row and group heading is a finger's height.
+      className="group/reviews relative h-full min-h-0 max-md:[&_[data-list-group]]:min-h-11 max-md:[&_[data-list-row-id]]:min-h-11"
+    >
       <CardCovered covered={!!openKey || !!records.current}>
         {inCard && (
-          // The page's own controls in its header (Liam, 11-22): the layouts, search and Refresh, 24px like every header control.
+          // The page's own controls in its header (Liam, 11-22): its two choices, the layouts, search and Refresh, 24px like every header control.
           <CardHeaderSlot side="right">
             <div className="flex items-center gap-1.5">
+              {!ownRow && choices}
               <ViewLayoutSwitcher options={LAYOUTS} value={layout} onChange={(next) => updateConfig({ layout: next === 'board' ? 'board' : 'list' })} />
               <ExpandableSearch value={search} onChange={setSearch} label="Search pull requests" placeholder="Search pull requests…" />
               <button
@@ -315,30 +288,18 @@ export default function ReviewsCard(props: PageCardProps) {
                 aria-label="Refresh"
                 title="Refresh"
                 data-reviews-refresh=""
-                onClick={() => void reload()}
+                onClick={reload}
                 className={cn('grid size-6 shrink-0 place-items-center', CARD_HEADER_ICON_BUTTON)}
               >
-                <RefreshCw className={cn('size-3.5', loading && 'animate-spin')} strokeWidth={1.75} />
+                <RefreshCw className={cn('size-3.5', reading && 'animate-spin')} strokeWidth={1.75} />
               </button>
             </div>
           </CardHeaderSlot>
         )}
         <div ref={listRootRef} data-list-keyboard-root="" className="relative isolate flex h-full flex-col">
-          {/* The sections and state as pills where the sub-nav beside the rail isn't: below `md`, or when it isn't on screen. */}
-          {(
-            // From the card's corner, as every page's tabs (components/views/page-tabs.tsx; Liam, 11-23: "everything looks the same as the projects page").
-            <div data-reviews-sections="" className={cn('flex shrink-0 flex-wrap items-center gap-1 pt-2.5', PAGE_TAB_INSET, subnavShown && 'md:hidden')}>
-              {REVIEW_SECTIONS.map((s) => (
-                <Pill key={s} on={prefs.section === s} onClick={() => setSection(s)} data={{ 'data-reviews-section': s }}>
-                  {SECTION_LABEL[s]}
-                </Pill>
-              ))}
-              <span className="mx-1 h-4 w-px bg-border" aria-hidden />
-              {REVIEW_STATES.map((s) => (
-                <Pill key={s} on={prefs.state === s} onClick={() => setState(s)} data={{ 'data-reviews-state': s }}>
-                  {s === 'open' ? 'Open' : s === 'closed' ? 'Closed' : 'All'}
-                </Pill>
-              ))}
+          {ownRow && (
+            <div data-reviews-choices="" className="flex shrink-0 items-center justify-between gap-2 px-2 pt-2.5">
+              {choices}
             </div>
           )}
           <ViewToolbar
@@ -375,11 +336,16 @@ export default function ReviewsCard(props: PageCardProps) {
                   </Link>
                 )}
               </StateMessage>
-            ) : !loading && rows.length === 0 ? (
+            ) : nothing ? (
               <StateMessage>
-                <p className="text-sm text-muted-foreground" data-reviews-empty="">
-                  No pull requests here.
+                <p className="max-w-sm text-sm text-muted-foreground" data-reviews-empty="">
+                  {nothing}
                 </p>
+                {nothing !== SECTION_NOTHING.any && (
+                  <button type="button" data-reviews-everything="" onClick={showEverything} className="text-sm font-medium text-foreground underline underline-offset-2 max-md:min-h-11">
+                    Show everything
+                  </button>
+                )}
               </StateMessage>
             ) : (
               <ListFocusProvider value={liveFocusedId}>
@@ -397,19 +363,30 @@ export default function ReviewsCard(props: PageCardProps) {
                     entityType="github_pr"
                     data={data}
                     loading={loading}
-                    loadingMore={loadingMore}
-                    hasMore={!!cursor}
-                    onLoadMore={() => void more()}
-                    config={config}
+                    config={listConfig}
+                    onLoadGroup={ownGroups ? loadMoreClosed : undefined}
+                    groupLoadState={groupLoadState}
+                    foldedGroups={ownGroups ? folded : undefined}
+                    onGroupToggle={ownGroups ? onGroupToggle : undefined}
                     selectedItemId={openKey}
                     onItemSelect={onItemSelect}
                   />
                 )}
               </ListFocusProvider>
             )}
-            {layout === 'board' && closedOffBoard > 0 && (
-              <p data-reviews-closed-note="" className="absolute bottom-3 left-[18px] text-xs text-muted-foreground">
-                {closedOffBoard} closed without merging {closedOffBoard === 1 ? 'is' : 'are'} not on the board: see them in List.
+            {/* The page's own groups page their closed ones themselves; every other arrangement says here that more are left. */}
+            {!error && !loading && (closedOffBoard > 0 || (!ownGroups && state !== 'open' && !!closed.cursor)) && (
+              <p data-reviews-closed-note="" className="absolute bottom-3 left-[18px] flex items-center gap-2 text-xs text-muted-foreground">
+                {layout === 'board' && closedOffBoard > 0 && (
+                  <span>
+                    {closedOffBoard} closed without merging {closedOffBoard === 1 ? 'is' : 'are'} not on the board: see them in List.
+                  </span>
+                )}
+                {!ownGroups && state !== 'open' && !!closed.cursor && (
+                  <button type="button" data-reviews-more-closed="" disabled={closed.loading} onClick={loadMoreClosed} className="font-medium text-foreground underline underline-offset-2 disabled:opacity-50">
+                    Load more closed ones
+                  </button>
+                )}
               </p>
             )}
           </div>
@@ -427,7 +404,11 @@ export default function ReviewsCard(props: PageCardProps) {
             onClose={() => place.go(null)}
             onPrev={step(-1)}
             onNext={step(1)}
-            onMerged={() => void reload()}
+            onMerged={() => {
+              if (openRow) merged(openRow.pr)
+              else reload()
+            }}
+            onRefused={reload}
             onOpenAction={(id) => records.open({ type: 'action', id })}
           />
           </CardCovered>
@@ -438,18 +419,11 @@ export default function ReviewsCard(props: PageCardProps) {
   )
 }
 
-function Pill({ on, onClick, data, children }: { on: boolean; onClick: () => void; data: Record<string, string>; children: React.ReactNode }) {
-  return (
-    <button
-      type="button"
-      {...data}
-      aria-pressed={on}
-      onClick={onClick}
-      className={pageTabClass(on)}
-    >
-      {children}
-    </button>
-  )
+/** What stands in the list's place when a choice leaves nothing to show. */
+function nothingSays({ section, state, any, filtered }: { section: ReviewSection; state: ReviewStateFilter; any: boolean; filtered: boolean }): string {
+  if (filtered) return 'No pull requests match.'
+  if (any) return state === 'closed' ? 'None are closed' : 'None are open'
+  return SECTION_NOTHING[section]
 }
 
 /** The page's empty and error states: the kind's own icon over a line, centred in the list's place. */
