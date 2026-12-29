@@ -33,6 +33,7 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { requireWorkspaceMember } from '@/lib/api-auth'
 import { apiError, badRequest, notFound, serverError } from '@/lib/api-errors'
+import { checkUsageLimits } from '@/lib/ai/auth'
 import { AGENT_PAUSED_CODE, checkAgentPaused } from '@/lib/work/agent-paused'
 import { getServiceClient } from '@/lib/admin'
 import { loadRunnerEntityData } from '@/lib/flows/queries'
@@ -156,6 +157,16 @@ export async function POST(
   }
 
   const actions = (Array.isArray(flowRow.actions) ? flowRow.actions : []) as FlowAction[]
+  // A skill that may not run for this person: the usage check's refusal, before
+  // anything runs, instead of a failed run with its reason. A check that can't
+  // be read stops nothing here, as in run-skill.ts.
+  if (actions.some((a) => a.type === 'run_skill')) {
+    try {
+      await checkUsageLimits(user.id, undefined, { chatgptPlan: true, workspaceId })
+    } catch (err) {
+      if (err instanceof Response && err.status === 429) return err
+    }
+  }
   // Pre-generate the flow_run id and the per-fire key. Verdict cards carry the
   // flow_run id (null at insert — the flow_run row is a real FK written last),
   // back-filled after the terminal insert, keyed on this fireId (run_key).

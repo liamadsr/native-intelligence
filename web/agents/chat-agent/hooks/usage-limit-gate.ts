@@ -202,7 +202,7 @@ export function buildUsageLimitMessage(body: UsageLimitBody): string {
 
   // No free tier (migration 243): the one reason with a clear next step.
   if (reason === 'subscription_required') {
-    return "Your Native Intelligence trial or subscription isn't active. Start a free trial or update billing in Settings → Billing to keep going."
+    return 'Your plan isn’t active. Choose a plan in Settings › Billing to use the agent again.'
   }
 
   // A free account (migration 746): the refusal says what is missing. Without

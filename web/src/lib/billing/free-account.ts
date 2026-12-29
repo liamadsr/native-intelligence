@@ -14,14 +14,17 @@ export const FREE_ACCOUNT_REASON = 'free_account'
 /** Sign-up and pricing say it in the same words. */
 export const FREE_ACCOUNT_LINE = 'Free, with no card. Your agent runs in your own Claude Code.'
 export const FREE_ACCOUNT_NO_CLAUDE_LINE =
-  'No Claude Code? You can still use your workspace, and add our agent later for $99 a month.'
+  'No Claude Code? You can still use your workspace, and choose a plan later.'
 
 /** Notes on a free account are transcribed on the person's own computer only; the recording itself always goes on. */
 export const ON_DEVICE_ONLY_MESSAGE =
   'Transcription isn’t ready on this computer, so this call has no live transcript. The audio is kept. Turn it on in Settings › Recording.'
 
-/** Shown for what only our agent does (skills, flows, evals, texting, cloud coding...). */
-export const NEEDS_SEAT_MESSAGE = 'This needs our agent, for $99 a month.'
+/** The code a refused transcription key carries, so the pop-up can say it (lib/no-ai.ts). */
+export const NO_TRANSCRIPT_CODE = 'NO_TRANSCRIPT'
+
+/** Said for what only our agent does (skills, flows, evals, texting, cloud coding...). No price: the app's pop-up opens the plans. */
+export const NEEDS_SEAT_MESSAGE = 'This needs a plan. It runs on our agent.'
 /** The code the refusal carries. */
 export const NEEDS_SEAT_CODE = 'SUBSCRIPTION_REQUIRED'
 

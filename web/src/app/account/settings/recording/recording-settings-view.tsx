@@ -25,6 +25,7 @@ import {
 import { LOCAL_STT_MODULE_ID } from '@/lib/local-modules'
 import { useLocalModule } from '@/hooks/use-local-module'
 import { LocalModuleLink, LocalModuleRow } from '@/components/desktop/local-module-row'
+import { QUIET_HEADERS } from '@/lib/no-ai'
 import { toast } from '@/lib/toast'
 import { VoiceIdService, type SpeakerIdentification, type AutoAcceptDelay, type TrustTier, getTrustTier, getTrustTierLabel, getNextTierThreshold } from '@/lib/voice-id-service'
 import { SpeakerContactSearch } from '@/components/desktop/speaker-contact-search'
@@ -315,7 +316,8 @@ export function RecordingSettingsView() {
       // Tauri events). `timeOffsets` places a local engine's fallback after
       // the local segments (see shiftSegmentTime).
       const startDeepgram = async (timeOffsets?: Record<'mic' | 'system', number>) => {
-        const tokenRes = await fetch('/api/deepgram-token', { method: 'POST' })
+        // A test, not a call: the refusal's own words show under the button.
+        const tokenRes = await fetch('/api/deepgram-token', { method: 'POST', headers: QUIET_HEADERS })
         if (!tokenRes.ok) {
           const err = await tokenRes.json().catch(() => ({ error: 'Unknown error' }))
           throw new Error(err.error || `Token fetch failed (${tokenRes.status})`)

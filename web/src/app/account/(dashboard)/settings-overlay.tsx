@@ -14,7 +14,7 @@ import * as DialogPrimitive from '@radix-ui/react-dialog'
 import { toast } from '@/lib/toast'
 import { Button } from '@/components/ui/button'
 import { SettingsShell } from '../settings/settings-shell'
-import { onOAuthCallback, onSoftNavigate } from '@/lib/navigation-events'
+import { onOAuthCallback, onOpenAppPage, onSoftNavigate } from '@/lib/navigation-events'
 import { getIntegration } from '@/lib/integrations/catalog'
 import { consumeOAuthReturnClaim } from '@/lib/integrations/oauth-return-claim'
 import { openTarget } from '@/lib/chat-cards/open-card'
@@ -341,6 +341,18 @@ export function SettingsOverlayProvider({ children }: { children: ReactNode }) {
       setIsOpen(true)
     })
   }, [])
+
+  // A pop-up's button (openAppPage): settings over the page, anything else as its route.
+  useEffect(() => {
+    return onOpenAppPage((path) => {
+      const match = path.match(/^\/account\/settings\/?(.*)$/)
+      if (match) openSettings(match[1])
+      else {
+        setIsOpen(false)
+        router.push(path)
+      }
+    })
+  }, [openSettings, router])
 
   // Listen for soft navigation events (e.g. tray "Settings" click)
   // Opens the settings overlay if the path is a settings path

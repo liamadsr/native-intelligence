@@ -53,6 +53,7 @@
  *    is left input-available, never force-completed.
  */
 
+import { QUIET_HEADERS, USAGE_LIMIT_ERROR } from '@/lib/no-ai'
 import { AGENT_NOT_SET_UP_MESSAGE, FREE_ACCOUNT_REASON } from '@/lib/billing/free-account'
 import { browserTimeZone } from '@/lib/chat-cards/calendar'
 import { currentSurroundings } from '@/lib/sky/surroundings'
@@ -1036,6 +1037,9 @@ interface PrewarmEntry {
  * The `message` is already the user-facing string mint() composed, so a caller
  * that doesn't special-case the status can still surface it directly.
  */
+/** The code of a send the usage check refused. */
+export const USAGE_REFUSED = 'USAGE_REFUSED'
+
 class MintError extends Error {
   readonly status: number
   readonly code?: string
@@ -1749,6 +1753,7 @@ export class EveChatTransport implements ChatTransport<UIMessage> {
       skillId?: string
       wantHistory?: boolean
       about?: TeammateAboutRef | null
+      quiet?: boolean
     },
     accessToken: string | null,
   ): Promise<{ mint: ChatRunMintResult; accessToken: string | null }> {
@@ -1808,8 +1813,10 @@ export class EveChatTransport implements ChatTransport<UIMessage> {
     accessToken: string | null
     wantHistory?: boolean
     about?: TeammateAboutRef | null
+    /** A prewarm: nobody sent anything, so a refusal shows nothing. */
+    quiet?: boolean
   }): Promise<ChatRunMintResult> {
-    const rest = args
+    const { quiet, ...rest } = args
     // A focus only for the main agent's own conversation: never in a thread.
     const focusArea = this.focusArea()
     if (this.opts.mintRunToken) {
@@ -1822,6 +1829,7 @@ export class EveChatTransport implements ChatTransport<UIMessage> {
         'content-type': 'application/json',
         ...(args.accessToken ? { Authorization: `Bearer ${args.accessToken}` } : {}),
         ...this.workspaceHeaders(),
+        ...(quiet ? QUIET_HEADERS : {}),
       },
       body: JSON.stringify({
         action: 'mint',
@@ -1840,7 +1848,8 @@ export class EveChatTransport implements ChatTransport<UIMessage> {
       // body instead of the bare body.error, so the toast tells the user WHY and
       // WHEN it resets.
       if (res.status === 429) {
-        throw new MintError(usageLimitMintMessage(body), 429, 'RATE_LIMITED')
+        // The person has been told (workspace-fetch.ts); the chat puts their words back.
+        throw new MintError(usageLimitMintMessage(body), 429, body.error === USAGE_LIMIT_ERROR ? USAGE_REFUSED : 'RATE_LIMITED')
       }
       // Every failure carries its status + code so sendMessages can single out a
       // 401 SESSION_EXPIRED (refresh + retry once) from the 429/503 cases that
@@ -2033,7 +2042,7 @@ export class EveChatTransport implements ChatTransport<UIMessage> {
     // The focus read once, before the mint: the session and its row are that focus's.
     const agentKey = this.agentKeyOf()
     const minted = await this.mintWithRefresh(
-      { chatId, conversationId: null, agentId, skillId },
+      { chatId, conversationId: null, agentId, skillId, quiet: true },
       await this.currentAccessToken(),
     )
     if (entry.abandoned) return null
@@ -3749,7 +3758,7 @@ function usageLimitMintMessage(body: Record<string, unknown>): string {
   const resetDate = str(body.usageResetDate)
   // No free tier (migration 243): the one reason with a clear next step.
   if (reason === 'subscription_required') {
-    return 'Your Native Intelligence trial or subscription isn\'t active. Start a free trial or update billing in Settings → Billing to keep going.'
+    return 'Your plan isn’t active. Choose a plan in Settings › Billing to use the agent again.'
   }
   // A free account (migration 746): the refusal says what is missing.
   if (reason === FREE_ACCOUNT_REASON) return str(body.message) ?? AGENT_NOT_SET_UP_MESSAGE

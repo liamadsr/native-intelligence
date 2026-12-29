@@ -12,6 +12,7 @@
  */
 import { useRef, useState } from 'react'
 import type { AiJobWaitItem } from '@/lib/ai/jobs/wait-types'
+import { unlessShown } from '@/lib/no-ai'
 import { timeAgo, untilLabel } from './format'
 
 const WAITS_URL = '/api/account/ai-jobs/waits'
@@ -45,7 +46,7 @@ export function WaitingSection({ items }: { items: AiJobWaitItem[] }) {
       }
       // It isn't waiting any more (a double click, the computer took it): settled either way.
       const settled = body?.code === 'NOT_WAITING' || body?.code === 'COMPUTER_TOOK_IT' || body?.code === 'NOT_FOUND'
-      set(item.id, { busy: null, done: settled, note: typeof body?.error === 'string' ? body.error : 'That didn’t work. Try again.' })
+      set(item.id, { busy: null, done: settled, note: unlessShown(typeof body?.error === 'string' ? body.error : 'That didn’t work. Try again.') })
     } catch {
       set(item.id, { busy: null, note: 'That didn’t work. Try again.' })
     } finally {

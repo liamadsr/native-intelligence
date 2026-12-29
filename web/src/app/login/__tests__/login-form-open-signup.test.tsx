@@ -21,7 +21,6 @@ vi.mock('@/components/link', () => ({
   Link: ({ children, href }: { children: unknown; href: string }) => h('a', { href }, children as never),
 }))
 vi.mock('@/components/logo', () => ({ Logo: () => null }))
-vi.mock('@/components/sky/marketing-sky', () => ({ MarketingSky: () => null }))
 
 import { DISPOSABLE_EMAIL_MESSAGE, WORK_EMAIL_REQUIRED_MESSAGE } from '@/lib/auth/work-email'
 import { FREE_ACCOUNT_LINE, FREE_ACCOUNT_NO_CLAUDE_LINE } from '@/lib/billing/free-account'
@@ -67,12 +66,13 @@ describe('LoginForm: who may sign up', () => {
   })
 
   it('on: takes a personal address and says what the free account is', async () => {
-    expect(await submit(true, 'jo@gmail.com')).toBeNull()
+    await act(async () => root.render(h(LoginForm as FunctionComponent<{ openSignup: boolean }>, { openSignup: true })))
     expect(container.textContent).toContain(FREE_ACCOUNT_LINE)
     expect(container.textContent).toContain(FREE_ACCOUNT_NO_CLAUDE_LINE)
     expect(container.textContent).toContain('Continue with Google')
     expect(container.textContent).not.toMatch(/7 days|trial/i)
     expect(container.textContent).not.toContain('Business email required.')
+    expect(await submit(true, 'jo@gmail.com')).toBeNull()
     expect(signUp.mock.calls[0]![0].email).toBe('jo@gmail.com')
   })
 
@@ -96,5 +96,37 @@ describe('LoginForm: who may sign up', () => {
   it('on: still refuses a throwaway address', async () => {
     expect(await submit(true, 'jo@mailinator.com')).toBe(DISPOSABLE_EMAIL_MESSAGE)
     expect(signUp).not.toHaveBeenCalled()
+  })
+
+  it('says a wrong entry under its field, and goes there', async () => {
+    expect(await submit(true, 'jo')).toBe('Check your email address.')
+    const email = container.querySelector<HTMLInputElement>('#email')!
+    expect(document.activeElement).toBe(email)
+    expect(email.getAttribute('aria-describedby')).toBe('email-error')
+    expect(container.querySelector('#email-error')!.getAttribute('role')).toBe('alert')
+    await act(async () => type('email', 'jo@gmail.com'))
+    expect(container.querySelector('[data-testid="auth-error"]')).toBeNull()
+    await act(async () => type('password', 'short'))
+    await act(async () => {
+      container.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    })
+    expect(container.querySelector('#password-error')!.textContent).toBe('Use at least 8 characters.')
+    expect(signUp).not.toHaveBeenCalled()
+  })
+
+  it('says where the link went, with the focus on it, and lets the address be changed', async () => {
+    await submit(true, 'jo@gmail.com')
+    expect(document.activeElement!.textContent).toBe('Check your email')
+    expect(container.textContent).toContain('We sent a link to jo@gmail.com. Open it to finish signing in.')
+    expect(container.querySelector('form')).toBeNull()
+    await act(async () => [...container.querySelectorAll('button')].find((b) => b.textContent === 'Change it')!.click())
+    expect(container.querySelector<HTMLInputElement>('#email')!.value).toBe('jo@gmail.com')
+  })
+
+  it('keeps what was typed when the server refuses', async () => {
+    signUp.mockResolvedValueOnce({ data: { session: null }, error: { message: 'Signups are paused' } } as never)
+    expect(await submit(true, 'jo@gmail.com')).toBe('Signups are paused')
+    expect(container.querySelector<HTMLInputElement>('#email')!.value).toBe('jo@gmail.com')
+    expect(container.querySelector<HTMLInputElement>('#password')!.value).toBe('long-enough-1')
   })
 })

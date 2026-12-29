@@ -412,6 +412,9 @@ export const prospectingRunExecute = inngest.createFunction(
   },
 )
 
+/** What a run says when the person's plan stopped it. */
+export const NO_AI_FOR_RUN = 'This search was stopped: your plan has no AI left for it.'
+
 /**
  * The failure write, shared by the NonRetriable path and {@link
  * prospectingRunOnFailure}.
@@ -435,7 +438,8 @@ export async function writeRunFailure(
     .from('prospecting_run')
     .update({
       status: 'failed',
-      error: args.message.slice(0, 500),
+      // A usage guard's message names the account, for our logs only.
+      error: /for user \S+/.test(args.message) ? NO_AI_FOR_RUN : args.message.slice(0, 500),
       finished_at: new Date().toISOString(),
     })
     .eq('id', args.runId)

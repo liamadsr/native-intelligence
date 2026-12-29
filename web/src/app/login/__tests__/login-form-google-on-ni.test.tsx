@@ -50,7 +50,6 @@ vi.mock('@/components/link', () => ({
   Link: ({ children, href }: { children: React.ReactNode; href: string }) => <a href={href}>{children}</a>,
 }))
 vi.mock('@/components/logo', () => ({ Logo: () => null }))
-vi.mock('@/components/sky/marketing-sky', () => ({ MarketingSky: () => null }))
 
 import { LoginForm } from '../login-form'
 

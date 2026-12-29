@@ -143,7 +143,7 @@ export async function refuseWithoutOwnAgent(userId: string, work: OwnAgentWork):
   } catch {
     return Response.json({ error: 'Usage check unavailable', code: 'BILLING_UNAVAILABLE' }, { status: 503 })
   }
-  return Response.json({ error: AGENT_NOT_SET_UP_MESSAGE, message: AGENT_NOT_SET_UP_MESSAGE, reason: FREE_ACCOUNT_REASON }, { status: 429 })
+  return Response.json({ error: 'Usage limit exceeded', message: AGENT_NOT_SET_UP_MESSAGE, reason: FREE_ACCOUNT_REASON }, { status: 429 })
 }
 
 async function workspaceOwner(workspaceId: string): Promise<string | null> {

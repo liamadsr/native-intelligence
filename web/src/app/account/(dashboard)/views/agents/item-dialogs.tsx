@@ -30,6 +30,7 @@ import {
   User,
   Users,
 } from 'lucide-react'
+import { saysNoAi } from '@/lib/no-ai'
 import { toast } from '@/lib/toast'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
@@ -646,13 +647,16 @@ export function EditorDialog({
           prompt: form.system_prompt,
         }),
       })
-      if (!res.ok) throw new Error('request failed')
+      if (!res.ok) {
+        const refused = (await res.json().catch(() => null)) as { error?: string } | null
+        throw new Error(refused?.error ?? 'request failed')
+      }
       const data = (await res.json()) as { description?: string }
       const description = (data?.description ?? '').trim()
       if (!description) throw new Error('empty description')
       setForm((f) => ({ ...f, description }))
-    } catch {
-      toast.error("Couldn't suggest a description. Try again.")
+    } catch (err) {
+      if (!saysNoAi(err)) toast.error("Couldn't suggest a description. Try again.")
     } finally {
       setSuggesting(false)
     }

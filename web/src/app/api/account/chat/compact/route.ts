@@ -11,7 +11,7 @@
  *     'session_inactive' (nothing to compact), 'kept_history' (eve kept the
  *     history: the summary failed or had nothing to do).
  *   → 409 TURN_RUNNING while a reply is running: compact after it.
- *   → 429 RATE_LIMITED past the usage limits (a compaction is billed).
+ *   → 429 with the usage check's refusal past the usage limits (a compaction is billed).
  *   → 400 a bad body; 404 NOT_FOUND when the conversation is not the
  *     caller's in this workspace (or a capture's); 500 on anything else.
  *
@@ -50,6 +50,8 @@ export async function POST(request: NextRequest) {
     case 'recent_activity':
       return apiError('A reply is still running. Compact once it finishes.', { status: 409, code: 'TURN_RUNNING' })
     case 'usage_limited':
+      // The usage check's own refusal, as every other AI route sends it.
+      if (result.refusal) return NextResponse.json(result.refusal, { status: 429 })
       return rateLimited("You've reached your usage limit, so the conversation can't be compacted right now.")
     case 'compacted':
     case 'kept_history':

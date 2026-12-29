@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { DEMO_ONLY_REASON, demoVisitorOutside } from '@/lib/demo/demo-mode'
 import { NonRetriableError } from 'inngest'
 import { getServiceClient } from '@/lib/supabase/service'
+import { NEEDS_SEAT_MESSAGE } from '@/lib/billing/free-account'
 import { freeAccountMayRun, lacksPaidSeat, type OwnAgentWork } from '@/lib/billing/free-account.server'
 import { isChatGptPlanUsage } from '@/lib/chatgpt/plan-models'
 
@@ -64,7 +65,8 @@ export async function guardBackgroundUsage(userId: string | null | undefined, wo
  */
 export async function guardPaidData(userId: string | null | undefined): Promise<void> {
   if (await lacksPaidSeat(userId)) {
-    throw new NonRetriableError(`Usage limit reached for user ${userId} (needs a subscription); skipping a job that buys data.`)
+    // Its message is stored on the run and shown: no account number in it.
+    throw new NonRetriableError(NEEDS_SEAT_MESSAGE)
   }
 }
 

@@ -62,6 +62,7 @@ import {
   Wrench,
 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { unlessShown } from '@/lib/no-ai'
 import { toast } from '@/lib/toast'
 import { truncateBreadcrumbTitle } from '../views/detail-breadcrumb-header'
 import { useCardHeaderSlots } from '@/components/chat-cards/card-header-slot'
@@ -838,7 +839,7 @@ export function EvalRunPage({
           : `Retrying ${failedCaseIds.length} case${failedCaseIds.length === 1 ? '' : 's'}.`,
       )
     } catch (err) {
-      setError(errorMessage(err, 'Could not start the retry'))
+      setError(unlessShown(errorMessage(err, 'Could not start the retry')))
     } finally {
       setRetrying(false)
     }
