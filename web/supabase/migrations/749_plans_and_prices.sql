@@ -364,12 +364,20 @@ begin
     end if;
     update public.ai_user_plans set
       current_period_cost_usd = 0, current_period_tokens = 0, current_period_requests = 0,
-      usage_reset_date = coalesce(v_next, date_trunc('month', now()) + interval '1 month'), updated_at = now()
+      -- A renewal whose webhook is late has no next date yet: a month on from the last one.
+      usage_reset_date = coalesce(v_next, (
+        select max(s.current_period_end) + interval '1 month' from public.subscriptions s
+        where s.user_id = p_user_id and s.status in ('active', 'trialing')
+          and s.current_period_end between now() - interval '3 days' and now()
+      ), date_trunc('month', now()) + interval '1 month'), updated_at = now()
     where user_id = p_user_id;
     return true;
   end if;
   if v_next is not null and v_date is distinct from v_next then
-    update public.ai_user_plans set usage_reset_date = v_next, updated_at = now() where user_id = p_user_id;
+    -- Never later once some is used: someone who runs out and then pays for a
+    -- year would wait longer than they had to.
+    update public.ai_user_plans set usage_reset_date = v_next, updated_at = now()
+    where user_id = p_user_id and (v_next < v_date or current_period_cost_usd = 0);
   end if;
   return false;
 end;

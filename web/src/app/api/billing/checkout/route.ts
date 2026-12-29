@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { apiError, badRequest } from '@/lib/api-errors'
 import { getStripe, safeCheckoutOrigin } from '@/lib/stripe'
 import { classifyBillingAccess } from '@/lib/billing/access'
-import { sellablePrice } from '@/lib/billing/change-plan.server'
+import { customerForCheckout, sellablePrice } from '@/lib/billing/change-plan.server'
 import { readMyFreeAccount } from '@/lib/billing/free-account.server'
 import { billingFailure, billingUser } from '@/lib/billing/route'
 import { getServiceClient } from '@/lib/supabase/service'
@@ -44,11 +44,11 @@ export async function POST(request: Request) {
       return apiError('Your last payment didn’t go through. Update your card first.', { status: 409 })
     }
 
-    const price = await sellablePrice(getServiceClient(), body.plan_id, body.interval)
+    const service = getServiceClient()
+    const price = await sellablePrice(service, body.plan_id, body.interval)
     const stripe = getStripe()
-    const customer =
-      (rows ?? []).find((r) => r.stripe_customer_id)?.stripe_customer_id ??
-      (await stripe.customers.create({ email: user.email, metadata: { supabase_user_id: user.id } })).id
+    const known = [...new Set((rows ?? []).flatMap((r) => r.stripe_customer_id ?? []))]
+    const customer = await customerForCheckout(service, stripe, user, known)
 
     const origin = safeCheckoutOrigin(request.headers.get('origin'))
     const trial = price.trialDays > 0 && !access.hasUsedTrial && !(await readMyFreeAccount(supabase))

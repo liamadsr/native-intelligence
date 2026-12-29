@@ -57,10 +57,17 @@ export async function upsertSubscriptionFromStripe(
   return { error: error?.message ?? null }
 }
 
-/** The columns that say what a subscription is on. Without a schedule in Stripe nothing is waiting either. */
-export function subscriptionPriceFields(sub: Stripe.Subscription): { stripe_price_id?: string; scheduled_stripe_price_id?: null } {
+/**
+ * The columns that say what a subscription is on, and what it moves to later.
+ * The move is read from the schedule, so read the subscription with
+ * `expand: ['schedule']`; a schedule that is only an id leaves that column alone.
+ */
+export function subscriptionPriceFields(sub: Stripe.Subscription): { stripe_price_id?: string; scheduled_stripe_price_id?: string | null } {
   const price = subscriptionPriceId(sub)
-  return { ...(price ? { stripe_price_id: price } : {}), ...(sub.schedule ? {} : { scheduled_stripe_price_id: null }) }
+  const fields = price ? { stripe_price_id: price } : {}
+  if (typeof sub.schedule === 'string') return fields
+  const next = sub.schedule?.status === 'active' ? sub.schedule.phases.find((p) => p.start_date > Date.now() / 1000)?.items[0]?.price : null
+  return { ...fields, scheduled_stripe_price_id: (typeof next === 'string' ? next : next?.id) ?? null }
 }
 
 /** A Stripe price that is no plan's: the person keeps the plan they had, and we hear about it. */

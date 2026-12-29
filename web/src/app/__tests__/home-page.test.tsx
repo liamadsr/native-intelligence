@@ -53,6 +53,7 @@ import { FEATURES } from '@/components/navbar'
 import { organizationSchema, softwareApplicationSchema, websiteSchema } from '@/components/structured-data'
 
 const html = (plans: PlansData | null = PLANS) =>
+  // eslint-disable-next-line react/no-children-prop -- PlansProvider requires children in its props
   renderToStaticMarkup(createElement(PlansProvider, { plans, children: createElement(WorkspacePage, { roadmap: createElement('section', { id: 'roadmap-slot' }) }) }))
 
 beforeEach(() => {

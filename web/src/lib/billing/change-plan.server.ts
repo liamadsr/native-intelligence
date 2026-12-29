@@ -149,7 +149,7 @@ export async function applyMove(
     await releaseSchedule(stripe, sub)
     if (sub.cancel_at_period_end) await stripe.subscriptions.update(sub.id, { cancel_at_period_end: false })
     await scheduleMove(stripe, sub.id, target.stripePriceId, target.interval)
-    await record(service, stripe, userId, sub.id, target.stripePriceId)
+    await record(service, stripe, userId, sub.id)
     return { url: null }
   }
 
@@ -157,18 +157,24 @@ export async function applyMove(
   if (typeof prorationDate !== 'number' || !Number.isInteger(prorationDate) || prorationDate > now || prorationDate < now - PREVIEW_SECONDS) {
     throw new BillingError('That took a while, so the amount may have changed. Open it again to see today’s.', 409)
   }
-  // A move down that was waiting goes; it comes back if the payment is refused.
+  // A move down or a stop that was waiting goes only when the payment succeeds. A
+  // payment left open on Stripe's page couldn't bring it back, so then it is all or
+  // nothing: a refusal changes nothing.
   const waiting = await releaseSchedule(stripe, sub)
+  const allOrNothing = waiting !== null || sub.cancel_at_period_end
   try {
     sub = await stripe.subscriptions.update(sub.id, {
       items: upItems(sub, target.stripePriceId),
       proration_behavior: 'always_invoice',
       proration_date: prorationDate,
-      payment_behavior: 'pending_if_incomplete',
+      payment_behavior: allOrNothing ? 'error_if_incomplete' : 'pending_if_incomplete',
       expand: ['latest_invoice'],
     })
   } catch (err) {
     if (waiting) await scheduleMove(stripe, sub.id, waiting.price, waiting.interval)
+    if ((err as { code?: string }).code === 'subscription_payment_intent_requires_action') {
+      throw new BillingError('Your bank wants to confirm this payment. Press Keep on your plan first, then move again.', 402)
+    }
     throw err
   }
   if (sub.pending_update) {
@@ -177,17 +183,22 @@ export async function applyMove(
     return { url: invoice.hosted_invoice_url }
   }
   if (sub.cancel_at_period_end) await stripe.subscriptions.update(sub.id, { cancel_at_period_end: false })
-  await record(service, stripe, userId, sub.id, null)
+  await record(service, stripe, userId, sub.id)
   return { url: null }
 }
 
 /** Stop at the end of what has been paid for. After a failed payment that is now, and Stripe stops trying the card. */
 export async function stopPlan(service: SupabaseClient, stripe: Stripe, userId: string): Promise<void> {
-  const row = await paidSubscription(service, userId, { pastDue: true })
-  await releaseSchedule(stripe, await stripe.subscriptions.retrieve(row.stripe_subscription_id))
-  if (row.status === 'active' || row.status === 'trialing') await stripe.subscriptions.update(row.stripe_subscription_id, { cancel_at_period_end: true })
-  else await stripe.subscriptions.cancel(row.stripe_subscription_id)
-  await record(service, stripe, userId, row.stripe_subscription_id, null)
+  await paidSubscription(service, userId, { pastDue: true })
+  // Every one they pay for: with two, stopping one would leave the other charging.
+  const { data, error } = await service.from('subscriptions').select('status, stripe_subscription_id').eq('user_id', userId).in('status', ['active', 'trialing', 'past_due', 'unpaid'])
+  if (error) throw new Error(`subscriptions: ${error.message}`)
+  for (const row of (data ?? []).filter((r) => !isGrantedSubscriptionId(r.stripe_subscription_id))) {
+    await releaseSchedule(stripe, await stripe.subscriptions.retrieve(row.stripe_subscription_id))
+    if (row.status === 'active' || row.status === 'trialing') await stripe.subscriptions.update(row.stripe_subscription_id, { cancel_at_period_end: true })
+    else await stripe.subscriptions.cancel(row.stripe_subscription_id)
+    await record(service, stripe, userId, row.stripe_subscription_id)
+  }
 }
 
 /** Stay after all: takes back a stop, or a move down that is waiting. */
@@ -196,7 +207,38 @@ export async function keepPlan(service: SupabaseClient, stripe: Stripe, userId: 
   const sub = await stripe.subscriptions.retrieve(row.stripe_subscription_id)
   await releaseSchedule(stripe, sub)
   if (sub.cancel_at_period_end) await stripe.subscriptions.update(sub.id, { cancel_at_period_end: false })
-  await record(service, stripe, userId, sub.id, null)
+  await record(service, stripe, userId, sub.id)
+}
+
+/**
+ * The Stripe customer a person pays as, made once, and safe to start a checkout
+ * for: checkouts they left open are closed, so two tabs can't become two
+ * subscriptions, and one Stripe already has that we didn't know of is recorded.
+ */
+export async function customerForCheckout(service: SupabaseClient, stripe: Stripe, user: { id: string; email?: string }, known: string[]): Promise<string> {
+  const customers = new Set(known)
+  if (!customers.size && user.email) {
+    const { data } = await stripe.customers.list({ email: user.email, limit: 100 })
+    for (const c of data) if (c.metadata?.supabase_user_id === user.id) customers.add(c.id)
+  }
+  if (!customers.size) {
+    // The key makes two clicks at the same moment one customer.
+    const made = await stripe.customers.create({ email: user.email, metadata: { supabase_user_id: user.id } }, { idempotencyKey: `customer-${user.id}-${user.email ?? ''}` })
+    return made.id
+  }
+  for (const customer of customers) {
+    // Close first, then look: a checkout paid in between shows up as a subscription.
+    const open = await stripe.checkout.sessions.list({ customer, status: 'open', limit: 100 })
+    for (const s of open.data) if (s.mode === 'subscription') await stripe.checkout.sessions.expire(s.id).catch(() => {})
+    const { data: subs } = await stripe.subscriptions.list({ customer, limit: 100, expand: ['data.schedule'] })
+    const live = subs.find((s) => ['active', 'trialing', 'past_due', 'unpaid'].includes(s.status))
+    if (live) {
+      await upsertSubscriptionFromStripe(service, user.id, live)
+      await syncUserPlan(service, user.id)
+      throw new BillingError(live.status === 'active' || live.status === 'trialing' ? 'You already have a plan. Change it in Settings, Billing.' : 'Your last payment didn’t go through. Update your card first.', 409)
+    }
+  }
+  return [...customers][0]
 }
 
 /** Let go of a schedule, saying what it was going to do when that hadn't happened yet. */
@@ -237,10 +279,9 @@ async function scheduleMove(stripe: Stripe, subscriptionId: string, price: strin
 }
 
 /** Write what Stripe has now, without waiting for its webhook: the page is read again right after. */
-async function record(service: SupabaseClient, stripe: Stripe, userId: string, subscriptionId: string, scheduled: string | null): Promise<void> {
-  const { error } = await upsertSubscriptionFromStripe(service, userId, await stripe.subscriptions.retrieve(subscriptionId))
+async function record(service: SupabaseClient, stripe: Stripe, userId: string, subscriptionId: string): Promise<void> {
+  const { error } = await upsertSubscriptionFromStripe(service, userId, await stripe.subscriptions.retrieve(subscriptionId, { expand: ['schedule'] }))
   if (error) console.error('[billing] could not record the change; the webhook will:', error)
-  await service.from('subscriptions').update({ scheduled_stripe_price_id: scheduled }).eq('stripe_subscription_id', subscriptionId)
   await syncUserPlan(service, userId)
 }
 

@@ -65,6 +65,7 @@ describe('the list of apps', () => {
 
 describe('/replace-apps', () => {
   it('renders with one h1, every app, our price and the day the prices were read', () => {
+    // eslint-disable-next-line react/no-children-prop -- PlansProvider requires children in its props
     const markup = renderToStaticMarkup(createElement(PlansProvider, { plans: PLANS, children: createElement(ReplaceAppsView) }))
     expect(markup.match(/<h1[\s>]/g) ?? []).toHaveLength(1)
     for (const app of REPLACED_APPS) expect(markup).toContain(app.name)

@@ -142,9 +142,12 @@ describe.skipIf(!PGlite)('migration 749 on Postgres', () => {
     expect((await usage(SAM)).used).toBe(12)
     // Monthly to yearly starts a new period today.
     await db.exec(`update public.subscriptions set stripe_price_id = 'price_business_year', current_period_start = now(), current_period_end = now() + interval '1 year' where user_id = '${SAM}'`)
+    // The AI that would have started again tomorrow still does.
+    await db.exec(`update public.ai_user_plans set usage_reset_date = now() + interval '1 day' where user_id = '${SAM}'`)
     await check(SAM)
     await spend(SAM, 1)
     expect((await usage(SAM)).used).toBe(13)
+    expect((await one<{ ok: boolean }>(`select usage_reset_date < now() + interval '2 days' ok from public.ai_user_plans where user_id = '${SAM}'`)).ok).toBe(true)
     await db.exec(`update public.subscriptions set stripe_price_id = 'price_pro_month', current_period_end = now() + interval '1 month' where user_id = '${SAM}'; select public.sync_user_plan('${SAM}')`)
     await spend(SAM, 2)
     expect(await check(SAM)).toMatchObject({ plan_name: 'Pro', allowed: false, reason: 'cost_limit_exceeded' })

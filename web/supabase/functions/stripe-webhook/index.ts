@@ -63,11 +63,21 @@ function getPeriodDates(subscription: any): { start: string | null; end: string 
 // in src/lib/billing/subscription-sync.ts.
 function priceFields(subscription: any): Record<string, string | null> {
   const price = subscription.items?.data?.[0]?.price?.id
-  return {
-    ...(price ? { stripe_price_id: price } : {}),
-    // No schedule in Stripe: no move down is waiting.
-    ...(subscription.schedule ? {} : { scheduled_stripe_price_id: null }),
-  }
+  const fields = price ? { stripe_price_id: price } : {}
+  const schedule = subscription.schedule
+  if (typeof schedule === 'string') return fields
+  // The move that is waiting, or none.
+  const next = schedule?.status === 'active'
+    ? schedule.phases.find((p: any) => p.start_date > Date.now() / 1000)?.items[0]?.price
+    : null
+  return { ...fields, scheduled_stripe_price_id: (typeof next === 'string' ? next : next?.id) ?? null }
+}
+
+// What Stripe has now. Events can arrive late or in another order, and an event
+// carries the subscription as it was then: writing that would undo newer changes.
+// It throws when Stripe can't be read, so Stripe sends the event again.
+async function currentSubscription(id: string): Promise<any> {
+  return await stripe.subscriptions.retrieve(id, { expand: ['schedule'] })
 }
 
 // A Stripe price that is no plan's: the person keeps the plan they had, and the
@@ -274,7 +284,7 @@ serve(async (req) => {
       // Subscription created
       // ---------------------------------------------------------------
       case 'customer.subscription.created': {
-        const subscription = event.data.object as Stripe.Subscription
+        const subscription = await currentSubscription((event.data.object as Stripe.Subscription).id)
         const userId = subscription.metadata?.user_id
 
         if (!userId) {
@@ -334,7 +344,7 @@ serve(async (req) => {
       // Subscription updated
       // ---------------------------------------------------------------
       case 'customer.subscription.updated': {
-        const subscription = event.data.object as Stripe.Subscription
+        const subscription = await currentSubscription((event.data.object as Stripe.Subscription).id)
         const userId = subscription.metadata?.user_id
 
         console.log('🔄 Subscription updated', {
@@ -439,8 +449,10 @@ serve(async (req) => {
           // one cycle behind. Re-fetch the subscription for its CURRENT period.
           let period = { start: undefined as string | undefined, end: undefined as string | undefined }
           let price: Record<string, string | null> = {}
+          let status = 'active'
           try {
-            const sub = await stripe.subscriptions.retrieve(subscriptionId)
+            const sub = await currentSubscription(subscriptionId)
+            status = sub.status
             const dates = getPeriodDates(sub as any)
             period = { start: dates.start ?? undefined, end: dates.end ?? undefined }
             price = priceFields(sub)
@@ -451,7 +463,7 @@ serve(async (req) => {
           await supabaseAdmin
             .from('subscriptions')
             .update({
-              status: 'active',
+              status,
               current_period_start: period.start,
               current_period_end: period.end,
               ...price,
@@ -485,7 +497,7 @@ serve(async (req) => {
           let status = 'past_due'
           try {
             const sub = await stripe.subscriptions.retrieve(subscriptionId)
-            if (sub.status === 'active' || sub.status === 'trialing' || sub.status === 'incomplete') status = sub.status
+            status = sub.status
           } catch (err) {
             console.error('Failed to re-fetch subscription after a failed payment:', err)
           }

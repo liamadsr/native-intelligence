@@ -14,6 +14,11 @@ const hoisted = vi.hoisted(() => ({
   asked: [] as unknown[][],
   sessionsCreate: vi.fn(),
   customersCreate: vi.fn(),
+  customers: [] as Array<{ id: string; metadata: Record<string, string> }>,
+  open: [] as Array<{ id: string; mode: string }>,
+  inStripe: [] as Array<Record<string, unknown>>,
+  expire: vi.fn(),
+  recorded: [] as Array<Record<string, unknown>>,
 }))
 
 vi.mock('@/lib/supabase/server', () => ({
@@ -31,8 +36,9 @@ vi.mock('@/lib/supabase/server', () => ({
 
 vi.mock('@/lib/supabase/service', () => ({
   getServiceClient: () => ({
+    rpc: async () => ({ error: null }),
     from: () => {
-      const q = { select: () => q, eq: (...a: unknown[]) => (hoisted.asked.push(a), q), maybeSingle: async () => ({ data: hoisted.price, error: null }) }
+      const q = { upsert: async (row: Record<string, unknown>) => (hoisted.recorded.push(row), { error: null }), select: () => q, eq: (...a: unknown[]) => (hoisted.asked.push(a), q), maybeSingle: async () => ({ data: hoisted.price, error: null }) }
       return q
     },
   }),
@@ -40,8 +46,9 @@ vi.mock('@/lib/supabase/service', () => ({
 
 vi.mock('@/lib/stripe', () => ({
   getStripe: () => ({
-    checkout: { sessions: { create: hoisted.sessionsCreate } },
-    customers: { create: hoisted.customersCreate },
+    checkout: { sessions: { create: hoisted.sessionsCreate, list: async () => ({ data: hoisted.open }), expire: hoisted.expire } },
+    customers: { create: hoisted.customersCreate, list: async () => ({ data: hoisted.customers }) },
+    subscriptions: { list: async () => ({ data: hoisted.inStripe }) },
   }),
   safeCheckoutOrigin: () => 'https://nativeintelligence.dev',
 }))
@@ -71,6 +78,11 @@ beforeEach(() => {
   hoisted.freeAccount = false
   hoisted.price = price()
   hoisted.asked = []
+  hoisted.customers = []
+  hoisted.open = []
+  hoisted.inStripe = []
+  hoisted.recorded = []
+  hoisted.expire.mockReset().mockResolvedValue({})
   hoisted.sessionsCreate.mockReset().mockResolvedValue({ url: 'https://checkout.stripe.com/x' })
   hoisted.customersCreate.mockReset().mockResolvedValue({ id: 'cus_new' })
 })
@@ -88,6 +100,23 @@ describe('POST /api/billing/checkout', () => {
     expect(args.line_items).toEqual([{ price: 'price_business_month', quantity: 1 }])
     expect(args.subscription_data).not.toHaveProperty('trial_period_days')
     expect(hoisted.asked).toEqual([['plan_id', PLAN], ['interval', 'month'], ['active', true]])
+  })
+
+  it('closes a checkout left open in another tab, and pays as the same customer', async () => {
+    hoisted.customers = [{ id: 'cus_other', metadata: {} }, { id: 'cus_mine', metadata: { supabase_user_id: 'user-1' } }]
+    hoisted.open = [{ id: 'cs_old', mode: 'subscription' }, { id: 'cs_credits', mode: 'payment' }]
+    expect((await POST(req()))!.status).toBe(200)
+    expect(hoisted.expire.mock.calls).toEqual([['cs_old']])
+    expect(hoisted.customersCreate).not.toHaveBeenCalled()
+    expect(hoisted.sessionsCreate.mock.calls[0]![0].customer).toBe('cus_mine')
+  })
+
+  it.each(['active', 'past_due'])('refuses a second subscription when Stripe has one that is %s and we didn’t know', async (status) => {
+    hoisted.customers = [{ id: 'cus_mine', metadata: { supabase_user_id: 'user-1' } }]
+    hoisted.inStripe = [{ id: 'sub_1', status, customer: 'cus_mine', items: { data: [] }, schedule: null }]
+    expect((await POST(req()))!.status).toBe(409)
+    expect(hoisted.sessionsCreate).not.toHaveBeenCalled()
+    expect(hoisted.recorded[0]).toMatchObject({ user_id: 'user-1', stripe_subscription_id: 'sub_1', status })
   })
 
   it('takes no price and no amount from the browser', async () => {

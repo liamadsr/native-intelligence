@@ -63,7 +63,7 @@ export async function GET(request: NextRequest) {
   for (const sub of subs) {
     checked += 1
     try {
-      const stripeSub = await stripe.subscriptions.retrieve(sub.stripe_subscription_id)
+      const stripeSub = await stripe.subscriptions.retrieve(sub.stripe_subscription_id, { expand: ['schedule'] })
       const status = stripeSub.status
       const item = stripeSub.items?.data?.[0] as { current_period_start?: number; current_period_end?: number } | undefined
       const periodEnd = (stripeSub as unknown as { current_period_end?: number }).current_period_end
