@@ -111,6 +111,8 @@ services:
       # The folder, not the file: git replaces a file when it updates it, and a
       # single-file mount would keep showing the old one until a restart.
       - ./proxy:/etc/caddy:ro
+      # What web's containers put there before they listen (keep-static.mjs).
+      - next-static:/srv/next-static:ro
     read_only: true
     tmpfs:
       - /config
@@ -131,6 +133,10 @@ services:
     <<: *next
     command: [web]
     environment: *web-env
+    volumes:
+      # Every build's static files, for the proxy to answer from while a roll-out has
+      # two web containers (keep-static.mjs). Made again at each start: no backup.
+      - next-static:/app/next-static
     # next start stops taking requests on SIGTERM and exits once those in flight end.
     stop_grace_period: 120s
     build:
@@ -327,6 +333,7 @@ volumes:
   live-agent-sandbox: { name: ni-app-live-agent-sandbox }
   web-research-workflow: { name: ni-app-web-research-workflow }
   web-research-sandbox: { name: ni-app-web-research-sandbox }
+  next-static: { name: ni-app-next-static }
 
 # Build secrets only (web's `build.secrets`): no container is given these as files.
 # Each is read from the environment of the `compose build` that deploy.sh runs.

@@ -212,6 +212,9 @@ COPY --link --from=build /app/deploy /app/deploy
 COPY --link --from=build /app/web /app/web
 COPY --link --from=build /app/BUILD_ID /app/BUILD_ID
 RUN supercronic -test /app/deploy/app/cron/crontab
+# The static files web shares with the proxy (keep-static.mjs). compose.yaml puts a
+# volume here, which takes its owner from this folder.
+RUN install -d -o node -g node /app/next-static
 USER node
 
 EXPOSE 3000

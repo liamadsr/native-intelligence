@@ -57,6 +57,7 @@ services:
     image: caddy:2-alpine@sha256:78bd35025c7ba85961dd149ae670315129954e77abe2383ac47c89106b35ade9
     volumes:
       - ../proxy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - next-static:/srv/next-static:ro
     ports:
       # The test stack answers on this machine only.
       - 127.0.0.1:${NI_PORT:-8080}:8080
@@ -76,6 +77,8 @@ services:
   web:
     <<: *next
     command: [web]
+    volumes:
+      - next-static:/app/next-static
     # next start stops taking requests on SIGTERM and exits once those in flight end.
     stop_grace_period: 120s
     build:
@@ -194,3 +197,4 @@ volumes:
   live-agent-sandbox:
   web-research-workflow:
   web-research-sandbox:
+  next-static:

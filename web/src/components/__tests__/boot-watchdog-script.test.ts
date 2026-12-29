@@ -11,6 +11,8 @@ import {
   BOOT_RELOAD_WINDOW_MS,
   BOOT_RELOADS_KEY,
   BOOT_STALL_MS,
+  BOOT_STYLE_ATTR,
+  BOOT_STYLE_RETRY_MS,
   BOOT_WATCHDOG_SCRIPT,
 } from '../boot-watchdog-script'
 
@@ -45,6 +47,14 @@ let storage: Storage
 const SCRIPT_GLOBALS = ['window', 'document', 'location', 'navigator', 'sessionStorage', 'performance', 'fetch'] as const
 const ORIGIN = 'https://app.test'
 
+function styleLink(doc: Document, href: string, loaded: boolean): HTMLLinkElement {
+  const l = doc.createElement('link')
+  l.rel = 'stylesheet'
+  l.href = href
+  Object.defineProperty(l, 'sheet', { configurable: true, value: loaded ? {} : null })
+  return l
+}
+
 function page(
   opts: {
     loaded?: boolean
@@ -59,6 +69,8 @@ function page(
     scripts?: string[]
     /** <link rel="preload" as="script"> on the page. */
     preloads?: string[]
+    /** <link rel="stylesheet"> on the page; `loaded` ones have a sheet. */
+    styles?: { href: string; loaded: boolean }[]
   } = {},
 ): Page {
   const win = new EventTarget() as Win
@@ -77,6 +89,7 @@ function page(
     l.href = href
     doc.head.appendChild(l)
   }
+  for (const { href, loaded } of opts.styles ?? []) doc.head.appendChild(styleLink(doc, href, loaded))
   let visible = opts.visible ?? true
   let readyState: DocumentReadyState = opts.loaded === false ? 'interactive' : 'complete'
   Object.defineProperty(doc, 'visibilityState', { configurable: true, get: () => (visible ? 'visible' : 'hidden') })
@@ -403,6 +416,107 @@ describe('the boot watchdog script', () => {
       await vi.advanceTimersByTimeAsync(0)
       expect(fetched).toEqual([runtime])
       expect(last.reload).toHaveBeenCalledTimes(1)
+    })
+  })
+
+  describe('fetches a stylesheet that failed again, without a reload', () => {
+    const css = `${ORIGIN}/_next/static/chunks/app.css`
+    const total = BOOT_STYLE_RETRY_MS.reduce((a, b) => a + b, 0)
+    const replacements = (p: Page) => [...p.doc.querySelectorAll<HTMLLinkElement>(`link[${BOOT_STYLE_ATTR}]`)]
+    /** A fetch that answers with these statuses in turn, the last one from then on. */
+    const answers = (...statuses: number[]) => {
+      const fetched: string[] = []
+      const fetch = async (url: string) => {
+        fetched.push(url)
+        return { ok: (statuses.length > 1 ? statuses.shift()! : statuses[0]) === 200 }
+      }
+      return { fetch, fetched }
+    }
+
+    it('puts the stylesheet in right after the failed one once it answers, and never reloads', async () => {
+      const { fetch, fetched } = answers(404, 404, 200)
+      const p = page({ styles: [{ href: css, loaded: false }, { href: `${ORIGIN}/second.css`, loaded: true }], fetch })
+      p.win.__niBoot!()
+      await vi.advanceTimersByTimeAsync(BOOT_STYLE_RETRY_MS[0] + BOOT_STYLE_RETRY_MS[1])
+      expect(replacements(p)).toEqual([])
+      await vi.advanceTimersByTimeAsync(BOOT_STYLE_RETRY_MS[2])
+      const [link] = replacements(p)
+      expect(link.href).toBe(css)
+      expect(link.previousElementSibling).toBe(p.doc.querySelector('link'))
+      link.dispatchEvent(new Event('load'))
+      p.setVisible(false)
+      p.setVisible(true)
+      await vi.advanceTimersByTimeAsync(BOOT_ABSOLUTE_MS)
+      expect(fetched).toEqual([css, css, css])
+      expect(p.reload).not.toHaveBeenCalled()
+    })
+
+    it('leaves loaded, disabled and other sites\' stylesheets alone', async () => {
+      const { fetch, fetched } = answers(200)
+      const p = page({ loaded: false, styles: [{ href: css, loaded: true }, { href: 'https://cdn.elsewhere.test/a.css', loaded: false }], fetch })
+      const off = styleLink(p.doc, `${ORIGIN}/off.css`, false)
+      off.disabled = true
+      p.doc.head.appendChild(off)
+      p.win.__niBoot!()
+      p.load()
+      await vi.advanceTimersByTimeAsync(total)
+      expect(fetched).toEqual([])
+    })
+
+    it('sees one added later fail, from its error event', async () => {
+      const { fetch } = answers(200)
+      const p = page({ fetch })
+      p.win.__niBoot!()
+      const late = p.doc.head.appendChild(styleLink(p.doc, css, false))
+      late.dispatchEvent(new Event('error'))
+      await vi.advanceTimersByTimeAsync(BOOT_STYLE_RETRY_MS[0])
+      expect(replacements(p)).toHaveLength(1)
+    })
+
+    it('goes on trying when the new one fails too', async () => {
+      const { fetch, fetched } = answers(200)
+      const p = page({ styles: [{ href: css, loaded: false }], fetch })
+      p.win.__niBoot!()
+      await vi.advanceTimersByTimeAsync(BOOT_STYLE_RETRY_MS[0])
+      replacements(p)[0].dispatchEvent(new Event('error'))
+      await vi.advanceTimersByTimeAsync(BOOT_STYLE_RETRY_MS[1])
+      expect(fetched).toHaveLength(2)
+      expect(replacements(p)).toHaveLength(2)
+    })
+
+    it('stops after its tries, and starts again when the window comes back or the network returns', async () => {
+      const { fetch, fetched } = answers(404)
+      const p = page({ styles: [{ href: css, loaded: false }], fetch })
+      p.win.__niBoot!()
+      await vi.advanceTimersByTimeAsync(total * 3)
+      expect(fetched).toHaveLength(BOOT_STYLE_RETRY_MS.length)
+      p.setVisible(false)
+      await vi.advanceTimersByTimeAsync(total)
+      expect(fetched).toHaveLength(BOOT_STYLE_RETRY_MS.length)
+      p.setVisible(true)
+      await vi.advanceTimersByTimeAsync(BOOT_STYLE_RETRY_MS[0])
+      expect(fetched).toHaveLength(BOOT_STYLE_RETRY_MS.length + 1)
+      expect(p.reload).not.toHaveBeenCalled()
+    })
+
+    it('tries again after a fetch that never got through', async () => {
+      let calls = 0
+      const fetch = async () => {
+        if (++calls === 1) throw new TypeError('Load failed')
+        return { ok: true }
+      }
+      const p = page({ styles: [{ href: css, loaded: false }], fetch })
+      p.win.__niBoot!()
+      await vi.advanceTimersByTimeAsync(BOOT_STYLE_RETRY_MS[0] + BOOT_STYLE_RETRY_MS[1])
+      expect(replacements(p)).toHaveLength(1)
+    })
+
+    it('a page reloaded for its scripts has its stylesheets fetched first too', async () => {
+      const { fetch, fetched } = answers(200)
+      const p = page({ styles: [{ href: css, loaded: true }], fetch })
+      await vi.advanceTimersByTimeAsync(BOOT_AFTER_LOAD_MS)
+      expect(fetched).toEqual([css])
+      expect(p.reload).toHaveBeenCalledTimes(1)
     })
   })
 
