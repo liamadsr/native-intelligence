@@ -5,7 +5,7 @@ import { ThinkingOrb } from 'thinking-orbs'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { RefreshCw } from 'lucide-react'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import { CompanyStagesSettings } from '@/components/crm/company-stages-settings'
 
 /**

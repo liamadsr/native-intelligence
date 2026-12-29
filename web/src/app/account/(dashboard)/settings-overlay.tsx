@@ -11,7 +11,7 @@ import {
 } from 'react'
 import { usePathname, useRouter } from 'next/navigation'
 import * as DialogPrimitive from '@radix-ui/react-dialog'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import { Button } from '@/components/ui/button'
 import { SettingsShell } from '../settings/settings-shell'
 import { onOAuthCallback, onSoftNavigate } from '@/lib/navigation-events'

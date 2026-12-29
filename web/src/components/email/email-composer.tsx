@@ -23,7 +23,7 @@
  * person in this browser, src/lib/email/compose-drafts.ts) for next time.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import {
   Bold,
   ChevronDown,
@@ -329,6 +329,7 @@ export function EmailComposer({
     const queued = queueSend(go, undoMs)
     toast('Sending…', {
       duration: undoMs,
+      exact: true,
       action: {
         label: 'Undo',
         onClick: () => {

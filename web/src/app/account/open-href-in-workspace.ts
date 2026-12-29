@@ -7,7 +7,7 @@
  * missing record). Everything that is a page opens as a card instead
  * (lib/chat-cards/open-card.ts).
  */
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import { setClientWorkspaceId } from '@/lib/workspace-fetch'
 
 export async function openHrefInWorkspace(targetWorkspaceId: string, href: string, currentWorkspaceId: string | null): Promise<void> {

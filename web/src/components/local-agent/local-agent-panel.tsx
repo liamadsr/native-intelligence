@@ -52,7 +52,7 @@
  * memoized per item and deltas land once per frame.
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import { ChevronLeft, ExternalLink, FileDiff, GitPullRequest, Laptop, Loader2, MessageCircleQuestion, Square } from 'lucide-react'
 import { OPEN_PULL_REQUEST_MESSAGE, offersPullRequest } from '@/lib/local-agent/changes'
 import { AgentIcon } from '@/components/agents/agent-icon'

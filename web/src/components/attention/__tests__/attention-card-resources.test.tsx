@@ -19,7 +19,7 @@ import { act, createElement as h } from 'react'
 
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
-vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
+vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 vi.mock('posthog-js/react', () => ({ usePostHog: () => ({ capture: vi.fn() }) }))
 
 /** The cards the chips asked for (the tabs provider isn't mounted: the requests are the result). */

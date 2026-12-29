@@ -23,7 +23,7 @@ import { act, createElement as h } from 'react'
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 const toasts = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }))
-vi.mock('sonner', () => ({ toast: toasts }))
+vi.mock('@/lib/toast', () => ({ toast: toasts }))
 vi.mock('next/dynamic', () => ({ default: () => () => null }))
 // Read aloud has its own test (email-thread-detail-listen); nothing here reads.
 vi.mock('@/components/read-aloud/listen-target', () => ({ ListenTarget: () => null }))

@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useRef, useState } from 'react'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import { BULK_MAX_IDS, type ViewEntityType } from '@/lib/views/types'
 import type { BulkActionId, BulkActionResponse } from './types'
 

@@ -20,7 +20,7 @@
 import { useEffect, useRef, useState, type Dispatch } from 'react'
 import { createPortal } from 'react-dom'
 import { Phone, PhoneOff } from 'lucide-react'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import { cn } from '@/lib/utils'
 import { isNativeBannerPath, removeDeliveredBanners } from '@/lib/native-notification-path'
 import { tauriBridge } from '@/lib/tauri-bridge'

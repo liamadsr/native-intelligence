@@ -4,7 +4,7 @@ import { PreferenceActionButton } from '@/components/views/preference-action'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { format } from 'date-fns'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import dynamic from 'next/dynamic'
 import { usePanelSection } from './use-panel-section'
 import { ListenBrief } from '@/components/read-aloud/listen-brief'

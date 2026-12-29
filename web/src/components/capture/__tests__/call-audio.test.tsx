@@ -18,7 +18,7 @@ import { createRoot, type Root } from 'react-dom/client'
 
 const opened = vi.hoisted(() => ({ urls: [] as string[] }))
 const toastMock = vi.hoisted(() => vi.fn())
-vi.mock('sonner', () => ({ toast: toastMock }))
+vi.mock('@/lib/toast', () => ({ toast: toastMock }))
 vi.mock('@/lib/open-external', () => ({ openExternalUrl: async (url: string) => void opened.urls.push(url) }))
 
 import { CallAudioRow, audioDay, clock } from '../call-audio'

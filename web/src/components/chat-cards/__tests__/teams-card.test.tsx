@@ -8,7 +8,7 @@ import * as React from 'react'
 import { act } from 'react'
 import { makeStore, mountRoot, stubFetch } from './page-card-harness'
 
-vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
+vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 vi.mock('@/components/views/unified-view-layout', async (orig) => (await import('./page-card-harness')).probeListModule(orig))
 
 // jsdom cannot size the shared list's virtualizer: every row drawn.

@@ -16,7 +16,7 @@ import { DETAIL_TAB_ROW, pageTabClass } from '@/components/views/page-tabs'
 import type { GoogleSeoStatus } from '@/lib/seo/google/view'
 import { stubAppFetch } from '@/test/app-fetch-stub'
 
-vi.mock('sonner', () => ({ toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }) }))
+vi.mock('@/lib/toast', () => ({ toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }) }))
 vi.mock('@/lib/integrations/use-connect-provider', () => ({ useConnectProvider: () => ({ connect: vi.fn(), connectingId: null }) }))
 
 const { SearchPerformancePage } = await import('../search-performance-view')

@@ -6,7 +6,7 @@
  */
 import { describe, expect, it, vi } from 'vitest'
 
-vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
+vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 
 import { cancelScheduledSend, minPickValue, pickedSendAt, scheduleSend, scheduledForLabel, sendLaterPresets, type SendLaterDeps } from '../send-later'
 

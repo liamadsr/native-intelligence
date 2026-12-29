@@ -18,7 +18,7 @@
  */
 
 import { useEffect, useMemo, useSyncExternalStore } from 'react'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import { sliceStart } from '@/lib/evals/flywheel/bytes'
 import type { NudgeReason } from '@/lib/evals/flywheel/types'
 

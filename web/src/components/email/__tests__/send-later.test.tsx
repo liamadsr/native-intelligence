@@ -13,7 +13,7 @@ import { act, createElement as h } from 'react'
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 const toasts = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }))
-vi.mock('sonner', () => ({ toast: toasts }))
+vi.mock('@/lib/toast', () => ({ toast: toasts }))
 
 import { SEND_PILL, SendLaterButton } from '../send-later-button'
 import { DraftEditor } from '../draft-editor'

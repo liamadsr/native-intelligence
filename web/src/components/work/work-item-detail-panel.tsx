@@ -63,7 +63,7 @@ import { PreferenceActionButton } from '@/components/views/preference-action'
  * never "stale" here: the reply box answers it.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import {
   AlertTriangle,
   Boxes,

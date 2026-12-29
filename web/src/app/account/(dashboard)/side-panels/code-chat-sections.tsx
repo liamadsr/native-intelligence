@@ -63,7 +63,7 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react
 import { ArrowUpRight, Bot, Check, ChevronLeft, Copy, FileDiff, Folder, GitBranch, GitCommitHorizontal, GitPullRequest, Info, Laptop, Link2, Square, type LucideIcon } from 'lucide-react'
 import { copyTextToClipboard } from '@/lib/clipboard'
 import { BRANCH_WHERE, branchStats } from '@/components/local-agent/branch-card'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'

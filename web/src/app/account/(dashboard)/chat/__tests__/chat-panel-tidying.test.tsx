@@ -55,7 +55,7 @@ vi.mock('@/lib/chat/eve/eve-chat-transport', async (importOriginal) => ({
     }
   },
 }))
-vi.mock('sonner', () => ({ toast: env.toast }))
+vi.mock('@/lib/toast', () => ({ toast: env.toast }))
 vi.mock('@/lib/supabase/client', () => ({
   createClient: () => ({
     auth: {

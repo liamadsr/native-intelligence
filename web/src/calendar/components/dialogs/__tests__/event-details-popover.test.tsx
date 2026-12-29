@@ -31,7 +31,7 @@ vi.mock('@/components/meeting-links/join-meeting', () => ({
 }))
 vi.mock('@/lib/download', () => ({ saveTextFile: mocks.saveTextFile }))
 vi.mock('@/lib/platform', () => ({ isDesktopApp: () => false }))
-vi.mock('sonner', () => ({ toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn(), info: vi.fn() }) }))
+vi.mock('@/lib/toast', () => ({ toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn(), info: vi.fn() }) }))
 // The real picker is a whole popover of its own; a plain input stands in for it.
 vi.mock('@/components/ui/datetime-picker', () => ({
   DateTimePicker: ({ placeholder }: { placeholder?: string }) => h('input', { 'aria-label': placeholder }),

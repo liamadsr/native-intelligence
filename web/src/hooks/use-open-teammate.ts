@@ -17,7 +17,7 @@
  * a click can be tried from the console.
  */
 import { useCallback, useEffect, useRef } from 'react'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import { useAgentWorkShared, useOptionalAgentWorkShared, type AgentWorkShared } from '@/components/work/agent-work-provider'
 import { openTarget, type OpenTarget } from '@/lib/chat-cards/open-card'
 import { useWorkspaces } from '@/app/account/workspace-switcher'

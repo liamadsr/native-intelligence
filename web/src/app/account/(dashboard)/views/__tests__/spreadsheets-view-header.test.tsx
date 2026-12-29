@@ -11,7 +11,7 @@ import { act, createElement as h, type FunctionComponent } from 'react'
 
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
-vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
+vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 vi.mock('@/components/spreadsheets/spreadsheet-editor', () => ({ SpreadsheetEditor: () => h('div', { 'data-stub-editor': '' }) }))
 // The list is the views system's (docs/plans/views-everywhere.md); its own tests cover it.
 const listed: Array<{ entityType: string; onItemSelect: (id: string, title: string) => void }> = []

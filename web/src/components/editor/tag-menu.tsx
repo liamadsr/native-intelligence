@@ -12,7 +12,7 @@
  */
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import { Lock } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useScopedLabels } from '@/lib/labels/use-scoped-labels'
