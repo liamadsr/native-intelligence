@@ -26,8 +26,9 @@
  *           (lib/inbox/for-you-doubles.ts). Gone under any filter but Unread;
  *           alone under its own, right after All.
  *   Keys    while it has the focus: J / K and the arrows move, and with an
- *           item open flip it in place; Enter or O opens; E done; H hold
- *           until tomorrow (Held: brings it back); Esc closes the item.
+ *           item open flip it in place; Enter or O opens; E done; H hold until
+ *           tomorrow (Held: brings it back); either on the open item
+ *           opens the next one in its place; Esc closes the item.
  *   Where   only from `md` up, as every page panel (page-panel.tsx); below
  *           it the Inbox card is as it was, its list and filter its own.
  *
@@ -93,6 +94,7 @@ export function InboxPanel({
   // An item for the Inbox card's pane: that card in front, if another card is (an event the inbox opened).
   const opts = useMemo(
     () => ({
+      showing: () => frontRef.current?.spec.kind === 'inbox',
       beside: () => {
         const now = frontRef.current
         keepTabForPage('inbox')

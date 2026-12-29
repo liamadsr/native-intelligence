@@ -12,6 +12,7 @@ export const seo: FeaturePage = {
     'Search work tends to sit apart from the rest of the company: a report someone pulls once a month, a list of fixes in a spreadsheet nobody owns. The findings rarely turn into tasks.',
     'The SEO area puts it next to everything else. An audit’s findings say what to fix and how, keyword lists sit beside the docs you write from them, and the assistant can answer “who ranks above us for this search?” in the same chat where you plan the work.',
   ],
+  demo: 'rankings',
   sections: [
     {
       id: 'audit',

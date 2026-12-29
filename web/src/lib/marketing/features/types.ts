@@ -23,6 +23,18 @@ export type FeatureDemoKey =
   | 'speaker-id'
   | 'hud-tips'
   | 'context-package'
+  | 'mail'
+  | 'teamchat'
+  | 'doc'
+  | 'calendar'
+  | 'table'
+  | 'folders'
+  | 'deals'
+  | 'flows'
+  | 'skills'
+  | 'booking'
+  | 'rankings'
+  | 'knowledge'
 
 /**
  * The feature's recorded walkthrough. Leave it out until the video exists:

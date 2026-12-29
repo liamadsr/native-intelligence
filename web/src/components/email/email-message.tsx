@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import type { DraftEdits } from '@/lib/email/draft-edits'
 import { DraftEditor, draftFormattingLost, draftTextOf } from './draft-editor'
-import { SendLaterButton } from './send-later-button'
+import { SEND_PILL, SendLaterButton } from './send-later-button'
 import { scheduledForLabel } from '@/lib/email/send-later'
 import { EmailContent } from './email-content'
 import { Linkify } from '@/components/ui/linkify'
@@ -339,7 +339,7 @@ export function EmailMessage({
 
           {message.isDraft && onSend && (
             <div className="mt-4 flex items-center gap-2 pt-1">
-              <Button size="sm" className="gap-1.5" onClick={() => onSend()} disabled={busy}>
+              <Button size="sm" className={SEND_PILL} onClick={() => onSend()} disabled={busy}>
                 {sending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
                 {sending ? 'Sending…' : 'Send'}
               </Button>

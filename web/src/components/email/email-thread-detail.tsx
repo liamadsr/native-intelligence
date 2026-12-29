@@ -112,6 +112,8 @@ interface EmailThreadDetailProps {
   isStarred?: boolean
   onThreadUpdate?: (update: ThreadUpdate) => void
   onClose?: () => void
+  /** Archives it in place of this pane doing so (the inbox's Done, which opens the next one). */
+  onArchive?: () => void
   onPrev?: () => void
   onNext?: () => void
   /** Hands the thread (or one message on it) to the chat assistant to draft a reply. */
@@ -196,6 +198,7 @@ export function EmailThreadDetail({
   isStarred: isStarredProp,
   onThreadUpdate,
   onClose,
+  onArchive,
   onPrev,
   onNext,
   onReplyRequest,
@@ -342,13 +345,14 @@ export function EmailThreadDetail({
   }, [reloadKey, loadThread])
 
   const handleArchive = useCallback(async () => {
+    if (onArchive) return onArchive()
     onThreadUpdate?.({ type: 'remove', threadId })
     onClose?.()
     const res = await fetch(`/api/account/email/threads/${threadId}/archive`, { method: 'POST' }).catch(() => null)
     if (res?.ok) return
     onThreadUpdate?.({ type: 'restore', threadId })
     await toastRemovalFailed(res, 'archived')
-  }, [threadId, onClose, onThreadUpdate])
+  }, [threadId, onArchive, onClose, onThreadUpdate])
 
   // The person's own reply (Reply, Reply all, Forward): the composer under
   // the thread's last message (email-composer.tsx). Opening another on the
