@@ -115,6 +115,10 @@ count="$(printf '%s\n' "$agents" | grep -c .)"
 # web, and the worker's /api/inngest: Inngest's own status reply, which says how many
 # functions the server loaded. The proxy must have sent each to the right container.
 expect "web /api/version" "$(get /api/version)" 200 '[web:3000]' '"buildId"'
+# A static file web does not have but an earlier build did: from the shared folder.
+compose exec -T web sh -c 'echo "a{}" > /app/next-static/_next/static/smoke-kept.css'
+expect "an earlier build's stylesheet" "$(get /_next/static/smoke-kept.css)" 200 '[kept]' 'a{}'
+expect "a stylesheet no build has" "$(get /_next/static/smoke-none.css)" 404
 expect "worker /api/inngest" "$(get /api/inngest)" 200 '[worker:3000]' '"function_count"'
 # The live calls run in the worker (proxy/Caddyfile): their routes take POSTs only, so
 # a GET is Next's 405, from the worker. /api/calls/livekit stays on web.
