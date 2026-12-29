@@ -111,8 +111,10 @@ describe('send_quote and book_quote at the outward gate', () => {
   })
 
   it("a home turn's call waits on the owner's card in their home thread; an unattended run is refused, never carded", async () => {
-    await gateRiskyCall({ ...base, caller: 'agent_unattended', homeTurn: true, defer: () => {} }, run)
+    const held = await gateRiskyCall({ ...base, caller: 'agent_unattended', homeTurn: true, defer: () => {} }, run)
     expect(mocks.approve).toHaveBeenCalledWith({}, expect.objectContaining({ card: CARD, reachPerson: true }))
+    // The card asks for itself: the agent adds no line of its own above it.
+    expect(held).toMatchObject({ held: true, output: { approval_id: 'appr-1', message: expect.stringContaining('write nothing about it') } })
     mocks.approve.mockClear()
     const refused = await gateRiskyCall({ ...base, caller: 'agent_unattended', door: 'skill_run', defer: () => {} }, run)
     expect(refused).toMatchObject({ held: true, output: { code: 'NEEDS_PERSON', approval_id: null, message: expect.stringContaining('Do not retry') } })
