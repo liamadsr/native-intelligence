@@ -1,7 +1,6 @@
 'use client'
 
 import { clsx } from 'clsx'
-import { motion } from 'framer-motion'
 
 /**
  * The drawing of the mark: an "N" in one line that thickens as it goes, and a blue
@@ -9,7 +8,7 @@ import { motion } from 'framer-motion'
  * `public/brand/ni-mark.svg`; drawn inline because it has two colours, and the
  * letter turns white on dark while the ball stays blue.
  */
-function MarkShape({ className, title }: { className?: string; title?: string }) {
+export function MarkShape({ className, title }: { className?: string; title?: string }) {
   return (
     <svg
       viewBox="0 0 1024 1024"

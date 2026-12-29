@@ -1,4 +1,5 @@
 import { appUrl } from '@/lib/app-url'
+import { FREE_ACCOUNT_LINE } from '@/lib/billing/free-account'
 
 /**
  * Renders JSON-LD structured data as a script tag in the initial server HTML so
@@ -75,7 +76,7 @@ export const softwareApplicationSchema = {
     '@type': 'Offer',
     price: '0',
     priceCurrency: 'USD',
-    description: '7-day free trial',
+    description: FREE_ACCOUNT_LINE,
   },
 }
 

@@ -15,6 +15,7 @@
  * Deepgram call through {@link TranscribeDeps}, so tests hand fakes.
  * Privacy: logs carry ids only, never words or names.
  */
+import { isFreeAccountError, refuseOurModels } from '@/lib/billing/free-account.server'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { TeamChatError, teamChatErrorOf } from '@/lib/team-chat/store'
 import { dmOtherMember } from '@/lib/team-chat/types'
@@ -489,6 +490,14 @@ export async function transcribeNotesFile(svc: SupabaseClient, rowId: string, de
   const { data, error } = await svc.from('team_call_egress').select(EGRESS_COLUMNS).eq('id', rowId).maybeSingle<EgressRow>()
   if (error) throw new Error(`team calls: notes file read failed: ${error.message}`)
   if (!data || data.kind !== 'notes' || data.transcript_status !== 'pending' || !(data.status === 'complete' || data.status === 'limit')) return 'skipped'
+  // Transcription we pay for: not for a call a free account started. Its audio stays.
+  try {
+    await refuseOurModels(await billedUser(svc, data.call_id), 'call transcription')
+  } catch (err) {
+    if (!isFreeAccountError(err)) throw err
+    await markTranscript(svc, rowId, 'failed', null)
+    return 'failed'
+  }
   let json: unknown
   try {
     const audio = await (deps.download ?? downloadFile)(data.file_path)

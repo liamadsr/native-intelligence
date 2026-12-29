@@ -29,6 +29,7 @@
  * a guest's, a focused or a server's), with the job on Claude Code, and text
  * only (an attachment's turn stays in the browser).
  */
+import { ownAgentUnavailableText, type OwnAgentUnavailable, type OwnAgentWhy } from './own-agent-turn'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { ChatRunTokenClaims } from './chat-run-token'
 import type { EveMessagePart } from './eve-message-writer'
@@ -195,6 +196,34 @@ export type AppMessageTurnState =
   /** Done with nothing to say. */
   | { state: 'quiet' }
   | { state: 'failed'; error: string | null }
+  /**
+   * A free account whose computer can't take it now: the message is kept, and
+   * a turn takes it when the computer can (app-message-turn.ts). `not_ready`:
+   * something has to be done first, `text` says what.
+   */
+  | { state: 'held'; why: OwnAgentWhy; computer: string; problem?: string; text: string }
+
+const HELD = /^own_agent_held:(asleep|busy|not_ready):([^\n]*)$/
+
+/** What a held turn's row says (its `error`), read back by appMessageRowState. Pure. */
+export function heldTurnError(un: OwnAgentUnavailable): string {
+  return `own_agent_held:${un.why}:${JSON.stringify([un.computer.slice(0, 60), ...(un.problem ? [un.problem.slice(0, 110)] : [])])}`
+}
+
+function heldState(error: string | null): Extract<AppMessageTurnState, { state: 'held' }> | null {
+  const m = HELD.exec(error ?? '')
+  if (!m) return null
+  const why = m[1] as OwnAgentWhy
+  let said: unknown = null
+  try {
+    said = JSON.parse(m[2])
+  } catch {
+    // Cut short in the row: the words below still say what happened.
+  }
+  const [computer, problem] = Array.isArray(said) ? (said as string[]) : []
+  const at = { why, computer: computer || 'Your Mac', ...(problem ? { problem } : {}) }
+  return { state: 'held', why, computer: at.computer, ...(problem ? { problem } : {}), text: ownAgentUnavailableText(at) }
+}
 
 interface CarryingRow {
   id: string
@@ -226,7 +255,7 @@ export function appMessageRowState(row: CarryingRow | null): AppMessageTurnState
     if (row.message_written) return { state: 'answered' }
     return row.error ? { state: 'failed', error: row.error } : { state: 'quiet' }
   }
-  return { state: 'failed', error: row.error }
+  return heldState(row.error) ?? { state: 'failed', error: row.error }
 }
 
 export async function appMessageTurnStatus(svc: Svc, claims: ChatRunTokenClaims, messageId: string): Promise<AppMessageTurnState> {
@@ -265,6 +294,12 @@ export async function stopAppMessageTurn(
     // A second Stop (a double click, a retried request) that raced this one
     // past the read meets the first one's row on its dedupe key: already stopped.
     if (error && (error as { code?: string }).code !== '23505') throw new Error(`hand-over: stop failed: ${error.message}`)
+    return { stopped: 'queued' }
+  }
+  if (heldState(row.error) && row.status === 'failed') {
+    // It waits for the computer: taken off the wait, so no later turn answers it.
+    const { error } = await svc.from('home_turn').update({ status: 'skipped', error: 'stopped', updated_at: new Date().toISOString() }).eq('id', row.id).eq('status', 'failed')
+    if (error) throw new Error(`hand-over: stop failed: ${error.message}`)
     return { stopped: 'queued' }
   }
   if (row.status !== 'claimed' && row.status !== 'sent') return { stopped: 'none' }

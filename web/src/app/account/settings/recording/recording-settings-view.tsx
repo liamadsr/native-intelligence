@@ -1,5 +1,6 @@
 'use client'
 
+import { useAgentSetup } from '@/components/agent-setup/use-agent-setup'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { isDesktopApp } from '@/lib/platform'
 import { isLowerEnvironment } from '@/lib/app-env'
@@ -70,6 +71,7 @@ export function RecordingSettingsView() {
   // On-device transcription module. `supported` only inside a desktop build
   // that ships it (modules_list includes local-stt) — otherwise no row at all.
   const localStt = useLocalModule(LOCAL_STT_MODULE_ID)
+  const freeAccount = useAgentSetup().setup?.free === true
 
 
   // Defer platform check to client to avoid hydration mismatch
@@ -809,7 +811,11 @@ export function RecordingSettingsView() {
             title="Local transcription"
             badge="Beta"
             description="Transcribe and identify speakers on this Mac. Meeting audio never leaves your device. Free and unlimited."
-            pendingNote="Until it's ready, meetings are transcribed in the cloud. Dictation and voice mode appear once it's ready."
+            pendingNote={
+              freeAccount
+                ? "Until it's ready, meetings are recorded without a transcript. Dictation and voice mode appear once it's ready."
+                : "Until it's ready, meetings are transcribed in the cloud. Dictation and voice mode appear once it's ready."
+            }
             attribution={
               <>
                 Speech models by NVIDIA — Nemotron Speech Streaming (<LocalModuleLink href={NVIDIA_OPEN_MODEL_LICENSE_URL}>NVIDIA Open Model License</LocalModuleLink>)

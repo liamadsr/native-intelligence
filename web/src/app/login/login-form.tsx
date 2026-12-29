@@ -4,16 +4,11 @@ import { Link } from '@/components/link'
 import { accountRedirectTarget, formRedirectTarget, isInviteRedirectPath, isJoinLinkPath, isMcpTarget, mcpRedirectTarget, resolvePostAuthRedirect, signInReturnUrl } from '@/lib/auth/login-redirect'
 import { Logo } from '@/components/logo'
 import { Button } from '@/components/ui/button'
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Separator } from '@/components/ui/separator'
+import { MarketingSky } from '@/components/sky/marketing-sky'
+import { FREE_ACCOUNT_LINE, FREE_ACCOUNT_NO_CLAUDE_LINE } from '@/lib/billing/free-account'
+import { cn } from '@/lib/utils'
 import { isDesktopApp } from '@/lib/platform'
 import { WindowDragStrip } from '@/components/desktop/window-drag-strip'
 import { createClient } from '@/lib/supabase/client'
@@ -32,7 +27,6 @@ import { useRouter, useSearchParams } from 'next/navigation'
 import { useEffect, useState } from 'react'
 import {
   DISPOSABLE_EMAIL_MESSAGE,
-  OPEN_SIGNUP_HINT,
   WORK_EMAIL_HINT,
   WORK_EMAIL_REQUIRED_ERROR_CODE,
   WORK_EMAIL_REQUIRED_MESSAGE,
@@ -59,6 +53,11 @@ const ERROR_MESSAGES: Record<string, string> = {
 
 type Mode = 'signin' | 'signup' | 'magic'
 
+// The card's controls, larger and rounder than the app's (the master design file's "Create your account").
+const BUTTON = 'h-11 w-full rounded-full px-[22px] text-base'
+const QUIET_BUTTON = 'bg-foreground/[0.06] text-foreground shadow-none hover:bg-foreground/[0.09] dark:bg-foreground/[0.07] dark:hover:bg-foreground/[0.13]'
+const FIELD = 'rounded-[10px] border-[#8a8a8a] shadow-none dark:border-[#6e6e6e]'
+
 /** What the desktop's sign-in window says for a page it doesn't list
  *  (desktop/src-tauri/src/commands/auth_session.rs): builds before the rename say Dial8. */
 // TODO(rename-compat): drop the Dial8 wording once desktop builds from before the rename are gone.
@@ -80,7 +79,7 @@ export function LoginForm({
   /** "Sign in with Google" runs Native Intelligence's own flow on this origin
    *  (lib/auth/google-sign-in, decided by the page); else Supabase's. */
   googleOnNi?: boolean
-  /** Any address may sign up, with no card (lib/billing/open-trial, decided by the page). */
+  /** Any address may sign up, with no card (lib/billing/free-account, decided by the page). */
   openSignup?: boolean
 } = {}) {
   const router = useRouter()
@@ -517,6 +516,8 @@ export function LoginForm({
   }
 
   const isPasswordMode = mode === 'signin' || mode === 'signup'
+  // Open sign-up, not an invite: the account they get is the free one.
+  const freeSignup = mode === 'signup' && openSignup && !viaInvite
   const submitHandler =
     mode === 'signin'
       ? handlePasswordSignIn
@@ -538,28 +539,32 @@ export function LoginForm({
 
   return (
     <div className="flex min-h-dvh items-center justify-center p-6 text-foreground lg:p-8">
+      <MarketingSky />
       {/* Desktop: the sign-in window has no header, so without this the whole
           Overlay-titlebar window is undraggable. */}
       <WindowDragStrip className="fixed inset-x-0 top-0 bottom-auto h-11" />
-      <Card className="w-full max-w-md">
-        <CardHeader>
-          <div className="flex justify-center">
-            <Link href="/" title="Home">
-              <Logo className="h-9" />
-            </Link>
-          </div>
-          <CardTitle className="mt-4">
-            {mode === 'signup' ? 'Create your account' : 'Sign In'}
-          </CardTitle>
-          <CardDescription>
-            {mode === 'signup'
+      <main
+        // The sky darkens the page's muted grey so text holds on it; on this card it is the card's own.
+        className="w-full max-w-[440px] rounded-3xl bg-card p-6 text-card-foreground shadow-[0_2px_5px_-1px_rgb(0_0_0/.02),0_5px_12px_-2px_rgb(0_0_0/.024),0_11px_26px_-5px_rgb(0_0_0/.028),0_20px_46px_-10px_rgb(0_0_0/.026),0_32px_72px_-18px_rgb(0_0_0/.018)] [--color-muted-foreground:hsl(var(--muted-foreground))] sm:p-8 dark:shadow-[0_2px_5px_-1px_rgb(0_0_0/.15),0_5px_12px_-2px_rgb(0_0_0/.18),0_11px_26px_-5px_rgb(0_0_0/.2),0_20px_46px_-10px_rgb(0_0_0/.18),0_32px_72px_-18px_rgb(0_0_0/.13)]"
+      >
+        <div className="flex justify-center">
+          <Link href="/" title="Home">
+            <Logo className="gap-2.5 [&_span]:leading-6 [&_svg]:size-8" />
+          </Link>
+        </div>
+        <h1 className="mt-7 text-center font-heading text-[32px]/[38px] font-light tracking-[-0.02em] text-balance">
+          {mode === 'signup' ? 'Create your account' : 'Sign In'}
+        </h1>
+        <p className="mt-2.5 text-center text-base/6 text-balance">
+          {freeSignup
+            ? FREE_ACCOUNT_LINE
+            : mode === 'signup'
               ? 'Sign up for Native Intelligence to start capturing your meetings and tracking action items.'
               : 'Sign in to your Native Intelligence account to view your action items.'}
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-6">
+        </p>
+        <div className="mt-6">
           {invitedEmail && mode === 'signup' && (
-            <div className="rounded-lg border px-3 py-2 text-sm text-muted-foreground">
+            <div className="mb-4 rounded-[10px] border px-3 py-2 text-sm text-muted-foreground">
               You&apos;ve been invited to Native Intelligence. Create your account with{' '}
               <span className="font-medium text-foreground">{invitedEmail}</span> below.
             </div>
@@ -568,13 +573,13 @@ export function LoginForm({
             <div
               role="alert"
               data-testid="auth-error"
-              className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-900/30 dark:text-red-400"
+              className="mb-4 rounded-[10px] bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-900/30 dark:text-red-400"
             >
               {error}
             </div>
           )}
           {success && (
-            <div className="rounded-lg bg-green-50 px-3 py-2 text-sm text-green-700 dark:bg-green-900/30 dark:text-green-400">
+            <div className="mb-4 rounded-[10px] bg-green-50 px-3 py-2 text-sm text-green-700 dark:bg-green-900/30 dark:text-green-400">
               {success}
             </div>
           )}
@@ -582,12 +587,12 @@ export function LoginForm({
           <div className="space-y-3">
             <Button
               type="button"
-              variant="outline"
-              className="w-full"
+              variant="secondary"
+              className={cn(BUTTON, QUIET_BUTTON)}
               disabled={oauthLoading !== null}
               onClick={handleGoogleSignIn}
             >
-              <svg className="mr-2 h-4 w-4" viewBox="0 0 24 24">
+              <svg className="h-4 w-4" viewBox="0 0 24 24" aria-hidden="true">
                 <path
                   d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 0 1-2.2 3.32v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.1z"
                   fill="#4285F4"
@@ -605,7 +610,7 @@ export function LoginForm({
                   fill="#EA4335"
                 />
               </svg>
-              {oauthLoading === 'google' ? oauthBusyLabel : 'Sign in with Google'}
+              {oauthLoading === 'google' ? oauthBusyLabel : freeSignup ? 'Continue with Google' : 'Sign in with Google'}
             </Button>
 
             {chatGptSignIn && (
@@ -616,28 +621,24 @@ export function LoginForm({
               <Button
                 type="button"
                 variant="outline"
-                className="w-full"
+                className={BUTTON}
                 disabled={oauthLoading !== null}
                 onClick={handleChatGptSignIn}
               >
-                <ChatGptLogo className="mr-2 h-4 w-4" />
+                <ChatGptLogo className="h-4 w-4" />
                 {oauthLoading === 'chatgpt' ? oauthBusyLabel : 'Continue with ChatGPT'}
               </Button>
             )}
           </div>
 
-          <div className="flex items-center gap-3">
-            <Separator className="flex-1" />
-            <span className="text-xs text-muted-foreground">or</span>
-            <Separator className="flex-1" />
-          </div>
+          <p className="my-4 text-center text-sm text-muted-foreground">or</p>
 
           <form
             onSubmit={submitHandler}
             data-hydrated={hydrated ? 'true' : undefined}
-            className="space-y-4"
+            className="space-y-3.5"
           >
-            <div className="space-y-2">
+            <div className="grid gap-1.5">
               <Label htmlFor="email">Email</Label>
               <Input
                 id="email"
@@ -647,14 +648,15 @@ export function LoginForm({
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 required
+                className={FIELD}
               />
-              {mode === 'signup' && !viaInvite && (
-                <p className="text-xs text-muted-foreground">{openSignup ? OPEN_SIGNUP_HINT : WORK_EMAIL_HINT}</p>
+              {mode === 'signup' && !viaInvite && !openSignup && (
+                <p className="text-xs text-muted-foreground">{WORK_EMAIL_HINT}</p>
               )}
             </div>
 
             {isPasswordMode && (
-              <div className="space-y-2">
+              <div className="grid gap-1.5">
                 <div className="flex items-center justify-between">
                   <Label htmlFor="password">Password</Label>
                   {mode === 'signin' && (
@@ -679,16 +681,18 @@ export function LoginForm({
                   onChange={(e) => setPassword(e.target.value)}
                   minLength={mode === 'signup' ? 8 : undefined}
                   required
+                  className={FIELD}
                 />
               </div>
             )}
 
-            <Button type="submit" className="w-full" disabled={emailLoading}>
+            <Button type="submit" className={cn(BUTTON, 'mt-1.5')} disabled={emailLoading}>
               {submitLabel}
             </Button>
           </form>
 
-          <div className="space-y-2 text-center text-sm text-muted-foreground">
+          <div className="mt-5 space-y-3 text-center text-sm text-muted-foreground">
+            {freeSignup && <p className="text-balance">{FREE_ACCOUNT_NO_CLAUDE_LINE}</p>}
             {mode === 'signin' && (
               <>
                 <button
@@ -732,8 +736,8 @@ export function LoginForm({
               </button>
             )}
           </div>
-        </CardContent>
-      </Card>
+        </div>
+      </main>
     </div>
   )
 }

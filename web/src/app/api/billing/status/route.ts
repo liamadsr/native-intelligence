@@ -1,8 +1,8 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { pickSubscriptionRow, type SubscriptionRow } from './pick-subscription'
-import { daysUntil, isNiStaff } from '@/lib/billing/access'
-import { readMyOpenTrial } from '@/lib/billing/open-trial.server'
+import { isNiStaff } from '@/lib/billing/access'
+import { readMyFreeAccount } from '@/lib/billing/free-account.server'
 
 export async function GET() {
   const supabase = await createClient()
@@ -21,7 +21,7 @@ export async function GET() {
     { data: userPlan },
     { data: plans },
     { data: credits },
-    openTrial,
+    freeAccount,
   ] = await Promise.all([
     // All rows, not newest-first limit 1: a canceled row can be newer than an
     // active one, and granted + real Stripe rows coexist. pickSubscriptionRow
@@ -45,7 +45,7 @@ export async function GET() {
       .select('balance_usd, lifetime_granted_usd, lifetime_consumed_usd, last_synced_at')
       .eq('user_id', user.id)
       .maybeSingle(),
-    readMyOpenTrial(supabase),
+    readMyFreeAccount(supabase),
   ])
 
   // Determine effective plan
@@ -59,7 +59,7 @@ export async function GET() {
   const hasActiveSubscription = staff || subscriptionActive
 
   // Trial = a Stripe subscription in `trialing` (7-day card-backed trial,
-  // migration 243). The old signup-date trial is gone: there is no free tier.
+  // migration 243). The old signup-date trial is gone.
   const trialActive = !!subscription && subscription.status === 'trialing'
   const trialEnd = trialActive && subscription!.current_period_end
     ? new Date(subscription!.current_period_end)
@@ -134,17 +134,9 @@ export async function GET() {
       ends_at: trialEnd ? trialEnd.toISOString() : null,
       days_remaining: trialDaysRemaining,
     },
-    // A trial with no card (migration 740), running or over. Null for everyone
-    // else, and for someone who has subscribed since.
-    open_trial:
-      openTrial && !hasActiveSubscription
-        ? {
-            active: daysUntil(openTrial.endsAt) > 0,
-            ends_at: openTrial.endsAt,
-            days_remaining: daysUntil(openTrial.endsAt),
-            ai_used_percent: openTrial.capUsd > 0 ? Math.min(100, Math.round((openTrial.spentUsd / openTrial.capUsd) * 100)) : 100,
-          }
-        : null,
+    // The free account (migration 746): no card, no end date, their own agent.
+    // False for everyone else, and while a subscription wins over it.
+    free_account: freeAccount && !hasActiveSubscription,
     credits: {
       balance_usd: Number(credits?.balance_usd ?? 0),
       lifetime_granted_usd: Number(credits?.lifetime_granted_usd ?? 0),

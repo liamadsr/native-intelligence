@@ -12,7 +12,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
-import { OPEN_TRIAL_LIMIT_MESSAGE, OPEN_TRIAL_LIMIT_REASON } from '@/lib/billing/open-trial'
+import { AGENT_NOT_SET_UP_MESSAGE, AGENT_SETUP_PATH, FREE_ACCOUNT_REASON, NEEDS_SEAT_MESSAGE } from '@/lib/billing/free-account'
 import {
   closeUsageLimit,
   getUsageLimitSnapshot,
@@ -21,6 +21,11 @@ import {
 } from '@/lib/usage-limit-store'
 
 const TOP_UP_AMOUNTS = [5, 10, 25, 50] as const
+
+const BILLING_PATH = '/account/settings/billing'
+
+// The refusal's first sentence is the title, the rest the text.
+const [AGENT_NOT_SET_UP_TITLE, AGENT_NOT_SET_UP_TEXT] = AGENT_NOT_SET_UP_MESSAGE.split(/(?<=\.) /) as [string, string]
 
 /**
  * Global dialog shown whenever any AI request returns 429 "Usage limit
@@ -41,6 +46,11 @@ export function UsageLimitDialog() {
   // A refusal that says what happened in its own words (a demo workspace's
   // budget, migration 669): nothing to buy, nothing to upgrade.
   const ownWords = !!info?.message
+  // A free account (migration 746): either their own agent isn't set up yet, or
+  // this needs ours.
+  const freeAccount = info?.reason === FREE_ACCOUNT_REASON
+  const needsOurs = freeAccount && info?.message === NEEDS_SEAT_MESSAGE
+  const text = description(info)
 
   async function buyCredits(amountUsd: number) {
     setTopupLoading(amountUsd)
@@ -68,10 +78,10 @@ export function UsageLimitDialog() {
 
   return (
     <Dialog open={open} onOpenChange={(o) => !o && closeUsageLimit()}>
-      <DialogContent className="max-w-md">
+      <DialogContent className="max-w-md" {...(text ? {} : { 'aria-describedby': undefined })}>
         <DialogHeader>
           <DialogTitle>{title(info)}</DialogTitle>
-          <DialogDescription>{description(info)}</DialogDescription>
+          {text && <DialogDescription>{text}</DialogDescription>}
         </DialogHeader>
 
         {isPaid && (
@@ -96,13 +106,28 @@ export function UsageLimitDialog() {
         )}
 
         <DialogFooter className="gap-2 sm:gap-2">
-          <Button variant="outline" onClick={closeUsageLimit}>
-            {isPaid ? 'Got it' : 'Dismiss'}
-          </Button>
-          {!isPaid && !ownWords && (
+          {freeAccount && !needsOurs ? (
+            <>
+              <Button variant="outline" asChild>
+                <Link href={BILLING_PATH} onClick={closeUsageLimit}>
+                  Use ours for $99 a month
+                </Link>
+              </Button>
+              <Button asChild>
+                <Link href={AGENT_SETUP_PATH} onClick={closeUsageLimit}>
+                  Set up Claude Code
+                </Link>
+              </Button>
+            </>
+          ) : (
+            <Button variant="outline" onClick={closeUsageLimit}>
+              {isPaid ? 'Got it' : 'Dismiss'}
+            </Button>
+          )}
+          {(needsOurs || (!isPaid && !ownWords && !freeAccount)) && (
             <Button asChild>
-              <Link href="/account/settings/billing" onClick={closeUsageLimit}>
-                Upgrade to Pro
+              <Link href={BILLING_PATH} onClick={closeUsageLimit}>
+                {needsOurs ? 'Use our agent for $99 a month' : 'Upgrade to Pro'}
               </Link>
             </Button>
           )}
@@ -114,16 +139,16 @@ export function UsageLimitDialog() {
 
 function title(info: UsageLimitInfo | null): string {
   if (!info) return ''
+  if (info.reason === FREE_ACCOUNT_REASON) return (info.message === NEEDS_SEAT_MESSAGE ? NEEDS_SEAT_MESSAGE : AGENT_NOT_SET_UP_TITLE).replace(/\.$/, '')
   if (info.message) return info.reason === 'demo_workspace_only' ? 'Only in the demo workspace' : 'The demo\'s AI budget is used up'
-  if (info.reason === OPEN_TRIAL_LIMIT_REASON) return 'Your free trial\'s AI has run out'
   if (info.isPaidPlan) return 'You\'ve used up this month\'s tokens'
   return 'You\'ve used up your allowance'
 }
 
 function description(info: UsageLimitInfo | null): string {
   if (!info) return ''
+  if (info.reason === FREE_ACCOUNT_REASON) return info.message === NEEDS_SEAT_MESSAGE ? '' : AGENT_NOT_SET_UP_TEXT
   if (info.message) return info.message
-  if (info.reason === OPEN_TRIAL_LIMIT_REASON) return OPEN_TRIAL_LIMIT_MESSAGE
   if (info.isPaidPlan) {
     const resetCopy = formatResetCopy(info.usageResetDate)
     const resetLine = resetCopy

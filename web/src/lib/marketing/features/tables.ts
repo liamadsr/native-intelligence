@@ -77,7 +77,7 @@ export const tables: FeaturePage = {
     },
     {
       q: 'How much does it cost?',
-      a: 'Start with a 7-day free trial. The pricing page has the details.',
+      a: 'Tables are part of the free account, with no card. Our agent is $99 a month. The pricing page has the details.',
     },
   ],
   related: ['crm', 'docs', 'drive'],

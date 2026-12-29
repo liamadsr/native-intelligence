@@ -2,6 +2,7 @@ import { createClient } from '@/lib/supabase/server'
 import { getCurrentWorkspaceIdOrResponse } from '@/lib/workspace'
 import { trackServerEvent } from '@/lib/posthog'
 import { resolveWorkspaceEditionId } from '@/lib/editions'
+import { onFreeAccount } from '@/lib/billing/free-account.server'
 import { NextResponse, type NextRequest } from 'next/server'
 
 /** GET /api/account/onboarding — fetch onboarding status for current member */
@@ -67,6 +68,8 @@ export async function GET() {
       user.user_metadata?.name ??
       null,
     avatarUrl: user.user_metadata?.avatar_url ?? null,
+    // A free account sets its agent up in its own Claude Code where others watch ours research their company.
+    freeAccount: await onFreeAccount(user.id).catch(() => false),
   })
 }
 

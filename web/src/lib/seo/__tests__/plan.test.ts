@@ -36,9 +36,9 @@ describe('onFreePlan', () => {
     }
   })
 
-  it('nor does a person on a trial with no card (740), its AI used up or not', async () => {
-    for (const reason of ['open_trial', 'open_trial_limit_exceeded']) {
-      rpc.mockResolvedValue(row({ reason, is_paid_plan: false }))
+  it('nor does a person on the free account (746)', async () => {
+    for (const reason of ['free_account']) {
+      rpc.mockResolvedValue(row({ allowed: false, reason, is_paid_plan: false }))
       expect(await onFreePlan(USER), reason).toBe(true)
     }
   })

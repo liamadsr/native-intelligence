@@ -1,5 +1,7 @@
 'use client'
 
+import { knownFreeAccount } from '@/components/agent-setup/use-agent-setup'
+import { ON_DEVICE_ONLY_MESSAGE } from '@/lib/billing/free-account'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { desktopOS, isDesktopApp } from '@/lib/platform'
 import {
@@ -411,7 +413,8 @@ function reportLocalTranscriptionFallback(
   captureId: string | null,
 ): void {
   trackLocalFallback(reason, phase, { capture_id: captureId })
-  toast.info(localFallbackMessage(phase))
+  // A free account has no cloud transcription to switch to.
+  toast.info(knownFreeAccount() ? ON_DEVICE_ONLY_MESSAGE : localFallbackMessage(phase))
 }
 
 /** POST /self-confirm for the user's own voice (followups issue 11). */

@@ -1,5 +1,8 @@
 'use client'
 
+import { ChatAgentState, HomeBeforeSetup, needsSetup } from '@/components/agent-setup/home-setup'
+import { useAgentSetup } from '@/components/agent-setup/use-agent-setup'
+import { useOptionalSettingsOverlay } from '../settings-overlay'
 import { openAttachmentById } from '@/components/files/global-file-viewer'
 import { messageMentionsMetadata, turnMessageMentions } from '@/lib/chat/message-mentions'
 import { useChat, type UIMessage } from '@ai-sdk/react'
@@ -3422,6 +3425,11 @@ export const ChatPanel = forwardRef<ChatPanelHandle, {
   const forceExpanded = useFloatingChatForceExpanded()
   const showMessages = alwaysShowMessages ? hasColumnMessages : (hasMessages && isExpanded)
 
+  // A free account's agent (components/agent-setup): the main chat says whether it is set up, and why a message waits.
+  const isMainChat = alwaysShowMessages === true && isHomeThread !== false && !botPageUp
+  const { setup: agentSetup } = useAgentSetup({ enabled: isMainChat })
+  const settingsForSetup = useOptionalSettingsOverlay()
+
 
   let latestUserMessageId: string | null = null
   for (let index = messages.length - 1; index >= 0; index--) {
@@ -3842,11 +3850,15 @@ export const ChatPanel = forwardRef<ChatPanelHandle, {
                       <span data-chat-tidying="" className="text-sm text-muted-foreground">
                         {SESSION_TIDYING_COPY}
                       </span>
+                    ) : isMainChat && agentSetup?.free && agentSetup.step === 'done' ? (
+                      <ChatAgentState setup={agentSetup} waiting onStop={handleStop} />
                     ) : (
                       <Loader variant="orb" orbState="working" size="lg" />
                     )}
                   </div>
                 )}
+
+              {isMainChat && !isLoading && <ChatAgentState setup={agentSetup} waiting={false} onStop={handleStop} />}
 
 
               {responseRunwayActive && (
@@ -3884,7 +3896,11 @@ export const ChatPanel = forwardRef<ChatPanelHandle, {
                person, with what it's like outside, centred above the
                composer (components/sky/conditions-line.tsx). */
             <div {...threadHidden} className="flex min-h-0 flex-1 flex-col items-center justify-center pb-[var(--chat-bottom-inset,0px)] pt-[var(--chat-top-inset,0px)]">
-              {alwaysShowMessages && !botPageUp && <ConditionsLine />}
+              {isMainChat && needsSetup(agentSetup) ? (
+                <HomeBeforeSetup setup={agentSetup} onConnectCalendar={() => settingsForSetup?.openSettings('connectors')} />
+              ) : (
+                alwaysShowMessages && !botPageUp && <ConditionsLine />
+              )}
             </div>
           )}
           {/* What the side panel reads of this chat, its plan and quick
@@ -3991,7 +4007,8 @@ export const ChatPanel = forwardRef<ChatPanelHandle, {
               pages={pages}
               onOpenPage={handleOpenPage}
               placeholder={replyCard ? CARD_REPLY_PLACEHOLDER : replyMessage ? MESSAGE_REPLY_PLACEHOLDER : (composerHint ?? undefined)}
-              suggestions={composerSuggestions}
+              // Nothing to suggest to an agent that isn't set up yet.
+              suggestions={needsSetup(agentSetup) ? null : composerSuggestions}
               onAcceptSuggestion={acceptSuggestion}
               // Pages opened from `/` never draw in the column: a chat holding
               // only those still reads as empty (its hint, its rotating starters).

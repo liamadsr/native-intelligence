@@ -15,10 +15,10 @@
  *    Never call something missing that the vendor ships on a higher plan.
  *  - Where a capability could not be found in published material, say what the
  *    vendor does offer rather than asserting a gap.
- *  - Our own price and trial come from the billing constants, so they cannot
- *    drift from what checkout charges.
+ *  - Our own price comes from the billing constants, so it cannot drift from
+ *    what checkout charges.
  */
-import { SEAT_PRICE_USD, TRIAL_DAYS } from '@/lib/billing/access'
+import { SEAT_PRICE_USD } from '@/lib/billing/access'
 
 // /vs/gong was retired on 2026-11-14 with the sales positioning: it 308s to
 // the homepage (next.config.mjs). The four notetaker comparisons stay until
@@ -76,10 +76,10 @@ export interface Competitor {
 }
 
 // Native Intelligence's own facts. Reused as the left column across every comparison so
-// the story stays consistent; the price and trial come from billing.
+// the story stays consistent; the price comes from billing.
 const NI = {
   // Compact form used inside the comparison matrix price cell.
-  startingPriceShort: `${TRIAL_DAYS}-day trial, then $${SEAT_PRICE_USD}/user/mo`,
+  startingPriceShort: `Free account, or $${SEAT_PRICE_USD}/user/mo with our agent`,
   platforms: 'macOS + iOS apps, plus web (Windows waitlist)',
 }
 

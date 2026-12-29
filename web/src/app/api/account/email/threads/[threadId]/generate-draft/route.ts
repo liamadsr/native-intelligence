@@ -1,3 +1,4 @@
+import { refuseWithoutOwnAgent } from '@/lib/billing/free-account.server'
 import { createClient } from '@/lib/supabase/server'
 import { getCurrentWorkspaceId } from '@/lib/workspace'
 import { generateEmailDrafts, parseDraftTone } from '@/lib/crm/email-drafts'
@@ -15,6 +16,9 @@ export async function POST(
 
   const workspaceId = await getCurrentWorkspaceId()
   if (!workspaceId) return NextResponse.json({ error: 'No workspace' }, { status: 400 })
+
+  const refused = await refuseWithoutOwnAgent(user.id, 'drafts')
+  if (refused) return refused
 
   const { threadId } = await params
   const body = await request.json().catch(() => ({}))

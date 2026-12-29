@@ -3,7 +3,7 @@ import { escapeHtml } from '@/lib/email/plain-text-to-html'
 import { getServiceClient } from '@/lib/admin'
 import { requireWorkspace, requireWorkspaceMember } from '@/lib/api-auth'
 import { badRequest, conflict, forbidden, rateLimited, serverError } from '@/lib/api-errors'
-import { lacksPaidSeat } from '@/lib/billing/open-trial.server'
+import { lacksPaidSeat } from '@/lib/billing/free-account.server'
 import { trackServerEvent } from '@/lib/posthog'
 import { canManageJoining, decideInvite } from '@/lib/workspace-join/roles'
 import { readMembersCanInvite } from '@/lib/workspace-join/settings'
@@ -121,7 +121,7 @@ export async function POST(request: NextRequest) {
   // Anyone can open an account while open sign-up is on (migration 740), and an
   // invite is an email to a stranger with words the sender chose.
   if ((await lacksPaidSeat(user.id)) && (await invitesToday(user.id)) >= TRIAL_INVITES_PER_DAY) {
-    return rateLimited(`On the free trial you can invite ${TRIAL_INVITES_PER_DAY} people a day. Try again tomorrow, or subscribe in Settings → Billing.`)
+    return rateLimited(`On a free account you can invite ${TRIAL_INVITES_PER_DAY} people a day. Try again tomorrow, or subscribe in Settings → Billing.`)
   }
 
   const { data: invite, error } = await db

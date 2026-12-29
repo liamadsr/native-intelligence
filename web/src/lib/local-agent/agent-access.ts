@@ -62,6 +62,7 @@ import type { Tool } from 'ai'
 import type { z } from 'zod'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { apiError, conflict, forbidden } from '@/lib/api-errors'
+import type { OwnAgentWork } from '@/lib/billing/free-account.server'
 import { checkUsageLimits } from '@/lib/ai/auth'
 import { chatModelPolicy, type ChatModelPolicy } from '@/lib/ai/models'
 import { SURFACE_MODELS } from '@/lib/ai/model-defaults'
@@ -431,11 +432,13 @@ export function workerJobRefusal(): Response {
  * ChatGPT free tier: a person on their own plan goes on, since the Mac body's
  * model runs on their plan (the relay's plan path) and web-tools.ts runs its
  * search on the plan too, never Exa; everyone else is checked as before.
+ * `ownAgent`: a free account (migration 746) goes on only where the caller is
+ * its own coding agent at work.
  */
-export async function usageRefusal(userId: string, workspaceId: string): Promise<Response | null> {
+export async function usageRefusal(userId: string, workspaceId: string, opts: { ownAgent?: OwnAgentWork } = {}): Promise<Response | null> {
   try {
     // With the session's own workspace: the Mac body's token names none.
-    await checkUsageLimits(userId, undefined, { chatgptPlan: true, workspaceId })
+    await checkUsageLimits(userId, undefined, { chatgptPlan: true, workspaceId, ...(opts.ownAgent ? { ownAgent: opts.ownAgent } : {}) })
     return null
   } catch (err) {
     if (err instanceof Response) return err

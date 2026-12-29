@@ -15,7 +15,8 @@ import {
 } from '@/data/vs-competitors'
 import { hasDownload } from '@/lib/app-download'
 import { appUrl } from '@/lib/app-url'
-import { SEAT_PRICE_USD, TRIAL_DAYS } from '@/lib/billing/access'
+import { SEAT_PRICE_USD } from '@/lib/billing/access'
+import { FREE_ACCOUNT_LINE } from '@/lib/billing/free-account'
 
 const BASE_URL = appUrl()
 
@@ -291,7 +292,7 @@ function Cta() {
         </h2>
         <p className="mt-4 text-lg text-muted-foreground max-w-2xl mx-auto">
           Bot-free capture, live help on the call, and a CRM that fills itself in.
-          Free for {TRIAL_DAYS} days, then ${SEAT_PRICE_USD} per seat a month.
+          {FREE_ACCOUNT_LINE} Our agent is ${SEAT_PRICE_USD} per seat a month.
         </p>
         <div className="mt-8 flex flex-col sm:flex-row items-center justify-center gap-3">
           {hasDownload() && (

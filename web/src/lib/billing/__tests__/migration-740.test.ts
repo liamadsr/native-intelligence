@@ -7,7 +7,6 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { DISPOSABLE_EMAIL_DOMAINS, DISPOSABLE_EMAIL_MESSAGE, FREE_EMAIL_DOMAINS } from '@/lib/auth/work-email'
-import { OPEN_TRIAL_LIMIT_REASON, OPEN_TRIAL_REASON } from '../open-trial'
 
 const sql = readFileSync(join(process.cwd(), 'supabase/migrations/740_open_signup.sql'), 'utf8')
 
@@ -23,11 +22,6 @@ describe('migration 740', () => {
     expect([...list.matchAll(/'([^']+)'/g)].map((m) => m[1]).sort()).toEqual([...DISPOSABLE_EMAIL_DOMAINS].sort())
     for (const domain of DISPOSABLE_EMAIL_DOMAINS) expect(FREE_EMAIL_DOMAINS.has(domain), domain).toBe(true)
     expect(sql).toContain(DISPOSABLE_EMAIL_MESSAGE.replace(/'/g, "''"))
-  })
-
-  it('answers with the reasons the app knows', () => {
-    expect(sql).toContain(`'${OPEN_TRIAL_REASON}'`)
-    expect(sql).toContain(`'${OPEN_TRIAL_LIMIT_REASON}'`)
   })
 
   it('keeps both tables and the start to the service role', () => {

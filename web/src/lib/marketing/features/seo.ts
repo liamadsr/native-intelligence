@@ -84,7 +84,7 @@ export const seo: FeaturePage = {
     },
     {
       q: 'How much does it cost?',
-      a: 'Start with a 7-day free trial. The pricing page has the details.',
+      a: 'Search data comes with our agent, for $99 a month. The rest of the workspace is free, with no card. The pricing page has the details.',
     },
   ],
   related: ['studio', 'docs', 'agents'],

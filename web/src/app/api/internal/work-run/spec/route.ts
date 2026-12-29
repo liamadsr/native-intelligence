@@ -15,6 +15,7 @@
  * never a header, never the model. The work-run token is the SAME agent-run token
  * (agent-run-token.ts) — a work run IS an agent_run row (kind='workspace').
  */
+import { refuseAgentSpec } from '@/lib/billing/free-account.server'
 import { NextResponse } from 'next/server'
 import {
   extractInternalSecret,
@@ -37,6 +38,10 @@ export async function GET(request: Request) {
   if (!claims) {
     return NextResponse.json({ error: 'invalid or expired run token' }, { status: 401 })
   }
+
+  // Never one of our models for a free account, however the run was started.
+  const refused = await refuseAgentSpec(claims.userId, 'a work run')
+  if (refused) return refused
 
   const spec = await rebuildWorkRunSpec(claims)
   if (!spec) {

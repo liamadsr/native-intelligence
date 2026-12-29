@@ -10,7 +10,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 const hoisted = vi.hoisted(() => ({
   user: { id: 'user-1', email: 'jane@acme.com' } as { id: string; email: string } | null,
   subRows: [] as Array<Record<string, unknown>>,
-  openTrial: [] as Array<Record<string, unknown>>,
+  freeAccount: false,
   sessionsCreate: vi.fn(),
   customersCreate: vi.fn(),
 }))
@@ -18,7 +18,7 @@ const hoisted = vi.hoisted(() => ({
 vi.mock('@/lib/supabase/server', () => ({
   createClient: async () => ({
     auth: { getUser: async () => ({ data: { user: hoisted.user }, error: null }) },
-    rpc: async (name: string) => ({ data: name === 'my_open_trial' ? hoisted.openTrial : null, error: null }),
+    rpc: async (name: string) => ({ data: name === 'my_free_account' ? hoisted.freeAccount : null, error: null }),
     from: (table: string) => {
       if (table === 'subscriptions') {
         return { select: () => ({ eq: async () => ({ data: hoisted.subRows }) }) }
@@ -55,7 +55,7 @@ function req(body?: unknown): Request {
 beforeEach(() => {
   hoisted.user = { id: 'user-1', email: 'jane@acme.com' }
   hoisted.subRows = []
-  hoisted.openTrial = []
+  hoisted.freeAccount = false
   hoisted.sessionsCreate.mockReset().mockResolvedValue({ url: 'https://checkout.stripe.com/x' })
   hoisted.customersCreate.mockReset().mockResolvedValue({ id: 'cus_new' })
 })
@@ -66,8 +66,8 @@ describe('POST /api/billing/checkout', () => {
     expect((await POST(req())).status).toBe(401)
   })
 
-  it('charges at once after a trial with no card, also while it still runs (740)', async () => {
-    hoisted.openTrial = [{ ends_at: new Date(Date.now() + 86_400_000).toISOString(), cap_usd: 5, spent_usd: 5 }]
+  it('charges at once from a free account (746)', async () => {
+    hoisted.freeAccount = true
     const res = await POST(req())
     expect(res.status).toBe(200)
     expect((await res.json()).trial).toBe(false)

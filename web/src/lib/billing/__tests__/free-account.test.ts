@@ -1,6 +1,6 @@
 /**
- * The no-card trial (migration 740): who it lets in, who may not start what
- * its cap can't see, and that everything reads as "off" when it can't be read.
+ * The free account (migration 746): who it lets in, who may not start what we
+ * pay for, and that everything reads as "off" when it can't be read.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SupabaseClient } from '@supabase/supabase-js'
@@ -13,12 +13,10 @@ vi.mock('@/lib/supabase/service', () => ({
 
 import { buildUsageLimitMessage } from '../../../../agents/chat-agent/hooks/usage-limit-gate'
 import { classifyBillingAccess } from '../access'
-import { OPEN_TRIAL_LIMIT_MESSAGE, OPEN_TRIAL_LIMIT_REASON } from '../open-trial'
-import { lacksPaidSeat, openSignupOn, readMyOpenTrial, startOpenTrial } from '../open-trial.server'
+import { AGENT_NOT_SET_UP_MESSAGE, FREE_ACCOUNT_REASON, NEEDS_SEAT_MESSAGE } from '../free-account'
+import { lacksPaidSeat, openSignupOn, readMyFreeAccount, startFreeAccount } from '../free-account.server'
 
 const now = new Date('2027-01-10T12:00:00Z')
-const LATER = '2027-01-15T12:00:00Z'
-const EARLIER = '2027-01-05T12:00:00Z'
 const seat = (status: string): SubscriptionRow => ({
   status,
   stripe_subscription_id: 'sub_1',
@@ -35,26 +33,27 @@ beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => {})
 })
 
-describe('classifyBillingAccess: a trial with no card', () => {
+describe('classifyBillingAccess: a free account', () => {
   const classify = (rows: SubscriptionRow[], opts: Partial<Parameters<typeof classifyBillingAccess>[1]>) =>
     classifyBillingAccess(rows, { invitedByAdmin: false, ...opts }, now)
 
-  it('lets them in until it ends, with nothing in Stripe', () => {
-    expect(classify([], { openTrialEndsAt: LATER })).toMatchObject({ state: 'open_trial', allowed: true, periodEnd: LATER, hasStripe: false, hasUsedTrial: true })
+  it('lets them in with no end and nothing in Stripe, and leaves no free trial', () => {
+    expect(classify([], { freeAccount: true })).toMatchObject({ state: 'free', allowed: true, periodEnd: null, hasStripe: false, hasUsedTrial: true })
   })
 
-  it('puts them behind the wall once it is over, with no second free trial', () => {
-    expect(classify([], { openTrialEndsAt: EARLIER })).toMatchObject({ state: 'none', allowed: false, hasUsedTrial: true })
-  })
-
-  it('changes nothing for someone who never had one', () => {
+  it('changes nothing for someone without one', () => {
     expect(classify([], {})).toMatchObject({ state: 'none', allowed: false, hasUsedTrial: false })
+    expect(classify([], { freeAccount: false })).toMatchObject({ state: 'none', allowed: false })
+  })
+
+  it('is what is left after a subscription ends', () => {
+    expect(classify([seat('canceled')], { freeAccount: true })).toMatchObject({ state: 'free', allowed: true })
   })
 
   it('gives way to a subscription and to a ChatGPT plan, and comes before a demo place', () => {
-    expect(classify([seat('active')], { openTrialEndsAt: LATER }).state).toBe('active')
-    expect(classify([], { openTrialEndsAt: LATER, chatgptPlan: 'active' }).state).toBe('chatgpt')
-    expect(classify([], { openTrialEndsAt: LATER, demoWorkspaceId: 'w1' })).toMatchObject({ state: 'open_trial', demoWorkspaceId: null })
+    expect(classify([seat('active')], { freeAccount: true }).state).toBe('active')
+    expect(classify([], { freeAccount: true, chatgptPlan: 'active' }).state).toBe('chatgpt')
+    expect(classify([], { freeAccount: true, demoWorkspaceId: 'w1' })).toMatchObject({ state: 'free', demoWorkspaceId: null })
   })
 })
 
@@ -74,28 +73,29 @@ describe('the switch and the start', () => {
   })
 
   it('starts only when the database says "started"', async () => {
-    for (const [answer, started] of [['started', true], ['off', false], ['used', false], ['full', false], ['unconfirmed', false]] as const) {
+    for (const [answer, started] of [['started', true], ['off', false], ['used', false], ['unconfirmed', false]] as const) {
       service.rpc.mockResolvedValueOnce({ data: answer, error: null })
-      expect(await startOpenTrial('u1'), answer).toBe(started)
+      expect(await startFreeAccount('u1'), answer).toBe(started)
     }
-    expect(service.rpc).toHaveBeenCalledWith('start_open_trial', { p_user_id: 'u1' })
+    expect(service.rpc).toHaveBeenCalledWith('start_free_account', { p_user_id: 'u1' })
     service.rpc.mockResolvedValueOnce({ data: null, error: { message: 'no function' } })
-    expect(await startOpenTrial('u1')).toBe(false)
+    expect(await startFreeAccount('u1')).toBe(false)
   })
 
-  it('reads the caller’s own trial, or none', async () => {
+  it('reads the caller’s own free account, and none when it can’t', async () => {
     const mine = (answer: unknown) => ({ rpc: async () => answer }) as unknown as SupabaseClient
-    expect(await readMyOpenTrial(mine({ data: [{ ends_at: LATER, cap_usd: '5', spent_usd: '1.25' }], error: null }))).toEqual({ endsAt: LATER, capUsd: 5, spentUsd: 1.25 })
-    expect(await readMyOpenTrial(mine({ data: [], error: null }))).toBeNull()
-    expect(await readMyOpenTrial(mine({ data: null, error: { message: 'no function' } }))).toBeNull()
+    expect(await readMyFreeAccount(mine({ data: true, error: null }))).toBe(true)
+    expect(await readMyFreeAccount(mine({ data: false, error: null }))).toBe(false)
+    expect(await readMyFreeAccount(mine({ data: null, error: { message: 'no function' } }))).toBe(false)
+    expect(await readMyFreeAccount({ rpc: async () => Promise.reject(new Error('down')) } as unknown as SupabaseClient)).toBe(false)
   })
 })
 
 describe('lacksPaidSeat', () => {
   const answer = (reason: string) => service.rpc.mockResolvedValueOnce({ data: [{ allowed: true, reason }], error: null })
 
-  it('is true on a no-card trial, at its cap, and with nothing at all', async () => {
-    for (const reason of ['open_trial', 'open_trial_limit_exceeded', 'subscription_required']) {
+  it('is true on a free account and with nothing at all', async () => {
+    for (const reason of [FREE_ACCOUNT_REASON, 'subscription_required']) {
       answer(reason)
       expect(await lacksPaidSeat('u1'), reason).toBe(true)
     }
@@ -116,6 +116,8 @@ describe('lacksPaidSeat', () => {
   })
 })
 
-it('the chat agent says the same words when the trial’s AI runs out', () => {
-  expect(buildUsageLimitMessage({ error: 'Usage limit exceeded', reason: OPEN_TRIAL_LIMIT_REASON })).toBe(OPEN_TRIAL_LIMIT_MESSAGE)
+it('the chat agent says a free account’s refusal in its own words, or the same ones', () => {
+  const refusal = { error: 'Usage limit exceeded', reason: FREE_ACCOUNT_REASON }
+  expect(buildUsageLimitMessage(refusal)).toBe(AGENT_NOT_SET_UP_MESSAGE)
+  expect(buildUsageLimitMessage({ ...refusal, message: NEEDS_SEAT_MESSAGE })).toBe(NEEDS_SEAT_MESSAGE)
 })

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { COMPETITORS, NI_STRENGTHS, VS_COMPETITOR_SLUGS, getCompetitor } from '@/data/vs-competitors'
-import { SEAT_PRICE_USD, TRIAL_DAYS } from '@/lib/billing/access'
+import { SEAT_PRICE_USD } from '@/lib/billing/access'
 
 const all = VS_COMPETITOR_SLUGS.map((slug) => COMPETITORS[slug])
 
@@ -26,13 +26,13 @@ describe('the /vs comparison data', () => {
     for (const slug of VS_COMPETITOR_SLUGS) expect(rows(slug), slug).toEqual(first)
   })
 
-  it('quotes our trial and seat price from billing, never an old trial length', () => {
+  it('quotes the free account and the seat price from billing, never a trial', () => {
     for (const c of all) {
       const price = c.matrix.find((r) => r.feature === 'Starting price')
-      expect(price?.ni, c.slug).toBe(`${TRIAL_DAYS}-day trial, then $${SEAT_PRICE_USD}/user/mo`)
+      expect(price?.ni, c.slug).toBe(`Free account, or $${SEAT_PRICE_USD}/user/mo with our agent`)
     }
     const text = JSON.stringify({ COMPETITORS, NI_STRENGTHS })
-    expect(text).not.toMatch(/14-day|no credit card/i)
+    expect(text).not.toMatch(/\d+-day|no credit card/i)
   })
 
   it('credits every vendor, dates its facts and answers its questions', () => {

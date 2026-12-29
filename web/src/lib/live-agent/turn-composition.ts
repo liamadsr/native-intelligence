@@ -381,6 +381,10 @@ export interface LiveAgentRoute {
   ownAgent?: OwnAgentTarget
   /** It was set to an own agent that couldn't take it now. */
   fellBackFrom?: OwnAgentJobEngine
+  /** A free account: our models never take the turn. With no `ownAgent` here, nothing runs it now. */
+  oursClosed?: true
+  /** The computer it is set to, when it couldn't take it now. */
+  waitsFor?: string
 }
 
 /**
@@ -424,14 +428,16 @@ export async function resolveLiveAgentRoute(
     }
     if (isOwnAgentEngine(resolved.engine)) {
       const engine = resolved.engine
-      if (resolved.source !== 'setting' || person.oursOnly) return ours(fixed)
+      const closed = resolved.oursClosed ? { oursClosed: true as const } : {}
+      if (resolved.source !== 'setting' || person.oursOnly) return { ...ours(fixed), ...closed }
       const target: OwnAgentTarget = { engine, deviceId: resolved.deviceId ?? '', model: resolved.ownAgent?.model ?? null, effort: resolved.ownAgent?.effort ?? null }
       const problem = await readOwnAgentTaskProblem(person.service, person.userId, target).catch(() => 'your computer couldn’t be checked')
       if (problem) {
         console.warn(`[live-agent] a turn runs on our model, not the person's own agent: ${problem}`)
+        if (resolved.oursClosed) return { ...ours(fixed), ...closed, ...(target.deviceId ? { waitsFor: target.deviceId } : {}) }
         return { ...ours(fixed), fellBackFrom: engine }
       }
-      return { ...ours(ownAgentSlug(OWN_AGENT_WORKER[engine], target.model)), ownAgent: target }
+      return { ...ours(ownAgentSlug(OWN_AGENT_WORKER[engine], target.model)), ownAgent: target, ...closed }
     }
     return ours(resolved.source === 'setting' && resolved.engine === 'ours' ? resolved.model : fixed)
   } catch (err) {

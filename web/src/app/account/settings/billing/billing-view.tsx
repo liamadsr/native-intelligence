@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Check, Clock, Coins, CreditCard, Crown, ExternalLink, Loader2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { invalidateBillingCache } from '@/hooks/use-plan'
+import { FREE_ACCOUNT_MAC_NOTE, FREE_ACCOUNT_SECTIONS } from '@/data/free-account-features'
 
 interface BillingStatus {
   plan: {
@@ -32,8 +33,8 @@ interface BillingStatus {
     ends_at: string | null
     days_remaining: number
   }
-  /** A trial with no card, running or over; null (or absent, from an older server) for everyone else. */
-  open_trial?: { active: boolean; ends_at: string; days_remaining: number; ai_used_percent: number } | null
+  /** On the free account, with no subscription over it (absent from an older server). */
+  free_account?: boolean
   credits: {
     balance_usd: number
     lifetime_granted_usd: number
@@ -162,10 +163,10 @@ export function BillingView() {
     )
   }
 
-  const isSubscriber = status.plan.name === 'subscriber'
-  const openTrial = status.open_trial ?? null
-  // The first subscription starts with a card-backed trial unless one with no card came before it.
-  const subscribeLabel = openTrial ? 'Subscribe' : 'Start free trial'
+  const freeAccount = status.free_account === true
+  const isSubscriber = !freeAccount && status.plan.name === 'subscriber'
+  // From a free account Checkout charges at once; anyone else's first subscription starts with a trial.
+  const subscribeLabel = freeAccount ? 'Use our agent for $99 a month' : 'Start free trial'
   const usagePercent = status.usage.cost_limit
     ? Math.min(100, (status.usage.cost_used / status.usage.cost_limit) * 100)
     : 0
@@ -194,7 +195,7 @@ export function BillingView() {
       <div>
         <h2 className="mb-4 text-base font-semibold">Current Plan</h2>
         <div className="overflow-hidden rounded-lg border">
-          <div className="flex items-center justify-between border-b p-4">
+          <div className={cn('flex flex-wrap items-center justify-between gap-3 p-4', !freeAccount && 'border-b')}>
             <div className="flex items-center gap-3">
               <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary/10">
                 {isSubscriber ? (
@@ -206,7 +207,7 @@ export function BillingView() {
               <div>
                 <div className="flex items-center gap-2">
                   <span className="font-medium">
-                    {isSubscriber ? 'Pro' : openTrial?.active ? 'Free trial' : 'No plan'}
+                    {isSubscriber ? 'Pro' : freeAccount ? 'Free account' : 'No plan'}
                   </span>
                   {isSubscriber ? (
                     <Badge variant="default" className="text-xs">
@@ -214,7 +215,7 @@ export function BillingView() {
                     </Badge>
                   ) : (
                     <Badge variant="secondary" className="text-xs">
-                      {openTrial?.active ? 'Active' : 'Inactive'}
+                      {freeAccount ? 'Active' : 'Inactive'}
                     </Badge>
                   )}
                 </div>
@@ -235,11 +236,9 @@ export function BillingView() {
                   </p>
                 ) : (
                   <p className="text-sm text-muted-foreground">
-                    {openTrial?.active
-                      ? `${openTrial.days_remaining} day${openTrial.days_remaining !== 1 ? 's' : ''} left. No card on file, so nothing is charged when it ends.`
-                      : openTrial
-                        ? 'Your free trial has ended. Subscribe to keep using Native Intelligence.'
-                        : 'Start a free trial to use Native Intelligence.'}
+                    {freeAccount
+                      ? 'No card and no end date. Your agent runs in your own Claude Code.'
+                      : 'Start a free trial to use Native Intelligence.'}
                   </p>
                 )}
               </div>
@@ -276,20 +275,8 @@ export function BillingView() {
             )}
           </div>
 
-          {openTrial?.active && (
-            <div className="p-4">
-              <div className="mb-2 flex items-center justify-between">
-                <span className="text-sm text-muted-foreground">AI used in this trial</span>
-                <span className="text-xs tabular-nums text-muted-foreground">{openTrial.ai_used_percent}%</span>
-              </div>
-              <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
-                <div className="h-full rounded-full bg-primary" style={{ width: `${openTrial.ai_used_percent}%` }} />
-              </div>
-            </div>
-          )}
-
-          {/* Usage */}
-          {!openTrial && status.usage.cost_limit != null && (
+          {/* Usage: a free account uses none of our AI. */}
+          {!freeAccount && status.usage.cost_limit != null && (
             <div className="p-4">
               <div className="mb-2 flex items-center justify-between">
                 <span className="text-sm text-muted-foreground">AI Usage This Period</span>
@@ -323,9 +310,8 @@ export function BillingView() {
         </div>
       </div>
 
-      {/* Credits */}
-      {/* Credits don't lift a no-card trial's limit, so none are sold on it. */}
-      {!openTrial?.active && (
+      {/* Credits: they pay for our models, which a free account doesn't use. */}
+      {!freeAccount && (
         <CreditsSection
           credits={status.credits}
           actionLoading={actionLoading}
@@ -336,8 +322,8 @@ export function BillingView() {
       {/* Plans comparison table */}
       <PlanComparisonTable
         isSubscriber={isSubscriber}
-        subscribeLabel={subscribeLabel}
-        cardNote={!isSubscriber && !openTrial ? 'Card required' : ''}
+        // While sign-up is open a subscriber who stops goes to a free account, so that stands beside their plan.
+        offersFreeAccount={freeAccount || isSubscriber}
         hasStripe={status.subscription?.has_stripe ?? false}
         actionLoading={actionLoading}
         onUpgrade={handleUpgrade}
@@ -499,16 +485,15 @@ function FeatureCell({ value }: { value: FeatureValue }) {
 
 function PlanComparisonTable({
   isSubscriber,
-  subscribeLabel,
-  cardNote,
+  offersFreeAccount,
   hasStripe,
   actionLoading,
   onUpgrade,
   onManage,
 }: {
   isSubscriber: boolean
-  subscribeLabel: string
-  cardNote: string
+  /** The free column is the free account, not the card-backed trial. */
+  offersFreeAccount: boolean
   hasStripe: boolean
   actionLoading: string | null
   onUpgrade: () => void
@@ -526,9 +511,9 @@ function PlanComparisonTable({
               <th className="w-[40%] p-4 text-left font-normal text-muted-foreground" />
               <th className="w-[20%] p-4 text-center">
                 <div className="space-y-1">
-                  <div className="font-semibold">Free trial</div>
+                  <div className="font-semibold">{offersFreeAccount ? 'Free account' : 'Free trial'}</div>
                   <div className="text-2xl font-semibold">$0</div>
-                  <div className="text-xs text-muted-foreground">7 days, then $99</div>
+                  <div className="text-xs text-muted-foreground">{offersFreeAccount ? 'no card, no end date' : '7 days, then $99'}</div>
                 </div>
               </th>
               <th className="w-[20%] border-x bg-background p-4 text-center">
@@ -552,7 +537,7 @@ function PlanComparisonTable({
               <th className="p-4" />
               <td className="p-4 text-center">
                 <span className="text-xs text-muted-foreground">
-                  {cardNote}
+                  {offersFreeAccount ? '' : 'Card required'}
                 </span>
               </td>
               <td className="border-x bg-background p-4 text-center">
@@ -585,7 +570,7 @@ function PlanComparisonTable({
                     {actionLoading === 'upgrade' && (
                       <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
                     )}
-                    {subscribeLabel}
+                    {offersFreeAccount ? 'Use our agent' : 'Start free trial'}
                   </Button>
                 )}
               </td>
@@ -599,7 +584,7 @@ function PlanComparisonTable({
 
           {/* Feature sections */}
           <tbody>
-            {FEATURE_SECTIONS.map((section) => (
+            {(offersFreeAccount ? FREE_ACCOUNT_SECTIONS : FEATURE_SECTIONS).map((section) => (
               <Fragment key={section.title}>
                 {/* Section header */}
                 <tr>
@@ -633,6 +618,7 @@ function PlanComparisonTable({
           </tbody>
         </table>
       </div>
+      {offersFreeAccount && <p className="mt-3 text-xs text-muted-foreground">{FREE_ACCOUNT_MAC_NOTE}</p>}
     </div>
   )
 }

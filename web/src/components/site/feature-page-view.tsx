@@ -16,6 +16,7 @@ import { usePostHog } from 'posthog-js/react'
 import { ArrowRight, Check } from 'lucide-react'
 import { Footer } from '@/components/footer'
 import { useSignupHref } from '@/components/signup-href'
+import { FREE_ACCOUNT_LINE } from '@/lib/billing/free-account'
 import { SiteShell } from '@/components/site/site-shell'
 import { FaqList } from '@/components/site/faq'
 import { FeatureVideo } from '@/components/site/feature-video'
@@ -208,7 +209,7 @@ export function FeaturePageView({ slug }: { slug: string }) {
             <h2 className="text-3xl font-heading font-light tracking-[-0.02em] text-foreground sm:text-4xl text-balance">
               Bring your team into one workspace.
               <br />
-              <span className="text-muted-foreground">Try it free for 7 days.</span>
+              <span className="text-muted-foreground">{FREE_ACCOUNT_LINE}</span>
             </h2>
             <div className="mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row">
               <SignupCta location={`feature_${feature.slug}_cta`} />

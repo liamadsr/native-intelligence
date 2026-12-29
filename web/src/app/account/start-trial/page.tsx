@@ -2,7 +2,7 @@ import { redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
 import { getServiceClient } from '@/lib/supabase/service'
 import { getBillingAccess } from '@/lib/billing/access.server'
-import { startOpenTrial } from '@/lib/billing/open-trial.server'
+import { startFreeAccount } from '@/lib/billing/free-account.server'
 import { trialConversionDateLabel } from '@/lib/billing/access'
 import { AuthSessionPinger } from '@/components/analytics/auth-session-pinger'
 import { StartTrialView } from './start-trial-view'
@@ -18,9 +18,10 @@ export const metadata = {
  * until Stripe holds a card — or, for people invited from the admin console,
  * until they choose to continue without one.
  *
- * While open sign-up is on (migration 740) someone who never had a trial gets
- * one here with no card, and goes straight in. The database decides: it says
- * no when the switch is off, and the page asks for the card as always.
+ * While open sign-up is on (migration 740's switch) someone without a seat gets
+ * a free account here, with no card and no end date (migration 746), and goes
+ * straight in; so does someone who stopped paying. The database decides: it
+ * says no when the switch is off, and the page asks for the card as always.
  */
 export default async function StartTrialPage({
   searchParams,
@@ -41,8 +42,8 @@ export default async function StartTrialPage({
   if (access.allowed && !sessionId) redirect('/account')
 
   // Not for a failed payment, nor for someone an admin invited: they are
-  // offered a complimentary seat below, which is better than a trial.
-  if (!sessionId && access.state === 'none' && !access.hasUsedTrial && !access.canSkipPayment && (await startOpenTrial(user.id))) {
+  // offered a complimentary seat below, which is better than a free account.
+  if (!sessionId && access.state === 'none' && !access.canSkipPayment && (await startFreeAccount(user.id))) {
     redirect('/account')
   }
 

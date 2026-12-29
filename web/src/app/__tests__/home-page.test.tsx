@@ -143,8 +143,8 @@ describe('structured data', () => {
     expect(websiteSchema['@type']).toBe('WebSite')
   })
 
-  it('offers the free trial the pricing page sells', () => {
-    expect(softwareApplicationSchema.offers).toMatchObject({ price: '0', description: '7-day free trial' })
+  it('offers the free account the pricing page has', () => {
+    expect(softwareApplicationSchema.offers).toMatchObject({ price: '0', description: 'Free, with no card. Your agent runs in your own Claude Code.' })
   })
 
   it('is plain JSON-LD that survives a round trip', () => {

@@ -824,6 +824,8 @@ describe('Jobs', () => {
   })
 
   it('a failed load says so in one line', async () => {
+    // The free account's setup is read first, then the jobs.
+    fetchMock.mockImplementationOnce(async () => json({ error: 'x' }, 500))
     fetchMock.mockImplementationOnce(async () => json({ error: 'x' }, 500))
     await mount()
     expect(container.querySelector('[data-models-note="failed"]')).not.toBeNull()

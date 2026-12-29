@@ -6,26 +6,28 @@ import { Check } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import type { Metadata } from 'next'
 import { appUrl } from '@/lib/app-url'
-import { openSignupOn } from '@/lib/billing/open-trial.server'
+import { openSignupOn } from '@/lib/billing/free-account.server'
+import { FREE_ACCOUNT_LINE, FREE_ACCOUNT_NO_CLAUDE_LINE } from '@/lib/billing/free-account'
+import { FREE_ACCOUNT_MAC_NOTE, FREE_ACCOUNT_SECTIONS } from '@/data/free-account-features'
 
-// What a trial asks for follows the open sign-up switch (migration 740), read again every few minutes.
+// What joining gives and asks for follows the open sign-up switch (migration 740), read again every few minutes.
 export const revalidate = 300
 
-export const metadata: Metadata = {
-  title: 'Pricing',
-  description:
-    '7-day free trial, then $99 per user per month for the whole workspace — mail, chat, meetings, docs, tasks, customers and the agents that work across them. Teams and enterprises, talk to us about volume pricing.',
-  alternates: { canonical: '/pricing' },
-  openGraph: {
-    title: 'Pricing – Native Intelligence',
-    description:
-      '7-day free trial, then $99 per user per month for the whole workspace — mail, chat, meetings, docs, tasks, customers and the agents that work across them. Teams and enterprises, talk to us about volume pricing.',
-    url: `${appUrl()}/pricing`,
-    type: 'website',
-  },
+const TEAMS = 'Teams and enterprises, talk to us about volume pricing.'
+
+export async function generateMetadata(): Promise<Metadata> {
+  const description = (await openSignupOn())
+    ? `${FREE_ACCOUNT_LINE} Our agent is $99 per user per month. ${TEAMS}`
+    : `7-day free trial, then $99 per user per month for the whole workspace: mail, chat, meetings, docs, tasks, customers and the agents that work across them. ${TEAMS}`
+  return {
+    title: 'Pricing',
+    description,
+    alternates: { canonical: '/pricing' },
+    openGraph: { title: 'Pricing – Native Intelligence', description, url: `${appUrl()}/pricing`, type: 'website' },
+  }
 }
 
-/* ── Feature comparison data (mirrors billing-view.tsx) ── */
+/* ── What the card-backed trial has, while open sign-up is off (mirrors billing-view.tsx) ── */
 
 type FeatureValue = true | false | string
 
@@ -122,12 +124,10 @@ export default async function PricingPage() {
             </h1>
             <p className="mt-6 text-lg text-muted-foreground max-w-2xl mx-auto">
               {openSignup
-                ? 'Try it free for 7 days with no card, then $99 per seat. '
-                : 'Try everything free for 7 days, then $99 per seat. Add a card to start; cancel before the trial ends and you pay nothing. '}
-              Every seat gets the whole
-              workspace: mail, chat, bot-free meeting capture, docs, tasks, customers, and
-              the agents that work across them.
+                ? FREE_ACCOUNT_LINE
+                : 'Try everything free for 7 days, then $99 per seat. Add a card to start; cancel before the trial ends and you pay nothing. Every seat gets the whole workspace: mail, chat, bot-free meeting capture, docs, tasks, customers, and the agents that work across them.'}
             </p>
+            {openSignup && <p className="mx-auto mt-2 max-w-2xl text-balance text-muted-foreground">{FREE_ACCOUNT_NO_CLAUDE_LINE}</p>}
           </div>
         </div>
 
@@ -140,21 +140,21 @@ export default async function PricingPage() {
                 <thead>
                   <tr className="border-b border-border">
                     <th className="w-[40%] p-4 text-left font-normal text-muted-foreground" />
-                    <th className="w-[20%] p-4 text-center">
+                    <th className="w-[20%] px-1.5 py-4 text-center sm:p-4">
                       <div className="space-y-1">
-                        <div className="font-semibold text-foreground">Free trial</div>
+                        <div className="font-semibold text-foreground">{openSignup ? 'Free account' : 'Free trial'}</div>
                         <div className="text-2xl font-semibold text-foreground">$0</div>
-                        <div className="text-xs text-muted-foreground">7 days &middot; {openSignup ? 'no card needed' : 'card required'}</div>
+                        <div className="text-xs text-muted-foreground">{openSignup ? 'no card, no end date' : '7 days · card required'}</div>
                       </div>
                     </th>
-                    <th className="w-[20%] border-x border-border bg-primary/5 p-4 text-center">
+                    <th className="w-[20%] border-x border-border bg-primary/5 px-1.5 py-4 text-center sm:p-4">
                       <div className="space-y-1">
                         <div className="font-semibold text-foreground">Pro</div>
                         <div className="text-2xl font-semibold text-foreground">$99</div>
                         <div className="text-xs text-muted-foreground">per user / month</div>
                       </div>
                     </th>
-                    <th className="w-[20%] p-4 text-center">
+                    <th className="w-[20%] px-1.5 py-4 text-center sm:p-4">
                       <div className="space-y-1">
                         <div className="font-semibold text-foreground">Teams &amp; Enterprise</div>
                         <div className="text-lg font-semibold text-foreground">Reach out</div>
@@ -166,26 +166,26 @@ export default async function PricingPage() {
                   {/* CTA row */}
                   <tr className="border-b border-border">
                     <th className="p-4" />
-                    <td className="p-4 text-center">
+                    <td className="px-1.5 py-4 text-center sm:p-4">
                       <a
                         href="/login?mode=signup"
-                        className="inline-flex items-center justify-center rounded-full border border-foreground/15 px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-accent"
+                        className="inline-flex items-center justify-center rounded-full border border-foreground/15 px-3 py-2 whitespace-nowrap sm:px-4 text-sm font-medium text-foreground transition-colors hover:bg-accent"
                       >
-                        Start free trial
+                        {openSignup ? 'Sign up free' : 'Start free trial'}
                       </a>
                     </td>
-                    <td className="border-x border-border bg-primary/5 p-4 text-center">
+                    <td className="border-x border-border bg-primary/5 px-1.5 py-4 text-center sm:p-4">
                       <a
                         href="/login?mode=signup"
-                        className="inline-flex items-center justify-center rounded-full bg-primary px-4 py-2 text-sm font-medium text-primary-foreground shadow-sm transition-colors hover:bg-primary/90"
+                        className="inline-flex items-center justify-center rounded-full bg-primary px-3 py-2 whitespace-nowrap sm:px-4 text-sm font-medium text-primary-foreground shadow-sm transition-colors hover:bg-primary/90"
                       >
                         Get started
                       </a>
                     </td>
-                    <td className="p-4 text-center">
+                    <td className="px-1.5 py-4 text-center sm:p-4">
                       <a
                         href="mailto:liam@dial8.ai"
-                        className="inline-flex items-center justify-center rounded-full border border-foreground/15 px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-accent"
+                        className="inline-flex items-center justify-center rounded-full border border-foreground/15 px-3 py-2 whitespace-nowrap sm:px-4 text-sm font-medium text-foreground transition-colors hover:bg-accent"
                       >
                         Contact us
                       </a>
@@ -195,7 +195,7 @@ export default async function PricingPage() {
 
                 {/* Feature sections */}
                 <tbody>
-                  {FEATURE_SECTIONS.map((section) => (
+                  {(openSignup ? FREE_ACCOUNT_SECTIONS : FEATURE_SECTIONS).map((section) => (
                     <Fragment key={section.title}>
                       {/* Section header */}
                       <tr>
@@ -229,6 +229,13 @@ export default async function PricingPage() {
                 </tbody>
               </table>
             </div>
+
+            {openSignup && (
+              <div className="mt-6 space-y-1 text-center text-sm text-muted-foreground">
+                <p>{FREE_ACCOUNT_MAC_NOTE}</p>
+                <p className="text-xs">Native Intelligence isn’t made or endorsed by Anthropic.</p>
+              </div>
+            )}
 
             {/* Every comparison one click from pricing (the home page links here). */}
             <div className="mt-12">

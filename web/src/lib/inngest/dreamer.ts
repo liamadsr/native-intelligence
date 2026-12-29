@@ -38,7 +38,7 @@ export function defaultDreamerDeps(): DreamerRunDeps {
       return state === 'dormant'
     },
     // Opted in to the ChatGPT free tier: a person on their own plan passes, as a home turn's check does.
-    checkUsage: (userId, workspaceId) => checkUsageLimits(userId, undefined, { chatgptPlan: true, workspaceId }),
+    checkUsage: (userId, workspaceId) => checkUsageLimits(userId, undefined, { chatgptPlan: true, workspaceId, ownAgent: 'dreamer' }),
     startHelper: startServerHelper,
   }
 }

@@ -108,7 +108,7 @@ function memDb(seed: Record<string, Row[]>) {
     const rows = () => (tables[table] ??= [])
     const match = (r: Row) =>
       filters.every((f) =>
-        f.op === 'or' ? orMatch(r, String(f.val)) : f.op === 'isnull' ? get(r, f.col) == null : f.op === 'in' ? (f.val as unknown[]).includes(get(r, f.col)) : f.op === 'eq' ? get(r, f.col) === f.val : f.op === 'neq' ? get(r, f.col) !== f.val : f.op === 'gte' ? String(get(r, f.col)) >= String(f.val) : f.op === 'gt' ? get(r, f.col) != null && String(get(r, f.col)) > String(f.val) : get(r, f.col) != null,
+        f.op === 'or' ? orMatch(r, String(f.val)) : f.op === 'isnull' ? get(r, f.col) == null : f.op === 'in' ? (f.val as unknown[]).includes(get(r, f.col)) : f.op === 'eq' ? get(r, f.col) === f.val : f.op === 'neq' ? get(r, f.col) !== f.val : f.op === 'like' ? String(get(r, f.col) ?? '').startsWith(String(f.val).replace(/%$/, '')) : f.op === 'gte' ? String(get(r, f.col)) >= String(f.val) : f.op === 'gt' ? get(r, f.col) != null && String(get(r, f.col)) > String(f.val) : get(r, f.col) != null,
       )
     const run = (): { data: unknown; error: { message: string; code?: string } | null } => {
       if (kind === 'insert' || kind === 'upsert') {
@@ -142,6 +142,7 @@ function memDb(seed: Record<string, Row[]>) {
       eq: (col: string, val: unknown) => (filters.push({ col, op: 'eq', val }), q),
       neq: (col: string, val: unknown) => (filters.push({ col, op: 'neq', val }), q),
       in: (col: string, val: unknown[]) => (filters.push({ col, op: 'in', val }), q),
+      like: (col: string, val: unknown) => (filters.push({ col, op: 'like', val }), q),
       gte: (col: string, val: unknown) => (filters.push({ col, op: 'gte', val }), q),
       gt: (col: string, val: unknown) => (filters.push({ col, op: 'gt', val }), q),
       not: (col: string) => (filters.push({ col, op: 'notnull' }), q),
@@ -2396,6 +2397,15 @@ describe('an in-app message handed to the person’s own Claude Code (735, reaso
     expect(next.channelMessages?.map((m) => m.messageId)).toEqual(['m-2'])
     const all = { ...carried, text_message_ids: ['m-1', 'm-2'] }
     expect(await planHomeTurn(memDb(appSeed({ turns: [all] })).client, APP_DATA)).toMatchObject({ ok: false, reason: 'nothing_new' })
+  })
+
+  it('a message that waited for a sleeping Mac is still answered, days later; an old one that never waited isn’t', async () => {
+    const DAY = 24 * 60
+    const old = [typed('m-1', 'What is on my calendar tomorrow?', 3 * DAY)]
+    expect(await planHomeTurn(memDb(appSeed({ reports: old } as never)).client, APP_DATA)).not.toMatchObject({ ok: true })
+    const held = { id: 'ht-held', conversation_id: CONV, user_id: USER, workspace_id: WS, reason: 'app_message', status: 'failed', error: 'own_agent_held:asleep:["Alex’s MacBook"]', message_written: false, text_message_ids: ['m-1'], created_at: new Date(Date.now() - (3 * DAY - 1) * 60_000).toISOString() }
+    const plan = (await planHomeTurn(memDb(appSeed({ reports: old, turns: [held] } as never)).client, APP_DATA)) as HomeTurnPlan
+    expect(plan).toMatchObject({ ok: true, channelMessages: [{ messageId: 'm-1', text: 'What is on my calendar tomorrow?' }] })
   })
 
   it('is the home thread only, and runs whatever the autonomy switch says (it is the person speaking)', async () => {

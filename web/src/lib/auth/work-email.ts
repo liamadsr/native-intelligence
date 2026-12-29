@@ -82,9 +82,6 @@ export const DISPOSABLE_EMAIL_DOMAINS: ReadonlySet<string> = new Set([
 export const DISPOSABLE_EMAIL_MESSAGE =
   "Temporary email addresses can't be used to sign up. Use an address you keep."
 
-/** Shown under the email field while open sign-up is on. */
-export const OPEN_SIGNUP_HINT = 'Free for 7 days, no card needed.'
-
 /**
  * The message the server hook returns when it rejects a signup. The client
  * shows the same words so the inline pre-check and the server rejection read

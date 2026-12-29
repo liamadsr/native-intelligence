@@ -300,3 +300,37 @@ describe('GET /api/billing/status — subscription row selection', () => {
     expect(body.plan.name).toBe('free')
   })
 })
+
+describe('GET /api/billing/status — free_account', () => {
+  const NOTHING = {
+    subscriptions: { data: [], error: null },
+    ai_user_plans: { data: null, error: null },
+    ai_plan_definitions: { data: [], error: null },
+    ai_user_credits: { data: null, error: null },
+  }
+  const ACTIVE = {
+    status: 'active',
+    stripe_subscription_id: 'sub_1',
+    stripe_customer_id: 'cus_1',
+    current_period_start: '2026-07-01T00:00:00.000Z',
+    current_period_end: '2099-01-01T00:00:00.000Z',
+    cancel_at_period_end: false,
+    created_at: '2026-06-01T00:00:00.000Z',
+  }
+
+  it('is true on a free account', async () => {
+    mountSupabase({ tables: NOTHING, rpc: { my_free_account: { data: true, error: null } } })
+    const body = await (await GET()).json()
+    expect(body.free_account).toBe(true)
+    expect(body).not.toHaveProperty('open_trial')
+  })
+
+  it('is false without one, on a server that has none, and while a subscription wins over it', async () => {
+    mountSupabase({ tables: NOTHING, rpc: { my_free_account: { data: false, error: null } } })
+    expect((await (await GET()).json()).free_account).toBe(false)
+    mountSupabase({ tables: NOTHING, rpc: { my_free_account: { data: null, error: { message: 'no function' } } } })
+    expect((await (await GET()).json()).free_account).toBe(false)
+    mountSupabase({ tables: { ...NOTHING, subscriptions: { data: [ACTIVE], error: null } }, rpc: { my_free_account: { data: true, error: null } } })
+    expect((await (await GET()).json()).free_account).toBe(false)
+  })
+})

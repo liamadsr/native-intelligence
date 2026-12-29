@@ -1,3 +1,4 @@
+import { isFreeAccountError } from '@/lib/billing/free-account.server'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { usageProviderLabel } from '@/lib/ai/models'
 import { logUsage } from '@/lib/ai/auth'
@@ -62,7 +63,12 @@ export async function generateCaptureTitle(
 
 Summary:
 ${capture.ai_summary.slice(0, 2000)}`,
+  }).catch((err: unknown) => {
+    // A free account keeps the title it has.
+    if (isFreeAccountError(err)) return null
+    throw err
   })
+  if (!result) return { status: 'skipped', reason: 'A free account doesn’t use our models' }
 
   // Bare app id the session ran on; eve's cost signal is 0/absent → null →
   // omitted, so log_ai_usage prices the row from ai_model_costs.
