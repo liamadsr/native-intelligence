@@ -133,4 +133,12 @@ describe('the code', () => {
       expect(renderToStaticMarkup(createElement(AgentDot, { state }))).toContain(`data-agent-dot="${state}"`)
     }
   })
+
+  it('fetches the orb on demand, and draws the plain dot until then', () => {
+    const source = readFileSync(join(process.cwd(), 'src/components/landing/agent-dot.tsx'), 'utf8')
+    expect(source).not.toMatch(/^import (?!type ).*ni-orb/m)
+    expect(source).toContain("import('@/components/agent-orb/ni-orb')")
+    expect(renderToStaticMarkup(createElement(AgentDot, { state: 'home' }))).toContain('ni-dot-flat')
+    expect(renderToStaticMarkup(createElement(AgentDot, { state: 'working' }))).not.toContain('<canvas')
+  })
 })
