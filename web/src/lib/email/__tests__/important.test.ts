@@ -101,6 +101,12 @@ describe('kept', () => {
     expect(await threadIncoming(db as never, copy({ provider_message_id: 'm2' }), { ...BANK, name: null })).toEqual({ reason: null, kind: null, sender: { ...BANK, name: BANK.email }, rule: null })
   })
 
+  it('a week after it came, one that was opened is only in Mail; one still unread when opened was in Incoming', async () => {
+    const old = { important_reason: 'security', important_at: new Date(Date.now() - 8 * 86_400_000).toISOString() }
+    expect((await threadIncoming(db as never, copy({ ...old, is_unread: false }), BANK))?.reason).toBeNull()
+    expect((await threadIncoming(db as never, copy({ ...old, is_unread: true }), BANK))?.reason).toBe('security')
+  })
+
   it('no menu for mail that can’t be in Incoming, or before the migration', async () => {
     expect(await threadIncoming(db as never, copy({ folder: 'archive' }), BANK)).toBeNull()
     expect(await threadIncoming(db as never, copy({ last_message_at: '2026-12-01T00:00:00Z', local_archived_at: '2026-12-02T00:00:00Z' }), BANK)).toBeNull()

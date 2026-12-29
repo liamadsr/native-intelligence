@@ -62,6 +62,21 @@ describe('POST threads/[threadId]/incoming', () => {
     expect(mail()).toMatchObject({ important_reason: 'other', important_message_id: 'm1' })
   })
 
+  it('one that left after its seven days comes back as new, with its reason', async () => {
+    mail().important_at = '2026-01-01T00:00:00.000Z'
+    await tap({ action: 'show' })
+    expect(mail().important_reason).toBe('security')
+    expect(Date.now() - Date.parse(String(mail().important_at))).toBeLessThan(60_000)
+  })
+
+  it('Undo puts a rule back as old as it was: the last thing said still wins', async () => {
+    const monday = '2026-12-21T09:00:00.000Z'
+    fake.seed('email_incoming_rule', [{ user_id: 'u1', sender: 'alerts@harborline.example', kind: 'account_or_security', show: 'always', updated_at: monday }])
+    const out = await tap({ action: 'never', rule: RULE })
+    await tap({ undo: out.body.before })
+    expect(fake.rows('email_incoming_rule')[0]).toMatchObject({ show: 'always', updated_at: monday })
+  })
+
   it('Undo leaves an email with a newer message as it is', async () => {
     const out = await tap({ action: 'take_out' })
     for (const r of fake.rows('email_thread_index')) r.provider_message_id = 'm2'

@@ -81,6 +81,7 @@ describe('understandArrivals', () => {
   let threads: Record<string, EmailThreadForAI | null>
   const decide = vi.fn()
   const send = vi.fn(async () => ({}))
+  const checkTrust = vi.fn()
 
   const thread = (id: string, messages: EmailMessageForAI[]): EmailThreadForAI =>
     ({ threadId: id, subject: 's', messages, participantEmails: [], source: 'provider' }) as EmailThreadForAI
@@ -91,6 +92,7 @@ describe('understandArrivals', () => {
       blocked: async () => null,
       readThread: async (_u, id) => threads[id] ?? null,
       decide,
+      checkTrust,
       timeZone: async () => 'America/New_York',
       record: { send },
       nowMs: NOW,
@@ -111,6 +113,7 @@ describe('understandArrivals', () => {
     }
     decide.mockReset().mockResolvedValue({ status: 'accepted', value: value(), inferenceId: 'inf', version: 'email-understand-v1' })
     send.mockClear()
+    checkTrust.mockReset().mockResolvedValue(null)
   })
 
   it('reads each thread live, asks Jev with now in the person’s zone, and records one email.arrived each; a stale index or the person’s own message is skipped', async () => {
@@ -195,6 +198,24 @@ describe('understandArrivals', () => {
     db.seed('email_incoming_rule', [rule('any', 'always')])
     await run(['t1'])
     expect(row().important_reason).toBeNull()
+  })
+
+  it('mail about to be marked is checked for phishing first: flagged or unchecked, it stays out; the rest is never asked about', async () => {
+    row().account_id = 'acct'
+    checkTrust.mockResolvedValue('suspicious')
+    const consider = vi.fn(async () => 'closed' as const)
+    await run(['t1'], { mailDone: () => ({ consider, closed: () => 0 }) })
+    expect(checkTrust).toHaveBeenCalledWith(db, expect.objectContaining({ userId: 'u', accountId: 'acct', read: expect.objectContaining({ threadId: 't1', revision: 'm1' }) }))
+    expect(row().important_reason ?? null).toBeNull()
+    expect(consider).toHaveBeenCalledWith(expect.objectContaining({ trust: 'suspicious' }))
+    row().trust = null
+    checkTrust.mockResolvedValue('unread')
+    await run(['t1'])
+    expect(row().important_reason ?? null).toBeNull()
+    checkTrust.mockClear()
+    decide.mockResolvedValue({ status: 'accepted', value: value({ shouldKnow: false }) })
+    await run(['t1'])
+    expect(checkTrust).not.toHaveBeenCalled()
   })
 
   it('mail filed as a newsletter reaches the agent only when the person should know, and never the to-dos', async () => {

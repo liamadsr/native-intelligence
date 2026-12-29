@@ -7,7 +7,7 @@
  */
 import { toast } from '@/lib/toast'
 import { incomingAfter, ruleSubject, type IncomingAction, type ThreadIncoming } from '@/lib/email/important'
-import { dropFromInbox, refreshInbox } from '@/components/inbox/inbox-store'
+import { backInInbox, dropFromInbox, refreshInbox } from '@/components/inbox/inbox-store'
 
 export interface IncomingChange {
   threadId: string
@@ -43,6 +43,7 @@ export async function changeIncoming(change: IncomingChange): Promise<void> {
   const written = action === 'take_out' || action === 'never' ? drop(threadId, accountId) : null
   const res = await post({ action, ...(action === 'never' || action === 'always' ? { rule: { sender: incoming.sender?.email, kind: incoming.kind ?? 'any' } } : {}) })
   written?.()
+  if (!written && res?.ok) backInInbox(threadId, accountId)
   refreshInbox()
   if (!res?.ok) {
     onChange?.(incoming)
@@ -57,6 +58,7 @@ export async function changeIncoming(change: IncomingChange): Promise<void> {
           onClick: () => {
             onChange?.(incoming)
             void post({ undo: before }).then((back) => {
+              if (written && back?.ok) backInInbox(threadId, accountId)
               refreshInbox()
               if (back?.ok) return
               onChange?.(incomingAfter(incoming, action))

@@ -8,7 +8,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { EMAIL_KINDS, type EmailKind } from '@/lib/ai/decisions/tasks/email-understand'
 import { agentEventKey } from '@/lib/agent-events/types'
 import { isMissingColumnError } from '@/lib/mcp-client/public-row'
-import { isImportantReason, type ImportantReason, type RuleKind, type ThreadIncoming } from './important'
+import { IMPORTANT_READ_MS, isImportantReason, type ImportantReason, type RuleKind, type ThreadIncoming } from './important'
 import { archivedHereSinceNewest } from './local-archive'
 
 /** A read or write that failed because migration 745 isn't applied yet. */
@@ -49,11 +49,21 @@ export async function writeImportant(supabase: SupabaseClient, ref: ThreadRef, n
   return (data ?? []).length
 }
 
-/** The person answered: whatever made it important is dealt with. Every copy, whatever its newest message. Never throws. */
-export async function clearImportantOnReply(supabase: SupabaseClient, ref: { userId: string; accountId?: string | null; threadId: string }): Promise<void> {
+/** Marked over seven days ago: once opened, it is out of Incoming (inbox/read.ts), whatever the row still says. Pure. */
+export function importantExpired(at: unknown, nowMs = Date.now()): boolean {
+  return typeof at === 'string' && nowMs - Date.parse(at) > IMPORTANT_READ_MS
+}
+
+/**
+ * The person answered: whatever made it important is dealt with. Every copy.
+ * `reply`: the reply's own message id, when it was read from the mailbox; a
+ * mark made about it since (they chose to show it) stays. Never throws.
+ */
+export async function clearImportantOnReply(supabase: SupabaseClient, ref: { userId: string; accountId?: string | null; threadId: string; reply?: string | null }): Promise<void> {
   try {
     let query = supabase.from('email_thread_index').update(EMPTY).eq('user_id', ref.userId).eq('provider_thread_id', ref.threadId)
     if (ref.accountId) query = query.eq('account_id', ref.accountId)
+    if (ref.reply) query = query.neq('important_message_id', ref.reply)
     const { error } = await query
     if (error && !isPre745Error(error)) console.warn('[important-mail] not cleared after a reply:', error.message)
   } catch (err) {
@@ -96,10 +106,10 @@ export function ruleFor(rules: readonly IncomingRule[] | undefined, kind: EmailK
   return fits.sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))[0]?.show ?? null
 }
 
-/** Keep a rule, or (`show` null) drop it. Throws on a failed write. */
-export async function writeRule(supabase: SupabaseClient, userId: string, rule: { sender: string; kind: RuleKind; show: 'always' | 'never' | null }): Promise<void> {
+/** Keep a rule, or (`show` null) drop it. `at`: when it was said (Undo puts back the old one; the last said wins). Throws on a failed write. */
+export async function writeRule(supabase: SupabaseClient, userId: string, rule: { sender: string; kind: RuleKind; show: 'always' | 'never' | null; at?: string | null }): Promise<void> {
   const { error } = rule.show
-    ? await supabase.from('email_incoming_rule').upsert({ user_id: userId, sender: rule.sender, kind: rule.kind, show: rule.show, updated_at: new Date().toISOString() }, { onConflict: 'user_id,sender,kind' })
+    ? await supabase.from('email_incoming_rule').upsert({ user_id: userId, sender: rule.sender, kind: rule.kind, show: rule.show, updated_at: rule.at ?? new Date().toISOString() }, { onConflict: 'user_id,sender,kind' })
     : await supabase.from('email_incoming_rule').delete().eq('user_id', userId).eq('sender', rule.sender).eq('kind', rule.kind)
   if (error) throw Object.assign(new Error(`rule write failed: ${error.message}`), { code: error.code })
 }
@@ -136,7 +146,8 @@ export async function threadIncoming(
     const email = sender?.email.trim().toLowerCase() || null
     const [kind, rules] = await Promise.all([understoodKind(supabase, ref, row.provider_message_id), incomingRules(supabase, ref.userId, [email])])
     return {
-      reason: isImportantReason(row.important_reason) ? row.important_reason : null,
+      // Unread when opened, it was still in Incoming, however old.
+      reason: isImportantReason(row.important_reason) && (row.is_unread === true || !importantExpired(row.important_at)) ? row.important_reason : null,
       kind,
       sender: email ? { email, name: sender?.name?.trim() || email } : null,
       rule: email ? ruleFor(rules.get(email), kind) : null,

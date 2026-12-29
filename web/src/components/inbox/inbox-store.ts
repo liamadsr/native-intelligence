@@ -300,10 +300,11 @@ function withoutDone(items: readonly InboxItem[]): InboxItem[] {
 }
 
 /**
- * Emails being taken out of Incoming, until that is written: a read that
- * crosses the write doesn't put the row back.
+ * Emails being taken out of Incoming: a read that crosses the write doesn't
+ * put the row back. Once written, each holds until a read started after that
+ * (its number) is shown.
  */
-const leaving = new Set<string>()
+const leaving = new Map<string, number>()
 const threadKey = (threadId: string, accountId: string | null) => `${accountId ?? ''}:${threadId}`
 const stays = (item: InboxItem): boolean => !leaving.has(mailThreadOf(item) ?? '')
 
@@ -334,6 +335,7 @@ export async function loadInbox(): Promise<void> {
   // What was marked done stays gone, whatever a later read says, until there is news in it (DoneRecord).
   if (read < readShown) return
   readShown = read
+  for (const [key, from] of leaving) if (read >= from) leaving.delete(key)
   const json: InboxData = { items: withoutDone(items).filter(stays), held: withoutDone(held).filter(stays), mail: Array.isArray(raw.mail) ? raw.mail : [] }
   set({ failed: false, data: json })
   if (json.mail.length > 0) void fillHeaders(json.mail).then(() => set({ headers: state.headers + 1 }))
@@ -516,9 +518,17 @@ export function dropFromInbox(threadId: string, accountId: string | null, rows?:
   const isIt = (i: InboxItem) => i.open.kind === 'mail' && i.open.providerThreadId === threadId && (!accountId || i.open.accountId === accountId)
   const item = [...(state.data?.items ?? []), ...(state.data?.held ?? [])].find(isIt)
   const key = threadKey(threadId, item?.open.kind === 'mail' ? item.open.accountId : accountId)
-  leaving.add(key)
+  leaving.set(key, Infinity)
   if (item) leaveList(item, rows)
-  return () => leaving.delete(key)
+  return () => void leaving.set(key, readsStarted + 1)
+}
+
+/** An email the person put in Incoming: a Done kept on this device no longer hides it. */
+export function backInInbox(threadId: string, accountId: string | null): void {
+  const map = done()
+  let changed = false
+  for (const [key, rec] of [...map]) if (rec.thread === threadKey(threadId, accountId) && forget(map, key)) changed = true
+  if (changed) saveDone()
 }
 
 /** Done. `rows`: see leaveList. */

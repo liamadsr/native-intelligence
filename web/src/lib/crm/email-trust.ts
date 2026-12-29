@@ -18,7 +18,8 @@
  *   - uncertain or safe: today's path.
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
-import type { EmailTrust } from '@/lib/ai/decisions/tasks/email-reply'
+import type { EmailReplyInput, EmailTrust } from '@/lib/ai/decisions/tasks/email-reply'
+import { runDecision } from '@/lib/ai/decisions/run-decision'
 import { recordAgentEvents } from '@/lib/agent-events/record'
 import { agentEventKey } from '@/lib/agent-events/types'
 
@@ -31,6 +32,35 @@ export type ThreadTrustMark = 'suspicious' | 'injection'
 /** The mark an enforced verdict writes, or null for one that writes nothing. */
 export function trustMarkFor(trust: EmailTrust): ThreadTrustMark | null {
   return trust === 'phishing' ? 'suspicious' : trust === 'injection' ? 'injection' : null
+}
+
+/**
+ * Is this message phishing? Asked before automated mail is shown as important
+ * (email/understand-arrivals.ts): such mail never meets the reply gate, whose
+ * call asks it for the rest. The trust questions alone; a flagged thread is
+ * marked, as the gate marks it. 'unread' when Jev couldn't answer. Never throws.
+ */
+export async function checkThreadTrust(
+  supabase: SupabaseClient,
+  thread: { userId: string; workspaceId: string; accountId: string | null; runId: string; read: Pick<EmailReplyInput, 'mailbox' | 'threadId' | 'revision' | 'knownSender' | 'attachmentsUnseen' | 'messages'> },
+): Promise<ThreadTrustMark | null | 'unread'> {
+  const { userId, workspaceId, accountId, runId, read } = thread
+  if (!EMAIL_TRUST_ENFORCE) return null
+  try {
+    const result = await runDecision('email.reply_required', {
+      mailbox: read.mailbox, threadId: read.threadId, revision: read.revision, ...(accountId ? { mailboxId: accountId } : {}),
+      ...(read.knownSender ? { knownSender: true } : {}), ...(read.attachmentsUnseen ? { attachmentsUnseen: true } : {}),
+      complete: false, trustOnly: true, preferences: 'Only the trust questions are asked.', messages: read.messages,
+    }, { userId, workspaceId, runId, mode: 'enforce' })
+    if (result.status !== 'accepted') return 'unread'
+    const mark = trustMarkFor(result.value.trust)
+    if (mark && accountId) {
+      await markThreadTrust(supabase, { userId, accountId, providerThreadId: read.threadId, trust: mark, messageId: read.revision, inferenceId: result.inferenceId ?? null })
+    }
+    return mark
+  } catch {
+    return 'unread'
+  }
 }
 
 /**

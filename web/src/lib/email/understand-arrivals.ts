@@ -50,6 +50,7 @@ import { readMemberTimeZone } from '@/lib/agent-events/member-time-zone'
 import { draftNowLabel } from '@/lib/crm/email-drafts'
 import { readAgentPausedState, type AgentPausedState } from '@/lib/work/agent-paused'
 import { currentThreadTrust } from '@/lib/agent-events/email'
+import { checkThreadTrust } from '@/lib/crm/email-trust'
 import { draftingBlocked } from './arrival-drafts'
 import { incomingRules, isPre745Error, ruleFor, writeImportant } from './important-store'
 import { mailDonePass, type MailDonePass } from './action-done-from-mail'
@@ -83,6 +84,8 @@ export interface UnderstandArrivalsDeps {
   blocked?: (supabase: SupabaseClient, userId: string, workspaceId: string) => Promise<'dormant' | 'usage' | null>
   readThread?: (userId: string, threadId: string, workspaceId: string, opts: { accountId: string | null; provider: 'google' | 'microsoft' }) => Promise<EmailThreadForAI | null>
   decide?: (input: EmailUnderstandInput, ctx: { userId: string; workspaceId: string; runId: string }) => Promise<DecisionResult<EmailUnderstandValue>>
+  /** The phishing check for mail about to be marked important (default: checkThreadTrust). */
+  checkTrust?: typeof checkThreadTrust
   timeZone?: (supabase: SupabaseClient, person: { workspaceId: string; userId: string }) => Promise<string>
   record?: RecordAgentEventsDeps
   /** The pass's to-do closer (default: mailDonePass); null closes nothing. */
@@ -203,15 +206,16 @@ async function understoodToday(supabase: SupabaseClient, args: Pick<UnderstandAr
  * Mark the email important, empty the mark, or leave it, for the message just
  * read (every workspace's copy, while it is still the newest). Mail that looks
  * like phishing is never important: "Security alert" is what it pretends to be.
+ * Nor is mail that couldn't be checked for it; it stays in Mail.
  * Never throws.
  */
 async function keepImportant(
   supabase: SupabaseClient,
   args: Pick<UnderstandArrivalsArgs, 'userId' | 'accountId'>,
-  read: { threadId: string; messageId: string; value: EmailUnderstandValue | null; rule: 'always' | 'never' | null; suspicious: boolean; nowMs: number },
+  read: { threadId: string; messageId: string; value: EmailUnderstandValue | null; rule: 'always' | 'never' | null; trust: 'suspicious' | 'injection' | 'unread' | null; nowMs: number },
 ): Promise<void> {
   const know = read.value?.shouldKnow ?? null
-  const show = read.suspicious || read.rule === 'never' ? false : read.rule === 'always' ? true : know
+  const show = read.trust === 'suspicious' || read.trust === 'unread' || read.rule === 'never' ? false : read.rule === 'always' ? true : know
   if (show === null) return
   try {
     await writeImportant(supabase, { userId: args.userId, accountId: args.accountId, threadId: read.threadId }, read.messageId, show
@@ -279,14 +283,14 @@ export async function understandArrivals(
         const decided = await decide(input, { userId: args.userId, workspaceId: args.workspaceId, runId: String(row.id) })
         result.understood += 1
         const value = decided.status === 'accepted' ? decided.value : null
-        await keepImportant(supabase, args, {
-          threadId,
-          messageId: latest.messageId,
-          value,
-          rule: from ? ruleFor(rules.get(from), value?.kind ?? null) : null,
-          suspicious: currentThreadTrust(row) === 'suspicious',
-          nowMs,
-        })
+        const rule = from ? ruleFor(rules.get(from), value?.kind ?? null) : null
+        // Asked only about mail that would be shown, unless the reply gate has marked this message already.
+        let trust: ReturnType<typeof currentThreadTrust> | 'unread' = currentThreadTrust(row)
+        if (trust === null && rule !== 'never' && (rule === 'always' || value?.shouldKnow === true)) {
+          trust = await (deps.checkTrust ?? checkThreadTrust)(supabase, { userId: args.userId, workspaceId: args.workspaceId, accountId: args.accountId, runId: String(row.id), read: input })
+          if (trust === 'suspicious' || trust === 'injection') row.trust = trust
+        }
+        await keepImportant(supabase, args, { threadId, messageId: latest.messageId, value, rule, trust, nowMs })
         if (!value) continue
         // It carries an unsubscribe link: news to the agent only when the person should know.
         const newsletter = row.auto_classified === 'newsletter'

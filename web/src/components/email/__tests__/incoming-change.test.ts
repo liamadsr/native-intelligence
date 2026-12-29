@@ -12,7 +12,7 @@ vi.mock('@/lib/toast', () => ({
     success: (msg: string, opts?: { action?: { onClick: () => void } }) => toasts.success.push({ msg, undo: opts?.action?.onClick }),
   }),
 }))
-const { __resetInboxStoreForTests, inboxState, loadInbox, useInbox } = await import('@/components/inbox/inbox-store')
+const { __resetInboxStoreForTests, DONE_STORAGE_KEY, inboxState, loadInbox, useInbox } = await import('@/components/inbox/inbox-store')
 const { changeIncoming } = await import('../incoming-change')
 
 const alert: ThreadIncoming = { reason: 'security', kind: 'account_or_security', sender: { email: 'alerts@harborline.example', name: 'Harborline Bank' }, rule: null }
@@ -70,6 +70,31 @@ describe('changeIncoming', () => {
     await settle()
     await settle()
     expect(posts).toEqual([{ account: 'acct', action: 'take_out' }, { account: 'acct', undo: { newest: 'm1' } }])
+    expect(keys()).toEqual(['mail:t1', 'mail:t2'])
+  })
+
+  it('a read that started before the write and lands after it doesn’t put the row back', async () => {
+    let late = () => {}
+    const real = globalThis.fetch
+    vi.stubGlobal('fetch', vi.fn((url: string, init?: RequestInit) => {
+      if (String(url).endsWith('/incoming')) return real(url, init)
+      const body = JSON.stringify({ items: listed, held: [], mail: [] })
+      return new Promise<Response>((r) => { late = () => r(new Response(body)) })
+    }))
+    const early = loadInbox()
+    const landEarly = late
+    await change('take_out')
+    landEarly()
+    await early
+    expect(keys()).toEqual(['mail:t2'])
+  })
+
+  it('show: an earlier Done on this device no longer hides it', async () => {
+    window.localStorage.setItem(DONE_STORAGE_KEY, JSON.stringify({ 'mail:t1': { at: '2026-12-28T10:00:00Z', since: Date.now(), thread: 'acct:pt1' } }))
+    await loadInbox()
+    expect(keys()).toEqual(['mail:t2'])
+    await change('show')
+    await settle()
     expect(keys()).toEqual(['mail:t1', 'mail:t2'])
   })
 

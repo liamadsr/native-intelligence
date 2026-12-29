@@ -3,7 +3,7 @@ import { getServiceClient } from '@/lib/admin'
 import { requireWorkspace } from '@/lib/api-auth'
 import { badRequest, notFound, serverError } from '@/lib/api-errors'
 import { isImportantReason, isRuleKind, type IncomingAction, type RuleKind } from '@/lib/email/important'
-import { incomingRules, writeImportant, writeRule, type ImportantMark } from '@/lib/email/important-store'
+import { importantExpired, incomingRules, writeImportant, writeRule, type ImportantMark } from '@/lib/email/important-store'
 
 const ACTIONS = new Set<string>(['take_out', 'show', 'never', 'always'])
 
@@ -12,7 +12,7 @@ interface Before {
   /** The newest message then: a newer one is another question, and stays as it is. */
   newest: string
   important: ImportantMark | null
-  rule: { sender: string; kind: RuleKind; show: 'always' | 'never' | null } | null
+  rule: { sender: string; kind: RuleKind; show: 'always' | 'never' | null; at: string | null } | null
 }
 
 type Rule = { sender: string; kind: RuleKind }
@@ -37,7 +37,10 @@ function beforeOf(value: unknown): Before | null {
     const named = ruleOf(b.rule)
     const show = (b.rule as { show?: unknown }).show ?? null
     if (!named || (show !== null && show !== 'always' && show !== 'never')) return null
-    rule = { ...named, show }
+    const at = (b.rule as { at?: unknown }).at
+    const said = typeof at === 'string' ? Date.parse(at) : NaN
+    // When it was said decides which rule wins: never later than now.
+    rule = { ...named, show, at: Number.isFinite(said) ? new Date(Math.min(said, Date.now())).toISOString() : null }
   }
   return { newest: b.newest, important, rule }
 }
@@ -95,12 +98,13 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const before: Before = { newest, important, rule: null }
     if (rule) {
       const kept = (await incomingRules(admin, user.id, [rule.sender])).get(rule.sender)?.find((r) => r.kind === rule.kind)
-      before.rule = { ...rule, show: kept?.show ?? null }
+      before.rule = { ...rule, show: kept?.show ?? null, at: kept?.updatedAt ?? null }
       await writeRule(admin, user.id, { ...rule, show: action as 'always' | 'never' })
     }
     const leaves = action === 'take_out' || action === 'never'
-    if (leaves || !important) {
-      await writeImportant(admin, ref, newest, leaves ? null : { reason: 'other', messageId: newest, at: new Date().toISOString() })
+    // One that left after its seven days comes back as new.
+    if (leaves || !important || importantExpired(important.at)) {
+      await writeImportant(admin, ref, newest, leaves ? null : { reason: important?.reason ?? 'other', messageId: newest, at: new Date().toISOString() })
     }
     return NextResponse.json({ before })
   } catch (err) {

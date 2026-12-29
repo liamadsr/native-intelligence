@@ -4,7 +4,7 @@
 import { useEffect, useState } from 'react'
 import { InboxView } from '@/components/inbox/inbox-view'
 import { AppToaster } from '@/components/toast/app-toaster'
-import type { ImportantReason, RuleKind, ThreadIncoming } from '@/lib/email/important'
+import type { ImportantReason, ThreadIncoming } from '@/lib/email/important'
 import { mailItems, type InboxMailRow } from '@/lib/inbox/items'
 
 const ME = 'alex@fernhill.example'
@@ -18,14 +18,14 @@ interface Mail {
   reply?: boolean
   category: string
   reason: ImportantReason | null
-  kind: RuleKind
+  kind: ThreadIncoming['kind']
 }
 
 const START: Mail[] = [
   { id: 'bank', from: { name: 'Harborline Bank', email: 'alerts@harborline.example' }, subject: 'New sign-in to your account', minutes: 18, category: 'notification', reason: 'security', kind: 'account_or_security', text: 'Hi Alex,\n\nSomeone signed in to your Harborline account today at 10:01 AM, from a Windows computer in Newark.\n\nIf this was you, there’s nothing to do.\n\nIf it wasn’t, open the Harborline app and choose Lock my account.\n\nHarborline Bank' },
-  { id: 'rollout', from: { name: 'Hannah Cole', email: 'hannah@larkspur.example' }, subject: 'Re: January rollout dates', minutes: 60, reply: true, category: 'personal', reason: null, kind: 'person', text: 'Hi Alex,\n\nJanuary 11 works for the first shop. For the second one we would need to push to the 18th.\n\nThanks,\nHannah' },
+  { id: 'rollout', from: { name: 'Hannah Cole', email: 'hannah@larkspur.example' }, subject: 'Re: January rollout dates', minutes: 60, reply: true, category: 'personal', reason: null, kind: 'conversation', text: 'Hi Alex,\n\nJanuary 11 works for the first shop. For the second one we would need to push to the 18th.\n\nThanks,\nHannah' },
   { id: 'flight', from: { name: 'Skyway Air', email: 'trips@skyway.example' }, subject: 'Your 9:40 flight now leaves at 11:15', minutes: 125, category: 'notification', reason: 'plans', kind: 'meeting', text: 'Your flight on Tuesday now leaves at 11:15 AM.' },
-  { id: 'payment', from: { name: 'Cloudpost', email: 'billing@cloudpost.example' }, subject: 'Your December payment didn’t go through', minutes: 185, category: 'transactional', reason: 'payment', kind: 'receipt_or_statement', text: 'We couldn’t charge your card for December.' },
+  { id: 'payment', from: { name: 'Cloudpost', email: 'billing@cloudpost.example' }, subject: 'Your December payment didn’t go through', minutes: 185, category: 'transactional', reason: 'payment', kind: 'receipt_or_bill', text: 'We couldn’t charge your card for December.' },
   { id: 'parcel', from: { name: 'Tilden Books', email: 'post@tilden.example' }, subject: 'Your order is on its way', minutes: 200, category: 'notification', reason: null, kind: 'delivery', text: 'Your order leaves our shop today.' },
 ]
 

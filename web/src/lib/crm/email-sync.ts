@@ -465,7 +465,8 @@ async function writeThreadCopies(
     if (existingThread) {
       const sameNewest = !!existingThread.provider_message_id && existingThread.provider_message_id === threadData.provider_message_id
       if (sameNewest && typeof existingThread.needs_reply === 'boolean') delete row.needs_reply
-      if (!sameNewest && opts.answered) answered = true
+      // Outlook's listing can't tell a sent reply from a draft, and writes its id: the read that can may find it there already.
+      if (opts.answered && (!sameNewest || threadData.provider === 'microsoft')) answered = true
       let write: Record<string, unknown> = row
       let mailboxState = opts.mailboxState ?? []
       const readsInbox = threadData.folder === 'inbox'
@@ -500,7 +501,7 @@ async function writeThreadCopies(
       }
     }
   }
-  if (answered) await clearImportantOnReply(supabaseAdmin, { userId, accountId, threadId })
+  if (answered) await clearImportantOnReply(supabaseAdmin, { userId, accountId, threadId, reply: threadData.provider_message_id as string | null })
 }
 
 type ExistingCopy = { id: string; account_id: string | null; provider_message_id?: string | null; needs_reply?: boolean | null } & LocalArchiveMark
