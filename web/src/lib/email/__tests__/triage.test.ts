@@ -12,7 +12,7 @@ import { makeFakeSupabase, type FakeSupabase } from '@/lib/work/__tests__/fake-s
 let db: FakeSupabase
 
 /** What the provider says about each thread when it is re-read. */
-let providerSays: Record<string, { provider_message_id: string; needs_reply: boolean; auto_classified: string; is_draft?: boolean; from_email?: string }>
+let providerSays: Record<string, { provider_message_id: string; needs_reply: boolean; auto_classified: string; is_draft?: boolean; from_email?: string; label_ids?: string[] }>
 
 const hoisted = vi.hoisted(() => ({
   indexGmailThread: vi.fn(),
