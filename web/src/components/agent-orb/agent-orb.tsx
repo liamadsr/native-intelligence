@@ -15,6 +15,15 @@
  * - It moves only while someone is watching (useWatched, as AgentBot does).
  *   Where the window never has the focus (the talk circle), or the person
  *   talks without touching anything (voice), pass `watched`.
+ *
+ * What it costs, measured 2026-12-29 in a WKWebView (the desktop app's engine)
+ * on an M5 Max, percent of one core, app, page and GPU process together:
+ *
+ *                    20px   56px   132px
+ *   working, one       7     10      11     (AgentBot while it moves: 22-26)
+ *   working, eight    15     28      29     (AgentBot while it moves: 106-129)
+ *   resting, one       0      2       1     (still, a look round now and then)
+ *   resting, eight     0      6       7
  */
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react'
 import { useIsDark } from '@/hooks/use-is-dark'
