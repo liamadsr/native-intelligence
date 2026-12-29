@@ -136,6 +136,7 @@ describe("the owner's inbox", () => {
     expect(line).toContain('already chose a time (its requested dates, or their notes)')
     expect(line).toContain('offer to book it, and on their yes call book_quote')
     expect(line).toContain('if the quote has a price, call send_quote now')
+    expect(line).toContain('When it answers anything else, no card was made: tell the person')
     expect(line).toContain('ask for the price, and when they name it call send_quote')
     expect(line).toContain('send_payment_link')
     expect(line).toContain('[quote q-1]')
