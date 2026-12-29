@@ -1,7 +1,6 @@
 import { createClient } from '@/lib/supabase/server'
 import { getServiceClient } from '@/lib/admin'
 import { badRequest, serverError } from '@/lib/api-errors'
-import { AGENT_LOOK_PROFILE_FIELD, parseAgentLook } from '@/lib/bots/agent-look'
 import { ASSISTANT_NAME_PROFILE_FIELD, checkAssistantName, sanitizeAssistantName } from '@/lib/voice/assistant-name'
 import { RAIL_PAGES_PROFILE_FIELD, RAIL_PREFS_MAX_IDS, parseRailPrefs } from '@/lib/rail-prefs'
 import { NextResponse, type NextRequest } from 'next/server'
@@ -14,10 +13,10 @@ import { NextResponse, type NextRequest } from 'next/server'
  *  • the workspace menu's "Show all workspaces" switch (lib/workspace-span):
  *    one boolean. `null` from the GET means the account has never saved one
  *    (the client then carries its device's answer up once);
- *  • the agent's look and name (lib/account-setting.ts, read by
- *    lib/bots/agent-look-store and lib/voice/assistant-name-store): checked
- *    on the way in and on the way out against the same rules the device uses.
- *    `null` from the GET means the account has none (the default stands in);
+ *  • the agent's name (lib/account-setting.ts, read by
+ *    lib/voice/assistant-name-store): checked on the way in and on the way
+ *    out against the same rules the device uses. `null` from the GET means
+ *    the account has none (the default stands in);
  *  • the app rail's bar (lib/rail-prefs.ts): `{ order, hidden }`, two lists
  *    of short page ids, capped; `null` from the GET is the default bar.
  */
@@ -45,7 +44,6 @@ export async function GET() {
     avatar_url: user.user_metadata?.avatar_url || null,
     created_at: user.created_at,
     show_all_workspaces: showAllWorkspacesOf(user.user_metadata),
-    [AGENT_LOOK_PROFILE_FIELD]: parseAgentLook(user.user_metadata?.[AGENT_LOOK_PROFILE_FIELD]),
     [ASSISTANT_NAME_PROFILE_FIELD]: sanitizeAssistantName(user.user_metadata?.[ASSISTANT_NAME_PROFILE_FIELD]),
     [RAIL_PAGES_PROFILE_FIELD]: parseRailPrefs(user.user_metadata?.[RAIL_PAGES_PROFILE_FIELD]),
   })
@@ -63,15 +61,12 @@ export async function PATCH(request: NextRequest) {
 
   const body = await request.json()
   const { full_name, show_all_workspaces } = body as { full_name?: string; show_all_workspaces?: unknown }
-  const rawLook = (body as Record<string, unknown>)[AGENT_LOOK_PROFILE_FIELD]
   const rawName = (body as Record<string, unknown>)[ASSISTANT_NAME_PROFILE_FIELD]
   const rawRail = (body as Record<string, unknown>)[RAIL_PAGES_PROFILE_FIELD]
 
   if (show_all_workspaces !== undefined && typeof show_all_workspaces !== 'boolean') {
     return badRequest('show_all_workspaces must be a boolean')
   }
-  const look = rawLook === undefined ? undefined : parseAgentLook(rawLook)
-  if (look === null) return badRequest(`${AGENT_LOOK_PROFILE_FIELD} is not a look`)
   const railPages = rawRail === undefined ? undefined : parseRailPrefs(rawRail)
   if (railPages === null) {
     return badRequest(`${RAIL_PAGES_PROFILE_FIELD} must be { order, hidden }: lists of page ids, at most ${RAIL_PREFS_MAX_IDS} each`)
@@ -103,7 +98,6 @@ export async function PATCH(request: NextRequest) {
 
   const settings: Record<string, unknown> = {}
   if (show_all_workspaces !== undefined) settings[SHOW_ALL_WORKSPACES_KEY] = show_all_workspaces
-  if (look) settings[AGENT_LOOK_PROFILE_FIELD] = look
   if (assistantName !== undefined) settings[ASSISTANT_NAME_PROFILE_FIELD] = assistantName
   if (railPages) settings[RAIL_PAGES_PROFILE_FIELD] = railPages
 

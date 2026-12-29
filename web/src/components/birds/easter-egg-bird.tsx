@@ -2,24 +2,21 @@
 
 /**
  * The voice bird on screen (voice-bird.ts has the summon, hatch and leave):
- * the agent's own bot (bots/agent-bot.tsx: the easter egg kept its bird's
- * name when Liam took the faces back to `bot-avatars`' shapes, 2026-10-23) in
- * a fixed layer over the app, there while the main chat's voice mode runs.
- * Click it and it leaves (voice mode ends). It works while the agent thinks,
- * and idles while it speaks or listens; it moves in short bursts
- * (agent-bot.tsx: VOICE_BOT_BURST_MS on each phase change and each hop, so
- * about a quarter of the time), still in between. It stands on its shape's
- * base (agentLookFeet), whatever look the person picked.
+ * the agent's orb (agent-orb/agent-orb.tsx: the easter egg kept its bird's
+ * name) in a fixed layer over the app, there while the main chat's voice mode
+ * runs. Click it and it leaves (voice mode ends). Its state is voice mode's:
+ * it listens, thinks and speaks with the conversation. It stands on the
+ * drop's base (FEET).
  *
  * It hops between perches with one CSS transform transition: the top edge of
  * the main composer (where it hatches), the top bar's bottom edge, and a
  * spot beside the chat column. No animation frame loop of ours: a setTimeout
  * picks the next perch every few seconds, and only while someone is watching
  * (useWatched without its input rule: page visible and window focused, since
- * the person talks hands-free). Unwatched, there is no timer and the bot is
- * paused. A ResizeObserver on the composer and the top bar, and the window's
+ * the person talks hands-free). Unwatched, there is no timer and the orb is
+ * still. A ResizeObserver on the composer and the top bar, and the window's
  * resize, re-measure its perch. Under reduced motion it sits still on the
- * composer (and the package holds the bot still).
+ * composer (and the orb holds still).
  *
  * Away, EasterEggBird renders nothing and holds one store subscription: no
  * DOM listener, no timer.
@@ -28,18 +25,17 @@ import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyn
 import { createPortal } from 'react-dom'
 import { useWatched } from '@/hooks/use-watched'
 import { activeComposer } from '@/app/account/(dashboard)/chat/active-composer'
-import { AgentBot } from '@/components/bots/agent-bot'
-import { useAgentLook } from '@/lib/bots/agent-look-store'
-import { agentLookFeet } from '@/lib/bots/agent-look'
+import { AgentOrb } from '@/components/agent-orb/agent-orb'
+import { voiceOrbState } from '@/components/agent-orb/orb-state'
 import { isVoiceBirdHere, sendVoiceBirdAway, subscribeVoiceBird, voiceBirdPhase } from './voice-bird'
 import { REDUCED_MOTION_QUERY, mediaMatches } from '@/lib/media-query'
 
 /** Its size on screen, px: small. */
 export const VOICE_BIRD_SIZE = 48
+/** Where the drop stands in its box, as shares of it. */
+export const FEET = { x: 0.5, y: 0.97 }
 /** One hop's flight, ms. */
 export const HOP_MS = 800
-/** The bot's burst for each hop or phase change, ms: the flight and a settle, then still. */
-export const VOICE_BOT_BURST_MS = HOP_MS + 600
 /** The wait between hops, ms: HOP_MIN_MS plus up to HOP_SPREAD_MS. */
 export const HOP_MIN_MS = 3500
 export const HOP_SPREAD_MS = 4500
@@ -121,7 +117,6 @@ function VoiceBird() {
   // Hands-free: no mouse or keys for minutes is the point, so no idle rule.
   const watched = useWatched(true, { idle: false })
   const phase = useSyncExternalStore(subscribeVoiceBird, voiceBirdPhase, () => null)
-  const feet = agentLookFeet(useAgentLook())
   const [reduced] = useState(prefersReducedMotion)
   const [perch, setPerch] = useState<Perch>(HATCH_PERCH)
   const [point, setPoint] = useState<{ x: number; y: number } | null>(null)
@@ -175,7 +170,7 @@ function VoiceBird() {
       style={{
         width: VOICE_BIRD_SIZE,
         height: VOICE_BIRD_SIZE,
-        transform: `translate3d(${Math.round(point.x - VOICE_BIRD_SIZE * feet.x)}px, ${Math.round(point.y - VOICE_BIRD_SIZE * feet.y)}px, 0)`,
+        transform: `translate3d(${Math.round(point.x - VOICE_BIRD_SIZE * FEET.x)}px, ${Math.round(point.y - VOICE_BIRD_SIZE * FEET.y)}px, 0)`,
         transition: reduced ? 'none' : `transform ${HOP_MS}ms cubic-bezier(.45,.05,.35,1)`,
       }}
       onTransitionEnd={onTransitionEnd}
@@ -189,8 +184,7 @@ function VoiceBird() {
           className="pointer-events-auto block h-full w-full cursor-pointer rounded-full border-0 bg-transparent p-0 outline-none focus-visible:ring-2 focus-visible:ring-ring"
           onClick={sendVoiceBirdAway}
         >
-          {/* The voice bird is out, so it is on screen: watched is its own rule (hands-free). */}
-          <AgentBot state={phase === 'thinking' ? 'working' : 'default'} active size={VOICE_BIRD_SIZE} watchIdle={false} nudge={hops} burstMs={VOICE_BOT_BURST_MS} />
+          <AgentOrb state={phase ? voiceOrbState(phase) : 'resting'} size={VOICE_BIRD_SIZE} watched={watched} />
         </button>
       </div>
     </div>

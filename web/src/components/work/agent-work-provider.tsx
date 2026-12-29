@@ -179,7 +179,7 @@ export function AgentWorkProvider({ children }: { children: ReactNode }) {
     return cancelIdle
   }, [])
 
-  // One face: the agent's look and name on every Assistant (the name is this device's, assistant-name.ts).
+  // One agent: its name on every Assistant (it is this device's, assistant-name.ts).
   const savedName = useAssistantName()
   const allWork = useAgentFacedWork(useAgentWork({ enabled: bootIdle }), agentName(savedName.saved ? savedName.name : null))
   // Unique to this mount: supabase-js hands back the same channel object for a

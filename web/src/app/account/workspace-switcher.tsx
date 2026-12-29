@@ -203,7 +203,7 @@ export function WorkspaceCacheProvider({ children }: { children: React.ReactNode
     }
     try {
       // The profile also carries the account's "Show all workspaces" answer
-      // and its agent's look and name; the tokens let a flip or a save made
+      // and its agent's name; the tokens let a flip or a save made
       // while this is in flight win over it.
       const spanReadToken = beginWorkspaceSpanRead()
       const settingsRead = beginAccountSettingsRead()
@@ -286,7 +286,7 @@ export function WorkspaceCacheProvider({ children }: { children: React.ReactNode
         setUserAvatarUrl(profile.avatar_url ?? null)
         // The switch follows the account across devices (lib/workspace-span).
         applyAccountWorkspaceSpan(profile, spanReadToken)
-        // So does the agent's look and name: signing into another account
+        // So does the agent's name: signing into another account
         // brings that account's (lib/account-setting).
         applyAccountSettings(profile, settingsRead)
       }

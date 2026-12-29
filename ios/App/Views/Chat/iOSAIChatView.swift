@@ -413,25 +413,12 @@ struct iOSChatSurface: View {
         let side: CGFloat = isEmptyState ? 132 : 76
         let words = headerWords(agent)
         return VStack(spacing: 0) {
-            if let character = agent?.character {
-                iOSAgentAvatar(character: character, working: viewModel.isProcessing)
-                    .frame(width: side, height: side)
-                    .allowsHitTesting(false)
-            } else if showsOrb {
-                iOSAgentOrb(status: orbStatus, size: side).padding(.vertical, 6)
-            } else {
-                iOSAgentThumbnail(agent: agent).frame(width: 56, height: 56).padding(10)
-            }
+            iOSAgentOrb(status: orbStatus, size: side).padding(.vertical, 6)
             if !words.isEmpty {
                 Text(words).font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
         }
         .frame(maxWidth: .infinity)
-    }
-
-    /// The orb is the face of an agent without one of its own (a character, or a picture).
-    private var showsOrb: Bool {
-        viewModel.selectedAgent?.character == nil && viewModel.selectedAgent?.avatarURL == nil
     }
 
     private var orbStatus: iOSAgentOrb.Status {
@@ -719,9 +706,7 @@ struct iOSChatSurface: View {
                     // Processing indicator
                     if viewModel.isProcessing && (viewModel.streamingContent ?? "").isEmpty {
                         HStack {
-                            // One moving orb at a time: with the orb as the
-                            // face up top, that is the one at work.
-                            if !showsOrb { iOSAgentOrb(status: .working, size: 28) }
+                            // No orb here: the one up top is at work (one moving orb at a time).
                             Text("Thinking...")
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)

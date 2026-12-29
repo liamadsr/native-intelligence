@@ -100,7 +100,6 @@
     "acorn": "^8.16.0",
     "ai": "^7.0.141",
     "border-beam": "^1.4.1",
-    "bot-avatars": "0.2.2",
     "chrono-node": "^2.10.1",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",

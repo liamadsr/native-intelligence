@@ -3,9 +3,9 @@
  * lucide's Boxes, the icon the agent picker always wore, in a neutral muted
  * colour. Every place that shows an agent uses it, sized to fit
  * (`className`); a place that takes an icon component (a menu row, an icon
- * map) uses AGENT_ICON. The live HUD keeps its own chip (bots/bot-face-chip),
- * and the agent itself has one face where it stands as itself, the side
- * panel's computer card and the voice bird (bots/agent-bot.tsx, 10-23).
+ * map) uses AGENT_ICON. Where the agent stands as itself (the chat, the side
+ * panel's card, the live HUD, the voice bird) it is its orb
+ * (agent-orb/agent-orb.tsx).
  * Decorative: it always stands beside the agent's name.
  */
 import { ENTITY_IDENTITIES } from '@/lib/entities/entity-identity'

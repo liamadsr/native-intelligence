@@ -3,13 +3,13 @@
  * The side panel's computer card (computer-section.tsx) and its summary: named
  * after the assistant, its state in a line, the page's preview (dimmed while
  * asleep), opening the live view; without a computer, a row that starts one; the agent's
- * bot's state and status (agentBotState, agentSummary).
+ * bot's state and status (agentOrbState, agentSummary).
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { vi } from 'vitest'
-import { ComputerSection, NOT_SET_UP, NOT_SET_UP_NO_VIEW, agentBotState, agentSummary, macSummary } from '../computer-section'
+import { ComputerSection, NOT_SET_UP, NOT_SET_UP_NO_VIEW, agentOrbState, agentSummary, macSummary } from '../computer-section'
 import { __resetComputerForTests, computerSummary, getComputer, type ComputerState } from '@/lib/cloud-browser/computer-client'
 
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -34,16 +34,16 @@ describe('computerSummary', () => {
   })
 })
 
-describe('agentBotState and agentSummary', () => {
-  it('the agent at work while it works its computer, else awake and Active: never asleep, whatever its computer does', () => {
-    expect(agentBotState(computer())).toBe('default')
+describe('agentOrbState and agentSummary', () => {
+  it('the agent at work while it works its computer, else at rest and Active: never paused, whatever its computer does', () => {
+    expect(agentOrbState(computer())).toBe('resting')
     expect(agentSummary(computer())).toBe('Active')
-    expect(agentBotState(computer({ busy: true }))).toBe('working')
+    expect(agentOrbState(computer({ busy: true }))).toBe('working')
     expect(agentSummary(computer({ busy: true }))).toBe('Working')
     // The person driving: the agent isn't working it.
-    expect(agentBotState(computer({ busy: true, driver: 'person' }))).toBe('default')
+    expect(agentOrbState(computer({ busy: true, driver: 'person' }))).toBe('resting')
     for (const status of ['starting', 'stopping', 'stopped'] as const) {
-      expect(agentBotState(computer({ status, busy: true }))).toBe('default')
+      expect(agentOrbState(computer({ status, busy: true }))).toBe('resting')
       expect(agentSummary(computer({ status }))).toBe('Active')
     }
   })

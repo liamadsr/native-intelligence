@@ -6,13 +6,13 @@
  * source to one). Under 28px it is the plain drop, without eyes.
  *
  * Use it wherever the agent itself is shown. A plain wait for something to
- * load keeps the grey balls (components/ui/loader.tsx), the logo keeps its
- * dot, and an agent given a face of its own keeps that face.
+ * load keeps the grey balls (components/ui/loader.tsx), and the logo keeps its
+ * dot.
  *
  * - One moving orb in a view, and always a few words beside it: the orb is
  *   hidden from screen readers (AgentThinking is the orb with its words).
  * - Its light reaches past its square, so nothing close around it may clip.
- * - It moves only while someone is watching (useWatched, as AgentBot does).
+ * - It moves only while someone is watching (useWatched).
  *   Where the window never has the focus (the talk circle), or the person
  *   talks without touching anything (voice), pass `watched`.
  *
@@ -20,8 +20,8 @@
  * on an M5 Max, percent of one core, app, page and GPU process together:
  *
  *                    20px   56px   132px
- *   working, one       7     10      11     (AgentBot while it moves: 22-26)
- *   working, eight    15     28      29     (AgentBot while it moves: 106-129)
+ *   working, one       7     10      11
+ *   working, eight    15     28      29
  *   resting, one       0      2       1     (still, a look round now and then)
  *   resting, eight     0      6       7
  */
