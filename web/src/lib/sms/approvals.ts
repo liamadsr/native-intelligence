@@ -58,6 +58,7 @@ import {
 } from '@/lib/attention/channel-approvals'
 import { plainReplyDecision, replyNamesACode } from '@/lib/safety/caller'
 import { countInboundKindSince, markInboundKind, recordOutbound, type LinkedPhone, type SmsOutboundKind } from './store'
+import { quoteAskText } from '@/lib/customers/quote-ask'
 import { BOOK_QUOTE_TOOL, SEND_QUOTE_TOOL } from '@/lib/customers/quote-reply-input'
 import { NUDGE_TIME_OFFER_TOOL, OFFER_TIMES_TOOL } from '@/lib/time-offers/types'
 import { bareToolName } from '@/lib/mcp/tool-names'
@@ -83,11 +84,14 @@ const WHOLE_CARD_TOOLS: ReadonlySet<string> = new Set([SEND_QUOTE_TOOL, BOOK_QUO
 /**
  * The text that asks the person for one approval: what it is and why, cut
  * short (and stripped of links), how to answer (a plain yes or no), and the
- * opt-out; a quote reply's card whole (its exact customer text is what the
+ * opt-out; a quote to send in its own words (src/lib/customers/quote-ask.ts),
+ * any other customer reply's card whole (its exact customer text is what the
  * yes approves). Plain text for now; a richer channel (RCS suggested replies,
  * iMessage, WhatsApp) can render the same ChannelApproval its own way. Pure.
  */
-export function approvalPromptText(approval: ChannelApproval): string {
+export function approvalPromptText(approval: ChannelApproval, opts: { morning?: boolean } = {}): string {
+  // A quote to send asks the way a person would, then shows the exact words a yes sends.
+  if (approval.quoteAsk) return quoteAskText(approval.quoteAsk, opts)
   // A quote reply's card is shown whole (roadmap F3): its why is the exact
   // text the customer gets, who gets it (the title) and from which number,
   // and its only link is the business's own booking link (src/lib/customers/

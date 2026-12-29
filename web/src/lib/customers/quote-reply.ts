@@ -54,6 +54,7 @@ import { bookingConfirmedText, confirmBooking, textBookingCustomer, type Confirm
 import { cleanText, dollarsToCents } from './intake'
 import { activeBusinessNumber } from './numbers'
 import { bookingUrl } from './profile-input'
+import { quoteAskFor } from './quote-ask'
 import { BOOK_QUOTE_TOOL, QUOTE_CARD_WHY_MAX, QUOTE_MESSAGE_MAX, SEND_QUOTE_TOOL, bookQuoteInput, hasLink, sendQuoteInput, withoutLinks } from './quote-reply-input'
 import { bookingSetup, isSlotFree, localDate, localStartInstant, slotLabel } from './slots'
 import { businessName, businessOwnerUserId, getBusinessProfile, getQuote, insertBooking, moveBooking, updateQuote } from './store'
@@ -313,6 +314,16 @@ export function sendQuoteCard(plan: SendQuotePlan): QuoteCard {
     : { title: `Email ${plan.name} (${d.to}) their quote, ${price}?`, why }
 }
 
+/** What a text asks about it: who, what they want, and the same words as the card. Pure. */
+function quoteAskOfPlan(plan: SendQuotePlan) {
+  const d = plan.delivery
+  return quoteAskFor({
+    who: plan.quote.customerName ? plan.name : null,
+    wants: customerWords(plan.quote.service, 60),
+    ...(d.via === 'text' ? { to: shown(d.to), words: d.body } : { to: d.to, words: `${d.subject}. ${d.text}` }),
+  })
+}
+
 /**
  * Whether this run is the owner's yes to exactly this card: the replay of
  * the tool's own approval, whose words hash the same. Else what the model reads.
@@ -373,6 +384,8 @@ export async function runSendQuote(
       quote_id: plan.quote.id,
       price,
       sent_via: d.via,
+      // What a yes by text is answered with.
+      said: 'Sent.',
       to: d.to,
       message: `Sent by ${d.via === 'text' ? 'text' : 'email'} to ${shown(d.to)}. The quote is marked sent; when they pick a time it comes back as a booking for the owner's yes.`,
     }
@@ -608,7 +621,7 @@ export async function quoteReplyHold(
     const planned = await planSendQuote(supabase, scope, args.input, deps)
     if (!planned.ok) return null
     const card = sendQuoteCard(planned.plan)
-    return { card, context: { quoteReply: { kind: 'send', quote_id: planned.plan.quote.id, card_hash: quoteReplyCardHash(card) } } }
+    return { card, context: { quoteReply: { kind: 'send', quote_id: planned.plan.quote.id, card_hash: quoteReplyCardHash(card), ask: quoteAskOfPlan(planned.plan) } } }
   }
   if (args.toolName === BOOK_QUOTE_TOOL) {
     const planned = await planBookQuote(supabase, scope, args.input, deps)

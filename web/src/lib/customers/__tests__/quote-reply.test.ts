@@ -93,10 +93,10 @@ describe('send_quote', () => {
       title: 'Text Dana Ruiz (+1 312-555-0142) their quote, $240?',
       why: `From the business number +1 312-555-0100: “${text}” Then the quote is marked sent at $240. It runs once, exactly as shown, when you accept.`,
     })
-    expect(hold?.context.quoteReply).toEqual({ kind: 'send', quote_id: QUOTE, card_hash: quoteReplyCardHash(hold!.card) })
+    expect(hold?.context.quoteReply).toEqual({ kind: 'send', quote_id: QUOTE, card_hash: quoteReplyCardHash(hold!.card), ask: { who: 'Dana Ruiz', wants: 'exterior windows', to: '+1 312-555-0142', words: text } })
 
     const out = await runSendQuote(db, { userId: OWNER, workspaceId: WS, approvedCall: await approvedFor(SEND_QUOTE_TOOL, { quote_id: QUOTE, price: 240 }) }, { quote_id: QUOTE, price: 240 }, deps())
-    expect(out).toMatchObject({ success: true, sent_via: 'text', to: DANA, price: '$240' })
+    expect(out).toMatchObject({ success: true, sent_via: 'text', to: DANA, price: '$240', said: 'Sent.' })
     // From the business's own number, never the Native Intelligence one; the exact words the card showed.
     expect(send).toHaveBeenCalledWith(DANA, text, { from: BUSINESS_NUMBER })
     expect(quote()).toMatchObject({ status: 'sent', total_cents: 24_000 })

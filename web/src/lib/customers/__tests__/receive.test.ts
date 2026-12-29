@@ -132,9 +132,11 @@ describe("the owner's inbox", () => {
     const line = eventTurnLine({ id: 'e1', kind: 'quote.received', facts: cleanFacts({ title: 'Sarah Lee: 1 item (8x10 ft), cleaning, $400', contactId: 'c-1' }), occurs_at: new Date().toISOString(), ref_type: 'quote', ref_id: 'q-1' })
     expect(line).toContain('Sarah Lee: 1 item (8x10 ft), cleaning, $400')
     expect(line).toContain('get_quote')
-    // The next step is the owner's yes (roadmap F3): book the time the customer chose, else send the price and booking link.
-    expect(line).toContain('already chose a time (its requested dates, or their notes), offer to book it and on their yes call book_quote')
-    expect(line).toContain('otherwise ask for or confirm the price and on their yes call send_quote')
+    // A priced quote is written up at once and its card asks (one text, one yes); a chosen time or a missing price is asked first.
+    expect(line).toContain('already chose a time (its requested dates, or their notes)')
+    expect(line).toContain('offer to book it, and on their yes call book_quote')
+    expect(line).toContain('if the quote has a price, call send_quote now')
+    expect(line).toContain('ask for the price, and when they name it call send_quote')
     expect(line).toContain('send_payment_link')
     expect(line).toContain('[quote q-1]')
     expect(line).toContain('[contact c-1]')

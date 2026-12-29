@@ -57,6 +57,8 @@ export interface QuoteReplyApprovalContext {
   kind: 'send' | 'book'
   quote_id: string
   card_hash: string
+  /** A quote to send, as its text asks about it (src/lib/customers/quote-ask.ts). Words only: the hash is what the replay checks. */
+  ask?: import('@/lib/customers/quote-ask').QuoteAsk
 }
 
 /**

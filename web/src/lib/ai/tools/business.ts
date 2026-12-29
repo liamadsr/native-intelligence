@@ -331,7 +331,7 @@ export function createBusinessTools(userId: string, _supabase: SupabaseClient, w
 
     send_quote: tool({
       description:
-        "Send a customer their quote once the owner named or confirmed the price: the business's name, what it's for, the price, and its booking link to pick a time (or \"reply to pick a time\" when it has none). For a request with no time chosen yet. Texts from the business's own number, else emails from the owner's mailbox; the quote is marked sent. Never runs in the turn: it always becomes the owner's approval card showing exactly who gets what text, and sends once when they accept. Owners and admins only. It moves no money: a payment link is send_payment_link, its own card.",
+        "Send a customer their quote once it has a price (the quote's own, or one the owner named): the business's name, what it's for, the price, and its booking link to pick a time (or \"reply to pick a time\" when it has none). For a request with no time chosen yet. Texts from the business's own number, else emails from the owner's mailbox; the quote is marked sent. Never runs in the turn: it always becomes the owner's approval card showing exactly who gets what text, and sends once when they accept. Owners and admins only. It moves no money: a payment link is send_payment_link, its own card.",
       inputSchema: sendQuoteInput,
       execute: async (input) => {
         if (!workspaceId) return { success: false, error: 'No workspace is active.' }
