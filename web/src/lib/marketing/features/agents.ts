@@ -100,7 +100,7 @@ export const agents: FeaturePage = {
     },
     {
       q: 'How much does it cost?',
-      a: 'Free, with no card, when they run in your own Claude Code on your Mac. Our agent, with skills and flows, is $99 a month. The pricing page has the details.',
+      a: 'Free, with no card, when they run in your own Claude Code on your Mac. Our agent, with skills and flows, comes with a paid plan. The pricing page has the plans.',
     },
   ],
   related: ['skills', 'flows', 'coding'],

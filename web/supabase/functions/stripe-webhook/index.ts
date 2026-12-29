@@ -57,72 +57,44 @@ function getPeriodDates(subscription: any): { start: string | null; end: string 
   }
 }
 
-// Helper: assign the subscriber AI plan to a user.
-async function assignSubscriberPlan(supabaseAdmin: any, userId: string, context: string): Promise<boolean> {
-  const { data: subscriptionPlan, error: planError } = await supabaseAdmin
-    .from('ai_plan_definitions')
-    .select('id, name')
-    .eq('purchase_action', 'subscription')
-    .limit(1)
-    .single()
-
-  if (planError || !subscriptionPlan) {
-    console.error(`❌ [${context}] Could not find AI plan with purchase_action=subscription:`, planError?.message)
-    return false
-  }
-
-  const { error: upsertError } = await supabaseAdmin
-    .from('ai_user_plans')
-    .upsert({
-      user_id: userId,
-      plan_id: subscriptionPlan.id,
-      is_active: true,
-      admin_override: false,
-    }, {
-      onConflict: 'user_id',
-    })
-
-  if (upsertError) {
-    console.error(`❌ [${context}] Failed to assign AI plan to user ${userId}:`, upsertError.message)
-    return false
-  }
-
-  console.log(`📋 [${context}] Assigned AI plan "${subscriptionPlan.name}" to user`, userId)
-  return true
+// The columns that say what a subscription is on. The PLAN is never looked up
+// here: the database finds it from the Stripe price in plan_prices, old prices
+// included (migration 749's trigger). Keep in step with subscriptionPriceFields
+// in src/lib/billing/subscription-sync.ts.
+function priceFields(subscription: any): Record<string, string | null> {
+  const price = subscription.items?.data?.[0]?.price?.id
+  const fields = price ? { stripe_price_id: price } : {}
+  const schedule = subscription.schedule
+  if (typeof schedule === 'string') return fields
+  // The move that is waiting, or none.
+  const next = schedule?.status === 'active'
+    ? schedule.phases.find((p: any) => p.start_date > Date.now() / 1000)?.items[0]?.price
+    : null
+  return { ...fields, scheduled_stripe_price_id: (typeof next === 'string' ? next : next?.id) ?? null }
 }
 
-// Helper: downgrade a user to the default (free) AI plan.
-async function downgradeToDefaultPlan(supabaseAdmin: any, userId: string, context: string): Promise<boolean> {
-  const { data: defaultPlan } = await supabaseAdmin
-    .from('ai_plan_definitions')
-    .select('id, name')
-    .eq('is_default', true)
-    .limit(1)
-    .single()
+// What Stripe has now. Events can arrive late or in another order, and an event
+// carries the subscription as it was then: writing that would undo newer changes.
+// It throws when Stripe can't be read, so Stripe sends the event again.
+async function currentSubscription(id: string): Promise<any> {
+  return await stripe.subscriptions.retrieve(id, { expand: ['schedule'] })
+}
 
-  if (!defaultPlan) {
-    console.error(`❌ [${context}] Could not find default AI plan`)
-    return false
-  }
+// A Stripe price that is no plan's: the person keeps the plan they had, and the
+// daily check (api/cron/reconcile-subscriptions) reports it to us.
+async function warnUnknownPrice(supabaseAdmin: any, subscription: any): Promise<void> {
+  const price = subscription.items?.data?.[0]?.price?.id
+  if (!price) return
+  const { data, error } = await supabaseAdmin.from('plan_prices').select('id').eq('stripe_price_id', price).maybeSingle()
+  if (!error && !data) console.error(`❌ Subscription ${subscription.id} is on a Stripe price no plan has: ${price}`)
+}
 
-  const { error: upsertError } = await supabaseAdmin
-    .from('ai_user_plans')
-    .upsert({
-      user_id: userId,
-      plan_id: defaultPlan.id,
-      is_active: true,
-      admin_override: false,
-    }, {
-      onConflict: 'user_id',
-    })
-
-  if (upsertError) {
-    console.error(`❌ [${context}] Failed to downgrade user ${userId}:`, upsertError.message)
-    return false
-  }
-
-  console.log(`📋 [${context}] Downgraded user to default AI plan "${defaultPlan.name}"`, userId)
-  return true
+// Write the plan a person's subscriptions give them now, or the free one when
+// none does. From all their rows, so an old subscription's end can't take away
+// the plan a newer one pays for.
+async function syncUserPlan(supabaseAdmin: any, userId: string, context: string): Promise<void> {
+  const { error } = await supabaseAdmin.rpc('sync_user_plan', { p_user_id: userId })
+  if (error) console.error(`❌ [${context}] sync_user_plan failed for user ${userId}:`, error.message)
 }
 
 // Helper: hit Stripe's API directly for reads not in stripe-node's typed map.
@@ -312,7 +284,7 @@ serve(async (req) => {
       // Subscription created
       // ---------------------------------------------------------------
       case 'customer.subscription.created': {
-        const subscription = event.data.object as Stripe.Subscription
+        const subscription = await currentSubscription((event.data.object as Stripe.Subscription).id)
         const userId = subscription.metadata?.user_id
 
         if (!userId) {
@@ -337,6 +309,7 @@ serve(async (req) => {
             current_period_start: period.start,
             current_period_end: period.end,
             cancel_at_period_end: subscription.cancel_at_period_end,
+            ...priceFields(subscription),
           }, {
             onConflict: 'stripe_subscription_id',
           })
@@ -345,8 +318,9 @@ serve(async (req) => {
           console.error('Error inserting subscription:', insertError.message)
         }
 
+        await warnUnknownPrice(supabaseAdmin, subscription)
         if (subscription.status === 'active' || subscription.status === 'trialing') {
-          await assignSubscriberPlan(supabaseAdmin, userId, 'subscription.created')
+          await syncUserPlan(supabaseAdmin, userId, 'subscription.created')
         }
 
         await supabaseAdmin
@@ -370,7 +344,7 @@ serve(async (req) => {
       // Subscription updated
       // ---------------------------------------------------------------
       case 'customer.subscription.updated': {
-        const subscription = event.data.object as Stripe.Subscription
+        const subscription = await currentSubscription((event.data.object as Stripe.Subscription).id)
         const userId = subscription.metadata?.user_id
 
         console.log('🔄 Subscription updated', {
@@ -387,7 +361,9 @@ serve(async (req) => {
           current_period_start: updPeriod.start,
           current_period_end: updPeriod.end,
           cancel_at_period_end: subscription.cancel_at_period_end,
+          ...priceFields(subscription),
         }
+        await warnUnknownPrice(supabaseAdmin, subscription)
 
         if (userId) {
           // We own this subscription — upsert is safe (user_id satisfies NOT NULL).
@@ -414,11 +390,7 @@ serve(async (req) => {
         }
 
         if (userId) {
-          if (subscription.status === 'active' || subscription.status === 'trialing') {
-            await assignSubscriberPlan(supabaseAdmin, userId, 'subscription.updated')
-          } else if (subscription.status === 'canceled' || subscription.status === 'incomplete') {
-            await downgradeToDefaultPlan(supabaseAdmin, userId, 'subscription.updated')
-          }
+          await syncUserPlan(supabaseAdmin, userId, 'subscription.updated')
         }
 
         break
@@ -438,11 +410,11 @@ serve(async (req) => {
 
         await supabaseAdmin
           .from('subscriptions')
-          .update({ status: 'canceled' })
+          .update({ status: 'canceled', scheduled_stripe_price_id: null })
           .eq('stripe_subscription_id', subscription.id)
 
         if (userId) {
-          await downgradeToDefaultPlan(supabaseAdmin, userId, 'subscription.deleted')
+          await syncUserPlan(supabaseAdmin, userId, 'subscription.deleted')
 
           await supabaseAdmin
             .from('analytics_events')
@@ -476,10 +448,14 @@ serve(async (req) => {
           // cycle. Writing invoice.period_* left current_period_end permanently
           // one cycle behind. Re-fetch the subscription for its CURRENT period.
           let period = { start: undefined as string | undefined, end: undefined as string | undefined }
+          let price: Record<string, string | null> = {}
+          let status = 'active'
           try {
-            const sub = await stripe.subscriptions.retrieve(subscriptionId)
+            const sub = await currentSubscription(subscriptionId)
+            status = sub.status
             const dates = getPeriodDates(sub as any)
             period = { start: dates.start ?? undefined, end: dates.end ?? undefined }
+            price = priceFields(sub)
           } catch (err) {
             console.error('Failed to re-fetch subscription for period:', err)
           }
@@ -487,9 +463,10 @@ serve(async (req) => {
           await supabaseAdmin
             .from('subscriptions')
             .update({
-              status: 'active',
+              status,
               current_period_start: period.start,
               current_period_end: period.end,
+              ...price,
             })
             .eq('stripe_subscription_id', subscriptionId)
 
@@ -500,7 +477,7 @@ serve(async (req) => {
             .single()
 
           if (subRow?.user_id) {
-            await assignSubscriberPlan(supabaseAdmin, subRow.user_id, 'invoice.payment_succeeded')
+            await syncUserPlan(supabaseAdmin, subRow.user_id, 'invoice.payment_succeeded')
           }
         }
         break
@@ -515,9 +492,19 @@ serve(async (req) => {
         if (subscriptionId) {
           console.log('⚠️ Invoice payment failed for subscription', subscriptionId)
 
+          // Stripe's own word on the subscription: a card declined for a move to a
+          // bigger plan leaves the plan they have paid and active.
+          let status = 'past_due'
+          try {
+            const sub = await stripe.subscriptions.retrieve(subscriptionId)
+            status = sub.status
+          } catch (err) {
+            console.error('Failed to re-fetch subscription after a failed payment:', err)
+          }
+
           await supabaseAdmin
             .from('subscriptions')
-            .update({ status: 'past_due' })
+            .update({ status })
             .eq('stripe_subscription_id', subscriptionId)
         }
         break

@@ -89,8 +89,8 @@ export function SignupInviteForm() {
           <Label htmlFor="invite-skip-payment">Skip the paywall</Label>
           <p className="text-xs text-muted-foreground">
             {skipPayment
-              ? 'They get complimentary access — no card, no trial. Good for design partners and testers.'
-              : 'They still add a card and start the 7-day trial. The invite only lets a personal email address sign up.'}
+              ? 'They get complimentary access — no card. Good for design partners and testers.'
+              : 'They choose a plan and pay for it, or use a free account. The invite only lets a personal email address sign up.'}
           </p>
         </div>
       </div>

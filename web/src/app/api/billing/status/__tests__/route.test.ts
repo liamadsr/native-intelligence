@@ -19,6 +19,11 @@ vi.mock('@/lib/supabase/server', () => ({
   createClient: hoisted.createClient,
 }))
 
+// What the person pays is looked up by its Stripe price.
+const prices = vi.hoisted(() => ({ rows: [] as unknown[] }))
+vi.mock('@/lib/supabase/service', () => ({ getServiceClient: () => ({ from: () => ({ select: () => ({ in: async () => ({ data: prices.rows, error: null }) }) }) }) }))
+vi.mock('@/lib/billing/free-account.server', async (actual) => ({ ...(await actual<object>()), openSignupOn: async () => false }))
+
 const { GET } = await import('@/app/api/billing/status/route')
 
 const USER = {
@@ -37,6 +42,7 @@ function mountSupabase(opts: SupabaseMockOptions) {
 }
 
 beforeEach(() => {
+  prices.rows = []
   hoisted.createClient.mockReset()
 })
 
@@ -91,8 +97,8 @@ describe('GET /api/billing/status — usage.resets_at', () => {
     })
 
     const res = await GET()
-    expect(res.status).toBe(200)
-    const body = await res.json()
+    expect(res!.status).toBe(200)
+    const body = await res!.json()
     expect(body.usage.resets_at).toBe(new Date(resetDate).toISOString())
     // Sanity: it aligns to the Stripe period end in this scenario.
     expect(body.usage.resets_at).toBe(periodEnd)
@@ -109,8 +115,8 @@ describe('GET /api/billing/status — usage.resets_at', () => {
     })
 
     const res = await GET()
-    expect(res.status).toBe(200)
-    const body = await res.json()
+    expect(res!.status).toBe(200)
+    const body = await res!.json()
     expect(body.usage.resets_at).toBeNull()
   })
 
@@ -140,8 +146,8 @@ describe('GET /api/billing/status — usage.resets_at', () => {
     })
 
     const res = await GET()
-    expect(res.status).toBe(200)
-    const body = await res.json()
+    expect(res!.status).toBe(200)
+    const body = await res!.json()
     expect(body.usage.resets_at).toBeNull()
   })
 
@@ -149,7 +155,7 @@ describe('GET /api/billing/status — usage.resets_at', () => {
     const mock = createSupabaseMock({ auth: { user: null } })
     hoisted.createClient.mockResolvedValue(mock)
     const res = await GET()
-    expect(res.status).toBe(401)
+    expect(res!.status).toBe(401)
   })
 })
 
@@ -211,8 +217,8 @@ describe('GET /api/billing/status — subscription row selection', () => {
     })
 
     const res = await GET()
-    expect(res.status).toBe(200)
-    const body = await res.json()
+    expect(res!.status).toBe(200)
+    const body = await res!.json()
     expect(body.subscription).not.toBeNull()
     expect(body.subscription.status).toBe('active')
     expect(body.subscription.current_period_end).toBe(activeEnd)
@@ -254,8 +260,8 @@ describe('GET /api/billing/status — subscription row selection', () => {
     })
 
     const res = await GET()
-    expect(res.status).toBe(200)
-    const body = await res.json()
+    expect(res!.status).toBe(200)
+    const body = await res!.json()
     expect(body.subscription).not.toBeNull()
     expect(body.subscription.has_stripe).toBe(true)
     expect(body.subscription.current_period_end).toBe(realEnd)
@@ -294,8 +300,8 @@ describe('GET /api/billing/status — subscription row selection', () => {
     })
 
     const res = await GET()
-    expect(res.status).toBe(200)
-    const body = await res.json()
+    expect(res!.status).toBe(200)
+    const body = await res!.json()
     expect(body.subscription).toBeNull()
     expect(body.plan.name).toBe('free')
   })
@@ -320,17 +326,50 @@ describe('GET /api/billing/status — free_account', () => {
 
   it('is true on a free account', async () => {
     mountSupabase({ tables: NOTHING, rpc: { my_free_account: { data: true, error: null } } })
-    const body = await (await GET()).json()
+    const body = await (await GET())!.json()
     expect(body.free_account).toBe(true)
     expect(body).not.toHaveProperty('open_trial')
   })
 
   it('is false without one, on a server that has none, and while a subscription wins over it', async () => {
     mountSupabase({ tables: NOTHING, rpc: { my_free_account: { data: false, error: null } } })
-    expect((await (await GET()).json()).free_account).toBe(false)
+    expect((await (await GET())!.json()).free_account).toBe(false)
     mountSupabase({ tables: NOTHING, rpc: { my_free_account: { data: null, error: { message: 'no function' } } } })
-    expect((await (await GET()).json()).free_account).toBe(false)
+    expect((await (await GET())!.json()).free_account).toBe(false)
     mountSupabase({ tables: { ...NOTHING, subscriptions: { data: [ACTIVE], error: null } }, rpc: { my_free_account: { data: true, error: null } } })
-    expect((await (await GET()).json()).free_account).toBe(false)
+    expect((await (await GET())!.json()).free_account).toBe(false)
+  })
+})
+
+describe('GET /api/billing/status — the plan and what it costs', () => {
+  const sub = {
+    status: 'active', stripe_subscription_id: 'sub_1', stripe_customer_id: 'cus_1', current_period_start: '2026-07-01T00:00:00.000Z',
+    current_period_end: '2099-01-01T00:00:00.000Z', cancel_at_period_end: false, created_at: '2026-06-01T00:00:00.000Z',
+    plan_id: 'biz', stripe_price_id: 'price_biz_old', scheduled_stripe_price_id: 'price_pro',
+  }
+  const tables = (used: number, reset: string) => ({
+    subscriptions: { data: [sub], error: null },
+    ai_user_plans: { data: { current_period_cost_usd: used, usage_reset_date: reset, ai_plan_definitions: { id: 'biz', name: 'plan_business', display_name: 'Business', monthly_cost_limit_usd: '45.00' } }, error: null },
+    ai_user_credits: { data: { balance_usd: '4.5' }, error: null },
+  })
+
+  it('says the price they joined at, the move that waits, and the AI as a share', async () => {
+    prices.rows = [
+      { stripe_price_id: 'price_biz_old', interval: 'month', amount_cents: 8800, plan: { id: 'biz', display_name: 'Business' } },
+      { stripe_price_id: 'price_pro', interval: 'month', amount_cents: 3800, plan: { id: 'pro', display_name: 'Pro' } },
+    ]
+    mountSupabase({ tables: tables(9, '2099-01-01T00:00:00.000Z') })
+    const body = await (await GET())!.json()
+    expect(body.plan).toMatchObject({ id: 'biz', display_name: 'Business' })
+    expect(body.subscription).toMatchObject({ interval: 'month', amount: 8800, next: { plan_id: 'pro', plan_name: 'Pro', interval: 'month', amount: 3800 } })
+    expect(body.usage.percent).toBe(20)
+    expect(body.credits.balance_usd).toBe(4.5)
+    // Our cost is never sent.
+    expect(JSON.stringify(body)).not.toMatch(/cost_limit|cost_usd/)
+  })
+
+  it('shows a new month before its first use', async () => {
+    mountSupabase({ tables: tables(45, '2020-01-01T00:00:00.000Z') })
+    expect((await (await GET())!.json()).usage.percent).toBe(0)
   })
 })

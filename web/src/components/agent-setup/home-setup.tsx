@@ -48,7 +48,7 @@ function SetupCard({ setup }: { setup: AgentSetup }) {
         <PillButton asChild>
           <Link href={AGENT_SETUP_PATH}>Set up Claude Code</Link>
         </PillButton>
-        <SubscribeButton variant="secondary">Use ours for $99 a month</SubscribeButton>
+        <SubscribeButton variant="secondary" say="Use ours" />
       </div>
     </section>
   )

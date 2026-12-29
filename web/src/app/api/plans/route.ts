@@ -1,44 +1,13 @@
 import { NextResponse } from 'next/server'
-import { getServiceClient } from '@/lib/admin'
+import { apiError } from '@/lib/api-errors'
+import { getPlans } from '@/lib/billing/plans.server'
 
-const DISPLAY_COLUMNS = [
-  'id',
-  'name',
-  'display_name',
-  'description',
-  'feature_highlights',
-  'price_display',
-  'price_subtext',
-  'cta_label',
-  'cta_href',
-  'sort_order',
-  'badge_text',
-  'allowed_model_labels',
-  'allowed_providers',
-  'purchase_action',
-  'icon',
-].join(', ')
-
+/**
+ * The plans and their prices, as the pricing page shows them (PlansData). Public.
+ * Not cached outside the server: a price an admin saves shows on the next request.
+ */
 export async function GET() {
-  const supabase = getServiceClient()
-
-  const { data, error } = await supabase
-    .from('ai_plan_definitions')
-    .select(DISPLAY_COLUMNS)
-    .eq('is_visible', true)
-    .order('sort_order', { ascending: true })
-
-  if (error) {
-    console.error('Failed to fetch plans:', error)
-    return NextResponse.json({ error: 'Failed to fetch plans' }, { status: 500 })
-  }
-
-  return NextResponse.json(
-    { plans: data },
-    {
-      headers: {
-        'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=600',
-      },
-    },
-  )
+  const plans = await getPlans()
+  if (!plans) return apiError('The plans can’t be read right now.', { status: 503 })
+  return NextResponse.json(plans, { headers: { 'Cache-Control': 'no-store' } })
 }

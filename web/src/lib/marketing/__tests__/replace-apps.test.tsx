@@ -15,15 +15,11 @@ import { DEFAULT_SELECTION, REPLACED_APPS, REPLACED_CATEGORIES, stackCost } from
 import { SITE_NAV } from '../site-nav'
 import { ReplaceAppsView } from '@/components/site/replace-apps-view'
 import { PlansProvider } from '@/hooks/use-plans'
+import { PLANS } from '@/test/plans'
 import type { PlansData } from '@/lib/billing/plans'
 
-/** Our price a seat a month, in cents, as the plans have it. */
-const OURS = 4350
-const PLANS: PlansData = {
-  plans: [{ id: 'pro', name: 'Pro', description: '', button: '', features: [], free: false, trialDays: 0, ai: { kind: 'included' }, month: OURS, year: null }],
-  creditAmounts: [],
-  compare: [],
-}
+/** Our price a seat a month, in cents, as the test plans have it. */
+const OURS = 3700
 const view = (plans: PlansData | null) =>
   renderToStaticMarkup(
     <PlansProvider plans={plans}>
@@ -36,13 +32,13 @@ describe('stackCost', () => {
     const cost = stackCost(new Set(['Slack', 'Jira', 'Confluence']), 10, OURS)
     expect(cost.appsPerSeat).toBe(21.51)
     expect(cost.appsPerYear).toBe(2581.2)
-    expect(cost.niPerYear).toBe(43.5 * 10 * 12)
+    expect(cost.niPerYear).toBe(37 * 10 * 12)
   })
 
   it('reports a stack cheaper than we are as a negative saving, not a zero', () => {
     const cost = stackCost(new Set(['Slack']), 5, OURS)
     expect(cost.savingPerYear).toBeLessThan(0)
-    expect(cost.savingPerYear).toBe(7.25 * 5 * 12 - 43.5 * 5 * 12)
+    expect(cost.savingPerYear).toBe(7.25 * 5 * 12 - 37 * 5 * 12)
   })
 
   it('compares nothing when our price can’t be read', () => {
@@ -85,7 +81,7 @@ describe('/replace-apps', () => {
     const markup = view(PLANS)
     expect(markup.match(/<h1[\s>]/g) ?? []).toHaveLength(1)
     for (const app of REPLACED_APPS) expect(markup).toContain(app.name)
-    expect(markup).toContain('$43.50')
+    expect(markup).toContain('$37')
     expect(view(null)).not.toMatch(/Native Intelligence is \$|Native Intelligence cost/)
     expect(markup).toContain('14 November 2026')
     expect(markup).toContain('Estimated savings')

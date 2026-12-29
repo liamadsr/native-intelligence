@@ -25,7 +25,7 @@ import {
 import { getAdminServiceClient, listAllAuthUsers } from '@/lib/admin'
 import { MetricCard } from '@/components/admin/shared'
 import { UserCell } from '@/components/admin/user-cell'
-import { getUserAvatar, buildUserTierMap } from '@/lib/campaign-utils'
+import { getUserAvatar, buildUserTierMap, subscriberPlanNames, SUBSCRIBER_COLUMNS, type SubscriberRow } from '@/lib/campaign-utils'
 import { readAll } from '@/lib/prospecting/exclusions'
 import { Crown, Gift, Star } from 'lucide-react'
 import type { UserTier } from '@/lib/campaign-types'
@@ -102,17 +102,19 @@ export async function LogsUsageView({
         .order('id')
         .range(lo, hi),
     ),
-    readAll<{ user_id: string; status: string }>('subscriptions', (lo, hi) =>
+    readAll<SubscriberRow>('subscriptions', (lo, hi) =>
       supabase
         .from('subscriptions')
-        .select('user_id, status')
+        .select(SUBSCRIBER_COLUMNS)
         .in('status', ['active', 'trialing'])
         .order('id')
-        .range(lo, hi),
+        .range(lo, hi)
+        .returns<SubscriberRow[]>(),
     ),
   ])
 
   const userTiers = buildUserTierMap(purchases, subscriptions)
+  const planNames = subscriberPlanNames(subscriptions)
   const logs = rangeLogs
 
   // Aggregate per user from the logs themselves — no dependency on ai_user_plans counters.
@@ -357,7 +359,7 @@ export async function LogsUsageView({
                       <TableCell>
                         {tier === 'subscriber' ? (
                           <Badge variant="default" className="text-xs bg-purple-600">
-                            <Star className="mr-0.5 h-2.5 w-2.5" /> Subscriber
+                            <Star className="mr-0.5 h-2.5 w-2.5" /> {planNames[u.user_id] ?? 'Subscriber'}
                           </Badge>
                         ) : tier === 'pro_paid' ? (
                           <Badge variant="default" className="text-xs">

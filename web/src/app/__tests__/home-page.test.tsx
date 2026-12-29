@@ -47,23 +47,13 @@ vi.mock('@/lib/billing/plans.server', () => ({ getPlans }))
 import Home, { metadata } from '../page'
 import WorkspacePage, { faqItems, sections } from '../workspace-page'
 import { PlansProvider } from '@/hooks/use-plans'
+import { PLANS } from '@/test/plans'
 import type { PlansData } from '@/lib/billing/plans'
 import { HOME_DESCRIPTION, HOME_TITLE } from '../home-meta'
 import { AREAS } from '@/components/landing/workspace-grid'
 import { FEATURES } from '@/components/navbar'
 import { organizationSchema, softwareApplicationSchema, websiteSchema } from '@/components/structured-data'
 
-const plan = { name: 'Pro', description: '', button: '', features: [], trialDays: 0, ai: { kind: 'included' as const } }
-/** Plans with a price nobody would type, so a typed one can't pass for it. */
-const PLANS: PlansData = {
-  plans: [
-    { ...plan, id: 'free', free: true, month: null, year: null },
-    { ...plan, id: 'max', free: false, month: 7100, year: null },
-    { ...plan, id: 'pro', free: false, month: 4350, year: null },
-  ],
-  creditAmounts: [],
-  compare: [],
-}
 const html = (plans: PlansData | null = PLANS) =>
   renderToStaticMarkup(
     <PlansProvider plans={plans}>
@@ -91,7 +81,7 @@ describe('/ (page.tsx)', () => {
     expect(redirect).not.toHaveBeenCalled()
     const markup = renderToStaticMarkup(tree as ReactElement)
     expect(markup).toContain('id="roadmap-slot"')
-    expect(markup).toContain('$43.50 a month with the agent')
+    expect(markup).toContain('$37 a month with the agent')
     const scripts = [...markup.matchAll(/<script[^>]*type="application\/ld\+json"[^>]*>(.*?)<\/script>/g)]
     expect(scripts).toHaveLength(3)
     const types = scripts.map((m) => JSON.parse(m[1])['@type'])
@@ -156,8 +146,8 @@ describe('the page', () => {
   it('says the lowest paid price wherever it says one, and none when the plans can’t be read', () => {
     const ours = words(html()).match(/\$[\d.,]+ a month/g) ?? []
     expect(ours).toHaveLength(3)
-    expect(new Set(ours)).toEqual(new Set(['$43.50 a month']))
-    expect(faqItems('$43.50').at(-1)?.a).toContain('from $43.50 a month for each person')
+    expect(new Set(ours)).toEqual(new Set(['$37 a month']))
+    expect(faqItems('$37').at(-1)?.a).toContain('from $37 a month for each person')
 
     const without = words(html(null))
     expect(without).not.toMatch(/\$[\d.,]+ a month|null|undefined/)

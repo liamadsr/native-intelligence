@@ -96,7 +96,7 @@ export function AgentFailed({ trouble, busy, onRetry }: { trouble: AgentTrouble;
         <PillButton type="button" disabled={busy} onClick={onRetry}>
           {busy ? 'Trying…' : 'Try again'}
         </PillButton>
-        <SubscribeButton variant="secondary">Use ours for $99 a month</SubscribeButton>
+        <SubscribeButton variant="secondary" say="Use ours" />
       </div>
     </Box>
   )

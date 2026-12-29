@@ -59,7 +59,7 @@ export function money(cents: number): string {
 /** What a month of a yearly price comes to. */
 export const yearlyPerMonth = (year: number): number => Math.round(year / 12)
 
-/** What one bill of a price says: "$88 a month", "$936 a year". */
+/** What one bill of a price says: an amount "a month" or "a year". */
 export const priceLine = (cents: number, interval: PlanInterval): string => `${money(cents)} a ${interval}`
 
 export const paidPlans = (data: PlansData | null | undefined): Plan[] => data?.plans.filter((p) => !p.free) ?? []
@@ -75,7 +75,7 @@ export function lowestMonthly(data: PlansData | null | undefined): number | null
   return all.length ? Math.min(...all) : null
 }
 
-/** "from $38 a month", or null when there is no price to show. */
+/** "from … a month", or null when there is no price to show. */
 export function fromPrice(data: PlansData | null | undefined): string | null {
   const cents = lowestMonthly(data)
   return cents === null ? null : `from ${money(cents)} a month`

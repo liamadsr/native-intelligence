@@ -96,7 +96,7 @@ export const meetings: FeaturePage = {
     },
     {
       q: 'How much does it cost?',
-      a: 'Free, with no card: your own Claude Code writes the notes, on your Mac. Our agent, which can also speak in a call or join it for you, is $99 a month. The pricing page has the details.',
+      a: 'Free, with no card: your own Claude Code writes the notes, on your Mac. Our agent, which can also speak in a call or join it for you, comes with a paid plan. The pricing page has the plans.',
     },
   ],
   related: ['desktop-app', 'crm', 'tasks'],

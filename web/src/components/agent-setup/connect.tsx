@@ -41,7 +41,7 @@ export function AgentConnect({ onLeave }: { onLeave: () => void }) {
               <PillButton type="button" variant="ghost" onClick={onLeave}>
                 Look around first
               </PillButton>
-              <SubscribeButton variant="ghost">Use our agent for $99 a month</SubscribeButton>
+              <SubscribeButton variant="ghost" />
             </div>
             <p className="mt-3 text-sm text-muted-foreground">
               It counts toward your Claude plan’s limits, and works while this Mac is awake. Native Intelligence isn’t made or endorsed by Anthropic.
@@ -91,9 +91,7 @@ function PhoneConnect({ email, done, onLeave }: { email: string; done: string | 
             <PillButton type="button" size="lg" variant="secondary" className="w-full" onClick={onLeave}>
               Open my workspace
             </PillButton>
-            <SubscribeButton size="lg" variant="ghost" className="w-full">
-              Use our agent for $99 a month
-            </SubscribeButton>
+            <SubscribeButton size="lg" variant="ghost" className="w-full" />
           </div>
         </>
       )}

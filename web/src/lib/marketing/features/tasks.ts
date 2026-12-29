@@ -80,7 +80,7 @@ export const tasks: FeaturePage = {
     },
     {
       q: 'How much does it cost?',
-      a: 'Tasks are part of the free account, with no card. Our agent is $99 a month. The pricing page has the details.',
+      a: 'Tasks are part of the free account, with no card. The pricing page has the plans.',
     },
   ],
   related: ['coding', 'meetings', 'flows'],
