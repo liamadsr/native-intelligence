@@ -50,7 +50,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react'
 import { isToolUIPart } from 'ai'
-import { Loader } from '@/components/ui/loader'
+import { AgentThinking } from '@/components/agent-orb/agent-orb'
 import { ChatMessage } from '@/app/account/(dashboard)/chat/chat-message'
 import { QuestionPicker } from '@/app/account/(dashboard)/chat/question-picker'
 import { ConversationComposer } from '@/app/account/(dashboard)/chat/conversation-composer'
@@ -369,9 +369,7 @@ function RunChatView({
         {status === 'submitted' &&
           messages.length > 0 &&
           messages[messages.length - 1].role === 'user' && (
-            <div className="flex items-center gap-3 px-1">
-              <Loader variant="orb" orbState="working" size="lg" />
-            </div>
+            <AgentThinking size={40} className="px-1" />
           )}
       </div>
 

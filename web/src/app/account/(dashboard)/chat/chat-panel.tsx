@@ -50,7 +50,7 @@ import { caughtUpThread } from '@/lib/chat/thread-catch-up'
 import { ChevronDown } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
-import { Loader } from '@/components/ui/loader'
+import { AgentThinking } from '@/components/agent-orb/agent-orb'
 import {
   ChatContainerRoot,
   ChatContainerContent,
@@ -3837,15 +3837,9 @@ export const ChatPanel = forwardRef<ChatPanelHandle, {
                   }
                   return !(last.type === 'text' && last.text.trim().length > 0)
                 })() && (
-                  <div className="flex items-center gap-3 px-1">
-                    {tidying && status === 'submitted' ? (
-                      <span data-chat-tidying="" className="text-sm text-muted-foreground">
-                        {SESSION_TIDYING_COPY}
-                      </span>
-                    ) : (
-                      <Loader variant="orb" orbState="working" size="lg" />
-                    )}
-                  </div>
+                  <AgentThinking size={40} className="px-1">
+                    {tidying && status === 'submitted' ? <span data-chat-tidying="">{SESSION_TIDYING_COPY}</span> : undefined}
+                  </AgentThinking>
                 )}
 
 

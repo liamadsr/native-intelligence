@@ -15,7 +15,7 @@ import { EntityIcon } from '@/components/entities/entity-icon'
 import { LIST_FOCUS_RING, LIST_ROW_ATTR, PROPERTY_FIELD_ATTR, useIsListFocused } from '../list-keyboard'
 import * as React from 'react'
 import { format, parseISO, startOfDay } from 'date-fns'
-import { ThinkingOrb } from 'thinking-orbs'
+import { AgentOrb } from '@/components/agent-orb/agent-orb'
 import { Badge } from '@/components/ui/badge'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
@@ -1989,7 +1989,7 @@ function ProspectEntryRowBody({
               aria-label={`Finding people at ${name}`}
               className="inline-flex h-6 w-6 shrink-0 items-center justify-center"
             >
-              <ThinkingOrb state="searching" size={20} theme="auto" aria-hidden />
+              <AgentOrb state="working" />
             </span>
           )}
           {!findingPeople && knownOnly && peopleSearch && (
@@ -2759,13 +2759,7 @@ function EvalRunCell({
               server's own liveness column (a generated column on
               status IN ('queued','running')) — never the client's guess. */}
           {pending && item.is_live === true && (
-            <ThinkingOrb
-              state="searching"
-              size={20}
-              theme="auto"
-              className="-my-1 shrink-0"
-              aria-hidden
-            />
+            <AgentOrb state="working" className="-my-1" />
           )}
           <span className="capitalize">{status}</span>
         </span>

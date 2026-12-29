@@ -27,7 +27,7 @@ struct iOSAgentAvatar: UIViewRepresentable {
         web.stopLoading()
         web.navigationDelegate = nil
     }
-    fileprivate static func makeWebView() -> WKWebView {
+    static func makeWebView() -> WKWebView {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
         let web = WKWebView(frame: .zero, configuration: config)
@@ -38,22 +38,35 @@ struct iOSAgentAvatar: UIViewRepresentable {
         web.isAccessibilityElement = false
         return web
     }
-    fileprivate static func load(_ web: WKWebView) {
-        let url = Bundle.main.url(forResource: "EveBotAvatar", withExtension: "html")
-            ?? Bundle.main.url(forResource: "EveBotAvatar", withExtension: "html", subdirectory: "Resources")
+    static func load(_ web: WKWebView, page: String = "EveBotAvatar") {
+        let url = Bundle.main.url(forResource: page, withExtension: "html")
+            ?? Bundle.main.url(forResource: page, withExtension: "html", subdirectory: "Resources")
         if let url, let html = try? String(contentsOf: url, encoding: .utf8) { web.loadHTMLString(html, baseURL: nil) }
     }
     final class Coordinator: NSObject, WKNavigationDelegate {
         weak var web: WKWebView?
         var ready = false
         var config: [String: Any] = [:]
+        /// The bundled page, and its function that takes `config`.
+        let page: String
+        let call: String
         private var lastJSON: String?
+        init(page: String = "EveBotAvatar", call: String = "setBot") {
+            self.page = page
+            self.call = call
+        }
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { ready = true; render() }
+        /// iOS ended the page's process (memory, or long in the background): load it again.
+        func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+            ready = false
+            lastJSON = nil
+            iOSAgentAvatar.load(webView, page: page)
+        }
         func render() {
             guard ready, let data = try? JSONSerialization.data(withJSONObject: config, options: [.sortedKeys]),
                   let json = String(data: data, encoding: .utf8), json != lastJSON else { return }
             lastJSON = json
-            web?.evaluateJavaScript("window.setBot(\(json))")
+            web?.evaluateJavaScript("window.\(call)(\(json))")
         }
         func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
             decisionHandler(navigationAction.request.url?.scheme == "about" ? .allow : .cancel)

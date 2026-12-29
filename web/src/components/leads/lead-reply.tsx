@@ -16,7 +16,7 @@
 import * as React from 'react'
 import { Copy, Loader2, Phone, Send, Sparkles } from 'lucide-react'
 import { toast } from '@/lib/toast'
-import { AgentBot } from '@/components/bots/agent-bot'
+import { AgentOrb } from '@/components/agent-orb/agent-orb'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { LeadClockChip } from '@/components/views/list/lead-cell'
@@ -147,8 +147,8 @@ export function LeadReplyCard({
   return (
     <section data-lead-reply={reply?.kind ?? 'none'} aria-label={reply ? 'Waiting for your yes' : 'Waiting for your answer'} className="space-y-3 rounded-xl border border-border bg-muted/30 p-4">
       <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
-        {/* The agent wrote the reply; its face, still. */}
-        {reply && <AgentBot state="default" active={false} size={20} watchIdle={false} />}
+        {/* The agent wrote the reply. */}
+        {reply && <AgentOrb state="resting" />}
         <p className="min-w-0 flex-1 text-sm font-medium max-sm:basis-[calc(100%-2rem)]">{question}</p>
         {clock && <LeadClockChip clock={clock} chipClass={CHIP} />}
       </div>

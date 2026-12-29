@@ -12,7 +12,7 @@
 import { useEffect, useState } from 'react'
 import { cn } from '@/lib/utils'
 import { ArrowRight, Brain, CheckCheck, MessagesSquare } from 'lucide-react'
-import { OrbLoader } from '@/components/ui/loader'
+import { AgentOrb } from '@/components/agent-orb/agent-orb'
 import { BOT_GLASS, BOT_GLASS_INSET, BOT_GLASS_MUTED } from '@/components/agent-ui/glass'
 import { WIDE_TOKENS, WINDOW_EDGE } from './demo-window'
 
@@ -89,7 +89,7 @@ export function IntelligenceLoopDemo() {
                 >
                   {step.orb ? (
                     <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center">
-                      <OrbLoader state={isActive ? 'working' : 'listening'} size="sm" />
+                      <AgentOrb state={isActive ? 'working' : 'resting'} />
                     </span>
                   ) : (
                     <span

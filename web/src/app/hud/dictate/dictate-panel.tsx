@@ -39,7 +39,8 @@
  */
 import { CAPTURE_LEVEL_GAIN, ComposerVoiceGlow } from '@/app/account/(dashboard)/chat/composer-voice-glow'
 import { BOT_GLASS_ENTER, BOT_GLASS_MUTED } from '@/components/agent-ui/glass'
-import { AgentBot, preloadAgentBot } from '@/components/bots/agent-bot'
+import { AgentOrb, warmAgentOrb } from '@/components/agent-orb/agent-orb'
+import { talkOrbState } from '@/components/agent-orb/orb-state'
 import { MetalRing } from '@/components/read-aloud/listen-metal'
 import { useDictation } from '@/hooks/use-dictation'
 import { useHudTheme } from '@/lib/hud-theme'
@@ -380,8 +381,8 @@ export function DictatePanel() {
   useEffect(() => {
     // Load the vocabulary now, so the first words are corrected too.
     void primeVocabulary()
-    // The agent's face, ready before a hold first morphs into the circle: fetched then, it stalled the morph.
-    preloadAgentBot()
+    // The agent's orb, compiled before a hold first morphs into the circle, so it never stalls the morph.
+    warmAgentOrb(FACE)
     const offToggle = tauriBridge.onDictateToggle(({ run, action }) => {
       if (action === 'start' || action === 'start_agent') return start(run, action === 'start_agent')
       if (action === 'close') {
@@ -639,15 +640,14 @@ export function DictatePanel() {
             style={{ animation: `dictate-bloom ${MORPH_MS}ms cubic-bezier(0.22, 1, 0.36, 1) both` }}
           >
             <TalkRing state={ringState} level={ringState === 'speaking' ? speakingLevel : micLevel} />
-            {/* The agent's own face, as in the app, so you know who you're
-                talking to: hopping while it works, and looking around now and
-                then. */}
-            <AgentBot
-              state={ringState === 'thinking' ? 'working' : 'default'}
-              active
+            {/* The agent itself, as in the app, so you know who you're talking
+                to: its eyes open as you talk, and it swells with its own voice.
+                This window never has the focus, so it is always watched. */}
+            <AgentOrb
+              state={talkOrbState(ringState)}
+              level={ringState === 'speaking' ? speakingLevel : micLevel}
               watched
               size={FACE}
-              className="relative"
             />
             {/* Only on hover: how to make it go. */}
             <span

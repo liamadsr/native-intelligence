@@ -391,6 +391,17 @@ extension iOSEveChatViewModel {
             AgentMessage(threadId: id, role: .user, content: "Help me get ready for the week."),
             AgentMessage(threadId: id, role: .assistant, content: "Let's start with what matters most. I can research a topic, help you prepare for a meeting, or look through your recent captures.\n\nWhat would you like to focus on?")
         ]
+        // Native Intelligence itself, whose face is the orb: `-previewEveOrb empty`, `working`, `failed` or `resting`.
+        let arguments = ProcessInfo.processInfo.arguments
+        if let flag = arguments.firstIndex(of: "-previewEveOrb"), arguments.indices.contains(flag + 1) {
+            model.selectedAgent = nil
+            switch arguments[flag + 1] {
+            case "empty": model.messages = []
+            case "working": model.messages.removeLast(); model.isProcessing = true
+            case "failed": model.messages.removeLast(); model.lastError = "The connection was lost."
+            default: break
+            }
+        }
         return model
     }
 }

@@ -37,6 +37,7 @@ import { useSignInAsk } from './use-sign-in-ask'
 import type { DeckPager } from './rail-cards'
 import type { OpenTarget } from '@/lib/chat-cards/open-card'
 import { useWorkspaces } from '@/app/account/workspace-switcher'
+import { AgentOrb } from '@/components/agent-orb/agent-orb'
 import { WorkResources } from '@/app/account/(dashboard)/views/agent-run-ui'
 import type { WorkResourceRef } from '@/lib/agent-run/types'
 import {
@@ -381,6 +382,8 @@ export function AttentionCard({
     >
       <div className="flex min-h-0 min-w-0 flex-1 flex-col px-3.5 pb-1 pt-3">
         <div className="flex items-start gap-1.5">
+          {/* An approval or a question holds the agent up until it's answered. */}
+          {(isApproval || isQuestion) && <AgentOrb state="needs" className="mr-0.5" />}
           <div className="min-w-0 flex-1">
             <p className="line-clamp-2 text-sm font-medium leading-snug text-foreground/90">
               {item.title}

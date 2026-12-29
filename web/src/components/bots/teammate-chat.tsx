@@ -111,7 +111,8 @@ import {
 import type { UIMessage } from '@ai-sdk/react'
 import { motion, useReducedMotion } from 'framer-motion'
 import { ArrowUp, ChevronDown, History, Mic, Square } from 'lucide-react'
-import { Loader } from '@/components/ui/loader'
+import { AgentThinking } from '@/components/agent-orb/agent-orb'
+import { VoicePhaseMark } from '@/components/agent-orb/voice-phase-mark'
 import {
   PromptInput,
   PromptInputTextarea,
@@ -134,7 +135,7 @@ import { setTeammateDraft, teammateDraft, useTeammateChat, type TeammateChat as 
 import { RUN_CHAT_BUBBLE_REPLAY_MS, useRunChat } from '@/hooks/use-run-chat'
 import { OWN_RUN_SPEAKER, aboutLineLabel, answerRunQuestion, runAnsweredLine, runChatRefusalLine, type RunChatRefusal } from '@/lib/bots/item-run-chat'
 import { useVoiceAvailability, voiceBlockedLabel } from '@/hooks/use-voice-availability'
-import { useVoiceMode, VOICE_PHASE_LABEL, type VoiceLiveStore } from '@/hooks/use-voice-mode'
+import { useVoiceMode, type VoiceLiveStore } from '@/hooks/use-voice-mode'
 import { voiceRefusalMessage } from '@/lib/voice/messages'
 import { cn } from '@/lib/utils'
 import { MessageIdentity } from '@/components/agent-ui/glass-backdrop'
@@ -723,8 +724,7 @@ function VoicedTeammateChat({
             <span className="min-w-0">{notice}</span>
           ) : (
             <>
-              <span aria-hidden className="h-1.5 w-1.5 shrink-0 rounded-full bg-primary motion-safe:animate-pulse" />
-              <span className="shrink-0">{VOICE_PHASE_LABEL[voiceMode.phase]}</span>
+              <VoicePhaseMark voice={voiceMode} />
               <Heard live={voiceMode.live} />
             </>
           )}
@@ -1258,9 +1258,7 @@ function TeammateChatView({
           {/* Thinking orb while a turn is submitted but hasn't started streaming —
               the main chat's indicator. */}
           {chatStatus === 'submitted' && last?.role === 'user' && (
-            <div className="flex items-center gap-3 px-1">
-              <Loader variant="orb" orbState="working" size="md" />
-            </div>
+            <AgentThinking size={28} className="px-1" />
           )}
         </div>
       )}
@@ -1569,7 +1567,7 @@ function ThinkingCard({ avatar, face, name }: { avatar: ReactNode; face: boolean
     >
       <div data-teammate-chat-piece="" className={cn(BOT_GLASS, ENTER, 'pointer-events-auto min-w-0 rounded-[18px] px-3 py-2')}>
         {avatar && face && <MessageIdentity avatar={avatar} name={name} />}
-        <Loader variant="orb" orbState="working" size="sm" />
+        <AgentThinking size={28} className={BOT_GLASS_MUTED} />
       </div>
     </motion.div>
   )

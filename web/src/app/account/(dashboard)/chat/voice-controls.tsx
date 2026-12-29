@@ -14,6 +14,8 @@
  *    - VoiceInterruptTap: the field, while the agent speaks, interrupts it.
  *    - VoiceMuteButton (the mic's spot) and VoiceEndButton (send's slot, an
  *      X on a neutral circle; the waveform only starts voice mode).
+ *    - VoicePhaseMark (components/agent-orb), over the box: the agent's orb
+ *      and the state's words.
  *    - VoicePhaseAnnouncer: the state, for screen readers only.
  *  - DictationTail: the words being dictated (or heard in voice mode),
  *    previewed at the caret — the finalized part solid, the interim tail muted.
@@ -193,7 +195,7 @@ export function VoiceEndButton({ voice }: { voice: VoiceModeHandle }) {
 }
 
 /** The state (Starting… / Listening / Thinking… / Speaking… / Muted), for
- *  screen readers only: the glow carries it visually. Mounted with the
+ *  screen readers only: VoicePhaseMark says it on screen. Mounted with the
  *  composer so the region exists before it first changes (a region that
  *  appears with its text is often not read). `notice` (a refusal: another
  *  window has the voice, no mic) is said in its place while it shows: a bot

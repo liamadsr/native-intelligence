@@ -72,6 +72,7 @@ describe('QuestionCard: a local agent’s question', () => {
     expect(container.querySelector('[data-question-card-text]')?.textContent).toContain('Should I look at the desktop repo too?')
     expect(container.querySelector('[data-question-card-stop]')).toBeNull()
     expect(buttons()).toContain('Answer')
+    expect(container.querySelector('[data-agent-orb="needs"]')).toBeTruthy()
     const answer = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Answer')!
     act(() => answer.click())
     expect(openWorkItem).toHaveBeenCalledWith('job-1', ['tm-assistant'], expect.objectContaining({ workspaceId: 'ws-1', teammateId: 'tm-assistant' }))
