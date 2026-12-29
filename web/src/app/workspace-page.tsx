@@ -17,7 +17,7 @@
  * what it replaces, then each thing it does with a scene of it doing it, then
  * how to move in, the questions, what is being built, and the ask.
  *
- * EVERY SECTION SHOWS SOMETHING HAPPENING: the agent's day passes with the scroll, its texts
+ * EVERY SECTION SHOWS SOMETHING HAPPENING: the agent's day plays, its texts
  * arrive one at a time, the apps a team pays for add up beside our one price, each feature's
  * scene plays its workflow, and the lists arrive in turn. They share one motion personality
  * (components/landing/motion.ts), and each scene runs only while it is on
@@ -29,8 +29,7 @@
  * ITSELF, never a drawing of it: the product's own components, loaded only as
  * they near the viewport (components/landing/lazy-demos.tsx), or a real
  * screen of the app (public/screens). Nothing is tied to the scroll
- * position but the agent's day (the owner's decision, for that section only:
- * hero-day.tsx says how). Entrance fades run once per element.
+ * position. Entrance fades run once per element.
  *
  * NOTHING HERE CLAIMS WHAT THE PRODUCT LACKS. Every section maps to an area
  * that is live in production; Windows capture is named as coming, not here.
@@ -52,7 +51,9 @@ import { SiteShell } from '@/components/site/site-shell'
 import { FaqList } from '@/components/site/faq'
 import { SWITCHING_GUIDE } from '@/lib/marketing/site-nav'
 import { FREE_ACCOUNT_LINE, FREE_ACCOUNT_NO_CLAUDE_LINE } from '@/lib/billing/free-account'
-import { DEFAULT_SELECTION, NI_PRICE_PER_SEAT, stackCost } from '@/lib/marketing/replace-apps'
+import { usePlans } from '@/hooks/use-plans'
+import { lowestMonthly, money } from '@/lib/billing/plans'
+import { DEFAULT_SELECTION, stackCost } from '@/lib/marketing/replace-apps'
 import type { Section } from '@/components/page-layout'
 import { ExecutionDemo, LiveAgentDemo } from '@/components/landing/lazy-demos'
 import type { LiveAgentScenario } from '@/components/landing/live-agent-demo'
@@ -447,11 +448,16 @@ function AlwaysOnSection() {
         title="An always-on agent"
         lead="At 07:50 a customer emails to move a delivery. The reply is drafted before you open your laptop. Here is one day of its work, on a made-up team."
       />
-      {/* One of its days, from the first email to the night shift. It is tied
-          to the scroll and holds its stage in place, so it has no entrance of its own. */}
-      <div className="mt-12 sm:mt-16">
+      {/* One of its days, from the first email to the night shift. */}
+      <motion.div
+        initial={{ opacity: 0, y: 24 }}
+        whileInView={{ opacity: 1, y: 0 }}
+        viewport={{ once: true, margin: '-100px' }}
+        transition={{ duration: 0.5, ease: IN }}
+        className="mt-20 sm:mt-24"
+      >
         <HeroDay />
-      </div>
+      </motion.div>
       <motion.div
         initial={{ opacity: 0, y: 20 }}
         whileInView={{ opacity: 1, y: 0 }}
@@ -487,16 +493,17 @@ function AlwaysOnSection() {
 
 // The calculator's opening selection, as one sentence: what those apps cost a
 // seat, from the same table the calculator reads (lib/marketing/replace-apps.ts).
-const DEFAULT_STACK_PER_SEAT = Math.round(stackCost(new Set(DEFAULT_SELECTION), 1).appsPerSeat)
+const DEFAULT_STACK_PER_SEAT = Math.round(stackCost(new Set(DEFAULT_SELECTION), 1, null).appsPerSeat)
 const DEFAULT_STACK_COUNT = ['none', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'][DEFAULT_SELECTION.length] ?? String(DEFAULT_SELECTION.length)
 const DEFAULT_STACK_NAMES = `${DEFAULT_SELECTION.slice(0, -1).join(', ')} and ${DEFAULT_SELECTION[DEFAULT_SELECTION.length - 1]}`
 
 function WorkspaceSection() {
+  const ours = lowestMonthly(usePlans())
   return (
     <SectionContainer id="workspace">
       <SectionIntro
         title={`One subscription instead of ${DEFAULT_STACK_COUNT}`}
-        lead={`${DEFAULT_STACK_NAMES} come to $${DEFAULT_STACK_PER_SEAT} a seat each month. Native Intelligence does those jobs for $${NI_PRICE_PER_SEAT}. Pick the apps you pay for and see your own number.`}
+        lead={`${DEFAULT_STACK_NAMES} come to $${DEFAULT_STACK_PER_SEAT} a seat each month. Native Intelligence does those jobs${ours === null ? '' : ` for ${money(ours)}`}. Pick the apps you pay for and see your own number.`}
       />
       <div className="mt-14">
         <StackCalculator />
