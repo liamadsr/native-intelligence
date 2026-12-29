@@ -13,12 +13,16 @@
  * ALL OF IT IN ONE VIEW. The app is not only that window: it is on the phone
  * and the watch, and beside every call on the Mac. As the picture scrolls up
  * the page the window steps back a little and those three come in from the
- * sides around it (the same README shots: the phone's home, the watch
+ * sides around it (the phone's home, the watch
  * recording, the call window with what it has captured), so by the middle of
  * the screen the whole product is in one frame. The motion is tied to the
  * scroll position through framer-motion's useScroll (one passive listener,
  * transforms and opacity only). From `md` up; a phone has no room for them.
  * A visitor who asked for reduced motion gets them in place, still.
+ *
+ * Every picture comes dark and light and follows the page's theme
+ * (components/site/theme-picture.tsx), as the app in the frame does, so the
+ * window, the call and the phone are never two themes at once.
  *
  * Every picture is in the markup from the start (lazy-loaded, with its size,
  * so nothing shifts); only the opacity of two of them changes at a time. One
@@ -33,6 +37,7 @@ import {
   type MotionValue,
 } from 'framer-motion'
 import { useEffect, useRef, useState } from 'react'
+import { ThemePicture } from '@/components/site/theme-picture'
 import { DemoFrame } from '@/components/demo/demo-frame'
 import type { DemoScreen } from '@/components/demo/demo-screens'
 import { IN_CSS, MOVE_CSS } from './motion'
@@ -85,7 +90,7 @@ const AROUND = [
     src: '/screens/live-call.webp',
     alt: 'The call window on the Mac: it is listening to a call, and has captured three next steps so far',
     width: 954,
-    height: 1069,
+    height: 1132,
     place: 'right-[1%] top-[10%] w-[27%]',
     from: 90,
     span: [0.1, 0.75],
@@ -102,6 +107,8 @@ const AROUND = [
   {
     src: '/screens/watch-recording.webp',
     alt: 'The Apple Watch app, recording',
+    // A watch is dark whatever the page is.
+    oneTheme: true,
     width: 448,
     height: 528,
     place: 'left-[13%] bottom-[3%] w-[10%]',
@@ -124,19 +131,19 @@ function Around({
   // Solid for the whole slide: it only fades over the first sliver of its move, so it never sits half see-through over the window.
   const opacity = useTransform(progress, [item.span[0], item.span[0] + 0.05], [0, 1])
   return (
-    <motion.img
-      src={item.src}
-      alt={item.alt}
-      width={item.width}
-      height={item.height}
-      loading="lazy"
-      decoding="async"
+    <motion.div
       style={still ? undefined : { x, opacity }}
       className={clsx(
-        'absolute z-10 hidden h-auto drop-shadow-2xl md:block',
+        'absolute z-10 hidden drop-shadow-2xl md:block',
         item.place,
       )}
-    />
+    >
+      {'oneTheme' in item ? (
+        <img src={item.src} alt={item.alt} width={item.width} height={item.height} loading="lazy" decoding="async" className="h-auto w-full" />
+      ) : (
+        <ThemePicture src={item.src} alt={item.alt} width={item.width} height={item.height} />
+      )}
+    </motion.div>
   )
 }
 
@@ -241,22 +248,17 @@ export function ProductShowcase() {
           className="relative rounded-[0.9rem] shadow-2xl ring-1 ring-foreground/10 max-md:!scale-100 max-md:!transform-none"
         >
           {SCREENS.map((screen, i) => (
-            <img
+            <div
               key={screen.src}
-              src={screen.src}
-              alt={i === active ? screen.alt : ''}
               aria-hidden={i === active ? undefined : true}
-              width={2880}
-              height={1800}
-              // The first screen is the page's opening picture; the others wait until wanted.
-              loading={i === 0 ? 'eager' : 'lazy'}
-              decoding="async"
               className={clsx(
-                'ni-screen h-auto w-full rounded-[0.9rem]',
+                'ni-screen w-full',
                 i > 0 && 'absolute inset-0',
                 i === active ? 'opacity-100' : 'scale-[0.985] opacity-0',
               )}
-            />
+            >
+              <ThemePicture src={screen.src} alt={i === active ? screen.alt : ''} width={2880} height={1800} className="rounded-[0.9rem]" />
+            </div>
           ))}
           {/* The app itself, over the picture of it, for the screens it can draw: one frame, kept
               loaded, told which screen to show. The picture under it holds the slot until it is up. */}

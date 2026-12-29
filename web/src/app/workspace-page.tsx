@@ -55,6 +55,7 @@ import type { Section } from '@/components/page-layout'
 import { ExecutionDemo, LiveAgentDemo } from '@/components/landing/lazy-demos'
 import type { LiveAgentScenario } from '@/components/landing/live-agent-demo'
 import { WorkspaceHub } from '@/components/landing/workspace-grid'
+import { ThemePicture } from '@/components/site/theme-picture'
 import { AppScreen } from '@/components/demo/app-screen'
 import { HeroDay } from '@/components/landing/hero-day'
 import { AgentTextThread } from '@/components/landing/agent-text-thread'
@@ -628,19 +629,20 @@ function DesktopSection() {
       </div>
       <div className="mt-16 grid items-center gap-12 lg:grid-cols-2">
         {/* The real call window, from the app. */}
-        <motion.img
+        <motion.div
           initial={{ opacity: 0, y: 24, scale: 0.97 }}
           whileInView={{ opacity: 1, y: 0, scale: 1 }}
           viewport={{ once: true, margin: '-100px' }}
           transition={{ duration: 0.5, ease: IN }}
-          src="/screens/live-call.webp"
-          alt="The call window during a meeting: the speakers, the meeting’s goal, three items it captured with an Add button, and the live assistant answering a question"
-          width={954}
-          height={1069}
-          loading="lazy"
-          decoding="async"
-          className="mx-auto h-auto w-full max-w-md"
-        />
+          className="mx-auto w-full max-w-md drop-shadow-xl"
+        >
+          <ThemePicture
+            src="/screens/live-call.webp"
+            alt="The call window during a meeting: the speakers, the meeting’s goal, three items it captured with an Add button, and the live assistant answering a question"
+            width={954}
+            height={1132}
+          />
+        </motion.div>
         <motion.ul variants={GROUP} initial="hidden" whileInView="shown" viewport={{ once: true, margin: '-100px' }} className="space-y-8 text-left">
           {points.map((point) => (
             <motion.li key={point.title} variants={MEMBER}>

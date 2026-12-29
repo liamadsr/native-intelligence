@@ -13,6 +13,7 @@ export const bookingLinks: FeaturePage = {
     'Finding a time by email takes four messages and a day. Most of it is copying slots out of a calendar that already knows when you are free.',
     'Booking links read your working hours and every calendar you have connected, so the times on offer are real. And because they live in the same workspace as your mail and your contacts, the assistant can hand out the right link, or offer someone a few times, when an email asks to meet.',
   ],
+  demo: 'booking',
   sections: [
     {
       id: 'links',

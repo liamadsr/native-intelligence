@@ -12,6 +12,7 @@ export const docs: FeaturePage = {
     'A company’s docs go stale because updating them is nobody’s job. The spec says one thing, the last meeting decided another, and the new hire reads the wrong one.',
     'In Native Intelligence, docs live with the work they describe. An agent can edit one section without touching the rest, every change shows who made it, and the assistant answers questions from your docs with the source.',
   ],
+  demo: 'doc',
   sections: [
     {
       id: 'editor',
