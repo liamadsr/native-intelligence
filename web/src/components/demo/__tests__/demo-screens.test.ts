@@ -1,6 +1,8 @@
 import { existsSync, readFileSync } from 'node:fs'
 import sharp from 'sharp'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import { daysToMove, moveDates } from '@/lib/demo/demo-dates'
+import { relativeTime } from '@/components/views/enrichment'
 import { DEMO_CUTS, DEMO_SCREENS, DEMO_WINDOWS } from '../demo-screens'
 
 // Every screen a page can frame has what the recorder writes for it
@@ -43,6 +45,27 @@ describe('the demo screens', () => {
       const { asOf } = JSON.parse(readFileSync(`src/lib/demo/snapshots/app/${screen}.json`, 'utf8')) as { asOf?: string }
       if (screen === 'knowledge') expect(asOf).toBeUndefined()
       else expect(asOf).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+    }
+  })
+
+  it.each([0, 9, 23])('Maya’s record is filled in, and reads today, yesterday and two days ago at %i:30, whenever it is seen', (hour) => {
+    vi.useFakeTimers({ now: new Date(2027, 2, 9, hour, 30) })
+    try {
+      const { asOf, target, answers } = JSON.parse(readFileSync('src/lib/demo/snapshots/app/contact.json', 'utf8'))
+      const { contact } = moveDates(answers[`/api/account/contacts/${target.id}`], daysToMove(asOf, new Date()))
+      expect(contact.notes).toContain('**Decided:**')
+      expect(contact.interactions.map((i: { title: string; occurred_at: string }) => [i.title, relativeTime(i.occurred_at)])).toEqual([
+        ['Re: Homepage design review', 'today'],
+        ['Kickoff: Larkspur Coffee site relaunch', 'yesterday'],
+        ['Kickoff agenda', '2d ago'],
+      ])
+      expect(relativeTime(contact.last_interaction_at)).toBe('today')
+      expect(contact.interaction_count).toBe(3)
+      expect(contact.captures).toHaveLength(1)
+      expect(contact.actions).toHaveLength(4)
+      expect(contact.email_threads.map((t: { subject: string }) => t.subject)).toEqual(['Re: Homepage design review', 'Kickoff agenda'])
+    } finally {
+      vi.useRealTimers()
     }
   })
 

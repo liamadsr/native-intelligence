@@ -19,7 +19,8 @@ const LABELS: Record<AppScreenName, string> = {
   list: 'The task list in the app: each task with its identifier, labels, project, priority and due date',
   notes: 'A finished meeting’s notes in the app: the overview, the goals and what was discussed',
   transcript: 'A meeting in the app with its transcript open, each line under the name of the person who said it',
-  contact: 'A customer’s record in the app: notes, recent activity and what the workspace knows about them',
+  contact:
+    'A customer’s record in the app: Maya Okafor of Larkspur Coffee. The notes say what Maya wants, what was decided and when the site launches. Under them, an email from today, yesterday’s kickoff call and the agenda sent before it, then the totals: three interactions, one meeting and two email threads.',
   knowledge: 'The knowledge graph in the app: what the workspace knows, clustered around its clients, people, meetings, documents and tasks',
   mail: 'An email thread in the app: a customer’s reply to the wireframes, and under it the answer drafted for you, with Send, Send later and Edit',
   teamchat: 'A team chat channel in the app: three teammates talk a launch through, and an agent asked what is left answers with the open tasks',

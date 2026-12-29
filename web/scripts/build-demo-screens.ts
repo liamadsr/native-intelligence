@@ -24,7 +24,7 @@
  */
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { seededUuid } from '../src/lib/demo/seed'
+import { MAYA_NOTES, seededUuid } from '../src/lib/demo/seed'
 
 const DIR = 'src/lib/demo/snapshots/app'
 type Answers = Record<string, unknown>
@@ -94,22 +94,13 @@ const screens: Record<string, { open?: unknown; target?: unknown; then?: string[
 const MAYA = contactId('Maya Okafor')
 const mayaPath = `/api/account/contacts/${MAYA}`
 const maya = (record[mayaPath] as { contact: Record<string, unknown> }).contact
+// The start of each day, not an hour in it: the record words these by whole days gone by, so
+// any later hour would read a day too new until that hour comes round for the visitor.
 const timeline = [
-  { type: 'email_received', title: 'Re: Homepage wireframes', summary: 'Maya approved the homepage order and asked for a bigger subscription button.', when: at(0, '09:42') },
-  { type: 'capture', title: 'Design review: homepage and shop', summary: 'Walked through the wireframes. Launch stays in the first week of the month.', when: at(-3, '14:00') },
-  { type: 'email_sent', title: 'Homepage wireframes, desktop and mobile', summary: 'Sent both sizes and the two questions left on the café pages.', when: at(-4, '16:20') },
-  { type: 'phone', title: 'Call about the roastery photos', summary: 'The photographer can reshoot the bar on Saturday morning.', when: at(-6, '11:05') },
-  { type: 'capture', title: KICKOFF.title, summary: 'Agreed on Shopify for subscriptions and the warm editorial direction.', when: at(-11, '10:00'), ref: KICKOFF.id },
-  { type: 'email_sent', title: 'Kickoff agenda', summary: 'Sent the agenda and the three moodboard directions.', when: at(-12, '09:15') },
+  { type: 'email_received', title: 'Re: Homepage design review', summary: 'Maya confirmed the homepage design review.', when: at(0, '00:00') },
+  { type: 'capture', title: KICKOFF.title, summary: 'Agreed on Shopify for subscriptions and the warm editorial direction.', when: at(-1, '00:00') },
+  { type: 'email_sent', title: 'Kickoff agenda', summary: 'Sent the agenda and the three moodboard directions.', when: at(-2, '00:00') },
 ]
-const NOTES = [
-  'Owner and head roaster. Has the last word on the brand; Theo handles the day to day.',
-  '',
-  '- Prefers a short call over a long email. Best before the cafés open at 10.',
-  '- Cares most about **bean subscriptions**: the goal is 150 in the first three months.',
-  '- Keep wholesale prices off the site. Rosa’s sheet changes every quarter.',
-  '- Wants to be live before the holiday blend. Ask about a spring retainer after launch.',
-].join('\n')
 const claim = (key: string, text: string, excerpt: string, source: 'capture' | 'email', when: string) => ({
   id: id(`claim:${key}`), text, type: 'fact', confirmation: 'confirmed', status: 'active', event_at: when, created_at: when,
   excerpt: { excerpt, source_label: null, source_type: source },
@@ -124,21 +115,18 @@ screens.contact = {
     [mayaPath]: {
       contact: {
         ...maya,
-        notes: NOTES,
-        tags: ['client', 'decision maker'],
+        notes: MAYA_NOTES,
+        tags: [],
         last_interaction_at: timeline[0].when,
-        interaction_count: 14,
-        next_followup_at: at(3, '10:00'),
+        interaction_count: timeline.length,
+        next_followup_at: null,
         interactions: timeline.map((t, i) => ({
           id: id(`interaction:${i}`), workspace_id: WORKSPACE, contact_id: MAYA, interaction_type: t.type, reference_type: t.type === 'capture' ? 'capture' : null,
-          reference_id: t.type === 'capture' ? (t.ref ?? id('capture:review')) : null, title: t.title, summary: t.summary, occurred_at: t.when, metadata: {}, created_at: t.when,
+          reference_id: t.type === 'capture' ? KICKOFF.id : null, title: t.title, summary: t.summary, occurred_at: t.when, metadata: {}, created_at: t.when,
         })),
-        captures: [
-          { id: id('capture:review'), title: 'Design review: homepage and shop', status: 'active', started_at: at(-3, '14:00'), ended_at: at(-3, '14:35'), ai_summary: null },
-          { id: KICKOFF.id, title: KICKOFF.title, status: 'active', ai_summary: null, started_at: at(-11, '10:00'), ended_at: at(-11, '10:40') },
-        ],
-        email_threads: ['Homepage wireframes', 'Roastery photos', 'Kickoff agenda', 'Welcome to Fernhill', 'Your proposal'].map((subject, i) => ({
-          id: id(`maya-thread:${i}`), provider_thread_id: `maya-${i}`, subject, last_message_at: at(-i * 4, '09:42'), message_count: 3 - (i % 2),
+        captures: [{ id: KICKOFF.id, title: KICKOFF.title, status: 'active', ai_summary: null, started_at: at(-1, '00:00'), ended_at: at(-1, '00:40') }],
+        email_threads: timeline.filter((t) => t.type.startsWith('email_')).map((t, i) => ({
+          id: id(`maya-thread:${i}`), provider_thread_id: `maya-${i}`, subject: t.title, snippet: t.summary, last_message_at: t.when, needs_reply: false,
         })),
         actions: (maya.actions as Record<string, unknown>[]).map((a, i) => ({ ...a, due_at: at(1 + i, '17:00') })),
         open_actions: (maya.open_actions as Record<string, unknown>[]).map((a, i) => ({ ...a, due_at: at(1 + i, '17:00') })),
@@ -147,9 +135,9 @@ screens.contact = {
     '/api/account/knowledge/entity-context': {
       type: 'contact',
       claims: [
-        claim('order', 'Maya approved the homepage order: subscriptions, then the cafés, then wholesale.', 'The order is right. Subscriptions first.', 'email', at(0, '09:42')),
-        claim('photos', 'Maya will send the photos from last month’s roastery shoot.', 'And I’ll send the photos from last month’s roastery shoot.', 'capture', at(-11, '10:38')),
-        claim('counter', 'Larkspur customers ask at the counter every day to buy beans online.', 'People ask us every day at the counter.', 'capture', at(-11, '10:04')),
+        claim('photos', 'Maya will send the photos from last month’s roastery shoot.', 'And I’ll send the photos from last month’s roastery shoot.', 'capture', at(-1, '00:38')),
+        claim('counter', 'Larkspur customers ask at the counter every day to buy beans online.', 'People ask us every day at the counter.', 'capture', at(-1, '00:04')),
+        claim('agenda', 'Jordan sent Maya the kickoff agenda and three moodboard directions.', 'Sent the agenda and the three moodboard directions.', 'email', at(-2, '00:00')),
       ],
     },
   },
