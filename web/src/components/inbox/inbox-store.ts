@@ -299,13 +299,27 @@ function withoutDone(items: readonly InboxItem[]): InboxItem[] {
   return out
 }
 
+/**
+ * Emails being taken out of Incoming, until that is written: a read that
+ * crosses the write doesn't put the row back.
+ */
+const leaving = new Set<string>()
+const threadKey = (threadId: string, accountId: string | null) => `${accountId ?? ''}:${threadId}`
+const stays = (item: InboxItem): boolean => !leaving.has(mailThreadOf(item) ?? '')
+
+/** Reads started, and the newest one shown: an older answer that comes late is dropped. */
+let readsStarted = 0
+let readShown = 0
+
 export async function loadInbox(): Promise<void> {
+  const read = ++readsStarted
   let res: Response | null = null
   try {
     res = await fetch('/api/account/inbox')
   } catch {
     res = null
   }
+  if (read < readShown) return
   if (!res?.ok) return set({ failed: true })
   let raw: Partial<InboxData> | null = null
   try {
@@ -318,9 +332,16 @@ export async function loadInbox(): Promise<void> {
   const items = Array.isArray(raw.items) ? raw.items : []
   const held = Array.isArray(raw.held) ? raw.held : []
   // What was marked done stays gone, whatever a later read says, until there is news in it (DoneRecord).
-  const json: InboxData = { items: withoutDone(items), held: withoutDone(held), mail: Array.isArray(raw.mail) ? raw.mail : [] }
+  if (read < readShown) return
+  readShown = read
+  const json: InboxData = { items: withoutDone(items).filter(stays), held: withoutDone(held).filter(stays), mail: Array.isArray(raw.mail) ? raw.mail : [] }
   set({ failed: false, data: json })
   if (json.mail.length > 0) void fillHeaders(json.mail).then(() => set({ headers: state.headers + 1 }))
+}
+
+/** Read it again after a change made elsewhere, while something uses it. */
+export function refreshInbox(): void {
+  if (listeners.size || readers) void loadInbox()
 }
 
 /** Read it again now ("Try again"). */
@@ -486,6 +507,20 @@ function leaveList(item: InboxItem, rows?: readonly InboxItem[]): void {
   }
 }
 
+/**
+ * An email taken out of Incoming, not archived: off the list at once, by its
+ * thread. `rows` (see leaveList): given when it is the open item. Answers what
+ * to call once that is written.
+ */
+export function dropFromInbox(threadId: string, accountId: string | null, rows?: readonly InboxItem[]): () => void {
+  const isIt = (i: InboxItem) => i.open.kind === 'mail' && i.open.providerThreadId === threadId && (!accountId || i.open.accountId === accountId)
+  const item = [...(state.data?.items ?? []), ...(state.data?.held ?? [])].find(isIt)
+  const key = threadKey(threadId, item?.open.kind === 'mail' ? item.open.accountId : accountId)
+  leaving.add(key)
+  if (item) leaveList(item, rows)
+  return () => leaving.delete(key)
+}
+
 /** Done. `rows`: see leaveList. */
 export async function inboxDone(item: InboxItem, rows?: readonly InboxItem[]): Promise<void> {
   markDone(item)
@@ -597,6 +632,7 @@ export function __resetInboxStoreForTests(opts: { keepDevice?: boolean } = {}): 
   // keepDevice: as a reload does (what this device kept stays).
   doneKeys = null
   forgotten.clear()
+  leaving.clear()
   if (!opts.keepDevice) {
     try {
       window.localStorage.removeItem(DONE_STORAGE_KEY)

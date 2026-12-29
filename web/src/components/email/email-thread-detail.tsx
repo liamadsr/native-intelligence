@@ -49,6 +49,8 @@ import { EmailShareDialog, copyEmailShareLink } from './email-share-dialog'
 import { EmailShareChips } from './email-share-chips'
 import { ThreadMentionShares } from './thread-mention-shares'
 import { EmailThreadTags } from './email-thread-tags'
+import { changeIncoming } from './incoming-change'
+import type { IncomingAction, ThreadIncoming } from '@/lib/email/important'
 import { requestEmailReply } from '@/lib/email/reply-in-chat'
 import { composeDraftKey } from '@/lib/email/compose-drafts'
 import type { ComposeMode } from '@/lib/email/compose'
@@ -79,6 +81,8 @@ interface FullEmailThread {
     auto_classified: string | null
     linked_capture_id: string | null
   }
+  /** Why it is in Incoming, or only in Mail (null: it can't be there). */
+  incoming?: ThreadIncoming | null
 }
 
 /**
@@ -114,6 +118,8 @@ interface EmailThreadDetailProps {
   onClose?: () => void
   /** Archives it in place of this pane doing so (the inbox's Done, which opens the next one). */
   onArchive?: () => void
+  /** Takes it off Incoming's list in place of just the row going (the next one opens); answers what to call once that is saved. */
+  onTakeOut?: (threadId: string, accountId: string | null) => () => void
   onPrev?: () => void
   onNext?: () => void
   /** Hands the thread (or one message on it) to the chat assistant to draft a reply. */
@@ -199,6 +205,7 @@ export function EmailThreadDetail({
   onThreadUpdate,
   onClose,
   onArchive,
+  onTakeOut,
   onPrev,
   onNext,
   onReplyRequest,
@@ -353,6 +360,20 @@ export function EmailThreadDetail({
     onThreadUpdate?.({ type: 'restore', threadId })
     await toastRemovalFailed(res, 'archived')
   }, [threadId, onArchive, onClose, onThreadUpdate])
+
+  // "Why it's here": taken out, shown, or never / always this kind from this sender. It archives nothing.
+  const incoming = thread?.incoming ?? null
+  const handleIncoming = useCallback((action: IncomingAction) => {
+    if (!incoming) return
+    void changeIncoming({
+      threadId,
+      accountId: thread?.accountId ?? accountId ?? null,
+      incoming,
+      action,
+      drop: onTakeOut,
+      onChange: (next) => setThread((t) => (t?.threadId === threadId ? { ...t, incoming: next } : t)),
+    })
+  }, [incoming, threadId, thread?.accountId, accountId, onTakeOut])
 
   // The person's own reply (Reply, Reply all, Forward): the composer under
   // the thread's last message (email-composer.tsx). Opening another on the
@@ -797,6 +818,8 @@ export function EmailThreadDetail({
         </div>
         <EmailThreadTags
           metadata={thread.metadata}
+          incoming={incoming}
+          onIncoming={handleIncoming}
           labels={threadLabels}
           onRemoveLabel={(id) => toggleLabel(id, true)}
           picker={

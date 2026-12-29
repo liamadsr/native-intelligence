@@ -4,6 +4,7 @@ import { getValidToken, getAllValidTokens } from '@/lib/oauth/token-manager'
 import { fetchGmailHistory } from '@/lib/email/gmail-api'
 import { threadCopyWorkspaceIds } from '@/lib/email/account-scope'
 import { mailboxAddresses } from '@/lib/email/reply-policy'
+import { clearImportantOnReply } from '@/lib/email/important-store'
 import { isPre722Error, reenteredInbox, withoutLocalArchive, type LocalArchiveMark, type MailboxReadEvidence } from '@/lib/email/local-archive'
 import {
   AUTOMATED_HEADER_NAMES,
@@ -389,7 +390,7 @@ export async function indexGmailThread(
     newestMessageAt: newestReceived > 0 ? new Date(newestReceived).toISOString() : null,
   }
 
-  await writeThreadCopies(supabaseAdmin, target, threadData, senderEmail || null, { ...opts, what: 'Thread', fetchedAt, mailboxState: GMAIL_MAILBOX_STATE, evidence })
+  await writeThreadCopies(supabaseAdmin, target, threadData, senderEmail || null, { ...opts, what: 'Thread', fetchedAt, mailboxState: GMAIL_MAILBOX_STATE, evidence, answered: !!own && senderEmail === own && !isDraft })
   return 'indexed'
 }
 
@@ -417,6 +418,10 @@ export const OUTLOOK_MAILBOX_STATE = ['is_unread', 'is_starred', 'provider_messa
  * `fetchedAt` (when the mailbox was read) fences `mailboxState`: a row whose
  * `synced_at` is later (a local change, or a sync that read after this one)
  * keeps those columns and its `synced_at`; the rest is written as read.
+ *
+ * `needs_reply` is written only when the newest message changed: it is worked
+ * out from the sender alone, and a "no reply needed" decided since for that
+ * message (email-reply-gate.ts) stands however often the email is opened or starred.
  */
 async function writeThreadCopies(
   supabaseAdmin: SupabaseClient,
@@ -433,11 +438,14 @@ async function writeThreadCopies(
      * a row the person archived is put back in the inbox only on it.
      */
     evidence?: MailboxReadEvidence
+    /** The newest message is the person's own, sent: what made the email important is answered (migration 745). */
+    answered?: boolean
   },
 ): Promise<void> {
   const { userId, workspaceId, threadId, accountId } = target
   const workspaceIds = target.workspaceIds ?? (await threadCopyWorkspaceIds(accountId, workspaceId, supabaseAdmin))
 
+  let answered = false
   for (const ws of workspaceIds) {
     let linkedContactId: string | null = null
     if (senderEmail) {
@@ -449,12 +457,15 @@ async function writeThreadCopies(
         .maybeSingle()
       linkedContactId = contact?.id || null
     }
-    const row = { ...threadData, workspace_id: ws, linked_contact_id: linkedContactId }
+    const row: Record<string, unknown> = { ...threadData, workspace_id: ws, linked_contact_id: linkedContactId }
 
     // This workspace's copy, if it has one (with the person's archive mark, from 722).
     const existingThread = await existingCopy(supabaseAdmin, ws, threadId, userId)
 
     if (existingThread) {
+      const sameNewest = !!existingThread.provider_message_id && existingThread.provider_message_id === threadData.provider_message_id
+      if (sameNewest && typeof existingThread.needs_reply === 'boolean') delete row.needs_reply
+      if (!sameNewest && opts.answered) answered = true
       let write: Record<string, unknown> = row
       let mailboxState = opts.mailboxState ?? []
       const readsInbox = threadData.folder === 'inbox'
@@ -489,7 +500,10 @@ async function writeThreadCopies(
       }
     }
   }
+  if (answered) await clearImportantOnReply(supabaseAdmin, { userId, accountId, threadId })
 }
+
+type ExistingCopy = { id: string; account_id: string | null; provider_message_id?: string | null; needs_reply?: boolean | null } & LocalArchiveMark
 
 /**
  * A workspace's copy of the thread: its id, account and (from migration 722)
@@ -501,12 +515,12 @@ async function existingCopy(
   ws: string,
   threadId: string,
   userId: string,
-): Promise<({ id: string; account_id: string | null } & LocalArchiveMark) | null> {
+): Promise<ExistingCopy | null> {
   const read = (columns: string) =>
     supabaseAdmin.from('email_thread_index').select(columns).eq('workspace_id', ws).eq('provider_thread_id', threadId).eq('user_id', userId).maybeSingle()
-  let { data, error } = await read('id, account_id, local_archived_at, local_archived_history_id')
-  if (error && isPre722Error(error)) ({ data, error } = await read('id, account_id'))
-  return (data as unknown as ({ id: string; account_id: string | null } & LocalArchiveMark) | null) ?? null
+  let { data, error } = await read('id, account_id, provider_message_id, needs_reply, local_archived_at, local_archived_history_id')
+  if (error && isPre722Error(error)) ({ data, error } = await read('id, account_id, provider_message_id, needs_reply'))
+  return (data as unknown as ExistingCopy | null) ?? null
 }
 
 /**
@@ -687,6 +701,8 @@ async function indexOutlookMessages(
   await writeThreadCopies(supabaseAdmin, target, outlookThreadData, fromEmail || null, {
     ...opts,
     mailboxState: OUTLOOK_MAILBOX_STATE,
+    // Only a read that says the message is no draft (indexOutlookThread).
+    answered: !!own && fromEmail === own && lastMsg.isDraft === false,
     what: 'Outlook thread',
   })
 }

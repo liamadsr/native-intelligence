@@ -55,7 +55,11 @@ describe('readInbox', () => {
     gate.reach = new Promise((r) => (answer = r))
     const read = readInbox(client(), scope)
     await settle()
-    expect(asked.map((a) => a.table).sort()).toEqual(['email_thread_index', 'inbox_hold'])
+    expect(asked.map((a) => a.table).sort()).toEqual(['email_thread_index', 'email_thread_index', 'inbox_hold'])
+    // To respond and important, each with its own limit.
+    const mail = asked.filter((a) => a.table === 'email_thread_index').map((a) => a.filters.join(' '))
+    expect(mail.filter((f) => f.includes('eq:["needs_reply",true]'))).toHaveLength(1)
+    expect(mail.filter((f) => f.includes('not:["important_reason","is",null]') && f.includes('is_unread.eq.true,important_at.gt.'))).toHaveLength(1)
     expect(asked.find((a) => a.table === 'email_thread_index')!.filters).toContain('in:["account_id",["acc-1"]]')
     answer({ reachable: [], orphans: [ORPHAN] })
     expect(await read).toEqual({ items: [], held: [], mail: [] })

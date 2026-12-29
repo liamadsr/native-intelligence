@@ -118,19 +118,23 @@ describe('triageArrivals', () => {
     expect((await triage(['news', 'mine', 'drafted'])).draftable).toEqual([])
   })
 
-  it('hands the rest of the new mail to be understood (E2): notices and no-reply mail; never a newsletter, a draft, the person\'s own message, or what drafting takes', async () => {
-    db.seed('email_thread_index', ['notice', 'person-fyi', 'news', 'own', 'draft', 'reply'].map((id) => ROW(id, 'm1')))
+  it('hands the rest of the new mail to be understood (E2): notices, no-reply mail and Gmail mail with an unsubscribe link; never bulk mail, a draft, the person\'s own message, or what drafting takes', async () => {
+    db.seed('email_thread_index', ['notice', 'person-fyi', 'alert', 'promo', 'social', 'forum', 'own', 'draft', 'reply'].map((id) => ROW(id, 'm1', { provider: 'google' })))
     providerSays = {
       notice: { provider_message_id: 'm2', needs_reply: false, auto_classified: 'notification' },
       'person-fyi': { provider_message_id: 'm2', needs_reply: false, auto_classified: 'personal' },
-      news: { provider_message_id: 'm2', needs_reply: false, auto_classified: 'newsletter' },
+      // A bank's alert can carry an unsubscribe link; what Gmail filed as bulk stays out.
+      alert: { provider_message_id: 'm2', needs_reply: false, auto_classified: 'newsletter', label_ids: ['INBOX', 'CATEGORY_UPDATES'] },
+      promo: { provider_message_id: 'm2', needs_reply: false, auto_classified: 'newsletter', label_ids: ['INBOX', 'CATEGORY_PROMOTIONS'] },
+      social: { provider_message_id: 'm2', needs_reply: false, auto_classified: 'newsletter', label_ids: ['INBOX', 'CATEGORY_SOCIAL'] },
+      forum: { provider_message_id: 'm2', needs_reply: false, auto_classified: 'newsletter', label_ids: ['INBOX', 'CATEGORY_FORUMS'] },
       own: { provider_message_id: 'm2', needs_reply: false, auto_classified: 'personal', from_email: 'Me@X.com' },
       draft: { provider_message_id: 'm2', needs_reply: false, auto_classified: 'personal', is_draft: true },
       reply: { provider_message_id: 'm2', needs_reply: true, auto_classified: 'personal' },
     }
-    const out = await triage(['notice', 'person-fyi', 'news', 'own', 'draft', 'reply'])
+    const out = await triage(['notice', 'person-fyi', 'alert', 'promo', 'social', 'forum', 'own', 'draft', 'reply'])
     expect(out.draftable).toEqual(['reply'])
-    expect(out.understandable?.sort()).toEqual(['notice', 'person-fyi'])
+    expect(out.understandable?.sort()).toEqual(['alert', 'notice', 'person-fyi'])
   })
 
   it("hands on only the account's own workspace copy", async () => {
@@ -205,12 +209,12 @@ describe('triageArrivals', () => {
 })
 
 describe('understandableThreads (GEN-1164: what the reply gate turned away goes to the agent)', () => {
-  it("hands over notices and a person's mail; never a newsletter, a draft or the person's own message from any of their addresses", async () => {
+  it("hands over notices and a person's mail; never bulk mail, a draft or the person's own message from any of their addresses", async () => {
     db.seed('connected_account', [{ id: 'acct-1', user_id: 'u-1', account_email: 'me@x.com', capability: 'email' }, { id: 'acct-2', user_id: 'u-1', account_email: 'Me@Gmail.com', capability: 'email' }])
     db.seed('email_thread_index', [
       ROW('license', 'm1', { auto_classified: 'notification', from_email: 'developer@apple.example' }),
       ROW('invite', 'm2', { auto_classified: 'notification', from_email: 'jessae@k.example' }),
-      ROW('promo', 'm3', { auto_classified: 'newsletter', from_email: 'events@a16z.example' }),
+      ROW('promo', 'm3', { provider: 'google', label_ids: ['CATEGORY_PROMOTIONS'], auto_classified: 'newsletter', from_email: 'events@a16z.example' }),
       ROW('draft', 'm4', { is_draft: true, from_email: 'me@x.com' }),
       ROW('self', 'm5', { auto_classified: 'personal', from_email: 'me@gmail.com' }),
       ROW('license', 'm1', { workspace_id: 'ws-2', auto_classified: 'notification', from_email: 'developer@apple.example' }),
@@ -218,6 +222,19 @@ describe('understandableThreads (GEN-1164: what the reply gate turned away goes 
     const out = await understandableThreads(db as never, { userId: 'u-1', workspaceId: 'ws-1', threadIds: ['license', 'invite', 'promo', 'draft', 'self'], mailboxEmail: 'me@x.com' })
     expect(out.sort()).toEqual(['invite', 'license'])
     expect(await understandableThreads(db as never, { userId: 'u-1', workspaceId: 'ws-1', threadIds: [], mailboxEmail: null })).toEqual([])
+  })
+
+  it('Outlook has no such labels: a newsletter there stays out, unless the person always wants something from its sender', async () => {
+    db.seed('email_thread_index', [
+      ROW('letter', 'm1', { provider: 'microsoft', auto_classified: 'newsletter', from_email: 'news@fern.example' }),
+      ROW('wanted', 'm2', { provider: 'microsoft', auto_classified: 'newsletter', from_email: 'Alerts@Harborline.example' }),
+    ])
+    db.seed('email_incoming_rule', [
+      { user_id: 'u-1', sender: 'alerts@harborline.example', kind: 'any', show: 'always', updated_at: '2026-12-01T00:00:00Z' },
+      { user_id: 'u-1', sender: 'news@fern.example', kind: 'any', show: 'never', updated_at: '2026-12-01T00:00:00Z' },
+      { user_id: 'u-2', sender: 'news@fern.example', kind: 'any', show: 'always', updated_at: '2026-12-01T00:00:00Z' },
+    ])
+    expect(await understandableThreads(db as never, { userId: 'u-1', workspaceId: 'ws-1', threadIds: ['letter', 'wanted'], mailboxEmail: null })).toEqual(['wanted'])
   })
 
   it('a failed read hands over none, and never throws', async () => {

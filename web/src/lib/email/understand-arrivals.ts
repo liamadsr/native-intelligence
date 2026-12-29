@@ -6,7 +6,7 @@
  *
  * The push's triage (./triage.ts) hands over every thread with a new newest
  * message that drafting doesn't take: a notice, a receipt, an invitation, an
- * alert, a person's message the reply checks passed on. Not a newsletter
+ * alert, a person's message the reply checks passed on. Not bulk mail
  * (decision 2), a draft or the person's own message. Here each is read live
  * (no stored mail), put to Jev's email.understand, and recorded as one
  * `email.arrived` event in the push's workspace (the account's own: one
@@ -28,6 +28,13 @@
  * change it states is applied, with Undo (../kept-up-to-date/sources.ts).
  * Not on a thread the to-do closer just closed one from: one change a source.
  *
+ * A clear "they should know" also marks the email important, with the reason
+ * (migration 745, ./important-store.ts), so it shows in Incoming; a clear no
+ * empties it; unsure leaves it. What the person said about this kind of email
+ * from this sender decides over Jev. Mail filed as a newsletter (it carries an
+ * unsubscribe link) reaches the agent only on that clear yes, and never the
+ * to-dos or the records.
+ *
  * Gates, as drafting's: the kill switch (failing closed), a dormant workspace,
  * a person over their usage; then at most MAX_UNDERSTOOD_PER_DAY a day and
  * MAX_UNDERSTOOD_PER_PASS a push. Never throws.
@@ -42,7 +49,9 @@ import { knownSenders } from '@/lib/agent-events/known-senders'
 import { readMemberTimeZone } from '@/lib/agent-events/member-time-zone'
 import { draftNowLabel } from '@/lib/crm/email-drafts'
 import { readAgentPausedState, type AgentPausedState } from '@/lib/work/agent-paused'
+import { currentThreadTrust } from '@/lib/agent-events/email'
 import { draftingBlocked } from './arrival-drafts'
+import { incomingRules, isPre745Error, ruleFor, writeImportant } from './important-store'
 import { mailDonePass, type MailDonePass } from './action-done-from-mail'
 import { mailKeptPass, type MailKeptPass } from '@/lib/kept-up-to-date/sources'
 import { readEmailThread, type EmailMessageForAI, type EmailThreadForAI } from './email-read-service'
@@ -50,8 +59,8 @@ import { mailboxAddresses } from './reply-policy'
 
 /** At most this many threads are understood per push (a flood waits for the next one). */
 export const MAX_UNDERSTOOD_PER_PASS = 25
-/** At most this many arrivals are understood per person per workspace per UTC day. */
-export const MAX_UNDERSTOOD_PER_DAY = 80
+/** At most this many arrivals are understood per person per UTC day; past it, mail stays in Mail, unmarked. */
+export const MAX_UNDERSTOOD_PER_DAY = 150
 /** An arrival is news for this long ("while you were away" and the digest skip it after). */
 export const ARRIVED_EVENT_TTL_MS = 3 * 24 * 60 * 60_000
 /** The newest messages sent to Jev, each body clipped, within the task's state budget. */
@@ -174,18 +183,43 @@ export function arrivedEvent(args: {
   }
 }
 
-/** How many arrivals were already understood today (UTC) for the person here. Fails closed (the cap). */
-async function understoodToday(supabase: SupabaseClient, args: Pick<UnderstandArrivalsArgs, 'userId' | 'workspaceId'>, nowMs: number): Promise<number> {
+/**
+ * How many arrivals were already put to Jev today (UTC) for the person: its
+ * calls, since a newsletter that can wait records no event. Fails closed (the cap).
+ */
+async function understoodToday(supabase: SupabaseClient, args: Pick<UnderstandArrivalsArgs, 'userId'>, nowMs: number): Promise<number> {
   const midnight = new Date(nowMs)
   midnight.setUTCHours(0, 0, 0, 0)
   const { count, error } = await supabase
-    .from('agent_event')
+    .from('ai_usage_logs')
     .select('id', { count: 'exact', head: true })
-    .eq('workspace_id', args.workspaceId)
     .eq('user_id', args.userId)
-    .eq('kind', 'email.arrived')
+    .eq('feature', 'decision.email.understand')
     .gte('created_at', midnight.toISOString())
   return error ? MAX_UNDERSTOOD_PER_DAY : count ?? 0
+}
+
+/**
+ * Mark the email important, empty the mark, or leave it, for the message just
+ * read (every workspace's copy, while it is still the newest). Mail that looks
+ * like phishing is never important: "Security alert" is what it pretends to be.
+ * Never throws.
+ */
+async function keepImportant(
+  supabase: SupabaseClient,
+  args: Pick<UnderstandArrivalsArgs, 'userId' | 'accountId'>,
+  read: { threadId: string; messageId: string; value: EmailUnderstandValue | null; rule: 'always' | 'never' | null; suspicious: boolean; nowMs: number },
+): Promise<void> {
+  const know = read.value?.shouldKnow ?? null
+  const show = read.suspicious || read.rule === 'never' ? false : read.rule === 'always' ? true : know
+  if (show === null) return
+  try {
+    await writeImportant(supabase, { userId: args.userId, accountId: args.accountId, threadId: read.threadId }, read.messageId, show
+      ? { reason: know === true && read.value ? read.value.reason : 'other', messageId: read.messageId, at: new Date(read.nowMs).toISOString() }
+      : null)
+  } catch (err) {
+    if (!isPre745Error(err as { code?: string; message?: string })) console.warn('[understand-arrivals] importance not kept:', err instanceof Error ? err.message : err)
+  }
 }
 
 /** See the header. Never throws. */
@@ -210,13 +244,14 @@ export async function understandArrivals(
 
     const { data, error } = await supabase
       .from('email_thread_index')
-      .select('id, provider_thread_id, provider_message_id, from_email, linked_contact_id, trust, folder')
+      .select('id, provider_thread_id, provider_message_id, from_email, linked_contact_id, trust, trust_message_id, folder, auto_classified')
       .eq('user_id', args.userId)
       .eq('workspace_id', args.workspaceId)
       .in('provider_thread_id', threadIds)
     if (error) return result
     const rows = new Map(((data ?? []) as Array<Record<string, unknown>>).map((r) => [String(r.provider_thread_id), r]))
     const known = await knownSenders(supabase, { workspaceId: args.workspaceId, userId: args.userId, addresses: [...rows.values()].map((r) => r.from_email as string | null) })
+    const rules = await incomingRules(supabase, args.userId, [...rows.values()].map((r) => r.from_email as string | null))
     const zone = await (deps.timeZone ?? (async (db, person) => (await readMemberTimeZone(db, person)).timeZone))(supabase, args).catch(() => 'UTC')
     const now = draftNowLabel({ nowMs, timeZone: zone })
     const readThread = deps.readThread ?? ((userId, threadId, workspaceId, opts) => readEmailThread(userId, threadId, workspaceId, opts))
@@ -243,7 +278,19 @@ export async function understandArrivals(
         if (!input) continue
         const decided = await decide(input, { userId: args.userId, workspaceId: args.workspaceId, runId: String(row.id) })
         result.understood += 1
-        if (decided.status !== 'accepted') continue
+        const value = decided.status === 'accepted' ? decided.value : null
+        await keepImportant(supabase, args, {
+          threadId,
+          messageId: latest.messageId,
+          value,
+          rule: from ? ruleFor(rules.get(from), value?.kind ?? null) : null,
+          suspicious: currentThreadTrust(row) === 'suspicious',
+          nowMs,
+        })
+        if (!value) continue
+        // It carries an unsubscribe link: news to the agent only when the person should know.
+        const newsletter = row.auto_classified === 'newsletter'
+        if (newsletter && value.shouldKnow !== true) continue
         events.push(arrivedEvent({
           workspaceId: args.workspaceId,
           userId: args.userId,
@@ -254,10 +301,11 @@ export async function understandArrivals(
           from,
           contactId: typeof row.linked_contact_id === 'string' ? row.linked_contact_id : null,
           known: isKnown,
-          value: decided.value,
+          value,
         }, nowMs))
+        if (newsletter) continue
         const evidence = {
-          kind: decided.value.kind,
+          kind: value.kind,
           trust: typeof row.trust === 'string' && row.trust ? row.trust : null,
           folder: typeof row.folder === 'string' ? row.folder : null,
           threadId,

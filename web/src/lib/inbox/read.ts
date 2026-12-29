@@ -12,7 +12,10 @@
  *                  whose team they left, drops out.
  *   mail           their own email_thread_index rows in the workspace's
  *                  mailboxes (getWorkspaceEmailAccountIds), in the inbox,
- *                  "To respond" or important. Subjects are read live on the
+ *                  "To respond" or important (migration 745's reason), each
+ *                  up to INBOX_MAIL_MAX so neither pushes out the other. Once
+ *                  opened, an important one leaves seven days after it came;
+ *                  unopened, never by itself. Subjects are read live on the
  *                  page, as Mail reads them (POST /email/threads/headers).
  *                  A thread the person archived here with no message since
  *                  (lib/email/local-archive.ts) is left out whatever its
@@ -23,11 +26,13 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { noticeTeammateReach, plainNotices } from '@/lib/bots/notice-reach'
 import { getWorkspaceEmailAccountIds } from '@/lib/email/account-scope'
 import { archivedHereSinceNewest, isPre722Error } from '@/lib/email/local-archive'
+import { IMPORTANT_READ_MS } from '@/lib/email/important'
+import { isPre745Error } from '@/lib/email/important-store'
 import { applyHolds, mailItems, notificationItems, type InboxHold, type InboxItem, type InboxMailRow, type InboxNotificationRow } from './items'
 
 /** The newest notifications one read takes (an inbox of a few hundred conversations). */
 export const INBOX_NOTIFICATIONS_MAX = 300
-/** The most mail threads listed. */
+/** The most mail threads listed of each: to respond, and important. */
 export const INBOX_MAIL_MAX = 50
 
 const NOTIFICATION_COLUMNS =
@@ -58,7 +63,7 @@ export async function readInbox(
   const reading = noticeTeammateReach(supabase, { userId: scope.userId, recipientIds: [scope.memberId] })
   const mailboxes = getWorkspaceEmailAccountIds(supabase, scope.userId, scope.workspaceId).catch(() => [] as string[])
 
-  const readMail = (columns: string, accountIds: string[]) =>
+  const mailOf = (columns: string, accountIds: string[]) =>
     supabase
       .from('email_thread_index')
       .select(columns)
@@ -66,24 +71,34 @@ export async function readInbox(
       .eq('workspace_id', scope.workspaceId)
       .in('account_id', accountIds)
       .eq('folder', 'inbox')
-      .or('needs_reply.eq.true,auto_classified.eq.important')
+  const toRespond = (columns: string, accountIds: string[]) =>
+    mailOf(columns, accountIds).eq('needs_reply', true).order('last_message_at', { ascending: false, nullsFirst: false }).limit(INBOX_MAIL_MAX)
+  const important = (accountIds: string[]) =>
+    mailOf(`${MAIL_MARK_COLUMNS}, important_reason`, accountIds)
+      .not('important_reason', 'is', null)
+      .or(`is_unread.eq.true,important_at.gt.${new Date(now.getTime() - IMPORTANT_READ_MS).toISOString()}`)
       .order('last_message_at', { ascending: false, nullsFirst: false })
       .limit(INBOX_MAIL_MAX)
-  const [notices, holds, firstMail] = await Promise.all([
+  const [notices, holds, firstMail, importantMail] = await Promise.all([
     reading.then((reach) =>
       plainNotices(supabase.from('notification').select(NOTIFICATION_COLUMNS).eq('recipient_id', scope.memberId).eq('is_archived', false), reach.orphans)
         .order('created_at', { ascending: false })
         .limit(INBOX_NOTIFICATIONS_MAX),
     ),
     supabase.from('inbox_hold').select('item_key, held_until, held_at').eq('user_id', scope.userId).eq('workspace_id', scope.workspaceId),
-    mailboxes.then(async (ids): Promise<Pick<Awaited<ReturnType<typeof readMail>>, 'data' | 'error'>> => (ids.length === 0 ? { data: [], error: null } : await readMail(MAIL_MARK_COLUMNS, ids))),
+    mailboxes.then(async (ids): Promise<Pick<Awaited<ReturnType<typeof toRespond>>, 'data' | 'error'>> => (ids.length === 0 ? { data: [], error: null } : await toRespond(MAIL_MARK_COLUMNS, ids))),
+    mailboxes.then(async (ids): Promise<Pick<Awaited<ReturnType<typeof important>>, 'data' | 'error'>> => (ids.length === 0 ? { data: [], error: null } : await important(ids))),
   ])
   // Before migration 722: the rows without the mark.
-  const mail = firstMail.error && isPre722Error(firstMail.error) ? await readMail(MAIL_COLUMNS, await mailboxes) : firstMail
+  const mail = firstMail.error && isPre722Error(firstMail.error) ? await toRespond(MAIL_COLUMNS, await mailboxes) : firstMail
   if (notices.error) throw new Error(`inbox: notifications read failed: ${notices.error.message}`)
   if (holds.error && !isMissingRelation(holds.error, 'inbox_hold')) throw new Error(`inbox: holds read failed: ${holds.error.message}`)
-  // Mail that can't be read leaves mail out, never the inbox.
-  const mailRows = ((mail.error ? [] : (mail.data ?? [])) as unknown as Array<InboxRead['mail'][number] & { local_archived_at?: string | null }>)
+  if (importantMail.error && !isPre745Error(importantMail.error)) console.warn('[inbox] important mail not read:', importantMail.error.message)
+  // Mail that can't be read leaves mail out, never the inbox. An email that is both is there once: To respond wins.
+  const toAnswer = (mail.error ? [] : (mail.data ?? [])) as unknown as Array<{ id: string }>
+  const answering = new Set(toAnswer.map((r) => r.id))
+  const known = ((importantMail.error ? [] : (importantMail.data ?? [])) as unknown as Array<{ id: string }>).filter((r) => !answering.has(r.id))
+  const mailRows = ([...toAnswer, ...known] as unknown as Array<InboxRead['mail'][number] & { local_archived_at?: string | null }>)
     .filter((r) => !archivedHereSinceNewest(r))
     .map(({ local_archived_at: _mark, ...r }) => r) as InboxRead['mail']
 
