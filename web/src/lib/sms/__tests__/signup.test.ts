@@ -54,7 +54,7 @@ function harness(over: { capReached?: boolean } = {}) {
   return { db, tables, text, wait: (ms: number) => (now += ms), now: () => now }
 }
 
-const tokenIn = (reply: string | null) => /\/start\/([A-Za-z0-9_-]{24})/.exec(reply ?? '')![1]
+const tokenIn = (reply: string | null) => /\/start\/([A-Za-z0-9_-]{32})/.exec(reply ?? '')![1]
 
 async function linked(h = harness()) {
   await h.text('hi')
@@ -89,12 +89,13 @@ describe('the name in their answer', () => {
     ['Café Ñandú', 'Café Ñandú'],
   ])('%j → %s', (said, name) => expect(businessNameIn(said)).toBe(name))
 
-  it.each(['hi', 'What is this?', 'I need a website', 'how much does it cost', '👍', '', 'x'.repeat(61)])('%j holds none', (said) => expect(businessNameIn(said)).toBeNull())
+  it.each(['hi', 'Good morning', '123456', '123 456', 'No thanks', 'Wrong number', 'unsubscribe me', 'What is this?', 'I need a website', 'how much does it cost', '👍', '', 'x'.repeat(61)])('%j holds none', (said) => expect(businessNameIn(said)).toBeNull())
 
   it('asked twice, words that look like a sentence are a name', () => {
     expect(businessNameIn('Just Right Cleaning')).toBeNull()
     expect(businessNameIn('Just Right Cleaning', true)).toBe('Just Right Cleaning')
     expect(businessNameIn('what?', true)).toBeNull()
+    expect(businessNameIn('482913', true)).toBeNull()
   })
 })
 
@@ -133,6 +134,29 @@ describe('the texts', () => {
     const fresh = tokenIn((await h.text('the link?')).reply)
     expect(await viewSignupLink(h.db, h.token, h.now())).toEqual({ state: 'gone' })
     expect(await viewSignupLink(h.db, fresh, h.now())).toEqual({ state: 'ready', businessName: 'Fernhill Flowers' })
+  })
+
+  it('a corrected name gets its own link at once, and the wrong one stops', async () => {
+    const h = await linked()
+    const fresh = tokenIn((await h.text("Sorry, it's called Oak & Sons Inc.")).reply)
+    expect(await viewSignupLink(h.db, fresh, h.now())).toEqual({ state: 'ready', businessName: 'Oak & Sons Inc.' })
+    expect(await viewSignupLink(h.db, h.token, h.now())).toEqual({ state: 'gone' })
+  })
+
+  it('someone who says no hears nothing more', async () => {
+    const h = harness()
+    await h.text('hi')
+    expect(await h.text('No thanks.')).toEqual({ outcome: 'signup_noted', reply: null })
+  })
+
+  it('the name and more words sent at the same moment: the link that was sent keeps working, with the words', async () => {
+    const h = harness()
+    await h.text('hi')
+    const [a, b] = await Promise.all([h.text('Fernhill Flowers'), h.text('We have two shops')])
+    const sent = [a, b].filter((r) => r.outcome === 'signup_link_sent')
+    expect(sent.length).toBeGreaterThan(0)
+    expect(await viewSignupLink(h.db, tokenIn(sent.at(-1)!.reply), h.now())).toMatchObject({ state: 'ready', businessName: 'Fernhill Flowers' })
+    expect(h.tables.phone_signup_code.filter((r) => !r.consumed_at)).toHaveLength(1)
   })
 
   it('a day later the question starts over', async () => {
@@ -224,7 +248,7 @@ describe('the link', () => {
     const h = await linked()
     h.wait(SIGNUP_TTL_MS + 1)
     const f = finishing(h)
-    for (const token of [h.token, 'A'.repeat(24), '../account']) {
+    for (const token of [h.token, 'A'.repeat(32), '../account']) {
       expect(await viewSignupLink(h.db, token, h.now())).toEqual({ state: 'gone' })
       expect(await finishSignup(h.db, token, { origin: ORIGIN }, f.deps)).toBe('not_usable')
     }

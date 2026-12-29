@@ -46,10 +46,10 @@ import { createPhoneAccount, welcomeNewAccount, type PhoneAccount } from './sign
 export const SIGNUP_TTL_MS = 24 * 60 * 60_000
 /** After an answer, more of their words are added to it for this long. */
 export const SIGNUP_MORE_WORDS_MS = 2 * 60_000
-/** Sign-up texts one number may be sent: 4 in 10 minutes, 8 a day. */
-export const SIGNUP_TEXTS_PER_WINDOW = 4
+/** Sign-up texts one number may be sent: 3 in 10 minutes, 5 a day. */
+export const SIGNUP_TEXTS_PER_WINDOW = 3
 export const SIGNUP_WINDOW_MS = 10 * 60_000
-export const SIGNUP_TEXTS_PER_DAY = 8
+export const SIGNUP_TEXTS_PER_DAY = 5
 /** Sign-up texts sent to anyone in an hour (against SMS pumping and mass sign-ups): two each, so 60 people. */
 export const SIGNUP_TEXTS_PER_HOUR = 120
 /** New accounts by text in a day, across all numbers. */
@@ -87,8 +87,8 @@ export interface SignupDeps {
   /** Accounts made by text since `sinceMs` (a Settings → Phone link is not one). */
   countSignupsSince(sinceMs: number): Promise<number>
   pending(phone: string): Promise<PendingSignup | null>
-  /** Store the number's pending sign-up, voiding its earlier one. False when a parallel text stored one first. */
-  store(row: { phone: string; tokenHash: string; businessName: string | null; said: string | null; expiresAt: string }, nowMs: number): Promise<boolean>
+  /** Store the number's pending sign-up in place of the one just read (`replaces`). False when a parallel text got there first. */
+  store(row: { phone: string; tokenHash: string; businessName: string | null; said: string | null; expiresAt: string; replaces: string | null }, nowMs: number): Promise<boolean>
   /** Add their words to a pending sign-up. */
   addWords(id: string, said: string): Promise<void>
   token?: () => string
@@ -109,6 +109,13 @@ const NOT_A_NAME = /^(?:i|i['’]?ve|i['’]?d|i['’]?m|we|we['’]?ve|you|can|
 
 /** The marks that end a sentence, kept on "Inc." and the like. */
 const END_MARKS = /(?<!\b(?:inc|co|bros|ltd|jr|sr))[.,!;:\s]+$/i
+
+/** Whole texts that name nothing, asked once or twice (a code from the old sign-up included). */
+const NEVER_A_NAME = /^(?:(?:hi|hey|hello)(?: there)?|good (?:morning|afternoon|evening|day)|yes|yeah|yep|ok|okay|sure|thanks|thank you|\d{3}[ -]?\d{3})$/i
+/** Someone who doesn't want this: they get no answer. */
+const REFUSAL = /^(?:no|nope|nah|no,? thanks?(?: you)?|no,? thank you|not interested|(?:sorry,? )?wrong (?:number|person)|unsubscribe(?: me)?|remove me|leave me alone|go away)[.!\s]*$/i
+/** A later text that says the name was wrong ("no, it's called Oak & Sons"). */
+const CORRECTION = /^(?:(?:no|sorry|actually|wait|oops)[,.!\s]+)*(?:(?:it['’]?s|it is|we['’]?re|we are)\s+(?:actually|called|named)\s+(?:called\s+)?|(?:my|our|the|its)?\s*(?:business |company |shop |store )?name is\s+(?:actually\s+)?)(.+)$/i
 
 /** Their text as sentences, a full stop inside a name kept. Pure. */
 function sentences(text: string): string[] {
@@ -141,7 +148,7 @@ export function businessNameIn(text: string, asked = false): string | null {
       .replace(/^["'“‘]+|["'”’]+$/g, '')
       .replace(END_MARKS, '')
       .trim()
-    if (!/[\p{L}\p{N}]/u.test(name) || name.length > BUSINESS_NAME_MAX || name.split(' ').length > 8 || (!asked && NOT_A_NAME.test(name))) continue
+    if (!/[\p{L}\p{N}]/u.test(name) || NEVER_A_NAME.test(name) || REFUSAL.test(name) || name.length > BUSINESS_NAME_MAX || name.split(' ').length > 8 || (!asked && NOT_A_NAME.test(name))) continue
     return name
   }
   return null
@@ -151,16 +158,17 @@ const words = (text: string) => text.replace(/\s+/g, ' ').trim().slice(0, SIGNUP
 
 // ── The link ────────────────────────────────────────────────────────────────
 
-const TOKEN_SHAPE = /^[A-Za-z0-9_-]{24}$/
-const newToken = () => randomBytes(18).toString('base64url')
+const TOKEN_SHAPE = /^[A-Za-z0-9_-]{32}$/
+// 32 characters: the edge's log rule blanks runs that long (deploy/edge/Caddyfile).
+const newToken = () => randomBytes(24).toString('base64url')
 
-/** The stored form of a link's token (144 random bits, so a plain hash). */
+/** The stored form of a link's token (192 random bits, so a plain hash). */
 export function signupTokenHash(token: string): string {
   return createHash('sha256').update(`text-signup:${token}`).digest('hex')
 }
 
 /** Handle a text from a number nobody linked, on the Native Intelligence line. Throws only on a failed store call. */
-export async function handleSignupText(input: { phone: string; text: string }, deps: SignupDeps): Promise<SignupResult> {
+export async function handleSignupText(input: { phone: string; text: string }, deps: SignupDeps, again = false): Promise<SignupResult> {
   const { phone } = input
   const { now } = deps
   if (!isNanpNumber(phone)) return { outcome: 'signup_unsupported', reply: null }
@@ -169,10 +177,13 @@ export async function handleSignupText(input: { phone: string; text: string }, d
   const pending = found && Date.parse(found.expiresAt) > now ? found : null
   const said = words(input.text)
   // More of the same answer, sent as a second text: kept, with no second link.
-  if (pending?.businessName && now - Date.parse(pending.createdAt) < SIGNUP_MORE_WORDS_MS) {
+  const corrected = pending?.businessName ? businessNameIn(CORRECTION.exec(said)?.[1] ?? '', true) : null
+  if (pending?.businessName && !corrected && now - Date.parse(pending.createdAt) < SIGNUP_MORE_WORDS_MS) {
     if (said) await deps.addWords(pending.id, words([pending.said, said].filter(Boolean).join(' ')))
     return { outcome: 'signup_noted', reply: null }
   }
+
+  if (pending && REFUSAL.test(said)) return { outcome: 'signup_noted', reply: null }
 
   const [recent, today] = await Promise.all([deps.countTextsSince(phone, now - SIGNUP_WINDOW_MS), deps.countTextsSince(phone, now - DAY_MS)])
   if (recent >= SIGNUP_TEXTS_PER_WINDOW || today >= SIGNUP_TEXTS_PER_DAY) return { outcome: 'signup_limited', reply: null }
@@ -182,13 +193,14 @@ export async function handleSignupText(input: { phone: string; text: string }, d
     return { outcome: 'signup_limited', reply: null }
   }
 
-  const name = pending ? (pending.businessName ?? businessNameIn(input.text, pending.said !== null)) : null
+  const name = pending ? (corrected ?? pending.businessName ?? businessNameIn(input.text, pending.said !== null)) : null
   const token = (deps.token ?? newToken)()
   const reply = await deps.autoReply('signup_code', name ? signupLinkText(`${deps.origin.replace(/\/$/, '')}/start/${token}`) : pending ? SIGNUP_QUESTION_AGAIN_TEXT : SIGNUP_QUESTION_TEXT)
   if (!reply) return { outcome: 'signup_limited', reply: null }
   const kept = !pending ? null : words([pending.said, said].filter(Boolean).join(' ')) || null
-  // The question's row holds a token nobody was sent. A parallel text that stored one first wins: this one says nothing.
-  if (!(await deps.store({ phone, tokenHash: signupTokenHash(token), businessName: name, said: kept, expiresAt: new Date(now + SIGNUP_TTL_MS).toISOString() }, now))) {
+  // The question's row holds a token nobody was sent. Two texts at once: the first one's link stands, and this one is read again after it.
+  if (!(await deps.store({ phone, tokenHash: signupTokenHash(token), businessName: name, said: kept, expiresAt: new Date(now + SIGNUP_TTL_MS).toISOString(), replaces: found?.id ?? null }, now))) {
+    if (!again) return handleSignupText(input, deps, true)
     return { outcome: 'signup_limited', reply: null }
   }
   return { outcome: name ? 'signup_link_sent' : 'signup_asked', reply }
@@ -224,9 +236,12 @@ export function supabaseSignupDeps(supabase: SupabaseClient, args: { autoReply: 
       return data ? { id: data.id, businessName: data.business_name, said: data.said, createdAt: data.created_at, expiresAt: data.expires_at } : null
     },
     store: async (row, nowMs) => {
-      // Only the newest works: the earlier one is void.
-      const { error: voidError } = await supabase.from('phone_signup_code').update({ consumed_at: new Date(nowMs).toISOString() }).eq('phone_e164', row.phone).is('consumed_at', null)
-      if (voidError) throw new Error(`phone_signup_code void failed: ${voidError.message}`)
+      // Only the newest works. Only the row that was read is void, never one a parallel text stored since.
+      if (row.replaces) {
+        const { data, error: voidError } = await supabase.from('phone_signup_code').update({ consumed_at: new Date(nowMs).toISOString() }).eq('id', row.replaces).is('consumed_at', null).select('id')
+        if (voidError) throw new Error(`phone_signup_code void failed: ${voidError.message}`)
+        if (!data?.length) return false
+      }
       const { error } = await supabase
         .from('phone_signup_code')
         .insert({ phone_e164: row.phone, code_hash: row.tokenHash, business_name: row.businessName, said: row.said, expires_at: row.expiresAt })
@@ -242,12 +257,15 @@ export function supabaseSignupDeps(supabase: SupabaseClient, args: { autoReply: 
   }
 }
 
+/** Sign-ups by a texted code, before the link (750): the day it changes, both count. */
+const CODE_SIGNUP_CONSENT_VERSION = '2026-11-02'
+
 async function countSignups(supabase: SupabaseClient, sinceMs: number): Promise<number> {
   // A text sign-up's number carries the sign-up words' consent version (./signup-account.ts).
   const { count, error } = await supabase
     .from('user_phone')
     .select('id', { count: 'exact', head: true })
-    .eq('consent_version', SMS_TEXT_SIGNUP_CONSENT_VERSION)
+    .in('consent_version', [SMS_TEXT_SIGNUP_CONSENT_VERSION, CODE_SIGNUP_CONSENT_VERSION])
     .gte('created_at', new Date(sinceMs).toISOString())
   if (error) throw new Error(`user_phone count failed: ${error.message}`)
   return count ?? 0

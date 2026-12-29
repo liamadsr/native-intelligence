@@ -40,6 +40,14 @@ describe('redactJoinTokens', () => {
   })
 })
 
+describe('a text sign-up’s link', () => {
+  it('is blanked in the page’s path, its button’s, and encoded; an ordinary page is kept', () => {
+    const token = 'Ab0_-Ab0_-Ab0_-Ab0_-Ab0_-Ab0_-Ab'
+    for (const url of [`https://app.example/start/${token}?failed=1`, `/api/start/${token}`, `/x?u=https%3A%2F%2Fapp.example%2Fstart%2F${token}`]) expect(redactJoinTokens(url)).not.toContain(token)
+    expect(redactJoinTokens('/docs/start/here')).toBe('/docs/start/here')
+  })
+})
+
 describe('scrubPostHogEvent (before_send)', () => {
   it('blanks every URL property, the $initial_* copies, $set_once, pageleave and autocapture hrefs', () => {
     const url = `https://app.example/join/${TOKEN}`
