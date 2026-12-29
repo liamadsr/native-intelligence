@@ -700,6 +700,12 @@ describe('voice mode', () => {
       expect(region.className).toContain('sr-only')
       expect(region.getAttribute('data-voice-phase')).toBe(phase)
       expect(region.textContent).toBe(label)
+      // On screen, over the box: the agent's orb and the same words, once for a screen reader.
+      const mark = q(`[data-voice-mark="${phase}"]`)!
+      expect(mark.textContent).toBe(label)
+      expect(mark.closest('[aria-hidden]')).toBeTruthy()
+      expect(mark.closest('[data-bot-chat-box]')).toBeNull()
+      expect(mark.querySelector('[data-agent-orb]')).toBeTruthy()
     }
     await mount({ voice: { availability: READY, mode: voiceMode() } })
     expect(q('[aria-live="polite"]')!.textContent).toBe('')

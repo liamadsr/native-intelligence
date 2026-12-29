@@ -68,11 +68,13 @@
 
 import { Mic, MicOff, Pause, Play, SkipForward } from 'lucide-react'
 import { Suspense, lazy, type CSSProperties } from 'react'
+import { AgentOrb } from '@/components/agent-orb/agent-orb'
+import { interactiveOrbState } from '@/components/agent-orb/orb-state'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
 import { isDesktopApp } from '@/lib/platform'
 import { setListenMode, useListenMode } from '@/lib/read-aloud/listen-mode'
-import { useSectionPlayerSupported } from '@/lib/read-aloud/section-player'
+import { useSectionPlayer, useSectionPlayerSupported } from '@/lib/read-aloud/section-player'
 import { useAssistantName } from '@/lib/voice/assistant-name-store'
 import { toggleInteractiveMute, useInteractiveVoice, type InteractivePhase } from '@/lib/voice/interactive-store'
 import { useVoiceStatus } from '@/lib/voice/status-store'
@@ -147,6 +149,7 @@ export function ListenModeToggle({ className, variant = 'bar' }: { className?: s
           so the toggle the user just pressed stays under the pointer as Next
           comes and goes. */}
       {on && next && <ListenNextButton label={next.label} go={next.go} header={header} />}
+      {on && <InteractivePhaseMark talking={canTalk} />}
       {on && canTalk && <InteractiveMicButton header={header} />}
       <span className="relative inline-flex shrink-0">
         {/* Nothing while its chunk loads: the plain button shows meanwhile. */}
@@ -239,6 +242,42 @@ export const INTERACTIVE_PHASE_LABEL: Record<InteractivePhase, string> = {
   thinking: 'Thinking…',
   answering: 'Answering',
   'follow-up': 'Go ahead, no name needed',
+}
+
+/** The same in a word or two, beside the orb. */
+const PHASE_WORDS: Record<InteractivePhase, string> = {
+  off: 'Starting…',
+  listening: 'Listening',
+  heard: 'Heard you',
+  thinking: 'Thinking…',
+  answering: 'Answering',
+  'follow-up': 'Go ahead',
+}
+
+/**
+ * The agent's orb and what it is doing: the conversation's phase where this
+ * desktop can talk (`talking`), else reading aloud while it reads, and
+ * nothing when it doesn't. Seen, not announced: the mic button's live region
+ * says the phase.
+ */
+function InteractivePhaseMark({ talking }: { talking: boolean }) {
+  const { phase, muted } = useInteractiveVoice()
+  const reading = useSectionPlayer().playingKey !== null
+  const [state, words] =
+    talking && !muted && phase !== 'off' && !(phase === 'listening' && reading)
+      ? ([interactiveOrbState(phase), PHASE_WORDS[phase]] as const)
+      : reading
+        ? (['speaking', 'Reading'] as const)
+        : talking
+          ? (['resting', muted ? 'Muted' : PHASE_WORDS.off] as const)
+          : [null, '']
+  if (!state) return null
+  return (
+    <span aria-hidden data-interactive-mark={state} className="inline-flex shrink-0 items-center gap-1.5 px-1 text-xs text-muted-foreground">
+      <AgentOrb state={state} />
+      {words}
+    </span>
+  )
 }
 
 /**

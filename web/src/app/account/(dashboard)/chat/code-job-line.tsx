@@ -16,7 +16,8 @@
  * session, a short excerpt of the words), so it draws and opens at once.
  */
 import { memo } from 'react'
-import { CheckCircle2, ChevronRight, CircleSlash, Laptop, Loader2, MessageCircleQuestion, XCircle } from 'lucide-react'
+import { ChevronRight, Laptop } from 'lucide-react'
+import { AgentOrb, type OrbState } from '@/components/agent-orb/agent-orb'
 import { cn } from '@/lib/utils'
 import { useOptionalAgentWork } from '@/components/work/agent-work-provider'
 import { NATIVE_WORKER_LABEL, workerLabel } from '@/lib/environments/types'
@@ -91,13 +92,15 @@ export function codeLineState(row: Pick<TurnRow, 'status'> | null, job: Pick<Cod
   }
 }
 
-function StateMark({ state }: { state: CodeLineState }) {
-  const cls = 'size-3.5 shrink-0'
-  if (state === 'starting' || state === 'working') return <Loader2 aria-hidden className={cn(cls, 'animate-spin text-muted-foreground motion-reduce:animate-none')} />
-  if (state === 'asking') return <MessageCircleQuestion aria-hidden className={cn(cls, 'text-amber-600 dark:text-amber-400')} />
-  if (state === 'failed') return <XCircle aria-hidden className={cn(cls, 'text-destructive')} />
-  if (state === 'stopped') return <CircleSlash aria-hidden className={cn(cls, 'text-muted-foreground')} />
-  return <CheckCircle2 aria-hidden className={cn(cls, 'text-emerald-600 dark:text-emerald-400')} />
+/** The coding agent's orb for each state: a review waits on the person, as a question does. */
+const STATE_ORB: Record<CodeLineState, OrbState> = {
+  starting: 'working',
+  working: 'working',
+  asking: 'needs',
+  review: 'needs',
+  done: 'done',
+  failed: 'failed',
+  stopped: 'resting',
 }
 
 /**
@@ -180,7 +183,7 @@ const CodeJobLineView = memo(function CodeJobLineView({
           </span>
         )}
         <span className="flex min-w-0 items-center gap-1 text-[12px] text-muted-foreground">
-          <StateMark state={state} />
+          <AgentOrb state={STATE_ORB[state]} size={14} />
           <span data-code-line-status="" className="truncate">
             {STATE_TEXT[state]}
           </span>

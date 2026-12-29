@@ -32,7 +32,7 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import { ChevronDown, Square, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { Loader } from '@/components/ui/loader'
+import { AgentThinking } from '@/components/agent-orb/agent-orb'
 import { PromptInput, PromptInputActions, PromptInputTextarea } from '@/components/ui/prompt-input'
 import { BubbleSendButton, BUBBLE_ROUND } from '@/components/agent-ui/send-button'
 import { BOT_GLASS, BOT_GLASS_INSET, BOT_GLASS_MUTED, BOT_USER_BUBBLE } from '@/components/agent-ui/glass'
@@ -409,7 +409,7 @@ export function LiveChatThinkingCard({ name, avatar }: { name: string; avatar?: 
   return (
     <div className={cn(AGENT_CARD, 'self-start')} aria-label="Thinking" data-live-thinking>
       <MessageIdentity avatar={avatar} name={name} />
-      <Loader variant="orb" orbState="working" size="sm" />
+      <AgentThinking size={28} />
     </div>
   )
 }
