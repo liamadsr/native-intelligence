@@ -23,16 +23,19 @@
 
 import { useCallback, useSyncExternalStore } from 'react'
 import { toast } from '@/lib/toast'
-import { parseMessageReaction, parseMessageReactions, reactionOfMetadata, type MessageReaction } from '@/lib/chat/message-reactions'
+import { parseMessageReaction, parseMessageReactions, reactionOfMetadata, reactionOnBubble, type MessageReaction, type ReactableMessage } from '@/lib/chat/message-reactions'
+import { REPLY_FOLD_RULE } from '@/lib/chat/message-bubbles'
 
 export interface MessageReactionsStore {
   readonly conversationId: string
   /**
    * A bubble's reaction as the store knows it: its reaction, null for none
    * (taken off here, or none in the conversation's read), or undefined when
-   * the store knows nothing of it yet (the message's metadata stands).
+   * the store knows nothing of it yet (the message's metadata stands). One
+   * made under an earlier fold rule is found by the words it was put on, which
+   * takes the message itself.
    */
-  get(messageId: string, bubble: number): MessageReaction | null | undefined
+  get(message: ReactableMessage, bubble: number): MessageReaction | null | undefined
   subscribe(messageId: string, onChange: () => void): () => void
   /** Reads the conversation's reactions; once per store, however often called. */
   load(): Promise<void>
@@ -49,8 +52,8 @@ const stores = new Map<string, MessageReactionsStore>()
 const keyOf = (messageId: string, bubble: number) => `${messageId}#${bubble}`
 
 function createMessageReactionsStore(conversationId: string): MessageReactionsStore {
-  // The conversation's reactions as read (null until the read lands), and what this tab changed, by bubble.
-  let loaded: Map<string, MessageReaction> | null = null
+  // The conversation's reactions as read, by message (null until the read lands), and what this tab changed, by bubble.
+  let loaded: Map<string, Map<number, MessageReaction>> | null = null
   let loading: Promise<void> | null = null
   const changed = new Map<string, MessageReaction | null>()
   // What the server holds for each bubble this tab changed, as far as it knows.
@@ -61,10 +64,12 @@ function createMessageReactionsStore(conversationId: string): MessageReactionsSt
   const listeners = new Map<string, Set<() => void>>()
   let seq = 0
 
-  const get = (messageId: string, bubble: number): MessageReaction | null | undefined => {
-    const key = keyOf(messageId, bubble)
+  const get = (message: ReactableMessage, bubble: number): MessageReaction | null | undefined => {
+    const key = keyOf(message.id, bubble)
     if (changed.has(key)) return changed.get(key)
-    return loaded ? (loaded.get(key) ?? null) : undefined
+    if (!loaded) return undefined
+    const saved = loaded.get(message.id)
+    return saved ? reactionOnBubble(message, saved, bubble) : null
   }
   const emit = (messageId: string) => listeners.get(messageId)?.forEach((fn) => fn())
   const show = (messageId: string, bubble: number, value: MessageReaction | null | undefined) => {
@@ -94,10 +99,8 @@ function createMessageReactionsStore(conversationId: string): MessageReactionsSt
           const res = await fetch(`${REACTIONS_URL}?conversationId=${encodeURIComponent(conversationId)}`)
           if (!res.ok) throw new Error(String(res.status))
           const body = (await res.json()) as { reactions?: Record<string, unknown> }
-          const read = new Map<string, MessageReaction>()
-          for (const [messageId, value] of Object.entries(body.reactions ?? {})) {
-            for (const [bubble, reaction] of parseMessageReactions(value)) read.set(keyOf(messageId, bubble), reaction)
-          }
+          const read = new Map<string, Map<number, MessageReaction>>()
+          for (const [messageId, value] of Object.entries(body.reactions ?? {})) read.set(messageId, parseMessageReactions(value))
           loaded = read
           // Every reply shown reads it again (a click made meanwhile is newer: it stands).
           for (const messageId of listeners.keys()) emit(messageId)
@@ -112,7 +115,8 @@ function createMessageReactionsStore(conversationId: string): MessageReactionsSt
       const key = keyOf(messageId, bubble)
       const mine = ++seq
       latestSeq.set(key, mine)
-      if (!confirmed.has(key)) confirmed.set(key, get(messageId, bubble))
+      // Nothing changed here before: what was read, or the message's metadata, stands again.
+      if (!confirmed.has(key)) confirmed.set(key, changed.get(key))
       show(messageId, bubble, emoji ? { emoji, at: new Date().toISOString() } : null)
       const current = () => latestSeq.get(key) === mine
       const revert = () => {
@@ -125,7 +129,7 @@ function createMessageReactionsStore(conversationId: string): MessageReactionsSt
           res = await fetch(REACTIONS_URL, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ conversationId, messageId, bubble, emoji }),
+            body: JSON.stringify({ conversationId, messageId, bubble, emoji, rule: REPLY_FOLD_RULE }),
           })
         } catch {
           revert()
@@ -165,21 +169,21 @@ export function messageReactionsStoreFor(conversationId: string | null): Message
 }
 
 /** The reaction shown on a bubble of `message`: what the store knows, else what its metadata says. */
-export function shownReaction(store: MessageReactionsStore | null, message: { id: string; metadata?: unknown }, bubble: number): MessageReaction | null {
-  const known = store?.get(message.id, bubble)
-  return known === undefined ? reactionOfMetadata(message.metadata, bubble) : known
+export function shownReaction(store: MessageReactionsStore | null, message: ReactableMessage, bubble: number): MessageReaction | null {
+  const known = store?.get(message, bubble)
+  return known === undefined ? reactionOfMetadata(message, bubble) : known
 }
 
 const noop = () => () => {}
 
 /** The reaction on a bubble of `message`, re-rendering when it changes. */
-export function useMessageReaction(store: MessageReactionsStore | null, message: { id: string; metadata?: unknown }, bubble: number): MessageReaction | null {
+export function useMessageReaction(store: MessageReactionsStore | null, message: ReactableMessage, bubble: number): MessageReaction | null {
   const id = message.id
   const subscribe = useCallback((fn: () => void) => (store ? store.subscribe(id, fn) : noop()), [store, id])
   const known = useSyncExternalStore(
     subscribe,
-    () => store?.get(id, bubble),
+    () => store?.get(message, bubble),
     () => undefined,
   )
-  return known === undefined ? reactionOfMetadata(message.metadata, bubble) : known
+  return known === undefined ? reactionOfMetadata(message, bubble) : known
 }

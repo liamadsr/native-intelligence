@@ -46,6 +46,45 @@ describe('ReplyDocument', () => {
     expect(reader()).toBeNull()
   })
 
+  it('says how much is inside, or that the reply is still being written', () => {
+    const list = Array.from({ length: 14 }, (_, i) => `- point ${i}`).join('\n')
+    act(() => root.render(h(ReplyDocument, { title: null, body: list, arriving: true })))
+    const foot = () => container.querySelector('[data-reply-foot]')!.textContent
+    expect(foot()).toBe('Still writingRead it all')
+    act(() => root.render(h(ReplyDocument, { title: null, body: list })))
+    expect(foot()).toBe('14 itemsRead it all')
+    const block = container.querySelector('[data-reply-document]')!
+    expect(document.getElementById(block.getAttribute('aria-describedby')!)?.textContent).toBe('14 items')
+  })
+
+  // jsdom lays nothing out: these pin the rules the height comes from. The
+  // page never grows to fill (flex-1), short or long; it shrinks to the
+  // window (min-h-0) and scrolls only then.
+  it.each([
+    ['short', 'One line.'],
+    ['long', 'A line of the story.\n\n'.repeat(200)],
+  ])('the opened page is as tall as its %s text, centered, and scrolls only past the window', (_, body) => {
+    act(() => root.render(h(ReplyDocument, { title: null, body })))
+    act(() => (container.querySelector('[data-reply-document]') as HTMLElement).click())
+    const page = reader()!.querySelector('article')!
+    expect([...page.classList]).toEqual(expect.arrayContaining(['flex-initial', 'min-h-0', 'overflow-y-auto', 'my-auto', 'dark:border']))
+    expect(page.classList.contains('flex-1')).toBe(false)
+  })
+
+  it('opened while the reply arrives, the page stays at the top, after its end too', () => {
+    const show = (arriving: boolean) => act(() => root.render(h(ReplyDocument, { title: null, body: 'So far.', arriving })))
+    show(true)
+    act(() => (container.querySelector('[data-reply-document]') as HTMLElement).click())
+    const page = () => reader()!.querySelector('article')!
+    expect(page().classList.contains('mb-auto')).toBe(true)
+    show(false)
+    expect(page().classList.contains('mb-auto')).toBe(true)
+    // Opened again, it is centered.
+    act(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })))
+    act(() => (container.querySelector('[data-reply-document]') as HTMLElement).click())
+    expect(page().classList.contains('my-auto')).toBe(true)
+  })
+
   it('is a button in role only, so the preview’s own buttons (entity chips) are valid inside it, and opens on Enter', () => {
     act(() => root.render(h(ReplyDocument, { title: 'Customers', body: 'Three customers.' })))
     const block = container.querySelector('[data-reply-document]') as HTMLElement
