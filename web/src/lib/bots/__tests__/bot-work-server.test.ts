@@ -31,14 +31,13 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join, relative } from 'node:path'
-import { BOT_CHARACTERS } from '@/lib/bots/bot-faces'
 import { makeFakeSupabase, type FakeSupabase } from '@/lib/work/__tests__/fake-supabase'
 import { withoutColumn } from '@/lib/work/__tests__/plan-column-fake'
 import { resetPlanColumnMemo } from '@/lib/work/plan'
 import { cardLookupRows, countByOwner, teammateKey } from '@/lib/work/agent-work-lanes'
 import type { CardRunRow, LightWorkRow } from '@/lib/work/queries'
 import type { AttentionItem } from '@/hooks/use-attention-items'
-import { withoutAreaFaces } from '../agent-face'
+import { withoutAreaFaces } from '../agent-teammate'
 import { TEAMMATE_REST_WORDS, teammateBotState, teammateRest } from '../teammate-state'
 import { loadAgentRoster } from '@/lib/work/agent-roster'
 import { botOwnersFromRoster, withBotOwners, withCardOwners } from '@/lib/work/bot-owner'
@@ -81,15 +80,13 @@ const C_SOLO = '20000000-0000-4000-8000-000000000006'
 
 const DRAFT = 'd1000000-0000-4000-8000-000000000001'
 
-const FACE = BOT_CHARACTERS[0].type
-
 const mates = {
-  [WRITER]: { id: WRITER, name: 'Writer', is_system: false, system_key: null, role: 'writer', bot_character: FACE },
+  [WRITER]: { id: WRITER, name: 'Writer', is_system: false, system_key: null, role: 'writer' },
   // A loop's work bot (an area face is never a bot of its own: one face, tested below).
-  [TRIAGE]: { id: TRIAGE, name: 'Triage', is_system: true, system_key: null, role: null, bot_character: BOT_CHARACTERS[1].type },
-  [SECRET]: { id: SECRET, name: 'Secret agent', is_system: false, system_key: null, role: null, bot_character: BOT_CHARACTERS[2].type },
-  [RESEARCHER]: { id: RESEARCHER, name: 'Researcher', is_system: false, system_key: null, role: 'researcher', bot_character: null },
-  [OUTSIDER]: { id: OUTSIDER, name: 'Outsider', is_system: true, system_key: null, role: null, bot_character: null },
+  [TRIAGE]: { id: TRIAGE, name: 'Triage', is_system: true, system_key: null, role: null },
+  [SECRET]: { id: SECRET, name: 'Secret agent', is_system: false, system_key: null, role: null },
+  [RESEARCHER]: { id: RESEARCHER, name: 'Researcher', is_system: false, system_key: null, role: 'researcher' },
+  [OUTSIDER]: { id: OUTSIDER, name: 'Outsider', is_system: true, system_key: null, role: null },
 }
 
 function job(over: Record<string, unknown>) {
@@ -579,7 +576,7 @@ describe('the Assistant takes what no bot the caller can reach holds', () => {
 
   beforeEach(() => {
     db.seed('ai_team_member', [
-      { id: ASSISTANT, name: 'Assistant', is_system: true, system_key: 'assistant', role: null, bot_character: 'chat', workspace_id: 'w1', team_id: 'team-pub', created_at: ago(9000) },
+      { id: ASSISTANT, name: 'Assistant', is_system: true, system_key: 'assistant', role: null, workspace_id: 'w1', team_id: 'team-pub', created_at: ago(9000) },
     ])
     db.seed('tracked_job', [
       // An older prospecting run that named no bot (or whose bot was deleted: `on delete set null`).
@@ -595,7 +592,7 @@ describe('the Assistant takes what no bot the caller can reach holds', () => {
     ])
   })
 
-  it('lists them under the Assistant, counted on its face; unowned_cards is empty; without_bot keeps only sequence sends', async () => {
+  it('lists them under the Assistant, counted as its own; unowned_cards is empty; without_bot keeps only sequence sends', async () => {
     const { bots, unowned_cards, without_bot } = await overview()
     const assistant = bot(bots, ASSISTANT)!
     const ids = assistant.items.map((i) => i.id)
@@ -606,7 +603,6 @@ describe('the Assistant takes what no bot the caller can reach holds', () => {
     expect(assistant.new).toBe(5)
     // The Assistant is the agent reading this (one face): its lines are in the first person, and it says so.
     expect(assistant.self).toBe(true)
-    expect(assistant.face).toBe('chat')
     expect(assistant.items.find((i) => i.id === LEGACY)?.line).toMatch(/^I /)
     expect(bot(bots, WRITER)?.self).toBeUndefined()
     expect(unowned_cards).toEqual({ waiting: 0, items: [], more: 0 })
@@ -622,10 +618,10 @@ describe('the Assistant takes what no bot the caller can reach holds', () => {
     const MAIL = '00000000-0000-4000-8000-0000000000e3'
     const R_MAIL = '40000000-0000-4000-8000-0000000000e3'
     db.seed('ai_team_member', [
-      { id: MAIL, name: 'Mail', is_system: true, system_key: 'mail', role: null, bot_character: 'mail', workspace_id: 'w1', team_id: 'team-pub', created_at: ago(9000) },
+      { id: MAIL, name: 'Mail', is_system: true, system_key: 'mail', role: null, workspace_id: 'w1', team_id: 'team-pub', created_at: ago(9000) },
     ])
     db.seed('tracked_job', [
-      job({ id: R_MAIL, kind: 'email_drafts', ai_team_member_id: MAIL, teammate: { id: MAIL, name: 'Mail', is_system: true, system_key: 'mail', role: null, bot_character: 'mail' }, title: 'Drafted 2 replies', created_at: ago(4) }),
+      job({ id: R_MAIL, kind: 'email_drafts', ai_team_member_id: MAIL, teammate: { id: MAIL, name: 'Mail', is_system: true, system_key: 'mail', role: null }, title: 'Drafted 2 replies', created_at: ago(4) }),
     ])
     const { bots, idle_bots } = await overview()
     expect([...bots, ...idle_bots].map((b) => b.bot_id)).not.toContain(MAIL)
@@ -672,7 +668,7 @@ describe('the Assistant shows a private team’s bot’s rows, never as their ru
 
   beforeEach(() => {
     db.seed('ai_team_member', [
-      { id: ASSISTANT, name: 'Assistant', is_system: true, system_key: 'assistant', role: null, bot_character: 'chat', workspace_id: 'w1', team_id: null, created_at: ago(9000) },
+      { id: ASSISTANT, name: 'Assistant', is_system: true, system_key: 'assistant', role: null, workspace_id: 'w1', team_id: null, created_at: ago(9000) },
     ])
     db.seed('tracked_job', [
       job({ id: SECRET_LOOP, kind: 'flow_run', status: 'done', ai_team_member_id: SECRET, title: 'Secret loop run', source: { run_chat: true } }),
@@ -719,16 +715,15 @@ describe('ownership never rides on a capped teammate list', () => {
       is_system: false,
       system_key: null,
       role: null,
-      bot_character: null,
       workspace_id: 'w1',
       team_id: 'team-pub',
       created_at: ago(20_000 + i),
     })))
     db.seed('team', [{ id: 'team-w2-priv', workspace_id: 'w2', is_private: true }])
     db.seed('ai_team_member', [
-      { id: W2_ASSISTANT, name: 'Assistant', is_system: true, system_key: 'assistant', role: null, bot_character: 'chat', workspace_id: 'w2', team_id: null, created_at: ago(1) },
-      { id: W2_PRIVATE, name: 'Closer', is_system: false, system_key: null, role: null, bot_character: null, workspace_id: 'w2', team_id: 'team-w2-priv', created_at: ago(1) },
-      { id: W2_LATE, name: 'Late', is_system: false, system_key: null, role: null, bot_character: null, workspace_id: 'w2', team_id: 'team-w2', created_at: ago(1) },
+      { id: W2_ASSISTANT, name: 'Assistant', is_system: true, system_key: 'assistant', role: null, workspace_id: 'w2', team_id: null, created_at: ago(1) },
+      { id: W2_PRIVATE, name: 'Closer', is_system: false, system_key: null, role: null, workspace_id: 'w2', team_id: 'team-w2-priv', created_at: ago(1) },
+      { id: W2_LATE, name: 'Late', is_system: false, system_key: null, role: null, workspace_id: 'w2', team_id: 'team-w2', created_at: ago(1) },
     ])
     db.seed('tracked_job', [
       job({ id: R_W2_PRIVATE, workspace_id: 'w2', member_id: 'm2', ai_team_member_id: W2_PRIVATE, teammate: null, title: 'Closer’s draft' }),
@@ -767,7 +762,6 @@ describe('every bot, busy or not', () => {
     system_key: null,
     role: null,
     autonomy: 'propose',
-    bot_character: null,
     fronts_only: false,
     workspace_id: 'w1',
     team_id: 'team-pub',
@@ -782,7 +776,7 @@ describe('every bot, busy or not', () => {
       mate({ id: LIMITED, name: 'Limited' }),
       mate({ id: FINE, name: 'Briefer', fronts_only: true, workspace_id: 'w2', team_id: 'team-w2' }),
       mate({ id: HIDDEN, name: 'Hidden bot', team_id: 'team-priv' }),
-      mate({ id: ASSISTANT, name: 'Assistant', is_system: true, system_key: 'assistant', bot_character: 'chat', team_id: null }),
+      mate({ id: ASSISTANT, name: 'Assistant', is_system: true, system_key: 'assistant', team_id: null }),
     ])
     db.seed('flow', [{ id: 'flow-1', workspace_id: 'w2', name: 'Weekly brief', ai_team_member_id: FINE, created_at: ago(4000) }])
     db.seed('tracked_job', [
@@ -824,7 +818,6 @@ describe('every bot, busy or not', () => {
       name: 'Sleepy',
       workspace_id: 'w1',
       workspace: 'Acme',
-      face: null,
       state: 'asleep',
       asleep_because: 'Switched off',
       about: 'Researcher',

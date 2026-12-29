@@ -1,13 +1,11 @@
 /**
- * "Give it a bot" (bots-v3 Phase 6): creating a custom agent with a face also
- * makes the agent's teammate, built on the agent, wearing that face:
+ * "Give it a bot" (bots-v3 Phase 6): creating a shared custom agent also makes
+ * the agent's teammate, built on the agent:
  *
  *   - a FULL teammate (assignable, not fronts_only) when the creator is an
  *     owner or admin (on their own team) or a team lead (on the team they lead);
  *   - a WORK BOT (fronts_only, propose-only limits) on their team for a plain
- *     member;
- *   - a face that isn't a character or a built bot is a 400, before the agent
- *     is written; a built bot's id is saved as it is.
+ *     member.
  *
  * The route's writes run on the database double for both the session and the
  * service client.
@@ -17,7 +15,6 @@ import type { NextRequest } from 'next/server'
 import { buildRequest, readJson } from '@/test/integration'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { makeFakeSupabase, replaceAiMemberSkillsRpc, type FakeSupabase } from '@/lib/work/__tests__/fake-supabase'
-import { builtBotId } from '@/lib/bots/bot-faces'
 import { makeAgentTeammate } from '@/lib/library/agent-bot'
 
 const h = vi.hoisted(() => ({ db: null as unknown as FakeSupabase, userId: 'user-plain', role: 'member', memberId: 'm-plain', failSkills: false }))
@@ -76,7 +73,7 @@ type Created = { agent: { id: string }; ai_team_member?: { id: string; fronts_on
 describe('POST /api/account/agents: Give it a bot', () => {
   it('makes an owner’s agent a full teammate on their own team, built on the agent', async () => {
     as('owner')
-    const res = await create({ name: 'Sales Coach', system_prompt: 'Coach', bot_character: 'coach' })
+    const res = await create({ name: 'Sales Coach', system_prompt: 'Coach' })
     expect(res.status).toBe(200)
     const body = await readJson<Created>(res)
     expect(body.bot_kind).toBe('full')
@@ -85,7 +82,6 @@ describe('POST /api/account/agents: Give it a bot', () => {
       name: 'Sales Coach',
       agent_recipe_id: body.agent.id,
       team_id: 'team-sales',
-      bot_character: 'coach',
       created_by: 'user-owner',
     })
     expect(mate.fronts_only).not.toBe(true)
@@ -93,14 +89,14 @@ describe('POST /api/account/agents: Give it a bot', () => {
 
   it('makes a team lead’s agent a full teammate on the team they lead', async () => {
     as('lead')
-    const body = await readJson<Created>(await create({ name: 'Designer', bot_character: 'ember' }))
+    const body = await readJson<Created>(await create({ name: 'Designer' }))
     expect(body.bot_kind).toBe('full')
-    expect(h.db.rows('ai_team_member').find((r) => r.id === body.ai_team_member!.id)).toMatchObject({ team_id: 'team-design', bot_character: 'ember' })
+    expect(h.db.rows('ai_team_member').find((r) => r.id === body.ai_team_member!.id)).toMatchObject({ team_id: 'team-design' })
   })
 
   it('makes a plain member’s agent a work bot that speaks for it and takes no assignments', async () => {
     as('plain')
-    const body = await readJson<Created>(await create({ name: 'Notes helper', bot_character: 'notes' }))
+    const body = await readJson<Created>(await create({ name: 'Notes helper' }))
     expect(body.bot_kind).toBe('work_bot')
     expect(body.ai_team_member!.fronts_only).toBe(true)
     expect(h.db.rows('ai_team_member').find((r) => r.id === body.ai_team_member!.id)).toMatchObject({
@@ -111,39 +107,19 @@ describe('POST /api/account/agents: Give it a bot', () => {
       team_id: 'team-design',
       autonomy: 'propose',
       allowed_side_effects: ['read'],
-      bot_character: 'notes',
     })
   })
 
-  it('saves a built bot as it is', async () => {
-    as('plain')
-    const built = builtBotId({ body: 'heart', color: '#5B7BFF', glasses: 'shades', worn: 'crown' })!
-    const body = await readJson<Created>(await create({ name: 'Built', bot_character: built }))
-    expect(h.db.rows('ai_team_member').find((r) => r.id === body.ai_team_member!.id)?.bot_character).toBe(built)
-  })
-
-  it.each([['dragon'], ['xzzaaaaa'], [42], [null]])('refuses %j with a 400 and writes nothing', async (bad) => {
-    as('owner')
-    const res = await create({ name: 'Nope', bot_character: bad })
-    expect(res.status).toBe(400)
-    expect(h.db.rows('recipe').filter((r) => r.category === 'agent' && r.workspace_id === 'ws-1')).toHaveLength(0)
-    expect(h.db.rows('ai_team_member')).toHaveLength(0)
-  })
-
   // bots-v4 B1: making an agent makes its bot, every time.
-  it('gives every shared agent its bot, on the first free face when none is picked', async () => {
+  it('gives every shared agent its bot, under the agent’s name', async () => {
     as('owner')
-    h.db.seed('ai_team_member', [{ id: 'worn', workspace_id: 'ws-1', bot_character: 'chat', name: 'Assistant' }])
     const body = await readJson<Created>(await create({ name: 'Bare' }))
     expect(body.bot_kind).toBe('full')
     const mate = h.db.rows('ai_team_member').find((r) => r.id === body.ai_team_member!.id)!
     expect(mate).toMatchObject({ agent_recipe_id: body.agent.id, name: 'Bare' })
-    // The first face nobody wears: never the one already worn.
-    expect(typeof mate.bot_character).toBe('string')
-    expect(mate.bot_character).not.toBe('chat')
   })
 
-  it('a personal agent made with no face gets no bot', async () => {
+  it('a personal agent gets no bot', async () => {
     as('owner')
     const body = await readJson<Created>(await create({ name: 'Mine', visibility: 'personal' }))
     expect(body.ai_team_member).toBeUndefined()
@@ -155,21 +131,11 @@ describe('POST /api/account/agents: Give it a bot', () => {
     // A member on no team, in a workspace whose every team is private: nowhere for a bot.
     for (const t of h.db.rows('team')) t.is_private = true
     for (const s of h.db.rows('team_member')) s.member_id = s.member_id === 'm-plain' ? 'm-gone' : s.member_id
-    const res = await create({ name: 'Orphan', bot_character: 'dew' })
+    const res = await create({ name: 'Orphan' })
     expect(res.status).toBe(200)
     const body = await readJson<Created>(res)
     expect(body.agent.id).toBeTruthy()
     expect(body.bot_error).toMatch(/team/i)
-  })
-})
-
-describe('POST /api/account/agents: a personal agent has no bot', () => {
-  it('refuses a bot for a personal agent with a 400 and writes nothing', async () => {
-    as('plain')
-    const res = await create({ name: 'Mine', visibility: 'personal', bot_character: 'notes' })
-    expect(res.status).toBe(400)
-    expect(h.db.rows('recipe').filter((r) => r.workspace_id === 'ws-1')).toHaveLength(0)
-    expect(h.db.rows('ai_team_member')).toHaveLength(0)
   })
 })
 
@@ -183,7 +149,7 @@ describe('DELETE /api/account/agents/[id]: an agent with a bot can be deleted', 
 
   it('a plain member deletes their agent, and its bot goes with it', async () => {
     as('plain')
-    const made = await readJson<Created>(await create({ name: 'Notes helper', bot_character: 'notes' }))
+    const made = await readJson<Created>(await create({ name: 'Notes helper' }))
     expect(made.bot_kind).toBe('work_bot')
     const res = await remove(made.agent.id)
     expect(res.status).toBe(200)
@@ -193,7 +159,7 @@ describe('DELETE /api/account/agents/[id]: an agent with a bot can be deleted', 
 
   it('refuses, by name, while a full teammate is built on it, and changes nothing', async () => {
     as('owner')
-    const made = await readJson<Created>(await create({ name: 'Sales Coach', bot_character: 'coach' }))
+    const made = await readJson<Created>(await create({ name: 'Sales Coach' }))
     expect(made.bot_kind).toBe('full')
     const res = await remove(made.agent.id)
     expect(res.status).toBe(409)
@@ -207,7 +173,7 @@ describe('DELETE /api/account/agents/[id]: an agent with a bot can be deleted', 
 
   it('names only the teammates the caller can reach: one on a private team they’re not on is counted', async () => {
     as('owner')
-    const made = await readJson<Created>(await create({ name: 'Sales Coach', bot_character: 'coach' }))
+    const made = await readJson<Created>(await create({ name: 'Sales Coach' }))
     h.db.seed('team', [{ id: 'team-quiet', workspace_id: 'ws-1', is_private: true, created_at: '2026-01-04T00:00:00Z' }])
     h.db.seed('ai_team_member', [
       { id: 'quiet-mate', workspace_id: 'ws-1', team_id: 'team-quiet', name: 'Quiet mate', agent_recipe_id: made.agent.id, is_system: false, fronts_only: false },
@@ -222,7 +188,7 @@ describe('DELETE /api/account/agents/[id]: an agent with a bot can be deleted', 
 
   it('a bot others chat with, on a private team the caller isn’t on, isn’t named either', async () => {
     as('plain')
-    const made = await readJson<Created>(await create({ name: 'Notes helper', bot_character: 'notes' }))
+    const made = await readJson<Created>(await create({ name: 'Notes helper' }))
     h.db.seed('team', [{ id: 'team-quiet', workspace_id: 'ws-1', is_private: true, created_at: '2026-01-04T00:00:00Z' }])
     h.db.rows('ai_team_member').find((r) => r.id === made.ai_team_member!.id)!.team_id = 'team-quiet'
     h.db.seed('chat_conversations', [{ id: 'c1', user_id: 'user-lead', ai_team_member_id: made.ai_team_member!.id }])
@@ -235,7 +201,7 @@ describe('DELETE /api/account/agents/[id]: an agent with a bot can be deleted', 
 
   it('a plain member may not delete an agent whose bot other people chat with (their chats would go)', async () => {
     as('plain')
-    const made = await readJson<Created>(await create({ name: 'Notes helper', bot_character: 'notes' }))
+    const made = await readJson<Created>(await create({ name: 'Notes helper' }))
     h.db.seed('chat_conversations', [{ id: 'c1', user_id: 'user-lead', ai_team_member_id: made.ai_team_member!.id }])
     const res = await remove(made.agent.id)
     expect(res.status).toBe(409)
@@ -246,7 +212,7 @@ describe('DELETE /api/account/agents/[id]: an agent with a bot can be deleted', 
 
   it('only its author, or an owner or admin, may delete it', async () => {
     as('plain')
-    const made = await readJson<Created>(await create({ name: 'Notes helper', bot_character: 'notes' }))
+    const made = await readJson<Created>(await create({ name: 'Notes helper' }))
     as('lead')
     const res = await remove(made.agent.id)
     expect(res.status).toBe(403)
@@ -274,7 +240,6 @@ describe('makeAgentTeammate: a bot made beside its agent’s other bots (decisio
       workspaceId: 'ws-1',
       userId: 'user-owner',
       agent: { id: 'coach', name: 'Coach' },
-      character: 'ember',
     })
   const skillsOf = (id: string) => h.db.rows('ai_team_member_skill').filter((r) => r.ai_team_member_id === id).map((r) => r.skill_recipe_id)
 
@@ -300,24 +265,24 @@ describe('POST /api/account/agents: its bot’s voice (bots-v4 B2)', () => {
 
   it('makes a full teammate or a work bot in the voice picked', async () => {
     as('owner')
-    const full = await readJson<Created>(await create({ name: 'Sales Coach', bot_character: 'coach', voice: 'lori' }))
+    const full = await readJson<Created>(await create({ name: 'Sales Coach', voice: 'lori' }))
     expect(full.bot_kind).toBe('full')
     expect(mateOf(full).voice).toBe('lori')
     as('plain')
-    const work = await readJson<Created>(await create({ name: 'Notes helper', bot_character: 'notes', voice: 'chichi' }))
+    const work = await readJson<Created>(await create({ name: 'Notes helper', voice: 'chichi' }))
     expect(work.bot_kind).toBe('work_bot')
     expect(mateOf(work)).toMatchObject({ fronts_only: true, voice: 'chichi' })
   })
 
   it('with none picked, or null, its bot is on Automatic', async () => {
     as('owner')
-    expect(mateOf(await readJson<Created>(await create({ name: 'Plain', bot_character: 'coach' }))).voice ?? null).toBeNull()
-    expect(mateOf(await readJson<Created>(await create({ name: 'Null', bot_character: 'ember', voice: null }))).voice ?? null).toBeNull()
+    expect(mateOf(await readJson<Created>(await create({ name: 'Plain' }))).voice ?? null).toBeNull()
+    expect(mateOf(await readJson<Created>(await create({ name: 'Null', voice: null }))).voice ?? null).toBeNull()
   })
 
   it.each([['Lori'], [''], ['lori bot'], [42], [{ id: 'lori' }]])('refuses %j with a 400 naming the field, and writes nothing', async (bad) => {
     as('owner')
-    const res = await create({ name: 'Nope', bot_character: 'coach', voice: bad })
+    const res = await create({ name: 'Nope', voice: bad })
     expect(res.status).toBe(400)
     expect(await readJson<{ details: unknown }>(res)).toMatchObject({ details: { field: 'voice' } })
     expect(h.db.rows('recipe').filter((r) => r.category === 'agent' && r.workspace_id === 'ws-1')).toHaveLength(0)
@@ -344,7 +309,6 @@ describe('makeAgentTeammate: a new bot’s voice is its own (decision 11)', () =
       workspaceId: 'ws-1',
       userId: 'user-owner',
       agent: { id: 'coach', name: 'Coach' },
-      character: 'ember',
       ...(voice !== undefined ? { voice } : {}),
     })
 

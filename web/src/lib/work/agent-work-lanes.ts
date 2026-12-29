@@ -56,7 +56,7 @@ export function teammateKey(id: string): string {
 
 /**
  * The roster entries the owner filter keeps; null or empty = everyone. A SET:
- * one bot stands for every teammate wearing its face, across workspaces, so a
+ * one bot may stand for several teammates, across workspaces, so a
  * bot's click filters the page to all of them (open-teammate.ts). A roster
  * click still selects one entry.
  */
@@ -311,8 +311,8 @@ export function countByOwner(
 }
 
 /**
- * What is new for a SET of owners (one bot stands for every teammate wearing
- * its face): the union of their `beckoning`, each id once (a card two of them
+ * What is new for a SET of owners (one bot may stand for several
+ * teammates): the union of their `beckoning`, each id once (a card two of them
  * share is one thing waiting), in the order the owners are named. countByOwner
  * stays per owner; a set's answer is read off its map here.
  */

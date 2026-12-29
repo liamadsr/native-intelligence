@@ -15,10 +15,10 @@ import { makeFakeSupabase } from './fake-supabase'
 function world() {
   const db = makeFakeSupabase({ project: true })
   db.seed('ai_team_member', [
-    { id: 'triage', workspace_id: 'w1', team_id: null, name: 'Triage', role: null, is_system: true, system_key: 'triage', fronts_only: false, bot_character: 'triage', agent_recipe_id: 'anchor-triage', created_at: '1' },
-    { id: 'writer', workspace_id: 'w1', team_id: 't-open', name: 'Writer', role: 'writer', is_system: false, fronts_only: false, bot_character: 'writer', agent_recipe_id: 'role-writer', created_at: '2' },
-    { id: 'closer', workspace_id: 'w1', team_id: 't-private', name: 'Closer', role: null, is_system: false, fronts_only: false, bot_character: 'research', agent_recipe_id: null, created_at: '3' },
-    { id: 'mine', workspace_id: 'w1', team_id: 't-mine', name: 'Mine', role: null, is_system: false, fronts_only: false, bot_character: 'dev', agent_recipe_id: null, created_at: '4' },
+    { id: 'triage', workspace_id: 'w1', team_id: null, name: 'Triage', role: null, is_system: true, system_key: 'triage', fronts_only: false, agent_recipe_id: 'anchor-triage', created_at: '1' },
+    { id: 'writer', workspace_id: 'w1', team_id: 't-open', name: 'Writer', role: 'writer', is_system: false, fronts_only: false, agent_recipe_id: 'role-writer', created_at: '2' },
+    { id: 'closer', workspace_id: 'w1', team_id: 't-private', name: 'Closer', role: null, is_system: false, fronts_only: false, agent_recipe_id: null, created_at: '3' },
+    { id: 'mine', workspace_id: 'w1', team_id: 't-mine', name: 'Mine', role: null, is_system: false, fronts_only: false, agent_recipe_id: null, created_at: '4' },
   ])
   db.seed('team', [
     { id: 't-open', workspace_id: 'w1', is_private: false },

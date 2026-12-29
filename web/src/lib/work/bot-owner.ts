@@ -81,7 +81,6 @@ export interface OwnerTeammateFacts {
   is_system?: boolean | null
   system_key?: string | null
   role?: string | null
-  bot_character?: string | null
   /**
    * The viewer may reach it (the private-team rule). Only an explicit `false`
    * is out of reach: `null` (the reach read failed) and absent keep their own
@@ -133,7 +132,6 @@ export function botOwners(teammates: Iterable<OwnerTeammateFacts>, opts: { compl
         is_system: true,
         system_key: ASSISTANT_SYSTEM_KEY,
         role: null,
-        bot_character: t.bot_character ?? null,
       })
       // A system teammate: everyone reaches it.
       unreachable.delete(t.id)

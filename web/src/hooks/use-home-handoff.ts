@@ -16,7 +16,7 @@ import { useCallback, useMemo, useState } from 'react'
 import type { UIMessage } from '@ai-sdk/react'
 import { homeHandoffAbout } from '@/lib/chat/teammate-about-ref'
 import { handOffToHome, openHomeThread } from '@/lib/chat/home-thread-client'
-import { agentName } from '@/lib/bots/agent-face'
+import { agentName } from '@/lib/bots/agent-teammate'
 import { useAssistantName } from '@/lib/voice/assistant-name-store'
 import type { TeammateChat, TeammateSendOptions } from './use-teammate-chat'
 

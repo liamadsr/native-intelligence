@@ -11,8 +11,8 @@ describe('loadAgentRoster: fronted loops', () => {
   it('lists each teammate’s loops by name, oldest first, and marks work bots', async () => {
     const db = makeFakeSupabase()
     db.seed('ai_team_member', [
-      { id: 'ember', workspace_id: 'w1', team_id: 't1', name: 'Ember', role: null, is_system: false, fronts_only: true, bot_character: 'ember', created_at: '1' },
-      { id: 'writer', workspace_id: 'w1', team_id: 't1', name: 'Writer', role: 'writer', is_system: false, fronts_only: false, bot_character: 'writer', created_at: '2' },
+      { id: 'ember', workspace_id: 'w1', team_id: 't1', name: 'Ember', role: null, is_system: false, fronts_only: true, created_at: '1' },
+      { id: 'writer', workspace_id: 'w1', team_id: 't1', name: 'Writer', role: 'writer', is_system: false, fronts_only: false, created_at: '2' },
     ])
     db.seed('flow', [
       { id: 'f2', workspace_id: 'w1', name: 'Digest', ai_team_member_id: 'ember', created_at: '2026-02-01' },

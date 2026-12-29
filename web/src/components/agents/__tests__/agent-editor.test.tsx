@@ -46,7 +46,6 @@ function bot(over: Partial<EditorBot>): EditorBot {
     name: 'Riley',
     team_id: 'sales',
     team_name: 'Sales',
-    bot_character: 'scout',
     is_system: false,
     system_key: null,
     fronts_only: false,
@@ -83,7 +82,7 @@ function editorData(over: Partial<AgentEditorData> = {}): AgentEditorData {
       { id: 'sales', name: 'Sales', is_private: false },
       { id: 'ops', name: 'Ops', is_private: false },
     ],
-    workspace_faces: [],
+    workspace_voices: [],
     ...over,
   }
 }
@@ -118,7 +117,7 @@ beforeEach(() => {
       if (method === 'GET') {
         if (url === '/api/account/skills') return json(200, { skills: SKILLS })
         if (url.startsWith('/api/account/agent-editor')) return json(200, data)
-        if (url === '/api/account/flows/bots') return json(200, { teammates: [], free_characters: ['ember'] })
+        if (url === '/api/account/flows/bots') return json(200, { teammates: [] })
         return json(404, {})
       }
       ownWrites.push({ url, method, body: JSON.parse(String(init?.body ?? '{}')) })
@@ -314,9 +313,8 @@ describe('New agent', { timeout: 20_000 }, () => {
     await click(editor().querySelector('[data-skill-choice="s2"]') as HTMLButtonElement)
     await click(button('Create'))
     expect(writes.map((w) => `${w.method} ${w.url}`)).toEqual(['POST /api/account/agents', 'PUT /api/account/agents/new-1/skills'])
-    // Its agent is made with it; the server hands it its face (none is picked).
+    // Its agent is made with it.
     expect(writes[0].body).toMatchObject({ name: 'Coach', visibility: 'workspace' })
-    expect(writes[0].body).not.toHaveProperty('bot_character')
     expect(writes[1].body).toEqual({ skill_recipe_ids: ['s2'] })
     expect(onSaved).toHaveBeenCalledWith({ agentId: 'new-1', created: true })
     // One vocabulary: the recipe is the persona (named in Personas), its teammate the agent.

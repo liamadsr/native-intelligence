@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { inFeedScope, removeWorkRow, upsertWorkRow } from '../patch-rows'
 import type { WorkItem } from '../types'
 
-const TRIAGE = { id: 'tm-1', name: 'Triage', is_system: true, system_key: 'triage', bot_character: 'triage' }
+const TRIAGE = { id: 'tm-1', name: 'Triage', is_system: true, system_key: 'triage' }
 
 const at = (h: number) => `2026-09-26T${String(h).padStart(2, '0')}:00:00.000Z`
 /** The columns the merge reads; the rest of a ledger row is irrelevant here. */

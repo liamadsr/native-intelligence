@@ -72,7 +72,6 @@ import { useBotWork } from '@/hooks/use-bot-work'
 import { useBotVoice } from '@/lib/bots/bot-voice'
 import { BOT_PAGE_LINGER_MS, onBotPageFocus, stoppedByAiLimit, type BotPagePart } from '@/lib/bots/bot-page'
 import { bubbleTeammates, sameAgentIds, switcherChips, switcherOrder } from '@/lib/bots/teammate-switcher'
-import { asBotCharacter } from '@/lib/bots/teammate-faces'
 import { TEAMMATE_REST_WORDS, teammateBotState, teammateRest } from '@/lib/bots/teammate-state'
 import { useTeammateChatUser, type TeammateChatItem } from '@/lib/bots/teammate-chat-tab'
 import { refineTarget, refineText, sendRefine } from '@/lib/bots/refine-in-chat'
@@ -90,7 +89,7 @@ import { BOT_PAGE_COLUMNS_MIN_PX, BOT_PAGE_ITEM_COLUMNS_MIN_PX, usePageColumns }
 import { BotPageNavContext, type BotPageNav } from './bot-page/bot-page-nav'
 import { TeammateChat, type TeammateChatAbout, type TeammateChatVoice } from './teammate-chat'
 import { areaOfTeammate } from '@/lib/bots/area-faces'
-import { agentTeammateIdFor, isAgentTeammate } from '@/lib/bots/agent-face'
+import { agentTeammateIdFor, isAgentTeammate } from '@/lib/bots/agent-teammate'
 
 export interface TeammateChatPageProps {
   teammateId: string
@@ -150,8 +149,6 @@ export function TeammateChatPage({
     [workspaces],
   )
   const workspace = workspaceName(workspaceId)
-  // Its face id: only its voice reads it (useBotVoice); nothing draws it.
-  const face = asBotCharacter(mate?.bot_character)
   // The agent's face (one face): its page's chat hands off to the strip's home thread.
   const home = isAgentTeammate(mate)
   // An area face (one-agent S3; redirected above whenever its Assistant is
@@ -174,7 +171,7 @@ export function TeammateChatPage({
   const rest = state === 'sleeping' && shownMate ? teammateRest(shownMate, aiLimit) : null
   const stateWords = rest ? TEAMMATE_REST_WORDS[rest] : (STATE_WORDS[state] ?? null)
 
-  // The switcher: this agent in the person's other workspaces (never grouped by face).
+  // The switcher: this agent in the person's other workspaces.
   const mates = useMemo(() => bubbleTeammates(sameAgentIds(mate, work.roster), work.roster, counts), [mate, work.roster, counts])
   const chips = useMemo(() => switcherChips(mates, workspaceName), [mates, workspaceName])
   const chipOrder = useMemo(() => switcherOrder(mates, currentId ?? null, workspaceName), [mates, currentId, workspaceName])
@@ -236,7 +233,7 @@ export function TeammateChatPage({
   // the bot's own voice (always: the Preferences setting that could turn it
   // off went with the bots' section).
   const desktop = isDesktopApp()
-  const botVoice = useBotVoice(face ?? '', mate?.voice)
+  const botVoice = useBotVoice(teammateId ?? '', mate?.voice)
   const voice = useMemo<TeammateChatVoice | undefined>(
     () => (desktop ? { ttsVoice: botVoice ?? null, readReplies: true } : undefined),
     [desktop, botVoice],

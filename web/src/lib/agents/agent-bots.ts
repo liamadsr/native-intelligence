@@ -22,7 +22,6 @@ export interface AgentBotRow {
   workspace_id: string
   name: string
   team_id: string | null
-  bot_character: string | null
   /** The voice it chose (migration 308), or null for Automatic: its own, never the agent's. */
   voice?: string | null
   is_system: boolean
@@ -36,7 +35,7 @@ export interface AgentBotRow {
 }
 
 export const AGENT_BOT_COLUMNS =
-  'id, workspace_id, name, team_id, bot_character, voice, is_system, system_key, fronts_only, role, autonomy, allowed_side_effects, agent_recipe_id, created_at'
+  'id, workspace_id, name, team_id, voice, is_system, system_key, fronts_only, role, autonomy, allowed_side_effects, agent_recipe_id, created_at'
 
 /** Every bot built on `agentId` in the workspace, oldest first (private teams included). Throws on a failed read. */
 export async function listAgentBots(service: SupabaseClient, args: { workspaceId: string; agentId: string }): Promise<AgentBotRow[]> {

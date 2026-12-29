@@ -44,7 +44,7 @@ import { Notices } from './notices'
 import { useBotPageOpen } from './use-bot-page-open'
 import { WorkingOn } from './working-on'
 import { AgentLearned, Learned } from './learned'
-import { isAgentTeammate } from '@/lib/bots/agent-face'
+import { isAgentTeammate } from '@/lib/bots/agent-teammate'
 import { areaOfTeammate } from '@/lib/bots/area-faces'
 
 /**

@@ -32,9 +32,9 @@ function row(over: Record<string, unknown>) {
 }
 
 describe('WORK_ITEM_SELECT', () => {
-  it('embeds who ran each row with the bot it wears (migration 294)', () => {
+  it('embeds who ran each row', () => {
     const embed = WORK_ITEM_SELECT.match(/teammate:ai_team_member_id\(([^)]*)\)/)?.[1].split(/,\s*/)
-    expect(embed).toEqual(['id', 'name', 'is_system', 'system_key', 'role', 'bot_character'])
+    expect(embed).toEqual(['id', 'name', 'is_system', 'system_key', 'role'])
   })
 })
 

@@ -42,14 +42,14 @@ import { WORK_BOT_PROPOSE_TOOLS } from '@/lib/chat/chat-ceiling'
 import type { WorkItem } from '../types'
 
 const ROSTER = [
-  { id: 'tm-assistant', workspace_id: 'w1', name: 'Assistant', is_system: true, system_key: 'assistant', bot_character: 'chat', reachable: true },
-  { id: 'writer', workspace_id: 'w1', name: 'Writer', is_system: false, system_key: null, bot_character: 'writer', reachable: true },
+  { id: 'tm-assistant', workspace_id: 'w1', name: 'Assistant', is_system: true, system_key: 'assistant', reachable: true },
+  { id: 'writer', workspace_id: 'w1', name: 'Writer', is_system: false, system_key: null, reachable: true },
   // An owner sees a private team's teammate under RLS; they can't reach it.
-  { id: 'closer', workspace_id: 'w1', name: 'Closer', is_system: false, system_key: null, bot_character: 'closer', reachable: false },
+  { id: 'closer', workspace_id: 'w1', name: 'Closer', is_system: false, system_key: null, reachable: false },
   // A reach read that failed: unknown, so it keeps its own work.
-  { id: 'unknown', workspace_id: 'w1', name: 'Unknown', is_system: false, system_key: null, bot_character: null, reachable: null },
+  { id: 'unknown', workspace_id: 'w1', name: 'Unknown', is_system: false, system_key: null, reachable: null },
   // Another workspace, with no Assistant.
-  { id: 'w2-writer', workspace_id: 'w2', name: 'Writer', is_system: false, system_key: null, bot_character: 'writer', reachable: true },
+  { id: 'w2-writer', workspace_id: 'w2', name: 'Writer', is_system: false, system_key: null, reachable: true },
 ]
 const owners = botOwners(ROSTER, { complete: true })
 
@@ -113,7 +113,7 @@ describe('a row’s bot', () => {
     const taken = withBotOwner(row('b', { kind: 'work_run', source: { agent_run_id: 'run-1' } }), owners)
     expect(taken).toMatchObject({
       ai_team_member_id: 'tm-assistant',
-      teammate: { id: 'tm-assistant', name: 'Assistant', is_system: true, system_key: 'assistant', role: null, bot_character: 'chat' },
+      teammate: { id: 'tm-assistant', name: 'Assistant', is_system: true, system_key: 'assistant', role: null },
       source: { agent_run_id: 'run-1', teammate_routed: true },
     })
     // Idempotent: a row already named for it stays as it is.
@@ -260,10 +260,10 @@ describe('a capped roster: a teammate missing from it is unknown', () => {
 describe('one face: an area face’s work is the agent’s own (always-on-agent §2c)', () => {
   const FACED = [
     ...ROSTER,
-    { id: 'tm-mail', workspace_id: 'w1', name: 'Mail', is_system: true, system_key: 'mail', bot_character: 'mail', reachable: true },
-    { id: 'tm-captures', workspace_id: 'w1', name: 'Captures', is_system: true, system_key: 'captures', bot_character: 'triage', reachable: true },
+    { id: 'tm-mail', workspace_id: 'w1', name: 'Mail', is_system: true, system_key: 'mail', reachable: true },
+    { id: 'tm-captures', workspace_id: 'w1', name: 'Captures', is_system: true, system_key: 'captures', reachable: true },
     // Another workspace's area face, whose workspace has no Assistant known.
-    { id: 'w2-mail', workspace_id: 'w2', name: 'Mail', is_system: true, system_key: 'mail', bot_character: 'mail', reachable: true },
+    { id: 'w2-mail', workspace_id: 'w2', name: 'Mail', is_system: true, system_key: 'mail', reachable: true },
   ]
   const faced = botOwners(FACED, { complete: true })
 

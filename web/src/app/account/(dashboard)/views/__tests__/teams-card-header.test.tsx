@@ -55,7 +55,7 @@ beforeEach(() => {
         return json({ team: { id: 'team-1', name: 'Growth', slug: 'growth', icon: null, issue_prefix: 'GRO', issue_counter: 1, is_private: false, timezone: 'UTC', created_at: '', updated_at: '' } })
       }
       if (url === '/api/account/teams/team-1/members') return json({ members: [] })
-      if (url === '/api/account/teams/team-1/ai-members') return json({ aiMembers: [], workspace_faces: [] })
+      if (url === '/api/account/teams/team-1/ai-members') return json({ aiMembers: [] })
       if (url === '/api/account/workspace') return json({ members: [], currentRole: 'member', currentMemberId: 'm-me' })
       if (url.startsWith('/api/account/workflow-states')) return json({ states: [] })
       if (url.startsWith('/api/account/cycles')) return json({ cycles: [] })
