@@ -11,7 +11,7 @@ import { act } from 'react'
 import { makeStore, mountRoot, stubFetch } from './page-card-harness'
 
 vi.mock('@/components/views/unified-view-layout', async (orig) => (await import('./page-card-harness')).probeListModule(orig))
-vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
+vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 vi.mock('@/app/account/(dashboard)/views/flows/flow-canvas-editor', () => ({
   FlowCanvasEditor: ({ flowId, onClose }: { flowId: string | null; onClose: () => void }) =>
     React.createElement('button', { 'data-canvas': flowId ?? 'new', onClick: onClose }, 'close'),

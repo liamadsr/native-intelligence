@@ -6,6 +6,10 @@ Production runs on our own server, and merging to `main` deploys nothing: read "
 production works" in [`../CLAUDE.md`](../CLAUDE.md) before calling a change live, applying a
 migration or changing a production setting.
 
+Before any work on a screen, web or desktop, read the master design file, and design a new
+feature there before building it: the links and the rule are in "One design file" in
+[`../CLAUDE.md`](../CLAUDE.md#one-design-file).
+
 ## Project Overview
 
 Native Intelligence is a cross-platform workspace combining meeting capture, project management, and CRM — think Linear meets Granola. This repository contains the web application (Next.js) which serves both the marketing site and the full SaaS dashboard.
@@ -188,7 +192,10 @@ new UI in **Full width** first, then once in **Floating**. A phone (under `md`) 
   - The outer columns are a shade off the middle one (`--wide-outer`, `--wide-main`), with one thin
     line between (`--wide-line`). No cards, shadows, blur or rounded corners around a page.
   - The right column shows one thing at a time: Chat, Recent, Incoming (tabs in words) or the page's
-    properties. Never put a second panel beside the page. Pages have no chat bar of their own.
+    properties. Never put a second panel beside the page: a record's properties open behind its
+    Properties button, and stand inside the middle column, at 320px, only when that column has room
+    for them beside the 736px page (1056px, `EMBEDDED_PROPERTIES_MIN_WIDE_PX` in
+    `components/chat-cards/card-body.tsx`). Pages have no chat bar of their own.
   - Each section has a color (`--section-*`), on its icon only, with a soft fill
     (`rail/nav-icon.tsx`). A new section needs one, in light and dark, and its icon there.
   - Blue means "yours or new": the picked row (`--wide-selected`, `--wide-selected-ink`), unread
@@ -203,6 +210,11 @@ new UI in **Full width** first, then once in **Floating**. A phone (under `md`) 
 - **The public pages' demo** (`src/app/demo`, `src/components/demo`) runs this same app.
   `components/theme-script.tsx` picks its layout, and its crops (`demo-screens.ts`) and pictures
   (`public/screens/demo`) are measured for that one: change them together.
+  Every picture exists twice, `<name>.webp` dark and `<name>-light.webp` light, and the page shows
+  the one of its theme (`components/site/theme-picture.tsx`), the live agent and the iPhone on the
+  homepage included. Screens the demo workspace can't answer (mail, team chat, calendar, a filled
+  customer record…) are written in `scripts/build-demo-screens.ts`, made-up people only;
+  `scripts/shoot-demo-screens.ts` takes all the pictures and needs no database.
 - **Logo:** `src/components/logo.tsx` and `public/brand/`, and no other drawing of it. The letter is
   black on light and white on dark, the ball is blue on both, and the app icon is a white tile.
 

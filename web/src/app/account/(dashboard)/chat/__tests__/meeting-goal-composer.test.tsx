@@ -50,7 +50,7 @@ vi.mock('@/hooks/use-dictation', () => ({
 }))
 vi.mock('@/hooks/recording-context', () => ({ useOptionalRecordingStable: () => null }))
 const toasts = vi.hoisted(() => ({ errors: [] as string[] }))
-vi.mock('sonner', () => ({ toast: { error: (m: string) => void toasts.errors.push(m) } }))
+vi.mock('@/lib/toast', () => ({ toast: { error: (m: string) => void toasts.errors.push(m) } }))
 
 import { MeetingGoalComposer, MeetingGoalSetLine } from '../meeting-goal-composer'
 import { _resetMeetingGoalCacheForTests } from '@/hooks/use-meeting-goal'

@@ -15,7 +15,7 @@
  */
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { ArrowDown, ArrowLeft, ArrowUp, ClipboardList, Download, History, Link2, Lock, Star, Undo2, Upload, X, type LucideIcon } from 'lucide-react'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { ViewHeader } from '@/app/account/(dashboard)/views/view-header'

@@ -22,8 +22,8 @@ import { createRoot, type Root } from 'react-dom/client'
   disconnect() {}
 }
 
-const toast = vi.hoisted(() => Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn() }))
-vi.mock('sonner', () => ({ toast }))
+const toast = vi.hoisted(() => Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn(), warning: vi.fn() }))
+vi.mock('@/lib/toast', () => ({ toast }))
 vi.mock('@/lib/local-agent/relay-core', () => ({ refreshLocalAgentDevice: vi.fn(async () => null) }))
 
 import { StartAgentWhere, unlinkedFolderSentence } from '../start-agent-where'
@@ -89,6 +89,7 @@ beforeEach(() => {
   resetEnvironmentStore()
   toast.mockClear()
   toast.error.mockClear()
+  toast.warning.mockClear()
   container = document.createElement('div')
   document.body.appendChild(container)
   root = createRoot(container)
@@ -133,7 +134,7 @@ describe('where this task runs, picked at its Start', () => {
     expect(q('[data-start-agent-where]')!.textContent).toContain('on Studio Mac')
     expect(f.calls.filter((c) => c.method !== 'GET')).toEqual([])
     // The folder is linked: nothing to say.
-    expect(toast).not.toHaveBeenCalled()
+    expect(toast.warning).not.toHaveBeenCalled()
   })
 
   it('never run: it opens on the project default, marked as such; the cloud for this task leaves the default alone', async () => {
@@ -183,7 +184,7 @@ describe('where this task runs, picked at its Start', () => {
     await open()
     await act(async () => q('[data-start-agent-where-option="env-mac"]')!.click())
     await flush()
-    expect(toast).toHaveBeenCalledWith(`No folder on Studio Mac is linked to ${REPO}.`, expect.objectContaining({ action: expect.objectContaining({ label: 'Choose a folder' }) }))
+    expect(toast.warning).toHaveBeenCalledWith(`No folder on Studio Mac is linked to ${REPO}.`, expect.objectContaining({ action: expect.objectContaining({ label: 'Choose a folder' }) }))
     expect(q('[data-start-agent-where]')!.hasAttribute('data-start-agent-where-unlinked')).toBe(true)
     await open()
     expect(q('[data-start-agent-where-unlinked-note]')!.textContent).toBe(`No folder on Studio Mac is linked to ${REPO}.`)

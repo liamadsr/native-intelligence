@@ -88,7 +88,7 @@ vi.mock('@/lib/tauri-bridge', async (importOriginal) => {
 })
 vi.mock('@/app/account/(dashboard)/settings-overlay', () => ({ useOptionalSettingsOverlay: () => null }))
 vi.mock('@/components/read-aloud/listen-brief', () => ({ ListenBrief: () => null }))
-vi.mock('sonner', () => ({ toast: Object.assign(vi.fn(), { success: vi.fn(), warning: vi.fn(), error: vi.fn() }) }))
+vi.mock('@/lib/toast', () => ({ toast: Object.assign(vi.fn(), { success: vi.fn(), warning: vi.fn(), error: vi.fn() }) }))
 
 const { AgentEditorDialog } = await import('../agent-editor')
 const { radioStep } = await import('../bot-voice-field')

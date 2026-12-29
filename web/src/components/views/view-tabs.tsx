@@ -23,7 +23,7 @@ import { PAGE_TAB_ADD, PAGE_TAB_COUNT, pageTabClass } from './page-tabs'
 /** What a collection of these is CALLED, in the user's words. Drives the
  *  built-in "All …" tab and the search box's placeholder. */
 export const ENTITY_PLURAL: Record<ViewEntityType, string> = {
-  agent: 'agents', skill: 'skills', github_pr: 'pull requests',
+  agent: 'agents', skill: 'skills', github_pr: 'pull requests', lead: 'leads',
   canvas: 'canvases', spreadsheet: 'spreadsheets', data_table: 'tables', drive_item: 'items', campaign: 'campaigns', team: 'teams', file: 'files', knowledge_package: 'packages',
   action: 'issues', capture: 'captures', contact: 'contacts',
   company: 'companies', email_thread: 'threads', document: 'documents',
@@ -118,6 +118,14 @@ function ViewTooltipContent({ view, entityType }: { view: View; entityType: View
   )
 }
 
+/** A page's own tab over its list. */
+export interface ViewPageTab {
+  id: string
+  label: string
+  /** Nothing when 0 or undefined. */
+  count?: number
+}
+
 interface ViewTabsProps {
   views: View[]
   activeViewId: string | null
@@ -147,6 +155,10 @@ interface ViewTabsProps {
   prospectStage?: ProspectStageTab | null
   prospectStageCounts?: ProspectStageCounts | null
   onProspectStageChange?: (tab: ProspectStageTab) => void
+  /** The page's own tabs in place of "All …" (Leads: Open, Closed), with their counts. None is lit while a saved view is open. */
+  pageTabs?: readonly ViewPageTab[]
+  pageTab?: string
+  onPageTabChange?: (id: string) => void
   editMode?: EditMode
   editingViewId?: string | null
   draftName?: string
@@ -172,6 +184,7 @@ export function ViewTabs({
   captureScope, onCaptureScopeChange,
   libraryScope, onLibraryScopeChange,
   prospectStage, prospectStageCounts, onProspectStageChange,
+  pageTabs, pageTab, onPageTabChange,
   editMode, editingViewId, draftName, onStartCreate, scopeTabsBelowMdOnly = false,
   onUpdateActiveView,
 }: ViewTabsProps) {
@@ -185,7 +198,17 @@ export function ViewTabs({
       <div className="flex items-center gap-1 flex-nowrap">
         {/* Default tabs: below `md` only where a page's sub-nav holds them from there up (scopeTabsBelowMdOnly). */}
         <div data-view-scope-tabs="" className={scopeTabsBelowMdOnly ? 'contents md:hidden' : 'contents'}>
-        {(entityType === 'agent' || entityType === 'skill') && onLibraryScopeChange ? (
+        {pageTabs?.length && onPageTabChange ? (
+          pageTabs.map(tab => {
+            const active = !activeViewId && !isEditing && pageTab === tab.id
+            return (
+              <button key={tab.id} type="button" aria-pressed={active} data-page-tab={tab.id} onClick={() => onPageTabChange(tab.id)} className={tabClass(active)}>
+                {tab.label}
+                {!!tab.count && <span className={PAGE_TAB_COUNT}>{tab.count}</span>}
+              </button>
+            )
+          })
+        ) : (entityType === 'agent' || entityType === 'skill') && onLibraryScopeChange ? (
           (['all', 'mine', 'workspace', 'discover'] as const).map(scope => (
             <button
               key={scope}

@@ -87,7 +87,7 @@ import {
   useRef,
   useState,
 } from 'react'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import { truncateBreadcrumbTitle } from '../views/detail-breadcrumb-header'
 import { useCardHeaderSlots } from '@/components/chat-cards/card-header-slot'
 import { CARD_HEADER_PILL_BUTTON } from '@/components/chat-cards/card-header-button'

@@ -33,7 +33,7 @@ import {
 } from '@/lib/voice-id-service'
 import { TranscriptGate } from '@/lib/live-agent/transcript-gate'
 import { WebAudioCapture, WebAudioCaptureError } from '@/lib/web-audio-capture'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import { MAX_SELF_TOPUP_EMBEDDINGS } from '@/lib/voice-profile/types'
 import { primeVocabulary } from '@/lib/vocabulary/client'
 import { APP_IN_SYSTEM_SETTINGS } from '@/lib/desktop-app-name'

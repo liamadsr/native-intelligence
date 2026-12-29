@@ -47,7 +47,7 @@ vi.mock('@ai-sdk/react', () => ({
   }),
 }))
 
-vi.mock('sonner', () => ({
+vi.mock('@/lib/toast', () => ({
   toast: { error: vi.fn(), success: vi.fn(), message: vi.fn() },
   Toaster: () => null,
 }))
@@ -79,7 +79,7 @@ vi.mock('../slash-command-picker', () => ({
 
 vi.mock('../chat-message-list', () => ({ ChatMessageList: () => null }))
 
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import { EveChatTransport } from '@/lib/chat/eve/eve-chat-transport'
 import { ChatPanel, type ChatPanelHandle } from '../chat-panel'
 

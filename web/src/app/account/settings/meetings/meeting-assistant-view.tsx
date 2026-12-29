@@ -13,7 +13,7 @@
  * the page only exists while MEETING_AGENT is on (./page.tsx).
  */
 import { useCallback, useEffect, useState } from 'react'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import { Headphones } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { attendanceActions, attendanceStatusLine, type AttendanceStatusName } from '@/lib/meeting-agent/status-copy'

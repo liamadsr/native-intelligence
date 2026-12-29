@@ -14,6 +14,8 @@ export const ENTITY_ENDPOINTS: Record<ViewEntityType, (id: string) => string | n
   skill: id => `/api/account/skills/${id}`,
   // A pull request's detail is the Reviews page's own (GitHub's), never prefetched here.
   github_pr: () => null,
+  // A lead's row is its contact's: the lead's page is the contact's own.
+  lead: () => null,
   // The Drive kinds' own routes (PATCH { title } / { name } / { project_id }).
   canvas: id => `/api/account/canvases/${id}`,
   spreadsheet: id => `/api/account/spreadsheets/${id}`,

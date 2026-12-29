@@ -32,7 +32,7 @@ vi.mock('@/hooks/use-row-changes', () => ({
     rowChannels.push(opts)
   },
 }))
-vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn() } }))
+vi.mock('@/lib/toast', () => ({ toast: { error: vi.fn(), success: vi.fn() } }))
 vi.mock('@/app/account/(dashboard)/main-chat/main-chat-context', () => ({
   buildEntryForDetail: () => ({}),
 }))

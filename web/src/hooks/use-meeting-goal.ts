@@ -18,7 +18,7 @@
  */
 
 import { useCallback, useEffect, useSyncExternalStore } from 'react'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import { dispatchMeetingGoalChanged, meetingGoalCacheKey, type MeetingGoalSource } from '@/lib/meetings/meeting-goal'
 
 const URL_BASE = '/api/account/meeting-goal'

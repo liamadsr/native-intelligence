@@ -15,7 +15,7 @@ import { bladeAll, bladeClips, deleteSelection, moveClips, rippleDelete, rippleT
 import { setShotRange } from '@/lib/studio/engine/shots';
 import type { AppProfileSummary, CampaignSummary, EditorJob } from '@/lib/studio/engine/api';
 import { bootstrap, importFile, request, saveProject } from './client';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { CardHeaderSlot, CardHeaderTrail, useCardHeaderSlots } from '@/components/chat-cards/card-header-slot';
 import { EntityIcon } from '@/components/entities/entity-icon';
 import { Icon } from './icons';
@@ -177,7 +177,7 @@ export function App({ openVideoId = null, openPage, openStudioProjectId = null, 
   const zoom=clip?.zooms.find(z=>z.id===selectedZoom);
   // The app's notifications (sonner, mounted by the dashboard shell above every dialog): one Studio notice at a time, as its own toast was.
   // Errors stay longer; a notice about a change Undo can take back carries the app's Undo action.
-  const say=useCallback((text:string,error=false,offer?:{undo?:boolean;open?:()=>void;retry?:()=>void})=>{if(noticeId.current!==null)toast.dismiss(noticeId.current);noticeId.current=error&&offer?.retry?toast.error(text,{action:{label:'Try again',onClick:offer.retry},duration:30000}):error&&offer?.open?toast.error(text,{action:{label:'Open',onClick:offer.open},duration:30000}):error?toast.error(text,{duration:15000}):offer?.undo?toast(text,{action:{label:'Undo',onClick:()=>undoRef.current()}}):offer?.open?toast(text,{action:{label:'Open',onClick:offer.open},duration:15000}):toast(text);},[]);
+  const say=useCallback((text:string,error=false,offer?:{undo?:boolean;open?:()=>void;retry?:()=>void})=>{if(noticeId.current!==null)toast.dismiss(noticeId.current);noticeId.current=error&&offer?.retry?toast.error(text,{action:{label:'Try again',onClick:offer.retry}}):error&&offer?.open?toast.error(text,{action:{label:'Open',onClick:offer.open}}):error?toast.error(text,{duration:15000}):offer?.undo?toast(text,{action:{label:'Undo',onClick:()=>undoRef.current()}}):offer?.open?toast(text,{action:{label:'Open',onClick:offer.open},duration:15000}):toast(text);},[]);
   const manual=useManualRecording(say);
   // While a take records, the editor is locked like during a presenter take; a take going into this edit keeps it locked until it lands.
   const manualLocked=!!manual.active&&(manual.active.status!=='finalizing'||!!manual.active.punch);

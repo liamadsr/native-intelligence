@@ -11,7 +11,7 @@ import { act } from 'react'
 import { makeStore, mountRoot, probeSeen, stubFetch } from './page-card-harness'
 
 vi.mock('@/components/views/unified-view-layout', async (orig) => (await import('./page-card-harness')).probeListModule(orig))
-vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
+vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 vi.mock('../card-body', () => ({
   CardRecordPanel: ({ record }: { record: { type: string; id: string } }) =>
     React.createElement('div', { 'data-record-panel': `${record.type}:${record.id}` }),

@@ -137,6 +137,15 @@ describe('LoginForm Google sign-in on nativeintelligence.dev', () => {
     expect(container.textContent).toContain('Authentication failed. Please try again.')
   })
 
+  it("asks for Google's list of accounts on Supabase’s web flow too", async () => {
+    await act(async () => root.render(<LoginForm />))
+    await clickGoogle()
+    expect(mocks.signInWithOAuth).toHaveBeenCalledWith({
+      provider: 'google',
+      options: expect.objectContaining({ queryParams: { prompt: 'select_account' } }),
+    })
+  })
+
   it.each(['not a Native Intelligence sign-in page', 'not a Dial8 sign-in page'])('runs Supabase’s flow on a desktop build that refuses /auth/google (%s)', async (refusal) => {
     mocks.desktop = true
     mocks.authWebSession
@@ -148,7 +157,7 @@ describe('LoginForm Google sign-in on nativeintelligence.dev', () => {
     expect(mocks.signInWithOAuth).toHaveBeenCalledWith({
       provider: 'google',
       // Not one of the hosted app's pages (the test's own origin): it returns to itself.
-      options: { redirectTo: `${window.location.origin}/auth/desktop-callback`, skipBrowserRedirect: true },
+      options: { redirectTo: `${window.location.origin}/auth/desktop-callback`, skipBrowserRedirect: true, queryParams: { prompt: 'select_account' } },
     })
     expect(mocks.authWebSession).toHaveBeenLastCalledWith('https://abc.supabase.co/auth/v1/authorize?provider=google')
     expect(mocks.exchange).toHaveBeenCalledWith('abc')

@@ -55,7 +55,7 @@ vi.mock('@ai-sdk/react', () => ({
   }),
 }))
 
-vi.mock('sonner', () => ({
+vi.mock('@/lib/toast', () => ({
   toast: Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn(), message: vi.fn() }),
   Toaster: () => null,
 }))

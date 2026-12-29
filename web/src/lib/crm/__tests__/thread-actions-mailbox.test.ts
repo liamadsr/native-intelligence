@@ -98,7 +98,7 @@ describe('thread actions only record what the mailbox did', () => {
     const refusal = { error: { code: 403, status: 'PERMISSION_DENIED', message: 'Request had insufficient authentication scopes.', details: [{ reason: 'ACCESS_TOKEN_SCOPE_INSUFFICIENT' }] } }
     vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 403, json: async () => refusal }) as unknown as Response))
     for (const act of [() => archiveThread(ME, 'thr-work'), () => trashThread(ME, 'thr-work'), () => toggleThreadRead(ME, 'thr-work', true), () => toggleThreadStar(ME, 'thr-work', true)]) {
-      await expect(act()).rejects.toMatchObject({ name: 'GmailPermissionError', code: 'gmail_needs_permission', message: GMAIL_NEEDS_PERMISSION })
+      await expect(act()).rejects.toMatchObject({ name: 'GmailPermissionError', code: 'gmail_needs_permission', message: GMAIL_NEEDS_PERMISSION, account: expect.stringContaining('@') })
     }
     expect(row('idx-w')).toMatchObject({ is_starred: false, is_unread: true, folder: 'inbox' })
   })

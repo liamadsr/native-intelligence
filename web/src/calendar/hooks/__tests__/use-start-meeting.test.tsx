@@ -21,7 +21,7 @@ const recording = {
   resumeCapture: vi.fn(async (_id: string, _opts?: { title?: string }) => {}),
 }
 vi.mock('@/hooks/recording-context', () => ({ useOptionalRecordingStable: () => recording }))
-vi.mock('sonner', () => ({ toast: Object.assign(vi.fn(), { info: vi.fn(), error: vi.fn(), loading: vi.fn(() => 't'), dismiss: vi.fn() }) }))
+vi.mock('@/lib/toast', () => ({ toast: Object.assign(vi.fn(), { info: vi.fn(), error: vi.fn(), loading: vi.fn(() => 't'), dismiss: vi.fn() }) }))
 
 import { useStartMeetingFromEvent } from '../use-start-meeting'
 

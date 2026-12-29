@@ -458,6 +458,16 @@ describe('the app rail', () => {
     layer.remove()
   })
 
+  it('takes the page in front back to its main list when its own icon is clicked again', async () => {
+    const toTop = vi.fn()
+    await render()
+    await act(async () => {
+      releases.push(holdFrontCard({ id: 'c1', spec: { kind: 'team_chat', title: 'Team chat' }, close: () => {}, toTop }))
+    })
+    await act(async () => item('team-chat')!.click())
+    expect(toTop).toHaveBeenCalledTimes(1)
+  })
+
   it('marks its Search as the rail’s search button (the palette’s flight while the top bar is hidden)', async () => {
     await render()
     expect(item('search')?.getAttribute('data-search-button')).toBe('rail')
@@ -605,7 +615,7 @@ describe('the person’s bar', () => {
 
   it('shows just Create, Home and Customize bar when every page is hidden', async () => {
     // A group hidden: every one of its members (Calendar and Contacts are members of their own groups).
-    localStorage.setItem(RAIL_PAGES_STORAGE_KEY, JSON.stringify({ order: [], hidden: [...DEFAULT_BAR, 'availability', 'captures', 'companies', 'deals', 'flows', 'evals', 'seo-audit', 'seo-keywords', 'seo-rankings', 'seo-search', 'seo-competitors', 'seo-backlinks', 'seo-ai-visibility', 'seo-local'] }))
+    localStorage.setItem(RAIL_PAGES_STORAGE_KEY, JSON.stringify({ order: [], hidden: [...DEFAULT_BAR, 'availability', 'captures', 'leads', 'companies', 'deals', 'flows', 'evals', 'seo-audit', 'seo-keywords', 'seo-rankings', 'seo-search', 'seo-competitors', 'seo-backlinks', 'seo-ai-visibility', 'seo-local'] }))
     await render()
     const nav = container.querySelector<HTMLElement>('[data-app-rail-nav]')!
     expect(Array.from(nav.querySelectorAll<HTMLElement>('[data-app-rail-item]')).map((el) => el.dataset.appRailItem)).toEqual(['create', 'home', 'customize'])

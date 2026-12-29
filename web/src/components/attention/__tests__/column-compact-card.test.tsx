@@ -63,7 +63,7 @@ vi.mock('@/components/capture/action-target-picker', () => ({
         : null,
     ),
 }))
-vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
+vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 
 import { ColumnCompactCard, type ColumnShown } from '../column-compact-card'
 import { FOCUS_EDGE_PX, FOCUS_MENU_GAP_PX, FOCUS_MENU_WIDTH_PX, FOCUS_SHADOW_ROOM_PX, FOCUS_SKY_HOLD, placeFocus } from '../column-focus-view'

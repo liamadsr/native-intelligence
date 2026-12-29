@@ -26,7 +26,7 @@
  *
  * Client-safe. `deps` exists for tests; callers use the defaults.
  */
-import { toast as sonner } from 'sonner'
+import { toast as sonner } from '@/lib/toast'
 import { copyTextToClipboard } from '@/lib/clipboard'
 import { openTarget as openCardTarget, type OpenTarget } from '@/lib/chat-cards/open-card'
 import { emitEntityCreated, emitEntityDeleted, emitEntityUpdated, type EntityKind } from '@/lib/entity-events'

@@ -871,12 +871,14 @@ async function dropGone(userId: string, mailbox: LiveMailbox, threadId: string):
 
 async function changeOneThread(userId: string, workspaceId: string, threadId: string, change: ThreadChange, call: TriageCall): Promise<ThreadTriageOutcome> {
   let provider: 'google' | 'microsoft' | undefined
+  let account: string | null = null
   try {
     let reached = false
     const gone: LiveMailbox[] = []
     for await (const mailbox of mailboxesForThread(userId, threadId, { workspaceId })) {
       reached = true
       provider = mailbox.provider
+      account = mailbox.email
       const outcome = mailbox.provider === 'microsoft'
         ? await call.inTurn(mailboxKey(mailbox), () => changeInMailbox(userId, mailbox, threadId, change, call))
         : await changeInMailbox(userId, mailbox, threadId, change, call)
@@ -908,7 +910,7 @@ async function changeOneThread(userId: string, workspaceId: string, threadId: st
     }
     return { threadId, status: 'not_found', provider, error: 'No mailbox connected to this workspace holds this thread.' }
   } catch (err) {
-    return { threadId, status: 'failed', ...(provider ? { provider } : {}), ...(provider ? failureOf(err, provider) : { reason: 'unknown' as const, error: err instanceof Error ? err.message : 'The mailbox refused the change.' }) }
+    return { threadId, status: 'failed', ...(provider ? { provider } : {}), ...(account ? { account } : {}), ...(provider ? failureOf(err, provider) : { reason: 'unknown' as const, error: err instanceof Error ? err.message : 'The mailbox refused the change.' }) }
   }
 }
 

@@ -1,6 +1,6 @@
 import { createClient } from '@/lib/supabase/server'
 import { getCurrentWorkspaceId } from '@/lib/workspace'
-import { getWorkspaceEmailAccountIds, readableWorkspaceEmailAccounts } from '@/lib/email/account-scope'
+import { listedEmailAccountIds } from '@/lib/email/listed-accounts'
 import { searchThreadsLive } from '@/lib/email/live-thread-search'
 import { searchResultRows } from '@/lib/email/search-result-rows'
 import { heldThreadsFor } from '@/lib/email/held-threads'
@@ -38,13 +38,6 @@ export async function GET(request: NextRequest) {
   const fromEmail = searchParams.get('from_email')
   const fromEmailContains = searchParams.get('from_email_contains')
   const autoClassified = searchParams.get('auto_classified')
-  const accountIds = searchParams.get('accountIds')
-    ? searchParams.get('accountIds')!.split(',').filter(Boolean)
-    : null
-  // A mail card in the chat lists exactly what show and read_card count: the
-  // person's ENABLED mailboxes here (readableWorkspaceEmailAccounts), searched
-  // with the same filter. The Mail page leaves this off and lists as before.
-  const readableOnly = searchParams.get('readable') === '1'
   // A tag (Liam, 11-11: the Mail sub-nav's Tags, "any tags that are available
   // for email"): only the threads wearing that label (email_thread_label,
   // indexed by label_id; its RLS keeps it to the person's own threads),
@@ -55,12 +48,11 @@ export async function GET(request: NextRequest) {
 
   // Resolve which accounts are assigned to this workspace via junction table
   // (self-heals an empty junction so a freshly-connected inbox isn't blank).
-  let scopedAccountIds =
-    accountIds ?? (await getWorkspaceEmailAccountIds(supabase, user.id, workspaceId))
-  if (readableOnly) {
-    const readable = new Set((await readableWorkspaceEmailAccounts(user.id, workspaceId)).map((a) => a.id))
-    scopedAccountIds = scopedAccountIds.filter((id) => readable.has(id))
-  }
+  // A mail card in the chat (`readable=1`) lists exactly what show and read_card
+  // count: the person's ENABLED mailboxes here, searched with the same filter.
+  // The Mail page leaves it off and lists every linked one. The folders' counts
+  // (../counts) use the same rule.
+  const scopedAccountIds = await listedEmailAccountIds(supabase, user.id, workspaceId, searchParams)
 
   // A thread has a copy per workspace its mailbox is linked to (each with that
   // workspace's own contact link and labels); this workspace lists its own.

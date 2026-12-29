@@ -2,7 +2,7 @@
 
 import { useRef, useState } from 'react'
 import { Activity, Building2, Check, ChevronRight, Eye, ExternalLink, Loader2, MessageSquare, Sparkles, Trash2 } from 'lucide-react'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import { usePostHog } from 'posthog-js/react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'

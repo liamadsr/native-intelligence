@@ -22,7 +22,7 @@ const hoisted = vi.hoisted(() => ({
   connect: vi.fn(async () => {}),
   onReturn: null as null | ((r: unknown) => void),
 }))
-vi.mock('sonner', () => ({ toast: hoisted.toast }))
+vi.mock('@/lib/toast', () => ({ toast: hoisted.toast }))
 vi.mock('@/lib/integrations/use-connect-provider', () => ({
   useConnectProvider: (opts: { onReturn?: (r: unknown) => void }) => {
     hoisted.onReturn = opts.onReturn ?? null

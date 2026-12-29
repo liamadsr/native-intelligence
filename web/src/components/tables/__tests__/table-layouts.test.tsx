@@ -17,7 +17,7 @@ import { format, addDays } from 'date-fns'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
-vi.mock('sonner', () => ({ toast: Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn() }) }))
+vi.mock('@/lib/toast', () => ({ toast: Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn() }) }))
 vi.mock('@/app/account/workspace-switcher', () => ({ useWorkspaceId: () => 'ws-1', useCurrentMemberId: () => 'm-1' }))
 
 const drops = new WeakMap<Element, { drop: (item: unknown) => void; canDrop?: (item: unknown) => boolean }>()
@@ -180,7 +180,7 @@ describe('a board’s New', () => {
   })
 
   it('in a lane whose value needs another column: added without it, opened with that column flagged, and said so', async () => {
-    const { toast } = await import('sonner')
+    const { toast } = await import('@/lib/toast')
     await open('Pipeline')
     const add = [...container.querySelectorAll('[data-lane="Won"] button')].find((b) => b.textContent?.includes('New'))!
     await act(async () => (add as HTMLElement).click())

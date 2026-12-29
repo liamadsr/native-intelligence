@@ -12,7 +12,7 @@
  *
  * Client-safe. `deps` exists for tests.
  */
-import { toast as sonner } from 'sonner'
+import { toast as sonner } from '@/lib/toast'
 
 /** The hour the presets send at, local time. */
 export const PRESET_HOUR = 8

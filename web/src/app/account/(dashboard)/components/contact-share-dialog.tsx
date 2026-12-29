@@ -23,7 +23,7 @@ import {
 } from '@/components/ui/select'
 import { Check, Eye, Globe, Loader2, Lock, Pencil, Search, Shield, Share2, UserPlus, Users2, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import { EntityAccessSection } from './entity-access-section'
 
 interface ContactShareDialogProps {

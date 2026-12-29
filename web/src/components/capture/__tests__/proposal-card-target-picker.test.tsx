@@ -24,7 +24,7 @@ import { act, createElement as h } from 'react'
   disconnect() {}
 }
 
-vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
+vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 
 import { ProposalCard } from '../proposal-card'
 import { ActionTargetPicker } from '../action-target-picker'

@@ -17,7 +17,7 @@ import { act, createElement as h, type ReactNode } from 'react'
 
 const { captureException, crash } = vi.hoisted(() => ({ captureException: vi.fn(), crash: { broken: false } }))
 vi.mock('@sentry/nextjs', () => ({ captureException }))
-vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
+vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 vi.mock('@/components/views/unified-view-layout', async () => {
   const React = await import('react')
   return {

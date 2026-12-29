@@ -17,7 +17,7 @@
  */
 import { useCallback, useEffect, useState } from 'react'
 import { formatDistanceToNow } from 'date-fns'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import { Loader2, Users2 } from 'lucide-react'
 import {
   AlertDialog,

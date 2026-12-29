@@ -324,6 +324,8 @@ const KIND_OF_TYPE: Readonly<Record<string, InboxKind>> = {
   decision_confirmed: 'tasks',
   reminder: 'tasks',
   contact_followup_due: 'tasks',
+  lead_new: 'messages',
+  lead_waiting: 'messages',
   comment_added: 'comments',
   comment_reply: 'comments',
   github_review_requested: 'reviews',

@@ -35,7 +35,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { DateTimePicker } from '@/components/ui/datetime-picker'
 import { cn } from '@/lib/utils'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import { celebrate } from '@/components/celebration/celebrate'
 import { useEntityListSync } from '@/hooks/use-entity-sync'
 import { useTeams } from '../../teams-context'

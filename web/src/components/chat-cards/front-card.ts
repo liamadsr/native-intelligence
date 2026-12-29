@@ -56,6 +56,8 @@ export interface FrontCard {
    * (minimized-card.ts minimizeSoon). Where absent, `close`.
    */
   minimize?: () => void
+  /** Its page's own top level, whatever is open in it (its rail item pressed again). */
+  toTop?: () => void
 }
 
 /** On <html> while a card is held full screen (from the ask, its layer drawn or waking). */
@@ -120,6 +122,11 @@ export function subscribeFrontCard(listener: () => void): () => void {
   }
 }
 
+/** The page in front back on its own top level (its list), whatever is open in it. */
+export function frontPageToTop(): void {
+  frontCard()?.toTop?.()
+}
+
 /** Put every full-screen card back: the chat in front again. */
 export function closeFrontCards(): void {
   for (const entry of [...entries].reverse()) entry.close()
@@ -169,7 +176,7 @@ export function mainHistory(): CardHistory | null {
 /**
  * Put the full-screen card back as a minimize the person asked for (Home on
  * the rail): the one in front by its own `minimize` (its flight into the
- * tile first, the same sequence as an empty press or Esc; Liam, 11-11: "the
+ * tile first, the same sequence as an empty press; Liam, 11-11: "the
  * entire open sequence needs to happen smoother"), anything under it, or a
  * card with none, by `close`.
  */

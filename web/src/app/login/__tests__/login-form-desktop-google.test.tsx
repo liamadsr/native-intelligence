@@ -89,7 +89,7 @@ describe('LoginForm desktop Google sign-in', () => {
     expect(mocks.signInWithOAuth).toHaveBeenCalledWith({
       provider: 'google',
       // This page is not one of the hosted app's (the test's own origin): it returns to itself, whatever the address says.
-      options: { redirectTo: `${window.location.origin}/auth/desktop-callback`, skipBrowserRedirect: true },
+      options: { redirectTo: `${window.location.origin}/auth/desktop-callback`, skipBrowserRedirect: true, queryParams: { prompt: 'select_account' } },
     })
     expect(mocks.authWebSession).toHaveBeenCalledWith('https://abc.supabase.co/auth/v1/authorize?provider=google')
     expect(mocks.exchange).toHaveBeenCalledWith('abc')
@@ -109,7 +109,7 @@ describe('LoginForm desktop Google sign-in', () => {
       await clickGoogle()
       expect(mocks.signInWithOAuth).toHaveBeenCalledWith({
         provider: 'google',
-        options: { redirectTo: 'https://dial8.ai/auth/desktop-callback', skipBrowserRedirect: true },
+        options: { redirectTo: 'https://dial8.ai/auth/desktop-callback', skipBrowserRedirect: true, queryParams: { prompt: 'select_account' } },
       })
       expect(mocks.exchange).toHaveBeenCalledWith('abc')
     } finally {

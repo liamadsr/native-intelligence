@@ -640,7 +640,7 @@ describe('the writes', () => {
   it('the message once per slot and date, then the log line and the notice from the Assistant', async () => {
     const { client, rows } = writeDb()
     const appendLog = vi.fn(async () => true)
-    const notify = vi.fn(async () => undefined)
+    const notify = vi.fn(async () => true)
     const lines = lookAheadLines([candidate()], null)
     const args = { workspaceId: 'ws-1', userId: 'u-1', memberId: 'm-1', conversationId: 'home-1', of: { slot: 'evening' as const, date: TOMORROW }, lines }
     expect(await writeLookAhead(client, args, { appendLog, notify })).toEqual({ rowId: 'row-1', first: true })
@@ -685,11 +685,11 @@ describe('the shelf life (look_ahead_until): when the text stops being worth sen
   it('the write stamps it beside the text it dates, and only when there is a text', async () => {
     const { client, rows } = writeDb()
     const lines = lookAheadLines([candidate()], null)
-    await writeLookAhead(client, { workspaceId: 'ws-1', userId: 'u-1', memberId: 'm-1', conversationId: 'home-1', of: { slot: 'evening', date: TOMORROW }, lines, timeZone: LA }, { appendLog: async () => true, notify: async () => undefined })
+    await writeLookAhead(client, { workspaceId: 'ws-1', userId: 'u-1', memberId: 'm-1', conversationId: 'home-1', of: { slot: 'evening', date: TOMORROW }, lines, timeZone: LA }, { appendLog: async () => true, notify: async () => true })
     const meta = (rows.get('look-ahead:2026-10-28') as unknown as { ui_message: { metadata: Record<string, unknown> } }).ui_message.metadata
     expect(meta).toMatchObject({ look_ahead_sms: expect.any(String), look_ahead_until: new Date(Date.parse('2026-10-27T21:00:00-07:00')).toISOString() })
     const mailOnly = writeDb()
-    await writeLookAhead(mailOnly.client, { workspaceId: 'ws-1', userId: 'u-1', memberId: 'm-1', conversationId: 'home-1', of: { slot: 'evening', date: TOMORROW }, lines: lines.map((l) => ({ ...l, appOnly: true })), timeZone: LA }, { appendLog: async () => true, notify: async () => undefined })
+    await writeLookAhead(mailOnly.client, { workspaceId: 'ws-1', userId: 'u-1', memberId: 'm-1', conversationId: 'home-1', of: { slot: 'evening', date: TOMORROW }, lines: lines.map((l) => ({ ...l, appOnly: true })), timeZone: LA }, { appendLog: async () => true, notify: async () => true })
     expect((mailOnly.rows.get('look-ahead:2026-10-28') as unknown as { ui_message: { metadata: Record<string, unknown> } }).ui_message.metadata).not.toHaveProperty('look_ahead_until')
   })
 })
@@ -906,7 +906,7 @@ describe('who is live, and shadow', () => {
       untrusted: async () => new Set(),
     }
     const extract = async () => ({ items: [{ index: 0, include: true, place: '1250 Market St, San Francisco', bring: ['credit card in your name'], confirmation: '4417XK', mail: 0 }], extra: [] })
-    const out = await deliverLookAhead(client, data, { readCalendar: async () => calendar, mail, extract, live: () => true, nowMs: Date.parse('2026-10-28T02:00:00Z'), write: { appendLog: async () => true, notify: async () => undefined } })
+    const out = await deliverLookAhead(client, data, { readCalendar: async () => calendar, mail, extract, live: () => true, nowMs: Date.parse('2026-10-28T02:00:00Z'), write: { appendLog: async () => true, notify: async () => true } })
     expect(out).toEqual({ status: 'sent', rowId: 'row-1', first: true, date: TOMORROW, departures: [], lines: 1, candidates: 1, bookings: 0, extracted: true })
     expect(JSON.stringify(out)).not.toMatch(/Market|4417XK|credit card/)
     expect(JSON.stringify([...rows.values()])).toContain('4417XK')

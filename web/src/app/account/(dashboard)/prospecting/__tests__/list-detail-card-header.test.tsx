@@ -17,7 +17,7 @@ import { CardHeaderSlotsProvider, type CardHeaderBack } from '@/components/chat-
 
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
-vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn() } }))
+vi.mock('@/lib/toast', () => ({ toast: { error: vi.fn(), success: vi.fn() } }))
 
 const { openEntryRow } = vi.hoisted(() => ({ openEntryRow: { current: null as null | (() => void) } }))
 vi.mock('@/components/views/unified-view-layout', () => ({

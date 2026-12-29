@@ -30,7 +30,7 @@ const hoisted = vi.hoisted(() => ({
   toast: vi.fn(),
 }))
 
-vi.mock('sonner', () => ({ toast: hoisted.toast }))
+vi.mock('@/lib/toast', () => ({ toast: hoisted.toast }))
 
 vi.mock('@/components/work/agent-work-provider', () => ({ useAgentWorkShared: () => hoisted.shared }))
 const onOpenCard = (e: Event) => hoisted.opened.push((e as CustomEvent).detail)
