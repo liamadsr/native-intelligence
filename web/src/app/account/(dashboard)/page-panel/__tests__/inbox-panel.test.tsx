@@ -16,9 +16,9 @@ import { act, useSyncExternalStore } from 'react'
 vi.mock('@/lib/toast', () => ({ toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }) }))
 vi.mock('@/components/desktop-titlebar', () => ({ useHasTrafficLights: () => false, useIsDesktop: () => false }))
 vi.mock('@/app/account/(dashboard)/views/team-chat-view', () => ({ TeamChatView: () => null }))
-const mailCard = vi.hoisted(() => ({ current: null as { onArchive?: () => void } | null }))
+const mailCard = vi.hoisted(() => ({ current: null as { onArchive?: (threadId: string) => void } | null }))
 vi.mock('@/components/email/email-layout', () => ({
-  EmailLayout: ({ card }: { card: { onArchive?: () => void } }) => {
+  EmailLayout: ({ card }: { card: { onArchive?: (threadId: string) => void } }) => {
     mailCard.current = card
     return null
   },
@@ -325,15 +325,35 @@ describe('Inbox’s panel', () => {
       expect(inboxState().openKey).toBe('mail:t2')
     })
 
+    const threadOf = (key: string): string => {
+      const open = inboxState().data!.items.find((i) => i.key === key)!.open
+      return open.kind === 'mail' ? open.providerThreadId : ''
+    }
+
     it('the open email’s own Archive is Done: archived once, with the next one opened', async () => {
       await show([mail(1), mail(2)])
       const { InboxView } = await import('@/components/inbox/inbox-view')
       await act(async () => root.render(<InboxView />))
       await act(async () => row('mail:t1').click())
-      await act(async () => mailCard.current!.onArchive!())
+      await act(async () => mailCard.current!.onArchive!(threadOf('mail:t1')))
       const posts = fetchMock.mock.calls.filter(([, init]) => (init as RequestInit | undefined)?.method === 'POST').map(([url]) => url)
       expect(posts).toEqual(['/api/account/email/threads/triage'])
       expect(inboxState().openKey).toBe('mail:t2')
+    })
+
+    it('Archive from an unsubscribe message, once the person moved on: that email alone goes, and the open one stays', async () => {
+      await show([mail(1), mail(2)])
+      const { InboxView } = await import('@/components/inbox/inbox-view')
+      await act(async () => root.render(<InboxView />))
+      await act(async () => row('mail:t1').click())
+      const first = threadOf('mail:t1')
+      await act(async () => row('mail:t2').click())
+      await act(async () => mailCard.current!.onArchive!(first))
+      const posts = fetchMock.mock.calls.filter(([, init]) => (init as RequestInit | undefined)?.method === 'POST')
+      expect(posts.map(([url]) => url)).toEqual(['/api/account/email/threads/triage'])
+      expect(JSON.parse(String((posts[0][1] as RequestInit).body)).thread_ids).toEqual([first])
+      expect(inboxState().openKey).toBe('mail:t2')
+      expect(inboxState().data!.items.map((i) => i.key)).toEqual(['mail:t2'])
     })
 
     it('with another page in front, opens (and reads) nothing unseen', async () => {

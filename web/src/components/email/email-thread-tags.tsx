@@ -8,6 +8,8 @@
  *    respond" when triage says the thread wants a reply, and the category it
  *    filed the thread under (email_thread_index.auto_classified). They are read
  *    only here: triage owns them.
+ *  - The Suspicious mark, and on a mailing list's email its Unsubscribe
+ *    (unsubscribe-button.tsx), which a phone draws on a line of its own, last.
  *  - The person's own tags (the workspace's labels, as before), each removable,
  *    and "+ Add tags", which opens the same label picker the header's tag
  *    button does.
@@ -18,6 +20,7 @@ import { useMemo, useState, type ReactNode } from 'react'
 import { Plus, Sparkles, Tag, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { SuspiciousChip } from './email-thread-item'
 
 export interface ThreadTagLabel {
   id: string
@@ -107,6 +110,8 @@ export function EmailThreadTags({
   picker,
   messages,
   ownAddresses,
+  trust,
+  unsubscribe,
   children,
 }: {
   metadata: { needs_reply?: boolean | null; auto_classified?: string | null }
@@ -116,6 +121,10 @@ export function EmailThreadTags({
   picker: ReactNode
   messages: ReadonlyArray<{ from: ThreadPerson; to: readonly ThreadPerson[]; cc: readonly ThreadPerson[] }>
   ownAddresses: ReadonlySet<string>
+  /** email.trust's mark on the newest message. */
+  trust?: 'suspicious' | 'injection' | null
+  /** The mailing list's Unsubscribe (UnsubscribeButton). */
+  unsubscribe?: ReactNode
   /** More chips for the row (the linked contact, the shares). */
   children?: ReactNode
 }) {
@@ -137,6 +146,9 @@ export function EmailThreadTags({
           {label.label}
         </span>
       ))}
+
+      {trust && <SuspiciousChip trust={trust} />}
+      {unsubscribe}
 
       {labels.map((label) => (
         <span
