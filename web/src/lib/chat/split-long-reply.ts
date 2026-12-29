@@ -271,7 +271,11 @@ function subjectOf(block: string): { subject: string; rest: string } | null {
   return null
 }
 
-const cleanTitle = (text: string) => readText(text).replace(/[*_]/g, '').replace(/\s*:$/, '').trim() || null
+/** A title's words, without the colon some end with. No pattern for the space before it: that took a while on a long run of spaces. */
+function cleanTitle(text: string): string | null {
+  const words = readText(text).replace(/[*_]/g, '')
+  return (words.endsWith(':') ? words.slice(0, -1) : words).trim() || null
+}
 
 /** Every line of `blocks` outside code. */
 function proseLines(blocks: readonly string[]): string[] {
