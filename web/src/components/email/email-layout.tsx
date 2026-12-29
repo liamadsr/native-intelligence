@@ -125,6 +125,8 @@ export interface MailCardOptions {
    * thread to open (`initial.threadId`).
    */
   single?: boolean
+  /** What Archive (the button, E) does to the open thread, in place of archiving it here: the inbox's Done. */
+  onArchive?: () => void
 }
 
 interface EmailLayoutProps {
@@ -872,7 +874,11 @@ export function EmailLayout({ onReplyRequest, card }: EmailLayoutProps) {
         // R reply, A reply all, F forward (each opens the thread's own
         // composer), U mark unread.
         case 'e':
-          if (selectedThread) threadKeyActionsRef.current?.archive()
+          if (selectedThread) {
+            threadKeyActionsRef.current?.archive()
+            // One press, one email: the inbox's list around a card hears this key next, with the next email open.
+            if (isCard) e.preventDefault()
+          }
           break
         case 'r':
           if (selectedThread) threadKeyActionsRef.current?.reply()
@@ -1008,6 +1014,7 @@ export function EmailLayout({ onReplyRequest, card }: EmailLayoutProps) {
       isStarred={selectedThread.is_starred}
       onThreadUpdate={handleThreadUpdate}
       onClose={() => setSelectedThread(null)}
+      onArchive={card?.onArchive}
       onPrev={canGoPrev ? handlePrevThread : undefined}
       onNext={canGoNext ? handleNextThread : undefined}
       onReplyRequest={onReplyRequest}
