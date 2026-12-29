@@ -79,7 +79,7 @@ export function Footer({ brandName }: { brandName?: string } = {}) {
       <div className="relative">
         <div className="mx-auto max-w-4xl px-6 py-8">
           <div className="h-px bg-linear-to-r from-transparent via-border to-transparent" />
-          <div className="pt-8 flex justify-between items-center">
+          <div className="pt-8 flex flex-wrap justify-between items-center gap-x-6 gap-y-4">
             <div className="flex items-center gap-4">
               {/* The white app icon, in light and dark alike (Liam, 2026-12-28). */}
               {!brandName && (

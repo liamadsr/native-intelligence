@@ -43,6 +43,8 @@ import { LIVE_TURN_BUDGETS, OUTPUT_CHARS_PER_TOKEN, RECORD_TURN_FAILED_NOTE } fr
 import { clearProductDocCache } from '@/lib/workspace/product-doc'
 import { PRODUCT_FACTS_HEADING } from '@/lib/live-agent/product-facts'
 
+const OWN_TARGET = vi.hoisted(() => ({ engine: 'claude_code' as const, deviceId: '33333333-3333-4333-8333-333333333333', model: 'opus', effort: null }))
+
 const h = vi.hoisted(() => ({
   client: null as unknown as SupabaseClient,
   /** When set, what getServiceClient() answers instead of `client`. */
@@ -68,7 +70,11 @@ const h = vi.hoisted(() => ({
   afters: [] as Promise<unknown>[],
   /** HUD heads-ups the route broadcast (nudge-channel). */
   nudges: [] as Array<{ message: string; captureId: string; kind: string }>,
+  /** Set: the turn goes to the person's own coding agent, and this is what becomes of it. */
+  ownAgent: null as null | ((a: Record<string, never>) => Promise<unknown>),
 }))
+
+vi.mock('@/lib/live-agent/own-agent-live-turn', () => ({ runLiveTurnOnOwnAgent: (_svc: unknown, a: Record<string, never>) => h.ownAgent!(a) }))
 
 vi.mock('@/lib/live-agent/nudge-channel', async (orig) => ({
   ...(await orig<typeof import('@/lib/live-agent/nudge-channel')>()),
@@ -106,6 +112,8 @@ vi.mock('@/lib/live-agent/turn-composition', async (orig) => {
   const actual = await orig<typeof import('@/lib/live-agent/turn-composition')>()
   return {
     ...actual,
+    resolveLiveAgentRoute: async (...a: Parameters<typeof actual.resolveLiveAgentRoute>) =>
+      h.ownAgent ? { model: 'claude-code/opus', localWindow: null, ownAgent: OWN_TARGET } : actual.resolveLiveAgentRoute(...a),
     loadLiveMcpContext: (sb: Parameters<typeof actual.loadLiveMcpContext>[0], ...rest: unknown[]) => {
       h.mcpContextClients.push(sb)
       return (actual.loadLiveMcpContext as (...a: unknown[]) => ReturnType<typeof actual.loadLiveMcpContext>)(sb, ...rest)
@@ -207,6 +215,7 @@ beforeEach(() => {
   h.createGate = null
   h.afters = []
   h.nudges = []
+  h.ownAgent = null
   h.next = () => fakeTaskResponse(quietTurn())
   h.service = null
   h.mcpContextClients = []
@@ -1427,5 +1436,44 @@ describe('recentTail: what was just said, signed for the tool route\'s shadow nu
     h.clientArgs = []
     await post({ capture_id: FIX.captureId, mode: 'batch' })
     expect(claimsOf()).not.toHaveProperty('recentTail')
+  })
+})
+
+describe('a turn on the person’s own coding agent', () => {
+  it('the same answer from its calls: no session of ours, one row at no cost that says who ran it', async () => {
+    h.ownAgent = async (a) => {
+      const events = [
+        ev.toolCall(0, 'c1', 'propose_change', { change_type: 'create', entity_type: 'action', title: 'Ship Friday' }),
+        ev.toolResult(0, 'c1', 'propose_change', { success: true, proposal_id: 'p-1' }),
+        ev.stepCompleted(0, 'tool-calls', { inputTokens: 0, outputTokens: 0 }),
+        ev.messageCompleted(1, 'Captured.'),
+        ev.stepCompleted(1, 'stop', { inputTokens: 0, outputTokens: 0 }),
+      ]
+      for (const e of events) (a.onEvent as (e: MessageStreamEvent) => void)(e)
+      expect(a.target).toEqual(OWN_TARGET)
+      expect(a.claims).toMatchObject({ userId: FIX.userId, workspaceId: FIX.workspaceId, captureId: FIX.captureId, model: 'claude-code/opus' })
+      return { kind: 'read', turn: { events, outcome: 'completed', stepsCompleted: 2, terminal: true, outputChars: 0, reasoningChars: 0 } }
+    }
+    const res = await post(LIVE)
+    expect(res.status).toBe(200)
+    expect(await res.json()).toMatchObject({ ok: true, text: 'Captured.', tool_calls: 1, steps_used: 2, finish_reason: 'stop' })
+    expect(h.created).toHaveLength(0)
+    expect(h.usage).toHaveLength(1)
+    expect(h.usage[0]).toMatchObject({ model: 'claude-code/opus', inputTokens: 0, outputTokens: 0 })
+    expect(JSON.stringify(h.usage[0])).toContain('own_agent')
+  })
+
+  it('it didn’t do it: our model runs the turn on a token of its own, and the row says what it fell back from', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    h.ownAgent = async () => ({ kind: 'fallback', reason: 'Claude Code didn’t pick it up in time', never: false })
+    h.next = () => fakeTaskResponse(workingTurn())
+    const res = await post(LIVE)
+    expect(await res.json()).toMatchObject({ ok: true, text: 'Captured.', tool_calls: 2 })
+    expect(h.created).toHaveLength(1)
+    expect(verifyLiveAgentRunToken(h.clientArgs.at(-1)!.runToken)?.model).toBe('deepseek-v4-flash')
+    expect(h.usage).toHaveLength(1)
+    expect(h.usage[0]).toMatchObject({ model: 'deepseek-v4-flash', metadata: { own_agent_fallback: 'Claude Code didn’t pick it up in time' } })
+    expect(JSON.stringify(h.usage[0])).toContain('claude_code')
+    warn.mockRestore()
   })
 })

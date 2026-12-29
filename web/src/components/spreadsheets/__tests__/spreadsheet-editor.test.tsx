@@ -13,7 +13,7 @@ import { loadModel } from '@/lib/spreadsheets/engine-server'
 import { saveWorkbook } from '@/lib/spreadsheets/workbook'
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
-vi.mock('sonner', () => ({ toast: Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn(), message: vi.fn() }) }))
+vi.mock('@/lib/toast', () => ({ toast: Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn(), message: vi.fn() }) }))
 // The browser fetches the engine's binary; here the server's loader stands in for it.
 vi.mock('@/lib/spreadsheets/engine-client', async () => {
   const server = await import('@/lib/spreadsheets/engine-server')
@@ -504,7 +504,7 @@ describe('the formula bar and Go to cell', () => {
   })
 
   it('Go to cell takes an address or a range, and refuses what is neither', async () => {
-    const { toast } = await import('sonner')
+    const { toast } = await import('@/lib/toast')
     await open()
     const box = container.querySelector('[aria-label="Go to cell"]') as HTMLInputElement
     const go = async (text: string) => {
@@ -538,7 +538,7 @@ describe('sheet tabs', () => {
   })
 
   it('a double-click renames a tab in place, and a taken name is refused', async () => {
-    const { toast } = await import('sonner')
+    const { toast } = await import('@/lib/toast')
     await open()
     act(() => (container.querySelector('[aria-label="Add sheet"]') as HTMLButtonElement).click())
     const second = container.querySelectorAll('[role="tab"]')[1] as HTMLElement
@@ -839,7 +839,7 @@ describe('version history', () => {
   })
 
   it('warns that unsaved changes go when restoring, and says when someone else got there first', async () => {
-    const { toast } = await import('sonner')
+    const { toast } = await import('@/lib/toast')
     withHistory(() => json({ error: 'conflict' }, 409))
     await open()
     await typeCell('z')

@@ -49,7 +49,7 @@
  * the next read is the new one's.
  */
 import { useEffect, useMemo, useSyncExternalStore } from 'react'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import { isDesktopApp } from '@/lib/platform'
 import { tauriBridge, type LocalAgentDevice, type LocalAgentGrant, type LocalAgentResult, type LocalAgentStatus } from '@/lib/tauri-bridge'
 import {

@@ -7,7 +7,7 @@
  * Shows nothing while none are pending.
  */
 import { useState } from 'react'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import { Check, Loader2, Sparkles } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useSuggestionHome, useSuggestionStore } from './suggestions-store'

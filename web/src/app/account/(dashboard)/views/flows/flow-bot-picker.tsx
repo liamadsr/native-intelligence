@@ -20,7 +20,7 @@
  */
 import { useId, useState } from 'react'
 import { AlertTriangle, Plus, Trash2 } from 'lucide-react'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 import { AgentIcon } from '@/components/agents/agent-icon'

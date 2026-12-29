@@ -25,7 +25,7 @@ const m = vi.hoisted(() => ({
   dialog: vi.fn((_props: unknown) => null),
 }))
 vi.mock('@/lib/clipboard', () => ({ copyTextToClipboard: m.copy }))
-vi.mock('sonner', () => ({ toast: Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn() }) }))
+vi.mock('@/lib/toast', () => ({ toast: Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn() }) }))
 vi.mock('@/lib/local-agent/relay-core', () => ({ refreshLocalAgentDevice: vi.fn(async () => null) }))
 vi.mock('@/lib/local-agent/environment-client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/local-agent/environment-client')>()),

@@ -22,7 +22,7 @@ import { act, createElement as h } from 'react'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-vi.mock('sonner', () => ({ toast: vi.fn() }))
+vi.mock('@/lib/toast', () => ({ toast: vi.fn() }))
 
 import { CaptureLiveChatSection, useCaptureLiveChat } from '../capture-live-chat-section'
 import { __resetMessageFeedbackForTests } from '@/hooks/use-message-feedback'

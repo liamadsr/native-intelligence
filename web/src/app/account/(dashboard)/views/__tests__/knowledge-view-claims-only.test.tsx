@@ -17,7 +17,7 @@ import { CardHeaderSlotsProvider } from '@/components/chat-cards/card-header-slo
 
 vi.mock('@/app/account/workspace-switcher', () => ({ useWorkspaceId: () => 'ws-1' }))
 vi.mock('@/hooks/use-entity-sync', () => ({ useEntityListSync: () => {} }))
-vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
+vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 
 // The claims, stubbed down to a marker; the Library too, so a stray mount of
 // it would show. What they draw is covered where they live.

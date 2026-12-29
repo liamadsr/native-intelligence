@@ -10,7 +10,7 @@
  */
 import { useState } from 'react'
 import { Clock } from 'lucide-react'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 
 export interface StaleSectionMark {
   heading: string

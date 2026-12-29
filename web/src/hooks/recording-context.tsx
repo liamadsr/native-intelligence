@@ -1,7 +1,7 @@
 'use client'
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import { remindToTellEveryone } from '@/lib/capture-reminder'
 import { useRecording, type AgentActivityEvent } from './use-recording'
 import type { AudioLevelPayload } from '@/lib/tauri-bridge'
@@ -318,7 +318,7 @@ async function runApiBatchExtraction(
   // Surface a failure (incl. a 504 timeout on a very long meeting) so the user
   // knows to hit Reprocess — instead of the spinner silently vanishing.
   if (res.ok) return true
-  const { toast } = await import('sonner')
+  const { toast } = await import('@/lib/toast')
   toast.error('Couldn’t process this meeting automatically. Open it and click Reprocess to try again.')
   window.dispatchEvent(
     new CustomEvent('ni:capture-processing-error', { detail: { captureId } }),
@@ -1284,7 +1284,7 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
         setMicCaptureError(e.kind)
       } else if (msg.includes('already active')) {
         // Multi-window conflict (desktop) — a quick toast is enough.
-        const { toast } = await import('sonner')
+        const { toast } = await import('@/lib/toast')
         toast.error('A capture is already running in another window. Stop it first.')
       }
       return
@@ -1304,7 +1304,7 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
       console.error('[RecordingProvider] Capture create failed during start')
       undoOptimisticStart()
       try { await recordingRef.current.stopRecording() } catch { /* best-effort */ }
-      const { toast } = await import('sonner')
+      const { toast } = await import('@/lib/toast')
       toast.error('Could not start the capture — please try again.')
       return
     }
@@ -2016,7 +2016,7 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
               new CustomEvent('ni:capture-processing-error', { detail: { captureId: cid } }),
             )
             try {
-              const { toast } = await import('sonner')
+              const { toast } = await import('@/lib/toast')
               toast.error('Couldn’t process this meeting automatically. Open it and click Reprocess to try again.')
             } catch { /* ignore */ }
           } finally {

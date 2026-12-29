@@ -24,7 +24,7 @@
  */
 import { useMemo, useState } from 'react'
 import { CornerDownRight, Eye, Loader2, PenLine, Users } from 'lucide-react'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import { cn } from '@/lib/utils'
 import { localAgentSessionIdOf } from '@/lib/local-agent/transcript-view'
 import { useEntityActivity } from '@/hooks/use-entity-activity'

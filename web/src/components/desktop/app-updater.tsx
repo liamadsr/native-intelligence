@@ -5,7 +5,7 @@ import { isDesktopApp } from '@/lib/platform'
 import { getThisWebviewLabel, tauriBridge } from '@/lib/tauri-bridge'
 import { listenScoped } from '@/lib/tauri-unlisten'
 import { useRecordingStable } from '@/hooks/recording-context'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import { registerReloadBlocker } from '@/lib/deploy-reload'
 
 const VERSION_CHECK_INTERVAL = 5 * 60 * 1000 // 5 minutes                                                                                                                                 

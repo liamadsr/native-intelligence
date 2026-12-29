@@ -48,7 +48,7 @@ const hoisted = vi.hoisted(() => ({
   toast: Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn() }),
 }))
 
-vi.mock('sonner', () => ({ toast: hoisted.toast }))
+vi.mock('@/lib/toast', () => ({ toast: hoisted.toast }))
 
 vi.mock('@/lib/supabase/client', () => ({
   createClient: () => ({

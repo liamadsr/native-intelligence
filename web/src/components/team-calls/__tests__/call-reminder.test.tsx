@@ -10,7 +10,7 @@ const m = vi.hoisted(() => ({
   requestRecording: vi.fn(),
   handlers: new Map<string, (payload: unknown) => void>(),
 }))
-vi.mock('sonner', () => ({ toast: m.toast }))
+vi.mock('@/lib/toast', () => ({ toast: m.toast }))
 vi.mock('@/lib/platform', async (orig) => ({ ...(await orig<object>()), isDesktopApp: () => true }))
 vi.mock('@/lib/supabase/client', () => ({
   createClient: () => {

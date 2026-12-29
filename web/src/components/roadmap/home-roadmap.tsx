@@ -12,7 +12,7 @@ import { getRoadmap } from '@/lib/roadmap/fetch'
 import type { RoadmapData, RoadmapHorizon, RoadmapItem } from '@/lib/roadmap/parse'
 
 const SECONDARY_BUTTON =
-  'inline-flex items-center justify-center gap-2 py-3 px-6 text-base rounded-full border border-border bg-background shadow-sm whitespace-nowrap font-medium text-foreground hover:bg-accent transition-colors'
+  'inline-flex items-center justify-center gap-2 py-3 px-6 text-base rounded-full border border-foreground/15 bg-background shadow-sm whitespace-nowrap font-medium text-foreground hover:bg-accent transition-colors'
 
 /** How many items a column shows before it says how many more there are. */
 const COLUMN_LIMIT = 4
@@ -70,7 +70,7 @@ function Item({ item }: { item: RoadmapItem }) {
  * items) renders nothing at all, not an empty section.
  *
  * The roadmap as the board it is: Now, Next and Later side by side, each a
- * pane of clear glass over the sky, each item a link to its issue with the
+ * pane of clear glass, each item a link to its issue with the
  * line that says what it is. A column shows its first few and says how many
  * more there are.
  */

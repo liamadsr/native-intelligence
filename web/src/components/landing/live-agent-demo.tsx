@@ -1,26 +1,24 @@
 'use client'
 
 /**
- * Landing demo of the live agent working during a call: the capture's card
- * as it sits docked beside the chat while it records (DemoCard), its notes
- * filling in, and the next steps the agent stages appearing inline as the
- * product's own ProposalCard rows (auto-accepted as they land). Out of the
- * Tools pill at its foot rises the Tools card, the product's ToolCallsView
- * (components/capture/live-capture-header.tsx), listing each call the agent
- * makes as it makes it.
+ * Landing demo of the live agent working during a call, in the app's
+ * full-width window (DemoWindow): the capture's notes fill in as the page, the
+ * next steps the agent stages appear in them as the product's own ProposalCard
+ * rows (auto-accepted as they land), and the chat beside them holds the
+ * recording's timer. With `tools`, the Tools tab opens once the calls are
+ * made: the product's ToolCallsView (components/capture/live-capture-header.tsx).
  *
- * A scenario is everything conversation-specific: the agent, the call, its
- * tool calls, the notes and the next steps. Pages pass their own (the sales
+ * A scenario is everything conversation-specific: the call, its tool calls,
+ * the notes, the next steps and the chat. Pages pass their own (the sales
  * page's works a price objection). Content is FICTIONAL.
  */
 import { useEffect, useMemo, useState } from 'react'
-import { ChevronDown, Info, MessageSquareText, Package, Wrench } from 'lucide-react'
 import { ToolCallsView } from '@/components/capture/live-capture-header'
 import { ProposalCard } from '@/components/capture/proposal-card'
 import type { AgentActivityEvent } from '@/hooks/use-recording'
 import type { ProposedChange } from '@/lib/proposed-changes/types'
 import { cn } from '@/lib/utils'
-import { DemoCard, DemoSky, DemoTabs } from './demo-card'
+import { DemoChatExchange, DemoWindow } from './demo-window'
 
 export interface LiveAgentScenario {
   agentName: string
@@ -36,6 +34,8 @@ export interface LiveAgentScenario {
   notes?: string[]
   /** The next steps it stages, each after the tool call at `afterCall`. */
   proposals?: { title: string; kind?: 'action' | 'decision'; afterCall: number }[]
+  /** What was asked in the chat beside the notes during the call. */
+  chat?: { ask: string; answer: string }
 }
 
 const PROJECT_MANAGER_SCENARIO: LiveAgentScenario = {
@@ -69,6 +69,7 @@ const PROJECT_MANAGER_SCENARIO: LiveAgentScenario = {
     { title: 'Move API Redesign from Planned to Active', kind: 'action', afterCall: 2 },
     { title: 'Draft the new API schema by Thursday', kind: 'action', afterCall: 4 },
   ],
+  chat: { ask: 'What did we scope for the API redesign?', answer: 'The schema first, then the auth endpoints. You agreed that with Sarah on last week’s call.' },
 }
 
 const STAMP = '2026-10-22T15:00:00.000Z'
@@ -78,6 +79,9 @@ const noopAsync = async () => {}
 const STEP_MS = 1500
 const START_MS = 1200
 const HOLD_MS = 4200
+/** Where the call's timer stands when the demo starts, in seconds, and how far a step takes it. */
+const CALL_START_S = 724
+const CALL_STEP_S = 9
 
 function proposal(i: number, p: { title: string; kind?: 'action' | 'decision' }): ProposedChange {
   return {
@@ -92,19 +96,20 @@ function proposal(i: number, p: { title: string; kind?: 'action' | 'decision' })
 }
 
 /**
- * `tools` false keeps the Tools card closed: the pill at the foot still counts
- * the agent's calls, but nothing rises over the notes, so the picture is only
- * what the call captured. The homepage and the feature pages show it that way.
+ * `tools` false never opens the Tools tab: its label still counts the agent's
+ * calls, but the picture stays on what the call captured. The homepage and the
+ * feature pages show it that way.
  */
 export function LiveAgentDemo({ scenario = PROJECT_MANAGER_SCENARIO, tools = true }: { scenario?: LiveAgentScenario; tools?: boolean }) {
   const calls = scenario.toolCalls
-  // How many tool calls have run (0: the call just started).
+  // How many tool calls have run (0: the call just started); one past the last opens the Tools tab.
+  const lastStep = calls.length + (tools ? 1 : 0)
   const [step, setStep] = useState(0)
   useEffect(() => {
     const delay = step === 0 ? START_MS : step >= calls.length ? HOLD_MS : STEP_MS
-    const t = setTimeout(() => setStep((s) => (s >= calls.length ? 0 : s + 1)), delay)
+    const t = setTimeout(() => setStep((s) => (s >= lastStep ? 0 : s + 1)), delay)
     return () => clearTimeout(t)
-  }, [step, calls.length])
+  }, [step, calls.length, lastStep])
 
   const events = useMemo<AgentActivityEvent[]>(
     () =>
@@ -120,71 +125,46 @@ export function LiveAgentDemo({ scenario = PROJECT_MANAGER_SCENARIO, tools = tru
   const notes = scenario.notes ?? []
   const notesShown = Math.min(notes.length, Math.ceil((step / Math.max(1, calls.length)) * notes.length))
   const proposals = (scenario.proposals ?? []).map((p, i) => ({ change: proposal(i, p), shown: step > p.afterCall }))
-  const lines = Math.round(((step + 1) / (calls.length + 1)) * scenario.conversation.length) + 12
+  const seconds = CALL_START_S + step * CALL_STEP_S
+  const showsTools = step > calls.length
+  const lines = Math.round(((Math.min(step, calls.length) + 1) / (calls.length + 1)) * scenario.conversation.length) + 12
 
   return (
-    <DemoSky className="p-3 sm:p-4">
-      <div className="[zoom:0.76]">
-        <DemoCard title={scenario.title ?? 'Live capture'} className="h-[690px]">
-          <DemoTabs active="Overview" tabs={[{ label: 'Overview' }, { label: 'Agents' }]} />
-          <div className="relative min-h-0 flex-1 overflow-hidden px-8">
-            <h1 className="pt-4 pb-1 text-2xl font-semibold leading-snug">{scenario.title ?? 'Live capture'}</h1>
-            <div className="prose prose-sm max-w-full dark:prose-invert prose-headings:font-semibold prose-h2:mb-2 prose-h2:mt-5 prose-p:my-2 prose-ul:my-2">
-              <h2>Notes</h2>
-              <ul className="min-h-[4.5rem]">
-                {notes.map((n, i) => (
-                  <li key={n} className={cn('transition-opacity duration-500', i < notesShown ? 'opacity-100' : 'opacity-0')}>
-                    {n}
-                  </li>
-                ))}
-              </ul>
-              <h2>Next steps</h2>
-              {proposals.map(({ change, shown }) => (
-                <div
-                  key={change.id}
-                  className={cn('not-prose my-1 transition-all duration-500', shown ? 'translate-y-0 opacity-100' : 'translate-y-1 opacity-0')}
-                >
-                  <ProposalCard change={change} onApply={noopAsync} onDismiss={noopAsync} onEdit={noopAsync} members={MEMBERS} currentMemberId={ME} projects={[]} />
-                </div>
-              ))}
+    <DemoWindow
+      title={scenario.title ?? 'Live capture'}
+      className="h-[540px]"
+      tabs={[{ label: 'Overview' }, { label: 'Transcripts', count: lines }, { label: 'Tools', count: events.length }, { label: 'Agents' }]}
+      activeTab={showsTools ? 'Tools' : 'Overview'}
+      recordingTime={`${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`}
+      chat={scenario.chat && <DemoChatExchange {...scenario.chat} />}
+    >
+      <div className={cn('px-8 transition-opacity duration-300', showsTools && 'opacity-0')}>
+        <h1 className="pt-5 pb-1 text-2xl font-semibold leading-snug">{scenario.title ?? 'Live capture'}</h1>
+        <div className="prose prose-sm max-w-full dark:prose-invert prose-headings:font-semibold prose-h2:mb-2 prose-h2:mt-5 prose-p:my-2 prose-ul:my-2">
+          <h2>Notes</h2>
+          <ul className="min-h-[4.5rem]">
+            {notes.map((n, i) => (
+              <li key={n} className={cn('transition-opacity duration-500', i < notesShown ? 'opacity-100' : 'opacity-0')}>
+                {n}
+              </li>
+            ))}
+          </ul>
+          <h2>Next steps</h2>
+          {proposals.map(({ change, shown }) => (
+            <div
+              key={change.id}
+              className={cn('not-prose my-1 transition-all duration-500', shown ? 'translate-y-0 opacity-100' : 'translate-y-1 opacity-0')}
+            >
+              <ProposalCard change={change} onApply={noopAsync} onDismiss={noopAsync} onEdit={noopAsync} members={MEMBERS} currentMemberId={ME} projects={[]} />
             </div>
-
-            {/* The Tools card, risen out of its pill at the card's foot. */}
-            {tools && (
-              <div className="absolute bottom-2 right-3 hidden h-[168px] w-[270px] flex-col overflow-hidden rounded-2xl bg-white shadow-[0_10px_40px_-10px_rgb(0_0_0/0.35),0_2px_8px_rgb(0_0_0/0.08)] ring-1 ring-black/5 sm:flex dark:bg-black dark:ring-white/10">
-                <ToolCallsView events={events} title="Tools" />
-              </div>
-            )}
-          </div>
-
-          {/* The capture's controls while it records: the live agent, its packages, Transcripts and Tools. */}
-          <div className="shrink-0 border-t border-border/50 px-3 pb-2 pt-1.5">
-            <div className="flex items-center gap-1.5">
-              <span className="flex h-9 min-w-0 items-center gap-1.5 text-sm">
-                <span className="truncate">{scenario.agentName}</span>
-                <span className="shrink-0 text-muted-foreground">agent</span>
-                <ChevronDown className="h-4 w-4 opacity-50" />
-              </span>
-              <span className="flex h-7 w-5 items-center justify-center text-muted-foreground">
-                <Info className="h-3.5 w-3.5" />
-              </span>
-              <span className="hidden h-7 items-center gap-1 rounded-full border border-border px-2 text-[11px] text-muted-foreground sm:inline-flex">
-                <Package className="h-3 w-3" />2 packages
-              </span>
-              <span className="ml-auto flex h-9 items-center gap-1.5 rounded-full px-3 text-[12px] text-sidebar-foreground/70">
-                <MessageSquareText className="h-3.5 w-3.5" />
-                Transcripts
-                <span className="tabular-nums opacity-60">{lines}</span>
-              </span>
-              <span className="flex h-9 items-center gap-1.5 rounded-full bg-muted px-3 text-[12px] text-sidebar-foreground">
-                <Wrench className="h-3.5 w-3.5" />
-                Tools
-                <span className="tabular-nums opacity-60">{events.length}</span>
-              </span>
-            </div>
-          </div>
-        </DemoCard>
+          ))}
+        </div>
       </div>
-    </DemoSky>
+      {tools && (
+        <div className={cn('absolute inset-0 px-3 pt-3 transition-opacity duration-300', showsTools ? 'opacity-100' : 'opacity-0')}>
+          <ToolCallsView events={events} />
+        </div>
+      )}
+    </DemoWindow>
   )
 }

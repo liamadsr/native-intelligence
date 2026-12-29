@@ -180,6 +180,7 @@ export function useOpenRecords(toolCallId: string, store: ChatCardStore) {
     'open',
     () => store.state(toolCallId).open ?? null,
     (open) => store.update(toolCallId, { open }, { touch: true }),
+    () => null,
   )
   // A record written from outside the card (a reused card's seed) opens in it,
   // at mount too.
@@ -362,7 +363,7 @@ function TasksCardBody(props: CardBodyProps & { spec: ListCardSpec }) {
   // The page this card is the own card of (My Actions; a non-page card: none, never covered).
   const ownPage = React.useMemo(() => pageOfCard(spec), [spec])
   const subnavShown = useOwnSubnavShown(ownPage)
-  const place = useCardNav<TasksPlace | null>('tasks_place', () => null)
+  const place = useCardNav<TasksPlace | null>('tasks_place', () => null, undefined, () => null)
   const [nav, setNav] = React.useState<CardListNav | null>(null)
   const recordsRef = React.useRef(records)
   recordsRef.current = records
@@ -401,6 +402,9 @@ function TasksCardBody(props: CardBodyProps & { spec: ListCardSpec }) {
       go: (next) => {
         if (recordsRef.current.current) recordsRef.current.close()
         placeRef.current.set(next)
+      },
+      closeRecord: () => {
+        if (recordsRef.current.current) recordsRef.current.close()
       },
       show: () => {
         if (store.fullScreen() !== toolCallId) store.enterFullScreen(toolCallId)

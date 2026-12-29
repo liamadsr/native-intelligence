@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect } from 'react'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import { isDesktopApp } from '@/lib/platform'
 import { getThisWebviewLabel, tauriBridge, type AudioHealth } from '@/lib/tauri-bridge'
 

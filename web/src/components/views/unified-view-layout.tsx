@@ -3,7 +3,7 @@
 import { copyBranchName } from '@/lib/github/copy-branch-name'
 import * as React from 'react'
 import { useIsWindowFocused } from './tab-active'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import { ExpandableSearch } from './expandable-search'
 import { ViewToolbar } from './view-toolbar'
 import { ENTITY_PLURAL } from './view-tabs'

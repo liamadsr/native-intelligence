@@ -247,7 +247,7 @@ same UX as our app". It is now built on the shared parts, restyling none of them
   pickers for repository, author, assignee and label offer the values on screen (`local:`
   sources, `lib/views/local-enum-options.ts`). Layouts, search and Refresh stay in the card's
   header.
-- **Sections:** Review requests / Authored / Assigned / Involves and Open / Closed / All are
+- **Sections** (replaced, see "What needs you first" below): Review requests / Authored / Assigned / Involves and Open / Closed / All are
   the page's **sub-nav beside the rail** (`page-panel/reviews-panel.tsx`), as My Actions'
   views are, not view tabs: they choose which search GitHub runs (a different query, not a
   filter over one list), and every page with its own places has them there. Below `md`, or
@@ -261,6 +261,34 @@ same UX as our app". It is now built on the shared parts, restyling none of them
 
 Unchanged: the person's own token, guests refused, linked actions read through the person's own
 client, merge only when the server finds nothing blocking it.
+
+## What needs you first (redesign, no migration)
+
+From the design file's Reviews page. The page used to open on review requests, which is empty
+for someone whose agents open the pull requests under their name.
+
+- **Opens on everything** with the person's name on it (involved, or asked for a review), open
+  and closed, every time: nothing is remembered on the device.
+- **Needs you** is worked out in one place, `lib/github/needs-you.ts`, for the list, the phone
+  and the dot on Reviews in the left column. In order: asked for their review; ready to merge;
+  an agent's finished draft (nothing failing or running, no push for 30 minutes); needs a fix
+  (failing checks, a conflict, changes asked for, a comment nobody answered). The longest wait
+  first. Finished drafts and fixes count only on the person's own pull requests: opened under
+  their name, or assigned to them. Running checks mean it is not their turn yet. Then Open,
+  Quiet for over 30 days (folded; never one that asks for their review) and Closed.
+- **Who wrote it** is read from the branch (`claude/`, `copilot/`, `codex/`, `cursor/`,
+  `dial8/`), since GitHub gives the person's name to an agent's work; "You" when none matches.
+- **An unanswered comment** is the newest one from another person, not a bot, with no reply and
+  no push from the person's side after it. A resolved thread doesn't count.
+- **Header:** whose pull requests (a menu; a sheet on a phone) and All / Open / Closed. The
+  sub-nav beside the rail and the pills are gone. A narrow page gives the two a row of their own.
+- **Reading:** every open one first (30 a page), the closed ones beside them 20 at a time.
+  GitHub works out conflicts only when asked, so a row can say "Checking"; the page asks again
+  after 3, 8 and 20 seconds.
+- **The dot:** `GET /api/account/github/reviews/needs-you`, read when the app opens, on a GitHub
+  notice, and on focus at most every two minutes. The page sets it too, from what it reads.
+
+GitHub's search uses the type `ISSUE_ADVANCED`: the plain type finds nothing for `OR` and brackets.
 
 ## What the owner must change on GitHub
 

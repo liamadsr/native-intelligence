@@ -10,7 +10,7 @@
  * the bucket's read policy, 663, fence it).
  */
 import * as React from 'react'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import { createClient } from '@/lib/supabase/client'
 import { uploadViewerFile } from '@/lib/files/sources'
 import type { ViewerFile } from '@/lib/files/viewer-file'

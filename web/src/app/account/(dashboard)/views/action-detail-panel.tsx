@@ -33,7 +33,7 @@ import {
   type WorkflowStateOption,
   type ProjectOption as PickerProjectOption,
 } from '@/components/views/properties'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import { ReminderPickerPopover } from '@/components/reminders/reminder-picker'
 import { DocumentSearchPicker, type DocumentOption } from '@/components/documents/document-search-picker'
 import { fetchReminder, onReminderChanged } from '@/lib/reminders/client'

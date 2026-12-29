@@ -11,7 +11,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { Star, CheckCircle2, ExternalLink } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import { useInAppMessages, type InAppMessage } from './in-app-message-context'
 import { messageMeta, MESSAGE_ICON_CHIP, MESSAGE_LABEL } from './in-app-message-meta'
 import { Linkify } from '@/components/ui/linkify'

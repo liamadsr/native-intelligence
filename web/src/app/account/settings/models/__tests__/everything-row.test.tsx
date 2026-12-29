@@ -132,10 +132,35 @@ describe('Everything', () => {
     expect(await where('memory')).toBe('Runs on qwen3:32b on Ana’s Studio')
     expect(await where('skills')).not.toContain('Ana’s Studio')
     expect(section()!.querySelector('[data-everything-done]')?.textContent).toContain(
-      '9 jobs now run on qwen3:32b on Ana’s Studio. 2 stay as they were, as they can’t run there: Skills and flows and Cloud coding runs.',
+      '9 jobs now run on qwen3:32b on Ana’s Studio. 2 stay as they were, as they can’t run there.',
     )
+    // Each of them by name, with where it still runs.
+    const stayed = [...section()!.querySelectorAll('[data-everything-stayed] li')].map((li) => li.textContent)
+    expect(stayed).toHaveLength(2)
+    expect(stayed[0]).toMatch(/^Skills and flows stays on our models \(.+\)\.$/)
+    expect(stayed[1]).toMatch(/^Cloud coding runs stays on our models \(.+\)\.$/)
     // Two stayed elsewhere, so the jobs share no one choice: the trigger is neutral again.
     expect(trigger('Everything engine')!.textContent).toContain(EVERYTHING_PROMPT)
+  })
+
+  it('the person’s own Claude Code takes nine of the eleven jobs; the info button names the jobs that never move', async () => {
+    await mount()
+    expect((await readAbout(section()!))!.querySelector('[data-everything-fixed]')?.textContent).toContain('Quick asks and guests')
+    await click(trigger('Everything engine')!)
+    expect(option('Your Claude Code on Ana’s MacBook').textContent).toContain('9 of 11 jobs can run there')
+    await click(option('Your Claude Code on Ana’s MacBook'))
+    await settle()
+    await click(trigger('Everything model')!)
+    await click(option('Opus'))
+    const items = bulkCalls()[0].body.items
+    expect(items.map((i) => i.key)).toEqual(['main_messages', 'main_scheduled', 'meetings', 'dreamer', 'helpers', 'briefings', 'memory', 'recording_notes', 'drafts'])
+    expect(items.every((i) => 'setting' in i && i.setting.engine === 'claude_code' && i.setting.model === 'opus' && i.setting.deviceId === ANA_LAPTOP.deviceId)).toBe(true)
+    expect(section()!.querySelector('[data-everything-done]')?.textContent).toContain('9 jobs now run on Opus in your Claude Code on Ana’s MacBook.')
+    // Meetings and drafts say what of them stays on our models.
+    const note = async (key: string) => (await readAbout(container.querySelector(`[data-job-row="${key}"]`)!))?.querySelector('[data-job-own-note]')?.textContent
+    expect(await note('meetings')).toContain('stay on our models')
+    expect(await note('drafts')).toContain('Text for a web form stays on our models')
+    expect(await note('memory')).not.toContain('stays on our models')
   })
 
   it('our models: the model is a second step; a refused job is named; Undo puts the saved ones back', async () => {

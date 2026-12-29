@@ -92,14 +92,15 @@ describe('the catalog: shape', () => {
     // Phase 4, and the conversation jobs since: a computer's model runs the background server jobs, the main agent's two
     // jobs and meetings; never quick asks, skills, coding or the reviewers.
     expect([...LOCAL_ENGINE_JOBS].sort()).toEqual(['briefings', 'drafts', 'dreamer', 'helpers', 'main_messages', 'main_scheduled', 'meetings', 'memory', 'recording_notes'])
-    // Phase 5, and the main agent since: the person's own Claude Code, Codex or GitHub Copilot runs the Dreamer, helpers and the main agent.
-    expect([...OWN_AGENT_ENGINE_JOBS].sort()).toEqual(['dreamer', 'helpers', 'main_messages', 'main_scheduled'])
-    for (const key of ['dreamer', 'helpers', 'main_messages', 'main_scheduled'] as const) {
+    // Phase 5, and every job that can since (the owner's word, 2026-12-28): the person's own Claude Code, Codex or
+    // GitHub Copilot runs the same jobs a computer's model does.
+    expect([...OWN_AGENT_ENGINE_JOBS].sort()).toEqual([...LOCAL_ENGINE_JOBS].sort())
+    for (const key of OWN_AGENT_ENGINE_JOBS) {
       expect(selectableEngines(jobDefinition(key)), key).toContain('claude_code')
       expect(selectableEngines(jobDefinition(key)), key).toContain('codex')
       expect(selectableEngines(jobDefinition(key)), key).toContain('copilot')
     }
-    for (const key of ['meetings', 'briefings', 'memory', 'drafts', 'skills', 'quick_asks'] as const) {
+    for (const key of ['skills', 'quick_asks', 'cloud_coding', 'draft_review', 'knowledge'] as const) {
       expect(selectableEngines(jobDefinition(key)), key).not.toContain('claude_code')
       expect(selectableEngines(jobDefinition(key)), key).not.toContain('codex')
       expect(selectableEngines(jobDefinition(key)), key).not.toContain('copilot')
@@ -117,7 +118,7 @@ describe('the catalog: shape', () => {
   })
 
   it('the conversation jobs take a computer only while CONVERSATION_ENGINE_JOBS_WIRED says their runtime is there', () => {
-    expect(CONVERSATION_ENGINE_JOBS_WIRED).toEqual({ local: ['main_messages', 'main_scheduled', 'meetings'], claude_code: ['main_messages', 'main_scheduled'], codex: ['main_messages', 'main_scheduled'], copilot: ['main_messages', 'main_scheduled'] })
+    expect(CONVERSATION_ENGINE_JOBS_WIRED).toEqual({ local: ['main_messages', 'main_scheduled', 'meetings'], claude_code: ['main_messages', 'main_scheduled', 'meetings'], codex: ['main_messages', 'main_scheduled', 'meetings'], copilot: ['main_messages', 'main_scheduled', 'meetings'] })
     const wired = CONVERSATION_ENGINE_JOBS_WIRED as unknown as { local: string[]; claude_code: string[] }
     const saved = { local: [...wired.local], claude_code: [...wired.claude_code] }
     try {

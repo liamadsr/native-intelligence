@@ -13,7 +13,7 @@ import { saveWorkbook } from '@/lib/spreadsheets/workbook'
 import { useSpreadsheetComments } from '../comments'
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
-vi.mock('sonner', () => ({ toast: Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn(), message: vi.fn() }) }))
+vi.mock('@/lib/toast', () => ({ toast: Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn(), message: vi.fn() }) }))
 vi.mock('@/lib/spreadsheets/engine-client', async () => {
   const server = await import('@/lib/spreadsheets/engine-server')
   return { openModel: async (workbook: string | null) => server.loadModel(workbook), loadEngine: async () => undefined, ENGINE_URL: '' }

@@ -55,6 +55,7 @@ import type { Section } from '@/components/page-layout'
 import { ExecutionDemo, LiveAgentDemo } from '@/components/landing/lazy-demos'
 import type { LiveAgentScenario } from '@/components/landing/live-agent-demo'
 import { WorkspaceHub } from '@/components/landing/workspace-grid'
+import { ThemePicture } from '@/components/site/theme-picture'
 import { AppScreen } from '@/components/demo/app-screen'
 import { HeroDay } from '@/components/landing/hero-day'
 import { AgentTextThread } from '@/components/landing/agent-text-thread'
@@ -123,6 +124,7 @@ export const PLANNING_CALL_SCENARIO: LiveAgentScenario = {
     { title: 'Move the spring launch to March 20', kind: 'decision', afterCall: 3 },
     { title: 'Update the dates in Onboarding v3', kind: 'action', afterCall: 4 },
   ],
+  chat: { ask: 'What did Lena offer if the full delivery slips?', answer: '200 units on March 4 and the rest on March 18. It’s in Lena’s email from this morning.' },
 }
 
 // ─── Building blocks ────────────────────────────────────────────────────────
@@ -540,18 +542,7 @@ function MemorySection() {
         <FeatureStage
           title="Knowledge graph"
           description="Every customer, person, call, doc and task is linked to the others. Agents read those links before they act, so you don’t have to brief them."
-          visual={
-            // The app's own Knowledge map, as it looks on a made-up studio's workspace.
-            <img
-              src="/screens/knowledge-graph-window.webp"
-              alt="The knowledge graph: what the workspace knows, clustered around its clients, people, meetings, documents and tasks"
-              width={1256}
-              height={783}
-              loading="lazy"
-              decoding="async"
-              className="h-auto w-full rounded-2xl shadow-2xl ring-1 ring-foreground/10"
-            />
-          }
+          visual={<AppScreen screen="knowledge" cut />}
         />
       </div>
     </SectionContainer>
@@ -638,19 +629,20 @@ function DesktopSection() {
       </div>
       <div className="mt-16 grid items-center gap-12 lg:grid-cols-2">
         {/* The real call window, from the app. */}
-        <motion.img
+        <motion.div
           initial={{ opacity: 0, y: 24, scale: 0.97 }}
           whileInView={{ opacity: 1, y: 0, scale: 1 }}
           viewport={{ once: true, margin: '-100px' }}
           transition={{ duration: 0.5, ease: IN }}
-          src="/screens/live-call.webp"
-          alt="The call window during a meeting: the speakers, the meeting’s goal, three items it captured with an Add button, and the live assistant answering a question"
-          width={954}
-          height={1069}
-          loading="lazy"
-          decoding="async"
-          className="mx-auto h-auto w-full max-w-md"
-        />
+          className="mx-auto w-full max-w-md drop-shadow-xl"
+        >
+          <ThemePicture
+            src="/screens/live-call.webp"
+            alt="The call window during a meeting: the speakers, the meeting’s goal, three items it captured with an Add button, and the live assistant answering a question"
+            width={954}
+            height={1132}
+          />
+        </motion.div>
         <motion.ul variants={GROUP} initial="hidden" whileInView="shown" viewport={{ once: true, margin: '-100px' }} className="space-y-8 text-left">
           {points.map((point) => (
             <motion.li key={point.title} variants={MEMBER}>
@@ -772,7 +764,7 @@ function CTASection() {
           <PrimaryCta location="home_cta" />
           <a
             href="/pricing"
-            className="inline-flex items-center justify-center gap-2 py-3 px-7 text-base rounded-full border border-border bg-background shadow-sm whitespace-nowrap font-medium text-foreground hover:bg-accent transition-colors"
+            className="inline-flex items-center justify-center gap-2 py-3 px-7 text-base rounded-full border border-foreground/15 bg-background shadow-sm whitespace-nowrap font-medium text-foreground hover:bg-accent transition-colors"
           >
             See pricing
           </a>

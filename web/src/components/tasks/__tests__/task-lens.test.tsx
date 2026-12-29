@@ -42,7 +42,7 @@ import { act, createElement as h, type ReactNode } from 'react'
 }
 
 const toastMock = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }))
-vi.mock('sonner', () => ({ toast: toastMock }))
+vi.mock('@/lib/toast', () => ({ toast: toastMock }))
 vi.mock('@/app/account/workspace-switcher', () => ({ useWorkspaceId: () => 'ws-1' }))
 vi.mock('@/lib/cached-fetch', () => ({
   cachedJson: async (url: string) => {
@@ -386,6 +386,9 @@ describe('defaultLens / orderLensProviders — the default-lens rule', () => {
 
   it('de-duplicates, because an optimistic patch can add a link twice', () => {
     expect(orderLensProviders(['jira', 'jira', 'asana'])).toEqual(['asana', 'jira'])
+    // A link the lens has no live fields for (a GitHub Copilot issue) is never a tab.
+    expect(orderLensProviders(['copilot', 'jira'])).toEqual(['jira'])
+    expect(defaultLens(['copilot'])).toBe('dial8')
   })
 })
 

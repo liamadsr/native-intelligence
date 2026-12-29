@@ -24,6 +24,7 @@ import { BACKGROUND_WORKERS, isBaseBranch, type BackgroundWorkerId, isMissingCol
 import { CODE_JOB_KEY_PREFIX, CODE_REQUEST_ID_RE, codeJobKey, codeRequestIdOf } from './code-thread'
 import { ringDoorbell } from './doorbell'
 import { chatTurnOfKey, chatTurnSessionKey, type ChatTurnJob } from './chat-turn-key'
+import { ownAgentTaskKey, ownAgentTaskOfKey } from './own-agent-task-key'
 import { macTeammateName } from './teammate'
 import { CARD_EXPIRED_REASON, IDLE_REASON, LOOP_EXPIRED_REASON, isContinuableEnd } from './transcript-view'
 import {
@@ -1007,6 +1008,16 @@ export async function settleActionRunStatus(svc: Svc, before: DbSession | null, 
         await settleOwnAgentChatTurn(svc, after)
       } catch (err) {
         console.warn('[local-agent] settling a chat turn on the person’s own agent failed:', err instanceof Error ? err.message : err)
+      }
+      return
+    }
+    // A short task (742) has no run either: whoever waits for it reads its row (own-agent-task.ts).
+    if (ownAgentTaskOfKey(after.idempotency_key)) {
+      try {
+        const { settleOwnAgentTask } = await import('./own-agent-task')
+        await settleOwnAgentTask(svc, after)
+      } catch (err) {
+        console.warn('[local-agent] settling a task on the person’s own agent failed:', err instanceof Error ? err.message : err)
       }
       return
     }
@@ -2072,6 +2083,76 @@ export async function createChatTurnSession(
     throw macRemoved()
   }
   return { session: toSessionRow(row), created: true }
+}
+
+// ── One short task on the person's own coding agent ─────────────────────────
+
+/**
+ * Hand one short piece of work (a title, a draft, a memory pass, a turn of
+ * the meeting copilot) to the person's own Claude Code, Codex or GitHub
+ * Copilot (models-and-jobs, migration 742). ONE caller:
+ * src/lib/local-agent/own-agent-task.ts, after it checked the computer is
+ * ready. The person-agent test holds it to that caller.
+ *
+ * The same background session a work run's is (734), with no run and no
+ * conversation: its subject is the task its key names (own-agent-task-key.ts).
+ * `started_by: 'agent'`: nobody is there to answer it.
+ *
+ * Nothing here touches a Claude or Codex sign-in: the agent runs on the
+ * person's computer under its own, and our server never calls it.
+ */
+export async function createOwnAgentTaskSession(
+  svc: Svc,
+  input: {
+    userId: string
+    workspaceId: string
+    deviceId: string
+    worker: BackgroundWorkerId
+    model: string | null
+    effort: string | null
+    taskId: string
+    request: string
+    /** How long it may wait for its computer: the caller gives up sooner; this is the row's backstop. */
+    queuedMs: number
+  },
+): Promise<SessionRow> {
+  if (!BACKGROUND_WORKERS.includes(input.worker)) throw new LocalAgentError('bad_request', 'Only Claude Code, Codex and GitHub Copilot take a job from our servers')
+  if (!isUuid(input.deviceId) || !isUuid(input.taskId)) throw new LocalAgentError('bad_request', 'deviceId and taskId must be uuids')
+  for (const v of [input.model, input.effort]) {
+    if (v !== null && !isModelChoice(v)) throw new LocalAgentError('bad_request', 'model and effort must be short ids')
+  }
+  const { data, error } = await insertBackground(svc, input, {
+    user_id: input.userId,
+    workspace_id: input.workspaceId,
+    device_id: input.deviceId,
+    folder_id: null,
+    conversation_id: null,
+    started_by: 'agent',
+    mode: 'background',
+    worker: input.worker,
+    ...(input.model ? { requested_model: input.model } : {}),
+    ...(input.effort ? { requested_effort: input.effort } : {}),
+    request: cleanText(input.request, 'request', LOCAL_AGENT_REQUEST_MAX_BYTES),
+    status: 'queued',
+    expires_at: nowIso(Date.now() + input.queuedMs),
+    idempotency_key: ownAgentTaskKey(input.taskId),
+  })
+  if (error || !data) {
+    if (error?.message?.includes(OWN_AGENT_FULL_CODE)) {
+      throw new LocalAgentError('conflict', 'This computer is already running 2 background jobs', { code: OWN_AGENT_FULL_CODE })
+    }
+    throw new Error(`task session insert failed: ${error?.message ?? 'no row'}`)
+  }
+  const row = data as DbSession
+  if (row.device?.removed_at) {
+    await svc
+      .from('local_agent_session')
+      .update({ status: 'cancelled', error: MAC_REMOVED_REASON, ended_at: nowIso(), lease_expires_at: null })
+      .eq('id', row.id)
+      .eq('user_id', input.userId)
+    throw macRemoved()
+  }
+  return toSessionRow(row)
 }
 
 // ── One conversation, one session ───────────────────────────────────────────

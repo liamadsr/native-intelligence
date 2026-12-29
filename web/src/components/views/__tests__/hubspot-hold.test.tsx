@@ -13,7 +13,7 @@ import { act, createElement as h } from 'react'
 const hoisted = vi.hoisted(() => ({
   toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }),
 }))
-vi.mock('sonner', () => ({ toast: hoisted.toast }))
+vi.mock('@/lib/toast', () => ({ toast: hoisted.toast }))
 
 import { HubspotHoldBadge, releaseHubspotHold } from '../hubspot-hold'
 

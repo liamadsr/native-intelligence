@@ -16,7 +16,7 @@ import { CardHeaderSlotsProvider } from '@/components/chat-cards/card-header-slo
 import type { SeoSpendView } from '@/lib/seo/spend-view'
 import { stubAppFetch } from '@/test/app-fetch-stub'
 
-vi.mock('sonner', () => ({ toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }) }))
+vi.mock('@/lib/toast', () => ({ toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }) }))
 vi.mock('thinking-orbs', () => ({ ThinkingOrb: () => null }))
 
 const { CompetitorsPage } = await import('../competitors/competitors-view')

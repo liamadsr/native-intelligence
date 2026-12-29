@@ -21,7 +21,7 @@ import { act, createElement as h, Fragment, Suspense } from 'react'
 
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
-vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
+vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 vi.mock('../card-body', () => ({
   default: function Body() {
     return h(
@@ -454,7 +454,6 @@ describe('the tile at the bottom left', () => {
       { id: 'list', spec: LIST },
     ])
     const exits: Array<[string, string, () => void]> = [
-      ['team', 'Esc', () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))],
       ['team', 'its X', () => (layer()!.querySelector('[data-testid="card-close"]') as HTMLElement).click()],
       ['team', 'Home', () => minimizeFrontCards()],
       ['team', 'a send', () => closeFrontCards()],

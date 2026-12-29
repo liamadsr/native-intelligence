@@ -17,8 +17,8 @@ export async function POST(
     await archiveThread(user.id, threadId)
     return NextResponse.json({ success: true })
   } catch (e) {
-    // Gmail without gmail.modify (lib/email/gmail-permission.ts): the page says so, in these words.
-    if (e instanceof GmailPermissionError) return NextResponse.json({ error: e.message, code: e.code }, { status: 403 })
+    // Gmail without gmail.modify (lib/email/gmail-permission.ts): the page says so, and names the mailbox.
+    if (e instanceof GmailPermissionError) return NextResponse.json({ error: e.message, code: e.code, account: e.account }, { status: 403 })
     const message = e instanceof Error ? e.message : 'Failed to archive'
     return NextResponse.json({ error: message }, { status: 500 })
   }

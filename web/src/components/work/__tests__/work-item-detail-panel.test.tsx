@@ -40,7 +40,7 @@ const hoisted = vi.hoisted(() => ({
   openWorkItem: vi.fn(),
 }))
 
-vi.mock('sonner', () => ({ toast: hoisted.toast }))
+vi.mock('@/lib/toast', () => ({ toast: hoisted.toast }))
 vi.mock('@/app/account/notification-context', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/app/account/notification-context')>()),
   useNotifications: () => ({ notifications: hoisted.notices, botNotices: hoisted.botNotices }),

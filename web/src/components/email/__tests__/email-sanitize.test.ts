@@ -28,3 +28,12 @@ describe('email <style> blocks', () => {
     expect(out).toContain('<p>ok</p>')
   })
 })
+
+describe('email tables', () => {
+  it('keeps cells that span several columns or rows', () => {
+    const table = '<table><tbody><tr><th colspan="3">Order</th></tr><tr><td rowspan="2">A</td><td>B</td><td>C</td></tr></tbody></table>'
+    const out = processEmailForDisplay(sanitizeEmailHtml(table), false)
+    expect(out).toContain('<th colspan="3">Order</th>')
+    expect(out).toContain('<td rowspan="2">A</td>')
+  })
+})

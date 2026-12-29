@@ -42,7 +42,7 @@
  */
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import { remindToTellEveryone } from '@/lib/capture-reminder'
 import { createClient } from '@/lib/supabase/client'
 import { lazyComponent } from '@/lib/lazy-component'

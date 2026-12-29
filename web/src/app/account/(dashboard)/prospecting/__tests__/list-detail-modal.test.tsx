@@ -49,7 +49,7 @@ import type { VisibleItem } from '@/components/views/detail-nav-utils'
 
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
-vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn() } }))
+vi.mock('@/lib/toast', () => ({ toast: { error: vi.fn(), success: vi.fn() } }))
 
 /**
  * The layout stub RECORDS the props the page hands it, which is the seam this

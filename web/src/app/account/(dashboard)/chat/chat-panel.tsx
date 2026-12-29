@@ -83,7 +83,7 @@ import {
   type RunningTurnKey,
 } from './queued-turn'
 import { EveChatTransport, EVE_SESSION_BUSY, SESSION_TIDYING_COPY, type SteerPhase } from '@/lib/chat/eve/eve-chat-transport'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import { usePostHog } from 'posthog-js/react'
 import { useOnboardingBriefPlaceholder } from './use-onboarding-brief-placeholder'
 import { ChatCapturePanel } from './chat-capture-panel'
@@ -1125,13 +1125,13 @@ export const ChatPanel = forwardRef<ChatPanelHandle, {
       // eve is still finishing up (tidying the conversation): a quiet word,
       // no Retry — the person sends again when it's done.
       if (code === EVE_SESSION_BUSY) {
-        void import('sonner').then(({ toast }) => {
+        void import('@/lib/toast').then(({ toast }) => {
           toast.message('Still finishing up', { description: err instanceof Error ? err.message : undefined })
         })
         return
       }
       if (code === 'EVE_SESSION_STALLED') {
-        void import('sonner').then(({ toast }) => {
+        void import('@/lib/toast').then(({ toast }) => {
           let retried = false
           toast.error('Your message didn’t reach the agent', {
             description: err instanceof Error ? err.message : undefined,
@@ -1147,7 +1147,7 @@ export const ChatPanel = forwardRef<ChatPanelHandle, {
         })
         return
       }
-      void import('sonner').then(({ toast }) => {
+      void import('@/lib/toast').then(({ toast }) => {
         const msg = err instanceof Error && err.message ? err.message.slice(0, 300) : 'Unknown error'
         toast.error(`Message failed to send: ${msg}`)
       })
@@ -2921,7 +2921,7 @@ export const ChatPanel = forwardRef<ChatPanelHandle, {
         FIND_EMAIL_SKILL_SLUG,
       )
       if (!recipe) {
-        void import('sonner').then(({ toast }) => {
+        void import('@/lib/toast').then(({ toast }) => {
           toast.error("Find email isn't available in this workspace yet.")
         })
         return
@@ -3713,6 +3713,8 @@ export const ChatPanel = forwardRef<ChatPanelHandle, {
               // z-indexed child (the scroll button); nothing in the message list
               // is position:fixed (lightboxes and pickers portal to <body>).
               'contain-paint',
+              // Its width decides where a message's time goes (chat-day-line.tsx).
+              '@container/chatstrip',
             )}
           >
             {/* In the persistent strip, anchor the conversation to the bottom so
@@ -3723,11 +3725,16 @@ export const ChatPanel = forwardRef<ChatPanelHandle, {
             <ChatContainerContent
               // The main chat's thread: its parent is what scrolls it (side-panels/side-panel-store.ts chatScroller).
               data-main-chat-thread={alwaysShowMessages ? '' : undefined}
+              // Up and down only: nothing past the column's edges (a message mid-swipe) may slide the thread sideways.
+              scrollClassName="overflow-y-auto overflow-x-hidden"
               className={cn(
                 // Its first and last lines clear the top bar and the composer
                 // floating over the scroller, once scrolled to either end (the
                 // composer's room is the last child, data-chat-bottom-inset).
-                'chat-reading-col w-full gap-4 px-5 pt-[var(--chat-top-inset,0px)]',
+                'chat-reading-col w-full gap-4 px-[var(--chat-thread-pad,1.25rem)] pt-[var(--chat-top-inset,0px)]',
+                // Beside a page nothing is drawn past the column, so what lies there (a toolbar last placed in the
+                // full chat's width) is no width to scroll to, even by code.
+                '@max-[700px]/chatstrip:overflow-x-clip',
                 // In-strip chat bottom-anchors its stack. No top band is
                 // reserved — the chat uses its full height and messages pass
                 // behind the HUDs.

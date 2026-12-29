@@ -29,7 +29,7 @@ vi.mock('../knowledge-package-list', () => ({
   PackageList: ({ packages, onOpen }: { packages: Array<{ id: string; name: string }>; onOpen: (p: { id: string; name: string }) => void }) =>
     h('div', null, packages.map((p) => h('button', { key: p.id, type: 'button', onClick: () => onOpen(p) }, p.name))),
 }))
-vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
+vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 
 import { KnowledgeLibrary } from '../knowledge-library'
 import { CardHeaderSlotsProvider, type CardHeaderBack } from '@/components/chat-cards/card-header-slot'

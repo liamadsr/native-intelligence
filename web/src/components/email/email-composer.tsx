@@ -23,7 +23,7 @@
  * person in this browser, src/lib/email/compose-drafts.ts) for next time.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import {
   Bold,
   ChevronDown,
@@ -67,7 +67,7 @@ import { EmailRecipientInput } from './email-recipient-input'
 import { ComposeEditor, sanitizeComposeHtml, type ComposeEditorHandle } from './compose-editor'
 import { recipientOf } from '@/lib/snippets/fill-ins'
 import { sanitizeEmailHtml } from './email-sanitize'
-import { SendLaterButton } from './send-later-button'
+import { SEND_PILL, SendLaterButton } from './send-later-button'
 import { formatFileSize } from './email-attachments'
 
 /** An AI-written draft on the thread, as the thread view has it. */
@@ -329,6 +329,7 @@ export function EmailComposer({
     const queued = queueSend(go, undoMs)
     toast('Sending…', {
       duration: undoMs,
+      exact: true,
       action: {
         label: 'Undo',
         onClick: () => {
@@ -697,7 +698,7 @@ export function EmailComposer({
       <div className="mt-3 flex flex-wrap items-center gap-1">
         <Button
           size="sm"
-          className="h-8 gap-1.5 rounded-full px-3.5"
+          className={SEND_PILL}
           onClick={send}
           disabled={!!busy || !!problem}
           title={problem ?? 'Send (⌘↵)'}
@@ -707,7 +708,7 @@ export function EmailComposer({
           Send
         </Button>
         {/* Scheduling names the mailbox it goes from: none known, none offered. */}
-        <SendLaterButton disabled={!!busy || !!problem || !accountId} onSchedule={scheduleAt} className="h-8" />
+        <SendLaterButton disabled={!!busy || !!problem || !accountId} onSchedule={scheduleAt} />
         <span className="mx-1 h-4 w-px bg-border" aria-hidden />
         <button type="button" className={toolButton(!!editorRef.current?.isActive('bold'))} onClick={() => editorRef.current?.toggleBold()} aria-label="Bold" title="Bold (⌘B)">
           <Bold className="h-3.5 w-3.5" />

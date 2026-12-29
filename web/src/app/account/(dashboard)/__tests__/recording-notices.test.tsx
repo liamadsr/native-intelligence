@@ -18,7 +18,7 @@ const h = vi.hoisted(() => ({
   auth: null as null | ((event: string, session: { user: { id: string } } | null) => void),
   reset: vi.fn(),
 }))
-vi.mock('sonner', () => ({ toast: h.toast }))
+vi.mock('@/lib/toast', () => ({ toast: h.toast }))
 vi.mock('@/lib/chat-cards/open-card', () => ({ openTarget: h.openTarget }))
 vi.mock('@/lib/platform', () => ({ isDesktopApp: () => false }))
 vi.mock('@/lib/supabase/client', () => ({ createClient: () => ({ auth: { onAuthStateChange: (cb: typeof h.auth) => { h.auth = cb; return { data: { subscription: { unsubscribe: () => {} } } } } } }) }))

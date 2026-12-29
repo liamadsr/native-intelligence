@@ -11,6 +11,8 @@ const jobs = vi.hoisted(() => ({
   usage: { is_paid_plan: true } as Record<string, unknown> | null,
   /** The computer a local setting names, as readDeviceModel reads it. */
   device: null as Record<string, unknown> | null,
+  /** Why the person's own coding agent can't take a turn now; null when it can. */
+  ownAgentProblem: null as string | null,
 }))
 vi.mock('@/lib/local-agent/local-model-calls', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/local-agent/local-model-calls')>()),
@@ -20,6 +22,11 @@ vi.mock('@/lib/ai/jobs/store', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/ai/jobs/store')>()),
   readJobSettings: (...a: unknown[]) => jobs.readJobSettings(...a),
   readUsagePlanRow: async () => jobs.usage,
+}))
+
+vi.mock('@/lib/local-agent/own-agent-task', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/local-agent/own-agent-task')>()),
+  readOwnAgentTaskProblem: async () => jobs.ownAgentProblem,
 }))
 
 import { composeLiveAgentTranscriptBlock, resolveLiveAgentModel, resolveLiveAgentRoute } from '../turn-composition'
@@ -94,6 +101,30 @@ describe('resolveLiveAgentRoute: the window of the computer’s model, from the 
 
   it('on ours: no window', async () => {
     expect(await resolveLiveAgentRoute(user, 'ws-1', null, { userId: 'user-1', service })).toEqual({ model: surfaceModel('live_agent'), localWindow: null })
+  })
+})
+
+describe('resolveLiveAgentRoute: the person’s own coding agent', () => {
+  const own = { ...row('opus'), engine: 'claude_code', deviceId: MAC }
+
+  it('there and ready: the turn goes to it, under its own name', async () => {
+    jobs.ownAgentProblem = null
+    jobs.readJobSettings.mockResolvedValue([own])
+    expect(await resolveLiveAgentRoute(user, 'ws-1', null, { userId: 'user-1', service })).toEqual({
+      model: 'claude-code/opus',
+      localWindow: null,
+      ownAgent: { engine: 'claude_code', deviceId: MAC, model: 'opus', effort: null },
+    })
+  })
+
+  it('it can’t take it now: Flash, and the turn says what it fell back from; an eval capture never goes there', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    jobs.readJobSettings.mockResolvedValue([own])
+    jobs.ownAgentProblem = 'Maple Mac isn’t connected'
+    expect(await resolveLiveAgentRoute(user, 'ws-1', null, { userId: 'user-1', service })).toEqual({ model: surfaceModel('live_agent'), localWindow: null, fellBackFrom: 'claude_code' })
+    jobs.ownAgentProblem = null
+    expect(await resolveLiveAgentRoute(user, 'ws-1', null, { userId: 'user-1', service, oursOnly: true })).toEqual({ model: surfaceModel('live_agent'), localWindow: null })
+    warn.mockRestore()
   })
 })
 

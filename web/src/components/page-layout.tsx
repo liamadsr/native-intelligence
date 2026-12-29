@@ -440,9 +440,8 @@ export function PageLayout({ children, sections, brandName }: PageLayoutProps) {
   if (!brandName) return <SiteShell outline={outline}>{children}</SiteShell>
   return (
     <div data-held-brand className="overflow-hidden">
-      {/* Left sidebar with vertical line. No fill: the public sky
-          (components/sky/public-sky.tsx) shows through it like the rest of
-          the page (Liam: no vertical bands or column scrims). */}
+      {/* Left sidebar with vertical line. No fill, like the rest
+          of the page (Liam: no vertical bands or column scrims). */}
       <div className="hidden lg:block fixed left-0 top-0 bottom-0 w-60 z-30">
         <div className="absolute top-0 bottom-0 right-0 w-px bg-linear-to-b from-border/50 via-border to-border/50" />
         {/* App icon - centered in sidebar, links to home */}

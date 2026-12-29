@@ -33,10 +33,13 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { gatewayTelemetryValues } from '@/lib/ai/gateway-telemetry'
 import { surfaceModel, type ModelSurface } from '@/lib/ai/model-defaults'
-import { UTILITY_KIND_JOB, isJobConfigurable, jobDefinition, type JobEngine, type JobKey } from '@/lib/ai/jobs/catalog'
+import { OWN_AGENT_WORKER, UTILITY_KIND_JOB, isJobConfigurable, isOwnAgentEngine, jobDefinition, ownAgentEngineOfWorker, type JobEngine, type JobKey } from '@/lib/ai/jobs/catalog'
+import { effectiveJobRule } from '@/lib/ai/jobs/offline'
 import { resolveJob } from '@/lib/ai/jobs/resolve'
-import { routeLocalJob } from '@/lib/ai/jobs/local-route'
+import { routeLocalJob, ruleFallsBack } from '@/lib/ai/jobs/local-route'
 import { deviceOfLocalSlug, localModelSlug } from '@/lib/local-agent/local-model-wire'
+import { ownAgentSlug, ownAgentWorkerOfSlug } from '@/lib/local-agent/own-agent-slug'
+import type { OwnAgentTarget } from '@/lib/local-agent/own-agent-task'
 import { readJobSettings } from '@/lib/ai/jobs/store'
 import { deepseekSurfacePolicy, gatewayModelSlug, type DeepSeekThinking } from '@/lib/ai/models'
 import { differentPlanModels, differentVendors } from '@/lib/ai/reviewer-model'
@@ -143,6 +146,13 @@ export interface UtilityKindSpec {
    * agent refuses a spec meant for the other.
    */
   agent?: UtilityAgent
+  /**
+   * Never handed to the person's own coding agent, whatever the job is set
+   * to: someone waits on it for seconds, and Claude Code, Codex and Copilot
+   * need longer than that just to start. It runs on our models, and that is
+   * not a fallback. (The settings page says so: job-row.tsx.)
+   */
+  tooQuickForOwnAgent?: true
 }
 
 /** The eve agents that run utility kinds besides the utility agent itself. */
@@ -207,6 +217,7 @@ export const UTILITY_KIND_SPECS: Record<UtilityKind, UtilityKindSpec> = {
     surface: 'drafting', feature: 'browser.field_text', requiredParams: [],
     systemPrompt: () => BROWSER_FIELD_TEXT_PROMPT,
     maxOutputTokens: 900, maxSteps: TEXT_MAX_STEPS, timeoutMs: 8_000,
+    tooQuickForOwnAgent: true,
   },
   // A Jev decision on a free user's own ChatGPT plan (src/lib/ai/decisions/
   // plan-decision.ts): only ever dispatched with `chatgptPlan`, so it runs on
@@ -456,6 +467,7 @@ export const UTILITY_KIND_SPECS: Record<UtilityKind, UtilityKindSpec> = {
     // all, so the computer gets 15 s and a job that falls back still has the
     // kind's own 15 s on ours (utilityCallClock), never the 4-minute default.
     localTimeoutMs: MEETING_REPLY_LOCAL_TIMEOUT_MS,
+    tooQuickForOwnAgent: true,
     privateRouting: true,
   },
   // A long meeting's transcript, one part at a time, to notes the after-meeting
@@ -560,6 +572,9 @@ export function utilityJobKey(kind: UtilityKind): JobKey {
  * row) costs one indexed read; the plan is read only when a row exists. A
  * failed read runs the constant. The workspace is not read (settings are per
  * person).
+ *
+ * Always a model our servers can be told to run: for a job on the person's own
+ * coding agent (which only runUtilityTask hands over) it is the job's constant.
  */
 export async function resolveUtilityModel(
   kind: UtilityKind,
@@ -567,18 +582,20 @@ export async function resolveUtilityModel(
   workspaceId: string | null,
   userId: string | null = null,
 ): Promise<string> {
-  return (await resolveUtilityRoute(kind, supabase, workspaceId, userId)).model
+  const route = await resolveUtilityRoute(kind, supabase, workspaceId, userId)
+  return route.ownAgent ? route.fallbackModel : route.model
 }
 
 /**
  * Where a utility call runs, with what resolveUtilityModel leaves out for a
  * job the person set to a computer's model (phase 4):
  *   - `model`: the signed model: our app id, `chatgpt-plan/<model>`, or
- *     `local-model/<computer>` (the computer is there with a model picked);
+ *     `local-model/<computer>` (the computer is there with a model picked),
+ *     or the name of the person's own coding agent (`ownAgent` says where);
  *   - `fallbackModel`: our model it falls back to (the job's Auto);
  *   - `fallbackOnLoss`: the job's rule falls back, so a call the computer
  *     drops is run again on `fallbackModel` (runUtilityTask);
- *   - `fellBackFrom`: 'local' when the computer wasn't there and the rule
+ *   - `fellBackFrom`: that engine when the computer wasn't there and the rule
  *     fell back (the usage row says so);
  *   - `skipped`: the computer wasn't there and the rule skips: the sentence.
  * A one-shot can't wait (its caller waits on it): a `wait` rule applies its
@@ -590,6 +607,12 @@ export interface UtilityRoute {
   fallbackOnLoss: boolean
   fellBackFrom: JobEngine | null
   skipped: string | null
+  /**
+   * The person's own coding agent runs it: where, and on which of its models.
+   * `model` above then only names it (`claude-code/opus`): runUtilityTask
+   * hands the call over instead of signing it (own-agent-utility.ts).
+   */
+  ownAgent?: OwnAgentTarget
 }
 
 export async function resolveUtilityRoute(
@@ -622,6 +645,20 @@ export async function resolveUtilityRoute(
       if (decision.kind === 'skip') return { ...plain(fixed), skipped: decision.reason }
       return { ...plain(fixed), fellBackFrom: 'local' }
     }
+    // The person's own Claude Code, Codex or GitHub Copilot on their computer.
+    if (isOwnAgentEngine(resolved.engine)) {
+      const engine = resolved.engine
+      const spec = UTILITY_KIND_SPECS[kind]
+      if (spec.agent || spec.tooQuickForOwnAgent) return plain(fixed)
+      const target: OwnAgentTarget = { engine, deviceId: resolved.deviceId ?? '', model: resolved.ownAgent?.model ?? null, effort: resolved.ownAgent?.effort ?? null }
+      const saved = resolved.ruleSource === 'setting' ? resolved.rule : null
+      const { rule } = effectiveJobRule(jobDefinition(jobKey), 'person', saved)
+      const { readOwnAgentTaskProblem } = await import('@/lib/local-agent/own-agent-task')
+      const problem = await readOwnAgentTaskProblem(supabase, userId, target)
+      if (!problem) return { ...plain(ownAgentSlug(OWN_AGENT_WORKER[engine], target.model)), fallbackOnLoss: ruleFallsBack(rule), ownAgent: target }
+      if (ruleFallsBack(rule)) return { ...plain(fixed), fellBackFrom: engine }
+      return { ...plain(fixed), skipped: `${problem}, so this run was skipped` }
+    }
     return plain(resolved.engine === 'ours' ? resolved.model : fixed)
   } catch (err) {
     console.warn(`[utility] ${kind} job setting read failed, running Auto:`, err instanceof Error ? err.message : String(err))
@@ -629,9 +666,11 @@ export async function resolveUtilityRoute(
   }
 }
 
-/** The engine a utility call's signed model runs on: the person's ChatGPT plan, or ours. */
+/** The engine a utility call's model runs on: the person's ChatGPT plan, their computer's model, their own coding agent, or ours. */
 export function utilityEngineForModel(model: string): JobEngine {
   if (deviceOfLocalSlug(model)) return 'local'
+  const agent = ownAgentEngineOfWorker(ownAgentWorkerOfSlug(model))
+  if (agent) return agent
   return planModelFromSlug(model) ? 'chatgpt_plan' : 'ours'
 }
 

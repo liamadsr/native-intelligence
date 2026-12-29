@@ -3,7 +3,8 @@
  * Kept apart from the app's code, so the public page that frames a demo
  * (components/demo/demo-frame.tsx) loads none of it.
  */
-export const DEMO_SCREENS = ['ask', 'tasks', 'meeting', 'knowledge', 'contact', 'chat', 'list', 'notes', 'transcript'] as const
+export const DEMO_SCREENS = ['ask', 'tasks', 'meeting', 'knowledge', 'contact', 'chat', 'list', 'notes', 'transcript',
+  'mail', 'teamchat', 'doc', 'calendar', 'table', 'folders', 'deals', 'flows', 'skills', 'booking', 'rankings'] as const
 export type DemoScreen = (typeof DEMO_SCREENS)[number]
 
 /** What the page around the frame sends to change the screen without loading the app again. */
@@ -18,6 +19,8 @@ export const DEMO_READY_MESSAGE = 'ni-demo-ready'
  */
 const HERO_WINDOW = { width: 1440, height: 900 } as const
 const COLUMN_WINDOW = { width: 980, height: 680 } as const
+/** For a screen whose own columns need the room. */
+const WIDE_COLUMN_WINDOW = { width: 1180, height: 740 } as const
 export const DEMO_WINDOWS: Record<DemoScreen, { width: number; height: number }> = {
   ask: HERO_WINDOW,
   tasks: HERO_WINDOW,
@@ -29,6 +32,18 @@ export const DEMO_WINDOWS: Record<DemoScreen, { width: number; height: number }>
   list: { width: 1180, height: 740 },
   notes: COLUMN_WINDOW,
   transcript: COLUMN_WINDOW,
+  mail: WIDE_COLUMN_WINDOW,
+  teamchat: WIDE_COLUMN_WINDOW,
+  doc: WIDE_COLUMN_WINDOW,
+  calendar: WIDE_COLUMN_WINDOW,
+  table: WIDE_COLUMN_WINDOW,
+  folders: WIDE_COLUMN_WINDOW,
+  // Four stages side by side.
+  deals: { width: 1480, height: 760 },
+  flows: WIDE_COLUMN_WINDOW,
+  skills: WIDE_COLUMN_WINDOW,
+  booking: WIDE_COLUMN_WINDOW,
+  rankings: WIDE_COLUMN_WINDOW,
 }
 
 /**
@@ -53,4 +68,6 @@ export const DEMO_CUTS: Partial<Record<DemoScreen, { x: number; y: number; width
   transcript: { x: 248, y: 0, width: 732, height: 644 },
   list: { x: 248, y: 0, width: 932, height: 700 },
   chat: { x: 302, y: 36, width: 624, height: 644 },
+  // Its window has the right column open: the graph is what is between the two.
+  knowledge: { x: 248, y: 0, width: 812, height: 620 },
 }

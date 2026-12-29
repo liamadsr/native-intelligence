@@ -14,7 +14,7 @@
  * which dismisses its card (the Undo).
  */
 import { useCallback, useEffect, useState } from 'react'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import type { KindSummary } from '@/lib/autonomy/records'
 import { LEVEL_WORDS, needsLine, recordLine } from '@/lib/autonomy/lines'
 import type { KindDecision } from '@/lib/autonomy/decide'

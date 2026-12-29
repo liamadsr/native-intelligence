@@ -1539,6 +1539,10 @@ async function localConversationTurn(
 ): Promise<{ decision: Extract<LocalDecision, { kind: 'local' }> | null; fellBack: ChatFellBack | null }> {
   const { resolved } = args
   if (isOwnAgentEngine(resolved.engine)) {
+    // The person's chat during a call, with Meetings set to their own coding
+    // agent: someone waits mid-call, longer than that agent takes to start, so
+    // it is answered here by design (the settings page says so).
+    if (args.turnJobKey === 'meetings') return { decision: null, fellBack: null }
     // Only a turn the person's own agent could have taken fell back: one it
     // never takes by design (ownAgentMayTakeTurn) just runs here.
     if (!ownAgentMayTakeTurn(args.claims)) return { decision: null, fellBack: null }

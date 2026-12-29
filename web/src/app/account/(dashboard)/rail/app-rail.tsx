@@ -48,7 +48,7 @@
  *   Home     (Liam, 11-11: "I think we should add a homepage icon on the
  *            navside for it", back after 11-09's "we don't need this
  *            button"): the chat. Puts away whatever card is in front, as a
- *            page's X and Esc do (front-card.ts minimizeFrontCards: into the tile). Fixed at
+ *            page's X does (front-card.ts minimizeFrontCards: into the tile). Fixed at
  *            the bar's top: not in Customize bar, never dragged, unpinned or
  *            counted in the person's saved order.
  *   a page   opens as `/` opens it (openTarget `page`): full screen in the
@@ -92,7 +92,7 @@
  * Flat cost: no animation, no polling; it redraws when the selected place
  * changes, or the workspace's edition changes.
  */
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { House, LayoutList, Plus, Search, Settings2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { getMountedServerSnapshot, getMountedSnapshot, subscribeMounted, useHasTrafficLights, useIsDesktop } from '@/components/desktop-titlebar'
@@ -107,10 +107,10 @@ import { pagesFor } from '@/lib/chat-cards/page-menu'
 import { openTarget } from '@/lib/chat-cards/open-card'
 import { openSearch } from '@/lib/chat/open-search'
 import { openCreateDialog } from '@/lib/create/open-create'
-import { leaveFullChat } from '@/lib/app-layout'
+import { isFullChat, leaveFullChat } from '@/lib/app-layout'
 import { useModKeyLabel } from '@/lib/hotkeys'
 import { goToFor, goToKeys, keysChips } from '@/lib/shortcuts'
-import { frontCard, mainHistory, minimizeFrontCards, subscribeFrontCard } from '@/components/chat-cards/front-card'
+import { frontCard, frontPageToTop, mainHistory, minimizeFrontCards, subscribeFrontCard } from '@/components/chat-cards/front-card'
 import { backToAgent } from '../chat/current-chat-store'
 import { HOME_PRESS_GOES_TO_AGENT } from '../chat/one-home-decisions'
 import { CardHistory, CardHistoryButtons } from '@/components/chat-cards/card-history'
@@ -118,11 +118,13 @@ import { COLUMN_CARD_SKIN } from '@/components/attention/card-skin'
 import { isDefaultRailPrefs, type RailPrefs } from '@/lib/rail-prefs'
 import { saveRailPrefs, useRailPrefs } from '@/lib/rail-prefs-store'
 import { useInboxUnread } from '@/components/inbox/inbox-store'
+import { useReviewsNeedYou } from '@/components/chat-cards/reviews-needs-store'
 import { useNotifications } from '@/app/account/notification-context'
 import {
   activeRailItem,
   moveRailPage,
   moveRailPageBy,
+  ownPageOfCard,
   railLayout,
   railPagesFor,
   resetRailPrefs,
@@ -279,6 +281,21 @@ function HomeInboxDot() {
   )
 }
 
+/** Reviews' dot: a pull request needs the person (lib/github/needs-you.ts). In the wide layout's column it ends the row. */
+function ReviewsDot({ id, named }: { id: string; named: boolean }) {
+  const { notifications } = useNotifications()
+  const needs = useReviewsNeedYou(notifications.find((n) => n.type.startsWith('github_'))?.id ?? null)
+  if (!needs) return null
+  return (
+    <span
+      id={id}
+      title="Something needs you"
+      data-app-rail-reviews-dot=""
+      className={named ? 'size-2 shrink-0 rounded-full bg-[var(--wide-unread)]' : 'pointer-events-none absolute right-1.5 top-1.5 size-1.5 rounded-full bg-primary ring-2 ring-sidebar'}
+    />
+  )
+}
+
 /** Save the bar (when it changed): the bar moves at once, then the account takes it. */
 function commit(next: RailPrefs | null): boolean {
   if (!next) return false
@@ -312,12 +329,15 @@ function PageButton({
   named?: boolean
 }) {
   const { def, label } = entry
+  // What a screen reader says of the dot: the name above is the button's whole name.
+  const dotId = useId()
   const lone = GROUP_PAGE_ICONS[loneMemberSlug(entry) ?? '']
   const Icon = GROUP_PAGE_ICONS[loneMemberSlug(entry) ?? ''] ?? RAIL_ICONS[def.id] ?? LayoutList
   const button = (
     <button
       type="button"
       aria-label={label}
+      aria-describedby={def.id === 'reviews' ? dotId : undefined}
       aria-current={active ? 'page' : undefined}
       aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
       data-app-rail-item={def.id}
@@ -344,6 +364,7 @@ function PageButton({
       ) : (
         <Icon className="size-[18px]" strokeWidth={1.75} />
       )}
+      {def.id === 'reviews' && <ReviewsDot id={dotId} named={named} />}
     </button>
   )
   return (
@@ -466,7 +487,7 @@ function CustomizeBar({
 }
 
 /**
- * The rail's Home: a page in front goes back into its tile, as its X and Esc
+ * The rail's Home: a page in front goes back into its tile, as its X
  * do (minimizeFrontCards). Pressed on Home with nothing in front, it goes to
  * the agent's chat (docs/plans/one-home.md, decision 6: Home's own button is
  * a way home from a coding chat; one-home-decisions.ts).
@@ -640,9 +661,14 @@ export function AppRail() {
         onOpen={() => {
           // A group: its member last used here, else its default (Liam, 11-11: page groups).
           const slug = members && isPageGroupId(def.id) ? (groupOpenSlug(def.id, members.map((m) => m.slug)) ?? page.slug) : page.slug
+          // Already in front, on screen: back to its main page, whatever is open in it. Under the full chat, the page
+          // comes back as it was left.
+          const front = frontCard()
+          const again = active === def.id && !isFullChat() && !!front && ownPageOfCard(front.spec)?.slug === slug
           openTarget({ type: 'page', slug }, { from: 'rail' })
-          // Already in front: nothing changes, so the page takes the keys back (a click left them on this button).
+          // The page takes the keys back (a click left them on this button).
           if (active === def.id) {
+            if (again) frontPageToTop()
             leaveFullChat()
             focusFrontPage()
           }

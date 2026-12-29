@@ -18,7 +18,7 @@
  */
 import * as React from 'react'
 import { Bookmark, Loader2, Plus, X } from 'lucide-react'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { Input } from '@/components/ui/input'

@@ -20,7 +20,7 @@
  */
 import * as React from 'react'
 import { TrendingUp } from 'lucide-react'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import { Button } from '@/components/ui/button'
 import { PageTitle } from '@/components/views/page-title'
 import { isLiveRankRun, type RankRunView, type RankTrackerView } from '@/lib/seo/rank/view'

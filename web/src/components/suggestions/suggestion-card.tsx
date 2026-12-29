@@ -14,7 +14,7 @@
  *     ("Changed since: status now In Progress. Apply anyway?").
  */
 import { memo, useCallback } from 'react'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import { AlertTriangle, CheckCircle2, Clock } from 'lucide-react'
 import { ProposalCard } from '@/components/capture/proposal-card'
 import { useCurrentMemberId, useWorkspaces } from '@/app/account/workspace-switcher'

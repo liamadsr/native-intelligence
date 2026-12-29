@@ -135,7 +135,7 @@ afterEach(async () => {
 
 const rows = () => [...container.querySelectorAll('[data-row]')].map((r) => r.getAttribute('data-row'))
 const pane = () => container.querySelector('[data-pane]')?.getAttribute('data-pane') ?? null
-const counts = () => fetched.filter((u) => u === '/api/account/email/counts').length
+const counts = () => fetched.filter((u) => u.startsWith('/api/account/email/counts')).length
 const click = (el: Element | null) => act(async () => (el as HTMLElement).click())
 const paneButton = (text: string) => click([...container.querySelectorAll('button')].find((b) => b.textContent === text) ?? null)
 const draftSent = () => paneButton('draft sent')

@@ -18,7 +18,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { AudioLines, Download, Loader2, Pause, Play } from 'lucide-react'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import { openExternalUrl } from '@/lib/open-external'
 import type { CaptureAudioView } from '@/lib/capture-feed/audio'
 

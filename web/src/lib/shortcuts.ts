@@ -142,7 +142,6 @@ export const SHORTCUTS_BESIDES_GO_TO: readonly ShortcutDef[] = [
   { id: 'side-panel', keys: ['mod+\\'], label: 'Show or hide the side panel', section: 'General', scope: 'global' },
   { id: 'settings', keys: ['mod+,'], label: 'Settings', section: 'General', scope: 'global' },
   { id: 'record', keys: ['mod+n'], label: 'Start recording', section: 'General', scope: 'global' },
-  { id: 'close-page', keys: ['escape'], label: 'Put away the page in front', section: 'General', scope: 'page-card' },
   { id: 'card-back', keys: ['mod+['], label: 'Back, in the page in front', section: 'General', scope: 'page-card' },
   { id: 'card-forward', keys: ['mod+]'], label: 'Forward, in the page in front', section: 'General', scope: 'page-card' },
   { id: 'group-previous', keys: ['['], label: 'Previous page in the group (Drive, Calendar, Contacts…)', section: 'General', scope: 'global' },
@@ -152,7 +151,7 @@ export const SHORTCUTS_BESIDES_GO_TO: readonly ShortcutDef[] = [
   { id: 'list-previous', keys: ['k', 'arrowup'], label: 'Previous row', section: 'Lists', scope: 'list' },
   { id: 'list-open', keys: ['enter', 'o'], label: 'Open the row', section: 'Lists', scope: 'list' },
   { id: 'list-select', keys: ['x'], label: 'Select the row', section: 'Lists', scope: 'list' },
-  { id: 'list-clear', keys: ['escape'], label: 'Clear the selection', section: 'Lists', scope: 'list', overrides: 'close-page' },
+  { id: 'list-clear', keys: ['escape'], label: 'Clear the selection', section: 'Lists', scope: 'list' },
   // A task: the row the keyboard is on, or the task open in its panel
   { id: 'task-status', keys: ['s'], label: 'Set status', section: 'Tasks', scope: 'task' },
   { id: 'task-priority', keys: ['p'], label: 'Set priority', section: 'Tasks', scope: 'task' },
@@ -168,7 +167,7 @@ export const SHORTCUTS_BESIDES_GO_TO: readonly ShortcutDef[] = [
   { id: 'mail-search', keys: ['/'], label: 'Search mail', section: 'Mail', scope: 'mail', overrides: 'search' },
   { id: 'mail-next', keys: ['j'], label: 'Next thread', section: 'Mail', scope: 'mail' },
   { id: 'mail-previous', keys: ['k'], label: 'Previous thread', section: 'Mail', scope: 'mail' },
-  { id: 'mail-close', keys: ['escape'], label: 'Close the thread', section: 'Mail', scope: 'mail', overrides: 'close-page' },
+  { id: 'mail-close', keys: ['escape'], label: 'Close the thread', section: 'Mail', scope: 'mail' },
   { id: 'mail-archive', keys: ['e'], label: 'Archive', section: 'Mail', scope: 'mail' },
   { id: 'mail-reply', keys: ['r'], label: 'Reply', section: 'Mail', scope: 'mail' },
   { id: 'mail-reply-all', keys: ['a'], label: 'Reply all', section: 'Mail', scope: 'mail' },
@@ -181,7 +180,7 @@ export const SHORTCUTS_BESIDES_GO_TO: readonly ShortcutDef[] = [
   { id: 'inbox-open', keys: ['enter', 'o'], label: 'Open the item', section: 'Inbox', scope: 'inbox' },
   { id: 'inbox-done', keys: ['e'], label: 'Done', section: 'Inbox', scope: 'inbox' },
   { id: 'inbox-hold', keys: ['h'], label: 'Hold for later', section: 'Inbox', scope: 'inbox' },
-  { id: 'inbox-close', keys: ['escape'], label: 'Close the item', section: 'Inbox', scope: 'inbox', overrides: 'close-page' },
+  { id: 'inbox-close', keys: ['escape'], label: 'Close the item', section: 'Inbox', scope: 'inbox' },
   // Home's Recent | Inbox (page-panel/home-side.ts; docs/plans/hub-panels.md "One Home"): S for Switch, free in both lists.
   { id: 'inbox-switch', keys: ['s'], label: 'Switch to Recent', section: 'Inbox', scope: 'inbox' },
   // The same filter as Recent's (Liam, 11-24): F opens it, Status and Type.

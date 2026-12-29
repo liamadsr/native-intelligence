@@ -39,7 +39,7 @@ vi.mock('@/hooks/use-row-changes', () => ({
     channels.push(opts)
   },
 }))
-vi.mock('sonner', () => ({ toast: Object.assign(vi.fn(), { error: vi.fn() }) }))
+vi.mock('@/lib/toast', () => ({ toast: Object.assign(vi.fn(), { error: vi.fn() }) }))
 // The page reads (owner RLS on local_agent_event): newest first, below `lt` when given.
 const db = vi.hoisted(() => ({ events: [] as Array<{ id: number }>, reads: [] as Array<{ lt: number | null; limit: number }> }))
 vi.mock('@/lib/supabase/client', () => ({

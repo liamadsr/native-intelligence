@@ -1,4 +1,4 @@
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 
 /**
  * The reminder to tell people a conversation is being captured, shown when a capture, a call's

@@ -15,7 +15,7 @@ const hoisted = vi.hoisted(() => ({
   signed: vi.fn(async (path: string, _ttl: number, opts?: { download?: string }) => ({ data: { signedUrl: `https://sb.example/${path}${opts?.download ? `?download=${opts.download}` : ''}` } })),
   download: vi.fn(async () => 'saved'),
 }))
-vi.mock('sonner', () => ({ toast: Object.assign(vi.fn(), { error: vi.fn() }) }))
+vi.mock('@/lib/toast', () => ({ toast: Object.assign(vi.fn(), { error: vi.fn() }) }))
 vi.mock('@/lib/supabase/client', () => ({ createClient: () => ({ storage: { from: () => ({ createSignedUrl: hoisted.signed }) } }) }))
 vi.mock('@/lib/download', () => ({ downloadFile: hoisted.download }))
 vi.mock('@/components/capture/attachments-carousel', () => ({ Lightbox: ({ images }: { images: Array<{ file_name: string }> }) => <div data-lightbox="">{images[0].file_name}</div> }))

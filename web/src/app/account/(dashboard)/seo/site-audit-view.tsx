@@ -19,7 +19,7 @@
  */
 import * as React from 'react'
 import { ScanSearch } from 'lucide-react'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import { PageTitle } from '@/components/views/page-title'
 import { ISSUE_SEVERITIES, isLiveAudit, type SiteAuditView } from '@/lib/seo/audit/view'
 import { cn } from '@/lib/utils'

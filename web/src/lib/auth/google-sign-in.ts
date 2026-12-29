@@ -136,6 +136,9 @@ export function googleAuthorizeUrl(client: GoogleSignInClient, tx: GoogleSignInT
     nonce: hashedNonce(tx.nonce),
     code_challenge: createHash('sha256').update(tx.verifier).digest('base64url'),
     code_challenge_method: 'S256',
+    // Always show Google's list of accounts; without it Google signs in the
+    // browser's only (or default) account without asking.
+    prompt: 'select_account',
   })
   // Admin sign-in asks Google for an account on the admins' domain when they
   // share one (a hint only; the callback's ADMIN_EMAILS check is the gate).

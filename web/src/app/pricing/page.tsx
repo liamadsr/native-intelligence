@@ -169,7 +169,7 @@ export default async function PricingPage() {
                     <td className="p-4 text-center">
                       <a
                         href="/login?mode=signup"
-                        className="inline-flex items-center justify-center rounded-full border border-border px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-accent"
+                        className="inline-flex items-center justify-center rounded-full border border-foreground/15 px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-accent"
                       >
                         Start free trial
                       </a>
@@ -185,7 +185,7 @@ export default async function PricingPage() {
                     <td className="p-4 text-center">
                       <a
                         href="mailto:liam@dial8.ai"
-                        className="inline-flex items-center justify-center rounded-full border border-border px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-accent"
+                        className="inline-flex items-center justify-center rounded-full border border-foreground/15 px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-accent"
                       >
                         Contact us
                       </a>

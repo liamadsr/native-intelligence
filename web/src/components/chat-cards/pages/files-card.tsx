@@ -29,7 +29,7 @@
  */
 import * as React from 'react'
 import { ChevronDown, ExternalLink, Eye, File as FileIcon, FileCode, FileImage, FileSpreadsheet, FileText, Film, FolderInput, Music, Paperclip, Presentation, Upload, X } from 'lucide-react'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import { Input } from '@/components/ui/input'
 import { LocalViewList } from '@/components/views/local-view-list'
 import type { RowMenuItemsOf } from '@/components/views/list/row-menu-items'

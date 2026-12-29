@@ -11,7 +11,8 @@ import {
 } from 'react'
 import { usePathname, useRouter } from 'next/navigation'
 import * as DialogPrimitive from '@radix-ui/react-dialog'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
+import { Button } from '@/components/ui/button'
 import { SettingsShell } from '../settings/settings-shell'
 import { onOAuthCallback, onSoftNavigate } from '@/lib/navigation-events'
 import { getIntegration } from '@/lib/integrations/catalog'
@@ -70,7 +71,16 @@ function SettingsPageWrapper({
 
 // ── Static settings views ──────────────────────────────────────────
 
-const settingsViews: Record<string, React.LazyExoticComponent<React.ComponentType>> = {
+type SettingsView = React.LazyExoticComponent<React.ComponentType>
+
+/**
+ * Every settings page the overlay shows, by sub-path. A new settings page goes
+ * here first: the menu (settings-shell.tsx) only accepts links to these keys
+ * (SettingsPath), so a menu item without a page here doesn't compile.
+ * `__tests__/overlay-resolves-menu.test.tsx` checks the menu and the
+ * settings/**\/page.tsx files against it as well.
+ */
+const settingsPages = {
   '': lazy(() => import('../settings/preferences-view').then(m => ({
     default: () => (
       <SettingsPageWrapper title="Preferences" description="Manage your account preferences and settings.">
@@ -115,10 +125,16 @@ const settingsViews: Record<string, React.LazyExoticComponent<React.ComponentTyp
   // Teams moved to the primary-nav "Teams" view (views/teams-view.tsx); no
   // longer a settings page.
   'environments': lazy(() => import('../settings/environments/environments-view').then(m => ({ default: m.EnvironmentsView }))),
-}
+  'snippets': lazy(() => import('../settings/snippets/snippets-settings-view').then(m => ({ default: m.SnippetsSettingsView }))),
+  'import': lazy(() => import('../settings/import/import-settings-view').then(m => ({ default: m.ImportSettingsView }))),
+} satisfies Record<string, SettingsView>
 
-// Dev Tools — registered ONLY in development so the overlay resolves it (instead
-// of silently falling back to Preferences). Adding it conditionally on
+/** The sub-paths the settings menu may link to ('developer' is registered below, in development only). */
+export type SettingsPath = keyof typeof settingsPages | 'developer'
+
+const settingsViews: Record<string, SettingsView> = { ...settingsPages }
+
+// Dev Tools — registered ONLY in development so the overlay resolves it. Adding it conditionally on
 // `process.env.NODE_ENV`, which the build inlines, lets webpack dead-code-
 // eliminate the import from production bundles entirely — the view can never be
 // loaded or rendered in prod, even via a direct openSettings('developer') call.
@@ -138,7 +154,7 @@ if (process.env.NODE_ENV !== 'production') {
 
 // Integration name/description come from the shared catalog. This map used to
 // be hand-maintained here, and an omission was SILENT — resolveView() returned
-// null and the overlay fell back to Preferences, so the integration looked
+// null and the overlay (then) showed Preferences, so the integration looked
 // missing when opened from the dashboard. HubSpot, Asana and Jira each shipped
 // that bug. `__tests__/overlay-resolves-catalog.test.tsx` derives its cases
 // from INTEGRATION_CATALOG so the omission can't come back silently.
@@ -160,11 +176,13 @@ const LazyMcpConnector = lazy(() =>
  * The sub-path a settings link means today. Integrations became Connectors
  * (2026-10-22): `integrations` and `integrations/{…}` (old links, a desktop
  * soft navigation, a stored deep link) land on `connectors` and
- * `connectors/{…}`, so nothing that still says integrations falls through
- * to Preferences.
+ * `connectors/{…}`. A query, a hash and a trailing slash name no other page
+ * (`models?tab=engines` is `models`), so they are dropped.
  */
 export function normalizeSettingsSubPath(subPath: string): string {
   return subPath
+    .replace(/[?#].*$/, '')
+    .replace(/\/+$/, '')
     .replace(/^integrations(?=\/|$)/, 'connectors')
     // Read anywhere moved into Voice (2026-10-22), like its page's redirect.
     .replace(/^read-anywhere$/, 'voice')
@@ -184,7 +202,7 @@ export const SETTINGS_MOVED_TO_PAGES: Readonly<Record<string, string>> = {
 
 /** The `/` page a settings sub-path moved to, or null. */
 export function movedSettingsPage(subPath: string): string | null {
-  const key = normalizeSettingsSubPath(subPath.replace(/[?#].*$/, '')).replace(/\/+$/, '')
+  const key = normalizeSettingsSubPath(subPath)
   return Object.hasOwn(SETTINGS_MOVED_TO_PAGES, key) ? SETTINGS_MOVED_TO_PAGES[key] : null
 }
 
@@ -197,7 +215,8 @@ function openMovedSettingsPage(subPath: string, from: string): boolean {
 }
 
 /**
- * Resolve a sub-path to a component. Returns null if unknown.
+ * Resolve a sub-path to a component. Returns null if unknown, and the overlay
+ * then says so (UnknownSettingsPage).
  *
  * Exported for `__tests__/overlay-resolves-catalog.test.tsx`, which asserts
  * every catalog pair resolves here rather than falling through to Preferences.
@@ -205,7 +224,7 @@ function openMovedSettingsPage(subPath: string, from: string): boolean {
 export function resolveView(rawSubPath: string): React.ReactNode | null {
   const subPath = normalizeSettingsSubPath(rawSubPath)
   // Static match
-  const StaticView = settingsViews[subPath]
+  const StaticView = Object.hasOwn(settingsViews, subPath) ? settingsViews[subPath] : undefined
   if (StaticView) return <StaticView />
 
   // A connected MCP server: connectors/mcp/{serverId}
@@ -226,6 +245,23 @@ export function resolveView(rawSubPath: string): React.ReactNode | null {
   }
 
   return null
+}
+
+/**
+ * A sub-path the overlay has no page for. It says so and offers the page's own
+ * address. It used to show Preferences, which hid every page missing from the
+ * overlay behind the wrong one.
+ */
+function UnknownSettingsPage({ onOpenFullPage }: { onOpenFullPage: () => void }) {
+  return (
+    <div data-settings-unknown="" className="mx-auto max-w-2xl px-8 py-8">
+      <h1 className="text-lg font-semibold">This page can&apos;t be shown here</h1>
+      <p className="mt-1 text-sm text-muted-foreground">Pick another page in the menu, or try opening this one on its own.</p>
+      <Button variant="outline" size="sm" className="mt-4" onClick={onOpenFullPage}>
+        Open the full page
+      </Button>
+    </div>
+  )
 }
 
 function SettingsLoader() {
@@ -342,7 +378,14 @@ export function SettingsOverlayProvider({ children }: { children: ReactNode }) {
                   scrolls by trackpad and wheel. */}
               <div className="scrollbar-hide h-full overflow-y-auto">
                 <Suspense fallback={<SettingsLoader />}>
-                  {resolved ?? (() => { const Default = settingsViews['']; return Default ? <Default /> : null })()}
+                  {resolved ?? (
+                    <UnknownSettingsPage
+                      onOpenFullPage={() => {
+                        setIsOpen(false)
+                        router.push(`/account/settings/${subPath}`)
+                      }}
+                    />
+                  )}
                 </Suspense>
               </div>
             </SettingsShell>

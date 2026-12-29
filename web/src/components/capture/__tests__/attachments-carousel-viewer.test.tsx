@@ -23,7 +23,7 @@ vi.mock('@/lib/supabase/client', () => ({
     storage: { from: () => ({ createSignedUrl: async (path: string) => ({ data: { signedUrl: `https://x/${path}` } }) }) },
   }),
 }))
-vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn() } }))
+vi.mock('@/lib/toast', () => ({ toast: { error: vi.fn(), success: vi.fn() } }))
 
 import { AttachmentsCarousel } from '../attachments-carousel'
 

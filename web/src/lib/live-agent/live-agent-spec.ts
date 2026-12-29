@@ -33,6 +33,7 @@ import { backgroundPlanSpec, planModelFromSlug, type ChatGptPlanSpec } from '@/l
 import { surfaceModel } from '@/lib/ai/model-defaults'
 import { resolveJob } from '@/lib/ai/jobs/resolve'
 import { deviceOfLocalSlug, localWindowTokens } from '@/lib/local-agent/local-model-wire'
+import { ownAgentWorkerOfSlug } from '@/lib/local-agent/own-agent-slug'
 import { readDeviceModel } from '@/lib/local-agent/local-model-calls'
 import { gatewayTelemetryValues, type GatewayTelemetryValues } from '@/lib/ai/gateway-telemetry'
 import { getLiveAgentResolverDefinition, getToolDefinition } from '@/lib/ai/tool-registry'
@@ -416,10 +417,11 @@ export async function rebuildLiveAgentSpec(
   // Gateway switch takes it away; an eval capture still has none.
   const planModel = planModelFromSlug(claims.model)
   // The model on the person's computer: no reviewer of ours reads what it
-  // sends out, so the web stays off, as on a chat turn there.
+  // sends out, so the web stays off, as on a chat turn there. The same on the
+  // person's own coding agent, which is given none of the web's tools.
   const localDevice = deviceOfLocalSlug(claims.model)
   // A call's capture reads nothing from the web (./call-capture-fence.ts).
-  const webAccess = state.callCapture || localDevice ? false : planModel !== null ? !state.isEvalCapture : liveAgentWebAccess(state.isEvalCapture)
+  const webAccess = state.callCapture || localDevice || ownAgentWorkerOfSlug(claims.model) ? false : planModel !== null ? !state.isEvalCapture : liveAgentWebAccess(state.isEvalCapture)
   const composed = composeLiveAgentSystemPrompt({
     recipe: state.recipe,
     assistOnly: state.assistOnly,

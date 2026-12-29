@@ -42,6 +42,8 @@ export interface TasksCardControls {
   setScope: (scope: ActionScope) => void
   /** To a place inside the card: a step in its history. */
   go: (place: TasksPlace) => void
+  /** Close the record open over where the card is, if any (a step). */
+  closeRecord: () => void
   /** Put the card full screen (a record opened over the page as its own card is in front). */
   show: () => void
 }

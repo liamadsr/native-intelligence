@@ -24,7 +24,7 @@ import {
 import { LOCAL_STT_MODULE_ID } from '@/lib/local-modules'
 import { useLocalModule } from '@/hooks/use-local-module'
 import { LocalModuleLink, LocalModuleRow } from '@/components/desktop/local-module-row'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import { VoiceIdService, type SpeakerIdentification, type AutoAcceptDelay, type TrustTier, getTrustTier, getTrustTierLabel, getNextTierThreshold } from '@/lib/voice-id-service'
 import { SpeakerContactSearch } from '@/components/desktop/speaker-contact-search'
 import { Switch } from '@/components/ui/switch'

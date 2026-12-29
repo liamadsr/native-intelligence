@@ -17,7 +17,7 @@
  */
 import { useEffect, useRef, useState } from 'react'
 import { Paperclip } from 'lucide-react'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import { useOptionalRecordingStable } from '@/hooks/recording-context'
 import { uploadAttachments } from '@/lib/attachments/upload-client'
 import { announceCaptureAttachments, dragHasFiles, dropZoneOf, filesFromTransfer } from '@/lib/attachments/dropped-files'
