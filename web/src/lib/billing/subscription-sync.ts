@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type Stripe from 'stripe'
+import * as Sentry from '@sentry/nextjs'
 
 /**
  * Mirror of the Stripe webhook's subscription handling
@@ -9,7 +10,16 @@ import type Stripe from 'stripe'
  * yet they would be bounced straight back to the wall. So the confirm route
  * writes the same row the webhook will — the upsert is keyed on
  * stripe_subscription_id, so whichever lands second is a no-op.
+ *
+ * WHICH PLAN a subscription is on comes from its Stripe price. Nobody here looks
+ * a plan up: write `stripe_price_id`, and the database finds the plan in
+ * plan_prices, old prices included (migration 749's trigger).
  */
+
+/** The Stripe price a subscription is on. */
+export function subscriptionPriceId(sub: Stripe.Subscription): string | null {
+  return sub.items?.data?.[0]?.price?.id ?? null
+}
 
 export function subscriptionPeriod(sub: Stripe.Subscription): { start: string | null; end: string | null } {
   const legacy = sub as unknown as { current_period_start?: number | null; current_period_end?: number | null }
@@ -39,22 +49,36 @@ export async function upsertSubscriptionFromStripe(
       current_period_start: period.start,
       current_period_end: period.end,
       cancel_at_period_end: sub.cancel_at_period_end,
+      ...subscriptionPriceFields(sub),
     },
     { onConflict: 'stripe_subscription_id' },
   )
+  if (!error) await reportUnknownPrice(service, sub)
   return { error: error?.message ?? null }
 }
 
-/** Put the user on the subscriber AI plan (what the webhook does on activation). */
-export async function assignSubscriberPlan(service: SupabaseClient, userId: string): Promise<void> {
-  const { data: plan } = await service
-    .from('ai_plan_definitions')
-    .select('id')
-    .eq('purchase_action', 'subscription')
-    .limit(1)
-    .maybeSingle()
-  if (!plan) return
-  await service
-    .from('ai_user_plans')
-    .upsert({ user_id: userId, plan_id: plan.id, is_active: true, admin_override: false }, { onConflict: 'user_id' })
+/** The columns that say what a subscription is on. Without a schedule in Stripe nothing is waiting either. */
+export function subscriptionPriceFields(sub: Stripe.Subscription): { stripe_price_id?: string; scheduled_stripe_price_id?: null } {
+  const price = subscriptionPriceId(sub)
+  return { ...(price ? { stripe_price_id: price } : {}), ...(sub.schedule ? {} : { scheduled_stripe_price_id: null }) }
+}
+
+/** A Stripe price that is no plan's: the person keeps the plan they had, and we hear about it. */
+export async function reportUnknownPrice(service: SupabaseClient, sub: Stripe.Subscription): Promise<boolean> {
+  const price = subscriptionPriceId(sub)
+  if (!price) return false
+  const { data, error } = await service.from('plan_prices').select('id').eq('stripe_price_id', price).maybeSingle()
+  if (error || data) return false
+  console.error(`[billing] subscription ${sub.id} is on a Stripe price no plan has: ${price}`)
+  Sentry.captureMessage(`[billing] a subscription is on a Stripe price no plan has: ${price} (${sub.id})`, 'warning')
+  return true
+}
+
+/**
+ * Write the plan a person's subscriptions give them now to ai_user_plans, or the
+ * free plan when none does (sync_user_plan, migration 749).
+ */
+export async function syncUserPlan(service: SupabaseClient, userId: string): Promise<void> {
+  const { error } = await service.rpc('sync_user_plan', { p_user_id: userId })
+  if (error) console.error(`[billing] sync_user_plan failed for ${userId}:`, error.message)
 }

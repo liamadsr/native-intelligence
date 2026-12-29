@@ -213,4 +213,26 @@ describe.skipIf(!PGlite)('migration 749 on Postgres', () => {
     // Not for the free or the hidden plan.
     await expect(db.exec(`select public.save_plan_price('${OLD_PLAN}', 'month', 100, null, 'Test')`)).rejects.toThrow(/not a plan with a price/)
   })
+
+  it('saves a plan and its prices together, or nothing of it', async () => {
+    const max = (await one<{ id: string }>(`select id from public.ai_plan_definitions where name = 'plan_max'`)).id
+    const save = (fields: object, prices: object[], plan = max) =>
+      db.query(`select * from public.save_plan('${plan}', '${JSON.stringify(fields)}', '${JSON.stringify(prices)}', 'Test')`)
+    const now = () => one<{ display_name: string; cap: number; trial_days: number; f: string; month: number }>(`select p.display_name, p.monthly_cost_limit_usd::float cap, p.trial_days, array_to_string(p.feature_highlights, '|') f,
+      (select amount_cents from public.plan_prices r where r.plan_id = p.id and r.interval = 'month' and r.active) as month from public.ai_plan_definitions p where p.id = '${max}'`)
+
+    const { rows } = await save({ display_name: 'Max', feature_highlights: ['One', 'Two'], monthly_cost_limit_usd: 160, trial_days: 3 }, [{ interval: 'month', amount_cents: 22000, stripe_price_id: 'price_max_220', move: false }])
+    expect(rows).toMatchObject([{ price_interval: 'month', retired_stripe_price_id: 'price_max_month', moving: 0 }])
+    expect(await now()).toEqual({ display_name: 'Max', cap: 160, trial_days: 3, f: 'One|Two', month: 22000 })
+
+    // The second price is one Stripe already gave another row: the name and the first price stay too.
+    await expect(
+      save({ display_name: 'Broken' }, [{ interval: 'month', amount_cents: 23000, stripe_price_id: 'price_max_230' }, { interval: 'year', amount_cents: 250000, stripe_price_id: 'price_pro_month' }]),
+    ).rejects.toThrow()
+    expect(await now()).toMatchObject({ display_name: 'Max', month: 22000 })
+
+    // The free plan has words but takes no limit from here, and no price.
+    await save({ display_name: 'Free', monthly_cost_limit_usd: 99 }, [], FREE_PLAN)
+    expect((await one<{ cap: number }>(`select monthly_cost_limit_usd::float cap from public.ai_plan_definitions where id = '${FREE_PLAN}'`)).cap).toBe(1)
+  })
 })

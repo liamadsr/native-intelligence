@@ -7,26 +7,24 @@ import { PageLayout } from '@/components/page-layout'
 import { CompareLinks } from '@/components/compare-links'
 import { StructuredData } from '@/components/structured-data'
 import {
-  VS_COMPETITOR_SLUGS,
   NI_STRENGTHS,
   getCompetitor,
+  withOurPrice,
   type Cell,
   type Competitor,
 } from '@/data/vs-competitors'
 import { hasDownload } from '@/lib/app-download'
 import { appUrl } from '@/lib/app-url'
-import { SEAT_PRICE_USD } from '@/lib/billing/access'
+import { lowestMonthly, money, type PlansData } from '@/lib/billing/plans'
+import { getPlans } from '@/lib/billing/plans.server'
 import { FREE_ACCOUNT_LINE } from '@/lib/billing/free-account'
 
 const BASE_URL = appUrl()
 
-// Only the listed competitors: any other slug is a 404, including ones that
-// would hit an inherited property on COMPETITORS ('constructor', 'toString').
-export const dynamicParams = false
-
-export function generateStaticParams() {
-  return VS_COMPETITOR_SLUGS.map((competitor) => ({ competitor }))
-}
+// Rendered when asked for: our price is a row an admin changes with no release.
+// Only the listed competitors exist: getCompetitor answers undefined for any
+// other slug, inherited names ('constructor') included, and the page is a 404.
+export const dynamic = 'force-dynamic'
 
 export async function generateMetadata({
   params,
@@ -282,7 +280,8 @@ function Faqs({ competitor }: { competitor: Competitor }) {
   )
 }
 
-function Cta() {
+function Cta({ plans }: { plans: PlansData | null }) {
+  const ours = lowestMonthly(plans)
   return (
     <section className="px-6 lg:px-8 py-20 relative">
       <SectionDivider />
@@ -292,7 +291,7 @@ function Cta() {
         </h2>
         <p className="mt-4 text-lg text-muted-foreground max-w-2xl mx-auto">
           Bot-free capture, live help on the call, and a CRM that fills itself in.
-          {FREE_ACCOUNT_LINE} Our agent is ${SEAT_PRICE_USD} per seat a month.
+          {` ${FREE_ACCOUNT_LINE}`}{ours !== null && ` Our agent starts at ${money(ours)} per seat a month.`}
         </p>
         <div className="mt-8 flex flex-col sm:flex-row items-center justify-center gap-3">
           {hasDownload() && (
@@ -352,8 +351,10 @@ export default async function VsCompetitorPage({
   params: Promise<{ competitor: string }>
 }) {
   const { competitor: slug } = await params
-  const competitor = getCompetitor(slug)
-  if (!competitor) notFound()
+  const found = getCompetitor(slug)
+  if (!found) notFound()
+  const plans = await getPlans()
+  const competitor = withOurPrice(found, plans)
 
   return (
     <PageLayout>
@@ -368,7 +369,7 @@ export default async function VsCompetitorPage({
         <TheirStrengths competitor={competitor} />
         <DialWins competitor={competitor} />
         <Faqs competitor={competitor} />
-        <Cta />
+        <Cta plans={plans} />
         <CompareNav current={competitor.slug} />
       </main>
       <Footer />

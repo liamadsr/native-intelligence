@@ -24,7 +24,8 @@
 --   next_ai_reset(user), renew_ai_usage(user)
 --                        AI starts again every month, inside a yearly period
 --                        too, and changing plan keeps what has been used.
---   save_plan_price(...) a new price in, the old one retired, together.
+--   save_plan(...)       one save on the admin page: a new price in, the old one
+--                        retired and the plan's own fields, together.
 --   log_ai_usage         credits are spent at cost plus the percentage. Credits
 --                        people have today go on being spent at cost.
 --
@@ -482,11 +483,47 @@ begin
 end;
 $$;
 
-revoke execute on function public.subscription_plan_id(uuid), public.sync_user_plan(uuid), public.next_ai_reset(uuid),
+-- One save on the admin page: the plan's own fields and its prices, all of it or
+-- nothing. p_prices: [{ interval, amount_cents (null: no longer sold), stripe_price_id, move }].
+create or replace function public.save_plan(p_plan_id uuid, p_fields jsonb, p_prices jsonb, p_by text)
+returns table (price_interval text, price_id uuid, retired_stripe_price_id text, moving integer)
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_price jsonb;
+begin
+  update public.ai_plan_definitions p set
+    display_name = coalesce(p_fields ->> 'display_name', p.display_name),
+    description = coalesce(p_fields ->> 'description', p.description),
+    cta_label = coalesce(p_fields ->> 'cta_label', p.cta_label),
+    feature_highlights = case when p_fields ? 'feature_highlights'
+      then array(select jsonb_array_elements_text(p_fields -> 'feature_highlights')) else p.feature_highlights end,
+    is_visible = coalesce((p_fields ->> 'is_visible')::boolean, p.is_visible),
+    monthly_cost_limit_usd = case when p.purchase_action = 'plan'
+      then coalesce((p_fields ->> 'monthly_cost_limit_usd')::numeric, p.monthly_cost_limit_usd) else p.monthly_cost_limit_usd end,
+    trial_days = coalesce((p_fields ->> 'trial_days')::integer, p.trial_days),
+    updated_at = now()
+  where p.id = p_plan_id;
+  if not found then
+    raise exception 'save_plan: no plan %', p_plan_id;
+  end if;
+
+  for v_price in select * from jsonb_array_elements(coalesce(p_prices, '[]'::jsonb)) loop
+    return query
+      select v_price ->> 'interval', s.price_id, s.retired_stripe_price_id, s.moving
+      from public.save_plan_price(p_plan_id, v_price ->> 'interval', (v_price ->> 'amount_cents')::integer,
+                                  v_price ->> 'stripe_price_id', p_by, coalesce((v_price ->> 'move')::boolean, false)) s;
+  end loop;
+end;
+$$;
+
+revoke execute on function public.save_plan(uuid, jsonb, jsonb, text), public.subscription_plan_id(uuid), public.sync_user_plan(uuid), public.next_ai_reset(uuid),
   public.renew_ai_usage(uuid), public.reset_expired_ai_user_plans(), public.subscription_set_plan(),
   public.ai_user_plan_starts_paying(), public.save_plan_price(uuid, text, integer, text, text, boolean)
   from public, anon, authenticated;
-grant execute on function public.subscription_plan_id(uuid), public.sync_user_plan(uuid), public.next_ai_reset(uuid),
+grant execute on function public.save_plan(uuid, jsonb, jsonb, text), public.subscription_plan_id(uuid), public.sync_user_plan(uuid), public.next_ai_reset(uuid),
   public.renew_ai_usage(uuid), public.reset_expired_ai_user_plans(), public.save_plan_price(uuid, text, integer, text, text, boolean)
   to service_role;
 

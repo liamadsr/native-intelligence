@@ -7,6 +7,8 @@ import { createRoot, type Root } from 'react-dom/client'
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 import { closeUsageLimit, openUsageLimit } from '@/lib/usage-limit-store'
+import { PlansProvider } from '@/hooks/use-plans'
+import { PLANS } from '@/test/plans'
 import { UsageLimitDialog } from '../usage-limit-dialog'
 
 describe('UsageLimitDialog', () => {
@@ -16,7 +18,7 @@ describe('UsageLimitDialog', () => {
     container = document.createElement('div')
     document.body.append(container)
     root = createRoot(container)
-    act(() => root.render(h(UsageLimitDialog)))
+    act(() => root.render(h(PlansProvider, { plans: PLANS, children: h(UsageLimitDialog) })))
   })
   afterEach(() => {
     act(() => closeUsageLimit())
@@ -27,8 +29,8 @@ describe('UsageLimitDialog', () => {
   it('says when the month starts again, and sells credits', () => {
     act(() => openUsageLimit({ reason: 'cost_limit_exceeded', isPaidPlan: true, usageResetDate: '2026-12-31T12:00:00Z' }))
     const dialog = document.querySelector('[role="dialog"]')!
-    expect(dialog.querySelector('h2')!.textContent).toBe("You've used up this month's tokens")
+    expect(dialog.querySelector('h2')!.textContent).toBe('You’ve used this month’s AI')
     expect(dialog.textContent).toContain('December 31')
-    expect([...dialog.querySelectorAll('button')].map((b) => b.textContent)).toEqual(expect.arrayContaining(['$5', '$10', '$25', '$50', 'Got it']))
+    expect([...dialog.querySelectorAll('button')].map((b) => b.textContent)).toEqual(expect.arrayContaining(['$10', '$25', '$50', '$100', 'Not now', 'See plans']))
   })
 })

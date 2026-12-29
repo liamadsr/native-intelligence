@@ -15,10 +15,10 @@
  *    Never call something missing that the vendor ships on a higher plan.
  *  - Where a capability could not be found in published material, say what the
  *    vendor does offer rather than asserting a gap.
- *  - Our own price comes from the billing constants, so it cannot drift from
- *    what checkout charges.
+ *  - Our own price is never written here: withOurPrice puts it in from the plans,
+ *    so it is what checkout charges.
  */
-import { SEAT_PRICE_USD } from '@/lib/billing/access'
+import { lowestMonthly, money, type PlansData } from '@/lib/billing/plans'
 
 // /vs/gong was retired on 2026-11-14 with the sales positioning: it 308s to
 // the homepage (next.config.mjs). The four notetaker comparisons stay until
@@ -75,16 +75,19 @@ export interface Competitor {
   faqs: Faq[]
 }
 
+const OUR_PRICE_CELL = '{our price}'
+/** After "one seat": " at $X per seat a month". */
+const AT_OUR_PRICE = '{at our price}'
+
 // Native Intelligence's own facts. Reused as the left column across every comparison so
-// the story stays consistent; the price comes from billing.
+// the story stays consistent; OUR_PRICE_CELL and AT_OUR_PRICE stand for the
+// price until withOurPrice fills them in.
 const NI = {
   // Compact form used inside the comparison matrix price cell.
-  startingPriceShort: `Free account, or $${SEAT_PRICE_USD}/user/mo with our agent`,
+  startingPriceShort: `Free account${OUR_PRICE_CELL}`,
   platforms: 'macOS + iOS apps, plus web (Windows waitlist)',
 }
 
-/** Our seat price in prose: "$99 per seat a month". */
-const SEAT = `$${SEAT_PRICE_USD} per seat a month`
 
 // Rows that describe Native Intelligence and are identical across every competitor. The
 // competitor cell is filled in per-vendor below.
@@ -247,7 +250,7 @@ export const COMPETITORS: Record<CompetitorSlug, Competitor> = {
     metaTitle: 'Otter.ai Alternative for Sales Teams | Native Intelligence',
     metaDescription:
       'An Otter.ai alternative for sales teams: live help on every call, deal history on request, and a CRM that updates itself, with no bot joining.',
-    verdict: `Otter.ai is a mature, widely used platform with excellent transcription, apps on every platform, and a Live Assist feature that shows reps private tip cards from their own playbooks and battlecards during a call. Live Assist and Otter’s sales notetaker are Enterprise features. Native Intelligence puts live help, every deal’s history and a CRM that updates itself into one seat at ${SEAT}, and records every call from your Mac without a bot.`,
+    verdict: `Otter.ai is a mature, widely used platform with excellent transcription, apps on every platform, and a Live Assist feature that shows reps private tip cards from their own playbooks and battlecards during a call. Live Assist and Otter’s sales notetaker are Enterprise features. Native Intelligence puts live help, every deal’s history and a CRM that updates itself into one seat${AT_OUR_PRICE}, and records every call from your Mac without a bot.`,
     matrix: [
       row('botFree', 'Bot-free through its Mac and Windows apps; a bot for web meetings'),
       row('liveHelp', 'Live Assist tip cards from your playbooks (Enterprise only)'),
@@ -289,7 +292,7 @@ export const COMPETITORS: Record<CompetitorSlug, Competitor> = {
       },
       {
         q: 'Which should I choose?',
-        a: `For transcription on every platform, or an enterprise rollout with Live Assist, Otter is a solid choice. For a small team that wants live help, deal history and a self-updating CRM in one seat at ${SEAT}, choose Native Intelligence.`,
+        a: `For transcription on every platform, or an enterprise rollout with Live Assist, Otter is a solid choice. For a small team that wants live help, deal history and a self-updating CRM in one seat${AT_OUR_PRICE}, choose Native Intelligence.`,
       },
     ],
   },
@@ -304,7 +307,7 @@ export const COMPETITORS: Record<CompetitorSlug, Competitor> = {
     metaTitle: 'Fireflies Alternative for Sales Teams | Native Intelligence',
     metaDescription:
       'A Fireflies.ai alternative for sales teams: no bot in your calls, your playbook on screen while you talk, and a CRM that updates itself.',
-    verdict: `Fireflies.ai is a capable meeting assistant with the broadest ecosystem here, more than 240 integrations, and sales features on its Business plan: Autofill drafts for your CRM, Deal Intelligence for HubSpot and Salesforce, and Sales Assist answers from your knowledge base during calls. Most of that sits on Business, and Sales Assist needs its bot in the call. Native Intelligence records every call without a bot, puts your playbook on screen while you talk, and updates the CRM itself, in one seat at ${SEAT}.`,
+    verdict: `Fireflies.ai is a capable meeting assistant with the broadest ecosystem here, more than 240 integrations, and sales features on its Business plan: Autofill drafts for your CRM, Deal Intelligence for HubSpot and Salesforce, and Sales Assist answers from your knowledge base during calls. Most of that sits on Business, and Sales Assist needs its bot in the call. Native Intelligence records every call without a bot, puts your playbook on screen while you talk, and updates the CRM itself, in one seat${AT_OUR_PRICE}.`,
     matrix: [
       row('botFree', 'Bot by default; its desktop app and Chrome extension skip it'),
       row('liveHelp', 'Live Assist on paid plans; Sales Assist on bot calls (Business)'),
@@ -361,7 +364,7 @@ export const COMPETITORS: Record<CompetitorSlug, Competitor> = {
     metaTitle: 'Fathom Alternative for Sales Teams | Native Intelligence',
     metaDescription:
       'A Fathom alternative for sales teams: no bot on any call, your playbook on screen while you talk, and a CRM that updates itself after every call.',
-    verdict: `Fathom is a strong, generous notetaker, now part of Superhuman: a usable free plan, clean summaries and follow-up emails, and on its Business plan a Deal View that gathers every call on a HubSpot or Salesforce deal with an AI summary and field sync. It joins calls with a bot by default, and its live help today is a running summary, with real-time coaching announced. Native Intelligence records every call without a bot, puts your playbook on screen while you talk, and updates the CRM after each call, in one seat at ${SEAT}.`,
+    verdict: `Fathom is a strong, generous notetaker, now part of Superhuman: a usable free plan, clean summaries and follow-up emails, and on its Business plan a Deal View that gathers every call on a HubSpot or Salesforce deal with an AI summary and field sync. It joins calls with a bot by default, and its live help today is a running summary, with real-time coaching announced. Native Intelligence records every call without a bot, puts your playbook on screen while you talk, and updates the CRM after each call, in one seat${AT_OUR_PRICE}.`,
     matrix: [
       row('botFree', 'Bot by default; bot-free on Mac'),
       row('liveHelp', 'Live summaries on Mac; real-time coaching announced'),
@@ -412,4 +415,19 @@ export const COMPETITORS: Record<CompetitorSlug, Competitor> = {
 /** The listed vendor for a slug; never an inherited property ("constructor", "toString"). */
 export function getCompetitor(slug: string): Competitor | undefined {
   return Object.hasOwn(COMPETITORS, slug) ? COMPETITORS[slug as CompetitorSlug] : undefined
+}
+
+/** A comparison with our price in it. Without the plans it says what is true without one. */
+export function withOurPrice(competitor: Competitor, plans: PlansData | null): Competitor {
+  const cents = lowestMonthly(plans)
+  const fill = (text: string) =>
+    text
+      .replaceAll(OUR_PRICE_CELL, cents === null ? ', or a paid plan with our agent' : `, or from ${money(cents)}/user/mo with our agent`)
+      .replaceAll(AT_OUR_PRICE, cents === null ? '' : ` from ${money(cents)} per seat a month`)
+  return {
+    ...competitor,
+    verdict: fill(competitor.verdict),
+    matrix: competitor.matrix.map((r) => ({ ...r, ni: typeof r.ni === 'string' ? fill(r.ni) : r.ni })),
+    faqs: competitor.faqs.map((f) => ({ q: f.q, a: fill(f.a) })),
+  }
 }

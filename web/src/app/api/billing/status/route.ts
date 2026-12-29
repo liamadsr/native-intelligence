@@ -1,147 +1,104 @@
 import { NextResponse } from 'next/server'
-import { createClient } from '@/lib/supabase/server'
+import { isGrantedSubscriptionId, isNiStaff } from '@/lib/billing/access'
+import type { BillingStatus } from '@/lib/billing/status'
+import { openSignupOn, readMyFreeAccount } from '@/lib/billing/free-account.server'
+import { billingUser } from '@/lib/billing/route'
+import type { PlanInterval } from '@/lib/billing/plans'
+import { getServiceClient } from '@/lib/supabase/service'
 import { pickSubscriptionRow, type SubscriptionRow } from './pick-subscription'
-import { isNiStaff } from '@/lib/billing/access'
-import { readMyFreeAccount } from '@/lib/billing/free-account.server'
 
+type Row = SubscriptionRow & { plan_id: string | null; stripe_price_id: string | null; scheduled_stripe_price_id: string | null }
+interface PriceRow {
+  stripe_price_id: string
+  interval: PlanInterval
+  amount_cents: number
+  plan: { id: string; display_name: string }
+}
+
+/**
+ * What Settings › Billing shows about one person. The AI is a share of the month,
+ * never dollars. The plans themselves are not in here: they are the page's
+ * (lib/billing/plans.server.ts).
+ */
 export async function GET() {
-  const supabase = await createClient()
-  const {
-    data: { user },
-    error: authError,
-  } = await supabase.auth.getUser()
+  const who = await billingUser()
+  if ('response' in who) return who.response
+  const { user, supabase } = who
 
-  if (authError || !user) {
-    return NextResponse.json({ error: 'Authentication required' }, { status: 401 })
-  }
-
-  // Fetch subscription, plan, usage, and credit balance in parallel
-  const [
-    { data: subscriptionRows },
-    { data: userPlan },
-    { data: plans },
-    { data: credits },
-    freeAccount,
-  ] = await Promise.all([
+  const [{ data: rows }, { data: userPlan }, { data: credits }, freeAccount, freeOpen] = await Promise.all([
     // All rows, not newest-first limit 1: a canceled row can be newer than an
-    // active one, and granted + real Stripe rows coexist. pickSubscriptionRow
-    // applies the same preference order the SQL (mig 199) uses.
+    // active one, and granted + real Stripe rows coexist.
     supabase
       .from('subscriptions')
-      .select('status, stripe_subscription_id, stripe_customer_id, current_period_start, current_period_end, cancel_at_period_end, created_at')
+      .select('status, stripe_subscription_id, stripe_customer_id, current_period_start, current_period_end, cancel_at_period_end, created_at, plan_id, stripe_price_id, scheduled_stripe_price_id')
       .eq('user_id', user.id),
     supabase
       .from('ai_user_plans')
-      .select('current_period_cost_usd, current_period_tokens, current_period_requests, usage_reset_date, ai_plan_definitions(name, display_name, monthly_cost_limit_usd, description, feature_highlights)')
+      .select('current_period_cost_usd, usage_reset_date, ai_plan_definitions(id, name, display_name, monthly_cost_limit_usd)')
       .eq('user_id', user.id)
       .maybeSingle(),
-    supabase
-      .from('ai_plan_definitions')
-      .select('name, display_name, description, feature_highlights, price_display, price_subtext, monthly_cost_limit_usd, stripe_price_id, badge_text, sort_order')
-      .eq('is_visible', true)
-      .order('sort_order', { ascending: true }),
-    supabase
-      .from('ai_user_credits')
-      .select('balance_usd, lifetime_granted_usd, lifetime_consumed_usd, last_synced_at')
-      .eq('user_id', user.id)
-      .maybeSingle(),
+    supabase.from('ai_user_credits').select('balance_usd').eq('user_id', user.id).maybeSingle(),
     readMyFreeAccount(supabase),
+    openSignupOn(),
   ])
 
-  // Determine effective plan
-  const subscription = pickSubscriptionRow(
-    subscriptionRows as SubscriptionRow[] | null,
-  )
+  const picked = pickSubscriptionRow(rows as Row[] | null)
+  const active = !!picked && (picked.status === 'active' || picked.status === 'trialing')
+  const pastDue = !!picked && (picked.status === 'past_due' || picked.status === 'unpaid')
   const staff = isNiStaff(user.email)
-  const subscriptionActive =
-    !!subscription && ['active', 'trialing'].includes(subscription.status)
-  // Staff are entitled without a subscription row (see lib/billing/access).
-  const hasActiveSubscription = staff || subscriptionActive
+  const prices = await pricesOf([picked?.stripe_price_id, picked?.scheduled_stripe_price_id])
+  const price = prices.get(picked?.stripe_price_id ?? '')
+  const next = active ? prices.get(picked?.scheduled_stripe_price_id ?? '') : undefined
 
-  // Trial = a Stripe subscription in `trialing` (7-day card-backed trial,
-  // migration 243). The old signup-date trial is gone.
-  const trialActive = !!subscription && subscription.status === 'trialing'
-  const trialEnd = trialActive && subscription!.current_period_end
-    ? new Date(subscription!.current_period_end)
-    : null
-  const trialDaysRemaining = trialEnd
-    ? Math.max(0, Math.ceil((trialEnd.getTime() - Date.now()) / (24 * 60 * 60 * 1000)))
-    : 0
-  const planDef = (userPlan?.ai_plan_definitions as any) as Record<string, unknown> | null
+  const def = userPlan?.ai_plan_definitions as unknown as
+    | { id: string; name: string; display_name: string; monthly_cost_limit_usd: number | string | null }
+    | null
+    | undefined
+  const limit = def?.monthly_cost_limit_usd == null ? null : Number(def.monthly_cost_limit_usd)
+  const used = Number(userPlan?.current_period_cost_usd ?? 0)
+  // The counter starts again by itself on the first use after its date: until then the old one is over.
+  const over = !!userPlan?.usage_reset_date && new Date(userPlan.usage_reset_date) <= new Date()
 
-  let effectivePlan: string
-  let costLimit: number | null
-
-  if (hasActiveSubscription) {
-    effectivePlan = 'subscriber'
-    // Use the actual subscriber plan limit from the DB, fall back to the stored plan limit
-    costLimit = planDef?.monthly_cost_limit_usd as number | null ?? null
-    if (costLimit == null) {
-      // Look up the subscriber plan definition directly
-      const { data: subscriberPlan } = await supabase
-        .from('ai_plan_definitions')
-        .select('monthly_cost_limit_usd')
-        .eq('name', 'subscriber')
-        .single()
-      costLimit = subscriberPlan?.monthly_cost_limit_usd ?? null
-    }
-  } else if (planDef) {
-    effectivePlan = planDef.name as string
-    costLimit = planDef.monthly_cost_limit_usd as number | null
-  } else {
-    effectivePlan = 'free'
-    // Look up the default free plan limit from the DB
-    const { data: freePlan } = await supabase
-      .from('ai_plan_definitions')
-      .select('monthly_cost_limit_usd')
-      .eq('is_default', true)
-      .single()
-    costLimit = freePlan?.monthly_cost_limit_usd ?? null
-  }
-
-  return NextResponse.json({
+  const body: BillingStatus = {
     plan: {
-      name: effectivePlan,
-      display_name: staff
-        ? 'Staff'
-        : hasActiveSubscription
-          ? 'Pro'
-          : (planDef?.display_name as string) ?? 'Free',
-      cost_limit: costLimit,
+      id: price?.plan.id ?? (active ? picked?.plan_id : null) ?? def?.id ?? null,
+      name: def?.name ?? 'free',
+      display_name: staff ? 'Staff' : (price?.plan.display_name ?? def?.display_name ?? 'Free'),
     },
-    subscription: subscriptionActive
-      ? {
-          status: subscription!.status,
-          cancel_at_period_end: subscription!.cancel_at_period_end,
-          current_period_end: subscription!.current_period_end,
-          has_stripe: !String(subscription!.stripe_subscription_id).startsWith('granted_'),
-        }
-      : null,
-    usage: {
-      cost_used: Number(userPlan?.current_period_cost_usd ?? 0),
-      cost_limit: costLimit,
-      tokens: userPlan?.current_period_tokens ?? 0,
-      requests: userPlan?.current_period_requests ?? 0,
-      // When the AI allowance counter next resets. Post-mig-199 this aligns to
-      // the Stripe billing period for paid plans (falls back to calendar month),
-      // so the UI can promise a reset date the backend actually honors.
-      resets_at: userPlan?.usage_reset_date
-        ? new Date(userPlan.usage_reset_date as string).toISOString()
+    subscription:
+      active || pastDue
+        ? {
+            status: picked!.status,
+            cancel_at_period_end: !!picked!.cancel_at_period_end,
+            current_period_end: picked!.current_period_end,
+            has_stripe: !isGrantedSubscriptionId(picked!.stripe_subscription_id),
+            interval: price?.interval ?? null,
+            amount: price?.amount_cents ?? null,
+            next: next ? { plan_id: next.plan.id, plan_name: next.plan.display_name, interval: next.interval, amount: next.amount_cents } : null,
+          }
         : null,
-    },
-    trial: {
-      active: trialActive,
-      ends_at: trialEnd ? trialEnd.toISOString() : null,
-      days_remaining: trialDaysRemaining,
+    usage: {
+      percent: limit === null || limit <= 0 ? null : over ? 0 : Math.min(100, Math.round((used / limit) * 100)),
+      resets_at: userPlan?.usage_reset_date ? new Date(userPlan.usage_reset_date as string).toISOString() : null,
     },
     // The free account (migration 746): no card, no end date, their own agent.
     // False for everyone else, and while a subscription wins over it.
-    free_account: freeAccount && !hasActiveSubscription,
-    credits: {
-      balance_usd: Number(credits?.balance_usd ?? 0),
-      lifetime_granted_usd: Number(credits?.lifetime_granted_usd ?? 0),
-      lifetime_consumed_usd: Number(credits?.lifetime_consumed_usd ?? 0),
-    },
-    plans: plans ?? [],
-  })
+    free_account: freeAccount && !active && !staff,
+    free_open: freeOpen || freeAccount,
+    staff,
+    credits: { balance_usd: Number(credits?.balance_usd ?? 0) },
+  }
+  return NextResponse.json(body)
+}
+
+/** The prices with these Stripe ids, retired ones included: somebody may still pay one. */
+async function pricesOf(ids: (string | null | undefined)[]): Promise<Map<string, PriceRow>> {
+  const wanted = ids.filter((id): id is string => !!id)
+  if (!wanted.length) return new Map()
+  const { data, error } = await getServiceClient()
+    .from('plan_prices')
+    .select('stripe_price_id, interval, amount_cents, plan:ai_plan_definitions!inner(id, display_name)')
+    .in('stripe_price_id', wanted)
+  if (error) console.error('[billing/status] plan_prices:', error.message)
+  return new Map(((data ?? []) as unknown as PriceRow[]).map((p) => [p.stripe_price_id, p]))
 }

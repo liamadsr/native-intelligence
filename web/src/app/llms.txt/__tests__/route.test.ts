@@ -5,7 +5,7 @@
  */
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 // The docs and blog loaders read fumadocs' generated `.source`; this test is
 // about the curated prose, so they list nothing.
@@ -14,16 +14,28 @@ vi.mock('@/lib/source', () => ({
   blog: { getPages: () => [] },
 }))
 
+const getPlans = vi.hoisted(() => vi.fn())
+vi.mock('@/lib/billing/plans.server', () => ({ getPlans }))
+
+import { PLANS } from '@/test/plans'
 import { GET } from '../route'
 import { VS_COMPETITOR_SLUGS } from '@/data/vs-competitors'
 
-const body = () => GET().text()
+const body = async () => (await GET()).text()
+
+beforeEach(() => getPlans.mockReset().mockResolvedValue(PLANS))
 
 describe('/llms.txt', () => {
   it('leads with the workspace position', async () => {
     const text = await body()
     expect(text).toMatch(/^# Native Intelligence\n\n> Native Intelligence is one workspace for a whole company/)
     expect(text).not.toMatch(/sales platform|every rep|for sales teams/i)
+  })
+
+  it('says the prices the admin set, and none when they can’t be read', async () => {
+    expect(await body()).toContain('Pro is $37 per person a month')
+    getPlans.mockResolvedValue(null)
+    expect(await body()).not.toMatch(/\$\d/)
   })
 
   it('names only the CRM sync that exists', async () => {

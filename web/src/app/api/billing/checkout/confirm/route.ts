@@ -3,7 +3,7 @@ import type Stripe from 'stripe'
 import { createClient } from '@/lib/supabase/server'
 import { getServiceClient } from '@/lib/supabase/service'
 import { getStripe } from '@/lib/stripe'
-import { assignSubscriberPlan, upsertSubscriptionFromStripe } from '@/lib/billing/subscription-sync'
+import { syncUserPlan, upsertSubscriptionFromStripe } from '@/lib/billing/subscription-sync'
 
 /**
  * Confirm a Checkout session the user just returned from and record its
@@ -56,7 +56,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Failed to record subscription' }, { status: 500 })
     }
     if (sub.status === 'active' || sub.status === 'trialing') {
-      await assignSubscriberPlan(service, user.id)
+      await syncUserPlan(service, user.id)
     }
 
     return NextResponse.json({ status: sub.status })

@@ -42,6 +42,8 @@
  *  - no computer at all: "A computer of yours", the desktop app's download.
  * With nothing left to add, the menu says so in one line.
  */
+import { usePlans } from '@/hooks/use-plans'
+import { fromPrice } from '@/lib/billing/plans'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ChevronDown, Cpu, Download, MessageCircle, Monitor, Network, Plus, Sparkles, Terminal, type LucideIcon } from 'lucide-react'
 import { cn } from '@/lib/utils'
@@ -332,6 +334,7 @@ function ProviderRows({ data, onChanged }: { data: EnginesResponse; onChanged: (
   const connected = chatgptConnected(data)
   const free = data.plan === 'chatgpt'
   const conn = data.chatgpt.connection
+  const from = fromPrice(usePlans())
   return (
     <>
       <ProviderRow
@@ -342,7 +345,7 @@ function ProviderRows({ data, onChanged }: { data: EnginesResponse; onChanged: (
           ours.costUsd !== null && ours.costUsd > 0 ? (
             <span data-engine-cost="">{formatUsd(ours.costUsd)} in the last 30 days</span>
           ) : data.plan === 'free_account' ? (
-            'For $99 a month. Your jobs run in your own Claude Code.'
+            `${from ? `With a paid plan, ${from}` : 'With a paid plan'}. Your jobs run in your own Claude Code.`
           ) : (
             'Every job runs here unless you choose another place for it.'
           )

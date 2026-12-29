@@ -51,9 +51,6 @@ export interface ReplacedApp {
 /** The day every price below was read from its source. */
 export const PRICES_READ_ON = '14 November 2026'
 
-/** Native Intelligence, US dollars per seat per month (app/pricing/page.tsx). */
-export const NI_PRICE_PER_SEAT = 99
-
 export const REPLACED_APPS: readonly ReplacedApp[] = [
   { name: 'Superhuman', category: 'Mail client', plan: 'Mail Business', price: 33, billing: 'annual', source: 'https://superhuman.com/plans/mail' },
 
@@ -89,16 +86,21 @@ export interface StackCost {
   /** The selected apps, per seat per month. */
   appsPerSeat: number
   appsPerYear: number
-  niPerYear: number
+  /** Null when our own price can't be read: then there is nothing to compare. */
+  niPerYear: number | null
   /** Negative when Native Intelligence costs more than the apps selected. */
-  savingPerYear: number
+  savingPerYear: number | null
 }
 
-/** The yearly bill for `selected` apps over `seats` seats, beside ours. Unknown names count for nothing. */
-export function stackCost(selected: ReadonlySet<string>, seats: number): StackCost {
+/**
+ * The yearly bill for `selected` apps over `seats` seats, beside ours. Unknown names
+ * count for nothing. `niCents` is our price a seat a month, from the plans
+ * (lowestMonthly in lib/billing/plans.ts).
+ */
+export function stackCost(selected: ReadonlySet<string>, seats: number, niCents: number | null): StackCost {
   const cents = REPLACED_APPS.filter((app) => selected.has(app.name)).reduce((sum, app) => sum + Math.round(app.price * 100), 0)
   const appsPerSeat = cents / 100
   const appsPerYear = (cents * seats * 12) / 100
-  const niPerYear = NI_PRICE_PER_SEAT * seats * 12
-  return { appsPerSeat, appsPerYear, niPerYear, savingPerYear: appsPerYear - niPerYear }
+  const niPerYear = niCents === null ? null : (niCents * seats * 12) / 100
+  return { appsPerSeat, appsPerYear, niPerYear, savingPerYear: niPerYear === null ? null : appsPerYear - niPerYear }
 }

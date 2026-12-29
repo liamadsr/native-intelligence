@@ -10,7 +10,7 @@ const hoisted = vi.hoisted(() => ({
   user: { id: 'user-1' } as { id: string } | null,
   session: null as Record<string, unknown> | null,
   upserts: [] as Array<Record<string, unknown>>,
-  planUpserts: [] as Array<Record<string, unknown>>,
+  synced: [] as unknown[],
 }))
 
 vi.mock('@/lib/supabase/server', () => ({
@@ -20,16 +20,12 @@ vi.mock('@/lib/supabase/server', () => ({
 }))
 vi.mock('@/lib/supabase/service', () => ({
   getServiceClient: () => ({
+    rpc: async (...call: unknown[]) => { hoisted.synced.push(call); return { error: null } },
     from: (table: string) => {
       if (table === 'subscriptions') {
         return { upsert: async (row: Record<string, unknown>) => { hoisted.upserts.push(row); return { error: null } } }
       }
-      if (table === 'ai_plan_definitions') {
-        return { select: () => ({ eq: () => ({ limit: () => ({ maybeSingle: async () => ({ data: { id: 'plan-sub' } }) }) }) }) }
-      }
-      if (table === 'ai_user_plans') {
-        return { upsert: async (row: Record<string, unknown>) => { hoisted.planUpserts.push(row); return { error: null } } }
-      }
+      if (table === 'plan_prices') return { select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { id: 'row' }, error: null }) }) }) }
       throw new Error(`unexpected table ${table}`)
     },
   }),
@@ -52,14 +48,14 @@ const trialSub = {
   status: 'trialing',
   customer: 'cus_1',
   cancel_at_period_end: false,
-  items: { data: [{ current_period_start: 1_756_800_000, current_period_end: 1_757_404_800 }] },
+  items: { data: [{ price: { id: 'price_business_year' }, current_period_start: 1_756_800_000, current_period_end: 1_757_404_800 }] },
 }
 
 beforeEach(() => {
   hoisted.user = { id: 'user-1' }
   hoisted.session = { mode: 'subscription', metadata: { user_id: 'user-1' }, subscription: trialSub }
   hoisted.upserts = []
-  hoisted.planUpserts = []
+  hoisted.synced = []
 })
 
 describe('POST /api/billing/checkout/confirm', () => {
@@ -74,7 +70,7 @@ describe('POST /api/billing/checkout/confirm', () => {
     expect(hoisted.upserts).toHaveLength(0)
   })
 
-  it('records the trialing subscription with item-level period dates and assigns the plan', async () => {
+  it('records the trialing subscription with item-level period dates and its price, and lets the database give the plan', async () => {
     const res = await POST(req({ session_id: 'cs_test_1' }))
     expect(res.status).toBe(200)
     expect((await res.json()).status).toBe('trialing')
@@ -83,8 +79,9 @@ describe('POST /api/billing/checkout/confirm', () => {
       stripe_subscription_id: 'sub_1',
       stripe_customer_id: 'cus_1',
       status: 'trialing',
+      stripe_price_id: 'price_business_year',
       current_period_end: new Date(1_757_404_800 * 1000).toISOString(),
     })
-    expect(hoisted.planUpserts[0]).toMatchObject({ user_id: 'user-1', plan_id: 'plan-sub' })
+    expect(hoisted.synced).toEqual([['sync_user_plan', { p_user_id: 'user-1' }]])
   })
 })

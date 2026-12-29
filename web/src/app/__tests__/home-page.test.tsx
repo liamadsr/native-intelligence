@@ -40,6 +40,11 @@ vi.mock('@/components/roadmap/home-roadmap', () => ({
   HomeRoadmapSlot: () => createElement('section', { id: 'roadmap-slot' }),
 }))
 
+vi.mock('@/lib/billing/plans.server', () => ({ getPlans: async () => PLANS }))
+
+import { PLANS } from '@/test/plans'
+import { PlansProvider } from '@/hooks/use-plans'
+import type { PlansData } from '@/lib/billing/plans'
 import Home, { metadata } from '../page'
 import WorkspacePage, { FAQ_ITEMS, sections } from '../workspace-page'
 import { HOME_DESCRIPTION, HOME_TITLE } from '../home-meta'
@@ -47,7 +52,8 @@ import { AREAS } from '@/components/landing/workspace-grid'
 import { FEATURES } from '@/components/navbar'
 import { organizationSchema, softwareApplicationSchema, websiteSchema } from '@/components/structured-data'
 
-const html = () => renderToStaticMarkup(createElement(WorkspacePage, { roadmap: createElement('section', { id: 'roadmap-slot' }) }))
+const html = (plans: PlansData | null = PLANS) =>
+  renderToStaticMarkup(createElement(PlansProvider, { plans, children: createElement(WorkspacePage, { roadmap: createElement('section', { id: 'roadmap-slot' }) }) }))
 
 beforeEach(() => {
   getUser.mockReset()
@@ -126,6 +132,14 @@ describe('the workspace page', () => {
     const markup = html()
     for (const area of AREAS) expect(markup).toContain(area.name)
     for (const item of FAQ_ITEMS) expect(markup).toContain(item.q.replace(/'/g, '&#x27;'))
+  })
+
+  it('says the price the admin set, and offers no trial', () => {
+    const text = html().replace(/<[^>]+>/g, '')
+    for (const words of ['Free, or from $37 a month', 'does those jobs for $37', 'is $37 per seat per month', 'Or use our agent, from $37 a month.']) expect(text).toContain(words)
+    expect(text).not.toMatch(/\$99|free trial|7 days free|7-day/i)
+    // Prices that can't be read are left out, and the page still stands.
+    expect(html(null).replace(/<[^>]+>/g, '')).not.toMatch(/from \$\d+ a month|null|undefined/)
   })
 
   it('no longer pitches the retired sales positioning', () => {

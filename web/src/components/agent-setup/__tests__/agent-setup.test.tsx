@@ -3,6 +3,7 @@ import { act, type ReactNode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AgentSetup } from '@/lib/agent-setup/state'
+import { PLANS } from '@/test/plans'
 import { AgentConnect } from '../connect'
 import { ChatAgentState, HomeBeforeSetup } from '../home-setup'
 import { resetAgentSetupForTests } from '../use-agent-setup'
@@ -42,6 +43,7 @@ beforeEach(() => {
   now = setup()
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
     const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : null
+    if (url === '/api/plans') return Response.json(PLANS)
     calls.push({ url, body })
     if (url === '/api/account/local-models') return Response.json({ request: { id: 'r1' } })
     if (url.startsWith('/api/account/local-models/')) return Response.json({ request: { status: ask, message: ask === 'failed' ? "Claude Code isn't signed in on this Mac." : null } })

@@ -10,7 +10,7 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 const DIR = join(__dirname, '..')
-const SAFE = new Set(['@/lib/utils', '@/lib/account-setting', '@/lib/local-agent/local-models-view', '@/lib/environments/types', '@/lib/no-ai'])
+const SAFE = new Set(['@/lib/utils', '@/lib/account-setting', '@/lib/local-agent/local-models-view', '@/lib/environments/types', '@/lib/no-ai', '@/lib/billing/plans'])
 
 describe('Settings › Models client files', () => {
   it('import values only from browser-safe lib modules', () => {
@@ -27,6 +27,11 @@ describe('Settings › Models client files', () => {
 
   it('environments/types imports nothing', () => {
     const src = readFileSync(join(DIR, '../../../../lib/environments/types.ts'), 'utf8')
+    expect(src).not.toMatch(/^import\s/m)
+  })
+
+  it('billing/plans imports nothing', () => {
+    const src = readFileSync(join(DIR, '../../../../lib/billing/plans.ts'), 'utf8')
     expect(src).not.toMatch(/^import\s/m)
   })
 
