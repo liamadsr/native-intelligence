@@ -17,7 +17,7 @@
  * what it replaces, then each thing it does with a scene of it doing it, then
  * how to move in, the questions, what is being built, and the ask.
  *
- * EVERY SECTION SHOWS SOMETHING HAPPENING: the agent's day plays, its texts
+ * EVERY SECTION SHOWS SOMETHING HAPPENING: the agent's day passes with the scroll, its texts
  * arrive one at a time, the apps a team pays for add up beside our one price, each feature's
  * scene plays its workflow, and the lists arrive in turn. They share one motion personality
  * (components/landing/motion.ts), and each scene runs only while it is on
@@ -29,7 +29,8 @@
  * ITSELF, never a drawing of it: the product's own components, loaded only as
  * they near the viewport (components/landing/lazy-demos.tsx), or a real
  * screen of the app (public/screens). Nothing is tied to the scroll
- * position. Entrance fades run once per element.
+ * position but the agent's day (the owner's decision, for that section only:
+ * hero-day.tsx says how). Entrance fades run once per element.
  *
  * NOTHING HERE CLAIMS WHAT THE PRODUCT LACKS. Every section maps to an area
  * that is live in production; Windows capture is named as coming, not here.
@@ -445,16 +446,11 @@ function AlwaysOnSection() {
         title="An always-on agent"
         lead="At 07:50 a customer emails to move a delivery. The reply is drafted before you open your laptop. Here is one day of its work, on a made-up team."
       />
-      {/* One of its days, from the first email to the night shift. */}
-      <motion.div
-        initial={{ opacity: 0, y: 24 }}
-        whileInView={{ opacity: 1, y: 0 }}
-        viewport={{ once: true, margin: '-100px' }}
-        transition={{ duration: 0.5, ease: IN }}
-        className="mt-20 sm:mt-24"
-      >
+      {/* One of its days, from the first email to the night shift. It is tied
+          to the scroll and holds its stage in place, so it has no entrance of its own. */}
+      <div className="mt-12 sm:mt-16">
         <HeroDay />
-      </motion.div>
+      </div>
       <motion.div
         initial={{ opacity: 0, y: 20 }}
         whileInView={{ opacity: 1, y: 0 }}

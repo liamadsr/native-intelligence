@@ -13,8 +13,8 @@
  * menu button, and the panel opens as a sheet.
  *
  * No fills on the panel or the rail: one plain page, with a thin line between.
- * Flat cost: one IntersectionObserver for the outline, nothing tied to
- * the scroll position.
+ * Flat cost: one IntersectionObserver for the outline, nothing here tied
+ * to the scroll position.
  */
 import { clsx } from 'clsx'
 import Link from 'next/link'
