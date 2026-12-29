@@ -57,6 +57,7 @@ import {
   KNOWLEDGE_BRIEF_PROMPT,
   LOOK_AHEAD_EXTRACT_PROMPT,
   MEETING_REPLY_PROMPT,
+  LEAD_INTAKE_PROMPT,
   MEMORY_CAPTURE_PROMPT,
   MEMORY_LEARN_MAIL_TONE_PROMPT,
   NOTE_CONTINUATION_INSTRUCTIONS,
@@ -68,6 +69,7 @@ import {
   draftFollowupInstructions,
   draftReviewInstructions,
   emailDraftReplyInstructions,
+  leadReplyInstructions,
   meetingCondenseInstructions,
   outreachDraftInstructions,
 } from './prompts'
@@ -447,6 +449,29 @@ export const UTILITY_KIND_SPECS: Record<UtilityKind, UtilityKindSpec> = {
     // Answers ran to about 1,800 tokens on DEV (six items, four booking mails): room to finish.
     maxOutputTokens: 3_000,
     timeoutMs: 60_000,
+    privateRouting: true,
+  },
+  // Leads (src/lib/leads/understand.ts): one new mail, or a phone service's
+  // alert, to what it is and what was asked. It reads mail, so private hosts only.
+  lead_intake: {
+    surface: 'drafting',
+    feature: 'lead_intake',
+    requiredParams: [],
+    systemPrompt: () => LEAD_INTAKE_PROMPT,
+    maxSteps: STRUCTURED_MAX_STEPS,
+    maxOutputTokens: 600,
+    timeoutMs: 45_000,
+    privateRouting: true,
+  },
+  // Leads (src/lib/leads/reply.ts): the message a person sends back to a caller, for them to copy.
+  lead_reply: {
+    surface: 'drafting',
+    feature: 'lead_reply',
+    requiredParams: ['userName'],
+    systemPrompt: (p) => leadReplyInstructions(p.userName),
+    maxSteps: TEXT_MAX_STEPS,
+    maxOutputTokens: 600,
+    timeoutMs: 45_000,
     privateRouting: true,
   },
   // A meeting's hand-off, when the person's agent attends for them (roadmap

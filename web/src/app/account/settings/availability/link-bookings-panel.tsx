@@ -25,7 +25,7 @@ import type {
 import { cn } from '@/lib/utils'
 import { Check, Search, UserX } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 
 export interface LinkChoice {
   id: string

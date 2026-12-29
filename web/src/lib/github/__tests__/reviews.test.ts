@@ -32,6 +32,13 @@ const base = (over: Partial<ReviewPr> = {}): ReviewPr => ({
   headSha: 'a'.repeat(40),
   baseRef: 'main',
   author: { login: 'dana', avatarUrl: null },
+  byViewer: true,
+  mine: true,
+  reviewAsked: false,
+  reviewAskedAt: null,
+  pushedAt: null,
+  changesAskedAt: null, changesByViewer: false,
+  unansweredAt: null,
   labels: [],
   assignees: [],
   permission: 'WRITE',
@@ -43,7 +50,7 @@ const base = (over: Partial<ReviewPr> = {}): ReviewPr => ({
 describe('parseReviewFilters', () => {
   it('defaults and drops anything malformed', () => {
     const f = parseReviewFilters(new URLSearchParams('section=nope&state=weird&repo=bad repo&author=a b&label=x"y&review=maybe&sort=old'))
-    expect(f).toEqual({ section: 'review_requests', state: 'open', repo: null, author: null, assignee: null, label: null, review: null, linked: 'any', sort: 'updated' })
+    expect(f).toEqual({ section: 'any', state: 'open', repo: null, author: null, assignee: null, label: null, review: null, linked: 'any', sort: 'updated' })
   })
 
   it('keeps well-formed values', () => {
@@ -59,10 +66,13 @@ describe('parseReviewFilters', () => {
 
 describe('buildSearchQuery', () => {
   it('builds each section with its qualifier', () => {
+    // Being asked for a review is not among what GitHub calls involved.
+    expect(buildSearchQuery(parseReviewFilters({}))).toBe('is:pr archived:false (involves:@me OR review-requested:@me) is:open sort:updated-desc')
+    expect(buildSearchQuery(parseReviewFilters({ section: 'repositories' }))).toContain(' user:@me ')
     expect(buildSearchQuery(parseReviewFilters({ section: 'review_requests' }))).toBe('is:pr archived:false review-requested:@me is:open sort:updated-desc')
-    expect(buildSearchQuery(parseReviewFilters({ section: 'authored', state: 'closed', sort: 'created' }))).toBe('is:pr archived:false author:@me is:closed sort:created-desc')
+    expect(buildSearchQuery(parseReviewFilters({ section: 'authored', state: 'closed', sort: 'created' }))).toBe('is:pr archived:false (author:@me OR (author:app/copilot-swe-agent assignee:@me)) is:closed sort:created-desc')
     expect(buildSearchQuery(parseReviewFilters({ section: 'assigned', state: 'all' }))).toBe('is:pr archived:false assignee:@me sort:updated-desc')
-    expect(buildSearchQuery(parseReviewFilters({ section: 'involves' }))).toContain('involves:@me')
+    expect(buildSearchQuery(parseReviewFilters({ section: 'involves' }))).toContain('(mentions:@me OR commenter:@me)')
   })
 
   it('adds the filters, a label quoted', () => {

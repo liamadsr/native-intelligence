@@ -12,6 +12,7 @@ export const flows: FeaturePage = {
     'A lot of a team’s week is the same small job done again: write up the call, draft the weekly update, check the inbox for a supplier’s reply. Each one starts with something that happened, and each one could start on its own.',
     'Flows start on those moments. Because they run inside the workspace, their steps can read the call that just ended, the email that just arrived or the doc someone just wrote, and hand the result to a skill, a connected app or a document.',
   ],
+  demo: 'flows',
   sections: [
     {
       id: 'triggers',

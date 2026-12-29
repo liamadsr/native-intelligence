@@ -23,7 +23,7 @@ import { CardSurfaceContext } from './unified-view-layout'
 import { ViewToolbar } from './view-toolbar'
 import { ViewList } from './view-list'
 import { ExpandableSearch } from './expandable-search'
-import { ENTITY_PLURAL } from './view-tabs'
+import { ENTITY_PLURAL, type ViewPageTab } from './view-tabs'
 import { useView, useViewConfig } from './hooks/use-view'
 import { ListFocusProvider, listOwnsKeys, scrollListRowIntoView, stepListFocus } from './list-keyboard'
 import { RowMenuItemsProvider, type RowMenuItemsOf } from './list/row-menu-items'
@@ -40,6 +40,13 @@ export interface LocalViewListProps<T extends LocalRow> {
   menuItemsOf?: RowMenuItemsOf
   /** Group labels by field and value (an enum's words). */
   groupLabels?: Readonly<Record<string, Readonly<Record<string, string>>>>
+  /** Group order by field (an enum's own order); absent, by label. */
+  groupOrder?: Readonly<Record<string, readonly string[]>>
+  /**
+   * The page's own tabs in place of "All …" (Leads: Open, Closed), each with the rows it shows. A saved view
+   * shows its own filters over every row instead.
+   */
+  pageTabs?: ReadonlyArray<Omit<ViewPageTab, 'count'> & { shows: (row: T) => boolean; counted?: boolean; empty?: React.ReactNode }>
   /** Drawn in the list's place when there are no rows and no search. */
   empty?: React.ReactNode
   /**
@@ -67,7 +74,7 @@ const NO_LABELS: Readonly<Record<string, Readonly<Record<string, string>>>> = {}
 
 export function LocalViewList<T extends LocalRow>({
   entityType, rows, loading, dateFields, searchFields, onOpen, menuItemsOf, groupLabels = NO_LABELS, empty,
-  search: controlledSearch, onSearchChange, searchPlaceholder, canSaveViews = true, headerExtra, above, footer, rowKeys, fallbackOrdering,
+  search: controlledSearch, onSearchChange, searchPlaceholder, groupOrder, pageTabs, canSaveViews = true, headerExtra, above, footer, rowKeys, fallbackOrdering,
 }: LocalViewListProps<T>) {
   const inCard = useCardHeaderSlots() !== null
   const surface = React.useContext(CardSurfaceContext)
@@ -88,14 +95,23 @@ export function LocalViewList<T extends LocalRow>({
     [card, controlled, onSearchChange],
   )
 
+  // The page's own tab, while no saved view is open.
+  const [pageTab, setPageTab] = React.useState(pageTabs?.[0]?.id)
+  const tab = activeViewId ? undefined : pageTabs?.find((t) => t.id === pageTab)
+  const tabShows = tab?.shows
+  const shown = React.useMemo(() => (tabShows ? rows.filter(tabShows) : rows), [rows, tabShows])
+  const tabs = React.useMemo(() => pageTabs?.map((t) => ({ id: t.id, label: t.label, ...(t.counted ? { count: rows.filter(t.shows).length } : {}) })), [pageTabs, rows])
+  const nothing = tab?.empty ?? empty
+
   const { data, flat } = React.useMemo(() => {
     const q = controlled ? '' : search.trim().toLowerCase()
-    const searched = q ? rows.filter((r) => searchFields.some((f) => String(r[f] ?? '').toLowerCase().includes(q))) : rows
+    const searched = q ? shown.filter((r) => searchFields.some((f) => String(r[f] ?? '').toLowerCase().includes(q))) : shown
     const sorted = sortLocalRows(filterLocalRows(searched, config.filters, dateFields), config.ordering, fallbackOrdering ?? defaultOrdering(entityType))
     const field = config.grouping?.field
-    const grouped: Record<string, unknown>[] | GroupedResults[] = field ? groupLocalRows(sorted, field, groupLabels[field] ?? {}) : sorted
-    return { data: grouped, flat: sorted }
-  }, [rows, search, controlled, fallbackOrdering, searchFields, config.filters, config.ordering, config.grouping, dateFields, entityType, groupLabels])
+    const grouped: Record<string, unknown>[] | GroupedResults[] = field ? groupLocalRows(sorted, field, groupLabels[field] ?? {}, groupOrder?.[field]) : sorted
+    // The rows in the order they stand on screen, for the keyboard.
+    return { data: grouped, flat: field && groupOrder?.[field] ? ((grouped as GroupedResults[]).flatMap((g) => g.items) as T[]) : sorted }
+  }, [shown, search, controlled, fallbackOrdering, searchFields, config.filters, config.ordering, config.grouping, dateFields, entityType, groupLabels, groupOrder])
 
   // ── The keyboard, as in every list (list-keyboard.tsx). ──
   const rootRef = React.useRef<HTMLDivElement>(null)
@@ -161,6 +177,9 @@ export function LocalViewList<T extends LocalRow>({
         compact={card?.compact}
         layoutInHeader={inCard}
         entityType={entityType}
+        pageTabs={tabs}
+        pageTab={pageTab}
+        onPageTabChange={pageTabs ? setPageTab : undefined}
         views={views}
         activeViewId={activeViewId}
         onViewChange={setActiveViewId}
@@ -178,8 +197,8 @@ export function LocalViewList<T extends LocalRow>({
         actions={!inCard ? searchBox : undefined}
       />
       <div data-view-body="" className="relative min-h-0 flex-1 overflow-hidden">
-        {!loading && rows.length === 0 && !search && empty ? (
-          empty
+        {!loading && shown.length === 0 && !search && nothing ? (
+          nothing
         ) : (
           <RowMenuItemsProvider value={menuItemsOf ?? null}>
             <ListFocusProvider value={liveFocusedId}>

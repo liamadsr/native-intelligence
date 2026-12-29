@@ -13,14 +13,18 @@
  * made up.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { GMAIL_NEEDS_PERMISSION } from '@/lib/email/gmail-permission'
 
 const toasts = vi.hoisted(() => ({ error: [] as string[], success: [] as Array<{ msg: string; undo?: () => void }> }))
-vi.mock('sonner', () => ({
+vi.mock('@/lib/toast', () => ({
   toast: Object.assign(vi.fn(), {
     error: (msg: string) => toasts.error.push(msg),
     success: (msg: string, opts?: { action?: { onClick: () => void } }) => toasts.success.push({ msg, undo: opts?.action?.onClick }),
   }),
 }))
+
+const gmail = vi.hoisted(() => vi.fn())
+vi.mock('@/lib/email/archive-failure', () => ({ toastGmailNeedsPermission: gmail }))
 
 const { __resetInboxStoreForTests, DONE_STORAGE_KEY, inboxDone, inboxOpen, inboxRows, inboxState, loadInbox } = await import('../inbox-store')
 
@@ -75,6 +79,17 @@ afterEach(() => vi.unstubAllGlobals())
 const keys = () => inboxRows(inboxState()).map((i) => i.key)
 
 describe('Done in the inbox', () => {
+  it('Gmail without permission: the email comes back, and the message names its mailbox', async () => {
+    listed = [mail('mail:a')]
+    triageAnswer = { changed: 0, threads: [{ thread_id: 'pt-a', status: 'failed', reason: 'permission', error: GMAIL_NEEDS_PERMISSION, account: 'maya@fernhill.example' }] }
+    await loadInbox()
+    await inboxDone(inboxState().data!.items[0])
+    await loadInbox()
+    expect(keys()).toEqual(['mail:a'])
+    expect(gmail).toHaveBeenCalledWith('archived', 'maya@fernhill.example')
+    expect(toasts.error).toEqual([])
+  })
+
   it('stays gone when a read still lists the item (the bug: it came back a few seconds later)', async () => {
     listed = [note('n:a'), note('n:b')]
     await loadInbox()

@@ -2,7 +2,7 @@
 
 import { useState } from 'react'
 import { copyTextToClipboard } from '@/lib/clipboard'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,

@@ -124,6 +124,7 @@ export const GO_TO: readonly GoToDef[] = [
  * is one `]` from Knowledge, the page before it in Drive.
  */
 export const NO_GO_TO_PAGES: Readonly<Record<string, string>> = {
+  leads: 'every letter is taken: G O (Contacts), then its sub-nav, where Leads comes first',
   library: 'every letter but G is taken: G K, then ] (the next page in Drive)',
   campaigns: 'its leftover J went to the Inbox (docs/plans/channels-inbox.md): G X opens Outreach, then its sub-nav',
 }

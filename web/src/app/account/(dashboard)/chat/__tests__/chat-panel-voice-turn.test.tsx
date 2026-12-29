@@ -48,7 +48,7 @@ vi.mock('@ai-sdk/react', async () => {
   }
 })
 
-vi.mock('sonner', () => ({
+vi.mock('@/lib/toast', () => ({
   toast: { error: vi.fn(), success: vi.fn(), message: vi.fn() },
   Toaster: () => null,
 }))

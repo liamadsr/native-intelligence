@@ -48,7 +48,7 @@ import {
 } from '@/components/ui/resizable'
 import { EmailThreadList } from './email-thread-list'
 import type { EmailThread } from './email-thread-item'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import { EmailThreadDetail, type ThreadKeyActions } from './email-thread-detail'
 import { AccountFilterDropdown } from '@/components/account-filter-dropdown'
 import { ViewToolbar } from '@/components/views/view-toolbar'
@@ -65,6 +65,14 @@ import { ScheduledList } from './scheduled-list'
 import { useOwnSubnavShown } from '@/app/account/(dashboard)/page-panel/subnav-on-screen'
 
 const EMAIL_THREADS_CHANNEL = 'email-threads-realtime'
+
+/** What a realtime change to a thread's row says of its place in the lists. */
+interface ThreadIndexRow {
+  provider_thread_id: string
+  account_id?: string | null
+  folder?: string | null
+  is_unread?: boolean
+}
 // The self-refetch dedup key must be PER INSTANCE, not the bare channel name.
 // Every Mail tab stays mounted (display:none when inactive), so several
 // EmailLayouts share the module-scoped mark map: one instance's mark would
@@ -125,6 +133,8 @@ export interface MailCardOptions {
    * thread to open (`initial.threadId`).
    */
   single?: boolean
+  /** What Archive (the button, E) does to the open thread, in place of archiving it here: the inbox's Done. */
+  onArchive?: () => void
 }
 
 interface EmailLayoutProps {
@@ -299,11 +309,25 @@ export function EmailLayout({ onReplyRequest, card }: EmailLayoutProps) {
         ? 'Syncing emails…'
         : 'Sync emails'
 
+  // The counts are of the mailboxes the list shows: the same `readable` and
+  // `accountIds` the list sends, so Inbox's number and the Unread list agree.
+  const countsUrl = useMemo(() => {
+    const params = new URLSearchParams()
+    if (isCard) params.set('readable', '1')
+    if (filterAccountIds?.length) params.set('accountIds', filterAccountIds.join(','))
+    const query = params.toString()
+    return `/api/account/email/counts${query ? `?${query}` : ''}`
+  }, [isCard, filterAccountIds])
+  const countsUrlRef = useRef(countsUrl)
+  countsUrlRef.current = countsUrl
+  const countsAskedRef = useRef(0)
   const fetchCounts = useCallback(async () => {
+    const asked = ++countsAskedRef.current
     try {
       // One request in flight (src/lib/email/inflight-get.ts): opening Mail asks once.
-      const data = await getJsonOnce<FolderCounts>('/api/account/email/counts')
-      if (data) setCounts(data)
+      const data = await getJsonOnce<FolderCounts>(countsUrlRef.current)
+      // Only the latest answer: an older one may be of other mailboxes.
+      if (data && asked === countsAskedRef.current) setCounts(data)
     } catch {
       // Network error
     }
@@ -334,15 +358,37 @@ export function EmailLayout({ onReplyRequest, card }: EmailLayoutProps) {
     }, 800)
   }, [fetchCounts])
 
+  // The counts alone, once a burst of thread updates is over (a sync, or mail
+  // read or archived in another app).
+  const countsTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const scheduleCounts = useCallback(() => {
+    if (countsTimerRef.current) clearTimeout(countsTimerRef.current)
+    countsTimerRef.current = setTimeout(() => void fetchCounts(), 800)
+  }, [fetchCounts])
+
   useEffect(() => {
     return () => {
       if (refreshTimerRef.current) clearTimeout(refreshTimerRef.current)
+      if (countsTimerRef.current) clearTimeout(countsTimerRef.current)
     }
   }, [])
 
+  // On opening, for other mailboxes, and with each press of Unread: the list
+  // is read again then, and the number beside it with it.
   useEffect(() => {
     fetchCounts()
-  }, [fetchCounts])
+  }, [fetchCounts, countsUrl, unreadOnly])
+
+  // Whether a changed thread joins or leaves the Inbox's Unread list on screen
+  // (marked unread, or archived, somewhere else): the counts follow it, so the
+  // list has to as well. One that was only read stays until the next look.
+  const unreadListMovedRef = useRef<(row: ThreadIndexRow) => boolean>(() => false)
+  unreadListMovedRef.current = (row) => {
+    if (!isCard || !unreadOnly || effectiveFolder !== 'inbox' || search || labelId) return false
+    if (filterAccountIds?.length && !filterAccountIds.includes(row.account_id ?? '')) return false
+    const listed = threadsRef.current.some((t) => t.provider_thread_id === row.provider_thread_id)
+    return listed ? row.folder !== 'inbox' : row.folder === 'inbox' && row.is_unread === true
+  }
 
   // Poll sync status to detect background imports (drives the spinning Sync
   // button + its tooltip).
@@ -494,6 +540,9 @@ export function EmailLayout({ onReplyRequest, card }: EmailLayoutProps) {
         (payload) => {
           if (!isOwnCopy(payload.new)) return
           const row = payload.new as any
+          // Read, unread or moved, here or in another app: the counts change too.
+          if (unreadListMovedRef.current(row)) scheduleRefresh()
+          else scheduleCounts()
           // The index holds no subject or preview (no stored mail): the row's
           // header comes from the live headers call, re-asked when its newest
           // message changes (src/lib/email/header-cache.ts, memory only).
@@ -585,7 +634,7 @@ export function EmailLayout({ onReplyRequest, card }: EmailLayoutProps) {
       disposed = true
       supabase.removeChannel(channel)
     }
-  }, [fetchCounts, scheduleRefresh, dedupKey, instanceId, queueHeaderRefill])
+  }, [fetchCounts, scheduleCounts, scheduleRefresh, dedupKey, instanceId, queueHeaderRefill])
 
   // Prev/next thread navigation
   const selectedIndex = useMemo(() => {
@@ -638,10 +687,10 @@ export function EmailLayout({ onReplyRequest, card }: EmailLayoutProps) {
         )
       listSetThreadsRef.current?.(markRead)
       setThreads(markRead)
-      setCounts((prev) => ({
-        ...prev,
-        inbox_unread: Math.max(0, (prev.inbox_unread || 0) - 1),
-      }))
+      // Only the Inbox's own: unread mail opened from Spam or Archive isn't in its number.
+      if (thread.folder === 'inbox') {
+        setCounts((prev) => ({ ...prev, inbox_unread: Math.max(0, (prev.inbox_unread || 0) - 1) }))
+      }
     }
   }, [])
 
@@ -741,6 +790,7 @@ export function EmailLayout({ onReplyRequest, card }: EmailLayoutProps) {
    *
    * - patch:  merge partial fields into the thread (star, labels, etc.)
    * - remove: remove thread from list + clear detail if it's the active one
+   * - restore: a removal that failed: read the list again, which still has it
    */
   const handleThreadUpdate = useCallback((update: import('./email-thread-detail').ThreadUpdate) => {
     // The layout's own copy (j/k, Prev/Next, the card) follows the list.
@@ -751,6 +801,9 @@ export function EmailLayout({ onReplyRequest, card }: EmailLayoutProps) {
       setSelectedThread((prev) =>
         prev && prev.provider_thread_id === update.threadId ? null : prev,
       )
+      fetchCounts()
+    } else if (update.type === 'restore') {
+      setRefreshKey((k) => k + 1)
       fetchCounts()
     } else if (update.type === 'patch') {
       const patch = (prev: EmailThread[]) =>
@@ -802,7 +855,7 @@ export function EmailLayout({ onReplyRequest, card }: EmailLayoutProps) {
     const threadId = thread.provider_thread_id
     setSelectedThread(null)
     handleThreadUpdate({ type: 'patch', threadId, data: { is_unread: true } })
-    setCounts((prev) => ({ ...prev, inbox_unread: (prev.inbox_unread || 0) + 1 }))
+    if (thread.folder === 'inbox') setCounts((prev) => ({ ...prev, inbox_unread: (prev.inbox_unread || 0) + 1 }))
     void fetch(`/api/account/email/threads/${encodeURIComponent(threadId)}/mark-read`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -872,7 +925,11 @@ export function EmailLayout({ onReplyRequest, card }: EmailLayoutProps) {
         // R reply, A reply all, F forward (each opens the thread's own
         // composer), U mark unread.
         case 'e':
-          if (selectedThread) threadKeyActionsRef.current?.archive()
+          if (selectedThread) {
+            threadKeyActionsRef.current?.archive()
+            // One press, one email: the inbox's list around a card hears this key next, with the next email open.
+            if (isCard) e.preventDefault()
+          }
           break
         case 'r':
           if (selectedThread) threadKeyActionsRef.current?.reply()
@@ -1008,6 +1065,7 @@ export function EmailLayout({ onReplyRequest, card }: EmailLayoutProps) {
       isStarred={selectedThread.is_starred}
       onThreadUpdate={handleThreadUpdate}
       onClose={() => setSelectedThread(null)}
+      onArchive={card?.onArchive}
       onPrev={canGoPrev ? handlePrevThread : undefined}
       onNext={canGoNext ? handleNextThread : undefined}
       onReplyRequest={onReplyRequest}

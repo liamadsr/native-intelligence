@@ -27,10 +27,10 @@ Element.prototype.scrollIntoView ??= () => {}
 
 vi.mock('@/app/account/(dashboard)/settings-overlay', () => ({ useOptionalSettingsOverlay: () => null }))
 vi.mock('@/components/read-aloud/listen-brief', () => ({ ListenBrief: () => null }))
-vi.mock('sonner', () => ({ toast: Object.assign(vi.fn(), { success: vi.fn(), warning: vi.fn(), error: vi.fn() }) }))
+vi.mock('@/lib/toast', () => ({ toast: Object.assign(vi.fn(), { success: vi.fn(), warning: vi.fn(), error: vi.fn() }) }))
 
 const { AgentEditorDialog } = await import('../agent-editor')
-const { toast } = await import('sonner')
+const { toast } = await import('@/lib/toast')
 
 const SKILLS = Array.from({ length: 7 }, (_, i) => ({
   id: `s${i + 1}`,

@@ -7,7 +7,7 @@
  *
  * Client-safe. `deps` exists for tests; callers use the defaults.
  */
-import { toast as sonner } from 'sonner'
+import { toast as sonner } from '@/lib/toast'
 import { isGrantableType, sharedToastText, type SharedRecord } from './model'
 
 interface ToastOptions {

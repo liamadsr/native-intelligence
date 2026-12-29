@@ -1,11 +1,11 @@
 import { createClient } from '@/lib/supabase/server'
 import { getServiceClient } from '@/lib/admin'
 import { getCurrentWorkspaceId } from '@/lib/workspace'
-import { getWorkspaceEmailAccountIds } from '@/lib/email/account-scope'
+import { listedEmailAccountIds } from '@/lib/email/listed-accounts'
 import { heldThreadCount } from '@/lib/email/held-threads'
-import { NextResponse } from 'next/server'
+import { NextResponse, type NextRequest } from 'next/server'
 
-export async function GET() {
+export async function GET(request: NextRequest) {
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -13,12 +13,14 @@ export async function GET() {
   const workspaceId = await getCurrentWorkspaceId()
   if (!workspaceId) return NextResponse.json({ error: 'No workspace' }, { status: 400 })
 
-  // Resolve workspace-scoped accounts via junction table
-  // (self-heals an empty junction so counts aren't stuck at zero).
-  const scopedAccountIds = await getWorkspaceEmailAccountIds(
+  // The mailboxes the list beside these counts shows, by the list's own
+  // parameters (`readable`, `accountIds`): a linked mailbox that is turned off
+  // was counted but never listed. (Self-heals an empty junction, as the list.)
+  const scopedAccountIds = await listedEmailAccountIds(
     supabase,
     user.id,
     workspaceId,
+    new URL(request.url).searchParams,
   )
 
   if (scopedAccountIds.length === 0) {

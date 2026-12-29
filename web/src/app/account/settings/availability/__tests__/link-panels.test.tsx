@@ -11,7 +11,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { act, createElement as h } from 'react'
 
 const toasts = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }))
-vi.mock('sonner', () => ({ toast: toasts }))
+vi.mock('@/lib/toast', () => ({ toast: toasts }))
 
 import { byDay, LinkBookingsPanel } from '../link-bookings-panel'
 import { hoursLabel, LinkInsightsPanel, rangeQuery } from '../link-insights-panel'

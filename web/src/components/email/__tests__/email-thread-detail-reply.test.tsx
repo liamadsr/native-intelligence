@@ -15,7 +15,7 @@ import { act, createElement as h, forwardRef, useImperativeHandle, useRef } from
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 const toast = vi.hoisted(() => Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }))
-vi.mock('sonner', () => ({ toast }))
+vi.mock('@/lib/toast', () => ({ toast }))
 vi.mock('next/dynamic', () => ({ default: () => () => null }))
 // Send goes at once here (the Undo wait has its own test).
 vi.mock('@/lib/email/undo-send', () => ({

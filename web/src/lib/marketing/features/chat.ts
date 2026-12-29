@@ -12,6 +12,7 @@ export const chat: FeaturePage = {
     'Most decisions start as a message. When chat lives in its own app, the decision stays there, and someone has to copy it into a task, a doc or a customer record.',
     'Native Intelligence puts team chat beside everything else. A message becomes a task, an email thread can be shared into a channel, a call ends with notes, and your agent reads the conversation and pitches in when you mention it.',
   ],
+  demo: 'teamchat',
   sections: [
     {
       id: 'channels',

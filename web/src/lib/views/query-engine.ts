@@ -469,6 +469,8 @@ function buildUnfencedEntityQuery(
       throw new Error('Library views use the agents and skills endpoints')
     case 'github_pr':
       throw new Error('Pull requests are read from GitHub by the Reviews page (/api/account/github/reviews)')
+    case 'lead':
+      throw new Error('Leads are read by the Leads page (/api/account/leads)')
     case 'drive_item':
       throw new Error("A folder's rows are read by the Folders page (/api/account/folders)")
     case 'team':
@@ -770,6 +772,7 @@ const JUNCTION_FIELDS: Record<ViewEntityType, string[]> = {
   agent: [],
   skill: [],
   github_pr: [],
+  lead: [],
   action: ['labels'],
   capture: ['labels'],
   contact: [],
@@ -830,6 +833,7 @@ const ARRAY_FIELDS: Record<ViewEntityType, string[]> = {
   agent: [],
   skill: [],
   github_pr: [],
+  lead: [],
   action: [],
   capture: [],
   contact: ['tags', 'prospect_list_ids'],

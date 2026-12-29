@@ -50,6 +50,19 @@ function Demo({ name }: { name: FeatureDemoKey }) {
       return <HudTipsDemo />
     case 'context-package':
       return <ContextPackageDemo />
+    case 'mail':
+    case 'teamchat':
+    case 'doc':
+    case 'calendar':
+    case 'table':
+    case 'folders':
+    case 'deals':
+    case 'flows':
+    case 'skills':
+    case 'booking':
+    case 'rankings':
+    case 'knowledge':
+      return <AppScreen screen={name} />
   }
 }
 

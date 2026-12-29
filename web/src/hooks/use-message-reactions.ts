@@ -22,7 +22,7 @@
  */
 
 import { useCallback, useSyncExternalStore } from 'react'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import { parseMessageReaction, parseMessageReactions, reactionOfMetadata, reactionOnBubble, type MessageReaction, type ReactableMessage } from '@/lib/chat/message-reactions'
 import { REPLY_FOLD_RULE } from '@/lib/chat/message-bubbles'
 

@@ -10,7 +10,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 
 const toast = vi.hoisted(() => vi.fn())
-vi.mock('sonner', () => ({ toast }))
+vi.mock('@/lib/toast', () => ({ toast }))
 
 import { REPLY_FOLD_RULE } from '@/lib/chat/message-bubbles'
 import { FIVE_BULLETS } from '@/lib/chat/__tests__/long-reply-samples'

@@ -45,7 +45,7 @@ import {
   type LifecycleBucket,
 } from '@/lib/tasks/lifecycle'
 import { notifyTaskDestinationsChanged } from '@/lib/tasks/destinations-events'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import { useDestinationPicker } from './use-destination-picker'
 import {
   PickerLoadError,

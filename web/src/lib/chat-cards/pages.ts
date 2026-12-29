@@ -48,6 +48,7 @@ export const PAGE_KIND_NAMES = [
   'availability',
   'files',
   'reviews',
+  'leads',
   'studio',
   'seo_audit',
   'seo_keywords',
@@ -345,6 +346,15 @@ export const PAGE_KINDS: Record<PageKind, PageKindDef> = {
     label: 'Files',
     rows: 'files',
     view: 'docs',
+    personOnly: true,
+  },
+  // Leads (migration 743): everyone who got in touch, by whose turn it is to
+  // answer. A row opens the contact's page. The person opens it; `show`
+  // doesn't offer it, and read_card says how to read a lead.
+  leads: {
+    label: 'Leads',
+    rows: 'leads',
+    view: 'contacts',
     personOnly: true,
   },
   // Reviews (docs/plans/github-reviews.md): the person's GitHub pull requests,

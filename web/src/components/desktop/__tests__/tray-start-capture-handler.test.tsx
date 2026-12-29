@@ -19,7 +19,7 @@ const env = vi.hoisted(() => ({
   resume: vi.fn(async (_id: string, _opts?: { title?: string }) => {}),
 }))
 vi.mock('@/lib/platform', () => ({ isDesktopApp: () => true }))
-vi.mock('sonner', () => ({ toast: Object.assign(vi.fn(), { info: vi.fn(), error: vi.fn(), loading: vi.fn(() => 't'), dismiss: vi.fn() }) }))
+vi.mock('@/lib/toast', () => ({ toast: Object.assign(vi.fn(), { info: vi.fn(), error: vi.fn(), loading: vi.fn(() => 't'), dismiss: vi.fn() }) }))
 vi.mock('@/lib/tauri-bridge', () => ({
   getThisWebviewLabel: async () => env.label,
   tauriBridge: {

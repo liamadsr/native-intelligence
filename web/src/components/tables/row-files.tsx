@@ -15,7 +15,7 @@
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Download, FileImage, FileText } from 'lucide-react'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import { Lightbox } from '@/components/capture/attachments-carousel'
 import { PropertyGroup } from '@/components/views/property-group'
 import type { AttachmentItem } from '@/app/account/(dashboard)/views/capture-utils'

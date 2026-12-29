@@ -1,11 +1,11 @@
 'use client'
 
 import { useState, useCallback, useRef, useEffect, useSyncExternalStore, type ReactNode } from 'react'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import { Button } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Tooltip, TooltipContent, TooltipTrigger, TooltipProvider } from '@/components/ui/tooltip'
-import { ViewTabs } from './view-tabs'
+import { ViewTabs, type ViewPageTab } from './view-tabs'
 import { PAGE_TAB_INSET } from './page-tabs'
 import { ViewSettingsPopover } from './view-settings-popover'
 import { FilterFieldPicker } from './filters/filter-field-picker'
@@ -94,6 +94,10 @@ interface ViewToolbarProps {
   prospectStage?: ProspectStageTab | null
   prospectStageCounts?: ProspectStageCounts | null
   onProspectStageChange?: (tab: ProspectStageTab) => void
+  /** The page's own tabs in place of "All …" (view-tabs.tsx): the page narrows its rows by the one picked. */
+  pageTabs?: readonly ViewPageTab[]
+  pageTab?: string
+  onPageTabChange?: (id: string) => void
   /**
    * Page-owned controls for the toolbar's right cluster, drawn before the
    * filter and settings buttons — the prospect list's "Enrich · N" and its
@@ -132,7 +136,7 @@ export function ViewToolbar({
   config, onConfigChange, onScopeReset, crmScopesEnabled = true, captureScopesEnabled = true,
   lockedScopeFields,
   onLibraryScopeChange,
-  prospectStage, prospectStageCounts, onProspectStageChange, actions,
+  prospectStage, prospectStageCounts, onProspectStageChange, pageTabs, pageTab, onPageTabChange, actions,
   isDirty, overrides, onSaveDraft, onDiscardDraft,
   graphAvailable, layoutInHeader = false, onSetViewVisibility,
 }: ViewToolbarProps) {
@@ -489,6 +493,17 @@ export function ViewToolbar({
     onProspectStageChange?.(tab)
   }, [onViewChange, onProspectStageChange])
 
+  const handlePageTabChange = useCallback((id: string) => {
+    if (editModeRef.current !== null) {
+      setEditMode(null)
+      setEditingViewId(null)
+      setPanelPickerOpen(false)
+    }
+    // Silent for the same reason as handleScopedViewChange above.
+    onViewChange(null, { silent: true })
+    onPageTabChange?.(id)
+  }, [onViewChange, onPageTabChange])
+
   // ─── Filter chips renderer ───
   // `addControl`: null = no add affordance, 'picker' = inline popover picker
   // (used inside the edit/create panel), 'promote' = a `+` button that opens
@@ -581,6 +596,9 @@ export function ViewToolbar({
                 prospectStage={prospectStage}
                 prospectStageCounts={prospectStageCounts}
                 onProspectStageChange={onProspectStageChange ? handleScopedProspectChange : undefined}
+                pageTabs={pageTabs}
+                pageTab={pageTab}
+                onPageTabChange={onPageTabChange ? handlePageTabChange : undefined}
                 editMode={editMode}
                 editingViewId={editingViewId}
                 draftName={draftName}

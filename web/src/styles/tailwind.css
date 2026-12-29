@@ -821,20 +821,235 @@ mark[data-comment-id].active {
   pointer-events: auto !important;
 }
 
-/* Toast styling — match global border-radius and move close button to top-right */
-[data-sonner-toast] {
-  border-radius: var(--radius) !important;
+/* Pop-up messages (lib/toast.tsx, components/toast). Sonner stacks the rows;
+   the look and the movement are here. Design: "Pop-up messages" in the master
+   design file. */
+.ni-toaster {
+  font-family: inherit !important;
 }
-[data-sonner-toast] [data-button] {
-  border-radius: calc(var(--radius) - 4px) !important;
-  cursor: pointer !important;
+.ni-toaster [data-sonner-toast] {
+  display: block;
+  width: 100% !important;
+  /* A message is as wide as its words: beside it, clicks reach the page. */
+  pointer-events: none !important;
+  outline: none !important;
+  box-shadow: none !important;
+  transition: transform 200ms cubic-bezier(0.3, 0, 0.1, 1), opacity 160ms cubic-bezier(0.3, 0, 1, 1), visibility 160ms !important;
 }
-[data-sonner-toast] [data-close-button] {
-  left: unset !important;
-  right: 0 !important;
-  top: 0 !important;
-  border-radius: 9999px !important;
-  cursor: pointer !important;
+.ni-toaster [data-sonner-toast][data-swiping='true'] {
+  transition: none !important;
+}
+/* The card itself arrives (ni-toast-in); its row is in place from the start. */
+.ni-toaster [data-sonner-toast][data-mounted='false'] {
+  --y: translateY(0) !important;
+  opacity: 1 !important;
+}
+/* Leaves by fading where it stands. */
+.ni-toaster [data-sonner-toast][data-removed='true'][data-swipe-out='false'] {
+  --y: translateY(var(--offset)) !important;
+  opacity: 0 !important;
+}
+/* Behind three newer ones: out of sight, and out of the keyboard's way. */
+.ni-toaster [data-sonner-toast][data-visible='false'] {
+  visibility: hidden;
+}
+
+.ni-toast {
+  --ni-toast-tint: 255 255 255;
+  --ni-toast-tint-strength: 0.16;
+  --ni-toast-done: oklch(0.78 0.16 152);
+  --ni-toast-error: oklch(0.74 0.15 22);
+  --ni-toast-warning: oklch(0.81 0.14 82);
+  --ni-toast-note: oklch(0.74 0.13 250);
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: 100%;
+  margin: 0 auto;
+  min-height: 48px;
+  padding: 8px 8px 8px 16px;
+  border-radius: 24px;
+  background: hsl(var(--primary));
+  color: hsl(var(--primary-foreground));
+  font-size: 15px;
+  line-height: 22px;
+  font-weight: 500;
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 0.08), 0 2px 6px rgb(0 0 0 / 0.16), 0 16px 40px -8px rgb(0 0 0 / 0.42);
+  animation: ni-toast-in 260ms cubic-bezier(0.05, 0.7, 0.1, 1) backwards;
+}
+.dark .ni-toast {
+  --ni-toast-tint: 0 0 0;
+  --ni-toast-tint-strength: 0.1;
+  --ni-toast-done: oklch(0.52 0.14 150);
+  --ni-toast-error: oklch(0.55 0.2 25);
+  --ni-toast-warning: oklch(0.54 0.12 75);
+  --ni-toast-note: oklch(0.54 0.18 255);
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.2), 0 2px 6px rgb(0 0 0 / 0.4), 0 16px 40px -8px rgb(0 0 0 / 0.8);
+}
+@keyframes ni-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(-12px);
+  }
+}
+.ni-toast[data-long] {
+  width: 100%;
+  align-items: flex-start;
+  padding: 14px 10px 16px 18px;
+}
+.ni-toast-icon {
+  flex: none;
+}
+.ni-toast[data-kind='done'] .ni-toast-icon { color: var(--ni-toast-done); }
+.ni-toast[data-kind='error'] .ni-toast-icon { color: var(--ni-toast-error); }
+.ni-toast[data-kind='warning'] .ni-toast-icon { color: var(--ni-toast-warning); }
+.ni-toast[data-kind='note'] .ni-toast-icon { color: var(--ni-toast-note); }
+.ni-toast[data-long] .ni-toast-icon {
+  margin-top: 1px;
+}
+.ni-toast-words {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ni-toast-more {
+  margin-top: 2px;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 400;
+  opacity: 0.8;
+  text-wrap: pretty;
+}
+.ni-toast-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+.ni-toast button {
+  cursor: pointer;
+}
+.ni-toast button:focus-visible,
+.ni-toaster [data-sonner-toast]:focus-visible .ni-toast {
+  outline: 2px solid hsl(var(--primary-foreground)) !important;
+  outline-offset: 2px;
+}
+.ni-toaster [data-sonner-toast]:focus-visible .ni-toast {
+  outline-color: hsl(var(--ring)) !important;
+}
+.ni-toast-button {
+  flex: none;
+  height: 32px;
+  padding: 0 14px;
+  border-radius: 9999px;
+  background: rgb(var(--ni-toast-tint) / var(--ni-toast-tint-strength));
+  color: inherit;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.ni-toast-button:hover {
+  background: rgb(var(--ni-toast-tint) / calc(var(--ni-toast-tint-strength) + 0.08));
+}
+.ni-toast-buttons .ni-toast-button {
+  height: 36px;
+  padding: 0 16px;
+}
+.ni-toast[data-long] > .ni-toast-button {
+  margin-top: -5px;
+}
+.ni-toast-button.ni-toast-fix {
+  background: hsl(var(--primary-foreground));
+  color: hsl(var(--primary));
+}
+.ni-toast-button.ni-toast-fix:hover {
+  background: hsl(var(--primary-foreground) / 0.88);
+}
+.ni-toast-close {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 9999px;
+}
+.ni-toast-close svg {
+  opacity: 0.72;
+  pointer-events: none;
+}
+.ni-toast-close:hover {
+  background: rgb(var(--ni-toast-tint) / var(--ni-toast-tint-strength));
+}
+.ni-toast-close:hover svg {
+  opacity: 1;
+}
+.ni-toast[data-long] .ni-toast-close {
+  margin-top: -4px;
+}
+/* News: all of the message opens it, but for its close button. */
+.ni-toast[data-kind='news'] {
+  position: relative;
+}
+.ni-toast-open {
+  text-align: inherit;
+}
+.ni-toast-open::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 24px;
+}
+.ni-toast[data-kind='news'] .ni-toast-close {
+  position: relative;
+  z-index: 1;
+}
+
+@media (min-width: 601px) {
+  /* The middle of what a call at the side leaves (lib/team-calls/call-place.ts). */
+  .ni-toaster[data-x-position='center'] {
+    left: calc(50% - var(--call-dock-w, 0px) / 2) !important;
+  }
+}
+@media (max-width: 600px) {
+  .ni-toaster[data-sonner-toaster] {
+    width: calc(100% - var(--mobile-offset-left) - var(--mobile-offset-right));
+  }
+  .ni-toast {
+    width: 100%;
+    min-height: 52px;
+    padding: 4px 4px 4px 16px;
+  }
+  .ni-toast[data-long] {
+    padding: 14px 4px 16px 16px;
+  }
+  .ni-toast-button,
+  .ni-toast-buttons .ni-toast-button {
+    height: 44px;
+    padding: 0 16px;
+  }
+  .ni-toast-buttons .ni-toast-button {
+    flex: 1 1 auto;
+  }
+  .ni-toast[data-long] > .ni-toast-button,
+  .ni-toast[data-long] .ni-toast-close {
+    margin-top: -11px;
+  }
+  .ni-toast-close {
+    width: 44px;
+    height: 44px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ni-toast {
+    animation: none;
+  }
+  .ni-toaster [data-sonner-toast] {
+    transition: none !important;
+  }
 }
 
 /* Email content is now rendered inside Shadow DOM — see email-content.tsx */

@@ -16,7 +16,7 @@ import { act, createElement as h } from 'react'
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 const toast = vi.hoisted(() => vi.fn())
-vi.mock('sonner', () => ({ toast }))
+vi.mock('@/lib/toast', () => ({ toast }))
 
 import {
   __resetMessageFeedbackForTests,

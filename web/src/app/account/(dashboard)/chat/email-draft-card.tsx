@@ -14,7 +14,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { Badge } from '@/components/ui/badge'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import { plainTextToHtml } from '@/lib/email/plain-text-to-html'
 import { Linkify } from '@/components/ui/linkify'
 

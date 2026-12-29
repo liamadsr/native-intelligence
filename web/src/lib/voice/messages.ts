@@ -97,5 +97,5 @@ export function voiceEndedMessage(
 
 /** Show a toast without pulling sonner into the first paint (as ChatPanel does). */
 export function voiceToast(message: string): void {
-  void import('sonner').then(({ toast }) => toast.error(message)).catch(() => {})
+  void import('@/lib/toast').then(({ toast }) => toast.error(message)).catch(() => {})
 }

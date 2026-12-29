@@ -10,7 +10,7 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 
 const toastError = vi.hoisted(() => vi.fn())
-vi.mock('sonner', () => ({ toast: { error: toastError, success: vi.fn() } }))
+vi.mock('@/lib/toast', () => ({ toast: { error: toastError, success: vi.fn() } }))
 
 import { GithubAutomationSection } from '../github-automation-section'
 

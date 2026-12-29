@@ -10,7 +10,7 @@
  */
 import { useState } from 'react'
 import { CirclePause, Loader2 } from 'lucide-react'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import { hasHubspotPushHold } from '@/lib/crm/hubspot-push-hold'
 
 export const HUBSPOT_HOLD_TITLE = 'Created by an agent run. Not pushed to HubSpot until you release it.'

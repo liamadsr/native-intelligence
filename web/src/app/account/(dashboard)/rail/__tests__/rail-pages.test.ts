@@ -389,7 +389,7 @@ describe('page groups (Liam, 11-11: "Contacts: Companies, Contacts, Deals · Out
 
   it('are declared once, members in Liam’s order, each with its default', () => {
     expect(Object.values(PAGE_GROUPS).map((g) => [g.id, g.label, g.members, g.defaultMember])).toEqual([
-      ['contacts', 'Contacts', ['companies', 'contacts', 'deals'], 'contacts'],
+      ['contacts', 'Contacts', ['leads', 'companies', 'contacts', 'deals'], 'contacts'],
       // Liam, 11-13: the Studio is "part of the outreach page", after Campaigns.
       ['outreach', 'Outreach', ['prospecting', 'sequences', 'campaigns', 'studio'], 'prospecting'],
       ['seo', 'SEO', ['seo-audit', 'seo-keywords', 'seo-rankings', 'seo-search', 'seo-competitors', 'seo-backlinks', 'seo-ai-visibility', 'seo-local'], 'seo-audit'],
@@ -410,7 +410,7 @@ describe('page groups (Liam, 11-11: "Contacts: Companies, Contacts, Deals · Out
     const contacts = offered().find((p) => p.def.id === 'contacts')!
     expect(contacts.label).toBe('Contacts')
     expect(contacts.page.slug).toBe('contacts')
-    expect(contacts.members!.map((m) => m.slug)).toEqual(['companies', 'contacts', 'deals'])
+    expect(contacts.members!.map((m) => m.slug)).toEqual(['leads', 'companies', 'contacts', 'deals'])
     expect(offered().find((p) => p.def.id === 'outreach')!.label).toBe('Outreach')
     expect(offered().find((p) => p.def.id === 'calendar')!.members!.map((m) => m.slug)).toEqual(['calendar', 'availability', 'captures'])
   })
@@ -422,7 +422,7 @@ describe('page groups (Liam, 11-11: "Contacts: Companies, Contacts, Deals · Out
   })
 
   it('with one member on: the icon opens it (no sub-nav); with none: no icon', () => {
-    const one = railPagesFor(pagesOf().filter((p) => p.slug !== 'companies' && p.slug !== 'deals'))
+    const one = railPagesFor(pagesOf().filter((p) => p.slug !== 'leads' && p.slug !== 'companies' && p.slug !== 'deals'))
     const contacts = one.find((p) => p.def.id === 'contacts')!
     expect(contacts.members!.map((m) => m.slug)).toEqual(['contacts'])
     expect(contacts.page.slug).toBe('contacts')
@@ -478,7 +478,9 @@ describe('a bar saved before the page groups (Liam, 11-11)', () => {
   it('hides a group only when every one of its members was hidden', () => {
     expect(shown({ order: [], hidden: ['deals'] })).toContain('contacts')
     expect(shown({ order: [], hidden: ['contacts'] })).toContain('contacts')
-    expect(shown({ order: [], hidden: ['companies', 'contacts', 'deals'] })).not.toContain('contacts')
+    expect(shown({ order: [], hidden: ['leads', 'companies', 'contacts', 'deals'] })).not.toContain('contacts')
+    // And one that hid Contacts before Leads joined it, the same way (migration 743).
+    expect(shown({ order: [], hidden: ['companies', 'contacts', 'deals'] })).toContain('contacts')
     expect(shown({ order: [], hidden: ['captures'] })).toContain('calendar')
     // A bar that hid Calendar before Availability joined it (Liam, 11-11) shows the group again, for its new member.
     expect(shown({ order: [], hidden: ['calendar', 'captures'] })).toContain('calendar')
@@ -487,10 +489,10 @@ describe('a bar saved before the page groups (Liam, 11-11)', () => {
   })
 
   it('saves a hidden group as all its members, and drops a lone member’s id at the next save', () => {
-    expect(setRailPagePinned(null, 'contacts', false)).toEqual({ order: [], hidden: ['companies', 'contacts', 'deals'] })
+    expect(setRailPagePinned(null, 'contacts', false)).toEqual({ order: [], hidden: ['leads', 'companies', 'contacts', 'deals'] })
     expect(setRailPagePinned(null, 'outreach', false)).toEqual({ order: [], hidden: ['prospecting', 'sequences', 'campaigns', 'studio'] })
-    expect(setRailPagePinned({ order: [], hidden: ['companies', 'contacts', 'deals'] }, 'contacts', true)).toEqual({ order: [], hidden: [] })
-    expect(setRailPagePinned({ order: [], hidden: ['companies', 'contacts', 'deals'] }, 'contacts', false)).toBeNull()
+    expect(setRailPagePinned({ order: [], hidden: ['leads', 'companies', 'contacts', 'deals'] }, 'contacts', true)).toEqual({ order: [], hidden: [] })
+    expect(setRailPagePinned({ order: [], hidden: ['leads', 'companies', 'contacts', 'deals'] }, 'contacts', false)).toBeNull()
     expect(setRailPagePinned({ order: [], hidden: ['deals'] }, 'mail', false)).toEqual({ order: [], hidden: ['mail'] })
     const moved = moveRailPage({ order: ['deals', 'docs'], hidden: ['calendar', 'availability', 'captures'] }, ids, 'agents', 0)!
     expect(moved.order.slice(0, 3)).toEqual(['agents', 'contacts', 'outreach'])

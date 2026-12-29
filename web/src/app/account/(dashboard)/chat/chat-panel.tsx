@@ -83,7 +83,7 @@ import {
   type RunningTurnKey,
 } from './queued-turn'
 import { EveChatTransport, EVE_SESSION_BUSY, SESSION_TIDYING_COPY, type SteerPhase } from '@/lib/chat/eve/eve-chat-transport'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import { usePostHog } from 'posthog-js/react'
 import { useOnboardingBriefPlaceholder } from './use-onboarding-brief-placeholder'
 import { ChatCapturePanel } from './chat-capture-panel'
@@ -1125,13 +1125,13 @@ export const ChatPanel = forwardRef<ChatPanelHandle, {
       // eve is still finishing up (tidying the conversation): a quiet word,
       // no Retry — the person sends again when it's done.
       if (code === EVE_SESSION_BUSY) {
-        void import('sonner').then(({ toast }) => {
+        void import('@/lib/toast').then(({ toast }) => {
           toast.message('Still finishing up', { description: err instanceof Error ? err.message : undefined })
         })
         return
       }
       if (code === 'EVE_SESSION_STALLED') {
-        void import('sonner').then(({ toast }) => {
+        void import('@/lib/toast').then(({ toast }) => {
           let retried = false
           toast.error('Your message didn’t reach the agent', {
             description: err instanceof Error ? err.message : undefined,
@@ -1147,7 +1147,7 @@ export const ChatPanel = forwardRef<ChatPanelHandle, {
         })
         return
       }
-      void import('sonner').then(({ toast }) => {
+      void import('@/lib/toast').then(({ toast }) => {
         const msg = err instanceof Error && err.message ? err.message.slice(0, 300) : 'Unknown error'
         toast.error(`Message failed to send: ${msg}`)
       })
@@ -2921,7 +2921,7 @@ export const ChatPanel = forwardRef<ChatPanelHandle, {
         FIND_EMAIL_SKILL_SLUG,
       )
       if (!recipe) {
-        void import('sonner').then(({ toast }) => {
+        void import('@/lib/toast').then(({ toast }) => {
           toast.error("Find email isn't available in this workspace yet.")
         })
         return

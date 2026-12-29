@@ -18,7 +18,7 @@ import { createRoot, type Root } from 'react-dom/client'
 }
 
 const m = vi.hoisted(() => ({ toastError: vi.fn(), dialog: vi.fn((_props: unknown) => null) }))
-vi.mock('sonner', () => ({ toast: Object.assign(vi.fn(), { error: m.toastError, success: vi.fn() }) }))
+vi.mock('@/lib/toast', () => ({ toast: Object.assign(vi.fn(), { error: m.toastError, success: vi.fn() }) }))
 vi.mock('next/link', () => ({ default: ({ children, href }: { children: unknown; href: string }) => h('a', { href }, children as never) }))
 vi.mock('@/lib/local-agent/relay-core', () => ({ refreshLocalAgentDevice: vi.fn(async () => null) }))
 vi.mock('@/components/environments/edit-environment-dialog', () => ({ EditEnvironmentDialog: (props: unknown) => m.dialog(props) }))

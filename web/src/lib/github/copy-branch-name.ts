@@ -1,7 +1,7 @@
 'use client'
 
 /** ⇧⌘B (docs/plans/github-reviews.md): copy an action's branch name, and say so. */
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import { copyTextToClipboard } from '@/lib/clipboard'
 import { branchNameFor } from './branch-name'
 

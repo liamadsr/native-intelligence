@@ -13,7 +13,7 @@
  */
 import { useEffect, useMemo, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import { AlertTriangle, Hash, Link2, Loader2, User } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'

@@ -107,7 +107,7 @@ import {
   useRef,
   useState,
 } from 'react'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import { EVAL_SUITE_TABS, type EvalSuiteTab } from '@/app/account/(dashboard)/evals/suite-tabs'
 import { usePanelSection } from '../views/use-panel-section'
 import { ViewHeader } from '../views/view-header'

@@ -30,7 +30,7 @@
 import { Button } from '@/components/ui/button'
 import { Network, Package } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import { ListHeaderControls } from '@/components/views/list-header-controls'
 import { CardHeaderSlot } from '@/components/chat-cards/card-header-slot'
 import { UnifiedViewLayout } from '@/components/views/unified-view-layout'

@@ -23,7 +23,7 @@ const { client, clip } = vi.hoisted(() => ({
   },
   clip: vi.fn(async () => true),
 }))
-vi.mock('sonner', () => ({ toast: vi.fn() }))
+vi.mock('@/lib/toast', () => ({ toast: vi.fn() }))
 vi.mock('@/lib/clipboard', () => ({ copyTextToClipboard: clip }))
 vi.mock('@/lib/meeting-links/client', () => ({
   fetchMeetingOf: async () => client.meeting,

@@ -57,6 +57,7 @@ import {
   Users,
   Workflow,
   GitPullRequest,
+  UserRoundPlus,
   type LucideIcon,
 } from 'lucide-react'
 import type { OfferedRailPage, RailPageId } from './rail-pages'
@@ -83,6 +84,7 @@ export const GROUP_PAGE_ICONS: Readonly<Record<string, LucideIcon>> = {
   // Liam, 11-11: Availability, its own page under Calendar.
   availability: CalendarClock,
   captures: AudioLines,
+  leads: UserRoundPlus,
   companies: Building2,
   contacts: Contact,
   deals: HandCoins,

@@ -13,6 +13,7 @@ export const mail: FeaturePage = {
     'Email is where customers, suppliers and partners say what they need. In most companies it sits in one person’s inbox, apart from the tasks, notes and records the rest of the team works from.',
     'In Native Intelligence your inbox sits beside your tasks, calendar, chat and CRM. Each thread links to the contacts in it, a thread becomes a task in one click, and the agent reads new mail as it lands, so it knows what changed without anyone forwarding anything.',
   ],
+  demo: 'mail',
   sections: [
     {
       id: 'one-inbox',

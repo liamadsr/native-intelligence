@@ -18,7 +18,7 @@ import {
 import { emitReminderChanged } from '@/lib/reminders/client'
 import { REMINDER_ENTITY_TYPES, type ReminderEntityType } from '@/lib/reminders/types'
 import { useCurrentMemberId, useWorkspaces } from './workspace-switcher'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import { isDesktopApp } from '@/lib/platform'
 import { useShowAllWorkspaces } from '@/lib/workspace-span'
 import { tauriBridge } from '@/lib/tauri-bridge'

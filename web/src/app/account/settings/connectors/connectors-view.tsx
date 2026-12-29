@@ -42,6 +42,7 @@ import {
   yourConnectors,
   type ConnectorKindFilter,
 } from '@/lib/integrations/connector-directory'
+import { clearConnectorFix, useConnectorFix, withConnectorFix } from '@/lib/integrations/connector-fix'
 import { useConnections } from '@/lib/integrations/use-connections'
 import { useConnectProvider } from '@/lib/integrations/use-connect-provider'
 import { actionWord, connectingIdOf, RowIcon, runConnectionAction, toneOf } from '../../(dashboard)/side-panels/connections-section'
@@ -64,6 +65,7 @@ export function ConnectorsView() {
     origin: 'settings',
     onReturn: (result) => {
       if (!result.success && result.error) setConnectError(result.error)
+      if (result.success) clearConnectorFix()
       refresh()
     },
   })
@@ -77,7 +79,9 @@ export function ConnectorsView() {
     [open, connect, connectWithUrl],
   )
 
-  const yours = useMemo(() => yourConnectors(groups), [groups])
+  // Opened from a message's Update access: that connector first, and lit.
+  const fix = useConnectorFix()
+  const yours = useMemo(() => withConnectorFix(yourConnectors(groups), fix), [groups, fix])
   const showKinds = useMemo(() => hasBothKinds(groups.available), [groups.available])
   // A filter applies only while it's shown: connect the last of one kind (or
   // category) and Discover shows the rest again.
@@ -135,6 +139,7 @@ export function ConnectorsView() {
                     <YourConnectorRow
                       key={row.key}
                       row={row}
+                      lit={row.key === fix?.key}
                       busy={connectingId === connectingIdOf(row)}
                       onOpen={open}
                       onAction={act}
@@ -274,11 +279,14 @@ function KindLabel({ row }: { row: ConnectionRow }) {
  */
 function YourConnectorRow({
   row,
+  lit,
   busy,
   onOpen,
   onAction,
 }: {
   row: ConnectionRow
+  /** The one the person was sent here for. */
+  lit: boolean
   busy: boolean
   onOpen: (settingsPath: string) => void
   onAction: (row: ConnectionRow) => void
@@ -289,7 +297,11 @@ function YourConnectorRow({
     <li
       data-connector={row.key}
       data-connector-group={row.group}
-      className="relative flex items-center gap-3 px-4 py-3 transition-colors hover:bg-muted/50 motion-reduce:transition-none"
+      data-lit={lit || undefined}
+      className={cn(
+        'relative flex items-center gap-3 px-4 py-3 transition-colors motion-reduce:transition-none',
+        lit ? 'bg-[var(--wide-selected,hsl(var(--accent)))]' : 'hover:bg-muted/50',
+      )}
     >
       <RowIcon row={row} size="md" />
       <div className="min-w-0 flex-1">

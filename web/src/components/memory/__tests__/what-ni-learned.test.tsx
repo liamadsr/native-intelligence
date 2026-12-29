@@ -18,7 +18,7 @@ import type { ProfileFact } from '@/lib/memory/profile-facts'
 
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 const toastMock = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn() }))
-vi.mock('sonner', () => ({ toast: toastMock }))
+vi.mock('@/lib/toast', () => ({ toast: toastMock }))
 
 const ME = 'user-me'
 const line = (over: Partial<MemoryLine>): MemoryLine => ({

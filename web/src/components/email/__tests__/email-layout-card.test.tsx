@@ -289,6 +289,17 @@ describe('keys act once', () => {
     expect(q('[data-page] [data-detail]')?.getAttribute('data-detail')).toBe('p1')
   })
 
+  it('E in a card is used up: the inbox’s list around it never settles the next email with the same press', async () => {
+    await mount(cardOf({}, { fullScreen: true }), { page: false, fullScreen: true })
+    act(() => lists.card?.onThreadSelect(T('c1')))
+    const seen: boolean[] = []
+    const around = (e: KeyboardEvent) => seen.push(e.defaultPrevented)
+    container.addEventListener('keydown', around)
+    key(q('[data-card]')!, 'e')
+    container.removeEventListener('keydown', around)
+    expect(seen).toEqual([true])
+  })
+
   it('a full-screen card never takes the page’s keys: from the page (or the body) the page acts', async () => {
     await mount(cardOf({}, { fullScreen: true }), { fullScreen: true })
     act(() => {

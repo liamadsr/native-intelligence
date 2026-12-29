@@ -8,7 +8,7 @@
  * shared". Nothing shared: nothing drawn.
  */
 import { useCallback, useEffect, useState } from 'react'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import { Send } from 'lucide-react'
 import type { EmailShareChip } from '@/lib/email-share/types'
 import { revokeEmailShareLink, unshareEmail, type EmailShareThreadRef } from './email-share-dialog'

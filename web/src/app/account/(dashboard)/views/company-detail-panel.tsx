@@ -3,7 +3,7 @@
 
 import { EntityIcon } from '@/components/entities/entity-icon'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import dynamic from 'next/dynamic'
 import { usePanelSection } from './use-panel-section'
 import { Label } from '@/components/ui/label'

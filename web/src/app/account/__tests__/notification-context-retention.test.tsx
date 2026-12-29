@@ -59,7 +59,7 @@ vi.mock('@/lib/supabase/client', () => ({
   },
 }))
 vi.mock('../workspace-switcher', () => ({ useCurrentMemberId: () => 'member-1', useWorkspaces: () => ({ workspaces: [] }) }))
-vi.mock('sonner', () => ({ toast: Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn() }) }))
+vi.mock('@/lib/toast', () => ({ toast: Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn() }) }))
 vi.mock('@/lib/platform', () => ({ isDesktopApp: () => false }))
 vi.mock('@/lib/tauri-bridge', () => ({ tauriBridge: {} }))
 vi.mock('@/lib/reminders/client', () => ({ emitReminderChanged: vi.fn() }))

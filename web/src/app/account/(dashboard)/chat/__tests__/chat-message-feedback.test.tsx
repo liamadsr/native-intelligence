@@ -22,7 +22,7 @@ vi.mock('../../main-chat/main-chat-context', () => ({
 }))
 vi.mock('../../../workspace-switcher', () => ({ useWorkspaceEdition: () => 'full' }))
 vi.mock('@/lib/clipboard', () => ({ copyTextToClipboard: vi.fn() }))
-vi.mock('sonner', () => ({ toast: vi.fn() }))
+vi.mock('@/lib/toast', () => ({ toast: vi.fn() }))
 
 import { ChatMessage } from '../chat-message'
 import { MessageFeedbackContext, canRateMessage } from '../message-feedback-buttons'

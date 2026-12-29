@@ -55,7 +55,7 @@ import { PreferenceActionButton } from '@/components/views/preference-action'
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Check, ExternalLink, Loader2, MoreHorizontal, Plug, Upload, X } from 'lucide-react'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import { openExternalUrl } from '@/lib/open-external'
 import { AsanaIcon, GitHubIcon, JiraIcon, LinearIcon } from '@/components/brand-icons'
 import { CopilotComposePanel } from './copilot-compose-panel'
