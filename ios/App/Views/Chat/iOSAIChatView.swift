@@ -104,6 +104,8 @@ struct iOSChatSurface: View {
     @State private var showingHistory = false
     @State private var showingAgents = false
     @State private var showingAgentProfile = false
+    /// A reply just came through: the header says so for a moment.
+    @State private var justFinished = false
     /// Captures attached through the paperclip, newest attachment last. Held here
     /// (rather than read back out of ProjectsService) so the chips render without
     /// depending on a non-observable service mutation.
@@ -117,7 +119,7 @@ struct iOSChatSurface: View {
         VStack(spacing: 0) {
             topBar
 
-            if let agent = viewModel.selectedAgent { agentHeader(agent) }
+            agentHeader
 
             if let note = contextNote {
                 contextBar(note: note)
@@ -204,6 +206,15 @@ struct iOSChatSurface: View {
             if notesService.allNotesForSearch.isEmpty {
                 await notesService.fetchAllNotesForSearch()
             }
+        }
+        .onChange(of: viewModel.isProcessing) { was, processing in
+            justFinished = was && !processing && viewModel.lastError == nil && viewModel.messages.last?.role == .assistant
+        }
+        .onChange(of: viewModel.currentSessionId) { justFinished = false }
+        .task(id: justFinished) {
+            guard justFinished else { return }
+            try? await Task.sleep(for: .seconds(4))
+            if !Task.isCancelled { justFinished = false }
         }
         .onDisappear {
             // A sheet dismissed mid-dictation must not leave the mic open.
@@ -385,23 +396,50 @@ struct iOSChatSurface: View {
         .accessibilityLabel(label)
     }
 
-    private func agentHeader(_ agent: iOSChatAgent) -> some View {
-        Button { showingAgentProfile = true } label: {
-            VStack(spacing: 0) {
-                if let character = agent.character {
-                    iOSAgentAvatar(character: character, working: viewModel.isProcessing)
-                        .frame(width: isEmptyState ? 132 : 76, height: isEmptyState ? 132 : 76)
-                        .allowsHitTesting(false)
-                } else {
-                    iOSAgentThumbnail(agent: agent).frame(width: 56, height: 56).padding(10)
-                }
-                Text(viewModel.isProcessing ? "Working…" : agent.detail)
-                    .font(.caption).foregroundStyle(.secondary).lineLimit(1)
-            }
-            .frame(maxWidth: .infinity)
+    /// Who you are talking to: Native Intelligence itself, or the agent picked,
+    /// whose profile it opens.
+    @ViewBuilder
+    private var agentHeader: some View {
+        if let agent = viewModel.selectedAgent {
+            Button { showingAgentProfile = true } label: { agentFace(agent) }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Open \(agent.name)'s profile")
+        } else {
+            agentFace(nil)
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Open \(agent.name)'s profile")
+    }
+
+    private func agentFace(_ agent: iOSChatAgent?) -> some View {
+        let side: CGFloat = isEmptyState ? 132 : 76
+        let words = headerWords(agent)
+        return VStack(spacing: 0) {
+            iOSAgentOrb(status: orbStatus, size: side).padding(.vertical, 6)
+            if !words.isEmpty {
+                Text(words).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            }
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private var orbStatus: iOSAgentOrb.Status {
+        if viewModel.isProcessing { return .working }
+        if !viewModel.inputRequests.isEmpty { return .needs }
+        if dictation.isListening { return .listening }
+        // An error that left the question without a reply. A warning on a
+        // reply that came through is not a failure.
+        if viewModel.lastError != nil, viewModel.messages.last?.role != .assistant { return .failed }
+        return justFinished ? .done : .resting
+    }
+
+    private func headerWords(_ agent: iOSChatAgent?) -> String {
+        switch orbStatus {
+        case .working: return "Working…"
+        case .needs: return "Needs your answer"
+        case .listening: return "Listening"
+        case .failed: return "Couldn’t finish"
+        case .done: return "Done"
+        default: return agent?.detail ?? ""
+        }
     }
 
     // MARK: - Greeting
@@ -668,8 +706,7 @@ struct iOSChatSurface: View {
                     // Processing indicator
                     if viewModel.isProcessing && (viewModel.streamingContent ?? "").isEmpty {
                         HStack {
-                            ProgressView()
-                                .scaleEffect(0.8)
+                            // No orb here: the one up top is at work (one moving orb at a time).
                             Text("Thinking...")
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)

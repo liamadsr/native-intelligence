@@ -51,7 +51,7 @@ vi.mock('@/components/work/agent-work-provider', () => ({ useOnWorkRow: () => bu
 import { BOT_WORK_URL, CHIP_REFRESH_RUNNING_MS, CHIP_REFRESH_SETTLED_MS, botWorkUrl, useBotWork, type BotWork, type BotWorkScope } from '../use-bot-work'
 
 const WRITER = 'tm-writer'
-const TEAMMATE_EMBED = { id: WRITER, name: 'Writer', is_system: false, system_key: null, role: 'writer', bot_character: null }
+const TEAMMATE_EMBED = { id: WRITER, name: 'Writer', is_system: false, system_key: null, role: 'writer' }
 
 function row(id: string, over: Partial<WorkItem> = {}): WorkItem {
   return {

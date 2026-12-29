@@ -15,7 +15,6 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ThinkingOrb } from 'thinking-orbs'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
   ArrowRight,
@@ -27,7 +26,7 @@ import {
   Sparkles,
   Target,
 } from 'lucide-react'
-import { OrbLoader } from '@/components/ui/loader'
+import { AgentOrb } from '@/components/agent-orb/agent-orb'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Mark } from '@/components/logo'
@@ -385,7 +384,7 @@ export function WorkingStep({
           }
           className="absolute inset-0 rounded-full border-2 border-dashed border-foreground/15"
         />
-        <OrbLoader state="working" size="sm" />
+        <AgentOrb state="working" size={40} />
       </motion.div>
 
       <div className="mt-6 flex h-8 items-center justify-center">
@@ -456,7 +455,7 @@ export function WorkingStep({
                           animate={{ opacity: 1 }}
                           transition={{ duration: 0.2 }}
                         >
-                          <ThinkingOrb state="working" size={20} theme="auto" />
+                          <AgentOrb state="working" />
                         </motion.span>
                       ) : (
                         // Ghost: hollow, dashed indicator before its phase starts.
@@ -501,7 +500,7 @@ export function WorkingStep({
                     >
                       <span className="flex h-5 w-5 shrink-0 items-center justify-center">
                         {current ? (
-                          <ThinkingOrb state="working" size={20} theme="auto" />
+                          <AgentOrb state="working" />
                         ) : (
                           <Check className="h-4 w-4 text-foreground" />
                         )}

@@ -587,15 +587,20 @@ describe('ListenModeToggle', () => {
       expect(micButton()!.dataset.interactivePhase).toBe('listening')
       expect(micButton()!.textContent).toBe('Listening for “Joseph”')
 
-      for (const [phase, words] of [
-        ['heard', 'Heard you'],
-        ['thinking', 'Thinking…'],
-        ['answering', 'Answering'],
-        ['follow-up', 'Go ahead, no name needed'],
+      for (const [phase, words, orb, beside] of [
+        ['heard', 'Heard you', 'listening', 'Heard you'],
+        ['thinking', 'Thinking…', 'working', 'Thinking…'],
+        ['answering', 'Answering', 'speaking', 'Answering'],
+        ['follow-up', 'Go ahead, no name needed', 'listening', 'Go ahead'],
       ] as const) {
         await act(async () => setInteractivePhase(phase))
         expect(micButton()!.dataset.interactivePhase).toBe(phase)
         expect(micButton()!.textContent).toBe(words)
+        // The agent's orb beside it, with the phase in a word or two; the button's region is what is read out.
+        const mark = container.querySelector(`[data-interactive-mark="${orb}"]`)!
+        expect(mark.textContent).toBe(beside)
+        expect(mark.getAttribute('aria-hidden')).toBe('true')
+        expect(mark.querySelector(`[data-agent-orb="${orb}"]`)).toBeTruthy()
       }
     })
 

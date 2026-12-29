@@ -1,87 +1,144 @@
 /**
- * The agent's day (../hero-day.tsx): the clock that moves with the marker
- * between stops and stands still at each one, all the way round the dial;
- * which result the middle shows when; and the still picture the server (and a
- * visitor without motion) gets.
+ * The agent's day (../hero-day.tsx): the scroll as its clock, forwards and
+ * back, with nothing that snaps; what the markup says before
+ * (or without) the 3D drawing; and that the 3D library stays out of the
+ * page's first load.
  */
+import { existsSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
-import { HeroDay, NIGHT_STOPS, STOPS, hourAt, latestEvent } from '../hero-day'
+import { AgentDot } from '../agent-dot'
+import { HeroDay } from '../hero-day'
+import { END, EVENTS, LEAD, LOGO, NIGHT_STOPS, START, STEPS, clock, momentAt, stepsTo, taskAt } from '../hero-day-events'
+import STILL from '../hero-day-still.json'
 
-const steps = Array.from({ length: 2001 }, (_, i) => i / 2000)
+/** The whole scroll, first sunrise to logo, in steps. */
+const TOTAL = LEAD + STEPS
+const scroll = Array.from({ length: 4001 }, (_, i) => (i / 4000) * TOTAL)
+const markup = () => renderToStaticMarkup(createElement(HeroDay))
 
-describe('hourAt', () => {
-  it('starts and ends at sunrise and never leaves the clock', () => {
-    expect(hourAt(0)).toBe(6)
-    expect(hourAt(0.02)).toBe(6)
-    expect(hourAt(0.97)).toBe(6)
-    for (const p of [...steps, -1, 2]) {
-      expect(hourAt(p)).toBeGreaterThanOrEqual(0)
-      expect(hourAt(p)).toBeLessThan(24)
+describe('the day', () => {
+  it('runs from one sunrise to the next, only ever forwards as the scroll goes down', () => {
+    expect(momentAt(0).hour).toBe(START)
+    expect(momentAt(TOTAL).hour).toBe(END)
+    const hours = scroll.map((steps) => momentAt(steps).hour)
+    hours.forEach((hour, i) => expect(hour).toBeGreaterThanOrEqual(hours[Math.max(0, i - 1)]))
+  })
+
+  it('slides, and never stops or jumps: every bit of scroll between the sunrises moves it a little', () => {
+    const last = scroll.filter((steps) => momentAt(steps).hour < END).length
+    for (let i = 1; i < last - 40; i++) {
+      const moved = momentAt(scroll[i]).hour - momentAt(scroll[i - 1]).hour
+      expect(moved, String(scroll[i])).toBeGreaterThan(0)
+      expect(moved, String(scroll[i])).toBeLessThan(0.02)
     }
   })
 
-  it('goes once round the whole day: through noon, sunset and midnight, back to morning', () => {
-    const hours = steps.filter((p) => p < 0.9).map(hourAt)
-    // Unwrap the clock: it only ever moves forward, and passes midnight once.
-    let wraps = 0
-    for (let i = 1; i < hours.length; i++) {
-      if (hours[i] < hours[i - 1] - 1e-9) {
-        expect(hours[i - 1] - hours[i]).toBeGreaterThan(12)
-        wraps++
-      }
-    }
-    expect(wraps).toBe(1)
-    for (const through of [12, 18, 23, 2, 5]) expect(hours.some((h) => Math.abs(h - through) < 0.5), String(through)).toBe(true)
+  it('is at each task’s hour when the scroll gets to that task', () => {
+    EVENTS.forEach((event, i) => {
+      const moment = momentAt(LEAD + stepsTo(i + 1))
+      expect(moment.hour).toBeCloseTo(event.hour, 9)
+      expect(moment.place).toBeCloseTo(i + 1, 9)
+      expect(taskAt(moment)).toBe(i)
+    })
   })
 
-  it('stands still at every stop', () => {
-    const held = new Set<number>()
-    for (let i = 8; i < steps.length; i++) {
-      const now = hourAt(steps[i])
-      if (now === hourAt(steps[i - 8]) && latestEvent(steps[i]) >= 0 && steps[i] < 0.88) held.add(now)
-    }
-    expect(held.size).toBe(STOPS)
+  it('goes through every task in turn going down, and the same ones in reverse going up', () => {
+    const tasks = (order: number[]) => order.map((steps) => taskAt(momentAt(steps))).filter((task, i, all) => task >= 0 && task !== all[i - 1])
+    const all = EVENTS.map((_, i) => i)
+    expect(tasks(scroll)).toEqual(all)
+    expect(tasks([...scroll].reverse())).toEqual([...all].reverse())
   })
-})
 
-describe('latestEvent', () => {
-  it('shows nothing while the scene sets, then each event in turn, then nothing', () => {
-    const seen: number[] = []
-    for (const p of steps) {
-      const now = latestEvent(p)
-      if (seen[seen.length - 1] !== now) seen.push(now)
-    }
-    expect(seen).toEqual([-1, ...Array.from({ length: STOPS }, (_, i) => i), -1])
+  it('ends as the logo, which it only turns into once the line is nearly finished', () => {
+    expect(momentAt(TOTAL)).toEqual({ hour: END, place: LOGO, home: 1 })
+    expect(taskAt(momentAt(TOTAL))).toBe(-1)
+    for (const steps of scroll) if (momentAt(steps).home > 0.12) expect(momentAt(steps).hour).toBe(END)
+  })
+
+  it('shows the time each event names', () => {
+    for (const event of EVENTS) expect(clock(event.hour)).toBe(event.time)
+    expect(clock(END)).toBe('06:00')
   })
 
   it('keeps working after sunset: several of the stops are at night', () => {
-    expect(NIGHT_STOPS).toBeGreaterThanOrEqual(3)
-    expect(STOPS - NIGHT_STOPS).toBeGreaterThanOrEqual(5)
+    expect(NIGHT_STOPS).toBe(4)
+    expect(EVENTS).toHaveLength(11)
+  })
+
+  it('is as long as the design makes it', () => {
+    expect(STEPS).toBeCloseTo(13.32, 9)
+    expect(markup()).toContain(`var(--step) * ${STEPS}`)
   })
 })
 
-describe('the still picture', () => {
-  it('shows every event of the day and the night with what was done about it, and no clock or card', () => {
-    const markup = renderToStaticMarkup(createElement(HeroDay))
-    for (const text of ['Lena’s email', 'Reply drafted', 'It texted you', 'You replied yes', 'Held until morning', 'Pull request opened', 'Lessons kept']) {
-      expect(markup).toContain(text)
+describe('the markup', () => {
+  const words = (event: (typeof EVENTS)[number]) => [event.time, event.label, event.did, ...event.result]
+
+  it('has every task in full for a screen reader, and one tab stop for the keyboard', () => {
+    const buttons = (markup().split('<ol class="ni-day-stops">')[1]?.split('</ol>')[0] ?? '').match(/<button[^>]*>/g) ?? []
+    expect(buttons).toHaveLength(EVENTS.length)
+    EVENTS.forEach((event, i) => {
+      for (const word of words(event)) expect(buttons[i]).toContain(word)
+      expect(buttons[i]).toContain('tabindex="-1"')
+    })
+    expect(markup().match(/tabindex="0"/g)).toHaveLength(1)
+    expect(markup()).toContain('arrow keys')
+  })
+
+  it('can be skipped: a link to a place right after the day', () => {
+    const target = markup().match(/<a href="#([^"]+)"[^>]*aria-label="Skip past the day"/)?.[1]
+    expect(target).toBeTruthy()
+    expect(markup()).toContain(`<span id="${target}"`)
+  })
+
+  it('holds nothing with reduced motion or on a low screen, and gives two arrows instead', () => {
+    expect(markup()).toContain('@media (prefers-reduced-motion: reduce), (max-height: 520px)')
+    expect(markup()).toContain('aria-label="Previous task"')
+    expect(markup()).toContain('aria-label="Next task"')
+  })
+
+  it('keeps the picture and the list of tasks without scripts', () => {
+    expect(markup()).toContain('<noscript>')
+    const list = markup().split('<ol class="ni-day-words sr-only">')[1]?.split('</ol>')[0] ?? ''
+    for (const event of EVENTS) for (const word of words(event)) expect(list).toContain(word)
+  })
+
+  it('starts as a still picture of the finished day, light and dark, wide and for a phone', () => {
+    const pictures = [...markup().matchAll(/\/screens\/hero-day-[a-z-]+\.webp/g)].map((match) => match[0])
+    expect(new Set(pictures).size).toBe(4)
+    for (const picture of pictures) expect(existsSync(join(process.cwd(), 'public', picture)), picture).toBe(true)
+    expect(markup()).not.toContain('<canvas')
+    expect(markup()).toContain('loading="lazy"')
+    expect(STILL.wide.stops).toHaveLength(EVENTS.length)
+    expect(STILL.wide.hours).toHaveLength(5)
+  })
+})
+
+describe('the code', () => {
+  it('fetches the 3D library on demand: only the drawing imports it, and the section only its type', () => {
+    const read = (name: string) => readFileSync(join(process.cwd(), 'src/components/landing', name), 'utf8')
+    expect(read('hero-day-scene.ts')).toMatch(/from 'three'/)
+    for (const name of ['hero-day.tsx', 'hero-day-events.ts', 'agent-dot.tsx']) {
+      expect(read(name), name).not.toMatch(/from 'three/)
+      expect(read(name), name).not.toMatch(/^import (?!type ).*hero-day-scene/m)
     }
-    expect(markup).not.toContain('class="ni-day-card')
-    expect(markup).toContain('aria-hidden')
+    expect(read('hero-day.tsx')).toContain("await import('./hero-day-scene')")
   })
 
-  it('names the hours all the way round the dial', () => {
-    const markup = renderToStaticMarkup(createElement(HeroDay))
-    for (const hour of ['00', '06', '12', '18', '21']) expect(markup).toContain(`>${hour}<`)
+  it('keeps the dot a component of its own, told only its state', () => {
+    for (const state of ['working', 'done', 'home'] as const) {
+      expect(renderToStaticMarkup(createElement(AgentDot, { state }))).toContain(`data-agent-dot="${state}"`)
+    }
   })
 
-  it('moves on three curves and no others, and never at a constant speed between stops', () => {
-    const css = renderToStaticMarkup(createElement(HeroDay)).split('<style>')[1]?.split('</style>')[0] ?? ''
-    const curves = new Set(css.match(/cubic-bezier\([^)]*\)/g) ?? [])
-    expect(curves.size).toBe(3)
-    const marker = css.split('@keyframes ni-day-marker {')[1]?.split('\n}')[0] ?? ''
-    expect(marker.split('animation-timing-function').length - 1).toBeGreaterThanOrEqual(STOPS + 1)
+  it('fetches the orb on demand, and draws the plain dot until then', () => {
+    const source = readFileSync(join(process.cwd(), 'src/components/landing/agent-dot.tsx'), 'utf8')
+    expect(source).not.toMatch(/^import (?!type ).*ni-orb/m)
+    expect(source).toContain("import('@/components/agent-orb/ni-orb')")
+    expect(renderToStaticMarkup(createElement(AgentDot, { state: 'home' }))).toContain('ni-dot-flat')
+    expect(renderToStaticMarkup(createElement(AgentDot, { state: 'working' }))).not.toContain('<canvas')
   })
 })

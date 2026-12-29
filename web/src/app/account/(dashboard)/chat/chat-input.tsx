@@ -4,6 +4,7 @@ import { createContext, memo, useCallback, useContext, useEffect, useId, useMemo
 import { flushSync } from 'react-dom'
 import { AlertCircle, ArrowUp, AudioLines, FileText, FolderOpen, ImageIcon, Lock, MousePointerClick, Paperclip, Plus, X, type LucideIcon } from 'lucide-react'
 import { EntityIcon } from '@/components/entities/entity-icon'
+import { VoicePhaseMark } from '@/components/agent-orb/voice-phase-mark'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { registerReloadBlocker } from '@/lib/deploy-reload'
@@ -1271,6 +1272,17 @@ export const ChatInput = memo(function ChatInput({
         accept={fileAccept ?? (unavailable?.photos ? UPLOAD_TEXT_ACCEPT_ATTR : UPLOAD_ACCEPT_ATTR)}
         onChange={handleFileInputChange}
       />
+      {/* Voice mode: the agent's orb and where the conversation is, over the
+          box (which holds only its buttons, and never moves). Its words are
+          the announcer's too, so a screen reader hears them once. */}
+      {voiceModeOn && voiceMode && (
+        <div aria-hidden className="mb-1.5 flex px-1">
+          <VoicePhaseMark
+            voice={voiceMode}
+            className="rounded-full border border-border/70 bg-background/80 py-1 pl-2 pr-3 text-xs text-muted-foreground shadow-sm backdrop-blur-xl"
+          />
+        </div>
+      )}
       <PromptInput
         value={value}
         onValueChange={handleChange}

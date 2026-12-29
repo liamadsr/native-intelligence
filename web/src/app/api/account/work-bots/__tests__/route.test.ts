@@ -7,7 +7,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import type { NextRequest } from 'next/server'
 import { buildRequest, readJson } from '@/test/integration'
-import { builtBotId } from '@/lib/bots/bot-faces'
 import { makeFakeSupabase, replaceAiMemberSkillsRpc, type FakeSupabase } from '@/lib/work/__tests__/fake-supabase'
 
 const h = vi.hoisted(() => ({ db: null as unknown as FakeSupabase, userId: 'user-plain' }))
@@ -51,8 +50,8 @@ function seed() {
   ])
   db.seed('team_member', [{ team_id: 'team-mine', member_id: 'm-plain' }])
   db.seed('ai_team_member', [
-    { id: 'full-writer', workspace_id: 'ws-1', team_id: 'team-mine', name: 'Writer', is_system: false, fronts_only: false, bot_character: 'writer' },
-    { id: 'locked-bot', workspace_id: 'ws-1', team_id: 'team-locked', name: 'Locked', is_system: false, fronts_only: true, bot_character: 'nova' },
+    { id: 'full-writer', workspace_id: 'ws-1', team_id: 'team-mine', name: 'Writer', is_system: false, fronts_only: false },
+    { id: 'locked-bot', workspace_id: 'ws-1', team_id: 'team-locked', name: 'Locked', is_system: false, fronts_only: true },
   ])
   return db
 }
@@ -66,7 +65,7 @@ beforeEach(() => {
 
 describe('POST /api/account/work-bots', () => {
   it('lets a plain member make a work bot in their team, with propose-only limits', async () => {
-    const res = await POST(buildRequest({ url: 'https://nativeintelligence.dev/api/account/work-bots', method: 'POST', body: { name: 'Brief bot', bot_character: 'ember' } }) as NextRequest)
+    const res = await POST(buildRequest({ url: 'https://nativeintelligence.dev/api/account/work-bots', method: 'POST', body: { name: 'Brief bot' } }) as NextRequest)
     expect(res.status).toBe(201)
     const made = h.db.rows('ai_team_member').find((r) => r.name === 'Brief bot')!
     expect(made).toMatchObject({
@@ -76,34 +75,38 @@ describe('POST /api/account/work-bots', () => {
       agent_recipe_id: 'anchor',
       autonomy: 'propose',
       allowed_side_effects: ['read'],
-      bot_character: 'ember',
       created_by: 'user-plain',
     })
   })
 
-  it('refuses a team the member is not on, and a face that is not a character', async () => {
-    let res = await POST(buildRequest({ url: 'https://nativeintelligence.dev/api/account/work-bots', method: 'POST', body: { team_id: 'team-locked' } }) as NextRequest)
-    expect(res.status).toBe(400)
-    res = await POST(buildRequest({ url: 'https://nativeintelligence.dev/api/account/work-bots', method: 'POST', body: { bot_character: 'nope' } }) as NextRequest)
+  it('refuses a team the member is not on', async () => {
+    const res = await POST(buildRequest({ url: 'https://nativeintelligence.dev/api/account/work-bots', method: 'POST', body: { team_id: 'team-locked' } }) as NextRequest)
     expect(res.status).toBe(400)
     expect(h.db.rows('ai_team_member')).toHaveLength(2)
+  })
+
+  it('names one made without a name: the next free “Agent”', async () => {
+    const post = () => POST(buildRequest({ url: 'https://nativeintelligence.dev/api/account/work-bots', method: 'POST', body: {} }) as NextRequest)
+    expect((await post()).status).toBe(201)
+    expect((await post()).status).toBe(201)
+    expect(h.db.rows('ai_team_member').slice(2).map((r) => r.name)).toEqual(['Agent', 'Agent 2'])
   })
 })
 
 describe('PATCH / DELETE /api/account/work-bots/[id]', () => {
   async function makeOne(): Promise<string> {
-    const res = await POST(buildRequest({ url: 'https://nativeintelligence.dev/api/account/work-bots', method: 'POST', body: { name: 'Brief bot', bot_character: 'ember' } }) as NextRequest)
+    const res = await POST(buildRequest({ url: 'https://nativeintelligence.dev/api/account/work-bots', method: 'POST', body: { name: 'Brief bot' } }) as NextRequest)
     return (await readJson<{ ai_team_member: { id: string } }>(res)).ai_team_member.id
   }
 
-  it('renames and re-faces it', async () => {
+  it('renames it', async () => {
     const id = await makeOne()
     const res = await PATCH(
-      buildRequest({ url: `https://nativeintelligence.dev/api/account/work-bots/${id}`, method: 'PATCH', body: { name: '  Ember  ', bot_character: 'scout' } }) as NextRequest,
+      buildRequest({ url: `https://nativeintelligence.dev/api/account/work-bots/${id}`, method: 'PATCH', body: { name: '  Ember  ' } }) as NextRequest,
       params(id),
     )
     expect(res.status).toBe(200)
-    expect(h.db.rows('ai_team_member').find((r) => r.id === id)).toMatchObject({ name: 'Ember', bot_character: 'scout' })
+    expect(h.db.rows('ai_team_member').find((r) => r.id === id)).toMatchObject({ name: 'Ember' })
   })
 
   it('deletes it', async () => {
@@ -170,38 +173,6 @@ describe('PATCH / DELETE /api/account/work-bots/[id]', () => {
   })
 })
 
-describe('built bots through the work-bot routes (bots-v3 Phase 6: the builder saves here)', () => {
-  const BUILT = builtBotId({ body: 'scout', eyes: 'happy', worn: 'beret' })!
-
-  it('makes a work bot wearing a built bot, and re-faces one to a built bot', async () => {
-    let res = await POST(buildRequest({ url: 'https://nativeintelligence.dev/api/account/work-bots', method: 'POST', body: { name: 'Built', bot_character: BUILT } }) as NextRequest)
-    expect(res.status).toBe(201)
-    const id = (await readJson<{ ai_team_member: { id: string } }>(res)).ai_team_member.id
-    expect(h.db.rows('ai_team_member').find((r) => r.id === id)).toMatchObject({ bot_character: BUILT, fronts_only: true })
-    const other = builtBotId({ body: 'round', glasses: 'monocle' })!
-    res = await PATCH(
-      buildRequest({ url: `https://nativeintelligence.dev/api/account/work-bots/${id}`, method: 'PATCH', body: { bot_character: other } }) as NextRequest,
-      params(id),
-    )
-    expect(res.status).toBe(200)
-    expect(h.db.rows('ai_team_member').find((r) => r.id === id)).toMatchObject({ bot_character: other })
-  })
-
-  it('refuses an id that is not a built bot (a 400), and makes or changes nothing', async () => {
-    let res = await POST(buildRequest({ url: 'https://nativeintelligence.dev/api/account/work-bots', method: 'POST', body: { bot_character: 'xzzaaaaa' } }) as NextRequest)
-    expect(res.status).toBe(400)
-    expect(h.db.rows('ai_team_member')).toHaveLength(2)
-    res = await POST(buildRequest({ url: 'https://nativeintelligence.dev/api/account/work-bots', method: 'POST', body: { name: 'Built', bot_character: BUILT } }) as NextRequest)
-    const id = (await readJson<{ ai_team_member: { id: string } }>(res)).ai_team_member.id
-    res = await PATCH(
-      buildRequest({ url: `https://nativeintelligence.dev/api/account/work-bots/${id}`, method: 'PATCH', body: { bot_character: 'xaaaaaab' } }) as NextRequest,
-      params(id),
-    )
-    expect(res.status).toBe(400)
-    expect(h.db.rows('ai_team_member').find((r) => r.id === id)).toMatchObject({ bot_character: BUILT })
-  })
-})
-
 describe('"Make a copy for this bot" through the work-bot route (bots-v4 B1, decision 11)', () => {
   beforeEach(() => {
     h.db.seed('recipe', [
@@ -212,8 +183,8 @@ describe('"Make a copy for this bot" through the work-bot route (bots-v4 B1, dec
       { id: 'private-copy', category: 'agent', workspace_id: 'ws-1', is_system: false, visibility: 'personal', forked_from: 'coach' },
     ])
     h.db.seed('ai_team_member', [
-      { id: 'coach-bot', workspace_id: 'ws-1', team_id: 'team-mine', name: 'Coach', is_system: false, fronts_only: true, agent_recipe_id: 'coach', bot_character: 'ember' },
-      { id: 'loop-bot', workspace_id: 'ws-1', team_id: 'team-mine', name: 'Ember', is_system: false, fronts_only: true, agent_recipe_id: 'anchor', bot_character: 'scout' },
+      { id: 'coach-bot', workspace_id: 'ws-1', team_id: 'team-mine', name: 'Coach', is_system: false, fronts_only: true, agent_recipe_id: 'coach' },
+      { id: 'loop-bot', workspace_id: 'ws-1', team_id: 'team-mine', name: 'Ember', is_system: false, fronts_only: true, agent_recipe_id: 'anchor' },
     ])
   })
   const repoint = (id: string, agentRecipeId: string) =>
@@ -238,7 +209,7 @@ describe('"Make a copy for this bot" through the work-bot route (bots-v4 B1, dec
 
   it('the bot keeps its skills, and the other bots on the agent stay on the original (decision 11)', async () => {
     h.db.seed('ai_team_member', [
-      { id: 'riley', workspace_id: 'ws-1', team_id: 'team-mine', name: 'Riley', is_system: false, fronts_only: false, agent_recipe_id: 'coach', bot_character: 'dew' },
+      { id: 'riley', workspace_id: 'ws-1', team_id: 'team-mine', name: 'Riley', is_system: false, fronts_only: false, agent_recipe_id: 'coach' },
     ])
     h.db.seed('ai_team_member_skill', [
       { ai_team_member_id: 'coach-bot', skill_recipe_id: 's-1', sort_order: 0 },
@@ -250,20 +221,20 @@ describe('"Make a copy for this bot" through the work-bot route (bots-v4 B1, dec
     expect(h.db.rows('ai_team_member_skill').filter((r) => r.ai_team_member_id === 'coach-bot').map((r) => r.skill_recipe_id)).toEqual(['s-1'])
   })
 
-  it('a name or face edit reaches only that bot', async () => {
+  it('a name edit reaches only that bot', async () => {
     h.db.seed('ai_team_member', [
-      { id: 'riley', workspace_id: 'ws-1', team_id: 'team-mine', name: 'Riley', is_system: false, fronts_only: false, agent_recipe_id: 'coach', bot_character: 'dew' },
+      { id: 'riley', workspace_id: 'ws-1', team_id: 'team-mine', name: 'Riley', is_system: false, fronts_only: false, agent_recipe_id: 'coach' },
     ])
     const res = await PATCH(
-      buildRequest({ url: 'https://nativeintelligence.dev/api/account/work-bots/coach-bot', method: 'PATCH', body: { name: 'Closer', bot_character: 'nova' } }) as NextRequest,
+      buildRequest({ url: 'https://nativeintelligence.dev/api/account/work-bots/coach-bot', method: 'PATCH', body: { name: 'Closer' } }) as NextRequest,
       params('coach-bot'),
     )
     expect(res.status).toBe(200)
-    expect(h.db.rows('ai_team_member').find((r) => r.id === 'coach-bot')).toMatchObject({ name: 'Closer', bot_character: 'nova' })
-    expect(h.db.rows('ai_team_member').find((r) => r.id === 'riley')).toMatchObject({ name: 'Riley', bot_character: 'dew' })
+    expect(h.db.rows('ai_team_member').find((r) => r.id === 'coach-bot')).toMatchObject({ name: 'Closer' })
+    expect(h.db.rows('ai_team_member').find((r) => r.id === 'riley')).toMatchObject({ name: 'Riley' })
   })
 
-  it('another member who reaches the bot can’t point it elsewhere, rename it or re-face it: it fronts someone else’s agent', async () => {
+  it('another member who reaches the bot can’t point it elsewhere, or rename it: it fronts someone else’s agent', async () => {
     h.db.seed('member', [{ id: 'm-other', workspace_id: 'ws-1', user_id: 'user-other', role: 'member' }])
     h.db.seed('team_member', [{ team_id: 'team-mine', member_id: 'm-other' }])
     h.userId = 'user-other'
@@ -294,7 +265,7 @@ describe('"Make a copy for this bot" through the work-bot route (bots-v4 B1, dec
       { id: 's-2', category: 'skill', workspace_id: 'ws-1', is_system: false, visibility: 'workspace' },
     ])
     h.db.seed('ai_team_member', [
-      { id: 'copy-mate', workspace_id: 'ws-1', team_id: 'team-mine', name: 'Mate', is_system: false, fronts_only: false, agent_recipe_id: 'coach-copy', bot_character: 'dew', created_at: '1' },
+      { id: 'copy-mate', workspace_id: 'ws-1', team_id: 'team-mine', name: 'Mate', is_system: false, fronts_only: false, agent_recipe_id: 'coach-copy', created_at: '1' },
     ])
     h.db.seed('ai_team_member_skill', [
       { ai_team_member_id: 'coach-bot', skill_recipe_id: 's-1', sort_order: 0 },
@@ -332,9 +303,9 @@ describe('a work bot’s voice (bots-v4 B2, migration 308)', () => {
       { id: 'coach', category: 'agent', workspace_id: 'ws-1', is_system: false, visibility: 'workspace', forked_from: null, created_by: 'user-plain' },
     ])
     h.db.seed('ai_team_member', [
-      { id: 'coach-bot', workspace_id: 'ws-1', team_id: 'team-mine', name: 'Coach', is_system: false, fronts_only: true, agent_recipe_id: 'coach', bot_character: 'ember', voice: null },
-      { id: 'loop-bot', workspace_id: 'ws-1', team_id: 'team-mine', name: 'Ember', is_system: false, fronts_only: true, agent_recipe_id: 'anchor', bot_character: 'scout', voice: 'cha' },
-      { id: 'riley', workspace_id: 'ws-1', team_id: 'team-mine', name: 'Riley', is_system: false, fronts_only: false, agent_recipe_id: 'coach', bot_character: 'dew', voice: 'aba' },
+      { id: 'coach-bot', workspace_id: 'ws-1', team_id: 'team-mine', name: 'Coach', is_system: false, fronts_only: true, agent_recipe_id: 'coach', voice: null },
+      { id: 'loop-bot', workspace_id: 'ws-1', team_id: 'team-mine', name: 'Ember', is_system: false, fronts_only: true, agent_recipe_id: 'anchor', voice: 'cha' },
+      { id: 'riley', workspace_id: 'ws-1', team_id: 'team-mine', name: 'Riley', is_system: false, fronts_only: false, agent_recipe_id: 'coach', voice: 'aba' },
     ])
   })
   const revoice = (id: string, voice: unknown) =>
@@ -372,7 +343,7 @@ describe('a work bot’s voice (bots-v4 B2, migration 308)', () => {
     expect(voiceOf('riley')).toBe('aba')
   })
 
-  it('a loop’s bot: any member who reaches it; an agent’s work bot: its agent’s rule, as its name and face', async () => {
+  it('a loop’s bot: any member who reaches it; an agent’s work bot: its agent’s rule, as its name', async () => {
     h.db.seed('member', [{ id: 'm-other', workspace_id: 'ws-1', user_id: 'user-other', role: 'member' }])
     h.db.seed('team_member', [{ team_id: 'team-mine', member_id: 'm-other' }])
     h.userId = 'user-other'

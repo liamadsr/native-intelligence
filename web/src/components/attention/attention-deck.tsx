@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ThinkingOrb } from 'thinking-orbs'
+import { AgentOrb } from '@/components/agent-orb/agent-orb'
 import { AnimatePresence, motion, type Variants } from 'framer-motion'
 import { Check } from 'lucide-react'
 import { AttentionCard, type CardSurface } from './attention-card'
@@ -573,7 +573,7 @@ function ResolvedCard({ item, label, narrow = false }: { item: DeckCard; label?:
         </>
       ) : (
         <>
-          <ThinkingOrb state="searching" size={20} theme="auto" />
+          <AgentOrb state="working" />
           <p className="text-xs text-muted-foreground">Applying…</p>
         </>
       )}

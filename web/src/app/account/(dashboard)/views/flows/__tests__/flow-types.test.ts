@@ -420,7 +420,7 @@ describe("someone else's loop in the editor (F1: the owner is fixed)", () => {
       created_at: '2026-07-01T00:00:00Z',
       updated_at: '2026-07-01T00:00:00Z',
       ai_team_member_id: 'tm-ember',
-      bot: { id: 'tm-ember', name: 'Ember', bot_character: 'ember', fronts_only: true, is_system: false, system_key: null },
+      bot: { id: 'tm-ember', name: 'Ember', fronts_only: true, is_system: false, system_key: null },
       owner: { user_id: 'user-1', name: 'Liam' },
       viewer_is_owner: false,
       takeover_pending: true,
@@ -459,7 +459,7 @@ describe('a chat-made PR loop round-trips through the canvas (F1 review)', () =>
       created_at: '2026-07-01T00:00:00Z',
       updated_at: '2026-07-01T00:00:00Z',
       ai_team_member_id: 'tm-ember',
-      bot: { id: 'tm-ember', name: 'Ember', bot_character: 'ember', fronts_only: true, is_system: false, system_key: null },
+      bot: { id: 'tm-ember', name: 'Ember', fronts_only: true, is_system: false, system_key: null },
     } as unknown as Flow
     const editor = flowToEditor(flow)
     expect(editor.trigger).toMatchObject({ kind: 'pr_status_changed', repo_full_name: 'acme/web', pr_state: 'merged' })
@@ -505,7 +505,7 @@ describe('a UI save keeps what the editor cannot show (F1: the trust drop)', () 
       created_at: '2026-07-01T00:00:00Z',
       updated_at: '2026-07-01T00:00:00Z',
       ai_team_member_id: 'tm-ember',
-      bot: { id: 'tm-ember', name: 'Ember', bot_character: 'ember', fronts_only: true, is_system: false, system_key: null },
+      bot: { id: 'tm-ember', name: 'Ember', fronts_only: true, is_system: false, system_key: null },
     } as Flow
   }
   const savedConfig = (editor: EditorState) => {

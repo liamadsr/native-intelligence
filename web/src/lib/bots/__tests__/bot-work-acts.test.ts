@@ -66,9 +66,9 @@ const RUN = '30000000-0000-4000-8000-000000000001'
 const DRAFT = 'd1000000-0000-4000-8000-000000000001'
 
 const mates = {
-  [WRITER]: { id: WRITER, name: 'Writer', is_system: false, system_key: null, role: 'writer', bot_character: null },
-  [SECRET]: { id: SECRET, name: 'Secret agent', is_system: false, system_key: null, role: null, bot_character: null },
-  [RESEARCHER]: { id: RESEARCHER, name: 'Researcher', is_system: true, system_key: null, role: 'researcher', bot_character: null },
+  [WRITER]: { id: WRITER, name: 'Writer', is_system: false, system_key: null, role: 'writer' },
+  [SECRET]: { id: SECRET, name: 'Secret agent', is_system: false, system_key: null, role: null },
+  [RESEARCHER]: { id: RESEARCHER, name: 'Researcher', is_system: true, system_key: null, role: 'researcher' },
 }
 
 function job(over: Row): Row {
@@ -346,7 +346,7 @@ describe('send_work_answer: the person’s answer to a question', () => {
     const ASSISTANT = '00000000-0000-4000-8000-0000000000a9'
     const RUN_SECRET = '30000000-0000-4000-8000-000000000009'
     const R_SECRET_Q = '10000000-0000-4000-8000-000000000010'
-    db.seed('ai_team_member', [{ id: ASSISTANT, name: 'Assistant', is_system: true, system_key: 'assistant', role: null, bot_character: null, workspace_id: 'w1', team_id: 'team-pub' }])
+    db.seed('ai_team_member', [{ id: ASSISTANT, name: 'Assistant', is_system: true, system_key: 'assistant', role: null, workspace_id: 'w1', team_id: 'team-pub' }])
     db.seed('tracked_job', [
       job({
         id: R_SECRET_Q,

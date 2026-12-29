@@ -24,7 +24,7 @@ const IDS_CHUNK = 150
 /** Rows per page of a whole workspace's read (PostgREST's own row cap). */
 const PAGE = 1000
 
-const SELECT = 'id, workspace_id, team_id, name, is_system, system_key, bot_character'
+const SELECT = 'id, workspace_id, team_id, name, is_system, system_key'
 
 interface TeammateRow {
   id: string
@@ -33,7 +33,6 @@ interface TeammateRow {
   name: string | null
   is_system: boolean | null
   system_key: string | null
-  bot_character: string | null
 }
 
 async function readTeammates(

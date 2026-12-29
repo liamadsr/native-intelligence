@@ -89,7 +89,6 @@ function mate(over: Record<string, unknown>) {
     autonomy: 'propose',
     is_system: false,
     system_key: null,
-    bot_character: null,
     created_at: new Date(Date.now() - 10 * 86_400_000).toISOString(),
     ...over,
   }
@@ -158,31 +157,6 @@ describe('GET /api/account/agent-work', () => {
     expect(session.calls.filter((c) => c.table === 'tracked_job').every((c) => !c.filters.some(([col]) => col === 'origin'))).toBe(true)
   })
 
-  it('carries the bot each teammate wears, on the roster and in the items’ teammate embed', async () => {
-    session.seed('ai_team_member', [
-      mate({ id: 'writer', role: 'writer', bot_character: 'writer' }),
-      mate({ id: 'triage', is_system: true, system_key: 'triage', bot_character: 'triage' }),
-      mate({ id: 'email', is_system: true, system_key: 'email_drafts', bot_character: null }),
-      // A value the app knows no character for draws no bot.
-      mate({ id: 'odd', bot_character: 'robot' }),
-    ])
-    const body = await readJson<{ roster: Array<{ id: string; bot_character: string | null }> }>(await GET(req('?light=1')))
-    expect(Object.fromEntries(body.roster.map((r) => [r.id, r.bot_character]))).toEqual({
-      writer: 'writer',
-      triage: 'triage',
-      email: null,
-      odd: null,
-    })
-    const rosterRead = session.selects.find((c) => c.table === 'ai_team_member')!
-    expect(rosterRead.columns.split(/,\s*/)).toContain('bot_character')
-    // Every read that hands rows to the client (the AI limit's reads only say whom it stopped).
-    const feedReads = session.selects.filter((c) => c.table === 'tracked_job' && !/\berror_message\b/.test(c.columns))
-    expect(feedReads.length).toBeGreaterThan(0)
-    for (const c of feedReads) {
-      expect(c.columns).toMatch(/teammate:ai_team_member_id\([^)]*\bbot_character\b[^)]*\)/)
-    }
-  })
-
   it('is a 500 when the feed read fails, not an empty answer', async () => {
     const failing = {
       from: (table: string) => {
@@ -210,7 +184,7 @@ describe('GET /api/account/agent-work', () => {
       { id: 'c1', workspace_id: 'w1', status: 'pending', source_flow_run_id: 'fr1', expires_at: null, created_at: new Date().toISOString() },
     ])
     session.seed('work_touch', [{ work_item_id: 'live', entity_type: 'contact', entity_id: 'c1', verb: 'wrote', at: new Date().toISOString() }])
-    session.seed('ai_team_member', [mate({ id: 'writer', role: 'writer', autonomy: 'attempt', bot_character: 'writer' })])
+    session.seed('ai_team_member', [mate({ id: 'writer', role: 'writer', autonomy: 'attempt' })])
     service.seed('ai_team_member', [mate({ id: 'writer', role: 'writer' })])
 
     const res = await GET(req('?light=1'))
@@ -219,7 +193,7 @@ describe('GET /api/account/agent-work', () => {
       light: boolean
       items: Array<{ id: string }>
       card_rows: Array<{ id: string }>
-      roster: Array<{ id: string; bot_character: string | null; breaker: unknown }>
+      roster: Array<{ id: string; breaker: unknown }>
       workspace_ids: string[]
       current_workspace_id: string
       chips?: unknown
@@ -230,7 +204,7 @@ describe('GET /api/account/agent-work', () => {
     expect(body.items.map((i) => i.id).sort()).toEqual(['live', 'waiting'])
     expect(body.card_rows.map((r) => r.id)).toEqual(['verdict'])
     // bots-v4 Phase 4b: the breaker comes with the light read too ("Attempts paused" without an Agents page).
-    expect(body.roster).toEqual([expect.objectContaining({ id: 'writer', bot_character: 'writer', breaker: { paused: false, window: expect.any(Number) } })])
+    expect(body.roster).toEqual([expect.objectContaining({ id: 'writer', breaker: { paused: false, window: expect.any(Number) } })])
     expect(body.workspace_ids).toEqual(['w1', 'w2'])
     expect(body.current_workspace_id).toBe('w1')
     expect(body.chips).toBeUndefined()
@@ -245,7 +219,6 @@ describe('GET /api/account/agent-work', () => {
     // A row's waiting episode (its status and what it asks): a new question is new again for its bot.
     expect(feedRead.columns).toMatch(/\bstatus\b/)
     expect(feedRead.columns).toMatch(/\bneeds\b/)
-    expect(feedRead.columns).toMatch(/teammate:ai_team_member_id\([^)]*\bbot_character\b[^)]*\)/)
     const openRead = session.calls.find((c) => c.table === 'tracked_job' && c.filters.some(([col]) => col === 'status'))!
     expect(openRead.filters).toContainEqual(['workspace_id', ['w1', 'w2']])
     expect(openRead.filters.map(([col]) => col)).not.toContain('member_id')
@@ -263,9 +236,9 @@ describe('GET /api/account/agent-work', () => {
     session = makeFakeSupabase({ project: true })
     hoisted.session = session
     session.seed('ai_team_member', [
-      mate({ id: 'triage', team_id: null, is_system: true, system_key: 'triage', bot_character: 'triage' }),
-      mate({ id: 'writer', team_id: 'team-open', bot_character: 'writer', agent_recipe_id: 'role-writer' }),
-      mate({ id: 'closer', team_id: 'team-private', bot_character: 'research' }),
+      mate({ id: 'triage', team_id: null, is_system: true, system_key: 'triage' }),
+      mate({ id: 'writer', team_id: 'team-open', agent_recipe_id: 'role-writer' }),
+      mate({ id: 'closer', team_id: 'team-private' }),
     ])
     session.seed('team', [
       { id: 'team-open', workspace_id: 'w1', is_private: false },

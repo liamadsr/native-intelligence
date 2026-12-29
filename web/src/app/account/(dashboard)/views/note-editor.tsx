@@ -81,7 +81,7 @@ import {
   Sigma,
   Radical,
 } from 'lucide-react'
-import { OrbLoader } from '@/components/ui/loader'
+import { AgentOrb } from '@/components/agent-orb/agent-orb'
 import { Button } from '@/components/ui/button'
 import { createClient } from '@/lib/supabase/client'
 
@@ -1072,7 +1072,7 @@ export function NoteEditor({
           data-onboarding-target="ai-writing"
           className="flex items-center gap-2 px-1 pb-2"
         >
-          <OrbLoader state="composing" size="sm" />
+          <AgentOrb state="working" />
           <span className="text-xs text-muted-foreground">
             {aiWritingLabel ? `${aiWritingLabel}…` : 'AI is writing...'}
           </span>

@@ -60,7 +60,7 @@
 import { memo, useCallback, useMemo, useState, type ReactNode } from 'react'
 import { VoiceIdSpeaker } from '@/components/capture/live-capture-header'
 import { GlassBackdrop } from '@/components/agent-ui/glass-backdrop'
-import { BotFaceChip } from '@/components/bots/bot-face-chip'
+import { AgentOrb } from '@/components/agent-orb/agent-orb'
 import { BOT_GLASS, BOT_GLASS_ENTER, BOT_GLASS_INSET, BOT_GLASS_MUTED } from '@/components/agent-ui/glass'
 import { HudAudioGlow } from '@/components/live-chat/call-glow'
 import { LiveChat } from '@/components/live-chat/live-chat'
@@ -127,7 +127,7 @@ export function AgentHudView({
   const name = agentName ?? 'Live agent'
   const [chatBusy, setBusy] = useState(false)
   const busy = busyOverride ?? chatBusy
-  const chatAvatar = useMemo(() => <BotFaceChip face={null} name={name} size={12} />, [name])
+  const chatAvatar = useMemo(() => <AgentOrb state="resting" size={20} />, [])
   const state = !conversation && !chat ? 'Joining the call…' : busy ? 'Replying…' : 'Listening to the call'
   const onBusyChange = useCallback((b: boolean) => setBusy(b), [])
   const recording = feed.recording

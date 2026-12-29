@@ -218,7 +218,7 @@ const FLOW_VIEW_SELECT = `
   trigger_type, trigger_config, actions,
   created_by, created_at, updated_at, ai_team_member_id,
   team:team!team_id(id, name),
-  bot:ai_team_member_id(id, name, bot_character),
+  bot:ai_team_member_id(id, name),
   flow_run:flow_run(status, response_status_code, error_message, fired_at, duration_ms)
 `
 

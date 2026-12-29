@@ -5,12 +5,12 @@
  * The owner's crash (Sentry JAVASCRIPT-NEXTJS-CR, 11-24, the desktop app's
  * WKWebView): `TypeError: null is not an object (evaluating
  * 'matchMedia("(prefers-reduced-motion: reduce)").matches')`, thrown while the
- * side panel's agent face rendered (bot-avatars' BotAvatar, read in render),
+ * side panel's agent rendered (a package that read it in render, gone since),
  * which took the dashboard down to Home. WebKit's matchMedia can answer null;
  * Chromium's never does. Here: the helpers read a null, a missing matchMedia,
  * a throw and an old list as "can't tell"; the page's shim turns a null into a
- * list; no bare `matchMedia(` is left in the app's code; and the two packages
- * that read it in render stay patched.
+ * list; no bare `matchMedia(` is left in the app's code; and the package
+ * that reads it in render stays patched.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { readFileSync, readdirSync, statSync } from 'node:fs'
@@ -165,15 +165,8 @@ describe('no bare matchMedia', () => {
   })
 })
 
-describe('packages that read matchMedia in render stay patched (patches/*.patch)', () => {
+describe('a package that reads matchMedia in render stays patched (patches/*.patch)', () => {
   const read = (p: string) => readFileSync(join(process.cwd(), 'node_modules', p), 'utf8')
-
-  it('bot-avatars (the side panel’s agent face: the crash)', () => {
-    const src = read('bot-avatars/dist/index.es.js')
-    expect(src).toContain('matchMedia("(prefers-reduced-motion: reduce)")?.matches')
-    expect(src).toContain('matchMedia("(prefers-color-scheme: light)")?.matches')
-    expect(src).not.toMatch(/matchMedia\("[^"]*"\)\.matches/)
-  })
 
   it('metal-fx (the read-aloud toggle’s metal)', () => {
     const src = read('metal-fx/dist/index.es.js')

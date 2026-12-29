@@ -1,7 +1,6 @@
 /**
  * The landing page's one motion personality: unhurried and exact. Three
- * curves and no others, the same three the hero's day is built on
- * (hero-day.tsx keeps its own copies as CSS strings).
+ * curves and no others, the agent's day (hero-day.tsx) included.
  *
  *   MOVE  something already on screen changing place or size: slow out, slow in
  *   IN    something arriving: fast start, soft landing

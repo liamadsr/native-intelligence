@@ -9,7 +9,7 @@ import Link from 'next/link'
 import type { ReactNode } from 'react'
 import { cn } from '@/lib/utils'
 import { Skeleton } from '@/components/ui/skeleton'
-import { AgentBot } from '@/components/bots/agent-bot'
+import { AgentOrb } from '@/components/agent-orb/agent-orb'
 import { AGENT_SETUP_PATH } from '@/lib/billing/free-account'
 import type { AgentTrouble } from '@/lib/agent-setup/state'
 import { DoneIcon, PillButton, Serif, SubscribeButton, TroubleIcon } from './parts'
@@ -50,7 +50,7 @@ export function AgentLooking({ computer }: { computer: string | null }) {
 export function AgentWorking({ task, computer, onStop }: { task: string; computer: string; onStop?: () => void }) {
   return (
     <Box state="working" centred className="border-0 bg-transparent">
-      <AgentBot size={80} state="working" active />
+      <AgentOrb size={80} state="working" />
       <p role="status" className="text-base">{task}</p>
       <p className="text-muted-foreground">On your Claude, on {computer}</p>
       {onStop && (

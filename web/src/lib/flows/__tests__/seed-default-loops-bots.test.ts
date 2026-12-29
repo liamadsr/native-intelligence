@@ -19,8 +19,8 @@ describe('seedDefaultLoops gives the seeded loop its bot', () => {
     db.seed('team', [{ id: 'general', workspace_id: 'ws-1', is_private: false, created_at: '2026-01-01' }])
     db.seed('team_member', [{ team_id: 'general', member_id: 'm-owner' }])
     db.seed('ai_team_member', [
-      { id: 'tm-captures', workspace_id: 'ws-1', team_id: 'general', name: 'Captures', is_system: true, system_key: 'captures', bot_character: 'triage' },
-      { id: 'tm-mail', workspace_id: 'ws-1', team_id: 'general', name: 'Mail', is_system: true, system_key: 'mail', bot_character: 'mail' },
+      { id: 'tm-captures', workspace_id: 'ws-1', team_id: 'general', name: 'Captures', is_system: true, system_key: 'captures' },
+      { id: 'tm-mail', workspace_id: 'ws-1', team_id: 'general', name: 'Mail', is_system: true, system_key: 'mail' },
     ])
 
     const result = await seedDefaultLoops(db as never, { workspaceId: 'ws-1', createdByUserId: 'owner' })

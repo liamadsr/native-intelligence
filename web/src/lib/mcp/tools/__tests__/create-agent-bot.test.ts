@@ -1,15 +1,13 @@
 /**
- * ni_create_agent with `bot_character` (bots-v3 Phase 6): the agent's
- * teammate is made with it, by the caller's role (a full teammate for an
- * owner, admin or lead; a work bot for anyone else). The MCP server is on the
- * service role, so these checks are the only fence. A face that isn't a
- * character or a built bot is refused before anything is written.
+ * ni_create_agent (bots-v3 Phase 6, bots-v4 B1): a shared agent's teammate is
+ * made with it, by the caller's role (a full teammate for an owner, admin or
+ * lead; a work bot for anyone else); a personal agent has none. The MCP
+ * server is on the service role, so these checks are the only fence.
  */
 import { describe, it, expect } from 'vitest'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { makeFakeSupabase, type FakeSupabase } from '@/lib/work/__tests__/fake-supabase'
-import { builtBotId } from '@/lib/bots/bot-faces'
 import { registerLibraryTools } from '../library'
 
 type Handler = (args: Record<string, unknown>, extra: unknown) => Promise<{ content: Array<{ text: string }>; isError?: boolean }>
@@ -47,58 +45,37 @@ async function call(db: FakeSupabase, args: Record<string, unknown>, tool = 'ni_
   return { ...res, body: JSON.parse(res.content[0].text) as Record<string, unknown> }
 }
 
-describe('ni_create_agent: give it a bot', () => {
-  it('makes an admin’s agent a full teammate wearing the face', async () => {
-    const db = world('admin')
-    const res = await call(db, { name: 'Coach', system_prompt: 'x', visibility: 'workspace', bot_character: 'coach' })
-    expect(res.isError).toBeFalsy()
-    const json = JSON.stringify(res.body)
-    expect(json).toContain('"bot_kind":"full"')
-    const mate = db.rows('ai_team_member')[0]
-    expect(mate).toMatchObject({ name: 'Coach', bot_character: 'coach', team_id: 'team-1' })
-    expect(mate.fronts_only).not.toBe(true)
-  })
-
-  it('makes a plain member’s agent a work bot built on the agent, with a built face', async () => {
-    const db = world('member')
-    const built = builtBotId({ body: 'cloud', eyes: 'sparkle' })!
-    await call(db, { name: 'Helper', system_prompt: 'x', visibility: 'workspace', bot_character: built })
-    const agent = db.rows('recipe').find((r) => r.name === 'Helper')!
-    expect(db.rows('ai_team_member')[0]).toMatchObject({ fronts_only: true, agent_recipe_id: agent.id, bot_character: built, autonomy: 'propose' })
-  })
-
-  it('refuses a face that is not a bot, and writes nothing', async () => {
-    const db = world('admin')
-    const res = await call(db, { name: 'Nope', system_prompt: 'x', bot_character: 'xzzaaaaa' })
-    expect(res.isError).toBe(true)
-    expect(JSON.stringify(res.body)).toContain('INVALID_BOT_CHARACTER')
-    expect(db.rows('recipe').some((r) => r.name === 'Nope')).toBe(false)
-    expect(db.rows('ai_team_member')).toHaveLength(0)
-  })
-
-  it('makes no teammate without a face', async () => {
-    const db = world('admin')
-    await call(db, { name: 'Bare', system_prompt: 'x' })
-    expect(db.rows('ai_team_member')).toHaveLength(0)
-  })
-})
-
-describe('ni_create_agent: every shared agent gets its bot (bots-v4 B1)', () => {
-  it('a shared agent made with no face gets its bot on the first free face', async () => {
+describe('ni_create_agent: every shared agent gets its bot', () => {
+  it('makes an admin’s agent a full teammate', async () => {
     const db = world('admin')
     const res = await call(db, { name: 'Coach', system_prompt: 'x', visibility: 'workspace' })
     expect(res.isError).toBeFalsy()
+    expect(JSON.stringify(res.body)).toContain('"bot_kind":"full"')
     const agent = db.rows('recipe').find((r) => r.name === 'Coach')!
-    const [mate] = db.rows('ai_team_member')
-    expect(mate).toMatchObject({ agent_recipe_id: agent.id, name: 'Coach' })
-    expect(typeof mate.bot_character).toBe('string')
+    const mate = db.rows('ai_team_member')[0]
+    expect(mate).toMatchObject({ name: 'Coach', agent_recipe_id: agent.id, team_id: 'team-1' })
+    expect(mate.fronts_only).not.toBe(true)
+  })
+
+  it('makes a plain member’s agent a work bot built on the agent', async () => {
+    const db = world('member')
+    await call(db, { name: 'Helper', system_prompt: 'x', visibility: 'workspace' })
+    const agent = db.rows('recipe').find((r) => r.name === 'Helper')!
+    expect(db.rows('ai_team_member')[0]).toMatchObject({ fronts_only: true, agent_recipe_id: agent.id, autonomy: 'propose' })
+  })
+
+  it('makes a personal agent (the default) no teammate', async () => {
+    const db = world('admin')
+    await call(db, { name: 'Bare', system_prompt: 'x' })
+    expect(db.rows('recipe').some((r) => r.name === 'Bare')).toBe(true)
+    expect(db.rows('ai_team_member')).toHaveLength(0)
   })
 })
 
 describe('ni_update_agent: an agent with bots stays shared (bots-v4 B1)', () => {
   it('refuses making it personal while it has a bot, and changes nothing', async () => {
     const db = world('admin')
-    await call(db, { name: 'Coach', system_prompt: 'x', visibility: 'workspace', bot_character: 'coach' })
+    await call(db, { name: 'Coach', system_prompt: 'x', visibility: 'workspace' })
     const agent = db.rows('recipe').find((r) => r.name === 'Coach')!
     const res = await call(db, { id: agent.id, visibility: 'personal' }, 'ni_update_agent')
     expect(res.isError).toBe(true)
@@ -107,21 +84,10 @@ describe('ni_update_agent: an agent with bots stays shared (bots-v4 B1)', () => 
   })
 })
 
-describe('ni_create_agent: a personal agent has no bot', () => {
-  it('refuses a bot for a personal agent (the default), and writes nothing', async () => {
-    const db = world('member')
-    const res = await call(db, { name: 'Mine', system_prompt: 'x', bot_character: 'notes' })
-    expect(res.isError).toBe(true)
-    expect(JSON.stringify(res.body)).toContain('PERSONAL_AGENT_BOT')
-    expect(db.rows('recipe').some((r) => r.name === 'Mine')).toBe(false)
-    expect(db.rows('ai_team_member')).toHaveLength(0)
-  })
-})
-
 describe('ni_delete_agent: an agent with a bot', () => {
   it('deletes a plain member’s agent and its bot with it', async () => {
     const db = world('member')
-    await call(db, { name: 'Helper', system_prompt: 'x', visibility: 'workspace', bot_character: 'notes' })
+    await call(db, { name: 'Helper', system_prompt: 'x', visibility: 'workspace' })
     const agent = db.rows('recipe').find((r) => r.name === 'Helper')!
     const res = await call(db, { id: agent.id }, 'ni_delete_agent')
     expect(res.isError).toBeFalsy()
@@ -131,7 +97,7 @@ describe('ni_delete_agent: an agent with a bot', () => {
 
   it('refuses, by name, while a full teammate is built on it', async () => {
     const db = world('admin')
-    await call(db, { name: 'Coach', system_prompt: 'x', visibility: 'workspace', bot_character: 'coach' })
+    await call(db, { name: 'Coach', system_prompt: 'x', visibility: 'workspace' })
     const agent = db.rows('recipe').find((r) => r.name === 'Coach')!
     const res = await call(db, { id: agent.id }, 'ni_delete_agent')
     expect(res.isError).toBe(true)

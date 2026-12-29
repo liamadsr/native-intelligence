@@ -112,9 +112,9 @@ const NOT_TOOLS: Record<string, readonly string[]> = {
     'name_match', 'offset', 'open_actions_total', 'project_id', 'project_name', 'roll_to_next', 'since', 'start_date', 'status', 'status_type',
     'target_date', 'team_id', 'time_field',
   ],
-  // 641: the mail, chat and document triggers' fields, and the monthly, cron and once schedules'.
+  // 641 (its agent's fields: 747): the mail, chat and document triggers' fields, and the monthly, cron and once schedules'.
   'flows-playbook': [
-    'action_results', 'actions', 'bearer_token', 'body_template', 'bot_character', 'cadence', 'channel_id', 'condition', 'confirmed_with_user',
+    'action_results', 'actions', 'ai_team_member_id', 'bearer_token', 'body_template', 'bot_name', 'bot_new', 'cadence', 'channel_id', 'condition', 'confirmed_with_user',
     'cron', 'day_of_month', 'email_from', 'enabled', 'event_title', 'field', 'fire_on_agent_changes', 'flow_id', 'headers', 'id', 'instructions',
     'mentions_only', 'method', 'mode', 'offset_minutes', 'parent_id', 'run_at', 'skill', 'status', 'summary', 'time', 'timezone', 'to_status_id',
     'trigger', 'type', 'url', 'weekday',

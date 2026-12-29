@@ -71,6 +71,16 @@ afterEach(() => {
   container.remove()
 })
 
+describe('an approval card’s orb', () => {
+  it('needs you before the title while the approval waits; a card that holds nothing up has none', () => {
+    render(approval({}))
+    const orb = container.querySelector('[data-agent-orb="needs"]')!
+    expect(orb.nextElementSibling?.textContent).toContain('Approve mcp__linear__create_issue?')
+    render({ ...approval({}), kind: 'proposal' } as unknown as AttentionItem)
+    expect(container.querySelector('[data-agent-orb]')).toBeNull()
+  })
+})
+
 describe('an approval card’s Always allow', () => {
   it('shows beside Approve on a card that offers it, in the chat and elsewhere', () => {
     render(approval({ always_allow: true }))

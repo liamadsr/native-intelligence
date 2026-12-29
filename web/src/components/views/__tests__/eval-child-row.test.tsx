@@ -38,9 +38,6 @@ vi.mock('@/components/tasks/action-platform-cell', () => ({
 // The orb is a canvas/animation component; jsdom has no use for it and it is
 // not what these assertions are about. A marker element stands in so "the row
 // spins the orb while a run is live" stays assertable.
-vi.mock('thinking-orbs', () => ({
-  ThinkingOrb: () => h('span', { 'data-testid': 'thinking-orb' }),
-}))
 
 import { EntityRow, getTitle } from '../list/entity-row'
 import { DEFAULT_DISPLAY_PROPERTIES } from '@/lib/views/types'
@@ -250,12 +247,12 @@ describe('EntityRow — eval_run', () => {
       ['status'],
     )
     expect(text()).toContain('running')
-    expect(container.querySelector('[data-testid="thinking-orb"]')).toBeTruthy()
+    expect(container.querySelector('[data-agent-orb="working"]')).toBeTruthy()
 
     // `is_live` is the SERVER's own generated column. A settled run never
     // spins, whatever its status text says.
     await renderRow('eval_run', RUN, ['status'])
-    expect(container.querySelector('[data-testid="thinking-orb"]')).toBeNull()
+    expect(container.querySelector('[data-agent-orb="working"]')).toBeNull()
   })
 
   it('shortens the prompt hash to eight characters, full value in the title', async () => {

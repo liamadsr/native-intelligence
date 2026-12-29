@@ -45,9 +45,8 @@ import { WORK_KINDS, type WorkItem } from '@/lib/work/types'
 import { faceAreaOf } from '@/lib/work/bot-owner'
 import { isAreaFaceKey } from '@/lib/work/work-area'
 import { PACKS, isAreaKey } from '@/lib/packs/registry'
-import { isAgentTeammate } from './agent-face'
+import { drawnBots, isAgentTeammate } from './agent-teammate'
 import { bubbleItems, seenItems, type BubbleCard, type BubbleItem, type BubbleRow } from './bubble-items'
-import { drawnBots } from './teammate-faces'
 
 /** The agent a card came from: its id and name. */
 export interface ColumnSource {
@@ -90,7 +89,7 @@ export function cardAreaName(card: Pick<BubbleCard, 'payload' | 'source_flow_run
 }
 
 export interface ColumnInput {
-  roster: readonly (Pick<RosterTeammate, 'id' | 'name' | 'bot_character' | 'reachable'> & Partial<Pick<RosterTeammate, 'workspace_id' | 'is_system' | 'system_key' | 'role'>>)[]
+  roster: readonly (Pick<RosterTeammate, 'id' | 'name' | 'reachable'> & Partial<Pick<RosterTeammate, 'workspace_id' | 'is_system' | 'system_key' | 'role'>>)[]
   counts: ReadonlyMap<string, OwnerCounts>
   rows: readonly BubbleRow[]
   cards: readonly BubbleCard[]

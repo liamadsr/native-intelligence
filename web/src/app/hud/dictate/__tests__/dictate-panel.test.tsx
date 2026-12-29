@@ -60,10 +60,6 @@ vi.mock('@/lib/sounds/engine', () => ({
     sounds.played.push(name)
   },
 }))
-vi.mock('@/components/bots/agent-bot', () => ({
-  AgentBot: ({ state }: { state: string }) => <span data-testid="agent-face" data-state={state} />,
-  preloadAgentBot: () => {},
-}))
 vi.mock('@/lib/tauri-bridge', () => ({
   tauriBridge: {
     onDictateToggle: (cb: (p: { run: number; action: string }) => void) => {
@@ -217,11 +213,11 @@ describe('Talk anywhere', () => {
     expect(s.sizes.at(-1)).toEqual([CIRCLE, CIRCLE, CIRCLE / 2])
     act(() => s.agent!({ run: 4, state: 'speaking' })) // an old press: ignored
     expect(circle()?.getAttribute('data-state')).toBe('thinking')
-    // The agent's face, hopping while it thinks.
-    expect(container.querySelector('[data-testid="agent-face"]')?.getAttribute('data-state')).toBe('working')
+    // The agent's orb, at work while it thinks.
+    expect(container.querySelector('[data-agent-orb]')?.getAttribute('data-agent-orb')).toBe('working')
     act(() => s.agent!({ run: 5, state: 'speaking' }))
     expect(circle()?.getAttribute('data-state')).toBe('speaking')
-    expect(container.querySelector('[data-testid="agent-face"]')?.getAttribute('data-state')).toBe('default')
+    expect(container.querySelector('[data-agent-orb]')?.getAttribute('data-agent-orb')).toBe('speaking')
     act(() => s.agent!({ run: 5, state: 'done' }))
     // It stays, waiting, and never tells the desktop it's over: Esc does that.
     expect(circle()?.getAttribute('data-state')).toBe('waiting')

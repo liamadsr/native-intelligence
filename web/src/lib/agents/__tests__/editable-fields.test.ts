@@ -60,7 +60,7 @@ describe('what kind of bot a teammate is', () => {
 describe('the field table, per kind (whoever asks)', () => {
   it('a custom agent’s full teammate and a role teammate change everything, its voice included (Phase B2)', () => {
     for (const kind of ['agent_teammate', 'role_teammate'] as BotKind[]) {
-      for (const field of [...AGENT_FIELDS, 'name', 'face', 'voice', 'team', 'bounds'] as EditorField[]) {
+      for (const field of [...AGENT_FIELDS, 'name', 'voice', 'team', 'bounds'] as EditorField[]) {
         expect(kindAllows(kind, field).editable, `${kind} ${field}`).toBe(true)
       }
     }
@@ -72,17 +72,16 @@ describe('the field table, per kind (whoever asks)', () => {
     }
   })
 
-  it('a custom agent’s work bot: the agent, its name, face and voice; it stays on its team and keeps read and propose', () => {
-    for (const field of [...AGENT_FIELDS, 'name', 'face', 'voice'] as EditorField[]) {
+  it('a custom agent’s work bot: the agent, its name and voice; it stays on its team and keeps read and propose', () => {
+    for (const field of [...AGENT_FIELDS, 'name', 'voice'] as EditorField[]) {
       expect(kindAllows('agent_work_bot', field).editable, field).toBe(true)
     }
     expect(kindAllows('agent_work_bot', 'team')).toEqual({ editable: false, reason: FIELD_REASONS.workBotTeam })
     expect(kindAllows('agent_work_bot', 'bounds')).toEqual({ editable: false, reason: FIELD_REASONS.workBotBounds })
   })
 
-  it('a system teammate: its name, face, voice and skills, nothing it speaks from', () => {
+  it('a system teammate: its name, voice and skills, nothing it speaks from', () => {
     expect(kindAllows('system_teammate', 'name').editable).toBe(true)
-    expect(kindAllows('system_teammate', 'face').editable).toBe(true)
     expect(kindAllows('system_teammate', 'voice').editable).toBe(true)
     expect(kindAllows('system_teammate', 'skills').editable).toBe(true)
     for (const field of ['agent_name', 'sharing', 'description', 'instructions', 'tools'] as EditorField[]) {
@@ -92,9 +91,8 @@ describe('the field table, per kind (whoever asks)', () => {
     expect(kindAllows('system_teammate', 'bounds')).toEqual({ editable: false, reason: FIELD_REASONS.systemBounds })
   })
 
-  it('a loop’s work bot: only its name, face and voice', () => {
+  it('a loop’s work bot: only its name and voice', () => {
     expect(kindAllows('loop_work_bot', 'name').editable).toBe(true)
-    expect(kindAllows('loop_work_bot', 'face').editable).toBe(true)
     expect(kindAllows('loop_work_bot', 'voice').editable).toBe(true)
     for (const field of ['agent_name', 'sharing', 'description', 'instructions', 'tools', 'skills', 'team', 'bounds'] as EditorField[]) {
       expect(kindAllows('loop_work_bot', field).editable, field).toBe(false)
@@ -127,7 +125,7 @@ describe('who may change a field', () => {
   })
 
   it('a full teammate’s own fields are for owners, admins and its team’s leads', () => {
-    for (const field of ['name', 'face', 'team'] as EditorField[]) {
+    for (const field of ['name', 'team'] as EditorField[]) {
       expect(editable('agent_teammate', field, owner), field).toBe(true)
       expect(editable('agent_teammate', field, lead), field).toBe(true)
       expect(fieldRule({ kind: 'role_teammate', field, persona: custom, caller: member })).toEqual({
@@ -139,11 +137,10 @@ describe('who may change a field', () => {
 
   it('a work bot’s, for whoever may edit what it fronts: any member for a loop’s bot, the agent’s rule for an agent’s', () => {
     const anchor: PersonaFacts = { kind: 'anchor' }
-    expect(editable('loop_work_bot', 'face', member, anchor)).toBe(true)
     expect(editable('loop_work_bot', 'name', member, anchor)).toBe(true)
     // A plain member's agent's bot: its author, or an owner or admin; never another member.
     expect(editable('agent_work_bot', 'name', author)).toBe(true)
-    expect(editable('agent_work_bot', 'face', owner)).toBe(true)
+    expect(editable('agent_work_bot', 'name', owner)).toBe(true)
     expect(fieldRule({ kind: 'agent_work_bot', field: 'name', persona: custom, caller: member })).toEqual({
       editable: false,
       reason: FIELD_REASONS.agentBotAuthorOnly,
@@ -154,7 +151,7 @@ describe('who may change a field', () => {
     })
   })
 
-  it('a bot’s voice is its own, like its face: the bot’s rule, never the agent’s (decision 11)', () => {
+  it('a bot’s voice is its own, like its name: the bot’s rule, never the agent’s (decision 11)', () => {
     const anchor: PersonaFacts = { kind: 'anchor' }
     // A full teammate's: owners, admins and its team's leads, the agent's author or not.
     expect(editable('agent_teammate', 'voice', owner)).toBe(true)
@@ -178,11 +175,11 @@ describe('who may change a field', () => {
       editable: false,
       reason: FIELD_REASONS.unreachable,
     })
-    // Every field's rule is the same as its face's.
+    // Every field's rule is the same as its name's.
     for (const kind of ['agent_teammate', 'role_teammate', 'agent_work_bot', 'system_teammate', 'loop_work_bot'] as BotKind[]) {
       for (const caller of [owner, lead, member, author]) {
         const persona = kind === 'system_teammate' || kind === 'loop_work_bot' ? anchor : custom
-        expect(fieldRule({ kind, field: 'voice', persona, caller }), `${kind} ${caller.userId}`).toEqual(fieldRule({ kind, field: 'face', persona, caller }))
+        expect(fieldRule({ kind, field: 'voice', persona, caller }), `${kind} ${caller.userId}`).toEqual(fieldRule({ kind, field: 'name', persona, caller }))
       }
     }
   })
@@ -267,13 +264,13 @@ describe('the copy’s name', () => {
 })
 
 describe('the Assistant edits like a system teammate (bots-v4 Phase 5)', () => {
-  it('is a system teammate: only its name, face, voice and skills change', () => {
+  it('is a system teammate: only its name, voice and skills change', () => {
     const kind = botKindOf({ is_system: true, fronts_only: false, role: null }, personaKindOf({ is_system: false, workspace_id: null, category: 'agent' }, 'ws-1'))
     expect(kind).toBe('system_teammate')
     for (const field of ['agent_name', 'sharing', 'description', 'instructions', 'tools', 'team', 'bounds'] as const) {
       expect(kindAllows(kind, field).editable, field).toBe(false)
     }
-    for (const field of ['name', 'face', 'voice', 'skills'] as const) expect(kindAllows(kind, field).editable, field).toBe(true)
+    for (const field of ['name', 'voice', 'skills'] as const) expect(kindAllows(kind, field).editable, field).toBe(true)
     expect(skillsRouteFor(kind)).toBe('bot')
     expect(mayRepointToCopy(kind)).toBe(false)
   })

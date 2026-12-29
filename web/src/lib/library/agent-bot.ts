@@ -1,8 +1,7 @@
 /**
  * A custom agent's bot (docs/plans/bots-v3.md, Phase 6). A persona can back
  * several teammates, so the bot can't hang off the persona row: making a
- * custom agent ("Give it a bot") also makes the agent's teammate, wearing the
- * face picked (one of the characters, or a built bot).
+ * custom agent ("Give it a bot") also makes the agent's teammate.
  *
  *   - The creator can manage teammates (a workspace owner or admin, or a team
  *     lead): a FULL teammate built on the agent, assignable, on a team they
@@ -19,8 +18,7 @@
  * used by the work ledger), and how its work bot's chat knows what it speaks for. It
  * joins the crew straight away: the crew reads the roster, which lists it.
  *
- * Every shared agent gets its bot (bots-v4 B1): made with no face picked, it
- * wears the first free one (agentBotFace). A new bot on an agent that already
+ * Every shared agent gets its bot (bots-v4 B1). A new bot on an agent that already
  * has bots starts with the skills they always check (decision 11), but never
  * their voice: it speaks in the one picked as it's made (`voice`, bots-v4 B2,
  * checked by the route), else Automatic.
@@ -29,21 +27,14 @@
  * the MCP server has no session for RLS to judge. The name is the agent's.
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { characterName, type BotCharacterType } from '@/lib/bots/bot-faces'
-import { cleanBotName, createWorkBot, freeFaceFor, othersTalkTo, workBotTeamFor } from '@/lib/flows/flow-bot'
+import { cleanBotName, createWorkBot, freeAgentName, othersTalkTo, workBotTeamFor } from '@/lib/flows/flow-bot'
 import { agentSkillIds, pinnableOnly, replaceBotSkills } from '@/lib/agents/agent-bots'
-import { isBotCharacterType } from '@/lib/bots/teammate-faces'
 import { asVoiceId } from '@/lib/bots/voice-id'
 import { callerCanReachTeammate } from '@/lib/chat/teammate-access'
 
 /** Whether an agent made with this sharing gets its bot: every shared one (a personal agent has none). */
 export function agentGetsABot(visibility: string | null | undefined): boolean {
   return visibility === 'workspace' || visibility === 'public'
-}
-
-/** The face an agent's new bot wears: the one picked, else the first nobody in the workspace wears. */
-export async function agentBotFace(service: SupabaseClient, workspaceId: string, picked: unknown): Promise<BotCharacterType> {
-  return isBotCharacterType(picked) ? picked : await freeFaceFor(service, workspaceId)
 }
 
 /**
@@ -93,7 +84,6 @@ export interface AgentBotTeammate {
   id: string
   name: string
   team_id: string | null
-  bot_character: string | null
   fronts_only: boolean
 }
 
@@ -102,7 +92,7 @@ export type AgentBotResult =
   | { teammate: AgentBotTeammate; kind: AgentBotKind; skillsError: string | null }
   | { error: string; status: 400 | 500 }
 
-const COLUMNS = 'id, name, team_id, bot_character, fronts_only'
+const COLUMNS = 'id, name, team_id, fronts_only'
 
 interface TeamRow {
   id: string
@@ -153,7 +143,6 @@ export async function makeAgentTeammate(
     workspaceId: string
     userId: string
     agent: { id: string; name: string }
-    character: BotCharacterType
     /** The voice it starts with (a checked voice id); absent or null, Automatic. Never copied from the agent's other bots. */
     voice?: string | null
   },
@@ -169,7 +158,7 @@ export async function makeAgentTeammate(
     const caller = member as { id: string; role: string | null } | null
     if (!caller) return { error: 'Only a member of this workspace can give a persona an agent', status: 400 }
 
-    const name = cleanBotName(args.agent.name) ?? characterName(args.character)
+    const name = cleanBotName(args.agent.name) ?? (await freeAgentName(service, args.workspaceId))
     // A voice id only, whoever called (the routes check it first): anything else starts on Automatic.
     const voice = asVoiceId(args.voice)
     const fullTeam = await teamForFullTeammate(service, { workspaceId: args.workspaceId, memberId: caller.id, role: caller.role })
@@ -183,7 +172,6 @@ export async function makeAgentTeammate(
           agent_recipe_id: args.agent.id,
           team_role: 'member',
           created_by: args.userId,
-          bot_character: args.character,
           ...(voice ? { voice } : {}),
         })
         .select(COLUMNS)
@@ -200,7 +188,6 @@ export async function makeAgentTeammate(
       workspaceId: args.workspaceId,
       teamId,
       name,
-      character: args.character,
       createdBy: args.userId,
       agentRecipeId: args.agent.id,
       voice,
@@ -212,7 +199,6 @@ export async function makeAgentTeammate(
         id: made.teammate.id,
         name: made.teammate.name,
         team_id: made.teammate.team_id,
-        bot_character: made.teammate.bot_character,
         fronts_only: true,
       },
       kind: 'work_bot',

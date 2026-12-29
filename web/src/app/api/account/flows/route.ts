@@ -14,11 +14,9 @@
  * create_flow makes.
  *
  * Every loop has a bot (bots-v3 Phase 3, flow-bot.ts): POST takes
- * `ai_team_member_id` (a teammate whose bot fronts it), `bot_new: true` (+
- * `bot_name`: always a new work agent for it), or `bot_character` (+
- * `bot_name`: a teammate wearing it, else a work bot made for it, named after
- * its character unless named), and with none picks the default
- * (the skill's holder, else Triage for a verdict skill, else a new work bot).
+ * `ai_team_member_id` (a teammate whose bot fronts it), or `bot_new:
+ * true` (+ `bot_name`: a new work agent for it), and with none picks the default
+ * (the skill's holder, else Captures for a verdict skill, else a new work bot).
  */
 import { NextResponse, type NextRequest } from 'next/server'
 import { requireWorkspaceMember } from '@/lib/api-auth'

@@ -59,7 +59,7 @@ export function isUnreadFailedNotice(n: FailedNoticeLike): boolean {
  * the module note). `counts` itself when none adds anything; an owner it
  * changes gets a fresh entry (the shared one is never written to). `ownerOf`
  * says whose bot a notice's teammate is (one face: an area face's is its
- * workspace's Assistant's; agent-face.ts teammateOwnerOf), each its own by
+ * workspace's Assistant's; agent-teammate.ts teammateOwnerOf), each its own by
  * default.
  */
 export function withFailedNotices(

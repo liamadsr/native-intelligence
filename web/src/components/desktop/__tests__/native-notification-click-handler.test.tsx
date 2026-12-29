@@ -93,8 +93,6 @@ vi.mock('@/app/account/notification-context', () => ({
 }))
 
 import { NativeNotificationClickHandler, parseBot } from '../native-notification-click-handler'
-import { __resetNoticeFacesForTests, publishNoticeFaces } from '@/lib/bots/notice-faces'
-import { BOT_CHARACTERS } from '@/lib/bots/bot-faces'
 import { OPEN_CARD_EVENT, type OpenCardRequest } from '@/lib/chat-cards/open-card'
 
 /** Every card the clicks opened (the tabs provider isn't mounted: the requests are the result). */
@@ -351,28 +349,22 @@ describe('NativeNotificationClickHandler — a bot’s banner (bots v3 1b)', () 
   const botPayload = (bot: Record<string, unknown>) =>
     buildPayload({ type: 'flow_run_output', target_type: 'work_item', target_id: 'job-1', bot })
 
-  beforeEach(() => {
-    __resetNoticeFacesForTests()
-  })
-
-  it('reads the notice and takes the path any notice does, whether or not the window knows its face', async () => {
-    publishNoticeFaces([{ id: 'tm-triage', bot_character: BOT_CHARACTERS[0].type }])
+  it('reads the notice and takes the path any notice does', async () => {
     await mount()
-    await click(botPayload({ teammate_id: 'tm-triage', face: null, work_item_id: 'job-1' }))
+    await click(botPayload({ teammate_id: 'tm-triage', work_item_id: 'job-1' }))
     expect(markAsRead).toHaveBeenCalledWith('notif-1')
     expect(opened).toHaveLength(1)
-    await click(botPayload({ teammate_id: 'tm-unknown', face: null }))
+    await click(botPayload({ teammate_id: 'tm-unknown' }))
     expect(opened).toHaveLength(2)
   })
 
   it('reads the bot off a payload, or nothing', () => {
-    expect(parseBot(botPayload({ teammate_id: 'tm-1', face: 'f', work_item_id: 'job-1' }))).toEqual({
+    expect(parseBot(botPayload({ teammate_id: 'tm-1', work_item_id: 'job-1' }))).toEqual({
       teammateId: 'tm-1',
-      face: 'f',
       workItemId: 'job-1',
     })
     expect(parseBot(buildPayload())).toBeNull()
-    expect(parseBot(botPayload({ face: 'f' }))).toBeNull()
+    expect(parseBot(botPayload({ work_item_id: 'job-1' }))).toBeNull()
     expect(parseBot('{nope')).toBeNull()
     expect(parseBot(null)).toBeNull()
   })
@@ -387,15 +379,13 @@ describe('NativeNotificationClickHandler — a bot’s banner (bots v3 1b)', () 
 describe('NativeNotificationClickHandler — a work item', () => {
   const WORK = { type: 'work_item', id: 'job-1', title: 'Triage: 2 need you' }
   beforeEach(() => {
-    __resetNoticeFacesForTests()
     hoisted.openWorkItem.mockReset()
     hoisted.resolveDetailPanel.mockResolvedValue(WORK)
   })
 
   it('a bot’s banner: the item where any item opens, its bot named', async () => {
-    publishNoticeFaces([{ id: 'tm-triage', bot_character: BOT_CHARACTERS[0].type }])
     await mount()
-    await click(buildPayload({ type: 'work_needs_you', target_type: 'work_item', target_id: 'job-1', bot: { teammate_id: 'tm-triage', face: null, work_item_id: 'job-1' } }))
+    await click(buildPayload({ type: 'work_needs_you', target_type: 'work_item', target_id: 'job-1', bot: { teammate_id: 'tm-triage', work_item_id: 'job-1' } }))
     expect(markAsRead).toHaveBeenCalledWith('notif-1')
     expect(hoisted.openWorkItem).toHaveBeenCalledWith('job-1', [], { workspaceId: 'ws-1', title: 'Triage: 2 need you', teammateId: 'tm-triage' })
     expect(opened).toHaveLength(0)

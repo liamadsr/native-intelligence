@@ -18,7 +18,7 @@
  */
 
 /** What a teammate's agent is doing. */
-export type BotAvatarState = 'default' | 'working' | 'sleeping'
+export type TeammateState = 'default' | 'working' | 'sleeping'
 
 export interface TeammateStateInput {
   autonomy: string | null
@@ -47,7 +47,7 @@ export function teammateRest(teammate: TeammateStateInput, aiLimited = false): T
   return null
 }
 
-export function teammateBotState(teammate: TeammateStateInput, running: number, aiLimited = false): BotAvatarState {
+export function teammateBotState(teammate: TeammateStateInput, running: number, aiLimited = false): TeammateState {
   if (running > 0) return 'working'
   return teammateRest(teammate, aiLimited) ? 'sleeping' : 'default'
 }

@@ -7,7 +7,7 @@ import { AgentConnect } from '../connect'
 import { ChatAgentState, HomeBeforeSetup } from '../home-setup'
 import { resetAgentSetupForTests } from '../use-agent-setup'
 
-vi.mock('@/components/bots/agent-bot', () => ({ AgentBot: () => null }))
+vi.mock('@/components/agent-orb/agent-orb', () => ({ AgentOrb: () => null }))
 
 let root: Root | null = null
 let host: HTMLElement

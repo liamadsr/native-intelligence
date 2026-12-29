@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { toast } from '@/lib/toast'
+import { AgentOrb } from '@/components/agent-orb/agent-orb'
+import { runOrbState } from '@/components/agent-orb/orb-state'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -462,7 +464,6 @@ function RunHeader({
   rerunning?: boolean
 }) {
   const meta = STATUS_META[run.status] ?? STATUS_META.queued
-  const StatusIcon = meta.icon
   const time = elapsed(run.started_at || run.created_at, run.finished_at)
   const isWorkspace = run.kind === 'workspace'
   const title =
@@ -497,9 +498,7 @@ function RunHeader({
         {/* Right: status + elapsed across from the title, then the actions. */}
         <div className="flex shrink-0 items-center gap-2">
           <span className="inline-flex items-center gap-1.5 text-xs">
-            <StatusIcon
-              className={cn('h-3.5 w-3.5', meta.tone, meta.spin && 'animate-spin', meta.pulse && 'animate-pulse')}
-            />
+            <AgentOrb state={runOrbState(run.status)} />
             <span className={cn('font-medium', meta.tone)}>{meta.label}</span>
             {time && <span className="tabular-nums text-muted-foreground">· {time}</span>}
           </span>
