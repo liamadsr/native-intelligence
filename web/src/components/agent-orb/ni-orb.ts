@@ -31,7 +31,7 @@ export interface OrbOptions {
 type OrbCanvas = HTMLCanvasElement & { _orb?: Orb | null };
 type Drop = { p: WebGLProgram; at: (n: string) => WebGLUniformLocation | null };
 /** What the drop is drawn from, each frame. */
-interface Look { w: number[]; time: number; turn: number; age: number; level: number; tiny: number; still: boolean; eyes: number; awake: number }
+interface Look { w: number[]; gaze: number; side: number; time: number; turn: number; age: number; level: number; tiny: number; still: boolean; eyes: number; awake: number }
 const I = Object.fromEntries(STATES.map((s, i) => [s, i])) as Record<OrbState, number>;
 /** The canvas is this much wider than the orb, for the light around it. */
 export const PAD = 1.5;
@@ -134,7 +134,7 @@ vec4 orb(vec2 p,float px){
  * They sit on the main ball and are sized by it, so they shrink when it does.
  */
 const EYE: Record<OrbState, (o: Look) => number[]> = {
-  resting(o) { const t = o.time; return [0.10 * glance(t * 0.21), 0.05 + 0.02 * Math.sin(t * 0.8), 0.088, 0.2 * blink(t, o.still), 0, 0]; },
+  resting(o) { const g = o.gaze; return [0.1 * o.side * smooth(0.12, 0.4, g) * (1 - smooth(1.25, 1.55, g)), 0.05 + 0.02 * Math.sin(o.time * 0.8), 0.088, 0.2 * (o.still ? 1 : 1 - 0.9 * (bump(g - 0.14) + bump(g - 1.4))), 0, 0]; },
   /* it watches the smaller drops go round */
   working(o) { return [0.27 * Math.cos(o.turn + 3.64), 0.02 + 0.24 * Math.sin(o.turn + 3.64), 0.115, 0.215 * blink(o.time * 0.8, o.still), 0, 0]; },
   listening(o) { return [0, 0.13, 0.1, 0.225 + 0.07 * o.level, 0.13, 0]; },
@@ -145,8 +145,8 @@ const EYE: Record<OrbState, (o: Look) => number[]> = {
   paused() { return [0, 0, 0.18, 0.055, 0, -0.05]; },
 };
 function blink(t: number, still: boolean) { if (still) return 1; const k = t % 4.3, b = Math.min(Math.abs(k - 3.9), Math.abs(k - (Math.floor(t / 4.3) % 3 ? 9 : 4.2))); return mix(0.1, 1, smooth(0.03, 0.11, b)); }
-/** A look to one side now and then, held for a moment. */
-function glance(t: number) { const n = Math.floor(t), f = t - n, side = [0, 1, 0, -1][n & 3]; return side * smooth(0.1, 0.2, f) * (1 - smooth(0.62, 0.72, f)); }
+/** Shut for a moment around zero. */
+function bump(t: number) { return 1 - smooth(0.03, 0.12, Math.abs(t)); }
 /** Below this size, in px, the eyes are left off and it is the plain drop. */
 export const EYES_FROM = 28;
 /** How fast things go round in each state. */
@@ -199,6 +199,8 @@ const CALM = '(prefers-reduced-motion: reduce)';
 let calm = mediaMatches(CALM);
 /** The moment each state is drawn at when nothing may move. */
 const POSE: Record<OrbState, number> = { resting: 2.1, working: 1.35, listening: 1.1, speaking: 1.6, needs: 0.7, done: 3, failed: 0, paused: 0 };
+/** Resting, it holds still and looks round once in a while: how long a look takes, in seconds, and how many before it stops until something happens. */
+const LOOK_S = 1.9, LOOKS = 25;
 const live = new Set<Orb>(); let raf = 0;
 const seen = typeof IntersectionObserver === 'function' ? new IntersectionObserver((es) => { for (const e of es) { const o = (e.target as OrbCanvas)._orb; if (o) { o.visible = e.isIntersecting; if (o.visible) o.wake(); } } wake(); }, { rootMargin: '40px' }) : null;
 function wake() { if (!raf && typeof requestAnimationFrame === 'function') raf = requestAnimationFrame(tick); }
@@ -215,7 +217,7 @@ export class Orb {
   _state: OrbState; _dark: boolean; _watched: boolean; _eyes: boolean | null; _size = 0;
   /** How much each state is showing, the eyes, the clock, the turn, the time in this state, the voice. */
   w: number[]; ey: number; time: number; turn: number; age: number; lv: number;
-  last: number; shownAt: number; moved: number; px = 0; awake: number; visible: boolean; dirty: boolean; asleep = false;
+  last: number; shownAt: number; moved: number; gaze = 9; side = 1; looks = 0; timer: ReturnType<typeof setTimeout> | undefined; px = 0; awake: number; visible: boolean; dirty: boolean; asleep = false;
   constructor(canvas: OrbCanvas, { size = 64, state = 'resting', dark = false, level = null, still = false, watched = true, eyes = null, breathe = null }: OrbOptions = {}) {
     this.canvas = canvas; canvas._orb = this; this.ctx = canvas.getContext('2d');
     this._state = state; this._dark = dark; this.level = level; this.still = still; this.breathe = breathe; this._watched = watched; this._eyes = eyes; this.ey = 1;
@@ -232,20 +234,22 @@ export class Orb {
   get eyes(): boolean | null { return this._eyes; } set eyes(v: boolean | null) { if (v !== this._eyes) { this._eyes = v; this.wake(); } }
   get sees(): number { return (this._eyes ?? this._size >= EYES_FROM) ? 1 : 0; }
   get dark(): boolean { return this._dark; } set dark(v: boolean) { this._dark = !!v; this.wake(); }
-  wake() { this.dirty = true; this.asleep = false; this.moved = 0; wake(); }
-  remove() { live.delete(this); seen?.unobserve(this.canvas); this.canvas._orb = null; }
+  wake() { this.dirty = true; this.asleep = false; this.moved = 0; this.looks = 0; clearTimeout(this.timer); this.timer = undefined; wake(); }
+  /** Look to one side and back. */
+  lookRound() { this.timer = undefined; if (!live.has(this) || this._state !== 'resting' || !this.visible || !this._watched || document.hidden || calm) return; this.looks++; this.gaze = 0; this.side = Math.random() < 0.5 ? -1 : 1; this.asleep = false; this.moved = 0; wake(); }
+  remove() { live.delete(this); clearTimeout(this.timer); seen?.unobserve(this.canvas); this.canvas._orb = null; }
   /** Draw one frame if one is due. Says whether it wants another. */
   frame(now: number): boolean {
     if (!this.ctx || !this.visible || !this._watched) return false;
-    const tinyNow = this._size <= 32, gap = tinyNow ? 31 : 15; if (now - this.shownAt < gap) return true;
+    const tinyNow = this._size <= 32, gap = tinyNow || (this._state === 'resting' && this.moved > 1) ? 31 : 15; if (now - this.shownAt < gap) return true;
     if (this.still || calm) { if (this.dirty) this.pose(); return false; }
     if (this.asleep) return false;
     const dt = this.last ? Math.min(0.06, (now - this.last) / 1000) : 0.016; this.last = this.shownAt = now; this.moved += dt;
     this.step(dt); this.paint(); this.dirty = false;
     // Only work and voices keep moving. The rest settle, and then cost nothing.
     const s = this._state, busy = s === 'working' || s === 'listening' || s === 'speaking', rest = s === 'resting' && (this.breathe ?? !tinyNow);
-    const go = busy || rest || this.moved < (s === 'needs' ? 11 : s === 'done' ? 2.6 : 1.6);
-    if (!go) { this.last = 0; this.asleep = true; } return go;
+    const go = busy || this.gaze < LOOK_S || this.moved < (s === 'needs' ? 11 : s === 'done' ? 2.6 : 1.6);
+    if (!go) { this.last = 0; this.asleep = true; if (rest && this.looks < LOOKS && this.timer === undefined) this.timer = setTimeout(() => this.lookRound(), 7000 + Math.random() * 8000); } return go;
   }
   step(dt: number) {
     const target = I[this._state], k = 1 - Math.exp(-dt * 8.5); let sum = 0;
@@ -253,13 +257,13 @@ export class Orb {
     for (let i = 0; i < 8; i++) this.w[i] /= sum;
     let v = 0; STATES.forEach((s, i) => { v += this.w[i] * SPEED[s]; });
     this.ey += (this.sees - this.ey) * k; if (Math.abs(this.sees - this.ey) < 0.01) this.ey = this.sees;
-    this.time += dt; this.turn += v * dt; this.age += dt;
+    this.time += dt; this.turn += v * dt; this.age += dt; this.gaze += dt;
     const want = this._state === 'listening' || this._state === 'speaking' ? clamp(this.level ? this.level() : 0) : 0;
     this.lv += (want - this.lv) * (1 - Math.exp(-dt * (want > this.lv ? 22 : 9)));
   }
   /** The state as one still picture. */
   pose(t = POSE[this._state]) {
-    this.w = STATES.map((s) => (s === this._state ? 1 : 0)); this.time = t + 1; this.turn = t * 1.7; this.age = 9; this.lv = this._state === 'listening' || this._state === 'speaking' ? 0.62 : 0; this.ey = this.sees; this.moved = 0; this.paint(true); this.dirty = false;
+    this.w = STATES.map((s) => (s === this._state ? 1 : 0)); this.time = t + 1; this.turn = t * 1.7; this.age = this.gaze = 9; this.lv = this._state === 'listening' || this._state === 'speaking' ? 0.62 : 0; this.ey = this.sees; this.moved = 0; this.paint(true); this.dirty = false;
   }
   paint(held = false) {
     if (!this.ctx) return;
@@ -276,7 +280,7 @@ export class Orb {
     const beat = this.age / 3.2, on = w[I.needs] * (beat < 3 ? 1 : 0), ph = beat % 1, once = clamp((this.age - 0.35) / 1.1);
     this.awake = 1 - smooth(9, 10.6, this.age);
     f('uSwell', on > 0.01 ? smooth(0, 0.6, ph) : 1 - (1 - once) ** 3); f('uSwellOn', held ? 0 : on > 0.01 ? on * smooth(0.0, 0.08, ph) * (1 - smooth(0.12, 0.6, ph)) : w[I.done] * (once > 0 ? 1 - once : 0) * 0.9);
-    feed(g, at, { w, time: this.time, turn: this.turn, age: this.age, level: this.lv, tiny, still: held, eyes: this.ey, awake: held ? 0 : this.awake });
+    feed(g, at, { w, gaze: this.gaze, side: this.side, time: this.time, turn: this.turn, age: this.age, level: this.lv, tiny, still: held, eyes: this.ey, awake: held ? 0 : this.awake });
     g.drawArrays(g.TRIANGLES, 0, 3);
     this.ctx.clearRect(0, 0, n, n); this.ctx.drawImage(sheet, 0, sheet.height - n, n, n, 0, 0, n, n);
   }
