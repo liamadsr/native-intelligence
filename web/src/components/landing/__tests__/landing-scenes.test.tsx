@@ -51,8 +51,11 @@ describe('the real app’s screens', () => {
 })
 
 describe('the page’s motion', () => {
-  it('uses the same three curves as the hero', () => {
-    const hero = renderToStaticMarkup(createElement(HeroDay))
-    for (const curve of [MOVE, IN, OUT]) expect(hero).toContain(`cubic-bezier(${curve.join(', ')})`)
+  it('gives the agent’s day no curves but these three', () => {
+    const day = renderToStaticMarkup(createElement(HeroDay))
+    const own = [MOVE, IN, OUT].map((curve) => `cubic-bezier(${curve.join(', ')})`)
+    const used = day.match(/cubic-bezier\([^)]*\)/g) ?? []
+    expect(used.length).toBeGreaterThan(0)
+    for (const curve of used) expect(own.map((one) => one.replace(/ /g, ''))).toContain(curve.replace(/ /g, ''))
   })
 })
