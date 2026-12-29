@@ -116,7 +116,7 @@ describe('a page group’s sub-nav', () => {
     expect(shownGroupPanel()).toBe('contacts')
     const aside = container.querySelector<HTMLElement>('aside[data-page-panel="contacts"]')!
     expect(aside.getAttribute('aria-label')).toBe('Contacts')
-    expect(rows('contacts')).toEqual(['companies', 'contacts', 'deals'])
+    expect(rows('contacts')).toEqual(['leads', 'companies', 'contacts', 'deals'])
     expect(lit('contacts')).toEqual(['deals'])
     // The member's own words and icon; the rows as My Actions' sub-nav's (32px, a plain muted glyph).
     expect(row('contacts', 'companies').textContent).toBe('Companies')

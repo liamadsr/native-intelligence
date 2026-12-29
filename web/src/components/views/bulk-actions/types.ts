@@ -70,6 +70,7 @@ export const BULK_ACTIONS: Record<ViewEntityType, BulkActionDefinition[]> = {
   agent: [],
   skill: [],
   github_pr: [],
+  lead: [],
   // The Drive kinds: their own verbs are each row's menu (rename, archive, share).
   canvas: [],
   spreadsheet: [],

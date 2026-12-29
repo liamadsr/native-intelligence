@@ -1,0 +1,112 @@
+/**
+ * Sending an approved reply to a lead: the one place a lead is ever written
+ * to, and only from the person's own press of the button. It goes out from
+ * the mailbox they wrote to, on their thread.
+ *
+ * The lead is claimed first (`sending_at`), so a double click or a second
+ * window sends once. When it can't go out, the draft stays, it is still the
+ * person's turn, and the clock keeps running. When nobody can tell whether it
+ * went out (the connection dropped mid-send), the page says so: it is never
+ * sent a second time without the person choosing that.
+ */
+import type { SupabaseClient } from '@supabase/supabase-js'
+import { findSentMessageByRfcId, makeRfcMessageId, sendEmail } from '@/lib/crm/email-client'
+import { readEmailThread } from '@/lib/email/email-read-service'
+import { plainTextToHtml } from '@/lib/email/plain-text-to-html'
+import { markLeadAnswered, readLeadSettings } from './store'
+import { CLAIM_MS, maybeSent, needsInput, openDraftOf } from './reply'
+import type { LeadRow } from './types'
+
+/** Failures that say the mail did not go out: before the send itself, or the mail server refused it. */
+const NOT_SENT = /^(No email integration connected|Connected email account unavailable|Outlook (createReply|reply patch|draft create|attachment) error|(Gmail|Outlook|Outlook reply) send error: 4\d\d)/
+
+const NOT_KNOWN = 'We couldn’t tell if that went out. Look in your sent mail before you send it again'
+
+export type SendLeadResult = { ok: true } | { ok: false; status: 400 | 404 | 409 | 502; error: string }
+
+export interface SendLeadDeps {
+  send?: typeof sendEmail
+  readThread?: typeof readEmailThread
+  findSent?: typeof findSentMessageByRfcId
+}
+
+/**
+ * `draftId` and `text` are what the person was looking at when they said yes:
+ * another draft is never sent in its place. `again`: they know the last try
+ * may have gone out, and send it anyway.
+ */
+export async function sendLeadReply(db: SupabaseClient, lead: LeadRow, userId: string, approved: { draftId: string; text: string; again?: boolean }, deps: SendLeadDeps = {}): Promise<SendLeadResult> {
+  if (lead.user_id !== userId) return { ok: false, status: 404, error: 'This reply is in someone else’s mailbox' }
+  if (lead.turn !== 'yours') return { ok: false, status: 409, error: 'They already have an answer' }
+  const text = approved.text.trim()
+  if (!text) return { ok: false, status: 400, error: 'The reply is empty' }
+  if (needsInput(text)) return { ok: false, status: 400, error: 'Fill in the part marked NEEDS INPUT first' }
+
+  const now = Date.now()
+  const wentOut = async (ref: string) => !!lead.account_id && !!(await (deps.findSent ?? findSentMessageByRfcId)(userId, lead.account_id, ref))
+  // A send from before whose fate nobody saw: the mailbox is asked, and a second one is the person's own choice.
+  if (lead.send_ref && maybeSent(lead, now)) {
+    if (await wentOut(lead.send_ref)) return answered(db, lead)
+    if (!approved.again) return { ok: false, status: 409, error: NOT_KNOWN }
+  }
+
+  const draft = await openDraftOf(db, lead, userId)
+  if (!draft || draft.id !== approved.draftId) return { ok: false, status: 409, error: 'The reply has changed. Read it again before you send it' }
+  if (!draft.to_emails?.length) return { ok: false, status: 400, error: 'The reply has no address to go to' }
+
+  const { data: account } = lead.account_id ? await db.from('connected_account').select('account_email').eq('id', lead.account_id).eq('user_id', userId).maybeSingle() : { data: null }
+  const ref = makeRfcMessageId((account as { account_email?: string | null } | null)?.account_email ?? null)
+  let claim = db
+    .from('lead')
+    .update({ sending_at: new Date(now).toISOString(), send_ref: ref })
+    .eq('id', lead.id)
+    .eq('turn', 'yours')
+    .or(`sending_at.is.null,sending_at.lt.${new Date(now - CLAIM_MS).toISOString()}`)
+  // Another try started, or ended unclear, since this one was read.
+  claim = lead.send_ref ? claim.eq('send_ref', lead.send_ref) : claim.is('send_ref', null)
+  const { data: claimed, error } = await claim.select('id')
+  if (error) throw new Error(error.message)
+  if (!((claimed as unknown[] | null) ?? []).length) return { ok: false, status: 409, error: 'This reply is already going out' }
+
+  let started = false
+  try {
+    const thread = await (deps.readThread ?? readEmailThread)(userId, lead.provider_thread_id!, lead.workspace_id, { accountId: lead.account_id, provider: lead.provider })
+    const latest = (thread?.messages ?? []).filter((m) => !m.isDraft).at(-1)
+    started = true
+    await (deps.send ?? sendEmail)(userId, lead.workspace_id, {
+      thread_id: lead.provider_thread_id!,
+      ...(latest?.messageId ? { in_reply_to_message_id: latest.messageId } : {}),
+      to: draft.to_emails,
+      ...(draft.cc_emails?.length ? { cc: draft.cc_emails } : {}),
+      subject: draft.subject ?? '',
+      body_text: text,
+      body_html: text === draft.body_text?.trim() && draft.body_html ? draft.body_html : plainTextToHtml(text),
+      draft_id: draft.id,
+      // The copy in the mailbox's Drafts goes too, or it could be sent a second time from there.
+      ...(draft.provider_draft_id ? { provider_draft_id: draft.provider_draft_id } : {}),
+      rfc_message_id: ref,
+      ...(lead.account_id ? { account_id: lead.account_id } : {}),
+    })
+  } catch (err) {
+    const why = err instanceof Error ? err.message : String(err)
+    console.error('[leads] reply not sent:', why)
+    const known = !started || NOT_SENT.test(why)
+    if (!known && (await wentOut(ref))) return answered(db, lead)
+    // An unclear one keeps its Message-ID: the next press asks the mailbox about it first.
+    await db.from('lead').update({ sending_at: null, ...(known ? { send_ref: null } : {}) }).eq('id', lead.id).eq('send_ref', ref)
+    return { ok: false, status: 502, error: known ? "That didn't send. Your reply is saved" : NOT_KNOWN }
+  }
+  return answered(db, lead)
+}
+
+/** It is out: a failure to write that down must not read as "not sent" (the next sync marks it answered). */
+async function answered(db: SupabaseClient, lead: LeadRow): Promise<SendLeadResult> {
+  try {
+    const settings = await readLeadSettings(db, lead.workspace_id)
+    // Never before their last message: this clock and the mail server's may differ by a little.
+    await markLeadAnswered(db, lead, new Date(Math.max(Date.now(), Date.parse(lead.last_contact_at))).toISOString(), settings.followup_days)
+  } catch (err) {
+    console.error('[leads] sent, but the lead was not marked answered:', err instanceof Error ? err.message : err)
+  }
+  return { ok: true }
+}

@@ -185,6 +185,7 @@ export const CARD_PAGES: readonly CardPage[] = [
     personalTool: 'list_emails',
     spec: () => ({ kind: 'mail', title: 'Inbox', mail: { folder: 'inbox' } }),
   },
+  { slug: 'leads', label: 'Leads', description: 'Everyone who got in touch, by whose turn it is', kind: 'leads', view: 'contacts', keywords: ['crm', 'enquiries', 'inquiries', 'waiting', 'follow up'], spec: page('leads', 'Leads') },
   { slug: 'contacts', label: 'Contacts', description: 'Your CRM contacts', kind: 'list', view: 'contacts', keywords: ['crm', 'people'], spec: list('Contacts', 'contact') },
   // The pipeline board (roadmap #8): the default pipeline's board, the other
   // pipelines a step back (Tables, phase 7). It shares the Companies page's
@@ -266,6 +267,8 @@ export function pagesFor(
 
 /** A page under the edition's name for it, if it has one; else the page as it is. */
 function inEditionWords(edition: EditionDefinition, page: OfferedPage): OfferedPage {
+  // Leads is on the contacts' gate, and is not the contacts' page: it keeps its own name.
+  if (page.slug === 'leads') return page
   const named = pageWords(edition, page.view, page)
   if (named.label === page.label) return page
   return {

@@ -14,6 +14,7 @@ import { arrivalGate, dailyCapCheck, draftRepliesToNewMail, recordArrivalDrafts,
 import { refreshHeldThreads } from '@/lib/email/held-refresh'
 import { recordDraftPassEvents } from '@/lib/agent-events/email'
 import { expireHolds } from '@/lib/email/hold'
+import { LEAD_MAIL_EVENT } from './lead-functions'
 import { expireAutomaticDrafts } from '@/lib/email/draft-expiry'
 
 /**
@@ -363,6 +364,15 @@ export const emailIncrementalSync = inngest.createFunction(
           getAccessToken: async () => (await getMailbox(userId, provider, accountId)).token,
         })
         return { emitted: await emitEmailReceived({ workspaceId, userId, provider, accountId: accountId ?? null, arrivals }) }
+      })
+    }
+
+    // The same threads for Leads (src/lib/inngest/lead-functions.ts): someone new
+    // asking for work, a call's alert, a lead writing again, or the person's own answer.
+    if (triaged.arrived.length) {
+      await step.sendEvent('leads', {
+        name: LEAD_MAIL_EVENT,
+        data: { userId, workspaceId, provider, accountId: accountId ?? null, threadIds: triaged.arrived, mailboxEmail: triaged.mailboxEmail },
       })
     }
 

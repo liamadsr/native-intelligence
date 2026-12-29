@@ -226,6 +226,9 @@ describe('pagesFor in an edition’s words', () => {
     expect(filterPages(offered, 'actions')[0].slug).toBe('actions')
     expect(filterPages(offered, 'jobs')[0].slug).toBe('actions')
     expect(filterPages(offered, 'customers')[0].slug).toBe('contacts')
+    // Leads shares the contacts' gate, and keeps its own name.
+    expect(offered.find((p) => p.slug === 'leads')).toMatchObject({ label: 'Leads' })
+    expect(filterPages(offered, 'leads')[0].slug).toBe('leads')
     expect(filterPages(offered, 'captures')[0].slug).toBe('captures')
     expect(filterPages(offered, 'calls')[0].slug).toBe('captures')
     expect(filterPages(offered, 'goa')[0].slug).toBe('initiatives')

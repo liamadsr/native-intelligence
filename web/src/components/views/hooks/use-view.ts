@@ -486,7 +486,10 @@ export function defaultConfig(
   // Default captures view groups by day (started_at desc) for chronological browsing
   const defaultGrouping = entityType === 'capture'
     ? { field: 'started_at', direction: 'desc' as const }
-    : null
+    // Leads: by whose turn it is to answer.
+    : entityType === 'lead'
+      ? { field: 'group', direction: 'asc' as const }
+      : null
 
   return {
     filters: defaultFilters,
