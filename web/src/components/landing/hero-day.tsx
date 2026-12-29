@@ -139,6 +139,9 @@ const DOT_SPOT = {
   '--ps': `${STILL.phone.dot.size}%`,
 } as React.CSSProperties
 
+/** "7:50 AM" as the small print under an icon: the icons stand too close for more, and the clock and the card say which half of the day. */
+const hourOnly = (time: string) => time.replace(/ [AP]M$/, '')
+
 /** A task in one breath, for a screen reader. */
 const inWords = (event: DayEvent) => `${event.time}, ${event.label}. ${event.did}. ${event.result.join('. ')}`
 
@@ -166,7 +169,7 @@ function StillDay() {
           <span className="ni-day-disc">
             <event.icon className="h-[15px] w-[15px]" strokeWidth={1.75} />
           </span>
-          <span className="ni-day-when">{event.time}</span>
+          <span className="ni-day-when">{hourOnly(event.time)}</span>
         </span>
       ))}
     </div>
@@ -477,7 +480,7 @@ export function HeroDay() {
                   <span className="ni-day-disc">
                     <event.icon className="h-[15px] w-[15px]" strokeWidth={1.75} />
                   </span>
-                  <span className="ni-day-when">{event.time}</span>
+                  <span className="ni-day-when">{hourOnly(event.time)}</span>
                 </button>
               </li>
             ))}

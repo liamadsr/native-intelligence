@@ -60,7 +60,9 @@ describe('the day', () => {
 
   it('shows the time each event names', () => {
     for (const event of EVENTS) expect(clock(event.hour)).toBe(event.time)
-    expect(clock(END)).toBe('06:00')
+    expect(clock(END)).toBe('6:00 AM')
+    expect(clock(12)).toBe('12:00 PM')
+    expect(clock(24)).toBe('12:00 AM')
   })
 
   it('keeps working after sunset: several of the stops are at night', () => {

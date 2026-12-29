@@ -1,6 +1,6 @@
 /**
  * /llms.txt: the map AI crawlers read. It must describe the product the way
- * the homepage does (one workspace for the whole company), name only the
+ * the homepage does (an always-on agent you call or text), name only the
  * integrations that exist, and list the comparison pages that still exist.
  */
 import { readFileSync } from 'node:fs'
@@ -14,15 +14,18 @@ vi.mock('@/lib/source', () => ({
   blog: { getPages: () => [] },
 }))
 
+// The prices are rows; this test is about the words around them.
+vi.mock('@/lib/billing/plans.server', () => ({ getPlans: async () => null }))
+
 import { GET } from '../route'
 import { VS_COMPETITOR_SLUGS } from '@/data/vs-competitors'
 
-const body = () => GET().text()
+const body = async () => (await GET()).text()
 
 describe('/llms.txt', () => {
-  it('leads with the workspace position', async () => {
+  it('leads with the agent', async () => {
     const text = await body()
-    expect(text).toMatch(/^# Native Intelligence\n\n> Native Intelligence is one workspace for a whole company/)
+    expect(text).toMatch(/^# Native Intelligence\n\n> Native Intelligence is an always-on agent for people who run a small business/)
     expect(text).not.toMatch(/sales platform|every rep|for sales teams/i)
   })
 

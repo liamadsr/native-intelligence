@@ -1,48 +1,43 @@
 'use client'
 
 /**
- * THE landing page, served at `/`: Native Intelligence as one workspace for a
- * whole company, where meetings, mail, chat, docs, tasks and customers share
- * one memory and agents act on it.
+ * THE landing page, served at `/`: Native Intelligence as an always-on agent
+ * for someone who runs a small business, and calls or texts it.
  *
- * It replaced the sales pitch (and the PostHog A/B switch that served it with
- * three other arms) on 2026-11-14, when the product stopped being positioned
- * as an AI sales platform. /meeting-notes and /company-brain still serve their
- * own pitches at their own routes.
+ * Written for a shop owner who knows nothing about AI (the wording is the
+ * owner's, December 29, 2026), so nothing here names a feature for software
+ * teams: the coding agent, evals and MCP have their own pages, in the side
+ * panel. /meeting-notes and /company-brain serve their own pitches.
  *
- * THE ORDER IS THE ONE WELL-KNOWN PRODUCT PAGES SHARE: the words, then the
- * real product at once (the app's own screens, changing on a clock:
- * components/landing/product-showcase.tsx), then what makes it different
- * (the agent, with a day of its work: components/landing/hero-day.tsx), then
- * what it replaces, then each thing it does with a scene of it doing it, then
- * how to move in, the questions, what is being built, and the ask.
+ * THE ORDER: what it is and what it costs, how you talk to it (a text thread),
+ * a day of its work (components/landing/hero-day.tsx), what it takes off your
+ * hands, call notes on a Mac, the bill, how to start, the questions, what is
+ * being built, and the ask.
  *
- * EVERY SECTION SHOWS SOMETHING HAPPENING: the agent's day plays, its texts
- * arrive one at a time, the apps a team pays for add up beside our one price, each feature's
- * scene plays its workflow, and the lists arrive in turn. They share one motion personality
- * (components/landing/motion.ts), and each scene runs only while it is on
- * screen.
+ * One column down the middle, with one motion personality
+ * (components/landing/motion.ts); each scene runs only while it is on screen.
+ * EVERY FEATURE IS SHOWN WITH THE APP ITSELF, never a drawing of it: a real
+ * screen of the app (components/demo/app-screen.tsx, public/screens). Nothing
+ * is tied to the scroll position but the agent's day (the owner's decision,
+ * for that section only: hero-day.tsx says how). Entrance fades run once.
  *
- * Deliberately light, and one column down the middle: every feature is a
- * heading, a sentence or two, sometimes a teammate's message that sets the
- * scene, and then the product doing it. EVERY FEATURE IS SHOWN WITH THE APP
- * ITSELF, never a drawing of it: the product's own components, loaded only as
- * they near the viewport (components/landing/lazy-demos.tsx), or a real
- * screen of the app (public/screens). Nothing is tied to the scroll
- * position. Entrance fades run once per element.
+ * NO PRICE IS TYPED HERE. It is the lowest paid plan's, set on the admin page
+ * "Plans and prices" and handed down by page.tsx (hooks/use-plans.tsx). When
+ * the plans can't be read, each sentence does without it.
  *
- * NOTHING HERE CLAIMS WHAT THE PRODUCT LACKS. Every section maps to an area
- * that is live in production; Windows capture is named as coming, not here.
+ * NOTHING HERE CLAIMS WHAT THE PRODUCT LACKS. Every line maps to something
+ * live in production. The agent answers calls and texts from its owner; it
+ * does not call people, or answer a shop's phone, and the page says so.
  *
  * The page sits in the site's frame (components/site/site-shell.tsx): the
  * side panel that lists every page, and the right rail with this page's
  * sections. There is no bar across the top.
  *
- * SECTION IDS ARE A PUBLIC CONTRACT. The navbar's Features dropdown on the
- * other public pages links to `/#workspace`, `/#memory`, `/#agents`,
- * `/#desktop` and `/#integrations` (components/navbar.tsx), the side panel
- * links to some of them (lib/marketing/site-nav.ts), and the right rail is
- * built from `sections` below. Renaming an id silently breaks all three.
+ * SECTION IDS ARE A PUBLIC CONTRACT, older than the wording: the navbar's
+ * Features dropdown on the other public pages (components/navbar.tsx), the
+ * side panel (lib/marketing/site-nav.ts) and links out in the world use them,
+ * and the right rail is built from `sections` below. Renaming an id silently
+ * breaks all of them. `agents` is no section any more, but stays an anchor.
  */
 
 import { Footer } from '@/components/footer'
@@ -50,20 +45,17 @@ import { useSignupHref } from '@/components/signup-href'
 import { SiteShell } from '@/components/site/site-shell'
 import { FaqList } from '@/components/site/faq'
 import { SWITCHING_GUIDE } from '@/lib/marketing/site-nav'
-import { FREE_ACCOUNT_LINE, FREE_ACCOUNT_NO_CLAUDE_LINE } from '@/lib/billing/free-account'
 import { usePlans } from '@/hooks/use-plans'
 import { lowestMonthly, money } from '@/lib/billing/plans'
-import { DEFAULT_SELECTION, stackCost } from '@/lib/marketing/replace-apps'
+import { PRICES_READ_ON } from '@/lib/marketing/replace-apps'
 import type { Section } from '@/components/page-layout'
-import { ExecutionDemo, LiveAgentDemo } from '@/components/landing/lazy-demos'
-import type { LiveAgentScenario } from '@/components/landing/live-agent-demo'
 import { WorkspaceHub } from '@/components/landing/workspace-grid'
 import { ThemePicture } from '@/components/site/theme-picture'
 import { AppScreen } from '@/components/demo/app-screen'
 import { HeroDay } from '@/components/landing/hero-day'
 import { AgentTextThread } from '@/components/landing/agent-text-thread'
 import { StackCalculator } from '@/components/site/stack-calculator'
-import { ProductShowcase } from '@/components/landing/product-showcase'
+import { AgentOrb } from '@/components/agent-orb/agent-orb'
 import { GROUP, IN, MEMBER } from '@/components/landing/motion'
 import { isDesktopApp } from '@/lib/platform'
 import { hasDownload } from '@/lib/app-download'
@@ -73,62 +65,34 @@ import { motion } from 'framer-motion'
 import { usePostHog } from 'posthog-js/react'
 import { useRouter } from 'next/navigation'
 import { useEffect } from 'react'
-import { ArrowRight, AudioLines, Building2, Calendar, CalendarCheck, Mail, Map, Plug, ShieldCheck, Table2 } from 'lucide-react'
+import { ArrowRight, Building2, Calendar, Mail, MailCheck, Phone, ShieldCheck, Smartphone, Table2 } from 'lucide-react'
 
 export const sections: Section[] = [
   { id: 'hero', label: 'Native Intelligence' },
-  { id: 'always-on', label: 'Always-on Agent' },
-  { id: 'workspace', label: 'One Workspace' },
-  { id: 'memory', label: 'Shared Memory' },
-  { id: 'agents', label: 'Agents' },
-  { id: 'desktop', label: 'Desktop App' },
-  { id: 'integrations', label: 'Moving In' },
-  { id: 'faq', label: 'FAQ' },
-  { id: 'cta', label: 'Get Started' },
+  { id: 'always-on', label: 'Call or Text It' },
+  { id: 'day', label: 'One Day' },
+  { id: 'memory', label: 'What It Does' },
+  { id: 'desktop', label: 'Call Notes' },
+  { id: 'workspace', label: 'One Bill' },
+  { id: 'integrations', label: 'Getting Started' },
+  { id: 'faq', label: 'Questions' },
+  { id: 'cta', label: 'Sign Up' },
 ]
 
 // The right rail's "On this page": every section but the hero it starts on.
 const OUTLINE = sections.filter((section) => section.id !== 'hero')
 
-// ─── Demo content (FICTIONAL: made-up people and companies) ────────────────
+// ─── The price ──────────────────────────────────────────────────────────────
 
-// A planning call inside the company, not a sales call: the agent reads mail,
-// a project and a doc, and stages the changes the call decided.
-export const PLANNING_CALL_SCENARIO: LiveAgentScenario = {
-  // The demo's footer reads "{agentName} agent".
-  agentName: 'Meeting',
-  title: 'Spring launch · weekly planning',
-  conversation: [
-    { speaker: 'Priya', text: 'Northwind just pushed their delivery to March 18.', isLocal: false },
-    { speaker: 'You', text: 'Then the launch email can’t go out on the 10th.', isLocal: true },
-    { speaker: 'Priya', text: 'Can we still get the first 200 units on the 4th?', isLocal: false },
-    { speaker: 'You', text: 'That’s what Lena offered. I’ll confirm with her today.', isLocal: true },
-    { speaker: 'Priya', text: 'Then let’s move the launch to the 20th.', isLocal: false },
-    { speaker: 'You', text: 'Agreed. The onboarding doc needs the new dates too.', isLocal: true },
-  ],
-  toolCalls: [
-    { label: 'Search mail', detail: 'query: "Northwind delivery"' },
-    { label: 'Get project', detail: 'Spring launch · 6 open tasks' },
-    { label: 'Propose change', detail: 'Create task: confirm the March 4 shipment' },
-    { label: 'Propose change', detail: 'Launch date: Mar 10 → Mar 20' },
-    { label: 'Read doc', detail: 'Onboarding v3 · 2 dates to update' },
-  ],
-  speakerPills: [
-    { name: 'alex rivera', isLocal: true },
-    { name: 'priya mehta', isLocal: false },
-  ],
-  notes: [
-    'Northwind’s delivery moved to March 18; 200 units on March 4.',
-    'Launch moves from March 10 to March 20.',
-    'Onboarding v3 needs the new dates.',
-  ],
-  proposals: [
-    { title: 'Confirm the March 4 partial shipment with Lena', kind: 'action', afterCall: 2 },
-    { title: 'Move the spring launch to March 20', kind: 'decision', afterCall: 3 },
-    { title: 'Update the dates in Onboarding v3', kind: 'action', afterCall: 4 },
-  ],
-  chat: { ask: 'What did Lena offer if the full delivery slips?', answer: '200 units on March 4 and the rest on March 18. It’s in Lena’s email from this morning.' },
+/** Our lowest price a month, "$38", or null when it can't be read. */
+function usePrice(): string | null {
+  const cents = lowestMonthly(usePlans())
+  return cents === null ? null : money(cents)
 }
+
+/** What it costs, in one line: beside both sign-up buttons, because the free account has no agent to call. */
+const priceLine = (price: string | null) =>
+  price ? `Free to look around. ${price} a month with the agent, by call or text.` : 'Free to look around. The agent, by call or text, comes with the paid plans.'
 
 // ─── Building blocks ────────────────────────────────────────────────────────
 
@@ -220,7 +184,7 @@ function DownloadCta({ location, primary = false }: { location: string; primary?
           : 'border border-border bg-background shadow-sm text-foreground hover:bg-accent'
       )}
     >
-      Download for macOS
+      Get the Mac app
     </a>
   )
 }
@@ -322,15 +286,16 @@ function FeatureStage({
   )
 }
 
-/** Small cards in a row: a title and one line each. */
-function PointGrid({ points }: { points: { title: string; body: string }[] }) {
+/** Two small cards side by side: a title and one line each. */
+function PointGrid({ id, points }: { id?: string; points: { title: string; body: string }[] }) {
   return (
     <motion.div
+      id={id}
       variants={GROUP}
       initial="hidden"
       whileInView="shown"
       viewport={{ once: true, margin: '-100px' }}
-      className="mt-14 grid gap-4 sm:grid-cols-2 lg:grid-cols-4"
+      className="mx-auto mt-20 grid max-w-3xl gap-4 sm:grid-cols-2"
     >
       {points.map((point) => (
         <motion.div key={point.title} variants={MEMBER} className="rounded-2xl border border-border bg-secondary/30 p-6 text-left">
@@ -348,28 +313,30 @@ function PointGrid({ points }: { points: { title: string; body: string }[] }) {
 // product and the company, each true today; no customer logos, counts or
 // quotes until there are real ones to show.
 const HERO_FACTS = [
-  { icon: AudioLines, text: 'Captures every call on your Mac' },
+  { icon: Phone, text: 'Works from any US or Canadian cell phone' },
+  { icon: MailCheck, text: 'Asks before it emails a customer' },
   { icon: ShieldCheck, text: 'Your data never trains AI' },
-  { icon: Map, text: 'Public roadmap' },
-  { icon: CalendarCheck, text: 'Free, with no card' },
 ]
 
-// THE HERO IS THE WORDS AND THEN THE PRODUCT. A short headline, one sentence,
-// the two buttons, and directly under them the real app, large enough to cut
-// the fold, so the first screen already shows what this is. The picture of
-// the agent's day (components/landing/hero-day.tsx) explains the agent, so it
-// leads the section about the agent instead.
+// THE HERO IS THE AGENT AND THE WORDS: its orb, the headline, two sentences,
+// the two buttons and what it costs. The app's own screens come further down,
+// each beside the thing it does.
 function Hero() {
+  const price = usePrice()
   return (
     <section id="hero" className="relative flex flex-col">
       <div className="relative z-10 flex flex-col items-center px-6 lg:px-8 pt-14 sm:pt-20 pb-24 text-center">
+        {/* The box holds the orb's place, so nothing moves when it is drawn. Its light reaches past the box. */}
+        <div aria-hidden className="mb-9 h-28 w-28">
+          <AgentOrb state="resting" size={112} />
+        </div>
         <motion.h1
           initial={{ opacity: 0, y: 24 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.5, ease: IN }}
           className="text-[2.75rem]/[1.08] font-heading font-light tracking-[-0.02em] text-foreground sm:text-6xl/[1.06] lg:text-[4.25rem]/[1.05] max-w-4xl text-balance"
         >
-          An agent that drafts your replies, writes up your calls and updates your CRM
+          An always-on agent that runs your business. Just call or text it.
         </motion.h1>
 
         <motion.p
@@ -378,8 +345,8 @@ function Hero() {
           transition={{ duration: 0.5, delay: 0.08, ease: IN }}
           className="mt-6 max-w-2xl text-lg text-muted-foreground sm:text-xl text-pretty"
         >
-          It can, because Native Intelligence is the app that work lives in: your team’s mail, chat,
-          meetings, docs, tasks and customers. It works day and night, and nothing is sent until you say yes, in the app or by text.
+          It reads your email, drafts the replies, and keeps track of your customers and what you promised them. You don’t
+          need to know anything about AI. If you can make a phone call, you can use it.
         </motion.p>
 
         <motion.div
@@ -392,11 +359,20 @@ function Hero() {
           <DownloadCta location="home_hero" />
         </motion.div>
 
+        <motion.p
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          transition={{ duration: 0.5, delay: 0.24 }}
+          className="mt-6 text-[15px] text-foreground text-pretty"
+        >
+          {priceLine(price)}
+        </motion.p>
+
         <motion.ul
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           transition={{ duration: 0.5, delay: 0.3 }}
-          className="mt-7 flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-sm text-muted-foreground"
+          className="mt-4 flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-sm text-muted-foreground"
         >
           {HERO_FACTS.map(({ icon: Icon, text }) => (
             <li key={text} className="inline-flex items-center gap-1.5">
@@ -405,65 +381,57 @@ function Hero() {
             </li>
           ))}
         </motion.ul>
-
-        <motion.div
-          initial={{ opacity: 0, y: 40 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.7, delay: 0.3, ease: IN }}
-          className="mt-10 w-full max-w-5xl"
-        >
-          <ProductShowcase />
-        </motion.div>
       </div>
     </section>
   )
 }
 
-// The four things that make the agent more than a chat box. Each sentence is
-// how the product behaves today (lib/work/agent-memory.ts, lib/work/
-// auto-attempt.ts, lib/kept-up-to-date, lib/reach, lib/sms/approvals.ts).
+// How the agent works with its person. Each sentence is how the product behaves
+// today (lib/reach, lib/calls, lib/sms/approvals.ts, lib/work/agent-memory.ts).
 const ALWAYS_ON_POINTS = [
   {
-    title: 'Learns your work',
-    body: 'After each call, thread and finished task it writes down what it learned, like a customer’s new deadline or how you word a follow-up. You can read the list and delete anything that’s wrong.',
+    title: 'Starts without being asked',
+    body: 'When a customer writes, it drafts the reply. When you promise someone something, it goes on your list.',
   },
   {
-    title: 'Does the first pass',
-    body: 'The reply is drafted when the email arrives. The notes are written when the call ends. Tasks and customer records change when the work does.',
+    title: 'Texts you, and picks up when you call',
+    body: 'If you’re away from the app and it needs an answer, it texts your phone. Routine things wait until morning. Driving? Call its number and talk it through.',
   },
   {
-    title: 'Texts you',
-    body: 'When you’re away from the app, it texts your phone. Routine things wait until morning. Text it back, or call its number and talk it through.',
+    title: 'Checks with you first',
+    body: 'Before it emails someone for you or deletes something, it asks. You can answer from your phone with a yes or a no.',
   },
   {
-    title: 'Asks before it sends',
-    body: 'A change inside your workspace comes with an undo. Sending an email, deleting something or acting outside the workspace waits for your yes, in the app or by text.',
+    title: 'Learns how you like things',
+    body: 'It writes down what it picks up, like how you word a quote or which mornings a customer takes deliveries. You can read that list and delete anything that’s wrong.',
   },
 ]
+
+/** A quiet link to where there is more, in the middle under a section. */
+function MoreLink({ href, children }: { href: string; children: React.ReactNode }) {
+  return (
+    <div className="mt-12 flex justify-center">
+      <Link href={href} className="group inline-flex items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground">
+        {children}
+        <ArrowRight aria-hidden className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
+      </Link>
+    </div>
+  )
+}
 
 function AlwaysOnSection() {
   return (
     <SectionContainer id="always-on">
       <SectionIntro
-        title="An always-on agent"
-        lead="At 07:50 a customer emails to move a delivery. The reply is drafted before you open your laptop. Here is one day of its work, on a made-up team."
+        title="Call or text it like someone who works for you"
+        lead="Ask what’s on today, or hand it a job on your way home. Call and it talks it over with you, or text and it texts back. When it needs something, it texts you."
       />
-      {/* One of its days, from the first email to the night shift. */}
-      <motion.div
-        initial={{ opacity: 0, y: 24 }}
-        whileInView={{ opacity: 1, y: 0 }}
-        viewport={{ once: true, margin: '-100px' }}
-        transition={{ duration: 0.5, ease: IN }}
-        className="mt-20 sm:mt-24"
-      >
-        <HeroDay />
-      </motion.div>
       <motion.div
         initial={{ opacity: 0, y: 20 }}
         whileInView={{ opacity: 1, y: 0 }}
         viewport={{ once: true, margin: '-100px' }}
         transition={{ duration: 0.5, delay: 0.1 }}
-        className="mt-24"
+        className="mt-16"
       >
         <AgentTextThread />
         <motion.ul
@@ -481,131 +449,63 @@ function AlwaysOnSection() {
           ))}
         </motion.ul>
       </motion.div>
-      <div className="mt-12 flex justify-center">
-        <Link href="/features/agents" className="group inline-flex items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground">
-          Learn about agents
-          <ArrowRight aria-hidden className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
-        </Link>
-      </div>
+      <MoreLink href="/features/agents">More about the agent</MoreLink>
     </SectionContainer>
   )
 }
 
-// The calculator's opening selection, as one sentence: what those apps cost a
-// seat, from the same table the calculator reads (lib/marketing/replace-apps.ts).
-const DEFAULT_STACK_PER_SEAT = Math.round(stackCost(new Set(DEFAULT_SELECTION), 1, null).appsPerSeat)
-const DEFAULT_STACK_COUNT = ['none', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'][DEFAULT_SELECTION.length] ?? String(DEFAULT_SELECTION.length)
-const DEFAULT_STACK_NAMES = `${DEFAULT_SELECTION.slice(0, -1).join(', ')} and ${DEFAULT_SELECTION[DEFAULT_SELECTION.length - 1]}`
-
-function WorkspaceSection() {
-  const ours = lowestMonthly(usePlans())
+function DaySection() {
   return (
-    <SectionContainer id="workspace">
-      <SectionIntro
-        title={`One subscription instead of ${DEFAULT_STACK_COUNT}`}
-        lead={`${DEFAULT_STACK_NAMES} come to $${DEFAULT_STACK_PER_SEAT} a seat each month. Native Intelligence does those jobs${ours === null ? '' : ` for ${money(ours)}`}. Pick the apps you pay for and see your own number.`}
-      />
-      <div className="mt-14">
-        <StackCalculator />
-      </div>
-
-      <div className="mt-24 lg:mt-32">
-        <WorkspaceHub />
-        <p className="mt-12 text-center text-sm text-muted-foreground">
-          Also inside: a Studio for videos and ads, an SEO area for your website, and an MCP server for your own AI tools.
-        </p>
+    <SectionContainer id="day">
+      <SectionIntro title="One day at a flower shop" lead="Fernhill Flowers is made up. The work is what the agent does today." />
+      {/* From the first email to the night shift. It is tied to the scroll and
+          holds its stage in place, so it has no entrance of its own. */}
+      <div className="mt-12 sm:mt-16">
+        <HeroDay />
       </div>
     </SectionContainer>
   )
 }
 
-function MemorySection() {
+function DoesSection() {
   return (
     <SectionContainer id="memory">
       <GroupIntro
-        label="Shared memory"
-        promise="What’s said on a call, in an email, in chat or in a doc goes into one memory. Every fact links back to where it was said."
+        label="What it takes off your hands"
+        promise="Your email, your team chat, your documents and the calls you record all go into one place. Ask about any of it, and the answer shows you where it came from."
       />
       <div className="mt-20 space-y-28 lg:space-y-36">
         <FeatureStage
-          title="Search and ask"
-          description="Ask what you agreed with a customer. The answer says who said it, and names the call it was said on."
+          title="Ask it anything about your business"
+          description="What did we quote the Hendersons? What did Dana say about parking? You get the answer and the email or call it came from."
           visual={<AppScreen screen="chat" />}
-          links={[{ label: 'Learn about agents', href: '/features/agents' }]}
+          links={[{ label: 'More about the agent', href: '/features/agents' }]}
         />
         <FeatureStage
-          title="Meeting notes"
-          description="Record any call from your Mac: Zoom, Meet, Teams or the phone. The notes, the decisions and the next steps are written when you hang up."
-          ask={{ name: 'Priya Mehta', text: 'Did anyone take notes on the planning call? I need the new launch date.' }}
-          visual={<LiveAgentDemo scenario={PLANNING_CALL_SCENARIO} tools={false} />}
-          links={[
-            { label: 'Learn about meetings', href: '/features/meetings' },
-            { label: 'Learn about the desktop app', href: '/features/desktop-app' },
-          ]}
+          title="Your customer list fills itself in"
+          description="The first time someone emails you, they’re added. After an email or a recorded call, it updates their notes and where the sale stands. If it gets one wrong, you can undo it."
+          ask={{ name: 'Marco', text: 'I’m covering Harbor Hotel this week. What do I need to know?' }}
+          visual={<AppScreen screen="contact" />}
+          links={[{ label: 'More about customers', href: '/features/crm' }]}
         />
         <FeatureStage
-          title="Knowledge graph"
-          description="Every customer, person, call, doc and task is linked to the others. Agents read those links before they act, so you don’t have to brief them."
-          visual={<AppScreen screen="knowledge" cut />}
-        />
-      </div>
-    </SectionContainer>
-  )
-}
-
-function AgentsSection() {
-  return (
-    <SectionContainer id="agents">
-      <GroupIntro
-        label="Agents"
-        promise="Hand an agent a task the way you’d hand it to a teammate who sat in on every call."
-      />
-      <div className="mt-20 space-y-28 lg:space-y-36">
-        <FeatureStage
-          title="Tasks from conversations"
-          description="When someone says “I’ll have it by Tuesday” on a call, in mail or in chat, it becomes a task with their name and the date on it. Plan the tasks in projects and cycles."
-          ask={{ name: 'Sarah Chen', text: 'I’ll write the help article for the new onboarding by Tuesday.' }}
+          title="What you promise goes on the list"
+          description="Say “I’ll have it by Tuesday” in an email, in team chat or on a call you’re recording. It becomes a to-do with that person’s name and the date."
+          ask={{ name: 'Rosa', text: 'I’ll have two boxes of vases at Elm Street by Tuesday.' }}
           visual={<AppScreen screen="list" />}
-          links={[
-            { label: 'Learn about tasks', href: '/features/tasks' },
-            { label: 'Learn about flows', href: '/features/flows' },
-          ]}
-        />
-        <FeatureStage
-          title="Coding agent"
-          description="Assign a bug to the coding agent. It reads the task and your code, writes the fix and opens a pull request for your team to review."
-          ask={{ name: 'Marcus Tran', text: 'Can an agent take the export timeout Lena reported? I’ll review the pull request.' }}
-          visual={<ExecutionDemo />}
-          links={[{ label: 'Learn about coding', href: '/features/coding' }]}
-        />
-        <FeatureStage
-          title="CRM without data entry"
-          description="A company or contact is added the first time they email or call. After each conversation the notes and the deal stage are updated, and you can undo any change."
-          ask={{ name: 'Jordan Kim', text: 'I’m picking up Larkspur Coffee next week. What do we know about Maya?' }}
-          visual={
-            // The app itself, opened on a made-up customer's record (components/demo/app-screen.tsx).
-            <AppScreen screen="contact" />
-          }
-          links={[{ label: 'Learn about the CRM', href: '/features/crm' }]}
+          links={[{ label: 'More about to-dos', href: '/features/tasks' }]}
         />
       </div>
       <PointGrid
+        id="agents"
         points={[
           {
-            title: 'Flows on triggers',
-            body: 'Run steps when mail arrives, a message lands in a channel, a doc is created, a meeting ends, or on a schedule.',
+            title: 'Give it a regular job',
+            body: 'Tell it what should happen and when, like a list of the week’s deliveries every Monday morning.',
           },
           {
-            title: 'Skills',
-            body: 'Write down once how your team does something, like a weekly report. Every agent then does it that way.',
-          },
-          {
-            title: 'Evals',
-            body: 'Check an agent against saved examples before it runs on its own.',
-          },
-          {
-            title: 'Bring your own AI',
-            body: 'Claude, ChatGPT and Cursor can read and act on your workspace over MCP.',
+            title: 'Show it your way once',
+            body: 'Write down how you do something, like a wedding quote, and it does it that way from then on.',
           },
         ]}
       />
@@ -613,19 +513,19 @@ function AgentsSection() {
   )
 }
 
-function DesktopSection() {
+function CallsSection() {
   const points = [
-    { title: 'Every call app', body: 'Zoom, Google Meet, Microsoft Teams, Webex and phone calls are all recorded the same way.' },
-    { title: 'Meeting alerts', body: 'A reminder before each meeting, with a button that starts recording.' },
-    { title: 'Live agent', body: 'Ask it something mid-call, and it answers from what your team knows.' },
-    { title: 'Mac today, Windows next', body: 'The web app works anywhere. Windows capture is on the way.' },
+    { title: 'The call apps you already use', body: 'Zoom, Google Meet, Microsoft Teams, Webex, and phone calls you take on the Mac.' },
+    { title: 'A nudge before each meeting', body: 'It reminds you, and the reminder has a button that starts the recording.' },
+    { title: 'Answers while you talk', body: 'Someone asks about last year’s order? Type the question and it looks it up.' },
+    { title: 'No Mac?', body: 'Everything else works in a web browser. A Windows version is being built.' },
   ]
   return (
     <SectionContainer id="desktop">
       <div className="text-center">
         <SectionIntro
-          title="Desktop app"
-          lead="The Mac app records any call from your own computer. Ask it a question during the call and it answers from what your team knows."
+          title="On a Mac, it takes notes on your calls"
+          lead="Add the Mac app and it writes up any call you take on that computer, with the decisions and the next steps. The notes are there when you hang up."
         />
         <div className="mt-8 flex justify-center">
           <DownloadCta location="home_desktop" primary />
@@ -660,23 +560,51 @@ function DesktopSection() {
   )
 }
 
-// The section keeps the id `integrations` (the navbar and the side panel link
-// to it), but it is about moving IN, not plugging in: the page's claim is
-// that this is the one app, so nothing here says "keep your other tools".
-function IntegrationsSection() {
-  const integrations = [
-    { icon: <Mail className="h-5 w-5 text-foreground" />, name: 'Your email', body: 'Sign in with Google or Microsoft and every account is in one inbox.' },
-    { icon: <Calendar className="h-5 w-5 text-foreground" />, name: 'Your calendar', body: 'It comes with the same sign-in, every meeting linked to its notes and its people.' },
-    { icon: <Building2 className="h-5 w-5 text-foreground" />, name: 'Your customers', body: 'Bring companies and contacts over from HubSpot or a spreadsheet.' },
-    { icon: <Table2 className="h-5 w-5 text-foreground" />, name: 'Your spreadsheets', body: 'Import CSV and Excel files into tables your agents can read and keep current.' },
-    { icon: <Plug className="h-5 w-5 text-foreground" />, name: 'Your AI tools', body: 'Claude, ChatGPT and Cursor connect over MCP and work on the same workspace.' },
-  ]
+/** The calculator opens with nothing ticked: a shop owner may pay for none of these. */
+const NOTHING: readonly string[] = []
 
+function BillSection() {
+  const price = usePrice()
+  return (
+    <SectionContainer id="workspace">
+      <SectionIntro title="One bill for all of it" lead="Tick what you pay for today and see how it adds up beside one plan." />
+      <div className="mt-14">
+        <StackCalculator
+          opening={NOTHING}
+          note={
+            <>
+              {price && `Native Intelligence is ${price} a month for each person. `}App prices are the ones each company publishes, read on {PRICES_READ_ON}.
+            </>
+          }
+        />
+      </div>
+
+      <div className="mt-24 lg:mt-32">
+        <WorkspaceHub />
+        <p className="mx-auto mt-12 max-w-xl text-center text-sm text-muted-foreground text-pretty">
+          Also inside: tools that check your website and track where it shows up on Google, and a studio for making videos and ads.
+        </p>
+      </div>
+    </SectionContainer>
+  )
+}
+
+// The section keeps the id `integrations` (the navbar and the side panel link
+// to it), but it is about starting: what comes with you, and your phone.
+const START_WITH = [
+  { icon: Mail, name: 'Your email', body: 'Keep your address. All your accounts show up in one inbox.' },
+  { icon: Calendar, name: 'Your calendar', body: 'It comes with the same sign-in.' },
+  { icon: Smartphone, name: 'Your phone', body: 'Type in your cell number, then the code we text you.' },
+  { icon: Building2, name: 'Your customers', body: 'Bring them in from a spreadsheet or from HubSpot.' },
+  { icon: Table2, name: 'Your spreadsheets', body: 'Add an Excel or CSV file, and the agent can read it and keep it up to date.' },
+]
+
+function StartSection() {
   return (
     <SectionContainer id="integrations">
       <SectionIntro
-        title="Switch from your stack"
-        lead="Sign in with Google or Microsoft and your mail and calendar are there. Import your customers from HubSpot or a spreadsheet. Start with one piece and move the rest when you’re ready."
+        title="Start with the email you already have"
+        lead="Sign in with Google or Microsoft and your email and calendar are there. Add your cell number, then call or text it. Bring the rest over when you’re ready."
       />
       <motion.div
         variants={GROUP}
@@ -685,56 +613,65 @@ function IntegrationsSection() {
         viewport={{ once: true, margin: '-100px' }}
         className="mt-14 mx-auto max-w-3xl divide-y divide-border"
       >
-        {integrations.map((integration) => (
-          <motion.div key={integration.name} variants={MEMBER} className="flex items-center gap-5 py-5">
+        {START_WITH.map(({ icon: Icon, name, body }) => (
+          <motion.div key={name} variants={MEMBER} className="flex items-center gap-5 py-5">
             <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-border bg-background">
-              {integration.icon}
+              <Icon aria-hidden className="h-5 w-5 text-foreground" />
             </span>
             <div className="min-w-0">
-              <p className="text-lg font-medium text-foreground">{integration.name}</p>
-              <p className="text-muted-foreground">{integration.body}</p>
+              <h3 className="text-lg font-medium text-foreground">{name}</h3>
+              <p className="text-muted-foreground">{body}</p>
             </div>
           </motion.div>
         ))}
       </motion.div>
-      <div className="mt-10 flex justify-center">
-        <Link href={SWITCHING_GUIDE} className="group inline-flex items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground">
-          Read the switching guide
-          <ArrowRight aria-hidden className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
-        </Link>
-      </div>
+      <MoreLink href={SWITCHING_GUIDE}>How to move over</MoreLink>
     </SectionContainer>
   )
 }
 
-export const FAQ_ITEMS = [
+/** The questions, with the price in the last one when there is one to show. */
+export const faqItems = (price: string | null) => [
   {
-    q: 'Do we have to move everything over at once?',
-    a: 'No. Start with mail or meetings and bring the rest over as you go. Your email and calendar come with you when you sign in with Google or Microsoft, and your customers and spreadsheets import in a few minutes.',
+    q: 'Do I need to know anything about AI?',
+    a: 'No. Talk to it the way you’d talk to a person, in your own words.',
   },
   {
-    q: 'Will a bot join our calls?',
-    a: 'No. The Mac app records from your own computer, so the call looks the same to everyone on it. You can also record in the browser.',
+    q: 'Can I call it?',
+    a: 'Yes. Call its number from the cell phone you added and tell it what you need. If you ask for something that goes to a customer, it waits for your yes first.',
   },
   {
-    q: 'What can the agents do on their own?',
-    a: 'They draft replies, turn what people promise into tasks, update projects and customer records, and run your flows. They also take on whole tasks, like a code fix that ends in a pull request for your team to review. Sending an email or deleting something waits for your yes.',
+    q: 'Does it answer the phone for my customers?',
+    a: 'No. It can’t pick up your shop’s phone. Answering customers is on the list of things we’re building.',
+  },
+  {
+    q: 'What does it do without asking?',
+    a: 'It drafts replies, keeps your to-dos and customer list up to date, gets you ready for meetings and does the regular jobs you’ve set up. Emailing someone for you or deleting something waits for your yes.',
   },
   {
     q: 'Who is it for?',
-    a: 'Small teams that spend the day in meetings, mail and chat, then copy what was said into a tracker and a CRM. That’s founders, operators, product and engineering teams, and anyone who talks to customers.',
+    a: 'People who run a small business and don’t want one more thing to learn. Use it on your own, or bring in your staff.',
   },
   {
-    q: 'Is our data used to train AI models?',
+    q: 'Do I have to move everything at once?',
+    a: 'No. Start with your email and bring the rest over as you go.',
+  },
+  {
+    q: 'Does something join my calls?',
+    a: 'No. The Mac app records from your own computer. Tell people you’re recording, since some states require it.',
+  },
+  {
+    q: 'Is my information used to train AI?',
     a: 'No. Your conversations, documents, contacts and notes are never used to train AI models.',
   },
   {
-    q: 'How much does it cost?',
-    a: `${FREE_ACCOUNT_LINE} ${FREE_ACCOUNT_NO_CLAUDE_LINE} The pricing page lists what each one has.`,
+    q: 'What does it cost?',
+    a: `It’s free to look around. The agent comes with the paid plans, by call or text${price ? `, from ${price} a month for each person` : ''}. You can stop any time.`,
   },
 ]
 
 function FaqSection() {
+  const price = usePrice()
   return (
     <SectionContainer id="faq">
       <div className="mx-auto max-w-3xl">
@@ -742,7 +679,7 @@ function FaqSection() {
           Questions
         </h2>
         <div className="mt-10">
-          <FaqList items={FAQ_ITEMS} />
+          <FaqList items={faqItems(price)} />
         </div>
       </div>
     </SectionContainer>
@@ -750,6 +687,7 @@ function FaqSection() {
 }
 
 function CTASection() {
+  const price = usePrice()
   return (
     <SectionContainer id="cta">
       <motion.div
@@ -760,17 +698,16 @@ function CTASection() {
         className="text-center"
       >
         <h2 className="text-4xl/[1.1] font-heading font-light tracking-[-0.02em] text-foreground sm:text-5xl/[1.08] lg:text-6xl/[1.06] text-balance">
-          Try it on tomorrow’s inbox and calls.
-          <br />
-          <span className="text-muted-foreground">{FREE_ACCOUNT_LINE}</span>
+          You run the shop. It runs the rest.
         </h2>
+        <p className="mx-auto mt-6 max-w-2xl text-lg text-muted-foreground sm:text-xl text-pretty">{priceLine(price)}</p>
         <div className="mt-10 flex flex-col sm:flex-row items-center justify-center gap-3">
           <PrimaryCta location="home_cta" />
           <a
             href="/pricing"
             className="inline-flex items-center justify-center gap-2 py-3 px-7 text-base rounded-full border border-foreground/15 bg-background shadow-sm whitespace-nowrap font-medium text-foreground hover:bg-accent transition-colors"
           >
-            See pricing
+            See the plans
           </a>
         </div>
       </motion.div>
@@ -800,11 +737,11 @@ export default function WorkspacePage({ roadmap }: { roadmap?: React.ReactNode }
       <Hero />
       <main>
         <AlwaysOnSection />
-        <WorkspaceSection />
-        <MemorySection />
-        <AgentsSection />
-        <DesktopSection />
-        <IntegrationsSection />
+        <DaySection />
+        <DoesSection />
+        <CallsSection />
+        <BillSection />
+        <StartSection />
         <FaqSection />
         {roadmap}
         <CTASection />

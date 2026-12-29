@@ -1,6 +1,6 @@
 import { ImageResponse } from 'next/og'
 import { appHost } from '@/lib/app-url'
-import { HOME_TAGLINE } from './home-meta'
+import { HOME_TAGLINE, HOME_TITLE } from './home-meta'
 
 // Twitter card image — kept identical to opengraph-image.tsx. Duplicated rather
 // than re-exported so this stays a self-contained metadata-image route (Next's
@@ -8,7 +8,7 @@ import { HOME_TAGLINE } from './home-meta'
 // build time via next/og, font-fetch-free so it can't fail the build.
 
 export const runtime = 'nodejs'
-export const alt = 'Native Intelligence — The workspace with an agent that’s always on'
+export const alt = HOME_TITLE
 export const size = { width: 1200, height: 630 }
 export const contentType = 'image/png'
 

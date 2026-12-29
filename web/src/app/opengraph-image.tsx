@@ -1,6 +1,6 @@
 import { ImageResponse } from 'next/og'
 import { appHost } from '@/lib/app-url'
-import { HOME_TAGLINE } from './home-meta'
+import { HOME_TAGLINE, HOME_TITLE } from './home-meta'
 
 // Default social-card image for the whole site (og:image + fallback for pages
 // without their own). Generated at build time via next/og. Kept deliberately
@@ -9,7 +9,7 @@ import { HOME_TAGLINE } from './home-meta'
 // brand without any downloaded typeface.
 
 export const runtime = 'nodejs'
-export const alt = 'Native Intelligence — The workspace with an agent that’s always on'
+export const alt = HOME_TITLE
 export const size = { width: 1200, height: 630 }
 export const contentType = 'image/png'
 
