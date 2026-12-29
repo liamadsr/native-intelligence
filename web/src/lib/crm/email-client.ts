@@ -10,7 +10,7 @@ import { mailboxesForThread, ownedMailbox } from '@/lib/email/thread-mailbox'
 import { materializeSearchHit } from '@/lib/email/materialize-thread'
 import { resolveWorkForDeliverable } from '@/lib/work/resolve'
 import { deleteProviderDraft } from '@/lib/email/provider-drafts'
-import { outlookDeletedItemsId } from './email-sync'
+import { outlookDeletedItemsId, outlookFolderId } from './email-sync'
 import { isPre722Error, localArchivePatch, withoutLocalArchive } from '@/lib/email/local-archive'
 import { outlookAttachmentList, outlookAttachmentMeta, outlookEventInvite } from '@/lib/email/outlook-invite'
 import { openEmailList, unsubscribeOfferOf, type OpenEmailList } from '@/lib/email/list-unsubscribe'
@@ -347,7 +347,7 @@ async function fetchGmailThreadFull(
   })
   const list = openEmailList(
     raw.map((msg, i) => ({
-      received: !((msg.labelIds as string[]) || []).some((l) => l === 'SENT' || l === 'DRAFT'),
+      received: !((msg.labelIds as string[]) || []).some((l) => l === 'SENT' || l === 'DRAFT' || l === 'SPAM'),
       date: messages[i].date,
       from: messages[i].from,
       header: headerOf(msg),
@@ -502,6 +502,13 @@ async function fetchOutlookThreadFull(
       }
     }),
   )
+  // Mail in Junk gets no way, as Gmail's Spam (left out above): using it tells
+  // a spammer the address works. Asked only for a list email; a folder that
+  // can't be told offers none.
+  if (list) {
+    const junk = await outlookFolderId(accessToken, 'junkemail')
+    if (!junk || raw.some((msg) => msg.parentFolderId === junk)) return { messages, list: null }
+  }
   return { messages, list }
 }
 

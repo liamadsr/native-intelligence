@@ -698,8 +698,13 @@ async function indexOutlookMessages(
  * what was deleted. Null when Graph will not say.
  */
 export async function outlookDeletedItemsId(accessToken: string): Promise<string | null> {
+  return outlookFolderId(accessToken, 'deleteditems')
+}
+
+/** The id of one of the mailbox's well-known folders. Null when Graph will not say. */
+export async function outlookFolderId(accessToken: string, folder: 'deleteditems' | 'junkemail'): Promise<string | null> {
   try {
-    const res = await fetch('https://graph.microsoft.com/v1.0/me/mailFolders/deleteditems?$select=id', {
+    const res = await fetch(`https://graph.microsoft.com/v1.0/me/mailFolders/${folder}?$select=id`, {
       headers: { Authorization: `Bearer ${accessToken}` },
     })
     if (!res.ok) return null

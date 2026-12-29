@@ -41,6 +41,7 @@ beforeEach(() => {
   urls = []
   vi.stubGlobal('fetch', vi.fn(async (url: string) => {
     urls.push(url)
+    if (url.includes('mailFolders/junkemail')) return { ok: true, json: async () => ({ id: 'junk' }) }
     if (url.includes('mailFolders')) return { ok: true, json: async () => ({ id: 'deleted' }) }
     if (url.includes('graph.microsoft.com')) return { ok: true, json: async () => ({ value: messages }) }
     return { ok: true, json: async () => ({ id: 'thr-g', messages }) }
@@ -86,6 +87,16 @@ describe('the open email\'s unsubscribe', () => {
     fake = makeFakeSupabase()
     index({ trust: 'suspicious', trust_message_id: 'm0' })
     expect(await open()).toMatchObject({ trust: null, unsubscribe: null })
+  })
+
+  it('mail in Spam or Junk has no button: using it tells a spammer the address works', async () => {
+    messages = [gmail('m1', ['SPAM'], at, LIST)]
+    expect((await open()).unsubscribe).toBeNull()
+    messages = [{
+      id: 'o1', conversationId: 'conv-m', from: { emailAddress: { address: 'news@deskhouse.example' } }, receivedDateTime: '2026-12-28T15:00:00Z', isRead: true, isDraft: false, attachments: [], parentFolderId: 'junk',
+      internetMessageHeaders: Object.entries(LIST).map(([name, value]) => ({ name, value })),
+    }]
+    expect((await open('conv-m')).unsubscribe).toBeNull()
   })
 
   it('remembers it per list and mailbox, for ten days of new mail', async () => {
