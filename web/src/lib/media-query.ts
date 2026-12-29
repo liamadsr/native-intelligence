@@ -71,7 +71,7 @@ export function subscribeMedia(query: string, onChange: (event?: MediaQueryListE
  * For the page's first inline script (components/theme-script.tsx, and the
  * HUD pages that build their own HTML): `window.matchMedia` never answers null
  * again. Our code reads through the helpers above, but a package's does not
- * (bot-avatars, metal-fx and others read `matchMedia(q).matches`), so a null
+ * (metal-fx and others read `matchMedia(q).matches`), so a null
  * becomes a list that matches nothing and hears nothing. Installed once
  * (`__niSafe`); a missing `matchMedia` is left missing.
  */

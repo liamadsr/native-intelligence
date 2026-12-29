@@ -23,13 +23,11 @@ Each session is bound to its original account. Workspace/sign-out changes reset 
 
 The recording flow already uses the Eve-backed `/api/ai/live-agent` route. Speech transcription, embeddings, and search are separate services and were not redirected to the conversational agent. Legacy provider implementations remain for other native features/platforms; the iOS model manager does not register them as chat providers.
 
-## Avatars
+## The agent's orb
 
-`EveBotAvatar.html` bundles the website's actual `BotRig`, built-in characters, and custom bot composition logic. It runs offline in an isolated `WKWebView` without authentication or remote scripts. The conversation/profile avatar preserves idle movement, hops, tap reactions, and the working state. Reduced Motion and backgrounding pause animation. Picker rows use cached still images from one offscreen renderer.
+`iOSAgentOrb` draws every agent as the website's orb. `App/Resources/AgentOrb.html` is the website's own drawing (`web/src/components/agent-orb/ni-orb.ts`), built by `node web/scripts/build-ios-orb.mjs`; run it again after changing the drawing. The page runs offline in an isolated `WKWebView`, without authentication or remote scripts. Reduced Motion and backgrounding hold it still. The picker's rows show a small still mark instead.
 
-The committed bundle was exported from the website's Eve-era bot renderer with `bot-avatars` 0.1.1. The export script (`scripts/export-ios-bot-avatar.mjs` in the website) was never committed, so the bundle can't be regenerated as it is: changing the bot artwork means writing that export again. `THIRD_PARTY_NOTICES.md` lists the code inside the bundle.
-
-The interaction reference is OpenAI's [Your Dot profile guidance](https://help.openai.com/en/articles/20001530-getting-started-with-your-dot): select the agent and tap its avatar/name to see its profile. The artwork and animation are Native Intelligence's own web implementation.
+The interaction reference is OpenAI's [Your Dot profile guidance](https://help.openai.com/en/articles/20001530-getting-started-with-your-dot): select the agent and tap it to see its profile.
 
 ## Development and verification
 

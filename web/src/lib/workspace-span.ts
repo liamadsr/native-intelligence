@@ -221,7 +221,7 @@ export function applyAccountWorkspaceSpan(
 
 /**
  * Re-read the account's answer now (see applyAccountWorkspaceSpan), and the
- * other settings the same profile carries: the agent's look and name
+ * other settings the same profile carries: the agent's name
  * (lib/account-setting).
  */
 export async function syncWorkspaceSpanFromAccount(): Promise<void> {

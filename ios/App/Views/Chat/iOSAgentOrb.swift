@@ -2,8 +2,8 @@ import SwiftUI
 import WebKit
 
 /// The agent, as its orb: the website's own drawing (AgentOrb.html, built by
-/// web/scripts/build-ios-orb.mjs), with no network access. The face of an agent
-/// that has none of its own, and what shows it at work on a reply.
+/// web/scripts/build-ios-orb.mjs), with no network access: every agent, and what it
+/// is doing.
 ///
 /// From 28 points up it has eyes. Put a few words beside it: VoiceOver skips it.
 struct iOSAgentOrb: View {
@@ -29,13 +29,20 @@ private struct OrbPage: UIViewRepresentable {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.colorScheme) private var colorScheme
 
-    func makeCoordinator() -> iOSAgentAvatar.Coordinator { .init(page: "AgentOrb", call: "setOrb") }
+    func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeUIView(context: Context) -> WKWebView {
-        let web = iOSAgentAvatar.makeWebView()
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = .nonPersistent()
+        let web = WKWebView(frame: .zero, configuration: config)
+        web.isOpaque = false
+        web.backgroundColor = .clear
+        web.scrollView.backgroundColor = .clear
+        web.scrollView.isScrollEnabled = false
+        web.isAccessibilityElement = false
         web.navigationDelegate = context.coordinator
         context.coordinator.web = web
-        iOSAgentAvatar.load(web, page: "AgentOrb")
+        Coordinator.load(web)
         return web
     }
 
@@ -45,8 +52,41 @@ private struct OrbPage: UIViewRepresentable {
         context.coordinator.render()
     }
 
-    static func dismantleUIView(_ web: WKWebView, coordinator: iOSAgentAvatar.Coordinator) {
+    static func dismantleUIView(_ web: WKWebView, coordinator: Coordinator) {
         web.stopLoading()
         web.navigationDelegate = nil
+    }
+
+    final class Coordinator: NSObject, WKNavigationDelegate {
+        weak var web: WKWebView?
+        var config: [String: Any] = [:]
+        private var ready = false
+        private var lastJSON: String?
+
+        static func load(_ web: WKWebView) {
+            let url = Bundle.main.url(forResource: "AgentOrb", withExtension: "html")
+                ?? Bundle.main.url(forResource: "AgentOrb", withExtension: "html", subdirectory: "Resources")
+            if let url, let html = try? String(contentsOf: url, encoding: .utf8) { web.loadHTMLString(html, baseURL: nil) }
+        }
+
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { ready = true; render() }
+
+        /// iOS ended the page's process (memory, or long in the background): load it again.
+        func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+            ready = false
+            lastJSON = nil
+            Self.load(webView)
+        }
+
+        func render() {
+            guard ready, let data = try? JSONSerialization.data(withJSONObject: config, options: [.sortedKeys]),
+                  let json = String(data: data, encoding: .utf8), json != lastJSON else { return }
+            lastJSON = json
+            web?.evaluateJavaScript("window.setOrb(\(json))")
+        }
+
+        func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+            decisionHandler(navigationAction.request.url?.scheme == "about" ? .allow : .cancel)
+        }
     }
 }

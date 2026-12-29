@@ -40,8 +40,6 @@ import {
   useShowAllWorkspaces,
   useWorkspaceSpanAccountSync,
 } from '../workspace-span'
-import { __resetAgentLookForTests, useAgentLook } from '../bots/agent-look-store'
-import { DEFAULT_AGENT_LOOK } from '../bots/agent-look'
 import { __resetAssistantNameForTests, getAssistantName } from '../voice/assistant-name-store'
 
 const LEGACY_INBOX_KEY = 'ni:notifications-scope'
@@ -280,26 +278,14 @@ describe('following other devices and windows', () => {
     reader.unmount()
   })
 
-  it('the re-read also brings the account’s agent look and name (another account signed in elsewhere, or saved there)', async () => {
-    __resetAgentLookForTests()
+  it('the re-read also brings the account’s agent name (another account signed in elsewhere, or saved there)', async () => {
     __resetAssistantNameForTests()
-    let look: unknown
-    function LookProbe() {
-      look = useAgentLook()
-      return null
-    }
-    const root = createRoot(document.createElement('div'))
-    act(() => root.render(h(LookProbe)))
-    expect(look).toBe(DEFAULT_AGENT_LOOK)
     expect(getAssistantName()).toBe('Joseph')
-    account = { id: 'u1', show_all_workspaces: false, agent_look: { ...DEFAULT_AGENT_LOOK, type: 'cat' }, assistant_name: 'Ada' }
+    account = { id: 'u1', show_all_workspaces: false, assistant_name: 'Ada' }
     await act(async () => {
       await syncWorkspaceSpanFromAccount()
     })
-    expect(look).toMatchObject({ type: 'cat' })
     expect(getAssistantName()).toBe('Ada')
-    act(() => root.unmount())
-    __resetAgentLookForTests()
     __resetAssistantNameForTests()
   })
 

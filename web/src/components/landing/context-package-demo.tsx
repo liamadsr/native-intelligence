@@ -12,7 +12,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Users } from 'lucide-react'
 import { LiveChatRowView } from '@/components/live-chat/live-chat'
-import { BotFaceChip } from '@/components/bots/bot-face-chip'
+import { AgentOrb } from '@/components/agent-orb/agent-orb'
 import { GlassBackdrop } from '@/components/agent-ui/glass-backdrop'
 import { cn } from '@/lib/utils'
 import { DemoWindow } from './demo-window'
@@ -44,7 +44,7 @@ export function ContextPackageDemo() {
     const t = setInterval(() => setTip((i) => (i + 1) % TIPS.length), TIP_MS)
     return () => clearInterval(t)
   }, [])
-  const avatar = useMemo(() => <BotFaceChip face={null} name={AGENT} size={12} />, [])
+  const avatar = useMemo(() => <AgentOrb state="resting" size={20} />, [])
   const current = TIPS[tip]
 
   return (

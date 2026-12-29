@@ -82,7 +82,7 @@
  * window focus while they do, and after a connect returns; the context when
  * they show and after each reply), no idle
  * animation (the computer card's bot moves only while someone is watching:
- * bots/agent-bot.tsx); the row re-renders only when the panel's mode changes, never per
+ * agent-orb/agent-orb.tsx); the row re-renders only when the panel's mode changes, never per
  * frame of a resize (a resize that only changes how far the content moves
  * sets the strip's margins on the row's CSS variables, no render).
  */
@@ -106,8 +106,8 @@ import { useChatFeed } from './chat-feed'
 import { ConnectionsSection, connectionsSummary } from './connections-section'
 import { EnvironmentSection, useEnvironmentCard } from './environment-section'
 import { ContextSection, contextSummary } from './context-section'
-import { ComputerSection, agentBotState, agentSummary } from './computer-section'
-import { AgentEditButton, AgentEditorHost, AgentLookButton } from '@/components/bots/agent-editor'
+import { ComputerSection, agentOrbState, agentSummary } from './computer-section'
+import { AgentEditButton, AgentEditorHost, AgentOrbButton } from '@/components/bots/agent-editor'
 import { AgentCallButton } from '@/components/bots/agent-call-button'
 import { useComputer, useComputerPolling } from '@/lib/cloud-browser/computer-client'
 import { useAssistantName } from '@/lib/voice/assistant-name-store'
@@ -626,10 +626,10 @@ function PanelSections({
   // The agent's card always shows (Liam, 10-24), its computer or not: with none yet, its row starts one.
   specs.computer = {
     id: 'computer',
-    // The agent's own card: its bot (a click edits its look) and its name, its status under it (its computer's is on the row below).
+    // The agent's own card: its orb (a click edits its name) and its name, its status under it (its computer's is on the row below).
     title: assistantName,
     summary: agentSummary(computer),
-    avatar: <AgentLookButton name={assistantName} state={agentBotState(computer)} active={open} size={56} />,
+    avatar: <AgentOrbButton name={assistantName} state={agentOrbState(computer)} active={open} size={56} />,
     action: <AgentEditButton name={assistantName} />,
     bodyClassName: 'pb-1.5',
     body: (

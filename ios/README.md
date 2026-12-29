@@ -135,7 +135,7 @@ site.
 
 ## Third-party code
 
-`THIRD_PARTY_NOTICES.md` lists the code bundled into `App/Resources/EveBotAvatar.html`.
+See `THIRD_PARTY_NOTICES.md`.
 
 ## History
 

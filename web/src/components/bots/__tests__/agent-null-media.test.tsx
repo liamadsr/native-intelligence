@@ -1,14 +1,13 @@
 // @vitest-environment jsdom
 /**
  * The owner's crash (Sentry JAVASCRIPT-NEXTJS-CR, 11-24): in the desktop app
- * (WKWebView) `matchMedia(q)` answered null, and the side panel's agent face
- * (AgentLookButton > AgentBot > bot-avatars' BotAvatar, which reads
- * `matchMedia("(prefers-reduced-motion: reduce)").matches` while it renders)
- * threw `null is not an object`. The dashboard's boundary remounted
- * everything and the person landed on Home.
+ * (WKWebView) `matchMedia(q)` answered null, and the side panel's agent, which
+ * read `matchMedia(q).matches` while it rendered, threw `null is not an
+ * object`. The dashboard's boundary remounted everything and the person landed
+ * on Home.
  *
- * Here the REAL package renders (no stub) with matchMedia answering null, as
- * do the app's own readers of it on that path: no throw.
+ * Here the real orb button and the app's other readers of it on that path
+ * render with matchMedia answering null: no throw.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, createElement as h } from 'react'
@@ -29,7 +28,7 @@ beforeEach(() => {
   document.body.appendChild(host)
   root = createRoot(host, { onCaughtError: (e) => errors.push(e), onUncaughtError: (e) => errors.push(e), onRecoverableError: (e) => errors.push(e) })
   errors = []
-  // jsdom has no canvas: the package draws nothing, which is fine here.
+  // jsdom has no canvas: the orb draws nothing, which is fine here.
   vi.spyOn(console, 'error').mockImplementation(() => {})
 })
 afterEach(() => {
@@ -45,20 +44,12 @@ async function settle() {
 }
 
 describe('matchMedia answering null (WebKit)', () => {
-  it("bot-avatars' BotAvatar renders without a throw", async () => {
-    const { BotAvatar } = await import('bot-avatars')
-    await act(async () => root.render(h(BotAvatar, { type: 'clover', state: 'default', size: 56 } as never)))
+  it('the side panel’s agent (AgentOrbButton, the real orb) renders without a throw', async () => {
+    const { AgentOrbButton } = await import('../agent-editor')
+    await act(async () => root.render(h(AgentOrbButton, { name: 'Agent', state: 'resting', active: true, size: 56 })))
     await settle()
     expect(errors).toEqual([])
-    expect(host.querySelector('canvas')).not.toBeNull()
-  })
-
-  it('the side panel’s agent face (AgentLookButton, the real AgentBot) renders without a throw', async () => {
-    const { AgentLookButton } = await import('../agent-editor')
-    await act(async () => root.render(h(AgentLookButton, { name: 'Agent', state: 'default', active: true, size: 56 })))
-    await settle()
-    expect(errors).toEqual([])
-    expect(host.querySelector('[data-agent-bot]')).not.toBeNull()
+    expect(host.querySelector('[data-agent-orb]')).not.toBeNull()
   })
 
   it('the rail’s and the window’s hooks read it as "can\'t tell", without a throw', async () => {
