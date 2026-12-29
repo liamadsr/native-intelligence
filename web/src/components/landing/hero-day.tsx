@@ -12,7 +12,7 @@
  *
  * TIED TO THE SCROLL, AND THE ONLY THING ON THE SITE THAT IS (the owner's
  * decision, December 28, 2026). The section is taller than its stage, the
- * stage stays put while it passes, and how far it has passed is the time of
+ * stage stays put while it passes with the section's heading over it, and how far it has passed is the time of
  * day: down moves on to the next task, up runs the day in reverse. The page
  * itself always scrolls at its own speed. Nothing holds it, snaps it or
  * listens for the wheel or a finger, so a flick goes straight past, and Skip
@@ -61,14 +61,17 @@ const AFTER = 'after-the-day'
 /** No 3D at all: the picture alone, at its own height. */
 const flat = (root: string) => `
 ${root} { height: auto; }
-${root} .ni-day-stage { position: relative; top: auto; height: auto; aspect-ratio: var(--shape); }
+${root} .ni-day-pin { position: relative; top: auto; height: auto; }
+${root} .ni-day-stage { flex: none; height: auto; aspect-ratio: var(--shape); }
 ${root} :is(.ni-day-live, .ni-day-corner) { display: none; }
 ${root} .ni-day-still { opacity: 1; }
 ${root} .ni-day-words { display: block; }`
 
 const CSS = `
-.ni-day { --bar: 3.5rem; container-type: inline-size; position: relative; --tall: min(720px, 100svh - var(--bar)); --step: clamp(220px, 30svh, 300px); height: calc(var(--tall) + var(--step) * ${STEPS}); --shape: ${STILL.phone.width} / ${STILL.phone.height}; }
-.ni-day-stage { position: sticky; top: calc(var(--bar) + (100svh - var(--bar) - var(--tall)) / 2); height: var(--tall); }
+.ni-day { --bar: 3.5rem; container-type: inline-size; position: relative; --tall: min(880px, 100svh - var(--bar)); --step: clamp(220px, 30svh, 300px); height: calc(var(--tall) + var(--step) * ${STEPS}); --shape: ${STILL.phone.width} / ${STILL.phone.height}; }
+.ni-day-pin { position: sticky; top: calc(var(--bar) + (100svh - var(--bar) - var(--tall)) / 2); height: var(--tall); display: flex; flex-direction: column; }
+.ni-day-intro { flex: none; padding: 16px 24px 8px; }
+.ni-day-stage { position: relative; flex: 1; min-height: 0; }
 .ni-day-stage > *, .ni-day-live > * { position: absolute; }
 .ni-day-view, .ni-day-live, .ni-day-canvas { inset: 0; width: 100%; height: 100%; }
 .ni-day-canvas { position: absolute; display: block; }
@@ -115,11 +118,15 @@ const CSS = `
   .ni-day-still .ni-day-hour { display: block; }
   .ni-day-still .ni-day-dot { left: var(--wx); top: var(--wy); width: var(--ws); }
 }
+/* A low screen: the clock keeps clear of the line, which has less room. */
+@media (max-width: 687px) and (max-height: 640px) { .ni-day-clock { bottom: 12px; font-size: 26px; } }
+@media (min-width: 688px) and (max-height: 760px) { .ni-day-clock { left: 33%; bottom: 20%; font-size: 40px; } }
 @container (min-width: 860px) { .ni-day-still .ni-day-stop { display: grid; } }
 @media (min-width: 1024px) { .ni-day { --bar: 0rem; } }
 @media ${BY_HAND} {
   .ni-day { --tall: clamp(480px, 62vw, 720px); height: auto; }
-  .ni-day-stage { position: relative; top: auto; }
+  .ni-day-pin { position: relative; top: auto; height: auto; }
+  .ni-day-stage { flex: none; height: var(--tall); }
   .ni-day-corner > .ni-day-skip { display: none; }
   .ni-day-corner > button { display: grid; }
 }
@@ -195,8 +202,10 @@ interface View {
 }
 const FIRST: View = { task: -1, dot: 'working', over: false }
 
-export function HeroDay() {
+/** `intro` is the section's heading: it holds with the stage, so it is on screen for the whole day. */
+export function HeroDay({ intro }: { intro?: React.ReactNode }) {
   const trackRef = useRef<HTMLDivElement>(null)
+  const pinRef = useRef<HTMLDivElement>(null)
   const stageRef = useRef<HTMLDivElement>(null)
   const viewRef = useRef<HTMLDivElement>(null)
   const clockRef = useRef<HTMLSpanElement>(null)
@@ -250,8 +259,9 @@ export function HeroDay() {
 
   useEffect(() => {
     const track = trackRef.current
+    const pinned = pinRef.current
     const stage = stageRef.current
-    if (failed || !track || !stage) return
+    if (failed || !track || !pinned || !stage) return
     if (!has3D()) return setFailed(true)
 
     let scene: DayScene | null = null
@@ -316,7 +326,7 @@ export function HeroDay() {
       if (read() !== steps) wake()
     }
     const onSize = () => {
-      sizeRef.current = { pin: parseFloat(getComputedStyle(stage).top) || 0, step: Math.max(1, (track.offsetHeight - stage.offsetHeight) / STEPS) }
+      sizeRef.current = { pin: parseFloat(getComputedStyle(pinned).top) || 0, step: Math.max(1, (track.offsetHeight - pinned.offsetHeight) / STEPS) }
       scene?.resize()
       // A resize (or a turned phone) moves the page under the day: go straight to where it now is.
       steps = read()
@@ -428,6 +438,8 @@ export function HeroDay() {
         <style>{flat('.ni-day')}</style>
       </noscript>
 
+      <div ref={pinRef} className="ni-day-pin">
+      {intro && <div className="ni-day-intro">{intro}</div>}
       {/* One tab stop: the arrow keys step through the day from here, and Space
           and Page Down still scroll the page. */}
       <div
@@ -531,6 +543,7 @@ export function HeroDay() {
             <li key={event.time}>{inWords(event)}</li>
           ))}
         </ol>
+      </div>
       </div>
       <span id={AFTER} tabIndex={-1} className="ni-day-after" />
     </div>

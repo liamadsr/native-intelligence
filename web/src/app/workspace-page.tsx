@@ -457,12 +457,17 @@ function AlwaysOnSection() {
 function DaySection() {
   return (
     <SectionContainer id="day">
-      <SectionIntro title="One day at a flower shop" lead="Fernhill Flowers is made up. The work is what the agent does today." />
       {/* From the first email to the night shift. It is tied to the scroll and
-          holds its stage in place, so it has no entrance of its own. */}
-      <div className="mt-12 sm:mt-16">
-        <HeroDay />
-      </div>
+          holds in place with its heading, which is smaller than the others so
+          both fit on one screen. */}
+      <HeroDay
+        intro={
+          <div className="text-center">
+            <h2 className="text-[1.75rem]/[1.1] font-heading font-light tracking-[-0.02em] text-foreground sm:text-[2.75rem]/[1.08] text-balance">One day at a flower shop</h2>
+            <p className="mt-2 mx-auto max-w-2xl text-sm text-muted-foreground sm:mt-3 sm:text-lg text-pretty">Fernhill Flowers is made up. The work is what the agent does today.</p>
+          </div>
+        }
+      />
     </SectionContainer>
   )
 }

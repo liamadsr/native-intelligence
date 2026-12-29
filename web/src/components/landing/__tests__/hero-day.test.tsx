@@ -11,6 +11,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { AgentDot } from '../agent-dot'
 import { HeroDay } from '../hero-day'
+import { dotRadius, lineRadius } from '../hero-day-scene'
 import { END, EVENTS, LEAD, LOGO, NIGHT_STOPS, START, STEPS, clock, momentAt, stepsTo, taskAt } from '../hero-day-events'
 import STILL from '../hero-day-still.json'
 
@@ -76,7 +77,28 @@ describe('the day', () => {
   })
 })
 
+describe('the dot', () => {
+  it('always covers the end of the line, also at its smallest, in the middle of a hop', () => {
+    for (let hour = START; hour <= END; hour += 0.1) expect(dotRadius(hour, 0) * 0.84, String(hour)).toBeGreaterThan(lineRadius(hour))
+  })
+
+  it('never shrinks on its way, and ends as the logo’s own dot', () => {
+    for (let hour = START; hour < END; hour += 0.1) expect(dotRadius(hour + 0.1, 0)).toBeGreaterThanOrEqual(dotRadius(hour, 0))
+    expect(dotRadius(END, 1)).toBeCloseTo(109.5, 9)
+  })
+
+  it('stays one whole ball: never the orb’s working state, which comes apart', () => {
+    expect(readFileSync(join(process.cwd(), 'src/components/landing/agent-dot.tsx'), 'utf8')).not.toMatch(/state(:| =) 'working'/)
+  })
+})
+
 describe('the markup', () => {
+  it('holds the heading it is given together with the day', () => {
+    const held = renderToStaticMarkup(createElement(HeroDay, { intro: createElement('h2', null, 'One day') })).split('class="ni-day-pin"')[1]
+    expect(held.indexOf('<h2>One day</h2>')).toBeGreaterThan(-1)
+    expect(held.indexOf('<h2>One day</h2>')).toBeLessThan(held.indexOf('class="ni-day-stage"'))
+  })
+
   const words = (event: (typeof EVENTS)[number]) => [event.time, event.label, event.did, ...event.result]
 
   it('has every task in full for a screen reader, and one tab stop for the keyboard', () => {
