@@ -69,7 +69,7 @@ import { renderConversationPrimer } from '../conversation-history'
 // ── An in-memory database (just what these paths query) ─────────────────────
 
 type Row = Record<string, unknown>
-type Filter = { col: string; op: 'eq' | 'neq' | 'gte' | 'gt' | 'notnull' | 'in' | 'isnull' | 'or'; val?: unknown }
+type Filter = { col: string; op: 'eq' | 'neq' | 'gte' | 'like' | 'gt' | 'notnull' | 'in' | 'isnull' | 'or'; val?: unknown }
 
 /** PostgREST's `or` list, the shapes these paths write: `col.is.null` and `col.eq.value`. */
 function orMatch(row: Row, list: string): boolean {
