@@ -169,7 +169,7 @@ export function ComparePlans({ plans }: { plans: PlansData }) {
         columns={free ? ['Free', 'Paid plans'] : ['Paid plans']}
         sections={plans.compare.map((s) => ({ title: s.title, rows: s.rows.map((r) => ({ label: r.label, cells: free ? [r.free, r.paid] : [r.paid] })) }))}
       />
-      <Table className="hidden @3xl:table" columns={plans.plans.map((p) => p.name)} sections={compareTable(plans)} />
+      <Table className="hidden table-fixed @3xl:table" columns={plans.plans.map((p) => p.name)} sections={compareTable(plans)} />
     </div>
   )
 }

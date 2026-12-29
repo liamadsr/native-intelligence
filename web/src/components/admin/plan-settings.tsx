@@ -125,6 +125,14 @@ function CompareWindow({ initial, onClose, onSaved }: { initial: CompareSection[
                 <X className="size-4" />
               </button>
             </div>
+            {section.rows.length > 0 && (
+              <div aria-hidden className="mt-2 flex gap-1.5 text-[13px] text-muted-foreground">
+                <span className="flex-1" />
+                <span className="w-32 px-3">Free</span>
+                <span className="w-32 px-3">Paid plans</span>
+                <span className="w-24" />
+              </div>
+            )}
             {section.rows.map((row, r) => (
               <div key={r} className="mt-1.5 flex items-center gap-1.5">
                 <Input aria-label="Row" value={row.label} maxLength={80} onChange={(e) => edit((d) => void (d[s].rows[r].label = e.target.value))} />

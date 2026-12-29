@@ -79,7 +79,7 @@ export function PlansAndPrices({ initial }: { initial: AdminPlansData }) {
       )}
       {error && <WindowError>{error}</WindowError>}
 
-      <div className={cn(BOX, 'mt-6 overflow-x-auto px-[18px] pb-2 pt-1')}>
+      <div className={cn(BOX, 'mt-6 relative overflow-x-auto px-[18px] pb-2 pt-1')}>
         <table className="w-full whitespace-nowrap text-left text-sm tabular-nums">
           <thead className="text-muted-foreground">
             <tr>
@@ -146,7 +146,7 @@ function PlanRow({ plan, editing, onToggle, onEdit }: { plan: AdminPlan; editing
     <tr className={cn('border-t border-foreground/10', editing && 'bg-foreground/[0.04]')}>
       <th scope="row" className="py-2.5 pr-4 font-semibold">
         {plan.name}
-        {hidden && <span className="ml-2 font-normal text-muted-foreground">Free access given out, and earlier payers</span>}
+        {hidden && <span className="ml-2 font-normal text-muted-foreground">Given out, not sold</span>}
         {unmade && <span className="ml-2 font-normal text-entity-amber">Not in Stripe yet</span>}
       </th>
       <td className="pr-4">{free ? '$0' : month === null ? 'None' : money(month)}</td>

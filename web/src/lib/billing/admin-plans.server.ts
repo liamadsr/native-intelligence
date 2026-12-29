@@ -50,7 +50,10 @@ export async function readAdminPlans(service: SupabaseClient, stripeReady: boole
   return {
     stripeReady,
     settings: { creditAmounts: settings.data.credit_amounts_usd, percentAdded: Number(settings.data.credit_percent_added), compare: settings.data.compare },
-    plans: (plans.data ?? []).map((p): AdminPlan => ({
+    plans: (plans.data ?? [])
+      // The hidden plan last: nothing on it is edited.
+      .sort((a, b) => Number(a.purchase_action === 'subscription') - Number(b.purchase_action === 'subscription'))
+      .map((p): AdminPlan => ({
       id: p.id,
       name: p.display_name,
       button: p.cta_label ?? '',
@@ -70,7 +73,7 @@ export async function readAdminPlans(service: SupabaseClient, stripeReady: boole
           stripePriceId: r.stripe_price_id,
           active: r.active,
           createdAt: r.created_at,
-          createdBy: r.created_by,
+          createdBy: r.created_by?.startsWith('migration') ? null : r.created_by,
           retiredAt: r.retired_at,
           people: onPrice.get(r.stripe_price_id ?? '') ?? 0,
         })),

@@ -116,6 +116,14 @@ describe.skipIf(!PGlite)('migration 749 on Postgres', () => {
     expect((await one<{ n: string }>(`select p.display_name n from public.ai_user_plans u join public.ai_plan_definitions p on p.id = u.plan_id where u.user_id = '${JO}'`)).n).toBe(name)
   })
 
+  it('sets the date the AI starts again when they pay, before the first message', async () => {
+    await db.exec(`delete from public.subscriptions where user_id = '${JO}'; delete from public.ai_user_plans where user_id = '${JO}'`)
+    await subscribe(JO, 'sub_jo', 'price_max_year', "now(), now() + interval '1 year'")
+    const { days } = await one<{ days: number }>(`select extract(day from usage_reset_date - now())::int days from public.ai_user_plans where user_id = '${JO}'`)
+    expect(days).toBeGreaterThanOrEqual(27)
+    expect(days).toBeLessThanOrEqual(31)
+  })
+
   it('keeps the plan they had when Stripe names a price nobody knows', async () => {
     await db.exec(`delete from public.subscriptions where user_id = '${JO}'`)
     await subscribe(JO, 'sub_jo', 'price_max_month')

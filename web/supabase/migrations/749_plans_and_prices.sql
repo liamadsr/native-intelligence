@@ -293,6 +293,11 @@ begin
   insert into public.ai_user_plans (user_id, plan_id, is_active, admin_override)
   values (p_user_id, v_plan, true, false)
   on conflict (user_id) do update set plan_id = excluded.plan_id, is_active = true, admin_override = false, updated_at = now();
+  -- The date their AI starts again follows the subscription from now on, not from
+  -- the first message they send.
+  if exists (select 1 from public.ai_plan_definitions p where p.id = v_plan and not p.is_default) then
+    perform public.renew_ai_usage(p_user_id);
+  end if;
   return v_plan;
 end;
 $$;
