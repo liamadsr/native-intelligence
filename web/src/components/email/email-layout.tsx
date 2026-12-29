@@ -48,7 +48,7 @@ import {
 } from '@/components/ui/resizable'
 import { EmailThreadList } from './email-thread-list'
 import type { EmailThread } from './email-thread-item'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import { EmailThreadDetail, type ThreadKeyActions } from './email-thread-detail'
 import { AccountFilterDropdown } from '@/components/account-filter-dropdown'
 import { ViewToolbar } from '@/components/views/view-toolbar'
@@ -741,6 +741,7 @@ export function EmailLayout({ onReplyRequest, card }: EmailLayoutProps) {
    *
    * - patch:  merge partial fields into the thread (star, labels, etc.)
    * - remove: remove thread from list + clear detail if it's the active one
+   * - restore: a removal that failed: read the list again, which still has it
    */
   const handleThreadUpdate = useCallback((update: import('./email-thread-detail').ThreadUpdate) => {
     // The layout's own copy (j/k, Prev/Next, the card) follows the list.
@@ -751,6 +752,9 @@ export function EmailLayout({ onReplyRequest, card }: EmailLayoutProps) {
       setSelectedThread((prev) =>
         prev && prev.provider_thread_id === update.threadId ? null : prev,
       )
+      fetchCounts()
+    } else if (update.type === 'restore') {
+      setRefreshKey((k) => k + 1)
       fetchCounts()
     } else if (update.type === 'patch') {
       const patch = (prev: EmailThread[]) =>

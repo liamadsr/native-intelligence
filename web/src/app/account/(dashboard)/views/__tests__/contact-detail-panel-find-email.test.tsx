@@ -26,7 +26,7 @@ import { act, createElement as h } from 'react'
   disconnect() {}
 }
 
-vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
+vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 vi.mock('@/app/account/workspace-switcher', () => ({
   useWorkspaceId: () => 'ws-1',
   useCurrentMemberId: () => 'm-1',

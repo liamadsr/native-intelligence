@@ -20,7 +20,7 @@ import { act, createElement as h, Suspense, type ReactNode } from 'react'
 
 const flags = vi.hoisted(() => ({ locked: false }))
 
-vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
+vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 vi.mock('@/components/views/unified-view-layout', async () => {
   const React = await import('react')
   return {

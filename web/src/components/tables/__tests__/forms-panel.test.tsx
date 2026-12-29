@@ -19,7 +19,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
-vi.mock('sonner', () => ({ toast: Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn() }) }))
+vi.mock('@/lib/toast', () => ({ toast: Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn() }) }))
 vi.mock('@/app/account/workspace-switcher', () => ({ useWorkspaceId: () => 'ws-1', useCurrentMemberId: () => 'm-1' }))
 const copied: string[] = []
 vi.mock('@/lib/clipboard', () => ({ copyTextToClipboard: vi.fn(async (t: string) => (copied.push(t), true)) }))

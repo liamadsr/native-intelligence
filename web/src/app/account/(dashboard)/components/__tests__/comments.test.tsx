@@ -70,7 +70,7 @@ vi.mock('@/components/ui/alert-dialog', () => ({
 }))
 
 import { Comments } from '../comments'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 
 const COMMENTS = [
   {

@@ -23,7 +23,7 @@ import { act, createElement as h, useEffect } from 'react'
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 const toastError = vi.hoisted(() => vi.fn())
-vi.mock('sonner', () => ({ toast: Object.assign(vi.fn(), { error: toastError, message: vi.fn() }) }))
+vi.mock('@/lib/toast', () => ({ toast: Object.assign(vi.fn(), { error: toastError, message: vi.fn() }) }))
 vi.mock('@/lib/local-agent/relay-core', () => ({ refreshLocalAgentDevice: vi.fn(async () => null) }))
 
 import { useComposerFolders, type ComposerFolders } from '../composer-state'

@@ -39,7 +39,7 @@ const { toastError, toastSuccess } = vi.hoisted(() => ({
   toastError: vi.fn(),
   toastSuccess: vi.fn(),
 }))
-vi.mock('sonner', () => ({ toast: { error: toastError, success: toastSuccess } }))
+vi.mock('@/lib/toast', () => ({ toast: { error: toastError, success: toastSuccess } }))
 vi.mock('thinking-orbs', () => ({ ThinkingOrb: () => null }))
 
 /** The layout owns the selection island and hands the page the selection;

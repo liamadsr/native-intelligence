@@ -31,7 +31,7 @@ import type { AttentionItem, AcceptResult } from '@/hooks/use-attention-items'
 // plain `const` in this file would have been initialized.
 const hoisted = vi.hoisted(() => ({ toastSuccess: vi.fn() }))
 const toastSuccess = hoisted.toastSuccess
-vi.mock('sonner', () => ({ toast: { success: hoisted.toastSuccess, error: vi.fn() } }))
+vi.mock('@/lib/toast', () => ({ toast: { success: hoisted.toastSuccess, error: vi.fn() } }))
 vi.mock('posthog-js/react', () => ({ usePostHog: () => ({ capture: vi.fn() }) }))
 
 /** The cards the card asked for (the tabs provider isn't mounted: the requests are the result). */

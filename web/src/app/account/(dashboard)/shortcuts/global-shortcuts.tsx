@@ -17,7 +17,7 @@
  * (`globalGuard`).
  */
 import { useMemo } from 'react'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import { useHotkeys, type HotkeyDefinition } from '@/lib/hotkeys'
 import { GO_TO, GO_TO_PREFIX, type GoToDef } from '@/lib/shortcuts'
 import { pagesFor, type OfferedPage } from '@/lib/chat-cards/page-menu'

@@ -65,7 +65,8 @@ import { OpenTeammateDevBridge } from '@/hooks/use-open-teammate'
 import { TeammateChatTabBridge } from '@/components/bots/teammate-chat-tab-bridge'
 import { VoiceNudgeCard } from '@/components/voice-enrollment/voice-nudge-card'
 import { useUiSoundsRuntime } from '@/lib/sounds/runtime'
-import { Toaster, toast } from 'sonner'
+import { AppToaster } from '@/components/toast/app-toaster'
+import { toast } from '@/lib/toast'
 import { createPortal } from 'react-dom'
 import { setClientWorkspaceId, patchFetch } from '@/lib/workspace-fetch'
 import { AuthSessionPinger } from '@/components/analytics/auth-session-pinger'
@@ -89,9 +90,6 @@ const TOP_BAR_STYLE = { left: 'var(--app-rail-w, 0px)' }
 const CHAT_ROW_STYLE = { marginLeft: 'var(--app-rail-w, 0px)' }
 /** What a call keeps of the window (call-place.ts, on <html>): nothing without one. */
 const SHELL_STYLE = { paddingRight: 'var(--call-dock-w, 0px)', paddingBottom: 'var(--call-dock-b, 0px)' }
-/** Toasts stand clear of the call too: above its bar or its controls (sonner's own 24px, and 16px on a phone, from the window's edges). */
-const TOAST_OFFSET = { bottom: 'calc(24px + var(--call-toast-b, 0px))' }
-const TOAST_MOBILE_OFFSET = { bottom: 'calc(16px + var(--call-toast-b, 0px))' }
 /** The top bar's height, px, on <html>. */
 const TOP_BAR_H_VAR = '--top-bar-h'
 
@@ -535,17 +533,7 @@ export function DashboardShell({
   }, [posthog, userId, email])
 
   const [mounted, setMounted] = useState(false)
-  const [isDark, setIsDark] = useState(false)
-  useEffect(() => {
-    setMounted(true)
-    setIsDark(document.documentElement.classList.contains('dark'))
-    // Watch for dark mode changes
-    const observer = new MutationObserver(() => {
-      setIsDark(document.documentElement.classList.contains('dark'))
-    })
-    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] })
-    return () => observer.disconnect()
-  }, [])
+  useEffect(() => setMounted(true), [])
 
   const initials = name
     ? name
@@ -670,8 +658,8 @@ export function DashboardShell({
               use-home-conversation-adoption), and the main agent walks them
               through getting started there (docs/plans/getting-started-skill.md). */}
 
-          {/* Dismissible "Get the Mac app" nudge — a persistent lower-right
-              toast in the same banner style as admin in-app messages.
+          {/* Dismissible "Get the Mac app" nudge: news, as admin in-app messages
+              are (lib/toast.tsx).
               Auto-hides inside the desktop app. */}
           <DesktopNudgeToast />
 
@@ -718,30 +706,7 @@ export function DashboardShell({
       <GlobalFileViewer />
       <InAppMessageDialog />
       <CelebrationOverlay />
-      {mounted && createPortal(
-        <Toaster
-          position="bottom-right"
-          offset={TOAST_OFFSET}
-          mobileOffset={TOAST_MOBILE_OFFSET}
-          closeButton
-          duration={5000}
-          theme={isDark ? 'dark' : 'light'}
-          style={{ zIndex: 2147483647 }}
-          toastOptions={{
-            className: 'rounded-lg',
-            style: {
-              background: 'hsl(var(--card))',
-              color: 'hsl(var(--card-foreground))',
-              borderColor: 'hsl(var(--border))',
-            },
-            classNames: {
-              closeButton: 'right-2 left-auto top-2',
-              actionButton: 'rounded-lg',
-            },
-          }}
-        />,
-        document.body,
-      )}
+      {mounted && createPortal(<AppToaster />, document.body)}
       </TeamCallsProvider>
       </DashboardSuggestionsProvider>
       </AgentWorkProvider>

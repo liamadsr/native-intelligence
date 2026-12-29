@@ -22,7 +22,7 @@ import {
 import { OPEN_CARD_EVENT, PAGE_DEEP_LINK_PARAM, PAGE_DEEP_LINK_PLACES, cardForTarget, parseOpenCardRequest, type OpenCardRequest } from '@/lib/chat-cards/open-card'
 import { takeExportFromAddress } from '@/components/studio/ui/export-arrival'
 import { useSwitchWorkspace, useWorkspaceId } from '@/app/account/workspace-switcher'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import { DEEP_LINK_TYPES } from '@/lib/entities/entity-actions-registry'
 import { entityOpenTarget } from '@/lib/entity-links/open-entity'
 import { prunePersistedEvents } from '@/calendar/persisted-events'

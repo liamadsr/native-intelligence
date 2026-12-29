@@ -27,7 +27,7 @@ vi.mock('@/calendar/hooks/use-calendar-events', () => ({ patchCalendarEventsCach
 vi.mock('@/calendar/adapters', () => ({ calendarEventToIEvent: vi.fn() }))
 vi.mock('@/components/email/email-recipient-input', () => ({ EmailRecipientInput: () => null }))
 vi.mock('@/components/ui/datetime-picker', () => ({ DateTimePicker: () => null }))
-vi.mock('sonner', () => ({ toast: Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn() }) }))
+vi.mock('@/lib/toast', () => ({ toast: Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn() }) }))
 
 import { CreateDialog } from '../create-dialog'
 

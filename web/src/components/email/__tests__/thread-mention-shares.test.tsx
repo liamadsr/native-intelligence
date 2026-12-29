@@ -27,7 +27,7 @@ const hoisted = vi.hoisted(() => ({
 }))
 const toast = hoisted.toast
 vi.mock('@/lib/entity-links/open-mention', () => ({ openMention: (...a: unknown[]) => hoisted.openMention(...a) }))
-vi.mock('sonner', () => ({ toast: hoisted.toast }))
+vi.mock('@/lib/toast', () => ({ toast: hoisted.toast }))
 
 import { ThreadMentionShares } from '../thread-mention-shares'
 

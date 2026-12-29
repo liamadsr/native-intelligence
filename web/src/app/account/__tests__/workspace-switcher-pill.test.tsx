@@ -13,7 +13,7 @@ import { act, createElement as h, forwardRef, type ReactNode } from 'react'
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }))
-vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
+vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 vi.mock('@/lib/platform', () => ({ isDesktopApp: () => false }))
 vi.mock('@/lib/workspace-fetch', () => ({
   setClientWorkspaceId: vi.fn(),

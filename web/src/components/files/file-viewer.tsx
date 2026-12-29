@@ -19,7 +19,7 @@
 import * as React from 'react'
 import * as DialogPrimitive from '@radix-ui/react-dialog'
 import { Download, File as FileIcon, FileImage, FileSpreadsheet, FileText, Film, Loader2, Music, Presentation, X } from 'lucide-react'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import { saveBlobFile } from '@/lib/download'
 import { formatFileSize } from '@/lib/attachments/workspace-files-model'
 import { figmaEmbedUrl, fitsViewer, viewerKindOf, type ViewerKind } from '@/lib/files/viewer-kind'

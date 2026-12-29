@@ -24,7 +24,7 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import { Building2, Loader2, Telescope } from 'lucide-react'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet'

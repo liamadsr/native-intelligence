@@ -285,6 +285,7 @@ describe('changeEmailThreads on Gmail', () => {
     expect(outcomes.map((o) => o.status)).toEqual(['failed', 'changed'])
     // In plain words, and its code: an older connection without the modify scope.
     // A Gmail 403 without a code is read as the grant: it says what Gmail lets the app do.
+    expect(outcomes[0].account).toContain('@')
     expect(outcomes[0]).toMatchObject({ reason: 'permission', provider: 'google', httpStatus: 403, error: 'Gmail needs permission to change your mail. Update access in Settings › Connectors.' })
   })
 })

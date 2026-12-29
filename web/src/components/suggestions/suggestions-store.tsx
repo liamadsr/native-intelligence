@@ -18,7 +18,7 @@
  * store, so a stray card still works.
  */
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import { createClient } from '@/lib/supabase/client'
 import { cachedJson } from '@/lib/cached-fetch'
 import type { ProposedChange } from '@/lib/proposed-changes/types'

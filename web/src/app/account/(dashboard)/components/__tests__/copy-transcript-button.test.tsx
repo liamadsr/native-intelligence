@@ -22,7 +22,7 @@ vi.mock('@/lib/clipboard', () => ({
     env.copied.push(text)
   },
 }))
-vi.mock('sonner', () => ({
+vi.mock('@/lib/toast', () => ({
   toast: Object.assign((m: string) => env.toasts.push(m), { error: (m: string) => env.toasts.push(m) }),
 }))
 vi.mock('@/hooks/recording-context', () => ({

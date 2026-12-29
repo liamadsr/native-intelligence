@@ -13,7 +13,7 @@ import { act } from 'react'
 import { makeStore, mountRoot } from './page-card-harness'
 
 const hoisted = vi.hoisted(() => ({ toastSuccess: vi.fn(), toastError: vi.fn() }))
-vi.mock('sonner', () => ({ toast: { success: hoisted.toastSuccess, error: hoisted.toastError } }))
+vi.mock('@/lib/toast', () => ({ toast: { success: hoisted.toastSuccess, error: hoisted.toastError } }))
 vi.mock('@/components/ui/markdown', () => ({ Markdown: ({ children }: { children: string }) => React.createElement('div', { 'data-md': '' }, children) }))
 // jsdom cannot size the shared list's virtualizer: every row drawn.
 vi.mock('@tanstack/react-virtual', () => ({

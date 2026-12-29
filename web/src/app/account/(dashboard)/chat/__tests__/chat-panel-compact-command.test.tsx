@@ -85,7 +85,7 @@ vi.mock('@/lib/chat/context-client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/chat/context-client')>()),
   compactChatContext: m.compact,
 }))
-vi.mock('sonner', () => ({ toast: m.toast }))
+vi.mock('@/lib/toast', () => ({ toast: m.toast }))
 
 import { ChatPanel, type ChatPanelHandle } from '../chat-panel'
 import type { ProspectingAskDetail } from '../../prospecting/start-event'

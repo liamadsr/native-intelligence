@@ -24,7 +24,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Skeleton } from '@/components/ui/skeleton'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import {
   LIBRARY_CATEGORY_LABELS as CATEGORY_LABELS,
   LIBRARY_SURFACE_LABEL,

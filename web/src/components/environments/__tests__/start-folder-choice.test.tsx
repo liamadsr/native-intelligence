@@ -17,7 +17,7 @@ import { createRoot, type Root } from 'react-dom/client'
   disconnect() {}
 }
 
-vi.mock('sonner', () => ({ toast: Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn() }) }))
+vi.mock('@/lib/toast', () => ({ toast: Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn() }) }))
 vi.mock('@/lib/local-agent/relay-core', () => ({ refreshLocalAgentDevice: vi.fn(async () => null) }))
 
 import { StartFolderAnchor, StartFolderChoice, folderChoices } from '../start-folder-choice'

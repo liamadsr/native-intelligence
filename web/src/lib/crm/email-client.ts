@@ -1154,7 +1154,7 @@ function threadRows(userId: string, providerThreadId: string, accountId: string 
  * writes the index row (and the route never reports success) for a change the
  * mailbox did not make.
  */
-async function gmailThreadCall(token: string, providerThreadId: string, action: 'modify' | 'trash', body?: unknown): Promise<void> {
+async function gmailThreadCall(token: string, providerThreadId: string, action: 'modify' | 'trash', account: string | null, body?: unknown): Promise<void> {
   // Gmail ids are URL-safe, but an id is never put in a path raw.
   const res = await fetch(`https://gmail.googleapis.com/gmail/v1/users/me/threads/${encodeURIComponent(providerThreadId)}/${action}`, {
     method: 'POST',
@@ -1166,7 +1166,7 @@ async function gmailThreadCall(token: string, providerThreadId: string, action: 
   })
   if (!res.ok) {
     // A connection without gmail.modify (lib/email/gmail-permission.ts): said so, in words the page shows.
-    if (res.status === 403 && isGmailPermissionRefusal(res.status, await providerErrorCode(res))) throw new GmailPermissionError()
+    if (res.status === 403 && isGmailPermissionRefusal(res.status, await providerErrorCode(res))) throw new GmailPermissionError(account)
     throw new Error(`Gmail thread ${action} error: ${res.status}`)
   }
 }
@@ -1268,6 +1268,7 @@ export async function toggleThreadStar(
       token.token,
       providerThreadId,
       'modify',
+      token.email,
       starred ? { addLabelIds: ['STARRED'] } : { removeLabelIds: ['STARRED'] },
     )
   }
@@ -1284,7 +1285,7 @@ export async function archiveThread(
   if (!token) throw new Error('No email integration connected')
 
   if (token.provider === 'google') {
-    await gmailThreadCall(token.token, providerThreadId, 'modify', { removeLabelIds: ['INBOX'] })
+    await gmailThreadCall(token.token, providerThreadId, 'modify', token.email, { removeLabelIds: ['INBOX'] })
   } else {
     // Outlook: move the conversation's INBOX messages (Gmail's archive only
     // drops the INBOX label, so sent replies stay in Sent); the DB row alone
@@ -1317,7 +1318,7 @@ export async function trashThread(
   if (!token) throw new Error('No email integration connected')
 
   if (token.provider === 'google') {
-    await gmailThreadCall(token.token, providerThreadId, 'trash')
+    await gmailThreadCall(token.token, providerThreadId, 'trash', token.email)
   } else {
     // Every message goes to Deleted Items, which the indexer leaves out, so
     // the next re-index finds the thread gone (no copy left to call new
@@ -1345,6 +1346,7 @@ export async function toggleThreadRead(
       token.token,
       providerThreadId,
       'modify',
+      token.email,
       isRead ? { removeLabelIds: ['UNREAD'] } : { addLabelIds: ['UNREAD'] },
     )
   } else {

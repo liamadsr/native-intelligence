@@ -14,7 +14,7 @@ import { act, createElement as h, forwardRef, useImperativeHandle, useRef } from
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 const toast = vi.hoisted(() => Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }))
-vi.mock('sonner', () => ({ toast }))
+vi.mock('@/lib/toast', () => ({ toast }))
 vi.mock('../compose-editor', () => ({
   safeLinkHref: (v: string) => v,
   sanitizeComposeHtml: (v: string) => v,

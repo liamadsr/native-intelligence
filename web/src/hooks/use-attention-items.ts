@@ -8,7 +8,7 @@ import {
   wasSelfRefetchedRecently,
   repairIdFromRecoveredEvent,
 } from '@/lib/supabase/realtime-recovery'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import type { WorkResourceRef } from '@/lib/agent-run/types'
 import { announceAttentionItem } from '@/lib/sounds/triggers'
 import { isInWorkspaceSpan } from '@/lib/workspace-span'

@@ -22,7 +22,7 @@
  */
 import { useCallback, useEffect, useState } from 'react'
 import { Link2, MoreHorizontal, Pencil, Trash2, Video } from 'lucide-react'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import { cn } from '@/lib/utils'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { enterPathOf, fetchMyMeetings, requestNewLink, requestRevoke } from '@/lib/meeting-links/client'

@@ -33,7 +33,7 @@ const env = vi.hoisted(() => ({
 
 vi.mock('@/lib/platform', () => ({ isDesktopApp: () => true }))
 vi.mock('@/lib/recording-telemetry', () => ({ trackRecordingEvent: vi.fn() }))
-vi.mock('sonner', () => ({ toast: { info: vi.fn(), error: vi.fn(), success: vi.fn(), warning: vi.fn() } }))
+vi.mock('@/lib/toast', () => ({ toast: { info: vi.fn(), error: vi.fn(), success: vi.fn(), warning: vi.fn() } }))
 vi.mock('@/lib/tauri-bridge', () => ({
   tauriBridge: {
     modulesList: async () => [],

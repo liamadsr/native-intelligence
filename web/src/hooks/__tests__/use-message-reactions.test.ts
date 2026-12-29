@@ -10,7 +10,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 
 const toast = vi.hoisted(() => vi.fn())
-vi.mock('sonner', () => ({ toast }))
+vi.mock('@/lib/toast', () => ({ toast }))
 
 import { REACTION_RETRY_MS, messageReactionsStoreFor, shownReaction } from '../use-message-reactions'
 

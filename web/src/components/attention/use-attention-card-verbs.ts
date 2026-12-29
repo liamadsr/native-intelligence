@@ -12,7 +12,7 @@
 import { POST_SURFACE_NAME, postCardCopy, postDraftFromPayload, postIntentUrl } from '@/lib/content/post-draft'
 import { openInSystemBrowser } from '@/lib/open-external'
 import { useState } from 'react'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import { usePostHog } from 'posthog-js/react'
 import { openTarget, type OpenTarget } from '@/lib/chat-cards/open-card'
 import { openBotPage } from '@/lib/bots/bot-page'

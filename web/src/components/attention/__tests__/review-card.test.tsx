@@ -35,7 +35,7 @@ const hoisted = vi.hoisted(() => ({
   openWorkItem: vi.fn((_id: string, _ids: readonly string[], _known?: unknown) => ({ kind: 'item' })),
 }))
 vi.mock('@/hooks/use-open-teammate', () => ({ useOpenWorkItem: () => hoisted.openWorkItem }))
-vi.mock('sonner', () => ({ toast: { error: hoisted.toastError, success: vi.fn() } }))
+vi.mock('@/lib/toast', () => ({ toast: { error: hoisted.toastError, success: vi.fn() } }))
 vi.mock('posthog-js/react', () => ({ usePostHog: () => ({ capture: vi.fn() }) }))
 vi.mock('@/lib/work/open-deliverable', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/work/open-deliverable')>()),

@@ -10,7 +10,7 @@
  * question its run still waits on is answered, or its run stopped: the server
  * refuses it (409) too.
  */
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 
 /** Whether a waiting row's question can no longer be answered. `runStatus`: undefined when unknown, null for no run. */
 export function questionIsStale(

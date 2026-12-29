@@ -34,7 +34,7 @@ vi.mock('@/hooks/use-row-changes', () => ({
     rowChannels.push(opts)
   },
 }))
-vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn() } }))
+vi.mock('@/lib/toast', () => ({ toast: { error: vi.fn(), success: vi.fn() } }))
 
 import { AgentRunDetail } from '../agent-run-detail'
 

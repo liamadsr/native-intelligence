@@ -74,7 +74,7 @@ vi.mock('@/app/account/workspace-switcher', () => ({
 vi.mock('@/app/account/(dashboard)/main-chat/main-chat-context', () => ({ useCanOpenCards: () => true }))
 
 const toasts = vi.hoisted(() => ({ errors: [] as string[] }))
-vi.mock('sonner', () => ({
+vi.mock('@/lib/toast', () => ({
   toast: Object.assign(
     (msg: string) => { void msg },
     {

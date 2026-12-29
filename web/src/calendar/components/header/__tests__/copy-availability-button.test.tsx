@@ -11,7 +11,7 @@ import { act, createElement as h } from 'react'
 
 const hoisted = vi.hoisted(() => ({ connected: false }))
 vi.mock('@/components/account-filter-dropdown', () => ({ useHasConnectedAccount: () => hoisted.connected }))
-vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
+vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }))
 
 import { CopyAvailabilityButton, fetchAvailabilityText, fetchMyBookingLinks } from '../copy-availability-button'

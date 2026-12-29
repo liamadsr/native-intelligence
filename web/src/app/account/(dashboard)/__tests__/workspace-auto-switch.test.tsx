@@ -24,7 +24,7 @@ import { act, createElement as h, StrictMode } from 'react'
 
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
-vi.mock('sonner', () => ({
+vi.mock('@/lib/toast', () => ({
   toast: { success: vi.fn(), error: vi.fn(), message: vi.fn() },
   Toaster: () => null,
 }))
@@ -39,7 +39,7 @@ vi.mock('@/lib/workspace-fetch', () => ({
 
 import { WorkspaceAutoSwitch } from '../dashboard-shell'
 import { setClientWorkspaceId } from '@/lib/workspace-fetch'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 
 const TARGET = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee'
 const SWITCH_URL = '/api/account/workspace/switch'

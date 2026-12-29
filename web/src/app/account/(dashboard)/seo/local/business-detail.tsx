@@ -21,7 +21,7 @@
  */
 import * as React from 'react'
 import { Trash2 } from 'lucide-react'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { DETAIL_TAB_ROW } from '@/components/views/page-tabs'

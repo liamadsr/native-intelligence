@@ -20,7 +20,7 @@ import { act, createElement as h, isValidElement } from 'react'
 const push = vi.fn()
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push }), usePathname: () => '/account' }))
 vi.mock('@/lib/navigation-events', () => ({ onOAuthCallback: () => () => {}, onSoftNavigate: () => () => {} }))
-vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
+vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 vi.mock('@/components/desktop-titlebar', () => ({ useIsDesktop: () => false }))
 vi.mock('../../settings/preferences-view', () => ({ PreferencesView: () => <div>PREFERENCES_VIEW</div> }))
 vi.mock('../../settings/snippets/snippets-settings-view', () => ({ SnippetsSettingsView: () => <div>SNIPPETS_VIEW</div> }))

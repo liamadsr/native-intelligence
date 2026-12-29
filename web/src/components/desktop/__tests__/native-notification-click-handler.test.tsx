@@ -77,7 +77,7 @@ vi.mock('@/app/account/workspace-switcher', () => ({
   useWorkspaces: () => ({ workspaces: hoisted.workspaces, currentId: hoisted.currentId }),
 }))
 
-vi.mock('sonner', () => ({
+vi.mock('@/lib/toast', () => ({
   toast: hoisted.toast,
 }))
 
