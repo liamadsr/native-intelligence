@@ -49,23 +49,32 @@ export function verificationText(code: string): string {
 }
 
 /**
- * Signing up by text (src/lib/sms/signup.ts, migration 457): someone texts the
- * Native Intelligence number from a number nobody linked, and the code comes back with the
- * words they agree to. Replying with the code is the opt-in (mobile
- * originated, confirmed), and its version is stored on user_phone like the
- * Settings checkbox's. The words cover what {@link SMS_CONSENT_TEXT} does
- * (replies, and texts when the agent needs them or has something, the morning
- * summary included), so alert texts are on from the start
+ * Signing up by text (src/lib/sms/signup.ts, migration 750; the master design
+ * file, page "Launch video: by text"): someone texts the Native Intelligence
+ * number from a number nobody linked, is asked what their business is called,
+ * and gets a link. The button on its page (src/app/start/[token]) is the
+ * opt-in, with {@link SIGNUP_CONSENT_TEXT} right under it, and its version is
+ * stored on user_phone like the Settings checkbox's. The words cover what
+ * {@link SMS_CONSENT_TEXT} does, so alert texts are on from the start
  * ({@link consentCoversAlerts}). Its own version: these are other words.
  */
-export const SMS_TEXT_SIGNUP_CONSENT_VERSION = '2026-11-02'
+export const SMS_TEXT_SIGNUP_CONSENT_VERSION = '2026-12-29'
 
-/** The sign-up code text (exact copy for carrier review). */
-export function signupCodeText(code: string): string {
-  return (
-    `Dial8: Your code is ${code}. Reply with it to create your Dial8 account and get texts from its AI agent: replies, and texts when it needs you or has something for you, incl. a morning summary. ` +
-    'Msg frequency varies. Msg & data rates may apply. Reply STOP to opt out, HELP for help. Terms: dial8.ai/terms'
-  )
+/** Under the button that makes the account (exact copy for carrier review; the page links the Terms and Privacy Policy after it). */
+export const SIGNUP_CONSENT_TEXT =
+  "This creates your Dial8 account and lets Dial8's AI assistant text you at this number: replies to your texts, and texts when it needs you or has something for you, including requests for your OK and a morning summary. " +
+  'Urgent ones may come at night. Message frequency varies. Msg & data rates may apply. Reply STOP to opt out, HELP for help.'
+
+/** The answer to a stranger's first text (exact copy for carrier review). */
+export const SIGNUP_QUESTION_TEXT =
+  "Hi, I'm here to help run your business. What's it called?\n\nThis is Dial8's AI assistant. Msg & data rates may apply. Reply STOP to opt out, HELP for help."
+
+/** Asked once more when their answer held no name. */
+export const SIGNUP_QUESTION_AGAIN_TEXT = "I didn't catch the name. What's your business called?"
+
+/** The text with the link (exact copy for carrier review). */
+export function signupLinkText(url: string): string {
+  return `Nice to meet you. Tap this and you're in.\n\n${url}\n\nReply STOP to opt out.`
 }
 
 /** The HELP auto-reply (exact copy for carrier review). */
