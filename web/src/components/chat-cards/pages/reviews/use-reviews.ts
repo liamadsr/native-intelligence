@@ -57,15 +57,18 @@ interface Closed {
   cursor: string | null
   total: number
   loading: boolean
+  /** The first of them were asked for, and GitHub answered or refused. */
+  read: boolean
   failed: boolean
 }
-const NO_CLOSED: Closed = { prs: [], cursor: null, total: 0, loading: true, failed: false }
+const NO_CLOSED: Closed = { prs: [], cursor: null, total: 0, loading: true, read: false, failed: false }
 
 export function useReviews(query: string) {
   const [open, setOpen] = React.useState<ReviewPr[]>([])
   const [closed, setClosed] = React.useState<Closed>(NO_CLOSED)
-  /** Every open one is in. */
-  const [openRead, setOpenRead] = React.useState(false)
+  /** The query whose open ones are all in. */
+  const [openReadFor, setOpenReadFor] = React.useState<string | null>(null)
+  const openRead = openReadFor === query
   const [loading, setLoading] = React.useState(true)
   const [reading, setReading] = React.useState(true)
   const [error, setError] = React.useState<ReviewsError | null>(null)
@@ -89,7 +92,7 @@ export function useReviews(query: string) {
         if (!after) break
       }
       setOpen(all)
-      setOpenRead(true)
+      setOpenReadFor(query)
       setLoading(false)
     },
     [query],
@@ -103,10 +106,13 @@ export function useReviews(query: string) {
       setError(null)
       if (fresh) {
         setOpen([])
-        setOpenRead(false)
+        setOpenReadFor(null)
         setMergedHere([])
         setClosed(NO_CLOSED)
         setLoading(true)
+      } else {
+        // No next page while the first is read again: its cursor is the old list's.
+        setClosed((c) => ({ ...c, loading: true, failed: false }))
       }
       const openDone = readOpen(n, fresh).catch((err) => {
         if (n !== seq.current) return
@@ -115,10 +121,10 @@ export function useReviews(query: string) {
       })
       const closedDone = readPage(query, 'closed', null).then(
         (a) => {
-          if (n === seq.current) setClosed({ prs: a.prs ?? [], cursor: a.cursor ?? null, total: a.total ?? 0, loading: false, failed: false })
+          if (n === seq.current) setClosed({ prs: a.prs ?? [], cursor: a.cursor ?? null, total: a.total ?? 0, loading: false, read: true, failed: false })
         },
         () => {
-          if (n === seq.current) setClosed((c) => ({ ...c, loading: false, failed: true }))
+          if (n === seq.current) setClosed((c) => ({ ...c, loading: false, read: true, failed: true }))
         },
       )
       await Promise.all([openDone, closedDone])
@@ -135,7 +141,7 @@ export function useReviews(query: string) {
   const moreClosed = React.useCallback(async () => {
     if (!cursor || closedLoading) return
     const n = seq.current
-    setClosed((c) => ({ ...c, loading: true }))
+    setClosed((c) => ({ ...c, loading: true, failed: false }))
     try {
       const a = await readPage(query, 'closed', cursor)
       if (n === seq.current) setClosed((c) => ({ ...c, prs: join(c.prs, a.prs ?? []), cursor: a.cursor ?? null, loading: false }))

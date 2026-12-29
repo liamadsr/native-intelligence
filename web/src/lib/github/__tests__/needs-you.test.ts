@@ -16,7 +16,7 @@ const pr = (over: Partial<ReviewPr> = {}): ReviewPr => ({
   id: 'PR_1', repo: 'acme/app', number: 1, title: 'A change', url: '', state: 'open', draft: false, mergeable: 'MERGEABLE', mergeState: 'CLEAN',
   reviewDecision: null, checks: 'SUCCESS', createdAt: ago(300), updatedAt: ago(60), additions: 1, deletions: 1, changedFiles: 1, headRef: 'claude/a-change',
   headSha: 'a'.repeat(40), baseRef: 'main', author: { login: 'dana', avatarUrl: null }, labels: [], assignees: [], permission: 'WRITE', mergeMethods: ['squash'],
-  byViewer: true, mine: true, reviewAsked: false, reviewAskedAt: null, pushedAt: ago(120), changesAskedAt: null, unansweredAt: null, linked: [], ...over,
+  byViewer: true, mine: true, reviewAsked: false, reviewAskedAt: null, pushedAt: ago(120), changesAskedAt: null, changesByViewer: false, unansweredAt: null, linked: [], ...over,
 })
 const reason = (over: Partial<ReviewPr>) => needsYou(pr(over), NOW)?.reason ?? null
 
@@ -115,6 +115,28 @@ describe('normalizePr: what waits for an answer', () => {
     const review = (login: string, state: string, minutes: number) => ({ submittedAt: ago(minutes), state, body: '', author: { __typename: 'User', login } })
     expect(read({ reviews: { nodes: [review('ravi', 'CHANGES_REQUESTED', 50)] } }).changesAskedAt).toBe(ago(50))
     expect(read({ reviews: { nodes: [review('ravi', 'CHANGES_REQUESTED', 50), review('ravi', 'COMMENTED', 40), review('ravi', 'APPROVED', 30)] } }).changesAskedAt).toBeNull()
+  })
+
+  it("leaves out the changes the person asked for: they wait for the author", () => {
+    const review = (login: string, minutes: number) => ({ submittedAt: ago(minutes), state: 'CHANGES_REQUESTED', body: '', author: { __typename: 'User', login } })
+    const mine = { assignees: { nodes: [{ login: 'dana' }] }, reviewDecision: 'CHANGES_REQUESTED', updatedAt: ago(5) }
+    expect(read({ ...mine, reviews: { nodes: [review('dana', 50)] } })).toMatchObject({ changesAskedAt: null, changesByViewer: true })
+    expect(needsYou(read({ ...mine, reviews: { nodes: [review('dana', 50)] } }), NOW)).toBeNull()
+    expect(needsYou(read({ ...mine, reviews: { nodes: [review('dana', 50), review('ravi', 40)] } }), NOW)?.since).toBe(ago(40))
+  })
+
+  it("dates the wait from the person's own request, not a later one to somebody else", () => {
+    const ask = (minutes: number, who: Record<string, unknown>) => ({ createdAt: ago(minutes), requestedReviewer: who })
+    const team = { __typename: 'Team' }
+    const user = (login: string) => ({ __typename: 'User', login })
+    expect(read({ timelineItems: { nodes: [ask(900, user('dana')), ask(5, user('ravi'))] } }).reviewAskedAt).toBe(ago(900))
+    expect(read({ timelineItems: { nodes: [ask(300, team), ask(5, user('ravi'))] } }).reviewAskedAt).toBe(ago(300))
+  })
+
+  it('counts a reply in a thread since resolved', () => {
+    const body = { submittedAt: ago(60), state: 'COMMENTED', body: 'See below', author: { __typename: 'User', login: 'ravi' } }
+    expect(read({ reviews: { nodes: [body] } }).unansweredAt).toBe(ago(60))
+    expect(read({ reviews: { nodes: [body] }, reviewThreads: { nodes: [{ isResolved: true, comments: { nodes: [by('ravi', 59), by('dana', 30)] } }] } }).unansweredAt).toBeNull()
   })
 
   it('is theirs when opened under their name or assigned to them, and never pushed before it was opened', () => {

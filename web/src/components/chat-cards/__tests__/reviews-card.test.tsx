@@ -72,7 +72,7 @@ const pr = (n: number, over: Partial<ReviewPr> = {}): ReviewPr => ({
   reviewAsked: false,
   reviewAskedAt: null,
   pushedAt: ago(n),
-  changesAskedAt: null,
+  changesAskedAt: null, changesByViewer: false,
   unansweredAt: null,
   linked: [],
   ...over,
@@ -146,6 +146,15 @@ const q = <T extends Element = HTMLElement>(sel: string) => (mount.container.que
 const rows = () => Array.from(mount.container.querySelectorAll<HTMLElement>('[data-list-row-id]')).map((r) => r.dataset.listRowId)
 const row = (id: string) => `[data-list-row-id="${id}"]`
 const groups = () => Array.from(mount.container.querySelectorAll<HTMLElement>('[data-list-group]')).map((g) => [g.dataset.listGroup, g.querySelectorAll('button span')[1].textContent])
+const searchFor = async (words: string) => {
+  await click('button[aria-label="Search pull requests"]')
+  const field = mount.container.querySelector<HTMLInputElement>('input[aria-label="Search pull requests"], input[placeholder="Search pull requests…"]')!
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, words)
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  await settle()
+}
 /** A menu opens on a press down, not a click. */
 const pickWhose = async (section: string) => {
   await act(async () => void q('[data-reviews-whose]')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })))
@@ -221,6 +230,31 @@ describe('ReviewsCard', () => {
     await settle()
     expect(rows()).toHaveLength(40)
     expect(asked.at(-1)).toBe('/api/account/github/reviews?section=any&state=closed&after=20')
+  })
+
+  it('keeps the older closed ones in reach of a search that finds nothing yet', async () => {
+    list = [READY, ...Array.from({ length: 30 }, (_, i) => pr(100 + i, { state: 'merged', title: i === 29 ? 'Rare words' : 'Common' }))]
+    await render()
+    await searchFor('rare')
+    expect(q('[data-reviews-empty]')).toBeNull()
+    const more = Array.from(mount.container.querySelectorAll('button')).find((b) => b.textContent === 'Show more')!
+    await act(async () => more.click())
+    await settle()
+    expect(rows()).toEqual(['acme/app#129'])
+  })
+
+  it('stays folded as the person left it, after an empty choice took the list away', async () => {
+    await render()
+    await click('[data-list-group="closed"] button')
+    expect(rows()).not.toContain('acme/app#4')
+    const all = list
+    list = []
+    await pickWhose('assigned')
+    expect(q('[data-reviews-empty]')).not.toBeNull()
+    list = all
+    await click('[data-reviews-everything]')
+    expect(rows()).toContain('acme/app#1')
+    expect(rows()).not.toContain('acme/app#4')
   })
 
   it('narrows to whose from the menu, and offers a way back when that finds nothing', async () => {

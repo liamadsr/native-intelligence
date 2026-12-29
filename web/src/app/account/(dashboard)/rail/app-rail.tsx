@@ -92,7 +92,7 @@
  * Flat cost: no animation, no polling; it redraws when the selected place
  * changes, or the workspace's edition changes.
  */
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { House, LayoutList, Plus, Search, Settings2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { getMountedServerSnapshot, getMountedSnapshot, subscribeMounted, useHasTrafficLights, useIsDesktop } from '@/components/desktop-titlebar'
@@ -282,12 +282,13 @@ function HomeInboxDot() {
 }
 
 /** Reviews' dot: a pull request needs the person (lib/github/needs-you.ts). In the wide layout's column it ends the row. */
-function ReviewsDot({ named }: { named: boolean }) {
+function ReviewsDot({ id, named }: { id: string; named: boolean }) {
   const { notifications } = useNotifications()
   const needs = useReviewsNeedYou(notifications.find((n) => n.type.startsWith('github_'))?.id ?? null)
   if (!needs) return null
   return (
     <span
+      id={id}
       title="Something needs you"
       data-app-rail-reviews-dot=""
       className={named ? 'size-2 shrink-0 rounded-full bg-[var(--wide-unread)]' : 'pointer-events-none absolute right-1.5 top-1.5 size-1.5 rounded-full bg-primary ring-2 ring-sidebar'}
@@ -328,12 +329,15 @@ function PageButton({
   named?: boolean
 }) {
   const { def, label } = entry
+  // What a screen reader says of the dot: the name above is the button's whole name.
+  const dotId = useId()
   const lone = GROUP_PAGE_ICONS[loneMemberSlug(entry) ?? '']
   const Icon = GROUP_PAGE_ICONS[loneMemberSlug(entry) ?? ''] ?? RAIL_ICONS[def.id] ?? LayoutList
   const button = (
     <button
       type="button"
       aria-label={label}
+      aria-describedby={def.id === 'reviews' ? dotId : undefined}
       aria-current={active ? 'page' : undefined}
       aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
       data-app-rail-item={def.id}
@@ -360,7 +364,7 @@ function PageButton({
       ) : (
         <Icon className="size-[18px]" strokeWidth={1.75} />
       )}
-      {def.id === 'reviews' && <ReviewsDot named={named} />}
+      {def.id === 'reviews' && <ReviewsDot id={dotId} named={named} />}
     </button>
   )
   return (

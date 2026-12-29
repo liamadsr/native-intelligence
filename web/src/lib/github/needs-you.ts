@@ -82,8 +82,9 @@ export function needsYou(pr: ReviewPr, now: number): NeedsYou | null {
   if (pr.reviewAsked) return { kind: 'review', reason: 'review', since: pr.reviewAskedAt ?? pr.updatedAt }
   if (checksRunning(pr)) return null
   const pushed = pr.pushedAt ?? pr.updatedAt
-  const changes = pr.reviewDecision === 'CHANGES_REQUESTED' || !!pr.changesAskedAt
-  if (!changes && mergeBlocker(pr) === null) return { kind: 'ready', reason: 'ready', since: pushed }
+  // Changes the person asked for themselves wait for the author.
+  const changes = !!pr.changesAskedAt || (pr.reviewDecision === 'CHANGES_REQUESTED' && !pr.changesByViewer)
+  if (!changes && !pr.changesByViewer && mergeBlocker(pr) === null) return { kind: 'ready', reason: 'ready', since: pushed }
   // The rest is work on it: theirs, or their agent's.
   if (!pr.mine) return null
   if (pr.draft && agentOf(pr)) {

@@ -65,7 +65,8 @@ interface ViewListProps {
    */
   onLoadGroup?: (groupKey: string) => void
   groupLoadState?: Record<string, GroupLoadState>
-  /** A group folded or unfolded, for a page whose keys walk only the rows on screen. */
+  /** Which groups are folded, for a page that keeps it itself (its keys walk only the rows on screen); with `onGroupToggle`. */
+  foldedGroups?: ReadonlySet<string>
   onGroupToggle?: (groupKey: string, collapsed: boolean) => void
 }
 
@@ -77,7 +78,7 @@ export function ViewList({
   onPatch, pickerContext, canEdit,
   flowStatusIds,
   treeEnabled, getChildren,
-  onLoadGroup, groupLoadState, onGroupToggle,
+  onLoadGroup, groupLoadState, foldedGroups, onGroupToggle,
 }: ViewListProps) {
   // Only show ⚡ when the list is grouped by workflow_state status; for any
   // other grouping field a status flow has no relationship to the group.
@@ -129,6 +130,7 @@ export function ViewList({
             flows={showFlowIndicators ? flowsForGroup(group, flowStatusIds) : undefined}
             onLoadGroup={onLoadGroup}
             loadState={groupLoadState?.[group.key]}
+            folded={foldedGroups?.has(group.key)}
             onToggle={onGroupToggle}
             groupField={config.grouping?.field ?? null}
             subGroupField={config.sub_grouping?.field ?? null}
@@ -463,7 +465,7 @@ function GroupSection({
   group, entityType, displayProperties, selectedItemId, onItemSelect,
   selectionActive, checkedIds, onToggleCheck,
   onPatch, pickerContext, canEdit, onComposeChange, flows,
-  onLoadGroup, loadState, onToggle,
+  onLoadGroup, loadState, folded, onToggle,
   groupField = null, subGroupField = null, parentPreset,
 }: {
   group: GroupedResults
@@ -487,6 +489,8 @@ function GroupSection({
   flows?: FlowRef[]
   onLoadGroup?: (groupKey: string) => void
   loadState?: GroupLoadState
+  /** Folded or not, said by the page; absent: the group keeps it itself. */
+  folded?: boolean
   onToggle?: (groupKey: string, collapsed: boolean) => void
   /** The field this level is grouped by, and the one under it: the + presets the composer to the group (group-create.ts). */
   groupField?: string | null
@@ -497,10 +501,10 @@ function GroupSection({
   // A finished group whose rows are not loaded starts collapsed, with its
   // count: opening it is what loads it (lib/views/lazy-done-groups.ts).
   const lazy = isLazyGroup(group) && !!onLoadGroup
-  // A page's own group says itself how it starts (`metadata.collapsed`: Reviews' quiet ones folded, its closed ones open).
-  const [collapsed, setCollapsed] = React.useState(typeof group.metadata?.collapsed === 'boolean' ? group.metadata.collapsed : lazy)
+  const [ownCollapsed, setOwnCollapsed] = React.useState(lazy)
+  const collapsed = folded ?? ownCollapsed
   const toggle = () => {
-    setCollapsed(!collapsed)
+    setOwnCollapsed(!collapsed)
     onToggle?.(group.key, !collapsed)
   }
   // What a page says under a group with nothing in it.

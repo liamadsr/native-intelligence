@@ -85,7 +85,7 @@ export function stubPr(key: string, title?: string): ReviewPr | null {
     id: key, repo, number: Number(n), title: title ?? key, url: `https://github.com/${repo}/pull/${n}`, state: 'open', draft: false,
     mergeable: null, mergeState: null, reviewDecision: null, checks: null, createdAt: '', updatedAt: '', additions: 0, deletions: 0,
     changedFiles: 0, headRef: null, headSha: null, baseRef: null, author: null, labels: [], assignees: [], permission: null, mergeMethods: [],
-    byViewer: false, mine: false, reviewAsked: false, reviewAskedAt: null, pushedAt: null, changesAskedAt: null, unansweredAt: null, linked: [],
+    byViewer: false, mine: false, reviewAsked: false, reviewAskedAt: null, pushedAt: null, changesAskedAt: null, changesByViewer: false, unansweredAt: null, linked: [],
   }
 }
 

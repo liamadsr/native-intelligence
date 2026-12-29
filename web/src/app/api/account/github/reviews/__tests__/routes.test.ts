@@ -153,7 +153,7 @@ describe('GET /api/account/github/reviews/needs-you', () => {
   })
 
   it('passes on that GitHub is down', async () => {
-    hoisted.open.mockRejectedValue(new GithubError('GitHub is not answering.', 502))
+    hoisted.open.mockRejectedValue(new GithubError('unavailable'))
     expect((await needsYou()).ok).toBe(false)
   })
 })

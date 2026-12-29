@@ -169,8 +169,8 @@ const PR_FIELDS = `
   commits(last: 1) { nodes { commit { committedDate statusCheckRollup { state } } } }
   comments(last: 10) { nodes { createdAt author { __typename login } } }
   reviews(last: 20) { nodes { submittedAt state body author { __typename login } } }
-  reviewThreads(last: 20) { nodes { isResolved comments(last: 1) { nodes { createdAt author { __typename login } } } } }
-  timelineItems(last: 1, itemTypes: [REVIEW_REQUESTED_EVENT]) { nodes { ... on ReviewRequestedEvent { createdAt } } }
+  reviewThreads(last: 20) { nodes { isResolved comments(last: 5) { nodes { createdAt author { __typename login } } } } }
+  timelineItems(last: 10, itemTypes: [REVIEW_REQUESTED_EVENT]) { nodes { ... on ReviewRequestedEvent { createdAt requestedReviewer { __typename ... on User { login } } } } }
 `
 
 export const SEARCH_QUERY = `
@@ -254,8 +254,10 @@ export interface ReviewPr {
   reviewAskedAt: string | null
   /** The last push, as near as GitHub tells it: the head commit's date, never before the pull request was opened. */
   pushedAt: string | null
-  /** Since when a reviewer's request for changes stands. */
+  /** Since when another reviewer's request for changes stands. */
   changesAskedAt: string | null
+  /** The person asked for changes themselves: it waits for its author, not for them. */
+  changesByViewer: boolean
   /** The newest comment from another person that no reply or push has followed (never a bot's). */
   unansweredAt: string | null
   /** The actions this pull request is linked to that the person can see (filled by the server). */
@@ -285,8 +287,8 @@ function said(node: Json, dateField: 'createdAt' | 'submittedAt' = 'createdAt'):
 
 const later = (a: string | null, b: string | null): string | null => (!a ? b : !b ? a : Date.parse(a) >= Date.parse(b) ? a : b)
 
-/** Since when a reviewer's request for changes stands: each reviewer's last word counts. */
-function changesAskedSince(n: Json): string | null {
+/** Since when another reviewer's request for changes stands, and whether the viewer's own does: each reviewer's last word counts. */
+function changesAsked(n: Json, viewer: string | null): { since: string | null; byViewer: boolean } {
   const last = new Map<string, { state: string; at: string }>()
   for (const review of nodes(n.reviews)) {
     const who = said(review, 'submittedAt')
@@ -294,20 +296,39 @@ function changesAskedSince(n: Json): string | null {
     if (who && (state === 'APPROVED' || state === 'CHANGES_REQUESTED' || state === 'DISMISSED')) last.set(who.login, { state, at: who.at })
   }
   let since: string | null = null
-  for (const { state, at } of last.values()) if (state === 'CHANGES_REQUESTED' && (!since || Date.parse(at) < Date.parse(since))) since = at
-  return since
+  let byViewer = false
+  for (const [login, { state, at }] of last) {
+    if (state !== 'CHANGES_REQUESTED') continue
+    if (viewer && login.toLowerCase() === viewer.toLowerCase()) byViewer = true
+    else if (!since || Date.parse(at) < Date.parse(since)) since = at
+  }
+  return { since, byViewer }
+}
+
+/** When the viewer was last asked for a review: by name, else through a team (GitHub doesn't say whose to every token). */
+function askedAt(n: Json, viewer: string | null): string | null {
+  let byName: string | null = null
+  let byTeam: string | null = null
+  for (const event of nodes(n.timelineItems)) {
+    const who = obj(event.requestedReviewer)
+    const at = str(event.createdAt)
+    if (viewer && str(who.login)?.toLowerCase() === viewer.toLowerCase()) byName = later(byName, at)
+    else if (who.__typename === 'Team') byTeam = later(byTeam, at)
+  }
+  return byName ?? byTeam
 }
 
 /** The newest comment from another person with no word from the viewer, and no push, after it. */
 function unansweredSince(n: Json, viewer: string | null, pushedAt: string | null): string | null {
   if (!viewer) return null
+  const me = viewer.toLowerCase()
   const all = [
     ...nodes(n.comments).map((c) => said(c)),
     // A review's own words; an approval's ask nothing.
     ...nodes(n.reviews).filter((r) => r.state !== 'APPROVED' && r.state !== 'PENDING' && !!str(r.body)?.trim()).map((r) => said(r, 'submittedAt')),
-    ...nodes(n.reviewThreads).filter((t) => t.isResolved !== true).map((t) => { const c = nodes(t.comments)[0]; return c ? said(c) : null }),
+    // A resolved thread asks nothing any more, but the viewer's reply in it still answers.
+    ...nodes(n.reviewThreads).flatMap((t) => nodes(t.comments).map((c) => said(c)).filter((s) => t.isResolved !== true || s?.login.toLowerCase() === me)),
   ].filter((s): s is Said => !!s)
-  const me = viewer.toLowerCase()
   let answered = pushedAt
   let asked: string | null = null
   for (const s of all) {
@@ -334,6 +355,7 @@ export function normalizePr(raw: unknown, viewer: string | null = null): ReviewP
   const assignees = nodes(n.assignees).filter((a) => str(a.login)).map((a) => ({ login: str(a.login)!, avatarUrl: str(a.avatarUrl) }))
   const byViewer = n.viewerDidAuthor === true
   const pushedAt = later(str(obj(obj(nodes(n.commits)[0]).commit).committedDate), str(n.createdAt))
+  const changes = changesAsked(n, viewer)
   return {
     id: str(n.id)!,
     repo: repoName,
@@ -362,9 +384,10 @@ export function normalizePr(raw: unknown, viewer: string | null = null): ReviewP
     byViewer,
     mine: byViewer || (!!viewer && assignees.some((a) => a.login.toLowerCase() === viewer.toLowerCase())),
     reviewAsked: false,
-    reviewAskedAt: str(obj(nodes(n.timelineItems)[0]).createdAt),
+    reviewAskedAt: askedAt(n, viewer),
     pushedAt,
-    changesAskedAt: changesAskedSince(n),
+    changesAskedAt: changes.since,
+    changesByViewer: changes.byViewer,
     unansweredAt: unansweredSince(n, viewer, pushedAt),
     linked: [],
   }

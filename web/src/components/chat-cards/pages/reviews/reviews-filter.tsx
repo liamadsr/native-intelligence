@@ -37,13 +37,12 @@ export function WhoseMenu({ value, onChange }: { value: ReviewSection; onChange:
         <SheetTrigger asChild>{trigger}</SheetTrigger>
         <SheetContent side="bottom" aria-describedby={undefined} className="rounded-t-3xl bg-popover px-3 pb-7 pt-5">
           <SheetTitle className="px-3 pb-2 text-lg font-semibold">{TITLE}</SheetTitle>
-          <div role="radiogroup" aria-label={TITLE}>
+          <div>
             {REVIEW_SECTIONS.map((section) => (
               <button
                 key={section}
                 type="button"
-                role="radio"
-                aria-checked={section === value}
+                aria-current={section === value || undefined}
                 data-reviews-section={section}
                 onClick={() => {
                   onChange(section)

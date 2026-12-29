@@ -47,7 +47,7 @@ const PR: ReviewPr = {
   reviewAsked: false,
   reviewAskedAt: null,
   pushedAt: null,
-  changesAskedAt: null,
+  changesAskedAt: null, changesByViewer: false,
   unansweredAt: null,
   labels: [],
   assignees: [],

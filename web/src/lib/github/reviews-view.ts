@@ -316,10 +316,10 @@ export function attentionGroups(
   const open = of('open')
   if (open.length) out.push({ key: 'open', label: ATTENTION_LABEL.open, items: items(open) })
   const quiet = of('quiet')
-  if (quiet.length) out.push({ key: 'quiet', label: ATTENTION_LABEL.quiet, items: items(quiet), metadata: { collapsed: true } })
+  if (quiet.length) out.push({ key: 'quiet', label: ATTENTION_LABEL.quiet, items: items(quiet) })
   if (opts.closed) {
     const { count, manual, note } = opts.closed
-    out.push({ key: 'closed', label: ATTENTION_LABEL.closed, items: items(of('closed')), metadata: { lazy: true, collapsed: false, count, manual, note } })
+    out.push({ key: 'closed', label: ATTENTION_LABEL.closed, items: items(of('closed')), metadata: { lazy: true, count, manual, note } })
   }
   return out
 }

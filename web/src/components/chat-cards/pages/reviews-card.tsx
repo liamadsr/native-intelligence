@@ -154,11 +154,12 @@ export default function ReviewsCard(props: PageCardProps) {
     return attentionGroups(flat, {
       emptyNote: state === 'closed' || narrowed ? null : tight ? 'Nothing needs you.' : 'Nothing needs you. Each one below comes up here when it’s your turn.',
       closed:
-        state === 'open' || (!closed.loading && !closed.failed && !closed.cursor && closedShown === 0)
+        state === 'open' || (closed.read && !closed.failed && !closed.cursor && closedShown === 0)
           ? null
-          : { count: closedCount, manual: narrowed, ...(closed.failed && closedShown === 0 ? { note: 'Could not load the closed ones. Refresh tries again.' } : {}) },
+          : // After a failed read only its button asks again, not the scroll.
+            { count: closedCount, manual: narrowed || closed.failed, ...(closed.failed && closedShown === 0 ? { note: 'Could not load the closed ones. Refresh tries again.' } : {}) },
     })
-  }, [ownGroups, picked.data, flat, state, narrowed, tight, closed.loading, closed.failed, closed.cursor, closedShown, closedCount])
+  }, [ownGroups, picked.data, flat, state, narrowed, tight, closed.read, closed.failed, closed.cursor, closedShown, closedCount])
   const listConfig = React.useMemo(() => (ownGroups ? { ...config, grouping: OWN_GROUPS } : config), [ownGroups, config])
   const groupLoadState = React.useMemo(
     () => ({ closed: { loading: closed.loading, hasMore: !!closed.cursor, loaded: !closed.loading } }),
@@ -204,9 +205,9 @@ export default function ReviewsCard(props: PageCardProps) {
     const grouped = data.length > 0 && 'items' in (data[0] as object)
     if (!grouped) return flat.map((r) => r.id)
     const seen = new Set<string>()
-    for (const g of data as GroupedResults[]) if (!folded.has(g.key)) for (const item of g.items) seen.add(item.id as string)
+    for (const g of data as GroupedResults[]) if (!ownGroups || !folded.has(g.key)) for (const item of g.items) seen.add(item.id as string)
     return [...seen]
-  }, [data, flat, folded])
+  }, [data, flat, folded, ownGroups])
   const [focusedId, setFocusedId] = React.useState<string | null>(null)
   const liveFocusedId = focusedId && ids.includes(focusedId) ? focusedId : null
   const keysOn = !openKey && !records.current
@@ -262,8 +263,9 @@ export default function ReviewsCard(props: PageCardProps) {
       <StateFilter value={state} onChange={setState} />
     </>
   )
-  const settled = !loading && !(state !== 'open' && closed.loading)
-  const nothing = !settled || (rows.length > 0 && flat.length > 0) || (state !== 'open' && closed.failed) ? null : nothingSays({ section, state, any: rows.length > 0, filtered: narrowed || config.filters.length > 0 })
+  const settled = !loading && (state === 'open' || closed.read)
+  // Older closed ones may still match: their button stays in reach.
+  const nothing = !settled || (rows.length > 0 && flat.length > 0) || (state !== 'open' && (closed.failed || !!closed.cursor)) ? null : nothingSays({ section, state, any: rows.length > 0, filtered: narrowed || config.filters.length > 0 })
 
   return (
     <div
@@ -364,7 +366,8 @@ export default function ReviewsCard(props: PageCardProps) {
                     config={listConfig}
                     onLoadGroup={ownGroups ? loadMoreClosed : undefined}
                     groupLoadState={groupLoadState}
-                    onGroupToggle={onGroupToggle}
+                    foldedGroups={ownGroups ? folded : undefined}
+                    onGroupToggle={ownGroups ? onGroupToggle : undefined}
                     selectedItemId={openKey}
                     onItemSelect={onItemSelect}
                   />

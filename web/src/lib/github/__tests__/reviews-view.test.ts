@@ -13,7 +13,7 @@ const pr = (n: number, over: Partial<ReviewPr> = {}): ReviewPr => ({
   mergeable: 'MERGEABLE', mergeState: 'CLEAN', reviewDecision: 'APPROVED', checks: 'SUCCESS', createdAt: `2026-11-${10 + n}T10:00:00Z`,
   updatedAt: `2026-11-${20 - n}T10:00:00Z`, additions: n * 10, deletions: n, changedFiles: 1, headRef: 'b', headSha: 'd'.repeat(40), baseRef: 'main',
   author: { login: 'dana', avatarUrl: null }, labels: [], assignees: [], permission: 'WRITE', mergeMethods: ['squash'], linked: [],
-  byViewer: false, mine: false, reviewAsked: false, reviewAskedAt: null, pushedAt: null, changesAskedAt: null, unansweredAt: null, ...over,
+  byViewer: false, mine: false, reviewAsked: false, reviewAskedAt: null, pushedAt: null, changesAskedAt: null, changesByViewer: false, unansweredAt: null, ...over,
 })
 
 const f = (field: string, operator: ViewFilter['operator'], value: ViewFilter['value'], conjunction?: 'and' | 'or'): ViewFilter => ({ id: field + operator, field, operator, value, conjunction })
