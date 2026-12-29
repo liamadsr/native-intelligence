@@ -69,6 +69,7 @@ describe.skipIf(!PGlite)('migration 748 on PGlite (applied twice)', () => {
     expect((await db.query<{ n: number }>('select count(*)::int as n from public.lead where texted_at is null')).rows[0].n).toBe(1)
     await db.query(`select ${LEAD_COLUMNS} from public.lead`)
     await db.query('select brings_work from public.data_form')
+    await db.query('select answers_held from public.agent_guest')
   })
 
   describe('rules', () => {

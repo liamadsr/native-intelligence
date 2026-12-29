@@ -38,6 +38,12 @@ describe('the text about a lead', () => {
     }
   })
 
+  it('a lead a day old is on the page, never a late text', async () => {
+    const s = setup([formLead({ last_contact_at: later(-60 * 30) })])
+    expect(await s.run()).toBe(0)
+    expect(s.tables.lead[0].texted_at).toBeTruthy()
+  })
+
   it('waits for the morning, and is tried again when the send fails for now', async () => {
     const night = setup([formLead()], { zone: 'Asia/Tokyo' })
     expect(await night.run()).toBe(0)
@@ -106,6 +112,19 @@ describe('someone who texts the business', () => {
     expect(await heldForLead(s.db, 'g-1', 'Yes, we pick up in Brooklyn.', s.deps)).toBe(true)
     expect(s.tables.lead[0].reply_text).toBe('Yes, we pick up in Brooklyn.')
     expect(s.bodies()[0]).toContain('Reply YES to text it to')
+  })
+  it('a second answer before the yes is asked again with its own words', async () => {
+    const s = setup([lead({ source: 'text', guest_id: 'g-1', reach_phone: '+19175550188', reply_text: 'Old', texted_at: T0, approval_id: 'ap-0' })])
+    expect(await heldForLead(s.db, 'g-1', 'New words.', s.deps)).toBe(true)
+    expect(s.bodies()).toHaveLength(1)
+    expect(s.bodies()[0]).toContain('“New words.”')
+    expect(s.tables.lead[0].approval_id).toBe('ap-1')
+  })
+  it('an answer finished after the owner answered, or they booked, is dropped: never sent without a yes', async () => {
+    const s = setup([lead({ guest_id: 'g-1', turn: 'theirs', waiting_since: null })], { tables: { agent_guest: [{ id: 'g-1', answers_held: true }] } })
+    expect(await heldForLead(s.db, 'g-1', 'Hello', s.deps)).toBe(true)
+    expect(s.text).not.toHaveBeenCalled()
+    expect(s.tables.lead[0].reply_text).toBeNull()
   })
   it('a customer with no open lead is answered as before', async () => {
     const s = setup([lead({ guest_id: 'g-1', turn: 'theirs', waiting_since: null })])

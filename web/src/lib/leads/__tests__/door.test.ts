@@ -1,6 +1,6 @@
 /** The one front door: one person, one row, whichever way they get in touch. */
 import { describe, expect, it, vi } from 'vitest'
-import { arriveAtDoor, cancelLeadBooking, takeArrival, type Arrival } from '../door'
+import { arriveAtDoor, cancelLeadBooking, doorAnswer, takeArrival, type Arrival } from '../door'
 import { ANA, contact, deal, later, lead, leadsDb, T0, WS, type Tables } from './fixtures'
 
 const MARCUS = { name: 'Marcus Bell', email: 'marcus@example.com', phone: '+16465550117' }
@@ -52,6 +52,48 @@ describe('one row per person', () => {
     const { take, tables } = setup({ contact: [contact({ email: 'marcus@example.com' })], lead: [lead({ turn: 'theirs', waiting_since: null, source: 'phone' })] }, 'won')
     expect(await take(arrival({ at: later(60) }))).toMatchObject({ outcome: 'reopened' })
     expect(tables.lead[0]).toMatchObject({ source: 'form', later_sources: [], turn: 'yours', opened_at: later(60) })
+  })
+})
+
+describe('an address on a contact the person can’t see', () => {
+  it('is a lead all the same, on a contact without it, and the next form finds it', async () => {
+    const { take, tables, db } = setup({ contact: [contact({ id: 'c-ben', email: 'marcus@example.com', hidden: true })] })
+    const from = db.from.bind(db)
+    // contact_workspace_id_email_key, which the in-memory database doesn't know.
+    vi.spyOn(db, 'from').mockImplementation(((table: string) => {
+      const q = from(table)
+      if (table !== 'contact') return q
+      const insert = q.insert.bind(q)
+      return Object.assign(q, { insert: (row: { email: string | null }) => row.email ? { select: () => ({ single: async () => ({ data: null, error: { code: '23505', message: 'duplicate key' } }) }) } : insert(row as never) })
+    }) as never)
+    await take(arrival())
+    await take(arrival({ at: later(60), request: 'And a second one' }))
+    expect(tables.contact).toHaveLength(2)
+    expect(tables.contact[1]).toMatchObject({ full_name: 'Marcus Bell', email: null })
+    expect(tables.lead).toHaveLength(1)
+    expect(tables.lead[0]).toMatchObject({ reach_email: 'marcus@example.com', contact_id: tables.contact[1].id })
+  })
+})
+
+describe('a text’s arrival', () => {
+  it('tells nobody to list from not being able to tell', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { db } = setup()
+    expect(await doorAnswer(db, arrival({ source: 'text', onlyIfOpen: true }))).toBe('none')
+    expect(await doorAnswer({ from: () => { throw new Error('down') } } as never, arrival({ source: 'text' }))).toBe('failed')
+  })
+})
+
+describe('writing again before the yes', () => {
+  it('asks the person anew, and a text waits for its own answer', async () => {
+    const { take, tables } = setup({ contact: [contact({ phone: '+16465550117' })], lead: [lead({ reply_text: 'Old words', texted_at: T0, approval_id: 'ap-1' })], tool_approval: [{ id: 'ap-1', status: 'answered' }] })
+    await take(arrival({ source: 'text', at: later(5), guestId: 'g-1' }))
+    expect(tables.lead[0]).toMatchObject({ turn: 'yours', waiting_since: T0, texted_at: null, approval_id: null, reply_text: null })
+  })
+  it('another member’s mailbox never becomes the one a reply goes out from', async () => {
+    const { take, tables } = setup({ contact: [contact({ email: 'marcus@example.com' })], lead: [lead({ turn: 'theirs', waiting_since: null })] })
+    await take(arrival({ userId: 'user-ben', at: later(5), reach: { accountId: 'acc-ben', provider: 'google' } }))
+    expect(tables.lead[0]).toMatchObject({ user_id: ANA, account_id: null })
   })
 })
 

@@ -3,9 +3,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { NextRequest, NextResponse } from 'next/server'
 import { contact, lead, leadsDb, mailLead, WS, ANA, type Tables } from '@/lib/leads/__tests__/fixtures'
 
-const h = vi.hoisted(() => ({ db: null as unknown, role: 'owner', signedIn: true, deals: new Map<string, unknown>(), send: vi.fn(), write: vi.fn(), pass: vi.fn(async () => ({ looked: 0, new: 0, waiting: 0 })) }))
+const h = vi.hoisted(() => ({ db: null as unknown, role: 'owner', signedIn: true, deals: new Map<string, unknown>(), event: vi.fn(async () => ({ ids: [] })), send: vi.fn(), write: vi.fn(), pass: vi.fn(async () => ({ looked: 0, new: 0, waiting: 0 })) }))
 const auth = () => (h.signedIn ? { supabase: h.db, user: { id: ANA }, workspaceId: WS, member: { id: 'member-ana', role: h.role } } : NextResponse.json({ error: 'Unauthorized' }, { status: 401 }))
 vi.mock('@/lib/api-auth', () => ({ requireWorkspace: async () => auth(), requireWorkspaceMember: async () => auth() }))
+vi.mock('@/lib/inngest/client', () => ({ inngest: { send: h.event, createFunction: vi.fn() } }))
 vi.mock('@/lib/admin', () => ({ getServiceClient: () => h.db }))
 vi.mock('@/lib/leads/send', () => ({ sendLeadReply: h.send }))
 vi.mock('@/lib/leads/reply', async (original) => ({ ...(await original<object>()), writeLeadReply: h.write }))
@@ -18,6 +19,7 @@ import { GET as readSettings, PATCH as saveSettings } from '../settings/route'
 import { GET as count } from '../count/route'
 import { GET as readOne, PATCH as change } from '../[contactId]/route'
 import { POST as send } from '../[contactId]/send/route'
+import { POST as tryOne } from '../test/route'
 import { POST as answered } from '../[contactId]/answered/route'
 
 const DANA = 'c1000000-0000-4000-8000-0000000000c1'
@@ -114,5 +116,29 @@ describe('one lead', () => {
   })
   it('counts who is waiting', async () => {
     expect(await (await count()).json()).toEqual({ waiting: 1 })
+  })
+})
+
+describe('the one front door', () => {
+  it('a reply on no mail thread is sent with no draft; a missing one is refused', async () => {
+    expect((await send(req({ draft_id: null, text: 'Hi' }), at())).status).toBe(200)
+    expect(h.send).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ contact_id: DANA }), ANA, { draftId: null, text: 'Hi', again: false })
+    expect((await send(req({ text: 'Hi' }), at())).status).toBe(400)
+  })
+
+  it('"No, keep them apart" is kept', async () => {
+    setup({ lead: [lead({ contact_id: DANA, maybe_same_as: 'c-old' })] })
+    expect((await change(req({ maybe_same_as: null }, 'PATCH'), at())).status).toBe(200)
+    expect(tables.lead[0].maybe_same_as).toBeNull()
+  })
+
+  it('a test lead is one per person, however often it is pressed', async () => {
+    setup({ contact: [], lead: [] })
+    for (const kind of ['lead', 'lead', 'booking']) expect((await tryOne(req({ kind }))).status).toBe(201)
+    expect(tables.contact).toHaveLength(1)
+    expect(tables.lead).toHaveLength(1)
+    expect(tables.lead[0]).toMatchObject({ source: 'booking', turn: 'theirs' })
+    expect(tables.lead[0].booked_for).toBeTruthy()
+    expect((await tryOne(req({ kind: 'other' }))).status).toBe(400)
   })
 })

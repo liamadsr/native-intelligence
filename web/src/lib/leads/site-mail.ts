@@ -33,6 +33,8 @@ const BOOKING_NOUN = '(?:booking|appointment|reservation|pick-?up|consultation|v
 const CANCELLED = new RegExp(`\\b${BOOKING_NOUN}\\b[^\\n]{0,40}\\bcancell?ed\\b|\\bcancell?(?:ed|ation)\\b[^\\n]{0,40}\\b${BOOKING_NOUN}\\b`, 'i')
 const MOVED = new RegExp(`\\b${BOOKING_NOUN}\\b[^\\n]{0,40}\\b(?:moved|rescheduled|changed)\\b|\\b(?:rescheduled|moved|changed)\\b[^\\n]{0,20}\\b${BOOKING_NOUN}\\b`, 'i')
 const BOOKED = new RegExp(`\\b(?:new|online|website|web|confirmed)\\b[^\\n]{0,24}\\b${BOOKING_NOUN}\\b|\\b${BOOKING_NOUN}\\b[^\\n]{0,24}\\b(?:confirmed|booked|received|scheduled)\\b|\\bcall to confirm\\b`, 'i')
+const OWN_BOOKING = new RegExp(`\\byour\\b[^\\n]{0,30}\\b${BOOKING_NOUN}\\b`, 'i')
+const ASKED = /\b(?:request(?:ed|s)?|enquiry|inquiry|quote|estimate|pending)\b/i
 const FORM =
   /\b(?:contact|quote|estimate|enquiry|inquiry|website|web|lead|request)[ -]form\b|\bform (?:submission|message|response|entry|enquiry|inquiry)\b|\bnew (?:submission|enquiry|inquiry|lead|message from your (?:web)?site)\b|\b(?:new|website|online)\b[^\n]{0,24}\b(?:quote|estimate|call-?back|contact) request\b|\b(?:quote|estimate|call-?back) request\b[^\n]{0,4}(?:[-:–—]|from\b)/i
 
@@ -41,9 +43,12 @@ export function siteMailKind(subject: string | null | undefined): SiteMailKind |
   const s = (subject ?? '').replace(/\s+/g, ' ').trim()
   // An answer or a forward is a person's, whatever it answers.
   if (!s || /^(?:re|fwd?|aw|sv)\s*:/i.test(s)) return null
+  // "Your appointment is confirmed" is the person's own, from their dentist: they are the customer there.
+  if (OWN_BOOKING.test(s)) return null
   if (CANCELLED.test(s)) return 'cancelled'
   if (MOVED.test(s)) return 'moved'
-  if (BOOKED.test(s)) return 'booked'
+  // Asked for, not made: someone waits for an answer.
+  if (BOOKED.test(s)) return ASKED.test(s) && !/\bconfirmed\b/i.test(s) ? 'form' : 'booked'
   return FORM.test(s) ? 'form' : null
 }
 
@@ -156,7 +161,7 @@ const line = (v: string | null): string | null => {
  */
 export function readSiteMail(
   message: Pick<EmailMessageForAI, 'from' | 'subject' | 'bodyText'> & { replyTo?: string },
-  opts: { timeZone: string; sentAt: number; own?: ReadonlySet<string> },
+  opts: { timeZone: string; sentAt: number; own?: ReadonlySet<string>; /** The mailbox's person: a booking in their name is their own. */ ownName?: string | null },
 ): SiteMail | null {
   const kind = siteMailKind(message.subject)
   if (!kind) return null
@@ -177,8 +182,19 @@ export function readSiteMail(
 
   const name = one(v.name, 80) ?? one([one(v.first, 40), one(v.last, 40)].filter(Boolean).join(' '), 80)
   const said = line(one(v.message, 600))
+  const same = (a: string, b: string) => a.toLowerCase().replace(/\s+/g, ' ').trim() === b.toLowerCase().replace(/\s+/g, ' ').trim()
+  const fromOwn = own(from)
+  // In their name or to their address, from somebody else's site: something they signed up for or booked themselves.
+  if (!fromOwn && (own(typed) || (name && opts.ownName && same(name, opts.ownName)))) return null
+  if (kind === 'form') {
+    // A newsletter's footer has a phone too: a form says who, or what they wrote.
+    const digits = phone ? phoneKey(phone) : null
+    if (!name && !said && !fromOwn && !(digits && (message.subject ?? '').replace(/\D/g, '').includes(digits))) return null
+  } else if (!name && !email) return null // The number on a restaurant's mail is the restaurant's.
   const total = /[$€£]\s?\d[\d,]*(?:\.\d{2})?/.exec(v.total ?? '')?.[0]?.replace(/\.00$/, '') ?? null
-  const at = kind === 'form' || kind === 'cancelled' ? null : bookedTimeIn(`${message.subject ?? ''}\n${v.when ? `${v.when} ${v.time ?? ''}` : ''}\n${body}`, opts.timeZone, opts.sentAt)
+  // Only a time the subject or a date's own label gives: a "Submitted" stamp is not when they come. One already past is no booking to expect.
+  const stated = kind === 'form' ? null : bookedTimeIn(message.subject ?? '', opts.timeZone, opts.sentAt) ?? (v.when ? bookedTimeIn(`${v.when} ${v.time ?? ''}`, opts.timeZone, opts.sentAt) : null)
+  const at = stated && (kind === 'cancelled' || Date.parse(stated) > opts.sentAt) ? stated : null
   return {
     kind,
     name: name && /\p{L}/u.test(name) && !/@/.test(name) ? name.replace(/[<>]/g, '') : null,

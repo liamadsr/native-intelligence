@@ -82,13 +82,13 @@ export default function LeadsSettingsPage() {
     )
   }
   const connect = (label: string, path: string) => (
-    <Button size="sm" variant="outline" onClick={() => openSettings(path)}>
+    <Button size="sm" variant="secondary" onClick={() => openSettings(path)}>
       {label}
     </Button>
   )
   const canTest = !!settings?.booking && !!ways && !ways.last.booking
   const test = (kind: 'lead' | 'booking', label: string) => (
-    <Button size="sm" variant="outline" disabled={testing} onClick={() => void sendTest(kind)}>
+    <Button size="sm" variant="secondary" disabled={testing} onClick={() => void sendTest(kind)}>
       {label}
     </Button>
   )

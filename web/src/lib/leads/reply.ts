@@ -18,6 +18,7 @@ import { wrapUntrusted } from '@/lib/email/untrusted'
 import { dailyCapCheck, arrivalGate } from '@/lib/email/arrival-drafts'
 import { generateEmailDrafts } from '@/lib/crm/email-drafts'
 import { getBusinessProfile, getQuote } from '@/lib/customers/store'
+import { dropLeadApproval } from './store'
 import { quoteSummary } from '@/lib/customers/types'
 import { chatgptPlanFor } from '@/lib/chatgpt/plan-route'
 import { leadsAway } from './away'
@@ -181,14 +182,19 @@ export async function writeLeadReply(db: SupabaseClient, lead: LeadRow, opts: { 
 
 /**
  * The assistant's answer to someone who texted the business's number, kept as
- * the drafted reply of their open lead: it goes out on the person's yes. False
- * when no lead of theirs waits, and the answer goes out as before. Throws when
+ * the drafted reply of their open lead: it goes out on the person's yes. Null
+ * when no lead of theirs waits. Throws when
  * it can't be told, so an answer that needs a yes is never sent without one.
  */
 export async function holdLeadReply(db: SupabaseClient, guestId: string, text: string): Promise<LeadRow | null> {
+  // New words need their own yes: the ask before them is taken back.
+  const { data: asked, error: unread } = await db.from('lead').select('approval_id').eq('guest_id', guestId).eq('turn', 'yours').limit(1)
+  if (unread) throw new Error(unread.message)
+  const old = (asked as Array<{ approval_id: string | null }> | null)?.[0]?.approval_id
+  if (old) await dropLeadApproval(db, old)
   const { data, error } = await db
     .from('lead')
-    .update({ reply_text: text.trim().slice(0, REPLY_MAX), updated_at: new Date().toISOString() })
+    .update({ reply_text: text.trim().slice(0, REPLY_MAX), texted_at: null, approval_id: null, updated_at: new Date().toISOString() })
     .eq('guest_id', guestId)
     .eq('turn', 'yours')
     .select(LEAD_COLUMNS)

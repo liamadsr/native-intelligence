@@ -105,8 +105,8 @@ export function supabaseReceiveQuoteDeps(supabase: SupabaseClient): ReceiveQuote
     insertQuote: (args, quote) => insertQuote(supabase, args, quote),
     recordEvents: (inputs) => recordAgentEvents(inputs, supabase),
     emitFlow: (args) => emitQuoteReceived(args),
-    takeLead: async ({ ownerUserId, quote, newContact }) =>
-      (await arriveAtDoor(supabase, {
+    takeLead: async ({ ownerUserId, quote, newContact }) => {
+      const taken = await arriveAtDoor(supabase, {
         workspaceId: quote.workspaceId,
         userId: ownerUserId,
         source: 'form',
@@ -115,6 +115,9 @@ export function supabaseReceiveQuoteDeps(supabase: SupabaseClient): ReceiveQuote
         request: [quote.notes, quoteSummary(quote)].filter(Boolean).join('. ') || null,
         reach: { subject: 'Your quote' },
         quoteId: quote.id,
-      })) !== null,
+      })
+      // Someone already on the list is not told of again there: this quote is.
+      return taken?.outcome === 'new' || taken?.outcome === 'reopened'
+    },
   }
 }

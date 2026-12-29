@@ -154,7 +154,7 @@ export async function textedAsksAwaiting(supabase: SupabaseClient, userId: strin
   }
   if (run.length === 0) return []
   const newest = Date.parse(run[0].created_at)
-  if (!Number.isFinite(newest) || now - newest > PLAIN_ANSWER_WINDOW_MS) return []
+  if (!Number.isFinite(newest)) return []
   // The agent's reply or a notice after the ask: a "yes" now answers that.
   const { count, error: sinceError } = await supabase
     .from('sms_message')
@@ -170,14 +170,17 @@ export async function textedAsksAwaiting(supabase: SupabaseClient, userId: strin
     .from('tool_approval')
     .select('id, card_id, workspace_id, status, expires_at, context')
     .eq('user_id', userId)
-    .eq('status', 'pending')
     .in('id', batch)
   if (rowError) throw new Error(`tool_approval read failed: ${rowError.message}`)
   const isLead = (r: { context?: unknown }) => !!(r.context as { leadReply?: unknown } | null | undefined)?.leadReply
-  const found = (rows ?? []) as Array<{ id: string; card_id: string | null; workspace_id: string; expires_at: string | null; context?: unknown }>
+  const found = (rows ?? []) as Array<{ id: string; card_id: string | null; workspace_id: string; status: string; expires_at: string | null; context?: unknown }>
   // The newest ask, and whether it was a lead's: then it is the only one meant; else no lead's is.
+  // Read whatever its status: once a lead's reply is sent or taken back, a second yes answers nothing, never the ask before it.
   const newestIsLead = found.some((r) => r.id === run[0].ref_id && isLead(r))
+  // A lead's text says "Reply YES": it stands while it is the last thing texted and the ask lives. Any other ask, an hour.
+  if (!newestIsLead && now - newest > PLAIN_ANSWER_WINDOW_MS) return []
   return found
+    .filter((r) => r.status === 'pending')
     .filter((r) => (newestIsLead ? r.id === run[0].ref_id : !isLead(r)))
     .filter((r) => typeof r.card_id === 'string' && !(r.expires_at && Date.parse(r.expires_at) <= now))
     .map((r) => ({ approvalId: r.id, cardId: r.card_id as string, workspaceId: r.workspace_id, ...(needsReplyCode(r.context) ? { needsCode: true as const } : {}) }))

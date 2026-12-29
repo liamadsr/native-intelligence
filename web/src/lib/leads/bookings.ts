@@ -45,9 +45,9 @@ export async function bookingOnLeads(db: SupabaseClient, b: BookedHere): Promise
   }
 }
 
-export async function bookingOffLeads(db: SupabaseClient, b: Pick<BookedHere, 'workspaceId' | 'userId' | 'contactId' | 'email' | 'phone'>): Promise<void> {
+export async function bookingOffLeads(db: SupabaseClient, b: Pick<BookedHere, 'workspaceId' | 'userId' | 'contactId' | 'email' | 'phone' | 'startsAt' | 'kind'>): Promise<void> {
   try {
-    await cancelLeadBooking(db, { ...b, at: new Date().toISOString() })
+    await cancelLeadBooking(db, { workspaceId: b.workspaceId, userId: b.userId, contactId: b.contactId, email: b.email, phone: b.phone, at: new Date().toISOString(), bookedFor: b.startsAt, noDeal: b.kind === 'call' })
   } catch (err) {
     console.error('[leads] a cancelled booking was not taken off Leads:', err instanceof Error ? err.message : err)
   }

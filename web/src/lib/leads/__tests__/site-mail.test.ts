@@ -44,6 +44,27 @@ describe('readSiteMail', () => {
   })
 })
 
+describe('what only looks like a customer', () => {
+  it.each(['New appointment request from Jane Roe', 'New booking request', 'New consultation request', 'New booking inquiry'])('%s is asked for, not booked', (s) => expect(siteMailKind(s)).toBe('form'))
+  it.each(['Your appointment is confirmed', 'Your reservation at Luna has been cancelled', 'Confirmed: your booking'])('%s is the person’s own', (s) => expect(siteMailKind(s)).toBeNull())
+
+  const outside = (over: object) => mail({ from: 'Salon <hello@salon.example>', replyTo: undefined, ...over })
+  it('an appointment in the person’s own name or address, or a restaurant’s with only its number', () => {
+    const subject = 'Appointment confirmed: Sat, Jan 2 at 10:00 AM'
+    expect(readSiteMail(outside({ subject, bodyText: 'Name: Ana Ortiz\nPhone: (212) 555-0100' }), { ...NY, ownName: 'Ana Ortiz' })).toBeNull()
+    expect(readSiteMail(outside({ subject, bodyText: 'Name: A. Ortiz\nEmail: shop@brightweave.example\nPhone: (212) 555-0100' }), NY)).toBeNull()
+    expect(readSiteMail(outside({ subject, bodyText: 'See you soon!\nPhone: (212) 555-0100' }), NY)).toBeNull()
+  })
+  it('a newsletter about forms', () => expect(readSiteMail(outside({ subject: 'New lead form templates', bodyText: 'Our best ones yet.\nPhone: (212) 555-0100' }), NY)).toBeNull())
+  it('a call-back request that is only a number still counts', () => expect(readSiteMail(mail({ subject: 'Call-back request: (917) 555-0142', bodyText: 'Phone: (917) 555-0142', replyTo: undefined }), NY)).toMatchObject({ kind: 'form' }))
+
+  it('a "Submitted" stamp, or a time gone by, is not when they come', () => {
+    expect(readSiteMail(mail({ subject: 'New booking: Helen Osei', bodyText: 'Name: Helen Osei\nEmail: helen@example.com\nSubmitted: 12/29/2026 3:02 PM' }), NY)!.at).toBeNull()
+    expect(readSiteMail(mail({ subject: 'New booking: Helen Osei, Dec 28 at 10:00 AM', bodyText: 'Name: Helen Osei\nEmail: helen@example.com' }), NY)!.at).toBeNull()
+    expect(readSiteMail(mail({ subject: 'New booking: Helen Osei', bodyText: 'Name: Helen Osei\nEmail: helen@example.com\nDate: Jan 2, 2027\nTime: 10:00 AM' }), NY)!.at).toBe('2027-01-02T15:00:00.000Z')
+  })
+})
+
 describe('bookedTimeIn', () => {
   it('reads the day and time on the business’s clock, rolling into next year', () => {
     expect(bookedTimeIn('Sat, Jan 2 at 10:00 AM', 'America/New_York', SENT)).toBe('2027-01-02T15:00:00.000Z')

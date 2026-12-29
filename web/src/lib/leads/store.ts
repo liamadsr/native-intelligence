@@ -154,15 +154,20 @@ export async function recordLeadContact(db: SupabaseClient, input: LeadContact):
       Object.assign(patch, { turn: 'yours', waiting_since: input.at, nudged_at: null, reply_text: null, sending_at: null, send_ref: null })
       // Somebody new to tell the person about by text, with its own reply.
       Object.assign(patch, { texted_at: null, approval_id: null })
-      if (input.offMail && !input.mail) Object.assign(patch, { provider: null, account_id: null, provider_thread_id: null, ...mailboxPatch(input.reach), ...(input.guestId ? {} : { guest_id: null }) })
+      if (input.offMail && !input.mail) Object.assign(patch, { provider: null, account_id: null, provider_thread_id: null, ...(input.reopen || input.userId === current.user_id ? mailboxPatch(input.reach) : {}), ...(input.guestId ? {} : { guest_id: null }) })
       if (input.request) patch.request = clip(input.request, 200)
-    } else if (!current.request && input.request) patch.request = clip(input.request, 200)
+    } else {
+      if (!current.request && input.request) patch.request = clip(input.request, 200)
+      // They wrote again before the yes: the old one no longer sends, so the person is asked anew. A text's own answer is on its way.
+      Object.assign(patch, { texted_at: null, approval_id: null, ...(input.guestId ? { reply_text: null } : {}) })
+    }
     if (input.reopen) Object.assign(patch, { opened_at: input.at, source: input.source, later_sources: [], user_id: input.userId, notified_at: null, booked_for: null, booked_what: null })
 
     const { data, error } = await db.from('lead').update(patch).eq('id', current.id).eq('turn', current.turn).eq('last_contact_at', current.last_contact_at).select(LEAD_COLUMNS)
     if (error) throw new Error(error.message)
     const row = (data as unknown as LeadRow[] | null)?.[0]
     if (!row) continue // It changed under us: read it again.
+    if (current.approval_id) await dropLeadApproval(db, current.approval_id)
     // The follow-up date the last answer set has done its work: they wrote back.
     if (!waiting && current.answered_at) await clearOwnFollowUp(db, input.contactId, current.answered_at)
     await tellScreens(db, input.contactId)
@@ -250,6 +255,7 @@ export async function recordLeadBooking(db: SupabaseClient, input: LeadBooking):
     if (error) throw new Error(error.message)
     const row = (data as unknown as LeadRow[] | null)?.[0]
     if (!row) continue
+    if (current.approval_id) await dropLeadApproval(db, current.approval_id)
     await tellScreens(db, input.contactId)
     return { lead: row, outcome: input.reopen ? 'reopened' : 'again' }
   }
@@ -257,12 +263,14 @@ export async function recordLeadBooking(db: SupabaseClient, input: LeadBooking):
 }
 
 /** A booking called off: nobody is expected any more. Returns the lead when it had one. */
-export async function clearLeadBooking(db: SupabaseClient, contactId: string, at: string, messageId?: string | null): Promise<LeadRow | null> {
+export async function clearLeadBooking(db: SupabaseClient, contactId: string, at: string, messageId?: string | null, bookedFor?: string | null): Promise<LeadRow | null> {
+  const now = await leadOfContact(db, contactId)
+  if (!now?.booked_for || (bookedFor && Date.parse(bookedFor) !== Date.parse(now.booked_for))) return null
   const { data, error } = await db
     .from('lead')
     .update({ booked_for: null, last_contact_at: at, ...(messageId ? { last_message_id: messageId } : {}), updated_at: new Date().toISOString() })
     .eq('contact_id', contactId)
-    .not('booked_for', 'is', null)
+    .eq('booked_for', now.booked_for)
     .lte('last_contact_at', at)
     .select(LEAD_COLUMNS)
   if (error) throw new Error(error.message)

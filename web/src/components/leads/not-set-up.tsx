@@ -28,7 +28,7 @@ export function LeadsNotSetUp() {
               <p className="text-sm font-medium">{title}</p>
               <p className="text-sm text-muted-foreground">{line}</p>
             </div>
-            <Button size="sm" variant="outline" onClick={() => openSettings(settings)}>
+            <Button size="sm" variant="secondary" onClick={() => openSettings(settings)}>
               {button}
             </Button>
           </li>

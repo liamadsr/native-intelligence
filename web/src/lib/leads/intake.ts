@@ -337,6 +337,8 @@ export async function takeLeadsFromMail(db: SupabaseClient, args: LeadMailArgs, 
     for (const row of candidates.slice(LEAD_READS_PER_PASS)) taken.add(row.provider_thread_id)
     if (!candidates.length) return taken
     const timeZone = await (deps.timeZone ?? (async (d, who) => (await readMemberTimeZone(d, who)).timeZone))(db, { workspaceId, userId })
+    const { data: me } = await db.from('member').select('display_name').eq('workspace_id', workspaceId).eq('user_id', userId).maybeSingle()
+    const ownName = (me as { display_name?: string | null } | null)?.display_name ?? null
     for (const row of candidates.slice(0, LEAD_READS_PER_PASS)) {
       const threadId = row.provider_thread_id
       try {
@@ -346,7 +348,7 @@ export async function takeLeadsFromMail(db: SupabaseClient, args: LeadMailArgs, 
         // Two people's forms can share a subject, and so a thread: the ones this close together are all read.
         for (const message of sent.filter((m) => newest - Date.parse(sentAt(m) ?? '') <= ALERT_BURST_MS)) {
           const when = sentAt(message)!
-          const site = readSiteMail(message, { timeZone, sentAt: Date.parse(when), own })
+          const site = readSiteMail(message, { timeZone, sentAt: Date.parse(when), own, ownName })
           if (!site) continue
           taken.add(threadId)
           const id = await takeSite(site, message, when, timeZone)
@@ -366,7 +368,7 @@ export async function takeLeadsFromMail(db: SupabaseClient, args: LeadMailArgs, 
     const messageId = message.messageId ?? null
     const who = { name: site.name, email: site.email, phone: site.phone }
     if (site.kind === 'cancelled') {
-      await cancelLeadBooking(db, { workspaceId, userId, email: site.email, phone: site.phone, at: when, messageId })
+      await cancelLeadBooking(db, { workspaceId, userId, email: site.email, phone: site.phone, at: when, messageId, bookedFor: site.at })
       return null
     }
     // A move that names no time can't be shown: the site's own mail says it.

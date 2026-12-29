@@ -38,7 +38,7 @@ import { findContactByEmailOrPhone } from './contacts'
 import { ensureCustomerGuest } from './customer-guests'
 import type { BusinessNumber } from './numbers'
 import { openRemindersForPhone } from './reminder-store'
-import { arriveAtDoor } from '@/lib/leads/door'
+import { doorAnswer } from '@/lib/leads/door'
 import { businessName, getBusinessProfile } from './store'
 
 const DAY_MS = 24 * 60 * 60_000
@@ -67,6 +67,8 @@ export interface BusinessTextDeps {
   deliver(args: { guest: AgentGuest; text: string; sid: string }): Promise<void>
   /** Puts someone who texts on Leads: a new person, or one whose lead is open. True when their answer waits for the owner. */
   takeLead?(args: { number: BusinessNumber; guest: AgentGuest; created: boolean; text: string; sid: string }): Promise<boolean>
+  /** Keeps whether the answer to this text needs the owner's yes (agent_guest.answers_held, 748). */
+  holdAnswers?(guestId: string, held: boolean): Promise<void>
   /** Whether the business texted this number a reminder lately (their first text answers it: no welcome). */
   wasReminded?(workspaceId: string, phone: string): Promise<boolean>
 }
@@ -135,6 +137,7 @@ export async function handleBusinessText(
   const reminded = created ? ((await deps.wasReminded?.(number.workspaceId, phone).catch(() => false)) ?? false) : false
   // On Leads before the assistant reads it: its answer finds the lead that holds it.
   const held = reminded ? false : ((await deps.takeLead?.({ number, guest, created, text, sid })) ?? false)
+  await deps.holdAnswers?.(guest.id, held)
   await deps.deliver({ guest, text, sid })
   if (!created || reminded) return { outcome: 'customer_queued', reply: null }
   const [name, kind] = await Promise.all([deps.businessName(number.workspaceId), deps.bookingKind(number.workspaceId)])
@@ -169,7 +172,7 @@ export function supabaseBusinessTextDeps(
       await touchGuestInbound(supabase, guest.id)
     },
     takeLead: async ({ number, guest, created, text, sid }) =>
-      (await arriveAtDoor(supabase, {
+      (await doorAnswer(supabase, {
         workspaceId: number.workspaceId,
         userId: number.ownerUserId,
         source: 'text',
@@ -179,7 +182,11 @@ export function supabaseBusinessTextDeps(
         messageId: `sms:${sid}`,
         guestId: guest.id,
         onlyIfOpen: !created,
-      })) !== null,
+      })) !== 'none',
+    holdAnswers: async (guestId, held) => {
+      const { error } = await supabase.from('agent_guest').update({ answers_held: held }).eq('id', guestId)
+      if (error) throw new Error(`agent_guest update failed: ${error.message}`)
+    },
     wasReminded: async (workspaceId, phone) => (await openRemindersForPhone(supabase, workspaceId, phone)).length > 0,
   }
 }

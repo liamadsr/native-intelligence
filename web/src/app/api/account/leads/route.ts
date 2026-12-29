@@ -17,7 +17,7 @@ export async function GET(): Promise<Response> {
   try {
     const [leads, settings] = await Promise.all([listLeads(auth.supabase, auth.workspaceId), readLeadSettings(auth.supabase, auth.workspaceId)])
     // An empty page says how to be reached, when nothing is set up yet.
-    const notSetUp = leads.length === 0 && noWaysIn(await readLeadWays(auth.supabase, auth.workspaceId, auth.user.id))
+    const notSetUp = leads.length === 0 && noWaysIn(await readLeadWays(auth.supabase, getServiceClient(), auth.workspaceId, auth.user.id))
     return NextResponse.json({ leads, nudge_minutes: settings.nudge_minutes, ...(notSetUp ? { not_set_up: true } : {}) })
   } catch (err) {
     console.error('[leads] list failed:', err instanceof Error ? err.message : err)
@@ -83,7 +83,8 @@ export async function POST(request: NextRequest): Promise<Response> {
     })
     // The person added them: there is nothing to tell them.
     const told = new Date().toISOString()
-    await db.from('lead').update({ notified_at: told, texted_at: told }).eq('contact_id', contactId).is('notified_at', null)
+    await db.from('lead').update({ texted_at: told }).eq('contact_id', contactId)
+    await db.from('lead').update({ notified_at: told }).eq('contact_id', contactId).is('notified_at', null)
     return NextResponse.json({ contact_id: contactId }, { status: 201 })
   } catch (err) {
     console.error('[leads] add failed:', err instanceof Error ? err.message : err)

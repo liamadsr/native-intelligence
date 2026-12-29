@@ -32,6 +32,8 @@ export const SEND_LEAD_REPLY_TOOL = 'send_lead_reply'
 export const TEXTED_REPLY_MAX = 900
 /** How long a lead's reply gets to be written before the text goes without it. */
 const REPLY_GRACE_MS = 10 * 60_000
+/** Past this a lead is no longer news; a night's hours are well inside it. */
+const OLD_NEWS_MS = 24 * 60 * 60_000
 /** More than this many at once (a night's worth) are one text. */
 const ONE_BY_ONE = 3
 
@@ -90,6 +92,11 @@ export async function textDueLeads(db: SupabaseClient, leads: readonly LeadRow[]
   const now = deps.now ?? new Date()
   const byPerson = new Map<string, LeadRow[]>()
   for (const l of leads) {
+    // Old news (a lead from before this was rolled out): on the page, never a late text.
+    if (!l.texted_at && now.getTime() - Date.parse(l.last_contact_at) > OLD_NEWS_MS) {
+      await claim(db, l, now).catch(() => false)
+      continue
+    }
     if (l.texted_at || (l.turn !== 'yours' && !l.booked_for)) continue
     const key = `${l.workspace_id}:${l.user_id}`
     byPerson.set(key, [...(byPerson.get(key) ?? []), l])
@@ -239,13 +246,18 @@ export async function sendApprovedLeadReply(
 }
 
 /**
- * The assistant's answer to someone who texted the business: true when it was
- * kept as their open lead's reply (and the owner is texted it), so it doesn't
- * go out by itself. Throws when that can't be told.
+ * The assistant's answer to someone who texted the business: true when it must
+ * not go out by itself. It is kept as their open lead's reply (and the owner is
+ * texted it), or dropped when the lead was settled another way meanwhile. Throws when that can't be told.
  */
 export async function heldForLead(db: SupabaseClient, guestId: string, text: string, deps: TextOwnerDeps = {}): Promise<boolean> {
   const lead = await holdLeadReply(db, guestId, text)
-  if (!lead) return false
+  if (!lead) {
+    // Settled while the assistant wrote (answered, booked, gone to email): what needed a yes is dropped, never sent.
+    const { data, error } = await db.from('agent_guest').select('answers_held').eq('id', guestId).maybeSingle()
+    if (error) throw new Error(error.message)
+    return (data as { answers_held?: boolean } | null)?.answers_held === true
+  }
   await textDueLeads(db, [lead], { ...deps, settled: true })
   return true
 }

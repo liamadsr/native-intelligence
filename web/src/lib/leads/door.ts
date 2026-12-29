@@ -90,10 +90,17 @@ async function personOf(db: SupabaseClient, a: Arrival): Promise<{ id: string; m
   }
   const have = (email ? await contactByEmail(db, a.workspaceId, email, a.userId) : null) ?? (phone ? await contactByPhone(db, a.workspaceId, phone, a.userId) : null)
   if (have) return { id: have.id, made: false }
+  if (email) {
+    // The address they typed before is on their lead, when the contact can't carry it (below).
+    const { data: typed, error } = await db.from('lead').select('contact_id').eq('workspace_id', a.workspaceId).eq('user_id', a.userId).eq('reach_email', email).order('last_contact_at', { ascending: false }).limit(1)
+    if (error) throw new Error(error.message)
+    const known = (typed as Array<{ contact_id: string }> | null)?.[0]
+    if (known) return { id: known.contact_id, made: false }
+  }
   if (a.onlyIfOpen || (!email && !phone)) return null
   const { data: member } = await db.from('member').select('id').eq('workspace_id', a.workspaceId).eq('user_id', a.userId).maybeSingle()
   const parts = name?.split(' ') ?? []
-  const { data, error } = await db
+  const make = (address: string | null) => db
     .from('contact')
     .insert({
       workspace_id: a.workspaceId,
@@ -102,7 +109,7 @@ async function personOf(db: SupabaseClient, a: Arrival): Promise<{ id: string; m
       full_name: name ?? (phone ? formatLeadPhone(phone) : email!),
       first_name: parts[0] ?? null,
       last_name: parts.slice(1).join(' ') || null,
-      email,
+      email: address,
       phone,
       relationship_type: 'lead',
       source: 'manual',
@@ -110,10 +117,17 @@ async function personOf(db: SupabaseClient, a: Arrival): Promise<{ id: string; m
     })
     .select('id')
     .single()
+  const { data, error } = await make(email)
   if (!error) return { id: (data as { id: string }).id, made: true }
-  // Made a moment ago by the same person's other message, or another member's private contact has the address.
+  // Made a moment ago by the same person's other message.
   const again = (email ? await contactByEmail(db, a.workspaceId, email, a.userId) : null) ?? (phone ? await contactByPhone(db, a.workspaceId, phone, a.userId) : null)
   if (again) return { id: again.id, made: false }
+  if (error.code === '23505' && email) {
+    // A contact this person can't see has the address: theirs goes without it, and the lead keeps it for the reply.
+    const { data: bare, error: failed } = await make(null)
+    if (failed) throw new Error(failed.message)
+    return { id: (bare as { id: string }).id, made: true }
+  }
   throw new Error(error.message)
 }
 
@@ -184,13 +198,13 @@ export async function takeArrival(db: SupabaseClient, a: Arrival, deps: DoorDeps
  * A booking called off by the customer: it leaves Booked, and its deal, Won by
  * the booking, is Lost. Null when no such booking is on the list.
  */
-export async function cancelLeadBooking(db: SupabaseClient, args: { workspaceId: string; userId: string; email: string | null; phone: string | null; contactId?: string | null; at: string; messageId?: string | null }): Promise<LeadRow | null> {
+export async function cancelLeadBooking(db: SupabaseClient, args: { workspaceId: string; userId: string; email: string | null; phone: string | null; contactId?: string | null; at: string; messageId?: string | null; /** Its time: another booking of theirs stays. */ bookedFor?: string | null; /** A meeting won no deal, so it loses none. */ noDeal?: boolean }): Promise<LeadRow | null> {
   const contact = args.contactId
     ? { id: args.contactId }
     : ((args.email ? await contactByEmail(db, args.workspaceId, args.email, args.userId) : null) ?? (args.phone ? await contactByPhone(db, args.workspaceId, args.phone, args.userId) : null))
   if (!contact) return null
-  const lead = await clearLeadBooking(db, contact.id, args.at, args.messageId)
-  if (!lead) return null
+  const lead = await clearLeadBooking(db, contact.id, args.at, args.messageId, args.bookedFor)
+  if (!lead || args.noDeal) return lead
   const { deals, pipelines } = await dealsOfLeads(db, args.workspaceId, [lead], { viewer: lead.user_id })
   const deal = deals.get(contact.id)
   const lost = pipelines.find((p) => p.id === deal?.pipeline_id)?.stages.find((s) => s.kind === 'lost')
@@ -206,25 +220,46 @@ export async function leadsArrived(leadIds: readonly string[]): Promise<void> {
 }
 
 /**
+ * A text's arrival, told apart from a failure: `none` is nobody for the list
+ * (its answer goes out as before), and `failed` still holds the answer, since
+ * nobody can say it needs no yes.
+ */
+export async function doorAnswer(db: SupabaseClient, a: Arrival, deps: DoorDeps & { arrived?: typeof leadsArrived } = {}): Promise<'taken' | 'none' | 'failed'> {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      return (await takeAtDoor(db, a, deps)) ? 'taken' : 'none'
+    } catch (err) {
+      console.error('[leads] a text was not taken:', err instanceof Error ? err.message : err)
+    }
+  }
+  return 'failed'
+}
+
+/**
  * One arrival from a public door (a form, a quote, a text, a booking link):
  * its switch in Settings › Leads is read, it is taken, and the person is told.
  * Never throws: what called it has already stored what matters.
  */
 export async function arriveAtDoor(db: SupabaseClient, a: Arrival, deps: DoorDeps & { arrived?: typeof leadsArrived } = {}): Promise<TakenLead | null> {
   try {
-    const settings = await readLeadSettings(db, a.workspaceId)
-    const on = a.booked ? settings.booking : a.source === 'text' ? settings.text : a.source === 'form' ? settings.form : true
-    if (!on) return null
-    const taken = await takeArrival(db, a, deps)
-    if (taken && a.told) {
-      const now = new Date().toISOString()
-      await db.from('lead').update({ notified_at: now, texted_at: now }).eq('id', taken.lead.id)
-      return taken
-    }
-    if (taken && taken.outcome !== 'seen') await (deps.arrived ?? leadsArrived)([taken.lead.id])
-    return taken
+    return await takeAtDoor(db, a, deps)
   } catch (err) {
     console.error('[leads] an arrival was not taken:', err instanceof Error ? err.message : err)
     return null
   }
+}
+
+async function takeAtDoor(db: SupabaseClient, a: Arrival, deps: DoorDeps & { arrived?: typeof leadsArrived }): Promise<TakenLead | null> {
+  const settings = await readLeadSettings(db, a.workspaceId)
+  const on = a.booked ? settings.booking : a.source === 'text' ? settings.text : a.source === 'form' ? settings.form : true
+  if (!on) return null
+  const taken = await takeArrival(db, a, deps)
+  if (taken && a.told) {
+    const now = new Date().toISOString()
+    await db.from('lead').update({ notified_at: now, texted_at: now }).eq('id', taken.lead.id)
+    return taken
+  }
+  // Taken is taken: a notice that can't be queued is the nudge cron's to give.
+  if (taken && taken.outcome !== 'seen') await (deps.arrived ?? leadsArrived)([taken.lead.id]).catch((err) => console.error('[leads] a notice was not queued:', err instanceof Error ? err.message : err))
+  return taken
 }

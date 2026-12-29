@@ -136,6 +136,13 @@ $function$;
 
 REVOKE EXECUTE ON FUNCTION public._wsmerge_generic_restamp(uuid, uuid) FROM PUBLIC, anon, authenticated;
 
+-- Whether the assistant's answer to this guest's latest text waits for the
+-- owner's yes: decided when the text arrives, so an answer finished after the
+-- lead was settled another way is never sent by itself.
+alter table public.agent_guest add column if not exists answers_held boolean not null default false;
+comment on column public.agent_guest.answers_held is
+  'Leads (748): the answer to their latest text goes out only on the owner''s yes.';
+
 -- 3. Forms ------------------------------------------------------------------------
 
 alter table public.data_form add column if not exists brings_work boolean not null default false;

@@ -82,9 +82,9 @@ describe('a stranger texting the business', () => {
 
   it('goes on Leads before the assistant reads it, and the welcome promises no answer in a moment', async () => {
     const order: string[] = []
-    const { d } = deps({ takeLead: vi.fn(async () => (order.push('lead'), true)), deliver: vi.fn(async () => void order.push('deliver')) })
+    const { d } = deps({ takeLead: vi.fn(async () => (order.push('lead'), true)), holdAnswers: vi.fn(async (_id, held) => void order.push(`held:${held}`)), deliver: vi.fn(async () => void order.push('deliver')) })
     const result = await handleBusinessText(text('Do you pick up in Brooklyn?'), d)
-    expect(order).toEqual(['lead', 'deliver'])
+    expect(order).toEqual(['lead', 'held:true', 'deliver'])
     expect(result?.reply).toBe(customerHeldReply('Bright Loom'))
     expect(result?.reply).toContain('Reply STOP to opt out')
   })

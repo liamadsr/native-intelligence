@@ -22,6 +22,7 @@ export function leadsDb(tables: Tables = {}): { db: SupabaseClient; tables: Tabl
     email_draft: [],
     lead_workspace: [],
     user_presence: [],
+    agent_guest: [],
     ...tables,
   }
   const db = memoryDb(all, { lead: (a, b) => a.contact_id === b.contact_id })
