@@ -8,11 +8,11 @@
  */
 import * as React from 'react'
 import { cn } from '@/lib/utils'
-import { LEAD_SOURCE_LABELS, type LeadSource, type leadClock } from '@/lib/leads/types'
+import { leadWaysIn, type LeadSource, type leadClock } from '@/lib/leads/types'
 
 type Clock = NonNullable<ReturnType<typeof leadClock>>
 
-const DOT: Readonly<Record<Clock['tone'], string>> = { late: 'bg-amber-500', waiting: 'bg-gray-400', followup: 'bg-blue-500' }
+const DOT: Readonly<Record<Clock['tone'], string>> = { late: 'bg-amber-500', waiting: 'bg-gray-400', followup: 'bg-blue-500', booked: 'bg-emerald-500' }
 
 /** The clock's chip: amber once someone has waited too long. Also on the lead's page. */
 export function LeadClockChip({ clock, chipClass }: { clock: Clock; chipClass: string }) {
@@ -29,7 +29,7 @@ export function leadCell(property: string, item: Record<string, unknown>, chipCl
   switch (property) {
     case 'source':
       // A phone shows the name, the request and the clock.
-      return <span className={cn(chipClass, 'max-md:hidden')}>{LEAD_SOURCE_LABELS[item.source as LeadSource] ?? null}</span>
+      return <span className={cn(chipClass, 'max-md:hidden')}>{leadWaysIn(item.source as LeadSource, item.later_sources as LeadSource[] | undefined)}</span>
     case 'stage':
       return item.stage ? <span className={cn(chipClass, 'max-w-[120px] truncate')}>{item.stage as string}</span> : null
     case 'clock':

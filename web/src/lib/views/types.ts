@@ -478,11 +478,12 @@ export const DRIVE_ITEM_FILTER_FIELDS: FilterFieldDefinition[] = [
 export const FILTERABLE_FIELDS: Record<ViewEntityType, FilterFieldDefinition[]> = {
   github_pr: GITHUB_PR_FILTER_FIELDS,
   lead: [
-    { field: 'group', label: 'Turn', type: 'enum', options: ['yours', 'theirs', 'closed'], virtual: true },
-    { field: 'source', label: 'Source', type: 'enum', options: ['phone', 'email', 'manual'] },
+    { field: 'group', label: 'Turn', type: 'enum', options: ['yours', 'theirs', 'week', 'later', 'closed'], virtual: true },
+    { field: 'source', label: 'Source', type: 'enum', options: ['phone', 'email', 'form', 'booking', 'text', 'manual'] },
     { field: 'stage', label: 'Deal stage', type: 'enum', options: 'local:lead.stage', virtual: true },
     { field: 'waiting_since', label: 'Waiting since', type: 'date' },
     { field: 'next_followup_at', label: 'Follow up', type: 'date', virtual: true },
+    { field: 'booked_for', label: 'Booked for', type: 'date' },
     { field: 'last_contact_at', label: 'Last got in touch', type: 'date' },
   ],
   agent: LIBRARY_FILTER_FIELDS,
@@ -1042,7 +1043,7 @@ export const DISPLAY_PROPERTIES: Record<ViewEntityType, DisplayPropertyDefinitio
   lead: [
     { field: 'source', label: 'Source' },
     { field: 'stage', label: 'Deal stage' },
-    { field: 'clock', label: 'Waiting and follow-up' },
+    { field: 'clock', label: 'Waiting, follow-up and booking' },
     { field: 'last_contact_at', label: 'Last got in touch' },
   ],
   // Read-only: GitHub's (reviews-view.ts builds each row; entity-row.tsx draws the checks, size and links).
@@ -1402,8 +1403,8 @@ export const DISPLAY_PROPERTIES: Record<ViewEntityType, DisplayPropertyDefinitio
  */
 export const DEFAULT_ORDERING: Partial<Record<ViewEntityType, SortConfig[]>> = {
   github_pr: [{ field: 'updated_at', direction: 'desc' }],
-  // Who has waited longest, then whose follow-up is soonest.
-  lead: [{ field: 'waiting_since', direction: 'asc' }, { field: 'next_followup_at', direction: 'asc' }],
+  // Who has waited longest, then who is expected first, then whose follow-up is soonest.
+  lead: [{ field: 'waiting_since', direction: 'asc' }, { field: 'booked_for', direction: 'asc' }, { field: 'next_followup_at', direction: 'asc' }],
   // The Drive lists open on the one touched last, as their pages always did.
   canvas: [{ field: 'updated_at', direction: 'desc' }],
   // As the Campaigns page always listed them: the one touched last first.
@@ -1550,7 +1551,7 @@ export const DEFAULT_BOARD_GROUP_BY: Record<ViewEntityType, string> = {
 export const FIELD_CATEGORIES: Record<ViewEntityType, { label: string; fields: string[] }[]> = {
   lead: [
     { label: '', fields: ['group', 'source', 'stage'] },
-    { label: 'Dates', fields: ['waiting_since', 'next_followup_at', 'last_contact_at'] },
+    { label: 'Dates', fields: ['waiting_since', 'next_followup_at', 'booked_for', 'last_contact_at'] },
   ],
   github_pr: [
     { label: '', fields: ['board_column', 'state', 'review', 'checks', 'linked'] },

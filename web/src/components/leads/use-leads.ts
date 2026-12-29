@@ -22,6 +22,7 @@ export function useMinute(): number {
 export function useLeads() {
   const [leads, setLeads] = useState<LeadListItem[]>([])
   const [nudgeMinutes, setNudgeMinutes] = useState<number | null>(120)
+  const [notSetUp, setNotSetUp] = useState(false)
   const [loading, setLoading] = useState(true)
   const [failed, setFailed] = useState(false)
   const seq = useRef(0)
@@ -29,11 +30,12 @@ export function useLeads() {
     const n = ++seq.current
     try {
       const res = await fetch('/api/account/leads')
-      const json = (await res.json().catch(() => null)) as { leads?: LeadListItem[]; nudge_minutes?: number | null } | null
+      const json = (await res.json().catch(() => null)) as { leads?: LeadListItem[]; nudge_minutes?: number | null; not_set_up?: boolean } | null
       if (n !== seq.current) return
       if (!res.ok || !json?.leads) return setFailed(true)
       setLeads(json.leads)
       setNudgeMinutes(json.nudge_minutes ?? null)
+      setNotSetUp(json.not_set_up === true)
       setFailed(false)
     } catch {
       if (n === seq.current) setFailed(true)
@@ -44,7 +46,7 @@ export function useLeads() {
   useEffect(() => void reload(), [reload])
   // A deal's stage closes a lead: its row is a table's (`data_row`).
   useEntityListSync(['contact', 'data_row'], () => void reload(), { debounceMs: 800 })
-  return { leads, nudgeMinutes, loading, failed, reload }
+  return { leads, nudgeMinutes, notSetUp, loading, failed, reload }
 }
 
 /** One contact's lead; null while it is read, and for someone who never got in touch. */

@@ -138,6 +138,8 @@ export interface DataForm {
   submitLabel: string | null
   /** A submission must carry a solved challenge (./challenge.ts). */
   botCheck: boolean
+  /** Everyone who fills it in goes on Leads (migration 748). */
+  bringsWork: boolean
   active: boolean
   /** The start of its link's secret, to tell links apart. Never the secret. */
   keyPrefix: string

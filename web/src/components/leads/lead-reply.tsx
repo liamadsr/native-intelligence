@@ -6,8 +6,10 @@
  *
  *   • an email lead: the draft on their thread. "Email Marcus" sends exactly
  *     the words on screen, from the mailbox they wrote to;
+ *   • someone from the website: an email to the address they typed;
+ *   • someone who texted the business's number: a text back from it;
  *   • a caller: the words to copy into a text or say on the phone, then "I
- *     answered" stops the clock (the app has no number to text from);
+ *     answered" stops the clock;
  *   • no reply written yet: "Write a reply".
  *
  * When it can't go out, the reply stays, it is still the person's turn and
@@ -20,10 +22,9 @@ import { AgentOrb } from '@/components/agent-orb/agent-orb'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { LeadClockChip } from '@/components/views/list/lead-cell'
+import { LEAD_CHIP } from './lead-cards'
 import { firstName, leadClock, type LeadDetail } from '@/lib/leads/types'
 import { useMinute } from './use-leads'
-
-const CHIP = 'inline-flex shrink-0 items-center gap-1 rounded-full border border-border/60 bg-muted/40 px-2 py-0.5 text-[11px] font-normal text-muted-foreground whitespace-nowrap'
 
 type Busy = 'send' | 'write' | 'answered' | 'save' | null
 
@@ -82,7 +83,7 @@ export function LeadReplyCard({
   }
 
   const send = async () => {
-    if (!reply?.draft_id) return
+    if (!reply || reply.kind === 'copy') return
     if (await call('send', '/send', { draft_id: reply.draft_id, text: reply.text, ...(reply.maybe_sent ? { again: true } : {}) })) {
       toast.success(`Sent to ${first}`)
       onChanged()
@@ -94,7 +95,8 @@ export function LeadReplyCard({
   const save = async () => {
     const text = (editing ?? '').trim()
     if (!text || !reply) return
-    if (reply.kind === 'copy') {
+    // On a mail thread it is a draft; every other reply is kept on the lead.
+    if (!reply.draft_id) {
       if (await call('save', '', { reply_text: text }, 'PATCH')) setEditing(null)
       return
     }
@@ -125,7 +127,8 @@ export function LeadReplyCard({
     }
   }
 
-  const byPhone = !lead.can_email
+  const byPhone = !reply || reply.kind === 'copy'
+  const verb = reply?.kind === 'text' ? 'Text' : 'Email'
   // A caller nobody named goes by their number.
   const named = /\p{L}/u.test(first)
   const question = !reply
@@ -134,12 +137,12 @@ export function LeadReplyCard({
       ? `${named ? `${first}’s` : 'The'} reply is ready to send from your phone`
       : reply.needs_input
         ? `Fill in the reply to ${first}`
-        : `Email ${first} this reply?`
+        : `${verb} ${named ? first : 'them'} this reply?`
   const callButton = phone && (
     <Button size="sm" variant="secondary" asChild>
       <a href={`tel:${phone.replace(/[^\d+]/g, '')}`}>
         <Phone />
-        {named ? `Call ${first}` : 'Call'}
+        {reply && reply.kind !== 'copy' ? 'I’ll call instead' : named ? `Call ${first}` : 'Call'}
       </a>
     </Button>
   )
@@ -150,7 +153,7 @@ export function LeadReplyCard({
         {/* The agent wrote the reply. */}
         {reply && <AgentOrb state="resting" />}
         <p className="min-w-0 flex-1 text-sm font-medium max-sm:basis-[calc(100%-2rem)]">{question}</p>
-        {clock && <LeadClockChip clock={clock} chipClass={CHIP} />}
+        {clock && <LeadClockChip clock={clock} chipClass={LEAD_CHIP} />}
       </div>
 
       {reply &&
@@ -165,7 +168,7 @@ export function LeadReplyCard({
 
       {reply && !failed && (reply.maybe_sent || reply.stale) && (
         <p className="text-sm text-muted-foreground">
-          {reply.maybe_sent ? 'This may have gone out already. Look in your sent mail before you send it again' : `${first} wrote again after you changed this. Read it once more before you send it`}
+          {reply.maybe_sent ? `This may have gone out already. ${reply.kind === 'text' ? 'Ask them' : 'Look in your sent mail'} before you send it again` : `${first} wrote again after you changed this. Read it once more before you send it`}
         </p>
       )}
 
@@ -216,18 +219,21 @@ export function LeadReplyCard({
           <>
             <Button size="sm" onClick={() => void send()} disabled={!!busy || reply.needs_input}>
               {busy === 'send' ? <Loader2 className="animate-spin" /> : <Send />}
-              {reply.maybe_sent ? 'Send again' : `Email ${first}`}
+              {reply.maybe_sent ? 'Send again' : `${verb} ${named ? first : 'them'}`}
             </Button>
             <Button size="sm" variant="secondary" onClick={() => setEditing(reply.text)} disabled={!!busy}>
               Edit
             </Button>
+            {callButton}
             <Button size="sm" variant="ghost" onClick={() => void answered()} disabled={!!busy}>
               I answered
             </Button>
           </>
         )}
-        {reply?.to && <span className="ml-auto min-w-0 break-words text-right text-xs text-muted-foreground">{byPhone ? reply.to : `To ${reply.to}${reply.cc ? `, copy to ${reply.cc}` : ''}`}</span>}
+        {reply?.to && <span className="ml-auto min-w-0 break-words text-right text-xs text-muted-foreground">{byPhone ? reply.to : `To ${reply.to}${reply.cc ? `, copy to ${reply.cc}` : ''}${reply.kind === 'text' ? ', the number they texted from' : ''}`}</span>}
       </div>
+
+      {lead.quote && <p className="break-words border-t border-border pt-3 text-xs text-muted-foreground">Quote from your website: {lead.quote}</p>}
     </section>
   )
 }

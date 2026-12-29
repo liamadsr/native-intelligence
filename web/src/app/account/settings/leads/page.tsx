@@ -1,13 +1,16 @@
 'use client'
 
+import type * as React from 'react'
 import { useEffect, useState } from 'react'
 import { toast } from '@/lib/toast'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
-import { FOLLOWUP_CHOICES, NUDGE_CHOICES, waitedFor, type LeadSettings } from '@/lib/leads/types'
+import { Button } from '@/components/ui/button'
+import { useSettingsOverlay } from '@/app/account/(dashboard)/settings-overlay'
+import { FOLLOWUP_CHOICES, NUDGE_CHOICES, waitedFor, type LeadSettings, type LeadSource, type LeadWays } from '@/lib/leads/types'
 
-/** Settings › Leads: who counts as a lead, and when the person is told about one. Everything starts on. */
+/** Settings › Leads: every way in and its state, and when the person is told. Everything starts on. */
 
 const NEVER = 'never'
 const minutesLabel = (m: number) => {
@@ -16,17 +19,28 @@ const minutesLabel = (m: number) => {
 }
 export const hourLabel = (h: number) => `${h % 12 === 0 ? 12 : h % 12} ${h < 12 || h === 24 ? 'AM' : 'PM'}`
 
+/** "today at 7:43 AM", "Dec 12". */
+function lastLead(at: string): string {
+  const d = new Date(at)
+  if (d.toDateString() === new Date().toDateString()) return `today at ${d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}`
+  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+}
+
 export default function LeadsSettingsPage() {
   const [settings, setSettings] = useState<LeadSettings | null>(null)
   const [canEdit, setCanEdit] = useState(false)
+  const [ways, setWays] = useState<LeadWays | null>(null)
+  const [testing, setTesting] = useState(false)
+  const { openSettings } = useSettingsOverlay()
   const [failed, setFailed] = useState(false)
 
   useEffect(() => {
     fetch('/api/account/leads/settings')
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error('settings failed'))))
-      .then((d: { settings: LeadSettings; can_edit: boolean }) => {
+      .then((d: { settings: LeadSettings; can_edit: boolean; ways?: LeadWays | null }) => {
         setSettings(d.settings)
         setCanEdit(d.can_edit)
+        setWays(d.ways ?? null)
       })
       .catch(() => setFailed(true))
   }, [])
@@ -55,6 +69,41 @@ export default function LeadsSettingsPage() {
       <div className="flex shrink-0 items-center gap-2">{control}</div>
     </div>
   )
+  /** One way in: what it is, its last lead, and its switch, or what sets it up. */
+  const way = (source: Exclude<LeadSource, 'manual'>, title: string, line: string, setUp: React.ReactNode = null) => {
+    const last = ways?.last[source]
+    return row(
+      title,
+      last ? `${line} Last lead ${lastLead(last)}.` : line,
+      <>
+        {setUp}
+        <Switch aria-label={title} checked={settings![source]} onCheckedChange={(v) => void change({ [source]: v })} disabled={!canEdit} />
+      </>,
+    )
+  }
+  const connect = (label: string, path: string) => (
+    <Button size="sm" variant="outline" onClick={() => openSettings(path)}>
+      {label}
+    </Button>
+  )
+  const canTest = !!settings?.booking && !!ways && !ways.last.booking
+  const test = (kind: 'lead' | 'booking', label: string) => (
+    <Button size="sm" variant="outline" disabled={testing} onClick={() => void sendTest(kind)}>
+      {label}
+    </Button>
+  )
+  const sendTest = async (kind: 'lead' | 'booking') => {
+    setTesting(true)
+    try {
+      const res = await fetch('/api/account/leads/test', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kind }) })
+      if (!res.ok) throw new Error()
+      toast.success(kind === 'lead' ? 'Your test lead is on Leads' : 'Your test booking is on Leads, under Booked')
+    } catch {
+      toast.error('The test didn’t work. Try again')
+    } finally {
+      setTesting(false)
+    }
+  }
   const pick = (label: string, value: string, options: Array<[string, string]>, onPick: (v: string) => void) => (
     <Select value={value} onValueChange={onPick} disabled={!canEdit}>
       <SelectTrigger aria-label={label} className="h-8 w-auto min-w-28 text-sm">
@@ -76,7 +125,7 @@ export default function LeadsSettingsPage() {
     <div className="mx-auto max-w-2xl space-y-6 p-6" data-leads-settings="">
       <div>
         <h1 className="text-xl font-semibold">Leads</h1>
-        <p className="text-sm text-muted-foreground">Who counts as a lead, and when to tell you about one.</p>
+        <p className="text-sm text-muted-foreground">Every way people reach you, and how you hear about a new one.</p>
       </div>
       {failed && <p className="text-sm text-muted-foreground">These settings didn’t load. Open the page again.</p>}
       {settings && (
@@ -85,15 +134,16 @@ export default function LeadsSettingsPage() {
           <Card>
             <CardHeader>
               <CardTitle className="text-base">Where leads come from</CardTitle>
-              <CardDescription>A new person from any of these goes into Leads.</CardDescription>
+              <CardDescription>A new person from any of these goes on Leads.</CardDescription>
             </CardHeader>
             <CardContent className="divide-y divide-border">
-              {row('Email', 'Someone new writes to your mailbox about work', <Switch aria-label="Email" checked={settings.email} onCheckedChange={(v) => void change({ email: v })} disabled={!canEdit} />)}
-              {row(
-                'Phone service',
-                'Reads the alert it emails after each call. Spam calls are skipped.',
-                <Switch aria-label="Phone service" checked={settings.phone} onCheckedChange={(v) => void change({ phone: v })} disabled={!canEdit} />,
-              )}
+              {way('email', 'Email', ways?.mailbox ? `${ways.mailbox}. New people who write to you about work.` : 'New people who write to you about work.', ways && !ways.mailbox ? connect('Connect email', 'integrations') : null)}
+              {way('phone', 'Calls your phone service takes', 'Reads the alert it emails after each call. Spam calls are skipped.')}
+              {way('form', 'Website form', 'Reads the email your site sends you, and forms you mark “Brings in work”.')}
+              {way('booking', 'Bookings', 'Reads the booking email your site sends you, and your booking links in Calendar.', canTest ? test('booking', 'Send a test booking') : null)}
+              {way('text', 'Texts to your business number', ways?.number ? `${ways.number}. The assistant writes the answer, and it goes out on your yes.` : 'The assistant writes the answer, and it goes out on your yes.', ways && !ways.number ? connect('Set up the phone', 'phone') : null)}
+              {row('Added by hand', 'Use the plus on Leads, or tell the agent', <span className="text-sm text-muted-foreground">Always on</span>)}
+              {row('Send a test lead', 'Makes a pretend lead from you, marked as a test, so you can watch it arrive', test('lead', 'Send a test lead'))}
             </CardContent>
           </Card>
           <Card>
@@ -101,7 +151,16 @@ export default function LeadsSettingsPage() {
               <CardTitle className="text-base">When to tell you</CardTitle>
             </CardHeader>
             <CardContent className="divide-y divide-border">
-              {row('When a lead comes in', null, <Switch aria-label="When a lead comes in" checked={settings.notify_new} onCheckedChange={(v) => void change({ notify_new: v })} disabled={!canEdit} />)}
+              {row('When a lead comes in', 'In the app, right away', <Switch aria-label="When a lead comes in" checked={settings.notify_new} onCheckedChange={(v) => void change({ notify_new: v })} disabled={!canEdit} />)}
+              {row(
+                'Also by text',
+                ways?.my_phone ? `To ${ways.my_phone}. Reply YES and the drafted reply goes out.` : 'Reply YES to a lead’s text and the drafted reply goes out',
+                ways && !ways.my_phone ? (
+                  connect('Add your phone', 'phone')
+                ) : (
+                  <Switch aria-label="Also by text" checked={settings.text_me} onCheckedChange={(v) => void change({ text_me: v })} disabled={!canEdit || !settings.notify_new} />
+                ),
+              )}
               {row(
                 'When nobody has answered',
                 'Starts at 2 hours',
@@ -131,6 +190,16 @@ export default function LeadsSettingsPage() {
                   {pick('To', String(settings.hours_end), Array.from({ length: 24 - settings.hours_start }, (_, i): [string, string] => [String(settings.hours_start + 1 + i), hourLabel(settings.hours_start + 1 + i)]), (v) => void change({ hours_end: Number(v) }))}
                 </>,
               )}
+            </CardContent>
+          </Card>
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">If you’ve been away</CardTitle>
+              <CardDescription>After 14 days without using the app or answering a text.</CardDescription>
+            </CardHeader>
+            <CardContent className="divide-y divide-border">
+              {row('Keep catching leads', 'Forms, bookings, texts and call alerts still land on Leads', <span className="text-sm text-muted-foreground">Always on</span>)}
+              {row('Reading new email and writing replies', 'One text tells you, and a word back starts it again', <span className="text-sm text-muted-foreground">Pauses after 14 days</span>)}
             </CardContent>
           </Card>
         </>

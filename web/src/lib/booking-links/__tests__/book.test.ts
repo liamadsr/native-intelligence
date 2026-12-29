@@ -11,6 +11,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('@/lib/safety/approvals', () => ({ createToolApproval: vi.fn() }))
+vi.mock('@/lib/inngest/client', () => ({ inngest: { send: vi.fn(async () => ({ ids: [] })), createFunction: vi.fn() } }))
 
 import { claimsOf } from '@/test/booking-db'
 import { confirmBooking, settleBookingApproval } from '@/lib/customers/booking'

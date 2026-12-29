@@ -73,6 +73,18 @@ describe('a new quote', () => {
     expect(flows).toEqual([{ workspaceId: WS, quoteId: result.quote.id }])
   })
 
+  it('on Leads, the lead tells the owner: no second notice, and the loops still fire', async () => {
+    const takeLead = vi.fn(async () => true)
+    const { d } = deps({ takeLead })
+    await receiveQuote({ workspaceId: WS, ownerUserId: OWNER }, form({ name: 'Ana Ruiz', phone: '(212) 555-0173', notes: 'Two rugs' }), d)
+    expect(takeLead).toHaveBeenCalledTimes(1)
+    expect(d.recordEvents).not.toHaveBeenCalled()
+    expect(d.emitFlow).toHaveBeenCalledTimes(1)
+    const off = deps({ takeLead: vi.fn(async () => false) })
+    await receiveQuote({ workspaceId: WS, ownerUserId: OWNER }, form({ name: 'Bo Lin', phone: '(212) 555-0174', notes: 'One rug' }), off.d)
+    expect(off.d.recordEvents).toHaveBeenCalledTimes(1)
+  })
+
   it('a re-posted submission is the same quote: no second event, no second fire', async () => {
     const { d, events, flows } = deps()
     const first = await receiveQuote({ workspaceId: WS, ownerUserId: OWNER }, form(SARAH), d)

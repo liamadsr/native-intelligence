@@ -13,7 +13,7 @@ import { findActiveGuestByPhone, listGuests, toGuest, type AgentGuest } from '@/
 import { guestCeiling } from '@/lib/guests/guest-turn'
 import { CUSTOMER_TOOLS } from '../customer-tools-list'
 import { customerPlaceholderName, ensureCustomerGuest, findCustomerGuest, linkCustomerContact } from '../customer-guests'
-import { CUSTOMER_NO_TEXT_REPLY, customerLimitedReply, customerWelcomeReply, handleBusinessText, type BusinessTextDeps } from '../texting'
+import { CUSTOMER_NO_TEXT_REPLY, customerHeldReply, customerLimitedReply, customerWelcomeReply, handleBusinessText, type BusinessTextDeps } from '../texting'
 import type { BusinessNumber } from '../numbers'
 
 const RUG: BusinessNumber = { id: 'bn-1', workspaceId: 'ws-rug', ownerUserId: 'user-owner', phone: '+16465550173', twilioSid: 'PN1' }
@@ -78,6 +78,15 @@ describe('a stranger texting the business', () => {
     expect(delivered).toHaveLength(1)
     expect(delivered[0].text).toBe('Hi, how much for an 8x10?')
     expect(marked).toEqual([['SM1', 'guest_text', tables.agent_guest[0].id]])
+  })
+
+  it('goes on Leads before the assistant reads it, and the welcome promises no answer in a moment', async () => {
+    const order: string[] = []
+    const { d } = deps({ takeLead: vi.fn(async () => (order.push('lead'), true)), deliver: vi.fn(async () => void order.push('deliver')) })
+    const result = await handleBusinessText(text('Do you pick up in Brooklyn?'), d)
+    expect(order).toEqual(['lead', 'deliver'])
+    expect(result?.reply).toBe(customerHeldReply('Bright Loom'))
+    expect(result?.reply).toContain('Reply STOP to opt out')
   })
 
   it('a second text is the same customer, and gets no second welcome', async () => {

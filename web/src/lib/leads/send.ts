@@ -1,7 +1,10 @@
 /**
  * Sending an approved reply to a lead: the one place a lead is ever written
- * to, and only from the person's own press of the button. It goes out from
- * the mailbox they wrote to, on their thread.
+ * to, and only on the person's own yes: their press of the button, or their
+ * answer to the text that showed them the words (./text-owner.ts). It goes out
+ * the way they got in touch (./channel.ts): on their mail thread, as an email
+ * to the address they typed on the website (never the website's own), or as a
+ * text from the business's number.
  *
  * The lead is claimed first (`sending_at`), so a double click or a second
  * window sends once. When it can't go out, the draft stays, it is still the
@@ -14,6 +17,8 @@ import { findSentMessageByRfcId, makeRfcMessageId, sendEmail } from '@/lib/crm/e
 import { readEmailThread } from '@/lib/email/email-read-service'
 import { plainTextToHtml } from '@/lib/email/plain-text-to-html'
 import { markLeadAnswered, readLeadSettings } from './store'
+import { textGuest } from '@/lib/chat/text-turn-server'
+import { leadChannel } from './channel'
 import { CLAIM_MS, maybeSent, needsInput, openDraftOf } from './reply'
 import type { LeadRow } from './types'
 
@@ -22,12 +27,21 @@ const NOT_SENT = /^(No email integration connected|Connected email account unava
 
 const NOT_KNOWN = 'We couldn’t tell if that went out. Look in your sent mail before you send it again'
 
+/** Why a text can't go, in words. */
+const NOT_TEXTED: Readonly<Record<string, string>> = {
+  opted_out: 'They asked not to get texts. Call them instead',
+  unsubscribed: 'They asked not to get texts. Call them instead',
+  no_phone: 'Your business number can’t text yet. Copy the text and send it from your phone',
+  daily_cap: 'They have had the most texts one person gets in a day. Call them, or send it tomorrow',
+}
+
 export type SendLeadResult = { ok: true } | { ok: false; status: 400 | 404 | 409 | 502; error: string }
 
 export interface SendLeadDeps {
   send?: typeof sendEmail
   readThread?: typeof readEmailThread
   findSent?: typeof findSentMessageByRfcId
+  text?: typeof textGuest
 }
 
 /**
@@ -35,7 +49,7 @@ export interface SendLeadDeps {
  * another draft is never sent in its place. `again`: they know the last try
  * may have gone out, and send it anyway.
  */
-export async function sendLeadReply(db: SupabaseClient, lead: LeadRow, userId: string, approved: { draftId: string; text: string; again?: boolean }, deps: SendLeadDeps = {}): Promise<SendLeadResult> {
+export async function sendLeadReply(db: SupabaseClient, lead: LeadRow, userId: string, approved: { draftId: string | null; text: string; again?: boolean }, deps: SendLeadDeps = {}): Promise<SendLeadResult> {
   if (lead.user_id !== userId) return { ok: false, status: 404, error: 'This reply is in someone else’s mailbox' }
   if (lead.turn !== 'yours') return { ok: false, status: 409, error: 'They already have an answer' }
   const text = approved.text.trim()
@@ -50,9 +64,11 @@ export async function sendLeadReply(db: SupabaseClient, lead: LeadRow, userId: s
     if (!approved.again) return { ok: false, status: 409, error: NOT_KNOWN }
   }
 
-  const draft = await openDraftOf(db, lead, userId)
-  if (!draft || draft.id !== approved.draftId) return { ok: false, status: 409, error: 'The reply has changed. Read it again before you send it' }
-  if (!draft.to_emails?.length) return { ok: false, status: 400, error: 'The reply has no address to go to' }
+  const channel = leadChannel(lead)
+  if (channel === 'call') return { ok: false, status: 400, error: 'There is no address or number to send this to. Copy it instead' }
+  const draft = channel === 'thread' ? await openDraftOf(db, lead, userId) : null
+  if ((draft?.id ?? null) !== approved.draftId || (channel === 'thread' && !draft)) return { ok: false, status: 409, error: 'The reply has changed. Read it again before you send it' }
+  if (draft && !draft.to_emails?.length) return { ok: false, status: 400, error: 'The reply has no address to go to' }
 
   const { data: account } = lead.account_id ? await db.from('connected_account').select('account_email').eq('id', lead.account_id).eq('user_id', userId).maybeSingle() : { data: null }
   const ref = makeRfcMessageId((account as { account_email?: string | null } | null)?.account_email ?? null)
@@ -68,22 +84,50 @@ export async function sendLeadReply(db: SupabaseClient, lead: LeadRow, userId: s
   if (error) throw new Error(error.message)
   if (!((claimed as unknown[] | null) ?? []).length) return { ok: false, status: 409, error: 'This reply is already going out' }
 
+  const release = (known: boolean) => db.from('lead').update({ sending_at: null, ...(known ? { send_ref: null } : {}) }).eq('id', lead.id).eq('send_ref', ref)
+
+  if (channel === 'text') {
+    const sent = await (deps.text ?? textGuest)(db, { guestId: lead.guest_id!, ownerUserId: userId, body: text, kind: 'guest_reply' })
+    if (sent.sent) return answered(db, lead)
+    // A refused text provably didn't go. What the carrier never answered about may have.
+    const why = NOT_TEXTED[sent.reason]
+    const known = sent.reason !== 'network'
+    await release(known)
+    console.error('[leads] text not sent:', sent.reason)
+    return { ok: false, status: 502, error: why ?? (known ? 'That didn’t send. Copy the text and send it from your phone' : 'We couldn’t tell if that went out. Ask them, or copy the text and send it from your phone') }
+  }
+
   let started = false
   try {
+    if (channel === 'email') {
+      started = true
+      const sent = await (deps.send ?? sendEmail)(userId, lead.workspace_id, {
+        to: [lead.reach_email!],
+        subject: `Re: ${lead.reply_subject ?? 'Your message to us'}`,
+        body_text: text,
+        body_html: plainTextToHtml(text),
+        rfc_message_id: ref,
+        ...(lead.account_id ? { account_id: lead.account_id } : {}),
+      })
+      const done = await answered(db, lead)
+      // Their answer comes back on this thread, from whichever address they use.
+      if (sent.thread_id) await db.from('lead').update({ provider_thread_id: sent.thread_id }).eq('id', lead.id).is('provider_thread_id', null)
+      return done
+    }
     const thread = await (deps.readThread ?? readEmailThread)(userId, lead.provider_thread_id!, lead.workspace_id, { accountId: lead.account_id, provider: lead.provider })
     const latest = (thread?.messages ?? []).filter((m) => !m.isDraft).at(-1)
     started = true
     await (deps.send ?? sendEmail)(userId, lead.workspace_id, {
       thread_id: lead.provider_thread_id!,
       ...(latest?.messageId ? { in_reply_to_message_id: latest.messageId } : {}),
-      to: draft.to_emails,
-      ...(draft.cc_emails?.length ? { cc: draft.cc_emails } : {}),
-      subject: draft.subject ?? '',
+      to: draft!.to_emails!,
+      ...(draft!.cc_emails?.length ? { cc: draft!.cc_emails } : {}),
+      subject: draft!.subject ?? '',
       body_text: text,
-      body_html: text === draft.body_text?.trim() && draft.body_html ? draft.body_html : plainTextToHtml(text),
-      draft_id: draft.id,
+      body_html: text === draft!.body_text?.trim() && draft!.body_html ? draft!.body_html : plainTextToHtml(text),
+      draft_id: draft!.id,
       // The copy in the mailbox's Drafts goes too, or it could be sent a second time from there.
-      ...(draft.provider_draft_id ? { provider_draft_id: draft.provider_draft_id } : {}),
+      ...(draft!.provider_draft_id ? { provider_draft_id: draft!.provider_draft_id } : {}),
       rfc_message_id: ref,
       ...(lead.account_id ? { account_id: lead.account_id } : {}),
     })
@@ -93,7 +137,7 @@ export async function sendLeadReply(db: SupabaseClient, lead: LeadRow, userId: s
     const known = !started || NOT_SENT.test(why)
     if (!known && (await wentOut(ref))) return answered(db, lead)
     // An unclear one keeps its Message-ID: the next press asks the mailbox about it first.
-    await db.from('lead').update({ sending_at: null, ...(known ? { send_ref: null } : {}) }).eq('id', lead.id).eq('send_ref', ref)
+    await release(known)
     return { ok: false, status: 502, error: known ? "That didn't send. Your reply is saved" : NOT_KNOWN }
   }
   return answered(db, lead)

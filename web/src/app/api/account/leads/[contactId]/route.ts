@@ -3,6 +3,7 @@ import { requireWorkspace } from '@/lib/api-auth'
 import { badRequest, notFound, serverError } from '@/lib/api-errors'
 import { createDeal, isUuid, updateDeal } from '@/lib/crm/deals'
 import { requireLead } from '@/lib/leads/api'
+import { leadChannel } from '@/lib/leads/channel'
 import { dealsOfLeads } from '@/lib/leads/deal'
 import { readLead } from '@/lib/leads/read'
 
@@ -28,7 +29,7 @@ export async function PATCH(request: NextRequest, { params }: Params): Promise<R
   const found = await requireLead(contactId)
   if (found instanceof Response) return found
   const { supabase, db, userId, workspaceId, lead } = found
-  const body = (await request.json().catch(() => null)) as { can_text?: unknown; reply_text?: unknown; stage?: unknown } | null
+  const body = (await request.json().catch(() => null)) as { can_text?: unknown; reply_text?: unknown; stage?: unknown; maybe_same_as?: unknown } | null
   if (!body) return badRequest('Invalid JSON body')
 
   const patch: Record<string, unknown> = {}
@@ -38,8 +39,13 @@ export async function PATCH(request: NextRequest, { params }: Params): Promise<R
   }
   if (body.reply_text !== undefined) {
     if (typeof body.reply_text !== 'string' || !body.reply_text.trim() || body.reply_text.length > 4000) return badRequest('The reply must have 1 to 4000 characters')
-    if (lead.provider_thread_id) return badRequest('This reply is an email draft')
+    if (leadChannel(lead) === 'thread') return badRequest('This reply is an email draft')
     patch.reply_text = body.reply_text.trim()
+  }
+  // "No, keep them apart". A yes is the contacts' own merge.
+  if (body.maybe_same_as !== undefined) {
+    if (body.maybe_same_as !== null) return badRequest('`maybe_same_as` can only be cleared')
+    patch.maybe_same_as = null
   }
   const stage = typeof body.stage === 'string' ? body.stage.trim() : null
   if (body.stage !== undefined && !stage) return badRequest('`stage` must name a stage')

@@ -20,6 +20,8 @@ export function leadsDb(tables: Tables = {}): { db: SupabaseClient; tables: Tabl
     contact_interaction: [],
     email_thread_index: [],
     email_draft: [],
+    lead_workspace: [],
+    user_presence: [],
     ...tables,
   }
   const db = memoryDb(all, { lead: (a, b) => a.contact_id === b.contact_id })
@@ -32,7 +34,8 @@ export const contact = (over: Record<string, unknown> = {}) => ({
 
 export const lead = (over: Partial<LeadRow> = {}): LeadRow & Record<string, unknown> => ({
   id: 'lead-1', workspace_id: WS, contact_id: 'c-dana', user_id: ANA, source: 'phone', request: 'Two wool rugs cleaned', turn: 'yours', waiting_since: T0, opened_at: T0, last_contact_at: T0,
-  answered_at: null, can_text: null, can_text_note: null, notified_at: null, nudged_at: null, reply_text: null, provider: null, account_id: null, provider_thread_id: null, last_message_id: null, sending_at: null, send_ref: null, created_at: T0, ...over,
+  answered_at: null, can_text: null, can_text_note: null, notified_at: null, nudged_at: null, reply_text: null, provider: null, account_id: null, provider_thread_id: null, last_message_id: null, sending_at: null, send_ref: null, created_at: T0,
+  later_sources: [], booked_for: null, booked_what: null, reach_email: null, reach_phone: null, reply_subject: null, guest_id: null, quote_id: null, approval_id: null, texted_at: null, maybe_same_as: null, ...over,
 })
 
 export const mailLead = (over: Partial<LeadRow> = {}) => lead({ source: 'email', provider: 'google', account_id: 'acc-1', provider_thread_id: 'th-1', ...over })

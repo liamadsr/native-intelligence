@@ -103,6 +103,7 @@ import { emitEntityUpdated } from '@/lib/entity-events'
 import { startFindContactEmail } from '../prospecting/start-event'
 import { LinkedDeals } from '@/components/crm/linked-deals'
 import { useLead } from '@/components/leads/use-leads'
+import { LeadBookedCard, LeadWaysChip, SamePersonCard } from '@/components/leads/lead-cards'
 import { LeadReplyCard } from '@/components/leads/lead-reply'
 import { LeadProperties } from '@/components/leads/lead-properties'
 
@@ -775,6 +776,10 @@ export function ContactDetailPanel({
                         <HubspotHoldBadge contactId={contact.id} metadata={contact.metadata} onReleased={() => void reloadContact()} />
                       </div>
                     </div>
+
+                    {lead && <LeadWaysChip lead={lead} />}
+                    {lead && <SamePersonCard contactId={contactId} name={contact.full_name} lead={lead} onLead={setLead} />}
+                    {lead && <LeadBookedCard name={contact.full_name} lead={lead} />}
 
                     {/* A lead waiting for an answer: the reply to approve. */}
                     {lead && (

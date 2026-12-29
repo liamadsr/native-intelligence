@@ -11,7 +11,7 @@ import { stageDots } from '../lead-properties'
 import type { LeadDetail } from '@/lib/leads/types'
 
 const detail = (over: Partial<LeadDetail> = {}): LeadDetail => ({
-  source: 'email', request: 'Couch', group: 'yours', waiting_since: new Date(Date.now() - 40 * 60_000).toISOString(), answered_at: null, can_text: null, can_text_note: null, mine: true, can_email: true, deal: null, stages: [], nudge_minutes: 120,
+  source: 'email', later_sources: [], booking: null, quote: null, maybe_same_as: null, request: 'Couch', group: 'yours', waiting_since: new Date(Date.now() - 40 * 60_000).toISOString(), answered_at: null, can_text: null, can_text_note: null, mine: true, can_email: true, deal: null, stages: [], nudge_minutes: 120,
   reply: { kind: 'email', draft_id: 'dr-1', text: 'Yes, Tuesday works.', to: 'marcus@example.com', cc: null, stale: false, maybe_sent: false, needs_input: false }, ...over,
 })
 let host: HTMLDivElement

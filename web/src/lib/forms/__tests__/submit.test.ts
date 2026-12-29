@@ -41,7 +41,7 @@ const FORM: DataForm = {
   thanks: 'Thanks, we will be in touch.',
   description: null,
   submitLabel: null,
-  botCheck: false,
+  botCheck: false, bringsWork: false,
   active: true,
   keyPrefix: 'fk_abcdef',
   createdBy: 'user-owner',
@@ -549,5 +549,18 @@ describe('the contact, held back until the row is stored', () => {
     const d = deps({}, { upsertContact: vi.fn(async () => ({ id: 'contact-1', settle: vi.fn(async () => { throw new Error('down') }) })) })
     expect((await handleFormSubmit(post(GOOD), KEY, d)).status).toBe(201)
     warn.mockRestore()
+  })
+})
+
+describe('a form that brings in work', () => {
+  it('puts who filled it in on Leads, with what they asked for; any other form does not', async () => {
+    const takeLead = vi.fn(async () => {})
+    const d = deps({ bringsWork: true }, { takeLead })
+    expect((await handleFormSubmit(post(GOOD), KEY, d)).status).toBe(201)
+    expect(takeLead).toHaveBeenCalledTimes(1)
+    expect(takeLead.mock.calls[0]).toMatchObject([{ id: 'form-1' }, { rowId: 'row-1', contactId: 'contact-1', request: GOOD.message ?? null }])
+    const plain = vi.fn(async () => {})
+    await handleFormSubmit(post(GOOD), KEY, deps({}, { takeLead: plain }))
+    expect(plain).not.toHaveBeenCalled()
   })
 })

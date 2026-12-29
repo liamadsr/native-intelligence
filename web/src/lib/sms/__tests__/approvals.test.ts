@@ -276,6 +276,17 @@ describe('textedAsksAwaiting', () => {
     expect(await textedAsksAwaiting(db().supabase, 'user-1', NOW)).toEqual([])
   })
 
+  it('a lead’s reply is only ever the newest ask’s yes: never two customers, nor one along with another ask', async () => {
+    const leadAsk = (id: string) => row(id, { context: { leadReply: { leadId: `lead-${id}`, lastContactAt: at(0) } } })
+    const two = db({ notices: [ask('l2', 30_000), ask('l1', 60_000)], rows: [leadAsk('l2'), leadAsk('l1')] })
+    expect((await textedAsksAwaiting(two.supabase, 'user-1', NOW)).map((a) => a.approvalId)).toEqual(['l2'])
+    const under = db({ notices: [ask('a1', 30_000), ask('l1', 60_000)], rows: [row('a1'), leadAsk('l1')] })
+    expect((await textedAsksAwaiting(under.supabase, 'user-1', NOW)).map((a) => a.approvalId)).toEqual(['a1'])
+    // The newest was answered already: the older one is not what a second "yes" means.
+    const gone = db({ notices: [ask('l2', 30_000), ask('l1', 60_000)], rows: [leadAsk('l1')] })
+    expect(await textedAsksAwaiting(gone.supabase, 'user-1', NOW)).toEqual([])
+  })
+
   it('none once the newest ask is over an hour old', async () => {
     expect(await textedAsksAwaiting(db({ notices: [ask('a1', PLAIN_ANSWER_WINDOW_MS + 1)], rows: [row('a1')] }).supabase, 'user-1', NOW)).toEqual([])
   })

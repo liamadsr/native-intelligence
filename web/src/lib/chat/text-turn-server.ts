@@ -93,6 +93,8 @@ export type TextSendSkip =
   | 'daily_cap'
   | 'lookup_failed'
   | 'empty'
+  /** The answer to someone new is kept as their lead's drafted reply, for the owner's yes (src/lib/leads/reply.ts holdLeadReply). */
+  | 'held_for_lead'
   /** A business-line phone with no business number to text it from (src/lib/sms/workspace-line.ts). */
   | 'no_line'
   | Extract<SendSmsResult, { ok: false }>['reason']
@@ -397,6 +399,16 @@ export async function sendTextTurnReply(
   if (isQuietReply(text)) return { sent: false, reason: 'quiet' }
   const claimed = await claimReply(supabase, args.rowId, deps.now)
   if (!claimed) return { sent: false, reason: 'already_sent' }
+  if (args.guestId) {
+    try {
+      const { heldForLead } = await import('@/lib/leads/text-owner')
+      if (await heldForLead(supabase, args.guestId, text)) return { sent: false, reason: 'held_for_lead' }
+    } catch (err) {
+      // Whether it needs a yes can't be told: it stays in the thread, and nothing goes to the customer.
+      console.error('[text-turn] a reply was not held:', err instanceof Error ? err.message : err)
+      return { sent: false, reason: 'lookup_failed' }
+    }
+  }
   return textBack(supabase, args, text, 'reply', deps)
 }
 

@@ -6,6 +6,10 @@
  *     it wrote none, this asks for one, inside the same gates and daily cap.
  *   • A lead who called: a short message to copy into a text or say on the
  *     phone, kept on the lead (reply_text) until they are answered.
+ *   • A lead from the website: an email to the address they typed, never to
+ *     the website's; kept on the lead too.
+ *   • A lead who texted the business's number: the assistant's answer, held
+ *     here for the person's yes (holdLeadReply) instead of going out.
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { runUtilityTask, type UtilityTextResult, type UtilityUsageReport } from '@/lib/eve/utility/run-utility'
@@ -13,9 +17,12 @@ import { logRunUsage } from '@/lib/writing/review'
 import { wrapUntrusted } from '@/lib/email/untrusted'
 import { dailyCapCheck, arrivalGate } from '@/lib/email/arrival-drafts'
 import { generateEmailDrafts } from '@/lib/crm/email-drafts'
-import { getBusinessProfile } from '@/lib/customers/store'
+import { getBusinessProfile, getQuote } from '@/lib/customers/store'
+import { quoteSummary } from '@/lib/customers/types'
 import { chatgptPlanFor } from '@/lib/chatgpt/plan-route'
-import type { LeadReply, LeadRow } from './types'
+import { leadsAway } from './away'
+import { leadChannel } from './channel'
+import { LEAD_COLUMNS, type LeadReply, type LeadRow } from './types'
 import { formatLeadPhone } from './phone'
 
 const OPEN = ['pending_review', 'edited'] as const
@@ -62,13 +69,26 @@ export async function openDraftOf(db: SupabaseClient, lead: Pick<LeadRow, 'user_
 /** The reply a lead's page shows, or null when none is written. */
 export async function replyOf(db: SupabaseClient, lead: LeadRow, userId: string, contact: { phone: string | null }): Promise<LeadReply | null> {
   if (lead.turn !== 'yours') return null
-  if (lead.provider_thread_id) {
+  const channel = leadChannel(lead)
+  if (channel === 'thread') {
     const draft = await openDraftOf(db, lead, userId)
     if (!draft?.body_text) return null
     return { kind: 'email', draft_id: draft.id, text: draft.body_text, to: draft.to_emails?.join(', ') || null, cc: draft.cc_emails?.join(', ') || null, stale: draft.stale === true, maybe_sent: maybeSent(lead), needs_input: needsInput(draft.body_text) }
   }
   if (!lead.reply_text) return null
-  return { kind: 'copy', draft_id: null, text: lead.reply_text, to: contact.phone ? formatLeadPhone(contact.phone) : null, cc: null, stale: false, maybe_sent: false, needs_input: needsInput(lead.reply_text) }
+  const phone = lead.reach_phone ?? contact.phone
+  const mine = lead.user_id === userId
+  return {
+    // Another member can read a reply and say it on the phone, but it is not theirs to send.
+    kind: channel === 'call' || !mine ? 'copy' : channel,
+    draft_id: null,
+    text: lead.reply_text,
+    to: channel === 'email' ? lead.reach_email : phone ? formatLeadPhone(phone) : null,
+    cc: null,
+    stale: false,
+    maybe_sent: channel !== 'call' && maybeSent(lead),
+    needs_input: needsInput(lead.reply_text),
+  }
 }
 
 export interface WriteReplyDeps {
@@ -85,15 +105,18 @@ export interface WriteReplyDeps {
  */
 export async function writeLeadReply(db: SupabaseClient, lead: LeadRow, opts: { asked: boolean }, deps: WriteReplyDeps = {}): Promise<'written' | 'have' | 'blocked' | 'none'> {
   if (lead.turn !== 'yours') return 'none'
+  const channel = leadChannel(lead)
+  // Their text is being answered by the assistant right now: its answer is the reply (holdLeadReply).
+  if (channel === 'text' && !opts.asked) return lead.reply_text ? 'have' : 'none'
   const { user_id: userId, workspace_id: workspaceId } = lead
   if (!opts.asked) {
-    const { blocked } = await (deps.gate ?? arrivalGate)(db, userId, workspaceId)
+    const { blocked } = await (deps.gate ?? ((d, u, w) => arrivalGate(d, u, w, undefined, { isDormant: leadsAway })))(db, userId, workspaceId)
     if (blocked) return 'blocked'
   }
-  if (lead.provider_thread_id) {
+  if (channel === 'thread') {
     if (await openDraftOf(db, lead, userId)) return 'have'
     const made = await (deps.drafts ?? generateEmailDrafts)(userId, workspaceId, {
-      thread_ids: [lead.provider_thread_id],
+      thread_ids: [lead.provider_thread_id!],
       max_drafts: 1,
       // They asked for work and are waiting: whether to reply is settled, only the words are open.
       replyIntent: 'explicit',
@@ -104,10 +127,11 @@ export async function writeLeadReply(db: SupabaseClient, lead: LeadRow, opts: { 
   }
   if (lead.reply_text) return 'have'
 
-  const [{ data: contact }, { data: member }, profile] = await Promise.all([
+  const [{ data: contact }, { data: member }, profile, quote] = await Promise.all([
     db.from('contact').select('full_name, phone').eq('id', lead.contact_id).maybeSingle(),
     db.from('member').select('display_name').eq('workspace_id', workspaceId).eq('user_id', userId).maybeSingle(),
     getBusinessProfile(db, workspaceId).catch(() => null),
+    lead.quote_id ? getQuote(db, workspaceId, lead.quote_id).catch(() => null) : null,
   ])
   const who = contact as { full_name: string; phone: string | null } | null
   if (!who) return 'none'
@@ -117,7 +141,7 @@ export async function writeLeadReply(db: SupabaseClient, lead: LeadRow, opts: { 
   const message = [
     `From: ${userName}${profile?.businessName ? `, ${profile.businessName}` : ''}`,
     profile?.customerFacts ? `About the business:\n${profile.customerFacts.slice(0, 4000)}` : null,
-    `The caller:\n${wrapUntrusted([named ? `Name: ${who.full_name}` : 'Name: not given', `Asked for: ${lead.request ?? 'not said'}`].join('\n'), 'WORKSPACE')}`,
+    `${channel === 'call' ? 'The caller' : 'The customer'}:\n${wrapUntrusted([named ? `Name: ${who.full_name}` : 'Name: not given', `Asked for: ${lead.request ?? 'not said'}`, quote ? `Their quote from the website: ${quoteSummary(quote)}` : null].filter(Boolean).join('\n'), 'WORKSPACE')}`,
   ].filter(Boolean).join('\n\n')
 
   const chatgptPlan = await (deps.plan ?? ((id: string) => chatgptPlanFor(id, { attempts: 2, failClosed: true })))(userId)
@@ -131,7 +155,7 @@ export async function writeLeadReply(db: SupabaseClient, lead: LeadRow, opts: { 
       workspaceId,
       userId,
       ...(chatgptPlan ? { chatgptPlan: true } : {}),
-      params: { userName },
+      params: { userName, channel },
       message,
       onUsage: (usage: UtilityUsageReport) => {
         report = usage
@@ -153,4 +177,23 @@ export async function writeLeadReply(db: SupabaseClient, lead: LeadRow, opts: { 
   if (!((saved as unknown[] | null) ?? []).length) return 'have'
   await db.from('contact').update({ updated_at: new Date().toISOString() }).eq('id', lead.contact_id)
   return 'written'
+}
+
+/**
+ * The assistant's answer to someone who texted the business's number, kept as
+ * the drafted reply of their open lead: it goes out on the person's yes. False
+ * when no lead of theirs waits, and the answer goes out as before. Throws when
+ * it can't be told, so an answer that needs a yes is never sent without one.
+ */
+export async function holdLeadReply(db: SupabaseClient, guestId: string, text: string): Promise<LeadRow | null> {
+  const { data, error } = await db
+    .from('lead')
+    .update({ reply_text: text.trim().slice(0, REPLY_MAX), updated_at: new Date().toISOString() })
+    .eq('guest_id', guestId)
+    .eq('turn', 'yours')
+    .select(LEAD_COLUMNS)
+  if (error) throw new Error(error.message)
+  const lead = (data as unknown as LeadRow[] | null)?.[0] ?? null
+  if (lead) await db.from('contact').update({ updated_at: new Date().toISOString() }).eq('id', lead.contact_id)
+  return lead
 }
