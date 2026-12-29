@@ -44,7 +44,10 @@ export async function POST(request: Request) {
       case 'finish': {
         if (typeof body.deviceId !== 'string') return badRequest('deviceId is required.')
         const done = await setUpAgentJobs(getServiceClient(), user.id, body.deviceId)
-        return done.ok ? NextResponse.json({ ok: true }) : apiError(done.message, { status: done.status, code: done.code })
+        if (!done.ok) return apiError(done.message, { status: done.status, code: done.code })
+        // A message sent before the setup was done is answered now. The setup stands either way: Try again is still there.
+        await retryHeldMessage(getServiceClient(), user.id, workspaceId).catch((err) => console.warn('[agent-setup] waiting message not asked for again:', err instanceof Error ? err.message : err))
+        return NextResponse.json({ ok: true })
       }
       case 'retry':
         return NextResponse.json({ ok: true, asked: await retryHeldMessage(getServiceClient(), user.id, workspaceId) })

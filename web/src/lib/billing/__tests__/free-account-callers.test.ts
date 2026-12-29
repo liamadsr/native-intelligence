@@ -20,7 +20,7 @@ const where = (re: RegExp) => [...text].flatMap(([f, s]) => [...code(s).matchAll
 
 describe('callers that let a free account through', () => {
   it('are these, each naming its job', () => {
-    expect(where(/ownAgent: ((?:'(?:main_messages|main_scheduled|dreamer|helpers|meetings|briefings|memory|recording_notes|drafts|handed_over)')|ownAgentJobOfTurn\(data\) \?\? undefined)/g)).toEqual([
+    expect(where(/ownAgent: ((?:'(?:main_messages|main_scheduled|dreamer|helpers|meetings|briefings|memory|recording_notes|drafts|handed_over)'))/g)).toEqual([
       // The chat's mint: it must answer handOver, or it refuses.
       "src/app/api/account/chat/eve-session/route.ts: 'main_messages'",
       "src/app/api/account/chat/eve-session/route.ts: 'main_messages'",
@@ -30,13 +30,16 @@ describe('callers that let a free account through', () => {
       // A call FROM the person's own agent, already at work.
       "src/app/api/local-agent/agent/tool/route.ts: 'handed_over'",
       "src/lib/agent-events/router-deps.ts: 'main_scheduled'",
-      'src/lib/chat/home-turn-server.ts: ownAgentJobOfTurn(data) ?? undefined',
       "src/lib/email/arrival-drafts.ts: 'drafts'",
       "src/lib/inngest/agent-memory-functions.ts: 'memory'",
       "src/lib/inngest/dreamer.ts: 'dreamer'",
       "src/lib/inngest/look-ahead.ts: 'briefings'",
       "src/lib/inngest/memory-capture-functions.ts: 'memory'",
     ].sort())
+  })
+
+  it('and a home turn, by its reason, but never a text (its reply is a text we pay for)', () => {
+    expect(code(text.get('src/lib/chat/home-turn-server.ts')!)).toContain("const ownAgent = data.reason === 'text' ? undefined : (ownAgentJobOfTurn(data) ?? undefined)")
   })
 
   it('pass through one door, used here', () => {
@@ -83,6 +86,14 @@ describe('the last stop', () => {
     ['src/app/api/calls/live/route.ts', /lacksPaidSeat\(caller\.userId\)/],
     ['src/lib/cloud-browser/host.ts', /refuseOurModels\(ref\.userId/],
     ['src/lib/team-calls/notes-store.ts', /refuseOurModels\(await billedUser/],
+    ['src/lib/team-calls/recorder.ts', /callNotesClosed\(svc/],
+    ['src/lib/studio/server/jobs.ts', /PAID_JOB_KINDS\.has\(kind\) && \(await closedToFreeAccount\(/],
+    // Every text goes out through one of these (or is a sign-up code, or a second try of one already sent).
+    ['src/lib/chat/text-turn-server.ts', /closedToFreeAccount\(args\.userId[\s\S]*closedToFreeAccount\(args\.ownerUserId/],
+    ['src/lib/payments/deliver.ts', /closedToFreeAccount\(null, [^,]+, args\.workspaceId\)/],
+    ['src/lib/customers/booking.ts', /closedToFreeAccount\(null, [^,]+, booking\.workspaceId\)/],
+    ['src/lib/links/oauth-link.ts', /closedToFreeAccount\(args\.userId/],
+    ['src/lib/ai/tools/text-setup.ts', /closedToFreeAccount\(userId/],
     ['src/app/api/internal/work-run/spec/route.ts', /refuseAgentSpec\(claims\.userId/],
     ['src/app/api/internal/agent-run/spec/route.ts', /refuseAgentSpec\(claims\.userId/],
     ['src/app/api/internal/skill-run/spec/route.ts', /refuseAgentSpec\(claims\.runAsUserId/],

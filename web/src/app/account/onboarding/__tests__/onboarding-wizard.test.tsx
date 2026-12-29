@@ -67,7 +67,7 @@ describe('resumeStepIndex', () => {
     expect(resumeStepIndex(progress({}), false, true)).toBe(SOURCE)
     for (const desktop of [false, true]) {
       const last = resumeStepIndex(progress(primed), desktop, true)
-      expect(last).toBe(resumeStepIndex(progress({ ...primed, research: { status: 'failed' } }), desktop, true))
+      expect(last).toBe(resumeStepIndex(progress({ ...primed, research: { status: 'error' } }), desktop, true))
       expect(last).toBe(resumeStepIndex(progress({ ...primed, research: { status: 'running' } }), desktop))
     }
   })

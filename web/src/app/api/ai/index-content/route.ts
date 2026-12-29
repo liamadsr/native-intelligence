@@ -73,7 +73,7 @@ export async function POST(req: Request) {
     // Opted in to the ChatGPT free tier: the claim extraction this sends runs
     // on a free user's own plan (claim-extraction.ts); the embeddings are
     // Native Intelligence's, fractions of a cent, as for every capture.
-    // A free account's extraction runs on its own agent, when that is set up.
+    // A free account with its own agent set up goes on: its words are saved, and the paid steps below skip themselves.
     try {
       await checkUsageLimits(user.id, undefined, { chatgptPlan: true, workspaceId: wsId ?? null, ownAgent: 'memory' })
     } catch (err) {

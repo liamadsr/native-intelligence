@@ -189,8 +189,9 @@ export async function indexCapture(
   try {
     if (taggedChunks.length) embeddings = await batchEmbed(taggedChunks.map((c) => c.text), userId)
   } catch (err) {
-    if (isFreeAccountError(err)) return { chunksCreated: 0 }
-    throw err
+    if (!isFreeAccountError(err)) throw err
+    // What was indexed while they paid is cleared: its words may be gone from the capture.
+    taggedChunks = []
   }
 
   // 3. Replace the old chunks with the new ones, tagged by source
@@ -312,7 +313,7 @@ export async function indexDocument(
   workspaceId: string | null = null,
 ) {
   const text = (content ?? '').trim()
-  const chunks = text.length < MIN_DOCUMENT_INDEX_CHARS ? [] : chunkDocument(text)
+  let chunks = text.length < MIN_DOCUMENT_INDEX_CHARS ? [] : chunkDocument(text)
 
   // What the document has now (text and heading only: no vectors read), in
   // its own workspace: chunks never cross workspaces (migration 365).
@@ -324,8 +325,12 @@ export async function indexDocument(
   )
   if (chunks.length === 0 && have.size === 0) return { chunksCreated: 0, chunksEmbedded: 0 }
 
-  // A free account: the document is found by its words (document.fts).
-  if (chunks.length > 0 && (await onFreeAccount(userId))) return { chunksCreated: 0, chunksEmbedded: 0 }
+  // A free account: the document is found by its words (document.fts), and what
+  // was indexed while they paid is cleared, since those words may have been edited out.
+  if (chunks.length > 0 && (await onFreeAccount(userId))) {
+    if (have.size === 0) return { chunksCreated: 0, chunksEmbedded: 0 }
+    chunks = []
+  }
 
   const embedRows = async (all: boolean) => {
     const toEmbed = chunks.filter((c) => all || !have.has(chunkKey(c)))

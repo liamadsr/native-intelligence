@@ -16,6 +16,7 @@
  * Server only. Never throws: every result is a value.
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { closedToFreeAccount } from '@/lib/billing/free-account.server'
 import { textPerson } from '@/lib/chat/text-turn-server'
 import { sendSms } from '@/lib/twilio/client'
 import { twilioConfig } from '@/lib/twilio/config'
@@ -76,6 +77,7 @@ export async function textCustomer(
   } catch {
     return { sent: false, reason: 'lookup_failed' }
   }
+  if (await closedToFreeAccount(null, 'a text to a customer', args.workspaceId)) return { sent: false, reason: 'no_seat' }
   const result = await (deps.send ?? sendFrom)(to, args.body, from)
   if (!result.ok) return { sent: false, reason: result.reason }
   await recordOutbound(supabase, { phone: to, kind: 'notice', sid: result.sid })

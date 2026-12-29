@@ -77,6 +77,7 @@ function orMatch(row: Row, list: string): boolean {
     const [col, op, ...rest] = term.split('.')
     const value = rest.join('.')
     if (op === 'is' && value === 'null') return get(row, col) == null
+    if (op === 'not' && value.startsWith('like.')) return get(row, col) != null && !String(get(row, col)).startsWith(value.slice(5).replace(/"/g, '').replace(/%$/, ''))
     if (op === 'eq') return get(row, col) === value.replace(/^"|"$/g, '')
     throw new Error(`memDb: unsupported or term ${term}`)
   })
@@ -2406,6 +2407,14 @@ describe('an in-app message handed to the person’s own Claude Code (735, reaso
     const held = { id: 'ht-held', conversation_id: CONV, user_id: USER, workspace_id: WS, reason: 'app_message', status: 'failed', error: 'own_agent_held:asleep:["Alex’s MacBook"]', message_written: false, text_message_ids: ['m-1'], created_at: new Date(Date.now() - (3 * DAY - 1) * 60_000).toISOString() }
     const plan = (await planHomeTurn(memDb(appSeed({ reports: old, turns: [held] } as never)).client, APP_DATA)) as HomeTurnPlan
     expect(plan).toMatchObject({ ok: true, channelMessages: [{ messageId: 'm-1', text: 'What is on my calendar tomorrow?' }] })
+  })
+
+  it('a Mac busy for an hour never gets an answered message sent again', async () => {
+    const at = (m: number) => new Date(Date.now() - m * 60_000).toISOString()
+    const turn = (id: string, ids: string[], status: string, error: string | null, m: number) => ({ id, conversation_id: CONV, user_id: USER, workspace_id: WS, reason: 'app_message', status, error, message_written: status === 'done', text_message_ids: ids, created_at: at(m), updated_at: at(m), dedupe_key: id })
+    const turns = [turn('t0', ['m-0'], 'done', null, 100), ...Array.from({ length: 55 }, (_, i) => turn(`h${i}`, ['m-1'], 'failed', 'own_agent_held:busy:[]', 58 - i))]
+    const plan = await planHomeTurn(memDb(appSeed({ reports: [typed('m-0', 'answered', 101), typed('m-1', 'waiting', 59)], turns } as never)).client, APP_DATA)
+    expect(plan).toMatchObject({ ok: true, channelMessages: [{ messageId: 'm-1' }] })
   })
 
   it('is the home thread only, and runs whatever the autonomy switch says (it is the person speaking)', async () => {

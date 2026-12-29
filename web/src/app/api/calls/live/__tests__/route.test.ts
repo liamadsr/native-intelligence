@@ -18,7 +18,7 @@ vi.mock('next/server', async (orig) => ({
     h.afters.push(task)
   },
 }))
-vi.mock('@/lib/supabase/service', () => ({ getServiceClient: () => ({}) }))
+vi.mock('@/lib/supabase/service', () => ({ getServiceClient: () => ({ rpc: async () => ({ data: [{ allowed: true, reason: 'within_limits' }], error: null }) }) }))
 vi.mock('@sentry/nextjs', () => ({ captureMessage: vi.fn() }))
 vi.mock('@/lib/calls/caller', async (orig) => ({
   ...(await orig<typeof import('@/lib/calls/caller')>()),

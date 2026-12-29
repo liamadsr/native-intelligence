@@ -1,5 +1,6 @@
 import { getServiceClient } from '@/lib/admin'
 import { guardBackgroundUsageOnPlan } from './usage-guard'
+import { onFreeAccount } from '@/lib/billing/free-account.server'
 import {
   attachClaimProvenance,
   type ProvenanceLink,
@@ -212,6 +213,9 @@ export const claimExtraction = inngest.createFunction(
     if (REFUSED_SOURCE_TYPES.has(data.sourceType as string)) {
       return { status: 'skipped', reason: 'mail_is_not_a_source' as const }
     }
+
+    // Not one of the jobs a person's own agent does: quiet on a free account.
+    if (await onFreeAccount(data.userId)) return { status: 'skipped', reason: 'free_account' as const }
 
     // Opted in to the ChatGPT free tier: a free user's extraction runs on their own plan.
     const { chatgptPlan } = await guardBackgroundUsageOnPlan(data.userId, data.workspaceId as string | undefined)

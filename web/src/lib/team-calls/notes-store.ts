@@ -15,7 +15,7 @@
  * Deepgram call through {@link TranscribeDeps}, so tests hand fakes.
  * Privacy: logs carry ids only, never words or names.
  */
-import { isFreeAccountError, refuseOurModels } from '@/lib/billing/free-account.server'
+import { closedToFreeAccount, isFreeAccountError, refuseOurModels } from '@/lib/billing/free-account.server'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { TeamChatError, teamChatErrorOf } from '@/lib/team-chat/store'
 import { dmOtherMember } from '@/lib/team-chat/types'
@@ -531,6 +531,11 @@ export async function transcribeNotesFile(svc: SupabaseClient, rowId: string, de
   return outcome
 }
 
+/** Whether this call's notes are closed: transcribed by a service we pay for, on a free account's call. True when it can't be read. */
+export async function callNotesClosed(svc: SupabaseClient, callId: string): Promise<boolean> {
+  return closedToFreeAccount(await billedUser(svc, callId), 'call transcription')
+}
+
 /** A file's words stored, once: a row already settled is left as it is. */
 export async function markTranscript(svc: SupabaseClient, rowId: string, status: Exclude<TeamCallTranscriptStatus, 'pending' | 'none'>, utterances: NotesUtterance[] | null): Promise<void> {
   const { error } = await svc
@@ -542,7 +547,7 @@ export async function markTranscript(svc: SupabaseClient, rowId: string, status:
 }
 
 /** The account a call's transcription is logged against: its starter's. */
-async function billedUser(svc: SupabaseClient, callId: string): Promise<string | null> {
+export async function billedUser(svc: SupabaseClient, callId: string): Promise<string | null> {
   const { data } = await svc.from('team_call').select('started_by, notes_by').eq('id', callId).maybeSingle<{ started_by: string | null; notes_by: string | null }>()
   const memberId = data?.started_by ?? data?.notes_by
   if (!memberId) return null

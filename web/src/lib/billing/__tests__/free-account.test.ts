@@ -14,7 +14,7 @@ vi.mock('@/lib/supabase/service', () => ({
 import { buildUsageLimitMessage } from '../../../../agents/chat-agent/hooks/usage-limit-gate'
 import { classifyBillingAccess } from '../access'
 import { AGENT_NOT_SET_UP_MESSAGE, FREE_ACCOUNT_REASON, NEEDS_SEAT_MESSAGE } from '../free-account'
-import { lacksPaidSeat, openSignupOn, readMyFreeAccount, startFreeAccount } from '../free-account.server'
+import { lacksPaidSeat, openSignupOn, readMyFreeAccount, setFreeAccountLookupForTests, startFreeAccount } from '../free-account.server'
 
 const now = new Date('2027-01-10T12:00:00Z')
 const seat = (status: string): SubscriptionRow => ({
@@ -108,11 +108,20 @@ describe('lacksPaidSeat', () => {
     }
   })
 
-  it('leaves things as they were when nobody is named or the check can’t be read', async () => {
+  it('asks for the free account by itself when the usage check can’t be read', async () => {
     expect(await lacksPaidSeat(null)).toBe(false)
     expect(service.rpc).not.toHaveBeenCalled()
     service.rpc.mockResolvedValueOnce({ data: null, error: { message: 'timeout' } })
     expect(await lacksPaidSeat('u1')).toBe(false)
+    setFreeAccountLookupForTests(() => true)
+    service.rpc.mockResolvedValueOnce({ data: null, error: { message: 'timeout' } })
+    expect(await lacksPaidSeat('u1')).toBe(true)
+    setFreeAccountLookupForTests(() => {
+      throw new Error('down')
+    })
+    service.rpc.mockResolvedValueOnce({ data: null, error: { message: 'timeout' } })
+    await expect(lacksPaidSeat('u1')).rejects.toThrow('down')
+    setFreeAccountLookupForTests(() => false)
   })
 })
 

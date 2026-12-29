@@ -105,6 +105,17 @@ export async function refuseOurModels(userId: string | null | undefined, what: s
   if (payer && (await onFreeAccount(payer))) throw new FreeAccountError(what)
 }
 
+/** refuseOurModels as a yes or no, for a path that must not throw (texts): closed for a free account, and when it can't be read. */
+export async function closedToFreeAccount(userId: string | null | undefined, what: string, workspaceId?: string | null): Promise<boolean> {
+  try {
+    await refuseOurModels(userId, what, workspaceId)
+    return false
+  } catch (err) {
+    if (!isFreeAccountError(err)) console.error(`[free-account] ${what} held back, check failed:`, err instanceof Error ? err.message : err)
+    return true
+  }
+}
+
 /**
  * The same stop at the door our agents fetch their instructions through (the
  * internal spec routes): no instructions, so no model call. Null to go on;
@@ -196,22 +207,18 @@ export function isNoSeatUsage(row: { reason?: unknown } | null | undefined): boo
  * src/lib/seo/plan.ts.)
  *
  * A ChatGPT plan and a demo workspace's visitor have their own rules at each
- * of these places and answer false here. So does a check that can't be read:
- * those places then behave as they did before.
+ * of these places and answer false here. When the usage check can't be read,
+ * the free account is asked for by itself, and THROWS when that can't be read
+ * either: whoever asks is about to spend.
  */
 export async function lacksPaidSeat(userId: string | null | undefined): Promise<boolean> {
   if (!userId) return false
-  try {
-    const { data, error } = await getServiceClient().rpc('check_ai_usage_limit', { p_user_id: userId, p_chatgpt_plan: true })
-    if (error) {
-      console.error('[free-account] seat check failed (running as before):', error.message)
-      return false
-    }
-    return isNoSeatUsage((Array.isArray(data) ? data[0] : data) as { reason?: unknown } | null | undefined)
-  } catch (err) {
-    console.error('[free-account] seat check failed (running as before):', err instanceof Error ? err.message : err)
-    return false
+  const { data, error } = await getServiceClient().rpc('check_ai_usage_limit', { p_user_id: userId, p_chatgpt_plan: true })
+  if (error) {
+    console.error('[free-account] seat check failed:', error.message)
+    return onFreeAccount(userId)
   }
+  return isNoSeatUsage((Array.isArray(data) ? data[0] : data) as { reason?: unknown } | null | undefined)
 }
 
 export { NEEDS_SEAT_MESSAGE }

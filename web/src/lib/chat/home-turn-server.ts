@@ -94,10 +94,10 @@
  * reply, when there is one, is written into the home thread as text with
  * appendHomeMessage, the way ci-fix.ts posts "CI is still red".
  */
-import { ownAgentJobOfTurn } from './own-agent-turn-job'
 import { createHash } from 'node:crypto'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { OwnAgentJobEngine } from '@/lib/ai/jobs/catalog'
+import { ownAgentJobOfTurn } from './own-agent-turn-job'
 import { Client, ClientError } from 'eve/client'
 import type { ClientSession, HandleMessageStreamEvent, MessageResponse } from 'eve/client'
 import { checkUsageLimits } from '@/lib/ai/auth'
@@ -539,6 +539,8 @@ export async function undeliveredChannelMessages(
       .eq('conversation_id', scope.conversationId)
       .eq('user_id', scope.userId)
       .eq('reason', reason)
+      // A held turn carried nothing, and a busy computer makes one a minute: they must not push out the rows that did.
+      .or(`error.is.null,error.not.like."${OWN_AGENT_HELD_PREFIX}%"`)
       .order('created_at', { ascending: false })
       .limit(50),
   ])
@@ -1180,9 +1182,11 @@ export async function planHomeTurn(
     // Billed to the person (decision 8): never past their limits. Opted in to
     // the ChatGPT free tier: a person on their own plan passes, and the turn's
     // rebuild runs it on their plan (chat-run-rebuild.ts), never Native Intelligence's models.
+    // A text's reply is a text we pay for, so a free account's isn't answered even by their own agent.
+    const ownAgent = data.reason === 'text' ? undefined : (ownAgentJobOfTurn(data) ?? undefined)
     let chatgptPlan: boolean
     try {
-      const usage = await (deps.checkUsage ?? ((userId: string) => checkUsageLimits(userId, undefined, { chatgptPlan: true, workspaceId: data.workspaceId, ownAgent: ownAgentJobOfTurn(data) ?? undefined })))(data.userId)
+      const usage = await (deps.checkUsage ?? ((userId: string) => checkUsageLimits(userId, undefined, { chatgptPlan: true, workspaceId: data.workspaceId, ownAgent })))(data.userId)
       chatgptPlan = isChatGptPlanUsage(usage as { reason?: string | null } | null | undefined)
     } catch (err) {
       if (err instanceof Response && err.status === 429) return { ok: false, reason: 'usage_limited', record }

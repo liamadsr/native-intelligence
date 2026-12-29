@@ -9,7 +9,7 @@ import { LOCAL_MODEL_PROVIDER } from '@/lib/local-agent/local-model-wire'
 import { ownAgentWorkerOfSlug } from '@/lib/local-agent/own-agent-slug'
 import { DEMO_CAP_REACHED_MESSAGE, DEMO_CAP_REACHED_REASON, DEMO_ONLY_MESSAGE, DEMO_ONLY_REASON, DEMO_UNREADABLE_MESSAGE, DEMO_USAGE_REASON, isDemoWorkspace, readDemoWorkspace } from '@/lib/demo/demo-mode'
 import { AGENT_NOT_SET_UP_MESSAGE, NEEDS_SEAT_MESSAGE } from '@/lib/billing/free-account'
-import { freeAccountMayRun, isFreeAccountUsage, type OwnAgentWork } from '@/lib/billing/free-account.server'
+import { freeAccountMayRun, isFreeAccountUsage, onFreeAccount, runsOnOwnAgent, type OwnAgentWork } from '@/lib/billing/free-account.server'
 import { getCurrentWorkspaceId } from '@/lib/workspace'
 import type { JobPayer } from '@/lib/ai/jobs/catalog'
 import type { UsageLedger } from '@/lib/ai/jobs/usage'
@@ -158,7 +158,12 @@ export async function checkUsageLimits(
     })
     // Fail CLOSED: a failed limit check must not hand out free unlimited AI.
     // BILLING_FAIL_OPEN can be flipped during an incident to allow through.
-    if (billingFailOpen()) return undefined
+    // Never for a free account, except work on the person's own agent; a check
+    // that can't tell refuses.
+    if (billingFailOpen()) {
+      const free = await onFreeAccount(userId).catch(() => true)
+      if (!free || (opts.ownAgent && (await runsOnOwnAgent(userId, opts.ownAgent)))) return undefined
+    }
     throw new Response(
       JSON.stringify({ error: 'Usage check unavailable', code: 'BILLING_UNAVAILABLE' }),
       { status: 503, headers: { 'Content-Type': 'application/json' } },
