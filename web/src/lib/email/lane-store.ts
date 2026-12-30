@@ -13,8 +13,9 @@ import { heldThreadsFor } from './held-threads'
 import { ownMailAddresses } from './own-addresses'
 import { readReturns, returnKey } from './return-store'
 import { returnState, type ReturnKind } from './returns'
+import { labelsOf, type MailLabel } from './mail-labels'
 import {
-  MAIL_SETTINGS_DEFAULT, currentAsk, domainOf, laneOf, lanesOf, otherGroup,
+  MAIL_SETTINGS_DEFAULT, currentAsk, domainOf, homeLane, laneOf, lanesOf, otherGroup,
   type Lane, type LanePeople, type LaneRow, type LaneThread, type MailSettings, type OtherGroup,
 } from './lanes'
 
@@ -97,6 +98,8 @@ export const LANE_THREADS_MAX = 500
 const BASE = [
   'id', 'provider', 'provider_thread_id', 'provider_message_id', 'account_id', 'folder', 'from_email', 'is_unread', 'is_starred', 'has_attachments',
   'needs_reply', 'message_count', 'last_message_at', 'participant_emails', 'auto_classified', 'trust', 'trust_message_id', 'connected_account:account_id(id, account_email, display_name, color)',
+  // What the views bar filters and groups by.
+  'created_at', 'linked_contact_id', 'linked_capture_id', 'linked_project_id', 'labels:email_thread_label(label:label(id, name, color))',
 ]
 /** Columns a migration may not have added yet, with the word its error names. */
 const LATER: ReadonlyArray<{ word: string; columns: string[] }> = [
@@ -116,6 +119,11 @@ export type LaneIndexRow = LaneThread & {
   ask_message_id?: string | null
   local_archived_at?: string | null
   participant_emails?: string[] | null
+  labels?: unknown
+  created_at?: string | null
+  linked_contact_id?: string | null
+  linked_capture_id?: string | null
+  linked_project_id?: string | null
 }
 
 /** Reads index rows with every column the database has: a missing one is left out and the read goes on. */
@@ -131,8 +139,11 @@ export async function readLaneThreads(run: (columns: string) => PromiseLike<{ da
 }
 
 /** An email as the page lists it. */
-export type SortedThread = Omit<LaneIndexRow, 'lane' | 'lane_by' | 'ask' | 'ask_message_id' | 'local_archived_at' | 'participant_emails'> & {
+export type SortedThread = Omit<LaneIndexRow, 'lane' | 'lane_by' | 'ask' | 'ask_message_id' | 'local_archived_at' | 'participant_emails' | 'labels'> & {
   lane: string
+  /** In Needs you, or put off: the lane of who it is with. */
+  home?: string
+  labels?: MailLabel[]
   group: OtherGroup | null
   ask: string | null
   held?: boolean
@@ -148,6 +159,8 @@ export type SortedThread = Omit<LaneIndexRow, 'lane' | 'lane_by' | 'ask' | 'ask_
 export interface SortedMail {
   lanes: Array<Lane & { count: number }>
   threads: SortedThread[]
+  /** When the morning tidy ran, while it can be undone. */
+  tidied_at: string | null
   /** There is older mail in the inbox than this read sorted. */
   more: boolean
   /** Emails in Needs you the app hasn't read for their line yet. */
@@ -170,10 +183,10 @@ async function contactNames(db: SupabaseClient, workspaceId: string, emails: Ite
 }
 
 /** What the last morning tidy archived, for a day, unless it was undone. */
-async function lastTidy(db: SupabaseClient, scope: { userId: string; workspaceId: string }, nowMs: number): Promise<{ id: string; threadIds: string[] } | null> {
+async function lastTidy(db: SupabaseClient, scope: { userId: string; workspaceId: string }, nowMs: number): Promise<{ id: string; at: string; threadIds: string[] } | null> {
   const { data, error } = await db
     .from('email_auto_archive')
-    .select('id, archived_ids')
+    .select('id, archived_ids, updated_at')
     .eq('user_id', scope.userId)
     .eq('workspace_id', scope.workspaceId)
     .eq('status', 'done')
@@ -181,8 +194,8 @@ async function lastTidy(db: SupabaseClient, scope: { userId: string; workspaceId
     .gt('updated_at', new Date(nowMs - 86_400_000).toISOString())
     .order('updated_at', { ascending: false })
     .limit(1)
-  const row = error ? null : (data as Array<{ id: string; archived_ids: string[] | null }> | null)?.[0]
-  return row?.archived_ids?.length ? { id: row.id, threadIds: row.archived_ids } : null
+  const row = error ? null : (data as Array<{ id: string; archived_ids: string[] | null; updated_at: string }> | null)?.[0]
+  return row?.archived_ids?.length ? { id: row.id, at: row.updated_at, threadIds: row.archived_ids } : null
 }
 
 /** The person's inbox in this workspace, each email in its lane, newest first. */
@@ -261,10 +274,14 @@ export async function readSortedMail(
       : laneOf({ ...t, from_email: other ?? t.from_email, held: !!hold }, rows, people, nowMs)
     counts.set(lane, (counts.get(lane) ?? 0) + 1)
     if ((lane === 'needs' || back?.kind === 'follow_up') && t.ask_message_id !== undefined && t.ask_message_id !== t.provider_message_id) unreadAsks += 1
-    const { lane: _lane, lane_by: _by, ask: _ask, ask_message_id: _about, local_archived_at: _mark, participant_emails: _all, ...row } = t
+    const { lane: _lane, lane_by: _by, ask: _ask, ask_message_id: _about, local_archived_at: _mark, participant_emails: _all, labels, ...row } = t
+    const home = lane === 'needs' || lane === SNOOZED ? homeLane({ ...t, from_email: other ?? t.from_email }, rows, people) : null
+    const tags = labelsOf(labels)
     return {
       ...row,
       lane,
+      ...(home ? { home } : {}),
+      ...(tags.length ? { labels: tags } : {}),
       group: lane === 'other' ? otherGroup(t) : null,
       ask: currentAsk(t),
       ...(hold ? { held: true, held_subject: hold.subject } : {}),
@@ -275,7 +292,7 @@ export async function readSortedMail(
   }
   const threads = [...listed.map((t) => sorted(t)), ...tidied.map((t) => sorted(t, tidy!.id)), ...junk.map((t) => sorted(t))].filter((t): t is SortedThread => !!t)
   threads.sort((a, b) => Date.parse(b.last_message_at ?? '') - Date.parse(a.last_message_at ?? '') || 0)
-  return { lanes: lanes.map((l) => ({ ...l, count: counts.get(l.id) ?? 0 })), threads, more, unread_asks: unreadAsks }
+  return { lanes: lanes.map((l) => ({ ...l, count: counts.get(l.id) ?? 0 })), threads, tidied_at: tidied.length ? tidy!.at : null, more, unread_asks: unreadAsks }
 }
 
 // ── What the person changes ────────────────────────────────

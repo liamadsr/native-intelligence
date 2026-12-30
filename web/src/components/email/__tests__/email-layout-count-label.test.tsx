@@ -52,6 +52,7 @@ vi.mock('@/components/ui/resizable', () => ({
   ResizableHandle: () => null,
 }))
 vi.mock('@/components/views/hooks/use-view', () => ({
+  useViewResults: () => ({ data: [], loading: false, hasMore: false, loadMore: () => {}, refetch: () => {} }),
   useView: () => ({ views: [], activeViewId: null, activeView: null, setActiveViewId: () => {}, createView: () => {}, updateView: () => {}, deleteView: () => {}, duplicateView: () => {} }),
   useViewConfig: () => ({ config: { filters: [] }, updateConfig: () => {}, isDirty: false, overrides: null, saveOverrides: () => {}, discardOverrides: () => {} }),
 }))

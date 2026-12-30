@@ -62,7 +62,7 @@ it('shows the lanes, then the open email alone, and the lanes again as they were
   await mount()
   expect(q('[data-mail-lanes]')).not.toBeNull()
   expect(q('[data-list]')).toBeNull()
-  await act(async () => (q('.ml-row-press') as HTMLElement).click())
+  await act(async () => (q('[data-lane-row] .ml-row-press') as HTMLElement).click())
   await settle()
   expect(q('[data-detail="dana"]')).not.toBeNull()
   expect(q('[data-mail-lanes]')!.hasAttribute('hidden')).toBe(true)
@@ -74,7 +74,7 @@ it('shows the lanes, then the open email alone, and the lanes again as they were
 
 it('done with an email open opens the next one, and after the last the list is back', async () => {
   await mount()
-  await act(async () => (q('.ml-row-press') as HTMLElement).click())
+  await act(async () => (q('[data-lane-row] .ml-row-press') as HTMLElement).click())
   await settle()
   await act(async () => done('dana'))
   await settle()

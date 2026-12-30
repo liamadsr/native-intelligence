@@ -1,22 +1,30 @@
-/* Mail's lanes (components/email/lanes): the inbox as words along the top and one line for each email.
-   Page "Mail: lanes, snooze and one Send" in the master design file. Blue is what is picked, or new. */
-.ml {
+/* Mail's inbox (components/email/lanes): Needs you with a line and a button for each email, and quiet
+   rows for every other list. Page "Mail: lanes, snooze and one Send" in the master design file.
+   The header, the views bar and the menu are the app's own. Blue is what is picked, or new. */
+.ml,
+.ml-over {
   --ml-quiet: hsl(var(--foreground) / 0.62);
   --ml-line: hsl(var(--foreground) / 0.09);
+  --ml-fill: hsl(var(--foreground) / 0.07);
   --ml-picked: var(--wide-selected, #dfe9fd);
   --ml-ink-blue: var(--wide-selected-ink, #1a4fc4);
   --ml-new: var(--wide-unread, #2563eb);
+  --ml-amber: #8a5300;
+}
+.dark :is(.ml, .ml-over) {
+  --ml-picked: var(--wide-selected, #1c2f57);
+  --ml-ink-blue: var(--wide-selected-ink, #a9c6ff);
+  --ml-new: var(--wide-unread, #5b8dff);
+  --ml-amber: #f0b65c;
+}
+.ml {
   display: flex;
   height: 100%;
   min-height: 0;
   flex-direction: column;
-  font-size: 16px;
+  font-size: 14px;
+  line-height: 20px;
   container: mail-lanes / inline-size;
-}
-.dark .ml {
-  --ml-picked: var(--wide-selected, #1c2f57);
-  --ml-ink-blue: var(--wide-selected-ink, #a9c6ff);
-  --ml-new: var(--wide-unread, #5b8dff);
 }
 .ml[hidden] {
   display: none;
@@ -26,310 +34,487 @@
   outline: 2px solid hsl(var(--ring));
   outline-offset: -2px;
 }
-.ml-quiet {
-  color: hsl(var(--foreground) / 0.62);
-}
 
-/* ── The bar ── */
-.ml-bar {
-  display: flex;
-  height: 76px;
-  flex: none;
-  align-items: center;
-  gap: 6px;
-  padding: 0 28px 0 40px;
-}
-.ml-lanes {
-  display: flex;
-  min-width: 0;
-  flex: 1;
-  gap: 30px;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-.ml-lane {
-  flex: none;
-  border-radius: 6px;
-  color: var(--ml-quiet);
-  font-size: 20px;
-  line-height: 28px;
-  font-weight: 500;
-  letter-spacing: -0.015em;
-  white-space: nowrap;
-}
-.ml-lane:is(:hover, [aria-selected='true']) {
-  color: hsl(var(--foreground));
-}
-.ml-count {
-  margin-left: 7px;
-  font-size: 14px;
-  letter-spacing: 0;
-  font-variant-numeric: tabular-nums;
-}
-.ml-lane[data-lane='needs'] .ml-count {
-  color: var(--ml-ink-blue);
-}
-.ml-tools {
-  display: flex;
-  flex: none;
-  gap: 6px;
-}
-.ml-icon {
+/* ── Small parts ── */
+.ml-av {
   display: grid;
-  width: 40px;
-  height: 40px;
+  width: 32px;
+  height: 32px;
   flex: none;
   place-items: center;
   border-radius: 50%;
+  background: var(--ml-fill);
+  font-size: 12px;
+  font-weight: 500;
+}
+.ml-av-small {
+  width: 28px;
+  height: 28px;
+  font-size: 11px;
+}
+.ml-btn {
+  position: relative;
+  display: inline-flex;
+  height: 34px;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  padding: 0 15px;
+  border-radius: 999px;
+  background: var(--ml-fill);
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.ml-btn:hover {
+  background: hsl(var(--foreground) / 0.11);
+}
+.ml-btn-main,
+.ml-btn-main:hover {
+  background: hsl(var(--primary));
+  color: hsl(var(--primary-foreground));
+}
+.ml-btn-quiet {
+  background: transparent;
   color: var(--ml-quiet);
 }
-.ml-icon:hover {
-  background: hsl(var(--foreground) / 0.05);
+.ml-btn-quiet:hover {
   color: hsl(var(--foreground));
 }
-.ml-icon > svg {
-  width: 20px;
-  height: 20px;
+.ml-btn-small {
+  height: 28px;
+  padding: 0 11px;
+  font-size: 13px;
+}
+.ml-k {
+  display: inline-grid;
+  min-width: 18px;
+  height: 18px;
+  place-items: center;
+  padding: 0 4px;
+  border-radius: 5px;
+  background: hsl(var(--foreground) / 0.08);
+  color: var(--ml-quiet);
+  font-family: inherit;
+  font-size: 11px;
+  line-height: 18px;
+  font-weight: 500;
+}
+.ml-btn-main .ml-k {
+  background: hsl(var(--primary-foreground) / 0.2);
+  color: inherit;
+}
+.ml-chip {
+  display: inline-flex;
+  height: 22px;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  padding: 0 9px;
+  border-radius: 999px;
+  background: var(--ml-fill);
+  font-size: 12px;
+  line-height: 16px;
+  white-space: nowrap;
+}
+.ml-chip > svg {
+  width: 12px;
+  height: 12px;
   stroke-width: 1.75;
 }
-.ml-search {
-  display: flex;
-  min-width: 0;
-  flex: 1;
-  align-items: center;
-  gap: 6px;
-  margin-left: -12px;
+.ml-chip > i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
 }
-.ml-search input {
-  min-width: 0;
-  flex: 1;
-  height: 44px;
+.ml-chip-line {
   background: transparent;
-  font-size: 20px;
-  letter-spacing: -0.015em;
-  outline: none;
-}
-.ml-search input::placeholder {
+  box-shadow: inset 0 0 0 1px var(--ml-line);
   color: var(--ml-quiet);
 }
+.ml-chip-blue {
+  background: var(--ml-picked);
+  color: var(--ml-ink-blue);
+  font-weight: 500;
+}
+.ml-row[data-current] .ml-chip-blue {
+  background: hsl(var(--background));
+}
+.ml-time {
+  color: var(--ml-quiet);
+  font-size: 12px;
+  line-height: 20px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.ml-time.ml-late {
+  color: var(--ml-amber);
+  font-weight: 500;
+}
+.ml-wait {
+  display: inline-block;
+  width: 40%;
+  max-width: 100%;
+  height: 10px;
+  border-radius: 6px;
+  background: var(--ml-fill);
+  vertical-align: middle;
+}
 
-/* ── The lines ── */
+/* ── The list ── */
 .ml-scroll {
   min-height: 0;
   flex: 1;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding-bottom: 40px;
+  padding-bottom: 24px;
+}
+.ml-top {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 28px 18px 26px;
+}
+.ml-top h2 {
+  font-size: 18px;
+  line-height: 26px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.ml-top p {
+  margin-top: 1px;
+  color: var(--ml-quiet);
 }
 .ml-list {
-  padding: 6px 16px 0;
+  padding: 0 12px;
 }
-.ml-row {
+.ml-h {
+  display: flex;
+  height: 36px;
+  align-items: center;
+  gap: 8px;
+  margin: 16px 12px 0;
+  padding: 0 16px;
+  color: var(--ml-quiet);
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 500;
+}
+.ml-h[data-first] {
+  margin-top: 4px;
+}
+.ml-h[data-under-heading] {
+  height: 30px;
+  margin-top: 2px;
+  font-size: 12px;
+}
+.ml-h-count,
+.ml-h-say {
+  font-weight: 400;
+}
+.ml-h-end {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+
+/* Every row: the button under it opens it, what stands on it is pressed on its own. */
+.ml-row,
+.ml-need {
   position: relative;
-  border-radius: 14px;
   translate: var(--ml-push, 0) 0;
 }
-.ml-row:hover {
+.ml-row-press {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  cursor: default;
+}
+:is(.ml-row, .ml-need) > :not(.ml-row-press) {
+  pointer-events: none;
+}
+:is(.ml-row, .ml-need) button:not(.ml-row-press) {
+  pointer-events: auto;
+}
+:is(.ml-row, .ml-need):hover {
   background: hsl(var(--foreground) / 0.035);
 }
-.ml-row[data-current] {
+:is(.ml-row, .ml-need)[data-current] {
   background: var(--ml-picked);
 }
-.ml-row-press {
-  display: flex;
-  width: 100%;
-  height: 56px;
-  align-items: center;
-  gap: 20px;
-  padding: 0 24px;
+
+/* ── Needs you ── */
+.ml-need {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) auto;
+  gap: 14px;
+  padding: 15px 16px;
   border-radius: 14px;
-  text-align: left;
+}
+.ml-need + .ml-need::before {
+  position: absolute;
+  inset: 0 16px auto 62px;
+  height: 1px;
+  background: var(--ml-line);
+  content: '';
+}
+.ml-need[data-current]::before,
+.ml-need[data-current] + .ml-need::before {
+  display: none;
+}
+.ml-who {
+  display: flex;
+  min-width: 0;
+  align-items: baseline;
+  gap: 8px;
+}
+.ml-who b {
+  flex: none;
+  max-width: 60%;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ml-who span {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ml-quiet);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ml-ask {
+  margin-top: 3px;
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: 500;
+  letter-spacing: -0.005em;
+  overflow-wrap: anywhere;
+}
+.ml-bits {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  margin-top: 8px;
+  color: var(--ml-quiet);
+  font-size: 13px;
+}
+.ml-bits span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.ml-bits svg {
+  width: 14px;
+  height: 14px;
+  stroke-width: 1.75;
+}
+.ml-end {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+/* ── A row ── */
+.ml-row {
+  display: flex;
+  height: 44px;
+  align-items: center;
+  gap: 12px;
+  padding: 0 16px;
+  border-radius: 10px;
 }
 .ml-dot {
-  position: absolute;
-  left: 9px;
-  top: 25px;
-  width: 7px;
-  height: 7px;
+  width: 6px;
+  height: 6px;
+  flex: none;
+  margin: 0 -5px 0 -11px;
   border-radius: 50%;
   background: var(--ml-new);
 }
-.ml-who {
-  width: 190px;
+.ml-name {
+  width: 148px;
   flex: none;
   overflow: hidden;
   font-weight: 500;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.ml-row[data-unread] .ml-who {
+.ml-row[data-unread] .ml-name {
   font-weight: 600;
 }
-.ml-line {
+.ml-words {
   min-width: 0;
   flex: 1;
   overflow: hidden;
+  color: var(--ml-quiet);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.ml-main {
-  margin-right: 12px;
-}
-.ml-rest,
-.ml-time {
-  color: var(--ml-quiet);
-}
-.ml-status {
-  flex: none;
-  color: var(--ml-ink-blue);
-  font-size: 14px;
+.ml-words b {
+  margin-right: 8px;
+  color: hsl(var(--foreground));
   font-weight: 500;
 }
-.ml-status:empty {
-  display: none;
-}
-.ml-time {
-  min-width: 76px;
+.ml-star {
+  width: 14px;
+  height: 14px;
   flex: none;
-  font-size: 14px;
+  fill: currentColor;
+  color: #d99a1c;
+}
+.ml-row-end {
+  position: relative;
+  min-width: 62px;
+  flex: none;
   text-align: right;
-  font-variant-numeric: tabular-nums;
 }
 /* Under the pointer (or the keys), the buttons stand where the time was. */
 .ml-acts {
   position: absolute;
-  inset: 8px 14px 8px auto;
+  inset: 50% -6px auto auto;
   display: flex;
   gap: 2px;
   opacity: 0;
-  pointer-events: none;
+  translate: 0 -50%;
 }
 .ml-acts button {
   display: grid;
-  width: 40px;
-  height: 40px;
+  width: 30px;
+  height: 30px;
   place-items: center;
   border-radius: 50%;
-  color: hsl(var(--foreground) / 0.7);
+  color: var(--ml-quiet);
+}
+.ml-row .ml-acts button {
+  pointer-events: none;
 }
 .ml-acts button:hover {
-  background: hsl(var(--foreground) / 0.07);
+  background: var(--ml-fill);
   color: hsl(var(--foreground));
 }
 .ml-acts svg {
-  width: 19px;
-  height: 19px;
+  width: 16px;
+  height: 16px;
   stroke-width: 1.75;
 }
 @media (hover: hover) {
   .ml-row:hover .ml-acts {
     opacity: 1;
+  }
+  .ml-row:hover .ml-acts button {
     pointer-events: auto;
   }
-  .ml-row:not(.ml-row-tidied):hover .ml-time {
+  .ml-row:hover .ml-row-end:has(.ml-acts) .ml-time {
     visibility: hidden;
   }
 }
 .ml-acts:has(:focus-visible) {
   opacity: 1;
-  pointer-events: auto;
 }
 .ml-row:has(.ml-acts :focus-visible) .ml-time {
   visibility: hidden;
 }
-.ml-wait {
-  display: inline-block;
-  width: 40%;
-  height: 12px;
-  border-radius: 6px;
-  background: hsl(var(--foreground) / 0.07);
-  vertical-align: middle;
-}
-.ml-row-wait {
-  display: flex;
-  height: 56px;
-  align-items: center;
-  gap: 20px;
-  padding: 0 24px;
-}
-.ml-wait-who {
-  width: 120px;
-  flex: none;
-  margin-right: 70px;
-}
-
-/* ── Everything else, in groups ── */
-.ml-group {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  padding: 22px 40px 2px;
+.ml-more {
+  display: block;
+  height: 44px;
+  margin-left: 68px;
   color: var(--ml-quiet);
-  font-size: 14px;
-  font-weight: 500;
 }
-.ml-group-count,
-.ml-group-end {
-  font-weight: 400;
-}
-.ml-group-end {
-  margin-left: auto;
-}
-.ml-group-end button,
-.ml-note button {
-  margin-left: 8px;
-  color: hsl(var(--foreground));
-  font-weight: 500;
-}
-:is(.ml-group-end, .ml-note, .ml-more):hover button:hover,
 .ml-more:hover {
   color: hsl(var(--foreground));
 }
-.ml-more {
-  display: block;
-  height: 40px;
-  margin-left: 250px;
+.ml-note,
+.ml-say {
+  padding: 14px 28px;
   color: var(--ml-quiet);
-  font-size: 14px;
 }
-.ml-note {
-  margin-top: 22px;
-  padding: 0 40px;
-  color: var(--ml-quiet);
-  font-size: 15px;
+.ml-say {
+  font-size: 13px;
 }
 .ml-note button {
-  margin-left: 6px;
+  color: hsl(var(--foreground));
+  font-weight: 500;
 }
-.ml-note-mid {
-  margin-top: 0;
-  text-align: center;
+
+/* ── What is done, and what comes back ── */
+.ml-did .ml-h {
+  margin-top: 18px;
 }
+.ml-done {
+  display: flex;
+  height: 36px;
+  align-items: center;
+  gap: 12px;
+  padding: 0 8px 0 16px;
+  font-size: 13.5px;
+}
+.ml-done > svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  color: var(--ml-quiet);
+  stroke-width: 1.75;
+}
+.ml-did-phone {
+  display: none;
+}
+.ml-back {
+  max-width: 620px;
+  margin: 34px auto 0;
+}
+
+/* ── Nothing left ── */
 .ml-empty {
   display: flex;
-  min-height: 46vh;
   flex-direction: column;
   align-items: center;
-  justify-content: flex-end;
-  gap: 22px;
-  padding-bottom: 14px;
+  padding: 92px 28px 0;
+  text-align: center;
 }
 .ml-empty h2 {
+  margin-top: 26px;
   font-family: var(--font-heading, serif);
-  font-size: 34px;
+  font-size: 36px;
+  line-height: 44px;
   font-weight: 300;
   letter-spacing: -0.02em;
 }
-.ml-reading {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  padding: 6px 40px 14px;
+.ml-empty p {
+  margin-top: 8px;
+  color: var(--ml-quiet);
   font-size: 15px;
-  font-weight: 500;
+  line-height: 24px;
 }
-.ml-reading .ml-quiet {
-  font-weight: 400;
+.ml-empty-small h2 {
+  margin-top: 0;
+  font-size: 26px;
+  line-height: 34px;
+}
+
+/* ── The keys ── */
+.ml-hints {
+  display: flex;
+  height: 38px;
+  flex: none;
+  align-items: center;
+  gap: 16px;
+  overflow: hidden;
+  padding: 0 28px;
+  border-top: 1px solid var(--ml-line);
+  color: var(--ml-quiet);
+  font-size: 12px;
+  line-height: 16px;
+  white-space: nowrap;
+}
+.ml-hints > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
 }
 
 /* ── What opens over it ── */
@@ -401,19 +586,37 @@
   font-size: 16px;
   font-weight: 600;
 }
-.ml-did li {
+.ml-did-head {
   display: flex;
-  min-height: 52px;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
-  border-top: 1px solid hsl(var(--foreground) / 0.09);
+  gap: 12px;
+  font-weight: 500;
 }
-.ml-did button {
-  color: hsl(var(--foreground) / 0.62);
+.ml-did-list {
+  margin: 6px 0 18px;
 }
-.ml-did button:hover {
-  color: hsl(var(--foreground));
+.ml-did-list li {
+  display: flex;
+  min-height: 34px;
+  align-items: center;
+  gap: 12px;
+  font-size: 14px;
+}
+.ml-did-list b {
+  width: 148px;
+  flex: none;
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ml-did-list span {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ml-quiet);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .ml-keys {
   display: grid;
@@ -430,104 +633,166 @@
   color: hsl(var(--foreground) / 0.62);
 }
 
-/* ── A phone, and Mail in a narrow window: three lines an email ── */
-@container mail-lanes (max-width: 640px) {
-  .ml-bar {
-    height: auto;
-    flex-direction: column-reverse;
-    align-items: stretch;
-    gap: 2px;
-    padding: 4px 8px 6px 20px;
+/* ── A phone, and Mail in a narrow column ── */
+@container mail-lanes (max-width: 560px) {
+  .ml-hints {
+    display: none;
   }
-  .ml-bar:has(.ml-search) {
-    padding-left: 12px;
+  .ml-top {
+    gap: 12px;
+    padding: 8px 18px 14px;
   }
-  .ml-lanes {
-    gap: 22px;
-    padding-right: 12px;
-  }
-  .ml-lane {
-    height: 44px;
-  }
-  .ml-tools {
-    justify-content: flex-end;
-  }
-  .ml-icon {
-    width: 44px;
-    height: 44px;
-  }
-  .ml-search {
-    margin-left: 0;
+  .ml-top h2 {
+    font-size: 17px;
+    line-height: 24px;
   }
   .ml-list {
     padding: 0;
   }
-  .ml-row {
+  .ml-need {
+    gap: 12px;
+    padding: 14px 18px;
     border-radius: 0;
-    border-bottom: 1px solid var(--ml-line);
   }
+  .ml-need:hover {
+    background: transparent;
+  }
+  .ml-need[data-current]:not(:has(:focus-visible)),
   .ml-row[data-current]:not(:has(:focus-visible)) {
     background: transparent;
   }
-  .ml-row-press {
-    display: grid;
-    height: auto;
-    grid-template-columns: 1fr auto;
-    gap: 3px 12px;
-    padding: 14px 20px 15px 28px;
-    border-radius: 0;
+  .ml-need::before,
+  .ml-need[data-current]::before,
+  .ml-need[data-current] + .ml-need::before {
+    display: block;
+    position: absolute;
+    inset: 0 0 auto;
+    height: 1px;
+    background: var(--ml-line);
+    content: '';
   }
-  .ml-dot {
-    left: 13px;
-    top: 23px;
-  }
-  .ml-who {
-    width: auto;
-  }
-  .ml-time {
-    grid-area: 1 / 2;
-    min-width: 0;
-  }
-  .ml-line {
+  /* The time ends the first line, and the button stands under what they want. */
+  .ml-need .ml-end {
     display: contents;
   }
-  .ml-main {
-    display: -webkit-box;
-    grid-column: 1 / -1;
-    margin: 0;
-    overflow: hidden;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    white-space: normal;
+  .ml-need .ml-time {
+    grid-area: 1 / 3;
   }
-  .ml-rest {
-    overflow: hidden;
-    font-size: 14px;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+  .ml-need > div:nth-of-type(1) {
+    grid-area: 1 / 2 / 2 / 4;
   }
-  .ml-status {
-    grid-column: 2;
+  .ml-need .ml-who {
+    padding-right: 118px;
+  }
+  .ml-need .ml-who b {
+    max-width: none;
+    flex: 0 1 auto;
+  }
+  .ml-need .ml-btn {
+    grid-area: 2 / 2 / 3 / 4;
+    height: 44px;
     justify-self: end;
   }
-  .ml-group {
-    padding: 20px 20px 4px 28px;
+  .ml-need .ml-btn .ml-k {
+    display: none;
+  }
+  .ml-need:has(.ml-bits) .ml-btn {
+    margin-top: -36px;
+  }
+  .ml-need .ml-bits {
+    max-width: calc(100% - 130px);
+    min-height: 28px;
+  }
+  .ml-row {
+    display: grid;
+    height: auto;
+    min-height: 60px;
+    grid-template-columns: 28px minmax(0, 1fr) auto auto;
+    gap: 1px 12px;
+    padding: 10px 18px;
+    border-radius: 0;
+  }
+  .ml-row .ml-av {
+    grid-row: 1 / 3;
+  }
+  .ml-row .ml-dot {
+    position: absolute;
+    top: 21px;
+    left: 7px;
+    margin: 0;
+  }
+  .ml-row .ml-name {
+    width: auto;
+    grid-area: 1 / 2;
+  }
+  .ml-row .ml-row-end {
+    min-width: 0;
+    grid-area: 1 / 4;
+  }
+  .ml-row .ml-words {
+    grid-area: 2 / 2 / 3 / 5;
+  }
+  .ml-row .ml-words:has(~ :is(.ml-btn, .ml-chip)) {
+    grid-column-end: 3;
+  }
+  .ml-row > :is(.ml-btn, .ml-chip) {
+    grid-area: 2 / 3 / 3 / 5;
+    justify-self: end;
+  }
+  .ml-row > .ml-chip ~ .ml-chip {
+    display: none;
+  }
+  .ml-row > .ml-btn::after {
+    position: absolute;
+    inset: -8px;
+    content: '';
+  }
+  .ml-star {
+    grid-area: 1 / 3;
+  }
+  .ml-acts {
+    display: none;
+  }
+  .ml-h {
+    margin-inline: 0;
+    padding: 0 18px;
   }
   .ml-more {
     height: 44px;
-    margin-left: 28px;
+    margin-left: 58px;
   }
-  .ml-note {
-    padding: 0 28px;
-    line-height: 26px;
+  .ml-did :is(.ml-h, .ml-list) {
+    display: none;
   }
-  .ml-note:not(.ml-note-mid) button {
-    display: block;
-    height: 44px;
-    margin: 0;
+  .ml-did-phone {
+    display: flex;
+    width: 100%;
+    height: 52px;
+    align-items: center;
+    gap: 10px;
+    padding: 0 18px;
+    border-top: 1px solid var(--ml-line);
+    color: var(--ml-quiet);
+    text-align: left;
   }
-  .ml-reading {
-    padding-inline: 20px;
+  .ml-did-phone > span {
+    flex: 1;
+  }
+  .ml-did-phone > svg {
+    width: 16px;
+    height: 16px;
+    stroke-width: 1.75;
+  }
+  .ml-note,
+  .ml-say {
+    padding: 14px 18px;
+  }
+  .ml-empty {
+    padding-top: 64px;
+  }
+  .ml-empty h2 {
+    font-size: 30px;
+    line-height: 38px;
   }
 }
 @media (max-width: 47.99rem) {

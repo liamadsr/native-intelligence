@@ -40,6 +40,7 @@ vi.mock('../email-thread-detail', () => ({ EmailThreadDetail: () => null }))
 vi.mock('@/components/account-filter-dropdown', () => ({ AccountFilterDropdown: () => null }))
 vi.mock('@/components/views/view-toolbar', () => ({ ViewToolbar: () => null }))
 vi.mock('@/components/views/hooks/use-view', () => ({
+  useViewResults: () => ({ data: [], loading: false, hasMore: false, loadMore: () => {}, refetch: () => {} }),
   useView: () => ({
     views: [],
     activeViewId: null,

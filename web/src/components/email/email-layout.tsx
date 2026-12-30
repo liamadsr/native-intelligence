@@ -65,7 +65,11 @@ import { ScheduledList } from './scheduled-list'
 import { useOwnSubnavShown } from '@/app/account/(dashboard)/page-panel/subnav-on-screen'
 import { followUpChoices } from '@/lib/email/returns'
 import { mailLanesOn } from '@/lib/email/mail-lanes-flag'
+import { looksPastInbox } from '@/lib/email/lane-view'
 import { LanesView } from './lanes/lanes-view'
+import { MailLanesSetting } from './lanes/mail-lanes-setting'
+import { useMailView } from './lanes/use-mail-view'
+import { useProjectNames } from './lanes/use-project-names'
 import { useLanes, type LaneThread } from './lanes/use-lanes'
 import { senderName } from '@/lib/email/lane-words'
 
@@ -249,14 +253,20 @@ export function EmailLayout({ onReplyRequest, card }: EmailLayoutProps) {
   const instanceId = useId()
   const dedupKey = selfRefetchKey(instanceId)
 
+  // The new Mail (lib/email/mail-lanes-flag.ts), the Mail page's: its inbox in
+  // lanes under the views bar, and one thing at a time on screen, the list or
+  // the open email.
+  const newMail = mailLanesOn() && isCard && !!card?.fullScreen && !card.single
+  const plainCard = isCard && !newMail
+
   // Custom views system
   const {
     views, activeViewId, activeView, setActiveViewId,
     createView, updateView, deleteView, duplicateView,
-  } = useView('email_thread', undefined, undefined, { standalone: isCard, listViews: !isCard })
+  } = useView('email_thread', undefined, undefined, { standalone: plainCard, listViews: !plainCard })
   const {
-    config, updateConfig, isDirty, overrides, saveOverrides, discardOverrides,
-  } = useViewConfig(activeView, 'email_thread', updateView, false, undefined, 'workspace', isCard ? MAIL_CARD_CONFIG : undefined)
+    config, updateConfig, resetConfig, isDirty, overrides, saveOverrides, discardOverrides,
+  } = useViewConfig(activeView, 'email_thread', updateView, false, undefined, 'workspace', plainCard ? MAIL_CARD_CONFIG : undefined)
   const hasFilters = config.filters.length > 0
 
   // Convert view filters to query params for EmailThreadList
@@ -293,7 +303,7 @@ export function EmailLayout({ onReplyRequest, card }: EmailLayoutProps) {
 
   // When a custom view has a folder filter, use that instead of the dropdown
   // Snoozed is only the lanes' own list (a small card has none).
-  const effectiveFolder = viewFilterParams.folder || (activeFolder === 'snoozed' ? 'inbox' : activeFolder)
+  const effectiveFolder = (!isCard && viewFilterParams.folder) || (activeFolder === 'snoozed' ? 'inbox' : activeFolder)
 
   // A card lists only the mailboxes show and read_card read (`readable`: the
   // person's enabled ones, searched the same way), so its count is theirs.
@@ -399,12 +409,26 @@ export function EmailLayout({ onReplyRequest, card }: EmailLayoutProps) {
     return listed ? row.folder !== 'inbox' : row.folder === 'inbox' && row.is_unread === true
   }
 
-  // The new Mail (lib/email/mail-lanes-flag.ts), the Mail page's: its inbox in
-  // lanes, and one thing at a time on screen, the list or the open email.
-  const newMail = mailLanesOn() && isCard && !!card?.fullScreen && !card.single
-  const inLanes = newMail && (activeFolder === 'inbox' || activeFolder === 'snoozed') && !labelId && !unreadOnly
+  const inLanes = newMail && (activeFolder === 'inbox' || activeFolder === 'snoozed') && !labelId
   const lanes = useLanes({ on: inLanes, accountIds: filterAccountIds, refreshKey })
   const [lane, setLane] = useState('needs')
+  // A saved view, or a filter that names a folder, looks at all the mail and not at one lane.
+  const pastInbox = looksPastInbox(config.filters)
+  const mailView = useMailView({
+    on: inLanes && activeFolder === 'inbox' && (!!activeViewId || pastInbox),
+    config,
+    activeViewId,
+    accountIds: filterAccountIds,
+    version: lanes.version + refreshKey,
+    known: lanes.threads,
+  })
+  const projectNames = useProjectNames(inLanes && [config.grouping, config.sub_grouping].some((g) => g?.field === 'linked_project_id'))
+  // Back to a lane: out of the saved view, and of the folder it was filtered to.
+  const pickLane = useCallback((id: string) => {
+    setLane(id)
+    if (activeViewId) setActiveViewId(null)
+    else if (pastInbox) updateConfig({ filters: config.filters.filter((f) => f.field !== 'folder') })
+  }, [activeViewId, setActiveViewId, pastInbox, updateConfig, config.filters])
   const snoozedCount = newMail && lanes.ready ? lanes.threads.filter((t) => t.back && !t.back.now).length : undefined
   // What patches and drops a row reaches the lanes, as it does the list it stands in for.
   const setLaneThreads = lanes.setThreads
@@ -940,8 +964,7 @@ export function EmailLayout({ onReplyRequest, card }: EmailLayoutProps) {
         case '/':
           e.preventDefault()
           e.stopPropagation()
-          if (searchInputRef.current) searchInputRef.current.focus()
-          else rootRef.current?.dispatchEvent(new Event('ni:mail-search'))
+          searchInputRef.current?.focus()
           break
         case 'j':
           if (selectedThread && canGoNext) handleNextThread()
@@ -1175,17 +1198,78 @@ export function EmailLayout({ onReplyRequest, card }: EmailLayoutProps) {
         </div>
       )
     }
+    const headerControls = (
+      <CardHeaderSlot side="right">
+        <div data-mail-header-controls="" className="flex items-center gap-1.5">
+          <button
+            type="button"
+            aria-pressed={unreadOnly}
+            data-unread-toggle=""
+            onClick={() => setUnreadOnly((v) => !v)}
+            className={cn(
+              // A surface: it keeps the header's spacing from what stands beside it (CARD_HEADER_SPACED).
+              'ni-header-spaced h-6 shrink-0 rounded-full px-2.5 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none',
+              unreadOnly ? 'bg-foreground/[0.1] font-medium text-foreground' : 'bg-foreground/[0.05] text-muted-foreground hover:bg-foreground/[0.1] hover:text-foreground',
+            )}
+          >
+            Unread
+          </button>
+          {searchBox}
+          <button
+            type="button"
+            aria-label="New email"
+            title="New email"
+            onClick={() => document.dispatchEvent(new Event('open-create-email'))}
+            className={cn('grid size-6 shrink-0 place-items-center', CARD_HEADER_ICON_BUTTON)}
+          >
+            <Pencil className="size-3.5" strokeWidth={1.75} />
+          </button>
+        </div>
+      </CardHeaderSlot>
+    )
     if (inLanes) {
       return (
         <div ref={rootRef} className="ph-no-capture flex h-full flex-col" data-mail-card="">
           <CardHeaderTitle>
             <MailTitle folder={activeFolder} accounts={filterAccountIds} onAccounts={setFilterAccountIds} onFolder={ownNavHidden ? undefined : handleFolderChange} />
           </CardHeaderTitle>
+          {headerControls}
           <div className="min-h-0 flex-1">
             <LanesView
               model={lanes}
               lane={lane}
-              onLane={setLane}
+              onLane={pickLane}
+              bar={activeFolder === 'snoozed' ? null : (
+                <ViewToolbar
+                  embedded
+                  alignToContent
+                  entityType="email_thread"
+                  pageTabs={lanes.lanes.map((l) => ({ id: l.id, label: l.name, count: l.count, hot: l.id === 'needs' }))}
+                  pageTab={mailView.on ? '' : lane}
+                  onPageTabChange={pickLane}
+                  views={views}
+                  activeViewId={activeViewId}
+                  onViewChange={setActiveViewId}
+                  onCreateView={createView}
+                  onUpdateView={updateView}
+                  onDuplicateView={duplicateView}
+                  onDeleteView={deleteView}
+                  onSetViewVisibility={(id, visibility) => void updateView(id, { visibility })}
+                  config={config}
+                  onConfigChange={updateConfig}
+                  onScopeReset={resetConfig}
+                  isDirty={isDirty}
+                  overrides={overrides}
+                  onSaveDraft={saveOverrides}
+                  onDiscardDraft={discardOverrides}
+                  settingsExtra={<MailLanesSetting />}
+                />
+              )}
+              config={config}
+              view={mailView}
+              unreadOnly={unreadOnly}
+              names={projectNames}
+              onFind={() => searchInputRef.current?.focus()}
               openId={selectedThread?.provider_thread_id ?? null}
               onOpen={openLaneThread}
               onListed={listLaneThreads}
@@ -1213,33 +1297,7 @@ export function EmailLayout({ onReplyRequest, card }: EmailLayoutProps) {
             <MailTitle folder={activeFolder} accounts={filterAccountIds} onAccounts={setFilterAccountIds} />
           </CardHeaderTitle>
         )}
-        <CardHeaderSlot side="right">
-          <div data-mail-header-controls="" className="flex items-center gap-1.5">
-            <button
-              type="button"
-              aria-pressed={unreadOnly}
-              data-unread-toggle=""
-              onClick={() => setUnreadOnly((v) => !v)}
-              className={cn(
-                // A surface: it keeps the header's spacing from what stands beside it (CARD_HEADER_SPACED).
-                'ni-header-spaced h-6 shrink-0 rounded-full px-2.5 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none',
-                unreadOnly ? 'bg-foreground/[0.1] font-medium text-foreground' : 'bg-foreground/[0.05] text-muted-foreground hover:bg-foreground/[0.1] hover:text-foreground',
-              )}
-            >
-              Unread
-            </button>
-            {searchBox}
-            <button
-              type="button"
-              aria-label="New email"
-              title="New email"
-              onClick={() => document.dispatchEvent(new Event('open-create-email'))}
-              className={cn('grid size-6 shrink-0 place-items-center', CARD_HEADER_ICON_BUTTON)}
-            >
-              <Pencil className="size-3.5" strokeWidth={1.75} />
-            </button>
-          </div>
-        </CardHeaderSlot>
+        {headerControls}
         {/* The account and the folder: the Mail sub-nav beside the rail's
             while it shows (from `md` up, in CSS so nothing shows then goes),
             the card's own row otherwise (inline in the chat, a phone). */}

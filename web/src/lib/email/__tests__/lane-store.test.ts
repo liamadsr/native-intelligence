@@ -41,6 +41,8 @@ describe('readSortedMail', () => {
     const by = Object.fromEntries(got.threads.map((t) => [t.provider_thread_id, t]))
     expect(Object.fromEntries(got.threads.map((t) => [t.provider_thread_id, t.lane]))).toEqual({ dana: 'needs', 'old-ask': 'needs', sam: 'needs', priya: 'team', news: 'other' })
     expect(by.dana.ask).toBe('Wants a call')
+    // Whose lane it goes back to once it is answered; only in Needs you.
+    expect([by.dana.home, by['old-ask'].home, by.news.home]).toEqual(['customers', 'other', undefined])
     expect(by['old-ask'].ask).toBeNull()
     expect(by.sam).toMatchObject({ held: true, held_subject: 'Samples' })
     expect(by.news.group).toBe('newsletters')

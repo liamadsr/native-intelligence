@@ -65,8 +65,8 @@ it('a switch saves only itself, and goes back when it couldn’t', async () => {
   expect(calls[0]).toEqual(['PATCH', '/api/account/email/mail-settings', { tidy: false }])
   expect(button('Archive receipts and updates').getAttribute('aria-checked')).toBe('false')
   broken = true
-  await press('Keep the menu and chat open')
-  expect(button('Keep the menu and chat open').getAttribute('aria-checked')).toBe('false')
+  await press('Move junk to Spam')
+  expect(button('Move junk to Spam').getAttribute('aria-checked')).toBe('true')
   expect(errors).toEqual(['Not now'])
 })
 
