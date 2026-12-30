@@ -14,7 +14,7 @@
  * email open too. ⌘K lists what can be done, and pressed again it is the app's own search.
  */
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
-import { Archive, ChevronRight, ShieldAlert } from 'lucide-react'
+import { Archive, ArrowRight, ChevronRight, CircleCheck, Clock, CornerUpLeft, Forward, Keyboard, Mail, MailOpen, MailX, PencilLine, Reply, ReplyAll, Search, ShieldAlert, SquarePen, Star, Undo2, type LucideIcon } from 'lucide-react'
 import { AgentOrb } from '@/components/agent-orb/agent-orb'
 import { ViewBoard } from '@/components/views/view-board'
 import type { ViewConfig } from '@/components/views/hooks/use-view'
@@ -31,7 +31,7 @@ import { emailTaskLabel, taskTitleFor } from '@/lib/entities/actions'
 import { anotherLayerOwnsKeys, SEQUENCE_MS, useModKeyLabel } from '@/lib/hotkeys'
 import { toast } from '@/lib/toast'
 import { MailRow, NeedRow, type RowDo } from './lane-row'
-import { MailHints, type MailHint } from './mail-hints'
+import { MailHints, SNOOZE_HINTS, type MailHint } from './mail-hints'
 import type { ThreadKeyActions } from '../email-thread-detail'
 import { MailKeys, MailOverlay, MailPicker, type PickItem } from './mail-overlay'
 import { FollowUpPicker, SnoozePicker } from './return-picker'
@@ -41,6 +41,10 @@ import type { MailView } from './use-mail-view'
 /** Rows of a group before "N more", and rows drawn at first in a long list. */
 const GROUP_ROWS = 3
 const PAGE_ROWS = 60
+const COMMAND_ICON: Record<string, LucideIcon> = {
+  review: PencilLine, open: Mail, reply: Reply, 'reply-all': ReplyAll, forward: Forward, done: Archive, snooze: Clock, task: CircleCheck, move: SquarePen, back: CornerUpLeft,
+  star: Star, unread: MailOpen, unsubscribe: MailX, snoozed: Clock, search: Search, new: PencilLine, did: Archive, undo: Undo2, keys: Keyboard,
+}
 
 /** A heading and its rows. */
 interface Section {
@@ -88,13 +92,17 @@ export interface LanesViewProps {
   onFolder: (folder: string) => void
   /** An email that is open leaves: the next one opens. */
   onLeave: (threadId: string) => void
+  /** H on an open email nobody answered: it waits longer. False: it isn't one. */
+  onWaitLonger?: () => boolean
+  /** The snooze times are open, or not any more. */
+  onSnoozing?: (on: boolean) => void
   /** What can be done to the open email (email-thread-detail.tsx). */
   threadActions: RefObject<ThreadKeyActions | null>
   /** Shown where there is no mail at all. */
   empty: ReactNode
 }
 
-export function LanesView({ model, lane, onLane, openId, onOpen, onListed, search, onSearch, results, bar, config, view, unreadOnly, names, onFind, rootRef, snoozed, onFolder, onLeave, threadActions, empty }: LanesViewProps) {
+export function LanesView({ model, lane, onLane, openId, onOpen, onListed, search, onSearch, results, bar, config, view, unreadOnly, names, onFind, rootRef, snoozed, onFolder, onLeave, onWaitLonger, onSnoozing, threadActions, empty }: LanesViewProps) {
   const { lanes, threads, fill } = model
   const [cursor, setCursor] = useState<string | null>(null)
   const [whole, setWhole] = useState<ReadonlySet<string>>(new Set())
@@ -241,7 +249,7 @@ export function LanesView({ model, lane, onLane, openId, onOpen, onListed, searc
       if (e.key === 'u') return void model.flag(t, 'read'), true
       if (e.key === 's') return void model.flag(t, 'star'), true
     }
-    if (e.key === 'h' && !isAway(t)) return snooze(t), true
+    if (e.key === 'h' && !isAway(t)) return (openId && onWaitLonger?.()) || snooze(t), true
     if (e.key === 'l' && !isAway(t)) return move(t), true
     if (e.key === 't') return makeTask(t), true
     if (e.key === 'U' && e.shiftKey && !isAway(t)) return void unsubscribe(t), true
@@ -333,7 +341,11 @@ export function LanesView({ model, lane, onLane, openId, onOpen, onListed, searc
     ...(batch ? [{ id: 'tidy', Icon: Archive, what: `Archived ${doneThreads.length} ${doneThreads.length === 1 ? 'receipt or update' : 'receipts and updates'}`, rows: doneThreads, undo: () => void model.undoTidy(batch) }] : []),
     ...(junked.length ? [{ id: 'junk', Icon: ShieldAlert, what: `Moved ${junked.length} junk ${junked.length === 1 ? 'email' : 'emails'} to Spam`, rows: junked, undo: () => void notJunk(junked) }] : []),
   ]
+  const snoozing = over === 'snooze'
+  useEffect(() => onSnoozing?.(snoozing), [onSnoozing, snoozing])
   const moving = over === 'move' ? putting : null
+  /** Its Snooze button when it is open, else its line. */
+  const near = () => document.querySelector('.mo [data-mail-snooze]') ?? (putting && document.querySelector(`[data-lane-row="${CSS.escape(putting.provider_thread_id)}"]`))
   const nothing = model.ready && threads.length === 0 && !view.on
   const needs = !snoozed && !shaped && picked === 'needs'
   const ready = view.on ? !view.loading || view.rows.length > 0 : model.ready
@@ -344,7 +356,7 @@ export function LanesView({ model, lane, onLane, openId, onOpen, onListed, searc
     const t = putting && (threads.find((x) => x.provider_thread_id === putting.provider_thread_id) ?? null)
     const open = openId ? threadActions.current : null
     const list: PickItem[] = []
-    const add = (id: string, label: string, hint: string | undefined, onPick: () => void) => list.push({ id, label, hint, onPick })
+    const add = (id: string, label: string, hint: string | undefined, onPick: () => void) => list.push({ id, label, hint, keyed: true, Icon: COMMAND_ICON[id] ?? ArrowRight, onPick })
     if (open?.canReview?.()) add('review', 'Review the reply', '↵', () => void open.review?.())
     else if (t && !openId) add('open', t.held ? 'Review the reply' : 'Open the email', '↵', () => onOpen(t))
     if (open?.canReply?.()) {
@@ -379,7 +391,7 @@ export function LanesView({ model, lane, onLane, openId, onOpen, onListed, searc
     if (did.length) add('did', 'See what’s done', undefined, () => setOver('done'))
     add('undo', 'Undo', 'Z', () => model.undoLast())
     add('keys', 'Mail keys', '?', () => setOver('keys'))
-    list.push({ id: 'everything', label: 'Search everything', hint: find, always: true, onPick: searchAll })
+    list.push({ id: 'everything', label: 'Search everything', hint: find, keyed: true, Icon: Search, always: true, onPick: searchAll })
     return list
   }
   // The app's own palette, once this one is gone.
@@ -458,7 +470,7 @@ export function LanesView({ model, lane, onLane, openId, onOpen, onListed, searc
               <AgentOrb state={model.reading ? 'working' : 'resting'} size={40} watched={!openId} />
               <div>
                 <h2>{model.reading ? `Reading ${model.reading.total} emails` : needsWords(drawn.length === total ? drawn.length : total)}</h2>
-                <p>{model.reading ? `${model.reading.done} so far` : readWords(threads)}</p>
+                <p>{model.reading ? `${model.reading.done} read, ${total === 1 ? '1 needs' : `${total} need`} you so far` : readWords(threads)}</p>
               </div>
             </div>
           )}
@@ -549,12 +561,13 @@ export function LanesView({ model, lane, onLane, openId, onOpen, onListed, searc
           {snoozed && drawn.length > 0 && <p className="ml-say">Each one goes back to Needs you on its day. If the person writes first, it comes back then.</p>}
         </div>
       )}
-      {!search && !nothing && <MailHints hints={hints} />}
+      {!search && !nothing && <MailHints hints={snoozing ? SNOOZE_HINTS : hints} />}
 
       {over === 'snooze' && putting && (
         <SnoozePicker
           who={firstName(putting)}
           ask={putting.ask}
+          near={near}
           onClose={() => setOver(null)}
           onPick={(until, sooner) => void putOff(putting, { kind: 'snooze', until, sooner }, () => leave(putting))}
         />
@@ -563,8 +576,9 @@ export function LanesView({ model, lane, onLane, openId, onOpen, onListed, searc
         <FollowUpPicker
           days={model.followUpDays ?? 3}
           on={!!putting.back}
+          near={near}
           onClose={() => setOver(null)}
-          onPick={(until) => void putOff(putting, until && { kind: 'follow_up', until }, () => leave(putting))}
+          onPick={(until, always) => void putOff(putting, until && (always ? { kind: 'snooze', until, sooner: false } : { kind: 'follow_up', until }), () => leave(putting))}
         />
       )}
       {over === 'commands' && (

@@ -1,91 +1,229 @@
-/* An open email in Mail's lanes (components/email/lanes/open-email.tsx): the thread, the reply under it, and one
-   column for who it is with. Page "Mail: lanes, snooze and one Send" in the master design file. */
-.mo {
+/* An open email in Mail's lanes (components/email/lanes/open-email.tsx): its bar, the thread, and the reply under it.
+   Page "Mail: lanes, snooze and one Send" in the master design file. Buttons, chips and round pictures are the
+   list's (mail-lanes.css). Who it is with is in the app's own Properties. */
+.mo,
+.mo-props {
   --ml-quiet: hsl(var(--foreground) / 0.62);
   --ml-line: hsl(var(--foreground) / 0.09);
+  --ml-fill: hsl(var(--foreground) / 0.07);
   --ml-ink-blue: var(--wide-selected-ink, #1a4fc4);
-  --ml-held: var(--wide-selected, #dfe9fd);
+  --ml-picked: var(--wide-selected, #dfe9fd);
+  --ml-new: var(--wide-unread, #2563eb);
+  --mo-soft: hsl(var(--foreground) / 0.035);
+  --mo-card: hsl(var(--background));
   --mo-amber: #8a5300;
+  --mo-amber-fill: #fdf0dc;
   --mo-green: #1d7a3e;
-  --mo-side: var(--wide-outer, hsl(var(--muted)));
-  position: relative;
-  display: grid;
-  height: 100%;
-  min-height: 0;
-  grid-template: 76px minmax(0, 1fr) / minmax(0, 1fr);
-  container: mail-open / inline-size;
-  font-size: 16px;
+  font-size: 14px;
+  line-height: 20px;
 }
-.dark .mo {
+.dark :is(.mo, .mo-props) {
   --ml-ink-blue: var(--wide-selected-ink, #a9c6ff);
-  --ml-held: var(--wide-selected, #1c2f57);
+  --ml-picked: var(--wide-selected, #1c2f57);
+  --ml-new: var(--wide-unread, #5b8dff);
+  --mo-card: hsl(0 0% 9%);
   --mo-amber: #f0b65c;
+  --mo-amber-fill: #3a2a10;
   --mo-green: #66c67f;
 }
-.mo button:focus-visible {
+.mo {
+  display: flex;
+  height: 100%;
+  min-height: 0;
+  flex-direction: column;
+  container: mail-open / inline-size;
+}
+:is(.mo, .mo-props) button:focus-visible {
   outline: 2px solid hsl(var(--ring));
   outline-offset: 2px;
 }
+:is(.mo, .mo-props) .ml-quiet {
+  color: var(--ml-quiet);
+}
+
+/* ── Its bar ── */
 .mo-bar {
   display: flex;
+  height: 44px;
+  flex: none;
   align-items: center;
-  gap: 10px;
-  padding-left: 40px;
+  gap: 2px;
+  padding: 0 16px 0 14px;
+  font-size: 13px;
+}
+.mo-back {
+  display: inline-flex;
+  height: 28px;
+  align-items: center;
+  gap: 7px;
+  padding: 0 11px;
+  border-radius: 999px;
+  color: var(--ml-quiet);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.mo-back:hover {
+  background: var(--ml-fill);
+  color: hsl(var(--foreground));
+}
+.mo-back svg {
+  width: 14px;
+  height: 14px;
+  stroke-width: 1.75;
+}
+.mo-at {
+  margin-left: 4px;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 .mo-tools {
-  position: absolute;
-  top: 18px;
-  right: 28px;
-  z-index: 2;
   display: flex;
-  gap: 6px;
+  gap: 2px;
+  margin-left: auto;
 }
+.mo .ml-icon {
+  display: grid;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  place-items: center;
+  border-radius: 50%;
+  color: var(--ml-quiet);
+}
+.mo .ml-icon:is(:hover, [aria-expanded='true'], .mo-styling[aria-pressed='true']) {
+  background: var(--ml-fill);
+  color: hsl(var(--foreground));
+}
+.mo .ml-icon svg {
+  width: 16px;
+  height: 16px;
+  stroke-width: 1.5;
+}
+.mo-tools [aria-pressed='true'] svg {
+  fill: currentColor;
+  color: #d99a1c;
+}
+.mo .ml-btn svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  stroke-width: 1.5;
+}
+.mo .ml-btn-small svg {
+  width: 14px;
+  height: 14px;
+}
+.mo .ml-btn:disabled {
+  opacity: 0.45;
+}
+
+/* ── The page ── */
 .mo-scroll {
   min-height: 0;
+  flex: 1;
   outline: none;
   overflow-y: auto;
   overscroll-behavior: contain;
 }
 .mo-column {
-  max-width: 784px;
+  max-width: 748px;
   margin: 0 auto;
-  padding: 6px 24px 80px;
+  padding: 4px 32px 48px;
 }
 .mo-title {
   user-select: text;
-  font-size: 28px;
-  line-height: 36px;
+  font-size: 24px;
+  line-height: 30px;
   font-weight: 600;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.025em;
   overflow-wrap: anywhere;
 }
-.mo-sub {
-  margin-top: 6px;
-  color: var(--ml-quiet);
+/* The row under a title, in this page's chips. */
+.mo-column > [data-email-thread-tags] {
+  gap: 6px;
+  margin-top: 8px;
+}
+@media (min-width: 48rem) {
+  .mo-column > [data-email-thread-tags] > :is([data-auto-label], [data-thread-lane], [data-thread-label], [data-thread-person], [data-add-tags], .mo-waits) {
+    height: 22px;
+    padding-block: 0;
+  }
+}
+.mo-column > [data-email-thread-tags] > :is([data-thread-lane], [data-thread-label], [data-thread-person]) {
+  border-color: hsl(var(--foreground) / 0.11);
+}
+.mo-column > [data-email-thread-tags] > [data-auto-label='needs_reply'] {
+  background: var(--ml-picked);
+  color: var(--ml-ink-blue);
+}
+.mo-waits {
+  background: var(--ml-fill);
+}
+.mo-waits[data-late] {
+  background: var(--mo-amber-fill);
+  color: var(--mo-amber);
+}
+
+/* ── Where a long thread stands ── */
+.mo-sum {
+  display: grid;
+  grid-template-columns: 86px minmax(0, 1fr);
+  gap: 6px 14px;
+  margin-top: 16px;
+  padding: 14px 18px 15px;
+  border-radius: 16px;
+  box-shadow: inset 0 0 0 1px var(--ml-line);
+  font-size: 15px;
   line-height: 24px;
 }
-.mo-late {
-  color: var(--mo-amber);
+.mo-sum-head {
+  display: flex;
+  grid-column: 1 / -1;
+  align-items: center;
+  gap: 8px;
+  color: var(--ml-quiet);
+  font-size: 13px;
+  line-height: 20px;
+}
+.mo-sum dt {
+  color: var(--ml-quiet);
+}
+.mo-sum dd {
+  user-select: text;
   font-weight: 500;
 }
 
 /* ── Junk: why, and the way back ── */
 .mo-junk {
-  margin-top: 20px;
-  padding: 18px 20px;
+  margin-top: 16px;
+}
+.mo-junk-why {
+  display: flex;
+  gap: 12px;
+  padding: 14px 18px 15px;
   border-radius: 16px;
-  background: hsl(var(--foreground) / 0.045);
-  line-height: 24px;
+  background: var(--mo-amber-fill);
+  color: var(--mo-amber);
+}
+.mo-junk-why svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  margin-top: 1px;
+  stroke-width: 1.5;
 }
 .mo-junk strong {
+  display: block;
   font-weight: 600;
 }
-.mo-junk > div {
+.mo-junk-do {
   display: flex;
   align-items: center;
-  gap: 18px;
-  margin-top: 14px;
+  gap: 8px;
+  margin: 14px 0 12px;
+}
+.mo-junk > p {
+  font-size: 13px;
 }
 .mo-plain {
   white-space: pre-wrap;
@@ -94,20 +232,28 @@
 
 /* ── The thread ── */
 .mo-mails {
-  margin-top: 20px;
+  margin-top: 16px;
+}
+.mo-sum + .mo-mails {
+  margin-top: 0;
+}
+.mo-mails > * + *,
+.mo-sum + .mo-mails > :first-child {
+  margin-top: 10px;
 }
 .mo-line {
   display: flex;
   width: 100%;
-  height: 46px;
+  height: 44px;
   align-items: center;
-  gap: 14px;
-  border-top: 1px solid var(--ml-line);
+  gap: 12px;
+  padding: 0 18px;
+  border-radius: 16px;
+  background: var(--mo-soft);
   text-align: left;
 }
-.mo-line:last-child,
-.mo-line:not(:has(+ .mo-line)) {
-  border-bottom: 1px solid var(--ml-line);
+.mo-line:hover {
+  background: hsl(var(--foreground) / 0.06);
 }
 .mo-line-who {
   flex: none;
@@ -127,414 +273,236 @@
 }
 .mo-line-when {
   flex: none;
-  margin-left: auto;
   color: var(--ml-quiet);
-  font-size: 15px;
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
-.mo-line:hover .mo-line-words {
-  color: hsl(var(--foreground));
-}
 .mo-mail {
-  padding: 24px 0 6px;
-}
-.mo-mail:first-child {
-  padding-top: 4px;
+  padding: 16px 20px 20px;
+  border-radius: 16px;
+  background: var(--mo-soft);
 }
 .mo-mail > header {
   display: flex;
-  align-items: baseline;
-  gap: 10px;
-  margin-bottom: 12px;
+  align-items: center;
+  gap: 12px;
 }
-.mo-mail :is(.email-body, .email-body pre) {
-  font-size: 16px;
-  line-height: 26px;
+.mo-from {
+  min-width: 0;
+  flex: 1;
+  line-height: 18px;
+}
+.mo-from p {
+  overflow: hidden;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mo-from :is(b, .mo-from-name) {
+  margin-right: 4px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.mo-words {
+  margin-top: 14px;
+  font-size: 15px;
+  line-height: 24px;
+}
+.mo-words :is(.email-body, .email-body pre) {
+  font-size: 15px;
+  line-height: 24px;
   user-select: text;
 }
 
 /* ── The reply ── */
-.mo-card,
-.mo-ready {
-  margin-top: 30px;
+.mo-card {
+  margin-top: 10px;
   border-radius: 20px;
-  background: hsl(var(--background));
-  box-shadow: 0 0 0 1px var(--ml-line), 0 18px 44px -22px rgb(0 0 0 / 0.3);
-}
-.dark :is(.mo-card, .mo-ready) {
-  background: hsl(0 0% 11%);
+  background: var(--mo-card);
+  box-shadow: inset 0 0 0 1px var(--ml-line), 0 14px 34px -18px rgb(0 0 0 / 0.28);
 }
 .mo-ready {
   display: flex;
   width: 100%;
   align-items: center;
-  gap: 24px;
-  padding: 16px 18px 16px 24px;
+  gap: 14px;
+  padding: 14px 16px 14px 18px;
   text-align: left;
 }
-.mo-ready-label {
+.mo-ready > svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  color: var(--ml-quiet);
+  stroke-width: 1.5;
+}
+.mo-ready b {
   display: block;
-  color: var(--ml-ink-blue);
-  font-weight: 500;
-  line-height: 24px;
+  font-weight: 600;
 }
 .mo-ready-words {
   display: block;
   overflow: hidden;
-  line-height: 24px;
+  color: var(--ml-quiet);
+  font-size: 13px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.mo-go {
-  display: inline-flex;
-  height: 38px;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  padding: 0 18px;
-  border-radius: 999px;
-  background: hsl(var(--foreground));
-  color: hsl(var(--background));
-  font-size: 15px;
-  font-weight: 500;
+.mo-reply {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
 }
-.mo-go:disabled {
-  opacity: 0.45;
+.mo-reply[data-beside] {
+  grid-template-columns: minmax(0, 1fr) 217px;
 }
-.mo-go kbd {
-  font: inherit;
-  font-size: 13px;
-  opacity: 0.65;
+.mo-reply[data-beside]:has(.mo-who) {
+  grid-template-columns: minmax(0, 1fr) 235px;
 }
-.mo-word {
-  color: var(--ml-quiet);
-  font-size: 15px;
-}
-.mo-word:hover {
-  color: hsl(var(--foreground));
+.mo-reply-main {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  padding: 11px 10px 10px;
 }
 .mo-to {
-  display: block;
-  padding: 18px 24px 0;
-  font-weight: 500;
-  text-align: left;
+  display: flex;
+  min-height: 32px;
+  align-items: center;
+  gap: 8px;
+  padding: 0 6px 0 10px;
+  font-size: 13px;
 }
-.mo-to > span {
-  margin-right: 6px;
-  font-weight: 400;
+.mo-to > button:first-child {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mo-to b {
+  margin-right: 8px;
+  font-weight: 600;
 }
 .mo-card-details {
-  padding: 14px 24px 0;
+  padding: 4px 10px 0;
 }
 .mo-body {
-  padding: 6px 24px 8px;
+  padding: 0 10px 8px;
+}
+.mo-body > .pt-3 {
+  padding-top: 4px;
 }
 .mo-body .ProseMirror {
-  min-height: 96px;
-  font-size: 16px;
-  line-height: 26px;
+  min-height: 72px;
+  font-size: 15px;
+  line-height: 24px;
 }
 .mo-body .ProseMirror p {
   margin: 0;
 }
+/* One line of controls, where the card has room for it. */
+.mo-foot .ml-icon {
+  width: 28px;
+  height: 28px;
+}
+.mo-foot .ml-btn-small {
+  padding-inline: 8px;
+}
 .mo-format {
   display: flex;
   gap: 2px;
-  padding: 0 20px 6px;
+  padding: 0 6px 6px;
 }
 .mo-foot {
   display: flex;
+  grid-column: 1 / -1;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px 22px;
-  padding: 14px 16px 16px 24px;
+  gap: 6px;
+  min-height: 60px;
+  padding: 10px 12px 10px 20px;
+  border-top: 1px solid var(--ml-line);
 }
 .mo-foot-bare {
-  margin-top: 18px;
+  min-height: 0;
+  margin-top: 14px;
   padding: 0;
+  border: 0;
 }
 .mo-foot-end {
   display: flex;
+  align-items: center;
   margin-left: auto;
   gap: 2px;
-}
-.mo-foot-end .ml-icon {
-  width: 36px;
-  height: 36px;
-}
-
-/* ── Who it is with ── */
-.mo-side,
-.mo-dock {
-  display: none;
-}
-@container mail-open (min-width: 1000px) {
-  .mo-scroll,
-  .mo-bar {
-    margin-right: 304px;
-  }
-  .mo-side {
-    position: absolute;
-    inset: 0 0 0 auto;
-    display: block;
-    width: 304px;
-    overflow-y: auto;
-    padding: 82px 28px 28px;
-    background: var(--mo-side);
-    line-height: 24px;
-  }
-}
-.mo-name {
-  font-size: 17px;
-  font-weight: 600;
-}
-.mo-side button {
-  text-align: left;
-}
-.mo-side button:hover {
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-.mo-side .ml-quiet {
-  overflow-wrap: anywhere;
-}
-.mo-side dl {
-  display: grid;
-  gap: 14px;
-  margin-top: 22px;
-}
-.mo-side dt {
-  color: var(--ml-quiet);
-  font-size: 14px;
-  line-height: 20px;
-}
-
-/* ── The "…" menu, and the time pickers' own rows ── */
-.mo-menu {
-  width: 232px;
-  padding: 6px;
-}
-.mo-menu-item {
-  display: flex;
-  width: 100%;
-  height: 38px;
-  align-items: center;
-  gap: 12px;
-  padding: 0 12px;
-  border-radius: 12px;
-  font-size: 15px;
-  text-align: left;
-}
-.mo-menu-item:is(:hover, :focus-visible) {
-  background: hsl(var(--foreground) / 0.06);
-  outline: none;
-}
-.mo-menu-item svg {
-  width: 17px;
-  height: 17px;
-  stroke-width: 1.75;
-  opacity: 0.7;
-}
-.mo-menu-item kbd {
-  color: hsl(var(--foreground) / 0.62);
-  font: inherit;
-  font-size: 13px;
-}
-.ml-over-day,
-.ml-over-switch {
-  display: flex;
-  height: 52px;
-  align-items: center;
-  justify-content: space-between;
-  padding: 0 28px;
-}
-.ml-over-day {
-  height: 44px;
-  margin-top: -6px;
-}
-.ml-over-day input {
-  background: transparent;
-  color: hsl(var(--foreground) / 0.62);
-  font-size: 14px;
-  outline-offset: 4px;
-}
-.dark .ml-over-day input {
-  color-scheme: dark;
-}
-.ml-over-switch {
-  height: 64px;
-  border-top: 1px solid hsl(var(--foreground) / 0.09);
-}
-.ml-over-switch input {
-  width: 36px;
-  height: 22px;
-  appearance: none;
-  border-radius: 999px;
-  background: radial-gradient(circle at 11px, #fff 8px, transparent 8.5px) hsl(var(--foreground) / 0.25);
-  cursor: pointer;
-}
-.ml-over-switch input:checked {
-  background: radial-gradient(circle at 25px, hsl(var(--background)) 8px, transparent 8.5px) hsl(var(--foreground));
-}
-.ml-place {
-  display: flex;
-  min-width: 0;
-  flex: 1;
-  align-items: center;
-  gap: 8px;
-  margin-left: -12px;
-}
-.ml-place h1 {
-  font-size: 20px;
-  font-weight: 500;
-  letter-spacing: -0.015em;
-}
-.ml-empty > p {
-  max-width: 460px;
-  margin-top: -10px;
-  line-height: 26px;
-  text-align: center;
-  text-wrap: balance;
-}
-/* A quiet button inside the email is the list's. */
-.mo .ml-icon {
-  display: grid;
-  width: 40px;
-  height: 40px;
-  place-items: center;
-  border-radius: 50%;
-  color: var(--ml-quiet);
-}
-
-/* ── A phone ── */
-@container mail-open (max-width: 640px) {
-  .mo-bar {
-    padding-left: 8px;
-  }
-  .mo-tools {
-    top: 6px;
-    right: 8px;
-    gap: 0;
-  }
-  .mo .ml-icon {
-    width: 44px;
-    height: 44px;
-  }
-  .mo-orb {
-    display: none !important;
-  }
-  .mo-column {
-    padding: 2px 20px 0;
-  }
-  .mo-title {
-    font-size: 24px;
-    line-height: 30px;
-  }
-  .mo-line-when {
-    font-size: 14px;
-  }
-  .mo-ready,
-  .mo-foot-bare {
-    display: none;
-  }
-  /* What is being written is the page: no card, and its button is the page's. */
-  .mo-card {
-    margin-top: 18px;
-    border-radius: 0;
-    background: transparent;
-    box-shadow: none;
-  }
-  .dark .mo-card {
-    background: transparent;
-  }
-  :is(.mo-to, .mo-body, .mo-card-details, .mo-format) {
-    padding-inline: 0;
-  }
-  /* The button stays at the bottom while a long reply scrolls behind it. */
-  .mo-foot:not(.mo-foot-bare) {
-    position: sticky;
-    bottom: 0;
-    z-index: 1;
-    gap: 6px 12px;
-    margin-inline: -20px;
-    padding: 10px 20px 12px;
-    background: hsl(var(--background));
-  }
-  .mo-foot .mo-go {
-    order: 9;
-    width: 100%;
-    height: 50px;
-    font-size: 16px;
-  }
-  .mo-go kbd,
-  .mo-styling {
-    display: none !important;
-  }
-  .mo-foot-end .ml-icon {
-    width: 34px;
-    height: 44px;
-  }
-  .mo-word {
-    min-height: 44px;
-  }
-  .mo-dock {
-    display: block;
-    padding: 8px 16px calc(12px + env(safe-area-inset-bottom));
-  }
-  .mo-dock .mo-go {
-    width: 100%;
-    height: 50px;
-    font-size: 16px;
-  }
-  .mo-dock-words {
-    display: flex;
-    justify-content: space-between;
-    padding: 0 4px;
-  }
-}
-@container mail-open (max-width: 640px) {
-  .mo-bar {
-    height: 56px;
-  }
-}
-@media (max-width: 47.99rem) {
-  .mo {
-    grid-template-rows: 56px minmax(0, 1fr) auto;
-  }
 }
 
 /* ── The steps under a reply, and how they went ── */
 .mo-steps {
-  margin: 8px 24px 0;
-  padding-top: 8px;
+  margin-top: auto;
+  padding: 10px 0 0;
   border-top: 1px solid var(--ml-line);
 }
-.mo-steps label {
+.mo-steps > p {
+  padding: 0 10px 4px;
+  font-size: 13px;
+}
+.mo-steps ul,
+.mo-results {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.mo-steps label,
+.mo-results li {
   display: grid;
-  min-height: 40px;
-  grid-template-columns: 18px minmax(0, 1fr);
-  align-items: center;
-  gap: 12px;
-  padding: 6px 0;
-  line-height: 24px;
+  grid-template-columns: 20px 20px minmax(0, 1fr);
+  align-items: start;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 12px;
+}
+.mo-steps label {
   cursor: pointer;
 }
+.mo-steps label:hover {
+  background: var(--mo-soft);
+}
 .mo-steps label[data-off] {
+  background: none;
   cursor: default;
+}
+:is(.mo-steps, .mo-results) b {
+  display: block;
+  font-weight: 500;
+}
+:is(.mo-steps, .mo-results) small {
+  display: block;
+  color: var(--ml-quiet);
+  font-size: 13px;
+  line-height: 18px;
+}
+.mo-step-icon {
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
+  color: var(--ml-quiet);
+  stroke-width: 1.5;
 }
 .mo-steps :is(input, .mo-tick) {
   width: 18px;
   height: 18px;
   grid-area: 1 / 1;
+  margin-top: 1px;
 }
 .mo-steps input {
   appearance: none;
-  border-radius: 5px;
-  box-shadow: inset 0 0 0 1.5px hsl(var(--foreground) / 0.4);
+  border-radius: 6px;
+  box-shadow: inset 0 0 0 1.5px hsl(var(--foreground) / 0.32);
+  cursor: inherit;
 }
 .mo-steps input:checked {
-  background: hsl(var(--foreground));
+  background: hsl(var(--primary));
   box-shadow: none;
 }
 .mo-steps input:focus-visible {
@@ -543,92 +511,116 @@
 }
 .mo-tick {
   visibility: hidden;
-  padding: 2px;
-  color: hsl(var(--background));
+  padding: 3px;
+  color: hsl(var(--primary-foreground));
   pointer-events: none;
-  stroke-width: 3;
+  stroke-width: 2.5;
 }
 .mo-steps input:checked + .mo-tick {
   visibility: visible;
 }
-.mo-step-words > .ml-quiet {
-  margin-left: 6px;
+.mo-went {
+  padding-top: 10px;
+}
+.mo-went:has(> .mo-next:first-child) {
+  padding-top: 0;
+}
+.mo-went:has(> .mo-next:first-child) .mo-next {
+  border: 0;
 }
 .mo-results {
-  margin-top: 18px;
-  padding-top: 12px;
-  border-top: 1px solid var(--ml-line);
+  padding: 0 10px 10px;
 }
 .mo-results li {
   scroll-margin-bottom: 104px;
-  display: flex;
-  gap: 12px;
-  padding: 8px 0;
-  line-height: 24px;
 }
-.mo-results svg {
-  width: 19px;
-  height: 19px;
-  flex: none;
-  margin-top: 2px;
+.mo-results li > svg:first-child {
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
   color: var(--ml-quiet);
 }
-.mo-results [data-step='done'] svg {
-  color: var(--mo-green);
+/* The app draws its icons at 70%: a tick is whole. */
+:is(.mo-done, .mo-tick) {
+  opacity: 1;
 }
-.mo-results :is([data-step='failed'], [data-step='unknown']) svg {
+.mo-results .mo-done {
+  padding: 3px;
+  border-radius: 50%;
+  background: var(--mo-green);
+  stroke-width: 2.5;
+}
+.mo-results li > .mo-done:first-child {
+  color: var(--mo-card);
+}
+.mo-results :is([data-step='failed'], [data-step='unknown']) > svg:first-child {
   color: var(--mo-amber);
 }
 .mo-fix {
   display: flex;
-  gap: 22px;
-  margin-top: 4px;
+  gap: 6px;
+  margin-top: 8px;
 }
-.mo-fix .mo-word:first-child {
-  color: hsl(var(--foreground));
-  font-weight: 500;
+.mo-next {
+  justify-content: space-between;
+  min-height: 56px;
+  font-size: 13px;
 }
 
-/* ── The day beside a reply ── */
+/* ── Beside the words: the day, or who it goes to ── */
+.mo-beside {
+  min-width: 0;
+  padding: 11px 14px 6px;
+  border-left: 1px solid var(--ml-line);
+}
 .mo-day-head {
   display: flex;
+  height: 32px;
   align-items: center;
-  margin-bottom: 8px;
 }
-.mo-day-head .mo-name {
+.mo-day-head b {
   flex: 1;
+  font-size: 14px;
+  font-weight: 600;
 }
 .mo-day-head .ml-icon {
-  width: 32px;
-  height: 32px;
+  width: 26px;
+  height: 26px;
+}
+.mo-day-head .ml-icon + .ml-icon {
+  margin-right: -6px;
 }
 .mo-day {
   position: relative;
-  margin: 10px 0 20px;
+  margin: 18px 0 10px;
 }
 .mo-hour {
   position: absolute;
   inset-inline: 0;
-  margin-left: 30px;
   border-top: 1px solid var(--ml-line);
 }
 .mo-hour span {
   position: absolute;
-  top: -11px;
-  left: -30px;
+  top: -6px;
+  left: 0;
+  padding-right: 6px;
+  background: var(--mo-card);
   color: var(--ml-quiet);
-  font-size: 13px;
-  line-height: 20px;
+  font-size: 11px;
+  line-height: 12px;
   font-variant-numeric: tabular-nums;
 }
 .mo-event {
   position: absolute;
   overflow: hidden;
-  padding: 4px 10px;
+  padding: 4px 9px;
   border-radius: 8px;
-  background: color-mix(in srgb, hsl(var(--foreground)) 9%, var(--wide-outer, hsl(var(--background))));
-  font-size: 14px;
-  line-height: 18px;
+  background: hsl(0 0% 92%);
+  font-size: 12px;
+  line-height: 16px;
+}
+.dark .mo-event {
+  background: hsl(0 0% 17%);
 }
 .mo-event span {
   display: block;
@@ -636,32 +628,462 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.mo-event-held {
+:is(.mo-event, .dark .mo-event).mo-event-held {
   z-index: 1;
-  background: var(--ml-held);
-  box-shadow: inset 0 0 0 1.5px var(--ml-ink-blue);
+  background: var(--ml-picked);
+  box-shadow: inset 0 0 0 1.5px var(--ml-new);
   color: var(--ml-ink-blue);
+  font-weight: 500;
 }
-@container mail-open (max-width: 640px) {
-  .mo-steps {
-    margin-inline: 0;
-  }
-  .mo-steps label {
-    min-height: 56px;
-  }
-  .mo-step-words > .ml-quiet {
-    display: block;
-    margin-left: 0;
-  }
-  .mo-foot-bare.mo-next {
-    display: flex;
-  }
-  .mo-next .mo-go {
+.mo-who {
+  padding: 18px 18px 14px 20px;
+  font-size: 13px;
+  line-height: 19px;
+}
+.mo-who-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.mo-who-head > div {
+  min-width: 0;
+  flex: 1;
+}
+.mo-who-head :is(b, p) {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mo-who-head b {
+  font-size: 14px;
+  font-weight: 600;
+}
+.mo-who dl {
+  margin-top: 10px;
+}
+.mo-who dl > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 5px 0;
+}
+.mo-who dt {
+  flex: none;
+  color: var(--ml-quiet);
+}
+.mo-who dd {
+  min-width: 0;
+  font-weight: 500;
+  text-align: right;
+}
+.mo-who :is(dd button) {
+  font-weight: inherit;
+  text-align: inherit;
+}
+.mo-who > .ml-btn {
+  margin-top: 8px;
+}
+:is(.mo-who, .mo-props) dd button:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* ── In the app's Properties ── */
+.mo-props {
+  padding: 8px 12px 16px;
+}
+.mo-av-large {
+  width: 44px;
+  height: 44px;
+  font-size: 14px;
+}
+.mo-props .mo-who-head {
+  gap: 12px;
+}
+.mo-props .mo-who-head p {
+  font-size: 13px;
+}
+.mo-props section {
+  margin-top: 18px;
+}
+.mo-props-title {
+  display: flex;
+  height: 28px;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 500;
+}
+.mo-props-title svg {
+  width: 14px;
+  height: 14px;
+  color: var(--ml-quiet);
+  stroke-width: 1.5;
+}
+.mo-props-title[aria-expanded='false'] svg {
+  rotate: -90deg;
+}
+.mo-props dl > div {
+  display: grid;
+  min-height: 28px;
+  grid-template-columns: 110px minmax(0, 1fr);
+  align-items: baseline;
+  gap: 12px;
+  padding: 4px 0;
+  font-size: 13px;
+}
+.mo-props dt {
+  color: var(--ml-quiet);
+}
+.mo-props dd {
+  overflow-wrap: anywhere;
+}
+.mo-props dd button {
+  text-align: left;
+}
+.mo-props li button {
+  display: flex;
+  width: 100%;
+  height: 32px;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  text-align: left;
+}
+.mo-props li svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  stroke-width: 1.5;
+}
+.mo-props li span {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mo-props li button:hover span {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* ── While it loads ── */
+.mo-loading > .ml-wait {
+  display: block;
+  width: 58%;
+  height: 24px;
+}
+.mo-loading > .ml-wait + .ml-wait {
+  width: 38%;
+  height: 16px;
+  margin-top: 12px;
+}
+.mo-loading .mo-mail {
+  display: grid;
+  gap: 16px;
+  margin-top: 20px;
+  padding-block: 24px;
+}
+.mo-loading .mo-mail .ml-wait {
+  width: 84%;
+}
+
+/* ── The "…" menu ── */
+.mo-menu {
+  width: 232px;
+  padding: 8px;
+  border-radius: 24px;
+}
+.mo-menu-item {
+  display: flex;
+  width: 100%;
+  min-height: 38px;
+  align-items: center;
+  gap: 11px;
+  padding: 6px 12px;
+  border-radius: 14px;
+  font-size: 14px;
+  text-align: left;
+}
+.mo-menu-item:is(:hover, :focus-visible) {
+  background: hsl(var(--foreground) / 0.07);
+  outline: none;
+}
+.mo-menu-item svg {
+  width: 16px;
+  height: 16px;
+  stroke-width: 1.5;
+  opacity: 0.7;
+}
+.mo-menu-item kbd {
+  color: hsl(var(--foreground) / 0.62);
+  font: inherit;
+  font-size: 13px;
+}
+@media (min-width: 48rem) {
+  .mo-menu-item[data-rare] {
     display: none;
   }
-  .mo-fix .mo-word {
-    display: inline-flex;
-    align-items: center;
-    min-height: 44px;
+}
+:is(.mo-dock, .mo-strip) {
+  display: none;
+}
+
+/* ── Mail in a narrow column: the reply above, what is beside it below ── */
+@container mail-open (max-width: 640px) {
+  .mo-reply[data-beside],
+  .mo-reply[data-beside]:has(.mo-who) {
+    display: flex;
+    flex-direction: column;
+  }
+  .mo-reply-main {
+    display: contents;
+  }
+  .mo-reply > .mo-beside {
+    order: 1;
+    padding: 0 20px 14px;
+    border: 0;
+  }
+  .mo-reply .mo-steps {
+    order: 2;
+    margin: 0 10px;
+    padding-bottom: 10px;
+  }
+  .mo-reply > .mo-foot {
+    order: 3;
+  }
+  .mo-to {
+    margin-top: 8px;
+    padding: 0 12px 0 20px;
+  }
+  .mo-body {
+    padding-inline: 20px;
+  }
+  .mo-reply > .mo-dayside > :not(.mo-strip) {
+    display: none;
+  }
+  .mo-strip {
+    display: block;
+    font-size: 13px;
+  }
+  .mo-strip > p {
+    display: flex;
+    justify-content: space-between;
+    margin-bottom: 8px;
+  }
+  .mo-strip b {
+    font-weight: 600;
+  }
+  .mo-strip > div {
+    position: relative;
+    height: 36px;
+  }
+  .mo-strip .mo-event {
+    top: 0;
+    height: 36px;
+    min-width: 52px;
+    padding: 9px 8px;
+    line-height: 18px;
+  }
+}
+
+/* ── A phone ── */
+@container mail-open (max-width: 480px) {
+  .mo-bar {
+    padding: 0 8px;
+  }
+  .mo .ml-icon {
+    width: 40px;
+    height: 40px;
+  }
+  .mo-back {
+    height: 40px;
+  }
+  .mo-tools [data-rare],
+  .mo > .ml-hints {
+    display: none;
+  }
+  /* The bar at the foot has them, while it is there. */
+  .mo:has(> .mo-dock .mo-dock-icon) .mo-tools > :not([data-thread-more]) {
+    display: none;
+  }
+  .mo-column {
+    padding: 2px 16px 24px;
+  }
+  .mo-title {
+    font-size: 22px;
+    line-height: 28px;
+  }
+  /* Who is on it is in each email, and in Properties. */
+  .mo-column > [data-email-thread-tags] > :is([data-thread-person], [data-add-tags]) {
+    display: none;
+  }
+  .mo-column > [data-email-thread-tags] > :is([data-auto-label], [data-thread-lane], [data-thread-label], .mo-waits) {
+    height: 22px;
+    padding: 0 8px;
+    font-size: 12px;
+    line-height: 16px;
+  }
+  .mo-sum {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+  .mo-sum-head {
+    margin-bottom: 8px;
+  }
+  .mo-sum dt {
+    font-size: 13px;
+    line-height: 20px;
+  }
+  .mo-sum dd + dt {
+    margin-top: 6px;
+  }
+  .mo-sum dd {
+    line-height: 22px;
+  }
+  .mo-mail {
+    padding: 14px 16px 18px;
+  }
+  .mo-mail > header .ml-icon,
+  .mo-mail .ml-quiet > .ml-quiet {
+    display: none;
+  }
+  .mo-ready[data-review-reply],
+  .mo-foot-bare {
+    display: none;
+  }
+  .mo-ready {
+    flex-wrap: wrap;
+  }
+  .mo .ml-btn:not(.ml-btn-small) {
+    height: 44px;
+  }
+
+  .mo-column:has(> .mo-reply) {
+    display: flex;
+    min-height: 100%;
+    flex-direction: column;
+    padding-bottom: 0;
+  }
+  .mo-column > .mo-reply {
+    flex: 1;
+  }
+  .mo-reply > .mo-foot {
+    margin-top: auto;
+  }
+  /* What is being written is the page: no card, and its button is the page's. */
+  .mo[data-writing] :is(.mo-title, .mo-mails, [data-email-thread-tags]) {
+    display: none;
+  }
+  .mo-reply {
+    margin: 0 -16px;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+  .mo:not([data-writing]) .mo-reply {
+    margin-top: 12px;
+  }
+  .mo-to,
+  .mo-body,
+  .mo-card-details {
+    padding-inline: 16px;
+  }
+  .mo-to {
+    font-size: 16px;
+  }
+  .mo-to .ml-quiet {
+    font-size: 14px;
+  }
+  .mo-body .ProseMirror,
+  .mo-body .ProseMirror p {
+    font-size: 16px;
+  }
+  .mo-reply > .mo-beside {
+    padding-inline: 16px;
+  }
+  .mo-reply .mo-steps {
+    margin-inline: 6px;
+  }
+  .mo-reply .mo-who {
+    margin: 0 16px;
+    padding: 10px 0 14px;
+    border-top: 1px solid var(--ml-line);
+    font-size: 14px;
+  }
+  .mo-reply .mo-who > :not(dl) {
+    display: none;
+  }
+  .mo-reply .mo-who dl {
+    margin: 0;
+  }
+  .mo-reply > .mo-foot {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    flex-wrap: wrap;
+    gap: 4px 0;
+    justify-content: center;
+    padding: 12px 14px;
+    background: hsl(var(--background));
+  }
+  .mo-foot > .ml-btn-main {
+    width: 100%;
+    height: 48px !important;
+    font-size: 16px;
+    justify-content: center;
+  }
+  .mo-foot .ml-k,
+  .mo-foot .mo-edit,
+  .mo-foot .mo-styling {
+    display: none;
+  }
+  .mo-foot .ml-btn-small {
+    height: 44px;
+    padding-inline: 8px;
+  }
+  .mo-foot .mo-later {
+    width: 44px;
+    padding: 0;
+    justify-content: center;
+    font-size: 0;
+  }
+  .mo-foot-end {
+    min-width: 0;
+    flex: 1 1 0;
+    justify-content: space-evenly;
+  }
+  .mo-next {
+    flex-direction: column;
+  }
+
+  .mo-dock {
+    display: flex;
+    flex: none;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 12px 14px calc(14px + env(safe-area-inset-bottom));
+    border-top: 1px solid var(--ml-line);
+  }
+  .mo-dock > .ml-btn-main {
+    flex: 1;
+    justify-content: center;
+    font-size: 15px;
+  }
+  .mo-dock-icon {
+    width: 44px;
+    padding: 0;
+    justify-content: center;
+  }
+  .mo-dock-words {
+    display: flex;
+    width: 100%;
+    order: 1;
+    justify-content: space-evenly;
+  }
+  .mo-dock-words .ml-k {
+    display: none;
   }
 }

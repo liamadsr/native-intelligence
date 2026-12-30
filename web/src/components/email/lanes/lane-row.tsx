@@ -142,7 +142,7 @@ export const MailRow = memo(function MailRow({ thread: t, current, act, shows, p
   const on = /^(tomorrow|\d)/.test(day) ? day : `on ${day}`
   const rest = ownWords ?? t.ask ?? plain?.rest
   const time = place === 'snoozed' && t.back ? backTime(t.back.until) : rowTime(t.last_message_at)
-  const chip = !waits ? null : t.back!.kind === 'follow_up' ? (place === 'snoozed' ? `Follow-up ${on}` : `Back ${day}`) : place === 'snoozed' ? null : `Back ${day}`
+  const chip = !waits || (ownWords && place === 'snoozed') ? null : t.back!.kind === 'follow_up' ? (place === 'snoozed' ? `Follow-up ${on}` : `Back ${day}`) : place === 'snoozed' ? null : `Back ${day}`
   const Chip = place === 'snoozed' ? Pencil : Clock
   const showsTime = place === 'snoozed' || shows.has('last_message_at')
   return (

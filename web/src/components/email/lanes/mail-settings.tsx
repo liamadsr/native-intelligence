@@ -1,12 +1,13 @@
 'use client'
 
 /**
- * Settings › Email & CRM › Mail: the person's lanes, what leaves the inbox by
- * itself, and how much of the window Mail takes. Theirs in every workspace.
+ * Settings › Email & CRM › Mail: the person's lanes, when an unanswered email
+ * comes back, and what leaves the inbox by itself. Theirs in every workspace.
  */
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { Plus } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
@@ -58,7 +59,7 @@ function LaneForm({ lane, onClose, onSaved }: { lane: LaneLine | null; onClose: 
   const [rule, setRule] = useState(lane?.rule ?? '')
   const [always, setAlways] = useState<string | null>(lane ? null : '')
   const [busy, setBusy] = useState(false)
-  const [fit, setFit] = useState<{ of: string; fits: Fit[] } | 'counting' | null>(null)
+  const [fit, setFit] = useState<{ of: string; fits: Fit[]; who: string[] } | 'counting' | null>(null)
   const asked = useRef(0)
 
   useEffect(() => {
@@ -80,7 +81,7 @@ function LaneForm({ lane, onClose, onSaved }: { lane: LaneLine | null; onClose: 
     const turn = ++asked.current
     setFit('counting')
     const got = await send(`${LANES_URL}/fit`, 'POST', { name, rule }).catch(() => null)
-    if (turn === asked.current) setFit(got ? { of: words, fits: got.fits as Fit[] } : null)
+    if (turn === asked.current) setFit(got ? { of: words, fits: got.fits as Fit[], who: (got.who as string[] | undefined) ?? [] } : null)
   }
 
   const save = async () => {
@@ -106,6 +107,8 @@ function LaneForm({ lane, onClose, onSaved }: { lane: LaneLine | null; onClose: 
   }
 
   const n = fit && fit !== 'counting' && fit.of === words ? fit.fits.length : null
+  const who = n && fit && fit !== 'counting' ? fit.who : []
+  const from = who.length ? `, from ${who.length > 1 ? `${who.slice(0, -1).join(', ')} and ${who.at(-1)}` : who[0]}` : ''
   return (
     <form
       className="space-y-3 py-3"
@@ -135,7 +138,7 @@ function LaneForm({ lane, onClose, onSaved }: { lane: LaneLine | null; onClose: 
       )}
       {!lane && (fit === 'counting' || n !== null) && (
         <p className="text-sm text-muted-foreground" role="status">
-          {n === null ? 'Looking at last month’s email' : n === 0 ? 'No email from the last month fits.' : n === 1 ? '1 email from the last month fits.' : `${n} emails from the last month fit.`}
+          {n === null ? 'Looking at last month’s email' : n === 0 ? 'No email from the last month fits.' : n === 1 ? `1 email from the last month fits${from}.` : `${n} emails from the last month fit${from}.`}
         </p>
       )}
       <div className="flex items-center gap-2">
@@ -195,10 +198,13 @@ export function MailSettings() {
   const shown = data.lanes.filter((l) => l.id !== 'other')
   return (
     <>
+      <div>
+        <h2 className="text-xl font-semibold">Mail</h2>
+        <p className="text-sm text-muted-foreground">Your lanes, and what happens to email you don’t need to see.</p>
+      </div>
       <Card data-mail-settings="">
         <CardHeader>
           <CardTitle className="text-base">Lanes</CardTitle>
-          <CardDescription>How your inbox is sorted.</CardDescription>
         </CardHeader>
         <CardContent className="divide-y divide-border">
           {shown.map((lane) =>
@@ -220,7 +226,8 @@ export function MailSettings() {
             <LaneForm lane={null} onClose={() => setEditing(null)} onSaved={saved} />
           ) : (
             <div className="pt-3">
-              <Button size="sm" variant="outline" onClick={() => setEditing('new')}>
+              <Button size="sm" variant="secondary" onClick={() => setEditing('new')}>
+                <Plus aria-hidden className="mr-1.5 h-4 w-4" />
                 Add a lane
               </Button>
             </div>
@@ -229,23 +236,10 @@ export function MailSettings() {
       </Card>
       <Card>
         <CardHeader>
-          <CardTitle className="text-base">Clearing the inbox</CardTitle>
+          <CardTitle className="text-base">Following up</CardTitle>
         </CardHeader>
         <CardContent className="divide-y divide-border">
-          <Row title="Archive receipts and updates" line="Every morning. You can undo it from What’s done.">
-            <Switch aria-label="Archive receipts and updates" checked={data.settings.tidy} onCheckedChange={(v) => void change({ tidy: v })} />
-          </Row>
-          <Row title="Move junk to Spam" line="Junk stays there for 30 days, with the reason.">
-            <Switch aria-label="Move junk to Spam" checked={data.settings.junk} onCheckedChange={(v) => void change({ junk: v })} />
-          </Row>
-        </CardContent>
-      </Card>
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">Reading and following up</CardTitle>
-        </CardHeader>
-        <CardContent className="divide-y divide-border">
-          <Row title="Bring an email back if nobody answers" line="Only when you asked something. The follow-up is written for you.">
+          <Row title="Bring an email back if nobody answers" line="Only when you asked something. The follow-up is written for you">
             <Select value={String(data.settings.followup_days ?? 0)} onValueChange={(v) => void change({ followup_days: Number(v) || null })}>
               <SelectTrigger className="w-auto gap-2" aria-label="Bring an email back if nobody answers">
                 <SelectValue />
@@ -257,6 +251,19 @@ export function MailSettings() {
                 <SelectItem value="0">Never</SelectItem>
               </SelectContent>
             </Select>
+          </Row>
+        </CardContent>
+      </Card>
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">Clearing the inbox</CardTitle>
+        </CardHeader>
+        <CardContent className="divide-y divide-border">
+          <Row title="Archive receipts and updates" line="You can undo it from Needs you">
+            <Switch aria-label="Archive receipts and updates" checked={data.settings.tidy} onCheckedChange={(v) => void change({ tidy: v })} />
+          </Row>
+          <Row title="Move junk to Spam" line="Junk stays there for 30 days, with the reason next to it">
+            <Switch aria-label="Move junk to Spam" checked={data.settings.junk} onCheckedChange={(v) => void change({ junk: v })} />
           </Row>
         </CardContent>
       </Card>

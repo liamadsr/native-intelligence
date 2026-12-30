@@ -898,6 +898,8 @@ export function EmailLayout({ onReplyRequest, card }: EmailLayoutProps) {
 
   // What E, R and A do to the open thread (the thread pane fills it).
   const threadKeyActionsRef = useRef<ThreadKeyActions | null>(null)
+  const [snoozing, setSnoozing] = useState(false)
+  const unansweredRef = useRef<{ waitLonger: () => void; stopWaiting: () => void } | null>(null)
 
   // U: the open thread back to unread, and back to the list (Gmail's U).
   const markOpenThreadUnread = useCallback(() => {
@@ -981,7 +983,8 @@ export function EmailLayout({ onReplyRequest, card }: EmailLayoutProps) {
           break
         case 'e':
           if (selectedThread) {
-            threadKeyActionsRef.current?.archive()
+            if (unansweredRef.current) unansweredRef.current.stopWaiting()
+            else threadKeyActionsRef.current?.archive()
             // One press, one email: the inbox's list around a card hears this key next, with the next email open.
             if (isCard) e.preventDefault()
           }
@@ -1136,6 +1139,26 @@ export function EmailLayout({ onReplyRequest, card }: EmailLayoutProps) {
   const openAt = selectedThread ? threads.findIndex((t) => t.provider_thread_id === selectedThread.provider_thread_id) : -1
   // The one to read after it: the line below, or the first when it has left the list.
   const laneNext = inLanes ? ((openAt >= 0 ? threads[openAt + 1] : threads[0]) as unknown as LaneThread | undefined) : undefined
+  const waitLonger = (days = lanes.followUpDays ?? 3) => {
+    if (openThread) void lanes.putOff(openThread, { kind: 'follow_up', until: followUpChoices(new Date(), days)[0].at }, () => leaveOpen(openThread.provider_thread_id))
+  }
+  const stopWaiting = () => {
+    if (openThread) void lanes.putOff(openThread, null, () => leaveOpen(openThread.provider_thread_id))
+  }
+  // Open on one nobody answered, H waits longer and E stops waiting, as its two buttons do.
+  unansweredRef.current = laneOpen && openThread?.back?.now && openThread.back.kind === 'follow_up' ? { waitLonger, stopWaiting } : null
+  // Needs you is where a lane's email stands for now: its chip says whose it is.
+  const laneName = (id: string | null | undefined) => lanes.lanes.find((l) => l.id === id)?.name ?? null
+  const openedFrom = !inLanes || search ? (folders.find((f) => f.id === activeFolder)?.label ?? 'Mail')
+    : activeFolder === 'snoozed' ? 'Snoozed'
+    : mailView.on ? (views.find((v) => v.id === activeViewId)?.name ?? 'Inbox')
+    : (laneName(lane) ?? 'Inbox')
+  const othersOfThem = openThread
+    ? lanes.threads
+        .filter((t) => t.provider_thread_id !== openThread.provider_thread_id && t.subject && t.from_email && t.from_email.toLowerCase() === openThread.from_email?.toLowerCase())
+        .slice(0, 2)
+        .map((t) => ({ id: t.provider_thread_id, subject: t.subject!, at: t.last_message_at ?? null, open: () => openLaneThread(t) }))
+    : []
   const threadDetail = selectedThread ? (
     <EmailThreadDetail
       threadId={selectedThread.provider_thread_id}
@@ -1156,16 +1179,20 @@ export function EmailLayout({ onReplyRequest, card }: EmailLayoutProps) {
       ownAddresses={ownAddresses}
       keyActionsRef={threadKeyActionsRef}
       open={newMail ? {
+        from: openedFrom,
         at: openAt >= 0 ? { n: openAt + 1, of: threads.length } : null,
-        ask: openThread?.ask ?? null,
+        lane: laneName(openThread?.lane === 'snoozed' ? openThread?.home : openThread?.lane),
+        home: laneName(openThread?.home ?? openThread?.lane),
         back: openThread?.back ?? null,
         inSpam: openThread?.folder === 'spam',
         followUpDays: lanes.followUpDays,
+        others: othersOfThem,
         next: laneNext ? { name: senderName(laneNext), open: () => openLaneThread(laneNext) } : null,
         ...(laneOpen && openThread ? {
+          snoozing,
           onSnooze: () => rootRef.current?.dispatchEvent(new Event('ni:mail-snooze')),
-          onWait: (days: number) => void lanes.putOff(openThread, { kind: 'follow_up', until: followUpChoices(new Date(), days)[0].at }, () => leaveOpen(openThread.provider_thread_id)),
-          onStopWaiting: () => void lanes.putOff(openThread, null, () => leaveOpen(openThread.provider_thread_id)),
+          onWait: waitLonger,
+          onStopWaiting: stopWaiting,
         } : {}),
       } : null}
     />
@@ -1280,6 +1307,11 @@ export function EmailLayout({ onReplyRequest, card }: EmailLayoutProps) {
               snoozed={activeFolder === 'snoozed'}
               onFolder={handleFolderChange}
               onLeave={leaveOpen}
+              onSnoozing={setSnoozing}
+              onWaitLonger={() => {
+                unansweredRef.current?.waitLonger()
+                return !!unansweredRef.current
+              }}
               threadActions={threadKeyActionsRef}
               empty={threadList}
             />

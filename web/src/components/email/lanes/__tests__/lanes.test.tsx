@@ -18,6 +18,8 @@ vi.mock('@/lib/chat/open-search', () => ({ openSearch: search.open }))
 vi.mock('@/lib/email/archive-failure', () => ({ toastRemovalFailed: async () => said.errors.push('not archived') }))
 vi.mock('@/components/agent-orb/agent-orb', () => ({ AgentOrb: () => null }))
 vi.mock('@/lib/email/header-cache', () => ({ fillHeaders: async () => {}, withCachedHeaders: (r: unknown) => r }))
+// Their dates are written out: the clock is too, or they expire.
+vi.setSystemTime(new Date('2026-12-29T15:00:00Z'))
 const { useLanes } = await import('../use-lanes')
 const { LanesView } = await import('../lanes-view')
 
@@ -330,7 +332,7 @@ describe('emails that come back', () => {
     await show()
     await key('k', { metaKey: true })
     expect(commands().slice(0, 5)).toEqual(['Review the reply↵', 'DoneE', 'SnoozeH', 'Make a taskT', 'Move to another laneL'])
-    expect(commands()).toContain('Go to SnoozedG S')
+    expect(commands()).toContain('Go to SnoozedGS')
     expect(commands()).toContain('Go to Customers2')
     expect(commands()).not.toContain('Go to Needs you1')
     // Only for an email the person sent last.

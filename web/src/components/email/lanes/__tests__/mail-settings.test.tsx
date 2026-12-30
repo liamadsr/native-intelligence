@@ -38,7 +38,7 @@ beforeEach(async () => {
       const body = init.body ? JSON.parse(String(init.body)) : undefined
       calls.push([init.method, url, body])
       if (broken) return json({ error: 'Not now' }, 500)
-      if (url.endsWith('/fit')) return json({ fits: [{ id: 'a', account: 'box' }, { id: 'b', account: 'box' }], of: 9 })
+      if (url.endsWith('/fit')) return json({ fits: [{ id: 'a', account: 'box' }, { id: 'b', account: 'box' }], who: ['Owen Marsh', 'Paper Lane'], of: 9 })
       if (url.endsWith('/mail-settings')) return json({ settings: { ...settings, ...body } })
       return json({ ok: true })
     }
@@ -77,7 +77,7 @@ it('a new lane counts what fits, and takes those emails with it', async () => {
   await type(rule, 'Anyone we buy from')
   await act(async () => void rule.dispatchEvent(new FocusEvent('focusout', { bubbles: true })))
   await settle()
-  expect(box.textContent).toContain('2 emails from the last month fit.')
+  expect(box.textContent).toContain('2 emails from the last month fit, from Owen Marsh and Paper Lane.')
   await press('Add lane')
   expect(calls.at(-1)).toEqual(['POST', '/api/account/email/lanes', { name: 'Suppliers', rule: 'Anyone we buy from', threads: [{ id: 'a', account: 'box' }, { id: 'b', account: 'box' }] }])
 })

@@ -3,12 +3,12 @@ import { beforeEach, expect, it, vi } from 'vitest'
 import { memoryDb } from '@/test/memory-db'
 
 vi.mock('@/lib/writing/review', () => ({ logRunUsage: vi.fn() }))
-const { groundSummary, summarizeThread, SUMMARY_MAX } = await import('../thread-summary')
+const { groundLine, groundSummary, summarizeThread, SUMMARY_MAX } = await import('../thread-summary')
 
 const SCOPE = { userId: 'u', workspaceId: 'w', threadId: 't' }
 const mail = (i: number) => ({ messageId: `m${i}`, from: 'Dana <dana@larkspur.example>', to: 'me', cc: '', isDraft: false, date: `Dec ${i}`, subject: 'Deliveries', bodyText: `Email ${i}: Tuesdays work, at 7 AM.`, hasAttachments: false, attachmentNames: [] })
 let row: Record<string, unknown>
-const run = vi.fn(async (_: { message: string }) => ({ object: { summary: 'Tuesdays are agreed. Dana wants a 7 AM drop.' } }))
+const run = vi.fn(async (_: { message: string }) => ({ object: { settled: 'Tuesdays, both stores', open: 'A 7 AM drop.' } }))
 const ask = (n: number, over = {}) =>
   summarizeThread(memoryDb({ email_thread_index: [row] }), SCOPE, 'box', {
     paused: async () => 'active', blocked: async () => false as never, plan: async () => false, own: async () => new Set(['me@x.example']), run: run as never,
@@ -21,14 +21,16 @@ beforeEach(() => {
 
 it('keeps one plain line, with no number the emails don’t have', () => {
   const said = 'We pay $1,850 by January 15, at 7 AM.'
-  expect(groundSummary(' The price is agreed.\n Dana wants $1,850 by January 15. ', said)).toBe('The price is agreed. Dana wants $1,850 by January 15.')
-  for (const bad of [null, '', 'Dana wants $1,950.', 'See https://x.example for it.', 'It is <b>agreed</b>.', 'x'.repeat(SUMMARY_MAX + 1)]) expect(groundSummary(bad, said), String(bad)).toBeNull()
+  expect(groundLine(' $1,850\n by January 15. ', said)).toBe('$1,850 by January 15')
+  for (const bad of [null, '', 'Dana wants $1,950.', 'See https://x.example for it.', 'It is <b>agreed</b>.', 'x'.repeat(SUMMARY_MAX + 1)]) expect(groundLine(bad, said), String(bad)).toBeNull()
+  expect(groundSummary({ settled: 'Paid $1,950', open: 'A 7 AM drop' }, said)).toEqual({ settled: null, open: 'A 7 AM drop' })
+  expect(groundSummary({ settled: null, open: '' }, said)).toBeNull()
 })
 
 it('from five emails on, reading the first and the newest as data', async () => {
   expect(await ask(4)).toBeNull()
   expect(run).not.toHaveBeenCalled()
-  expect(await ask(20)).toBe('Tuesdays are agreed. Dana wants a 7 AM drop.')
+  expect(await ask(20)).toEqual({ settled: 'Tuesdays, both stores', open: 'A 7 AM drop' })
   const { message } = run.mock.calls[0][0]
   expect(message).toContain('Email 1:')
   expect(message).toContain('Email 20:')

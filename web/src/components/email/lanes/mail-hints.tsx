@@ -6,6 +6,9 @@ import { useModKeyLabel } from '@/lib/hotkeys'
 
 export type MailHint = readonly [keys: string, what: string]
 
+/** While the snooze times are open. */
+export const SNOOZE_HINTS: readonly MailHint[] = [['↑ ↓', 'Choose'], ['↵', 'Snooze'], ['Esc', 'Close']]
+
 /** `keys` are caps with spaces between: "J K", "1 to 4", "mod+↵" for ⌘ or Ctrl. */
 export function MailHints({ hints }: { hints: readonly MailHint[] }) {
   const mod = useModKeyLabel('')

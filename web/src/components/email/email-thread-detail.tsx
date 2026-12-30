@@ -4,7 +4,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import dynamic from 'next/dynamic'
 import { toast } from '@/lib/toast'
 import {
+  ArrowLeft,
   ChevronLeft,
+  Clock,
   ChevronRight,
   Archive,
   Trash2,
@@ -63,9 +65,10 @@ import { UnsubscribeButton, UnsubscribeMenuItem } from './unsubscribe-button'
 import { toastRemovalFailed } from '@/lib/email/archive-failure'
 import { DayBeside, StepResults } from './lanes/reply-steps'
 import { howStepsWent, useSteps } from './lanes/use-steps'
-import type { MailStep } from '@/lib/email/steps'
-import { returnDay } from '@/lib/email/returns'
-import { OPEN_ICONS, OpenEmail, OpenMenuItem, WaitWords, type OpenEmailFrame } from './lanes/open-email'
+import { alsoWords, sendWords, type MailStep } from '@/lib/email/steps'
+import { returnDay, sinceDay } from '@/lib/email/returns'
+import { LABEL_PILL } from './incoming-label'
+import { OPEN_ICONS, OpenEmail, OpenMenuItem, PersonBeside, WaitWords, type OpenEmailFrame } from './lanes/open-email'
 
 interface EmailLabel {
   id: string
@@ -726,19 +729,20 @@ export function EmailThreadDetail({
   if (open && (loading || !thread)) {
     return (
       <div className="mo ph-no-capture" data-mail-open="">
-        <header className="mo-bar" data-mail-bar="" data-tauri-drag-region="">
-          <button type="button" className="ml-icon" aria-label="Back to the list" onClick={onClose}>
-            <ChevronLeft aria-hidden />
+        <div className="mo-bar" data-mail-bar="">
+          <button type="button" className="mo-back" aria-label={`Back to ${open.from}`} onClick={onClose}>
+            <ArrowLeft aria-hidden />
+            <span>{open.from}</span>
           </button>
-        </header>
+          {open.at && <span className="ml-quiet mo-at">{open.at.n} of {open.at.of}</span>}
+        </div>
         <div className="mo-scroll">
           <div className="mo-column">
             {loading ? (
-              <div aria-hidden className="space-y-6 pt-1">
-                <span className="ml-wait block !h-7 !w-2/3" />
-                <span className="ml-wait block !w-1/2" />
-                <span className="ml-wait mt-10 block !w-full" />
-                <span className="ml-wait block !w-5/6" />
+              <div aria-hidden className="mo-loading">
+                <span className="ml-wait" />
+                <span className="ml-wait" />
+                <div className="mo-mail"><span className="ml-wait" /><span className="ml-wait" /><span className="ml-wait" /></div>
               </div>
             ) : (
               <p className="ml-quiet" role="status">
@@ -806,9 +810,22 @@ export function EmailThreadDetail({
       next={onNext ? { label: 'Next thread', go: onNext } : undefined}
     />
   )
+  const latestMine = !!latest && ownAddressSet.has(latest.from.email?.trim().toLowerCase() ?? '')
+  // Nobody answered the person's last email, and the day they named has come.
+  const unanswered = !!open?.back?.now && open.back.kind === 'follow_up' && latestMine
+  const waiting = open?.back && (unanswered || !open.back.now)
+  const day = waiting ? returnDay(open.back!.until) : ''
   const tagsRow = (
     <EmailThreadTags
-      metadata={thread.metadata}
+      first={waiting ? (
+        <span className={cn(LABEL_PILL, 'mo-waits')} data-late={unanswered ? '' : undefined}>
+          <Clock aria-hidden />
+          {unanswered ? `No answer since ${sinceDay(latest!.date)}` : open.back!.kind === 'follow_up' ? `Back ${day} if no answer` : `Snoozed until ${day}`}
+        </span>
+      ) : undefined}
+      lane={open ? open.home : null}
+      bare={!!open && !showTags}
+      metadata={sent ? { ...thread.metadata, needs_reply: false } : thread.metadata}
       incoming={incoming}
       onIncoming={handleIncoming}
       labels={threadLabels}
@@ -825,7 +842,7 @@ export function EmailThreadDetail({
       trust={thread.trust}
       unsubscribe={offer && <UnsubscribeButton key={threadId} offer={offer} status={unsubscribeStatus} onUnsubscribe={handleUnsubscribe} />}
     >
-      {thread.contact && (
+      {!open && thread.contact && (
         <span className="text-xs text-muted-foreground flex items-center gap-1">
           <span className="inline-flex items-center justify-center h-5 w-5 rounded-full bg-muted text-[10px] font-medium">
             {thread.contact.full_name.charAt(0).toUpperCase()}
@@ -854,8 +871,6 @@ export function EmailThreadDetail({
 
   if (open) {
     const mails = thread.messages.filter((m) => !m.isDraft)
-    const mine = (m: EmailMessageData | undefined) => !!m && ownAddressSet.has(m.from.email?.trim().toLowerCase() ?? '')
-    const unanswered = !!open.back?.now && open.back.kind === 'follow_up' && mine(latest)
     // One with files, or one that goes later, is sent as it is: the message card has it.
     const drafts = thread.messages.filter((m) => m.isDraft)
     const draft = [...drafts].reverse().find((m) => !m.hasAttachments) ?? null
@@ -871,14 +886,15 @@ export function EmailThreadDetail({
     const shown = compose ?? (unanswered && reviewable && about ? { mode: 'reply' as const, messageId: about.id, draftId: reviewable.id } : null)
     const shownDraft = inCompose ?? (shown && !compose ? reviewable : null)
     const source = shown ? (thread.messages.find((m) => m.id === shown.messageId) ?? null) : null
-    const booking = (shown ? steps.offered : [...steps.settled, ...(sent?.steps ?? [])]).find((s) => s.at)
-    const holds = !booking ? null : booking.status === 'done' ? 'booked' : booking.status === 'failed' || booking.status === 'left' || (shown && !steps.taken.includes(booking.id)) ? null : 'held'
+    const booking = shown ? steps.offered.find((s) => s.at) : undefined
+    const holds = !booking || !steps.taken.includes(booking.id) ? null : 'held'
     const next = sent && !shown ? (open.next ?? null) : null
     reviewRef.current = next ? next.open : shown ? null : (review ?? (unanswered && !held.length && !leaving ? () => void writeFollowUp() : null))
     const people = threadPeople(thread.messages, ownAddressSet)
     const nameOf = (email: string) => people.find((p) => p.email === email)?.label ?? email
     const others = replyTarget ? new Set([...replyTarget.to, ...replyTarget.cc].map((r) => r.email?.trim().toLowerCase()).filter((e) => e && !ownAddressSet.has(e) && e !== replyTarget.from.email?.trim().toLowerCase())) : new Set()
     const I = OPEN_ICONS
+    const copyLink = () => void copyEmailShareLink({ threadId, accountId, indexId: thread.indexId ?? null }, { onMade: bumpShares })
     return (
       <>
         {listenTarget}
@@ -891,9 +907,20 @@ export function EmailThreadDetail({
           own={ownAddressSet}
           onBack={() => onClose?.()}
           onDone={() => void handleArchive()}
+          starred={starred}
+          onStar={() => void handleToggleStar()}
+          onDelete={handleTrash}
+          onTask={thread.indexId && !junk ? handleMakeTask : undefined}
+          onShare={() => setShareOpen(true)}
+          onCopyLink={copyLink}
           hrefs={(m) => ({ attachmentHref: attachmentHref(m), inviteHref: inviteHref(m) })}
           junk={junk ? { inSpam, onNot: notJunk, onDelete: handleTrash } : null}
-          tags={!junk && (showTags || !!thread.trust || !!offer || threadLabels.length > 0) && (
+          labels={threadLabels.map((l) => l.name)}
+          sendWords={unanswered ? 'Send follow-up' : sendWords(steps.offered.filter((s) => steps.taken.includes(s.id)))}
+          unanswered={unanswered}
+          onReplyTo={(m) => openCompose('reply', m)}
+          onForward={(m) => openCompose('forward', m)}
+          tags={!junk && (
             <>
               {tagsRow}
               <ThreadMentionShares threadIndexId={thread.indexId ?? null} providerThreadId={threadId} />
@@ -908,16 +935,21 @@ export function EmailThreadDetail({
                   <OpenMenuItem icon={I.forward} label="Forward" hint="F" onClick={() => openCompose('forward', replyTarget)} />
                 </>
               )}
-              {thread.indexId && <OpenMenuItem icon={I.task} label="Make a task" hint="T" onClick={handleMakeTask} />}
-              <OpenMenuItem icon={I.star} label={starred ? 'Unstar' : 'Star'} onClick={handleToggleStar} />
+              {thread.indexId && !junk && <OpenMenuItem rare icon={I.task} label="Make a task" hint="T" onClick={handleMakeTask} />}
+              <OpenMenuItem rare icon={I.star} label={starred ? 'Unstar' : 'Star'} onClick={handleToggleStar} />
               {!showTags && <OpenMenuItem icon={I.tags} label="Tags and agents" onClick={() => setShowTags(true)} />}
               {offer && <OpenMenuItem icon={I.unsubscribe} label="Unsubscribe" onClick={handleUnsubscribe} />}
-              <OpenMenuItem icon={I.share} label="Share to chat" onClick={() => setShareOpen(true)} />
-              <OpenMenuItem icon={I.link} label="Copy link" onClick={() => void copyEmailShareLink({ threadId, accountId, indexId: thread.indexId ?? null }, { onMade: bumpShares })} />
-              <OpenMenuItem icon={I.trash} label="Delete" onClick={handleTrash} />
+              <OpenMenuItem rare icon={I.share} label="Share to chat" onClick={() => setShareOpen(true)} />
+              <OpenMenuItem rare icon={I.link} label="Copy link" onClick={copyLink} />
+              <OpenMenuItem rare icon={I.trash} label="Delete" onClick={handleTrash} />
             </>
           }
-          draft={review && reviewable ? { label: unanswered ? 'Follow-up ready' : reviewable.draftStale ? 'A reply from before the last email' : aiDraftIds.has(reviewable.id) ? 'Reply ready' : 'Your draft', first: firstWords(reviewable), onReview: review } : null}
+          draft={review && reviewable ? {
+            label: unanswered ? 'Your follow-up is written' : reviewable.draftStale ? 'A reply from before the last email' : aiDraftIds.has(reviewable.id) ? 'Your reply is written' : 'Your draft',
+            first: alsoWords(steps.offered.filter((s) => steps.ticks[s.id])) || firstWords(reviewable),
+            steps: steps.offered.length,
+            onReview: review,
+          } : null}
           heldDraft={held.length ? held.map((m) => (
             <EmailMessage
               key={m.id}
@@ -936,17 +968,16 @@ export function EmailThreadDetail({
           writing={writing}
           onReply={replyTarget ? () => openCompose('reply', replyTarget) : null}
           onReplyAll={replyTarget && others.size > 0 ? () => openCompose('replyAll', replyTarget) : null}
-          aside={booking?.at && (shown || sent) ? <DayBeside key={booking.id} at={booking.at} who={nameOf(about?.from.email ?? '')} state={holds} /> : null}
           after={!shown && (sent || steps.settled.length > 0) ? (
-            <>
+            <div className="mo-card mo-went" data-reply-went="">
               <StepResults going={sending !== null ? (sent?.steps ?? []) : []} model={steps} />
               {sent && (
-                <div className="mo-foot mo-foot-bare mo-next">
-                  {next && <button type="button" className="mo-go" onClick={next.open}>Next: {next.name} <kbd aria-hidden>↵</kbd></button>}
-                  {sent.back && <span className="ml-quiet">Comes back {returnDay(sent.back)} if there’s no answer</span>}
+                <div className="mo-foot mo-next">
+                  <span className="ml-quiet">{sent.back ? `Comes back ${returnDay(sent.back)} if ${nameOf(about?.from.email ?? '') || 'nobody'} hasn’t answered` : sending !== null ? 'Your reply is on its way' : 'Your reply is sent'}</span>
+                  {next && <button type="button" className="ml-btn ml-btn-main" onClick={next.open}>Next: {next.name} <kbd aria-hidden className="ml-k">↵</kbd></button>}
                 </div>
               )}
-            </>
+            </div>
           ) : null}
           sent={!!sent}
           composer={shown && source && (
@@ -1004,12 +1035,18 @@ export function EmailThreadDetail({
                     void loadScheduled()
                   }
                 }}
+                autoFocus={!!compose}
                 wide={{
                   fromDraft: !!shownDraft,
+                  aside: booking?.at ? (
+                    <DayBeside key={booking.id} at={booking.at} title={`${booking.title.replace(/^Book (?:the |a )?/, '').replace(/^./, (c) => c.toUpperCase())} with ${nameOf(about?.from.email ?? '')}`} state={holds} />
+                  ) : unanswered ? (
+                    <PersonBeside threadId={threadId} accountId={thread.accountId ?? accountId ?? null} messages={mails} own={ownAddressSet} />
+                  ) : undefined,
                   ...(shownDraft && shownDraft.id === readyDraft?.id ? { steps } : {}),
                   nameOf,
                   ...(unanswered
-                    ? { sendLabel: 'Send follow-up', beside: open.onWait && open.onStopWaiting ? <WaitWords days={open.followUpDays ?? 3} onWait={open.onWait} onStop={open.onStopWaiting} /> : undefined }
+                    ? { kind: 'Follow-up', note: 'in the same thread', edit: true, sendLabel: 'Send follow-up', beside: open.onWait && open.onStopWaiting ? <WaitWords days={open.followUpDays ?? 3} onWait={open.onWait} onStop={open.onStopWaiting} /> : undefined }
                     : { followUpDays: open.followUpDays }),
                 }}
               />

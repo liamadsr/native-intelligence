@@ -6,7 +6,7 @@ import { summarizeThread } from '@/lib/email/thread-summary'
 
 export const maxDuration = 45
 
-/** POST /api/account/email/threads/[threadId]/summary { account? } → { summary }: two lines on a long thread, or null. Kept nowhere. */
+/** POST /api/account/email/threads/[threadId]/summary { account? } → { summary: { settled, open } | null }: where a long thread stands. Kept nowhere. */
 export async function POST(request: NextRequest, { params }: { params: Promise<{ threadId: string }> }) {
   const auth = await requireMailLanes()
   if (auth instanceof Response) return auth
