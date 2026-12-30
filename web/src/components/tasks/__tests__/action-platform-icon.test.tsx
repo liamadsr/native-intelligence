@@ -98,15 +98,15 @@ describe('ActionPlatformIcon — what it claims', () => {
     await render({ links: [] })
     const glyph = container.querySelector('[data-ni-mark]') as HTMLElement
     expect(glyph).toBeTruthy()
-    // `Mark` from components/logo is a two-colour <svg>; this one is a mask.
+    // `Mark` from components/logo is an <svg> in its own colours; this one is a mask.
     expect(container.querySelector('svg')).toBeNull()
   })
 
   /**
-   * NEW (the icon rework). The PNG is a black letter on transparent (drawn from
+   * NEW (the icon rework). The PNG is the mark on transparent (drawn from
    * `public/brand/ni-mark.svg`), so it is painted as a MASK: `currentColor`
-   * through the alpha channel. A raw <img> would be invisible on a dark sidebar
-   * and unable to dim with a disabled row; the mask inherits `text-*` like every
+   * through the alpha channel. A raw <img> would keep its own colours
+   * and be unable to dim with a disabled row; the mask inherits `text-*` like every
    * sibling glyph, which is one rule covering light, dark and disabled at once.
    */
   it('tints itself with currentColor rather than baking in black', async () => {

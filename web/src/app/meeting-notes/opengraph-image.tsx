@@ -1,5 +1,6 @@
 import { ImageResponse } from 'next/og'
 import { appHost } from '@/lib/app-url'
+import { shareLogo, shareLogoStyle } from '../share-logo'
 
 // Social-card image for /meeting-notes: the site-wide card's design (see
 // ../opengraph-image.tsx) with this pitch's headline as the tagline, so a
@@ -12,7 +13,7 @@ export const alt = 'Native Intelligence — Remarkably good meeting notes'
 export const size = { width: 1200, height: 630 }
 export const contentType = 'image/png'
 
-export default function OpengraphImage() {
+export default async function OpengraphImage() {
   return new ImageResponse(
     (
       <div
@@ -30,21 +31,11 @@ export default function OpengraphImage() {
             'ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif',
         }}
       >
-        {/* Subtle accent bar echoing the product's minimal chrome */}
+        <img src={await shareLogo()} alt="" style={shareLogoStyle} />
         <div
           style={{
             display: 'flex',
-            width: 72,
-            height: 6,
-            borderRadius: 999,
-            background: '#ededed',
-            marginBottom: 44,
-          }}
-        />
-        <div
-          style={{
-            display: 'flex',
-            fontSize: 128,
+            fontSize: 100,
             fontWeight: 700,
             letterSpacing: '-0.04em',
             lineHeight: 1,

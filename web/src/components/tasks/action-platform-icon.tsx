@@ -42,11 +42,11 @@ import { cn } from '@/lib/utils'
  *
  * The same drawing as `Mark` from `@/components/logo`, in one colour: sitting in a
  * row beside the Jira, Asana and Linear brand marks, it has to dim and tint with
- * the row, which the two-colour mark can't.
+ * the row, which the mark in its own colours can't.
  *
- * IT IS A MASK, NOT AN <img>. The PNG is `public/brand/ni-mark.png`, a black letter on a
- * transparent ground (drawn from `ni-mark.svg`). A raw <img> would be invisible against a dark
- * sidebar and unable to dim with the row. Painting `currentColor` THROUGH the
+ * IT IS A MASK, NOT AN <img>. The PNG is `public/brand/ni-mark.png`, the mark on a
+ * transparent ground (drawn from `ni-mark.svg`). A raw <img> would keep its own colours and
+ * be unable to dim with the row. Painting `currentColor` THROUGH the
  * PNG's alpha channel gives an SVG's tinting behaviour from a raster source: it
  * inherits `text-*` like every sibling glyph, so one `text-muted-foreground/70`
  * covers light mode, dark mode and the disabled state at once.

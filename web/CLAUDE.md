@@ -199,7 +199,7 @@ new UI in **Full width** first, then once in **Floating**. A phone (under `md`) 
   - Each section has a color (`--section-*`), on its icon only, with a soft fill
     (`rail/nav-icon.tsx`). A new section needs one, in light and dark, and its icon there.
   - Blue means "yours or new": the picked row (`--wide-selected`, `--wide-selected-ink`), unread
-    (`--wide-unread`), the person's own words in chat (`--wide-own-words`) and the logo's dot. Not
+    (`--wide-unread`), the person's own words in chat (`--wide-own-words`). Not
     buttons, not decoration. The agent's replies are plain text, without a bubble.
   - Rows are 32px, 29px inside an open section, 13.5px text, 8px corners. Buttons at a column's top
     are 28px with a 17px icon.
@@ -215,8 +215,12 @@ new UI in **Full width** first, then once in **Floating**. A phone (under `md`) 
   homepage included. Screens the demo workspace can't answer (mail, team chat, calendar, a filled
   customer record…) are written in `scripts/build-demo-screens.ts`, made-up people only;
   `scripts/shoot-demo-screens.ts` takes all the pictures and needs no database.
-- **Logo:** `src/components/logo.tsx` and `public/brand/`, and no other drawing of it. The letter is
-  black on light and white on dark, the ball is blue on both, and the app icon is a white tile.
+- **Logo:** `src/components/logo.tsx` and `public/brand/`, and no other drawing of it: an N that
+  starts in color and fades toward a white orb. `Logo` and `Mark` are the small drawing, for 48 px and
+  under (`ni-mark.svg` on light, `ni-mark-on-dark.svg` on dark); above that use the still picture,
+  `ni-logo-on-dark.png`. The app icon is the logo on dark (`ni-app-icon.png`, and `.svg` at 48 px and
+  under). `public/screenshots/icon_128x128@2x 1.png` and `Icon-macOS-Dark-…png` are copies of the mark
+  and the app icon: emails already sent and saved templates load them by those names.
 
 ## External Links
 

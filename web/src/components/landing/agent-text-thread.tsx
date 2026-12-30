@@ -266,7 +266,7 @@ export function AgentTextThread() {
               />
               <div className="flex flex-col items-center">
                 <img
-                  src="/brand/ni-app-icon.png"
+                  src="/brand/ni-app-icon.svg"
                   alt=""
                   className="h-11 w-11 rounded-full"
                 />

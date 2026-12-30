@@ -81,10 +81,10 @@ export function Footer({ brandName }: { brandName?: string } = {}) {
           <div className="h-px bg-linear-to-r from-transparent via-border to-transparent" />
           <div className="pt-8 flex flex-wrap justify-between items-center gap-x-6 gap-y-4">
             <div className="flex items-center gap-4">
-              {/* The white app icon, in light and dark alike (Liam, 2026-12-28). */}
+              {/* The app icon, the logo on dark, in light and dark alike. The .svg is its drawing for small sizes. */}
               {!brandName && (
                 <img
-                  src="/brand/ni-app-icon.png"
+                  src="/brand/ni-app-icon.svg"
                   alt="Native Intelligence"
                   className="h-9 w-9"
                 />
