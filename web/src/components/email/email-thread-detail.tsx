@@ -440,7 +440,7 @@ export function EmailThreadDetail({
   // What was sent here a moment ago and can still be taken back: its draft's id, or '' for one written here.
   const [sending, setSending] = useState<string | null>(null)
   // Sent from here: what went with it, until another email is open.
-  const [sent, setSent] = useState<{ steps: readonly MailStep[]; back: Date | null } | null>(null)
+  const [sent, setSent] = useState<{ steps: readonly MailStep[]; back: Date | null; always?: boolean } | null>(null)
   useEffect(() => {
     setCompose(null)
     setSending(null)
@@ -973,7 +973,7 @@ export function EmailThreadDetail({
               <StepResults going={sending !== null ? (sent?.steps ?? []) : []} model={steps} />
               {sent && (
                 <div className="mo-foot mo-next">
-                  <span className="ml-quiet">{sent.back ? `Comes back ${returnDay(sent.back)} if ${nameOf(about?.from.email ?? '') || 'nobody'} hasn’t answered` : sending !== null ? 'Your reply is on its way' : 'Your reply is sent'}</span>
+                  <span className="ml-quiet">{sent.back ? `Comes back ${returnDay(sent.back)}${sent.always ? '' : ` if ${nameOf(about?.from.email ?? '') || 'nobody'} hasn’t answered`}` : sending !== null ? 'Your reply is on its way' : 'Your reply is sent'}</span>
                   {next && <button type="button" className="ml-btn ml-btn-main" onClick={next.open}>Next: {next.name} <kbd aria-hidden className="ml-k">↵</kbd></button>}
                 </div>
               )}
@@ -1037,6 +1037,7 @@ export function EmailThreadDetail({
                 }}
                 autoFocus={!!compose}
                 wide={{
+                  inFront: open.inFront,
                   fromDraft: !!shownDraft,
                   aside: booking?.at ? (
                     <DayBeside key={booking.id} at={booking.at} title={`${booking.title.replace(/^Book (?:the |a )?/, '').replace(/^./, (c) => c.toUpperCase())} with ${nameOf(about?.from.email ?? '')}`} state={holds} />

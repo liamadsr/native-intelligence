@@ -40,6 +40,8 @@ export interface OpenEmailFrame {
   inSpam?: boolean
   /** Days an email that asks something waits for its answer; null: it doesn't come back by itself; undefined: not known yet. */
   followUpDays: number | null | undefined
+  /** This Mail is the page in front: keys pressed with the focus nowhere are its own. */
+  inFront?: () => boolean
   /** Once this one is answered: the one to read after it. */
   next?: { name: string; open: () => void } | null
   /** Other emails with the same person that the page has. */
@@ -166,7 +168,7 @@ export function OpenEmail(props: OpenEmailProps) {
         <div className="mo-tools">
           <Tool label={starred ? 'Unstar' : 'Star'} on={starred} onClick={onStar} rare><Star aria-hidden /></Tool>
           {/* One in Spam is neither done nor put off. */}
-          {!junk?.inSpam && <Tool label="Archive" hint="E" name="Done" onClick={onDone}><Archive aria-hidden /></Tool>}
+          {!junk?.inSpam && <Tool label="Archive" hint={waits ? undefined : 'E'} name="Done" onClick={onDone}><Archive aria-hidden /></Tool>}
           {!junk?.inSpam && frame.onSnooze && <Tool label="Snooze" hint="H" open={!!frame.snoozing} onClick={frame.onSnooze}><Clock aria-hidden /></Tool>}
           <Tool label="Delete" onClick={onDelete} rare><Trash2 aria-hidden /></Tool>
           {onTask && <Tool label="Make a task" hint="T" onClick={onTask} rare><CircleCheck aria-hidden /></Tool>}

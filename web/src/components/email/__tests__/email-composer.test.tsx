@@ -354,6 +354,9 @@ describe('the reply card in Mail’s lanes', () => {
     })
     await act(async () => [...document.querySelectorAll('button')].find((b) => b.textContent === 'Bring back')!.click())
     expect($('[data-compose-back]')?.textContent).toMatch(/^Back (?!if)/)
+    // Kept that way too, for Undo and for coming back to it.
+    await new Promise((r) => setTimeout(r, 450))
+    expect(Object.values({ ...localStorage, ...sessionStorage }).some((v) => String(v).includes('"backAlways":true'))).toBe(true)
     await click('[data-compose-send]')
     await flush()
     expect(posted('/api/account/email/send')[0]).toMatchObject({ follow_up: { kind: 'snooze', until: at.toISOString(), sooner: false } })
@@ -372,6 +375,40 @@ describe('the reply card in Mail’s lanes', () => {
     expect(posted('/api/account/email/send')).toHaveLength(1)
     chat.remove()
     container.className = ''
+  })
+  it('⌘↵ with the focus nowhere sends only while this Mail is the page in front', async () => {
+    let front = false
+    await render(props(wide({ inFront: () => front })))
+    await type('Thanks, all good.')
+    const press = () => act(async () => void document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', metaKey: true, bubbles: true, cancelable: true })))
+    await press()
+    await flush()
+    expect(posted('/api/account/email/send')).toHaveLength(0)
+    front = true
+    await press()
+    await flush()
+    expect(posted('/api/account/email/send')).toHaveLength(1)
+  })
+  it('⌘↵ in the menu of when it comes back picks a time and sends nothing', async () => {
+    await render(props(wide()))
+    await type('Thanks, all good.')
+    await click('[data-compose-back]')
+    const field = document.querySelector<HTMLInputElement>('.ml-over-field')!
+    await act(async () => void field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', metaKey: true, bubbles: true, cancelable: true })))
+    await flush()
+    expect(posted('/api/account/email/send')).toHaveLength(0)
+    expect(back()).toMatch(/^If no answer, back .+$/)
+  })
+  it('one being scheduled isn’t sent as well', async () => {
+    await render(props({ ...wide({ inFront: () => true }), threadId: 't-1' }))
+    await type('Thanks, all good.')
+    await act(async () => {
+      container.querySelector<HTMLElement>('[data-fake-send-later]')!.click()
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', metaKey: true, bubbles: true, cancelable: true }))
+    })
+    await flush()
+    expect(posted('/api/account/email/scheduled')).toHaveLength(1)
+    expect(posted('/api/account/email/send')).toHaveLength(0)
   })
   it('the composer everywhere else asks for nothing to come back', async () => {
     await render(props())

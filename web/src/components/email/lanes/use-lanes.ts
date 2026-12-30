@@ -5,7 +5,7 @@
  * its lines' subjects filled in live as any inbox's, and what the person does
  * to an email shown at once and put back if it fails. Client only.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { fillHeaders, withCachedHeaders } from '@/lib/email/header-cache'
 import { getJsonOnce } from '@/lib/email/inflight-get'
 import type { SortedMail, SortedThread } from '@/lib/email/lane-store'
@@ -38,7 +38,13 @@ export interface LanesState {
 /** Reading fewer than this needs no word on screen. */
 const SAY_READING_FROM = 8
 
-export function useLanes({ on, accountIds, refreshKey }: { on: boolean; accountIds: string[] | null; refreshKey: number }) {
+export function useLanes({ on, accountIds, refreshKey, mirror }: {
+  on: boolean
+  accountIds: string[] | null
+  refreshKey: number
+  /** Told of what is done here, for the rows of a saved view. */
+  mirror?: RefObject<((change: (rows: LaneThread[]) => LaneThread[]) => void) | null>
+}) {
   const [meta, setMeta] = useState<Lanes | null>(null)
   const [threads, setThreads] = useState<LaneThread[]>([])
   const [failed, setFailed] = useState(false)
@@ -147,9 +153,18 @@ export function useLanes({ on, accountIds, refreshKey }: { on: boolean; accountI
     return (meta?.lanes ?? []).map((l) => ({ ...l, count: counts.get(l.id) ?? 0 }))
   }, [meta, threads])
 
+  /** A change to the rows here, and to those of a saved view. */
+  const change = useCallback((next: React.SetStateAction<LaneThread[]>) => {
+    setThreads(next)
+    if (typeof next === 'function') mirror?.current?.(next)
+  }, [mirror])
   const patch = useCallback((id: string, data: Partial<LaneThread>) => {
-    setThreads((prev) => prev.map((t) => (t.provider_thread_id === id ? { ...t, ...data } : t)))
-  }, [])
+    change((prev) => prev.map((t) => (t.provider_thread_id === id ? { ...t, ...data } : t)))
+  }, [change])
+  /** Out of the lanes, and where it went, for a view that looks there too. */
+  const mirrored = useCallback((ids: ReadonlySet<string>, folder: string | null | undefined) => {
+    mirror?.current?.((prev) => prev.map((t) => (ids.has(t.provider_thread_id) ? { ...t, folder: folder ?? 'inbox' } as LaneThread : t)))
+  }, [mirror])
 
   // The last thing done, for Z and the message's Undo.
   const undoRef = useRef<(() => void) | null>(null)
@@ -169,8 +184,10 @@ export function useLanes({ on, accountIds, refreshKey }: { on: boolean; accountI
     const id = t.provider_thread_id
     gone.current.set(id, null)
     setThreads((prev) => prev.filter((x) => x.provider_thread_id !== id))
+    mirrored(new Set([id]), 'archive')
     const undo = () => {
       gone.current.delete(id)
+      mirrored(new Set([id]), t.folder)
       setThreads((prev) => (prev.some((x) => x.provider_thread_id === id) ? prev : [...prev, t].sort((a, b) => Date.parse(b.last_message_at ?? '') - Date.parse(a.last_message_at ?? ''))))
       void archived.then(() => post('/api/account/email/threads/triage', { thread_ids: [id], change: { archive: false } })).then(async (res) => {
         const back = res?.ok ? ((await res.json().catch(() => null)) as { changed?: number } | null) : null
@@ -190,6 +207,7 @@ export function useLanes({ on, accountIds, refreshKey }: { on: boolean; accountI
       return
     }
     gone.current.delete(id)
+    mirrored(new Set([id]), t.folder)
     // Only its own message: another email may be done since.
     if (undoRef.current === undo) {
       toast.dismiss('mail-did')
@@ -197,7 +215,7 @@ export function useLanes({ on, accountIds, refreshKey }: { on: boolean; accountI
     }
     void load()
     await toastRemovalFailed(res, 'archived')
-  }, [load, said])
+  }, [load, said, mirrored])
 
   const flag = useCallback(async (t: LaneThread, what: 'star' | 'read') => {
     const before = { is_starred: t.is_starred, is_unread: t.is_unread }
@@ -267,12 +285,13 @@ export function useLanes({ on, accountIds, refreshKey }: { on: boolean; accountI
   const notJunk = useCallback(async (them: readonly LaneThread[]) => {
     const ids = new Set(them.map((t) => t.provider_thread_id))
     setThreads((prev) => prev.filter((t) => !ids.has(t.provider_thread_id)))
+    mirrored(ids, 'inbox')
     const answers = await Promise.all(them.map((t) => fetch(threadUrl(t.provider_thread_id, 'junk'), { method: 'DELETE' }).catch(() => null)))
     const failed = answers.filter((r) => !r?.ok).length
     if (!failed) toast('Back in your inbox', { id: 'mail-did' })
     else toast.error(failed === 1 ? 'Couldn’t bring it back. Try again.' : `Couldn’t bring back ${failed} of them. Try again.`)
     void load(true)
-  }, [load])
+  }, [load, mirrored])
 
   /** The morning's archiving, taken back. */
   const undoTidy = useCallback(async (batch: string) => {
@@ -288,7 +307,7 @@ export function useLanes({ on, accountIds, refreshKey }: { on: boolean; accountI
     failed,
     lanes,
     threads,
-    setThreads: setThreads as unknown as React.Dispatch<React.SetStateAction<EmailThread[]>>,
+    setThreads: change as unknown as React.Dispatch<React.SetStateAction<EmailThread[]>>,
     reading,
     reload: load,
     patch,

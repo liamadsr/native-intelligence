@@ -113,7 +113,7 @@ export interface EmailComposerProps {
   /** Ask the chat to draft it (none: Draft with AI only uses a draft that exists). */
   onRequestAiDraft?: () => void
   /** Send was pressed: the composer can close (it goes once the Undo time is up). */
-  onSent?: (sent: { steps: readonly MailStep[]; back: Date | null }) => void
+  onSent?: (sent: { steps: readonly MailStep[]; back: Date | null; always?: boolean }) => void
   /** It went: the mailbox has it. */
   onDelivered?: (result: { message_id?: string; thread_id?: string | null; steps?: MailStep[] }, sent: { steps: readonly MailStep[] }) => void
   /** Undo (or a failed send): open the composer again; what was written is there. */
@@ -139,6 +139,8 @@ export interface ComposerWide {
   fromDraft: boolean
   /** Days until an email that asks something comes back by itself; null: never. Unset: this send asks for nothing back. */
   followUpDays?: number | null
+  /** Its page is the one in front (Mail stays mounted behind the others): ⌘↵ counts with the focus nowhere. */
+  inFront?: () => boolean
   /** What the button says. */
   sendLabel?: string
   /** What it is called, and what stands after the name: "Follow-up to Theo in the same thread". */
@@ -241,7 +243,14 @@ export function EmailComposer({
   const [replacesDraftId, setReplacesDraftId] = useState<string | null>(kept?.replacesDraftId ?? (wide?.fromDraft ? (aiDraft?.id ?? null) : null))
   // Waiting for the chat's draft (Draft with AI with none on the thread yet).
   const [aiWaitingSince, setAiWaitingSince] = useState<string | null>(null)
-  const [busy, setBusy] = useState<null | 'saving' | 'scheduling'>(null)
+  const [busy, showBusy] = useState<null | 'saving' | 'scheduling'>(null)
+  // Known at once, not a render later: an email that is being scheduled is never sent as well.
+  const busyRef = useRef(false)
+  const formRef = useRef<HTMLDivElement>(null)
+  const setBusy = useCallback((now: null | 'saving' | 'scheduling') => {
+    busyRef.current = now !== null
+    showBusy(now)
+  }, [])
   const [linkOpen, setLinkOpen] = useState(false)
   const [linkValue, setLinkValue] = useState('')
   const editorRef = useRef<ComposeEditorHandle>(null)
@@ -315,6 +324,7 @@ export function EmailComposer({
         replacesDraftId: now.replacesDraftId,
         files: now.files,
         ...(now.back !== undefined ? { back: now.back } : {}),
+        ...(now.backAlways ? { backAlways: true } : {}),
       })
     },
     [draftKey, start, source?.id, opened],
@@ -322,7 +332,7 @@ export function EmailComposer({
   useEffect(() => {
     const t = setTimeout(() => keep(), 400)
     return () => clearTimeout(t)
-  }, [to, cc, bcc, subject, html, files, replacesDraftId, back, keep])
+  }, [to, cc, bcc, subject, html, files, replacesDraftId, back, backAlways, keep])
 
   const close = useCallback(() => {
     keep(editorRef.current?.getHTML())
@@ -371,11 +381,12 @@ export function EmailComposer({
   )
 
   const send = useCallback(() => {
+    if (busyRef.current) return
     const input = ready(true)
     if (!input) return
     // What goes is what the button said when it was pressed.
     const doing = tickedRef.current
-    const sent = { steps: doing, back: backAtRef.current }
+    const sent = { steps: doing, back: backAtRef.current, always: !!backAtRef.current && backBodyRef.current(backAtRef.current).kind === 'snooze' }
     const body = { ...composeSendBody(input), ...(backAtRef.current ? { follow_up: backBodyRef.current(backAtRef.current) } : {}), ...(doing.length ? { steps: doing.map((s) => s.id) } : {}) }
     // Kept until it has gone: Undo, or a failed send, opens it again as it was.
     keep(input.editorHtml)
@@ -457,10 +468,11 @@ export function EmailComposer({
     } finally {
       setBusy(null)
     }
-  }, [busy, ready, dropReplaced, draftKey, onSavedToMailbox])
+  }, [busy, setBusy, ready, dropReplaced, draftKey, onSavedToMailbox])
 
   const scheduleAt = useCallback(
     async (at: Date) => {
+      if (busyRef.current) return
       const input = ready(true)
       if (!input) return
       const body = composeScheduleBody(input)
@@ -492,7 +504,7 @@ export function EmailComposer({
         setBusy(null)
       }
     },
-    [ready, dropReplaced, draftKey, onSavedToMailbox, threadId, accountId, askedBack, always, days],
+    [setBusy, ready, dropReplaced, draftKey, onSavedToMailbox, threadId, accountId, askedBack, always, days],
   )
 
   // Draft with AI: the thread's AI draft into the composer.
@@ -555,12 +567,15 @@ export function EmailComposer({
   const sendRef = useRef(send)
   sendRef.current = send
   const inLanes = !!wide
+  const inFront = useRef(wide?.inFront)
+  inFront.current = wide?.inFront
   useEffect(() => {
     if (!inLanes) return
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Enter' || !(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey || e.repeat || e.defaultPrevented || anotherLayerOwnsKeys(e)) return
       const from = e.target as Element | null
-      if (from !== document.body && !from?.closest?.('.mo')) return
+      // Only this email's own page, and with the focus nowhere only while it is the page in front: Mail stays mounted behind the others.
+      if (from === document.body ? !inFront.current?.() : !formRef.current?.closest('.mo')?.contains(from)) return
       e.preventDefault()
       sendRef.current()
     }
@@ -569,6 +584,8 @@ export function EmailComposer({
   }, [inLanes])
 
   const onKeyDown = (e: React.KeyboardEvent) => {
+    // A menu of its own (when it comes back) is drawn elsewhere, and its keys come up here too.
+    if (!e.currentTarget.contains(e.target as Node)) return
     if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
       e.preventDefault()
       e.stopPropagation()
@@ -805,6 +822,7 @@ export function EmailComposer({
     </>
   )
   const frame = {
+    ref: formRef,
     'data-email-composer': start.mode,
     onKeyDown,
     onDragOver: (e: React.DragEvent) => {

@@ -745,7 +745,7 @@ function BoardCardImpl({
         )}
         {identifier && <span className="text-[10px] text-muted-foreground font-mono">{identifier}</span>}
         {/* An email: who it is from. */}
-        {entityType === 'email_thread' && typeof (item.from_name ?? item.from_email) === 'string' && <span className="min-w-0 truncate text-xs text-muted-foreground">{(item.from_name ?? item.from_email) as string}</span>}
+        {entityType === 'email_thread' && !!item.subject && typeof (item.from_name ?? item.from_email) === 'string' && <span className="min-w-0 truncate text-xs text-muted-foreground">{(item.from_name ?? item.from_email) as string}</span>}
         {/* Which workspace this card is from — the same component the list row
             uses, and equally invisible unless the card is foreign. In the
             header rather than under the title because a board COLUMN in

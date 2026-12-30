@@ -454,3 +454,17 @@ describe('the other lists, and the views bar over them', () => {
     expect((globalThis.fetch as unknown as { mock: { calls: Array<[string, RequestInit?]> } }).mock.calls.filter(([u, i]) => i?.method === 'DELETE' && u.endsWith('/junk')).map(([u]) => u)).toHaveLength(2)
   })
 })
+
+it('groups go on past what is drawn, an empty last group included', async () => {
+  const [wasConfig, wasView] = [config, view]
+  config = { ...CONFIG, grouping: { field: 'is_starred', direction: 'asc' }, show_empty_groups: true } as unknown as ViewConfig
+  view = { on: true, rows: Array.from({ length: 90 }, (_, i) => mail(`v${i}`, 'viewed', { is_starred: true })), loading: false, more: null }
+  try {
+    await show()
+    expect(rows()).toHaveLength(60)
+    await act(async () => [...box.querySelectorAll<HTMLElement>('.ml-more')].find((b) => b.textContent === '30 more')!.click())
+    expect(rows()).toHaveLength(90)
+  } finally {
+    ;[config, view] = [wasConfig, wasView]
+  }
+})

@@ -410,7 +410,9 @@ export function EmailLayout({ onReplyRequest, card }: EmailLayoutProps) {
   }
 
   const inLanes = newMail && (activeFolder === 'inbox' || activeFolder === 'snoozed') && !labelId
-  const lanes = useLanes({ on: inLanes, accountIds: filterAccountIds, refreshKey })
+  // What is done to an email shows in a saved view's rows too (use-mail-view.ts).
+  const mirror = useRef<((change: (rows: LaneThread[]) => LaneThread[]) => void) | null>(null)
+  const lanes = useLanes({ on: inLanes, accountIds: filterAccountIds, refreshKey, mirror })
   const [lane, setLane] = useState('needs')
   // A saved view, or a filter that names a folder, looks at all the mail and not at one lane.
   const pastInbox = looksPastInbox(config.filters)
@@ -421,11 +423,17 @@ export function EmailLayout({ onReplyRequest, card }: EmailLayoutProps) {
     accountIds: filterAccountIds,
     version: lanes.version + refreshKey,
     known: lanes.threads,
+    unreadOnly,
   })
+  const changeView = mailView.change
+  useEffect(() => {
+    mirror.current = changeView
+  }, [changeView])
   const projectNames = useProjectNames(inLanes && [config.grouping, config.sub_grouping].some((g) => g?.field === 'linked_project_id'))
   // Back to a lane: out of the saved view, and of the folder it was filtered to.
   const pickLane = useCallback((id: string) => {
     setLane(id)
+    setSearch('')
     if (activeViewId) setActiveViewId(null)
     else if (pastInbox) updateConfig({ filters: config.filters.filter((f) => f.field !== 'folder') })
   }, [activeViewId, setActiveViewId, pastInbox, updateConfig, config.filters])
@@ -1186,6 +1194,7 @@ export function EmailLayout({ onReplyRequest, card }: EmailLayoutProps) {
         back: openThread?.back ?? null,
         inSpam: openThread?.folder === 'spam',
         followUpDays: lanes.followUpDays,
+        inFront: () => (isCard ? cardRef.current?.fullScreen === true && !popoverLayerOpen() : isWindowFocusedRef.current),
         others: othersOfThem,
         next: laneNext ? { name: senderName(laneNext), open: () => openLaneThread(laneNext) } : null,
         ...(laneOpen && openThread ? {

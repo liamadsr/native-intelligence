@@ -102,6 +102,9 @@ export interface LanesViewProps {
   empty: ReactNode
 }
 
+/** Cards of a board's column whose subjects are read. */
+const BOARD_READ = 30
+
 export function LanesView({ model, lane, onLane, openId, onOpen, onListed, search, onSearch, results, bar, config, view, unreadOnly, names, onFind, rootRef, snoozed, onFolder, onLeave, onWaitLonger, onSnoozing, threadActions, empty }: LanesViewProps) {
   const { lanes, threads, fill } = model
   const [cursor, setCursor] = useState<string | null>(null)
@@ -146,19 +149,22 @@ export function LanesView({ model, lane, onLane, openId, onOpen, onListed, searc
   }, [snoozed, waiting, threads, picked, shaped, board, view.on, view.rows, config, unreadOnly, names])
   /** Each section with the rows drawn of it, and all of them top to bottom. */
   const shown = useMemo(() => {
+    // A board draws all its cards; the live subjects are read for the first of each column.
+    if (board) return sections.map((g) => ({ ...g, drawn: g.rows }))
     const out: Array<Section & { drawn: LaneThread[] }> = []
     for (const g of sections) {
       const left = rows - out.reduce((n, x) => n + x.drawn.length, 0)
       out.push({ ...g, drawn: g.rows.slice(0, g.cap && !whole.has(g.id) ? Math.min(left, g.cap) : left) })
     }
     return out
-  }, [sections, rows, whole])
+  }, [sections, rows, whole, board])
   const drawn = useMemo(() => shown.flatMap((g) => g.drawn), [shown])
   const { fill: fillView } = view
   useEffect(() => {
-    fill(drawn)
-    if (view.on) fillView(drawn)
-  }, [drawn, fill, fillView, view.on])
+    const read = board ? shown.flatMap((g) => g.drawn.slice(0, BOARD_READ)) : drawn
+    fill(read)
+    if (view.on) fillView(read)
+  }, [drawn, shown, board, fill, fillView, view.on])
 
   const listedRef = useRef(onListed)
   listedRef.current = onListed
@@ -178,12 +184,18 @@ export function LanesView({ model, lane, onLane, openId, onOpen, onListed, searc
     // Tab goes on from here, and a line focused earlier no longer has Return.
     if (scroller.current?.contains(document.activeElement)) line?.querySelector<HTMLElement>('.ml-row-press')?.focus({ preventScroll: true })
   }, [])
-  const pickLane = useCallback((id: string) => {
-    onLane(id)
+  const pickLane = onLane
+  // Another lane or view, from its pill or its key: from the top.
+  const place = `${picked}|${view.on ? view.id : ''}`
+  const placeRef = useRef(place)
+  useEffect(() => {
+    if (placeRef.current === place) return
+    placeRef.current = place
     setCursor(null)
     setRows(PAGE_ROWS)
+    setWhole(new Set())
     scroller.current?.scrollTo({ top: 0 })
-  }, [onLane])
+  }, [place])
 
   const { done, putOff } = model
   /** The line after it takes over. */
@@ -225,10 +237,13 @@ export function LanesView({ model, lane, onLane, openId, onOpen, onListed, searc
   const makeTask = (t: LaneThread) =>
     openTaskComposer({ type: 'email_thread', id: t.id, title: taskTitleFor(emailTaskLabel(t.subject ?? t.ask ?? null, { name: t.from_name ?? '', email: t.from_email ?? '' })) })
 
+  /** The lanes' row, else the saved view's own. */
+  const held = (id: string) => [threads, view.rows].flatMap((all) => all.find((x) => x.provider_thread_id === id) ?? [])[0] ?? null
+
   // Keys: Mail's own listener has the rest (email-layout.tsx).
   const onKeyRef = useRef<(e: KeyboardEvent) => boolean>(() => false)
   onKeyRef.current = (e) => {
-    const t = openId ? (threads.find((x) => x.provider_thread_id === openId) ?? null) : current
+    const t = openId ? held(openId) : current
     if (/^[1-9]$/.test(e.key)) {
       const to = lanes[Number(e.key) - 1]
       if (!to || openId || search) return false
@@ -271,7 +286,7 @@ export function LanesView({ model, lane, onLane, openId, onOpen, onListed, searc
   const commandsOn = useRef<() => boolean>(() => false)
   commandsOn.current = () => {
     if (over || (document.activeElement as HTMLElement | null)?.closest('[data-email-composer], input, textarea')) return false
-    setPutting(openId ? (threads.find((x) => x.provider_thread_id === openId) ?? null) : search ? null : current)
+    setPutting(openId ? held(openId) : search ? null : current)
     setOver('commands')
     return true
   }
@@ -353,7 +368,7 @@ export function LanesView({ model, lane, onLane, openId, onOpen, onListed, searc
   const [find, bringKeys] = [useModKeyLabel('K'), useModKeyLabel('⇧H')]
   const commands = (): PickItem[] => {
     // The email it opened on: a list that moves underneath doesn't change what Done is about.
-    const t = putting && (threads.find((x) => x.provider_thread_id === putting.provider_thread_id) ?? null)
+    const t = putting && held(putting.provider_thread_id)
     const open = openId ? threadActions.current : null
     const list: PickItem[] = []
     const add = (id: string, label: string, hint: string | undefined, onPick: () => void) => list.push({ id, label, hint, keyed: true, Icon: COMMAND_ICON[id] ?? ArrowRight, onPick })
@@ -365,8 +380,11 @@ export function LanesView({ model, lane, onLane, openId, onOpen, onListed, searc
       add('forward', 'Forward', 'F', open.forward)
     }
     if (t && !isAway(t)) {
-      add('done', 'Done', 'E', () => (open ? open.archive() : finish(t)))
-      add('snooze', 'Snooze', 'H', () => snooze(t))
+      // Open on one nobody answered, E stops waiting and H waits longer.
+      const waits = !!open && !!t.back?.now && t.back.kind === 'follow_up'
+      add('done', 'Done', waits ? undefined : 'E', () => (open ? open.archive() : finish(t)))
+      if (waits) add('wait', 'Wait longer', 'H', () => void onWaitLonger?.())
+      add('snooze', 'Snooze', waits ? undefined : 'H', () => snooze(t))
     }
     if (t) add('task', 'Make a task', 'T', () => makeTask(t))
     if (t && !isAway(t)) {
@@ -410,6 +428,9 @@ export function LanesView({ model, lane, onLane, openId, onOpen, onListed, searc
       <MailRow key={t.id} thread={t} current={t === current} act={act} shows={shows} place={snoozed ? 'snoozed' : 'lane'} words={beside(t)} />
     )
   const total = sections.reduce((n, g) => n + g.rows.length, 0)
+  /** Shows its first few until it is opened. */
+  const folds = (g: Section) => !!g.cap && !whole.has(g.id)
+  const below = shown.reduce((n, g) => n + (folds(g) ? 0 : g.rows.length - g.drawn.length), 0)
   const lanesUpTo = Math.min(9, lanes.length)
   const hints: readonly MailHint[] = snoozed
     ? [['J K', 'Move'], ['↵', 'Open'], ['H', 'Change the day'], ['E', 'Done']]
@@ -495,6 +516,8 @@ export function LanesView({ model, lane, onLane, openId, onOpen, onListed, searc
             noRows
           ) : (
             shown.map((g, i) => {
+              // Its rows are further down than what is drawn: so is its name.
+              if (g.rows.length && !g.drawn.length) return null
               const tidied = g.id === 'updates' ? g.rows.filter((t) => t.tidied).length : 0
               return (
                 <section key={g.id} aria-label={g.label ?? undefined}>
@@ -512,8 +535,8 @@ export function LanesView({ model, lane, onLane, openId, onOpen, onListed, searc
                     </h3>
                   )}
                   {g.drawn.length > 0 && <div role="list" className="ml-list">{g.drawn.map(row)}</div>}
-                  {g.rows.length > g.drawn.length && (i === shown.length - 1 || g.cap) && (
-                    <button type="button" className="ml-more" onClick={() => (g.cap && !whole.has(g.id) ? setWhole((w) => new Set(w).add(g.id)) : setRows((n) => n + PAGE_ROWS))}>
+                  {folds(g) && g.rows.length > g.drawn.length && (
+                    <button type="button" className="ml-more" onClick={() => setWhole((w) => new Set(w).add(g.id))}>
                       {g.rows.length - g.drawn.length} more
                     </button>
                   )}
@@ -521,7 +544,11 @@ export function LanesView({ model, lane, onLane, openId, onOpen, onListed, searc
               )
             })
           )}
-          {view.on && ready && view.more && drawn.length === total && drawn.length > 0 && (
+          {ready && below > 0 && (
+            <button type="button" className="ml-more" onClick={() => setRows((n) => n + PAGE_ROWS)}>{below} more</button>
+          )}
+          {view.on && ready && view.capped && below === 0 && <p className="ml-note">These are the first 500. A filter shows the rest.</p>}
+          {view.on && ready && view.more && below === 0 && (
             <button type="button" className="ml-more" onClick={() => { setRows((n) => n + PAGE_ROWS); view.more?.() }}>Show more</button>
           )}
           {needs && ready && drawn.length > 0 && did.length > 0 && (

@@ -1,7 +1,7 @@
 /** A view's filters, order and groups over the emails Mail holds (lane-view.ts). */
 import { describe, expect, it } from 'vitest'
 import type { ViewFilter } from '@/lib/views/types'
-import { groupMail, looksPastInbox, reshapes, serverFilters, viewMail } from '../lane-view'
+import { groupMail, looksInJunk, looksPastInbox, reshapes, serverFilters, unasked, viewMail } from '../lane-view'
 
 const f = (field: string, operator: ViewFilter['operator'], value: ViewFilter['value']): ViewFilter => ({ id: field, field, operator, value })
 const now = new Date(2026, 11, 30, 12)
@@ -52,4 +52,19 @@ it('knows when a view changes a lane, and when it looks past the inbox', () => {
   expect(looksPastInbox([f('folder', 'is', '')])).toBe(false)
   expect(looksPastInbox([f('folder', 'is', 'sent')])).toBe(true)
   expect(serverFilters([f('folder', 'is', 'starred'), f('folder', 'is', 'sent')]).map((x) => [x.field, x.value])).toEqual([['is_starred', true], ['folder', 'sent']])
+})
+
+it('Starred or a folder is looked for on the page, and neither of them is asked as both', () => {
+  const f = (operator: string, value: unknown) => ({ id: 'x', field: 'folder', operator, value }) as never
+  expect(serverFilters([f('is_any_of', ['starred', 'sent'])])).toEqual([])
+  expect(unasked([f('is_any_of', ['starred', 'sent'])])).toHaveLength(1)
+  expect(serverFilters([f('is_none_of', ['starred', 'sent'])]).map((x) => [x.field, x.operator, x.value])).toEqual([['folder', 'is_none_of', ['sent']], ['is_starred', 'is', false]])
+  expect(unasked([f('is_none_of', ['starred', 'sent'])])).toEqual([])
+})
+
+it('only a view that names Spam or Trash shows them', () => {
+  const f = (operator: string, value: unknown) => ({ id: 'x', field: 'folder', operator, value }) as never
+  expect(looksInJunk([f('is', 'trash')])).toBe(true)
+  expect(looksInJunk([f('is_not', 'archive')])).toBe(false)
+  expect(looksInJunk([f('is_none_of', ['spam'])])).toBe(false)
 })

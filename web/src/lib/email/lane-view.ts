@@ -5,7 +5,7 @@
  * here. Pure.
  */
 import { filterLocalRows, sortLocalRows, type LocalRow } from '@/lib/views/local-rows'
-import { FILTERABLE_FIELDS, defaultOrdering, type GroupConfig, type SortConfig, type ViewFilter } from '@/lib/views/types'
+import { FILTERABLE_FIELDS, type GroupConfig, type SortConfig, type ViewFilter } from '@/lib/views/types'
 import type { MailLabel } from './mail-labels'
 
 export interface ViewableMail {
@@ -41,6 +41,7 @@ export interface MailShape {
   show_empty_groups: boolean
 }
 
+const NEWEST: SortConfig[] = [{ field: 'last_message_at', direction: 'desc' }]
 const DATES: ReadonlySet<string> = new Set(['last_message_at', 'created_at'])
 const FLAGS = ['is_unread', 'is_starred', 'needs_reply', 'has_attachments'] as const
 
@@ -59,7 +60,7 @@ export function viewMail<T extends ViewableMail>(rows: readonly T[], shape: Pick
   const by = new Map(rows.map((t) => [t.id, t]))
   // Sorting by folder or a flag reads the email's own value, not the filters' list.
   const kept = filterLocalRows(rows.map(fields), shape.filters, DATES, now).map((r) => by.get(r.id)!)
-  return sortLocalRows(kept as unknown as LocalRow[], shape.ordering, defaultOrdering('email_thread')) as unknown as T[]
+  return sortLocalRows(kept as unknown as LocalRow[], shape.ordering, NEWEST) as unknown as T[]
 }
 
 const WORDS: Record<string, readonly [yes: string, no: string]> = {
@@ -121,17 +122,27 @@ export function groupMail<T extends ViewableMail>(
 
 /** The view asks for more than a lane as it is: another order, a filter, groups or a board. */
 export function reshapes(shape: MailShape & { layout: string }): boolean {
-  const own = defaultOrdering('email_thread')[0]
+  const own = NEWEST[0]
   const by = shape.ordering[0]
   return shape.filters.length > 0 || !!shape.grouping || shape.layout === 'board' || (!!by && (by.field !== own.field || by.direction !== own.direction))
 }
 
 /** Filters that look past the inbox: a lane has only inbox mail, so these read all of it. */
 export const looksPastInbox = (filters: readonly ViewFilter[]) => filters.some((f) => f.field === 'folder' && f.value != null && f.value !== '' && !(Array.isArray(f.value) && !f.value.length))
+/** It names Spam or Trash, which no other view shows. */
+export const looksInJunk = (filters: readonly ViewFilter[]) => filters.some((f) => f.field === 'folder' && (f.operator === 'is' || f.operator === 'is_any_of') && [f.value].flat().some((v) => v === 'spam' || v === 'trash'))
+/** Starred or a folder: the server can't be asked for one or the other, so the page looks. */
+const starredOrFolder = (f: ViewFilter) => f.field === 'folder' && Array.isArray(f.value) && f.value.length > 1 && (f.value as unknown[]).includes('starred')
+/** The filters the server wasn't asked, for the page to apply. */
+export const unasked = (filters: readonly ViewFilter[]) => filters.filter((f) => starredOrFolder(f) && (f.operator === 'is' || f.operator === 'is_any_of'))
 /** Asked of the server: Starred is a mark there, not a folder. */
 export function serverFilters(filters: readonly ViewFilter[]): ViewFilter[] {
-  return filters.map((f) => {
+  return filters.flatMap((f): ViewFilter | ViewFilter[] => {
     if (f.field !== 'folder') return f
+    if (starredOrFolder(f)) {
+      if (f.operator === 'is' || f.operator === 'is_any_of') return []
+      return [{ ...f, value: (f.value as string[]).filter((v) => v !== 'starred') }, { ...f, id: `${f.id}-starred`, field: 'is_starred', operator: 'is', value: false }]
+    }
     const only = Array.isArray(f.value) ? (f.value.length === 1 ? f.value[0] : null) : f.value
     if (only !== 'starred' || !['is', 'is_not', 'is_any_of', 'is_none_of'].includes(f.operator)) return f
     return { ...f, field: 'is_starred', operator: 'is', value: f.operator === 'is' || f.operator === 'is_any_of' }

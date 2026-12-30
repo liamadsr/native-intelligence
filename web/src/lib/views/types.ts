@@ -2,6 +2,7 @@
 // View System Types
 // ============================================================
 
+import { mailLanesOn } from '@/lib/email/mail-lanes-flag'
 import type { CompletedFilter } from '@/lib/views/completed-window'
 import type { EntityTypeSubset } from '@/lib/knowledge/entity-registry'
 
@@ -1409,7 +1410,7 @@ export const DEFAULT_ORDERING: Partial<Record<ViewEntityType, SortConfig[]>> = {
   // As the Campaigns page always listed them: the one touched last first.
   campaign: [{ field: 'updated_at', direction: 'desc' }],
   // Mail by its newest message, as every inbox is.
-  email_thread: [{ field: 'last_message_at', direction: 'desc' }],
+  ...(mailLanesOn() ? { email_thread: [{ field: 'last_message_at', direction: 'desc' }] } : {}),
   // Teams by name, as the Teams page lists them.
   team: [{ field: 'name', direction: 'asc' }],
   // Files: the one changed last first, as the page always opened.
