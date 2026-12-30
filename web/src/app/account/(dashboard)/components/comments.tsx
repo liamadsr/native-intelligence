@@ -35,7 +35,7 @@ import { useVoiceAvailability } from '@/hooks/use-voice-availability'
 import { useOptionalRecordingStable } from '@/hooks/recording-context'
 import { memberName, type Member } from '../views/team-chat-message-parts'
 
-type CommentableType = 'action' | 'capture' | 'document' | 'project' | 'contact' | 'company'
+type CommentableType = 'action' | 'capture' | 'document' | 'project' | 'contact' | 'company' | 'data_row'
 
 interface Comment {
   id: string
@@ -63,6 +63,8 @@ interface CommentsProps {
    * request in the app once per step.
    */
   currentMemberId?: string | null
+  /** How many comments the list holds, whenever that changes (keep it stable). */
+  onCount?: (count: number) => void
 }
 
 /** A comment that didn't post: its words stay in the box. */
@@ -83,6 +85,7 @@ const ROUTE_MAP: Record<CommentableType, string> = {
   project: 'projects',
   contact: 'contacts',
   company: 'companies',
+  data_row: 'table-rows',
 }
 
 function getInitials(name: string | null) {
@@ -125,7 +128,8 @@ function CommentItem({
   /** Each member's name by id, for the people a comment mentions. */
   memberNames: ReadonlyMap<string, string>
   currentMemberId: string | null
-  onReply: (comment: Comment) => void
+  /** Absent when this person may read the thread and not write in it. */
+  onReply?: (comment: Comment) => void
   onEdit: (comment: Comment) => void
   onDelete: (comment: Comment) => void
   /** The inline editor when this reply is the one being edited, else null. */
@@ -193,7 +197,7 @@ function CommentItem({
             />
           </p>
           <div className="mt-1 flex items-center gap-2">
-            {depth === 0 && (
+            {depth === 0 && onReply && (
               <button
                 onClick={() => onReply(comment)}
                 className="flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground transition-colors"
@@ -273,8 +277,11 @@ export function Comments({
   commentableType,
   commentableId,
   currentMemberId: currentMemberIdProp,
+  onCount,
 }: CommentsProps) {
   const [comments, setComments] = useState<Comment[]>([])
+  const [canComment, setCanComment] = useState(true)
+  useEffect(() => onCount?.(comments.length), [comments.length, onCount])
   const [loading, setLoading] = useState(true)
   const [body, setBody] = useState('')
   // A post on its way: a second Enter meanwhile (before a render) posts nothing.
@@ -372,6 +379,8 @@ export function Comments({
     if (res.ok) {
       const data = await res.json()
       setComments(data.comments || [])
+      // Said by the records some can only read (a deal shared to view); the others always take one.
+      setCanComment(data.can_comment !== false)
     }
     setLoading(false)
   }, [routeBase, commentableId])
@@ -593,7 +602,7 @@ export function Comments({
                   key={comment.id}
                   comment={comment}
                   currentMemberId={currentMemberId}
-                  onReply={startReply}
+                  onReply={canComment ? startReply : undefined}
                   onEdit={startEdit}
                   onDelete={setDeleting}
                   renderEditor={renderEditor}
@@ -613,7 +622,7 @@ export function Comments({
           team chat's one-row pill ("+", the field, the mic, send). Enter
           posts, Shift+Enter is a new line. A reply says whom it answers just
           above the pill. */}
-      <div ref={composerRef} data-comment-composer="" className="pt-2">
+      {canComment && <div ref={composerRef} data-comment-composer="" className="pt-2">
         {replyingTo && (
           <div data-comment-replying="" className="mb-1 flex items-center gap-2 px-4 text-xs text-muted-foreground">
             <Reply className="h-3 w-3" />
@@ -649,7 +658,7 @@ export function Comments({
           voice={voice}
           layout="inline"
         />
-      </div>
+      </div>}
 
       {/* Delete confirmation */}
       <AlertDialog open={!!deleting} onOpenChange={(open) => !open && setDeleting(null)}>

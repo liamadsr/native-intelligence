@@ -144,8 +144,8 @@ export const SHORTCUTS_BESIDES_GO_TO: readonly ShortcutDef[] = [
   { id: 'side-panel', keys: ['mod+\\'], label: 'Show or hide the side panel', section: 'General', scope: 'global' },
   { id: 'settings', keys: ['mod+,'], label: 'Settings', section: 'General', scope: 'global' },
   { id: 'record', keys: ['mod+n'], label: 'Start recording', section: 'General', scope: 'global' },
-  { id: 'card-back', keys: ['mod+['], label: 'Back, in the page in front', section: 'General', scope: 'page-card' },
-  { id: 'card-forward', keys: ['mod+]'], label: 'Forward, in the page in front', section: 'General', scope: 'page-card' },
+  { id: 'card-back', keys: ['mod+['], label: 'Back', section: 'General', scope: 'global' },
+  { id: 'card-forward', keys: ['mod+]'], label: 'Forward', section: 'General', scope: 'global' },
   { id: 'group-previous', keys: ['['], label: 'Previous page in the group (Drive, Calendar, Contacts…)', section: 'General', scope: 'global' },
   { id: 'group-next', keys: [']'], label: 'Next page in the group', section: 'General', scope: 'global' },
   // Lists and boards (components/views/unified-view-layout.tsx)

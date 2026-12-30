@@ -25,6 +25,7 @@ import {
 import { resolveMemberIdsForUser } from '@/lib/workspace'
 import { toIlikeSearchTerm } from '@/lib/crm/ilike-search-term'
 import { inChunks } from '@/lib/supabase/paging'
+import { TASK_ABOUT_RELATION } from '@/lib/entities/task-about-relation'
 import type {
   ViewEntityType,
   ViewFilter,
@@ -1004,6 +1005,13 @@ export async function applyFilters(
       continue
     }
 
+    // An action list's fixed scope "about this deal or row" (a row's Actions tab): the tasks linked to it
+    // (entities/task-about.ts). Absent from FILTERABLE_FIELDS: never a user pick.
+    if (entityType === 'action' && field === 'about_row_id') {
+      await applyAboutRowFilter(query, operator, value, supabase, primaryScopeId(workspaceId))
+      continue
+    }
+
     // Status `is` / `is not` holds ONE workflow_state id, but states are per
     // team and the Status picker offers one option per name. Match every
     // in-scope state with the same name and category, as the board's status
@@ -1646,6 +1654,34 @@ function applyCustomCurrencyFilter(
  * negation on a synthetic scope field. Failing closed also keeps sentinel
  * strings away from the uuid `id` column (22P02).
  */
+async function applyAboutRowFilter(
+  query: ReturnType<typeof buildEntityQuery>,
+  operator: FilterOperator,
+  value: unknown,
+  supabase?: SupabaseClient,
+  workspaceId?: string,
+) {
+  // Fails CLOSED: a scope that can't be read is no rows, never every row.
+  if (operator !== 'is' || typeof value !== 'string' || !value || isNoMatchValue(value) || !supabase || !workspaceId) throw new NoMatchSignal()
+  const { data, error } = await supabase
+    .from('entity_link')
+    .select('source_id')
+    .eq('workspace_id', workspaceId)
+    .eq('source_type', 'action')
+    .eq('target_type', 'data_row')
+    .eq('target_id', value)
+    .eq('relation', TASK_ABOUT_RELATION)
+    .order('created_at', { ascending: false })
+    .limit(ABOUT_ROW_ACTIONS)
+  if (error) throw new Error(error.message)
+  const ids = [...new Set(((data ?? []) as { source_id: string }[]).map((r) => r.source_id))]
+  if (ids.length === 0) throw new NoMatchSignal()
+  query.in('id', ids)
+}
+
+/** The most tasks one row's Actions tab reads (their ids go in the query's URL). */
+const ABOUT_ROW_ACTIONS = 300
+
 async function applyEnrolledContactFilter(
   query: ReturnType<typeof buildEntityQuery>,
   operator: FilterOperator,

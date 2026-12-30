@@ -483,8 +483,7 @@ agent sitting in the box under a coding chat, is pinned by `chat-drafts.test.tsx
 - **The Code view's own For you is gone** (decision 1). While a coding chat is the current one
   the panel is its details and the top bar has no For you button. The agent's For you still
   never lists coding work.
-- **The orange dot** is off the Code tab (`CODE_TAB_DOT` in `one-home-decisions.ts` puts it
-  back). It is on the chat's row, and, while Recent is off screen, on the switch's Recent side
+- **The orange dot** is off the composer. It is on the chat's row, and, while Recent is off screen, on the switch's Recent side
   and on the panel's button (`page-panel/coding-attention.ts`).
 - **`HIDE_THREAD_CSS` is gone.** The thread's own element (its messages, or its empty state) is
   `inert` with `visibility: hidden` and `opacity: 0` from the same render that draws the coding

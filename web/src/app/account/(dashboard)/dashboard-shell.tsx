@@ -55,6 +55,7 @@ import { ShortcutsSheet } from './shortcuts/shortcuts-sheet'
 import { UsageLimitDialog } from '@/components/usage-limit-dialog'
 import { CaptureRecoveryPrompt } from '@/components/capture/capture-recovery-prompt'
 import { SettingsOverlayProvider } from './settings-overlay'
+import { AppTrailMount } from './navigation/app-trail-mount'
 import { CelebrationOverlay } from '@/components/celebration/celebration-overlay'
 import { AgentWorkProvider } from '@/components/work/agent-work-provider'
 import { AgentInfraHost } from '@/components/work/agent-infra-host'
@@ -477,7 +478,7 @@ export function WorkspaceAutoSwitch() {
       // pick up the new workspace context server-side.
       // A meeting link opened in another workspace (src/app/m/[token]) keeps its `meeting` for after the reload.
       const meeting = params.get('meeting')
-      window.history.replaceState({}, '', meeting ? `${window.location.pathname}?meeting=${encodeURIComponent(meeting)}` : window.location.pathname)
+      window.history.replaceState(window.history.state, '', meeting ? `${window.location.pathname}?meeting=${encodeURIComponent(meeting)}` : window.location.pathname)
       window.location.reload()
     })
   }, [])
@@ -584,6 +585,8 @@ export function DashboardShell({
         <RealtimeWatchdogMount />
         <UiSoundsMount />
         <MinimizedCardMount />
+        {/* Back and Forward across the whole app (lib/navigation/app-trail.ts). */}
+        <AppTrailMount />
         <PostHogWorkspaceGroup />
         <AuthSessionPinger />
         <DraftGarbageCollector />

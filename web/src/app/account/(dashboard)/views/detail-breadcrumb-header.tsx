@@ -1,5 +1,6 @@
 'use client'
 
+import type { ReactNode } from 'react'
 import { PageTitle } from '@/components/views/page-title'
 import { Button } from '@/components/ui/button'
 import { ChevronRight, ChevronUp, ChevronDown } from 'lucide-react'
@@ -106,6 +107,41 @@ interface DetailBreadcrumbHeaderProps {
    * passing this is never itself a visual change.
    */
   reminderEntity?: { type: ReminderEntityType; id: string }
+  /**
+   * The place between the page and the record (a deal's pipeline: "Deals ›
+   * Sales › Three new stores"), its own way back. `onBack` is then the page's.
+   */
+  middle?: { label: string; onBack: () => void }
+  /** The record's kind, drawn before its title. */
+  detailIcon?: ReactNode
+  /** The page's own buttons, after Previous and Next. */
+  actions?: ReactNode
+}
+
+/** Previous and Next in the list a record was opened from: disabled at its ends. */
+export function DetailNavigation({ onPrev, onNext }: { onPrev?: () => void; onNext?: () => void }) {
+  return (
+    <TooltipProvider delayDuration={300}>
+      <div className="flex shrink-0 items-center gap-0.5" data-detail-navigation="">
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button variant="ghost" size="sm" className="h-7 w-7 p-0" onClick={onPrev} disabled={!onPrev} aria-label="Previous">
+              <ChevronUp className="h-3.5 w-3.5" />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>Previous</TooltipContent>
+        </Tooltip>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button variant="ghost" size="sm" className="h-7 w-7 p-0" onClick={onNext} disabled={!onNext} aria-label="Next">
+              <ChevronDown className="h-3.5 w-3.5" />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>Next</TooltipContent>
+        </Tooltip>
+      </div>
+    </TooltipProvider>
+  )
 }
 
 export function DetailBreadcrumbHeader({
@@ -117,41 +153,11 @@ export function DetailBreadcrumbHeader({
   onNext,
   showNav,
   reminderEntity,
+  middle,
+  detailIcon,
+  actions,
 }: DetailBreadcrumbHeaderProps) {
-  const navigation = (showNav || onPrev !== undefined || onNext !== undefined) && (
-    <TooltipProvider delayDuration={300}>
-      <div className="flex shrink-0 items-center gap-0.5">
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button
-              variant="ghost"
-              size="sm"
-              className="h-7 w-7 p-0"
-              onClick={onPrev}
-              disabled={!onPrev}
-            >
-              <ChevronUp className="h-3.5 w-3.5" />
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent>Previous</TooltipContent>
-        </Tooltip>
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button
-              variant="ghost"
-              size="sm"
-              className="h-7 w-7 p-0"
-              onClick={onNext}
-              disabled={!onNext}
-            >
-              <ChevronDown className="h-3.5 w-3.5" />
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent>Next</TooltipContent>
-        </Tooltip>
-      </div>
-    </TooltipProvider>
-  )
+  const navigation = (showNav || onPrev !== undefined || onNext !== undefined) && <DetailNavigation onPrev={onPrev} onNext={onNext} />
 
   const reminder = reminderEntity && (
     <ReminderHeaderPill
@@ -171,6 +177,15 @@ export function DetailBreadcrumbHeader({
         place={{
           label: (
             <span data-detail-crumb="" className="flex min-w-0 items-center gap-1.5">
+              {middle && (
+                <>
+                  <button type="button" onClick={middle.onBack} data-detail-middle="" aria-label={`Back to ${middle.label}`} className="min-w-0 max-w-40 truncate text-muted-foreground transition-colors hover:text-foreground">
+                    {middle.label}
+                  </button>
+                  <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+                </>
+              )}
+              {detailIcon}
               {detailIdentifier && <span className="shrink-0 font-mono text-[11px] text-muted-foreground">{detailIdentifier}</span>}
               <span className="min-w-0 truncate font-medium" title={detailTitle}>
                 {truncateBreadcrumbTitle(detailTitle)}
@@ -180,18 +195,25 @@ export function DetailBreadcrumbHeader({
           onBack,
           backLabel: `Back to ${viewTitle}`,
         }}
-        actions={reminder || undefined}
-        navigation={navigation || undefined}
+        actions={actions ? <>{reminder}{navigation}{actions}</> : reminder || undefined}
+        navigation={actions ? undefined : navigation || undefined}
       />
     )
   }
 
   return (
-    <ViewHeader navigation={navigation}>
+    <ViewHeader navigation={actions ? <span className="flex items-center gap-0.5">{navigation}{actions}</span> : navigation}>
       {/* Breadcrumb */}
       <div className="flex items-center gap-1.5 text-sm min-w-0">
         <PageTitle label={viewTitle} onClick={onBack} />
         <ChevronRight className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+        {middle && (
+          <>
+            <PageTitle label={middle.label} onClick={middle.onBack} />
+            <ChevronRight className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+          </>
+        )}
+        {detailIcon}
         {/* Styled identically to the title so the two read as one crumb, not as
             a label plus a value. shrink-0 so a narrow window eats into the
             title instead of clipping the ID — a half-rendered "GEN-3" would be

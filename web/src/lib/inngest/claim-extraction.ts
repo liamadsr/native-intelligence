@@ -276,11 +276,13 @@ export const claimExtraction = inngest.createFunction(
             // which the length guard below correctly treats as non-extractable.
             const { data: row } = await supabase
               .from('attachments')
-              .select('file_name, note_id')
+              .select('file_name, note_id, data_row_id')
               .eq('id', data.sourceId)
               .eq('workspace_id', data.workspaceId)
               .maybeSingle()
             if (!row) return result
+            // A table row's file is its table's readers' (664), and a claim has no such audience: nothing is taken from it.
+            if (row.data_row_id) return result
             // An attachment on a capture is readable by that capture's audience
             // (claim_visible_to's attachment rule); one with no parent, by all.
             const noteId = (row.note_id as string | null) ?? null

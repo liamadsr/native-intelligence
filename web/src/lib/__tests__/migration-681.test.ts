@@ -100,7 +100,8 @@ describe('migration 681: comment author guard', () => {
   it('knows the workspace of every kind the app comments on', () => {
     const { body } = fn('comment_written_by_me')
     const kinds = [...body.matchAll(/when '([a-z_]+)' then/g)].map((m) => m[1]).sort()
-    expect(kinds).toEqual(commentableTypes())
+    // 754 restates the helper with a table row's workspace (checked in migration-754.test.ts).
+    expect([...kinds, 'data_row'].sort()).toEqual(commentableTypes())
     expect(kinds).toEqual(['action', 'capture', 'company', 'contact', 'document', 'project'])
   })
 
@@ -121,6 +122,7 @@ describe('migration 681: comment author guard', () => {
       'Authors can update own comments',
       'Members can resolve comments on their entities',
       'comment_company_resolve',
+      'comment_data_row_resolve',
       'comment_project_contact_resolve',
       'comment_update_not_by_grant',
     ])

@@ -41,6 +41,8 @@ export const ENTITY_ACTIVITY_TYPES = [
   'company',
   'initiative',
   'email_thread',
+  // A deal or a table's row: its page's Agents tab.
+  'data_row',
 ] as const
 export type EntityActivityType = (typeof ENTITY_ACTIVITY_TYPES)[number]
 export const isEntityActivityType = (v: unknown): v is EntityActivityType =>

@@ -7,8 +7,8 @@
  */
 
 /**
- * 2. Pressing Code while a coding chat is open: `true`, it always starts a new
- * chat (the toggle starts, Recent resumes). `false`: Code comes back to the
+ * 2. Picking New coding chat while a coding chat is open: `true`, it always starts a new
+ * chat (the composer starts, Recent resumes). `false`: Code comes back to the
  * coding chat the person was last on.
  */
 export const CODE_PRESS_STARTS_NEW = true
@@ -42,9 +42,6 @@ export const AGENT_STARTED_CHAT_TAKES_THE_MIDDLE = false
 
 /** 8. The pinned row's label: the agent's own name and icon, nothing after it ('' ; e.g. ' · your agent'). */
 export const PINNED_AGENT_SUFFIX = ''
-
-/** 1. The Code view's own For you and the Code tab's dot are gone: the dot is on the chat's row. `true` puts the tab's dot back. */
-export const CODE_TAB_DOT = false
 
 /** The first-time line in a new coding chat's clear middle, until dismissed on this device. */
 export const FIRST_TIME_LINE = 'Your coding chats are in Recent now, marked with the code icon.'

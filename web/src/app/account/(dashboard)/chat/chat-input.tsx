@@ -76,8 +76,9 @@ import { ComposerCaptureButton, type ComposerRecording } from './composer-captur
 import { ComposerPlusMenu } from './composer-plus-menu'
 import { ComposerRecordingPill } from './composer-recording-pill'
 import type { ComposerEnvironment, ComposerFolders } from './composer-state'
-import { EnvironmentSelector } from '@/components/environments/environment-selector'
-import { CodeAgentPicker, CodeFolderPicker, CodeModelLine, CodeNoticeLine, ComposerTabs } from './composer-code-controls'
+import { voiceOrbState } from '@/components/agent-orb/orb-state'
+import { CodeNoticeCard } from './composer-code-controls'
+import { ComposerWho, useComposerRoom } from './composer-who'
 import type { ComposerCode } from './composer-code'
 
 /** The composer's voice: what the desktop can do, and the panel's voice mode.
@@ -150,6 +151,9 @@ const INLINE_FIELD_MAX_PX = 104
 const CONTROLS_ROW_PADDING = { paddingLeft: CONTROLS_INSET_PX - BOX_EDGE_PX, paddingRight: CONTROLS_INSET_PX - BOX_EDGE_PX }
 /** The row under the box: the first label's text at the inset. */
 const UNDER_ROW_PADDING = { paddingLeft: CONTROLS_INSET_PX - TEXT_BUTTON_PAD_PX, paddingRight: CONTROLS_INSET_PX }
+
+/** The box's hint while its button is only a mark: it names the agent, unless the name is too long for that. */
+const askHint = (agentLabel: string) => (agentLabel.length > 12 ? 'Ask for a change' : `Ask ${agentLabel}`)
 
 /** An accepted suggestion types out a character this often… */
 const TYPE_OUT_CHAR_MS = 30
@@ -314,15 +318,16 @@ export const ChatInput = memo(function ChatInput({
   folders?: ComposerFolders
   /**
    * Where this chat's work runs (the main chat's, useComposerEnvironment):
-   * the selector under the box, while `visible`. Absent: no selector.
+   * Runs on, in the menu of who the box talks to (composer-who.tsx), which is
+   * there while this is `visible`. Absent: no button.
    */
   environment?: ComposerEnvironment
   /**
-   * The main chat's Chat / Code tabs (composer-code.tsx useComposerCode),
-   * for a person with a Mac environment: the tabs under the box, and in Code
-   * the agent picker before the mic, the folder after the environment, and
-   * the send and Stop going to the coding agent's job. Absent or null: no
-   * tabs, the composer as it always was.
+   * The main chat's coding side (composer-code.tsx useComposerCode), for a
+   * person with a Mac environment or a coding chat on screen: the coding
+   * agents and their setup in the same menu, a card above the box when there
+   * is something to say, and the send going to the coding agent's job. Absent
+   * or null: the box talks to the person's agent alone.
    */
   code?: ComposerCode | null
   /**
@@ -355,8 +360,8 @@ export const ChatInput = memo(function ChatInput({
   createItems?: ReadonlyArray<ComposerCreateItem>
 }) {
   const inline = layout === 'inline'
-  // The Code tab only starts jobs (each runs in its own view, with its own
-  // Stop): its send slot is always Send. In Chat, the reply's, as ever.
+  // A coding agent's jobs run in their own view, with their own Stop: the
+  // send slot is always Send. With the person's agent, the reply's, as ever.
   const codeActive = code?.tab === 'code'
   const isLoading = codeActive ? false : chatLoading
   const onStop = onStopChat
@@ -416,6 +421,11 @@ export const ChatInput = memo(function ChatInput({
   const birdCanHatch = voiceVisible && !!voiceAvailability?.conversation && !voiceAvailability.blocked
   const summonBurstRef = useRef<ReturnType<typeof createClickBurst> | null>(null)
   const textareaHostRef = useRef<HTMLDivElement>(null)
+  // Who the box talks to (composer-who.tsx): the main chat's, for a person with an environment (or a coding chat on screen).
+  const whoOn = mainComposer && (!!environment?.visible || !!code)
+  const whoRef = useRef<HTMLButtonElement>(null)
+  const whoSeatRef = useRef<HTMLSpanElement>(null)
+  const { folded, fit } = useComposerRoom({ on: whoOn, value, box: anchorRef, field: textareaHostRef, button: whoSeatRef })
   const valueRef = useRef(value)
   valueRef.current = value
   const onChangeRef = useRef(onChange)
@@ -490,6 +500,8 @@ export const ChatInput = memo(function ChatInput({
   const inputDevices = useInputDevices({ enabled: micPickerOn })
   // `quiet`: the slot shows the plain voice-mode glyph (not send or stop), so
   // the pair takes the hover outline (MicPicker).
+  // The main chat's sits beside its mic instead, whoever it talks to, so nothing moves as the last button changes.
+  const pickerByMic = mainComposer && inline
   const withMicPicker = (slot: ReactNode, quiet: boolean) =>
     micPickerOn ? (
       <MicPicker
@@ -498,6 +510,7 @@ export const ChatInput = memo(function ChatInput({
         busy={dictation.active || !!voiceAvailability?.blocked}
         voiceLive={voiceModeOn && voiceMode ? voiceMode.live : null}
         quiet={quiet}
+        beside={pickerByMic ? 'mic' : 'send'}
       >
         {slot}
       </MicPicker>
@@ -549,11 +562,9 @@ export const ChatInput = memo(function ChatInput({
         ? 'Listening…'
         : codeActive && code
           ? code.messaging
-            ? `Message ${code.messaging.agentLabel}`
-            : code.hasMac
-            ? `Tell ${code.agentLabel} what to change`
-            : 'Describe the change'
-          : placeholder ?? (hasMessages ? 'Continue chat' : '@ to mention')
+            ? fit([`Message ${code.messaging.agentLabel}`, askHint(code.messaging.agentLabel), 'Ask'])
+            : fit([code.hasMac ? `Ask ${code.agentLabel}` : 'Ask for a change', code.hasMac ? askHint(code.agentLabel) : 'Ask for a change', 'Ask for code'])
+          : placeholder ?? (hasMessages ? (whoOn ? fit(['Continue chat', 'Continue', 'Ask']) : 'Continue chat') : '@ to mention')
   // The rotating overlay is aria-hidden, so the field itself says that Tab sends a suggestion.
   const tabHintId = useId()
 
@@ -1061,8 +1072,10 @@ export const ChatInput = memo(function ChatInput({
   }
 
   // A chat that takes no files says so in the + menu, and takes no drop or
-  // paste; nor does the Code tab (the coding agent gets the words only).
+  // paste; nor does the coding side (the coding agent gets the words only).
   const filesOff = !!unavailable?.files || codeActive
+  const plusFilesOff: { label?: string; reason: string } | null =
+    unavailable?.files ?? (codeActive ? { reason: 'The coding agent gets your words only.' } : null)
 
   const handleFileSelect = useCallback(() => {
     fileInputRef.current?.click()
@@ -1128,16 +1141,10 @@ export const ChatInput = memo(function ChatInput({
   // outside no longer collapses them.
   const expanded = true
 
-  // Under the box, outside it (Liam, 2026-10-09, after Claude's own composer):
-  // the agent. No agent picker anywhere (one-chat Slice 2: the main chat is
-  // always the main agent); a teammate's or a run's chat may still say why with
-  // a dimmed control, and without one there is no row at all. No model control
-  // either: the server picks the model per turn. The main chat's environment
-  // selector sits there too (docs/plans/environments.md §6), while you have one.
-  const environmentOn = !!environment?.visible
-  const underRowOn = !!unavailable?.agent || environmentOn || !!code
-  // A send the Code tab can't make now (a cloud environment, no folder, one
-  // already going out): send stays off, and the line under the box says why.
+  // Under the box, outside it: only a teammate's or a run's chat, which says
+  // there why its agent can't be changed. The main chat is one line, its
+  // button inside the box (composer-who.tsx).
+  const underRowOn = !!unavailable?.agent
   const wideLayout = useAppLayout() === 'wide'
   const fromMd = useSyncExternalStore(subscribeFromMd, isFromMd, () => false)
   const widePlus = wideLayout && fromMd && mainComposer && !!recording
@@ -1146,8 +1153,10 @@ export const ChatInput = memo(function ChatInput({
     // Local agents can be switched on (or off) on the Mac meanwhile.
     if (open) folders?.recheck()
   }
+  // A send the coding agent can't take now (a cloud environment, no folder, one
+  // already going out): send stays off, and the button or the card says why.
   const codeHeld = codeActive && !!code && (!!code.blocker || code.sending)
-  // Something staged for the Chat tab (files, mentions, a skill, a selection): the Code tab says it isn't sent.
+  // Something staged for the person's agent (files, mentions, a skill, a selection): the card says it isn't sent.
   const codeStaged =
     codeActive &&
     (attachedFiles.length > 0 ||
@@ -1159,9 +1168,28 @@ export const ChatInput = memo(function ChatInput({
       !!editorSelection)
   const sendLabel = codeActive && code ? (code.messaging ? `Send to ${code.messaging.agentLabel}` : code.hasMac ? `Send to ${code.agentLabel}` : 'Send') : isLoading ? 'Send when this reply finishes' : 'Send message'
 
+  const micSpot =
+    voiceModeOn && voiceMode ? (
+      <VoiceMuteButton voice={voiceMode} />
+    ) : voiceVisible && voiceAvailability?.dictation ? (
+      <DictationButton availability={voiceAvailability} dictation={dictation} />
+    ) : null
+  const bySend = (slot: ReactNode, quiet: boolean) => (pickerByMic ? slot : withMicPicker(slot, quiet))
+
   // The field: its own row (stacked), or between "+" and the mic (inline).
   const field = (
-    <div className={inline ? 'relative min-w-0 flex-1' : 'relative px-1'} ref={textareaHostRef}>
+    <div
+      className={cn(
+        inline ? 'relative min-w-0 flex-1' : 'relative px-1',
+        // The button opened over an empty field: its hint steps aside.
+        whoOn &&
+          !value &&
+          !voiceModeOn &&
+          !dictationTail &&
+          'transition-opacity delay-[400ms] duration-150 peer-data-[covers]/who:opacity-0 peer-data-[covers]/who:delay-0 motion-reduce:transition-none',
+      )}
+      ref={textareaHostRef}
+    >
       <PromptInputTextarea
         // The rotating overlay draws the placeholder (the hint too): no
         // native one under it, so exactly one line shows. The default hint
@@ -1177,10 +1205,10 @@ export const ChatInput = memo(function ChatInput({
         // The main chat's composer, for UI automation
         // (src/lib/automation/README.md); a teammate's or a run's has none.
         data-testid={mainComposer ? 'chat-composer-input' : undefined}
-        className={inline ? 'min-h-0 w-full px-2 py-1.5 md:text-[15px]' : 'min-h-0 w-full py-1.5'}
+        className={inline ? cn('min-h-0 w-full px-2 py-1.5 md:text-[15px]', whoOn && '@max-[273px]/chatinput:pl-1 @max-[273px]/chatinput:pr-0') : 'min-h-0 w-full py-1.5'}
         rows={1}
         // Inline, the field is narrower beside its controls: a short hint still shows.
-        hidePlaceholderBelow={inline ? 96 : undefined}
+        hidePlaceholderBelow={whoOn ? 40 : inline ? 96 : undefined}
         onPaste={handlePaste}
         onKeyDown={handleFieldKeyDown}
         onSelect={handleFieldSelect}
@@ -1283,6 +1311,7 @@ export const ChatInput = memo(function ChatInput({
           />
         </div>
       )}
+      {codeActive && code && <CodeNoticeCard code={code} staged={codeStaged} words={!!value.trim()} />}
       <PromptInput
         value={value}
         onValueChange={handleChange}
@@ -1509,12 +1538,12 @@ export const ChatInput = memo(function ChatInput({
         {!inline && field}
 
         {/* The box's one controls row: "+" at the left; the dictation mic and
-            send's slot (voice mode, send or stop) at the right. The agent sits
-            under the box (data-composer-under-row). */}
+            send's slot (voice mode, send or stop) at the right. The main
+            chat's also says who it talks to, after the "+". */}
         <div
           data-composer-controls
           data-composer-layout={inline ? 'inline' : undefined}
-          className={inline ? 'flex min-h-[38px] items-center gap-1' : 'flex items-center gap-1.5 pb-0.5'}
+          className={inline ? cn('flex min-h-[38px] items-center gap-1', whoOn && '@max-[273px]/chatinput:gap-0') : 'flex items-center gap-1.5 pb-0.5'}
           style={inline ? undefined : CONTROLS_ROW_PADDING}
         >
           {/* The wide layout, from `md` up, in Code too: a recording's timer first, then a "+" that starts one. */}
@@ -1530,9 +1559,10 @@ export const ChatInput = memo(function ChatInput({
               />
             </>
           )}
-          {/* "+" menu: files (or photos). Not in Code: the coding agent gets
-              the words, and its folder is picked under the box. */}
-          {!codeActive && !widePlus && (
+          {/* "+" menu: files (or photos). In Code too, so it never moves: the
+              coding agent gets the words only, which the item says, and its
+              folder is in the menu of who the box talks to. */}
+          {!widePlus && (
           <Popover
             open={plusMenuOpen}
             onOpenChange={openPlusMenu}
@@ -1541,14 +1571,14 @@ export const ChatInput = memo(function ChatInput({
               <Button
                 variant="ghost"
                 size="icon"
-                className="h-8 w-8 shrink-0 rounded-full text-muted-foreground hover:text-foreground"
+                className="h-8 w-8 shrink-0 rounded-full text-muted-foreground hover:text-foreground @max-[273px]/chatinput:w-7"
                 aria-label="Add"
               >
                 <Plus className="h-4 w-4" />
               </Button>
             </PopoverTrigger>
             <PopoverContent align="start" side="top" className="w-60 p-2">
-              {unavailable?.files ? (
+              {plusFilesOff ? (
                 // No files here at all: the item says why, in its place.
                 <div
                   data-composer-unavailable="files"
@@ -1556,8 +1586,8 @@ export const ChatInput = memo(function ChatInput({
                 >
                   <Paperclip className="mt-0.5 h-4 w-4 shrink-0" />
                   <span className="min-w-0">
-                    <span className="block">{unavailable.files.label ?? 'Files and photos'}</span>
-                    <span className="block text-xs">{unavailable.files.reason}</span>
+                    <span className="block">{plusFilesOff.label ?? 'Files and photos'}</span>
+                    <span className="block text-xs">{plusFilesOff.reason}</span>
                   </span>
                 </div>
               ) : (
@@ -1572,7 +1602,7 @@ export const ChatInput = memo(function ChatInput({
               {/* A folder on this Mac for local agents (desktop only), added
                   to the environment for every chat: the Mac's own picker,
                   and its own confirm for edits. */}
-              {folders?.canPick && (
+              {!codeActive && folders?.canPick && (
                 <button
                   className="flex w-full items-center gap-2.5 rounded-2xl px-2 py-2 text-sm hover:bg-muted/50 disabled:opacity-50"
                   data-composer-select-folder
@@ -1629,6 +1659,21 @@ export const ChatInput = memo(function ChatInput({
           </Popover>
           )}
 
+          {/* Who the box talks to, and that one's setup. */}
+          {whoOn && (
+            <ComposerWho
+              code={code}
+              environment={environment ?? null}
+              orb={voiceModeOn && voiceMode ? voiceOrbState(voiceMode.phase) : chatLoading ? 'working' : 'resting'}
+              folded={folded}
+              trigger={whoRef}
+              seat={whoSeatRef}
+              isActive={isActive}
+              onOpenChange={handlePopoverLock}
+              onPicked={focusTextarea}
+            />
+          )}
+
           {/* Spacer pushes the mic and send's slot to the right (inline: the field does). */}
           {inline ? field : <div className="min-w-0 flex-1" />}
 
@@ -1642,20 +1687,19 @@ export const ChatInput = memo(function ChatInput({
             </div>
           )}
 
-          {/* Code: who you work with, before the mic. */}
-          {codeActive && code?.hasMac && !code.messaging && <CodeAgentPicker code={code} onOpenChange={handlePopoverLock} />}
-
           {/* Dictation: the mic sits left of send (desktop, on-device
               transcription ready). In voice mode (no dictation then) the spot
-              is voice mode's mute. */}
-          {voiceModeOn && voiceMode ? (
-            <VoiceMuteButton voice={voiceMode} />
+              is voice mode's mute. The main chat's microphones open beside it. */}
+          {pickerByMic ? (
+            // With little room the button opens over this too, never over send.
+            <div className="flex shrink-0 items-center transition-opacity delay-[400ms] duration-150 empty:hidden motion-reduce:transition-none @max-[422px]/chatinput:peer-data-[covers]/who:opacity-0 @max-[422px]/chatinput:peer-data-[covers]/who:delay-0">
+              {withMicPicker(micSpot, false)}
+            </div>
           ) : (
-            voiceVisible &&
-            voiceAvailability?.dictation && <DictationButton availability={voiceAvailability} dictation={dictation} />
+            micSpot
           )}
-          <PromptInputActions className="shrink-0">
-            {withMicPicker(
+          <PromptInputActions className={pickerByMic ? 'h-9 w-9 shrink-0 justify-center' : 'shrink-0'}>
+            {bySend(
               voiceModeOn && voiceMode ? (
                 // Voice mode is on: the stop square reads on and ends it.
                 // While a reply generates it is the only stop (two
@@ -1663,13 +1707,13 @@ export const ChatInput = memo(function ChatInput({
                 // voice mode leaves the reply alone, so Stop generating
                 // shows right after; a new spoken turn replaces the reply
                 // meanwhile.
-                <VoiceEndButton voice={voiceMode} />
+                <VoiceEndButton voice={voiceMode} className={pickerByMic ? 'h-9 w-9' : undefined} />
               ) : isLoading && !hasDraft ? (
                 <PromptInputAction tooltip="Stop generating">
                   <Button
                     variant="default"
                     size="icon"
-                    className="h-8 w-8 rounded-full"
+                    className={pickerByMic ? 'h-9 w-9 rounded-full' : 'h-8 w-8 rounded-full'}
                     aria-label="Stop generating"
                     onClick={onStop}
                   >
@@ -1692,7 +1736,7 @@ export const ChatInput = memo(function ChatInput({
                     variant="ghost"
                     size="icon"
                     data-voice-idle=""
-                    className="h-8 w-8 rounded-[10px] text-foreground/80 shadow-none transition-colors duration-150 hover:bg-muted hover:text-foreground motion-reduce:transition-none group-hover/mic:bg-muted group-has-[[data-mic-chevron]:hover]/mic:bg-transparent"
+                    className={cn(pickerByMic ? 'h-9 w-9 rounded-full' : 'h-8 w-8 rounded-[10px]', 'text-foreground/80 shadow-none transition-colors duration-150 hover:bg-muted hover:text-foreground motion-reduce:transition-none group-hover/mic:bg-muted group-has-[[data-mic-chevron]:hover]/mic:bg-transparent')}
                     aria-label="Start voice mode"
                     data-voice-control="conversation"
                     disabled={!!voiceAvailability.blocked}
@@ -1750,27 +1794,9 @@ export const ChatInput = memo(function ChatInput({
       {underRowOn && (
         <div
           data-composer-under-row
-          // With the tabs the row may wrap (a phone), the environment and the
-          // folder going to a second line rather than shrinking.
-          className={cn('flex min-w-0 items-center gap-1 pt-0.5', code && 'flex-wrap gap-y-1')}
+          className="flex min-w-0 items-center gap-1 pt-0.5"
           style={UNDER_ROW_PADDING}
         >
-          {/* Chat or Code (a person with a Mac environment), first; where it runs, after. */}
-          {code && <ComposerTabs tab={code.tab} onTab={code.setTab} />}
-          {environmentOn && environment && (
-            <EnvironmentSelector
-              chat={environment.chat}
-              list={environment.list}
-              onOpenMenu={environment.openMenu}
-              onPick={environment.pick}
-              isActive={isActive}
-              onOpenChange={handlePopoverLock}
-            />
-          )}
-          {/* A new chat's folder; an open chat has its own. While it works: how the message lands. */}
-          {codeActive && code && !code.messaging && <CodeFolderPicker code={code} onOpenChange={handlePopoverLock} />}
-          {/* The chat's model and effort (721): a new chat's pickers, an open chat's, read-only. */}
-          {codeActive && code && <CodeModelLine code={code} onOpenChange={handlePopoverLock} />}
           {unavailable?.agent && (
             <UnavailableControl
               control="agent"
@@ -1779,8 +1805,6 @@ export const ChatInput = memo(function ChatInput({
               className="shrink-[30]"
             />
           )}
-          <div className="min-w-0 flex-1" />
-          {codeActive && code && <CodeNoticeLine code={code} staged={codeStaged} />}
         </div>
       )}
 

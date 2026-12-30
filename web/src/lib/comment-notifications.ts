@@ -5,7 +5,7 @@ import { getServiceClient } from '@/lib/admin'
 interface CommentNotificationParams {
   supabase: SupabaseClient
   workspaceId: string
-  commentableType: 'action' | 'capture' | 'document' | 'project' | 'contact' | 'company'
+  commentableType: 'action' | 'capture' | 'document' | 'project' | 'contact' | 'company' | 'data_row'
   commentableId: string
   authorMemberId: string
   commentBody: string
@@ -13,6 +13,27 @@ interface CommentNotificationParams {
   parentId?: string
   /** The teammates the comment @-mentions (fenced to the workspace): each is told once, as mentioned. */
   mentionedMemberIds?: readonly string[]
+}
+
+/** Whether a member may hear of the comment, asked once each through their user id. An error is a no. */
+function memberGate(
+  service: SupabaseClient,
+  workspaceId: string,
+  visibleTo: (userId: string) => Promise<boolean>,
+): (memberId: string) => Promise<boolean> {
+  const seen = new Map<string, boolean>()
+  return async (memberId) => {
+    if (seen.has(memberId)) return seen.get(memberId)!
+    let ok = false
+    try {
+      const { data: m } = await service.from('member').select('user_id').eq('id', memberId).eq('workspace_id', workspaceId).maybeSingle()
+      if (m?.user_id) ok = await visibleTo(m.user_id as string)
+    } catch {
+      ok = false
+    }
+    seen.set(memberId, ok)
+    return ok
+  }
 }
 
 /**
@@ -40,7 +61,8 @@ export async function sendCommentNotifications(params: CommentNotificationParams
     // Set for a private document: the one member who may hear about it.
     let privateTo: string | null | undefined
     // Set for a company (679): a member hears of it only while they can see
-    // the company (company_visible_to, the company's own read rule).
+    // the company (company_visible_to, the company's own read rule); for a
+    // table's row, while they can read the table.
     let mayHear: ((memberId: string) => Promise<boolean>) | undefined
     if (params.commentableType === 'action') {
       const { data } = await service
@@ -80,22 +102,23 @@ export async function sendCommentNotifications(params: CommentNotificationParams
         .eq('id', params.commentableId)
         .single()
       parentTitle = data?.name || 'a company'
-      const seen = new Map<string, boolean>()
-      mayHear = async (memberId: string) => {
-        if (seen.has(memberId)) return seen.get(memberId)!
-        let ok = false
-        try {
-          const { data: m } = await service.from('member').select('user_id').eq('id', memberId).eq('workspace_id', params.workspaceId).maybeSingle()
-          if (m?.user_id) {
-            const { data: visible } = await service.rpc('company_visible_to', { p_company_id: params.commentableId, p_user_id: m.user_id })
-            ok = visible === true
-          }
-        } catch {
-          ok = false
-        }
-        seen.set(memberId, ok)
-        return ok
-      }
+      mayHear = memberGate(service, params.workspaceId, async (userId) => {
+        const { data: visible } = await service.rpc('company_visible_to', { p_company_id: params.commentableId, p_user_id: userId })
+        return visible === true
+      })
+    } else if (params.commentableType === 'data_row') {
+      const { data } = await service
+        .from('data_row')
+        .select('title, table_id')
+        .eq('id', params.commentableId)
+        .single()
+      parentTitle = data?.title || 'a table row'
+      // A row is its table's (754): only who can open the table hears of it.
+      mayHear = memberGate(service, params.workspaceId, async (userId) => {
+        if (!data?.table_id) return false
+        const { data: visible } = await service.rpc('data_table_visible_to', { p_table_id: data.table_id, p_user_id: userId })
+        return visible === true
+      })
     } else {
       // A contact's name is not repeated into notices: contacts can be private.
       parentTitle = `a ${params.commentableType}`

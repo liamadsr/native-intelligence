@@ -81,6 +81,9 @@ const INPUT_ID_FIELDS: Readonly<Record<string, string>> = Object.freeze({
   decision_id: 'decision',
   label_id: 'label',
   flow_id: 'flow',
+  // A deal is a pipeline table's row.
+  deal_id: 'data_row',
+  row_id: 'data_row',
 })
 
 /** Plural input fields → entity kind, one touch per id. */
@@ -93,6 +96,8 @@ const INPUT_ID_LIST_FIELDS: Readonly<Record<string, string>> = Object.freeze({
   claim_ids: 'claim',
   label_ids: 'label',
   company_ids: 'company',
+  row_ids: 'data_row',
+  deal_ids: 'data_row',
 })
 
 /** Polymorphic (kind, id) input pairs. */

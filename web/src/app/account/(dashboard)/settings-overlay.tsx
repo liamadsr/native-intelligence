@@ -375,6 +375,8 @@ export function SettingsOverlayProvider({ children }: { children: ReactNode }) {
       <DialogPrimitive.Root open={isOpen} onOpenChange={(open) => !open && closeSettings()}>
         <DialogPrimitive.Portal>
           <DialogPrimitive.Content
+            // Settings fill the main area: Back and Forward walk them (navigation/app-trail-world.ts), unlike other dialogs.
+            data-settings-overlay=""
             className="fixed inset-0 z-50 bg-sidebar data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:slide-out-to-bottom-2 data-[state=open]:slide-in-from-bottom-2 duration-200"
             onOpenAutoFocus={(e) => e.preventDefault()}
           >

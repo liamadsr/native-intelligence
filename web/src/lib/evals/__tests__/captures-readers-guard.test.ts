@@ -71,7 +71,6 @@ const SHARED_HELPERS = [
  * the record of what is outstanding.
  */
 const ALLOWLIST: readonly string[] = [
-  'src/app/account/(dashboard)/views/project-detail-panel.tsx',
   'src/app/api/account/attachments/route.ts',
   'src/app/api/account/captures/[id]/link-event/route.ts',
   'src/app/api/account/captures/[id]/resume/route.ts',
@@ -88,6 +87,8 @@ const ALLOWLIST: readonly string[] = [
   // prevent.
   'src/app/api/account/projects/[id]/route.ts',
   'src/app/api/account/projects/route.ts',
+  // The names beside a record's files: the read project-detail-panel.tsx made, moved here.
+  'src/components/files/record-files-list.tsx',
   'src/lib/ai/system-prompt.ts',
   'src/lib/captures/series-history.ts',
   'src/lib/flows/context-pack.ts',

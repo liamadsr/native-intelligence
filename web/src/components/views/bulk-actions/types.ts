@@ -212,8 +212,8 @@ export const BULK_ACTIONS: Record<ViewEntityType, BulkActionDefinition[]> = {
     { id: 'confirm_claim', label: 'Confirm', icon: 'Check' },
     { id: 'dismiss_claim', label: 'Dismiss', icon: 'X' },
   ],
-  // A table's rows change through its own grid and batch route.
-  data_row: [],
+  // A table's rows: archived by the table's own board (rows-board.tsx), one batch with its undo.
+  data_row: [{ id: 'archive', label: 'Archive', icon: 'Archive' }],
 }
 
 // ── API request/response types ─────────────────────────────

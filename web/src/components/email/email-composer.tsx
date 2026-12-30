@@ -294,8 +294,11 @@ export function EmailComposer({
   const backAlways = !!askedBack && always
   const latest = useRef({ to, cc, bcc, subject, html, files, replacesDraftId, back, backAlways })
   latest.current = { to, cc, bcc, subject, html, files, replacesDraftId, back, backAlways }
+  // Discarded, saved to the mailbox or set to go later: no longer kept here, unless something is written after.
+  const finished = useRef(false)
   const keep = useCallback(
     (editorHtml?: string) => {
+      if (finished.current) return
       const now = { ...latest.current, html: editorHtml ?? latest.current.html }
       const first = opened ?? { ...start, bcc: [], html: '' }
       const written =
@@ -329,21 +332,52 @@ export function EmailComposer({
     },
     [draftKey, start, source?.id, opened],
   )
+  // Written and not kept yet: the composer closing first (Back, another page) keeps it.
+  // Only a change to what is written counts: a redraw alone (the dialog closing) must not bring back what was let go.
+  const unkept = useRef(false)
+  const seen = useRef<unknown[] | null>(null)
   useEffect(() => {
-    const t = setTimeout(() => keep(), 400)
+    const written = [to, cc, bcc, subject, html, files, replacesDraftId, back, backAlways]
+    if (seen.current && written.some((part, i) => part !== seen.current?.[i])) {
+      finished.current = false
+      unkept.current = true
+    }
+    seen.current = written
+    const t = setTimeout(() => {
+      unkept.current = false
+      keep()
+    }, 400)
     return () => clearTimeout(t)
   }, [to, cc, bcc, subject, html, files, replacesDraftId, back, backAlways, keep])
+  const keepNow = useRef(keep)
+  useEffect(() => {
+    keepNow.current = keep
+  }, [keep])
+  useEffect(
+    () => () => {
+      if (unkept.current) keepNow.current()
+    },
+    [],
+  )
+  /** What is kept here goes, and nothing puts it back. */
+  const letGo = useCallback(() => {
+    finished.current = true
+    unkept.current = false
+    clearComposeDraft(draftKey)
+  }, [draftKey])
 
   const close = useCallback(() => {
+    unkept.current = false
     keep(editorRef.current?.getHTML())
     onClose()
   }, [keep, onClose])
 
   const discard = useCallback(() => {
+    unkept.current = false
     // The thread's own draft is asked about first (the page clears what is kept once it goes).
-    if (!wide?.fromDraft) clearComposeDraft(draftKey)
+    if (!wide?.fromDraft) letGo()
     ;(onDiscard ?? onClose)()
-  }, [draftKey, onDiscard, onClose, wide?.fromDraft])
+  }, [letGo, onDiscard, onClose, wide?.fromDraft])
 
   /** What the composer holds, checked; null (and said why) when it can't go. */
   const ready = useCallback(
@@ -389,6 +423,7 @@ export function EmailComposer({
     const sent = { steps: doing, back: backAtRef.current, always: !!backAtRef.current && backBodyRef.current(backAtRef.current).kind === 'snooze' }
     const body = { ...composeSendBody(input), ...(backAtRef.current ? { follow_up: backBodyRef.current(backAtRef.current) } : {}), ...(doing.length ? { steps: doing.map((s) => s.id) } : {}) }
     // Kept until it has gone: Undo, or a failed send, opens it again as it was.
+    unkept.current = false
     keep(input.editorHtml)
     const label = start.mode === 'forward' ? 'Forwarded' : 'Sent'
     const go = async () => {
@@ -460,7 +495,7 @@ export function EmailComposer({
         return
       }
       dropReplaced(input.replacesDraftId)
-      clearComposeDraft(draftKey)
+      letGo()
       toast.success('Draft saved')
       onSavedToMailbox?.()
     } catch {
@@ -468,7 +503,7 @@ export function EmailComposer({
     } finally {
       setBusy(null)
     }
-  }, [busy, setBusy, ready, dropReplaced, draftKey, onSavedToMailbox])
+  }, [busy, setBusy, ready, dropReplaced, letGo, onSavedToMailbox])
 
   const scheduleAt = useCallback(
     async (at: Date) => {
@@ -498,13 +533,13 @@ export function EmailComposer({
             .catch(() => false)
             .then((ok) => ok || toast.error('It will still be sent, but it won’t come back if nobody answers'))
         }
-        clearComposeDraft(draftKey)
+        letGo()
         onSavedToMailbox?.()
       } finally {
         setBusy(null)
       }
     },
-    [setBusy, ready, dropReplaced, draftKey, onSavedToMailbox, threadId, accountId, askedBack, always, days],
+    [setBusy, ready, dropReplaced, letGo, onSavedToMailbox, threadId, accountId, askedBack, always, days],
   )
 
   // Draft with AI: the thread's AI draft into the composer.

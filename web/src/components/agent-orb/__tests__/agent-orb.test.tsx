@@ -15,6 +15,7 @@ vi.mock('../ni-orb', async (original) => ({
     options: Record<string, unknown>
     pose = vi.fn()
     remove = vi.fn()
+    poke = vi.fn()
     constructor(_canvas: HTMLCanvasElement, options: Record<string, unknown>) {
       this.options = options
       Object.assign(this, options)
@@ -23,6 +24,8 @@ vi.mock('../ni-orb', async (original) => ({
   },
 }))
 
+import { DEFAULT_ORB_LOOK } from '@/lib/agent-orb/orb-look'
+import { __resetOrbLookForTests } from '@/lib/agent-orb/orb-look-store'
 import { AgentOrb, AgentThinking } from '../agent-orb'
 import { EYES_FROM, STATES } from '../ni-orb'
 import { botOrbState, interactiveOrbState, localAgentOrbState, runOrbState, talkOrbState, voiceOrbState } from '../orb-state'
@@ -34,6 +37,8 @@ const nextFrame = () => act(async () => { await new Promise((done) => requestAni
 
 beforeEach(() => {
   made.length = 0
+  localStorage.clear()
+  __resetOrbLookForTests()
   document.documentElement.classList.remove('dark')
   host = document.body.appendChild(document.createElement('div'))
   root = createRoot(host)
@@ -105,6 +110,48 @@ describe('AgentOrb', () => {
     await show(h(AgentThinking, { size: 40 }))
     expect(host.textContent).toBe('Thinking')
     expect(host.querySelector('[data-agent-orb="working"]')).toBeTruthy()
+  })
+})
+
+describe('its look', () => {
+  const save = (look: unknown) => localStorage.setItem('ni:agent-orb', JSON.stringify(look))
+
+  it('is white with no hat until its person picks one', async () => {
+    await show(h(AgentOrb, { state: 'resting' }))
+    expect(made[0].options.look).toEqual({ color: 'white', hat: 'none', wear: 'black' })
+  })
+
+  it('is what they picked, from the first picture', async () => {
+    save({ color: 'violet', hat: 'beret', wear: 'teal' })
+    await show(h(AgentOrb, { state: 'resting' }))
+    expect(made[0].look).toEqual({ color: 'violet', hat: 'beret', wear: 'teal' })
+  })
+
+  it('changes on the same orb when another window saves one', async () => {
+    await show(h(AgentOrb, { state: 'resting' }))
+    save({ color: 'coral' })
+    await act(async () => void window.dispatchEvent(new StorageEvent('storage', { key: 'ni:agent-orb' })))
+    expect(made).toHaveLength(1)
+    expect(made[0].look).toEqual({ color: 'coral', hat: 'none', wear: 'black' })
+  })
+
+  it('stays white on the website, whatever they picked', async () => {
+    save({ color: 'violet' })
+    await show(h(AgentOrb, { state: 'resting', look: DEFAULT_ORB_LOOK }))
+    expect(made[0].look).toEqual(DEFAULT_ORB_LOOK)
+    // Every orb the website draws itself passes it, or makes its own, which is white.
+    for (const file of ['src/app/workspace-page.tsx', ...['context-package-demo', 'hud-tips-demo', 'intelligence-loop-demo'].map((f) => `src/components/landing/${f}.tsx`)]) {
+      const orbs = readFileSync(join(process.cwd(), file), 'utf8').match(/<AgentOrb\b[^>]*/g) ?? []
+      expect(orbs.length, file).toBeGreaterThan(0)
+      for (const orb of orbs) expect(orb, file).toContain('look={DEFAULT_ORB_LOOK}')
+    }
+  })
+
+  it('hops when it is poked, not as it appears', async () => {
+    await show(h(AgentOrb, { state: 'resting' }))
+    expect(made[0].poke).not.toHaveBeenCalled()
+    await show(h(AgentOrb, { state: 'resting', pokes: 1 }))
+    expect(made[0].poke).toHaveBeenCalledOnce()
   })
 })
 

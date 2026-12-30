@@ -422,7 +422,8 @@ export function WorkingStep({
       >
         <div
           ref={listRef}
-          className="max-h-[46vh] space-y-2.5 overflow-y-auto"
+          // The box clips, so it reaches past its rows: room for the orb's light.
+          className="-m-2 max-h-[46vh] space-y-2.5 overflow-y-auto p-2"
         >
           {/* Ghost plan — always present; each row crossfades to live once its
               phase begins. `settled` when a later phase has started (or research

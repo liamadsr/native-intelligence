@@ -84,6 +84,8 @@ export function createCommentTools(
     // get_comment_replies, which reads the type off the stored comment. There is
     // no table to check, so keep today's pass-through and treat it as
     // session-scoped rather than inventing a fence for a type we can't resolve.
+    // A table row's comments follow its table's access, which nothing here checks: not readable through these tools.
+    if (type === 'data_row') return null
     if (!table) return workspaceId
 
     const routed = await resolveEntityWorkspace(supabase, userId, table, id, workspaceId, strictWorkspace)

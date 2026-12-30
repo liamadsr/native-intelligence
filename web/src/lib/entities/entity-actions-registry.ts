@@ -226,9 +226,9 @@ export const ENTITY_ACTIONS: Readonly<Record<EntityType, EntityActionsDescriptor
     makeTask: true,
   },
   data_row: {
-    // In its table (a pipeline's row: a deal, on the Deals page), open in the row panel.
+    // In its table (a pipeline's row: a deal, on the Deals page), open as a page.
     open: 'table-row',
-    link: false,
+    link: true,
     // A row's name is its title, edited in its table (one batch, in its undo log).
     rename: null,
     archive: { kind: 'none', why: 'A row is archived in its table, where its undo is.' },

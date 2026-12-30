@@ -1,6 +1,7 @@
 import { ImageResponse } from 'next/og'
 import { appHost } from '@/lib/app-url'
 import { HOME_TAGLINE, HOME_TITLE } from './home-meta'
+import { shareLogo, shareLogoStyle } from './share-logo'
 
 // Twitter card image — kept identical to opengraph-image.tsx. Duplicated rather
 // than re-exported so this stays a self-contained metadata-image route (Next's
@@ -12,7 +13,7 @@ export const alt = HOME_TITLE
 export const size = { width: 1200, height: 630 }
 export const contentType = 'image/png'
 
-export default function TwitterImage() {
+export default async function TwitterImage() {
   return new ImageResponse(
     (
       <div
@@ -30,17 +31,7 @@ export default function TwitterImage() {
             'ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif',
         }}
       >
-        {/* Subtle accent bar echoing the product's minimal chrome */}
-        <div
-          style={{
-            display: 'flex',
-            width: 72,
-            height: 6,
-            borderRadius: 999,
-            background: '#ededed',
-            marginBottom: 44,
-          }}
-        />
+        <img src={await shareLogo()} alt="" style={shareLogoStyle} />
         <div
           style={{
             display: 'flex',

@@ -76,14 +76,16 @@ import { FULL_SCREEN_CONTROL_ATTR, isOutsideCardPress, isOutsideDockPress, popov
 import { followWindowDragPress, isFollowedDragPress, isWindowDragPress } from './window-drag-press'
 import { WindowDragStrip } from '@/components/desktop/window-drag-strip'
 import { ChatCardStore } from './card-store'
-import { CardHistoryButtons, CardHistoryProvider, cardOwnsHistoryKeys, isHistoryKey } from './card-history'
+import { CardHistoryButtons, CardHistoryProvider, OwnHistoryButtons, cardOwnsHistoryKeys, isHistoryKey } from './card-history'
+import { addHistoryKeyHandler } from './history-keys'
+import { appTrail, trailWalk } from '@/lib/navigation/app-trail'
 import { CardHeaderSlotsProvider, type CardHeaderBack, type CardHeaderSlots } from './card-header-slot'
 import { CARD_HEADER_ICON_BUTTON } from './card-header-button'
 import { useLiveCaptureDockSlot } from './card-dock-slot'
 import { CARD_GLASS_FRAME, CardGlass } from './card-glass'
 import { COLUMN_CARD_SKIN } from '@/components/attention/card-skin'
 import { SKY_PILL, SkyHeaderRow } from './sky-header-row'
-import { frontCard, holdColumnHistory, holdFrontCard } from './front-card'
+import { frontCard, holdFrontCard } from './front-card'
 import { besideAppRail, minimizeCard, minimizeSoon, minimizedCard, minimizedFlightKey, minimizesIntoTile, recheckMinimized, subscribeBesideAppRail, subscribeMinimized } from './minimized-card'
 import { landTileFlight } from '@/lib/chat/tile-flight'
 import { PANEL_GUTTER_PX } from '@/app/account/(dashboard)/side-panels/space-plan'
@@ -166,30 +168,6 @@ function useNearView(ref: React.RefObject<HTMLElement | null>, active: boolean):
     }
   }, [ref, active])
   return near
-}
-
-/**
- * Every card's ⌘/Ctrl+[ and ] handler, behind ONE window listener rather than
- * one per card in the chat. Each handler is asked in turn, as their own
- * listeners were, until one takes the key (defaultPrevented).
- */
-const historyKeyHandlers = new Set<(e: KeyboardEvent) => void>()
-
-function onHistoryKey(e: KeyboardEvent): void {
-  if (isHistoryKey(e) === null) return
-  for (const handle of [...historyKeyHandlers]) {
-    if (e.defaultPrevented) return
-    handle(e)
-  }
-}
-
-function addHistoryKeyHandler(handle: (e: KeyboardEvent) => void): () => void {
-  if (!historyKeyHandlers.size) window.addEventListener('keydown', onHistoryKey)
-  historyKeyHandlers.add(handle)
-  return () => {
-    historyKeyHandlers.delete(handle)
-    if (!historyKeyHandlers.size) window.removeEventListener('keydown', onHistoryKey)
-  }
 }
 
 /** Is another layer (a popover, a menu, a dialog) open, which Esc should close first? */
@@ -714,9 +692,9 @@ export function ShowToolCard({
   // card's id, so a remount (a card opened during a turn joining the thread
   // once it settles) keeps its steps.
   const history = store.history(toolCallId)
-  // In the wide layout's column its Back and Forward are the rail's, as a page's are.
-  const historyInRail = columnHeader !== null
-  React.useLayoutEffect(() => (historyInRail ? holdColumnHistory(history) : undefined), [historyInRail, history])
+  // Full screen in the main chat it fills the window: Back and Forward there
+  // are the window's trail (lib/navigation/app-trail.ts), over this card's own.
+  const onTrail = fullScreen && host.wide
   // The record open over the card's page (an action opened from My Actions:
   // the `open` channel of card-body.tsx useOpenRecords, read where its Back
   // reads it): the header names it after the page's title, as a trail
@@ -785,16 +763,16 @@ export function ShowToolCard({
   }, [shownFullScreen])
 
   // ⌘/Ctrl+[ and ] walk the card's history: the card the focus is in, or the
-  // one full screen. One window listener for every card (addHistoryKeyHandler), not one each.
+  // one a narrow host has full screen. One window listener for every card (history-keys.ts), not one each.
   React.useEffect(() => {
     return addHistoryKeyHandler((e) => {
       const delta = isHistoryKey(e)
-      if (delta === null || e.defaultPrevented) return
+      if (delta === null || e.defaultPrevented || onTrail) return
       if (!cardOwnsHistoryKeys({ elements: [frameRef.current, fullScreenRef.current], fullScreen })) return
       e.preventDefault()
       history.go(delta)
     })
-  }, [fullScreen, history])
+  }, [fullScreen, history, onTrail])
 
   // `spec` as it is now, for what reads it later (a minimize).
   const specRef = React.useRef(spec)
@@ -926,7 +904,8 @@ export function ShowToolCard({
     return store.subscribe(() => {
       if (left || store.fullScreen() === toolCallId) return
       left = true
-      minimizeCard({ id: toolCallId, spec: specRef.current, store }, fullScreenFrameRef.current)
+      // Back or Forward put it away: no flight into the tile.
+      minimizeCard({ id: toolCallId, spec: specRef.current, store }, fullScreenFrameRef.current, { fly: !appTrail.isLanding })
     })
   }, [shownFullScreen, store, toolCallId])
   // Brought back from the tile: its copy grows into the frame
@@ -992,7 +971,7 @@ export function ShowToolCard({
     // the agent's business (its note), not the reader's. A container, for the
     // page's own controls in its slots.
     // Back and Forward lead it, as they led a window's header; full screen
-    // beside the rail they are the rail header's, for the page in front
+    // beside the rail they are the rail header's, for the whole app
     // (Liam, 11-21), so not here too.
     // Beside the rail full screen (headerIsland): up on the sky above the
     // card, two glass pills in the window's top row, level with the rail's
@@ -1002,6 +981,8 @@ export function ShowToolCard({
     // either is the card's, never an outside press.
     const title = (
       <>
+        {/* The live capture's notes in the wide layout's column: their own steps (the rail's pair is the window's). */}
+        {columnHeader !== null && <OwnHistoryButtons history={history} />}
         <div ref={leftSlotRef} data-card-header-slot="left" className="flex shrink-0 items-center empty:hidden" />
         <KindIcon spec={spec} className="size-3.5 shrink-0 text-muted-foreground" />
         {titleText(island)}
@@ -1028,7 +1009,7 @@ export function ShowToolCard({
     return (
       <div data-card-header="" className="@container relative z-20 flex h-10 shrink-0 items-center gap-2 border-b px-4">
         <div className={cn('flex shrink-0 items-center', shownFullScreen && 'md:[html[data-app-rail]_&]:hidden')}>
-          <CardHistoryButtons history={history} />
+          <CardHistoryButtons history={onTrail ? trailWalk : history} />
         </div>
         {title}
         <div className="ml-auto flex min-w-0 items-center gap-0.5">{controls}</div>

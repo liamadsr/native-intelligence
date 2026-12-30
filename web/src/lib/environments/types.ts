@@ -191,7 +191,12 @@ export function backgroundWorkerVersionRefusal(worker: string, macName: string |
 
 /** How a coding agent a Mac doesn't offer gets there, in one line (naming the Mac when known). */
 export function codingAgentConnectHint(macName: string | null | undefined): string {
-  return `Install it and sign in on ${macName || 'that Mac'}. An up-to-date Native Intelligence app there finds it by itself.`
+  return `${codingAgentInstallLine(macName)} An up-to-date Native Intelligence app there finds it by itself.`
+}
+
+/** The same, short: the second line of an agent the Mac doesn't offer, in the composer's menu. */
+export function codingAgentInstallLine(macName: string | null | undefined): string {
+  return `Install it and sign in on ${macName || 'that Mac'}.`
 }
 
 /**

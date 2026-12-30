@@ -605,6 +605,7 @@ export function LoginForm({
   return (
     <div
       ref={page}
+      data-sign-in-page=""
       // Room above the card for the drop to sit in; a shorter window scrolls.
       className={cn(
         'relative flex min-h-dvh items-start justify-center overflow-hidden bg-background px-4 pt-[118px] pb-5 text-foreground min-[600px]:items-center min-[600px]:px-6 min-[600px]:pt-[122px] min-[600px]:pb-3',

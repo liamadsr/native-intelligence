@@ -8,6 +8,7 @@
  */
 import type { ReactNode, Ref } from 'react'
 import { cn } from '@/lib/utils'
+import { wholeMoney } from '@/lib/tables/describe'
 import { formatFieldValue } from '@/lib/crm/custom-field-types'
 import { hasCardValue, type LaneTotal } from '@/lib/tables/views'
 import { isComputedType, type DataColumn, type DataRow } from '@/lib/tables/types'
@@ -90,7 +91,7 @@ export function RowCard({
 export function formatTotals(totals: readonly LaneTotal[], column: Pick<DataColumn, 'field_type'> | null | undefined): string {
   if (!column) return ''
   return totals
-    .map((t) => (column.field_type === 'currency' && t.currency ? formatFieldValue('currency', { amount: t.amount, currency: t.currency }) : formatFieldValue('number', t.amount)))
+    .map((t) => (column.field_type === 'currency' && t.currency ? wholeMoney(formatFieldValue('currency', { amount: t.amount, currency: t.currency })) : formatFieldValue('number', t.amount)))
     .filter(Boolean)
     .join(' · ')
 }
