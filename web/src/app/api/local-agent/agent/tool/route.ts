@@ -220,10 +220,10 @@ export async function POST(request: Request) {
   // Never on the Mac, before anything else is consulted.
   if (macExcludedTools(mac.caller).has(toolName)) return outOfCeiling(toolName, "isn't available to Native Intelligence on the Mac")
 
-  // A job the person started from the Code tab has no teammate in the cloud:
+  // A job the person started from their chat has no teammate in the cloud:
   // the person is right there, and its question at the end of a turn reaches them.
   if (mac.session.codeJob && isMacNativeTool(toolName)) {
-    return outOfCeiling(toolName, "isn't available in a job the person started from the Code tab: end your turn with your question, and they answer it")
+    return outOfCeiling(toolName, "isn't available in a job the person started from their chat: end your turn with your question, and they answer it")
   }
 
   // The Mac's own teammate tools (C4): the handler checks eve's ids and the

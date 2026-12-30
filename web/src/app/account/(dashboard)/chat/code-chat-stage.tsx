@@ -82,7 +82,7 @@ export function CodeChatStage() {
   // Recent isn't on screen beside the navigation (a narrow window, a phone,
   // the panel closed): a new chat's middle lists the coding chats, so one can
   // always be picked, and a chat on screen has its way back to the agent
-  // here ("‹ Joseph"; the pinned row and the toggle are the other two).
+  // here ("‹ Joseph"; the pinned row and the composer's menu are the other two).
   const listHere = !state.pagePanelShown
   // The right panel shows the chat's agent, folder, status and Stop: the conversation's own header would say them twice.
   const detailsShown = rightShown(state)

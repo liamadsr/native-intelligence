@@ -1,11 +1,12 @@
 'use client'
 
 /**
- * The main chat composer's Code tab (lib/local-agent/code-tab.ts holds the
- * rules): the person works with a coding agent directly. The hook keeps the
- * conversation's choice (tab, agent, folder), its Code jobs, and the send.
+ * The main chat composer's coding side (lib/local-agent/code-tab.ts holds the
+ * rules, composer-who.tsx draws it): the person works with a coding agent
+ * directly. The hook keeps the conversation's choice (agent, folder), its
+ * Code jobs, and the send.
  *
- *   reads   nothing for a person with no Mac environment (no tabs at all).
+ *   reads   nothing for a person with no Mac environment (no coding agents offered).
  *           The chat's environment and the list are useComposerEnvironment's;
  *           a chat on a cloud environment reads the list once, to know about
  *           the person's Macs. A conversation's jobs are read once, and only
@@ -55,10 +56,12 @@ import {
   offeredModelChoice,
   openingCodeChoice,
   readCodeTabChoice,
+  readLastCodeSetup,
   resolveCodeFolder,
   threadHasCode,
   withCodeJob,
   writeCodeTabChoice,
+  writeLastCodeSetup,
   type CodeAgentSections,
   type CodeFolderOption,
   type CodeJob,
@@ -75,25 +78,35 @@ import { CodeJobLine } from './code-job-line'
 import { showChat } from '@/components/chat-cards/front-card'
 import { noteCodeChatsChanged } from '../page-panel/code-chats-store'
 import { getCodeView, openCodeChatKey, subscribeCodeView } from './code-chat-live'
-import { backToAgent, getCurrentChat, isOnCode, openCodingChat, pressCode, subscribeCurrentChat } from './current-chat-store'
+import { backToAgent, chatKey, getCurrentChat, isOnCode, openCodingChat, pressCode, subscribeCurrentChat } from './current-chat-store'
 import { draftSent } from './chat-drafts'
 import type { LocalAgentStatus } from '@/lib/local-agent/store'
 import { canContinueSession } from '@/lib/local-agent/transcript-view'
 import { effortsFor, workerLabel } from '@/lib/environments/types'
 import type { LocalAgentPolicy } from '@/lib/tauri-bridge'
 
-/** What ChatInput draws for the Code tab (composer-code-controls.tsx). */
+/** What stops a new coding chat: the place is a cloud one, there is no Mac, or no folder there can take a job. */
+export type CodeBlockerKind = 'cloud' | 'mac' | 'folder'
+
+/** What ChatInput draws of it (composer-who.tsx, composer-code-controls.tsx). */
 export interface ComposerCode {
+  /** Who the box talks to: the person's own agent ('chat') or a coding agent ('code'). */
   tab: ComposerTab
-  setTab: (tab: ComposerTab) => void
+  /** Back to the person's own agent. */
+  talkToAgent: () => void
+  /** Code with this one (null: Native Intelligence's own agent): from the agent's chat, in a new coding chat. */
+  codeWith: (agent: string | null) => void
+  /** A new coding chat, with the setup last used. */
+  newChat: () => void
+  /** The person has a Mac: a coding chat can start. False: only the open one is theirs to talk to. */
+  canStart: boolean
   agents: CodeAgentSections
   /** A coding agent's id, or null for Native Intelligence's own agent. */
   agent: string | null
   agentLabel: string
-  pickAgent: (agent: string | null) => void
-  /** The chat's environment is one of the person's Macs: the agent picker shows (a cloud one has no agents to pick yet). */
+  /** The chat's environment is one of the person's Macs (a cloud one runs no coding agent yet). */
   hasMac: boolean
-  /** The chat's Mac's name (the picker's "Needs connection" line names it), or null. */
+  /** The Mac the agents listed are on (the chat's; on a cloud environment, the person's first), or null. */
   macName: string | null
   folders: CodeFolderOption[]
   folderId: string | null
@@ -103,8 +116,11 @@ export interface ComposerCode {
   addFolder: () => void
   /** Why it doesn't send now, in one plain line (a cloud environment, no folder), or null. */
   blocker: string | null
+  blockerKind: CodeBlockerKind | null
   /** What the last send came back with (a refusal, an offline Mac), until the next one; null when nothing. */
   notice: string | null
+  /** The notice is about a Mac that is offline. */
+  noticeOffline: boolean
   /** The notice's buttons (a refused second send: open the job that holds that folder; idle: or start a new one); empty when none. */
   noticeActions: ReadonlyArray<{ id: 'open' | 'new'; label: string; run: () => void }>
   sending: boolean
@@ -135,7 +151,7 @@ export interface ComposerCode {
 
 /**
  * A message sent while the open chat's agent works (Liam, 11-20: as the main
- * chat, no Steer / Queue choice): held under the box until the turn ends,
+ * chat, no Steer / Queue choice): held above the box until the turn ends,
  * then sent as the chat's next turn, with Edit and Send now (handed to the
  * agent mid-turn, a steer: a job can't be stopped mid-turn without ending
  * it). Leaving the chat hands it to the server to wait there (queue), so it
@@ -154,7 +170,7 @@ export interface CodeThread {
 }
 
 export interface UseComposerCodeOptions {
-  /** The main chat's composer. Off: no tabs, nothing read. */
+  /** The main chat's composer. Off: no coding agents, nothing read. */
   enabled: boolean
   conversationId: string | null
   environment: ComposerEnvironment
@@ -173,11 +189,11 @@ export interface UseComposerCodeOptions {
 }
 
 export interface ComposerCodeResult {
-  /** The tabs show (the person has a Mac environment). */
+  /** The person has a Mac environment: a coding chat can start. */
   available: boolean
-  /** The Code tab is the one in front: a send is a Code send. */
+  /** The box talks to a coding agent: a send is a Code send. */
   active: boolean
-  /** Null while the tabs don't show. */
+  /** Null with nothing to code on and no coding chat on screen. */
   code: ComposerCode | null
   /** Send the words as a Code send. True when they left the box (sent, held, or in the thread). */
   submit: (text: string) => Promise<boolean>
@@ -192,6 +208,8 @@ export interface ComposerCodeResult {
 
 const BUSY_LINE = 'A Chat reply is still running. Send this when it finishes, or stop it.'
 const UNSAVED_LINE = 'This chat isn’t saved yet, so nothing was sent. Try again in a moment.'
+
+const currentChatKey = () => chatKey(getCurrentChat())
 
 /** Its agent works right now (a message to it is held: CodeHeldMessage). */
 function isWorkingStatus(status: string | null | undefined): boolean {
@@ -252,10 +270,14 @@ export function useComposerCode(opts: UseComposerCodeOptions): ComposerCodeResul
   // ── The conversation's choice and jobs ────────────────────────────────────
   const [choice, setChoice] = useState<CodeTabChoice | null>(null)
   const [jobs, setJobs] = useState<CodeJob[]>([])
-  /** The notice: its line, the job it can open, and (idle after a finished turn) the words a new job would start with. */
-  const [notice, setNoticeState] = useState<{ text: string; open: CodeJob | null; words: string | null } | null>(null)
+  /**
+   * The notice: its line, the job it can open, (idle after a finished turn) the words a new job would start with, the chat it
+   * was said in (it shows only there), and the session it waits on (an offline Mac's: it leaves once the job is picked up).
+   */
+  const [notice, setNoticeState] = useState<{ text: string; open: CodeJob | null; words: string | null; chat: string; waitsFor: string | null } | null>(null)
   const setNotice = useCallback(
-    (text: string | null, open: CodeJob | null = null, words: string | null = null) => setNoticeState(text ? { text, open, words } : null),
+    (text: string | null, open: CodeJob | null = null, words: string | null = null, waitsFor: string | null = null, chat: string = chatKey(getCurrentChat())) =>
+      setNoticeState(text ? { text, open, words, chat, waitsFor } : null),
     [],
   )
   const [sending, setSending] = useState(false)
@@ -278,6 +300,7 @@ export function useComposerCode(opts: UseComposerCodeOptions): ComposerCodeResul
     setNotice(null)
   }, [conversationId, setNotice])
   const stored = useMemo(() => (available ? readCodeTabChoice(conversationId) : null), [available, conversationId])
+  const last = useMemo(() => (available ? readLastCodeSetup() : null), [available, conversationId]) // eslint-disable-line react-hooks/exhaustive-deps -- another conversation reads it again
 
   // Its jobs, read once per conversation, and only when its thread holds a
   // Code row (wherever the composer is on: a Code row is never a bubble).
@@ -299,17 +322,19 @@ export function useComposerCode(opts: UseComposerCodeOptions): ComposerCodeResul
 
   // ── What the choice comes to here ─────────────────────────────────────────
   const mac = useMemo(() => codeMacOf(chat, list), [chat, list])
-  const agents = useMemo(() => codeAgentSections(mac, thisMac), [mac, thisMac])
+  // On a cloud environment the agents listed are the person's first Mac's: one can be picked, and the card says to pick a Mac.
+  const agentsMac = useMemo(() => mac ?? list.environments.find((e) => e.kind === 'mac') ?? null, [mac, list])
+  const agents = useMemo(() => codeAgentSections(agentsMac, thisMac), [agentsMac, thisMac])
   const folderOptions = useMemo(() => codeFolderOptions(mac), [mac])
-  const defaults = useMemo(() => ({ agent: defaultCodeAgent(mac, agents), folderId: resolveCodeFolder(folderOptions, null) }), [mac, agents, folderOptions])
-  // The toggle is Home's current chat (current-chat-store.ts): the agent's, or the coding side. Never a conversation's own mode:
+  const defaults = useMemo(() => ({ agent: defaultCodeAgent(agentsMac, agents), folderId: resolveCodeFolder(folderOptions, null) }), [agentsMac, agents, folderOptions])
+  // Who the box talks to is Home's current chat (current-chat-store.ts): the agent's, or the coding side. Never a conversation's own mode:
   // the conversation keeps the agent and the folder its coding chats start with, and its `tab` only says where the box was.
   const onCode = useSyncExternalStore(subscribeCurrentChat, isOnCode, () => false)
-  const tab: ComposerTab = available && onCode ? 'code' : 'chat'
-  // With no Mac there is no toggle (nothing to start a chat with), yet a coding chat that exists still opens
-  // (a notification, a link): the box is that chat's while it is on screen, never the agent's under it.
-  const openWithoutToggle = enabled && !available && onCode
-  const chosen = choice ?? openingCodeChoice(stored, jobs, defaults)
+  const tab: ComposerTab = enabled && onCode ? 'code' : 'chat'
+  // With no Mac there is nothing to start a coding chat with, yet one that exists still opens (a notification, a link):
+  // the box is that chat's while it is on screen, never the agent's under it.
+  const active = tab === 'code'
+  const chosen = choice ?? openingCodeChoice(stored, jobs, defaults, last)
   const current = chosen.tab === tab ? chosen : { ...chosen, tab }
   const agent = isPickableAgent(agents, current.agent) ? current.agent : defaults.agent
   // Its model and effort (721): only what its Mac's app offers for it, remembered per agent on this device.
@@ -320,7 +345,6 @@ export function useComposerCode(opts: UseComposerCodeOptions): ComposerCodeResul
   const wanted = wantedChoice.agent === agent ? wantedChoice.choice : null
   const chosenModel = useMemo(() => (choiceOffer ? offeredModelChoice(choiceOffer, wanted) : null), [choiceOffer, wanted])
   const folderId = resolveCodeFolder(folderOptions, current.folderId)
-  const active = tab === 'code' || openWithoutToggle
   // What a NEW chat needs (a Mac, a folder). A coding chat open in the Code view takes a message without it.
   // Read as one string of what shows here (the chat's id, status, agent): the chat panel
   // never re-renders on a working chat's other updates (code-chat-live.ts openCodeChatKey).
@@ -328,7 +352,8 @@ export function useComposerCode(opts: UseComposerCodeOptions): ComposerCodeResul
   const [openId, openStatus, openWorker, openContinues] = openKey ? openKey.split('\n') : [null, null, null, null]
   // It can take a message, or it ended in a way the person's next message picks up again (code-chat-live.ts).
   const messagesOpenChat = active && !!openId && (canContinueSession({ status: openStatus as LocalAgentStatus }) || openContinues === 'continues')
-  const blocker = active && !messagesOpenChat ? codeBlocker(chat, mac, folderId) : null
+  const blocker = active && available && !messagesOpenChat ? codeBlocker(chat, mac, folderId) : null
+  const blockerKind: CodeBlockerKind | null = !blocker ? null : chat.environment?.kind === 'cloud' ? 'cloud' : !mac ? 'mac' : 'folder'
   const openChatWorking = messagesOpenChat && isWorkingStatus(openStatus)
   // One name for every agent (Liam, 11-16: "treat all coding agents the same"): the chat's own, ours or the person's.
   const openChatAgent = messagesOpenChat ? (openWorker ? workerLabel(openWorker) : 'Native Intelligence') : null
@@ -396,24 +421,32 @@ export function useComposerCode(opts: UseComposerCodeOptions): ComposerCodeResul
       const next = { ...currentRef.current, ...patch }
       setChoice(next)
       writeCodeTabChoice(keyRef.current, next)
+      writeLastCodeSetup(next)
       setNotice(null)
     },
     [setNotice],
   )
   const availableRef = useRef(available)
   availableRef.current = available
-  const setTab = useCallback((t: ComposerTab) => {
+  const talkToAgent = useCallback(() => {
     setNotice(null)
-    if (t === 'code') {
-      // A new coding chat, in place (Liam, 11-25: "it just changes your main agent to the coding agent, and you see it as a new chat").
-      pressCode({ from: 'composer' })
-      return
-    }
     // Back on the agent: its chat in front again, whatever page was open over it (Liam, 11-16).
     showChat()
     backToAgent({ from: 'composer' })
   }, [setNotice])
-  const pickAgent = useCallback((a: string | null) => update({ agent: a }), [update])
+  const newChat = useCallback(() => {
+    setNotice(null)
+    // A new coding chat, in place (Liam, 11-25: "it just changes your main agent to the coding agent, and you see it as a new chat").
+    pressCode({ from: 'composer' })
+  }, [setNotice])
+  const codeWith = useCallback(
+    (a: string | null) => {
+      if (!isOnCode()) pressCode({ from: 'composer' })
+      // The folder shown goes with it: what is remembered is the whole setup, not half of it.
+      update({ tab: 'code', agent: a, ...(liveRef.current.folderId ? { folderId: liveRef.current.folderId } : {}) })
+    },
+    [update],
+  )
   const pickChoice = useCallback(
     (next: Partial<ModelChoice>) => {
       if (!choiceOffer || !agent) return
@@ -493,6 +526,9 @@ export function useComposerCode(opts: UseComposerCodeOptions): ComposerCodeResul
       const now = liveRef.current
       const { appendMessage, conversationIdNow, chatBusy } = optsRef.current
       if (!now.active || !words || inFlightRef.current) return false
+      // What comes back is said in the chat it was sent from, wherever the person is by then.
+      const chat = chatKey(getCurrentChat())
+      const say = (text: string, open: CodeJob | null = null, retry: string | null = null) => setNotice(text, open, retry, null, chat)
       // A coding chat is open in the Code view and can take a message: the
       // words are its next turn (they land while it works, or start its next
       // one). Before what only a new chat needs (a folder picked, the agent's
@@ -501,11 +537,11 @@ export function useComposerCode(opts: UseComposerCodeOptions): ComposerCodeResul
       const view = getCodeView()
       // The chat on screen is still being read: the words are held, never sent off as a new chat.
       if (!newJob && view.selected && !view.live && !view.error) {
-        setNotice('This chat is still loading. Send again in a moment.')
+        say('This chat is still loading. Send again in a moment.')
         return false
       }
       if (!newJob && view.selected && view.live && view.live.session.id === view.selected && canContinueSession(view.live.session)) {
-        // Its agent works: held under the box until the turn ends (Send now hands it over mid-turn).
+        // Its agent works: held above the box until the turn ends (Send now hands it over mid-turn).
         // A second message joins the first, on its own lines.
         if (isWorkingStatus(view.live.session.status)) {
           const sessionId = view.live.session.id
@@ -521,7 +557,7 @@ export function useComposerCode(opts: UseComposerCodeOptions): ComposerCodeResul
           // Idle: it starts the chat's next turn.
           const sent = await view.live.send(words, 'steer', newRequestId())
           if (!sent.ok) {
-            setNotice(sent.message)
+            say(sent.message)
             return false
           }
           noteCodeChatsChanged()
@@ -531,18 +567,18 @@ export function useComposerCode(opts: UseComposerCodeOptions): ComposerCodeResul
           setSending(false)
         }
       }
-      // No toggle here (no Mac): the chat on screen can't take a message (it ended), and a new one can't start.
-      // Said out loud, since the line under the box is the toggle's: the words stay in the box.
+      // No Mac: the chat on screen can't take a message (it ended), and a new one can't start.
+      // The words stay in the box.
       if (!availableRef.current) {
         toast(view.selected ? 'This coding chat has ended. Go back to your agent to keep chatting.' : 'A coding chat needs the Mac app. Go back to your agent to keep chatting.')
         return false
       }
       if (now.blocker) {
-        setNotice(now.blocker)
+        say(now.blocker)
         return false
       }
       if (chatBusy()) {
-        setNotice(BUSY_LINE)
+        say(BUSY_LINE)
         return false
       }
       inFlightRef.current = true
@@ -562,7 +598,7 @@ export function useComposerCode(opts: UseComposerCodeOptions): ComposerCodeResul
           if (fresh) setJobs((held) => withCodeJob(held, fresh))
           const still = fresh ?? target.job
           if (codeJobOpen(still.status)) {
-            setNotice(codeJobOpenLine(still, now.agentLabel), still, codeJobIdle(still) ? words : null)
+            say(codeJobOpenLine(still, now.agentLabel), still, codeJobIdle(still) ? words : null)
             return false
           }
         }
@@ -570,7 +606,7 @@ export function useComposerCode(opts: UseComposerCodeOptions): ComposerCodeResul
         // no message of theirs behind for the Chat agent to read as a request.
         const conversation = await conversationIdNow()
         if (!conversation) {
-          setNotice(UNSAVED_LINE)
+          say(UNSAVED_LINE)
           return false
         }
         const started = await postCodeStart({
@@ -585,7 +621,7 @@ export function useComposerCode(opts: UseComposerCodeOptions): ComposerCodeResul
           ...(now.chosenModel ? { model: now.chosenModel.model, effort: now.chosenModel.effort } : {}),
         })
         if (!started.ok) {
-          setNotice(started.message)
+          say(started.message)
           return false
         }
         const session = started.value.session
@@ -612,10 +648,11 @@ export function useComposerCode(opts: UseComposerCodeOptions): ComposerCodeResul
         // The person lands in the job's own chat.
         openJob(session.trackedJobId ?? null, session.id)
         if (!started.value.deviceOnline) {
-          setNotice(`${now.mac?.name || 'Your Mac'} is offline: this waits up to 6 hours for it to come online, then expires.`)
+          setNotice(`${now.mac?.name || 'Your Mac'} is offline: this waits up to 6 hours for it to come online, then expires.`, null, null, session.id)
         }
         // The choice it was sent with is this conversation's from now on.
         writeCodeTabChoice(conversation, { ...currentRef.current, agent: now.agent, folderId: now.folderId })
+        writeLastCodeSetup({ agent: now.agent, folderId: now.folderId })
         return true
       } finally {
         inFlightRef.current = false
@@ -646,8 +683,15 @@ export function useComposerCode(opts: UseComposerCodeOptions): ComposerCodeResul
   )
   const thread = useMemo<CodeThread | null>(() => (layout.lines.size ? { layout, renderLine } : null), [layout, renderLine])
 
-  const noticeJob = notice?.open ?? null
-  const noticeWords = notice?.words ?? null
+  // Said in one chat, it shows only there, and an offline Mac's leaves once its job is picked up.
+  const currentKey = useSyncExternalStore(subscribeCurrentChat, currentChatKey, () => 'agent')
+  const pickedUp = !!notice?.waitsFor && notice.waitsFor === openId && openStatus !== 'queued'
+  useEffect(() => {
+    if (pickedUp) setNoticeState(null)
+  }, [pickedUp])
+  const shownNotice = notice && notice.chat === currentKey && !pickedUp ? notice : null
+  const noticeJob = shownNotice?.open ?? null
+  const noticeWords = shownNotice?.words ?? null
   const noticeActions = useMemo<ComposerCode['noticeActions']>(() => {
     const out: Array<ComposerCode['noticeActions'][number]> = []
     if (noticeJob && canOpen) out.push({ id: 'open', label: noticeWords ? 'Open it to continue' : 'Open it', run: () => openJob(noticeJob.trackedJobId, noticeJob.sessionId) })
@@ -656,30 +700,34 @@ export function useComposerCode(opts: UseComposerCodeOptions): ComposerCodeResul
   }, [noticeJob, noticeWords, canOpen, openJob, startNew])
   const code = useMemo<ComposerCode | null>(
     () =>
-      available
+      available || active
         ? {
             tab,
-            setTab,
+            talkToAgent,
+            codeWith,
+            newChat,
+            canStart: available,
             agents,
             agent,
             agentLabel,
-            pickAgent,
             hasMac: !!mac,
-            macName: mac?.name ?? null,
+            macName: agentsMac?.name ?? null,
             folders: folderOptions,
             folderId,
             pickFolder,
             canAddFolder: folders.canPick,
             addFolder,
             blocker,
-            notice: notice?.text ?? null,
+            blockerKind,
+            notice: shownNotice?.text ?? null,
+            noticeOffline: !!shownNotice?.waitsFor,
             noticeActions,
             sending,
             messaging,
             modelChoice,
           }
         : null,
-    [available, tab, setTab, agents, agent, agentLabel, pickAgent, mac, folderOptions, folderId, pickFolder, folders.canPick, addFolder, blocker, notice, noticeActions, sending, messaging, modelChoice],
+    [available, active, tab, talkToAgent, codeWith, newChat, agents, agent, agentLabel, mac, agentsMac, folderOptions, folderId, pickFolder, folders.canPick, addFolder, blocker, blockerKind, shownNotice, noticeActions, sending, messaging, modelChoice],
   )
 
   return { available, active, code, submit, thread, held, sendHeldNow, takeHeld }

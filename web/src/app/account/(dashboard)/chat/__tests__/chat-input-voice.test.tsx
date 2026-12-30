@@ -207,9 +207,10 @@ interface Setup {
   agent?: boolean
   /** False: a teammate's or a run's composer (not the main chat's). */
   mainComposer?: boolean
+  layout?: 'inline' | 'stacked'
 }
 
-function Composer({ voice, value: initial = '', isLoading = false, files = 0, agent = false, mainComposer }: Setup) {
+function Composer({ voice, value: initial = '', isLoading = false, files = 0, agent = false, mainComposer, layout }: Setup) {
   const [value, setValue] = useState(initial)
   return h(ChatInput, {
     value,
@@ -232,6 +233,7 @@ function Composer({ voice, value: initial = '', isLoading = false, files = 0, ag
     onRemoveFile: () => {},
     ...(agent ? { unavailable: { agent: { label: 'Scout', reason: 'This chat is Scout’s run.' } } } : {}),
     ...(mainComposer === false ? { mainComposer: false } : {}),
+    ...(layout ? { layout } : {}),
     voice,
   })
 }
@@ -349,6 +351,38 @@ describe('gating', () => {
     expect(waveform()).toBeNull()
     expect(send()).not.toBeNull()
     expect(q('[data-voice-setup]')).toBeNull()
+  })
+})
+
+describe('the main chat’s one line', () => {
+  it('the microphones open beside the mic, and the last button keeps its size whatever it is', async () => {
+    hoisted.inputDevicesStatus = 'ready'
+    const last = () => {
+      const all = [...q('[data-composer-controls]')!.querySelectorAll('button')]
+      return all[all.length - 1]
+    }
+    const voice = { availability: READY, mode: voiceMode() }
+    for (const setup of [
+      { voice },
+      { voice, value: 'Hi' },
+      { voice, isLoading: true },
+      { voice: { availability: READY, mode: voiceMode({ active: true }) } },
+    ]) {
+      await mount({ ...setup, layout: 'inline' })
+      const picker = q('[data-mic-picker]')!
+      expect(picker.querySelector('[data-testid="mic-picker-chevron"]')).not.toBeNull()
+      expect(picker.contains(last())).toBe(false)
+      expect(last().className).toMatch(/\bh-9\b/)
+      expect(last().className).not.toMatch(/\bh-8\b/)
+      act(() => root.unmount())
+      root = createRoot(container)
+    }
+  })
+
+  it('another chat’s composer keeps them grouped with send', async () => {
+    hoisted.inputDevicesStatus = 'ready'
+    await mount({ voice: { availability: READY, mode: voiceMode() }, value: 'Hi', layout: 'inline', mainComposer: false })
+    expect(q('[data-mic-picker]')!.contains(send())).toBe(true)
   })
 })
 

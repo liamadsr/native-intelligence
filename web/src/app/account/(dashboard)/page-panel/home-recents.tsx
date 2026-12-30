@@ -612,7 +612,7 @@ function PinnedAgentRow({ lit, marked }: { lit: boolean; marked: boolean }) {
       data-recent-working={busy && !lit ? '' : undefined}
       aria-current={lit ? 'true' : undefined}
       onClick={() => {
-        // Its chat in front again, whatever page was open over it (as the toggle's agent side).
+        // Its chat in front again, whatever page was open over it (as picking the agent in the composer).
         showChat()
         backToAgent({ from: 'recents' })
       }}

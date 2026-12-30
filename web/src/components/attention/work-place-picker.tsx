@@ -4,8 +4,8 @@
  * Where a work card's Start runs (Liam, 10-23: "attach an environment to it
  * or a directory… then click Start, and that job should be kicked off inside
  * of that environment"): the card's control bar, bottom-left, as the
- * composer's environment selector reads (environments/environment-selector
- * .tsx): the place's mark, its name, a caret. Its menu:
+ * chat's own place reads in the composer's menu (environments/
+ * environment-menu.tsx): the place's mark, its name, a caret. Its menu:
  *
  *   Native Intelligence          the default: a Native Intelligence work run, the workspace agent and its
  *                  tools, no files (what Start always did);
