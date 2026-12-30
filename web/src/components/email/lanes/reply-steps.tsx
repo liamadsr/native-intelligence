@@ -1,7 +1,7 @@
 'use client'
 
 /** The steps under a reply, before Send and after it; and the day a call is booked on, beside them. The look: styles/mail-open.css. */
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Check, ChevronLeft, ChevronRight, CircleAlert, CircleCheck, Loader2 } from 'lucide-react'
 import { useCalendarRangeEvents } from '@/calendar/hooks/use-calendar-events'
 import { hourLabel, dayBlocks } from '@/lib/email/day-blocks'
@@ -31,14 +31,24 @@ export function StepTicks({ steps, ticked, off, onTick }: { steps: readonly Mail
 /** How they went. `going`: ticked, and waiting for the email to go. */
 export function StepResults({ going, model }: { going: readonly MailStep[]; model: StepsModel }) {
   const shown = [...going.filter((g) => !model.settled.some((s) => s.id === g.id)), ...model.settled.filter((s) => s.status !== 'left' && s.status !== 'offered')]
+  // One that goes wrong while the person waits comes into view: on a phone it is under the fold.
+  const list = useRef<HTMLUListElement>(null)
+  const waited = useRef(new Set<string>())
+  const failed = shown.find((s) => (s.status === 'failed' || s.status === 'unknown') && waited.current.has(s.id))?.id
+  useEffect(() => {
+    for (const s of shown) if (s.status !== 'failed' && s.status !== 'unknown') waited.current.add(s.id)
+  })
+  useEffect(() => {
+    if (failed) list.current?.querySelector(`[data-step-id="${failed}"]`)?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' })
+  }, [failed])
   if (!shown.length) return null
   return (
-    <ul className="mo-results" aria-live="polite">
+    <ul ref={list} className="mo-results" aria-live="polite">
       {shown.map((s) => {
         const wrong = s.status === 'failed' || s.status === 'unknown'
         const busy = !wrong && s.status !== 'done'
         return (
-          <li key={s.id} data-step={s.status}>
+          <li key={s.id} data-step={s.status} data-step-id={s.id}>
             {busy || model.trying === s.id ? <Loader2 aria-hidden className="animate-spin" /> : wrong ? <CircleAlert aria-hidden /> : <CircleCheck aria-hidden />}
             <div className="min-w-0 flex-1">
               {s.status === 'done' ? s.done : <><span className="font-medium">{s.title}</span> <span className="ml-quiet ml-1.5">{wrong ? (s.status === 'failed' ? 'It isn’t done.' : '') : s.detail}</span></>}
