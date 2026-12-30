@@ -38,6 +38,9 @@ export function notificationCardTarget(target: NotificationTarget): OpenTarget |
       return { type: 'canvas', id: target.id, title: target.title || null }
     case 'spreadsheet':
       return { type: 'spreadsheet', id: target.id, title: target.title || null }
+    // A deal or a table's row (754): its page, in its table.
+    case 'data_row':
+      return { type: 'data_row', id: target.id, title: target.title || null }
     // A GitHub notice (695): its pull request on the Reviews page.
     case 'github_pr':
       return { type: 'github_pr', id: target.id, title: target.title || null }

@@ -58,6 +58,8 @@ export interface BoardExtras {
    * its window of mounted cards as they come, instead of mounting them all.
    */
   pagedRows?: boolean
+  /** The card the keys are on: its column mounts its cards as far as it. */
+  revealId?: string | null
 }
 
 interface ViewBoardProps extends BoardExtras {
@@ -94,7 +96,7 @@ export function ViewBoard({
   onReorderColumns,
   selectionActive, checkedIds, onToggleCheck,
   flowStatusIds, onLoadGroup, groupLoadState,
-  columnTotal, columnFooter, cardLines, readOnly, pagedRows,
+  columnTotal, columnFooter, cardLines, readOnly, pagedRows, revealId,
 }: ViewBoardProps) {
   if (loading) {
     return (
@@ -137,6 +139,7 @@ export function ViewBoard({
         cardLines={cardLines}
         readOnly={readOnly}
         pagedRows={pagedRows}
+        revealId={revealId}
       />
     </DndProvider>
   )
@@ -161,6 +164,7 @@ function BoardInner({
   cardLines,
   readOnly,
   pagedRows,
+  revealId,
 }: BoardExtras & {
   groups: GroupedResults[]
   entityType: ViewEntityType
@@ -196,8 +200,9 @@ function BoardInner({
   // Build an ordered list of groups following the local column order
   const groupMap = React.useMemo(() => new Map(groups.map(g => [g.key, g])), [groups])
   const orderedGroups = React.useMemo(
-    () => columnKeys.map(k => groupMap.get(k)).filter(Boolean) as GroupedResults[],
-    [columnKeys, groupMap],
+    // Columns nobody drags follow the order they come in (a pipeline's stages, reordered in its settings).
+    () => (onReorderColumns ? (columnKeys.map(k => groupMap.get(k)).filter(Boolean) as GroupedResults[]) : groups),
+    [columnKeys, groupMap, groups, onReorderColumns],
   )
 
   const handleColumnMove = React.useCallback((fromKey: string, toKey: string) => {
@@ -302,6 +307,7 @@ function BoardInner({
           cardLines={cardLines}
           readOnly={readOnly}
           pagedRows={pagedRows}
+          revealId={revealId}
         />
       ))}
     </div>
@@ -312,7 +318,7 @@ function BoardColumn({
   group, entityType, selectedItemId, onItemSelect, onMoveItem, onMoveColumn,
   selectionActive, checkedIds, onToggleCheck, flows,
   onLoadGroup, loadState,
-  columnTotal, columnFooter, cardLines, readOnly, pagedRows,
+  columnTotal, columnFooter, cardLines, readOnly, pagedRows, revealId,
 }: BoardExtras & {
   group: GroupedResults
   entityType: ViewEntityType
@@ -440,6 +446,7 @@ function BoardColumn({
           cardLines={cardLines}
           readOnly={readOnly}
           pagedRows={pagedRows}
+          revealId={revealId}
         />
         {lazy ? (
           <LazyColumnTail
@@ -525,8 +532,8 @@ const COLUMN_CHUNK_CARDS = 60
 function BoardCards({
   items, groupKey, entityType, selectedItemId, onItemSelect,
   checkedIds, selectionActive, onToggleCheck, scrollRootRef,
-  cardLines, readOnly, pagedRows,
-}: Pick<BoardExtras, 'cardLines' | 'readOnly' | 'pagedRows'> & {
+  cardLines, readOnly, pagedRows, revealId,
+}: Pick<BoardExtras, 'cardLines' | 'readOnly' | 'pagedRows' | 'revealId'> & {
   items: Record<string, unknown>[]
   groupKey: string
   entityType: ViewEntityType
@@ -595,6 +602,9 @@ function BoardCards({
     // Case B: refetch / shrink — growth-delta widening only, tail stays windowed.
     setVisibleCount(prev => Math.min(items.length, Math.max(prev + growth, COLUMN_INITIAL_CARDS)))
   }, [items, pagedRows])
+
+  const revealAt = revealId ? items.findIndex(i => i.id === revealId) : -1
+  if (revealAt >= visibleCount) setVisibleCount(Math.min(items.length, revealAt + COLUMN_CHUNK_CARDS))
 
   const hasMore = visibleCount < items.length
   const sentinelRef = React.useRef<HTMLDivElement>(null)

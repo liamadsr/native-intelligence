@@ -18,7 +18,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 vi.mock('@/lib/toast', () => ({ toast: Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn() }) }))
-vi.mock('@/app/account/workspace-switcher', () => ({ useWorkspaceId: () => 'ws-1', useCurrentMemberId: () => 'm-1', useWorkspaceEdition: () => 'full' }))
+vi.mock('@/app/account/workspace-switcher', () => ({ useWorkspaceId: () => 'ws-1', useWorkspaces: () => ({ workspaces: [] }), useCurrentMemberId: () => 'm-1', useWorkspaceEdition: () => 'full' }))
 
 const drops = new WeakMap<Element, { drop: (item: unknown) => void; canDrop?: (item: unknown) => boolean }>()
 vi.mock('react-dnd', () => ({
@@ -81,6 +81,8 @@ const VIEWS = [
 type Answer = { status: number; body: unknown }
 let opsAnswers: Answer[] = []
 let canEdit = true
+let canComment = true
+const OUT = '55555555-5555-4555-8555-555555555555'
 let history: unknown[] = []
 let afterVersion: unknown[] = []
 const calls: Array<{ url: string; method: string; body?: unknown }> = []
@@ -91,6 +93,7 @@ let root: Root
 beforeEach(() => {
   opsAnswers = []
   canEdit = true
+  canComment = true
   history = []
   afterVersion = []
   calls.length = 0
@@ -109,9 +112,10 @@ beforeEach(() => {
       if (url.includes('/changes?after_version=')) return json({ changes: afterVersion })
       if (url.includes('/changes?row_id=')) return json({ changes: history })
       if (url.includes('/changes')) return json({ changes: [] })
-      if (url.includes('/comments')) return json({ comments: [] })
+      if (url.includes('/comments')) return json({ comments: [], can_comment: canComment })
       if (url.startsWith('/api/account/attachments')) return json({ attachments: [] })
       if (url === '/api/account/views/query') return json({ data: [], total: 2 })
+      if (url.includes(`/rows?ids=${OUT}`)) return json({ rows: [{ ...ROWS[1], id: OUT, title: 'Ash stool', custom_fields: { stage: 'Lead', price: { amount: 5, currency: 'USD' } } }], labels: {} })
       if (url.includes('/rows')) return json({ rows: ROWS, has_more: false, labels: {} })
       if (url === '/api/account/workspace/members') return json({ members: [] })
       return json({ table: { ...TABLE, columns: COLUMNS, can_edit: canEdit } })
@@ -130,9 +134,9 @@ afterEach(() => {
 const flush = async (n = 8) => {
   for (let i = 0; i < n; i++) await act(async () => new Promise((r) => setTimeout(r, 0)))
 }
-async function open(viewId: string) {
+async function open(viewId: string, rowId?: string) {
   localStorage.setItem(`ni:active-view:ws-1:data_row:noteam:data_table:${T}`, viewId)
-  await act(async () => root.render(<TableDetail tableId={T} onBack={() => {}} />))
+  await act(async () => root.render(<TableDetail tableId={T} rowId={rowId} onBack={() => {}} />))
   await flush()
 }
 const opsCalls = () => calls.filter((c) => c.url.endsWith('/ops'))
@@ -272,6 +276,48 @@ describe('a row’s page', () => {
     expect(page()!.querySelector('[data-add-field]')).toBeNull()
     expect([...page()!.querySelectorAll('button')].some((b) => b.textContent?.trim() === 'Undo')).toBe(false)
     expect(page()!.querySelector('[data-row-field] [role="button"]')).toBeNull()
+  })
+})
+
+describe('what a board leaves out', () => {
+  it('a linked row its view filters out opens as a page, and is in no lane, count or total', async () => {
+    await open('Pipeline', OUT)
+    await flush(10)
+    expect(container.querySelector('[data-row-page]')?.getAttribute('data-row-page')).toBe(OUT)
+    expect(laneTitles('Lead')).toEqual(['Linen set'])
+    expect(container.querySelector('[data-board-column="Lead"] [data-column-total]')?.textContent).toBe('$80')
+  })
+
+  it('someone who can only look is offered no comment box; a reader who may comment is', async () => {
+    canEdit = false
+    await open('Pipeline', R1)
+    expect(container.querySelector('[data-comment-composer]')).not.toBeNull()
+    canComment = false
+    act(() => root.unmount())
+    root = createRoot(container)
+    await open('Pipeline', R1)
+    expect(container.querySelector('[data-record-comments]')).not.toBeNull()
+    expect(container.querySelector('[data-comment-composer]')).toBeNull()
+  })
+
+  it('Archive takes the picked cards still on screen, not the ones a search took off', async () => {
+    await open('Pipeline')
+    for (const id of [R1, R2]) await act(async () => container.querySelector<HTMLElement>(`[data-list-row-id="${id}"] [role="checkbox"]`)!.click())
+    const bar = () => container.querySelector('[data-selection-island]')
+    expect(bar()?.textContent).toContain('2 selected')
+    await act(async () => container.querySelector<HTMLElement>('[aria-label^="Search"]')!.click())
+    const input = container.querySelector<HTMLInputElement>('input[type="search"], input[placeholder^="Search"], input[aria-label^="Search"]')!
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'linen')
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await flush()
+    expect(bar()?.textContent).toContain('1 selected')
+  })
+
+  it('the Actions count leaves out what its list does', async () => {
+    await open('Pipeline', R1)
+    expect(calls.find((c) => c.url === '/api/account/views/query')?.body).toMatchObject({ completed_filter: 'past_week' })
   })
 })
 

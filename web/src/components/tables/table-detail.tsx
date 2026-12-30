@@ -510,7 +510,9 @@ const plural = (noun: string) => (noun.endsWith('y') ? `${noun.slice(0, -1)}ies`
 function useSearchedRows(data: TableData, shown: readonly DataColumn[], search: string): TableData {
   const q = useDeferredValue(search.trim().toLowerCase())
   const [kept, setKept] = useState<{ q: string; ids: ReadonlySet<string> }>({ q: '', ids: new Set() })
-  const { rows: every, labels, edit: write } = data
+  const { rows: loaded, outsideIds, labels, edit: write } = data
+  // A row a link opened, that this view leaves out, is its page's alone.
+  const every = useMemo(() => (outsideIds.size ? loaded.filter((r) => !outsideIds.has(r.id)) : loaded), [loaded, outsideIds])
   const rows = useMemo(() => {
     if (!q) return every
     const keep = kept.q === q ? kept.ids : null
@@ -529,7 +531,7 @@ function useSearchedRows(data: TableData, shown: readonly DataColumn[], search: 
     },
     [write, q],
   )
-  return q ? { ...data, rows, edit } : data
+  return q ? { ...data, rows, edit } : every === loaded ? data : { ...data, rows }
 }
 
 function Hint({ children }: { children: ReactNode }) {

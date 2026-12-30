@@ -91,6 +91,9 @@ export function RowsBoard({
   const laneOf = useMemo(() => new Map(lanes.map((l) => [l.key, l])), [lanes])
   const ids = useMemo(() => lanes.flatMap((l) => l.rows.map((r) => r.id)), [lanes])
 
+  // What the bar counts and acts on: the picked cards still on the board (a search may have taken some off).
+  const picked = useMemo(() => ids.filter((id) => selection.selectedIds.has(id)), [ids, selection.selectedIds])
+
   const kind = rowIconKind(table)
   const cardLines = useCallback(
     (item: Record<string, unknown>): BoardCardLines => {
@@ -154,7 +157,15 @@ export function RowsBoard({
   }, [openRowId])
   const liveFocusedId = focusedId && ids.includes(focusedId) ? focusedId : null
   const ownsKeys = useCallback((e: KeyboardEvent) => listOwnsKeys(rootRef.current, e), [])
-  const { hasSelection, clear, toggle } = selection
+  const { clear, toggle } = selection
+  const hasSelection = picked.length > 0
+  const openCard = useCallback(
+    (id: string) => {
+      setFocusedId(id)
+      onOpenRow(id)
+    },
+    [onOpenRow],
+  )
   useHotkeys(
     useMemo<HotkeyDefinition[]>(() => {
       const base = { globalGuard: true, when: ownsKeys } as const
@@ -194,10 +205,8 @@ export function RowsBoard({
           loading={false}
           config={config}
           selectedItemId={null}
-          onItemSelect={(id) => {
-            setFocusedId(id)
-            onOpenRow(id)
-          }}
+          onItemSelect={openCard}
+          revealId={liveFocusedId}
           onMoveItem={canEdit ? (rowIds, _from, to) => move(rowIds, to) : undefined}
           selectionActive={hasSelection}
           checkedIds={selection.selectedIds}
@@ -217,11 +226,11 @@ export function RowsBoard({
           <div className="pointer-events-auto flex max-w-full flex-col items-center gap-2 animate-island-in">
             <BulkActionBar
               entityType="data_row"
-              selectedCount={selection.count}
+              selectedCount={picked.length}
               onClear={clear}
               onAction={(action) => {
                 if (action !== 'archive') return
-                void archiveRows(data, [...selection.selectedIds])
+                void archiveRows(data, picked)
                 clear()
               }}
               allVisibleIds={ids}

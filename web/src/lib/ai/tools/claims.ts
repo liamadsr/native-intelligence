@@ -1963,6 +1963,20 @@ export function createClaimTools(
           }
         }
 
+        // A file on a table's row is its table's readers' (664); a claim taken from it would be everyone's.
+        if (source_type === 'attachment' && source_id) {
+          const { data: file, error: fileError } = await supabase
+            .from('attachments')
+            .select('data_row_id')
+            .eq('id', source_id)
+            .eq('workspace_id', targetWorkspaceId)
+            .maybeSingle()
+          if (fileError) return { success: false, error: fileError.message }
+          if ((file as { data_row_id?: unknown } | null)?.data_row_id) {
+            return { success: false, error: "That file belongs to a deal or a table's row, so it stays with the people who can open it: it isn't ingested into the knowledge graph." }
+          }
+        }
+
         const { data: member } = await supabase
           .from('member')
           .select('id')

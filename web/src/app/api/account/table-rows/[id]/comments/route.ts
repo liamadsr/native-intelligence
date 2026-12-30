@@ -19,18 +19,25 @@ async function rowFor(params: Params['params']) {
   if (auth instanceof Response) return auth
   const { id } = await params
   if (!isUuid(id)) return notFound('Row not found')
-  const { data, error } = await auth.supabase.from('data_row').select('id').eq('id', id).eq('workspace_id', auth.workspaceId).maybeSingle()
+  const { data, error } = await auth.supabase.from('data_row').select('id, table_id').eq('id', id).eq('workspace_id', auth.workspaceId).maybeSingle()
   if (error) return serverError(error.message)
   if (!data) return notFound('Row not found')
-  return { ...auth, rowId: id }
+  return { ...auth, rowId: id, tableId: data.table_id as string }
 }
 
 export async function GET(_request: NextRequest, { params }: Params) {
   const found = await rowFor(params)
   if (found instanceof Response) return found
-  const result = await getComments(found.supabase, 'data_row', found.rowId)
+  const args = { p_table_id: found.tableId, p_user_id: found.user.id }
+  const [result, own, editable] = await Promise.all([
+    getComments(found.supabase, 'data_row', found.rowId),
+    found.supabase.rpc('data_table_visible_ungranted', args),
+    found.supabase.rpc('data_table_editable_by', args),
+  ])
   if (result.error) return serverError(result.error)
-  return NextResponse.json({ comments: result.comments })
+  // 754's insert policy, asked ahead so the box isn't offered to someone it would refuse. Unknown: offered.
+  const canComment = own.error || editable.error ? true : own.data === true || editable.data === true
+  return NextResponse.json({ comments: result.comments, can_comment: canComment })
 }
 
 export async function POST(request: NextRequest, { params }: Params) {

@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useEntityListSync } from '@/hooks/use-entity-sync'
 import type { DataChange } from '@/lib/tables/types'
+import { defaultCompletedFilterFor } from '@/lib/views/completed-window'
 import type { ViewFilter } from '@/lib/views/types'
 
 /** The actions about one row: a fixed scope the query engine reads off the tasks' own links. */
@@ -26,7 +27,7 @@ export function useRowChanges(tableId: string, rowId: string, stamp: unknown): D
   return state.rowId === rowId ? state.changes : []
 }
 
-/** The tasks about the row: how many, and the first ones (a phone's section). */
+/** The tasks about the row, as their tab opens (long-finished ones left out): how many, and the first ones (a phone's section). */
 export function useRowActions(rowId: string): { items: Record<string, unknown>[]; total: number | null } {
   const [state, setState] = useState<{ rowId: string; items: Record<string, unknown>[]; total: number | null }>({ rowId, items: [], total: null })
   const seq = useRef(0)
@@ -36,7 +37,7 @@ export function useRowActions(rowId: string): { items: Record<string, unknown>[]
       const res = await fetch('/api/account/views/query', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ entity_type: 'action', filters: aboutRowFilter(rowId), per_page: 50 }),
+        body: JSON.stringify({ entity_type: 'action', filters: aboutRowFilter(rowId), completed_filter: defaultCompletedFilterFor('action'), per_page: 50 }),
       })
       if (!res.ok || mine !== seq.current) return
       const j = (await res.json()) as { data?: Record<string, unknown>[]; total?: number }

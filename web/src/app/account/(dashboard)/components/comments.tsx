@@ -128,7 +128,8 @@ function CommentItem({
   /** Each member's name by id, for the people a comment mentions. */
   memberNames: ReadonlyMap<string, string>
   currentMemberId: string | null
-  onReply: (comment: Comment) => void
+  /** Absent when this person may read the thread and not write in it. */
+  onReply?: (comment: Comment) => void
   onEdit: (comment: Comment) => void
   onDelete: (comment: Comment) => void
   /** The inline editor when this reply is the one being edited, else null. */
@@ -196,7 +197,7 @@ function CommentItem({
             />
           </p>
           <div className="mt-1 flex items-center gap-2">
-            {depth === 0 && (
+            {depth === 0 && onReply && (
               <button
                 onClick={() => onReply(comment)}
                 className="flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground transition-colors"
@@ -279,6 +280,7 @@ export function Comments({
   onCount,
 }: CommentsProps) {
   const [comments, setComments] = useState<Comment[]>([])
+  const [canComment, setCanComment] = useState(true)
   useEffect(() => onCount?.(comments.length), [comments.length, onCount])
   const [loading, setLoading] = useState(true)
   const [body, setBody] = useState('')
@@ -377,6 +379,8 @@ export function Comments({
     if (res.ok) {
       const data = await res.json()
       setComments(data.comments || [])
+      // Said by the records some can only read (a deal shared to view); the others always take one.
+      setCanComment(data.can_comment !== false)
     }
     setLoading(false)
   }, [routeBase, commentableId])
@@ -598,7 +602,7 @@ export function Comments({
                   key={comment.id}
                   comment={comment}
                   currentMemberId={currentMemberId}
-                  onReply={startReply}
+                  onReply={canComment ? startReply : undefined}
                   onEdit={startEdit}
                   onDelete={setDeleting}
                   renderEditor={renderEditor}
@@ -618,7 +622,7 @@ export function Comments({
           team chat's one-row pill ("+", the field, the mic, send). Enter
           posts, Shift+Enter is a new line. A reply says whom it answers just
           above the pill. */}
-      <div ref={composerRef} data-comment-composer="" className="pt-2">
+      {canComment && <div ref={composerRef} data-comment-composer="" className="pt-2">
         {replyingTo && (
           <div data-comment-replying="" className="mb-1 flex items-center gap-2 px-4 text-xs text-muted-foreground">
             <Reply className="h-3 w-3" />
@@ -654,7 +658,7 @@ export function Comments({
           voice={voice}
           layout="inline"
         />
-      </div>
+      </div>}
 
       {/* Delete confirmation */}
       <AlertDialog open={!!deleting} onOpenChange={(open) => !open && setDeleting(null)}>
