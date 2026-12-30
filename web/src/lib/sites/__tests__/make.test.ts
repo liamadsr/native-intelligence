@@ -1,10 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { customerSitePermits, dropChange } from '../approval'
 import { changeLook, doWork, restoreAsDraft, startWork, stopWork, type SiteWork, type WorkDeps } from '../make'
-import { putDraftOnline } from '../publish'
-import { addTold, getSite, listVersions } from '../store'
+import { putDraftOnline, takeDown } from '../publish'
+import { addTold, getSite, listVersions, updateSite, withOwner } from '../store'
 import type { SiteChangeDraft, SiteDraft } from '../types'
-import { ANA, draftFor, SHOPS, sitesDb, WS } from './fixtures'
+import { changeFrom } from '../write'
+import { ANA, content, draftFor, SHOPS, sitesDb, WS } from './fixtures'
 
 vi.mock('../card', () => ({ closeSiteCard: vi.fn(async () => undefined) }))
 vi.mock('@/lib/writing/review', () => ({ logRunUsage: vi.fn(async () => undefined) }))
@@ -15,6 +16,7 @@ let model: SiteDraft | SiteChangeDraft
 const raise = vi.fn(async () => 'card-1')
 const tell = vi.fn(async (..._: unknown[]) => undefined)
 const deps = () => ({ run: vi.fn(async () => ({ object: model })) as never, onPlan: async () => false, raise, tell, unpaid: async () => false, ready: () => true }) as unknown as WorkDeps
+const notes = () => tell.mock.calls.map((c) => (c[1] as { text: string }).text)
 const site = async () => (await getSite(db, WS))!
 let sent: SiteWork | null = null
 const start = (over: { request?: string; again?: boolean } = {}) => startWork(db, { workspaceId: WS, userId: ANA, ownerUserId: ANA, ...over }, async (e) => void (sent = e.data))
@@ -66,7 +68,7 @@ describe('the first version', () => {
     await start()
     await doWork(db, sent!, { ...deps(), unpaid: async () => true })
     expect(raise).not.toHaveBeenCalled()
-    expect((tell.mock.calls[0][1] as { text: string }).text).toContain('A plan puts it online')
+    expect(notes().at(-1)).toContain('A plan puts it online')
   })
   it('that pretends to be a bank is stopped and says why', async () => {
     const d = draftFor(shop)
@@ -144,4 +146,68 @@ it('a yes belongs to one version, one card and its owner', async () => {
   await db.from('customer_site').update({ approval_id: 'card-1' }).eq('id', s.id)
   expect(await customerSitePermits(db, row)).toBe(true)
   for (const wrong of [{ ...row, user_id: 'someone-else' }, { ...row, workspace_id: 'ws-2' }, { ...row, id: 'card-0' }, { ...row, tool: 'send_email' }, { ...row, context: { customerSite: { siteId: s.id, contentHash: 'f'.repeat(64) } } }]) expect(await customerSitePermits(db, wrong)).toBe(false)
+})
+
+describe('a run that is overtaken', () => {
+  it('writes nothing once we took the site down', async () => {
+    await start()
+    const host = { putVersion: async () => undefined, setOnline: async () => undefined, takeOffline: async () => undefined, status: async () => ({ line: null, visits: {}, held: 0 }) }
+    const run = async () => (await takeDown(db, await site(), { userId: ANA, reason: 'reported' }, { hosting: () => host }), { object: model })
+    expect(await doWork(db, sent!, { ...deps(), run: run as never })).toEqual({ done: false })
+    expect(await site()).toMatchObject({ status: 'taken_down', draft: null })
+    expect(raise).not.toHaveBeenCalled()
+  })
+  it('says so when the draft moved under it', async () => {
+    await made()
+    tell.mockClear()
+    model = change({ notice: { set: true, text: 'We’re closed on January 1.', until: null } })
+    await addTold(db, await site(), 'We’re closed on January 1')
+    await start({ request: 'We’re closed on January 1' })
+    const run = async () => (await updateSite(db, (await site()).id, { draft: content({ phone: null }) }), { object: model })
+    expect(await doWork(db, sent!, { ...deps(), run: run as never })).toMatchObject({ done: false, error: expect.stringContaining('Ask me again') })
+    expect(notes().join()).toContain('Ask me again')
+    expect((await site()).draft?.notice).toBeNull()
+  })
+  it('tells the owner when it fails, and counts for the day', async () => {
+    await start()
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    await doWork(db, sent!, { ...deps(), run: (async () => Promise.reject(new Error('down'))) as never })
+    expect(notes().join()).toContain('Try again')
+  })
+  it('says what it left off before it asks for the yes', async () => {
+    const order: string[] = []
+    await start()
+    await addTold(db, await site(), shop.owner)
+    await doWork(db, sent!, { ...deps(), tell: (async () => void order.push('note')) as never, raise: (async () => (order.push('ask'), 'card')) as never })
+    expect(order).toEqual(['note', 'ask'])
+  })
+})
+
+it('hands the site to who owns the business now when its owner left', async () => {
+  const BEN = '0b000000-0000-4000-8000-00000000000b'
+  ;({ db } = sitesDb({ member: [{ workspace_id: WS, user_id: BEN, role: 'owner', created_at: '2026-02-01' }] }))
+  await start()
+  expect((await withOwner(db, await site())).ownerUserId).toBe(BEN)
+  expect((await site()).ownerUserId).toBe(BEN)
+})
+
+describe('a new page', () => {
+  const known = { profile: '', owner: 'We do weddings' }
+  const page = (slug: string, title: string) => ({ slug, title, description: '', blocks: [{ type: 'about' as const, title: 'Weddings', text: 'We do weddings.', photo: null }] })
+  const pages = (...p: ReturnType<typeof page>[]) => {
+    const out = changeFrom(change({ title: 'Pages', pages: p }), content(), { known, photos: [], timeZone: 'UTC' })
+    return out.ok ? out.content.pages : []
+  }
+  it('never takes the home page’s place, whatever its name is written in', () => {
+    for (const p of [page('', 'Weddings'), page('', '婚礼'), page('婚礼', '婚礼')]) {
+      const out = pages(p)
+      expect(out).toHaveLength(2)
+      expect(out[0]).toMatchObject({ slug: '', title: 'Home' })
+      expect(out[1].slug).toMatch(/^[a-z0-9-]+$/)
+    }
+  })
+  it('gets an address of its own beside another of the same name', () => {
+    const slugs = pages(page('weddings', 'Weddings'), page('weddings', 'Weddings')).map((p) => p.slug)
+    expect(new Set(slugs).size).toBe(3)
+  })
 })

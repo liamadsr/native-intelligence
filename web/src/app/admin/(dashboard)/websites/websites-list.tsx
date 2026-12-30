@@ -17,8 +17,9 @@ export function WebsitesList({ sites }: { sites: AdminSite[] }) {
     setBusy(siteId)
     const res = await fetch('/api/admin/websites', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ siteId, action }) }).catch(() => null)
     setBusy(null)
-    if (!res?.ok) return void toast.error(((await res?.json().catch(() => null)) as { error?: string } | null)?.error ?? 'That didn’t work. Try again.')
+    // Also after a no: a site can be off here while its host hasn't answered yet.
     router.refresh()
+    if (!res?.ok) return void toast.error(((await res?.json().catch(() => null)) as { error?: string } | null)?.error ?? 'That didn’t work. Try again.')
   }
   if (!sites.length) return <p className="mt-6 text-sm text-muted-foreground">No websites yet.</p>
   return (

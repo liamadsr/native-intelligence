@@ -67,7 +67,7 @@ export async function POST(request: NextRequest): Promise<Response> {
           await dropChange(db, site)
           break
         case 'offline':
-          await takeOffline(db, site, auth.user.id)
+          if (!(await takeOffline(db, site, auth.user.id)).closed) return conflict('It closes in a few minutes: the website’s host didn’t answer just now. You don’t need to do anything.')
           break
         case 'look':
           if (!(site.draft && (await changeLook(db, site, nextLook(site.draft.look))))) return conflict('Your website changed just now. Try again.')

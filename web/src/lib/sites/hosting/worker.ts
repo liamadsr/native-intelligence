@@ -23,9 +23,9 @@ export function workerHosting(opts: { url: string; key: string; fetch?: typeof f
       for (const f of files) if (!((await call(at(f.path))) as { there?: boolean }).there) throw new Error('A file of the website did not arrive')
     },
     setOnline: async ({ address, siteId, versionId }) => void (await line(address, { siteId, versionId, state: 'online', at: new Date().toISOString() })),
-    async takeOffline({ address }) {
+    async takeOffline({ address, siteId }) {
       const now = await status(address)
-      if (now.line) await line(address, { ...now.line, state: 'closed', at: new Date().toISOString() })
+      if (now.line?.siteId === siteId && now.line.state !== 'closed') await line(address, { ...now.line, state: 'closed', at: new Date().toISOString() })
     },
     status: ({ address }) => status(address),
   }

@@ -76,7 +76,7 @@ async function digest(text: string): Promise<string> {
 }
 
 /** At most `max` bytes of a body, or null when it is longer. */
-async function readBody(request: Request, max: number): Promise<Uint8Array | null> {
+export async function readBody(request: Request, max: number): Promise<Uint8Array | null> {
   if (Number(request.headers.get('content-length') ?? 0) > max) return null
   const reader = request.body?.getReader()
   if (!reader) return new Uint8Array()
@@ -107,11 +107,19 @@ const reachable = (contact: string) => {
   return /[^\s@<>]+@[^\s@<>]+\.[a-z]{2,}/i.test(contact) || digits.length === 10 || (digits.length === 11 && digits.startsWith('1')) || (contact.includes('+') && digits.length >= 8 && digits.length <= 15)
 }
 
+const hostOf = (origin: string) => {
+  try {
+    return new URL(origin).host.toLowerCase()
+  } catch {
+    return ''
+  }
+}
+
 async function takeForm(request: Request, line: LiveLine, ctx: ServeContext): Promise<Response> {
   const go = (path: string) => answer(303, null, undefined, { location: path })
   const origin = request.headers.get('origin')
   // A form on somebody else's page can't post here. A browser that hides where it comes from still may.
-  if (origin && origin !== 'null' && new URL(origin).host.toLowerCase() !== request.headers.get('host')?.toLowerCase()) return answer(403, plainPage('That didn’t work', 'Please use the form on the website itself.'))
+  if (origin && origin !== 'null' && hostOf(origin) !== request.headers.get('host')?.toLowerCase()) return answer(403, plainPage('That didn’t work', 'Please use the form on the website itself.'))
   if (!/^application\/x-www-form-urlencoded/i.test(request.headers.get('content-type') ?? '')) return go('/try-again')
   const body = await readBody(request, BODY_MAX)
   if (!body) return go('/try-again')
@@ -130,15 +138,15 @@ async function takeForm(request: Request, line: LiveLine, ctx: ServeContext): Pr
   }
   const told = await hand(post, ctx)
   if (told === 'refused') return go('/try-again')
-  if (told === 'later') {
+  if (told !== 'taken') {
     if ((await ctx.store.heldCount(line.siteId)) >= HELD_MAX) return answer(503, plainPage('We can’t take this right now', 'Please call instead, or try again later.'), undefined, { 'retry-after': '3600' })
     await ctx.store.hold({ ...post, tries: 1 })
   }
   return go('/thanks')
 }
 
-/** Hands one post to the app. `later`: the app is away, or busy, or doesn't know our key: it is kept. */
-async function hand(post: FormPost, ctx: ServeContext): Promise<'taken' | 'refused' | 'later'> {
+/** Hands one post to the app. Kept when `later` (the app is away, or doesn't know our key) or `busy` (it answered, but not for this site now). */
+async function hand(post: FormPost, ctx: ServeContext): Promise<'taken' | 'refused' | 'busy' | 'later'> {
   try {
     const res = await (ctx.fetch ?? fetch)(`${ctx.app}/api/sites/form`, {
       method: 'POST',
@@ -149,18 +157,20 @@ async function hand(post: FormPost, ctx: ServeContext): Promise<'taken' | 'refus
     })
     if (res.ok) return 'taken'
     // Only the app's own "this can't be used" ends it: a proxy's 404 or 403 while it restarts doesn't.
-    return res.status === 422 ? 'refused' : 'later'
+    if (res.status === 422) return 'refused'
+    return res.status === 429 || res.status === 500 ? 'busy' : 'later'
   } catch {
     return 'later'
   }
 }
 
-/** Hands over what waited, oldest first. The first the app doesn't answer ends the pass. */
+/** Hands over what waited, oldest first. A site the app has no room for waits for the next pass, and only that site; an app that is away ends the pass. */
 export async function deliverHeld(ctx: ServeContext): Promise<{ delivered: number; waiting: number; dropped: number }> {
   const now = (ctx.now ?? Date.now)()
   const posts = (await ctx.store.held()).sort((a, b) => a.sentAt.localeCompare(b.sentAt))
   const out = { delivered: 0, waiting: 0, dropped: 0 }
   let away = 0
+  const busy = new Set<string>()
   for (const post of posts) {
     if (now - Date.parse(post.sentAt) > HOLD_MS) {
       await ctx.store.drop(post)
@@ -168,9 +178,10 @@ export async function deliverHeld(ctx: ServeContext): Promise<{ delivered: numbe
       continue
     }
     // Two in a row unanswered: the app is away, not one post's fault.
-    const told = away >= 2 ? 'later' : await hand(post, ctx)
-    if (told === 'later') {
-      away++
+    const told = away >= 2 ? 'later' : busy.has(post.siteId) ? 'busy' : await hand(post, ctx)
+    if (told === 'later' || told === 'busy') {
+      if (told === 'later') away++
+      else busy.add(post.siteId)
       out.waiting++
       continue
     }

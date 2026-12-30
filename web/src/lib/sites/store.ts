@@ -17,7 +17,8 @@ type Row = Record<string, unknown>
 const toSite = (r: Row): CustomerSite => ({
   id: r.id as string,
   workspaceId: r.workspace_id as string,
-  ownerUserId: r.owner_user_id as string,
+  // Null once that person's account is gone: withOwner finds who is there now.
+  ownerUserId: (r.owner_user_id as string | null) ?? '',
   status: r.status as SiteStatus,
   address: r.address as string,
   origin: 'new',
@@ -113,7 +114,24 @@ const MAKING_MAX_MS = 6 * 60_000
 /** Whether a run is under way now; one that ended with a question or an error isn't. */
 export const isMaking = (site: Pick<CustomerSite, 'making'>, now = Date.now()): boolean => !!site.making && !site.making.error && now - Date.parse(site.making.startedAt) < MAKING_MAX_MS
 
+/**
+ * The site with somebody who is in the workspace today: its owner while they
+ * are, else the business's owner. A person who left hears nothing more about
+ * its visitors, and their yes no longer counts.
+ */
+export async function withOwner(db: SupabaseClient, site: CustomerSite): Promise<CustomerSite> {
+  const { data, error } = await db.from('member').select('user_id, role').eq('workspace_id', site.workspaceId).order('created_at', { ascending: true })
+  if (error) throw fail('members read failed', error)
+  const members = (data ?? []) as Array<{ user_id: string; role: string | null }>
+  const here = (id: string | null | undefined) => (members.some((m) => m.user_id === id) ? id : null)
+  if (here(site.ownerUserId)) return site
+  const next = here((await getBusinessProfile(db, site.workspaceId))?.ownerUserId) ?? members.find((m) => m.role === 'owner')?.user_id
+  if (!next) throw new Error('Nobody owns this website any more')
+  return (await updateSite(db, site.id, { owner_user_id: next })) ?? { ...site, ownerUserId: next }
+}
+
 export interface SitePatch {
+  owner_user_id?: string
   status?: SiteStatus
   address?: string
   told?: Told[]
@@ -133,13 +151,14 @@ export interface SitePatch {
  * Writes a site; with `when`, only while it is still that way (else null: it
  * moved, and nothing was written). A draft always brings its own hash.
  */
-export async function updateSite(db: SupabaseClient, id: string, patch: SitePatch, when: { status?: readonly SiteStatus[]; draftHash?: string | null; makingId?: string } = {}): Promise<CustomerSite | null> {
+export async function updateSite(db: SupabaseClient, id: string, patch: SitePatch, when: { status?: readonly SiteStatus[]; draftHash?: string | null; makingId?: string; publishingAt?: string } = {}): Promise<CustomerSite | null> {
   const row: Row = { ...patch, updated_at: new Date().toISOString() }
   if (patch.draft !== undefined) row.draft_hash = patch.draft ? contentHash(patch.draft) : null
   let q = db.from('customer_site').update(row).eq('id', id)
   if (when.status) q = q.in('status', [...when.status])
   if (when.draftHash !== undefined) q = when.draftHash === null ? q.is('draft_hash', null) : q.eq('draft_hash', when.draftHash)
   if (when.makingId) q = q.eq('making->>id', when.makingId)
+  if (when.publishingAt) q = q.eq('publishing_at', when.publishingAt)
   const { data, error } = await q.select(SITE)
   if (error) throw fail('website not saved', error)
   const saved = (data as unknown as Row[] | null)?.[0]
@@ -188,7 +207,8 @@ export async function listPhotos(db: SupabaseClient, siteId: string): Promise<Si
   return ((data ?? []) as unknown as Row[]).map(toPhoto)
 }
 
-export type SiteEventKind = 'made' | 'changed' | 'online' | 'offline' | 'taken_down' | 'put_back'
+/** `failed`: a run of the model that made nothing. It counts for the day like one that did. */
+export type SiteEventKind = 'failed' | 'made' | 'changed' | 'online' | 'offline' | 'taken_down' | 'put_back'
 export async function recordSiteEvent(db: SupabaseClient, site: Pick<CustomerSite, 'id' | 'workspaceId'>, event: { kind: SiteEventKind; versionId?: string | null; userId?: string | null; saidYes?: SaidYes | null; tookMs?: number }): Promise<void> {
   const { error } = await db.from('customer_site_event').insert({
     site_id: site.id,

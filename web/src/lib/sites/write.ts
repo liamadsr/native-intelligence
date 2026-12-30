@@ -8,7 +8,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { runUtilityTask, type UtilityUsageReport } from '@/lib/eve/utility/run-utility'
 import { logRunUsage } from '@/lib/writing/review'
 import { usageOnPlan } from '@/lib/chatgpt/plan-route'
-import { checkName, checkPages, checkPhone, keepKnown, type Known } from './check-facts'
+import { checkName, checkPages, checkPhone, keepKnown, type Known, plainWords } from './check-facts'
 import { accentFrom } from './looks'
 import { todayIn } from './store'
 import { SITE_LIMITS, SiteChangeDraft, SiteDraft, type DraftPage, type Fact, type SiteChange, type SiteContent, type SiteNotice, type SitePage, type SitePhoto } from './types'
@@ -177,9 +177,21 @@ export function changeFrom(draft: SiteChangeDraft, current: SiteContent, args: P
   const removed: string[] = []
   const gone = new Set(draft.removePages.filter((s) => s !== ''))
   const slugs = new Set(current.pages.map((p) => p.slug))
-  const edits = draft.pages.map((p) => {
-    const slug = slugs.has(p.slug) ? p.slug : slugOf(p)
-    return { ...p, slug: TAKEN_SLUGS.has(slug) ? `${slug}-page` : slug }
+  const home = current.pages.find((p) => p.slug === '')
+  // Only an edit of the home page has no address: a new page left without one gets its own, and never takes another page's.
+  const isHome = (p: DraftPage) => ['home', plainWords(home?.title ?? '')].includes(plainWords(p.title)) || p.blocks.some((b) => b.type === 'top')
+  const edited = new Set<string>()
+  const used = new Set([...slugs, ...TAKEN_SLUGS])
+  const edits = draft.pages.map((p, i) => {
+    if (slugs.has(p.slug) && !edited.has(p.slug) && (p.slug !== '' || isHome(p))) {
+      edited.add(p.slug)
+      return p
+    }
+    const wanted = slugOf({ title: p.title, slug: slugs.has(p.slug) ? '' : p.slug }) || 'page'
+    let slug = wanted
+    for (let n = 2; used.has(slug); n++) slug = `${wanted}-${n + i}`
+    used.add(slug)
+    return { ...p, slug }
   })
   const phone = draft.phone.set ? checkPhone(draft.phone.fact, args.known) : current.phone
   const checked = checkPages(edits, { known: args.known, name, photo: (r) => byRef.get(r ?? '')?.id ?? null, hasPhone: !!phone })

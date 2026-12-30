@@ -74,11 +74,22 @@ describe.skipIf(!PGlite)('migration 755 on PGlite (applied twice)', () => {
     expect(await attempt(db, post)).toBeNull()
     expect(await attempt(db, post)).toMatch(/customer_site_request_post_key/)
   })
+  it('leaves its address to be closed when it is deleted, and stays when only its owner’s account is', async () => {
+    await db.exec(`delete from public.customer_site_closing; insert into auth.users values ('${OTHER}'); update public.customer_site set owner_user_id = '${OTHER}'; delete from auth.users where id = '${OTHER}';`)
+    expect((await db.query<{ owner_user_id: string | null }>('select owner_user_id from public.customer_site')).rows).toEqual([{ owner_user_id: null }])
+    await db.exec('delete from public.customer_site')
+    expect((await db.query('select address, site_id from public.customer_site_closing')).rows).toEqual([{ address: 'fernhill', site_id: SITE }])
+  })
+  it('holds thirty photos and no more', async () => {
+    const add = (n: number) => `insert into public.customer_site_photo (site_id, workspace_id, path, width, height) select '${SITE}', '${SHOP}', 'x', 1, 1 from generate_series(1, ${n})`
+    expect(await attempt(db, add(30))).toBeNull()
+    expect(await attempt(db, add(1))).toMatch(/all the photos/)
+  })
   it('shows a member their own site, nobody else’s, and lets nobody but the server write', async () => {
     const seen = (sub: string) => asRole(db, 'authenticated', sub, async () => (await db.query<{ id: string }>('select id from public.customer_site')).rows.length)
     expect([await seen(ANA), await seen(BEN)]).toEqual([1, 0])
     expect(await asRole(db, 'authenticated', ANA, () => attempt(db, `update public.customer_site set address = 'mine'`))).toMatch(/permission denied/)
-    for (const t of ['customer_site_request', 'customer_site_report', 'customer_site_link']) expect(await asRole(db, 'authenticated', ANA, () => attempt(db, `select 1 from public.${t}`)), t).toMatch(/permission denied/)
+    for (const t of ['customer_site_request', 'customer_site_report', 'customer_site_link', 'customer_site_closing']) expect(await asRole(db, 'authenticated', ANA, () => attempt(db, `select 1 from public.${t}`)), t).toMatch(/permission denied/)
     expect(await asRole(db, 'anon', null, () => attempt(db, 'select 1 from public.customer_site'))).toMatch(/permission denied/)
   })
 })

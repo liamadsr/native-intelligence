@@ -1,12 +1,14 @@
 /** The owner's photos: read, turned upright, made small and written again, so nothing the camera added (a place, a device) is kept. */
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { randomUUID } from 'node:crypto'
+import { readBody } from './hosting/serve'
 import { photosOf } from './render'
 import { listPhotos, listVersions, SITES_BUCKET } from './store'
 import { SITE_LIMITS, type CustomerSite, type SitePhoto } from './types'
 
 const EDGE = 1600
 const PIXELS_MAX = 60_000_000
+const FULL = `A website here holds ${SITE_LIMITS.photos} photos. Take one off first.`
 
 export type PhotoResult = { ok: true; photo: SitePhoto } | { ok: false; error: string }
 
@@ -27,7 +29,7 @@ export async function cleanPhoto(bytes: Uint8Array): Promise<{ body: Buffer; wid
 
 export async function addPhoto(db: SupabaseClient, site: CustomerSite, bytes: Uint8Array, note: string | null): Promise<PhotoResult> {
   if (bytes.length > SITE_LIMITS.photoBytes) return { ok: false, error: 'That photo is over 12 MB. Try a smaller one.' }
-  if ((await listPhotos(db, site.id)).length >= SITE_LIMITS.photos) return { ok: false, error: `A website here holds ${SITE_LIMITS.photos} photos. Take one off first.` }
+  if ((await listPhotos(db, site.id)).length >= SITE_LIMITS.photos) return { ok: false, error: FULL }
   const clean = await cleanPhoto(bytes)
   if (!clean) return { ok: false, error: 'That file isn’t a photo we can read. JPEG, PNG and WebP work.' }
   const id = randomUUID()
@@ -38,7 +40,8 @@ export async function addPhoto(db: SupabaseClient, site: CustomerSite, bytes: Ui
   const { data, error } = await db.from('customer_site_photo').insert(row).select('created_at').single<{ created_at: string }>()
   if (error || !data) {
     await db.storage.from(SITES_BUCKET).remove([path])
-    return { ok: false, error: 'The photo didn’t arrive. Try again.' }
+    // Several at once can pass the count above; the database counts one by one (755).
+    return { ok: false, error: error?.code === 'P0010' ? FULL : 'The photo didn’t arrive. Try again.' }
   }
   return { ok: true, photo: { id, siteId: site.id, path, width: row.width, height: row.height, color: row.color, note: row.note, createdAt: data.created_at } }
 }
@@ -70,10 +73,21 @@ export async function removePhoto(db: SupabaseClient, site: CustomerSite, id: st
   return { ok: true }
 }
 
+/** Every photo of a site that was deleted. */
+export async function removeAllPhotos(db: SupabaseClient, siteId: string): Promise<void> {
+  const { data, error } = await db.storage.from(SITES_BUCKET).list(siteId, { limit: 1000 })
+  if (error) throw new Error(`photos not listed: ${error.message}`)
+  if (!data?.length) return
+  const gone = await db.storage.from(SITES_BUCKET).remove(data.map((f) => `${siteId}/${f.name}`))
+  if (gone.error) throw new Error(`photos not removed: ${gone.error.message}`)
+}
+
 /** The photo of a multipart post, and its note; null when there is none or it is too large. */
 export async function readPhotoPost(request: Request): Promise<{ bytes: Uint8Array; note: string | null } | null> {
-  if (Number(request.headers.get('content-length') ?? 0) > SITE_LIMITS.photoBytes + 64_000) return null
-  const form = await request.formData().catch(() => null)
+  // Counted as it comes in: a sender need not say how much it is.
+  const body = await readBody(request, SITE_LIMITS.photoBytes + 64_000)
+  if (!body) return null
+  const form = await new Response(body as BodyInit, { headers: { 'content-type': request.headers.get('content-type') ?? '' } }).formData().catch(() => null)
   const file = form?.get('file')
   if (!(file instanceof Blob) || file.size > SITE_LIMITS.photoBytes) return null
   const note = form?.get('note')

@@ -12,12 +12,13 @@ import { closeSiteCard } from './card'
 import { siteHostName } from './hosting'
 import { siteLink } from './links'
 import { putDraftOnline } from './publish'
-import { getSite, getSiteById, getVersion, updateSite } from './store'
+import { getSite, getSiteById, getVersion, updateSite, withOwner } from './store'
 import { PUT_SITE_ONLINE_TOOL, type CustomerSite, type CustomerSiteApprovalContext } from './types'
 
 /** Asks for the draft's yes. Null when it could not be asked (they still have the page). */
-export async function raiseSiteCard(db: SupabaseClient, site: CustomerSite): Promise<string | null> {
-  if (!site.draftHash || !site.draft) return null
+export async function raiseSiteCard(db: SupabaseClient, seen: CustomerSite): Promise<string | null> {
+  if (!seen.draftHash || !seen.draft) return null
+  const site = { ...(await withOwner(db, seen)), draftHash: seen.draftHash, draft: seen.draft }
   if (site.approvalId) await closeSiteCard(db, site.approvalId)
   const first = !site.liveVersionId
   const host = siteHostName(site.address)
@@ -54,7 +55,8 @@ type Row = { id?: string; workspace_id: string; user_id: string; tool: string; c
 export async function customerSitePermits(db: SupabaseClient, row: Row): Promise<boolean> {
   const ctx = row.context?.customerSite
   if (row.tool !== PUT_SITE_ONLINE_TOOL || typeof ctx?.siteId !== 'string' || typeof ctx.contentHash !== 'string') return false
-  const site = await getSiteById(db, ctx.siteId)
+  const found = await getSiteById(db, ctx.siteId)
+  const site = found && found.workspaceId === row.workspace_id ? await withOwner(db, found) : null
   return !!site && site.workspaceId === row.workspace_id && site.ownerUserId === row.user_id && site.draftHash === ctx.contentHash && (!row.id || site.approvalId === row.id)
 }
 

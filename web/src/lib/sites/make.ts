@@ -11,12 +11,13 @@ import { inngest } from '@/lib/inngest/client'
 import { notifyOwner } from '@/lib/website/approval'
 import { raiseSiteCard } from './approval'
 import { closeSiteCard } from './card'
+import type { Known } from './check-facts'
 import { safetyStop } from './check-safety'
 import { hostingReady } from './hosting'
 import { siteLink } from './links'
 import { changeAddress, withoutOldNotice } from './publish'
-import { addressFrom, businessOf, contentHash, countSiteEvents, ensureSite, getSite, getSiteById, isMaking, listPhotos, listVersions, recordSiteEvent, todayIn, updateSite } from './store'
-import { SITE_LIMITS, type CustomerSite, type MakingStep, type SiteContent } from './types'
+import { addressFrom, businessOf, contentHash, countSiteEvents, ensureSite, getSite, getSiteById, isMaking, listPhotos, listVersions, recordSiteEvent, todayIn, updateSite, withOwner } from './store'
+import { SITE_LIMITS, SITE_NOTE_KIND, type CustomerSite, type Fact, type MakingStep, type SiteContent } from './types'
 import { writeChange, writeSite, type WriteArgs, type WriteDeps } from './write'
 
 export const SITE_WORK_EVENT = 'sites/work'
@@ -46,12 +47,12 @@ export async function startWork(
   }
   if (site.status === 'taken_down') return { ok: false, error: 'We took this website offline. Write to support to have it looked at again.' }
   if (isMaking(site)) return { ok: false, error: 'Your website is being written right now. Try again when it’s ready.' }
-  if ((await countSiteEvents(db, site.id, ['made', 'changed'], new Date(Date.now() - 86_400_000).toISOString())) >= RUNS_PER_DAY) return { ok: false, error: 'That’s a lot of changes for one day. Try again tomorrow.' }
+  if ((await countSiteEvents(db, site.id, ['made', 'changed', 'failed'], new Date(Date.now() - 86_400_000).toISOString())) >= RUNS_PER_DAY) return { ok: false, error: 'That’s a lot of changes for one day. Try again tomorrow.' }
   const request = args.request?.trim() ?? ''
   const kind: SiteWork['kind'] = site.draft && !args.again ? 'change' : 'make'
   if (kind === 'change' && !request) return { ok: false, error: 'Say what should change.' }
   const making = { id: randomUUID(), step: 'words' as const, startedAt: new Date().toISOString() }
-  const saved = await updateSite(db, site.id, { making, ...(kind === 'make' && !site.liveVersionId ? { status: 'making' } : {}) }, { status: ['new', 'making', 'draft', 'online', 'offline'] })
+  const saved = await updateSite(db, site.id, { making, ...(kind === 'make' && !site.liveVersionId ? { status: 'making' } : {}) }, { status: OPEN })
   if (!saved) return { ok: false, error: 'The website changed just now. Try again.' }
   try {
     await send({ name: SITE_WORK_EVENT, id: `site-${making.id}`, data: { siteId: site.id, makingId: making.id, kind, request: request.slice(0, SITE_LIMITS.toldChars), userId: args.userId } })
@@ -86,6 +87,21 @@ async function addressForName(db: SupabaseClient, site: CustomerSite, before: st
   return site.address
 }
 
+/** A site we took down is nobody's to write. */
+const OPEN = ['new', 'making', 'draft', 'online', 'offline'] as const
+
+/** What we know, with the owner's own words behind what the page says already: those stay true after `told` has let the oldest go. */
+function withKept(known: Known, draft: SiteContent | null): Known {
+  const quotes = new Set<string>()
+  const add = (f: Fact | null) => f?.source.from === 'owner' && !known.owner.includes(f.source.quote) && quotes.add(f.source.quote)
+  add(draft?.phone ?? null)
+  for (const b of draft?.pages.flatMap((p) => p.blocks) ?? []) {
+    if (b.type === 'products') b.items.forEach((i) => add(i.price))
+    if (b.type === 'places') b.items.forEach((i) => [i.address, i.hours, i.phone].forEach(add))
+  }
+  return quotes.size ? { ...known, owner: [...quotes, known.owner].filter(Boolean).join('\n') } : known
+}
+
 export interface WorkDeps extends WriteDeps {
   raise?: typeof raiseSiteCard
   tell?: typeof notifyOwner
@@ -96,14 +112,24 @@ export type WorkResult = { done: boolean; ask?: string; removed?: number; error?
 
 /** One run, start to end. Never throws for a run that can't be finished: the site says why. */
 export async function doWork(db: SupabaseClient, work: SiteWork, deps: WorkDeps = {}): Promise<WorkResult> {
-  const site = await getSiteById(db, work.siteId)
-  if (!site || site.making?.id !== work.makingId) return { done: false }
-  const at = async (step: MakingStep) => !!(await updateSite(db, site.id, { making: { ...site.making!, step } }, { makingId: work.makingId }))
+  const found = await getSiteById(db, work.siteId)
+  if (!found || found.making?.id !== work.makingId) return { done: false }
+  const site = await withOwner(db, found)
+  const mine = { makingId: work.makingId, status: OPEN }
+  const at = async (step: MakingStep) => !!(await updateSite(db, site.id, { making: { ...site.making!, step } }, mine))
   const tell = deps.tell ?? notifyOwner
-  const say = (text: string, key: string) => tell(db, { userId: site.ownerUserId, workspaceId: site.workspaceId, text, key: `site-${work.makingId}-${key}` })
+  const say = (text: string, key: string) => tell(db, { kind: SITE_NOTE_KIND, userId: site.ownerUserId, workspaceId: site.workspaceId, text, key: `site-${work.makingId}-${key}` })
+  /** The run made nothing: the page says why, and so does a note. False when it was stopped meanwhile, which needs no words. */
+  const end = async (error: string, note: string, key: string): Promise<boolean> => {
+    const kept = await updateSite(db, site.id, { making: { ...site.making!, error }, ...(site.status === 'making' ? { status: site.draft ? 'draft' : 'new' } : {}) }, mine)
+    if (!kept) return false
+    await recordSiteEvent(db, site, { kind: 'failed', userId: work.userId })
+    await say(note, key)
+    return true
+  }
   try {
     const [business, photos] = await Promise.all([businessOf(db, site.workspaceId, site.told), listPhotos(db, site.id)])
-    const args: WriteArgs = { userId: site.ownerUserId, workspaceId: site.workspaceId, name: business.name, nameKnown: business.nameKnown, known: business.known, timeZone: business.timeZone, photos }
+    const args: WriteArgs = { userId: site.ownerUserId, workspaceId: site.workspaceId, name: business.name, nameKnown: business.nameKnown, known: withKept(business.known, site.draft), timeZone: business.timeZone, photos }
     let content: SiteContent
     let change: CustomerSite['change'] = null
     let removed: string[]
@@ -112,8 +138,7 @@ export async function doWork(db: SupabaseClient, work: SiteWork, deps: WorkDeps 
       const out = await writeChange(db, { ...args, current: site.draft, request: work.request }, deps)
       if (!out.ok) {
         // A question is an answer too: nothing changed, and the owner hears it where they asked.
-        const kept = await updateSite(db, site.id, { making: { ...site.making, error: out.ask } }, { makingId: work.makingId })
-        if (kept) await say(`About your website: ${out.ask}`, 'ask')
+        await end(out.ask, `About your website: ${out.ask}`, 'ask')
         return { done: false, ask: out.ask }
       }
       ;({ content, change, removed } = out)
@@ -133,10 +158,16 @@ export async function doWork(db: SupabaseClient, work: SiteWork, deps: WorkDeps 
       db,
       site.id,
       { draft: content, change: site.liveVersionId ? change : null, making: null, stop, retry: null, ...(site.liveVersionId ? {} : { status: 'draft' }) },
-      { makingId: work.makingId, draftHash: site.draftHash },
+      { ...mine, draftHash: site.draftHash },
     )
-    if (!saved) return { done: false }
+    if (!saved) {
+      // Stopped, or the draft moved under it (they said no to an earlier change, or went back): theirs stays, and they hear it.
+      const moved = 'Your website changed while I was writing this, so I left it as it is. Ask me again.'
+      return (await end(moved, moved, 'moved')) ? { done: false, error: moved } : { done: false }
+    }
     await recordSiteEvent(db, saved, { kind: work.kind === 'make' ? 'made' : 'changed', userId: work.userId })
+    // Before the question about going online: a plain "yes" by text answers the last thing they were asked.
+    if (removed.length) await say(`I left ${removed.length === 1 ? 'one thing' : `${removed.length} things`} off your website because you haven’t told me: ${removed.slice(0, 3).join('; ').slice(0, 300)}`, 'removed')
     if (stop) {
       if (saved.approvalId) await closeSiteCard(db, saved.approvalId)
       await say(`Your website can’t go online as it is. ${stop.text} Tell me what to change.`, 'stop')
@@ -146,12 +177,11 @@ export async function doWork(db: SupabaseClient, work: SiteWork, deps: WorkDeps 
       const link = await siteLink(db, saved, saved.ownerUserId).catch(() => null)
       await say(`Your website’s ready to look at${link ? `: ${link}` : '.'} Only you can see it. A plan puts it online.`, 'ready')
     }
-    if (removed.length) await say(`I left ${removed.length === 1 ? 'one thing' : `${removed.length} things`} off your website because you haven’t told me: ${removed.slice(0, 3).join('; ').slice(0, 300)}`, 'removed')
     return { done: true, removed: removed.length }
   } catch (err) {
     console.error(`[sites] run ${work.makingId} failed:`, err instanceof Error ? err.message : err)
     const error = why(err)
-    await updateSite(db, site.id, { making: { ...site.making, error }, ...(site.status === 'making' ? { status: site.draft ? 'draft' : 'new' } : {}) }, { makingId: work.makingId }).catch(() => null)
+    await end(error, error, 'failed').catch(() => false)
     return { done: false, error }
   }
 }

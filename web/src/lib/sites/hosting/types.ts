@@ -34,7 +34,8 @@ export interface HostStatus {
 export interface SiteHosting {
   putVersion(args: { siteId: string; versionId: string; files: readonly SiteFile[] }): Promise<void>
   setOnline(args: { address: string; siteId: string; versionId: string }): Promise<void>
-  takeOffline(args: { address: string }): Promise<void>
+  /** Only a line that is this site's: the address may be somebody else's by now. */
+  takeOffline(args: { address: string; siteId: string }): Promise<void>
   status(args: { address: string }): Promise<HostStatus>
 }
 

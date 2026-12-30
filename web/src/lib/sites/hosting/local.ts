@@ -92,9 +92,9 @@ export function hostingOver(store: SiteStore): SiteHosting {
       for (const f of files) if (!(await store.hasFile({ siteId, versionId, path: f.path }))) throw new Error('A file of the website did not arrive')
     },
     setOnline: ({ address, siteId, versionId }) => store.setLive(address, { siteId, versionId, state: 'online', at: new Date().toISOString() }),
-    async takeOffline({ address }) {
+    async takeOffline({ address, siteId }) {
       const line = await store.live(address)
-      if (line) await store.setLive(address, { ...line, state: 'closed', at: new Date().toISOString() })
+      if (line?.siteId === siteId && line.state !== 'closed') await store.setLive(address, { ...line, state: 'closed', at: new Date().toISOString() })
     },
     async status({ address }): Promise<HostStatus> {
       const line = await store.live(address)

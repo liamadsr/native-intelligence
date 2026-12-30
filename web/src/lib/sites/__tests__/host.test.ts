@@ -86,7 +86,7 @@ describe.each(['disk', 'bucket'])('the host on a %s', (kind) => {
     expect(await (await ask()).text()).toContain('The first one.')
   })
   it('says a closed site is closed, and takes no form there', async () => {
-    await hostingOver(store).takeOffline({ address: 'fernhill' })
+    await hostingOver(store).takeOffline({ address: 'fernhill', siteId: SITE })
     const res = await ask()
     expect(res.status).toBe(503)
     expect(await res.text()).toContain('This website is closed for now')
@@ -136,6 +136,25 @@ describe.each(['disk', 'bucket'])('the host on a %s', (kind) => {
     expect((await send(good, { origin: 'https://elsewhere.test' })).status).toBe(403)
     expect(app).not.toHaveBeenCalled()
   })
+  it('lets one site the app has no room for wait alone', async () => {
+    app.mockRejectedValue(new Error('refused'))
+    for (const n of ['A', 'B', 'C']) await send({ ...good, name: `Jon ${n}` })
+    const other = { ...(await store.held())[0], id: 'e'.repeat(32), siteId: SITE.replace(/.$/, '9'), sentAt: '2026-12-30T11:00:00.000Z' }
+    await store.hold(other)
+    for (const status of [429, 500]) {
+      app.mockClear()
+      app.mockImplementation(async (_: string, i: RequestInit) => new Response('', { status: JSON.parse(i.body as string).siteId === SITE ? status : 503 }))
+      expect(await deliverHeld(ctx)).toMatchObject({ delivered: 0, waiting: 4 })
+      expect(app).toHaveBeenCalledTimes(2)
+    }
+    app.mockImplementation(async (_: string, i: RequestInit) => new Response('{}', { status: JSON.parse(i.body as string).siteId === SITE ? 429 : 200 }))
+    expect(await deliverHeld(ctx)).toMatchObject({ delivered: 1, waiting: 3 })
+  })
+  it('refuses a form that says it comes from nowhere real', async () => expect((await send(good, { origin: 'not a place' })).status).toBe(403))
+  it('closes only a line that is this site’s', async () => {
+    await hostingOver(store).takeOffline({ address: 'fernhill', siteId: SITE.replace(/.$/, '9') })
+    expect((await ask()).status).toBe(200)
+  })
   it('counts pages opened by day and keeps nothing about who', async () => {
     await ask()
     await ask()
@@ -150,7 +169,7 @@ describe.each(['disk', 'bucket'])('the host on a %s', (kind) => {
     await hosting.setOnline({ address: 'fernhill', siteId: SITE, versionId: V3 })
     expect(await (await ask()).text()).toBe('<p>third</p>')
     expect((await hosting.status({ address: 'fernhill' })).line).toMatchObject({ versionId: V3, state: 'online' })
-    await hosting.takeOffline({ address: 'fernhill' })
+    await hosting.takeOffline({ address: 'fernhill', siteId: SITE })
     expect((await ask()).status).toBe(503)
     await expect(via('wrong').setOnline({ address: 'fernhill', siteId: SITE, versionId: V1 })).rejects.toThrow()
     // Never on a customer's own address.

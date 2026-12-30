@@ -7,7 +7,7 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { z } from 'zod'
 import { getServiceClient, requireAdmin } from '@/lib/admin'
-import { badRequest, notFound, serverError } from '@/lib/api-errors'
+import { apiError, badRequest, notFound, serverError } from '@/lib/api-errors'
 import { allowAgain, takeDown } from '@/lib/sites/publish'
 import { settleReports } from '@/lib/sites/reports'
 import { getSiteById } from '@/lib/sites/store'
@@ -28,9 +28,10 @@ export async function POST(request: NextRequest): Promise<Response> {
     const db = getServiceClient()
     const site = await getSiteById(db, siteId)
     if (!site) return notFound('No such website')
-    if (action === 'take_down') await takeDown(db, site, { userId: user.id, reason: reason ?? '' })
+    const closed = action !== 'take_down' || (await takeDown(db, site, { userId: user.id, reason: reason ?? '' }))
     if (action === 'allow') await allowAgain(db, site)
     if (action !== 'allow') await settleReports(db, siteId)
+    if (!closed) return apiError('It’s taken off here, but its host didn’t answer, so visitors may still see it. We ask again every few minutes until it is closed.', { status: 502 })
     return NextResponse.json({ ok: true })
   } catch (err) {
     console.error('[sites] admin action failed:', err instanceof Error ? err.message : err)

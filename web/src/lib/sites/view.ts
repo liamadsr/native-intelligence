@@ -22,7 +22,7 @@ export async function readSiteView(db: SupabaseClient, args: { workspaceId: stri
     businessOf(db, args.workspaceId, []),
     getBusinessProfile(db, args.workspaceId),
     site ? listPhotos(db, site.id) : [],
-    lacksPaidSeat(site?.ownerUserId ?? args.userId),
+    lacksPaidSeat(site?.ownerUserId || args.userId),
     site ? lateRequests(db, site.id) : null,
   ])
   const changed = new Set(site?.change?.pages ?? [])

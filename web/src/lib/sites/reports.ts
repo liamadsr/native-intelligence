@@ -38,13 +38,19 @@ export interface AdminSite {
 
 /** Every customer's site for our admins: those with an open report first. */
 export async function sitesForAdmins(db: SupabaseClient): Promise<AdminSite[]> {
-  const [sites, reports] = await Promise.all([
-    db.from('customer_site').select('id, address, status, taken_down_reason, updated_at, name:draft->>name').order('updated_at', { ascending: false }).limit(500),
-    db.from('customer_site_report').select('id, site_id, from_who, reason, words, contact, created_at').is('settled_at', null).order('created_at', { ascending: false }).limit(500),
+  const COLUMNS = 'id, address, status, taken_down_reason, updated_at, name:draft->>name'
+  const reports = await db.from('customer_site_report').select('id, site_id, from_who, reason, words, contact, created_at').is('settled_at', null).order('created_at', { ascending: false }).limit(500)
+  // A reported site is always on the list, however long ago it changed.
+  const reported = [...new Set(((reports.data ?? []) as Array<{ site_id: string }>).map((r) => r.site_id))].slice(0, 200)
+  const [recent, named] = await Promise.all([
+    db.from('customer_site').select(COLUMNS).order('updated_at', { ascending: false }).limit(500),
+    reported.length ? db.from('customer_site').select(COLUMNS).in('id', reported) : Promise.resolve({ data: [], error: null }),
   ])
-  if (sites.error || reports.error) throw new Error(`sites read failed: ${(sites.error ?? reports.error)!.message}`)
+  const failed = reports.error ?? recent.error ?? named.error
+  if (failed) throw new Error(`sites read failed: ${failed.message}`)
+  const byId = new Map(([...(named.data ?? []), ...(recent.data ?? [])] as Array<{ id: string }>).map((s) => [s.id, s]))
   const words = REPORT_REASONS as Record<string, string>
-  return ((sites.data ?? []) as Array<{ id: string; address: string; status: SiteStatus; taken_down_reason: string | null; updated_at: string; name: string | null }>)
+  return ([...byId.values()] as Array<{ id: string; address: string; status: SiteStatus; taken_down_reason: string | null; updated_at: string; name: string | null }>)
     .map((s) => ({
       id: s.id,
       name: s.name ?? s.address,

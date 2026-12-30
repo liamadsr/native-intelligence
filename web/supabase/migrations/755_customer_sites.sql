@@ -1,8 +1,7 @@
 -- ============================================================
 -- 755: customers' own websites, made and hosted by us (the Website page)
 -- ============================================================
--- NUMBER: main's newest is 753 and 754 is taken by an open pull request.
--- Re-list main's migrations before merging, and renumber (this file, this
+-- NUMBER: main's newest is 754. Re-list main's migrations before merging, and renumber (this file, this
 -- line and src/lib/sites/__tests__/migration-755.pglite.test.ts) if main took
 -- 755 meanwhile.
 --
@@ -29,9 +28,12 @@
 --   6. customer_site_report   "Report this page". Read by our admins only.
 --   7. customer_site_link     /w/<code>: look at the draft and add photos,
 --                             without signing in. The code's SHA-256 only.
---   8. A workspace merge where both have a website refuses (P0008).
+--   8. customer_site_closing  addresses the host has yet to confirm closed. A
+--                             deleted site leaves its own here, whoever or
+--                             whatever deleted it.
+--   9. A workspace merge where both have a website refuses (P0008).
 --
--- Workspace members read 1 to 4 of their own workspace. 5 to 7 are the
+-- Workspace members read 1 to 4 of their own workspace. 5 to 8 are the
 -- server's. Only the server writes any of them.
 
 begin;
@@ -43,8 +45,9 @@ SET LOCAL lock_timeout = '5s';
 create table if not exists public.customer_site (
   id uuid primary key default gen_random_uuid(),
   workspace_id uuid not null references public.workspace (id) on delete cascade,
-  -- Who hears about its requests and says yes.
-  owner_user_id uuid not null references auth.users (id) on delete cascade,
+  -- Who hears about its requests and says yes. When their account goes, the
+  -- business keeps its site and the app picks who owns the business now.
+  owner_user_id uuid references auth.users (id) on delete set null,
   status text not null default 'new' check (status in ('new', 'making', 'draft', 'online', 'offline', 'taken_down')),
   -- Its name in the free address: <address>.<SITES_DOMAIN>.
   address text not null check (address ~ '^[a-z0-9]([a-z0-9-]{1,38}[a-z0-9])$'),
@@ -109,7 +112,7 @@ create table if not exists public.customer_site_event (
   id uuid primary key default gen_random_uuid(),
   site_id uuid not null references public.customer_site (id) on delete cascade,
   workspace_id uuid not null references public.workspace (id) on delete cascade,
-  kind text not null check (kind in ('made', 'changed', 'online', 'offline', 'taken_down', 'put_back')),
+  kind text not null check (kind in ('made', 'changed', 'failed', 'online', 'offline', 'taken_down', 'put_back')),
   version_id uuid references public.customer_site_version (id) on delete set null,
   user_id uuid references auth.users (id) on delete set null,
   said_yes text check (said_yes in ('app', 'text', 'chat', 'auto')),
@@ -137,6 +140,27 @@ create table if not exists public.customer_site_photo (
 );
 create index if not exists customer_site_photo_site_idx on public.customer_site_photo (site_id, created_at);
 create index if not exists customer_site_photo_workspace_idx on public.customer_site_photo (workspace_id);
+
+-- At most 30 (SITE_LIMITS.photos), counted one insert at a time.
+create or replace function public.customer_site_photo_limit()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  perform 1 from public.customer_site s where s.id = new.site_id for update;
+  if (select count(*) from public.customer_site_photo p where p.site_id = new.site_id) >= 30 then
+    raise exception 'This website has all the photos it can hold' using errcode = 'P0010';
+  end if;
+  return new;
+end;
+$$;
+revoke all on function public.customer_site_photo_limit() from public, anon, authenticated;
+drop trigger if exists customer_site_photo_limit on public.customer_site_photo;
+create trigger customer_site_photo_limit
+  before insert on public.customer_site_photo
+  for each row execute function public.customer_site_photo_limit();
 
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 values ('customer-sites', 'customer-sites', false, 12582912, array['image/webp'])
@@ -194,6 +218,35 @@ create table if not exists public.customer_site_link (
 create index if not exists customer_site_link_site_idx on public.customer_site_link (site_id);
 create index if not exists customer_site_link_created_by_idx on public.customer_site_link (created_by);
 
+-- 8. Lines at the host to close ----------------------------------------------------------------
+
+-- No foreign key: a row outlives its site, which is the point.
+create table if not exists public.customer_site_closing (
+  address text not null,
+  site_id uuid not null,
+  created_at timestamptz not null default now(),
+  primary key (address, site_id)
+);
+create index if not exists customer_site_closing_created_idx on public.customer_site_closing (created_at);
+
+create or replace function public.customer_site_deleted()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  insert into public.customer_site_closing (address, site_id) values (old.address, old.id)
+  on conflict (address, site_id) do update set created_at = now();
+  return old;
+end;
+$$;
+revoke all on function public.customer_site_deleted() from public, anon, authenticated;
+drop trigger if exists customer_site_deleted on public.customer_site;
+create trigger customer_site_deleted
+  after delete on public.customer_site
+  for each row execute function public.customer_site_deleted();
+
 -- Who reads and writes ----------------------------------------------------------------------
 
 do $$
@@ -201,7 +254,7 @@ declare
   t text;
 begin
   foreach t in array array['customer_site', 'customer_site_version', 'customer_site_event', 'customer_site_photo',
-                           'customer_site_request', 'customer_site_report', 'customer_site_link'] loop
+                           'customer_site_request', 'customer_site_report', 'customer_site_link', 'customer_site_closing'] loop
     execute format('alter table public.%I enable row level security', t);
     execute format('revoke all on table public.%I from public, anon, authenticated', t);
     execute format('grant select, insert, update, delete on table public.%I to service_role', t);
@@ -216,7 +269,7 @@ begin
 end;
 $$;
 
--- 8. A workspace merge --------------------------------------------------------------------------
+-- 9. A workspace merge --------------------------------------------------------------------------
 
 create or replace function public.customer_site_merge_check()
 returns trigger

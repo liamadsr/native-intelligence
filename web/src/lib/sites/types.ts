@@ -261,6 +261,9 @@ export interface SitePhoto {
   createdAt: string
 }
 
+/** A note to the owner about it, in their home thread: texted when they are away (src/lib/reach/route-policy.ts). */
+export const SITE_NOTE_KIND = 'customer_site'
+
 /** The held call of "Put your website online?". Set by the server only; never a registry tool. */
 export const PUT_SITE_ONLINE_TOOL = 'put_site_online'
 

@@ -97,6 +97,18 @@ const clauses = (text: string): string[] => plainWords(text).split(/[,;\n]|\.\s|
 
 type Draft = { text: string; quote: string } | null
 
+const wordsIn = (text: string): string[] => plainWords(text).replace(/\d+(?:\.\d+)?(?:am|pm)?/g, ' ').match(/\p{L}[\p{L}']*/gu) ?? []
+/** Whether every word of a short fact is one of `free`, or one the quote has: "$38, best price in town" isn't a price. */
+const onlyWords = (text: string, quote: string, free: ReadonlySet<string>): boolean => {
+  const have = new Set([...wordsIn(quote), ...stems(quote)])
+  return wordsIn(text).every((w) => free.has(w) || have.has(w) || (stems(w)[0] !== undefined && have.has(stems(w)[0])))
+}
+const PRICE_WORDS = new Set(['from', 'about', 'around', 'up', 'to', 'plus', 'a', 'an', 'the', 'per', 'each', 'and', 'or', 'dollar', 'dollars'])
+const HOUR_WORDS = new Set(['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun', 'to', 'through', 'thru', 'until', 'till', 'and', 'from', 'open', 'closed', 'every', 'day', 'daily', 'days', 'a', 'week', 'am', 'pm'])
+/** Money of another country is only what the owner wrote. */
+const sameMoney = (text: string, quote: string): boolean =>
+  ([[/€|\beuros?\b/, /€|\beur(?:os?)?\b/], [/£|\bpounds?\b/, /£|\b(?:gbp|pounds?|quid)\b/]] as const).every(([in_, said]) => in_.test(plainWords(text)) === said.test(plainWords(quote)))
+
 const fact = (draft: NonNullable<Draft>, source: FactSource): Fact => ({ text: draft.text.trim(), source })
 const allIn = (part: readonly string[], whole: readonly string[]) => part.every((p) => whole.includes(p))
 
@@ -117,6 +129,7 @@ export function checkPrice(name: string, draft: Draft, known: Known): Fact | nul
   if (!clause) return null
   // "from 45" never becomes "45", nor "about 60" a promise.
   const soft = clause.match(/\b(from|about|around|up to|plus|start(?:s|ing)? (?:at|from))\b/)?.[1]
+  if (!onlyWords(draft.text, clause, PRICE_WORDS) || !sameMoney(draft.text, draft.quote)) return null
   const text = plainWords(draft.text)
   if (soft && !/\b(from|about|around|up to|plus)\b/.test(text)) {
     const word = soft.startsWith('start') ? 'from' : soft
@@ -124,6 +137,50 @@ export function checkPrice(name: string, draft: Draft, known: Known): Fact | nul
   }
   if (!soft && /\bfrom\b/.test(text)) return fact({ ...draft, text: draft.text.replace(/^\s*from\s+/i, '') }, source)
   return fact(draft, source)
+}
+
+const WEEK = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun']
+interface Opening {
+  days: Set<string>
+  times: string[]
+  closed: boolean
+}
+/** "Mon-Fri 9-5, Sat 10-2, closed Sunday": which times go with which days. */
+function openings(text: string): Opening[] {
+  const out: Opening[] = []
+  let now: Opening | null = null
+  const whole = (o: Opening) => o.days.size > 0 && (o.closed || o.times.length > 0)
+  for (const part of plainWords(text).split(/[,;\n]|\.\s|\band\b|\bbut\b/)) {
+    const days = new Set<string>()
+    for (const m of part.matchAll(/\b(mon|tue|wed|thu|fri|sat|sun)\b(?:\s*(?:-|to|through|thru|until|till)\s*(mon|tue|wed|thu|fri|sat|sun)\b)?/g)) {
+      const [from, to] = [WEEK.indexOf(m[1]), WEEK.indexOf(m[2] ?? m[1])]
+      for (let i = from; ; i = (i + 1) % 7) {
+        days.add(WEEK[i])
+        if (i === to) break
+      }
+    }
+    if (/\b(?:every day|daily|(?:7|seven) days|all week)\b|\b24\s?\/\s?7\b|\bday and night\b/.test(part)) WEEK.forEach((d) => days.add(d))
+    if (/\bweekdays?\b/.test(part)) WEEK.slice(0, 5).forEach((d) => days.add(d))
+    if (/\bweekends?\b/.test(part)) WEEK.slice(5).forEach((d) => days.add(d))
+    const next: Opening = { days, times: numbersIn(part), closed: /\b(?:closed|not open)\b/.test(part) }
+    if (!days.size && !next.times.length && !next.closed) continue
+    // A day alone after "closed Monday" is closed too; anything else starts anew once the one before is whole.
+    const joins: boolean = !!now && (!whole(now) ? !(now.closed && next.times.length) && !(next.closed && now.times.length) : now.closed && days.size > 0 && !next.times.length)
+    if (now && joins) {
+      days.forEach((d) => now!.days.add(d))
+      now.times.push(...next.times)
+      now.closed ||= next.closed
+    } else out.push((now = next))
+  }
+  return out
+}
+/** Whether each opening in `text` is one the quote gives: those times on those days, and no day it says is closed. */
+function sameOpenings(text: string, quote: string): boolean {
+  const said = openings(quote)
+  const shut = new Set(said.filter((o) => o.closed).flatMap((o) => [...o.days]))
+  // "7pm" isn't "7am".
+  const other = [...plainWords(text).matchAll(/\b(\d{1,2}(?::\d{2})?)(am|pm)\b/g)].some((m) => new RegExp(`(?<![\\d:])${m[1]}${m[2] === 'am' ? 'pm' : 'am'}\\b`).test(plainWords(quote)) && !plainWords(quote).includes(m[0]))
+  return !other && openings(text).every((o) => (o.closed ? [...o.days].every((d) => shut.has(d)) : ![...o.days].some((d) => shut.has(d)) && said.some((q) => !q.closed && allIn(o.times, q.times) && [...o.days].every((d) => q.days.has(d)))))
 }
 
 /** Hours, when every time and day in them is in the quote, and the quote isn't about another place. */
@@ -137,8 +194,7 @@ export function checkHours(place: string, draft: Draft, known: Known, others: re
   // The part of the quote about this place, when it is about several.
   const several = others.some((o) => mentions(said, o))
   const parts = several ? said.split(/[;\n]|\.\s/).filter((p) => mentions(p, place)) : [said]
-  const days = text.match(/\b(mon|tue|wed|thu|fri|sat|sun)\b/g) ?? []
-  const ok = parts.some((p) => allIn(numbersIn(text), numbersIn(p)) && days.every((d) => new RegExp(`\\b${d}\\b`).test(p)) && (!/\b(every day|daily|7 days|24)/.test(text) || /\b(every day|daily|7 days|seven days|24|day and night|all week)/.test(p)))
+  const ok = !!openings(text).length && parts.some((p) => onlyWords(text, p, HOUR_WORDS) && sameOpenings(text, p))
   return ok ? fact(draft, source) : null
 }
 
@@ -171,6 +227,24 @@ const CLAIMS: readonly RegExp[] = [
   /\bwalk[- ]?ins?\b/, /\bparking\b/, /\bwheelchair\b/, /\baccessible\b/, /\bships?\b/, /\bshipping\b/, /\bworldwide\b/, /\bnationwide\b/,
 ]
 
+const NO = /\b(?:no|not|never|nor|neither|without|cannot|\w+n't)\b/
+/** What was said and whether it was said not to be so. "Not licensed, bonded or insured" is a no to all three. */
+function saidWithNo(text: string): Array<{ text: string; no: boolean }> {
+  let before = false
+  return plainWords(text).split(/([,;\n]|\.\s|\.$|[!?]\s|\band\b|\bbut\b)/).reduce<Array<{ text: string; no: boolean }>>((out, part, i) => {
+    if (i % 2) {
+      // Only a list carries its "not" on.
+      if (part !== ',' && part !== 'and') before = false
+      return out
+    }
+    const clause = part.trim()
+    if (!clause) return out
+    const goesOn = before && clause.split(' ').length <= 3 && !/\b(?:we|i|our|my|you|it|is|are|they)\b/.test(clause)
+    before = NO.test(clause) || goesOn
+    return [...out, { text: clause, no: before }]
+  }, [])
+}
+
 const stem = (s: string) => s.replace(/[- ]/g, '').replace(/(?:ies|ed|es|s|y|ly|ing)$/, '').slice(0, 8)
 
 /** What a sentence says that we don't know; null when it is fine. */
@@ -193,9 +267,15 @@ export function unsourced(sentence: string, known: Known, allow: ReadonlySet<str
     if (n && !nums.has(n) && !allow.has(n)) return m[0]
   }
   const squeezed = have.replace(/[- ]/g, '')
+  const [said, says] = [saidWithNo(facts), saidWithNo(sentence)]
   for (const claim of CLAIMS) {
     const hit = text.match(claim)?.[0]
-    if (hit && !have.match(claim) && !squeezed.includes(stem(hit))) return hit.trim()
+    if (!hit) continue
+    if (!have.match(claim) && !squeezed.includes(stem(hit))) return hit.trim()
+    // "We don't deliver" is no source for "We deliver".
+    const where = said.filter((c) => claim.test(c.text) || c.text.replace(/[- ]/g, '').includes(stem(hit)))
+    const no = says.find((c) => claim.test(c.text))?.no ?? false
+    if (where.length && !where.some((c) => c.no === no)) return hit.trim()
   }
   for (const m of text.matchAll(/"([^"]{12,})"/g)) if (!have.includes(m[1].replace(/[.,!?]+$/, ''))) return 'a customer’s words'
   return null
@@ -268,13 +348,14 @@ export function checkPages(drafts: readonly DraftPage[], opts: { known: Known; n
           const names = b.items.map((i) => i.name)
           const items = b.items.flatMap((i) => {
             const out = {
-              name: i.name.trim(),
+              name: unsourced(i.name, known, allow) ? '' : i.name.trim(),
               address: checkAddress(i.address, known),
               hours: checkHours(i.name, i.hours, known, names.filter((n) => n !== i.name)),
               phone: checkPhone(i.phone, known),
             }
             for (const key of ['address', 'hours', 'phone'] as const) if (i[key]?.text && !out[key]) removed.push(`${i.name}: ${i[key]!.text}`)
-            return out.address || out.hours || out.phone ? [out] : []
+            if (!out.name) removed.push(i.name)
+            return out.address || out.hours || out.phone ? [{ ...out, name: out.name || out.address?.text || name }] : []
           })
           if (items.length) blocks.push({ type: 'places', title: heading(b.title, 'Where we are'), items })
           break

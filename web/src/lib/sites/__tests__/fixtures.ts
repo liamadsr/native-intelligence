@@ -73,7 +73,8 @@ export function sitesDb(tables: Tables = {}) {
   const all: Tables = {
     workspace: [{ id: WS, name: 'Fernhill Flowers' }],
     business_profile: [],
-    customer_site: [], customer_site_version: [], customer_site_event: [], customer_site_photo: [], customer_site_request: [], customer_site_report: [], customer_site_link: [],
+    member: [{ workspace_id: WS, user_id: ANA, role: 'owner', created_at: '2026-01-01T00:00:00.000Z' }],
+    customer_site: [], customer_site_version: [], customer_site_event: [], customer_site_photo: [], customer_site_request: [], customer_site_report: [], customer_site_link: [], customer_site_closing: [],
     ...tables,
   }
   const db = memoryDb(all, {

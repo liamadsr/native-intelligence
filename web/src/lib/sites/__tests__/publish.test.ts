@@ -10,14 +10,23 @@ vi.mock('../card', () => ({ closeSiteCard: vi.fn(async () => undefined) }))
 let { db, tables } = sitesDb()
 let calls: string[]
 let fail = false
+/** What happens while the files go up. */
+let during: (() => Promise<unknown>) | null = null
+let hostAway = false
 let clock: number
 const hosting: SiteHosting = {
   putVersion: async ({ files }) => {
     if (fail) throw new Error('no room')
     calls.push(`put ${files.length}`)
+    const now = during
+    during = null
+    await now?.()
   },
   setOnline: async ({ address }) => void calls.push(`online ${address}`),
-  takeOffline: async ({ address }) => void calls.push(`offline ${address}`),
+  takeOffline: async ({ address }) => {
+    if (hostAway) throw new Error('no answer')
+    calls.push(`offline ${address}`)
+  },
   status: async () => ({ line: null, visits: {}, held: 0 }),
 }
 const deps: PublishDeps = { hosting: () => hosting, ready: () => true, unpaid: async () => false, font: async () => new Uint8Array([1]), now: () => clock }
@@ -32,6 +41,8 @@ beforeEach(async () => {
   ;({ db, tables } = sitesDb())
   calls = []
   fail = false
+  during = null
+  hostAway = false
   clock = Date.now()
   await ensureSite(db, { workspaceId: WS, ownerUserId: ANA, name: 'Fernhill Flowers' })
   await updateSite(db, (await site()).id, { draft: content(), status: 'draft' })
@@ -47,7 +58,8 @@ describe('going online', () => {
   it('takes a yes for the version they looked at, and no other', async () => {
     const seen = await site()
     await draft({ notice: { text: 'New', until: null } })
-    expect(await yes(seen)).toMatchObject({ ok: true })
+    expect(await yes(seen)).toMatchObject({ code: 'STALE' })
+    expect(calls).toEqual([])
     const now = await site()
     expect(await putDraftOnline(db, now, { contentHash: '0'.repeat(64), userId: ANA, saidYes: 'app' }, deps)).toMatchObject({ code: 'STALE' })
   })
@@ -156,5 +168,96 @@ describe('its address', () => {
     await yes(await site())
     for (const a of ['taken', 'admin', 'paypal-help', 'A b']) expect((await changeAddress(db, await site(), a, deps)).ok).toBe(false)
     expect((await site()).address).toBe('fernhill-flowers')
+  })
+})
+
+describe('closing wins', () => {
+  const last = () => calls.filter((c) => !c.startsWith('put')).at(-1)
+  it('over a yes that is going up, when we take it down', async () => {
+    during = async () => takeDown(db, await site(), { userId: ANA, reason: 'reported' }, deps)
+    expect(await yes(await site())).toMatchObject({ code: 'TAKEN_DOWN' })
+    expect(last()).toBe('offline fernhill-flowers')
+    expect(await site()).toMatchObject({ status: 'taken_down', liveVersionId: null })
+  })
+  it('over a change that is going up, when its owner closes it', async () => {
+    await yes(await site())
+    const next = await draft({ phone: null })
+    during = async () => takeOffline(db, await site(), ANA, deps)
+    expect(await yes(next)).toMatchObject({ code: 'CLOSED' })
+    expect(last()).toBe('offline fernhill-flowers')
+    expect((await site()).status).toBe('offline')
+  })
+  it('over a line that was due to come down', async () => {
+    await yes(await draft({ notice: { text: 'Closed on January 1', until: '2027-01-01' } }))
+    clock = Date.parse('2027-01-02T12:00:00Z')
+    during = async () => takeOffline(db, await site(), ANA, deps)
+    await sitesPass(db, deps)
+    expect(last()).toBe('offline fernhill-flowers')
+    expect((await site()).status).toBe('offline')
+  })
+  it('over a new address', async () => {
+    await yes(await site())
+    const online = hosting.setOnline
+    hosting.setOnline = async (a) => {
+      await takeDown(db, await site(), { userId: ANA, reason: 'reported' }, deps)
+      await online(a)
+    }
+    expect((await changeAddress(db, await site(), 'fernhill', deps)).ok).toBe(false)
+    hosting.setOnline = online
+    expect(calls.lastIndexOf('offline fernhill')).toBeGreaterThan(calls.lastIndexOf('online fernhill'))
+    expect(calls).toContain('offline fernhill-flowers')
+  })
+  it('when the host doesn’t answer: it is asked until it does, and once more after that', async () => {
+    await yes(await site())
+    calls = []
+    hostAway = true
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    expect(await takeDown(db, await site(), { userId: ANA, reason: 'reported' }, deps)).toBe(false)
+    expect(await sitesPass(db, deps)).toMatchObject({ failed: 1 })
+    hostAway = false
+    clock += 5 * 60_000
+    expect(await sitesPass(db, deps)).toMatchObject({ closed: 1, failed: 0 })
+    expect(calls).toEqual(['offline fernhill-flowers'])
+    expect(tables.customer_site_closing).toEqual([])
+  })
+  it('when the run died after the host was told', async () => {
+    const s = await site()
+    tables.customer_site_closing.push({ address: s.address, site_id: s.id, created_at: new Date(clock - 5 * 60_000).toISOString() })
+    await sitesPass(db, deps)
+    expect(calls).toEqual(['offline fernhill-flowers'])
+  })
+  it('and a site that is online is never closed by an old note', async () => {
+    await yes(await site())
+    const s = await site()
+    tables.customer_site_closing.push({ address: s.address, site_id: s.id, created_at: new Date(clock - 5 * 60_000).toISOString() })
+    calls = []
+    await sitesPass(db, deps)
+    expect(calls).toEqual([])
+    expect(tables.customer_site_closing).toEqual([])
+  })
+  it('for a site whose account was deleted, its photos too', async () => {
+    const removed: string[] = []
+    ;(db as unknown as { storage: unknown }).storage = { from: () => ({ list: async (id: string) => ({ data: [{ name: `${id}-1.webp` }], error: null }), remove: async (p: string[]) => (removed.push(...p), { error: null }) }) }
+    tables.customer_site_closing.push({ address: 'gone', site_id: 'old', created_at: new Date(clock - 5 * 60_000).toISOString() })
+    await sitesPass(db, deps)
+    expect(calls).toEqual(['offline gone'])
+    expect(removed).toEqual(['old/old-1.webp'])
+  })
+})
+
+describe('what is being written meanwhile', () => {
+  it('goes on when something else goes online', async () => {
+    const making = { id: 'm2', step: 'words' as const, startedAt: new Date().toISOString() }
+    during = async () => updateSite(db, (await site()).id, { making })
+    expect(await yes(await site())).toMatchObject({ ok: true })
+    expect((await site()).making).toEqual(making)
+  })
+  it('is kept when going back to an earlier version', async () => {
+    await yes(await site())
+    const first = (await site()).liveVersionId!
+    await yes(await draft({ phone: null }))
+    during = async () => draft({ notice: { text: 'New', until: null } })
+    expect(await goBack(db, await site(), { versionId: first, userId: ANA, saidYes: 'app' }, deps)).toMatchObject({ ok: true })
+    expect(await site()).toMatchObject({ liveVersionId: first, draft: { notice: { text: 'New' } } })
   })
 })

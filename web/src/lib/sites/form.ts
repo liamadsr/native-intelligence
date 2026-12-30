@@ -17,7 +17,7 @@ import { LEAD_REPLY_EVENT } from '@/lib/inngest/lead-functions'
 import { tellDueLeads, withinLeadHours } from '@/lib/leads/notify'
 import { readLeadSettings, recordLeadContact } from '@/lib/leads/store'
 import { z } from 'zod'
-import { getSiteById } from './store'
+import { getSiteById, withOwner } from './store'
 import type { CustomerSite } from './types'
 
 export const FormPostSchema = z.object({
@@ -54,9 +54,10 @@ export type FormOutcome = 'new' | 'again' | 'refused' | 'busy'
 
 export async function receiveSiteForm(db: SupabaseClient, post: FormPostIn, deps: FormDeps = {}): Promise<FormOutcome> {
   const now = deps.now?.() ?? new Date()
-  const site = await getSiteById(db, post.siteId)
+  const found = await getSiteById(db, post.siteId)
   // A site that is gone or that we took down takes nothing more.
-  if (!site || site.status === 'taken_down') return 'refused'
+  if (!found || found.status === 'taken_down') return 'refused'
+  const site = await withOwner(db, found)
   const contact = splitContact(post.fields.contact)
   const parsed = parseQuoteForm({ name: post.fields.name, ...contact, message: post.fields.message, ...(post.fields.date ? { date: post.fields.date } : {}), submission_id: `site-${post.id}` })
   // Neither a number we can dial nor an email: nobody could answer. The host asks for one before it sends (./hosting/serve.ts), so its visitor reads "try again".
@@ -80,7 +81,8 @@ export async function receiveSiteForm(db: SupabaseClient, post: FormPostIn, deps
   }
   let leadId: string | null = null
   const makeLead = async (quote: CustomerQuote): Promise<boolean> => {
-    if (!quote.contactId) return false
+    // Their contact wasn't saved: no lead yet. The host asks again below, and nothing says "it's in Leads" before it is.
+    if (!quote.contactId) return true
     const { lead, outcome } = await recordLeadContact(db, { workspaceId: site.workspaceId, contactId: quote.contactId, userId: site.ownerUserId, source: 'form', request: requestLine(quote), at, messageId: `site-${post.id}`, offMail: true })
     leadId = lead.id
     if (outcome === 'new' || outcome === 'reopened') await (deps.tell ?? tellDueLeads)(db, [lead])
@@ -90,9 +92,17 @@ export async function receiveSiteForm(db: SupabaseClient, post: FormPostIn, deps
   // This page's owner is told by the one text below, never also by the inbox event.
   const received = await receiveQuote({ workspaceId: site.workspaceId, ownerUserId: site.ownerUserId }, parsed.quote, { ...base, takeLead: ({ quote }) => makeLead(quote) })
   if (!received.ok) throw new Error(received.error)
+  const contactId = received.quote.contactId ?? received.contactId
+  if (!contactId) throw new Error('the contact was not saved')
+  if (!received.quote.contactId) {
+    // The earlier try kept the request without its contact.
+    const { error } = await db.from('customer_quote').update({ contact_id: contactId }).eq('id', received.quote.id).eq('workspace_id', site.workspaceId)
+    if (error) throw new Error(`request not linked: ${error.message}`)
+  }
   // Stored on an earlier try that stopped before the lead: made now.
-  if (!received.created && received.quote.contactId) await makeLead(received.quote)
-  await db.from('customer_site_request').update({ quote_id: received.quote.id, contact_id: received.contactId }).eq('id', rowId)
+  if (!leadId) await makeLead({ ...received.quote, contactId })
+  const { error: linkError } = await db.from('customer_site_request').update({ quote_id: received.quote.id, contact_id: contactId }).eq('id', rowId)
+  if (linkError) throw new Error(`form post not linked: ${linkError.message}`)
   if (leadId) await (deps.reply ?? ((id: string) => inngest.send({ name: LEAD_REPLY_EVENT, data: { leadIds: [id] } })))(leadId).catch((err: unknown) => console.warn('[sites] reply not asked for:', err instanceof Error ? err.message : err))
   await textAbout(db, site, { id: rowId, sent_at: at }, received.quote, deps)
   return 'new'
@@ -139,16 +149,17 @@ export async function tellWaitingRequests(db: SupabaseClient, deps: FormDeps = {
   const { getQuote } = await import('@/lib/customers/store')
   const { data, error } = await db
     .from('customer_site_request')
-    .select('id, sent_at, workspace_id, quote_id, site:customer_site!inner(owner_user_id)')
+    .select('id, sent_at, site_id, workspace_id, quote_id')
     .is('text_claimed_at', null)
     .not('quote_id', 'is', null)
     .order('received_at')
     .limit(100)
   if (error) throw new Error(error.message)
   let told = 0
-  for (const row of (data ?? []) as unknown as Array<{ id: string; sent_at: string; workspace_id: string; quote_id: string; site: { owner_user_id: string } }>) {
-    const quote = await getQuote(db, row.workspace_id, row.quote_id)
-    if (quote && (await textAbout(db, { workspaceId: row.workspace_id, ownerUserId: row.site.owner_user_id }, row, quote, deps))) told++
+  for (const row of (data ?? []) as unknown as Array<{ id: string; sent_at: string; site_id: string; workspace_id: string; quote_id: string }>) {
+    const [quote, site] = await Promise.all([getQuote(db, row.workspace_id, row.quote_id), getSiteById(db, row.site_id)])
+    const owned = site && (await withOwner(db, site).catch(() => null))
+    if (quote && owned && (await textAbout(db, owned, row, quote, deps))) told++
   }
   return told
 }
