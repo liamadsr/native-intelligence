@@ -76,6 +76,7 @@ import {
   inboxHold,
   inboxMailById,
   inboxOpen,
+  inboxState,
   inboxOpened,
   inboxRows,
   inboxTitleOf,
@@ -86,6 +87,7 @@ import {
   useInbox,
   type InboxState,
 } from './inbox-store'
+import { toastRemovalFailed } from '@/lib/email/archive-failure'
 
 /** The keys' hint under the list. */
 export const INBOX_KEYS_HINT = 'J / K to move · Enter to open · E done · H hold until tomorrow'
@@ -439,7 +441,7 @@ export function InboxList({ s, forYouCount = 0, opts = {}, dense = false, noMatc
 }
 
 /** A mail thread alone, in the pane (EmailLayout's `single`): never the Mail page's list and reader. */
-function InboxMailThread({ threadId, onArchive, onTakeOut }: { threadId: string; onArchive: () => void; onTakeOut: MailCardOptions['onTakeOut'] }) {
+function InboxMailThread({ threadId, onArchive, onTakeOut }: { threadId: string; onArchive: (threadId: string) => void; onTakeOut: MailCardOptions['onTakeOut'] }) {
   const card = useMemo<MailCardOptions>(() => ({ initial: { folder: 'inbox', search: '', accounts: null, threadId }, fullScreen: true, single: true, onArchive, onTakeOut }), [threadId, onArchive, onTakeOut])
   return <EmailLayout card={card} />
 }
@@ -449,9 +451,20 @@ function InboxPane({ item, s, opts, children }: { item: InboxItem; s: InboxState
   // The email's own Archive (its button, or E in it) is the list's Done: the next one opens, with Undo.
   const now = useRef({ item, s, opts })
   now.current = { item, s, opts }
-  const archive = useCallback(() => settle(now.current.item, now.current.s, now.current.opts), [])
   // "Take this one out of Incoming": off the list without archiving, and the next one opens.
   const takeOut = useCallback((threadId: string, accountId: string | null) => dropFromInbox(threadId, accountId, rowsToGoOn(now.current.item, now.current.s, now.current.opts)), [])
+  // An unsubscribe's Archive can come once another item is open, or none: that email alone is done then.
+  const archive = useCallback((threadId: string) => {
+    const { item: shown, s: state, opts: open } = now.current
+    const { openKey, data } = inboxState()
+    const isThread = (i: InboxItem) => i.open.kind === 'mail' && i.open.providerThreadId === threadId
+    if (isThread(shown) && openKey === shown.key) return settle(shown, state, open)
+    const item = (data?.items ?? []).find(isThread) ?? (isThread(shown) ? shown : null)
+    if (item) return void inboxDone(item)
+    void fetch(`/api/account/email/threads/${threadId}/archive`, { method: 'POST' })
+      .catch(() => null)
+      .then((res) => (res?.ok ? undefined : toastRemovalFailed(res, 'archived')))
+  }, [])
   return (
     <div className="relative flex min-h-0 min-w-0 flex-1 flex-col" data-inbox-pane="" data-inbox-pane-kind={item.open.kind}>
       <button

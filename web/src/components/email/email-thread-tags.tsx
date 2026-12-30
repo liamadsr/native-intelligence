@@ -10,6 +10,8 @@
  *    (email_thread_index.auto_classified). The last two open a menu that says
  *    why the email is in Incoming, or only in Mail, and corrects it
  *    (./incoming-label.tsx).
+ *  - The Suspicious mark, and on a mailing list's email its Unsubscribe
+ *    (unsubscribe-button.tsx), which a phone draws on a line of its own, last.
  *  - The person's own tags (the workspace's labels, as before), each removable,
  *    and "+ Add tags", which opens the same label picker the header's tag
  *    button does.
@@ -22,6 +24,7 @@ import { cn } from '@/lib/utils'
 import { REASON_WORD, TO_RESPOND_WORD, type IncomingAction, type ThreadIncoming } from '@/lib/email/important'
 import { IncomingLabel, LABEL_PILL } from './incoming-label'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { SuspiciousChip } from './email-thread-item'
 
 export interface ThreadTagLabel {
   id: string
@@ -117,6 +120,8 @@ export function EmailThreadTags({
   picker,
   messages,
   ownAddresses,
+  trust,
+  unsubscribe,
   children,
 }: {
   metadata: { needs_reply?: boolean | null; auto_classified?: string | null }
@@ -129,6 +134,10 @@ export function EmailThreadTags({
   picker: ReactNode
   messages: ReadonlyArray<{ from: ThreadPerson; to: readonly ThreadPerson[]; cc: readonly ThreadPerson[] }>
   ownAddresses: ReadonlySet<string>
+  /** email.trust's mark on the newest message. */
+  trust?: 'suspicious' | 'injection' | null
+  /** The mailing list's Unsubscribe (UnsubscribeButton). */
+  unsubscribe?: ReactNode
   /** More chips for the row (the linked contact, the shares). */
   children?: ReactNode
 }) {
@@ -147,6 +156,9 @@ export function EmailThreadTags({
           {auto.label}
         </span>
       ) : null}
+
+      {trust && <SuspiciousChip trust={trust} />}
+      {unsubscribe}
 
       {labels.map((label) => (
         <span

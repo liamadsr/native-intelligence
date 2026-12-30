@@ -10,11 +10,15 @@ import { mailboxesForThread, ownedMailbox } from '@/lib/email/thread-mailbox'
 import { materializeSearchHit } from '@/lib/email/materialize-thread'
 import { resolveWorkForDeliverable } from '@/lib/work/resolve'
 import { deleteProviderDraft } from '@/lib/email/provider-drafts'
-import { outlookDeletedItemsId } from './email-sync'
+import { outlookDeletedItemsId, outlookFolderId } from './email-sync'
 import { clearImportantOnReply, threadIncoming } from '@/lib/email/important-store'
 import type { ThreadIncoming } from '@/lib/email/important'
 import { isPre722Error, localArchivePatch, withoutLocalArchive } from '@/lib/email/local-archive'
 import { outlookAttachmentList, outlookAttachmentMeta, outlookEventInvite } from '@/lib/email/outlook-invite'
+import { openEmailList, unsubscribeOfferOf, type OpenEmailList } from '@/lib/email/list-unsubscribe'
+import { unsubscribedFrom } from '@/lib/email/unsubscribe-memory'
+import type { UnsubscribeOffer } from '@/lib/email/unsubscribe-offer'
+import { currentThreadTrust } from '@/lib/agent-events/email'
 import { htmlToPlainText } from '@/lib/email/plain-text-to-html'
 
 // ---------------------------------------------------------------------------
@@ -82,6 +86,16 @@ export interface FullEmailThread {
     auto_classified: string | null
     linked_capture_id: string | null
   }
+  /** email.trust's mark, only while it is about the newest message. */
+  trust: 'suspicious' | 'injection' | null
+  /** The way its mailing list offers to unsubscribe; null for none, or for mail that looks like phishing. */
+  unsubscribe: UnsubscribeOffer | null
+}
+
+/** An open email's messages, and the list it came from (read from the same request). */
+interface ProviderThread {
+  messages: FullEmailMessage[]
+  list: OpenEmailList | null
 }
 
 interface SendEmailParams {
@@ -239,7 +253,7 @@ export async function fetchFullEmailThreadForClient(
   if (!token) throw new Error('No email integration connected')
 
   // Fetch messages from provider API
-  const messages = token.provider === 'google'
+  const { messages, list } = token.provider === 'google'
     ? await fetchGmailThreadFull(token.token, providerThreadId)
     : await fetchOutlookThreadFull(token.token, providerThreadId)
 
@@ -268,9 +282,15 @@ export async function fetchFullEmailThreadForClient(
       .eq('id', threadIndex.id)
   }
 
+  const accountId = (threadIndex?.account_id as string | undefined) ?? namedAccount
+  // Using a phishing email's link tells the sender the address works: no way is offered.
+  const unsubscribe: UnsubscribeOffer | null = list && threadIndex?.trust !== 'suspicious'
+    ? { ...unsubscribeOfferOf(list.method), sender: list.sender, done: await unsubscribedFrom({ userId, accountId, list: list.list, receivedAt: list.receivedAt }) }
+    : null
+
   return {
     threadId: providerThreadId,
-    accountId: (threadIndex?.account_id as string | undefined) ?? namedAccount,
+    accountId,
     mailboxEmail: token.email ?? null,
     indexId: (threadIndex?.id as string | undefined) ?? null,
     subject: messages[0]?.subject || '',
@@ -283,6 +303,8 @@ export async function fetchFullEmailThreadForClient(
       auto_classified: threadIndex?.auto_classified || null,
       linked_capture_id: threadIndex?.linked_capture_id || null,
     },
+    trust: threadIndex ? currentThreadTrust(threadIndex) : null,
+    unsubscribe,
   }
 }
 
@@ -293,7 +315,7 @@ export async function fetchFullEmailThreadForClient(
 async function fetchGmailThreadFull(
   accessToken: string,
   threadId: string,
-): Promise<FullEmailMessage[]> {
+): Promise<ProviderThread> {
   const res = await fetch(
     `https://gmail.googleapis.com/gmail/v1/users/me/threads/${threadId}?format=full`,
     { headers: { Authorization: `Bearer ${accessToken}` } },
@@ -301,9 +323,13 @@ async function fetchGmailThreadFull(
   if (!res.ok) throw new Error(`Gmail thread fetch error: ${res.status}`)
 
   const data = await res.json()
-  return (data.messages || []).map((msg: Record<string, unknown>) => {
+  const raw = (data.messages || []) as Array<Record<string, unknown>>
+  const headerOf = (msg: Record<string, unknown>) => {
     const headers = ((msg.payload as Record<string, unknown>)?.headers as Array<{ name: string; value: string }>) || []
-    const getH = (name: string) => headers.find((h) => h.name.toLowerCase() === name.toLowerCase())?.value || ''
+    return (name: string) => headers.find((h) => h.name.toLowerCase() === name.toLowerCase())?.value || ''
+  }
+  const messages = raw.map((msg): FullEmailMessage => {
+    const getH = headerOf(msg)
 
     const payload = msg.payload as Record<string, unknown>
 
@@ -330,6 +356,15 @@ async function fetchGmailThreadFull(
       ...gmailInvite(payload),
     }
   })
+  const list = openEmailList(
+    raw.map((msg, i) => ({
+      received: !((msg.labelIds as string[]) || []).some((l) => l === 'SENT' || l === 'DRAFT' || l === 'SPAM'),
+      date: messages[i].date,
+      from: messages[i].from,
+      header: headerOf(msg),
+    })),
+  )
+  return { messages, list }
 }
 
 /**
@@ -390,10 +425,10 @@ function extractGmailAttachmentMetadata(payload: Record<string, unknown>): Email
 async function fetchOutlookThreadFull(
   accessToken: string,
   conversationId: string,
-): Promise<FullEmailMessage[]> {
+): Promise<ProviderThread> {
   const [res, deletedItems] = await Promise.all([
     fetch(
-      `https://graph.microsoft.com/v1.0/me/messages?$filter=conversationId eq '${conversationId}'&$select=id,conversationId,from,replyTo,toRecipients,ccRecipients,bccRecipients,subject,receivedDateTime,body,isRead,isDraft,parentFolderId,flag,hasAttachments,attachments&$orderby=receivedDateTime asc&$top=50`,
+      `https://graph.microsoft.com/v1.0/me/messages?$filter=conversationId eq '${conversationId}'&$select=id,conversationId,from,replyTo,toRecipients,ccRecipients,bccRecipients,subject,receivedDateTime,body,isRead,isDraft,parentFolderId,flag,hasAttachments,attachments,internetMessageHeaders&$orderby=receivedDateTime asc&$top=50`,
       { headers: { Authorization: `Bearer ${accessToken}` } },
     ),
     outlookDeletedItemsId(accessToken),
@@ -419,7 +454,7 @@ async function fetchOutlookThreadFull(
       return { invite, attachments }
     }),
   )
-  return raw.map((msg, index) => {
+  const messages = raw.map((msg, index): FullEmailMessage => {
     const from = msg.from as Record<string, Record<string, string>> | undefined
     const toRecipients = (msg.toRecipients as Array<Record<string, Record<string, string>>>) || []
     const ccRecipients = (msg.ccRecipients as Array<Record<string, Record<string, string>>>) || []
@@ -467,6 +502,25 @@ async function fetchOutlookThreadFull(
       ...(invite ? { invite } : {}),
     }
   })
+  const list = openEmailList(
+    raw.map((msg, i) => {
+      const headers = (msg.internetMessageHeaders as Array<{ name?: string; value?: string }> | undefined) ?? []
+      return {
+        received: msg.isDraft !== true,
+        date: messages[i].date,
+        from: messages[i].from,
+        header: (name: string) => headers.find((h) => h.name?.toLowerCase() === name.toLowerCase())?.value ?? '',
+      }
+    }),
+  )
+  // Mail in Junk gets no way, as Gmail's Spam (left out above): using it tells
+  // a spammer the address works. Asked only for a list email; a folder that
+  // can't be told offers none.
+  if (list) {
+    const junk = await outlookFolderId(accessToken, 'junkemail')
+    if (!junk || raw.some((msg) => msg.parentFolderId === junk)) return { messages, list: null }
+  }
+  return { messages, list }
 }
 
 // ---------------------------------------------------------------------------

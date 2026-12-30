@@ -134,7 +134,7 @@ export interface MailCardOptions {
    */
   single?: boolean
   /** What Archive (the button, E) does to the open thread, in place of archiving it here: the inbox's Done. */
-  onArchive?: () => void
+  onArchive?: (threadId: string) => void
   /** Takes the thread off Incoming's list (inbox-store.ts dropFromInbox); the next one opens. */
   onTakeOut?: (threadId: string, accountId: string | null) => () => void
 }
