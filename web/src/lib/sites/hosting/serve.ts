@@ -1,6 +1,7 @@
 /**
  * What answers a customer's website: the same code on a person's own machine
- * (scripts/site-host.ts) and in the Cloudflare Worker (deploy/sites/worker.ts).
+ * or our own server (scripts/site-host.ts) and in the Cloudflare Worker
+ * (deploy/sites/worker.ts).
  * It needs nothing of the app to show a page, so a site stays up while the
  * app is down.
  *
@@ -11,8 +12,9 @@
  *                it is never in a page. When the app doesn't answer, the post
  *                is kept (SITE_LIMITS.holdDays) and handed over later, by
  *                deliverHeld; the visitor sees the same thank-you page.
- *   /__host/…    the app's four calls (hostApi), behind the same secret and
- *                only on the host's own name, never on a customer's address.
+ *   /__host/…    the app's calls (hostApi), behind the same secret and only on
+ *                the host's own name, never on a customer's address. One needs
+ *                no secret: `ask`, whether a name is one of our sites.
  *
  * Web standard Request and Response only: no Node import.
  */
@@ -226,13 +228,19 @@ const same = (a: string, b: string) => {
 }
 const ID = /^[0-9a-f-]{36}$/
 
-/** The app's calls to a host that isn't on its own disk (./worker.ts). Null: not one of them. */
+/** The app's calls to a host that isn't on its own disk (./remote.ts). Null: not one of them. */
 export async function hostApi(request: Request, ctx: ServeContext): Promise<Response | null> {
   const url = new URL(request.url)
   if (!url.pathname.startsWith('/__host/')) return null
   const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } })
   // Never on a customer's address, and never without the key.
   if ((addressOf(request.headers.get('host') ?? url.host, ctx.domain) ?? HOST_NAME) !== HOST_NAME) return missing()
+  // The web server in front on our own server, before it gets a certificate for a name
+  // (deploy/sites/server/Caddyfile). It says no more than opening the site would.
+  if (url.pathname === '/__host/ask') {
+    const address = addressOf(url.searchParams.get('domain'), ctx.domain)
+    return address && (await ctx.store.live(address)) ? json(200, { ours: true }) : json(404, { ours: false })
+  }
   if (!ctx.key || !same(request.headers.get('authorization') ?? '', `Bearer ${ctx.key}`)) return json(401, { error: 'no' })
   const [what, a, b] = url.pathname.slice('/__host/'.length).split('/').map(decodeURIComponent)
   if (what === 'files' && ID.test(a ?? '') && ID.test(b ?? '')) {
@@ -246,6 +254,7 @@ export async function hostApi(request: Request, ctx: ServeContext): Promise<Resp
     }
     if (request.method === 'GET') return json(200, { there: await ctx.store.hasFile(key) })
   }
+  if (what === 'waiting' && request.method === 'GET') return json(200, { count: (await ctx.store.held()).length })
   if (what === 'live' && addressOf(`${a}.${ctx.domain}`, ctx.domain)) {
     if (request.method === 'PUT') {
       const line = (await request.json().catch(() => null)) as LiveLine | null

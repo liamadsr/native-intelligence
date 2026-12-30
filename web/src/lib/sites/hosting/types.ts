@@ -9,9 +9,13 @@
  *   takeOffline  the same line, saying the site is closed
  *   status       what that line says now, and the visits counted
  *
+ * and two more for moving to another host (../move.ts): keepClosed, waiting.
+ *
  * Local files are the default (./local.ts, served by scripts/site-host.ts);
- * a Cloudflare Worker when SITES_HOST_URL is set (./worker.ts,
- * deploy/sites/). Both serve through ./serve.ts.
+ * another machine when SITES_HOST_URL is set (./remote.ts): Cloudflare or our
+ * own server, deploy/sites/. All serve through ./serve.ts. Nothing here is
+ * the only copy of a site: its versions, photos and address are in our own
+ * database, and any host can be filled from it.
  */
 import type { SiteFile } from '../render'
 
@@ -36,7 +40,11 @@ export interface SiteHosting {
   setOnline(args: { address: string; siteId: string; versionId: string }): Promise<void>
   /** Only a line that is this site's: the address may be somebody else's by now. */
   takeOffline(args: { address: string; siteId: string }): Promise<void>
+  /** A line that says closed, also on a host that never had this site. */
+  keepClosed(args: { address: string; siteId: string; versionId: string }): Promise<void>
   status(args: { address: string }): Promise<HostStatus>
+  /** Form posts waiting here for the app, of every site. */
+  waiting(): Promise<number>
 }
 
 /** One form post, as the host hands it to the app (POST /api/sites/form). */

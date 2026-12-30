@@ -1,0 +1,20 @@
+{
+	# A certificate only for a name that is one of our sites, asked for at its first visit.
+	on_demand_tls {
+		ask http://sites:4480/__host/ask
+	}
+}
+
+# Visitors.
+https://*.{$SITES_DOMAIN} {
+	tls {
+		on_demand
+	}
+	encode zstd gzip
+	reverse_proxy sites:4480
+}
+
+# The app's calls: this server's own name, so they arrive before any site's address does.
+{$HOST_NAME} {
+	reverse_proxy sites:4480
+}

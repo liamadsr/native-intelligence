@@ -1,13 +1,14 @@
 /**
- * The Cloudflare host (deploy/sites/), used when SITES_HOST_URL is set. The
- * app holds one key and talks to the Worker; only the Worker touches the
- * bucket and the lines, so the app needs no Cloudflare account of its own.
+ * A host somewhere else, used when SITES_HOST_URL is set. The app holds one
+ * key and makes the calls ./serve.ts answers (hostApi). It can't tell who is
+ * there: the Cloudflare Worker (deploy/sites/worker.ts) and our own server
+ * (scripts/site-host.ts) answer with the same code.
  */
 import type { HostStatus, SiteHosting } from './types'
 
 const TIMEOUT_MS = 20_000
 
-export function workerHosting(opts: { url: string; key: string; fetch?: typeof fetch }): SiteHosting {
+export function remoteHosting(opts: { url: string; key: string; fetch?: typeof fetch }): SiteHosting {
   const base = opts.url.replace(/\/+$/, '')
   const call = async (path: string, init: RequestInit = {}): Promise<unknown> => {
     const res = await (opts.fetch ?? fetch)(`${base}/__host/${path}`, { ...init, headers: { authorization: `Bearer ${opts.key}`, ...(init.headers as Record<string, string>) }, signal: AbortSignal.timeout(TIMEOUT_MS) })
@@ -27,6 +28,8 @@ export function workerHosting(opts: { url: string; key: string; fetch?: typeof f
       const now = await status(address)
       if (now.line?.siteId === siteId && now.line.state !== 'closed') await line(address, { ...now.line, state: 'closed', at: new Date().toISOString() })
     },
+    keepClosed: async ({ address, siteId, versionId }) => void (await line(address, { siteId, versionId, state: 'closed', at: new Date().toISOString() })),
     status: ({ address }) => status(address),
+    waiting: async () => Number(((await call('waiting')) as { count: number }).count),
   }
 }

@@ -130,13 +130,17 @@ the agent's tools, `src/lib/ai/tools/my-website.ts`; migration 755). Four rules 
   claim carries the owner's or the profile's words for it. A new kind of fact needs its own check there.
 - **A yes is for one exact version** (`content_hash`), given on the page, on a card or by text.
   Nothing but `publish.ts` puts a version online, and it checks safety again (`check-safety.ts`).
+  `move.ts` only copies what is online to another host.
 - **A visitor's words are outside text** (`form.ts`): they make a lead and a text to the owner,
   and never reach an agent as instructions.
 
 The host is a process of its own behind `hosting/types.ts`, and serves sites and keeps forms
 while the app is away. On your machine: `npm run sites:local`. In production: not set up yet,
-[`../deploy/sites/README.md`](../deploy/sites/README.md). Making a new site from someone's
-existing one is designed separately; `src/lib/website` (a site hosted elsewhere) is another feature.
+[`../deploy/sites/README.md`](../deploy/sites/README.md). It starts on Cloudflare and has to stay
+easy to move to our own server (the owner's decision, 2026-12-30): only `deploy/sites/worker.ts` and
+`wrangler.toml` depend on Cloudflare, and no site may exist only on a host (`move.ts` fills any host
+from our database). Making a new site from someone's existing one is designed separately;
+`src/lib/website` (a site hosted elsewhere) is another feature.
 
 ### Testing
 

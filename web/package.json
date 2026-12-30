@@ -28,6 +28,7 @@
     "eval": "cd evals/chat-agent && node --env-file-if-exists=../../.env.evals ../../node_modules/eve/bin/eve.js eval --url \"${EVE_EVAL_URL:-http://localhost:3001/eve/chat-agent}\"",
     "eval:safety": "npm run eval -- safety",
     "sites:local": "tsx --env-file-if-exists=.env.local scripts/site-host.ts",
+    "sites:build": "esbuild scripts/site-host.ts --bundle --platform=node --target=node24 --format=esm --outfile=../deploy/sites/server/site-host.mjs",
     "eval:fixture": "tsx scripts/eval-fixture.ts",
     "e2e": "playwright test",
     "e2e:ui": "playwright test --ui",

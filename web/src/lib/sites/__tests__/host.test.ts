@@ -3,45 +3,19 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { bucketStore, type Bucket } from '../../../../../deploy/sites/worker'
+import { bucketStore } from '../../../../../deploy/sites/worker'
 import { hostingOver, localStore } from '../hosting/local'
 import { deliverHeld, hostApi, serveSite, type ServeContext } from '../hosting/serve'
-import { workerHosting } from '../hosting/worker'
+import { remoteHosting } from '../hosting/remote'
 import type { SiteStore } from '../hosting/types'
 import { renderFiles, TRAP_FIELD } from '../render'
+import { fakeBucket } from './fake-bucket'
 import { content } from './fixtures'
 
 const SITE = 'aaaaaaaa-0000-4000-8000-000000000001'
 const V1 = 'bbbbbbbb-0000-4000-8000-000000000001'
 const V2 = 'bbbbbbbb-0000-4000-8000-000000000002'
 const DOMAIN = 'sites.test'
-
-function fakeBucket(): Bucket {
-  const all = new Map<string, { body: Uint8Array; etag: string; type?: string }>()
-  let n = 0
-  const out = (key: string) => {
-    const o = all.get(key)
-    return o ? { key, etag: o.etag, httpMetadata: { contentType: o.type }, json: async <T,>() => JSON.parse(new TextDecoder().decode(o.body)) as T, arrayBuffer: async () => new Uint8Array(o.body).buffer } : null
-  }
-  return {
-    get: async (k) => out(k),
-    head: async (k) => out(k),
-    async put(k, v, o) {
-      const now = all.get(k)
-      if (o?.onlyIf?.etagMatches && now?.etag !== o.onlyIf.etagMatches) return null
-      if (o?.onlyIf?.etagDoesNotMatch && now) return null
-      all.set(k, { body: typeof v === 'string' ? new TextEncoder().encode(v) : v, etag: String(++n), type: o?.httpMetadata?.contentType })
-      return out(k)
-    },
-    delete: async (k) => void all.delete(k),
-    // Two at a time, so paging is walked.
-    async list({ prefix, cursor }) {
-      const keys = [...all.keys()].filter((k) => k.startsWith(prefix)).sort()
-      const from = Number(cursor ?? 0)
-      return { objects: keys.slice(from, from + 2).map((k) => out(k)!), truncated: from + 2 < keys.length, cursor: String(from + 2) }
-    },
-  }
-}
 
 describe.each(['disk', 'bucket'])('the host on a %s', (kind) => {
   let dir: string
@@ -150,6 +124,11 @@ describe.each(['disk', 'bucket'])('the host on a %s', (kind) => {
     app.mockImplementation(async (_: string, i: RequestInit) => new Response('{}', { status: JSON.parse(i.body as string).siteId === SITE ? 429 : 200 }))
     expect(await deliverHeld(ctx)).toMatchObject({ delivered: 1, waiting: 3 })
   })
+  it('says which names are ours before a certificate is asked for, and only that', async () => {
+    const may = async (domain: string) => (await hostApi(new Request(`http://sites:4480/__host/ask?domain=${domain}`, { headers: { host: 'sites:4480' } }), ctx))?.status
+    expect(await may(`fernhill.${DOMAIN}`)).toBe(200)
+    for (const other of [`nobody.${DOMAIN}`, DOMAIN, 'fernhill.elsewhere.test', `a.fernhill.${DOMAIN}`, '']) expect(await may(other)).toBe(404)
+  })
   it('refuses a form that says it comes from nowhere real', async () => expect((await send(good, { origin: 'not a place' })).status).toBe(403))
   it('closes only a line that is this site’s', async () => {
     await hostingOver(store).takeOffline({ address: 'fernhill', siteId: SITE.replace(/.$/, '9') })
@@ -161,8 +140,8 @@ describe.each(['disk', 'bucket'])('the host on a %s', (kind) => {
     await ask('/', { headers: { 'user-agent': 'SomeBot/1.0' } })
     expect(await store.visits(SITE)).toEqual({ '2026-12-30': 2 })
   })
-  it('answers the app’s four calls with the key, and nobody without it', async () => {
-    const via = (key: string) => workerHosting({ url: `https://host.${DOMAIN}`, key, fetch: (async (u: string, i?: RequestInit) => (await hostApi(new Request(u, { ...i, headers: { host: `host.${DOMAIN}`, ...(i?.headers as Record<string, string>) } }), ctx)) ?? new Response('', { status: 404 })) as typeof fetch })
+  it('answers the app’s calls with the key, and nobody without it', async () => {
+    const via = (key: string) => remoteHosting({ url: `https://host.${DOMAIN}`, key, fetch: (async (u: string, i?: RequestInit) => (await hostApi(new Request(u, { ...i, headers: { host: `host.${DOMAIN}`, ...(i?.headers as Record<string, string>) } }), ctx)) ?? new Response('', { status: 404 })) as typeof fetch })
     const hosting = via(ctx.key)
     const V3 = V2.replace(/2$/, '3')
     await hosting.putVersion({ siteId: SITE, versionId: V3, files: [{ path: '/', type: 'text/html; charset=utf-8', body: '<p>third</p>' }] })
@@ -171,6 +150,13 @@ describe.each(['disk', 'bucket'])('the host on a %s', (kind) => {
     expect((await hosting.status({ address: 'fernhill' })).line).toMatchObject({ versionId: V3, state: 'online' })
     await hosting.takeOffline({ address: 'fernhill', siteId: SITE })
     expect((await ask()).status).toBe(503)
+    app.mockRejectedValue(new Error('refused'))
+    await hosting.setOnline({ address: 'fernhill', siteId: SITE, versionId: V1 })
+    await send(good)
+    expect(await hosting.waiting()).toBe(1)
+    await hosting.keepClosed({ address: 'never-here', siteId: SITE, versionId: V1 })
+    expect((await ask('/', { host: `never-here.${DOMAIN}` })).status).toBe(503)
+    await expect(via('wrong').waiting()).rejects.toThrow()
     await expect(via('wrong').setOnline({ address: 'fernhill', siteId: SITE, versionId: V1 })).rejects.toThrow()
     // Never on a customer's own address.
     expect((await hostApi(new Request(`https://fernhill.${DOMAIN}/__host/live/fernhill`, { headers: { host: `fernhill.${DOMAIN}`, authorization: `Bearer ${ctx.key}` } }), ctx))?.status).toBe(404)

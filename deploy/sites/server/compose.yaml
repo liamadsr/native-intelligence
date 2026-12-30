@@ -1,0 +1,33 @@
+# Customers' websites on a server of our own (../README.md, "On our own server").
+# One Node process with one file (site-host.mjs, from `npm run sites:build` in web/),
+# and Caddy in front for https. No database: the app fills it from its own.
+services:
+  sites:
+    image: node:24-alpine
+    command: ["node", "/site-host.mjs"]
+    restart: unless-stopped
+    user: "1000:1000"
+    read_only: true
+    environment:
+      SITES_DOMAIN: ${SITES_DOMAIN:?the domain customers' sites are on}
+      SITES_HOST_KEY: ${SITES_HOST_KEY:?the same key as in the app's .env}
+      NEXT_PUBLIC_APP_URL: ${APP_URL:?https://the-app}
+      SITES_LOCAL_DIR: /data
+      SITES_BIND: 0.0.0.0
+      SITES_PORT: "4480"
+    volumes:
+      - ./site-host.mjs:/site-host.mjs:ro
+      - ./data:/data
+  web:
+    image: caddy:2.11-alpine
+    restart: unless-stopped
+    depends_on: [sites]
+    ports: ["80:80", "443:443"]
+    environment:
+      SITES_DOMAIN: ${SITES_DOMAIN}
+      HOST_NAME: ${HOST_NAME:?this server's own name, not under SITES_DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy:/data
+volumes:
+  caddy:

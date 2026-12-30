@@ -84,7 +84,7 @@ export function localStore(root: string): SiteStore {
   }
 }
 
-/** The four calls over a store the app can reach itself. */
+/** The app's calls over a store the app can reach itself. */
 export function hostingOver(store: SiteStore): SiteHosting {
   return {
     async putVersion({ siteId, versionId, files }) {
@@ -96,6 +96,8 @@ export function hostingOver(store: SiteStore): SiteHosting {
       const line = await store.live(address)
       if (line?.siteId === siteId && line.state !== 'closed') await store.setLive(address, { ...line, state: 'closed', at: new Date().toISOString() })
     },
+    keepClosed: ({ address, siteId, versionId }) => store.setLive(address, { siteId, versionId, state: 'closed', at: new Date().toISOString() }),
+    waiting: async () => (await store.held()).length,
     async status({ address }): Promise<HostStatus> {
       const line = await store.live(address)
       return { line, visits: line ? await store.visits(line.siteId) : {}, held: line ? await store.heldCount(line.siteId) : 0 }

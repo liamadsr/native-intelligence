@@ -91,7 +91,7 @@ interface OnlineArgs {
  * nothing. Two plain updates, because PostgREST refuses an `or` over a column
  * an update doesn't return.
  */
-async function claim(db: SupabaseClient, siteId: string, at: number): Promise<string | null> {
+export async function claim(db: SupabaseClient, siteId: string, at: number): Promise<string | null> {
   const turn = new Date(at).toISOString()
   const take = () => db.from('customer_site').update({ publishing_at: turn }).eq('id', siteId).neq('status', 'taken_down')
   for (const query of [take().is('publishing_at', null), take().lt('publishing_at', new Date(at - CLAIM_MS).toISOString())]) {
@@ -102,13 +102,13 @@ async function claim(db: SupabaseClient, siteId: string, at: number): Promise<st
   return null
 }
 
-type Line = { address: string; siteId: string }
+export type Line = { address: string; siteId: string }
 /** Written before the host's line may change: if that run dies, or the site is closed or deleted meanwhile, the pass closes the line. */
-async function willCheck(db: SupabaseClient, line: Line, at: number): Promise<void> {
+export async function willCheck(db: SupabaseClient, line: Line, at: number): Promise<void> {
   const { error } = await db.from('customer_site_closing').upsert({ address: line.address, site_id: line.siteId, created_at: new Date(at).toISOString() }, { onConflict: 'address,site_id' })
   if (error) throw new Error(`line not noted: ${error.message}`)
 }
-async function checked(db: SupabaseClient, line: Line): Promise<void> {
+export async function checked(db: SupabaseClient, line: Line): Promise<void> {
   const { error } = await db.from('customer_site_closing').delete().eq('address', line.address).eq('site_id', line.siteId)
   if (error) console.warn('[sites] line still noted:', error.message)
 }
@@ -143,7 +143,7 @@ async function closeLine(db: SupabaseClient, line: Line, notedAt: number, deps: 
     if (turn) await updateSite(db, line.siteId, { publishing_at: null }, { publishingAt: turn })
   }
 }
-async function closeNow(db: SupabaseClient, line: Line, deps: PublishDeps): Promise<boolean> {
+export async function closeNow(db: SupabaseClient, line: Line, deps: PublishDeps): Promise<boolean> {
   const now = (deps.now ?? Date.now)()
   await willCheck(db, line, now)
   return closeLine(db, line, now, deps)

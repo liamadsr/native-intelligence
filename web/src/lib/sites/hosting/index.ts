@@ -2,8 +2,8 @@
 import { DEFAULT_APP_URL } from '@/lib/app-url'
 import path from 'node:path'
 import { hostingOver, localStore } from './local'
+import { remoteHosting } from './remote'
 import type { SiteHosting } from './types'
-import { workerHosting } from './worker'
 
 /** On a person's own machine: `*.localhost` is this machine in every browser. */
 export const LOCAL_SITES_DOMAIN = 'localhost:4480'
@@ -38,10 +38,38 @@ export function hostingReady(): boolean {
   return process.env.NODE_ENV !== 'production' || !!env('SITES_LOCAL_DIR')
 }
 
-export function siteHosting(): SiteHosting {
-  const url = env('SITES_HOST_URL')
-  if (!url) return hostingOver(localStore(localSitesDir()))
+/** The host visitors are on, and the one we are moving to or have just left (SITES_SECOND_HOST_URL). */
+export type WhichHost = 'current' | 'second'
+
+export function hostOf(which: WhichHost): SiteHosting | null {
+  const url = env(which === 'current' ? 'SITES_HOST_URL' : 'SITES_SECOND_HOST_URL')
+  if (!url) return which === 'current' ? hostingOver(localStore(localSitesDir())) : null
   const key = sitesKey()
   if (!key) throw new Error('SITES_HOST_KEY is not set')
-  return workerHosting({ url, key })
+  return remoteHosting({ url, key })
+}
+
+/**
+ * Two hosts kept the same while visitors move from one to the other: every
+ * change goes to both, and counts only when both took it. One that didn't
+ * answer never keeps the other from closing a site.
+ */
+export function bothHosts(current: SiteHosting, second: SiteHosting): SiteHosting {
+  const both = async (ask: (host: SiteHosting) => Promise<void>) => {
+    for (const done of await Promise.allSettled([ask(current), ask(second)])) if (done.status === 'rejected') throw done.reason
+  }
+  return {
+    putVersion: (a) => both((h) => h.putVersion(a)),
+    setOnline: (a) => both((h) => h.setOnline(a)),
+    takeOffline: (a) => both((h) => h.takeOffline(a)),
+    keepClosed: (a) => both((h) => h.keepClosed(a)),
+    status: (a) => current.status(a),
+    waiting: async () => (await current.waiting()) + (await second.waiting()),
+  }
+}
+
+export function siteHosting(): SiteHosting {
+  const current = hostOf('current')!
+  const second = hostOf('second')
+  return second ? bothHosts(current, second) : current
 }

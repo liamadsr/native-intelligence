@@ -1,5 +1,6 @@
 /**
- * The websites' host on a person's own machine: `npm run sites:local`.
+ * The websites' host on a person's own machine, `npm run sites:local`, and on
+ * a server of our own (deploy/sites/server; one file from `npm run sites:build`).
  *
  * A process of its own, so customers' websites stay up while the app is down.
  * It serves what the app wrote to SITES_LOCAL_DIR (default: web/.sites) on
@@ -8,7 +9,7 @@
  * app doesn't answer it keeps them, and asks again every SITES_RETRY_SECONDS
  * (default: 20). Needs SITES_HOST_KEY, the same as the app's.
  *
- * In production the same code answers from the Cloudflare Worker (deploy/sites).
+ * The Cloudflare Worker (deploy/sites/worker.ts) answers with the same code.
  */
 import { createServer } from 'node:http'
 import path from 'node:path'
@@ -20,6 +21,8 @@ const env = (name: string, or = '') => process.env[name]?.trim() || or
 const domain = env('SITES_DOMAIN', 'localhost:4480').toLowerCase()
 const port = Number(env('SITES_PORT', domain.split(':')[1] ?? '4480'))
 const key = env('SITES_HOST_KEY')
+// On a server the web server in front does https, so the request itself doesn't say so.
+const scheme = /^localhost(?::|$)/.test(domain) ? 'http' : 'https'
 if (!key) {
   console.error('Set SITES_HOST_KEY to any long random text, the same for the app and this host.')
   process.exit(1)
@@ -36,7 +39,7 @@ const server = createServer(async (req, res) => {
     const headers = new Headers()
     for (const [k, v] of Object.entries(req.headers)) if (v !== undefined) headers.set(k, Array.isArray(v) ? v.join(', ') : v)
     const hasBody = req.method !== 'GET' && req.method !== 'HEAD'
-    const request = new Request(new URL(req.url ?? '/', `http://${req.headers.host ?? domain}`), {
+    const request = new Request(new URL(req.url ?? '/', `${scheme}://${req.headers.host ?? domain}`), {
       method: req.method,
       headers,
       ...(hasBody ? { body: Readable.toWeb(req) as ReadableStream<Uint8Array>, duplex: 'half' } : {}),
@@ -50,7 +53,7 @@ const server = createServer(async (req, res) => {
     res.end()
   }
 })
-server.listen(port, env('SITES_BIND', '127.0.0.1'), () => console.log(`Websites are on http://<address>.${domain}, and forms go to ${ctx.app}`))
+server.listen(port, env('SITES_BIND', '127.0.0.1'), () => console.log(`Websites are on ${scheme}://<address>.${domain}, and forms go to ${ctx.app}`))
 
 let handing = false
 const timer = setInterval(async () => {
