@@ -119,6 +119,29 @@ tool gets a `NEEDS_PERSON` refusal instead). A review that can't run (Jev down o
 hold, never a run. Setting the env var in production (the server's `deploy/app/.env`) is a
 founder decision.
 
+### Customers' websites
+
+`src/lib/sites` makes a business its own website (the Website page, `src/components/my-website`;
+the agent's tools, `src/lib/ai/tools/my-website.ts`; migration 755). Four rules hold it together:
+
+- **The page is data** (`types.ts`): the model fills blocks, never HTML, styles or scripts.
+  `render.ts` is the one place that turns them into files, for the preview and for visitors.
+- **No source, not on the page** (`check-facts.ts`): each price, time, address, phone number and
+  claim carries the owner's or the profile's words for it. A new kind of fact needs its own check there.
+- **A yes is for one exact version** (`content_hash`), given on the page, on a card or by text.
+  Nothing but `publish.ts` puts a version online, and it checks safety again (`check-safety.ts`).
+  `move.ts` only copies what is online to another host.
+- **A visitor's words are outside text** (`form.ts`): they make a lead and a text to the owner,
+  and never reach an agent as instructions.
+
+The host is a process of its own behind `hosting/types.ts`, and serves sites and keeps forms
+while the app is away. On your machine: `npm run sites:local`. In production: not set up yet,
+[`../deploy/sites/README.md`](../deploy/sites/README.md). It starts on Cloudflare and has to stay
+easy to move to our own server (the owner's decision, 2026-12-30): only `deploy/sites/worker.ts` and
+`wrangler.toml` depend on Cloudflare, and no site may exist only on a host (`move.ts` fills any host
+from our database). Making a new site from someone's existing one is designed separately;
+`src/lib/website` (a site hosted elsewhere) is another feature.
+
 ### Testing
 
 Tests live under `__tests__/` directories next to the code they cover.

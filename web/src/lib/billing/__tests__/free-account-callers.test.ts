@@ -35,6 +35,8 @@ describe('callers that let a free account through', () => {
       "src/lib/inngest/dreamer.ts: 'dreamer'",
       "src/lib/inngest/look-ahead.ts: 'briefings'",
       "src/lib/inngest/memory-capture-functions.ts: 'memory'",
+      // A customer's website: runUtilityTask sends it to their own agent, or refuses.
+      "src/lib/sites/write.ts: 'drafts'",
     ].sort())
   })
 

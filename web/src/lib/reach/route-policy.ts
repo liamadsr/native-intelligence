@@ -38,6 +38,7 @@ import {
 import { LOOK_AHEAD_MESSAGE_KIND } from '@/lib/look-ahead/message-kind'
 import { CUSTOMER_REMINDER_MESSAGE_KIND, CUSTOMER_REMINDER_ROUTES_KEY } from '@/lib/customers/reminder-message'
 import { MEETING_ASK_MESSAGE_KIND } from '@/lib/meeting-agent/message-kind'
+import { SITE_NOTE_KIND } from '@/lib/sites/types'
 import { lookAheadTextKey } from '@/lib/look-ahead/message'
 import { isIsoInstant, isUuid } from '@/lib/presence/presence'
 import type { ReachRefType } from './notice'
@@ -60,7 +61,7 @@ export const ROUTED_HOME_TURN_REASONS: ReadonlySet<HomeTurnReason> = new Set<Hom
  * query. Everything else in the thread (report chips, guest activity lines,
  * batched suggestions, an approval's result) never routes.
  */
-export const ROUTED_MESSAGE_KINDS = [HOME_TURN_KIND, LOOK_AHEAD_MESSAGE_KIND, GUEST_MESSAGE_KIND, GUEST_REQUEST_KIND, ASK_MESSAGE_KIND, CUSTOMER_REMINDER_MESSAGE_KIND, MEETING_ASK_MESSAGE_KIND] as const
+export const ROUTED_MESSAGE_KINDS = [HOME_TURN_KIND, LOOK_AHEAD_MESSAGE_KIND, GUEST_MESSAGE_KIND, GUEST_REQUEST_KIND, ASK_MESSAGE_KIND, CUSTOMER_REMINDER_MESSAGE_KIND, MEETING_ASK_MESSAGE_KIND, SITE_NOTE_KIND] as const
 
 /** The home-turn reasons whose writer already put a notification on the face (agent_digest, agent_check_in): no banner of the router's. */
 const NOTIFYING_REASONS: ReadonlySet<string> = new Set(['digest', 'check_in'])
@@ -92,7 +93,7 @@ export interface RouteRow {
   ui_message: { id?: unknown; parts?: unknown; metadata?: Record<string, unknown> | null } | null
 }
 
-export type RouteKind = 'home_turn' | 'look_ahead' | 'guest_message' | 'guest_request' | 'approval_ask' | 'customer_reminder' | 'meeting_ask'
+export type RouteKind = 'home_turn' | 'look_ahead' | 'guest_message' | 'guest_request' | 'approval_ask' | 'customer_reminder' | 'meeting_ask' | 'customer_site'
 
 /** What a message is claimed under in reach_notice: one send per thing and channel. */
 export interface RouteRef {
@@ -270,6 +271,13 @@ export function routeOf(row: RouteRow, userId: string, nowMs: number = Date.now(
       const text = typeof line?.text === 'string' ? line.text.trim() : ''
       if (!text) return NEVER
       return { routes: true, kind: 'meeting_ask', ref: { type: 'home_message', id: row.id }, text, textable: true, notifies: false, approvalIds: [], urgentBy: urgentByOf(meta) }
+    }
+    case SITE_NOTE_KIND: {
+      // About the website we make for them (src/lib/sites/make.ts): a question, or why it isn't online.
+      const line = Array.isArray(parts) ? (parts as Array<{ type?: unknown; text?: unknown }>).find((p) => p?.type === 'text' && typeof p.text === 'string') : undefined
+      const text = typeof line?.text === 'string' ? line.text.trim() : ''
+      if (!text) return NEVER
+      return { routes: true, kind: 'customer_site', ref: { type: 'home_message', id: row.id }, text, textable: true, notifies: false, approvalIds: [], urgentBy: null }
     }
     default:
       return NEVER

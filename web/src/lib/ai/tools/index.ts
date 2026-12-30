@@ -88,6 +88,7 @@ import { createMemoryTools } from './memory'
 import { createNowTools, type NowToolContext } from './now'
 import { createGettingStartedTools } from './getting-started'
 import { createTextSetupTools } from './text-setup'
+import { createMyWebsiteTools } from './my-website'
 import { createWebsiteTools } from './website'
 import { createSeoTools } from './seo'
 import { createSeoAiVisibilityTools } from './seo-ai-visibility'
@@ -260,6 +261,13 @@ export interface CreateToolsOptions {
    * its address, and how long an edit request may be.
    */
   remoteTurn?: boolean
+  /**
+   * The person's own newest messages in this turn's chat, from the verified
+   * turn (the chat tool route): what the website tools check "they said"
+   * against (./my-website.ts). Absent everywhere else, where nothing counts as
+   * their words.
+   */
+  personWords?: readonly string[]
   /**
    * Nobody asked for this draft in a chat: a work run's own turns, an
    * unattended loop (A6 review). create_email_draft then refuses a reply on a
@@ -704,6 +712,8 @@ export function createTools(
     ...createTextSetupTools(userId, supabase, workspaceId, { unattended: options?.unattended === true, textTurn: options?.textTurn === true }),
     // editGrants as the table tools get it: a guest's or a linked agent's turn never wires a site to a table it reaches only by a grant.
     ...createWebsiteTools(userId, supabase, workspaceId, { unattended: options?.unattended === true, remoteTurn: options?.remoteTurn === true, editGrants }),
+    // The website we make and host for them (src/lib/sites). See ./my-website.ts.
+    ...createMyWebsiteTools(userId, supabase, workspaceId, { unattended: options?.unattended === true, personWords: options?.personWords }),
     // SEO (src/lib/seo): the site audit. Our own crawl of a public site, so nothing to confirm and a loop may run it. See ./seo.ts.
     ...createSeoTools(userId, supabase, workspaceId),
     ...createSeoAiVisibilityTools(userId, supabase, workspaceId, { unattended: options?.unattended === true }),

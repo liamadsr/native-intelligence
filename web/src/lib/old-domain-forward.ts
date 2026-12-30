@@ -119,12 +119,14 @@ export const ROUTES: Readonly<Record<string, RouteRule>> = {
   pricing: page('Marketing page.'),
   'release-notes': page('Marketing page.'),
   'replace-apps': page('Marketing page.'),
+  'report-a-website': page('Reports a website we host for a customer; its form posts to the API of the domain it was loaded from.'),
   roadmap: page('Marketing page.'),
   s: page('A shared page; "create an account to comment" signs in on the domain it was opened on.'),
   sales: page('Marketing page.'),
   scribe: page('Marketing page.'),
   t: page('The times a guest was offered; picking one posts to the API of the domain it was loaded from.'),
   vs: page('Comparison pages.'),
+  w: page('The owner\'s own look at their website before it is online (/w/<code>); it reads and adds photos through the API of the domain it was loaded from.'),
 
   // Kept on the old domain while the SMS campaign names it.
   privacy: held(SMS_CAMPAIGN),
@@ -201,10 +203,13 @@ export const API_FAMILIES: Readonly<Record<string, string>> = {
   'release-notes': 'Release notes as data.',
   search: 'The documentation\'s search box.',
   share: 'Shared pages\' comments (a session cookie of that domain).',
+  'site-font': 'The fonts of a customer\'s website, for the preview in the app.',
+  sites: 'Customers\' websites: their host hands over form posts (a Bearer key; it refuses any redirect), and the report page\'s form (POST).',
   sky: 'The marketing pages\' sky, from the caller\'s location headers.',
   slack: 'Slack\'s events and interactivity, passed on by the connector service.',
   twilio: 'The text-message service\'s webhooks, signed over the address it called.',
   version: 'Open windows and the desktop app, to notice a new deployment.',
+  w: 'The page behind an owner\'s website link (/w/<code>): the draft and its photos, no session.',
   website: 'A business\'s own WordPress site handing back the login its owner approved (api/website/wordpress/callback, migration 724): a redirect to the app\'s address the connect link named, with the person\'s session cookie of that domain.',
   webhooks: 'Outside services\' webhooks (mail push, payments, issue trackers, code hosts), signed or registered per address.',
 }

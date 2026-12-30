@@ -452,6 +452,13 @@ export const TOOL_CATEGORIES: ToolCategory[] = [
       { name: 'wire_website_form', sideEffect: 'automation-write', label: 'Wire Website Form', description: "Open a pull request that makes the website's form also send requests to the business; live only on the owner's yes" },
       { name: 'change_website', sideEffect: 'automation-write', label: 'Change Website', description: "Make a change the owner asked for on their website, as a pull request; live only on the owner's yes" },
       { name: 'undo_website_change', sideEffect: 'automation-write', label: 'Undo Website Change', description: "Undo the last website change, as a pull request; live only on the owner's yes" },
+      // The website we make and host for them (src/lib/sites, src/lib/ai/tools/my-website.ts). None puts anything
+      // online: the server raises the owner's own card for each version (src/lib/sites/approval.ts).
+      { name: 'get_my_website', sideEffect: 'read', label: 'Get My Website', description: "Where the website you made for the business stands: online or not, what waits for a yes, its earlier versions" },
+      { name: 'make_my_website', sideEffect: 'automation-write', label: 'Make My Website', description: "Make a website for a business that has none, from its profile and what the owner said; online only on the owner's yes" },
+      { name: 'change_my_website', sideEffect: 'automation-write', label: 'Change My Website', description: "Change the website you made for the business (hours, prices, a holiday line); online only on the owner's yes" },
+      { name: 'restore_my_website', sideEffect: 'automation-write', label: 'Restore My Website', description: "Bring back an earlier version of the website you made, or its front page; online only on the owner's yes" },
+      { name: 'create_website_photo_link', sideEffect: 'automation-write', label: 'Website Photo Link', description: 'A private link where the owner looks at the website and adds photos, without signing in' },
       { name: 'list_workspace_members', sideEffect: 'read', label: 'List Members', description: 'List all workspace members with IDs and names — use to assign actions, and to resolve a person\'s name to their subject_member_id for person-scoped claim queries' },
     ],
   },
@@ -1677,6 +1684,9 @@ const NON_PREFIX_MUTATING_TOOLS: string[] = [
   'connect_website',
   'wire_website_form',
   'change_website',
+  // The website we make for them: `make_` and `change_` are no write verbs.
+  'make_my_website',
+  'change_my_website',
   // Books a customer's chosen time on the owner's yes (roadmap F3): a booking, the owner's
   // calendar and the customer's text. `book_` is not a write verb. (send_quote matches `send_`.)
   'book_quote',

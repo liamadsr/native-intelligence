@@ -72,6 +72,8 @@ export interface OwnerNote {
   text: string
   /** Makes the home-thread write idempotent: `website-<change>-<what>`. */
   key: string
+  /** The message's kind, when it isn't about a site hosted elsewhere (src/lib/sites). */
+  kind?: string
 }
 
 /**
@@ -86,7 +88,7 @@ export async function notifyOwner(svc: Svc, note: OwnerNote): Promise<void> {
       workspaceId: note.workspaceId,
       messageId: note.key,
       parts: [{ type: 'text', text: note.text }],
-      metadata: { kind: 'website' },
+      metadata: { kind: note.kind ?? 'website' },
     })
     if (written.written && written.conversationId) await requestRoute({ userId: note.userId, workspaceId: note.workspaceId, conversationId: written.conversationId }, note.key)
   } catch (err) {

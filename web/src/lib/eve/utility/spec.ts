@@ -58,6 +58,8 @@ import {
   LOOK_AHEAD_EXTRACT_PROMPT,
   MEETING_REPLY_PROMPT,
   LEAD_INTAKE_PROMPT,
+  SITE_CHANGE_PROMPT,
+  SITE_WRITE_PROMPT,
   MAIL_SORT_PROMPT,
   MAIL_STEPS_PROMPT,
   MAIL_SUMMARY_PROMPT,
@@ -464,6 +466,28 @@ export const UTILITY_KIND_SPECS: Record<UtilityKind, UtilityKindSpec> = {
     maxSteps: STRUCTURED_MAX_STEPS,
     maxOutputTokens: 600,
     timeoutMs: 45_000,
+    privateRouting: true,
+  },
+  // A customer's own website (src/lib/sites/write.ts): the first version, and
+  // one change. It fills a shape; what has no source is taken off in code.
+  site_write: {
+    surface: 'drafting',
+    feature: 'site_write',
+    requiredParams: [],
+    systemPrompt: () => SITE_WRITE_PROMPT,
+    maxSteps: STRUCTURED_MAX_STEPS,
+    maxOutputTokens: 9_000,
+    timeoutMs: 180_000,
+    privateRouting: true,
+  },
+  site_change: {
+    surface: 'drafting',
+    feature: 'site_change',
+    requiredParams: [],
+    systemPrompt: () => SITE_CHANGE_PROMPT,
+    maxSteps: STRUCTURED_MAX_STEPS,
+    maxOutputTokens: 9_000,
+    timeoutMs: 180_000,
     privateRouting: true,
   },
   // Mail's lanes (src/lib/email/sort-mail.ts): a few new emails, to what each

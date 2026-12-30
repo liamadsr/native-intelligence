@@ -75,8 +75,9 @@ describe('the shortcut registry', () => {
     expect([...own].filter((s) => !slugs.has(s))).toEqual([])
   })
 
-  it('gives every rail icon a go-to for its tooltip', () => {
+  it('gives every rail icon a go-to for its tooltip, but a page said to have none', () => {
     for (const def of RAIL_PAGES) {
+      if (def.slug && def.slug in NO_GO_TO_PAGES) continue
       expect(goToFor({ group: def.id }) ?? goToFor({ slug: def.slug }), def.id).not.toBeNull()
     }
     expect(goToFor({ home: true })?.letter).toBe('h')

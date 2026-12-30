@@ -45,6 +45,7 @@
     --section-calendar: #d4502b;
     --section-contacts: #b26f08;
     --section-outreach: #c43c78;
+    --section-website: #9b3fb0;
     --section-seo: #0a7ea4;
     --section-agents: #5a55d2;
     /* What is selected, unread, and the person's own words: the logo's blue. */
@@ -63,6 +64,7 @@
     --section-calendar: #ff8a66;
     --section-contacts: #e8ac4e;
     --section-outreach: #f583b1;
+    --section-website: #cf8be0;
     --section-seo: #55bfe2;
     --section-agents: #a09cff;
     --wide-selected: #1c2f57;
@@ -150,6 +152,7 @@
   [data-section='calendar'] { --section: var(--section-calendar); }
   [data-section='contacts'] { --section: var(--section-contacts); }
   [data-section='outreach'] { --section: var(--section-outreach); }
+  [data-section='website'] { --section: var(--section-website); }
   [data-section='seo'] { --section: var(--section-seo); }
   [data-section='agents'] { --section: var(--section-agents); }
 

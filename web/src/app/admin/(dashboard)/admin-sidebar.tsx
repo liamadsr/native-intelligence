@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { LayoutDashboard, Mail, Monitor, Cpu, Layers, FileText, Lightbulb, UserPlus, Gauge, FlaskConical, LifeBuoy } from 'lucide-react'
+import { LayoutDashboard, Mail, Monitor, Cpu, Layers, FileText, Lightbulb, UserPlus, Gauge, FlaskConical, Globe, LifeBuoy } from 'lucide-react'
 import {
   Sidebar,
   SidebarContent,
@@ -33,6 +33,7 @@ const navItems = [
   { href: '/admin/ai-plans', label: 'Plans and prices', icon: Layers },
   { href: '/admin/feature-requests', label: 'Feature Requests', icon: Lightbulb },
   { href: '/admin/support-chat', label: 'Support Chat', icon: LifeBuoy },
+  { href: '/admin/websites', label: 'Websites', icon: Globe },
 ]
 
 export function AdminSidebar({

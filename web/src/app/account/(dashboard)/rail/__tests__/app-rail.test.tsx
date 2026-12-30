@@ -187,7 +187,7 @@ describe('the app rail', () => {
       // Contacts: Companies, Contacts, Deals · Outreach: Prospecting, Sequences, Campaigns (Liam, 11-11),
       // and the Studio (Liam, 11-13: "part of the outreach page"): no icon of its own.
       // SEO: Site audit (one icon; its sections join it as they land).
-      'contacts', 'outreach', 'seo',
+      'contacts', 'outreach', 'website', 'seo',
       // Agents: Agents & skills, Flows, Evals (Liam, 11-11). Teams nests under
       // My Actions (Liam, 11-11: "Teams should be under action items"): no icon.
       'agents',
@@ -502,7 +502,7 @@ const savedBar = () => {
 }
 const DEFAULT_BAR = [
   'drive', 'mail', 'team-chat', 'actions', 'reviews', 'calendar',
-  'contacts', 'outreach', 'seo',
+  'contacts', 'outreach', 'website', 'seo',
   'agents',
 ]
 
@@ -560,7 +560,7 @@ describe('the person’s bar', () => {
     })
     expect(bar().slice(0, 6)).toEqual(['drive', 'mail', 'team-chat', 'actions', 'calendar', 'reviews'])
     expect(document.activeElement).toBe(item('calendar'))
-    expect(container.querySelector('[data-app-rail-announce]')?.textContent).toBe('Calendar moved to 5 of 10')
+    expect(container.querySelector('[data-app-rail-announce]')?.textContent).toBe('Calendar moved to 5 of 11')
     expect(lines()).toBe(0)
     await act(async () => {
       item('calendar')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', altKey: true, bubbles: true, cancelable: true }))
@@ -626,7 +626,7 @@ describe('the person’s bar', () => {
 
   it('shows just Create, Home and Customize bar when every page is hidden', async () => {
     // A group hidden: every one of its members (Calendar and Contacts are members of their own groups).
-    localStorage.setItem(RAIL_PAGES_STORAGE_KEY, JSON.stringify({ order: [], hidden: [...DEFAULT_BAR, 'availability', 'captures', 'leads', 'companies', 'deals', 'flows', 'evals', 'seo-audit', 'seo-keywords', 'seo-rankings', 'seo-search', 'seo-competitors', 'seo-backlinks', 'seo-ai-visibility', 'seo-local'] }))
+    localStorage.setItem(RAIL_PAGES_STORAGE_KEY, JSON.stringify({ order: [], hidden: [...DEFAULT_BAR, 'availability', 'captures', 'leads', 'companies', 'deals', 'website', 'flows', 'evals', 'seo-audit', 'seo-keywords', 'seo-rankings', 'seo-search', 'seo-competitors', 'seo-backlinks', 'seo-ai-visibility', 'seo-local'] }))
     await render()
     const nav = container.querySelector<HTMLElement>('[data-app-rail-nav]')!
     expect(Array.from(nav.querySelectorAll<HTMLElement>('[data-app-rail-item]')).map((el) => el.dataset.appRailItem)).toEqual(['create', 'home', 'customize'])
@@ -849,7 +849,7 @@ describe('page groups (Liam, 11-11: "Contacts: Companies, Contacts, Deals · Out
     // Drive where Docs was; Agents where Flows was, its first member saved.
     // Outreach shows again: this bar hid its three pages but kept the Studio's own icon, and the Studio lives in
     // Outreach now (11-13). SEO came after this bar was saved: a page it doesn't mention, shown, after the rest.
-    expect(bar()).toEqual(['contacts', 'calendar', 'drive', 'mail', 'team-chat', 'actions', 'reviews', 'agents', 'outreach', 'seo'])
+    expect(bar()).toEqual(['contacts', 'calendar', 'drive', 'mail', 'team-chat', 'actions', 'reviews', 'agents', 'outreach', 'website', 'seo'])
     // The next save keeps rail ids in the order, and a hidden group as its members.
     await rightClick('mail')
     await pick('unpin')
@@ -932,7 +932,7 @@ describe('SEO (one page per section: Site audit today)', () => {
     expect(item('seo-audit')).toBeNull()
     expect(item('seo')!.getAttribute('aria-label')).toBe('SEO')
     expect(item('seo')!.querySelector('svg.lucide-search-check')).not.toBeNull()
-    expect(bar().indexOf('seo')).toBe(bar().indexOf('outreach') + 1)
+    expect(bar().indexOf('seo')).toBe(bar().indexOf('website') + 1)
     const asked: OpenCardRequest[] = []
     const listen = (e: Event) => asked.push((e as CustomEvent<OpenCardRequest>).detail)
     window.addEventListener(OPEN_CARD_EVENT, listen)

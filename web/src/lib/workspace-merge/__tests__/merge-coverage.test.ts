@@ -243,6 +243,7 @@ const UNIQUE_SETTLED: Record<string, string> = {
   contact_workspace_id_email_key: '_wsmerge_contacts folds by email',
   contact_hubspot_id_key: '_wsmerge_integrations clears the provider id of a severed CRM',
   custom_field_definition_key: '_wsmerge_custom_fields_begin and _wsmerge_deals (528)',
+  customer_site_workspace_key: 'customer_site_merge_check (755) refuses two websites in one workspace',
   data_table_one_default_pipeline: '_wsmerge_deals folds pipelines',
   document_workspace_canon_key_shared_idx: '_wsmerge_documents demotes the source canon',
   document_workspace_slug_idx: '_wsmerge_documents re-slugs',

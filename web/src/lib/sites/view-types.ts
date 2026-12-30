@@ -1,0 +1,60 @@
+/** What the Website page reads (GET /api/account/my-website). Client-safe. */
+import type { LookId, MakingStep, SafetyStop, SaidYes, SiteStatus } from './types'
+
+export interface SiteView {
+  /** What the page starts from: what we know about the business. */
+  start: { name: string; facts: string | null; told: string[]; photos: number }
+  /** An owner or admin; anyone else in the workspace looks. */
+  canChange: boolean
+  /** A free account makes a website and looks at it; a plan puts it online. */
+  needsPlan: boolean
+  /** Whether this deployment has a host for websites (./hosting). */
+  canGoOnline: boolean
+  site: {
+    id: string
+    status: SiteStatus
+    /** The business as the page names it; null until there is a page. */
+    name: string | null
+    host: string
+    url: string
+    address: string
+    look: LookId | null
+    draftHash: string | null
+    pages: Array<{ slug: string; title: string; changed: boolean }>
+    change: { title: string; explain: string; now: string; next: string } | null
+    making: { step: MakingStep } | null
+    /** Why the last run ended without a page: what to say, or to ask. */
+    said: string | null
+    stop: SafetyStop | null
+    /** A yes whose upload failed, being tried again. */
+    retrying: boolean
+    /** Requests kept while the app was away, in the last day. */
+    late: { count: number; from: string; to: string } | null
+  } | null
+}
+
+export interface SiteVersionView {
+  id: string
+  number: number
+  title: string
+  saidYes: SaidYes
+  onlineAt: string | null
+  live: boolean
+  /** Enough to draw it small: its colors, and whether a photo is on top. */
+  colors: { bg: string; main: string; panel: string; photo: boolean }
+}
+
+export interface SitePhotoView {
+  id: string
+  width: number
+  height: number
+  note: string | null
+}
+
+export type SiteAction =
+  | { action: 'make'; again?: boolean }
+  | { action: 'stop' | 'drop' | 'offline' | 'mistake' }
+  | { action: 'look' }
+  | { action: 'online'; hash: string }
+  | { action: 'back'; versionId: string; only?: 'front' }
+  | { action: 'address'; address: string }

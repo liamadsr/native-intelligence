@@ -294,7 +294,9 @@ import { NOW_SECTION_KEY, nowForChatSpec, type NowSpecResult } from '@/lib/now/n
 import { FINISH_GETTING_STARTED_TOOL, GETTING_STARTED_SECTION_KEY, gettingStartedForChatSpec, type GettingStartedSpecResult } from '@/lib/onboarding/getting-started'
 import { TEXT_SETUP_SECTION_KEY, TEXT_SETUP_TOOLS, textSetupForChatSpec, type TextSetupSpecResult } from '@/lib/onboarding/text-setup'
 import { WEBSITE_SECTION_KEY, websiteForChatSpec, type WebsiteSpecResult } from '@/lib/website/section'
+import { asksForWebsite } from '@/lib/sites/asked'
 import { WEBSITE_TOOL_NAMES } from '@/lib/website/types'
+import { MY_WEBSITE_TOOL_NAMES } from '@/lib/ai/tools/my-website'
 import { buildRecentSection } from '@/lib/chat/recent-section'
 import { buildAwaySection } from '@/lib/agent-events/away-section'
 import { buildApprovalOutcomeSections, isApprovalSectionKey } from '@/lib/safety/approval-results'
@@ -730,6 +732,8 @@ export async function rebuildChatSpec(
     splitTurnContext && !claims.teammateId && !isDevice && !liveTurn && !checkIn
       ? websiteForChatSpec(supabase, claims)
       : Promise.resolve({ section: null, held: false })
+  // Asking for a website by text: that turn carries no copy of their words (turn.route).
+  const websiteAskLoad: Promise<boolean> = splitTurnContext && !claims.teammateId && !checkIn ? asksForWebsite(supabase, claims) : Promise.resolve(false)
   // The recent exchange (A3): the same chats, the conversation's last few
   // messages word for word. The resolver sends it only on the first turn
   // after a checkpoint (agents/chat-agent/lib/turn-context.ts); best-effort,
@@ -1288,7 +1292,7 @@ export async function rebuildChatSpec(
     ...(textSetup.section || textSetup.held ? TEXT_SETUP_TOOLS : []),
     // A connected website, or a message about the person's website: its tools up
     // front (roadmap track E), the main chat only. The ceiling still decides.
-    ...(website.section || website.held || (!claims.teammateId && mentionsWebsite(turn.route?.excerpt)) ? WEBSITE_TOOL_NAMES : []),
+    ...(website.section || website.held || (await websiteAskLoad) || (!claims.teammateId && mentionsWebsite(turn.route?.excerpt)) ? [...WEBSITE_TOOL_NAMES, ...MY_WEBSITE_TOOL_NAMES] : []),
     // A chat that can hold calls for the person's approval, or carries a held
     // call's outcome (GEN-1172): get_tool_approval_result up front.
     ...(externalMcpToolNames.includes(CONFIRM_TOOL_NAME) || approvalSections.length ? APPROVAL_RESULT_TOOL_NAMES : []),

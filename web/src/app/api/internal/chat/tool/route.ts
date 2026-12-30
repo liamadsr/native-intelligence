@@ -165,6 +165,7 @@ import type { HeldCallOutput } from '@/lib/safety/action-review'
 import { createToolApproval, type ApprovalContext } from '@/lib/safety/approvals'
 import { TEXT_TURN_HOLD } from '@/lib/chat/text-turn'
 import { WEBSITE_PREPARE_TOOLS } from '@/lib/website/types'
+import { MY_WEBSITE_PREPARE_TOOLS } from '@/lib/ai/tools/my-website'
 import { CALL_TURN_HOLD } from '@/lib/chat/call-turn'
 import { withheldOnLocalChat } from '@/lib/local-agent/off-server-tools'
 import { chatTurnOnLocalModel, localTurnNativeRefusal, mayNeedLocalHold, withLocalTurnHolds, withheldOnLocalTurnBody } from './local-turn'
@@ -882,6 +883,8 @@ export async function POST(request: Request) {
       ...(isPersonTextTurn(claims) ? { textTurn: true } : {}),
       // A text or a call from the person's verified phone: a caller ID can be spoofed (the website tools' guards).
       ...(isPersonTextTurn(claims) || isPersonCallTurn(claims) ? { remoteTurn: true } : {}),
+      // Their own newest messages: what the website tools check "they said" against.
+      ...((chatCallerClass(claims) === 'person' || isPersonTextTurn(claims)) && Array.isArray(body.personMessages) ? { personWords: body.personMessages.filter((m): m is string => typeof m === 'string').slice(-3) } : {}),
       searchDefaultWindow: claims.surface ? 'all_time' : 'past_4_weeks',
       browserAttribution: browserCommandAttribution(claims, body),
       browserSourceRequest: validBrowserSourceRequest(body.browserSourceRequest),
@@ -1073,7 +1076,7 @@ function personWordsOf(claims: ChatRunTokenClaims, body: { personMessages?: unkn
  * only prepare a pull request on their connected site.
  */
 function websiteMayPrepareByText(claims: ChatRunTokenClaims, toolName: string | undefined): boolean {
-  return !!toolName && WEBSITE_PREPARE_TOOLS.has(toolName) && isPersonTextTurn(claims)
+  return !!toolName && (WEBSITE_PREPARE_TOOLS.has(toolName) || MY_WEBSITE_PREPARE_TOOLS.has(toolName)) && isPersonTextTurn(claims)
 }
 
 /** A turn the person texted to the Native Intelligence number (a channel turn on SMS): a caller ID can be spoofed (TEXT_TURN_HOLD). */
