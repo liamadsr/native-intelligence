@@ -3,6 +3,8 @@
 // their published prices are data (lib/marketing/replace-apps.ts).
 import type { Metadata } from 'next'
 import { ReplaceAppsView } from '@/components/site/replace-apps-view'
+import { PlansProvider } from '@/hooks/use-plans'
+import { getPlans } from '@/lib/billing/plans.server'
 import { appUrl } from '@/lib/app-url'
 
 const TITLE = 'Replace your apps with one workspace'
@@ -16,6 +18,10 @@ export const metadata: Metadata = {
   openGraph: { title: TITLE, description: DESCRIPTION, url: `${appUrl()}/replace-apps`, type: 'website' },
 }
 
-export default function ReplaceAppsPage() {
-  return <ReplaceAppsView />
+export default async function ReplaceAppsPage() {
+  return (
+    <PlansProvider plans={await getPlans()}>
+      <ReplaceAppsView />
+    </PlansProvider>
+  )
 }

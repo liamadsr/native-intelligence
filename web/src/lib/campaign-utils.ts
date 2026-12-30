@@ -86,3 +86,12 @@ export function buildUserTierMap(
 
   return tiers
 }
+
+/** A subscription with its plan's name, as the admin pages read it (`SUBSCRIBER_COLUMNS`). */
+export type SubscriberRow = { user_id: string; status: string; plan: { display_name: string } | null }
+export const SUBSCRIBER_COLUMNS = 'user_id, status, plan:ai_plan_definitions(display_name)'
+
+/** Which plan each subscriber is on, by name. */
+export function subscriberPlanNames(subscriptions: SubscriberRow[] | null): Record<string, string> {
+  return Object.fromEntries((subscriptions ?? []).flatMap((s) => (s.plan ? [[s.user_id, s.plan.display_name]] : [])))
+}

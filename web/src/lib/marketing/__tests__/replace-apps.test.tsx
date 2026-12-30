@@ -12,27 +12,29 @@ vi.mock('next/navigation', () => ({
 }))
 vi.mock('posthog-js/react', () => ({ usePostHog: () => undefined }))
 
-import { DEFAULT_SELECTION, NI_PRICE_PER_SEAT, REPLACED_APPS, REPLACED_CATEGORIES, stackCost } from '../replace-apps'
+import { PlansProvider } from '@/hooks/use-plans'
+import { PLANS } from '@/test/plans'
+import { DEFAULT_SELECTION, REPLACED_APPS, REPLACED_CATEGORIES, stackCost } from '../replace-apps'
 import { SITE_NAV } from '../site-nav'
 import { ReplaceAppsView } from '@/components/site/replace-apps-view'
 
 describe('stackCost', () => {
   it('adds the selected apps per seat and over a year, to the cent', () => {
-    const cost = stackCost(new Set(['Slack', 'Jira', 'Confluence']), 10)
+    const cost = stackCost(new Set(['Slack', 'Jira', 'Confluence']), 10, 3700)
     expect(cost.appsPerSeat).toBe(21.51)
     expect(cost.appsPerYear).toBe(2581.2)
-    expect(cost.niPerYear).toBe(NI_PRICE_PER_SEAT * 10 * 12)
+    expect(cost.niPerYear).toBe(37 * 10 * 12)
   })
 
   it('reports a stack cheaper than we are as a negative saving, not a zero', () => {
-    const cost = stackCost(new Set(['Slack']), 5)
+    const cost = stackCost(new Set(['Slack']), 5, 3700)
     expect(cost.savingPerYear).toBeLessThan(0)
-    expect(cost.savingPerYear).toBe(7.25 * 5 * 12 - NI_PRICE_PER_SEAT * 5 * 12)
+    expect(cost.savingPerYear).toBe(7.25 * 5 * 12 - 37 * 5 * 12)
   })
 
   it('counts nothing for no apps or a name it does not know', () => {
-    expect(stackCost(new Set(), 5).appsPerYear).toBe(0)
-    expect(stackCost(new Set(['Nope']), 5).appsPerSeat).toBe(0)
+    expect(stackCost(new Set(), 5, 3700).appsPerYear).toBe(0)
+    expect(stackCost(new Set(['Nope']), 5, 3700).appsPerSeat).toBe(0)
   })
 })
 
@@ -63,10 +65,11 @@ describe('the list of apps', () => {
 
 describe('/replace-apps', () => {
   it('renders with one h1, every app, our price and the day the prices were read', () => {
-    const markup = renderToStaticMarkup(createElement(ReplaceAppsView))
+    // eslint-disable-next-line react/no-children-prop -- PlansProvider requires children in its props
+    const markup = renderToStaticMarkup(createElement(PlansProvider, { plans: PLANS, children: createElement(ReplaceAppsView) }))
     expect(markup.match(/<h1[\s>]/g) ?? []).toHaveLength(1)
     for (const app of REPLACED_APPS) expect(markup).toContain(app.name)
-    expect(markup).toContain('$99')
+    expect(markup).toContain('$37')
     expect(markup).toContain('14 November 2026')
     expect(markup).toContain('Estimated savings')
     expect(markup).toContain('Selected apps / seat')

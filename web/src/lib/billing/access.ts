@@ -5,8 +5,8 @@ import { isAdminEmail } from '@/lib/admin-emails'
  * Who may use the app — the single answer behind the trial wall.
  *
  * Every account needs one of:
- *   • a Stripe subscription that is `trialing` (7-day card-backed trial) or
- *     `active` ($99/user/month), or
+ *   • a Stripe subscription to a paid plan that is `active`, or `trialing` for a
+ *     plan with a free trial (plans and prices are rows: ./plans.ts), or
  *   • a complimentary `granted_%` subscription row — issued by an admin, or
  *     self-issued by a person who was invited from the admin console and chose
  *     "continue without adding a card" (see /api/billing/invite-access), or
@@ -29,7 +29,7 @@ import { isAdminEmail } from '@/lib/admin-emails'
  *     A subscription or a ChatGPT plan, when present, wins.
  *
  * `subscriptions` is per USER (auth.users.id); seats are per person, so a
- * teammate joining a paying workspace still needs their own trial.
+ * teammate joining a paying workspace needs a plan of their own, or a free account.
  *
  * STAFF (the admins the ADMIN_EMAILS env var names, lib/admin-emails.ts, the
  * list isAuthorizedAdmin reads; never a whole domain: security review
@@ -43,14 +43,11 @@ import { isAdminEmail } from '@/lib/admin-emails'
  * This module is what the web app consults to decide whether to show the
  * dashboard or the start-trial page, and what that page should offer.
  *
- * CLIENT-SAFE: the trial page (a client component) imports the constants
- * and types from here, so nothing in this file may touch the server
+ * CLIENT-SAFE: the start page (a client component) imports the types
+ * from here, so nothing in this file may touch the server
  * Supabase client, Resend, or anything else Node-only. The loader that does
  * lives in ./access.server.ts.
  */
-
-export const TRIAL_DAYS = 7
-export const SEAT_PRICE_USD = 99
 
 export type BillingState =
   | 'trialing'
@@ -166,14 +163,6 @@ function classifySubscription(
     return { ...common, state: 'past_due', allowed: false }
   }
   return { ...common, state: 'none', allowed: false }
-}
-
-/** The day a trial started now would convert, formatted for copy ("September 9"). */
-export function trialConversionDateLabel(now: Date = new Date()): string {
-  return new Date(now.getTime() + TRIAL_DAYS * 24 * 60 * 60 * 1000).toLocaleDateString('en-US', {
-    month: 'long',
-    day: 'numeric',
-  })
 }
 
 /** Days until `iso`, rounded up, never negative. */

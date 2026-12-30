@@ -52,7 +52,9 @@ import { SiteShell } from '@/components/site/site-shell'
 import { FaqList } from '@/components/site/faq'
 import { SWITCHING_GUIDE } from '@/lib/marketing/site-nav'
 import { FREE_ACCOUNT_LINE, FREE_ACCOUNT_NO_CLAUDE_LINE } from '@/lib/billing/free-account'
-import { DEFAULT_SELECTION, NI_PRICE_PER_SEAT, stackCost } from '@/lib/marketing/replace-apps'
+import { usePlans } from '@/hooks/use-plans'
+import { fromPrice, lowestMonthly, money } from '@/lib/billing/plans'
+import { DEFAULT_SELECTION, stackCost } from '@/lib/marketing/replace-apps'
 import type { Section } from '@/components/page-layout'
 import { ExecutionDemo, LiveAgentDemo } from '@/components/landing/lazy-demos'
 import type { LiveAgentScenario } from '@/components/landing/live-agent-demo'
@@ -350,7 +352,6 @@ const HERO_FACTS = [
   { icon: AudioLines, text: 'Captures every call on your Mac' },
   { icon: ShieldCheck, text: 'Your data never trains AI' },
   { icon: Map, text: 'Public roadmap' },
-  { icon: CalendarCheck, text: 'Free, with no card' },
 ]
 
 // THE HERO IS THE WORDS AND THEN THE PRODUCT. A short headline, one sentence,
@@ -359,6 +360,8 @@ const HERO_FACTS = [
 // the agent's day (components/landing/hero-day.tsx) explains the agent, so it
 // leads the section about the agent instead.
 function Hero() {
+  const from = fromPrice(usePlans())
+  const facts = [...HERO_FACTS, { icon: CalendarCheck, text: from ? `Free, or ${from}` : 'Free, with no card' }]
   return (
     <section id="hero" className="relative flex flex-col">
       <div className="relative z-10 flex flex-col items-center px-6 lg:px-8 pt-14 sm:pt-20 pb-24 text-center">
@@ -397,7 +400,7 @@ function Hero() {
           transition={{ duration: 0.5, delay: 0.3 }}
           className="mt-7 flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-sm text-muted-foreground"
         >
-          {HERO_FACTS.map(({ icon: Icon, text }) => (
+          {facts.map(({ icon: Icon, text }) => (
             <li key={text} className="inline-flex items-center gap-1.5">
               <Icon aria-hidden className="h-3.5 w-3.5" />
               {text}
@@ -487,16 +490,17 @@ function AlwaysOnSection() {
 
 // The calculator's opening selection, as one sentence: what those apps cost a
 // seat, from the same table the calculator reads (lib/marketing/replace-apps.ts).
-const DEFAULT_STACK_PER_SEAT = Math.round(stackCost(new Set(DEFAULT_SELECTION), 1).appsPerSeat)
+const DEFAULT_STACK_PER_SEAT = Math.round(stackCost(new Set(DEFAULT_SELECTION), 1, null).appsPerSeat)
 const DEFAULT_STACK_COUNT = ['none', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'][DEFAULT_SELECTION.length] ?? String(DEFAULT_SELECTION.length)
 const DEFAULT_STACK_NAMES = `${DEFAULT_SELECTION.slice(0, -1).join(', ')} and ${DEFAULT_SELECTION[DEFAULT_SELECTION.length - 1]}`
 
 function WorkspaceSection() {
+  const ours = lowestMonthly(usePlans())
   return (
     <SectionContainer id="workspace">
       <SectionIntro
         title={`One subscription instead of ${DEFAULT_STACK_COUNT}`}
-        lead={`${DEFAULT_STACK_NAMES} come to $${DEFAULT_STACK_PER_SEAT} a seat each month. Native Intelligence does those jobs for $${NI_PRICE_PER_SEAT}. Pick the apps you pay for and see your own number.`}
+        lead={`${DEFAULT_STACK_NAMES} come to $${DEFAULT_STACK_PER_SEAT} a seat each month. Native Intelligence does those jobs${ours === null ? '' : ` for ${money(ours)}`}. Pick the apps you pay for and see your own number.`}
       />
       <div className="mt-14">
         <StackCalculator />
@@ -743,6 +747,7 @@ function FaqSection() {
 }
 
 function CTASection() {
+  const from = fromPrice(usePlans())
   return (
     <SectionContainer id="cta">
       <motion.div
@@ -755,7 +760,10 @@ function CTASection() {
         <h2 className="text-4xl/[1.1] font-heading font-light tracking-[-0.02em] text-foreground sm:text-5xl/[1.08] lg:text-6xl/[1.06] text-balance">
           Try it on tomorrow’s inbox and calls.
           <br />
-          <span className="text-muted-foreground">{FREE_ACCOUNT_LINE}</span>
+          <span className="text-muted-foreground">
+            {FREE_ACCOUNT_LINE}
+            {from && ` Or use our agent, ${from}.`}
+          </span>
         </h2>
         <div className="mt-10 flex flex-col sm:flex-row items-center justify-center gap-3">
           <PrimaryCta location="home_cta" />

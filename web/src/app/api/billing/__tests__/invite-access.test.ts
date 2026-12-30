@@ -13,7 +13,7 @@ const hoisted = vi.hoisted(() => ({
     | null,
   subRows: [] as Array<Record<string, unknown>>,
   inserted: [] as Array<Record<string, unknown>>,
-  planUpserts: [] as Array<Record<string, unknown>>,
+  synced: [] as unknown[],
   stamped: [] as Array<Record<string, unknown>>,
 }))
 
@@ -25,6 +25,7 @@ vi.mock('@/lib/supabase/server', () => ({
 
 vi.mock('@/lib/supabase/service', () => ({
   getServiceClient: () => ({
+    rpc: async (...call: unknown[]) => { hoisted.synced.push(call); return { error: null } },
     from: (table: string) => {
       if (table === 'signup_invite') {
         // Chainable stand-in: both lookups (by used_by, and pending-by-email)
@@ -51,12 +52,6 @@ vi.mock('@/lib/supabase/service', () => ({
           },
         }
       }
-      if (table === 'ai_plan_definitions') {
-        return { select: () => ({ eq: () => ({ limit: () => ({ maybeSingle: async () => ({ data: { id: 'plan-sub' } }) }) }) }) }
-      }
-      if (table === 'ai_user_plans') {
-        return { upsert: async (row: Record<string, unknown>) => { hoisted.planUpserts.push(row); return { error: null } } }
-      }
       if (table === 'analytics_events') {
         return { insert: async () => ({ error: null }) }
       }
@@ -72,7 +67,7 @@ beforeEach(() => {
   hoisted.invite = { id: 'inv-1', email: 'jane@gmail.com', used_by: 'user-1' }
   hoisted.subRows = []
   hoisted.inserted = []
-  hoisted.planUpserts = []
+  hoisted.synced = []
   hoisted.stamped = []
 })
 
@@ -88,14 +83,15 @@ describe('POST /api/billing/invite-access', () => {
     expect(hoisted.inserted).toHaveLength(0)
   })
 
-  it('grants a complimentary seat and the subscriber plan', async () => {
+  it('grants a complimentary seat with no price, and lets the database give the plan', async () => {
     const res = await POST()
     expect(res.status).toBe(200)
     expect(hoisted.inserted).toHaveLength(1)
     expect(String(hoisted.inserted[0].stripe_subscription_id)).toMatch(/^granted_invite_/)
     expect(hoisted.inserted[0].status).toBe('active')
     expect(hoisted.inserted[0].current_period_end).toBeNull()
-    expect(hoisted.planUpserts[0]).toMatchObject({ user_id: 'user-1', plan_id: 'plan-sub', is_active: true })
+    expect(hoisted.inserted[0].stripe_price_id ?? null).toBeNull()
+    expect(hoisted.synced).toEqual([['sync_user_plan', { p_user_id: 'user-1' }]])
   })
 
   it('stamps a pending invite when an account that predates it uses it', async () => {

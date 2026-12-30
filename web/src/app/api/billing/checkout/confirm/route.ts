@@ -3,7 +3,7 @@ import type Stripe from 'stripe'
 import { createClient } from '@/lib/supabase/server'
 import { getServiceClient } from '@/lib/supabase/service'
 import { getStripe } from '@/lib/stripe'
-import { assignSubscriberPlan, upsertSubscriptionFromStripe } from '@/lib/billing/subscription-sync'
+import { SUBSCRIPTION_EXPAND, syncUserPlan, upsertSubscriptionFromStripe } from '@/lib/billing/subscription-sync'
 
 /**
  * Confirm a Checkout session the user just returned from and record its
@@ -35,7 +35,7 @@ export async function POST(request: Request) {
 
   try {
     const stripe = getStripe()
-    const session = await stripe.checkout.sessions.retrieve(sessionId, { expand: ['subscription'] })
+    const session = await stripe.checkout.sessions.retrieve(sessionId, { expand: ['subscription', 'subscription.latest_invoice'] })
 
     if (session.metadata?.user_id !== user.id) {
       return NextResponse.json({ error: 'Session does not belong to this user' }, { status: 403 })
@@ -46,7 +46,7 @@ export async function POST(request: Request) {
 
     const sub =
       typeof session.subscription === 'string'
-        ? await stripe.subscriptions.retrieve(session.subscription)
+        ? await stripe.subscriptions.retrieve(session.subscription, { expand: SUBSCRIPTION_EXPAND })
         : (session.subscription as Stripe.Subscription)
 
     const service = getServiceClient()
@@ -56,7 +56,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Failed to record subscription' }, { status: 500 })
     }
     if (sub.status === 'active' || sub.status === 'trialing') {
-      await assignSubscriberPlan(service, user.id)
+      await syncUserPlan(service, user.id)
     }
 
     return NextResponse.json({ status: sub.status })

@@ -77,7 +77,7 @@ export const tables: FeaturePage = {
     },
     {
       q: 'How much does it cost?',
-      a: 'Tables are part of the free account, with no card. Our agent is $99 a month. The pricing page has the details.',
+      a: 'Tables are part of the free account, with no card. The pricing page has the plans.',
     },
   ],
   related: ['crm', 'docs', 'drive'],

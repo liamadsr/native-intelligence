@@ -1,8 +1,10 @@
 'use client'
 
-import { useState, type ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { CircleCheck, TriangleAlert } from 'lucide-react'
 import { Button, type ButtonProps } from '@/components/ui/button'
+import { usePlans } from '@/hooks/use-plans'
+import { CHOOSE_PLAN_PAGE, fromPrice } from '@/lib/billing/plans'
 import { cn } from '@/lib/utils'
 import { MarkShape } from '@/components/logo'
 
@@ -17,26 +19,12 @@ export function PillButton({ className, variant = 'default', size, ...props }: B
   )
 }
 
-/** Checkout for our agent: charged at once, no trial. */
-export function SubscribeButton({ children, ...props }: ButtonProps) {
-  const [busy, setBusy] = useState(false)
-  const [failed, setFailed] = useState(false)
-  const go = async () => {
-    setBusy(true)
-    setFailed(false)
-    try {
-      const res = await fetch('/api/billing/checkout', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ return: 'billing' }) })
-      const { url } = (await res.json()) as { url?: string }
-      if (!url) throw new Error('no checkout')
-      window.location.href = url
-    } catch {
-      setFailed(true)
-      setBusy(false)
-    }
-  }
+/** Our agent instead: the page where they choose a plan. The price is the lowest paid plan's, and left out when it can't be read. */
+export function SubscribeButton({ say = 'Use our agent', ...props }: Omit<ButtonProps, 'children' | 'asChild'> & { say?: string }) {
+  const from = fromPrice(usePlans())
   return (
-    <PillButton {...props} type="button" disabled={busy} onClick={() => void go()}>
-      {failed ? 'That didn’t open. Try again' : children}
+    <PillButton {...props} asChild>
+      <a href={CHOOSE_PLAN_PAGE}>{from ? `${say}, ${from}` : say}</a>
     </PillButton>
   )
 }
