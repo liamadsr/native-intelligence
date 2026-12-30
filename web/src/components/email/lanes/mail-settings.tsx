@@ -8,6 +8,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import type { Lane, MailSettings as Settings } from '@/lib/email/lanes'
@@ -33,7 +34,7 @@ const say = (err: unknown) => toast.error(err instanceof Error ? err.message : '
 
 /** What a lane holds, in one line. */
 export function laneLine(lane: Pick<LaneLine, 'id' | 'rule'>, teamDomain: string | null): string {
-  if (lane.id === 'needs') return 'Someone is waiting on you'
+  if (lane.id === 'needs') return 'Someone is waiting on you, nobody answered you, or a snooze is up'
   if (lane.id === 'customers') return 'Anyone at a company in Contacts'
   if (lane.id === 'team') return teamDomain ? `Anyone at ${teamDomain}` : 'Everyone in your workspace'
   return lane.rule ?? ''
@@ -243,9 +244,22 @@ export function MailSettings() {
       </Card>
       <Card>
         <CardHeader>
-          <CardTitle className="text-base">Reading</CardTitle>
+          <CardTitle className="text-base">Reading and following up</CardTitle>
         </CardHeader>
-        <CardContent>
+        <CardContent className="divide-y divide-border">
+          <Row title="Bring an email back if nobody answers" line="Only when you asked something. The follow-up is written for you.">
+            <Select value={String(data.settings.followup_days ?? 0)} onValueChange={(v) => void change({ followup_days: Number(v) || null })}>
+              <SelectTrigger className="w-auto gap-2" aria-label="Bring an email back if nobody answers">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {[...new Set([1, 2, 3, 5, 7, data.settings.followup_days ?? 3])].sort((a, b) => a - b).map((n) => (
+                  <SelectItem key={n} value={String(n)}>{n === 7 ? 'After a week' : n === 1 ? 'After a day' : `After ${n} days`}</SelectItem>
+                ))}
+                <SelectItem value="0">Never</SelectItem>
+              </SelectContent>
+            </Select>
+          </Row>
           <Row title="Keep the menu and chat open" line="Off gives your mail the whole window.">
             <Switch aria-label="Keep the menu and chat open" checked={data.settings.keep_open} onCheckedChange={(v) => void change({ keep_open: v })} />
           </Row>

@@ -28,13 +28,17 @@ export interface PickItem {
 }
 
 /** A field and its answers: type to narrow, arrows and Return, or a press. */
-export function MailPicker({ label, placeholder, items, onClose, match }: {
+export function MailPicker({ label, placeholder, items, onClose, match, none = 'Nothing by that name', children }: {
   label: string
   placeholder: string
   items: readonly PickItem[]
   onClose: () => void
   /** What the typed words make on their own (a date), before the list. */
   match?: (typed: string) => PickItem | null
+  /** Said when nothing fits what was typed. */
+  none?: string
+  /** Under the answers. */
+  children?: ReactNode
 }) {
   const [typed, setTyped] = useState('')
   const [at, setAt] = useState(0)
@@ -86,24 +90,26 @@ export function MailPicker({ label, placeholder, items, onClose, match }: {
             {item.hint && <span className="ml-hint">{item.hint}</span>}
           </button>
         ))}
-        {!shown.length && <p className="ml-over-none">Nothing by that name</p>}
+        {!shown.length && <p className="ml-over-none">{none}</p>}
       </div>
+      {children}
     </MailOverlay>
   )
 }
 
 const KEYS: ReadonlyArray<readonly [string, string]> = [
-  ['Move', 'J K'], ['Open', '↵'], ['Done', 'E'], ['Undo', 'Z'], ['Reply', 'R'], ['Reply all', 'A'], ['Forward', 'F'], ['New email', 'C'],
-  ['Lanes', '1 to 9'], ['Move to a lane', 'L'], ['Make a task', 'T'], ['Star', 'S'], ['Mark unread', 'U'], ['Search', '/'],
+  ['Move', 'J K'], ['Open', '↵'], ['Done', 'E'], ['Snooze', 'H'], ['Undo', 'Z'], ['Reply', 'R'], ['Reply all', 'A'], ['Forward', 'F'], ['New email', 'C'],
+  ['Lanes', '1 to 9'], ['Move to a lane', 'L'], ['Make a task', 'T'], ['Star', 'S'], ['Mark unread', 'U'], ['Search', '/'], ['Snoozed', 'G S'],
 ]
 
 export function MailKeys({ onClose }: { onClose: () => void }) {
   const send = useModKeyLabel('↵')
   const find = useModKeyLabel('K')
+  const back = useModKeyLabel('⇧H')
   return (
     <MailOverlay label="Mail keys" onClose={onClose} className="ml-over-pad">
       <dl className="ml-keys">
-        {[...KEYS, ['Send', send] as const].map(([what, key]) => (
+        {[...KEYS, ['Send', send] as const, ['Bring back if no answer', back] as const].map(([what, key]) => (
           <div key={what}>
             <dt>{what}</dt>
             <dd>{key}</dd>

@@ -48,17 +48,20 @@ import { EmailMessage, type EmailMessageData } from './email-message'
 import { EmailShareDialog, copyEmailShareLink } from './email-share-dialog'
 import { EmailShareChips } from './email-share-chips'
 import { ThreadMentionShares } from './thread-mention-shares'
-import { EmailThreadTags } from './email-thread-tags'
+import { EmailThreadTags, threadPeople } from './email-thread-tags'
+import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { changeIncoming } from './incoming-change'
 import type { IncomingAction, ThreadIncoming } from '@/lib/email/important'
 import { requestEmailReply } from '@/lib/email/reply-in-chat'
-import { composeDraftKey } from '@/lib/email/compose-drafts'
+import { clearComposeDraft, composeDraftKey } from '@/lib/email/compose-drafts'
 import type { ComposeMode } from '@/lib/email/compose'
+import { draftTextOf } from './draft-editor'
 import { EmailComposer } from './email-composer'
 import { startUnsubscribe, useUnsubscribeStatus } from '@/lib/email/unsubscribe-flow'
 import type { UnsubscribeOffer } from '@/lib/email/unsubscribe-offer'
 import { UnsubscribeButton, UnsubscribeMenuItem } from './unsubscribe-button'
 import { toastRemovalFailed } from '@/lib/email/archive-failure'
+import { OPEN_ICONS, OpenEmail, OpenMenuItem, WaitWords, type OpenEmailFrame } from './lanes/open-email'
 
 interface EmailLabel {
   id: string
@@ -154,6 +157,8 @@ interface EmailThreadDetailProps {
    * decides whose key it is, can call them.
    */
   keyActionsRef?: React.MutableRefObject<ThreadKeyActions | null>
+  /** Mail in lanes: the email has the window to itself (lanes/open-email.tsx). */
+  open?: OpenEmailFrame | null
 }
 
 /** What Mail's keys do to the open thread. */
@@ -162,12 +167,16 @@ export interface ThreadKeyActions {
   reply: () => void
   replyAll: () => void
   forward: () => void
+  /** Return, in Mail's lanes: open the reply that is ready, or write the follow-up. False: neither is there. */
+  review?: () => boolean
 }
 
 /** The composer open on the thread: which kind, on which message. */
 interface OpenCompose {
   mode: Exclude<ComposeMode, 'new'>
   messageId: string
+  /** Opened on the thread's draft: this one. */
+  draftId?: string
 }
 
 /**
@@ -222,6 +231,7 @@ export function EmailThreadDetail({
   ownAddresses,
   focusDraftId = null,
   keyActionsRef,
+  open = null,
 }: EmailThreadDetailProps) {
   const [thread, setThread] = useState<FullEmailThread | null>(null)
   const [loading, setLoading] = useState(true)
@@ -417,7 +427,12 @@ export function EmailThreadDetail({
   // same thread replaces it; what was written in it is kept for next time.
   const [compose, setCompose] = useState<OpenCompose | null>(null)
   const composerRef = useRef<HTMLDivElement>(null)
-  useEffect(() => setCompose(null), [threadId])
+  // What was sent here a moment ago and can still be taken back: its draft's id, or '' for one written here.
+  const [sending, setSending] = useState<string | null>(null)
+  useEffect(() => {
+    setCompose(null)
+    setSending(null)
+  }, [threadId])
   const openCompose = useCallback((mode: OpenCompose['mode'], message: EmailMessageData) => {
     setCompose({ mode, messageId: message.id })
     // Into view once it has drawn (the thread can be long).
@@ -457,11 +472,42 @@ export function EmailThreadDetail({
       reply: on('reply'),
       replyAll: on('replyAll'),
       forward: on('forward'),
+      review: () => {
+        const act = reviewRef.current
+        act?.()
+        return !!act
+      },
     }
     return () => {
       keyActionsRef.current = null
     }
   }, [keyActionsRef, handleArchive, openCompose])
+
+  // A follow-up nobody has written yet (its own was thrown away, or drafting was off that day).
+  const reviewRef = useRef<(() => void) | null>(null)
+  const [writing, setWriting] = useState(false)
+  const [showTags, setShowTags] = useState(false)
+  const [discarding, setDiscarding] = useState<string | null>(null)
+  useEffect(() => setShowTags(false), [threadId])
+  const writeFollowUp = useCallback(async () => {
+    if (writing) return
+    setWriting(true)
+    try {
+      const res = await fetch(`/api/account/email/threads/${encodeURIComponent(threadId)}/generate-draft`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ follow_up: true }),
+      }).catch(() => null)
+      if (res?.ok) {
+        if (shownThreadRef.current === threadId) await loadThread({ background: true })
+        return
+      }
+      const said = (await res?.json().catch(() => null)) as { error?: unknown } | null
+      toast.error(typeof said?.error === 'string' && res?.status !== 404 && res?.status !== 500 ? said.error : 'Couldn’t write the follow-up')
+    } finally {
+      setWriting(false)
+    }
+  }, [writing, threadId, loadThread])
 
   const handleTrash = useCallback(async () => {
     onThreadUpdate?.({ type: 'remove', threadId })
@@ -625,6 +671,38 @@ export function EmailThreadDetail({
     [threadId, loadThread, onDraftDiscarded],
   )
 
+  // Set again below, for the email on screen: Return never acts on the one just left.
+  reviewRef.current = null
+
+  if (open && (loading || !thread)) {
+    return (
+      <div className="mo ph-no-capture" data-mail-open="">
+        <header className="mo-bar" data-mail-bar="" data-tauri-drag-region="">
+          <button type="button" className="ml-icon" aria-label="Back to the list" onClick={onClose}>
+            <ChevronLeft aria-hidden />
+          </button>
+        </header>
+        <div className="mo-scroll">
+          <div className="mo-column">
+            {loading ? (
+              <div aria-hidden className="space-y-6 pt-1">
+                <span className="ml-wait block !h-7 !w-2/3" />
+                <span className="ml-wait block !w-1/2" />
+                <span className="ml-wait mt-10 block !w-full" />
+                <span className="ml-wait block !w-5/6" />
+              </div>
+            ) : (
+              <p className="ml-quiet" role="status">
+                This email didn’t load.{' '}
+                <button type="button" className="font-medium text-foreground" onClick={() => loadThread()}>Try again</button>
+              </p>
+            )}
+          </div>
+        </div>
+      </div>
+    )
+  }
+
   if (loading) {
     return (
       <div className="flex flex-col h-full">
@@ -666,6 +744,213 @@ export function EmailThreadDetail({
   const aiDraft = [...thread.messages].reverse().find((m) => m.isDraft && !m.draftStale && aiDraftIds.has(m.id)) ?? null
   const sentOn = threadId
 
+  const listenTarget = latest && (
+    <ListenTarget
+      listenKey={`email-thread:${thread.threadId}:${latest.id}`}
+      getSentences={() =>
+        emailThreadToSentences({
+          subject: thread.subject,
+          messages: threadSpeechMessages(thread.messages, ownAddressSet),
+        })
+      }
+      next={onNext ? { label: 'Next thread', go: onNext } : undefined}
+    />
+  )
+  const tagsRow = (
+    <EmailThreadTags
+      metadata={thread.metadata}
+      incoming={incoming}
+      onIncoming={handleIncoming}
+      labels={threadLabels}
+      onRemoveLabel={(id) => toggleLabel(id, true)}
+      picker={
+        <LabelPickerContent
+          grouped={scopedLabelsGrouped}
+          selectedIds={threadLabels.map((l) => l.id)}
+          onToggle={(id, isAttached) => toggleLabel(id, isAttached)}
+        />
+      }
+      messages={thread.messages}
+      ownAddresses={ownAddressSet}
+      trust={thread.trust}
+      unsubscribe={offer && <UnsubscribeButton key={threadId} offer={offer} status={unsubscribeStatus} onUnsubscribe={handleUnsubscribe} />}
+    >
+      {thread.contact && (
+        <span className="text-xs text-muted-foreground flex items-center gap-1">
+          <span className="inline-flex items-center justify-center h-5 w-5 rounded-full bg-muted text-[10px] font-medium">
+            {thread.contact.full_name.charAt(0).toUpperCase()}
+          </span>
+          {thread.contact.full_name}
+          {thread.contact.company && ` @ ${thread.contact.company.name}`}
+        </span>
+      )}
+      <EmailShareChips thread={{ threadId, accountId }} reloadKey={sharesKey} />
+    </EmailThreadTags>
+  )
+  const shareDialog = (
+    <EmailShareDialog
+      open={shareOpen}
+      onOpenChange={setShareOpen}
+      thread={{ threadId, accountId, indexId: thread.indexId ?? null }}
+      onShared={bumpShares}
+      onUndone={bumpShares}
+      onLinkMade={bumpShares}
+    />
+  )
+  const attachmentHref = (message: EmailMessageData) => (file: { name: string }) =>
+    `/api/account/email/threads/${encodeURIComponent(threadId)}/attachment?message=${encodeURIComponent(message.id)}&name=${encodeURIComponent(file.name)}`
+  const inviteHref = (message: EmailMessageData) => (file: { name: string }) =>
+    `/api/account/email/threads/${encodeURIComponent(threadId)}/invite?message=${encodeURIComponent(message.id)}&name=${encodeURIComponent(file.name)}`
+
+  if (open) {
+    const sent = thread.messages.filter((m) => !m.isDraft)
+    const mine = (m: EmailMessageData | undefined) => !!m && ownAddressSet.has(m.from.email?.trim().toLowerCase() ?? '')
+    const unanswered = !!open.back?.now && open.back.kind === 'follow_up' && mine(latest)
+    // One with files, or one that goes later, is sent as it is: the message card has it.
+    const drafts = thread.messages.filter((m) => m.isDraft)
+    const draft = [...drafts].reverse().find((m) => !m.hasAttachments) ?? null
+    // On its way out: neither it nor its card is there to press again.
+    const leaving = sending !== null
+    const reviewable = scheduledAt || leaving ? null : draft
+    const held = drafts.filter((m) => m !== reviewable && (scheduledAt || m.hasAttachments))
+    // A follow-up is to the person's own last email; anything else answers theirs.
+    const about = (unanswered ? latest : replyTarget) ?? null
+    const review = reviewable && about ? () => setCompose({ mode: 'reply', messageId: about.id, draftId: reviewable.id }) : null
+    const inCompose = compose?.draftId ? (thread.messages.find((m) => m.id === compose.draftId) ?? null) : null
+    // Nobody answered and it is written: it is right there, as the reply being reviewed is.
+    const shown = compose ?? (unanswered && reviewable && about ? { mode: 'reply' as const, messageId: about.id, draftId: reviewable.id } : null)
+    const shownDraft = inCompose ?? (shown && !compose ? reviewable : null)
+    const source = shown ? (thread.messages.find((m) => m.id === shown.messageId) ?? null) : null
+    reviewRef.current = shown ? null : (review ?? (unanswered && !held.length && !leaving ? () => void writeFollowUp() : null))
+    const people = threadPeople(thread.messages, ownAddressSet)
+    const nameOf = (email: string) => people.find((p) => p.email === email)?.label ?? email
+    const others = replyTarget ? new Set([...replyTarget.to, ...replyTarget.cc].map((r) => r.email?.trim().toLowerCase()).filter((e) => e && !ownAddressSet.has(e) && e !== replyTarget.from.email?.trim().toLowerCase())) : new Set()
+    const I = OPEN_ICONS
+    return (
+      <>
+        {listenTarget}
+        <OpenEmail
+          frame={open}
+          threadId={threadId}
+          accountId={thread.accountId ?? accountId ?? null}
+          subject={thread.subject}
+          messages={sent}
+          own={ownAddressSet}
+          onBack={() => onClose?.()}
+          onDone={() => void handleArchive()}
+          hrefs={(m) => ({ attachmentHref: attachmentHref(m), inviteHref: inviteHref(m) })}
+          tags={(showTags || !!thread.trust || !!offer || threadLabels.length > 0) && (
+            <>
+              {tagsRow}
+              <ThreadMentionShares threadIndexId={thread.indexId ?? null} providerThreadId={threadId} />
+            </>
+          )}
+          menu={
+            <>
+              {replyTarget && (
+                <>
+                  <OpenMenuItem icon={I.reply} label="Reply" hint="R" onClick={() => openCompose('reply', replyTarget)} />
+                  <OpenMenuItem icon={I.replyAll} label="Reply all" hint="A" onClick={() => openCompose('replyAll', replyTarget)} />
+                  <OpenMenuItem icon={I.forward} label="Forward" hint="F" onClick={() => openCompose('forward', replyTarget)} />
+                </>
+              )}
+              {thread.indexId && <OpenMenuItem icon={I.task} label="Make a task" hint="T" onClick={handleMakeTask} />}
+              <OpenMenuItem icon={I.star} label={starred ? 'Unstar' : 'Star'} onClick={handleToggleStar} />
+              {!showTags && <OpenMenuItem icon={I.tags} label="Tags and agents" onClick={() => setShowTags(true)} />}
+              {offer && <OpenMenuItem icon={I.unsubscribe} label="Unsubscribe" onClick={handleUnsubscribe} />}
+              <OpenMenuItem icon={I.share} label="Share to chat" onClick={() => setShareOpen(true)} />
+              <OpenMenuItem icon={I.link} label="Copy link" onClick={() => void copyEmailShareLink({ threadId, accountId, indexId: thread.indexId ?? null }, { onMade: bumpShares })} />
+              <OpenMenuItem icon={I.trash} label="Delete" onClick={handleTrash} />
+            </>
+          }
+          draft={review && reviewable ? { label: unanswered ? 'Follow-up ready' : reviewable.draftStale ? 'A reply from before the last email' : aiDraftIds.has(reviewable.id) ? 'Reply ready' : 'Your draft', first: firstWords(reviewable), onReview: review } : null}
+          heldDraft={held.length ? held.map((m) => (
+            <EmailMessage
+              key={m.id}
+              message={m}
+              defaultExpanded
+              onSend={(edits) => handleSendDraft(m.id, edits)}
+              sending={sendingDraftId === m.id}
+              onSendLater={(at, edits) => handleScheduleDraft(m, at, edits)}
+              scheduledAt={scheduledAt}
+              onDiscard={() => handleDiscardDraft(m.id)}
+              discarding={discardingDraftId === m.id}
+              ownAddresses={ownAddressSet}
+            />
+          )) : null}
+          onWriteFollowUp={unanswered && !reviewable && !held.length && !leaving ? () => void writeFollowUp() : undefined}
+          writing={writing}
+          onReply={replyTarget ? () => openCompose('reply', replyTarget) : null}
+          onReplyAll={replyTarget && others.size > 0 ? () => openCompose('replyAll', replyTarget) : null}
+          composer={shown && source && (
+            <div ref={composerRef}>
+              <EmailComposer
+                key={`${shown.mode}:${shown.messageId}:${shownDraft?.id ?? ''}`}
+                mode={shown.mode}
+                source={source}
+                threadId={threadId}
+                accountId={thread.accountId ?? accountId ?? null}
+                fromAddress={thread.mailboxEmail ?? null}
+                ownAddresses={ownAddressSet}
+                draftKey={composeDraftKey(threadId)}
+                onModeChange={(mode) => setCompose({ mode, messageId: shown.messageId })}
+                aiDraft={shownDraft ?? aiDraft}
+                onRequestAiDraft={() => replyHandoff({ threadId })}
+                // A follow-up that is in the way is not being written: Mail stays as it is until it goes or waits.
+                onClose={() => setCompose(null)}
+                onDiscard={() => (shownDraft ? setDiscarding(shownDraft.id) : setCompose(null))}
+                onSent={() => {
+                  setSending(shownDraft?.id ?? '')
+                  setCompose(null)
+                }}
+                onReopen={() => {
+                  if (shownThreadRef.current === sentOn) setSending(null)
+                  reopenCompose()
+                }}
+                onSendFailed={() => shownThreadRef.current === sentOn && setSending(null)}
+                onDelivered={() => {
+                  onDraftSent?.(sentOn)
+                  if (shownThreadRef.current === sentOn) void Promise.resolve(loadThread({ background: true })).finally(() => shownThreadRef.current === sentOn && setSending(null))
+                }}
+                onSavedToMailbox={() => {
+                  setCompose(null)
+                  if (shownThreadRef.current === sentOn) {
+                    void loadThread({ background: true })
+                    void loadScheduled()
+                  }
+                }}
+                wide={{
+                  fromDraft: !!shownDraft,
+                  nameOf,
+                  ...(unanswered
+                    ? { sendLabel: 'Send follow-up', beside: open.onWait && open.onStopWaiting ? <WaitWords days={open.followUpDays ?? 3} onWait={open.onWait} onStop={open.onStopWaiting} /> : undefined }
+                    : { followUpDays: open.followUpDays }),
+                }}
+              />
+            </div>
+          )}
+          foot={showTags && thread.indexId ? <ThreadAgents threadIndexId={thread.indexId} /> : null}
+        />
+        <ConfirmDialog
+          open={!!discarding}
+          onOpenChange={(on) => !on && setDiscarding(null)}
+          title="Discard this draft?"
+          description="It's deleted from your mailbox and can't be sent."
+          confirmLabel="Discard"
+          onConfirm={() => {
+            const id = discarding
+            setDiscarding(null)
+            if (!id) return
+            clearComposeDraft(composeDraftKey(threadId))
+            setCompose(null)
+            void handleDiscardDraft(id)
+          }}
+        />
+        {shareDialog}
+      </>
+    )
+  }
+
   // `ph-no-capture`: PostHog session replay blocks the thread (subjects,
   // bodies, the reply draft) and autocapture skips it. It also renders alone,
   // outside the mail layout (the contact panel), so it carries its own.
@@ -680,18 +965,7 @@ export function EmailThreadDetail({
           thread pauses it. A new reply makes it a new reading. The top bar
           offers the next thread beside the toggle while listen mode is on,
           as j does here. */}
-      {latest && (
-        <ListenTarget
-          listenKey={`email-thread:${thread.threadId}:${latest.id}`}
-          getSentences={() =>
-            emailThreadToSentences({
-              subject: thread.subject,
-              messages: threadSpeechMessages(thread.messages, ownAddressSet),
-            })
-          }
-          next={onNext ? { label: 'Next thread', go: onNext } : undefined}
-        />
-      )}
+      {listenTarget}
 
       {/* Detail header bar */}
       <div className="flex h-10 shrink-0 items-center gap-1 px-3">
@@ -852,35 +1126,7 @@ export function EmailThreadDetail({
             </PopoverContent>
           </Popover>
         </div>
-        <EmailThreadTags
-          metadata={thread.metadata}
-          incoming={incoming}
-          onIncoming={handleIncoming}
-          labels={threadLabels}
-          onRemoveLabel={(id) => toggleLabel(id, true)}
-          picker={
-            <LabelPickerContent
-              grouped={scopedLabelsGrouped}
-              selectedIds={threadLabels.map((l) => l.id)}
-              onToggle={(id, isAttached) => toggleLabel(id, isAttached)}
-            />
-          }
-          messages={thread.messages}
-          ownAddresses={ownAddressSet}
-          trust={thread.trust}
-          unsubscribe={offer && <UnsubscribeButton key={threadId} offer={offer} status={unsubscribeStatus} onUnsubscribe={handleUnsubscribe} />}
-        >
-          {thread.contact && (
-            <span className="text-xs text-muted-foreground flex items-center gap-1">
-              <span className="inline-flex items-center justify-center h-5 w-5 rounded-full bg-muted text-[10px] font-medium">
-                {thread.contact.full_name.charAt(0).toUpperCase()}
-              </span>
-              {thread.contact.full_name}
-              {thread.contact.company && ` @ ${thread.contact.company.name}`}
-            </span>
-          )}
-          <EmailShareChips thread={{ threadId, accountId }} reloadKey={sharesKey} />
-        </EmailThreadTags>
+        {tagsRow}
         {/* Who this thread is shared with by an @-mention (owner only): the
             list route returns the caller's own shares, so a non-owner's view
             draws nothing. Stopping a share ends access (removing the mention
@@ -917,14 +1163,12 @@ export function EmailThreadDetail({
               attachmentHref={
                 message.isDraft
                   ? undefined
-                  : (file) =>
-                      `/api/account/email/threads/${encodeURIComponent(threadId)}/attachment?message=${encodeURIComponent(message.id)}&name=${encodeURIComponent(file.name)}`
+                  : attachmentHref(message)
               }
               inviteHref={
                 message.isDraft
                   ? undefined
-                  : (file) =>
-                      `/api/account/email/threads/${encodeURIComponent(threadId)}/invite?message=${encodeURIComponent(message.id)}&name=${encodeURIComponent(file.name)}`
+                  : inviteHref(message)
               }
             />
             </div>
@@ -982,17 +1226,16 @@ export function EmailThreadDetail({
         </div>
       </ScrollArea>
 
-      <EmailShareDialog
-        open={shareOpen}
-        onOpenChange={setShareOpen}
-        thread={{ threadId, accountId, indexId: thread.indexId ?? null }}
-        onShared={bumpShares}
-        onUndone={bumpShares}
-        onLinkMade={bumpShares}
-      />
+      {shareDialog}
 
     </div>
   )
+}
+
+/** What a draft says after its hello. */
+function firstWords(m: EmailMessageData): string {
+  const lines = draftTextOf(m.bodyText, m.bodyHtml).split('\n').map((l) => l.trim()).filter(Boolean)
+  return (lines.length > 1 && /^(hi|hello|hey|dear|good \w+|thanks)\b.{0,40}[,!]$/i.test(lines[0]) ? lines[1] : lines[0]) ?? ''
 }
 
 /** A row of the subject's "…" menu. */

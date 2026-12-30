@@ -10,6 +10,8 @@ import { fillHeaders, withCachedHeaders } from '@/lib/email/header-cache'
 import { getJsonOnce } from '@/lib/email/inflight-get'
 import type { SortedMail, SortedThread } from '@/lib/email/lane-store'
 import type { MailSettings } from '@/lib/email/lanes'
+import { firstName } from '@/lib/email/lane-words'
+import { returnDay, type ReturnKind } from '@/lib/email/returns'
 import { toastRemovalFailed } from '@/lib/email/archive-failure'
 import { toast } from '@/lib/toast'
 import type { EmailThread } from '../email-thread-item'
@@ -20,6 +22,8 @@ type Lanes = Omit<SortedMail, 'threads'>
 
 const post = (url: string, body?: unknown) =>
   fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body ?? {}) }).catch(() => null)
+/** Where the server lists what waits outside every lane (lane-store.ts). */
+const SNOOZED: string = 'snoozed'
 export const threadUrl = (id: string, what: string) => `/api/account/email/threads/${encodeURIComponent(id)}/${what}`
 
 export interface LanesState {
@@ -39,6 +43,7 @@ export function useLanes({ on, accountIds, refreshKey }: { on: boolean; accountI
   const [meta, setMeta] = useState<Lanes | null>(null)
   const [threads, setThreads] = useState<LaneThread[]>([])
   const [failed, setFailed] = useState(false)
+  const [followUpDays, setFollowUpDays] = useState<number | null | undefined>(undefined)
   const [reading, setReading] = useState<LanesState['reading']>(null)
   const query = accountIds?.length ? `?readable=1&accountIds=${encodeURIComponent(accountIds.join(','))}` : '?readable=1'
   const queryRef = useRef(query)
@@ -55,18 +60,22 @@ export function useLanes({ on, accountIds, refreshKey }: { on: boolean; accountI
   // until a read that began after. `null`: not gone yet.
   const gone = useRef(new Map<string, number | null>())
   const reads = useRef(0)
+  // The last read begun before a change was kept: what it says is older than what is on screen.
+  const stale = useRef(0)
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (changed = false) => {
     const asked = queryRef.current
     const turn = ++reads.current
-    const data = await getJsonOnce<SortedMail & { settings: MailSettings }>(`/api/account/email/lanes${asked}`).catch(() => null)
-    if (!alive.current || asked !== queryRef.current) return null
+    // After a change, a read of its own: never one that was already on its way.
+    const data = await getJsonOnce<SortedMail & { settings: MailSettings }>(`/api/account/email/lanes${asked}${changed ? `&turn=${turn}` : ''}`).catch(() => null)
+    if (!alive.current || asked !== queryRef.current || turn <= stale.current) return null
     if (!data?.threads) {
       setFailed(true)
       return null
     }
     setFailed(false)
     keepMailOpen(data.settings.keep_open)
+    setFollowUpDays(data.settings.followup_days)
     const { threads: rows, ...rest } = data
     setMeta(rest)
     for (const [id, since] of gone.current) if (since !== null && turn > since) gone.current.delete(id)
@@ -104,6 +113,19 @@ export function useLanes({ on, accountIds, refreshKey }: { on: boolean; accountI
     })
   }, [on, query, refreshKey, load, readAsks])
 
+  // Mail left open: what is due next comes back on its own.
+  const nextBack = useMemo(() => {
+    const due = threads.flatMap((t) => (t.back && !t.back.now ? [Date.parse(t.back.until)] : []))
+    return due.length ? Math.min(...due) : null
+  }, [threads])
+  useEffect(() => {
+    if (!on || nextBack === null) return
+    const wait = nextBack - Date.now() + 1_000
+    if (wait > 86_400_000) return
+    const timer = setTimeout(() => void load(true), Math.max(wait, 30_000))
+    return () => clearTimeout(timer)
+  }, [on, nextBack, load])
+
   /** Subjects for the rows on screen. */
   const fill = useCallback((rows: readonly LaneThread[]) => {
     const missing = rows.filter((t) => t.subject === undefined && !t.header_unavailable)
@@ -115,7 +137,7 @@ export function useLanes({ on, accountIds, refreshKey }: { on: boolean; accountI
 
   const lanes = useMemo(() => {
     const counts = new Map<string, number>()
-    for (const t of threads) counts.set(t.lane, (counts.get(t.lane) ?? 0) + 1)
+    for (const t of threads) if (!t.back || t.back.now || t.back.kind === 'follow_up') counts.set(t.lane, (counts.get(t.lane) ?? 0) + 1)
     return (meta?.lanes ?? []).map((l) => ({ ...l, count: counts.get(l.id) ?? 0 }))
   }, [meta, threads])
 
@@ -147,7 +169,10 @@ export function useLanes({ on, accountIds, refreshKey }: { on: boolean; accountI
       void archived.then(() => post('/api/account/email/threads/triage', { thread_ids: [id], change: { archive: false } })).then(async (res) => {
         const back = res?.ok ? ((await res.json().catch(() => null)) as { changed?: number } | null) : null
         if (!back?.changed) toast.error('Could not bring the email back')
-        void load()
+        // Done ended its snooze, or its wait: that is taken back too.
+        const was = ((await (await archived)?.json().catch(() => null)) as { came_back?: unknown } | null)?.came_back
+        if (was) await post(threadUrl(id, 'return'), { undo: was, account: t.account_id })
+        void load(true)
       })
     }
     said('Done', undo)
@@ -178,6 +203,45 @@ export function useLanes({ on, accountIds, refreshKey }: { on: boolean; accountI
     patch(t.provider_thread_id, before)
     toast.error(what === 'star' ? 'Could not star the email' : 'Could not mark the email')
   }, [patch])
+
+  /**
+   * Put an email off, ask for it back if nobody answers, or (null) stop
+   * waiting. `left` is called when it leaves what is on screen.
+   */
+  const putOff = useCallback(async (t: LaneThread, request: { kind: ReturnKind; until: Date; sooner?: boolean } | null, left?: () => void) => {
+    const id = t.provider_thread_id
+    const send = (body: Record<string, unknown>) => post(threadUrl(id, 'return'), { ...body, account: t.account_id })
+    const before = { lane: t.lane, back: t.back }
+    const back = request ? { kind: request.kind, until: request.until.toISOString(), now: false } : undefined
+    // Snoozed, or no longer back: out of the lane it is in, until the mailbox is read again.
+    const leaves = request?.kind === 'snooze' || !!t.back?.now
+    if (leaves) left?.()
+    patch(id, { back, ...(leaves ? { lane: SNOOZED } : {}) })
+    stale.current = reads.current
+    const res = await send(request ? { kind: request.kind, until: back!.until, sooner: request.sooner } : { clear: true })
+    const answer = res?.ok ? ((await res.json().catch(() => null)) as { before: unknown } | null) : null
+    stale.current = reads.current
+    if (!answer) {
+      patch(id, before)
+      void load(true)
+      const why = (await res?.json().catch(() => null)) as { error?: unknown } | null
+      toast.error(request && typeof why?.error === 'string' && res?.status === 400 ? why.error : request ? 'Couldn’t put it off. It’s still here.' : 'Couldn’t stop waiting. Try again.')
+      return
+    }
+    const day = request ? returnDay(request.until) : ''
+    said(
+      !request ? `Not waiting for ${firstName(t)}` : request.kind === 'snooze' ? `Snoozed until ${day}` : `Back ${day} if ${firstName(t)} doesn’t answer`,
+      () => {
+        patch(id, before)
+        void send({ undo: answer.before }).then((r) => {
+          if (!r?.ok) toast.error('Couldn’t undo it')
+          stale.current = reads.current
+          void load(true)
+        })
+      },
+    )
+    void load(true)
+  }, [load, patch, said])
 
   /** Another lane, and once: always for this sender? */
   const move = useCallback(async (t: LaneThread, lane: { id: string; name: string }, always = false) => {
@@ -214,6 +278,8 @@ export function useLanes({ on, accountIds, refreshKey }: { on: boolean; accountI
     done,
     flag,
     move,
+    putOff,
+    followUpDays,
     undoLast,
     undoTidy,
   }

@@ -11,6 +11,7 @@ import { MAX_ARRIVAL_THREADS, triageArrivals, understandableThreads } from '@/li
 import { understandArrivals } from '@/lib/email/understand-arrivals'
 import { mailLanesOn } from '@/lib/email/mail-lanes-flag'
 import { SORT_PASS_MAX, sortMail } from '@/lib/email/sort-mail'
+import { writeFollowUp } from '@/lib/email/follow-ups'
 import { emailArrivals, emitEmailReceived } from '@/lib/flows/emit-email-received'
 import { arrivalGate, dailyCapCheck, draftRepliesToNewMail, recordArrivalDrafts, skipReasons } from '@/lib/email/arrival-drafts'
 import { refreshHeldThreads } from '@/lib/email/held-refresh'
@@ -480,6 +481,21 @@ export const emailSortMail = inngest.createFunction(
       sorted += pass.sorted
     }
     return { sorted }
+  },
+)
+
+/** An email the person sent and nobody answered: its follow-up, written and left as a draft (lib/email/follow-ups.ts). */
+export const emailWriteFollowUp = inngest.createFunction(
+  {
+    id: 'email-write-follow-up',
+    retries: 1,
+    concurrency: [{ key: 'event.data.userId', limit: 1 }],
+    triggers: [{ event: 'email/follow-up.due' }],
+  },
+  async ({ event, step }) => {
+    const { userId, accountId, threadId } = event.data as { userId: string; accountId: string; threadId: string }
+    if (!mailLanesOn()) return { result: 'off' }
+    return { result: await step.run('write', () => writeFollowUp(getServiceClient(), { userId, accountId, threadId })) }
   },
 )
 

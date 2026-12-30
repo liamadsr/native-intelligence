@@ -2,6 +2,9 @@ import { NextResponse, type NextRequest } from 'next/server'
 import { requireWorkspace } from '@/lib/api-auth'
 import { badRequest, notFound, serverError } from '@/lib/api-errors'
 import { parseDraftEdits } from '@/lib/email/draft-edits'
+import { getServiceClient } from '@/lib/admin'
+import { followUpAfterSend } from '@/lib/email/return-store'
+import { parseReturn } from '@/lib/email/returns'
 import { sendProviderDraft } from '@/lib/integrations/email'
 
 export const maxDuration = 30
@@ -28,7 +31,7 @@ export async function POST(request: NextRequest) {
   const { user, workspaceId } = auth
 
   const body = (await request.json().catch(() => null)) as
-    | { thread_id?: unknown; draft_id?: unknown; edits?: unknown }
+    | { thread_id?: unknown; draft_id?: unknown; edits?: unknown; follow_up?: unknown }
     | null
   const threadId = typeof body?.thread_id === 'string' ? body.thread_id : ''
   const draftId = typeof body?.draft_id === 'string' ? body.draft_id : ''
@@ -43,6 +46,7 @@ export async function POST(request: NextRequest) {
         ? badRequest('This draft has no recipients')
         : notFound('This draft is no longer in your mailbox. It may have been sent, edited or discarded elsewhere.')
     }
+    await followUpAfterSend(getServiceClient(), { userId: user.id, threadId: result.threadId ?? threadId, messageId: result.messageId, request: parseReturn(body?.follow_up) })
     return NextResponse.json({ thread_id: result.threadId, message_id: result.messageId })
   } catch (err) {
     console.error('[email] draft send failed:', err instanceof Error ? err.message : err)

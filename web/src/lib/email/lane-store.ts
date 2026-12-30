@@ -11,6 +11,8 @@ import { companyDomainFromEmail, normalizeDomain } from '@/lib/crm/domains'
 import { archivedHereSinceNewest } from './local-archive'
 import { heldThreadsFor } from './held-threads'
 import { ownMailAddresses } from './own-addresses'
+import { readReturns, returnKey } from './return-store'
+import { returnState, type ReturnKind } from './returns'
 import {
   MAIL_SETTINGS_DEFAULT, currentAsk, domainOf, laneOf, lanesOf, otherGroup,
   type Lane, type LanePeople, type LaneRow, type LaneThread, type MailSettings, type OtherGroup,
@@ -139,6 +141,8 @@ export type SortedThread = Omit<LaneIndexRow, 'lane' | 'lane_by' | 'ask' | 'ask_
   tidied?: string
   /** The person wrote last: who they wrote to. */
   to?: { name: string | null; email: string }
+  /** It comes back (returns.ts): when, why, and whether it is back now. */
+  back?: { kind: ReturnKind; until: string; now: boolean }
 }
 
 export interface SortedMail {
@@ -149,6 +153,9 @@ export interface SortedMail {
   /** Emails in Needs you the app hasn't read for their line yet. */
   unread_asks: number
 }
+
+/** Where an email waits until it comes back: out of every lane, in the Snoozed list. */
+export const SNOOZED = 'snoozed'
 
 /** The names Contacts has for these addresses. */
 async function contactNames(db: SupabaseClient, workspaceId: string, emails: Iterable<string | null>): Promise<Map<string, string>> {
@@ -184,13 +191,14 @@ export async function readSortedMail(
 ): Promise<SortedMail> {
   const mail = (columns: string) =>
     db.from('email_thread_index').select(columns).eq('user_id', scope.userId).eq('workspace_id', scope.workspaceId).in('account_id', [...scope.accountIds])
-  const [rows, held, inbox, tidy, own] = await Promise.all([
+  const [rows, held, inbox, tidy, returns, own] = await Promise.all([
     readLaneRows(db, scope.userId),
     heldThreadsFor(db, { userId: scope.userId, workspaceId: scope.workspaceId }),
     scope.accountIds.length
       ? readLaneThreads((columns) => mail(columns).eq('folder', 'inbox').order('last_message_at', { ascending: false, nullsFirst: false }).limit(LANE_THREADS_MAX + 1))
       : Promise.resolve([]),
     lastTidy(db, scope, nowMs),
+    readReturns(db, scope.userId),
     ownMailAddresses(db, scope.userId),
   ])
   const tidied: LaneIndexRow[] = []
@@ -203,6 +211,21 @@ export async function readSortedMail(
   const more = inbox.length > LANE_THREADS_MAX
   const listed = inbox.slice(0, LANE_THREADS_MAX).filter((t) => !archivedHereSinceNewest(t))
   const holds = new Map(held.map((h) => [`${h.account_id ?? ''}:${h.provider_thread_id}`, h]))
+  // What comes back is listed wherever it was put since: a follow-up's email is usually archived.
+  const here = new Set(listed.map(returnKey))
+  const away = [...returns.values()].filter((r) => !here.has(returnKey(r)) && scope.accountIds.includes(r.account_id))
+  for (let i = 0; i < away.length; i += 25) {
+    const slice = away.slice(i, i + 25)
+    const found = await readLaneThreads((columns) => mail(columns).not('folder', 'in', '(trash,spam)').in('provider_thread_id', slice.map((r) => r.provider_thread_id)))
+    listed.push(...found.filter((t) => returns.has(returnKey(t)) && !here.has(returnKey(t))))
+  }
+  const comes = new Map(
+    listed.flatMap((t) => {
+      const r = returns.get(returnKey(t))
+      const state = r ? returnState(r, t, own, nowMs) : 'over'
+      return r && state !== 'over' ? [[returnKey(t), { kind: r.kind, until: r.until, now: state === 'back' }] as const] : []
+    }),
+  )
   // An email the person answered last is still about who they wrote to.
   const isOwn = (email: string | null | undefined) => own.has(email?.trim().toLowerCase() ?? '')
   const otherOf = (t: LaneIndexRow) => (isOwn(t.from_email) ? ((t.participant_emails ?? []).find((e) => e && !isOwn(e)) ?? null) : null)
@@ -212,13 +235,22 @@ export async function readSortedMail(
   const lanes = lanesOf(rows)
   const counts = new Map<string, number>()
   let unreadAsks = 0
-  const sorted = (t: LaneIndexRow, batch?: string): SortedThread => {
+  const sorted = (t: LaneIndexRow, batch?: string): SortedThread | null => {
+    const back = batch ? undefined : comes.get(returnKey(t))
+    const inboxed = here.has(returnKey(t))
+    // Nothing more to say about an email that isn't in the inbox.
+    if (!batch && !back && !inboxed) return null
     const other = otherOf(t)
-    const hold = batch ? undefined : holds.get(`${t.account_id ?? ''}:${t.provider_thread_id}`)
+    // Asked for longer: what was written for it waits too.
+    const waits = !!back && !back.now && back.kind === 'follow_up'
+    const hold = batch || waits ? undefined : holds.get(`${t.account_id ?? ''}:${t.provider_thread_id}`)
     // Tidied mail is done: it is only ever listed under Everything else.
-    const lane = batch ? 'other' : laneOf({ ...t, from_email: other ?? t.from_email, held: !!hold }, rows, people, nowMs)
+    const lane = batch ? 'other'
+      : back?.now ? 'needs'
+      : back && (back.kind === 'snooze' || !inboxed) ? SNOOZED
+      : laneOf({ ...t, from_email: other ?? t.from_email, held: !!hold }, rows, people, nowMs)
     counts.set(lane, (counts.get(lane) ?? 0) + 1)
-    if (lane === 'needs' && t.ask_message_id !== undefined && t.ask_message_id !== t.provider_message_id) unreadAsks += 1
+    if ((lane === 'needs' || back?.kind === 'follow_up') && t.ask_message_id !== undefined && t.ask_message_id !== t.provider_message_id) unreadAsks += 1
     const { lane: _lane, lane_by: _by, ask: _ask, ask_message_id: _about, local_archived_at: _mark, participant_emails: _all, ...row } = t
     return {
       ...row,
@@ -228,9 +260,10 @@ export async function readSortedMail(
       ...(hold ? { held: true, held_subject: hold.subject } : {}),
       ...(batch ? { tidied: batch } : {}),
       ...(other ? { to: { name: names.get(other.toLowerCase()) ?? null, email: other } } : {}),
+      ...(back ? { back } : {}),
     }
   }
-  const threads = [...listed.map((t) => sorted(t)), ...tidied.map((t) => sorted(t, tidy!.id))]
+  const threads = [...listed.map((t) => sorted(t)), ...tidied.map((t) => sorted(t, tidy!.id))].filter((t): t is SortedThread => !!t)
   threads.sort((a, b) => Date.parse(b.last_message_at ?? '') - Date.parse(a.last_message_at ?? '') || 0)
   return { lanes: lanes.map((l) => ({ ...l, count: counts.get(l.id) ?? 0 })), threads, more, unread_asks: unreadAsks }
 }

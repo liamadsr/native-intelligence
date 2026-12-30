@@ -7,22 +7,29 @@
  * on a phone, a push to the side is done.
  */
 import { memo, useRef } from 'react'
-import { BellOff, Check } from 'lucide-react'
-import { laneTime, lineWords, senderName } from '@/lib/email/lane-words'
+import { BellOff, Check, Clock } from 'lucide-react'
+import { firstName, laneTime, lineStatus, lineWords, senderName } from '@/lib/email/lane-words'
+import { returnDay } from '@/lib/email/returns'
 import { cn } from '@/lib/utils'
 import type { LaneThread } from './use-lanes'
+
+const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 
 /** A push this far to the side is Done. */
 const SWIPE_PX = 96
 
-export const LaneRow = memo(function LaneRow({ thread: t, current, onOpen, onDone, onUnsubscribe }: {
+export const LaneRow = memo(function LaneRow({ thread: t, current, onOpen, onDone, onUnsubscribe, onSnooze, waiting = false }: {
   thread: LaneThread
   current: boolean
   onOpen: (t: LaneThread) => void
   onDone: (t: LaneThread) => void
   onUnsubscribe?: (t: LaneThread) => void
+  onSnooze: (t: LaneThread) => void
+  /** In the Snoozed list: what it waits for, and the day it is back. */
+  waiting?: boolean
 }) {
-  const words = lineWords(t)
+  const own = lineWords(t)
+  const words = waiting && t.back?.kind === 'follow_up' ? { main: `If ${firstName(t)} doesn’t answer`, rest: (t.subject ?? '').trim() } : own
   const who = senderName(t)
   const start = useRef<{ x: number; y: number; sideways: boolean } | null>(null)
   const swiped = useRef(false)
@@ -82,8 +89,8 @@ export const LaneRow = memo(function LaneRow({ thread: t, current, onOpen, onDon
             <span aria-hidden className="ml-wait" />
           )}
         </span>
-        <span className="ml-status">{t.held ? 'Reply ready' : ''}</span>
-        <time className="ml-time" dateTime={t.last_message_at ?? undefined}>{laneTime(t.last_message_at)}</time>
+        <span className={cn('ml-status', t.back && !t.back.now && !t.held && 'ml-quiet')}>{waiting ? '' : lineStatus(t)}</span>
+        <time className="ml-time" dateTime={t.last_message_at ?? undefined}>{waiting && t.back ? capital(returnDay(t.back.until)) : laneTime(t.last_message_at)}</time>
       </button>
       {!t.tidied && (
         <span className="ml-acts">
@@ -92,6 +99,9 @@ export const LaneRow = memo(function LaneRow({ thread: t, current, onOpen, onDon
               <BellOff aria-hidden />
             </button>
           )}
+          <button type="button" aria-label={waiting ? `Another day for ${who}` : `Snooze ${who}`} title="Snooze (H)" onClick={() => onSnooze(t)}>
+            <Clock aria-hidden />
+          </button>
           <button type="button" aria-label={`Done with ${who}`} title="Done (E)" onClick={() => onDone(t)}>
             <Check aria-hidden />
           </button>

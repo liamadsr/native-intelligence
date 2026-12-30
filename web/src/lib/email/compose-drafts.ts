@@ -24,6 +24,8 @@ export interface LocalComposeDraft {
   replacesDraftId?: string | null
   /** Attached files: kept in memory only (too big for storage). */
   files?: ComposeAttachmentWire[]
+  /** When it was asked back if nobody answers; null: asked not to. */
+  back?: string | null
 }
 
 const PREFIX = 'ni:mail-compose:'

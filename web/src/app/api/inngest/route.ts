@@ -7,6 +7,7 @@ import {
   emailDraftReplies,
   emailUnderstandArrivals,
   emailSortMail,
+  emailWriteFollowUp,
   emailHoldExpiry,
 } from '@/lib/inngest/email-functions'
 import { leadMailArrived, leadWriteReply } from '@/lib/inngest/lead-functions'
@@ -128,6 +129,7 @@ export const { GET, POST, PUT } = serve({
     emailDraftReplies,
     emailUnderstandArrivals,
     emailSortMail,
+    emailWriteFollowUp,
     emailHoldExpiry,
     leadMailArrived,
     leadWriteReply,

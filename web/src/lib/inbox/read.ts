@@ -27,6 +27,8 @@ import { noticeTeammateReach, plainNotices } from '@/lib/bots/notice-reach'
 import { getWorkspaceEmailAccountIds } from '@/lib/email/account-scope'
 import { archivedHereSinceNewest, isPre722Error } from '@/lib/email/local-archive'
 import { IMPORTANT_READ_MS } from '@/lib/email/important'
+import { mailLanesOn } from '@/lib/email/mail-lanes-flag'
+import { returnKey, snoozedNow } from '@/lib/email/return-store'
 import { isPre745Error } from '@/lib/email/important-store'
 import { applyHolds, mailItems, notificationItems, type InboxHold, type InboxItem, type InboxMailRow, type InboxNotificationRow } from './items'
 
@@ -98,8 +100,10 @@ export async function readInbox(
   const toAnswer = (mail.error ? [] : (mail.data ?? [])) as unknown as Array<{ id: string }>
   const answering = new Set(toAnswer.map((r) => r.id))
   const known = ((importantMail.error ? [] : (importantMail.data ?? [])) as unknown as Array<{ id: string }>).filter((r) => !answering.has(r.id))
+  // Snoozed in Mail: out of Incoming too, until it comes back.
+  const snoozed = mailLanesOn() && (toAnswer.length || known.length) ? await snoozedNow(scope.userId, [...toAnswer, ...known] as unknown as InboxRead['mail'], now.getTime()) : new Set<string>()
   const mailRows = ([...toAnswer, ...known] as unknown as Array<InboxRead['mail'][number] & { local_archived_at?: string | null }>)
-    .filter((r) => !archivedHereSinceNewest(r))
+    .filter((r) => !archivedHereSinceNewest(r) && !snoozed.has(returnKey(r)))
     .map(({ local_archived_at: _mark, ...r }) => r) as InboxRead['mail']
 
   const rows = ((notices.data ?? []) as unknown as InboxNotificationRow[]).map((r) => ({

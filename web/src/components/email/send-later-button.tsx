@@ -16,6 +16,8 @@ import { minPickValue, pickedSendAt, sendLaterPresets } from '@/lib/email/send-l
 interface SendLaterButtonProps {
   onSchedule: (at: Date) => void | Promise<unknown>
   disabled?: boolean
+  /** A small word, "Later", beside the open email's one button. */
+  word?: boolean
   /** For tests: what "now" is. */
   now?: () => Date
 }
@@ -25,7 +27,7 @@ export const SEND_PILL = 'h-8 gap-1.5 rounded-full px-3.5'
 
 const ROW = 'flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm transition-colors hover:bg-accent hover:text-accent-foreground disabled:opacity-50'
 
-export function SendLaterButton({ onSchedule, disabled, now = () => new Date() }: SendLaterButtonProps) {
+export function SendLaterButton({ onSchedule, disabled, word = false, now = () => new Date() }: SendLaterButtonProps) {
   const [open, setOpen] = useState(false)
   const [picking, setPicking] = useState(false)
   const [picked, setPicked] = useState('')
@@ -54,7 +56,12 @@ export function SendLaterButton({ onSchedule, disabled, now = () => new Date() }
       }}
     >
       <PopoverTrigger asChild>
-        {/* Send's quieter half: its shape and size, a soft fill in place of the solid one. */}
+        {word ? (
+          <button type="button" className="mo-word" disabled={disabled || busy} data-send-later="">
+            Later
+          </button>
+        ) : (
+        /* Send's quieter half: its shape and size, a soft fill in place of the solid one. */
         <Button
           variant="ghost"
           size="sm"
@@ -65,6 +72,7 @@ export function SendLaterButton({ onSchedule, disabled, now = () => new Date() }
           {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Clock className="h-3.5 w-3.5" />}
           Send later
         </Button>
+        )}
       </PopoverTrigger>
       <PopoverContent align="end" className="w-60 p-1">
         {sendLaterPresets(now()).map((p) => (
