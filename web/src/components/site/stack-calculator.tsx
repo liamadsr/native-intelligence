@@ -80,8 +80,9 @@ function LedgerRow({ label, value, unit, strong = false, children }: { label: Re
   )
 }
 
-export function StackCalculator() {
-  const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set(DEFAULT_SELECTION))
+/** `opening`: what is ticked at first. `note`: the small print under the sum, in place of its own. */
+export function StackCalculator({ opening = DEFAULT_SELECTION, note }: { opening?: readonly string[]; note?: React.ReactNode }) {
+  const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set(opening))
   const [seats, setSeats] = useState(5)
   const ours = lowestMonthly(usePlans())
   const cost = useMemo(() => stackCost(selected, seats, ours), [selected, seats, ours])
@@ -212,7 +213,8 @@ export function StackCalculator() {
           </span>
         </LedgerRow>
         {cost.niPerYear !== null && <LedgerRow label="Native Intelligence cost" value={dollars(cost.niPerYear)} unit="/ year" />}
-        {cost.savingPerYear === null ? null : cost.savingPerYear >= 0 ? (
+        {/* With nothing ticked there is nothing to compare. */}
+        {cost.savingPerYear === null || selected.size === 0 ? null : cost.savingPerYear >= 0 ? (
           <LedgerRow strong label="Estimated savings" value={dollars(cost.savingPerYear)} unit="/ year" />
         ) : (
           <LedgerRow strong label="Costs more than these apps by" value={dollars(-cost.savingPerYear)} unit="/ year" />
@@ -220,7 +222,11 @@ export function StackCalculator() {
       </div>
 
       <p className="mx-auto mt-6 max-w-md text-center text-xs/5 text-muted-foreground">
-        Estimates use each vendor’s published plan, read on {PRICES_READ_ON}.{ours !== null && ` Native Intelligence is ${money(ours)} per seat per month.`}
+        {note ?? (
+          <>
+            Estimates use each vendor’s published plan, read on {PRICES_READ_ON}.{ours !== null && ` Native Intelligence is ${money(ours)} per seat per month.`}
+          </>
+        )}
       </p>
       <p className="mt-4 text-center">
         <Link href="/pricing" className="group inline-flex items-center gap-1.5 text-sm text-foreground/90 transition-colors hover:text-foreground">

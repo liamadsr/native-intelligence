@@ -1,5 +1,5 @@
 /**
- * The homepage at `/`: the whole-workspace pitch (../workspace-page.tsx)
+ * The homepage at `/`: the always-on agent you call or text (../workspace-page.tsx)
  * behind the signed-in redirect (../page.tsx).
  *
  * What carries weight:
@@ -9,8 +9,9 @@
  *      on real section ids.
  *   3. Its signup CTAs carry no edition, so a homepage signup gets the
  *      default edition (the whole app).
- *   4. Title, description and structured data say the workspace position,
- *      and nothing on the page pitches the retired sales positioning.
+ *   4. Title, description and structured data say what the page says, and
+ *      nothing on it pitches the retired sales positioning or software teams.
+ *   5. Its price is the plans' own, and with no plans it names no price.
  *
  * Rendered with renderToStaticMarkup, as the server does: the demos are
  * client-only chunks, so the server emits their placeholders.
@@ -40,25 +41,31 @@ vi.mock('@/components/roadmap/home-roadmap', () => ({
   HomeRoadmapSlot: () => createElement('section', { id: 'roadmap-slot' }),
 }))
 
-vi.mock('@/lib/billing/plans.server', () => ({ getPlans: async () => PLANS }))
+const getPlans = vi.hoisted(() => vi.fn())
+vi.mock('@/lib/billing/plans.server', () => ({ getPlans }))
 
-import { PLANS } from '@/test/plans'
-import { PlansProvider } from '@/hooks/use-plans'
-import type { PlansData } from '@/lib/billing/plans'
 import Home, { metadata } from '../page'
-import WorkspacePage, { FAQ_ITEMS, sections } from '../workspace-page'
+import WorkspacePage, { faqItems, sections } from '../workspace-page'
+import { PlansProvider } from '@/hooks/use-plans'
+import { PLANS } from '@/test/plans'
+import type { PlansData } from '@/lib/billing/plans'
 import { HOME_DESCRIPTION, HOME_TITLE } from '../home-meta'
 import { AREAS } from '@/components/landing/workspace-grid'
 import { FEATURES } from '@/components/navbar'
 import { organizationSchema, softwareApplicationSchema, websiteSchema } from '@/components/structured-data'
 
 const html = (plans: PlansData | null = PLANS) =>
-  // eslint-disable-next-line react/no-children-prop -- PlansProvider requires children in its props
-  renderToStaticMarkup(createElement(PlansProvider, { plans, children: createElement(WorkspacePage, { roadmap: createElement('section', { id: 'roadmap-slot' }) }) }))
+  renderToStaticMarkup(
+    <PlansProvider plans={plans}>
+      <WorkspacePage roadmap={<section id="roadmap-slot" />} />
+    </PlansProvider>
+  )
+const words = (markup: string) => markup.replace(/<(style|script)[\s\S]*?<\/\1>/g, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')
 
 beforeEach(() => {
   getUser.mockReset()
   redirect.mockClear()
+  getPlans.mockReset().mockResolvedValue(PLANS)
 })
 
 describe('/ (page.tsx)', () => {
@@ -68,33 +75,34 @@ describe('/ (page.tsx)', () => {
     expect(redirect).toHaveBeenCalledWith('/account')
   })
 
-  it('renders the workspace page with its structured data for a signed-out visitor', async () => {
+  it('renders the page with its structured data and the price of the plans for a signed-out visitor', async () => {
     getUser.mockResolvedValue({ data: { user: null } })
     const tree = await Home()
     expect(redirect).not.toHaveBeenCalled()
     const markup = renderToStaticMarkup(tree as ReactElement)
     expect(markup).toContain('id="roadmap-slot"')
+    expect(markup).toContain('$37 a month with the agent')
     const scripts = [...markup.matchAll(/<script[^>]*type="application\/ld\+json"[^>]*>(.*?)<\/script>/g)]
     expect(scripts).toHaveLength(3)
     const types = scripts.map((m) => JSON.parse(m[1])['@type'])
     expect(types).toEqual(['Organization', 'WebSite', 'SoftwareApplication'])
   })
 
-  it('carries the workspace title and description', () => {
+  it('carries the agent’s title and description', () => {
     expect(metadata.title).toEqual({ absolute: HOME_TITLE })
     expect(metadata.description).toBe(HOME_DESCRIPTION)
-    expect(HOME_TITLE).toMatch(/workspace/i)
-    expect(HOME_DESCRIPTION).toMatch(/workspace/i)
+    expect(HOME_TITLE).toBe('Native Intelligence: an always-on agent for your business')
+    expect(HOME_DESCRIPTION).toMatch(/^Call or text it/)
     // Inside what search results show without cutting.
     expect(HOME_DESCRIPTION.length).toBeLessThanOrEqual(160)
   })
 })
 
-describe('the workspace page', () => {
+describe('the page', () => {
   it('has exactly one h1, the headline', () => {
     const h1s = html().match(/<h1[\s>][\s\S]*?<\/h1>/g) ?? []
     expect(h1s).toHaveLength(1)
-    expect(h1s[0]).toContain('An agent that drafts your replies, writes up your calls and updates your CRM')
+    expect(h1s[0]).toContain('An always-on agent that runs your business. Just call or text it.')
   })
 
   it('renders every section the rail lists, in order', () => {
@@ -129,18 +137,41 @@ describe('the workspace page', () => {
     for (const href of hrefs) expect(href).toBe('/login?mode=signup')
   })
 
-  it('shows every workspace area and every FAQ question', () => {
+  it('shows every area and every question', () => {
     const markup = html()
-    for (const area of AREAS) expect(markup).toContain(area.name)
-    for (const item of FAQ_ITEMS) expect(markup).toContain(item.q.replace(/'/g, '&#x27;'))
+    for (const area of AREAS) expect(markup).toContain(area.body)
+    for (const item of faqItems('$1')) expect(markup).toContain(item.q.replace(/'/g, '&#x27;'))
   })
 
-  it('says the price the admin set, and offers no trial', () => {
-    const text = html().replace(/<[^>]+>/g, '')
-    for (const words of ['Free, or from $37 a month', 'does those jobs for $37', 'is $37 per seat per month', 'Or use our agent, from $37 a month.']) expect(text).toContain(words)
-    expect(text).not.toMatch(/\$99|free trial|7 days free|7-day/i)
-    // Prices that can't be read are left out, and the page still stands.
-    expect(html(null).replace(/<[^>]+>/g, '')).not.toMatch(/from \$\d+ a month|null|undefined/)
+  it('says the lowest paid price wherever it says one, and none when the plans can’t be read', () => {
+    const ours = words(html()).match(/\$[\d.,]+ a month/g) ?? []
+    expect(ours).toHaveLength(3)
+    expect(new Set(ours)).toEqual(new Set(['$37 a month']))
+    expect(faqItems('$37').at(-1)?.a).toContain('from $37 a month for each person')
+
+    const without = words(html(null))
+    expect(without).not.toMatch(/\$[\d.,]+ a month|null|undefined/)
+    expect(without).toContain('The agent, by call or text, comes with the paid plans.')
+    expect(faqItems(null).at(-1)?.a).toBe('It’s free to look around. The agent comes with the paid plans, by call or text. You can stop any time.')
+  })
+
+  it('opens the calculator with nothing ticked, and compares nothing until something is', () => {
+    const markup = html()
+    expect(markup).not.toContain('aria-pressed="true"')
+    expect(markup).toContain('aria-pressed="false"')
+    expect(markup).not.toMatch(/Estimated savings|Costs more than these apps/)
+  })
+
+  it('says it can be called, and not that it calls people or answers a shop’s phone', () => {
+    const answers = faqItems(null).map((item) => `${item.q} ${item.a}`).join(' ')
+    expect(answers).toContain('Can I call it? Yes.')
+    expect(answers).toContain('It can’t pick up your shop’s phone.')
+    expect(words(html())).not.toMatch(/\bit calls you\b|not yet|calling (your agent )?is (on the way|being built)/i)
+  })
+
+  it('leaves the features for software teams to their own pages', () => {
+    const main = words(html().split('<main>')[1].split('</main>')[0])
+    expect(main).not.toMatch(/pull request|coding agent|knowledge graph|\bevals?\b|\bMCP\b/i)
   })
 
   it('no longer pitches the retired sales positioning', () => {
@@ -150,9 +181,9 @@ describe('the workspace page', () => {
 })
 
 describe('structured data', () => {
-  it('describes the workspace, not a sales platform', () => {
+  it('describes the agent, not a sales platform', () => {
     for (const schema of [organizationSchema, softwareApplicationSchema]) {
-      expect(schema.description).toMatch(/workspace/i)
+      expect(schema.description).toMatch(/always-on agent/i)
       expect(schema.description).not.toMatch(/sales/i)
     }
     expect(websiteSchema['@type']).toBe('WebSite')

@@ -15,11 +15,11 @@ import { useSignupHref } from './signup-href'
 // Names and descriptions describe what each section ACTUALLY shows, so the
 // dropdown never promises a section the visitor won't recognize on arrival.
 export const FEATURES = [
-  { name: 'One Workspace', description: 'Mail, chat, meetings, docs, tasks and customers', href: '/#workspace' },
-  { name: 'Shared Memory', description: 'Everything your team says, remembered with its source', href: '/#memory' },
-  { name: 'Agents', description: 'Tasks, follow-ups and code, done for you', href: '/#agents' },
-  { name: 'Desktop App', description: 'Capture every call — no bot joins the meeting', href: '/#desktop' },
-  { name: 'Moving In', description: 'Bring your mail, calendar, customers and files with you', href: '/#integrations' },
+  { name: 'Always-on Agent', description: 'Call or text it like someone who works for you', href: '/#always-on' },
+  { name: 'What It Does', description: 'Answers, your customer list and your to-dos', href: '/#memory' },
+  { name: 'Call Notes', description: 'Notes on the calls you take on your Mac', href: '/#desktop' },
+  { name: 'One Bill', description: 'What you pay for today, beside one plan', href: '/#workspace' },
+  { name: 'Getting Started', description: 'Start with the email you already have', href: '/#integrations' },
 ]
 
 function NavDropdown({ label, items }: {

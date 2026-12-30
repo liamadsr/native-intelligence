@@ -10,7 +10,7 @@ import { __resetHomeSideForTests } from '../page-panel/home-side'
 import { publishChatFeed, resetChatFeed } from '../side-panels/chat-feed'
 import { getSidePanelState, resetSidePanelStore, setMainFilled, setPanelChatKind, setSideColumn, shownView } from '../side-panels/side-panel-store'
 
-vi.mock('@/lib/media-query', () => ({ mediaMatches: () => true, subscribeMedia: () => () => {} }))
+vi.mock('@/lib/media-query', async (real) => ({ ...(await real<object>()), mediaMatches: () => true, subscribeMedia: () => () => {} }))
 const inbox = vi.hoisted(() => ({ unread: false, forYou: 0 }))
 vi.mock('../chat/for-you-column', async (real) => ({
   ...(await real<object>()),

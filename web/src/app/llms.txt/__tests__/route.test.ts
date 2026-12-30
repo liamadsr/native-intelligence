@@ -1,6 +1,6 @@
 /**
  * /llms.txt: the map AI crawlers read. It must describe the product the way
- * the homepage does (one workspace for the whole company), name only the
+ * the homepage does (an always-on agent you call or text), name only the
  * integrations that exist, and list the comparison pages that still exist.
  */
 import { readFileSync } from 'node:fs'
@@ -26,9 +26,9 @@ const body = async () => (await GET()).text()
 beforeEach(() => getPlans.mockReset().mockResolvedValue(PLANS))
 
 describe('/llms.txt', () => {
-  it('leads with the workspace position', async () => {
+  it('leads with the agent', async () => {
     const text = await body()
-    expect(text).toMatch(/^# Native Intelligence\n\n> Native Intelligence is one workspace for a whole company/)
+    expect(text).toMatch(/^# Native Intelligence\n\n> Native Intelligence is an always-on agent for people who run a small business/)
     expect(text).not.toMatch(/sales platform|every rep|for sales teams/i)
   })
 

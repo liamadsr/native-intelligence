@@ -50,7 +50,7 @@ export const organizationSchema = {
   url: BASE_URL,
   logo: `${BASE_URL}/brand/ni-app-icon.png`,
   description:
-    'Native Intelligence is one workspace for the whole company, where meetings, mail, chat, docs, tasks and customers share one memory and agents use it to do the work.',
+    'Native Intelligence is an always-on agent for people who run a small business. They call or text it, and it drafts their email replies and keeps track of their customers and to-dos.',
   sameAs: ['https://x.com/Dial8_ai', 'https://discord.gg/sHtYGtkWga'],
 }
 
@@ -71,7 +71,7 @@ export const softwareApplicationSchema = {
   operatingSystem: 'macOS, Web',
   url: BASE_URL,
   description:
-    'One workspace for your whole company: mail, team chat and calls, bot-free meeting capture, docs, tasks and a CRM share one memory, and agents use it to turn commitments into tasks, keep records current and take on work.',
+    'An always-on agent you call or text. It drafts email replies, keeps your customer list and to-dos up to date, and takes notes on calls on your Mac. Email, calendar, team chat and files are in the same app.',
   offers: {
     '@type': 'Offer',
     price: '0',
