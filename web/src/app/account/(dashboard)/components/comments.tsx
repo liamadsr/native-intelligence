@@ -35,7 +35,7 @@ import { useVoiceAvailability } from '@/hooks/use-voice-availability'
 import { useOptionalRecordingStable } from '@/hooks/recording-context'
 import { memberName, type Member } from '../views/team-chat-message-parts'
 
-type CommentableType = 'action' | 'capture' | 'document' | 'project' | 'contact' | 'company'
+type CommentableType = 'action' | 'capture' | 'document' | 'project' | 'contact' | 'company' | 'data_row'
 
 interface Comment {
   id: string
@@ -63,6 +63,8 @@ interface CommentsProps {
    * request in the app once per step.
    */
   currentMemberId?: string | null
+  /** How many comments the list holds, whenever that changes (keep it stable). */
+  onCount?: (count: number) => void
 }
 
 /** A comment that didn't post: its words stay in the box. */
@@ -83,6 +85,7 @@ const ROUTE_MAP: Record<CommentableType, string> = {
   project: 'projects',
   contact: 'contacts',
   company: 'companies',
+  data_row: 'table-rows',
 }
 
 function getInitials(name: string | null) {
@@ -273,8 +276,10 @@ export function Comments({
   commentableType,
   commentableId,
   currentMemberId: currentMemberIdProp,
+  onCount,
 }: CommentsProps) {
   const [comments, setComments] = useState<Comment[]>([])
+  useEffect(() => onCount?.(comments.length), [comments.length, onCount])
   const [loading, setLoading] = useState(true)
   const [body, setBody] = useState('')
   // A post on its way: a second Enter meanwhile (before a render) posts nothing.

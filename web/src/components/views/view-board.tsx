@@ -33,7 +33,34 @@ function flowsForGroup(group: GroupedResults, flowStatusIds?: FlowStatusMap): Fl
   return flowsForStatusIds(statusIdsForGroup(group), flowStatusIds)
 }
 
-interface ViewBoardProps {
+/** Two short lines a card can carry: one over its title (after a small icon), one under it. */
+export interface BoardCardLines {
+  icon?: React.ReactNode
+  above?: string
+  below?: string
+}
+
+/**
+ * What a table's or a pipeline's board adds to the board actions use. Actions
+ * pass none of it and look the same.
+ */
+export interface BoardExtras {
+  /** A column's total, at the end of its header. */
+  columnTotal?: (groupKey: string) => { text: string; title?: string } | null
+  /** What stands under a column's last card (its New button). */
+  columnFooter?: (group: GroupedResults) => React.ReactNode
+  /** A card's two short lines. Must be stable: every card is memoized on it. */
+  cardLines?: (item: Record<string, unknown>) => BoardCardLines
+  /** The viewer can't change these rows: no drag, no checkbox. */
+  readOnly?: boolean
+  /**
+   * The rows arrive in pages, each added to its column's end: a column keeps
+   * its window of mounted cards as they come, instead of mounting them all.
+   */
+  pagedRows?: boolean
+}
+
+interface ViewBoardProps extends BoardExtras {
   entityType: ViewEntityType
   data: Record<string, unknown>[] | GroupedResults[]
   loading: boolean
@@ -67,6 +94,7 @@ export function ViewBoard({
   onReorderColumns,
   selectionActive, checkedIds, onToggleCheck,
   flowStatusIds, onLoadGroup, groupLoadState,
+  columnTotal, columnFooter, cardLines, readOnly, pagedRows,
 }: ViewBoardProps) {
   if (loading) {
     return (
@@ -104,6 +132,11 @@ export function ViewBoard({
         flowStatusIds={flowStatusIds}
         onLoadGroup={onLoadGroup}
         groupLoadState={groupLoadState}
+        columnTotal={columnTotal}
+        columnFooter={columnFooter}
+        cardLines={cardLines}
+        readOnly={readOnly}
+        pagedRows={pagedRows}
       />
     </DndProvider>
   )
@@ -123,7 +156,12 @@ function BoardInner({
   flowStatusIds,
   onLoadGroup,
   groupLoadState,
-}: {
+  columnTotal,
+  columnFooter,
+  cardLines,
+  readOnly,
+  pagedRows,
+}: BoardExtras & {
   groups: GroupedResults[]
   entityType: ViewEntityType
   selectedItemId: string | null
@@ -259,6 +297,11 @@ function BoardInner({
           flows={flowsForGroup(group, flowStatusIds)}
           onLoadGroup={onLoadGroup}
           loadState={groupLoadState?.[group.key]}
+          columnTotal={columnTotal}
+          columnFooter={columnFooter}
+          cardLines={cardLines}
+          readOnly={readOnly}
+          pagedRows={pagedRows}
         />
       ))}
     </div>
@@ -269,7 +312,8 @@ function BoardColumn({
   group, entityType, selectedItemId, onItemSelect, onMoveItem, onMoveColumn,
   selectionActive, checkedIds, onToggleCheck, flows,
   onLoadGroup, loadState,
-}: {
+  columnTotal, columnFooter, cardLines, readOnly, pagedRows,
+}: BoardExtras & {
   group: GroupedResults
   entityType: ViewEntityType
   selectedItemId: string | null
@@ -283,6 +327,8 @@ function BoardColumn({
   onLoadGroup?: (groupKey: string) => void
   loadState?: GroupLoadState
 }) {
+  const total = columnTotal?.(group.key) ?? null
+  const footer = columnFooter?.(group) ?? null
   // A finished column whose rows are not loaded (lib/views/lazy-done-groups.ts).
   const lazy = isLazyGroup(group) && !!onLoadGroup
   // The card area is both the react-dnd card drop target AND the column's own
@@ -341,6 +387,7 @@ function BoardColumn({
     // Outer container: drop target for column reordering
     <div
       ref={columnDropRef as unknown as React.Ref<HTMLDivElement>}
+      data-board-column={group.key}
       className={cn(
         'flex flex-col w-72 min-w-72 min-h-0 max-h-full rounded-lg border bg-muted/30 transition-colors',
         isColumnDragging && 'opacity-50',
@@ -351,18 +398,23 @@ function BoardColumn({
       <div
         ref={columnDragRef as unknown as React.Ref<HTMLDivElement>}
         className={cn(
-          'flex items-center justify-between px-3 py-2 border-b select-none',
+          'flex items-center justify-between gap-2 px-3 py-2 border-b select-none',
           onMoveColumn ? 'cursor-grab active:cursor-grabbing' : '',
         )}
         title={onMoveColumn ? 'Drag to reorder column' : undefined}
       >
-        <div className="flex items-center gap-2">
-          <span className="text-sm font-medium">{group.label}</span>
-          <span className="text-xs text-muted-foreground bg-muted rounded-full px-1.5 py-0.5">
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="min-w-0 truncate text-sm font-medium">{group.label}</span>
+          <span className="shrink-0 text-xs text-muted-foreground bg-muted rounded-full px-1.5 py-0.5">
             {groupCount(group)}
           </span>
           {flows && flows.length > 0 && <FlowIndicator flows={flows} />}
         </div>
+        {total?.text && (
+          <span className="shrink-0 text-xs tabular-nums text-muted-foreground" data-column-total="" title={total.title}>
+            {total.text}
+          </span>
+        )}
       </div>
       {/* Card area — drop target for card moves AND the per-column scroll
           container. Passed to BoardCards as the IntersectionObserver root so
@@ -385,6 +437,9 @@ function BoardColumn({
           selectionActive={selectionActive}
           onToggleCheck={onToggleCheck}
           scrollRootRef={cardAreaRef}
+          cardLines={cardLines}
+          readOnly={readOnly}
+          pagedRows={pagedRows}
         />
         {lazy ? (
           <LazyColumnTail
@@ -395,9 +450,10 @@ function BoardColumn({
             onLoadGroup={onLoadGroup!}
             scrollRootRef={cardAreaRef}
           />
-        ) : (!group.items || group.items.length === 0) && (
+        ) : (!group.items || group.items.length === 0) && !footer && (
           <div className="py-8 text-center text-xs text-muted-foreground">No items</div>
         )}
+        {footer}
       </div>
     </div>
   )
@@ -469,7 +525,8 @@ const COLUMN_CHUNK_CARDS = 60
 function BoardCards({
   items, groupKey, entityType, selectedItemId, onItemSelect,
   checkedIds, selectionActive, onToggleCheck, scrollRootRef,
-}: {
+  cardLines, readOnly, pagedRows,
+}: Pick<BoardExtras, 'cardLines' | 'readOnly' | 'pagedRows'> & {
   items: Record<string, unknown>[]
   groupKey: string
   entityType: ViewEntityType
@@ -516,6 +573,12 @@ function BoardCards({
     prevItemCountRef.current = items.length
     prevLastIdRef.current = items[items.length - 1]?.id as string | undefined
 
+    // Rows that arrive in pages: only the scroll widens the window.
+    if (pagedRows) {
+      setVisibleCount(prev => Math.min(items.length, Math.max(prev, COLUMN_INITIAL_CARDS)))
+      return
+    }
+
     // Case A: the array grew and the previous last id is still parked at its old
     // index (prevLen - 1) — a sufficient cheap proxy that the previous array is
     // an unchanged prefix, i.e. an optimistic tail-append. Covers multi-card
@@ -531,7 +594,7 @@ function BoardCards({
 
     // Case B: refetch / shrink — growth-delta widening only, tail stays windowed.
     setVisibleCount(prev => Math.min(items.length, Math.max(prev + growth, COLUMN_INITIAL_CARDS)))
-  }, [items])
+  }, [items, pagedRows])
 
   const hasMore = visibleCount < items.length
   const sentinelRef = React.useRef<HTMLDivElement>(null)
@@ -569,6 +632,8 @@ function BoardCards({
           checkedIds={checkedIds}
           selectionActive={selectionActive}
           onToggleCheck={onToggleCheck}
+          cardLines={cardLines}
+          readOnly={readOnly}
         />
       ))}
       {/* The windowing tail. `data-card-sentinel` names it explicitly: its tests
@@ -581,7 +646,7 @@ function BoardCards({
   )
 }
 
-interface BoardCardProps {
+interface BoardCardProps extends Pick<BoardExtras, 'cardLines' | 'readOnly'> {
   item: Record<string, unknown>
   groupKey: string
   entityType: ViewEntityType
@@ -608,7 +673,7 @@ function boardCardTitle(item: Record<string, unknown>): string {
 
 function BoardCardImpl({
   item, groupKey, entityType, isSelected, onItemSelect,
-  isChecked, checkedIds, selectionActive, onToggleCheck,
+  isChecked, checkedIds, selectionActive, onToggleCheck, cardLines, readOnly = false,
 }: BoardCardProps) {
   // The drag `item()` factory runs at drag-BEGIN time and must read the live
   // `item` + `checkedIds` (multi-select). We route those through refs updated
@@ -626,6 +691,7 @@ function BoardCardImpl({
 
   const [{ isDragging }, dragRef] = useDrag<DragCardItem, void, { isDragging: boolean }>({
     type: CARD_TYPE,
+    canDrag: !readOnly,
     // Factory function so we capture the live checkedIds at drag-begin time.
     // If the dragged card is part of a multi-selection, include all selected
     // IDs so the drop handler can move them all at once.
@@ -644,6 +710,7 @@ function BoardCardImpl({
   const identifier = item.identifier as string | undefined
   const itemId = item.id as string
   const showCheckbox = selectionActive || isChecked
+  const lines = cardLines?.(item)
 
   // Derive click handlers from the stable `onItemSelect` + this card's stable
   // identity, so they don't change across parent re-renders (memo stays live).
@@ -675,7 +742,8 @@ function BoardCardImpl({
       className={cn(
         // select-none: the card is an HTML5 drag source — without it, dragging
         // selects the title text and composes a text-drag alongside the card.
-        'group/card select-none rounded-md border bg-background p-3 cursor-grab active:cursor-grabbing shadow-sm transition-all',
+        'group/card select-none rounded-md border bg-background p-3 shadow-sm transition-all',
+        readOnly ? 'cursor-pointer' : 'cursor-grab active:cursor-grabbing',
         isDragging && 'opacity-50',
         isSelected && 'ring-1 ring-foreground/30',
         isChecked && 'ring-1 ring-foreground/20 bg-primary/5',
@@ -685,7 +753,7 @@ function BoardCardImpl({
     >
       {/* Header: checkbox + identifier */}
       <div className="flex items-center gap-1.5 mb-1">
-        <div
+        {!readOnly && <div
           className={cn(
             'shrink-0 flex items-center justify-center w-4 h-4',
             showCheckbox ? 'opacity-100' : 'opacity-0 group-hover/card:opacity-100',
@@ -701,7 +769,7 @@ function BoardCardImpl({
             className="h-3.5 w-3.5 cursor-pointer"
             onClick={(e) => e.stopPropagation()}
           />
-        </div>
+        </div>}
         {/* The platform mark, between the checkbox and the identifier. The
             WHOLE CARD is the drag source (`ref={dragRef}` above), so this must
             not swallow the gesture that starts a drag — ActionPlatformIcon
@@ -744,6 +812,8 @@ function BoardCardImpl({
           />
         )}
         {identifier && <span className="text-[10px] text-muted-foreground font-mono">{identifier}</span>}
+        {lines?.icon}
+        {lines?.above && <span className="min-w-0 truncate text-[11px] text-muted-foreground" data-card-above="">{lines.above}</span>}
         {/* Which workspace this card is from — the same component the list row
             uses, and equally invisible unless the card is foreign. In the
             header rather than under the title because a board COLUMN in
@@ -754,6 +824,7 @@ function BoardCardImpl({
         <RowWorkspaceBadge item={item} className="ml-auto" />
       </div>
       <div className="text-sm font-medium line-clamp-2">{title}</div>
+      {lines?.below && <div className="mt-2 truncate text-[11px] leading-[18px] text-muted-foreground" data-card-below="">{lines.below}</div>}
       {/* An agent working the card as its delegate, as a list row shows it
           ("step 3 of 5", "working"; with the person's own coding agent named). */}
       {entityType === 'action' && !!item.assignee_ai_member_id && (

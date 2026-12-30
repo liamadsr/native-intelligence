@@ -259,7 +259,8 @@ export interface ViewScope {
   // project's Actions tab embeds a scoped actions view. Saved views made
   // inside one suite must not appear in the next suite's picker.
   // 'data_table' scopes a table's row views to ONE table (migration 529).
-  type: 'project' | 'initiative' | 'contact' | 'company' | 'prospect_list' | 'eval_suite' | 'data_table'
+  // 'data_row' scopes an actions view to ONE deal or row: its page's Actions tab (migration 754).
+  type: 'project' | 'initiative' | 'contact' | 'company' | 'prospect_list' | 'eval_suite' | 'data_table' | 'data_row'
   id: string
 }
 

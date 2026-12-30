@@ -15,6 +15,8 @@ interface UploadAttachmentOptions {
   noteId?: string
   actionId?: string
   projectId?: string
+  /** A deal's or a table row's file. */
+  rowId?: string
   /**
    * A Drive upload (migration 709): on no record, its uploader's until it is
    * filed; `folderId` files it there at once (every non-guest member reads it then).
@@ -25,16 +27,16 @@ interface UploadAttachmentOptions {
 export async function uploadAttachment(
   opts: UploadAttachmentOptions,
 ): Promise<{ attachment: Record<string, unknown> }> {
-  const { file, noteId, actionId, projectId, drive } = opts
+  const { file, noteId, actionId, projectId, rowId, drive } = opts
 
   const check = isAllowedAttachmentFile(file)
   if (!check.ok) {
     throw new AttachmentUploadError(check.reason)
   }
 
-  const parentId = drive ? 'drive' : noteId || actionId || projectId
+  const parentId = drive ? 'drive' : noteId || actionId || projectId || rowId
   if (!parentId) {
-    throw new AttachmentUploadError('An attachment must be attached to a note, action, or project.')
+    throw new AttachmentUploadError('An attachment must be attached to a note, action, project, or table row.')
   }
 
   const supabase = createClient()
@@ -70,7 +72,7 @@ export async function uploadAttachment(
         mime_type: file.type || 'application/octet-stream',
         ...(drive
           ? { drive_upload: true, folder_id: drive.folderId || undefined }
-          : { note_id: noteId || undefined, action_id: actionId || undefined, project_id: projectId || undefined }),
+          : { note_id: noteId || undefined, action_id: actionId || undefined, project_id: projectId || undefined, data_row_id: rowId || undefined }),
       }),
     })
   } catch {

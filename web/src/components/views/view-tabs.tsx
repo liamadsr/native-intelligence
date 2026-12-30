@@ -156,6 +156,8 @@ interface ViewTabsProps {
   prospectStageCounts?: ProspectStageCounts | null
   onProspectStageChange?: (tab: ProspectStageTab) => void
   /** The page's own tabs in place of "All …" (Leads: Open, Closed), with their counts. None is lit while a saved view is open. */
+  /** What the rows are called here, for "All …" (a pipeline's are deals); the entity's own word without it. */
+  rowsLabel?: string
   pageTabs?: readonly ViewPageTab[]
   pageTab?: string
   onPageTabChange?: (id: string) => void
@@ -184,7 +186,7 @@ export function ViewTabs({
   captureScope, onCaptureScopeChange,
   libraryScope, onLibraryScopeChange,
   prospectStage, prospectStageCounts, onProspectStageChange,
-  pageTabs, pageTab, onPageTabChange,
+  pageTabs, pageTab, onPageTabChange, rowsLabel,
   editMode, editingViewId, draftName, onStartCreate, scopeTabsBelowMdOnly = false,
   onUpdateActiveView,
 }: ViewTabsProps) {
@@ -316,7 +318,7 @@ export function ViewTabs({
             onClick={() => onViewChange(null)}
             className={tabClass(!activeViewId && !isEditing)}
           >
-            All {ENTITY_PLURAL[entityType]}
+            All {rowsLabel ?? ENTITY_PLURAL[entityType]}
           </button>
         )}
         </div>
