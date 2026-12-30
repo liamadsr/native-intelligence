@@ -20,6 +20,17 @@ const shell = vi.hoisted(() => ({
   switching: false,
   redraw: () => {},
 }))
+const swipe = vi.hoisted(() => ({ cb: null as ((direction: 'back' | 'forward') => void) | null }))
+vi.mock('@/lib/tauri-bridge', () => ({
+  tauriBridge: {
+    onHistoryNav: async (cb: (direction: 'back' | 'forward') => void) => {
+      swipe.cb = cb
+      return () => {
+        swipe.cb = null
+      }
+    },
+  },
+}))
 vi.mock('../../settings-overlay', () => ({
   useSettingsOverlay: () => ({
     ...shell.settings,
@@ -421,7 +432,26 @@ describe('the keys and the side buttons', () => {
     expect(side(0)).toBe(false)
   })
 
+  it('in the Mac app a swipe the shell hears moves one step, and the listener goes with the shell', async () => {
+    await act(async () => root.unmount())
+    ;(window as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__ = {}
+    await mount()
+    expect(swipe.cb).toBeTypeOf('function')
+    await press(() => store.enterFullScreen('mail'))
+    await press(() => store.enterFullScreen('docs'))
+    swipe.cb!('back')
+    await until(() => store.fullScreen() === 'mail')
+    expect(store.fullScreen()).toBe('mail')
+    swipe.cb!('forward')
+    await until(() => store.fullScreen() === 'docs')
+    expect(store.fullScreen()).toBe('docs')
+    await act(async () => root.unmount())
+    expect(swipe.cb).toBeNull()
+    await mount()
+  })
+
   it('in a browser they are the browser’s', () => {
+    expect(swipe.cb).toBeNull()
     expect(side(3)).toBe(false)
   })
 })

@@ -17,6 +17,7 @@ import { takeOtherHistoryKeys } from '@/components/chat-cards/history-keys'
 import { isHistoryKey } from '@/components/chat-cards/card-history'
 import { appTrail } from '@/lib/navigation/app-trail'
 import { desktopOS } from '@/lib/platform'
+import { tauriBridge } from '@/lib/tauri-bridge'
 import { useSwitchWorkspace } from '../../workspace-switcher'
 import { useWorkspaceTransition } from '../../workspace-transition'
 import { deepLinkCodingChat } from '../chat/coding-chat-link'
@@ -121,8 +122,24 @@ export function AppTrailMount() {
       e.preventDefault()
       appTrail.go(e.button === 3 ? -1 : 1)
     }
-    if (mac) window.addEventListener('mouseup', onMouseUp, true)
+    let offSwipe: (() => void) | undefined
+    let gone = false
+    if (mac) {
+      window.addEventListener('mouseup', onMouseUp, true)
+      // Those the mouse's own software sends as swipes, which no web page hears: the shell does.
+      tauriBridge
+        .onHistoryNav((direction) => void appTrail.go(direction === 'back' ? -1 : 1))
+        .then((off) => {
+          if (gone) off()
+          else offSwipe = off
+        })
+        .catch(() => {
+          // No event bridge: the other ways still work.
+        })
+    }
     return () => {
+      gone = true
+      offSwipe?.()
       window.removeEventListener('pointerdown', onDown, true)
       window.removeEventListener('pointerup', onUp, true)
       window.removeEventListener('keydown', onKey, true)
