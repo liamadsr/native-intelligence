@@ -8,6 +8,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { runUtilityTask, type UtilityUsageReport } from '@/lib/eve/utility/run-utility'
 import { logRunUsage } from '@/lib/writing/review'
 import { usageOnPlan } from '@/lib/chatgpt/plan-route'
+import { canonicalJson } from '@/lib/safety/approvals'
 import { checkName, checkPages, checkPhone, keepKnown, type Known, plainWords } from './check-facts'
 import { accentFrom } from './looks'
 import { todayIn } from './store'
@@ -169,6 +170,36 @@ function noticeFrom(draft: { text: string | null; until: string | null }, known:
 
 const dayAfter = (day: string) => new Date(Date.parse(`${day}T00:00:00Z`) + DAY_MS).toLocaleDateString('en-US', { month: 'long', day: 'numeric', timeZone: 'UTC' })
 
+/** Every price, time, address and phone number on a site, by what it is of. */
+function factsOf(content: Pick<SiteContent, 'pages' | 'phone'>): Map<string, string> {
+  const out = new Map<string, string>()
+  if (content.phone) out.set('Phone', content.phone.text)
+  for (const block of content.pages.flatMap((p) => p.blocks)) {
+    if (block.type === 'products') for (const i of block.items) if (i.price) out.set(i.name, i.price.text)
+    if (block.type === 'places')
+      for (const i of block.items)
+        for (const [what, fact] of [['address', i.address], ['hours', i.hours], ['phone', i.phone]] as const) if (fact) out.set(`${i.name}, ${what}`, fact.text)
+  }
+  return out
+}
+
+/** What a reader sees of it, to compare two versions: not where a fact came from, nor the order the database gives fields back in. */
+const seen = (value: unknown, without: readonly string[] = []): string =>
+  canonicalJson(JSON.parse(JSON.stringify(value ?? null, (key, v) => (key === 'source' || without.includes(key) ? undefined : v))))
+
+const LINES_ON_A_CARD = 6
+
+/** What a yes would change among them, from the two versions themselves: the card never leaves out a price because the model's summary did. */
+export function factChanges(before: Pick<SiteContent, 'pages' | 'phone'>, after: Pick<SiteContent, 'pages' | 'phone'>): string[] {
+  const was = factsOf(before)
+  const is = factsOf(after)
+  const lines = [
+    ...[...is].filter(([k, v]) => was.get(k) !== v).map(([k, v]) => (was.has(k) ? `${k}: ${v} (was ${was.get(k)})` : `${k}: ${v}`)),
+    ...[...was].filter(([k]) => !is.has(k)).map(([k, v]) => `${k}: taken off (was ${v})`),
+  ]
+  return lines.length > LINES_ON_A_CARD ? [...lines.slice(0, LINES_ON_A_CARD), `and ${lines.length - LINES_ON_A_CARD} more: look at the preview`] : lines
+}
+
 /** A change as the site keeps it, or what to ask instead. Pure. */
 export function changeFrom(draft: SiteChangeDraft, current: SiteContent, args: Pick<WriteArgs, 'known' | 'photos' | 'timeZone' | 'now'>): Changed {
   if (!draft.understood) return { ok: false, ask: draft.ask?.trim() || 'What should the page say?' }
@@ -202,17 +233,22 @@ export function changeFrom(draft: SiteChangeDraft, current: SiteContent, args: P
   const notice = draft.notice.set ? noticeFrom(draft.notice, args.known, todayIn(args.timeZone, args.now), removed) : current.notice
   const pages = complete(photosThatFit(merged, args.photos), name, args.photos)
   const content: SiteContent = { ...current, name, phone, notice, pages }
-  const everywhere = JSON.stringify([current.notice, current.phone, current.name]) !== JSON.stringify([notice, phone, name])
-  const before = new Map(current.pages.map((p) => [p.slug, JSON.stringify(p)]))
-  const touched = pages.filter((p) => everywhere || before.get(p.slug) !== JSON.stringify(p)).map((p) => p.slug)
+  const everywhere = seen([current.notice, current.phone, current.name]) !== seen([notice, phone, name])
+  const before = new Map(current.pages.map((p) => [p.slug, seen(p)]))
+  const touched = pages.filter((p) => everywhere || before.get(p.slug) !== seen(p)).map((p) => p.slug)
   if (!touched.length && !gone.size) {
     return { ok: false, ask: removed.length ? `I don’t have that from you yet: ${removed[0]}. Can you tell me?` : 'The page says that already. What should be different?' }
   }
+  const facts = factChanges(current, content)
+  // Its own words are needed only for what the lines don't say: other wording, a new page.
+  const factFields = ['price', 'address', 'hours', 'phone']
+  const saidByLines = (facts.length > 0 || (draft.notice.set && !!notice)) && seen([current.pages, current.name], factFields) === seen([pages, name], factFields)
+  const next = [draft.notice.set ? notice?.text : '', saidByLines ? '' : draft.next.trim(), ...facts].filter(Boolean).join(' · ')
   return {
     ok: true,
     content,
     removed: [...new Set(removed)],
-    change: { title: draft.title.trim() || 'A change', explain: `${draft.explain.trim()}${draft.notice.set && notice?.until ? ` Your agent takes it down on ${dayAfter(notice.until)}.` : ''}`.trim(), now: draft.now.trim(), next: notice && draft.notice.set ? notice.text : draft.next.trim(), pages: touched },
+    change: { title: draft.title.trim() || 'A change', explain: `${draft.explain.trim()}${draft.notice.set && notice?.until ? ` Your agent takes it down on ${dayAfter(notice.until)}.` : ''}`.trim(), now: draft.now.trim(), next, pages: touched },
   }
 }
 

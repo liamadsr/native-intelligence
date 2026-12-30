@@ -112,6 +112,9 @@ const sameMoney = (text: string, quote: string): boolean =>
 const fact = (draft: NonNullable<Draft>, source: FactSource): Fact => ({ text: draft.text.trim(), source })
 const allIn = (part: readonly string[], whole: readonly string[]) => part.every((p) => whole.includes(p))
 
+/** "from 45" as a customer reads it: "from $45". A bare number is dollars; euros and pounds always say so (sameMoney). */
+const asMoney = (text: string): string => (/[$€£%]|\b(?:dollars?|euros?|eur|pounds?|quid|gbp|cents?)\b/i.test(text) ? text : text.replace(/\d/, '$$$&'))
+
 /** A price, when the quote gives that price for that thing. */
 export function checkPrice(name: string, draft: Draft, known: Known): Fact | null {
   if (!draft?.text.trim()) return null
@@ -133,10 +136,10 @@ export function checkPrice(name: string, draft: Draft, known: Known): Fact | nul
   const text = plainWords(draft.text)
   if (soft && !/\b(from|about|around|up to|plus)\b/.test(text)) {
     const word = soft.startsWith('start') ? 'from' : soft
-    return fact({ ...draft, text: `${word} ${draft.text.trim()}` }, source)
+    return fact({ ...draft, text: asMoney(`${word} ${draft.text.trim()}`) }, source)
   }
-  if (!soft && /\bfrom\b/.test(text)) return fact({ ...draft, text: draft.text.replace(/^\s*from\s+/i, '') }, source)
-  return fact(draft, source)
+  if (!soft && /\bfrom\b/.test(text)) return fact({ ...draft, text: asMoney(draft.text.replace(/^\s*from\s+/i, '')) }, source)
+  return fact({ ...draft, text: asMoney(draft.text) }, source)
 }
 
 const WEEK = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun']

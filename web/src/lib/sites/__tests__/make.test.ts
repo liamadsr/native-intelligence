@@ -3,8 +3,8 @@ import { customerSitePermits, dropChange } from '../approval'
 import { changeLook, doWork, restoreAsDraft, startWork, stopWork, type SiteWork, type WorkDeps } from '../make'
 import { putDraftOnline, takeDown } from '../publish'
 import { addTold, getSite, listVersions, updateSite, withOwner } from '../store'
-import type { SiteChangeDraft, SiteDraft } from '../types'
-import { changeFrom } from '../write'
+import type { SiteChangeDraft, SiteContent, SiteDraft } from '../types'
+import { changeFrom, factChanges } from '../write'
 import { ANA, content, draftFor, SHOPS, sitesDb, WS } from './fixtures'
 
 vi.mock('../card', () => ({ closeSiteCard: vi.fn(async () => undefined) }))
@@ -209,5 +209,31 @@ describe('a new page', () => {
   it('gets an address of its own beside another of the same name', () => {
     const slugs = pages(page('weddings', 'Weddings'), page('weddings', 'Weddings')).map((p) => p.slug)
     expect(new Set(slugs).size).toBe(3)
+  })
+})
+
+describe('what the card says a yes changes', () => {
+  const known = { profile: '', owner: `${shop.owner} Closed on January 1. Peonies are now 60` }
+  const ctx = { known, photos: [], timeZone: 'UTC', now: new Date('2026-12-30T12:00:00Z') }
+  const priced = (to: string): SiteContent => {
+    const c = structuredClone(content())
+    for (const b of c.pages.flatMap((p) => p.blocks)) if (b.type === 'products') b.items[0].price = { text: to, source: { from: 'owner', quote: 'x' } }
+    return c
+  }
+  it('names every price that changes, whatever the model’s summary said', () => {
+    const was = priced('$38')
+    const item = was.pages.flatMap((p) => p.blocks).flatMap((b) => (b.type === 'products' ? b.items : []))[0]
+    expect(factChanges(was, priced('$42'))).toEqual([`${item.name}: $42 (was $38)`])
+    expect(factChanges(was, was)).toEqual([])
+    expect(factChanges(was, { ...was, pages: [] })).toContain(`${item.name}: taken off (was $38)`)
+  })
+  it('is only the line itself when only a line is added', () => {
+    const out = changeFrom(change({ next: 'A line on top', notice: { set: true, text: 'Closed on January 1', until: '2027-01-01' } }), content(), ctx)
+    expect(out).toMatchObject({ ok: true, change: { next: 'Closed on January 1' } })
+  })
+  it('sees through the order the database gives fields back in', () => {
+    const turned = (v: unknown): unknown => (Array.isArray(v) ? v.map(turned) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).reverse().map(([k, x]) => [k, turned(x)])) : v)
+    const out = changeFrom(change({ next: 'A line on top', notice: { set: true, text: 'Closed on January 1', until: null } }), turned(content()) as SiteContent, ctx)
+    expect(out).toMatchObject({ ok: true, change: { next: 'Closed on January 1' } })
   })
 })

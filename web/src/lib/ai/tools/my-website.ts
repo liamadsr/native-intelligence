@@ -71,6 +71,7 @@ export function createMyWebsiteTools(userId: string, db: SupabaseClient, workspa
           status: site.status,
           online_at: site.status === 'online' ? siteUrl(site.address) : null,
           being_written: isMaking(site),
+          last_ask_failed: site.making?.error ?? null,
           waiting_for_their_yes: site.liveVersionId ? (site.change?.title ?? null) : site.draft ? 'the first version' : null,
           pages: wrapUntrusted((site.draft?.pages ?? []).map((p) => p.title).join(', ') || null, 'WORKSPACE'),
           photos_page: 'create_website_photo_link',

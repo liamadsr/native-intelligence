@@ -10,6 +10,10 @@ describe('a price', () => {
   const price = (text: string, quote = 'Market bunch 38') => checkPrice('The market bunch', { text, quote }, { profile: '', owner: quote })?.text ?? null
   it('is only the price', () => {
     expect(price('$38')).toBe('$38')
+    expect(price('38')).toBe('$38')
+    expect(price('from 45', 'Market bunch from 45')).toBe('from $45')
+    expect(price('45', 'Market bunch from 45')).toBe('from $45')
+    expect(price('38 dollars', 'Market bunch 38 dollars')).toBe('38 dollars')
     expect(price('$38, best price in town, free delivery')).toBeNull()
     expect(price('€38')).toBeNull()
     expect(price('€38', 'Market bunch 38 euros')).toBe('€38')
