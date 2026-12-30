@@ -27,6 +27,20 @@ export async function cleanPhoto(bytes: Uint8Array): Promise<{ body: Buffer; wid
   }
 }
 
+/** Photos one site's link may send in an hour, the ones that don't work included. */
+export const LINK_PHOTOS_PER_HOUR = 40
+const linkPhotos = new Map<string, { since: number; count: number }>()
+/** Whether a site's link has used its hour, counting this try. Kept in this process: the 30 photos a site may hold are counted by the database. */
+export function photoTriesUsed(siteId: string, now: number): boolean {
+  const seen = linkPhotos.get(siteId)
+  if (!seen || now - seen.since >= 3_600_000) {
+    for (const [id, s] of linkPhotos) if (now - s.since >= 3_600_000) linkPhotos.delete(id)
+    linkPhotos.set(siteId, { since: now, count: 1 })
+    return false
+  }
+  return ++seen.count > LINK_PHOTOS_PER_HOUR
+}
+
 export async function addPhoto(db: SupabaseClient, site: CustomerSite, bytes: Uint8Array, note: string | null): Promise<PhotoResult> {
   if (bytes.length > SITE_LIMITS.photoBytes) return { ok: false, error: 'That photo is over 12 MB. Try a smaller one.' }
   if ((await listPhotos(db, site.id)).length >= SITE_LIMITS.photos) return { ok: false, error: FULL }

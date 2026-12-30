@@ -175,7 +175,7 @@ export async function doWork(db: SupabaseClient, work: SiteWork, deps: WorkDeps 
       await (deps.raise ?? raiseSiteCard)(db, saved)
     } else {
       const link = await siteLink(db, saved, saved.ownerUserId).catch(() => null)
-      await say(`Your website’s ready to look at${link ? `: ${link}` : '.'} Only you can see it. A plan puts it online.`, 'ready')
+      await say(`Your website’s ready to look at${link ? `: ${link}` : '.'} Only you can see it. ${(deps.ready ?? hostingReady)() ? 'A plan puts it online.' : 'Websites can’t go online here yet.'}`, 'ready')
     }
     return { done: true, removed: removed.length }
   } catch (err) {

@@ -11,7 +11,7 @@ import { isAgentPaused } from '@/lib/work/agent-paused'
 import { closeSiteCard } from './card'
 import { siteHostName } from './hosting'
 import { siteLink } from './links'
-import { putDraftOnline } from './publish'
+import { putDraftOnline, type PublishDeps } from './publish'
 import { getSite, getSiteById, getVersion, updateSite, withOwner } from './store'
 import { PUT_SITE_ONLINE_TOOL, type CustomerSite, type CustomerSiteApprovalContext } from './types'
 
@@ -60,13 +60,31 @@ export async function customerSitePermits(db: SupabaseClient, row: Row): Promise
   return !!site && site.workspaceId === row.workspace_id && site.ownerUserId === row.user_id && site.draftHash === ctx.contentHash && (!row.id || site.approvalId === row.id)
 }
 
-/** The yes. What comes back is read by the agent, in words for the owner. */
-export async function customerSiteYes(db: SupabaseClient, row: Row & { saidYes: 'text' | 'chat' }): Promise<Record<string, unknown>> {
+const TRIES = 4
+const WAIT_MS = 1500
+
+/**
+ * The yes. What comes back is read by the agent, in words for the owner. While
+ * something else is going online it waits a moment, and a yes that still
+ * can't be used gets a new question: this one is answered and gone.
+ */
+export async function customerSiteYes(db: SupabaseClient, row: Row & { saidYes: 'text' | 'chat' }, deps: PublishDeps & { wait?: (ms: number) => Promise<unknown>; raise?: typeof raiseSiteCard } = {}): Promise<Record<string, unknown>> {
   const site = await getSite(db, row.workspace_id)
   const hash = row.context?.customerSite?.contentHash
   if (!site || typeof hash !== 'string') return { success: false, error: 'That website is gone. Nothing went online.' }
   if (await isAgentPaused(db, row.workspace_id)) return { success: false, code: 'AGENT_PAUSED', error: 'Your Native Intelligence agent is paused, so nothing went online. Turn it back on, or press Put it online on the Website page.' }
-  const done = await putDraftOnline(db, site, { contentHash: hash, userId: row.user_id, saidYes: row.saidYes })
+  const wait = deps.wait ?? ((ms: number) => new Promise((r) => setTimeout(r, ms)))
+  let done = await putDraftOnline(db, site, { contentHash: hash, userId: row.user_id, saidYes: row.saidYes }, deps)
+  for (let i = 1; i < TRIES && !done.ok && done.code === 'BUSY'; i++) {
+    await wait(WAIT_MS)
+    const now = await getSite(db, row.workspace_id)
+    if (!now) break
+    done = await putDraftOnline(db, now, { contentHash: hash, userId: row.user_id, saidYes: row.saidYes }, deps)
+  }
+  if (!done.ok && (done.code === 'BUSY' || done.code === 'TOO_OFTEN')) {
+    const now = await getSite(db, row.workspace_id)
+    if (now?.draftHash === hash) await (deps.raise ?? raiseSiteCard)(db, now).catch((err: unknown) => console.warn('[sites] not asked again:', err instanceof Error ? err.message : err))
+  }
   return done.ok ? { success: true, url: done.url, message: `It’s online: ${done.url}` } : { success: false, code: done.code, error: done.error }
 }
 

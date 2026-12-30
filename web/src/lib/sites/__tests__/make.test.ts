@@ -70,6 +70,12 @@ describe('the first version', () => {
     expect(raise).not.toHaveBeenCalled()
     expect(notes().at(-1)).toContain('A plan puts it online')
   })
+  it('with no hosting yet doesn’t send anyone to the plans', async () => {
+    await start()
+    await doWork(db, sent!, { ...deps(), ready: () => false })
+    expect(raise).not.toHaveBeenCalled()
+    expect(notes().at(-1)).toContain('Websites can’t go online here yet')
+  })
   it('that pretends to be a bank is stopped and says why', async () => {
     const d = draftFor(shop)
     const top = d.pages[0].blocks[0]

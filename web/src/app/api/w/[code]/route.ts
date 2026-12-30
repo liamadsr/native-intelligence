@@ -1,9 +1,9 @@
 /** /w/<code> without signing in: the draft's pages to look at, and adding a photo (src/lib/sites/links.ts). It can't change a word or put anything online. */
 import { NextResponse, type NextRequest } from 'next/server'
 import { getServiceClient } from '@/lib/admin'
-import { badRequest, conflict, notFound, serverError } from '@/lib/api-errors'
+import { badRequest, conflict, notFound, rateLimited, serverError } from '@/lib/api-errors'
 import { siteOfCode } from '@/lib/sites/links'
-import { addPhoto, readPhotoPost } from '@/lib/sites/photos'
+import { addPhoto, photoTriesUsed, readPhotoPost } from '@/lib/sites/photos'
 import { previewPage } from '@/lib/sites/view'
 
 type Ctx = { params: Promise<{ code: string }> }
@@ -28,6 +28,8 @@ export async function POST(request: NextRequest, { params }: Ctx): Promise<Respo
     const db = getServiceClient()
     const site = await siteOfCode(db, code)
     if (!site) return notFound(GONE)
+    // Counted before the photo is read: reading one is the costly part.
+    if (photoTriesUsed(site.id, Date.now())) return rateLimited('That’s a lot of photos for one hour. Try again later.')
     const post = await readPhotoPost(request)
     if (!post) return badRequest('Pick a photo of at most 12 MB.')
     const out = await addPhoto(db, site, post.bytes, post.note)

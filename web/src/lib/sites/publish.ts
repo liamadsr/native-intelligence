@@ -38,7 +38,7 @@ export type PublishResult = { ok: true; site: CustomerSite; version: SiteVersion
 const SAYS: Readonly<Record<PublishCode, string>> = {
   STALE: 'The website changed since you looked at it, so nothing went online. Look at it again, then say yes.',
   STOPPED: 'This can’t go online as it is.',
-  NEEDS_PLAN: 'A plan puts your website online. You can make it and look at it without one.',
+  NEEDS_PLAN: 'A plan puts your website online. Until then only you can see it.',
   TAKEN_DOWN: 'We took this website offline. Write to support to have it looked at again.',
   TOO_OFTEN: `A website can go online ${SITE_LIMITS.onlinePerDay} times a day. Try again tomorrow.`,
   BUSY: 'Something is going online right now. Try again in a moment.',
@@ -125,6 +125,8 @@ async function closeLine(db: SupabaseClient, line: Line, notedAt: number, deps: 
     site = await getSiteById(db, line.siteId)
   }
   try {
+    // Without its settings the app can't reach the host the site is on: the line stays noted until they are back.
+    if (!(deps.ready ?? hostingReady)()) throw new Error('hosting is not set up')
     if (site?.status === 'online' && site.address === line.address) {
       await checked(db, line)
       return true
@@ -264,6 +266,7 @@ export async function changeAddress(db: SupabaseClient, seen: CustomerSite, addr
   const refused = addressRefused(wanted)
   if (refused) return { ok: false, error: refused }
   if (seen.status === 'taken_down') return { ok: false, error: SAYS.TAKEN_DOWN }
+  if (seen.status === 'online' && !(deps.ready ?? hostingReady)()) return { ok: false, error: SAYS.NOT_READY }
   if (await getSiteByAddress(db, wanted)) return { ok: false, error: 'That address is taken.' }
   const now = deps.now ?? Date.now
   const turn = await claim(db, seen.id, now())
