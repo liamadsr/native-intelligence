@@ -7,9 +7,12 @@
  *   the button   the person's own agent: its orb (moving, showing what it
  *                does) and its name. A coding agent: the code mark on a filled
  *                chip, its name and the folder. A cloud environment, which
- *                runs no coding agent yet: its name. Below 560px of box the
- *                folder goes, below 440px only the orb or the mark stays, and
- *                a long request folds it to that too (useComposerRoom).
+ *                runs no coding agent yet: its name. Once set, what is longer
+ *                than ten characters rests closed, on its mark (Liam, 12-30);
+ *                hovering it, keyboard focus or its menu opens it over the
+ *                field, so no word moves. Below 560px of box the folder goes,
+ *                below 440px only the orb or the mark stays, and a long
+ *                request folds it to that too (useComposerRoom).
  *   the menu     the person's agent, then the coding agents (the ones that
  *                need connecting greyed, saying how), then the setup of who is
  *                on: Folder, Runs on, Model, Effort. Each opens its list in
@@ -67,10 +70,14 @@ interface OpenSetup {
   effort: string | null
 }
 
+/** A coding chat is on screen, not read yet (or it couldn't be). */
+const READING = 'reading'
+
 /** What the chat on screen runs on, as its agent reports it (else as it was started): one string, so its other updates draw nothing here. */
 function openSetupKey(): string | null {
-  const session = getCodeView().live?.session
-  if (!session) return null
+  const { selected, live } = getCodeView()
+  if (!live) return selected ? READING : null
+  const { session } = live
   return JSON.stringify({
     agent: session.worker ?? NATIVE,
     folder: session.folderLabel ?? '',
@@ -90,6 +97,8 @@ export interface ComposerWhoProps {
   /** The words take the line: only the orb or the mark shows. */
   folded: boolean
   trigger: RefObject<HTMLButtonElement | null>
+  /** Its place in the line, as wide as the button at rest (useComposerRoom watches it). */
+  seat: RefObject<HTMLSpanElement | null>
   /** False while the composer is hidden: the menu closes. */
   isActive?: boolean
   /** The menu or the dialog opened or closed (the composer holds itself open meanwhile). */
@@ -98,7 +107,7 @@ export interface ComposerWhoProps {
   onPicked: () => void
 }
 
-export function ComposerWho({ code, environment, orb, folded, trigger, isActive = true, onOpenChange, onPicked }: ComposerWhoProps) {
+export function ComposerWho({ code, environment, orb, folded, trigger, seat, isActive = true, onOpenChange, onPicked }: ComposerWhoProps) {
   const { name: agentName } = useAssistantName()
   const [open, setOpen] = useState(false)
   const [view, setView] = useState<View>('who')
@@ -107,6 +116,11 @@ export function ComposerWho({ code, environment, orb, folded, trigger, isActive 
   const { sideOffset, measure } = useMenuAboveField(trigger)
   // What the closing menu leaves the focus to: the dialog, or the field.
   const leaveFocus = useRef<'dialog' | 'field' | null>(null)
+  // On the button: it opens to its full name (keyboard focus only; a menu closed by pointer gives the focus back quietly).
+  const [hovered, setHovered] = useState(false)
+  const [focused, setFocused] = useState(false)
+  const quietFocus = useRef(false)
+  const leftOutside = useRef(false)
 
   useEffect(() => {
     if (!isActive) setOpen(false)
@@ -148,24 +162,28 @@ export function ComposerWho({ code, environment, orb, folded, trigger, isActive 
   const openKey = useSyncExternalStore(subscribeCodeView, openSetupKey, () => null)
   const coding = code?.tab === 'code'
   // The chat on screen takes the next message (or, with no Mac, is all there is to talk to).
-  const openChat: OpenSetup | null = coding && openKey && (code.messaging || !code.canStart) ? (JSON.parse(openKey) as OpenSetup) : null
+  const openChat: OpenSetup | null = coding && openKey && openKey !== READING && (code.messaging || !code.canStart) ? (JSON.parse(openKey) as OpenSetup) : null
+  // Nothing to say of its setup yet: a neutral name, never a new chat's agent and folder on another chat.
+  const unread = coding && !openChat && (openKey === READING || !environment?.chat.loaded)
   const choice = code?.modelChoice ?? null
   const modelName = (id: string | null) =>
     id && (choice?.models.find((m) => m.id === id)?.label ?? code?.agents.yours.find((a) => a.id === openChat?.agent)?.choice?.models.find((m) => m.id === id)?.label ?? id)
   const chatEnvironment = environment?.chat.environment ?? null
   const folder = openChat ? openChat.folder : (code?.folders.find((f) => f.id === code.folderId)?.label ?? null)
-  const codingName = !code ? '' : openChat ? (code.messaging?.agentLabel ?? code.agents.yours.find((a) => a.id === openChat.agent)?.label ?? 'Coding chat') : code.hasMac ? code.agentLabel : (chatEnvironment?.name ?? 'Choose a Mac')
-  const noPlace = coding && !openChat && !code.hasMac
-  const folderShown = noPlace ? null : folder || 'Choose a folder'
+  const codingName = !code ? '' : openChat ? (code.messaging?.agentLabel ?? code.agents.yours.find((a) => a.id === openChat.agent)?.label ?? 'Coding chat') : unread ? 'Coding chat' : code.hasMac ? code.agentLabel : (chatEnvironment?.name ?? 'Choose a Mac')
+  const noPlace = coding && !openChat && !unread && !code.hasMac
+  const folderShown = noPlace || unread ? null : folder || 'Choose a folder'
   const model = openChat ? modelName(openChat.model) : modelName(choice?.model ?? null)
   const effort = openChat ? openChat.effort : (choice?.effort ?? null)
   const setup = [...(model ? [model] : []), ...(effort ? [effortLabel(effort)] : [])]
   const sentence = !coding
     ? `Talking to ${agentName}`
-    : [`Coding with ${codingName}${noPlace ? '' : folder ? ` in ${folder}` : ', no folder chosen'}`, ...(noPlace ? [] : setup)].join(', ')
+    : unread
+      ? codingName
+      : [`Coding with ${codingName}${noPlace ? '' : folder ? ` in ${folder}` : ', no folder chosen'}`, ...(noPlace ? [] : setup)].join(', ')
 
   // ── What the menu does ────────────────────────────────────────────────────
-  const who = !coding ? OWN_AGENT : openChat ? openChat.agent : (code.agent ?? NATIVE)
+  const who = !coding ? OWN_AGENT : openChat ? openChat.agent : unread ? READING : (code.agent ?? NATIVE)
   const pickWho = (value: string) => {
     if (value === who) return
     if (value === OWN_AGENT) code?.talkToAgent()
@@ -232,7 +250,7 @@ export function ComposerWho({ code, environment, orb, folded, trigger, isActive 
               {whoRow(openChat.agent, <CodeMark />, codingName)}
             </>
           )}
-          {code && !openChat && (
+          {code?.canStart && !openChat && !unread && (
             <>
               <Heading>{folder && code.hasMac ? `Code in ${folder} with` : 'Code with'}</Heading>
               {code.agents.yours.map((a) => whoRow(a.id ?? NATIVE, <CodeMark />, a.label))}
@@ -251,14 +269,18 @@ export function ComposerWho({ code, environment, orb, folded, trigger, isActive 
             </>
           )}
         </DropdownMenuRadioGroup>
-        {openChat ? (
+        {openChat || unread ? (
           <>
-            <div data-code-model-line="open">
-              <KeptRow name="Folder" value={openChat.folder} />
-              {openChat.model && <KeptRow name="Model" value={modelName(openChat.model) ?? openChat.model} />}
-              {openChat.model && <KeptRow name="Effort" value={openChat.effort ? effortLabel(openChat.effort) : 'Default'} />}
-            </div>
-            <p className="px-2 pb-1.5 pt-0.5 text-xs text-muted-foreground">A chat keeps the setup it started with.</p>
+            {openChat && (
+              <>
+                <div data-code-model-line="open">
+                  <KeptRow name="Folder" value={openChat.folder} />
+                  {openChat.model && <KeptRow name="Model" value={modelName(openChat.model) ?? openChat.model} />}
+                  {openChat.model && <KeptRow name="Effort" value={openChat.effort ? effortLabel(openChat.effort) : 'Default'} />}
+                </div>
+                <p className="px-2 pb-1.5 pt-0.5 text-xs text-muted-foreground">A chat keeps the setup it started with.</p>
+              </>
+            )}
             {(code?.canStart || placeRow) && <DropdownMenuSeparator className={RULE} />}
             {code?.canStart && (
               <DropdownMenuItem
@@ -278,7 +300,7 @@ export function ComposerWho({ code, environment, orb, folded, trigger, isActive 
         ) : (
           <>
             {(placeRow || coding) && <DropdownMenuSeparator className={RULE} />}
-            {coding && code.hasMac && setupRow('folder', folder ?? 'Choose a folder', { 'data-code-folder-picker': code.folderId ?? 'none' })}
+            {coding && (code.hasMac || code.canAddFolder) && setupRow('folder', folder ?? 'Choose a folder', { 'data-code-folder-picker': code.folderId ?? 'none' })}
             {placeRow}
             {coding && code.hasMac && choice && choice.models.length > 0 && setupRow('model', model || 'Default', { 'data-code-model-picker': 'model', 'data-code-model-value': choice.model ?? 'default' })}
             {coding && code.hasMac && choice && choice.efforts.length > 0 && setupRow('effort', effort ? effortLabel(effort) : 'Default', { 'data-code-model-picker': 'effort', 'data-code-model-value': choice.effort ?? 'default' })}
@@ -342,7 +364,12 @@ export function ComposerWho({ code, environment, orb, folded, trigger, isActive 
     e.preventDefault()
     go('who')
   }
-  const hideWhenNarrow = folded ? 'hidden' : '@max-[422px]/chatinput:hidden'
+  const label = coding ? codingName : agentName
+  const setFolder = coding && !!folderShown && !!folder
+  const nameCloses = folded || restsClosed(label)
+  const folderCloses = folded || nameCloses || (setFolder && restsClosed(`${label} ${folder}`))
+  const words = { name: label, folder: coding ? folderShown : null, nameCloses, folderCloses }
+  const spread = hovered || focused || open
 
   return (
     <>
@@ -354,6 +381,8 @@ export function ComposerWho({ code, environment, orb, folded, trigger, isActive 
             setView('who')
             shownView.current = 'who'
             leaveFocus.current = null
+            leftOutside.current = false
+            byKeys.current = false
             measure()
             setPlace(menuPlace(trigger.current))
             environment?.openMenu()
@@ -361,36 +390,51 @@ export function ComposerWho({ code, environment, orb, folded, trigger, isActive 
           setOpen(next)
         }}
       >
-        <DropdownMenuTrigger asChild>
-          <button
-            ref={trigger}
-            type="button"
-            data-composer-who={coding ? 'code' : 'agent'}
-            data-code-agent-picker={coding ? (openChat?.agent ?? code.agent ?? 'native').replace(NATIVE, 'native') : undefined}
-            data-folded={folded ? '' : undefined}
-            aria-label={coding ? `${sentence}. Change who does the work or where` : `${sentence}. Choose who does the work`}
-            title={sentence}
-            // The box around it focuses the field on any click that reaches it, and focus leaving the menu closes it.
-            onClick={stop}
-            className={cn(
-              'flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full text-[13px] text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none @max-[422px]/chatinput:gap-1 @max-[273px]/chatinput:px-[5px]',
-              coding
-                ? 'bg-foreground/[0.085] pl-2.5 pr-2 hover:bg-foreground/[0.14] data-[state=open]:bg-foreground/[0.14] dark:bg-foreground/[0.13] dark:hover:bg-foreground/[0.18]'
-                : 'px-[7px] hover:bg-foreground/[0.06] data-[state=open]:bg-foreground/[0.06]',
-            )}
-          >
-            {!coding ? <AgentOrb state={orb} size={20} watched={isActive} /> : noPlace ? <Cloud aria-hidden className="size-4 shrink-0" /> : <Code aria-hidden className="size-4 shrink-0" />}
-            <span data-composer-who-name="" className={cn('max-w-[10rem] truncate', hideWhenNarrow)}>
-              {coding ? codingName : agentName}
-            </span>
-            {coding && folderShown && (
-              <span data-composer-who-folder="" className={cn('max-w-[104px] truncate text-foreground/60', folded ? 'hidden' : '@max-[542px]/chatinput:hidden')}>
-                {folderShown}
-              </span>
-            )}
-            <ChevronDown aria-hidden className="size-3 shrink-0" />
-          </button>
-        </DropdownMenuTrigger>
+        <span
+          ref={seat}
+          data-composer-who-seat=""
+          data-spread={spread ? '' : undefined}
+          data-covers={spread && (coding || nameCloses) ? '' : undefined}
+          className="peer/who relative flex h-8 shrink-0"
+        >
+          {/* What the button takes of the line: itself at rest. Opened, it lies over the field, so no word moves. */}
+          <span aria-hidden className={cn(BUTTON, 'pointer-events-none invisible', coding ? 'pl-2.5 pr-2' : 'px-[7px]')}>
+            <span className={cn('shrink-0', coding ? 'w-4' : 'w-5')} />
+            <Words {...words} spread={false} />
+            <span className={cn(CHEVRON, 'w-3 shrink-0')} />
+          </span>
+          <DropdownMenuTrigger asChild>
+            <button
+              ref={trigger}
+              type="button"
+              data-composer-who={coding ? 'code' : 'agent'}
+              data-code-agent-picker={coding ? (openChat?.agent ?? code.agent ?? 'native').replace(NATIVE, 'native') : undefined}
+              data-folded={folded ? '' : undefined}
+              data-spread={spread ? '' : undefined}
+              aria-label={coding ? `${sentence}. Change who does the work or where` : `${sentence}. Choose who does the work`}
+              title={sentence}
+              // The box around it focuses the field on any click that reaches it, and focus leaving the menu closes it.
+              onClick={stop}
+              onPointerEnter={(e) => {
+                if (e.pointerType !== 'touch') setHovered(true)
+              }}
+              onPointerLeave={() => setHovered(false)}
+              onFocus={(e) => setFocused(!quietFocus.current && e.currentTarget.matches(':focus-visible'))}
+              onBlur={() => setFocused(false)}
+              className={cn(
+                BUTTON,
+                'absolute left-0 top-0 z-10 w-max text-foreground transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none',
+                coding
+                  ? cn(CHIP, 'pl-2.5 pr-2 [--chip:8.5%] hover:[--chip:14%] data-[state=open]:[--chip:14%] dark:[--chip:13%] dark:hover:[--chip:18%] dark:data-[state=open]:[--chip:18%]')
+                  : cn(spread && CHIP, 'px-[7px] [--chip:6%]'),
+              )}
+            >
+              {!coding ? <AgentOrb state={orb} size={20} watched={isActive} /> : noPlace ? <Cloud aria-hidden className="size-4 shrink-0" /> : <Code aria-hidden className="size-4 shrink-0" />}
+              <Words {...words} spread={spread} live />
+              <ChevronDown aria-hidden className={cn(CHEVRON, 'size-3 shrink-0')} />
+            </button>
+          </DropdownMenuTrigger>
+        </span>
         <DropdownMenuContent
           ref={content}
           side="top"
@@ -407,8 +451,19 @@ export function ComposerWho({ code, environment, orb, folded, trigger, isActive 
           onPointerMove={() => {
             byKeys.current = false
           }}
+          onInteractOutside={() => {
+            leftOutside.current = true
+          }}
           onCloseAutoFocus={(e) => {
-            if (!leaveFocus.current) return
+            if (!leaveFocus.current) {
+              // By keyboard, or pressed elsewhere: the menu's own way.
+              if (byKeys.current || leftOutside.current) return
+              e.preventDefault()
+              quietFocus.current = true
+              trigger.current?.focus({ preventScroll: true })
+              quietFocus.current = false
+              return
+            }
             e.preventDefault()
             if (leaveFocus.current === 'field') onPicked()
             leaveFocus.current = null
@@ -452,6 +507,45 @@ function menuPlace(button: HTMLElement | null): { width: number; alignOffset: nu
   if (!button || !box || !box.width) return { width: MENU_WIDTH_PX, alignOffset: 0 }
   const width = Math.min(MENU_WIDTH_PX, box.width)
   return { width, alignOffset: Math.min(0, box.right - width - button.getBoundingClientRect().left) }
+}
+
+const BUTTON = 'flex h-8 items-center whitespace-nowrap rounded-full text-[13px] @max-[273px]/chatinput:px-[5px]'
+/** Its fill, never see-through: opened, it lies over the field's words. */
+const CHIP = 'bg-[color-mix(in_srgb,hsl(var(--background)),hsl(var(--foreground))_var(--chip))]'
+const CHEVRON = 'ml-1.5 @max-[422px]/chatinput:ml-1'
+
+/** More characters than this, once set, rest closed. */
+const OPEN_MAX_CHARS = 10
+export const restsClosed = (words: string) => [...words].length > OPEN_MAX_CHARS
+
+/** The button's words: each part as wide as itself, or closed to nothing, and moving between the two. */
+function Words({ name, folder, nameCloses, folderCloses, spread, live = false }: { name: string; folder: string | null; nameCloses: boolean; folderCloses: boolean; spread: boolean; live?: boolean }) {
+  const part = 'grid transition-[grid-template-columns] duration-200 ease-out motion-reduce:transition-none'
+  return (
+    <>
+      <span className={cn(part, spread ? 'grid-cols-[1fr]' : nameCloses ? 'grid-cols-[0fr]' : 'grid-cols-[1fr] @max-[422px]/chatinput:grid-cols-[0fr]')}>
+        <span className="min-w-0 overflow-hidden">
+          <span data-composer-who-name={live ? '' : undefined} className="block max-w-[14rem] truncate pl-1.5 @max-[422px]/chatinput:max-w-[10rem] @max-[273px]/chatinput:max-w-[7.5rem]">
+            {name}
+          </span>
+        </span>
+      </span>
+      {folder && (
+        <span
+          className={cn(
+            part,
+            spread ? 'grid-cols-[1fr] @max-[422px]/chatinput:grid-cols-[0fr]' : folderCloses ? 'grid-cols-[0fr]' : 'grid-cols-[1fr] @max-[542px]/chatinput:grid-cols-[0fr]',
+          )}
+        >
+          <span className="min-w-0 overflow-hidden">
+            <span data-composer-who-folder={live ? '' : undefined} className="block max-w-[110px] truncate pl-1.5 text-foreground/60">
+              {folder}
+            </span>
+          </span>
+        </span>
+      )}
+    </>
+  )
 }
 
 function CodeMark() {
@@ -532,9 +626,10 @@ export function useComposerRoom({ on, value, box, field, button }: { on: boolean
     const [boxEl, fieldEl, buttonEl] = [box.current?.querySelector<HTMLElement>('[data-bot-chat-box]'), field.current, button.current]
     if (!on || !boxEl || !fieldEl || !buttonEl) return
     const textarea = fieldEl.querySelector('textarea')
-    const style = textarea ? getComputedStyle(textarea) : null
-    const font = style ? `${style.fontWeight} ${style.fontSize} ${style.fontFamily}` : ''
     const read = () => {
+      // Its size steps with the window's (md:), so read with the rest.
+      const style = textarea ? getComputedStyle(textarea) : null
+      const font = style ? `${style.fontWeight} ${style.fontSize} ${style.fontFamily}` : ''
       const width = buttonEl.offsetWidth
       if (!foldedRef.current) wholeButton.current = width
       // The line with the button whole: folding it never changes this, so the two never chase each other.

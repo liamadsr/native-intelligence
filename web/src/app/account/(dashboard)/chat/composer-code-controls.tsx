@@ -59,11 +59,11 @@ export function CodeHeldRow({ held, onSendNow, onEdit }: { held: CodeHeldMessage
 
 const BLOCKER_ICON: Record<CodeBlockerKind, LucideIcon> = { cloud: Cloud, mac: Laptop, folder: FolderGit2 }
 
-/** `staged`: something is attached that only the person's own agent takes. */
-export function CodeNoticeCard({ code, staged = false }: { code: ComposerCode; staged?: boolean }) {
+/** `staged`: something is attached that only the person's own agent takes. `words`: there is something typed to send. */
+export function CodeNoticeCard({ code, staged = false, words = false }: { code: ComposerCode; staged?: boolean; words?: boolean }) {
   const { name: agentName } = useAssistantName()
-  // No folder is said on the button and in the folder list, not here (until a send asks why).
-  const blocker = code.blockerKind === 'folder' ? null : code.blocker
+  // No folder is said on the button and in the folder list; here once there are words that can't go.
+  const blocker = code.blockerKind === 'folder' && !words ? null : code.blocker
   const line = code.notice ?? blocker ?? (staged ? `The coding agent gets your words only. What’s attached stays for ${agentName}.` : null)
   if (!line) return null
   const actions = code.notice ? code.noticeActions : []

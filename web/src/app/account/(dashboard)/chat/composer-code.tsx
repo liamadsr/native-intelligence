@@ -276,8 +276,8 @@ export function useComposerCode(opts: UseComposerCodeOptions): ComposerCodeResul
    */
   const [notice, setNoticeState] = useState<{ text: string; open: CodeJob | null; words: string | null; chat: string; waitsFor: string | null } | null>(null)
   const setNotice = useCallback(
-    (text: string | null, open: CodeJob | null = null, words: string | null = null, waitsFor: string | null = null) =>
-      setNoticeState(text ? { text, open, words, chat: chatKey(getCurrentChat()), waitsFor } : null),
+    (text: string | null, open: CodeJob | null = null, words: string | null = null, waitsFor: string | null = null, chat: string = chatKey(getCurrentChat())) =>
+      setNoticeState(text ? { text, open, words, chat, waitsFor } : null),
     [],
   )
   const [sending, setSending] = useState(false)
@@ -526,6 +526,9 @@ export function useComposerCode(opts: UseComposerCodeOptions): ComposerCodeResul
       const now = liveRef.current
       const { appendMessage, conversationIdNow, chatBusy } = optsRef.current
       if (!now.active || !words || inFlightRef.current) return false
+      // What comes back is said in the chat it was sent from, wherever the person is by then.
+      const chat = chatKey(getCurrentChat())
+      const say = (text: string, open: CodeJob | null = null, retry: string | null = null) => setNotice(text, open, retry, null, chat)
       // A coding chat is open in the Code view and can take a message: the
       // words are its next turn (they land while it works, or start its next
       // one). Before what only a new chat needs (a folder picked, the agent's
@@ -534,7 +537,7 @@ export function useComposerCode(opts: UseComposerCodeOptions): ComposerCodeResul
       const view = getCodeView()
       // The chat on screen is still being read: the words are held, never sent off as a new chat.
       if (!newJob && view.selected && !view.live && !view.error) {
-        setNotice('This chat is still loading. Send again in a moment.')
+        say('This chat is still loading. Send again in a moment.')
         return false
       }
       if (!newJob && view.selected && view.live && view.live.session.id === view.selected && canContinueSession(view.live.session)) {
@@ -554,7 +557,7 @@ export function useComposerCode(opts: UseComposerCodeOptions): ComposerCodeResul
           // Idle: it starts the chat's next turn.
           const sent = await view.live.send(words, 'steer', newRequestId())
           if (!sent.ok) {
-            setNotice(sent.message)
+            say(sent.message)
             return false
           }
           noteCodeChatsChanged()
@@ -571,11 +574,11 @@ export function useComposerCode(opts: UseComposerCodeOptions): ComposerCodeResul
         return false
       }
       if (now.blocker) {
-        setNotice(now.blocker)
+        say(now.blocker)
         return false
       }
       if (chatBusy()) {
-        setNotice(BUSY_LINE)
+        say(BUSY_LINE)
         return false
       }
       inFlightRef.current = true
@@ -595,7 +598,7 @@ export function useComposerCode(opts: UseComposerCodeOptions): ComposerCodeResul
           if (fresh) setJobs((held) => withCodeJob(held, fresh))
           const still = fresh ?? target.job
           if (codeJobOpen(still.status)) {
-            setNotice(codeJobOpenLine(still, now.agentLabel), still, codeJobIdle(still) ? words : null)
+            say(codeJobOpenLine(still, now.agentLabel), still, codeJobIdle(still) ? words : null)
             return false
           }
         }
@@ -603,7 +606,7 @@ export function useComposerCode(opts: UseComposerCodeOptions): ComposerCodeResul
         // no message of theirs behind for the Chat agent to read as a request.
         const conversation = await conversationIdNow()
         if (!conversation) {
-          setNotice(UNSAVED_LINE)
+          say(UNSAVED_LINE)
           return false
         }
         const started = await postCodeStart({
@@ -618,7 +621,7 @@ export function useComposerCode(opts: UseComposerCodeOptions): ComposerCodeResul
           ...(now.chosenModel ? { model: now.chosenModel.model, effort: now.chosenModel.effort } : {}),
         })
         if (!started.ok) {
-          setNotice(started.message)
+          say(started.message)
           return false
         }
         const session = started.value.session
@@ -683,6 +686,9 @@ export function useComposerCode(opts: UseComposerCodeOptions): ComposerCodeResul
   // Said in one chat, it shows only there, and an offline Mac's leaves once its job is picked up.
   const currentKey = useSyncExternalStore(subscribeCurrentChat, currentChatKey, () => 'agent')
   const pickedUp = !!notice?.waitsFor && notice.waitsFor === openId && openStatus !== 'queued'
+  useEffect(() => {
+    if (pickedUp) setNoticeState(null)
+  }, [pickedUp])
   const shownNotice = notice && notice.chat === currentKey && !pickedUp ? notice : null
   const noticeJob = shownNotice?.open ?? null
   const noticeWords = shownNotice?.words ?? null

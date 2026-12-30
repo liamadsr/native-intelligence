@@ -78,7 +78,7 @@ import { ComposerRecordingPill } from './composer-recording-pill'
 import type { ComposerEnvironment, ComposerFolders } from './composer-state'
 import { voiceOrbState } from '@/components/agent-orb/orb-state'
 import { CodeNoticeCard } from './composer-code-controls'
-import { ComposerWho, useComposerRoom } from './composer-who'
+import { ComposerWho, restsClosed, useComposerRoom } from './composer-who'
 import type { ComposerCode } from './composer-code'
 
 /** The composer's voice: what the desktop can do, and the panel's voice mode.
@@ -424,7 +424,8 @@ export const ChatInput = memo(function ChatInput({
   // Who the box talks to (composer-who.tsx): the main chat's, for a person with an environment (or a coding chat on screen).
   const whoOn = mainComposer && (!!environment?.visible || !!code)
   const whoRef = useRef<HTMLButtonElement>(null)
-  const { folded, fit } = useComposerRoom({ on: whoOn, value, box: anchorRef, field: textareaHostRef, button: whoRef })
+  const whoSeatRef = useRef<HTMLSpanElement>(null)
+  const { folded, fit } = useComposerRoom({ on: whoOn, value, box: anchorRef, field: textareaHostRef, button: whoSeatRef })
   const valueRef = useRef(value)
   valueRef.current = value
   const onChangeRef = useRef(onChange)
@@ -562,7 +563,7 @@ export const ChatInput = memo(function ChatInput({
         : codeActive && code
           ? code.messaging
             ? fit([`Message ${code.messaging.agentLabel}`, askHint(code.messaging.agentLabel), 'Ask'])
-            : fit(['Ask for a change', code.hasMac ? askHint(code.agentLabel) : 'Ask for a change', 'Ask for code'])
+            : fit([code.hasMac && restsClosed(code.agentLabel) ? askHint(code.agentLabel) : 'Ask for a change', code.hasMac ? askHint(code.agentLabel) : 'Ask for a change', 'Ask for code'])
           : placeholder ?? (hasMessages ? (whoOn ? fit(['Continue chat', 'Continue chat', 'Continue']) : 'Continue chat') : '@ to mention')
   // The rotating overlay is aria-hidden, so the field itself says that Tab sends a suggestion.
   const tabHintId = useId()
@@ -1177,7 +1178,18 @@ export const ChatInput = memo(function ChatInput({
 
   // The field: its own row (stacked), or between "+" and the mic (inline).
   const field = (
-    <div className={inline ? 'relative min-w-0 flex-1' : 'relative px-1'} ref={textareaHostRef}>
+    <div
+      className={cn(
+        inline ? 'relative min-w-0 flex-1' : 'relative px-1',
+        // The button opened over an empty field: its hint steps aside.
+        whoOn &&
+          !value &&
+          !voiceModeOn &&
+          !dictationTail &&
+          'transition-opacity duration-150 peer-data-[covers]/who:opacity-0 @max-[422px]/chatinput:peer-data-[spread]/who:opacity-0 motion-reduce:transition-none',
+      )}
+      ref={textareaHostRef}
+    >
       <PromptInputTextarea
         // The rotating overlay draws the placeholder (the hint too): no
         // native one under it, so exactly one line shows. The default hint
@@ -1299,7 +1311,7 @@ export const ChatInput = memo(function ChatInput({
           />
         </div>
       )}
-      {codeActive && code && <CodeNoticeCard code={code} staged={codeStaged} />}
+      {codeActive && code && <CodeNoticeCard code={code} staged={codeStaged} words={!!value.trim()} />}
       <PromptInput
         value={value}
         onValueChange={handleChange}
@@ -1655,6 +1667,7 @@ export const ChatInput = memo(function ChatInput({
               orb={voiceModeOn && voiceMode ? voiceOrbState(voiceMode.phase) : chatLoading ? 'working' : 'resting'}
               folded={folded}
               trigger={whoRef}
+              seat={whoSeatRef}
               isActive={isActive}
               onOpenChange={handlePopoverLock}
               onPicked={focusTextarea}

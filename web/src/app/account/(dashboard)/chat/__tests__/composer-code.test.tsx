@@ -310,6 +310,30 @@ describe('the one button', () => {
     expect(q('[data-composer-select-folder]')).toBeNull()
   })
 
+  it('set to a long name it rests on its mark, says all of it, and opens on hover, keyboard focus and its menu', async () => {
+    await mount({ list: [STUDIO], chatEnv: STUDIO })
+    const button = () => q('[data-composer-who]')!
+    const nameOpen = () => q('[data-composer-who-name]')!.parentElement!.parentElement!.className.includes('grid-cols-[1fr]')
+    // Six characters: open at rest.
+    expect(nameOpen()).toBe(true)
+    await toCode()
+    expect(nameOpen()).toBe(false)
+    expect(button().title).toBe('Coding with Claude Code in harbor-site')
+    const point = (type: string) => act(() => button().dispatchEvent(new PointerEvent(type, { bubbles: true, pointerType: 'mouse' })))
+    point('pointerover')
+    expect(nameOpen()).toBe(true)
+    point('pointerout')
+    expect(nameOpen()).toBe(false)
+    await openWho()
+    expect(nameOpen()).toBe(true)
+    await act(async () => {
+      document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+    })
+    await settle()
+    // The place it takes in the line is the closed one all along.
+    expect(q('[data-composer-who-seat] > [aria-hidden]')!.innerHTML).not.toContain('grid-cols-[1fr]')
+  })
+
   it('words that reach the line’s end fold the button to its mark; deleting them gives its name back', async () => {
     const width = vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(300)
     const canvas = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(function (this: HTMLCanvasElement, kind: string) {
@@ -340,8 +364,10 @@ describe('the one button', () => {
     expect(q('[data-code-folder-option="f-notes"]')!.getAttribute('data-disabled')).not.toBeNull()
     expect(menu.textContent).toContain('Read-only: allow edits on your Mac')
     expect(menu.textContent).toContain('Add a folder on Studio Mac that is a git repository and allows edits, to code there.')
-    // Said there and on the button: no card.
+    // Said there and on the button: no card, until there are words that can't go.
     expect(q('[data-code-notice]')).toBeNull()
+    type('Fix the header')
+    expect(q('[data-code-notice="blocker"]')!.textContent).toContain('Add a folder on Studio Mac')
   })
 })
 
@@ -427,7 +453,7 @@ describe('coding', () => {
     await mount({ list: [STUDIO], chatEnv: STUDIO })
     await toCode()
     expect(q('[data-code-agent-picker]')!.getAttribute('data-code-agent-picker')).toBe('claude-code')
-    expect(textarea().placeholder).toBe('Ask for a change')
+    expect(textarea().placeholder).toBe('Ask Claude Code')
     width.mockRestore()
     expect(q('[data-composer-under-row]')).toBeNull()
     await openWho()
@@ -585,11 +611,11 @@ describe('coding', () => {
     expect([...notice.querySelectorAll('[data-code-notice-action]')].map((b) => b.textContent)).toEqual(['Open it'])
     press(q('[data-code-notice-action="open"]')!)
     expect(getCodeView().selected).toBe('sess-1')
-    // Another folder: another job.
+    // A new chat in another folder: another job.
+    act(() => selectCodeChat(null))
     await openList('folder')
     press(q('[data-code-folder-option="f-api"]')!)
     await flush()
-    selectCodeChat(null)
     type('Bump the API client')
     await send()
     expect(started).toBe(2)
@@ -1037,6 +1063,16 @@ describe('a coding chat open with no Mac (no toggle)', () => {
     expect(q('[data-code-new-chat]')).toBeNull()
     await pickRow('[data-composer-who-option="agent"]')
     expect(currentChatKind()).toBe('agent')
+  })
+
+  it('while the chat is still being read, the button never names another setup, and offers no agent to pick', async () => {
+    await open('waiting')
+    act(() => setCodeChatLive('sess-open', null))
+    await flush()
+    expect(q('[data-composer-who]')!.title).toBe('Coding chat')
+    await openWho()
+    expect(q('[data-code-agent-option]')).toBeNull()
+    expect(q('[data-composer-who-option="agent"]')).not.toBeNull()
   })
 
   it('a chat that ended takes nothing: the words stay in the box, and no job starts', async () => {
