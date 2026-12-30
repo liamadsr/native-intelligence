@@ -1,7 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
-  <!-- Native Intelligence mark: an "N" in one line that thickens as it goes, and a blue ball over its end. -->
-  <g>
-    <path d="M118.0 905.5A37.1 37.1 0 1 0 191.4 901.7L206.6 298.4A67.9 67.9 0 0 1 342.0 289.6L451.3 769.7A224.8 224.8 0 0 0 895.7 727.8L902.9 442.0A91.3 91.3 0 0 0 720.4 442.5L727.4 728.3A67.2 67.2 0 0 1 594.9 736.7L457.0 247.5A180.5 180.5 0 0 0 102.9 302.3Z" fill="#0d0d0d"/>
-    <circle cx="811.7" cy="187.1" r="109.5" fill="#2563eb"/>
-  </g>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024"><defs><linearGradient id="fbl" gradientUnits="userSpaceOnUse" x1="110" y1="0" x2="900" y2="0"><stop offset="0" stop-color="#4038ff"/><stop offset="0.1" stop-color="#5a3cff"/><stop offset="0.26" stop-color="#d23cf6"/><stop offset="0.42" stop-color="#7a62ff"/><stop offset="0.62" stop-color="#8ba0ff"/><stop offset="1" stop-color="#b3a3ff"/></linearGradient><radialGradient id="fbr" gradientUnits="userSpaceOnUse" cx="806" cy="172" r="130"><stop offset="0" stop-color="#ffffff"/><stop offset="0.3" stop-color="#f6f3ff"/><stop offset="0.66" stop-color="#ab9bff"/><stop offset="1" stop-color="#4a2ff0"/></radialGradient></defs><path fill="url(#fbl)" d="M118.0 905.5A37.1 37.1 0 1 0 191.4 901.7L206.6 298.4A67.9 67.9 0 0 1 342.0 289.6L451.3 769.7A224.8 224.8 0 0 0 895.7 727.8L902.9 442.0A91.3 91.3 0 0 0 720.4 442.5L727.4 728.3A67.2 67.2 0 0 1 594.9 736.7L457.0 247.5A180.5 180.5 0 0 0 102.9 302.3Z"/><circle cx="811.7" cy="182" r="122" fill="url(#fbr)"/></svg>

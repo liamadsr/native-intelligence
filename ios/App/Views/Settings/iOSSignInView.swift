@@ -18,9 +18,11 @@ struct iOSSignInView: View {
 
                 // Logo & title
                 VStack(spacing: 12) {
-                    Image(systemName: "waveform.circle.fill")
-                        .font(.system(size: 64))
-                        .foregroundStyle(.tint)
+                    Image("Logo")
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 72, height: 72)
+                        .accessibilityHidden(true)
 
                     Text("Native Intelligence")
                         .font(.largeTitle.bold())

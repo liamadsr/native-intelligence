@@ -51,7 +51,7 @@ export function LogoTimeline() {
           }}
         />
         <div className="relative flex size-24 items-center justify-center rounded-xl bg-linear-to-t from-white/5 to-white/25 shadow-sm outline-solid outline-offset-[-5px] outline-white/5 ring-1 ring-inset ring-white/10">
-          <Mark className="h-9 invert dark:invert" />
+          <Mark ground="dark" className="h-9" />
         </div>
       </div>
       <div className="absolute inset-0 grid grid-cols-1 pt-8 @container">
