@@ -18,13 +18,13 @@ const NOW = new Date('2026-11-12T15:00:00Z')
 const AUDIT = '3f2a1b0c-9d8e-4f7a-8b6c-5d4e3f2a1b0c'
 
 describe('the Site audit page', () => {
-  it('is declared once, right after the outreach pages, opening the seo_audit card', () => {
+  it('is declared once, right after the outreach pages and Website, opening the seo_audit card', () => {
     const pages = CARD_PAGES.filter((p) => p.slug === 'seo-audit')
     expect(pages).toHaveLength(1)
     expect(pages[0]).toMatchObject({ label: 'Site audit', description: 'Check your website for search problems', kind: 'seo_audit', view: 'seo' })
     expect(pages[0].personalTool).toBeUndefined()
     const slugs = CARD_PAGES.map((p) => p.slug)
-    expect(slugs.indexOf('seo-audit')).toBe(slugs.indexOf('campaigns') + 1)
+    expect(slugs.slice(slugs.indexOf('campaigns'), slugs.indexOf('seo-audit') + 1)).toEqual(['campaigns', 'website', 'seo-audit'])
     expect(pages[0].spec(NOW)).toEqual({ kind: 'seo_audit', title: 'Site audit' })
     expect(isCardSpec(pages[0].spec(NOW))).toBe(true)
   })

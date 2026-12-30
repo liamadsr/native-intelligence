@@ -60,6 +60,7 @@ import { plainReplyDecision, replyNamesACode } from '@/lib/safety/caller'
 import { countInboundKindSince, markInboundKind, recordOutbound, type LinkedPhone, type SmsOutboundKind } from './store'
 import { BOOK_QUOTE_TOOL, SEND_QUOTE_TOOL } from '@/lib/customers/quote-reply-input'
 import { NUDGE_TIME_OFFER_TOOL, OFFER_TIMES_TOOL } from '@/lib/time-offers/types'
+import { PUT_SITE_ONLINE_TOOL } from '@/lib/sites/types'
 import { bareToolName } from '@/lib/mcp/tool-names'
 
 /** Wrong codes one number may text in a day before codes by text pause. */
@@ -96,6 +97,8 @@ export function approvalPromptText(approval: ChannelApproval): string {
     const one = (s: string) => s.trim().replace(/\s+/g, ' ')
     return `Dial8 needs your OK: ${one(approval.title)} (${one(approval.why)}). Reply yes to approve or no to decline. Reply STOP to opt out.`
   }
+  // A website of their own: the message above already says what is ready, where to look, and asks.
+  if (approval.tool === PUT_SITE_ONLINE_TOOL) return 'Reply yes to put it online, or no. Reply STOP to opt out.'
   const clean = (s: string, n: number) => {
     const t = s.replace(URLISH, '[link]').trim().replace(/\s+/g, ' ')
     return t.length > n ? `${t.slice(0, n - 3).trimEnd()}...` : t

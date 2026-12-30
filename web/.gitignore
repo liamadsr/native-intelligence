@@ -13,6 +13,8 @@ node_modules/
 # next.js
 /.next/
 /.next-preview/
+# customers' websites on this machine (npm run sites:local)
+/.sites/
 /out/
 
 # eve (agent build/discovery artifacts + generated output + local session state)

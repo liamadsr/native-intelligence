@@ -834,6 +834,15 @@ export async function readPageCard(
       note: 'This card is the Reviews page: the person\'s GitHub pull requests, read live from GitHub with their own sign-in. Its rows are not readable from here; a pull request linked to an action is read with get_pr_status (by action).',
     }
   }
+  // The website we make and host (migration 755): read and changed with its own tools.
+  if (kind === 'website') {
+    return {
+      success: true,
+      card: entry.n,
+      title: entry.title,
+      note: 'This card is the Website page: the business\'s own website, made and hosted by Native Intelligence. Read it with get_my_website, change it with change_my_website.',
+    }
+  }
   // Leads (migration 743): the person's own page; the people on it are contacts.
   if (kind === 'leads') {
     return {

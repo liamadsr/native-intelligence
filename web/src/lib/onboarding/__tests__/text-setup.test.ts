@@ -77,14 +77,15 @@ describe('finishTextSetup', () => {
 })
 
 describe('the website step (roadmap track E)', () => {
-  it('connects the site’s form when its code is on GitHub, approved by text, and never builds a new site', async () => {
+  it('connects the site’s form when its code is on GitHub, approved by text, and offers one only to a business that has none', async () => {
     const { renderTextSetupSection, TEXT_SETUP_TOOLS } = await import('../text-setup')
     const text = renderTextSetupSection({ startedAt: '2026-11-02T15:00:00.000Z', name: 'Jane' }, { google: null, company: null })
     expect(text).toContain("5. Their website's form, so quote requests reach you: ask whether their site's code is on GitHub")
     expect(text).toContain('call connect_website')
     expect(text).toContain('wire_website_form')
-    expect(text).toContain('Never build a new site.')
+    expect(text).toContain('They have no website: once you know what they sell, offer to make them one (make_my_website')
+    expect(text).toContain('Never make a second one for a site they already have.')
     expect(text).toContain('7. Once they confirm, call save_business_profile')
-    expect(TEXT_SETUP_TOOLS).toEqual(expect.arrayContaining(['list_website_repos', 'connect_website', 'wire_website_form']))
+    expect(TEXT_SETUP_TOOLS).toEqual(expect.arrayContaining(['list_website_repos', 'connect_website', 'wire_website_form', 'make_my_website', 'create_website_photo_link']))
   })
 })

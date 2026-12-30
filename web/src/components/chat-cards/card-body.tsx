@@ -500,6 +500,7 @@ const PAGE_BODIES: Record<PageKind, React.LazyExoticComponent<React.ComponentTyp
   files: React.lazy(() => import('./pages/files-card')),
   reviews: React.lazy(() => import('./pages/reviews-card')),
   leads: React.lazy(() => import('./pages/leads-card')),
+  website: React.lazy(() => import('./pages/website-card')),
   studio: React.lazy(() => import('./pages/studio-card')),
   seo_audit: React.lazy(() => import('./pages/seo-audit-card')),
   seo_keywords: React.lazy(() => import('./pages/seo-keywords-card')),

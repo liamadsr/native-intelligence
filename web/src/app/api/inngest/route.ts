@@ -11,6 +11,7 @@ import {
   emailHoldExpiry,
 } from '@/lib/inngest/email-functions'
 import { leadMailArrived, leadWriteReply } from '@/lib/inngest/lead-functions'
+import { siteWork } from '@/lib/inngest/site-functions'
 import { attachmentIndex } from '@/lib/inngest/attachment-embedding'
 import { teamChatFileIndex } from '@/lib/inngest/team-chat-file-index'
 import {
@@ -133,6 +134,7 @@ export const { GET, POST, PUT } = serve({
     emailHoldExpiry,
     leadMailArrived,
     leadWriteReply,
+    siteWork,
     attachmentIndex,
     teamChatFileIndex,
     flowDispatchOnStatusChange,

@@ -30,6 +30,8 @@ export interface ReceiveQuoteDeps {
   insertQuote(args: { workspaceId: string; source: QuoteSource; contactId: string | null }, quote: ParsedQuote): Promise<InsertQuoteResult>
   recordEvents(inputs: AgentEventInput[]): Promise<number>
   emitFlow(args: { workspaceId: string; quoteId: string }): Promise<boolean>
+  /** Makes the lead. True when that tells the owner, so the inbox event is not sent too (src/lib/sites/form.ts). */
+  takeLead?(args: { ownerUserId: string; quote: CustomerQuote; newContact: boolean }): Promise<boolean>
 }
 
 export type ReceiveQuoteResult =
@@ -74,7 +76,8 @@ export async function receiveQuote(
   if (!stored.ok) return { ok: false, error: stored.error }
   const { quote, created } = stored
   if (created) {
-    await deps.recordEvents([
+    const onLeads = (await deps.takeLead?.({ ownerUserId: args.ownerUserId, quote, newContact: contact?.created === true })) ?? false
+    if (!onLeads) await deps.recordEvents([
       {
         workspaceId: args.workspaceId,
         userId: args.ownerUserId,

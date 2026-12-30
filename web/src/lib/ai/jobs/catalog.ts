@@ -890,6 +890,9 @@ export const UTILITY_KIND_JOB: Record<UtilityKind, JobKey> = {
   // What a reply promises, for the steps under it.
   mail_steps: 'drafts',
   mail_summary: 'drafts',
+  // A customer's own website: its first version, and one change.
+  site_write: 'drafts',
+  site_change: 'drafts',
 }
 
 /**

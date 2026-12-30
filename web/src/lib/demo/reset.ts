@@ -140,6 +140,7 @@ export const WIPE: readonly WipeStep[] = [
   { table: 'review_request' },
   { table: 'reminder' },
   { table: 'website_site' },
+  { table: 'customer_site' },
   { table: 'eval_suite' },
   { table: 'knowledge_package' },
   { table: 'knowledge_brief' },

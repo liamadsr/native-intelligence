@@ -1,0 +1,19 @@
+# The Worker that answers customers' websites. README.md has the steps.
+name = "customer-sites"
+main = "worker.ts"
+compatibility_date = "2026-11-01"
+workers_dev = false
+
+# Every site is a name under this domain, and the app's calls come to host.<domain>.
+routes = [{ pattern = "*.weareopen.page/*", zone_name = "weareopen.page" }]
+
+[vars]
+SITES_DOMAIN = "weareopen.page"
+APP_URL = "https://nativeintelligence.dev"
+
+[[r2_buckets]]
+binding = "SITES"
+bucket_name = "customer-sites"
+
+[triggers]
+crons = ["* * * * *"]

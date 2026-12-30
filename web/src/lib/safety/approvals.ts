@@ -95,6 +95,7 @@ import type { AgentLinkCardContext } from '@/lib/agent-links/views'
 import type { BookingApprovalContext } from '@/lib/customers/booking'
 import type { WebsiteApprovalContext } from '@/lib/website/types'
 import { mergeAskLine } from '@/lib/website/brief'
+import type { CustomerSiteApprovalContext } from '@/lib/sites/types'
 
 export { macJobAgentName, macJobPlace, type LocalAgentApprovalContext } from './mac-job'
 import { callToolByServerId, McpTokenExpiredError } from '@/lib/mcp-client'
@@ -246,6 +247,13 @@ export interface ApprovalContext {
    */
   website?: WebsiteApprovalContext
   /**
+   * The website we made for them (src/lib/sites/approval.ts): the owner's yes
+   * puts exactly this version online (tool put_site_online). At accept the
+   * draft must still be that version (customerSitePermits). Set by the server
+   * only.
+   */
+  customerSite?: CustomerSiteApprovalContext
+  /**
    * A home turn raised it (NewApproval.reachPerson): the agent working on its
    * own, not the person's own turn. Its cards are capped apart from theirs in
    * the same thread (APPROVAL_PENDING_MAX_PER_CONVERSATION each). Set by the
@@ -362,6 +370,8 @@ export function askHomeText(approval: Pick<NewApproval, 'door' | 'context' | 'ca
           unchecked: site.unchecked === true,
         })
       }
+      // The website we made for them: what is ready, and where to look at it.
+      if (approval.context?.customerSite) return approval.context.customerSite.line
       // A customer's booking (roadmap B4): by text through the business's number, or on its booking page.
       if (approval.context?.booking) {
         return guest && typeof guest.name === 'string' && guest.name.trim()
@@ -465,6 +475,8 @@ export async function createToolApproval(supabase: SupabaseClient, approval: New
       (row.context?.localAgent?.sessionId ?? null) === macJobId &&
       (row.context?.quoteReply?.card_hash ?? null) === quoteCardHash &&
       (row.context?.timeOffer?.card_hash ?? null) === offerCardHash &&
+      // A website's yes is for one version (755): the same words on the card for another version is a new card.
+      (row.context?.customerSite?.contentHash ?? null) === (approval.context?.customerSite?.contentHash ?? null) &&
       (row.context?.studioSpend?.request_hash ?? null) === studioRequestHash &&
       // A browser step's card and a sign-in card hold the same call: neither stands in for the other.
       (row.context?.browser?.context_hash ?? null) === (approval.context?.browser?.context_hash ?? null) &&
@@ -644,7 +656,8 @@ export function acceptableEdit(stored: unknown, edited: unknown): Record<string,
 }
 
 export type ApprovalOutcome =
-  | { ok: true; status: 'executed'; success: boolean; result: unknown }
+  /** `said`: our own words for the person about how it ended (a customer's website only; never a tool's text). */
+  | { ok: true; status: 'executed'; success: boolean; result: unknown; said?: string }
   | { ok: false; status: number; code: string; error: string }
 
 /** What an approver who is not the owner, in their own hand, reads (caller.ts mayApprove). */
@@ -772,7 +785,7 @@ export async function approveToolCall(
   let result: unknown
   let success = false
   try {
-    result = await (deps.execute ?? executeStoredCall)(supabase, row)
+    result = await (deps.execute ?? executeStoredCall)(supabase, row, approver.callerClass === 'person_remote' ? { byText: true } : undefined)
     success = !(result && typeof result === 'object' && ((result as { success?: unknown }).success === false || (result as { isError?: unknown }).isError === true))
   } catch (err) {
     result = { success: false, error: err instanceof Error ? err.message : String(err) }
@@ -797,7 +810,9 @@ export async function approveToolCall(
   if (row.context?.guest) deferLogWrite(tellGuests(supabase, [row.id]))
   // A flow step's parked run carries on from the step, with its output.
   await settle(row, 'approved').catch(warnUnsettled)
-  return { ok: true, status: 'executed', success, result: stored }
+  const site = row.context?.customerSite ? (result as { message?: unknown; error?: unknown } | null) : null
+  const said = site?.message ?? site?.error
+  return { ok: true, status: 'executed', success, result: stored, ...(typeof said === 'string' ? { said } : {}) }
 }
 
 /**
@@ -835,6 +850,7 @@ export async function denyToolCall(
   await settleTimeOffers(supabase, (data ?? []) as SettledRow[], 'denied')
   // A website change: its pull request is closed (roadmap track E).
   await settleWebsites(supabase, (data ?? []) as SettledRow[], 'denied')
+  await settleCustomerSites(supabase, (data ?? []) as SettledRow[], 'denied')
   // A guest's call: the guest hears it was declined, after the response.
   deferLogWrite(tellGuests(supabase, guestRowIds((data ?? []) as SettledRow[])))
 }
@@ -873,6 +889,14 @@ async function settleWebsites(supabase: SupabaseClient, rows: readonly SettledRo
   if (!sites.length) return
   const { settleWebsiteApproval } = await import('@/lib/website/approval')
   for (const row of sites) await settleWebsiteApproval(supabase, { id: row.id, workspace_id: row.workspace_id as string, context: row.context }, outcome)
+}
+
+/** Each "put your website online?" card among `rows` that was declined or lapsed (best effort, never throws). */
+async function settleCustomerSites(supabase: SupabaseClient, rows: readonly SettledRow[], outcome: 'denied' | 'expired'): Promise<void> {
+  const sites = rows.filter((row) => row.context?.customerSite && typeof row.workspace_id === 'string')
+  if (!sites.length) return
+  const { customerSiteNo } = await import('@/lib/sites/approval')
+  for (const row of sites) await customerSiteNo(supabase, { id: row.id, workspace_id: row.workspace_id as string, context: row.context }, outcome)
 }
 
 /**
@@ -995,6 +1019,7 @@ export async function expireLapsedApprovals(
   await settleTimeOffers(supabase, rows.filter((row) => moved.has(row.id)), 'expired')
   // A website change nobody answered: it lapses, its pull request left open (roadmap track E).
   await settleWebsites(supabase, rows.filter((row) => moved.has(row.id)), 'expired')
+  await settleCustomerSites(supabase, rows.filter((row) => moved.has(row.id)), 'expired')
   // A guest's call nobody answered: the guest hears it lapsed.
   await tellGuests(supabase, guestRowIds(rows.filter((row) => moved.has(row.id))))
   return rows.length
@@ -1035,6 +1060,12 @@ export async function approvalCeilingPermits(
     if (row.door !== 'chat') return false
     const { websiteApprovalPermits } = await import('@/lib/website/approval')
     return websiteApprovalPermits(supabase, row)
+  }
+  // The website we made for them: the draft must still be the version the card showed.
+  if (context.customerSite) {
+    if (row.door !== 'chat') return false
+    const { customerSitePermits } = await import('@/lib/sites/approval')
+    return customerSitePermits(supabase, row)
   }
   const external = row.tool.startsWith('mcp__')
   // A skill run's staged write on one of its step's connections (F4).
@@ -1222,6 +1253,7 @@ export function storedToolOptions(row: Pick<ApprovalRow, 'door' | 'context' | 'c
 export async function executeStoredCall(
   supabase: SupabaseClient,
   row: Pick<ApprovalRow, 'workspace_id' | 'user_id' | 'tool' | 'input' | 'conversation_id' | 'door' | 'context' | 'skill_id'> & { id?: string },
+  opts: { byText?: boolean } = {},
 ): Promise<unknown> {
   const args = (row.input && typeof row.input === 'object' ? row.input : {}) as Record<string, unknown>
   if (row.door === 'flow_step') return executeFlowStepCall(supabase, row)
@@ -1266,6 +1298,14 @@ export async function executeStoredCall(
     const site = row.context.website
     if (name !== MERGE_WEBSITE_CHANGE_TOOL || typeof site.changeId !== 'string' || typeof site.headSha !== 'string') return { success: false, error: 'This held website change is not valid.' }
     return mergeWebsiteChange(supabase, { userId: row.user_id, workspaceId: row.workspace_id, changeId: site.changeId, headSha: site.headSha })
+  }
+  // The website we made for them: the owner's yes puts that version online.
+  // Never a registry tool: only the server's own card holds one.
+  if (row.context?.customerSite) {
+    const { customerSiteYes } = await import('@/lib/sites/approval')
+    const { PUT_SITE_ONLINE_TOOL } = await import('@/lib/sites/types')
+    if (name !== PUT_SITE_ONLINE_TOOL) return { success: false, error: 'This held website is not valid.' }
+    return customerSiteYes(supabase, { ...row, saidYes: opts.byText ? 'text' : 'chat' })
   }
   // The replay knows it is one (approved-call.ts): a tool that raised its own
   // verified card (the flow tools' F1 cards) runs the stored call instead of

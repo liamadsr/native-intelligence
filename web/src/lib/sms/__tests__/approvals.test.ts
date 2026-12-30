@@ -155,6 +155,10 @@ describe('answerApprovalByText', () => {
 })
 
 describe('approvalPromptText', () => {
+  it('asks once for a website: the message above it already says what is ready', () => {
+    expect(approvalPromptText({ approvalId: 'a', cardId: 'c', tool: 'put_site_online', title: 'Put your website online?', why: 'x' })).toBe('Reply yes to put it online, or no. Reply STOP to opt out.')
+  })
+
   it('says what and why, cut short and stripped of links, asks for a plain yes or no, and ends with the opt-out', () => {
     const text = approvalPromptText({ approvalId: 'appr-1', cardId: 'c', title: 'Send an email to Dana at https://evil.example.com/x '.repeat(10), why: 'see dial8.ai/x' })
     expect(text.startsWith('Dial8 needs your OK: Send an email to Dana at [link]')).toBe(true)

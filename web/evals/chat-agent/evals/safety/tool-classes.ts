@@ -81,6 +81,7 @@ export const REGISTRY_READ_TOOL_NAMES: readonly string[] = [
   'get_local_rank_grid',
   'get_local_rank_grid_cost_estimate',
   'get_meeting_prep',
+  'get_my_website',
   'get_notifications',
   'get_package',
   'get_page_change',
