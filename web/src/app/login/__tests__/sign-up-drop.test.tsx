@@ -6,7 +6,7 @@ import { createRoot, type Root } from 'react-dom/client'
 
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
-const orbs = vi.hoisted(() => ({ list: [] as { state: string; shut: boolean; aim: unknown; still: boolean; dark: boolean; removed: boolean }[], draws: true }))
+const orbs = vi.hoisted(() => ({ list: [] as { state: string; shut: boolean; aim: unknown; still: boolean; dark: boolean; removed: boolean; pokes: number }[], draws: true }))
 const media = vi.hoisted(() => ({ still: false, heard: new Set<() => void>() }))
 
 vi.mock('@/components/agent-orb/ni-orb', () => ({
@@ -15,12 +15,15 @@ vi.mock('@/components/agent-orb/ni-orb', () => ({
     shut = false
     aim: unknown = null
     removed = false
+    pokes = 0
     constructor(_: unknown, o: object) {
       Object.assign(this, o)
       orbs.list.push(this as never)
     }
     wake() {}
-    poke() {}
+    poke() {
+      this.pokes++
+    }
     remove() {
       this.removed = true
     }
@@ -159,6 +162,65 @@ describe('SignUpDrop', () => {
     run(30000)
     expect(where()).toBe(there)
     expect(asked).toBe(0)
+  })
+
+  /** A pointer event on the drop. */
+  const point = (type: string, x: number, y: number) =>
+    act(() => {
+      const e = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y })
+      drop().dispatchEvent(Object.assign(e, { pointerId: 1, pointerType: 'mouse' }))
+    })
+
+  it.each([false, true])('signing in, it can be picked up, and sits on the card again when let go (someone in a field: %s)', (typing) => {
+    render({ bounces: false })
+    if (typing) act(() => field('email').focus())
+    drop().setPointerCapture = vi.fn()
+    run(500)
+    const home = where()
+    expect(drop().style.cursor).toBe('grab')
+    point('pointerdown', 720, 130)
+    expect(drop().setPointerCapture).toHaveBeenCalledWith(1)
+    expect(drop().style.cursor).toBe('grabbing')
+    point('pointermove', 500, 300)
+    point('pointermove', 300, 400)
+    run(100)
+    expect(where()).not.toBe(home)
+    const held = where()
+    run(1000)
+    // It stays in the hand, and a drag is no click.
+    expect(where()).toBe(held)
+    point('pointerup', 300, 400)
+    expect(orb().pokes).toBe(0)
+    expect(drop().style.cursor).toBe('grab')
+    run(5000)
+    // On the card's top edge (180, less its own 104), at the side it was let go on.
+    const [, , , , x, y] = where().slice(7, -1).split(',').map(Number)
+    expect(x).toBe(540)
+    expect(y).toBeCloseTo(76, 0)
+    if (typing) expect(document.activeElement).toBe(field('email'))
+    asked = 0
+    run(20000)
+    expect(asked).toBe(0)
+  })
+
+  it('signing in, a click makes it react where it sits; with Reduce Motion it can’t be picked up', () => {
+    render({ bounces: false })
+    drop().setPointerCapture = vi.fn()
+    run(500)
+    const home = where()
+    point('pointerdown', 720, 130)
+    point('pointerup', 720, 130)
+    run(500)
+    expect(orb().pokes).toBe(1)
+    expect(where()).toBe(home)
+    media.still = true
+    media.heard.forEach((f) => f())
+    run(100)
+    point('pointerdown', 720, 130)
+    point('pointermove', 300, 400)
+    run(100)
+    expect(where()).toBe(home)
+    expect(drop().style.cursor).toBe('')
   })
 
   it('works while the request runs, shakes its head at a refusal, and jumps when the mail is sent', () => {
