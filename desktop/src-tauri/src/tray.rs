@@ -128,7 +128,7 @@ static SHOWN_MIC: Mutex<MicUse> = Mutex::new(MicUse::Off);
 /// caller. (A capture and a voice session never run together: each ends or
 /// refuses the other.)
 fn mic_use(app: &AppHandle) -> Option<MicUse> {
-    if app.state::<AppState>().recording_window.try_lock().ok()?.is_some() {
+    if crate::commands::recording::capture_live(&app.state::<AppState>())? {
         return Some(MicUse::Capture);
     }
     let voice = app.try_state::<crate::voice::VoiceService>().is_some_and(|v| v.live());
@@ -546,7 +546,7 @@ fn update_tray_title(app_handle: &AppHandle) {
         .map(|next| (truncate_title(&next.title, MAX_TITLE_LENGTH), format_countdown(next)));
     let agents = local_agents_title(&jobs, meeting.is_some());
     let title = compose_title(mic, meeting, agents);
-    let _ = tray.set_title(title.as_deref());
+    let _ = tray.set_title(Some(title_to_set(title.as_deref())));
     // A Windows tray icon has no title beside it: the same words go in its
     // tooltip.
     #[cfg(target_os = "windows")]
@@ -554,6 +554,14 @@ fn update_tray_title(app_handle: &AppHandle) {
         Some(t) => format!("Native Intelligence · {t}"),
         None => "Native Intelligence".to_string(),
     }));
+}
+
+/// What the tray is told for a title. No title is the EMPTY one, never `None`:
+/// on macOS tray-icon ignores `set_title(None)`, so the last text stayed up
+/// ("● Rec" for hours after the day's last call, when no next meeting's
+/// countdown came to replace it).
+fn title_to_set(title: Option<&str>) -> &str {
+    title.unwrap_or("")
 }
 
 /// The menu bar title's local agents part (local-agents.md §5, "Native Intelligence is
@@ -1217,6 +1225,20 @@ mod tests {
             compose_title(MicUse::Off, None, agents()).as_deref(),
             Some(" Working in site")
         );
+    }
+
+    #[test]
+    fn a_mark_that_is_over_is_cleared_with_no_meeting_left_to_replace_it() {
+        // The day's last capture, or a dictation, ends: nothing to show. The
+        // tray must be handed an empty title (it ignores a missing one).
+        for mic in [MicUse::Capture, MicUse::Voice] {
+            assert!(!title_to_set(compose_title(mic, None, None).as_deref()).is_empty());
+        }
+        assert_eq!(title_to_set(compose_title(MicUse::Off, None, None).as_deref()), "");
+        // And update_tray_title goes through it.
+        let code = include_str!("tray.rs").split("mod tests {").next().unwrap();
+        assert_eq!(code.matches("tray.set_title(").count(), 1);
+        assert!(code.contains("tray.set_title(Some(title_to_set("));
     }
 
     #[test]

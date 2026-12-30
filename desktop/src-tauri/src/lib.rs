@@ -539,6 +539,9 @@ pub fn run() {
                 // Likewise a voice session this page owns: its mic, and the
                 // controls to end it, would be gone.
                 voice::end_for_page(webview.app_handle(), webview.label());
+                // And a capture it ran: stopped and saved, for the next page
+                // to offer to resume.
+                commands::recording::end_for_page(webview.app_handle(), webview.label());
                 // The agent HUD's page is going: its nudge listener with it.
                 if webview.label() == "agent-hud" {
                     commands::hud::on_agent_hud_page_load_started();
@@ -691,6 +694,9 @@ pub fn run() {
                     use tauri::Manager;
                     modules::tts::cancel_for_page(window.app_handle(), window.label());
                     voice::end_for_page(window.app_handle(), window.label());
+                    // A capture still starting owns no window yet, so the
+                    // reset above missed it: ended once it is through.
+                    commands::recording::end_for_page(window.app_handle(), window.label());
                 }
                 #[cfg(target_os = "macos")]
                 forget_focus_nudge(window.label());
