@@ -4,7 +4,9 @@
   --ml-quiet: hsl(var(--foreground) / 0.62);
   --ml-line: hsl(var(--foreground) / 0.09);
   --ml-ink-blue: var(--wide-selected-ink, #1a4fc4);
+  --ml-held: var(--wide-selected, #dfe9fd);
   --mo-amber: #8a5300;
+  --mo-green: #1d7a3e;
   --mo-side: var(--wide-outer, hsl(var(--muted)));
   position: relative;
   display: grid;
@@ -16,7 +18,9 @@
 }
 .dark .mo {
   --ml-ink-blue: var(--wide-selected-ink, #a9c6ff);
+  --ml-held: var(--wide-selected, #1c2f57);
   --mo-amber: #f0b65c;
+  --mo-green: #66c67f;
 }
 .mo button:focus-visible {
   outline: 2px solid hsl(var(--ring));
@@ -486,5 +490,167 @@
   html[data-app-layout='wide'][data-nav-strip] .card-page-layer:has([data-mail-open]) [data-card-header-island],
   html[data-app-layout='wide'][data-nav-strip]:has([data-mail-open]) [data-chat-size-controls='hidden'] {
     display: none !important;
+  }
+}
+
+/* ── The steps under a reply, and how they went ── */
+.mo-steps {
+  margin: 8px 24px 0;
+  padding-top: 8px;
+  border-top: 1px solid var(--ml-line);
+}
+.mo-steps label {
+  display: grid;
+  min-height: 40px;
+  grid-template-columns: 18px minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  padding: 6px 0;
+  line-height: 24px;
+  cursor: pointer;
+}
+.mo-steps label[data-off] {
+  cursor: default;
+}
+.mo-steps :is(input, .mo-tick) {
+  width: 18px;
+  height: 18px;
+  grid-area: 1 / 1;
+}
+.mo-steps input {
+  appearance: none;
+  border-radius: 5px;
+  box-shadow: inset 0 0 0 1.5px hsl(var(--foreground) / 0.4);
+}
+.mo-steps input:checked {
+  background: hsl(var(--foreground));
+  box-shadow: none;
+}
+.mo-steps input:focus-visible {
+  outline: 2px solid hsl(var(--ring));
+  outline-offset: 2px;
+}
+.mo-tick {
+  visibility: hidden;
+  padding: 2px;
+  color: hsl(var(--background));
+  pointer-events: none;
+  stroke-width: 3;
+}
+.mo-steps input:checked + .mo-tick {
+  visibility: visible;
+}
+.mo-step-words > .ml-quiet {
+  margin-left: 6px;
+}
+.mo-results {
+  margin-top: 18px;
+  padding-top: 12px;
+  border-top: 1px solid var(--ml-line);
+}
+.mo-results li {
+  scroll-margin-bottom: 104px;
+  display: flex;
+  gap: 12px;
+  padding: 8px 0;
+  line-height: 24px;
+}
+.mo-results svg {
+  width: 19px;
+  height: 19px;
+  flex: none;
+  margin-top: 2px;
+  color: var(--ml-quiet);
+}
+.mo-results [data-step='done'] svg {
+  color: var(--mo-green);
+}
+.mo-results :is([data-step='failed'], [data-step='unknown']) svg {
+  color: var(--mo-amber);
+}
+.mo-fix {
+  display: flex;
+  gap: 22px;
+  margin-top: 4px;
+}
+.mo-fix .mo-word:first-child {
+  color: hsl(var(--foreground));
+  font-weight: 500;
+}
+
+/* ── The day beside a reply ── */
+.mo-day-head {
+  display: flex;
+  align-items: center;
+  margin-bottom: 8px;
+}
+.mo-day-head .mo-name {
+  flex: 1;
+}
+.mo-day-head .ml-icon {
+  width: 32px;
+  height: 32px;
+}
+.mo-day {
+  position: relative;
+  margin: 10px 0 20px;
+}
+.mo-hour {
+  position: absolute;
+  inset-inline: 0;
+  margin-left: 30px;
+  border-top: 1px solid var(--ml-line);
+}
+.mo-hour span {
+  position: absolute;
+  top: -11px;
+  left: -30px;
+  color: var(--ml-quiet);
+  font-size: 13px;
+  line-height: 20px;
+  font-variant-numeric: tabular-nums;
+}
+.mo-event {
+  position: absolute;
+  overflow: hidden;
+  padding: 4px 10px;
+  border-radius: 8px;
+  background: color-mix(in srgb, hsl(var(--foreground)) 9%, var(--wide-outer, hsl(var(--background))));
+  font-size: 14px;
+  line-height: 18px;
+}
+.mo-event span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mo-event-held {
+  z-index: 1;
+  background: var(--ml-held);
+  box-shadow: inset 0 0 0 1.5px var(--ml-ink-blue);
+  color: var(--ml-ink-blue);
+}
+@container mail-open (max-width: 640px) {
+  .mo-steps {
+    margin-inline: 0;
+  }
+  .mo-steps label {
+    min-height: 56px;
+  }
+  .mo-step-words > .ml-quiet {
+    display: block;
+    margin-left: 0;
+  }
+  .mo-foot-bare.mo-next {
+    display: flex;
+  }
+  .mo-next .mo-go {
+    display: none;
+  }
+  .mo-fix .mo-word {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
   }
 }

@@ -8,6 +8,7 @@ vi.mock('@/lib/inngest/client', () => ({ inngest: { send: vi.fn() } }))
 vi.mock('@/lib/crm/email-drafts', () => ({ generateEmailDrafts: vi.fn() }))
 vi.mock('@/lib/work/agent-paused', () => ({ readAgentPausedState: vi.fn() }))
 vi.mock('../arrival-drafts', () => ({ draftingBlocked: vi.fn() }))
+vi.mock('../step-store', () => ({ dropOldSteps: vi.fn() }))
 vi.mock('../own-addresses', () => ({ ownMailAddresses: async () => new Set(['jordan@fernhill.example']) }))
 import { runFollowUpPass, writeFollowUp } from '../follow-ups'
 import { clearReturnOnDone, followUpAfterSend, readReturns, snoozedNow } from '../return-store'

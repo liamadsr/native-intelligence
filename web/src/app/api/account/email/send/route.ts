@@ -4,10 +4,15 @@ import { sendEmail } from '@/lib/crm/email-client'
 import { getServiceClient } from '@/lib/admin'
 import { followUpAfterSend } from '@/lib/email/return-store'
 import { parseReturn } from '@/lib/email/returns'
+import { htmlToPlainText } from '@/lib/email/plain-text-to-html'
+import { mailboxAddresses } from '@/lib/email/reply-policy'
+import { claimSteps, dropOffered, finishSteps, stepsFit } from '@/lib/email/step-store'
+import { ownHtml, ownWords, parseStepIds } from '@/lib/email/steps'
 import { parseComposeAttachments } from '@/lib/email/compose-attachments'
-import { NextResponse, type NextRequest } from 'next/server'
+import { after, NextResponse, type NextRequest } from 'next/server'
 
-export const maxDuration = 30
+// The steps ticked under a reply run after it has gone, and after the answer (`after`).
+export const maxDuration = 90
 
 export async function POST(request: NextRequest) {
   const supabase = await createClient()
@@ -25,6 +30,19 @@ export async function POST(request: NextRequest) {
 
   if (!body.subject && !body.thread_id) {
     return NextResponse.json({ error: 'Subject required for new emails' }, { status: 400 })
+  }
+
+  // The steps ticked under it: ids only, or nothing is sent.
+  const steps = parseStepIds(body.steps)
+  if (!steps) return NextResponse.json({ error: 'Check the steps under the reply' }, { status: 400 })
+
+  const scope = { userId: user.id, workspaceId, threadId: typeof body.thread_id === 'string' ? body.thread_id : '' }
+  if (steps.length) {
+    // What is ticked is what this email says, to the people it goes to. Otherwise nothing is sent.
+    const recipients = mailboxAddresses([body.to, body.cc, body.bcc].flat().filter((r) => typeof r === 'string').join(', '))
+    if (!(await stepsFit(getServiceClient(), scope, steps, { words: ownWords(htmlToPlainText(ownHtml(String(body.body_html ?? '')))), recipients }))) {
+      return NextResponse.json({ error: 'The steps no longer match your reply. Look at them again, then send.' }, { status: 409 })
+    }
   }
 
   // Files from Mail's composer: well-formed and within its limits, or nothing is sent.
@@ -54,7 +72,15 @@ export async function POST(request: NextRequest) {
     // The person asked for it back if nobody answers (Mail's follow-ups).
     await followUpAfterSend(getServiceClient(), { userId: user.id, threadId: result.thread_id ?? body.thread_id, messageId: result.message_id, accountId: typeof body.account_id === 'string' ? body.account_id : null, request: parseReturn(body.follow_up) })
 
-    return NextResponse.json(result)
+    if (!steps.length) {
+      if (scope.threadId) await dropOffered(getServiceClient(), scope)
+      return NextResponse.json(result)
+    }
+    // It has gone: that is said now, whatever happens to the steps.
+    const taken = await claimSteps(getServiceClient(), scope, steps)
+    if (taken.steps.length === steps.length) await dropOffered(getServiceClient(), scope)
+    if (taken.rows.length) after(() => finishSteps(getServiceClient(), scope, taken.rows))
+    return NextResponse.json({ ...result, steps: taken.steps })
   } catch (e) {
     const message = e instanceof Error ? e.message : 'Failed to send email'
     return NextResponse.json({ error: message }, { status: 500 })

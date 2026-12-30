@@ -30,6 +30,8 @@ export interface OpenEmailFrame {
   back: { kind: ReturnKind; until: string; now: boolean } | null
   /** Days an email that asks something waits for its answer; null: it doesn't come back by itself; undefined: not known yet. */
   followUpDays: number | null | undefined
+  /** Once this one is answered: the one to read after it. */
+  next?: { name: string; open: () => void } | null
   /** Beside the chat closed: the orb opens it. */
   chatButton: boolean
   /** Only where the lanes are behind it. */
@@ -66,11 +68,17 @@ interface OpenEmailProps {
   writing: boolean
   onReply: (() => void) | null
   onReplyAll: (() => void) | null
+  /** Under the thread once a reply went: what was done with it. */
+  after?: ReactNode
+  /** It was answered here just now: no Reply buttons until it is opened again. */
+  sent?: boolean
+  /** In place of who it is with: the day a call is booked on. */
+  aside?: ReactNode
   foot: ReactNode
   hrefs: (m: EmailMessageData) => Pick<Parameters<typeof MessageBody>[0], 'attachmentHref' | 'inviteHref'>
 }
 
-export function OpenEmail({ frame, threadId, accountId, subject, messages, own, onBack, onDone, menu, tags, composer, draft, heldDraft, onWriteFollowUp, writing, onReply, onReplyAll, foot, hrefs }: OpenEmailProps) {
+export function OpenEmail({ frame, threadId, accountId, subject, messages, own, onBack, onDone, menu, tags, composer, draft, heldDraft, onWriteFollowUp, writing, onReply, onReplyAll, after, sent, aside, foot, hrefs }: OpenEmailProps) {
   const isOwn = (m: EmailMessageData) => own.has(m.from.email?.trim().toLowerCase() ?? '')
   const last = messages[messages.length - 1] ?? null
   const unanswered = !!frame.back?.now && frame.back.kind === 'follow_up' && !!last && isOwn(last)
@@ -89,8 +97,10 @@ export function OpenEmail({ frame, threadId, accountId, subject, messages, own, 
   const isShut = (m: EmailMessageData) => shut[m.id] ?? !(m === last && !composer && !unanswered)
   const earlier = messages.slice(0, -1)
   const folded = earlier.length > EARLIER_SHOWN && !unfolded
-  const dock = composer
+  const dock = composer || (sent && !frame.next)
     ? null
+    : sent && frame.next
+    ? { label: `Next: ${frame.next.name}`, act: frame.next.open }
     : draft
       ? { label: unanswered ? 'Review the follow-up' : 'Review the reply', act: draft.onReview }
       : onWriteFollowUp
@@ -163,7 +173,8 @@ export function OpenEmail({ frame, threadId, accountId, subject, messages, own, 
               </span>
             </button>
           )}
-          {!composer && !draft && !heldDraft && (
+          {after}
+          {!composer && !draft && !heldDraft && !sent && (
             <div className="mo-foot mo-foot-bare">
               {onWriteFollowUp ? (
                 <button type="button" className="mo-go" disabled={writing} onClick={onWriteFollowUp}>
@@ -182,7 +193,7 @@ export function OpenEmail({ frame, threadId, accountId, subject, messages, own, 
         </article>
       </div>
 
-      <Person key={threadId} threadId={threadId} accountId={accountId} messages={messages} own={own} />
+      {aside ?? <Person key={threadId} threadId={threadId} accountId={accountId} messages={messages} own={own} />}
 
       {dock && (
         <div className="mo-dock">
