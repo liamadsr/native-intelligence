@@ -7,6 +7,7 @@ import { DesktopNativeFeel } from '@/components/desktop/desktop-native-feel'
 import { StorageRenameScript } from '@/components/storage-rename-script'
 import { ThemeScript } from '@/components/theme-script'
 import { SystemThemeListener } from '@/components/system-theme-listener'
+import { StraightToSignInScript } from '@/components/desktop/straight-to-sign-in-script'
 import { CacheBusterScript } from '@/components/desktop/cache-buster-script'
 import { BootWatchdogScript } from '@/components/boot-watchdog-script'
 import { BootMark } from '@/components/boot-mark'
@@ -76,6 +77,7 @@ export default function RootLayout({
         {/* First: the theme script below already reads storage. */}
         <StorageRenameScript />
         <ThemeScript />
+        <StraightToSignInScript />
         <CacheBusterScript />
         {/* A page whose scripts never ran is reloaded instead of left blank. */}
         <BootWatchdogScript />
