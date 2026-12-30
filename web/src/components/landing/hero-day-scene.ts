@@ -125,7 +125,12 @@ function lift([x, y]: Point, hour: number, into = new Vector3()): Vector3 {
   return into.set((x - MID_X) * UNIT * k, (MID_Y - y) * UNIT * k, z)
 }
 const placeOf = (hour: number, into?: Vector3) => lift(mark(along(hour)), hour, into)
-const radiusOf = (hour: number) => (mix(THIN, FULL, along(hour)) / 2) * UNIT * ((FAR - depthOf(hour)) / FAR)
+const radiusOf = (hour: number) => lineRadius(hour) * UNIT * ((FAR - depthOf(hour)) / FAR)
+/** Half the line's width at an hour, in the mark's units. */
+export const lineRadius = (hour: number) => mix(THIN, FULL, along(hour)) / 2
+/** The dot, in the mark's units: the logo's own once it is home, and until then wide enough to hide the end of the line it draws, also while it hops (its ball is then about 0.84 of its box). */
+const COVER = 1.3
+export const dotRadius = (hour: number, leap: number) => mix(Math.max(DOT.r * 0.86, lineRadius(hour) * COVER), DOT.r, leap)
 /** The night's stops hang under the line; the day's stand over it. */
 const hangs = (hour: number) => hour > 19 && hour < 27
 
@@ -430,8 +435,8 @@ export function createDayScene(parts: DayParts, { onLost, onRestored }: { onLost
     /** How much of the scene's width to show. */
     const need = phone ? (finished ? 11.8 : mix(5.4, 4.6, turn)) : mix(11.1, 5.2 * aspect, turn)
     const near = Math.max(need / (2 * lens * aspect), mix(5.2, 5, turn) / (2 * lens))
-    // On a low screen the line sits lower, clear of the card at the top.
-    const low = (phone ? 0.42 : 0.16) + (finished ? 0 : 0.5 * clamp((600 - height) / 100))
+    // On a low screen the line sits lower, clear of the card at the top. On a phone it comes back up for the night, clear of the clock.
+    const low = (phone ? 0.42 : 0.16) + (finished ? 0 : 0.5 * clamp((600 - height) / 100) * (phone ? 1 - smooth(17, 24, hour) : 1))
     track.set(0, mix(low, 0, turn), phone && !finished ? clamp(depthOf(hour), -3.6, 3.6) * (1 - turn) * 0.92 : 0)
     // The last view is taken from the one distance where the mark is exact, through a longer lens.
     const distance = mix(near, FAR, turn * turn)
@@ -452,7 +457,7 @@ export function createDayScene(parts: DayParts, { onLost, onRestored }: { onLost
     const scale = height / (2 * near * lens)
     const words = 1 - smooth(0, 0.35, turn)
     const [dotX, dotY] = project(dotAt)
-    const dotSize = 2 * DOT.r * UNIT * ((FAR - depthOf(hour)) / FAR) * mix(0.86, 1, leap) * scale * (distance / camera.position.distanceTo(dotAt))
+    const dotSize = 2 * dotRadius(hour, leap) * UNIT * ((FAR - depthOf(hour)) / FAR) * scale * (distance / camera.position.distanceTo(dotAt))
     parts.dot.style.transform = `translate3d(${dotX - DOT_BOX / 2}px, ${dotY - DOT_BOX / 2}px, 0) scale(${dotSize / DOT_BOX})`
     const time = clock(hour)
     if (parts.clock.textContent !== time) parts.clock.textContent = time

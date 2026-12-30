@@ -125,7 +125,7 @@ describe('POST /api/ai/index-content — extraction trigger', () => {
   it('checks usage once, for the CAPTURE’s own workspace: the work runs there, not where the request points', async () => {
     usage.check.mockClear()
     await POST(request({ captureId: 'cap-1', title: 'Weekly Sync', ai_summary: LONG_SUMMARY }))
-    expect(usage.check).toHaveBeenCalledExactlyOnceWith('user-1', undefined, { chatgptPlan: true, workspaceId: 'ws-row' })
+    expect(usage.check).toHaveBeenCalledExactlyOnceWith('user-1', undefined, { chatgptPlan: true, workspaceId: 'ws-row', ownAgent: 'memory' })
   })
 
   it('with no capture row, the check is for the workspace the request names', async () => {
@@ -133,7 +133,20 @@ describe('POST /api/ai/index-content — extraction trigger', () => {
     captureRow = null
     hoisted.getCurrentWorkspaceId.mockResolvedValueOnce('ws-request')
     await POST(request({ captureId: 'cap-gone', title: 'Weekly Sync', ai_summary: LONG_SUMMARY }))
-    expect(usage.check).toHaveBeenCalledExactlyOnceWith('user-1', undefined, { chatgptPlan: true, workspaceId: 'ws-request' })
+    expect(usage.check).toHaveBeenCalledExactlyOnceWith('user-1', undefined, { chatgptPlan: true, workspaceId: 'ws-request', ownAgent: 'memory' })
+  })
+
+  it('a free account with no agent set up: a quiet answer, nothing indexed or sent', async () => {
+    usage.check.mockImplementationOnce(async () => {
+      throw new Response(JSON.stringify({ error: 'Usage limit exceeded', reason: 'free_account' }), { status: 429 })
+    })
+    hoisted.inngestSend.mockClear()
+    hoisted.indexCapture.mockClear()
+    const res = await POST(request({ captureId: 'cap-1', title: 'Weekly Sync', ai_summary: LONG_SUMMARY }))
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ chunksCreated: 0 })
+    expect(hoisted.inngestSend).not.toHaveBeenCalled()
+    expect(hoisted.indexCapture).not.toHaveBeenCalled()
   })
 
   it('a request with no capture id is turned away before any usage check', async () => {

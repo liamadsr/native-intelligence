@@ -13,6 +13,7 @@
  * text pays Gemini rates to share the attachment vector space.
  */
 
+import { refuseOurModels } from '@/lib/billing/free-account.server'
 import { embed as aiEmbed } from 'ai'
 import { google } from '@ai-sdk/google'
 import { logUsage, extractGatewayCost } from '@/lib/ai/auth'
@@ -33,6 +34,7 @@ async function geminiEmbed(
   userId?: string,
   feature?: string,
 ): Promise<number[]> {
+  await refuseOurModels(userId, feature || 'embed_attachment')
   const startTime = Date.now()
 
   const model = google.embedding(GEMINI_EMBEDDING_MODEL)

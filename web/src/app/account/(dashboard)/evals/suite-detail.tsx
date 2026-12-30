@@ -107,6 +107,7 @@ import {
   useRef,
   useState,
 } from 'react'
+import { unlessShown } from '@/lib/no-ai'
 import { toast } from '@/lib/toast'
 import { EVAL_SUITE_TABS, type EvalSuiteTab } from '@/app/account/(dashboard)/evals/suite-tabs'
 import { usePanelSection } from '../views/use-panel-section'
@@ -521,7 +522,7 @@ export function EvalSuiteDetail({
                 err,
                 'This workspace has used its monthly eval budget',
               )
-            : errorMessage(err, 'Could not start the run'),
+            : unlessShown(errorMessage(err, 'Could not start the run')),
         )
       } finally {
         setStarting(null)

@@ -29,7 +29,7 @@ vi.mock('next/navigation', () => ({
 }))
 
 // --- navigation-events: inert (the provider subscribes on mount) ---
-vi.mock('@/lib/navigation-events', () => ({
+vi.mock('@/lib/navigation-events', () => ({ onOpenAppPage: () => () => {},
   onOAuthCallback: () => () => {},
   onSoftNavigate: () => () => {},
 }))

@@ -20,7 +20,7 @@ vi.mock('next/navigation', () => ({
 }))
 
 let softNavigate: ((e: { path: string }) => void) | undefined
-vi.mock('@/lib/navigation-events', () => ({
+vi.mock('@/lib/navigation-events', () => ({ onOpenAppPage: () => () => {},
   onOAuthCallback: () => () => {},
   onSoftNavigate: (fn: (e: { path: string }) => void) => {
     softNavigate = fn

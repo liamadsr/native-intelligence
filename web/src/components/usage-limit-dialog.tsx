@@ -1,32 +1,18 @@
 'use client'
 
 import { useState, useSyncExternalStore } from 'react'
-import Link from 'next/link'
-import { toast } from '@/lib/toast'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
-import { Button } from '@/components/ui/button'
-import { OPEN_TRIAL_LIMIT_MESSAGE, OPEN_TRIAL_LIMIT_REASON } from '@/lib/billing/open-trial'
-import {
-  closeUsageLimit,
-  getUsageLimitSnapshot,
-  subscribeUsageLimit,
-  type UsageLimitInfo,
-} from '@/lib/usage-limit-store'
-
-const TOP_UP_AMOUNTS = [5, 10, 25, 50] as const
+import { PillButton } from '@/components/agent-setup/parts'
+import { BillingWindow, buyCredits, dayLabel, WINDOW_BUTTONS, WindowError } from '@/components/billing/ui'
+import { usePlans } from '@/hooks/use-plans'
+import { openAppPage } from '@/lib/navigation-events'
+import { CHOOSE_PLAN_PATH } from '@/lib/no-ai'
+import { closeUsageLimit, getUsageLimitSnapshot, subscribeUsageLimit, type UsageLimitInfo } from '@/lib/usage-limit-store'
 
 /**
- * Global dialog shown whenever any AI request returns 429 "Usage limit
- * exceeded". Mounted once in the account dashboard shell; the fetch
- * interceptor in lib/workspace-fetch.ts opens it as a side effect whenever
- * a same-origin /api/ response comes back with a usage-limit 429.
+ * The window for a paying person who used up the month: when it starts again,
+ * and credits to go on now. Mounted once in the account dashboard shell; the fetch
+ * interceptor in lib/workspace-fetch.ts opens it. A person with no AI at all
+ * gets the pop-up of lib/no-ai.ts instead.
  */
 export function UsageLimitDialog() {
   const info = useSyncExternalStore(
@@ -34,114 +20,67 @@ export function UsageLimitDialog() {
     getUsageLimitSnapshot,
     () => null, // server snapshot — dialog is client-only
   )
-  const [topupLoading, setTopupLoading] = useState<number | null>(null)
+  return info ? <UsedUp info={info} /> : null
+}
 
-  const open = info !== null
-  const isPaid = info?.isPaidPlan === true
-  // A refusal that says what happened in its own words (a demo workspace's
-  // budget, migration 669): nothing to buy, nothing to upgrade.
-  const ownWords = !!info?.message
+function UsedUp({ info }: { info: UsageLimitInfo }) {
+  const plans = usePlans()
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const day = dayLabel(info.usageResetDate)
+  // The month is over and still used up: its renewal isn't paid.
+  const [unpaid] = useState(() => !!info.usageResetDate && Date.parse(info.usageResetDate) <= Date.now())
 
-  async function buyCredits(amountUsd: number) {
-    setTopupLoading(amountUsd)
+  async function buy(amount: number) {
+    setBusy(true)
+    setError(null)
     try {
-      const res = await fetch('/api/billing/credits/checkout', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ amount_usd: amountUsd }),
-      })
-      if (!res.ok) {
-        const body = await res.json().catch(() => ({}))
-        console.error('Top-up checkout failed:', body)
-        toast.error((body as { error?: string }).error || 'Couldn’t start checkout. Try again.')
-        return
-      }
-      const { url } = (await res.json()) as { url?: string }
-      if (url) window.location.href = url
-    } catch (err) {
-      console.error('Top-up checkout failed:', err)
-      toast.error('Couldn’t start checkout. Try again.')
-    } finally {
-      setTopupLoading(null)
+      await buyCredits(amount)
+    } catch (e) {
+      setError((e as Error).message)
+      setBusy(false)
     }
   }
 
   return (
-    <Dialog open={open} onOpenChange={(o) => !o && closeUsageLimit()}>
-      <DialogContent className="max-w-md">
-        <DialogHeader>
-          <DialogTitle>{title(info)}</DialogTitle>
-          <DialogDescription>{description(info)}</DialogDescription>
-        </DialogHeader>
-
-        {isPaid && (
-          <div className="space-y-3">
-            <p className="text-sm font-medium">Buy more credits</p>
-            <div className="grid grid-cols-2 gap-2">
-              {TOP_UP_AMOUNTS.map((amount) => (
-                <Button
-                  key={amount}
-                  variant="outline"
-                  disabled={topupLoading !== null}
-                  onClick={() => buyCredits(amount)}
-                >
-                  {topupLoading === amount ? 'Loading…' : `$${amount}`}
-                </Button>
-              ))}
-            </div>
-            <p className="text-xs text-muted-foreground">
-              Credits roll over and are used before next month&apos;s allowance.
-            </p>
+    <BillingWindow
+      open
+      onClose={closeUsageLimit}
+      title="You’ve used this month’s AI"
+      text={
+        unpaid
+          ? 'It starts again when your payment goes through. You can check your card in Settings, Billing. Your workspace keeps working, and credits let you use the agent before then.'
+          : `It starts again ${day ? `on ${day}` : 'next month'}. Your workspace keeps working. To use the agent before then, buy credits or move up a plan.`
+      }
+    >
+      {plans && (
+        <>
+          <p className="mb-2 mt-4 text-sm font-medium">Buy credits</p>
+          <div className="grid grid-cols-4 gap-2">
+            {plans.creditAmounts.map((amount) => (
+              <PillButton key={amount} type="button" variant="secondary" className="px-2 tabular-nums" disabled={busy} onClick={() => void buy(amount)}>
+                ${amount}
+              </PillButton>
+            ))}
           </div>
-        )}
-
-        <DialogFooter className="gap-2 sm:gap-2">
-          <Button variant="outline" onClick={closeUsageLimit}>
-            {isPaid ? 'Got it' : 'Dismiss'}
-          </Button>
-          {!isPaid && !ownWords && (
-            <Button asChild>
-              <Link href="/account/settings/billing" onClick={closeUsageLimit}>
-                Upgrade to Pro
-              </Link>
-            </Button>
-          )}
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+        </>
+      )}
+      <p className="mt-2.5 text-[13px] text-muted-foreground">Or use your own Claude until then, in Settings, Model providers.</p>
+      {error && <WindowError>{error}</WindowError>}
+      <div className={WINDOW_BUTTONS}>
+        <PillButton type="button" variant="ghost" onClick={closeUsageLimit}>
+          Not now
+        </PillButton>
+        <PillButton
+          type="button"
+          onClick={() => {
+            closeUsageLimit()
+            openAppPage(CHOOSE_PLAN_PATH)
+          }}
+        >
+          {unpaid ? 'Open Billing' : 'See plans'}
+        </PillButton>
+      </div>
+    </BillingWindow>
   )
-}
-
-function title(info: UsageLimitInfo | null): string {
-  if (!info) return ''
-  if (info.message) return info.reason === 'demo_workspace_only' ? 'Only in the demo workspace' : 'The demo\'s AI budget is used up'
-  if (info.reason === OPEN_TRIAL_LIMIT_REASON) return 'Your free trial\'s AI has run out'
-  if (info.isPaidPlan) return 'You\'ve used up this month\'s tokens'
-  return 'You\'ve used up your allowance'
-}
-
-function description(info: UsageLimitInfo | null): string {
-  if (!info) return ''
-  if (info.message) return info.message
-  if (info.reason === OPEN_TRIAL_LIMIT_REASON) return OPEN_TRIAL_LIMIT_MESSAGE
-  if (info.isPaidPlan) {
-    const resetCopy = formatResetCopy(info.usageResetDate)
-    const resetLine = resetCopy
-      ? `Your plan ${resetCopy}.`
-      : 'Your plan will reset at the start of next month.'
-    return `${resetLine} You can also top up to keep going right now.`
-  }
-  return 'Upgrade to a Pro plan to continue using AI features.'
-}
-
-function formatResetCopy(iso: string | null | undefined): string | null {
-  if (!iso) return null
-  const d = new Date(iso)
-  if (isNaN(d.getTime())) return null
-  const now = new Date()
-  const sameYear = d.getFullYear() === now.getFullYear()
-  const fmt: Intl.DateTimeFormatOptions = sameYear
-    ? { month: 'long', day: 'numeric' }
-    : { month: 'long', day: 'numeric', year: 'numeric' }
-  return `resets on ${d.toLocaleDateString(undefined, fmt)}`
 }

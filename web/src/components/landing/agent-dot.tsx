@@ -2,8 +2,8 @@
 
 /**
  * The agent, as the orb that draws its day (hero-day.tsx): the app's own drop
- * with eyes (components/agent-orb/ni-orb.ts), at work on its way to a task and
- * pleased once it is there. At the end it is the logo's plain dot again, which
+ * with eyes (components/agent-orb/ni-orb.ts), a whole ball on its way to a task
+ * and pleased once it is there. At the end it is the logo's plain dot again, which
  * never has eyes.
  *
  * ITS OWN COMPONENT. It fills the box it is given and takes `state`. The
@@ -16,7 +16,7 @@
  * page: until then, and with no scripts, it is the plain dot.
  */
 import { useEffect, useRef, useState } from 'react'
-import type { Orb, OrbState } from '@/components/agent-orb/ni-orb'
+import type { Orb } from '@/components/agent-orb/ni-orb'
 import { DOT_BOX } from './hero-day-events'
 
 export type AgentDotState =
@@ -80,7 +80,7 @@ export function AgentDot({ state }: { state: AgentDotState }) {
         if (gone) return
         const root = document.documentElement
         const isDark = () => root.classList.contains('dark')
-        const orb = new Orb(canvas, { size: DOT_BOX, state: 'working', dark: isDark(), eyes: true })
+        const orb = new Orb(canvas, { size: DOT_BOX, state: 'resting', dark: isDark(), eyes: true })
         orbRef.current = orb
         const theme = new MutationObserver(() => {
           if (orb.dark !== isDark()) orb.dark = isDark()
@@ -125,7 +125,8 @@ export function AgentDot({ state }: { state: AgentDotState }) {
       const timer = setTimeout(() => (orb.watched = false), HOME_MS)
       return () => clearTimeout(timer)
     }
-    orb.state = state satisfies OrbState
+    // Never the orb's own `working`: that one comes apart into small drops, and the end of the line would show between them.
+    orb.state = state === 'done' ? 'done' : 'resting'
     orb.watched = true
     fitEyes(orb, boxRef.current)
   }, [state, ready])

@@ -50,6 +50,8 @@ export interface ManualCompactionResult {
   outcome: ManualCompactionOutcome
   /** The last model call's input before the compaction, when read. */
   inputTokens?: number
+  /** With 'usage_limited': the usage check's own answer, for the route to pass on. */
+  refusal?: Record<string, unknown>
 }
 
 /** Compact the caller's conversation now. Never throws: every failure is an outcome. */
@@ -82,7 +84,9 @@ export async function compactConversationNow(
     try {
       await (deps.checkLimits ?? checkUsageLimits)(args.userId)
     } catch (err) {
-      return { outcome: err instanceof Response && err.status === 429 ? 'usage_limited' : 'usage_check_failed' }
+      if (!(err instanceof Response) || err.status !== 429) return { outcome: 'usage_check_failed' }
+      const refusal = (await err.json().catch(() => null)) as Record<string, unknown> | null
+      return { outcome: 'usage_limited', ...(refusal ? { refusal } : {}) }
     }
 
     return await compactChatSession(

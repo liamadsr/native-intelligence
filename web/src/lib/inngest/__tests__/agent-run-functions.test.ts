@@ -75,10 +75,10 @@ vi.mock('@/lib/agent-run/run-work-eve', () => ({ cancelEveWorkSession: h.cancelE
 vi.mock('@/lib/work/agent-run-mirror', () => ({ mirrorAgentRunStatus: h.mirrorAgentRunStatus }))
 vi.mock('@/lib/coding/precheck', () => ({ precheckBeforeSandbox: h.precheckBeforeSandbox }))
 vi.mock('@/lib/chatgpt/plan-route', () => ({ chatgptPlanFor: h.chatgptPlanFor }))
-vi.mock('@/lib/billing/open-trial.server', () => ({ lacksPaidSeat: h.lacksPaidSeat }))
+vi.mock('@/lib/billing/free-account.server', () => ({ lacksPaidSeat: h.lacksPaidSeat }))
 
 import { CHATGPT_PLAN_NO_CODING_REASON } from '@/lib/chatgpt/plan-models'
-import { NEEDS_SEAT_MESSAGE } from '@/lib/billing/open-trial'
+import { NEEDS_SEAT_MESSAGE } from '@/lib/billing/free-account'
 const { NO_INTERNAL_SECRET_REASON, WATCH_STEP_BUDGET_MS, MAX_WATCH_STEPS, reapStaleAgentRuns, STALE_RUN_REASON, runIsStale, readRunLiveness } =
   await import('../agent-run-functions')
 const { fakeDb } = await import('@/lib/local-agent/__tests__/fake-db')

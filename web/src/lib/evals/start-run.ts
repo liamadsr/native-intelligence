@@ -45,8 +45,8 @@
  */
 import { createHash } from 'crypto'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { NEEDS_SEAT_MESSAGE } from '@/lib/billing/open-trial'
-import { lacksPaidSeat } from '@/lib/billing/open-trial.server'
+import { NEEDS_SEAT_MESSAGE } from '@/lib/billing/free-account'
+import { lacksPaidSeat } from '@/lib/billing/free-account.server'
 import { chatgptPlanFor } from '@/lib/chatgpt/plan-route'
 import { inngest } from '@/lib/inngest/client'
 import { mirrorEvalRunQueued, settleEvalWorkFromRow } from '@/lib/work/eval-run-mirror'

@@ -14,7 +14,7 @@ export async function POST(_request: NextRequest, { params }: { params: Promise<
   if (found instanceof Response) return found
   if (found.lead.user_id !== found.userId) return forbidden('This lead came to someone else’s mailbox')
   try {
-    await checkUsageLimits(found.userId, undefined, { chatgptPlan: true, workspaceId: found.workspaceId })
+    await checkUsageLimits(found.userId, undefined, { chatgptPlan: true, workspaceId: found.workspaceId, ownAgent: 'drafts' })
   } catch (err) {
     if (err instanceof Response) return err
     throw err

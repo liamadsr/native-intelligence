@@ -2,6 +2,8 @@ import { NextResponse, type NextRequest } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { getCurrentWorkspaceId } from '@/lib/workspace'
 import { apiError, notFound, noWorkspace, serverError, unauthorized } from '@/lib/api-errors'
+import { NEEDS_SEAT_CODE, NEEDS_SEAT_MESSAGE } from '@/lib/billing/free-account'
+import { lacksPaidSeat } from '@/lib/billing/free-account.server'
 import { startContactEnrichment } from '@/lib/crm/manual-enrichment'
 
 /**
@@ -41,6 +43,9 @@ export async function POST(
 
   const workspaceId = await getCurrentWorkspaceId()
   if (!workspaceId) return noWorkspace()
+
+  // Bought data: no plan, no search, and nothing marked as running.
+  if (await lacksPaidSeat(user.id)) return apiError(NEEDS_SEAT_MESSAGE, { status: 403, code: NEEDS_SEAT_CODE })
 
   const { id } = await params
 

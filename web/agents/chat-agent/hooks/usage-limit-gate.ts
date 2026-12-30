@@ -174,6 +174,8 @@ export function isRunEnded(
 interface UsageLimitBody {
   error?: string
   reason?: string
+  /** The refusal's own plain words, when it sent some (a free account's). */
+  message?: string
   usageResetDate?: string
 }
 
@@ -200,13 +202,13 @@ export function buildUsageLimitMessage(body: UsageLimitBody): string {
 
   // No free tier (migration 243): the one reason with a clear next step.
   if (reason === 'subscription_required') {
-    return "Your Native Intelligence trial or subscription isn't active. Start a free trial or update billing in Settings → Billing to keep going."
+    return 'Your plan isn’t active. Choose a plan in Settings › Billing to use the agent again.'
   }
 
-  // A no-card trial's AI ran out (migration 740): OPEN_TRIAL_LIMIT_MESSAGE in
-  // src/lib/billing/open-trial.ts, word for word.
-  if (reason === 'open_trial_limit_exceeded') {
-    return 'The AI included in your free trial has run out. Everything you made is still here. Subscribe in Settings → Billing to keep going.'
+  // A free account (migration 746): the refusal says what is missing. Without
+  // words, AGENT_NOT_SET_UP_MESSAGE in src/lib/billing/free-account.ts, word for word.
+  if (reason === 'free_account') {
+    return body.message?.trim() || 'Your agent isn’t set up yet. It runs in Claude Code, on your Mac.'
   }
 
   let message = reason ? `${headline}: ${reason}` : headline

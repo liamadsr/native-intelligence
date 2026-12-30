@@ -97,6 +97,7 @@
 import { createHash } from 'node:crypto'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { OwnAgentJobEngine } from '@/lib/ai/jobs/catalog'
+import { ownAgentJobOfTurn } from './own-agent-turn-job'
 import { Client, ClientError } from 'eve/client'
 import type { ClientSession, HandleMessageStreamEvent, MessageResponse } from 'eve/client'
 import { checkUsageLimits } from '@/lib/ai/auth'
@@ -223,6 +224,11 @@ export const HOME_TURN_TAIL_TIMEOUT_MS = 15_000
 /** eve's response header carrying the stream's durable tail index (eve 0.66.3 protocol/message.js). */
 export const EVE_STREAM_TAIL_INDEX_HEADER = 'x-eve-stream-tail-index'
 
+/** What a turn's row says when its messages wait for the person's own computer (app-message-hand-over.ts heldTurnError). */
+export const OWN_AGENT_HELD_PREFIX = 'own_agent_held:'
+/** How far back a message that waits for its computer is still answered. */
+export const OWN_AGENT_HELD_WINDOW_MS = 14 * 24 * 60 * 60_000
+
 /**
  * Failures recorded before eve accepted anything: such a row carried nothing
  * to the agent, so its reports are still undelivered and the claim may be
@@ -236,7 +242,10 @@ export function failedBeforeAccept(error: string | null | undefined): boolean {
     error === 'claim_stale' ||
     error === 'server_auth_unavailable' ||
     error === 'empty_body' ||
-    error === 'lease_busy'
+    error === 'lease_busy' ||
+    // Never sent: the person's own agent couldn't take it, and nothing else ran.
+    error === 'own_agent_skipped' ||
+    error.startsWith(OWN_AGENT_HELD_PREFIX)
   )
 }
 
@@ -518,9 +527,10 @@ export async function undeliveredChannelMessages(
         .in('ui_message->metadata->>kind', channel === SMS_CHANNEL ? [CHANNEL_MESSAGE_KIND, LEGACY_TEXT_MESSAGE_KIND] : [CHANNEL_MESSAGE_KIND])
         .eq('ui_message->metadata->>channel', channel)
     : rows.eq(`ui_message->metadata->>${APP_MESSAGE_HANDED_KEY}`, 'true')
+  const since = reason === 'app_message' ? await heldSince(supabase, scope, now) : now - CHANNEL_TURN_WINDOW_MS
   const [messages, turns] = await Promise.all([
     theirs
-      .gte('created_at', new Date(now - CHANNEL_TURN_WINDOW_MS).toISOString())
+      .gte('created_at', new Date(since).toISOString())
       .order('created_at', { ascending: false })
       .limit(CHANNEL_TURN_MAX_MESSAGES * 2),
     supabase
@@ -529,6 +539,8 @@ export async function undeliveredChannelMessages(
       .eq('conversation_id', scope.conversationId)
       .eq('user_id', scope.userId)
       .eq('reason', reason)
+      // A held turn carried nothing, and a busy computer makes one a minute: they must not push out the rows that did.
+      .or(`error.is.null,error.not.like."${OWN_AGENT_HELD_PREFIX}%"`)
       .order('created_at', { ascending: false })
       .limit(50),
   ])
@@ -556,6 +568,26 @@ export async function undeliveredChannelMessages(
     if (out.length >= CHANNEL_TURN_MAX_MESSAGES) break
   }
   return out.reverse()
+}
+
+/** From when an in-app turn reads messages: the ordinary window, or back to the first one still waiting for the person's computer. */
+async function heldSince(supabase: SupabaseClient, scope: { conversationId: string; userId: string }, now: number): Promise<number> {
+  const usual = now - CHANNEL_TURN_WINDOW_MS
+  const { data, error } = await supabase
+    .from('home_turn')
+    .select('created_at')
+    .eq('conversation_id', scope.conversationId)
+    .eq('user_id', scope.userId)
+    .eq('reason', 'app_message')
+    .eq('status', 'failed')
+    .like('error', `${OWN_AGENT_HELD_PREFIX}%`)
+    .gte('created_at', new Date(now - OWN_AGENT_HELD_WINDOW_MS).toISOString())
+    .order('created_at', { ascending: true })
+    .limit(1)
+  if (error) throw new Error(error.message)
+  const first = Date.parse(((data ?? []) as Array<{ created_at?: string }>)[0]?.created_at ?? '')
+  // The row is made just after the message it carries.
+  return Number.isFinite(first) ? Math.min(usual, first - CHANNEL_TURN_WINDOW_MS) : usual
 }
 
 /** The text parts of a stored message, joined. */
@@ -1150,9 +1182,11 @@ export async function planHomeTurn(
     // Billed to the person (decision 8): never past their limits. Opted in to
     // the ChatGPT free tier: a person on their own plan passes, and the turn's
     // rebuild runs it on their plan (chat-run-rebuild.ts), never Native Intelligence's models.
+    // A text's reply is a text we pay for, so a free account's isn't answered even by their own agent.
+    const ownAgent = data.reason === 'text' ? undefined : (ownAgentJobOfTurn(data) ?? undefined)
     let chatgptPlan: boolean
     try {
-      const usage = await (deps.checkUsage ?? ((userId: string) => checkUsageLimits(userId, undefined, { chatgptPlan: true, workspaceId: data.workspaceId })))(data.userId)
+      const usage = await (deps.checkUsage ?? ((userId: string) => checkUsageLimits(userId, undefined, { chatgptPlan: true, workspaceId: data.workspaceId, ownAgent })))(data.userId)
       chatgptPlan = isChatGptPlanUsage(usage as { reason?: string | null } | null | undefined)
     } catch (err) {
       if (err instanceof Response && err.status === 429) return { ok: false, reason: 'usage_limited', record }
@@ -1444,6 +1478,15 @@ async function claimRow(
  */
 export async function failUnsentHomeTurn(supabase: SupabaseClient, rowId: string, error: string): Promise<void> {
   await updateRow(supabase, rowId, { status: 'failed', error: error.slice(0, 200) })
+}
+
+/**
+ * As failUnsentHomeTurn, for a turn whose messages wait for the person's
+ * computer: its key is let go too, so the next turn with them is a new row
+ * and a new session on the computer, never this one's ended one.
+ */
+export async function holdHomeTurn(supabase: SupabaseClient, row: Pick<HomeTurnRow, 'id'>, dedupeKey: string, error: string): Promise<void> {
+  await updateRow(supabase, row.id, { status: 'failed', error: error.slice(0, 200), dedupe_key: `${dedupeKey}:held:${row.id}` })
 }
 
 /**

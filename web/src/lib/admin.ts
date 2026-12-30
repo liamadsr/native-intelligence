@@ -4,6 +4,8 @@ import { createClient } from '@/lib/supabase/server'
 import { cookies } from 'next/headers'
 import { adminEmails, isAdminEmail } from './admin-emails'
 import { agentActivityHeaders } from './activity-actor'
+import type Stripe from 'stripe'
+import { getStripeForEnv } from './stripe'
 
 export type AdminEnv = 'development' | 'production'
 
@@ -121,6 +123,18 @@ export async function getAdminServiceClient() {
   }
 
   return createStatelessClient(config.url(), config.serviceRoleKey())
+}
+
+/**
+ * The database and the Stripe account of the environment picked in the admin's
+ * switcher. Never one of each: with production picked and its database not set,
+ * getAdminServiceClient falls back to development, and so does Stripe here.
+ * `stripe` is null when that environment has no key.
+ */
+export async function adminBilling(): Promise<{ service: SupabaseClient; stripe: Stripe | null }> {
+  const { url, serviceRoleKey } = SUPABASE_CONFIGS.production
+  const env = (await getAdminEnv()) === 'production' && url() && serviceRoleKey() ? 'production' : 'development'
+  return { service: await getAdminServiceClient(), stripe: getStripeForEnv(env) }
 }
 
 /**

@@ -137,7 +137,10 @@ export async function POST(request: Request) {
   const svc = getServiceClient()
   const authorized = await authorizeMacBody(request, svc, { background: 'allow' })
   if (authorized instanceof Response) return authorized
-  const usage = await usageRefusal(authorized.session.userId, authorized.session.workspaceId)
+  // A background session is the person's own coding agent, already at work on a
+  // job handed to it: a free account's calls go on. Every tool here that would
+  // run one of our models still refuses it (free-account.server.ts).
+  const usage = await usageRefusal(authorized.session.userId, authorized.session.workspaceId, 'background' in authorized ? { ownAgent: 'handed_over' } : {})
   if (usage) return usage
   let body: MacToolCallBody
   try {

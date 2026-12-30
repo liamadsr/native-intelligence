@@ -9,7 +9,7 @@
  * slides along with the page and never stops or jumps by itself. What is drawn
  * depends on that number alone, so scrolling back runs the same day in reverse.
  */
-import { AudioLines, Brain, Building2, Calendar, FileText, GitPullRequest, Mail, MessageSquareText, MessagesSquare, MoonStar, type LucideIcon } from 'lucide-react'
+import { AudioLines, Brain, Building2, Calendar, FileText, Mail, MessageSquareText, MessagesSquare, MoonStar, ReceiptText, type LucideIcon } from 'lucide-react'
 
 export interface DayEvent {
   /** Hours since midnight on the day the line starts; past 24 for the small hours of the next morning. */
@@ -22,99 +22,100 @@ export interface DayEvent {
   icon: LucideIcon
 }
 
-// The day, then the night. What happened, what the workspace did about it,
-// and the result. Every event happens inside the workspace and wears the
-// workspace's own icon for that area; the people and companies are made up,
-// the page's usual cast.
+// The day, then the night. What happened, what the agent did about it, and
+// the result, at a made-up flower shop (Fernhill Flowers). Every event happens
+// inside the workspace and wears the workspace's own icon for that area; the
+// people and companies are made up too, and the text thread below the page's
+// heading has the same ones.
 export const EVENTS: readonly DayEvent[] = [
   {
     hour: 7 + 50 / 60,
-    time: '07:50',
-    label: 'Lena’s email',
+    time: '7:50 AM',
+    label: 'An email from Harbor Hotel',
     did: 'Reply drafted',
-    result: ['“Hi Lena, March 18 works for us. We’ll send the revised invoice before Friday.”'],
+    result: ['“Hi Dana, Friday instead of Thursday, got it. Let me check the van and confirm this morning.”'],
     icon: Mail,
   },
   {
     hour: 9.5,
-    time: '09:30',
-    label: 'Weekly planning',
-    did: 'Notes and tasks written',
-    result: ['Confirm the March 4 shipment', 'Move the launch to March 20', 'Update the dates in Onboarding v3'],
+    time: '9:30 AM',
+    label: 'A video call with a bride',
+    did: 'Notes and to-dos written',
+    result: ['Send three centerpiece photos.', 'Quote by Thursday.', 'Date is now June 12.'],
     icon: AudioLines,
   },
   {
     hour: 11 + 10 / 60,
-    time: '11:10',
-    label: '#product thread',
-    did: 'Task created',
-    result: ['Write the help article for the new onboarding', 'Sarah · due Tuesday'],
+    time: '11:10 AM',
+    label: 'A message in team chat',
+    did: 'To-do added',
+    result: ['Two boxes of vases to Elm Street.', 'Marco, today.'],
     icon: MessagesSquare,
   },
   {
     hour: 13,
-    time: '13:00',
-    label: 'Northwind call',
-    did: 'Prep ready',
-    result: ['Delivery moved to March 18', 'Lena is waiting on the revised invoice'],
+    time: '1:00 PM',
+    label: 'Your meeting at Harbor Hotel',
+    did: 'Notes ready beforehand',
+    result: ['They moved to Friday.', 'Dana is waiting on the lobby quote.'],
     icon: Calendar,
   },
   {
     hour: 14 + 40 / 60,
-    time: '14:40',
-    label: 'Onboarding v3',
-    did: 'Doc brought up to date',
-    result: ['Launch date: March 10 → March 20', 'From this morning’s planning call'],
+    time: '2:40 PM',
+    label: 'The wedding checklist',
+    did: 'Date corrected',
+    result: ['June 5 is now June 12, from this morning’s call.'],
     icon: FileText,
   },
   {
     hour: 15 + 50 / 60,
-    time: '15:50',
+    time: '3:50 PM',
     label: 'It texted you',
-    did: 'You replied yes',
-    result: ['“Lena asked to move Thursday’s call. Offer Friday at 10:00?”', 'You: Yes · invite sent'],
+    did: 'You said yes',
+    result: ['“Dana asked if Friday at 10 works. Should I say yes?”'],
     icon: MessageSquareText,
   },
   {
     hour: 16 + 55 / 60,
-    time: '16:55',
-    label: 'Northwind deal',
-    did: 'Stage updated',
-    result: ['Proposal → Negotiation', 'From Lena’s reply this afternoon'],
+    time: '4:55 PM',
+    label: 'The hotel’s lobby order',
+    did: 'Moved to “Agreed”',
+    result: ['From Dana’s email this afternoon.'],
     icon: Building2,
   },
   // After sunset. Routine things wait for the morning (the agent's quiet
-  // hours are 21:00 to 08:00), and the work it was handed carries on.
+  // hours are 9 PM to 8 AM), and the work it was handed carries on.
   {
     hour: 21 + 30 / 60,
-    time: '21:30',
-    label: 'Late email',
+    time: '9:30 PM',
+    label: 'A late email',
     did: 'Held until morning',
-    result: ['Routine, so it didn’t text you', 'It will be waiting when you start'],
+    result: ['It’s routine, so your phone stayed quiet.'],
     icon: MoonStar,
   },
   {
     hour: 23 + 40 / 60,
-    time: '23:40',
-    label: 'Tomorrow’s first call',
-    did: 'Prep written',
-    result: ['Who is coming, and what was promised', 'Ready before you sit down'],
+    time: '11:40 PM',
+    label: 'Tomorrow’s first meeting',
+    did: 'Notes ready',
+    result: ['Who’s coming and what you promised them.'],
     icon: Calendar,
   },
   {
     hour: 26 + 40 / 60,
-    time: '02:40',
-    label: 'Export fix',
-    did: 'Pull request opened',
-    result: ['The task Marcus handed over at six', 'Reviewed, and ready for him in the morning'],
-    icon: GitPullRequest,
+    time: '2:40 AM',
+    label: 'The job you gave it at six',
+    did: 'Draft finished',
+    result: ['Next season’s wedding price list, ready for you to read.'],
+    icon: ReceiptText,
   },
   {
     hour: 28 + 50 / 60,
-    time: '04:50',
-    label: 'Yesterday’s work',
-    did: 'Lessons kept',
-    result: ['What it learned from yesterday’s work', 'You can read it, and remove what’s wrong'],
+    time: '4:50 AM',
+    label: 'What it learned',
+    did: 'Written down',
+    result: ['You can read it, and remove what’s wrong.'],
     icon: Brain,
   },
 ]
@@ -191,16 +192,17 @@ export function taskAt({ place, home }: Moment): number {
   return task < EVENTS.length && home < 0.05 ? task : -1
 }
 
-/** An hour past midnight or not, as the clock shows it. */
+/** An hour past midnight or not, as the clock shows it: "7:50 AM". */
 export function clock(hour: number): string {
   const minutes = Math.round((hour % 24) * 60) % 1440
-  return `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`
+  const h = Math.floor(minutes / 60)
+  return `${h % 12 || 12}:${String(minutes % 60).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`
 }
 
 /** The size in pixels the dot's box is laid out at; the drawing scales it from there. */
 export const DOT_BOX = 96
 /** The hours written along the floor under the line. */
-export const FLOOR_HOURS = ['06', '12', '18', '00', '06'] as const
+export const FLOOR_HOURS = ['6 AM', '12 PM', '6 PM', '12 AM', '6 AM'] as const
 
 /** How many of the day's stops come after sunset. */
 export const NIGHT_STOPS = EVENTS.filter((event) => event.hour > SUNSET).length

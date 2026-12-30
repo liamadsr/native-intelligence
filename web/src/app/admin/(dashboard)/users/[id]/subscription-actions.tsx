@@ -110,8 +110,8 @@ export function GrantSubscription({
           <DialogTitle>Grant Subscription</DialogTitle>
         </DialogHeader>
         <p className="text-sm text-muted-foreground">
-          Create a complimentary Pro subscription for this user. They will get full subscriber access
-          with managed AI keys and no billing.
+          Give this person free access. They get the whole workspace and our agent with no limit on its AI, and
+          pay nothing.
         </p>
         <div className="mt-4 space-y-4">
           <div className="space-y-2">

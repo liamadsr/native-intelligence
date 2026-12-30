@@ -11,8 +11,8 @@ const hoisted = vi.hoisted(() => ({
 vi.mock('@/lib/inngest/client', () => ({ inngest: { send: hoisted.send } }))
 // Whether the person runs on their own ChatGPT plan (src/lib/chatgpt/plan-route.ts).
 vi.mock('@/lib/chatgpt/plan-route', () => ({ chatgptPlanFor: hoisted.onPlan }))
-// Whether they hold no paid seat (src/lib/billing/open-trial.server.ts).
-vi.mock('@/lib/billing/open-trial.server', () => ({ lacksPaidSeat: hoisted.lacksPaidSeat }))
+// Whether they hold no paid seat (src/lib/billing/free-account.server.ts).
+vi.mock('@/lib/billing/free-account.server', () => ({ lacksPaidSeat: hoisted.lacksPaidSeat }))
 // The work-ledger mirror (Sequence row 6); its own suite covers what it writes.
 vi.mock('@/lib/work/eval-run-mirror', () => ({
   mirrorEvalRunQueued: hoisted.mirrorQueued,

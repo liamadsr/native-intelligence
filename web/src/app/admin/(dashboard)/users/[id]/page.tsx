@@ -186,7 +186,7 @@ export default async function UserDetailPage({
       .limit(10),
     supabase
       .from('subscriptions')
-      .select('*')
+      .select('*, plan:ai_plan_definitions(display_name, monthly_cost_limit_usd)')
       .eq('user_id', id)
       .order('created_at', { ascending: false })
       .limit(1)
@@ -221,7 +221,7 @@ export default async function UserDetailPage({
 
   // Derive the effective AI plan using the same priority rules as check_ai_usage_limit:
   //   1. Admin override → stored plan
-  //   2. Active subscription → subscriber plan
+  //   2. Active subscription → the plan of its price
   //   3. Stored plan (from webhook or log_ai_usage)
   //   4. Default (free)
   // Each workspace this user belongs to, with its persona edition and feature
@@ -257,8 +257,10 @@ export default async function UserDetailPage({
     effectivePlanName = storedPlanDef.display_name as string
     effectiveCostLimit = storedPlanDef.monthly_cost_limit_usd as number | null
   } else if (hasActiveSubscription) {
-    effectivePlanName = 'Subscriber'
-    effectiveCostLimit = 50.00 // matches ai_plan_definitions subscriber row
+    // The plan of the price they pay (subscriptions.plan_id, migration 749), not the row last stored.
+    const plan = subscriptionData.plan as { display_name: string; monthly_cost_limit_usd: number | null } | null
+    effectivePlanName = plan?.display_name ?? 'Subscriber'
+    effectiveCostLimit = plan?.monthly_cost_limit_usd ?? null
   } else if (storedPlanDef) {
     effectivePlanName = storedPlanDef.display_name as string
     effectiveCostLimit = storedPlanDef.monthly_cost_limit_usd as number | null
@@ -266,6 +268,8 @@ export default async function UserDetailPage({
     effectivePlanName = 'Free'
     effectiveCostLimit = 2.00
   }
+  // Less what a move up in the middle of the month held back (migration 749).
+  if (effectiveCostLimit !== null) effectiveCostLimit = Math.max(0, Number(effectiveCostLimit) - Number(userPlanData?.held_back_usd ?? 0))
 
   return (
     <div>
@@ -291,7 +295,7 @@ export default async function UserDetailPage({
                 <h1 className="text-xl font-semibold capitalize truncate">{displayName}</h1>
                 {tier === 'subscriber' ? (
                   <Badge variant="default" className="shrink-0 bg-purple-600">
-                    <Star className="mr-1 h-3 w-3" /> Subscriber
+                    <Star className="mr-1 h-3 w-3" /> {(subscriptionData?.plan as { display_name: string } | null)?.display_name ?? 'Subscriber'}
                   </Badge>
                 ) : tier === 'pro_paid' ? (
                   <Badge variant="default" className="shrink-0">

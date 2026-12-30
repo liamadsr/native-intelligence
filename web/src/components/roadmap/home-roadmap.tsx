@@ -90,7 +90,7 @@ export function HomeRoadmap({ data }: { data: RoadmapData }) {
               What we’re building
             </h2>
             <p className="mt-6 text-lg text-muted-foreground sm:text-xl">
-              Our roadmap is public. Vote on what matters to you, and suggest what’s missing.
+              A Windows version is on the way. Tell us what would help you most.
             </p>
           </div>
 

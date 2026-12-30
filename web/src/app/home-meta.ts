@@ -4,10 +4,10 @@
  * sentence of positioning, said once: the homepage, the defaults, the
  * og:/twitter: cards and the share images all read it from here.
  */
-export const HOME_TITLE = 'Native Intelligence — the workspace with an always-on agent'
+export const HOME_TITLE = 'Native Intelligence: an always-on agent for your business'
 
 export const HOME_DESCRIPTION =
-  'Mail, chat, meetings, docs, tasks and CRM in one workspace, with an agent that drafts replies, writes up calls and asks before it sends anything.'
+  'Call or text it like someone who works for you. It drafts your email replies and keeps track of your customers and your to-dos.'
 
 /** The share images' tagline (opengraph-image.tsx, twitter-image.tsx). */
-export const HOME_TAGLINE = 'The workspace with an agent that’s always on'
+export const HOME_TAGLINE = 'An always-on agent for your business'

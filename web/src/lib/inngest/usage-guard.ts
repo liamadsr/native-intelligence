@@ -2,7 +2,8 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { DEMO_ONLY_REASON, demoVisitorOutside } from '@/lib/demo/demo-mode'
 import { NonRetriableError } from 'inngest'
 import { getServiceClient } from '@/lib/supabase/service'
-import { lacksPaidSeat } from '@/lib/billing/open-trial.server'
+import { NEEDS_SEAT_MESSAGE } from '@/lib/billing/free-account'
+import { freeAccountMayRun, lacksPaidSeat, type OwnAgentWork } from '@/lib/billing/free-account.server'
 import { isChatGptPlanUsage } from '@/lib/chatgpt/plan-models'
 
 /**
@@ -32,7 +33,16 @@ async function refuseDemoVisitorElsewhere(userId: string, row: { reason?: string
   }
 }
 
-export async function guardBackgroundUsage(userId: string | null | undefined, workspaceId?: string | null): Promise<void> {
+/**
+ * `ownAgent`: the job this work runs as, for one that can go to the person's
+ * own coding agent (checkUsageLimits' option of the same name). A free account
+ * (migration 746) passes only while that job is set to their own agent.
+ */
+export interface GuardOptions {
+  ownAgent?: OwnAgentWork
+}
+
+export async function guardBackgroundUsage(userId: string | null | undefined, workspaceId?: string | null, opts: GuardOptions = {}): Promise<void> {
   if (!userId) return // unattributed system jobs (e.g. weaver) — see caller notes
   const supabase = getServiceClient()
   const { data, error } = await supabase.rpc('check_ai_usage_limit', { p_user_id: userId })
@@ -41,7 +51,7 @@ export async function guardBackgroundUsage(userId: string | null | undefined, wo
     return
   }
   const row = Array.isArray(data) ? data[0] : data
-  if (row && row.allowed === false) {
+  if (row && row.allowed === false && !(await freeAccountMayRun(userId, row, opts.ownAgent))) {
     throw new NonRetriableError(
       `Usage limit reached for user ${userId} (${row.reason ?? 'blocked'}); skipping background AI job.`,
     )
@@ -51,12 +61,12 @@ export async function guardBackgroundUsage(userId: string | null | undefined, wo
 
 /**
  * For a job that buys data (prospecting, enrichment): paid for outside the AI
- * usage log, so no trial cap sees it, and refused without a paid seat
- * (migration 740). Beside the usage guard, not instead of it.
+ * usage log, so no cap sees it, and refused without a paid seat. Beside the usage guard, not instead of it.
  */
 export async function guardPaidData(userId: string | null | undefined): Promise<void> {
   if (await lacksPaidSeat(userId)) {
-    throw new NonRetriableError(`Usage limit reached for user ${userId} (needs a subscription); skipping a job that buys data.`)
+    // Its message is stored on the run and shown: no account number in it.
+    throw new NonRetriableError(NEEDS_SEAT_MESSAGE)
   }
 }
 
@@ -75,7 +85,7 @@ export async function guardPaidDataRun(userId: string | null | undefined, worksp
  * everyone else is gated exactly as by guardBackgroundUsage, with the same
  * fail-open posture (an RPC error or no person reads as no plan).
  */
-export async function guardBackgroundUsageOnPlan(userId: string | null | undefined, workspaceId?: string | null): Promise<{ chatgptPlan: boolean }> {
+export async function guardBackgroundUsageOnPlan(userId: string | null | undefined, workspaceId?: string | null, opts: GuardOptions = {}): Promise<{ chatgptPlan: boolean }> {
   if (!userId) return { chatgptPlan: false }
   const supabase = getServiceClient()
   const { data, error } = await supabase.rpc('check_ai_usage_limit', { p_user_id: userId, p_chatgpt_plan: true })
@@ -84,7 +94,7 @@ export async function guardBackgroundUsageOnPlan(userId: string | null | undefin
     return { chatgptPlan: false }
   }
   const row = Array.isArray(data) ? data[0] : data
-  if (row && row.allowed === false) {
+  if (row && row.allowed === false && !(await freeAccountMayRun(userId, row, opts.ownAgent))) {
     throw new NonRetriableError(
       `Usage limit reached for user ${userId} (${row.reason ?? 'blocked'}); skipping background AI job.`,
     )
@@ -107,6 +117,7 @@ export async function isUsageAllowed(
   supabase: SupabaseClient,
   userId: string,
   workspaceId?: string | null,
+  opts: GuardOptions = {},
 ): Promise<boolean> {
   const { data, error } = await supabase.rpc('check_ai_usage_limit', { p_user_id: userId, p_chatgpt_plan: true })
   if (error) {
@@ -115,5 +126,6 @@ export async function isUsageAllowed(
   }
   const row = Array.isArray(data) ? data[0] : data
   if (await demoVisitorOutside(row as { reason?: string | null } | null, workspaceId)) return false
-  return !(row && (row as { allowed?: boolean }).allowed === false)
+  if (!row || (row as { allowed?: boolean }).allowed !== false) return true
+  return freeAccountMayRun(userId, row as { reason?: string | null }, opts.ownAgent)
 }

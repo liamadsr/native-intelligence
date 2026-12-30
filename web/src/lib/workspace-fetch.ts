@@ -12,11 +12,12 @@
  * each window's own id lives in memory here, and a window that isn't a
  * workspace of its own (the live agent's HUD) sets it with `persist: false`.
  *
- * This file also watches every `/api/` response for a 429 "Usage limit exceeded"
- * body and triggers the global UsageLimitDialog via openUsageLimit(). Any AI
- * endpoint that returns the payload from lib/ai/auth.ts checkUsageLimits() will
- * automatically surface the upgrade prompt to the user — callers don't need to
- * opt in individually.
+ * This file also watches every `/api/` response for a refusal to run AI. A
+ * person with no AI (a free account, a plan that ended, a demo) gets the
+ * pop-up of lib/no-ai.ts, for what they just asked only: never for a GET, nor
+ * for work the app does by itself. A paying person who used up the month gets
+ * the credits window (openUsageLimit). Callers don't opt in, and show no
+ * message of their own (`saysNoAi`).
  *
  * The workspace header also goes to the same-origin `/eve/` agent mounts
  * (`/eve/<name>/v1/...`). Those channels resolve the workspace
@@ -40,6 +41,7 @@
  */
 
 import { openUsageLimit, parseUsageLimitResponse } from './usage-limit-store'
+import { asksOutLoud, noAiCase, showNoAi } from './no-ai'
 import { installDeployReload, noteResponseBuild } from './deploy-reload'
 
 const STORAGE_KEY = 'ni-workspace-id'
@@ -258,12 +260,17 @@ export function patchFetch() {
       }
     }
 
-    // Watch same-origin /api/ responses for AI usage-limit 429s.
-    // Triggers the global UsageLimitDialog as a side effect — the response
-    // is returned unchanged so the caller's normal error handling still runs.
-    if (res.status === 429) {
-      const info = await parseUsageLimitResponse(res)
-      if (info) openUsageLimit(info)
+    // The response is returned unchanged: the caller still settles its own
+    // state (a spinner, what was typed), it only says nothing.
+    if (res.status === 429 || res.status === 403 || res.status === 400) {
+      const noAi = noAiCase(res.status, await res.clone().json().catch(() => null))
+      if (noAi) {
+        const method = init?.method ?? (input instanceof Request ? input.method : 'GET')
+        if (asksOutLoud(method, new URL(url, origin).pathname, baseHeaders)) void showNoAi(noAi)
+      } else {
+        const info = await parseUsageLimitResponse(res)
+        if (info) openUsageLimit(info)
+      }
     }
 
     return res

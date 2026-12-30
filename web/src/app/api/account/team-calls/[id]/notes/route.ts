@@ -36,10 +36,11 @@ import { TeamChatError } from '@/lib/team-chat/store'
 import { teamChatErrorResponse } from '@/lib/team-chat/route-errors'
 import { liveKitEgress, teamCallEgressConfig, teamCallFeatures } from '@/lib/team-calls/egress'
 import { getCall } from '@/lib/team-calls/store'
-import { requestNotesStop, setNotes, startNotesForRoom } from '@/lib/team-calls/notes-store'
+import { callNotesClosed, requestNotesStop, setNotes, startNotesForRoom } from '@/lib/team-calls/notes-store'
 import { callEnded, teamCallsUnavailable } from '@/lib/team-calls/routes'
 import { teamCallsConfig } from '@/lib/team-calls/livekit'
 import { teamCallRecorderOn } from '@/lib/team-calls/recorder'
+import { NEEDS_SEAT_CODE, NEEDS_SEAT_MESSAGE } from '@/lib/billing/free-account'
 import { holdGuestsForNotice } from '@/lib/meeting-links/consent'
 import { requestTeamCallEjections } from '@/lib/team-calls/eject'
 
@@ -65,6 +66,7 @@ export async function POST(request: NextRequest, { params }: Params) {
     const call = await getCall(auth.supabase, id)
     if (!call) return notFound()
     if (call.status !== 'live' || call.channel_archived) return callEnded()
+    if (on && (await callNotesClosed(getServiceClient(), id))) return apiError(NEEDS_SEAT_MESSAGE, { status: 403, code: NEEDS_SEAT_CODE })
     let changed: Awaited<ReturnType<typeof setNotes>>
     try {
       changed = await setNotes(auth.supabase, id, on)

@@ -19,6 +19,9 @@
  */
 import * as React from 'react'
 import { SearchX } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { openAppPage } from '@/lib/navigation-events'
+import { CHOOSE_PLAN_PATH } from '@/lib/no-ai'
 import { cn } from '@/lib/utils'
 import type { SeoSpendView } from '@/lib/seo/spend-view'
 
@@ -131,6 +134,11 @@ export function SeoDataNotice({ view, what, className }: { view: SeoSpendView; w
         <p className="text-sm font-medium">{title}</p>
         <p className="text-xs leading-relaxed text-muted-foreground">{body}</p>
       </div>
+      {code === 'FREE_PLAN' && (
+        <Button size="sm" onClick={() => openAppPage(CHOOSE_PLAN_PATH)}>
+          Choose a plan
+        </Button>
+      )}
     </div>
   )
 }

@@ -1,5 +1,8 @@
 'use client'
 
+import { ChatAgentState, HomeBeforeSetup, needsSetup } from '@/components/agent-setup/home-setup'
+import { useAgentSetup } from '@/components/agent-setup/use-agent-setup'
+import { useOptionalSettingsOverlay } from '../settings-overlay'
 import { openAttachmentById } from '@/components/files/global-file-viewer'
 import { messageMentionsMetadata, turnMessageMentions } from '@/lib/chat/message-mentions'
 import { useChat, type UIMessage } from '@ai-sdk/react'
@@ -82,7 +85,7 @@ import {
   type QueuedTurn,
   type RunningTurnKey,
 } from './queued-turn'
-import { EveChatTransport, EVE_SESSION_BUSY, SESSION_TIDYING_COPY, type SteerPhase } from '@/lib/chat/eve/eve-chat-transport'
+import { EveChatTransport, EVE_SESSION_BUSY, SESSION_TIDYING_COPY, USAGE_REFUSED, type SteerPhase } from '@/lib/chat/eve/eve-chat-transport'
 import { toast } from '@/lib/toast'
 import { usePostHog } from 'posthog-js/react'
 import { useOnboardingBriefPlaceholder } from './use-onboarding-brief-placeholder'
@@ -1094,6 +1097,9 @@ export const ChatPanel = forwardRef<ChatPanelHandle, {
   // The person's Retry after a session stopped answering (A4 live check):
   // useChat's regenerate, read late (the hook returns it below).
   const regenerateRef = useRef<(() => unknown) | null>(null)
+  // The turn the last send carried, and what takes a refused one back (below).
+  const lastSentTurnRef = useRef<QueuedTurn | null>(null)
+  const takeBackRefusedRef = useRef<() => void>(() => {})
   const { messages, setMessages, sendMessage: sendChatMessage, stop, status, regenerate } = useChat({
     transport,
     messages: seedMessages,
@@ -1128,6 +1134,12 @@ export const ChatPanel = forwardRef<ChatPanelHandle, {
         void import('@/lib/toast').then(({ toast }) => {
           toast.message('Still finishing up', { description: err instanceof Error ? err.message : undefined })
         })
+        return
+      }
+      // Refused by the usage check: the app has said why (lib/no-ai.ts, or the
+      // credits window). Nothing was sent, so the words go back in the box.
+      if (code === USAGE_REFUSED) {
+        takeBackRefusedRef.current()
         return
       }
       if (code === 'EVE_SESSION_STALLED') {
@@ -2348,7 +2360,7 @@ export const ChatPanel = forwardRef<ChatPanelHandle, {
       } else {
         const id = toast.loading('Compacting the conversation…')
         void compactChatContext(conversationId).then((note) =>
-          note.tone === 'attention' ? toast.warning(note.text, { id }) : toast.success(note.text, { id }),
+          !note.text ? toast.dismiss(id) : note.tone === 'attention' ? toast.warning(note.text, { id }) : toast.success(note.text, { id }),
         )
       }
       return true
@@ -2532,6 +2544,7 @@ export const ChatPanel = forwardRef<ChatPanelHandle, {
     if (plan === 'gone') return
     const adopt = plan === 'adopt' && !!turn.steer
     turnDispatchingRef.current = true
+    lastSentTurnRef.current = turn
     try {
       const text = turn.text || (turn.files.length > 0 ? attachedFilesText(turn.files.length) : '')
 
@@ -2638,6 +2651,19 @@ export const ChatPanel = forwardRef<ChatPanelHandle, {
       // composer's staged layers are added by submitTurn alone.
       systemContextRef.current = withClientFlags(systemContext)
       prepareForResponse()
+      lastSentTurnRef.current = {
+        text: prompt,
+        spokenOnly: false,
+        files: [],
+        notes: [],
+        contacts: [],
+        companies: [],
+        skill: null,
+        agentId: activeAgentRef.current?.id ?? null,
+        selection: null,
+        context: turnSystemContext(),
+        contextSwitched: false,
+      }
       sendMessage(
         { text: prompt },
         {
@@ -3217,6 +3243,19 @@ export const ChatPanel = forwardRef<ChatPanelHandle, {
     [setAttachedFiles, handleAttachNote, handleAttachContact, handleAttachCompany, handleAttachRecord, attachReplyCard, attachReplyMessage],
   )
 
+  /** A send the usage check refused: its bubble goes, its words are back in
+   *  the box (a reaction's own turn has none of the person's). */
+  takeBackRefusedRef.current = () => {
+    const turn = lastSentTurnRef.current
+    if (!turn) return
+    lastSentTurnRef.current = null
+    setMessages((prev) => {
+      const at = prev.findLastIndex((m) => m.role === 'user')
+      return at === -1 ? prev : prev.slice(0, at)
+    })
+    if (!turn.reaction) restoreToComposer(turn)
+  }
+
   /** "Edit": the waiting message back into the composer. Not once it is on
    *  its way to eve as a steer (eve can't take it back): the row stays and
    *  says so. */
@@ -3421,6 +3460,11 @@ export const ChatPanel = forwardRef<ChatPanelHandle, {
   const collapse = useFloatingChatCollapse()
   const forceExpanded = useFloatingChatForceExpanded()
   const showMessages = alwaysShowMessages ? hasColumnMessages : (hasMessages && isExpanded)
+
+  // A free account's agent (components/agent-setup): the main chat says whether it is set up, and why a message waits.
+  const isMainChat = alwaysShowMessages === true && isHomeThread !== false && !botPageUp
+  const { setup: agentSetup } = useAgentSetup({ enabled: isMainChat })
+  const settingsForSetup = useOptionalSettingsOverlay()
 
 
   let latestUserMessageId: string | null = null
@@ -3837,10 +3881,18 @@ export const ChatPanel = forwardRef<ChatPanelHandle, {
                   }
                   return !(last.type === 'text' && last.text.trim().length > 0)
                 })() && (
-                  <AgentThinking size={40} className="px-1">
-                    {tidying && status === 'submitted' ? <span data-chat-tidying="">{SESSION_TIDYING_COPY}</span> : undefined}
-                  </AgentThinking>
+                  isMainChat && !tidying && agentSetup?.free && agentSetup.step === 'done' ? (
+                    <div className="flex items-center gap-3 px-1">
+                      <ChatAgentState setup={agentSetup} waiting onStop={handleStop} />
+                    </div>
+                  ) : (
+                    <AgentThinking size={40} className="px-1">
+                      {tidying && status === 'submitted' ? <span data-chat-tidying="">{SESSION_TIDYING_COPY}</span> : undefined}
+                    </AgentThinking>
+                  )
                 )}
+
+              {isMainChat && !isLoading && <ChatAgentState setup={agentSetup} waiting={false} onStop={handleStop} />}
 
 
               {responseRunwayActive && (
@@ -3878,7 +3930,11 @@ export const ChatPanel = forwardRef<ChatPanelHandle, {
                person, with what it's like outside, centred above the
                composer (components/sky/conditions-line.tsx). */
             <div {...threadHidden} className="flex min-h-0 flex-1 flex-col items-center justify-center pb-[var(--chat-bottom-inset,0px)] pt-[var(--chat-top-inset,0px)]">
-              {alwaysShowMessages && !botPageUp && <ConditionsLine />}
+              {isMainChat && needsSetup(agentSetup) ? (
+                <HomeBeforeSetup setup={agentSetup} onConnectCalendar={() => settingsForSetup?.openSettings('connectors')} />
+              ) : (
+                alwaysShowMessages && !botPageUp && <ConditionsLine />
+              )}
             </div>
           )}
           {/* What the side panel reads of this chat, its plan and quick
@@ -3985,7 +4041,8 @@ export const ChatPanel = forwardRef<ChatPanelHandle, {
               pages={pages}
               onOpenPage={handleOpenPage}
               placeholder={replyCard ? CARD_REPLY_PLACEHOLDER : replyMessage ? MESSAGE_REPLY_PLACEHOLDER : (composerHint ?? undefined)}
-              suggestions={composerSuggestions}
+              // Nothing to suggest to an agent that isn't set up yet.
+              suggestions={needsSetup(agentSetup) ? null : composerSuggestions}
               onAcceptSuggestion={acceptSuggestion}
               // Pages opened from `/` never draw in the column: a chat holding
               // only those still reads as empty (its hint, its rotating starters).

@@ -23,11 +23,11 @@ vi.mock('@/lib/supabase/client', () => ({
   createClient: () => ({ auth: { getSession, refreshSession } }),
 }))
 
-// Avoid the usage-limit side effects firing in tests.
-vi.mock('../usage-limit-store', () => ({
-  openUsageLimit: vi.fn(),
-  parseUsageLimitResponse: vi.fn().mockResolvedValue(null),
-}))
+// What a refusal opens, seen rather than drawn.
+const openUsageLimit = vi.fn()
+vi.mock('../usage-limit-store', async (original) => ({ ...(await original<typeof import('../usage-limit-store')>()), openUsageLimit }))
+const showNoAi = vi.fn()
+vi.mock('../no-ai', async (original) => ({ ...(await original<typeof import('../no-ai')>()), showNoAi }))
 
 const WS_ID = '11111111-2222-3333-4444-555555555555'
 
@@ -282,5 +282,41 @@ describe('setClientWorkspaceId persist: false', () => {
     expect(new Headers(init.headers).get('x-workspace-id')).toBe(OTHER)
     expect(mod.getClientWorkspaceId()).toBe(OTHER)
     expect(localStorage.getItem('ni-workspace-id')).toBe(WS_ID)
+  })
+})
+
+describe('a refusal to run AI', () => {
+  const free = { error: 'Usage limit exceeded', reason: 'free_account', isPaidPlan: false }
+  const ask = async (status: number, body: unknown, init: RequestInit = { method: 'POST' }) => {
+    openUsageLimit.mockReset()
+    showNoAi.mockReset()
+    await loadWithFetch(vi.fn().mockResolvedValue(jsonResponse(status, body)) as unknown as typeof fetch)
+    return window.fetch('/api/ai/complete', init)
+  }
+
+  it('shows the pop-up once, and hands the caller the answer unread', async () => {
+    const res = await ask(429, free)
+    expect(showNoAi.mock.calls).toEqual([['not_set_up']])
+    expect(openUsageLimit).not.toHaveBeenCalled()
+    expect(await res.json()).toEqual(free)
+  })
+
+  it('shows it for a paid feature', async () => {
+    await ask(403, { error: 'x', code: 'SUBSCRIPTION_REQUIRED' })
+    expect(showNoAi.mock.calls).toEqual([['needs_plan']])
+  })
+
+  it('opens nothing for a read, or for work nobody asked for', async () => {
+    await ask(429, free, {})
+    expect(showNoAi).not.toHaveBeenCalled()
+    await ask(429, free, { method: 'POST', headers: { 'x-ni-quiet': '1' } })
+    expect(showNoAi).not.toHaveBeenCalled()
+    expect(openUsageLimit).not.toHaveBeenCalled()
+  })
+
+  it('keeps the credits window for a paying person over the month', async () => {
+    await ask(429, { ...free, reason: 'cost_limit_exceeded', isPaidPlan: true, creditBalanceUsd: 0 })
+    expect(openUsageLimit).toHaveBeenCalledTimes(1)
+    expect(showNoAi).not.toHaveBeenCalled()
   })
 })

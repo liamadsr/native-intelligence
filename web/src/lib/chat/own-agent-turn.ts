@@ -63,14 +63,17 @@
  * over (ownAgentTakesAppMessages), api/account/chat/hand-over writes it and
  * asks for the turn, and the reply arrives as the turn's message, live.
  *
+ * A free account (migration 746) has no "our models": every "ours" above
+ * becomes `unavailable` (closeOurs). A scheduled turn is then skipped, a
+ * message typed in the app waits for its computer (app-message-turn.ts), and
+ * one from a channel is answered with why.
+ *
  * Not here (see the plan's "Not verified"): the turns that carry a person's
  * yes on a card (reason 'approval') and phone calls stay on our models.
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { jobDefinition, OWN_AGENT_WORKER, isOwnAgentEngine, ownAgentEngineOfWorker } from '@/lib/ai/jobs/catalog'
 import type { BackgroundWorkerId } from '@/lib/environments/types'
-import { HOME_TURN_REASON_JOB } from '@/lib/ai/jobs/keys'
-import { THIRD_PARTY_HOME_TURN_REASONS } from '@/lib/ai/jobs/local-route'
 import { effectiveJobRule } from '@/lib/ai/jobs/offline'
 import { resolveJob } from '@/lib/ai/jobs/resolve'
 import { readConversationJobSetting } from '@/lib/ai/jobs/conversation-setting'
@@ -93,7 +96,9 @@ import {
   type HomeTurnStepResult,
 } from './home-turn-server'
 import { homeTurnMessageId } from './home-turn'
+import { ownAgentJobOfTurn } from './own-agent-turn-job'
 import { appMessageTurnsReady } from './app-message-ready'
+import { AGENT_NOT_SET_UP_MESSAGE } from '@/lib/billing/free-account'
 
 type Svc = SupabaseClient
 
@@ -129,25 +134,7 @@ async function sendWithInngest(event: { name: string; id?: string; data: Record<
 
 // ── The decision (pure) ─────────────────────────────────────────────────────
 
-/**
- * The job of a home turn that the person's own agent may answer, or null. Not a turn
- * that carries the person's yes on a card (`approval`: the approved call ran
- * on our server, and eve's turn that held it goes on there), not a call, not
- * a guest's turn (their agent is the owner's, on our models), not a turn
- * that carries another person's words. Pure.
- */
-export function ownAgentTurnJob(data: Pick<HomeTurnRequestedData, 'reason' | 'guestId'>): ChatTurnJob | null {
-  if (data.guestId || data.reason === 'approval' || data.reason === 'call') return null
-  // Another person's words (a guest's ask, another person's agent asking or
-  // answering) never drive the owner's own agent and never go to their
-  // computer: those turns stay on our models (local-route.ts
-  // THIRD_PARTY_HOME_TURN_REASONS), where a guest's ask is also answered.
-  if (THIRD_PARTY_HOME_TURN_REASONS.has(data.reason)) return null
-  // The person's message typed in the app (735): always theirs to answer, whatever the reason table says.
-  if (data.reason === 'app_message') return 'main_messages'
-  const job = (HOME_TURN_REASON_JOB as Record<string, string>)[data.reason]
-  return job === 'main_messages' || job === 'main_scheduled' ? job : null
-}
+export { ownAgentJobOfTurn as ownAgentTurnJob } from './own-agent-turn-job'
 
 export type OwnAgentTurnDecision =
   | { kind: 'hand_over'; deviceId: string; computer: string }
@@ -155,6 +142,32 @@ export type OwnAgentTurnDecision =
   | { kind: 'ours'; reason: string }
   /** This scheduled turn doesn't happen (its rule skips). */
   | { kind: 'skip'; reason: string }
+  /** The person's own message on a free account, and their computer can't take it now. */
+  | OwnAgentUnavailable
+
+/** Why the person's own agent can't take their message now, when our models may not answer instead. */
+export type OwnAgentWhy =
+  /** The computer isn't connected: it can take it when it wakes. */
+  | 'asleep'
+  /** It is running all it can: it can take it soon. */
+  | 'busy'
+  /** The app there, or its yes, has to change first: `problem` says what. */
+  | 'not_ready'
+export interface OwnAgentUnavailable {
+  kind: 'unavailable'
+  why: OwnAgentWhy
+  computer: string
+  deviceId: string
+  /** What to do about it, for `not_ready`. */
+  problem?: string
+}
+
+/** What the person reads when their own agent can't take a message and nothing else may. Pure. */
+export function ownAgentUnavailableText(un: Pick<OwnAgentUnavailable, 'why' | 'computer' | 'problem'>): string {
+  if (un.why === 'asleep') return `${un.computer} is asleep. Your message is saved. The agent answers when the Mac wakes up.`
+  if (un.why === 'busy') return `Your agent is busy on ${un.computer}. Your message is saved, and it answers next.`
+  return un.problem ?? AGENT_NOT_SET_UP_MESSAGE
+}
 
 /**
  * Whether the turn goes to the person's own agent. The person's messages never wait and
@@ -169,6 +182,8 @@ export function decideOwnAgentTurn(input: {
   device: OwnAgentDevice | null
   liveOnDevice: number
   saved: JobRule | null
+  /** Our models are closed to this person (ResolvedJob.oursClosed). */
+  oursClosed?: boolean
 }): OwnAgentTurnDecision {
   const label = OWN_AGENT_LABELS[input.engine]
   const computer = input.device?.name.trim() || 'your computer'
@@ -181,7 +196,11 @@ export function decideOwnAgentTurn(input: {
       : `${label} on ${computer} is already running ${JOBS_PER_COMPUTER_MAX} background jobs`
   if (input.job === 'main_scheduled') {
     const { rule } = effectiveJobRule(jobDefinition(input.job), 'person', input.saved)
-    if (rule.ifUnavailable === 'skip') return { kind: 'skip', reason: `${why}, so this turn was skipped` }
+    if (rule.ifUnavailable === 'skip' || input.oursClosed) return { kind: 'skip', reason: `${why}, so this turn was skipped` }
+  }
+  if (input.oursClosed) {
+    const at = { kind: 'unavailable' as const, computer, deviceId: input.deviceId }
+    return refusal ? { ...at, why: 'not_ready', problem: refusal.problem } : { ...at, why: input.device!.online ? 'busy' : 'asleep' }
   }
   return { kind: 'ours', reason: `${why}, so our models answered` }
 }
@@ -288,7 +307,7 @@ async function ownAgentReadiness(
   const [device] = deviceId ? await readOwnAgentDevices(svc, ids.userId, { deviceId, now: deps.now }) : []
   const liveOnDevice = device ? await liveBackgroundJobs(svc, ids.userId, deviceId) : 0
   const saved = resolved.ruleSource === 'setting' ? resolved.rule : null
-  const decision = decideOwnAgentTurn({ job, engine, deviceId, device: device ?? null, liveOnDevice, saved })
+  const decision = decideOwnAgentTurn({ job, engine, deviceId, device: device ?? null, liveOnDevice, saved, oursClosed: resolved.oursClosed })
   return { kind: 'decided', resolved: resolved as ResolvedOwnAgent, engine, deviceId, device: device ?? null, liveOnDevice, saved, decision }
 }
 
@@ -299,7 +318,9 @@ async function ownAgentReadiness(
  * the job's row or the account's pick) and the computer ready now, by the
  * same check the hand-over makes. Never throws: a read that fails is no.
  * Readiness can change before the turn runs; the turn then falls back to our
- * models itself, server-side, as any of the job's turns. Off until migration
+ * models itself, server-side, as any of the job's turns. On a free account
+ * (our models closed) every message goes this way while the job is set to
+ * their own agent, its computer asleep or not: the turn waits for it. Off until migration
  * 735 is applied (app-message-ready.ts), asked only once the setting names
  * an own agent.
  */
@@ -317,7 +338,7 @@ export async function ownAgentTakesAppMessages(
     // The database must take the turn's reason (migration 735): until then the message runs on our models.
     if (!(await appMessageTurnsReady(svc))) return false
     const ready = await ownAgentReadiness(svc, 'main_messages', ids, deps)
-    return ready.kind === 'decided' && ready.decision.kind === 'hand_over'
+    return ready.kind === 'decided' && (ready.decision.kind === 'hand_over' || ready.resolved.oursClosed === true)
   } catch {
     return false
   }
@@ -328,8 +349,9 @@ export type OwnAgentTurnStart =
   | { kind: 'none' }
   | { kind: 'ours'; reason: string; engine?: OwnAgentEngine }
   | { kind: 'skip'; reason: string }
+  | OwnAgentUnavailable
   /** `engine` is absent on a turn handed before Codex could answer one (a step's saved output): it was Claude Code's. */
-  | { kind: 'handed'; sessionId: string; label: string; job: ChatTurnJob; handedAt: number; model: string | null; engine?: OwnAgentEngine; /** Set when the turn went into a session the computer had open, as this message. */ messageId?: string }
+  | { kind: 'handed'; sessionId: string; label: string; job: ChatTurnJob; handedAt: number; model: string | null; engine?: OwnAgentEngine; /** Set when the turn went into a session the computer had open, as this message. */ messageId?: string; /** Our models may not answer it if the computer doesn't. */ oursClosed?: true; deviceId?: string; computer?: string }
 
 /** The session's request: the turn's update, within the store's limit. Pure. */
 export function ownAgentTurnRequest(update: string): string {
@@ -355,12 +377,13 @@ export async function startOwnAgentHomeTurn(
   row: Pick<HomeTurnRow, 'id'>,
   deps: { now?: number } = {},
 ): Promise<OwnAgentTurnStart> {
-  const job = ownAgentTurnJob(data)
+  const job = ownAgentJobOfTurn(data)
   if (!job) return { kind: 'none' }
   const setting = await readConversationJobSetting(svc, data.userId, job)
   if (!setting || !isOwnAgentEngine(setting.engine)) return { kind: 'none' }
   // A retried step of an in-app turn: the session that has it already, wherever it stands.
   const again = data.reason === 'app_message' ? await retriedAppTurn(svc, data, plan, row) : null
+  // Taken already, so it is never `fallback`: whether our models may answer doesn't come up.
   if (again) return again
   const ready = await ownAgentReadiness(svc, job, data, deps)
   if (ready.kind !== 'decided') return ready
@@ -373,6 +396,7 @@ export async function startOwnAgentHomeTurn(
 
   const { createChatTurnSession, isOwnAgentFull, ringBackgroundSession } = await import('@/lib/local-agent/store')
   const label = `${OWN_AGENT_LABELS[engine]} on ${decision.computer}`
+  const closed = resolved.oursClosed ? { oursClosed: true as const, deviceId, computer: decision.computer } : {}
   const personWords = job === 'main_messages' ? (hydrated.channelMessages ?? []).map((m) => m.text) : []
   if (data.reason === 'app_message') {
     const continued = await continueOpenSession(svc, data, hydrated, row, {
@@ -385,7 +409,7 @@ export async function startOwnAgentHomeTurn(
       label,
       now: deps.now,
     })
-    if (continued) return { kind: 'handed', ...continued, label, job, handedAt: deps.now ?? Date.now(), model: resolved.ownAgent.model, engine }
+    if (continued) return { kind: 'handed', ...continued, label, job, handedAt: deps.now ?? Date.now(), model: resolved.ownAgent.model, engine, ...closed }
   }
   let made: Awaited<ReturnType<typeof createChatTurnSession>>
   try {
@@ -405,11 +429,11 @@ export async function startOwnAgentHomeTurn(
   } catch (err) {
     if (!isOwnAgentFull(err)) throw err
     // Another job took the last place at the same moment: as for a full computer.
-    const full = decideOwnAgentTurn({ job, engine, deviceId, device: device ?? null, liveOnDevice: JOBS_PER_COMPUTER_MAX, saved })
+    const full = decideOwnAgentTurn({ job, engine, deviceId, device: device ?? null, liveOnDevice: JOBS_PER_COMPUTER_MAX, saved, oursClosed: resolved.oursClosed })
     if (full.kind === 'hand_over') return { kind: 'ours', reason: `${label} had no room for it, so our models answered`, engine }
     return full.kind === 'ours' ? { ...full, engine } : full
   }
-  const handed = { kind: 'handed' as const, sessionId: made.session.id, label, job, handedAt: Date.parse(made.session.createdAt) || (deps.now ?? Date.now()), model: resolved.ownAgent.model, engine }
+  const handed = { kind: 'handed' as const, sessionId: made.session.id, label, job, handedAt: Date.parse(made.session.createdAt) || (deps.now ?? Date.now()), model: resolved.ownAgent.model, engine, ...closed }
   // A retried step: the session it made already. Never rung twice once taken.
   if (!made.created && made.session.status !== 'queued') return handed
   await ringBackgroundSession(svc, data.userId, made.session.id)
@@ -551,6 +575,7 @@ export type OwnAgentHomeTurn =
   | { kind: 'none' }
   | { kind: 'ours'; reason: string; engine?: OwnAgentEngine }
   | { kind: 'skip'; reason: string }
+  | OwnAgentUnavailable
   | { kind: 'answered'; sessionId: string; label: string; job: ChatTurnJob; model: string | null; engine?: OwnAgentEngine }
 
 /**
@@ -581,7 +606,14 @@ export async function runOwnAgentHomeTurn(
       started = fresh
       continue
     }
-    if (progress.kind === 'fallback') return { kind: 'ours', reason: progress.reason, engine: started.engine }
+    if (progress.kind === 'fallback') {
+      // Never taken, and our models may not answer: as for a computer that was asleep.
+      if (started.oursClosed) {
+        if (started.job === 'main_scheduled') return { kind: 'skip', reason: progress.reason }
+        return { kind: 'unavailable', why: 'asleep', computer: started.computer ?? 'Your Mac', deviceId: started.deviceId ?? '' }
+      }
+      return { kind: 'ours', reason: progress.reason, engine: started.engine }
+    }
     if (progress.kind === 'ended') break
     await step.waitForEvent(`own-agent-wait-${n}`, {
       event: OWN_AGENT_TURN_SETTLED_EVENT,
@@ -646,13 +678,24 @@ async function turnBegan(svc: Svc, session: { id: string; claimed_at: string | n
   }
 }
 
+/** The turn's reply when the person's own agent couldn't take it and our models may not: why, as its words. No model runs. */
+export function ownAgentUnavailableResult(plan: HomeTurnPlan, row: Pick<HomeTurnRow, 'id'>, un: OwnAgentUnavailable): HomeTurnStepResult {
+  const parts = createEveTurnPartsState(homeTurnMessageId(row.id))
+  // A channel's message isn't kept for later: it is asked again there.
+  const text = un.why === 'not_ready' ? ownAgentUnavailableText(un) : `${un.computer} ${un.why === 'asleep' ? 'is asleep' : 'is busy'}, so I can’t answer now. Ask me again in a while.`
+  parts.parts.push({ type: 'text', text, state: 'done' } as (typeof parts.parts)[number])
+  parts.started = true
+  return { kind: 'read', result: { done: true, end: 'completed', state: { ...newHomeTurnReadState(row.id, plan.fromIndex), parts: snapshotEveTurnParts(parts) } } }
+}
+
 /**
  * A consumer's send, after runOwnAgentHomeTurn: the own agent's answer, or the
  * eve send on our models (marked as fallen back when the job was set to an
  * own agent and it couldn't take the turn).
  */
-export function ownAgentSend(svc: Svc, data: HomeTurnRequestedData, plan: HomeTurnPlan, row: HomeTurnRow, own: OwnAgentHomeTurn): Promise<HomeTurnStepResult> {
+export async function ownAgentSend(svc: Svc, data: HomeTurnRequestedData, plan: HomeTurnPlan, row: HomeTurnRow, own: OwnAgentHomeTurn): Promise<HomeTurnStepResult> {
   if (own.kind === 'answered') return ownAgentHomeTurnResult(svc, data, plan, row, own)
+  if (own.kind === 'unavailable') return ownAgentUnavailableResult(plan, row, own)
   if (own.kind === 'none') return sendHomeTurn(svc, data, plan, row)
   return sendHomeTurn(svc, data, { ...plan, ownAgentFellBack: own.reason, ...(own.kind === 'ours' && own.engine ? { ownAgentFellBackFrom: own.engine } : {}) }, row)
 }

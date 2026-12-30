@@ -1,3 +1,4 @@
+import { refuseOurModels } from '@/lib/billing/free-account.server'
 import 'server-only'
 import { CLOUD_BROWSER, cloudBrowserBackendKind, cloudBrowserMaxRunning, cloudBrowserNamespace, cloudBrowserRelayOrigin } from './config'
 import { cloudBrowserNamePrefix, cloudBrowserSandboxName } from './ids'
@@ -183,6 +184,8 @@ async function startRelay(backend: CloudBrowserBackend, sandbox: BackendSandbox,
  * already runs is used as it is.
  */
 export async function ensureCloudBrowser(ref: CloudBrowserRef, opts: { signal?: AbortSignal; background?: boolean } = {}): Promise<EnsuredCloudBrowser> {
+  // A sandbox we pay for: not on a free account.
+  await refuseOurModels(ref.userId, 'the cloud browser')
   const started = performance.now()
   const deadline = Date.now() + CLOUD_BROWSER.ensureTimeoutMs
   const signal = within(CLOUD_BROWSER.ensureTimeoutMs, opts.signal)

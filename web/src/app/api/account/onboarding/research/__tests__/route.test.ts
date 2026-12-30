@@ -24,6 +24,7 @@ const hoisted = vi.hoisted(() => ({
   mirrorStarted: vi.fn(async () => ({})),
   // Whether the caller is on their own ChatGPT plan (the free tier).
   chatgptPlanFor: vi.fn(async (_userId: unknown, _opts?: unknown) => false),
+  checkUsageLimits: vi.fn(async (..._args: unknown[]): Promise<unknown> => ({ allowed: true })),
 }))
 
 vi.mock('@/lib/api-auth', () => ({
@@ -50,6 +51,7 @@ vi.mock('eve/client', () => ({
     }
   },
 }))
+vi.mock('@/lib/ai/auth', () => ({ checkUsageLimits: hoisted.checkUsageLimits }))
 vi.mock('@/lib/chatgpt/plan-route', () => ({ chatgptPlanFor: hoisted.chatgptPlanFor }))
 vi.mock('@/lib/api-errors', () => ({
   serverError: (msg: string) => new Response(JSON.stringify({ error: msg }), { status: 500 }),

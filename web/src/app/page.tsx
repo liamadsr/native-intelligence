@@ -7,6 +7,8 @@ import { redirect } from 'next/navigation'
 // is no longer read anywhere.
 import WorkspacePage from './workspace-page'
 import { HOME_DESCRIPTION, HOME_TITLE } from './home-meta'
+import { PlansProvider } from '@/hooks/use-plans'
+import { getPlans } from '@/lib/billing/plans.server'
 import { HomeRoadmapSlot } from '@/components/roadmap/home-roadmap'
 import {
   StructuredData,
@@ -46,7 +48,9 @@ export default async function Home() {
           the server and through its five-minute cache, never from the
           browser. It streams in behind its own Suspense boundary, so the
           page never waits on it. */}
-      <WorkspacePage roadmap={<HomeRoadmapSlot />} />
+      <PlansProvider plans={await getPlans()}>
+        <WorkspacePage roadmap={<HomeRoadmapSlot />} />
+      </PlansProvider>
     </>
   )
 }

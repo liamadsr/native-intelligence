@@ -42,6 +42,8 @@ import { CodeInput } from '@/components/ui/code-input'
 import { QrCode } from '@/components/ui/qr-code'
 import { ReachCard, ReachHeading, ReachLead } from './reach-card'
 import { Switch } from '@/components/ui/switch'
+import { openAppPage } from '@/lib/navigation-events'
+import { CHOOSE_PLAN_PATH, unlessShown } from '@/lib/no-ai'
 import { cn } from '@/lib/utils'
 import { useAssistantName } from '@/lib/voice/assistant-name-store'
 import { SMS_CONSENT_TEXT, SMS_CONSENT_VERSION } from '@/lib/sms/consent'
@@ -70,6 +72,8 @@ interface PhoneState {
   agentNumber?: string | null
   /** It has none, and this deployment can give one. */
   canGetNumber?: boolean
+  /** Linked, but without a plan: its texts and calls get no answer. */
+  needsPlan?: boolean
   available: boolean
 }
 
@@ -141,7 +145,7 @@ export function PhoneSection({ compact = false, name: nameProp }: { compact?: bo
         body: JSON.stringify({ phone, consent: true, consentVersion: SMS_CONSENT_VERSION }),
       })
       if (!res.ok) {
-        setError(await errorOf(res, 'Could not send a code'))
+        setError(unlessShown(await errorOf(res, 'Could not send a code')))
         return false
       }
       return true
@@ -172,7 +176,7 @@ export function PhoneSection({ compact = false, name: nameProp }: { compact?: bo
           await new Promise((r) => setTimeout(r, NUMBER_RETRY_MS))
           continue
         }
-        if (!res.ok) return setError(await errorOf(res, 'Could not get a number'))
+        if (!res.ok) return setError(unlessShown(await errorOf(res, 'Could not get a number')))
         return load()
       }
       setError('Still getting a number ready. Try again in a minute.')
@@ -202,7 +206,15 @@ export function PhoneSection({ compact = false, name: nameProp }: { compact?: bo
         <Loader2 aria-label="Loading" className="mx-auto my-16 size-5 animate-spin text-muted-foreground motion-reduce:animate-none" />
       ) : state.phone ? (
         <section className="flex flex-col items-center text-center" data-phone-step="linked">
-          {state.phone.optedOut || !state.niNumber ? (
+          {state.needsPlan ? (
+            <>
+              <Heading>Texts and calls are off</Heading>
+              <Lead>They run on our agent, so they need a plan.</Lead>
+              <Button className="mt-5" data-phone-plan="" onClick={() => openAppPage(CHOOSE_PLAN_PATH)}>
+                Choose a plan
+              </Button>
+            </>
+          ) : state.phone.optedOut || !state.niNumber ? (
             <>
               <Heading>{state.phone.optedOut ? 'Texts are off' : `Text ${name}`}</Heading>
               <Lead>{state.phone.optedOut ? 'You replied STOP. Text START to turn them back on.' : 'Your phone is linked.'}</Lead>
@@ -210,7 +222,7 @@ export function PhoneSection({ compact = false, name: nameProp }: { compact?: bo
           ) : (
             <StartTexting name={name} agentNumber={state.niNumber} />
           )}
-          {state.canGetNumber && !state.phone.optedOut && (
+          {state.canGetNumber && !state.phone.optedOut && !state.needsPlan && (
             <button
               type="button"
               onClick={getNumber}

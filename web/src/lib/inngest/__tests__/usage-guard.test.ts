@@ -42,8 +42,8 @@ describe('guardBackgroundUsage', () => {
 })
 
 describe('guardPaidData: jobs that buy data (migration 740)', () => {
-  it('stops a trial with no card, which is within its AI limits', async () => {
-    hoisted.rpc.mockResolvedValueOnce({ data: [{ allowed: true, reason: 'open_trial' }], error: null })
+  it('stops a free account', async () => {
+    hoisted.rpc.mockResolvedValueOnce({ data: [{ allowed: false, reason: 'free_account' }], error: null })
     await expect(guardPaidData('u1')).rejects.toBeInstanceOf(NonRetriableError)
   })
 
