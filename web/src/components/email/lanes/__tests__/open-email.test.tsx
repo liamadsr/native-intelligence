@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
+const editor = vi.hoisted(() => ({ change: (_html: string) => {} }))
 const toast = vi.hoisted(() => Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn(), info: vi.fn() }))
 vi.mock('@/lib/toast', () => ({ toast }))
 vi.mock('next/dynamic', () => ({ default: () => () => null }))
@@ -15,11 +16,13 @@ vi.mock('@/lib/labels/use-scoped-labels', () => ({ useScopedLabels: () => ({ lab
 vi.mock('../../compose-editor', () => ({
   safeLinkHref: (v: string) => v,
   sanitizeComposeHtml: (v: string) => v,
-  ComposeEditor: forwardRef<unknown, { initialHtml: string }>(function Fake(p, ref) {
+  ComposeEditor: forwardRef<unknown, { initialHtml: string; onChange: (html: string) => void }>(function Fake(p, ref) {
+    editor.change = p.onChange
     useImperativeHandle(ref, () => ({ getHTML: () => p.initialHtml, setHTML: () => {}, focus: () => {}, isActive: () => false, currentLink: () => '' }))
     return <div data-editor="">{p.initialHtml.replace(/<[^>]+>/g, ' ')}</div>
   }),
 }))
+vi.mock('@/calendar/hooks/use-calendar-events', () => ({ useCalendarRangeEvents: () => ({ events: [], loading: false, error: null }) }))
 const { EmailThreadDetail } = await import('../../email-thread-detail')
 const { composeDraftKey, readComposeDraft, writeComposeDraft, clearComposeDraft } = await import('@/lib/email/compose-drafts')
 
@@ -29,6 +32,9 @@ const msg = (id: string, from: typeof ME, day: number, bodyText: string, over: {
 let messages: Array<ReturnType<typeof msg>>
 let posts: Array<[string, Record<string, unknown>]>
 let person: unknown
+let steps: Array<Record<string, unknown>>
+/** How the server says a send went. */
+let went: Record<string, unknown>
 let root: Root
 let box: HTMLDivElement
 const keys = createRef<{ review?: () => boolean } | null>() as { current: { review?: () => boolean } | null }
@@ -53,13 +59,19 @@ beforeEach(() => {
   clearComposeDraft(composeDraftKey('t'))
   toast.mockClear()
   posts = []
+  steps = []
+  went = {}
   person = { contact: null, last_call: null, deal: null, task: null }
   messages = [msg('a', ME, 1, 'When?'), msg('b', THEO, 2, 'Soon.'), msg('c', ME, 3, 'Which day?'), msg('d', THEO, 4, 'I will look.'), msg('e', THEO, 5, 'Would the 12th work?')]
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
     const json = (b: unknown) => new Response(JSON.stringify(b), { status: 200, headers: { 'content-type': 'application/json' } })
     if (init?.method === 'POST') {
       posts.push([url, JSON.parse(String(init.body ?? '{}')) as Record<string, unknown>])
-      return json({})
+      if (url.endsWith('/steps')) {
+        const body = posts.at(-1)![1]
+        return json({ steps: body.draft ? steps : body.retry ? [{ ...steps[0], status: 'done' }] : [] })
+      }
+      return json(/\/send$/.test(url) ? went : {})
     }
     if (url.includes('/person')) return json(person)
     return json({ threadId: 't', accountId: 'box', mailboxEmail: ME.email, indexId: null, subject: 'Site visit', messages, drafts: messages.filter((m) => m.isDraft).map((m) => ({ provider_draft_id: m.id })), contact: null, metadata: { needs_reply: false, auto_classified: null, linked_capture_id: null } })
@@ -157,4 +169,86 @@ it('off the lanes there is no snooze', async () => {
   await show(frame({ onSnooze: undefined, onWait: undefined, onStopWaiting: undefined }))
   expect(box.querySelector('[aria-label="Snooze"]')).toBeNull()
   expect(box.querySelector('[aria-label="Done"]')).not.toBeNull()
+})
+
+const CALL = { id: '0a000000-0000-4000-8000-000000000001', tool: 'create_calendar_event', title: 'Book the call', detail: 'Tue, Jan 12, 2:00 to 3:00 PM', done: 'The call is booked', quote: 'The 12th at 2:00 PM works', status: 'offered', problem: null, invites: [] as string[], at: { start: '2027-01-12T14:00:00', end: '2027-01-12T15:00:00' } }
+const TASK = { ...CALL, id: '0a000000-0000-4000-8000-000000000002', tool: 'create_action', title: 'Add a task', detail: 'Send the plan', done: 'The task is on your list', quote: 'I will send the plan', at: null }
+const withSteps = async (list: typeof steps = [CALL, TASK]) => {
+  messages.push(msg('draft', ME, 6, 'The 12th at 2:00 PM works. I will send the plan.', { isDraft: true }))
+  steps = list
+  await show(frame({ next: { name: 'Owen Marsh', open: vi.fn() } }))
+}
+const ticks = () => [...box.querySelectorAll<HTMLInputElement>('.mo-steps input')]
+const sendWords = () => box.querySelector('[data-compose-send]')?.textContent?.replace(/(⌘|Ctrl).*/, '').trim()
+
+it('the steps are ticked, the button says them, and the day holds the time', async () => {
+  await withSteps()
+  await press(box.querySelector('[data-review-reply]'))
+  expect(ticks().map((t) => t.checked)).toEqual([true, true])
+  expect(sendWords()).toBe('Send and do both')
+  expect(box.querySelector('[data-day-beside] .mo-event-held')?.textContent).toContain('held')
+  await press(ticks()[0])
+  expect(sendWords()).toBe('Send and add the task')
+  expect(box.querySelector('.mo-event-held')).toBeNull()
+  await press(ticks()[1])
+  expect(sendWords()).toBe('Send')
+  // Looking, ticking and unticking does nothing.
+  expect(posts.every(([u]) => u.endsWith('/steps') || u.includes('read'))).toBe(true)
+})
+
+it('a step the reply no longer says is off, whatever its tick', async () => {
+  await withSteps()
+  await press(box.querySelector('[data-review-reply]'))
+  await act(async () => editor.change('<p>The 12th at 4:00 PM works. I will send the plan.</p>'))
+  expect(ticks()[0].disabled).toBe(true)
+  expect(box.querySelector('.mo-steps')?.textContent).toContain('Your reply no longer says this')
+  expect(sendWords()).toBe('Send and add the task')
+  expect(box.querySelector('.mo-event-held')).toBeNull()
+})
+
+it('a step that invites someone who is no longer on the email is off', async () => {
+  await withSteps([{ ...CALL, invites: ['someone@else.example'] }, TASK])
+  await press(box.querySelector('[data-review-reply]'))
+  expect(ticks()[0].disabled).toBe(true)
+  expect(box.querySelector('.mo-steps')?.textContent).toContain('Someone it invites is no longer on this email')
+  expect(sendWords()).toBe('Send and add the task')
+})
+
+it('steps that arrive while the reply is open start unticked', async () => {
+  messages = [msg('c', ME, 3, 'Which day works?'), msg('draft', ME, 4, 'The 12th at 2:00 PM works.', { isDraft: true })]
+  steps = [CALL]
+  await show(frame({ back: unanswered }))
+  expect(ticks().map((t) => t.checked)).toEqual([false])
+  expect(sendWords()).toBe('Send follow-up')
+})
+
+it('Send sends the ticked ones only, once the Undo time is over, and says how each went', async () => {
+  await withSteps()
+  await press(box.querySelector('[data-review-reply]'))
+  await press(ticks()[1])
+  went = { message_id: 'm', thread_id: 't', steps: [{ ...CALL, status: 'failed', problem: 'Your calendar needs you to sign in again.' }] }
+  vi.useFakeTimers()
+  await act(async () => (box.querySelector('[data-compose-send]') as HTMLElement).click())
+  expect(posts.some(([u]) => /send$/.test(u))).toBe(false)
+  await act(async () => vi.advanceTimersByTimeAsync(60_000))
+  vi.useRealTimers()
+  await flush()
+  expect(posts.find(([u]) => u.endsWith('/send'))?.[1].steps).toEqual([CALL.id])
+  const failed = box.querySelector('[data-step="failed"]')
+  expect(failed?.textContent).toContain('Your calendar needs you to sign in again.')
+  expect(box.textContent).toContain('Next: Owen Marsh')
+  await press(button('Try again'))
+  expect(posts.at(-1)).toEqual([expect.stringContaining('/steps'), { retry: CALL.id }])
+  expect(box.querySelector('[data-step="done"]')?.textContent).toBe('The call is booked')
+})
+
+it('Undo takes the steps back with the email', async () => {
+  await withSteps()
+  await press(box.querySelector('[data-review-reply]'))
+  await press(box.querySelector('[data-compose-send]'))
+  const undo = toast.mock.calls.find(([t]) => t === 'Sending…')![1] as { action: { onClick: () => void } }
+  await act(async () => undo.action.onClick())
+  await flush()
+  expect(sendWords()).toBe('Send and do both')
+  expect(posts.some(([u]) => /send$/.test(u))).toBe(false)
 })

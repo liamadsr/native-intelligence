@@ -887,6 +887,8 @@ export const UTILITY_KIND_JOB: Record<UtilityKind, JobKey> = {
   lead_reply: 'drafts',
   // Mail's lanes: what each new email wants, and which lane it fits.
   mail_sort: 'drafts',
+  // What a reply promises, for the steps under it.
+  mail_steps: 'drafts',
 }
 
 /**

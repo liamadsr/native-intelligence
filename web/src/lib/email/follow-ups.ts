@@ -11,6 +11,7 @@ import { readAgentPausedState } from '@/lib/work/agent-paused'
 import { mailLanesOn } from './mail-lanes-flag'
 import { draftingBlocked } from './arrival-drafts'
 import { ownMailAddresses } from './own-addresses'
+import { dropOldSteps } from './step-store'
 import { dropOldReturns, isPre752Error, readReturns, returnKey } from './return-store'
 import { returnState } from './returns'
 
@@ -25,7 +26,7 @@ export async function runFollowUpPass(
 ): Promise<{ due: number }> {
   if (!mailLanesOn()) return { due: 0 }
   // Once an hour (the clock ticks every five minutes).
-  if (now.getUTCMinutes() < 5) await dropOldReturns(db, now.getTime())
+  if (now.getUTCMinutes() < 5) await Promise.all([dropOldReturns(db, now.getTime()), dropOldSteps(db, now.getTime())])
   const { data, error } = await db
     .from('mail_return')
     .select('user_id, account_id, provider_thread_id')

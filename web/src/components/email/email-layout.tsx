@@ -67,6 +67,7 @@ import { followUpChoices } from '@/lib/email/returns'
 import { mailLanesOn } from '@/lib/email/mail-lanes-flag'
 import { LanesView } from './lanes/lanes-view'
 import { useLanes, type LaneThread } from './lanes/use-lanes'
+import { senderName } from '@/lib/email/lane-words'
 import { useMailFocus } from './lanes/mail-focus'
 
 const EMAIL_THREADS_CHANNEL = 'email-threads-realtime'
@@ -1112,6 +1113,8 @@ export function EmailLayout({ onReplyRequest, card }: EmailLayoutProps) {
 
   const openThread = selectedThread ? (lanes.threads.find((t) => t.provider_thread_id === selectedThread.provider_thread_id) ?? null) : null
   const openAt = selectedThread ? threads.findIndex((t) => t.provider_thread_id === selectedThread.provider_thread_id) : -1
+  // The one to read after it: the line below, or the first when it has left the list.
+  const laneNext = inLanes ? ((openAt >= 0 ? threads[openAt + 1] : threads[0]) as unknown as LaneThread | undefined) : undefined
   const threadDetail = selectedThread ? (
     <EmailThreadDetail
       threadId={selectedThread.provider_thread_id}
@@ -1136,6 +1139,7 @@ export function EmailLayout({ onReplyRequest, card }: EmailLayoutProps) {
         ask: openThread?.ask ?? null,
         back: openThread?.back ?? null,
         followUpDays: lanes.followUpDays,
+        next: laneNext ? { name: senderName(laneNext), open: () => openLaneThread(laneNext) } : null,
         chatButton: holdsWindow,
         ...(laneOpen && openThread ? {
           onSnooze: () => rootRef.current?.dispatchEvent(new Event('ni:mail-snooze')),

@@ -1,4 +1,5 @@
 import { formatMailbox } from './mailbox-header'
+import { ownHtml } from './steps'
 import { mailboxesForThread, type LiveMailbox } from './thread-mailbox'
 import { automatedHeaderReason, headerLookup, type AutomatedReason, type HeaderLookup } from './automated-sender'
 
@@ -25,6 +26,8 @@ export interface EmailMessageForAI {
   dateISO?: string
   subject: string
   bodyText: string
+  /** A draft's own words, without the email quoted under them, where its text is one flattened line. */
+  ownText?: string
   /** False when only a snippet, or no readable body, is available. */
   bodyComplete?: boolean
   hasAttachments: boolean
@@ -278,6 +281,7 @@ function gmailMessageForAI(msg: Record<string, unknown>, participants: Set<strin
     dateISO: isoTimestamp(Number(msg.internalDate)),
     subject: getHeader('Subject') || '(no subject)',
     bodyText: fullBody || (msg.snippet as string) || '',
+    ...(!bodyText && bodyHtml ? { ownText: stripHtml(ownHtml(bodyHtml)) } : {}),
     bodyComplete: Boolean(fullBody.trim()),
     hasAttachments: hasGmailAttachments(msg.payload as Record<string, unknown>),
     attachmentNames: extractGmailAttachmentNames(msg.payload as Record<string, unknown>),
@@ -316,6 +320,7 @@ function outlookMessageForAI(msg: Record<string, unknown>, participants: Set<str
     dateISO: isoTimestamp(msg.receivedDateTime as string),
     subject: (msg.subject as string) || '(no subject)',
     bodyText: bodyText || '',
+    ...(msg.isDraft === true && body?.contentType !== 'text' ? { ownText: stripHtml(ownHtml(body?.content || '')) } : {}),
     bodyComplete: Boolean(bodyText?.trim()),
     hasAttachments: (msg.hasAttachments as boolean) || false,
     attachmentNames: attachments

@@ -59,6 +59,7 @@ import {
   MEETING_REPLY_PROMPT,
   LEAD_INTAKE_PROMPT,
   MAIL_SORT_PROMPT,
+  MAIL_STEPS_PROMPT,
   MEMORY_CAPTURE_PROMPT,
   MEMORY_LEARN_MAIL_TONE_PROMPT,
   NOTE_CONTINUATION_INSTRUCTIONS,
@@ -474,6 +475,17 @@ export const UTILITY_KIND_SPECS: Record<UtilityKind, UtilityKindSpec> = {
     maxSteps: STRUCTURED_MAX_STEPS,
     maxOutputTokens: 1_500,
     timeoutMs: 45_000,
+    privateRouting: true,
+  },
+  // The steps under a reply (src/lib/email/find-steps.ts): what it promises, pointed at in its own words. It reads mail.
+  mail_steps: {
+    surface: 'drafting',
+    feature: 'mail_steps',
+    requiredParams: [],
+    systemPrompt: () => MAIL_STEPS_PROMPT,
+    maxSteps: STRUCTURED_MAX_STEPS,
+    maxOutputTokens: 900,
+    timeoutMs: 30_000,
     privateRouting: true,
   },
   // Leads (src/lib/leads/reply.ts): the message a person sends back to a caller, for them to copy.

@@ -114,6 +114,8 @@ describe('outcomeRow', () => {
 
   it('a guest\'s call is not the person\'s agent\'s work: not counted', () => {
     expect(outcomeRow({ approval: { ...approval, context: { guest: { id: 'g1' } } }, outcome: 'approved' })).toBeNull()
+    // Nor is a step that came ticked under a reply.
+    expect(outcomeRow({ approval: { ...approval, context: { mailStep: { id: 's1' } } }, outcome: 'approved' })).toBeNull()
   })
 
   it('a row missing its owner or tool is dropped', () => {

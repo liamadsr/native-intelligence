@@ -64,6 +64,7 @@ import { clearComposeDraft, readComposeDraft, writeComposeDraft } from '@/lib/em
 import { asksSomething, followUpChoices, returnDay } from '@/lib/email/returns'
 import { htmlToPlainText, plainTextToHtml } from '@/lib/email/plain-text-to-html'
 import { scheduleSend } from '@/lib/email/send-later'
+import { ownHtml, ownWords, sendWords, stillInvites, stillSays, type MailStep } from '@/lib/email/steps'
 import { queueSend, UNDO_SEND_MS } from '@/lib/email/undo-send'
 import { EmailRecipientInput } from './email-recipient-input'
 import { ComposeEditor, sanitizeComposeHtml, type ComposeEditorHandle } from './compose-editor'
@@ -71,6 +72,7 @@ import { recipientOf } from '@/lib/snippets/fill-ins'
 import { sanitizeEmailHtml } from './email-sanitize'
 import { SEND_PILL, SendLaterButton } from './send-later-button'
 import { formatFileSize } from './email-attachments'
+import { StepTicks } from './lanes/reply-steps'
 import { FollowUpPicker } from './lanes/return-picker'
 import { useModKeyLabel } from '@/lib/hotkeys'
 
@@ -110,9 +112,9 @@ export interface EmailComposerProps {
   /** Ask the chat to draft it (none: Draft with AI only uses a draft that exists). */
   onRequestAiDraft?: () => void
   /** Send was pressed: the composer can close (it goes once the Undo time is up). */
-  onSent?: () => void
+  onSent?: (sent: { steps: readonly MailStep[]; back: Date | null }) => void
   /** It went: the mailbox has it. */
-  onDelivered?: (result: { message_id?: string; thread_id?: string | null }) => void
+  onDelivered?: (result: { message_id?: string; thread_id?: string | null; steps?: MailStep[] }, sent: { steps: readonly MailStep[] }) => void
   /** Undo (or a failed send): open the composer again; what was written is there. */
   onReopen?: () => void
   /** It did not go: what was written is still kept. */
@@ -140,6 +142,8 @@ export interface ComposerWide {
   sendLabel?: string
   /** Words after the button, in place of Later. */
   beside?: ReactNode
+  /** What the reply promises, done with its Send when ticked (lib/email/steps.ts). */
+  steps?: { offered: readonly MailStep[]; ticks: Readonly<Record<string, boolean>>; tick: (id: string, on: boolean) => void; take: (ids: readonly string[]) => void }
   /** An address as people say it: a first name. */
   nameOf: (email: string) => string
 }
@@ -170,6 +174,8 @@ function readFile(file: File): Promise<ComposeAttachmentWire> {
     reader.readAsDataURL(file)
   })
 }
+
+const NO_STEPS: readonly MailStep[] = []
 
 /** An AI draft's words as the editor takes them. */
 function aiDraftHtml(draft: ComposeAiDraft): string {
@@ -249,6 +255,17 @@ export function EmailComposer({
   const backAt = days === undefined ? null : askedBack !== undefined ? askedBack : days && asksSomething(htmlToPlainText(html)) ? followUpChoices(new Date(), days)[0].at : null
   const backAtRef = useRef(backAt)
   backAtRef.current = backAt
+
+  // The steps ticked, and only those the words still promise, with everyone they invite still on the email.
+  const steps = useMemo(() => (start.mode === 'reply' || start.mode === 'replyAll' ? (wide?.steps?.offered ?? NO_STEPS) : NO_STEPS), [start.mode, wide?.steps?.offered])
+  const words = useMemo(() => (steps.length ? ownWords(htmlToPlainText(ownHtml(html))) : ''), [steps, html])
+  const ticks = wide?.steps?.ticks
+  const stepOff = useCallback((s: MailStep) => (!stillSays(words, s.quote) ? 'Your reply no longer says this' : !stillInvites(s.invites, [...to, ...cc, ...bcc]) ? 'Someone it invites is no longer on this email' : null), [words, to, cc, bcc])
+  const ticked = useMemo(() => steps.filter((s) => ticks?.[s.id] && !stepOff(s)), [steps, ticks, stepOff])
+  const tickedRef = useRef(ticked)
+  tickedRef.current = ticked
+  const take = wide?.steps?.take
+  useEffect(() => take?.(ticked.map((s) => s.id)), [take, ticked])
 
   // What is written, kept as it changes: closing the tab keeps it too.
   const back = askedBack && askedBack.toISOString()
@@ -342,7 +359,10 @@ export function EmailComposer({
   const send = useCallback(() => {
     const input = ready(true)
     if (!input) return
-    const body = { ...composeSendBody(input), ...(backAtRef.current ? { follow_up: { kind: 'follow_up', until: backAtRef.current.toISOString() } } : {}) }
+    // What goes is what the button said when it was pressed.
+    const doing = tickedRef.current
+    const sent = { steps: doing, back: backAtRef.current }
+    const body = { ...composeSendBody(input), ...(backAtRef.current ? { follow_up: { kind: 'follow_up', until: backAtRef.current.toISOString() } } : {}), ...(doing.length ? { steps: doing.map((s) => s.id) } : {}) }
     // Kept until it has gone: Undo, or a failed send, opens it again as it was.
     keep(input.editorHtml)
     const label = start.mode === 'forward' ? 'Forwarded' : 'Sent'
@@ -353,11 +373,11 @@ export function EmailComposer({
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(body),
         })
-        const data = (await res.json().catch(() => ({}))) as { error?: unknown; message_id?: string; thread_id?: string | null }
+        const data = (await res.json().catch(() => ({}))) as { error?: unknown; message_id?: string; thread_id?: string | null; steps?: MailStep[] }
         if (!res.ok) throw new Error(typeof data.error === 'string' && data.error ? data.error : 'Could not send the email')
         clearComposeDraft(draftKey)
         toast.success(label)
-        onDelivered?.(data)
+        onDelivered?.(data, sent)
       } catch (err) {
         onSendFailed?.()
         toast.error(err instanceof Error ? err.message : 'Could not send the email', {
@@ -366,7 +386,7 @@ export function EmailComposer({
       }
     }
     if (undoMs <= 0) {
-      onSent?.()
+      onSent?.(sent)
       void go()
       return
     }
@@ -381,7 +401,7 @@ export function EmailComposer({
         },
       },
     })
-    onSent?.()
+    onSent?.(sent)
   }, [ready, keep, start.mode, draftKey, onDelivered, onReopen, onSendFailed, onSent, undoMs])
 
   /** The draft it was filled from is superseded: by the one saved, or the one that goes later. */
@@ -438,6 +458,7 @@ export function EmailComposer({
       try {
         const row = await scheduleSend(body as Parameters<typeof scheduleSend>[0], at)
         if (!row) return
+        if (tickedRef.current.length) toast('The steps under it aren’t done. They only go with Send.')
         dropReplaced(input.replacesDraftId)
         // The wait for an answer starts when it goes, not now.
         if (backAtRef.current && threadId) {
@@ -853,9 +874,10 @@ export function EmailComposer({
         {noReply.length > 0 && notes}
         <div className="mo-body">{message}</div>
         {styling && <div className="mo-format">{formatting}</div>}
+        {steps.length > 0 && <StepTicks steps={steps} ticked={(s) => ticked.includes(s)} off={stepOff} onTick={wide.steps!.tick} />}
         <div className="mo-foot">
           <button type="button" className="mo-go" onClick={send} disabled={!!busy || !!problem} title={problem ?? undefined} data-compose-send="">
-            {wide.sendLabel ?? 'Send'}
+            {ticked.length ? sendWords(ticked) : (wide.sendLabel ?? 'Send')}
             <kbd aria-hidden>{sendKey}</kbd>
           </button>
           {wide.beside ?? <SendLaterButton word disabled={!!busy || !!problem || !accountId} onSchedule={scheduleAt} />}

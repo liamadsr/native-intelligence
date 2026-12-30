@@ -61,6 +61,10 @@ import { startUnsubscribe, useUnsubscribeStatus } from '@/lib/email/unsubscribe-
 import type { UnsubscribeOffer } from '@/lib/email/unsubscribe-offer'
 import { UnsubscribeButton, UnsubscribeMenuItem } from './unsubscribe-button'
 import { toastRemovalFailed } from '@/lib/email/archive-failure'
+import { DayBeside, StepResults } from './lanes/reply-steps'
+import { howStepsWent, useSteps } from './lanes/use-steps'
+import type { MailStep } from '@/lib/email/steps'
+import { returnDay } from '@/lib/email/returns'
 import { OPEN_ICONS, OpenEmail, OpenMenuItem, WaitWords, type OpenEmailFrame } from './lanes/open-email'
 
 interface EmailLabel {
@@ -429,10 +433,20 @@ export function EmailThreadDetail({
   const composerRef = useRef<HTMLDivElement>(null)
   // What was sent here a moment ago and can still be taken back: its draft's id, or '' for one written here.
   const [sending, setSending] = useState<string | null>(null)
+  // Sent from here: what went with it, until another email is open.
+  const [sent, setSent] = useState<{ steps: readonly MailStep[]; back: Date | null } | null>(null)
   useEffect(() => {
     setCompose(null)
     setSending(null)
+    setSent(null)
   }, [threadId])
+  const aliveRef = useRef(true)
+  useEffect(() => {
+    aliveRef.current = true
+    return () => {
+      aliveRef.current = false
+    }
+  }, [])
   const openCompose = useCallback((mode: OpenCompose['mode'], message: EmailMessageData) => {
     setCompose({ mode, messageId: message.id })
     // Into view once it has drawn (the thread can be long).
@@ -674,6 +688,17 @@ export function EmailThreadDetail({
   // Set again below, for the email on screen: Return never acts on the one just left.
   reviewRef.current = null
 
+  const readyDraft = !scheduledAt && !loading ? ([...(thread?.messages ?? [])].reverse().find((m) => m.isDraft && !m.hasAttachments) ?? null) : null
+  const newestSent = [...(thread?.messages ?? [])].reverse().find((m) => !m.isDraft)
+  const steps = useSteps({
+    on: !!open && !loading,
+    threadId,
+    accountId: thread?.accountId ?? accountId ?? null,
+    draftId: readyDraft?.id ?? null,
+    open: !!compose || (!!open?.back?.now && open.back.kind === 'follow_up'),
+    mine: !!newestSent && ownAddressSet.has(newestSent.from.email?.trim().toLowerCase() ?? ''),
+  })
+
   if (open && (loading || !thread)) {
     return (
       <div className="mo ph-no-capture" data-mail-open="">
@@ -803,7 +828,7 @@ export function EmailThreadDetail({
     `/api/account/email/threads/${encodeURIComponent(threadId)}/invite?message=${encodeURIComponent(message.id)}&name=${encodeURIComponent(file.name)}`
 
   if (open) {
-    const sent = thread.messages.filter((m) => !m.isDraft)
+    const mails = thread.messages.filter((m) => !m.isDraft)
     const mine = (m: EmailMessageData | undefined) => !!m && ownAddressSet.has(m.from.email?.trim().toLowerCase() ?? '')
     const unanswered = !!open.back?.now && open.back.kind === 'follow_up' && mine(latest)
     // One with files, or one that goes later, is sent as it is: the message card has it.
@@ -821,7 +846,10 @@ export function EmailThreadDetail({
     const shown = compose ?? (unanswered && reviewable && about ? { mode: 'reply' as const, messageId: about.id, draftId: reviewable.id } : null)
     const shownDraft = inCompose ?? (shown && !compose ? reviewable : null)
     const source = shown ? (thread.messages.find((m) => m.id === shown.messageId) ?? null) : null
-    reviewRef.current = shown ? null : (review ?? (unanswered && !held.length && !leaving ? () => void writeFollowUp() : null))
+    const booking = (shown ? steps.offered : [...steps.settled, ...(sent?.steps ?? [])]).find((s) => s.at)
+    const holds = !booking ? null : booking.status === 'done' ? 'booked' : booking.status === 'failed' || booking.status === 'left' || (shown && !steps.taken.includes(booking.id)) ? null : 'held'
+    const next = sent && !shown ? (open.next ?? null) : null
+    reviewRef.current = next ? next.open : shown ? null : (review ?? (unanswered && !held.length && !leaving ? () => void writeFollowUp() : null))
     const people = threadPeople(thread.messages, ownAddressSet)
     const nameOf = (email: string) => people.find((p) => p.email === email)?.label ?? email
     const others = replyTarget ? new Set([...replyTarget.to, ...replyTarget.cc].map((r) => r.email?.trim().toLowerCase()).filter((e) => e && !ownAddressSet.has(e) && e !== replyTarget.from.email?.trim().toLowerCase())) : new Set()
@@ -834,7 +862,7 @@ export function EmailThreadDetail({
           threadId={threadId}
           accountId={thread.accountId ?? accountId ?? null}
           subject={thread.subject}
-          messages={sent}
+          messages={mails}
           own={ownAddressSet}
           onBack={() => onClose?.()}
           onDone={() => void handleArchive()}
@@ -882,6 +910,19 @@ export function EmailThreadDetail({
           writing={writing}
           onReply={replyTarget ? () => openCompose('reply', replyTarget) : null}
           onReplyAll={replyTarget && others.size > 0 ? () => openCompose('replyAll', replyTarget) : null}
+          aside={booking?.at && (shown || sent) ? <DayBeside key={booking.id} at={booking.at} who={nameOf(about?.from.email ?? '')} state={holds} /> : null}
+          after={!shown && (sent || steps.settled.length > 0) ? (
+            <>
+              <StepResults going={sending !== null ? (sent?.steps ?? []) : []} model={steps} />
+              {sent && (
+                <div className="mo-foot mo-foot-bare mo-next">
+                  {next && <button type="button" className="mo-go" onClick={next.open}>Next: {next.name} <kbd aria-hidden>↵</kbd></button>}
+                  {sent.back && <span className="ml-quiet">Comes back {returnDay(sent.back)} if there’s no answer</span>}
+                </div>
+              )}
+            </>
+          ) : null}
+          sent={!!sent}
           composer={shown && source && (
             <div ref={composerRef}>
               <EmailComposer
@@ -899,16 +940,34 @@ export function EmailThreadDetail({
                 // A follow-up that is in the way is not being written: Mail stays as it is until it goes or waits.
                 onClose={() => setCompose(null)}
                 onDiscard={() => (shownDraft ? setDiscarding(shownDraft.id) : setCompose(null))}
-                onSent={() => {
+                onSent={(went) => {
                   setSending(shownDraft?.id ?? '')
+                  setSent(went)
                   setCompose(null)
                 }}
                 onReopen={() => {
-                  if (shownThreadRef.current === sentOn) setSending(null)
+                  if (shownThreadRef.current === sentOn) {
+                    setSending(null)
+                    setSent(null)
+                  }
                   reopenCompose()
                 }}
-                onSendFailed={() => shownThreadRef.current === sentOn && setSending(null)}
-                onDelivered={() => {
+                onSendFailed={() => {
+                  if (shownThreadRef.current !== sentOn) return
+                  setSending(null)
+                  setSent(null)
+                }}
+                onDelivered={(went, asked) => {
+                  const here = () => shownThreadRef.current === sentOn && aliveRef.current
+                  if (asked.steps.length) {
+                    if (here()) steps.settle(went.steps ?? [])
+                    void howStepsWent(sentOn, asked.steps, went.steps ?? []).then((ends) => {
+                      const wrong = ends.find((s) => s.status !== 'done')
+                      if (here()) steps.settle(ends)
+                      // Another email is open by now: it is said, not only shown.
+                      else if (wrong) toast.error(`Sent, but “${wrong.title}” ${wrong.status === 'failed' ? 'isn’t done' : 'may not be done'}. ${wrong.problem ?? ''}`)
+                    })
+                  }
                   onDraftSent?.(sentOn)
                   if (shownThreadRef.current === sentOn) void Promise.resolve(loadThread({ background: true })).finally(() => shownThreadRef.current === sentOn && setSending(null))
                 }}
@@ -921,6 +980,7 @@ export function EmailThreadDetail({
                 }}
                 wide={{
                   fromDraft: !!shownDraft,
+                  ...(shownDraft && shownDraft.id === readyDraft?.id ? { steps } : {}),
                   nameOf,
                   ...(unanswered
                     ? { sendLabel: 'Send follow-up', beside: open.onWait && open.onStopWaiting ? <WaitWords days={open.followUpDays ?? 3} onWait={open.onWait} onStop={open.onStopWaiting} /> : undefined }
