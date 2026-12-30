@@ -173,6 +173,9 @@ export interface ThreadKeyActions {
   forward: () => void
   /** Return, in Mail's lanes: open the reply that is ready, or write the follow-up. False: neither is there. */
   review?: () => boolean
+  /** Whether Return, and the reply keys, have anything to do now. */
+  canReview?: () => boolean
+  canReply?: () => boolean
 }
 
 /** The composer open on the thread: which kind, on which message. */
@@ -477,12 +480,14 @@ export function EmailThreadDetail({
   ownRef.current = ownAddresses
   useEffect(() => {
     if (!keyActionsRef) return
+    // Nothing is answered from Junk: the person says it isn't first.
+    const target = () => (junkRef.current ? null : replyTargetOf(threadRef.current?.messages ?? [], new Set((ownRef.current ?? []).map((a) => a.trim().toLowerCase()))))
     const on = (mode: OpenCompose['mode']) => () => {
-      const target = replyTargetOf(threadRef.current?.messages ?? [], new Set((ownRef.current ?? []).map((a) => a.trim().toLowerCase())))
-      if (target) openCompose(mode, target)
+      const to = target()
+      if (to) openCompose(mode, to)
     }
     keyActionsRef.current = {
-      archive: () => void handleArchive(),
+      archive: () => (spamRef.current ? undefined : void handleArchive()),
       reply: on('reply'),
       replyAll: on('replyAll'),
       forward: on('forward'),
@@ -491,6 +496,8 @@ export function EmailThreadDetail({
         act?.()
         return !!act
       },
+      canReview: () => !!reviewRef.current,
+      canReply: () => !!target(),
     }
     return () => {
       keyActionsRef.current = null
@@ -499,6 +506,13 @@ export function EmailThreadDetail({
 
   // A follow-up nobody has written yet (its own was thrown away, or drafting was off that day).
   const reviewRef = useRef<(() => void) | null>(null)
+  const junkRef = useRef(false)
+  const spamRef = useRef(false)
+  // The list says so a moment later: the person's word counts now.
+  const [cleared, setCleared] = useState<string | null>(null)
+  const inSpam = !!open?.inSpam && cleared !== threadId
+  spamRef.current = inSpam
+  junkRef.current = !!open && (inSpam || thread?.trust === 'suspicious')
   const [writing, setWriting] = useState(false)
   const [showTags, setShowTags] = useState(false)
   const [discarding, setDiscarding] = useState<string | null>(null)
@@ -699,6 +713,16 @@ export function EmailThreadDetail({
     mine: !!newestSent && ownAddressSet.has(newestSent.from.email?.trim().toLowerCase() ?? ''),
   })
 
+  const notJunk = async () => {
+    const id = threadId
+    const res = await fetch(`/api/account/email/threads/${encodeURIComponent(id)}/junk`, { method: 'DELETE' }).catch(() => null)
+    if (!res?.ok) return void toast.error(((await res?.json().catch(() => null)) as { error?: string } | null)?.error ?? 'Couldn’t bring it back. Try again.')
+    toast.success('Back in your inbox')
+    setCleared(id)
+    onThreadUpdate?.({ type: 'restore', threadId: id })
+    if (shownThreadRef.current === id) loadThread({ background: true })
+  }
+
   if (open && (loading || !thread)) {
     return (
       <div className="mo ph-no-capture" data-mail-open="">
@@ -761,7 +785,8 @@ export function EmailThreadDetail({
   // what listen mode reads, and so its key.
   const latest = [...thread.messages].reverse().find((message) => !message.isDraft)
   // What the reply row and R answer: the newest message someone else sent.
-  const replyTarget = replyTargetOf(thread.messages, ownAddressSet)
+  const junk = !!open && (inSpam || thread.trust === 'suspicious')
+  const replyTarget = junk ? null : replyTargetOf(thread.messages, ownAddressSet)
   const onComposeRequest = openCompose
   const composeSource = compose ? thread.messages.find((m) => m.id === compose.messageId) ?? null : null
   // The thread's newest AI draft (an agent's or the chat's), for the composer's Draft with AI.
@@ -867,7 +892,8 @@ export function EmailThreadDetail({
           onBack={() => onClose?.()}
           onDone={() => void handleArchive()}
           hrefs={(m) => ({ attachmentHref: attachmentHref(m), inviteHref: inviteHref(m) })}
-          tags={(showTags || !!thread.trust || !!offer || threadLabels.length > 0) && (
+          junk={junk ? { inSpam, onNot: notJunk, onDelete: handleTrash } : null}
+          tags={!junk && (showTags || !!thread.trust || !!offer || threadLabels.length > 0) && (
             <>
               {tagsRow}
               <ThreadMentionShares threadIndexId={thread.indexId ?? null} providerThreadId={threadId} />

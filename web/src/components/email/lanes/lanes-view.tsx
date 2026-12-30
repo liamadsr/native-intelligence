@@ -8,23 +8,25 @@
  *
  * Keys (when Mail has them): 1 to 9 a lane, J K the line, Return opens, E done,
  * Z undo, H snooze, ⌘⇧H back if nobody answers, L another lane, T a task, S star, U unread, / search, ? these.
- * L, T, S, Z and the lanes work with an email open too.
+ * H, L, T, Z and ⌘⇧H work with an email open too. ⌘K lists what can be done, and pressed again it is the app's own search.
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { ArrowLeft, Search, SquarePen, X } from 'lucide-react'
 import { AgentOrb } from '@/components/agent-orb/agent-orb'
 import { toggleColumn } from '@/app/account/(dashboard)/side-panels/side-panel-store'
 import { OTHER_GROUPS } from '@/lib/email/lanes'
-import { comingBack, firstName, restLine, senderName } from '@/lib/email/lane-words'
+import { comingBack, firstName, isAway, restLine, senderName } from '@/lib/email/lane-words'
 import { startUnsubscribe } from '@/lib/email/unsubscribe-flow'
 import type { UnsubscribeOffer } from '@/lib/email/unsubscribe-offer'
+import { openSearch } from '@/lib/chat/open-search'
 import { openTaskComposer } from '@/lib/create/open-create'
 import { emailTaskLabel, taskTitleFor } from '@/lib/entities/actions'
-import { anotherLayerOwnsKeys, SEQUENCE_MS } from '@/lib/hotkeys'
+import { anotherLayerOwnsKeys, SEQUENCE_MS, useModKeyLabel } from '@/lib/hotkeys'
 import { toast } from '@/lib/toast'
 import { cn } from '@/lib/utils'
 import { LaneRow } from './lane-row'
-import { MailKeys, MailOverlay, MailPicker } from './mail-overlay'
+import type { ThreadKeyActions } from '../email-thread-detail'
+import { MailKeys, MailOverlay, MailPicker, type PickItem } from './mail-overlay'
 import { FollowUpPicker, SnoozePicker } from './return-picker'
 import { threadUrl, type LanesModel, type LaneThread } from './use-lanes'
 
@@ -54,16 +56,18 @@ export interface LanesViewProps {
   onFolder: (folder: string) => void
   /** An email that is open leaves: the next one opens. */
   onLeave: (threadId: string) => void
+  /** What can be done to the open email (email-thread-detail.tsx). */
+  threadActions: RefObject<ThreadKeyActions | null>
   /** Shown where there is no mail at all. */
   empty: ReactNode
 }
 
-export function LanesView({ model, lane, onLane, openId, onOpen, onListed, search, onSearch, results, rootRef, chatButton, snoozed, onFolder, onLeave, empty }: LanesViewProps) {
+export function LanesView({ model, lane, onLane, openId, onOpen, onListed, search, onSearch, results, rootRef, chatButton, snoozed, onFolder, onLeave, threadActions, empty }: LanesViewProps) {
   const { lanes, threads, fill } = model
   const [cursor, setCursor] = useState<string | null>(null)
   const [whole, setWhole] = useState<ReadonlySet<string>>(new Set())
   const [rows, setRows] = useState(PAGE_ROWS)
-  const [over, setOver] = useState<'keys' | 'done' | 'move' | 'snooze' | 'back' | null>(null)
+  const [over, setOver] = useState<'keys' | 'commands' | 'done' | 'move' | 'snooze' | 'back' | null>(null)
   const [putting, setPutting] = useState<LaneThread | null>(null)
   const [searching, setSearching] = useState(!!search)
   const scroller = useRef<HTMLDivElement>(null)
@@ -126,6 +130,10 @@ export function LanesView({ model, lane, onLane, openId, onOpen, onListed, searc
     setPutting(t)
     setOver('snooze')
   }, [])
+  const move = (t: LaneThread) => {
+    setPutting(t)
+    setOver('move')
+  }
 
   const unsubscribe = useCallback(async (t: LaneThread) => {
     const res = await fetch(`/api/account/email/threads/${encodeURIComponent(t.provider_thread_id)}${t.account_id ? `?accountId=${encodeURIComponent(t.account_id)}` : ''}`).catch(() => null)
@@ -157,12 +165,12 @@ export function LanesView({ model, lane, onLane, openId, onOpen, onListed, searc
       if (e.key === 'k' || e.key === 'ArrowUp') return goTo(drawn[at - 1]), true
       if (e.key === 'Enter') return onOpen(t), true
       // Held down, it is still one email.
-      if (e.key === 'e' && !t.tidied) return e.repeat || finish(t), true
+      if (e.key === 'e' && !isAway(t)) return e.repeat || finish(t), true
       if (e.key === 'u') return void model.flag(t, 'read'), true
       if (e.key === 's') return void model.flag(t, 'star'), true
     }
-    if (e.key === 'h' && !t.tidied) return snooze(t), true
-    if (e.key === 'l' && !t.tidied) return setOver('move'), true
+    if (e.key === 'h' && !isAway(t)) return snooze(t), true
+    if (e.key === 'l' && !isAway(t)) return move(t), true
     if (e.key === 't') return makeTask(t), true
     return false
   }
@@ -170,12 +178,20 @@ export function LanesView({ model, lane, onLane, openId, onOpen, onListed, searc
   const bring = useRef<() => boolean>(() => false)
   bring.current = () => {
     const t = openId ? threads.find((x) => x.provider_thread_id === openId) : search ? null : current
-    if (!t || t.tidied || (document.activeElement as HTMLElement | null)?.closest('[data-email-composer]')) return false
+    if (!t || isAway(t) || (document.activeElement as HTMLElement | null)?.closest('[data-email-composer]')) return false
     if (!t.to) toast.info('That’s for an email you sent last. Press H to snooze this one.')
     else {
       setPutting(t)
       setOver('back')
     }
+    return true
+  }
+  // ⌘K: what can be done here. From a reply being written it is the app's search, as anywhere.
+  const commandsOn = useRef<() => boolean>(() => false)
+  commandsOn.current = () => {
+    if (over || (document.activeElement as HTMLElement | null)?.closest('[data-email-composer], input, textarea')) return false
+    setPutting(openId ? (threads.find((x) => x.provider_thread_id === openId) ?? null) : search ? null : current)
+    setOver('commands')
     return true
   }
   const folderRef = useRef(onFolder)
@@ -187,6 +203,11 @@ export function LanesView({ model, lane, onLane, openId, onOpen, onListed, searc
       const mine = e.target instanceof Node && (frame?.contains(e.target) || e.target === document.body)
       if (e.defaultPrevented || !mine || anotherLayerOwnsKeys(e)) return
       if ((e.metaKey || e.ctrlKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === 'h' && bring.current()) {
+        e.preventDefault()
+        e.stopPropagation()
+        return
+      }
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && !e.repeat && e.key.toLowerCase() === 'k' && commandsOn.current()) {
         e.preventDefault()
         e.stopPropagation()
         return
@@ -244,11 +265,60 @@ export function LanesView({ model, lane, onLane, openId, onOpen, onListed, searc
 
   const doneThreads = useMemo(() => threads.filter((t) => t.tidied), [threads])
   const batch = doneThreads[0]?.tidied ?? null
-  const others = threads.filter((t) => lanes.some((l) => l.id === t.lane && l.id !== 'needs')).length - doneThreads.length
+  const others = threads.filter((t) => !isAway(t) && lanes.some((l) => l.id === t.lane && l.id !== 'needs')).length
   const rest = picked === 'needs' && !search ? restLine(others, doneThreads.length) : null
-  const moving = over === 'move' ? (openId ? threads.find((t) => t.provider_thread_id === openId) : current) : null
+  const moving = over === 'move' ? putting : null
   const comes = picked === 'needs' && !drawn.length ? comingBack(waiting) : null
   const nothing = model.ready && threads.length === 0
+
+  const [find, bringKeys] = [useModKeyLabel('K'), useModKeyLabel('⇧H')]
+  const commands = (): PickItem[] => {
+    // The email it opened on: a list that moves underneath doesn't change what Done is about.
+    const t = putting && (threads.find((x) => x.provider_thread_id === putting.provider_thread_id) ?? null)
+    const open = openId ? threadActions.current : null
+    const list: PickItem[] = []
+    const add = (id: string, label: string, hint: string | undefined, onPick: () => void) => list.push({ id, label, hint, onPick })
+    if (open?.canReview?.()) add('review', 'Review the reply', '↵', () => void open.review?.())
+    else if (t && !openId) add('open', t.held ? 'Review the reply' : 'Open the email', '↵', () => onOpen(t))
+    if (open?.canReply?.()) {
+      add('reply', 'Reply', 'R', open.reply)
+      add('reply-all', 'Reply all', 'A', open.replyAll)
+      add('forward', 'Forward', 'F', open.forward)
+    }
+    if (t && !isAway(t)) {
+      add('done', 'Done', 'E', () => (open ? open.archive() : finish(t)))
+      add('snooze', 'Snooze', 'H', () => snooze(t))
+    }
+    if (t) add('task', 'Make a task', 'T', () => makeTask(t))
+    if (t && !isAway(t)) {
+      add('move', 'Move to another lane', 'L', () => move(t))
+      if (t.to) add('back', 'Bring back if no answer', bringKeys, () => { setPutting(t); setOver('back') })
+    }
+    if (t && !openId) {
+      add('star', t.is_starred ? 'Unstar' : 'Star', 'S', () => void model.flag(t, 'star'))
+      add('unread', t.is_unread ? 'Mark read' : 'Mark unread', 'U', () => void model.flag(t, 'read'))
+    }
+    if (!snoozed) add('snoozed', 'Go to Snoozed', 'G S', () => onFolder('snoozed'))
+    if (!openId) {
+      lanes.forEach((l, i) => (snoozed || l.id !== picked) && add(`lane-${l.id}`, `Go to ${l.name}`, i < 9 ? String(i + 1) : undefined, () => {
+        if (snoozed) onFolder('inbox')
+        endSearch()
+        pickLane(l.id)
+      }))
+      add('search', 'Search mail', '/', () => rootRef.current?.dispatchEvent(new Event('ni:mail-search')))
+    }
+    add('new', 'New email', 'C', () => document.dispatchEvent(new Event('open-create-email')))
+    if (batch) add('did', 'See what’s done', undefined, () => setOver('done'))
+    add('undo', 'Undo', 'Z', () => model.undoLast())
+    add('keys', 'Mail keys', '?', () => setOver('keys'))
+    list.push({ id: 'everything', label: 'Search everything', hint: find, always: true, onPick: searchAll })
+    return list
+  }
+  // The app's own palette, once this one is gone.
+  const searchAll = () => {
+    setOver(null)
+    requestAnimationFrame(() => requestAnimationFrame(() => openSearch()))
+  }
 
   const row = (t: LaneThread) => (
     <LaneRow
@@ -425,6 +495,19 @@ export function LanesView({ model, lane, onLane, openId, onOpen, onListed, searc
           on={!!putting.back}
           onClose={() => setOver(null)}
           onPick={(until) => void putOff(putting, until && { kind: 'follow_up', until }, () => leave(putting))}
+        />
+      )}
+      {over === 'commands' && (
+        <MailPicker
+          label="What do you want to do?"
+          placeholder="What do you want to do?"
+          items={commands()}
+          onClose={() => setOver(null)}
+          onKey={(e) => {
+            if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== 'k') return false
+            if (!e.repeat) searchAll()
+            return true
+          }}
         />
       )}
       {over === 'keys' && <MailKeys onClose={() => setOver(null)} />}

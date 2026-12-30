@@ -56,3 +56,10 @@ describe('under Nothing needs you', () => {
     expect(restLine(0, 0)).toBeNull()
   })
 })
+
+it('says why an email is in Junk, from what is in it', async () => {
+  const { isAway, junkWords } = await import('../lane-words')
+  expect(junkWords({ from: 'help@acct.example', text: 'Confirm your password', inSpam: true })).toEqual({ lead: 'In Spam.', why: 'It looks like someone pretending to be a person or a company they aren’t. It came from help@acct.example. It mentions a password.' })
+  expect(junkWords({ from: null, text: 'Hello', inSpam: false })).toEqual({ lead: 'This looks like junk.', why: 'It looks like someone pretending to be a person or a company they aren’t.' })
+  expect([isAway({ folder: 'spam' }), isAway({ tidied: 'b' }), isAway({ folder: 'inbox' })]).toEqual([true, true, false])
+})

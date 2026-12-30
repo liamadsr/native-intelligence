@@ -35,6 +35,8 @@ let person: unknown
 let steps: Array<Record<string, unknown>>
 /** How the server says a send went. */
 let went: Record<string, unknown>
+let trust: string | null
+let summary: string | null
 let root: Root
 let box: HTMLDivElement
 const keys = createRef<{ review?: () => boolean } | null>() as { current: { review?: () => boolean } | null }
@@ -61,20 +63,23 @@ beforeEach(() => {
   posts = []
   steps = []
   went = {}
+  trust = summary = null
   person = { contact: null, last_call: null, deal: null, task: null }
   messages = [msg('a', ME, 1, 'When?'), msg('b', THEO, 2, 'Soon.'), msg('c', ME, 3, 'Which day?'), msg('d', THEO, 4, 'I will look.'), msg('e', THEO, 5, 'Would the 12th work?')]
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
     const json = (b: unknown) => new Response(JSON.stringify(b), { status: 200, headers: { 'content-type': 'application/json' } })
+    if (init?.method === 'DELETE') return posts.push([`DELETE ${url}`, {}]), json({ ok: true })
     if (init?.method === 'POST') {
       posts.push([url, JSON.parse(String(init.body ?? '{}')) as Record<string, unknown>])
       if (url.endsWith('/steps')) {
         const body = posts.at(-1)![1]
         return json({ steps: body.draft ? steps : body.retry ? [{ ...steps[0], status: 'done' }] : [] })
       }
+      if (url.endsWith('/summary')) return json({ summary })
       return json(/\/send$/.test(url) ? went : {})
     }
     if (url.includes('/person')) return json(person)
-    return json({ threadId: 't', accountId: 'box', mailboxEmail: ME.email, indexId: null, subject: 'Site visit', messages, drafts: messages.filter((m) => m.isDraft).map((m) => ({ provider_draft_id: m.id })), contact: null, metadata: { needs_reply: false, auto_classified: null, linked_capture_id: null } })
+    return json({ threadId: 't', accountId: 'box', mailboxEmail: ME.email, indexId: null, subject: 'Site visit', messages, drafts: messages.filter((m) => m.isDraft).map((m) => ({ provider_draft_id: m.id })), contact: null, trust, metadata: { needs_reply: false, auto_classified: null, linked_capture_id: null } })
   }))
   Element.prototype.scrollIntoView = () => {}
   box = document.body.appendChild(document.createElement('div'))
@@ -251,4 +256,39 @@ it('Undo takes the steps back with the email', async () => {
   await flush()
   expect(sendWords()).toBe('Send and do both')
   expect(posts.some(([u]) => /send$/.test(u))).toBe(false)
+})
+
+it('a long thread says where it stands; a shorter one, what they want', async () => {
+  summary = 'The 12th is agreed. Theo wants a time.'
+  messages = messages.map((m) => ({ ...m, id: `long-${m.id}` }))
+  await show()
+  expect(box.querySelector('.mo-sub')?.textContent).toBe(summary)
+  expect(posts.filter(([u]) => u.endsWith('/summary'))).toHaveLength(1)
+  posts = []
+  messages = messages.slice(0, 4)
+  await act(async () => root.unmount())
+  root = createRoot(box)
+  await show()
+  expect(box.querySelector('.mo-sub')?.textContent).toBe('Wants a day for the visit')
+  expect(posts.some(([u]) => u.endsWith('/summary'))).toBe(false)
+})
+
+it('junk says why first, its words are only words, and nothing answers it', async () => {
+  trust = 'suspicious'
+  messages = [{ ...msg('j', { name: 'Billing Support', email: 'help@acct.example' }, 5, ''), bodyHtml: '<style>a{}</style><p>Confirm your password at <a href="https://bad.example">this page</a></p><img src="https://bad.example/x.png">' as never, attachments: [{ name: 'form.html', size: 1, mimeType: 'text/html' }] as never }]
+  await show(frame({ inSpam: true }))
+  expect(box.querySelector('.mo-junk')?.textContent).toContain('In Spam. It looks like someone pretending to be a person or a company they aren’t. It came from help@acct.example. It mentions a password.')
+  expect(box.querySelector('.mo-plain')?.textContent?.trim()).toBe('Confirm your password at this page')
+  expect(box.querySelector('.mo-mail a, .mo-mail img, iframe')).toBeNull()
+  expect(box.textContent).not.toContain('form.html')
+  expect(button('Reply')).toBeUndefined()
+  expect(box.querySelector('[aria-label=Done], [aria-label=Snooze]')).toBeNull()
+  const act_ = keys.current as unknown as { reply: () => void; canReply: () => boolean }
+  expect(act_.canReply()).toBe(false)
+  await act(async () => act_.reply())
+  expect(box.querySelector('[data-editor]')).toBeNull()
+  trust = null
+  await press(button('Not junk'))
+  expect(posts.map(([u]) => u)).toContain('DELETE /api/account/email/threads/t/junk')
+  expect(box.querySelector('.mo-junk')).toBeNull()
 })

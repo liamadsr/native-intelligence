@@ -15,11 +15,13 @@ import { PopoverClose } from '@radix-ui/react-popover'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { formatDealValue } from '@/lib/crm/deal-format'
 import { getJsonOnce } from '@/lib/email/inflight-get'
-import { dayRange, laneTime, peopleIn, usuallyAnswers } from '@/lib/email/lane-words'
+import { dayRange, junkWords, laneTime, peopleIn, usuallyAnswers } from '@/lib/email/lane-words'
+import { htmlToPlainText } from '@/lib/email/plain-text-to-html'
 import type { MailPerson } from '@/lib/email/mail-person'
 import { sinceDay, type ReturnKind } from '@/lib/email/returns'
 import { openEntity } from '@/lib/entities/actions'
 import { cn } from '@/lib/utils'
+import { useThreadSummary } from './use-thread-summary'
 import { fullDate, MessageBody, messageSnippet, recipientsLabel, type EmailMessageData } from '../email-message'
 
 /** What the page knows of the email that the thread itself doesn't say. */
@@ -28,6 +30,8 @@ export interface OpenEmailFrame {
   at: { n: number; of: number } | null
   ask: string | null
   back: { kind: ReturnKind; until: string; now: boolean } | null
+  /** It is in the mailbox's Spam. */
+  inSpam?: boolean
   /** Days an email that asks something waits for its answer; null: it doesn't come back by itself; undefined: not known yet. */
   followUpDays: number | null | undefined
   /** Once this one is answered: the one to read after it. */
@@ -55,6 +59,8 @@ interface OpenEmailProps {
   onDone: () => void
   /** The rest, behind "…". */
   menu: ReactNode
+  /** It looks like phishing: said first, and nothing in it can be pressed. */
+  junk?: { inSpam: boolean; onNot: () => Promise<void>; onDelete: () => void } | null
   /** Tags, warnings and shares, when there are any to show. */
   tags: ReactNode
   /** What is being written, in the thread's place for it. */
@@ -78,10 +84,12 @@ interface OpenEmailProps {
   hrefs: (m: EmailMessageData) => Pick<Parameters<typeof MessageBody>[0], 'attachmentHref' | 'inviteHref'>
 }
 
-export function OpenEmail({ frame, threadId, accountId, subject, messages, own, onBack, onDone, menu, tags, composer, draft, heldDraft, onWriteFollowUp, writing, onReply, onReplyAll, after, sent, aside, foot, hrefs }: OpenEmailProps) {
+export function OpenEmail({ frame, threadId, accountId, subject, messages, own, onBack, onDone, menu, junk, tags, composer, draft, heldDraft, onWriteFollowUp, writing, onReply, onReplyAll, after, sent, aside, foot, hrefs }: OpenEmailProps) {
   const isOwn = (m: EmailMessageData) => own.has(m.from.email?.trim().toLowerCase() ?? '')
   const last = messages[messages.length - 1] ?? null
   const unanswered = !!frame.back?.now && frame.back.kind === 'follow_up' && !!last && isOwn(last)
+  // A long thread says where it stands; a short one, what the sender wants.
+  const line = useThreadSummary(threadId, accountId, junk ? 0 : messages.length, last?.id ?? null) ?? frame.ask
   const [unfolded, setUnfolded] = useState(false)
   // The line that was pressed is gone: the keys, and the space bar, are the email's now.
   const scroller = useRef<HTMLDivElement>(null)
@@ -119,13 +127,18 @@ export function OpenEmail({ frame, threadId, accountId, subject, messages, own, 
         {frame.at && <span className="ml-quiet">{frame.at.n} of {frame.at.of}</span>}
       </header>
       <div className="mo-tools">
-        <button type="button" className="ml-icon" aria-label="Done" title="Done (E)" onClick={onDone}>
-          <Check aria-hidden />
-        </button>
-        {frame.onSnooze && (
-          <button type="button" className="ml-icon" aria-label="Snooze" title="Snooze (H)" onClick={frame.onSnooze}>
-            <Clock aria-hidden />
-          </button>
+        {/* One in Spam is neither done nor put off. */}
+        {!junk?.inSpam && (
+          <>
+            <button type="button" className="ml-icon" aria-label="Done" title="Done (E)" onClick={onDone}>
+              <Check aria-hidden />
+            </button>
+            {frame.onSnooze && (
+              <button type="button" className="ml-icon" aria-label="Snooze" title="Snooze (H)" onClick={frame.onSnooze}>
+                <Clock aria-hidden />
+              </button>
+            )}
+          </>
         )}
         <Popover>
           <PopoverTrigger asChild>
@@ -145,7 +158,8 @@ export function OpenEmail({ frame, threadId, accountId, subject, messages, own, 
       <div ref={scroller} tabIndex={-1} className="mo-scroll">
         <article className="mo-column">
           <h1 className="mo-title">{subject || 'No subject'}</h1>
-          {unanswered ? <p className="mo-sub mo-late">No answer since {sinceDay(last.date)}</p> : frame.ask && <p className="mo-sub">{frame.ask}</p>}
+          {unanswered ? <p className="mo-sub mo-late">No answer since {sinceDay(last.date)}</p> : !junk && line && <p className="mo-sub">{line}</p>}
+          {junk && last && <Junk key={threadId} message={last} {...junk} />}
           {tags}
           <div className="mo-mails">
             {folded ? (
@@ -155,9 +169,9 @@ export function OpenEmail({ frame, threadId, accountId, subject, messages, own, 
                 <span className="mo-line-when">{dayRange(earlier[0].date, earlier[earlier.length - 1].date)}</span>
               </button>
             ) : (
-              earlier.map((m) => <Mail key={m.id} message={m} own={own} shut={isShut(m)} onToggle={() => setShut((s) => ({ ...s, [m.id]: !isShut(m) }))} hrefs={hrefs} />)
+              earlier.map((m) => <Mail key={m.id} message={m} own={own} shut={isShut(m)} onToggle={() => setShut((s) => ({ ...s, [m.id]: !isShut(m) }))} hrefs={hrefs} plain={!!junk} />)
             )}
-            {last && <Mail message={last} own={own} shut={isShut(last)} onToggle={messages.length > 1 || composer ? () => setShut((s) => ({ ...s, [last.id]: !isShut(last) })) : undefined} hrefs={hrefs} />}
+            {last && <Mail message={last} own={own} shut={isShut(last)} onToggle={messages.length > 1 || composer ? () => setShut((s) => ({ ...s, [last.id]: !isShut(last) })) : undefined} hrefs={hrefs} plain={!!junk} />}
           </div>
 
           {heldDraft}
@@ -174,7 +188,7 @@ export function OpenEmail({ frame, threadId, accountId, subject, messages, own, 
             </button>
           )}
           {after}
-          {!composer && !draft && !heldDraft && !sent && (
+          {!composer && !draft && !heldDraft && !sent && !junk && (
             <div className="mo-foot mo-foot-bare">
               {onWriteFollowUp ? (
                 <button type="button" className="mo-go" disabled={writing} onClick={onWriteFollowUp}>
@@ -219,7 +233,25 @@ export function WaitWords({ days, onWait, onStop }: { days: number; onWait: (day
   )
 }
 
-function Mail({ message: m, own, shut, onToggle, hrefs }: { message: EmailMessageData; own: ReadonlySet<string>; shut: boolean; onToggle?: () => void; hrefs: OpenEmailProps['hrefs'] }) {
+/** The email's words alone: no links, no pictures, no files. */
+const plainWords = (m: EmailMessageData) =>
+  m.bodyText?.trim() ? m.bodyText : htmlToPlainText((m.bodyHtml ?? '').replace(/<(style|script|head)[\s\S]*?<\/\1>/gi, ' '))
+
+function Junk({ message, inSpam, onNot, onDelete }: { message: EmailMessageData; inSpam: boolean; onNot: () => Promise<void>; onDelete: () => void }) {
+  const [busy, setBusy] = useState(false)
+  const { lead, why } = junkWords({ from: message.from.email, text: plainWords(message), inSpam })
+  return (
+    <div className="mo-junk" role="note">
+      <p><strong>{lead}</strong> {why}</p>
+      <div>
+        <button type="button" className="mo-go" disabled={busy} onClick={() => { setBusy(true); void onNot().finally(() => setBusy(false)) }}>Not junk</button>
+        <button type="button" className="mo-word" onClick={onDelete}>Delete now</button>
+      </div>
+    </div>
+  )
+}
+
+function Mail({ message: m, own, shut, onToggle, hrefs, plain }: { plain: boolean; message: EmailMessageData; own: ReadonlySet<string>; shut: boolean; onToggle?: () => void; hrefs: OpenEmailProps['hrefs'] }) {
   const who = own.has(m.from.email?.trim().toLowerCase() ?? '') ? 'You' : m.from.name || m.from.email
   if (shut) {
     return (
@@ -242,7 +274,7 @@ function Mail({ message: m, own, shut, onToggle, hrefs }: { message: EmailMessag
         {to && <span className="mo-line-words" title={[...m.to, ...m.cc].map((r) => r.email).join(', ')}>to {to}</span>}
         <time className="mo-line-when" title={fullDate(m.date)}>{laneTime(m.date)}</time>
       </header>
-      <MessageBody message={m} ownAddresses={own} {...hrefs(m)} />
+      {plain ? <p className="mo-plain">{plainWords(m)}</p> : <MessageBody message={m} ownAddresses={own} {...hrefs(m)} />}
     </section>
   )
 }

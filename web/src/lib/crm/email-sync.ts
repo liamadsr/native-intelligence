@@ -3,6 +3,7 @@ import { getServiceClient } from '@/lib/admin'
 import { getValidToken, getAllValidTokens } from '@/lib/oauth/token-manager'
 import { fetchGmailHistory } from '@/lib/email/gmail-api'
 import { threadCopyWorkspaceIds } from '@/lib/email/account-scope'
+import { mailLanesOn } from '@/lib/email/mail-lanes-flag'
 import { mailboxAddresses } from '@/lib/email/reply-policy'
 import { clearImportantOnReply } from '@/lib/email/important-store'
 import { isPre722Error, reenteredInbox, withoutLocalArchive, type LocalArchiveMark, type MailboxReadEvidence } from '@/lib/email/local-archive'
@@ -390,6 +391,10 @@ export async function indexGmailThread(
     newestMessageAt: newestReceived > 0 ? new Date(newestReceived).toISOString() : null,
   }
 
+  if (mailLanesOn() && threadData.folder === 'inbox') {
+    const { leftSpam } = await import('@/lib/email/junk')
+    await leftSpam(supabaseAdmin, { userId, threadId, accountId: accountId || null }, { fetchedAt, evidence, inInbox: () => true, only: messages.length === 1 ? { id: lastMessage.id, at: evidence.newestMessageAt } : null })
+  }
   await writeThreadCopies(supabaseAdmin, target, threadData, senderEmail || null, { ...opts, what: 'Thread', fetchedAt, mailboxState: GMAIL_MAILBOX_STATE, evidence, answered: !!own && senderEmail === own && !isDraft })
   return 'indexed'
 }
@@ -719,7 +724,7 @@ export async function outlookDeletedItemsId(accessToken: string): Promise<string
 }
 
 /** The id of one of the mailbox's well-known folders. Null when Graph will not say. */
-export async function outlookFolderId(accessToken: string, folder: 'deleteditems' | 'junkemail'): Promise<string | null> {
+export async function outlookFolderId(accessToken: string, folder: 'deleteditems' | 'junkemail' | 'inbox'): Promise<string | null> {
   try {
     const res = await fetch(`https://graph.microsoft.com/v1.0/me/mailFolders/${folder}?$select=id`, {
       headers: { Authorization: `Bearer ${accessToken}` },
@@ -763,6 +768,18 @@ export async function indexOutlookThread(
     .filter((m) => m.parentFolderId !== deletedItems)
     .sort((a, b) => (b.receivedDateTime ?? '').localeCompare(a.receivedDateTime ?? ''))
   if (messages.length === 0) return 'gone'
+  if (mailLanesOn()) {
+    const { leftSpam } = await import('@/lib/email/junk')
+    const newest = messages.find((m) => !m.isDraft)
+    await leftSpam(supabaseAdmin, { userId: target.userId, threadId: target.threadId, accountId: target.accountId || null }, {
+      fetchedAt,
+      only: messages.length === 1 ? { id: messages[0].id, at: messages[0].receivedDateTime ?? null } : null,
+      inInbox: async () => {
+        const inbox = await outlookFolderId(target.accessToken, 'inbox')
+        return !!inbox && newest?.parentFolderId === inbox
+      },
+    })
+  }
   await indexOutlookMessages(supabaseAdmin, target, messages, { ...opts, fetchedAt })
   return 'indexed'
 }

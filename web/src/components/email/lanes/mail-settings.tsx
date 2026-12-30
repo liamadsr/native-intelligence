@@ -236,9 +236,12 @@ export function MailSettings() {
         <CardHeader>
           <CardTitle className="text-base">Clearing the inbox</CardTitle>
         </CardHeader>
-        <CardContent>
+        <CardContent className="divide-y divide-border">
           <Row title="Archive receipts and updates" line="Every morning. You can undo it from What’s done.">
             <Switch aria-label="Archive receipts and updates" checked={data.settings.tidy} onCheckedChange={(v) => void change({ tidy: v })} />
+          </Row>
+          <Row title="Move junk to Spam" line="Junk stays there for 30 days, with the reason.">
+            <Switch aria-label="Move junk to Spam" checked={data.settings.junk} onCheckedChange={(v) => void change({ junk: v })} />
           </Row>
         </CardContent>
       </Card>

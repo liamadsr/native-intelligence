@@ -24,11 +24,13 @@ export interface PickItem {
   id: string
   label: string
   hint?: string
+  /** Stays, whatever is typed. */
+  always?: boolean
   onPick: () => void
 }
 
 /** A field and its answers: type to narrow, arrows and Return, or a press. */
-export function MailPicker({ label, placeholder, items, onClose, match, none = 'Nothing by that name', children }: {
+export function MailPicker({ label, placeholder, items, onClose, match, none = 'Nothing by that name', onKey, children }: {
   label: string
   placeholder: string
   items: readonly PickItem[]
@@ -37,6 +39,8 @@ export function MailPicker({ label, placeholder, items, onClose, match, none = '
   match?: (typed: string) => PickItem | null
   /** Said when nothing fits what was typed. */
   none?: string
+  /** A key of its own while it is open. True: it was taken. */
+  onKey?: (e: KeyboardEvent) => boolean
   /** Under the answers. */
   children?: ReactNode
 }) {
@@ -46,7 +50,7 @@ export function MailPicker({ label, placeholder, items, onClose, match, none = '
   const shown = useMemo(() => {
     const words = typed.trim().toLowerCase()
     const own = words && match ? match(words) : null
-    const left = words ? items.filter((i) => i.label.toLowerCase().includes(words)) : items
+    const left = words ? items.filter((i) => i.always || i.label.toLowerCase().includes(words)) : items
     return own ? [own, ...left.filter((i) => i.id !== own.id)] : left
   }, [typed, items, match])
   const picked = Math.min(at, shown.length - 1)
@@ -72,7 +76,8 @@ export function MailPicker({ label, placeholder, items, onClose, match, none = '
           setAt(0)
         }}
         onKeyDown={(e) => {
-          if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+          if (onKey?.(e.nativeEvent)) e.preventDefault()
+          else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
             e.preventDefault()
             const next = Math.max(0, Math.min(shown.length - 1, picked + (e.key === 'ArrowDown' ? 1 : -1)))
             setAt(next)
@@ -116,7 +121,7 @@ export function MailKeys({ onClose }: { onClose: () => void }) {
           </div>
         ))}
       </dl>
-      <p className="ml-quiet mt-5">{find} finds everything else, and shows its key.</p>
+      <p className="ml-quiet mt-5">{find} shows what you can do here, with its key.</p>
     </MailOverlay>
   )
 }
