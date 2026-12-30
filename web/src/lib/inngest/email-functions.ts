@@ -9,6 +9,8 @@ import { setupOutlookSubscription } from '@/lib/email/outlook-webhook'
 import { finishEmailImport, openEmailImport } from '@/lib/work/import-mirror'
 import { MAX_ARRIVAL_THREADS, triageArrivals, understandableThreads } from '@/lib/email/triage'
 import { understandArrivals } from '@/lib/email/understand-arrivals'
+import { mailLanesOn } from '@/lib/email/mail-lanes-flag'
+import { sortMail } from '@/lib/email/sort-mail'
 import { emailArrivals, emitEmailReceived } from '@/lib/flows/emit-email-received'
 import { arrivalGate, dailyCapCheck, draftRepliesToNewMail, recordArrivalDrafts, skipReasons } from '@/lib/email/arrival-drafts'
 import { refreshHeldThreads } from '@/lib/email/held-refresh'
@@ -376,6 +378,11 @@ export const emailIncrementalSync = inngest.createFunction(
       })
     }
 
+    // Mail's lanes: what each new email wants, and which of the person's own lanes it fits.
+    if (mailLanesOn() && triaged.arrived.length) {
+      await step.sendEvent('sort-mail', { name: 'email/sort-mail', data: { userId, workspaceId, threadIds: triaged.arrived } })
+    }
+
     if (triaged.draftable.length || triaged.held.length) {
       await step.sendEvent('draft-replies', {
         name: 'email/draft-replies',
@@ -447,6 +454,25 @@ export const emailUnderstandArrivals = inngest.createFunction(
         mailboxEmail: mailboxEmail ?? null,
       }),
     )
+  },
+)
+
+// =====================================================================
+// Function 2c: Sort arriving mail into lanes
+// =====================================================================
+
+/** One line for each new email and the person's own lane it fits (src/lib/email/sort-mail.ts). One pass at a time per person. */
+export const emailSortMail = inngest.createFunction(
+  {
+    id: 'email-sort-mail',
+    retries: 1,
+    concurrency: [{ key: 'event.data.userId', limit: 1 }],
+    triggers: [{ event: 'email/sort-mail' }],
+  },
+  async ({ event, step }) => {
+    const { userId, workspaceId, threadIds } = event.data as { userId: string; workspaceId: string; threadIds: string[] }
+    if (!mailLanesOn()) return { sorted: 0 }
+    return step.run('sort', () => sortMail(getServiceClient(), { userId, workspaceId, threadIds: threadIds ?? [] }))
   },
 )
 

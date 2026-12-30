@@ -47,6 +47,7 @@ const WIPE_KEY_PREFIXES = [
   'ni:bots:peek',
   'ni:voice:assistant-name',
   'ni:rail-pages',
+  'ni:mail-keep-open',
   'ni:studio:',
   'ni:doc-offline:',
   'ni:doc-folds:',

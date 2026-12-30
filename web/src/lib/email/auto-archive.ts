@@ -50,6 +50,8 @@
  * and the agent reads one agent_log line (kind `mail_archived`) in its log.
  * Thread ids and sender addresses only; no subject, name or body.
  */
+import { readMailSettings } from './lane-store'
+import { mailLanesOn } from './mail-lanes-flag'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { isMissingColumnError } from '@/lib/mcp-client/public-row'
 import { appendLogLine, logDedupeKey, logLineFor } from '@/lib/log/agent-log'
@@ -352,6 +354,9 @@ export async function runAutoArchive(
   }
   let row = batchRow(existing.data)
   if (row?.status === 'done') return { status: 'already', batchId: row.id, archived: row.archived_ids.length }
+
+  // The person's switch in Mail settings. A batch already started is finished.
+  if (!row && mailLanesOn() && !(await readMailSettings(supabase, scope.userId)).tidy) return { status: 'nothing' }
 
   const conversationId = await homeConversationId(supabase, scope)
   if (!conversationId) return { status: 'no_home_thread' }

@@ -1,0 +1,204 @@
+'use client'
+
+/**
+ * The inbox in lanes, as the page holds it: read whole (lib/email/lane-store.ts),
+ * its lines' subjects filled in live as any inbox's, and what the person does
+ * to an email shown at once and put back if it fails. Client only.
+ */
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { fillHeaders, withCachedHeaders } from '@/lib/email/header-cache'
+import { getJsonOnce } from '@/lib/email/inflight-get'
+import type { SortedMail, SortedThread } from '@/lib/email/lane-store'
+import type { MailSettings } from '@/lib/email/lanes'
+import { toastRemovalFailed } from '@/lib/email/archive-failure'
+import { toast } from '@/lib/toast'
+import type { EmailThread } from '../email-thread-item'
+import { keepMailOpen } from './mail-focus'
+
+export type LaneThread = SortedThread & Partial<Omit<EmailThread, keyof SortedThread>>
+type Lanes = Omit<SortedMail, 'threads'>
+
+const post = (url: string, body?: unknown) =>
+  fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body ?? {}) }).catch(() => null)
+export const threadUrl = (id: string, what: string) => `/api/account/email/threads/${encodeURIComponent(id)}/${what}`
+
+export interface LanesState {
+  ready: boolean
+  failed: boolean
+  lanes: Array<{ id: string; name: string; own: boolean; count: number }>
+  /** Every email, newest first; each says its lane. */
+  threads: LaneThread[]
+  /** What the app is reading now for its lines: how many, and how many so far. Null: nothing much. */
+  reading: { total: number; done: number } | null
+}
+
+/** Reading fewer than this needs no word on screen. */
+const SAY_READING_FROM = 8
+
+export function useLanes({ on, accountIds, refreshKey }: { on: boolean; accountIds: string[] | null; refreshKey: number }) {
+  const [meta, setMeta] = useState<Lanes | null>(null)
+  const [threads, setThreads] = useState<LaneThread[]>([])
+  const [failed, setFailed] = useState(false)
+  const [reading, setReading] = useState<LanesState['reading']>(null)
+  const query = accountIds?.length ? `?readable=1&accountIds=${encodeURIComponent(accountIds.join(','))}` : '?readable=1'
+  const queryRef = useRef(query)
+  queryRef.current = query
+  const alive = useRef(true)
+  useEffect(() => {
+    alive.current = true
+    return () => {
+      alive.current = false
+    }
+  }, [])
+
+  const load = useCallback(async () => {
+    const asked = queryRef.current
+    const data = await getJsonOnce<SortedMail & { settings: MailSettings }>(`/api/account/email/lanes${asked}`).catch(() => null)
+    if (!alive.current || asked !== queryRef.current) return null
+    if (!data?.threads) {
+      setFailed(true)
+      return null
+    }
+    setFailed(false)
+    keepMailOpen(data.settings.keep_open)
+    const { threads: rows, ...rest } = data
+    setMeta(rest)
+    setThreads(withCachedHeaders(rows as LaneThread[]))
+    return data
+  }, [])
+
+  // Lines for what was there before lanes were: a couple of dozen a call, until none is left or one gets nowhere.
+  const readingRef = useRef(false)
+  const readAsks = useCallback(async (total: number) => {
+    if (readingRef.current) return
+    readingRef.current = true
+    try {
+      let done = 0
+      if (total >= SAY_READING_FROM) setReading({ total, done })
+      while (alive.current) {
+        const res = await post(`/api/account/email/lanes/read${queryRef.current}`)
+        const answer = res?.ok ? ((await res.json().catch(() => null)) as { sorted: number; left: number } | null) : null
+        if (!answer?.sorted || !alive.current) break
+        done += answer.sorted
+        if (total >= SAY_READING_FROM) setReading({ total, done: Math.min(done, total) })
+        await load()
+        if (!answer.left) break
+      }
+    } finally {
+      readingRef.current = false
+      if (alive.current) setReading(null)
+    }
+  }, [load])
+
+  useEffect(() => {
+    if (!on) return
+    void load().then((data) => {
+      if (data?.unread_asks) void readAsks(data.unread_asks)
+    })
+  }, [on, query, refreshKey, load, readAsks])
+
+  /** Subjects for the rows on screen. */
+  const fill = useCallback((rows: readonly LaneThread[]) => {
+    const missing = rows.filter((t) => t.subject === undefined && !t.header_unavailable)
+    if (!missing.length) return
+    void fillHeaders(missing).then(() => {
+      if (alive.current) setThreads((prev) => withCachedHeaders(prev))
+    })
+  }, [])
+
+  const lanes = useMemo(() => {
+    const counts = new Map<string, number>()
+    for (const t of threads) counts.set(t.lane, (counts.get(t.lane) ?? 0) + 1)
+    return (meta?.lanes ?? []).map((l) => ({ ...l, count: counts.get(l.id) ?? 0 }))
+  }, [meta, threads])
+
+  const patch = useCallback((id: string, data: Partial<LaneThread>) => {
+    setThreads((prev) => prev.map((t) => (t.provider_thread_id === id ? { ...t, ...data } : t)))
+  }, [])
+
+  // The last thing done, for Z and the message's Undo.
+  const undoRef = useRef<(() => void) | null>(null)
+  const undoLast = useCallback(() => {
+    const undo = undoRef.current
+    undoRef.current = null
+    undo?.()
+  }, [])
+  const said = useCallback((title: string, undo: () => void, always?: { label: string; onClick: () => void }) => {
+    undoRef.current = undo
+    const button = { label: 'Undo', onClick: () => undoLast() }
+    toast(title, { id: 'mail-did', ...(always ? { action: always, cancel: button } : { action: button }) })
+  }, [undoLast])
+
+  /** Done: out of the inbox, archived where the mailbox is. */
+  const done = useCallback(async (t: LaneThread) => {
+    const id = t.provider_thread_id
+    setThreads((prev) => prev.filter((x) => x.provider_thread_id !== id))
+    said('Done', () => {
+      setThreads((prev) => (prev.some((x) => x.provider_thread_id === id) ? prev : [...prev, t].sort((a, b) => Date.parse(b.last_message_at ?? '') - Date.parse(a.last_message_at ?? ''))))
+      void archived.then(() => post('/api/account/email/threads/triage', { thread_ids: [id], change: { archive: false } })).then(async (res) => {
+        const back = res?.ok ? ((await res.json().catch(() => null)) as { changed?: number } | null) : null
+        if (!back?.changed) toast.error('Could not bring the email back')
+        void load()
+      })
+    })
+    const archived = post(threadUrl(id, 'archive'))
+    const res = await archived
+    if (res?.ok) return
+    toast.dismiss('mail-did')
+    undoRef.current = null
+    void load()
+    await toastRemovalFailed(res, 'archived')
+  }, [load, said])
+
+  const flag = useCallback(async (t: LaneThread, what: 'star' | 'read') => {
+    const before = { is_starred: t.is_starred, is_unread: t.is_unread }
+    const next = what === 'star' ? { is_starred: !t.is_starred } : { is_unread: !t.is_unread }
+    patch(t.provider_thread_id, next)
+    const res = what === 'star'
+      ? await post(threadUrl(t.provider_thread_id, 'star'), { starred: next.is_starred })
+      : await post(threadUrl(t.provider_thread_id, 'mark-read'), { is_read: !next.is_unread })
+    if (res?.ok) return
+    patch(t.provider_thread_id, before)
+    toast.error(what === 'star' ? 'Could not star the email' : 'Could not mark the email')
+  }, [patch])
+
+  /** Another lane, and once: always for this sender? */
+  const move = useCallback(async (t: LaneThread, lane: { id: string; name: string }, always = false) => {
+    const id = t.provider_thread_id
+    const res = await post(threadUrl(id, 'lane'), { lane: lane.id, account: t.account_id, ...(always ? { always } : {}) })
+    const before = res?.ok ? ((await res.json().catch(() => null)) as { before?: unknown } | null)?.before : null
+    if (!before) return void toast.error('Could not move the email')
+    void load()
+    const undo = () => void post(threadUrl(id, 'lane'), { undo: before, account: t.account_id }).then(() => load())
+    const who = t.from_name?.split(' ')[0] || t.from_email || 'this sender'
+    if (always) said(`Email from ${who} goes to ${lane.name}`, undo)
+    else said(t.lane === 'needs' ? `Moves to ${lane.name} once it’s answered` : `Moved to ${lane.name}`, undo, { label: `Always for ${who}`, onClick: () => void move(t, lane, true) })
+  }, [load, said])
+
+  /** The morning's archiving, taken back. */
+  const undoTidy = useCallback(async (batch: string) => {
+    setThreads((prev) => prev.map((t) => (t.tidied === batch ? { ...t, tidied: undefined } : t)))
+    const res = await post(`/api/account/email/auto-archive/${batch}/undo`)
+    if (res?.ok) toast('Back in your inbox', { id: 'mail-did' })
+    else toast.error('Could not bring them back')
+    void load()
+  }, [load])
+
+  return {
+    ready: meta !== null,
+    failed,
+    lanes,
+    threads,
+    setThreads: setThreads as unknown as React.Dispatch<React.SetStateAction<EmailThread[]>>,
+    reading,
+    reload: load,
+    patch,
+    fill,
+    done,
+    flag,
+    move,
+    undoLast,
+    undoTidy,
+  }
+}
+export type LanesModel = ReturnType<typeof useLanes>

@@ -60,6 +60,7 @@ import { cn } from '@/lib/utils'
 import { useConnectedAccounts, type ConnectedAccount } from '@/components/account-filter-dropdown'
 import { useMailCard, type MailCardControls } from '@/components/chat-cards/mail-card-controls'
 import type { FrontCard } from '@/components/chat-cards/front-card'
+import { mailLanesOn } from '@/lib/email/mail-lanes-flag'
 import { MAIL_FOLDER_ENTRIES, type FolderCounts, type MailFolderEntry } from '@/components/email/mail-folders'
 import { useScopedLabels } from '@/lib/labels/use-scoped-labels'
 import { useOptionalSettingsOverlay } from '../settings-overlay'
@@ -190,7 +191,7 @@ function MailPanelRows({
     >
       {/* Sections as blocks, as the Tasks sub-nav's: 12px between one's last row and the next heading. */}
       <div className="ph-no-capture flex flex-col gap-3">
-        {!column && <section data-mail-section="accounts" aria-labelledby="mail-accounts">
+        {(!column || (mailLanesOn() && accounts.length > 1)) && <section data-mail-section="accounts" aria-labelledby="mail-accounts">
           <Heading id="mail-accounts">Accounts</Heading>
           <ul className="flex flex-col">
             {accounts.length > 1 && (

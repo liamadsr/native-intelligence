@@ -633,6 +633,8 @@ describe('utility kinds keep their pre-port model surface', () => {
     // Leads: one mail read, one caller's reply (migration 743).
     lead_intake: 'drafting',
     lead_reply: 'drafting',
+    // Mail's lanes: a few emails sorted (migration 751).
+    mail_sort: 'drafting',
   } as const
 
   it.each(Object.entries(PRE_PORT_SURFACE))('%s resolves on %s', async (kind, surface) => {

@@ -8,7 +8,7 @@
  *   upsert (one row or many, `{ onConflict: 'a,b' }`: a row matching on those
  *   columns is updated, else inserted; `ignoreDuplicates: true` leaves a
  *   matching row as it is),
- *   eq, neq, in, is, gt, gte, lt, lte, not(col, 'is', null), not(col, 'in', '(a,b)'), contains, overlaps,
+ *   eq, neq, in, is, gt, gte, lt, lte, not(col, 'is', null | true | false), not(col, 'in', '(a,b)'), contains, overlaps,
  *   ilike ('%suffix' / 'prefix%' / '%mid%' / '%a%b%'), or('a.eq.x,b.cs.{"y"},c.is.null,d.ilike.*z*,e.lt.5,f.gt.5'),
  *   order (strings or numbers), limit, range (fetchAllRows' pages), single,
  *   maybeSingle.
@@ -183,6 +183,7 @@ export function memoryDb(
           const out = v.replace(/^\(|\)$/g, '').split(',').map((s) => s.trim()).filter(Boolean)
           return filters.push((r) => !out.includes(String(r[k]))), chain
         }
+        if (o === 'is' && typeof v === 'boolean') return filters.push((r) => r[k] !== v), chain
         if (o !== 'is' || v !== null) throw new Error(`memory-db: not ${o}`)
         return filters.push((r) => r[k] != null), chain
       },

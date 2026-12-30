@@ -1,0 +1,370 @@
+'use client'
+
+/**
+ * Mail's inbox: lanes along the top, one line for each email, and nothing else
+ * (page "Mail: lanes, snooze and one Send" in the master design file; the look
+ * is styles/mail-lanes.css). email-layout.tsx draws it for the Mail page's
+ * inbox and swaps it for the email that is opened: never both.
+ *
+ * Keys (when Mail has them): 1 to 9 a lane, J K the line, Return opens, E done,
+ * Z undo, L another lane, T a task, S star, U unread, / search, ? these.
+ * L, T, S, Z and the lanes work with an email open too.
+ */
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { ArrowLeft, Search, SquarePen, X } from 'lucide-react'
+import { AgentOrb } from '@/components/agent-orb/agent-orb'
+import { toggleColumn } from '@/app/account/(dashboard)/side-panels/side-panel-store'
+import { OTHER_GROUPS } from '@/lib/email/lanes'
+import { restLine, senderName } from '@/lib/email/lane-words'
+import { startUnsubscribe } from '@/lib/email/unsubscribe-flow'
+import type { UnsubscribeOffer } from '@/lib/email/unsubscribe-offer'
+import { openTaskComposer } from '@/lib/create/open-create'
+import { emailTaskLabel, taskTitleFor } from '@/lib/entities/actions'
+import { anotherLayerOwnsKeys, SEQUENCE_MS } from '@/lib/hotkeys'
+import { toast } from '@/lib/toast'
+import { cn } from '@/lib/utils'
+import { LaneRow } from './lane-row'
+import { MailKeys, MailOverlay, MailPicker } from './mail-overlay'
+import { threadUrl, type LanesModel, type LaneThread } from './use-lanes'
+
+/** Rows of a group before "N more", and rows drawn at first in a long lane. */
+const GROUP_ROWS = 3
+const PAGE_ROWS = 60
+
+export interface LanesViewProps {
+  model: LanesModel
+  lane: string
+  onLane: (id: string) => void
+  /** The email opened over this view: the list waits underneath as it was. */
+  openId: string | null
+  onOpen: (t: LaneThread) => void
+  /** The lane's emails in the order drawn (the open email's J and K). */
+  onListed: (rows: LaneThread[]) => void
+  search: string
+  onSearch: (text: string) => void
+  /** What a search found, in place of the lanes. */
+  results: ReactNode
+  /** The Mail page's own root: whose keys these are. */
+  rootRef: RefObject<HTMLElement | null>
+  /** Beside the chat closed: the orb opens it. */
+  chatButton: boolean
+  /** Shown where there is no mail at all. */
+  empty: ReactNode
+}
+
+export function LanesView({ model, lane, onLane, openId, onOpen, onListed, search, onSearch, results, rootRef, chatButton, empty }: LanesViewProps) {
+  const { lanes, threads, fill } = model
+  const [cursor, setCursor] = useState<string | null>(null)
+  const [whole, setWhole] = useState<ReadonlySet<string>>(new Set())
+  const [rows, setRows] = useState(PAGE_ROWS)
+  const [over, setOver] = useState<'keys' | 'done' | 'move' | null>(null)
+  const [searching, setSearching] = useState(!!search)
+  const scroller = useRef<HTMLDivElement>(null)
+
+  const picked = lanes.some((l) => l.id === lane) ? lane : 'needs'
+  const inLane = useMemo(() => threads.filter((t) => t.lane === picked), [threads, picked])
+  const groups = useMemo(
+    () => (picked === 'other' ? OTHER_GROUPS.map((g) => ({ ...g, rows: inLane.filter((t) => t.group === g.id) })).filter((g) => g.rows.length) : null),
+    [picked, inLane],
+  )
+  /** What is drawn, top to bottom. */
+  const drawn = useMemo(() => {
+    if (!groups) return inLane.slice(0, rows)
+    return groups.flatMap((g) => g.rows.slice(0, whole.has(g.id) ? rows : g.id === 'mail' ? 12 : GROUP_ROWS))
+  }, [groups, inLane, rows, whole])
+  useEffect(() => fill(drawn), [drawn, fill])
+
+  const listedRef = useRef(onListed)
+  listedRef.current = onListed
+  useEffect(() => listedRef.current(drawn), [drawn])
+
+  // The line the keys act on: the one last opened or moved to, else the first. One that left gives way to the next.
+  const at = Math.max(0, drawn.findIndex((t) => t.provider_thread_id === cursor))
+  const current = drawn[at] ?? null
+  useEffect(() => {
+    if (openId) setCursor(openId)
+  }, [openId])
+  const goTo = useCallback((t: LaneThread | undefined) => {
+    if (!t) return
+    setCursor(t.provider_thread_id)
+    scroller.current?.querySelector(`[data-lane-row="${CSS.escape(t.provider_thread_id)}"]`)?.scrollIntoView({ block: 'nearest' })
+  }, [])
+  const pickLane = useCallback((id: string) => {
+    onLane(id)
+    setCursor(null)
+    setRows(PAGE_ROWS)
+    scroller.current?.scrollTo({ top: 0 })
+  }, [onLane])
+
+  const { done } = model
+  const finish = useCallback((t: LaneThread) => {
+    const i = drawn.findIndex((x) => x.provider_thread_id === t.provider_thread_id)
+    const next = drawn[i + 1] ?? drawn[i - 1]
+    if (t.provider_thread_id === cursor || i === at) setCursor(next?.provider_thread_id ?? null)
+    void done(t)
+  }, [drawn, cursor, at, done])
+
+  const unsubscribe = useCallback(async (t: LaneThread) => {
+    const res = await fetch(`/api/account/email/threads/${encodeURIComponent(t.provider_thread_id)}${t.account_id ? `?accountId=${encodeURIComponent(t.account_id)}` : ''}`).catch(() => null)
+    const offer = res?.ok ? ((await res.json().catch(() => null)) as { unsubscribe?: UnsubscribeOffer | null } | null)?.unsubscribe : null
+    if (!offer) return void toast.info(`${senderName(t)} has no unsubscribe link`)
+    startUnsubscribe({ threadId: t.provider_thread_id, accountId: t.account_id, offer, archive: () => void done(t), onStale: () => {} })
+  }, [done])
+
+  const makeTask = (t: LaneThread) =>
+    openTaskComposer({ type: 'email_thread', id: t.id, title: taskTitleFor(emailTaskLabel(t.subject ?? t.ask ?? null, { name: t.from_name ?? '', email: t.from_email ?? '' })) })
+
+  // Keys: Mail's own listener has the rest (email-layout.tsx).
+  const act = useRef<(e: KeyboardEvent) => boolean>(() => false)
+  act.current = (e) => {
+    const t = openId ? (threads.find((x) => x.provider_thread_id === openId) ?? null) : current
+    if (/^[1-9]$/.test(e.key)) {
+      const to = lanes[Number(e.key) - 1]
+      if (!to || openId) return false
+      pickLane(to.id)
+      return true
+    }
+    if (e.key === '?') return setOver('keys'), true
+    if (e.key === 'z') return model.undoLast(), true
+    if (!t) return false
+    if (!openId) {
+      if (e.key === 'j' || e.key === 'ArrowDown') return goTo(drawn[cursor === null && at === 0 && e.key === 'j' ? 1 : at + 1]), true
+      if (e.key === 'k' || e.key === 'ArrowUp') return goTo(drawn[at - 1]), true
+      if (e.key === 'Enter') return onOpen(t), true
+      if (e.key === 'e' && !t.tidied) return finish(t), true
+      if (e.key === 'u') return void model.flag(t, 'read'), true
+      if (e.key === 's') return void model.flag(t, 'star'), true
+    }
+    if (e.key === 'l' && !t.tidied) return setOver('move'), true
+    if (e.key === 't') return makeTask(t), true
+    return false
+  }
+  const afterG = useRef(0)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const frame = rootRef.current?.closest('[data-chat-card], [data-chat-card-fullscreen]') ?? rootRef.current
+      const mine = e.target instanceof Node && (frame?.contains(e.target) || e.target === document.body)
+      if (e.defaultPrevented || !mine || e.metaKey || e.ctrlKey || e.altKey || anotherLayerOwnsKeys(e)) return
+      const el = e.target instanceof Element ? e.target : null
+      if (el?.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"]')) return
+      if (e.key === 'g') {
+        afterG.current = Date.now()
+        return
+      }
+      // The second key of "G then…" is a page's.
+      if (Date.now() - afterG.current < SEQUENCE_MS) {
+        afterG.current = 0
+        return
+      }
+      // Return on a button presses that button.
+      if (e.key === 'Enter' && el?.closest('button, a') && !el.closest('[data-lane-row]')) return
+      if (!act.current(e)) return
+      e.preventDefault()
+      e.stopPropagation()
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [rootRef])
+
+  // `/` and the button: the lanes give way to a field.
+  const fieldRef = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    const open = () => {
+      setSearching(true)
+      requestAnimationFrame(() => fieldRef.current?.focus())
+    }
+    const root = rootRef.current
+    root?.addEventListener('ni:mail-search', open)
+    return () => root?.removeEventListener('ni:mail-search', open)
+  }, [rootRef])
+  const endSearch = () => {
+    setSearching(false)
+    onSearch('')
+  }
+
+  const doneThreads = useMemo(() => threads.filter((t) => t.tidied), [threads])
+  const batch = doneThreads[0]?.tidied ?? null
+  const others = threads.filter((t) => t.lane !== 'needs').length - doneThreads.length
+  const rest = picked === 'needs' && !search ? restLine(others, doneThreads.length) : null
+  const moving = over === 'move' ? (openId ? threads.find((t) => t.provider_thread_id === openId) : current) : null
+  const nothing = model.ready && threads.length === 0
+
+  const row = (t: LaneThread) => (
+    <LaneRow
+      key={t.id}
+      thread={t}
+      current={t === current}
+      onOpen={onOpen}
+      onDone={finish}
+      onUnsubscribe={t.group === 'newsletters' ? unsubscribe : undefined}
+    />
+  )
+
+  return (
+    <div className="ml" data-mail-lanes="" data-under={openId ? '' : undefined} hidden={!!openId}>
+      <header className="ml-bar" data-mail-bar="" data-tauri-drag-region="">
+        {searching ? (
+          <div className="ml-search">
+            <button type="button" className="ml-icon" aria-label="Back to the lanes" onClick={endSearch}>
+              <ArrowLeft aria-hidden />
+            </button>
+            <input
+              ref={fieldRef}
+              autoFocus
+              value={search}
+              placeholder="Search mail"
+              aria-label="Search mail"
+              onChange={(e) => onSearch(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key !== 'Escape') return
+                e.preventDefault()
+                e.stopPropagation()
+                endSearch()
+              }}
+            />
+            {search && (
+              <button type="button" className="ml-icon" aria-label="Clear the search" onClick={() => onSearch('')}>
+                <X aria-hidden />
+              </button>
+            )}
+          </div>
+        ) : (
+          <>
+            <div role="tablist" aria-label="Lanes" className="ml-lanes">
+              {lanes.map((l) => (
+                <button key={l.id} type="button" role="tab" aria-selected={l.id === picked} data-lane={l.id} className="ml-lane" onClick={() => pickLane(l.id)}>
+                  {l.name}
+                  {l.count > 0 && <span className="ml-count">{l.count}</span>}
+                </button>
+              ))}
+            </div>
+            <div className="ml-tools">
+              <button type="button" className="ml-icon" aria-label="Search mail" title="Search (/)" onClick={() => setSearching(true)}>
+                <Search aria-hidden />
+              </button>
+              <button type="button" className="ml-icon" aria-label="New email" title="New email (C)" onClick={() => document.dispatchEvent(new Event('open-create-email'))}>
+                <SquarePen aria-hidden />
+              </button>
+              {chatButton && (
+                <button type="button" className="ml-icon" aria-label="Open the chat" title="Chat" onClick={() => toggleColumn()}>
+                  <AgentOrb state="resting" size={30} />
+                </button>
+              )}
+            </div>
+          </>
+        )}
+      </header>
+
+      {search ? (
+        <div className="min-h-0 flex-1 overflow-hidden">{results}</div>
+      ) : nothing ? (
+        <div className="min-h-0 flex-1 overflow-hidden">{empty}</div>
+      ) : (
+        <div ref={scroller} className="ml-scroll">
+          {model.reading && (
+            <div className="ml-reading" role="status">
+              <AgentOrb state="working" size={44} />
+              <div>
+                <p>Reading {model.reading.total} emails</p>
+                <p className="ml-quiet">{model.reading.done} so far</p>
+              </div>
+            </div>
+          )}
+          {!model.ready ? (
+            model.failed ? (
+              <p className="ml-note">
+                Your mail didn’t load.{' '}
+                <button type="button" onClick={() => void model.reload()}>Try again</button>
+              </p>
+            ) : (
+              <div className="ml-list" aria-hidden>
+                {[52, 40, 60].map((w) => (
+                  <div key={w} className="ml-row ml-row-wait">
+                    <span className="ml-wait ml-wait-who" />
+                    <span className="ml-wait" style={{ width: `${w}%` }} />
+                  </div>
+                ))}
+              </div>
+            )
+          ) : drawn.length === 0 ? (
+            <div className="ml-empty">
+              <AgentOrb state="resting" size={72} />
+              <h2>{picked === 'needs' ? 'Nothing needs you' : 'Nothing here'}</h2>
+            </div>
+          ) : groups ? (
+            groups.map((g) => {
+              const shown = g.rows.filter((t) => drawn.includes(t))
+              const tidied = g.rows.filter((t) => t.tidied).length
+              return (
+                <section key={g.id} aria-label={g.label}>
+                  {(groups.length > 1 || g.id !== 'mail') && (
+                    <h2 className="ml-group">
+                      <span>{g.label}</span>
+                      <span className="ml-group-count">{g.rows.length}</span>
+                      {tidied > 0 && (
+                        <span className="ml-group-end">
+                          {tidied === g.rows.length ? 'Archived' : `${tidied} archived`}
+                          {batch && <button type="button" onClick={() => void model.undoTidy(batch)}>Undo</button>}
+                        </span>
+                      )}
+                    </h2>
+                  )}
+                  <div role="list" className="ml-list">{shown.map(row)}</div>
+                  {g.rows.length > shown.length && (
+                    <button type="button" className="ml-more" onClick={() => (whole.has(g.id) ? setRows((n) => n + PAGE_ROWS) : setWhole((w) => new Set(w).add(g.id)))}>
+                      {g.rows.length - shown.length} more
+                    </button>
+                  )}
+                </section>
+              )
+            })
+          ) : (
+            <>
+              <div role="list" className="ml-list">{drawn.map(row)}</div>
+              {inLane.length > drawn.length && (
+                <button type="button" className="ml-more" onClick={() => setRows((n) => n + PAGE_ROWS)}>
+                  {inLane.length - drawn.length} more
+                </button>
+              )}
+            </>
+          )}
+          {model.ready && rest && (
+            <p className={cn('ml-note', !drawn.length && 'ml-note-mid')}>
+              {rest}{' '}
+              {doneThreads.length > 0 && <button type="button" onClick={() => setOver('done')}>See what’s done</button>}
+            </p>
+          )}
+        </div>
+      )}
+
+      {over === 'keys' && <MailKeys onClose={() => setOver(null)} />}
+      {over === 'done' && batch && (
+        <MailOverlay label="What’s done" onClose={() => setOver(null)} className="ml-over-pad">
+          <h2 className="ml-over-title">Done this morning</h2>
+          <ul className="ml-did">
+            <li>
+              <span>{doneThreads.length === 1 ? '1 receipt or update archived' : `${doneThreads.length} receipts and updates archived`}</span>
+              <button
+                type="button"
+                onClick={() => {
+                  setOver(null)
+                  void model.undoTidy(batch)
+                }}
+              >
+                Undo
+              </button>
+            </li>
+          </ul>
+        </MailOverlay>
+      )}
+      {moving && (
+        <MailPicker
+          label="Move to another lane"
+          placeholder="Move to a lane"
+          onClose={() => setOver(null)}
+          items={lanes.filter((l) => l.id !== 'needs' && l.id !== moving.lane).map((l) => ({ id: l.id, label: l.name, onPick: () => void model.move(moving, l) }))}
+        />
+      )}
+    </div>
+  )
+}

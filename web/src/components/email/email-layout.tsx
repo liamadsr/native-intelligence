@@ -63,6 +63,10 @@ import { popoverLayerOpen } from '@/components/chat-cards/outside-card-press'
 import { MAIL_FOLDER_ENTRIES as folders, type FolderCounts } from './mail-folders'
 import { ScheduledList } from './scheduled-list'
 import { useOwnSubnavShown } from '@/app/account/(dashboard)/page-panel/subnav-on-screen'
+import { mailLanesOn } from '@/lib/email/mail-lanes-flag'
+import { LanesView } from './lanes/lanes-view'
+import { useLanes, type LaneThread } from './lanes/use-lanes'
+import { useMailFocus } from './lanes/mail-focus'
 
 const EMAIL_THREADS_CHANNEL = 'email-threads-realtime'
 
@@ -391,6 +395,19 @@ export function EmailLayout({ onReplyRequest, card }: EmailLayoutProps) {
     const listed = threadsRef.current.some((t) => t.provider_thread_id === row.provider_thread_id)
     return listed ? row.folder !== 'inbox' : row.folder === 'inbox' && row.is_unread === true
   }
+
+  // The new Mail (lib/email/mail-lanes-flag.ts), the Mail page's: its inbox in
+  // lanes, and one thing at a time on screen, the list or the open email.
+  const newMail = mailLanesOn() && isCard && !!card?.fullScreen && !card.single
+  const inLanes = newMail && activeFolder === 'inbox' && !labelId && !unreadOnly
+  const lanes = useLanes({ on: inLanes, accountIds: filterAccountIds, refreshKey })
+  const [lane, setLane] = useState('needs')
+  const holdsWindow = useMailFocus(newMail)
+  // What patches and drops a row reaches the lanes, as it does the list it stands in for.
+  const setLaneThreads = lanes.setThreads
+  useEffect(() => {
+    if (inLanes && !search) listSetThreadsRef.current = setLaneThreads
+  }, [inLanes, search, setLaneThreads])
 
   // Poll sync status to detect background imports (drives the spinning Sync
   // button + its tooltip).
@@ -915,7 +932,8 @@ export function EmailLayout({ onReplyRequest, card }: EmailLayoutProps) {
         case '/':
           e.preventDefault()
           e.stopPropagation()
-          searchInputRef.current?.focus()
+          if (searchInputRef.current) searchInputRef.current.focus()
+          else rootRef.current?.dispatchEvent(new Event('ni:mail-search'))
           break
         case 'j':
           if (selectedThread && canGoNext) handleNextThread()
@@ -1057,6 +1075,12 @@ export function EmailLayout({ onReplyRequest, card }: EmailLayoutProps) {
     />
   )
 
+  const openLaneThread = useCallback((t: LaneThread) => {
+    lanes.patch(t.provider_thread_id, { is_unread: false })
+    handleThreadSelect(t as unknown as EmailThread)
+  }, [lanes, handleThreadSelect])
+  const listLaneThreads = useCallback((rows: LaneThread[]) => setThreads(rows as unknown as EmailThread[]), [])
+
   const threadDetail = selectedThread ? (
     <EmailThreadDetail
       threadId={selectedThread.provider_thread_id}
@@ -1106,6 +1130,32 @@ export function EmailLayout({ onReplyRequest, card }: EmailLayoutProps) {
         </div>
       )
     }
+    if (inLanes) {
+      return (
+        <div ref={rootRef} className="ph-no-capture flex h-full flex-col" data-mail-card="">
+          <CardHeaderTitle>
+            <MailTitle folder={activeFolder} accounts={filterAccountIds} onAccounts={setFilterAccountIds} onFolder={ownNavHidden ? undefined : handleFolderChange} />
+          </CardHeaderTitle>
+          <div className="min-h-0 flex-1">
+            <LanesView
+              model={lanes}
+              lane={lane}
+              onLane={setLane}
+              openId={selectedThread?.provider_thread_id ?? null}
+              onOpen={openLaneThread}
+              onListed={listLaneThreads}
+              search={search}
+              onSearch={setSearch}
+              results={search ? threadList : null}
+              rootRef={rootRef}
+              chatButton={holdsWindow}
+              empty={threadList}
+            />
+            {threadDetail}
+          </div>
+        </div>
+      )
+    }
     return (
       <div ref={rootRef} className="ph-no-capture flex h-full flex-col" data-mail-card="">
         {/* Unread, search and New email are the header's, as every page's
@@ -1149,7 +1199,7 @@ export function EmailLayout({ onReplyRequest, card }: EmailLayoutProps) {
           {accountFilter}
           {folderSelect}
         </div>
-        {card?.fullScreen ? (
+        {card?.fullScreen && !newMail ? (
           <ResizablePanelGroup orientation="horizontal" className="flex-1 min-h-0">
             <ResizablePanel id="email-card-list" defaultSize={35} minSize={20}>
               <div className="h-full overflow-hidden">{threadList}</div>

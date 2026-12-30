@@ -91,7 +91,7 @@ import { cn } from '@/lib/utils'
 import { useAppLayout, useChatSize } from '@/components/use-app-layout'
 import { frontCard, subscribeFrontCard } from '@/components/chat-cards/front-card'
 import { mediaMatches, subscribeMedia } from '@/lib/media-query'
-import { MIN_WIDE_MAIN_PX, WIDE_COLUMNS, columnWidth, subscribeColumns } from '@/lib/wide-columns'
+import { NAV_STRIP_PX, MIN_WIDE_MAIN_PX, WIDE_COLUMNS, columnWidth, subscribeColumns } from '@/lib/wide-columns'
 import { ColumnResizeHandle } from '../column-resize-handle'
 import { useHotkeys } from '@/lib/hotkeys'
 import { useConnections } from '@/lib/integrations/use-connections'
@@ -175,12 +175,12 @@ export function useSidePanelState(): SidePanelState {
 export function planFor(
   width: number,
   state: Pick<SidePanelState, 'rightOpen' | 'view' | 'forYouContent' | 'captureDock'> &
-    Partial<Pick<SidePanelState, 'pagePanel' | 'pagePanelOpen' | 'pagePanelFloatOk' | 'pagePanelPage' | 'column' | 'columnHidden' | 'pageTab' | 'mainFilled' | 'cover' | 'chatKind' | 'codeDetailsOpen' | 'codeChanges'>>,
+    Partial<Pick<SidePanelState, 'pagePanel' | 'pagePanelOpen' | 'pagePanelFloatOk' | 'pagePanelPage' | 'navStrip' | 'pageFocus' | 'column' | 'columnHidden' | 'pageTab' | 'mainFilled' | 'cover' | 'chatKind' | 'codeDetailsOpen' | 'codeChanges'>>,
   { content, was = null, columns = false }: { content?: number; was?: SpacePlan | null; columns?: boolean } = {},
 ): SpacePlan {
   // The wide layout's left column is the app's navigation: there on every page.
-  const left = columns ? state.pagePanelOpen !== false : !!state.pagePanel && state.pagePanelOpen !== false && !state.captureDock
-  return (columns ? planColumns : planSpace)({ width, right: !state.mainFilled && rightShown(state), rightWidth: columns ? columnWidth('right') : rightPanelWidth(state), leftWidth: columns ? columnWidth('list') : undefined, left, leftFloat: !!state.pagePanelFloatOk, leftPinned: !!state.pagePanelPage, content, dock: state.captureDock, was })
+  const left = columns ? state.pageFocus || state.pagePanelOpen !== false : !!state.pagePanel && state.pagePanelOpen !== false && !state.captureDock
+  return (columns ? planColumns : planSpace)({ width, right: !state.mainFilled && rightShown(state), rightWidth: columns ? columnWidth('right') : rightPanelWidth(state), leftWidth: columns ? (state.pageFocus ? NAV_STRIP_PX : columnWidth('list')) : undefined, left, leftFloat: !!state.pagePanelFloatOk, leftPinned: !!state.pagePanelPage, content, dock: state.captureDock, was })
 }
 
 /** How wide the right panel is: wider while it shows a coding chat's Changes (space-plan.ts CHANGES_PANEL_WIDTH_PX). */
