@@ -3302,6 +3302,11 @@ export const tauriBridge = {
       cb,
     ),
 
+  /** A mouse's side button that reached the Mac app as a swipe: Back or Forward
+   *  for the window it was for, once a press (desktop history_swipe.rs). */
+  onHistoryNav: (cb: (direction: "back" | "forward") => void) =>
+    listenOnThisWindow<"back" | "forward">("ni-history-nav", cb),
+
   /** Tell Rust this webview's click listener is registered so it can flush any
    *  clicks buffered during startup (mirrors the agent-HUD ready handshake). */
   notifyNotificationClickListenerReady: () =>

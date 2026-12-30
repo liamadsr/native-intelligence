@@ -10,6 +10,8 @@ mod browser_exit;
 mod saved_logins;
 mod commands;
 mod dictate;
+#[cfg(any(target_os = "macos", test))]
+mod history_swipe;
 mod incoming_url;
 mod local_agent;
 mod meeting_detection;
@@ -1046,6 +1048,11 @@ pub fn run() {
             // epoch and never reuses a paused stream across a sleep — CoreAudio
             // hands those back "playable" but dead (the overnight dead-mic bug).
             crate::power::install();
+
+            // Back and Forward from a mouse whose side buttons arrive as
+            // swipes (main thread).
+            #[cfg(target_os = "macos")]
+            crate::history_swipe::install(app.handle());
 
             // Read selection aloud: the system-wide hotkey, when the user has
             // turned it on (main thread, after the TtsService above).
