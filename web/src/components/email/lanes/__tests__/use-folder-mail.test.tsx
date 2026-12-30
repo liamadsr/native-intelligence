@@ -96,3 +96,34 @@ it('a list that didn’t load says so, and can be asked again', async () => {
   await act(async () => {})
   expect([got.failed, got.rows.length]).toEqual([false, 50])
 })
+
+it('more of a search leaves what was done to the first ones, and what failed shows again', async () => {
+  answer = (q) => ({ threads: q.get('page') === '1' ? page('archive', 0, 50) : page('archive', 50, 5), has_more: q.get('page') === '1' })
+  await show({ place: find('invoice') })
+  const drop = (id: string) => act(async () => got.change((rows) => rows.filter((t) => t.provider_thread_id !== id)))
+  await drop('archive0')
+  await act(async () => void (await vi.advanceTimersByTimeAsync(6_000)))
+  await act(async () => got.more!())
+  await act(async () => {})
+  expect(got.rows).toHaveLength(54)
+  await act(async () => got.forget('archive0'))
+  expect(got.rows).toHaveLength(55)
+})
+
+it('scrolled far down, a change in the mailbox takes nothing off the end', async () => {
+  answer = (q) => {
+    const from = (Number(q.get('page')) - 1) * Number(q.get('per_page')), n = Math.min(Number(q.get('per_page')), 400 - from)
+    return { threads: page('sent', from, n), total: 400, has_more: from + n < 400 }
+  }
+  await show()
+  for (let i = 0; i < 4; i++) {
+    await act(async () => got.more!())
+    await act(async () => {})
+  }
+  expect(got.rows).toHaveLength(250)
+  await show({ version: 1 })
+  expect(got.rows).toHaveLength(250)
+  await act(async () => got.more!())
+  await act(async () => {})
+  expect(got.rows).toHaveLength(300)
+})

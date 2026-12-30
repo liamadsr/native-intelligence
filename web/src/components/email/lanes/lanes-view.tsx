@@ -120,6 +120,7 @@ export function LanesView({ model, lane, onLane, openId, onOpen, onListed, onSea
   const view = folder.on ? folder : savedView
   const place = folder.on ? folder.place : null
   const outside = snoozed || !!place || !!scheduled
+  const elsewhere = !!scheduled && !place
   const [cursor, setCursor] = useState<string | null>(null)
   const [whole, setWhole] = useState<ReadonlySet<string>>(new Set())
   const [rows, setRows] = useState(PAGE_ROWS)
@@ -143,6 +144,8 @@ export function LanesView({ model, lane, onLane, openId, onOpen, onListed, onSea
     if (place) {
       return folderSections(place, folder.rows, unreadOnly ? threads.filter((t) => t.is_unread) : threads, folder.total, !!tidiedAt && new Date(tidiedAt).toDateString() === new Date().toDateString())
     }
+    // Scheduled draws itself: no key may act on a line nobody sees.
+    if (elsewhere) return []
     const inLane = threads.filter((t) => t.lane === picked)
     if (shaped) {
       const rows = viewMail(read(view.on ? view.rows : inLane), { filters: view.on ? [] : config.filters, ordering: config.ordering })
@@ -162,7 +165,7 @@ export function LanesView({ model, lane, onLane, openId, onOpen, onListed, onSea
       { id: 'earlier', label: 'Earlier', rows: inLane.filter((t) => !t.is_unread && !waits(t)) },
       { id: 'already', label: 'Already in Needs you', rows: threads.filter((t) => t.lane === 'needs' && t.home === picked) },
     ])
-  }, [snoozed, place, folder.rows, folder.total, tidiedAt, waiting, threads, picked, shaped, board, view.on, view.rows, config, unreadOnly, names])
+  }, [snoozed, place, elsewhere, folder.rows, folder.total, tidiedAt, waiting, threads, picked, shaped, board, view.on, view.rows, config, unreadOnly, names])
   /** Each section with the rows drawn of it, and all of them top to bottom. */
   const shown = useMemo(() => {
     // A board draws all its cards; the live subjects are read for the first of each column.
@@ -282,7 +285,7 @@ export function LanesView({ model, lane, onLane, openId, onOpen, onListed, onSea
     if (e.key === 'h' && !isAway(t)) return (openId && onWaitLonger?.()) || snooze(t), true
     if (e.key === 'l' && !isAway(t)) return move(t), true
     if (e.key === 't') return makeTask(t), true
-    if (e.key === 'U' && e.shiftKey && !isAway(t)) return void unsubscribe(t), true
+    if (e.key === 'U' && e.shiftKey && (openId || !isAway(t))) return void unsubscribe(t), true
     return false
   }
   // ⌘⇧H: back if nobody answers what the person sent last. In a reply being written, it is the reply's own.
@@ -513,7 +516,7 @@ export function LanesView({ model, lane, onLane, openId, onOpen, onListed, onSea
   return (
     <div className="ml" data-mail-lanes="" data-under={openId ? '' : undefined} hidden={!!openId}>
       {outside ? null : bar}
-      {scheduled && !place ? scheduled : nothing ? (
+      {elsewhere ? scheduled : nothing ? (
         <div className="ml-scroll">
           <div className="ml-empty ml-empty-small">
             <h2>No email yet</h2>
@@ -641,7 +644,7 @@ export function LanesView({ model, lane, onLane, openId, onOpen, onListed, onSea
           {snoozed && drawn.length > 0 && <p className="ml-say">Each one goes back to Needs you on its day. If the person writes first, it comes back then.</p>}
         </div>
       )}
-      {!nothing && !(scheduled && !place) && <MailHints hints={snoozing ? SNOOZE_HINTS : hints} />}
+      {!nothing && !elsewhere && <MailHints hints={snoozing ? SNOOZE_HINTS : hints} />}
 
       {over === 'snooze' && putting && (
         <SnoozePicker

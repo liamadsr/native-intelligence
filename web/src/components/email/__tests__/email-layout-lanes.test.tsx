@@ -123,3 +123,31 @@ it('a folder just picked in the menu keeps the focus, and the keys are still Mai
   expect(vi.mocked(fetch).mock.calls.some(([u]) => String(u).endsWith('/zoe/star'))).toBe(true)
   menu.remove()
 })
+
+const type = async (...keys: string[]) => {
+  for (const key of keys) await act(async () => void document.body.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })))
+  await settle()
+}
+it('in Scheduled no key touches the emails of the lane underneath', async () => {
+  await mount('scheduled')
+  vi.mocked(fetch).mockClear()
+  await type('e', 's', 'u', 'h', 'Enter')
+  expect(vi.mocked(fetch).mock.calls.filter(([, init]) => init?.method && init.method !== 'GET')).toEqual([])
+  expect(q('[data-detail]')).toBeNull()
+})
+
+it('C writes an email and is heard by nothing else; G then C is the calendar’s', async () => {
+  await mount()
+  const wrote = vi.fn(), app = vi.fn()
+  document.addEventListener('open-create-email', wrote)
+  document.addEventListener('keydown', app)
+  // As the app's own "G then…" keys tell the page.
+  const { SEQUENCE_PREFIXES } = await import('@/lib/hotkeys')
+  SEQUENCE_PREFIXES.add('g')
+  await type('c')
+  expect([wrote.mock.calls.length, app.mock.calls.length]).toEqual([1, 0])
+  await type('g', 'c')
+  expect([wrote.mock.calls.length, app.mock.calls.length]).toEqual([1, 2])
+  document.removeEventListener('open-create-email', wrote)
+  document.removeEventListener('keydown', app)
+})

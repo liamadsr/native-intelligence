@@ -3,6 +3,7 @@ import { getCurrentWorkspaceId } from '@/lib/workspace'
 import { listedEmailAccountIds } from '@/lib/email/listed-accounts'
 import { searchThreadsLive } from '@/lib/email/live-thread-search'
 import { searchResultRows } from '@/lib/email/search-result-rows'
+import { mailLanesOn } from '@/lib/email/mail-lanes-flag'
 import { withRecipients } from '@/lib/email/recipients'
 import { heldThreadsFor } from '@/lib/email/held-threads'
 import { NextResponse, type NextRequest } from 'next/server'
@@ -79,7 +80,7 @@ export async function GET(request: NextRequest) {
 
   // `who=1` (Mail in lanes): a row the person wrote says who it is to.
   const rowsOut = async <T extends Record<string, unknown>>(rows: T[]): Promise<T[]> =>
-    searchParams.get('who') === '1' ? withRecipients(supabase, { userId: user.id, workspaceId }, rows) : rows
+    mailLanesOn() && searchParams.get('who') === '1' ? withRecipients(supabase, { userId: user.id, workspaceId }, rows) : rows
 
   // Folder filtering. "To review" (the holding pattern, src/lib/email/hold.ts)
   // is the person's held threads: the ones Native Intelligence drafted a reply to.

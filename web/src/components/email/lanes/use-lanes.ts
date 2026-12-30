@@ -292,7 +292,9 @@ export function useLanes({ on, accountIds, refreshKey, mirror }: {
     setThreads((prev) => prev.filter((t) => !ids.has(t.provider_thread_id)))
     mirrored(ids, 'inbox')
     const answers = await Promise.all(them.map((t) => fetch(threadUrl(t.provider_thread_id, 'junk'), { method: 'DELETE' }).catch(() => null)))
-    const failed = answers.filter((r) => !r?.ok).length
+    const refused = them.filter((_, i) => !answers[i]?.ok)
+    for (const t of refused) mirrored(new Set([t.provider_thread_id]), t.folder)
+    const failed = refused.length
     if (!failed) toast('Back in your inbox', { id: 'mail-did' })
     else toast.error(failed === 1 ? 'Couldn’t bring it back. Try again.' : `Couldn’t bring back ${failed} of them. Try again.`)
     void load(true)
@@ -303,6 +305,8 @@ export function useLanes({ on, accountIds, refreshKey, mirror }: {
     const id = t.provider_thread_id
     const was = t.folder
     mirrored(new Set([id]), 'inbox')
+    // One the lanes hold (the morning's archiving) is theirs to move.
+    setThreads((prev) => prev.map((x) => (x.provider_thread_id === id ? { ...x, folder: 'inbox', tidied: undefined } : x)))
     const res = was === 'trash'
       ? await fetch(threadUrl(id, 'trash'), { method: 'DELETE' }).catch(() => null)
       : await post('/api/account/email/threads/triage', { thread_ids: [id], change: { archive: false } })
@@ -312,6 +316,7 @@ export function useLanes({ on, accountIds, refreshKey, mirror }: {
     if (ok) toast('Back in your inbox', { id: 'mail-did' })
     else {
       mirrored(new Set([id]), was)
+      setThreads((prev) => prev.map((x) => (x.provider_thread_id === id ? { ...x, folder: was, tidied: t.tidied } : x)))
       toast.error('Couldn’t bring it back. Try again.')
     }
     void load(true)

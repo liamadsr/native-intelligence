@@ -245,10 +245,10 @@ describe('put back out of Trash', () => {
     expect(row('idx-w')).toMatchObject({ folder: 'trash' })
   })
 
-  it('Outlook: only what is in Deleted Items moves, the person’s own replies to Sent; nothing there is an error', async () => {
+  it('Outlook: only what is in Deleted Items moves, the person’s own replies to Sent, a draft not at all; nothing there is an error', async () => {
     fake.seed('connected_account', [{ id: 'acct-ms', user_id: ME, capability: 'email', is_enabled: true, provider: 'microsoft', account_email: 'me@corp.com', created_at: '3' }])
     fake.seed('email_thread_index', [{ id: 'idx-ms', user_id: ME, workspace_id: 'ws-1', account_id: 'acct-ms', provider: 'microsoft', provider_thread_id: 'conv-1', provider_message_id: 'm-1', folder: 'trash' }])
-    let there = [{ id: 'm-1', from: { emailAddress: { address: 'bo@acme.example' } } }, { id: 'm-2', from: { emailAddress: { address: 'ACCT-MS@x.com' } } }]
+    let there: unknown[] = [{ id: 'm-1', from: { emailAddress: { address: 'bo@acme.example' } } }, { id: 'm-2', from: { emailAddress: { address: 'ACCT-MS@x.com' } } }, { id: 'm-3', isDraft: true, from: { emailAddress: { address: 'ACCT-MS@x.com' } } }]
     const seen: string[] = []
     vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
       const id = /messages\/([^/]+)\/move/.exec(url)?.[1]

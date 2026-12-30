@@ -1250,24 +1250,27 @@ async function gmailThreadCall(token: string, providerThreadId: string, action: 
 async function outlookConversationEach(
   token: string,
   conversationId: string,
-  call: (messageId: string, from: string | null) => { path: string; method: 'POST' | 'PATCH'; body: unknown },
+  /** Null: this message is left as it is. */
+  call: (from: string | null, isDraft: boolean) => { path: string; method: 'POST' | 'PATCH'; body: unknown } | null,
   /** Only this folder's messages (archive touches the inbox only, as Gmail's does); default: every folder. */
   folder?: 'inbox' | 'deleteditems',
   moved: Map<string, string> = new Map(),
 ): Promise<Map<string, string>> {
   const filter = encodeURIComponent(`conversationId eq '${conversationId.replace(/'/g, "''")}'`)
   const list = folder ? `me/mailFolders/${folder}/messages` : 'me/messages'
-  const ids = new Map<string, string | null>()
-  let url: string | null = `https://graph.microsoft.com/v1.0/${list}?$filter=${filter}&$select=id,from&$top=100`
+  const ids = new Map<string, { from: string | null; draft: boolean }>()
+  let url: string | null = `https://graph.microsoft.com/v1.0/${list}?$filter=${filter}&$select=id,from,isDraft&$top=100`
   while (url) {
     const res: Response = await fetch(url, { headers: { Authorization: `Bearer ${token}` } })
     if (!res.ok) throw new Error(`Outlook thread fetch error: ${res.status}`)
-    const data = (await res.json()) as { value?: Array<{ id?: string; from?: { emailAddress?: { address?: string } } }>; '@odata.nextLink'?: string }
-    for (const msg of data.value || []) if (msg.id) ids.set(msg.id, msg.from?.emailAddress?.address?.toLowerCase() ?? null)
+    const data = (await res.json()) as { value?: Array<{ id?: string; isDraft?: boolean; from?: { emailAddress?: { address?: string } } }>; '@odata.nextLink'?: string }
+    for (const msg of data.value || []) if (msg.id) ids.set(msg.id, { from: msg.from?.emailAddress?.address?.toLowerCase() ?? null, draft: msg.isDraft === true })
     url = data['@odata.nextLink'] ?? null
   }
-  for (const [id, from] of ids) {
-    const { path, method, body } = call(id, from)
+  for (const [id, { from, draft }] of ids) {
+    const change = call(from, draft)
+    if (!change) continue
+    const { path, method, body } = change
     const r = await fetch(`https://graph.microsoft.com/v1.0/me/messages/${encodeURIComponent(id)}${path}`, {
       method,
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
@@ -1399,7 +1402,7 @@ export async function trashThread(
   await threadRows(userId, providerThreadId, token.accountId)({ folder: 'trash' })
 }
 
-/** Out of Trash and back in the inbox; at Outlook the person's own replies go back to Sent. */
+/** Out of Trash and back in the inbox; at Outlook the person's own replies go back to Sent, and drafts stay in Deleted Items. */
 export async function untrashThread(
   userId: string,
   providerThreadId: string,
@@ -1421,7 +1424,8 @@ export async function untrashThread(
     await outlookConversationEach(
       token.token,
       providerThreadId,
-      (_id, from) => ({ path: '/move', method: 'POST', body: { destinationId: own && from === own ? 'sentitems' : 'inbox' } }),
+      // A draft stays: there is no telling an unsent one from one that was discarded or replaced.
+      (from, isDraft) => (isDraft ? null : { path: '/move', method: 'POST', body: { destinationId: own && from === own ? 'sentitems' : 'inbox' } }),
       'deleteditems',
       moved,
     )

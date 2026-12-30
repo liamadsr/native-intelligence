@@ -43,7 +43,7 @@ export function useMailView({ on, config, activeViewId, accountIds, version, kno
   version: number
   known: readonly LaneThread[]
   unreadOnly: boolean
-}): MailView & { fill: (rows: readonly LaneThread[]) => void; change: RowChange } {
+}): MailView & { fill: (rows: readonly LaneThread[]) => void; change: RowChange; forget: (threadId: string) => void } {
   const scope = useMemo<ViewFilter[]>(() => [
     ...(accountIds?.length ? [{ id: '__accounts', field: 'account_id', operator: 'is_any_of' as const, value: accountIds }] : []),
     ...(unreadOnly ? [{ id: '__unread', field: 'is_unread', operator: 'is' as const, value: true }] : []),
@@ -59,7 +59,7 @@ export function useMailView({ on, config, activeViewId, accountIds, version, kno
   const { data, loading, hasMore, loadMore, refetch } = useViewResults(activeViewId, asked, 'email_thread', undefined, scope, undefined, on)
 
   const flatData = useMemo(() => flat(data), [data])
-  const { all, change, fill, filled, movedTo, asking } = useHeldRows({ on, data: flatData, known })
+  const { all, change, forget, fill, filled, movedTo, asking } = useHeldRows({ on, data: flatData, known })
 
   const seen = useRef(version)
   useEffect(() => {
@@ -79,5 +79,5 @@ export function useMailView({ on, config, activeViewId, accountIds, version, kno
     // `filled`: the live subjects are in the cache now.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [all, known, filled, movedTo, config.filters, config.ordering])
-  return { on, id: activeViewId, rows, loading, capped: !!asked.grouping && flatData.length >= GROUPED_ROWS, more: hasMore ? loadMore : null, fill, change }
+  return { on, id: activeViewId, rows, loading, capped: !!asked.grouping && flatData.length >= GROUPED_ROWS, more: hasMore ? loadMore : null, fill, change, forget }
 }

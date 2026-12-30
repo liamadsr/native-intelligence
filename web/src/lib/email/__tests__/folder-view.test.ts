@@ -52,3 +52,9 @@ describe('who an email the person wrote is to', () => {
     expect(out.map((r) => (r as { to?: unknown }).to)).toEqual([{ name: 'Zoe Hart', email: 'Zoe@hart.example' }, undefined, undefined])
   })
 })
+
+it('an email whose tag was taken off leaves that tag’s list', () => {
+  const tag = { kind: 'tag', id: 'l1', name: 'VIP' } as const
+  expect(standsIn(tag, { folder: 'inbox', labels: [{ id: 'l1' }] })).toBe(true)
+  expect(standsIn(tag, { folder: 'inbox', labels: [] })).toBe(false)
+})

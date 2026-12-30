@@ -59,6 +59,7 @@ import type { ViewFilter } from '@/lib/views/types'
 import type { EmailReplyRequest } from '@/lib/email/reply-in-chat'
 import { getJsonOnce } from '@/lib/email/inflight-get'
 import { publishMailCard, unpublishMailCard } from '@/components/chat-cards/mail-card-controls'
+import { listenForSequences, sequencePrefixOf } from '@/lib/hotkeys'
 import { popoverLayerOpen } from '@/components/chat-cards/outside-card-press'
 import { besideMail, MAIL_FOLDER_ENTRIES as folders, type FolderCounts } from './mail-folders'
 import { ScheduledList } from './scheduled-list'
@@ -443,6 +444,8 @@ export function EmailLayout({ onReplyRequest, card }: EmailLayoutProps) {
   const folderMail = useFolderMail({ place: folderPlace, accountIds: filterAccountIds, unreadOnly, version: lanes.version + refreshKey, known: lanes.threads })
   const changeView = mailView.change
   const changeFolder = folderMail.change
+  const forgetView = mailView.forget
+  const forgetFolder = folderMail.forget
   useEffect(() => {
     mirror.current = (next) => {
       changeView(next)
@@ -454,6 +457,7 @@ export function EmailLayout({ onReplyRequest, card }: EmailLayoutProps) {
   const pickLane = useCallback((id: string) => {
     setLane(id)
     setSearch('')
+    searchInputRef.current?.fold()
     if (activeViewId) setActiveViewId(null)
     else if (pastInbox) updateConfig({ filters: config.filters.filter((f) => f.field !== 'folder') })
   }, [activeViewId, setActiveViewId, pastInbox, updateConfig, config.filters])
@@ -889,6 +893,8 @@ export function EmailLayout({ onReplyRequest, card }: EmailLayoutProps) {
       )
       fetchCounts()
     } else if (update.type === 'restore') {
+      forgetView(update.threadId)
+      forgetFolder(update.threadId)
       setRefreshKey((k) => k + 1)
       fetchCounts()
     } else if (update.type === 'patch') {
@@ -906,7 +912,7 @@ export function EmailLayout({ onReplyRequest, card }: EmailLayoutProps) {
           : prev,
       )
     }
-  }, [fetchCounts])
+  }, [fetchCounts, forgetView, forgetFolder])
 
   // A draft sent from the open thread: the thread is no longer a draft, so
   // Drafts drops it (as Archive and Delete drop theirs); anywhere else it
@@ -979,6 +985,8 @@ export function EmailLayout({ onReplyRequest, card }: EmailLayoutProps) {
       // the one the user is working in may act, or j/k would step every open
       // thread list at once.
       if (e.defaultPrevented || !(isCard ? cardOwns(e) : pageOwns(e))) return
+      // The second key of "G then…" is a page's: G C opens the calendar and writes no email, G E archives nothing.
+      if (newMail && sequencePrefixOf(e)) return
       if (
         e.target instanceof Element &&
         e.target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"]')
@@ -1056,6 +1064,7 @@ export function EmailLayout({ onReplyRequest, card }: EmailLayoutProps) {
     // A card listens first (window capture), so its Esc closes its thread
     // before the full-screen card hears Esc, and its keys never reach the page.
     if (isCard) {
+      listenForSequences()
       window.addEventListener('keydown', handleKeyDown, true)
       return () => window.removeEventListener('keydown', handleKeyDown, true)
     }

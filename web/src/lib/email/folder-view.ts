@@ -21,6 +21,7 @@ interface PlacedMail {
   lane: string
   is_starred?: boolean | null
   held?: boolean
+  labels?: ReadonlyArray<{ id: string }>
   tidied?: string
   back?: { kind: ReturnKind; until: string; now: boolean }
 }
@@ -40,9 +41,9 @@ export interface FolderSection<T> {
 export const searchedFolder = (folder: string) => (folder === 'spam' || folder === 'trash' ? folder : 'all')
 
 /** Whether an email that was just moved, starred or answered still stands in this list. */
-export function standsIn(place: FolderPlace, t: Pick<PlacedMail, 'folder' | 'is_starred' | 'held'>): boolean {
+export function standsIn(place: FolderPlace, t: Pick<PlacedMail, 'folder' | 'is_starred' | 'held' | 'labels'>): boolean {
   const thrown = t.folder === 'spam' || t.folder === 'trash'
-  if (place.kind === 'tag') return !thrown
+  if (place.kind === 'tag') return !thrown && (!t.labels || t.labels.some((l) => l.id === place.id))
   if (place.kind === 'search') return place.within === 'spam' || place.within === 'trash' ? t.folder === place.within : !thrown
   if (place.id === 'starred') return !!t.is_starred
   if (place.id === 'review') return !!t.held

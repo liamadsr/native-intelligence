@@ -81,5 +81,14 @@ export function useHeldRows({ on, data, known }: { on: boolean; data: readonly R
   const asking = useCallback(() => {
     askedAt.current = Date.now()
   }, [])
-  return { all, change, fill, filled, movedTo, asking }
+  /** What was done to it here did not happen: the server's copy shows again. */
+  const forget = useCallback((threadId: string) => {
+    setEdits((prev) => {
+      if (!prev.has(threadId)) return prev
+      const next = new Map(prev)
+      next.delete(threadId)
+      return next
+    })
+  }, [])
+  return { all, change, forget, fill, filled, movedTo, asking }
 }

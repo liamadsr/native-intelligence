@@ -43,6 +43,7 @@ export interface FolderMail extends MailView {
   total: number | null
   fill: (rows: readonly LaneThread[]) => void
   change: RowChange
+  forget: (threadId: string) => void
 }
 
 export function useFolderMail({ place, accountIds, unreadOnly, version, known }: {
@@ -68,7 +69,7 @@ export function useFolderMail({ place, accountIds, unreadOnly, version, known }:
   const latest = useRef<{ url: string | null; place: FolderPlace | null; listed: Listed | null }>({ url, place, listed })
   latest.current = { url, place, listed }
   const turn = useRef(0)
-  const { all, change, fill, filled, asking } = useHeldRows({ on: !!place, data: place ? (listed?.rows ?? NONE) : NONE, known })
+  const { all, change, forget, fill, filled, asking } = useHeldRows({ on: !!place, data: place ? (listed?.rows ?? NONE) : NONE, known })
 
   const read = useCallback(async (how: 'first' | 'again' | 'more') => {
     const { url: asked, place: of, listed: had } = latest.current
@@ -77,7 +78,8 @@ export function useFolderMail({ place, accountIds, unreadOnly, version, known }:
     const here = had?.url === asked ? had : null
     const size = how === 'again' ? Math.min(KEPT, Math.max(PAGE, Math.ceil((here?.rows.length ?? 0) / PAGE) * PAGE)) : PAGE
     const page = how === 'more' ? Math.floor((here?.rows.length ?? 0) / PAGE) + 1 : 1
-    asking()
+    // More of it leaves the rows already here as they were read.
+    if (how !== 'more') asking()
     setFetching(true)
     setFailed(false)
     const cursor = how === 'more' && here?.cursor ? `&cursor=${encodeURIComponent(here.cursor)}` : ''
@@ -86,9 +88,12 @@ export function useFolderMail({ place, accountIds, unreadOnly, version, known }:
     setFetching(false)
     // What was there stays, when only a later read of it failed.
     if (!answer?.threads) return setFailed(!here)
-    const rows = how === 'more' && here ? [...here.rows, ...once(answer.threads, here.rows)] : once(answer.threads)
-    const more = !!answer.has_more
-    setListed({ url: asked, place: of, rows, total: of.kind === 'search' ? (more ? null : rows.length) : (answer.total ?? null), more, cursor: answer.cursor ?? null })
+    const read = once(answer.threads, how === 'more' ? here?.rows : undefined)
+    // Past what one read brings back, the rows that were here stay.
+    const tail = how === 'again' && answer.has_more && here && here.rows.length > size ? here : null
+    const rows = how === 'more' && here ? [...here.rows, ...read] : tail ? [...read, ...once(tail.rows.slice(size), read)] : read
+    const more = tail ? tail.more : !!answer.has_more
+    setListed({ url: asked, place: of, rows, total: of.kind === 'search' ? (more ? null : rows.length) : (answer.total ?? null), more, cursor: tail ? tail.cursor : (answer.cursor ?? null) })
   }, [asking])
 
   const searching = place?.kind === 'search'
@@ -133,5 +138,6 @@ export function useFolderMail({ place, accountIds, unreadOnly, version, known }:
     more: shown?.more && shown.url === url && !fetching ? () => void read('more') : null,
     fill,
     change,
+    forget,
   }
 }
