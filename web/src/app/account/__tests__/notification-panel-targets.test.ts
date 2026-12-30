@@ -172,6 +172,10 @@ describe('resolveNotificationDetailPanel — the work ledger (migration 273 targ
     ).toEqual({ type: 'mail', id: 'scheduled', title: 'A scheduled email wasn’t sent' })
   })
 
+  it('a comment on a deal or a table row resolves to the row', async () => {
+    expect(await resolveNotificationDetailPanel({ type: 'mentioned', title: 'Ada mentioned you', body: 'the words', target_type: 'data_row', target_id: 'row-1', context_type: null, context_id: null } as Parameters<typeof resolveNotificationDetailPanel>[0])).toEqual({ type: 'data_row', id: 'row-1', title: '' })
+  })
+
   it('a mention on a canvas or a spreadsheet resolves to that record, with no title of its own', async () => {
     expect(await resolveNotificationDetailPanel({ type: 'mentioned', title: 'Ada mentioned you on Launch plan', body: 'the words', target_type: 'canvas', target_id: 'cv-1', context_type: null, context_id: null } as Parameters<typeof resolveNotificationDetailPanel>[0])).toEqual({ type: 'canvas', id: 'cv-1', title: '' })
     expect(await resolveNotificationDetailPanel({ type: 'comment_reply', title: 't', body: 'b', target_type: 'spreadsheet', target_id: 'ss-1', context_type: null, context_id: null } as Parameters<typeof resolveNotificationDetailPanel>[0])).toEqual({ type: 'spreadsheet', id: 'ss-1', title: '' })

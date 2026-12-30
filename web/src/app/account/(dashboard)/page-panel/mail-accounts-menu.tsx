@@ -23,8 +23,10 @@ import { useOptionalSettingsOverlay } from '../settings-overlay'
 
 const ALL = 'all'
 
-export function MailTitle({ folder, accounts: picked, onAccounts, onFolder }: {
+export function MailTitle({ folder, name, accounts: picked, onAccounts, onFolder }: {
   folder: string
+  /** A tag's, in place of the folder's. */
+  name?: string | null
   accounts: string[] | null
   onAccounts: (ids: string[] | null) => void
   /** Where nothing else on screen has the folders (a phone): they lead this menu. */
@@ -41,7 +43,7 @@ export function MailTitle({ folder, accounts: picked, onAccounts, onFolder }: {
   const label = accounts.length === 0 ? 'Connect an account' : one ? one.account_email : picked ? `${picked.length} accounts` : 'All accounts'
   return (
     <span className="flex min-w-0 items-center gap-1">
-      <span className="shrink-0">{MAIL_FOLDER_ENTRIES.find((f) => f.id === folder)?.label ?? 'Mail'}</span>
+      <span className="shrink-0">{name ?? MAIL_FOLDER_ENTRIES.find((f) => f.id === folder)?.label ?? 'Mail'}</span>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <button

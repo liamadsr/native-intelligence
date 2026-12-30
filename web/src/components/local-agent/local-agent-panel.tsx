@@ -660,11 +660,11 @@ export function LocalAgentPanel({
         ) : (
           <p data-local-agent-ended="" className="py-2 text-center text-xs text-muted-foreground">
             {sessionEndedText(session.status, session.error)}{' '}
-            {/* A job the person started from the Code tab: they start the next one there too. */}
+            {/* A job the person started in their chat: they start the next one there too. */}
             {!composer
               ? 'Your next message starts a new chat.'
               : session.codeRequestId
-                ? 'Start a new one from the Code tab in your chat.'
+                ? 'Start a new one from your chat: pick a coding agent there.'
                 : 'Ask the Native Intelligence agent to start a new one.'}
           </p>
         )}

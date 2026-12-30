@@ -582,7 +582,7 @@ describe('the right side panel', () => {
       const row = q('[data-side-panel-row="computer"]')!
       expect(toggle.querySelector('[data-agent-orb]')).toBeNull()
       const orbButton = row.querySelector<HTMLButtonElement>('button[data-agent-open]')!
-      expect(orbButton.getAttribute('aria-label')).toBe(`Rename ${name}`)
+      expect(orbButton.getAttribute('aria-label')).toBe(`Change ${name}’s look or name`)
       // And the settings icon at the row's far right, where a handle would be.
       expect(row.querySelector('[data-agent-edit]')!.getAttribute('aria-label')).toBe(`Edit ${name}`)
       expect(orbButton.querySelector('[data-agent-orb]')!.getAttribute('data-agent-orb')).toBe('working')

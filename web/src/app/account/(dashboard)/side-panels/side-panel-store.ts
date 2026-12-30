@@ -93,7 +93,7 @@
  */
 
 import { mediaMatches } from '@/lib/media-query'
-import { columnKeptHidden, getAppLayout, getChatSize, keepColumnHidden, setChatSize, setPageFocused } from '@/lib/app-layout'
+import { columnKeptHidden, getAppLayout, getChatSize, keepColumnHidden, setChatSize } from '@/lib/app-layout'
 import { inboxForYou, setInboxForYou } from '@/lib/inbox/for-you-filter'
 import { homeSide, setHomeSide, type HomeSide } from '../page-panel/home-side'
 
@@ -171,14 +171,7 @@ export interface SidePanelState {
   pagePanelFloatOk: boolean
   /** The page panel is on screen now (the row's plan, told by its host): what its button shows and flips. */
   pagePanelShown: boolean
-  /** The page in front has the window to itself (holdPageFocus, the wide layout). Never saved. */
-  pageFocus: boolean
-  /** The left column is down to its icons, for such a page. Its button opens the whole of it over the page, until a pick. */
-  navStrip: boolean
 }
-
-/** On <html> while a page has the window (styles/app-layout-wide.css): the left column is its `icons`, or `open` over the page. */
-export const NAV_STRIP_ATTR = 'data-nav-strip'
 
 /** Remembered per device: the right panel open. */
 export const RIGHT_OPEN_KEY = 'ni:side-panel:open'
@@ -242,8 +235,6 @@ const SERVER: SidePanelState = {
   pagePanelOpen: true,
   pagePanelFloatOk: false,
   pagePanelShown: false,
-  pageFocus: false,
-  navStrip: false,
 }
 
 function readKey(key: string): string | null {
@@ -350,8 +341,6 @@ function readSaved(): SidePanelState {
     pagePanelOpen: readKey(PAGE_PANEL_OPEN_KEY) !== '0',
     pagePanelFloatOk: false,
     pagePanelShown: false,
-    pageFocus: false,
-    navStrip: false,
   }
 }
 
@@ -721,37 +710,7 @@ export function setPagePanelOpen(open: boolean): void {
 
 /** The page panel's button: closed while it is on screen, else opened by hand. */
 export function togglePagePanel(): void {
-  const current = getSidePanelState()
-  if (current.pageFocus) setNavStrip(!current.navStrip)
-  else setPagePanelOpen(!current.pagePanelShown)
-}
-
-/** Down to its icons again (a pick in it, a press outside it). Nothing unless a page has the window. */
-export function closeNavOverPage(): void {
-  const current = getSidePanelState()
-  if (current.pageFocus && !current.navStrip) setNavStrip(true)
-}
-
-function setNavStrip(on: boolean): void {
-  document.documentElement.setAttribute(NAV_STRIP_ATTR, on ? 'icons' : 'open')
-  set({ navStrip: on })
-}
-
-/**
- * The window for the page in front (Mail's lanes): the left column down to its
- * icons and the right one put away. Both come back at a press, for as long as
- * the page is there; what the person keeps for every other page is untouched,
- * and is back when the returned function is called. The wide layout only.
- */
-export function holdPageFocus(): () => void {
-  setPageFocused(true)
-  set({ pageFocus: true, columnHidden: true })
-  setNavStrip(true)
-  return () => {
-    setPageFocused(false)
-    document.documentElement.removeAttribute(NAV_STRIP_ATTR)
-    set({ pageFocus: false, navStrip: false, columnHidden: columnKeptHidden() })
-  }
+  setPagePanelOpen(!getSidePanelState().pagePanelShown)
 }
 
 /** The page panel's host says whether it is on screen now (the row's plan). */

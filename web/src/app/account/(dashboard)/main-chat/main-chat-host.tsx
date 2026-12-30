@@ -60,6 +60,7 @@ import { askHudWindow } from '@/lib/live-agent/hud-ask-client'
 import { useAssistantName } from '@/lib/voice/assistant-name-store'
 import { VOICE_BIRD_EVENT, parseVoiceBirdDetail } from '@/components/birds/voice-bird'
 import { reportVoiceRefusal } from '../chat/voice-controls'
+import { registerTrailCards } from '../navigation/app-trail-world'
 import type { ChatSlice } from './types'
 
 /**
@@ -257,6 +258,22 @@ export const MainChatHost = memo(function MainChatHost({
     // Once per chat (a workspace switch or a reset brings a new session), and
     // again once a chat booted with no workspace learns its own.
   }, [hydrated, chat.chatSessionId, chatWorkspaceId]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The window's Back and Forward show a card of this chat once its thread is in (navigation/app-trail-world.ts).
+  useEffect(
+    () =>
+      registerTrailCards(async (forWorkspace, cardId) => {
+        if (forWorkspace && forWorkspace !== chatWorkspaceRef.current) return null
+        // A card this chat already holds needs no waiting: Back right after a load is at once.
+        const now = panelNow()?.trailCards
+        if (now && cardId && now.has(cardId)) return now
+        const { chatSessionId } = chatRef.current
+        const boot = bootSettledRef.current?.sessionId === chatSessionId ? bootSettledRef.current.done : null
+        if (boot) await Promise.race([boot, new Promise<void>((resolve) => setTimeout(resolve, BOOT_CARD_WAIT_MS))])
+        return (await whenPanel(chatSessionId))?.trailCards ?? null
+      }),
+    [whenPanel, panelNow],
+  )
 
   // ── Cards to put in the chat (every way in opens a card) ────────────────
   const cards = useCardDeliveries()

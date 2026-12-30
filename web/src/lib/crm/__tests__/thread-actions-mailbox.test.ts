@@ -17,7 +17,7 @@ vi.mock('@/lib/oauth/token-manager', () => ({
   getValidTokenForAccount: vi.fn(async (accountId: string) => ({ token: `tok-${accountId}`, email: `${accountId}@x.com`, accountId })),
 }))
 
-import { archiveThread, saveDraftToProvider, toggleThreadRead, toggleThreadStar, trashThread } from '@/lib/crm/email-client'
+import { archiveThread, saveDraftToProvider, toggleThreadRead, toggleThreadStar, trashThread, untrashThread } from '@/lib/crm/email-client'
 
 const ME = 'user-1'
 let calls: Array<{ url: string; auth: string }>
@@ -227,5 +227,38 @@ describe('an Outlook archive keeps the index on the newest message’s new id', 
     graph(['msg-1', 'msg-2'], { moveBody: (id) => ({ id: `${id}-deleted` }) })
     await trashThread(ME, 'conv-1')
     expect(row('idx-ms')).toMatchObject({ folder: 'trash', provider_message_id: 'msg-2' })
+  })
+})
+
+describe('put back out of Trash', () => {
+  it('Gmail: untrashed, then in the inbox again', async () => {
+    await untrashThread(ME, 'thr-work')
+    expect(calls.map((c) => c.url.split('/threads/')[1])).toEqual(['thr-work/untrash', 'thr-work/modify'])
+    expect(calls.every((c) => c.auth === 'Bearer tok-acct-work')).toBe(true)
+    expect(row('idx-w')).toMatchObject({ folder: 'inbox' })
+  })
+
+  it('Gmail refusing leaves the row in Trash', async () => {
+    row('idx-w').folder = 'trash'
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 500, json: async () => ({}) }) as unknown as Response))
+    await expect(untrashThread(ME, 'thr-work')).rejects.toThrow(/500/)
+    expect(row('idx-w')).toMatchObject({ folder: 'trash' })
+  })
+
+  it('Outlook: only what is in Deleted Items moves, the person’s own replies to Sent, a draft not at all; nothing there is an error', async () => {
+    fake.seed('connected_account', [{ id: 'acct-ms', user_id: ME, capability: 'email', is_enabled: true, provider: 'microsoft', account_email: 'me@corp.com', created_at: '3' }])
+    fake.seed('email_thread_index', [{ id: 'idx-ms', user_id: ME, workspace_id: 'ws-1', account_id: 'acct-ms', provider: 'microsoft', provider_thread_id: 'conv-1', provider_message_id: 'm-1', folder: 'trash' }])
+    let there: unknown[] = [{ id: 'm-1', from: { emailAddress: { address: 'bo@acme.example' } } }, { id: 'm-2', from: { emailAddress: { address: 'ACCT-MS@x.com' } } }, { id: 'm-3', isDraft: true, from: { emailAddress: { address: 'ACCT-MS@x.com' } } }]
+    const seen: string[] = []
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      const id = /messages\/([^/]+)\/move/.exec(url)?.[1]
+      seen.push(id ? `${id} ${JSON.parse(String(init!.body)).destinationId}` : url.split('?')[0].split('/v1.0/')[1])
+      return { ok: true, status: 200, json: async () => (id ? { id: `${id}-back` } : { value: there }) } as unknown as Response
+    }))
+    await untrashThread(ME, 'conv-1')
+    expect(seen).toEqual(['me/mailFolders/deleteditems/messages', 'm-1 inbox', 'm-2 sentitems'])
+    expect(row('idx-ms')).toMatchObject({ folder: 'inbox', provider_message_id: 'm-1-back' })
+    there = []
+    await expect(untrashThread(ME, 'conv-1')).rejects.toThrow(/no longer in Trash/)
   })
 })

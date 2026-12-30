@@ -68,8 +68,8 @@ describe('Capture: the top bar’s right header from md up, the main chat’s co
   it('sits right of the row’s spacer, left of the mic and the send slot', () => {
     const spacer = input.indexOf('<div className="min-w-0 flex-1" />')
     const capture = input.indexOf('<ComposerCaptureButton recording={recording} />')
-    const mic = input.indexOf('<DictationButton', capture)
-    const send = input.indexOf('<PromptInputActions className="shrink-0">', capture)
+    const mic = input.indexOf('withMicPicker(micSpot, false)', capture)
+    const send = input.indexOf('<PromptInputActions className={pickerByMic', capture)
     expect(spacer).toBeGreaterThan(-1)
     expect(spacer).toBeLessThan(capture)
     expect(capture).toBeLessThan(mic)
@@ -84,7 +84,7 @@ describe('Capture: the top bar’s right header from md up, the main chat’s co
     expect(timer).toBeGreaterThan(wide)
     expect(plus).toBeGreaterThan(timer)
     // The other layouts' own "+" follows, and never beside it.
-    expect(input.indexOf('{!codeActive && !widePlus && (')).toBeGreaterThan(plus)
+    expect(input.indexOf('{!widePlus && (')).toBeGreaterThan(plus)
     expect(renderedIn('<ComposerPlusMenu')).toEqual([CHAT_INPUT])
   })
 })

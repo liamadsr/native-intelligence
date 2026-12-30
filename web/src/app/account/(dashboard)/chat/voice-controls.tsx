@@ -173,7 +173,7 @@ export function StopSquareIcon() {
  *  button's size and glyph size, so mute and end read as one calm set (Liam,
  *  2026-10-09); a click ends voice mode. While a reply generates it is the
  *  only stop there. */
-export function VoiceEndButton({ voice }: { voice: VoiceModeHandle }) {
+export function VoiceEndButton({ voice, className }: { voice: VoiceModeHandle; className?: string }) {
   return (
     <PromptInputAction tooltip="End voice mode">
       <Button
@@ -183,6 +183,7 @@ export function VoiceEndButton({ voice }: { voice: VoiceModeHandle }) {
         className={cn(
           ICON_BUTTON,
           'bg-muted text-foreground shadow-none transition-colors duration-150 hover:bg-foreground/10 hover:text-foreground motion-reduce:transition-none dark:bg-white/10 dark:hover:bg-white/15',
+          className,
         )}
         aria-label="End voice mode"
         data-voice-control="conversation"

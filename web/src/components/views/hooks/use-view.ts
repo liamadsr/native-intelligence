@@ -1359,7 +1359,10 @@ export function useViewResults(
     cacheKey: string,
     hasCachedData: boolean,
     share = false,
+    /** Page 1 as long as this many pages (refetch's `keepPages`). */
+    pages = 1,
   ) => {
+    const size = perPage * pages
     // The page-1 lease this fetch supersedes: released (aborted once nobody
     // waits on it) before the new request starts.
     if (!append) {
@@ -1375,14 +1378,14 @@ export function useViewResults(
     }
 
     try {
-      const requestBody = JSON.stringify({ ...body, page: pageNum, per_page: perPage })
+      const requestBody = JSON.stringify({ ...body, page: pageNum, per_page: size })
       let json: ViewQueryResponse
       if (append) {
         json = await postViewQuery(requestBody)
       } else {
         const lease = leaseRequest(
           inflightViewQueries,
-          `${cacheKey}|${perPage}`,
+          `${cacheKey}|${size}`,
           share,
           (signal) => postViewQuery(requestBody, signal),
         )
@@ -1396,7 +1399,7 @@ export function useViewResults(
       if (json) {
         const newItems = (json.data || []) as Record<string, unknown>[]
         setTotalCount(json.total ?? 0)
-        hasMoreRef.current = newItems.length >= perPage
+        hasMoreRef.current = newItems.length >= size
 
         if (append && !body.grouping) {
           setData(prev => {
@@ -1428,7 +1431,7 @@ export function useViewResults(
           })
           setData(deduped)
           // Write to cache after successful page-1 fetch
-          if (!append) writeViewCache(cacheKey, deduped, json.total ?? 0)
+          if (!append && pages === 1) writeViewCache(cacheKey, deduped, json.total ?? 0)
         }
       } else if (append) {
         // The page failed: the next load-more asks for it again, not the one after.
@@ -1727,12 +1730,14 @@ export function useViewResults(
   // `coalesce: true` (automatic refetches only) may join an identical request
   // another list has in flight — see inflightViewQueries. A plain refetch()
   // (after this list's own mutation) always sends its own.
-  const refetch = useCallback((options?: { coalesce?: boolean }) => {
-    pageRef.current = 1
+  // `keepPages`: as many rows as were loaded, up to the 200 the server gives at once.
+  const refetch = useCallback((options?: { coalesce?: boolean; keepPages?: boolean }) => {
+    const pages = options?.keepPages && !queryBodyRef.current.grouping ? Math.min(pageRef.current, 4) : 1
+    pageRef.current = pages
     hasMoreRef.current = true
     genRef.current += 1
     // Explicit refetch always has cached data (user is already looking at the list)
-    doFetch(queryBodyRef.current, 1, false, genRef.current, queryKeyRef.current, true, options?.coalesce === true)
+    doFetch(queryBodyRef.current, 1, false, genRef.current, queryKeyRef.current, true, options?.coalesce === true, pages)
   }, [doFetch])
 
   return {

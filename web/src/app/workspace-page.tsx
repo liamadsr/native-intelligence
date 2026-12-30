@@ -56,6 +56,7 @@ import { HeroDay } from '@/components/landing/hero-day'
 import { AgentTextThread } from '@/components/landing/agent-text-thread'
 import { StackCalculator } from '@/components/site/stack-calculator'
 import { AgentOrb } from '@/components/agent-orb/agent-orb'
+import { DEFAULT_ORB_LOOK } from '@/lib/agent-orb/orb-look'
 import { GROUP, IN, MEMBER } from '@/components/landing/motion'
 import { isDesktopApp } from '@/lib/platform'
 import { hasDownload } from '@/lib/app-download'
@@ -328,7 +329,7 @@ function Hero() {
       <div className="relative z-10 flex flex-col items-center px-6 lg:px-8 pt-14 sm:pt-20 pb-24 text-center">
         {/* The box holds the orb's place, so nothing moves when it is drawn. Its light reaches past the box. */}
         <div aria-hidden className="mb-9 h-28 w-28">
-          <AgentOrb state="resting" size={112} />
+          <AgentOrb look={DEFAULT_ORB_LOOK} state="resting" size={112} />
         </div>
         <motion.h1
           initial={{ opacity: 0, y: 24 }}
@@ -729,29 +730,33 @@ function CTASection() {
 export default function WorkspacePage({ roadmap }: { roadmap?: React.ReactNode }) {
   const router = useRouter()
 
-  // The desktop app's shell goes straight into the app. A pure side effect:
-  // the page always renders (SSR included), so crawlers get the full HTML.
+  // The desktop app never shows this page: the script in <head> has left it
+  // before it is drawn (components/desktop/straight-to-sign-in-script.tsx), and
+  // this is for a link to `/` followed inside the app. A pure side effect: the
+  // page always renders (SSR included), so crawlers get the full HTML.
   useEffect(() => {
-    if (isDesktopApp()) {
+    if (isDesktopApp() && !window.__niToSignIn) {
       router.replace('/login')
     }
   }, [router])
 
   return (
-    <SiteShell outline={OUTLINE}>
-      <Hero />
-      <main>
-        <AlwaysOnSection />
-        <DaySection />
-        <DoesSection />
-        <CallsSection />
-        <BillSection />
-        <StartSection />
-        <FaqSection />
-        {roadmap}
-        <CTASection />
-      </main>
-      <Footer />
-    </SiteShell>
+    <div data-home-page="" className="contents">
+      <SiteShell outline={OUTLINE}>
+        <Hero />
+        <main>
+          <AlwaysOnSection />
+          <DaySection />
+          <DoesSection />
+          <CallsSection />
+          <BillSection />
+          <StartSection />
+          <FaqSection />
+          {roadmap}
+          <CTASection />
+        </main>
+        <Footer />
+      </SiteShell>
+    </div>
   )
 }

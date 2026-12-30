@@ -26,6 +26,8 @@ export interface LocalComposeDraft {
   files?: ComposeAttachmentWire[]
   /** When it was asked back if nobody answers; null: asked not to. */
   back?: string | null
+  /** Back on that day whether or not they answer. */
+  backAlways?: boolean
 }
 
 const PREFIX = 'ni:mail-compose:'

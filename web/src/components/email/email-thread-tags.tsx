@@ -122,6 +122,9 @@ export function EmailThreadTags({
   ownAddresses,
   trust,
   unsubscribe,
+  first,
+  lane,
+  bare = false,
   children,
 }: {
   metadata: { needs_reply?: boolean | null; auto_classified?: string | null }
@@ -138,6 +141,12 @@ export function EmailThreadTags({
   trust?: 'suspicious' | 'injection' | null
   /** The mailing list's Unsubscribe (UnsubscribeButton). */
   unsubscribe?: ReactNode
+  /** In place of the automatic label: what this email waits for (Mail's lanes). */
+  first?: ReactNode
+  /** The lane it is in. */
+  lane?: string | null
+  /** Without "Add tags": it is asked for in the "…" menu. */
+  bare?: boolean
   /** More chips for the row (the linked contact, the shares). */
   children?: ReactNode
 }) {
@@ -148,7 +157,7 @@ export function EmailThreadTags({
 
   return (
     <div className="mt-1.5 flex flex-wrap items-center gap-1.5" data-email-thread-tags="">
-      {auto && incoming && onIncoming && !metadata.needs_reply ? (
+      {first ? first : auto && incoming && onIncoming && !metadata.needs_reply ? (
         <IncomingLabel label={auto.label} tone={auto.tone} labelKey={auto.key} category={metadata.auto_classified} incoming={incoming} onPick={onIncoming} />
       ) : auto ? (
         <span data-auto-label={auto.key} title="Added automatically" className={cn(LABEL_PILL, auto.tone)}>
@@ -156,6 +165,13 @@ export function EmailThreadTags({
           {auto.label}
         </span>
       ) : null}
+
+      {lane && (
+        <span data-thread-lane="" className="inline-flex items-center gap-1 rounded-full border border-border/70 py-0.5 pl-2 pr-2 text-xs">
+          <span aria-hidden className="inline-block h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--wide-unread,#2563eb)]" />
+          {lane}
+        </span>
+      )}
 
       {trust && <SuspiciousChip trust={trust} />}
       {unsubscribe}
@@ -179,7 +195,7 @@ export function EmailThreadTags({
         </span>
       ))}
 
-      <Popover>
+      {!bare && <Popover>
         <PopoverTrigger asChild>
           <button
             type="button"
@@ -200,11 +216,11 @@ export function EmailThreadTags({
         <PopoverContent className="w-56 p-2" align="start">
           {picker}
         </PopoverContent>
-      </Popover>
+      </Popover>}
 
       {children}
 
-      {people.length > 0 && <span className="mx-0.5 h-3.5 w-px bg-border" aria-hidden />}
+      {!lane && people.length > 0 && <span className="mx-0.5 h-3.5 w-px bg-border" aria-hidden />}
       {shownPeople.map((person) => (
         <span
           key={person.email}

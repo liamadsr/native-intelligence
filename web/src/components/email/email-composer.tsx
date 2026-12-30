@@ -27,6 +27,7 @@ import { toast } from '@/lib/toast'
 import {
   Bold,
   ChevronDown,
+  CornerUpLeft,
   FileText,
   Forward,
   Italic,
@@ -74,7 +75,7 @@ import { SEND_PILL, SendLaterButton } from './send-later-button'
 import { formatFileSize } from './email-attachments'
 import { StepTicks } from './lanes/reply-steps'
 import { FollowUpPicker } from './lanes/return-picker'
-import { useModKeyLabel } from '@/lib/hotkeys'
+import { anotherLayerOwnsKeys, useModKeyLabel } from '@/lib/hotkeys'
 
 /** An AI-written draft on the thread, as the thread view has it. */
 export interface ComposeAiDraft {
@@ -112,7 +113,7 @@ export interface EmailComposerProps {
   /** Ask the chat to draft it (none: Draft with AI only uses a draft that exists). */
   onRequestAiDraft?: () => void
   /** Send was pressed: the composer can close (it goes once the Undo time is up). */
-  onSent?: (sent: { steps: readonly MailStep[]; back: Date | null }) => void
+  onSent?: (sent: { steps: readonly MailStep[]; back: Date | null; always?: boolean }) => void
   /** It went: the mailbox has it. */
   onDelivered?: (result: { message_id?: string; thread_id?: string | null; steps?: MailStep[] }, sent: { steps: readonly MailStep[] }) => void
   /** Undo (or a failed send): open the composer again; what was written is there. */
@@ -138,10 +139,19 @@ export interface ComposerWide {
   fromDraft: boolean
   /** Days until an email that asks something comes back by itself; null: never. Unset: this send asks for nothing back. */
   followUpDays?: number | null
+  /** Its page is the one in front (Mail stays mounted behind the others): ⌘↵ counts with the focus nowhere. */
+  inFront?: () => boolean
   /** What the button says. */
   sendLabel?: string
-  /** Words after the button, in place of Later. */
+  /** What it is called, and what stands after the name: "Follow-up to Theo in the same thread". */
+  kind?: string
+  note?: string
+  /** It is right there, unasked: an Edit button in place of the ×. */
+  edit?: boolean
+  /** At the end of the footer, in place of Later. */
   beside?: ReactNode
+  /** Beside the words: the day, or who it goes to. */
+  aside?: ReactNode
   /** What the reply promises, done with its Send when ticked (lib/email/steps.ts). */
   steps?: { offered: readonly MailStep[]; ticks: Readonly<Record<string, boolean>>; tick: (id: string, on: boolean) => void; take: (ids: readonly string[]) => void }
   /** An address as people say it: a first name. */
@@ -233,7 +243,14 @@ export function EmailComposer({
   const [replacesDraftId, setReplacesDraftId] = useState<string | null>(kept?.replacesDraftId ?? (wide?.fromDraft ? (aiDraft?.id ?? null) : null))
   // Waiting for the chat's draft (Draft with AI with none on the thread yet).
   const [aiWaitingSince, setAiWaitingSince] = useState<string | null>(null)
-  const [busy, setBusy] = useState<null | 'saving' | 'scheduling'>(null)
+  const [busy, showBusy] = useState<null | 'saving' | 'scheduling'>(null)
+  // Known at once, not a render later: an email that is being scheduled is never sent as well.
+  const busyRef = useRef(false)
+  const formRef = useRef<HTMLDivElement>(null)
+  const setBusy = useCallback((now: null | 'saving' | 'scheduling') => {
+    busyRef.current = now !== null
+    showBusy(now)
+  }, [])
   const [linkOpen, setLinkOpen] = useState(false)
   const [linkValue, setLinkValue] = useState('')
   const editorRef = useRef<ComposeEditorHandle>(null)
@@ -250,11 +267,16 @@ export function EmailComposer({
 
   // Back if nobody answers (lib/email/returns.ts): by itself when the words ask something, else when the person says so.
   const [askedBack, setAskedBack] = useState<Date | null | undefined>(kept?.back === undefined ? undefined : kept.back && Date.parse(kept.back) > Date.now() ? new Date(kept.back) : null)
+  /** Back on that day, answered or not. */
+  const [always, setAlways] = useState(!!kept?.backAlways)
   const [pickingBack, setPickingBack] = useState(false)
   const days = wide?.followUpDays
   const backAt = days === undefined ? null : askedBack !== undefined ? askedBack : days && asksSomething(htmlToPlainText(html)) ? followUpChoices(new Date(), days)[0].at : null
   const backAtRef = useRef(backAt)
   backAtRef.current = backAt
+  const backBody = (until: Date) => (askedBack && always ? { kind: 'snooze', until: until.toISOString(), sooner: false } : { kind: 'follow_up', until: until.toISOString() })
+  const backBodyRef = useRef(backBody)
+  backBodyRef.current = backBody
 
   // The steps ticked, and only those the words still promise, with everyone they invite still on the email.
   const steps = useMemo(() => (start.mode === 'reply' || start.mode === 'replyAll' ? (wide?.steps?.offered ?? NO_STEPS) : NO_STEPS), [start.mode, wide?.steps?.offered])
@@ -269,10 +291,14 @@ export function EmailComposer({
 
   // What is written, kept as it changes: closing the tab keeps it too.
   const back = askedBack && askedBack.toISOString()
-  const latest = useRef({ to, cc, bcc, subject, html, files, replacesDraftId, back })
-  latest.current = { to, cc, bcc, subject, html, files, replacesDraftId, back }
+  const backAlways = !!askedBack && always
+  const latest = useRef({ to, cc, bcc, subject, html, files, replacesDraftId, back, backAlways })
+  latest.current = { to, cc, bcc, subject, html, files, replacesDraftId, back, backAlways }
+  // Discarded, saved to the mailbox or set to go later: no longer kept here, unless something is written after.
+  const finished = useRef(false)
   const keep = useCallback(
     (editorHtml?: string) => {
+      if (finished.current) return
       const now = { ...latest.current, html: editorHtml ?? latest.current.html }
       const first = opened ?? { ...start, bcc: [], html: '' }
       const written =
@@ -301,25 +327,57 @@ export function EmailComposer({
         replacesDraftId: now.replacesDraftId,
         files: now.files,
         ...(now.back !== undefined ? { back: now.back } : {}),
+        ...(now.backAlways ? { backAlways: true } : {}),
       })
     },
     [draftKey, start, source?.id, opened],
   )
+  // Written and not kept yet: the composer closing first (Back, another page) keeps it.
+  // Only a change to what is written counts: a redraw alone (the dialog closing) must not bring back what was let go.
+  const unkept = useRef(false)
+  const seen = useRef<unknown[] | null>(null)
   useEffect(() => {
-    const t = setTimeout(() => keep(), 400)
+    const written = [to, cc, bcc, subject, html, files, replacesDraftId, back, backAlways]
+    if (seen.current && written.some((part, i) => part !== seen.current?.[i])) {
+      finished.current = false
+      unkept.current = true
+    }
+    seen.current = written
+    const t = setTimeout(() => {
+      unkept.current = false
+      keep()
+    }, 400)
     return () => clearTimeout(t)
-  }, [to, cc, bcc, subject, html, files, replacesDraftId, back, keep])
+  }, [to, cc, bcc, subject, html, files, replacesDraftId, back, backAlways, keep])
+  const keepNow = useRef(keep)
+  useEffect(() => {
+    keepNow.current = keep
+  }, [keep])
+  useEffect(
+    () => () => {
+      if (unkept.current) keepNow.current()
+    },
+    [],
+  )
+  /** What is kept here goes, and nothing puts it back. */
+  const letGo = useCallback(() => {
+    finished.current = true
+    unkept.current = false
+    clearComposeDraft(draftKey)
+  }, [draftKey])
 
   const close = useCallback(() => {
+    unkept.current = false
     keep(editorRef.current?.getHTML())
     onClose()
   }, [keep, onClose])
 
   const discard = useCallback(() => {
+    unkept.current = false
     // The thread's own draft is asked about first (the page clears what is kept once it goes).
-    if (!wide?.fromDraft) clearComposeDraft(draftKey)
+    if (!wide?.fromDraft) letGo()
     ;(onDiscard ?? onClose)()
-  }, [draftKey, onDiscard, onClose, wide?.fromDraft])
+  }, [letGo, onDiscard, onClose, wide?.fromDraft])
 
   /** What the composer holds, checked; null (and said why) when it can't go. */
   const ready = useCallback(
@@ -357,13 +415,15 @@ export function EmailComposer({
   )
 
   const send = useCallback(() => {
+    if (busyRef.current) return
     const input = ready(true)
     if (!input) return
     // What goes is what the button said when it was pressed.
     const doing = tickedRef.current
-    const sent = { steps: doing, back: backAtRef.current }
-    const body = { ...composeSendBody(input), ...(backAtRef.current ? { follow_up: { kind: 'follow_up', until: backAtRef.current.toISOString() } } : {}), ...(doing.length ? { steps: doing.map((s) => s.id) } : {}) }
+    const sent = { steps: doing, back: backAtRef.current, always: !!backAtRef.current && backBodyRef.current(backAtRef.current).kind === 'snooze' }
+    const body = { ...composeSendBody(input), ...(backAtRef.current ? { follow_up: backBodyRef.current(backAtRef.current) } : {}), ...(doing.length ? { steps: doing.map((s) => s.id) } : {}) }
     // Kept until it has gone: Undo, or a failed send, opens it again as it was.
+    unkept.current = false
     keep(input.editorHtml)
     const label = start.mode === 'forward' ? 'Forwarded' : 'Sent'
     const go = async () => {
@@ -435,7 +495,7 @@ export function EmailComposer({
         return
       }
       dropReplaced(input.replacesDraftId)
-      clearComposeDraft(draftKey)
+      letGo()
       toast.success('Draft saved')
       onSavedToMailbox?.()
     } catch {
@@ -443,10 +503,11 @@ export function EmailComposer({
     } finally {
       setBusy(null)
     }
-  }, [busy, ready, dropReplaced, draftKey, onSavedToMailbox])
+  }, [busy, setBusy, ready, dropReplaced, letGo, onSavedToMailbox])
 
   const scheduleAt = useCallback(
     async (at: Date) => {
+      if (busyRef.current) return
       const input = ready(true)
       if (!input) return
       const body = composeScheduleBody(input)
@@ -462,23 +523,23 @@ export function EmailComposer({
         dropReplaced(input.replacesDraftId)
         // The wait for an answer starts when it goes, not now.
         if (backAtRef.current && threadId) {
-          const until = askedBack ? new Date(at.getTime() + askedBack.getTime() - Date.now()) : followUpChoices(at, days || 3)[0].at
+          const until = askedBack && always ? askedBack : askedBack ? new Date(at.getTime() + askedBack.getTime() - Date.now()) : followUpChoices(at, days || 3)[0].at
           void fetch(`/api/account/email/threads/${encodeURIComponent(threadId)}/return`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ kind: 'follow_up', until: until.toISOString(), account: accountId }),
+            body: JSON.stringify({ ...backBodyRef.current(until), account: accountId }),
           })
             .then((res) => res.ok)
             .catch(() => false)
             .then((ok) => ok || toast.error('It will still be sent, but it won’t come back if nobody answers'))
         }
-        clearComposeDraft(draftKey)
+        letGo()
         onSavedToMailbox?.()
       } finally {
         setBusy(null)
       }
     },
-    [ready, dropReplaced, draftKey, onSavedToMailbox, threadId, accountId, askedBack, days],
+    [setBusy, ready, dropReplaced, letGo, onSavedToMailbox, threadId, accountId, askedBack, always, days],
   )
 
   // Draft with AI: the thread's AI draft into the composer.
@@ -537,7 +598,29 @@ export function EmailComposer({
     }
   }
 
+  // In Mail's lanes the reply is on the page before its words are pressed: ⌘↵ sends it from anywhere in the email.
+  const sendRef = useRef(send)
+  sendRef.current = send
+  const inLanes = !!wide
+  const inFront = useRef(wide?.inFront)
+  inFront.current = wide?.inFront
+  useEffect(() => {
+    if (!inLanes) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Enter' || !(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey || e.repeat || e.defaultPrevented || anotherLayerOwnsKeys(e)) return
+      const from = e.target as Element | null
+      // Only this email's own page, and with the focus nowhere only while it is the page in front: Mail stays mounted behind the others.
+      if (from === document.body ? !inFront.current?.() : !formRef.current?.closest('.mo')?.contains(from)) return
+      e.preventDefault()
+      sendRef.current()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [inLanes])
+
   const onKeyDown = (e: React.KeyboardEvent) => {
+    // A menu of its own (when it comes back) is drawn elsewhere, and its keys come up here too.
+    if (!e.currentTarget.contains(e.target as Node)) return
     if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
       e.preventDefault()
       e.stopPropagation()
@@ -576,6 +659,7 @@ export function EmailComposer({
   const aiWaiting = aiWaitingSince !== null
   const [details, setDetails] = useState(false)
   const [styling, setStyling] = useState(false)
+  const [editing, setEditing] = useState(false)
   const sendKey = useModKeyLabel('↵')
 
   const formatting = (
@@ -773,6 +857,7 @@ export function EmailComposer({
     </>
   )
   const frame = {
+    ref: formRef,
     'data-email-composer': start.mode,
     onKeyDown,
     onDragOver: (e: React.DragEvent) => {
@@ -859,39 +944,57 @@ export function EmailComposer({
 
   if (wide) {
     const plain = start.mode === 'reply' || start.mode === 'replyAll'
+    const [toFirst, ...toRest] = [...to, ...cc, ...bcc].map(wide.nameOf)
     return (
-      <div {...frame} data-wide="" className={cn('ph-no-capture mo-card', className)}>
+      <div {...frame} data-wide="" data-beside={wide.aside ? '' : undefined} className={cn('ph-no-capture mo-card mo-reply', className)}>
+        <div className="mo-reply-main">
         {details || !plain ? (
           <div className="mo-card-details">
             {modeAndFrom}
             {recipients}
           </div>
         ) : (
-          <button type="button" className="mo-to" data-compose-details="" title="Change who it goes to, or the subject" onClick={() => setDetails(true)}>
-            <span className="ml-quiet">To</span> {[...to, ...cc, ...bcc].map(wide.nameOf).join(', ') || 'nobody yet'}
-          </button>
+          <div className="mo-to">
+            <button type="button" data-compose-details="" title="Change who it goes to, or the subject" onClick={() => setDetails(true)}>
+              <b>{wide.kind ?? 'Reply'} to {toFirst ?? 'nobody yet'}</b>
+              {(wide.note || toRest.length > 0) && <span className="ml-quiet">{wide.note ?? `and ${toRest.join(', ')}`}</span>}
+            </button>
+            {!wide.edit && (
+              <button type="button" className="ml-icon" aria-label="Close, keep the draft" title="Close (Esc), keep the draft" onClick={close}>
+                <X aria-hidden />
+              </button>
+            )}
+          </div>
         )}
         {noReply.length > 0 && notes}
-        <div className="mo-body">{message}</div>
+        <div className="mo-body" onFocusCapture={() => setEditing(true)}>{message}</div>
         {styling && <div className="mo-format">{formatting}</div>}
         {steps.length > 0 && <StepTicks steps={steps} ticked={(s) => ticked.includes(s)} off={stepOff} onTick={wide.steps!.tick} />}
+        </div>
+        {wide.aside}
         <div className="mo-foot">
-          <button type="button" className="mo-go" onClick={send} disabled={!!busy || !!problem} title={problem ?? undefined} data-compose-send="">
+          <button type="button" className="ml-btn ml-btn-main" onClick={send} disabled={!!busy || !!problem} title={problem ?? undefined} data-compose-send="">
+            <Send aria-hidden />
             {ticked.length ? sendWords(ticked) : (wide.sendLabel ?? 'Send')}
-            <kbd aria-hidden>{sendKey}</kbd>
+            <kbd aria-hidden className="ml-k">{sendKey}</kbd>
           </button>
-          {wide.beside ?? <SendLaterButton word disabled={!!busy || !!problem || !accountId} onSchedule={scheduleAt} />}
+          {wide.edit && !editing && <button type="button" className="ml-btn mo-edit" onClick={() => { setEditing(true); editorRef.current?.focus() }}>Edit</button>}
+          {!wide.beside && <SendLaterButton word disabled={!!busy || !!problem || !accountId} onSchedule={scheduleAt} />}
           {canAi && plain && editorIsEmpty(html) && (
-            <button type="button" className="mo-word" data-compose-ai="" disabled={aiWaiting} onClick={draftWithAi}>
+            <button type="button" className="ml-btn ml-btn-quiet" data-compose-ai="" disabled={aiWaiting} onClick={draftWithAi}>
               {aiWaiting ? 'Writing…' : 'Write it for me'}
             </button>
           )}
-          {days !== undefined && (
-            <button type="button" className="mo-word" data-compose-back="" onClick={() => setPickingBack(true)}>
-              {backAt ? `Back ${returnDay(backAt)} if no answer` : 'Bring back if no answer'}
-            </button>
-          )}
           <span className="mo-foot-end">
+            {wide.beside}
+            {days !== undefined && (
+              <button type="button" className="ml-btn ml-btn-quiet ml-btn-small" data-compose-back="" aria-haspopup="dialog" onClick={() => setPickingBack(true)}>
+                <CornerUpLeft aria-hidden />
+                {backAt ? (askedBack && always ? `Back ${returnDay(backAt)}` : `If no answer, back ${returnDay(backAt)}`) : 'Bring back if no answer'}
+                <ChevronDown aria-hidden />
+              </button>
+            )}
+            {(!wide.edit || editing) && <>
             <button type="button" className="ml-icon mo-styling" aria-label="Formatting" aria-pressed={styling} title="Formatting" onClick={() => setStyling((v) => !v)}>
               <Type aria-hidden />
             </button>
@@ -901,10 +1004,11 @@ export function EmailComposer({
             <button type="button" className="ml-icon" aria-label="Discard" title="Discard" onClick={discard}>
               <Trash2 aria-hidden />
             </button>
+            </>}
           </span>
           {fileInput}
         </div>
-        {pickingBack && <FollowUpPicker days={days || 3} on={!!backAt} onPick={setAskedBack} onClose={() => setPickingBack(false)} />}
+        {pickingBack && <FollowUpPicker days={days || 3} on={!!backAt} near={() => document.querySelector('[data-compose-back]')} onPick={(at, each) => { setAskedBack(at); setAlways(each) }} onClose={() => setPickingBack(false)} />}
       </div>
     )
   }

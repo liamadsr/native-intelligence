@@ -11,10 +11,10 @@
  *   useComposerFiles         files and photos attached (uploaded at once, sent when ready)
  *   useComposerFolders       + → Select folder…: adds to the person's environment for
  *                            local agents (folders on their Mac, every chat; main chat only)
- *   useComposerEnvironment   the selector under the box: where this chat's work runs
+ *   useComposerEnvironment   Runs on, in the composer's menu: where this chat's work runs
  *                            (a Mac or a cloud environment; main chat only)
  *
- * The main chat's Chat / Code tabs build on the last two (composer-code.tsx).
+ * The main chat's coding side builds on the last two (composer-code.tsx).
  *
  * and the pure pieces a send builds from them (the message's file parts, the
  * uploads' storage facts, the text of a files-only turn). No model: the server
@@ -242,8 +242,8 @@ export function useComposerFolders({ enabled }: { enabled: boolean }): ComposerF
 // ── Environment (where the chat's work runs) ───────────────────────────────
 
 /**
- * The composer's environment selector (components/environments/
- * environment-selector.tsx, docs/plans/environments.md §6), over the shared
+ * Where the chat's work runs (Runs on in composer-who.tsx's menu, rows in
+ * components/environments/environment-menu.tsx), over the shared
  * store: the chat's environment (read once per conversation), and your
  * environments, read when the menu opens. `visible` is false while you have
  * neither a Mac nor a cloud environment (hide empty widgets): when the chat
@@ -255,7 +255,7 @@ export interface ComposerEnvironment {
   list: EnvironmentsSnapshot
   openMenu: () => void
   pick: (environment: EnvironmentItem) => void
-  /** This Mac and the coding agents it offers (only inside the desktop app on it): the Code tab's agent picker. */
+  /** This Mac and the coding agents it offers (only inside the desktop app on it): the coding agents of the composer's menu. */
   thisMac: ThisMacSnapshot
 }
 

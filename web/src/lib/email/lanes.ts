@@ -153,18 +153,16 @@ export interface MailSettings {
   junk: boolean
   /** Bring an email back if nobody answers, after this many days. Null: never. */
   followup_days: number | null
-  /** Keep the menu and the chat open in Mail. */
-  keep_open: boolean
 }
 
-export const MAIL_SETTINGS_DEFAULT: MailSettings = { tidy: true, junk: true, followup_days: 3, keep_open: false }
+export const MAIL_SETTINGS_DEFAULT: MailSettings = { tidy: true, junk: true, followup_days: 3 }
 
 /** The keys a change names, checked; null when one is wrong or there are none. */
 export function parseMailSettingsPatch(body: unknown): Partial<MailSettings> | null {
   if (!body || typeof body !== 'object' || Array.isArray(body)) return null
   const out: Partial<MailSettings> = {}
   for (const [key, value] of Object.entries(body)) {
-    if (key === 'tidy' || key === 'junk' || key === 'keep_open') {
+    if (key === 'tidy' || key === 'junk') {
       if (typeof value !== 'boolean') return null
       out[key] = value
     } else if (key === 'followup_days') {

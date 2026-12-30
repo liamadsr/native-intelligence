@@ -103,7 +103,7 @@ describe('a job the person started from the Code tab has no teammate in the clou
     for (const [toolName, input] of [['message_teammate', { text: 'Which month should it open on?' }], ['report_to_person', { text: 'Reading the tests.' }]] as const) {
       const res = await tool({ toolName, input })
       expect(res.status).toBe(403)
-      expect((await res.json()).error).toContain('a job the person started from the Code tab')
+      expect((await res.json()).error).toContain('a job the person started from their chat')
     }
     expect(db.tables.local_agent_event ?? []).toEqual([])
     expect(db.tables.local_agent_session[0]).toMatchObject({ last_signal: null })

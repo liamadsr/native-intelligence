@@ -31,14 +31,14 @@ beforeEach(async () => {
   errors.length = 0
   calls = []
   broken = false
-  const settings = { tidy: true, junk: true, followup_days: 3, keep_open: false }
+  const settings = { tidy: true, junk: true, followup_days: 3 }
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
     const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status })
     if (init?.method) {
       const body = init.body ? JSON.parse(String(init.body)) : undefined
       calls.push([init.method, url, body])
       if (broken) return json({ error: 'Not now' }, 500)
-      if (url.endsWith('/fit')) return json({ fits: [{ id: 'a', account: 'box' }, { id: 'b', account: 'box' }], of: 9 })
+      if (url.endsWith('/fit')) return json({ fits: [{ id: 'a', account: 'box' }, { id: 'b', account: 'box' }], who: ['Owen Marsh', 'Paper Lane'], of: 9 })
       if (url.endsWith('/mail-settings')) return json({ settings: { ...settings, ...body } })
       return json({ ok: true })
     }
@@ -65,8 +65,8 @@ it('a switch saves only itself, and goes back when it couldn’t', async () => {
   expect(calls[0]).toEqual(['PATCH', '/api/account/email/mail-settings', { tidy: false }])
   expect(button('Archive receipts and updates').getAttribute('aria-checked')).toBe('false')
   broken = true
-  await press('Keep the menu and chat open')
-  expect(button('Keep the menu and chat open').getAttribute('aria-checked')).toBe('false')
+  await press('Move junk to Spam')
+  expect(button('Move junk to Spam').getAttribute('aria-checked')).toBe('true')
   expect(errors).toEqual(['Not now'])
 })
 
@@ -77,7 +77,7 @@ it('a new lane counts what fits, and takes those emails with it', async () => {
   await type(rule, 'Anyone we buy from')
   await act(async () => void rule.dispatchEvent(new FocusEvent('focusout', { bubbles: true })))
   await settle()
-  expect(box.textContent).toContain('2 emails from the last month fit.')
+  expect(box.textContent).toContain('2 emails from the last month fit, from Owen Marsh and Paper Lane.')
   await press('Add lane')
   expect(calls.at(-1)).toEqual(['POST', '/api/account/email/lanes', { name: 'Suppliers', rule: 'Anyone we buy from', threads: [{ id: 'a', account: 'box' }, { id: 'b', account: 'box' }] }])
 })

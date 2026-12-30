@@ -76,6 +76,8 @@ export const COMMENTABLE: Readonly<Record<string, string>> = {
   contact: 'contact',
   // A company's discussion (migration 679).
   company: 'company',
+  // A deal's or a table row's (migration 754).
+  data_row: 'data_row',
 }
 
 /**

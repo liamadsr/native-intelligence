@@ -63,7 +63,7 @@ export function ComposerPlusMenu({ recording: rec, open, onOpenChange, onPickFil
           type="button"
           variant="ghost"
           size="icon"
-          className="h-8 w-8 shrink-0 rounded-full text-muted-foreground hover:text-foreground"
+          className="h-8 w-8 shrink-0 rounded-full text-muted-foreground hover:text-foreground @max-[273px]/chatinput:w-7"
           aria-label={direct ? 'Upload file' : 'Add'}
           data-onboarding-target={capture ? 'capture' : undefined}
           onClick={(e) => {

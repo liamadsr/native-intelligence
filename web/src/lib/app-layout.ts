@@ -73,18 +73,8 @@ export function setChatSize(size: ChatSize): void {
   if (size !== 'full') keepColumnHidden(size === 'hidden')
 }
 
-/** A page has the window to itself (side-panel-store.ts holdPageFocus): what shows meanwhile is its own, and nothing of it is kept. */
-let focused = false
-
-export function setPageFocused(on: boolean): void {
-  focused = on
-  if (getAppLayout() !== 'wide' || getChatSize() === 'full') return
-  document.documentElement.setAttribute(CHAT_SIZE_ATTR, on || columnKeptHidden() ? 'hidden' : 'side')
-}
-
 /** The column at the right put away or not, kept on this device: beside a page and on Home alike (side-panel-store.ts columnHidden). */
 export function keepColumnHidden(hidden: boolean): void {
-  if (focused) return
   try {
     if (hidden) window.localStorage.setItem(CHAT_HIDDEN_STORAGE_KEY, '1')
     else window.localStorage.removeItem(CHAT_HIDDEN_STORAGE_KEY)
@@ -100,5 +90,5 @@ export function isFullChat(): boolean {
 
 /** The page in front on screen again, when the chat had the whole window. */
 export function leaveFullChat(): void {
-  if (isFullChat()) setChatSize(focused || columnKeptHidden() ? 'hidden' : 'side')
+  if (isFullChat()) setChatSize(columnKeptHidden() ? 'hidden' : 'side')
 }

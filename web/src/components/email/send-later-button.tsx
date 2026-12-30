@@ -57,7 +57,8 @@ export function SendLaterButton({ onSchedule, disabled, word = false, now = () =
     >
       <PopoverTrigger asChild>
         {word ? (
-          <button type="button" className="mo-word" disabled={disabled || busy} data-send-later="">
+          <button type="button" className="ml-btn ml-btn-quiet mo-later" disabled={disabled || busy} data-send-later="">
+            <Clock aria-hidden />
             Later
           </button>
         ) : (

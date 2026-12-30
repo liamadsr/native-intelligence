@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { Orb, type OrbState } from '../ni-orb'
+import { Orb, saver, type OrbState } from '../ni-orb'
 
 // jsdom has no WebGL, so the orb draws its plain dot; when it draws is the same.
 let orb: Orb
 let now = 1000
-const draw = { clearRect: vi.fn(), beginPath: vi.fn(), arc: vi.fn(), fill: vi.fn() }
+const draw = { clearRect: vi.fn(), beginPath: vi.fn(), arc: vi.fn(), fill: vi.fn(), stroke: vi.fn(), strokeStyle: '' }
 
 /** Runs the orb's clock for `seconds`, and says how many pictures it drew. */
 function run(seconds: number): number {
@@ -40,13 +40,35 @@ describe('when the orb draws', () => {
     run(60)
     const pictures = run(10) / 10
     expect(pictures).toBeGreaterThan(15)
-    expect(pictures).toBeLessThan(33)
+    // 30 and 20 a second, and a large one draws a blink or a look at full pace.
+    expect(pictures).toBeLessThan(size > 32 ? 45 : 22)
   })
 
-  it.each(['failed', 'paused'] as const)('%s settles, and then draws nothing', (state) => {
-    make(state)
+  it.each([56, 20])('asleep at %ipx it still breathes, slowly', (size) => {
+    make('paused', size)
+    run(60)
+    const pictures = run(10) / 10
+    expect(pictures).toBeGreaterThan(size > 32 ? 12 : 8)
+    expect(pictures).toBeLessThan(size > 32 ? 17 : 11)
+  })
+
+  it('failed settles, and then draws nothing', () => {
+    make('failed')
     expect(run(3)).toBeGreaterThan(0)
     expect(run(5)).toBe(0)
+  })
+
+  it('draws half as often in Low Power Mode, at two pixels a point at most', () => {
+    vi.stubGlobal('devicePixelRatio', 3)
+    make('working')
+    const px = orb.px
+    run(2)
+    expect(run(1)).toBeGreaterThan(50)
+    saver(true)
+    expect(orb.px).toBe(Math.round((px * 2) / 3))
+    expect(run(1)).toBeLessThan(33)
+    saver(false)
+    expect(orb.px).toBe(px)
   })
 
   it('draws nothing off screen, or while nobody can see its surface', () => {
@@ -58,6 +80,24 @@ describe('when the orb draws', () => {
     expect(run(3)).toBe(0)
     orb.watched = true
     expect(run(1)).toBeGreaterThan(0)
+  })
+})
+
+describe('without WebGL', () => {
+  it('is a plain dot, and white on a light page has an edge', () => {
+    make('resting')
+    draw.stroke.mockClear()
+    run(1)
+    expect(draw.stroke).toHaveBeenCalled()
+    expect(draw.strokeStyle).toBe('#8f8bee')
+    draw.stroke.mockClear()
+    orb.dark = true
+    run(1)
+    expect(draw.stroke).not.toHaveBeenCalled()
+    orb.dark = false
+    orb.look = { color: 'violet' }
+    run(1)
+    expect(draw.stroke).not.toHaveBeenCalled()
   })
 })
 

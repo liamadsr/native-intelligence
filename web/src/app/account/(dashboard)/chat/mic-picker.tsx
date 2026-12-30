@@ -2,7 +2,8 @@
 
 /**
  * The composer's mic picker (desktop only), after Claude desktop's: a small
- * chevron grouped with send's slot in one rounded outline, opening a popover
+ * chevron grouped with send's slot in one rounded outline (in the main chat,
+ * beside the dictation mic instead: `beside`), opening a popover
  * with a live input-level bar over the mics. Unlike Claude's, the list is the
  * desktop's input-device priority order, and this is the only place it is
  * managed.
@@ -62,6 +63,7 @@ import {
 } from 'react'
 import { ChevronDown } from 'lucide-react'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { cn } from '@/lib/utils'
 import type { UseInputDevices } from '@/hooks/use-input-devices'
 import type { VoiceLiveStore } from '@/hooks/use-voice-mode'
 import { MicLevelMeter } from './mic-level-meter'
@@ -179,6 +181,7 @@ export function MicPicker({
   busy,
   voiceLive,
   quiet = false,
+  beside = 'send',
   children,
 }: {
   devices: UseInputDevices
@@ -193,7 +196,9 @@ export function MicPicker({
    * the pair draws a hairline rounded outline round it (Claude's composer).
    */
   quiet?: boolean
-  /** Send's slot: send, the waveform, or a stop square (all h-8 w-8). */
+  /** What the chevron is grouped with: send's slot, or (the main chat) the dictation mic, close to it. */
+  beside?: 'send' | 'mic'
+  /** Send's slot: send, the waveform, or a stop square; or the mic, null where there is none (all h-8 w-8). */
   children: ReactNode
 }) {
   const [open, setOpen] = useState(false)
@@ -236,9 +241,14 @@ export function MicPicker({
       className="group/mic flex shrink-0 items-center rounded-[15px] transition-shadow duration-150 motion-reduce:transition-none data-[quiet]:hover:ring-1 data-[quiet]:hover:ring-border"
     >
       {/* A fixed square: what it shows changes, its footprint never does. */}
-      <span data-testid="mic-picker-slot" className="flex h-8 w-8 shrink-0 items-center justify-center">
-        {children}
-      </span>
+      {children && (
+        <span
+          data-testid="mic-picker-slot"
+          className={cn('flex h-8 w-8 shrink-0 items-center justify-center', beside === 'mic' && '@max-[273px]/chatinput:w-7 @max-[273px]/chatinput:[&_button]:w-7')}
+        >
+          {children}
+        </span>
+      )}
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger asChild>
           <button
@@ -253,7 +263,10 @@ export function MicPicker({
             onKeyDown={() => {
               openedByPointerRef.current = false
             }}
-            className="flex h-8 w-6 items-center justify-center rounded-[10px] pr-0.5 text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none data-[state=open]:bg-muted data-[state=open]:text-foreground"
+            className={cn(
+              beside === 'mic' && children ? '-ml-1.5 h-8 w-5 @max-[273px]/chatinput:w-[18px]' : 'h-8 w-6 pr-0.5',
+              'flex items-center justify-center rounded-[10px] text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none data-[state=open]:bg-muted data-[state=open]:text-foreground',
+            )}
           >
             <ChevronDown className="h-3.5 w-3.5" />
           </button>

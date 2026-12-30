@@ -110,10 +110,11 @@ import { openCreateDialog } from '@/lib/create/open-create'
 import { isFullChat, leaveFullChat } from '@/lib/app-layout'
 import { useModKeyLabel } from '@/lib/hotkeys'
 import { goToFor, goToKeys, keysChips } from '@/lib/shortcuts'
-import { frontCard, frontPageToTop, mainHistory, minimizeFrontCards, subscribeFrontCard } from '@/components/chat-cards/front-card'
+import { frontCard, frontPageToTop, minimizeFrontCards, subscribeFrontCard } from '@/components/chat-cards/front-card'
 import { backToAgent } from '../chat/current-chat-store'
 import { HOME_PRESS_GOES_TO_AGENT } from '../chat/one-home-decisions'
-import { CardHistory, CardHistoryButtons } from '@/components/chat-cards/card-history'
+import { CardHistoryButtons } from '@/components/chat-cards/card-history'
+import { trailWalk } from '@/lib/navigation/app-trail'
 import { COLUMN_CARD_SKIN } from '@/components/attention/card-skin'
 import { isDefaultRailPrefs, type RailPrefs } from '@/lib/rail-prefs'
 import { saveRailPrefs, useRailPrefs } from '@/lib/rail-prefs-store'
@@ -142,8 +143,6 @@ import { ColumnResizeHandle } from '../column-resize-handle'
 import { setNavSlot, useNavColumn } from '../page-panel/nav-slots'
 import { useForYouDoubles } from '../chat/for-you-column'
 import { PAGE_PANEL_ID } from '../page-panel/page-panel-types'
-import { closeNavOverPage } from '../side-panels/side-panel-store'
-import { useSidePanelState } from '../side-panels/side-panels'
 import { PagePanelToggle } from '../page-panel/page-panel-toggle'
 
 /** On the shell root (server markup) and <html> (for the layer on <body>): defines `--app-rail-w`. */
@@ -181,26 +180,20 @@ const ITEM_ACTIVE = 'bg-foreground/[0.08] text-sidebar-foreground hover:bg-foreg
 const TIP = 'flex items-center gap-1.5 rounded-lg border bg-popover px-2.5 py-1.5 text-xs text-popover-foreground shadow-md'
 const KBD = 'inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-[4px] border bg-muted/60 px-1 text-[10px] font-medium text-muted-foreground'
 
-/** No page in front: Back and Forward stay in their place, off. */
-const NO_PAGE_HISTORY = new CardHistory()
-const noFrontCard = () => null
-
 /**
- * Back and Forward for the page in front (Liam, 11-21: out of the pages'
- * headers, "to the top left to the right of the search and recent panel
- * button as a group"), after a hairline. The page's own history, the same
- * buttons, tooltips and hops between cards as its header had; off, in their
- * place, while the chat is in front. In the wide layout (`even`) no hairline:
- * four icons in a row, evenly spaced (Liam, 12-27).
+ * Back and Forward for the whole app (lib/navigation/app-trail.ts; Liam,
+ * 11-21: "to the top left to the right of the search and recent panel button
+ * as a group"), after a hairline: pages, items, Home, chats and settings, each
+ * tooltip naming where it goes. In the wide layout (`even`) no hairline: four
+ * icons in a row, evenly spaced (Liam, 12-27).
  */
-function FrontPageHistory({ even }: { even: boolean }) {
-  const history = useSyncExternalStore(subscribeFrontCard, mainHistory, noFrontCard)
+function AppHistory({ even }: { even: boolean }) {
   return (
     <div data-app-rail-history="" className="flex items-center">
       {/* Centred: 20.5px of space from the icon before it and from Back's
           chevron, the gap between Search's and Recent's icons. */}
       {!even && <div aria-hidden className="ml-[9px] mr-[11px] h-5 w-px shrink-0 bg-foreground/10" />}
-      <CardHistoryButtons history={history ?? NO_PAGE_HISTORY} variant={even ? 'rail-even' : 'rail'} />
+      <CardHistoryButtons history={trailWalk} variant={even ? 'rail-even' : 'rail'} />
     </div>
   )
 }
@@ -507,11 +500,11 @@ export function pressHome(): void {
  * bottom left"): the person's picture and name with the workspace and account
  * menu, Settings in it. It stays while the pages above scroll.
  */
-function RailFoot({ named }: { named: boolean }) {
+function RailFoot() {
   return (
     <div data-app-rail-foot="" className="w-full shrink-0 px-2 pb-2 pt-1.5">
       <div data-app-rail-item="workspace">
-        <WorkspaceSwitcher variant="rail" withName={named} />
+        <WorkspaceSwitcher variant="rail" withName />
       </div>
     </div>
   )
@@ -550,33 +543,6 @@ export function AppRail() {
   const desktop = useIsDesktop()
   const wide = useAppLayout() === 'wide'
   const column = useNavColumn()
-  // A page has the window: the column is its icons, or all of it over the page until a pick, a press elsewhere or Esc.
-  const { navStrip, pageFocus } = useSidePanelState()
-  const strip = column && navStrip
-  const over = column && pageFocus && !navStrip
-  useEffect(() => {
-    if (!over) return
-    const inColumn = (e: Event) => e.target instanceof Element && !!e.target.closest('[data-nav-column], [data-app-rail-header], [role="menu"], [role="dialog"]')
-    const press = (e: PointerEvent) => {
-      if (!inColumn(e)) closeNavOverPage()
-    }
-    const pick = (e: MouseEvent) => {
-      if (e.target instanceof Element && e.target.closest('[data-nav-column] :is([data-mail-row], [data-app-rail-page], [data-app-rail-item="home"])')) closeNavOverPage()
-    }
-    const key = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || !inColumn(e)) return
-      e.stopPropagation()
-      closeNavOverPage()
-    }
-    document.addEventListener('pointerdown', press, true)
-    document.addEventListener('click', pick)
-    window.addEventListener('keydown', key, true)
-    return () => {
-      document.removeEventListener('pointerdown', press, true)
-      document.removeEventListener('click', pick)
-      window.removeEventListener('keydown', key, true)
-    }
-  }, [over])
   const edition = useWorkspaceEdition()
   // A guest of the workspace: no members-only page (the Studio refuses a guest).
   const guest = useIsWorkspaceGuest()
@@ -708,7 +674,7 @@ export function AppRail() {
           customizeAfterMenu.current = true
         }}
         onMenuClosed={onMenuClosed(def.id)}
-        named={column && !strip}
+        named={column}
       />
     )
   }
@@ -732,7 +698,7 @@ export function AppRail() {
       onReset={() => {
         if (commit(resetRailPrefs(prefs))) setAnnouncement('The bar is back to its default')
       }}
-      named={column && !strip}
+      named={column}
     />
   )
 
@@ -745,7 +711,7 @@ export function AppRail() {
               <div data-nav-scroller="" className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain px-2 pb-3 [scrollbar-width:none]">
                 {/* The drag's own frame (rail-drag.ts). */}
                 <div data-app-rail-pill="pages" className="relative flex flex-col">
-                  <button type="button" data-app-rail-item="create" aria-label="New" aria-keyshortcuts="C" title="Create (C)" onClick={() => openCreateDialog()} className={NAV_ROW}>
+                  <button type="button" data-app-rail-item="create" aria-keyshortcuts="C" title="Create (C)" onClick={() => openCreateDialog()} className={NAV_ROW}>
                     <Plus aria-hidden className="size-[17px] shrink-0" strokeWidth={1.75} />
                     <span className="min-w-0 flex-1 truncate">New</span>
                   </button>
@@ -753,8 +719,6 @@ export function AppRail() {
                     type="button"
                     data-app-rail-item="home"
                     data-section="home"
-                    aria-label="Home"
-                    title={strip ? 'Home' : undefined}
                     aria-current={active === 'home' ? 'page' : undefined}
                     onClick={pressHome}
                     className={cn(NAV_ROW, 'mt-2')}
@@ -771,7 +735,7 @@ export function AppRail() {
                         {g.pages.map((entry) => (
                           <div key={entry.def.id}>
                             {pageButton(entry)}
-                            {!strip && <NavSlot section={entry.def.id} />}
+                            <NavSlot section={entry.def.id} />
                           </div>
                         ))}
                       </div>
@@ -795,10 +759,10 @@ export function AppRail() {
           <div aria-live="polite" data-app-rail-announce="" className="sr-only">
             {announcement}
           </div>
-          <RailFoot named={!strip} />
+          <RailFoot />
         </TooltipProvider>
       )}
-      {!pageFocus && <ColumnResizeHandle column="list" />}
+      <ColumnResizeHandle column="list" />
     </nav>
   )
 
@@ -841,7 +805,7 @@ export function AppRail() {
             </RailButton>
             {/* The Recent panel beside the rail: opens and closes it (only while it has rows). */}
             {!wide && <PagePanelToggle />}
-            <FrontPageHistory even={wide} />
+            <AppHistory even={wide} />
           </TooltipProvider>
         ) : (
           // Its size until the controls mount (after hydration), so nothing moves.

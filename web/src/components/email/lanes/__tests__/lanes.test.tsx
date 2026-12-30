@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 /** The inbox in lanes on the page (lanes-view.tsx, use-lanes.ts): what it lists, its keys, and that a change that fails is put back. */
 import { act, createRef, useState } from 'react'
+import type { ViewConfig } from '@/components/views/hooks/use-view'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -17,8 +18,11 @@ vi.mock('@/lib/chat/open-search', () => ({ openSearch: search.open }))
 vi.mock('@/lib/email/archive-failure', () => ({ toastRemovalFailed: async () => said.errors.push('not archived') }))
 vi.mock('@/components/agent-orb/agent-orb', () => ({ AgentOrb: () => null }))
 vi.mock('@/lib/email/header-cache', () => ({ fillHeaders: async () => {}, withCachedHeaders: (r: unknown) => r }))
+// Their dates are written out: the clock is too, or they expire.
+vi.setSystemTime(new Date('2026-12-29T15:00:00Z'))
 const { useLanes } = await import('../use-lanes')
 const { LanesView } = await import('../lanes-view')
+const { VIEWED } = await import('@/lib/email/lane-words')
 
 type T = Record<string, unknown>
 const mail = (id: string, lane: string, over: T = {}): T => ({ id: `i-${id}`, provider_thread_id: id, account_id: 'box', from_name: id, from_email: `${id}@x.example`, lane, group: lane === 'other' ? 'mail' : null, ask: null, subject: `About ${id}`, last_message_at: '2026-12-29T09:00:00Z', is_unread: false, ...over })
@@ -30,18 +34,26 @@ let box: HTMLDivElement
 const opened: string[] = []
 const NAMES = { needs: 'Needs you', customers: 'Customers', team: 'Team', other: 'Everything else' }
 
+const CONFIG = { layout: 'list', filters: [], ordering: [{ field: 'last_message_at', direction: 'desc' }], grouping: null, sub_grouping: null, show_empty_groups: false, display_properties: ['from_email', 'is_unread', 'is_starred', 'last_message_at'], board_group_by: null } as unknown as ViewConfig
+let config = CONFIG
+let view: { on: boolean; rows: T[]; loading: boolean; more: null } = { on: false, rows: [], loading: false, more: null }
+let unreadOnly = false
+const NO_FOLDER = { on: false, place: null, id: null, rows: [], total: null, loading: false, failed: false, more: null, capped: false, fill: () => {}, change: () => {} }
+let folderMail: { place?: { kind: string; id: string; name: string; within?: string }; rows?: T[]; total?: number | null; more?: null } = {}
+const found = vi.fn()
+
 let refresh = () => {}
 function Page() {
   const [refreshKey, setRefresh] = useState(0)
   refresh = () => setRefresh((n) => n + 1)
   const model = useLanes({ on: true, accountIds: null, refreshKey })
   const [lane, setLane] = useState('needs')
-  const [search, setSearch] = useState('')
+  const [, setSearch] = useState('')
   const [folder, setFolder] = useState('inbox')
   const [ref] = useState(() => createRef<HTMLDivElement>())
   return (
     <div ref={ref}>
-      <LanesView model={model} lane={lane} onLane={setLane} openId={null} onOpen={(t) => opened.push(t.provider_thread_id)} onListed={() => {}} search={search} onSearch={setSearch} results={<p>found</p>} rootRef={ref} chatButton={false} snoozed={folder === 'snoozed'} onFolder={setFolder} onLeave={() => {}} threadActions={{ current: null }} empty={<p>no mail</p>} />
+      <LanesView model={model} lane={lane} onLane={setLane} openId={null} onOpen={(t) => opened.push(t.provider_thread_id)} onListed={() => {}} onSearch={setSearch} folder={{ ...NO_FOLDER, ...folderMail, on: !!folderMail.place } as never} scheduled={null} rootRef={ref} snoozed={folder === 'snoozed'} onFolder={setFolder} onLeave={() => {}} threadActions={{ current: null }} bar={<p>the views bar</p>} config={config} view={{ ...view, fill: () => {} } as never} unreadOnly={unreadOnly} onFind={found} />
     </div>
   )
 }
@@ -53,6 +65,7 @@ const key = async (k: string, over: KeyboardEventInit = {}) => {
   await settle()
 }
 const rows = () => [...box.querySelectorAll('[data-lane-row]')].map((r) => r.getAttribute('data-lane-row'))
+const heads = () => [...box.querySelectorAll('.ml-h')].map((h) => h.textContent)
 const current = () => box.querySelector('[data-current]')?.getAttribute('data-lane-row')
 const show = async () => {
   act(() => root.render(<Page />))
@@ -66,6 +79,10 @@ beforeEach(() => {
   said.toasts.length = said.errors.length = opened.length = 0
   calls = []
   fail = null
+  config = CONFIG
+  view = { on: false, rows: [], loading: false, more: null }
+  folderMail = {}
+  unreadOnly = false
   mails = [mail('dana', 'needs', { ask: 'Wants a call', held: true, is_unread: true }), mail('owen', 'needs'), mail('sam', 'customers'), mail('kit', 'other')]
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
     const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status })
@@ -86,7 +103,7 @@ beforeEach(() => {
       if (m) mails = mails.filter((x) => x.provider_thread_id !== m[1])
       return json({ sorted: 0, left: 0 })
     }
-    return json({ lanes: Object.entries(NAMES).map(([id, name]) => ({ id, name, own: false, count: 0 })), threads: mails, more: false, unread_asks: 0, settings: { tidy: true, junk: true, followup_days: 3, keep_open: false } })
+    return json({ lanes: Object.entries(NAMES).map(([id, name]) => ({ id, name, own: false, count: 0 })), threads: mails, more: false, unread_asks: 0, settings: { tidy: true, junk: true, followup_days: 3 } })
   }))
   box = document.createElement('div')
   document.body.append(box)
@@ -104,9 +121,11 @@ describe('the inbox in lanes', () => {
     expect(rows()).toEqual(['dana', 'owen'])
     const line = box.querySelector('[data-lane-row="dana"]')!.textContent
     expect(line).toContain('Wants a call')
-    expect(line).toContain('Reply ready')
-    expect(box.textContent).toContain('The other 2 are sorted.')
-    expect([...box.querySelectorAll('[role=tab]')].map((t) => t.textContent)).toEqual(['Needs you2', 'Customers1', 'Team', 'Everything else1'])
+    expect(line).toContain('Reply written')
+    expect(line).toContain('Review↵')
+    expect(box.querySelector('[data-lane-row="owen"] .ml-btn')!.textContent).toBe('Open')
+    expect(box.querySelector('.ml-top h2')!.textContent).toBe('Two emails need you')
+    expect(box.textContent).toContain('the views bar')
   })
 
   it('J and K move, Return opens, a number picks a lane', async () => {
@@ -163,24 +182,50 @@ describe('the inbox in lanes', () => {
     expect(rows()).toEqual(['owen'])
   })
 
-  it('while a search is on screen, no key reaches the lane behind it', async () => {
+  it('a search lists what it found, says where one waits, and the keys act on its lines, not on the lane behind it', async () => {
+    folderMail = { place: { kind: 'search', id: 'invoice', name: 'invoice', within: 'all' }, rows: [mail('zoe', VIEWED, { folder: 'archive' }), { ...mails[1], folder: 'inbox' }], total: 2 }
     await show()
-    await act(async () => void box.querySelector<HTMLElement>('[aria-label="Search mail"]')!.click())
-    const field = box.querySelector<HTMLInputElement>('input')!
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, 'invoice')
-      field.dispatchEvent(new Event('input', { bubbles: true }))
-    })
-    expect(box.textContent).toContain('found')
-    for (const k of ['e', 'u', 's', 'Enter']) await key(k)
+    expect(box.textContent).not.toContain('the views bar')
+    expect(heads()).toEqual(['Emails with “invoice”2'])
+    expect(box.querySelector('[data-lane-row="owen"] .ml-chip')!.textContent).toBe('In Needs you')
+    expect(box.querySelector('[data-lane-row="zoe"] .ml-chip')).toBeNull()
+    expect(box.textContent).toContain('Search looks in every folder, except Spam and Trash.')
+    // One that is archived already can't be done again.
+    await key('e')
     expect(calls).toEqual([])
-    expect(opened).toEqual([])
+    await key('Enter')
+    expect(opened).toEqual(['zoe'])
+  })
+
+  it('a folder has its rows, its one button, and no views bar', async () => {
+    const of = async (id: string, rows: T[], total = rows.length) => {
+      folderMail = { place: { kind: 'folder', id, name: id }, rows, total }
+      await show()
+    }
+    const button = () => box.querySelector<HTMLButtonElement>('[data-lane-row="zoe"] .ml-btn')
+    await of('trash', [mail('zoe', VIEWED, { folder: 'trash' })])
+    expect(heads()).toEqual(['Trash1Deleted after 30 days'])
+    expect(button()!.textContent).toBe('Put back')
+    await act(async () => button()!.click())
+    expect(fetch).toHaveBeenCalledWith('/api/account/email/threads/zoe/trash', { method: 'DELETE' })
+    await of('archive', [mail('zoe', VIEWED, { folder: 'archive' })])
+    expect(button()!.textContent).toBe('Move to inbox')
+    await act(async () => button()!.click())
+    expect(calls).toContainEqual(['/api/account/email/threads/triage', { thread_ids: ['zoe'], change: { archive: false } }])
+    await of('spam', [mail('zoe', VIEWED, { folder: 'spam' })])
+    expect(button()!.textContent).toBe('Not junk')
+    await of('review', [mail('zoe', VIEWED, { held: true })])
+    expect(button()!.textContent).toBe('Review')
+    await act(async () => button()!.click())
+    expect(opened).toEqual(['zoe'])
+    await of('drafts', [])
+    expect(box.textContent).toContain('No drafts')
   })
 
   it('Return on a line’s own button presses it, and the line in focus opens', async () => {
     await show()
     const press = (el: Element) => act(async () => el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })))
-    await press(box.querySelector('[data-lane-row="owen"] [aria-label^="Done"]')!)
+    await press(box.querySelector('[data-lane-row="owen"] [aria-label^="Open"], [data-lane-row="owen"] .ml-btn')!)
     await press(box.querySelector('[data-lane-row="owen"] .ml-row-press')!)
     // Left to the browser, which presses what has the focus.
     expect(opened).toEqual([])
@@ -225,10 +270,10 @@ describe('the inbox in lanes', () => {
     mails = [mail('r1', 'other', { group: 'updates', tidied: 'b1' }), mail('r2', 'other', { group: 'updates', tidied: 'b1' })]
     await show()
     expect(box.textContent).toContain('Nothing needs you')
-    expect(box.textContent).toContain('2 things are done.')
     await key('4')
     await key('e')
     expect(calls).toEqual([])
+    expect(heads()).toEqual(['Receipts and updates2ArchivedUndo'])
     await act(async () => ([...box.querySelectorAll('button')].find((b) => b.textContent === 'Undo') as HTMLElement).click())
     await settle()
     expect(calls[0][0]).toBe('/api/account/email/auto-archive/b1/undo')
@@ -257,7 +302,7 @@ describe('emails that come back', () => {
     expect(said.toasts.at(-1)?.title).toMatch(/^Snoozed until /)
     await key('g')
     await key('s')
-    expect(box.querySelector('h1')?.textContent).toBe('Snoozed')
+    expect(heads()).toEqual(['On a date1'])
     expect(rows()).toEqual(['dana'])
     await key('1')
     await act(async () => said.toasts.at(-1)!.action!.onClick())
@@ -309,7 +354,9 @@ describe('emails that come back', () => {
   it('names who comes back when nothing needs the person', async () => {
     mails = [mail('ruth', 'snoozed', { to: { name: 'Ruth Calder', email: 'ruth@x.example' }, back: { kind: 'follow_up', until: new Date(Date.now() + 40 * 86_400_000).toISOString(), now: false } }), mail('sam', 'customers')]
     await show()
+    expect(heads()).toEqual(['Coming back'])
     expect(box.textContent).toMatch(/Ruth comes back .+ if nobody answers\./)
+    expect(box.textContent).toContain('If Ruth hasn’t answered')
   })
 
   const commands = () => [...document.querySelectorAll('[role=option]')].map((o) => o.textContent)
@@ -318,7 +365,7 @@ describe('emails that come back', () => {
     await show()
     await key('k', { metaKey: true })
     expect(commands().slice(0, 5)).toEqual(['Review the reply↵', 'DoneE', 'SnoozeH', 'Make a taskT', 'Move to another laneL'])
-    expect(commands()).toContain('Go to SnoozedG S')
+    expect(commands()).toContain('Go to SnoozedGS')
     expect(commands()).toContain('Go to Customers2')
     expect(commands()).not.toContain('Go to Needs you1')
     // Only for an email the person sent last.
@@ -373,4 +420,84 @@ describe('emails that come back', () => {
     expect(commands()[0]).toBe('Open the email↵')
     expect(commands().join()).not.toMatch(/Done|Snooze[^d]|Move/)
   })
+})
+
+describe('the other lists, and the views bar over them', () => {
+  const inAWeek = new Date(Date.now() + 6 * 86_400_000).toISOString()
+  it('a lane has what is new, what waits on them, what was read, and its own that need the person', async () => {
+    mails = [
+      mail('dana', 'needs', { home: 'customers' }), mail('owen', 'needs', { home: 'other' }),
+      mail('sam', 'customers', { is_unread: true }), mail('eli', 'customers'),
+      mail('ruth', 'snoozed', { home: 'customers', folder: 'archive', back: { kind: 'follow_up', until: inAWeek, now: false } }),
+      mail('grove', 'snoozed', { home: 'customers', folder: 'archive', back: { kind: 'snooze', until: inAWeek, now: false } }),
+    ]
+    await show()
+    await key('2')
+    expect(heads()).toEqual(['New1', 'Waiting on them1', 'Earlier1', 'Already in Needs you1'])
+    expect(rows()).toEqual(['sam', 'ruth', 'eli', 'dana'])
+  })
+  it('a filter, an order and groups act on the lane', async () => {
+    mails = [mail('a', 'customers', { is_starred: true, last_message_at: '2026-12-01T09:00:00Z' }), mail('b', 'customers', { last_message_at: '2026-12-02T09:00:00Z' }), mail('c', 'customers', { is_starred: true, last_message_at: '2026-12-03T09:00:00Z' })]
+    config = { ...CONFIG, ordering: [{ field: 'last_message_at', direction: 'asc' }] } as ViewConfig
+    await show()
+    await key('2')
+    expect(rows()).toEqual(['a', 'b', 'c'])
+    config = { ...CONFIG, filters: [{ id: 'f', field: 'is_starred', operator: 'is', value: true }] } as ViewConfig
+    act(() => refresh())
+    await settle()
+    expect(rows()).toEqual(['c', 'a'])
+    config = { ...CONFIG, grouping: { field: 'is_starred', direction: 'asc' } } as ViewConfig
+    act(() => refresh())
+    await settle()
+    expect(heads()).toEqual(['Starred2', 'Not starred1'])
+  })
+  it('Unread keeps the unread ones of any lane', async () => {
+    unreadOnly = true
+    await show()
+    expect(rows()).toEqual(['dana'])
+  })
+  it('a saved view stands in the lane’s place, and an archived email in it is only opened', async () => {
+    view = { ...view, on: true, rows: [mail('old', 'view', { folder: 'archive' }), mail('kit', 'other', { folder: 'inbox' })] }
+    await show()
+    expect(rows()).toEqual(['old', 'kit'])
+    await key('e')
+    expect(calls).toEqual([])
+    await key('j')
+    await key('e')
+    expect(calls[0][0]).toBe('/api/account/email/threads/kit/archive')
+  })
+  it('the button that names the day before snoozes to it, with no question', async () => {
+    const due = new Date(Date.now() + 20 * 86_400_000).toLocaleDateString('en-US', { month: 'long', day: 'numeric' })
+    mails = [mail('owen', 'needs', { ask: `Wants $1,850 by ${due}` })]
+    await show()
+    const button = box.querySelector<HTMLElement>('[data-lane-row="owen"] .ml-btn')!
+    expect(button.textContent).toMatch(/^Snooze to /)
+    await act(async () => button.click())
+    await settle()
+    expect(calls.find(([u]) => u.endsWith('/return'))?.[1]).toMatchObject({ kind: 'snooze', sooner: true })
+    expect(heads()).toEqual(['Coming back'])
+  })
+  it('junk that was moved is told, and Undo brings each one back', async () => {
+    const at = new Date().toISOString()
+    mails = [mail('dana', 'needs'), mail('j1', 'other', { group: 'junk', folder: 'spam', last_message_at: at }), mail('j2', 'other', { group: 'junk', folder: 'spam', last_message_at: at })]
+    await show()
+    expect(box.textContent).toContain('Moved 2 junk emails to Spam')
+    await act(async () => box.querySelector<HTMLElement>('[aria-label="Undo: Moved 2 junk emails to Spam"]')!.click())
+    await settle()
+    expect((globalThis.fetch as unknown as { mock: { calls: Array<[string, RequestInit?]> } }).mock.calls.filter(([u, i]) => i?.method === 'DELETE' && u.endsWith('/junk')).map(([u]) => u)).toHaveLength(2)
+  })
+})
+
+it('groups go on past what is drawn, an empty last group included', async () => {
+  const [wasConfig, wasView] = [config, view]
+  config = { ...CONFIG, grouping: { field: 'is_starred', direction: 'asc' }, show_empty_groups: true } as unknown as ViewConfig
+  view = { on: true, rows: Array.from({ length: 90 }, (_, i) => mail(`v${i}`, VIEWED, { is_starred: true })), loading: false, more: null }
+  try {
+    await show()
+    expect(rows()).toHaveLength(60)
+    await act(async () => [...box.querySelectorAll<HTMLElement>('.ml-more')].find((b) => b.textContent === '30 more')!.click())
+    expect(rows()).toHaveLength(90)
+  } finally {
+    ;[config, view] = [wasConfig, wasView]
+  }
 })

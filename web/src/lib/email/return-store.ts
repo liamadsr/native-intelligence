@@ -104,7 +104,8 @@ export async function dropOldReturns(db: SupabaseClient, nowMs = Date.now()): Pr
 }
 
 /**
- * After a send that asked for its email back if nobody answers. The mailbox
+ * After a send that asked for its email back: if nobody answers, or on a day
+ * whatever they do (a snooze). The mailbox
  * is the thread's own, found when the send didn't name it. Never throws: the
  * email has gone, whatever happens here. Answers whether it was kept.
  */
@@ -112,7 +113,7 @@ export async function followUpAfterSend(
   db: SupabaseClient,
   args: { userId: string; threadId: string | null | undefined; messageId?: string | null; accountId?: string | null; request: ReturnRequest | null },
 ): Promise<boolean> {
-  if (!args.request || args.request.kind !== 'follow_up' || !args.threadId || !mailLanesOn()) return false
+  if (!args.request || !args.threadId || !mailLanesOn()) return false
   try {
     const accountId = await ownAccountOf(db, args.userId, args.threadId, args.accountId ?? null)
     if (!accountId) return false

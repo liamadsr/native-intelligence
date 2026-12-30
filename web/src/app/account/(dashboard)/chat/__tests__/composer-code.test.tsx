@@ -1,15 +1,13 @@
 // @vitest-environment jsdom
 /**
- * The main composer's Chat / Code tabs (composer-code.tsx over ChatInput and
- * the message list), against a fake of the routes:
+ * The main composer's coding side (composer-code.tsx, composer-who.tsx over
+ * ChatInput and the message list), against a fake of the routes:
  *
- *   - a person with no Mac environment gets no tabs: the composer as ever;
- *   - with a Mac, Chat is in front and nothing about agents shows (the old
- *     worker toggle is gone);
- *   - Code: the agent picker before the mic (the Mac's saved worker as the
- *     default), its sections (Native Intelligence, Your agents, Needs
- *     connection with how to connect one), the folder after the environment,
- *     no "+";
+ *   - one button in the box says who it talks to, and one menu holds the
+ *     coding agents, the folder, where it runs, the model and the effort;
+ *     nothing stands under the box;
+ *   - a person with no Mac environment is offered no coding agent;
+ *   - the last setup is remembered on the device: coding again takes two taps;
  *   - a send starts the job (POST /api/local-agent/sessions, the person's own
  *     words, the picked agent, the folder), clears the box, keeps the choice
  *     for the conversation, OPENS the job's own view (the Agents panel's
@@ -51,7 +49,7 @@ import { ChatMessageList } from '../chat-message-list'
 import { useComposerEnvironment, useComposerFolders } from '../composer-state'
 import { useComposerCode, useThreadHasCode } from '../composer-code'
 import { configureEnvironment, resetEnvironmentStore } from '@/lib/local-agent/environment-client'
-import { CODE_TAB_STORAGE_PREFIX } from '@/lib/local-agent/code-tab'
+import { CODE_TAB_STORAGE_PREFIX, LAST_CODE_SETUP_KEY } from '@/lib/local-agent/code-tab'
 import { CODE_CLOUD_NEXT_REASON } from '@/lib/local-agent/code-thread'
 import { cloud, fakeFetch, json, mac, type FakeRoute } from '@/components/environments/__tests__/fixtures'
 
@@ -76,7 +74,7 @@ const session = (over: Record<string, unknown> = {}) => ({
   worker: 'claude-code', codeRequestId: 'req-x', ...over,
 })
 
-const host = { messages: [] as UIMessage[], value: '' }
+const host = { messages: [] as UIMessage[], value: '', agent: null as string | null }
 /** The job views opened (by their turn's ledger row), as the Agents panel opens one. */
 const opened: string[] = []
 
@@ -103,6 +101,7 @@ function Host({ initial = [] as UIMessage[], layout = 'inline' as 'inline' | 'st
   useEffect(() => {
     host.messages = messages
     host.value = value
+    host.agent = code.code?.agent ?? null
   })
   return h(
     'div',
@@ -171,6 +170,38 @@ const openMenu = async (sel: string) => {
   })
   await flush()
 }
+const who = () => q('[data-composer-who]')!.getAttribute('data-composer-who')
+const openWho = () => openMenu('[data-composer-who]')
+/**
+ * A closed menu hands the focus on after a timer (to its button, or the field a frame later), which would close a menu
+ * opened before that: wait it out.
+ */
+const settle = () =>
+  act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    for (let i = 0; i < 2; i++) await new Promise((resolve) => requestAnimationFrame(() => resolve(null)))
+  })
+const pickRow = async (sel: string) => {
+  press(q(sel)!)
+  await flush()
+  await settle()
+}
+/** Two taps: the button, then a coding agent (the one on already, unless named). */
+const toCode = async (agent = host.agent ?? 'native') => {
+  await openWho()
+  await pickRow(`[data-code-agent-option="${agent}"]`)
+}
+const toAgent = async () => {
+  await openWho()
+  await pickRow('[data-composer-who-option="agent"]')
+}
+/** Open the menu, then one of its rows' lists. */
+const openList = async (view: string) => {
+  if (!q('[data-composer-who-menu]')) await openWho()
+  await pickRow(`[data-who-row="${view}"]`)
+}
+/** What a row of the menu says it is set to. */
+const rowValue = (view: string) => q(`[data-who-row="${view}"]`)?.getAttribute('aria-label')?.split(': ')[1] ?? null
 const send = async () => {
   press(q('button[aria-label^="Send"]')!)
   await flush()
@@ -205,45 +236,196 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-describe('who sees the tabs', () => {
-  it('no Mac environment: no tabs, no agent picker; the composer as ever', async () => {
+describe('the one button', () => {
+  it('no Mac environment: the person’s agent and Runs on, no coding agent', async () => {
     await mount({ list: [cloud()], chatEnv: cloud() })
-    expect(q('[data-composer-tabs]')).toBeNull()
-    expect(q('[data-code-agent-picker]')).toBeNull()
-    expect(q('[data-environment-selector]')).not.toBeNull()
+    expect(who()).toBe('agent')
+    await openWho()
+    expect(q('[data-code-agent-option]')).toBeNull()
+    expect(rowValue('place')).toBe('Default cloud')
+    expect(q('[data-who-row="folder"]')).toBeNull()
     expect(q('button[aria-label="Add"]')).not.toBeNull()
   })
 
-  it('a Mac: Chat in front, nothing about agents (the worker toggle is gone)', async () => {
+  it('no environment at all: no button', async () => {
+    await mount({ list: [], chatEnv: null })
+    expect(q('[data-composer-who]')).toBeNull()
+  })
+
+  it('a Mac: the person’s agent by name, with its orb; nothing under the box', async () => {
     await mount({ list: [STUDIO], chatEnv: STUDIO })
-    expect(q('[data-composer-tab="chat"]')!.getAttribute('data-state')).toBe('on')
-    // The chat tab carries the agent's name: the default until the person names it.
-    expect(q('[data-composer-tab="chat"]')!.textContent).toBe('Joseph')
-    expect(q('[data-composer-tab="chat"]')!.getAttribute('aria-label')).toBe('Chat with Joseph')
-    expect(q('[data-composer-tabs]')!.getAttribute('role')).toBe('radiogroup')
-    expect(q('[data-code-agent-picker]')).toBeNull()
-    expect(q('[data-worker-toggle]')).toBeNull()
-    expect(q('[data-code-folder-picker]')).toBeNull()
+    const button = q('[data-composer-who]')!
+    // The agent's name: the default until the person names it.
+    expect(button.textContent).toBe('Joseph')
+    expect(button.getAttribute('aria-label')).toBe('Talking to Joseph. Choose who does the work')
+    expect(button.querySelector('[data-agent-orb]')!.getAttribute('data-agent-orb')).toBe('resting')
+    expect(q('[data-composer-controls]')!.contains(button)).toBe(true)
+    expect(q('[data-composer-under-row]')).toBeNull()
+    // Its menu: Runs on alone, below who can be picked.
+    await openWho()
+    expect([...document.querySelectorAll('[data-who-row]')].map((el) => el.getAttribute('data-who-row'))).toEqual(['place'])
+    expect(q('[data-composer-who-option="agent"]')!.getAttribute('aria-checked')).toBe('true')
+    expect(q('[data-composer-who-menu]')!.textContent).toContain('Code in harbor-site with')
+  })
+
+  it('coding: the agent and the folder, on the button, in its tooltip and to a screen reader', async () => {
+    await mount({ list: [STUDIO], chatEnv: STUDIO })
+    await toCode()
+    const button = q('[data-composer-who]')!
+    expect(q('[data-composer-who-name]')!.textContent).toBe('Claude Code')
+    expect(q('[data-composer-who-folder]')!.textContent).toBe('harbor-site')
+    expect(button.title).toBe('Coding with Claude Code in harbor-site')
+    expect(button.getAttribute('aria-label')).toBe('Coding with Claude Code in harbor-site. Change who does the work or where')
+    expect(button.querySelector('[data-agent-orb]')).toBeNull()
+  })
+
+  it('the keyboard: Right opens a row’s list on what is chosen, Left goes back to the row', async () => {
+    await mount({ list: [STUDIO], chatEnv: STUDIO })
+    await toCode()
+    await openWho()
+    const key = (k: string) =>
+      act(async () => {
+        document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }))
+        await new Promise((resolve) => setTimeout(resolve, 0))
+      })
+    act(() => q('[data-who-row="folder"]')!.focus())
+    await key('ArrowRight')
+    expect(q('[data-composer-who-menu]')!.getAttribute('data-composer-who-menu')).toBe('folder')
+    expect(document.activeElement!.getAttribute('data-code-folder-option')).toBe('f-site')
+    await key('ArrowLeft')
+    expect(q('[data-composer-who-menu]')!.getAttribute('data-composer-who-menu')).toBe('who')
+    expect(document.activeElement!.getAttribute('data-who-row')).toBe('folder')
+    await key('Escape')
+    expect(q('[data-composer-who-menu]')).toBeNull()
+  })
+
+  it('coding, the "+" stays where it is: files are dimmed, with why, and it offers no folder of its own', async () => {
+    await mount({ list: [STUDIO], chatEnv: STUDIO })
+    await toCode()
+    const add = q('button[aria-label="Add"]')!
+    expect(add.compareDocumentPosition(q('[data-composer-who]')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    press(add)
+    await flush()
+    expect(q('[data-composer-unavailable="files"]')!.textContent).toContain('The coding agent gets your words only.')
+    expect(q('[data-composer-select-folder]')).toBeNull()
+  })
+
+  it('set to a long name it rests on its mark, says all of it, and opens on hover, keyboard focus and its menu', async () => {
+    await mount({ list: [STUDIO], chatEnv: STUDIO })
+    const button = () => q('[data-composer-who]')!
+    const nameOpen = () => q('[data-composer-who-words]')!.getAttribute('data-composer-who-words') === 'open'
+    // Six characters: open at rest.
+    expect(nameOpen()).toBe(true)
+    await toCode()
+    expect(nameOpen()).toBe(false)
+    expect(button().title).toBe('Coding with Claude Code in harbor-site')
+    const point = (type: string) => act(() => button().dispatchEvent(new PointerEvent(type, { bubbles: true, pointerType: 'mouse' })))
+    point('pointerover')
+    expect(nameOpen()).toBe(true)
+    point('pointerout')
+    expect(nameOpen()).toBe(false)
+    await openWho()
+    expect(nameOpen()).toBe(true)
+    await act(async () => {
+      document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+    })
+    await settle()
+    // The place it takes in the line is the closed one all along.
+    expect(q('[data-composer-who-seat] > [aria-hidden]')!.innerHTML).not.toContain('grid-cols-[1fr]')
+  })
+
+  it('counts the agent and its folder together: Codex in a folder rests closed', async () => {
+    const both = { ...STUDIO, offeredWorkers: [{ id: 'codex', label: 'Codex', takesModel: true, models: [], efforts: [] }] }
+    await mount({ list: [both], chatEnv: both })
+    const words = () => q('[data-composer-who-words]')!.getAttribute('data-composer-who-words')
+    await toCode('codex')
+    await settle()
+    expect(q('[data-composer-who-name]')!.textContent).toBe('Codex')
+    expect(words()).toBe('closed')
+  })
+
+  it('in a narrow box, words that reach the line’s end close a short name too; deleting them gives it back', async () => {
+    const width = vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(300)
+    const canvas = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(function (this: HTMLCanvasElement, kind: string) {
+      // The ruler's canvas is never in the page; the orb's is.
+      return kind === '2d' && !this.isConnected ? { font: '', measureText: (t: string) => ({ width: t.length * 7 }) } : null
+    } as never)
+    await mount({ list: [STUDIO], chatEnv: STUDIO })
+    const folded = () => q('[data-composer-who]')!.hasAttribute('data-folded')
+    type('Fix the header')
+    expect(folded()).toBe(false)
+    type('Make the date picker open on the current week')
+    expect(folded()).toBe(true)
+    expect(q('[data-composer-who-words]')!.getAttribute('data-composer-who-words')).toBe('closed')
+    type('Fix the header')
+    expect(folded()).toBe(false)
+    width.mockRestore()
+    canvas.mockRestore()
+  })
+
+  it('no folder to code in: picking an agent keeps the menu open, on the folders, and each says why', async () => {
+    const bare = { ...STUDIO, folders: STUDIO.folders.filter((f) => f.id === 'f-notes') }
+    await mount({ list: [bare], chatEnv: bare })
+    await toCode()
+    expect(who()).toBe('code')
+    expect(q('[data-composer-who-folder]')!.textContent).toBe('Choose a folder')
+    expect(q('[data-composer-who-words]')!.getAttribute('data-composer-who-words')).toBe('open')
+    const menu = q('[data-code-folder-menu]')!
+    expect(q('[data-code-folder-option="f-notes"]')!.getAttribute('data-disabled')).not.toBeNull()
+    expect(menu.textContent).toContain('Read-only: allow edits on your Mac')
+    expect(menu.textContent).toContain('Add a folder on Studio Mac that is a git repository and allows edits, to code there.')
+    // Said there and on the button: no card, until there are words that can't go.
+    expect(q('[data-code-notice]')).toBeNull()
+    type('Fix the header')
+    expect(q('[data-code-notice="blocker"]')!.textContent).toContain('Add a folder on Studio Mac')
   })
 })
 
-describe('the toggle is Home’s current chat', () => {
+describe('the last setup, remembered on this device', () => {
+  it('a conversation with no choice of its own starts on the agent and folder last used', async () => {
+    const two = { ...STUDIO, folders: [...STUDIO.folders, { id: 'f-api', label: 'harbor-api', mode: 'edit' as const, isGit: true, baseBranch: 'main', repoFullName: 'harbor/api' }] }
+    await mount({ list: [two], chatEnv: two })
+    await toCode('native')
+    await openList('folder')
+    await pickRow('[data-code-folder-option="f-api"]')
+    expect(JSON.parse(localStorage.getItem(LAST_CODE_SETUP_KEY)!)).toMatchObject({ agent: null, folderId: 'f-api' })
+    // Another conversation (this one's own choice gone), the page loaded again.
+    localStorage.removeItem(`${CODE_TAB_STORAGE_PREFIX}${CONV}`)
+    act(() => root.unmount())
+    __resetCurrentChatForTests()
+    sessionStorage.clear()
+    root = createRoot(container)
+    await mount({ list: [two], chatEnv: two })
+    expect(who()).toBe('agent')
+    await toCode()
+    expect(q('[data-composer-who]')!.title).toBe('Coding with Native Intelligence in harbor-api')
+  })
+
+  it('one the Mac no longer offers, in a folder that is gone: the Mac’s own default, in the first folder that can', async () => {
+    localStorage.setItem(LAST_CODE_SETUP_KEY, JSON.stringify({ tab: 'code', agent: 'codex', folderId: 'f-gone' }))
+    await mount({ list: [STUDIO], chatEnv: STUDIO })
+    await toCode()
+    expect(q('[data-composer-who]')!.title).toBe('Coding with Claude Code in harbor-site')
+  })
+})
+
+describe('who the box talks to is Home’s current chat', () => {
   it('a coding chat opened from outside the composer (a Recent row) moves the toggle to Code: the box never stays on the agent under it', async () => {
     await mount({ list: [STUDIO], chatEnv: STUDIO })
-    expect(q('[data-composer-tab="chat"]')!.getAttribute('data-state')).toBe('on')
+    expect(who()).toBe('agent')
     act(() => openCodingChat('sess-1', { from: 'recents' }))
     await flush()
-    expect(q('[data-composer-tab="code"]')!.getAttribute('data-state')).toBe('on')
+    expect(who()).toBe('code')
     expect(currentChatKind()).toBe('code')
     expect(getSidePanelState().chatKind).toBe('code')
   })
 
   it('Code starts a new coding chat in place, and the agent’s side goes back', async () => {
     await mount({ list: [STUDIO], chatEnv: STUDIO })
-    press(q('[data-composer-tab="code"]')!)
+    await toCode()
     await flush()
     expect(currentChatKind()).toBe('code-new')
-    press(q('[data-composer-tab="chat"]')!)
+    await toAgent()
     await flush()
     expect(currentChatKind()).toBe('agent')
     expect(getSidePanelState().chatKind).toBe('agent')
@@ -253,9 +435,9 @@ describe('the toggle is Home’s current chat', () => {
     await mount({ list: [STUDIO], chatEnv: STUDIO })
     act(() => openCodingChat('sess-1', { from: 'recents' }))
     await flush()
-    press(q('[data-composer-tab="chat"]')!)
+    await toAgent()
     await flush()
-    press(q('[data-composer-tab="code"]')!)
+    await toCode()
     await flush()
     expect(getCurrentChat()).toEqual({ kind: 'code-new' })
     expect(getCodeView().selected).toBeNull()
@@ -264,60 +446,51 @@ describe('the toggle is Home’s current chat', () => {
   it('a conversation’s saved tab is no longer a mode: it opens on the agent whatever it says', async () => {
     localStorage.setItem(`${CODE_TAB_STORAGE_PREFIX}${CONV}`, JSON.stringify({ tab: 'code', agent: null, folderId: 'f-site' }))
     await mount({ list: [STUDIO], chatEnv: STUDIO })
-    expect(q('[data-composer-tab="chat"]')!.getAttribute('data-state')).toBe('on')
+    expect(who()).toBe('agent')
     expect(currentChatKind()).toBe('agent')
     // The agent it kept (Native Intelligence, not the Mac's saved worker) is still what a new coding chat starts with.
-    press(q('[data-composer-tab="code"]')!)
+    await toCode()
     await flush()
     expect(q('[data-code-agent-picker]')!.getAttribute('data-code-agent-picker')).toBe('native')
-    expect(q('[data-code-folder-picker]')!.getAttribute('data-code-folder-picker')).toBe('f-site')
+    expect(q('[data-composer-who-folder]')!.textContent).toBe('harbor-site')
   })
 })
 
-describe('the Code tab', () => {
-  it('the agent picker before the mic (the Mac’s saved worker), the folder after the environment, no “+”', async () => {
+describe('coding', () => {
+  it('the Mac’s saved worker, the hint, and the setup in the menu: Folder, Runs on', async () => {
     // A field wide enough to show its placeholder (jsdom lays nothing out).
     const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(600)
     await mount({ list: [STUDIO], chatEnv: STUDIO })
-    press(q('[data-composer-tab="code"]')!)
-    await flush()
-    expect(q('[data-composer-tab="code"]')!.getAttribute('data-state')).toBe('on')
+    await toCode()
     expect(q('[data-code-agent-picker]')!.getAttribute('data-code-agent-picker')).toBe('claude-code')
-    expect(q('[data-code-folder-picker]')!.getAttribute('data-code-folder-picker')).toBe('f-site')
-    expect(q('button[aria-label="Add"]')).toBeNull()
-    expect(textarea().placeholder).toBe('Tell Claude Code what to change')
+    expect(textarea().placeholder).toBe('Ask Claude Code')
     width.mockRestore()
-    // The under-row: the tabs, then the environment, then the folder.
-    const row = q('[data-composer-under-row]')!
-    const order = [...row.querySelectorAll('[data-composer-tabs], [data-environment-selector], [data-code-folder-picker]')].map((el) =>
-      el.hasAttribute('data-composer-tabs') ? 'tabs' : el.hasAttribute('data-environment-selector') ? 'environment' : 'folder',
-    )
-    expect(order).toEqual(['tabs', 'environment', 'folder'])
+    expect(q('[data-composer-under-row]')).toBeNull()
+    await openWho()
+    expect([...document.querySelectorAll('[data-who-row]')].map((el) => el.getAttribute('data-who-row'))).toEqual(['folder', 'place'])
+    expect(rowValue('folder')).toBe('harbor-site')
+    expect(rowValue('place')).toBe('Studio Mac')
   })
 
-  it('a plain click on the agent picker opens it and it stays open: the click never reaches the box that focuses the field', async () => {
+  it('a plain click on the button opens the menu and it stays open: the click never reaches the box that focuses the field', async () => {
     await mount({ list: [STUDIO], chatEnv: STUDIO })
-    press(q('[data-composer-tab="code"]')!)
-    await flush()
     // A real click is a pointerdown (the menu opens) and then a click on the same button.
-    await openMenu('[data-code-agent-picker]')
-    press(q('[data-code-agent-picker]')!)
+    await openWho()
+    press(q('[data-composer-who]')!)
     await flush()
     expect(q('[data-code-agent-menu]')).not.toBeNull()
     expect(document.activeElement?.tagName).not.toBe('TEXTAREA')
   })
 
-  it('the picker: Native Intelligence, Your agents, and Needs connection with how to connect one', async () => {
+  it('the agents: what the Mac offers, Native Intelligence, and the rest greyed with how to connect one', async () => {
     await mount({ list: [STUDIO], chatEnv: STUDIO })
-    press(q('[data-composer-tab="code"]')!)
-    await flush()
-    await openMenu('[data-code-agent-picker]')
+    await openWho()
     const menu = q('[data-code-agent-menu]')!
-    expect([...menu.querySelectorAll('[data-code-agent-option]')].map((el) => el.getAttribute('data-code-agent-option'))).toEqual(['native', 'claude-code'])
-    expect(menu.textContent).toContain('Your agents')
-    expect(menu.textContent).toContain('Needs connection')
-    expect(q('[data-code-agent-needs-connection="codex"]')!.getAttribute('data-disabled')).not.toBeNull()
-    expect(q('[data-code-agent-connect-hint]')!.textContent).toContain('Install it and sign in on Studio Mac. An up-to-date Native Intelligence app there finds it by itself.')
+    expect([...menu.querySelectorAll('[data-code-agent-option]')].map((el) => el.getAttribute('data-code-agent-option'))).toEqual(['claude-code', 'native'])
+    const codex = q('[data-code-agent-needs-connection="codex"]')!
+    expect(codex.getAttribute('data-disabled')).not.toBeNull()
+    expect(codex.querySelector('[data-code-agent-connect-hint]')!.textContent).toBe('Install it and sign in on Studio Mac.')
+    expect(codex.title).toContain('An up-to-date Native Intelligence app there finds it by itself.')
   })
 
   it('a send starts the job with the person’s words, clears the box, keeps the choice, opens its own view, and the thread shows one compact line', async () => {
@@ -326,7 +499,7 @@ describe('the Code tab', () => {
       chatEnv: STUDIO,
       routes: [{ method: 'POST', url: '/api/local-agent/sessions', reply: (body) => json({ session: session({ codeRequestId: (body as { requestId: string }).requestId }), created: true, joined: false, deviceOnline: true }, 201) }],
     })
-    press(q('[data-composer-tab="code"]')!)
+    await toCode()
     await flush()
     type('Fix the date picker on the booking page')
     await send()
@@ -364,7 +537,7 @@ describe('the Code tab', () => {
       chatEnv: STUDIO,
       routes: [{ method: 'POST', url: '/api/local-agent/sessions', reply: () => json({ session: session({ id: `sess-${++started}` }), created: true, joined: false, deviceOnline: true }, 201) }],
     })
-    press(q('[data-composer-tab="code"]')!)
+    await toCode()
     await flush()
     selectCodeChat('sess-loading')
     type('Carry on with the picker')
@@ -380,24 +553,22 @@ describe('the Code tab', () => {
       chatEnv: STUDIO,
       routes: [{ method: 'POST', url: '/api/local-agent/sessions', reply: (body) => json({ session: session({ worker: null, codeRequestId: (body as { requestId: string }).requestId }), created: true, joined: false, deviceOnline: true }, 201) }],
     })
-    press(q('[data-composer-tab="code"]')!)
+    await toCode()
     await flush()
-    await openMenu('[data-code-agent-picker]')
-    press(q('[data-code-agent-option="native"]')!)
-    await flush()
+    await toCode('native')
     expect(q('[data-code-agent-picker]')!.getAttribute('data-code-agent-picker')).toBe('native')
     type('Look at the build')
     await send()
     expect(posts().find((c) => c.url === '/api/local-agent/sessions')!.body).toMatchObject({ worker: null })
   })
 
-  it('a refusal keeps the words in the box and says why under it', async () => {
+  it('a refusal keeps the words in the box and says why above it', async () => {
     await mount({
       list: [STUDIO],
       chatEnv: STUDIO,
       routes: [{ method: 'POST', url: '/api/local-agent/sessions', reply: () => json({ error: 'Native Intelligence on Studio Mac is already working in harbor-site for another chat.', code: 'FOLDER_BUSY' }, 409) }],
     })
-    press(q('[data-composer-tab="code"]')!)
+    await toCode()
     await flush()
     type('Fix it')
     await send()
@@ -408,11 +579,12 @@ describe('the Code tab', () => {
 
   it('a cloud environment: the line says the cloud comes next, send is off, nothing is sent', async () => {
     await mount({ list: [STUDIO, cloud()], chatEnv: cloud() })
-    press(q('[data-composer-tab="code"]')!)
+    await toCode()
     await flush()
     expect(q('[data-code-notice="blocker"]')!.textContent).toBe(CODE_CLOUD_NEXT_REASON)
-    // No Mac to pick an agent on: no picker.
-    expect(q('[data-code-agent-picker]')).toBeNull()
+    // The button names the cloud environment; there is no folder or model to set there.
+    expect(q('[data-composer-who-name]')!.textContent).toBe('Default cloud')
+    expect(q('[data-composer-who-folder]')).toBeNull()
     type('Fix it')
     expect((q('button[aria-label="Send"]') as HTMLButtonElement).disabled).toBe(true)
     expect(posts()).toEqual([])
@@ -430,7 +602,7 @@ describe('the Code tab', () => {
         { method: 'POST', url: '/api/local-agent/sessions', reply: (body) => json({ session: session({ id: `sess-${++started}`, trackedJobId: `tj-${started}`, folderId: (body as { folderId: string }).folderId, status: 'running', codeRequestId: (body as { requestId: string }).requestId }), created: true, joined: false, deviceOnline: true }, 201) },
       ],
     })
-    press(q('[data-composer-tab="code"]')!)
+    await toCode()
     await flush()
     type('Fix the date picker')
     await send()
@@ -449,11 +621,11 @@ describe('the Code tab', () => {
     expect([...notice.querySelectorAll('[data-code-notice-action]')].map((b) => b.textContent)).toEqual(['Open it'])
     press(q('[data-code-notice-action="open"]')!)
     expect(getCodeView().selected).toBe('sess-1')
-    // Another folder: another job.
-    await openMenu('[data-code-folder-picker]')
+    // A new chat in another folder: another job.
+    act(() => selectCodeChat(null))
+    await openList('folder')
     press(q('[data-code-folder-option="f-api"]')!)
     await flush()
-    selectCodeChat(null)
     type('Bump the API client')
     await send()
     expect(started).toBe(2)
@@ -469,7 +641,7 @@ describe('the Code tab', () => {
         { method: 'POST', url: '/api/local-agent/sessions', reply: (body) => json({ session: session({ id: `sess-${++started}`, status: 'running', codeRequestId: (body as { requestId: string }).requestId }), created: true, joined: false, deviceOnline: true }, 201) },
       ],
     })
-    press(q('[data-composer-tab="code"]')!)
+    await toCode()
     await flush()
     type('Fix the date picker')
     await send()
@@ -498,7 +670,7 @@ describe('the Code tab', () => {
         },
       ],
     })
-    press(q('[data-composer-tab="code"]')!)
+    await toCode()
     await flush()
     type('Fix the date picker')
     await send()
@@ -515,6 +687,11 @@ describe('the Code tab', () => {
     // Open it to continue: its own chat.
     press(q('[data-code-notice-action="open"]')!)
     expect(getCodeView().selected).toBe('sess-1')
+    // The card was the other chat's: gone here, back there.
+    await flush()
+    expect(q('[data-code-notice]')).toBeNull()
+    act(() => selectCodeChat(null))
+    await flush()
     // Start a new job: the server ends the idle one (newJob), the new one opens, the words leave the box.
     press(q('[data-code-notice-action="new"]')!)
     await flush()
@@ -538,7 +715,7 @@ describe('the Code tab', () => {
         { method: 'POST', url: '/api/local-agent/sessions', reply: (body) => json({ session: session({ id: `sess-${++started}`, status: 'running', codeRequestId: (body as { requestId: string }).requestId }), created: true, joined: false, deviceOnline: true }, 201) },
       ],
     })
-    press(q('[data-composer-tab="code"]')!)
+    await toCode()
     await flush()
     type('Fix the date picker')
     await send()
@@ -565,7 +742,7 @@ describe('the Code tab', () => {
         { method: 'POST', url: '/api/local-agent/sessions', reply: (body) => json({ session: session({ id: `sess-${++started}`, trackedJobId: null, status: 'queued', codeRequestId: (body as { requestId: string }).requestId }), created: true, joined: false, deviceOnline: true }, 201) },
       ],
     })
-    press(q('[data-composer-tab="code"]')!)
+    await toCode()
     await flush()
     type('Fix the date picker')
     await send()
@@ -614,7 +791,7 @@ describe('the Code tab', () => {
         { method: 'POST', url: '/api/local-agent/sessions', reply: (body) => json({ session: session({ id: `sess-${++started}`, status: 'waiting', codeRequestId: (body as { requestId: string }).requestId }), created: true, joined: false, deviceOnline: true }, 201) },
       ],
     })
-    press(q('[data-composer-tab="code"]')!)
+    await toCode()
     await flush()
     type('Fix the date picker')
     await send()
@@ -633,8 +810,8 @@ describe('the Code tab', () => {
       initial: [started],
       routes: [{ url: `/api/local-agent/sessions?conversationId=${CONV}`, reply: () => json({ sessions: [session({ worker: null, codeRequestId: 'req-1', status: 'waiting' })] }) }],
     })
-    expect(q('[data-composer-tab="chat"]')!.getAttribute('data-state')).toBe('on')
-    press(q('[data-composer-tab="code"]')!)
+    expect(who()).toBe('agent')
+    await toCode()
     await flush()
     expect(q('[data-code-agent-picker]')!.getAttribute('data-code-agent-picker')).toBe('native')
     // Its line, with the job's state as the list read it (finished, idle).
@@ -645,7 +822,7 @@ describe('the Code tab', () => {
   it('a stored choice wins, and Chat sends nothing to the coding agent', async () => {
     localStorage.setItem(`${CODE_TAB_STORAGE_PREFIX}${CONV}`, JSON.stringify({ tab: 'chat', agent: null, folderId: null }))
     await mount({ list: [STUDIO], chatEnv: STUDIO })
-    expect(q('[data-composer-tab="chat"]')!.getAttribute('data-state')).toBe('on')
+    expect(who()).toBe('agent')
     type('Hello')
     await send()
     expect(posts()).toEqual([])
@@ -660,7 +837,7 @@ describe('a send, done once and leaving nothing behind', () => {
       chatEnv: STUDIO,
       routes: [{ method: 'POST', url: '/api/local-agent/sessions', reply: () => new Promise<Response>((r) => (answer = r)) as never }],
     })
-    press(q('[data-composer-tab="code"]')!)
+    await toCode()
     await flush()
     type('Fix the date picker')
     const sendButton = q('button[aria-label^="Send"]')!
@@ -678,7 +855,7 @@ describe('a send, done once and leaving nothing behind', () => {
   it('a chat with no conversation yet: nothing is saved or started, the words stay, the line says so', async () => {
     hostOpts.conversation = null
     await mount({ list: [STUDIO], chatEnv: STUDIO })
-    press(q('[data-composer-tab="code"]')!)
+    await toCode()
     await flush()
     type('Fix the date picker')
     await send()
@@ -694,7 +871,7 @@ describe('a send, done once and leaving nothing behind', () => {
       chatEnv: STUDIO,
       routes: [{ method: 'POST', url: '/api/local-agent/sessions', reply: () => json({ error: 'harbor-site isn’t a git repository.', code: 'NOT_A_REPOSITORY' }, 409) }],
     })
-    press(q('[data-composer-tab="code"]')!)
+    await toCode()
     await flush()
     type('Fix it')
     await send()
@@ -703,7 +880,7 @@ describe('a send, done once and leaving nothing behind', () => {
   })
 })
 
-describe('the Code tab sends words only, and says so', () => {
+describe('a coding agent gets words only, and the box says so', () => {
   it('no `@` menu; something staged for Chat (a mention, a file, a skill) gets one plain line', async () => {
     hostOpts.notes = [{ id: 'cap-1', title: 'Booking review' }]
     const person = { id: 'c-ana', full_name: 'Ana Ruiz', email: 'ana@harbor.test', job_title: null, member_id: null, company: null }
@@ -729,9 +906,9 @@ describe('the Code tab sends words only, and says so', () => {
     await slash()
     expect(document.querySelector('[data-command-menu="inline"]')).not.toBeNull()
     type('')
-    press(q('[data-composer-tab="code"]')!)
+    await toCode()
     await flush()
-    expect(q('[data-code-notice="staged"]')!.textContent).toBe('The coding agent gets your words only. What’s attached above stays for Chat.')
+    expect(q('[data-code-notice="staged"]')!.textContent).toBe('The coding agent gets your words only. What’s attached stays for Joseph.')
     await slash()
     expect(document.querySelector('[data-command-menu="inline"]')).toBeNull()
   })
@@ -784,7 +961,7 @@ describe('a message to the open chat while its agent works (Liam, 11-20: as the 
   /** The Code view on an open chat whose agent is `status`, its reader's send a spy. */
   async function onOpenChat(status: string, routes: FakeRoute[] = []) {
     await mount({ list: [STUDIO], chatEnv: STUDIO, routes })
-    press(q('[data-composer-tab="code"]')!)
+    await toCode()
     await flush()
     const live = { session: session({ id: 'sess-open', status }), stopping: false, send: vi.fn(async () => ({ ok: true as const })), stop: vi.fn() }
     act(() => {
@@ -871,7 +1048,6 @@ describe('a message to the open chat while its agent works (Liam, 11-20: as the 
 describe('a coding chat open with no Mac (no toggle)', () => {
   async function open(status: string, over: Record<string, unknown> = {}) {
     await mount({ list: [cloud()], chatEnv: cloud() })
-    expect(q('[data-composer-tabs]')).toBeNull()
     const live = { session: session({ id: 'sess-open', status, ...over }), stopping: false, send: vi.fn(async () => ({ ok: true as const })), stop: vi.fn() }
     act(() => {
       openCodingChat('sess-open', { from: 'notification' })
@@ -888,6 +1064,25 @@ describe('a coding chat open with no Mac (no toggle)', () => {
     expect(live.send).toHaveBeenCalledWith('Now the tests', 'steer', expect.any(String))
     expect(host.value).toBe('')
     expect(posts()).toEqual([])
+  })
+
+  it('the button says that chat, and the way back to the agent; nothing new to start', async () => {
+    await open('waiting')
+    expect(q('[data-composer-who]')!.title).toBe('Coding with Claude Code in harbor-site')
+    await openWho()
+    expect(q('[data-code-new-chat]')).toBeNull()
+    await pickRow('[data-composer-who-option="agent"]')
+    expect(currentChatKind()).toBe('agent')
+  })
+
+  it('while the chat is still being read, the button never names another setup, and offers no agent to pick', async () => {
+    await open('waiting')
+    act(() => setCodeChatLive('sess-open', null))
+    await flush()
+    expect(q('[data-composer-who]')!.title).toBe('Coding chat')
+    await openWho()
+    expect(q('[data-code-agent-option]')).toBeNull()
+    expect(q('[data-composer-who-option="agent"]')).not.toBeNull()
   })
 
   it('a chat that ended takes nothing: the words stay in the box, and no job starts', async () => {
@@ -929,24 +1124,29 @@ describe('a coding chat open with no Mac (no toggle)', () => {
 })
 
 
-/** Open the model line's `kind` picker, waiting until its menu, and only its, is open (the one a pick just closed may linger a frame). */
+/** Open the menu on the `kind` list: what it offers. */
 async function openPicker(kind: 'model' | 'effort'): Promise<string[]> {
-  const other = kind === 'model' ? 'effort' : 'model'
-  for (let tries = 0; tries < 10 && !(document.querySelector(`[data-code-model-menu="${kind}"]`) && !document.querySelector(`[data-code-model-menu="${other}"]`)); tries++) {
-    await flush()
-    if (!document.querySelector(`[data-code-model-menu="${kind}"]`)) await openMenu(`[data-code-model-picker="${kind}"]`)
-  }
+  await openList(kind)
   return [...document.querySelectorAll(`[data-code-model-menu="${kind}"] [data-code-model-option]`)].map((o) => o.getAttribute('data-code-model-option')!)
 }
 
-/** Open the `kind` picker and press one of its options, in its own menu. */
+/** Pick one of the `kind` list's options. */
 async function pickOption(kind: 'model' | 'effort', option: string) {
   await openPicker(kind)
-  press(document.querySelector<HTMLElement>(`[data-code-model-menu="${kind}"] [data-code-model-option="${option}"]`)!)
-  await flush()
+  await pickRow(`[data-code-model-menu="${kind}"] [data-code-model-option="${option}"]`)
+}
+/** The rows of the menu, open on who does the work. */
+async function setupRows(): Promise<Record<string, string | null>> {
+  await openWho()
+  const rows = Object.fromEntries([...document.querySelectorAll('[data-who-row]')].map((el) => [el.getAttribute('data-who-row')!, rowValue(el.getAttribute('data-who-row')!)]))
+  await act(async () => {
+    document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+  })
+  await settle()
+  return rows
 }
 
-describe('the model and effort, pinned under the box (721)', () => {
+describe('the model and effort, in the same menu (721)', () => {
   const TAKING = mac({
     id: 'env-studio',
     name: 'Studio Mac',
@@ -970,11 +1170,11 @@ describe('the model and effort, pinned under the box (721)', () => {
   const started = (body: unknown) => json({ session: session({ codeRequestId: (body as { requestId: string }).requestId }), created: true, joined: false, deviceOnline: true }, 201)
   const startBody = () => posts().find((c) => c.url === '/api/local-agent/sessions')!.body as Record<string, unknown>
 
-  it('an app that takes no model: no pickers, and the start names none (the defaults, as before)', async () => {
+  it('an app that takes no model: no rows for them, and the start names none (the defaults, as before)', async () => {
     await mount({ list: [STUDIO], chatEnv: STUDIO, routes: [{ method: 'POST', url: '/api/local-agent/sessions', reply: started }] })
-    press(q('[data-composer-tab="code"]')!)
+    await toCode()
     await flush()
-    expect(q('[data-code-model-line]')).toBeNull()
+    expect(await setupRows()).toEqual({ folder: 'harbor-site', place: 'Studio Mac' })
     type('Fix the date picker')
     await send()
     expect(startBody()).not.toHaveProperty('model')
@@ -983,18 +1183,15 @@ describe('the model and effort, pinned under the box (721)', () => {
 
   it('a new chat: Default and Default, the lists the Mac offers, and the pick goes with the start', async () => {
     await mount({ list: [TAKING], chatEnv: TAKING, routes: [{ method: 'POST', url: '/api/local-agent/sessions', reply: started }] })
-    press(q('[data-composer-tab="code"]')!)
+    await toCode()
     await flush()
-    expect(q('[data-code-model-line="new"]')).not.toBeNull()
-    expect(q('[data-code-model-picker="model"]')!.textContent).toBe('Default')
-    expect(q('[data-code-model-picker="effort"]')!.textContent).toBe('Default')
+    expect(await setupRows()).toEqual({ folder: 'harbor-site', place: 'Studio Mac', model: 'Default', effort: 'Default' })
     expect(await openPicker('model')).toEqual(['default', 'opus', 'haiku'])
-    press(q('[data-code-model-option="opus"]')!)
-    await flush()
-    expect(q('[data-code-model-picker="model"]')!.textContent).toBe('Opus')
+    await pickRow('[data-code-model-option="opus"]')
+    expect(await setupRows()).toMatchObject({ model: 'Opus', effort: 'Default' })
     expect(await openPicker('effort')).toEqual(['default', 'low', 'high', 'max'])
-    press(q('[data-code-model-option="max"]')!)
-    await flush()
+    await pickRow('[data-code-model-option="max"]')
+    expect(q('[data-composer-who]')!.title).toBe('Coding with Claude Code in harbor-site, Opus, Max')
     type('Fix the date picker')
     await send()
     expect(startBody()).toMatchObject({ worker: 'claude-code', model: 'opus', effort: 'max' })
@@ -1003,11 +1200,12 @@ describe('the model and effort, pinned under the box (721)', () => {
   it('remembered per agent on this device; a remembered one the Mac no longer offers is the default again', async () => {
     localStorage.setItem('ni:code:model:claude-code', JSON.stringify({ model: 'haiku', effort: 'high' }))
     await mount({ list: [TAKING], chatEnv: TAKING, routes: [{ method: 'POST', url: '/api/local-agent/sessions', reply: started }] })
-    press(q('[data-composer-tab="code"]')!)
+    await toCode()
     await flush()
-    // Haiku is offered; it takes no effort, so the effort is its default and no effort picker shows.
-    expect(q('[data-code-model-picker="model"]')!.getAttribute('data-code-model-value')).toBe('haiku')
-    expect(q('[data-code-model-picker="effort"]')).toBeNull()
+    // Haiku is offered; it takes no effort, so the effort is its default and has no row.
+    const haiku = await setupRows()
+    expect(haiku.model).toBe('Haiku')
+    expect(haiku).not.toHaveProperty('effort')
     await pickOption('model', 'opus')
     expect(JSON.parse(localStorage.getItem('ni:code:model:claude-code')!)).toEqual({ model: 'opus', effort: null })
     // Back to both defaults: forgotten.
@@ -1018,20 +1216,17 @@ describe('the model and effort, pinned under the box (721)', () => {
     act(() => root.unmount())
     root = createRoot(container)
     await mount({ list: [TAKING], chatEnv: TAKING, routes: [{ method: 'POST', url: '/api/local-agent/sessions', reply: started }] })
-    press(q('[data-composer-tab="code"]')!)
+    await toCode()
     await flush()
-    expect(q('[data-code-model-picker="model"]')!.getAttribute('data-code-model-value')).toBe('default')
-    expect(q('[data-code-model-picker="effort"]')!.getAttribute('data-code-model-value')).toBe('high')
+    expect(await setupRows()).toMatchObject({ model: 'Default', effort: 'High' })
   })
 
-  it('our own agent: no pickers (it runs on the model its Mac is set to)', async () => {
+  it('our own agent: no rows for them (it runs on the model its Mac is set to)', async () => {
     await mount({ list: [TAKING], chatEnv: TAKING })
-    press(q('[data-composer-tab="code"]')!)
+    await toCode()
     await flush()
-    await openMenu('[data-code-agent-picker]')
-    press(q('[data-code-agent-option="native"]')!)
-    await flush()
-    expect(q('[data-code-model-line]')).toBeNull()
+    await toCode('native')
+    expect(await setupRows()).toEqual({ folder: 'harbor-site', place: 'Studio Mac' })
   })
 
   it('an open chat: read-only, what its agent reports (else what it was started on); no pickers', async () => {
@@ -1041,16 +1236,23 @@ describe('the model and effort, pinned under the box (721)', () => {
     act(() => openCodingChat('sess-1'))
     act(() => setCodeChatLive('sess-1', live({ requestedModel: 'opus', requestedEffort: 'max' })))
     await flush()
-    expect(q('[data-code-model-line="open"]')!.textContent).toBe('opus · Max')
+    const kept = () => Object.fromEntries([...document.querySelectorAll('[data-code-kept]')].map((el) => [el.getAttribute('data-code-kept'), el.lastElementChild!.textContent]))
+    await openWho()
+    expect(kept()).toEqual({ folder: 'harbor-site', model: 'Opus', effort: 'Max' })
+    expect(q('[data-composer-who-menu]')!.textContent).toContain('A chat keeps the setup it started with.')
     expect(q('[data-code-model-picker]')).toBeNull()
+    expect([...document.querySelectorAll('[data-code-agent-option]')].map((el) => el.getAttribute('aria-checked'))).toEqual(['true'])
     act(() => setCodeChatLive('sess-1', live({ requestedModel: 'opus', model: 'claude-opus-5-5', effort: 'high' })))
     await flush()
-    expect(q('[data-code-model-line="open"]')!.textContent).toBe('claude-opus-5-5 · High')
+    expect(kept()).toEqual({ folder: 'harbor-site', model: 'claude-opus-5-5', effort: 'High' })
+    // A new one from here, on the setup last used.
+    await pickRow('[data-code-new-chat]')
+    expect(getCurrentChat()).toEqual({ kind: 'code-new' })
   })
 })
 
 describe('an agent whose Mac lists efforts only (Codex today, 721)', () => {
-  it('no Model picker (its default model), an Effort picker, and the effort goes with the start', async () => {
+  it('no Model row (its default model), an Effort row, and the effort goes with the start', async () => {
     const CODEX_MAC = mac({
       id: 'env-studio',
       name: 'Studio Mac',
@@ -1065,9 +1267,9 @@ describe('an agent whose Mac lists efforts only (Codex today, 721)', () => {
       chatEnv: CODEX_MAC,
       routes: [{ method: 'POST', url: '/api/local-agent/sessions', reply: (body) => json({ session: session({ worker: 'codex', codeRequestId: (body as { requestId: string }).requestId }), created: true, joined: false, deviceOnline: true }, 201) }],
     })
-    press(q('[data-composer-tab="code"]')!)
+    await toCode()
     await flush()
-    expect(q('[data-code-model-picker="model"]')).toBeNull()
+    expect(await setupRows()).toEqual({ folder: 'harbor-site', place: 'Studio Mac', effort: 'Default' })
     await pickOption('effort', 'high')
     type('Tidy the README')
     await send()

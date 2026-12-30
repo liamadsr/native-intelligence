@@ -3,8 +3,8 @@
 /**
  * The agent, as the orb that draws its day (hero-day.tsx): the app's own drop
  * with eyes (components/agent-orb/ni-orb.ts), a whole ball on its way to a task
- * and pleased once it is there. At the end it is the logo's plain dot again, which
- * never has eyes.
+ * and pleased once it is there. At the end it is the logo's own small orb, the flat
+ * drawing in ni-mark.svg and ni-mark-on-dark.svg, which never has eyes.
  *
  * ITS OWN COMPONENT. It fills the box it is given and takes `state`. The
  * section moves and sizes that box and knows nothing about what is in it; the
@@ -38,8 +38,8 @@ const HOME_MS = 200
 const CSS = `
 .ni-dot { position: relative; display: block; width: 100%; height: 100%; }
 .ni-dot > * { position: absolute; transition: opacity ${HOME_MS}ms linear; }
-.ni-dot-flat { inset: 0; border-radius: 50%; background: #2563eb; }
-.dark .ni-dot-flat { background: #3b82f6; }
+.ni-dot-flat { inset: 0; border-radius: 50%; background: radial-gradient(circle ${(DOT_BOX * 130) / 244}px at 47.6% 45.9%, #fff 0, #f6f3ff 30%, #ab9bff 66%, #4a2ff0 100%); }
+.dark .ni-dot-flat { background: radial-gradient(circle ${(DOT_BOX * 130) / 244}px at 47.6% 45.9%, #fff 0, #fbf9ff 60%, #dcd6ff 100%); }
 .ni-dot-orb { left: 0; top: 0; }
 .ni-dot[data-orb] .ni-dot-flat, .ni-dot:not([data-orb]) .ni-dot-orb { opacity: 0; }
 `

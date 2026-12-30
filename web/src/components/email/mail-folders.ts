@@ -53,3 +53,10 @@ export const MAIL_FOLDER_ENTRIES: readonly MailFolderEntry[] = [
   { id: 'spam', label: 'Spam', icon: ShieldAlert, countKey: null },
   { id: 'trash', label: 'Trash', icon: Trash2, countKey: null },
 ]
+
+/**
+ * Whether a key pressed there is still Mail's: nowhere in particular, or on
+ * Mail's own rows in the menu, which keep the focus once a folder is picked.
+ */
+export const besideMail = (target: EventTarget | null): boolean =>
+  target === document.body || (target instanceof Element && !!target.closest('[data-mail-panel], [data-app-rail-item="mail"]'))

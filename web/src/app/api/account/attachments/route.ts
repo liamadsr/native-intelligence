@@ -1,5 +1,5 @@
 import { requireWorkspace } from '@/lib/api-auth'
-import { badRequest, notFound, serverError } from '@/lib/api-errors'
+import { badRequest, forbidden, notFound, serverError } from '@/lib/api-errors'
 import { NextResponse, type NextRequest } from 'next/server'
 import { inngest } from '@/lib/inngest/client'
 import { INDEXABLE_ATTACHMENT_EXTENSIONS } from '@/lib/attachments/extract-text'
@@ -109,6 +109,7 @@ interface RegisterBody {
   note_id?: unknown
   action_id?: unknown
   project_id?: unknown
+  data_row_id?: unknown
   /** A Drive upload (709): on no record; `folder_id` files it at once. */
   drive_upload?: unknown
   folder_id?: unknown
@@ -122,8 +123,9 @@ const UUID_FILENAME = /^[0-9a-f-]+\.[0-9a-z]+$/i
  * Registers metadata for a file the browser has already uploaded directly to
  * the 'attachments' storage bucket. Body is JSON:
  *   { storage_path, file_name, file_size_bytes, mime_type,
- *     note_id?, action_id?, project_id? }
- * At least one parent (note_id, action_id, project_id) is required, unless
+ *     note_id?, action_id?, project_id?, data_row_id? }
+ * At least one parent (note_id, action_id, project_id, or data_row_id: a deal's
+ * or a table row's, which only who may edit the table adds to) is required, unless
  * it is a Drive upload ({ drive_upload: true, folder_id? }, migration 709):
  * a file on no record, its uploader's alone until it is filed in a folder
  * (then every non-guest member's). Its path's middle segment is `drive`.
@@ -149,18 +151,23 @@ export async function POST(request: NextRequest) {
   const noteId = typeof body.note_id === 'string' && body.note_id ? body.note_id : null
   const actionId = typeof body.action_id === 'string' && body.action_id ? body.action_id : null
   let projectId = typeof body.project_id === 'string' && body.project_id ? body.project_id : null
+  const rowId = typeof body.data_row_id === 'string' && body.data_row_id ? body.data_row_id : null
   const driveUpload = body.drive_upload === true
   const folderId = driveUpload && typeof body.folder_id === 'string' && /^[0-9a-f-]{36}$/i.test(body.folder_id) ? body.folder_id : null
 
   if (!storagePath || !fileName) {
     return badRequest('storage_path and file_name are required.')
   }
-  if (driveUpload && (noteId || actionId || projectId)) {
+  if (driveUpload && (noteId || actionId || projectId || rowId)) {
     return badRequest('A Drive upload is on no record.')
   }
-  if (!driveUpload && !noteId && !actionId && !projectId) {
-    return badRequest('One of note_id, action_id, or project_id is required.')
+  if (!driveUpload && !noteId && !actionId && !projectId && !rowId) {
+    return badRequest('One of note_id, action_id, project_id, or data_row_id is required.')
   }
+  if (rowId && (noteId || actionId || projectId)) {
+    return badRequest('A table row’s file is on that row alone.')
+  }
+  if (rowId && !UUID_RE.test(rowId)) return badRequest('Invalid data_row_id')
 
   const ext = getFileExtension(fileName)
   if (!ext || !ALLOWED_ATTACHMENT_EXTENSIONS.has(ext)) {
@@ -237,6 +244,18 @@ export async function POST(request: NextRequest) {
     }
   }
 
+  if (rowId) {
+    const { data: row } = await supabase
+      .from('data_row')
+      .select('id, table_id')
+      .eq('id', rowId)
+      .eq('workspace_id', workspaceId)
+      .maybeSingle()
+    if (!row) return notFound('Row not found in this workspace')
+    const { data: editable } = await supabase.rpc('data_table_editable_by', { p_table_id: row.table_id, p_user_id: user.id })
+    if (editable !== true) return forbidden('You can read this table, not change it')
+  }
+
   // Verify the object exists in storage. The own-folder SELECT policy covers
   // paths under `${user.id}/`, so a missing/unreadable object means the direct
   // upload never happened — reject rather than record a phantom row with a
@@ -267,6 +286,7 @@ export async function POST(request: NextRequest) {
       .eq('workspace_id', workspaceId)
     if (noteId) countQuery = countQuery.eq('note_id', noteId)
     if (actionId) countQuery = countQuery.eq('action_id', actionId)
+    if (rowId) countQuery = countQuery.eq('data_row_id', rowId)
     if (!noteId && !actionId && projectId) countQuery = countQuery.eq('project_id', projectId)
     count = (await countQuery).count
   }
@@ -290,6 +310,7 @@ export async function POST(request: NextRequest) {
       storage_path: storagePath,
       display_order: count || 0,
       ...(driveUpload ? { drive_upload: true } : {}),
+      ...(rowId ? { data_row_id: rowId } : {}),
     })
     .select(ATTACHMENT_FIELDS)
     .single()

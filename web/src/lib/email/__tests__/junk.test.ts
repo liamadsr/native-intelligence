@@ -23,7 +23,7 @@ it('goes to Spam when the judged message is all there is and isn’t starred, an
   expect(await moveJunk(db(), { ...T, messageId: null }, { change })).toBe(false)
   expect(await moveJunk(db(), M, { change })).toBe(true)
   expect(change).toHaveBeenCalledWith('u', 'w', ['t'], { spam: true }, { skipStarred: true, onlyMessage: 'm2' })
-  tables.mail_setting = [{ user_id: 'u', tidy: true, junk: false, followup_days: 3, keep_open: false }]
+  tables.mail_setting = [{ user_id: 'u', tidy: true, junk: false, followup_days: 3 }]
   expect(await moveJunk(db(), M, { change })).toBe(false)
   tables.mail_setting = []
   h.on = false

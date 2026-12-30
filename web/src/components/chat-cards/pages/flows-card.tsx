@@ -8,19 +8,23 @@
  */
 import * as React from 'react'
 import { FlowsView } from '@/app/account/(dashboard)/views/flows-view'
+import { useCardNav, useCardNavStoreSync } from '../card-history'
 import { PageCardSurface, usePageCardSurface, type PageCardProps } from './page-card'
 
 export default function FlowsCard(props: PageCardProps) {
   const { toolCallId, store, fullScreen } = props
   const surface = usePageCardSurface(props)
-  const [editing, setEditing] = React.useState<string | null>(() => (fullScreen ? (store.state(toolCallId).editing ?? null) : null))
-  // The card stays mounted across the move (show-tool-card.tsx), so the move
-  // itself opens the kept flow (full screen) or puts the list back (inline).
-  const [wasFullScreen, setWasFullScreen] = React.useState(fullScreen)
-  if (wasFullScreen !== fullScreen) {
-    setWasFullScreen(fullScreen)
-    setEditing(fullScreen ? (store.state(toolCallId).editing ?? null) : null)
-  }
+  // Which flow the canvas is on: a step of the card's history, so Back returns to the list.
+  const nav = useCardNav<string | null>(
+    'flow',
+    () => store.state(toolCallId).editing ?? null,
+    (flow) => store.update(toolCallId, { editing: flow, editingRun: null }, { touch: true }),
+    () => null,
+  )
+  // A flow asked for from outside (a link, a notification) opens in the card already here.
+  useCardNavStoreSync(store, nav, () => store.state(toolCallId).editing)
+  const { set } = nav
+  const editing = fullScreen ? nav.value : null
   // The run it was opened on lands once, with the flow it belongs to.
   const [run] = React.useState<string | null>(() => store.state(toolCallId).editingRun ?? null)
   const card = React.useMemo(
@@ -28,12 +32,11 @@ export default function FlowsCard(props: PageCardProps) {
       editing,
       run: editing && editing === store.state(toolCallId).editing ? run : null,
       onEdit: (flow: string | null) => {
-        store.update(toolCallId, { editing: flow, editingRun: null }, { touch: true })
+        set(flow)
         if (flow && !fullScreen) store.enterFullScreen(toolCallId)
-        else setEditing(flow)
       },
     }),
-    [editing, run, fullScreen, store, toolCallId],
+    [editing, run, fullScreen, store, toolCallId, set],
   )
   return (
     <PageCardSurface surface={surface}>

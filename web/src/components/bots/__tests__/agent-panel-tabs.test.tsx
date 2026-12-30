@@ -3,9 +3,9 @@
  * The agent's window (agent-orb/agent-window.tsx), opened from its orb or its
  * settings icon (agent-editor.tsx, one window hosted once). Its tabs: Phone (as
  * Settings › Phone shows it), Slack (as its connector page shows it), People
- * (who can talk to the agent, and how) and Name. All but Name save as they go,
- * so they have no footer. One fixed height, so it keeps its size. A name half
- * typed survives a look at another tab; Save keeps it on the account (the
+ * (who can talk to the agent, and how) and Look (a color, a hat, and its name).
+ * All but Look save as they go, so they have no footer. One fixed height, so it
+ * keeps its size. A name half typed survives a look at another tab; Save keeps it on the account (the
  * profile PATCH), Cancel keeps nothing. openAgentEditor can open straight onto
  * a tab. The routes are stubbed.
  */
@@ -16,6 +16,7 @@ import { createRoot, type Root } from 'react-dom/client'
 vi.mock('@/hooks/use-watched', () => ({ useWatched: (active: boolean) => active }))
 
 const { AgentEditButton, AgentOrbButton, AgentEditorHost, openAgentEditor, __resetAgentEditorForTests } = await import('../agent-editor')
+const { __resetOrbLookForTests } = await import('@/lib/agent-orb/orb-look-store')
 const { __resetAssistantNameForTests, getAssistantName } = await import('@/lib/voice/assistant-name-store')
 
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -42,6 +43,7 @@ beforeEach(() => {
   window.localStorage.clear()
   __resetAgentEditorForTests()
   __resetAssistantNameForTests()
+  __resetOrbLookForTests()
   fetchMock.mockClear()
   linkedPhone = null
   slackLink = null
@@ -79,13 +81,13 @@ async function mount() {
 }
 
 describe('the agent panel’s tabs', { timeout: 15_000 }, () => {
-  it('Phone, Slack, People and Name, in that order; the orb opens on Name', async () => {
+  it('Phone, Slack, People and Look, in that order; the orb opens on Look', async () => {
     await mount()
     await click(q<HTMLButtonElement>('[data-agent-open]')!)
     await until(() => !!dialog())
     const ids = [...document.body.querySelectorAll('[data-agent-panel-tab]')].map((el) => el.getAttribute('data-agent-panel-tab'))
-    expect(ids).toEqual(['phone', 'slack', 'people', 'name'])
-    expect(tab('name').getAttribute('aria-selected')).toBe('true')
+    expect(ids).toEqual(['phone', 'slack', 'people', 'look'])
+    expect(tab('look').getAttribute('aria-selected')).toBe('true')
     // Nothing of the other tabs' is read until one is shown.
     expect(fetchMock).not.toHaveBeenCalledWith('/api/account/phone')
     expect(fetchMock).not.toHaveBeenCalledWith('/api/account/integrations/slack')
@@ -124,13 +126,13 @@ describe('the agent panel’s tabs', { timeout: 15_000 }, () => {
     await click(q<HTMLButtonElement>('[data-agent-open]')!)
     await until(() => !!dialog())
     expect(dialog()!.className).toContain('h-[560px]')
-    for (const id of ['phone', 'slack', 'people', 'name']) {
+    for (const id of ['phone', 'slack', 'people', 'look']) {
       await click(tab(id))
       const body = q('[data-agent-panel-body]')!
       expect(body.className).toContain('flex-1')
       // The shown tab fills it and scrolls inside it; the others are hidden in it.
       const panels = [...body.querySelectorAll<HTMLElement>(':scope > [role="tabpanel"]')]
-      expect(panels.map((p) => p.getAttribute('data-agent-panel'))).toEqual(['phone', 'slack', 'people', 'name'])
+      expect(panels.map((p) => p.getAttribute('data-agent-panel'))).toEqual(['phone', 'slack', 'people', 'look'])
       expect(panels.filter((p) => !p.hidden).map((p) => p.getAttribute('data-agent-panel'))).toEqual([id])
     }
   })
@@ -139,13 +141,13 @@ describe('the agent panel’s tabs', { timeout: 15_000 }, () => {
     await mount()
     await click(q<HTMLButtonElement>('[data-agent-open]')!)
     await until(() => !!dialog())
-    tab('name').focus()
-    await act(async () => void tab('name').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })))
+    tab('look').focus()
+    await act(async () => void tab('look').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })))
     expect(tab('phone').getAttribute('aria-selected')).toBe('true')
     expect(document.activeElement).toBe(tab('phone'))
     tab('phone').focus()
     await act(async () => void tab('phone').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true })))
-    await act(async () => void tab('name').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true })))
+    await act(async () => void tab('look').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true })))
     expect(tab('people').getAttribute('aria-selected')).toBe('true')
   })
 
@@ -159,7 +161,7 @@ describe('the agent panel’s tabs', { timeout: 15_000 }, () => {
     await until(() => !dialog())
   })
 
-  /** Open on Name, and its field. */
+  /** Open on Look, and its name field. */
   async function openName() {
     await mount()
     await click(q('[data-agent-open]')!)
@@ -200,11 +202,46 @@ describe('the agent panel’s tabs', { timeout: 15_000 }, () => {
     expect(patched()).toEqual([{ assistant_name: 'Ada' }])
   })
 
+  const pressed = (group: string) => [...document.body.querySelectorAll(`[aria-label="${group}"] [aria-pressed="true"]`)].map((b) => b.getAttribute('aria-label') ?? b.textContent)
+
+  it('Look: 15 colors, then a beret or a beanie and its color; Save keeps it all in one go', async () => {
+    await openName()
+    const save = q<HTMLButtonElement>('[data-agent-save]')!
+    expect(document.body.querySelectorAll('[data-look-panel="color"] button')).toHaveLength(15)
+    expect(pressed('Color')).toEqual(['White'])
+    await click(button('Violet'))
+    expect(pressed('Color')).toEqual(['Violet'])
+    await click(button('Hat'))
+    expect([...document.body.querySelectorAll('[aria-label="Hat"] button')].map((b) => b.textContent)).toEqual(['None', 'Beret', 'Beanie'])
+    // No hat, no hat color.
+    expect(q<HTMLFieldSetElement>('fieldset')!.disabled).toBe(true)
+    await click(button('Beret'))
+    expect(q<HTMLFieldSetElement>('fieldset')!.disabled).toBe(false)
+    await click(q('[aria-label="Teal"]')!)
+    expect(patched()).toEqual([])
+    await click(save)
+    await until(() => !dialog())
+    expect(patched()).toEqual([{ agent_orb: { color: 'violet', hat: 'beret', wear: 'teal' } }])
+    expect(JSON.parse(localStorage.getItem('ni:agent-orb')!)).toEqual({ color: 'violet', hat: 'beret', wear: 'teal' })
+  })
+
+  it('Start over is white with no hat; a look that could not be saved says so and stays open', async () => {
+    localStorage.setItem('ni:agent-orb', JSON.stringify({ color: 'coral', hat: 'beanie', wear: 'gold' }))
+    await openName()
+    expect(pressed('Color')).toEqual(['Coral'])
+    await click(button('Start over'))
+    expect(pressed('Color')).toEqual(['White'])
+    fetchMock.mockImplementationOnce(async () => new Response('{}', { status: 500 }))
+    await click(q('[data-agent-save]')!)
+    await until(() => !!dialog()!.textContent?.includes('Couldn’t save the look'))
+    expect(JSON.parse(localStorage.getItem('ni:agent-orb')!).color).toBe('coral')
+  })
+
   it('a name half typed survives a look at another tab; Cancel keeps nothing', async () => {
     const name = await openName()
     await type(name, 'Ada')
     await click(tab('phone'))
-    await click(tab('name'))
+    await click(tab('look'))
     expect(name.value).toBe('Ada')
     await click(button('Cancel'))
     expect(dialog()).toBeNull()
@@ -217,7 +254,7 @@ describe('the agent panel’s tabs', { timeout: 15_000 }, () => {
   it('closing puts the focus back on what opened it: the orb, or the settings icon, which opens on Phone', async () => {
     await openName()
     const orb = q('[data-agent-open]')!
-    expect(orb.getAttribute('aria-label')).toBe('Rename Joseph')
+    expect(orb.getAttribute('aria-label')).toBe('Change Joseph’s look or name')
     expect(orb.getAttribute('aria-haspopup')).toBe('dialog')
     expect(orb.getAttribute('aria-expanded')).toBe('true')
     await click(button('Cancel'))

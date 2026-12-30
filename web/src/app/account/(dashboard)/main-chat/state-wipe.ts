@@ -27,8 +27,8 @@
 // last saw the bots, the peeks dismissed), still cleared so a device from
 // before signs out clean. Most of it is not keyed by user, hence the sign-out
 // wipe. Also this device's copy of the agent's name
-// (`ni:voice:assistant-name`) and of the app rail's
-// bar (`ni:rail-pages`; the account keeps the real ones,
+// (`ni:voice:assistant-name`), of its orb's look
+// (`ni:agent-orb`) and of the app rail's bar (`ni:rail-pages`; the account keeps the real ones,
 // lib/account-setting.ts), so the next account to sign in starts
 // on the default rather than the last one's, and a desktop HUD still open
 // drops it at once. And what the Studio keeps on a device (`ni:studio:*`): the
@@ -37,7 +37,9 @@
 // And a document's text kept on this device while offline (`ni:doc-offline:`,
 // components/editor/doc-extras/offline-draft.ts: private text until it syncs)
 // and the sections folded in each document (`ni:doc-folds:`, heading-fold.ts:
-// they name its headings).
+// they name its headings). And the steps Back and Forward walk in this window
+// (`ni:app-trail`, lib/navigation/app-trail.ts: in sessionStorage, which the
+// wipe walks too; they name the pages and items opened).
 const WIPE_KEY_PREFIXES = [
   'ni-chat:',
   'ni-tabs',
@@ -46,11 +48,12 @@ const WIPE_KEY_PREFIXES = [
   'ni:bots:seen',
   'ni:bots:peek',
   'ni:voice:assistant-name',
+  'ni:agent-orb',
   'ni:rail-pages',
-  'ni:mail-keep-open',
   'ni:studio:',
   'ni:doc-offline:',
   'ni:doc-folds:',
+  'ni:app-trail',
 ] as const
 // TODO(rename-compat): the same keys under their names from before the rename. The storage
 // rename script leaves the old keys beside the new ones for a release
@@ -84,17 +87,21 @@ export function beginPersistedTabStateWipe(): void {
       // ignore — a listener never blocks sign-out either
     }
   }
-  try {
-    // Collect first, then remove — deleting while walking localStorage.key(i)
-    // shifts the indices and skips every other key.
-    const doomed: string[] = []
-    for (let i = 0; i < localStorage.length; i++) {
-      const key = localStorage.key(i)
-      if (key && [...WIPE_KEY_PREFIXES, ...WIPE_KEY_PREFIXES_BEFORE_RENAME].some((p) => key.startsWith(p))) doomed.push(key)
+  // Each on its own: a browser that blocks one still has the other wiped.
+  for (const storageOf of [() => localStorage, () => sessionStorage]) {
+    try {
+      const storage = storageOf()
+      // Collect first, then remove — deleting while walking storage.key(i)
+      // shifts the indices and skips every other key.
+      const doomed: string[] = []
+      for (let i = 0; i < storage.length; i++) {
+        const key = storage.key(i)
+        if (key && [...WIPE_KEY_PREFIXES, ...WIPE_KEY_PREFIXES_BEFORE_RENAME].some((p) => key.startsWith(p))) doomed.push(key)
+      }
+      for (const key of doomed) storage.removeItem(key)
+    } catch {
+      // ignore — see above
     }
-    for (const key of doomed) localStorage.removeItem(key)
-  } catch {
-    // ignore — see above
   }
   try {
     for (const name of WIPE_INDEXED_DATABASES) indexedDB.deleteDatabase(name)

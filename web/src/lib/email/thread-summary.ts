@@ -1,7 +1,6 @@
 /**
  * Two lines on a long thread, under its title (page "Mail: lanes, snooze and
- * one Send" in the master design file): what is agreed, and what they want
- * now. One call on the utility agent (kind `mail_summary`) when a thread of
+ * one Send" in the master design file): Settled, and Still open. One call on the utility agent (kind `mail_summary`) when a thread of
  * five emails or more is opened. It is kept nowhere: the page holds it while
  * it is open (components/email/lanes/use-thread-summary.ts).
  */
@@ -13,7 +12,7 @@ import { readAgentPausedState } from '@/lib/work/agent-paused'
 import { logRunUsage } from '@/lib/writing/review'
 import { draftingBlocked } from './arrival-drafts'
 import { readEmailThread } from './email-read-service'
-import { SUMMARY_FROM } from './summary-from'
+import { SUMMARY_FROM, type ThreadSummary } from './summary-from'
 import { ownMailAddresses } from './own-addresses'
 import { currentThreadTrust } from './trust-state'
 import { wrapUntrusted } from './untrusted'
@@ -21,16 +20,22 @@ import { wrapUntrusted } from './untrusted'
 /** The emails read: the first, for what it is about, and the newest ones. */
 const READ_MAX = 14
 const BODY_MAX = 1_200
-export const SUMMARY_MAX = 180
+export const SUMMARY_MAX = 140
 
-export const MailSummarySchema = z.object({ summary: z.string().nullable() })
+export const MailSummarySchema = z.object({ settled: z.string().nullable(), open: z.string().nullable() })
 
-/** One or two plain sentences on one line, or null: too long, a link, or a number no email has. Pure. */
-export function groundSummary(answer: string | null, mail: string): string | null {
-  const line = answer?.replace(/\s+/g, ' ').trim() ?? ''
-  if (line.length < 8 || line.length > SUMMARY_MAX || /https?:|www\.|[<>]/i.test(line)) return null
+/** One plain line, or null: too long, a link, or a number no email has. Pure. */
+export function groundLine(answer: string | null, mail: string): string | null {
+  const line = answer?.replace(/\s+/g, ' ').trim().replace(/\.$/, '') ?? ''
+  if (line.length < 4 || line.length > SUMMARY_MAX || /https?:|www\.|[<>]/i.test(line)) return null
   const said = mail.replace(/[\s,]/g, '')
   return (line.match(/\d[\d,.:]*\d|\d/g) ?? []).every((n) => said.includes(n.replace(/,/g, ''))) ? line : null
+}
+
+/** What each half may say; null when neither may. Pure. */
+export function groundSummary(answer: ThreadSummary, mail: string): ThreadSummary | null {
+  const said = { settled: groundLine(answer.settled, mail), open: groundLine(answer.open, mail) }
+  return said.settled || said.open ? said : null
 }
 
 export interface SummaryDeps {
@@ -48,7 +53,7 @@ export async function summarizeThread(
   scope: { userId: string; workspaceId: string; threadId: string },
   accountId: string | null,
   deps: SummaryDeps = {},
-): Promise<string | null> {
+): Promise<ThreadSummary | null> {
   const { data } = await db.from('email_thread_index').select('trust, trust_message_id, provider_message_id').eq('user_id', scope.userId).eq('workspace_id', scope.workspaceId).eq('provider_thread_id', scope.threadId).limit(1)
   const row = (data as Array<Record<string, unknown>> | null)?.[0]
   if (!row || currentThreadTrust(row)) return null
@@ -81,5 +86,5 @@ export async function summarizeThread(
   } finally {
     await logRunUsage(scope.userId, 'mail_summary', report, result, started, { workspace_id: scope.workspaceId })
   }
-  return groundSummary(MailSummarySchema.parse((result as unknown as { object: unknown }).object).summary, `${thread.subject}\n${text}`)
+  return groundSummary(MailSummarySchema.parse((result as unknown as { object: unknown }).object), `${thread.subject}\n${text}`)
 }

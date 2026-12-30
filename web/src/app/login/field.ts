@@ -7,8 +7,8 @@
  * the same dots in CSS until this takes over (DOTS in login-form.tsx), so the grid is laid out from the middle.
  */
 export const GAP = 26;
-/** The colors of the rings, one a landing: the drop's own, blue first. */
-export const RINGS = ['#2563eb', '#41c4ff', '#9259fb', '#f0707f', '#efb84e', '#22c072'];
+/** The colors of the rings, one a landing: the drop's own, violet first. */
+export const RINGS = ['#5a35ff', '#12b6ff', '#e52cf0', '#ff5a5f', '#1f5cff'];
 const SPEED = 720, BAND = 118, LIFE = 1.5;
 const rgb = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
 
@@ -21,12 +21,12 @@ export class Field {
   get moving() { return this.rings.length > 0; }
   draw(c: CanvasRenderingContext2D, W: number, H: number, { x, y, r, dark, scale = 1 }: { x: number; y: number; r: number; dark: boolean; scale?: number }) {
     c.setTransform(scale, 0, 0, scale, 0, 0); c.clearRect(0, 0, W, H);
-    const base = dark ? [74, 74, 74] : [205, 205, 205], blue = dark ? [48, 115, 255] : [37, 99, 235], reach = r * 2.7, plain = new Path2D(), lit: [number, number, number, number, number[]][] = [];
+    const base = dark ? [74, 74, 74] : [205, 205, 205], near = dark ? [150, 128, 255] : [104, 72, 255], reach = r * 2.7, plain = new Path2D(), lit: [number, number, number, number, number[]][] = [];
     const ox = (W / 2) % GAP, oy = (H / 2) % GAP;
     for (let gy = oy; gy < H; gy += GAP) for (let gx = ox; gx < W; gx += GAP) {
       let dx = 0, dy = 0, size = 1.25, w = 0, col = base;
       const ax = gx - x, ay = gy - y, a = Math.hypot(ax, ay);
-      if (a < reach && a > 0) { const k = (1 - a / reach) ** 2; dx += ax / a * k * 16; dy += ay / a * k * 16; size += k * 2.6; w = Math.min(1, k * 1.5); col = blue; }
+      if (a < reach && a > 0) { const k = (1 - a / reach) ** 2; dx += ax / a * k * 16; dy += ay / a * k * 16; size += k * 2.6; w = Math.min(1, k * 1.5); col = near; }
       for (const g of this.rings) {
         const bx = gx - g.x, by = gy - g.y, b = Math.hypot(bx, by), off = Math.abs(b - g.t * SPEED); if (off > BAND || !b) continue;
         const k = (1 - off / BAND) ** 2 * g.k * (1 - (g.t / LIFE) ** 1.6); dx += bx / b * k * 15; dy += by / b * k * 15; size += k * 5.4; if (k > w * 0.6) { w = Math.min(1, k * 2.4); col = g.c; }
