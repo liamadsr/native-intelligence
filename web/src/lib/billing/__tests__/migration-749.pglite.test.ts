@@ -40,7 +40,7 @@ create table public.ai_credit_ledger (id uuid primary key default gen_random_uui
 create table public.ai_model_costs (id uuid, provider text, model text, input_cost_per_million numeric, output_cost_per_million numeric, cost_per_audio_minute numeric, effective_until timestamptz);
 create table public.subscriptions (
   id uuid primary key default gen_random_uuid(), user_id uuid not null, stripe_subscription_id text not null unique, stripe_customer_id text,
-  status text not null default 'active', current_period_start timestamptz, current_period_end timestamptz, cancel_at_period_end boolean default false, created_at timestamptz default now());
+  status text not null default 'active' constraint subscriptions_status_check check (status in ('active', 'past_due', 'canceled', 'incomplete', 'trialing')), current_period_start timestamptz, current_period_end timestamptz, cancel_at_period_end boolean default false, created_at timestamptz default now());
 create table public.chatgpt_connection (user_id uuid, status text, plan_enabled boolean);
 create table public.demo_workspace (workspace_id uuid, ai_cap_usd numeric, ai_spend_usd numeric, spend_month date, created_at timestamptz default now());
 create table public.member (user_id uuid, workspace_id uuid, role text);
@@ -116,6 +116,14 @@ describe.skipIf(!PGlite)('migration 749 on Postgres', () => {
     expect((await one<{ n: string }>(`select p.display_name n from public.ai_user_plans u join public.ai_plan_definitions p on p.id = u.plan_id where u.user_id = '${JO}'`)).n).toBe(name)
   })
 
+  it('can write down every status Stripe has', async () => {
+    for (const status of ['past_due', 'unpaid', 'paused', 'incomplete_expired', 'canceled']) {
+      await db.exec(`insert into public.subscriptions (user_id, stripe_subscription_id, status) values ('${UNKNOWN}', 'sub_any_status', '${status}')
+        on conflict (stripe_subscription_id) do update set status = excluded.status`)
+    }
+    await db.exec(`delete from public.subscriptions where stripe_subscription_id = 'sub_any_status'`)
+  })
+
   it('sets the date the AI starts again when they pay, before the first message', async () => {
     await db.exec(`delete from public.subscriptions where user_id = '${JO}'; delete from public.ai_user_plans where user_id = '${JO}'`)
     await subscribe(JO, 'sub_jo', 'price_max_year', "now(), now() + interval '1 year'")
@@ -179,6 +187,106 @@ describe.skipIf(!PGlite)('migration 749 on Postgres', () => {
     expect(await check(LATE)).toMatchObject({ plan_name: 'Pro', allowed: true })
     await db.exec(`update public.subscriptions set status = 'canceled' where user_id = '${LATE}'; select public.sync_user_plan('${LATE}')`)
     expect((await one<{ n: string }>(`select p.name n from public.ai_user_plans u join public.ai_plan_definitions p on p.id = u.plan_id where u.user_id = '${LATE}'`)).n).toBe('free')
+  })
+
+  // What is held back of this month, and the limit the gate goes by.
+  const month = async (u: string) => ({ limit: Number((await check(u)).cost_limit), held: Number((await one<{ h: string }>(`select held_back_usd h from public.ai_user_plans where user_id = '${u}'`)).h) })
+  const move = (u: string, price: string) => db.exec(`update public.subscriptions set stripe_price_id = '${price}' where user_id = '${u}'; select public.sync_user_plan('${u}')`)
+  const clear = (u: string) => db.exec(`delete from public.subscriptions where user_id = '${u}'; delete from public.ai_user_plans where user_id = '${u}'`)
+  /** A month with this much of it left. */
+  const inMonth = (u: string, sub: string, price: string, left: string) => subscribe(u, sub, price, `now() + interval '${left}' - interval '1 month', now() + interval '${left}'`)
+
+  it('gives a move up the extra AI for the share of the month that’s left', async () => {
+    await clear(JO)
+    await inMonth(JO, 'sub_jo', 'price_pro_month', '3 days')
+    await spend(JO, 14)
+    await move(JO, 'price_business_month')
+    // Three days of a month of 28 to 31: about a tenth of the 30 dollars between them.
+    const late = await month(JO)
+    expect(late.limit).toBeGreaterThanOrEqual(15 + (30 * 3) / 31 - 0.02)
+    expect(late.limit).toBeLessThanOrEqual(15 + (30 * 3) / 28 + 0.02)
+    // The same limit decides what is paid with credits, and when it stops.
+    expect(Number((await spend(JO, 10)).overage_usd)).toBeCloseTo((24 - late.limit) * 1.25, 1)
+    expect(await check(JO)).toMatchObject({ allowed: false, reason: 'cost_limit_exceeded' })
+    // Up again: the days left of that step too. Said twice, it is counted once.
+    await move(JO, 'price_max_month')
+    const max = await month(JO)
+    expect(max.limit - late.limit).toBeCloseTo((105 * (late.limit - 15)) / 30, 0)
+    await db.exec(`select public.sync_user_plan('${JO}')`)
+    expect(await month(JO)).toEqual(max)
+    // Moving down never leaves more than the smaller plan's month.
+    await move(JO, 'price_pro_month')
+    expect(await month(JO)).toEqual({ limit: 15, held: 0 })
+    // The next month is whole.
+    await move(JO, 'price_max_month')
+    await db.exec(`update public.subscriptions set current_period_end = now() + interval '1 month' where user_id = '${JO}';
+      update public.ai_user_plans set usage_reset_date = now() - interval '1 minute' where user_id = '${JO}'`)
+    expect(await month(JO)).toEqual({ limit: 150, held: 0 })
+  })
+
+  it('gives nearly all of it on the first day, all of it to someone who starts paying, and to a plan an admin gives', async () => {
+    await clear(JO)
+    await db.exec(`insert into public.ai_user_plans (user_id, plan_id, usage_reset_date) values ('${JO}', '${FREE_PLAN}', now() + interval '2 days')`)
+    await subscribe(JO, 'sub_jo', 'price_business_month')
+    expect(await month(JO)).toEqual({ limit: 45, held: 0 })
+    await move(JO, 'price_max_month')
+    expect((await month(JO)).limit).toBeGreaterThan(149.9)
+
+    await clear(JO)
+    await inMonth(JO, 'sub_jo', 'price_pro_month', '2 days')
+    await db.exec(`update public.ai_user_plans set admin_override = true, plan_id = (select id from public.ai_plan_definitions where name = 'plan_max') where user_id = '${JO}'`)
+    expect(await month(JO)).toEqual({ limit: 150, held: 0 })
+  })
+
+  it('never reads a move up with the whole month, even before the plan is written down', async () => {
+    await clear(JO)
+    await inMonth(JO, 'sub_jo', 'price_pro_month', '1 day')
+    await db.exec(`update public.subscriptions set stripe_price_id = 'price_max_month' where user_id = '${JO}'`)
+    expect((await month(JO)).limit).toBeLessThan(21)
+  })
+
+  it('keeps the share through a move to yearly, and gives a whole month when nothing was used', async () => {
+    await clear(JO)
+    await inMonth(JO, 'sub_jo', 'price_pro_month', '3 days')
+    await spend(JO, 5)
+    const toYearly = `update public.subscriptions set stripe_price_id = 'price_business_year', current_period_start = now(), current_period_end = now() + interval '1 year' where user_id = '${JO}'; select public.sync_user_plan('${JO}')`
+    await db.exec(toYearly)
+    expect((await month(JO)).limit).toBeLessThan(19)
+    await clear(JO)
+    await inMonth(JO, 'sub_jo', 'price_pro_month', '3 days')
+    await db.exec(toYearly)
+    expect(await month(JO)).toEqual({ limit: 45, held: 0 })
+  })
+
+  it('opens the new month when the renewal is paid, not when Stripe starts the period', async () => {
+    await clear(LATE)
+    await subscribe(LATE, 'sub_late', 'price_pro_month')
+    await db.exec(`update public.subscriptions set paid_through = current_period_end where user_id = '${LATE}'`)
+    await spend(LATE, 15)
+    // The new period has begun, "active", and its bill is still open.
+    await db.exec(`update public.subscriptions set paid_through = now() - interval '1 minute' where user_id = '${LATE}';
+      update public.ai_user_plans set usage_reset_date = now() - interval '1 minute' where user_id = '${LATE}'`)
+    expect(await check(LATE)).toMatchObject({ allowed: false, reason: 'cost_limit_exceeded' })
+    await db.exec(`select public.reset_expired_ai_user_plans()`)
+    expect((await usage(LATE)).used).toBe(15)
+    // The card is refused, and Stripe tries for days.
+    await db.exec(`update public.subscriptions set status = 'past_due' where user_id = '${LATE}'; select public.sync_user_plan('${LATE}')`)
+    expect(await check(LATE)).toMatchObject({ allowed: false })
+    // Paid.
+    await db.exec(`update public.subscriptions set status = 'active', paid_through = current_period_end where user_id = '${LATE}'; select public.sync_user_plan('${LATE}')`)
+    expect(await check(LATE)).toMatchObject({ plan_name: 'Pro', allowed: true })
+    expect(await usage(LATE)).toMatchObject({ used: 0 })
+  })
+
+  it('leaves what was left of the old month while a renewal waits', async () => {
+    await clear(LATE)
+    await subscribe(LATE, 'sub_late', 'price_pro_month')
+    await spend(LATE, 10)
+    await db.exec(`update public.subscriptions set paid_through = now() - interval '1 minute' where user_id = '${LATE}';
+      update public.ai_user_plans set usage_reset_date = now() - interval '1 minute' where user_id = '${LATE}'`)
+    expect(await check(LATE)).toMatchObject({ allowed: true })
+    await spend(LATE, 5)
+    expect(await check(LATE)).toMatchObject({ allowed: false })
   })
 
   it('spends old credits at cost and new ones at cost plus the percentage', async () => {

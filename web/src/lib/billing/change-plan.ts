@@ -43,4 +43,6 @@ export interface MovePreview {
   prorationDate: number | null
   /** Up: the first full bill. Down: the day the new plan starts. */
   date: string | null
+  /** Up to more AI: this month they get the extra for the days left in it (migration 749). */
+  moreAi: boolean
 }

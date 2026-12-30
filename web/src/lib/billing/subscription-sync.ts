@@ -34,6 +34,25 @@ export function subscriptionPeriod(sub: Stripe.Subscription): { start: string | 
   }
 }
 
+/**
+ * The end of the period `invoice` paid for, when that is the period the
+ * subscription is in: `paid_through` (migration 749), which opens a new month of
+ * AI. Nothing otherwise, and then the column is left alone: a bill that is still
+ * open, or one that only pays the difference of a move up. That one gives back the
+ * old plan's time up to the same day; a renewal, or a month that became a year
+ * (which Stripe calls a proration too), has nothing to give back that far.
+ */
+export function paidThrough(sub: Stripe.Subscription, invoice: Stripe.Invoice | string | null | undefined = sub.latest_invoice): { paid_through?: string } {
+  if (!invoice || typeof invoice === 'string' || invoice.status !== 'paid') return {}
+  const { end } = subscriptionPeriod(sub)
+  const lines = (invoice.lines?.data ?? []).filter((line) => line.period.end * 1000 === Date.parse(end ?? ''))
+  const pays = lines.some((line) => !line.parent?.subscription_item_details?.proration) || (lines.length > 0 && lines.every((line) => line.amount > 0))
+  return pays && end ? { paid_through: end } : {}
+}
+
+/** What to read with a subscription for upsertSubscriptionFromStripe: the move that waits, and the last bill. */
+export const SUBSCRIPTION_EXPAND = ['schedule', 'latest_invoice']
+
 export async function upsertSubscriptionFromStripe(
   service: SupabaseClient,
   userId: string,
@@ -50,6 +69,7 @@ export async function upsertSubscriptionFromStripe(
       current_period_end: period.end,
       cancel_at_period_end: sub.cancel_at_period_end,
       ...subscriptionPriceFields(sub),
+      ...paidThrough(sub),
     },
     { onConflict: 'stripe_subscription_id' },
   )

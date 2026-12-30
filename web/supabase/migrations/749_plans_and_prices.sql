@@ -113,6 +113,12 @@ alter table public.subscriptions
   -- The period end the yearly reminder was sent for.
   add column if not exists renewal_reminded_for timestamptz;
 
+-- Every status Stripe has. A card that is refused until Stripe gives up leaves a
+-- subscription 'unpaid', and that couldn't be written down.
+alter table public.subscriptions drop constraint if exists subscriptions_status_check;
+alter table public.subscriptions add constraint subscriptions_status_check check (status in (
+  'active', 'past_due', 'canceled', 'incomplete', 'trialing', 'unpaid', 'incomplete_expired', 'paused'));
+
 -- The part of a balance bought before 749: spent at cost, and first.
 do $$
 begin
@@ -333,9 +339,16 @@ as $$
   from sub
 $$;
 
--- What has been used goes back to zero only when the date has come. A date that
--- moves (a new plan, monthly to yearly) keeps it. No new month while a payment is
--- late, nor after a stopped plan's last day.
+-- Until when a subscription's bills are paid: the end of the last period whose
+-- payment went through. Stripe starts the new period about an hour before it
+-- charges for it, and calls the subscription active meanwhile, so the period's own
+-- dates don't say it is paid. The webhook, the app and the daily check write it.
+-- Null (access given out, rows from before 749): nothing to wait for.
+alter table public.subscriptions add column if not exists paid_through timestamptz;
+
+-- What has been used goes back to zero only when the date has come AND the time it
+-- opens is paid. A date that moves (a new plan, monthly to yearly) keeps it. Until a
+-- renewal is paid, what was left of the old month is what there is.
 create or replace function public.renew_ai_usage(p_user_id uuid)
 returns boolean
 language plpgsql
@@ -351,19 +364,21 @@ begin
     return false;
   end if;
   if v_date <= now() then
-    if v_next is null
-       and exists (
+    -- One subscription that is live and paid for now is enough.
+    if exists (
          select 1 from public.subscriptions s
-         where s.user_id = p_user_id
-           and (s.status = 'past_due'
-                or (s.status in ('active', 'trialing') and s.cancel_at_period_end and s.current_period_end <= now())))
+         where s.user_id = p_user_id and s.status in ('active', 'trialing', 'past_due')
+           and (s.status = 'past_due' or s.paid_through <= now()
+                or (s.cancel_at_period_end and s.current_period_end <= now())))
        and not exists (
          select 1 from public.subscriptions s
-         where s.user_id = p_user_id and s.status in ('active', 'trialing') and s.current_period_end is null) then
+         where s.user_id = p_user_id and s.status in ('active', 'trialing')
+           and (s.current_period_end is null
+                or (s.current_period_end > now() and coalesce(s.paid_through, 'infinity') > now()))) then
       return false;
     end if;
     update public.ai_user_plans set
-      current_period_cost_usd = 0, current_period_tokens = 0, current_period_requests = 0,
+      current_period_cost_usd = 0, current_period_tokens = 0, current_period_requests = 0, held_back_usd = 0,
       -- A renewal whose webhook is late has no next date yet: a month on from the last one.
       usage_reset_date = coalesce(v_next, (
         select max(s.current_period_end) + interval '1 month' from public.subscriptions s
@@ -376,7 +391,9 @@ begin
   if v_next is not null and v_date is distinct from v_next then
     -- Never later once some is used: someone who runs out and then pays for a
     -- year would wait longer than they had to.
-    update public.ai_user_plans set usage_reset_date = v_next, updated_at = now()
+    -- With nothing used, a period that began today is a whole new month.
+    update public.ai_user_plans set usage_reset_date = v_next, updated_at = now(),
+      held_back_usd = case when v_next > v_date and v_next > now() + interval '27 days' then 0 else held_back_usd end
     where user_id = p_user_id and (v_next < v_date or current_period_cost_usd = 0);
   end if;
   return false;
@@ -408,21 +425,59 @@ begin
 end;
 $$;
 
+-- The part of this month's AI a person doesn't get, because they moved up when some
+-- of the month was gone: they paid for the days left, and get the extra AI for those.
+-- Zero again when the next month starts.
+alter table public.ai_user_plans add column if not exists held_back_usd numeric(10,2) not null default 0;
+
+-- This month's limit: the plan's, less what is held back. Null is no limit.
+create or replace function public.ai_month_limit(p_plan_limit numeric, p_held_back numeric)
+returns numeric
+language sql
+immutable
+set search_path = ''
+as $$
+  select case when p_plan_limit is null then null else greatest(p_plan_limit - coalesce(p_held_back, 0), 0) end
+$$;
+
 -- Someone who starts paying starts with the whole month: what they used on the
--- free plan is not held against it.
+-- free plan is not held against it. Someone who moves up gets the extra AI for the
+-- share of the month that is left. Moving down never gives more than they had.
 create or replace function public.ai_user_plan_starts_paying()
 returns trigger
 language plpgsql
 security definer
 set search_path = ''
 as $$
+declare
+  v_old public.ai_plan_definitions;
+  v_new public.ai_plan_definitions;
+  v_more numeric;
+  v_left numeric;
 begin
-  if new.plan_id is distinct from old.plan_id
-     and exists (select 1 from public.ai_plan_definitions p where p.id = old.plan_id and p.is_default)
-     and exists (select 1 from public.ai_plan_definitions p where p.id = new.plan_id and not p.is_default) then
+  if new.plan_id is not distinct from old.plan_id then
+    return new;
+  end if;
+  select * into v_old from public.ai_plan_definitions p where p.id = old.plan_id;
+  select * into v_new from public.ai_plan_definitions p where p.id = new.plan_id;
+  if v_old.is_default and not v_new.is_default then
     new.current_period_cost_usd := 0;
     new.current_period_tokens := 0;
     new.current_period_requests := 0;
+  end if;
+  -- A plan an admin gives is given whole, and no limit has no share.
+  if v_old.is_default or v_new.is_default or new.admin_override
+     or v_old.monthly_cost_limit_usd is null or v_new.monthly_cost_limit_usd is null then
+    new.held_back_usd := 0;
+    return new;
+  end if;
+  v_more := v_new.monthly_cost_limit_usd - v_old.monthly_cost_limit_usd;
+  if v_more > 0 then
+    v_left := extract(epoch from old.usage_reset_date - now())
+      / extract(epoch from old.usage_reset_date - (old.usage_reset_date - interval '1 month'));
+    new.held_back_usd := round(old.held_back_usd + v_more * (1 - least(greatest(v_left, 0), 1)), 2);
+  else
+    new.held_back_usd := greatest(old.held_back_usd + v_more, 0);
   end if;
   return new;
 end;
@@ -534,10 +589,10 @@ $$;
 
 revoke execute on function public.save_plan(uuid, jsonb, jsonb, text), public.subscription_plan_id(uuid), public.sync_user_plan(uuid), public.next_ai_reset(uuid),
   public.renew_ai_usage(uuid), public.reset_expired_ai_user_plans(), public.subscription_set_plan(),
-  public.ai_user_plan_starts_paying(), public.save_plan_price(uuid, text, integer, text, text, boolean)
+  public.ai_month_limit(numeric, numeric), public.ai_user_plan_starts_paying(), public.save_plan_price(uuid, text, integer, text, text, boolean)
   from public, anon, authenticated;
 grant execute on function public.save_plan(uuid, jsonb, jsonb, text), public.subscription_plan_id(uuid), public.sync_user_plan(uuid), public.next_ai_reset(uuid),
-  public.renew_ai_usage(uuid), public.reset_expired_ai_user_plans(), public.save_plan_price(uuid, text, integer, text, text, boolean)
+  public.ai_month_limit(numeric, numeric), public.renew_ai_usage(uuid), public.reset_expired_ai_user_plans(), public.save_plan_price(uuid, text, integer, text, text, boolean)
   to service_role;
 
 -- ── The usage gate: 746's body, with the plan and the month from above ─────
@@ -633,9 +688,16 @@ BEGIN
 
     -- When this month's AI starts again, and whether that moment has come (749).
     IF v_user_plan.user_id IS NOT NULL AND NOT COALESCE(v_plan_def.is_default, false) THEN
+        -- The subscription is on another plan than the one written down: write it
+        -- first, so a move up is never read with the whole month's AI.
+        IF NOT v_user_plan.admin_override AND v_user_plan.plan_id IS DISTINCT FROM v_plan_def.id
+           AND v_plan_def.id = public.subscription_plan_id(p_user_id) THEN
+            PERFORM public.sync_user_plan(p_user_id);
+        END IF;
         PERFORM public.renew_ai_usage(p_user_id);
         SELECT * INTO v_user_plan FROM ai_user_plans
         WHERE ai_user_plans.user_id = p_user_id AND ai_user_plans.is_active = true;
+        v_plan_def.monthly_cost_limit_usd := public.ai_month_limit(v_plan_def.monthly_cost_limit_usd, v_user_plan.held_back_usd);
     END IF;
 
     -- The free account (migration 746): this person has no override, is not
@@ -862,6 +924,7 @@ BEGIN
     IF v_user_plan.user_id IS NOT NULL AND NOT COALESCE(v_plan_def.is_default, false) THEN
         PERFORM public.renew_ai_usage(p_user_id);
         SELECT * INTO v_user_plan FROM ai_user_plans WHERE ai_user_plans.user_id = p_user_id AND ai_user_plans.is_active = true;
+        v_plan_def.monthly_cost_limit_usd := public.ai_month_limit(v_plan_def.monthly_cost_limit_usd, v_user_plan.held_back_usd);
     END IF;
     v_prior_cost := COALESCE(v_user_plan.current_period_cost_usd, 0);
     SELECT id INTO v_default_plan_id FROM ai_plan_definitions WHERE is_default = true LIMIT 1;
@@ -917,13 +980,13 @@ language sql
 security definer
 set search_path = public
 as $$
-  select u.user_id, (e.plan_def).name, u.current_period_cost_usd::numeric, (e.plan_def).monthly_cost_limit_usd::numeric,
+  select u.user_id, (e.plan_def).name, u.current_period_cost_usd::numeric, public.ai_month_limit((e.plan_def).monthly_cost_limit_usd, u.held_back_usd),
          c.balance_usd::numeric, -c.balance_usd::numeric
   from public.ai_user_plans u
   join public.ai_user_credits c on c.user_id = u.user_id and c.balance_usd < -0.50
   cross join lateral public.resolve_effective_plan(u.user_id) e
   where (e.plan_def).monthly_cost_limit_usd is not null
-    and u.current_period_cost_usd > (e.plan_def).monthly_cost_limit_usd
+    and u.current_period_cost_usd > public.ai_month_limit((e.plan_def).monthly_cost_limit_usd, u.held_back_usd)
 $$;
 
 commit;

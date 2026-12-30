@@ -71,12 +71,12 @@ export default async function PricingPage() {
     },
     {
       q: 'What happens when it runs out?',
-      a: 'Your workspace keeps working. Buy credits, move up a plan, or use your own Claude until your AI starts again next month. Credits don’t expire.',
+      a: 'Your workspace keeps working. Buy credits, move up a plan, or use your own Claude until your AI starts again next month. A new month starts once it’s paid. Credits don’t expire.',
     },
     { q: 'Does everyone on a team need the same plan?', a: 'No. Each person picks their own, and free accounts can work beside paid ones.' },
     {
       q: 'Can I change or stop?',
-      a: 'Any time, in Settings, Billing. Moving up starts right away. Moving down or stopping starts when the time you paid for ends, and you keep a free account with everything in it.',
+      a: 'Any time, in Settings, Billing. Moving up starts right away, and you get the extra AI for the days left that month. Moving down or stopping starts when the time you paid for ends, and you keep a free account with everything in it.',
     },
   ]
 

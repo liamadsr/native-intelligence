@@ -4,7 +4,7 @@ import * as Sentry from '@sentry/nextjs'
 import { getStripe } from '@/lib/stripe'
 import { requireCronSecret } from '@/lib/api-auth'
 import { fetchAllRows } from '@/lib/supabase/paging'
-import { reportUnknownPrice, subscriptionPriceFields, subscriptionPriceId, syncUserPlan } from '@/lib/billing/subscription-sync'
+import { paidThrough, reportUnknownPrice, SUBSCRIPTION_EXPAND, subscriptionPriceFields, subscriptionPriceId, syncUserPlan } from '@/lib/billing/subscription-sync'
 
 /**
  * GET /api/cron/reconcile-subscriptions
@@ -63,7 +63,7 @@ export async function GET(request: NextRequest) {
   for (const sub of subs) {
     checked += 1
     try {
-      const stripeSub = await stripe.subscriptions.retrieve(sub.stripe_subscription_id, { expand: ['schedule'] })
+      const stripeSub = await stripe.subscriptions.retrieve(sub.stripe_subscription_id, { expand: SUBSCRIPTION_EXPAND })
       const status = stripeSub.status
       const item = stripeSub.items?.data?.[0] as { current_period_start?: number; current_period_end?: number } | undefined
       const periodEnd = (stripeSub as unknown as { current_period_end?: number }).current_period_end
@@ -90,6 +90,7 @@ export async function GET(request: NextRequest) {
           current_period_end: newEnd ?? undefined,
           cancel_at_period_end: stripeSub.cancel_at_period_end,
           ...subscriptionPriceFields(stripeSub),
+          ...paidThrough(stripeSub),
         })
         .eq('stripe_subscription_id', sub.stripe_subscription_id)
 

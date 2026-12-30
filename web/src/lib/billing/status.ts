@@ -17,7 +17,12 @@ export interface BillingStatus {
     next: { plan_id: string; plan_name: string; interval: PlanInterval; amount: number } | null
   } | null
   /** How much of the month's AI is used, and when it starts again. Null with no limit. */
-  usage: { percent: number | null; resets_at: string | null }
+  usage: {
+    percent: number | null
+    resets_at: string | null
+    /** The month is over, and the next one starts when its payment goes through. */
+    waits_for_payment?: boolean
+  }
   free_account: boolean
   /** Whether somebody who stops goes to a free account (open sign-up, migration 740). */
   free_open: boolean
