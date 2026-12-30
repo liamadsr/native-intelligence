@@ -11,6 +11,8 @@ import { materializeSearchHit } from '@/lib/email/materialize-thread'
 import { resolveWorkForDeliverable } from '@/lib/work/resolve'
 import { deleteProviderDraft } from '@/lib/email/provider-drafts'
 import { outlookDeletedItemsId } from './email-sync'
+import { clearImportantOnReply, threadIncoming } from '@/lib/email/important-store'
+import type { ThreadIncoming } from '@/lib/email/important'
 import { isPre722Error, localArchivePatch, withoutLocalArchive } from '@/lib/email/local-archive'
 import { outlookAttachmentList, outlookAttachmentMeta, outlookEventInvite } from '@/lib/email/outlook-invite'
 import { htmlToPlainText } from '@/lib/email/plain-text-to-html'
@@ -73,6 +75,8 @@ export interface FullEmailThread {
   messages: FullEmailMessage[]
   drafts: Array<Record<string, unknown>>
   contact: Record<string, unknown> | null
+  /** Why it is in Incoming, or only in Mail, and what can be changed; null when it can't be there. */
+  incoming: ThreadIncoming | null
   metadata: {
     needs_reply: boolean
     auto_classified: string | null
@@ -152,6 +156,12 @@ async function getEmailToken(userId: string) {
 // ---------------------------------------------------------------------------
 // Fetch full thread — prefers stored messages, falls back to on-demand fetch
 // ---------------------------------------------------------------------------
+
+/** Who wrote the newest message that isn't a draft or the mailbox's own: who a "Never show" is about. */
+function lastSender(messages: ReadonlyArray<{ from: { name: string | null; email: string }; isDraft?: boolean }>, mailbox: string | null | undefined): { email: string; name: string | null } | null {
+  const own = mailbox?.trim().toLowerCase()
+  return messages.filter((m) => !m.isDraft && !!m.from.email && m.from.email.trim().toLowerCase() !== own).at(-1)?.from ?? null
+}
 
 export async function fetchFullEmailThreadForClient(
   userId: string,
@@ -267,6 +277,7 @@ export async function fetchFullEmailThreadForClient(
     messages,
     drafts: existingDrafts || [],
     contact: threadIndex?.linked_contact || null,
+    incoming: await threadIncoming(supabaseAdmin, threadIndex, lastSender(messages, token.email)),
     metadata: {
       needs_reply: threadIndex?.needs_reply || false,
       auto_classified: threadIndex?.auto_classified || null,
@@ -857,6 +868,7 @@ export async function sendEmail(
       })
       .eq('user_id', userId)
       .eq('provider_thread_id', params.thread_id)
+    await clearImportantOnReply(supabaseAdmin, { userId, threadId: params.thread_id })
   }
 
   return {

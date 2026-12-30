@@ -46,6 +46,8 @@ import {
 import { cn } from '@/lib/utils'
 import { relativeTime } from '@/lib/work/presentation'
 import { TeamChatView } from '@/app/account/(dashboard)/views/team-chat-view'
+import { IMPORTANT_TEXT, RESPOND_TEXT } from '@/components/email/email-thread-tags'
+import { REASON_WORD, TO_RESPOND_WORD } from '@/lib/email/important'
 import { EmailLayout, type MailCardOptions } from '@/components/email/email-layout'
 import { openSidePanelView } from '@/app/account/(dashboard)/side-panels/side-panel-store'
 import {
@@ -69,6 +71,7 @@ import { DETAIL_TAB_ROW } from '@/components/views/page-tabs'
 import { keepFocusAfterFlip } from '@/app/account/(dashboard)/page-panel/hub-open'
 import {
   closeInboxItem,
+  dropFromInbox,
   inboxDone,
   inboxHold,
   inboxMailById,
@@ -111,6 +114,12 @@ const listOnScreen = (): HTMLElement | null => document.querySelector<HTMLElemen
  * one, the focus put in the list so E and H go on.
  */
 function settle(item: InboxItem, s: InboxState, opts: OpenOpts, until?: Date): void {
+  const rows = rowsToGoOn(item, s, opts)
+  void (until ? inboxHold(item, until, rows) : inboxDone(item, rows))
+}
+
+/** The list the next item opens from, when `item` is the one on screen's; the focus goes in the list. */
+function rowsToGoOn(item: InboxItem, s: InboxState, opts: OpenOpts): InboxItem[] | undefined {
   const showing = opts.showing?.() ?? true
   if (showing && s.openKey === item.key) {
     const list = listOnScreen()
@@ -119,8 +128,7 @@ function settle(item: InboxItem, s: InboxState, opts: OpenOpts, until?: Date): v
       keepFocusAfterFlip(list)
     }
   }
-  const rows = showing ? inboxRows(s) : undefined
-  void (until ? inboxHold(item, until, rows) : inboxDone(item, rows))
+  return showing ? inboxRows(s) : undefined
 }
 
 /**
@@ -388,7 +396,17 @@ export function InboxList({ s, forYouCount = 0, opts = {}, dense = false, noMatc
                       <span className="min-w-0 truncate">{title}</span>
                       {item.count > 1 && <span className="shrink-0 text-xs font-normal text-muted-foreground">{item.count}</span>}
                     </span>
-                    {body && <span className="block truncate text-xs text-muted-foreground">{body}</span>}
+                    {(body || item.why) && (
+                      <span className="block truncate text-xs text-muted-foreground">
+                        {item.why && (
+                          <span data-inbox-why={item.why} className={cn('font-medium', item.why === 'respond' ? RESPOND_TEXT : IMPORTANT_TEXT)}>
+                            {item.why === 'respond' ? TO_RESPOND_WORD : REASON_WORD[item.why]}
+                          </span>
+                        )}
+                        {/* The subject is read live: until it is here, the word alone. */}
+                        {item.why ? (body && body !== 'Mail' ? ` · ${body}` : null) : body}
+                      </span>
+                    )}
                     {item.heldUntil && (
                       <span className="mt-0.5 flex items-center gap-1 text-[11px] text-muted-foreground">
                         <Clock className="h-3 w-3" /> Back {new Date(item.heldUntil).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' })}
@@ -421,8 +439,8 @@ export function InboxList({ s, forYouCount = 0, opts = {}, dense = false, noMatc
 }
 
 /** A mail thread alone, in the pane (EmailLayout's `single`): never the Mail page's list and reader. */
-function InboxMailThread({ threadId, onArchive }: { threadId: string; onArchive: () => void }) {
-  const card = useMemo<MailCardOptions>(() => ({ initial: { folder: 'inbox', search: '', accounts: null, threadId }, fullScreen: true, single: true, onArchive }), [threadId, onArchive])
+function InboxMailThread({ threadId, onArchive, onTakeOut }: { threadId: string; onArchive: () => void; onTakeOut: MailCardOptions['onTakeOut'] }) {
+  const card = useMemo<MailCardOptions>(() => ({ initial: { folder: 'inbox', search: '', accounts: null, threadId }, fullScreen: true, single: true, onArchive, onTakeOut }), [threadId, onArchive, onTakeOut])
   return <EmailLayout card={card} />
 }
 
@@ -432,6 +450,8 @@ function InboxPane({ item, s, opts, children }: { item: InboxItem; s: InboxState
   const now = useRef({ item, s, opts })
   now.current = { item, s, opts }
   const archive = useCallback(() => settle(now.current.item, now.current.s, now.current.opts), [])
+  // "Take this one out of Incoming": off the list without archiving, and the next one opens.
+  const takeOut = useCallback((threadId: string, accountId: string | null) => dropFromInbox(threadId, accountId, rowsToGoOn(now.current.item, now.current.s, now.current.opts)), [])
   return (
     <div className="relative flex min-h-0 min-w-0 flex-1 flex-col" data-inbox-pane="" data-inbox-pane-kind={item.open.kind}>
       <button
@@ -446,7 +466,7 @@ function InboxPane({ item, s, opts, children }: { item: InboxItem; s: InboxState
       {item.open.kind === 'team_chat' ? (
         <TeamChatView key={item.key} compact single focus={{ type: 'message', id: item.open.messageId }} />
       ) : item.open.kind === 'mail' ? (
-        <InboxMailThread key={item.key} threadId={item.open.providerThreadId} onArchive={archive} />
+        <InboxMailThread key={item.key} threadId={item.open.providerThreadId} onArchive={archive} onTakeOut={takeOut} />
       ) : null}
       {children}
     </div>
@@ -499,7 +519,7 @@ export function InboxView({
 
   return (
     <div className="flex h-full min-h-0" data-inbox-view="" onKeyDown={(e) => inboxKeyDown(e, s, opts)} tabIndex={-1}>
-      <div className={cn('flex min-h-0 flex-col', pane ? 'hidden w-[22rem] shrink-0 md:flex' : 'flex-1')}>
+      <div className={cn('flex min-h-0 flex-col', pane ? 'hidden w-[22rem] shrink-0 md:flex' : 'min-w-0 flex-1')}>
         {/* The page's first row, from the card's corner (#263), its one filter at the right (Liam, 11-24: Recent's kind of filter). */}
         <div className={cn(DETAIL_TAB_ROW, 'justify-end')}>
           <InboxFilterButton s={s} variant="page" />

@@ -135,6 +135,8 @@ export interface MailCardOptions {
   single?: boolean
   /** What Archive (the button, E) does to the open thread, in place of archiving it here: the inbox's Done. */
   onArchive?: () => void
+  /** Takes the thread off Incoming's list (inbox-store.ts dropFromInbox); the next one opens. */
+  onTakeOut?: (threadId: string, accountId: string | null) => () => void
 }
 
 interface EmailLayoutProps {
@@ -1066,6 +1068,7 @@ export function EmailLayout({ onReplyRequest, card }: EmailLayoutProps) {
       onThreadUpdate={handleThreadUpdate}
       onClose={() => setSelectedThread(null)}
       onArchive={card?.onArchive}
+      onTakeOut={card?.onTakeOut}
       onPrev={canGoPrev ? handlePrevThread : undefined}
       onNext={canGoNext ? handleNextThread : undefined}
       onReplyRequest={onReplyRequest}

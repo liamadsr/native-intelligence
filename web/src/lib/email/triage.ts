@@ -1,5 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { deleteThreadCopies, indexGmailThread, indexOutlookThread, type ThreadIndexOutcome, type ThreadIndexTarget } from '@/lib/crm/email-sync'
+import { gmailCategory } from './automated-sender'
+import { incomingRules } from './important-store'
 import { ownMailAddresses } from './own-addresses'
 import { rearchiveMutedArrivals, type MutedArrivalsInput } from './thread-triage'
 
@@ -24,11 +26,33 @@ import { rearchiveMutedArrivals, type MutedArrivalsInput } from './thread-triage
 /** The categories the automatic draft pass replies to (generateEmailDrafts selects the same). */
 const DRAFTABLE_CATEGORIES = new Set(['personal', 'important'])
 
-type TriagedRow = { provider_thread_id: string; needs_reply: boolean | null; auto_classified: string | null; is_draft: boolean | null; from_email?: string | null }
+type TriagedRow = { provider_thread_id: string; needs_reply: boolean | null; auto_classified: string | null; is_draft: boolean | null; from_email?: string | null; provider?: string | null; label_ids?: unknown }
+const TRIAGED_COLUMNS = 'provider_thread_id, needs_reply, auto_classified, is_draft, from_email, provider, label_ids'
 
-/** A thread the agent's understanding pass (E2) takes: not a newsletter (decision 2), a draft, or the person's own message. Pure. */
-function isUnderstandable(row: TriagedRow, own: ReadonlySet<string>): boolean {
-  return !row.is_draft && row.auto_classified !== 'newsletter' && !own.has((row.from_email ?? '').trim().toLowerCase())
+const senderOf = (row: TriagedRow): string => (row.from_email ?? '').trim().toLowerCase()
+
+/**
+ * Mail with an unsubscribe link is filed as a newsletter, and a bank's alert
+ * or an airline's flight change can carry one (important mail, migration
+ * 745). It is understood too unless Gmail itself put it under Promotions,
+ * Social or Forums. Outlook has no such labels, so there it stays out. From a
+ * sender the person chose "Always show" for, it is always understood. Pure.
+ */
+function newsletterPasses(row: TriagedRow, always: ReadonlySet<string>): boolean {
+  if (always.has(senderOf(row))) return true
+  const social = Array.isArray(row.label_ids) && row.label_ids.includes('CATEGORY_SOCIAL')
+  return row.provider === 'google' && !social && gmailCategory(row.label_ids) !== 'bulk'
+}
+
+/** A thread the agent's understanding pass (E2) takes: not a draft, the person's own message, or bulk mail (newsletterPasses). Pure. */
+function isUnderstandable(row: TriagedRow, own: ReadonlySet<string>, always: ReadonlySet<string>): boolean {
+  return !row.is_draft && !own.has(senderOf(row)) && (row.auto_classified !== 'newsletter' || newsletterPasses(row, always))
+}
+
+/** Of these threads' newsletter senders, the ones the person always wants something from. Never throws. */
+async function alwaysShown(supabase: SupabaseClient, userId: string, rows: readonly TriagedRow[]): Promise<Set<string>> {
+  const rules = await incomingRules(supabase, userId, rows.filter((r) => r.auto_classified === 'newsletter').map(senderOf))
+  return new Set([...rules].filter(([, list]) => list.some((r) => r.show === 'always')).map(([sender]) => sender))
 }
 
 /**
@@ -47,12 +71,14 @@ export async function understandableThreads(
     if (mailbox) own.add(mailbox)
     const { data, error } = await supabase
       .from('email_thread_index')
-      .select('provider_thread_id, needs_reply, auto_classified, is_draft, from_email')
+      .select(TRIAGED_COLUMNS)
       .eq('user_id', input.userId)
       .eq('workspace_id', input.workspaceId)
       .in('provider_thread_id', [...input.threadIds])
     if (error) throw new Error(error.message)
-    return [...new Set(((data ?? []) as TriagedRow[]).filter((row) => isUnderstandable(row, own)).map((row) => row.provider_thread_id))]
+    const rows = (data ?? []) as TriagedRow[]
+    const always = await alwaysShown(supabase, input.userId, rows)
+    return [...new Set(rows.filter((row) => isUnderstandable(row, own, always)).map((row) => row.provider_thread_id))]
   } catch (err) {
     console.warn('[email-triage] turned-away threads not handed over:', err instanceof Error ? err.message : err)
     return []
@@ -106,8 +132,8 @@ export interface ArrivalTriage {
   draftable: string[]
   /**
    * Threads with a new newest message that the agent should understand
-   * (docs/plans/email-through-the-agent.md E2): not drafted, not held, not a
-   * newsletter (decision 2), not a draft, and not the person's own message.
+   * (docs/plans/email-through-the-agent.md E2): not drafted, not held, not
+   * bulk mail (newsletterPasses), not a draft, and not the person's own message.
    */
   understandable?: string[]
   /** Held threads whose newest message changed, or that are gone: their hold is refreshed or released. */
@@ -193,7 +219,7 @@ export async function triageArrivals(supabase: SupabaseClient, input: TriageInpu
   if (fresh.length) {
     const { data, error } = await supabase
       .from('email_thread_index')
-      .select('provider_thread_id, needs_reply, auto_classified, is_draft, from_email')
+      .select(TRIAGED_COLUMNS)
       .eq('user_id', input.userId)
       .eq('workspace_id', input.workspaceId)
       .in('provider_thread_id', fresh)
@@ -202,7 +228,8 @@ export async function triageArrivals(supabase: SupabaseClient, input: TriageInpu
     const isDraftable = (row: TriagedRow) => row.needs_reply === true && !row.is_draft && DRAFTABLE_CATEGORIES.has(row.auto_classified ?? '')
     draftable = rows.filter(isDraftable).map((row) => row.provider_thread_id)
     const own = new Set(input.mailboxEmail?.trim() ? [input.mailboxEmail.trim().toLowerCase()] : [])
-    understandable = rows.filter((row) => !isDraftable(row) && isUnderstandable(row, own)).map((row) => row.provider_thread_id)
+    const always = await alwaysShown(supabase, input.userId, rows)
+    understandable = rows.filter((row) => !isDraftable(row) && isUnderstandable(row, own, always)).map((row) => row.provider_thread_id)
   }
   return { draftable, understandable, held: candidates.filter((id) => held.has(id)), arrived: changed.filter((id) => !muted.has(id)), indexed }
 }

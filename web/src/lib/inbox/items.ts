@@ -18,6 +18,8 @@
  *               back sooner if something new arrives in it after it was held.
  */
 
+import { isImportantReason, type ImportantReason } from '@/lib/email/important'
+
 /** A notification row as the inbox reads it (the columns the shell's route reads). */
 export interface InboxNotificationRow {
   id: string
@@ -46,6 +48,8 @@ export interface InboxMailRow {
   is_unread: boolean
   needs_reply: boolean
   auto_classified: string | null
+  /** Why it is important (migration 745); null or absent: it isn't. */
+  important_reason?: string | null
   /** How many messages the thread holds (the sync's count): a new one arriving is news, a re-index is not. */
   message_count?: number | null
   subject?: string | null
@@ -95,6 +99,8 @@ export interface InboxItem {
   open: InboxOpen
   /** The type behind it ('team_chat_message', 'mentioned', 'mail', …): its icon. */
   type: string
+  /** A mail item: why it is here, said before its subject. */
+  why?: 'respond' | ImportantReason
   /** While held: when it comes back. */
   heldUntil?: string
   /** A notification item's newest row: what opening it resolves (notification-panel.tsx). */
@@ -166,7 +172,7 @@ export function notificationItems(rows: readonly InboxNotificationRow[]): InboxI
 /** Mail that needs the person as items: "To respond" or important, newest first. */
 export function mailItems(rows: readonly InboxMailRow[]): InboxItem[] {
   return rows
-    .filter((r) => r.needs_reply || r.auto_classified === 'important')
+    .filter((r) => r.needs_reply || isImportantReason(r.important_reason))
     .map(
       (r): InboxItem => ({
         key: `mail:${r.id}`,
@@ -181,6 +187,7 @@ export function mailItems(rows: readonly InboxMailRow[]): InboxItem[] {
         actor: null,
         open: { kind: 'mail', threadIndexId: r.id, providerThreadId: r.provider_thread_id, accountId: r.account_id },
         type: r.needs_reply ? 'mail_to_respond' : 'mail_important',
+        why: r.needs_reply ? 'respond' : (r.important_reason as ImportantReason),
         ...(typeof r.message_count === 'number' && r.message_count > 0 ? { messages: r.message_count } : {}),
       }),
     )

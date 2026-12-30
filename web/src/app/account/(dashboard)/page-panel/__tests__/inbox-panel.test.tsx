@@ -16,9 +16,9 @@ import { act, useSyncExternalStore } from 'react'
 vi.mock('@/lib/toast', () => ({ toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }) }))
 vi.mock('@/components/desktop-titlebar', () => ({ useHasTrafficLights: () => false, useIsDesktop: () => false }))
 vi.mock('@/app/account/(dashboard)/views/team-chat-view', () => ({ TeamChatView: () => null }))
-const mailCard = vi.hoisted(() => ({ current: null as { onArchive?: () => void } | null }))
+const mailCard = vi.hoisted(() => ({ current: null as { onArchive?: () => void; onTakeOut?: (threadId: string, accountId: string | null) => () => void } | null }))
 vi.mock('@/components/email/email-layout', () => ({
-  EmailLayout: ({ card }: { card: { onArchive?: () => void } }) => {
+  EmailLayout: ({ card }: { card: { onArchive?: () => void; onTakeOut?: (threadId: string, accountId: string | null) => () => void } }) => {
     mailCard.current = card
     return null
   },
@@ -334,6 +334,18 @@ describe('Inbox’s panel', () => {
       const posts = fetchMock.mock.calls.filter(([, init]) => (init as RequestInit | undefined)?.method === 'POST').map(([url]) => url)
       expect(posts).toEqual(['/api/account/email/threads/triage'])
       expect(inboxState().openKey).toBe('mail:t2')
+    })
+
+    it('taking the open email out of Incoming archives nothing, and opens the next one', async () => {
+      await show([mail(1), mail(2)])
+      const { InboxView } = await import('@/components/inbox/inbox-view')
+      await act(async () => root.render(<InboxView />))
+      await act(async () => row('mail:t1').click())
+      const open = inboxState().data!.items[0].open
+      await act(async () => void mailCard.current!.onTakeOut!(open.kind === 'mail' ? open.providerThreadId : '', null))
+      expect(fetchMock.mock.calls.filter(([, init]) => (init as RequestInit | undefined)?.method === 'POST')).toEqual([])
+      expect(inboxState().openKey).toBe('mail:t2')
+      expect(inboxState().data!.items.map((i) => i.key)).toEqual(['mail:t2'])
     })
 
     it('with another page in front, opens (and reads) nothing unseen', async () => {
