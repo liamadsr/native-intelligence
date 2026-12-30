@@ -1,0 +1,555 @@
+/* Mail's lanes (components/email/lanes): the inbox as words along the top and one line for each email.
+   Page "Mail: lanes, snooze and one Send" in the master design file. Blue is what is picked, or new. */
+.ml {
+  --ml-quiet: hsl(var(--foreground) / 0.62);
+  --ml-line: hsl(var(--foreground) / 0.09);
+  --ml-picked: var(--wide-selected, #dfe9fd);
+  --ml-ink-blue: var(--wide-selected-ink, #1a4fc4);
+  --ml-new: var(--wide-unread, #2563eb);
+  display: flex;
+  height: 100%;
+  min-height: 0;
+  flex-direction: column;
+  font-size: 16px;
+  container: mail-lanes / inline-size;
+}
+.dark .ml {
+  --ml-picked: var(--wide-selected, #1c2f57);
+  --ml-ink-blue: var(--wide-selected-ink, #a9c6ff);
+  --ml-new: var(--wide-unread, #5b8dff);
+}
+.ml[hidden] {
+  display: none;
+}
+.ml button:focus-visible,
+.ml-over button:focus-visible {
+  outline: 2px solid hsl(var(--ring));
+  outline-offset: -2px;
+}
+.ml-quiet {
+  color: hsl(var(--foreground) / 0.62);
+}
+
+/* ── The bar ── */
+.ml-bar {
+  display: flex;
+  height: 76px;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  padding: 0 28px 0 40px;
+}
+.ml-lanes {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  gap: 30px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.ml-lane {
+  flex: none;
+  border-radius: 6px;
+  color: var(--ml-quiet);
+  font-size: 20px;
+  line-height: 28px;
+  font-weight: 500;
+  letter-spacing: -0.015em;
+  white-space: nowrap;
+}
+.ml-lane:is(:hover, [aria-selected='true']) {
+  color: hsl(var(--foreground));
+}
+.ml-count {
+  margin-left: 7px;
+  font-size: 14px;
+  letter-spacing: 0;
+  font-variant-numeric: tabular-nums;
+}
+.ml-lane[data-lane='needs'] .ml-count {
+  color: var(--ml-ink-blue);
+}
+.ml-tools {
+  display: flex;
+  flex: none;
+  gap: 6px;
+}
+.ml-icon {
+  display: grid;
+  width: 40px;
+  height: 40px;
+  flex: none;
+  place-items: center;
+  border-radius: 50%;
+  color: var(--ml-quiet);
+}
+.ml-icon:hover {
+  background: hsl(var(--foreground) / 0.05);
+  color: hsl(var(--foreground));
+}
+.ml-icon > svg {
+  width: 20px;
+  height: 20px;
+  stroke-width: 1.75;
+}
+.ml-search {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  align-items: center;
+  gap: 6px;
+  margin-left: -12px;
+}
+.ml-search input {
+  min-width: 0;
+  flex: 1;
+  height: 44px;
+  background: transparent;
+  font-size: 20px;
+  letter-spacing: -0.015em;
+  outline: none;
+}
+.ml-search input::placeholder {
+  color: var(--ml-quiet);
+}
+
+/* ── The lines ── */
+.ml-scroll {
+  min-height: 0;
+  flex: 1;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-bottom: 40px;
+}
+.ml-list {
+  padding: 6px 16px 0;
+}
+.ml-row {
+  position: relative;
+  border-radius: 14px;
+  translate: var(--ml-push, 0) 0;
+}
+.ml-row:hover {
+  background: hsl(var(--foreground) / 0.035);
+}
+.ml-row[data-current] {
+  background: var(--ml-picked);
+}
+.ml-row-press {
+  display: flex;
+  width: 100%;
+  height: 56px;
+  align-items: center;
+  gap: 20px;
+  padding: 0 24px;
+  border-radius: 14px;
+  text-align: left;
+}
+.ml-dot {
+  position: absolute;
+  left: 9px;
+  top: 25px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ml-new);
+}
+.ml-who {
+  width: 190px;
+  flex: none;
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ml-row[data-unread] .ml-who {
+  font-weight: 600;
+}
+.ml-line {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ml-main {
+  margin-right: 12px;
+}
+.ml-rest,
+.ml-time {
+  color: var(--ml-quiet);
+}
+.ml-status {
+  flex: none;
+  color: var(--ml-ink-blue);
+  font-size: 14px;
+  font-weight: 500;
+}
+.ml-status:empty {
+  display: none;
+}
+.ml-time {
+  min-width: 76px;
+  flex: none;
+  font-size: 14px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+/* Under the pointer (or the keys), the buttons stand where the time was. */
+.ml-acts {
+  position: absolute;
+  inset: 8px 14px 8px auto;
+  display: flex;
+  gap: 2px;
+  opacity: 0;
+  pointer-events: none;
+}
+.ml-acts button {
+  display: grid;
+  width: 40px;
+  height: 40px;
+  place-items: center;
+  border-radius: 50%;
+  color: hsl(var(--foreground) / 0.7);
+}
+.ml-acts button:hover {
+  background: hsl(var(--foreground) / 0.07);
+  color: hsl(var(--foreground));
+}
+.ml-acts svg {
+  width: 19px;
+  height: 19px;
+  stroke-width: 1.75;
+}
+@media (hover: hover) {
+  .ml-row:hover .ml-acts {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .ml-row:not(.ml-row-tidied):hover .ml-time {
+    visibility: hidden;
+  }
+}
+.ml-acts:has(:focus-visible) {
+  opacity: 1;
+  pointer-events: auto;
+}
+.ml-row:has(.ml-acts :focus-visible) .ml-time {
+  visibility: hidden;
+}
+.ml-wait {
+  display: inline-block;
+  width: 40%;
+  height: 12px;
+  border-radius: 6px;
+  background: hsl(var(--foreground) / 0.07);
+  vertical-align: middle;
+}
+.ml-row-wait {
+  display: flex;
+  height: 56px;
+  align-items: center;
+  gap: 20px;
+  padding: 0 24px;
+}
+.ml-wait-who {
+  width: 120px;
+  flex: none;
+  margin-right: 70px;
+}
+
+/* ── Everything else, in groups ── */
+.ml-group {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 22px 40px 2px;
+  color: var(--ml-quiet);
+  font-size: 14px;
+  font-weight: 500;
+}
+.ml-group-count,
+.ml-group-end {
+  font-weight: 400;
+}
+.ml-group-end {
+  margin-left: auto;
+}
+.ml-group-end button,
+.ml-note button {
+  margin-left: 8px;
+  color: hsl(var(--foreground));
+  font-weight: 500;
+}
+:is(.ml-group-end, .ml-note, .ml-more):hover button:hover,
+.ml-more:hover {
+  color: hsl(var(--foreground));
+}
+.ml-more {
+  display: block;
+  height: 40px;
+  margin-left: 250px;
+  color: var(--ml-quiet);
+  font-size: 14px;
+}
+.ml-note {
+  margin-top: 22px;
+  padding: 0 40px;
+  color: var(--ml-quiet);
+  font-size: 15px;
+}
+.ml-note button {
+  margin-left: 6px;
+}
+.ml-note-mid {
+  margin-top: 0;
+  text-align: center;
+}
+.ml-empty {
+  display: flex;
+  min-height: 46vh;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 22px;
+  padding-bottom: 14px;
+}
+.ml-empty h2 {
+  font-family: var(--font-heading, serif);
+  font-size: 34px;
+  font-weight: 300;
+  letter-spacing: -0.02em;
+}
+.ml-reading {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 6px 40px 14px;
+  font-size: 15px;
+  font-weight: 500;
+}
+.ml-reading .ml-quiet {
+  font-weight: 400;
+}
+
+/* ── What opens over it ── */
+.ml-veil {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: hsl(var(--background) / 0.66);
+}
+.ml-over {
+  position: fixed;
+  left: 50%;
+  top: min(150px, 14vh);
+  z-index: 61;
+  width: min(560px, 100vw - 24px);
+  max-height: 72vh;
+  overflow-y: auto;
+  translate: -50% 0;
+  border-radius: 24px;
+  background: hsl(var(--background));
+  box-shadow: 0 0 0 1px hsl(var(--foreground) / 0.09), 0 24px 64px -24px rgb(0 0 0 / 0.35);
+  outline: none;
+}
+.dark .ml-over {
+  background: hsl(0 0% 11%);
+}
+.ml-over-pad {
+  padding: 26px 28px;
+}
+.ml-over-field {
+  width: 100%;
+  height: 64px;
+  padding: 0 28px;
+  border-bottom: 1px solid hsl(var(--foreground) / 0.09);
+  background: transparent;
+  font-size: 19px;
+  outline: none;
+}
+.ml-over-field::placeholder {
+  color: hsl(var(--foreground) / 0.55);
+}
+.ml-over-list {
+  padding: 8px;
+}
+.ml-over-item {
+  display: flex;
+  width: 100%;
+  height: 48px;
+  align-items: center;
+  gap: 12px;
+  padding: 0 20px;
+  border-radius: 14px;
+  font-size: 16px;
+  text-align: left;
+}
+.ml-over-item[aria-selected='true'] {
+  background: hsl(var(--foreground) / 0.07);
+}
+.ml-hint,
+.ml-over-none {
+  color: hsl(var(--foreground) / 0.62);
+  font-size: 14px;
+}
+.ml-over-none {
+  padding: 14px 20px;
+}
+.ml-over-title {
+  margin-bottom: 12px;
+  font-size: 16px;
+  font-weight: 600;
+}
+.ml-did li {
+  display: flex;
+  min-height: 52px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  border-top: 1px solid hsl(var(--foreground) / 0.09);
+}
+.ml-did button {
+  color: hsl(var(--foreground) / 0.62);
+}
+.ml-did button:hover {
+  color: hsl(var(--foreground));
+}
+.ml-keys {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  column-gap: 44px;
+}
+.ml-keys > div {
+  display: flex;
+  height: 38px;
+  align-items: center;
+  justify-content: space-between;
+}
+.ml-keys dd {
+  color: hsl(var(--foreground) / 0.62);
+}
+
+/* ── A phone, and Mail in a narrow window: three lines an email ── */
+@container mail-lanes (max-width: 640px) {
+  .ml-bar {
+    height: auto;
+    flex-direction: column-reverse;
+    align-items: stretch;
+    gap: 2px;
+    padding: 4px 8px 6px 20px;
+  }
+  .ml-bar:has(.ml-search) {
+    padding-left: 12px;
+  }
+  .ml-lanes {
+    gap: 22px;
+    padding-right: 12px;
+  }
+  .ml-lane {
+    height: 44px;
+  }
+  .ml-tools {
+    justify-content: flex-end;
+  }
+  .ml-icon {
+    width: 44px;
+    height: 44px;
+  }
+  .ml-search {
+    margin-left: 0;
+  }
+  .ml-list {
+    padding: 0;
+  }
+  .ml-row {
+    border-radius: 0;
+    border-bottom: 1px solid var(--ml-line);
+  }
+  .ml-row[data-current]:not(:has(:focus-visible)) {
+    background: transparent;
+  }
+  .ml-row-press {
+    display: grid;
+    height: auto;
+    grid-template-columns: 1fr auto;
+    gap: 3px 12px;
+    padding: 14px 20px 15px 28px;
+    border-radius: 0;
+  }
+  .ml-dot {
+    left: 13px;
+    top: 23px;
+  }
+  .ml-who {
+    width: auto;
+  }
+  .ml-time {
+    grid-area: 1 / 2;
+    min-width: 0;
+  }
+  .ml-line {
+    display: contents;
+  }
+  .ml-main {
+    display: -webkit-box;
+    grid-column: 1 / -1;
+    margin: 0;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+  }
+  .ml-rest {
+    overflow: hidden;
+    font-size: 14px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .ml-status {
+    grid-column: 2;
+    justify-self: end;
+  }
+  .ml-group {
+    padding: 20px 20px 4px 28px;
+  }
+  .ml-more {
+    height: 44px;
+    margin-left: 28px;
+  }
+  .ml-note {
+    padding: 0 28px;
+    line-height: 26px;
+  }
+  .ml-note:not(.ml-note-mid) button {
+    display: block;
+    height: 44px;
+    margin: 0;
+  }
+  .ml-reading {
+    padding-inline: 20px;
+  }
+}
+@media (max-width: 47.99rem) {
+  .ml-over {
+    top: auto;
+    bottom: 12px;
+  }
+  .ml-over-item {
+    height: 56px;
+  }
+  .ml-keys {
+    column-gap: 24px;
+  }
+}
+
+/* ── The page around it: its own bar stands in the window's top row, in place of the page's header ── */
+@media (min-width: 48rem) {
+  html[data-app-layout='wide'][data-app-rail][data-nav-strip] .card-page-layer:has([data-mail-lanes]:not([hidden])) {
+    top: 0 !important;
+  }
+  html[data-app-layout='wide'][data-nav-strip] .card-page-layer:has([data-mail-lanes]:not([hidden])) [data-card-header-island],
+  html[data-app-layout='wide'][data-nav-strip]:has([data-mail-lanes]:not([hidden])) [data-chat-size-controls='hidden'] {
+    display: none !important;
+  }
+}

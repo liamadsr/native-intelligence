@@ -58,6 +58,7 @@ import {
   LOOK_AHEAD_EXTRACT_PROMPT,
   MEETING_REPLY_PROMPT,
   LEAD_INTAKE_PROMPT,
+  MAIL_SORT_PROMPT,
   MEMORY_CAPTURE_PROMPT,
   MEMORY_LEARN_MAIL_TONE_PROMPT,
   NOTE_CONTINUATION_INSTRUCTIONS,
@@ -460,6 +461,18 @@ export const UTILITY_KIND_SPECS: Record<UtilityKind, UtilityKindSpec> = {
     systemPrompt: () => LEAD_INTAKE_PROMPT,
     maxSteps: STRUCTURED_MAX_STEPS,
     maxOutputTokens: 600,
+    timeoutMs: 45_000,
+    privateRouting: true,
+  },
+  // Mail's lanes (src/lib/email/sort-mail.ts): a few new emails, to what each
+  // sender wants and the lane it fits. It reads mail, so private hosts only.
+  mail_sort: {
+    surface: 'drafting',
+    feature: 'mail_sort',
+    requiredParams: [],
+    systemPrompt: () => MAIL_SORT_PROMPT,
+    maxSteps: STRUCTURED_MAX_STEPS,
+    maxOutputTokens: 1_500,
     timeoutMs: 45_000,
     privateRouting: true,
   },

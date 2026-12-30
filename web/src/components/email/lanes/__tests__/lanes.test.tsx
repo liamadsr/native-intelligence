@@ -1,0 +1,233 @@
+// @vitest-environment jsdom
+/** The inbox in lanes on the page (lanes-view.tsx, use-lanes.ts): what it lists, its keys, and that a change that fails is put back. */
+import { act, createRef, useState } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+
+const said = vi.hoisted(() => ({ toasts: [] as Array<{ title: string; action?: { label: string; onClick: () => void } }>, errors: [] as string[] }))
+vi.mock('@/lib/toast', () => ({
+  toast: Object.assign((title: string, o?: { action?: { label: string; onClick: () => void } }) => said.toasts.push({ title, action: o?.action }), {
+    error: (t: string) => said.errors.push(t), info: vi.fn(), dismiss: vi.fn(),
+  }),
+}))
+vi.mock('@/lib/email/archive-failure', () => ({ toastRemovalFailed: async () => said.errors.push('not archived') }))
+vi.mock('@/components/agent-orb/agent-orb', () => ({ AgentOrb: () => null }))
+vi.mock('@/lib/email/header-cache', () => ({ fillHeaders: async () => {}, withCachedHeaders: (r: unknown) => r }))
+const { useLanes } = await import('../use-lanes')
+const { LanesView } = await import('../lanes-view')
+
+type T = Record<string, unknown>
+const mail = (id: string, lane: string, over: T = {}): T => ({ id: `i-${id}`, provider_thread_id: id, account_id: 'box', from_name: id, from_email: `${id}@x.example`, lane, group: lane === 'other' ? 'mail' : null, ask: null, subject: `About ${id}`, last_message_at: '2026-12-29T09:00:00Z', is_unread: false, ...over })
+let mails: T[]
+let calls: Array<[string, unknown]>
+let fail: string | null
+let root: Root
+let box: HTMLDivElement
+const opened: string[] = []
+const NAMES = { needs: 'Needs you', customers: 'Customers', team: 'Team', other: 'Everything else' }
+
+function Page() {
+  const model = useLanes({ on: true, accountIds: null, refreshKey: 0 })
+  const [lane, setLane] = useState('needs')
+  const [search, setSearch] = useState('')
+  const [ref] = useState(() => createRef<HTMLDivElement>())
+  return (
+    <div ref={ref}>
+      <LanesView model={model} lane={lane} onLane={setLane} openId={null} onOpen={(t) => opened.push(t.provider_thread_id)} onListed={() => {}} search={search} onSearch={setSearch} results={<p>found</p>} rootRef={ref} chatButton={false} empty={<p>no mail</p>} />
+    </div>
+  )
+}
+const settle = async () => {
+  for (let i = 0; i < 6; i++) await act(async () => {})
+}
+const key = async (k: string) => {
+  await act(async () => void document.body.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true })))
+  await settle()
+}
+const rows = () => [...box.querySelectorAll('[data-lane-row]')].map((r) => r.getAttribute('data-lane-row'))
+const current = () => box.querySelector('[data-current]')?.getAttribute('data-lane-row')
+const show = async () => {
+  act(() => root.render(<Page />))
+  await settle()
+}
+
+beforeEach(() => {
+  vi.stubGlobal('CSS', { escape: (v: string) => v })
+  Element.prototype.scrollIntoView = () => {}
+  Element.prototype.scrollTo = (() => {}) as typeof Element.prototype.scrollTo
+  said.toasts.length = said.errors.length = opened.length = 0
+  calls = []
+  fail = null
+  mails = [mail('dana', 'needs', { ask: 'Wants a call', held: true, is_unread: true }), mail('owen', 'needs'), mail('sam', 'customers'), mail('kit', 'other')]
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+    const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status })
+    if (init?.method === 'POST') {
+      calls.push([url, JSON.parse(String(init.body))])
+      if (fail && url.includes(fail)) return json({}, 500)
+      if (url.endsWith('/lane')) return json({ before: { lane: null, by: null } })
+      if (url.endsWith('/triage')) return json({ changed: 1 })
+      const m = /threads\/([^/]+)\/archive/.exec(url)
+      if (m) mails = mails.filter((x) => x.provider_thread_id !== m[1])
+      return json({ sorted: 0, left: 0 })
+    }
+    return json({ lanes: Object.entries(NAMES).map(([id, name]) => ({ id, name, own: false, count: 0 })), threads: mails, more: false, unread_asks: 0, settings: { tidy: true, junk: true, followup_days: 3, keep_open: false } })
+  }))
+  box = document.createElement('div')
+  document.body.append(box)
+  root = createRoot(box)
+})
+afterEach(() => {
+  act(() => root.unmount())
+  box.remove()
+  vi.unstubAllGlobals()
+})
+
+describe('the inbox in lanes', () => {
+  it('opens on Needs you: who, what they want, that a reply is ready, and what else there is', async () => {
+    await show()
+    expect(rows()).toEqual(['dana', 'owen'])
+    const line = box.querySelector('[data-lane-row="dana"]')!.textContent
+    expect(line).toContain('Wants a call')
+    expect(line).toContain('Reply ready')
+    expect(box.textContent).toContain('The other 2 are sorted.')
+    expect([...box.querySelectorAll('[role=tab]')].map((t) => t.textContent)).toEqual(['Needs you2', 'Customers1', 'Team', 'Everything else1'])
+  })
+
+  it('J and K move, Return opens, a number picks a lane', async () => {
+    await show()
+    expect(current()).toBe('dana')
+    await key('j')
+    expect(current()).toBe('owen')
+    await key('j')
+    expect(current()).toBe('owen')
+    await key('k')
+    await key('Enter')
+    expect(opened).toEqual(['dana'])
+    await key('2')
+    expect(rows()).toEqual(['sam'])
+    await key('3')
+    expect(box.textContent).toContain('Nothing here')
+  })
+
+  it('E is done, the next line takes over, and Z brings it back', async () => {
+    await show()
+    await key('e')
+    expect(rows()).toEqual(['owen'])
+    expect(current()).toBe('owen')
+    expect(calls[0][0]).toBe('/api/account/email/threads/dana/archive')
+    expect(said.toasts[0]).toMatchObject({ title: 'Done', action: { label: 'Undo' } })
+    await key('z')
+    expect(calls.at(-1)).toEqual(['/api/account/email/threads/triage', { thread_ids: ['dana'], change: { archive: false } }])
+  })
+
+  it('puts an email back when it couldn’t be archived', async () => {
+    await show()
+    fail = '/archive'
+    await key('e')
+    expect(rows()).toEqual(['dana', 'owen'])
+    expect(said.errors).toEqual(['not archived'])
+  })
+
+  it('one done stays gone when a read that began before the mailbox let it go comes in after', async () => {
+    await show()
+    const real = fetch
+    let let_go: () => void = () => {}
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.includes('/dana/archive')) await new Promise<void>((r) => (let_go = r))
+      return real(url, init)
+    }))
+    await key('e')
+    // Moving another email reads the inbox again, with this one still in it.
+    await key('l')
+    await act(async () => void document.querySelector<HTMLElement>('.ml-over-item')!.click())
+    await settle()
+    expect(rows()).toEqual(['owen'])
+    let_go()
+    await settle()
+    expect(rows()).toEqual(['owen'])
+  })
+
+  it('while a search is on screen, no key reaches the lane behind it', async () => {
+    await show()
+    await act(async () => void box.querySelector<HTMLElement>('[aria-label="Search mail"]')!.click())
+    const field = box.querySelector<HTMLInputElement>('input')!
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, 'invoice')
+      field.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    expect(box.textContent).toContain('found')
+    for (const k of ['e', 'u', 's', 'Enter']) await key(k)
+    expect(calls).toEqual([])
+    expect(opened).toEqual([])
+  })
+
+  it('Return on a line’s own button presses it, and the line in focus opens', async () => {
+    await show()
+    const press = (el: Element) => act(async () => el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })))
+    await press(box.querySelector('[data-lane-row="owen"] [aria-label^="Done"]')!)
+    await press(box.querySelector('[data-lane-row="owen"] .ml-row-press')!)
+    // Left to the browser, which presses what has the focus.
+    expect(opened).toEqual([])
+  })
+
+  it('S stars and U marks unread; both go back if they fail', async () => {
+    await show()
+    await key('u')
+    expect(calls[0]).toEqual(['/api/account/email/threads/dana/mark-read', { is_read: true }])
+    expect(box.querySelector('[data-lane-row="dana"][data-unread]')).toBeNull()
+    fail = '/mark-read'
+    await key('u')
+    expect(box.querySelector('[data-lane-row="dana"][data-unread]')).toBeNull()
+    expect(said.errors).toEqual(['Could not mark the email'])
+  })
+
+  it('L asks which lane, says when it takes effect, and offers it for every email from them', async () => {
+    await show()
+    await key('l')
+    const options = [...document.querySelectorAll('[role=option]')]
+    expect(options.map((o) => o.textContent)).toEqual(['Customers', 'Team', 'Everything else'])
+    await act(async () => (options[1] as HTMLElement).click())
+    await settle()
+    expect(calls[0]).toEqual(['/api/account/email/threads/dana/lane', { lane: 'team', account: 'box' }])
+    expect(said.toasts[0]).toMatchObject({ title: 'Moves to Team once it’s answered', action: { label: 'Always for dana' } })
+    await act(async () => said.toasts[0].action!.onClick())
+    await settle()
+    expect(calls.at(-1)).toEqual(['/api/account/email/threads/dana/lane', { lane: 'team', account: 'box', always: true }])
+  })
+
+  it('leaves the keys alone while the person types, and with a modifier held', async () => {
+    await show()
+    const field = document.createElement('input')
+    document.body.append(field)
+    await act(async () => void field.dispatchEvent(new KeyboardEvent('keydown', { key: 'e', bubbles: true })))
+    await act(async () => void document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'e', metaKey: true, bubbles: true })))
+    field.remove()
+    expect(calls).toEqual([])
+  })
+
+  it('what the morning archived is listed, can’t be done again, and one press brings it back', async () => {
+    mails = [mail('r1', 'other', { group: 'updates', tidied: 'b1' }), mail('r2', 'other', { group: 'updates', tidied: 'b1' })]
+    await show()
+    expect(box.textContent).toContain('Nothing needs you')
+    expect(box.textContent).toContain('2 things are done.')
+    await key('4')
+    await key('e')
+    expect(calls).toEqual([])
+    await act(async () => ([...box.querySelectorAll('button')].find((b) => b.textContent === 'Undo') as HTMLElement).click())
+    await settle()
+    expect(calls[0][0]).toBe('/api/account/email/auto-archive/b1/undo')
+  })
+
+  it('says so when mail didn’t load, and tries again', async () => {
+    const answer = globalThis.fetch
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 500 })))
+    await show()
+    expect(box.textContent).toContain('Your mail didn’t load.')
+    vi.stubGlobal('fetch', answer)
+    await act(async () => ([...box.querySelectorAll('button')].find((b) => b.textContent === 'Try again') as HTMLElement).click())
+    await settle()
+    expect(rows()).toEqual(['dana', 'owen'])
+  })
+})

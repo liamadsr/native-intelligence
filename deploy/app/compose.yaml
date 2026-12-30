@@ -161,6 +161,7 @@ services:
         NEXT_PUBLIC_POSTHOG_KEY: ${NEXT_PUBLIC_POSTHOG_KEY:-}
         NEXT_PUBLIC_POSTHOG_HOST: ${NEXT_PUBLIC_POSTHOG_HOST:-}
         NEXT_PUBLIC_SENTRY_DSN: ${NEXT_PUBLIC_SENTRY_DSN:-}
+        NEXT_PUBLIC_MAIL_LANES: ${NEXT_PUBLIC_MAIL_LANES:-}
         APP_DOWNLOAD_URL: ${APP_DOWNLOAD_URL:-}
         APP_DOWNLOAD_URL_WINDOWS: ${APP_DOWNLOAD_URL_WINDOWS:-}
         # The proxy's inside listener, as this stack's own containers reach it.

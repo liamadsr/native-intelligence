@@ -481,6 +481,53 @@ describe('a mailbox linked to several workspaces: each keeps its own current cop
   })
 })
 
+/** Important mail (migration 745) and a "no reply needed" decision, through a re-read of the same email. */
+describe('what was decided about the newest message', () => {
+  const seed = (over: Record<string, unknown>) =>
+    fake.seed('email_thread_index', [{ id: 'idx-1', workspace_id: WS, user_id: 'user-1', account_id: 'acct-work', provider: 'google', provider_thread_id: 'thr-1', provider_message_id: 'm-simon', folder: 'inbox', needs_reply: false, important_reason: 'plans', important_message_id: 'm-simon', ...over }])
+
+  it('stays when the email is opened or starred (read again, the same newest message)', async () => {
+    seed({})
+    gmailThreads['thr-1'] = { status: 200, body: { id: 'thr-1', messages: [SIMON] } }
+    await indexGmailThread(db(), target())
+    expect(rows()[0]).toMatchObject({ needs_reply: false, important_reason: 'plans' })
+  })
+
+  it('a new message is judged again: it may need a reply, and the reason waits for its own answer', async () => {
+    seed({ provider_message_id: 'm-old' })
+    gmailThreads['thr-1'] = { status: 200, body: { id: 'thr-1', messages: [SIMON] } }
+    await indexGmailThread(db(), target())
+    expect(rows()[0]).toMatchObject({ needs_reply: true, important_reason: 'plans' })
+  })
+
+  it('the person’s own reply, sent anywhere, empties the reason; their draft doesn’t', async () => {
+    seed({})
+    gmailThreads['thr-1'] = { status: 200, body: { id: 'thr-1', messages: [SIMON, DRAFT] } }
+    await indexGmailThread(db(), target())
+    expect(rows()[0].important_reason).toBe('plans')
+    gmailThreads['thr-1'] = { status: 200, body: { id: 'thr-1', messages: [SIMON, REPLY] } }
+    await indexGmailThread(db(), target())
+    expect(rows()[0].important_reason).toBeNull()
+  })
+
+  it('Outlook: a reply the listing wrote first (it can’t say what is a draft) empties it at the next read; one they chose to show since stays', async () => {
+    graphConversation = { status: 200, body: { value: [graphMessage('o-reply', '2026-09-23T14:40:00Z', { from: { emailAddress: { name: 'Liam', address: 'liam@dial8.ai' } } })] } }
+    seed({ provider: 'microsoft', provider_thread_id: 'conv-1', provider_message_id: 'o-reply', important_message_id: 'o-reply' })
+    await indexOutlookThread(db(), target({ threadId: 'conv-1' }))
+    expect(rows()[0].important_reason).toBe('plans')
+    rows()[0].important_message_id = 'o-old'
+    await indexOutlookThread(db(), target({ threadId: 'conv-1' }))
+    expect(rows()[0].important_reason).toBeNull()
+  })
+
+  it('Outlook: so does a reply sent there', async () => {
+    seed({ provider: 'microsoft', provider_thread_id: 'conv-1' })
+    graphConversation = { status: 200, body: { value: [graphMessage('o-reply', '2026-09-23T14:40:00Z', { from: { emailAddress: { name: 'Liam', address: 'liam@dial8.ai' } } })] } }
+    await indexOutlookThread(db(), target({ threadId: 'conv-1' }))
+    expect(rows()[0].important_reason).toBeNull()
+  })
+})
+
 /**
  * The sync's race with a local change (Liam, 11-24: archived invites back in
  * the inbox). A sync reads the thread from the mailbox; our archive (or a

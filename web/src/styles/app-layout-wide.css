@@ -86,6 +86,83 @@
     --app-rail-w: 0px;
   }
 
+  /* ── A page with the window to itself (side-panel-store.ts holdPageFocus): the left column is its icons, 76px
+     (lib/wide-columns.ts NAV_STRIP_PX), or the whole of it over the page ── */
+  html[data-app-layout='wide'][data-nav-strip] {
+    --wide-page-left: 76px;
+  }
+  html[data-app-layout='wide'][data-nav-strip='icons'] [data-nav-column] {
+    width: 76px;
+    padding-top: 64px;
+  }
+  html[data-app-layout='wide'][data-nav-strip='icons']:has([data-app-rail-header][data-traffic-lights]) [data-nav-column] {
+    padding-top: 100px;
+  }
+  html[data-app-layout='wide'][data-nav-strip='icons'] [data-nav-scroller] {
+    padding: 0 18px 12px;
+  }
+  html[data-app-layout='wide'][data-nav-strip='icons'] [data-app-rail-pill='pages'],
+  html[data-app-layout='wide'][data-nav-strip='icons'] [data-app-rail-group] {
+    gap: 6px;
+    margin-top: 0;
+  }
+  html[data-app-layout='wide'][data-nav-strip='icons'] .ni-nav-heading,
+  html[data-app-layout='wide'][data-nav-strip='icons'] .ni-nav-row > span {
+    display: none;
+  }
+  html[data-app-layout='wide'][data-nav-strip='icons'] :is([data-nav-column] [data-app-rail-item]:not([data-app-rail-item='workspace']), [data-app-rail-header] [data-page-panel-toggle]) {
+    display: flex;
+    width: 40px;
+    height: 40px;
+    margin: 0;
+    padding: 0;
+    align-items: center;
+    justify-content: center;
+    border-radius: 12px;
+    color: hsl(var(--foreground) / 0.62);
+  }
+  html[data-app-layout='wide'][data-nav-strip='icons'] [data-nav-column] [data-app-rail-item][aria-current],
+  html[data-app-layout='wide'][data-nav-strip='icons'] [data-nav-column] [data-app-rail-item][aria-current]:hover {
+    background: hsl(var(--foreground) / 0.07);
+    color: hsl(var(--foreground));
+  }
+  html[data-app-layout='wide'][data-nav-strip='icons'] :is([data-nav-column] [data-app-rail-item], [data-app-rail-header] [data-page-panel-toggle]) > svg {
+    width: 20px;
+    height: 20px;
+  }
+  html[data-app-layout='wide'][data-nav-strip='icons'] [data-nav-icon] {
+    color: inherit;
+  }
+  html[data-app-layout='wide'][data-nav-strip='icons'] [data-app-rail-foot] {
+    display: flex;
+    justify-content: center;
+  }
+  /* The menu's button alone, over the icons and under the Mac's window buttons; the rest have their keys. */
+  html[data-app-layout='wide'][data-nav-strip='icons'] [data-app-rail-header] {
+    top: 14px !important;
+    left: 14px !important;
+  }
+  html[data-app-layout='wide'][data-nav-strip='icons'] [data-app-rail-header][data-traffic-lights] {
+    top: 48px !important;
+  }
+  html[data-app-layout='wide'][data-nav-strip='icons'] [data-app-rail-header] > :not([data-page-panel-toggle]) {
+    display: none;
+  }
+  html[data-app-layout='wide'][data-nav-strip='open'] [data-nav-column] {
+    z-index: 47;
+    width: max(248px, var(--wide-panel-w));
+    background: color-mix(in srgb, hsl(var(--background)) 96%, hsl(var(--foreground)));
+    border-right: 1px solid var(--wide-line);
+    box-shadow: 18px 0 44px -22px rgb(0 0 0 / 0.3);
+  }
+  html[data-app-layout='wide'][data-nav-strip='open'] [data-app-rail-header] {
+    z-index: 48;
+  }
+  /* The page is drawn over the shell, so it makes room for the menu by its edge: nothing in it moves. */
+  html[data-app-layout='wide'][data-nav-strip='open'] .card-page-layer {
+    clip-path: inset(0 0 0 calc(max(248px, var(--wide-panel-w)) - 76px));
+  }
+
   /* ── The columns ── */
   /* --wide-l and --wide-r: what the outer columns take of the row at its left and right. */
   html[data-app-layout='wide'] [data-windows-row] {

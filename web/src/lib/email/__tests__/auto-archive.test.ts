@@ -308,6 +308,17 @@ describe('runAutoArchive', () => {
     expect(tables.email_auto_archive ?? []).toEqual([])
   })
 
+  it('with Mail’s lanes on, a person who switched it off keeps their mail; off, it runs as before', async () => {
+    vi.stubEnv('NEXT_PUBLIC_MAIL_LANES', '1')
+    const { db, tables } = fakeDb({ ...HOME, email_thread_index: [thread('t-1')], mail_setting: [{ user_id: ME, tidy: false }] })
+    const change = changeAll()
+    expect(await runAutoArchive(db, args, { change, writeMessage: vi.fn(async () => true) })).toEqual({ status: 'nothing' })
+    expect(change).not.toHaveBeenCalled()
+    vi.unstubAllEnvs()
+    expect(tables.email_auto_archive ?? []).toEqual([])
+    expect((await runAutoArchive(db, args, { change, writeMessage: vi.fn(async () => true), appendLog: vi.fn(async () => true) })).status).toBe('archived')
+  })
+
   it('a day already done is returned as is', async () => {
     const { db } = fakeDb({
       ...HOME,

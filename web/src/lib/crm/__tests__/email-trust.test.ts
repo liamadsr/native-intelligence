@@ -34,7 +34,7 @@ vi.mock('../email-trust', async (importOriginal) => ({
   EMAIL_TRUST_ENFORCE: true,
 }))
 
-import { markThreadTrust, trustMarkFor } from '../email-trust'
+import { checkThreadTrust, markThreadTrust, trustMarkFor } from '../email-trust'
 import { shouldSkipAutomaticReply } from '../email-reply-gate'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
@@ -135,5 +135,28 @@ describe('the reply gate with email.trust enforced', () => {
     expect(mock.decide.mock.calls[0][1]).toMatchObject({ trustOnly: true })
     expect(mock.decide.mock.calls[0][2]).toMatchObject({ mode: 'enforce' })
     expect(trustWrites()).toHaveLength(1)
+  })
+})
+
+describe('checkThreadTrust (mail about to be shown as important)', () => {
+  const read = { mailbox: 'me@example.com', threadId: 'thread', revision: 'm1', messages: [] }
+  const check = () => checkThreadTrust(fakeDb() as unknown as SupabaseClient, { userId: 'u', workspaceId: 'ws', accountId: 'account', runId: 'r', read })
+
+  it('asks the trust questions alone, and marks phishing as the reply gate does', async () => {
+    mock.decide.mockResolvedValue(verdict('phishing', null))
+    expect(await check()).toBe('suspicious')
+    expect(mock.decide.mock.calls.at(-1)![1]).toMatchObject({ trustOnly: true, complete: false, revision: 'm1' })
+    expect(trustWrites().at(-1)!.values).toMatchObject({ trust: 'suspicious', trust_message_id: 'm1' })
+  })
+
+  it('says when it could not be asked; an unsure answer changes nothing', async () => {
+    mock.writes.length = 0
+    mock.decide.mockResolvedValue({ status: 'escalate', reason: 'timeout' })
+    expect(await check()).toBe('unread')
+    mock.decide.mockRejectedValue(new Error('down'))
+    expect(await check()).toBe('unread')
+    mock.decide.mockResolvedValue(verdict('uncertain', null))
+    expect(await check()).toBeNull()
+    expect(trustWrites()).toEqual([])
   })
 })

@@ -197,11 +197,22 @@ const thread = {
   contact: { id: MAYA, full_name: 'Maya Okafor', email: first.from[1], job_title: 'Owner & Head Roaster', company: { id: companies.get('Larkspur Coffee'), name: 'Larkspur Coffee' } },
   metadata: { needs_reply: true, auto_classified: null, linked_capture_id: null },
 }
+/** The same inbox in lanes, for when Mail shows them (src/lib/email/mail-lanes-flag.ts). */
+const laneOf = (m: Mail) => (m.reply ? 'needs' : m.from[1].endsWith('@fernhill.example') ? 'team' : /larkspur|brightline|tidewater/.test(m.from[1]) ? 'customers' : 'other')
+const ASKS: Record<string, string> = { wireframes: 'Wants a bigger subscribe button on phones', proposal: 'Asks to talk through the dates on Wednesday' }
+const lanes = {
+  lanes: ([['needs', 'Needs you'], ['customers', 'Customers'], ['team', 'Team'], ['other', 'Everything else']] as const).map(([lane, name]) => ({ id: lane, name, own: false, count: INBOX.filter((m) => laneOf(m) === lane).length })),
+  threads: INBOX.map((m) => ({ ...threadRow(m), lane: laneOf(m), group: laneOf(m) === 'other' ? 'mail' : null, ask: ASKS[m.key] ?? null })),
+  more: false,
+  unread_asks: 0,
+  settings: { tidy: true, junk: true, followup_days: 3, keep_open: false },
+}
 screens.mail = {
   target: { type: 'mail', folder: 'inbox', threadId: first.key, title: 'Inbox' },
   answers: {
     ...base,
     '/api/account/email/threads': { threads: INBOX.map(threadRow), total: INBOX.length, page: 1, per_page: 50, has_more: false },
+    '/api/account/email/lanes': lanes,
     'POST /api/account/email/threads/headers': { headers: Object.fromEntries(INBOX.map((m) => [id(`thread:${m.key}`), { subject: m.subject, snippet: m.snippet, from_name: m.from[0] }])) },
     [`/api/account/email/threads/${first.key}`]: thread,
     [`/api/account/email/threads/${first.key}/labels`]: { labels: [] },

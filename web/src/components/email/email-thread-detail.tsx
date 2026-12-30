@@ -49,10 +49,15 @@ import { EmailShareDialog, copyEmailShareLink } from './email-share-dialog'
 import { EmailShareChips } from './email-share-chips'
 import { ThreadMentionShares } from './thread-mention-shares'
 import { EmailThreadTags } from './email-thread-tags'
+import { changeIncoming } from './incoming-change'
+import type { IncomingAction, ThreadIncoming } from '@/lib/email/important'
 import { requestEmailReply } from '@/lib/email/reply-in-chat'
 import { composeDraftKey } from '@/lib/email/compose-drafts'
 import type { ComposeMode } from '@/lib/email/compose'
 import { EmailComposer } from './email-composer'
+import { startUnsubscribe, useUnsubscribeStatus } from '@/lib/email/unsubscribe-flow'
+import type { UnsubscribeOffer } from '@/lib/email/unsubscribe-offer'
+import { UnsubscribeButton, UnsubscribeMenuItem } from './unsubscribe-button'
 import { toastRemovalFailed } from '@/lib/email/archive-failure'
 
 interface EmailLabel {
@@ -79,6 +84,12 @@ interface FullEmailThread {
     auto_classified: string | null
     linked_capture_id: string | null
   }
+  /** Why it is in Incoming, or only in Mail (null: it can't be there). */
+  incoming?: ThreadIncoming | null
+  /** email.trust's mark, while it is about the newest message. */
+  trust?: 'suspicious' | 'injection' | null
+  /** How its mailing list lets the person unsubscribe (null: it doesn't, or it looks like phishing). */
+  unsubscribe?: UnsubscribeOffer | null
 }
 
 /**
@@ -112,8 +123,11 @@ interface EmailThreadDetailProps {
   isStarred?: boolean
   onThreadUpdate?: (update: ThreadUpdate) => void
   onClose?: () => void
-  /** Archives it in place of this pane doing so (the inbox's Done, which opens the next one). */
-  onArchive?: () => void
+  /** Archives it in place of this pane doing so (the inbox's Done, which opens the next one). The
+   *  thread is named: an unsubscribe's Archive can come after the person has moved to another. */
+  onArchive?: (threadId: string) => void
+  /** Takes it off Incoming's list in place of just the row going (the next one opens); answers what to call once that is saved. */
+  onTakeOut?: (threadId: string, accountId: string | null) => () => void
   onPrev?: () => void
   onNext?: () => void
   /** Hands the thread (or one message on it) to the chat assistant to draft a reply. */
@@ -199,6 +213,7 @@ export function EmailThreadDetail({
   onThreadUpdate,
   onClose,
   onArchive,
+  onTakeOut,
   onPrev,
   onNext,
   onReplyRequest,
@@ -344,15 +359,58 @@ export function EmailThreadDetail({
     loadThread({ background: true })
   }, [reloadKey, loadThread])
 
+  // The email on screen now, for what settles after the person has moved on (null: the pane is gone).
+  const shownThreadRef = useRef<string | null>(threadId)
+  shownThreadRef.current = threadId
+  useEffect(() => {
+    shownThreadRef.current = threadId
+    return () => {
+      shownThreadRef.current = null
+    }
+  }, [threadId])
+
   const handleArchive = useCallback(async () => {
-    if (onArchive) return onArchive()
+    if (onArchive) return onArchive(threadId)
     onThreadUpdate?.({ type: 'remove', threadId })
-    onClose?.()
+    // Not another email the person has opened since (an unsubscribe's Archive, pressed later).
+    if (shownThreadRef.current === threadId) onClose?.()
     const res = await fetch(`/api/account/email/threads/${threadId}/archive`, { method: 'POST' }).catch(() => null)
     if (res?.ok) return
     onThreadUpdate?.({ type: 'restore', threadId })
     await toastRemovalFailed(res, 'archived')
   }, [threadId, onArchive, onClose, onThreadUpdate])
+
+  // "Why it's here": taken out, shown, or never / always this kind from this sender. It archives nothing.
+  const incoming = thread?.incoming ?? null
+  const handleIncoming = useCallback((action: IncomingAction) => {
+    if (!incoming) return
+    void changeIncoming({
+      threadId,
+      accountId: thread?.accountId ?? accountId ?? null,
+      incoming,
+      action,
+      drop: onTakeOut,
+      onChange: (next) => setThread((t) => (t?.threadId === threadId ? { ...t, incoming: next } : t)),
+    })
+  }, [incoming, threadId, thread?.accountId, accountId, onTakeOut])
+
+  // Unsubscribe (lib/email/unsubscribe-flow.ts): it goes on after the email is
+  // closed, and never archives. Archive is the done message's own button.
+  const offer = thread?.unsubscribe ?? null
+  const unsubscribeStatus = useUnsubscribeStatus(threadId, offer)
+  const handleUnsubscribe = useCallback(() => {
+    if (!offer) return
+    startUnsubscribe({
+      threadId,
+      accountId: thread?.accountId ?? accountId ?? null,
+      offer,
+      archive: () => void handleArchive(),
+      // What it offers has changed: read the email again, if it is still the one open.
+      onStale: () => {
+        if (shownThreadRef.current === threadId) void loadThread({ background: true })
+      },
+    })
+  }, [offer, threadId, thread?.accountId, accountId, handleArchive, loadThread])
 
   // The person's own reply (Reply, Reply all, Forward): the composer under
   // the thread's last message (email-composer.tsx). Opening another on the
@@ -453,8 +511,6 @@ export function EmailThreadDetail({
   const [sendingDraftId, setSendingDraftId] = useState<string | null>(null)
   const [discardingDraftId, setDiscardingDraftId] = useState<string | null>(null)
   const draftBusyRef = useRef(false)
-  const shownThreadRef = useRef(threadId)
-  shownThreadRef.current = threadId
   // The thread's waiting send, if any (send later): its draft shows "Scheduled · <time>".
   // Read with the thread, and again after a schedule, a send or a discard.
   const [scheduledAt, setScheduledAt] = useState<string | null>(null)
@@ -785,6 +841,7 @@ export function EmailThreadDetail({
               <MenuItem icon={Star} label={starred ? 'Unstar' : 'Star'} onClick={handleToggleStar} />
               <MenuItem icon={Archive} label="Archive" hint="E" onClick={handleArchive} />
               <MenuItem icon={Trash2} label="Delete" onClick={handleTrash} />
+              {offer && <UnsubscribeMenuItem offer={offer} status={unsubscribeStatus} onUnsubscribe={handleUnsubscribe} />}
               {thread.indexId && <MenuItem icon={CircleCheck} label="Make a task" onClick={handleMakeTask} />}
               <MenuItem icon={Send} label="Share to chat" onClick={() => setShareOpen(true)} />
               <MenuItem
@@ -797,6 +854,8 @@ export function EmailThreadDetail({
         </div>
         <EmailThreadTags
           metadata={thread.metadata}
+          incoming={incoming}
+          onIncoming={handleIncoming}
           labels={threadLabels}
           onRemoveLabel={(id) => toggleLabel(id, true)}
           picker={
@@ -808,6 +867,8 @@ export function EmailThreadDetail({
           }
           messages={thread.messages}
           ownAddresses={ownAddressSet}
+          trust={thread.trust}
+          unsubscribe={offer && <UnsubscribeButton key={threadId} offer={offer} status={unsubscribeStatus} onUnsubscribe={handleUnsubscribe} />}
         >
           {thread.contact && (
             <span className="text-xs text-muted-foreground flex items-center gap-1">

@@ -6,6 +6,7 @@ import {
   emailProcessWebhook,
   emailDraftReplies,
   emailUnderstandArrivals,
+  emailSortMail,
   emailHoldExpiry,
 } from '@/lib/inngest/email-functions'
 import { leadMailArrived, leadWriteReply } from '@/lib/inngest/lead-functions'
@@ -126,6 +127,7 @@ export const { GET, POST, PUT } = serve({
     emailProcessWebhook,
     emailDraftReplies,
     emailUnderstandArrivals,
+    emailSortMail,
     emailHoldExpiry,
     leadMailArrived,
     leadWriteReply,

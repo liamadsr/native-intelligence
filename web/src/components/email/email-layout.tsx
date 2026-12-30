@@ -63,6 +63,10 @@ import { popoverLayerOpen } from '@/components/chat-cards/outside-card-press'
 import { MAIL_FOLDER_ENTRIES as folders, type FolderCounts } from './mail-folders'
 import { ScheduledList } from './scheduled-list'
 import { useOwnSubnavShown } from '@/app/account/(dashboard)/page-panel/subnav-on-screen'
+import { mailLanesOn } from '@/lib/email/mail-lanes-flag'
+import { LanesView } from './lanes/lanes-view'
+import { useLanes, type LaneThread } from './lanes/use-lanes'
+import { useMailFocus } from './lanes/mail-focus'
 
 const EMAIL_THREADS_CHANNEL = 'email-threads-realtime'
 
@@ -134,7 +138,9 @@ export interface MailCardOptions {
    */
   single?: boolean
   /** What Archive (the button, E) does to the open thread, in place of archiving it here: the inbox's Done. */
-  onArchive?: () => void
+  onArchive?: (threadId: string) => void
+  /** Takes the thread off Incoming's list (inbox-store.ts dropFromInbox); the next one opens. */
+  onTakeOut?: (threadId: string, accountId: string | null) => () => void
 }
 
 interface EmailLayoutProps {
@@ -350,6 +356,7 @@ export function EmailLayout({ onReplyRequest, card }: EmailLayoutProps) {
   // added/removed: we refetch from the server (which applies workspace/account
   // and folder scoping) rather than optimistically injecting rows that might
   // not belong in the current view. Coalesces bursts (e.g. a backfill).
+  const inLanesRef = useRef(false)
   const scheduleRefresh = useCallback(() => {
     if (refreshTimerRef.current) clearTimeout(refreshTimerRef.current)
     refreshTimerRef.current = setTimeout(() => {
@@ -389,6 +396,22 @@ export function EmailLayout({ onReplyRequest, card }: EmailLayoutProps) {
     const listed = threadsRef.current.some((t) => t.provider_thread_id === row.provider_thread_id)
     return listed ? row.folder !== 'inbox' : row.folder === 'inbox' && row.is_unread === true
   }
+
+  // The new Mail (lib/email/mail-lanes-flag.ts), the Mail page's: its inbox in
+  // lanes, and one thing at a time on screen, the list or the open email.
+  const newMail = mailLanesOn() && isCard && !!card?.fullScreen && !card.single
+  const inLanes = newMail && activeFolder === 'inbox' && !labelId && !unreadOnly
+  const lanes = useLanes({ on: inLanes, accountIds: filterAccountIds, refreshKey })
+  const [lane, setLane] = useState('needs')
+  const holdsWindow = useMailFocus(newMail)
+  // What patches and drops a row reaches the lanes, as it does the list it stands in for.
+  const setLaneThreads = lanes.setThreads
+  // With no mail at all, the plain list stands there and takes them itself.
+  const noLaneMail = lanes.ready && lanes.threads.length === 0
+  inLanesRef.current = inLanes
+  useEffect(() => {
+    if (inLanes && !search && !noLaneMail) listSetThreadsRef.current = setLaneThreads
+  }, [inLanes, search, noLaneMail, setLaneThreads])
 
   // Poll sync status to detect background imports (drives the spinning Sync
   // button + its tooltip).
@@ -541,7 +564,8 @@ export function EmailLayout({ onReplyRequest, card }: EmailLayoutProps) {
           if (!isOwnCopy(payload.new)) return
           const row = payload.new as any
           // Read, unread or moved, here or in another app: the counts change too.
-          if (unreadListMovedRef.current(row)) scheduleRefresh()
+          // In lanes, a new message can change which one it is in, and what its line says.
+          if (inLanesRef.current || unreadListMovedRef.current(row)) scheduleRefresh()
           else scheduleCounts()
           // The index holds no subject or preview (no stored mail): the row's
           // header comes from the live headers call, re-asked when its newest
@@ -832,7 +856,8 @@ export function EmailLayout({ onReplyRequest, card }: EmailLayoutProps) {
     }
     handleThreadUpdate({ type: 'patch', threadId, data: { needs_reply: false } })
     fetchCounts()
-  }, [effectiveFolder, handleThreadUpdate, fetchCounts])
+    if (inLanesRef.current) scheduleRefresh()
+  }, [effectiveFolder, handleThreadUpdate, fetchCounts, scheduleRefresh])
 
   // A draft discarded from the open thread: Drafts drops the thread, and so
   // does any folder when the draft was all there was of it; anywhere else it
@@ -913,7 +938,8 @@ export function EmailLayout({ onReplyRequest, card }: EmailLayoutProps) {
         case '/':
           e.preventDefault()
           e.stopPropagation()
-          searchInputRef.current?.focus()
+          if (searchInputRef.current) searchInputRef.current.focus()
+          else rootRef.current?.dispatchEvent(new Event('ni:mail-search'))
           break
         case 'j':
           if (selectedThread && canGoNext) handleNextThread()
@@ -1055,6 +1081,26 @@ export function EmailLayout({ onReplyRequest, card }: EmailLayoutProps) {
     />
   )
 
+  const openLaneThread = useCallback((t: LaneThread) => {
+    lanes.patch(t.provider_thread_id, { is_unread: false })
+    handleThreadSelect(t as unknown as EmailThread)
+  }, [lanes, handleThreadSelect])
+  // Done with an email open: out of its lane with the same Undo as from the list, and the next one opens.
+  const finishLaneThread = useCallback((threadId: string) => {
+    const t = lanes.threads.find((x) => x.provider_thread_id === threadId)
+    if (!t) return
+    // Another email may be open by now (an unsubscribe's own Archive comes later).
+    if (selectedThread?.provider_thread_id === threadId) {
+      const at = threads.findIndex((x) => x.provider_thread_id === threadId)
+      const next = threads[at + 1] as unknown as LaneThread | undefined
+      if (at >= 0 && next) openLaneThread(next)
+      else setSelectedThread(null)
+    }
+    void lanes.done(t)
+  }, [lanes, threads, selectedThread, openLaneThread])
+  const laneOpen = inLanes && lanes.threads.some((t) => t.provider_thread_id === selectedThread?.provider_thread_id)
+  const listLaneThreads = useCallback((rows: LaneThread[]) => setThreads(rows as unknown as EmailThread[]), [])
+
   const threadDetail = selectedThread ? (
     <EmailThreadDetail
       threadId={selectedThread.provider_thread_id}
@@ -1065,7 +1111,8 @@ export function EmailLayout({ onReplyRequest, card }: EmailLayoutProps) {
       isStarred={selectedThread.is_starred}
       onThreadUpdate={handleThreadUpdate}
       onClose={() => setSelectedThread(null)}
-      onArchive={card?.onArchive}
+      onArchive={laneOpen ? finishLaneThread : card?.onArchive}
+      onTakeOut={card?.onTakeOut}
       onPrev={canGoPrev ? handlePrevThread : undefined}
       onNext={canGoNext ? handleNextThread : undefined}
       onReplyRequest={onReplyRequest}
@@ -1099,6 +1146,32 @@ export function EmailLayout({ onReplyRequest, card }: EmailLayoutProps) {
         <div ref={rootRef} className="ph-no-capture flex h-full flex-col" data-mail-card="" data-mail-single="">
           <div className="min-h-0 flex-1 overflow-hidden">
             {threadDetail ?? <div className="flex h-full items-center justify-center text-xs text-muted-foreground">This email is closed</div>}
+          </div>
+        </div>
+      )
+    }
+    if (inLanes) {
+      return (
+        <div ref={rootRef} className="ph-no-capture flex h-full flex-col" data-mail-card="">
+          <CardHeaderTitle>
+            <MailTitle folder={activeFolder} accounts={filterAccountIds} onAccounts={setFilterAccountIds} onFolder={ownNavHidden ? undefined : handleFolderChange} />
+          </CardHeaderTitle>
+          <div className="min-h-0 flex-1">
+            <LanesView
+              model={lanes}
+              lane={lane}
+              onLane={setLane}
+              openId={selectedThread?.provider_thread_id ?? null}
+              onOpen={openLaneThread}
+              onListed={listLaneThreads}
+              search={search}
+              onSearch={setSearch}
+              results={search ? threadList : null}
+              rootRef={rootRef}
+              chatButton={holdsWindow}
+              empty={threadList}
+            />
+            {threadDetail}
           </div>
         </div>
       )
@@ -1146,7 +1219,7 @@ export function EmailLayout({ onReplyRequest, card }: EmailLayoutProps) {
           {accountFilter}
           {folderSelect}
         </div>
-        {card?.fullScreen ? (
+        {card?.fullScreen && !newMail ? (
           <ResizablePanelGroup orientation="horizontal" className="flex-1 min-h-0">
             <ResizablePanel id="email-card-list" defaultSize={35} minSize={20}>
               <div className="h-full overflow-hidden">{threadList}</div>

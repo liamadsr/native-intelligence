@@ -335,6 +335,7 @@ describe('utility spec route — per-call output caps (pre-port maxOutputTokens)
       code_review: 16_000,
       lead_intake: 600,
       lead_reply: 600,
+      mail_sort: 1_500,
     }
     for (const [kind, cap] of Object.entries(CAPS) as Array<[UtilityKind, number | undefined]>) {
       const s = (await spec(kind, { params })) as { maxOutputTokens?: number }
@@ -372,6 +373,7 @@ describe('utility spec route — per-session step ceiling', () => {
       code_review: 2,
       lead_intake: 2,
       lead_reply: 1,
+      mail_sort: 2,
     }
     for (const [kind, steps] of Object.entries(STEPS) as Array<[UtilityKind, number]>) {
       const s = (await spec(kind, { params })) as { maxSteps?: number }
@@ -418,12 +420,13 @@ describe('utility spec route — model and provider options', () => {
       code_review: true,
       lead_intake: false,
       lead_reply: false,
+      mail_sort: false,
     }
     const params = { tone: 'brief', userName: 'Liam Ada', surface: 'email', writerModel: 'claude-sonnet-5-5' }
     for (const [kind, thinks] of Object.entries(THINKS) as Array<[UtilityKind, boolean]>) {
       // draft_review, coding_precheck, code_review, look_ahead_extract (it reads mail) and meeting_reply (a meeting's talk) add the Gateway's privacy filters on top of DeepSeek's private hosts.
       const expected = thinks ? ON : OFF
-      const privateKind = kind === 'draft_review' || kind === 'coding_precheck' || kind === 'code_review' || kind === 'look_ahead_extract' || kind === 'meeting_reply' || kind === 'lead_intake' || kind === 'lead_reply'
+      const privateKind = kind === 'draft_review' || kind === 'coding_precheck' || kind === 'code_review' || kind === 'look_ahead_extract' || kind === 'meeting_reply' || kind === 'lead_intake' || kind === 'lead_reply' || kind === 'mail_sort'
       expect((await spec(kind, { params })).providerOptions, kind).toEqual(privateKind ? { ...expected, gateway: { ...expected.gateway, ...PRIVATE_GATEWAY_ROUTING } } : expected)
     }
     expect((await spec('claim_extraction', { model: 'deepseek-v4-pro' })).providerOptions).toEqual({
@@ -472,6 +475,7 @@ describe('utility spec route — model and provider options', () => {
       code_review: 'code_review',
       lead_intake: 'lead_intake',
       lead_reply: 'lead_reply',
+      mail_sort: 'mail_sort',
     }
     const params = { tone: 'brief', userName: 'Liam Ada', surface: 'email', writerModel: 'claude-sonnet-5-5' }
     for (const [kind, feature] of Object.entries(FEATURES) as Array<[UtilityKind, string]>) {

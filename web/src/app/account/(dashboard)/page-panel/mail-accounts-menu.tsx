@@ -23,7 +23,13 @@ import { useOptionalSettingsOverlay } from '../settings-overlay'
 
 const ALL = 'all'
 
-export function MailTitle({ folder, accounts: picked, onAccounts }: { folder: string; accounts: string[] | null; onAccounts: (ids: string[] | null) => void }) {
+export function MailTitle({ folder, accounts: picked, onAccounts, onFolder }: {
+  folder: string
+  accounts: string[] | null
+  onAccounts: (ids: string[] | null) => void
+  /** Where nothing else on screen has the folders (a phone): they lead this menu. */
+  onFolder?: (id: string) => void
+}) {
   const accounts = useConnectedAccounts('email')
   const settings = useOptionalSettingsOverlay()
   const router = useRouter()
@@ -49,6 +55,16 @@ export function MailTitle({ folder, accounts: picked, onAccounts }: { folder: st
           </button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start" className="ph-no-capture w-64">
+          {onFolder && (
+            <>
+              <DropdownMenuRadioGroup value={folder} onValueChange={onFolder}>
+                {MAIL_FOLDER_ENTRIES.map((f) => (
+                  <DropdownMenuRadioItem key={f.id} value={f.id}>{f.label}</DropdownMenuRadioItem>
+                ))}
+              </DropdownMenuRadioGroup>
+              <DropdownMenuSeparator />
+            </>
+          )}
           {accounts.length > 0 && (
             <>
               <DropdownMenuRadioGroup value={one?.id ?? (picked ? '' : ALL)} onValueChange={(id) => onAccounts(id === ALL || accounts.length === 1 ? null : [id])}>
