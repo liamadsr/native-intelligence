@@ -113,6 +113,12 @@ alter table public.subscriptions
   -- The period end the yearly reminder was sent for.
   add column if not exists renewal_reminded_for timestamptz;
 
+-- Every status Stripe has. A card that is refused until Stripe gives up leaves a
+-- subscription 'unpaid', and that couldn't be written down.
+alter table public.subscriptions drop constraint if exists subscriptions_status_check;
+alter table public.subscriptions add constraint subscriptions_status_check check (status in (
+  'active', 'past_due', 'canceled', 'incomplete', 'trialing', 'unpaid', 'incomplete_expired', 'paused'));
+
 -- The part of a balance bought before 749: spent at cost, and first.
 do $$
 begin

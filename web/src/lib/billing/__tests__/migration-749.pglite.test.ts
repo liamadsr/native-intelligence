@@ -40,7 +40,7 @@ create table public.ai_credit_ledger (id uuid primary key default gen_random_uui
 create table public.ai_model_costs (id uuid, provider text, model text, input_cost_per_million numeric, output_cost_per_million numeric, cost_per_audio_minute numeric, effective_until timestamptz);
 create table public.subscriptions (
   id uuid primary key default gen_random_uuid(), user_id uuid not null, stripe_subscription_id text not null unique, stripe_customer_id text,
-  status text not null default 'active', current_period_start timestamptz, current_period_end timestamptz, cancel_at_period_end boolean default false, created_at timestamptz default now());
+  status text not null default 'active' constraint subscriptions_status_check check (status in ('active', 'past_due', 'canceled', 'incomplete', 'trialing')), current_period_start timestamptz, current_period_end timestamptz, cancel_at_period_end boolean default false, created_at timestamptz default now());
 create table public.chatgpt_connection (user_id uuid, status text, plan_enabled boolean);
 create table public.demo_workspace (workspace_id uuid, ai_cap_usd numeric, ai_spend_usd numeric, spend_month date, created_at timestamptz default now());
 create table public.member (user_id uuid, workspace_id uuid, role text);
@@ -114,6 +114,14 @@ describe.skipIf(!PGlite)('migration 749 on Postgres', () => {
     expect(got.plan_name).toBe(name)
     expect(got.cost_limit === null ? null : Number(got.cost_limit)).toBe(cap)
     expect((await one<{ n: string }>(`select p.display_name n from public.ai_user_plans u join public.ai_plan_definitions p on p.id = u.plan_id where u.user_id = '${JO}'`)).n).toBe(name)
+  })
+
+  it('can write down every status Stripe has', async () => {
+    for (const status of ['past_due', 'unpaid', 'paused', 'incomplete_expired', 'canceled']) {
+      await db.exec(`insert into public.subscriptions (user_id, stripe_subscription_id, status) values ('${UNKNOWN}', 'sub_any_status', '${status}')
+        on conflict (stripe_subscription_id) do update set status = excluded.status`)
+    }
+    await db.exec(`delete from public.subscriptions where stripe_subscription_id = 'sub_any_status'`)
   })
 
   it('sets the date the AI starts again when they pay, before the first message', async () => {
