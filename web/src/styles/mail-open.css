@@ -549,6 +549,7 @@
   border-top: 1px solid var(--ml-line);
 }
 .mo-results li {
+  scroll-margin-bottom: 104px;
   display: flex;
   gap: 12px;
   padding: 8px 0;
@@ -648,6 +649,8 @@
     display: none;
   }
   .mo-fix .mo-word {
+    display: inline-flex;
+    align-items: center;
     min-height: 44px;
   }
 }
