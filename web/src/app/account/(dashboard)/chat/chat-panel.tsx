@@ -1549,8 +1549,8 @@ export const ChatPanel = forwardRef<ChatPanelHandle, {
   // On the home thread (A3), as far as the panel knows: undefined until the
   // home thread's id is known.
   const isHomeThread = homeThreadId ? boundConversationId === homeThreadId : undefined
-  // Where this chat's work runs (docs/plans/environments.md §6): the selector
-  // under the box, read once per conversation; a new chat starts on your default.
+  // Where this chat's work runs (Runs on, in the
+  // composer's menu), read once per conversation; a new chat starts on your default.
   const composerEnvironment = useComposerEnvironment({ enabled: true, conversationId: boundConversationId })
   const liveConversation = useLiveConversation({
     conversationId: homeConversationId ?? boundConversationId,
@@ -1700,8 +1700,8 @@ export const ChatPanel = forwardRef<ChatPanelHandle, {
     inputRef.current = input
   }, [input])
 
-  // The composer's Chat / Code tabs (composer-code.tsx), for a person with a
-  // Mac environment, in their home thread: in Code, a send starts a job on
+  // The composer's coding side (composer-code.tsx), for a person with a Mac
+  // environment, in their home thread: in Code, a send starts a job on
   // their coding agent and opens its own view (the Agents panel's), the
   // request is saved in the thread as theirs once the job took it, and the
   // thread draws each job as one compact line (code-job-line.tsx).

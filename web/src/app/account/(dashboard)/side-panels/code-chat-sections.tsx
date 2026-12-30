@@ -29,9 +29,8 @@
  *                steps, details"): the conversation says what happened. Only
  *                in the shell (its openers need the agents' shared source),
  *                once the job has its turn's record.
- *   (The model and effort are not here: they are pinned under the composer,
- *   as other apps show them (Liam, 11-25; composer-code-controls.tsx
- *   CodeModelLine), where a new chat also picks them.)
+ *   (The model and effort are not here: they are in the composer's own menu
+ *   (composer-who.tsx), where a new chat also picks them.)
  *   Status       what it is doing now, in the conversation's own words, its
  *                question when it asked one, and Stop while it can be stopped.
  *   Changes      an edit job's branch and commit, and its pull request once

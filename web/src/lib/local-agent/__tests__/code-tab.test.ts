@@ -90,6 +90,10 @@ describe('the choice, per conversation', () => {
     expect(openingCodeChoice({ tab: 'chat', agent: null, folderId: null }, jobs, defaults)).toEqual({ tab: 'chat', agent: null, folderId: null })
     expect(openingCodeChoice(null, jobs, defaults)).toEqual({ tab: 'code', agent: 'claude-code', folderId: 'f-3' })
     expect(openingCodeChoice(null, [], defaults)).toEqual({ tab: 'chat', agent: 'codex', folderId: 'f-1' })
+    // The setup last used on this device comes before both, never before the conversation's own.
+    const last = { agent: null, folderId: 'f-9' }
+    expect(openingCodeChoice(null, jobs, defaults, last)).toEqual({ tab: 'chat', agent: null, folderId: 'f-9' })
+    expect(openingCodeChoice({ tab: 'code', agent: 'codex', folderId: 'f-1' }, jobs, defaults, last)).toEqual({ tab: 'code', agent: 'codex', folderId: 'f-1' })
   })
 })
 

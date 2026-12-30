@@ -1,19 +1,19 @@
 /**
- * The chat composer's Code tab, as pure state (chat/composer-code.ts is its
- * hook, chat/composer-code-controls.tsx its controls). Two tabs under the
- * box: Chat (Native Intelligence's own agent, as ever) and Code (the person
- * works with a coding agent directly, no chat model in between). Client-safe.
+ * The chat composer's coding side, as pure state (chat/composer-code.tsx is
+ * its hook, chat/composer-who.tsx the one button and its menu). The box talks
+ * either to the person's own agent ('chat') or to a coding agent directly, no
+ * chat model in between ('code'). Client-safe.
  *
  *   who may see it   a person with at least one Mac environment; nobody else
- *                    sees any tab (hasMacEnvironment)
+ *                    is offered a coding agent (hasMacEnvironment)
  *   the choice       per conversation: the tab, the agent (a coding agent's
  *                    id, or null for Native Intelligence's own agent on the
  *                    Mac) and the folder, kept in localStorage per
  *                    conversation id (read and written in try/catch: a
  *                    private window keeps it for the page only)
- *   opening          the stored choice; else a conversation with a Code job
- *                    opens on Code with its newest job's agent and folder;
- *                    else Chat, with the Mac's saved worker as the agent
+ *   opening          the stored choice; else the agent and folder last used on
+ *                    this device (readLastCodeSetup); else, with a Code job,
+ *                    its newest job's; else the Mac's saved worker as the agent
  *                    (environment.worker: the default agent for code there)
  *   the agents       Native Intelligence, then what the chat's Mac offers
  *                    ("Your agents": on that Mac as it says now, anywhere else
@@ -100,6 +100,28 @@ export function writeCodeTabChoice(conversationId: string | null, choice: CodeTa
     storage.setItem(`${CODE_TAB_STORAGE_PREFIX}${conversationId}`, JSON.stringify(choice))
   } catch {
     // A private window or blocked site data: the choice lasts as long as the page.
+  }
+}
+
+/** The agent and folder last coded with on this device, whatever the conversation: a new coding chat takes two taps. */
+export const LAST_CODE_SETUP_KEY = 'ni:code:last'
+
+export type CodeSetup = Pick<CodeTabChoice, 'agent' | 'folderId'>
+
+export function readLastCodeSetup(storage: StorageLike | null = localStorageOrNull()): CodeSetup | null {
+  try {
+    const last = parseCodeTabChoice(storage?.getItem(LAST_CODE_SETUP_KEY) ?? null)
+    return last && { agent: last.agent, folderId: last.folderId }
+  } catch {
+    return null
+  }
+}
+
+export function writeLastCodeSetup({ agent, folderId }: CodeSetup, storage: StorageLike | null = localStorageOrNull()): void {
+  try {
+    storage?.setItem(LAST_CODE_SETUP_KEY, JSON.stringify({ tab: 'code', agent, folderId }))
+  } catch {
+    // A private window or blocked site data: nothing is remembered.
   }
 }
 
@@ -213,8 +235,13 @@ export function resolveCodeFolder(options: readonly CodeFolderOption[], chosen: 
   return usable.find((o) => o.id === chosen)?.id ?? usable[0]?.id ?? null
 }
 
+/** The Mac has no folder a job can start in: what to do. */
+export function codeNoFolderLine(macName: string | null | undefined): string {
+  return `Add a folder on ${macName || 'your Mac'} that is a git repository and allows edits, to code there.`
+}
+
 /**
- * Why the Code tab doesn't send now, in one plain line, or null when it can:
+ * Why the coding side doesn't send now, in one plain line, or null when it can:
  * a cloud environment (comes next), no environment, or no folder that can
  * take a job on the chat's Mac.
  */
@@ -222,7 +249,7 @@ export function codeBlocker(chat: Pick<ChatEnvironment, 'environment' | 'loaded'
   if (!chat.loaded) return null
   if (chat.environment?.kind === 'cloud') return CODE_CLOUD_NEXT_REASON
   if (!mac) return 'Pick one of your Macs to code on.'
-  if (!folderId) return `Add a folder on ${mac.name || 'your Mac'} that is a git repository and allows edits, to code there.`
+  if (!folderId) return codeNoFolderLine(mac.name)
   return null
 }
 
@@ -329,11 +356,13 @@ export function codeJobOpenLine(job: Pick<CodeJob, 'status' | 'folderLabel' | 'a
 }
 
 /**
- * The choice a conversation opens on: its stored one; else, with a Code job,
- * Code with the newest job's agent and folder; else Chat with the defaults.
+ * The choice a conversation opens on: its stored one; else the setup last
+ * used on this device; else, with a Code job, Code with the newest job's agent
+ * and folder; else Chat with the defaults.
  */
-export function openingCodeChoice(stored: CodeTabChoice | null, jobs: readonly CodeJob[], defaults: { agent: string | null; folderId: string | null }): CodeTabChoice {
+export function openingCodeChoice(stored: CodeTabChoice | null, jobs: readonly CodeJob[], defaults: CodeSetup, last: CodeSetup | null = null): CodeTabChoice {
   if (stored) return stored
+  if (last) return { tab: 'chat', ...last }
   const latest = jobs.at(-1)
   if (latest) return { tab: 'code', agent: latest.worker, folderId: latest.folderId }
   return { tab: 'chat', agent: defaults.agent, folderId: defaults.folderId }
