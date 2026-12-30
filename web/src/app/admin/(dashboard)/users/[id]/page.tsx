@@ -268,6 +268,8 @@ export default async function UserDetailPage({
     effectivePlanName = 'Free'
     effectiveCostLimit = 2.00
   }
+  // Less what a move up in the middle of the month held back (migration 749).
+  if (effectiveCostLimit !== null) effectiveCostLimit = Math.max(0, Number(effectiveCostLimit) - Number(userPlanData?.held_back_usd ?? 0))
 
   return (
     <div>

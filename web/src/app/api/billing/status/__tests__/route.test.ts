@@ -373,3 +373,30 @@ describe('GET /api/billing/status — the plan and what it costs', () => {
     expect((await (await GET())!.json()).usage.percent).toBe(0)
   })
 })
+
+describe('GET /api/billing/status: how much of the month is used', () => {
+  const at = (ms: number) => new Date(Date.now() + ms).toISOString()
+  const HOUR = 3_600_000
+  const usageOf = async (sub: object, plan: object) => {
+    mountSupabase({
+      tables: {
+        subscriptions: { data: [{ status: 'active', stripe_subscription_id: 'sub_1', current_period_end: at(720 * HOUR), created_at: at(-HOUR), ...sub }], error: null },
+        ai_user_plans: { data: { current_period_cost_usd: 15, usage_reset_date: at(-HOUR), ai_plan_definitions: { id: 'p', name: 'plan_business', display_name: 'Business', monthly_cost_limit_usd: 45 }, ...plan }, error: null },
+        ai_user_credits: { data: null, error: null },
+      },
+    })
+    return (await (await GET())!.json()).usage
+  }
+
+  it('is of the month’s own limit after a move up', async () => {
+    expect(await usageOf({}, { usage_reset_date: at(72 * HOUR), held_back_usd: 25 })).toMatchObject({ percent: 75, waits_for_payment: false })
+  })
+  it('starts at nothing when a paid month begins', async () => {
+    expect(await usageOf({ paid_through: at(720 * HOUR) }, {})).toMatchObject({ percent: 0, waits_for_payment: false })
+    expect(await usageOf({ paid_through: null }, {})).toMatchObject({ percent: 0, waits_for_payment: false })
+  })
+  it('stays as it was while the renewal waits for its payment', async () => {
+    expect(await usageOf({ paid_through: at(-HOUR) }, {})).toMatchObject({ percent: 33, waits_for_payment: true })
+    expect(await usageOf({ status: 'past_due', paid_through: at(-HOUR) }, {})).toMatchObject({ percent: 33, waits_for_payment: true })
+  })
+})

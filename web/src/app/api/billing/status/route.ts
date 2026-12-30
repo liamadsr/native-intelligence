@@ -7,7 +7,7 @@ import type { PlanInterval } from '@/lib/billing/plans'
 import { getServiceClient } from '@/lib/supabase/service'
 import { pickSubscriptionRow, type SubscriptionRow } from './pick-subscription'
 
-type Row = SubscriptionRow & { plan_id: string | null; stripe_price_id: string | null; scheduled_stripe_price_id: string | null }
+type Row = SubscriptionRow & { plan_id: string | null; stripe_price_id: string | null; scheduled_stripe_price_id: string | null; paid_through: string | null }
 interface PriceRow {
   stripe_price_id: string
   interval: PlanInterval
@@ -30,11 +30,11 @@ export async function GET() {
     // active one, and granted + real Stripe rows coexist.
     supabase
       .from('subscriptions')
-      .select('status, stripe_subscription_id, stripe_customer_id, current_period_start, current_period_end, cancel_at_period_end, created_at, plan_id, stripe_price_id, scheduled_stripe_price_id')
+      .select('status, stripe_subscription_id, stripe_customer_id, current_period_start, current_period_end, cancel_at_period_end, created_at, plan_id, stripe_price_id, scheduled_stripe_price_id, paid_through')
       .eq('user_id', user.id),
     supabase
       .from('ai_user_plans')
-      .select('current_period_cost_usd, usage_reset_date, ai_plan_definitions(id, name, display_name, monthly_cost_limit_usd)')
+      .select('current_period_cost_usd, usage_reset_date, held_back_usd, ai_plan_definitions(id, name, display_name, monthly_cost_limit_usd)')
       .eq('user_id', user.id)
       .maybeSingle(),
     supabase.from('ai_user_credits').select('balance_usd').eq('user_id', user.id).maybeSingle(),
@@ -54,10 +54,14 @@ export async function GET() {
     | { id: string; name: string; display_name: string; monthly_cost_limit_usd: number | string | null }
     | null
     | undefined
-  const limit = def?.monthly_cost_limit_usd == null ? null : Number(def.monthly_cost_limit_usd)
+  // Less what a move up in the middle of the month held back (migration 749).
+  const limit = def?.monthly_cost_limit_usd == null ? null : Math.max(0, Number(def.monthly_cost_limit_usd) - Number(userPlan?.held_back_usd ?? 0))
   const used = Number(userPlan?.current_period_cost_usd ?? 0)
-  // The counter starts again by itself on the first use after its date: until then the old one is over.
-  const over = !!userPlan?.usage_reset_date && new Date(userPlan.usage_reset_date) <= new Date()
+  // The counter starts again by itself on the first use after its date: until then
+  // the old one is over. Except while the renewal isn't paid: then it still counts.
+  const due = !!userPlan?.usage_reset_date && new Date(userPlan.usage_reset_date) <= new Date()
+  const unpaid = pastDue || (active && !!picked.paid_through && new Date(picked.paid_through) <= new Date())
+  const over = due && !unpaid
 
   const body: BillingStatus = {
     plan: {
@@ -79,6 +83,7 @@ export async function GET() {
         : null,
     usage: {
       percent: limit === null || limit <= 0 ? null : over ? 0 : Math.min(100, Math.round((used / limit) * 100)),
+      waits_for_payment: due && unpaid,
       resets_at: userPlan?.usage_reset_date ? new Date(userPlan.usage_reset_date as string).toISOString() : null,
     },
     // The free account (migration 746): no card, no end date, their own agent.

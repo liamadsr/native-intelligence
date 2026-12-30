@@ -77,7 +77,21 @@ function priceFields(subscription: any): Record<string, string | null> {
 // carries the subscription as it was then: writing that would undo newer changes.
 // It throws when Stripe can't be read, so Stripe sends the event again.
 async function currentSubscription(id: string): Promise<any> {
-  return await stripe.subscriptions.retrieve(id, { expand: ['schedule'] })
+  return await stripe.subscriptions.retrieve(id, { expand: ['schedule', 'latest_invoice'] })
+}
+
+// The end of the period this bill paid for, when that is the period the
+// subscription is in. It opens a new month of AI (migration 749). Nothing for a
+// bill that is open, or that only pays the difference of a move up: that one gives
+// back the old plan's time up to the same day. Keep in step with paidThrough in
+// src/lib/billing/subscription-sync.ts.
+function paidThrough(subscription: any, invoice: any = subscription.latest_invoice): Record<string, string> {
+  if (!invoice || typeof invoice === 'string' || invoice.status !== 'paid') return {}
+  const { end } = getPeriodDates(subscription)
+  const lines = (invoice.lines?.data ?? []).filter((line: any) => line.period.end * 1000 === Date.parse(end ?? ''))
+  const pays = lines.some((line: any) => !(line.parent?.subscription_item_details?.proration ?? line.proration)) ||
+    (lines.length > 0 && lines.every((line: any) => line.amount > 0))
+  return pays && end ? { paid_through: end } : {}
 }
 
 // A Stripe price that is no plan's: the person keeps the plan they had, and the
@@ -310,6 +324,7 @@ serve(async (req) => {
             current_period_end: period.end,
             cancel_at_period_end: subscription.cancel_at_period_end,
             ...priceFields(subscription),
+            ...paidThrough(subscription),
           }, {
             onConflict: 'stripe_subscription_id',
           })
@@ -362,6 +377,7 @@ serve(async (req) => {
           current_period_end: updPeriod.end,
           cancel_at_period_end: subscription.cancel_at_period_end,
           ...priceFields(subscription),
+          ...paidThrough(subscription),
         }
         await warnUnknownPrice(supabaseAdmin, subscription)
 
@@ -447,28 +463,23 @@ serve(async (req) => {
           // P1-5: the invoice carries the period that JUST ENDED, not the new
           // cycle. Writing invoice.period_* left current_period_end permanently
           // one cycle behind. Re-fetch the subscription for its CURRENT period.
-          let period = { start: undefined as string | undefined, end: undefined as string | undefined }
-          let price: Record<string, string | null> = {}
-          let status = 'active'
-          try {
-            const sub = await currentSubscription(subscriptionId)
-            status = sub.status
-            const dates = getPeriodDates(sub as any)
-            period = { start: dates.start ?? undefined, end: dates.end ?? undefined }
-            price = priceFields(sub)
-          } catch (err) {
-            console.error('Failed to re-fetch subscription for period:', err)
-          }
-
-          await supabaseAdmin
+          // This event opens the new month of AI, so when it can't be read or
+          // written it throws, and Stripe sends it again.
+          const sub = await currentSubscription(subscriptionId)
+          const period = getPeriodDates(sub)
+          const { error } = await supabaseAdmin
             .from('subscriptions')
             .update({
-              status,
-              current_period_start: period.start,
-              current_period_end: period.end,
-              ...price,
+              status: sub.status,
+              current_period_start: period.start ?? undefined,
+              current_period_end: period.end ?? undefined,
+              ...priceFields(sub),
+              // This bill, and not only the newest: a move up may have come after it.
+              ...paidThrough(sub),
+              ...paidThrough(sub, invoice),
             })
             .eq('stripe_subscription_id', subscriptionId)
+          if (error) throw new Error(`subscriptions: ${error.message}`)
 
           const { data: subRow } = await supabaseAdmin
             .from('subscriptions')

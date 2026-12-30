@@ -154,7 +154,7 @@ export function BillingView() {
             <div className="mb-[9px] flex flex-wrap justify-between gap-x-4">
               <span>AI this month</span>
               <span className="text-muted-foreground">
-                {status.usage.percent}% used{sub?.cancel_at_period_end || !dayLabel(status.usage.resets_at) ? '' : `. Starts again ${dayLabel(status.usage.resets_at)}.`}
+                {status.usage.percent}% used{startsAgain(status)}
               </span>
             </div>
             <div role="progressbar" aria-label="AI used this month" aria-valuenow={status.usage.percent} aria-valuemin={0} aria-valuemax={100} className="h-2 overflow-hidden rounded-full bg-foreground/10">
@@ -253,6 +253,13 @@ function PlanChip({ status }: { status: BillingStatus }) {
   return <StatusChip color="green">{sub?.status === 'trialing' && sub.has_stripe ? 'Free trial' : 'Active'}</StatusChip>
 }
 
+function startsAgain({ usage, subscription }: BillingStatus): string {
+  if (subscription?.cancel_at_period_end) return ''
+  if (usage.waits_for_payment) return '. Starts again when your payment goes through.'
+  const day = dayLabel(usage.resets_at)
+  return day ? `. Starts again ${day}.` : ''
+}
+
 /** The line under the plan's name: what they pay, and when. Exported for its test. */
 export function planLine(status: BillingStatus, plans: PlansData | null): string {
   const sub = status.subscription
@@ -262,7 +269,7 @@ export function planLine(status: BillingStatus, plans: PlansData | null): string
   const day = dayLabel(sub.current_period_end)
   if (!sub.has_stripe) return 'You were given our agent, at no cost.'
   if (sub.status !== 'active' && sub.status !== 'trialing') {
-    return `We couldn’t charge your card${sub.amount !== null ? ` for ${money(sub.amount)}` : ''}. Update it to keep our agent. Your workspace stays either way.`
+    return `We couldn’t charge your card${sub.amount !== null ? ` for ${money(sub.amount)}` : ''}. Update it to keep our agent. Your next month of AI starts when the payment goes through, and your workspace stays either way.`
   }
   if (sub.cancel_at_period_end) {
     const credits = status.credits.balance_usd > 0 ? ` Your ${money(Math.round(status.credits.balance_usd * 100))} in credits waits for you.` : ''

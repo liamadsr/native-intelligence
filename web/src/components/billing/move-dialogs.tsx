@@ -67,7 +67,7 @@ export function MoveDialog({ to, start, current, onClose, onMoved }: { to: Plan;
       ? same
         ? `Your year runs until ${day}. After that you pay ${priceLine(preview.amount, preview.interval)}.`
         : `You keep ${current.name} until ${day}, the end of the time you paid for. After that it’s ${to.name}, at ${priceLine(preview.amount, preview.interval)}.`
-      : `${same ? '' : `You get ${to.name} right away. `}${
+      : `${same ? '' : `You get ${to.name} right away${preview.moreAi ? ', with more AI for the days left this month' : ''}. `}${
           interval !== current.interval ? `Today you pay for a ${interval}, less what’s left of the time you paid for.` : `Today you pay the difference for the rest of this ${interval}.`
         }`
 

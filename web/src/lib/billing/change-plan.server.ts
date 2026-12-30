@@ -5,7 +5,7 @@ import { pickSubscriptionRow, type SubscriptionRow } from '@/app/api/billing/sta
 import { isGrantedSubscriptionId } from './access'
 import { moveDirection, type MovePreview, type PlanPrice } from './change-plan'
 import type { PlanInterval } from './plans'
-import { subscriptionPeriod, upsertSubscriptionFromStripe, syncUserPlan } from './subscription-sync'
+import { SUBSCRIPTION_EXPAND, subscriptionPeriod, upsertSubscriptionFromStripe, syncUserPlan } from './subscription-sync'
 
 /** Something to tell the person, in their words. */
 export class BillingError extends Error {
@@ -111,7 +111,7 @@ export async function previewMove(service: SupabaseClient, stripe: Stripe, userI
   if (direction === 'same') throw new BillingError(`You’re already on ${target.planName}.`, 409)
   const periodEnd = subscriptionPeriod(sub).end
   const base = { plan: { id: target.planId, name: target.planName }, interval: target.interval, amount: target.amount }
-  if (direction === 'down') return { ...base, direction, today: null, prorationDate: null, date: periodEnd }
+  if (direction === 'down') return { ...base, direction, today: null, prorationDate: null, date: periodEnd, moreAi: false }
 
   const prorationDate = Math.floor(Date.now() / 1000)
   const invoice = await stripe.invoices.createPreview({
@@ -121,7 +121,7 @@ export async function previewMove(service: SupabaseClient, stripe: Stripe, userI
   })
   // Another interval starts a new period today; the same one keeps its dates.
   const next = from.interval === target.interval && periodEnd ? periodEnd : addInterval(new Date(prorationDate * 1000), target.interval).toISOString()
-  return { ...base, direction, today: invoice.amount_due, prorationDate, date: next }
+  return { ...base, direction, today: invoice.amount_due, prorationDate, date: next, moreAi: from.aiLimit !== null && target.aiLimit !== null && target.aiLimit > from.aiLimit }
 }
 
 /** A window's preview is good for this long: after it the amount is worked out again. */
@@ -230,7 +230,7 @@ export async function customerForCheckout(service: SupabaseClient, stripe: Strip
     // Close first, then look: a checkout paid in between shows up as a subscription.
     const open = await stripe.checkout.sessions.list({ customer, status: 'open', limit: 100 })
     for (const s of open.data) if (s.mode === 'subscription') await stripe.checkout.sessions.expire(s.id).catch(() => {})
-    const { data: subs } = await stripe.subscriptions.list({ customer, limit: 100, expand: ['data.schedule'] })
+    const { data: subs } = await stripe.subscriptions.list({ customer, limit: 100, expand: SUBSCRIPTION_EXPAND.map((e) => `data.${e}`) })
     const live = subs.find((s) => ['active', 'trialing', 'past_due', 'unpaid'].includes(s.status))
     if (live) {
       await upsertSubscriptionFromStripe(service, user.id, live)
@@ -280,7 +280,7 @@ async function scheduleMove(stripe: Stripe, subscriptionId: string, price: strin
 
 /** Write what Stripe has now, without waiting for its webhook: the page is read again right after. */
 async function record(service: SupabaseClient, stripe: Stripe, userId: string, subscriptionId: string): Promise<void> {
-  const { error } = await upsertSubscriptionFromStripe(service, userId, await stripe.subscriptions.retrieve(subscriptionId, { expand: ['schedule'] }))
+  const { error } = await upsertSubscriptionFromStripe(service, userId, await stripe.subscriptions.retrieve(subscriptionId, { expand: SUBSCRIPTION_EXPAND }))
   if (error) console.error('[billing] could not record the change; the webhook will:', error)
   await syncUserPlan(service, userId)
 }

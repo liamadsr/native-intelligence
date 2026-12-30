@@ -28,6 +28,8 @@ function UsedUp({ info }: { info: UsageLimitInfo }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const day = dayLabel(info.usageResetDate)
+  // The month is over and still used up: its renewal isn't paid.
+  const [unpaid] = useState(() => !!info.usageResetDate && Date.parse(info.usageResetDate) <= Date.now())
 
   async function buy(amount: number) {
     setBusy(true)
@@ -45,7 +47,11 @@ function UsedUp({ info }: { info: UsageLimitInfo }) {
       open
       onClose={closeUsageLimit}
       title="You’ve used this month’s AI"
-      text={`It starts again ${day ? `on ${day}` : 'next month'}. Your workspace keeps working. To use the agent before then, buy credits or move up a plan.`}
+      text={
+        unpaid
+          ? 'It starts again when your payment goes through. You can check your card in Settings, Billing. Your workspace keeps working, and credits let you use the agent before then.'
+          : `It starts again ${day ? `on ${day}` : 'next month'}. Your workspace keeps working. To use the agent before then, buy credits or move up a plan.`
+      }
     >
       {plans && (
         <>
@@ -72,7 +78,7 @@ function UsedUp({ info }: { info: UsageLimitInfo }) {
             openAppPage(CHOOSE_PLAN_PATH)
           }}
         >
-          See plans
+          {unpaid ? 'Open Billing' : 'See plans'}
         </PillButton>
       </div>
     </BillingWindow>

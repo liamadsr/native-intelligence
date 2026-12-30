@@ -27,10 +27,18 @@ describe('UsageLimitDialog', () => {
   })
 
   it('says when the month starts again, and sells credits', () => {
-    act(() => openUsageLimit({ reason: 'cost_limit_exceeded', isPaidPlan: true, usageResetDate: '2026-12-31T12:00:00Z' }))
+    act(() => openUsageLimit({ reason: 'cost_limit_exceeded', isPaidPlan: true, usageResetDate: '2099-12-31T12:00:00Z' }))
     const dialog = document.querySelector('[role="dialog"]')!
     expect(dialog.querySelector('h2')!.textContent).toBe('You’ve used this month’s AI')
     expect(dialog.textContent).toContain('December 31')
     expect([...dialog.querySelectorAll('button')].map((b) => b.textContent)).toEqual(expect.arrayContaining(['$10', '$25', '$50', '$100', 'Not now', 'See plans']))
+  })
+
+  it('says what it waits for when the renewal isn’t paid', () => {
+    act(() => openUsageLimit({ reason: 'cost_limit_exceeded', isPaidPlan: true, usageResetDate: new Date(Date.now() - 60_000).toISOString() }))
+    const dialog = document.querySelector('[role="dialog"]')!
+    expect(dialog.textContent).toContain('It starts again when your payment goes through.')
+    expect(dialog.textContent).not.toContain('move up a plan')
+    expect([...dialog.querySelectorAll('button')].map((b) => b.textContent)).toContain('Open Billing')
   })
 })
