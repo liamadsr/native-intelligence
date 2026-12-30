@@ -6,7 +6,8 @@
  * Signing up, it falls in, bounces off the floor, the walls and the card, and
  * sits on the card: about five seconds. If nobody touches the form it goes
  * again, three times at most. The moment someone is in a field it comes home
- * and stays. Signing in, it sits there from the start. Sitting, only the
+ * and stays. Signing in, it sits there from the start. Either way it can be
+ * picked up; signing in, it goes straight back to the card when let go. Sitting, only the
  * orb itself is alive; with Reduce Motion it is one still picture.
  *
  * The form is React's and works without any of this (login-form.tsx loads it
@@ -151,9 +152,13 @@ class Motion {
         this.size = this.wanted()
         this.orb.size = this.size
         this.fit()
+        this.orb.paint()
       }
       this.world.resize(this.room())
       if (this.still) this.world.place()
+      // A canvas is empty from the moment its size is set: drawn here and not in
+      // the next frame, or the window shows no dots for as long as it is resized.
+      this.paint()
       this.wake()
     }
     if (typeof ResizeObserver === 'function') {
@@ -207,13 +212,12 @@ class Motion {
       e.preventDefault()
       const [x, y] = this.point(e)
       this.grab = { dx: this.world.x - x, dy: this.world.y - y, x, y, t: e.timeStamp, vx: 0, vy: 0, far: 0 }
-      if (!this.bounces) return
       drop.setPointerCapture(e.pointerId)
       drop.style.cursor = 'grabbing'
     })
     this.on(drop, 'pointermove', (e) => {
       const g = this.grab
-      if (!g || !this.bounces) return
+      if (!g) return
       const [x, y] = this.point(e)
       const dt = Math.max(0.004, (e.timeStamp - g.t) / 1000)
       g.far += Math.hypot(x - g.x, y - g.y)
@@ -308,7 +312,7 @@ class Motion {
     this.el.drop.style.width = this.el.drop.style.height = `${this.size}px`
   }
   private hand() {
-    this.el.drop.style.cursor = this.still ? '' : this.bounces ? 'grab' : 'pointer'
+    this.el.drop.style.cursor = this.still ? '' : 'grab'
   }
   /** Sizes, from the page as it is laid out now. */
   private room(): Room {

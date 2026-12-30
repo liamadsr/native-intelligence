@@ -57,6 +57,7 @@ const userKeys = () =>
       k.startsWith('ni:bots:bubble') ||
       k.startsWith('ni:bots:seen') ||
       k === 'ni:voice:assistant-name' ||
+      k === 'ni:agent-orb' ||
       k === 'ni:rail-pages',
   )
 
@@ -96,6 +97,7 @@ describe('beginPersistedTabStateWipe — sign-out wipe survives the pagehide flu
     // This device's copy of the agent's name (the account keeps the real one).
     localStorage.setItem('ni:voice:assistant-name', JSON.stringify('Ada'))
     // This device's copy of the app rail's bar (the account keeps the real one).
+    localStorage.setItem('ni:agent-orb', JSON.stringify({ color: 'violet', hat: 'beret', wear: 'teal' }))
     localStorage.setItem('ni:rail-pages', JSON.stringify({ order: ['mail', 'docs'], hidden: ['deals'] }))
     // The same state under its names from before the rename: the storage rename script
     // leaves those keys beside the new ones for a release (storage-rename-script.tsx).

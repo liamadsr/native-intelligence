@@ -369,7 +369,8 @@ function RunChatView({
         {status === 'submitted' &&
           messages.length > 0 &&
           messages[messages.length - 1].role === 'user' && (
-            <AgentThinking size={40} className="px-1" />
+            // Room for its light: this box clips.
+            <AgentThinking size={40} className="px-3 pb-3" />
           )}
       </div>
 
