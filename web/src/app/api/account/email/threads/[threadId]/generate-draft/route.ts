@@ -30,6 +30,8 @@ export async function POST(
       max_drafts: 1,
       // A tone only when asked; otherwise the draft writes the way they do.
       tone: parseDraftTone(body.tone),
+      // Their own last email went unanswered: a follow-up to it.
+      ...(body.follow_up === true ? { followUp: true } : {}),
     })
 
     if (result.drafts.length > 0) {

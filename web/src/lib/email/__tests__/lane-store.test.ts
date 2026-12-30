@@ -74,6 +74,25 @@ describe('readSortedMail', () => {
     expect((await readSortedMail(db(), scope, NOW)).threads).toEqual([])
   })
 
+  it('keeps a snoozed email out of every lane until it is back, and lists an unanswered one in Needs you with its follow-up', async () => {
+    const back = (id: string, kind: string, until: string) => ({ user_id: 'u', account_id: 'box', provider_thread_id: id, kind, until, set_at: '2026-12-29T09:30:00Z', message_id: `${id}-1`, sooner: true })
+    tables.email_thread_index = [
+      mail('off', { needs_reply: true }), mail('due', {}),
+      mail('late', { folder: 'archive', from_email: 'jordan@fernhill.example', participant_emails: ['ruth@calder.example'] }),
+      mail('waits', { folder: 'archive', from_email: 'jordan@fernhill.example', participant_emails: ['amara@reyes.example'] }),
+      mail('answered', { needs_reply: true, provider_message_id: 'answered-2', last_message_at: '2026-12-29T12:00:00Z' }),
+    ]
+    tables.mail_return = [back('off', 'snooze', '2026-12-31T13:00:00Z'), back('due', 'snooze', '2026-12-29T13:00:00Z'), back('late', 'follow_up', '2026-12-29T13:00:00Z'), back('waits', 'follow_up', '2026-12-31T13:00:00Z'), back('answered', 'follow_up', '2026-12-31T13:00:00Z')]
+    held.rows = [{ provider_thread_id: 'late', account_id: 'box', subject: 's' }, { provider_thread_id: 'waits', account_id: 'box', subject: 's' }]
+    const got = await readSortedMail(db(), scope, NOW)
+    const by = Object.fromEntries(got.threads.map((t) => [t.provider_thread_id, t]))
+    expect(Object.fromEntries(got.threads.map((t) => [t.provider_thread_id, [t.lane, t.back?.now]]))).toEqual({ off: ['snoozed', false], due: ['needs', true], late: ['needs', true], waits: ['snoozed', false], answered: ['needs', undefined] })
+    expect(by.late.held).toBe(true)
+    // Asked for longer: what was written waits too.
+    expect(by.waits.held).toBeFalsy()
+    expect(got.lanes[0].count).toBe(3)
+  })
+
   it('no mailbox: the lanes, empty', async () => {
     const got = await readSortedMail(db(), { ...scope, accountIds: [] }, NOW)
     expect(got.threads).toEqual([])

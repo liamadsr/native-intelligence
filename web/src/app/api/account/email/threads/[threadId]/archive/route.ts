@@ -1,4 +1,6 @@
 import { createClient } from '@/lib/supabase/server'
+import { getServiceClient } from '@/lib/admin'
+import { clearReturnOnDone } from '@/lib/email/return-store'
 import { archiveThread } from '@/lib/crm/email-client'
 import { GmailPermissionError } from '@/lib/email/gmail-permission'
 import { NextResponse, type NextRequest } from 'next/server'
@@ -15,7 +17,8 @@ export async function POST(
 
   try {
     await archiveThread(user.id, threadId)
-    return NextResponse.json({ success: true })
+    const cameBack = await clearReturnOnDone(getServiceClient(), user.id, threadId)
+    return NextResponse.json({ success: true, ...(cameBack ? { came_back: cameBack } : {}) })
   } catch (e) {
     // Gmail without gmail.modify (lib/email/gmail-permission.ts): the page says so, and names the mailbox.
     if (e instanceof GmailPermissionError) return NextResponse.json({ error: e.message, code: e.code, account: e.account }, { status: 403 })

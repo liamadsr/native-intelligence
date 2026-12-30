@@ -1,6 +1,9 @@
 import { createClient } from '@/lib/supabase/server'
 import { getCurrentWorkspaceId } from '@/lib/workspace'
 import { sendEmail } from '@/lib/crm/email-client'
+import { getServiceClient } from '@/lib/admin'
+import { followUpAfterSend } from '@/lib/email/return-store'
+import { parseReturn } from '@/lib/email/returns'
 import { parseComposeAttachments } from '@/lib/email/compose-attachments'
 import { NextResponse, type NextRequest } from 'next/server'
 
@@ -47,6 +50,9 @@ export async function POST(request: NextRequest) {
       account_id: typeof body.account_id === 'string' && body.account_id ? body.account_id : undefined,
       ...(attachments.length ? { attachments } : {}),
     })
+
+    // The person asked for it back if nobody answers (Mail's follow-ups).
+    await followUpAfterSend(getServiceClient(), { userId: user.id, threadId: result.thread_id ?? body.thread_id, messageId: result.message_id, accountId: typeof body.account_id === 'string' ? body.account_id : null, request: parseReturn(body.follow_up) })
 
     return NextResponse.json(result)
   } catch (e) {

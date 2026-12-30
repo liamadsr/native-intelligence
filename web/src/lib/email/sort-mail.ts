@@ -26,6 +26,7 @@ import { ownMailAddresses } from './own-addresses'
 import { mailboxAddresses } from './reply-policy'
 import { heldThreadsFor } from './held-threads'
 import { wrapUntrusted } from './untrusted'
+import { readReturns, returnKey } from './return-store'
 import { isBulk, needsYou, ruledLane, type LaneRow } from './lanes'
 import { isPre751Error, readLaneRows, readLaneThreads, writeThreadLane, type LaneIndexRow } from './lane-store'
 
@@ -60,6 +61,8 @@ export function groundAsk(ask: string | null | undefined, text: string): string 
 
 export interface SortCandidate {
   n: number
+  /** The person wrote it, and waits for the answer. */
+  mine?: boolean
   from: string
   subject: string
   text: string
@@ -73,7 +76,7 @@ export async function askSort(
 ): Promise<Map<number, { ask: string | null; lane: string | null }>> {
   const described = args.lanes.filter((l) => l.rule)
   const lanes = described.length ? `Lanes:\n${described.map((l) => `- id ${l.id}, "${l.name}": ${l.rule}`).join('\n')}` : 'Lanes: none'
-  const mails = args.emails.map((e) => `Email ${e.n}\n${wrapUntrusted(`From: ${e.from}\nSubject: ${e.subject}\n\n${e.text.slice(0, BODY_MAX)}`)}`)
+  const mails = args.emails.map((e) => `Email ${e.n}${e.mine ? ' (sent by the person)' : ''}\n${wrapUntrusted(`From: ${e.from}\nSubject: ${e.subject}\n\n${e.text.slice(0, BODY_MAX)}`)}`)
   const plan = await (deps.plan ?? ((id: string) => chatgptPlanFor(id, { attempts: 2, failClosed: true })))(args.userId)
   const started = Date.now()
   let report: UtilityUsageReport | undefined
@@ -141,22 +144,34 @@ export async function sortMail(
     const blocked = await (deps.blocked ?? draftingBlocked)(db, args.userId, args.workspaceId)
     if (blocked) return { sorted: 0, left: 0, skipped: blocked }
 
-    const [rows, own, held] = await Promise.all([
+    const [rows, own, held, returns] = await Promise.all([
       readLaneRows(db, args.userId),
       (deps.own ?? ownMailAddresses)(db, args.userId),
       heldThreadsFor(db, { userId: args.userId, workspaceId: args.workspaceId }),
+      readReturns(db, args.userId),
     ])
+    const mail = (columns: string) => db.from('email_thread_index').select(columns).eq('user_id', args.userId).eq('workspace_id', args.workspaceId)
     const threads = await readLaneThreads((columns) => {
-      const query = db.from('email_thread_index').select(columns).eq('user_id', args.userId).eq('workspace_id', args.workspaceId).eq('folder', 'inbox')
+      const query = mail(columns).eq('folder', 'inbox')
       const scoped = args.accountIds ? query.in('account_id', [...args.accountIds]) : query
       return (args.threadIds ? scoped.in('provider_thread_id', args.threadIds.slice(0, 50)) : scoped).order('last_message_at', { ascending: false, nullsFirst: false }).limit(args.threadIds ? 50 : 300)
     })
     // Before 751 there is nowhere to keep the answer, so nothing is asked.
     if (threads.some((t) => t.ask_message_id === undefined)) return { sorted: 0, left: 0, skipped: 'not_ready' }
     const holds = new Set(held.map((h) => h.provider_thread_id))
-    const waiting = threads
-      .map((t) => ({ ...t, held: holds.has(t.provider_thread_id) }))
-      .filter((t) => worthSorting(t, rows, own) && (args.threadIds || needsYou(t)))
+    // An email the person sent and waits on, wherever it is now: its line says what they asked.
+    const sent = args.threadIds ? [] : [...returns.values()].filter((r) => r.kind === 'follow_up' && (!args.accountIds || args.accountIds.includes(r.account_id)))
+    const asked = sent.length
+      ? (await readLaneThreads((columns) => mail(columns).in('provider_thread_id', sent.slice(0, 50).map((r) => r.provider_thread_id)))).filter(
+          (t) => returns.get(returnKey(t))?.kind === 'follow_up' && own.has(t.from_email?.trim().toLowerCase() ?? '') && !!t.provider_message_id && t.ask_message_id !== t.provider_message_id,
+        )
+      : []
+    const waiting = [
+      ...asked,
+      ...threads
+        .map((t) => ({ ...t, held: holds.has(t.provider_thread_id) }))
+        .filter((t) => worthSorting(t, rows, own) && (args.threadIds || needsYou(t))),
+    ]
     const take = waiting.slice(0, SORT_PASS_MAX)
 
     let sorted = 0
@@ -170,12 +185,13 @@ export async function sortMail(
           if (!latest || latest.messageId !== t.provider_message_id) return null
           // The person wrote last: nobody is asking them for anything.
           const mine = own.has(mailboxAddresses(latest.from)[0] ?? '')
-          return { t, mine, email: { n: at + 1, from: latest.from, subject: thread!.subject, text: latest.bodyText } }
+          const waited = mine && asked.includes(t)
+          return { t, mine: mine && !waited, email: { n: at + 1, ...(waited ? { mine: true } : {}), from: latest.from, subject: thread!.subject, text: latest.bodyText } }
         }),
       )
       const found = read.filter((r): r is NonNullable<typeof r> => !!r)
-      const asked = found.filter((r) => !r.mine)
-      const answers = asked.length ? await askSort(db, { ...args, emails: asked.map((r) => r.email), lanes: rows.filter((r) => r.kind === 'own') }, deps) : new Map<number, { ask: string | null; lane: string | null }>()
+      const toRead = found.filter((r) => !r.mine)
+      const answers = toRead.length ? await askSort(db, { ...args, emails: toRead.map((r) => r.email), lanes: rows.filter((r) => r.kind === 'own') }, deps) : new Map<number, { ask: string | null; lane: string | null }>()
       for (const { t, email, mine } of found) {
         const answer = answers.get(email.n)
         // No answer for this one: it is tried again.

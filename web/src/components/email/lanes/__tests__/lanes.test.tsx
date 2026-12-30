@@ -28,22 +28,26 @@ let box: HTMLDivElement
 const opened: string[] = []
 const NAMES = { needs: 'Needs you', customers: 'Customers', team: 'Team', other: 'Everything else' }
 
+let refresh = () => {}
 function Page() {
-  const model = useLanes({ on: true, accountIds: null, refreshKey: 0 })
+  const [refreshKey, setRefresh] = useState(0)
+  refresh = () => setRefresh((n) => n + 1)
+  const model = useLanes({ on: true, accountIds: null, refreshKey })
   const [lane, setLane] = useState('needs')
   const [search, setSearch] = useState('')
+  const [folder, setFolder] = useState('inbox')
   const [ref] = useState(() => createRef<HTMLDivElement>())
   return (
     <div ref={ref}>
-      <LanesView model={model} lane={lane} onLane={setLane} openId={null} onOpen={(t) => opened.push(t.provider_thread_id)} onListed={() => {}} search={search} onSearch={setSearch} results={<p>found</p>} rootRef={ref} chatButton={false} empty={<p>no mail</p>} />
+      <LanesView model={model} lane={lane} onLane={setLane} openId={null} onOpen={(t) => opened.push(t.provider_thread_id)} onListed={() => {}} search={search} onSearch={setSearch} results={<p>found</p>} rootRef={ref} chatButton={false} snoozed={folder === 'snoozed'} onFolder={setFolder} onLeave={() => {}} empty={<p>no mail</p>} />
     </div>
   )
 }
 const settle = async () => {
   for (let i = 0; i < 6; i++) await act(async () => {})
 }
-const key = async (k: string) => {
-  await act(async () => void document.body.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true })))
+const key = async (k: string, over: KeyboardEventInit = {}) => {
+  await act(async () => void (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...over })))
   await settle()
 }
 const rows = () => [...box.querySelectorAll('[data-lane-row]')].map((r) => r.getAttribute('data-lane-row'))
@@ -67,6 +71,14 @@ beforeEach(() => {
       calls.push([url, JSON.parse(String(init.body))])
       if (fail && url.includes(fail)) return json({}, 500)
       if (url.endsWith('/lane')) return json({ before: { lane: null, by: null } })
+      if (url.endsWith('/return')) {
+        const t = mails.find((x) => url.includes(`/${x.provider_thread_id}/`))!
+        const b = JSON.parse(String(init.body))
+        const r = 'undo' in b ? b.undo : b.clear ? null : b
+        t.back = r ? { kind: r.kind, until: r.until, now: false } : undefined
+        t.lane = r?.kind === 'snooze' ? 'snoozed' : 'needs'
+        return json({ before: null })
+      }
       if (url.endsWith('/triage')) return json({ changed: 1 })
       const m = /threads\/([^/]+)\/archive/.exec(url)
       if (m) mails = mails.filter((x) => x.provider_thread_id !== m[1])
@@ -229,5 +241,72 @@ describe('the inbox in lanes', () => {
     await act(async () => ([...box.querySelectorAll('button')].find((b) => b.textContent === 'Try again') as HTMLElement).click())
     await settle()
     expect(rows()).toEqual(['dana', 'owen'])
+  })
+})
+
+describe('emails that come back', () => {
+  it('H puts one off: out of the lane, listed under G S, and back with Undo', async () => {
+    await show()
+    await key('h')
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain('Sooner, if dana writes')
+    await key('Enter')
+    expect(calls.find(([u]) => u.endsWith('/return'))).toMatchObject(['/api/account/email/threads/dana/return', { kind: 'snooze', sooner: true, account: 'box' }])
+    expect(rows()).toEqual(['owen'])
+    expect(said.toasts.at(-1)?.title).toMatch(/^Snoozed until /)
+    await key('g')
+    await key('s')
+    expect(box.querySelector('h1')?.textContent).toBe('Snoozed')
+    expect(rows()).toEqual(['dana'])
+    await key('1')
+    await act(async () => said.toasts.at(-1)!.action!.onClick())
+    await settle()
+    expect(rows()).toEqual(['dana', 'owen'])
+  })
+  it('one put off stays gone when a read that began before it was comes in after', async () => {
+    await show()
+    const real = fetch
+    let late = () => {}
+    const old = JSON.stringify(await (await real('/lanes')).json())
+    vi.stubGlobal('fetch', vi.fn((url: string, init?: RequestInit) => (init?.method === 'POST' || url.includes('turn=') ? real(url, init) : new Promise<Response>((r) => (late = () => r(new Response(old)))))))
+    act(() => refresh())
+    await key('h')
+    await key('Enter')
+    late()
+    await settle()
+    expect(rows()).toEqual(['owen'])
+  })
+  it('Undo of Done gives back the snooze it ended', async () => {
+    const was = { kind: 'snooze', until: '2027-01-04T13:00:00Z', sooner: true, set_at: '2026-12-20T10:00:00Z', message_id: 'm', drafted_at: null }
+    await show()
+    const real = fetch
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => (url.endsWith('/archive') ? new Response(JSON.stringify({ success: true, came_back: was })) : real(url, init))))
+    await key('e')
+    await key('z')
+    expect(calls.find(([u]) => u.endsWith('/return'))).toEqual(['/api/account/email/threads/dana/return', { undo: was, account: 'box' }])
+  })
+  it('one that couldn’t be put off is still there', async () => {
+    await show()
+    fail = '/return'
+    await key('h')
+    await key('Enter')
+    expect(rows()).toEqual(['dana', 'owen'])
+    expect(said.errors).toEqual(['Couldn’t put it off. It’s still here.'])
+  })
+  it('⌘⇧H is only for an email the person sent last', async () => {
+    mails[0] = mail('dana', 'needs', { to: { name: 'Dana Whitlock', email: 'dana@x.example' } })
+    await show()
+    await key('h', { metaKey: true, shiftKey: true })
+    await key('Enter')
+    expect(calls.find(([u]) => u.endsWith('/return'))?.[1]).toMatchObject({ kind: 'follow_up' })
+    expect(said.toasts.at(-1)?.title).toMatch(/^Back .+ if Dana doesn’t answer$/)
+    calls = []
+    await key('j')
+    await key('h', { metaKey: true, shiftKey: true })
+    expect(document.querySelector('[role="dialog"]')).toBeNull()
+  })
+  it('names who comes back when nothing needs the person', async () => {
+    mails = [mail('ruth', 'snoozed', { to: { name: 'Ruth Calder', email: 'ruth@x.example' }, back: { kind: 'follow_up', until: new Date(Date.now() + 40 * 86_400_000).toISOString(), now: false } }), mail('sam', 'customers')]
+    await show()
+    expect(box.textContent).toMatch(/Ruth comes back .+ if nobody answers\./)
   })
 })

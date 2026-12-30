@@ -467,7 +467,7 @@ export const MAIL_SORT_PROMPT = `You sort a person's email. Each email has a num
 
 Answer once for each email number.
 
-ask: what the sender wants from the person, in one short line of at most 10 words, starting with a verb about the sender: "Wants Tuesday's drop at 7 AM, and a call this week", "Wants $1,850 by January 15", "Asks which day works for the visit". Keep the amounts, days and times that decide it, exactly as the email has them. Leave out the sender's name, greetings and links. null when the email asks the person for nothing.
+ask: what the sender wants from the person, in one short line of at most 10 words, starting with a verb about the sender: "Wants Tuesday's drop at 7 AM, and a call this week", "Wants $1,850 by January 15", "Asks which day works for the visit". Keep the amounts, days and times that decide it, exactly as the email has them. Leave out the sender's name, greetings and links. null when the email asks the person for nothing. For an email marked "sent by the person", say what they asked for instead, starting with "You": "You asked which day works for the visit", "You sent a price, $640".
 lane: the id of the one lane in "Lanes" that the email clearly fits, by what the person wrote about that lane. null when it fits none, when you are not sure, or when there are no lanes.`
 
 /** lead_reply (src/lib/leads/reply.ts): the message back to someone who called, which the person copies or reads out. */

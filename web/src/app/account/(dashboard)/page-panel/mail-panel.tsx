@@ -72,13 +72,13 @@ import { useNavColumn } from './nav-slots'
 
 /** The folders as the sub-nav groups them: the everyday ones, then (after a gap) where mail is put away. */
 export const MAIL_PANEL_FOLDER_GROUPS: readonly (readonly string[])[] = [
-  ['inbox', 'review', 'starred', 'drafts', 'scheduled', 'sent'],
+  ['inbox', 'snoozed', 'review', 'starred', 'drafts', 'scheduled', 'sent'],
   ['archive', 'spam', 'trash'],
 ]
 
 /** In the wide layout's left column: the everyday ones, and the rest under More (its accounts are in the page's header: mail-accounts-menu.tsx). */
 const COLUMN_FOLDER_GROUPS: readonly (readonly string[])[] = [
-  ['inbox', 'starred', 'drafts', 'sent'],
+  ['inbox', 'snoozed', 'starred', 'drafts', 'sent'],
   ['review', 'scheduled', 'archive', 'spam', 'trash'],
 ]
 
