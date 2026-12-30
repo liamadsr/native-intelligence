@@ -6,8 +6,8 @@
  * Signing up, it falls in, bounces off the floor, the walls and the card, and
  * sits on the card: about five seconds. If nobody touches the form it goes
  * again, three times at most. The moment someone is in a field it comes home
- * and stays. Signing in, it sits there from the start. Nothing runs while it
- * sits still, and with Reduce Motion it is one still picture.
+ * and stays. Signing in, it sits there from the start. Sitting, only the
+ * orb itself is alive; with Reduce Motion it is one still picture.
  *
  * The form is React's and works without any of this (login-form.tsx loads it
  * afterwards). Nothing is said only by the drop: both canvases are hidden from
@@ -138,7 +138,7 @@ class Motion {
     this.busy = state !== 'resting'
     this.ink = el.field.getContext('2d')
     this.size = this.wanted()
-    this.orb = new Orb(el.orb, { size: this.size, state, dark: this.dark, still: this.still })
+    this.orb = new Orb(el.orb, { size: this.size, state, dark: this.dark, still: this.still, drift: 0 })
     this.fit()
     this.world = new World(this.room())
     const { page, drop } = el

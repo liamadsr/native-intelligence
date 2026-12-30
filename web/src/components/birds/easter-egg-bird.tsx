@@ -184,7 +184,7 @@ function VoiceBird() {
           className="pointer-events-auto block h-full w-full cursor-pointer rounded-full border-0 bg-transparent p-0 outline-none focus-visible:ring-2 focus-visible:ring-ring"
           onClick={sendVoiceBirdAway}
         >
-          <AgentOrb state={phase ? voiceOrbState(phase) : 'resting'} size={VOICE_BIRD_SIZE} watched={watched} />
+          <AgentOrb state={phase ? voiceOrbState(phase) : 'resting'} size={VOICE_BIRD_SIZE} />
         </button>
       </div>
     </div>

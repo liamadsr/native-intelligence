@@ -17,9 +17,7 @@ export function VoicePhaseMark({ voice, className }: { voice: Pick<VoiceModeHand
   const level = useCallback(() => (phaseRef.current === 'speaking' ? live.get().agent : live.get().mic), [live])
   return (
     <span data-voice-mark={phase} className={cn('flex shrink-0 items-center gap-1.5', className)}>
-      {/* The person talks hands free, so it is watched whatever the page's input says. While
-          it thinks, the reply's own orb in the thread is the one that moves: this is a still. */}
-      <AgentOrb state={voiceOrbState(phase)} level={level} watched={phase !== 'thinking'} className="-my-0.5" />
+      <AgentOrb state={voiceOrbState(phase)} level={level} className="-my-0.5" />
       <span>{VOICE_PHASE_LABEL[phase]}</span>
     </span>
   )

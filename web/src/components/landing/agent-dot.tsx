@@ -80,7 +80,7 @@ export function AgentDot({ state }: { state: AgentDotState }) {
         if (gone) return
         const root = document.documentElement
         const isDark = () => root.classList.contains('dark')
-        const orb = new Orb(canvas, { size: DOT_BOX, state: 'resting', dark: isDark(), eyes: true })
+        const orb = new Orb(canvas, { size: DOT_BOX, state: 'resting', dark: isDark(), eyes: true, drift: 0 })
         orbRef.current = orb
         const theme = new MutationObserver(() => {
           if (orb.dark !== isDark()) orb.dark = isDark()
