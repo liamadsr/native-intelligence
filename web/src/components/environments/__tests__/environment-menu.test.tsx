@@ -37,7 +37,8 @@ import { cloud, fakeFetch, json, mac } from './fixtures'
 function Host({ conversationId }: { conversationId: string | null }) {
   const env = useComposerEnvironment({ enabled: true, conversationId })
   const trigger = useRef<HTMLButtonElement>(null)
-  return env.visible ? h(ComposerWho, { code: null, environment: env, orb: 'resting', folded: false, trigger, onPicked: () => {} }) : null
+  const seat = useRef<HTMLSpanElement>(null)
+  return env.visible ? h(ComposerWho, { code: null, environment: env, orb: 'resting', folded: false, trigger, seat, onPicked: () => {} }) : null
 }
 
 let container: HTMLDivElement
