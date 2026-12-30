@@ -201,7 +201,6 @@ export const API_FAMILIES: Readonly<Record<string, string>> = {
   'release-notes': 'Release notes as data.',
   search: 'The documentation\'s search box.',
   share: 'Shared pages\' comments (a session cookie of that domain).',
-  sky: 'The marketing pages\' sky, from the caller\'s location headers.',
   slack: 'Slack\'s events and interactivity, passed on by the connector service.',
   twilio: 'The text-message service\'s webhooks, signed over the address it called.',
   version: 'Open windows and the desktop app, to notice a new deployment.',

@@ -11,8 +11,7 @@ import { useEffect, useState } from 'react'
 import type { UIMessage } from '@ai-sdk/react'
 import { ChatMessageList } from '@/app/account/(dashboard)/chat/chat-message-list'
 import { MessageInteractionsContext, type MessageInteractions } from '@/app/account/(dashboard)/chat/message-interactions'
-import { OnSkyContext } from '@/components/sky/on-sky'
-import { MarketingSky } from '@/components/sky/marketing-sky'
+import { OnBackdropContext } from '@/lib/chat/on-backdrop'
 import { ACTION_DONE_PART_TYPE, actionDoneMessageId, type ActionDonePartData } from '@/lib/email/action-done-part'
 
 const CLOSED = '00000000-0000-4000-8000-0000000000b1'
@@ -63,14 +62,13 @@ export default function ActionDonePreview() {
   if (!ready) return null
   return (
     <>
-      <MarketingSky />
       <main className="flex min-h-dvh flex-col justify-end py-10">
         <MessageInteractionsContext.Provider value={INTERACTIONS}>
-          <OnSkyContext.Provider value>
+          <OnBackdropContext.Provider value>
             <div className="chat-reading-col flex w-full flex-col gap-4 px-5">
               <ChatMessageList messages={MESSAGES} latestUserMessageId="u1" userAvatarUrl={null} userInitials="LA" />
             </div>
-          </OnSkyContext.Provider>
+          </OnBackdropContext.Provider>
         </MessageInteractionsContext.Provider>
       </main>
     </>

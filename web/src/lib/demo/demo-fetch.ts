@@ -54,8 +54,8 @@ export function demoAnswer(snapshots: readonly DemoSnapshot[], url: string, post
 
 /**
  * Whether a request from a page at `pagePath` for `url` is the demo's to
- * answer. On a demo page (`/demo/*`): everything it asks of our own server
- * but the sky. Elsewhere: the workspace's own (`/api/account/*`) and the few
+ * answer. On a demo page (`/demo/*`): everything it asks of our own server.
+ * Elsewhere: the workspace's own (`/api/account/*`) and the few
  * the app makes beside them at startup.
  */
 const APP_PREFIXES = ['/api/account/', '/api/analytics/', '/api/oauth/', '/api/local-agent/']
@@ -65,8 +65,8 @@ export function isDemoRequest(pagePath: string, pageOrigin: string, url: string)
   if (origin !== pageOrigin) return false
   // A demo page (/demo/*) is the app and nothing else, so nothing it asks of
   // our own server goes out: not presence, not a model call, not an upload's
-  // sign-off. Only the sky, which is the public page's own.
-  if (pagePath.startsWith('/demo/')) return (pathname.startsWith('/api/') || pathname.startsWith('/eve/')) && !pathname.startsWith('/api/sky')
+  // sign-off.
+  if (pagePath.startsWith('/demo/')) return pathname.startsWith('/api/') || pathname.startsWith('/eve/')
   return APP_PREFIXES.some((prefix) => pathname.startsWith(prefix))
 }
 

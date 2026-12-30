@@ -11,8 +11,7 @@ import { isToolUIPart } from 'ai'
 import { ChatCardStore } from '@/components/chat-cards/card-store'
 import { chatBesidePage, setComposerReserve, showCaptureColumn, showChat } from '@/components/chat-cards/front-card'
 import { EMPTY_PRESS_ZONE_ATTR } from '@/components/chat-cards/outside-card-press'
-import { useSkyChatReport } from '@/lib/sky/use-sky-chat-report'
-import { ConditionsLine } from '@/components/sky/conditions-line'
+import { ChatGreeting } from './chat-greeting'
 import { readProspectingSelection, type ProspectingSelectionSnapshot } from '../prospecting/selection-context'
 import { ChatCardHostProvider } from '@/components/chat-cards/card-host'
 import { SHOW_TOOL_NAME, cardFromShowOutput, type CardSpec } from '@/lib/chat-cards/kinds'
@@ -160,7 +159,7 @@ import {
   type ScoutListActivity,
   type ScoutSaveEvent,
 } from '../prospecting/scout-activity'
-import { OnSkyContext } from '@/components/sky/on-sky'
+import { OnBackdropContext } from '@/lib/chat/on-backdrop'
 
 export interface ProposalChatContext {
   captureId: string
@@ -1455,9 +1454,6 @@ export const ChatPanel = forwardRef<ChatPanelHandle, {
   // `messages` (and the streaming status) changing each token is what re-runs
   // this, so the re-pin tracks the stream frame-by-frame.
   const isStreaming = status === 'streaming' || status === 'submitted'
-  // The sky behind the chat holds still while a reply streams in or a page is
-  // full screen, and shows more strongly behind an empty chat (lib/sky).
-  useSkyChatReport({ active: true, streaming: isStreaming, fullScreen: fullScreenKind !== null, empty: messages.length === 0 })
   const escapedFromLock = stickToBottom.escapedFromLock
   const isAtBottom = stickToBottom.isAtBottom
   useEffect(() => {
@@ -3793,8 +3789,8 @@ export const ChatPanel = forwardRef<ChatPanelHandle, {
                   <MessageFeedbackContext.Provider value={messageFeedback}>
                     {/* Reply and React on its messages (message-interactions.ts). */}
                     <MessageInteractionsContext.Provider value={messageInteractions}>
-                      {/* The main chat is drawn straight on the sky: its replies' controls take the sky's ink. */}
-                      <OnSkyContext.Provider value>
+                      {/* The main chat is drawn straight on the app's background: its replies' controls take the chat's ink. */}
+                      <OnBackdropContext.Provider value>
                         <div ref={setThreadEl} className="contents">
                           <OpenSessionLimitContext.Provider value={openSessionLimitValue}>
                           <ChatMessageList
@@ -3811,7 +3807,7 @@ export const ChatPanel = forwardRef<ChatPanelHandle, {
                           />
                           </OpenSessionLimitContext.Provider>
                         </div>
-                      </OnSkyContext.Provider>
+                      </OnBackdropContext.Provider>
                       <SelectionReply thread={threadEl} />
                     </MessageInteractionsContext.Provider>
                   </MessageFeedbackContext.Provider>
@@ -3927,13 +3923,12 @@ export const ChatPanel = forwardRef<ChatPanelHandle, {
                the input to the bottom of the column instead of the top. What
                Native Intelligence can do rotates in the composer's placeholder
                (composerSuggestions), not here. The main chat greets the
-               person, with what it's like outside, centred above the
-               composer (components/sky/conditions-line.tsx). */
+               person, centred above the composer (chat-greeting.tsx). */
             <div {...threadHidden} className="flex min-h-0 flex-1 flex-col items-center justify-center pb-[var(--chat-bottom-inset,0px)] pt-[var(--chat-top-inset,0px)]">
               {isMainChat && needsSetup(agentSetup) ? (
                 <HomeBeforeSetup setup={agentSetup} onConnectCalendar={() => settingsForSetup?.openSettings('connectors')} />
               ) : (
-                alwaysShowMessages && !botPageUp && <ConditionsLine />
+                alwaysShowMessages && !botPageUp && <ChatGreeting />
               )}
             </div>
           )}

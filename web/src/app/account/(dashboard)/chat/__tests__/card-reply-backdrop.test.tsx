@@ -3,18 +3,17 @@
  * The shell's blur while a card waits as the chat's Reply chip
  * (CardReplyBackdrop): nothing until then; then the For you focus view's own
  * blur, over the top bar (z-[45], under the lifted composer and the side
- * panel while it shows For you), a hole blocker for the in-app browser, the
- * sky held still; a press on it takes the chip off. The content row, the
+ * panel while it shows For you), a hole blocker for the in-app browser;
+ * a press on it takes the chip off. The content row, the
  * chat strip, the composer dock and the side panel switch stacking off the
  * <html> attribute.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, createElement as h } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { CardReplyBackdrop, REPLY_SKY_HOLD } from '../card-reply-chip'
+import { CardReplyBackdrop } from '../card-reply-chip'
 import { FOCUS_BACKDROP_CLASS } from '@/components/attention/column-focus-view'
 import { setReplyingCard } from '@/lib/chat/card-reply-focus'
-import { skyActivity } from '@/lib/sky/sky-activity'
 
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -41,12 +40,10 @@ describe('CardReplyBackdrop', () => {
     const el = backdrop()!
     for (const c of FOCUS_BACKDROP_CLASS.split(' ')) expect(el.classList.contains(c)).toBe(true)
     expect(el.classList.contains('z-[45]')).toBe(true)
-    expect(skyActivity.holds()).toContain(REPLY_SKY_HOLD)
     act(() => el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })))
     expect(off).toHaveBeenCalledTimes(1)
     act(() => setReplyingCard(null))
     expect(backdrop()).toBeNull()
-    expect(skyActivity.holds()).not.toContain(REPLY_SKY_HOLD)
   })
 
   it('what rises over it, and what stops stacking meanwhile, is keyed off <html>', async () => {

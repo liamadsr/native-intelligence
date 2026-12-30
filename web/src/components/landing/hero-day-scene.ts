@@ -135,7 +135,7 @@ export const dotRadius = (hour: number, leap: number) => mix(Math.max(DOT.r * 0.
 const hangs = (hour: number) => hour > 19 && hour < 27
 
 // ─── The sky ────────────────────────────────────────────────────────────────
-// The app's own colours by the sun's height (lib/sky/palette.ts, PHOTO_STOPS):
+// Its colours by the sun's height:
 // zenith, upper, lower, horizon, sun.
 type Rgb = [number, number, number]
 const rgb = (hex: string): Rgb => [parseInt(hex.slice(1, 3), 16) / 255, parseInt(hex.slice(3, 5), 16) / 255, parseInt(hex.slice(5, 7), 16) / 255]

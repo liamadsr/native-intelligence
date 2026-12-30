@@ -52,8 +52,7 @@ describe('a demo page sends nothing of the app’s to our server', () => {
       expect(isDemoRequest('/demo/app', origin, path), path).toBe(true)
     }
   })
-  it('lets the public page’s own sky through, and anything on another host', () => {
-    expect(isDemoRequest('/demo/app', origin, '/api/sky?tz=UTC')).toBe(false)
+  it('lets anything on another host through, and the page’s own files', () => {
     expect(isDemoRequest('/demo/app', origin, 'https://database.example/rest/v1/contact')).toBe(false)
     expect(isDemoRequest('/demo/app', origin, '/_next/static/chunk.js')).toBe(false)
   })

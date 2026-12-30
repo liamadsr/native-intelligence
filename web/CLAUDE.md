@@ -205,8 +205,7 @@ new UI in **Full width** first, then once in **Floating**. A phone (under `md`) 
     are 28px with a 17px icon.
   - A capture starts from the chat field's "+" menu and shows as a timer in that field.
 - **Floating** is the first look, kept as a choice: glass panels over a background.
-- **Backgrounds** (`src/lib/app-background.ts`) are kept per layout: Full width starts with none,
-  Floating with the sky.
+- **Backgrounds** (`src/lib/app-background.ts`) are kept per layout: both start with none.
 - **The public pages' demo** (`src/app/demo`, `src/components/demo`) runs this same app.
   `components/theme-script.tsx` picks its layout, and its crops (`demo-screens.ts`) and pictures
   (`public/screens/demo`) are measured for that one: change them together.

@@ -56,7 +56,6 @@
 import { QUIET_HEADERS, USAGE_LIMIT_ERROR } from '@/lib/no-ai'
 import { AGENT_NOT_SET_UP_MESSAGE, FREE_ACCOUNT_REASON } from '@/lib/billing/free-account'
 import { browserTimeZone } from '@/lib/chat-cards/calendar'
-import { currentSurroundings } from '@/lib/sky/surroundings'
 import { turnRouteSignals, type TurnRouteSignals } from '@/lib/ai/model-route'
 import type { ChatTransport, UIMessage, UIMessageChunk, UserContent } from 'ai'
 import { canHandOver, handOverStream, type HandOverRequest, type HandOverStreamDeps } from './hand-over-stream'
@@ -1487,7 +1486,6 @@ export class EveChatTransport implements ChatTransport<UIMessage> {
         options,
         this.cardContext(),
         browserTimeZone(),
-        this.opts.getCardContext ? currentSurroundings() : null,
         turnRouteSignals(userText, readChatFiles(options)),
       )
     }
@@ -1519,8 +1517,7 @@ export class EveChatTransport implements ChatTransport<UIMessage> {
     //     src/lib/ai/model-route.ts) — NOT in the token. A bad/absent ctx
     //     degrades to an empty turn context on the spec route, never a 500.
     // Every chat says what zone the person is in: the chat's clock reads in
-    // it (and a calendar card's days). A chat that draws cards (the main
-    // chat) also sends the person's local conditions (lib/sky/surroundings.ts).
+    // it (and a calendar card's days).
     const ctx = await turnContext()
 
     // 3 — get-or-create the durable eve session (continues across turns). Refresh
@@ -2986,10 +2983,9 @@ export class EveChatTransport implements ChatTransport<UIMessage> {
     const options = { body: req.body }
     const mainChat = !!this.opts.getCardContext
     const timeZone = mainChat ? browserTimeZone() : null
-    const surroundings = mainChat ? currentSurroundings() : null
     const signals = turnRouteSignals(text)
     // The cards as they are now, and again once the card in front has settled (mintSteer), as a send does.
-    const encodeCtx = () => encodeTurnContext(options, this.cardContext(), timeZone, surroundings, signals)
+    const encodeCtx = () => encodeTurnContext(options, this.cardContext(), timeZone, signals)
     const steer: PendingSteer = {
       id: req.id,
       message: eveUserContent(text, [], readReplyNotes(options)),
@@ -3866,15 +3862,8 @@ export function encodeTurnContext(
   options: { body?: unknown },
   cards?: unknown[],
   timeZone?: string | null,
-  surroundings?: object | null,
   route?: TurnRouteSignals | null,
 ): string {
-  if (surroundings) {
-    // The person's local conditions (the main chat): the spec route checks
-    // them and the model hears them only when they changed.
-    const sent = readSystemContext(options)
-    options = { ...options, body: { ...((options.body as Record<string, unknown> | undefined) ?? {}), systemContext: { ...(sent ?? {}), surroundings } } }
-  }
   if (timeZone) {
     // The browser's IANA zone (every chat): the zone of the chat's clock and
     // of a calendar card's days, so show and read_card count the days it draws.

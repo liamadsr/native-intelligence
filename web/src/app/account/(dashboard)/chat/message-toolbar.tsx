@@ -23,7 +23,7 @@
  * Hosts without Reply and React (a run chat, a teammate chat, the capture's
  * call chat) have no bar: their row under the reply keeps Copy.
  *
- * Its own surface, so it never takes the sky's ink (data-on-sky). Absolute
+ * Its own surface, so it never takes the background's ink (data-on-backdrop). Absolute
  * in the reply's column; hidden, it takes no pointer, so the message above it
  * stays clickable. It stays up while its menu or its picker is open
  * (`data-actions-pinned`).

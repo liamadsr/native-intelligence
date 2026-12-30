@@ -4,7 +4,7 @@ import ChatReplyPreview from './chat-reply-preview'
 /**
  * A reply in the chat thread, drawn standalone — DEV ONLY (GEN-353): a reply
  * to a whole message and one to words selected in it, each with its frosted
- * capsule and ┐ (chat-reply-preview.tsx), on the sky, for a screenshot
+ * capsule and ┐ (chat-reply-preview.tsx), on the plain background, for a screenshot
  * without signing in.
  *
  * Outside /account, as /dev/knowledge-map: the proxy matcher only covers

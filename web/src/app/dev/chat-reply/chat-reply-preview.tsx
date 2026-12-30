@@ -3,8 +3,7 @@
 /**
  * The main chat's thread as ChatPanel draws it (chat-panel.tsx): the real
  * ChatMessageList in the reading column, Reply and React from the host
- * (no-ops here) and the sky's ink. The sky behind is the public one
- * (MarketingSky). Two replies (reply-link.ts), each with a frosted capsule
+ * (no-ops here) and the chat's ink, on the plain background. Two replies (reply-link.ts), each with a frosted capsule
  * stacked on it at the right and the compact ┐ beside it:
  *   1. to a whole message: the capsule is its copy;
  *   2. to words selected in one: the capsule holds those words.
@@ -12,8 +11,7 @@
 import type { UIMessage } from '@ai-sdk/react'
 import { ChatMessageList } from '@/app/account/(dashboard)/chat/chat-message-list'
 import { MessageInteractionsContext, type MessageInteractions } from '@/app/account/(dashboard)/chat/message-interactions'
-import { OnSkyContext } from '@/components/sky/on-sky'
-import { MarketingSky } from '@/components/sky/marketing-sky'
+import { OnBackdropContext } from '@/lib/chat/on-backdrop'
 import { messageReplyMetadata, messageQuoteText } from '@/lib/chat/message-reply'
 
 const LAUNCH =
@@ -40,14 +38,13 @@ const INTERACTIONS: MessageInteractions = { reply: () => {}, react: () => {}, re
 export default function ChatReplyPreview() {
   return (
     <>
-      <MarketingSky />
       <main className="flex min-h-dvh flex-col justify-end py-10">
         <MessageInteractionsContext.Provider value={INTERACTIONS}>
-          <OnSkyContext.Provider value>
+          <OnBackdropContext.Provider value>
             <div className="chat-reading-col flex w-full flex-col gap-4 px-5">
               <ChatMessageList messages={MESSAGES} latestUserMessageId="dev-u2" userAvatarUrl={null} userInitials="LA" />
             </div>
-          </OnSkyContext.Provider>
+          </OnBackdropContext.Provider>
         </MessageInteractionsContext.Provider>
       </main>
     </>

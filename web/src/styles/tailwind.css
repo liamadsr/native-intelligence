@@ -1145,30 +1145,45 @@ mark[data-comment-id].active {
      it too. The percentage is of the box the token is used in. */
   --chat-reading-width: min(90%, var(--chat-reading-max));
 }
-/* Ink for what sits right on the app's sky (the chat's day lines, a
-   message's time, a reply's hook and its Copy / Read aloud / thumbs: Liam,
-   10-18). The theme alone can't say what's behind them (the sky is the
-   weather: in the light theme light by day and deep blue at night; in the
-   dark theme exposed for the dark), so the ink follows the sky's own tone,
-   which its controller marks on <html> (src/lib/sky/sky-tone.ts); with no
-   sky, the theme's muted foreground. An HSL triplet, used as
-   hsl(var(--sky-ink) / alpha). */
+/* Ink for what sits right on the app's background (the chat's day lines, a
+   message's time, a reply's hook and its Copy / Read aloud / thumbs): the
+   theme's own foreground, softened where it's used, so small words hold 4.5:1
+   on the plain background in both themes. An HSL triplet, used as
+   hsl(var(--chat-ink) / alpha). */
 :root {
-  --sky-ink: var(--muted-foreground);
+  --chat-ink: var(--foreground);
 }
-html[data-sky-tone='light'] {
-  --sky-ink: 222 28% 24%;
-}
-html[data-sky-tone='dark'] {
-  --sky-ink: 220 40% 96%;
-}
-/* What a reply leaves straight on the sky with no bubble behind it (its
-   Copy / Read aloud / thumbs, "via", "Stopped": data-on-sky, marked only in
-   the main chat, components/sky/on-sky.ts) takes the same plain ink as the
+/* What a reply leaves straight on the background with no bubble behind it (its
+   Copy / Read aloud / thumbs, "via", "Stopped": data-on-backdrop, marked only
+   in the main chat, lib/chat/on-backdrop.ts) takes the same plain ink as the
    day line's times. Unlayered, so it wins over their text-muted-foreground;
    a ghost button's hover still sets its own colour on its chip. */
-html[data-sky-tone] [data-on-sky] {
-  color: hsl(var(--sky-ink) / 0.7);
+[data-on-backdrop] {
+  color: hsl(var(--chat-ink) / 0.7);
+}
+/* Over the person's own photo or a see-through window nobody knows what's
+   behind the words: full ink, with a halo of the theme's background. */
+html:is([data-app-bg='custom'], [data-app-bg='glass']) :is([data-on-backdrop], [data-chat-day-line] > span, [data-message-time]) {
+  color: hsl(var(--chat-ink));
+}
+html:is([data-app-bg='custom'], [data-app-bg='glass']) :is([data-on-backdrop], [data-chat-day-line], [data-message-time], [data-chat-greeting], [data-reply-document]) {
+  text-shadow:
+    0 0 1px hsl(var(--background)),
+    0 0 2px hsl(var(--background)),
+    0 0 4px hsl(var(--background)),
+    0 0 8px hsl(var(--background)),
+    0 0 8px hsl(var(--background)),
+    0 0 16px hsl(var(--background));
+}
+/* The person's own bubble and a quoted message's capsule are thin glass: solid
+   enough there to carry their words over a photo as dark as the ink. (The wide
+   layout's own bubble has a solid colour of its own.) */
+html:is([data-app-bg='custom'], [data-app-bg='glass']):not([data-app-layout='wide']) .chat-user-bubble,
+html:is([data-app-bg='custom'], [data-app-bg='glass']) [data-reply-capsule] {
+  background-color: hsl(var(--background) / 0.85);
+}
+html:is([data-app-bg='custom'], [data-app-bg='glass']) :is([data-on-backdrop] svg, [data-thread-hook]) {
+  filter: drop-shadow(0 0 2px hsl(var(--background))) drop-shadow(0 0 2px hsl(var(--background)));
 }
 .chat-reading-col {
   /* The reading column is `min(90% of the chat strip, 634px)`. The strip is
@@ -1328,9 +1343,8 @@ html[data-sky-tone] [data-on-sky] {
      this line that shows randomly as you hover over different documents or
      projects"): hovering redraws part of the page, and Chromium redrew the
      blurred backdrop for that part only, so a band of it came out lighter
-     than the rest, edged with a straight line across the page. The sky
-     behind a page in front is held still (sky-activity's `full` hold) and
-     soft, so the blur showed almost nothing anyway. */
+     than the rest, edged with a straight line across the page. What's
+     behind a page in front is soft, so the blur showed almost nothing anyway. */
   html[data-app-rail] .card-page-layer [data-card-glass] {
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
@@ -1488,45 +1502,6 @@ html[data-desktop] :is(.overflow-y-auto, .overflow-auto, .overflow-x-auto) {
   .shimmer-text {
     animation: none;
   }
-}
-
-/* ── Sky pages ────────────────────────────────────────────────────────────
-   The developer previews (app/dev) have the live sky behind them
-   (components/sky/marketing-sky.tsx); the public pages had it until
-   2026-12-28 and are on the plain background now. It is a fixed layer at
-   z -10 in the root stacking context, so <body>'s own
-   fill (bg-background, and fumadocs' base rule on the blog and docs) would
-   paint over it: transparent while it's mounted, with <html>'s background
-   still under the sky.
-
-   Text sits right on the sky, which is washed toward the page background
-   (lib/sky/marketing-sky.ts MARKETING_SKY_WASH) so it holds 4.5:1. The
-   muted grey can't on its own (it is tuned for a flat white or near-black
-   page), so on these pages it is a stronger grey and the wash does the rest:
-   22% in the light theme (the light sky's night is a deep navy, its stormy
-   corners darkest: lib/sky/__tests__/marketing-sky.test.ts measures it), 80%
-   in the dark one, for the site's own colours and fumadocs' alike.
-   Tailwind's `--color-*` are computed on :root, so the override is on them. */
-body:has([data-marketing-sky]) {
-  background-color: transparent;
-  --color-muted-foreground: hsl(0 0% 22%);
-  --color-fd-muted-foreground: hsl(0 0% 22%);
-}
-.dark body:has([data-marketing-sky]) {
-  --color-muted-foreground: hsl(0 0% 80%);
-  --color-fd-muted-foreground: hsl(0 0% 80%);
-}
-/* fumadocs sets the dark sidebar's own muted grey on its id (neutral.css). */
-.dark body:has([data-marketing-sky]) #nd-sidebar {
-  --color-fd-muted-foreground: hsl(0 0% 80%);
-}
-/* Docs: the open sidebar is a column of the page, so the sky shows through
-   it like the rest (no vertical band); its text holds 4.5:1 on the washed
-   sky with the greys above. A collapsed sidebar that slides out over the
-   page on hover, the mobile drawer, and the sticky header the page scrolls
-   under keep their own fills: they cover content, so they stay chrome. */
-body:has([data-marketing-sky]) #nd-sidebar[data-collapsed='false'] {
-  background-color: transparent;
 }
 
 /* The chat box sizes itself to its text (PromptInputTextarea, data-autosize):

@@ -22,19 +22,15 @@
  * the thread behind it, never the chip. It arrives flying from the card
  * Reply was pressed on (card-reply-flight.ts), landing before its first paint.
  */
-import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react'
+import { useLayoutEffect, useRef, type ReactNode } from 'react'
 import { X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { FOCUS_BACKDROP_CLASS } from '@/components/attention/column-focus-view'
 import { SentenceIcon } from '@/components/attention/sentence-icon'
 import { dismissReplyingCard, useReplyFocus } from '@/lib/chat/card-reply-focus'
 import { landCardReplyFlight } from '@/lib/chat/card-reply-flight'
-import { skyActivity } from '@/lib/sky/sky-activity'
 import type { CardReplyRef } from '@/lib/chat/card-reply'
 import { ThreadHook } from './thread-hook'
-
-/** The sky-activity hold kept while the chat's Reply blur is up. */
-export const REPLY_SKY_HOLD = 'card-reply-focus'
 
 /** The composer's placeholder while a card waits. */
 export const CARD_REPLY_PLACEHOLDER = 'Reply to message'
@@ -140,7 +136,7 @@ export function CardReplyChip({
  * (the message's metadata: card-reply.ts cardReplyMetadata): the same card as
  * the chip, right-aligned and set in from the bubble's edge, with the ┐ hook
  * (thread-hook.tsx) down to the words it went with. No backdrop blur (the
- * thread scrolls over the sky: a blur per quote would redraw on every scroll).
+ * thread scrolls over the background: a blur per quote would redraw on every scroll).
  */
 export function CardReplyQuote({ card }: { card: CardReplyRef }) {
   return (
@@ -159,16 +155,10 @@ export function CardReplyQuote({ card }: { card: CardReplyRef }) {
  * when you click on one of the For you items"). In the shell, over the top
  * bar; the composer and the column are raised over it while
  * CARD_REPLY_FOCUS_ATTR is set (card-reply-focus.ts). A press on it takes the
- * chip off; the sky holds still behind it (a full-window backdrop-filter is
- * costly over the moving sky in WebKit).
+ * chip off.
  */
 export function CardReplyBackdrop() {
   const on = useReplyFocus()
-  useEffect(() => {
-    if (!on) return
-    skyActivity.setHold(REPLY_SKY_HOLD, true)
-    return () => skyActivity.setHold(REPLY_SKY_HOLD, false)
-  }, [on])
   if (!on) return null
   return (
     <div

@@ -8,12 +8,9 @@ import { MainChatProvider } from './main-chat/main-chat-context'
 import { MainChatHost, RecordingNavigateBridge } from './main-chat/main-chat-host'
 import { TopBar } from './top-bar/top-bar'
 import { PixelCanvas } from './backdrop/pixel-canvas'
-import { useBackdropMotionKind } from '@/components/sky/sky-gate'
+import { useBackdropDots } from './backdrop/use-backdrop-dots'
 import { WindowBackdropSync } from '@/components/window-backdrop-sync'
-import { GreetingNameProvider } from '@/components/sky/conditions-line'
-import { startSkyFeed } from '@/lib/sky/sky-state'
-import { SkyDevPanelMount } from '@/components/sky/sky-dev-panel-mount'
-import { lazyComponent } from '@/lib/lazy-component'
+import { GreetingNameProvider } from './chat/chat-greeting'
 import { CardReplyBackdrop } from './chat/card-reply-chip'
 import { INSET_LEFT_VAR, INSET_RIGHT_VAR, RightSidePanel, rightPanelWidthCss, useSidePanelPlan, useSidePanelState } from './side-panels/side-panels'
 import { PagePanelHost } from './page-panel/page-panel'
@@ -158,23 +155,9 @@ function DashboardTopBar() {
   )
 }
 
-/** The live sky's WebGL module, fetched only when the sky is the background. */
-const SkyCanvas = lazyComponent(() => import('@/components/sky/sky-canvas').then((m) => m.SkyCanvas))
-
-/**
- * What moves in the shell backdrop: the live sky when it's the background
- * (Preferences → Background → Sky, the default), the dotted twinkle
- * otherwise. Nothing until the client knows which (the server and hydration
- * can't), so neither starts only to be swapped out; the plain backdrop
- * colour shows meanwhile. Also starts the one sky-state fetch the whole app
- * reads (useSkyState), whichever background is on.
- */
+/** What moves in the shell backdrop: the dotted twinkle, where the background has it (use-backdrop-dots.ts). */
 function BackdropMotion() {
-  const kind = useBackdropMotionKind()
-  useEffect(() => startSkyFeed(), [])
-  if (kind === 'sky') return <SkyCanvas />
-  if (kind === 'dots') return <PixelCanvas opacity={0.4} />
-  return null
+  return useBackdropDots() ? <PixelCanvas opacity={0.4} /> : null
 }
 
 /**
@@ -634,8 +617,7 @@ export function DashboardShell({
               aria-hidden
               className="app-bg-custom app-bg-custom-dark pointer-events-none absolute inset-0 z-0 hidden bg-cover bg-center bg-no-repeat dark:block"
             />
-            {/* The sky (or the dots) spans the main chat and top bar, behind
-                the chat. */}
+            {/* The dots span the main chat and top bar, behind the chat. */}
             <BackdropMotion />
           </div>
 
@@ -646,7 +628,7 @@ export function DashboardShell({
           {/* The wide layout's chat header and its edge to drag (Preferences → Layout): nothing in the floating one. */}
           <ChatSizeControls />
           {/* Below the top bar: the full-bleed main chat. */}
-          {/* The name the empty chat greets the person by (conditions-line.tsx). */}
+          {/* The name the empty chat greets the person by (chat/chat-greeting.tsx). */}
           <GreetingNameProvider value={name}>
             <ChatRow avatarUrl={avatarUrl} initials={initials} />
           </GreetingNameProvider>
@@ -662,10 +644,6 @@ export function DashboardShell({
               are (lib/toast.tsx).
               Auto-hides inside the desktop app. */}
           <DesktopNudgeToast />
-
-          {/* Dev only: the floating sky preview (Settings → Developer → Sky
-              preview). Renders nothing in production. */}
-          <SkyDevPanelMount />
         </div>
       {/* Every workspace, behind the app: "View all workspaces" sends the
           shell above into the background (see WorkspacesVeil). A sibling of
