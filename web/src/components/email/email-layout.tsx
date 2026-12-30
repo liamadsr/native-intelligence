@@ -60,7 +60,7 @@ import type { EmailReplyRequest } from '@/lib/email/reply-in-chat'
 import { getJsonOnce } from '@/lib/email/inflight-get'
 import { publishMailCard, unpublishMailCard } from '@/components/chat-cards/mail-card-controls'
 import { popoverLayerOpen } from '@/components/chat-cards/outside-card-press'
-import { MAIL_FOLDER_ENTRIES as folders, type FolderCounts } from './mail-folders'
+import { besideMail, MAIL_FOLDER_ENTRIES as folders, type FolderCounts } from './mail-folders'
 import { ScheduledList } from './scheduled-list'
 import { useOwnSubnavShown } from '@/app/account/(dashboard)/page-panel/subnav-on-screen'
 import { followUpChoices } from '@/lib/email/returns'
@@ -68,7 +68,10 @@ import { mailLanesOn } from '@/lib/email/mail-lanes-flag'
 import { looksPastInbox } from '@/lib/email/lane-view'
 import { LanesView } from './lanes/lanes-view'
 import { MailLanesSetting } from './lanes/mail-lanes-setting'
+import { ScheduledRows } from './lanes/scheduled-rows'
+import { useFolderMail } from './lanes/use-folder-mail'
 import { useMailView } from './lanes/use-mail-view'
+import { searchedFolder, type FolderPlace } from '@/lib/email/folder-view'
 import { useProjectNames } from './lanes/use-project-names'
 import { useLanes, type LaneThread } from './lanes/use-lanes'
 import { senderName } from '@/lib/email/lane-words'
@@ -198,6 +201,7 @@ export function EmailLayout({ onReplyRequest, card }: EmailLayoutProps) {
   // Trash. Picking a folder clears it, and so does the sub-nav leaving: the
   // card never keeps a filter nothing on screen shows.
   const [labelId, setLabelId] = useState<string | null>(null)
+  const [labelName, setLabelName] = useState<string | null>(null)
   const [importStatus, setImportStatus] = useState<string | null>(null)
   const listSetThreadsRef = useRef<React.Dispatch<React.SetStateAction<EmailThread[]>> | null>(null)
   // Realtime header refills (no stored mail: a row's subject is fetched live):
@@ -409,7 +413,18 @@ export function EmailLayout({ onReplyRequest, card }: EmailLayoutProps) {
     return listed ? row.folder !== 'inbox' : row.folder === 'inbox' && row.is_unread === true
   }
 
-  const inLanes = newMail && (activeFolder === 'inbox' || activeFolder === 'snoozed') && !labelId
+  const inLanes = newMail
+  /** The lanes, or a saved view of the mail: Mail's inbox, and nothing searched for. */
+  const scheduledList = newMail && activeFolder === 'scheduled' && !labelId
+  const words = search.trim()
+  const folderPlace = useMemo<FolderPlace | null>(() => {
+    if (!newMail || scheduledList) return null
+    // The mailbox answers two letters or more.
+    if (words.length > 1) return { kind: 'search', id: words, name: words, within: searchedFolder(labelId ? 'all' : activeFolder) }
+    if (labelId) return { kind: 'tag', id: labelId, name: labelName ?? 'this' }
+    if (activeFolder === 'inbox' || activeFolder === 'snoozed') return null
+    return { kind: 'folder', id: activeFolder, name: folders.find((f) => f.id === activeFolder)?.label ?? 'Mail' }
+  }, [newMail, scheduledList, words, labelId, labelName, activeFolder])
   // What is done to an email shows in a saved view's rows too (use-mail-view.ts).
   const mirror = useRef<((change: (rows: LaneThread[]) => LaneThread[]) => void) | null>(null)
   const lanes = useLanes({ on: inLanes, accountIds: filterAccountIds, refreshKey, mirror })
@@ -417,7 +432,7 @@ export function EmailLayout({ onReplyRequest, card }: EmailLayoutProps) {
   // A saved view, or a filter that names a folder, looks at all the mail and not at one lane.
   const pastInbox = looksPastInbox(config.filters)
   const mailView = useMailView({
-    on: inLanes && activeFolder === 'inbox' && (!!activeViewId || pastInbox),
+    on: inLanes && activeFolder === 'inbox' && !folderPlace && (!!activeViewId || pastInbox),
     config,
     activeViewId,
     accountIds: filterAccountIds,
@@ -425,10 +440,15 @@ export function EmailLayout({ onReplyRequest, card }: EmailLayoutProps) {
     known: lanes.threads,
     unreadOnly,
   })
+  const folderMail = useFolderMail({ place: folderPlace, accountIds: filterAccountIds, unreadOnly, version: lanes.version + refreshKey, known: lanes.threads })
   const changeView = mailView.change
+  const changeFolder = folderMail.change
   useEffect(() => {
-    mirror.current = changeView
-  }, [changeView])
+    mirror.current = (next) => {
+      changeView(next)
+      changeFolder(next)
+    }
+  }, [changeView, changeFolder])
   const projectNames = useProjectNames(inLanes && [config.grouping, config.sub_grouping].some((g) => g?.field === 'linked_project_id'))
   // Back to a lane: out of the saved view, and of the folder it was filtered to.
   const pickLane = useCallback((id: string) => {
@@ -440,12 +460,10 @@ export function EmailLayout({ onReplyRequest, card }: EmailLayoutProps) {
   const snoozedCount = newMail && lanes.ready ? lanes.threads.filter((t) => t.back && !t.back.now).length : undefined
   // What patches and drops a row reaches the lanes, as it does the list it stands in for.
   const setLaneThreads = lanes.setThreads
-  // With no mail at all, the plain list stands there and takes them itself.
-  const noLaneMail = lanes.ready && lanes.threads.length === 0
   inLanesRef.current = inLanes
   useEffect(() => {
-    if (inLanes && !search && !noLaneMail) listSetThreadsRef.current = setLaneThreads
-  }, [inLanes, search, noLaneMail, setLaneThreads])
+    if (inLanes) listSetThreadsRef.current = setLaneThreads
+  }, [inLanes, setLaneThreads])
 
   // Poll sync status to detect background imports (drives the spinning Sync
   // button + its tooltip).
@@ -753,12 +771,17 @@ export function EmailLayout({ onReplyRequest, card }: EmailLayoutProps) {
   }, [])
 
   const handleFolderChange = useCallback((folder: string) => {
+    // What was searched for is in every folder: a folder is out of it.
+    if (newMail) {
+      setSearch('')
+      searchInputRef.current?.fold()
+    }
     setActiveFolder(folder)
     setSelectedThread(null)
     setLabelId(null)
     // Scheduled lists no threads: j/k have nothing to move through there.
     if (folder === 'scheduled') setThreads([])
-  }, [])
+  }, [newMail])
 
   const handleThreadsLoaded = useCallback((list: EmailThread[]) => {
     setThreads(list)
@@ -822,13 +845,18 @@ export function EmailLayout({ onReplyRequest, card }: EmailLayoutProps) {
       counts: snoozedCount === undefined ? counts : { ...counts, snoozed: snoozedCount },
       setFolder: handleFolderChange,
       setAccounts: setFilterAccountIds,
-      setLabel: (id) => {
+      setLabel: (id, name) => {
         setLabelId(id)
+        setLabelName(name ?? null)
+        if (newMail) {
+          setSearch('')
+          searchInputRef.current?.fold()
+        }
         if (id) setSelectedThread(null)
       },
       show: () => cardRef.current?.show?.(),
     })
-  }, [cardId, activeFolder, filterAccountIds, labelId, counts, snoozedCount, handleFolderChange])
+  }, [cardId, activeFolder, filterAccountIds, labelId, counts, snoozedCount, handleFolderChange, newMail])
   useEffect(() => (cardId ? () => unpublishMailCard(cardId) : undefined), [cardId])
 
   // The list's total, for the card's count.
@@ -941,7 +969,7 @@ export function EmailLayout({ onReplyRequest, card }: EmailLayoutProps) {
       // Esc with the focus nowhere (the row just pressed gave way to the
       // thread): the Mail page in front still closes its thread. A menu or a
       // dialog that is open takes that Esc itself.
-      return (e.key === 'Escape' || inLanesRef.current) && e.target === document.body && cardRef.current?.fullScreen === true && !popoverLayerOpen()
+      return (inLanesRef.current ? besideMail(e.target) : e.key === 'Escape' && e.target === document.body) && cardRef.current?.fullScreen === true && !popoverLayerOpen()
     }
     const pageOwns = (e: KeyboardEvent) => isWindowFocusedRef.current && !inChatCard(e.target)
 
@@ -962,6 +990,11 @@ export function EmailLayout({ onReplyRequest, card }: EmailLayoutProps) {
 
       switch (e.key) {
         case 'c':
+          // Mail's own key: the app's Create list doesn't hear it as well.
+          if (newMail) {
+            e.preventDefault()
+            e.stopPropagation()
+          }
           document.dispatchEvent(new Event('open-create-email'))
           break
         case 'Escape':
@@ -1006,6 +1039,9 @@ export function EmailLayout({ onReplyRequest, card }: EmailLayoutProps) {
         case 'f':
           if (selectedThread) threadKeyActionsRef.current?.forward()
           break
+        case 's':
+          if (newMail && selectedThread) threadKeyActionsRef.current?.star?.()
+          break
         case 'u':
           if (selectedThread) markOpenThreadUnread()
           break
@@ -1029,7 +1065,7 @@ export function EmailLayout({ onReplyRequest, card }: EmailLayoutProps) {
       document.removeEventListener('keydown', handleSearchShortcut, true)
       window.removeEventListener('keydown', handleKeyDown)
     }
-  }, [selectedThread, canGoNext, canGoPrev, handleNextThread, handlePrevThread, isCard, markOpenThreadUnread])
+  }, [selectedThread, canGoNext, canGoPrev, handleNextThread, handlePrevThread, isCard, newMail, markOpenThreadUnread])
 
   const accountFilter = (
     <AccountFilterDropdown
@@ -1085,11 +1121,16 @@ export function EmailLayout({ onReplyRequest, card }: EmailLayoutProps) {
     </Select>
   )
 
+  // What is found takes the place of the email that was open.
+  const findMail = (words: string) => {
+    setSearch(words)
+    if (words) setSelectedThread(null)
+  }
   const searchBox = (
     <ExpandableSearch
       ref={searchInputRef}
       value={search}
-      onChange={setSearch}
+      onChange={newMail ? findMail : setSearch}
       placeholder="Search mail…"
       label="Search mail"
     />
@@ -1157,7 +1198,8 @@ export function EmailLayout({ onReplyRequest, card }: EmailLayoutProps) {
   unansweredRef.current = laneOpen && openThread?.back?.now && openThread.back.kind === 'follow_up' ? { waitLonger, stopWaiting } : null
   // Needs you is where a lane's email stands for now: its chip says whose it is.
   const laneName = (id: string | null | undefined) => lanes.lanes.find((l) => l.id === id)?.name ?? null
-  const openedFrom = !inLanes || search ? (folders.find((f) => f.id === activeFolder)?.label ?? 'Mail')
+  const openedFrom = folderMail.on ? (folderPlace!.kind === 'search' ? 'Search' : folderPlace!.name)
+    : !inLanes ? (folders.find((f) => f.id === activeFolder)?.label ?? 'Mail')
     : activeFolder === 'snoozed' ? 'Snoozed'
     : mailView.on ? (views.find((v) => v.id === activeViewId)?.name ?? 'Inbox')
     : (laneName(lane) ?? 'Inbox')
@@ -1192,7 +1234,8 @@ export function EmailLayout({ onReplyRequest, card }: EmailLayoutProps) {
         lane: laneName(openThread?.lane === 'snoozed' ? openThread?.home : openThread?.lane),
         home: laneName(openThread?.home ?? openThread?.lane),
         back: openThread?.back ?? null,
-        inSpam: openThread?.folder === 'spam',
+        inSpam: (openThread ?? selectedThread).folder === 'spam',
+        onUnread: markOpenThreadUnread,
         followUpDays: lanes.followUpDays,
         inFront: () => (isCard ? cardRef.current?.fullScreen === true && !popoverLayerOpen() : isWindowFocusedRef.current),
         others: othersOfThem,
@@ -1200,6 +1243,7 @@ export function EmailLayout({ onReplyRequest, card }: EmailLayoutProps) {
         ...(laneOpen && openThread ? {
           snoozing,
           onSnooze: () => rootRef.current?.dispatchEvent(new Event('ni:mail-snooze')),
+          ...(openThread.folder === 'inbox' && !openThread.back ? { onMove: () => rootRef.current?.dispatchEvent(new Event('ni:mail-move')) } : {}),
           onWait: waitLonger,
           onStopWaiting: stopWaiting,
         } : {}),
@@ -1236,7 +1280,7 @@ export function EmailLayout({ onReplyRequest, card }: EmailLayoutProps) {
     }
     const headerControls = (
       <CardHeaderSlot side="right">
-        <div data-mail-header-controls="" className="flex items-center gap-1.5">
+        <div data-mail-header-controls="" data-lanes={newMail ? '' : undefined} className="flex items-center gap-1.5">
           <button
             type="button"
             aria-pressed={unreadOnly}
@@ -1267,7 +1311,7 @@ export function EmailLayout({ onReplyRequest, card }: EmailLayoutProps) {
       return (
         <div ref={rootRef} className="ph-no-capture flex h-full flex-col" data-mail-card="">
           <CardHeaderTitle>
-            <MailTitle folder={activeFolder} accounts={filterAccountIds} onAccounts={setFilterAccountIds} onFolder={ownNavHidden ? undefined : handleFolderChange} />
+            <MailTitle folder={activeFolder} name={labelId ? labelName : null} accounts={filterAccountIds} onAccounts={setFilterAccountIds} onFolder={ownNavHidden ? undefined : handleFolderChange} />
           </CardHeaderTitle>
           {headerControls}
           <div className="min-h-0 flex-1">
@@ -1275,7 +1319,7 @@ export function EmailLayout({ onReplyRequest, card }: EmailLayoutProps) {
               model={lanes}
               lane={lane}
               onLane={pickLane}
-              bar={activeFolder === 'snoozed' ? null : (
+              bar={(
                 <ViewToolbar
                   embedded
                   alignToContent
@@ -1309,11 +1353,12 @@ export function EmailLayout({ onReplyRequest, card }: EmailLayoutProps) {
               openId={selectedThread?.provider_thread_id ?? null}
               onOpen={openLaneThread}
               onListed={listLaneThreads}
-              search={search}
               onSearch={setSearch}
-              results={search ? threadList : null}
+              folder={folderMail}
+              oneAddress={filterAccountIds?.length === 1}
+              scheduled={scheduledList ? <ScheduledRows accountIds={filterAccountIds} refreshKey={refreshKey} search={search} onDrafts={() => handleFolderChange('drafts')} /> : null}
               rootRef={rootRef}
-              snoozed={activeFolder === 'snoozed'}
+              snoozed={activeFolder === 'snoozed' && !folderMail.on}
               onFolder={handleFolderChange}
               onLeave={leaveOpen}
               onSnoozing={setSnoozing}
@@ -1322,7 +1367,6 @@ export function EmailLayout({ onReplyRequest, card }: EmailLayoutProps) {
                 return !!unansweredRef.current
               }}
               threadActions={threadKeyActionsRef}
-              empty={threadList}
             />
             {threadDetail}
           </div>

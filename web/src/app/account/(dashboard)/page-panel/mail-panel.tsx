@@ -164,15 +164,16 @@ function MailPanelRows({
   const folderLit = (id: string) => !card.labelId && card.folder === id
   const pickFolder = (id: string) =>
     run((c) => {
-      if (!c.labelId && c.folder === id && inFront(c)) return
+      // In the new Mail the folder you are in is the way out of an open email or a search.
+      if (!mailLanesOn() && !c.labelId && c.folder === id && inFront(c)) return
       bringBack(c)
       c.setFolder(id)
     })
 
-  const pickLabel = (id: string) =>
+  const pickLabel = (id: string, name: string) =>
     run((c) => {
       bringBack(c)
-      c.setLabel(c.labelId === id ? null : id)
+      c.setLabel(c.labelId === id ? null : id, name)
     })
 
   const column = useNavColumn()
@@ -250,7 +251,7 @@ function MailPanelRows({
                   <Row
                     rowKey={`label:${label.id}`}
                     lit={card.labelId === label.id}
-                    onPress={() => pickLabel(label.id)}
+                    onPress={() => pickLabel(label.id, label.name)}
                     label={label.name}
                     glyph={<span data-mail-tag-dot="" className="size-2 rounded-full" style={{ backgroundColor: label.color }} />}
                   />

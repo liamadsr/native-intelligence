@@ -30,12 +30,15 @@ import { openTaskComposer } from '@/lib/create/open-create'
 import { emailTaskLabel, taskTitleFor } from '@/lib/entities/actions'
 import { anotherLayerOwnsKeys, SEQUENCE_MS, useModKeyLabel } from '@/lib/hotkeys'
 import { toast } from '@/lib/toast'
-import { MailRow, NeedRow, type RowDo } from './lane-row'
+import { folderEmpty, folderSays, folderSections } from '@/lib/email/folder-view'
+import { MailRow, NeedRow, type RowDo, type RowNote } from './lane-row'
 import { MailHints, SNOOZE_HINTS, type MailHint } from './mail-hints'
 import type { ThreadKeyActions } from '../email-thread-detail'
 import { MailKeys, MailOverlay, MailPicker, type PickItem } from './mail-overlay'
 import { FollowUpPicker, SnoozePicker } from './return-picker'
 import { threadUrl, type LanesModel, type LaneThread } from './use-lanes'
+import { besideMail } from '../mail-folders'
+import type { FolderMail } from './use-folder-mail'
 import type { MailView } from './use-mail-view'
 
 /** Rows of a group before "N more", and rows drawn at first in a long list. */
@@ -55,8 +58,10 @@ interface Section {
   cap?: number
   /** Inside the heading above it. */
   under?: boolean
-  /** Only the heading of the groups under it. */
-  count?: number
+  /** Only the heading of the groups under it, or more than are drawn; null: not known. */
+  count?: number | null
+  /** At the end of its heading. */
+  say?: string
 }
 
 const LIST_KEYS: readonly MailHint[] = [['J K', 'Move'], ['↵', 'Open'], ['E', 'Done'], ['H', 'Snooze']]
@@ -70,10 +75,13 @@ export interface LanesViewProps {
   onOpen: (t: LaneThread) => void
   /** The lane's emails in the order drawn (the open email's J and K). */
   onListed: (rows: LaneThread[]) => void
-  search: string
   onSearch: (text: string) => void
-  /** What a search found, in place of the lanes. */
-  results: ReactNode
+  /** A folder, a tag, or what a search found, in place of the lanes. */
+  folder: FolderMail
+  /** One of several addresses is picked: what was read says so. */
+  oneAddress?: boolean
+  /** Scheduled draws itself. */
+  scheduled: ReactNode
   /** The views bar, over the list (none over Snoozed). */
   bar: ReactNode
   /** What the bar says: its filters, order, groups and what a row shows. */
@@ -98,15 +106,20 @@ export interface LanesViewProps {
   onSnoozing?: (on: boolean) => void
   /** What can be done to the open email (email-thread-detail.tsx). */
   threadActions: RefObject<ThreadKeyActions | null>
-  /** Shown where there is no mail at all. */
-  empty: ReactNode
 }
+
+/** A folder's rows say what every row says: View settings are the lanes'. */
+const FOLDER_SHOWS: ReadonlySet<string> = new Set(['from_email', 'is_unread', 'is_starred', 'last_message_at'])
 
 /** Cards of a board's column whose subjects are read. */
 const BOARD_READ = 30
 
-export function LanesView({ model, lane, onLane, openId, onOpen, onListed, search, onSearch, results, bar, config, view, unreadOnly, names, onFind, rootRef, snoozed, onFolder, onLeave, onWaitLonger, onSnoozing, threadActions, empty }: LanesViewProps) {
-  const { lanes, threads, fill } = model
+export function LanesView({ model, lane, onLane, openId, onOpen, onListed, onSearch, folder, scheduled, bar, config, view: savedView, unreadOnly, names, onFind, rootRef, snoozed, onFolder, onLeave, onWaitLonger, onSnoozing, threadActions, oneAddress }: LanesViewProps) {
+  const { lanes, threads, fill, tidiedAt } = model
+  /** Rows the lanes don't hold stand here: a folder's, or a saved view's. */
+  const view = folder.on ? folder : savedView
+  const place = folder.on ? folder.place : null
+  const outside = snoozed || !!place || !!scheduled
   const [cursor, setCursor] = useState<string | null>(null)
   const [whole, setWhole] = useState<ReadonlySet<string>>(new Set())
   const [rows, setRows] = useState(PAGE_ROWS)
@@ -116,7 +129,7 @@ export function LanesView({ model, lane, onLane, openId, onOpen, onListed, searc
 
   const picked = snoozed ? 'snoozed' : lanes.some((l) => l.id === lane) ? lane : 'needs'
   const waiting = useMemo(() => threads.filter((t) => t.back && !t.back.now).sort((a, b) => Date.parse(a.back!.until) - Date.parse(b.back!.until)), [threads])
-  const shaped = !snoozed && (view.on || reshapes(config))
+  const shaped = !outside && (view.on || reshapes(config))
   const board = shaped && config.layout === 'board'
   const sections = useMemo<Section[]>(() => {
     const read = (rows: LaneThread[]) => (unreadOnly && !snoozed ? rows.filter((t) => t.is_unread) : rows)
@@ -126,6 +139,9 @@ export function LanesView({ model, lane, onLane, openId, onOpen, onListed, searc
         { id: 'follow_up', label: 'If nobody answers', rows: waiting.filter((t) => t.back!.kind === 'follow_up') },
         { id: 'snooze', label: 'On a date', rows: waiting.filter((t) => t.back!.kind === 'snooze') },
       ])
+    }
+    if (place) {
+      return folderSections(place, folder.rows, unreadOnly ? threads.filter((t) => t.is_unread) : threads, folder.total, !!tidiedAt && new Date(tidiedAt).toDateString() === new Date().toDateString())
     }
     const inLane = threads.filter((t) => t.lane === picked)
     if (shaped) {
@@ -146,7 +162,7 @@ export function LanesView({ model, lane, onLane, openId, onOpen, onListed, searc
       { id: 'earlier', label: 'Earlier', rows: inLane.filter((t) => !t.is_unread && !waits(t)) },
       { id: 'already', label: 'Already in Needs you', rows: threads.filter((t) => t.lane === 'needs' && t.home === picked) },
     ])
-  }, [snoozed, waiting, threads, picked, shaped, board, view.on, view.rows, config, unreadOnly, names])
+  }, [snoozed, place, folder.rows, folder.total, tidiedAt, waiting, threads, picked, shaped, board, view.on, view.rows, config, unreadOnly, names])
   /** Each section with the rows drawn of it, and all of them top to bottom. */
   const shown = useMemo(() => {
     // A board draws all its cards; the live subjects are read for the first of each column.
@@ -186,16 +202,16 @@ export function LanesView({ model, lane, onLane, openId, onOpen, onListed, searc
   }, [])
   const pickLane = onLane
   // Another lane or view, from its pill or its key: from the top.
-  const place = `${picked}|${view.on ? view.id : ''}`
-  const placeRef = useRef(place)
+  const standing = `${picked}|${view.on ? view.id : ''}`
+  const placeRef = useRef(standing)
   useEffect(() => {
-    if (placeRef.current === place) return
-    placeRef.current = place
+    if (placeRef.current === standing) return
+    placeRef.current = standing
     setCursor(null)
     setRows(PAGE_ROWS)
     setWhole(new Set())
     scroller.current?.scrollTo({ top: 0 })
-  }, [place])
+  }, [standing])
 
   const { done, putOff } = model
   /** The line after it takes over. */
@@ -219,10 +235,10 @@ export function LanesView({ model, lane, onLane, openId, onOpen, onListed, searc
   const snoozeTo = useCallback((t: LaneThread, at: Date) => {
     void putOff(t, { kind: 'snooze', until: at, sooner: true }, () => stepOff(t))
   }, [putOff, stepOff])
-  const move = (t: LaneThread) => {
+  const move = useCallback((t: LaneThread) => {
     setPutting(t)
     setOver('move')
-  }
+  }, [])
 
   const unsubscribe = useCallback(async (t: LaneThread) => {
     const res = await fetch(`/api/account/email/threads/${encodeURIComponent(t.provider_thread_id)}${t.account_id ? `?accountId=${encodeURIComponent(t.account_id)}` : ''}`).catch(() => null)
@@ -231,8 +247,8 @@ export function LanesView({ model, lane, onLane, openId, onOpen, onListed, searc
     startUnsubscribe({ threadId: t.provider_thread_id, accountId: t.account_id, offer, archive: () => void done(t), onStale: () => {} })
   }, [done])
 
-  const { notJunk } = model
-  const act = useMemo<RowDo>(() => ({ open: onOpen, done: finish, snooze, snoozeTo, unsubscribe: (t) => void unsubscribe(t), notJunk: (t) => void notJunk([t]) }), [onOpen, finish, snooze, snoozeTo, unsubscribe, notJunk])
+  const { notJunk, putBack } = model
+  const act = useMemo<RowDo>(() => ({ open: onOpen, done: finish, snooze, snoozeTo, unsubscribe: (t) => void unsubscribe(t), notJunk: (t) => void notJunk([t]), putBack: (t) => void putBack(t) }), [onOpen, finish, snooze, snoozeTo, unsubscribe, notJunk, putBack])
 
   const makeTask = (t: LaneThread) =>
     openTaskComposer({ type: 'email_thread', id: t.id, title: taskTitleFor(emailTaskLabel(t.subject ?? t.ask ?? null, { name: t.from_name ?? '', email: t.from_email ?? '' })) })
@@ -246,15 +262,14 @@ export function LanesView({ model, lane, onLane, openId, onOpen, onListed, searc
     const t = openId ? held(openId) : current
     if (/^[1-9]$/.test(e.key)) {
       const to = lanes[Number(e.key) - 1]
-      if (!to || openId || search) return false
-      if (snoozed) onFolder('inbox')
+      if (!to || openId) return false
+      if (outside) onFolder('inbox')
       pickLane(to.id)
       return true
     }
     if (e.key === '?') return setOver('keys'), true
     if (e.key === 'z') return model.undoLast(), true
-    // What a search found is on screen, not the lanes: no key acts on a line nobody sees.
-    if (!t || (search && !openId)) return false
+    if (!t) return false
     if (!openId) {
       if (e.key === 'j' || e.key === 'ArrowDown') return goTo(drawn[cursor === null && at === 0 && e.key === 'j' ? 1 : at + 1]), true
       if (e.key === 'k' || e.key === 'ArrowUp') return goTo(drawn[at - 1]), true
@@ -273,7 +288,7 @@ export function LanesView({ model, lane, onLane, openId, onOpen, onListed, searc
   // ⌘⇧H: back if nobody answers what the person sent last. In a reply being written, it is the reply's own.
   const bring = useRef<() => boolean>(() => false)
   bring.current = () => {
-    const t = openId ? threads.find((x) => x.provider_thread_id === openId) : search ? null : current
+    const t = openId ? threads.find((x) => x.provider_thread_id === openId) : current
     if (!t || isAway(t) || (document.activeElement as HTMLElement | null)?.closest('[data-email-composer]')) return false
     if (!t.to) toast.info('That’s for an email you sent last. Press H to snooze this one.')
     else {
@@ -286,7 +301,7 @@ export function LanesView({ model, lane, onLane, openId, onOpen, onListed, searc
   const commandsOn = useRef<() => boolean>(() => false)
   commandsOn.current = () => {
     if (over || (document.activeElement as HTMLElement | null)?.closest('[data-email-composer], input, textarea')) return false
-    setPutting(openId ? held(openId) : search ? null : current)
+    setPutting(openId ? held(openId) : current)
     setOver('commands')
     return true
   }
@@ -296,7 +311,7 @@ export function LanesView({ model, lane, onLane, openId, onOpen, onListed, searc
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const frame = rootRef.current?.closest('[data-chat-card], [data-chat-card-fullscreen]') ?? rootRef.current
-      const mine = e.target instanceof Node && (frame?.contains(e.target) || e.target === document.body)
+      const mine = e.target instanceof Node && (frame?.contains(e.target) || besideMail(e.target))
       if (e.defaultPrevented || !mine || anotherLayerOwnsKeys(e)) return
       if ((e.metaKey || e.ctrlKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === 'h' && bring.current()) {
         e.preventDefault()
@@ -335,13 +350,19 @@ export function LanesView({ model, lane, onLane, openId, onOpen, onListed, searc
 
   useEffect(() => {
     const root = rootRef.current
-    const open = () => {
+    const about = (then: (t: LaneThread) => void) => () => {
       const t = threads.find((x) => x.provider_thread_id === openId)
-      if (t) snooze(t)
+      if (t) then(t)
     }
-    root?.addEventListener('ni:mail-snooze', open)
-    return () => root?.removeEventListener('ni:mail-snooze', open)
-  }, [rootRef, threads, openId, snooze])
+    const toSnooze = about(snooze)
+    const toMove = about(move)
+    root?.addEventListener('ni:mail-snooze', toSnooze)
+    root?.addEventListener('ni:mail-move', toMove)
+    return () => {
+      root?.removeEventListener('ni:mail-snooze', toSnooze)
+      root?.removeEventListener('ni:mail-move', toMove)
+    }
+  }, [rootRef, threads, openId, snooze, move])
 
   const endSearch = () => onSearch('')
 
@@ -361,9 +382,10 @@ export function LanesView({ model, lane, onLane, openId, onOpen, onListed, searc
   const moving = over === 'move' ? putting : null
   /** Its Snooze button when it is open, else its line. */
   const near = () => document.querySelector('.mo [data-mail-snooze]') ?? (putting && document.querySelector(`[data-lane-row="${CSS.escape(putting.provider_thread_id)}"]`))
-  const nothing = model.ready && threads.length === 0 && !view.on
-  const needs = !snoozed && !shaped && picked === 'needs'
+  const nothing = model.ready && threads.length === 0 && !view.on && !outside
+  const needs = !outside && !shaped && picked === 'needs'
   const ready = view.on ? !view.loading || view.rows.length > 0 : model.ready
+  const failed = view.on ? !!view.failed : model.failed
 
   const [find, bringKeys] = [useModKeyLabel('K'), useModKeyLabel('⇧H')]
   const commands = (): PickItem[] => {
@@ -396,10 +418,10 @@ export function LanesView({ model, lane, onLane, openId, onOpen, onListed, searc
       add('unread', t.is_unread ? 'Mark read' : 'Mark unread', 'U', () => void model.flag(t, 'read'))
     }
     if (t && !isAway(t) && t.group === 'newsletters') add('unsubscribe', 'Unsubscribe', '⇧U', () => void unsubscribe(t))
-    if (!snoozed) add('snoozed', 'Go to Snoozed', 'G S', () => onFolder('snoozed'))
+    if (!snoozed || place) add('snoozed', 'Go to Snoozed', 'G S', () => onFolder('snoozed'))
     if (!openId) {
-      lanes.forEach((l, i) => (snoozed || l.id !== picked) && add(`lane-${l.id}`, `Go to ${l.name}`, i < 9 ? String(i + 1) : undefined, () => {
-        if (snoozed) onFolder('inbox')
+      lanes.forEach((l, i) => (outside || l.id !== picked) && add(`lane-${l.id}`, `Go to ${l.name}`, i < 9 ? String(i + 1) : undefined, () => {
+        if (outside) onFolder('inbox')
         endSearch()
         pickLane(l.id)
       }))
@@ -421,18 +443,38 @@ export function LanesView({ model, lane, onLane, openId, onOpen, onListed, searc
   const shows = useMemo(() => new Set(config.display_properties), [config.display_properties])
   /** What a row says beside its subject, where that isn't its first words. */
   const beside = (t: LaneThread) => (t.back?.now && t.back.kind === 'follow_up' ? `No answer since ${sinceDay(t.last_message_at)}` : undefined)
+  /** Where it waits, and the one thing its folder is for. */
+  const noteOf = (t: LaneThread): RowNote | undefined => {
+    if (!place) return undefined
+    const back = !!t.back?.now && t.back.kind === 'follow_up'
+    const inNeeds = t.lane === 'needs'
+    if (place.kind !== 'folder') return inNeeds ? { chip: { words: 'In Needs you', tone: 'line' } } : {}
+    switch (place.id) {
+      case 'sent': return inNeeds ? { chip: { words: 'In Needs you', tone: back ? 'amber' : 'line' } } : {}
+      case 'review': return { chip: back ? { words: 'Follow-up', tone: 'line', Icon: Reply } : null, button: { words: 'Review', strong: true, act: 'open' } }
+      case 'archive': return t.back ? {} : { button: { words: 'Move to inbox', act: 'putBack' } }
+      case 'trash': return { button: { words: 'Put back', act: 'putBack' } }
+      case 'spam': return { button: { words: 'Not junk', act: 'notJunk' } }
+      default: return {}
+    }
+  }
   const row = (t: LaneThread) =>
     needs ? (
       <NeedRow key={t.id} thread={t} current={t === current} act={act} />
     ) : (
-      <MailRow key={t.id} thread={t} current={t === current} act={act} shows={shows} place={snoozed ? 'snoozed' : 'lane'} words={beside(t)} />
+      <MailRow key={t.id} thread={t} current={t === current} act={act} shows={place ? FOLDER_SHOWS : shows} place={snoozed ? 'snoozed' : 'lane'} words={beside(t)} note={noteOf(t)} />
     )
   const total = sections.reduce((n, g) => n + g.rows.length, 0)
   /** Shows its first few until it is opened. */
   const folds = (g: Section) => !!g.cap && !whole.has(g.id)
   const below = shown.reduce((n, g) => n + (folds(g) ? 0 : g.rows.length - g.drawn.length), 0)
   const lanesUpTo = Math.min(9, lanes.length)
-  const hints: readonly MailHint[] = snoozed
+  const hints: readonly MailHint[] = place?.id === 'review' && place.kind === 'folder'
+    ? [['J K', 'Move'], ['↵', 'Review'], ['mod+K', 'Everything else']]
+    : place
+    // Done and Snooze are for what is in the inbox: only said where a line can take them.
+    ? [...(current && isAway(current) ? LIST_KEYS.slice(0, 2) : LIST_KEYS), ['mod+K', 'Everything else']]
+    : snoozed
     ? [['J K', 'Move'], ['↵', 'Open'], ['H', 'Change the day'], ['E', 'Done']]
     : needs && model.ready && !drawn.length
       ? [...lanes.slice(1, 4).map((l, i): MailHint => [String(i + 2), l.name]), ['C', 'New email'], ['G H', 'Home']]
@@ -449,7 +491,13 @@ export function LanesView({ model, lane, onLane, openId, onOpen, onListed, searc
     }
   }
 
-  const noRows = needs ? (
+  const says = place && folderSays(place)
+  const noRows = place ? (
+    <div className="ml-empty ml-empty-small">
+      <h2>{folderEmpty(place, unreadOnly)}</h2>
+      {says && <p>{says}</p>}
+    </div>
+  ) : needs ? (
     <div className="ml-empty">
       <AgentOrb state="resting" size={104} watched={!openId} />
       <h2>Nothing needs you</h2>
@@ -464,11 +512,14 @@ export function LanesView({ model, lane, onLane, openId, onOpen, onListed, searc
 
   return (
     <div className="ml" data-mail-lanes="" data-under={openId ? '' : undefined} hidden={!!openId}>
-      {bar}
-      {search ? (
-        <div className="min-h-0 flex-1 overflow-hidden">{results}</div>
-      ) : nothing ? (
-        <div className="min-h-0 flex-1 overflow-hidden">{empty}</div>
+      {outside ? null : bar}
+      {scheduled && !place ? scheduled : nothing ? (
+        <div className="ml-scroll">
+          <div className="ml-empty ml-empty-small">
+            <h2>No email yet</h2>
+            <p>What comes in shows here, sorted.</p>
+          </div>
+        </div>
       ) : board && ready && drawn.length > 0 ? (
         <div className="min-h-0 flex-1 overflow-hidden" data-mail-board="">
           <ViewBoard
@@ -485,21 +536,21 @@ export function LanesView({ model, lane, onLane, openId, onOpen, onListed, searc
           />
         </div>
       ) : (
-        <div ref={scroller} className="ml-scroll" data-mail-list={snoozed ? 'snoozed' : shaped ? 'view' : picked}>
+        <div ref={scroller} className="ml-scroll" data-folder={place ? '' : undefined} data-mail-list={place ? (place.kind === 'folder' ? place.id : place.kind) : snoozed ? 'snoozed' : shaped ? 'view' : picked}>
           {needs && (model.reading || drawn.length > 0) && (
             <div className="ml-top" role={model.reading ? 'status' : undefined}>
               <AgentOrb state={model.reading ? 'working' : 'resting'} size={40} watched={!openId} />
               <div>
                 <h2>{model.reading ? `Reading ${model.reading.total} emails` : needsWords(drawn.length === total ? drawn.length : total)}</h2>
-                <p>{model.reading ? `${model.reading.done} read, ${total === 1 ? '1 needs' : `${total} need`} you so far` : readWords(threads)}</p>
+                <p>{model.reading ? `${model.reading.done} read, ${total === 1 ? '1 needs' : `${total} need`} you so far` : readWords(threads, undefined, oneAddress)}</p>
               </div>
             </div>
           )}
           {!ready ? (
-            model.failed && !view.on ? (
+            failed ? (
               <p className="ml-note">
                 Your mail didn’t load.{' '}
-                <button type="button" onClick={() => void model.reload()}>Try again</button>
+                <button type="button" onClick={() => (view.on ? view.retry?.() : void model.reload())}>Try again</button>
               </p>
             ) : (
               <div className="ml-list" aria-hidden>
@@ -524,7 +575,8 @@ export function LanesView({ model, lane, onLane, openId, onOpen, onListed, searc
                   {g.label && (
                     <h3 className="ml-h" data-first={i === 0 ? '' : undefined} data-under-heading={g.under ? '' : undefined}>
                       {g.label}
-                      <span className="ml-h-count">{g.count ?? g.rows.length}</span>
+                      {g.count !== null && <span className="ml-h-count">{g.count ?? g.rows.length}</span>}
+                      {g.say && <span className="ml-h-end ml-h-say">{g.say}</span>}
                       {tidied > 0 && !shaped && (
                         <span className="ml-h-end">
                           <span className="ml-chip ml-chip-line"><Archive aria-hidden />{tidied === g.rows.length ? 'Archived' : `${tidied} archived`}</span>
@@ -585,10 +637,11 @@ export function LanesView({ model, lane, onLane, openId, onOpen, onListed, searc
               <span className="sr-only">{comingBack(waiting)}</span>
             </section>
           )}
+          {says && ready && drawn.length > 0 && <p className="ml-say">{says}</p>}
           {snoozed && drawn.length > 0 && <p className="ml-say">Each one goes back to Needs you on its day. If the person writes first, it comes back then.</p>}
         </div>
       )}
-      {!search && !nothing && <MailHints hints={snoozing ? SNOOZE_HINTS : hints} />}
+      {!nothing && !(scheduled && !place) && <MailHints hints={snoozing ? SNOOZE_HINTS : hints} />}
 
       {over === 'snooze' && putting && (
         <SnoozePicker

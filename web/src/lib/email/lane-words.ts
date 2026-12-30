@@ -83,11 +83,12 @@ export const needsWords = (n: number) => (n === 1 ? 'One email needs you' : `${C
 /** 6 PM the evening before: what a morning looks back to. */
 export const lastEvening = (now = new Date()) => new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, 18)
 
-/** "Read 41 since 6 PM yesterday and sorted the rest." */
-export function readWords(threads: ReadonlyArray<{ last_message_at?: string | null; lane: string }>, now = new Date()): string {
+/** "Read 41 since 6 PM yesterday and sorted the rest.", and of one picked address "Read 24 to this address since 6 PM yesterday." */
+export function readWords(threads: ReadonlyArray<{ last_message_at?: string | null; lane: string }>, now = new Date(), oneAddress = false): string {
   const from = lastEvening(now).getTime()
   const fresh = threads.filter((t) => Date.parse(t.last_message_at ?? '') >= from)
   if (!fresh.length) return 'Nothing new since 6 PM yesterday.'
+  if (oneAddress) return `Read ${fresh.length} to this address since 6 PM yesterday.`
   return `Read ${fresh.length} since 6 PM yesterday${fresh.some((t) => t.lane !== 'needs') ? ' and sorted the rest' : ''}.`
 }
 

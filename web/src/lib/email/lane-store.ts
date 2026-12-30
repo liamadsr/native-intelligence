@@ -175,7 +175,7 @@ const JUNK_MAX = 50
 export const SNOOZED = 'snoozed'
 
 /** The names Contacts has for these addresses. */
-async function contactNames(db: SupabaseClient, workspaceId: string, emails: Iterable<string | null>): Promise<Map<string, string>> {
+export async function contactNames(db: SupabaseClient, workspaceId: string, emails: Iterable<string | null>): Promise<Map<string, string>> {
   const asked = [...new Set([...emails].map((e) => e?.trim().toLowerCase()).filter((e): e is string => !!e))]
   const rows = await inChunks<{ email: string | null; full_name: string | null }>(asked, (slice) =>
     db.from('contact').select('email, full_name').eq('workspace_id', workspaceId).is('merged_into_contact_id', null).in('email', slice))

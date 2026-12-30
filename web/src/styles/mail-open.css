@@ -792,17 +792,17 @@
 
 /* ── The "…" menu ── */
 .mo-menu {
-  width: 232px;
+  width: 252px;
   padding: 8px;
   border-radius: 24px;
 }
 .mo-menu-item {
   display: flex;
   width: 100%;
-  min-height: 38px;
+  min-height: 34px;
   align-items: center;
   gap: 11px;
-  padding: 6px 12px;
+  padding: 4px 8px 4px 12px;
   border-radius: 14px;
   font-size: 14px;
   text-align: left;
@@ -817,15 +817,31 @@
   stroke-width: 1.5;
   opacity: 0.7;
 }
-.mo-menu-item kbd {
-  color: hsl(var(--foreground) / 0.62);
-  font: inherit;
-  font-size: 13px;
+.mo-menu-line {
+  margin: 6px 12px;
+  border: 0;
+  border-top: 1px solid hsl(var(--foreground) / 0.08);
 }
-@media (min-width: 48rem) {
-  .mo-menu-item[data-rare] {
-    display: none;
-  }
+.mo-menu-tags {
+  width: 194px;
+  max-height: min(420px, 70vh);
+  overflow-y: auto;
+}
+/* The tags as this menu's own lines: a dot, the name, a tick at the end. */
+.mo-menu-tags [role='button'] {
+  min-height: 34px;
+  gap: 11px;
+  padding: 4px 12px;
+  border-radius: 14px;
+  font-size: 14px;
+}
+.mo-menu-tags [role='checkbox'] {
+  order: 1;
+  margin-left: auto;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  color: hsl(var(--foreground) / 0.62);
 }
 :is(.mo-dock, .mo-strip) {
   display: none;

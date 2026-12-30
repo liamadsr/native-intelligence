@@ -3,6 +3,7 @@ import { getCurrentWorkspaceId } from '@/lib/workspace'
 import { listedEmailAccountIds } from '@/lib/email/listed-accounts'
 import { searchThreadsLive } from '@/lib/email/live-thread-search'
 import { searchResultRows } from '@/lib/email/search-result-rows'
+import { withRecipients } from '@/lib/email/recipients'
 import { heldThreadsFor } from '@/lib/email/held-threads'
 import { NextResponse, type NextRequest } from 'next/server'
 
@@ -76,6 +77,10 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ threads: [], total: 0, page, per_page: perPage, has_more: false })
   }
 
+  // `who=1` (Mail in lanes): a row the person wrote says who it is to.
+  const rowsOut = async <T extends Record<string, unknown>>(rows: T[]): Promise<T[]> =>
+    searchParams.get('who') === '1' ? withRecipients(supabase, { userId: user.id, workspaceId }, rows) : rows
+
   // Folder filtering. "To review" (the holding pattern, src/lib/email/hold.ts)
   // is the person's held threads: the ones Native Intelligence drafted a reply to.
   const held = await heldThreadsFor(supabase, { userId: user.id, workspaceId })
@@ -118,7 +123,7 @@ export async function GET(request: NextRequest) {
       cursor = found.cursor
     }
     return NextResponse.json({
-      threads: tagged,
+      threads: await rowsOut(tagged),
       total: tagged.length,
       page,
       per_page: perPage,
@@ -215,7 +220,7 @@ export async function GET(request: NextRequest) {
   })
 
   return NextResponse.json({
-    threads: threadsWithLabels,
+    threads: await rowsOut(threadsWithLabels),
     total: count || 0,
     page,
     per_page: perPage,

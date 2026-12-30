@@ -22,6 +22,7 @@ vi.mock('@/lib/email/header-cache', () => ({ fillHeaders: async () => {}, withCa
 vi.setSystemTime(new Date('2026-12-29T15:00:00Z'))
 const { useLanes } = await import('../use-lanes')
 const { LanesView } = await import('../lanes-view')
+const { VIEWED } = await import('@/lib/email/lane-words')
 
 type T = Record<string, unknown>
 const mail = (id: string, lane: string, over: T = {}): T => ({ id: `i-${id}`, provider_thread_id: id, account_id: 'box', from_name: id, from_email: `${id}@x.example`, lane, group: lane === 'other' ? 'mail' : null, ask: null, subject: `About ${id}`, last_message_at: '2026-12-29T09:00:00Z', is_unread: false, ...over })
@@ -37,7 +38,8 @@ const CONFIG = { layout: 'list', filters: [], ordering: [{ field: 'last_message_
 let config = CONFIG
 let view: { on: boolean; rows: T[]; loading: boolean; more: null } = { on: false, rows: [], loading: false, more: null }
 let unreadOnly = false
-let searchFor = (_: string) => {}
+const NO_FOLDER = { on: false, place: null, id: null, rows: [], total: null, loading: false, failed: false, more: null, capped: false, fill: () => {}, change: () => {} }
+let folderMail: { place?: { kind: string; id: string; name: string; within?: string }; rows?: T[]; total?: number | null; more?: null } = {}
 const found = vi.fn()
 
 let refresh = () => {}
@@ -46,13 +48,12 @@ function Page() {
   refresh = () => setRefresh((n) => n + 1)
   const model = useLanes({ on: true, accountIds: null, refreshKey })
   const [lane, setLane] = useState('needs')
-  const [search, setSearch] = useState('')
-  searchFor = setSearch
+  const [, setSearch] = useState('')
   const [folder, setFolder] = useState('inbox')
   const [ref] = useState(() => createRef<HTMLDivElement>())
   return (
     <div ref={ref}>
-      <LanesView model={model} lane={lane} onLane={setLane} openId={null} onOpen={(t) => opened.push(t.provider_thread_id)} onListed={() => {}} search={search} onSearch={setSearch} results={<p>found</p>} rootRef={ref} snoozed={folder === 'snoozed'} onFolder={setFolder} onLeave={() => {}} threadActions={{ current: null }} empty={<p>no mail</p>} bar={<p>the views bar</p>} config={config} view={{ ...view, fill: () => {} } as never} unreadOnly={unreadOnly} onFind={found} />
+      <LanesView model={model} lane={lane} onLane={setLane} openId={null} onOpen={(t) => opened.push(t.provider_thread_id)} onListed={() => {}} onSearch={setSearch} folder={{ ...NO_FOLDER, ...folderMail, on: !!folderMail.place } as never} scheduled={null} rootRef={ref} snoozed={folder === 'snoozed'} onFolder={setFolder} onLeave={() => {}} threadActions={{ current: null }} bar={<p>the views bar</p>} config={config} view={{ ...view, fill: () => {} } as never} unreadOnly={unreadOnly} onFind={found} />
     </div>
   )
 }
@@ -80,6 +81,7 @@ beforeEach(() => {
   fail = null
   config = CONFIG
   view = { on: false, rows: [], loading: false, more: null }
+  folderMail = {}
   unreadOnly = false
   mails = [mail('dana', 'needs', { ask: 'Wants a call', held: true, is_unread: true }), mail('owen', 'needs'), mail('sam', 'customers'), mail('kit', 'other')]
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
@@ -180,13 +182,44 @@ describe('the inbox in lanes', () => {
     expect(rows()).toEqual(['owen'])
   })
 
-  it('while a search is on screen, no key reaches the lane behind it', async () => {
+  it('a search lists what it found, says where one waits, and the keys act on its lines, not on the lane behind it', async () => {
+    folderMail = { place: { kind: 'search', id: 'invoice', name: 'invoice', within: 'all' }, rows: [mail('zoe', VIEWED, { folder: 'archive' }), { ...mails[1], folder: 'inbox' }], total: 2 }
     await show()
-    await act(async () => searchFor('invoice'))
-    expect(box.textContent).toContain('found')
-    for (const k of ['e', 'u', 's', 'Enter']) await key(k)
+    expect(box.textContent).not.toContain('the views bar')
+    expect(heads()).toEqual(['Emails with “invoice”2'])
+    expect(box.querySelector('[data-lane-row="owen"] .ml-chip')!.textContent).toBe('In Needs you')
+    expect(box.querySelector('[data-lane-row="zoe"] .ml-chip')).toBeNull()
+    expect(box.textContent).toContain('Search looks in every folder, except Spam and Trash.')
+    // One that is archived already can't be done again.
+    await key('e')
     expect(calls).toEqual([])
-    expect(opened).toEqual([])
+    await key('Enter')
+    expect(opened).toEqual(['zoe'])
+  })
+
+  it('a folder has its rows, its one button, and no views bar', async () => {
+    const of = async (id: string, rows: T[], total = rows.length) => {
+      folderMail = { place: { kind: 'folder', id, name: id }, rows, total }
+      await show()
+    }
+    const button = () => box.querySelector<HTMLButtonElement>('[data-lane-row="zoe"] .ml-btn')
+    await of('trash', [mail('zoe', VIEWED, { folder: 'trash' })])
+    expect(heads()).toEqual(['Trash1Deleted after 30 days'])
+    expect(button()!.textContent).toBe('Put back')
+    await act(async () => button()!.click())
+    expect(fetch).toHaveBeenCalledWith('/api/account/email/threads/zoe/trash', { method: 'DELETE' })
+    await of('archive', [mail('zoe', VIEWED, { folder: 'archive' })])
+    expect(button()!.textContent).toBe('Move to inbox')
+    await act(async () => button()!.click())
+    expect(calls).toContainEqual(['/api/account/email/threads/triage', { thread_ids: ['zoe'], change: { archive: false } }])
+    await of('spam', [mail('zoe', VIEWED, { folder: 'spam' })])
+    expect(button()!.textContent).toBe('Not junk')
+    await of('review', [mail('zoe', VIEWED, { held: true })])
+    expect(button()!.textContent).toBe('Review')
+    await act(async () => button()!.click())
+    expect(opened).toEqual(['zoe'])
+    await of('drafts', [])
+    expect(box.textContent).toContain('No drafts')
   })
 
   it('Return on a line’s own button presses it, and the line in focus opens', async () => {
@@ -458,7 +491,7 @@ describe('the other lists, and the views bar over them', () => {
 it('groups go on past what is drawn, an empty last group included', async () => {
   const [wasConfig, wasView] = [config, view]
   config = { ...CONFIG, grouping: { field: 'is_starred', direction: 'asc' }, show_empty_groups: true } as unknown as ViewConfig
-  view = { on: true, rows: Array.from({ length: 90 }, (_, i) => mail(`v${i}`, 'viewed', { is_starred: true })), loading: false, more: null }
+  view = { on: true, rows: Array.from({ length: 90 }, (_, i) => mail(`v${i}`, VIEWED, { is_starred: true })), loading: false, more: null }
   try {
     await show()
     expect(rows()).toHaveLength(60)

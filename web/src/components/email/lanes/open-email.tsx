@@ -8,7 +8,7 @@
  * draws it when Mail is in lanes.
  */
 import { useEffect, useRef, useState, type ComponentType, type ReactNode } from 'react'
-import { Archive, ArrowLeft, AudioLines, BellOff, Check, ChevronDown, CircleCheck, Clock, Forward, Link2, Mail as MailIcon, MoreHorizontal, Pencil, Reply, ReplyAll, Send, Star, Tag, Trash2, ShieldAlert } from 'lucide-react'
+import { Archive, ArrowLeft, AudioLines, BellOff, Check, ChevronDown, ChevronRight, CircleCheck, Clock, FolderInput, Forward, Link2, Mail as MailIcon, MoreHorizontal, Pencil, Reply, ReplyAll, Send, Star, Tag, Trash2, ShieldAlert } from 'lucide-react'
 import { PopoverClose } from '@radix-ui/react-popover'
 import { AgentOrb } from '@/components/agent-orb/agent-orb'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
@@ -48,6 +48,10 @@ export interface OpenEmailFrame {
   others?: ReadonlyArray<{ id: string; subject: string; at: string | null; open: () => void }>
   /** Only where the lanes are behind it. */
   onSnooze?: () => void
+  /** To another lane. */
+  onMove?: () => void
+  /** Back to unread, and to the list. */
+  onUnread?: () => void
   /** The snooze times are open. */
   snoozing?: boolean
   onWait?: (days: number) => void
@@ -101,12 +105,14 @@ interface OpenEmailProps {
   after?: ReactNode
   /** It was answered here just now: no Reply buttons until it is opened again. */
   sent?: boolean
+  /** A list it can be taken off: ⇧U does it. */
+  canUnsubscribe?: boolean
   foot: ReactNode
   hrefs: (m: EmailMessageData) => Pick<Parameters<typeof MessageBody>[0], 'attachmentHref' | 'inviteHref'>
 }
 
 export function OpenEmail(props: OpenEmailProps) {
-  const { frame, threadId, accountId, subject, messages, own, onBack, onDone, starred, onStar, onDelete, onTask, onShare, onCopyLink, menu, junk, tags, labels, composer, sendWords, draft, heldDraft, unanswered, onWriteFollowUp, writing, onReply, onReplyAll, onReplyTo, onForward, after, sent, foot, hrefs } = props
+  const { frame, threadId, accountId, subject, messages, own, onBack, onDone, starred, onStar, onDelete, onTask, onShare, onCopyLink, menu, junk, tags, labels, composer, sendWords, draft, heldDraft, unanswered, onWriteFollowUp, writing, onReply, onReplyAll, onReplyTo, onForward, after, sent, canUnsubscribe, foot, hrefs } = props
   const last = messages[messages.length - 1] ?? null
   const { task } = useMailPerson(threadId, accountId, messages, own)
   const long = !junk && messages.length >= SUMMARY_FROM
@@ -150,6 +156,8 @@ export function OpenEmail(props: OpenEmailProps) {
     ? [['↵', `Next in ${frame.from}`], ['Z', 'Undo'], ['Esc', 'Back to the list']]
     : composer && !unanswered
       ? [['mod+↵', sendWords], [';', 'Snippets'], ...(frame.followUpDays !== undefined ? [['mod+⇧H', 'If no answer'] as const] : []), ['Esc', 'Close, keep the draft']]
+      : canUnsubscribe
+        ? [['⇧U', 'Unsubscribe'], ['E', 'Done'], ['J K', 'Next and previous'], ['mod+K', 'Everything else']]
       : [
           ...(composer ? [['mod+↵', sendWords] as const] : draft ? [['↵', 'Review the reply'] as const] : onWriteFollowUp ? [['↵', 'Write the follow-up'] as const] : []),
           ...(!unanswered && onReply ? [['R', draft ? 'Write your own' : 'Reply'] as const] : []),
@@ -249,7 +257,7 @@ export function OpenEmail(props: OpenEmailProps) {
                 </button>
               ) : (
                 <>
-                  {onReply && <button type="button" className="ml-btn" onClick={onReply}><Reply aria-hidden />Reply</button>}
+                  {onReply && !canUnsubscribe && <button type="button" className="ml-btn" onClick={onReply}><Reply aria-hidden />Reply</button>}
                   {onReplyAll && <button type="button" className="ml-btn" onClick={onReplyAll}><ReplyAll aria-hidden />Reply all</button>}
                 </>
               )}
@@ -512,17 +520,43 @@ function Item({ icon: Icon, color, title, when, open }: { icon: ComponentType<{ 
   )
 }
 
-export const OPEN_ICONS = { reply: Reply, replyAll: ReplyAll, forward: Forward, star: Star, trash: Trash2, unsubscribe: BellOff, task: CircleCheck, share: Send, link: Link2, tags: Tag }
+export const OPEN_ICONS = { reply: Reply, replyAll: ReplyAll, forward: Forward, star: Star, trash: Trash2, unsubscribe: BellOff, task: CircleCheck, share: Send, link: Link2, tags: Tag, snooze: Clock, move: FolderInput, unread: MailIcon, archive: Archive }
 
 /** A line of the "…" menu. */
-export function OpenMenuItem({ icon: Icon, label, hint, rare, onClick }: { icon: ComponentType<{ className?: string }>; label: string; hint?: string; /** Only where the bar has no button for it: a phone. */ rare?: boolean; onClick: () => void }) {
+export function OpenMenuItem({ icon: Icon, label, hint, onClick }: { icon: ComponentType<{ className?: string }>; label: string; hint?: string; onClick: () => void }) {
   return (
     <PopoverClose asChild>
-      <button type="button" onClick={onClick} className="mo-menu-item" data-rare={rare ? '' : undefined}>
+      <button type="button" onClick={onClick} className="mo-menu-item">
         <Icon aria-hidden />
         <span className="min-w-0 flex-1">{label}</span>
-        {hint && <kbd>{hint}</kbd>}
+        {hint && <kbd className="ml-k">{hint}</kbd>}
       </button>
     </PopoverClose>
+  )
+}
+
+/** The tags, beside the "…" menu: a tick on each it has. */
+export function OpenMenuTags({ picker, onMore }: { picker: ReactNode; /** The email's own row of tags and agents. */ onMore?: () => void }) {
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <button type="button" className="mo-menu-item" data-open-tags="">
+          <Tag aria-hidden />
+          <span className="min-w-0 flex-1">Tags</span>
+          <ChevronRight aria-hidden />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent side="left" align="start" sideOffset={12} className="mo-menu mo-menu-tags">
+        {picker}
+        {onMore && (
+          <>
+            <hr className="mo-menu-line" />
+            <button type="button" className="mo-menu-item" onClick={onMore}>
+              <span className="min-w-0 flex-1">Show tags and agents</span>
+            </button>
+          </>
+        )}
+      </PopoverContent>
+    </Popover>
   )
 }

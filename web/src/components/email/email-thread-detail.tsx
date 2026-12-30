@@ -68,7 +68,7 @@ import { howStepsWent, useSteps } from './lanes/use-steps'
 import { alsoWords, sendWords, type MailStep } from '@/lib/email/steps'
 import { returnDay, sinceDay } from '@/lib/email/returns'
 import { LABEL_PILL } from './incoming-label'
-import { OPEN_ICONS, OpenEmail, OpenMenuItem, PersonBeside, WaitWords, type OpenEmailFrame } from './lanes/open-email'
+import { OPEN_ICONS, OpenEmail, OpenMenuItem, OpenMenuTags, PersonBeside, WaitWords, type OpenEmailFrame } from './lanes/open-email'
 
 interface EmailLabel {
   id: string
@@ -174,6 +174,7 @@ export interface ThreadKeyActions {
   reply: () => void
   replyAll: () => void
   forward: () => void
+  star?: () => void
   /** Return, in Mail's lanes: open the reply that is ready, or write the follow-up. False: neither is there. */
   review?: () => boolean
   /** Whether Return, and the reply keys, have anything to do now. */
@@ -499,6 +500,7 @@ export function EmailThreadDetail({
         act?.()
         return !!act
       },
+      star: () => starRef.current(),
       canReview: () => !!reviewRef.current,
       canReply: () => !!target(),
     }
@@ -509,6 +511,7 @@ export function EmailThreadDetail({
 
   // A follow-up nobody has written yet (its own was thrown away, or drafting was off that day).
   const reviewRef = useRef<(() => void) | null>(null)
+  const starRef = useRef<() => void>(() => {})
   const junkRef = useRef(false)
   const spamRef = useRef(false)
   // The list says so a moment later: the person's word counts now.
@@ -704,6 +707,7 @@ export function EmailThreadDetail({
 
   // Set again below, for the email on screen: Return never acts on the one just left.
   reviewRef.current = null
+  starRef.current = () => void handleToggleStar()
 
   const readyDraft = !scheduledAt && !loading ? ([...(thread?.messages ?? [])].reverse().find((m) => m.isDraft && !m.hasAttachments) ?? null) : null
   const newestSent = [...(thread?.messages ?? [])].reverse().find((m) => !m.isDraft)
@@ -815,6 +819,13 @@ export function EmailThreadDetail({
   const unanswered = !!open?.back?.now && open.back.kind === 'follow_up' && latestMine
   const waiting = open?.back && (unanswered || !open.back.now)
   const day = waiting ? returnDay(open.back!.until) : ''
+  const tagPicker = (
+    <LabelPickerContent
+      grouped={scopedLabelsGrouped}
+      selectedIds={threadLabels.map((l) => l.id)}
+      onToggle={(id, isAttached) => toggleLabel(id, isAttached)}
+    />
+  )
   const tagsRow = (
     <EmailThreadTags
       first={waiting ? (
@@ -830,13 +841,7 @@ export function EmailThreadDetail({
       onIncoming={handleIncoming}
       labels={threadLabels}
       onRemoveLabel={(id) => toggleLabel(id, true)}
-      picker={
-        <LabelPickerContent
-          grouped={scopedLabelsGrouped}
-          selectedIds={threadLabels.map((l) => l.id)}
-          onToggle={(id, isAttached) => toggleLabel(id, isAttached)}
-        />
-      }
+      picker={tagPicker}
       messages={thread.messages}
       ownAddresses={ownAddressSet}
       trust={thread.trust}
@@ -935,13 +940,19 @@ export function EmailThreadDetail({
                   <OpenMenuItem icon={I.forward} label="Forward" hint="F" onClick={() => openCompose('forward', replyTarget)} />
                 </>
               )}
-              {thread.indexId && !junk && <OpenMenuItem rare icon={I.task} label="Make a task" hint="T" onClick={handleMakeTask} />}
-              <OpenMenuItem rare icon={I.star} label={starred ? 'Unstar' : 'Star'} onClick={handleToggleStar} />
-              {!showTags && <OpenMenuItem icon={I.tags} label="Tags and agents" onClick={() => setShowTags(true)} />}
-              {offer && <OpenMenuItem icon={I.unsubscribe} label="Unsubscribe" onClick={handleUnsubscribe} />}
-              <OpenMenuItem rare icon={I.share} label="Share to chat" onClick={() => setShareOpen(true)} />
-              <OpenMenuItem rare icon={I.link} label="Copy link" onClick={copyLink} />
-              <OpenMenuItem rare icon={I.trash} label="Delete" onClick={handleTrash} />
+              {(replyTarget || !junk) && <hr className="mo-menu-line" />}
+              {!junk && open.onSnooze && <OpenMenuItem icon={I.snooze} label="Snooze" hint="H" onClick={open.onSnooze} />}
+              {!junk && open.onMove && <OpenMenuItem icon={I.move} label="Move to a lane" hint="L" onClick={open.onMove} />}
+              {!junk && <OpenMenuTags picker={tagPicker} onMore={showTags ? undefined : () => setShowTags(true)} />}
+              {open.onUnread && <OpenMenuItem icon={I.unread} label="Mark unread" hint="U" onClick={open.onUnread} />}
+              <hr className="mo-menu-line" />
+              <OpenMenuItem icon={I.star} label={starred ? 'Unstar' : 'Star'} hint="S" onClick={handleToggleStar} />
+              {!junk && <OpenMenuItem icon={I.archive} label="Archive" hint="E" onClick={() => void handleArchive()} />}
+              {thread.indexId && !junk && <OpenMenuItem icon={I.task} label="Make a task" hint="T" onClick={handleMakeTask} />}
+              {offer && <OpenMenuItem icon={I.unsubscribe} label="Unsubscribe" hint="⇧U" onClick={handleUnsubscribe} />}
+              <OpenMenuItem icon={I.share} label="Share to chat" onClick={() => setShareOpen(true)} />
+              <OpenMenuItem icon={I.link} label="Copy link" onClick={copyLink} />
+              <OpenMenuItem icon={I.trash} label="Delete" onClick={handleTrash} />
             </>
           }
           draft={review && reviewable ? {
@@ -980,6 +991,7 @@ export function EmailThreadDetail({
             </div>
           ) : null}
           sent={!!sent}
+          canUnsubscribe={!!offer && !junk}
           composer={shown && source && (
             <div ref={composerRef}>
               <EmailComposer

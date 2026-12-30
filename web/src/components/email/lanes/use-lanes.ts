@@ -7,6 +7,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { fillHeaders, withCachedHeaders } from '@/lib/email/header-cache'
+import { ensureIndexed } from '@/lib/email/ensure-indexed'
 import { getJsonOnce } from '@/lib/email/inflight-get'
 import type { SortedMail, SortedThread } from '@/lib/email/lane-store'
 import type { MailSettings } from '@/lib/email/lanes'
@@ -24,6 +25,10 @@ const post = (url: string, body?: unknown) =>
 /** Where the server lists what waits outside every lane (lane-store.ts). */
 export const SNOOZED: string = 'snoozed'
 export const threadUrl = (id: string, what: string) => `/api/account/email/threads/${encodeURIComponent(id)}/${what}`
+
+/** To an email: one a search found that the index lacks is indexed first. */
+const tell = (t: LaneThread, what: string, body?: unknown) =>
+  t.indexed === false ? ensureIndexed(t).then(() => post(threadUrl(t.provider_thread_id, what), body)) : post(threadUrl(t.provider_thread_id, what), body)
 
 export interface LanesState {
   ready: boolean
@@ -199,7 +204,7 @@ export function useLanes({ on, accountIds, refreshKey, mirror }: {
       })
     }
     said('Done', undo)
-    const archived = post(threadUrl(id, 'archive'))
+    const archived = tell(t, 'archive')
     const res = await archived
     if (res?.ok) {
       if (gone.current.has(id)) gone.current.set(id, reads.current)
@@ -222,8 +227,8 @@ export function useLanes({ on, accountIds, refreshKey, mirror }: {
     const next = what === 'star' ? { is_starred: !t.is_starred } : { is_unread: !t.is_unread }
     patch(t.provider_thread_id, next)
     const res = what === 'star'
-      ? await post(threadUrl(t.provider_thread_id, 'star'), { starred: next.is_starred })
-      : await post(threadUrl(t.provider_thread_id, 'mark-read'), { is_read: !next.is_unread })
+      ? await tell(t, 'star', { starred: next.is_starred })
+      : await tell(t, 'mark-read', { is_read: !next.is_unread })
     if (res?.ok) return
     patch(t.provider_thread_id, before)
     toast.error(what === 'star' ? 'Could not star the email' : 'Could not mark the email')
@@ -235,7 +240,7 @@ export function useLanes({ on, accountIds, refreshKey, mirror }: {
    */
   const putOff = useCallback(async (t: LaneThread, request: { kind: ReturnKind; until: Date; sooner?: boolean } | null, left?: () => void) => {
     const id = t.provider_thread_id
-    const send = (body: Record<string, unknown>) => post(threadUrl(id, 'return'), { ...body, account: t.account_id })
+    const send = (body: Record<string, unknown>) => tell(t, 'return', { ...body, account: t.account_id })
     const before = { lane: t.lane, back: t.back }
     const back = request ? { kind: request.kind, until: request.until.toISOString(), now: false } : undefined
     // Snoozed, or no longer back: out of the lane it is in, until the mailbox is read again.
@@ -271,7 +276,7 @@ export function useLanes({ on, accountIds, refreshKey, mirror }: {
   /** Another lane, and once: always for this sender? */
   const move = useCallback(async (t: LaneThread, lane: { id: string; name: string }, always = false) => {
     const id = t.provider_thread_id
-    const res = await post(threadUrl(id, 'lane'), { lane: lane.id, account: t.account_id, ...(always ? { always } : {}) })
+    const res = await tell(t, 'lane', { lane: lane.id, account: t.account_id, ...(always ? { always } : {}) })
     const before = res?.ok ? ((await res.json().catch(() => null)) as { before?: unknown } | null)?.before : null
     if (!before) return void toast.error('Could not move the email')
     void load()
@@ -290,6 +295,25 @@ export function useLanes({ on, accountIds, refreshKey, mirror }: {
     const failed = answers.filter((r) => !r?.ok).length
     if (!failed) toast('Back in your inbox', { id: 'mail-did' })
     else toast.error(failed === 1 ? 'Couldn’t bring it back. Try again.' : `Couldn’t bring back ${failed} of them. Try again.`)
+    void load(true)
+  }, [load, mirrored])
+
+  /** From Archive, or out of Trash: back in the inbox. */
+  const putBack = useCallback(async (t: LaneThread) => {
+    const id = t.provider_thread_id
+    const was = t.folder
+    mirrored(new Set([id]), 'inbox')
+    const res = was === 'trash'
+      ? await fetch(threadUrl(id, 'trash'), { method: 'DELETE' }).catch(() => null)
+      : await post('/api/account/email/threads/triage', { thread_ids: [id], change: { archive: false } })
+    const answer = res?.ok && was !== 'trash' ? ((await res.json().catch(() => null)) as { threads?: Array<{ status: string }> } | null) : null
+    // One that was in the inbox already is where it was asked to be.
+    const ok = !!res?.ok && (was === 'trash' || !!answer?.threads?.some((r) => r.status === 'changed' || r.status === 'unchanged'))
+    if (ok) toast('Back in your inbox', { id: 'mail-did' })
+    else {
+      mirrored(new Set([id]), was)
+      toast.error('Couldn’t bring it back. Try again.')
+    }
     void load(true)
   }, [load, mirrored])
 
@@ -320,6 +344,7 @@ export function useLanes({ on, accountIds, refreshKey, mirror }: {
     undoLast,
     undoTidy,
     notJunk,
+    putBack,
     tidiedAt: meta?.tidied_at ?? null,
     version,
   }

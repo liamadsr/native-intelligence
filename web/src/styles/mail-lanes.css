@@ -138,6 +138,11 @@
   color: var(--ml-ink-blue);
   font-weight: 500;
 }
+.ml-chip-amber {
+  background: hsl(38 92% 50% / 0.15);
+  color: var(--ml-amber);
+  font-weight: 500;
+}
 .ml-row[data-current] .ml-chip-blue {
   background: hsl(var(--background));
 }
@@ -169,6 +174,16 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   padding-bottom: 24px;
+}
+/* No views bar over it. */
+.ml-scroll[data-mail-list='snoozed'] {
+  padding-top: 8px;
+}
+.ml-scroll[data-folder] {
+  padding-top: 14px;
+}
+.ml-row .ml-chip-line {
+  color: inherit;
 }
 .ml-top {
   display: flex;
@@ -927,5 +942,16 @@
   }
   .ml-keys {
     column-gap: 24px;
+  }
+}
+
+/* On a phone the search takes the header: the field with its clear button, beside the folder's name. */
+@media (max-width: 767px) {
+  [data-mail-header-controls][data-lanes]:has(input) > :not(:has(input)),
+  [data-card-header]:has([data-mail-header-controls][data-lanes] input) [data-mail-accounts-menu] {
+    display: none;
+  }
+  [data-mail-header-controls][data-lanes] :is(.ni-header-spaced:has(input), div:has(> input)) {
+    width: 136px !important;
   }
 }

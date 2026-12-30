@@ -8,7 +8,7 @@
  * On a phone, a push to the side is Done.
  */
 import { memo, useRef, type ReactNode } from 'react'
-import { Check, Clock, Paperclip, Pencil, Star } from 'lucide-react'
+import { Check, Clock, Paperclip, Pencil, Star, type LucideIcon } from 'lucide-react'
 import { backTime, dayBeforeDue, firstName, initials, isAway, laneTime, lineWords, needTime, rowTime, senderName } from '@/lib/email/lane-words'
 import { returnDay } from '@/lib/email/returns'
 import { cn } from '@/lib/utils'
@@ -25,6 +25,8 @@ export interface RowDo {
   snoozeTo: (t: LaneThread, at: Date) => void
   unsubscribe: (t: LaneThread) => void
   notJunk: (t: LaneThread) => void
+  /** From Archive or Trash, to the inbox. */
+  putBack: (t: LaneThread) => void
 }
 
 function Row({ thread: t, current, className, label, act, children }: { thread: LaneThread; current: boolean; className: string; label: string; act: RowDo; children: ReactNode }) {
@@ -124,7 +126,13 @@ export const NeedRow = memo(function NeedRow({ thread: t, current, act }: { thre
 /** Which of an email's facts a row shows (View settings › Display properties). */
 export type RowShows = ReadonlySet<string>
 
-export const MailRow = memo(function MailRow({ thread: t, current, act, shows, place = 'lane', words: ownWords }: {
+/** What stands at the end of a row in a folder, over what a lane would say. */
+export interface RowNote {
+  chip?: { words: string; tone: 'line' | 'amber'; Icon?: LucideIcon } | null
+  button?: { words: string; strong?: boolean; act: 'open' | 'notJunk' | 'putBack' }
+}
+
+export const MailRow = memo(function MailRow({ thread: t, current, act, shows, place = 'lane', words: ownWords, note }: {
   thread: LaneThread
   current: boolean
   act: RowDo
@@ -133,6 +141,8 @@ export const MailRow = memo(function MailRow({ thread: t, current, act, shows, p
   place?: 'lane' | 'snoozed'
   /** Beside the subject, in place of its first words. */
   words?: string
+  /** Outside the lanes: its chip and its one button. */
+  note?: RowNote
 }) {
   const plain = lineWords({ ...t, ask: null })
   const who = senderName(t)
@@ -145,8 +155,9 @@ export const MailRow = memo(function MailRow({ thread: t, current, act, shows, p
   const chip = !waits || (ownWords && place === 'snoozed') ? null : t.back!.kind === 'follow_up' ? (place === 'snoozed' ? `Follow-up ${on}` : `Back ${day}`) : place === 'snoozed' ? null : `Back ${day}`
   const Chip = place === 'snoozed' ? Pencil : Clock
   const showsTime = place === 'snoozed' || shows.has('last_message_at')
+  const says = note ? note.chip?.words : chip
   return (
-    <Row thread={t} current={current} act={act} className="ml-row" label={said(who, plain?.main, rest, chip, showsTime && time, t.is_unread && 'Unread')}>
+    <Row thread={t} current={current} act={act} className="ml-row" label={said(who, plain?.main, rest, says, showsTime && time, t.is_unread && 'Unread')}>
       {t.is_unread && shows.has('is_unread') && <span aria-hidden className="ml-dot" />}
       <span aria-hidden className="ml-av ml-av-small">{initials(who)}</span>
       {shows.has('from_email') && <span className="ml-name">{who}</span>}
@@ -166,14 +177,18 @@ export const MailRow = memo(function MailRow({ thread: t, current, act, shows, p
       {shows.has('labels') && t.labels?.slice(0, 2).map((l) => (
         <span key={l.id} className="ml-chip ml-chip-line"><i style={{ background: l.color }} />{l.name}</span>
       ))}
-      {shows.has('folder') && t.folder && t.folder !== 'inbox' && place === 'lane' && !t.tidied && t.group !== 'junk' && !waits && <span className="ml-chip ml-chip-line">{t.folder.charAt(0).toUpperCase() + t.folder.slice(1)}</span>}
+      {shows.has('folder') && t.folder && t.folder !== 'inbox' && place === 'lane' && !note && !t.tidied && t.group !== 'junk' && !waits && <span className="ml-chip ml-chip-line">{t.folder.charAt(0).toUpperCase() + t.folder.slice(1)}</span>}
       {shows.has('created_at') && t.created_at && <span className="ml-chip ml-chip-line">Created {laneTime(t.created_at)}</span>}
-      {t.held && !waits && <span className="ml-chip ml-chip-blue">{t.back?.now ? 'Follow-up written' : 'Reply written'}</span>}
-      {chip && <span className="ml-chip"><Chip aria-hidden />{chip}</span>}
-      {t.group === 'newsletters' && !away && (
+      {note?.chip && <span className={cn('ml-chip', note.chip.tone === 'amber' ? 'ml-chip-amber' : 'ml-chip-line')}>{note.chip.Icon && <note.chip.Icon aria-hidden />}{note.chip.words}</span>}
+      {note?.button && (
+        <button type="button" className={cn('ml-btn ml-btn-small', !note.button.strong && 'ml-btn-quiet')} aria-label={`${note.button.words}: ${who}`} onClick={() => act[note.button!.act](t)}>{note.button.words}</button>
+      )}
+      {!note && t.held && !waits && <span className="ml-chip ml-chip-blue">{t.back?.now ? 'Follow-up written' : 'Reply written'}</span>}
+      {!note?.chip && chip && <span className="ml-chip"><Chip aria-hidden />{chip}</span>}
+      {!note && t.group === 'newsletters' && !away && (
         <button type="button" className="ml-btn ml-btn-quiet ml-btn-small" aria-label={`Unsubscribe from ${who}`} title="Unsubscribe (⇧U)" onClick={() => act.unsubscribe(t)}>Unsubscribe</button>
       )}
-      {t.group === 'junk' && t.folder === 'spam' && (
+      {!note && t.group === 'junk' && t.folder === 'spam' && (
         <button type="button" className="ml-btn ml-btn-quiet ml-btn-small" aria-label={`Not junk: ${who}`} onClick={() => act.notJunk(t)}>Not junk</button>
       )}
       <span className="ml-row-end">
