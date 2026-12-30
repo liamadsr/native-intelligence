@@ -1052,7 +1052,8 @@
   }
   .mo-foot-end {
     min-width: 0;
-    flex: 1 1 0;
+    /* Always on the line under Send. */
+    flex: 1 1 60%;
     justify-content: space-evenly;
   }
   .mo-next {
