@@ -1291,7 +1291,9 @@ pub fn get_meeting_detection_state(
     state.meeting_detector.lock().unwrap().status()
 }
 
-#[cfg(test)]
+// Not on Windows: a whole AppState links the dialog library, and a test program there has no manifest
+// for it, so none of the tests would start (STATUS_ENTRYPOINT_NOT_FOUND).
+#[cfg(all(test, not(windows)))]
 mod lost_page_tests {
     use super::*;
     use crate::audio::dual_stream::DualStreamState;
