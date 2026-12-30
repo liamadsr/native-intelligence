@@ -12,6 +12,8 @@ vi.mock('@/lib/toast', () => ({
     error: (t: string) => said.errors.push(t), info: vi.fn(), dismiss: vi.fn(),
   }),
 }))
+const search = vi.hoisted(() => ({ open: vi.fn() }))
+vi.mock('@/lib/chat/open-search', () => ({ openSearch: search.open }))
 vi.mock('@/lib/email/archive-failure', () => ({ toastRemovalFailed: async () => said.errors.push('not archived') }))
 vi.mock('@/components/agent-orb/agent-orb', () => ({ AgentOrb: () => null }))
 vi.mock('@/lib/email/header-cache', () => ({ fillHeaders: async () => {}, withCachedHeaders: (r: unknown) => r }))
@@ -39,7 +41,7 @@ function Page() {
   const [ref] = useState(() => createRef<HTMLDivElement>())
   return (
     <div ref={ref}>
-      <LanesView model={model} lane={lane} onLane={setLane} openId={null} onOpen={(t) => opened.push(t.provider_thread_id)} onListed={() => {}} search={search} onSearch={setSearch} results={<p>found</p>} rootRef={ref} chatButton={false} snoozed={folder === 'snoozed'} onFolder={setFolder} onLeave={() => {}} empty={<p>no mail</p>} />
+      <LanesView model={model} lane={lane} onLane={setLane} openId={null} onOpen={(t) => opened.push(t.provider_thread_id)} onListed={() => {}} search={search} onSearch={setSearch} results={<p>found</p>} rootRef={ref} chatButton={false} snoozed={folder === 'snoozed'} onFolder={setFolder} onLeave={() => {}} threadActions={{ current: null }} empty={<p>no mail</p>} />
     </div>
   )
 }
@@ -308,5 +310,67 @@ describe('emails that come back', () => {
     mails = [mail('ruth', 'snoozed', { to: { name: 'Ruth Calder', email: 'ruth@x.example' }, back: { kind: 'follow_up', until: new Date(Date.now() + 40 * 86_400_000).toISOString(), now: false } }), mail('sam', 'customers')]
     await show()
     expect(box.textContent).toMatch(/Ruth comes back .+ if nobody answers\./)
+  })
+
+  const commands = () => [...document.querySelectorAll('[role=option]')].map((o) => o.textContent)
+
+  it('⌘K lists what can be done to this line, with its key, and does it', async () => {
+    await show()
+    await key('k', { metaKey: true })
+    expect(commands().slice(0, 5)).toEqual(['Review the reply↵', 'DoneE', 'SnoozeH', 'Make a taskT', 'Move to another laneL'])
+    expect(commands()).toContain('Go to SnoozedG S')
+    expect(commands()).toContain('Go to Customers2')
+    expect(commands()).not.toContain('Go to Needs you1')
+    // Only for an email the person sent last.
+    expect(commands().join()).not.toContain('Bring back')
+    await act(async () => ([...document.querySelectorAll('[role=option]')].find((o) => o.textContent === 'DoneE') as HTMLElement).click())
+    await settle()
+    expect(rows()).toEqual(['owen'])
+  })
+
+  it('⌘K stays about the email it opened on when a new one lands above it', async () => {
+    await show()
+    const first = rows()[0]
+    await key('k', { metaKey: true })
+    mails = [mail('fresh', 'needs', { last_message_at: new Date().toISOString() }), ...mails]
+    act(() => refresh())
+    await settle()
+    expect(rows()[0]).toBe('fresh')
+    await act(async () => ([...document.querySelectorAll('[role=option]')].find((o) => o.textContent === 'DoneE') as HTMLElement).click())
+    await settle()
+    expect(rows()).toContain('fresh')
+    expect(rows()).not.toContain(first)
+  })
+
+  it('⌘K again is the app’s own search, and its last line stays whatever is typed', async () => {
+    await show()
+    await key('k', { metaKey: true })
+    const field = document.querySelector<HTMLInputElement>('.ml-over-field')!
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, 'zzz')
+      field.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    expect(commands()).toHaveLength(1)
+    expect(commands()[0]).toContain('Search everything')
+    field.focus()
+    await key('k', { metaKey: true })
+    await act(async () => void (await new Promise((r) => setTimeout(r, 60))))
+    expect(document.querySelector('.ml-over-field')).toBeNull()
+    expect(search.open).toHaveBeenCalledTimes(1)
+  })
+
+  it('no key and no command acts on an email that is in Spam', async () => {
+    mails = [mail('bank', 'other', { folder: 'spam', group: 'junk' })]
+    await show()
+    await key('4')
+    expect(rows()).toEqual(['bank'])
+    expect(box.querySelector('.ml-acts')).toBeNull()
+    await key('e')
+    await key('l')
+    expect(rows()).toEqual(['bank'])
+    expect(calls).toEqual([])
+    await key('k', { metaKey: true })
+    expect(commands()[0]).toBe('Open the email↵')
+    expect(commands().join()).not.toMatch(/Done|Snooze[^d]|Move/)
   })
 })

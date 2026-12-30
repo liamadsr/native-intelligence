@@ -66,6 +66,7 @@ const fetchMock = vi.fn(async (input: unknown) => {
     return answer
   }
   if (url.startsWith(`${GRAPH}/mailFolders/deleteditems`)) return respond(deletedItems)
+  if (url.startsWith(`${GRAPH}/mailFolders/inbox`)) return respond({ status: 200, body: { id: 'folder-inbox' } })
   if (url.startsWith(`${GRAPH}/messages?`)) {
     const answer = respond(new URL(url).searchParams.has('$filter') && url.includes('conversationId') ? graphConversation : graphList)
     afterRead?.()
@@ -304,6 +305,38 @@ describe('indexGmailThread', () => {
 })
 
 describe('indexOutlookThread', () => {
+  const inSpam = () =>
+    fake.seed('email_thread_index', [
+      { id: 'idx-j', workspace_id: WS, user_id: 'user-1', account_id: 'acct-work', provider: 'microsoft', provider_thread_id: 'conv-1', provider_message_id: 'o-junk', folder: 'spam', trust: 'suspicious', trust_message_id: 'o-junk', last_message_at: '2026-09-20T09:00:00+00:00' },
+    ])
+
+  it('one the app sent to Junk Email comes back when it is in the inbox again; with Mail lanes off nothing is read or changed', async () => {
+    graphConversation = { status: 200, body: { value: [graphMessage('o-back', '2026-09-20T09:00:00Z')] } }
+    inSpam()
+    await indexOutlookThread(db(), target({ threadId: 'conv-1' }))
+    expect(rows()[0].folder).toBe('spam')
+    expect(urls.some((u) => u.includes('mailFolders/inbox'))).toBe(false)
+    vi.stubEnv('NEXT_PUBLIC_MAIL_LANES', '1')
+    try {
+      await indexOutlookThread(db(), target({ threadId: 'conv-1' }))
+      expect(rows()[0]).toMatchObject({ folder: 'inbox', provider_message_id: 'o-back', trust: null, trust_message_id: 'o-back' })
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
+  it('a genuine reply on it: in the inbox, and the old mark says nothing about it', async () => {
+    vi.stubEnv('NEXT_PUBLIC_MAIL_LANES', '1')
+    try {
+      inSpam()
+      graphConversation = { status: 200, body: { value: [graphMessage('o-junk', '2026-09-20T09:00:00Z', { parentFolderId: 'folder-junk' }), graphMessage('o-new', '2026-09-21T09:00:00Z')] } }
+      await indexOutlookThread(db(), target({ threadId: 'conv-1' }))
+      expect(rows()[0]).toMatchObject({ folder: 'inbox', provider_message_id: 'o-new', trust_message_id: 'o-junk' })
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
   it('leaves Deleted Items out and indexes the conversation by its newest message left', async () => {
     fake.seed('email_thread_index', [
       { id: 'idx-o', workspace_id: WS, user_id: 'user-1', provider: 'microsoft', provider_thread_id: "conv-'1", provider_message_id: 'o-draft', is_draft: true },

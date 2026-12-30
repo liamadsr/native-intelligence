@@ -49,6 +49,21 @@ export function lineStatus(t: { held?: boolean; back?: { kind: ReturnKind; until
   return t.back ? `Back ${returnDay(t.back.until, now)}` : ''
 }
 
+/** Out of the inbox, and only listed: archived this morning, or in Spam. No key and no button acts on its line. */
+export const isAway = (t: { tidied?: string; folder?: string | null }) => !!t.tidied || t.folder === 'spam'
+
+/** Why an email is in Junk: the mark's reason, who sent it, and what it asks about. */
+export function junkWords(t: { from: string | null; text: string; inSpam: boolean }): { lead: string; why: string } {
+  return {
+    lead: t.inSpam ? 'In Spam.' : 'This looks like junk.',
+    why: [
+      'It looks like someone pretending to be a person or a company they aren’t.',
+      t.from && `It came from ${t.from}.`,
+      /\bpass(?:word|code|phrase)s?\b/i.test(t.text) && 'It mentions a password.',
+    ].filter(Boolean).join(' '),
+  }
+}
+
 /** How long they usually take, from the emails of one thread: said only after two answers. */
 export function usuallyAnswers(messages: ReadonlyArray<{ date: string; mine: boolean }>): string | null {
   const gaps: number[] = []

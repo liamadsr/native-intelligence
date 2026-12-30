@@ -160,3 +160,28 @@ describe('checkThreadTrust (mail about to be shown as important)', () => {
     expect(trustWrites()).toEqual([])
   })
 })
+
+describe('with Mail’s lanes on', () => {
+  it('sends a suspicious thread to Spam once marked, and leaves one the person said isn’t junk', async () => {
+    vi.resetModules()
+    vi.doMock('@/lib/email/mail-lanes-flag', () => ({ mailLanesOn: () => true }))
+    const moveJunk = vi.fn(async () => true)
+    vi.doMock('@/lib/email/junk', () => ({ moveJunk, saidNotJunk: (r: { trust?: unknown; trust_message_id?: unknown }, id: string | null) => !r.trust && !!id && r.trust_message_id === id }))
+    const { markThreadTrust: mark } = await vi.importActual<typeof import('../email-trust')>('../email-trust')
+    const { memoryDb } = await import('@/test/memory-db')
+    const row = { id: 'i', user_id: 'u', account_id: 'box', provider_thread_id: 't', workspace_id: 'w', from_email: 'help@acct.example', trust: null, trust_message_id: null as string | null }
+    const tables = { email_thread_index: [row] as Array<Record<string, unknown>> }
+    const ask = (trust: 'suspicious' | 'injection', messageId: string) => mark(memoryDb(tables), { userId: 'u', accountId: 'box', providerThreadId: 't', trust, messageId, inferenceId: null })
+    expect(await ask('injection', 'm1')).toBe(true)
+    expect(moveJunk).not.toHaveBeenCalled()
+    expect(await ask('suspicious', 'm1')).toBe(true)
+    expect(moveJunk).toHaveBeenCalledWith(expect.anything(), { userId: 'u', workspaceId: 'w', threadId: 't', messageId: 'm1' })
+    Object.assign(tables.email_thread_index[0], { trust: null, trust_message_id: 'm1' })
+    expect(await ask('suspicious', 'm1')).toBe('not_junk')
+    expect(tables.email_thread_index[0].trust).toBeNull()
+    expect(await ask('suspicious', 'm2')).toBe(true)
+    expect(moveJunk).toHaveBeenCalledTimes(2)
+    vi.doUnmock('@/lib/email/mail-lanes-flag')
+    vi.doUnmock('@/lib/email/junk')
+  })
+})

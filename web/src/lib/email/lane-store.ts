@@ -154,6 +154,10 @@ export interface SortedMail {
   unread_asks: number
 }
 
+/** Junk is listed this long, as Gmail and Outlook keep it. */
+const JUNK_DAYS = 30
+const JUNK_MAX = 50
+
 /** Where an email waits until it comes back: out of every lane, in the Snoozed list. */
 export const SNOOZED = 'snoozed'
 
@@ -208,6 +212,11 @@ export async function readSortedMail(
       tidied.push(...(await readLaneThreads((columns) => mail(columns).eq('folder', 'archive').in('provider_thread_id', slice))))
     }
   }
+  // What looked like phishing and went to Spam: listed, so the person can bring it back.
+  const junk = scope.accountIds.length
+    ? await readLaneThreads((columns) =>
+        mail(columns).eq('folder', 'spam').eq('trust', 'suspicious').gt('last_message_at', new Date(nowMs - JUNK_DAYS * 86_400_000).toISOString()).order('last_message_at', { ascending: false }).limit(JUNK_MAX))
+    : []
   const more = inbox.length > LANE_THREADS_MAX
   const listed = inbox.slice(0, LANE_THREADS_MAX).filter((t) => !archivedHereSinceNewest(t))
   const holds = new Map(held.map((h) => [`${h.account_id ?? ''}:${h.provider_thread_id}`, h]))
@@ -236,16 +245,17 @@ export async function readSortedMail(
   const counts = new Map<string, number>()
   let unreadAsks = 0
   const sorted = (t: LaneIndexRow, batch?: string): SortedThread | null => {
-    const back = batch ? undefined : comes.get(returnKey(t))
+    const spam = t.folder === 'spam'
+    const back = batch || spam ? undefined : comes.get(returnKey(t))
     const inboxed = here.has(returnKey(t))
     // Nothing more to say about an email that isn't in the inbox.
-    if (!batch && !back && !inboxed) return null
+    if (!batch && !back && !inboxed && !spam) return null
     const other = otherOf(t)
     // Asked for longer: what was written for it waits too.
     const waits = !!back && !back.now && back.kind === 'follow_up'
     const hold = batch || waits ? undefined : holds.get(`${t.account_id ?? ''}:${t.provider_thread_id}`)
     // Tidied mail is done: it is only ever listed under Everything else.
-    const lane = batch ? 'other'
+    const lane = batch || spam ? 'other'
       : back?.now ? 'needs'
       : back && (back.kind === 'snooze' || !inboxed) ? SNOOZED
       : laneOf({ ...t, from_email: other ?? t.from_email, held: !!hold }, rows, people, nowMs)
@@ -263,7 +273,7 @@ export async function readSortedMail(
       ...(back ? { back } : {}),
     }
   }
-  const threads = [...listed.map((t) => sorted(t)), ...tidied.map((t) => sorted(t, tidy!.id))].filter((t): t is SortedThread => !!t)
+  const threads = [...listed.map((t) => sorted(t)), ...tidied.map((t) => sorted(t, tidy!.id)), ...junk.map((t) => sorted(t))].filter((t): t is SortedThread => !!t)
   threads.sort((a, b) => Date.parse(b.last_message_at ?? '') - Date.parse(a.last_message_at ?? '') || 0)
   return { lanes: lanes.map((l) => ({ ...l, count: counts.get(l.id) ?? 0 })), threads, more, unread_asks: unreadAsks }
 }

@@ -64,6 +64,20 @@ describe('readSortedMail', () => {
     expect((await readSortedMail(db(), scope, NOW)).threads[0]).toMatchObject({ lane: 'other', group: 'junk' })
   })
 
+  it('lists what went to Spam as junk for a month, and nothing else that is in Spam', async () => {
+    const spam = { folder: 'spam', trust: 'suspicious', needs_reply: true }
+    tables.email_thread_index = [
+      mail('bank', { ...spam, trust_message_id: 'bank-1' }),
+      mail('old', { ...spam, trust_message_id: 'old-1', last_message_at: '2026-11-20T09:00:00Z' }),
+      mail('gmails-own', { folder: 'spam' }),
+      mail('someone-elses', { ...spam, user_id: 'other' }),
+    ]
+    held.rows = [{ provider_thread_id: 'bank', account_id: 'box', subject: 'x' }]
+    const { threads } = await readSortedMail(db(), scope, NOW)
+    expect(threads.map((t) => t.provider_thread_id)).toEqual(['bank'])
+    expect(threads[0]).toMatchObject({ lane: 'other', group: 'junk', folder: 'spam' })
+  })
+
   it('lists the last day’s tidied mail under Everything else, until it is undone', async () => {
     tables.email_thread_index = [mail('receipt', { folder: 'archive', auto_classified: 'transactional', needs_reply: true })]
     tables.email_auto_archive = [{ id: 'b1', user_id: 'u', workspace_id: 'w', status: 'done', undone_at: null, updated_at: '2026-12-29T12:00:00Z', archived_ids: ['receipt'] }]

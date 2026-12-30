@@ -889,6 +889,7 @@ export const UTILITY_KIND_JOB: Record<UtilityKind, JobKey> = {
   mail_sort: 'drafts',
   // What a reply promises, for the steps under it.
   mail_steps: 'drafts',
+  mail_summary: 'drafts',
 }
 
 /**

@@ -1138,6 +1138,7 @@ export function EmailLayout({ onReplyRequest, card }: EmailLayoutProps) {
         at: openAt >= 0 ? { n: openAt + 1, of: threads.length } : null,
         ask: openThread?.ask ?? null,
         back: openThread?.back ?? null,
+        inSpam: openThread?.folder === 'spam',
         followUpDays: lanes.followUpDays,
         next: laneNext ? { name: senderName(laneNext), open: () => openLaneThread(laneNext) } : null,
         chatButton: holdsWindow,
@@ -1198,6 +1199,7 @@ export function EmailLayout({ onReplyRequest, card }: EmailLayoutProps) {
               snoozed={activeFolder === 'snoozed'}
               onFolder={handleFolderChange}
               onLeave={leaveOpen}
+      threadActions={threadKeyActionsRef}
               chatButton={holdsWindow}
               empty={threadList}
             />

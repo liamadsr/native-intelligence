@@ -8,7 +8,7 @@
  */
 import { memo, useRef } from 'react'
 import { BellOff, Check, Clock } from 'lucide-react'
-import { firstName, laneTime, lineStatus, lineWords, senderName } from '@/lib/email/lane-words'
+import { firstName, isAway, laneTime, lineStatus, lineWords, senderName } from '@/lib/email/lane-words'
 import { returnDay } from '@/lib/email/returns'
 import { cn } from '@/lib/utils'
 import type { LaneThread } from './use-lanes'
@@ -31,6 +31,7 @@ export const LaneRow = memo(function LaneRow({ thread: t, current, onOpen, onDon
   const own = lineWords(t)
   const words = waiting && t.back?.kind === 'follow_up' ? { main: `If ${firstName(t)} doesn’t answer`, rest: (t.subject ?? '').trim() } : own
   const who = senderName(t)
+  const away = isAway(t)
   const start = useRef<{ x: number; y: number; sideways: boolean } | null>(null)
   const swiped = useRef(false)
   const shift = (el: HTMLElement, px: number) => el.style.setProperty('--ml-push', px ? `${px}px` : '0px')
@@ -40,7 +41,7 @@ export const LaneRow = memo(function LaneRow({ thread: t, current, onOpen, onDon
       data-lane-row={t.provider_thread_id}
       data-current={current ? '' : undefined}
       data-unread={t.is_unread ? '' : undefined}
-      className={cn('ml-row', t.tidied && 'ml-row-tidied')}
+      className={cn('ml-row', away && 'ml-row-tidied')}
       onTouchStart={(e) => {
         const p = e.touches[0]
         start.current = { x: p.clientX, y: p.clientY, sideways: false }
@@ -48,7 +49,7 @@ export const LaneRow = memo(function LaneRow({ thread: t, current, onOpen, onDon
       }}
       onTouchMove={(e) => {
         const s = start.current
-        if (!s || t.tidied) return
+        if (!s || away) return
         const p = e.touches[0]
         const dx = p.clientX - s.x
         if (!s.sideways && Math.abs(dx) > 12 && Math.abs(dx) > 2 * Math.abs(p.clientY - s.y)) s.sideways = true
@@ -92,7 +93,7 @@ export const LaneRow = memo(function LaneRow({ thread: t, current, onOpen, onDon
         <span className={cn('ml-status', t.back && !t.back.now && !t.held && 'ml-quiet')}>{waiting ? '' : lineStatus(t)}</span>
         <time className="ml-time" dateTime={t.last_message_at ?? undefined}>{waiting && t.back ? capital(returnDay(t.back.until)) : laneTime(t.last_message_at)}</time>
       </button>
-      {!t.tidied && (
+      {!away && (
         <span className="ml-acts">
           {onUnsubscribe && (
             <button type="button" aria-label={`Unsubscribe from ${who}`} title="Unsubscribe" onClick={() => onUnsubscribe(t)}>

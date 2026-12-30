@@ -68,6 +68,28 @@
   font-weight: 500;
 }
 
+/* ── Junk: why, and the way back ── */
+.mo-junk {
+  margin-top: 20px;
+  padding: 18px 20px;
+  border-radius: 16px;
+  background: hsl(var(--foreground) / 0.045);
+  line-height: 24px;
+}
+.mo-junk strong {
+  font-weight: 600;
+}
+.mo-junk > div {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  margin-top: 14px;
+}
+.mo-plain {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 /* ── The thread ── */
 .mo-mails {
   margin-top: 20px;
