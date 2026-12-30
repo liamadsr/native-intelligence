@@ -451,6 +451,11 @@ export function closeInboxItem(): void {
   if (state.openKey !== null) set({ openKey: null })
 }
 
+/** Back or Forward: the item that was open beside the list (null: none). */
+export function restoreInboxItem(key: string | null): void {
+  if (state.openKey !== key) set({ openKey: key })
+}
+
 /** The card took the record it was asked to open. */
 export function takeInboxRecord(): void {
   if (state.record) set({ record: null })

@@ -110,10 +110,11 @@ import { openCreateDialog } from '@/lib/create/open-create'
 import { isFullChat, leaveFullChat } from '@/lib/app-layout'
 import { useModKeyLabel } from '@/lib/hotkeys'
 import { goToFor, goToKeys, keysChips } from '@/lib/shortcuts'
-import { frontCard, frontPageToTop, mainHistory, minimizeFrontCards, subscribeFrontCard } from '@/components/chat-cards/front-card'
+import { frontCard, frontPageToTop, minimizeFrontCards, subscribeFrontCard } from '@/components/chat-cards/front-card'
 import { backToAgent } from '../chat/current-chat-store'
 import { HOME_PRESS_GOES_TO_AGENT } from '../chat/one-home-decisions'
-import { CardHistory, CardHistoryButtons } from '@/components/chat-cards/card-history'
+import { CardHistoryButtons } from '@/components/chat-cards/card-history'
+import { trailWalk } from '@/lib/navigation/app-trail'
 import { COLUMN_CARD_SKIN } from '@/components/attention/card-skin'
 import { isDefaultRailPrefs, type RailPrefs } from '@/lib/rail-prefs'
 import { saveRailPrefs, useRailPrefs } from '@/lib/rail-prefs-store'
@@ -181,26 +182,20 @@ const ITEM_ACTIVE = 'bg-foreground/[0.08] text-sidebar-foreground hover:bg-foreg
 const TIP = 'flex items-center gap-1.5 rounded-lg border bg-popover px-2.5 py-1.5 text-xs text-popover-foreground shadow-md'
 const KBD = 'inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-[4px] border bg-muted/60 px-1 text-[10px] font-medium text-muted-foreground'
 
-/** No page in front: Back and Forward stay in their place, off. */
-const NO_PAGE_HISTORY = new CardHistory()
-const noFrontCard = () => null
-
 /**
- * Back and Forward for the page in front (Liam, 11-21: out of the pages'
- * headers, "to the top left to the right of the search and recent panel
- * button as a group"), after a hairline. The page's own history, the same
- * buttons, tooltips and hops between cards as its header had; off, in their
- * place, while the chat is in front. In the wide layout (`even`) no hairline:
- * four icons in a row, evenly spaced (Liam, 12-27).
+ * Back and Forward for the whole app (lib/navigation/app-trail.ts; Liam,
+ * 11-21: "to the top left to the right of the search and recent panel button
+ * as a group"), after a hairline: pages, items, Home, chats and settings, each
+ * tooltip naming where it goes. In the wide layout (`even`) no hairline: four
+ * icons in a row, evenly spaced (Liam, 12-27).
  */
-function FrontPageHistory({ even }: { even: boolean }) {
-  const history = useSyncExternalStore(subscribeFrontCard, mainHistory, noFrontCard)
+function AppHistory({ even }: { even: boolean }) {
   return (
     <div data-app-rail-history="" className="flex items-center">
       {/* Centred: 20.5px of space from the icon before it and from Back's
           chevron, the gap between Search's and Recent's icons. */}
       {!even && <div aria-hidden className="ml-[9px] mr-[11px] h-5 w-px shrink-0 bg-foreground/10" />}
-      <CardHistoryButtons history={history ?? NO_PAGE_HISTORY} variant={even ? 'rail-even' : 'rail'} />
+      <CardHistoryButtons history={trailWalk} variant={even ? 'rail-even' : 'rail'} />
     </div>
   )
 }
@@ -841,7 +836,7 @@ export function AppRail() {
             </RailButton>
             {/* The Recent panel beside the rail: opens and closes it (only while it has rows). */}
             {!wide && <PagePanelToggle />}
-            <FrontPageHistory even={wide} />
+            <AppHistory even={wide} />
           </TooltipProvider>
         ) : (
           // Its size until the controls mount (after hydration), so nothing moves.

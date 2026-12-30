@@ -15,11 +15,12 @@
  */
 import * as React from 'react'
 import { InboxView } from '@/components/inbox/inbox-view'
-import { takeInboxRecord, useInbox } from '@/components/inbox/inbox-store'
+import { inboxState, restoreInboxItem, takeInboxRecord, useInbox } from '@/components/inbox/inbox-store'
 import { useForYouDoubles, useForYouEntries } from '@/app/account/(dashboard)/chat/for-you-column'
 import { useOwnSubnavShown } from '@/app/account/(dashboard)/page-panel/subnav-on-screen'
 import { useRailShown } from '@/app/account/(dashboard)/rail/rail-media'
 import { CardCovered } from '../card-covered'
+import { useCardNav } from '../card-history'
 import type { PageCardProps } from './page-card'
 import { RecordOverlay, usePageRecords } from './record-overlay'
 import { useNavColumn } from '@/app/account/(dashboard)/page-panel/nav-slots'
@@ -46,6 +47,11 @@ export default function InboxCard(props: PageCardProps) {
   }, [store, toolCallId])
   // A record the panel opened: over this card, which comes in front for it.
   const { record, openKey } = useInbox(false)
+  // The item open beside the list is the inbox store's; each is a step of the card's history too.
+  const { get: openStep, set: setOpenStep } = useCardNav<string | null>('inbox_item', () => inboxState().openKey, restoreInboxItem, () => null)
+  React.useLayoutEffect(() => {
+    if (openStep() !== openKey) setOpenStep(openKey, { persist: false })
+  }, [openKey, openStep, setOpenStep])
   React.useEffect(() => {
     if (!record) return
     takeInboxRecord()

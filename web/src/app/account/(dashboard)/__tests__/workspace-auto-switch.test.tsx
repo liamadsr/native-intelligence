@@ -180,7 +180,8 @@ describe('WorkspaceAutoSwitch', () => {
     await settle(() => reload.mock.calls.length > 0)
 
     expect(switchCalls(fetchMock)).toHaveLength(1)
-    expect(replaceState).toHaveBeenCalledWith({}, '', '/account')
+    // The entry's own state kept (Next's marks, the Back and Forward trail's).
+    expect(replaceState).toHaveBeenCalledWith(window.history.state, '', '/account')
     expect(url.search).toBe('')
     expect(reload).toHaveBeenCalledTimes(1)
     expect(toast.error).not.toHaveBeenCalled()
