@@ -7,12 +7,12 @@
  *   the button   the person's own agent: its orb (moving, showing what it
  *                does) and its name. A coding agent: the code mark on a filled
  *                chip, its name and the folder. A cloud environment, which
- *                runs no coding agent yet: its name. Once set, what is longer
- *                than ten characters rests closed, on its mark (Liam, 12-30);
- *                hovering it, keyboard focus or its menu opens it over the
- *                field, so no word moves. Below 560px of box the folder goes,
- *                below 440px only the orb or the mark stays, and a long
- *                request folds it to that too (useComposerRoom).
+ *                runs no coding agent yet: its name. Once set, more than ten
+ *                characters in all rest closed, on the mark, at every width
+ *                (Liam, 12-30); hovering it, keyboard focus or its menu opens
+ *                it over the field, so no word moves. A folder still to choose
+ *                never closes. In a narrow box a long request closes a short
+ *                name too (useComposerRoom).
  *   the menu     the person's agent, then the coding agents (the ones that
  *                need connecting greyed, saying how), then the setup of who is
  *                on: Folder, Runs on, Model, Effort. Each opens its list in
@@ -365,10 +365,11 @@ export function ComposerWho({ code, environment, orb, folded, trigger, seat, isA
     go('who')
   }
   const label = coding ? codingName : agentName
-  const setFolder = coding && !!folderShown && !!folder
-  const nameCloses = folded || restsClosed(label)
-  const folderCloses = folded || nameCloses || (setFolder && restsClosed(`${label} ${folder}`))
-  const words = { name: label, folder: coding ? folderShown : null, nameCloses, folderCloses }
+  // Nothing chosen yet is never put away: what is missing stays on screen.
+  const toChoose = coding && !unread && (noPlace ? !chatEnvironment : !folder)
+  const beside = coding ? folderShown : null
+  const closes = !toChoose && (folded || restsClosed(`${label}${beside ?? ''}`))
+  const words = { name: label, folder: beside, toChoose, closes }
   const spread = hovered || focused || open
 
   return (
@@ -393,8 +394,7 @@ export function ComposerWho({ code, environment, orb, folded, trigger, seat, isA
         <span
           ref={seat}
           data-composer-who-seat=""
-          data-spread={spread ? '' : undefined}
-          data-covers={spread && (coding || nameCloses) ? '' : undefined}
+          data-covers={spread && closes ? '' : undefined}
           className="peer/who relative flex h-8 shrink-0"
         >
           {/* What the button takes of the line: itself at rest. Opened, it lies over the field, so no word moves. */}
@@ -423,10 +423,10 @@ export function ComposerWho({ code, environment, orb, folded, trigger, seat, isA
               onBlur={() => setFocused(false)}
               className={cn(
                 BUTTON,
-                'absolute left-0 top-0 z-10 w-max text-foreground transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none',
+                'absolute left-0 top-0 z-10 w-max max-w-[calc(100cqw-128px)] text-foreground transition-colors duration-200 @max-[422px]/chatinput:max-w-[calc(100cqw-78px)] @max-[273px]/chatinput:max-w-[calc(100cqw-64px)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none',
                 coding
                   ? cn(CHIP, 'pl-2.5 pr-2 [--chip:8.5%] hover:[--chip:14%] data-[state=open]:[--chip:14%] dark:[--chip:13%] dark:hover:[--chip:18%] dark:data-[state=open]:[--chip:18%]')
-                  : cn(spread && CHIP, 'px-[7px] [--chip:6%]'),
+                  : cn(CHIP, 'px-[7px]', spread ? '[--chip:13%] dark:[--chip:19%]' : ['bg-transparent', closes && CLOSING]),
               )}
             >
               {!coding ? <AgentOrb state={orb} size={20} watched={isActive} /> : noPlace ? <Cloud aria-hidden className="size-4 shrink-0" /> : <Code aria-hidden className="size-4 shrink-0" />}
@@ -514,37 +514,37 @@ const BUTTON = 'flex h-8 items-center whitespace-nowrap rounded-full text-[13px]
 const CHIP = 'bg-[color-mix(in_srgb,hsl(var(--background)),hsl(var(--foreground))_var(--chip))]'
 const CHEVRON = 'ml-1.5 @max-[422px]/chatinput:ml-1'
 
-/** More characters than this, once set, rest closed. */
+/** More characters than this in all, once set, rest closed. */
 const OPEN_MAX_CHARS = 10
-export const restsClosed = (words: string) => [...words].length > OPEN_MAX_CHARS
+const restsClosed = (words: string) => [...words].length > OPEN_MAX_CHARS
+/** In a narrow box, a longer name than this opens without its folder. */
+const NARROW_NAME_MAX_CHARS = 14
 
-/** The button's words: each part as wide as itself, or closed to nothing, and moving between the two. */
-function Words({ name, folder, nameCloses, folderCloses, spread, live = false }: { name: string; folder: string | null; nameCloses: boolean; folderCloses: boolean; spread: boolean; live?: boolean }) {
-  const part = 'grid transition-[grid-template-columns] duration-200 ease-out motion-reduce:transition-none'
+/** Opening waits a moment (a pointer passing by), closing a longer one: a name just picked is read first. Its fill and the field's hint keep the same time. */
+const OPENING = 'delay-[80ms]'
+const CLOSING = 'delay-[350ms]'
+
+/** The button's words: as wide as they are, or closed to nothing, and moving between the two. With little room the folder ends in "…" first. */
+function Words({ name, folder, toChoose, closes, spread, live = false }: { name: string; folder: string | null; toChoose: boolean; closes: boolean; spread: boolean; live?: boolean }) {
   return (
-    <>
-      <span className={cn(part, spread ? 'grid-cols-[1fr]' : nameCloses ? 'grid-cols-[0fr]' : 'grid-cols-[1fr] @max-[422px]/chatinput:grid-cols-[0fr]')}>
-        <span className="min-w-0 overflow-hidden">
-          <span data-composer-who-name={live ? '' : undefined} className="block max-w-[14rem] truncate pl-1.5 @max-[422px]/chatinput:max-w-[10rem] @max-[273px]/chatinput:max-w-[7.5rem]">
-            {name}
-          </span>
+    <span className={cn('grid min-w-0', live && ['transition-[grid-template-columns] duration-200 ease-out motion-reduce:transition-none', spread ? OPENING : CLOSING], closes && !spread ? 'grid-cols-[0fr]' : 'grid-cols-[1fr]')}>
+      <span data-composer-who-words={live ? (closes && !spread ? 'closed' : 'open') : undefined} className="flex min-w-0 overflow-hidden">
+        <span data-composer-who-name={live ? '' : undefined} className={cn('max-w-[calc(100cqw-180px)] shrink-0 truncate pl-1.5 @max-[422px]/chatinput:max-w-[calc(100cqw-130px)] @max-[273px]/chatinput:max-w-[calc(100cqw-108px)]', folder && toChoose && '@max-[422px]/chatinput:hidden')}>
+          {name}
         </span>
+        {folder && (
+          <span
+            data-composer-who-folder={live ? '' : undefined}
+            className={cn(
+              'min-w-0 truncate pl-1.5 text-foreground/60',
+              !toChoose && ([...name].length > NARROW_NAME_MAX_CHARS ? '@max-[422px]/chatinput:hidden' : '@max-[273px]/chatinput:hidden'),
+            )}
+          >
+            {folder}
+          </span>
+        )}
       </span>
-      {folder && (
-        <span
-          className={cn(
-            part,
-            spread ? 'grid-cols-[1fr] @max-[422px]/chatinput:grid-cols-[0fr]' : folderCloses ? 'grid-cols-[0fr]' : 'grid-cols-[1fr] @max-[542px]/chatinput:grid-cols-[0fr]',
-          )}
-        >
-          <span className="min-w-0 overflow-hidden">
-            <span data-composer-who-folder={live ? '' : undefined} className="block max-w-[110px] truncate pl-1.5 text-foreground/60">
-              {folder}
-            </span>
-          </span>
-        </span>
-      )}
-    </>
+    </span>
   )
 }
 
@@ -589,8 +589,8 @@ function Choices({ kind, agentLabel, value, options, onPick }: { kind: 'model' |
 
 // ── The room in the box ─────────────────────────────────────────────────────
 
-/** Below these the button is its mark alone, and the field's hint its shortest (the box's outer width; the button's own steps are container queries on its inside, 18px less). */
-const MARK_BELOW_PX = 440
+/** Below these the field's hint is a shorter one (the box's outer width; the button's own steps are container queries on its inside, 18px less). */
+const NARROW_BELOW_PX = 440
 const TIGHT_BELOW_PX = 291
 /** The inline field's own padding, both sides (`px-2`), and a pixel to spare. */
 const FIELD_PADDING_PX = 17
@@ -608,8 +608,9 @@ function lineWidth(text: string, font: string): number | null {
 /**
  * The box's room, watched (never read on a keystroke):
  *
- *   folded   the words have reached the line's end: the button folds to its
- *            mark before the box grows a line.
+ *   folded   in a narrow box, the words have reached the line's end: a short
+ *            name closes too, before the box grows a line. (With more room
+ *            the box grows and the button stays as it is.)
  *   fit      the longest of these hints that fits beside the button as it is.
  */
 export function useComposerRoom({ on, value, box, field, button }: { on: boolean; value: string; box: RefObject<HTMLElement | null>; field: RefObject<HTMLElement | null>; button: RefObject<HTMLElement | null> }) {
@@ -641,17 +642,18 @@ export function useComposerRoom({ on, value, box, field, button }: { on: boolean
     const watch = new ResizeObserver(read)
     for (const el of [boxEl, fieldEl, buttonEl]) watch.observe(el)
     return () => watch.disconnect()
-  }, [on, box, field, button])
+    // `folded`: read again as it ends, for a button that is as wide either way.
+  }, [on, box, field, button, folded])
 
   useLayoutEffect(() => {
-    const width = on && room && room.line > 0 && value ? lineWidth(value, room.font) : null
+    const width = on && room && room.box < NARROW_BELOW_PX && room.line > 0 && value ? lineWidth(value, room.font) : null
     setFolded(width !== null && (value.includes('\n') || width > room!.line))
   }, [on, value, room])
 
   const fit = useCallback(
-    (hints: readonly [full: string, mark: string, tight: string]): string => {
+    (hints: readonly [full: string, narrow: string, tight: string]): string => {
       if (!room?.box) return hints[0]
-      const from = room.box < TIGHT_BELOW_PX ? 2 : room.box < MARK_BELOW_PX ? 1 : 0
+      const from = room.box < TIGHT_BELOW_PX ? 2 : room.box < NARROW_BELOW_PX ? 1 : 0
       return hints.slice(from).find((hint) => (lineWidth(hint, room.font) ?? 0) <= room.line) ?? hints[2]
     },
     [room],

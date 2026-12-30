@@ -78,7 +78,7 @@ import { ComposerRecordingPill } from './composer-recording-pill'
 import type { ComposerEnvironment, ComposerFolders } from './composer-state'
 import { voiceOrbState } from '@/components/agent-orb/orb-state'
 import { CodeNoticeCard } from './composer-code-controls'
-import { ComposerWho, restsClosed, useComposerRoom } from './composer-who'
+import { ComposerWho, useComposerRoom } from './composer-who'
 import type { ComposerCode } from './composer-code'
 
 /** The composer's voice: what the desktop can do, and the panel's voice mode.
@@ -563,8 +563,8 @@ export const ChatInput = memo(function ChatInput({
         : codeActive && code
           ? code.messaging
             ? fit([`Message ${code.messaging.agentLabel}`, askHint(code.messaging.agentLabel), 'Ask'])
-            : fit([code.hasMac && restsClosed(code.agentLabel) ? askHint(code.agentLabel) : 'Ask for a change', code.hasMac ? askHint(code.agentLabel) : 'Ask for a change', 'Ask for code'])
-          : placeholder ?? (hasMessages ? (whoOn ? fit(['Continue chat', 'Continue chat', 'Continue']) : 'Continue chat') : '@ to mention')
+            : fit([code.hasMac ? `Ask ${code.agentLabel}` : 'Ask for a change', code.hasMac ? askHint(code.agentLabel) : 'Ask for a change', 'Ask for code'])
+          : placeholder ?? (hasMessages ? (whoOn ? fit(['Continue chat', 'Continue', 'Ask']) : 'Continue chat') : '@ to mention')
   // The rotating overlay is aria-hidden, so the field itself says that Tab sends a suggestion.
   const tabHintId = useId()
 
@@ -1186,7 +1186,7 @@ export const ChatInput = memo(function ChatInput({
           !value &&
           !voiceModeOn &&
           !dictationTail &&
-          'transition-opacity duration-150 peer-data-[covers]/who:opacity-0 @max-[422px]/chatinput:peer-data-[spread]/who:opacity-0 motion-reduce:transition-none',
+          'transition-opacity delay-[400ms] duration-150 peer-data-[covers]/who:opacity-0 peer-data-[covers]/who:delay-0 motion-reduce:transition-none',
       )}
       ref={textareaHostRef}
     >
@@ -1690,7 +1690,14 @@ export const ChatInput = memo(function ChatInput({
           {/* Dictation: the mic sits left of send (desktop, on-device
               transcription ready). In voice mode (no dictation then) the spot
               is voice mode's mute. The main chat's microphones open beside it. */}
-          {pickerByMic ? withMicPicker(micSpot, false) : micSpot}
+          {pickerByMic ? (
+            // With little room the button opens over this too, never over send.
+            <div className="flex shrink-0 items-center transition-opacity delay-[400ms] duration-150 empty:hidden motion-reduce:transition-none @max-[422px]/chatinput:peer-data-[covers]/who:opacity-0 @max-[422px]/chatinput:peer-data-[covers]/who:delay-0">
+              {withMicPicker(micSpot, false)}
+            </div>
+          ) : (
+            micSpot
+          )}
           <PromptInputActions className={pickerByMic ? 'h-9 w-9 shrink-0 justify-center' : 'shrink-0'}>
             {bySend(
               voiceModeOn && voiceMode ? (

@@ -313,7 +313,7 @@ describe('the one button', () => {
   it('set to a long name it rests on its mark, says all of it, and opens on hover, keyboard focus and its menu', async () => {
     await mount({ list: [STUDIO], chatEnv: STUDIO })
     const button = () => q('[data-composer-who]')!
-    const nameOpen = () => q('[data-composer-who-name]')!.parentElement!.parentElement!.className.includes('grid-cols-[1fr]')
+    const nameOpen = () => q('[data-composer-who-words]')!.getAttribute('data-composer-who-words') === 'open'
     // Six characters: open at rest.
     expect(nameOpen()).toBe(true)
     await toCode()
@@ -334,20 +334,29 @@ describe('the one button', () => {
     expect(q('[data-composer-who-seat] > [aria-hidden]')!.innerHTML).not.toContain('grid-cols-[1fr]')
   })
 
-  it('words that reach the line’s end fold the button to its mark; deleting them gives its name back', async () => {
+  it('counts the agent and its folder together: Codex in a folder rests closed', async () => {
+    const both = { ...STUDIO, offeredWorkers: [{ id: 'codex', label: 'Codex', takesModel: true, models: [], efforts: [] }] }
+    await mount({ list: [both], chatEnv: both })
+    const words = () => q('[data-composer-who-words]')!.getAttribute('data-composer-who-words')
+    await toCode('codex')
+    await settle()
+    expect(q('[data-composer-who-name]')!.textContent).toBe('Codex')
+    expect(words()).toBe('closed')
+  })
+
+  it('in a narrow box, words that reach the line’s end close a short name too; deleting them gives it back', async () => {
     const width = vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(300)
     const canvas = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(function (this: HTMLCanvasElement, kind: string) {
       // The ruler's canvas is never in the page; the orb's is.
       return kind === '2d' && !this.isConnected ? { font: '', measureText: (t: string) => ({ width: t.length * 7 }) } : null
     } as never)
     await mount({ list: [STUDIO], chatEnv: STUDIO })
-    await toCode()
     const folded = () => q('[data-composer-who]')!.hasAttribute('data-folded')
     type('Fix the header')
     expect(folded()).toBe(false)
     type('Make the date picker open on the current week')
     expect(folded()).toBe(true)
-    expect(q('[data-composer-who]')!.title).toBe('Coding with Claude Code in harbor-site')
+    expect(q('[data-composer-who-words]')!.getAttribute('data-composer-who-words')).toBe('closed')
     type('Fix the header')
     expect(folded()).toBe(false)
     width.mockRestore()
@@ -360,6 +369,7 @@ describe('the one button', () => {
     await toCode()
     expect(who()).toBe('code')
     expect(q('[data-composer-who-folder]')!.textContent).toBe('Choose a folder')
+    expect(q('[data-composer-who-words]')!.getAttribute('data-composer-who-words')).toBe('open')
     const menu = q('[data-code-folder-menu]')!
     expect(q('[data-code-folder-option="f-notes"]')!.getAttribute('data-disabled')).not.toBeNull()
     expect(menu.textContent).toContain('Read-only: allow edits on your Mac')
