@@ -641,12 +641,10 @@ export function DictatePanel() {
           >
             <TalkRing state={ringState} level={ringState === 'speaking' ? speakingLevel : micLevel} />
             {/* The agent itself, as in the app, so you know who you're talking
-                to: its eyes open as you talk, and it swells with its own voice.
-                This window never has the focus, so it is always watched. */}
+                to: its eyes open as you talk, and it swells with its own voice. */}
             <AgentOrb
               state={talkOrbState(ringState)}
               level={ringState === 'speaking' ? speakingLevel : micLevel}
-              watched
               size={FACE}
             />
             {/* Only on hover: how to make it go. */}

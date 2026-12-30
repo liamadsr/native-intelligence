@@ -12,22 +12,20 @@
  * - One moving orb in a view, and always a few words beside it: the orb is
  *   hidden from screen readers (AgentThinking is the orb with its words).
  * - Its light reaches past its square, so nothing close around it may clip.
- * - It moves only while someone is watching (useWatched).
- *   Where the window never has the focus (the talk circle), or the person
- *   talks without touching anything (voice), pass `watched`.
+ * - It is alive wherever it can be seen, in a window behind others too: it stops
+ *   off screen, in a hidden tab and with Reduce Motion (./ni-orb).
+ *   Where it is mounted but its surface is closed, pass `watched={false}`.
  *
- * What it costs, measured 2026-12-29 in a WKWebView (the desktop app's engine)
- * on an M5 Max, percent of one core, app, page and GPU process together:
+ * What it costs while it shows, measured 2026-12-29 in Chrome on an M5 Max,
+ * percent of one core, page, browser and GPU process together:
  *
- *                    20px   56px   132px
- *   working, one       7     10      11
- *   working, eight    15     28      29
- *   resting, one       0      2       1     (still, a look round now and then)
- *   resting, eight     0      6       7
+ *                    20px   40px   56px   112px
+ *   resting, one       7             8       8     (20 pictures a second at 20px, else 30)
+ *   resting, eight    17
+ *   working, one             14                    (60 a second)
  */
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react'
 import { useIsDark } from '@/hooks/use-is-dark'
-import { useWatched } from '@/hooks/use-watched'
 import { cn } from '@/lib/utils'
 import { Orb, type OrbState } from './ni-orb'
 
@@ -39,16 +37,14 @@ export interface AgentOrbProps {
   size?: number
   /** The voice, 0 to 1: read each frame while listening or speaking. */
   level?: () => number
-  /** Someone is watching, whatever the page's own focus says. */
+  /** false: nobody can see it although it is on the page. It draws one picture and stops. */
   watched?: boolean
   className?: string
 }
 
-export function AgentOrb({ state, size = 20, level, watched: watchedByHost, className }: AgentOrbProps) {
+export function AgentOrb({ state, size = 20, level, watched = true, className }: AgentOrbProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const orbRef = useRef<Orb | null>(null)
-  const watchedHere = useWatched()
-  const watched = watchedByHost ?? watchedHere
   const dark = useIsDark()
 
   const levelRef = useRef(level)
@@ -82,7 +78,7 @@ export function AgentOrb({ state, size = 20, level, watched: watchedByHost, clas
   }, [watched])
 
   // Nobody watching: it draws nothing by itself, so a new orb, or one whose
-  // state changed, would stay blank or out of date in a window behind others.
+  // state changed, would stay blank or out of date as its surface opens.
   // One still picture of the state then. The latest `watched` is read as the
   // frame comes, so turning unwatched alone never redraws it.
   const watchedRef = useRef(watched)

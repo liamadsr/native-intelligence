@@ -9,8 +9,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AGENT_RUN_LIVE_STATUSES, AGENT_RUN_TERMINAL_STATUSES } from '@/lib/agent-run/types'
 
 const made: Array<Record<string, unknown> & { options: Record<string, unknown>; pose: ReturnType<typeof vi.fn>; remove: ReturnType<typeof vi.fn> }> = []
-let watched = false
-vi.mock('@/hooks/use-watched', () => ({ useWatched: () => watched }))
 vi.mock('../ni-orb', async (original) => ({
   ...(await original<typeof import('../ni-orb')>()),
   Orb: class {
@@ -36,7 +34,6 @@ const nextFrame = () => act(async () => { await new Promise((done) => requestAni
 
 beforeEach(() => {
   made.length = 0
-  watched = false
   document.documentElement.classList.remove('dark')
   host = document.body.appendChild(document.createElement('div'))
   root = createRoot(host)
@@ -61,7 +58,6 @@ describe('AgentOrb', () => {
   })
 
   it('stays one orb through every change, and goes with its square', async () => {
-    watched = true
     await show(h(AgentOrb, { state: 'working' }))
     await show(h(AgentOrb, { state: 'done', size: 28 }))
     expect(made).toHaveLength(1)
@@ -88,17 +84,18 @@ describe('AgentOrb', () => {
     expect((made[0].options.level as () => number)()).toBe(0.7)
   })
 
-  it('shows a still picture in a window nobody watches, again when its state changes', async () => {
-    await show(h(AgentOrb, { state: 'working' }))
+  it('shows a still picture on a closed surface, again when its state changes', async () => {
+    await show(h(AgentOrb, { state: 'working', watched: false }))
     await nextFrame()
     expect(made[0].pose).toHaveBeenCalledTimes(1)
-    await show(h(AgentOrb, { state: 'done' }))
+    await show(h(AgentOrb, { state: 'done', watched: false }))
     await nextFrame()
     expect(made[0].pose).toHaveBeenCalledTimes(2)
   })
 
-  it('never poses while watched, by the page or by its host', async () => {
-    await show(h(AgentOrb, { state: 'working', watched: true }))
+  it('is alive wherever it shows, in a window without the focus too', async () => {
+    vi.spyOn(document, 'hasFocus').mockReturnValue(false)
+    await show(h(AgentOrb, { state: 'resting' }))
     await nextFrame()
     expect(made[0].watched).toBe(true)
     expect(made[0].pose).not.toHaveBeenCalled()

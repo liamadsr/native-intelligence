@@ -8,8 +8,8 @@
  *    orb (agent-orb.tsx, stubbed) perched on the main
  *    composer's top edge; a click sends it away (voice mode ends);
  *  - it leaves when voice mode ends;
- *  - hops: one timer at a time only while watched, none unwatched (the orb
- *    still), none under reduced motion (it sits on the composer);
+ *  - hops: one timer at a time only while watched, none unwatched
+ *    (the orb stays alive), none under reduced motion (it sits on the composer);
  *  - a hop goes to another perch (the top bar, the column) and lands on its
  *    transition's end;
  *  - it shows what voice mode is doing: listening, thinking, speaking.
@@ -30,7 +30,7 @@ vi.mock('@/hooks/use-watched', () => ({
 
 vi.mock('@/components/agent-orb/agent-orb', async () => {
   const { createElement } = await import('react')
-  return { AgentOrb: (p: { state: string; watched?: boolean }) => createElement('span', { 'data-agent-orb': p.state, 'data-watched': String(!!p.watched) }) }
+  return { AgentOrb: (p: { state: string }) => createElement('span', { 'data-agent-orb': p.state }) }
 })
 
 /** ResizeObserver: what it watches, its callback, and whether it was let go. */
@@ -221,20 +221,18 @@ describe('hops', () => {
       layer()!.dispatchEvent(ev)
     })
     expect(layer()!.hasAttribute('data-flying')).toBe(false)
-    expect(orb()!.dataset.watched).toBe('true')
     // The next hop comes on its own timer: another perch.
     const was = layer()!.dataset.perch
     await act(async () => vi.advanceTimersByTime(HOP_MIN_MS + HOP_SPREAD_MS))
     expect(layer()!.dataset.perch).not.toBe(was)
   })
 
-  it('unwatched: no timer, the orb still', async () => {
+  it('unwatched: no timer, so no hops', async () => {
     watch.on = false
     vi.useFakeTimers()
     await mount()
     await hatch()
     expect(vi.getTimerCount()).toBe(0)
-    expect(orb()!.dataset.watched).toBe('false')
     await act(async () => vi.advanceTimersByTime(60_000))
     expect(layer()!.dataset.perch).toBe('composer')
   })

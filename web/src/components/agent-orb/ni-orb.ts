@@ -6,15 +6,18 @@
  *   orb.level = () => micLevel;       // 0 to 1, read each frame while listening or speaking
  *   orb.look = { color: 'peach', mouth: true, glasses: 'shades', hat: 'none' };   // what its person picked
  *   orb.dark = true;  orb.size = 20;  orb.watched = false;  orb.poke();  orb.remove();
- *   orb.aim = { x: 0.4, y: -0.8 };   // look that way, -1 to 1 each; null looks ahead again
+ *   orb.aim = { x: 0.4, y: -0.8 };   // look that way, -1 to 1 each; null lets it look where it likes
  *   orb.shut = true;                 // keep its eyes closed
  *
  * Under 28 px the face and what it wears are left off and it is the plain drop, in its
  * color. orb.eyes overrides that.
  *
+ * It is alive wherever it shows: it blinks at uneven times, looks around, breathes, and light moves inside it. Only
+ * failed and paused hold still, once they are drawn: they mean that it stopped.
+ *
  * Every orb on a page shares ONE WebGL context and ONE frame loop, and is copied
  * into its own small canvas. An orb off screen, in a hidden tab, not watched, or
- * settled in a state that does not move draws nothing. At rest it only looks round now and then. With Reduce Motion each
+ * settled in failed or paused draws nothing. At rest it draws about 30 times a second, 20 when small. With Reduce Motion each
  * state is one still picture. With no WebGL, or if the drawing program will not start, it is a plain dot in its color
  * (orbDraws() says so beforehand).
  *
@@ -32,13 +35,15 @@ export interface OrbOptions {
   size?: number; state?: OrbState; dark?: boolean;
   /** 0 to 1, read each frame while listening or speaking. */
   level?: (() => number) | null;
-  still?: boolean; watched?: boolean; eyes?: boolean | null; breathe?: boolean | null; look?: Partial<OrbLook> | null;
+  still?: boolean; watched?: boolean; eyes?: boolean | null; look?: Partial<OrbLook> | null;
+  /** How far it drifts in its place: 0 on a line or a ledge. */
+  drift?: number;
 }
 export type OrbAim = { x: number; y: number };
 type OrbCanvas = HTMLCanvasElement & { _orb?: Orb | null };
 type Drop = { p: WebGLProgram; at: (n: string) => WebGLUniformLocation | null };
 /** What the drop is drawn from, each frame. */
-interface Frame { w: number[]; look: OrbLook; poked: number; gaze: number; side: number; time: number; turn: number; age: number; level: number; tiny: number; still: boolean; eyes: number; gx: number; gy: number; lid: number; awake: number }
+interface Frame { w: number[]; look: OrbLook; poked: number; time: number; turn: number; age: number; level: number; tiny: number; still: boolean; eyes: number; gx: number; gy: number; lx: number; ly: number; lid: number; closed: number; clock: number; drift: number }
 const I = Object.fromEntries(STATES.map((s, i) => [s, i])) as Record<OrbState, number>;
 /** The canvas is this much wider than the orb, for the light around it. */
 export const PAD = 1.5;
@@ -107,12 +112,14 @@ void main(){
 /* ---------- The drop: the dot itself, made of liquid. Its outline and its eyes say what it is doing. ---------- */
 const DROP = HEAD + `
 uniform vec4 uEye, uEye2, uMouth; uniform float uEyes, uGlass, uMouthOn; /* gaze x, y, half width, half height; tilt, bend, spread, scale */
+uniform vec4 uLife; /* how alive, its own clock, where the light has moved to x, y */
 uniform vec3 uB[4]; uniform vec4 uRip; uniform vec2 uSquash; uniform float uK;
 float smin(float a,float b,float k){float h=max(k-abs(a-b),0.)/k;return min(a,b)-h*h*k*.25;}
 float map(vec3 q){
   vec3 s=vec3((q.xy-uB[0].xy)/uSquash,q.z); float l=length(s); vec3 u=s/max(l,1e-4);
   float e=uRip.x*(sin(u.x*2.6+uRip.y)*sin(u.y*2.9-uRip.y*.8)+.6*sin(u.y*4.1+uRip.y*1.3)*sin(u.z*3.4+uRip.y))
          +uRip.z*sin(9.5*(1.-u.z)+uRip.w*-1.)*.5*smoothstep(-.3,.4,u.z);
+  e+=uLife.x*(.010*sin(u.x*2.1+u.y*1.7+uLife.y*.9)+.009*sin(u.y*3.1-u.x*1.4-uLife.y*1.23)+.005*sin(u.x*4.7-u.z*2.+uLife.y*1.7));
   float d=(l-uB[0].z*(1.+e))*min(uSquash.x,uSquash.y);
   for(int i=1;i<4;i++){ if(uB[i].z>.01) d=smin(d,length(q-vec3(uB[i].xy,0.))-uB[i].z,uK); }
   return d;
@@ -140,9 +147,16 @@ float lens(vec2 q,float side){
   vec2 h=uGlass<2.5?vec2(.285,.25):vec2(.33,.27); float m=uGlass<2.5?.09:.13;
   vec2 b=abs(q)-h+m; return (length(max(b,0.))+min(max(b.x,b.y),0.)-m)*mix(1.,uEye2.w,.45);
 }
+/* slow currents of light inside it: bright where they cross, 0 to 1 */
+float flow(vec3 q,float t){
+  q.xy+=.34*vec2(sin(q.y*2.3+t*.62),cos(q.x*2.1-t*.51)); q.xy+=.2*vec2(cos(q.y*4.1-t*.83+q.z*2.),sin(q.x*3.7+t*.71));
+  float a=.5+.5*sin(q.x*3.4+q.y*2.3+t*.5), b=.5+.5*sin(q.y*3.9-q.x*1.9-t*.42+1.7);
+  return clamp(a*a*a*.75+b*b*b*b*.65,0.,1.);
+}
 vec4 orb(vec2 p,float px){
-  float t=1.45, d=9., nearest=9.; vec3 q=vec3(p,t);
-  for(int i=0;i<44;i++){ d=map(q); nearest=min(nearest,d); if(d<.0004||q.z<-1.3) break; q.z-=d*.88; }
+  float t=1.45, d=9., nearest=9.; vec3 q=vec3(p,t), hit=q;
+  for(int i=0;i<44;i++){ d=map(q); if(d<nearest){ nearest=d; hit=q; } if(d<.0004||q.z<-1.3) break; q.z-=d*.88; }
+  q=hit;   /* at the edge, the closest the ray came */
   float asleep=max(uNap,uFail);
   float body=smoothstep(px*1.1,-px*.2,nearest-.002);
   vec4 o=vec4(0.);
@@ -153,16 +167,29 @@ vec4 orb(vec2 p,float px){
     float edge=pow(1.-clamp(n.z,0.,1.),2.4);
     vec3 deep=lin(uDeep), blue=lin(uMain), pale=lin(uPale);
     /* clear liquid: dark where light enters, bright where it leaves */
-    float out1=clamp(dot(n,normalize(vec3(.34,-.86,.38))),0.,1.);
+    float out1=clamp(dot(n,normalize(vec3(.34+uLife.z*.9,-.86,.38+uLife.w*.4))),0.,1.);
     vec3 c=mix(deep,blue,smoothstep(-.75,.7,-n.y*.55+n.z*.75));
     c+=pale*pow(out1,2.2)*.62*(1.-uInk*.55);
     c+=pale*edge*.34*(1.-uRim);
     c=mix(c,deep*.34,pow(1.-clamp(n.z,0.,1.),2.)*uRim);   /* a light color on a light page needs an edge */
+    /* it is deep: you see the currents through the surface, bent by it, and they pass behind each other */
+    if(uLife.x>.01){
+      vec3 at=vec3((q.xy-uB[0].xy)/uB[0].z,q.z), into=refract(vec3(0.,0.,-1.),n,.74); float t=uLife.y, thick=clamp(n.z,0.,1.);
+      float near=flow(at+into*.42,t), far=flow(at*1.25+into*1.15+vec3(2.7,1.3,0.),t*.72);
+      vec2 g=at.xy-vec2(.34*sin(t*.41+.6),-.30+.16*cos(t*.33)); float heart=exp(-dot(g,g)*3.2);
+      float k=uLife.x*(1.-asleep)*(1.-uTiny*.45);
+      c=mix(c,deep,k*.50*smoothstep(.62,-.35,at.y*-.8+.35*sin(t*.37+at.x*1.6)));
+      c=mix(c,deep*.8,k*.55*smoothstep(.72,.12,n.z)*smoothstep(-.75,.5,n.y+.35*n.x));   /* it turns away into the dark at the edge */
+      c+=pale*k*thick*(far*.16+near*.17+heart*.27)*(1.-uInk*.5);
+      c+=lin(uGlow)*k*thick*far*.12;
+    }
     /* a soft light overhead, reflected */
     vec3 rf=reflect(vec3(0.,0.,-1.),n);
-    float sky=smoothstep(.30,.96,rf.y), box=smoothstep(.40,.12,length(vec2(n.x+.36,(n.y-.56)*1.25)));
+    float sky=smoothstep(.30,.96,rf.y), box=smoothstep(.40,.12,length(vec2(n.x+.36-uLife.z,(n.y-.56-uLife.w)*1.25)));
     c+=uSky*sky*.16;
     c=mix(c,vec3(1.),box*.80*(1.-uTiny*.35)*(1.-asleep*.75));
+    /* a small second light, low on the other side */
+    c+=uSky*uLife.x*.17*(1.-asleep)*(1.-uTiny)*smoothstep(.24,.0,length(vec2((n.x-.52+uLife.z*.8)*.8,n.y+.60-uLife.w)));
     float grey=dot(c,vec3(.25,.6,.15));
     c=mix(c,mix(vec3(grey)*vec3(.86,.97,1.2),c,.34)*uGrey,asleep*.88);
     if(uEyes>.01){
@@ -195,13 +222,14 @@ vec4 orb(vec2 p,float px){
  * They sit on the main ball and are sized by it, so they shrink when it does.
  */
 const EYE: Record<OrbState, (o: Frame) => number[]> = {
-  resting(o) { const g = o.gaze; return [0.1 * o.side * smooth(0.12, 0.4, g) * (1 - smooth(1.25, 1.55, g)), 0.05 + 0.02 * Math.sin(o.time * 0.8), 0.088, 0.2 * (o.still ? 1 : 1 - 0.9 * (bump(g - 0.14) + bump(g - 1.4))), 0, 0]; },
+  resting(o) { return [o.gx, 0.05 + o.gy, 0.09, 0.205 * o.lid, 0, 0]; },
   /* it watches the smaller drops go round */
-  working(o) { return [0.27 * Math.cos(o.turn + 3.64), 0.02 + 0.24 * Math.sin(o.turn + 3.64), 0.115, 0.215 * blink(o.time * 0.8, o.still), 0, 0]; },
-  listening(o) { return [0, 0.13, 0.1, 0.225 + 0.07 * o.level, 0.13, 0]; },
-  speaking(o) { return [0.05 * Math.sin(o.time * 1.3), 0.07, 0.11, 0.15 + 0.05 * (1 - o.level), 0, 0.045]; },
-  needs(o) { const up = o.still ? 0 : smooth(0.15, 0.4, o.age) * (1 - smooth(0.9, 1.2, o.age)); return [0, 0.08 + 0.2 * up, 0.185, 0.25, 0, 0]; },
-  done() { return [0, 0.06, 0.155, 0.045, 0, 0.13]; },
+  working(o) { return [0.27 * Math.cos(o.turn + 3.64), 0.02 + 0.24 * Math.sin(o.turn + 3.64), 0.115, 0.215 * o.lid, 0, 0]; },
+  listening(o) { return [0.6 * o.gx, 0.13 + 0.5 * o.gy, 0.1, (0.225 + 0.07 * o.level) * o.lid, 0.13, 0]; },
+  speaking(o) { return [0.05 * Math.sin(o.time * 1.3) + 0.6 * o.gx, 0.07 + 0.6 * o.gy, 0.11, (0.15 + 0.05 * (1 - o.level)) * o.lid, 0, 0.045 * o.lid]; },
+  needs(o) { const up = o.still ? 0 : smooth(0.15, 0.4, o.age) * (1 - smooth(0.9, 1.2, o.age)); return [0.45 * o.gx, 0.08 + 0.2 * up + 0.4 * o.gy, 0.185, 0.25 * o.lid, 0, 0]; },
+  /* it smiles, and then its eyes open again */
+  done(o) { const k = !o.still ? smooth(SMILE_S, SMILE_S + 0.3, o.age) : 0, e = [0.5 * o.gx * (1 - k), 0.06, 0.155, 0.045, 0, 0.13]; return k ? EYE.resting(o).map((v, i) => mix(e[i], v, k)) : e; },
   failed() { return [0.03, -0.06, 0.18, 0.062, 0.42, 0]; },
   paused() { return [0, 0, 0.18, 0.055, 0, -0.05]; },
 };
@@ -211,9 +239,8 @@ const MOUTH: Record<OrbState, (o: Frame) => number[]> = {
   speaking: (o) => [-0.33, 0.12, 0.045 + 0.13 * o.level, 0.01], needs: () => [-0.36, 0.085, 0.085, 0], done: () => [-0.27, 0.23, 0.042, 0.13],
   failed: () => [-0.38, 0.13, 0.036, -0.06], paused: () => [-0.34, 0.08, 0.036, 0],
 };
-function blink(t: number, still: boolean) { if (still) return 1; const k = t % 4.3, b = Math.min(Math.abs(k - 3.9), Math.abs(k - (Math.floor(t / 4.3) % 3 ? 9 : 4.2))); return mix(0.1, 1, smooth(0.03, 0.11, b)); }
-/** Shut for a moment around zero. */
-function bump(t: number) { return 1 - smooth(0.03, 0.12, Math.abs(t)); }
+/** How long the smile stays. */
+const SMILE_S = 1.7;
 /** Below this size, in px, the eyes are left off and it is the plain drop. */
 export const EYES_FROM = 28;
 /** How fast things go round in each state. */
@@ -223,7 +250,7 @@ function feed(gl: WebGLRenderingContext, at: Drop['at'], o: Frame) {
   const w = o.w, W = (k: OrbState) => w[I[k]], b = new Float32Array(12), t = o.time, a = o.turn, jump = (age: number) => Math.exp(-age * 3.2) * Math.sin(age * 11), hop = jump(o.age) * W('done') + jump(o.poked);
   // With a hat on, it makes room above, and the raised drop goes up beside the hat.
   const hat = o.eyes * (o.look.hat !== 'none' ? 1 : 0), room = 1 - 0.13 * hat;
-  const bob = 0.05 * Math.sin(t * 2.2) * o.awake;
+  const bob = o.still ? 0 : 0.05 * Math.sin(t * 2.2);
   // the ball
   b[0] = -0.4 * W('failed') + 0.17 * W('working') * Math.cos(a); b[1] = -0.3 * W('needs') + 0.17 * W('working') * Math.sin(a) - 0.42 * W('paused') - 0.08 * W('failed');
   b[2] = 0.95 * W('resting') + 0.52 * W('working') + 0.86 * W('listening') + (0.6 + 0.34 * o.level) * W('speaking') + 0.68 * W('needs') + 0.95 * W('done') + 0.56 * W('failed') + 0.82 * W('paused');
@@ -232,16 +259,23 @@ function feed(gl: WebGLRenderingContext, at: Drop['at'], o: Frame) {
   b[3] += 0.62 * hat * W('needs'); b[4] -= 0.2 * hat * W('needs');
   b[6] = 0.66 * W('working') * Math.cos(-a * 0.62 + 2) + 0.55 * W('failed'); b[7] = 0.66 * W('working') * Math.sin(-a * 0.62 + 2) - 0.02 * W('failed'); b[8] = 0.23 * W('working') + 0.33 * W('failed');
   for (let i = 0; i < 9; i++) b[i] *= room; for (const i of [1, 4, 7]) b[i] -= 0.1 * hat;
-  const squash = [1 + 0.16 * hop + 0.13 * W('paused'), 1 - 0.18 * hop - 0.42 * W('paused')];
+  // It breathes, drifts a little and leans the way it looks. Nothing here moves while it is off or has failed.
+  // A small one breathes deeper, or nobody could tell. A still picture is not caught mid-breath: it is round.
+  const up = 1 - W('paused') - W('failed'), c = o.clock, calmer = 1 - 0.6 * W('working'), breath = o.still ? 0 : Math.sin(c * 1.45) * 0.75 + Math.sin(c * 0.83 + 1) * 0.25, deeper = 1 + 1.6 * o.tiny;
+  b[0] += up * calmer * (o.drift * (0.03 * Math.sin(c * 0.61) + 0.014 * Math.sin(c * 1.13 + 2)) + 0.16 * o.lx); b[1] += up * calmer * (o.drift * (0.03 * Math.sin(c * 0.79 + 1.1) + 0.01 * Math.sin(c * 1.37)) + 0.12 * o.ly);
+  b[2] *= 1 - 0.035 * up * calmer * o.drift + 0.012 * up * breath * deeper;
+  const swell = 0.024 * up * calmer * breath * deeper, dip = 0.022 * up * (1 - o.lid);
+  const squash = [1 + 0.16 * hop + 0.13 * W('paused') - swell + dip, 1 - 0.18 * hop - 0.42 * W('paused') + swell - dip];
+  gl.uniform4f(at('uLife'), up, c, up * (0.09 * Math.sin(c * 0.47) - 0.35 * o.lx), up * (0.05 * Math.sin(c * 0.39 + 1.7) - 0.3 * o.ly));
   gl.uniform3fv(at('uB'), b);
   const v = o.level * (W('listening'));
-  gl.uniform4f(at('uRip'), 0.02 * W('resting') + 0.02 * W('working') + 0.035 * W('listening') + 0.03 * W('speaking'), t * 1.1, 0.13 * v, t * 8);
+  gl.uniform4f(at('uRip'), 0.011 * W('resting') + 0.02 * W('working') + 0.035 * W('listening') + 0.03 * W('speaking'), t * 1.1, 0.13 * v, t * 8);
   gl.uniform2f(at('uSquash'), squash[0], squash[1]);
   gl.uniform1f(at('uK'), 0.26 * W('working') + 0.1);
   gl.uniform1f(at('uEyes'), o.eyes); gl.uniform1f(at('uGlass'), GLASSES.indexOf(o.look.glasses)); gl.uniform1f(at('uMouthOn'), o.look.mouth ? 1 : 0);
   if (o.eyes) {
     const e = [0, 0, 0, 0, 0, 0]; STATES.forEach((s, i) => { if (w[i] > 0.001) EYE[s](o).forEach((v, k) => { e[k] += v * w[i]; }); });
-    e[0] += 0.26 * (o.gx || 0); e[1] -= 0.24 * (o.gy || 0); if (o.lid) { e[2] = mix(e[2], 0.17, o.lid); e[3] = mix(e[3], 0.045, o.lid); e[5] = mix(e[5], -0.05, o.lid); }
+    if (o.closed) { e[2] = mix(e[2], 0.17, o.closed); e[3] = mix(e[3], 0.045, o.closed); e[5] = mix(e[5], -0.05, o.closed); }
     const m = [0, 0, 0, 0]; if (o.look.mouth) { STATES.forEach((s, i) => { if (w[i] > 0.001) MOUTH[s](o).forEach((v, k) => { m[k] += v * w[i]; }); }); gl.uniform4f(at('uMouth'), m[0], m[1], m[2], m[3]); }
     // Halfway between two states it blinks, so the eyes change shape while they are shut.
     const shut = o.still ? 1 : 1 - 0.75 * smooth(0.25, 0.5, 1 - Math.max(...w));
@@ -319,15 +353,17 @@ export function orbDraws(): boolean {
 let calm = mediaMatches(REDUCED_MOTION_QUERY);
 /** The moment each state is drawn at when nothing may move. */
 const POSE: Record<OrbState, number> = { resting: 2.1, working: 1.35, listening: 1.1, speaking: 1.6, needs: 0.7, done: 3, failed: 0, paused: 0 };
-/** At rest it holds still, and every 7 to 15 seconds it looks round once, for this long. After 25 looks with nothing new it stops. */
-const LOOK_S = 1.9, LOOKS = 25;
-const live = new Set<Orb>(); let raf = 0;
+/** How long each of these moves at full pace before it is only alive (s). */
+const SETTLE_S: Partial<Record<OrbState, number>> = { needs: 11, done: 2.6 };
+const live = new Set<Orb>(); let raf = 0, nap: ReturnType<typeof setTimeout> | undefined;
 const seen = typeof IntersectionObserver === 'function' ? new IntersectionObserver((es) => { for (const e of es) { const o = (e.target as OrbCanvas)._orb; if (o) { o.visible = e.isIntersecting; if (o.visible) o.wake(); } } wake(); }, { rootMargin: '40px' }) : null;
-function wake() { if (!raf && typeof requestAnimationFrame === 'function') raf = requestAnimationFrame(tick); }
+function wake() { clearTimeout(nap); nap = undefined; if (!raf && typeof requestAnimationFrame === 'function') raf = requestAnimationFrame(tick); }
 function tick(now: number) {
-  raf = 0; let any = false;
-  for (const o of live) if (o.frame(now)) any = true;
-  if (any && !document.hidden) wake();
+  raf = 0; let due = Infinity;
+  for (const o of live) if (o.frame(now)) due = Math.min(due, o.gap - (now - o.shownAt));
+  if (due === Infinity || document.hidden) return;
+  // Every one is calm: sleep until just before the next picture, so the browser is not woken for frames nobody draws.
+  if (due > 20) nap = setTimeout(wake, due - 14); else wake();
 }
 if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => { for (const o of live) o.last = 0; wake(); });
 subscribeMedia(REDUCED_MOTION_QUERY, () => { calm = mediaMatches(REDUCED_MOTION_QUERY); for (const o of live) o.wake(); wake(); });
@@ -337,19 +373,26 @@ function lookOf(v?: Partial<OrbLook> | null): OrbLook {
   return { color: pick(Object.keys(COLORS) as OrbLook['color'][], o.color, 'blue'), mouth: !!o.mouth, glasses: pick(GLASSES, o.glasses, 'none'), hat: pick(HATS, o.hat, 'none'), headphones: !!o.headphones, bowTie: !!o.bowTie, wear: pick(Object.keys(WEAR) as OrbLook['wear'][], o.wear, 'black') };
 }
 
+/** How far shut the eyes are, `s` seconds into a blink: quick to close, slower to open. */
+const lidAt = (s: number) => (s < 0 || s > 0.26 ? 1 : 1 - 0.93 * (s < 0.07 ? smooth(0, 0.07, s) : 1 - smooth(0.1, 0.26, s)));
+
 export class Orb {
-  canvas: OrbCanvas; ctx: CanvasRenderingContext2D | null; level: (() => number) | null; still: boolean; breathe: boolean | null;
+  canvas: OrbCanvas; ctx: CanvasRenderingContext2D | null; level: (() => number) | null; still: boolean; drift: number;
   _state: OrbState; _dark: boolean; _watched: boolean; _eyes: boolean | null; _look: OrbLook; _aim: OrbAim | null; _shut: boolean; _size = 0;
   /** How much each state is showing, the eyes, the clock, the turn, the time in this state, the voice. */
   w: number[]; ey: number; time: number; turn: number; age: number; lv: number;
-  /** Since it was poked, since it looked round (and which way, and how often), where it looks now, how shut its eyes are. */
-  poked: number; gaze: number; side: number; looks: number; gx: number; gy: number; lid: number;
-  last: number; shownAt: number; moved: number; px = 0; awake: number; visible: boolean; dirty: boolean; asleep = false; timer: ReturnType<typeof setTimeout> | 0;
-  constructor(canvas: OrbCanvas, { size = 64, state = 'resting', dark = false, level = null, still = false, watched = true, eyes = null, look = null, breathe = null }: OrbOptions = {}) {
+  /** Since it was poked. Where its eyes go, are, and the light and the body after them. How open they are, and how closed on purpose. */
+  poked: number; tx = 0; ty = 0; gx = 0; gy = 0; lx = 0; ly = 0; lid = 1; closed = 0;
+  /** Its own clock, never the same as another's, how long it has lived, and when it blinks and looks next. */
+  clock = Math.random() * 97; lived = 0; blinkAt = -9; nextBlink = 0.8 + Math.random() * 1.4; twin = false; nextLook = 0.5 + Math.random() * 0.9;
+  last: number; shownAt: number; moved: number; px = 0; visible: boolean; dirty: boolean; asleep = false;
+  /** The least time between two pictures now (ms). */
+  gap = 15;
+  constructor(canvas: OrbCanvas, { size = 64, state = 'resting', dark = false, level = null, still = false, watched = true, eyes = null, look = null, drift = 1 }: OrbOptions = {}) {
     this.canvas = canvas; canvas._orb = this; this.ctx = canvas.getContext('2d');
-    this._state = state; this._dark = dark; this.level = level; this.still = still; this.breathe = breathe; this._watched = watched; this._eyes = eyes; this._look = lookOf(look); this.poked = 9; this.gaze = 9; this.side = 1; this.looks = 0; this.timer = 0; this.ey = 1;
+    this._state = state; this._dark = dark; this.level = level; this.still = still; this.drift = drift; this._watched = watched; this._eyes = eyes; this._look = lookOf(look); this.poked = 9; this.ey = 1;
     this.w = STATES.map((s) => (s === state ? 1 : 0)); this.time = 1.2; this.turn = 0.6; this.age = state === 'done' ? 9 : 0; this.lv = 0; this.last = 0; this.shownAt = 0; this.visible = !seen;
-    this._aim = null; this._shut = false; this.gx = this.gy = this.lid = 0; this.awake = 1; this.dirty = true; this.moved = 0; this.size = size; this.ey = this.sees; live.add(this); seen?.observe(canvas); wake();
+    this._aim = null; this._shut = false; this.dirty = true; this.moved = 0; this.size = size; this.ey = this.sees; live.add(this); seen?.observe(canvas); wake();
   }
   get size(): number { return this._size; }
   set size(v: number) { this._size = v; const box = v * PAD, dpr = Math.min(2, (typeof devicePixelRatio === 'number' && devicePixelRatio) || 1); this.px = Math.min(720, Math.max(8, Math.round(box * dpr))); this.canvas.width = this.canvas.height = this.px; Object.assign(this.canvas.style, { width: box + 'px', height: box + 'px', margin: (v - box) / 2 + 'px', display: 'block' }); this.wake(); }
@@ -360,46 +403,64 @@ export class Orb {
   /** null: eyes from 28 px up. Say true or false where the orb is drawn at one size and shown at another. */
   get eyes(): boolean | null { return this._eyes; } set eyes(v: boolean | null) { if (v !== this._eyes) { this._eyes = v; this.wake(); } }
   get sees(): number { return (this._eyes ?? this._size >= EYES_FROM) ? 1 : 0; }
-  /** Where it looks: { x, y }, -1 to 1 each, y down like the page. null: straight ahead. */
+  /** Where it looks: { x, y }, -1 to 1 each, y down like the page. null: wherever it likes. */
   get aim(): OrbAim | null { return this._aim; } set aim(v: OrbAim | null) { const a = v ? { x: clamp(v.x, -1, 1), y: clamp(v.y, -1, 1) } : null; if (a?.x === this._aim?.x && a?.y === this._aim?.y) return; this._aim = a; this.wake(); }
   /** Its eyes closed, for as long as it is true. */
   get shut(): boolean { return this._shut; } set shut(v: boolean) { if (!!v !== this._shut) { this._shut = !!v; this.wake(); } }
   /** What its person picked: { color, mouth, glasses, hat, headphones, bowTie, wear }. Leave out what they did not. */
   get look(): OrbLook { return this._look; } set look(v: Partial<OrbLook> | null) { this._look = lookOf(v); this.wake(); }
   get dark(): boolean { return this._dark; } set dark(v: boolean) { this._dark = !!v; this.wake(); }
-  wake() { this.dirty = true; this.asleep = false; this.moved = 0; this.looks = 0; clearTimeout(this.timer || undefined); this.timer = 0; wake(); }
-  /** Look to one side and back. */
-  lookRound() { this.timer = 0; if (!live.has(this) || this._state !== 'resting' || !this.visible || !this._watched || document.hidden || calm) return; this.looks++; this.gaze = 0; this.side = Math.random() < 0.5 ? -1 : 1; this.asleep = false; this.moved = 0; wake(); }
+  wake() { this.dirty = true; this.asleep = false; this.moved = 0; wake(); }
+  /** Where it looks and when it blinks: never on a beat. */
+  live(dt: number) {
+    const s = (this.lived += dt), r = Math.random; this.clock += dt;
+    if (s >= this.nextBlink) { this.blinkAt = s; this.twin = !this.twin && r() < 0.28; this.nextBlink = s + (this.twin ? 0.3 : 1.5 + 3.9 * r() ** 1.4); }
+    const a = this._aim;
+    if (a || this._shut) this.lookAt(a && !this._shut ? 0.26 * a.x : 0, a && !this._shut ? -0.24 * a.y : 0, 0.16, 0.5);
+    else if (s >= this.nextLook) {
+      const home = Math.abs(this.tx) > 0.05 && r() < 0.6;
+      if (home) this.lookAt(0, 0, 0.2, 0.9 + 2.2 * r()); else this.lookAt((r() < 0.5 ? -1 : 1) * (0.13 + 0.17 * r()), -0.09 + 0.2 * r(), 0.2, 0.6 + 1.3 * r());
+    }
+    const quick = 1 - Math.exp(-dt * 21), slow = 1 - Math.exp(-dt * 4);
+    this.gx += (this.tx - this.gx) * quick; this.gy += (this.ty - this.gy) * quick; this.lx += (this.gx - this.lx) * slow; this.ly += (this.gy - this.ly) * slow;
+    this.lid = lidAt(s - this.blinkAt); this.closed += ((this._shut ? 1 : 0) - this.closed) * (1 - Math.exp(-dt * 14)); if (!this._shut && this.closed < 0.002) this.closed = 0;
+  }
+  /** Turn its eyes, often with a blink when it is `far`, and leave them there for `stay` seconds. */
+  lookAt(x: number, y: number, far: number, stay: number) {
+    if (Math.hypot(x - this.tx, y - this.ty) > far && this.lived - this.blinkAt > 0.6 && Math.random() < 0.5) this.blinkAt = this.lived;
+    this.tx = x; this.ty = y; this.nextLook = this.lived + stay;
+  }
   /** A small hop, for a click on it. */
   poke() { if (this.poked > 0.6) { this.poked = 0; this.wake(); } }
-  remove() { live.delete(this); clearTimeout(this.timer || undefined); seen?.unobserve(this.canvas); this.canvas._orb = null; }
+  remove() { live.delete(this); seen?.unobserve(this.canvas); this.canvas._orb = null; }
   /** Draw one frame if one is due. Says whether it wants another. */
   frame(now: number): boolean {
     if (!this.ctx || !this.visible || !this._watched) return false;
-    const tinyNow = this._size <= 32, gap = tinyNow || (this._state === 'resting' && this.moved > 1) ? 31 : 15; if (now - this.shownAt < gap) return true;
+    const s = this._state, busy = s === 'working' || s === 'listening' || s === 'speaking', small = this._size <= 32;
+    // Full pace while it works, talks or changes. Only alive: 30 a second, and 20 when it is small.
+    const calmNow = !busy && this.poked > 1 && this.moved > (SETTLE_S[s] ?? 1);
+    this.gap = calmNow ? (small ? 48 : 31) : small ? 31 : 15; if (now - this.shownAt < this.gap) return true;
     if (this.still || calm) { if (this.dirty) this.pose(); return false; }
     if (this.asleep) return false;
     const dt = this.last ? Math.min(0.06, (now - this.last) / 1000) : 0.016; this.last = this.shownAt = now; this.moved += dt;
     this.step(dt); this.paint(); this.dirty = false;
-    // Only work and voices keep moving. The rest settle, and then cost nothing.
-    const s = this._state, busy = s === 'working' || s === 'listening' || s === 'speaking', rest = s === 'resting' && (this.breathe ?? !tinyNow);
-    const go = busy || this.gaze < LOOK_S || this.moved < (s === 'needs' ? 11 : s === 'done' ? 2.6 : 1.6);
-    if (!go) { this.last = 0; this.asleep = true; if (rest && this.looks < LOOKS && !this.timer) this.timer = setTimeout(() => this.lookRound(), 7000 + Math.random() * 8000); } return go;
+    // It stopped: the picture settles, and then costs nothing.
+    if ((s === 'failed' || s === 'paused') && this.moved > 1.6) { this.last = 0; this.asleep = true; return false; }
+    return true;
   }
   step(dt: number) {
     const target = I[this._state], k = 1 - Math.exp(-dt * 8.5); let sum = 0;
     for (let i = 0; i < 8; i++) { this.w[i] += ((i === target ? 1 : 0) - this.w[i]) * k; if (this.w[i] < 0.0015) this.w[i] = 0; sum += this.w[i]; }
     for (let i = 0; i < 8; i++) this.w[i] /= sum;
     let v = 0; STATES.forEach((s, i) => { v += this.w[i] * SPEED[s]; });
-    this.turnEyes(1 - Math.exp(-dt * 14)); this.ey += (this.sees - this.ey) * k; if (Math.abs(this.sees - this.ey) < 0.01) this.ey = this.sees;
-    this.time += dt; this.turn += v * dt; this.age += dt; this.poked += dt; this.gaze += dt;
+    this.ey += (this.sees - this.ey) * k; if (Math.abs(this.sees - this.ey) < 0.01) this.ey = this.sees;
+    this.time += dt; this.turn += v * dt; this.age += dt; this.poked += dt; this.live(dt);
     const want = this._state === 'listening' || this._state === 'speaking' ? clamp(this.level ? this.level() : 0) : 0;
     this.lv += (want - this.lv) * (1 - Math.exp(-dt * (want > this.lv ? 22 : 9)));
   }
-  turnEyes(k: number) { this.gx += ((this._aim?.x ?? 0) - this.gx) * k; this.gy += ((this._aim?.y ?? 0) - this.gy) * k; this.lid += ((this._shut ? 1 : 0) - this.lid) * k; }
   /** The state as one still picture. */
   pose(t = POSE[this._state]) {
-    this.w = STATES.map((s) => (s === this._state ? 1 : 0)); this.time = t + 1; this.turn = t * 1.7; this.age = this.poked = this.gaze = 9; this.lv = this._state === 'listening' || this._state === 'speaking' ? 0.62 : 0; this.ey = this.sees; this.turnEyes(1); this.moved = 0; this.paint(true); this.dirty = false;
+    this.w = STATES.map((s) => (s === this._state ? 1 : 0)); this.time = t + 1; this.turn = t * 1.7; this.age = this.poked = 9; this.lv = this._state === 'listening' || this._state === 'speaking' ? 0.62 : 0; this.ey = this.sees; this.closed = this._shut ? 1 : 0; this.moved = 0; this.paint(true); this.dirty = false;
   }
   paint(held = false) {
     if (!this.ctx) return;
@@ -416,9 +477,8 @@ export class Orb {
     ['uRest', 'uWork', 'uHear', 'uTalk', 'uNeed', 'uDone', 'uFail', 'uNap'].forEach((k, i) => f(k, w[i]));
     // Needs you: three slow rings, one every three seconds, and then it waits quietly. Done: one ring.
     const beat = this.age / 3.2, on = w[I.needs] * (beat < 3 ? 1 : 0), ph = beat % 1, once = clamp((this.age - 0.35) / 1.1);
-    this.awake = 1 - smooth(9, 10.6, this.age);
     f('uSwell', on > 0.01 ? smooth(0, 0.6, ph) : 1 - (1 - once) ** 3); f('uSwellOn', held ? 0 : on > 0.01 ? on * smooth(0.0, 0.08, ph) * (1 - smooth(0.12, 0.6, ph)) : w[I.done] * (once > 0 ? 1 - once : 0) * 0.9);
-    const at0 = feed(g, at, { w, look: this._look, poked: this.poked, gaze: this.gaze, side: this.side, time: this.time, turn: this.turn, age: this.age, level: this.lv, tiny, still: held, eyes: this.ey, gx: this.gx, gy: this.gy, lid: this.lid, awake: held ? 0 : this.awake });
+    const at0 = feed(g, at, { w, look: this._look, poked: this.poked, time: this.time, turn: this.turn, age: this.age, level: this.lv, tiny, still: held, eyes: this.ey, closed: this.closed, clock: held ? 3 : this.clock, drift: held ? 0 : this.drift, gx: held ? 0.26 * (this._aim?.x ?? 0) : this.gx, gy: held ? -0.24 * (this._aim?.y ?? 0) : this.gy, lx: held ? 0 : this.lx, ly: held ? 0 : this.ly, lid: held ? 1 : this.lid });
     g.drawArrays(g.TRIANGLES, 0, 3);
     this.ctx.clearRect(0, 0, n, n); this.ctx.drawImage(sheet, 0, sheet.height - n, n, n, 0, 0, n, n);
     if (this.ey > 0.02) wearing(this.ctx, n, at0, this._look, this._dark, this.ey, w[I.failed] + w[I.paused]);

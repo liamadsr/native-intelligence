@@ -20,7 +20,6 @@ import { useEffect, useSyncExternalStore } from 'react'
 import { Settings2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { lazyComponent } from '@/lib/lazy-component'
-import { useWatched } from '@/hooks/use-watched'
 import { AgentOrb, type OrbState } from '@/components/agent-orb/agent-orb'
 
 const AgentWindow = lazyComponent(() => import('@/components/agent-orb/agent-window').then((m) => m.AgentWindow))
@@ -122,7 +121,6 @@ export function AgentEditorHost() {
 /** The agent's orb as a button: a click opens the editor. It moves only while its surface shows, and rests behind the open editor. */
 export function AgentOrbButton({ name, state: orbState, active, size }: { name: string; state: OrbState; active: boolean; size: number }) {
   const editor = useAgentEditor()
-  const watched = useWatched(active && !editor.open)
   const label = `Rename ${name}`
   return (
     <button
@@ -136,7 +134,7 @@ export function AgentOrbButton({ name, state: orbState, active, size }: { name: 
       onClick={(e) => openAgentEditor(e.currentTarget)}
       className="flex shrink-0 rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
-      <AgentOrb state={orbState} size={size} watched={watched} />
+      <AgentOrb state={orbState} size={size} watched={active && !editor.open} />
     </button>
   )
 }
