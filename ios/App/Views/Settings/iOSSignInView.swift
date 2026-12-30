@@ -21,7 +21,8 @@ struct iOSSignInView: View {
                     Image("Logo")
                         .resizable()
                         .scaledToFit()
-                        .frame(width: 72, height: 72)
+                        .frame(width: 96, height: 96)
+                        .padding(.vertical, -7) // the picture's own clear edge
                         .accessibilityHidden(true)
 
                     Text("Native Intelligence")
@@ -66,7 +67,7 @@ struct iOSSignInView: View {
                     .controlSize(.large)
                     .disabled(email.isEmpty || password.isEmpty || isLoading)
 
-                    Button(isSignUp ? "Already have an account? Sign In" : "Don't have an account? Sign Up") {
+                    Button(isSignUp ? "Already have an account? Sign In" : "Don’t have an account? Sign Up") {
                         isSignUp.toggle()
                         errorMessage = nil
                     }

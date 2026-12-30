@@ -44,11 +44,18 @@ const TIP = 442.2
 /** The line's width where it starts and where it ends: it thickens as it goes. */
 const THIN = 74.2
 const FULL = 182.6
-const DOT = { x: 811.7, y: 187.1, r: 109.5 }
+const DOT = { x: 811.7, y: 182, r: 122 }
 /** The mark's units to the scene's, and the mark's middle. */
 const UNIT = 3 / 875
 const MID_X = 483
 const MID_Y = 515
+/** The logo's own colors along the N, left to right: the gradient of ni-mark.svg and of ni-mark-on-dark.svg, which runs from INK_FROM over INK_WIDE. */
+export const INK = {
+  light: [[0, '#4038ff'], [0.1, '#5a3cff'], [0.26, '#d23cf6'], [0.42, '#7a62ff'], [0.62, '#8ba0ff'], [1, '#b3a3ff']],
+  dark: [[0, '#8f8bff'], [0.1, '#a08bff'], [0.26, '#f58bff'], [0.42, '#b7a8ff'], [0.62, '#cfe2ff'], [1, '#fff4fb']],
+} as const
+const INK_FROM = 110
+const INK_WIDE = 790
 /** The camera's distance from which the front view is exactly the mark. */
 const FAR = 46
 
@@ -317,25 +324,33 @@ export function createDayScene(parts: DayParts, { onLost, onRestored }: { onLost
   const uniforms = {
     uHour: { value: START },
     uMono: { value: 0 },
-    uInk: { value: new Color() },
+    uInk: { value: INK.light.map(() => new Color()) },
+    uStop: { value: INK.light.map(([stop]) => stop) },
     uDot: { value: new Vector3() },
     uBlue: { value: new Color() },
     uGlow: { value: 1 },
   }
   const skin = new MeshPhysicalMaterial({ roughness: 0.34, metalness: 0, clearcoat: 0.9, clearcoatRoughness: 0.22, color: 0xffffff })
   // The line is cut at the hour the day has reached, wears that hour's sky
-  // (or, once it has turned, the logo's ink), and catches the dot's light.
+  // (or, once it has turned, the logo's colors, by where it stands on the
+  // mark), and catches the dot's light on the way.
+  const inkAt = `vec3 inkAt() {
+  float x = (vAt.x * ${FAR.toFixed(1)} / (${UNIT.toFixed(8)} * (${FAR.toFixed(1)} - vAt.z)) + ${(MID_X - INK_FROM).toFixed(1)}) / ${INK_WIDE.toFixed(1)};
+  vec3 c = uInk[0];
+  for (int i = 0; i < 5; i++) c = mix(c, uInk[i + 1], clamp((x - uStop[i]) / (uStop[i + 1] - uStop[i]), 0.0, 1.0));
+  return c;
+}`
   skin.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms)
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute float hour; attribute vec3 sky; varying float vHour; varying vec3 vSky; varying vec3 vAt;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvHour = hour; vSky = sky; vAt = position;')
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform float uHour, uMono, uGlow; uniform vec3 uInk, uDot, uBlue; varying float vHour; varying vec3 vSky; varying vec3 vAt;')
-      .replace('#include <color_fragment>', 'if (vHour > uHour) discard;\ndiffuseColor.rgb = mix(vSky, uInk, uMono);')
+      .replace('#include <common>', '#include <common>\nuniform float uHour, uMono, uGlow, uStop[6]; uniform vec3 uInk[6], uDot, uBlue; varying float vHour; varying vec3 vSky; varying vec3 vAt;\n' + inkAt)
+      .replace('#include <color_fragment>', 'if (vHour > uHour) discard;\nvec3 ink = inkAt(); diffuseColor.rgb = mix(vSky, ink * 0.22, uMono);')
       .replace(
         '#include <emissivemap_fragment>',
-        '#include <emissivemap_fragment>\nfloat near = distance(vAt, uDot); totalEmissiveRadiance += uBlue * uGlow * (0.55 * exp(-near * near * 3.2) + 0.12 * exp(-near * 1.1)); totalEmissiveRadiance += diffuseColor.rgb * 0.16 * (1.0 - uMono);'
+        '#include <emissivemap_fragment>\nfloat near = distance(vAt, uDot); totalEmissiveRadiance += ink * 0.8 * uMono; totalEmissiveRadiance += (1.0 - uMono) * uBlue * uGlow * (0.55 * exp(-near * near * 3.2) + 0.12 * exp(-near * 1.1)); totalEmissiveRadiance += diffuseColor.rgb * 0.16 * (1.0 - uMono);'
       )
   }
   scene.add(new Mesh(tube(radiusOf, true), skin))
@@ -383,7 +398,7 @@ export function createDayScene(parts: DayParts, { onLost, onRestored }: { onLost
     let room = rooms.get(dark)
     if (!room) rooms.set(dark, (room = studio(renderer, dark)))
     scene.environment = room
-    uniforms.uInk.value.set(dark ? 0xe6e6e6 : 0x0d0d0d)
+    INK[dark ? 'dark' : 'light'].forEach(([, color], i) => uniforms.uInk.value[i].set(color))
     uniforms.uBlue.value.set(dark ? 0x3b82f6 : 0x2563eb)
     uniforms.uGlow.value = dark ? 1 : 0.7
     thread.color.set(dark ? 0xededed : 0x0d0d0d)
