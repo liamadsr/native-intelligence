@@ -260,8 +260,8 @@ function feed(gl: WebGLRenderingContext, at: Drop['at'], o: Frame) {
   b[6] = 0.66 * W('working') * Math.cos(-a * 0.62 + 2) + 0.55 * W('failed'); b[7] = 0.66 * W('working') * Math.sin(-a * 0.62 + 2) - 0.02 * W('failed'); b[8] = 0.23 * W('working') + 0.33 * W('failed');
   for (let i = 0; i < 9; i++) b[i] *= room; for (const i of [1, 4, 7]) b[i] -= 0.1 * hat;
   // It breathes, drifts a little and leans the way it looks. Nothing here moves while it is off or has failed.
-  // A small one breathes deeper, or nobody could tell.
-  const up = 1 - W('paused') - W('failed'), c = o.clock, calmer = 1 - 0.6 * W('working'), breath = Math.sin(c * 1.45) * 0.75 + Math.sin(c * 0.83 + 1) * 0.25, deeper = 1 + 1.6 * o.tiny;
+  // A small one breathes deeper, or nobody could tell. A still picture is not caught mid-breath: it is round.
+  const up = 1 - W('paused') - W('failed'), c = o.clock, calmer = 1 - 0.6 * W('working'), breath = o.still ? 0 : Math.sin(c * 1.45) * 0.75 + Math.sin(c * 0.83 + 1) * 0.25, deeper = 1 + 1.6 * o.tiny;
   b[0] += up * calmer * (o.drift * (0.03 * Math.sin(c * 0.61) + 0.014 * Math.sin(c * 1.13 + 2)) + 0.16 * o.lx); b[1] += up * calmer * (o.drift * (0.03 * Math.sin(c * 0.79 + 1.1) + 0.01 * Math.sin(c * 1.37)) + 0.12 * o.ly);
   b[2] *= 1 - 0.035 * up * calmer * o.drift + 0.012 * up * breath * deeper;
   const swell = 0.024 * up * calmer * breath * deeper, dip = 0.022 * up * (1 - o.lid);
