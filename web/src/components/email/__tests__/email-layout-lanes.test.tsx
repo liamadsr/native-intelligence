@@ -16,9 +16,11 @@ vi.mock('@/lib/supabase/client', () => ({
 }))
 vi.mock('../email-thread-list', () => ({ EmailThreadList: ({ folder }: { folder: string }) => h('div', { 'data-list': folder }) }))
 let close: () => void = () => {}
+let done: (id: string) => void = () => {}
 vi.mock('../email-thread-detail', () => ({
-  EmailThreadDetail: (p: { threadId: string; onClose?: () => void; onBack?: () => void }) => {
+  EmailThreadDetail: (p: { threadId: string; onArchive?: (id: string) => void; onClose?: () => void; onBack?: () => void }) => {
     close = () => (p.onClose ?? p.onBack)?.()
+    done = (id) => p.onArchive?.(id)
     return h('div', { 'data-detail': p.threadId })
   },
 }))
@@ -39,7 +41,7 @@ beforeEach(() => {
   vi.stubGlobal('fetch', vi.fn(async (url: string) => ({
     ok: true,
     json: async () => (String(url).includes('/email/lanes')
-      ? { lanes: [{ id: 'needs', name: 'Needs you', own: false, count: 1 }], threads: [{ id: 'i', provider_thread_id: 'dana', account_id: 'box', lane: 'needs', group: null, ask: 'Wants a call', subject: 'January', last_message_at: null, is_unread: false, folder: 'inbox' }], more: false, unread_asks: 0, settings }
+      ? { lanes: [{ id: 'needs', name: 'Needs you', own: false, count: 1 }], threads: [{ id: 'i', provider_thread_id: 'dana', account_id: 'box', lane: 'needs', group: null, ask: 'Wants a call', subject: 'January', last_message_at: null, is_unread: false, folder: 'inbox' }, { id: 'j', provider_thread_id: 'owen', account_id: 'box', lane: 'needs', group: null, ask: null, subject: 'Invoice', last_message_at: null, is_unread: false, folder: 'inbox' }], more: false, unread_asks: 0, settings }
       : {}),
   })))
   box = document.createElement('div')
@@ -68,6 +70,18 @@ it('shows the lanes, then the open email alone, and the lanes again as they were
   await settle()
   expect(q('[data-detail]')).toBeNull()
   expect(q('[data-mail-lanes]')!.hasAttribute('hidden')).toBe(false)
+})
+
+it('done with an email open opens the next one, and after the last the list is back', async () => {
+  await mount()
+  await act(async () => (q('.ml-row-press') as HTMLElement).click())
+  await settle()
+  await act(async () => done('dana'))
+  await settle()
+  expect(q('[data-detail="owen"]')).not.toBeNull()
+  await act(async () => done('owen'))
+  await settle()
+  expect(q('[data-detail]')).toBeNull()
 })
 
 it('another folder is the plain list, and so is a small card', async () => {

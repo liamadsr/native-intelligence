@@ -130,6 +130,48 @@ describe('the inbox in lanes', () => {
     expect(said.errors).toEqual(['not archived'])
   })
 
+  it('one done stays gone when a read that began before the mailbox let it go comes in after', async () => {
+    await show()
+    const real = fetch
+    let let_go: () => void = () => {}
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.includes('/dana/archive')) await new Promise<void>((r) => (let_go = r))
+      return real(url, init)
+    }))
+    await key('e')
+    // Moving another email reads the inbox again, with this one still in it.
+    await key('l')
+    await act(async () => void document.querySelector<HTMLElement>('.ml-over-item')!.click())
+    await settle()
+    expect(rows()).toEqual(['owen'])
+    let_go()
+    await settle()
+    expect(rows()).toEqual(['owen'])
+  })
+
+  it('while a search is on screen, no key reaches the lane behind it', async () => {
+    await show()
+    await act(async () => void box.querySelector<HTMLElement>('[aria-label="Search mail"]')!.click())
+    const field = box.querySelector<HTMLInputElement>('input')!
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, 'invoice')
+      field.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    expect(box.textContent).toContain('found')
+    for (const k of ['e', 'u', 's', 'Enter']) await key(k)
+    expect(calls).toEqual([])
+    expect(opened).toEqual([])
+  })
+
+  it('Return on a line’s own button presses it, and the line in focus opens', async () => {
+    await show()
+    const press = (el: Element) => act(async () => el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })))
+    await press(box.querySelector('[data-lane-row="owen"] [aria-label^="Done"]')!)
+    await press(box.querySelector('[data-lane-row="owen"] .ml-row-press')!)
+    // Left to the browser, which presses what has the focus.
+    expect(opened).toEqual([])
+  })
+
   it('S stars and U marks unread; both go back if they fail', async () => {
     await show()
     await key('u')

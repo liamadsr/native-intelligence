@@ -51,8 +51,14 @@ export function useLanes({ on, accountIds, refreshKey }: { on: boolean; accountI
     }
   }, [])
 
+  // Emails on their way out. A read that began before the mailbox let one go still has it: it stays out
+  // until a read that began after. `null`: not gone yet.
+  const gone = useRef(new Map<string, number | null>())
+  const reads = useRef(0)
+
   const load = useCallback(async () => {
     const asked = queryRef.current
+    const turn = ++reads.current
     const data = await getJsonOnce<SortedMail & { settings: MailSettings }>(`/api/account/email/lanes${asked}`).catch(() => null)
     if (!alive.current || asked !== queryRef.current) return null
     if (!data?.threads) {
@@ -63,7 +69,8 @@ export function useLanes({ on, accountIds, refreshKey }: { on: boolean; accountI
     keepMailOpen(data.settings.keep_open)
     const { threads: rows, ...rest } = data
     setMeta(rest)
-    setThreads(withCachedHeaders(rows as LaneThread[]))
+    for (const [id, since] of gone.current) if (since !== null && turn > since) gone.current.delete(id)
+    setThreads(withCachedHeaders((rows as LaneThread[]).filter((t) => !gone.current.has(t.provider_thread_id))))
     return data
   }, [])
 
@@ -132,20 +139,30 @@ export function useLanes({ on, accountIds, refreshKey }: { on: boolean; accountI
   /** Done: out of the inbox, archived where the mailbox is. */
   const done = useCallback(async (t: LaneThread) => {
     const id = t.provider_thread_id
+    gone.current.set(id, null)
     setThreads((prev) => prev.filter((x) => x.provider_thread_id !== id))
-    said('Done', () => {
+    const undo = () => {
+      gone.current.delete(id)
       setThreads((prev) => (prev.some((x) => x.provider_thread_id === id) ? prev : [...prev, t].sort((a, b) => Date.parse(b.last_message_at ?? '') - Date.parse(a.last_message_at ?? ''))))
       void archived.then(() => post('/api/account/email/threads/triage', { thread_ids: [id], change: { archive: false } })).then(async (res) => {
         const back = res?.ok ? ((await res.json().catch(() => null)) as { changed?: number } | null) : null
         if (!back?.changed) toast.error('Could not bring the email back')
         void load()
       })
-    })
+    }
+    said('Done', undo)
     const archived = post(threadUrl(id, 'archive'))
     const res = await archived
-    if (res?.ok) return
-    toast.dismiss('mail-did')
-    undoRef.current = null
+    if (res?.ok) {
+      if (gone.current.has(id)) gone.current.set(id, reads.current)
+      return
+    }
+    gone.current.delete(id)
+    // Only its own message: another email may be done since.
+    if (undoRef.current === undo) {
+      toast.dismiss('mail-did')
+      undoRef.current = null
+    }
     void load()
     await toastRemovalFailed(res, 'archived')
   }, [load, said])

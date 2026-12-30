@@ -87,7 +87,10 @@ export function LanesView({ model, lane, onLane, openId, onOpen, onListed, searc
   const goTo = useCallback((t: LaneThread | undefined) => {
     if (!t) return
     setCursor(t.provider_thread_id)
-    scroller.current?.querySelector(`[data-lane-row="${CSS.escape(t.provider_thread_id)}"]`)?.scrollIntoView({ block: 'nearest' })
+    const line = scroller.current?.querySelector(`[data-lane-row="${CSS.escape(t.provider_thread_id)}"]`)
+    line?.scrollIntoView({ block: 'nearest' })
+    // Tab goes on from here, and a line focused earlier no longer has Return.
+    if (scroller.current?.contains(document.activeElement)) line?.querySelector<HTMLElement>('.ml-row-press')?.focus({ preventScroll: true })
   }, [])
   const pickLane = useCallback((id: string) => {
     onLane(id)
@@ -120,18 +123,20 @@ export function LanesView({ model, lane, onLane, openId, onOpen, onListed, searc
     const t = openId ? (threads.find((x) => x.provider_thread_id === openId) ?? null) : current
     if (/^[1-9]$/.test(e.key)) {
       const to = lanes[Number(e.key) - 1]
-      if (!to || openId) return false
+      if (!to || openId || search) return false
       pickLane(to.id)
       return true
     }
     if (e.key === '?') return setOver('keys'), true
     if (e.key === 'z') return model.undoLast(), true
-    if (!t) return false
+    // What a search found is on screen, not the lanes: no key acts on a line nobody sees.
+    if (!t || (search && !openId)) return false
     if (!openId) {
       if (e.key === 'j' || e.key === 'ArrowDown') return goTo(drawn[cursor === null && at === 0 && e.key === 'j' ? 1 : at + 1]), true
       if (e.key === 'k' || e.key === 'ArrowUp') return goTo(drawn[at - 1]), true
       if (e.key === 'Enter') return onOpen(t), true
-      if (e.key === 'e' && !t.tidied) return finish(t), true
+      // Held down, it is still one email.
+      if (e.key === 'e' && !t.tidied) return e.repeat || finish(t), true
       if (e.key === 'u') return void model.flag(t, 'read'), true
       if (e.key === 's') return void model.flag(t, 'star'), true
     }
@@ -156,8 +161,8 @@ export function LanesView({ model, lane, onLane, openId, onOpen, onListed, searc
         afterG.current = 0
         return
       }
-      // Return on a button presses that button.
-      if (e.key === 'Enter' && el?.closest('button, a') && !el.closest('[data-lane-row]')) return
+      // Return on a button presses that button, a line included.
+      if (e.key === 'Enter' && el?.closest('button, a')) return
       if (!act.current(e)) return
       e.preventDefault()
       e.stopPropagation()

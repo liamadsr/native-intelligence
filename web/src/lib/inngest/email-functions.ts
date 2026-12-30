@@ -10,7 +10,7 @@ import { finishEmailImport, openEmailImport } from '@/lib/work/import-mirror'
 import { MAX_ARRIVAL_THREADS, triageArrivals, understandableThreads } from '@/lib/email/triage'
 import { understandArrivals } from '@/lib/email/understand-arrivals'
 import { mailLanesOn } from '@/lib/email/mail-lanes-flag'
-import { sortMail } from '@/lib/email/sort-mail'
+import { SORT_PASS_MAX, sortMail } from '@/lib/email/sort-mail'
 import { emailArrivals, emitEmailReceived } from '@/lib/flows/emit-email-received'
 import { arrivalGate, dailyCapCheck, draftRepliesToNewMail, recordArrivalDrafts, skipReasons } from '@/lib/email/arrival-drafts'
 import { refreshHeldThreads } from '@/lib/email/held-refresh'
@@ -472,7 +472,14 @@ export const emailSortMail = inngest.createFunction(
   async ({ event, step }) => {
     const { userId, workspaceId, threadIds } = event.data as { userId: string; workspaceId: string; threadIds: string[] }
     if (!mailLanesOn()) return { sorted: 0 }
-    return step.run('sort', () => sortMail(getServiceClient(), { userId, workspaceId, threadIds: threadIds ?? [] }))
+    // A few at a time: a night's mail is more than one pass reads.
+    let sorted = 0
+    for (let i = 0; i < (threadIds?.length ?? 0); i += SORT_PASS_MAX) {
+      const pass = await step.run(`sort-${i}`, () => sortMail(getServiceClient(), { userId, workspaceId, threadIds: threadIds.slice(i, i + SORT_PASS_MAX) }))
+      if (pass.skipped) return { sorted, skipped: pass.skipped }
+      sorted += pass.sorted
+    }
+    return { sorted }
   },
 )
 

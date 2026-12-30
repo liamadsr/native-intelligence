@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { getServiceClient } from '@/lib/admin'
-import { requireWorkspace } from '@/lib/api-auth'
+import { requireMailLanes } from '@/lib/email/mail-lanes-auth'
 import { badRequest, notFound, serverError } from '@/lib/api-errors'
 import { BUILTIN_LANES, ruledLane } from '@/lib/email/lanes'
 import { alwaysInLane, isPre751Error, readLaneRows, writeThreadLane } from '@/lib/email/lane-store'
@@ -12,7 +12,7 @@ import { alwaysInLane, isPre751Error, readLaneRows, writeThreadLane } from '@/li
  *   { undo: before, account? }  as it was
  */
 export async function POST(request: NextRequest, { params }: { params: Promise<{ threadId: string }> }) {
-  const auth = await requireWorkspace()
+  const auth = await requireMailLanes()
   if (auth instanceof Response) return auth
   const { user, workspaceId } = auth
   const { threadId } = await params

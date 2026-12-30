@@ -3,7 +3,8 @@ import { NextRequest } from 'next/server'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { memoryDb } from '@/test/memory-db'
 
-const h = vi.hoisted(() => ({ tables: {} as Record<string, Array<Record<string, unknown>>>, signedIn: true, blocked: null as string | null }))
+const h = vi.hoisted(() => ({ tables: {} as Record<string, Array<Record<string, unknown>>>, signedIn: true, on: true, blocked: null as string | null }))
+vi.mock('@/lib/email/mail-lanes-flag', () => ({ mailLanesOn: () => h.on }))
 vi.mock('@/lib/admin', () => ({ getServiceClient: () => memoryDb(h.tables) }))
 vi.mock('@/lib/api-auth', () => ({
   requireWorkspace: async () => (h.signedIn ? { supabase: {}, user: { id: 'u', email: 'jordan@fernhill.example' }, workspaceId: 'w' } : new Response('{}', { status: 401 })),
@@ -31,14 +32,18 @@ const mail = (over: Record<string, unknown> = {}) => ({ id: 'i', user_id: 'u', w
 beforeEach(() => {
   h.tables = { mail_lane: [], mail_setting: [], email_thread_index: [mail()], email_auto_archive: [], company: [], contact: [] }
   h.signedIn = true
+  h.on = true
   h.blocked = null
   ask.mockReset()
 })
 
-it('all ask for a signed-in person', async () => {
+it('all ask for a signed-in person, and aren’t there while the new Mail is off', async () => {
+  const all = () => Promise.all([lanes.GET(req(undefined, 'GET')), lanes.POST(req({})), one.PATCH(req({}), at({ id: 'team' })), one.DELETE(req(), at({ id: OWN })), fit.POST(req({})), settings.GET(), settings.PATCH(req({})), thread.POST(req({}), at({ threadId: 't' }))])
   h.signedIn = false
-  const answers = await Promise.all([lanes.GET(req(undefined, 'GET')), lanes.POST(req({})), one.PATCH(req({}), at({ id: 'team' })), one.DELETE(req(), at({ id: OWN })), fit.POST(req({})), settings.GET(), settings.PATCH(req({})), thread.POST(req({}), at({ threadId: 't' }))])
-  expect(answers.map((r) => r.status)).toEqual(Array(8).fill(401))
+  expect((await all()).map((r) => r.status)).toEqual(Array(8).fill(401))
+  h.signedIn = true
+  h.on = false
+  expect((await all()).map((r) => r.status)).toEqual(Array(8).fill(404))
 })
 
 describe('a lane', () => {

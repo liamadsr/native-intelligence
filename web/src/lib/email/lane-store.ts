@@ -10,6 +10,7 @@ import { listMemberEmails } from '@/lib/workspace-member-emails'
 import { companyDomainFromEmail, normalizeDomain } from '@/lib/crm/domains'
 import { archivedHereSinceNewest } from './local-archive'
 import { heldThreadsFor } from './held-threads'
+import { ownMailAddresses } from './own-addresses'
 import {
   MAIL_SETTINGS_DEFAULT, currentAsk, domainOf, laneOf, lanesOf, otherGroup,
   type Lane, type LanePeople, type LaneRow, type LaneThread, type MailSettings, type OtherGroup,
@@ -39,10 +40,13 @@ export async function readLaneRows(db: SupabaseClient, userId: string): Promise<
   return (data ?? []) as LaneRow[]
 }
 
-/** The person's Mail settings, or the defaults. Never throws. */
-export async function readMailSettings(db: SupabaseClient, userId: string): Promise<MailSettings> {
+/** The person's Mail settings, or the defaults. `strict` throws when they can't be read, for what acts on them unattended. */
+export async function readMailSettings(db: SupabaseClient, userId: string, { strict = false } = {}): Promise<MailSettings> {
   const { data, error } = await db.from('mail_setting').select('tidy, junk, followup_days, keep_open').eq('user_id', userId).maybeSingle()
-  if (error && !isPre751Error(error)) console.warn('[mail-lanes] settings not read:', error.message)
+  if (error && !isPre751Error(error)) {
+    if (strict) throw failed('settings read failed', error)
+    console.warn('[mail-lanes] settings not read:', error.message)
+  }
   return data ? { ...MAIL_SETTINGS_DEFAULT, ...(data as MailSettings) } : MAIL_SETTINGS_DEFAULT
 }
 
@@ -90,7 +94,7 @@ export const LANE_THREADS_MAX = 500
 
 const BASE = [
   'id', 'provider', 'provider_thread_id', 'provider_message_id', 'account_id', 'folder', 'from_email', 'is_unread', 'is_starred', 'has_attachments',
-  'needs_reply', 'message_count', 'last_message_at', 'auto_classified', 'trust', 'trust_message_id', 'connected_account:account_id(id, account_email, display_name, color)',
+  'needs_reply', 'message_count', 'last_message_at', 'participant_emails', 'auto_classified', 'trust', 'trust_message_id', 'connected_account:account_id(id, account_email, display_name, color)',
 ]
 /** Columns a migration may not have added yet, with the word its error names. */
 const LATER: ReadonlyArray<{ word: string; columns: string[] }> = [
@@ -109,6 +113,7 @@ export type LaneIndexRow = LaneThread & {
   ask?: string | null
   ask_message_id?: string | null
   local_archived_at?: string | null
+  participant_emails?: string[] | null
 }
 
 /** Reads index rows with every column the database has: a missing one is left out and the read goes on. */
@@ -124,7 +129,7 @@ export async function readLaneThreads(run: (columns: string) => PromiseLike<{ da
 }
 
 /** An email as the page lists it. */
-export type SortedThread = Omit<LaneIndexRow, 'lane' | 'lane_by' | 'ask' | 'ask_message_id' | 'local_archived_at'> & {
+export type SortedThread = Omit<LaneIndexRow, 'lane' | 'lane_by' | 'ask' | 'ask_message_id' | 'local_archived_at' | 'participant_emails'> & {
   lane: string
   group: OtherGroup | null
   ask: string | null
@@ -132,6 +137,8 @@ export type SortedThread = Omit<LaneIndexRow, 'lane' | 'lane_by' | 'ask' | 'ask_
   held_subject?: string | null
   /** The morning tidy archived it, and this is the batch to undo. */
   tidied?: string
+  /** The person wrote last: who they wrote to. */
+  to?: { name: string | null; email: string }
 }
 
 export interface SortedMail {
@@ -141,6 +148,14 @@ export interface SortedMail {
   more: boolean
   /** Emails in Needs you the app hasn't read for their line yet. */
   unread_asks: number
+}
+
+/** The names Contacts has for these addresses. */
+async function contactNames(db: SupabaseClient, workspaceId: string, emails: Iterable<string | null>): Promise<Map<string, string>> {
+  const asked = [...new Set([...emails].map((e) => e?.trim().toLowerCase()).filter((e): e is string => !!e))]
+  const rows = await inChunks<{ email: string | null; full_name: string | null }>(asked, (slice) =>
+    db.from('contact').select('email, full_name').eq('workspace_id', workspaceId).is('merged_into_contact_id', null).in('email', slice))
+  return new Map(rows.flatMap((r) => (r.email && r.full_name ? [[r.email.toLowerCase(), r.full_name] as const] : [])))
 }
 
 /** What the last morning tidy archived, for a day, unless it was undone. */
@@ -167,13 +182,14 @@ export async function readSortedMail(
 ): Promise<SortedMail> {
   const mail = (columns: string) =>
     db.from('email_thread_index').select(columns).eq('user_id', scope.userId).eq('workspace_id', scope.workspaceId).in('account_id', [...scope.accountIds])
-  const [rows, held, inbox, tidy] = await Promise.all([
+  const [rows, held, inbox, tidy, own] = await Promise.all([
     readLaneRows(db, scope.userId),
     heldThreadsFor(db, { userId: scope.userId, workspaceId: scope.workspaceId }),
     scope.accountIds.length
       ? readLaneThreads((columns) => mail(columns).eq('folder', 'inbox').order('last_message_at', { ascending: false, nullsFirst: false }).limit(LANE_THREADS_MAX + 1))
       : Promise.resolve([]),
     lastTidy(db, scope, nowMs),
+    ownMailAddresses(db, scope.userId),
   ])
   const tidied: LaneIndexRow[] = []
   if (tidy && scope.accountIds.length) {
@@ -185,18 +201,23 @@ export async function readSortedMail(
   const more = inbox.length > LANE_THREADS_MAX
   const listed = inbox.slice(0, LANE_THREADS_MAX).filter((t) => !archivedHereSinceNewest(t))
   const holds = new Map(held.map((h) => [`${h.account_id ?? ''}:${h.provider_thread_id}`, h]))
-  const people = await readLanePeople(db, scope.workspaceId, listed.map((t) => t.from_email))
+  // An email the person answered last is still about who they wrote to.
+  const isOwn = (email: string | null | undefined) => own.has(email?.trim().toLowerCase() ?? '')
+  const otherOf = (t: LaneIndexRow) => (isOwn(t.from_email) ? ((t.participant_emails ?? []).find((e) => e && !isOwn(e)) ?? null) : null)
+  const people = await readLanePeople(db, scope.workspaceId, listed.map((t) => otherOf(t) ?? t.from_email))
+  const names = await contactNames(db, scope.workspaceId, listed.map(otherOf))
 
   const lanes = lanesOf(rows)
   const counts = new Map<string, number>()
   let unreadAsks = 0
   const sorted = (t: LaneIndexRow, batch?: string): SortedThread => {
+    const other = otherOf(t)
     const hold = batch ? undefined : holds.get(`${t.account_id ?? ''}:${t.provider_thread_id}`)
     // Tidied mail is done: it is only ever listed under Everything else.
-    const lane = batch ? 'other' : laneOf({ ...t, held: !!hold }, rows, people, nowMs)
+    const lane = batch ? 'other' : laneOf({ ...t, from_email: other ?? t.from_email, held: !!hold }, rows, people, nowMs)
     counts.set(lane, (counts.get(lane) ?? 0) + 1)
     if (lane === 'needs' && t.ask_message_id !== undefined && t.ask_message_id !== t.provider_message_id) unreadAsks += 1
-    const { lane: _lane, lane_by: _by, ask: _ask, ask_message_id: _about, local_archived_at: _mark, ...row } = t
+    const { lane: _lane, lane_by: _by, ask: _ask, ask_message_id: _about, local_archived_at: _mark, participant_emails: _all, ...row } = t
     return {
       ...row,
       lane,
@@ -204,6 +225,7 @@ export async function readSortedMail(
       ask: currentAsk(t),
       ...(hold ? { held: true, held_subject: hold.subject } : {}),
       ...(batch ? { tidied: batch } : {}),
+      ...(other ? { to: { name: names.get(other.toLowerCase()) ?? null, email: other } } : {}),
     }
   }
   const threads = [...listed.map((t) => sorted(t)), ...tidied.map((t) => sorted(t, tidy!.id))]

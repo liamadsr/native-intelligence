@@ -356,6 +356,7 @@ export function EmailLayout({ onReplyRequest, card }: EmailLayoutProps) {
   // added/removed: we refetch from the server (which applies workspace/account
   // and folder scoping) rather than optimistically injecting rows that might
   // not belong in the current view. Coalesces bursts (e.g. a backfill).
+  const inLanesRef = useRef(false)
   const scheduleRefresh = useCallback(() => {
     if (refreshTimerRef.current) clearTimeout(refreshTimerRef.current)
     refreshTimerRef.current = setTimeout(() => {
@@ -405,9 +406,12 @@ export function EmailLayout({ onReplyRequest, card }: EmailLayoutProps) {
   const holdsWindow = useMailFocus(newMail)
   // What patches and drops a row reaches the lanes, as it does the list it stands in for.
   const setLaneThreads = lanes.setThreads
+  // With no mail at all, the plain list stands there and takes them itself.
+  const noLaneMail = lanes.ready && lanes.threads.length === 0
+  inLanesRef.current = inLanes
   useEffect(() => {
-    if (inLanes && !search) listSetThreadsRef.current = setLaneThreads
-  }, [inLanes, search, setLaneThreads])
+    if (inLanes && !search && !noLaneMail) listSetThreadsRef.current = setLaneThreads
+  }, [inLanes, search, noLaneMail, setLaneThreads])
 
   // Poll sync status to detect background imports (drives the spinning Sync
   // button + its tooltip).
@@ -560,7 +564,8 @@ export function EmailLayout({ onReplyRequest, card }: EmailLayoutProps) {
           if (!isOwnCopy(payload.new)) return
           const row = payload.new as any
           // Read, unread or moved, here or in another app: the counts change too.
-          if (unreadListMovedRef.current(row)) scheduleRefresh()
+          // In lanes, a new message can change which one it is in, and what its line says.
+          if (inLanesRef.current || unreadListMovedRef.current(row)) scheduleRefresh()
           else scheduleCounts()
           // The index holds no subject or preview (no stored mail): the row's
           // header comes from the live headers call, re-asked when its newest
@@ -851,7 +856,8 @@ export function EmailLayout({ onReplyRequest, card }: EmailLayoutProps) {
     }
     handleThreadUpdate({ type: 'patch', threadId, data: { needs_reply: false } })
     fetchCounts()
-  }, [effectiveFolder, handleThreadUpdate, fetchCounts])
+    if (inLanesRef.current) scheduleRefresh()
+  }, [effectiveFolder, handleThreadUpdate, fetchCounts, scheduleRefresh])
 
   // A draft discarded from the open thread: Drafts drops the thread, and so
   // does any folder when the draft was all there was of it; anywhere else it
@@ -1079,6 +1085,20 @@ export function EmailLayout({ onReplyRequest, card }: EmailLayoutProps) {
     lanes.patch(t.provider_thread_id, { is_unread: false })
     handleThreadSelect(t as unknown as EmailThread)
   }, [lanes, handleThreadSelect])
+  // Done with an email open: out of its lane with the same Undo as from the list, and the next one opens.
+  const finishLaneThread = useCallback((threadId: string) => {
+    const t = lanes.threads.find((x) => x.provider_thread_id === threadId)
+    if (!t) return
+    // Another email may be open by now (an unsubscribe's own Archive comes later).
+    if (selectedThread?.provider_thread_id === threadId) {
+      const at = threads.findIndex((x) => x.provider_thread_id === threadId)
+      const next = threads[at + 1] as unknown as LaneThread | undefined
+      if (at >= 0 && next) openLaneThread(next)
+      else setSelectedThread(null)
+    }
+    void lanes.done(t)
+  }, [lanes, threads, selectedThread, openLaneThread])
+  const laneOpen = inLanes && lanes.threads.some((t) => t.provider_thread_id === selectedThread?.provider_thread_id)
   const listLaneThreads = useCallback((rows: LaneThread[]) => setThreads(rows as unknown as EmailThread[]), [])
 
   const threadDetail = selectedThread ? (
@@ -1091,7 +1111,7 @@ export function EmailLayout({ onReplyRequest, card }: EmailLayoutProps) {
       isStarred={selectedThread.is_starred}
       onThreadUpdate={handleThreadUpdate}
       onClose={() => setSelectedThread(null)}
-      onArchive={card?.onArchive}
+      onArchive={laneOpen ? finishLaneThread : card?.onArchive}
       onTakeOut={card?.onTakeOut}
       onPrev={canGoPrev ? handlePrevThread : undefined}
       onNext={canGoNext ? handleNextThread : undefined}

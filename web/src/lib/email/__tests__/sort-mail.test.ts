@@ -42,6 +42,8 @@ describe('groundAsk', () => {
   })
   it('drops one with a number the email doesn’t have, a link, or too much of it', () => {
     expect(groundAsk('Wants $2,000', 'pay $1,850')).toBeNull()
+    expect(groundAsk('Wants $18', 'pay $1,800')).toBeNull()
+    expect(groundAsk('Wants $500', 'on the 5th')).toBeNull()
     expect(groundAsk('Go to https://pay.example', '')).toBeNull()
     expect(groundAsk('x'.repeat(91), '')).toBeNull()
     expect(groundAsk(null, '')).toBeNull()

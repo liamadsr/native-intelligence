@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { getServiceClient } from '@/lib/admin'
-import { requireWorkspace } from '@/lib/api-auth'
+import { requireMailLanes } from '@/lib/email/mail-lanes-auth'
 import { badRequest, serverError } from '@/lib/api-errors'
 import { isPre751Error, readLaneRows, readMailSettings, writeMailSettings } from '@/lib/email/lane-store'
 import { lanesOf, parseMailSettingsPatch } from '@/lib/email/lanes'
@@ -8,7 +8,7 @@ import { companyDomainFromEmail } from '@/lib/crm/domains'
 
 /** GET → { settings, lanes, team_domain }: the person's own Mail settings, the same in every workspace. */
 export async function GET() {
-  const auth = await requireWorkspace()
+  const auth = await requireMailLanes()
   if (auth instanceof Response) return auth
   const db = getServiceClient()
   try {
@@ -26,7 +26,7 @@ export async function GET() {
 }
 
 export async function PATCH(request: NextRequest) {
-  const auth = await requireWorkspace()
+  const auth = await requireMailLanes()
   if (auth instanceof Response) return auth
   const patch = parseMailSettingsPatch(await request.json().catch(() => null))
   if (!patch) return badRequest('No such setting')

@@ -4,7 +4,7 @@
  *
  * An email is in one lane. Needs you comes first: it borrows an email from its
  * own lane for as long as someone waits on the person. Then, in this order:
- *   1. where the person put the email
+ *   1. where the person put the email (one that looks like phishing: Everything else)
  *   2. who they always want in a lane (an address before a domain)
  *   3. a lane they described in plain words, when the app read it as fitting
  *   4. a teammate (Team), someone at a company in Contacts (Customers)
@@ -107,6 +107,8 @@ export function needsYou(t: LaneThread, nowMs = Date.now()): boolean {
 export function homeLane(t: LaneThread, rows: readonly LaneRow[], people: LanePeople): string {
   const exists = (id: string | null | undefined): id is string => !!id && ((BUILTIN_LANES as readonly string[]).includes(id) || rows.some((r) => r.kind === 'own' && r.id === id))
   if (t.lane_by === 'person' && exists(t.lane)) return t.lane
+  // It may only say it is from a teammate or a customer.
+  if (currentThreadTrust(t) === 'suspicious') return 'other'
   const ruled = ruledLane(t.from_email, rows)
   if (ruled) return ruled
   if (exists(t.lane)) return t.lane

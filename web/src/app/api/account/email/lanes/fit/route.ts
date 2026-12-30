@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { getServiceClient } from '@/lib/admin'
-import { requireWorkspace } from '@/lib/api-auth'
+import { requireMailLanes } from '@/lib/email/mail-lanes-auth'
 import { apiError, badRequest, serverError } from '@/lib/api-errors'
 import { draftingBlocked } from '@/lib/email/arrival-drafts'
 import { parseLane } from '@/lib/email/lanes'
@@ -20,7 +20,7 @@ const PER_CALL = 20
  * Reads who sent each, its subject and its preview. Keeps nothing.
  */
 export async function POST(request: NextRequest) {
-  const auth = await requireWorkspace()
+  const auth = await requireMailLanes()
   if (auth instanceof Response) return auth
   const { supabase, user, workspaceId } = auth
   const lane = parseLane(await request.json().catch(() => null))

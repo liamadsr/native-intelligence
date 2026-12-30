@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { getServiceClient } from '@/lib/admin'
-import { requireWorkspace } from '@/lib/api-auth'
+import { requireMailLanes } from '@/lib/email/mail-lanes-auth'
 import { badRequest, serverError } from '@/lib/api-errors'
 import { listedEmailAccountIds } from '@/lib/email/listed-accounts'
 import { isPre751Error, readLaneRows, readMailSettings, readSortedMail, writeThreadLane } from '@/lib/email/lane-store'
@@ -13,7 +13,7 @@ import { LANES_OWN_MAX, parseLane } from '@/lib/email/lanes'
  * without subjects, which the page asks for live (threads/headers).
  */
 export async function GET(request: NextRequest) {
-  const auth = await requireWorkspace()
+  const auth = await requireMailLanes()
   if (auth instanceof Response) return auth
   const { supabase, user, workspaceId } = auth
   const db = getServiceClient()
@@ -33,7 +33,7 @@ export async function GET(request: NextRequest) {
  * the person was shown as fitting (lanes/fit), put in it now.
  */
 export async function POST(request: NextRequest) {
-  const auth = await requireWorkspace()
+  const auth = await requireMailLanes()
   if (auth instanceof Response) return auth
   const { user } = auth
   const body = (await request.json().catch(() => null)) as { threads?: unknown } | null

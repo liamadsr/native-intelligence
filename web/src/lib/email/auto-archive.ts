@@ -356,7 +356,7 @@ export async function runAutoArchive(
   if (row?.status === 'done') return { status: 'already', batchId: row.id, archived: row.archived_ids.length }
 
   // The person's switch in Mail settings. A batch already started is finished.
-  if (!row && mailLanesOn() && !(await readMailSettings(supabase, scope.userId)).tidy) return { status: 'nothing' }
+  if (!row && mailLanesOn() && !(await readMailSettings(supabase, scope.userId, { strict: true })).tidy) return { status: 'nothing' }
 
   const conversationId = await homeConversationId(supabase, scope)
   if (!conversationId) return { status: 'no_home_thread' }

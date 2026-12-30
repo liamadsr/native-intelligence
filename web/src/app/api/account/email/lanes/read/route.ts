@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { getServiceClient } from '@/lib/admin'
-import { requireWorkspace } from '@/lib/api-auth'
+import { requireMailLanes } from '@/lib/email/mail-lanes-auth'
 import { listedEmailAccountIds } from '@/lib/email/listed-accounts'
 import { sortMail } from '@/lib/email/sort-mail'
 
@@ -12,7 +12,7 @@ export const maxDuration = 120
  * read it), a couple of dozen at a time. The page asks again while some are left.
  */
 export async function POST(request: NextRequest) {
-  const auth = await requireWorkspace()
+  const auth = await requireMailLanes()
   if (auth instanceof Response) return auth
   const { supabase, user, workspaceId } = auth
   const params = new URL(request.url).searchParams

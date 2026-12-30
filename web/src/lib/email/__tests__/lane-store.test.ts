@@ -4,6 +4,7 @@ import { memoryDb } from '@/test/memory-db'
 
 vi.mock('@/lib/workspace-member-emails', () => ({ listMemberEmails: vi.fn(async () => [{ userId: 'u', email: 'jordan@fernhill.example' }]) }))
 const held = vi.hoisted(() => ({ rows: [] as Array<Record<string, unknown>> }))
+vi.mock('../own-addresses', () => ({ ownMailAddresses: vi.fn(async () => new Set(['jordan@fernhill.example'])) }))
 vi.mock('../held-threads', () => ({ heldThreadsFor: vi.fn(async () => held.rows) }))
 
 import { alwaysInLane, readLaneThreads, readMailSettings, readSortedMail, writeMailSettings, writeThreadLane } from '../lane-store'
@@ -47,6 +48,20 @@ describe('readSortedMail', () => {
     expect(got.unread_asks).toBe(2)
     // What the page has no use for stays on the server.
     expect(by.dana).not.toHaveProperty('ask_message_id')
+  })
+
+  it('keeps an email the person answered last with who they wrote to, by name', async () => {
+    tables.company = [{ id: 'c', workspace_id: 'w', domain: 'larkspur.example', is_workspace_company: false }]
+    tables.contact = [{ id: 'p', workspace_id: 'w', email: 'dana@larkspur.example', full_name: 'Dana Whitlock', company_id: 'c', merged_into_contact_id: null }]
+    tables.email_thread_index = [mail('a', { from_email: 'jordan@fernhill.example', participant_emails: ['jordan@fernhill.example', 'dana@larkspur.example'] })]
+    const [t] = (await readSortedMail(db(), scope, NOW)).threads
+    expect(t).toMatchObject({ lane: 'customers', to: { name: 'Dana Whitlock', email: 'dana@larkspur.example' } })
+    expect(t).not.toHaveProperty('participant_emails')
+  })
+
+  it('never puts what looks like phishing in Team or Customers', async () => {
+    tables.email_thread_index = [mail('a', { from_email: 'priya@fernhill.example', trust: 'suspicious', trust_message_id: 'a-1' })]
+    expect((await readSortedMail(db(), scope, NOW)).threads[0]).toMatchObject({ lane: 'other', group: 'junk' })
   })
 
   it('lists the last day’s tidied mail under Everything else, until it is undone', async () => {

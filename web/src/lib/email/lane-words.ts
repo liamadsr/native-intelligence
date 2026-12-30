@@ -30,7 +30,9 @@ export function lineWords(t: { ask?: string | null; subject?: string | null; hel
   return t.subject === undefined && !t.header_unavailable ? null : { main: t.header_unavailable ? 'Couldn’t load this line' : 'No subject', rest: '' }
 }
 
-export const senderName = (t: { from_name?: string | null; from_email?: string | null }) => t.from_name?.trim() || t.from_email?.trim() || 'Unknown sender'
+/** Whose email it is: who wrote, or who the person wrote to when the last word is theirs. */
+export const senderName = (t: { from_name?: string | null; from_email?: string | null; to?: { name: string | null; email: string } }) =>
+  (t.to ? t.to.name?.trim() || t.to.email : t.from_name?.trim() || t.from_email?.trim()) || 'Unknown sender'
 
 const things = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
 

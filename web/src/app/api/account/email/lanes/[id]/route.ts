@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { getServiceClient } from '@/lib/admin'
-import { requireWorkspace } from '@/lib/api-auth'
+import { requireMailLanes } from '@/lib/email/mail-lanes-auth'
 import { badRequest, notFound, serverError } from '@/lib/api-errors'
 import { isPre751Error, readLaneRows } from '@/lib/email/lane-store'
 import { BUILTIN_LANES, parseLaneChange } from '@/lib/email/lanes'
@@ -11,7 +11,7 @@ const isBuiltin = (id: string) => (BUILTIN_LANES as readonly string[]).includes(
 
 /** GET → { lane }: what the person set for it (its words, and who always goes there). */
 export async function GET(_request: NextRequest, { params }: Ctx) {
-  const auth = await requireWorkspace()
+  const auth = await requireMailLanes()
   if (auth instanceof Response) return auth
   const { id } = await params
   if (!isBuiltin(id) && !UUID.test(id)) return notFound('No such lane')
@@ -27,7 +27,7 @@ export async function GET(_request: NextRequest, { params }: Ctx) {
 
 /** PATCH { name?, rule?, always? }: `always` is every address and domain that always goes there. */
 export async function PATCH(request: NextRequest, { params }: Ctx) {
-  const auth = await requireWorkspace()
+  const auth = await requireMailLanes()
   if (auth instanceof Response) return auth
   const { user } = auth
   const { id } = await params
@@ -62,7 +62,7 @@ export async function PATCH(request: NextRequest, { params }: Ctx) {
 
 /** DELETE: a lane the person added. Its email goes back to where its senders belong; none is deleted. */
 export async function DELETE(_request: NextRequest, { params }: Ctx) {
-  const auth = await requireWorkspace()
+  const auth = await requireMailLanes()
   if (auth instanceof Response) return auth
   const { id } = await params
   if (!UUID.test(id)) return notFound('No such lane')

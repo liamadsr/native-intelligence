@@ -49,11 +49,13 @@ export const MailSortSchema = z.object({
 export function groundAsk(ask: string | null | undefined, text: string): string | null {
   const line = ask?.replace(/\s+/g, ' ').trim().replace(/\.$/, '') ?? ''
   if (line.length < 4 || line.length > ASK_MAX || /https?:|www\.|\[|\]/i.test(line)) return null
-  const digits = (s: string) => (s.match(/\d[\d,.:]*/g) ?? []).map((n) => n.replace(/\D/g, ''))
-  const known = new Set(digits(text))
-  // "7 AM" for the email's "7:00", and "15" for its "15th".
-  const backed = (n: string) => known.has(n) || known.has(`${n}00`) || (n.endsWith('00') && known.has(n.slice(0, -2)))
-  return digits(line).every(backed) ? line : null
+  // "7 AM" for the email's "7:00": a time on the hour is the same either way. An amount is not.
+  const numbers = (s: string) => [...s.matchAll(/(\d[\d,.:]*)( ?[ap]\.?m)?/gi)].map(([, n, half]) => {
+    const digits = n.replace(/\D/g, '')
+    return half || n.includes(':') ? digits.replace(/^(\d{1,2})00$/, '$1') : digits
+  })
+  const known = new Set(numbers(text))
+  return numbers(line).every((n) => known.has(n)) ? line : null
 }
 
 export interface SortCandidate {
