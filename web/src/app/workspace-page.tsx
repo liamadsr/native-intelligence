@@ -730,29 +730,33 @@ function CTASection() {
 export default function WorkspacePage({ roadmap }: { roadmap?: React.ReactNode }) {
   const router = useRouter()
 
-  // The desktop app's shell goes straight into the app. A pure side effect:
-  // the page always renders (SSR included), so crawlers get the full HTML.
+  // The desktop app never shows this page: the script in <head> has left it
+  // before it is drawn (components/desktop/straight-to-sign-in-script.tsx), and
+  // this is for a link to `/` followed inside the app. A pure side effect: the
+  // page always renders (SSR included), so crawlers get the full HTML.
   useEffect(() => {
-    if (isDesktopApp()) {
+    if (isDesktopApp() && !window.__niToSignIn) {
       router.replace('/login')
     }
   }, [router])
 
   return (
-    <SiteShell outline={OUTLINE}>
-      <Hero />
-      <main>
-        <AlwaysOnSection />
-        <DaySection />
-        <DoesSection />
-        <CallsSection />
-        <BillSection />
-        <StartSection />
-        <FaqSection />
-        {roadmap}
-        <CTASection />
-      </main>
-      <Footer />
-    </SiteShell>
+    <div data-home-page="" className="contents">
+      <SiteShell outline={OUTLINE}>
+        <Hero />
+        <main>
+          <AlwaysOnSection />
+          <DaySection />
+          <DoesSection />
+          <CallsSection />
+          <BillSection />
+          <StartSection />
+          <FaqSection />
+          {roadmap}
+          <CTASection />
+        </main>
+        <Footer />
+      </SiteShell>
+    </div>
   )
 }
