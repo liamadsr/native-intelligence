@@ -179,6 +179,8 @@ export async function readSortedMail(
   db: SupabaseClient,
   scope: { userId: string; workspaceId: string; accountIds: readonly string[] },
   nowMs = Date.now(),
+  /** The person's own client, for names: a teammate's private contact stays theirs. */
+  asPerson: SupabaseClient = db,
 ): Promise<SortedMail> {
   const mail = (columns: string) =>
     db.from('email_thread_index').select(columns).eq('user_id', scope.userId).eq('workspace_id', scope.workspaceId).in('account_id', [...scope.accountIds])
@@ -205,7 +207,7 @@ export async function readSortedMail(
   const isOwn = (email: string | null | undefined) => own.has(email?.trim().toLowerCase() ?? '')
   const otherOf = (t: LaneIndexRow) => (isOwn(t.from_email) ? ((t.participant_emails ?? []).find((e) => e && !isOwn(e)) ?? null) : null)
   const people = await readLanePeople(db, scope.workspaceId, listed.map((t) => otherOf(t) ?? t.from_email))
-  const names = await contactNames(db, scope.workspaceId, listed.map(otherOf))
+  const names = await contactNames(asPerson, scope.workspaceId, listed.map(otherOf))
 
   const lanes = lanesOf(rows)
   const counts = new Map<string, number>()

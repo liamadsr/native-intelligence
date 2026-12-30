@@ -20,7 +20,7 @@ export async function GET(request: NextRequest) {
   try {
     const accountIds = await listedEmailAccountIds(supabase, user.id, workspaceId, new URL(request.url).searchParams)
     // The mailboxes named in the request are read as the person's own rows only (readSortedMail's user fence).
-    const [mail, settings] = await Promise.all([readSortedMail(db, { userId: user.id, workspaceId, accountIds }), readMailSettings(db, user.id)])
+    const [mail, settings] = await Promise.all([readSortedMail(db, { userId: user.id, workspaceId, accountIds }, Date.now(), supabase), readMailSettings(db, user.id)])
     return NextResponse.json({ ...mail, settings }, { headers: { 'Cache-Control': 'private, no-store' } })
   } catch (err) {
     console.error('[mail-lanes] not read:', err instanceof Error ? err.message : err)
