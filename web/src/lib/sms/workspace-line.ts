@@ -14,9 +14,16 @@
  * Native Intelligence one: its reply to the Native Intelligence number would reach the other account.
  * With none (the business has no live number yet) nothing is sent
  * ('no_line'). An NI-line row is texted as above.
+ *
+ * Once a business has set up its calls (src/lib/customer-calls), its number is
+ * for its customers alone: its own people are texted from their agent's own
+ * number instead, a business-line phone included, and a text back to that
+ * number reaches the agent that sent it (./inbound.ts agentPerson).
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { answersCustomers } from '@/lib/customer-calls/store'
 import { activeBusinessNumber } from '@/lib/customers/numbers'
+import { agentNumberForUser } from './agent-number'
 import { findBusinessPerson, isWorkspaceMember, linkedPhoneForUser, type LinkedPhone } from './store'
 
 /**
@@ -31,7 +38,7 @@ import { findBusinessPerson, isWorkspaceMember, linkedPhoneForUser, type LinkedP
 export async function workspaceLine(supabase: SupabaseClient, workspaceId: string, userId: string, phone?: string): Promise<string | null> {
   try {
     const number = await activeBusinessNumber(supabase, workspaceId)
-    if (!number) return null
+    if (!number || (await answersCustomers(supabase, workspaceId))) return null
     const theirs = phone ?? (await linkedPhoneForUser(supabase, userId))?.phone
     if (!theirs) return null
     return (await findBusinessPerson(supabase, theirs, workspaceId))?.userId === userId ? number.phone : null
@@ -54,7 +61,10 @@ export async function sendingLine(
 ): Promise<string | null | 'no_line'> {
   const from = await workspaceLine(supabase, workspaceId, phone.userId, phone.phone)
   if (from) return from
-  return phone.line === 'business' ? 'no_line' : null
+  if (phone.line !== 'business') return null
+  // Their agent's own number is theirs whichever line the phone is on.
+  if (!(await answersCustomers(supabase, workspaceId))) return 'no_line'
+  return (await agentNumberForUser(supabase, phone.userId).catch(() => null))?.phone ?? 'no_line'
 }
 
 /**

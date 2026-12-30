@@ -27,7 +27,7 @@ import { getJobLink, getProfile, getProfileByHandle, insertLink, setProfileHandl
 import type { BookingLink } from '@/lib/booking-links/types'
 import { isE164 } from '@/lib/twilio/phone'
 import { adoptBusinessEdition } from '@/lib/editions/resolve'
-import { bookMeeting, deleteBookingClaims, keepBookingClaims } from '@/lib/time-offers/store'
+import { bookMeeting, deleteBookingClaims, keepBookingClaims, type BookingDay } from '@/lib/time-offers/store'
 import type { ParsedQuote } from './intake'
 import {
   BOOKING_REQUEST_TTL_MS,
@@ -621,6 +621,8 @@ export interface NewBooking {
   note?: string | null
   /** The business's zone, for the words about it. */
   timeZone?: string | null
+  /** The most jobs its day may have (a customer's call: src/lib/customer-calls): a full day is `taken`. */
+  day?: BookingDay
 }
 
 export type InsertBookingResult = { ok: true; booking: CustomerBooking } | { ok: false; reason: 'taken' | 'failed'; error?: string }
@@ -663,6 +665,7 @@ export async function insertBooking(supabase: SupabaseClient, booking: NewBookin
         host_time_zone: booking.timeZone ?? null,
       },
       new Date(Date.now() + BOOKING_REQUEST_TTL_MS + REQUEST_HOLD_GRACE_MS).toISOString(),
+      booking.day,
     )
     if (outcome.status === 'taken') return { ok: false, reason: 'taken' }
     if (outcome.status !== 'booked') return { ok: false, reason: 'failed', error: outcome.status }

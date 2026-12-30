@@ -89,6 +89,26 @@ export class CallTranscript {
     return this.input.at(-1)?.endMs ?? null
   }
 
+  /**
+   * The call as turns, in the order they were said: one side's fragments
+   * together until the other's begin. `ms` is where a turn starts.
+   */
+  turns(): Array<{ who: 'caller' | 'agent'; text: string; ms: number }> {
+    const all = [...this.input.map((f) => ({ f, who: 'caller' as const })), ...this.output.map((f) => ({ f, who: 'agent' as const }))].sort((a, b) => a.f.startMs - b.f.startMs)
+    const groups: Array<{ who: 'caller' | 'agent'; list: Fragment[] }> = []
+    for (const { f, who } of all) {
+      const last = groups.at(-1)
+      if (last?.who === who) last.list.push(f)
+      else groups.push({ who, list: [f] })
+    }
+    return groups.map((g) => ({ who: g.who, text: joinFragments(g.list), ms: Math.max(0, Math.round(g.list[0].startMs)) })).filter((t) => t.text)
+  }
+
+  /** The agent's words said from `sinceMs` on, and where its last ones end. */
+  agentSince(sinceMs: number): { text: string; endMs: number | null } {
+    return { text: joinFragments(this.output.filter((f) => f.startMs >= sinceMs)), endMs: this.output.at(-1)?.endMs ?? null }
+  }
+
   /** Counts for the call's log line (never a word). */
   counts(): { callerChars: number; agentChars: number } {
     const chars = (list: Fragment[]) => list.reduce((n, f) => n + f.text.length, 0)

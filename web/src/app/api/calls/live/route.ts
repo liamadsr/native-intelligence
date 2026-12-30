@@ -13,6 +13,11 @@ import { claimByJoinToken, moveAttendance } from '@/lib/meeting-agent/store'
 import { meetingSessionConfig } from '@/lib/meeting-agent/session'
 import { runMeetingCall } from '@/lib/meeting-agent/bridge'
 import { trackLiveCall } from '@/lib/calls/in-flight'
+import { claimCall, patchCall } from '@/lib/customer-calls/store'
+import { claimsCustomerLeg, customerTokenOf } from '@/lib/customer-calls/voice'
+import { readCallSetup, sessionOf } from '@/lib/customer-calls/setup'
+import { customerSessionConfig } from '@/lib/customer-calls/session'
+import { runCustomerCall } from '@/lib/customer-calls/bridge'
 
 export const dynamic = 'force-dynamic'
 /** The bridge runs inside this request (after the answer) for the whole call. */
@@ -49,6 +54,11 @@ const DECLINE = 603
  *      accepted with the meeting's own session (src/lib/meeting-agent/session.ts)
  *      and bridged as a meeting (src/lib/meeting-agent/bridge.ts). With
  *      MEETING_AGENT off, or no match, it is declined.
+ *   3c. A customer's leg (src/lib/customer-calls/voice.ts): a call to a
+ *      business's answering number, handed on by our own TwiML with
+ *      `X-NI-Customer`, a one-time token. It is a customer's call whoever's
+ *      phone it comes from: accepted with the business's session, and bridged
+ *      with a customer's hand-offs, which never reach the owner's agent.
  *   4. Accepted as a GPT-Live session in client delegation mode (what it is
  *      told: src/lib/calls/live-session.ts), then the bridge attaches to its
  *      sideband for the whole call, after this answer
@@ -109,6 +119,7 @@ export async function POST(request: Request) {
 
   const supabase = getServiceClient()
   if (claimsMeetingLeg(call.sipHeaders)) return answerMeetingLeg(call.sessionId, call.sipHeaders, apiKey, supabase)
+  if (claimsCustomerLeg(call.sipHeaders)) return answerCustomerLeg(call.sessionId, call.sipHeaders, apiKey, supabase)
   try {
     const phone = callerNumberOfSipHeaders(call.sipHeaders)
     const caller = phone ? await resolveCallCaller(supabase, phone) : null
@@ -201,5 +212,53 @@ async function answerMeetingLeg(sessionId: string, sipHeaders: Parameters<typeof
     console.error(`[calls-live] ALERT meeting leg not handled session=${sessionId}: ${message}`)
     Sentry.captureMessage('calls live: meeting leg not handled', { level: 'error', extra: { session: sessionId, error: message } })
     return Response.json({ ok: true, outcome: 'error' })
+  }
+}
+
+/**
+ * A customer's call (3c above). Refused or failed before anyone spoke, the
+ * phone company plays the plain message instead: the call's row is still
+ * `ringing` then (src/lib/customer-calls/voice.ts afterDial).
+ */
+async function answerCustomerLeg(sessionId: string, sipHeaders: Parameters<typeof customerTokenOf>[0], apiKey: string, supabase: ReturnType<typeof getServiceClient>): Promise<Response> {
+  const token = customerTokenOf(sipHeaders)
+  const decline = async (why: string) => {
+    const rejected = await rejectLiveCall(sessionId, DECLINE, { apiKey })
+    console.warn(`[calls-live] session=${sessionId} outcome=customer_${why} reject=${rejected.ok ? 'ok' : rejected.code ?? rejected.status}`)
+    return Response.json({ ok: true, outcome: 'declined' })
+  }
+  if (!token) return decline('bad_token')
+  let callId: string | null = null
+  try {
+    const call = await claimCall(supabase, token, sessionId)
+    if (!call) return decline('unknown')
+    callId = call.id
+    const setup = await readCallSetup(supabase, { workspaceId: call.workspace_id, ownerUserId: call.user_id })
+    const accepted = await acceptLiveCall(sessionId, customerSessionConfig(sessionOf(setup)), { apiKey })
+    if (!accepted.ok) {
+      await patchCall(supabase, call.id, { state: 'ringing' }, ['live']).catch(() => false)
+      console.error(`[calls-live] ALERT session=${sessionId} outcome=customer_accept_failed:${accepted.code ?? accepted.status} call=${call.id}`)
+      Sentry.captureMessage('calls live: customer accept failed', { level: 'error', extra: { session: sessionId, call: call.id, status: accepted.status, code: accepted.code } })
+      return decline('accept_failed')
+    }
+    console.info(`[calls-live] session=${sessionId} outcome=accepted via=customer call=${call.id}`)
+    after(async () => {
+      try {
+        await trackLiveCall(sessionId, 'customer', () => runCustomerCall({ sessionId, call, setup, apiKey }, { supabase }))
+      } catch (err) {
+        await patchCall(supabase, call.id, { state: 'ringing' }, ['live']).catch(() => false)
+        const hungUp = await hangUpLiveCall(sessionId, { apiKey })
+        const message = err instanceof Error ? err.message : String(err)
+        console.error(`[calls-live] ALERT customer bridge failed session=${sessionId} call=${call.id} hangup=${hungUp.ok ? 'ok' : hungUp.code ?? hungUp.status}: ${message}`)
+        Sentry.captureMessage('calls live: customer bridge failed', { level: 'error', extra: { session: sessionId, call: call.id, error: message } })
+      }
+    })
+    return Response.json({ ok: true, outcome: 'accepted' })
+  } catch (err) {
+    if (callId) await patchCall(supabase, callId, { state: 'ringing' }, ['live']).catch(() => false)
+    const message = err instanceof Error ? err.message : String(err)
+    console.error(`[calls-live] ALERT customer leg not handled session=${sessionId}: ${message}`)
+    Sentry.captureMessage('calls live: customer leg not handled', { level: 'error', extra: { session: sessionId, error: message } })
+    return decline('error')
   }
 }

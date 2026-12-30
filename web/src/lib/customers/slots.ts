@@ -37,6 +37,9 @@ const DAY_MS = 24 * 60 * 60_000
 export const OPEN_SLOTS_MAX = 40
 /** The most days one call looks at. */
 export const OPEN_SLOT_DAYS_MAX = 14
+/** The same two for `all`. */
+const ALL_SLOT_DAYS_MAX = 92
+const ALL_SLOTS_MAX = 2_000
 
 /** The booking rules a business without a profile gets: weekdays 9 to 5, hour-long, a day ahead, two weeks out. */
 export const DEFAULT_BOOKING_RULES: Pick<BusinessProfile, 'bookingDays' | 'bookingStart' | 'bookingEnd' | 'slotMinutes' | 'leadHours' | 'horizonDays' | 'bookingKind'> = {
@@ -68,13 +71,15 @@ export interface OpenSlotsInput {
   /** Days from there; default 7, at most OPEN_SLOT_DAYS_MAX. */
   days?: number
   max?: number
+  /** Every open slot to the horizon, past the two limits (a customer on the phone may ask for any day). */
+  all?: boolean
 }
 
 /** The open slots (see the header), soonest first: the availability engine's grid over the business's hours. Pure. */
 export function openSlots(input: OpenSlotsInput): OpenSlot[] {
   const { rules, timeZone, now } = input
-  const days = Math.max(1, Math.min(OPEN_SLOT_DAYS_MAX, Math.round(input.days ?? 7)))
-  const max = Math.max(1, Math.min(OPEN_SLOTS_MAX, input.max ?? OPEN_SLOTS_MAX))
+  const days = input.all ? Math.min(ALL_SLOT_DAYS_MAX, rules.horizonDays + 1) : Math.max(1, Math.min(OPEN_SLOT_DAYS_MAX, Math.round(input.days ?? 7)))
+  const max = input.all ? ALL_SLOTS_MAX : Math.max(1, Math.min(OPEN_SLOTS_MAX, input.max ?? OPEN_SLOTS_MAX))
   const hours = [{ start: rules.bookingStart, end: rules.bookingEnd }]
   return openTimes({
     schedule: { timeZone, weekly: rules.weekly ?? [0, 1, 2, 3, 4, 5, 6].map((weekday) => (rules.bookingDays.includes(weekday) ? hours : [])) },
@@ -145,8 +150,8 @@ export async function bookingSetup(supabase: SupabaseClient, business: { workspa
  * all-day event's UTC midnight). Null when they are all past the horizon.
  * Pure.
  */
-export function slotWindow(range: { fromDate?: string | null; days?: number }, setup: Pick<BusinessBookingSetup, 'rules' | 'timeZone'>, now: number): { from: number; to: number } | null {
-  const days = Math.max(1, Math.min(OPEN_SLOT_DAYS_MAX, Math.round(range.days ?? 7)))
+export function slotWindow(range: { fromDate?: string | null; days?: number; all?: boolean }, setup: Pick<BusinessBookingSetup, 'rules' | 'timeZone'>, now: number): { from: number; to: number } | null {
+  const days = range.all ? Math.min(ALL_SLOT_DAYS_MAX, setup.rules.horizonDays + 1) : Math.max(1, Math.min(OPEN_SLOT_DAYS_MAX, Math.round(range.days ?? 7)))
   const m = range.fromDate ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(range.fromDate) : null
   const first = m ? { y: Number(m[1]), m: Number(m[2]), d: Number(m[3]) } : localDate(now, setup.timeZone)
   const from = Math.max(now, zonedTime(first, '00:00', setup.timeZone)) - DAY_MS
@@ -169,7 +174,7 @@ export interface FindOpenSlotsDeps {
 export async function findOpenSlots(
   supabase: SupabaseClient,
   business: { workspaceId: string; ownerUserId: string },
-  range: { fromDate?: string | null; days?: number; max?: number } = {},
+  range: { fromDate?: string | null; days?: number; max?: number; all?: boolean } = {},
   deps: FindOpenSlotsDeps = {},
 ): Promise<{ slots: OpenSlot[]; timeZone: string; rules: BookingRules }> {
   const now = (deps.now ?? Date.now)()

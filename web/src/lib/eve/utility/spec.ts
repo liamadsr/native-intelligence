@@ -57,6 +57,7 @@ import {
   KNOWLEDGE_BRIEF_PROMPT,
   LOOK_AHEAD_EXTRACT_PROMPT,
   MEETING_REPLY_PROMPT,
+  CUSTOMER_CALL_PROMPT,
   LEAD_INTAKE_PROMPT,
   MAIL_SORT_PROMPT,
   MAIL_STEPS_PROMPT,
@@ -464,6 +465,21 @@ export const UTILITY_KIND_SPECS: Record<UtilityKind, UtilityKindSpec> = {
     maxSteps: STRUCTURED_MAX_STEPS,
     maxOutputTokens: 600,
     timeoutMs: 45_000,
+    privateRouting: true,
+  },
+  // A customer on the phone (src/lib/customer-calls/understand.ts): their latest
+  // words to what they say about the job. Someone is waiting on the line, so it
+  // is quick or not at all.
+  customer_call: {
+    surface: 'drafting',
+    feature: 'customer_call',
+    requiredParams: [],
+    systemPrompt: () => CUSTOMER_CALL_PROMPT,
+    maxSteps: STRUCTURED_MAX_STEPS,
+    maxOutputTokens: 700,
+    timeoutMs: 12_000,
+    localTimeoutMs: MEETING_REPLY_LOCAL_TIMEOUT_MS,
+    tooQuickForOwnAgent: true,
     privateRouting: true,
   },
   // Mail's lanes (src/lib/email/sort-mail.ts): a few new emails, to what each

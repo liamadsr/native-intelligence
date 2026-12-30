@@ -16,13 +16,14 @@
  * match), and a Native Intelligence user's reply would land on the business. It sends with
  * its own `From` (src/lib/twilio/client.ts); its 10DLC brand and campaign
  * are its own, registered apart (docs/plans/customer-front-door.md).
- * Its voice webhook is left alone: calls are the calling work's
- * (docs/plans/text-and-calling.md Phase 4).
+ * Its voice webhook is ours too (src/lib/customer-calls/voice.ts): a call to
+ * it is a customer's, answered by the business's agent once the owner turned
+ * that on, and by the plain message until then.
  *
  * One live number per workspace, unique across Native Intelligence. Server only.
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { twilioConfig, twilioSmsWebhookUrl, type TwilioConfig } from '@/lib/twilio/config'
+import { twilioConfig, twilioSmsWebhookUrl, twilioVoiceWebhookUrl, type TwilioConfig } from '@/lib/twilio/config'
 import { isE164, isNanpNumber, normalizeE164 } from '@/lib/twilio/phone'
 import { TWILIO_API, twilioRest } from '@/lib/twilio/rest'
 
@@ -90,12 +91,12 @@ function twilio(deps: ProvisionDeps, config: TwilioConfig, url: string, init: { 
   return twilioRest(config, url, init, deps.fetch)
 }
 
-/** Point a Twilio number's SMS webhook at Native Intelligence's (never into Native Intelligence's messaging service: see the header). */
+/** Point a Twilio number's SMS and voice webhooks at Native Intelligence's (never into Native Intelligence's messaging service: see the header). */
 async function wireNumber(deps: ProvisionDeps, config: TwilioConfig, sid: string): Promise<{ ok: boolean; error?: string }> {
   const accountUrl = `${TWILIO_API}/Accounts/${encodeURIComponent(config.accountSid)}`
   const set = await twilio(deps, config, `${accountUrl}/IncomingPhoneNumbers/${encodeURIComponent(sid)}.json`, {
     method: 'POST',
-    form: { SmsUrl: deps.webhookUrl ?? smsWebhookUrl(), SmsMethod: 'POST' },
+    form: { SmsUrl: deps.webhookUrl ?? smsWebhookUrl(), SmsMethod: 'POST', VoiceUrl: twilioVoiceWebhookUrl(), VoiceMethod: 'POST' },
   })
   return set.ok ? { ok: true } : { ok: false, error: `webhook update refused (${set.status})` }
 }
@@ -107,6 +108,17 @@ async function releaseNumber(deps: ProvisionDeps, config: TwilioConfig, sid: str
     if (!res.ok) console.error(`[business-number] ALERT bought number ${sid} not released (${res.status}): release it in Twilio`)
   } catch {
     console.error(`[business-number] ALERT bought number ${sid} not released: release it in Twilio`)
+  }
+}
+
+/** Send a number's calls and texts to us again (one got before calls were ours, or changed by hand). Never throws. */
+export async function rewireBusinessNumber(number: BusinessNumber, deps: ProvisionDeps = {}): Promise<boolean> {
+  const config = deps.config === undefined ? twilioConfig() : deps.config
+  if (!config || !number.twilioSid) return false
+  try {
+    return (await wireNumber(deps, config, number.twilioSid)).ok
+  } catch {
+    return false
   }
 }
 
@@ -142,7 +154,7 @@ export async function buyBusinessNumber(
     if (typeof candidate !== 'string' || !isNanpNumber(candidate)) return { ok: false, reason: 'none_available' }
     const bought = await twilio(deps, config, `${accountUrl}/IncomingPhoneNumbers.json`, {
       method: 'POST',
-      form: { PhoneNumber: candidate, SmsUrl: deps.webhookUrl ?? smsWebhookUrl(), SmsMethod: 'POST', FriendlyName: `${args.businessName} (NI)`.slice(0, 64) },
+      form: { PhoneNumber: candidate, SmsUrl: deps.webhookUrl ?? smsWebhookUrl(), SmsMethod: 'POST', VoiceUrl: twilioVoiceWebhookUrl(), VoiceMethod: 'POST', FriendlyName: `${args.businessName} (NI)`.slice(0, 64) },
     })
     const sid = typeof bought.json?.sid === 'string' ? bought.json.sid : null
     if (!bought.ok || !sid) return { ok: false, reason: 'twilio_refused', error: `purchase refused (${bought.status})` }
