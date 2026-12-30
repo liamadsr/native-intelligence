@@ -1,5 +1,5 @@
 /** The words on Mail's lane lines: when, what, and how it stands. Pure; the clock is passed in. */
-import { returnDay, type ReturnKind } from './returns'
+import { RETURN_HOUR, dueDay, returnDay, sinceDay, type ReturnKind } from './returns'
 
 const day = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
 
@@ -11,6 +11,21 @@ export function laneTime(iso: string | null | undefined, now = new Date()): stri
   if (days <= 0) return at.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
   if (days === 1) return 'Yesterday'
   return at.toLocaleDateString('en-US', { month: 'short', day: 'numeric', ...(at.getFullYear() !== now.getFullYear() ? { year: 'numeric' as const } : {}) })
+}
+
+/** The same, short enough for a row: `Mon` within the week. */
+export function rowTime(iso: string | null | undefined, now = new Date()): string {
+  const at = iso ? new Date(iso) : null
+  const days = at && !Number.isNaN(at.getTime()) ? Math.round((day(now) - day(at)) / 86_400_000) : 0
+  return days > 1 && days < 7 ? at!.toLocaleDateString('en-US', { weekday: 'short' }) : laneTime(iso, now)
+}
+
+/** The day it comes back, for the end of a row: "Fri, Jan 1", or the time when that is today. */
+export function backTime(until: string, now = new Date()): string {
+  const at = new Date(until)
+  if (Number.isNaN(at.getTime())) return ''
+  if (day(at) <= day(now)) return at.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
+  return at.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })
 }
 
 export interface LineWords {
@@ -49,8 +64,54 @@ export function lineStatus(t: { held?: boolean; back?: { kind: ReturnKind; until
   return t.back ? `Back ${returnDay(t.back.until, now)}` : ''
 }
 
-/** Out of the inbox, and only listed: archived this morning, or in Spam. No key and no button acts on its line. */
-export const isAway = (t: { tidied?: string; folder?: string | null }) => !!t.tidied || t.folder === 'spam'
+/** The lane of a row that a saved view found and no lane holds. */
+export const VIEWED = 'view'
+
+/** Out of the inbox, and only listed: archived this morning, in Spam, or found by a view. No key and no button acts on its line. */
+export const isAway = (t: { tidied?: string; folder?: string | null; lane?: string }) => !!t.tidied || t.folder === 'spam' || (t.lane === VIEWED && t.folder !== 'inbox')
+
+/** Two letters for a round picture: "DW", "D" for one word. */
+export function initials(name: string): string {
+  const words = name.replace(/@.*$/, '').split(/[\s._-]+/).filter((w) => /[\p{L}\p{N}]/u.test(w))
+  return (words.length > 1 ? words[0][0] + words[words.length - 1][0] : (words[0]?.[0] ?? '?')).toUpperCase()
+}
+
+const COUNTS = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve']
+/** Over Needs you: "Three emails need you". */
+export const needsWords = (n: number) => (n === 1 ? 'One email needs you' : `${COUNTS[n] ?? n} emails need you`)
+
+/** 6 PM the evening before: what a morning looks back to. */
+export const lastEvening = (now = new Date()) => new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, 18)
+
+/** "Read 41 since 6 PM yesterday and sorted the rest.", and of one picked address "Read 24 to this address since 6 PM yesterday." */
+export function readWords(threads: ReadonlyArray<{ last_message_at?: string | null; lane: string }>, now = new Date(), oneAddress = false): string {
+  const from = lastEvening(now).getTime()
+  const fresh = threads.filter((t) => Date.parse(t.last_message_at ?? '') >= from)
+  if (!fresh.length) return 'Nothing new since 6 PM yesterday.'
+  if (oneAddress) return `Read ${fresh.length} to this address since 6 PM yesterday.`
+  return `Read ${fresh.length} since 6 PM yesterday${fresh.some((t) => t.lane !== 'needs') ? ' and sorted the rest' : ''}.`
+}
+
+/** "Paper Lane, Tilden Books and 17 more". */
+export function someNames(threads: ReadonlyArray<Parameters<typeof senderName>[0]>): string {
+  const names = [...new Set(threads.map(senderName))]
+  if (names.length <= 3) return listed(names)
+  return `${names.slice(0, 2).join(', ')} and ${names.length - 2} more`
+}
+
+/** At the end of a Needs you row: when it came, or since when nobody answered. */
+export function needTime(t: { last_message_at?: string | null; back?: { kind: ReturnKind; now: boolean } }, now = new Date()): { text: string; late: boolean } {
+  if (!t.back?.now || t.back.kind !== 'follow_up') return { text: rowTime(t.last_message_at, now), late: false }
+  const since = sinceDay(t.last_message_at, now)
+  return { text: `No answer since ${/day$/.test(since) && since !== 'today' && since !== 'yesterday' ? since.slice(0, 3) : since}`, late: true }
+}
+
+/** The day before its own line says it is due, while that is still ahead. */
+export function dayBeforeDue(ask: string | null | undefined, now = new Date()): Date | null {
+  const due = dueDay(ask, now)
+  const before = due && new Date(due.getFullYear(), due.getMonth(), due.getDate() - 1, RETURN_HOUR)
+  return before && before > now ? before : null
+}
 
 /** Why an email is in Junk: the mark's reason, who sent it, and what it asks about. */
 export function junkWords(t: { from: string | null; text: string; inSpam: boolean }): { lead: string; why: string } {

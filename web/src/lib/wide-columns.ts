@@ -26,9 +26,6 @@ interface ColumnSpec {
   max: number
 }
 
-/** The left column down to its icons (side-panel-store.ts navStrip; styles/app-layout-wide.css has the same). */
-export const NAV_STRIP_PX = 76
-
 /** The least the middle column keeps, a page or the chat alike (styles/app-layout-wide.css has the same). */
 export const MIN_WIDE_MAIN_PX = 360
 

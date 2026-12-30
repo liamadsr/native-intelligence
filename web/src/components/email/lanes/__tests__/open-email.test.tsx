@@ -23,7 +23,17 @@ vi.mock('../../compose-editor', () => ({
   }),
 }))
 vi.mock('@/calendar/hooks/use-calendar-events', () => ({ useCalendarRangeEvents: () => ({ events: [], loading: false, error: null }) }))
-const { EmailThreadDetail } = await import('../../email-thread-detail')
+// Their dates are written out: the clock is too, or they expire.
+vi.setSystemTime(new Date('2026-12-29T15:00:00Z'))
+const { EmailThreadDetail: Detail } = await import('../../email-thread-detail')
+const { WindowPropertiesProvider, WindowPropertiesSidebar } = await import('@/components/views/window-properties')
+/** In a card with room for its Properties, as Mail's is. */
+const EmailThreadDetail = (p: Parameters<typeof Detail>[0]) => (
+  <WindowPropertiesProvider frame={{ isFocused: true, tucked: false, embedded: true }}>
+    <Detail {...p} />
+    <WindowPropertiesSidebar />
+  </WindowPropertiesProvider>
+)
 const { composeDraftKey, readComposeDraft, writeComposeDraft, clearComposeDraft } = await import('@/lib/email/compose-drafts')
 
 const ME = { name: 'Jordan Reyes', email: 'jordan@fernhill.example' }
@@ -36,14 +46,14 @@ let steps: Array<Record<string, unknown>>
 /** How the server says a send went. */
 let went: Record<string, unknown>
 let trust: string | null
-let summary: string | null
+let summary: { settled: string | null; open: string | null } | null
 let root: Root
 let box: HTMLDivElement
 const keys = createRef<{ review?: () => boolean } | null>() as { current: { review?: () => boolean } | null }
 const flush = async () => {
   for (let i = 0; i < 6; i++) await act(async () => void (await new Promise((r) => setTimeout(r, 0))))
 }
-const frame = (over = {}) => ({ at: { n: 3, of: 12 }, ask: 'Wants a day for the visit', back: null, followUpDays: 3, chatButton: false, onSnooze: vi.fn(), onWait: vi.fn(), onStopWaiting: vi.fn(), ...over })
+const frame = (over = {}) => ({ from: 'Needs you', at: { n: 3, of: 12 }, lane: 'Needs you', home: 'Customers', back: null, followUpDays: 3, onSnooze: vi.fn(), onWait: vi.fn(), onStopWaiting: vi.fn(), ...over })
 const show = async (open = frame()) => {
   await act(async () => root.render(<EmailThreadDetail {...({ threadId: 't', open, ownAddresses: [ME.email], onBack: () => {}, onDone: () => {}, keyActionsRef: keys } as unknown as Parameters<typeof EmailThreadDetail>[0])} />))
   await flush()
@@ -91,10 +101,11 @@ afterEach(async () => {
   vi.unstubAllGlobals()
 })
 
-it('reads the newest in full, the earlier ones as one line, and says its place and what they want', async () => {
+it('reads the newest in full, the earlier ones as one line, and says its place, its lane and who is on it', async () => {
   await show()
-  expect(box.querySelector('.mo-bar')?.textContent).toBe('3 of 12')
-  expect(box.querySelector('.mo-sub')?.textContent).toBe('Wants a day for the visit')
+  expect(box.querySelector('.mo-bar')?.textContent).toBe('Needs you3 of 12')
+  expect(box.querySelector('[data-thread-lane]')?.textContent).toBe('Customers')
+  expect([...box.querySelectorAll('[data-thread-person]')].map((x) => x.getAttribute('data-thread-person'))).toEqual([ME.email, THEO.email])
   expect(box.querySelector('[data-earlier]')?.textContent).toContain('4 earlier emails')
   expect(box.querySelectorAll('.mo-mail')).toHaveLength(1)
   await press(box.querySelector('[data-earlier]'))
@@ -115,10 +126,10 @@ it('a reply that is ready opens with Return or a press, and only Send sends it',
 it('nobody answered: it says since when, and offers to write it, wait or stop', async () => {
   messages = [msg('a', THEO, 1, 'Hello'), msg('c', ME, 3, 'Which day works?')]
   const open = await show(frame({ back: unanswered }))
-  expect(box.querySelector('.mo-late')?.textContent).toMatch(/^No answer since /)
-  await press(button('Wait 3 more days'))
+  expect(box.querySelector('.mo-waits[data-late]')?.textContent).toMatch(/^No answer since /)
+  await press(button(/^Wait 3 more days/))
   expect(open.onWait).toHaveBeenCalledWith(3)
-  await press(button('Stop waiting'))
+  await press(button(/^Stop waiting/))
   expect(open.onStopWaiting).toHaveBeenCalled()
   await press(button(/^Write the follow-up/))
   expect(posts.find(([u]) => u.includes('generate-draft'))?.[1]).toMatchObject({ follow_up: true })
@@ -163,11 +174,13 @@ it('Discard asks first, and Keep keeps the card', async () => {
   expect(posts.filter(([u]) => u.includes('discard'))).toEqual([])
 })
 
-it('beside it: the person, and only what the workspace knows', async () => {
+it('in Properties: the person, and only what the workspace knows', async () => {
   person = { contact: { id: 'c', name: 'Theo Lindqvist', title: 'Owner', company: { id: 'o', name: 'Harbor & Pine' } }, last_call: { id: 'x', title: 'Call', at: '2026-12-17T15:00:00Z', minutes: 25 }, deal: null, task: null }
-  await show()
-  expect(box.querySelector('.mo-side')?.textContent).toContain('Owner, Harbor & Pine')
-  expect([...box.querySelectorAll('.mo-side dt')].map((d) => d.textContent)).toEqual(['Usually answers', 'Last call'])
+  await show(frame({ others: [{ id: 'o', subject: 'Prices for three stores', at: '2026-12-02T10:00:00Z', open: vi.fn() }] }))
+  const props = document.querySelector('[data-mail-person]')!
+  expect(props.textContent).toContain('Owner, Harbor & Pine')
+  expect([...props.querySelectorAll('dt')].map((d) => d.textContent)).toEqual(['Email', 'Usually answers', 'Last call', 'Lane'])
+  expect([...props.querySelectorAll('li')].map((d) => d.textContent)).toEqual(['CallDec 17', 'Prices for three storesDec 2'])
 })
 
 it('off the lanes there is no snooze', async () => {
@@ -191,7 +204,7 @@ it('the steps are ticked, the button says them, and the day holds the time', asy
   await press(box.querySelector('[data-review-reply]'))
   expect(ticks().map((t) => t.checked)).toEqual([true, true])
   expect(sendWords()).toBe('Send and do both')
-  expect(box.querySelector('[data-day-beside] .mo-event-held')?.textContent).toContain('held')
+  expect(box.querySelector('.mo-day .mo-event-held')?.textContent).toContain('held')
   await press(ticks()[0])
   expect(sendWords()).toBe('Send and add the task')
   expect(box.querySelector('.mo-event-held')).toBeNull()
@@ -232,6 +245,7 @@ it('Send sends the ticked ones only, once the Undo time is over, and says how ea
   await press(box.querySelector('[data-review-reply]'))
   await press(ticks()[1])
   went = { message_id: 'm', thread_id: 't', steps: [{ ...CALL, status: 'failed', problem: 'Your calendar needs you to sign in again.' }] }
+  vi.useRealTimers()
   vi.useFakeTimers()
   await act(async () => (box.querySelector('[data-compose-send]') as HTMLElement).click())
   expect(posts.some(([u]) => /send$/.test(u))).toBe(false)
@@ -244,7 +258,7 @@ it('Send sends the ticked ones only, once the Undo time is over, and says how ea
   expect(box.textContent).toContain('Next: Owen Marsh')
   await press(button('Try again'))
   expect(posts.at(-1)).toEqual([expect.stringContaining('/steps'), { retry: CALL.id }])
-  expect(box.querySelector('[data-step="done"]')?.textContent).toBe('The call is booked')
+  expect(box.querySelector('[data-step="done"]')?.textContent).toContain('The call is booked')
 })
 
 it('Undo takes the steps back with the email', async () => {
@@ -258,18 +272,21 @@ it('Undo takes the steps back with the email', async () => {
   expect(posts.some(([u]) => /send$/.test(u))).toBe(false)
 })
 
-it('a long thread says where it stands; a shorter one, what they want', async () => {
-  summary = 'The 12th is agreed. Theo wants a time.'
+it('a long thread says where it stands, and answering it only what is settled; a shorter one says nothing', async () => {
+  summary = { settled: 'The 12th', open: 'A time' }
   messages = messages.map((m) => ({ ...m, id: `long-${m.id}` }))
   await show()
-  expect(box.querySelector('.mo-sub')?.textContent).toBe(summary)
+  expect(box.querySelector('.mo-sum')?.textContent).toBe('5 emails since December 1SettledThe 12thStill openA time')
+  await press(button('Reply'))
+  expect(box.querySelector('.mo-sum')).toBeNull()
+  expect(box.querySelector('[data-earlier]')?.textContent).toContain('Settled: The 12th')
   expect(posts.filter(([u]) => u.endsWith('/summary'))).toHaveLength(1)
   posts = []
   messages = messages.slice(0, 4)
   await act(async () => root.unmount())
   root = createRoot(box)
   await show()
-  expect(box.querySelector('.mo-sub')?.textContent).toBe('Wants a day for the visit')
+  expect(box.querySelector('.mo-sum')).toBeNull()
   expect(posts.some(([u]) => u.endsWith('/summary'))).toBe(false)
 })
 
@@ -277,7 +294,7 @@ it('junk says why first, its words are only words, and nothing answers it', asyn
   trust = 'suspicious'
   messages = [{ ...msg('j', { name: 'Billing Support', email: 'help@acct.example' }, 5, ''), bodyHtml: '<style>a{}</style><p>Confirm your password at <a href="https://bad.example">this page</a></p><img src="https://bad.example/x.png">' as never, attachments: [{ name: 'form.html', size: 1, mimeType: 'text/html' }] as never }]
   await show(frame({ inSpam: true }))
-  expect(box.querySelector('.mo-junk')?.textContent).toContain('In Spam. It looks like someone pretending to be a person or a company they aren’t. It came from help@acct.example. It mentions a password.')
+  expect(box.querySelector('.mo-junk')?.textContent).toContain('In Spam.It looks like someone pretending to be a person or a company they aren’t. It came from help@acct.example. It mentions a password.')
   expect(box.querySelector('.mo-plain')?.textContent?.trim()).toBe('Confirm your password at this page')
   expect(box.querySelector('.mo-mail a, .mo-mail img, iframe')).toBeNull()
   expect(box.textContent).not.toContain('form.html')

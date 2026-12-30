@@ -42,7 +42,8 @@ export interface MailCardControls {
   /** List those mailboxes (null: all), as the account dropdown does. */
   setAccounts: (accounts: string[] | null) => void
   /** Filter the list to a tag; null clears it. */
-  setLabel: (labelId: string | null) => void
+  /** With its name, which the page's title and heading say. */
+  setLabel: (labelId: string | null, name?: string) => void
   /** Put the card full screen (another card is in front). */
   show: () => void
 }

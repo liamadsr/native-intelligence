@@ -73,7 +73,7 @@ describe('a lane', () => {
   })
   it('says which emails would fit, unless the plan is used up', async () => {
     ask.mockResolvedValue(new Map([[1, { ask: null, lane: 'new' }]]))
-    expect(await (await fit.POST(req({ name: 'S', rule: 'x' }))).json()).toEqual({ fits: [{ id: 't', account: 'box' }], of: 1 })
+    expect(await (await fit.POST(req({ name: 'S', rule: 'x' }))).json()).toMatchObject({ fits: [{ id: 't', account: 'box' }], of: 1, who: expect.any(Array) })
     expect(h.tables.email_thread_index[0].lane).toBeNull()
     h.blocked = 'usage'
     expect((await fit.POST(req({ name: 'S', rule: 'x' }))).status).toBe(429)

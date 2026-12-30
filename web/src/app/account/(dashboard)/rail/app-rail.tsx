@@ -143,8 +143,6 @@ import { ColumnResizeHandle } from '../column-resize-handle'
 import { setNavSlot, useNavColumn } from '../page-panel/nav-slots'
 import { useForYouDoubles } from '../chat/for-you-column'
 import { PAGE_PANEL_ID } from '../page-panel/page-panel-types'
-import { closeNavOverPage } from '../side-panels/side-panel-store'
-import { useSidePanelState } from '../side-panels/side-panels'
 import { PagePanelToggle } from '../page-panel/page-panel-toggle'
 
 /** On the shell root (server markup) and <html> (for the layer on <body>): defines `--app-rail-w`. */
@@ -502,11 +500,11 @@ export function pressHome(): void {
  * bottom left"): the person's picture and name with the workspace and account
  * menu, Settings in it. It stays while the pages above scroll.
  */
-function RailFoot({ named }: { named: boolean }) {
+function RailFoot() {
   return (
     <div data-app-rail-foot="" className="w-full shrink-0 px-2 pb-2 pt-1.5">
       <div data-app-rail-item="workspace">
-        <WorkspaceSwitcher variant="rail" withName={named} />
+        <WorkspaceSwitcher variant="rail" withName />
       </div>
     </div>
   )
@@ -545,33 +543,6 @@ export function AppRail() {
   const desktop = useIsDesktop()
   const wide = useAppLayout() === 'wide'
   const column = useNavColumn()
-  // A page has the window: the column is its icons, or all of it over the page until a pick, a press elsewhere or Esc.
-  const { navStrip, pageFocus } = useSidePanelState()
-  const strip = column && navStrip
-  const over = column && pageFocus && !navStrip
-  useEffect(() => {
-    if (!over) return
-    const inColumn = (e: Event) => e.target instanceof Element && !!e.target.closest('[data-nav-column], [data-app-rail-header], [role="menu"], [role="dialog"]')
-    const press = (e: PointerEvent) => {
-      if (!inColumn(e)) closeNavOverPage()
-    }
-    const pick = (e: MouseEvent) => {
-      if (e.target instanceof Element && e.target.closest('[data-nav-column] :is([data-mail-row], [data-app-rail-page], [data-app-rail-item="home"])')) closeNavOverPage()
-    }
-    const key = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || !inColumn(e)) return
-      e.stopPropagation()
-      closeNavOverPage()
-    }
-    document.addEventListener('pointerdown', press, true)
-    document.addEventListener('click', pick)
-    window.addEventListener('keydown', key, true)
-    return () => {
-      document.removeEventListener('pointerdown', press, true)
-      document.removeEventListener('click', pick)
-      window.removeEventListener('keydown', key, true)
-    }
-  }, [over])
   const edition = useWorkspaceEdition()
   // A guest of the workspace: no members-only page (the Studio refuses a guest).
   const guest = useIsWorkspaceGuest()
@@ -703,7 +674,7 @@ export function AppRail() {
           customizeAfterMenu.current = true
         }}
         onMenuClosed={onMenuClosed(def.id)}
-        named={column && !strip}
+        named={column}
       />
     )
   }
@@ -727,7 +698,7 @@ export function AppRail() {
       onReset={() => {
         if (commit(resetRailPrefs(prefs))) setAnnouncement('The bar is back to its default')
       }}
-      named={column && !strip}
+      named={column}
     />
   )
 
@@ -740,7 +711,7 @@ export function AppRail() {
               <div data-nav-scroller="" className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain px-2 pb-3 [scrollbar-width:none]">
                 {/* The drag's own frame (rail-drag.ts). */}
                 <div data-app-rail-pill="pages" className="relative flex flex-col">
-                  <button type="button" data-app-rail-item="create" aria-label="New" aria-keyshortcuts="C" title="Create (C)" onClick={() => openCreateDialog()} className={NAV_ROW}>
+                  <button type="button" data-app-rail-item="create" aria-keyshortcuts="C" title="Create (C)" onClick={() => openCreateDialog()} className={NAV_ROW}>
                     <Plus aria-hidden className="size-[17px] shrink-0" strokeWidth={1.75} />
                     <span className="min-w-0 flex-1 truncate">New</span>
                   </button>
@@ -748,8 +719,6 @@ export function AppRail() {
                     type="button"
                     data-app-rail-item="home"
                     data-section="home"
-                    aria-label="Home"
-                    title={strip ? 'Home' : undefined}
                     aria-current={active === 'home' ? 'page' : undefined}
                     onClick={pressHome}
                     className={cn(NAV_ROW, 'mt-2')}
@@ -766,7 +735,7 @@ export function AppRail() {
                         {g.pages.map((entry) => (
                           <div key={entry.def.id}>
                             {pageButton(entry)}
-                            {!strip && <NavSlot section={entry.def.id} />}
+                            <NavSlot section={entry.def.id} />
                           </div>
                         ))}
                       </div>
@@ -790,10 +759,10 @@ export function AppRail() {
           <div aria-live="polite" data-app-rail-announce="" className="sr-only">
             {announcement}
           </div>
-          <RailFoot named={!strip} />
+          <RailFoot />
         </TooltipProvider>
       )}
-      {!pageFocus && <ColumnResizeHandle column="list" />}
+      <ColumnResizeHandle column="list" />
     </nav>
   )
 

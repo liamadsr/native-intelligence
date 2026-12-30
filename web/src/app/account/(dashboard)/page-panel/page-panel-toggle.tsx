@@ -43,9 +43,7 @@ import { useCodingNeedsYou } from './coding-attention'
 export const PAGE_PANEL_LABEL = PAGE_PANEL_LABELS.home
 
 export function PagePanelToggle({ fixed = false }: { fixed?: boolean }) {
-  const { pagePanel, pagePanelShown: onScreen, pageFocus, navStrip } = useSidePanelState()
-  // While a page has the window the column is always there: open is all of it, not its icons.
-  const pagePanelShown = pageFocus ? !navStrip : onScreen
+  const { pagePanel, pagePanelShown } = useSidePanelState()
   const place = useSelectedPlace()
   const group = useRailEntry(isPageGroupId(place) ? place : null)
   const codingNeedsYou = useCodingNeedsYou()

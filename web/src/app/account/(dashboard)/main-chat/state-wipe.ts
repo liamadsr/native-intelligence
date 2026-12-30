@@ -50,7 +50,6 @@ const WIPE_KEY_PREFIXES = [
   'ni:voice:assistant-name',
   'ni:agent-orb',
   'ni:rail-pages',
-  'ni:mail-keep-open',
   'ni:studio:',
   'ni:doc-offline:',
   'ni:doc-folds:',

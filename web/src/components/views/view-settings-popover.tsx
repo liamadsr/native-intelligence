@@ -44,7 +44,7 @@ interface ViewSettingsPopoverProps {
   lockedScopeFields?: Set<string>
   /** The layout is picked in the card's header island (view-layout-switcher.tsx): no toggle here too. */
   hideLayout?: boolean
-  /** The page's own section, after the settings (a table's fields). */
+  /** The page's own section, after the settings (a table's fields, Mail's lanes). */
   extra?: React.ReactNode
 }
 

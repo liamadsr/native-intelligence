@@ -4,6 +4,8 @@ import { memoryDb } from '@/test/memory-db'
 
 const h = vi.hoisted(() => ({ on: true }))
 vi.mock('../mail-lanes-flag', () => ({ mailLanesOn: () => h.on }))
+// Their dates are written out: the clock is too, or they expire.
+vi.setSystemTime(new Date('2026-12-29T15:00:00Z'))
 const { claimSteps, dropOffered, dropOldSteps, finishSteps, wasDone, leaveStep, readSettled, readSteps, stepForPage, stepsFit, writeSteps } = await import('../step-store')
 const { stepsForReply, replyHash } = await import('../find-steps')
 

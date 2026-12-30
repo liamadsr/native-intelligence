@@ -59,6 +59,12 @@ export function sendWords(ticked: ReadonlyArray<Pick<MailStep, 'tool' | 'title'>
   return `Send and ${step.title.charAt(0).toLowerCase()}${step.title.slice(1)}`
 }
 
+/** Under a reply that is ready: "Sending it also books the call and adds a task". Pure. */
+export function alsoWords(steps: ReadonlyArray<Pick<MailStep, 'title'>>): string {
+  const does = steps.map(({ title }) => title.replace(/^(\S+)/, (verb) => `${verb.toLowerCase()}s`))
+  return does.length ? `Sending it also ${does.length > 1 ? `${does.slice(0, -1).join(', ')} and ` : ''}${does[does.length - 1]}` : ''
+}
+
 /** The ids the page sent back: at most three, or null when they are not ids. */
 export function parseStepIds(value: unknown): string[] | null {
   if (value === undefined || value === null) return []

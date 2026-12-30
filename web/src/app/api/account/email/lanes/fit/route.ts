@@ -15,7 +15,7 @@ const EMAILS_MAX = 60
 const PER_CALL = 20
 
 /**
- * POST { name, rule } → { fits: [{ id, account }], of }: which of the last
+ * POST { name, rule } → { fits: [{ id, account }], who, of }: which of the last
  * month's emails would go in a lane described like this, before it is added.
  * Reads who sent each, its subject and its preview. Keeps nothing.
  */
@@ -51,7 +51,8 @@ export async function POST(request: NextRequest) {
         return rows.filter((_r, n) => answers.get(n + 1)?.lane === 'new')
       }),
     )
-    return NextResponse.json({ fits: read.flat().map((r) => ({ id: r.provider_thread_id, account: r.account_id })), of: all.length })
+    const who = [...new Set(read.flat().map((r) => r.from_name?.trim() || r.from_email).filter(Boolean))].slice(0, 3)
+    return NextResponse.json({ who, fits: read.flat().map((r) => ({ id: r.provider_thread_id, account: r.account_id })), of: all.length })
   } catch (err) {
     console.error('[mail-lanes] fit not counted:', err instanceof Error ? err.message : err)
     return serverError()

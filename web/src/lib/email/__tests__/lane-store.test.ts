@@ -41,6 +41,8 @@ describe('readSortedMail', () => {
     const by = Object.fromEntries(got.threads.map((t) => [t.provider_thread_id, t]))
     expect(Object.fromEntries(got.threads.map((t) => [t.provider_thread_id, t.lane]))).toEqual({ dana: 'needs', 'old-ask': 'needs', sam: 'needs', priya: 'team', news: 'other' })
     expect(by.dana.ask).toBe('Wants a call')
+    // Whose lane it goes back to once it is answered; only in Needs you.
+    expect([by.dana.home, by['old-ask'].home, by.news.home]).toEqual(['customers', 'other', undefined])
     expect(by['old-ask'].ask).toBeNull()
     expect(by.sam).toMatchObject({ held: true, held_subject: 'Samples' })
     expect(by.news.group).toBe('newsletters')
@@ -132,8 +134,8 @@ describe('before migration 751', () => {
 
 describe('settings', () => {
   it('are the defaults until one is changed', async () => {
-    expect(await readMailSettings(db(), 'u')).toEqual({ tidy: true, junk: true, followup_days: 3, keep_open: false })
-    expect(await writeMailSettings(db(), 'u', { keep_open: true })).toMatchObject({ keep_open: true })
+    expect(await readMailSettings(db(), 'u')).toEqual({ tidy: true, junk: true, followup_days: 3 })
+    expect(await writeMailSettings(db(), 'u', { tidy: false })).toMatchObject({ tidy: false })
     expect(tables.mail_setting).toHaveLength(1)
     expect(tables.mail_setting[0]).toMatchObject({ user_id: 'u' })
   })

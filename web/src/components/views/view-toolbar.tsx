@@ -119,7 +119,7 @@ interface ViewToolbarProps {
   layoutInHeader?: boolean
   /** What the rows are called in "All …" (ViewTabs rowsLabel). */
   rowsLabel?: string
-  /** The page's own section at the end of the view settings (a table's fields). */
+  /** The page's own section at the end of the view settings (a table's fields, Mail's lanes). */
   settingsExtra?: ReactNode
   /** Discard the draft, reverting to the baseline; given `fields`, only those. */
   onDiscardDraft: (fields?: readonly (keyof ViewConfig)[]) => void

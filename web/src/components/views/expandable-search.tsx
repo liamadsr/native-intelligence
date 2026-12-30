@@ -6,6 +6,8 @@ import { cn } from '@/lib/utils'
 
 export interface ExpandableSearchHandle {
   focus: () => void
+  /** Back to its button: what was searched for is cleared by whoever asks. */
+  fold: () => void
 }
 
 interface ExpandableSearchProps {
@@ -45,7 +47,7 @@ export const ExpandableSearch = forwardRef<ExpandableSearchHandle, ExpandableSea
       focusRequested.current = false
     }
   }, [])
-  useImperativeHandle(ref, () => ({ focus }), [focus])
+  useImperativeHandle(ref, () => ({ focus, fold: () => setOpen(false) }), [focus])
 
   useLayoutEffect(() => {
     if (!expanded) return
