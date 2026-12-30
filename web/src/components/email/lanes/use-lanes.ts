@@ -15,7 +15,6 @@ import { returnDay, type ReturnKind } from '@/lib/email/returns'
 import { toastRemovalFailed } from '@/lib/email/archive-failure'
 import { toast } from '@/lib/toast'
 import type { EmailThread } from '../email-thread-item'
-import { keepMailOpen } from './mail-focus'
 
 export type LaneThread = SortedThread & Partial<Omit<EmailThread, keyof SortedThread>>
 type Lanes = Omit<SortedMail, 'threads'>
@@ -74,7 +73,6 @@ export function useLanes({ on, accountIds, refreshKey }: { on: boolean; accountI
       return null
     }
     setFailed(false)
-    keepMailOpen(data.settings.keep_open)
     setFollowUpDays(data.settings.followup_days)
     const { threads: rows, ...rest } = data
     setMeta(rest)

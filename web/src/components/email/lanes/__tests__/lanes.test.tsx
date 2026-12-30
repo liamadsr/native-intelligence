@@ -41,7 +41,7 @@ function Page() {
   const [ref] = useState(() => createRef<HTMLDivElement>())
   return (
     <div ref={ref}>
-      <LanesView model={model} lane={lane} onLane={setLane} openId={null} onOpen={(t) => opened.push(t.provider_thread_id)} onListed={() => {}} search={search} onSearch={setSearch} results={<p>found</p>} rootRef={ref} chatButton={false} snoozed={folder === 'snoozed'} onFolder={setFolder} onLeave={() => {}} threadActions={{ current: null }} empty={<p>no mail</p>} />
+      <LanesView model={model} lane={lane} onLane={setLane} openId={null} onOpen={(t) => opened.push(t.provider_thread_id)} onListed={() => {}} search={search} onSearch={setSearch} results={<p>found</p>} rootRef={ref} snoozed={folder === 'snoozed'} onFolder={setFolder} onLeave={() => {}} threadActions={{ current: null }} empty={<p>no mail</p>} />
     </div>
   )
 }
@@ -86,7 +86,7 @@ beforeEach(() => {
       if (m) mails = mails.filter((x) => x.provider_thread_id !== m[1])
       return json({ sorted: 0, left: 0 })
     }
-    return json({ lanes: Object.entries(NAMES).map(([id, name]) => ({ id, name, own: false, count: 0 })), threads: mails, more: false, unread_asks: 0, settings: { tidy: true, junk: true, followup_days: 3, keep_open: false } })
+    return json({ lanes: Object.entries(NAMES).map(([id, name]) => ({ id, name, own: false, count: 0 })), threads: mails, more: false, unread_asks: 0, settings: { tidy: true, junk: true, followup_days: 3 } })
   }))
   box = document.createElement('div')
   document.body.append(box)

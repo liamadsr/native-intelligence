@@ -78,8 +78,8 @@ export const MAIL_PANEL_FOLDER_GROUPS: readonly (readonly string[])[] = [
 
 /** In the wide layout's left column: the everyday ones, and the rest under More (its accounts are in the page's header: mail-accounts-menu.tsx). */
 const COLUMN_FOLDER_GROUPS: readonly (readonly string[])[] = [
-  ['inbox', 'snoozed', 'starred', 'drafts', 'sent'],
-  ['review', 'scheduled', 'archive', 'spam', 'trash'],
+  mailLanesOn() ? ['inbox', 'snoozed', 'drafts', 'sent'] : ['inbox', 'starred', 'drafts', 'sent'],
+  [...(mailLanesOn() ? ['starred'] : []), 'review', 'scheduled', 'archive', 'spam', 'trash'],
 ]
 
 const folderEntry = (id: string): MailFolderEntry | undefined => MAIL_FOLDER_ENTRIES.find((f) => f.id === id)
@@ -191,7 +191,7 @@ function MailPanelRows({
     >
       {/* Sections as blocks, as the Tasks sub-nav's: 12px between one's last row and the next heading. */}
       <div className="ph-no-capture flex flex-col gap-3">
-        {(!column || (mailLanesOn() && accounts.length > 1)) && <section data-mail-section="accounts" aria-labelledby="mail-accounts">
+        {!column && <section data-mail-section="accounts" aria-labelledby="mail-accounts">
           <Heading id="mail-accounts">Accounts</Heading>
           <ul className="flex flex-col">
             {accounts.length > 1 && (

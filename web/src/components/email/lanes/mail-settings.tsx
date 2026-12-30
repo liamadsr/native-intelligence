@@ -13,7 +13,6 @@ import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import type { Lane, MailSettings as Settings } from '@/lib/email/lanes'
 import { toast } from '@/lib/toast'
-import { keepMailOpen } from './mail-focus'
 
 type LaneLine = Lane & { rule: string | null; always: number }
 interface Loaded {
@@ -168,7 +167,6 @@ export function MailSettings() {
       const got = (await res.json()) as Loaded
       setData(got)
       setFailed(false)
-      keepMailOpen(got.settings.keep_open)
     } catch {
       setFailed(true)
     }
@@ -178,10 +176,7 @@ export function MailSettings() {
   const change = async (patch: Partial<Settings>) => {
     if (!data) return
     const before = data.settings
-    const put = (settings: Settings) => {
-      setData((d) => d && { ...d, settings })
-      keepMailOpen(settings.keep_open)
-    }
+    const put = (settings: Settings) => setData((d) => d && { ...d, settings })
     put({ ...before, ...patch })
     try {
       put((await send('/api/account/email/mail-settings', 'PATCH', patch)).settings as Settings)
@@ -262,9 +257,6 @@ export function MailSettings() {
                 <SelectItem value="0">Never</SelectItem>
               </SelectContent>
             </Select>
-          </Row>
-          <Row title="Keep the menu and chat open" line="Off gives your mail the whole window.">
-            <Switch aria-label="Keep the menu and chat open" checked={data.settings.keep_open} onCheckedChange={(v) => void change({ keep_open: v })} />
           </Row>
         </CardContent>
       </Card>

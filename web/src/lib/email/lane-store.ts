@@ -44,7 +44,7 @@ export async function readLaneRows(db: SupabaseClient, userId: string): Promise<
 
 /** The person's Mail settings, or the defaults. `strict` throws when they can't be read, for what acts on them unattended. */
 export async function readMailSettings(db: SupabaseClient, userId: string, { strict = false } = {}): Promise<MailSettings> {
-  const { data, error } = await db.from('mail_setting').select('tidy, junk, followup_days, keep_open').eq('user_id', userId).maybeSingle()
+  const { data, error } = await db.from('mail_setting').select('tidy, junk, followup_days').eq('user_id', userId).maybeSingle()
   if (error && !isPre751Error(error)) {
     if (strict) throw failed('settings read failed', error)
     console.warn('[mail-lanes] settings not read:', error.message)

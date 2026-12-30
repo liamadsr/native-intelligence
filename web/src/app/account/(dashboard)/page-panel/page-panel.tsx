@@ -236,8 +236,6 @@ export function PagePanelHost({ mode }: { mode: PanelMode }) {
   // gone with it (closed by its button too); kept while one is held.
   const shown = slot !== null && mode !== 'off'
   const onScreen = column ? mode !== 'off' : shown
-  // Down to its icons, the column has no sub-nav: the page shows its own.
-  const { navStrip } = useSidePanelState()
   useLayoutEffect(() => {
     setPagePanelShown(onScreen)
   }, [onScreen])
@@ -263,8 +261,8 @@ export function PagePanelHost({ mode }: { mode: PanelMode }) {
       held !== null ||
       unknown ||
       (pinned && mode === 'off' && pagePanelOpen)
-    setSubnavOnScreen(undecided ? undefined : shown && !navStrip ? slot : null)
-  }, [front, railShown, frontPage, place, held, unknown, pinned, mode, pagePanelOpen, shown, slot, navStrip])
+    setSubnavOnScreen(undecided ? undefined : shown ? slot : null)
+  }, [front, railShown, frontPage, place, held, unknown, pinned, mode, pagePanelOpen, shown, slot])
   useEffect(() => () => setSubnavOnScreen(undefined), [])
   const trafficLights = useHasTrafficLights()
   useLayoutEffect(() => {

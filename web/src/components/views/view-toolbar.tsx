@@ -105,6 +105,8 @@ interface ViewToolbarProps {
    * share the views' tab row.
    */
   actions?: ReactNode
+  /** The page's own setting, last in View settings (Mail's lanes). */
+  settingsExtra?: ReactNode
   // ── Draft state (owned by useViewConfig) ──
   /** True when config diverges from the baseline (saved view or default). */
   isDirty: boolean
@@ -138,7 +140,7 @@ export function ViewToolbar({
   onLibraryScopeChange,
   prospectStage, prospectStageCounts, onProspectStageChange, pageTabs, pageTab, onPageTabChange, actions,
   isDirty, overrides, onSaveDraft, onDiscardDraft,
-  graphAvailable, layoutInHeader = false, onSetViewVisibility,
+  graphAvailable, layoutInHeader = false, onSetViewVisibility, settingsExtra,
 }: ViewToolbarProps) {
   // The ribbon and the Filter button's lift follow the filters alone (Liam,
   // 11-22: picking Board or Roadmap brought the ribbon up "even if I don't
@@ -635,7 +637,7 @@ export function ViewToolbar({
             )}
 
             {/* Settings */}
-            {isMounted && <ViewSettingsPopover config={config} entityType={effectiveEntityType} onChange={onConfigChange} lockedScopeFields={lockedScopeFields} graphAvailable={graphAvailable} hideLayout={layoutInHeader} />}
+            {isMounted && <ViewSettingsPopover config={config} entityType={effectiveEntityType} onChange={onConfigChange} lockedScopeFields={lockedScopeFields} graphAvailable={graphAvailable} hideLayout={layoutInHeader} extra={settingsExtra} />}
           </TooltipProvider>
         </div>
       </div>

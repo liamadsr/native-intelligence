@@ -68,7 +68,6 @@ import { mailLanesOn } from '@/lib/email/mail-lanes-flag'
 import { LanesView } from './lanes/lanes-view'
 import { useLanes, type LaneThread } from './lanes/use-lanes'
 import { senderName } from '@/lib/email/lane-words'
-import { useMailFocus } from './lanes/mail-focus'
 
 const EMAIL_THREADS_CHANNEL = 'email-threads-realtime'
 
@@ -407,7 +406,6 @@ export function EmailLayout({ onReplyRequest, card }: EmailLayoutProps) {
   const lanes = useLanes({ on: inLanes, accountIds: filterAccountIds, refreshKey })
   const [lane, setLane] = useState('needs')
   const snoozedCount = newMail && lanes.ready ? lanes.threads.filter((t) => t.back && !t.back.now).length : undefined
-  const holdsWindow = useMailFocus(newMail)
   // What patches and drops a row reaches the lanes, as it does the list it stands in for.
   const setLaneThreads = lanes.setThreads
   // With no mail at all, the plain list stands there and takes them itself.
@@ -1141,7 +1139,6 @@ export function EmailLayout({ onReplyRequest, card }: EmailLayoutProps) {
         inSpam: openThread?.folder === 'spam',
         followUpDays: lanes.followUpDays,
         next: laneNext ? { name: senderName(laneNext), open: () => openLaneThread(laneNext) } : null,
-        chatButton: holdsWindow,
         ...(laneOpen && openThread ? {
           onSnooze: () => rootRef.current?.dispatchEvent(new Event('ni:mail-snooze')),
           onWait: (days: number) => void lanes.putOff(openThread, { kind: 'follow_up', until: followUpChoices(new Date(), days)[0].at }, () => leaveOpen(openThread.provider_thread_id)),
@@ -1199,8 +1196,7 @@ export function EmailLayout({ onReplyRequest, card }: EmailLayoutProps) {
               snoozed={activeFolder === 'snoozed'}
               onFolder={handleFolderChange}
               onLeave={leaveOpen}
-      threadActions={threadKeyActionsRef}
-              chatButton={holdsWindow}
+              threadActions={threadKeyActionsRef}
               empty={threadList}
             />
             {threadDetail}

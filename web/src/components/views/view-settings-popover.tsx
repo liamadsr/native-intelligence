@@ -44,6 +44,8 @@ interface ViewSettingsPopoverProps {
   lockedScopeFields?: Set<string>
   /** The layout is picked in the card's header island (view-layout-switcher.tsx): no toggle here too. */
   hideLayout?: boolean
+  /** The page's own setting, last (Mail's lanes). */
+  extra?: React.ReactNode
 }
 
 function SettingsRow({ label, children }: { label: string; children: React.ReactNode }) {
@@ -55,7 +57,7 @@ function SettingsRow({ label, children }: { label: string; children: React.React
   )
 }
 
-export function ViewSettingsPopover({ config, entityType, onChange, lockedScopeFields, graphAvailable = false, hideLayout = false }: ViewSettingsPopoverProps) {
+export function ViewSettingsPopover({ config, entityType, onChange, lockedScopeFields, graphAvailable = false, hideLayout = false, extra }: ViewSettingsPopoverProps) {
   /**
    * On a canvas, grouping / sub-grouping / ordering / display properties are
    * not "disabled" — they are MEANINGLESS, and each for its own reason.
@@ -348,6 +350,10 @@ export function ViewSettingsPopover({ config, entityType, onChange, lockedScopeF
               )
             })}
           </div>
+          </>}
+          {extra && <>
+          <Separator />
+          {extra}
           </>}
         </div>
       </PopoverContent>

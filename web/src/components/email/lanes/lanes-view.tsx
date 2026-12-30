@@ -13,7 +13,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { ArrowLeft, Search, SquarePen, X } from 'lucide-react'
 import { AgentOrb } from '@/components/agent-orb/agent-orb'
-import { toggleColumn } from '@/app/account/(dashboard)/side-panels/side-panel-store'
 import { OTHER_GROUPS } from '@/lib/email/lanes'
 import { comingBack, firstName, isAway, restLine, senderName } from '@/lib/email/lane-words'
 import { startUnsubscribe } from '@/lib/email/unsubscribe-flow'
@@ -49,8 +48,6 @@ export interface LanesViewProps {
   results: ReactNode
   /** The Mail page's own root: whose keys these are. */
   rootRef: RefObject<HTMLElement | null>
-  /** Beside the chat closed: the orb opens it. */
-  chatButton: boolean
   /** The Snoozed list, in place of the lanes. */
   snoozed: boolean
   onFolder: (folder: string) => void
@@ -62,7 +59,7 @@ export interface LanesViewProps {
   empty: ReactNode
 }
 
-export function LanesView({ model, lane, onLane, openId, onOpen, onListed, search, onSearch, results, rootRef, chatButton, snoozed, onFolder, onLeave, threadActions, empty }: LanesViewProps) {
+export function LanesView({ model, lane, onLane, openId, onOpen, onListed, search, onSearch, results, rootRef, snoozed, onFolder, onLeave, threadActions, empty }: LanesViewProps) {
   const { lanes, threads, fill } = model
   const [cursor, setCursor] = useState<string | null>(null)
   const [whole, setWhole] = useState<ReadonlySet<string>>(new Set())
@@ -387,11 +384,6 @@ export function LanesView({ model, lane, onLane, openId, onOpen, onListed, searc
               <button type="button" className="ml-icon" aria-label="New email" title="New email (C)" onClick={() => document.dispatchEvent(new Event('open-create-email'))}>
                 <SquarePen aria-hidden />
               </button>
-              {chatButton && (
-                <button type="button" className="ml-icon" aria-label="Open the chat" title="Chat" onClick={() => toggleColumn()}>
-                  <AgentOrb state="resting" size={30} />
-                </button>
-              )}
             </div>
           </>
         )}

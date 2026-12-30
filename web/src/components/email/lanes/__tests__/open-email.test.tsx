@@ -43,7 +43,7 @@ const keys = createRef<{ review?: () => boolean } | null>() as { current: { revi
 const flush = async () => {
   for (let i = 0; i < 6; i++) await act(async () => void (await new Promise((r) => setTimeout(r, 0))))
 }
-const frame = (over = {}) => ({ at: { n: 3, of: 12 }, ask: 'Wants a day for the visit', back: null, followUpDays: 3, chatButton: false, onSnooze: vi.fn(), onWait: vi.fn(), onStopWaiting: vi.fn(), ...over })
+const frame = (over = {}) => ({ at: { n: 3, of: 12 }, ask: 'Wants a day for the visit', back: null, followUpDays: 3, onSnooze: vi.fn(), onWait: vi.fn(), onStopWaiting: vi.fn(), ...over })
 const show = async (open = frame()) => {
   await act(async () => root.render(<EmailThreadDetail {...({ threadId: 't', open, ownAddresses: [ME.email], onBack: () => {}, onDone: () => {}, keyActionsRef: keys } as unknown as Parameters<typeof EmailThreadDetail>[0])} />))
   await flush()

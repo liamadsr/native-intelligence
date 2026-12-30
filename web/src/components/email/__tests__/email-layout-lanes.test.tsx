@@ -37,7 +37,7 @@ const settle = async () => {
 }
 beforeEach(() => {
   Element.prototype.scrollTo = (() => {}) as typeof Element.prototype.scrollTo
-  const settings = { tidy: true, junk: true, followup_days: 3, keep_open: false }
+  const settings = { tidy: true, junk: true, followup_days: 3 }
   vi.stubGlobal('fetch', vi.fn(async (url: string) => ({
     ok: true,
     json: async () => (String(url).includes('/email/lanes')

@@ -542,14 +542,3 @@
     column-gap: 24px;
   }
 }
-
-/* ── The page around it: its own bar stands in the window's top row, in place of the page's header ── */
-@media (min-width: 48rem) {
-  html[data-app-layout='wide'][data-app-rail][data-nav-strip] .card-page-layer:has([data-mail-lanes]:not([hidden])) {
-    top: 0 !important;
-  }
-  html[data-app-layout='wide'][data-nav-strip] .card-page-layer:has([data-mail-lanes]:not([hidden])) [data-card-header-island],
-  html[data-app-layout='wide'][data-nav-strip]:has([data-mail-lanes]:not([hidden])) [data-chat-size-controls='hidden'] {
-    display: none !important;
-  }
-}

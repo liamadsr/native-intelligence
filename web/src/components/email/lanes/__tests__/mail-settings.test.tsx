@@ -31,7 +31,7 @@ beforeEach(async () => {
   errors.length = 0
   calls = []
   broken = false
-  const settings = { tidy: true, junk: true, followup_days: 3, keep_open: false }
+  const settings = { tidy: true, junk: true, followup_days: 3 }
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
     const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status })
     if (init?.method) {

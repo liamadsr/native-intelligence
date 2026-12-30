@@ -9,8 +9,6 @@
  */
 import { useEffect, useRef, useState, type ComponentType, type ReactNode } from 'react'
 import { ArrowLeft, BellOff, Check, CircleCheck, Clock, Forward, Link2, MoreHorizontal, Reply, ReplyAll, Send, Star, Tag, Trash2 } from 'lucide-react'
-import { AgentOrb } from '@/components/agent-orb/agent-orb'
-import { toggleColumn } from '@/app/account/(dashboard)/side-panels/side-panel-store'
 import { PopoverClose } from '@radix-ui/react-popover'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { formatDealValue } from '@/lib/crm/deal-format'
@@ -36,8 +34,6 @@ export interface OpenEmailFrame {
   followUpDays: number | null | undefined
   /** Once this one is answered: the one to read after it. */
   next?: { name: string; open: () => void } | null
-  /** Beside the chat closed: the orb opens it. */
-  chatButton: boolean
   /** Only where the lanes are behind it. */
   onSnooze?: () => void
   onWait?: (days: number) => void
@@ -148,11 +144,6 @@ export function OpenEmail({ frame, threadId, accountId, subject, messages, own, 
           </PopoverTrigger>
           <PopoverContent align="end" className="mo-menu">{menu}</PopoverContent>
         </Popover>
-        {frame.chatButton && (
-          <button type="button" className="ml-icon mo-orb" aria-label="Open the chat" title="Chat" onClick={() => toggleColumn()}>
-            <AgentOrb state="resting" size={30} />
-          </button>
-        )}
       </div>
 
       <div ref={scroller} tabIndex={-1} className="mo-scroll">

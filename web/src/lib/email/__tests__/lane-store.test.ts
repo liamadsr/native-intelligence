@@ -132,8 +132,8 @@ describe('before migration 751', () => {
 
 describe('settings', () => {
   it('are the defaults until one is changed', async () => {
-    expect(await readMailSettings(db(), 'u')).toEqual({ tidy: true, junk: true, followup_days: 3, keep_open: false })
-    expect(await writeMailSettings(db(), 'u', { keep_open: true })).toMatchObject({ keep_open: true })
+    expect(await readMailSettings(db(), 'u')).toEqual({ tidy: true, junk: true, followup_days: 3 })
+    expect(await writeMailSettings(db(), 'u', { tidy: false })).toMatchObject({ tidy: false })
     expect(tables.mail_setting).toHaveLength(1)
     expect(tables.mail_setting[0]).toMatchObject({ user_id: 'u' })
   })

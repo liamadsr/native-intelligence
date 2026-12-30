@@ -504,17 +504,6 @@
   }
 }
 
-/* ── The page around it: the email has the window from its top, as the lanes do ── */
-@media (min-width: 48rem) {
-  html[data-app-layout='wide'][data-app-rail][data-nav-strip] .card-page-layer:has([data-mail-open]) {
-    top: 0 !important;
-  }
-  html[data-app-layout='wide'][data-nav-strip] .card-page-layer:has([data-mail-open]) [data-card-header-island],
-  html[data-app-layout='wide'][data-nav-strip]:has([data-mail-open]) [data-chat-size-controls='hidden'] {
-    display: none !important;
-  }
-}
-
 /* ── The steps under a reply, and how they went ── */
 .mo-steps {
   margin: 8px 24px 0;
