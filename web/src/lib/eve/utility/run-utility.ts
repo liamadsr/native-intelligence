@@ -46,6 +46,7 @@
  * streamText call before the port): same session, token, timeout and cancel
  * rules, but the text is forwarded delta by delta as eve emits it.
  */
+import { refuseOurModels } from '@/lib/billing/free-account.server'
 import { after } from 'next/server'
 import { eveDispatchOrigin } from '@/lib/eve/dispatch-origin'
 import { Client, isCurrentTurnBoundaryEvent } from 'eve/client'
@@ -570,6 +571,8 @@ async function runUtilityTaskOnce<T>(
       clearTimeout(timer)
       timer = setTimeout(() => controller.abort(), Math.max(0, deadline - Date.now()))
     }
+    // Never one of our models for a free account, however the call got here.
+    if (utilityEngineForModel(model) === 'ours') await Promise.race([refuseOurModels(userId, `utility ${kind}`, workspaceId), aborted])
     createAt = performance.now()
     assertLive()
     client = utilityClient({ kind, workspaceId, userId, model, params: args.params ?? {}, secret, until: deadline })
@@ -734,6 +737,7 @@ export async function streamUtilityText(args: UtilityStreamArgs): Promise<Utilit
     fellBackFrom = route.fellBackFrom
   }
   const model: string = chosen
+  if (utilityEngineForModel(model) === 'ours') await refuseOurModels(userId, `utility ${kind}`, workspaceId)
   // The caller's own limit holds; only the kind's stretches for a computer's model (C7).
   const timeoutMs = utilityCallClock(kind, args.timeoutMs, !!deviceOfLocalSlug(model), false).totalMs
   const client = utilityClient({ kind, workspaceId, userId, model, params: args.params ?? {}, secret, until: Date.now() + timeoutMs })

@@ -9,6 +9,8 @@ import { navRowClass, navSectionLabelClass } from '@/lib/nav-styles'
 import { useIsDesktop } from '@/components/desktop-titlebar'
 import { useMeetingAgentOn } from '@/hooks/use-meeting-agent-on'
 import { MACOS_TRAFFIC_LIGHT_WIDTH } from '@/lib/platform'
+import { AppToaster } from '@/components/toast/app-toaster'
+import { onOpenAppPage } from '@/lib/navigation-events'
 import type { SettingsPath } from '../(dashboard)/settings-overlay'
 
 const SIDEBAR_MIN = 180
@@ -303,7 +305,15 @@ export function SettingsShell({
           {children}
         </div>
       </div>
+      {/* Settings as a page of its own has no dashboard around it to show the pop-ups or open their pages. */}
+      {!isOverlay && <StandaloneToasts />}
     </div>
     </SettingsShellContext.Provider>
   )
+}
+
+function StandaloneToasts() {
+  const router = useRouter()
+  useEffect(() => onOpenAppPage((path) => router.push(path)), [router])
+  return <AppToaster topBar={false} />
 }

@@ -1,5 +1,7 @@
 'use client'
 
+import { knownFreeAccount } from '@/components/agent-setup/use-agent-setup'
+import { ON_DEVICE_ONLY_MESSAGE } from '@/lib/billing/free-account'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { desktopOS, isDesktopApp } from '@/lib/platform'
 import {
@@ -33,6 +35,7 @@ import {
 } from '@/lib/voice-id-service'
 import { TranscriptGate } from '@/lib/live-agent/transcript-gate'
 import { WebAudioCapture, WebAudioCaptureError } from '@/lib/web-audio-capture'
+import { QUIET_HEADERS, unlessShown } from '@/lib/no-ai'
 import { toast } from '@/lib/toast'
 import { MAX_SELF_TOPUP_EMBEDDINGS } from '@/lib/voice-profile/types'
 import { primeVocabulary } from '@/lib/vocabulary/client'
@@ -403,6 +406,12 @@ export function releaseSessionSegments(
   return segments.map((s) => (s.words.length > 0 ? { ...s, words: [] } : s))
 }
 
+/** What the recorder says about a key it didn't get: nothing when the pop-up says it. */
+function tokenProblem(err: unknown): string | null {
+  const words = err instanceof Error ? err.message : String(err)
+  return words === ON_DEVICE_ONLY_MESSAGE ? null : unlessShown(words)
+}
+
 /** A recording that asked for on-device transcription is using Deepgram
  *  instead: analytics + a visible notice (the user opted into local). */
 function reportLocalTranscriptionFallback(
@@ -411,7 +420,9 @@ function reportLocalTranscriptionFallback(
   captureId: string | null,
 ): void {
   trackLocalFallback(reason, phase, { capture_id: captureId })
-  toast.info(localFallbackMessage(phase))
+  // A free account has no cloud transcription to switch to: the refused key,
+  // asked for next, says so (lib/no-ai.ts).
+  if (!knownFreeAccount()) toast.info(localFallbackMessage(phase))
 }
 
 /** POST /self-confirm for the user's own voice (followups issue 11). */
@@ -1303,7 +1314,7 @@ export function useRecording(options: UseRecordingOptions = {}) {
             // Couldn't even mint the first token — surface it and skip transcription
             // (recording continues WAV-only, as before). This is a distinct failure
             // from a connect timeout; the setup-retry loop below covers the latter.
-            setRecordingError(tokenErr instanceof Error ? tokenErr.message : String(tokenErr))
+            setRecordingError(tokenProblem(tokenErr))
             throw tokenErr
           }
         }
@@ -1493,7 +1504,8 @@ export function useRecording(options: UseRecordingOptions = {}) {
               ): Promise<{ pair_notes?: boolean; skipped?: string } | null> => {
                 const res = await fetch('/api/ai/live-agent', {
                   method: 'POST',
-                  headers: { 'Content-Type': 'application/json', ...authHeaders },
+                  // A tick every few seconds, which nobody pressed.
+                  headers: { 'Content-Type': 'application/json', ...authHeaders, ...QUIET_HEADERS },
                   body: JSON.stringify({
                     capture_id: cId,
                     // Stale: this chunk's OWN text only — recentChunksRef now holds
@@ -1782,7 +1794,7 @@ export function useRecording(options: UseRecordingOptions = {}) {
                   refreshHeaders['Authorization'] = `Bearer ${accessToken}`
                 }
               } catch { /* cookies fallback */ }
-              const res = await fetch('/api/deepgram-token', { method: 'POST', headers: refreshHeaders })
+              const res = await fetch('/api/deepgram-token', { method: 'POST', headers: { ...refreshHeaders, ...QUIET_HEADERS } })
               if (!res.ok) throw new Error('Failed to refresh Deepgram token')
               const { token } = await res.json()
               return token
@@ -1911,7 +1923,7 @@ export function useRecording(options: UseRecordingOptions = {}) {
             try {
               token = await fetchDeepgramToken()
             } catch (tokenErr) {
-              if (isCurrent()) setRecordingError(tokenErr instanceof Error ? tokenErr.message : String(tokenErr))
+              if (isCurrent()) setRecordingError(tokenProblem(tokenErr))
               return
             }
             if (!isCurrent()) return

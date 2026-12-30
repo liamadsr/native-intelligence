@@ -89,6 +89,8 @@ import {
   threadSummaries,
   workspaceMemberIds,
 } from '@/lib/team-chat/store'
+import { checkUsageLimits } from '@/lib/ai/auth'
+import { ownAgentJobOfTurn } from '@/lib/chat/own-agent-turn-job'
 import { deliverTeamChatMention } from '@/lib/team-chat/agent-turn'
 import { firstLink, requestLinkPreview } from '@/lib/team-chat/link-preview'
 import { requestTeamChatNotify } from '@/lib/team-chat/notify'
@@ -310,8 +312,21 @@ export async function POST(request: NextRequest, { params }: Params) {
       })
     }
     if (replayed) return NextResponse.json({ message, shared, shared_with, ...unboundField, replayed: true })
-    return NextResponse.json({ message, shared, shared_with, ...unboundField }, { status: 201 })
+    // Why their agent can't answer is the asker's own business: here, in the
+    // answer to their send. The channel only reads that it can't (agent-turn.ts).
+    const refusal = message.mentions_agent && agentChannel ? await agentRefusal(auth.user.id, channel.workspace_id) : null
+    return NextResponse.json({ message, shared, shared_with, ...unboundField, ...(refusal ? { agent_refusal: refusal } : {}) }, { status: 201 })
   } catch (err) {
     return teamChatErrorResponse(err, 'message post')
+  }
+}
+
+/** The usage check's refusal of the turn this mention starts (planHomeTurn asks the same), or null. */
+async function agentRefusal(userId: string, workspaceId: string): Promise<unknown> {
+  try {
+    await checkUsageLimits(userId, undefined, { chatgptPlan: true, workspaceId, ownAgent: ownAgentJobOfTurn({ reason: 'team_chat' }) ?? undefined })
+    return null
+  } catch (err) {
+    return err instanceof Response && err.status === 429 ? await err.json().catch(() => null) : null
   }
 }

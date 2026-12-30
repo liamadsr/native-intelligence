@@ -20,7 +20,7 @@ import StartTrialPage from '../page'
  */
 
 const getBillingAccess = vi.hoisted(() => vi.fn())
-const startOpenTrial = vi.hoisted(() => vi.fn())
+const startFreeAccount = vi.hoisted(() => vi.fn())
 const redirect = vi.hoisted(() =>
   vi.fn((url: string) => {
     // Like Next's: it throws, so nothing after it runs.
@@ -36,7 +36,7 @@ vi.mock('@/lib/supabase/server', () => ({
 }))
 vi.mock('@/lib/supabase/service', () => ({ getServiceClient: () => ({}) }))
 vi.mock('@/lib/billing/access.server', () => ({ getBillingAccess }))
-vi.mock('@/lib/billing/open-trial.server', () => ({ startOpenTrial }))
+vi.mock('@/lib/billing/free-account.server', () => ({ startFreeAccount }))
 // The view is a client component with its own UI graph; this test is about
 // what the page mounts around it.
 vi.mock('../start-trial-view', () => ({ StartTrialView: () => null }))
@@ -61,7 +61,7 @@ function elements(node: ReactNode): ReactElement[] {
 
 beforeEach(() => {
   getBillingAccess.mockReset()
-  startOpenTrial.mockReset().mockResolvedValue(false)
+  startFreeAccount.mockReset().mockResolvedValue(false)
   redirect.mockClear()
 })
 
@@ -86,14 +86,14 @@ describe('StartTrialPage', () => {
   })
 })
 
-describe('StartTrialPage while open sign-up is on (migration 740)', () => {
+describe('StartTrialPage while open sign-up is on (migration 746)', () => {
   const visit = (session_id?: string) => StartTrialPage({ searchParams: Promise.resolve({ session_id }) })
 
-  it('starts a trial with no card and lets a new person straight in', async () => {
+  it('gives a new person a free account and lets them straight in', async () => {
     getBillingAccess.mockResolvedValue(access({ allowed: false }))
-    startOpenTrial.mockResolvedValue(true)
+    startFreeAccount.mockResolvedValue(true)
     await expect(visit()).rejects.toThrow('NEXT_REDIRECT:/account')
-    expect(startOpenTrial).toHaveBeenCalledWith('user-1')
+    expect(startFreeAccount).toHaveBeenCalledWith('user-1')
   })
 
   it('asks for the card when the database says no', async () => {
@@ -102,16 +102,20 @@ describe('StartTrialPage while open sign-up is on (migration 740)', () => {
     expect(redirect).not.toHaveBeenCalled()
   })
 
-  it('starts none for a used trial, a failed payment, an admin’s invitee or a return from Checkout', async () => {
-    startOpenTrial.mockResolvedValue(true)
-    getBillingAccess.mockResolvedValueOnce(access({ allowed: false, hasUsedTrial: true }))
-    await visit()
+  it('gives one to somebody who stopped paying too', async () => {
+    getBillingAccess.mockResolvedValue(access({ allowed: false, hasUsedTrial: true }))
+    startFreeAccount.mockResolvedValue(true)
+    await expect(visit()).rejects.toThrow('NEXT_REDIRECT:/account')
+  })
+
+  it('starts none for a failed payment, an admin’s invitee or a return from Checkout', async () => {
+    startFreeAccount.mockResolvedValue(true)
     getBillingAccess.mockResolvedValueOnce(access({ allowed: false, state: 'past_due' }))
     await visit()
     getBillingAccess.mockResolvedValueOnce(access({ allowed: false, canSkipPayment: true }))
     await visit()
     getBillingAccess.mockResolvedValueOnce(access({ allowed: false }))
     await visit('cs_1')
-    expect(startOpenTrial).not.toHaveBeenCalled()
+    expect(startFreeAccount).not.toHaveBeenCalled()
   })
 })

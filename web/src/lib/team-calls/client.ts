@@ -4,6 +4,7 @@
  * (src/components/team-calls/team-calls-provider.tsx) needs, or a plain
  * reason it can say in a toast.
  */
+import { NEEDS_SEAT_CODE } from '@/lib/billing/free-account'
 import type { TeamCallJoin } from './call-session'
 import type { TeamCallRing, TeamCallRingState } from './types'
 import { NO_CALL_FEATURES, type TeamCallFeatures, type TeamCallNotesView } from './notes'
@@ -126,14 +127,15 @@ export async function requestNotice(callId: string): Promise<boolean> {
   return res?.ok === true
 }
 
-/** Turn the call's notes on or off; a failure carries what its toast says. */
-export async function requestNotes(callId: string, on: boolean): Promise<{ ok: true; notes: boolean } | { ok: false; line: string }> {
+/** Turn the call's notes on or off; a failure carries what its toast says (null: the app has said it, lib/no-ai.ts). */
+export async function requestNotes(callId: string, on: boolean): Promise<{ ok: true; notes: boolean } | { ok: false; line: string | null }> {
   const res = await post(`/api/account/team-calls/${callId}/notes`, { on })
   if (res?.ok) {
     const json = (await res.json().catch(() => null)) as { notes?: boolean } | null
     return { ok: true, notes: json?.notes === true }
   }
   const json = (await res?.json().catch(() => null)) as { code?: string; error?: string } | null
+  if (json?.code === NEEDS_SEAT_CODE) return { ok: false, line: null }
   if (json?.code === 'NOTES_FULL') return { ok: false, line: 'This call has 3 hours of notes already.' }
   if (res?.status === 403) return { ok: false, line: 'Only someone in the call can change its notes.' }
   if (res?.status === 409) return { ok: false, line: 'That call has ended.' }

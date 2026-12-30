@@ -87,6 +87,7 @@ import {
   useRef,
   useState,
 } from 'react'
+import { unlessShown } from '@/lib/no-ai'
 import { toast } from '@/lib/toast'
 import { truncateBreadcrumbTitle } from '../views/detail-breadcrumb-header'
 import { useCardHeaderSlots } from '@/components/chat-cards/card-header-slot'
@@ -1149,7 +1150,7 @@ export function EvalCasePage({
             : `${MODE_LABELS[mode]} run queued.`,
         )
       } catch (err) {
-        setError(errorMessage(err, 'Could not start the run'))
+        setError(unlessShown(errorMessage(err, 'Could not start the run')))
       } finally {
         setRunning(null)
       }

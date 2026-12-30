@@ -14,6 +14,7 @@
  * verified token — never a header, never the model. No session-ownership ACL
  * because there is no user-facing session access here.
  */
+import { refuseAgentSpec } from '@/lib/billing/free-account.server'
 import { NextResponse } from 'next/server'
 import {
   extractInternalSecret,
@@ -41,6 +42,10 @@ export async function GET(request: Request) {
   // Gate 3: the claims must bind to live rows of their workspace (skill-run-binding.ts).
   const bindingRefusal = await skillRunBindingRefusal(claims)
   if (bindingRefusal) return bindingRefusal
+
+  // Never one of our models for a free account, however the run was started.
+  const refused = await refuseAgentSpec(claims.runAsUserId, 'a skill run')
+  if (refused) return refused
 
   const spec = await rebuildEveSpec(claims)
   if (!spec) {

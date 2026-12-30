@@ -1,5 +1,7 @@
 import { attachClaimProvenance } from '@/lib/ai/claim-provenance'
 import { embed } from '@/lib/ai/embeddings'
+import { embedQueryText } from '@/lib/ai/embed-query'
+import { isFreeAccountError } from '@/lib/billing/free-account.server'
 import { inngest } from '@/lib/inngest/client'
 import { NOW_KEY } from '@/lib/now/now-stamp'
 import {
@@ -1352,7 +1354,8 @@ export function createClaimTools(
         until,
       }) => {
         try {
-          const embedding = await embed(query, userId)
+          const embedding = await embedQueryText(query, userId)
+          if (!embedding) return { success: false, error: 'Searching facts by meaning is not part of a free account. Use find: it matches words, facts included.' }
           // Resolve the temporal window against claim.event_at (source event
           // time). NULL bounds → unbounded.
           const eventAfter = resolveSince(since)
@@ -1541,6 +1544,8 @@ export function createClaimTools(
             embedding: `[${embedding.join(',')}]`,
           })
         } catch (embedErr) {
+          // A free account has no search by meaning: nothing went wrong.
+          if (!isFreeAccountError(embedErr))
           return {
             success: true,
             claim,
@@ -1735,6 +1740,8 @@ export function createClaimTools(
             embedding: `[${embedding.join(',')}]`,
           })
         } catch (embedErr) {
+          // A free account has no search by meaning: nothing went wrong.
+          if (!isFreeAccountError(embedErr))
           // Surface the failure (mirrors create_claim): the replacement claim
           // exists and is confirmed, but without a chunk it won't appear in
           // semantic search until re-embedded — the caller should know.

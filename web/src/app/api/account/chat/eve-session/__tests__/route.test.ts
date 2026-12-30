@@ -89,7 +89,7 @@ vi.mock('@/lib/ai/auth', () => ({
   checkUsageLimits: (userId: string, signal?: AbortSignal, opts?: { chatgptPlan?: boolean }) => checkUsageLimits(userId, signal, opts),
 }))
 /** The mint's usage check: it opts in to the ChatGPT free tier. */
-const MINT_USAGE_CHECK = ['user-1', undefined, { chatgptPlan: true }] as const
+const MINT_USAGE_CHECK = ['user-1', undefined, { chatgptPlan: true, ownAgent: 'main_messages' }] as const
 
 const sealRunCredential = vi.fn((jwt: string, bind: unknown) => `sealed(${jwt})@${JSON.stringify(bind)}`)
 vi.mock('@/lib/chat/chat-run-credential', () => ({

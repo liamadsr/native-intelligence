@@ -1,12 +1,17 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { getServiceClient } from '@/lib/admin'
+import type { GetStepTools } from 'inngest'
 import { inngest } from './client'
+import { isOnline } from '@/lib/local-agent/store'
+import { DEVICE_ONLINE_EVENT } from '@/lib/local-agent/presence'
+import { heldTurnError } from '@/lib/chat/app-message-hand-over'
 import { APP_MESSAGE_TURN_REQUESTED_EVENT, parseHomeTurnRequested, type HomeTurnRequestedData } from '@/lib/chat/home-turn'
 import {
   HOME_TURN_MAX_READ_STEPS,
   claimHomeTurn,
   continueHomeTurn,
   finishHomeTurn,
+  holdHomeTurn,
   homeTurnLogLine,
   planHomeTurn,
   recordSkippedHomeTurn,
@@ -26,6 +31,26 @@ import { ownAgentSend, runOwnAgentHomeTurn, startOwnAgentHomeTurn } from '@/lib/
  */
 export const APP_MESSAGE_TURN_LEASE_WAIT = '20s'
 export const APP_MESSAGE_TURN_LEASE_WAITS = 30
+
+/** How long a message waits before it is tried again on a computer that is running all it can. */
+export const APP_MESSAGE_BUSY_WAIT = '1m'
+/** How long a message waits for its computer to wake. After that the person asks again. */
+export const APP_MESSAGE_COMPUTER_WAIT = '14d'
+
+/**
+ * Until the computer comes back (its `device/online` event). It may have come
+ * back between the check and this wait, when no event will come: looked at
+ * once more, a little later, before the long wait.
+ */
+async function waitForComputer(step: GetStepTools<typeof inngest>, deviceId: string): Promise<void> {
+  const match = { event: DEVICE_ONLINE_EVENT, if: `async.data.deviceId == '${deviceId}'` }
+  if (await step.waitForEvent('own-agent-online-soon', { ...match, timeout: '1m' })) return
+  const online = await step.run('own-agent-online-now', async () => {
+    const { data: device } = await getServiceClient().from('user_device').select('last_seen_at').eq('id', deviceId).maybeSingle<{ last_seen_at: string | null }>()
+    return isOnline(device?.last_seen_at)
+  })
+  if (!online) await step.waitForEvent('own-agent-online', { ...match, timeout: APP_MESSAGE_COMPUTER_WAIT })
+}
 
 /** What the send and read steps return: still reading (the cursor), settled (outcomes only), or failed. */
 export type AppMessageTurnStep =
@@ -147,6 +172,19 @@ export const appMessageTurn = inngest.createFunction(
       },
       getServiceClient,
     )
+    // A free account (our models closed) and the computer can't take it now:
+    // the turn ends unsent, so its messages stay for the next one, and that
+    // one is asked for when the computer wakes (or in a minute, when it is
+    // only busy). The chat shows why meanwhile (appMessageRowState).
+    if (own.kind === 'unavailable') {
+      await step.run('own-agent-hold', () => holdHomeTurn(getServiceClient(), turnRow, turnPlan.dedupeKey, heldTurnError(own)))
+      console.info(appMessageTurnLogLine({ conversationId: data.conversationId, rowId: turnRow.id, messages, outcome: `held:${own.why}` }))
+      if (own.why === 'not_ready') return { status: 'skipped', reason: 'own_agent_not_ready', rowId: turnRow.id }
+      if (own.why === 'busy') await step.sleep('own-agent-busy', APP_MESSAGE_BUSY_WAIT)
+      else await waitForComputer(step, own.deviceId)
+      await step.sendEvent('own-agent-again', { id: `app-message-again:${turnRow.id}`, name: APP_MESSAGE_TURN_REQUESTED_EVENT, data: { ...data } })
+      return { status: 'skipped', reason: 'own_agent_unavailable', rowId: turnRow.id }
+    }
     let step_ = (await step.run('send', async () => {
       const supabase = getServiceClient()
       const hydrated = await hydrateChannelPlan(supabase, data, turnPlan)

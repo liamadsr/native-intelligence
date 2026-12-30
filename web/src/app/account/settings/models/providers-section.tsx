@@ -341,6 +341,8 @@ function ProviderRows({ data, onChanged }: { data: EnginesResponse; onChanged: (
         line={
           ours.costUsd !== null && ours.costUsd > 0 ? (
             <span data-engine-cost="">{formatUsd(ours.costUsd)} in the last 30 days</span>
+          ) : data.plan === 'free_account' ? (
+            'For $99 a month. Your jobs run in your own Claude Code.'
           ) : (
             'Every job runs here unless you choose another place for it.'
           )

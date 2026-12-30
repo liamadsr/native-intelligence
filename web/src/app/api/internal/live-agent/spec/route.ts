@@ -18,6 +18,7 @@
  * is its one message, assembled by the cloud route — the spec needs only the
  * durable claims.
  */
+import { refuseAgentSpec } from '@/lib/billing/free-account.server'
 import { NextResponse } from 'next/server'
 import {
   extractInternalSecret,
@@ -46,6 +47,10 @@ export async function GET(request: Request) {
   } catch {
     // A malformed URL just means no schemas — the proxies fall back to permissive.
   }
+
+  // Never one of our models for a free account, however the run was started.
+  const refused = await refuseAgentSpec(claims.userId, 'a meeting turn')
+  if (refused) return refused
 
   const spec = await rebuildLiveAgentSpec(claims, { schemas })
   if (!spec) {

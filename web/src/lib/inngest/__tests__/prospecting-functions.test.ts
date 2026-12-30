@@ -110,7 +110,7 @@ vi.mock('@/lib/work/prospecting-run-mirror', () => ({
   settleProspectingWorkByRun: hoisted.settleProspectingWorkByRun,
 }))
 
-const { PROSPECTING_INNGEST_RETRIES, CLAIMABLE_STATUSES, RUNNABLE_STATUSES, prospectingRunOnFailure } =
+const { NO_AI_FOR_RUN, PROSPECTING_INNGEST_RETRIES, CLAIMABLE_STATUSES, RUNNABLE_STATUSES, prospectingRunOnFailure } =
   await import('@/lib/inngest/prospecting-functions')
 const { PROSPECTING_RUN_CANCEL, PROSPECTING_RUN_REQUESTED } = await import(
   '@/lib/inngest/client'
@@ -643,7 +643,8 @@ describe('failure handling', () => {
     expect(failure).toBeTruthy()
     expect(failure!.payload).toMatchObject({
       status: 'failed',
-      error: 'Usage limit reached for user user-1',
+      // The guard's own message names the account: the run says it in the person's words.
+      error: NO_AI_FOR_RUN,
     })
     expect(failure!.in).toEqual(['status', ['queued', 'running', 'canceling']])
   })

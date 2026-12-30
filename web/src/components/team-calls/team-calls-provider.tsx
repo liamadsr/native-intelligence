@@ -557,7 +557,7 @@ export function TeamCallsProvider({
     if (!cur) return
     const res = await requestNotes(cur.callId, on)
     if (!res.ok) {
-      toast(res.line)
+      if (res.line) toast(res.line)
       return
     }
     // The row's Realtime update follows; this is the person's own press, drawn now.

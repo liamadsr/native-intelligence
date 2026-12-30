@@ -27,6 +27,8 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { requireWorkspace } from '@/lib/api-auth'
 import { apiError, badRequest, notFound, serverError } from '@/lib/api-errors'
+import { NEEDS_SEAT_CODE, NEEDS_SEAT_MESSAGE } from '@/lib/billing/free-account'
+import { lacksPaidSeat } from '@/lib/billing/free-account.server'
 import { createRun, listRuns } from '@/lib/prospecting/runs'
 
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -50,6 +52,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   const auth = await requireWorkspace()
   if (auth instanceof Response) return auth
   const { supabase, user, workspaceId } = auth
+  // Bought data: refused here, before there is a run to fail.
+  if (await lacksPaidSeat(user.id)) return apiError(NEEDS_SEAT_MESSAGE, { status: 403, code: NEEDS_SEAT_CODE })
   const { id } = await params
 
   // An empty body is the common case (run with the list's own budget), so a

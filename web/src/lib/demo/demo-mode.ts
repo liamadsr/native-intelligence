@@ -51,7 +51,7 @@ export const DEMO_ONLY_REASON = 'demo_workspace_only'
 export const DEMO_CAP_REACHED_MESSAGE =
   'This demo workspace has used its AI budget for the month. Everything else still works, and the assistant is back on the 1st.'
 export const DEMO_ONLY_MESSAGE =
-  'Your access covers the demo workspace only. Switch back to it, or start a trial to use your own workspace.'
+  'Your access covers the demo workspace only. Switch back to it, or sign up free to use your own workspace.'
 
 /** A visitor's workspace could not be checked just now (the flag read failed or ran out of time): nothing they did, and it heals in seconds. */
 export const DEMO_UNREADABLE_MESSAGE = 'We could not check your demo access just now. Try again in a few seconds.'

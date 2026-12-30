@@ -141,6 +141,7 @@ import { lastTeamChat, publishTeamChatCard, unpublishTeamChatCard, type TeamChat
 import { useRailShown } from '../rail/rail-media'
 import { useOwnSubnavShown } from '../page-panel/subnav-on-screen'
 import { CardHeaderSlot, CardHeaderTrail, useCardHeaderSlots } from '@/components/chat-cards/card-header-slot'
+import { noAiCase, showNoAi } from '@/lib/no-ai'
 import { CARD_HEADER_ICON_BUTTON } from '@/components/chat-cards/card-header-button'
 
 /**
@@ -1141,6 +1142,8 @@ export function TeamChatView({
         const sent: Shown = { ...json.message, client_id: json.message.client_id ?? draft.clientId }
         place(sent)
         if (sent.mentions_agent && !json.replayed) setWaitingOnAgent((prev) => ({ ...prev, [placeOf(sent)]: Date.now() }))
+        const noAi = noAiCase(429, (json as { agent_refusal?: unknown }).agent_refusal)
+        if (noAi) void showNoAi(noAi)
         // A record the channel couldn't all see, now shared with it: say so, with Undo.
         const { shared, sharedWith } = parseSharedRecords(json)
         toastSharedRecords(shared, sharedWith)

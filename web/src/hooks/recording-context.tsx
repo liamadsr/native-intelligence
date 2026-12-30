@@ -1,6 +1,7 @@
 'use client'
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { saysNoAi } from '@/lib/no-ai'
 import { toast } from '@/lib/toast'
 import { useRecording, type AgentActivityEvent } from './use-recording'
 import type { AudioLevelPayload } from '@/lib/tauri-bridge'
@@ -317,8 +318,9 @@ async function runApiBatchExtraction(
   // Surface a failure (incl. a 504 timeout on a very long meeting) so the user
   // knows to hit Reprocess — instead of the spinner silently vanishing.
   if (res.ok) return true
+  const refused = (await res.json().catch(() => null)) as { error?: unknown } | null
   const { toast } = await import('@/lib/toast')
-  toast.error('Couldn’t process this meeting automatically. Open it and click Reprocess to try again.')
+  if (!saysNoAi(refused?.error)) toast.error('Couldn’t process this meeting automatically. Open it and click Reprocess to try again.')
   window.dispatchEvent(
     new CustomEvent('ni:capture-processing-error', { detail: { captureId } }),
   )

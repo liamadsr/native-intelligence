@@ -34,7 +34,7 @@ export function OpenSignupSwitch({ enabled }: { enabled: boolean }) {
   return (
     <div className="flex items-center gap-3">
       <Switch id="open-signup" checked={on} onCheckedChange={change} disabled={saving} />
-      <Label htmlFor="open-signup">Let anyone sign up without a card</Label>
+      <Label htmlFor="open-signup">Let anyone join free, with no card</Label>
       {error && <span role="alert" className="text-sm text-destructive">{error}</span>}
     </div>
   )

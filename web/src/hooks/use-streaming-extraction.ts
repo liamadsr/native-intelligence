@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { USAGE_LIMIT_ERROR, saysNoAi } from '@/lib/no-ai'
 import { createClient } from '@/lib/supabase/client'
 
 /**
@@ -177,6 +178,11 @@ export function useStreamingExtraction(opts: UseStreamingExtractionOptions = {})
         if (res.status === 409) {
           const body = (await res.json().catch(() => null)) as { code?: string; error?: string } | null
           if (body?.code === 'CALL_NOTES_LIVE' && body.error) message = body.error
+        }
+        // Refused for want of a plan: its own words, which the callers leave to the pop-up.
+        if (res.status === 429) {
+          const body = (await res.json().catch(() => null)) as { error?: string } | null
+          if (saysNoAi(body?.error)) message = USAGE_LIMIT_ERROR
         }
         throw new Error(message)
       }

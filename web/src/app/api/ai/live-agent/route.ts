@@ -1,3 +1,5 @@
+import { AGENT_NOT_SET_UP_MESSAGE } from '@/lib/billing/free-account'
+import { OWN_AGENT_AWAY_CODE, queueBatchForComputer } from '@/lib/captures/batch-waits'
 import { after } from 'next/server'
 import type { MessageStreamEvent } from 'eve/client'
 import { usageProviderLabel } from '@/lib/ai/models'
@@ -148,7 +150,7 @@ export async function POST(req: Request) {
     const { user, supabase } = await authenticateUser(req)
     // Opted in to the ChatGPT free tier: a person on their own ChatGPT plan
     // runs the turn on it (the model below).
-    const chatgptPlan = await usageOnPlan(user.id)
+    const chatgptPlan = await usageOnPlan(user.id, undefined, undefined, { ownAgent: 'meetings' })
 
     const body = await req.json()
     const {
@@ -678,6 +680,13 @@ export async function POST(req: Request) {
         // capture (its server turns live inside a five-minute lease, and the notes are the
         // whole call's, not one person's to move to their computer).
         await resolveLiveAgentRoute(supabase, workspaceId, recipe, { userId: user.id, service: getServiceClient(), ...(isEvalCapture || onCallCapture ? { oursOnly: true } : {}) })
+    // A free account whose own agent can't take the turn: nothing runs it. A
+    // live tick is let go; the end-of-meeting pass waits for the computer.
+    if (modelRoute.oursClosed && !modelRoute.ownAgent) {
+      if (isBatch && modelRoute.waitsFor) await queueBatchForComputer({ captureId: capture_id, workspaceId, userId: user.id, deviceId: modelRoute.waitsFor })
+      if (isBatch) return Response.json({ error: AGENT_NOT_SET_UP_MESSAGE, code: OWN_AGENT_AWAY_CODE }, { status: 409 })
+      return Response.json({ ok: true, skipped: 'own_agent_away', tool_calls: 0, pair_notes: assistOnly })
+    }
     // Both may still move to our model below, before the run token is minted:
     // a first prompt that can't fit the computer's window (local-transcript-fit.ts).
     let selectedModel = modelRoute.model
@@ -1736,6 +1745,12 @@ export async function POST(req: Request) {
       if (!ownAgent || !claims) return null
       const ran = await runLiveTurnOnOwnAgent(getServiceClient(), { target: ownAgent, claims, kind: turnKind, message, onEvent, signal: wall.signal })
       if (ran.kind === 'read') return ran.turn
+      if (modelRoute.oursClosed) {
+        // Never on ours: the turn has failed. The end-of-meeting pass is tried again when the computer is back.
+        if (isBatch && !ran.never) await queueBatchForComputer({ captureId: capture_id, workspaceId, userId: user.id, deviceId: ownAgent.deviceId })
+        console.warn(`[live-agent] ${turnKind} turn for ${capture_id} not run: ${ran.reason}`)
+        return { events: [], outcome: 'failed', stepsCompleted: 0, terminal: true, outputChars: 0, reasoningChars: 0 }
+      }
       console.warn(`[live-agent] ${turnKind} turn for ${capture_id} runs on our model instead of the person's own agent: ${ran.reason}`)
       if (!ran.never) ownAgentFellBack = ownAgent.engine
       ownAgentFallback = ran.reason

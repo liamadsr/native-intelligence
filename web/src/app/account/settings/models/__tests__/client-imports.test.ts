@@ -10,7 +10,7 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 const DIR = join(__dirname, '..')
-const SAFE = new Set(['@/lib/utils', '@/lib/account-setting', '@/lib/local-agent/local-models-view', '@/lib/environments/types'])
+const SAFE = new Set(['@/lib/utils', '@/lib/account-setting', '@/lib/local-agent/local-models-view', '@/lib/environments/types', '@/lib/no-ai'])
 
 describe('Settings › Models client files', () => {
   it('import values only from browser-safe lib modules', () => {

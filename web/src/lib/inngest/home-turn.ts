@@ -199,7 +199,7 @@ export async function runHomeTurn({ event, step }: HomeTurnRunContext) {
   // (a scheduled turn whose rule skips) not at all: the row fails unsent, so
   // what it carried waits for the next turn.
   const own = await runOwnAgentHomeTurn(step, data, turnRow, () => startOwnAgentHomeTurn(getServiceClient(), data, claimedPlan, turnRow), getServiceClient)
-  if (own.kind === 'skip') {
+  if (own.kind === 'skip' || own.kind === 'unavailable') {
     await step.run('own-agent-skip', () => failUnsentHomeTurn(getServiceClient(), turnRow.id, 'own_agent_skipped'))
     console.info(homeTurnLogLine({ conversationId: data.conversationId, rowId: turnRow.id, reports: claimedPlan.reports.length, outcome: 'own_agent_skipped' }))
     return { status: 'skipped', reason: 'own_agent_skipped', rowId: turnRow.id }

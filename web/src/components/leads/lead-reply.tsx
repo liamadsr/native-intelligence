@@ -15,6 +15,7 @@
  */
 import * as React from 'react'
 import { Copy, Loader2, Phone, Send, Sparkles } from 'lucide-react'
+import { unlessShown } from '@/lib/no-ai'
 import { toast } from '@/lib/toast'
 import { AgentOrb } from '@/components/agent-orb/agent-orb'
 import { Button } from '@/components/ui/button'
@@ -66,7 +67,7 @@ export function LeadReplyCard({
       })
       const json = (await res.json().catch(() => ({}))) as { lead?: LeadDetail | null; error?: string }
       if (!res.ok) {
-        setFailed(json.error ?? 'That didn’t work. Try again')
+        setFailed(unlessShown(json.error ?? 'That didn’t work. Try again'))
         // What the server knows now (someone else answered, or it may have gone out).
         if (kind === 'send') onChanged()
         return false

@@ -5,6 +5,8 @@
 //
 // The editor reads a job as its EditorJob: queued and running both read as 'running'.
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { NEEDS_SEAT_MESSAGE } from '@/lib/billing/free-account'
+import { closedToFreeAccount } from '@/lib/billing/free-account.server'
 import { EditorAssetSchema, type EditorAsset, type EditorTranscript } from '../engine/contracts'
 import type { EditorJob } from '../engine/api'
 import { registerAsset, registerTranscript } from './assets'
@@ -114,9 +116,13 @@ const missingFunction = (error: { code?: string } | null) => error?.code === 'PG
  * (studio_queue_job, migration 627), so requests at once can't together pass them. Before 627 is applied, counted
  * first and inserted after, as before.
  */
+/** The kinds that spend on an account we pay for: speech to text, and the voice and picture providers. */
+const PAID_JOB_KINDS: ReadonlySet<string> = new Set<StudioJobKind>(['transcribe', 'narration', 'shot', 'revoice', 'sound-effect', 'music'])
+
 export async function queueJob<K extends AnyJobKind>(ctx: StudioContext, kind: K, input: AnyJobIO[K]['input'] & Record<string, unknown>, videoId: string | null = null): Promise<JobRow> {
   // An export never runs on our server (server-export.ts): only the person's computer is queued one (`local-export`).
   if (kind === 'export') throw new StudioError(SERVER_EXPORT_OFF, 409, 'SERVER_EXPORT_OFF')
+  if (PAID_JOB_KINDS.has(kind) && (await closedToFreeAccount(ctx.userId, `a Studio ${kind} job`, ctx.workspaceId))) throw new StudioError(NEEDS_SEAT_MESSAGE, 403, 'NEEDS_SEAT')
   const video = videoId && isUuid(videoId) ? videoId : null
   // A local export no computer took is not counted against the caps: it has ended.
   await endUntakenLocalExports(ctx.supabase, ctx.workspaceId)

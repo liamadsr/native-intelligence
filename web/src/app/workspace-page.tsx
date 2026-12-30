@@ -51,6 +51,7 @@ import { useSignupHref } from '@/components/signup-href'
 import { SiteShell } from '@/components/site/site-shell'
 import { FaqList } from '@/components/site/faq'
 import { SWITCHING_GUIDE } from '@/lib/marketing/site-nav'
+import { FREE_ACCOUNT_LINE, FREE_ACCOUNT_NO_CLAUDE_LINE } from '@/lib/billing/free-account'
 import { DEFAULT_SELECTION, NI_PRICE_PER_SEAT, stackCost } from '@/lib/marketing/replace-apps'
 import type { Section } from '@/components/page-layout'
 import { ExecutionDemo, LiveAgentDemo } from '@/components/landing/lazy-demos'
@@ -349,7 +350,7 @@ const HERO_FACTS = [
   { icon: AudioLines, text: 'Captures every call on your Mac' },
   { icon: ShieldCheck, text: 'Your data never trains AI' },
   { icon: Map, text: 'Public roadmap' },
-  { icon: CalendarCheck, text: `7 days free, then $${NI_PRICE_PER_SEAT} a seat` },
+  { icon: CalendarCheck, text: 'Free, with no card' },
 ]
 
 // THE HERO IS THE WORDS AND THEN THE PRODUCT. A short headline, one sentence,
@@ -722,7 +723,7 @@ export const FAQ_ITEMS = [
   },
   {
     q: 'How much does it cost?',
-    a: `$${NI_PRICE_PER_SEAT} per seat per month, after a 7-day free trial. You pay nothing if you stop before the trial ends. The pricing page has the details, and says whether you need a card to start.`,
+    a: `${FREE_ACCOUNT_LINE} ${FREE_ACCOUNT_NO_CLAUDE_LINE} The pricing page lists what each one has.`,
   },
 ]
 
@@ -754,7 +755,7 @@ function CTASection() {
         <h2 className="text-4xl/[1.1] font-heading font-light tracking-[-0.02em] text-foreground sm:text-5xl/[1.08] lg:text-6xl/[1.06] text-balance">
           Try it on tomorrow’s inbox and calls.
           <br />
-          <span className="text-muted-foreground">7 days free, then ${NI_PRICE_PER_SEAT} a seat.</span>
+          <span className="text-muted-foreground">{FREE_ACCOUNT_LINE}</span>
         </h2>
         <div className="mt-10 flex flex-col sm:flex-row items-center justify-center gap-3">
           <PrimaryCta location="home_cta" />

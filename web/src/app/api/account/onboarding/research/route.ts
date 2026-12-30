@@ -50,6 +50,7 @@ import { mirrorOnboardingResearchStarted } from '@/lib/work/onboarding-research-
 import { seedDefaultLoops } from '@/lib/flows/seed-default-loops'
 import { resolveWorkspaceEdition } from '@/lib/editions'
 import { parsePriming } from '@/lib/onboarding/research-priming'
+import { checkUsageLimits } from '@/lib/ai/auth'
 import { chatgptPlanFor } from '@/lib/chatgpt/plan-route'
 import { AGENT_RUN_SECRET_HEADER, AGENT_RUN_TOKEN_HEADER, internalSecret, mintAgentRunToken } from '@/lib/agent-run/agent-run-token'
 import { eveDispatchOrigin } from '@/lib/eve/dispatch-origin'
@@ -235,15 +236,7 @@ export async function POST(request: NextRequest) {
   //    (the claim becomes 'skipped', the wizard's quiet line): a free user
   //    never runs on Native Intelligence's models. ───────────────────────────────────────
   let planToken: string | null = null
-  try {
-    if (await chatgptPlanFor(user.id, { attempts: 2, failClosed: true })) {
-      planToken = mintAgentRunToken({ agentRunId: `onboarding-research:${workspaceId}`, workspaceId, userId: user.id })
-    }
-  } catch (err) {
-    console.error('[onboarding.research] plan check failed (skipping research)', {
-      workspaceId,
-      error: err instanceof Error ? err.message : String(err),
-    })
+  const skipResearch = async () => {
     const { error: skipErr } = await supabase.rpc('merge_onboarding_progress', {
       p_workspace_id: workspaceId,
       p_patch: { research: { status: 'skipped', finishedAt: new Date().toISOString(), companyFound: false } },
@@ -253,6 +246,34 @@ export async function POST(request: NextRequest) {
     // kickoff lands here again.
     if (skipErr) console.error('[onboarding.research] failed to record a skipped run', { workspaceId, error: skipErr.message })
     return NextResponse.json({ status: 'skipped' })
+  }
+
+  // ── The researcher runs our models and a paid web search, so the usage
+  //    check decides, as everywhere else. A free account (migration 746) is
+  //    refused, and so is a check that can't be read: no research, and the
+  //    wizard goes on without it. ────────────────────────────────────────────
+  try {
+    await checkUsageLimits(user.id, undefined, { chatgptPlan: true, workspaceId })
+  } catch (err) {
+    if (!(err instanceof Response)) {
+      console.error('[onboarding.research] usage check failed (skipping research)', {
+        workspaceId,
+        error: err instanceof Error ? err.message : String(err),
+      })
+    }
+    return skipResearch()
+  }
+
+  try {
+    if (await chatgptPlanFor(user.id, { attempts: 2, failClosed: true })) {
+      planToken = mintAgentRunToken({ agentRunId: `onboarding-research:${workspaceId}`, workspaceId, userId: user.id })
+    }
+  } catch (err) {
+    console.error('[onboarding.research] plan check failed (skipping research)', {
+      workspaceId,
+      error: err instanceof Error ? err.message : String(err),
+    })
+    return skipResearch()
   }
 
   // ── Build the task brief the researcher reads as its first user message. ──
