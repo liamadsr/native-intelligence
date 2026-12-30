@@ -21,6 +21,7 @@ vi.mock('@/components/agent-orb/ni-orb', () => ({
       orbs.list.push(this as never)
     }
     wake() {}
+    paint() {}
     poke() {
       this.pokes++
     }
@@ -242,6 +243,36 @@ describe('SignUpDrop', () => {
     expect(where()).not.toBe(home)
     run(4000)
     expect(where()).toBe(home)
+  })
+
+  it('is drawn again in the same step as a resize, never left empty until the next frame', () => {
+    let resized = () => {}
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(fn: () => void) {
+        resized = fn
+      }
+      observe() {}
+      disconnect() {}
+    })
+    vi.stubGlobal('Path2D', class {
+      moveTo() {}
+      arc() {}
+    })
+    const ink = { setTransform: vi.fn(), clearRect: vi.fn(), fill: vi.fn(), beginPath: vi.fn(), arc: vi.fn() }
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(ink as never)
+    render({ bounces: false })
+    run(500)
+    const canvas = container.querySelector('canvas')!
+    for (const width of [1300, 1200]) {
+      vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(width)
+      ink.clearRect.mockClear()
+      ink.fill.mockClear()
+      // No frame runs in between.
+      resized()
+      expect(canvas.width).toBe(width)
+      expect(ink.clearRect).toHaveBeenCalledWith(0, 0, width, 900)
+      expect(ink.fill).toHaveBeenCalled()
+    }
   })
 
   it('is one still picture with Reduce Motion, also when that changes while the page is open', () => {

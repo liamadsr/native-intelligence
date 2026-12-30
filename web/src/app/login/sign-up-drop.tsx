@@ -152,9 +152,13 @@ class Motion {
         this.size = this.wanted()
         this.orb.size = this.size
         this.fit()
+        this.orb.paint()
       }
       this.world.resize(this.room())
       if (this.still) this.world.place()
+      // A canvas is empty from the moment its size is set: drawn here and not in
+      // the next frame, or the window shows no dots for as long as it is resized.
+      this.paint()
       this.wake()
     }
     if (typeof ResizeObserver === 'function') {
