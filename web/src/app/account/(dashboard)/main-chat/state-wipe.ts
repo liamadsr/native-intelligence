@@ -27,8 +27,8 @@
 // last saw the bots, the peeks dismissed), still cleared so a device from
 // before signs out clean. Most of it is not keyed by user, hence the sign-out
 // wipe. Also this device's copy of the agent's name
-// (`ni:voice:assistant-name`) and of the app rail's
-// bar (`ni:rail-pages`; the account keeps the real ones,
+// (`ni:voice:assistant-name`), of its orb's look
+// (`ni:agent-orb`) and of the app rail's bar (`ni:rail-pages`; the account keeps the real ones,
 // lib/account-setting.ts), so the next account to sign in starts
 // on the default rather than the last one's, and a desktop HUD still open
 // drops it at once. And what the Studio keeps on a device (`ni:studio:*`): the
@@ -46,6 +46,7 @@ const WIPE_KEY_PREFIXES = [
   'ni:bots:seen',
   'ni:bots:peek',
   'ni:voice:assistant-name',
+  'ni:agent-orb',
   'ni:rail-pages',
   'ni:mail-keep-open',
   'ni:studio:',

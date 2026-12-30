@@ -1,9 +1,14 @@
+import Supabase
 import SwiftUI
 import WebKit
 
 /// The agent, as its orb: the website's own drawing (AgentOrb.html, built by
 /// web/scripts/build-ios-orb.mjs), with no network access: every agent, and what it
 /// is doing.
+///
+/// It has the color and the hat its person picked on the website or in the desktop app
+/// (`agent_orb` on the account), and is white until they do. The account's copy here is as
+/// new as the session: a new pick shows once the session refreshes.
 ///
 /// From 28 points up it has eyes. Put a few words beside it: VoiceOver skips it.
 struct iOSAgentOrb: View {
@@ -13,12 +18,13 @@ struct iOSAgentOrb: View {
     let status: Status
     /// Of the drop itself. Its light reaches past this, over what is around it: the page is 1.6 times it (`PAD` in ni-orb.ts).
     let size: CGFloat
+    @ObservedObject private var account = SupabaseManager.shared
     @State private var lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
 
     var body: some View {
         Color.clear
             .frame(width: size, height: size)
-            .overlay { OrbPage(status: status, saver: lowPower).frame(width: size * 1.6, height: size * 1.6) }
+            .overlay { OrbPage(status: status, look: look, saver: lowPower).frame(width: size * 1.6, height: size * 1.6) }
             // Posted on no particular thread.
             .onReceive(NotificationCenter.default.publisher(for: .NSProcessInfoPowerStateDidChange).receive(on: DispatchQueue.main)) { _ in
                 lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
@@ -26,10 +32,17 @@ struct iOSAgentOrb: View {
             .allowsHitTesting(false)
             .accessibilityHidden(true)
     }
+
+    /// Passed on as it is: the drawing takes only what it knows.
+    private var look: [String: String] {
+        guard let saved = account.currentUser?.userMetadata["agent_orb"]?.objectValue else { return [:] }
+        return saved.compactMapValues(\.stringValue)
+    }
 }
 
 private struct OrbPage: UIViewRepresentable {
     let status: iOSAgentOrb.Status
+    let look: [String: String]
     /// Low Power Mode: it draws half as often, at two pixels a point.
     let saver: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -55,7 +68,7 @@ private struct OrbPage: UIViewRepresentable {
 
     func updateUIView(_ web: WKWebView, context: Context) {
         context.coordinator.config = ["state": status.rawValue, "dark": colorScheme == .dark,
-                                       "paused": scenePhase != .active, "reduceMotion": reduceMotion, "saver": saver]
+                                       "paused": scenePhase != .active, "reduceMotion": reduceMotion, "look": look, "saver": saver]
         context.coordinator.render()
     }
 

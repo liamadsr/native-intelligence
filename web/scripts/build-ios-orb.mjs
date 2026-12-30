@@ -22,14 +22,15 @@ const { outputFiles } = await build({
       const canvas = document.querySelector('canvas')
       const fit = () => Math.max(8, Math.min(innerWidth, innerHeight) / PAD)
       let orb = null
-      window.setOrb = ({ state, dark, paused, reduceMotion, eyes, saver: saving }) => {
+      window.setOrb = ({ state, dark, paused, reduceMotion, eyes, look, saver: saving }) => {
         saver(!!saving)
-        if (!orb) orb = new Orb(canvas, { size: fit(), state, dark, still: !!reduceMotion, watched: !paused, eyes: eyes ?? null })
+        if (!orb) orb = new Orb(canvas, { size: fit(), state, dark, still: !!reduceMotion, watched: !paused, eyes: eyes ?? null, look })
         else {
           if (orb.still !== !!reduceMotion) { orb.still = !!reduceMotion; orb.wake() }
           orb.state = state
           if (orb.dark !== !!dark) orb.dark = dark
           orb.eyes = eyes ?? null
+          orb.look = look
           if (orb.watched !== !paused) orb.watched = !paused
         }
         if (paused) orb.pose()

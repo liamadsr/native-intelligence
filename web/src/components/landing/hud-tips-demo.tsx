@@ -28,6 +28,7 @@ import { lastExchanges, type ThreadRow } from '@/components/live-chat/live-chat-
 import { PromptInput, PromptInputActions, PromptInputTextarea } from '@/components/ui/prompt-input'
 import { BubbleSendButton } from '@/components/agent-ui/send-button'
 import { AgentOrb } from '@/components/agent-orb/agent-orb'
+import { DEFAULT_ORB_LOOK } from '@/lib/agent-orb/orb-look'
 
 const AGENT = 'Sales Agent'
 const CAPTURE = 'landing-demo'
@@ -149,7 +150,7 @@ function identified(name: string) {
 
 /** The scripted thread in the chat's place: the live chat's collapsed thread and its composer. */
 function ScriptedChat({ rows, draft, busy }: Pick<DemoState, 'rows' | 'draft' | 'busy'>) {
-  const avatar = useMemo(() => <AgentOrb state="resting" size={20} />, [])
+  const avatar = useMemo(() => <AgentOrb look={DEFAULT_ORB_LOOK} state="resting" size={20} />, [])
   const visible = useMemo(() => lastExchanges(rows), [rows])
   const lastRow = rows.at(-1)
   return (

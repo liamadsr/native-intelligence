@@ -25,7 +25,7 @@ The recording flow already uses the Eve-backed `/api/ai/live-agent` route. Speec
 
 ## The agent's orb
 
-`iOSAgentOrb` draws every agent as the website's orb. `App/Resources/AgentOrb.html` is the website's own drawing (`web/src/components/agent-orb/ni-orb.ts`), built by `node web/scripts/build-ios-orb.mjs`; run it again after changing the drawing. The page runs offline in an isolated `WKWebView`, without authentication or remote scripts. Reduced Motion and backgrounding hold it still. In Low Power Mode it draws half as often, at two pixels a point. The picker's rows show a small still mark instead.
+`iOSAgentOrb` draws every agent as the website's orb. `App/Resources/AgentOrb.html` is the website's own drawing (`web/src/components/agent-orb/ni-orb.ts`), built by `node web/scripts/build-ios-orb.mjs`; run it again after changing the drawing. The page runs offline in an isolated `WKWebView`, without authentication or remote scripts. Reduced Motion and backgrounding hold it still. It has the look picked on the website (`user_metadata.agent_orb`). In Low Power Mode it draws half as often, at two pixels a point. The picker's rows show a small still mark instead.
 
 The interaction reference is OpenAI's [Your Dot profile guidance](https://help.openai.com/en/articles/20001530-getting-started-with-your-dot): select the agent and tap it to see its profile.
 
