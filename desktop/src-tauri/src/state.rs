@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::sync::atomic::AtomicBool;
 use std::sync::Mutex;
 use std::time::Instant;
@@ -53,6 +54,31 @@ impl CalendarCache {
     }
 }
 
+// MARK: - Capture pages
+
+/// A window outlives its pages (a reload, a navigation, a crashed renderer),
+/// and a capture is run by a page: it holds the transcript and the Stop
+/// button. This tells a capture whose page is gone from one whose page is up.
+#[derive(Default)]
+pub struct CapturePages {
+    /// How many pages each window (by label) has lost.
+    gone: HashMap<String, u64>,
+    /// [`Self::current`] of the active recording's window when its page asked for it.
+    pub recording: u64,
+}
+
+impl CapturePages {
+    /// The page up in window `label` now.
+    pub fn current(&self, label: &str) -> u64 {
+        self.gone.get(label).copied().unwrap_or(0)
+    }
+
+    /// The page in window `label` went away.
+    pub fn page_gone(&mut self, label: &str) {
+        *self.gone.entry(label.to_string()).or_insert(0) += 1;
+    }
+}
+
 // MARK: - App State
 
 /// Global application state managed by Tauri.
@@ -71,6 +97,8 @@ pub struct AppState {
     /// Label of the window that owns the active recording (None = no recording).
     /// Used to prevent multiple windows from recording simultaneously.
     pub recording_window: Mutex<Option<String>>,
+    /// Which page of its window the active recording belongs to.
+    pub capture_pages: Mutex<CapturePages>,
     /// Mirror of AppSettings.close_to_tray_enabled, seeded at setup and updated
     /// by set_close_to_tray. An atomic (not a Mutex) because the CloseRequested
     /// handler in on_window_event runs on the Tauri event thread and must read
@@ -93,6 +121,7 @@ impl AppState {
             calendar_cache: Mutex::new(CalendarCache::new()),
             sleep_guard: Mutex::new(None),
             recording_window: Mutex::new(None),
+            capture_pages: Mutex::new(CapturePages::default()),
             // Seeded from the persisted setting in lib.rs setup(); this default
             // matches AppSettings::default() so the window that exists before
             // setup runs still behaves correctly.
