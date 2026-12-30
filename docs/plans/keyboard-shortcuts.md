@@ -104,7 +104,7 @@ them, and phase 2's `[` / `]` would too.
 | ⌘\ | Show or hide the side panel | `side-panels/side-panels.tsx` |
 | ⌘, | Settings | `top-bar/top-bar.tsx` |
 | ⌘N | Start recording | `top-bar/top-bar.tsx` |
-| ⌘[ / ⌘] | Back and forward in the page in front | `chat-cards/show-tool-card.tsx` |
+| ⌘[ / ⌘] | Back and forward across the whole app (an inline card with the focus in it walks its own steps) | `lib/navigation/app-trail.ts`, `chat-cards/history-keys.ts` |
 | ⇧H | Remind me (task, project and initiative panels) | the three detail panels |
 | Mail: C, `/`, J, K, Esc | Write an email, search mail, next and previous thread, close the thread | `email/email-layout.tsx` |
 

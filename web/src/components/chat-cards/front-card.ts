@@ -43,10 +43,7 @@ export interface FrontCard {
   /** The card's id (its tool call or opened-card id). */
   id: string
   spec: CardSpec
-  /**
-   * Its Back and Forward: beside the rail they sit in the rail's header, for
-   * the page in front, not in the page's own (Liam, 11-21).
-   */
+  /** Its own steps: where inside the page the person is, for the window's trail (lib/navigation/app-trail.ts). */
   history?: CardHistory
   /** Put it back (out of full screen). */
   close: () => void
@@ -152,25 +149,6 @@ export function showCaptureColumn(): void {
   if (getAppLayout() !== 'wide' || !mediaMatches('(min-width: 48rem)')) return
   closeFrontCards()
   leaveFullChat()
-}
-
-let columnHistory: CardHistory | null = null
-
-/** The wide layout: the live capture's card is the main column, and the rail's Back and Forward are its own (it isn't full screen). Returns the release. */
-export function holdColumnHistory(history: CardHistory): () => void {
-  columnHistory = history
-  notify()
-  return () => {
-    if (columnHistory !== history) return
-    columnHistory = null
-    notify()
-  }
-}
-
-/** The history of what fills the main column: the page in front, else the live capture's notes; null on Home. */
-export function mainHistory(): CardHistory | null {
-  const front = frontCard()
-  return front ? (front.history ?? null) : columnHistory
 }
 
 /**

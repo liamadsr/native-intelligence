@@ -63,6 +63,7 @@ import { ScrollButton } from '@/components/ui/scroll-button'
 import { ChatMessageList } from './chat-message-list'
 import { EarlierMessages, earlierDayBefore, useEarlierMessages } from './earlier-messages'
 import { KeptCardHost } from './kept-card-host'
+import type { TrailCards } from '../navigation/app-trail-world'
 import { showChatColumn } from '../side-panels/side-panel-store'
 import { ChatFeedPublisher } from '../side-panels/chat-feed'
 import { compactChatContext, isCompactCommand } from '@/lib/chat/context-client'
@@ -198,6 +199,8 @@ export interface ChatPanelHandle {
    * once the turn settles.
    */
   openCard: (request: OpenCardRequest) => void
+  /** This chat's cards for the window's Back and Forward (navigation/app-trail-world.ts). */
+  trailCards: TrailCards
   triggerSkill: (recipe: SkillCommand) => void
   triggerSkillBySlug: (slug: string) => void
   /** Open chat with full context about a proposed change */
@@ -3373,6 +3376,12 @@ export const ChatPanel = forwardRef<ChatPanelHandle, {
 
   useImperativeHandle(ref, () => ({
     openCard: openCardHere,
+    trailCards: {
+      has: (id) => !!cardStore.card(id),
+      show: (id) => cardStore.enterFullScreen(id),
+      history: (id) => cardStore.history(id),
+      open: openCardHere,
+    },
     focusInput: () => {
       // preventScroll: the strip is a fixed column; a focus-scroll would nudge
       // the message list / page on every tab switch.
@@ -3410,7 +3419,7 @@ export const ChatPanel = forwardRef<ChatPanelHandle, {
       chatInput: composerSnapshot(),
       conversationId: getConversationId() ?? undefined,
     }),
-  }), [openCardHere, runSkillNow, handleChatAboutProposal, handleStartProspecting, handleAskAboutList, handleFindContactEmail, handleReplyToEmail, handleReplyToCard, handleAskByVoice, handleLoadConversation, chatSessionId, getConversationId, composerSnapshot, whenIdle, catchUpServerTurns, revealMessage])
+  }), [openCardHere, cardStore, runSkillNow, handleChatAboutProposal, handleStartProspecting, handleAskAboutList, handleFindContactEmail, handleReplyToEmail, handleReplyToCard, handleAskByVoice, handleLoadConversation, chatSessionId, getConversationId, composerSnapshot, whenIdle, catchUpServerTurns, revealMessage])
 
   // Voice mode: a spoken conversation in this panel. Each end-of-turn goes out
   // through submitTurn (stopping a reply still generating first) and its reply

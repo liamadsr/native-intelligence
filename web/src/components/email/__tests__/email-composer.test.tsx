@@ -347,3 +347,38 @@ describe('the reply card in Mail’s lanes', () => {
     expect(posted('/api/account/email/send')[0]).not.toHaveProperty('follow_up')
   })
 })
+
+describe('the composer closing before it has kept the last words', () => {
+  it('keeps a reply typed a moment before Back', async () => {
+    await render(props())
+    await type('Half a thought')
+    expect(readComposeDraft(KEY)?.html ?? '').not.toContain('Half a thought')
+    await act(async () => root.render(null))
+    expect(readComposeDraft(KEY)?.html).toContain('Half a thought')
+  })
+
+  it('does not bring back a reply that was sent', async () => {
+    await render(props({ onClose: () => root.render(null) }))
+    await type('Yes, Tuesday works.')
+    await click('[data-compose-send]')
+    for (let i = 0; i < 5; i++) await flush()
+    expect(posted('/api/account/email/send')).toHaveLength(1)
+    await act(async () => root.render(null))
+    expect(readComposeDraft(KEY)).toBeNull()
+  })
+
+  it.each([
+    ['discarded', 'button[aria-label="Discard"]'],
+    ['saved to the mailbox', '[data-compose-save]'],
+  ])('does not bring back one that was %s, when it is drawn again on its way out', async (_name, button) => {
+    const p = props({ mode: 'reply' })
+    await render(p)
+    await type('Never mind')
+    await click(button)
+    for (let i = 0; i < 3; i++) await flush()
+    // A dialog closing draws it once more, with a new set of addresses.
+    await render({ ...p, ownAddresses: new Set(p.ownAddresses) })
+    await act(async () => root.render(null))
+    expect(readComposeDraft(KEY)).toBeNull()
+  })
+})
