@@ -18,11 +18,12 @@ const { outputFiles } = await build({
   stdin: {
     // The canvas fills the page: the orb plus the light around it (PAD).
     contents: `
-      import { Orb, PAD } from ${JSON.stringify(source)}
+      import { Orb, PAD, saver } from ${JSON.stringify(source)}
       const canvas = document.querySelector('canvas')
       const fit = () => Math.max(8, Math.min(innerWidth, innerHeight) / PAD)
       let orb = null
-      window.setOrb = ({ state, dark, paused, reduceMotion, eyes }) => {
+      window.setOrb = ({ state, dark, paused, reduceMotion, eyes, saver: saving }) => {
+        saver(!!saving)
         if (!orb) orb = new Orb(canvas, { size: fit(), state, dark, still: !!reduceMotion, watched: !paused, eyes: eyes ?? null })
         else {
           if (orb.still !== !!reduceMotion) { orb.still = !!reduceMotion; orb.wake() }

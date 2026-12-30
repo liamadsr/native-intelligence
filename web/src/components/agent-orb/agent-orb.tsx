@@ -1,7 +1,7 @@
 'use client'
 
 /**
- * The agent, as its orb: a drop of blue liquid with a pair of eyes, whose
+ * The agent, as its orb: a drop of liquid with a pair of eyes, whose
  * shape says what it is doing (./ni-orb, eight states; ./orb-state maps each
  * source to one). Under 28px it is the plain drop, without eyes.
  *
@@ -11,7 +11,8 @@
  *
  * - One moving orb in a view, and always a few words beside it: the orb is
  *   hidden from screen readers (AgentThinking is the orb with its words).
- * - Its light reaches past its square, so nothing close around it may clip.
+ * - Its light reaches past its square, by 0.3 of its size on each side, so
+ *   nothing close around it may clip.
  * - It is alive wherever it can be seen, in a window behind others too: it stops
  *   off screen, in a hidden tab and with Reduce Motion (./ni-orb).
  *   Where it is mounted but its surface is closed, pass `watched={false}`.

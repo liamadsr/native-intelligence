@@ -11,13 +11,18 @@ struct iOSAgentOrb: View {
     enum Status: String { case resting, working, listening, speaking, needs, done, failed, paused }
 
     let status: Status
-    /// Of the drop itself. Its light reaches past this, over what is around it.
+    /// Of the drop itself. Its light reaches past this, over what is around it: the page is 1.6 times it (`PAD` in ni-orb.ts).
     let size: CGFloat
+    @State private var lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
 
     var body: some View {
         Color.clear
             .frame(width: size, height: size)
-            .overlay { OrbPage(status: status).frame(width: size * 1.5, height: size * 1.5) }
+            .overlay { OrbPage(status: status, saver: lowPower).frame(width: size * 1.6, height: size * 1.6) }
+            // Posted on no particular thread.
+            .onReceive(NotificationCenter.default.publisher(for: .NSProcessInfoPowerStateDidChange).receive(on: DispatchQueue.main)) { _ in
+                lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
+            }
             .allowsHitTesting(false)
             .accessibilityHidden(true)
     }
@@ -25,6 +30,8 @@ struct iOSAgentOrb: View {
 
 private struct OrbPage: UIViewRepresentable {
     let status: iOSAgentOrb.Status
+    /// Low Power Mode: it draws half as often, at two pixels a point.
+    let saver: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.colorScheme) private var colorScheme
@@ -48,7 +55,7 @@ private struct OrbPage: UIViewRepresentable {
 
     func updateUIView(_ web: WKWebView, context: Context) {
         context.coordinator.config = ["state": status.rawValue, "dark": colorScheme == .dark,
-                                       "paused": scenePhase != .active, "reduceMotion": reduceMotion]
+                                       "paused": scenePhase != .active, "reduceMotion": reduceMotion, "saver": saver]
         context.coordinator.render()
     }
 
