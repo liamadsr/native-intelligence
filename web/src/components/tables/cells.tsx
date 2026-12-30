@@ -2,7 +2,7 @@
 
 /**
  * A table cell, read and edited, for every field type (Tables, phase 3). The
- * grid (./table-grid.tsx) and the row's panel (./row-panel.tsx) both use
+ * grid (./table-grid.tsx) and the row’s page (./row-page.tsx) both use
  * these. Values read as formatFieldValue reads them; an edit hands back what
  * the person gave (typed text, a picked option, a member, linked records),
  * and the caller coerces it to the stored form (coerceCustomValue), so the
@@ -38,6 +38,7 @@ import { Calendar } from '@/components/ui/calendar'
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover'
 import { findTargets } from '@/components/crm/custom-fields-group'
 import { cn } from '@/lib/utils'
+import { wholeMoney } from '@/lib/tables/describe'
 import {
   fieldCurrency,
   formatFieldValue,
@@ -100,12 +101,15 @@ export function CellDisplay({
   value,
   labels,
   onToggle,
+  inPage = false,
 }: {
   column: CellColumn
   value: unknown
   labels: Readonly<Record<string, string>>
   /** A checkbox the reader may change: clicking it toggles. */
   onToggle?: () => void
+  /** On a row's page, where values stand under one another at the left: no right-aligned numbers, whole amounts without cents. */
+  inPage?: boolean
 }) {
   const t = column.field_type
   if (t === 'checkbox') {
@@ -168,10 +172,10 @@ export function CellDisplay({
   }
   const stored = formatFieldValue(t, value, { labels })
   // A phone is stored (and edited, and copied) as E.164; it reads as the contact panel shows one.
-  const text = t === 'phone' ? formatE164ForDisplay(stored) : stored
+  const text = t === 'phone' ? formatE164ForDisplay(stored) : inPage && t === 'currency' ? wholeMoney(stored) : stored
   if (!text) return null
   return (
-    <span className={cn('block w-full truncate px-2 text-sm', RIGHT_ALIGNED.has(t) && 'text-right tabular-nums', (t === 'url' || t === 'email') && 'text-foreground/90 underline decoration-border underline-offset-2')}>
+    <span className={cn('block w-full truncate px-2 text-sm', RIGHT_ALIGNED.has(t) && (inPage ? 'tabular-nums' : 'text-right tabular-nums'), (t === 'url' || t === 'email') && 'text-foreground/90 underline decoration-border underline-offset-2')}>
       {text}
     </span>
   )
@@ -198,6 +202,8 @@ export interface EditorProps {
   onCommit: (raw: unknown, names?: Record<string, string>) => void
   done: (move?: EditMove) => void
   cancel: () => void
+  /** On a row's page: numbers start at the left, as they read there. */
+  inPage?: boolean
 }
 
 /** The editor for a cell's type. A checkbox has none (it toggles). */
@@ -223,7 +229,7 @@ const moveFor = (e: React.KeyboardEvent): EditMove | 'none' => {
   return 'none'
 }
 
-function TextEditor({ column, value, initial, onCommit, done, cancel }: EditorProps) {
+function TextEditor({ column, value, initial, onCommit, done, cancel, inPage }: EditorProps) {
   const original = draftText(column, value)
   const [draft, setDraft] = useState(initial ?? original)
   const ref = useRef<HTMLInputElement>(null)
@@ -245,7 +251,7 @@ function TextEditor({ column, value, initial, onCommit, done, cancel }: EditorPr
     <input
       ref={ref}
       aria-label={column.label}
-      className={cn('h-full w-full min-w-0 bg-background px-2 text-sm outline-none', numeric && 'text-right tabular-nums')}
+      className={cn('h-full w-full min-w-0 bg-background px-2 text-sm outline-none', numeric && (inPage ? 'tabular-nums' : 'text-right tabular-nums'))}
       inputMode={numeric ? 'decimal' : column.field_type === 'email' ? 'email' : column.field_type === 'phone' ? 'tel' : column.field_type === 'url' ? 'url' : undefined}
       placeholder={column.field_type === 'currency' ? fieldCurrency(column.config) : undefined}
       value={draft}

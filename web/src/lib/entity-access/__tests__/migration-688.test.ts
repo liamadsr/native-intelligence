@@ -172,10 +172,11 @@ describe('migration 688: notifications', () => {
     expect(checkList(sql, 'notification_target_type_check')).toEqual(checkList(sourceOf('687_notification_canvas_spreadsheet.sql'), 'notification_target_type_check'))
     // 695 (GitHub notices) widens it next with 'github_pr'.
     expect(checkList(sourceOf('695_github_notifications.sql'), 'notification_target_type_check')).toEqual([...checkList(sql, 'notification_target_type_check'), 'github_pr'])
-    // 711 (comments on a file) restates 695's list with 'attachment' after it, and is the newest word since
-    // (src/lib/drive/__tests__/migration-711.test.ts holds that it adds nothing else).
+    // 711 (comments on a file) restates 695's list with 'attachment' after it
+    // (src/lib/drive/__tests__/migration-711.test.ts holds that it adds nothing else), then 754 (a deal's
+    // page) 'data_row', the newest word since (src/lib/__tests__/migration-754.test.ts).
     const newest = [...all].reverse().find((m) => /add constraint notification_target_type_check/i.test(m.sql))!.file
-    expect(newest).toBe('711_file_comments.sql')
+    expect(newest).toBe('754_deal_page.sql')
   })
 
   it('each check is dropped, added not valid, then validated', () => {

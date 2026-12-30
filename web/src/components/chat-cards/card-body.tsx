@@ -64,6 +64,7 @@ import { WindowPropertiesButton, WindowPropertiesProvider, WindowPropertiesSideb
 import { cn } from '@/lib/utils'
 import { useAppLayout } from '@/components/use-app-layout'
 import type { AppLayout } from '@/lib/app-layout'
+import { DetailNavigation } from '@/app/account/(dashboard)/views/detail-breadcrumb-header'
 import { CardOverlay, CardCovered } from './card-covered'
 import type { CardListNav } from '@/components/views/unified-view-layout'
 import { pageOfCard } from '@/app/account/(dashboard)/rail/rail-pages'
@@ -252,6 +253,7 @@ function ListCardFrame({ toolCallId, spec, store, fullScreen, onCount, records, 
   const onCountRef = React.useRef(onCount)
   onCountRef.current = onCount
 
+  const [order, setOrder] = React.useState<Record<string, unknown>[]>([])
   const card = React.useMemo(
     () => ({
       baseline,
@@ -268,7 +270,10 @@ function ListCardFrame({ toolCallId, spec, store, fullScreen, onCount, records, 
       ...(onNav ? { onNav } : {}),
       // What the card shows now, kept quietly for the next turn's note.
       onStateChange: (state: CardLayoutState) => {
-        const rows = flattenRows(state.rows).slice(0, 5).map(rowLabel)
+        const flat = flattenRows(state.rows)
+        // The list's own order, for an open action's Previous and Next.
+        if (spec.entity_type === 'action') setOrder((was) => (was.length === flat.length && was.every((r, i) => r.id === flat[i].id) ? was : flat))
+        const rows = flat.slice(0, 5).map(rowLabel)
         store.update(toolCallId, {
           base: queryFromConfig(state.baseline, state.defaults),
           cur: queryFromConfig(state.config, state.defaults, state.search),
@@ -307,6 +312,12 @@ function ListCardFrame({ toolCallId, spec, store, fullScreen, onCount, records, 
     const ref = typeof item?.identifier === 'string' && item.identifier ? item.identifier : undefined
     if (isRecordType(type)) records.open({ type, id, label: title, ...(ref ? { ref } : {}) })
   }
+  // An action opened from this list steps to the one before or after it there.
+  const at = !over && !overlay && records.current?.type === 'action' ? order.findIndex((r) => r.id === records.current!.id) : -1
+  const step = (dir: 1 | -1) => {
+    const row = at >= 0 ? order[at + dir] : undefined
+    return row ? () => openRow('action', String(row.id), rowLabel(row).title, row) : undefined
+  }
   return (
     <div className="relative h-full min-h-0">
       <CardCovered covered={!!records.current || !!over || !!overlay}>
@@ -341,6 +352,11 @@ function ListCardFrame({ toolCallId, spec, store, fullScreen, onCount, records, 
       )}
       {records.current && (
         <CardOverlay>
+          {at >= 0 && (
+            <CardHeaderSlot side="right">
+              <DetailNavigation onPrev={step(-1)} onNext={step(1)} />
+            </CardHeaderSlot>
+          )}
           <div className="min-h-0 flex-1 overflow-hidden">
             <CardRecordPanel record={records.current} onOpen={records.open} onClose={records.close} />
           </div>

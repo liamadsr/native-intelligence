@@ -633,7 +633,7 @@ describe('claimExtraction: dedupe is scoped to the new source audience', () => {
   type Store = {
     captures: Record<string, Capture>
     conversations: Record<string, { id: string; user_id: string }>
-    attachments: Record<string, { id: string; file_name: string; note_id: string | null }>
+    attachments: Record<string, { id: string; file_name: string; note_id: string | null; data_row_id?: string | null }>
     documents: Record<string, { id: string; title: string; content: string; project_id: string | null }>
     decisions: Array<{ id: string; content: string; capture_id: string }>
     actions: Array<{ id: string; title: string; source_capture_id: string; ai_confidence: number; source_type: string }>
@@ -1073,6 +1073,13 @@ describe('claimExtraction: dedupe is scoped to the new source audience', () => {
       expect(second.result).toMatchObject({ inserted: 0, duplicates: 1 })
       expect(store.claims).toHaveLength(1)
       expect(audiences(store)).toEqual(after)
+    })
+
+    it("a file on a table's row: nothing is taken from it", async () => {
+      const store = emptyStore()
+      store.attachments['att-1'] = { id: 'att-1', file_name: 'price.pdf', note_id: null, data_row_id: 'row-1' }
+      await run(store, { sourceType: 'attachment', sourceId: 'att-1' })
+      expect(store.claims).toHaveLength(0)
     })
 
     it('private capture fold: a re-run matches its own decision claim', async () => {

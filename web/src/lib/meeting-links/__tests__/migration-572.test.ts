@@ -174,9 +174,10 @@ describe('migrations 572-575 and 585', () => {
     // (src/lib/canvas/__tests__/migration-687-692.test.ts holds that it is 679's list plus those two), and 688
     // (record sharing) restates that same list, so 688 is its newest word since
     // (src/lib/entity-access/__tests__/migration-688.test.ts holds it equal to 687's). 695 (GitHub notices) adds
-    // 'github_pr', then 711 (comments on a file) 'attachment', and 711 is the newest word since
-    // (src/lib/drive/__tests__/migration-711.test.ts).
-    expect(newest(/add constraint notification_target_type_check/i)).toBe('711_file_comments.sql')
+    // 'github_pr', then 711 (comments on a file) 'attachment'
+    // (src/lib/drive/__tests__/migration-711.test.ts), then 754 (a deal's page) 'data_row', the newest word since
+    // (src/lib/__tests__/migration-754.test.ts).
+    expect(newest(/add constraint notification_target_type_check/i)).toBe('754_deal_page.sql')
     expect(body).toContain("check (kind in ('channel', 'dm', 'meeting'))")
     expect(body).toContain("(kind = 'meeting' and name is not null and char_length(name) between 1 and 80 and dm_key is null and team_id is null)")
     expect(body).toContain("'meeting_waiting'")
