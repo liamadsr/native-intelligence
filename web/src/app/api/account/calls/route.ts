@@ -71,7 +71,7 @@ export async function PATCH(request: NextRequest): Promise<Response> {
     }
     // Their own client: the workspace's row rules have the last word.
     if (!(await writeCallSettings(auth.supabase, workspaceId, next))) return forbidden('Only workspace admins can change the calls settings')
-    if (body?.per_day !== undefined || (next.on && !current.on)) await writeJobsPerDay(db, workspaceId, next.per_day)
+    if (body?.per_day !== undefined || next.on) await writeJobsPerDay(db, workspaceId, next.per_day)
     return NextResponse.json(await readCallsPage(db, { workspaceId, userId: auth.user.id, canEdit: true }))
   } catch (err) {
     console.error('[calls-settings] save failed:', err instanceof Error ? err.message : err)

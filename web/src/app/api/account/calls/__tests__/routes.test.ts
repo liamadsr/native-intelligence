@@ -7,6 +7,7 @@ const m = vi.hoisted(() => ({
   auth: null as unknown,
   settings: null as unknown,
   written: [] as unknown[],
+  perDay: [] as number[],
   number: null as unknown,
   wired: true,
   call: null as unknown,
@@ -14,7 +15,7 @@ const m = vi.hoisted(() => ({
 }))
 vi.mock('@/lib/api-auth', () => ({ requireWorkspaceMember: async () => m.auth }))
 vi.mock('@/lib/supabase/service', () => ({ getServiceClient: () => ({ from: () => { throw new Error('nothing is read past the check') } }) }))
-vi.mock('@/lib/customer-calls/store', async (real) => ({ ...(await real<object>()), readCallSettings: async () => m.settings, writeCallSettings: async (_db: unknown, _ws: string, next: unknown) => (m.written.push(next), true) }))
+vi.mock('@/lib/customer-calls/store', async (real) => ({ ...(await real<object>()), readCallSettings: async () => m.settings, writeCallSettings: async (_db: unknown, _ws: string, next: unknown) => (m.written.push(next), true), writeJobsPerDay: async (_db: unknown, _ws: string, n: number) => void m.perDay.push(n) }))
 vi.mock('@/lib/customer-calls/page', () => ({ readCallsPage: async (_db: unknown, i: { canEdit: boolean }) => ({ can_edit: i.canEdit }) }))
 vi.mock('@/lib/customers/numbers', () => ({ activeBusinessNumber: async () => m.number, rewireBusinessNumber: async () => m.wired }))
 vi.mock('@/lib/customers/store', async (real) => ({ ...(await real<object>()), businessOwnerUserId: async () => 'u-owner', getBusinessProfile: async () => ({ workspaceId: 'ws-1' }), businessName: async () => 'Example Rugs' }))
@@ -31,6 +32,7 @@ const patch = (body: unknown) => PATCH(new Request('http://x/api/account/calls',
 beforeEach(() => {
   m.settings = { ...DEFAULT_CALL_SETTINGS, on: false } satisfies CallSettings
   m.written = []
+  m.perDay = []
   m.number = { id: 'bn-1', phone: '+13325550119' }
   m.wired = true
   m.call = null
@@ -45,6 +47,8 @@ describe('/api/account/calls', () => {
     m.settings = m.written[0]
     expect((await patch({ on: false })).status).toBe(200)
     expect(m.written[1]).toMatchObject({ on: false, forwarding: true })
+    // The day's limit goes on the job link when it is turned on.
+    expect(m.perDay).toEqual([DEFAULT_CALL_SETTINGS.per_day])
   })
 
   it('is never on without a number, or with one that reaches nothing', async () => {
@@ -64,6 +68,7 @@ describe('/api/account/calls', () => {
     expect((await patch({ can_text: true, per_day: 9 })).status).toBe(200)
     expect(m.written).toHaveLength(1)
     expect(m.written[0]).toMatchObject({ per_day: 9, can_text: false })
+    expect(m.perDay).toEqual([9])
   })
 })
 
