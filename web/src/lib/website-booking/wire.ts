@@ -98,7 +98,7 @@ export function waitingItem(v: unknown): WaitingItem | null {
 export const changedAnswer = z.object({ ok: z.literal(true), applied: z.boolean(), emailed: z.boolean(), emailed_at: instant.nullish(), unknown: z.boolean().optional() })
 export type ChangedAnswer = z.infer<typeof changedAnswer>
 
-/** "rugradiance.example" of what the owner typed, or why it can't be one. Pure. */
+/** "brightloom.example" of what the owner typed, or why it can't be one. Pure. */
 export function hostOf(typed: string): { host: string } | { error: string } {
   const raw = typed.trim().toLowerCase()
   if (!raw) return { error: 'Type your website’s address' }
