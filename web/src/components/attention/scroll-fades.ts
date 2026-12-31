@@ -30,8 +30,8 @@ export interface ScrollFades<C extends HTMLElement = HTMLUListElement> {
   which: 'both' | 'top' | 'bottom' | undefined
 }
 
-/** The fades of one scroller; `count` (the rows on show) re-reads them when the rows change. */
-export function useScrollFades<C extends HTMLElement = HTMLUListElement>(count: number): ScrollFades<C> {
+/** The fades of one scroller, `px` far; `count` (the rows on show) re-reads them when the rows change. */
+export function useScrollFades<C extends HTMLElement = HTMLUListElement>(count: number, px = FADE_PX): ScrollFades<C> {
   const scrollerRef = useRef<HTMLDivElement>(null)
   const contentRef = useRef<C>(null)
   const [fades, setFades] = useState({ top: false, bottom: false })
@@ -54,7 +54,7 @@ export function useScrollFades<C extends HTMLElement = HTMLUListElement>(count: 
   }, [onScroll, count])
   const mask =
     fades.top || fades.bottom
-      ? `linear-gradient(to bottom, transparent 0, #000 ${fades.top ? FADE_PX : 0}px, #000 calc(100% - ${fades.bottom ? FADE_PX : 0}px), transparent 100%)`
+      ? `linear-gradient(to bottom, transparent 0, #000 ${fades.top ? px : 0}px, #000 calc(100% - ${fades.bottom ? px : 0}px), transparent 100%)`
       : undefined
   const which = fades.top && fades.bottom ? 'both' : fades.top ? 'top' : fades.bottom ? 'bottom' : undefined
   return { scrollerRef, contentRef, fades, onScroll, style: { maskImage: mask, WebkitMaskImage: mask }, which }

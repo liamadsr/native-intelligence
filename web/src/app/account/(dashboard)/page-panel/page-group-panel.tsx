@@ -37,12 +37,14 @@ import { useIsWorkspaceGuest, useWorkspaceEdition } from '@/app/account/workspac
 import { useIsDesktop } from '@/components/desktop-titlebar'
 import { frontPageToTop } from '@/components/chat-cards/front-card'
 import { isFullChat } from '@/lib/app-layout'
-import { openTarget } from '@/lib/chat-cards/open-card'
 import { pagesFor } from '@/lib/chat-cards/page-menu'
 import { KEEP_PLACE_ATTR } from '../rail/selected-place'
+import { openSectionPage } from '../rail/open-section-page'
 import { ownPageOfCard, railPagesFor, type OfferedRailPage } from '../rail/rail-pages'
 import { PAGE_GROUPS, lastGroupPage, rememberGroupPage, type PageGroupId } from '../rail/page-groups'
 import { GROUP_PAGE_ICONS } from '../rail/rail-icons'
+import { foldRows } from './nav-fold'
+import { useLitRow, useNavColumn } from './nav-slots'
 import { PagePanelFrame } from './page-panel-frame'
 import type { PagePanelProps } from './page-panel-types'
 import { LeadsWaitingCount } from './leads-waiting-count'
@@ -62,6 +64,8 @@ export function PageGroupPanel({ group, active, mode, front, onContent }: PagePa
   const entry = useRailEntry(group)
   const members = entry?.members ?? []
   const fromFullChat = useRef(false)
+  const column = useNavColumn()
+  const litRow = useLitRow()
   // Something to switch between: two members or more. Said in its first
   // commit, before paint (Liam, 11-11: "it goes away completely and
   // reappears every time"), so it is known before its group is ever selected.
@@ -72,9 +76,12 @@ export function PageGroupPanel({ group, active, mode, front, onContent }: PagePa
 
   if (!has) return null
   const own = front ? ownPageOfCard(front.spec) : null
-  const inFront = own?.id === group ? own.slug : null
+  // In the column its list may be open beside another page: nothing in it is lit then.
+  const away = column && !active
+  const inFront = !away && own?.id === group ? own.slug : null
   const current = inFront ?? lastGroupPage(group)
-  const lit = members.some((m) => m.slug === current) ? current : null
+  const lit = !away && members.some((m) => m.slug === current) ? current : null
+  const row = foldRows()
   const label = entry?.label ?? PAGE_GROUPS[group].label
 
   const press = (slug: string) => {
@@ -85,7 +92,7 @@ export function PageGroupPanel({ group, active, mode, front, onContent }: PagePa
       return
     }
     rememberGroupPage(slug)
-    openTarget({ type: 'page', slug }, { from: 'rail' })
+    openSectionPage(group, slug)
   }
 
   return (
@@ -101,11 +108,11 @@ export function PageGroupPanel({ group, active, mode, front, onContent }: PagePa
             const Icon = GROUP_PAGE_ICONS[page.slug] ?? LayoutList
             const on = page.slug === lit
             return (
-              <li key={page.slug}>
+              <li key={page.slug} {...row()}>
                 <button
                   type="button"
                   data-page-group-row={page.slug}
-                  aria-current={on ? 'true' : undefined}
+                  aria-current={on ? litRow : undefined}
                   // Read before the press leaves the full chat (app-rail.tsx NavSlot).
                   onClickCapture={() => {
                     fromFullChat.current = isFullChat()

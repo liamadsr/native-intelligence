@@ -758,7 +758,8 @@ export function ShowToolCard({
     // Opened from a hub's list (home's Recent, Inbox's: rail/selected-place.ts
     // HUB_PLACE_ATTR) with the focus still there: the keys stay with the list,
     // so J / K flip on to the next item (Liam, 11-23).
-    if (document.activeElement?.closest('[data-hub-place]')) return
+    // So does a section's name in the left column, pressed with a key (rail/app-rail.tsx).
+    if (document.activeElement?.closest('[data-hub-place], [data-keep-focus]')) return
     frame.focus({ preventScroll: true })
   }, [shownFullScreen])
 

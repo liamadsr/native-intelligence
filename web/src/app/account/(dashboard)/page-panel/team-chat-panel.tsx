@@ -74,6 +74,10 @@ import { useWorkspaceId } from '@/app/account/workspace-switcher'
 import { MeetingsSection } from '@/components/meeting-links/meetings-section'
 import { usePendingMove } from './pending-move'
 import { KEEP_PLACE_ATTR } from '../rail/selected-place'
+import { openSectionPage } from '../rail/open-section-page'
+import { foldRows } from './nav-fold'
+import { useLitRow, useNavColumn } from './nav-slots'
+import { useTeamChatList } from './team-chat-list'
 import { PagePanelFrame } from './page-panel-frame'
 import { PAGE_PANEL_LABELS, type PagePanelProps } from './page-panel-types'
 import {
@@ -105,10 +109,12 @@ export function TeamChatPanel({ active, mode, front, onContent }: PagePanelProps
     onContent('team-chat', true)
   }, [onContent])
 
-  const run = usePendingMove<TeamChatCardControls>(card, active)
+  // In the column its list may be open beside another page: a row there opens Team chat first, and none is lit.
+  const away = useNavColumn() && !active
+  const run = usePendingMove<TeamChatCardControls>(card, active, front?.id ?? null, away ? () => openSectionPage('team-chat', 'team-chat') : null)
   return (
     <PagePanelFrame mode={mode} active={active} label={LABEL} page="team-chat">
-      <TeamChatPanelRows card={card} run={run} front={front} />
+      <TeamChatPanelRows card={card} away={away} run={run} front={front} />
     </PagePanelFrame>
   )
 }
@@ -118,10 +124,13 @@ const NO_LIVE: ReadonlySet<string> = new Set()
 
 function TeamChatPanelRows({
   card,
+  away,
   run,
   front,
 }: {
   card: TeamChatCardControls | null
+  /** Another page is on screen. */
+  away: boolean
   /** A move on the card: now, or once there is one (pending-move.ts). */
   run: (move: (card: TeamChatCardControls) => void) => void
   front: FrontCard | null
@@ -132,10 +141,11 @@ function TeamChatPanelRows({
   const workspaceId = card ? card.workspaceId : shellWorkspace
   // What this workspace's card last said: the list until the card says its own, and whether Meetings was on.
   const kept = useLastTeamChat(workspaceId)
+  useTeamChatList(useNavColumn() && !card, workspaceId)
   const favorites = useTeamChatFavorites(workspaceId)
   const conversations = card ? card.conversations : (kept?.conversations ?? NO_CONVERSATIONS)
   const meetingsOn = card && !card.pending ? !!card.newMeeting : !!card?.newMeeting || !!kept?.meetings
-  const openId = card?.openId ?? null
+  const openId = away ? null : (card?.openId ?? null)
   const sections = useMemo(() => teamChatPanelSections(conversations, favorites, sorts, { meetings: meetingsOn }), [conversations, favorites, sorts, meetingsOn])
   const recent = useMemo(() => teamChatRecentRows(conversations), [conversations])
   const starred = useMemo(() => new Set(favorites), [favorites])
@@ -152,12 +162,15 @@ function TeamChatPanelRows({
   const bringBack = (c: TeamChatCardControls) => {
     if (!inFront(c)) c.show()
   }
-  const press = (id: string) =>
+  const press = (id: string) => {
+    // Straight to that conversation, not to the one the page was left on first.
+    if (away) return openSectionPage('team-chat', 'team-chat', { type: 'team_chat', channelId: id })
     run((c) => {
       if (id === c.openId && inFront(c)) return
       bringBack(c)
       c.open(id)
     })
+  }
   const toggleStar = (id: string) => toggleTeamChatFavorite(workspaceId, id)
   // Edit, Rename or Delete (migration 714): the card's own dialogs, the card brought back first.
   const canManage = (id: string) => !!card?.manage && !!conversations.find((x) => x.channel.id === id)?.channel.can_manage
@@ -177,8 +190,9 @@ function TeamChatPanelRows({
       c.newChannel(open?.channel.team_id ?? section.rows[0]?.conversation.channel.team_id ?? null)
     })
 
+  const line = foldRows()
   const row = (r: TeamChatPanelRow) => (
-    <li key={r.conversation.channel.id}>
+    <li key={r.conversation.channel.id} {...line()}>
       <ConversationRow
         row={r}
         lit={r.conversation.channel.id === openId}
@@ -197,7 +211,7 @@ function TeamChatPanelRows({
       {...{ [KEEP_PLACE_ATTR]: '' }}
       className="min-h-0 overflow-y-auto overscroll-contain px-1.5 py-2.5 scrollbar-hide-deep"
     >
-      <div className="px-0.5 pb-2.5">
+      <div {...line()} className="px-0.5 pb-2.5">
         <ModeSwitch value={view} onChange={setTeamChatPanelMode} />
       </div>
       {/* Sections as blocks, as the Tasks sub-nav's: 12px between one's last row and the next heading. */}
@@ -211,18 +225,20 @@ function TeamChatPanelRows({
         ) : (
           sections.map((section) => (
             <section key={section.key} data-team-chat-section={section.key} aria-labelledby={`team-chat-${section.key}`}>
-              <SectionHeading section={section} sort={section.sort ? sorts[section.sort] : null} onAdd={add} meetingsOn={meetingsOn} />
+              <SectionHeading row={line()} section={section} sort={section.sort ? sorts[section.sort] : null} onAdd={add} meetingsOn={meetingsOn} />
               {section.key === 'meetings' && meetingsOn ? (
-                <MeetingsSection
-                  dense
-                  refreshKey={card?.meetingsKey ?? null}
-                  liveChannels={card?.liveMeetings ?? NO_LIVE}
-                  unread={unreadOf}
-                  activeChannelId={openId}
-                  onOpen={press}
-                  canManage={canManage}
-                  onManage={manage}
-                />
+                <div {...line()}>
+                  <MeetingsSection
+                    dense
+                    refreshKey={card?.meetingsKey ?? null}
+                    liveChannels={card?.liveMeetings ?? NO_LIVE}
+                    unread={unreadOf}
+                    activeChannelId={openId}
+                    onOpen={press}
+                    canManage={canManage}
+                    onManage={manage}
+                  />
+                </div>
               ) : (
                 <ul className="flex flex-col">{section.rows.map(row)}</ul>
               )}
@@ -287,11 +303,13 @@ const HEAD_BUTTON =
   'flex size-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none'
 
 function SectionHeading({
+  row,
   section,
   sort,
   onAdd,
   meetingsOn,
 }: {
+  row: object
   section: TeamChatPanelSection
   sort: 'recent' | 'az' | null
   onAdd: (section: TeamChatPanelSection) => void
@@ -311,7 +329,7 @@ function SectionHeading({
   // Nothing to sort with fewer than two rows (an empty Channels or DMs shows only its "+").
   const sortKey = section.rows.length > 1 ? section.sort : null
   return (
-    <div className="flex items-center gap-0.5 pb-1 pl-2 pr-0.5 pt-0.5">
+    <div {...row} className="flex items-center gap-0.5 pb-1 pl-2 pr-0.5 pt-0.5">
       <h3 id={`team-chat-${section.key}`} className="min-w-0 flex-1 truncate text-[11px] font-medium text-muted-foreground">
         {section.heading}
       </h3>
@@ -382,6 +400,7 @@ function ConversationRow({
   const { conversation, hint } = row
   const id = conversation.channel.id
   const badge = teamChatRowBadge(conversation, lit)
+  const litRow = useLitRow()
   const starLabel = starred ? 'Remove from favorites' : 'Add to favorites'
   // Their own support conversation is pinned (715): no star to take it out; our side's rows have their own section.
   const starrable = conversation.channel.kind !== 'support'
@@ -393,7 +412,7 @@ function ConversationRow({
             type="button"
             data-team-chat-panel-row={id}
             data-unread={badge.unread || undefined}
-            aria-current={lit ? 'true' : undefined}
+            aria-current={lit ? litRow : undefined}
             onClick={() => onPress(id)}
             title={hint ? `${conversation.title} · ${hint}` : conversation.title}
             className={cn(

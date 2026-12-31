@@ -49,6 +49,35 @@ export async function snoozedNow(
   return out
 }
 
+/** How many of the person's emails in these mailboxes wait to come back: the Snoozed list's own (lane-store.ts). Never throws. */
+export async function waitingCount(db: SupabaseClient, scope: { userId: string; workspaceId: string; accountIds: readonly string[] }, nowMs = Date.now()): Promise<number> {
+  try {
+    const returns = await readReturns(db, scope.userId)
+    const ids = [...new Set([...returns.values()].filter((r) => scope.accountIds.includes(r.account_id)).map((r) => r.provider_thread_id))]
+    if (!ids.length) return 0
+    const own = await ownMailAddresses(db, scope.userId)
+    const waiting = new Set<string>()
+    for (let i = 0; i < ids.length; i += 25) {
+      const { data } = await db
+        .from('email_thread_index')
+        .select('account_id, provider_thread_id, from_email, provider_message_id, last_message_at')
+        .eq('user_id', scope.userId)
+        .eq('workspace_id', scope.workspaceId)
+        .in('account_id', [...scope.accountIds])
+        .not('folder', 'in', '(trash,spam)')
+        .in('provider_thread_id', ids.slice(i, i + 25))
+      for (const t of (data ?? []) as Array<ReturnThread & { account_id: string; provider_thread_id: string }>) {
+        const row = returns.get(returnKey(t))
+        if (row && returnState(row, t, own, nowMs) === 'waiting') waiting.add(returnKey(t))
+      }
+    }
+    return waiting.size
+  } catch (err) {
+    console.warn('[mail-return] waiting mail not counted:', err instanceof Error ? err.message : err)
+    return 0
+  }
+}
+
 /** Put an email off, or ask for it back. One a thread: the newest wins. */
 export async function setReturn(
   db: SupabaseClient,
