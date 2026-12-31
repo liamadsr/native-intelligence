@@ -220,7 +220,7 @@ function Step({ n, state, title, line, end, children }: { n: number; state: 'don
   )
 }
 
-function NumbersCard({ page, onOpenSettings }: Part) {
+function NumbersCard({ page, onOpenSettings, onForwarding }: Part & { onForwarding?: () => void }) {
   return (
     <Card>
       <CardHeader className="pb-2">
@@ -228,7 +228,7 @@ function NumbersCard({ page, onOpenSettings }: Part) {
         <CardDescription>One is for your customers. The other is only for you and your agent.</CardDescription>
       </CardHeader>
       <CardContent className="pb-3">
-        <TwoNumbers page={page} onOpenSettings={onOpenSettings} />
+        <TwoNumbers page={page} onOpenSettings={onOpenSettings} onForwarding={onForwarding} />
       </CardContent>
     </Card>
   )
@@ -281,7 +281,7 @@ function SetUpPage({ page, store, onOpenSettings }: Part) {
       )}
 
       <StatusCard page={page} store={store} phone={phone} />
-      <NumbersCard page={page} store={store} onOpenSettings={onOpenSettings} />
+      <NumbersCard page={page} store={store} onOpenSettings={onOpenSettings} onForwarding={page.can_edit ? () => setForwarding(true) : undefined} />
       <FirstWords page={page} store={store} />
 
       <Card>

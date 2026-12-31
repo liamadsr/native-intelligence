@@ -140,6 +140,14 @@ describe('forwarding', () => {
     expect(ui.text()).toContain('12 calls this week: 5 booked, 4 left for you, 3 sales calls')
   })
 
+  it('opens the forwarding steps again once it answers: the code from Google is asked for there', async () => {
+    await open(ready())
+    await ui.press('I called, and it works')
+    expect(ui.text()).not.toContain('Listen for the code')
+    await act(async () => document.querySelector<HTMLButtonElement>('[aria-label="Change forwarding"]')!.click())
+    expect(ui.text()).toContain('Listen for the code')
+  })
+
   it('never says it answers when the server didn’t turn it on', async () => {
     await open(ready())
     refuse = (a) => {

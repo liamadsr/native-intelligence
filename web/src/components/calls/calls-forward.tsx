@@ -295,13 +295,25 @@ function NumberRow({ icon: Icon, title, children, end }: { icon: typeof User; ti
 }
 
 /** Which number is whose, before and after forwarding. */
-export function TwoNumbers({ page, onOpenSettings, onlyMine = false }: { page: CallsPage; onOpenSettings: (sub: string) => void; /** While forwarding is set up, the step itself shows the customers' numbers. */ onlyMine?: boolean }) {
+export function TwoNumbers({ page, onOpenSettings, onForwarding, onlyMine = false }: { page: CallsPage; onOpenSettings: (sub: string) => void; /** Opens the forwarding steps again. */ onForwarding?: () => void; /** While forwarding is set up, the step itself shows the customers' numbers. */ onlyMine?: boolean }) {
   const { settings: s, answering_number, agent_number } = page
   const mine = s.business_phone ? <span className="whitespace-nowrap">{prettyPhone(s.business_phone)}</span> : 'your business number'
   return (
     <ul className="divide-y divide-border">
       {!onlyMine && (
-        <NumberRow icon={Users} title={<>Customers call {mine}</>} end={s.forwarding && <span className="text-sm text-green-700 dark:text-green-400">Forwarding</span>}>
+        <NumberRow icon={Users} title={<>Customers call {mine}</>} end={
+            s.forwarding && (
+              <div className="flex items-center gap-3">
+                <span className="text-sm text-green-700 dark:text-green-400">Forwarding</span>
+                {onForwarding && (
+                  <Button size="sm" variant="secondary" className={TOUCH} aria-label="Change forwarding" onClick={onForwarding}>
+                    Change
+                  </Button>
+                )}
+              </div>
+            )
+          }
+        >
           {s.forwarding && answering_number ? (
             <>
               Your business number. It forwards to your answering number, <Num>{prettyPhone(answering_number)}</Num>, and your agent picks up. Texts to customers come from the answering number too.
