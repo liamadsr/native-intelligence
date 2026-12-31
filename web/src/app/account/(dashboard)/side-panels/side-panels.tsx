@@ -87,6 +87,7 @@
  * sets the strip's margins on the row's CSS variables, no render).
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
+import { afterPaint, inPageStepsOverChat } from '@/lib/chat-cards/page-steps'
 import { cn } from '@/lib/utils'
 import { useAppLayout, useChatSize } from '@/components/use-app-layout'
 import { frontCard, subscribeFrontCard } from '@/components/chat-cards/front-card'
@@ -356,6 +357,8 @@ function useOneSideColumn(state: SidePanelState): void {
   const page = useSyncExternalStore(subscribeFrontCard, pageInFront, no)
   const filled = wide && md && size !== 'full' && (page || state.captureColumn)
   useLayoutEffect(() => {
+    // Opened from the side menu, the chat moves beside the page a frame later (lib/chat-cards/page-steps.ts).
+    if (filled && inPageStepsOverChat()) return afterPaint(() => setMainFilled(true))
     setMainFilled(filled)
   }, [filled])
   useLayoutEffect(() => () => setMainFilled(false), [])

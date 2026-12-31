@@ -90,6 +90,7 @@ import { besideAppRail, minimizeCard, minimizeSoon, minimizedCard, minimizedFlig
 import { landTileFlight } from '@/lib/chat/tile-flight'
 import { PANEL_GUTTER_PX } from '@/app/account/(dashboard)/side-panels/space-plan'
 import { CARD_LAYER_Z } from '@/lib/layers'
+import { afterPaint, inPageSteps, inPageStepsOverChat } from '@/lib/chat-cards/page-steps'
 
 
 const CardBody = React.lazy(() => import('./card-body'))
@@ -759,8 +760,12 @@ export function ShowToolCard({
     // HUB_PLACE_ATTR) with the focus still there: the keys stay with the list,
     // so J / K flip on to the next item (Liam, 11-23).
     // So does a section's name in the left column, pressed with a key (rail/app-rail.tsx).
-    if (document.activeElement?.closest('[data-hub-place], [data-keep-focus]')) return
-    frame.focus({ preventScroll: true })
+    const take = () => {
+      if (!frame.contains(document.activeElement) && !document.activeElement?.closest('[data-hub-place], [data-keep-focus]')) frame.focus({ preventScroll: true })
+    }
+    // From the side menu, last: after the page is in front and the chat beside it.
+    if (inPageSteps()) return afterPaint(take, 3)
+    take()
   }, [shownFullScreen])
 
   // ⌘/Ctrl+[ and ] walk the card's history: the card the focus is in, or the
@@ -875,7 +880,7 @@ export function ShowToolCard({
   // frame of the chat between them.
   React.useLayoutEffect(() => {
     if (!fullScreen) return
-    return holdFrontCard({
+    const hold = () => holdFrontCard({
       id: toolCallId,
       spec,
       history,
@@ -888,6 +893,16 @@ export function ShowToolCard({
         if (!history.toTop()) backRef.current?.go()
       },
     })
+    // From the side menu it takes the front a frame after it is drawn over the chat.
+    if (!inPageStepsOverChat()) return hold()
+    let release = () => {}
+    const cancel = afterPaint(() => {
+      release = hold()
+    })
+    return () => {
+      cancel()
+      release()
+    }
     // `spec` as it went full screen: a card's kind never changes under its id,
     // and a reply's spec may be a new object each render.
     // eslint-disable-next-line react-hooks/exhaustive-deps

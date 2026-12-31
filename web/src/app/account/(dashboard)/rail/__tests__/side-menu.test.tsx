@@ -70,7 +70,9 @@ const chat = (e: Event) => {
   const release = holdFrontCard({ id, spec: request.spec, close: () => release() })
 }
 
+/** Past the frame a page waits for (lib/chat-cards/page-steps.ts), and what it reads. */
 const flush = async () => {
+  await act(async () => new Promise((r) => setTimeout(r, 30)))
   for (let i = 0; i < 4; i++) await act(async () => {})
 }
 

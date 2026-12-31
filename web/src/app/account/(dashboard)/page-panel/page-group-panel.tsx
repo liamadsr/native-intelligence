@@ -39,6 +39,7 @@ import { frontPageToTop } from '@/components/chat-cards/front-card'
 import { isFullChat } from '@/lib/app-layout'
 import { pagesFor } from '@/lib/chat-cards/page-menu'
 import { KEEP_PLACE_ATTR } from '../rail/selected-place'
+import { openTarget } from '@/lib/chat-cards/open-card'
 import { openSectionPage } from '../rail/open-section-page'
 import { ownPageOfCard, railPagesFor, type OfferedRailPage } from '../rail/rail-pages'
 import { PAGE_GROUPS, lastGroupPage, rememberGroupPage, type PageGroupId } from '../rail/page-groups'
@@ -92,7 +93,8 @@ export function PageGroupPanel({ group, active, mode, front, onContent }: PagePa
       return
     }
     rememberGroupPage(slug)
-    openSectionPage(group, slug)
+    if (column) openSectionPage(group, slug)
+    else openTarget({ type: 'page', slug }, { from: 'rail' })
   }
 
   return (
