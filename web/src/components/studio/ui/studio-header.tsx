@@ -38,8 +38,9 @@ export function under(event: React.MouseEvent<HTMLElement>) {
 }
 
 /** The last place of the breadcrumb, named in the header's own type: click to rename, Enter saves, Esc cancels. */
-export function HeaderName({ name, label, rename, disabled }: { name: string; label: string; rename: (name: string) => void; disabled?: boolean }) {
-  const [draft, setDraft] = React.useState<string | null>(null);
+export function HeaderName({ name, label, rename, disabled, start = 0 }: { name: string; label: string; rename: (name: string) => void; disabled?: boolean; /** Counts up each time a menu's Rename asks for the field. */ start?: number }) {
+  const [draft, setDraft] = React.useState<string | null>(null), [seen, setSeen] = React.useState(start);
+  if (seen !== start) { setSeen(start); setDraft(name); }
   const commit = () => { const next = draft?.trim(); setDraft(null); if (next && next !== name) rename(next); };
   if (draft !== null) return <input className="h-6 w-[min(340px,40vw)] min-w-0 rounded bg-foreground/[0.06] px-1 font-medium text-foreground outline-none" aria-label={label} autoFocus value={draft} maxLength={160}
     onFocus={e => e.currentTarget.select()} onChange={e => setDraft(e.target.value)} onBlur={commit}

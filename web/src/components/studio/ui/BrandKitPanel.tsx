@@ -1,10 +1,11 @@
-// The Brand panel of a Studio project's page: the brand summary, and, on Edit, the project's brand kit:
-// name, palette (named colour tokens), the two font roles (upload the brand's files or name a free family), the
-// logos with the approved logo colour per ground, and the rest of the kit as raw JSON ("Brand rules"), where a brand
-// folder's brand.json, fonts.json, rules.json or sound.json can also be pasted. Errors show where they happened.
+// A project's Brand tab (the Studio's design, 12-30): its colors, fonts and logos, and, on Edit, the brand kit itself:
+// name, colors, the two fonts (upload the brand's files or name a free family to stand in), the two logos with the logo
+// color on each background, and the rest of the kit as text ("Brand rules"), where a brand folder's brand.json,
+// fonts.json, rules.json or sound.json can also be pasted. Errors show where they happened.
 import React, { useCallback, useEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { Icon } from './icons'
-import { StudioSelect } from './controls'
+import { Modal, StudioSelect } from './controls'
 import { assetHref } from '@/lib/studio/engine/asset-base'
 import type { CampaignSummary } from '@/lib/studio/engine/api'
 import type { EditorAsset } from '@/lib/studio/engine/contracts'
@@ -28,20 +29,27 @@ async function base64(file: File): Promise<string> {
   return btoa(s)
 }
 
-/** The brand summary the page has always shown (colours, logo, fonts). */
+/** A color's name as words: "shopGreen" is "Shop green". */
+const colorName = (token: string) => { const t = token.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/[-_]+/g, ' ').toLowerCase(); return t.charAt(0).toUpperCase() + t.slice(1) }
+const Card = ({ title, action, children }: { title: string; action?: React.ReactNode; children: React.ReactNode }) => <section className="sx-card is-pad" aria-label={title}><div className="sx-head"><h2 className="sx-h">{title}</h2>{action ? <span className="sx-push">{action}</span> : null}</div>{children}</section>
+
+/** What the brand is, before anyone edits it. */
 function Summary({ campaign }: { campaign: CampaignSummary }) {
-  if (!campaign.brand?.colors?.length && !campaign.brand?.fonts?.length) return <p className="project-empty">No brand yet. Edit to add the brand kit that ads are made from: its colors, fonts and logo.</p>
+  const brand = campaign.brand, name = brand?.name ?? campaign.title
+  if (!brand?.colors?.length && !brand?.fonts?.length) return <div className="sx-empty"><h2 className="sx-title is-small">No brand yet</h2><p className="sx-t sx-soft">Add its colors, fonts and logos, or ask your agent to read them from the brand guide. Ads and videos here are made from them.</p></div>
   return (
     <>
-      {campaign.brand.colors?.length ? <div className="project-swatches">{campaign.brand.colors.map((c) => <span key={c.name} title={`${c.name} ${c.hex}`} style={{ background: c.hex }} />)}</div> : null}
-      {campaign.logoFile ? <span className="project-logo"><img src={`/${campaign.logoFile}`} alt={`${campaign.brand.name ?? campaign.title} logo`} /></span> : null}
-      {campaign.brand.fonts?.length ? <div className="project-fonts">{campaign.brand.fonts.map((f) => <span key={f} style={{ fontFamily: `"${f}"` }}>{f}</span>)}</div> : null}
+      {brand.colors?.length ? <Card title="Colors"><div className="sx-colors">{brand.colors.map((c) => <div key={c.name}><span className="sx-sw" title={c.hex} style={{ background: c.hex }} /><p className="sx-s sx-cut">{colorName(c.name)}</p></div>)}</div></Card> : null}
+      {brand.fonts?.length ? <Card title="Fonts"><div className="sx-row sx-fonts">{brand.fonts.map((f, i) => <div key={f}><p style={{ fontFamily: `"${f}"`, fontSize: i ? 20 : 30, lineHeight: '38px' }}>{name}</p><p className="sx-s">{f}</p></div>)}</div></Card> : null}
+      {campaign.logoFile ? <Card title="Logos"><span className="sx-pic sx-logo"><img src={assetHref(campaign.logoFile)} alt={`${name} logo`} /></span></Card> : null}
     </>
   )
 }
 
 export function BrandKitPanel({ campaign, onChanged, notify }: { campaign: CampaignSummary; onChanged: () => void; notify: (text: string, error?: boolean) => void }) {
   const [editing, setEditing] = useState(false)
+  const [rulesOpen, setRulesOpen] = useState(false)
+  const [added, setAdded] = useState<string[]>([])
   const [view, setView] = useState<View | null>(null)
   const [kit, setKit] = useState<BrandKit | null>(null)
   const [rules, setRules] = useState('')
@@ -62,7 +70,7 @@ export function BrandKitPanel({ campaign, onChanged, notify }: { campaign: Campa
 
   /** Save, showing a refusal under the part it came from. */
   const save = async (where: string, work: () => Promise<View>) => {
-    if (busy) return
+    if (busy) return false
     setBusy(true)
     try {
       const v = await work()
@@ -71,8 +79,10 @@ export function BrandKitPanel({ campaign, onChanged, notify }: { campaign: Campa
       if (where !== 'rules' && v.kit) setRules(JSON.stringify(restOf(v.kit), null, 2))
       setErrors({})
       onChanged()
+      return true
     } catch (e) {
       setErrors({ [where]: (e as Error).message })
+      return false
     } finally {
       setBusy(false)
     }
@@ -87,13 +97,13 @@ export function BrandKitPanel({ campaign, onChanged, notify }: { campaign: Campa
     try {
       value = JSON.parse(rules || '{}')
     } catch {
-      setErrors({ rules: 'That is not valid JSON.' })
+      setErrors({ rules: 'A bracket, a comma or a quote is missing somewhere, so this can’t be read.' })
       return
     }
     const obj = (value && typeof value === 'object' && !Array.isArray(value) ? value : {}) as Record<string, unknown>
     const onlyRest = Object.keys(obj).every((key) => (REST_KEYS as readonly string[]).includes(key))
     // The kit's remaining fields merge into the form's; anything else (a brand folder's files) goes to the server as pasted.
-    void save('rules', () => put<View>(api(campaign.id), { kit: onlyRest ? { ...k, ...obj } : obj }))
+    void save('rules', () => put<View>(api(campaign.id), { kit: onlyRest ? { ...k, ...obj } : obj })).then((ok) => { if (ok) setRulesOpen(false) })
   }
   const uploadFonts = (role: Role, files: FileList | null) => {
     if (!files?.length) return
@@ -111,81 +121,81 @@ export function BrandKitPanel({ campaign, onChanged, notify }: { campaign: Campa
     })
   }
 
-  const err = (where: string) => (errors[where] ? <p className="brand-kit-error" role="alert">{errors[where]}</p> : null)
+  const err = (where: string) => (errors[where] ? <p className="sx-s is-red" role="alert">{errors[where]}</p> : null)
   const tokens = Object.keys(k.palette)
+  // A color added here can still be named; one the kit has keeps its name, which the brand's rules use.
+  const addColor = () => { let n = tokens.length + 1; while (k.palette[`color${n}`]) n++; setAdded((list) => [...list, `color${n}`]); edit({ palette: { ...k.palette, [`color${n}`]: '#888888' } }) }
+  const nameColor = (from: string, words: string) => {
+    const to = words.trim().split(/[^A-Za-z0-9]+/).filter(Boolean).map((w, i) => i ? w.charAt(0).toUpperCase() + w.slice(1) : w.charAt(0).toLowerCase() + w.slice(1)).join('').slice(0, 40)
+    if (!/^[A-Za-z][A-Za-z0-9]*$/.test(to) || to === from || k.palette[to]) return
+    setAdded((list) => list.map((t) => (t === from ? to : t)))
+    edit({ palette: Object.fromEntries(Object.entries(k.palette).map(([t, hex]) => [t === from ? to : t, hex])), logoOn: Object.fromEntries(Object.entries(k.logoOn ?? {}).map(([g, t]) => [g === from ? to : g, t === from ? to : t])) })
+  }
   const fontRole = (role: Role) => {
-    const f = k.fonts[role]
+    const f = k.fonts[role], what = role === 'serif' ? 'Headlines' : 'Everything else'
     return (
-      <div className="brand-kit-font" key={role}>
-        <span className="brand-kit-label">{role === 'serif' ? 'Serif' : 'Sans'}</span>
-        <input aria-label={`${role} family`} value={f.family} placeholder="Family" onChange={(e) => edit({ fonts: { ...k.fonts, [role]: { ...f, family: e.target.value } } })} />
-        <input aria-label={`${role} stand-in`} value={typeof f.standIn === 'string' ? f.standIn : ''} placeholder="Free stand-in (Google Fonts, Fontshare)" title="Drawn while the brand's own files aren't uploaded"
-          onChange={(e) => edit({ fonts: { ...k.fonts, [role]: { ...f, standIn: e.target.value || undefined } } })} />
-        <div className="brand-kit-faces">
-          {f.faces.map((x, i) => <span key={i} className={isStored(x.file) ? 'stored' : 'pending'} title={isStored(x.file) ? 'Uploaded' : 'Waiting for its file'}>{fileName(x.file)} · {x.weight}{x.style === 'italic' ? ' italic' : ''}</span>)}
-          <label className="project-link">Upload files<input type="file" hidden multiple accept=".otf,.ttf,.woff,.woff2" onChange={(e) => { uploadFonts(role, e.target.files); e.target.value = '' }} /></label>
-        </div>
+      <React.Fragment key={role}>
+        <div className="sx-f"><span>{what}</span><span className="sx-v"><input className="sx-in" aria-label={role === 'serif' ? 'Headline font' : 'Text font'} value={f.family} placeholder="Family" onChange={(e) => edit({ fonts: { ...k.fonts, [role]: { ...f, family: e.target.value } } })} />
+          <label className="sx-b is-sm">Upload files<input type="file" className="sr-only" multiple accept=".otf,.ttf,.woff,.woff2" onChange={(e) => { uploadFonts(role, e.target.files); e.target.value = '' }} /></label></span></div>
+        <div className="sx-f"><span>Stand-in</span><span className="sx-v"><input className="sx-in" aria-label={`Used for ${what.toLowerCase()} until the files are in`} value={typeof f.standIn === 'string' ? f.standIn : ''} placeholder="A free font, used until the files are in"
+          onChange={(e) => edit({ fonts: { ...k.fonts, [role]: { ...f, standIn: e.target.value || undefined } } })} /></span></div>
+        {f.faces.length ? <p className="sx-s sx-indent">{f.faces.map((x) => `${fileName(x.file)}, ${x.weight}${x.style === 'italic' ? ' italic' : ''}${isStored(x.file) ? '' : ' (waiting for its file)'}`).join(' · ')}</p> : null}
         {err(`font-${role}`)}
-      </div>
+      </React.Fragment>
     )
   }
   const logoSlot = (slot: 'primary' | 'mark') => {
-    const a = view?.logos[slot]
+    const a = view?.logos[slot], what = slot === 'primary' ? 'Full logo' : 'Small mark'
     return (
-      <div className="brand-kit-logo" key={slot}>
-        <span className="brand-kit-label">{slot === 'primary' ? 'Logo' : 'Mark'}</span>
-        {a ? <span className="brand-kit-mask" role="img" aria-label={`${slot} logo`} style={{ aspectRatio: `${a.width ?? 4} / ${a.height ?? 1}`, WebkitMaskImage: `url("${assetHref(a.file)}")`, maskImage: `url("${assetHref(a.file)}")` }} /> : <span className="project-empty">PNG mask with transparency</span>}
-        <label className="project-link">{a ? 'Replace' : 'Upload'}<input type="file" hidden accept="image/png" onChange={(e) => { uploadLogo(slot, e.target.files?.[0]); e.target.value = '' }} /></label>
+      <React.Fragment key={slot}>
+        <div className="sx-f"><span>{what}</span><span className="sx-v">{a ? <><span className="sx-mask" role="img" aria-label={what} style={{ aspectRatio: `${a.width ?? 4} / ${a.height ?? 1}`, WebkitMaskImage: `url("${assetHref(a.file)}")`, maskImage: `url("${assetHref(a.file)}")` }} /><span className="sx-cut">{a.name}</span></> : <span className="sx-s">A PNG with a clear background</span>}
+          <label className="sx-b is-sm sx-push">{a ? 'Replace' : 'Upload'}<input type="file" className="sr-only" aria-label={`${a ? 'Replace' : 'Upload'} the ${what.toLowerCase()}`} accept="image/png" onChange={(e) => { uploadLogo(slot, e.target.files?.[0]); e.target.value = '' }} /></label></span></div>
         {err(`logo-${slot}`)}
-      </div>
+      </React.Fragment>
     )
   }
+  const stop = () => { setEditing(false); setErrors({}); setAdded([]) }
+  // Edit, Cancel and Save stand at the tab row's right end (CampaignPage.tsx).
+  const [end, setEnd] = useState<HTMLElement | null>(null)
+  useEffect(() => { setEnd(document.getElementById('studio-project-end')) }, [])
+  const buttons = editing ? <><button type="button" className="sx-b is-sm is-quiet" disabled={busy} onClick={stop}>Cancel</button><button type="button" className="sx-b is-sm is-main" disabled={busy || !view} onClick={() => void saveKit('form', k).then((ok) => { if (ok) stop() })}>{busy ? 'Saving…' : 'Save'}</button></>
+    : <button type="button" className="sx-b is-sm" onClick={() => setEditing(true)}>Edit</button>
 
   return (
-    <section className={`project-panel brand-kit${editing ? ' editing' : ''}`}>
-      <div className="project-section-head"><h2>Brand</h2><button className="project-link" onClick={() => setEditing(!editing)}>{editing ? 'Done' : 'Edit'}</button></div>
-      {!editing ? <Summary campaign={campaign} /> : !view ? <p className="project-empty">Loading the brand kit…</p> : (
-        <div className="brand-kit-form">
-          {view.needs.length ? <ul className="brand-kit-needs">{view.needs.map((n) => <li key={n}>{n}</li>)}</ul> : <p className="brand-kit-ready">Ready: static and motion ads can be made from this kit.</p>}
-          <div className="brand-kit-row">
-            <span className="brand-kit-label">Name</span>
-            <input aria-label="Brand name" value={k.name} onChange={(e) => edit({ name: e.target.value })} />
-          </div>
-          <div className="brand-kit-palette">
-            <span className="brand-kit-label">Palette</span>
+    <div className="sx-wrap sx-narrow sx-brand">
+      {end ? createPortal(buttons, end) : <div className="sx-row sx-foot">{buttons}</div>}
+      {!editing ? <Summary campaign={campaign} /> : !view ? <p className="sx-s" role="status">Opening the brand…</p> : (
+        <>
+          {err('form')}
+          {view.needs.length ? <div className="sx-note is-stack"><b>Still needed before ads can be made</b>{view.needs.map((n) => <span key={n}>{n}</span>)}</div> : <div className="sx-note"><Icon name="check" />Ready. Your agent makes ads from these colors, fonts and logos.</div>}
+          <Card title="Name"><input className="sx-in" aria-label="Brand name" value={k.name} onChange={(e) => edit({ name: e.target.value })} /></Card>
+          <Card title="Colors" action={<button type="button" className="sx-b is-sm is-quiet" onClick={addColor}><Icon name="plus" />Add a color</button>}>
             {tokens.map((t) => (
-              <div key={t} className="brand-kit-colour">
-                <input type="color" aria-label={`${t} color`} value={k.palette[t]} onChange={(e) => edit({ palette: { ...k.palette, [t]: e.target.value.toUpperCase() } })} />
-                <code>{t}</code><span>{k.palette[t]}</span>
-                <button aria-label={`Remove ${t}`} title={`Remove ${t}`} onClick={() => { const { [t]: _gone, ...rest } = k.palette; edit({ palette: rest }) }}><Icon name="close" size={14}/></button>
+              <div key={t} className="sx-row sx-color">
+                <input type="color" className="sx-sw" aria-label={`Change ${colorName(t)}`} value={k.palette[t]} onChange={(e) => edit({ palette: { ...k.palette, [t]: e.target.value.toUpperCase() } })} />
+                {added.includes(t) ? <input className="sx-in" aria-label="Color name" defaultValue={colorName(t)} onBlur={(e) => nameColor(t, e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }} /> : <span className="sx-main sx-t">{colorName(t)}</span>}
+                <input className="sx-in sx-hex" aria-label={`${colorName(t)}, color code`} key={k.palette[t]} defaultValue={k.palette[t]} spellCheck={false} onBlur={(e) => { const hex = e.target.value.trim(); if (/^#?[0-9a-f]{6}$/i.test(hex)) edit({ palette: { ...k.palette, [t]: `#${hex.replace('#', '').toUpperCase()}` } }); else e.target.value = k.palette[t]! }} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }} />
+                <button type="button" className="sx-ib" aria-label={`Remove ${colorName(t)}`} title={`Remove ${colorName(t)}`} onClick={() => { const { [t]: _gone, ...rest } = k.palette; edit({ palette: rest }) }}><Icon name="close" /></button>
               </div>
             ))}
-            <button className="project-link" onClick={() => { const t = window.prompt('Color name (a name like warmGround)')?.trim(); if (t && /^[A-Za-z][A-Za-z0-9_-]{0,40}$/.test(t)) edit({ palette: { ...k.palette, [t]: '#888888' } }) }}>Add color</button>
-          </div>
-          <div className="brand-kit-fonts">{fontRole('serif')}{fontRole('sans')}</div>
-          <div className="brand-kit-logos">
-            {logoSlot('primary')}{logoSlot('mark')}
-            <div className="brand-kit-logo-on">
-              <span className="brand-kit-label">Logo color on each ground</span>
-              {tokens.map((g) => (
-                <label key={g}><code>{g}</code>
-                  <StudioSelect size="normal" aria-label={`Logo color on ${g}`} value={k.logoOn[g] ?? ''} onChange={v => { const { [g]: _old, ...rest } = k.logoOn; edit({ logoOn: v ? { ...rest, [g]: v } : rest }) }}>
-                    <option value="">no logo</option>
-                    {tokens.filter((t) => t !== g).map((t) => <option key={t} value={t}>{t}</option>)}
-                  </StudioSelect>
-                </label>
-              ))}
-            </div>
-          </div>
-          <div className="brand-kit-actions"><button className="project-new" disabled={busy} onClick={() => void saveKit('form', k)}>Save brand</button>{err('form')}</div>
-          <div className="brand-kit-rules">
-            <span className="brand-kit-label">Brand rules (JSON)</span>
-            <p className="project-empty">Template roles, the brand check&apos;s rules, the motion rules and the sound library. A brand folder&apos;s brand.json, fonts.json, rules.json or sound.json can be pasted here too (or several under their file names).</p>
-            <textarea spellCheck={false} value={rules} onChange={(e) => setRules(e.target.value)} />
-            <div className="brand-kit-actions"><button className="project-new" disabled={busy} onClick={saveRules}>Save rules</button>{err('rules')}</div>
-          </div>
-        </div>
+          </Card>
+          <Card title="Fonts">{fontRole('serif')}{fontRole('sans')}</Card>
+          <Card title="Logos">{logoSlot('primary')}{logoSlot('mark')}
+            {tokens.length ? <p className="sx-s sx-gap">Logo color on each background</p> : null}
+            {tokens.map((g) => (
+              <div className="sx-f" key={g}><span className="sx-cut">{colorName(g)}</span><span className="sx-v">
+                <StudioSelect size="normal" aria-label={`Logo color on ${colorName(g)}`} value={k.logoOn?.[g] ?? ''} onChange={(v) => { const { [g]: _old, ...rest } = k.logoOn ?? {}; edit({ logoOn: v ? { ...rest, [g]: v } : rest }) }}>
+                  <option value="">No logo here</option>
+                  {tokens.filter((t) => t !== g).map((t) => <option key={t} value={t}>{colorName(t)}</option>)}
+                </StudioSelect></span></div>
+            ))}
+          </Card>
+          <Card title="Brand rules" action={<button type="button" className="sx-b is-sm is-quiet" onClick={() => setRulesOpen(true)}>Edit as text</button>}><p className="sx-s">What the brand check looks for, how things move, and the sounds to use. Your agent writes these from your brand guide.</p></Card>
+        </>
       )}
-    </section>
+      {rulesOpen ? <Modal title="Brand rules" description="Most people ask the agent to change these. You can also paste a brand folder’s files here." close={() => setRulesOpen(false)} wide className="sx-dialog">
+        <textarea className="sx-in is-area sx-rules" aria-label="Brand rules" data-autofocus="" spellCheck={false} value={rules} onChange={(e) => setRules(e.target.value)} />{err('rules')}
+        <div className="modal-actions"><button type="button" className="sx-b" disabled={busy} onClick={() => setRulesOpen(false)}>Cancel</button><button type="button" className="sx-b is-main" disabled={busy} onClick={saveRules}>Save rules</button></div></Modal> : null}
+    </div>
   )
 }

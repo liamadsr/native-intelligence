@@ -189,7 +189,7 @@ export function BrowserPanel({ add, disabled, notify }: { add: (item: BrowserIte
       if (l.status === 'ask') items.push({ label: 'Allow access', run: () => void allow(p) });
       if (l.mode === 'kept' && l.status === 'ready') items.push({ label: 'Refresh', run: () => { open(p.id); setReload(n => n + 1); } });
       if (l.mode === 'session' || l.status === 'missing') items.push({ label: 'Choose it again…', run: () => void chooseAgain(p) });
-      items.push({ separator: true }, { label: 'Remove from the Browser', danger: true, run: () => void removeLocal(p), confirm: { text: `Remove “${p.name}” from the Browser? The folder and its files stay where they are.`, action: 'Remove' } });
+      items.push({ separator: true }, { label: 'Remove from your media', danger: true, run: () => void removeLocal(p), confirm: { title: `Remove “${p.name}”?`, text: 'It goes from your media here. The folder and its files stay where they are.', action: 'Remove' } });
     }
     openMenu(event as unknown as React.MouseEvent, items);
   };

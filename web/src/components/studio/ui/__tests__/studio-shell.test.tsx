@@ -223,16 +223,16 @@ describe('the Studio in a card', () => {
     expect(onPlace).toHaveBeenLastCalledWith({ videoId: ID, title: project.title, page: 'overview', studioProject: { id: 'camp-fernhill', title: 'Fernhill spring' } })
     // The project's place: its page.
     await act(async () => trail.querySelector<HTMLButtonElement>('[data-studio-crumb="project"]')!.click())
-    await vi.waitFor(() => { if (!host!.querySelector('.project-page .project-section')) throw new Error('no project page yet') }, { timeout: 10_000 })
+    await vi.waitFor(() => { if (!host!.querySelector('.project-page [data-video-open]')) throw new Error('no project page yet') }, { timeout: 10_000 })
     await settle()
     expect(main().querySelector('[data-studio-rail]')).toBeNull()
     expect(crumbs()).toEqual(['Fernhill spring'])
-    expect(trail.querySelector('[aria-label="Studio project name: Fernhill spring. Rename"]')).not.toBeNull()
+    expect(trail.querySelector('[aria-label="Project name: Fernhill spring. Rename"]')).not.toBeNull()
     expect(right.querySelector('[data-studio-new="video"]')!.textContent).toBe('New video')
     expect(right.querySelector('button[aria-label="Undo (⌘Z)"]')).toBeNull()
     // No title row in the page: the header names it.
     expect(host!.querySelector('.project-page h1')).toBeNull()
-    expect(host!.querySelector('.project-count')!.textContent).toBe('1 video')
+    expect([...document.querySelectorAll('[data-detail-tablist][aria-label="Project"] [role="tab"]')].map(t => t.textContent)).toEqual(['Videos1', 'Cast', 'Brand', 'Notes'])
     expect(onPlace).toHaveBeenLastCalledWith(expect.objectContaining({ page: 'project', studioProject: { id: 'camp-fernhill', title: 'Fernhill spring' } }))
     // The card's title still goes back to the Studio's home, which takes the whole header: the project's name and its
     // New video go with its page.
@@ -248,7 +248,7 @@ describe('the Studio in a card', () => {
     filed = true
     const onPlace = vi.fn()
     await inCard({ studioProjectId: 'camp-fernhill', ask: 1, onPlace })
-    await vi.waitFor(() => { if (!host!.querySelector('.project-page .project-section')) throw new Error('no project page yet') }, { timeout: 20_000 })
+    await vi.waitFor(() => { if (!host!.querySelector('.project-page [data-video-open]')) throw new Error('no project page yet') }, { timeout: 20_000 })
     await settle()
     expect(crumbs()).toEqual(['Fernhill spring'])
     expect(main().querySelector('[data-studio-rail]')).toBeNull()
