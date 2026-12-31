@@ -182,7 +182,7 @@ export function Timeline({selectedBeatIds=[], selectBeats, recordBeats, recordin
     const results=run([call],kind==='kinetic'?'Captions added, word by word':`${layerKindInfo[kind].label} added. Change it on the right`);
     const added=results?.[0] as {id?:string;ids?:string[]}|undefined;if(added?.id){selectLayer?.(added.id);showInspector?.();}};
   const addTransitionHere=(kind:TransitionKind)=>{
-    if(run([{op:'add_transition',args:{at,kind}}],`${transitionKinds.find(item=>item.id===kind)!.label} added at the playhead · it's editable automation on the picture`)){
+    if(run([{op:'add_transition',args:{at,kind}}],`${transitionKinds.find(item=>item.id===kind)!.label} is at the playhead now`)){
       const shown:AutomationParam=kind==='zoom-punch'?'zoom':kind.startsWith('whip-left')||kind==='whip-right'?'shiftX':kind.startsWith('whip')?'shiftY':kind==='blur'?'blur':kind==='spin'?'rotate':'opacity';
       setTrackParams(current=>({...current,video:shown}));}};
   const pictureParam=(trackParams.video??'zoom') as AutomationParam|'off',audioParam=trackParams.audio??'volume';

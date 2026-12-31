@@ -12,7 +12,7 @@ import { familyOf, type FontFace } from '@/lib/studio/engine/font-faces';
 import { EditorProjectSchema, parseEditorProject, defaultPresentation, neutralMotion, type EditorAsset, type EditorClip, type EditorPreset, type EditorProject, type EditorZoom, type MotionTrack } from '@/lib/studio/engine/contracts';
 import { normalizeProjectZooms, projectDuration, scheduleProject } from '@/lib/studio/engine/timeline';
 import { bladeAll, bladeClips, deleteSelection, moveClips, rippleDelete, rippleTrim } from '@/lib/studio/engine/storyline';
-import { setShotRange } from '@/lib/studio/engine/shots';
+import { hasShots, setShotRange } from '@/lib/studio/engine/shots';
 import type { AdStatus, AppProfileSummary, CampaignSummary, EditorJob } from '@/lib/studio/engine/api';
 import { bootstrap, importFile, remove as removeRequest, request, saveProject } from './client';
 import { toast } from '@/lib/toast';
@@ -530,7 +530,7 @@ export function App({ openVideoId = null, openPage, openStudioProjectId = null, 
   const showInspector=(next?:InspectorTab)=>{if(next)setTab(next);setPanel('settings');};
   /** The ⋯ menu's Cursor: the edit page, nothing picked that would fill the inspector instead, and the inspector open on the cursor's settings. */
   const showCursor=()=>{if(page!=='edit')setPage('edit');selectItems([]);setSelectedBeatIds([]);setFocusMode(false);showInspector('cursor');};
-  const addZoom=()=>{if(!project)return;change(p=>addZoomBump(p,frame,projectDuration(p)));setAutomationView(true);say('There’s a zoom here now. Change it on the Clips row’s curve');};
+  const addZoom=()=>{if(!project)return;change(p=>addZoomBump(p,frame,projectDuration(p)));setAutomationView(true);say(hasShots(project)?'There’s a zoom here now. Change it on the Zoom curve, on the picture’s row':'There’s a zoom here now. Undo takes it out. To set one by hand, pick the clip and press Zoom in');};
   const reorder=(source:string,target:string)=>{if(source===target)return;change(p=>{const from=p.clips.findIndex(c=>c.id===source),to=p.clips.findIndex(c=>c.id===target);if(from<0||to<0)return p;return moveClips(p,[source],to);});};
   const openProject=async(projectId:string)=>{const token=++projectOpenSeq.current,navToken=navigationSeq.current;pause();setBusy('Opening video');try{const data=await request<{project:EditorProject;projectDigest:string}>(`/api/account/studio/projects/${encodeURIComponent(projectId)}`);if(token!==projectOpenSeq.current||navToken!==navigationSeq.current)return false;load(data.project,data.projectDigest);setBusy(null);localStorage.removeItem(draftKey);setDialog(null);setPendingProject(null);return true;}catch(e){if(token===projectOpenSeq.current&&navToken===navigationSeq.current)say(errorText(e),true);return false;}finally{if(token===projectOpenSeq.current&&navToken===navigationSeq.current)setBusy(null);}};
   const openRecordingProject=(next:EditorProject)=>{load(next,null);setSaved('');setTab('transcript');setImportedSource({assetId:next.assets[0]!.id,token:id()});setPendingRecording(null);setPendingProject(null);setDialog(null);const asset=next.assets[0]!;if(!transcription.retarget(asset,next)&&!next.transcripts.some(t=>t.assetId===asset.id)&&asset.hasAudio)transcription.start(asset,transcriptionTarget(next,asset.id));};
