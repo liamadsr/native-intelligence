@@ -17,7 +17,7 @@ extension PreviewServer {
         "PhSettings": [.settings(.main)], "PhMe": [.settings(.me)], "PhNotify": [.settings(.notifications)], "PhQuiet": [.settings(.main)],
         "PhSignOut": [.settings(.main)], "PhConnected": [.settings(.connected)], "PhSide": [.settings(.side)], "PhPhoneSettings": [.settings(.phone)],
         "PhModel": [.settings(.main)], "PhSpeech": [.settings(.speech)], "PhSpeechLang": [.settings(.speech)], "PhSpeechGet": [.settings(.speech)],
-        "PhPersonal": [.settings(.emptySpace)], "PhSpeechNo": [.settings(.speech)],
+        "PhSpeechNo": [.settings(.speech)],
     ]
 }
 #endif

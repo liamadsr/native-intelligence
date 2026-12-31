@@ -50,7 +50,7 @@ extension PreviewServer {
             Answer("GET", "/api/account/email/lanes", "{\"lanes\":[],\"threads\":[\(rows.joined(separator: ","))],\"tidied_at\":\"\(at(6))\",\"more\":false,\"unread_asks\":0,\"settings\":{}}"),
             Answer("POST", "/api/account/email/auto-archive/b1/undo", #"{"restored":19,"failed":0,"gone":0}"#),
             Answer("POST", "/api/account/email/scheduled", #"{"scheduled":{"id":"s1"}}"#),
-            Answer("GET", "/api/oauth/status", "{\"accounts\":[{\"id\":\"m1\",\"capability\":\"email\",\"account_email\":\"alex@fernhill.example\",\"is_enabled\":true,\"is_primary\":true,\"workspace_ids\":[\"\(workspace.uuidString.lowercased())\"]}]}"),
+            Answer("GET", "/api/oauth/status", "{\"accounts\":[{\"id\":\"m1\",\"provider\":\"google\",\"capability\":\"email\",\"account_email\":\"alex@fernhill.example\",\"is_enabled\":true,\"is_primary\":true,\"workspace_ids\":[\"\(workspace.uuidString.lowercased())\"]}]}"),
             Answer("GET", "/api/account/email/threads/t1", """
             {"threadId":"t1","accountId":"m1","mailboxEmail":"alex@fernhill.example","subject":"Wedding flowers, June 12","trust":null,"contact":{"id":"c1","full_name":"Nora Whitfield","email":"nora@whitfield.example"},
             "messages":[{"id":"msg1","from":{"name":"Nora Whitfield","email":"nora@whitfield.example"},"to":[{"name":"Alex Rivera","email":"alex@fernhill.example"}],"cc":[],"subject":"Wedding flowers, June 12","date":"\(at(8, 2))","isDraft":false,

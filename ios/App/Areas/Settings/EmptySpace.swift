@@ -7,6 +7,9 @@ final class EmptySpaceCheck: ObservableObject {
 
     /// Says so only once everything has answered: a read that failed is not an empty space.
     func look(messages: Int) async {
+        #if DEBUG
+        if PreviewServer.on { isEmpty = PreviewServer.value("-previewPage") == "PhPersonal"; return }
+        #endif
         let space = WorkspaceService.shared.workspaceId
         isEmpty = false
         guard messages == 0, WorkspaceService.shared.workspaces.count > 1, let space else { return }
