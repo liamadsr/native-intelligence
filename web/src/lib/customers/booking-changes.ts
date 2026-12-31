@@ -268,6 +268,31 @@ export async function ownerMoveBooking(
   }
 }
 
+/** What a cancelled booking leaves behind goes: its calendar event, its reminders, its quote open again. Never throws. */
+export async function afterCancelled(supabase: SupabaseClient, booking: CustomerBooking, nowIso: string, deps: Pick<BookingChangeDeps, 'deleteEvent'> = {}): Promise<'deleted' | 'none' | 'stuck'> {
+  let calendar: 'deleted' | 'none' | 'stuck' = 'none'
+  if (booking.calendarEventId) {
+    try {
+      // A link's booking's guest is on its event: the provider tells them.
+      const link = booking.origin === 'link' ? { accountId: booking.calendarAccountId ?? undefined, notifyAttendees: true } : undefined
+      await (deps.deleteEvent ?? ((userId: string, eventId: string) => deleteCalendarEvent(userId, eventId, link)))(booking.ownerUserId, booking.calendarEventId)
+      calendar = 'deleted'
+    } catch (err) {
+      console.warn('[bookings] calendar delete failed:', err instanceof Error ? err.message : String(err))
+      calendar = 'stuck'
+    }
+  }
+  await remindersCancelled(supabase, { workspaceId: booking.workspaceId, bookingId: booking.id, nowIso }).catch((err) =>
+    console.warn('[bookings] reminders not cancelled:', err instanceof Error ? err.message : String(err)),
+  )
+  if (booking.quoteId) {
+    await reopenQuote(supabase, booking.workspaceId, booking.quoteId, nowIso).catch((err) =>
+      console.warn('[bookings] quote not reopened:', err instanceof Error ? err.message : String(err)),
+    )
+  }
+  return calendar
+}
+
 /** cancel_booking (see the header). Never throws on a refusal; throws on a failed read. */
 export async function ownerCancelBooking(
   supabase: SupabaseClient,
@@ -295,26 +320,7 @@ export async function ownerCancelBooking(
   // Its time as it was cancelled (a move may have landed since it was read).
   const label = slotLabel(cancelled.startsAt, zone)
 
-  let calendar: 'deleted' | 'none' | 'stuck' = 'none'
-  if (booking.calendarEventId) {
-    try {
-      // A link's booking's guest is on its event: the provider tells them.
-      const link = booking.origin === 'link' ? { accountId: booking.calendarAccountId ?? undefined, notifyAttendees: true } : undefined
-      await (deps.deleteEvent ?? ((userId: string, eventId: string) => deleteCalendarEvent(userId, eventId, link)))(booking.ownerUserId, booking.calendarEventId)
-      calendar = 'deleted'
-    } catch (err) {
-      console.warn('[bookings] calendar delete failed:', err instanceof Error ? err.message : String(err))
-      calendar = 'stuck'
-    }
-  }
-  await remindersCancelled(supabase, { workspaceId: booking.workspaceId, bookingId: booking.id, nowIso }).catch((err) =>
-    console.warn('[bookings] reminders not cancelled:', err instanceof Error ? err.message : String(err)),
-  )
-  if (booking.quoteId) {
-    await reopenQuote(supabase, booking.workspaceId, booking.quoteId, nowIso).catch((err) =>
-      console.warn('[bookings] quote not reopened:', err instanceof Error ? err.message : String(err)),
-    )
-  }
+  const calendar = await afterCancelled(supabase, booking, nowIso, deps)
 
   let texted = false
   if (args.tellCustomer) {

@@ -549,6 +549,36 @@ begin
 end;
 $$;
 
+-- The owner takes two at one time: this booking has the hour with no claim of its own (the other's claim keeps it shut).
+create or replace function public.website_take_both(p_id uuid, p_booking jsonb, p_starts_at timestamptz, p_ends_at timestamptz)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  w public.website_booking%rowtype;
+begin
+  select * into w from public.website_booking where id = p_id for update;
+  if not found or w.clash is null then return jsonb_build_object('status', 'changed'); end if;
+  if w.booking_id is not null then
+    -- It had another hour, and its customer moved to this one.
+    update public.meeting_booking set starts_at = p_starts_at, ends_at = p_ends_at, updated_at = now() where id = w.booking_id and state = 'confirmed';
+    if not found then return jsonb_build_object('status', 'changed'); end if;
+    delete from public.host_time_claim where booking_id = w.booking_id;
+  else
+    perform public.write_meeting_booking(p_booking, '{}'::uuid[], null);
+  end if;
+  update public.website_booking
+    set state = 'booked', booking_id = coalesce(w.booking_id, (p_booking->>'id')::uuid), clash = null, starts_at = p_starts_at, ends_at = p_ends_at, updated_at = now()
+    where id = p_id;
+  perform public.website_booking_compare(p_id);
+  return jsonb_build_object('status', 'booked');
+end;
+$$;
+revoke all on function public.website_take_both(uuid, jsonb, timestamptz, timestamptz) from public, anon, authenticated;
+grant execute on function public.website_take_both(uuid, jsonb, timestamptz, timestamptz) to service_role;
+
 -- Let a held time go. Never a booking.
 create or replace function public.website_release(p_connection uuid, p_reference text)
 returns boolean

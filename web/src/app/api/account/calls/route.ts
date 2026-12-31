@@ -5,7 +5,7 @@ import { getServiceClient } from '@/lib/supabase/service'
 import { locateAddress } from '@/lib/customer-calls/geo'
 import { isAdmin } from '@/lib/customer-calls/owner'
 import { readCallsPage } from '@/lib/customer-calls/page'
-import { readCallSettings, writeCallSettings } from '@/lib/customer-calls/store'
+import { readCallSettings, writeCallSettings, writeJobsPerDay } from '@/lib/customer-calls/store'
 import { DEFAULT_CALL_HOURS, parseCallHoursPatch, parseCallSettingsPatch } from '@/lib/customer-calls/types'
 import { activeBusinessNumber, rewireBusinessNumber } from '@/lib/customers/numbers'
 import { businessName, businessOwnerUserId, getBusinessProfile, upsertBusinessProfile } from '@/lib/customers/store'
@@ -71,6 +71,7 @@ export async function PATCH(request: NextRequest): Promise<Response> {
     }
     // Their own client: the workspace's row rules have the last word.
     if (!(await writeCallSettings(auth.supabase, workspaceId, next))) return forbidden('Only workspace admins can change the calls settings')
+    if (body?.per_day !== undefined || (next.on && !current.on)) await writeJobsPerDay(db, workspaceId, next.per_day)
     return NextResponse.json(await readCallsPage(db, { workspaceId, userId: auth.user.id, canEdit: true }))
   } catch (err) {
     console.error('[calls-settings] save failed:', err instanceof Error ? err.message : err)

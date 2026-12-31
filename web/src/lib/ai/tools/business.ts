@@ -181,7 +181,7 @@ export function createBusinessTools(userId: string, _supabase: SupabaseClient, w
 
     update_business_profile: tool({
       description:
-        "Change what the business's customers are told and when jobs can be booked: business_name, customer_facts (services, prices, area, FAQ: the customers' assistant knows only this), time_zone, booking_days, booking_start / booking_end, slot_minutes, lead_hours, horizon_days, booking_kind (\"pickup\"), booking_slug (the public booking link) and reminders (the day-before reminder texts to customers, on by default). Only what the person told you. Give only the fields that change.",
+        "Change what the business's customers are told and when jobs can be booked: business_name, customer_facts (services, prices, area, FAQ: the customers' assistant knows only this), time_zone, booking_days, booking_start / booking_end, slot_minutes, lead_hours, horizon_days, jobs_per_day (the most jobs in one day, however they are booked), booking_kind (\"pickup\"), booking_slug (the public booking link) and reminders (the day-before reminder texts to customers, on by default). Only what the person told you. Give only the fields that change.",
       inputSchema: z.object({
         business_name: z.string().optional(),
         customer_facts: z.string().max(8000).optional().describe('The whole text customers may be told; replaces the old one'),
@@ -190,6 +190,7 @@ export function createBusinessTools(userId: string, _supabase: SupabaseClient, w
         booking_start: z.string().optional().describe('First slot of the day, e.g. "09:00" or "9am"'),
         booking_end: z.string().optional().describe('When the last slot must end, e.g. "17:00"'),
         slot_minutes: z.number().int().optional().describe('How long one job takes, 15 to 480'),
+        jobs_per_day: z.number().int().nullable().optional().describe('The most jobs in one day, by phone, website, booking page and by hand together; null for no limit'),
         lead_hours: z.number().int().optional().describe('How far ahead a job must be booked, in hours'),
         horizon_days: z.number().int().optional().describe('How far out jobs can be booked, in days'),
         booking_kind: z.string().optional().describe('The job word customers see: "pickup", "visit"'),

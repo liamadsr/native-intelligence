@@ -16,8 +16,8 @@ export type QuoteSource = (typeof QUOTE_SOURCES)[number]
 export const QUOTE_STATUSES = ['new', 'sent', 'accepted', 'declined', 'booked', 'done', 'cancelled'] as const
 export type QuoteStatus = (typeof QUOTE_STATUSES)[number]
 
-/** A customer's way in (meeting_booking.channel): by text, on the booking page, by a call, or the owner. */
-export const BOOKING_SOURCES = ['sms', 'link', 'phone', 'owner'] as const
+/** A customer's way in (meeting_booking.channel): by text, on the booking page, by a call, the owner, or on the business's own website (migration 761). */
+export const BOOKING_SOURCES = ['sms', 'link', 'phone', 'owner', 'website'] as const
 export type BookingSource = (typeof BOOKING_SOURCES)[number]
 
 export const BOOKING_STATES = ['requested', 'confirmed', 'declined', 'expired', 'cancelled'] as const
@@ -98,6 +98,8 @@ export interface BusinessProfile {
   bookingSlug: string | null
   /** The bookable hours by weekday (Sunday first) when they are more than one range a day (the job link's own); null: bookingDays from bookingStart to bookingEnd. */
   bookingWeekly?: DayRange[][] | null
+  /** The most jobs a day may have, whoever books them (the job link's daily_cap); null: no limit. */
+  dailyCap?: number | null
   /** Text customers a reminder the day before a booked job or meeting (migration 472). On unless the owner turns it off. */
   reminders: boolean
 }
@@ -119,6 +121,8 @@ export interface CustomerBooking {
   endsAt: string
   customerName: string
   customerPhone: string | null
+  /** The address they gave (a booking on the business's website). */
+  customerEmail?: string | null
   address: string | null
   note: string | null
   state: BookingState

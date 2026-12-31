@@ -55,6 +55,8 @@ export const DEFAULT_BOOKING_RULES: Pick<BusinessProfile, 'bookingDays' | 'booki
 export type BookingRules = typeof DEFAULT_BOOKING_RULES & {
   /** The job link's hours when they are more than one range a day (Sunday first); else bookingDays from bookingStart to bookingEnd. */
   weekly?: DayRange[][] | null
+  /** The most jobs a day may have, however they were booked (the job link's daily_cap); none: no limit. */
+  dailyCap?: number | null
 }
 
 // The zone arithmetic lives with the availability engine; its callers here keep their import.
@@ -139,6 +141,7 @@ export async function bookingSetup(supabase: SupabaseClient, business: { workspa
         horizonDays: profile.horizonDays,
         bookingKind: profile.bookingKind,
         ...(profile.bookingWeekly ? { weekly: profile.bookingWeekly } : {}),
+        ...(profile.dailyCap ? { dailyCap: profile.dailyCap } : {}),
       }
     : DEFAULT_BOOKING_RULES
   return { rules, timeZone, profile }
@@ -163,7 +166,42 @@ export interface FindOpenSlotsDeps {
   listEvents?: typeof listCalendarEventsUnified
   now?: () => number
   /** What a move leaves behind: the booking being moved (its claim too) and its own calendar event never block its new time. */
-  except?: { bookingId?: string | null; eventId?: string | null }
+  except?: { bookingId?: string | null; eventId?: string | null; websiteBookingId?: string | null }
+  /** The limit on a day's jobs when the job link has none (a call's own rule). */
+  dailyCap?: number
+}
+
+/** The local day an instant falls on, as instants. Pure. */
+export function dayBounds(at: string, timeZone: string): { start: string; end: string } {
+  const d = localDate(Date.parse(at), timeZone)
+  return { start: new Date(zonedTime(d, '00:00', timeZone)).toISOString(), end: new Date(zonedTime(addDays(d, 1), '00:00', timeZone)).toISOString() }
+}
+
+/** "2027-01-02", the local day an instant falls on. Pure. */
+export function localDay(at: string | number, timeZone: string): string {
+  const d = localDate(typeof at === 'number' ? at : Date.parse(at), timeZone)
+  return `${d.y}-${String(d.m).padStart(2, '0')}-${String(d.d).padStart(2, '0')}`
+}
+
+/** What a booking's write is held to: the day it falls on and the job link's limit, or nothing. Pure. */
+export function dayLimit(at: string, timeZone: string, rules: Pick<BookingRules, 'dailyCap'>): { start: string; end: string; cap: number } | undefined {
+  return rules.dailyCap ? { ...dayBounds(at, timeZone), cap: rules.dailyCap } : undefined
+}
+
+/** The times the business's website holds just now (migration 761): each counts as one of its day's jobs. Throws on a failed read. */
+async function websiteHolds(supabase: SupabaseClient, business: { workspaceId: string; ownerUserId: string }, range: { from: string; to: string }, now: number, except?: string | null): Promise<string[]> {
+  const { data, error } = await supabase
+    .from('host_time_claim')
+    .select('starts_at, website_booking_id')
+    .eq('host_user_id', business.ownerUserId)
+    .eq('workspace_id', business.workspaceId)
+    .eq('kind', 'hold')
+    .not('website_booking_id', 'is', null)
+    .gt('expires_at', new Date(now).toISOString())
+    .gte('starts_at', range.from)
+    .lt('starts_at', range.to)
+  if (error) throw new Error(`Held times could not be read: ${error.message}`)
+  return ((data ?? []) as Array<{ starts_at: string; website_booking_id: string }>).filter((h) => h.website_booking_id !== except).map((h) => h.starts_at)
 }
 
 /**
@@ -176,28 +214,41 @@ export async function findOpenSlots(
   business: { workspaceId: string; ownerUserId: string },
   range: { fromDate?: string | null; days?: number; max?: number; all?: boolean } = {},
   deps: FindOpenSlotsDeps = {},
-): Promise<{ slots: OpenSlot[]; timeZone: string; rules: BookingRules }> {
+): Promise<{ slots: OpenSlot[]; timeZone: string; rules: BookingRules; fullDays: string[] }> {
   const now = (deps.now ?? Date.now)()
   const setup = await bookingSetup(supabase, business)
   // The calendar is read over exactly the days asked for (never past the
   // horizon), strictly: a calendar that can't be read throws, so no time is
   // ever offered as free on a failed read.
   const window = slotWindow(range, setup, now)
-  if (!window) return { slots: [], timeZone: setup.timeZone, rules: setup.rules }
+  const cap = setup.rules.dailyCap ?? deps.dailyCap
+  const rules = cap ? { ...setup.rules, dailyCap: cap } : setup.rules
+  if (!window) return { slots: [], timeZone: setup.timeZone, rules, fullDays: [] }
   const timeMin = new Date(window.from).toISOString()
   const timeMax = new Date(window.to).toISOString()
-  const exceptClaims = deps.except?.bookingId ? { bookingId: deps.except.bookingId } : undefined
-  const [events, bookings] = await Promise.all([
+  const exceptClaims = claimsLeftOut(deps.except)
+  const [events, bookings, holds] = await Promise.all([
     (deps.listEvents ?? listCountedEvents)(business.ownerUserId, { timeMin, timeMax, maxResults: 500, workspaceId: business.workspaceId, strict: true, exceptClaims }),
     liveBookingsBetween(supabase, business.workspaceId, business.ownerUserId, timeMin, timeMax),
+    cap ? websiteHolds(supabase, business, { from: timeMin, to: timeMax }, now, deps.except?.websiteBookingId) : [],
   ])
   // A request the owner never answered lapses with its approval: its slot is open again.
   const staleBefore = now - BOOKING_REQUEST_TTL_MS
   const live = bookings.filter((b) => b.id !== deps.except?.bookingId && (b.state === 'confirmed' || Date.parse(b.createdAt) > staleBefore))
   const busy = busyBlocks(deps.except?.eventId ? events.filter((e) => e.id !== deps.except?.eventId) : events, timeMin, timeMax)
-  const slots = openSlots({ rules: setup.rules, timeZone: setup.timeZone, now, busy, bookings: live, ...range })
-  return { slots, timeZone: setup.timeZone, rules: setup.rules }
+  // A day with its fill of jobs is closed, whoever took them: by phone, on the website, on the booking page, by hand.
+  const jobs = new Map<string, number>()
+  if (cap) for (const at of [...live.filter((b) => b.origin === 'customer').map((b) => b.startsAt), ...holds]) jobs.set(localDay(at, setup.timeZone), (jobs.get(localDay(at, setup.timeZone)) ?? 0) + 1)
+  const fullDays = [...jobs].filter(([, n]) => !!cap && n >= cap).map(([day]) => day)
+  const closed = fullDays.map((day) => dayBounds(new Date(zonedTime(parseDayKey(day)!, '12:00', setup.timeZone)).toISOString(), setup.timeZone))
+  const slots = openSlots({ rules, timeZone: setup.timeZone, now, busy: [...busy, ...closed], bookings: live, ...range })
+  return { slots, timeZone: setup.timeZone, rules, fullDays }
 }
+
+const claimsLeftOut = (except: FindOpenSlotsDeps['except']) =>
+  except?.bookingId || except?.websiteBookingId
+    ? { ...(except.bookingId ? { bookingId: except.bookingId } : {}), ...(except.websiteBookingId ? { websiteBookingId: except.websiteBookingId } : {}) }
+    : undefined
 
 /** Whether `startIso` is one of the open slots right now; its slot when it is. */
 export async function openSlotAt(
@@ -205,15 +256,14 @@ export async function openSlotAt(
   business: { workspaceId: string; ownerUserId: string },
   startIso: string,
   deps: FindOpenSlotsDeps = {},
-): Promise<{ slot: OpenSlot | null; timeZone: string; rules: BookingRules }> {
+): Promise<{ slot: OpenSlot | null; timeZone: string; rules: BookingRules; full?: boolean }> {
   const at = Date.parse(startIso)
   if (!Number.isFinite(at)) return { slot: null, ...(await bookingSetup(supabase, business)) }
   const now = (deps.now ?? Date.now)()
   const setup = await bookingSetup(supabase, business)
-  const day = localDate(at, setup.timeZone)
-  const found = await findOpenSlots(supabase, business, { fromDate: `${day.y}-${String(day.m).padStart(2, '0')}-${String(day.d).padStart(2, '0')}`, days: 1 }, { ...deps, now: () => now })
+  const found = await findOpenSlots(supabase, business, { fromDate: localDay(at, setup.timeZone), days: 1 }, { ...deps, now: () => now })
   const slot = found.slots.find((s) => Date.parse(s.start) === at) ?? null
-  return { slot, timeZone: found.timeZone, rules: found.rules }
+  return { slot, timeZone: found.timeZone, rules: found.rules, full: found.fullDays.includes(localDay(at, setup.timeZone)) }
 }
 
 /**
@@ -238,7 +288,7 @@ export async function isSlotFree(
   const timeMax = new Date(to + DAY_MS).toISOString()
   const exceptBookingId = slot.exceptBookingId ?? deps.except?.bookingId
   // The booking's own claim on the owner's time isn't in its way.
-  const exceptClaims = exceptBookingId ? { bookingId: exceptBookingId } : undefined
+  const exceptClaims = claimsLeftOut({ ...deps.except, bookingId: exceptBookingId })
   const [events, bookings] = await Promise.all([
     (deps.listEvents ?? listCountedEvents)(business.ownerUserId, { timeMin, timeMax, maxResults: 500, workspaceId: business.workspaceId, strict: true, exceptClaims }),
     liveBookingsBetween(supabase, business.workspaceId, business.ownerUserId, slot.start, slot.end),

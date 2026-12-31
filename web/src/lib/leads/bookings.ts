@@ -59,6 +59,6 @@ export function linkBookingLead(b: { workspaceId: string; hostUserId: string; co
 }
 
 /** A customer's job, booked on the owner's yes. Pure. */
-export function jobBookingLead(b: { workspaceId: string; ownerUserId: string; contactId: string | null; customerName: string; customerPhone: string | null; kind: string; startsAt: string; origin?: string }): BookedHere {
-  return { workspaceId: b.workspaceId, userId: b.ownerUserId, contactId: b.contactId, name: b.customerName, email: null, phone: b.customerPhone, what: b.kind, startsAt: b.startsAt, kind: b.origin === 'link' ? 'call' : 'job', told: true }
+export function jobBookingLead(b: { workspaceId: string; ownerUserId: string; contactId: string | null; customerName: string; customerPhone: string | null; customerEmail?: string | null; kind: string; startsAt: string; origin?: string }): BookedHere {
+  return { workspaceId: b.workspaceId, userId: b.ownerUserId, contactId: b.contactId, name: b.customerName, email: b.customerEmail ?? null, phone: b.customerPhone, what: b.kind, startsAt: b.startsAt, kind: b.origin === 'link' ? 'call' : 'job', told: true }
 }

@@ -21,7 +21,7 @@ beforeEach(() => {
 
 it('books', async () => {
   m.confirm.mockResolvedValue({ success: true })
-  expect(await save()).toEqual({ status: 'booked', bookingId: 'b-1', quoteId: 'q-1' })
+  expect(await save()).toEqual({ status: 'booked', bookingId: 'b-1', quoteId: 'q-1', contactId: 'p-1' })
   expect(m.move).not.toHaveBeenCalled()
 })
 

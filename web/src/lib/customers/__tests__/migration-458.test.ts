@@ -45,7 +45,8 @@ describe('migration 458', () => {
   it('checks the quote and booking values the app writes', () => {
     expect(BODY).toContain(`check (source in (${list(QUOTE_SOURCES)}))`)
     expect(BODY).toContain(`check (status in (${list(QUOTE_STATUSES)}))`)
-    expect(BODY).toContain(`customer_booking_source_check check (source in (${list(BOOKING_SOURCES)}))`)
+    // 'website' came with 761, on meeting_booking.channel.
+    expect(BODY).toContain(`customer_booking_source_check check (source in (${list(BOOKING_SOURCES.filter((s) => s !== 'website'))}))`)
     expect(BODY).toContain(`customer_booking_state_check check (state in (${list(BOOKING_STATES)}))`)
   })
 

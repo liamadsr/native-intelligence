@@ -11,21 +11,17 @@
  * once more and writes the event. Server only.
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { createCalendarEvent, deleteCalendarEvent } from '@/lib/integrations/calendar'
 import { rescheduleWithCalendar } from '@/lib/customers/booking-changes'
-import { confirmBooking } from '@/lib/customers/booking'
-import { upsertCustomerContact } from '@/lib/customers/contacts'
-import { addDays } from '@/lib/availability/zone'
-import { findOpenSlots, isSlotFree, localDate, zonedTime } from '@/lib/customers/slots'
-import { BOOKING_SELECT, getBooking, insertBooking, insertQuote, liveBookingsBetween, moveBooking, updateQuote, type BookingRow } from '@/lib/customers/store'
-import { BOOKING_REQUEST_TTL_MS, type OpenSlot, type QuoteItem } from '@/lib/customers/types'
+import { saveCustomerJob } from '@/lib/customers/save-job'
+import { dayBounds, findOpenSlots, isSlotFree } from '@/lib/customers/slots'
+import { BOOKING_SELECT, getBooking, type BookingRow } from '@/lib/customers/store'
+import type { OpenSlot, QuoteItem } from '@/lib/customers/types'
 import type { BookingDay } from '@/lib/time-offers/store'
 import type { BookResult, BrainDeps, JobToBook, TheirBooking } from './brain'
 import { locateAddress } from './geo'
-import { dayKey, priceLineFor, underDayCap } from './policy'
+import { priceLineFor } from './policy'
 import type { CallItem, CallSettings } from './types'
 
-const DAY_MS = 86_400_000
 /** How long the open times read for the caller are offered from; a booking always reads them again. */
 const OPEN_TIMES_MS = 45_000
 
@@ -34,24 +30,10 @@ export interface Business {
   ownerUserId: string
 }
 
-/** The local day an instant falls on, as instants. Pure. */
-export function dayBounds(at: string, timeZone: string): { start: string; end: string } {
-  const d = localDate(Date.parse(at), timeZone)
-  return { start: new Date(zonedTime(d, '00:00', timeZone)).toISOString(), end: new Date(zonedTime(addDays(d, 1), '00:00', timeZone)).toISOString() }
-}
-
-/** Every open time inside the rules, the jobs a day included. Throws when the calendar can't be read. */
-export async function openForCallers(db: SupabaseClient, business: Business, settings: Pick<CallSettings, 'per_day'>, now: number, exceptBookingId?: string): Promise<{ slots: OpenSlot[]; timeZone: string }> {
-  const { slots, timeZone, rules } = await findOpenSlots(db, business, { all: true }, { now: () => now })
-  const jobs = await liveBookingsBetween(db, business.workspaceId, business.ownerUserId, new Date(now - DAY_MS).toISOString(), new Date(now + (rules.horizonDays + 2) * DAY_MS).toISOString())
-  const byDay = new Map<string, number>()
-  for (const b of jobs) {
-    if (b.origin !== 'customer' || b.id === exceptBookingId) continue
-    if (b.state !== 'confirmed' && Date.parse(b.createdAt) < now - BOOKING_REQUEST_TTL_MS) continue
-    const day = dayKey(b.startsAt, timeZone)
-    byDay.set(day, (byDay.get(day) ?? 0) + 1)
-  }
-  return { slots: underDayCap(slots, byDay, settings.per_day, timeZone), timeZone }
+/** Every open time inside the rules, the jobs a day included (the job link's limit; the calls' own where it has none). Throws when the calendar can't be read. */
+export async function openForCallers(db: SupabaseClient, business: Business, settings: Pick<CallSettings, 'per_day'>, now: number, except?: { bookingId: string; eventId: string | null }): Promise<{ slots: OpenSlot[]; timeZone: string }> {
+  const { slots, timeZone } = await findOpenSlots(db, business, { all: true }, { now: () => now, dailyCap: settings.per_day, except })
+  return { slots, timeZone }
 }
 
 /** The job's things as a quote keeps them. Pure. */
@@ -67,72 +49,25 @@ export function quoteItems(items: readonly CallItem[], settings: Pick<CallSettin
 export async function saveJob(db: SupabaseClient, args: Pick<CallBookingArgs, 'business' | 'settings' | 'kind' | 'timeZone' | 'phone'>, job: JobToBook, day?: BookingDay): Promise<BookResult> {
   const { business, settings, timeZone } = args
   const phone = args.phone()
-  const contact = await upsertCustomerContact(db, business, { name: job.name, email: null, phone, source: 'phone' })
-  const quote = await insertQuote(
+  const saved = await saveCustomerJob(
     db,
-    { workspaceId: business.workspaceId, source: 'phone', contactId: contact?.id ?? null },
     {
-      externalId: null,
-      customerName: job.name,
-      customerEmail: null,
-      customerPhone: phone,
+      business,
+      source: 'phone',
+      kind: args.kind,
+      timeZone,
+      slot: job.slot,
+      customer: { name: job.name, email: null, phone },
       address: job.address,
-      service: null,
       items: quoteItems(job.items, settings),
       totalCents: job.totalCents === null ? null : job.totalCents + job.feeCents,
-      requestedDates: [],
-      notes: job.feeCents ? `Includes the ${args.kind} fee.` : null,
+      quoteNotes: job.feeCents ? `Includes the ${args.kind} fee.` : null,
       raw: { from: 'phone_call' },
-    } as Parameters<typeof insertQuote>[2],
-  )
-  const quoteId = quote.ok ? quote.quote.id : null
-  const undo = async () => {
-    if (quoteId) await updateQuote(db, business.workspaceId, quoteId, { status: 'new' }).catch(() => null)
-  }
-  const held = await insertBooking(db, {
-    ...business,
-    quoteId,
-    contactId: contact?.id ?? null,
-    source: 'phone',
-    kind: args.kind,
-    startsAt: job.slot.start,
-    endsAt: job.slot.end,
-    customerName: job.name,
-    customerPhone: phone,
-    address: job.address,
-    timeZone,
-    ...(day ? { day } : {}),
-  })
-  if (!held.ok) {
-    await undo()
-    return { status: held.reason === 'taken' ? 'taken' : 'failed' }
-  }
-  // Nobody is texted: the caller hears it, and carriers haven't cleared this number to text customers.
-  let eventId: string | null = null
-  const done = await confirmBooking(
-    db,
-    { userId: business.ownerUserId, workspaceId: business.workspaceId, bookingId: held.booking.id },
-    {
-      textCustomer: async () => false,
-      createEvent: async (...event) => {
-        const made = await createCalendarEvent(...event)
-        eventId = made?.id ?? null
-        return made
-      },
     },
+    { day },
   )
-  if (done.success) return { status: 'booked', bookingId: held.booking.id, quoteId }
-  console.warn(`[customer-call] booking not confirmed: ${String(done.code ?? 'error')}`)
-  // Whatever stopped it, its hold goes, and its calendar event: that time is open again, and the day's count is right.
-  const cancel = () => moveBooking(db, { workspaceId: business.workspaceId, bookingId: held.booking.id, from: 'requested', to: 'cancelled' })
-  const cancelled = await cancel().catch(cancel).catch(() => null)
-  const state = cancelled ? 'cancelled' : await getBooking(db, business.workspaceId, held.booking.id).then((b) => b?.state ?? 'gone', () => null)
-  // Saved after all, and only the answer was lost.
-  if (state === 'confirmed') return { status: 'booked', bookingId: held.booking.id, quoteId }
-  if (state === null) console.error(`[customer-call] ALERT booking=${held.booking.id} not known to be booked or let go`)
-  else if (eventId) await deleteCalendarEvent(business.ownerUserId, eventId).catch((err: unknown) => console.error(`[customer-call] ALERT a calendar event was left behind: ${err instanceof Error ? err.message : String(err)}`))
-  await undo()
-  return { status: done.code === 'SLOT_TAKEN' ? 'taken' : 'failed' }
+  // Never `waiting`: nobody is asked first here.
+  return saved.status === 'waiting' ? { status: 'failed' } : saved
 }
 
 export interface CallBookingArgs {
@@ -155,7 +90,7 @@ export function callDeps(db: SupabaseClient, args: CallBookingArgs): BrainDeps {
   let open: { at: number; except?: string; slots: Promise<OpenSlot[]> } | null = null
   const openSlots = (except?: string) => {
     if (!open || open.except !== except || now() - open.at > OPEN_TIMES_MS) {
-      const slots = openForCallers(db, business, settings, now(), except).then((r) => r.slots)
+      const slots = openForCallers(db, business, settings, now(), except ? { bookingId: except, eventId: null } : undefined).then((r) => r.slots)
       open = { at: now(), except, slots }
       // A read that failed is read again the next time.
       slots.catch(() => (open = null))
@@ -198,7 +133,7 @@ export function callDeps(db: SupabaseClient, args: CallBookingArgs): BrainDeps {
       return { id: b.id, startsAt: new Date(b.starts_at).toISOString(), endsAt: new Date(b.ends_at).toISOString(), address: b.address, kind: b.kind?.trim() || args.kind }
     },
     move: async (theirs, slot) => {
-      const fresh = await openForCallers(db, business, settings, now(), theirs.id)
+      const fresh = await openForCallers(db, business, settings, now(), { bookingId: theirs.id, eventId: null })
       if (!fresh.slots.some((s) => s.start === slot.start)) return (open = null), 'taken'
       if (args.test) return 'moved'
       const booking = await getBooking(db, business.workspaceId, theirs.id)

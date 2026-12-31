@@ -18,7 +18,17 @@ const RINGING_MS = 60_000
 export async function readCallSettings(db: SupabaseClient, workspaceId: string): Promise<CallSettings> {
   const { data, error } = await db.from('workspace').select('settings').eq('id', workspaceId).maybeSingle<{ settings: unknown }>()
   if (error) throw new Error(`workspace read failed: ${error.message}`)
-  return callSettingsFrom(data?.settings)
+  // The limit on a day is the job link's: calls, the website, the booking page and bookings added by hand share it.
+  const link = await db.from('booking_link').select('daily_cap').eq('workspace_id', workspaceId).eq('purpose', 'job').maybeSingle<{ daily_cap: number | null }>()
+  if (link.error) throw new Error(`booking_link read failed: ${link.error.message}`)
+  const settings = callSettingsFrom(data?.settings)
+  return link.data?.daily_cap ? { ...settings, per_day: link.data.daily_cap } : settings
+}
+
+/** The most jobs a day, for every way in (the job link's daily_cap). Throws on a failed write. */
+export async function writeJobsPerDay(db: SupabaseClient, workspaceId: string, perDay: number): Promise<void> {
+  const { error } = await db.from('booking_link').update({ daily_cap: perDay, updated_at: new Date().toISOString() }).eq('workspace_id', workspaceId).eq('purpose', 'job')
+  if (error) throw new Error(`booking_link update failed: ${error.message}`)
 }
 
 /** Write the calls settings and nothing else of the workspace's. False when the writer may not. Throws on a failed read or write. */

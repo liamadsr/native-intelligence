@@ -112,6 +112,7 @@ export function withJobLink(profile: BusinessProfile, link: BookingLink | null):
     leadHours: Math.round(link.noticeMinutes / 60),
     horizonDays: link.windowDays,
     bookingKind: link.jobKind?.trim() || profile.bookingKind,
+    dailyCap: link.dailyCap,
     bookingSlug: link.active && link.profileHandle ? link.profileHandle : null,
   }
 }
@@ -149,12 +150,14 @@ export interface BusinessProfilePatch {
   horizonDays?: number
   bookingKind?: string
   bookingSlug?: string | null
+  /** The most jobs a day, whoever books them; null: no limit. */
+  dailyCap?: number | null
   reminders?: boolean
 }
 
 export type ProfileWriteResult = { ok: true; profile: BusinessProfile } | { ok: false; reason: 'slug_taken' | 'invalid' | 'failed'; error?: string }
 
-const BOOKING_FIELDS = ['bookingDays', 'bookingStart', 'bookingEnd', 'slotMinutes', 'leadHours', 'horizonDays', 'bookingKind', 'bookingSlug'] as const
+const BOOKING_FIELDS = ['bookingDays', 'bookingStart', 'bookingEnd', 'slotMinutes', 'leadHours', 'horizonDays', 'bookingKind', 'bookingSlug', 'dailyCap'] as const
 
 /** "pickup" as a link's title: "Pickup". Pure. */
 const titled = (kind: string) => `${kind.charAt(0).toUpperCase()}${kind.slice(1)}`.slice(0, 120)
@@ -183,6 +186,7 @@ export function jobLinkColumns(current: BusinessProfile, patch: BusinessProfileP
       notice_minutes: (patch.leadHours ?? current.leadHours ?? 24) * 60,
       window_days: patch.horizonDays ?? (current.horizonDays || 14),
       weekly_hours: weekly,
+      ...(patch.dailyCap !== undefined ? { daily_cap: patch.dailyCap } : {}),
     },
   }
 }
@@ -483,7 +487,7 @@ export async function updateQuote(supabase: SupabaseClient, workspaceId: string,
 
 /** The meeting_booking columns a customer booking reads. */
 export const BOOKING_SELECT =
-  'id, workspace_id, host_user_id, source, channel, link_id, quote_id, contact_id, guest_id, kind, title, starts_at, ends_at, guest_name, guest_phone, address, guest_note, state, approval_id, calendar_event_id, calendar_account_id, customer_confirmed_at, created_at'
+  'id, workspace_id, host_user_id, source, channel, link_id, quote_id, contact_id, guest_id, kind, title, starts_at, ends_at, guest_name, guest_phone, guest_email, address, guest_note, state, approval_id, calendar_event_id, calendar_account_id, customer_confirmed_at, created_at'
 
 /** The bookings the customer flow reads: customers' jobs, and bookings from the workspace's links. */
 export const CUSTOMER_FLOW_SOURCES = ['customer', 'link'] as const
@@ -507,6 +511,7 @@ export interface BookingRow {
   ends_at: string
   guest_name: string
   guest_phone: string | null
+  guest_email?: string | null
   address: string | null
   guest_note: string | null
   state: string
@@ -543,6 +548,7 @@ export function toBooking(row: BookingRow): CustomerBooking {
     endsAt: new Date(row.ends_at).toISOString(),
     customerName: row.guest_name,
     customerPhone: row.guest_phone,
+    ...(row.guest_email ? { customerEmail: row.guest_email } : {}),
     address: row.address,
     note: row.guest_note,
     state: customerState(row.state),
@@ -617,6 +623,7 @@ export interface NewBooking {
   endsAt: string
   customerName: string
   customerPhone?: string | null
+  customerEmail?: string | null
   address?: string | null
   note?: string | null
   /** The business's zone, for the words about it. */
@@ -632,14 +639,15 @@ export type InsertBookingResult = { ok: true; booking: CustomerBooking } | { ok:
  * time in one transaction (book_meeting), the claim held as long as the
  * owner's approval waits. A time the owner's time is already claimed for
  * (another booking, an offer's hold, a link's meeting) is `taken`. Never
- * throws.
+ * throws. `write`: another transaction for the same row (the website's, which
+ * gives up its own hold in it: src/lib/website-booking/store.ts).
  */
-export async function insertBooking(supabase: SupabaseClient, booking: NewBooking): Promise<InsertBookingResult> {
+export async function insertBooking(supabase: SupabaseClient, booking: NewBooking, write: typeof bookMeeting = bookMeeting): Promise<InsertBookingResult> {
   const id = randomUUID()
   const letGo = () => moveBooking(supabase, { workspaceId: booking.workspaceId, bookingId: id, from: 'requested', to: 'cancelled' }).catch(() => null)
   try {
     const kind = booking.kind.trim() || 'pickup'
-    const outcome = await bookMeeting(
+    const outcome = await write(
       supabase,
       {
         id,
@@ -655,6 +663,7 @@ export async function insertBooking(supabase: SupabaseClient, booking: NewBookin
         title: `${kind.charAt(0).toUpperCase()}${kind.slice(1)}: ${booking.customerName}`.slice(0, 120),
         guest_name: booking.customerName,
         guest_phone: booking.customerPhone ?? null,
+        ...(booking.customerEmail ? { guest_email: booking.customerEmail } : {}),
         address: booking.address ?? null,
         guest_note: booking.note ?? null,
         starts_at: booking.startsAt,

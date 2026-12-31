@@ -60,6 +60,12 @@ class Query implements PromiseLike<Result> {
   gte(c: string, v: unknown) { return this.cmp(c, '>=', v) }
   lt(c: string, v: unknown) { return this.cmp(c, '<', v) }
   lte(c: string, v: unknown) { return this.cmp(c, '<=', v) }
+  ilike(c: string, v: unknown) { return this.cmp(c, 'ilike', v) }
+  /** `a.is.null,a.neq.x`, as far as the code uses it. */
+  or(list: string) {
+    this.wheres.push(`(${list.split(',').map((t) => { const [c, op, ...v] = t.split('.'); const val = v.join('.'); if (op === 'is') return `${ident(c)} is ${val === 'null' ? 'null' : 'not null'}`; return `${ident(c)} ${({ eq: '=', neq: '<>', lt: '<', gt: '>', lte: '<=', gte: '>=' } as Record<string, string>)[op]} ${this.p(val)}` }).join(' or ')})`)
+    return this
+  }
   is(c: string, v: null | boolean) { this.wheres.push(`${ident(c)} is ${v}`); return this }
   not(c: string, op: string, v: null) { if (op !== 'is') throw new Error('not: is only'); this.wheres.push(`${ident(c)} is not ${v}`); return this }
   in(c: string, vs: unknown[]) { this.wheres.push(vs.length ? `${ident(c)} in (${vs.map((v) => this.p(v)).join(',')})` : 'false'); return this }
