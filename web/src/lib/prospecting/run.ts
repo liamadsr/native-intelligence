@@ -158,14 +158,25 @@ export async function executeDiscoveryRun(
 
   let parked: { status: ProspectingRunStatus; error: string | null } | null = null
 
+  // Picking up a stopped press: the searches it already made (and paid for)
+  // are passed over in the same order, so only the ones left are bought.
+  let toSkip = Math.max(0, Math.trunc(numberOr(runRow.skip_searches, 0)))
+
   for (let round = 1; round <= maxRounds && !parked; round++) {
     state.progress.round = round
     const angles = buildDiscoveryAngles(icp, purpose, round)
     const newBefore = state.newEntries
 
+    let searched = 0
+
     for (let index = 0; index < angles.length; index++) {
       const angle = angles[index]
       state.progress.angle_index = index
+      if (toSkip > 0) {
+        toSkip -= 1
+        continue
+      }
+      searched += 1
 
       // ── The two pre-call gates, in this order and BEFORE the call ────
       //
@@ -221,6 +232,8 @@ export async function executeDiscoveryRun(
     // burn another full-price round to re-learn the same thing. It is checked
     // on the round, not on the angle, because one angle legitimately finding
     // nothing while another finds ten is a normal round.
+    // A round whose searches were all made by the press before says nothing.
+    if (searched === 0) continue
     if (state.newEntries === newBefore) break
     if (state.newEntries >= targetNew) break
   }

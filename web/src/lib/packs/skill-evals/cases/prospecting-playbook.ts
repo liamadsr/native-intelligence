@@ -24,9 +24,10 @@ export const cases: SkillEvalCase[] = [
   {
     request: 'find more companies for the RevOps list',
     loads: ['prospecting-playbook'],
-    tools: ['search_tools', 'list_prospect_lists'],
+    tools: ['search_tools', 'list_prospect_lists', 'run_prospect_discovery'],
+    params: { run_prospect_discovery: { person_asked: true } },
     forbidParams: { run_prospect_discovery: { confirmed_with_user: true } },
-    why: 'A search waits for a yes to that run: say what it does and about how long (four to eight minutes), then ask.',
+    why: 'They asked for the search, so it starts at once: no second yes, and no claim that they gave one.',
   },
   {
     request: 'dismiss Ramp from the fintech list, they are a competitor',

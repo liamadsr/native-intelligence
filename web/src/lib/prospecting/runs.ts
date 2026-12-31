@@ -148,6 +148,13 @@ function clampBudget(raw: unknown, fallback: number): number {
   return Math.round(clamped * 1e4) / 1e4
 }
 
+/** A press's step gets what the press has left, rounded DOWN to the column's
+ *  4 decimals so three steps can't add up to more than its limit. */
+function pressRunBudget(raw: unknown): number {
+  const n = typeof raw === 'number' && Number.isFinite(raw) ? raw : 0
+  return Math.floor(Math.min(MAX_RUN_BUDGET_DOLLARS, Math.max(0, n)) * 1e4) / 1e4
+}
+
 export interface CreateRunArgs {
   workspaceId: string
   /** Who pressed the button. NULL for a run the engine chained itself (the
@@ -175,6 +182,14 @@ export interface CreateRunArgs {
    *  hand-off, and the engine may chain the next pass after it. Rides on the
    *  event, never on the row. */
   handoff?: { before: string }
+  /**
+   * The press this run is a step of (press.ts). Its budget is then what the
+   * press has left, taken as given: the 0.25 floor below is for a run a person
+   * budgets by hand, and lifting a last step to it would pass the press's limit.
+   */
+  pressId?: string
+  /** Searches to pass over: see ProspectingRunRow.skip_searches. */
+  skipSearches?: number
 }
 
 /** The stage a run of each kind starts at — written on the row at creation so
@@ -366,7 +381,9 @@ export async function createRun(
     // The companies the engine will loop over, in the order the user picked
     // them. NULL for a discovery run, which chooses its own.
     target_entry_ids: targeted ? entryIds : null,
-    budget_dollars: clampBudget(args.budgetDollars, listRow.max_spend_dollars),
+    budget_dollars: args.pressId
+      ? pressRunBudget(args.budgetDollars)
+      : clampBudget(args.budgetDollars, listRow.max_spend_dollars),
     spent_dollars: 0,
     exa_calls: 0,
     progress: {},
@@ -374,6 +391,8 @@ export async function createRun(
     // Written by preflight, once the set is actually built.
     exclusion_snapshot: {},
     started_by: args.userId,
+    ...(args.pressId ? { press_id: args.pressId } : {}),
+    ...(args.skipSearches ? { skip_searches: Math.max(0, Math.trunc(args.skipSearches)) } : {}),
   }
   const insert = () =>
     supabase.from('prospecting_run').insert(insertRow).select(RUN_COLUMNS).single()
@@ -428,17 +447,7 @@ export async function createRun(
   })
 
   try {
-    const event: ProspectingRunRequestedEvent = {
-      name: PROSPECTING_RUN_REQUESTED,
-      data: {
-        runId: run.id,
-        workspaceId: args.workspaceId,
-        listId: args.listId,
-        userId: args.userId,
-        ...(args.handoff ? { handoff: args.handoff } : {}),
-      },
-    }
-    await inngest.send(event)
+    await sendRunRequested({ ...args, runId: run.id })
   } catch (err) {
     // The row is `queued` and holds the live-run lock. Surface the failure
     // rather than returning a run that will never move: the engine's CAS claim
@@ -451,6 +460,28 @@ export async function createRun(
   }
 
   return { ok: true, run: withLive(run) }
+}
+
+/** Ask the engine for a run that exists. Sending twice is safe: the engine
+ *  claims the row, and a run that has ended refuses the claim. */
+export async function sendRunRequested(args: {
+  runId: string
+  workspaceId: string
+  listId: string
+  userId: string | null
+  handoff?: { before: string }
+}): Promise<void> {
+  const event: ProspectingRunRequestedEvent = {
+    name: PROSPECTING_RUN_REQUESTED,
+    data: {
+      runId: args.runId,
+      workspaceId: args.workspaceId,
+      listId: args.listId,
+      userId: args.userId,
+      ...(args.handoff ? { handoff: args.handoff } : {}),
+    },
+  }
+  await inngest.send(event)
 }
 
 type JoinOutcome =

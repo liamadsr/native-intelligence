@@ -15,7 +15,8 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { requireWorkspace } from '@/lib/api-auth'
 import { apiError, notFound, serverError } from '@/lib/api-errors'
-import { requestCancel } from '@/lib/prospecting/runs'
+import { getServiceClient } from '@/lib/admin'
+import { cancelRun } from '@/lib/prospecting/press'
 
 export async function POST(_request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const auth = await requireWorkspace()
@@ -23,7 +24,7 @@ export async function POST(_request: NextRequest, { params }: { params: Promise<
   const { supabase, workspaceId } = auth
   const { id } = await params
 
-  const result = await requestCancel(supabase, { workspaceId, runId: id })
+  const result = await cancelRun(supabase, getServiceClient(), { workspaceId, runId: id })
   if (!result.ok) {
     if (result.code === 'NOT_FOUND') return notFound('Run not found')
     if (result.code === 'NOT_CANCELABLE') {

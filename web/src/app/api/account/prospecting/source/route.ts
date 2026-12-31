@@ -63,6 +63,7 @@ import { exclusionCounts } from '@/lib/prospecting/lists'
 import { resolveSourceCompany, suggestedDomainFor } from '@/lib/prospecting/source-company'
 import type { ProspectListPurpose } from '@/lib/prospecting/types'
 import { PROSPECT_LIST_PURPOSES } from '@/lib/prospecting/types'
+import { currentKinds } from '@/lib/prospecting/kinds'
 
 export const maxDuration = 120
 
@@ -90,6 +91,12 @@ function suggestedDomain(
   return resolvedCompany ? null : suggestedDomainFor(userEmail)
 }
 
+/** The searches kept with the profile, and whether it has changed since (the page then asks /kinds for new ones). */
+function suggestions(company: Parameters<typeof currentKinds>[0]) {
+  const { kinds, stale } = currentKinds(company)
+  return { kinds, kinds_stale: stale }
+}
+
 export async function GET() {
   const auth = await requireWorkspace()
   if (auth instanceof Response) return auth
@@ -113,6 +120,7 @@ export async function GET() {
     resolved_by,
     suggested_domain: suggestedDomain(company, user.email),
     icp_draft_by_purpose: draftsByPurpose(company),
+    ...suggestions(company),
     counts: counts.counts,
   })
 }
@@ -163,6 +171,7 @@ export async function POST(request: Request) {
     enrichment: outcome.enrichment,
     icp_card: outcome.icp_card,
     icp_draft_by_purpose: draftsByPurpose(outcome.source),
+    ...suggestions(outcome.source),
     counts: counts.ok ? counts.counts : EMPTY_COUNTS,
   })
 }

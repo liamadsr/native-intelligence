@@ -47,8 +47,8 @@ const LATER_TEXT: Readonly<Record<string, string>> = {
   'crm-playbook': '338_skill_helper_lines.sql',
   'sequences-playbook': '461_outreach_launch_playbooks.sql',
   'campaigns-playbook': '461_outreach_launch_playbooks.sql',
-  'prospecting-playbook': '338_skill_helper_lines.sql',
-  'build-prospect-list': '338_skill_helper_lines.sql',
+  'prospecting-playbook': '760_prospecting_one_press.sql',
+  'build-prospect-list': '760_prospecting_one_press.sql',
 }
 
 /** The feature that gates each area here. */

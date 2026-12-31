@@ -131,7 +131,7 @@ const MONTHLY_SPEND_MAX_ROWS = 20_000
 /** The `prospecting_run` columns every kind reads at start. */
 export const RUN_START_COLUMNS =
   'id, status, list_id, kind, icp_snapshot, target_entry_ids, budget_dollars, ' +
-  'spent_dollars, exa_calls, counts, started_by'
+  'spent_dollars, exa_calls, counts, started_by, skip_searches'
 
 export interface RunStartRow {
   id: string
@@ -145,6 +145,8 @@ export interface RunStartRow {
   exa_calls?: unknown
   counts?: unknown
   started_by?: string | null
+  /** Searches an earlier, stopped press already made (migration 760). */
+  skip_searches?: unknown
 }
 
 /** The `prospect_list` columns every kind reads. `people_per_company` is only

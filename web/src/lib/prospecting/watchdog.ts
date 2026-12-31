@@ -37,6 +37,7 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { ProspectingRunStatus } from './types'
+import { sweepPresses } from './press'
 import { settleProspectingWorkByRun } from '@/lib/work/prospecting-run-mirror'
 
 /** Silence after which a live run is presumed dead. See the header for why
@@ -166,6 +167,15 @@ export async function sweepStaleRuns(
     else result.failed += 1
     // The run's Activity row follows the write that won (Sequence row 6).
     await settleProspectingWorkByRun(supabase, row.id, { status: outcome.status, error: outcome.error })
+  }
+
+  // Then the presses whose last run is over and that nobody moved on: one the
+  // sweep just settled, or one whose worker was stopped with its run. Never at
+  // the cost of the runs above.
+  try {
+    await sweepPresses(supabase, now.getTime())
+  } catch (err) {
+    console.error('[prospecting-watchdog] presses:', err instanceof Error ? err.message : String(err))
   }
 
   return result

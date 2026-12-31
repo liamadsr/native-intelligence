@@ -626,9 +626,16 @@ export function createTools(
     // Prospecting — the tools behind the `build-prospect-list` skill. Every
     // search, and publish, takes `confirmed_with_user` and refuses, running
     // nothing, unless it is true: the model sets it only after the user said
-    // yes to that call. Prices and ceilings stay in the backend; the chat never
-    // talks about money. See ./prospecting.ts.
-    ...createProspectingTools(userId, supabase, workspaceId, strict, createPolicy),
+    // yes to that call. A search the person asked for themselves needs no second
+    // yes (`person_asked`). See ./prospecting.ts.
+    ...createProspectingTools(
+      userId,
+      supabase,
+      workspaceId,
+      strict,
+      createPolicy,
+      options?.suggestionContext?.origin === 'chat' ? (options.suggestionContext.conversationId ?? null) : null,
+    ),
     // Clarifying-question tool (no execute — resolved client-side via the
     // QuestionPicker + addToolResult). Skipped by the MCP registrar since it has
     // no execute, so it's chat-only.

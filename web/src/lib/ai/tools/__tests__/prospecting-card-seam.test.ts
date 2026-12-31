@@ -29,6 +29,10 @@ const hoisted = vi.hoisted(() => ({
   listRuns: vi.fn(),
   listRunCandidates: vi.fn(),
   requestCancel: vi.fn(),
+  startPress: vi.fn(),
+  runsOf: vi.fn(),
+  lacksPaidSeat: vi.fn(),
+  chatgptPlanFor: vi.fn(),
   getServiceClient: vi.fn(),
   establishAndResearchSourceCompany: vi.fn(),
   createList: vi.fn(),
@@ -58,6 +62,14 @@ vi.mock('@/lib/prospecting/runs', () => ({
   listRunCandidates: hoisted.listRunCandidates,
   requestCancel: hoisted.requestCancel,
 }))
+// The search is a press now (press.ts): these are its three doors.
+vi.mock('@/lib/prospecting/press', () => ({
+  startPress: hoisted.startPress,
+  runsOf: hoisted.runsOf,
+  cancelRun: (db: unknown, _service: unknown, args: unknown) => hoisted.requestCancel(db, args),
+}))
+vi.mock('@/lib/billing/free-account.server', () => ({ lacksPaidSeat: hoisted.lacksPaidSeat }))
+vi.mock('@/lib/chatgpt/plan-route', () => ({ chatgptPlanFor: hoisted.chatgptPlanFor }))
 vi.mock('@/lib/prospecting/source-company', () => ({
   resolveSourceCompany: hoisted.resolveSourceCompany,
   suggestedDomainFor: hoisted.suggestedDomainFor,
@@ -129,6 +141,10 @@ beforeEach(() => {
   // is the default so the seam tests read the settled output they built.
   hoisted.listRuns.mockResolvedValue({ ok: true, runs: [] })
   vi.clearAllMocks()
+  hoisted.lacksPaidSeat.mockResolvedValue(false)
+  hoisted.chatgptPlanFor.mockResolvedValue(true)
+  hoisted.startPress.mockResolvedValue({ ok: true, press: { id: 'press-1' }, listId: 'list-1', listName: 'Series A fintechs', again: false })
+  hoisted.runsOf.mockResolvedValue([RUN_ROW])
   for (const k of Object.keys(tableData)) delete tableData[k]
   tableData.prospect_list = { data: { id: 'list-1', name: 'Series A fintechs' }, error: null }
   // Workspace-routing default (see prospecting.test.ts): resolveEntityWorkspace's

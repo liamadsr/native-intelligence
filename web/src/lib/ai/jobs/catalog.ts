@@ -890,6 +890,8 @@ export const UTILITY_KIND_JOB: Record<UtilityKind, JobKey> = {
   // What a reply promises, for the steps under it.
   mail_steps: 'drafts',
   mail_summary: 'drafts',
+  // Who a company could sell to, for the search Prospecting fills in.
+  prospect_kinds: 'drafts',
 }
 
 /**

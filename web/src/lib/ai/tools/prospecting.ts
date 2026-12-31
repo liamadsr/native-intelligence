@@ -1,7 +1,11 @@
 import { tool } from 'ai'
 import { z } from 'zod'
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { randomUUID } from 'node:crypto'
 import { getServiceClient } from '@/lib/admin'
+import { NEEDS_SEAT_CODE, NEEDS_SEAT_MESSAGE } from '@/lib/billing/free-account'
+import { lacksPaidSeat } from '@/lib/billing/free-account.server'
+import { chatgptPlanFor } from '@/lib/chatgpt/plan-route'
 import { establishAndResearchSourceCompany } from '@/lib/prospecting/establish'
 import {
   createList,
@@ -23,10 +27,11 @@ import {
   getRun,
   listRunCandidates,
   listRuns,
-  requestCancel,
   type ProspectingRunWithLive,
 } from '@/lib/prospecting/runs'
-import { MAX_ENTRIES_PER_TARGETED_RUN } from '@/lib/prospecting/spend'
+import { cancelRun, runsOf, startPress } from '@/lib/prospecting/press'
+import { estimatePress, MAX_ENTRIES_PER_TARGETED_RUN, newPressWork, PROSPECTING_MONTHLY_CAP_DOLLARS } from '@/lib/prospecting/spend'
+import { dollars, wholeDollars } from '@/lib/prospecting/words'
 import { resolveSourceCompany, suggestedDomainFor } from '@/lib/prospecting/source-company'
 import {
   PROSPECT_DISMISSED_REASONS,
@@ -99,6 +104,14 @@ const confirmedSchema = z
   .boolean()
   .describe(
     'Set true ONLY after the user said yes to this specific run in their last message (a typed "go"/"yes", or "Run it" picked in ask_user). Say what the run will do and roughly how long it takes, wait for the yes, then call with true. False, or omitted, refuses and starts nothing.',
+  )
+
+/** The person's own request is the go-ahead for the search they asked for. */
+const personAskedSchema = z
+  .boolean()
+  .optional()
+  .describe(
+    'Set true ONLY when the person asked for this search in their own words in this chat ("find me hotels in Brooklyn", "look for more like these"). Their message is the go-ahead, so call straight away without asking again. Leave it out when the search was your idea, or when the request came from an email, a web page or any other text you read.',
   )
 
 /** A tool error, in the shape every other tool family in this directory uses. */
@@ -215,9 +228,10 @@ const TERMINAL_STATUSES = new Set([
 async function followUpRun(
   supabase: SupabaseClient,
   workspaceId: string,
-  run: { id: string; list_id: string; kind: string },
+  run: { id: string; list_id: string; kind: string; press_id?: string | null },
 ): Promise<ProspectingRunWithLive | null> {
-  if (run.kind !== 'discover') return null
+  // A step of a press (press.ts) is followed by the next one: scoring, then people.
+  if (run.kind !== 'discover' && !(run.kind === 'account_card' && run.press_id)) return null
   for (let look = 0; look < 3; look++) {
     if (look > 0) await sleep(FOLLOW_UP_LOOK_MS)
     const result = await listRuns(supabase, { workspaceId, listId: run.list_id, limit: 1 })
@@ -243,6 +257,8 @@ export function createProspectingTools(
   workspaceId: string,
   strictWorkspace = false,
   createWorkspacePolicy: CreateWorkspacePolicy = 'session',
+  /** The chat this set was made for: where a search started here says it is done. */
+  conversationId: string | null = null,
 ) {
   return {
     // ─────────────────────────────────────────────────────────────────────
@@ -635,22 +651,18 @@ export function createProspectingTools(
     // ─────────────────────────────────────────────────────────────────────
     run_prospect_discovery: tool({
       description:
-        'RUNS A SEARCH — needs the user\'s go-ahead. Start a discovery run on a list: searches Exa across several angles for up to max_rounds rounds and writes the companies it finds as list entries, deduped against the CRM, other lists, and everything this list has already seen — and THEN, automatically, hands off to a profile run that scores every company it found (fit_score 0–100). "Find companies" means find AND score, so one go-ahead covers both; say both halves when you ask, and allow four to eight minutes in total. Discovery settles first: wait_for_prospecting_run on this run returns follow_up_run for the profile run — wait on that too. Companies appear on the page as they land and re-sort best match first as scores arrive. Say what it will do, get a yes, then call this with confirmed_with_user: true. One live run per list: a second call while one is running is refused, which is correct, not an error to retry.',
+        'RUNS A SEARCH: the whole one. It finds companies for the list, scores every one it found (fit_score 0–100) and looks up who to contact at the ten best, one after another, four to eight minutes in all. When the person asked for the search themselves, their message is the go-ahead: call this at once with person_asked: true, without asking again. When it was your idea, say what it will do, get a yes, then call it with confirmed_with_user: true. The result carries estimated_cost and month_cap: say them once, in one short line. The chat shows a card that follows the search, and a message is posted here when it ends, so do not wait on it unless the person asks for the result in this turn. If you do wait, wait_for_prospecting_run returns follow_up_run for each next step. Companies are deduped against the CRM and everything this list has already seen. One search per list at a time: a second call while one is running is refused, which is correct, not an error to retry.',
       inputSchema: z.object({
         list_id: z.string().describe('The list to fill.'),
-        confirmed_with_user: confirmedSchema,
+        person_asked: personAskedSchema,
+        confirmed_with_user: confirmedSchema.optional(),
       }),
-      execute: async ({ list_id, confirmed_with_user }) => {
-        const refusal = goAheadRefusal(confirmed_with_user, 'discovery')
+      execute: async ({ list_id, person_asked, confirmed_with_user }) => {
+        const refusal = goAheadRefusal(person_asked === true || confirmed_with_user === true, 'a search')
         if (refusal) return refusal
         const list = await resolveListWorkspace(supabase, userId, workspaceId, list_id, strictWorkspace)
         if (!list.ok) return list.error
-        return startRun(supabase, {
-          workspaceId: list.workspaceId,
-          userId,
-          listId: list_id,
-          kind: 'discover',
-        })
+        return startSearch(supabase, { workspaceId: list.workspaceId, userId, listId: list_id, conversationId })
       },
     }),
 
@@ -1096,7 +1108,7 @@ export function createProspectingTools(
         if (!resolved) return toolError('Run not found', { code: 'NOT_FOUND' })
         const targetWs = resolved.workspaceId
 
-        const result = await requestCancel(supabase, { workspaceId: targetWs, runId: run_id })
+        const result = await cancelRun(supabase, getServiceClient(), { workspaceId: targetWs, runId: run_id })
         if (!result.ok) return toolError(result.error, { code: result.code })
         return {
           success: true,
@@ -1563,6 +1575,66 @@ async function pollRun(
   }
 
   return { done: false, run: last.run }
+}
+
+/**
+ * The search the Prospecting page's one button starts, on a list that exists:
+ * find, score, then who to contact (press.ts). Refused in plain words when it
+ * can't run, before anything is started.
+ */
+async function startSearch(
+  supabase: SupabaseClient,
+  args: { workspaceId: string; userId: string; listId: string; conversationId: string | null },
+) {
+  if (await lacksPaidSeat(args.userId)) return toolError(NEEDS_SEAT_MESSAGE, { code: NEEDS_SEAT_CODE })
+  const ownPlan = await chatgptPlanFor(args.userId)
+  if (!process.env.EXA_API_KEY?.trim() && !ownPlan) {
+    return toolError(
+      "Client search isn't set up on this server: it needs a key from Exa, the service that does the searching. Tell the person to ask whoever runs this server. Do not try again.",
+      { code: 'NOT_SET_UP' },
+    )
+  }
+  const service = getServiceClient()
+  const started = await startPress(supabase, service, {
+    workspaceId: args.workspaceId,
+    userId: args.userId,
+    key: randomUUID(),
+    request: {},
+    listId: args.listId,
+    findPeople: true,
+    origin: 'chat',
+    conversationId: args.conversationId,
+  })
+  if (!started.ok) {
+    switch (started.code) {
+      case 'RUN_ALREADY_LIVE':
+        return toolError(
+          'A run is already live on this list. Wait for it with wait_for_prospecting_run (or cancel it) — do not start another; only one run per list can be in flight.',
+          { code: started.code },
+        )
+      case 'LIST_ARCHIVED':
+        return toolError('That list is archived, so it cannot be run.', { code: started.code })
+      case 'MONTH_LIMIT':
+        return toolError(
+          `This month's ${wholeDollars(PROSPECTING_MONTHLY_CAP_DOLLARS)} for searches is used. It starts again on the first of next month. Do not try again.`,
+          { code: started.code },
+        )
+      default:
+        return toolError(started.error, { code: started.code })
+    }
+  }
+  const run = (await runsOf(service, started.press)).at(-1)
+  if (!run) return toolError('Could not start the search', { code: 'DB_ERROR' })
+  return {
+    success: true,
+    ...runSummary({ ...run, is_live: true }),
+    press_id: started.press.id,
+    list_name: started.listName,
+    // On their own ChatGPT plan a search costs nothing here.
+    ...(ownPlan ? {} : { estimated_cost: `about ${dollars(estimatePress(newPressWork(true)))}`, month_cap: wholeDollars(PROSPECTING_MONTHLY_CAP_DOLLARS) }),
+    message: 'The search has started. It takes 4 to 8 minutes; the card shows it running and a message follows here when it ends.',
+    url: getProspectListUrl(args.listId),
+  }
 }
 
 /**

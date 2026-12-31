@@ -37,6 +37,10 @@ const hoisted = vi.hoisted(() => ({
   listRuns: vi.fn(),
   listRunCandidates: vi.fn(),
   requestCancel: vi.fn(),
+  startPress: vi.fn(),
+  runsOf: vi.fn(),
+  lacksPaidSeat: vi.fn(),
+  chatgptPlanFor: vi.fn(),
   resolveSourceCompany: vi.fn(),
   suggestedDomainFor: vi.fn(),
 }))
@@ -65,6 +69,14 @@ vi.mock('@/lib/prospecting/runs', () => ({
   listRunCandidates: hoisted.listRunCandidates,
   requestCancel: hoisted.requestCancel,
 }))
+// The search is a press now (press.ts): these are its three doors.
+vi.mock('@/lib/prospecting/press', () => ({
+  startPress: hoisted.startPress,
+  runsOf: hoisted.runsOf,
+  cancelRun: (db: unknown, _service: unknown, args: unknown) => hoisted.requestCancel(db, args),
+}))
+vi.mock('@/lib/billing/free-account.server', () => ({ lacksPaidSeat: hoisted.lacksPaidSeat }))
+vi.mock('@/lib/chatgpt/plan-route', () => ({ chatgptPlanFor: hoisted.chatgptPlanFor }))
 vi.mock('@/lib/prospecting/source-company', () => ({
   resolveSourceCompany: hoisted.resolveSourceCompany,
   suggestedDomainFor: hoisted.suggestedDomainFor,
@@ -282,11 +294,13 @@ describe('publish_prospect_list — workspace routing (by list_id)', () => {
 describe('run_prospect_discovery — workspace routing (by list_id)', () => {
   const LIST_IN_OTHER = { id: 'list-1', workspace_id: WS_OTHER }
 
-  it('foreign-but-member list_id — createRun is called with ITS workspace', async () => {
+  it('foreign-but-member list_id — startPress is called with ITS workspace', async () => {
     const { supabase } = makeSupabase({ lists: [LIST_IN_OTHER], memberOf: [WS_ACTIVE, WS_OTHER] })
-    hoisted.createRun.mockResolvedValue({
-      ok: true,
-      run: {
+    hoisted.lacksPaidSeat.mockResolvedValue(false)
+    hoisted.chatgptPlanFor.mockResolvedValue(true)
+    hoisted.startPress.mockResolvedValue({ ok: true, press: { id: 'press-1' }, listId: 'list-1', listName: 'Series A fintechs', again: false })
+    hoisted.runsOf.mockResolvedValue([
+      {
         id: 'run-1',
         list_id: 'list-1',
         kind: 'discover',
@@ -298,7 +312,7 @@ describe('run_prospect_discovery — workspace routing (by list_id)', () => {
         error: null,
         is_live: true,
       },
-    })
+    ])
     const tools = createProspectingTools(USER_ID, supabase, WS_ACTIVE)
     const res = await run(tools.run_prospect_discovery, {
       list_id: 'list-1',
@@ -306,8 +320,9 @@ describe('run_prospect_discovery — workspace routing (by list_id)', () => {
     })
 
     expect(res).toMatchObject({ success: true })
-    expect(hoisted.createRun).toHaveBeenCalledWith(
+    expect(hoisted.startPress).toHaveBeenCalledWith(
       supabase,
+      undefined,
       expect.objectContaining({ workspaceId: WS_OTHER, listId: 'list-1' }),
     )
   })
@@ -321,7 +336,7 @@ describe('run_prospect_discovery — workspace routing (by list_id)', () => {
     })
 
     expect(res).toEqual({ success: false, error: 'List not found', code: 'NOT_FOUND' })
-    expect(hoisted.createRun).not.toHaveBeenCalled()
+    expect(hoisted.startPress).not.toHaveBeenCalled()
   })
 })
 

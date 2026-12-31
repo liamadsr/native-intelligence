@@ -126,11 +126,13 @@ import { guardBackgroundUsageOnPlan, guardPaidDataRun } from './usage-guard'
 import { chatgptPlanFor } from '@/lib/chatgpt/plan-route'
 import { planDeepSearch } from '@/lib/web-research/plan-deep-search'
 import { getServiceClient } from '@/lib/supabase/service'
-import { deepSearch } from '@/lib/exa/deep-search'
+import { deepSearch, ExaNotConfiguredError, ExaRequestError } from '@/lib/exa/deep-search'
 import { executeAccountCardRun } from '@/lib/prospecting/account-run'
 import { executePeopleRun } from '@/lib/prospecting/people-run'
 import { executeDiscoveryRun } from '@/lib/prospecting/run'
 import { chainProfileRun } from '@/lib/prospecting/runs'
+import { advancePress } from '@/lib/prospecting/press'
+import { KEY_REFUSED_ERROR, NO_CREDITS_ERROR, NOT_SET_UP_ERROR } from '@/lib/prospecting/spend'
 import { createProspectingRunMirror, settleProspectingWorkByRun } from '@/lib/work/prospecting-run-mirror'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type {
@@ -284,23 +286,23 @@ export const prospectingRunExecute = inngest.createFunction(
         // claim is the moment this attempt takes ownership of the row, and
         // reading the kind separately would open a window in which the row it
         // claimed and the row it dispatched on are not provably the same one.
-        .select('id, kind')
+        .select('id, kind, press_id')
       if (error) throw new Error(`prospecting_run claim failed: ${error.message}`)
-      const row = (rows ?? [])[0] as { id?: string; kind?: string } | undefined
-      if (row) return { claimed: true as const, kind: row.kind ?? 'discover' }
+      const row = (rows ?? [])[0] as { id?: string; kind?: string; press_id?: string | null } | undefined
+      if (row) return { claimed: true as const, kind: row.kind ?? 'discover', pressId: row.press_id ?? null }
       // Not queued or running. A `canceling` row is still this run's to
       // finish (with its partial results), but its status stays `canceling`:
       // the engine checks it before every paid call and writes `canceled`.
       const { data: canceling, error: readError } = await supabase
         .from('prospecting_run')
-        .select('id, kind')
+        .select('id, kind, press_id')
         .eq('id', runId)
         .eq('workspace_id', workspaceId)
         .eq('status', 'canceling')
         .maybeSingle()
       if (readError) throw new Error(`prospecting_run claim failed: ${readError.message}`)
-      const held = canceling as { id?: string; kind?: string } | null
-      return held ? { claimed: true as const, kind: held.kind ?? 'discover' } : { claimed: false as const }
+      const held = canceling as { id?: string; kind?: string; press_id?: string | null } | null
+      return held ? { claimed: true as const, kind: held.kind ?? 'discover', pressId: held.press_id ?? null } : { claimed: false as const }
     })
 
     if (!claimed.claimed) {
@@ -337,7 +339,7 @@ export const prospectingRunExecute = inngest.createFunction(
         engine(
           {
             supabase,
-            deepSearch: planSearcher ? (args) => planDeepSearch(args, planSearcher) : deepSearch,
+            deepSearch: planSearcher ? (args) => planDeepSearch(args, planSearcher) : exaSearch,
             now: () => new Date(),
             guardUsage: planSearcher ? async (id, ws) => { await guardBackgroundUsageOnPlan(id, ws) } : guardPaidDataRun,
             // Discovery's parked-domain gate — one GET per candidate domain,
@@ -375,6 +377,15 @@ export const prospectingRunExecute = inngest.createFunction(
       //     the manual catch-up path, and it does what it was asked.
       // A cancelled or failed run hands off nothing: the user stopped it, or
       // it never found anything to score.
+      // A run that is a step of a press (one press of Find clients) doesn't
+      // chain itself: the press decides what comes next, from what it has left
+      // of its one limit, and ends when nothing does (press.ts).
+      const pressId = claimed.pressId
+      if (pressId) {
+        const press = await step.run('advance-press', () => advancePress(supabase, { workspaceId, pressId }))
+        return { ...outcome, press: press.status, chained_run_id: press.next_run_id ?? null }
+      }
+
       const finished = outcome.status === 'completed' || outcome.status === 'budget_exhausted'
       const chainsNext =
         finished &&
@@ -411,6 +422,23 @@ export const prospectingRunExecute = inngest.createFunction(
     }
   },
 )
+
+/**
+ * Exa's search, with its refusals told apart. Out of credits (402), a missing
+ * key and a refused one (401, 403) stay refused however often they are tried,
+ * so they end the run at once under a code the page has a plain sentence for;
+ * everything else is thrown as it came, and tried again.
+ */
+export async function exaSearch(args: Parameters<typeof deepSearch>[0]): ReturnType<typeof deepSearch> {
+  try {
+    return await deepSearch(args)
+  } catch (err) {
+    if (err instanceof ExaNotConfiguredError) throw new NonRetriableError(NOT_SET_UP_ERROR)
+    if (err instanceof ExaRequestError && err.status === 402) throw new NonRetriableError(NO_CREDITS_ERROR)
+    if (err instanceof ExaRequestError && (err.status === 401 || err.status === 403)) throw new NonRetriableError(KEY_REFUSED_ERROR)
+    throw err
+  }
+}
 
 /** What a run says when the person's plan stopped it. */
 export const NO_AI_FOR_RUN = 'This search was stopped: your plan has no AI left for it.'
@@ -505,6 +533,18 @@ async function recordFailure(
   const result = await writeRunFailure(supabase, args)
   if (result.written) {
     await settleProspectingWorkByRun(supabase, args.runId, { status: 'failed', error: args.message.slice(0, 500) })
+    await endPressOf(supabase, args)
   }
   return result
+}
+
+/** A failed step ends its press, with the same reason. The watchdog has it if this can't. */
+async function endPressOf(supabase: SupabaseClient, args: { runId: string; workspaceId: string }): Promise<void> {
+  try {
+    const { data } = await supabase.from('prospecting_run').select('press_id').eq('id', args.runId).eq('workspace_id', args.workspaceId).maybeSingle()
+    const pressId = (data as { press_id?: string | null } | null)?.press_id
+    if (pressId) await advancePress(supabase, { workspaceId: args.workspaceId, pressId })
+  } catch (err) {
+    console.error('[prospecting] ending the press failed:', err instanceof Error ? err.message : String(err))
+  }
 }
