@@ -17,7 +17,7 @@ import { lacksPaidSeat } from '@/lib/billing/free-account.server'
 import { closeSiteCard } from './card'
 import { safetyStop } from './check-safety'
 import { fontFile } from './fonts'
-import { hostingReady, siteHosting, siteUrl } from './hosting'
+import { hostingReady, siteHosting, sitesDomain, siteUrl } from './hosting'
 import type { SiteHosting } from './hosting/types'
 import { getOld, listProofs, oldIdOf, proofOf } from './old/store'
 import { syncOwn } from './own/address'
@@ -281,6 +281,8 @@ export async function takeOffline(db: SupabaseClient, site: CustomerSite, userId
   return { site: saved, closed }
 }
 
+const freeHost = (address: string) => `${address}.${sitesDomain().replace(/:.*$/, '')}`
+
 /** Another free address. The new one is taken here first, so no two sites ever share a line at the host; the old one stops working. */
 export async function changeAddress(db: SupabaseClient, seen: CustomerSite, address: string, deps: PublishDeps = {}): Promise<{ ok: true; site: CustomerSite } | { ok: false; error: string }> {
   const wanted = address.trim().toLowerCase()
@@ -310,6 +312,8 @@ export async function changeAddress(db: SupabaseClient, seen: CustomerSite, addr
   try {
     await willCheck(db, before, now())
     await willCheck(db, after, now())
+    // From an earlier time at this address: a line that sends people to a name they had then.
+    await (deps.hosting ?? siteHosting)().dropName({ host: freeHost(wanted), siteId: site.id })
     await (deps.hosting ?? siteHosting)().setOnline({ ...after, versionId: site.liveVersionId! })
   } catch (err) {
     console.error('[sites] address not changed:', err instanceof Error ? err.message : err)
@@ -322,6 +326,7 @@ export async function changeAddress(db: SupabaseClient, seen: CustomerSite, addr
   if (!done) await closeNow(db, after, deps)
   else await checked(db, after)
   await closeNow(db, before, deps)
+  await (deps.hosting ?? siteHosting)().dropName({ host: freeHost(before.address), siteId: site.id }).catch((err: unknown) => console.warn('[sites] old name still at the host:', err instanceof Error ? err.message : err))
   if (done) await syncOwn(db, done.id, { hosting: deps.hosting })
   return done ? { ok: true, site: done } : { ok: false, error: 'The website changed just now. Try again.' }
 }

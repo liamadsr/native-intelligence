@@ -16,6 +16,8 @@ export interface Targets {
 export interface SeenLines {
   cname: string[]
   a: string[]
+  /** Addresses of the newer kind on www itself that aren't ours. */
+  aaaa?: string[]
   bareA: string[]
   bareAaaa: string[]
   /** What our own name answers now: some places can't have a CNAME and copy its numbers. */
@@ -56,12 +58,14 @@ export const PROOF_NAME = '_native'
 
 export async function readLines(name: OwnName, targets: Targets, deps: DnsDeps = {}): Promise<SeenLines> {
   const ask = deps.ask ?? askPublic
-  const [cname, a, bareA, bareAaaa, ours, mx, ns, txt] = await Promise.all([
-    ask('cname', name.host), ask('a', name.host), name.bare ? ask('a', name.bare) : [], name.bare ? ask('aaaa', name.bare) : [],
-    ask('a', targets.cname).catch(() => []), ask('mx', name.domain), ask('ns', name.domain), ask('txt', `${PROOF_NAME}.${name.domain}`),
+  const [cname, a, aaaa, bareA, bareAaaa, ours, oursAaaa, mx, ns, txt] = await Promise.all([
+    ask('cname', name.host), ask('a', name.host), ask('aaaa', name.host), name.bare ? ask('a', name.bare) : [], name.bare ? ask('aaaa', name.bare) : [],
+    ask('a', targets.cname).catch(() => null), ask('aaaa', targets.cname).catch(() => null), ask('mx', name.domain), ask('ns', name.domain), ask('txt', `${PROOF_NAME}.${name.domain}`),
   ])
+  // Our own name not answering is our trouble: without it, copied numbers can't be told from others.
+  if (!cname.length && a.length && !ours) throw new Error('our own name didn’t answer')
   const sorted = (list: string[]) => [...new Set(list)].sort().slice(0, 20)
-  return { cname: sorted(cname), a: sorted(a), bareA: sorted(bareA), bareAaaa: sorted(bareAaaa), ours: sorted(ours), mx: sorted(mx), ns: sorted(ns), txt: sorted(txt) }
+  return { cname: sorted(cname), a: sorted(a), aaaa: cname.length || !oursAaaa ? [] : sorted(aaaa.filter((x) => !oursAaaa.includes(x))), bareA: sorted(bareA), bareAaaa: sorted(bareAaaa), ours: sorted(ours ?? []), mx: sorted(mx), ns: sorted(ns), txt: sorted(txt) }
 }
 
 /** Whether www leads to us: by name, or by the same numbers where a place copies them (never when we have none). */
@@ -71,9 +75,10 @@ export const pointsHere = (seen: SeenLines, targets: Targets): boolean => seen.c
 export function linesFor(name: OwnName, targets: Targets, seen: SeenLines | null, proof: string | null): DnsLine[] {
   const label = (host: string) => (host === name.domain ? '@' : host.slice(0, -name.domain.length - 1))
   const out: DnsLine[] = [{ type: 'CNAME', name: label(name.host), value: targets.cname, ok: !!seen && pointsHere(seen, targets) }]
+  // An address of the newer kind, left from before, sends half the phones to the old place.
+  for (const value of seen?.aaaa ?? []) out.push({ type: 'AAAA', name: label(name.host), value, ok: false, remove: true })
   if (name.bare && targets.a) {
     out.push({ type: 'A', name: label(name.bare), value: targets.a, ok: !!seen && seen.bareA.length > 0 && seen.bareA.every((x) => x === targets.a) })
-    // An address of the newer kind, left from before, sends half the phones to the old place.
     for (const value of seen?.bareAaaa ?? []) out.push({ type: 'AAAA', name: label(name.bare), value, ok: false, remove: true })
   }
   if (proof) out.push({ type: 'TXT', name: PROOF_NAME, value: proof, ok: !!seen?.txt.includes(proof) })

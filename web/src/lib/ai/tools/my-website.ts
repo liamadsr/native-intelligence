@@ -71,12 +71,14 @@ function oldForModel(old: OldView) {
 
 /** Who sells and keeps an address comes from public records: a known place's name, or nothing. */
 function addressForModel(d: DomainView) {
+  const left = d.lines.filter((l) => !l.ok)
   return {
     own_address: d.host,
     state: d.state === 'on' ? 'works' : d.state === 'broken' ? 'stopped working' : d.certificate ? 'the lines are right, almost there' : 'waiting for the lines',
-    ...(d.state === 'on' ? {} : { change_at: d.linesAt?.url ? d.linesAt.name : 'the place they bought it', lines: d.lines.filter((l) => !l.ok).map((l) => ({ type: l.type, name: l.name, value: l.value, ...(l.remove ? { remove: true } : {}) })) }),
+    ...(!left.length ? {} : { change_at: d.linesAt?.url ? d.linesAt.name : 'the place they bought it', lines: left.map((l) => ({ type: l.type, name: l.name, value: l.value, ...(l.remove ? { remove: true } : {}) })) }),
     ...(d.state !== 'on' && d.linesAt?.name === 'Cloudflare' ? { also: 'At Cloudflare, “Proxy status” has to be “DNS only” for these lines.' } : {}),
-    message: d.state === 'on' ? 'It works. The free address sends people there.' : 'It can take up to a day after they change the lines. It’s checked by itself, and they’re told when it works. Other lines there, such as those for email, stay as they are.',
+    ...(d.move?.changed.length ? { old_website_says_now: wrapUntrusted(d.move.changed.map((c) => `${c.title}: ${c.lines.join(' / ')}`).join('\n'), 'WORKSPACE'), about_that: 'New on their old website since it was read. Show them, and put on the new one only what they tell you to.' } : {}),
+    message: d.state === 'on' ? `It works. The free address sends people there.${left.length ? ` ${d.domain} without www doesn’t lead here yet: these lines are left to change.` : ''}` : 'It can take up to a day after they change the lines. It’s checked by itself, and they’re told when it works. Other lines there, such as those for email, stay as they are.',
   }
 }
 

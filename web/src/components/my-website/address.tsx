@@ -7,7 +7,7 @@ import { CARD_HEADER_ICON_BUTTON } from '@/components/chat-cards/card-header-but
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
-import { askInChat } from '@/lib/chat/ask-in-chat'
+import { writeInChat } from '@/lib/chat/ask-in-chat'
 import { openExternalUrl } from '@/lib/open-external'
 import type { DomainAction, DomainLink, DomainView } from '@/lib/sites/own/types'
 import type { SiteView } from '@/lib/sites/view-types'
@@ -53,10 +53,10 @@ function Step({ n, done = false, title, children }: { n: number; done?: boolean;
 }
 const Say = ({ children }: { children: React.ReactNode }) => <p className="text-sm leading-[21px] text-muted-foreground">{children}</p>
 
-function Lines({ d }: { d: DomainView }) {
+function Lines({ lines }: { lines: DomainView['lines'] }) {
   return (
     <ul className="mt-3">
-      {d.lines.map((l) => (
+      {lines.map((l) => (
         <li key={`${l.type}${l.name}${l.value}`} className="flex min-h-[46px] flex-wrap items-center gap-x-3 border-t border-foreground/[0.1] py-1.5 text-sm">
           <span className="w-[76px] shrink-0 text-muted-foreground">{l.type}</span>
           <span className="w-[120px] shrink-0 break-all font-medium max-md:w-[72px]">{l.name}</span>
@@ -84,9 +84,11 @@ function Links({ links, pages, canChange, busy, act }: { links: DomainLink[]; pa
       <ul className="mt-2.5">
         {(all ? links : links.slice(0, FEW)).map((l) => (
           <li key={l.from} className="flex min-h-11 items-center gap-3 border-t border-foreground/[0.1] text-sm">
-            <span className="min-w-0 flex-1 truncate" title={l.from}>{l.title}</span>
-            <ArrowRight aria-label="leads to" className="size-3.5 shrink-0 text-muted-foreground" />
-            <span className="min-w-0 flex-[1.6] truncate font-medium">{name(l.to)}</span>
+            <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 max-md:py-2">
+              <span className="min-w-0 flex-1 truncate max-md:basis-full" title={l.from}>{l.title}</span>
+              <ArrowRight aria-label="leads to" className="size-3.5 shrink-0 text-muted-foreground" />
+              <span className="min-w-0 flex-[1.6] truncate font-medium">{name(l.to)}</span>
+            </span>
             {canChange && (
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
@@ -131,11 +133,13 @@ function Give({ busy, act }: { busy: boolean; act: Act }) {
 function Own({ d, site, canChange, busy, act }: { d: DomainView; site: Site; canChange: boolean; busy: boolean; act: Act }) {
   const [leaving, setLeaving] = React.useState(false)
   const at = d.linesAt?.name ?? 'the place you bought it'
+  const proof = d.lines.some((l) => l.type === 'TXT')
   const lines = COUNT[d.lines.length] ?? String(d.lines.length)
   const what = d.lines.length === 1 ? 'this line' : `these ${lines} lines`
+  const left = d.lines.filter((l) => !l.ok)
   const open = (p: DomainView['registrar']) => p?.url && <Pill onClick={() => void openExternalUrl(p.url!)}>Open {p.name}</Pill>
   const email = () =>
-    askInChat(`Write an email to the person who looks after ${d.domain}. Ask them to change ${what} at ${at}, and to leave everything else there as it is:\n${d.lines.map((l) => (l.remove ? `Remove ${l.type} ${l.name} ${l.value}` : `${l.type} ${l.name} ${l.value}`)).join('\n')}\nTheir email address is `)
+    writeInChat(`Write an email to the person who looks after ${d.domain}. Ask them to change ${what} at ${at}, and to leave everything else there as it is:\n${d.lines.map((l) => (l.remove ? `Remove ${l.type} ${l.name} ${l.value}` : `${l.type} ${l.name} ${l.value}`)).join('\n')}\nTheir email address is `)
   const more = canChange && (
     <DropdownMenu>
       <DropdownMenuTrigger aria-label="More about your address" title="More" className={cn('grid size-6 place-items-center', CARD_HEADER_ICON_BUTTON)}>
@@ -169,6 +173,12 @@ function Own({ d, site, canChange, busy, act }: { d: DomainView; site: Site; can
           {more}
         </div>
         <Say>The free address still works. It sends people to this one.{d.registrar && d.expiresAt ? ` It’s paid at ${d.registrar.name} until ${onDay(d.expiresAt, true)}.` : ''}</Say>
+        {left.length > 0 && (
+          <div>
+            <p className="flex gap-2 text-sm leading-[21px]"><TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400" />{d.domain} without www doesn’t lead here yet. At {at}, change what’s left{d.move ? ', and keep paying for the old website until then' : ''}.</p>
+            <Lines lines={left} />
+          </div>
+        )}
         <Pill className="mt-1 self-start" onClick={() => void openExternalUrl(site.url)}>Open it</Pill>
         {links && (
           <div className="mt-2">
@@ -187,12 +197,14 @@ function Own({ d, site, canChange, busy, act }: { d: DomainView; site: Site; can
           <h2 className="min-w-0 flex-1 text-base font-medium leading-6">Your address stopped working</h2>
           {more}
         </div>
-        {d.why === 'expired' ? (
+        {d.why === 'certificate' ? (
+          <Say>The secure connection of {d.host} doesn’t work. We keep trying to set it up again. People can still use the free address.</Say>
+        ) : d.why === 'expired' && !proof ? (
           <Say>{d.host} ran out{d.registrar ? ` at ${d.registrar.name}` : ''}{d.expiresAt ? ` on ${onDay(d.expiresAt)}` : ''}. Renew it there. People can still use the free address.</Say>
         ) : (
           <>
-            <Say>{d.host} leads somewhere else now. At {at}, change {what} back. People can still use the free address.</Say>
-            <Lines d={d} />
+            <Say>{d.host} leads somewhere else now. At {at}, change {what}{proof ? '. The TXT line shows that it’s still yours' : ' back'}. People can still use the free address.</Say>
+            <Lines lines={d.lines} />
           </>
         )}
         {canChange && (
@@ -206,7 +218,6 @@ function Own({ d, site, canChange, busy, act }: { d: DomainView; site: Site; can
     )
 
   const right = d.lines.every((l) => l.ok)
-  const proof = d.lines.some((l) => l.type === 'TXT')
   return (
     <Card
       label={d.move ? 'Move your address to the new website' : 'Your own address'}
@@ -229,7 +240,7 @@ function Own({ d, site, canChange, busy, act }: { d: DomainView; site: Site; can
                 <ul className="text-muted-foreground">
                   {d.move.changed.map((c) => <li key={c.title} className="break-words">{c.title}: {c.lines.join(' · ')}</li>)}
                 </ul>
-                {canChange && <Pill size="sm" variant="secondary" className="mt-2" onClick={() => askInChat(`Change my website: my old one says this now. ${d.move!.changed.map((c) => `${c.title}: ${c.lines.join('. ')}`).join('\n')}`)}>Put it on the new one</Pill>}
+                {canChange && <Pill size="sm" variant="secondary" className="mt-2" onClick={() => writeInChat('My old website says something new. Show me what it is, and put it on my new one.')}>Put it on the new one</Pill>}
               </div>
             )}
           </Step>
@@ -246,7 +257,7 @@ function Own({ d, site, canChange, busy, act }: { d: DomainView; site: Site; can
                 ? `Sign in there and open DNS for ${d.domain}. Your email stays as it is.`
                 : `Sign in there, open DNS for ${d.domain}, and press Add. If there’s already a line with the same name, change it to match.`}
           </Say>
-          <Lines d={d} />
+          <Lines lines={d.lines} />
           {!right && d.linesAt?.name === 'Cloudflare' && <p className="mt-2 text-sm leading-[21px]">At Cloudflare, also set “Proxy status” to “DNS only” for these lines.</p>}
           {d.mailChanged && <p className="mt-2 flex gap-2 text-sm leading-[21px]"><TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400" />The lines for your email (MX) aren’t what they were. If you didn’t mean to change them, put them back, or email stops coming.</p>}
           {canChange && (

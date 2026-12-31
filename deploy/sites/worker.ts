@@ -99,6 +99,9 @@ const contextOf = (env: Env, later?: Later): ServeContext => ({
 
 const worker = {
   async fetch(request: Request, env: Env, later: Later): Promise<Response> {
+    // Never a form sent in the open. What a certificate is asked with has to stay as it is.
+    const url = new URL(request.url)
+    if (url.protocol === 'http:' && !url.pathname.startsWith('/.well-known/')) return Response.redirect(`https://${url.host}${url.pathname}${url.search}`, 308)
     const ctx = contextOf(env, later)
     return (await hostApi(request, ctx)) ?? (await serveSite(request, ctx))
   },

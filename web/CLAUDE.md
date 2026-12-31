@@ -145,9 +145,10 @@ A site can have an address its owner bought (`src/lib/sites/own`, migration 758)
 lines there, and we look until those are right. Three rules:
 
 - **A domain that points here isn't proof of whose it is.** When it does before anyone connects it,
-  or two sites ask for it, the owner adds a line with a code first.
-- **"We couldn't look" never counts against an address**, and it "works" only once we opened it as a
-  visitor would.
+  or two sites ask for it, or it was away for weeks, the owner adds a line with a code first. Whoever
+  adds theirs gets the name, also from a site that has it.
+- **What a visitor gets decides.** It "works" once we opened it as they would, and it is "broken" when
+  that failed twice, an hour apart, while our own address answered.
 - **The free address always works**: it sends people on while their own one does, and is the website
   again when it stops.
 

@@ -9,12 +9,13 @@
 export interface Certificates {
   /** Registers a name, or finds it registered; its id there. */
   add(host: string): Promise<string>
-  ready(id: string): Promise<boolean>
+  /** Null: it isn't registered there any more. */
+  ready(id: string): Promise<boolean | null>
   remove(id: string): Promise<void>
 }
 
 const env = (name: string) => process.env[name]?.trim() || null
-type Named = { id: string; status?: string; ssl?: { status?: string } | null }
+type Named = { id: string; hostname?: string; status?: string; ssl?: { status?: string } | null }
 
 export function cloudflareNames(opts: { zone: string; token: string; fetch?: typeof fetch }): Certificates {
   const base = `https://api.cloudflare.com/client/v4/zones/${encodeURIComponent(opts.zone)}/custom_hostnames`
@@ -26,13 +27,15 @@ export function cloudflareNames(opts: { zone: string; token: string; fetch?: typ
   return {
     async add(host) {
       const have = await call<Named[]>(`?hostname=${encodeURIComponent(host)}`)
-      if (have.result?.[0]) return have.result[0].id
+      const same = have.result?.find((n) => n.hostname === host)
+      if (same) return same.id
       const made = await call<Named>('', { method: 'POST', body: JSON.stringify({ hostname: host, ssl: { method: 'http', type: 'dv', settings: { min_tls_version: '1.2' } } }) })
       if (!made.result) throw new Error(`The certificate service answered ${made.status}`)
       return made.result.id
     },
     async ready(id) {
       const { result, status } = await call<Named>(`/${encodeURIComponent(id)}`)
+      if (status === 404) return null
       if (!result) throw new Error(`The certificate service answered ${status}`)
       return result.status === 'active' && result.ssl?.status === 'active'
     },

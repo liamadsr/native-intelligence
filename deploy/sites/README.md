@@ -126,6 +126,9 @@ those sent while the app was away too), and the visit counts.
   `sites.<domain>` and the small server for bare domains, and both are ours. When moving to
   our own server, point `sites.<domain>` at it (not proxied) in step 6, and empty
   `SITES_CLOUDFLARE_ZONE` and `SITES_CLOUDFLARE_TOKEN`: Caddy gets the certificates there.
+  On the small server for bare domains, set `ASK_URL=https://<HOST_NAME>/__host/ask` and run
+  `docker compose up -d` before step 8: the Worker it asked is gone after that, and without
+  an answer it gets no certificates.
   `fill.sh` puts these names on the new host with the sites. Moving back: set the two again
   a day before; each name is registered at its next look, at most a day later.
 
@@ -151,7 +154,8 @@ On Cloudflare, once:
 3. A token that may edit "SSL and Certificates" of this one zone. In the server's
    `deploy/app/.env`: `SITES_CLOUDFLARE_ZONE` and `SITES_CLOUDFLARE_TOKEN`.
 4. The small server: any machine with Docker, ports 80 and 443 free and an address that
-   stays. Copy `bare/` there, a `.env` with `SITES_DOMAIN`, `docker compose up -d`. Its
+   stays. Copy `bare/` there, a `.env` with
+   `ASK_URL=https://host.<domain>/__host/ask`, `docker compose up -d`. Its
    address goes into `SITES_BARE_ADDRESS`. **Keep that address**: customers' lines name it.
    When this server is down, `www` still works.
 

@@ -14,7 +14,7 @@ import { rereadOld } from '../own/reread'
 import { getDomainOf } from '../own/store'
 import { readDomainView } from '../own/view'
 import { changeAddress, putDraftOnline } from '../publish'
-import { contentHash, getSite } from '../store'
+import { contentHash, getSite, getSiteById } from '../store'
 import type { CustomerSite, SiteContent } from '../types'
 import { ANA, content, sitesDb, WS } from './fixtures'
 import { crawl, HOST } from './old-site'
@@ -35,6 +35,9 @@ let clock: number
 /** What the public records say: "cname www.fernhill.example" → its lines. */
 let dns: Record<string, string[]>
 let paidUntil: string
+/** What a visitor gets at their address, and whether our own answers. */
+let opened: boolean
+let up: boolean
 const tell = vi.fn(async (..._: unknown[]) => undefined)
 const said = () => tell.mock.calls.map((c) => (c[1] as { text: string }).text)
 const right = () => Object.assign(dns, { 'cname www.fernhillflowers.example': ['sites.sites.test'], 'a fernhillflowers.example': ['203.0.113.10'] })
@@ -52,13 +55,14 @@ beforeEach(async () => {
   store = localStore(dir)
   clock = T0
   paidUntil = '2028-01-04T00:00:00Z'
+  opened = up = true
   dns = { 'mx fernhillflowers.example': ['10 mail.example'], 'ns fernhillflowers.example': ['ns1.domaincontrol.com'], 'a sites.sites.test': ['198.51.100.7'] }
   tell.mockClear()
   const c = content()
   c.pages.push({ slug: 'weddings', title: 'Weddings', description: '', blocks: [] })
   ;({ db, tables } = sitesDb({ customer_site: [siteRow(SITE, 'fernhill', c), siteRow(OTHER, 'other', c)], customer_site_version: [{ id: V1, site_id: SITE, number: 1, content: c, content_hash: contentHash(c), title: 'One', online_at: '' }] }))
   deps = {
-    now: () => clock, tell, ready: () => true, send: async () => undefined, certificates: () => null, open: async () => true,
+    now: () => clock, tell, ready: () => true, send: async () => undefined, certificates: () => null, open: async () => opened, up: async () => up,
     hosting: () => hostingOver(store),
     ask: async (type, name) => {
       const got = dns[`${type} ${name}`]
@@ -139,6 +143,7 @@ describe('from the free address to their own', () => {
     dns['a sites.sites.test'] = []
     dns['a www.fernhillflowers.example'] = []
     clock += DAY
+    opened = false
     await look()
     expect((await getDomainOf(db, SITE))!.brokenAt).not.toBeNull()
   })
@@ -167,21 +172,49 @@ describe('whose address it is', () => {
     tables.customer_site_domain.push({ site_id: OTHER, host: 'www.fernhillflowers.example', bare: 'fernhillflowers.example', state: 'waiting', seen: { cname: [] }, links: {}, proof_code: null, created_at: new Date(T0).toISOString() })
     await connect()
     expect(code()).toMatch(/^native-site=/)
-    expect(tables.customer_site_domain[0].proof_code).toMatch(/^native-site=/)
-    expect(tables.customer_site_domain[0].proof_code).not.toBe(code())
     right()
     expect(await look()).toMatchObject({ domain: { state: 'waiting' } })
+    // The one who asked first is told, and has a code of its own.
+    tables.member.push({ ...tables.member[0], workspace_id: `${WS}2` })
+    const other = async () => checkOwn(db, (await getSiteById(db, OTHER))!, (await getDomainOf(db, OTHER))!, deps)
+    tables.customer_site_domain[0].seen = { cname: [], a: [] }
+    expect(await other()).toMatchObject({ domain: { state: 'waiting', why: null } })
+    expect(said().at(-1)).toContain('Somebody else asked for www.fernhillflowers.example too')
+    expect(tables.customer_site_domain[0].proof_code).toMatch(/^native-site=/)
+    expect(tables.customer_site_domain[0].proof_code).not.toBe(code())
   })
-  it('one that works for somebody can’t be taken', async () => {
+  it('one who pointed it here is not held up by somebody who asks later, or asked long ago', async () => {
+    await connect()
+    right()
+    opened = false
+    expect(await look()).toMatchObject({ domain: { state: 'waiting', why: 'certificate' } })
+    const rival = { site_id: OTHER, host: 'www.fernhillflowers.example', bare: null, state: 'waiting', seen: { cname: [] }, links: {}, proof_code: 'native-site=x', created_at: new Date(T0).toISOString() }
+    tables.customer_site_domain.push(rival)
+    opened = true
+    expect(await look()).toMatchObject({ domain: { state: 'on', proofCode: null } })
+  })
+  it('a proof from an earlier time doesn’t replace the line', async () => {
+    tables.customer_site_proof = [{ site_id: SITE, domain: 'fernhillflowers.example', kind: 'address', created_at: '' }]
+    right()
+    expect(await connect()).toMatchObject({ domain: { state: 'waiting' } })
+    expect(await look()).toMatchObject({ domain: { state: 'waiting' } })
+  })
+  it('one we registered for them needs no line', async () => {
+    right()
+    expect(await connectOwn(db, await site(), { address: 'fernhillflowers.example', userId: ANA, ours: true }, deps)).toMatchObject({ domain: { state: 'on' } })
+  })
+  it('one that works for somebody goes only to who can add the line', async () => {
     await connect()
     tables.customer_site_domain.push({ site_id: OTHER, host: 'www.fernhillflowers.example', bare: null, state: 'on', seen: { cname: [] }, links: {}, proof_code: null, created_at: new Date(T0).toISOString() })
     await store.setName('www.fernhillflowers.example', { siteId: OTHER, address: 'other', to: null, links: {} })
     right()
-    dns['txt _native.fernhillflowers.example'] = [code() ?? 'x']
     await look()
-    if (code()) dns['txt _native.fernhillflowers.example'] = [code()!]
-    expect(await look()).toMatchObject({ ok: false })
+    expect(await look()).toMatchObject({ domain: { state: 'waiting' } })
     expect((await store.name('www.fernhillflowers.example'))!.siteId).toBe(OTHER)
+    dns['txt _native.fernhillflowers.example'] = [code()!]
+    expect(await look()).toMatchObject({ domain: { state: 'on' } })
+    expect((await store.name('www.fernhillflowers.example'))!.siteId).toBe(SITE)
+    expect(tables.customer_site_domain).toHaveLength(1)
   })
   it('a name on the host shows only the website that has it', async () => {
     await store.setName('www.fernhillflowers.example', { siteId: OTHER, address: 'fernhill', to: null, links: {} })
@@ -196,6 +229,7 @@ describe('when it stops, and starts again', () => {
   it('is said after two looks, and the free address is the website again', async () => {
     await on()
     delete dns['cname www.fernhillflowers.example']
+    opened = false
     paidUntil = '2027-01-04T00:00:00Z'
     clock += DAY
     expect(await look()).toMatchObject({ domain: { state: 'on' } })
@@ -205,9 +239,95 @@ describe('when it stops, and starts again', () => {
     expect(said()[0]).toContain('it ran out at GoDaddy. Renew it there.')
     expect((await visit('fernhill.sites.test')).status).toBe(200)
     right()
+    opened = true
     paidUntil = '2028-01-04T00:00:00Z'
     expect(await look()).toMatchObject({ domain: { state: 'on', why: null } })
     expect((await visit('fernhill.sites.test')).status).toBe(302)
+  })
+  it('is still said when the host was away at that moment, and the free address comes back with it', async () => {
+    await on()
+    delete dns['cname www.fernhillflowers.example']
+    opened = false
+    clock += DAY; await look()
+    clock += 3_600_000
+    const host = hostingOver(store)
+    const works = deps.hosting
+    deps.hosting = () => ({ ...host, setName: async () => { throw new Error('away') } })
+    expect(await look()).toMatchObject({ domain: { state: 'broken' } })
+    expect((await visit('fernhill.sites.test')).status).toBe(302)
+    deps.hosting = works
+    await look()
+    expect((await visit('fernhill.sites.test')).status).toBe(200)
+  })
+  it('counts what a visitor gets: lines nobody can read, or a lost certificate, end the same way', async () => {
+    await on()
+    opened = false
+    dns['cname www.fernhillflowers.example'] = ['timeout']
+    clock += DAY; await look()
+    clock += 3_600_000
+    expect(await look()).toMatchObject({ domain: { state: 'broken', why: 'lines' } })
+    right(); opened = true
+    expect(await look()).toMatchObject({ domain: { state: 'on' } })
+    deps.certificates = () => ({ add: async () => 'c1', ready: async () => null, remove: async () => undefined })
+    clock += DAY
+    expect(await look()).toMatchObject({ domain: { state: 'on', certificateId: null } })
+    opened = false
+    await look()
+    clock += 3_600_000
+    expect(await look()).toMatchObject({ domain: { state: 'broken', why: 'certificate' } })
+  })
+  it('is left alone when our own address doesn’t answer either, or people still get through', async () => {
+    await on()
+    delete dns['cname www.fernhillflowers.example']
+    opened = up = false
+    for (let i = 0; i < 4; i++) { clock += DAY; await look() }
+    opened = true
+    up = true
+    for (let i = 0; i < 4; i++) { clock += DAY; await look() }
+    expect((await getDomainOf(db, SITE))!.state).toBe('on')
+    expect(said()).toEqual([])
+  })
+  it('after weeks away it has to be shown again whose it is', async () => {
+    await on()
+    delete dns['cname www.fernhillflowers.example']
+    opened = false
+    clock += DAY; await look()
+    clock += 3_600_000; await look()
+    clock += 20 * DAY; await look()
+    right(); opened = true
+    expect(await look()).toMatchObject({ domain: { state: 'broken' } })
+    expect((await readDomainView(db, await site()))!.lines.at(-1)).toMatchObject({ type: 'TXT', ok: false })
+    dns['txt _native.fernhillflowers.example'] = [(await getDomainOf(db, SITE))!.proofCode!]
+    expect(await look()).toMatchObject({ domain: { state: 'on' } })
+  })
+  it('a closed website isn’t looked at, and a look that threw goes to the back of the queue', async () => {
+    await on()
+    clock += 2 * DAY
+    tables.customer_site[0].status = 'offline'
+    expect(await ownPass(db, deps)).toMatchObject({ looked: 0 })
+    tables.customer_site[0].status = 'online'
+    clock += DAY
+    deps.certificates = () => { throw new Error('x') }
+    await ownPass(db, deps)
+    expect(Date.parse(tables.customer_site_domain[0].next_check_at as string)).toBeGreaterThan(clock)
+  })
+  it('a free address they come back to is the website again', async () => {
+    await on()
+    const free = { hosting: deps.hosting, ready: () => true, now: () => clock }
+    await changeAddress(db, await site(), 'fernhill-two', free)
+    await removeOwn(db, await site(), (await getDomainOf(db, SITE))!, deps)
+    await changeAddress(db, await site(), 'fernhill', free)
+    expect((await visit('fernhill.sites.test')).status).toBe(200)
+  })
+  it('stopped using while the host is told, it doesn’t stay there', async () => {
+    await connect()
+    right()
+    const host = hostingOver(store)
+    let once = true
+    deps.hosting = () => ({ ...host, setName: async (l) => { await host.setName(l); if (once) { once = false; await removeOwn(db, await site(), (await getDomainOf(db, SITE))!, deps) } } })
+    await look()
+    expect((await visit('www.fernhillflowers.example')).status).toBe(404)
+    expect((await visit('fernhill.sites.test')).status).toBe(200)
   })
   it('a look that failed says nothing about the address', async () => {
     await on()
@@ -303,7 +423,12 @@ describe('moving from the old website', () => {
     await connect(); right(); await look(); tell.mockClear()
     clock += DAY; await look()
     expect(said()).toEqual([])
+    dns['a fernhillflowers.example'] = ['198.51.100.99']
     clock += 2 * DAY; await look()
+    expect(said()).toEqual([])
+    expect((await readDomainView(db, await site()))!.lines.filter((l) => !l.ok)).toMatchObject([{ type: 'A', name: '@' }])
+    right()
+    await look()
     expect(said()[0]).toContain('you can stop paying for the old website')
     clock += DAY; await look()
     expect(said()).toHaveLength(1)
@@ -377,6 +502,9 @@ describe('the certificate service', () => {
     names[0].ssl.status = 'active'
     expect(await api.ready('n1')).toBe(true)
     await api.remove('gone')
+    names[0].hostname = 'xwww.a.example'
+    names.push({ id: 'n2', hostname: 'www.a.example', status: 'active', ssl: { status: 'active' } })
+    expect(await api.add('www.a.example')).toBe('n2')
   })
 })
 

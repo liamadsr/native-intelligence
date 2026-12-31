@@ -221,7 +221,7 @@ export async function serveSite(request: Request, ctx: ServeContext): Promise<Re
   if (name?.to && (request.method === 'GET' || request.method === 'HEAD')) return answer(free ? 302 : 301, null, undefined, { location: `https://${name.to}${url.pathname}${url.search}` })
   if (request.method === 'POST') return url.pathname === FORM_PATH ? takeForm(request, line, ctx) : missing()
   if (request.method !== 'GET' && request.method !== 'HEAD') return answer(405, plainPage('That didn’t work', 'Please go back and try again.'), undefined, { allow: 'GET, HEAD, POST' })
-  if (url.pathname === '/robots.txt') return answer(200, `User-agent: *\nAllow: /\nSitemap: ${url.protocol}//${host}/sitemap.xml\n`, 'text/plain; charset=utf-8')
+  if (url.pathname === '/robots.txt') return answer(200, `User-agent: *\nAllow: /\nSitemap: ${url.protocol}//${host}/sitemap.xml\n# ${line.siteId}\n`, 'text/plain; charset=utf-8')
   const path = url.pathname === '/' ? '/' : url.pathname.replace(/\/+$/, '') || '/'
   /** Where an address of their old website leads: undefined when it had none like it. */
   const oldLink = (key: string): Response | undefined => {
