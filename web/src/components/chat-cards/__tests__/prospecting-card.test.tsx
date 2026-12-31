@@ -30,7 +30,7 @@ const spec: PageCardSpec = { kind: 'prospecting', title: 'Fintech', target: { ty
 let mount: ReturnType<typeof mountRoot>
 beforeEach(() => {
   window.localStorage.clear()
-  vi.stubGlobal('fetch', stubFetch({ lists: [], runs: [] }).fn)
+  vi.stubGlobal('fetch', stubFetch({ lists: [], runs: [], counts: { crm_companies: 0, other_lists: 0, contacted_people: 0 } }).fn)
   mount = mountRoot()
 })
 afterEach(() => {

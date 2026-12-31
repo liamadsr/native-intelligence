@@ -260,6 +260,7 @@ export class BaseRunState {
       this.progress[key] = Math.trunc(toAmount(before[key]))
     }
     this.newEntries = this.progress.new
+    this.progress.searches_done = Math.trunc(toAmount(before.searches_done))
   }
 
   /** Add one call's real cost. `costDollars` is `number | null` — a response

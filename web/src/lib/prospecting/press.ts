@@ -18,7 +18,6 @@
  * can only read them) and filters by workspace itself.
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { NEEDS_SEAT_MESSAGE } from '@/lib/billing/free-account'
 import { chatgptPlanFor } from '@/lib/chatgpt/plan-route'
 import { buildDiscoveryAngles } from './angles'
 import { createList, deleteList } from './lists'
@@ -33,7 +32,6 @@ import {
   KEY_REFUSED_ERROR,
   MAX_ENTRIES_PER_TARGETED_RUN,
   MONTHLY_CAP_ERROR,
-  NO_AI_FOR_RUN,
   NO_CREDITS_ERROR,
   NOT_SET_UP_ERROR,
   PRESS_BUDGET_DOLLARS,
@@ -43,6 +41,7 @@ import {
   sumSpend,
 } from './spend'
 import { nextForPress, summarizePress, type PressNext } from './press-view'
+import { planRefused } from './plan-refused'
 import { cleanRequest, icpForRequest } from './press-request'
 import { writePressLine } from './press-chat'
 import { listNameFor, placeIn } from './words'
@@ -182,8 +181,9 @@ export async function startPress(db: SupabaseClient, service: SupabaseClient, ar
   // From here a failure takes back what this press made, so the same button
   // (and the same key) starts clean.
   const undo = async (code: StartPressError, error: string, busyList?: string): Promise<StartPressResult> => {
-    if (press.created_list && list) await deleteList(service, { workspaceId, listId: list.id }).catch(() => null)
+    // The press first: a list can't go while one is live on it.
     await service.from('prospecting_press').delete().eq('workspace_id', workspaceId).eq('id', press.id)
+    if (press.created_list && list) await deleteList(service, { workspaceId, listId: list.id }).catch(() => null)
     return refuse(code, error, busyList)
   }
 
@@ -389,8 +389,8 @@ export async function bestWithoutPeople(service: SupabaseClient, args: { workspa
   return ((data ?? []) as Array<{ id: string }>).map((r) => r.id)
 }
 
-/** How many searches a full look at this list makes: fewer than usual when it says little. */
-async function searchesOf(service: SupabaseClient, args: { workspaceId: string; listId: string }): Promise<number | undefined> {
+/** Who this list looks for, and how many searches a full look makes: fewer than usual when it says little. */
+async function searchesOf(service: SupabaseClient, args: { workspaceId: string; listId: string }): Promise<{ icp: Icp; total: number } | undefined> {
   const { data, error } = await service.from('prospect_list').select('icp, purpose, max_rounds').eq('workspace_id', args.workspaceId).eq('id', args.listId).maybeSingle()
   if (error) throw new Error(`prospect_list read failed: ${error.message}`)
   const list = data as { icp?: unknown; purpose?: ProspectListPurpose | null; max_rounds?: number | null } | null
@@ -398,15 +398,18 @@ async function searchesOf(service: SupabaseClient, args: { workspaceId: string; 
   const icp = normalizeIcp(list.icp)
   let total = 0
   for (let round = 1; round <= Math.min(3, Math.max(1, list.max_rounds ?? 2)); round++) total += buildDiscoveryAngles(icp, list.purpose ?? 'buyers', round).length
-  return total
+  return { icp, total }
 }
 
 /** What a stopped press left to do on a list, with its price, or null. */
 export async function nextForList(service: SupabaseClient, args: { workspaceId: string; listId: string }): Promise<PressNext | null> {
   const press = await latestPress(service, args)
   if (!press || press.status === 'live') return null
-  const [runs, toScore, best, searches] = await Promise.all([runsOf(service, press), unscored(service, args), bestWithoutPeople(service, args), searchesOf(service, args)])
-  return nextForPress({ press, runs, toScore, best, searches })
+  const [runs, toScore, best, now] = await Promise.all([runsOf(service, press), unscored(service, args), bestWithoutPeople(service, args), searchesOf(service, args)])
+  const searched = [...runs].reverse().find((r) => r.kind === 'discover')?.icp_snapshot
+  // Who to look for was changed since: none of its searches are made yet.
+  const changed = !!now && !!searched && JSON.stringify(normalizeIcp(searched)) !== JSON.stringify(now.icp)
+  return nextForPress({ press, runs, toScore, best, searches: now?.total, changed })
 }
 
 // ---------------------------------------------------------------------------
@@ -531,9 +534,6 @@ export function endingForError(error: string | null | undefined): ProspectingPre
   if (text.includes(NOT_SET_UP_ERROR) || text.includes(KEY_REFUSED_ERROR)) return 'not_set_up'
   return 'failed'
 }
-
-/** The person's plan stopped it before it searched: no seat, or no AI left. Pure. */
-export const planRefused = (error: string | null | undefined): boolean => error === NO_AI_FOR_RUN || error === NEEDS_SEAT_MESSAGE
 
 async function countCompanies(service: SupabaseClient, args: { workspaceId: string; listId: string }): Promise<number> {
   const { data, error } = await service

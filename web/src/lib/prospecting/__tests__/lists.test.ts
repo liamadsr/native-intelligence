@@ -583,6 +583,7 @@ describe('deleteList', () => {
     expect(ops(queries)).toEqual([
       'prospect_list:select',
       'prospecting_run:select',
+      'prospecting_press:select',
       'company:select',
       'contact:select',
       'prospect_list:delete',

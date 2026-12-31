@@ -435,7 +435,7 @@ describe('a step that is tried again', () => {
     expect(press()).toMatchObject({ status: 'done', summary: { found: hotels.length, scored: hotels.length, people: 10 } })
   })
 
-  it('counts a call whose result could not be saved', async () => {
+  it('counts a call whose result could not be saved, and makes it again', async () => {
     stub()
     await start()
     const client = h.db.client()
@@ -457,8 +457,24 @@ describe('a step that is tried again', () => {
     await workWithRetry()
     spy.mockRestore()
     expect(broke).toBe(true)
-    expect(Number(h.db.rows('prospecting_run')[0].exa_calls)).toBe(6)
-    expect(Number(h.db.rows('prospecting_run')[0].spent_dollars)).toBeCloseTo(0.18, 6)
+    // Six searches, and the one whose hotels were lost, made and counted twice.
+    expect(Number(h.db.rows('prospecting_run')[0].exa_calls)).toBe(7)
+    expect(h.db.rows('prospecting_run')[0].progress).toMatchObject({ searches_done: 6 })
+    expect(Number(h.db.rows('prospecting_run')[0].spent_dollars)).toBeCloseTo(0.21, 6)
+  })
+})
+
+describe('picking up a stopped search', () => {
+  it('starts from the first search when who to look for was changed', async () => {
+    stub({ before: async (_a, call) => void (call === 3 && (await stopPress(h.db.client(), { workspaceId: WS, pressId: press().id }))) })
+    const started = await start()
+    if (!started.ok) throw new Error('not started')
+    await work()
+    const at = { workspaceId: WS, listId: started.listId }
+    expect(await nextForList(h.db.client(), at)).toMatchObject({ kind: 'search', skip: 3 })
+    const list = h.db.rows('prospect_list')[0] as unknown as { icp: Icp }
+    list.icp = { ...list.icp, target: { ...list.icp.target, description: 'Museums with old rugs' } }
+    expect(await nextForList(h.db.client(), at)).toMatchObject({ kind: 'search', skip: 0 })
   })
 })
 
@@ -524,5 +540,6 @@ describe('more ways to stop and to be refused', () => {
     expect(exa.calls()).toBe(0)
     expect(h.db.rows('prospect_list')).toHaveLength(0)
     expect(press()).toMatchObject({ status: 'failed', error: 'This search was stopped: your plan has no AI left for it.' })
+    expect(h.said.at(-1)?.text).toBe('The search didn’t start: your plan has no AI left for it.')
   })
 })

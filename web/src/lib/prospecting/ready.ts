@@ -8,7 +8,7 @@ import { lacksPaidSeat } from '@/lib/billing/free-account.server'
 import { chatgptPlanFor } from '@/lib/chatgpt/plan-route'
 import { readMonthlySpend } from './run-shared'
 import { KEY_REFUSED_ERROR, NO_AI_FOR_RUN, ESTIMATED_DISCOVERY_CALL_DOLLARS, monthlyCapVerdict, nextMonthStartIso, PROSPECTING_MONTHLY_CAP_DOLLARS } from './spend'
-import { planRefused } from './press'
+import { planRefused } from './plan-refused'
 import type { PressRequest, ProspectingPressRow } from './types'
 
 /** Why Find clients is off. */

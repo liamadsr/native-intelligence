@@ -160,8 +160,9 @@ export async function executeDiscoveryRun(
 
   // Picking up a stopped press: the searches it already made (and paid for)
   // are passed over in the same order, so only the ones left are bought.
-  // So are the ones this run paid for before it failed and was tried again.
-  let toSkip = Math.max(0, Math.trunc(numberOr(runRow.skip_searches, 0))) + state.paidBefore
+  // So are the ones this run finished before it failed and was tried again. One
+  // whose results never reached the list is made again: they'd be lost for good.
+  let toSkip = Math.max(0, Math.trunc(numberOr(runRow.skip_searches, 0))) + (state.progress.searches_done ?? 0)
   await state.recall()
 
   for (let round = 1; round <= maxRounds && !parked; round++) {
@@ -225,6 +226,7 @@ export async function executeDiscoveryRun(
         icpVersion,
         angleKey: angle.key,
       })
+      state.progress.searches_done = (state.progress.searches_done ?? 0) + 1
       await state.write({})
     }
 
@@ -237,7 +239,10 @@ export async function executeDiscoveryRun(
     // on the round, not on the angle, because one angle legitimately finding
     // nothing while another finds ten is a normal round.
     // A round whose searches were all made by the press before says nothing.
-    if (searched === 0) continue
+    if (searched === 0) {
+      if (state.paidBefore > 0 && state.newEntries >= targetNew) break
+      continue
+    }
     // Tried again halfway a round: what its first half found counts too.
     if (state.newEntries === newBefore && !(searched < angles.length && state.paidBefore > 0 && newBefore > 0)) break
     if (state.newEntries >= targetNew) break
@@ -305,6 +310,22 @@ class RunState extends BaseRunState {
       this.foundKeys.add(row.identity_key)
       if (row.outcome === 'new') this.ownKeys.add(row.identity_key)
       else this.countedKeys.add(row.identity_key)
+    }
+    // On the list, but the attempt ended before they were counted.
+    const { data: entries, error: entryError } = await this.deps.supabase
+      .from('prospect_list_entry')
+      .select('candidate_key')
+      .eq('workspace_id', this.args.workspaceId)
+      .eq('discovered_by_run_id', this.args.runId)
+      .limit(1000)
+    if (entryError) throw new Error(`prospect_list_entry read failed: ${entryError.message}`)
+    for (const { candidate_key: key } of (entries ?? []) as Array<{ candidate_key: string | null }>) {
+      if (!key || this.ownKeys.has(key)) continue
+      this.ownKeys.add(key)
+      this.foundKeys.add(key)
+      this.newEntries += 1
+      this.progress.new += 1
+      this.progress.found += 1
     }
   }
 

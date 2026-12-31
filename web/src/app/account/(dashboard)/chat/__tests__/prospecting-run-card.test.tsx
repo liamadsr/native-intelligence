@@ -530,7 +530,7 @@ describe('ProspectingRunCard in the transcript', () => {
     // The tool call must stay VISIBLE. A card returning null here would delete
     // it from the transcript.
     render('run_prospect_discovery', { success: true, message: 'started', list_id: 'list-1' })
-    expect(text()).toContain('Run discovery')
+    expect(text()).toContain('Find clients')
     expect(text()).toContain('Done')
   })
 
@@ -544,7 +544,7 @@ describe('ProspectingRunCard in the transcript', () => {
         }),
       )
     })
-    expect(text()).toContain('Run discovery')
+    expect(text()).toContain('Find clients')
     expect(text()).toContain('Error')
   })
 })

@@ -400,6 +400,9 @@ export interface ProspectingRunProgress {
   people_target: number
   spent_dollars: number
   exa_calls: number
+  /** Searches whose results are on the list. One that was paid for and then lost
+   *  isn't here, so it is made again. */
+  searches_done?: number
   updated_at: string
 }
 

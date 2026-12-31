@@ -14,6 +14,7 @@
  * page can't put a link or a second message in the agent's mouth.
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { planRefused } from './plan-refused'
 import { persistEveMessage } from '@/lib/chat/eve-message-writer'
 import { resolveHomeConversation } from '@/lib/onboarding/home-conversation-pointer'
 import { scrub } from '@/lib/look-ahead/message'
@@ -81,6 +82,7 @@ export function pressEndText(press: Pick<ProspectingPressRow, 'status' | 'summar
     case 'not_set_up':
       return `The search ${kept ? 'stopped' : 'didn’t start'}: client search isn’t set up on this server yet.${kept}`
     default:
+      if (planRefused(press.error)) return `The search ${kept ? 'stopped' : 'didn’t start'}: your plan has no AI left for it.${kept}`
       return `The search broke off halfway.${kept || ' Nothing was found yet.'} You can pick it up from the list.`
   }
 }

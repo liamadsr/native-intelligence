@@ -58,12 +58,14 @@ export function nextForPress(args: {
   best: readonly string[]
   /** The searches this list makes in all. */
   searches?: number
+  /** Who to look for was changed since, so it starts from the first one. */
+  changed?: boolean
 }): PressNext | null {
   const { press, runs, toScore, best } = args
   if (!UNFINISHED.includes(press.status)) return null
   const search = [...runs].reverse().find((r) => r.kind === 'discover')
   if (search && search.status !== 'completed') {
-    const made = num(search.skip_searches) + num(search.exa_calls)
+    const made = args.changed ? 0 : num(search.skip_searches) + num(progressOf(search).searches_done ?? search.exa_calls)
     const searches = (args.searches ?? PRESS_SEARCHES) - made
     if (searches > 0) {
       return {
