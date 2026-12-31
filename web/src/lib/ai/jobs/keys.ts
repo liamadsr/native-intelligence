@@ -27,6 +27,7 @@ export const JOB_KEYS = [
   'draft_review',
   'code_review',
   'coding_precheck',
+  'customer_calls',
   'evals',
   'plan_research',
 ] as const

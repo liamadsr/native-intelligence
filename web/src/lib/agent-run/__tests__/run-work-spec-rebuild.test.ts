@@ -349,6 +349,7 @@ describe('computeWorkRunCeiling', () => {
         'book_quote',
         // Issue #11's follow-up: the owner's own move or cancel of a booking texts the customer, an external write.
         'move_booking',
+        'fix_booking',
         'cancel_booking',
         // Availability phase 3a: offering an outside guest times, booking or cancelling one, external writes.
         'offer_times',

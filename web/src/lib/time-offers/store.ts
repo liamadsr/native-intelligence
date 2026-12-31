@@ -556,6 +556,13 @@ export async function bookSlot(
 
 export type BookMeetingOutcome = { status: 'booked'; bookingId: string } | { status: 'taken' } | { status: 'exists'; bookingId: string } | { status: 'invalid' }
 
+/** A limit on the host's customer jobs in one day: that day's bounds, and the most it takes (migration 756). */
+export interface BookingDay {
+  start: string
+  end: string
+  cap: number
+}
+
 /** A new booking as book_meeting writes it (migration 581): the row's own columns. */
 export interface NewMeetingBooking {
   id: string
@@ -597,13 +604,17 @@ export interface NewMeetingBooking {
  * nothing was written. A request's claims hold until `claimExpiresAt`.
  * Throws on a failed call.
  */
-export async function bookMeeting(supabase: SupabaseClient, booking: NewMeetingBooking, claimExpiresAt: string | null = null): Promise<BookMeetingOutcome> {
+export async function bookMeeting(supabase: SupabaseClient, booking: NewMeetingBooking, claimExpiresAt: string | null = null, day?: BookingDay): Promise<BookMeetingOutcome> {
   const hosts = bookingHosts({ hostUserId: booking.host_user_id, otherHostIds: booking.other_host_ids ?? [] })
-  const { data, error } = await supabase.rpc('book_meeting', { p_booking: booking, p_hosts: hosts, p_claim_expires_at: claimExpiresAt })
+  const args = { p_booking: booking, p_hosts: hosts, p_claim_expires_at: claimExpiresAt }
+  // A limit on the day's jobs is counted in the same transaction (migration 756).
+  const { data, error } = day
+    ? await supabase.rpc('book_meeting_in_day', { ...args, p_day_start: day.start, p_day_end: day.end, p_cap: day.cap })
+    : await supabase.rpc('book_meeting', args)
   if (error) throw new Error(`book_meeting failed: ${error.message}`)
   const out = (data ?? {}) as { status?: string }
   if (out.status === 'booked') return { status: 'booked', bookingId: booking.id }
-  if (out.status === 'taken') return { status: 'taken' }
+  if (out.status === 'taken' || out.status === 'day_full') return { status: 'taken' }
   if (out.status === 'exists') return { status: 'exists', bookingId: booking.id }
   return { status: 'invalid' }
 }
@@ -617,17 +628,19 @@ export type MoveMeetingOutcome = 'moved' | 'changed' | 'taken'
  */
 export async function moveMeetingBooking(
   supabase: SupabaseClient,
-  args: { bookingId: string; fromStart: string; startsAt: string; endsAt: string; customerConfirmedAt: string | null },
+  args: { bookingId: string; fromStart: string; startsAt: string; endsAt: string; customerConfirmedAt: string | null; day?: BookingDay },
 ): Promise<MoveMeetingOutcome> {
-  const { data, error } = await supabase.rpc('move_meeting_booking', {
+  const { data, error } = await supabase.rpc(args.day ? 'move_meeting_in_day' : 'move_meeting_booking', {
     p_booking_id: args.bookingId,
     p_from_start: args.fromStart,
     p_starts_at: args.startsAt,
     p_ends_at: args.endsAt,
     p_customer_confirmed_at: args.customerConfirmedAt,
+    ...(args.day ? { p_day_start: args.day.start, p_day_end: args.day.end, p_cap: args.day.cap } : {}),
   })
   if (error) throw new Error(`move_meeting_booking failed: ${error.message}`)
   const status = (data as { status?: string } | null)?.status
+  if (status === 'day_full') return 'taken'
   return status === 'moved' || status === 'taken' ? status : 'changed'
 }
 

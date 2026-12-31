@@ -7,6 +7,8 @@
  *   1. a `From` that isn't E.164 is dropped;
  *   2. the ledger row, keyed on the MessageSid: a second delivery of the same
  *      message (Twilio's fallback URL after a timeout) stops here;
+ *  2a. an agent's own number texted from its person's business-line phone is
+ *      theirs (agentPerson);
  *  2b. THE NUMBER THAT WAS TEXTED (`To`, roadmap B2) decides who the sender
  *      is. On the Native Intelligence number: the phone's NI-line account
  *      (findLinkedPhone), never a business-line one. On a business's own
@@ -47,6 +49,8 @@
  *      code, and the code texted back makes their account. (Without the
  *      `signupText` dep: ONE reply pointing to Settings → Phone, ever, then
  *      silence.);
+ *   6b. a business's number that answers its customers' calls takes nothing
+ *      from its own people: they are told their agent's own number;
  *   7. a reply saying yes or no to one of the sender's pending approvals by
  *      its code ("yes K7Q4MX") answers it, as their own click
  *      (./approvals.ts); wrong codes are capped per day;
@@ -77,6 +81,9 @@ import { handleGuestText, supabaseGuestTextDeps, type GuestTextDeps, type GuestT
 import { setGuestOptOut } from '@/lib/guests/store'
 import { findBusinessNumber, type BusinessNumber } from '@/lib/customers/numbers'
 import { businessName } from '@/lib/customers/store'
+import { answersCustomers } from '@/lib/customer-calls/store'
+import { prettyPhone } from '@/lib/customer-calls/types'
+import { agentNumberForUser } from './agent-number'
 import { remindersStopped } from '@/lib/customers/reminder-replies'
 import {
   businessHelpReply,
@@ -94,6 +101,7 @@ import {
   SMS_INBOUND_RATE_WINDOW_MS,
   countInboundSince,
   countOutboundKindsSince,
+  findAgentPerson,
   findBusinessPerson,
   findLinkedPhone,
   forgetInbound,
@@ -154,6 +162,14 @@ export interface InboundDeps {
    * The same rule as the customer path's isBusinessPerson.
    */
   businessPerson(phone: string, workspaceId: string): Promise<LinkedPhone | null>
+  /** Whose agent's own number was texted, from that person's business-line phone (./store.ts findAgentPerson). */
+  agentPerson?(phone: string, to: string): Promise<LinkedPhone | null>
+  /**
+   * Set when the business's number answers its customers' calls
+   * (src/lib/customer-calls), so its own people can't use it: the number to
+   * text instead (`phone` null: they have none yet). Null when they still can.
+   */
+  ownPersonsNumber?(linked: LinkedPhone, workspaceId: string): Promise<{ phone: string | null } | null>
   /** STOP / START to the Native Intelligence number: the phone's NI-line row. */
   setPhoneOptOut(phone: string, optedOut: boolean): Promise<void>
   /** STOP / START to a business's number: the row it resolved the phone to (`businessPerson`), on either line. */
@@ -231,6 +247,7 @@ export type InboundOutcome =
   | 'codes_paused'
   | 'code_needed'
   | 'queued'
+  | 'customers_number'
   | GuestTextOutcome
   | BusinessTextOutcome
 
@@ -257,6 +274,11 @@ export function unknownNumberReply(origin: string): string {
 
 export function notMemberReply(origin: string): string {
   return `Your phone is linked to a Native Intelligence workspace you're no longer in. Link it again in Settings > Phone: ${origin}/account/settings/phone`
+}
+
+export function customersNumberReply(business: string, agentNumber: string | null, origin: string): string {
+  const where = agentNumber ? `Text your agent at ${prettyPhone(agentNumber)}.` : `Get your agent its own number in Settings > Phone: ${origin}/account/settings/phone`
+  return `This number is for ${business}'s customers. ${where}`
 }
 
 export const NO_TEXT_REPLY = "I can only read words for now, not pictures. Text me what you need."
@@ -292,7 +314,10 @@ export async function handleInboundSms(input: InboundSms, deps: InboundDeps): Pr
   // The number that was texted (roadmap B2): a business's own makes a stranger
   // its customer, and decides which of the phone's accounts is texting (464).
   const business = input.to && deps.businessLine ? await deps.businessLine(input.to.trim()) : null
+  // An agent's own number is its person's, on a phone that is another account's too.
+  const agentPerson = !business && input.to && deps.agentPerson ? await deps.agentPerson(phone, input.to.trim()) : null
   const sender = async (): Promise<LinkedPhone | null> => {
+    if (agentPerson) return agentPerson
     if (!business) return deps.findLinkedPhone(phone)
     const person = await deps.businessPerson(phone, business.number.workspaceId)
     // One of the business's own people talks to that business's agent on its
@@ -321,6 +346,8 @@ export async function handleInboundSms(input: InboundSms, deps: InboundDeps): Pr
     if (business) {
       if (linked === undefined) linked = await sender()
       if (linked) await deps.setPhoneRowOptOut(linked.id, optedOut)
+    } else if (agentPerson) {
+      await deps.setPhoneRowOptOut(agentPerson.id, optedOut)
     } else {
       await deps.setPhoneOptOut(phone, optedOut)
     }
@@ -338,6 +365,14 @@ export async function handleInboundSms(input: InboundSms, deps: InboundDeps): Pr
 
   if ((await deps.countInboundSince(phone, now - SMS_INBOUND_RATE_WINDOW_MS)) > SMS_INBOUND_RATE_LIMIT) {
     return { outcome: 'rate_limited', reply: null }
+  }
+
+  // A number that answers customers' calls is theirs alone: one of the
+  // business's own people is told their agent's own number, and nothing they
+  // text here reaches it.
+  if (business && linked && deps.ownPersonsNumber) {
+    const own = await deps.ownPersonsNumber(linked, business.number.workspaceId)
+    if (own) return { outcome: 'customers_number', reply: await autoReply(deps, phone, 'auto_reply', customersNumberReply(business.name, own.phone, deps.origin), now) }
   }
 
   // A business's number from someone who isn't one of its people: its customer (src/lib/customers/texting.ts).
@@ -449,6 +484,19 @@ export function supabaseInboundDeps(
     recordInbound: (row) => recordInbound(supabase, row),
     forgetInbound: (sid) => forgetInbound(supabase, sid),
     findLinkedPhone: (phone) => findLinkedPhone(supabase, phone),
+    agentPerson: async (phone, to) => {
+      try {
+        return await findAgentPerson(supabase, phone, to)
+      } catch (err) {
+        console.error('[twilio-sms] agent number lookup failed, routed by the phone alone:', err instanceof Error ? err.message : String(err))
+        return null
+      }
+    },
+    ownPersonsNumber: async (linked, workspaceId) => {
+      if (!(await answersCustomers(supabase, workspaceId))) return null
+      const own = await agentNumberForUser(supabase, linked.userId)
+      return { phone: own?.phone ?? (linked.line === 'business' ? null : normalizeE164(twilioPhoneNumber())) }
+    },
     businessPerson: (phone, workspaceId) => findBusinessPerson(supabase, phone, workspaceId),
     setPhoneOptOut: (phone, optedOut) => setPhoneOptOut(supabase, phone, optedOut),
     setPhoneRowOptOut: (id, optedOut) => setPhoneRowOptOut(supabase, id, optedOut),

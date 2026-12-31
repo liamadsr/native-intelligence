@@ -237,3 +237,25 @@ describe("with the agent's own number (#1024): a business number first, then the
     expect(quiet).not.toHaveBeenCalled()
   })
 })
+
+describe("once the business answers its customers' calls", () => {
+  const AGENT = '+16465550144'
+  beforeEach(() => {
+    tables.workspace = [{ id: 'ws-rug', settings: { calls: { on: true } } }]
+    tables.agent_phone_number = [{ user_id: OWNER, phone_e164: AGENT, twilio_sid: 'PN2', dial8_until: null, created_at: '2026-10-01T00:00:00Z' }]
+  })
+
+  it('its owner is texted from their agent’s own number, never the customers’', async () => {
+    const send = sent()
+    await textPerson(db, { userId: OWNER, workspaceId: 'ws-rug', body: 'New pickup booked.', kind: 'needs_you' }, { send })
+    expect(send).toHaveBeenCalledWith(PHONE, 'New pickup booked.', { sender: AGENT })
+  })
+
+  it('a business-line phone too, and with no agent number nothing is sent', async () => {
+    tables.user_phone[0].line = 'business'
+    const phone = { userId: OWNER, phone: PHONE, line: 'business' as const }
+    expect(await sendingLine(db, phone, 'ws-rug')).toBe(AGENT)
+    tables.agent_phone_number = []
+    expect(await sendingLine(db, phone, 'ws-rug')).toBe('no_line')
+  })
+})

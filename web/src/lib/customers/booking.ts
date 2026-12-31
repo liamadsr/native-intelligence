@@ -65,6 +65,7 @@ import {
   updateQuote,
   type InsertBookingResult,
 } from './store'
+import { readCallSettings } from '@/lib/customer-calls/store'
 import { BOOKING_NOTE_MAX, BOOKING_REQUEST_TTL_MS, QUOTE_ADDRESS_MAX, QUOTE_NAME_MAX, formatCents, quoteSummary, type BookingSource, type CustomerBooking, type CustomerQuote, type OpenSlot } from './types'
 
 /** The held call's tool: what runs on the owner's yes. Never a registry tool, never a model's. */
@@ -274,13 +275,15 @@ export function bookingDeclinedText(business: string, booking: Pick<CustomerBook
  */
 export async function textBookingCustomer(
   supabase: SupabaseClient,
-  booking: Pick<CustomerBooking, 'workspaceId' | 'customerPhone' | 'guestId'>,
+  booking: Pick<CustomerBooking, 'workspaceId' | 'customerPhone' | 'guestId'> & { source?: BookingSource },
   body: string,
   deps: { send?: typeof sendSms; kind?: 'notice' } = {},
 ): Promise<boolean> {
   try {
     const to = booking.customerPhone
     if (!to || !isNanpNumber(to) || (await unlinkedNumberOptedOut(supabase, to))) return false
+    // Someone who only ever called never asked for texts, and carriers clear a number for that first.
+    if (booking.source === 'phone' && !(await readCallSettings(supabase, booking.workspaceId)).can_text) return false
     const number = await activeBusinessNumber(supabase, booking.workspaceId)
     if (!number || (await closedToFreeAccount(null, 'a text to a customer', booking.workspaceId))) return false
     let sent = false

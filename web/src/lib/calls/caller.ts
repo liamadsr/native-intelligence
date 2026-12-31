@@ -39,9 +39,11 @@ export interface CallCaller {
    * How the number was matched: their verified phone, or the local-dev
    * mapping. 'meeting': not a caller at all, the person's agent attending a
    * meeting for them (src/lib/meeting-agent/bridge.ts), matched by the
-   * outbound leg's one-time token; it never runs a home turn.
+   * outbound leg's one-time token; it never runs a home turn. 'customer': a
+   * business's customer on its answering number (src/lib/customer-calls),
+   * whose user is the business's owner; it never runs a home turn either.
    */
-  via: 'verified_phone' | 'dev_mapping' | 'meeting'
+  via: 'verified_phone' | 'dev_mapping' | 'meeting' | 'customer'
 }
 
 /**
