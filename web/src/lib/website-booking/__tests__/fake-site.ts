@@ -34,7 +34,7 @@ export class FakeSite {
     this.practice.start = open.at(-1)!
     this.practice.next = open.at(-2)!
     const hold = await this.door!('hold', { reference, start: this.practice.start })
-    const book = await this.door!('book', { reference, start: this.practice.start, came_by: 'web', customer: { name: 'Practice booking' }, lines: [{ what: 'Practice', quantity: 1, cents: null }] })
+    const book = await this.door!('book', { reference, start: this.practice.start, came_by: 'web', customer: { name: 'Practice', email: 'practice@example.com', phone: '+12125550100', phone_checked: true }, lines: [], subtotal_cents: null, tax_cents: null, total_cents: null })
     this.practice.seq = Number(book.seq)
     return { times: ok(times), hold: ok(hold), book: ok(book) }
   }

@@ -74,7 +74,7 @@ export async function answerDoor(db: SupabaseClient, door: Door, key: string | n
   const data = body.data as { reference?: string; watch?: boolean; copied?: boolean }
   const practicing = !!data.reference && isPractice(c, data.reference, now)
   // Before it is turned on: a look at the times, the practice booking, and the bookings copied in.
-  if (c.disconnected_at || (!c.enabled && !practicing && !(read && data.watch) && !(door === 'book' && data.copied))) return say('off')
+  if (c.disconnected_at || (!c.enabled && !practicing && !(read && (data.watch || (!!c.practice && Date.parse(c.practice.until) > now))) && !(door === 'book' && data.copied))) return say('off')
 
   const answer = await {
     times: () => times(ctx),

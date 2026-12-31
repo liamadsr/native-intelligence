@@ -122,7 +122,12 @@ async function settleOne(x: Ctx, item: WaitingItem): Promise<'booked' | 'clash' 
   if (row?.clash && Date.parse(String(row.clash.start)) === Date.parse(item.start)) return 'nothing'
 
   const booking = row?.booking_id ? await getBooking(db, c.workspace_id, row.booking_id) : null
-  if (row && booking && Date.parse(booking.startsAt) !== Date.parse(item.start) && overtaken(item, row)) return 'nothing'
+  if (row && booking && Date.parse(booking.startsAt) !== Date.parse(item.start) && overtaken(item, row, row.seq)) {
+    // Our word stands, and is on its way: said again if it isn't.
+    await patchSiteBooking(db, row.id, { site_state: 'pending', site_starts_at: item.start })
+    await compare(db, row.id)
+    return 'nothing'
+  }
   if (row && booking && booking.state !== 'confirmed') {
     // Waiting for the owner, or called off here: the change says which, once there is one.
     if (row.site_state === 'none') await patchSiteBooking(db, row.id, { site_state: 'pending', site_starts_at: item.start })
@@ -153,14 +158,15 @@ async function settleOne(x: Ctx, item: WaitingItem): Promise<'booked' | 'clash' 
 /**
  * The website did this before it heard our last word, which says otherwise.
  * One it did after is news, though it carries an old number: our answer to
- * the one before was lost.
+ * the one before was lost. A move gives way to what was decided here since; a
+ * cancel only to what the website has heard.
  */
-const overtaken = (item: WaitingItem, row: SiteBooking): boolean => item.seq < row.site_seq && Date.parse(item.taken_at) <= Date.parse(row.updated_at)
+const overtaken = (item: WaitingItem, row: SiteBooking, ours: number): boolean => item.seq < ours && Date.parse(item.taken_at) <= Date.parse(row.updated_at)
 
 async function cancelled(x: Ctx, item: WaitingItem, had: SiteBooking | null): Promise<'cancelled' | 'nothing'> {
   const { db, c } = x
   const row = had ?? (await newRow(x, item))
-  if (row.site_state !== 'cancelled' && overtaken(item, row)) return 'nothing'
+  if (row.site_state !== 'cancelled' && overtaken(item, row, row.site_seq)) return 'nothing'
   // One already cancelled here whose answer was lost: the website still needs to hear it.
   await patchSiteBooking(db, row.id, { site_state: 'cancelling', clash: null, ...(row.booking_id ? {} : { state: 'cancelled' as const }) })
   const gone = await cancelForSite(x, { ...row, clash: null })

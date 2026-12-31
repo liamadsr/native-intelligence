@@ -228,6 +228,17 @@ describe.skipIf(!engine)('a website and the calendar, kept in step', () => {
     expect(site.rows.get('b1')!.pending).toBe(false)
   })
 
+  it('a cancel they made before they heard of the owner’s move stands', async () => {
+    await throughUs('b1', day(3))
+    await pass()
+    Object.assign(site.rows.get('b1')!, { pending: true, state: 'cancelled', taken_at: new Date(now()).toISOString() })
+    clock += MIN
+    await move('b1', day(4))
+    await pass(5)
+    await pass(5)
+    expect([await liveAt(), site.emails]).toEqual([[], []])
+  })
+
   it('something the website did before our last word never undoes it', async () => {
     await throughUs('b1', day(3))
     const { seq } = (await rows<{ seq: number }>('select seq from public.website_booking'))[0]
