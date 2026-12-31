@@ -95,6 +95,12 @@ async function step(db: SupabaseClient, name: string, s: Seller, now: number, de
   // While it is being moved, the new company renews it.
   if (now < renews - 30 * DAY || held.leavingUntil) return
 
+  if (!held.userId) {
+    // Whoever paid for it has no account here any more. The page asks for another card.
+    if (held.renewWhy !== 'no-card') await save({ renew_why: 'no-card' })
+    await say(`alone-${year}`, `${name} runs out on ${dayOf(held.expiresAt)}, and there’s no card here to renew it with. You can add one on the Website page.`)
+    return
+  }
   const price = await s.renewPrice(name)
   if (price > held.renewCents) {
     if (held.askedCents !== price) await save({ asked_cents: price })
@@ -111,7 +117,7 @@ async function step(db: SupabaseClient, name: string, s: Seller, now: number, de
   }
   const why = await renewNow(db, held, price, day, false, deps)
   if (why === 'open') return new Date(now + 10 * 60_000).toISOString()
-  if (why) await say(`card-${year}`, `${name} couldn’t be renewed: ${why === 'no-card' ? 'there’s no card on file' : why === 'card' || why === 'bank' ? 'your card didn’t go through' : 'name.com didn’t take it'}. It works until ${dayOf(held.expiresAt)}.${why === 'refused' || why === 'silent' || why === 'price' ? ' We try again tomorrow.' : ' Change the card on the Website page by then. We try again every day.'}`)
+  if (why) await say(`card-${year}`, `${name} couldn’t be renewed: ${why === 'no-card' ? 'there’s no card on file' : why === 'card' || why === 'bank' ? 'your card didn’t go through' : why === 'silent' ? 'something stopped on the way, and nothing was charged' : 'name.com didn’t take it'}. It works until ${dayOf(held.expiresAt)}.${why === 'refused' || why === 'silent' || why === 'price' ? ' We try again tomorrow.' : ' Change the card on the Website page by then. We try again every day.'}`)
 }
 
 /** Pays and renews one more year. Null when that worked; `open` while the seller hasn't answered. */

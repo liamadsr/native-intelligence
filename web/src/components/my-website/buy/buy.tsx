@@ -117,7 +117,7 @@ export function BuyPage({ name, inFront, onLeave, onNames, onPlans, onView, ende
       </NoteCard>
     )
   else if (why === 'refused' || why === 'silent')
-    ask = <NoteCard warn title={`${SELLER} couldn’t register it`} actions={<><Pill onClick={() => setWhy(null)}>Try again</Pill><Pill variant="secondary" onClick={onNames}>Pick another name</Pill></>}>The {money(found.first)} hold is off your card. Your website is still at the free address.</NoteCard>
+    ask = <NoteCard warn title={why === 'silent' ? 'Something stopped on the way' : `${SELLER} couldn’t register it`} actions={<><Pill onClick={() => setWhy(null)}>Try again</Pill><Pill variant="secondary" onClick={onNames}>Pick another name</Pill></>}>The {money(found.first)} hold is off your card. Your website is still at the free address.</NoteCard>
   else
     ask = (
       <AskCard

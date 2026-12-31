@@ -106,6 +106,12 @@ describe('the button', () => {
     expect(await press(db, s, ANA, { ...ask(), name: 'fernhill.net', first: 1649, renewCents: 2399 }, deps)).toMatchObject({ ok: false, error: expect.stringContaining('already') })
     expect(shop.state.sold).toHaveLength(1)
   })
+  it('a window that was a moment late buys nothing', async () => {
+    const look = base.look
+    over.look = async (names) => { const out = await look(names); delete over.look; await buy(); return out }
+    expect(await buy()).toMatchObject({ ok: false, error: expect.stringContaining('already') })
+    expect([taken(), heldNow(), shop.state.sold.length]).toEqual([[1399], 0, 1])
+  })
   it('buys nothing at a price that isn’t the one on it, for a taken name, or a special one', async () => {
     shop.state.prices[NAME] = [2199, 2199]
     expect(await buy()).toMatchObject({ ok: false, why: 'price', found: { first: 2199 } })
@@ -290,6 +296,19 @@ describe('through its years', () => {
     await later(DAY)
     expect([taken(), heldNow()]).toEqual([[1399], 0])
   })
+  it('getting it back that stops on the way is said, and can be asked again', async () => {
+    await buy(); confirm()
+    await actOnHeld(db, await own(), ANA, { do: 'renewal', on: false }, deps)
+    await to(T0 + 366 * DAY)
+    cardSays = 'lost'; tell.mockClear()
+    await actOnHeld(db, await own(), ANA, { do: 'get-back', cents: 2199 }, deps)
+    cardSays = 'yes'
+    await later(11 * 60_000)
+    expect(said()).toEqual([expect.stringContaining('wasn’t renewed, and nothing was charged')])
+    expect(heldNow()).toBe(0)
+    expect(await actOnHeld(db, await own(), ANA, { do: 'get-back', cents: 2199 }, deps)).toMatchObject({ ok: true })
+    expect(taken()).toEqual([1399, 2199])
+  })
   it('a yes given while it is being looked after isn’t put off', async () => {
     await buy(); confirm()
     const look = base.held
@@ -307,7 +326,8 @@ describe('through its years', () => {
     tell.mockClear()
     await to(RENEWS() + DAY)
     expect(mail.mock.calls.map((c) => c[0].to)).toEqual(Array(mail.mock.calls.length).fill(owner.email))
-    expect(mail.mock.calls.at(-1)![0].html).toContain('there’s no card on file')
+    expect(mail.mock.calls.at(-1)![0].html).toContain('there’s no card here to renew it with. You can add one by answering this email')
+    expect(mail.mock.calls.map((c) => c[0].html).join()).not.toMatch(/Website page|You don’t have to do anything/)
     expect(tell).not.toHaveBeenCalled()
     vi.mocked(captureMessage).mockClear()
     mail.mockResolvedValue({ error: 'no' })

@@ -55,6 +55,8 @@ export function alarm(what: string, name: string, err?: unknown): void {
   console.error(`[domains] LOOK AT THIS: ${what} (${name})`, err instanceof Error ? err.message : (err ?? ''))
   Sentry.captureMessage(`Domains: ${what}`, { level: 'error', extra: { name } })
 }
+/** Without an account there is no Website page: an answer to the email does it. */
+const byMail = (text: string) => text.replace(/ On the Website page you see [^.]*\./, '').replace(/ on the Website page/g, ' by answering this email')
 /**
  * In their chat, by text or by push, as they chose. When their account here is
  * gone, by email: the address is still theirs. The chat's words reach the
@@ -64,7 +66,7 @@ export async function tellFor(db: SupabaseClient, at: { name: string; owner: Own
   const site = at.siteId ? await getSiteById(db, at.siteId) : null
   const userId = site ? (await withOwner(db, site)).ownerUserId : at.userId
   if (!userId || !at.workspaceId) {
-    const sent = at.owner.email ? await (deps.mail ?? sendEmail)({ to: at.owner.email, subject: `About ${at.name}`, html: `<p>${escapeHtml(text).replace(/\n/g, '<br>')}</p><p>You don’t have a Native Intelligence account for this address any more. It’s still yours: answer this email, and we do what you need with it.</p>` }).catch((error: unknown) => ({ error })) : { error: 'no email' }
+    const sent = at.owner.email ? await (deps.mail ?? sendEmail)({ to: at.owner.email, subject: `About ${at.name}`, html: `<p>${escapeHtml(byMail(text)).replace(/\n/g, '<br>')}</p><p>You don’t have a Native Intelligence account for this address any more. It’s still yours: answer this email, and we do what you need with it.</p>` }).catch((error: unknown) => ({ error })) : { error: 'no email' }
     if (sent.error) alarm('its owner couldn’t be told something', at.name)
     return
   }
@@ -118,6 +120,12 @@ export async function press(db: SupabaseClient, site: CustomerSite, userId: stri
     const last = await lastBuy(db, site.workspaceId)
     return last && (last.state === 'holding' || last.state === 'registering') ? { ok: false, error: `${last.name} is being registered for you right now. Load the page again to see it.` } : { ok: false, why: 'taken', error: 'That name is being registered right now.' }
   }
+  // Another window of theirs may have finished since we looked.
+  const meanwhile = await heldOf(db, site.workspaceId)
+  if (meanwhile) {
+    await updateOrder(db, order, { state: 'failed', why: 'silent', seen_at: new Date(now).toISOString() })
+    return { ok: false, error: `You bought ${meanwhile.name} already. Load the page again to see it.` }
+  }
   await run(db, order.id, deps, { present: true })
   return { ok: true, order: (await getOrder(db, order.id)) ?? order }
 }
@@ -143,8 +151,7 @@ async function stopped(db: SupabaseClient, order: Order, s: Seller, deps: BuyDep
   if (nowOf(deps) - Date.parse(order.askedAt ?? order.createdAt) < CLAIM_MS) return
   const cards = cardsOf(deps, s)
   const id = order.userId ? await cards.find(order.userId, order.id) : null
-  if (id) await cards.letGo(id)
-  await updateOrder(db, order, { state: 'failed', why: 'silent', payment_id: id })
+  await over(db, { ...order, paymentId: id }, s, 'silent', deps)
 }
 
 async function hold(db: SupabaseClient, order: Order, s: Seller, deps: BuyDeps, present: boolean): Promise<void> {
@@ -182,7 +189,9 @@ async function settle(db: SupabaseClient, order: Order, s: Seller, deps: BuyDeps
 /** It ended without a purchase: the hold comes off before anyone is told so. */
 async function over(db: SupabaseClient, order: Order, s: Seller, why: OrderWhy, deps: BuyDeps): Promise<void> {
   if (order.paymentId) await cardsOf(deps, s).letGo(order.paymentId)
-  const done = await updateOrder(db, order, { state: 'failed', why })
+  const done = await updateOrder(db, order, { state: 'failed', why, payment_id: order.paymentId })
+  // A renewal before the day is tried again by itself. After it, only they can ask for it back.
+  if (done?.kind === 'renew' && done.before && Date.parse(done.before) < nowOf(deps)) return tellFor(db, done, `${done.name} wasn’t renewed, and nothing was charged. Press “Get it back” once more on the Website page.`, `domain-over-${done.id}`, deps)
   if (done?.kind === 'buy') await tellFor(db, done, why === 'taken' ? `Somebody was faster: ${done.name} was registered just before you. You haven’t paid anything.` : `${done.name} couldn’t be registered. The hold is off your card, and you haven’t paid anything.`, `domain-over-${done.id}`, deps)
 }
 

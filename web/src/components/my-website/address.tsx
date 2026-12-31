@@ -311,7 +311,7 @@ const ENDED: Record<string, (name: string, price: string) => string> = {
   taken: () => 'Somebody just registered that name. You haven’t paid anything.',
   refused: (_, price) => `name.com couldn’t register it. The ${price} hold is off your card.`,
   price: (_, price) => `Its price changed at that moment, so nothing was bought. The ${price} hold is off your card.`,
-  silent: (_, price) => `name.com didn’t answer, so the ${price} hold is off your card.`,
+  silent: (_, price) => `Something stopped on the way, so nothing was bought. Any hold of ${price} is off your card.`,
 }
 
 export function SiteAddress({ view, site, busy, act, onFree, at, onPlace, onBuyView, onPlans, inFront }: SiteAddressProps) {
