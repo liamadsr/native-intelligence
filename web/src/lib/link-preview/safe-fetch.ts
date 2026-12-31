@@ -59,6 +59,8 @@ export interface PublicFetchOptions {
   maxRedirects?: number
   /** The Accept header (HTML by default). */
   accept?: string
+  /** What our bot says it is here for, when it isn't a link preview. */
+  userAgent?: string
 }
 
 export interface PublicPage {
@@ -150,7 +152,7 @@ export function fetchPublicPage(raw: string, opts: PublicFetchOptions = {}): Pro
         {
           method: 'GET',
           // Built here, from nothing: no cookie, authorization or referrer ever rides along.
-          headers: { accept: opts.accept ?? 'text/html,application/xhtml+xml', 'accept-encoding': 'gzip, deflate, br', 'user-agent': USER_AGENT },
+          headers: { accept: opts.accept ?? 'text/html,application/xhtml+xml', 'accept-encoding': 'gzip, deflate, br', 'user-agent': opts.userAgent ?? USER_AGENT },
           lookup,
           agent: false,
         },

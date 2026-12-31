@@ -1,4 +1,5 @@
 /** What the Website page reads (GET /api/account/my-website). Client-safe. */
+import type { OldAction, OldView } from './old/types'
 import type { LookId, MakingStep, SafetyStop, SaidYes, SiteStatus } from './types'
 
 export interface SiteView {
@@ -10,6 +11,10 @@ export interface SiteView {
   needsPlan: boolean
   /** Whether this deployment has a host for websites (./hosting). */
   canGoOnline: boolean
+  /** The website they had, while it is being brought in (./old). */
+  old: OldView | null
+  /** The website this draft was made from: shown beside it, and whether it was shown to be theirs. */
+  from: { host: string; url: string; frame: boolean; proven: boolean } | null
   site: {
     id: string
     status: SiteStatus
@@ -58,3 +63,4 @@ export type SiteAction =
   | { action: 'online'; hash: string }
   | { action: 'back'; versionId: string; only?: 'front' }
   | { action: 'address'; address: string }
+  | { action: 'old'; old: OldAction }

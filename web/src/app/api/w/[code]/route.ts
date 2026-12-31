@@ -1,8 +1,11 @@
-/** /w/<code> without signing in: the draft's pages to look at, and adding a photo (src/lib/sites/links.ts). It can't change a word or put anything online. */
+/** /w/<code> without signing in: the draft's pages to look at, adding a photo, and choosing what comes over from an old website (src/lib/sites/links.ts). It can't put anything online. */
 import { NextResponse, type NextRequest } from 'next/server'
 import { getServiceClient } from '@/lib/admin'
 import { badRequest, conflict, notFound, rateLimited, serverError } from '@/lib/api-errors'
+import { businessOwnerUserId } from '@/lib/customers/store'
 import { siteOfCode } from '@/lib/sites/links'
+import { actOnOld, OldActionBody } from '@/lib/sites/old/act'
+import { readOldView } from '@/lib/sites/old/view'
 import { addPhoto, photoTriesUsed, readPhotoPost } from '@/lib/sites/photos'
 import { previewPage } from '@/lib/sites/view'
 
@@ -37,5 +40,25 @@ export async function POST(request: NextRequest, { params }: Ctx): Promise<Respo
   } catch (err) {
     console.error('[sites] photo by link failed:', err instanceof Error ? err.message : err)
     return serverError('The photo didn’t arrive. Try again.')
+  }
+}
+
+/** A tick, an answer, or "Make it": the owner has the link and nobody else. What is made waits for its own yes. */
+export async function PATCH(request: NextRequest, { params }: Ctx): Promise<Response> {
+  const { code } = await params
+  try {
+    const parsed = OldActionBody.safeParse(await request.json().catch(() => null))
+    if (!parsed.success) return badRequest('That didn’t work. Load the page again.')
+    const db = getServiceClient()
+    const site = await siteOfCode(db, code)
+    if (!site) return notFound(GONE)
+    const ownerUserId = site.ownerUserId || (await businessOwnerUserId(db, site.workspaceId))
+    if (!ownerUserId) return notFound(GONE)
+    const out = await actOnOld(db, { workspaceId: site.workspaceId, userId: ownerUserId, ownerUserId, how: 'link' }, parsed.data)
+    if (!out.ok) return conflict(out.error)
+    return NextResponse.json({ found: (await readOldView(db, site))?.found ?? null }, { headers: { 'cache-control': 'private, no-store' } })
+  } catch (err) {
+    console.error('[sites] choice by link failed:', err instanceof Error ? err.message : err)
+    return serverError('That didn’t work. Try again.')
   }
 }

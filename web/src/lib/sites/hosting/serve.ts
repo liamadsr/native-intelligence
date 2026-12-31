@@ -24,7 +24,7 @@ import type { FormPost, LiveLine, SiteStore } from './types'
 
 export interface ServeContext {
   store: SiteStore
-  /** The domain sites are on, with its port on a person's own machine: `weareopen.page`, `localhost:4480`. */
+  /** The domain sites are on, with its port on a person's own machine: `nativesites.app`, `localhost:4480`. */
   domain: string
   /** The app: `https://…`, no slash at the end. */
   app: string
@@ -61,7 +61,7 @@ const missing = () => answer(404, plainPage('There’s no page here', 'The addre
 /** The host's own name under the domain: the app calls `host.<domain>` (no customer can have it, ../store.ts RESERVED). */
 const HOST_NAME = 'host'
 
-/** The site's name in the host asked for (`fernhill` of fernhill.weareopen.page), or null. */
+/** The site's name in the host asked for (`fernhill` of fernhill.nativesites.app), or null. */
 export function addressOf(host: string | null, domain: string): string | null {
   const h = (host ?? '').toLowerCase().replace(/\.$/, '')
   if (!h.endsWith(`.${domain}`)) return null

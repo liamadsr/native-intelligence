@@ -21,7 +21,7 @@ const toSite = (r: Row): CustomerSite => ({
   ownerUserId: (r.owner_user_id as string | null) ?? '',
   status: r.status as SiteStatus,
   address: r.address as string,
-  origin: 'new',
+  origin: r.origin === 'copy' ? 'copy' : 'new',
   told: (r.told as Told[] | null) ?? [],
   draft: (r.draft as SiteContent | null) ?? null,
   draftHash: (r.draft_hash as string | null) ?? null,
@@ -132,6 +132,7 @@ export async function withOwner(db: SupabaseClient, site: CustomerSite): Promise
 
 export interface SitePatch {
   owner_user_id?: string
+  origin?: CustomerSite['origin']
   status?: SiteStatus
   address?: string
   told?: Told[]
@@ -208,7 +209,8 @@ export async function listPhotos(db: SupabaseClient, siteId: string): Promise<Si
 }
 
 /** `failed`: a run of the model that made nothing. It counts for the day like one that did. */
-export type SiteEventKind = 'failed' | 'made' | 'changed' | 'online' | 'offline' | 'taken_down' | 'put_back'
+/** `read`: an old website was read; `code`: a code was sent to show it is theirs. Both are counted for the day. */
+export type SiteEventKind = 'read' | 'code' | 'failed' | 'made' | 'changed' | 'online' | 'offline' | 'taken_down' | 'put_back'
 export async function recordSiteEvent(db: SupabaseClient, site: Pick<CustomerSite, 'id' | 'workspaceId'>, event: { kind: SiteEventKind; versionId?: string | null; userId?: string | null; saidYes?: SaidYes | null; tookMs?: number }): Promise<void> {
   const { error } = await db.from('customer_site_event').insert({
     site_id: site.id,

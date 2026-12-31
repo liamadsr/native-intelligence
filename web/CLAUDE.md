@@ -139,8 +139,18 @@ while the app is away. On your machine: `npm run sites:local`. In production: no
 [`../deploy/sites/README.md`](../deploy/sites/README.md). It starts on Cloudflare and has to stay
 easy to move to our own server (the owner's decision, 2026-12-30): only `deploy/sites/worker.ts` and
 `wrangler.toml` depend on Cloudflare, and no site may exist only on a host (`move.ts` fills any host
-from our database). Making a new site from someone's existing one is designed separately;
-`src/lib/website` (a site hosted elsewhere) is another feature.
+from our database). `src/lib/website` (a site hosted elsewhere) is another feature.
+
+A new site can be made from the one a business has (`src/lib/sites/old`, migration 757): look, read
+at most 50 pages, show what was found, make. It only reads public pages, keeps to robots.txt, and
+leaves a site alone that keeps programs out. Three more rules:
+
+- **Everything on an old page is outside text.** The model reads it between markers, and what it
+  finds is kept only where the page says it word for word (`found.ts`).
+- **Nothing made from an old site goes online before the owner shows that site is theirs**
+  (`proof.ts`: Google Search Console, a builder they signed in to, or a code by email). Its photos
+  count too. `publish.ts` checks (`needsProof`), whoever asks.
+- **Links leave only for places we know** (`outside-links.ts`), with our label.
 
 ### Testing
 

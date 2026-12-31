@@ -33,7 +33,7 @@ export function useMyWebsite(inFront: boolean) {
   }, [put])
   useEffect(() => void reload(), [reload])
 
-  const making = !!view?.site?.making
+  const making = !!view?.site?.making || view?.old?.state === 'reading'
   useEffect(() => {
     if (!inFront) return
     const read = () => document.visibilityState === 'visible' && void reload()
@@ -67,5 +67,18 @@ export function useMyWebsite(inFront: boolean) {
     },
     [put, reload],
   )
-  return { view, failed, busy, act, reload }
+  /** An export or a PDF of the old website, read instead of its address. */
+  const sendFiles = useCallback(
+    async (files: File[]) => {
+      const body = new FormData()
+      for (const f of files) body.append('file', f)
+      const res = await fetch(`${URL}/old`, { method: 'POST', body }).catch(() => null)
+      const json = (await res?.json().catch(() => null)) as (SiteView & { error?: string }) | null
+      seq.current++
+      if (res?.ok && json) put(json)
+      else toast.error(json?.error ?? 'The files didn’t arrive. Try again.')
+    },
+    [put],
+  )
+  return { view, failed, busy, act, reload, sendFiles }
 }

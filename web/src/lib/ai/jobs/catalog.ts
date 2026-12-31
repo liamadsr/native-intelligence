@@ -893,6 +893,7 @@ export const UTILITY_KIND_JOB: Record<UtilityKind, JobKey> = {
   // A customer's own website: its first version, and one change.
   site_write: 'drafts',
   site_change: 'drafts',
+  site_read: 'drafts',
 }
 
 /**

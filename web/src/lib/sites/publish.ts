@@ -19,6 +19,7 @@ import { safetyStop } from './check-safety'
 import { fontFile } from './fonts'
 import { hostingReady, siteHosting, siteUrl } from './hosting'
 import type { SiteHosting } from './hosting/types'
+import { getOld, listProofs, proofOf } from './old/store'
 import { removeAllPhotos } from './photos'
 import { photosOf, renderFiles, SITE_BASE, type SiteFile } from './render'
 import { addressRefused, businessOf, contentHash, countSiteEvents, getSiteByAddress, getSiteById, getVersion, isMaking, listPhotos, recordSiteEvent, SITES_BUCKET, todayIn, updateSite, versionOf, withOwner } from './store'
@@ -32,12 +33,13 @@ export interface PublishDeps {
   font?: (name: 'serif' | 'sans') => Promise<Uint8Array>
   now?: () => number
 }
-export type PublishCode = 'STALE' | 'STOPPED' | 'NEEDS_PLAN' | 'TAKEN_DOWN' | 'TOO_OFTEN' | 'BUSY' | 'NOT_READY' | 'HOST_FAILED' | 'CLOSED' | 'NOTHING'
+export type PublishCode = 'STALE' | 'STOPPED' | 'NEEDS_PROOF' | 'NEEDS_PLAN' | 'TAKEN_DOWN' | 'TOO_OFTEN' | 'BUSY' | 'NOT_READY' | 'HOST_FAILED' | 'CLOSED' | 'NOTHING'
 export type PublishResult = { ok: true; site: CustomerSite; version: SiteVersion; url: string; tookMs: number } | { ok: false; code: PublishCode; error: string }
 
 const SAYS: Readonly<Record<PublishCode, string>> = {
   STALE: 'The website changed since you looked at it, so nothing went online. Look at it again, then say yes.',
   STOPPED: 'This can’t go online as it is.',
+  NEEDS_PROOF: 'Before this goes online, show that the website it was made from is yours. The Website page has three ways.',
   NEEDS_PLAN: 'A plan puts your website online. Until then only you can see it.',
   TAKEN_DOWN: 'We took this website offline. Write to support to have it looked at again.',
   TOO_OFTEN: `A website can go online ${SITE_LIMITS.onlinePerDay} times a day. Try again tomorrow.`,
@@ -72,6 +74,21 @@ export async function versionFiles(db: SupabaseClient, site: Pick<CustomerSite, 
   // The host fills in the address it is asked on (./hosting/serve.ts), so a site keeps its files when its address changes.
   files.push({ path: '/sitemap.xml', type: 'application/xml; charset=utf-8', body: `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${content.pages.map((p) => `<url><loc>${SITE_BASE}/${p.slug}</loc></url>`).join('')}</urlset>\n` })
   return files
+}
+
+/** The old website whose words or photos this content has while nobody showed it is theirs, or null. */
+export async function needsProof(db: SupabaseClient, siteId: string, content: SiteContent): Promise<string | null> {
+  const used = new Set(photosOf(content))
+  const from = new Set((await listPhotos(db, siteId)).flatMap((p) => (used.has(p.id) ? (/\/old-([0-9a-f-]{36})-\d+\.webp$/.exec(p.path)?.[1] ?? []) : [])))
+  const hosts = new Set(content.from ? [content.from.host] : [])
+  for (const id of from) {
+    const old = await getOld(db, id)
+    // Its row is gone: whose photo it was can't be told any more.
+    hosts.add(old?.host ?? 'the old website')
+  }
+  if (!hosts.size) return null
+  const proofs = await listProofs(db, siteId)
+  return [...hosts].find((h) => !proofOf(proofs, h)) ?? null
 }
 
 interface OnlineArgs {
@@ -158,6 +175,8 @@ async function goOnline(db: SupabaseClient, seen: CustomerSite, content: SiteCon
   if (!(deps.ready ?? hostingReady)()) return refuse('NOT_READY')
   if (seen.status === 'taken_down') return refuse('TAKEN_DOWN')
   const auto = args.saidYes === 'auto'
+  // Somebody else's words or photos never go online under a customer's name.
+  if (await needsProof(db, seen.id, content)) return refuse('NEEDS_PROOF')
   if (!auto && (await (deps.unpaid ?? lacksPaidSeat)((await withOwner(db, seen)).ownerUserId))) return refuse('NEEDS_PLAN')
   // Read again every time: the rules may have grown since this version was written.
   const stop = safetyStop(content, seen.address)

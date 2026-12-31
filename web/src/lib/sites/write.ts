@@ -5,6 +5,7 @@
  * (./check-facts.ts), and only what has a source stays.
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { wrapUntrusted } from '@/lib/email/untrusted'
 import { runUtilityTask, type UtilityUsageReport } from '@/lib/eve/utility/run-utility'
 import { logRunUsage } from '@/lib/writing/review'
 import { usageOnPlan } from '@/lib/chatgpt/plan-route'
@@ -34,6 +35,8 @@ export interface WriteDeps {
 /** Pages a visitor can't get by a name of their own: the host's paths. */
 const TAKEN_SLUGS = new Set(['thanks', 'try-again', 'send', 'p', 'f', 'robots', 'sitemap', 'report'])
 
+/** Of an old website's words, at most this much reaches the writer. */
+const OLD_CHARS = 40_000
 const refs = (photos: readonly SitePhoto[]) => new Map(photos.map((p, i) => [`p${i + 1}`, p]))
 const refOf = (photos: readonly SitePhoto[]) => new Map(photos.map((p, i) => [p.id, `p${i + 1}`]))
 
@@ -43,11 +46,13 @@ function knownText(args: WriteArgs): string {
     `The business: ${args.name}${args.nameKnown ? '' : ' (the name of their account; the owner may have said its real name)'}`,
     `Today: ${todayIn(args.timeZone, args.now)}`,
     `WHAT WE KNOW\n\nFrom its profile:\n${args.known.profile || 'nothing'}\n\nFrom the owner, oldest first (the newest is right when two differ):\n${args.known.owner || 'nothing'}`,
+    ...(args.known.old ? [`From the website they had, what the owner chose to keep. \n${wrapUntrusted(args.known.old.slice(0, OLD_CHARS), 'WEB')}`] : []),
     `PHOTOS\n${list.length ? list.join('\n') : 'none'}`,
   ].join('\n\n')
 }
 
-async function run<T>(db: SupabaseClient, kind: 'site_write' | 'site_change', args: WriteArgs, schema: { parse(v: unknown): T }, message: string, deps: WriteDeps): Promise<T> {
+/** One model call about a site, on the owner's plan or their own agent. */
+export async function run<T>(db: SupabaseClient, kind: 'site_write' | 'site_change' | 'site_read', args: Pick<WriteArgs, 'userId' | 'workspaceId'>, schema: { parse(v: unknown): T }, message: string, deps: WriteDeps): Promise<T> {
   const chatgptPlan = await (deps.onPlan ?? usageOnPlan)(args.userId, undefined, args.workspaceId, { ownAgent: 'drafts' })
   const started = Date.now()
   let report: UtilityUsageReport | undefined

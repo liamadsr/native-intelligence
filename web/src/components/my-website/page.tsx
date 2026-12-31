@@ -19,9 +19,12 @@ import { DetailTabs } from '@/components/views/page-tabs'
 import { askInChat } from '@/lib/chat/ask-in-chat'
 import { openExternalUrl } from '@/lib/open-external'
 import { MAKING_LABELS, MAKING_STEPS } from '@/lib/sites/types'
+import type { OldAction } from '@/lib/sites/old/types'
 import type { SiteAction, SiteVersionView, SiteView } from '@/lib/sites/view-types'
 import { toast } from '@/lib/toast'
 import { cn } from '@/lib/utils'
+import { BesideOld, useWent, WhereItWent } from './beside'
+import { BringIn, ProveIt } from './bring'
 import { AskCard, NoteCard, OnlineDot, PagePicker, Pill, ScreenSwitch, clock } from './parts'
 import { PhotosDialog } from './photos'
 import { SiteFrame, SiteSkeleton, useSitePage, type Screen } from './site-frame'
@@ -109,6 +112,8 @@ function Asks({ view, site, act, busy, inFront, compact, onPlans }: { view: Site
         {site.status === 'online' ? 'The website people see hasn’t changed. Your agent tries again in a few minutes.' : 'It didn’t go up. Your agent tries again in a few minutes.'}
       </NoteCard>,
     )
+  else if (canChange && site.draftHash && !site.making && view.from && !view.from.proven && (site.change || site.status !== 'online'))
+    out.push(<ProveIt key="proof" host={view.from.host} busy={!!busy} act={(old) => act({ action: 'old', old })} />)
   else if (canChange && site.draftHash && !site.making && !view.canGoOnline && (site.change || site.status !== 'online'))
     out.push(<NoteCard key="host" title="Your website is ready to look at">Websites can’t go online here yet.</NoteCard>)
   else if (canChange && site.draftHash && !site.making && view.needsPlan && (site.change || site.status !== 'online'))
@@ -162,7 +167,7 @@ function Asks({ view, site, act, busy, inFront, compact, onPlans }: { view: Site
           <p>People see “This website is closed for now”. Everything is kept.</p>
         ) : (
           <p>
-            Only you can see it now.{!compact && <> It goes to <span className="font-medium">{site.host}</span>, and you can use your own address later.</>}
+            {view.from ? <>Your old one stays at <span className="break-all font-medium">{view.from.host}</span> until you move your address.</> : 'Only you can see it now.'}{!compact && <> It goes to <span className="font-medium">{site.host}</span>, and you can use your own address later.</>}
           </p>
         )}
       </AskCard>,
@@ -235,11 +240,13 @@ function AddressDialog({ site, open, onOpenChange, act }: { site: Site; open: bo
 const ICON = cn('grid size-6 shrink-0 place-items-center', CARD_HEADER_ICON_BUTTON)
 
 export function MyWebsitePage({ inFront, tab, onTab, onLeads, onPlans }: MyWebsitePageProps) {
-  const { view, failed, busy, act, reload } = useMyWebsite(inFront)
+  const { view, failed, busy, act, reload, sendFiles } = useMyWebsite(inFront)
   const [slug, setSlug] = React.useState('')
   const [screen, setScreen] = React.useState<Screen>('computer')
   const [looking, setLooking] = React.useState<SiteVersionView | null>(null)
   const [dialog, setDialog] = React.useState<'photos' | 'address' | 'offline' | null>(null)
+  /** They pressed "I already have one" and nothing was looked at yet. */
+  const [bringing, setBringing] = React.useState(false)
   const box = React.useRef<HTMLDivElement>(null)
   const [narrow, setNarrow] = React.useState(false)
   React.useLayoutEffect(() => {
@@ -255,6 +262,13 @@ export function MyWebsitePage({ inFront, tab, onTab, onLeads, onPlans }: MyWebsi
   const page = looking || pages.some((p) => p.slug === slug) ? slug : ''
   const at = looking ? `version=${looking.id}` : `v=${site?.draftHash ?? ''}`
   const { page: shown, failed: pageFailed, retry } = useSitePage(looking || site?.draftHash ? `/api/account/my-website/preview?${at}&page=${encodeURIComponent(page)}` : null)
+  const old = view?.old ?? null
+  // The two side by side, until the new one is online.
+  const beside = !looking && !!view?.from && !!site?.draftHash && !site.making && site.status !== 'online'
+  const went = useWent(beside, site?.draftHash ?? '')
+  React.useEffect(() => {
+    if (old || site?.making) setBringing(false)
+  }, [old, site?.making])
   const close = (open: boolean) => !open && setDialog(null)
 
   let body: React.ReactNode
@@ -265,8 +279,24 @@ export function MyWebsitePage({ inFront, tab, onTab, onLeads, onPlans }: MyWebsi
         <Pill size="sm" variant="secondary" onClick={() => void reload()}>Try again</Pill>
       </div>
     ) : null
+  } else if ((old || bringing) && !site?.making && site?.status !== 'taken_down') {
+    const doOld = (a: OldAction) => act({ action: 'old', old: a })
+    body = (
+      <BringIn
+        old={old}
+        act={doOld}
+        busy={busy === 'old'}
+        canChange={view.canChange}
+        inFront={inFront}
+        narrow={narrow}
+        photo={(id) => `/api/account/my-website/old/photos/${id}?of=${old?.id ?? ''}`}
+        onClose={() => setBringing(false)}
+        onFresh={() => void doOld({ do: 'aside' }).then((ok) => ok && setBringing(false))}
+        onFiles={sendFiles}
+      />
+    )
   } else if (!site || (!pages.length && !site.making && site.status !== 'taken_down')) {
-    body = <SiteStart view={view} inFront={inFront} busy={busy === 'make'} onMake={() => void act({ action: 'make' })} onPhotos={() => setDialog('photos')} />
+    body = <SiteStart view={view} inFront={inFront} busy={busy === 'make'} onMake={() => void act({ action: 'make' })} onBring={() => setBringing(true)} onPhotos={() => setDialog('photos')} />
   } else {
     const live = site.status === 'online'
     const versions = tab === 'versions' && live && !looking
@@ -286,7 +316,12 @@ export function MyWebsitePage({ inFront, tab, onTab, onLeads, onPlans }: MyWebsi
             The page didn’t load. <Pill size="sm" variant="secondary" onClick={retry}>Try again</Pill>
           </p>
         )}
-        {shown ? <SiteFrame html={shown.html} screen={narrow ? 'phone' : screen} title={`Your website, ${pages.find((p) => p.slug === page)?.title ?? 'Home'}`} onPage={setSlug} /> : !pageFailed && <SiteSkeleton name={site.name ?? view.start.name} />}
+        {shown && beside && !narrow && view.from ? (
+          <>
+            <BesideOld from={view.from} went={went} slug={page} html={shown.html} screen={screen} title="Your new website" onPage={setSlug} />
+            {went && <WhereItWent went={went} />}
+          </>
+        ) : shown ? <SiteFrame html={shown.html} screen={narrow ? 'phone' : screen} title={`Your website, ${pages.find((p) => p.slug === page)?.title ?? 'Home'}`} onPage={setSlug} /> : !pageFailed && <SiteSkeleton name={site.name ?? view.start.name} />}
       </div>
     )
     body = (
@@ -336,7 +371,12 @@ export function MyWebsitePage({ inFront, tab, onTab, onLeads, onPlans }: MyWebsi
 
   return (
     <div ref={box} data-my-website={site?.status ?? 'none'} className="flex h-full min-h-0 flex-col overflow-y-auto">
-      {site && pages.length > 0 && (
+      {(old || bringing || (view?.from && site?.status !== 'online')) && !site?.making && (
+        <CardHeaderSlot side="left">
+          <span className="truncate text-[13px] text-muted-foreground">Bring in your website</span>
+        </CardHeaderSlot>
+      )}
+      {site && pages.length > 0 && !old && !bringing && (
         <CardHeaderSlot side="right">
           <div className="flex items-center gap-1">
             {site.status === 'online' && (
@@ -358,6 +398,7 @@ export function MyWebsitePage({ inFront, tab, onTab, onLeads, onPlans }: MyWebsi
                 <DropdownMenuContent align="end">
                   <DropdownMenuItem disabled={!!site.making} onSelect={() => void act({ action: 'look' })}>Try another look</DropdownMenuItem>
                   <DropdownMenuItem onSelect={() => setDialog('photos')}>Photos</DropdownMenuItem>
+                  {!old && <DropdownMenuItem disabled={!!site.making} onSelect={() => setBringing(true)}>Bring in another website</DropdownMenuItem>}
                   <DropdownMenuItem onSelect={() => setDialog('address')}>Change the free address</DropdownMenuItem>
                   {site.status === 'online' && (
                     <>

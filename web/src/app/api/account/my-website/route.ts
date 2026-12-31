@@ -13,6 +13,7 @@ import { businessOwnerUserId } from '@/lib/customers/store'
 import { dropChange } from '@/lib/sites/approval'
 import { nextLook } from '@/lib/sites/looks'
 import { changeLook, restoreAsDraft, startWork, stopWork } from '@/lib/sites/make'
+import { actOnOld, OldActionBody } from '@/lib/sites/old/act'
 import { changeAddress, goBack, putDraftOnline, takeOffline } from '@/lib/sites/publish'
 import { getSite, getVersion } from '@/lib/sites/store'
 import { readSiteView, readVersions } from '@/lib/sites/view'
@@ -25,6 +26,7 @@ const Body = z.discriminatedUnion('action', [
   z.object({ action: z.literal('online'), hash: z.string().regex(/^[0-9a-f]{64}$/) }),
   z.object({ action: z.literal('back'), versionId: z.string().uuid(), only: z.literal('front').optional() }),
   z.object({ action: z.literal('address'), address: z.string().min(1).max(60) }),
+  z.object({ action: z.literal('old'), old: OldActionBody }),
 ])
 
 export async function GET(request: NextRequest): Promise<Response> {
@@ -55,6 +57,9 @@ export async function POST(request: NextRequest): Promise<Response> {
   try {
     if (body.action === 'make') {
       const out = await startWork(db, { ...who, ownerUserId: (await businessOwnerUserId(db, auth.workspaceId)) ?? auth.user.id, again: true })
+      if (!out.ok) return conflict(out.error)
+    } else if (body.action === 'old') {
+      const out = await actOnOld(db, { ...who, ownerUserId: (await businessOwnerUserId(db, auth.workspaceId)) ?? auth.user.id, how: 'app' }, body.old)
       if (!out.ok) return conflict(out.error)
     } else {
       const site = await getSite(db, auth.workspaceId)
