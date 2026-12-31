@@ -41,3 +41,10 @@ export function problemOf(project: EditorProject, check: Check): Problem {
 const NUMBER: Record<number, string> = { 1: 'one', 2: 'two', 3: 'three', 4: 'four', 5: 'five', 6: 'six', 7: 'seven', 8: 'eight', 9: 'nine', 10: 'ten' };
 export const inWords = (n: number) => NUMBER[n] ?? String(n);
 export const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
+/** "Scenes 4 and 5, in one take. Next line marks where each one starts.": what a recording into scenes fills. */
+export function scenesInOneTake(beats: NonNullable<EditorProject['storyboard']>['beats'], ids: string[]): string {
+  const all = sortBeats(beats), numbers = all.flatMap((b, i) => ids.includes(b.id) ? [i + 1] : []);
+  if (numbers.length < 2) return `Your take goes into scene ${numbers[0] ?? 1}.`;
+  return `Scenes ${numbers.slice(0, -1).join(', ')} and ${numbers.at(-1)}, in one take. Next line marks where each one starts.`;
+}

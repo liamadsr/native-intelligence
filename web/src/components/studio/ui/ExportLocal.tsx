@@ -1,10 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import type { EditorJob } from '@/lib/studio/engine/api';
 import type { EditorProject } from '@/lib/studio/engine/contracts';
 import { isDesktopApp } from '@/lib/platform';
-import { hasDownload } from '@/lib/app-download';
 import { studioLocalExport, studioRefusal, type StudioExportDestination } from '@/lib/tauri-bridge';
 import { Icon } from './icons';
 import {
@@ -15,7 +13,7 @@ import {
 /*
  * The Export dialog's parts for an export on the person's own computer (./local-export.ts): where it will run and be
  * saved, the first-time download, the export while it runs (or waits for this computer), and where it was saved. The
- * Export dialog (./ExportDialog.tsx) places them; styles are its section of studio.css (`xd-local`).
+ * Export dialog (./ExportDialog.tsx) places them; styles are in studio-next.css (`xd-`).
  */
 
 /** What this computer can do, asked of the desktop app once per page and read again after a first-time download. */
@@ -63,28 +61,34 @@ export function useRunner(jobId: string | null): { runner: RunnerState; openedAt
  * one sentence, saying what fixes it. A first-time download: its size. A browser: exports are made in the Mac app,
  * with its download.
  */
-export function LocalWhere({ capability, destination, choose, downloading, received }: {
-  capability: LocalCapability | null; destination: StudioExportDestination | null; choose: () => void;
+export function LocalWhere({ capability, destination, choose, downloading, received, platform }: {
+  capability: LocalCapability | null; destination: StudioExportDestination | null; choose: () => void; platform: 'macos' | 'windows' | 'other';
   downloading: boolean; received: { bytes: number; total: number } | null;
 }) {
   if (!capability) return null;
-  // A browser: where exports are made, and the app's download when this deployment offers one.
-  if (capability.kind === 'browser') return <p className="xd-local xd-local-server" role="status"><Icon name="warning" size={16} />
-    <span>{LOCAL_WORDS.browserOnly}</span>
-    {hasDownload('mac') ? <a className="st-app-button xd-local-link" href="/api/download?platform=mac">Download the app</a> : null}</p>;
-  if (capability.kind === 'unavailable') return <p className="xd-local xd-local-server" role="status"><Icon name="warning" size={16} /><span>{capability.reason}</span></p>;
+  // A browser: where exports are made (the window's button gets the app, when this deployment offers one).
+  if (capability.kind === 'browser') return <p className="xd-say" role="status">{LOCAL_WORDS.browserOnly}</p>;
+  if (capability.kind === 'unavailable') return <p className="sx-note is-warn" role="status"><Icon name="warning" /><span>{capability.reason}</span></p>;
+  const place = <div className="sx-f"><span>Save it to</span><span className="sx-v"><span className="sx-cut">{destination ? destination.name : 'You choose when you press Export'}</span><span className="sx-push" /><button type="button" className="sx-b is-sm" onClick={choose}>{destination ? 'Change' : 'Choose'}</button></span></div>;
   if (capability.kind === 'prepare') {
     const percent = received && received.total > 0 ? Math.round(Math.min(1, received.bytes / received.total) * 100) : 0;
-    return <div className="xd-local xd-local-prepare" role="group" aria-label="Exporting on this computer">
-      <div className="xd-local-text"><strong>Export on this computer</strong>
-        <span>{downloading ? 'Downloading what this computer needs to make videos. This happens once.' : `This computer needs a one-time download of ${sizeWords(capability.bytes)} to make videos. After that, exports run here and save where you choose.`}</span></div>
-      {downloading ? <><div className="xd-progress" role="progressbar" aria-label="One-time download" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}><span style={{ width: `${Math.max(2, percent)}%` }} /></div>
-        <span className="xd-local-meta">{received ? `${sizeWords(received.bytes)} of ${sizeWords(received.total)}` : 'Starting the download…'}</span></> : null}
-    </div>;
+    return <><div className="sx-note is-stack" role="group" aria-label="The first export">
+      <span>{machine(platform)} needs one download of {sizeWords(capability.bytes)} before it can make videos. It’s only the first time.</span>
+      {downloading ? <><Bar label="One-time download" percent={percent} /><span className="sx-s">{received ? `${sizeWords(received.bytes)} of ${sizeWords(received.total)}` : 'Starting the download…'}</span></> : null}
+    </div>{place}</>;
   }
-  return <p className="xd-local xd-local-here"><Icon name="saveTo" size={16} />
-    <span>Exports on this computer. {destination ? <>Saves to <strong className="xd-file">{destination.name}</strong>.</> : 'You choose where to save it.'}</span>
-    <Button variant="ghost" size="sm" className="st-app-button" onClick={choose}>{destination ? 'Change…' : 'Choose…'}</Button></p>;
+  return place;
+}
+const machine = (platform: 'macos' | 'windows' | 'other') => platform === 'macos' ? 'Your Mac' : 'Your computer';
+
+/** A thin bar, and how full it is. */
+export function Bar({ label, percent, stopping }: { label: string; percent: number; stopping?: boolean }) {
+  return <span className={cn('xd-bar', stopping && 'is-stopping')} role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}><i style={{ width: `${Math.max(2, percent)}%` }} /></span>;
+}
+
+/** How far an export is: the number, large, and what is going on. */
+export function Progress({ percent, says, stopping }: { percent: number; says: React.ReactNode; stopping?: boolean }) {
+  return <div className="xd-progress-now"><span className="xd-big">{percent}%</span><span className="sx-s" role="status">{says}</span><Bar label="Export progress" percent={percent} stopping={stopping} /></div>;
 }
 
 /** The export while it runs on this computer, or waits for it. */
@@ -94,50 +98,42 @@ export function LocalRunning({ view, job, actions, platform }: {
 }) {
   const destination = destinationOf(job.id);
   const percent = 'progress' in view ? Math.round(Math.max(0, Math.min(1, view.progress)) * 100) : 100;
-  const error = actions.error ? <p className="xd-error" role="alert"><Icon name="warning" size={14} /><span>{actions.error}</span></p> : null;
-  if (view.kind === 'failed') return <div className="xd-running">
-    <div className="xd-banner xd-banner-warn" role="alert"><Icon name="warning" /><div><strong>The export did not finish on this computer</strong><span>{view.message}</span></div></div>
+  const error = actions.error ? <p className="sx-note is-warn" role="alert"><Icon name="warning" /><span>{actions.error}</span></p> : null;
+  const keep = <button type="button" className="sx-b is-main" data-autofocus="" onClick={actions.close}>Keep editing</button>;
+  const stop = <button type="button" className="sx-b" disabled={actions.stopping || actions.working} onClick={actions.cancel}>Stop</button>;
+  const foot = (...buttons: React.ReactNode[]) => <div className="sx-foot xd-foot"><span className="sx-push" />{buttons.map((b, i) => <React.Fragment key={i}>{b}</React.Fragment>)}</div>;
+  if (view.kind === 'failed') return <div className="xd-body">
+    <p className="xd-say" role="alert">{view.message} Your video is fine.</p>
     {error}
-    <div className="xd-foot"><Button variant="secondary" className="st-app-button" data-autofocus="" onClick={actions.close}>Close</Button></div>
+    {foot(<button type="button" className="sx-b" data-autofocus="" onClick={actions.close}>Close</button>)}
   </div>;
   // Stopped by the app; the server says so in a moment. Never nothing in between.
-  if (view.kind === 'stopping') return <div className="xd-running">
-    <div className="xd-progress-head"><span className="xd-progress-label" role="status">Stopping the export…</span><span className="xd-progress-value">{percent}%</span></div>
-    <div className="xd-progress xd-progress-stopping" role="progressbar" aria-label="Export progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}><span style={{ width: `${Math.max(2, percent)}%` }} /></div>
-    <p className="xd-note">Nothing new is saved. Your finished exports are still here.</p>
-    <div className="xd-foot"><Button variant="secondary" className="st-app-button" data-autofocus="" onClick={actions.close}>Keep editing</Button></div>
+  if (view.kind === 'stopping') return <div className="xd-body">
+    <Progress percent={percent} says="Stopping…" stopping />
+    <p className="sx-s">Nothing new is saved. Your earlier exports are still here.</p>
+    {foot(keep)}
   </div>;
-  if (view.kind === 'uploading') return <div className="xd-running">
+  if (view.kind === 'uploading') return <div className="xd-body">
     <SavedHere name={view.savedName ?? destination?.name ?? null} destinationId={destination?.destinationId ?? null} platform={platform} />
-    <div className="xd-progress-head"><span className="xd-progress-label" role="status">Uploading for sharing…</span></div>
-    <p className="xd-note">You can close this. It is also kept in the Studio for 30 days when the upload is done.</p>
-    <div className="xd-foot"><Button variant="secondary" className="st-app-button" data-autofocus="" onClick={actions.close}>Keep editing</Button></div>
+    <p className="sx-s" role="status">Uploading a copy so you can share it. You can close this. The copy stays here for 30 days.</p>
+    {foot(keep)}
   </div>;
-  if (view.kind === 'elsewhere') return <div className="xd-running">
-    <div className="xd-progress-head"><span className="xd-progress-label" role="status">{actions.stopping ? 'Stopping the export…' : 'Exporting on another computer'}</span><span className="xd-progress-value">{percent}%</span></div>
-    <div className={cn('xd-progress', actions.stopping && 'xd-progress-stopping')} role="progressbar" aria-label="Export progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}><span style={{ width: `${Math.max(2, percent)}%` }} /></div>
-    <p className="xd-note">{LOCAL_WORDS.elsewhere}</p>
+  if (view.kind === 'elsewhere') return <div className="xd-body">
+    <Progress percent={percent} says={actions.stopping ? 'Stopping…' : 'Exporting on another computer'} stopping={actions.stopping} />
+    <p className="sx-s">{LOCAL_WORDS.elsewhere}</p>
     {error}
-    <div className="xd-foot xd-foot-split">
-      <Button variant="ghost" className="st-app-button" disabled={actions.stopping || actions.working} onClick={actions.cancel}>Cancel export</Button>
-      <Button variant="secondary" className="st-app-button" data-autofocus="" onClick={actions.close}>Keep editing</Button>
-    </div>
+    {foot(stop, keep)}
   </div>;
-  if (view.kind === 'stalled') return <div className="xd-running">
-    <div className="xd-banner xd-banner-warn" role="alert"><Icon name="warning" /><div><strong>The export is waiting for this computer</strong><span>{LOCAL_WORDS.stalled} Carry on here.</span></div></div>
+  if (view.kind === 'stalled') return <div className="xd-body">
+    <p className="xd-say" role="alert">The export is waiting for this computer. {LOCAL_WORDS.stalled} Carry on here.</p>
     {error}
-    <div className="xd-foot"><Button className="st-app-button" data-autofocus="" disabled={actions.working} onClick={actions.continueHere}>Continue on this computer</Button></div>
+    {foot(<button type="button" className="sx-b is-main" data-autofocus="" disabled={actions.working} onClick={actions.continueHere}>Carry on here</button>)}
   </div>;
-  return <div className="xd-running">
-    <div className="xd-progress-head"><span className="xd-progress-label" role="status">{actions.stopping ? 'Stopping the export…' : view.waiting ? 'Starting on this computer' : 'Exporting on this computer'}</span><span className="xd-progress-value">{percent}%</span></div>
-    <div className={cn('xd-progress', actions.stopping && 'xd-progress-stopping')} role="progressbar" aria-label="Export progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}><span style={{ width: `${Math.max(2, percent)}%` }} /></div>
-    {destination ? <p className="xd-running-what">Saves to <strong className="xd-file">{destination.name}</strong></p> : null}
+  return <div className="xd-body">
+    <Progress percent={percent} says={actions.stopping ? 'Stopping…' : view.waiting ? 'Starting' : destination ? <>Saving to <strong className="xd-file">{destination.name}</strong></> : 'Making your video'} stopping={actions.stopping} />
     {error}
-    <p className="xd-note">You can keep editing. Keep the app open until it is done: if the computer sleeps, the export waits for it.</p>
-    <div className="xd-foot xd-foot-split">
-      <Button variant="ghost" className="st-app-button" disabled={actions.stopping} onClick={actions.cancel}>Cancel export</Button>
-      <Button variant="secondary" className="st-app-button" data-autofocus="" onClick={actions.close}>Keep editing</Button>
-    </div>
+    <p className="sx-s">You can close this and keep editing. Leave the app open until it’s done.</p>
+    {foot(stop, keep)}
   </div>;
 }
 
@@ -146,38 +142,39 @@ export function LocalRunning({ view, job, actions, platform }: {
  * it was reinstalled, or forgot it) says so once, in plain words, and the button goes; any other failure says the file
  * could not be shown.
  */
-export function RevealButton({ destinationId, platform, variant = 'ghost' }: { destinationId: string; platform: 'macos' | 'windows' | 'other'; variant?: 'ghost' | 'outline' }) {
+export function RevealButton({ destinationId, platform }: { destinationId: string; platform: 'macos' | 'windows' | 'other' }) {
   const [said, setSaid] = useState<{ gone: boolean; text: string } | null>(null);
-  if (said?.gone) return <span className="xd-local-note">{said.text}</span>;
+  if (said?.gone) return <span className="sx-s xd-local-note">{said.text}</span>;
   return <>
-    <Button size="sm" variant={variant} className={cn('st-app-button', variant === 'outline' && 'xd-row-save')} onClick={() => {
+    <button type="button" className="sx-b is-sm" onClick={() => {
       setSaid(null);
       void studioLocalExport.reveal(destinationId).catch(error => setSaid(studioRefusal(error).code === 'unknown-destination'
-        ? { gone: true, text: LOCAL_WORDS.unknownPlace } : { gone: false, text: 'The file could not be shown. It may have been moved.' }));
-    }}>{revealLabel(platform)}</Button>
-    {said ? <span className="xd-saved-error">{said.text}</span> : null}
+        ? { gone: true, text: LOCAL_WORDS.unknownPlace } : { gone: false, text: 'The file couldn’t be shown. It may have been moved.' }));
+    }}>{revealLabel(platform)}</button>
+    {said ? <span className="sx-s">{said.text}</span> : null}
   </>;
 }
 
 /** "Saved to <name>", with the button that shows the file in Finder or Explorer. */
-export function SavedHere({ name, destinationId, platform }: { name: string | null; destinationId: string | null; platform: 'macos' | 'windows' | 'other' }) {
+export function SavedHere({ name, destinationId, platform, more }: { name: string | null; destinationId: string | null; platform: 'macos' | 'windows' | 'other'; more?: React.ReactNode }) {
   if (!name) return null;
-  return <p className="xd-saved xd-saved-here" role="status"><Icon name="check" size={14} /><span>Saved to <strong className="xd-file">{name}</strong></span>
-    {destinationId ? <RevealButton destinationId={destinationId} platform={platform} /> : null}</p>;
+  return <div className="sx-group" role="status"><p className="xd-say">Saved as <strong className="xd-file">{name}</strong>{more}</p>
+    {destinationId ? <RevealButton destinationId={destinationId} platform={platform} /> : null}</div>;
 }
 
 /** Made, and the app is putting it in place: its name, no Show in Finder until the app says it is there. */
 export function SavingHere({ name }: { name: string | null }) {
-  return <p className="xd-local-note xd-saving-here" role="status"><span className="xd-spinner" aria-hidden="true" /><span>{name ? <>Saving to <strong className="xd-file">{name}</strong>…</> : 'Saving it where you chose…'}</span></p>;
+  return <p className="xd-say" role="status">{name ? <>Saving to <strong className="xd-file">{name}</strong>…</> : 'Saving it where you chose…'}</p>;
 }
 
 /** A finished export made on this computer: where it was saved, and whether it is also in the Studio. */
-export function LocalDone({ view, job, platform }: { view: Extract<LocalView, { kind: 'done' }>; job: EditorJob; platform: 'macos' | 'windows' | 'other' }) {
+export function LocalDone({ view, job, platform, size }: { view: Extract<LocalView, { kind: 'done' }>; job: EditorJob; platform: 'macos' | 'windows' | 'other'; size?: string | null }) {
   const destination = destinationOf(job.id);
+  const copy = view.uploaded ? 'There’s a copy here for 30 days, so you can share it or save it again.' : 'It’s only on this computer. Nothing was uploaded.', name = view.savedName ?? destination?.name ?? null;
   return <>
-    <SavedHere name={view.savedName ?? destination?.name ?? null} destinationId={destination?.destinationId ?? null} platform={platform} />
-    <p className="xd-note">{view.uploaded ? 'Also in the Studio, kept for 30 days, to share or save again.' : view.note ? 'Kept on this computer only.' : 'Kept on this computer only: nothing was uploaded.'}</p>
-    {view.note && !view.uploaded ? <p className="xd-local-note">{view.note}</p> : null}
+    <SavedHere name={name} destinationId={destination?.destinationId ?? null} platform={platform} more={size ? `, ${size}. ${copy}` : `. ${copy}`} />
+    {name ? null : <p className="xd-say">{copy}</p>}
+    {view.note && !view.uploaded ? <p className="sx-s xd-local-note">{view.note}</p> : null}
   </>;
 }
 

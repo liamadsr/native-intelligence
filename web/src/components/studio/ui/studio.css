@@ -1423,11 +1423,6 @@
 /* The Studio's narrow-layout rules follow the width of the page it is in (a container query on its root), not the
    window's: a page beside the app's own panels is much narrower than the window. */
 .ni-studio.ni-studio-portal{position:fixed;top:0;left:0;width:0;height:0;overflow:visible;background:none}
-.ni-studio .studio-recover{padding:40px;height:100%;font-size:14px}
-.ni-studio .studio-recover h2{margin:0 0 8px}
-.ni-studio .studio-recover p{color:var(--st-text-2);max-width:640px}
-.ni-studio .studio-recover code{color:var(--st-danger-text)}
-.ni-studio .studio-recover button{margin-top:12px}
 
 /* Recording (client-side recorder): the browser's share, the live meter, the camera preview, the teleprompter and uploads. */
 .ni-studio .rec-prompter{margin:14px auto 0;max-width:520px;text-align:left;border:1px solid var(--st-line-strong);background:var(--st-raised-glass);border-radius:var(--st-r-xl);padding:14px 16px}
@@ -1646,179 +1641,29 @@
    are unlayered and would win over the app's (Tailwind's layers), so for these two they step back. */
 .ni-studio .modal button:is(.st-app-button,.st-app-switch){all:revert-layer}
 /* A dialog's footer: one line under its content, the actions on the right, sticky while the content scrolls. */
-.ni-studio .modal:is(.rd-dialog,.xd-dialog){width:560px;max-width:calc(100vw - 32px);padding:24px 24px 0}
-.ni-studio .modal.xd-dialog{width:540px}
-.ni-studio .modal :is(.rd-foot,.xd-foot){position:sticky;bottom:0;z-index:1;display:flex;align-items:center;justify-content:flex-end;gap:8px;margin:24px -24px 0;padding:14px 24px;border-top:1px solid var(--st-line);background:var(--st-popover)}
-.ni-studio .modal .xd-foot-split>:first-child{margin-right:auto}
-.ni-studio .modal :is(.rd-banner,.xd-banner){display:flex;align-items:center;gap:12px;margin:0 0 16px;padding:12px 14px;border-radius:var(--st-r-xl);border:1px solid var(--st-line);background:var(--st-raised-glass);font-size:13px;line-height:18px}
-.ni-studio .modal :is(.rd-banner,.xd-banner)>div{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
-.ni-studio .modal :is(.rd-banner,.xd-banner) strong{font-size:14px;font-weight:600;color:var(--st-text)}
+.ni-studio .modal:is(.rd-dialog,.xd-dialog){max-width:calc(100vw - 32px)}
 /* Export waiting for a take the Studio is still filing: how far it is. */
-.ni-studio .modal .xd-filing-bar{height:4px;margin-top:6px;border-radius:2px;background:var(--st-line);overflow:hidden}
-.ni-studio .modal .xd-filing-bar>span{display:block;height:100%;background:var(--st-primary);transition:width .4s ease}
-.ni-studio .modal :is(.rd-banner,.xd-banner) span{color:var(--st-text-2)}
-.ni-studio .modal :is(.rd-banner-warn,.xd-banner-warn){background:var(--st-warn-soft);border-color:color-mix(in oklab,var(--st-warn-text) 30%,transparent)}
-.ni-studio .modal :is(.rd-banner-warn,.xd-banner-warn)>svg{color:var(--st-warn-text);flex:none}
-.ni-studio .modal .rd-banner-ok{background:var(--st-ok-soft);border-color:color-mix(in oklab,var(--st-ok-text) 30%,transparent)}
-.ni-studio .modal .rd-banner-ok>svg{color:var(--st-ok-text);flex:none}
-.ni-studio .modal .rd-banner-stack{align-items:flex-start}
-.ni-studio .modal .rd-banner-actions{display:flex;gap:6px;margin-top:8px}
-.ni-studio .modal .rd-banner-punch{background:var(--st-danger-soft);border-color:color-mix(in oklab,var(--st-danger) 30%,transparent)}
-.ni-studio .modal .rd-banner-punch span{color:var(--st-danger-text)}
-.ni-studio .modal .rd-banner-dot{width:10px;height:10px;flex:none;border-radius:50%;background:var(--st-danger);box-shadow:0 0 0 4px color-mix(in oklab,var(--st-danger) 20%,transparent)}
 
 /* ── Record dialog (RecordDialog.tsx) ── */
 /* Step one: what goes in the picture. Before anything is chosen it is the one big target. */
-.ni-studio .rd-dialog .rd-screen{display:flex;align-items:center;gap:14px;width:100%;padding:14px 16px;border:1px solid var(--st-line-strong);border-radius:var(--st-r-xl);background:var(--st-raised-glass);text-align:left;white-space:normal;justify-content:flex-start;font-weight:400}
-.ni-studio .rd-dialog button.rd-screen-pick{min-height:80px;padding:16px;border:1.5px dashed color-mix(in oklab,var(--st-text) 28%,transparent);background:var(--st-sunken-glass)}
-.ni-studio .rd-dialog button.rd-screen-pick:hover:not(:disabled){background:var(--st-hover);border-color:color-mix(in oklab,var(--st-text) 45%,transparent)}
-.ni-studio .rd-dialog .rd-screen-icon{width:40px;height:40px;flex:none;display:grid;place-items:center;border-radius:var(--st-r);background:var(--st-sunken-glass);color:var(--st-text);border:1px solid var(--st-line)}
-.ni-studio .rd-dialog .rd-screen-pick .rd-screen-icon{background:var(--st-primary);color:var(--st-on-primary);border-color:transparent}
-.ni-studio .rd-dialog .rd-screen-text{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
-.ni-studio .rd-dialog .rd-screen-name{font-size:15px;font-weight:600;line-height:20px;color:var(--st-text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.ni-studio .rd-dialog .rd-screen-kind{font-size:13px;line-height:18px;color:var(--st-text-faint)}
-.ni-studio .rd-dialog .rd-screen-go{color:var(--st-text-faint);display:grid}
-.ni-studio .rd-dialog .rd-screen-actions{display:flex;gap:6px;flex:none}
-.ni-studio .rd-dialog .rd-screen-desktop{align-items:flex-start}
-.ni-studio .rd-dialog .rd-screen-desktop .rd-screen-text{gap:6px}
-.ni-studio .rd-dialog button.rd-icon-button{width:36px;height:36px;padding:0;flex:none;border:1px solid var(--st-input);border-radius:var(--st-r-md);color:var(--st-text-2)}
 /* The other sources: one row each, the switch on the right, the device under the name when it is on. */
-.ni-studio .rd-dialog h3.rd-section{margin:24px 0 8px;font-size:12px;font-weight:500;line-height:16px;color:var(--st-text-faint)}
-.ni-studio .rd-dialog .rd-sources{list-style:none;margin:0;padding:0;border:1px solid var(--st-line);border-radius:var(--st-r-xl);background:var(--st-raised-glass)}
-.ni-studio .rd-dialog .rd-source{padding:12px 14px}
-.ni-studio .rd-dialog .rd-source+.rd-source{border-top:1px solid var(--st-line)}
-.ni-studio .rd-dialog .rd-source-head{display:flex;align-items:center;gap:12px;min-height:32px}
-.ni-studio .rd-dialog .rd-source-icon{width:32px;height:32px;flex:none;display:grid;place-items:center;border-radius:var(--st-r);background:var(--st-sunken-glass);color:var(--st-text)}
-.ni-studio .rd-dialog .rd-off .rd-source-icon{color:var(--st-text-faint)}
-.ni-studio .rd-dialog .rd-source-text{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
-.ni-studio .rd-dialog .rd-source-name{font-size:14px;font-weight:500;line-height:20px;color:var(--st-text)}
-.ni-studio .rd-dialog .rd-source-state{font-size:12px;line-height:16px;color:var(--st-text-faint);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.ni-studio .rd-dialog .rd-source-control{flex:none;display:flex;align-items:center}
-.ni-studio .rd-dialog .rd-source-detail{margin:10px 0 2px 44px;display:flex;flex-direction:column;align-items:flex-start;gap:8px}
-.ni-studio .rd-dialog .rd-source-detail>button.st-select{width:100%}
-.ni-studio .rd-dialog .rd-camera{display:flex;align-items:center;gap:12px;width:100%}
-.ni-studio .rd-dialog .rd-camera>button.st-select{flex:1;width:auto}
-.ni-studio .rd-dialog .rd-camera-preview{width:64px;height:64px;flex:none;border-radius:50%;overflow:hidden;background:var(--st-media);box-shadow:0 0 0 1px var(--st-line-strong)}
-.ni-studio .rd-dialog .rd-camera-preview video{width:100%;height:100%;object-fit:cover;transform:scaleX(-1);display:block}
-.ni-studio .rd-dialog button.rd-link{padding:0;font-size:12px;color:var(--st-text);text-decoration:underline;text-underline-offset:2px;background:none}
-.ni-studio .rd-dialog .rd-note{display:block;margin:0;font-size:12px;line-height:16px;color:var(--st-text-faint)}
-.ni-studio .rd-dialog .rd-note-warn{color:var(--st-warn-text)}
-.ni-studio .rd-dialog p.rd-error{display:flex;align-items:flex-start;gap:8px;margin:14px 0 0;font-size:13px;line-height:18px;color:var(--st-danger-text)}
-.ni-studio .rd-dialog p.rd-error svg{flex:none;margin-top:2px}
 /* The one action, with what still stands in its way beside it. */
-.ni-studio .rd-dialog .rd-foot{justify-content:space-between}
-.ni-studio .rd-dialog .rd-foot-hint{font-size:13px;line-height:18px;color:var(--st-text-faint);min-width:0}
-.ni-studio .rd-dialog .rd-foot-blocked{color:var(--st-text-2)}
-.ni-studio .rd-dialog .rd-foot-actions{display:flex;gap:8px;flex:none}
-.ni-studio .rd-dialog .rd-start-dot{width:10px;height:10px;border-radius:50%;background:var(--st-danger);box-shadow:0 0 0 2px color-mix(in oklab,var(--st-danger) 35%,transparent)}
-.ni-studio .rd-dialog .rd-square{width:10px;height:10px;border-radius:2px;background:currentColor}
 /* Recording, and saving. */
-.ni-studio .rd-dialog .rd-live{text-align:center}
-.ni-studio .rd-dialog .rd-live:not(:has(.rd-foot)){padding-bottom:24px}
-.ni-studio .rd-dialog .rd-live-hero{display:flex;flex-direction:column;align-items:center;gap:8px;padding:12px 0 4px}
-.ni-studio .rd-dialog .rd-live-label{display:inline-flex;align-items:center;gap:8px;font-size:13px;font-weight:500;line-height:18px;color:var(--st-text-2)}
-.ni-studio .rd-dialog .rd-live-recording .rd-live-label{color:var(--st-danger-text)}
-.ni-studio .rd-dialog .rd-live-dot{width:10px;height:10px;border-radius:50%;background:var(--st-danger);animation:studio-rec-pulse 1.2s ease-in-out infinite}
-.ni-studio .rd-dialog .rd-live-big{font-size:56px;font-weight:600;line-height:1;letter-spacing:-.02em;font-variant-numeric:tabular-nums;color:var(--st-text)}
-.ni-studio .rd-dialog .rd-live-step{font-size:22px;font-weight:600;line-height:28px;color:var(--st-text)}
-.ni-studio .rd-dialog .rd-meter{display:block;width:240px;max-width:70%;height:6px;margin-top:6px;border-radius:999px;background:var(--st-fill-strong);overflow:hidden}
-.ni-studio .rd-dialog .rd-meter>span{display:block;height:100%;border-radius:inherit;background:var(--st-ok);transition:width .08s linear}
-.ni-studio .rd-dialog p.rd-live-says{max-width:420px;margin:12px auto 0;font-size:14px;line-height:20px;color:var(--st-text-faint)}
-.ni-studio .rd-dialog .rd-uploads{list-style:none;margin:20px 0 0;padding:2px 14px;border:1px solid var(--st-line);border-radius:var(--st-r-xl);background:var(--st-raised-glass);text-align:left}
-.ni-studio .rd-dialog .rd-uploads li{display:grid;grid-template-columns:16px minmax(80px,auto) 1fr 72px;align-items:center;gap:10px;padding:11px 0;font-size:14px;line-height:20px;color:var(--st-text)}
-.ni-studio .rd-dialog .rd-uploads li+li{border-top:1px solid var(--st-line)}
-.ni-studio .rd-dialog .rd-upload-icon{display:grid;color:var(--st-text-faint)}
-.ni-studio .rd-dialog .rd-upload-bar{height:6px;border-radius:999px;background:var(--st-fill-strong);overflow:hidden}
-.ni-studio .rd-dialog .rd-upload-bar>span{display:block;height:100%;border-radius:inherit;background:var(--st-primary);transition:width .2s}
-.ni-studio .rd-dialog .rd-upload-done .rd-upload-bar>span{background:var(--st-ok)}
-.ni-studio .rd-dialog .rd-upload-state{display:inline-flex;align-items:center;justify-content:flex-end;gap:4px;font-size:12px;color:var(--st-text-faint);font-variant-numeric:tabular-nums}
-.ni-studio .rd-dialog .rd-upload-done .rd-upload-state{color:var(--st-ok-text)}
-.ni-studio .rd-dialog .rec-prompter{margin-top:16px}
-.ni-studio .modal button.st-app-button.rd-start,.ni-studio .modal button.st-app-button.rd-stop{min-width:150px}
 
 /* ── Export dialog (ExportDialog.tsx) ── */
 /* The dots between facts: each fact carries its dot in its own left padding, and the line hides its first 16px
    (pulled out to the left by the same amount), so a fact that starts a line, the first or a wrapped one, shows none. */
-.ni-studio .xd-dialog .xd-facts{display:flex;flex-wrap:wrap;margin-left:-16px;clip-path:inset(0 0 0 16px);font-size:13px;line-height:18px;color:var(--st-text-2);font-variant-numeric:tabular-nums}
-.ni-studio .xd-dialog .xd-facts>span{position:relative;padding-left:16px}
-.ni-studio .xd-dialog .xd-facts>span::before{content:'·';position:absolute;left:0;width:16px;text-align:center;color:var(--st-text-faint)}
 .ni-studio .xd-dialog .xd-shape-box{display:inline-grid;place-items:center;flex:none}
 .ni-studio .xd-dialog .xd-shape{display:block;border:1.5px solid currentColor;border-radius:2px}
 /* What the export makes. */
-.ni-studio .xd-dialog .xd-product{display:flex;align-items:center;gap:14px;padding:16px;border:1px solid var(--st-line);border-radius:var(--st-r-xl);background:var(--st-raised-glass)}
-.ni-studio .xd-dialog .xd-product-icon{width:40px;height:40px;flex:none;display:grid;place-items:center;border-radius:var(--st-r);background:var(--st-sunken-glass);color:var(--st-text)}
-.ni-studio .xd-dialog .xd-product-text{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
-.ni-studio .xd-dialog .xd-product-kind{font-size:12px;font-weight:500;line-height:16px;color:var(--st-text-faint)}
-.ni-studio .xd-dialog .xd-product-size{font-size:22px;font-weight:600;line-height:28px;letter-spacing:-.01em;color:var(--st-text);font-variant-numeric:tabular-nums}
-.ni-studio .xd-dialog .xd-product-shape{display:flex;flex-direction:column;align-items:center;gap:4px;flex:none;font-size:12px;color:var(--st-text-faint);font-variant-numeric:tabular-nums}
 /* The one setting. */
-.ni-studio .xd-dialog .xd-field{display:flex;align-items:center;gap:16px;margin-top:20px}
-.ni-studio .xd-dialog .xd-field-text{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
-.ni-studio .xd-dialog .xd-field-name{font-size:14px;font-weight:500;line-height:20px;color:var(--st-text)}
-.ni-studio .xd-dialog .xd-field-help{font-size:12px;line-height:16px;color:var(--st-text-faint)}
-.ni-studio .xd-dialog button.st-select.xd-select{width:230px;flex:none}
 /* Other formats, folded: each is a new video. */
-.ni-studio .xd-dialog .xd-formats{margin-top:20px;border:1px solid var(--st-line);border-radius:var(--st-r-xl)}
-.ni-studio .xd-dialog .xd-formats>summary{list-style:none;display:grid;grid-template-columns:1fr auto;gap:2px 12px;align-items:center;padding:12px 14px;cursor:pointer;border-radius:var(--st-r-xl)}
-.ni-studio .xd-dialog .xd-formats>summary::-webkit-details-marker{display:none}
-.ni-studio .xd-dialog .xd-formats>summary:hover{background:var(--st-hover)}
-.ni-studio .xd-dialog .xd-formats>summary:focus-visible{outline:2px solid var(--st-focus);outline-offset:2px}
-.ni-studio .xd-dialog .xd-formats-title{font-size:14px;font-weight:500;line-height:20px;color:var(--st-text)}
-.ni-studio .xd-dialog .xd-formats-help{grid-column:1;font-size:12px;line-height:16px;color:var(--st-text-faint)}
-.ni-studio .xd-dialog .xd-formats>summary>svg{grid-column:2;grid-row:1/span 2;color:var(--st-text-faint);transition:transform .15s}
-.ni-studio .xd-dialog .xd-formats[open]>summary>svg{transform:rotate(180deg)}
-.ni-studio .xd-dialog .xd-format-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;padding:4px 14px 14px}
-.ni-studio .xd-dialog button.xd-format{justify-content:flex-start;gap:10px;padding:8px 10px;border:1px solid var(--st-line);border-radius:var(--st-r);background:var(--st-popover);font-size:13px;line-height:18px;color:var(--st-text);text-align:left}
-.ni-studio .xd-dialog button.xd-format:hover:not(:disabled){background:var(--st-hover);border-color:var(--st-line-strong)}
-.ni-studio .xd-dialog .xd-format .xd-shape-box{color:var(--st-text-2)}
-.ni-studio .xd-dialog .xd-format-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
-.ni-studio .xd-dialog .xd-format-ratio{font-size:12px;color:var(--st-text-faint);font-variant-numeric:tabular-nums}
 /* Where the video goes, said before it goes. */
-.ni-studio .xd-dialog p.xd-where{display:flex;align-items:flex-start;gap:10px;margin:20px 0 0;padding:12px 14px;border-radius:var(--st-r-xl);background:var(--st-info-soft);font-size:13px;line-height:18px;color:var(--st-text)}
-.ni-studio .xd-dialog p.xd-where>svg{flex:none;margin-top:1px;color:var(--st-info-text)}
-.ni-studio .xd-dialog p.xd-note{margin:14px 0 0;font-size:13px;line-height:18px;color:var(--st-text-faint)}
 /* Rendering. */
-.ni-studio .xd-dialog .xd-progress-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
-.ni-studio .xd-dialog .xd-progress-label{font-size:15px;font-weight:600;color:var(--st-text)}
-.ni-studio .xd-dialog .xd-progress-value{font-size:28px;font-weight:600;line-height:1;font-variant-numeric:tabular-nums;color:var(--st-text)}
-.ni-studio .xd-dialog .xd-progress{height:8px;margin-top:12px;border-radius:999px;background:var(--st-fill-strong);overflow:hidden}
-.ni-studio .xd-dialog .xd-progress>span{display:block;height:100%;border-radius:inherit;background:var(--st-primary);transition:width .3s}
-.ni-studio .xd-dialog .xd-progress-stopping>span{background:var(--st-text-faint)}
-.ni-studio .xd-dialog p.xd-running-what{margin:10px 0 0;font-size:13px;line-height:18px;color:var(--st-text-2)}
 /* Finished. */
-.ni-studio .xd-dialog .xd-done-head{display:flex;align-items:flex-start;gap:14px}
-.ni-studio .xd-dialog .xd-done-icon{width:44px;height:44px;flex:none;display:grid;place-items:center;border-radius:50%;background:var(--st-ok-soft);color:var(--st-ok-text)}
-.ni-studio .xd-dialog .xd-done-head>div{min-width:0;display:flex;flex-direction:column;gap:3px}
-.ni-studio .xd-dialog .xd-done-head strong{font-size:18px;font-weight:600;line-height:24px;color:var(--st-text)}
-.ni-studio .xd-dialog .xd-done-head>div>span:not(.xd-facts){font-size:14px;line-height:20px;color:var(--st-text-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.ni-studio .modal button.st-app-button.xd-save{width:100%;margin-top:20px}
-.ni-studio .xd-dialog p:is(.xd-saved,.xd-error){display:flex;align-items:flex-start;gap:8px;margin:10px 0 0;padding:10px 12px;border-radius:var(--st-r);font-size:13px;line-height:18px}
-.ni-studio .xd-dialog p.xd-saved{background:var(--st-ok-soft);color:var(--st-ok-text)}
-.ni-studio .xd-dialog p.xd-error{background:var(--st-danger-soft);color:var(--st-danger-text)}
-.ni-studio .xd-dialog p:is(.xd-saved,.xd-error)>svg{flex:none;margin-top:2px}
-.ni-studio .xd-dialog p:is(.xd-saved,.xd-error) code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;word-break:break-all;color:var(--st-text)}
 /* This video's finished exports, each with Save. */
-.ni-studio .xd-dialog .xd-finished{margin:0 0 20px}
-.ni-studio .xd-dialog :is(.xd-done,.xd-running) .xd-finished{margin:24px 0 0}
-.ni-studio .xd-dialog h3.xd-section{display:flex;justify-content:space-between;gap:12px;margin:0 0 8px;font-size:12px;font-weight:500;line-height:16px;color:var(--st-text-faint)}
-.ni-studio .xd-dialog h3.xd-section>span{font-weight:400}
-.ni-studio .xd-dialog .xd-finished>ul{list-style:none;margin:0;padding:0;border:1px solid var(--st-line);border-radius:var(--st-r-xl);background:var(--st-raised-glass);max-height:228px;overflow-y:auto}
-.ni-studio .xd-dialog .xd-finished li{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;padding:10px 14px}
-.ni-studio .xd-dialog .xd-finished li+li{border-top:1px solid var(--st-line)}
-.ni-studio .xd-dialog .xd-row-icon{width:32px;height:32px;flex:none;display:grid;place-items:center;border-radius:var(--st-r);background:var(--st-sunken-glass);color:var(--st-text-2)}
-.ni-studio .xd-dialog .xd-row-text{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
-.ni-studio .xd-dialog .xd-row-title{font-size:14px;font-weight:500;line-height:20px;color:var(--st-text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.ni-studio .xd-dialog .xd-row-text .xd-facts{font-size:12px;line-height:16px;color:var(--st-text-faint)}
-.ni-studio .xd-dialog .xd-row-said{flex-basis:100%}
-.ni-studio .xd-dialog .xd-row-said p:is(.xd-saved,.xd-error){margin:0}
 @media (max-width:560px){
-  .ni-studio .rd-dialog .rd-source-detail{margin-left:0}
-  .ni-studio .rd-dialog .rd-foot{flex-direction:column;align-items:stretch}
-  .ni-studio .xd-dialog .xd-field{flex-direction:column;align-items:stretch}
-  .ni-studio .xd-dialog button.st-select.xd-select{width:100%}
-  .ni-studio .xd-dialog .xd-format-grid{grid-template-columns:minmax(0,1fr)}
 }
-.ni-studio .rd-dialog .rd-foot-live .rd-foot-actions{flex:1;justify-content:space-between}
 
 /* The Studio's home (ProjectChooser.tsx), its top level, drawn as a page of the Studio over the video open behind it:
    the card's whole body, on the Studio's own ground, dimming nothing (a dim inside the card would stop at the card's
@@ -1844,68 +1689,12 @@
 .ni-studio .with-tabs .app-header .hdr-right .hdr-new:not(.primary){display:inline-flex;align-items:center;border:0;background:color-mix(in oklab,var(--st-text) 6%,transparent);color:var(--st-text);font-weight:500}
 .ni-studio .with-tabs .app-header .hdr-right .hdr-new:not(.primary):hover:not(:disabled){background:color-mix(in oklab,var(--st-text) 10%,transparent)}
 /* Record dialog: where the take is while it records (one calm line), the Studio making it a video, a take brought back. */
-.ni-studio .rd-dialog p.rd-saved{display:inline-flex;align-items:center;gap:6px;margin:14px auto 0;padding:4px 10px;border-radius:999px;font-size:13px;line-height:18px;color:var(--st-text-2);background:var(--st-sunken-glass)}
-.ni-studio .rd-dialog p.rd-saved>svg{flex:none}
-.ni-studio .rd-dialog p.rd-saved-ok{color:var(--st-ok-text);background:var(--st-ok-soft)}
-.ni-studio .rd-dialog p.rd-saved-warn{color:var(--st-warn-text);background:var(--st-warn-soft);border-radius:var(--st-r);text-align:left;align-items:flex-start;max-width:440px}
-.ni-studio .rd-dialog p.rd-saved-warn>svg{margin-top:2px}
-.ni-studio .rd-dialog .rd-live>p.rd-saved+p.rd-live-says{margin-top:10px}
-.ni-studio .rd-dialog .rd-prep{display:block;width:280px;max-width:80%;height:8px;margin-top:10px;border-radius:999px;background:var(--st-fill-strong);overflow:hidden}
-.ni-studio .rd-dialog .rd-prep>span{display:block;height:100%;border-radius:inherit;background:var(--st-primary);transition:width .4s}
-.ni-studio .rd-dialog .rd-prep-value{font-size:13px;color:var(--st-text-faint);font-variant-numeric:tabular-nums}
-.ni-studio .rd-dialog .rd-banner-recover{align-items:center}
-.ni-studio .modal .rd-banner>div.rd-banner-buttons{display:flex;flex-direction:row;align-items:center;gap:6px;flex:none}
-.ni-studio .rd-dialog .rd-preparing{list-style:none;margin:0 0 16px;padding:0;border:1px solid var(--st-line);border-radius:var(--st-r-xl);background:var(--st-raised-glass)}
-.ni-studio .rd-dialog .rd-preparing li{display:flex;align-items:center;gap:12px;padding:10px 14px}
-.ni-studio .rd-dialog .rd-preparing li+li{border-top:1px solid var(--st-line)}
-@media (max-width:560px){.ni-studio .rd-dialog .rd-banner-recover{flex-wrap:wrap}.ni-studio .rd-dialog .rd-banner-buttons{width:100%;justify-content:flex-end}}
 /* A dialog that takes the focus itself (nothing to focus first) shows no ring for it. */
 .ni-studio .modal:focus{outline:none}
-.ni-studio .xd-dialog p.xd-other{display:flex;align-items:flex-start;gap:8px;margin:0 0 16px;padding:10px 12px;border-radius:var(--st-r);background:var(--st-sunken-glass);font-size:13px;line-height:18px;color:var(--st-text-2)}
-.ni-studio .xd-dialog p.xd-other>svg{flex:none;margin-top:2px}
-.ni-studio .xd-dialog p.xd-list-error{align-items:center;margin:0 0 16px}
-.ni-studio .xd-dialog p.xd-list-error>span{flex:1}
-.ni-studio .xd-dialog .xd-row-gone{font-size:12px;color:var(--st-text-faint)}
 .ni-studio figcaption .static-download{margin-left:4px;padding:0 4px;font-size:inherit;text-decoration:underline;text-underline-offset:2px}
 .ni-studio .static-download-error{display:block;font-size:12px;line-height:16px;color:var(--st-danger-text)}
-.ni-studio .xd-dialog p.xd-notice{margin:0 0 16px}
 .ni-studio .static-download-note{display:block;font-size:12px;line-height:16px;color:var(--st-text-faint)}
 /* Export dialog: on this computer (ExportLocal.tsx). */
-.ni-studio .xd-dialog .xd-local{display:flex;align-items:center;gap:10px;margin:20px 0 0;padding:10px 12px 10px 14px;border-radius:var(--st-r-xl);font-size:13px;line-height:18px;color:var(--st-text)}
-.ni-studio .xd-dialog .xd-local>svg{flex:none}
-.ni-studio .xd-dialog .xd-local>span{flex:1;min-width:0}
-.ni-studio .xd-dialog .xd-local-here{background:var(--st-info-soft)}
-.ni-studio .xd-dialog .xd-local-here>svg{color:var(--st-info-text)}
-.ni-studio .xd-dialog .xd-local-here>button{flex:none}
-.ni-studio .xd-dialog .xd-local-server{background:var(--st-sunken-glass);color:var(--st-text-2);align-items:flex-start}
-.ni-studio .xd-dialog .xd-local-server>svg{margin-top:1px;color:var(--st-text-faint)}
-.ni-studio .xd-dialog .xd-file{font-weight:600;color:var(--st-text);word-break:break-word}
-.ni-studio .xd-dialog .xd-local-prepare{flex-direction:column;align-items:stretch;gap:10px;padding:14px 16px;border:1px solid var(--st-line);background:var(--st-raised-glass)}
-.ni-studio .xd-dialog .xd-local-text{display:flex;flex-direction:column;gap:3px}
-.ni-studio .xd-dialog .xd-local-text strong{font-size:14px;font-weight:600;line-height:20px;color:var(--st-text)}
-.ni-studio .xd-dialog .xd-local-text span{color:var(--st-text-2)}
-.ni-studio .xd-dialog .xd-local-prepare .xd-progress{margin-top:2px}
-.ni-studio .xd-dialog .xd-local-meta{font-size:12px;color:var(--st-text-faint);font-variant-numeric:tabular-nums}
-.ni-studio .xd-dialog p.xd-saved-here{align-items:center;margin:0 0 4px}
-.ni-studio .xd-dialog p.xd-saved-here>span{flex:1;min-width:0}
-.ni-studio .xd-dialog p.xd-saved-here .xd-file{color:inherit}
-.ni-studio .xd-dialog .xd-saved-error{flex-basis:100%;color:var(--st-danger-text)}
-.ni-studio .xd-dialog .xd-done p.xd-saved-here{margin:18px 0 0}
-.ni-studio .xd-dialog .xd-row-kept{display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:space-between;flex-basis:100%;padding-left:44px;min-width:0}
-.ni-studio .xd-dialog .xd-finished>ul{max-height:320px}
-.ni-studio .xd-dialog .xd-row-kept>.xd-row-gone{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.ni-studio .xd-dialog .xd-save-progress{display:flex;align-items:center;gap:10px;min-width:0}
-.ni-studio .xd-dialog .xd-finished .xd-save-progress{flex-basis:100%;padding-left:44px}
-.ni-studio .xd-dialog .xd-done .xd-save-progress{margin-top:12px}
-.ni-studio .xd-dialog .xd-save-progress>.xd-progress{flex:1;min-width:60px;height:4px;margin-top:0}
-.ni-studio .xd-dialog .xd-save-progress>.xd-local-meta{flex:none;white-space:nowrap}
-.ni-studio .xd-dialog .xd-save-progress>button{flex:none}
-.ni-studio .xd-dialog .xd-local-note{font-size:12px;color:var(--st-text-faint);margin:4px 0 0}
-.ni-studio .xd-dialog .xd-row-kept>.xd-local-note{flex-basis:100%;margin:0}
-.ni-studio .xd-dialog .xd-saving-here{display:flex;align-items:center;gap:8px;margin:18px 0 0;font-size:13px;color:var(--st-text-2)}
-.ni-studio .xd-dialog .xd-spinner{flex:none;width:14px;height:14px;border-radius:50%;border:2px solid var(--st-fill-strong);border-top-color:var(--st-primary);animation:xd-spin .9s linear infinite}
-@keyframes xd-spin{to{transform:rotate(360deg)}}
-@media (prefers-reduced-motion:reduce){.ni-studio .xd-dialog .xd-spinner{animation:none}}
 
 /* The timeline's menus (Add, View, Layout) as Logic Pro's, macOS's own (Liam, 11-24: "I don't love these dropdowns
    they're hard to read make it the same as logic pro does"): one column of short rows, a check column, a shortcut

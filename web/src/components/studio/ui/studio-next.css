@@ -513,3 +513,70 @@
 .ni-studio .ab-say{margin:0;padding:8px 16px 16px}
 .ni-studio .sx-props .transcript-panel>.sx-seg,.ni-studio .sx-props>div>.sx-seg{align-self:flex-start}
 .ni-studio .sx-pair .sx-f>.sx-l{width:56px}
+
+/* The export window. */
+.ni-studio .modal.xd-dialog{width:540px}
+.ni-studio .xd-body{display:flex;flex-direction:column;gap:16px}
+.ni-studio .xd-body p{margin:0}.ni-studio .xd-body>.sx-group{align-items:flex-start}
+.ni-studio .xd-say{margin:0;font-size:14px;line-height:21px;color:var(--sx-ink)}
+.ni-studio .xd-what{display:flex;align-items:center;gap:14px}
+.ni-studio .xd-what img{max-width:150px;max-height:110px;border-radius:12px;display:block}
+.ni-studio .xd-file{font-weight:500;overflow-wrap:anywhere}
+.ni-studio .sx-note>span{flex:1;min-width:0}.ni-studio .sx-note.is-stack>span{flex:none;width:100%}
+.ni-studio .sx-note.is-warn{background:var(--sx-pickbg)}.ni-studio .sx-note.is-warn>svg{color:var(--sx-amber)}
+.ni-studio .xd-foot{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.ni-studio .sx-lab>.sx-seg{align-self:flex-start}
+.ni-studio .xd-finished .sx-card{list-style:none;margin:0;padding:0;font-weight:400;max-height:220px;overflow:auto}
+.ni-studio .xd-finished .sx-li{flex-wrap:wrap}.ni-studio .xd-finished .sx-li>.sx-main{flex:1 1 150px}
+.ni-studio .xd-kept{max-width:210px;overflow-wrap:anywhere}
+.ni-studio .xd-row-said{width:100%}.ni-studio .xd-ok{display:flex;gap:6px;align-items:center}
+.ni-studio .xd-bar{display:block;width:100%;height:6px;border-radius:6px;background:var(--sx-fill2);overflow:hidden}
+.ni-studio .xd-bar>i{display:block;height:100%;border-radius:6px;background:var(--sx-ink);transition:width .3s}
+.ni-studio .xd-bar.is-stopping>i{opacity:.4}
+.ni-studio .xd-progress-now{display:flex;flex-direction:column;gap:8px}
+.ni-studio .xd-big{font-size:44px;line-height:50px;font-weight:300;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.ni-studio .xd-save-progress{display:flex;align-items:center;gap:10px;width:100%}
+.ni-studio .xd-shapes{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
+.ni-studio .xd-shapes .sx-shape{min-width:0;padding:12px 4px;text-align:center}
+@media (max-width:560px){.ni-studio .xd-shapes{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (prefers-reduced-motion:reduce){.ni-studio .xd-bar>i{transition:none}}
+
+/* The record window. */
+.ni-studio .modal.sx-dialog{border-radius:24px;padding:22px 24px 20px}
+.ni-studio .modal.sx-dialog .sx-foot{padding-top:0;border-top:0}
+.ni-studio .modal.rd-dialog{width:520px}
+.ni-studio .rd-list{list-style:none;margin:0;padding:0;font-weight:400}
+.ni-studio .rd-list p{margin:0}
+.ni-studio .rd-row{flex-wrap:wrap}.ni-studio .rd-row>.sx-main{flex:1 1 170px}
+.ni-studio .rd-detail{flex-basis:100%;display:flex;flex-direction:column;align-items:flex-start;gap:8px;padding:2px 0 8px 27px}
+.ni-studio .rd-detail .st-select{width:100%}
+.ni-studio .rd-camera{display:flex;align-items:center;gap:12px;width:100%}
+.ni-studio .rd-camera-preview{width:60px;height:60px;flex:none;border-radius:50%;overflow:hidden;background:var(--sx-fill2)}
+.ni-studio .rd-camera-preview video{width:100%;height:100%;object-fit:cover;transform:scaleX(-1)}
+.ni-studio .rd-lab{display:flex;align-items:center;justify-content:space-between}
+.ni-studio button.sx-shape.rd-pick{width:100%;padding:20px 16px;align-items:center}
+.ni-studio .rd-ask{display:flex;gap:6px;flex-wrap:wrap}.ni-studio .sx-note.is-ask{flex-wrap:wrap}.ni-studio .sx-note.is-ask>span{flex:1 1 220px}
+.ni-studio .sx-note.is-ask>.rd-ask{margin-left:auto}.ni-studio .sx-note b{font-weight:500}
+.ni-studio .rd-warn{color:var(--sx-amber)}
+.ni-studio .rd-hint{flex:1}
+.ni-studio .rd-now{display:flex;flex-direction:column;align-items:center;gap:10px;padding:10px 0 4px}
+.ni-studio .rd-big{font-size:64px;line-height:70px;font-weight:300;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.ni-studio p.rd-center{text-align:center}
+.ni-studio .rd-meter{display:block;width:180px;height:5px;border-radius:5px;background:var(--sx-fill2);overflow:hidden}
+.ni-studio .rd-meter>span{display:block;height:100%;border-radius:5px;background:var(--sx-green);transition:width .1s linear}
+.ni-studio .rd-list .xd-bar{width:90px}
+.ni-studio .modal .rd-item{flex:1;min-width:0;min-height:30px;padding:0;border:0;outline:0;background:none;font-size:13.5px;color:var(--sx-ink)}
+.ni-studio .rd-list li:focus-within{background:var(--sx-fill)}
+.ni-studio .modal textarea.sx-in{width:100%;resize:vertical;font-weight:400;line-height:21px}
+.ni-studio .modal .sx-lab>.sx-in{font-weight:400}
+
+/* Something in Studio stopped working (studio-root.tsx). */
+.ni-studio .sx-stopped{height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:40px 24px;text-align:center}
+.ni-studio .sx-stopped h1{margin:0}.ni-studio .sx-stopped p{margin:0;max-width:440px;font-size:14px;line-height:21px;color:var(--sx-soft)}
+.ni-studio .modal p.sx-t{font-size:13.5px;line-height:18px;color:var(--sx-ink)}
+.ni-studio .modal p.sx-h{font-size:14px;line-height:20px;color:var(--sx-ink)}
+.ni-studio .modal p.sx-s{font-size:12.5px;line-height:17px;color:var(--sx-soft)}
+.ni-studio .modal p.xd-say{color:var(--sx-ink)}
+.ni-studio .modal p.sx-note{color:var(--sx-ink);font-size:13px;line-height:19px}
+.ni-studio .modal textarea.sx-in{min-height:128px}
+.ni-studio .sx-group>.rd-list{align-self:stretch}

@@ -584,7 +584,7 @@ export function ShareDialog({ shareableType, shareableId, trigger, open: openPro
             {/* Teammates, teams and channels a private one is shared with (renders nothing otherwise). */}
             {video ? (
               <p className="text-xs text-muted-foreground" data-share-video-team="">
-                Everyone in your workspace can already watch this video in the Studio.
+                Everyone in your workspace can already watch it.
               </p>
             ) : (
               <EntityAccessSection type={shareableType} id={shareableId} />
@@ -599,16 +599,16 @@ export function ShareDialog({ shareableType, shareableId, trigger, open: openPro
 /**
  * What a Studio video's link plays (docs/plans/studio-share-link.md §1): the
  * render being made, ready (and whether the video changed since), or failed.
- * "Update to the current cut" makes a new one; the link keeps playing the one
+ * "Play today’s" makes a new one; the link keeps playing the one
  * it has until the new one is ready.
  */
 function VideoRenderBlock({ render, busy, canMake, onUpdate }: { render: ShareRender | null; busy: boolean; canMake: boolean; onUpdate: () => void }) {
   const status = render?.status ?? 'none'
   let text: string
-  if (status === 'preparing') text = 'Exporting on the Mac and uploading for the link…'
-  else if (status === 'ready' && render?.updating) text = 'Uploading the current cut from the Mac. The link plays the earlier one until then.'
-  else if (status === 'ready' && render?.stale) text = 'The link plays an earlier cut of this video.'
-  else if (status === 'ready') text = 'The link plays the current cut.'
+  if (status === 'preparing') text = 'Your Mac is making it and uploading it for the link…'
+  else if (status === 'ready' && render?.updating) text = 'Your Mac is uploading the video as it is now. The link plays the earlier cut until then.'
+  else if (status === 'ready' && render?.stale) text = 'The link plays an earlier cut.'
+  else if (status === 'ready') text = 'The link plays the video as it is now.'
   else text = render?.failed || "The video couldn't be prepared for the link."
   const canUpdate = canMake && !busy && status !== 'preparing' && !render?.updating && (status !== 'ready' || !!render?.stale)
   return (
@@ -622,7 +622,7 @@ function VideoRenderBlock({ render, busy, canMake, onUpdate }: { render: ShareRe
       {canUpdate && (
         <Button variant="outline" size="sm" className="h-7 shrink-0 gap-1 text-xs" onClick={onUpdate} data-share-video-update="">
           <RefreshCw className="h-3 w-3" />
-          {status === 'ready' ? 'Update to the current cut' : 'Try again'}
+          {status === 'ready' ? 'Play today’s' : 'Try again'}
         </Button>
       )}
     </div>

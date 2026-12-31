@@ -32,7 +32,7 @@ describe('savedLine', () => {
     expect(savedLine([track({ state: 'local' })])).toEqual({ tone: 'quiet', text: 'Kept on this computer. It uploads after Stop.' })
     expect(savedLine([track({}), track({ role: 'camera', label: 'Camera', state: 'retrying', unsavedSeconds: 12.4 })])).toEqual({ tone: 'warn', text: 'Connection dropped. Kept here (12 s so far), and it goes up when the connection is back.' })
     expect(savedLine([track({ state: 'retrying' }), track({ role: 'microphone', label: 'Microphone', state: 'failed', error: 'There is no room left on the Studio.' })]))
-      .toEqual({ tone: 'warn', text: 'The Studio stopped taking the microphone: there is no room left on the Studio. What reached it is kept.' })
+      .toEqual({ tone: 'warn', text: 'It stopped saving the microphone: there is no room left on the Studio. What was saved so far is kept.' })
   })
 })
 
@@ -41,6 +41,6 @@ describe('lengthWords', () => {
     expect(lengthWords(1)).toBe('1 second')
     expect(lengthWords(42.4)).toBe('42 seconds')
     expect(lengthWords(120)).toBe('2 minutes')
-    expect(lengthWords(192)).toBe('3 minutes 12 seconds')
+    expect(lengthWords(192)).toBe('3 minutes and 12 seconds')
   })
 })

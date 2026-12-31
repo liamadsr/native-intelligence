@@ -37,13 +37,10 @@ class Recover extends React.Component<{ children: React.ReactNode }, { error: Er
   render() {
     if (!this.state.error) return this.props.children
     return (
-      <div className="studio-recover">
-        <h2>Studio stopped for a moment</h2>
-        <p>
-          Your work is saved. Open it again to carry on. If it keeps happening, tell your agent this line:{' '}
-          <code>{String(this.state.error.message).slice(0, 300)}</code>
-        </p>
-        <button className="primary" onClick={() => this.setState({ error: null })}>
+      <div className="sx-stopped" role="alert">
+        <h1 className="sx-title">Studio stopped for a moment</h1>
+        <p>Your work is saved. Open it again to carry on. If it keeps happening, tell your agent and it can look into it.</p>
+        <button type="button" className="sx-b is-main" onClick={() => this.setState({ error: null })}>
           Open it again
         </button>
       </div>

@@ -36,7 +36,7 @@ import { ClipCard, ClipStrip, PlayBar, ZoomRing, type ClipTool } from './VideoSt
 import { EmptyVideo, isEmptyVideo, ReadyCard, useChecks } from './Overview';
 import { CostPanel, DetailsPanel, useCosts } from './Details';
 import { clock, shownClips } from './clip-edits';
-import type { Fix } from './plain-words';
+import { scenesInOneTake, type Fix } from './plain-words';
 import { statusLabel } from './project-shapes';
 import { PageSettings } from '@/app/account/(dashboard)/side-panels/page-settings';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
@@ -391,7 +391,7 @@ export function App({ openVideoId = null, openPage, openStudioProjectId = null, 
     // Only highlighted words mark a stretch to replace; otherwise the take goes in at the playhead (a selected clip is not a punch range).
     void schedule;
     const time=(f:number)=>secondsLabel(f/fps);
-    const target:PunchTarget={projectId:p.id,fromFrame:from,toFrame:to,...(p.slideDeck?{deckId:p.slideDeck.id}:{}),label:to>from?`Replaces ${time(from)}–${time(to)} in “${p.title}”. Everything else stays as it is.`:`Inserts the new take at ${time(from)} in “${p.title}”.`};
+    const target:PunchTarget={projectId:p.id,fromFrame:from,toFrame:to,...(p.slideDeck?{deckId:p.slideDeck.id}:{}),label:to>from?`This take replaces ${time(from)} to ${time(to)}. Everything else stays as it is.`:`This take goes in at ${time(from)}. Everything else stays as it is.`};
     pause();
     setPunch(target);setDialog('record');void manual.refreshSessions();
   },[frame,wordSelection.ids,selectedIds,manual,pause]);
@@ -641,9 +641,9 @@ export function App({ openVideoId = null, openPage, openStudioProjectId = null, 
       their lines on the teleprompter); after a countdown, the take lands in those beats. */
   const recordBeats=async(ids:string[])=>{const p=currentRef.current;if(!p?.storyboard||!ids.length||recordingLock.current||manual.active||manual.working)return;
     try{
-      const slot=slotFor(p.storyboard,ids),time=(f:number)=>secondsLabel(f/p.output.fps);
+      const slot=slotFor(p.storyboard,ids);
       pause();setPunch({projectId:p.id,fromFrame:slot.from,toFrame:slot.to,beatIds:ids,prompter:prompterFor(slot.beats,p.output.fps),
-        label:`${ids.length===1?'1 beat':`${ids.length} beats`} · ${time(slot.from)}–${time(slot.to)} in “${p.title}”. Next line on the teleprompter marks where each beat starts.`});
+        label:scenesInOneTake(p.storyboard.beats,ids)});
       setSelectedBeatIds([]);setDialog('record');void manual.refreshSessions();
     }catch(error){say(errorText(error),true);}
   };
@@ -842,6 +842,8 @@ export function App({ openVideoId = null, openPage, openStudioProjectId = null, 
   const editAt=(at:number)=>{setPage('edit');seek(at);};
   const scenePanel=project?<ScenePanel project={project} sceneIds={selectedBeatIds} change={change} close={()=>selectBeats([])} say={say} playFrom={at=>{if(page!=='edit')setPage('overview');seek(at);if(!playing)playPause();}} record={ids=>void recordBeats(ids)} recording={!!manual.active||manual.working} removeTake={sessionId=>void (async()=>{const p=currentRef.current;if(!p||!await saveAll())return;try{await request(`/api/account/studio/projects/${encodeURIComponent(p.id)}/takes/${encodeURIComponent(sessionId)}/undo`,{});await adoptAgentEdit();say('That take is out. The video is back to how it was before it');}catch(error){say(errorText(error),true);}})()} beforeServerEdit={saveAll} afterServerEdit={()=>void adoptAgentEdit()} onUseTake={(beatId,sessionId)=>void (async()=>{const p=currentRef.current;if(!p||!await saveAll())return;try{await request(`/api/account/studio/projects/${encodeURIComponent(p.id)}/beats/${encodeURIComponent(beatId)}/take`,{sessionId});await adoptAgentEdit();say('That take is in the video now');}catch(error){say(errorText(error),true);}})()}/>:null;
   // The video's own facts, checks and money: read while something shows them.
+  // A scene whose still waits for a yes: the export window says so, since the still is what it would use.
+  const stillAt=project?sortBeats(project.storyboard?.beats??[]).findIndex(b=>b.generation?.stage==='still'):-1,exportWaiting=project&&stillAt>=0?{scene:stillAt+1,look:()=>{closeDialog();openBeat(sortBeats(project.storyboard?.beats??[])[stillAt]!.id);}}:null;
   const shownPage=!!project&&!showAppSettings&&!chooserOpen,others=useOtherShapes({projectId:project?.id??'',beforeServerEdit:saveAll,open:videoId=>void openProject(videoId),say});
   const ready=useChecks(project?.id??'',saved,shownPage&&filed&&page==='overview'),costs=useCosts(project?.id??'',shownPage&&(panel==='details'||panel==='cost'));
   const setStatus=(status:AdStatus)=>{const p=currentRef.current;if(!p)return;void request(`/api/account/studio/projects/${encodeURIComponent(p.id)}/status`,{status}).then(()=>setCampaignTick(n=>n+1),error=>say(errorText(error),true));};
@@ -859,7 +861,7 @@ export function App({ openVideoId = null, openPage, openStudioProjectId = null, 
   // Inside a chat card: its header holds the Studio's (cardHeader, below).
   const inCard=useCardHeaderSlots()!==null;
   // The server has no Studio yet (its tables are not there): say so plainly; there is nothing to retry.
-  if(notSetUp)return <div className="studio-recover"><h2>Studio isn’t set up yet</h2><p>Nothing is wrong with your account, and nothing was lost. Whoever runs Native Intelligence for your team can turn it on.</p></div>;
+  if(notSetUp)return <div className="sx-stopped"><h1 className="sx-title">Studio isn’t set up yet</h1><p>Nothing is wrong with your account, and nothing was lost. Whoever runs Native Intelligence for your team can turn it on.</p></div>;
   // The Studio's home is a page over the video (ProjectChooser.tsx): drawn after the editor, which it covers, and the
   // editor (its header too) is inert meanwhile, so neither Tab nor assistive technology walks the covered controls.
   const chooserShown=(chooserOpen||!project&&!busy)&&!dialog&&!showAppSettings;
@@ -941,11 +943,11 @@ export function App({ openVideoId = null, openPage, openStudioProjectId = null, 
   
   {dialog==='presets'&&project?<Modal title="Saved looks" close={closeDialog} className="sx-dialog">{savedLooks}</Modal>:null}
   {dialog==='new-project'?<Modal title="New video" close={closeDialog} className="sx-dialog is-560"><NewProjectPanel close={closeDialog} created={(id,brief)=>{closeDialog();setProjects(list=>[{id,title:''},...list]);if(brief)setAgentBrief({projectId:id,text:brief});navigate(async()=>{await openProject(id);});}}/></Modal>:null}
-  {dialog==='record'?<RecordDialog title={punch?.beatIds?'Record your scenes':punch?'Record here':'New recording'} close={()=>{setPunch(null);if(!manual.active)manual.clearShare();closeDialog();}} cameraInputs={project?.storyboard?(()=>{const c=project.storyboard!.inputs?.cameras??{};return{main:c.A?.deviceId??null,extras:(['B','C','D'] as const).flatMap(k=>c[k]?[c[k]!.deviceId]:[])};})():null}
+  {dialog==='record'?<RecordDialog close={()=>{setPunch(null);if(!manual.active)manual.clearShare();closeDialog();}} cameraInputs={project?.storyboard?(()=>{const c=project.storyboard!.inputs?.cameras??{};return{main:c.A?.deviceId??null,extras:(['B','C','D'] as const).flatMap(k=>c[k]?[c[k]!.deviceId]:[])};})():null}
     setCameraInputs={project?.storyboard?(main)=>change(p=>{if(!p.storyboard)return p;const cameras:Record<string,{deviceId:string;name:string}>={...(p.storyboard.inputs?.cameras??{})};if(main)cameras.A={deviceId:main.id,name:main.name};else delete cameras.A;
       return{...p,storyboard:{...p.storyboard,inputs:{...(p.storyboard.inputs??{}),cameras}}};}):undefined} punch={punch} recording={manual} start={async options=>{await startManualRecording(options);}} open={session=>void openManualProject(session)}/>:null}
   {project&&provisionalId!==project.id?<ShareDialog shareableType="studio_video" shareableId={project.id} open={shareOpen} onOpenChange={setShareOpen} makeVideoRender={isDesktopApp()?async()=>{if(!await saveAll())return {error:'Save the video first: it could not be saved.'};const p=currentRef.current;if(!p)return null;return startShareRender(p,{request,bridge:studioLocalExport});}:undefined}/>:null}
-  {dialog==='export'&&project?<ExportDialog project={project} job={exportHere.job} otherExport={exportHere.other} notice={exportNotice} receipt={exportReceipt} size={exportSize} setSize={setExportSize} output={exportProject()?.output??project.output} durationFrames={duration} busy={!!busy||running} filing={provisionalId===project.id?{fraction:manual.filing[project.id]?.fraction??0,...(manual.filing[project.id]?.failed?{failed:manual.filing[project.id]!.failed}:{})}:null} retryFiling={()=>void manual.refile(project.id)} start={choice=>void startExport(choice)} continueHere={async (jobId,suggestedName)=>{try{await continueOnComputer(jobId,suggestedName,{request,bridge:studioLocalExport,pick:name=>studioLocalExport.pickDestination(name)});return null;}catch(e){return studioRefusal(e).message;}}} cancel={async()=>{const current=exportHere.job;if(!current)return false;if(current.where==='computer')void studioLocalExport.cancel(current.id).catch(()=>undefined);try{const v=await request<{job:EditorJob}>(`/api/account/studio/jobs/${current.id}/cancel`,{});setJob(v.job);return true;}catch{return false;}}} close={()=>{setExportNotice(null);closeDialog();}} beforeServerEdit={saveAll} openVideo={id=>{closeDialog();void openProject(id);}} say={say}/>:null}
+  {dialog==='export'&&project?<ExportDialog project={project} waiting={exportWaiting} job={exportHere.job} otherExport={exportHere.other} notice={exportNotice} receipt={exportReceipt} size={exportSize} setSize={setExportSize} output={exportProject()?.output??project.output} durationFrames={duration} busy={!!busy||running} filing={provisionalId===project.id?{fraction:manual.filing[project.id]?.fraction??0,...(manual.filing[project.id]?.failed?{failed:manual.filing[project.id]!.failed}:{})}:null} retryFiling={()=>void manual.refile(project.id)} start={choice=>void startExport(choice)} continueHere={async (jobId,suggestedName)=>{try{await continueOnComputer(jobId,suggestedName,{request,bridge:studioLocalExport,pick:name=>studioLocalExport.pickDestination(name)});return null;}catch(e){return studioRefusal(e).message;}}} cancel={async()=>{const current=exportHere.job;if(!current)return false;if(current.where==='computer')void studioLocalExport.cancel(current.id).catch(()=>undefined);try{const v=await request<{job:EditorJob}>(`/api/account/studio/jobs/${current.id}/cancel`,{});setJob(v.job);return true;}catch{return false;}}} close={()=>{setExportNotice(null);closeDialog();}} beforeServerEdit={saveAll} openVideo={id=>{closeDialog();void openProject(id);}} say={say}/>:null}
   </div>
   {chooserShown?<ProjectChooser currentProjectId={project?.id??null} currentTitle={project?.title} refreshKey={`${projects.length}:${project?.id}:${saved.length}`} disabled={!!busy||presenter.active} canClose={!!project} close={()=>setChooserOpen(false)}
     onProject={(projectId,to)=>navigate(async()=>{if(to==='project'&&projectId!==currentRef.current?.id)pendingProjectPage.current=projectId;if(await openProject(projectId))setChooserOpen(false);else pendingProjectPage.current=null;})} onRecord={()=>{setChooserOpen(false);setPunch(null);setDialog('record');void manual.refreshSessions();}} onNew={()=>{setChooserOpen(false);setDialog('new-project');}} onStudioProject={showStudioProject} onRenameCurrent={title=>change(p=>({...p,title}))}
