@@ -3,7 +3,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { bookShell, type RenderPlace } from '../render'
 import { withOwner } from '../store'
 import { BOOK_BUTTON, type CustomerSite, type SiteContent } from '../types'
-import { offeredNow } from './offer'
+import { offeredNow, ownerCalendar } from './offer'
 import { timesPage } from './page'
 import { inShell } from './shell'
 import { readerOf, weekOf, type TimesDeps } from './times'
@@ -14,7 +14,9 @@ export async function bookPreview(db: SupabaseClient, seen: CustomerSite, given:
   const shell = bookShell(content, place)
   if (!shell || !content.booking) return null
   const now = (deps.now ?? Date.now)()
-  const offered = await offeredNow(db, await withOwner(db, seen), content.booking)
+  const site = await withOwner(db, seen)
+  // No calendar to book on: the page asks for days, as it will for visitors (./times.ts).
+  const offered = (await ownerCalendar(db, site)) ? await offeredNow(db, site, content.booking) : []
   // Nobody is told anything from here: only the page people see does that.
   const times = await weekOf(offered, {}, { now, read: readerOf(db, deps, now) })
   // Drawn with a time picked, so the owner sees the form too.

@@ -50,7 +50,8 @@ export interface BookDeps extends TimesDeps {
 }
 
 export async function bookedOf(db: SupabaseClient, b: MeetingBooking, change: string | null): Promise<Booked> {
-  return { title: b.title, start: b.startsAt, end: b.endsAt, zone: await hostZone(db, b), place: b.location, video: b.video, name: b.guestName, email: b.guestEmail ?? '', asked: b.state === 'requested', change }
+  const pending = b.state === 'booking'
+  return { ...(pending ? { pending } : {}), title: b.title, start: b.startsAt, end: b.endsAt, zone: await hostZone(db, b), place: b.location, video: b.video, name: b.guestName, email: b.guestEmail ?? '', asked: b.state === 'requested', change }
 }
 
 interface Claim {
@@ -116,18 +117,22 @@ export async function bookOnSite(db: SupabaseClient, post: BookPost, deps: BookD
 
   const claim = await claimBooking(db, site, post)
   const result = await bookFromLink(db, { link, input }, { now: deps.now, ...(deps.readTimes ? { readTimes: deps.readTimes } : {}), ...deps.book, newId: () => claim.booking_id })
-  if (result.ok) {
-    if (result.booking.id !== claim.booking_id) {
-      // They had this very time already, from the link's own page or another form: that booking stays as it was made.
-      await db.from('customer_site_booking').delete().eq('id', claim.id).eq('booking_id', claim.booking_id)
-    } else if (result.booking.state === 'requested') await (deps.tell ?? tellSiteBooked)(db, result.booking)
+  if (result.ok && result.booking.id === claim.booking_id) {
+    if (result.booking.state === 'requested') await (deps.tell ?? tellSiteBooked)(db, result.booking)
     return { answer: 'ok', booked: await bookedOf(db, result.booking, result.already ? null : result.manageUrl) }
   }
+  if (result.ok) {
+    // This time is booked already under the same email or phone number: that booking stays as it was made.
+    await db.from('customer_site_booking').delete().eq('id', claim.id).eq('booking_id', claim.booking_id)
+    // The same email is theirs, in the words they typed now. A phone number alone may be anybody's: to them the time is
+    // taken, and nothing of whoever has it is shown.
+    if (guest.email && result.booking.guestEmail === guest.email) return { answer: 'ok', booked: { ...(await bookedOf(db, result.booking, null)), name: guest.name, email: guest.email } }
+  }
   // A copy of this form, side by side, made it meanwhile.
-  const made = await theirs(claim.booking_id)
+  const made = result.ok ? null : await theirs(claim.booking_id)
   if (made) return { answer: 'ok', booked: await bookedOf(db, made, null) }
-  if (result.code === 'BAD_INPUT' && result.field && result.field !== 'start') return { answer: 'fix', field: result.field, say: result.message }
-  if (result.code !== 'SLOT_TAKEN') {
+  if (!result.ok && result.code === 'BAD_INPUT' && result.field && result.field !== 'start') return { answer: 'fix', field: result.field, say: result.message }
+  if (!result.ok && result.code !== 'SLOT_TAKEN') {
     // Their calendar couldn't be read, or won't take it: the owner hears that once, with the page asking for days meanwhile.
     if (result.code === 'UNAVAILABLE') await timesFor(db, at, { what: link.id }, deps)
     return ask

@@ -99,14 +99,18 @@ export interface SiteBookingProps {
 function On({ view, canChange, busy, act, reload, onCalendar, onConnect }: SiteBookingProps) {
   const [off, setOff] = React.useState(false)
   const [edit, setEdit] = React.useState<LinkToEdit | null>(null)
-  const picked = view.things.filter((t) => t.on)
+  // What was asked for last, until the next read says so: a second switch right after builds on it.
+  const [sent, setSent] = React.useState<{ over: BookingView; links: string[] } | null>(null)
+  const asked = sent?.over === view ? sent.links : null
+  const isOn = (t: BookingView['things'][number]) => (asked ? asked.includes(t.id) : t.on)
+  const picked = view.things.filter(isOn)
   const can = canChange && !busy
   const { calendar } = view
   const toggle = (id: string, on: boolean) => {
     const links = on ? [...picked.map((t) => t.id), id] : picked.filter((t) => t.id !== id).map((t) => t.id)
     if (!links.length) return setOff(true)
     if (links.length > SITE_LIMITS.bookable) return void toast.error(`People can pick from ${SITE_LIMITS.bookable} things at most. Take one off first.`)
-    void act({ do: 'links', links })
+    void act({ do: 'links', links }).then((ok) => ok && setSent({ over: view, links }))
   }
   return (
     <div className="flex flex-col gap-6">
@@ -115,8 +119,10 @@ function On({ view, canChange, busy, act, reload, onCalendar, onConnect }: SiteB
           <h2 className="text-base font-medium leading-6">{view.live ? 'People can book on your website' : 'Booking isn’t online yet'}</h2>
           <p className="break-all text-sm leading-5 text-muted-foreground">{view.host}</p>
         </div>
-        {view.live && <Pill size="sm" variant="secondary" onClick={() => void openExternalUrl(view.url)}>See the page</Pill>}
-        <Switch checked={view.on} disabled={!can} aria-label="Booking on your website" onCheckedChange={(on) => (on ? void act({ do: 'on' }) : setOff(true))} />
+        <div className="flex shrink-0 items-center gap-4">
+          {view.live && <Pill size="sm" variant="secondary" onClick={() => void openExternalUrl(view.url)}>See the page</Pill>}
+          <Switch checked={view.on} disabled={!can} aria-label="Booking on your website" onCheckedChange={(on) => (on ? void act({ do: 'on' }) : setOff(true))} />
+        </div>
       </section>
 
       {calendar?.state === 'signed_out' && (
@@ -160,7 +166,7 @@ function On({ view, canChange, busy, act, reload, onCalendar, onConnect }: SiteB
                 <Pencil className="size-3.5" strokeWidth={1.75} />
               </button>
             )}
-            <Switch checked={t.on} disabled={!can || (!t.on && !!t.blocked)} aria-label={`${t.title} is on your website`} onCheckedChange={(on) => toggle(t.id, on)} />
+            <Switch checked={isOn(t)} disabled={!can || (!isOn(t) && !!t.blocked)} aria-label={`${t.title} is on your website`} onCheckedChange={(on) => toggle(t.id, on)} />
           </Line>
         ))}
         {!view.things.length && <Line title="Nothing yet" line="Until there is, your Book page asks people which days suit them." />}

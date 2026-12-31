@@ -37,8 +37,8 @@ Steps for the owner, once:
 4. Set the shared key: `npx wrangler secret put SITES_HOST_KEY`.
 5. `npx wrangler deploy`, from this folder, after `npm ci` in `web/`.
 6. In the server's `deploy/app/.env`: `SITES_DOMAIN` (the domain), `SITES_HOST_URL`
-   (`https://host.<domain>`) and `SITES_HOST_KEY` (the same key). Migrations 755, 757 and
-   758 go first.
+   (`https://host.<domain>`) and `SITES_HOST_KEY` (the same key). Migrations 755, 757,
+   758 and 762 go first.
 7. Ask for the domain to be put on the Public Suffix List, so that browsers treat each
    customer's name as a site of its own.
 
@@ -190,6 +190,20 @@ with `SITES_SELLER` empty, nothing is offered. Before it goes on:
 The public price list is `/pricing/addresses`. An error that starts with `Domains:` in Sentry
 (`[domains] LOOK AT THIS` in the log) needs a person the same day: somebody paid or an address is
 missing, and the program couldn't settle it.
+
+## Booking on a customer's site
+
+`/book` is made by the host at each visit, from the site's saved version and the open times it
+asks the app for (`web/src/lib/sites/hosting/book.ts`, migration 762). Nothing extra to set up:
+it uses `SITES_HOST_KEY`. What to know:
+
+- Times are kept for 60 seconds. While the app is away the page asks which days suit the visitor,
+  and that request is kept and handed over like a form. A booking is never kept.
+- The app counts tries per visitor, so the host passes a code made from the visitor's address with
+  the shared key, never the address. On Cloudflare it comes from `cf-connecting-ip`. On our own
+  server it is the last address in `x-forwarded-for`, and only from a proxy on a private network:
+  the proxy has to add it, or all visitors count as one.
+- Change the key and those counts start again. That is all it does to booking.
 
 ## The switch
 

@@ -44,7 +44,7 @@ const thing = (title: string) => {
 export type BookingNews = { kind: 'booked' } | { kind: 'moved'; fromIso: string } | { kind: 'cancelled' }
 
 /** What it says. Pure. */
-export function bookingEmail(b: Pick<MeetingBooking, 'guestName' | 'guestEmail' | 'guestPhone' | 'workspaceId' | 'title' | 'startsAt' | 'endsAt' | 'location' | 'video' | 'answers' | 'state'>, zone: string, news: BookingNews): OwnerEmail {
+export function bookingEmail(b: Pick<MeetingBooking, 'guestName' | 'guestEmail' | 'guestPhone' | 'workspaceId' | 'title' | 'startsAt' | 'endsAt' | 'location' | 'video' | 'answers' | 'state'> & Partial<Pick<MeetingBooking, 'calendarEventId'>>, zone: string, news: BookingNews): OwnerEmail {
   const name = clip(b.guestName, 80)
   const first = clip(firstName(b.guestName), 40)
   const dayTime = (iso: string) => `${new Intl.DateTimeFormat('en-US', { timeZone: zone, weekday: 'long' }).format(Date.parse(iso))} at ${clock(iso, zone).replace(':00', '')}`
@@ -52,7 +52,7 @@ export function bookingEmail(b: Pick<MeetingBooking, 'guestName' | 'guestEmail' 
   const footLink = { label: 'Change what you’re emailed about', url: bookingTabUrl(b.workspaceId) }
   const calendar = { label: 'Open your calendar', url: calendarUrl(b.workspaceId) }
   if (news.kind === 'cancelled')
-    return { subject: `${name} cancelled ${thing(b.title)}, ${dayTime(b.startsAt)}`, title: `${first} cancelled ${shortWhen(b.startsAt, zone)}`, paragraphs: [`It’s off your calendar, and ${long(b.startsAt, zone)}, ${span(b.startsAt, b.endsAt, zone)} is open again.`], button: calendar, foot, footLink }
+    return { subject: `${name} cancelled ${thing(b.title)}, ${dayTime(b.startsAt)}`, title: `${first} cancelled ${shortWhen(b.startsAt, zone)}`, paragraphs: [`${b.calendarEventId ? 'It’s off your calendar, and ' : ''}${long(b.startsAt, zone)}, ${span(b.startsAt, b.endsAt, zone)} is open again.`], button: calendar, foot, footLink }
   if (news.kind === 'moved')
     return { subject: `${name} moved ${thing(b.title)} to ${dayTime(b.startsAt)}`, title: `${first} moved to ${shortWhen(b.startsAt, zone)}`, paragraphs: [`It’s moved on your calendar: ${long(b.startsAt, zone)}, ${span(b.startsAt, b.endsAt, zone)}. ${shortWhen(news.fromIso, zone)} is open again.`], button: calendar, foot, footLink }
   const asks = b.state === 'requested'
@@ -131,7 +131,8 @@ export async function tellFull(db: SupabaseClient, seen: CustomerSite, link: Pic
 
 /**
  * The cron's pass: emails that didn't go are tried again, a booking whose
- * email was never noted (a server that stopped in between) gets it now, and
+ * email was never noted (a server that stopped in between) gets it now, a
+ * customer's cancellation too, and
  * the owner of a site hears about a calendar that signed out even when nobody
  * opens the page.
  */
@@ -153,6 +154,16 @@ export async function bookingEmailsPass(db: SupabaseClient, now = Date.now()): P
         found++
       }
     }
+  }
+  // Two minutes old at least: a cancellation the calendar refuses is taken back.
+  const { data: gone, error: goneError } = await db.from('meeting_booking').select(BOOKING_COLUMNS).eq('source', 'link').eq('state', 'cancelled').eq('cancelled_by', 'guest').gte('cancelled_at', new Date(now - 86_400_000).toISOString()).lt('cancelled_at', new Date(now - 120_000).toISOString()).limit(200)
+  if (goneError) throw new Error(`cancelled bookings not read: ${goneError.message}`)
+  const cancelled = ((gone ?? []) as unknown as BookingRow[]).map(toBooking)
+  if (cancelled.length) {
+    const { data: told, error: toldError } = await db.from('owner_email').select('once_key').in('once_key', cancelled.map((b) => keyOf(b, { kind: 'cancelled' })))
+    if (toldError) throw new Error(`owner emails not read: ${toldError.message}`)
+    const have = new Set(((told ?? []) as Array<{ once_key: string }>).map((t) => t.once_key))
+    for (const b of cancelled) if (!have.has(keyOf(b, { kind: 'cancelled' }))) await tellSiteBooking(db, b, { kind: 'cancelled' })
   }
   let signedOut = 0
   const { data: ended, error: endedError } = await db.from('connected_account').select('user_id').eq('capability', 'calendar').eq('is_enabled', true).gte('reauth_required_at', new Date(now - 86_400_000).toISOString()).limit(200)

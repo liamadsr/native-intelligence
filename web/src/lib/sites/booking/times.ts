@@ -11,7 +11,7 @@ import { addDays, dayKey, localDate, parseDayKey, zonedTime } from '@/lib/availa
 import { readLinkTimes, type LinkTimesResult } from '@/lib/booking-links/times'
 import type { BookingLink } from '@/lib/booking-links/types'
 import type { CustomerSite } from '../types'
-import { onlineBooking, type Offered } from './offer'
+import { onlineBooking, ownerCalendar, type Offered } from './offer'
 import { tellFull, tellSignedOut } from './owner'
 import type { TimesAnswer, TimesPost } from './wire'
 
@@ -45,6 +45,8 @@ export async function weekOf(offered: readonly Offered[], ask: { what?: string; 
     const d = parseDayKey(key)
     return d ? Math.round((Date.UTC(d.y, d.m - 1, d.d) - Date.UTC(today.y, today.m - 1, today.d)) / 86_400_000) : null
   }
+  // A few days with nothing in them can be a weekend: only a whole week and more is "every time is taken".
+  if (!first.slots.length && days - one.link.noticeMinutes / 1440 < WEEK) return unknown
   if (!first.slots.length) return { answer: 'none_free', things, what: one.link.id, until: dayAt(days) }
   const asked = ask.week ? nth(ask.week) : null
   const week = asked === null ? Math.floor(nth(dayKey(localDate(first.slots[0].start, zone)))! / WEEK) : Math.min(last, Math.max(0, Math.floor(asked / WEEK)))
@@ -76,6 +78,8 @@ export const readerOf = (db: SupabaseClient, deps: Pick<TimesDeps, 'readTimes'>,
 /** The answer for a site that is online, and its owner told when it can't show times. */
 export async function timesFor(db: SupabaseClient, at: { site: CustomerSite; offered: readonly Offered[] }, ask: { what?: string; week?: string }, deps: TimesDeps = {}): Promise<TimesAnswer> {
   const now = (deps.now ?? Date.now)()
+  // A calendar we can read but not write to (the desktop app's own) can't take a booking: its times aren't open.
+  if (!(await ownerCalendar(db, at.site))) return { answer: 'ask', things: at.offered.map((o) => o.thing), what: at.offered.find((o) => o.link.id === ask.what)?.link.id ?? at.offered[0]?.link.id ?? null }
   const out = await weekOf(at.offered, ask, { now, read: readerOf(db, deps, now) })
   try {
     if (out.answer === 'ask' && out.what) await (deps.signedOut ?? tellSignedOut)(db, at.site)
@@ -86,7 +90,20 @@ export async function timesFor(db: SupabaseClient, at: { site: CustomerSite; off
   return out
 }
 
+/** Questions under way: many visitors at once are one read of the calendar. Never kept after it. */
+const asking = new Map<string, Promise<TimesAnswer>>()
 export async function bookingTimes(db: SupabaseClient, post: TimesPost, deps: TimesDeps = {}): Promise<TimesAnswer> {
-  const at = await onlineBooking(db, post.siteId)
-  return at ? timesFor(db, at, post, deps) : { answer: 'off' }
+  const key = `${post.siteId} ${post.what ?? ''} ${post.week ?? ''}`
+  const under = asking.get(key)
+  if (under) return under
+  const read = (async (): Promise<TimesAnswer> => {
+    const at = await onlineBooking(db, post.siteId)
+    return at ? timesFor(db, at, post, deps) : { answer: 'off' }
+  })()
+  asking.set(key, read)
+  try {
+    return await read
+  } finally {
+    asking.delete(key)
+  }
 }

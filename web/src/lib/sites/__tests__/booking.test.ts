@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { claimsCollide, bookingDb } from '@/test/booking-db'
-import type { CalendarEvent } from '@/lib/integrations/types'
+import type { CalendarEvent } from '@/lib/integrations/calendar'
 import { readLinkTimes } from '@/lib/booking-links/times'
 import { seams } from '@/lib/booking-links/__tests__/fixtures'
 import { cancelMeeting, rescheduleMeeting } from '@/lib/time-offers/manage'
@@ -133,6 +133,28 @@ const send = (fields: Record<string, string>, over: Partial<ServeContext> = {}, 
   serveSite(new Request('https://fernhill.sites.test/book', { method: 'POST', body: new URLSearchParams(fields).toString(), headers: { host: 'fernhill.sites.test', 'content-type': 'application/x-www-form-urlencoded', ...headers } }), { ...ctx, ...over })
 /** Monday, January 4 at 11 in New York. */
 const AT = '2027-01-04T16:00:00.000Z'
+/** Both have read the open times before either books: the hour is decided at the database, not by who reads first. */
+const together = () => {
+  const read = deps.readTimes!
+  let waiting: Array<() => void> = []
+  let on = true
+  deps.readTimes = async (link, range) => {
+    const out = await read(link, range)
+    if (on)
+      await new Promise<void>((go) => {
+        waiting.push(go)
+        if (waiting.length === 2) {
+          for (const w of waiting) w()
+          waiting = []
+          on = false
+        }
+      })
+    return out
+  }
+  return () => {
+    on = true
+  }
+}
 const nora = { do: 'book', what: TALK, at: AT, name: 'Nora Ellis', email: 'nora@example.com', phone: '', q_date: 'June 12' }
 const live = () => (tables.meeting_booking ?? []).filter((b) => ['requested', 'booking', 'confirmed'].includes(b.state as string))
 const text = async (r: Response | Promise<Response>) => (await r).text()
@@ -172,6 +194,14 @@ describe('the Book page', () => {
     expect(await text(see(at11))).not.toContain('>11:00 AM<')
     expect(calls).toHaveLength(2)
   })
+  it('asks the app once a week shown, whatever day an address names', async () => {
+    for (const day of ['2027-01-07', '2027-01-08', '2027-01-09', '2027-01-13']) await see(`/book?what=${TALK}&week=${day}`)
+    expect(calls).toHaveLength(1)
+    for (let i = 1; i < 28; i++) await see(`/book?what=${TALK}&week=2031-01-${String(i).padStart(2, '0')}`)
+    expect(calls).toHaveLength(2)
+    for (let i = 1; i < 28; i++) await see(`/book?what=${TALK}&week=2020-01-${String(i).padStart(2, '0')}`)
+    expect(calls).toHaveLength(3)
+  })
   it('has nothing on a version without booking', async () => {
     await hostingOver(store).setOnline({ address: 'fernhill', siteId: SITE, versionId: V0 })
     expect((await see()).status).toBe(404)
@@ -204,7 +234,9 @@ describe('booking', () => {
     expect(tables.owner_email[0].detail).toEqual({})
   })
   it('one hour, two people at once, 50 times: one booking each time, and the other is shown that day’s times with their words kept', async () => {
+    const again = together()
     for (let i = 0; i < 50; i++) {
+      again()
       const at = new Date(Date.parse(AT) + Math.floor(i / 5) * 86_400_000 + (i % 5) * HOUR).toISOString()
       const [a, b] = await Promise.all([send({ ...nora, at, name: 'Nora Ellis', email: `nora${i}@example.com` }, { visitor: `198.51.100.${i}` }), send({ ...nora, at, name: 'Sam Ortiz', email: `sam${i}@example.com` }, { visitor: `203.0.113.${i}` })].map(text))
       const won = [a, b].filter((h) => h.includes('See you'))
@@ -222,6 +254,7 @@ describe('booking', () => {
   it('two at the same instant, when the database ends one of them to break the tie: that one still reads "just taken"', async () => {
     const rpc = db.rpc.bind(db)
     let ended = 0
+    together()
     db.rpc = ((name: string, args: never) => (name === 'book_meeting' && ended++ === 1 ? Promise.resolve({ data: null, error: { code: '40P01', message: 'deadlock detected' } }) : rpc(name as never, args))) as typeof db.rpc
     const pages = await Promise.all([send(nora), send({ ...nora, name: 'Sam Ortiz', email: 'sam@example.com' }, { visitor: '198.51.100.9' })].map(text))
     expect(ended).toBe(3)
@@ -276,6 +309,32 @@ describe('booking', () => {
     await send({ ...nora, at: at(1) })
     expect(await text(send({ ...nora, at: at(2) }))).toContain('We can’t book that right now')
     expect(live()).toHaveLength(2)
+  })
+  it('never shows whose time it is to someone who knows their phone number or email', async () => {
+    await send({ ...nora, phone: '(512) 555-0142' })
+    const byPhone = await text(send({ ...nora, name: 'Sam Ortiz', email: 'sam@example.com', phone: '(512) 555-0142' }, { visitor: '198.51.100.9' }))
+    expect(byPhone).toContain('was just taken')
+    expect(byPhone).not.toMatch(/Nora|nora@/)
+    const byEmail = await text(send({ ...nora, name: 'Sam Ortiz' }, { visitor: '198.51.100.9' }))
+    expect(byEmail).toContain('See you Monday, Sam.')
+    expect(byEmail).not.toMatch(/Nora|noopener nofollow">Change or cancel/)
+    expect(live()).toHaveLength(1)
+    expect(live()[0].guest_name).toBe('Nora Ellis')
+    expect(tables.customer_site_booking).toHaveLength(1)
+    expect(mail.sent).toHaveLength(1)
+  })
+  it('says the time is held while the calendar hasn’t taken it yet', async () => {
+    made.createEvent.mockRejectedValueOnce(new Error('busy'))
+    const html = await text(send(nora))
+    expect(live()[0].state).toBe('booking')
+    expect(html).toContain('The time is held for you.')
+    expect(html).not.toContain('Your time is booked')
+  })
+  it('someone who left the business can’t be booked on its website', async () => {
+    tables.member.unshift({ workspace_id: WS, user_id: '0a000000-0000-4000-8000-0000000000ee', role: 'owner', display_name: 'Mira', created_at: '2026-01-02T00:00:00.000Z' })
+    tables.member = tables.member.filter((m) => m.user_id !== ANA)
+    expect(await text(send(nora))).not.toContain('See you')
+    expect(live()).toHaveLength(0)
   })
   it('takes no form from another website, and thanks a robot', async () => {
     expect((await send(nora, {}, { origin: 'https://elsewhere.test' })).status).toBe(403)
@@ -333,6 +392,23 @@ describe('when the app or the calendar is away', () => {
     await see()
     expect(mail.sent).toHaveLength(2)
   })
+  it('an app that stopped halfway may have booked: it never says it didn’t', async () => {
+    const html = await text(send(nora, { fetch: (async () => new Response('', { status: 502 })) as unknown as typeof fetch }))
+    expect(html).toContain('We can’t tell if that worked')
+  })
+  it('a calendar that can’t take bookings shows no times', async () => {
+    tables.connected_account = []
+    const html = await text(see())
+    expect(html).toContain('Tell us when you’re free.')
+    expect(html).not.toContain('AM<')
+    expect(mail.sent).toHaveLength(0)
+  })
+  it('a weekend with nothing in it isn’t "every time is taken"', async () => {
+    tables.booking_link[0].window_days = 2
+    events.push({ start: '2026-12-30T00:00:00.000Z', end: '2027-01-05T12:00:00.000Z' })
+    expect(await text(see(`/book?what=${TALK}`))).toContain('Tell us when you’re free.')
+    expect(mail.sent).toHaveLength(0)
+  })
   it('a full month: asks for days, and the owner hears it the first time only', async () => {
     events.push({ start: '2026-12-30T00:00:00.000Z', end: '2027-02-01T12:00:00.000Z' })
     const html = await text(see(`/book?what=${TALK}`))
@@ -354,6 +430,20 @@ describe('the owner’s emails', () => {
     b = (await getBooking(db, b.id))!
     await cancelMeeting(db, { booking: b, by: 'guest' }, { ...quiet, now: () => clock })
     expect(mail.sent.map((m) => m.subject)).toEqual(['Nora Ellis booked a wedding talk, Monday at 11 AM', 'Nora Ellis moved a wedding talk to Tuesday at 12 PM', 'Nora Ellis cancelled a wedding talk, Tuesday at 12 PM'])
+  })
+  it('the cancel email goes later when the server stopped before noting it, and only for the customer’s own', async () => {
+    await send(nora)
+    await send({ ...nora, at: '2027-01-05T16:00:00.000Z' })
+    const [a, b] = await Promise.all(live().map((r) => getBooking(db, r.id as string)))
+    const lost = { ...quiet, now: () => clock, tellSiteBooking: vi.fn(async () => {}) }
+    await cancelMeeting(db, { booking: a!, by: 'guest' }, lost)
+    await cancelMeeting(db, { booking: b!, by: 'host' }, lost)
+    await bookingEmailsPass(db, clock)
+    expect(mail.sent).toHaveLength(2)
+    later(5 * 60_000)
+    await bookingEmailsPass(db, clock)
+    await bookingEmailsPass(db, clock)
+    expect(mail.sent.slice(2).map((m) => m.subject)).toEqual(['Nora Ellis cancelled a wedding talk, Monday at 11 AM'])
   })
   it('none when switched off, also not later when it is on again', async () => {
     tables.customer_site[0].booking_email = false

@@ -4,7 +4,7 @@
  * ../booking/page.ts puts the two together at each visit.
  *
  * Times are kept 60 seconds for one thing and week, so a busy page asks the
- * app once a minute. When the app doesn't answer, old times are never shown:
+ * app once a minute, whichever day of that week an address names. When the app doesn't answer, old times are never shown:
  * the page asks for days, and a request sent then is kept like any form. A
  * booking is never kept: it is made while the visitor waits, or it isn't.
  *
@@ -19,7 +19,7 @@ import type { LiveLine } from './types'
 import { answer, clip, digest, fromElsewhere, missing, reachable, readBody, scramble, takePost, type ServeContext } from './serve'
 
 const KEEP_MS = 60_000
-const KEPT_MAX = 2_000
+const KEPT_MAX = 20_000
 const TIMES_TIMEOUT_MS = 8_000
 /** A booking writes to the owner's calendar while the visitor waits. */
 const BOOK_TIMEOUT_MS = 45_000
@@ -49,17 +49,29 @@ async function askApp<T>(ctx: ServeContext, path: string, body: unknown, timeout
 /** What the app says is open, or null when it doesn't answer. */
 async function timesOf(ctx: ServeContext, versionId: string, post: TimesPost): Promise<TimesAnswer | null> {
   const now = (ctx.now ?? Date.now)()
-  const key = `${post.siteId} ${versionId} ${post.what ?? ''} ${post.week ?? ''}`
-  const have = kept.get(key)
-  if (have && have.until > now) return have.times
+  const { week } = post
+  const base = (what?: string | null) => `${post.siteId} ${versionId} ${what ?? ''} `
+  const have = (part: string) => {
+    const k = kept.get(base(post.what) + part)
+    return k && k.until > now ? k.times : null
+  }
+  // A week before the first or after the last is that one: the app answers so too.
+  const edge = (part: '<' | '>') => {
+    const t = week ? have(part) : null
+    return t?.answer === 'ok' && (part === '<' ? week! < t.days[0].day : week! > t.days.at(-1)!.day) ? t : null
+  }
+  const known = have(week ?? '') ?? have('*') ?? edge('<') ?? edge('>')
+  if (known) return known
   const times = await askApp<TimesAnswer>(ctx, 'times', post, TIMES_TIMEOUT_MS).then(
     (r) => r.body,
     () => null,
   )
   // No answer isn't kept: the next visitor asks again. The minute counts from the question, as old as its times can be.
   if (times) {
+    if (kept.size >= KEPT_MAX) for (const [k, v] of kept) if (v.until <= now) kept.delete(k)
     if (kept.size >= KEPT_MAX) kept.clear()
-    kept.set(key, { until: now + KEEP_MS, times })
+    const parts = times.answer !== 'ok' ? ['*'] : [...(week ? [] : ['']), ...times.days.map((d) => d.day), ...(times.before ? [] : ['<']), ...(times.after ? [] : ['>'])]
+    for (const what of new Set([post.what, ...('what' in times && times.what ? [times.what] : [])])) for (const p of parts) if (p || what === post.what) kept.set(base(what) + p, { until: now + KEEP_MS, times })
   }
   return times
 }
@@ -124,8 +136,8 @@ export async function postBook(request: Request, body: Uint8Array, line: LiveLin
   const said = await askApp<BookAnswer>(ctx, 'book', post, BOOK_TIMEOUT_MS).catch(() => null)
   const out = said?.body
   if (!out) {
-    // Refused as unreadable, or a server that never took it: not booked. Anything else may have been: say so, and never guess.
-    const not = said && (said.status === 422 || said.status === 429 || said.status === 502 || said.status === 503)
+    // Refused by the app: not booked. Anything else may have been, also a 502 from what stands in front of an app that stopped halfway: say so, and never guess.
+    const not = said && (said.status === 422 || said.status === 429 || said.status === 401)
     return page(shell, askPage(shell, [], what, not ? NOT_NOW : UNSURE, { typed }), 200, PRIVATE)
   }
   // Whatever it was, the times this host kept are old now.

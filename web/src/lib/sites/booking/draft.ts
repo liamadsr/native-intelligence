@@ -60,9 +60,13 @@ export async function changeBooking(db: SupabaseClient, seen: CustomerSite, chan
   let all = await possibleLinks(db, site)
   let booking: SiteBooking | null = null
   if (change.links !== null) {
-    const button = (change.button ?? site.draft.booking?.button ?? BOOK_BUTTON).replace(/\s+/g, ' ').trim().slice(0, 30) || BOOK_BUTTON
+    // Turned off and on again: what they had picked comes back.
+    const had = site.draft.booking ?? live?.booking
+    const fits = (l: (typeof all)[number]) => !!thingOf(l)
+    const button = (change.button ?? had?.button ?? BOOK_BUTTON).replace(/\s+/g, ' ').trim().slice(0, 30) || BOOK_BUTTON
     if (wordsStop([button])) return no('The button can’t say that.')
-    let ids = change.links ? [...new Set(change.links)] : (site.draft.booking?.links ?? all.filter((l) => l.active && thingOf(l)).slice(0, SITE_LIMITS.bookable).map((l) => l.id))
+    let ids = change.links ? [...new Set(change.links)] : (had?.links ?? []).filter((id) => all.some((l) => l.id === id && fits(l)))
+    if (!ids.length && !change.links) ids = all.filter((l) => l.active && fits(l)).slice(0, SITE_LIMITS.bookable).map((l) => l.id)
     if (!ids.length) {
       // Theirs to make: it opens their calendar.
       if (who.userId !== site.ownerUserId) return no('There’s nothing to book yet. The website’s owner makes the first one, because it uses their calendar.')

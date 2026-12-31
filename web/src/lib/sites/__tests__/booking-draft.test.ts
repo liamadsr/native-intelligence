@@ -129,6 +129,12 @@ describe('changing and turning it off', () => {
     expect([now.draftHash, now.change]).toEqual([contentHash(content()), null])
     expect(hosting.setOnline).not.toHaveBeenCalled()
   })
+  it('off and on again keeps what they had picked, without a deleted one', async () => {
+    const had = content({ booking: { links: [VISIT, '11111111-0000-4000-8000-000000000009'], button: 'Reserve' } })
+    setup(had, content())
+    expect((await changeBooking(db, await site(), {}, { userId: ANA }, deps)).ok).toBe(true)
+    expect((await site()).draft?.booking).toEqual({ links: [VISIT], button: 'Reserve' })
+  })
   it('going back to a version without booking takes it away, and the bookings stay', async () => {
     setup(booked())
     const old = content()

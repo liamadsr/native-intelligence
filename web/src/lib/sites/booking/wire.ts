@@ -64,6 +64,8 @@ export interface Booked {
   email: string
   /** It waits for the owner's yes. */
   asked: boolean
+  /** The time is held, and isn't on the owner's calendar yet: it is tried again. */
+  pending?: boolean
   /** The page to change or cancel it; only in the answer that made the booking. */
   change: string | null
 }

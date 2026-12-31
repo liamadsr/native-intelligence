@@ -167,6 +167,19 @@ Five rules:
   never takes it away. Rows stay for years.
 - **The owner's address, phone and email go to the seller only**: never to a model, a log or an error.
 
+People can book a time on the site (`src/lib/sites/booking`, migration 762): `/book` shows up to five of
+the owner's booking links (`src/lib/booking-links`) in the site's look. Four rules:
+
+- **No second calendar and no second way to book.** Every booking goes through `bookFromLink`, and one
+  submission id is one booking.
+- **A time we can't be sure of is never open.** When the calendar can't be read or the app doesn't answer,
+  the page asks for days instead. The host keeps times for 60 seconds, and a request like a form, but
+  never a booking.
+- **The page never says who is booked or why a time is closed**, runs no scripts, and nothing about the
+  visitor goes in its address. The host passes a scrambled visitor address, for the limits only.
+- **The owner gets one email per booking, move and cancel** (`owner.ts`), off with one switch. Which links
+  the page shows belongs to the site's version; bookings stay when an older version comes back.
+
 A new site can be made from the one a business has (`src/lib/sites/old`, migration 757): look, read
 at most 50 pages, show what was found, make. It only reads public pages, keeps to robots.txt, and
 leaves a site alone that keeps programs out. Three more rules:

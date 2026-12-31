@@ -15,7 +15,7 @@ import { getBusinessProfile } from '@/lib/customers/store'
 import type { BusinessProfile } from '@/lib/customers/types'
 import { writableCalendarAccounts } from '@/lib/time-offers/host-calendar'
 import { wordsStop } from '../check-safety'
-import { getSiteById, getVersion } from '../store'
+import { getSiteById, getVersion, withOwner } from '../store'
 import type { CustomerSite, SiteBooking, SiteContent } from '../types'
 import type { BookThing } from './wire'
 
@@ -63,10 +63,13 @@ export async function offeredNow(db: SupabaseClient, site: Pick<CustomerSite, 'w
 
 /** The Book page people see now: read from the version that is online, whatever the host says. Null: there is none. */
 export async function onlineBooking(db: SupabaseClient, siteId: string): Promise<{ site: CustomerSite; content: SiteContent; offered: Offered[] } | null> {
-  const site = await getSiteById(db, siteId)
-  if (!site || site.status !== 'online' || !site.liveVersionId) return null
-  const content = (await getVersion(db, site.id, site.liveVersionId))?.content
-  return content?.booking ? { site, content, offered: await offeredNow(db, site, content.booking) } : null
+  const seen = await getSiteById(db, siteId)
+  if (!seen || seen.status !== 'online' || !seen.liveVersionId) return null
+  const content = (await getVersion(db, seen.id, seen.liveVersionId))?.content
+  if (!content?.booking) return null
+  // Someone who left the business can't be booked through its website any more.
+  const site = await withOwner(db, seen)
+  return { site, content, offered: await offeredNow(db, site, content.booking) }
 }
 
 export interface OwnerCalendar {
