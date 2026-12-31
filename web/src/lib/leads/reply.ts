@@ -53,7 +53,7 @@ async function stoppedSince(db: SupabaseClient, leadId: string, since: string): 
   return !!at && Date.parse(at) >= Date.parse(since)
 }
 
-/** Stop: whatever is being written for this lead is thrown away when it is done. Nothing is sent, and nothing kept. */
+/** Stop: whatever is being written for this lead is thrown away when it is done. One that was finished first stays, waiting for a yes like any other. */
 export async function stopLeadReply(db: SupabaseClient, lead: Pick<LeadRow, 'id' | 'contact_id'>): Promise<void> {
   const now = new Date().toISOString()
   const { error } = await db.from('lead').update({ writing_at: null, writing_stopped_at: now, updated_at: now }).eq('id', lead.id)
@@ -123,12 +123,13 @@ export interface WriteReplyDeps {
   drafts?: typeof generateEmailDrafts
   gate?: typeof arrivalGate
   plan?: (userId: string) => Promise<boolean>
-  discard?: (db: SupabaseClient, userId: string, draftId: string) => Promise<void>
+  discard?: (db: SupabaseClient, userId: string, draftId: string) => Promise<boolean>
 }
 
-/** The draft goes, here and in the mailbox. */
-async function discardDraft(db: SupabaseClient, userId: string, draftId: string): Promise<void> {
-  await discardEmailDrafts(db, userId, { draftIds: [draftId], reason: 'other', note: 'Stopped while it was written', by: 'person' })
+/** The draft goes, here and in the mailbox. False when it is still there. */
+async function discardDraft(db: SupabaseClient, userId: string, draftId: string): Promise<boolean> {
+  const { discarded } = await discardEmailDrafts(db, userId, { draftIds: [draftId], reason: 'other', note: 'Stopped while it was written', by: 'person' })
+  return discarded > 0
 }
 
 /**
@@ -174,10 +175,14 @@ async function write(db: SupabaseClient, lead: LeadRow, channel: LeadChannel, op
       ...(opts.asked ? {} : { allowAnother: dailyCapCheck(db, userId, workspaceId) }),
     })
     if (await stoppedSince(db, lead.id, began)) {
-      const draft = made.count > 0 ? await openDraftOf(db, lead, userId) : null
-      if (draft) await (deps.discard ?? discardDraft)(db, userId, draft.id)
-      return 'stopped'
+      // The one made here only: another may have been asked for since.
+      const id = made.count > 0 ? made.drafts[0]?.id : null
+      if (typeof id !== 'string' || (await (deps.discard ?? discardDraft)(db, userId, id))) return 'stopped'
+      // The mailbox didn't let it go: the page shows what is there.
+      return 'written'
     }
+    // What happened to the draft before this one.
+    if (made.count > 0) await db.from('lead').update({ reply_failed: null }).eq('id', lead.id).eq('turn', 'yours')
     return made.count > 0 ? 'written' : 'none'
   }
 
@@ -243,21 +248,28 @@ async function write(db: SupabaseClient, lead: LeadRow, channel: LeadChannel, op
  * it can't be told, so an answer that needs a yes is never sent without one.
  */
 export async function holdLeadReply(db: SupabaseClient, guestId: string, text: string): Promise<LeadRow | 'stopped' | null> {
-  // New words need their own yes: the ask before them is taken back.
-  const { data: asked, error: unread } = await db.from('lead').select('id, approval_id, last_contact_at').eq('guest_id', guestId).eq('turn', 'yours').limit(1)
-  if (unread) throw new Error(unread.message)
-  const waiting = (asked as Array<Pick<LeadRow, 'id' | 'approval_id' | 'last_contact_at'>> | null)?.[0]
-  if (waiting && (await stoppedSince(db, waiting.id, waiting.last_contact_at))) return 'stopped'
-  const old = waiting?.approval_id
-  if (old) await dropLeadApproval(db, old)
-  const { data, error } = await db
-    .from('lead')
-    .update({ reply_text: text.trim().slice(0, REPLY_MAX), texted_at: null, approval_id: null, writing_at: null, reply_failed: null, updated_at: new Date().toISOString() })
-    .eq('guest_id', guestId)
-    .eq('turn', 'yours')
-    .select(LEAD_COLUMNS)
-  if (error) throw new Error(error.message)
-  const lead = (data as unknown as LeadRow[] | null)?.[0] ?? null
-  if (lead) await db.from('contact').update({ updated_at: new Date().toISOString() }).eq('id', lead.contact_id)
-  return lead
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const { data: asked, error: unread } = await db.from('lead').select('id, approval_id, last_contact_at, writing_stopped_at').eq('guest_id', guestId).eq('turn', 'yours').limit(1)
+    if (unread) throw new Error(unread.message)
+    const waiting = (asked as Array<Pick<LeadRow, 'id' | 'approval_id' | 'last_contact_at' | 'writing_stopped_at'>> | null)?.[0]
+    if (!waiting) return null
+    const { writing_stopped_at: stopped } = waiting
+    if (stopped && Date.parse(stopped) >= Date.parse(waiting.last_contact_at)) return 'stopped'
+    const save = db
+      .from('lead')
+      .update({ reply_text: text.trim().slice(0, REPLY_MAX), texted_at: null, approval_id: null, writing_at: null, reply_failed: null, updated_at: new Date().toISOString() })
+      .eq('id', waiting.id)
+      .eq('guest_id', guestId)
+      .eq('turn', 'yours')
+    // Stopped between the look and this write: look again.
+    const { data, error } = await (stopped ? save.eq('writing_stopped_at', stopped) : save.is('writing_stopped_at', null)).select(LEAD_COLUMNS)
+    if (error) throw new Error(error.message)
+    const lead = (data as unknown as LeadRow[] | null)?.[0]
+    if (!lead) continue
+    // New words need their own yes: the ask before them is taken back.
+    if (waiting.approval_id) await dropLeadApproval(db, waiting.approval_id)
+    await db.from('contact').update({ updated_at: new Date().toISOString() }).eq('id', lead.contact_id)
+    return lead
+  }
+  throw new Error('The lead kept changing while its reply was kept')
 }

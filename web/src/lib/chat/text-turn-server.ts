@@ -288,6 +288,8 @@ async function sendTexts(
     const result = via.from ? await send(to, body, { from: via.from, ...(via.track ? { track: true } : {}) }) : via.sender ? await send(to, body, { sender: via.sender }) : await send(to, body)
     if (!result.ok) {
       if (result.reason === 'unsubscribed') await on.unsubscribed?.()
+      // A server error at the carrier's says nothing about the text: it may have gone.
+      if (!first && via.track && result.reason === 'refused' && (result.status ?? 0) >= 500) return { sent: false, reason: 'network' }
       return first ? { sent: true, sid: first } : { sent: false, reason: result.reason, ...(result.reason === 'refused' && result.code !== undefined ? { code: result.code } : {}) }
     }
     first ??= result.sid

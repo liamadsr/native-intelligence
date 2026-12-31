@@ -21,12 +21,12 @@ type ContactBits = { id: string; full_name: string; avatar_url: string | null; n
 export async function listLeads(personDb: SupabaseClient, workspaceId: string): Promise<LeadListItem[]> {
   const { data, error } = await personDb
     .from('lead')
-    .select('contact_id, source, later_sources, request, turn, waiting_since, opened_at, last_contact_at, booked_for, booked_what, contact:contact_id!inner(id, full_name, avatar_url, next_followup_at)')
+    .select('contact_id, source, later_sources, request, turn, waiting_since, opened_at, last_contact_at, booked_for, booked_what, booked_at, contact:contact_id!inner(id, full_name, avatar_url, next_followup_at)')
     .eq('workspace_id', workspaceId)
     .order('last_contact_at', { ascending: false })
     .limit(LEADS_MAX)
   if (error) throw new Error(error.message)
-  const rows = (data ?? []) as unknown as Array<Pick<LeadRow, 'contact_id' | 'source' | 'request' | 'later_sources' | 'turn' | 'waiting_since' | 'opened_at' | 'last_contact_at' | 'booked_for' | 'booked_what'> & { contact: ContactBits }>
+  const rows = (data ?? []) as unknown as Array<Pick<LeadRow, 'contact_id' | 'source' | 'request' | 'later_sources' | 'turn' | 'waiting_since' | 'opened_at' | 'last_contact_at' | 'booked_for' | 'booked_what' | 'booked_at'> & { contact: ContactBits }>
   const { deals } = await dealsOfLeads(personDb, workspaceId, rows)
   return rows.map((r) => {
     const deal = deals.get(r.contact_id) ?? null
@@ -44,6 +44,7 @@ export async function listLeads(personDb: SupabaseClient, workspaceId: string): 
       last_contact_at: r.last_contact_at,
       stage: deal?.stage ?? null,
       booked_for: r.booked_for,
+      booked_at: r.booked_at,
     }
   })
 }
@@ -85,7 +86,7 @@ export async function readLead(personDb: SupabaseClient, workspaceId: string, co
     group,
     waiting_since: lead.waiting_since,
     last_contact_at: lead.last_contact_at,
-    last_source: lead.later_sources?.at(-1) ?? lead.source,
+    last_source: lead.last_source ?? lead.later_sources?.at(-1) ?? lead.source,
     answered_at: lead.answered_at,
     phone: lead.reach_phone ?? me?.phone ?? null,
     writing: group === 'yours' && !reply && beingWritten(lead),
@@ -95,7 +96,7 @@ export async function readLead(personDb: SupabaseClient, workspaceId: string, co
     mine: lead.user_id === userId,
     reply,
     can_email: lead.user_id === userId && leadChannel(lead) !== 'call',
-    booking: lead.booked_for && (group === 'booked' || group === 'yours') ? { at: lead.booked_for, what: lead.booked_what, new: bookingIsNew(lead.last_contact_at) } : null,
+    booking: lead.booked_for && (group === 'booked' || group === 'yours') ? { at: lead.booked_for, what: lead.booked_what, new: bookingIsNew(lead.booked_at) } : null,
     quote: quote ? quoteSummary(quote) : null,
     maybe_same_as: other && me ? { id: other.id, name: other.full_name, evidence: sameEvidence(me, other) } : null,
     deal: deal ? toLeadDeal(deal) : null,

@@ -75,7 +75,7 @@ describe('the text about a lead', () => {
 })
 
 describe('the yes', () => {
-  const args = (over = {}) => ({ userId: ANA, workspaceId: WS, leadId: 'lead-1', lastContactAt: T0, text: 'Hi Priya, June 12 works.', ...over })
+  const args = (over = {}) => ({ userId: ANA, workspaceId: WS, leadId: 'lead-1', lastContactAt: T0, text: 'Hi Priya, June 12 works.', to: 'priya@example.com', ...over })
   const send = vi.fn(async () => ({ message_id: 'm', thread_id: 'th-9' }))
   const go = (rows: LeadRow[], over = {}) => {
     send.mockClear()

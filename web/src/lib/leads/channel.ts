@@ -8,8 +8,10 @@ import type { LeadRow } from './types'
  */
 export type LeadChannel = 'text' | 'thread' | 'email' | 'call'
 
-export function leadChannel(lead: Pick<LeadRow, 'guest_id' | 'provider_thread_id' | 'reach_email'>): LeadChannel {
+export function leadChannel(lead: Pick<LeadRow, 'guest_id' | 'provider_thread_id' | 'reach_email' | 'by_phone'>): LeadChannel {
   if (lead.guest_id) return 'text'
+  // The person chose a number for this reply (./number.ts).
+  if (lead.by_phone) return 'call'
   if (lead.provider_thread_id) return 'thread'
   return lead.reach_email ? 'email' : 'call'
 }

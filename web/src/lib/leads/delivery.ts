@@ -16,9 +16,10 @@ export async function leadTextFailed(db: SupabaseClient, sid: string, code: numb
     return (data as unknown as LeadRow[] | null)?.[0] ?? null
   }
   let lead = await find()
-  if (!lead) {
-    // The carrier can be faster than our own note of the send.
-    await (deps.wait ?? ((ms) => new Promise((r) => setTimeout(r, ms))))(2_000)
+  // The carrier can be faster than our own note of the send, which is written when the reply's last text is out.
+  for (const ms of [2_000, 5_000]) {
+    if (lead) break
+    await (deps.wait ?? ((n) => new Promise((r) => setTimeout(r, n))))(ms)
     lead = await find()
   }
   if (!lead) return false

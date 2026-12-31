@@ -42,7 +42,7 @@ export default function LeadsCard(props: PageCardProps) {
   const [adding, setAdding] = React.useState(false)
   const now = useMinute()
 
-  const rows = React.useMemo(() => leads.map((l) => ({ ...l, group: (l.group === 'booked' ? bookedWeek(l.booked_for, now) : l.group) as string, clock: leadClock(l, now, nudgeMinutes), is_new: l.group === 'booked' && bookingIsNew(l.last_contact_at, now) })), [leads, now, nudgeMinutes])
+  const rows = React.useMemo(() => leads.map((l) => ({ ...l, group: (l.group === 'booked' ? bookedWeek(l.booked_for, now) : l.group) as string, clock: leadClock(l, now, nudgeMinutes), is_new: l.group === 'booked' && bookingIsNew(l.booked_at, now) })), [leads, now, nudgeMinutes])
   React.useEffect(() => setLocalEnumOptions('lead.stage', leads.flatMap((l) => (l.stage ? [l.stage] : []))), [leads])
 
   // Back in front (a deal moved on the Deals page has no event of its own): read again.

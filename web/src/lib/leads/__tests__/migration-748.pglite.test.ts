@@ -106,6 +106,13 @@ describe.skipIf(!PGlite)('migration 748 on PGlite (applied twice)', () => {
       expect((await db.query('select reply_text, reply_failed from public.lead')).rows).toEqual([{ reply_text: 'Hi Victor', reply_failed: 'landline' }])
     })
 
+    it('a Stop on either survives a merge, and a mail lead keeps its own failure', async () => {
+      await add(DANA, { provider_thread_id: "'th-1'", reply_failed: "'refused'" })
+      await add(DANA_2, { writing_stopped_at: "'2026-12-28T15:05:00Z'" })
+      await db.exec(`update public.contact set merged_into_contact_id = '${DANA}' where id = '${DANA_2}'`)
+      expect((await db.query('select reply_failed, writing_stopped_at is not null as stopped from public.lead')).rows).toEqual([{ reply_failed: 'refused', stopped: true }])
+    })
+
     it('a merge keeps the text sent, so a carrier can still say it never arrived', async () => {
       await add(DANA, { turn: "'theirs'", waiting_since: 'null' })
       await add(DANA_2, { turn: "'theirs'", waiting_since: 'null', sent_sid: "'SM1'", sent_text: "'Hi Victor'", sent_waiting_since: "'2026-12-28T15:00:00Z'" })

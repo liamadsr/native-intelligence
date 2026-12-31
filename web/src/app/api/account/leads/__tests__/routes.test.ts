@@ -160,6 +160,11 @@ describe('stopping a reply, and another number', () => {
     h.write.mockResolvedValue('stopped')
     expect((await write(req(), at())).status).toBe(200)
   })
+  it('another member can’t point the reply at another number', async () => {
+    setup({ lead: [lead({ contact_id: DANA, user_id: 'user-ben' })] })
+    expect((await change(req({ phone: '845 555 0177' }, 'PATCH'), at())).status).toBe(403)
+    expect(tables.lead[0].reach_phone).toBeNull()
+  })
   it('a number that isn’t one is refused', async () => {
     expect((await change(req({ phone: 'call me' }, 'PATCH'), at())).status).toBe(400)
     expect(tables.lead[0].reach_phone).toBeNull()

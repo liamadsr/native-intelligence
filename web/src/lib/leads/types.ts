@@ -30,7 +30,7 @@ export const LEAD_GROUP_LABELS: Readonly<Record<LeadGroup, string>> = { yours: '
 
 /** The table's columns a server read asks for. */
 export const LEAD_COLUMNS =
-  'id, workspace_id, contact_id, user_id, source, request, turn, waiting_since, opened_at, last_contact_at, answered_at, can_text, can_text_note, notified_at, nudged_at, reply_text, provider, account_id, provider_thread_id, last_message_id, sending_at, send_ref, created_at, later_sources, booked_for, booked_what, reach_email, reach_phone, reply_subject, guest_id, quote_id, approval_id, texted_at, maybe_same_as, writing_at, writing_stopped_at, reply_failed, sent_sid, sent_text, sent_waiting_since'
+  'id, workspace_id, contact_id, user_id, source, request, turn, waiting_since, opened_at, last_contact_at, answered_at, can_text, can_text_note, notified_at, nudged_at, reply_text, provider, account_id, provider_thread_id, last_message_id, sending_at, send_ref, created_at, later_sources, booked_for, booked_what, reach_email, reach_phone, reply_subject, guest_id, quote_id, approval_id, texted_at, maybe_same_as, writing_at, writing_stopped_at, reply_failed, sent_sid, sent_text, sent_waiting_since, by_phone, last_source, booked_at'
 
 export interface LeadRow {
   id: string
@@ -83,6 +83,12 @@ export interface LeadRow {
   sent_sid: string | null
   sent_text: string | null
   sent_waiting_since: string | null
+  /** The person chose another number for this reply: a text or a call, never a mail. */
+  by_phone: boolean
+  /** The way they used last. */
+  last_source: LeadSource | null
+  /** When the booking came in. */
+  booked_at: string | null
 }
 
 /** "Website form, then text". Pure. */
@@ -117,6 +123,7 @@ export interface LeadListItem extends Record<string, unknown> {
   last_contact_at: string
   stage: string | null
   booked_for: string | null
+  booked_at: string | null
 }
 
 /** The reply waiting for the person's yes. */
@@ -367,7 +374,7 @@ export function bookedWhen(at: string, timeZone?: string): string {
 }
 
 /** Booked since yesterday: shown as "New", because nobody has to answer it. */
-export const bookingIsNew = (lastContactAt: string, now = Date.now()): boolean => now - Date.parse(lastContactAt) < 86_400_000
+export const bookingIsNew = (bookedAt: string | null, now = Date.now()): boolean => !!bookedAt && now - Date.parse(bookedAt) < 86_400_000
 
 /** The Booked tab's two groups: the next seven days, and after. Pure. */
 export function bookedWeek(at: string | null, now: number): 'week' | 'later' {

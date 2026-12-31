@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { requireWorkspace } from '@/lib/api-auth'
-import { badRequest, notFound, serverError } from '@/lib/api-errors'
+import { badRequest, forbidden, notFound, serverError } from '@/lib/api-errors'
 import { createDeal, isUuid, updateDeal } from '@/lib/crm/deals'
 import { requireLead } from '@/lib/leads/api'
 import { leadChannel } from '@/lib/leads/channel'
@@ -32,6 +32,8 @@ export async function PATCH(request: NextRequest, { params }: Params): Promise<R
   const { supabase, db, userId, workspaceId, lead } = found
   const body = (await request.json().catch(() => null)) as { can_text?: unknown; reply_text?: unknown; stage?: unknown; maybe_same_as?: unknown; phone?: unknown } | null
   if (!body) return badRequest('Invalid JSON body')
+
+  if (body.phone !== undefined && lead.user_id !== userId) return forbidden('This lead is someone else’s to answer')
 
   const patch: Record<string, unknown> = {}
   if (body.can_text !== undefined) {

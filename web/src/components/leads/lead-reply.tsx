@@ -246,7 +246,7 @@ export function LeadReplyCard({
           {callButton(callThem, 'secondary', WIDE)}
           {answeredButton}
         </>
-      ) : didntReach ? (
+      ) : didntReach && lead.mine && reply.kind !== 'copy' ? (
         <>
           {/* A text that can't arrive: the phone comes first. Anything that can go again is one press away. */}
           {reply.kind === 'email' || !dial ? canTryAgain(didntReach) && sendButton('Try again', WIDE) : callButton(callThem, 'default', WIDE)}

@@ -65,7 +65,7 @@ const FROM: Readonly<Record<LeadRow['source'], string>> = {
   manual: '',
 }
 const STOP = 'Reply STOP to opt out.'
-const nowSource = (lead: LeadRow) => lead.later_sources?.at(-1) ?? lead.source
+const nowSource = (lead: LeadRow) => lead.last_source ?? lead.later_sources?.at(-1) ?? lead.source
 
 /** The text about one lead. `ask`: the reply a yes sends. Pure. */
 export function leadText(lead: LeadRow, name: string, opts: { group: 'yours' | 'booked'; ask: LeadReply | null; timeZone: string }): string {
@@ -93,8 +93,8 @@ export async function textDueLeads(db: SupabaseClient, leads: readonly LeadRow[]
   const now = deps.now ?? new Date()
   const byPerson = new Map<string, LeadRow[]>()
   for (const l of leads) {
-    // Old news (a lead from before this was rolled out): on the page, never a late text.
-    if (!l.texted_at && now.getTime() - Date.parse(l.last_contact_at) > OLD_NEWS_MS) {
+    // Old news (a lead from before this was rolled out): on the page, never a late text. A reply that bounced is new.
+    if (!l.texted_at && !l.reply_failed && now.getTime() - Date.parse(l.last_contact_at) > OLD_NEWS_MS) {
       await claim(db, l, now).catch(() => false)
       continue
     }
@@ -226,7 +226,7 @@ export async function leadReplyPermits(db: SupabaseClient, row: { workspace_id: 
 /** The person said yes: the words they were shown go out, or nothing does. */
 export async function sendApprovedLeadReply(
   db: SupabaseClient,
-  args: { userId: string; workspaceId: string; leadId: string; lastContactAt: string; text: string },
+  args: { userId: string; workspaceId: string; leadId: string; lastContactAt: string; text: string; /** Where they were told it goes. */ to: string | null },
   deps: SendLeadDeps & { timeZone?: TextOwnerDeps['timeZone']; now?: Date } = {},
 ): Promise<Record<string, unknown>> {
   const no = (error: string) => ({ success: false, error, said: `${error} Nothing was sent.` })
@@ -238,7 +238,7 @@ export async function sendApprovedLeadReply(
   if (lead.turn !== 'yours') return no(`${first} already has an answer.`)
   if (Date.parse(lead.last_contact_at) !== Date.parse(args.lastContactAt)) return no(`${first} wrote again after I texted you. Open the lead to read it and answer.`)
   const reply = await replyOf(db, lead, args.userId, { phone: contact?.phone ?? null })
-  if (!reply || reply.kind === 'copy' || reply.text.trim() !== args.text) return no('The reply has changed since I texted you. Open the lead to read it.')
+  if (!reply || reply.kind === 'copy' || reply.text.trim() !== args.text || reply.to !== args.to) return no('The reply has changed since I texted you. Open the lead to read it.')
   const sent = await sendLeadReply(db, lead, args.userId, { draftId: reply.draft_id, text: args.text }, deps)
   if (!sent.ok) return { success: false, error: sent.error, said: `${sent.error.replace(/\.$/, '')}. ${first} is still waiting on Leads.` }
   const zone = await (deps.timeZone ?? (async (d, who) => (await readMemberTimeZone(d, who)).timeZone))(db, { workspaceId: args.workspaceId, userId: args.userId })

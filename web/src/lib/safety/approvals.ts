@@ -1274,7 +1274,7 @@ export async function executeStoredCall(
   if (row.context?.leadReply) {
     const { SEND_LEAD_REPLY_TOOL, sendApprovedLeadReply } = await import('@/lib/leads/text-owner')
     if (name !== SEND_LEAD_REPLY_TOOL || typeof args.reply !== 'string') return { success: false, error: 'This held reply is not valid.' }
-    return sendApprovedLeadReply(supabase, { userId: row.user_id, workspaceId: row.workspace_id, ...row.context.leadReply, text: args.reply })
+    return sendApprovedLeadReply(supabase, { userId: row.user_id, workspaceId: row.workspace_id, ...row.context.leadReply, text: args.reply, to: typeof args.to === 'string' ? args.to : null })
   }
   // A website change (roadmap track E): the owner's yes merges the head they
   // were shown. Never a registry tool: only the server's own merge card holds one.

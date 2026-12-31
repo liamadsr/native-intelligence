@@ -68,7 +68,12 @@ alter table public.lead
   -- later that it never arrived, and then its words and its clock come back.
   add column if not exists sent_sid text,
   add column if not exists sent_text text,
-  add column if not exists sent_waiting_since timestamptz;
+  add column if not exists sent_waiting_since timestamptz,
+  -- The person chose another number for this reply: a text or a call, never a mail.
+  add column if not exists by_phone boolean not null default false,
+  -- The way they used last (later_sources holds each way once), and when the booking came in.
+  add column if not exists last_source text,
+  add column if not exists booked_at timestamptz;
 
 alter table public.lead drop constraint if exists lead_later_sources_check;
 alter table public.lead add constraint lead_later_sources_check
@@ -77,6 +82,9 @@ alter table public.lead drop constraint if exists lead_front_door_lengths;
 alter table public.lead add constraint lead_front_door_lengths
   check (char_length(booked_what) <= 200 and char_length(reach_email) <= 320 and char_length(reach_phone) <= 40 and char_length(reply_subject) <= 200);
 
+alter table public.lead drop constraint if exists lead_last_source_check;
+alter table public.lead add constraint lead_last_source_check
+  check (last_source in ('phone', 'email', 'form', 'booking', 'text', 'manual'));
 alter table public.lead drop constraint if exists lead_reply_failed_check;
 alter table public.lead add constraint lead_reply_failed_check
   check (reply_failed in ('landline', 'unreachable', 'opted_out', 'no_number', 'daily_cap', 'refused'));
@@ -185,14 +193,16 @@ begin
         answered_at, can_text, can_text_note, notified_at, nudged_at, reply_text, provider, account_id,
         provider_thread_id, last_message_id, send_ref, created_at,
         later_sources, booked_for, booked_what, reach_email, reach_phone, reply_subject, guest_id, quote_id,
-        approval_id, texted_at, reply_failed, sent_sid, sent_text, sent_waiting_since)
+        approval_id, texted_at, reply_failed, sent_sid, sent_text, sent_waiting_since,
+        writing_at, writing_stopped_at, by_phone, last_source, booked_at)
       select gone.id, c.workspace_id, c.id, gone.user_id, gone.source, gone.request, gone.turn, gone.waiting_since,
              gone.opened_at, gone.last_contact_at, gone.answered_at, gone.can_text, gone.can_text_note,
              gone.notified_at, gone.nudged_at, gone.reply_text, gone.provider, gone.account_id,
              gone.provider_thread_id, gone.last_message_id, gone.send_ref, gone.created_at,
              gone.later_sources, gone.booked_for, gone.booked_what, gone.reach_email, gone.reach_phone,
              gone.reply_subject, gone.guest_id, gone.quote_id, gone.approval_id, gone.texted_at,
-             gone.reply_failed, gone.sent_sid, gone.sent_text, gone.sent_waiting_since
+             gone.reply_failed, gone.sent_sid, gone.sent_text, gone.sent_waiting_since,
+             gone.writing_at, gone.writing_stopped_at, gone.by_phone, gone.last_source, gone.booked_at
         from public.contact c
        where c.id = new.merged_into_contact_id
       on conflict (contact_id) do update set
@@ -220,7 +230,14 @@ begin
         can_text_note = coalesce(l.can_text_note, excluded.can_text_note),
         reply_text = coalesce(l.reply_text, excluded.reply_text),
         -- What happened to a reply goes with the reply that is kept.
-        reply_failed = case when l.reply_text is null then excluded.reply_failed else l.reply_failed end,
+        -- (a mail's words are its draft, not reply_text).
+        reply_failed = case when l.reply_text is null and l.provider_thread_id is null then excluded.reply_failed else l.reply_failed end,
+        by_phone = case when l.reply_text is null and l.provider_thread_id is null then excluded.by_phone else l.by_phone end,
+        -- A Stop on either is a Stop: an answer still being written is dropped.
+        writing_at = greatest(l.writing_at, excluded.writing_at),
+        writing_stopped_at = greatest(l.writing_stopped_at, excluded.writing_stopped_at),
+        last_source = case when excluded.last_contact_at > l.last_contact_at then excluded.last_source else l.last_source end,
+        booked_at = case when l.booked_for is null then excluded.booked_at else l.booked_at end,
         sent_text = case when l.sent_sid is null then excluded.sent_text else l.sent_text end,
         sent_waiting_since = case when l.sent_sid is null then excluded.sent_waiting_since else l.sent_waiting_since end,
         sent_sid = coalesce(l.sent_sid, excluded.sent_sid),

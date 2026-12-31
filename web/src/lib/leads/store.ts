@@ -109,6 +109,7 @@ export async function recordLeadContact(db: SupabaseClient, input: LeadContact):
           contact_id: input.contactId,
           user_id: input.userId,
           source: input.source,
+          last_source: input.source,
           request: clip(input.request, 200),
           turn: 'yours',
           waiting_since: input.at,
@@ -155,6 +156,8 @@ export async function recordLeadContact(db: SupabaseClient, input: LeadContact):
       sent_sid: null,
       sent_text: null,
       sent_waiting_since: null,
+      by_phone: false,
+      last_source: input.source,
       ...(input.guestId ? { writing_at: now } : {}),
       ...(input.canText != null ? { can_text: input.canText, can_text_note: clip(input.canTextNote, 120) } : {}),
     }
@@ -169,7 +172,7 @@ export async function recordLeadContact(db: SupabaseClient, input: LeadContact):
       // They wrote again before the yes: the old one no longer sends, so the person is asked anew. A text's own answer is on its way.
       Object.assign(patch, { texted_at: null, approval_id: null, ...(input.guestId ? { reply_text: null } : {}) })
     }
-    if (input.reopen) Object.assign(patch, { opened_at: input.at, source: input.source, later_sources: [], user_id: input.userId, notified_at: null, booked_for: null, booked_what: null })
+    if (input.reopen) Object.assign(patch, { opened_at: input.at, source: input.source, later_sources: [], user_id: input.userId, notified_at: null, booked_for: null, booked_what: null, booked_at: null })
 
     const { data, error } = await db.from('lead').update(patch).eq('id', current.id).eq('turn', current.turn).eq('last_contact_at', current.last_contact_at).select(LEAD_COLUMNS)
     if (error) throw new Error(error.message)
@@ -205,7 +208,7 @@ export interface LeadBooking {
  * a second time, or the same time again, changes nothing.
  */
 export async function recordLeadBooking(db: SupabaseClient, input: LeadBooking): Promise<LeadContactResult> {
-  const booked = { booked_for: input.bookedFor, booked_what: clip(input.what, 200) }
+  const booked = { booked_for: input.bookedFor, booked_what: clip(input.what, 200), booked_at: input.at, last_source: input.source }
   for (let attempt = 0; attempt < 3; attempt++) {
     const current = await leadOfContact(db, input.contactId)
     if (!current) {
@@ -256,6 +259,7 @@ export async function recordLeadBooking(db: SupabaseClient, input: LeadBooking):
         sent_sid: null,
         sent_text: null,
         sent_waiting_since: null,
+        by_phone: false,
         last_contact_at: input.at,
         ...(input.messageId ? { last_message_id: input.messageId } : {}),
         ...(input.reopen ? { opened_at: input.at, source: input.source, later_sources: [], request: clip(input.what, 200) } : { later_sources: withWayIn(current, input.source) }),

@@ -5,10 +5,10 @@ vi.mock('@/lib/customers/store', async (original) => ({ ...(await original<objec
 import { leadTextFailed } from '../delivery'
 import { failureOfCode, failureOfText, failureWords } from '../failure'
 import { setLeadNumber } from '../number'
-import { beingWritten, stopLeadReply, writeLeadReply, WRITING_MS } from '../reply'
+import { beingWritten, replyOf, stopLeadReply, writeLeadReply, WRITING_MS } from '../reply'
 import { sendLeadReply } from '../send'
 import { recordLeadContact } from '../store'
-import { heldForLead, leadText, textDueLeads, type TextOwnerDeps } from '../text-owner'
+import { heldForLead, leadText, sendApprovedLeadReply, textDueLeads, type TextOwnerDeps } from '../text-owner'
 import type { LeadRow } from '../types'
 import { ANA, contact, later, lead, leadsDb, mailLead, T0, WS } from './fixtures'
 
@@ -55,11 +55,11 @@ describe('being written', () => {
 
   it('a stopped mail draft is taken out of the mailbox too', async () => {
     const { db, tables } = leadsDb({ contact: [contact()], lead: [mailLead()] })
-    const discard = vi.fn(async () => {})
+    const discard = vi.fn(async () => true)
     const drafts = async () => {
       await stopLeadReply(db, row(tables))
       tables.email_draft.push({ id: 'dr-9', user_id: ANA, workspace_id: WS, provider_thread_id: 'th-1', status: 'pending_review', body_text: 'x', created_at: T0 })
-      return { count: 1 }
+      return { count: 1, drafts: [{ id: 'dr-9' }] }
     }
     expect(await writeLeadReply(db, mailLead(), { asked: true }, { ...deps, drafts: drafts as never, discard })).toBe('stopped')
     expect(discard).toHaveBeenCalledWith(expect.anything(), ANA, 'dr-9')
@@ -172,5 +172,41 @@ describe('another number', () => {
     const { db, tables } = setup()
     expect(await setLeadNumber(db, row(tables), '845-555-0163')).toMatchObject({ ok: false })
     expect(await setLeadNumber(db, row(tables), 'no')).toMatchObject({ ok: false })
+  })
+  it('takes back the yes asked for the old number, and never turns the reply into an email', async () => {
+    const approval = { id: 'ap-1', status: 'pending', expires_at: later(9999) }
+    const { db, tables } = leadsDb({ contact: [contact({ phone: '+18455550163' })], lead: [texter({ reply_failed: 'landline', approval_id: 'ap-1', reach_email: 'victor@example.com', provider_thread_id: 'th-1' })], tool_approval: [approval] })
+    await setLeadNumber(db, row(tables), '845 555 0177', { guestOf: (async () => null) as never })
+    expect(row(tables).approval_id).toBeNull()
+    expect(Date.parse(tables.tool_approval[0].expires_at as string)).toBeLessThan(Date.now())
+    expect(await replyOf(db, row(tables), ANA, { phone: null })).toMatchObject({ kind: 'copy', to: '(845) 555-0177', text: 'Hi Victor, Sunday at 1?' })
+  })
+  it('a yes only sends to where the owner was told it goes', async () => {
+    const s = leadsDb({ contact: [contact()], lead: [texter()] })
+    const text = vi.fn(async () => ({ sent: true, sid: 'SM1' }))
+    const yes = (to: string) => sendApprovedLeadReply(s.db, { userId: ANA, workspaceId: WS, leadId: 'lead-1', lastContactAt: T0, text: 'Hi Victor, Sunday at 1?', to }, { text: text as never, timeZone: async () => 'UTC' })
+    expect(await yes('(845) 555-0100')).toMatchObject({ success: false })
+    expect(text).not.toHaveBeenCalled()
+    expect(await yes('(845) 555-0163')).toMatchObject({ success: true })
+  })
+})
+
+describe('things that happen at once', () => {
+  it('they wrote again while a send was failing: the failure doesn’t land on the new message', async () => {
+    const s = leadsDb({ contact: [contact()], lead: [texter()] })
+    const text = vi.fn(async () => {
+      await recordLeadContact(s.db, { workspaceId: WS, contactId: 'c-dana', userId: ANA, source: 'text', at: later(5), guestId: 'g-1', offMail: true })
+      return { sent: false, reason: 'refused', code: 21614 }
+    })
+    await sendLeadReply(s.db, { ...row(s.tables) }, ANA, { draftId: null, text: 'Hi Victor, Sunday at 1?' }, { text: text as never })
+    expect(row(s.tables)).toMatchObject({ reply_failed: null, reply_text: null, sending_at: null, send_ref: null })
+  })
+  it('a draft the mailbox kept is shown, not called stopped', async () => {
+    const { db, tables } = leadsDb({ contact: [contact()], lead: [mailLead()] })
+    const drafts = async () => {
+      await stopLeadReply(db, row(tables))
+      return { count: 1, drafts: [{ id: 'dr-9' }] }
+    }
+    expect(await writeLeadReply(db, mailLead(), { asked: true }, { gate: (async () => ({ blocked: null })) as never, plan: async () => false, drafts: drafts as never, discard: async () => false })).toBe('written')
   })
 })

@@ -16,7 +16,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { findSentMessageByRfcId, makeRfcMessageId, sendEmail } from '@/lib/crm/email-client'
 import { readEmailThread } from '@/lib/email/email-read-service'
 import { plainTextToHtml } from '@/lib/email/plain-text-to-html'
-import { markLeadAnswered, readLeadSettings } from './store'
+import { dropLeadApproval, markLeadAnswered, readLeadSettings } from './store'
 import { textGuest } from '@/lib/chat/text-turn-server'
 import { leadChannel } from './channel'
 import { CLAIM_MS, maybeSent, needsInput, openDraftOf } from './reply'
@@ -81,7 +81,20 @@ export async function sendLeadReply(db: SupabaseClient, lead: LeadRow, userId: s
 
   // `failed`: it provably didn't go, and why. The page says so until the next try, whoever is looking.
   const release = async (failed: LeadSendFailure | null) => {
-    await db.from('lead').update({ sending_at: null, ...(failed ? { send_ref: null, reply_failed: failed, reply_text: draft ? null : text } : {}) }).eq('id', lead.id).eq('send_ref', ref)
+    if (failed) {
+      // They wrote again or booked while it was on its way: this failure is of the message before.
+      const { data: kept } = await db
+        .from('lead')
+        .update({ reply_failed: failed, approval_id: null, ...(draft ? {} : { reply_text: text }) })
+        .eq('id', lead.id)
+        .eq('send_ref', ref)
+        .eq('turn', 'yours')
+        .eq('last_contact_at', lead.last_contact_at)
+        .select('id')
+      // It was tried: the yes asked by text would only try it a second time.
+      if (((kept as unknown[] | null) ?? []).length && lead.approval_id) await dropLeadApproval(db, lead.approval_id)
+    }
+    await db.from('lead').update({ sending_at: null, ...(failed ? { send_ref: null } : {}) }).eq('id', lead.id).eq('send_ref', ref)
     await tellScreens(db, lead.contact_id)
   }
 
