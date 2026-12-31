@@ -14,7 +14,7 @@ import * as DialogPrimitive from '@radix-ui/react-dialog'
 import { toast } from '@/lib/toast'
 import { Button } from '@/components/ui/button'
 import { SettingsShell } from '../settings/settings-shell'
-import { onOAuthCallback, onSoftNavigate } from '@/lib/navigation-events'
+import { onOAuthCallback, onOpenAppPage, onSoftNavigate } from '@/lib/navigation-events'
 import { getIntegration } from '@/lib/integrations/catalog'
 import { consumeOAuthReturnClaim } from '@/lib/integrations/oauth-return-claim'
 import { openTarget } from '@/lib/chat-cards/open-card'
@@ -342,6 +342,18 @@ export function SettingsOverlayProvider({ children }: { children: ReactNode }) {
     })
   }, [])
 
+  // A pop-up's button (openAppPage): settings over the page, anything else as its route.
+  useEffect(() => {
+    return onOpenAppPage((path) => {
+      const match = path.match(/^\/account\/settings\/?(.*)$/)
+      if (match) openSettings(match[1])
+      else {
+        setIsOpen(false)
+        router.push(path)
+      }
+    })
+  }, [openSettings, router])
+
   // Listen for soft navigation events (e.g. tray "Settings" click)
   // Opens the settings overlay if the path is a settings path
   useEffect(() => {
@@ -363,6 +375,8 @@ export function SettingsOverlayProvider({ children }: { children: ReactNode }) {
       <DialogPrimitive.Root open={isOpen} onOpenChange={(open) => !open && closeSettings()}>
         <DialogPrimitive.Portal>
           <DialogPrimitive.Content
+            // Settings fill the main area: Back and Forward walk them (navigation/app-trail-world.ts), unlike other dialogs.
+            data-settings-overlay=""
             className="fixed inset-0 z-50 bg-sidebar data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:slide-out-to-bottom-2 data-[state=open]:slide-in-from-bottom-2 duration-200"
             onOpenAutoFocus={(e) => e.preventDefault()}
           >

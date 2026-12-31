@@ -734,8 +734,8 @@ export function getTitle(entityType: ViewEntityType, item: Record<string, unknow
     case 'capture': return (item.title as string) || 'Untitled Capture'
     case 'contact': return (item.full_name as string) || 'Unknown'
     case 'company': return (item.name as string) || 'Unknown'
-    // No stored subject (344): a sender-based title.
-    case 'email_thread': return item.from_email ? `Email from ${item.from_email as string}` : 'Email'
+    // No stored subject (344): the one read live, else a sender-based title.
+    case 'email_thread': return typeof item.subject === 'string' && item.subject.trim() ? item.subject : item.from_email ? `Email from ${item.from_email as string}` : 'Email'
     case 'document': return (item.title as string) || 'Untitled'
     case 'initiative': return (item.name as string) || 'Untitled'
     case 'project': return (item.name as string) || 'Untitled'

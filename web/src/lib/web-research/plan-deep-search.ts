@@ -1,3 +1,4 @@
+import { refuseOurModels } from '@/lib/billing/free-account.server'
 import 'server-only'
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
@@ -302,6 +303,9 @@ export async function planWebSearch(
  */
 export async function deepSearchForUser(userId: string | null | undefined, workspaceId: string | null): Promise<DeepSearchFn> {
   if (!userId) return deepSearch
-  if (!(await chatgptPlanFor(userId, { attempts: 2, failClosed: true }))) return deepSearch
+  if (!(await chatgptPlanFor(userId, { attempts: 2, failClosed: true }))) {
+    await refuseOurModels(userId, 'web research')
+    return deepSearch
+  }
   return (args) => planDeepSearch(args, { userId, workspaceId })
 }

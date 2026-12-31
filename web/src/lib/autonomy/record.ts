@@ -38,7 +38,8 @@ export interface RecordedOutcome {
 export function outcomeRow({ approval, outcome, editRatio }: RecordedOutcome): Record<string, unknown> | null {
   if (!approval?.id || !approval.workspace_id || !approval.user_id || typeof approval.tool !== 'string' || !approval.tool) return null
   const context = approval.context && typeof approval.context === 'object' ? (approval.context as Record<string, unknown>) : {}
-  if (context.guest) return null
+  // A step under a reply comes ticked: sending it says nothing about running such calls unasked.
+  if (context.guest || context.mailStep) return null
   const kind = kindOfCall({ tool: approval.tool, input: approval.input, context })
   const ratio = outcome === 'approved_edited' && typeof editRatio === 'number' && Number.isFinite(editRatio) ? Math.min(1, Math.max(0, editRatio)) : null
   return {

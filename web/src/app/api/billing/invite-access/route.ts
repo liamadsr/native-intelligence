@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { getServiceClient } from '@/lib/supabase/service'
 import { classifyBillingAccess } from '@/lib/billing/access'
-import { assignSubscriberPlan } from '@/lib/billing/subscription-sync'
+import { syncUserPlan } from '@/lib/billing/subscription-sync'
 import { findSignupInviteForUser } from '@/lib/admin/signup-invites'
 import type { SubscriptionRow } from '@/app/api/billing/status/pick-subscription'
 
@@ -42,7 +42,7 @@ export async function POST() {
     return NextResponse.json({ error: 'This account was not invited' }, { status: 403 })
   }
   if (invite.skip_payment === false) {
-    return NextResponse.json({ error: 'This invite requires a card to start the trial' }, { status: 403 })
+    return NextResponse.json({ error: 'This invite asks for a plan' }, { status: 403 })
   }
 
   const access = classifyBillingAccess(rows as SubscriptionRow[] | null, { invitedByAdmin: true })
@@ -64,7 +64,8 @@ export async function POST() {
     return NextResponse.json({ error: 'Failed to activate access' }, { status: 500 })
   }
 
-  await assignSubscriberPlan(service, user.id)
+  // Free access is on the hidden plan: the database puts it there (migration 749).
+  await syncUserPlan(service, user.id)
 
   // An invite consumed by an existing account has no signup trigger to stamp
   // it — record the use here so the admin page shows who came in.

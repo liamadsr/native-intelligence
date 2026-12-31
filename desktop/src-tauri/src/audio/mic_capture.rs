@@ -298,6 +298,14 @@ impl MicCapture {
         self.stream_opened_ms.store(frame_stamp(self.clock), Ordering::SeqCst);
     }
 
+    /// A capture of `samples` into `path` with no device opened.
+    #[cfg(test)]
+    pub(crate) fn record_without_a_device(&mut self, path: &std::path::Path, samples: &[f32]) {
+        self.is_recording.store(true, Ordering::SeqCst);
+        self.start_wav_writer(path).unwrap();
+        self.wav_writer_tx.lock().unwrap().as_ref().unwrap().send(samples.to_vec()).unwrap();
+    }
+
     /// start()'s WAV half: the writer and its thread.
     ///
     /// The stream is already running at this point (resumed or freshly

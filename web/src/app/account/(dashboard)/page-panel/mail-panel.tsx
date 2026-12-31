@@ -60,6 +60,7 @@ import { cn } from '@/lib/utils'
 import { useConnectedAccounts, type ConnectedAccount } from '@/components/account-filter-dropdown'
 import { useMailCard, type MailCardControls } from '@/components/chat-cards/mail-card-controls'
 import type { FrontCard } from '@/components/chat-cards/front-card'
+import { mailLanesOn } from '@/lib/email/mail-lanes-flag'
 import { MAIL_FOLDER_ENTRIES, type FolderCounts, type MailFolderEntry } from '@/components/email/mail-folders'
 import { useScopedLabels } from '@/lib/labels/use-scoped-labels'
 import { useOptionalSettingsOverlay } from '../settings-overlay'
@@ -71,14 +72,14 @@ import { useNavColumn } from './nav-slots'
 
 /** The folders as the sub-nav groups them: the everyday ones, then (after a gap) where mail is put away. */
 export const MAIL_PANEL_FOLDER_GROUPS: readonly (readonly string[])[] = [
-  ['inbox', 'review', 'starred', 'drafts', 'scheduled', 'sent'],
+  ['inbox', 'snoozed', 'review', 'starred', 'drafts', 'scheduled', 'sent'],
   ['archive', 'spam', 'trash'],
 ]
 
 /** In the wide layout's left column: the everyday ones, and the rest under More (its accounts are in the page's header: mail-accounts-menu.tsx). */
 const COLUMN_FOLDER_GROUPS: readonly (readonly string[])[] = [
-  ['inbox', 'starred', 'drafts', 'sent'],
-  ['review', 'scheduled', 'archive', 'spam', 'trash'],
+  mailLanesOn() ? ['inbox', 'snoozed', 'drafts', 'sent'] : ['inbox', 'starred', 'drafts', 'sent'],
+  [...(mailLanesOn() ? ['starred'] : []), 'review', 'scheduled', 'archive', 'spam', 'trash'],
 ]
 
 const folderEntry = (id: string): MailFolderEntry | undefined => MAIL_FOLDER_ENTRIES.find((f) => f.id === id)
@@ -163,15 +164,16 @@ function MailPanelRows({
   const folderLit = (id: string) => !card.labelId && card.folder === id
   const pickFolder = (id: string) =>
     run((c) => {
-      if (!c.labelId && c.folder === id && inFront(c)) return
+      // In the new Mail the folder you are in is the way out of an open email or a search.
+      if (!mailLanesOn() && !c.labelId && c.folder === id && inFront(c)) return
       bringBack(c)
       c.setFolder(id)
     })
 
-  const pickLabel = (id: string) =>
+  const pickLabel = (id: string, name: string) =>
     run((c) => {
       bringBack(c)
-      c.setLabel(c.labelId === id ? null : id)
+      c.setLabel(c.labelId === id ? null : id, name)
     })
 
   const column = useNavColumn()
@@ -249,7 +251,7 @@ function MailPanelRows({
                   <Row
                     rowKey={`label:${label.id}`}
                     lit={card.labelId === label.id}
-                    onPress={() => pickLabel(label.id)}
+                    onPress={() => pickLabel(label.id, label.name)}
                     label={label.name}
                     glyph={<span data-mail-tag-dot="" className="size-2 rounded-full" style={{ backgroundColor: label.color }} />}
                   />

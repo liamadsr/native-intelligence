@@ -18,6 +18,7 @@ vi.mock('@/app/account/(dashboard)/views/flows/flow-canvas-editor', () => ({
 }))
 
 import FlowsCard from '../pages/flows-card'
+import { CardHistoryProvider } from '../card-history'
 import { WindowFocusProvider } from '@/components/views/unified-view-layout'
 import type { PageCardSpec } from '@/lib/chat-cards/pages'
 
@@ -71,5 +72,20 @@ describe('FlowsCard', () => {
     expect(mount.container.querySelector('[data-card-page] [data-canvas]')).toBeNull()
     expect(closed).not.toHaveBeenCalled()
     window.removeEventListener('ni:flow-editor-closed', closed)
+  })
+
+  it('opening a flow is a step of the card: Back returns to the list, Forward to the flow', async () => {
+    const store = makeStore('call-1', spec)
+    const history = store.history('call-1')
+    await mount.render(React.createElement(CardHistoryProvider, { value: history } as never, both(store, true)))
+    const canvas = () => mount.container.querySelector('[data-canvas]')
+    await act(async () => (mount.container.querySelector('[data-probe-open]') as HTMLElement).click())
+    expect(canvas()?.getAttribute('data-canvas')).toBe(ROW)
+    await act(async () => void (await new Promise((r) => setTimeout(r, 0))))
+    await act(async () => void history.go(-1))
+    expect(canvas()).toBeNull()
+    expect(store.state('call-1').editing).toBeNull()
+    await act(async () => void history.go(1))
+    expect(canvas()?.getAttribute('data-canvas')).toBe(ROW)
   })
 })

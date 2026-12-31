@@ -4,9 +4,9 @@ import { getServiceClient } from '@/lib/supabase/service'
 
 /**
  * PATCH { enabled: boolean } — the open sign-up switch (migration 740): any
- * email address and a trial with no card, or a work email and a card. It
- * switches the database THIS server runs on, not the one the admin console's
- * environment menu points at. The caps are set in SQL (the migration's header).
+ * email address and a free account with no end date (migration 746), or a work
+ * email and a paid plan. It switches the database THIS server runs on, not the
+ * one the admin console's environment menu points at.
  */
 export async function PATCH(request: Request) {
   let admin

@@ -5,8 +5,8 @@ import { isAdminEmail } from '@/lib/admin-emails'
  * Who may use the app — the single answer behind the trial wall.
  *
  * Every account needs one of:
- *   • a Stripe subscription that is `trialing` (7-day card-backed trial) or
- *     `active` ($99/user/month), or
+ *   • a Stripe subscription to a paid plan that is `active`, or `trialing` for a
+ *     plan with a free trial (plans and prices are rows: ./plans.ts), or
  *   • a complimentary `granted_%` subscription row — issued by an admin, or
  *     self-issued by a person who was invited from the admin console and chose
  *     "continue without adding a card" (see /api/billing/invite-access), or
@@ -15,11 +15,11 @@ import { isAdminEmail } from '@/lib/admin-emails'
  *     AI runs on their own ChatGPT plan, so it costs Native Intelligence nothing. An
  *     `exhausted` plan still lets them in (AI just stops and says so); a
  *     subscription, when present, wins.
- *   • a NO-CARD trial: while open sign-up is on (migration 740,
- *     ./open-trial.server.ts) the start-trial page starts one instead of
- *     asking for a card. It lets them in until its days are over, also once
- *     its AI cap is reached (AI stops and says so). Having had one counts as
- *     a used trial: Checkout then charges at once.
+ *   • a FREE ACCOUNT (migration 746, ./free-account.server.ts): while open
+ *     sign-up is on, the start-trial page starts one instead of asking for a
+ *     card. It has no end date. Their agent runs in their own Claude Code and
+ *     our models never run for them. It counts as a used trial, so Checkout
+ *     charges at once, and someone who stops paying goes back to it.
  *   • a place in a DEMO workspace: a member or guest of a workspace an admin
  *     flagged in `demo_workspace` (migration 669, src/lib/demo/demo-mode.ts).
  *     No seat is granted: it lasts while they are a member there, the app
@@ -29,7 +29,7 @@ import { isAdminEmail } from '@/lib/admin-emails'
  *     A subscription or a ChatGPT plan, when present, wins.
  *
  * `subscriptions` is per USER (auth.users.id); seats are per person, so a
- * teammate joining a paying workspace still needs their own trial.
+ * teammate joining a paying workspace needs a plan of their own, or a free account.
  *
  * STAFF (the admins the ADMIN_EMAILS env var names, lib/admin-emails.ts, the
  * list isAuthorizedAdmin reads; never a whole domain: security review
@@ -43,14 +43,11 @@ import { isAdminEmail } from '@/lib/admin-emails'
  * This module is what the web app consults to decide whether to show the
  * dashboard or the start-trial page, and what that page should offer.
  *
- * CLIENT-SAFE: the trial page (a client component) imports the constants
- * and types from here, so nothing in this file may touch the server
+ * CLIENT-SAFE: the start page (a client component) imports the types
+ * from here, so nothing in this file may touch the server
  * Supabase client, Resend, or anything else Node-only. The loader that does
  * lives in ./access.server.ts.
  */
-
-export const TRIAL_DAYS = 7
-export const SEAT_PRICE_USD = 99
 
 export type BillingState =
   | 'trialing'
@@ -59,8 +56,8 @@ export type BillingState =
   | 'none'
   /** The ChatGPT free tier: no subscription, AI on the person's own ChatGPT plan. */
   | 'chatgpt'
-  /** A trial started with no card (migration 740). */
-  | 'open_trial'
+  /** A free account (migration 746): the workspace, with their own coding agent. No end date. */
+  | 'free'
   /** A visitor to a demo workspace: no seat, allowed only inside `demoWorkspaceId`. */
   | 'demo'
 
@@ -81,7 +78,7 @@ export interface BillingAccess {
   cancelAtPeriodEnd: boolean
   /** False for complimentary `granted_%` rows — nothing to manage in Stripe. */
   hasStripe: boolean
-  /** A real Stripe subscription (trial or paid) or a no-card trial has existed before — no second free trial. */
+  /** A real Stripe subscription (trial or paid) has existed before, or they have a free account — no free trial. */
   hasUsedTrial: boolean
   /** Signed up through an admin invite → may skip the card. */
   canSkipPayment: boolean
@@ -105,23 +102,23 @@ export function classifyBillingAccess(
     invitedByAdmin: boolean
     email?: string | null
     chatgptPlan?: ChatGptPlanStatus
-    /** When this person's no-card trial ends or ended (my_open_trial(), migration 740); null when they never had one. */
-    openTrialEndsAt?: string | null
+    /** my_free_account() for this person (migration 746). */
+    freeAccount?: boolean
     /** my_demo_seat_workspace() for this person (migration 669), when they have one. */
     demoWorkspaceId?: string | null
   },
   now: Date = new Date(),
 ): BillingAccess {
   const seat = classifySubscription(rows, opts, now)
-  const access = { ...seat, hasUsedTrial: seat.hasUsedTrial || !!opts.openTrialEndsAt, demoWorkspaceId: null }
+  const access = { ...seat, hasUsedTrial: seat.hasUsedTrial || !!opts.freeAccount, demoWorkspaceId: null }
   // A subscription that lets them in wins; otherwise the ChatGPT free tier
   // does (the same order as check_ai_usage_limit, migration 409).
   if (!access.allowed && (opts.chatgptPlan === 'active' || opts.chatgptPlan === 'exhausted')) {
     return { ...access, state: 'chatgpt', allowed: true }
   }
-  // Then a no-card trial that is still running (migration 740).
-  if (!access.allowed && opts.openTrialEndsAt && new Date(opts.openTrialEndsAt).getTime() > now.getTime()) {
-    return { ...access, state: 'open_trial', allowed: true, periodEnd: opts.openTrialEndsAt }
+  // Then a free account (migration 746), also after a subscription ended.
+  if (!access.allowed && opts.freeAccount) {
+    return { ...access, state: 'free', allowed: true, periodEnd: null }
   }
   // Last, a demo workspace's visitor (the same order as check_ai_usage_limit,
   // migration 669): in, but only inside that workspace.
@@ -166,14 +163,6 @@ function classifySubscription(
     return { ...common, state: 'past_due', allowed: false }
   }
   return { ...common, state: 'none', allowed: false }
-}
-
-/** The day a trial started now would convert, formatted for copy ("September 9"). */
-export function trialConversionDateLabel(now: Date = new Date()): string {
-  return new Date(now.getTime() + TRIAL_DAYS * 24 * 60 * 60 * 1000).toLocaleDateString('en-US', {
-    month: 'long',
-    day: 'numeric',
-  })
 }
 
 /** Days until `iso`, rounded up, never negative. */

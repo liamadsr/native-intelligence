@@ -17,8 +17,8 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { callerDisplayName } from '@/lib/calls/caller'
 import { firstName } from '@/lib/calls/live-session'
 import { hangUpLiveCall, liveApiKey } from '@/lib/calls/live-api'
-import { NEEDS_SEAT_MESSAGE } from '@/lib/billing/open-trial'
-import { lacksPaidSeat } from '@/lib/billing/open-trial.server'
+import { NEEDS_SEAT_MESSAGE } from '@/lib/billing/free-account'
+import { lacksPaidSeat } from '@/lib/billing/free-account.server'
 import { inngest } from '@/lib/inngest/client'
 import { normalizeEventId, normalizeStartsAt } from '@/lib/meetings/meeting-goal'
 import { accountUrl, twilioRest } from '@/lib/twilio/rest'
@@ -59,7 +59,7 @@ export interface SendDeps {
   env?: Record<string, string | undefined>
   now?: () => Date
   displayName?: typeof callerDisplayName
-  /** Whether the person has no paid seat (lib/billing/open-trial.server): the call costs money no trial cap sees. */
+  /** Whether the person has no paid seat (lib/billing/free-account.server): the call costs money no trial cap sees. */
   lacksSeat?: typeof lacksPaidSeat
   send?: (event: { name: string; data: unknown; id?: string }) => Promise<unknown>
 }

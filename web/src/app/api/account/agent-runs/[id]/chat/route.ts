@@ -1,3 +1,4 @@
+import { refuseAgentSpec } from '@/lib/billing/free-account.server'
 import type { HandleMessageStreamEvent, MessageResponse } from 'eve/client'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { requireUser } from '@/lib/api-auth'
@@ -284,6 +285,10 @@ export async function POST(
     if ('error' in built) return apiError(built.error, { status: built.status, code: built.code })
     turn = built
   }
+
+  // A run's chat is our agent's: not on a free account (its first turn may predate it).
+  const refused = await refuseAgentSpec(ctx.triggeredBy, 'a run’s chat')
+  if (refused) return refused
 
   // Mint a FRESH run token per proxy call (never persist / reuse a token) and
   // build the eve Client at the work-agent mount, authenticated exactly like the

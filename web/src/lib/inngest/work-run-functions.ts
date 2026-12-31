@@ -18,6 +18,7 @@
  * settles the row canceled — the SAME rule the coding path follows. This function's cancelOn stops the
  * dispatch the moment a cancel for THIS run arrives.
  */
+import { onFreeAccount } from '@/lib/billing/free-account.server'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { inngest } from './client'
 import { isUsageAllowed } from './usage-guard'
@@ -466,11 +467,13 @@ export const workRunExecute = inngest.createFunction(
 
     // 3c. On our models, a person whose AI use is over starts no session (a
     //     no-card trial at its cap, no seat at all): its spend is only counted
-    //     once a turn ends. A model on their own computer costs us nothing.
+    //     once a turn ends. A model on their own computer costs us nothing, but
+    //     a free account (746) runs its own coding agent or nothing.
     const allowed =
-      local.where === 'local' ||
       !ctx.triggeredBy ||
-      (await step.run('usage-check', () => isUsageAllowed(supabase, ctx.triggeredBy, workspace_id)))
+      (await step.run('usage-check', async () =>
+        local.where === 'local' ? !(await onFreeAccount(ctx.triggeredBy)) : isUsageAllowed(supabase, ctx.triggeredBy, workspace_id),
+      ))
     if (!allowed) {
       await failBeforeSession('Your AI use has run out. Check Settings → Billing, then start it again.')
       return { ok: false, reason: 'usage limit' }

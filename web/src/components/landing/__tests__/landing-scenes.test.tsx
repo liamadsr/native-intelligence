@@ -17,9 +17,12 @@ describe('the agent’s text thread', () => {
   it('is the whole conversation, with the yes and no typing dots', () => {
     const markup = renderToStaticMarkup(createElement(AgentTextThread))
     expect(markup).toContain('Reply yes or no.')
-    expect(markup).toContain('>Yes<')
+    expect(markup).toContain('>yes<')
     expect(markup).toContain('Text Message')
-    expect(markup).toContain('Done. The invite is with Lena')
+    expect(markup).toContain('Sent. Friday is on your calendar.')
+    expect(markup).toContain('The Henderson wedding quote by Thursday')
+    // Under the last text the person sent, as a phone does it.
+    expect(markup.split('Delivered')).toHaveLength(2)
     expect(markup).not.toContain('ni-thread-dot block')
   })
 })

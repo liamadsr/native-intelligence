@@ -117,6 +117,10 @@ interface ViewToolbarProps {
   graphAvailable?: boolean
   /** The layout is picked in the card's header island (view-layout-switcher.tsx), so not in the settings popover too. */
   layoutInHeader?: boolean
+  /** What the rows are called in "All …" (ViewTabs rowsLabel). */
+  rowsLabel?: string
+  /** The page's own section at the end of the view settings (a table's fields, Mail's lanes). */
+  settingsExtra?: ReactNode
   /** Discard the draft, reverting to the baseline; given `fields`, only those. */
   onDiscardDraft: (fields?: readonly (keyof ViewConfig)[]) => void
   /**
@@ -138,7 +142,7 @@ export function ViewToolbar({
   onLibraryScopeChange,
   prospectStage, prospectStageCounts, onProspectStageChange, pageTabs, pageTab, onPageTabChange, actions,
   isDirty, overrides, onSaveDraft, onDiscardDraft,
-  graphAvailable, layoutInHeader = false, onSetViewVisibility,
+  graphAvailable, layoutInHeader = false, settingsExtra, rowsLabel, onSetViewVisibility,
 }: ViewToolbarProps) {
   // The ribbon and the Filter button's lift follow the filters alone (Liam,
   // 11-22: picking Board or Roadmap brought the ribbon up "even if I don't
@@ -573,6 +577,7 @@ export function ViewToolbar({
           {!hideTabs && (
             <div data-view-tabs="" className="contents">
               <ViewTabs
+                rowsLabel={rowsLabel}
                 scopeTabsBelowMdOnly={scopeTabsBelowMdOnly}
                 // The ribbon's Update, on the open view's own tab too, while it has unsaved changes.
                 onUpdateActiveView={isDirty && activeView && !isInEditPanel ? handleOverlayUpdateView : undefined}
@@ -635,7 +640,7 @@ export function ViewToolbar({
             )}
 
             {/* Settings */}
-            {isMounted && <ViewSettingsPopover config={config} entityType={effectiveEntityType} onChange={onConfigChange} lockedScopeFields={lockedScopeFields} graphAvailable={graphAvailable} hideLayout={layoutInHeader} />}
+            {isMounted && <ViewSettingsPopover config={config} entityType={effectiveEntityType} onChange={onConfigChange} lockedScopeFields={lockedScopeFields} graphAvailable={graphAvailable} hideLayout={layoutInHeader} extra={settingsExtra} />}
           </TooltipProvider>
         </div>
       </div>
@@ -733,7 +738,7 @@ export function ViewToolbar({
 
               <div className="flex-1" />
               <TooltipProvider>
-                <ViewSettingsPopover config={config} entityType={effectiveEntityType} onChange={onConfigChange} lockedScopeFields={lockedScopeFields} />
+                <ViewSettingsPopover config={config} entityType={effectiveEntityType} onChange={onConfigChange} lockedScopeFields={lockedScopeFields} hideLayout={!!settingsExtra && layoutInHeader} extra={settingsExtra} />
               </TooltipProvider>
             </div>
           </div>

@@ -49,6 +49,7 @@
  * texted to anyone here.
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { closedToFreeAccount } from '@/lib/billing/free-account.server'
 import { channelApprovalsRaisedSince } from '@/lib/attention/channel-approvals'
 import { claimReachNotice, releaseTextedApproval } from '@/lib/reach/notice'
 import { approvalPromptText } from '@/lib/sms/approvals'
@@ -86,6 +87,9 @@ export const SMS_REPLY_MAX_TEXTS = 10
 
 /** Why a text was not sent. */
 export type TextSendSkip =
+  
+  /** A free account: texts cost us. */
+  | 'no_seat'
   | 'quiet'
   | 'already_sent'
   | 'no_phone'
@@ -234,6 +238,8 @@ export async function textPerson(
   const rowId = phone.id
   const from = args.workspaceId ? await sendingLine(supabase, phone, args.workspaceId) : phone.line === 'business' ? 'no_line' : null
   if (from === 'no_line') return { sent: false, reason: 'no_line' }
+  // A number linked while they paid: a text costs us, whoever wrote it.
+  if (await closedToFreeAccount(args.userId, 'a text')) return { sent: false, reason: 'no_seat' }
   const sender = from ? null : await agentSender(supabase, args.userId, (deps.now ?? Date.now)())
   return sendTexts(
     to,
@@ -332,6 +338,7 @@ export async function textGuest(
     return { sent: false, reason: 'lookup_failed' }
   }
   const to = phone
+  if (await closedToFreeAccount(args.ownerUserId, 'a text to a guest')) return { sent: false, reason: 'no_seat' }
   return sendTexts(to, withinBudget(bodies, GUEST_DAILY_OUTBOUND_CAP - sentToday), deps, { sent: (sid) => recordOutbound(supabase, { phone: to, kind: args.kind, sid, guestId: args.guestId }) }, { from })
 }
 

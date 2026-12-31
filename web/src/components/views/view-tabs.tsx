@@ -18,7 +18,7 @@ import {
 import { customFieldFilterFields, isCustomFieldPath } from '@/lib/views/custom-field-columns'
 import { ACTION_SCOPE_TAB_ORDER, actionScopeLabel } from '@/lib/views/action-scopes'
 import { useCustomFieldDefinitions } from './hooks/use-custom-field-definitions'
-import { PAGE_TAB_ADD, PAGE_TAB_COUNT, pageTabClass } from './page-tabs'
+import { PAGE_TAB_ADD, PAGE_TAB_COUNT, PAGE_TAB_HOT, pageTabClass } from './page-tabs'
 
 /** What a collection of these is CALLED, in the user's words. Drives the
  *  built-in "All …" tab and the search box's placeholder. */
@@ -122,8 +122,10 @@ function ViewTooltipContent({ view, entityType }: { view: View; entityType: View
 export interface ViewPageTab {
   id: string
   label: string
-  /** Nothing when 0 or undefined. */
+  /** Nothing when undefined, or 0 (unless `hot`). */
   count?: number
+  /** What waits on the person (Mail's Needs you): its count is blue, and says 0 too. */
+  hot?: boolean
 }
 
 interface ViewTabsProps {
@@ -156,6 +158,8 @@ interface ViewTabsProps {
   prospectStageCounts?: ProspectStageCounts | null
   onProspectStageChange?: (tab: ProspectStageTab) => void
   /** The page's own tabs in place of "All …" (Leads: Open, Closed), with their counts. None is lit while a saved view is open. */
+  /** What the rows are called here, for "All …" (a pipeline's are deals); the entity's own word without it. */
+  rowsLabel?: string
   pageTabs?: readonly ViewPageTab[]
   pageTab?: string
   onPageTabChange?: (id: string) => void
@@ -184,7 +188,7 @@ export function ViewTabs({
   captureScope, onCaptureScopeChange,
   libraryScope, onLibraryScopeChange,
   prospectStage, prospectStageCounts, onProspectStageChange,
-  pageTabs, pageTab, onPageTabChange,
+  pageTabs, pageTab, onPageTabChange, rowsLabel,
   editMode, editingViewId, draftName, onStartCreate, scopeTabsBelowMdOnly = false,
   onUpdateActiveView,
 }: ViewTabsProps) {
@@ -204,7 +208,11 @@ export function ViewTabs({
             return (
               <button key={tab.id} type="button" aria-pressed={active} data-page-tab={tab.id} onClick={() => onPageTabChange(tab.id)} className={tabClass(active)}>
                 {tab.label}
-                {!!tab.count && <span className={PAGE_TAB_COUNT}>{tab.count}</span>}
+                {tab.hot && tab.count !== undefined ? (
+                  <span data-tab-hot={tab.count > 0 ? '' : undefined} className={tab.count > 0 ? PAGE_TAB_HOT : PAGE_TAB_COUNT}>{tab.count}</span>
+                ) : (
+                  !!tab.count && <span className={PAGE_TAB_COUNT}>{tab.count}</span>
+                )}
               </button>
             )
           })
@@ -316,7 +324,7 @@ export function ViewTabs({
             onClick={() => onViewChange(null)}
             className={tabClass(!activeViewId && !isEditing)}
           >
-            All {ENTITY_PLURAL[entityType]}
+            All {rowsLabel ?? ENTITY_PLURAL[entityType]}
           </button>
         )}
         </div>

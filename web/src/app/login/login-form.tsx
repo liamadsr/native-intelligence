@@ -4,16 +4,10 @@ import { Link } from '@/components/link'
 import { accountRedirectTarget, formRedirectTarget, isInviteRedirectPath, isJoinLinkPath, isMcpTarget, mcpRedirectTarget, resolvePostAuthRedirect, signInReturnUrl } from '@/lib/auth/login-redirect'
 import { Logo } from '@/components/logo'
 import { Button } from '@/components/ui/button'
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Separator } from '@/components/ui/separator'
+import { FREE_ACCOUNT_LINE, FREE_ACCOUNT_NO_CLAUDE_LINE } from '@/lib/billing/free-account'
+import { cn } from '@/lib/utils'
 import { isDesktopApp } from '@/lib/platform'
 import { WindowDragStrip } from '@/components/desktop/window-drag-strip'
 import { createClient } from '@/lib/supabase/client'
@@ -29,10 +23,10 @@ import {
   SIGNUP_EDITION_COOKIE_MAX_AGE_SECONDS,
 } from '@/lib/editions/attribution-shared'
 import { useRouter, useSearchParams } from 'next/navigation'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import dynamic from 'next/dynamic'
 import {
   DISPOSABLE_EMAIL_MESSAGE,
-  OPEN_SIGNUP_HINT,
   WORK_EMAIL_HINT,
   WORK_EMAIL_REQUIRED_ERROR_CODE,
   WORK_EMAIL_REQUIRED_MESSAGE,
@@ -57,7 +51,33 @@ const ERROR_MESSAGES: Record<string, string> = {
   [WORK_EMAIL_REQUIRED_ERROR_CODE]: WORK_EMAIL_REQUIRED_MESSAGE,
 }
 
+// The drop comes after the form, which works without it. One that can't load is no drop.
+const SignUpDrop = dynamic(
+  () =>
+    import('./sign-up-drop').then(
+      (m) => m.SignUpDrop,
+      (err) => {
+        console.warn('[login] the drop did not load:', err)
+        return () => null
+      },
+    ),
+  { ssr: false },
+)
+
 type Mode = 'signin' | 'signup' | 'magic'
+
+/** What was refused, and the field it is about, if one. */
+type Refusal = { text: string; field?: 'email' | 'password' }
+
+// The ground: field.ts's grid, in CSS, until the drop's canvas draws it (`data-drop`).
+const DOTS =
+  'before:absolute before:inset-0 before:bg-[radial-gradient(circle_at_center,#cdcdcd_1.25px,transparent_1.75px)] before:bg-size-[26px_26px] before:bg-position-[calc(50%_+_13px)_calc(50%_+_13px)] data-drop:before:hidden dark:before:bg-[radial-gradient(circle_at_center,#4a4a4a_1.25px,transparent_1.75px)]'
+
+// The card's controls, larger and rounder than the app's (the master design file's "Create your account").
+const BUTTON = 'h-11 w-full rounded-full px-[22px] text-base'
+const QUIET_BUTTON = 'bg-foreground/[0.06] text-foreground shadow-none hover:bg-foreground/[0.09] dark:bg-foreground/[0.07] dark:hover:bg-foreground/[0.13]'
+const TITLE = 'mt-6 text-center font-heading text-[32px]/[38px] font-light tracking-[-0.02em] text-balance'
+const FIELD = 'rounded-[10px] border-[#8a8a8a] shadow-none dark:border-[#6e6e6e]'
 
 /** What the desktop's sign-in window says for a page it doesn't list
  *  (desktop/src-tauri/src/commands/auth_session.rs): builds before the rename say Dial8. */
@@ -80,7 +100,7 @@ export function LoginForm({
   /** "Sign in with Google" runs Native Intelligence's own flow on this origin
    *  (lib/auth/google-sign-in, decided by the page); else Supabase's. */
   googleOnNi?: boolean
-  /** Any address may sign up, with no card (lib/billing/open-trial, decided by the page). */
+  /** Any address may sign up, with no card (lib/billing/free-account, decided by the page). */
   openSignup?: boolean
 } = {}) {
   const router = useRouter()
@@ -105,9 +125,16 @@ export function LoginForm({
       : 'signin'
 
   const [mode, setMode] = useState<Mode>(initialMode)
-  const [error, setError] = useState(
-    callbackError ? (ERROR_MESSAGES[callbackError] ?? 'An error occurred.') : '',
+  const [error, setRefusal] = useState<Refusal | null>(
+    callbackError ? { text: ERROR_MESSAGES[callbackError] ?? 'An error occurred.' } : null,
   )
+  // Each refusal shakes the drop's head, the same words twice too.
+  const [refusals, setRefusals] = useState(0)
+  // The mail that ends this form's part: a sign-up's link, or a magic link.
+  const [mailSent, setMailSent] = useState<'signup' | 'magic' | null>(null)
+  const page = useRef<HTMLDivElement>(null)
+  const card = useRef<HTMLElement>(null)
+  const sentTitle = useRef<HTMLHeadingElement>(null)
   const [success, setSuccess] = useState('')
   // The OAuth button whose sign-in is under way; all of them wait meanwhile.
   const [oauthLoading, setOauthLoading] = useState<OAuthProvider | null>(null)
@@ -126,6 +153,23 @@ export function LoginForm({
   }, [])
 
   useEffect(() => {
+    if (mailSent === 'signup') sentTitle.current?.focus({ preventScroll: true })
+  }, [mailSent])
+
+  function clearMessages() {
+    setRefusal(null)
+    setSuccess('')
+    setMailSent(null)
+  }
+
+  /** Say what was refused. About one field, it stands under that field, and the person is in it. */
+  function refuse(text: string, field?: Refusal['field']) {
+    setRefusal({ text, field })
+    setRefusals((n) => n + 1)
+    if (field) document.getElementById(field)?.focus()
+  }
+
+  useEffect(() => {
     setIsDesktop(isDesktopApp())
   }, [])
 
@@ -140,7 +184,7 @@ export function LoginForm({
     const params = new URLSearchParams(hash.slice(1))
     const description = params.get('error_description')
     if (!params.get('error') || !isWorkEmailRejection(description)) return
-    setError(WORK_EMAIL_REQUIRED_MESSAGE)
+    setRefusal({ text: WORK_EMAIL_REQUIRED_MESSAGE })
     setMode('signup')
     window.history.replaceState(null, '', window.location.pathname + window.location.search)
   }, [])
@@ -218,8 +262,7 @@ export function LoginForm({
 
   function switchMode(next: Mode) {
     setMode(next)
-    setError('')
-    setSuccess('')
+    clearMessages()
     setPassword('')
   }
 
@@ -246,7 +289,7 @@ export function LoginForm({
         return
       }
       console.error('[login] sign-in window failed:', err)
-      setError('Could not open the sign-in window. Please try again.')
+      refuse('Could not open the sign-in window. Please try again.')
       setOauthLoading(null)
       return
     }
@@ -269,7 +312,7 @@ export function LoginForm({
       router.push('/account')
       return
     }
-    setError(ERROR_MESSAGES[outcome.error] ?? outcome.description ?? 'An error occurred.')
+    refuse(ERROR_MESSAGES[outcome.error] ?? outcome.description ?? 'An error occurred.')
     setOauthLoading(null)
   }
 
@@ -285,7 +328,7 @@ export function LoginForm({
       setSuccess('Completing sign-in in your browser...')
     } catch (err) {
       console.error('[login] could not open the sign-in page:', err)
-      setError('Could not open your browser to sign in. Please try again.')
+      refuse('Could not open your browser to sign in. Please try again.')
     }
     setOauthLoading(null)
   }
@@ -298,8 +341,7 @@ export function LoginForm({
    * `bind`. Otherwise it runs Supabase's flow.
    */
   async function handleGoogleSignIn() {
-    setError('')
-    setSuccess('')
+    clearMessages()
     setOauthLoading('google')
 
     if (googleOnNi && isDesktop) {
@@ -327,7 +369,7 @@ export function LoginForm({
       })
 
       if (oauthError) {
-        setError(oauthError.message)
+        refuse(oauthError.message)
         setOauthLoading(null)
       }
     }
@@ -347,7 +389,7 @@ export function LoginForm({
     })
 
     if (oauthError) {
-      setError(oauthError.message)
+      refuse(oauthError.message)
       setOauthLoading(null)
       return
     }
@@ -363,8 +405,7 @@ export function LoginForm({
    * deep link carrying a one-time token bound to this `bind`.
    */
   async function handleChatGptSignIn() {
-    setError('')
-    setSuccess('')
+    clearMessages()
     setOauthLoading('chatgpt')
 
     if (isDesktop) {
@@ -378,14 +419,25 @@ export function LoginForm({
     }
   }
 
+  // The browser's own checks are off (`noValidate`), so these say it under the field.
+  function emailOk() {
+    if (/^\S+@\S+\.\S+$/.test(email.trim())) return true
+    refuse('Check your email address.', 'email')
+    return false
+  }
+  function passwordOk() {
+    if (password) return true
+    refuse(mode === 'signup' ? 'Use at least 8 characters.' : 'Enter your password.', 'password')
+    return false
+  }
+
   const oauthBusyLabel = isDesktop ? 'Signing in...' : 'Redirecting...'
 
   async function handlePasswordSignIn(e: React.FormEvent) {
     e.preventDefault()
-    if (!email.trim() || !password) return
+    if (!emailOk() || !passwordOk()) return
 
-    setError('')
-    setSuccess('')
+    clearMessages()
     setEmailLoading(true)
 
     const supabase = createClient()
@@ -395,7 +447,7 @@ export function LoginForm({
     })
 
     if (signInError) {
-      setError(signInError.message)
+      refuse(signInError.message)
       setEmailLoading(false)
       return
     }
@@ -417,26 +469,25 @@ export function LoginForm({
 
   async function handlePasswordSignUp(e: React.FormEvent) {
     e.preventDefault()
-    if (!email.trim() || !password) return
+    if (!emailOk() || !passwordOk()) return
 
     // Inline pre-check only — the server hook is the gate that counts, and
     // it is also what lets an invited personal address through.
     if (!viaInvite && openSignup && isDisposableEmail(email)) {
-      setError(DISPOSABLE_EMAIL_MESSAGE)
+      refuse(DISPOSABLE_EMAIL_MESSAGE, 'email')
       return
     }
     if (!viaInvite && !openSignup && isFreeEmailDomain(email)) {
-      setError(WORK_EMAIL_REQUIRED_MESSAGE)
+      refuse(WORK_EMAIL_REQUIRED_MESSAGE, 'email')
       return
     }
 
     if (password.length < 8) {
-      setError('Password must be at least 8 characters.')
+      refuse('Use at least 8 characters.', 'password')
       return
     }
 
-    setError('')
-    setSuccess('')
+    clearMessages()
     setEmailLoading(true)
 
 
@@ -450,7 +501,7 @@ export function LoginForm({
     })
 
     if (signUpError) {
-      setError(
+      refuse(
         isWorkEmailRejection(signUpError.message)
           ? WORK_EMAIL_REQUIRED_MESSAGE
           : signUpError.message,
@@ -461,9 +512,7 @@ export function LoginForm({
 
     // If email confirmation is required, the user is returned without a session.
     if (!data.session) {
-      setSuccess(
-        'Account created. Check your email for a confirmation link to finish signing in.',
-      )
+      setMailSent('signup')
       setEmailLoading(false)
       return
     }
@@ -485,10 +534,9 @@ export function LoginForm({
 
   async function handleMagicLink(e: React.FormEvent) {
     e.preventDefault()
-    if (!email.trim()) return
+    if (!emailOk()) return
 
-    setError('')
-    setSuccess('')
+    clearMessages()
     setEmailLoading(true)
 
 
@@ -501,12 +549,13 @@ export function LoginForm({
     })
 
     if (magicLinkError) {
-      setError(
+      refuse(
         isWorkEmailRejection(magicLinkError.message)
           ? WORK_EMAIL_REQUIRED_MESSAGE
           : magicLinkError.message,
       )
     } else {
+      setMailSent('magic')
       setSuccess(
         isDesktop
           ? 'Check your email for a sign-in link. It will open in your browser and sign you in here.'
@@ -517,6 +566,8 @@ export function LoginForm({
   }
 
   const isPasswordMode = mode === 'signin' || mode === 'signup'
+  // Open sign-up, not an invite: the account they get is the free one.
+  const freeSignup = mode === 'signup' && openSignup && !viaInvite
   const submitHandler =
     mode === 'signin'
       ? handlePasswordSignIn
@@ -528,7 +579,7 @@ export function LoginForm({
     ? mode === 'magic'
       ? 'Sending...'
       : mode === 'signup'
-        ? 'Creating account...'
+        ? 'Creating your account…'
         : 'Signing in...'
     : mode === 'magic'
       ? 'Send magic link'
@@ -536,45 +587,89 @@ export function LoginForm({
         ? 'Create account'
         : 'Sign in'
 
+  // An OAuth sign-in counts as under way too: the page is leaving for it.
+  const dropState = mailSent ? 'done' : emailLoading || oauthLoading ? 'working' : 'resting'
+
+  /** The refusal about one field, under it. */
+  const fieldError = (field: Refusal['field']) =>
+    error?.field === field && (
+      <p id={`${field}-error`} role="alert" data-testid="auth-error" className="text-[13px]/[18px] text-[#c81e1e] dark:text-[#ff8a80]">
+        {error?.text}
+      </p>
+    )
+  const fieldProps = (field: Refusal['field']) =>
+    error?.field === field
+      ? { 'aria-invalid': true, 'aria-describedby': `${field}-error`, className: cn(FIELD, 'border-[#c81e1e] focus-visible:border-[#c81e1e] dark:border-[#ff8a80] dark:focus-visible:border-[#ff8a80]') }
+      : { className: FIELD }
+
   return (
-    <div className="flex min-h-dvh items-center justify-center p-6 text-foreground lg:p-8">
+    <div
+      ref={page}
+      data-sign-in-page=""
+      // Room above the card for the drop to sit in; a shorter window scrolls.
+      className={cn(
+        'relative flex min-h-dvh items-start justify-center overflow-hidden bg-background px-4 pt-[118px] pb-5 text-foreground min-[600px]:items-center min-[600px]:px-6 min-[600px]:pt-[122px] min-[600px]:pb-3',
+        DOTS,
+      )}
+    >
+      <SignUpDrop page={page} card={card} bounces={mode === 'signup'} state={dropState} refusals={refusals} />
       {/* Desktop: the sign-in window has no header, so without this the whole
           Overlay-titlebar window is undraggable. */}
       <WindowDragStrip className="fixed inset-x-0 top-0 bottom-auto h-11" />
-      <Card className="w-full max-w-md">
-        <CardHeader>
-          <div className="flex justify-center">
-            <Link href="/" title="Home">
-              <Logo className="h-9" />
-            </Link>
+      <main
+        ref={card}
+        className="relative w-full max-w-[440px] rounded-3xl bg-card px-[22px] py-7 text-card-foreground shadow-[0_0_0_1px_rgb(13_13_13/.06),0_2px_5px_-1px_rgb(0_0_0/.03),0_11px_26px_-5px_rgb(0_0_0/.05),0_32px_72px_-18px_rgb(0_0_0/.09)] min-[600px]:px-8 dark:shadow-[0_0_0_1px_rgb(237_237_237/.1),0_2px_5px_-1px_rgb(0_0_0/.3),0_11px_26px_-5px_rgb(0_0_0/.4),0_32px_72px_-18px_rgb(0_0_0/.5)]"
+      >
+        <div className="flex justify-center">
+          <Link href="/" title="Home">
+            <Logo className="gap-2.5 [&_span]:leading-6 [&_svg]:size-8" />
+          </Link>
+        </div>
+        {mailSent === 'signup' ? (
+          <div className="pb-5">
+            <h1 ref={sentTitle} tabIndex={-1} className={cn(TITLE, 'outline-none')}>
+              Check your email
+            </h1>
+            <p className="mt-2.5 text-center text-base/6 text-balance wrap-anywhere">
+              We sent a link to {email.trim()}. Open it to finish signing in.
+            </p>
+            <p className="mt-5 text-center text-sm text-muted-foreground">
+              Wrong address?{' '}
+              <button type="button" className="font-medium text-foreground underline-offset-4 hover:underline" onClick={clearMessages}>
+                Change it
+              </button>
+            </p>
           </div>
-          <CardTitle className="mt-4">
-            {mode === 'signup' ? 'Create your account' : 'Sign In'}
-          </CardTitle>
-          <CardDescription>
-            {mode === 'signup'
+        ) : (
+          <>
+        <h1 className={TITLE}>
+          {mode === 'signup' ? 'Create your account' : 'Sign In'}
+        </h1>
+        <p className="mt-2.5 text-center text-base/6 text-balance">
+          {freeSignup
+            ? FREE_ACCOUNT_LINE
+            : mode === 'signup'
               ? 'Sign up for Native Intelligence to start capturing your meetings and tracking action items.'
               : 'Sign in to your Native Intelligence account to view your action items.'}
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-6">
+        </p>
+        <div className="mt-6">
           {invitedEmail && mode === 'signup' && (
-            <div className="rounded-lg border px-3 py-2 text-sm text-muted-foreground">
+            <div className="mb-4 rounded-[10px] border px-3 py-2 text-sm text-muted-foreground">
               You&apos;ve been invited to Native Intelligence. Create your account with{' '}
               <span className="font-medium text-foreground">{invitedEmail}</span> below.
             </div>
           )}
-          {error && (
+          {error && !error.field && (
             <div
               role="alert"
               data-testid="auth-error"
-              className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-900/30 dark:text-red-400"
+              className="mb-4 rounded-[10px] bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-900/30 dark:text-red-400"
             >
-              {error}
+              {error.text}
             </div>
           )}
           {success && (
-            <div className="rounded-lg bg-green-50 px-3 py-2 text-sm text-green-700 dark:bg-green-900/30 dark:text-green-400">
+            <div className="mb-4 rounded-[10px] bg-green-50 px-3 py-2 text-sm text-green-700 dark:bg-green-900/30 dark:text-green-400">
               {success}
             </div>
           )}
@@ -582,12 +677,12 @@ export function LoginForm({
           <div className="space-y-3">
             <Button
               type="button"
-              variant="outline"
-              className="w-full"
-              disabled={oauthLoading !== null}
+              variant="secondary"
+              className={cn(BUTTON, QUIET_BUTTON)}
+              disabled={oauthLoading !== null || emailLoading}
               onClick={handleGoogleSignIn}
             >
-              <svg className="mr-2 h-4 w-4" viewBox="0 0 24 24">
+              <svg className="h-4 w-4" viewBox="0 0 24 24" aria-hidden="true">
                 <path
                   d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 0 1-2.2 3.32v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.1z"
                   fill="#4285F4"
@@ -605,7 +700,7 @@ export function LoginForm({
                   fill="#EA4335"
                 />
               </svg>
-              {oauthLoading === 'google' ? oauthBusyLabel : 'Sign in with Google'}
+              {oauthLoading === 'google' ? oauthBusyLabel : freeSignup ? 'Continue with Google' : 'Sign in with Google'}
             </Button>
 
             {chatGptSignIn && (
@@ -616,28 +711,26 @@ export function LoginForm({
               <Button
                 type="button"
                 variant="outline"
-                className="w-full"
-                disabled={oauthLoading !== null}
+                className={BUTTON}
+                disabled={oauthLoading !== null || emailLoading}
                 onClick={handleChatGptSignIn}
               >
-                <ChatGptLogo className="mr-2 h-4 w-4" />
+                <ChatGptLogo className="h-4 w-4" />
                 {oauthLoading === 'chatgpt' ? oauthBusyLabel : 'Continue with ChatGPT'}
               </Button>
             )}
           </div>
 
-          <div className="flex items-center gap-3">
-            <Separator className="flex-1" />
-            <span className="text-xs text-muted-foreground">or</span>
-            <Separator className="flex-1" />
-          </div>
+          <p className="my-4 text-center text-sm text-muted-foreground">or</p>
 
           <form
             onSubmit={submitHandler}
             data-hydrated={hydrated ? 'true' : undefined}
-            className="space-y-4"
+            // Until it can check for itself, the browser does.
+            noValidate={hydrated}
+            className="space-y-3.5"
           >
-            <div className="space-y-2">
+            <div className="grid gap-1.5">
               <Label htmlFor="email">Email</Label>
               <Input
                 id="email"
@@ -645,16 +738,21 @@ export function LoginForm({
                 autoComplete="email"
                 placeholder={mode === 'signup' && !viaInvite && !openSignup ? 'you@company.com' : 'you@example.com'}
                 value={email}
-                onChange={(e) => setEmail(e.target.value)}
+                onChange={(e) => {
+                  setEmail(e.target.value)
+                  if (error?.field === 'email') setRefusal(null)
+                }}
                 required
+                {...fieldProps('email')}
               />
-              {mode === 'signup' && !viaInvite && (
-                <p className="text-xs text-muted-foreground">{openSignup ? OPEN_SIGNUP_HINT : WORK_EMAIL_HINT}</p>
+              {fieldError('email')}
+              {mode === 'signup' && !viaInvite && !openSignup && (
+                <p className="text-xs text-muted-foreground">{WORK_EMAIL_HINT}</p>
               )}
             </div>
 
             {isPasswordMode && (
-              <div className="space-y-2">
+              <div className="grid gap-1.5">
                 <div className="flex items-center justify-between">
                   <Label htmlFor="password">Password</Label>
                   {mode === 'signin' && (
@@ -676,19 +774,25 @@ export function LoginForm({
                     mode === 'signup' ? 'At least 8 characters' : 'Your password'
                   }
                   value={password}
-                  onChange={(e) => setPassword(e.target.value)}
+                  onChange={(e) => {
+                    setPassword(e.target.value)
+                    if (error?.field === 'password') setRefusal(null)
+                  }}
                   minLength={mode === 'signup' ? 8 : undefined}
                   required
+                  {...fieldProps('password')}
                 />
+                {fieldError('password')}
               </div>
             )}
 
-            <Button type="submit" className="w-full" disabled={emailLoading}>
+            <Button type="submit" className={cn(BUTTON, 'mt-1.5')} disabled={emailLoading}>
               {submitLabel}
             </Button>
           </form>
 
-          <div className="space-y-2 text-center text-sm text-muted-foreground">
+          <div className="mt-5 space-y-3 text-center text-sm text-muted-foreground">
+            {freeSignup && <p className="text-balance">{FREE_ACCOUNT_NO_CLAUDE_LINE}</p>}
             {mode === 'signin' && (
               <>
                 <button
@@ -732,8 +836,10 @@ export function LoginForm({
               </button>
             )}
           </div>
-        </CardContent>
-      </Card>
+        </div>
+          </>
+        )}
+      </main>
     </div>
   )
 }

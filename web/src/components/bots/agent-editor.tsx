@@ -2,7 +2,7 @@
 
 /**
  * Editing the agent (how to reach it: the Phone and Slack tabs; who can:
- * People; its name: Name; agent-orb/agent-window.tsx), opened
+ * People; its look and name: Look; agent-orb/agent-window.tsx), opened
  * from the side panel's agent card: a click on its orb (AgentOrbButton) or on
  * the settings icon at the row's far right (AgentEditButton, Liam 10-23: "a
  * gear icon or a fine-tune icon ... so that you know that's where you're
@@ -16,17 +16,16 @@
  * control); each opening mounts it afresh (keyed), so a failed fetch is tried
  * again on the next.
  */
-import { useEffect, useSyncExternalStore } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
 import { Settings2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { lazyComponent } from '@/lib/lazy-component'
-import { useWatched } from '@/hooks/use-watched'
 import { AgentOrb, type OrbState } from '@/components/agent-orb/agent-orb'
 
 const AgentWindow = lazyComponent(() => import('@/components/agent-orb/agent-window').then((m) => m.AgentWindow))
 
 /** The panel's tabs (AGENT_PANEL_TABS in agent-window.tsx, kept here so opening it doesn't fetch the module). */
-export type AgentPanelTab = 'name' | 'phone' | 'slack' | 'people'
+export type AgentPanelTab = 'look' | 'phone' | 'slack' | 'people'
 
 interface EditorState {
   open: boolean
@@ -42,7 +41,7 @@ interface EditorState {
   linkId?: string
 }
 
-let state: EditorState = { open: false, opening: 0, opener: null, tab: 'name' }
+let state: EditorState = { open: false, opening: 0, opener: null, tab: 'look' }
 const listeners = new Set<() => void>()
 const set = (next: EditorState) => {
   state = next
@@ -54,18 +53,18 @@ const subscribe = (listener: () => void) => {
     listeners.delete(listener)
   }
 }
-const SERVER_STATE: EditorState = { open: false, opening: 0, opener: null, tab: 'name' }
+const SERVER_STATE: EditorState = { open: false, opening: 0, opener: null, tab: 'look' }
 
 export function useAgentEditor(): EditorState {
   return useSyncExternalStore(subscribe, () => state, () => SERVER_STATE)
 }
 
 /**
- * Open the editor, on `tab` (Name by default); `opener` gets the focus back
+ * Open the editor, on `tab` (Look by default); `opener` gets the focus back
  * when it closes. On People, `guestId` lands on that person (a chat card's
  * "Manage in People"), and `linkId` on an agent's request to review.
  */
-export function openAgentEditor(opener: HTMLElement | null, tab: AgentPanelTab = 'name', opts: { guestId?: string; linkId?: string } = {}): void {
+export function openAgentEditor(opener: HTMLElement | null, tab: AgentPanelTab = 'look', opts: { guestId?: string; linkId?: string } = {}): void {
   set({ open: true, opening: state.opening + 1, opener, tab, guestId: opts.guestId, linkId: opts.linkId })
 }
 
@@ -91,7 +90,7 @@ export function preloadAgentEditor(): void {
 
 /** Tests only. */
 export function __resetAgentEditorForTests(): void {
-  state = { open: false, opening: 0, opener: null, tab: 'name' }
+  state = { open: false, opening: 0, opener: null, tab: 'look' }
   listeners.clear()
 }
 
@@ -119,11 +118,11 @@ export function AgentEditorHost() {
   )
 }
 
-/** The agent's orb as a button: a click opens the editor. It moves only while its surface shows, and rests behind the open editor. */
+/** The agent's orb as a button: a click hops, and opens the editor on its look. It moves only while its surface shows. */
 export function AgentOrbButton({ name, state: orbState, active, size }: { name: string; state: OrbState; active: boolean; size: number }) {
   const editor = useAgentEditor()
-  const watched = useWatched(active && !editor.open)
-  const label = `Rename ${name}`
+  const [pokes, setPokes] = useState(0)
+  const label = `Change ${name}’s look or name`
   return (
     <button
       type="button"
@@ -133,10 +132,13 @@ export function AgentOrbButton({ name, state: orbState, active, size }: { name: 
       title={label}
       data-agent-open=""
       onPointerEnter={preloadAgentEditor}
-      onClick={(e) => openAgentEditor(e.currentTarget)}
+      onClick={(e) => {
+        setPokes((n) => n + 1)
+        openAgentEditor(e.currentTarget)
+      }}
       className="flex shrink-0 rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
-      <AgentOrb state={orbState} size={size} watched={watched} />
+      <AgentOrb state={orbState} size={size} watched={active} pokes={pokes} />
     </button>
   )
 }
@@ -154,7 +156,7 @@ export function AgentEditButton({ name, className }: { name: string; className?:
       title={label}
       data-agent-edit=""
       onPointerEnter={preloadAgentEditor}
-      // The settings icon opens on the first tab, Phone; the orb itself opens on Name.
+      // The settings icon opens on the first tab, Phone; the orb itself opens on Look.
       onClick={(e) => openAgentEditor(e.currentTarget, 'phone')}
       className={cn(
         'flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',

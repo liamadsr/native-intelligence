@@ -14,6 +14,9 @@ vi.mock('@/lib/api-auth', () => ({ requireWorkspace: async () => auth.result }))
 const email = vi.hoisted(() => ({ sendProviderDraft: vi.fn() }))
 vi.mock('@/lib/integrations/email', () => ({ sendProviderDraft: email.sendProviderDraft }))
 
+const runSteps = vi.hoisted(() => vi.fn())
+vi.mock('@/lib/email/step-store', () => ({ runSteps }))
+
 const { POST } = await import('../route')
 
 const req = (body: unknown) =>

@@ -58,6 +58,9 @@ import {
   LOOK_AHEAD_EXTRACT_PROMPT,
   MEETING_REPLY_PROMPT,
   LEAD_INTAKE_PROMPT,
+  MAIL_SORT_PROMPT,
+  MAIL_STEPS_PROMPT,
+  MAIL_SUMMARY_PROMPT,
   MEMORY_CAPTURE_PROMPT,
   MEMORY_LEARN_MAIL_TONE_PROMPT,
   NOTE_CONTINUATION_INSTRUCTIONS,
@@ -461,6 +464,40 @@ export const UTILITY_KIND_SPECS: Record<UtilityKind, UtilityKindSpec> = {
     maxSteps: STRUCTURED_MAX_STEPS,
     maxOutputTokens: 600,
     timeoutMs: 45_000,
+    privateRouting: true,
+  },
+  // Mail's lanes (src/lib/email/sort-mail.ts): a few new emails, to what each
+  // sender wants and the lane it fits. It reads mail, so private hosts only.
+  mail_sort: {
+    surface: 'drafting',
+    feature: 'mail_sort',
+    requiredParams: [],
+    systemPrompt: () => MAIL_SORT_PROMPT,
+    maxSteps: STRUCTURED_MAX_STEPS,
+    maxOutputTokens: 1_500,
+    timeoutMs: 45_000,
+    privateRouting: true,
+  },
+  // The steps under a reply (src/lib/email/find-steps.ts): what it promises, pointed at in its own words. It reads mail.
+  mail_steps: {
+    surface: 'drafting',
+    feature: 'mail_steps',
+    requiredParams: [],
+    systemPrompt: () => MAIL_STEPS_PROMPT,
+    maxSteps: STRUCTURED_MAX_STEPS,
+    maxOutputTokens: 900,
+    timeoutMs: 30_000,
+    privateRouting: true,
+  },
+  // Under a long thread's title (src/lib/email/thread-summary.ts): what's agreed, and what they want. It reads mail.
+  mail_summary: {
+    surface: 'drafting',
+    feature: 'mail_summary',
+    requiredParams: [],
+    systemPrompt: () => MAIL_SUMMARY_PROMPT,
+    maxSteps: STRUCTURED_MAX_STEPS,
+    maxOutputTokens: 300,
+    timeoutMs: 30_000,
     privateRouting: true,
   },
   // Leads (src/lib/leads/reply.ts): the message a person sends back to a caller, for them to copy.

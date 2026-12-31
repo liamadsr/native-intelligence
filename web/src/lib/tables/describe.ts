@@ -73,6 +73,73 @@ export function describeChange(change: Pick<DataChange, 'changes' | 'undo_of'>, 
   return change.undo_of ? `Undid a change: ${line}` : sentence
 }
 
+/** An amount without its cents when they are zero ("$5,400"): a card and a record's page, not a column of figures. */
+export function wholeMoney(text: string): string {
+  return text.replace(/[.,]00(?=\D*$)/, '')
+}
+
+/** One piece of an activity line; a strong one is a value, drawn darker. */
+export interface ActivityPart {
+  text: string
+  strong?: boolean
+}
+export type RowActivityKind = 'added' | 'moved' | 'date' | 'edited' | 'archived' | 'restored' | 'undone'
+
+/** The most fields one line names; the rest are counted. */
+const LINE_FIELDS = 2
+
+/**
+ * What one change did to ONE row, in words that follow the person's name on
+ * its page's Activity ("moved it from Qualified to Proposal", "set Expected
+ * close to Jan 15", "added it"). Null when it did nothing to that row that
+ * the page shows (its place among the others).
+ */
+export function describeRowChange(
+  change: Pick<DataChange, 'changes' | 'undo_of'>,
+  rowId: string,
+  columns: readonly DataColumn[],
+  labels: Record<string, string> = {},
+  opts: { stageKey?: string | null } = {},
+): { kind: RowActivityKind; parts: ActivityPart[] } | null {
+  const entries = Array.isArray(change.changes) ? change.changes : []
+  const has = (op: 'insert_rows' | 'archive_rows' | 'restore_rows') => entries.some((e) => e?.op === op && (e.row_ids ?? []).includes(rowId))
+  const fields: Record<string, { from?: unknown; to?: unknown }> = {}
+  for (const e of entries) if (e?.op === 'update_row' && e.row_id === rowId) Object.assign(fields, e.fields ?? {})
+  const only = (kind: RowActivityKind, text: string) => ({ kind: change.undo_of ? ('undone' as const) : kind, parts: [{ text }] })
+  // Its first values are part of adding it.
+  if (has('insert_rows')) return only('added', 'added it')
+  if (has('archive_rows')) return only('archived', change.undo_of ? 'took it back' : 'archived it')
+  if (has('restore_rows')) return only('restored', 'brought it back')
+  const keys = Object.keys(fields)
+  if (!keys.length) return null
+
+  let kind: RowActivityKind = 'edited'
+  const lines = keys.map((k): ActivityPart[] => {
+    const { from, to } = fields[k] ?? {}
+    if (k === 'title') return to ? [{ text: 'renamed it to ' }, { text: String(to), strong: true }] : [{ text: 'cleared its name' }]
+    const key = k.replace(/^values\./, '')
+    const c = columns.find((x) => x.key === key)
+    const label = c?.label ?? 'a deleted field'
+    const type = c && c.field_type !== 'formula' && c.field_type !== 'rollup' ? c.field_type : undefined
+    const was = cellText(from as CustomFieldValue, type, labels)
+    const now = cellText(to as CustomFieldValue, type, labels)
+    if (type === 'date' && keys.length === 1) kind = 'date'
+    if (key === opts.stageKey && was && now) {
+      kind = 'moved'
+      return [{ text: 'moved it from ' }, { text: was, strong: true }, { text: ' to ' }, { text: now, strong: true }]
+    }
+    if (type === 'checkbox') return [{ text: to === true ? `ticked ${label}` : `unticked ${label}` }]
+    if (to === null || to === undefined || to === '' || (Array.isArray(to) && !to.length)) return [{ text: `cleared ${label}` }]
+    // A linked record or a person nobody here can name.
+    if (!now) return [{ text: `changed ${label}` }]
+    return [{ text: was ? `changed ${label} to ` : `set ${label} to ` }, { text: now, strong: true }]
+  })
+  const shown = lines.slice(0, LINE_FIELDS)
+  const parts = shown.flatMap((l, i) => (i === 0 ? l : [{ text: i === lines.length - 1 ? ' and ' : ', ' }, ...l]))
+  if (lines.length > LINE_FIELDS) parts.push({ text: ` and ${lines.length - LINE_FIELDS} more` })
+  return change.undo_of ? { kind: 'undone', parts: [{ text: 'took a change back: ' }, ...parts] } : { kind, parts }
+}
+
 /** Can the page offer Undo on this change? (The server decides; this only hides what it would refuse.) */
 export function canOfferUndo(change: Pick<DataChange, 'changes' | 'undo_of' | 'undone_at'>): boolean {
   if (change.undo_of || change.undone_at) return false

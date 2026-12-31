@@ -65,9 +65,33 @@ function dateMatches(value: unknown, f: ViewFilter, now: number): boolean {
   }
 }
 
+/** More than, less than and between, of a number. Null: not one of those. */
+function numberMatches(n: number, f: ViewFilter): boolean | null {
+  const v = f.value
+  if (f.operator === 'between' && v && typeof v === 'object' && !Array.isArray(v) && 'from' in v) {
+    const [from, to] = [Number(v.from), Number(v.to)]
+    return (!Number.isFinite(from) || n >= from) && (!Number.isFinite(to) || n <= to)
+  }
+  const than = typeof v === 'number' || (typeof v === 'string' && v.trim()) ? Number(v) : NaN
+  if (!Number.isFinite(than)) return null
+  switch (f.operator) {
+    case 'gt': return n > than
+    case 'gte': return n >= than
+    case 'lt': return n < than
+    case 'lte': return n <= than
+    default: return null
+  }
+}
+
 /** Whether a row passes one filter. `dateFields` are read as dates; an operator this module doesn't know lets the row through. */
 export function localRowMatches(row: LocalRow, f: ViewFilter, dateFields: ReadonlySet<string>, now = Date.now()): boolean {
   if (dateFields.has(f.field)) return dateMatches(row[f.field], f, now)
+  if (typeof row[f.field] === 'number') {
+    const ok = numberMatches(row[f.field] as number, f)
+    if (ok !== null) return ok
+  }
+  // No number is neither more nor less than one.
+  if (row[f.field] == null && ['gt', 'gte', 'lt', 'lte', 'between'].includes(f.operator)) return false
   const have = valuesOf(row, f.field)
   const want = asList(f.value)
   switch (f.operator) {

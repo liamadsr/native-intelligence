@@ -34,7 +34,7 @@ describe('HomeRoadmap', () => {
   it('renders the board: Now, Next and Later, each item linked, with what it is', () => {
     const html = render(buildRoadmap(issues))
     expect(html).toContain('What we’re building')
-    expect(html).toContain('Vote on what matters to you')
+    expect(html).toContain('Tell us what would help you most.')
     for (const column of ['>Now<', '>Next<', '>Later<']) expect(html).toContain(column)
     for (const title of ['Shared team inbox', 'Offline notes', 'Calendar sharing', 'Spreadsheet import', 'Kiosk mode']) expect(html).toContain(title)
     expect(html).toContain('href="https://github.com/example/repo/issues/31"')

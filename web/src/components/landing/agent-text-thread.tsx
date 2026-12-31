@@ -4,10 +4,10 @@
  * The landing page's picture of the agent reaching a person away from the
  * app: a text thread on their phone, played out as it would arrive. The
  * agent types, its message lands, the person answers yes, the agent types
- * again and says it is done; later it sends a heads-up. Then the thread
- * rests, clears and plays again.
+ * again and says it is done; later the person asks it something and it
+ * answers. Then the thread rests, clears and plays again.
  *
- * Made up (the page's usual cast), but every beat is how the product works
+ * Made up (the flower shop of the day below it, hero-day-events.ts), but every beat is how the product works
  * today: the agent texts the person's verified phone when they are away
  * (lib/reach), asks for a plain yes or no before anything leaves the
  * workspace (lib/sms/approvals.ts), does it once they answer, and holds
@@ -31,14 +31,14 @@
  * thread, still. Decorative, so it is hidden from assistive technology.
  */
 import {
-  Building2,
   Calendar,
   ChevronLeft,
   ChevronRight,
-  FileText,
+  ListChecks,
   Mail,
   Mic,
   Plus,
+  Send,
   type LucideIcon,
 } from 'lucide-react'
 import { useEffect, useState } from 'react'
@@ -55,18 +55,19 @@ interface Message {
 const THREAD: readonly Message[] = [
   {
     from: 'agent',
-    time: '15:50',
-    text: 'Lena asked to move Thursday’s call. Offer her Friday at 10:00? Reply yes or no.',
+    time: '9:12 AM',
+    text: 'Harbor Hotel wants Thursday’s delivery moved to Friday morning. Should I tell Dana that Friday works? Reply yes or no.',
   },
-  { from: 'you', text: 'Yes' },
+  { from: 'you', text: 'yes' },
+  { from: 'agent', text: 'Sent. Friday is on your calendar.' },
+  {
+    from: 'you',
+    time: '4:40 PM',
+    text: 'what do i still owe people this week',
+  },
   {
     from: 'agent',
-    text: 'Done. The invite is with Lena, and the Northwind deal has the new date.',
-  },
-  {
-    from: 'agent',
-    time: '16:40',
-    text: 'Your 17:00 with Marcus starts in 20 minutes. I put the prep in the app.',
+    text: 'Two things. The Henderson wedding quote by Thursday, and centerpiece photos for Ruth.',
   },
 ]
 
@@ -84,7 +85,7 @@ const BESIDE: readonly {
     top: '24%',
     after: 0,
     icon: Mail,
-    title: 'Lena’s email',
+    title: 'Harbor Hotel’s email',
     detail: 'Asked to move Thursday',
   },
   {
@@ -93,31 +94,31 @@ const BESIDE: readonly {
     after: 0,
     icon: Calendar,
     title: 'Your calendar',
-    detail: 'Friday 10:00 is free',
+    detail: 'Friday morning is free',
   },
   {
     side: 'right',
-    top: '50%',
+    top: '42%',
+    after: 3,
+    icon: Send,
+    title: 'Reply sent',
+    detail: 'To Dana at Harbor Hotel',
+  },
+  {
+    side: 'right',
+    top: '58%',
     after: 3,
     icon: Calendar,
-    title: 'Invite sent',
-    detail: 'Lena · Friday 10:00',
+    title: 'Harbor Hotel delivery',
+    detail: 'Moved to Friday morning',
   },
   {
     side: 'right',
-    top: '66%',
-    after: 3,
-    icon: Building2,
-    title: 'Northwind deal',
-    detail: 'Next call moved to Friday',
-  },
-  {
-    side: 'right',
-    top: '82%',
-    after: 4,
-    icon: FileText,
-    title: 'Prep for Marcus',
-    detail: 'Ready before your 17:00',
+    top: '78%',
+    after: 5,
+    icon: ListChecks,
+    title: 'Your to-dos',
+    detail: 'Two still open this week',
   },
 ]
 
@@ -126,12 +127,13 @@ const BESIDE: readonly {
 // the message is about to land.
 const FRAMES: readonly { shown: number; typing: boolean; hold: number }[] = [
   { shown: 0, typing: true, hold: 1500 },
-  { shown: 1, typing: false, hold: 1900 },
+  { shown: 1, typing: false, hold: 2300 },
   { shown: 2, typing: false, hold: 900 },
   { shown: 2, typing: true, hold: 1100 },
-  { shown: 3, typing: false, hold: 2000 },
-  { shown: 3, typing: true, hold: 1100 },
-  { shown: 4, typing: false, hold: 4200 },
+  { shown: 3, typing: false, hold: 2200 },
+  { shown: 4, typing: false, hold: 1100 },
+  { shown: 4, typing: true, hold: 1300 },
+  { shown: 5, typing: false, hold: 4600 },
 ]
 
 // The phone's own colours, light and dark: this is a picture of the Messages
@@ -239,7 +241,7 @@ export function AgentTextThread() {
             <span className="absolute top-2.5 left-1/2 h-[1.65rem] w-[5.6rem] -translate-x-1/2 rounded-full bg-black" />
             {/* Status bar. */}
             <div className="flex items-center justify-between px-7 pt-3.5 pb-2 text-[14px] font-semibold">
-              <span>15:50</span>
+              <span>4:40</span>
               <span className="flex items-center gap-1.5">
                 <span className="flex items-end gap-[2px]">
                   {[4, 6, 8, 10].map((h) => (
@@ -264,7 +266,7 @@ export function AgentTextThread() {
               />
               <div className="flex flex-col items-center">
                 <img
-                  src="/brand/ni-app-icon.png"
+                  src="/brand/ni-app-icon.svg"
                   alt=""
                   className="h-11 w-11 rounded-full"
                 />
@@ -276,8 +278,8 @@ export function AgentTextThread() {
             </div>
 
             {/* A fixed height, so the page never moves as the thread fills. */}
-            <ul className="flex h-[30rem] flex-col justify-end gap-1.5 overflow-hidden px-4 pt-3 pb-2">
-              {THREAD.slice(0, now.shown).map((message) => (
+            <ul className="flex h-[33rem] flex-col justify-end gap-1.5 overflow-hidden px-4 pt-3 pb-2">
+              {THREAD.slice(0, now.shown).map((message, i) => (
                 <li
                   key={message.text}
                   className={`ni-thread-in flex flex-col ${message.from === 'you' ? 'items-end' : 'items-start'}`}
@@ -295,7 +297,8 @@ export function AgentTextThread() {
                   >
                     {message.text}
                   </span>
-                  {message.from === 'you' && (
+                  {/* As the phone does it: under the last text you sent. */}
+                  {message.from === 'you' && !THREAD.slice(i + 1, now.shown).some((later) => later.from === 'you') && (
                     <span className="mt-0.5 pr-1 text-[10px] font-medium text-black/40 dark:text-white/40">
                       Delivered
                     </span>

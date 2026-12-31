@@ -208,3 +208,23 @@ describe('the app rail’s bar on the account (rail_pages)', () => {
     expect(hoisted.updateUserById).not.toHaveBeenCalled()
   })
 })
+
+describe('the look of the agent’s orb on the account (agent_orb)', () => {
+  const look = { color: 'violet', hat: 'beret', wear: 'teal' }
+
+  it('reports a saved look, and null for an account that never picked one', async () => {
+    expect((await body(await GET())).agent_orb).toBeNull()
+    signedIn({ agent_orb: look })
+    expect((await body(await GET())).agent_orb).toEqual(look)
+  })
+
+  it('saves it, that key alone, without what it does not know', async () => {
+    expect((await PATCH(patchReq({ agent_orb: { ...look, glasses: 'shades' } }))).status).toBe(200)
+    expect(hoisted.updateUserById).toHaveBeenCalledWith('user-1', { user_metadata: { agent_orb: look } })
+  })
+
+  it('refuses what is no look', async () => {
+    for (const bad of ['violet', null, [look]]) expect((await PATCH(patchReq({ agent_orb: bad }))).status).toBe(400)
+    expect(hoisted.updateUserById).not.toHaveBeenCalled()
+  })
+})

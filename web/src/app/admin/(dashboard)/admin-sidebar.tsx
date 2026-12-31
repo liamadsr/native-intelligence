@@ -30,7 +30,7 @@ const navItems = [
   { href: '/admin/ai-usage', label: 'AI Usage', icon: Cpu },
   { href: '/admin/decisions', label: 'Jev Performance', icon: Gauge },
   { href: '/admin/evals', label: 'Evals', icon: FlaskConical },
-  { href: '/admin/ai-plans', label: 'AI Plans', icon: Layers },
+  { href: '/admin/ai-plans', label: 'Plans and prices', icon: Layers },
   { href: '/admin/feature-requests', label: 'Feature Requests', icon: Lightbulb },
   { href: '/admin/support-chat', label: 'Support Chat', icon: LifeBuoy },
 ]

@@ -13,7 +13,7 @@ import { act, createElement as h } from 'react'
 import { getEdition, withEffectiveSurface, type EditionDefinition } from '@/lib/editions/manifest'
 import { OPEN_CARD_EVENT, type OpenCardRequest } from '@/lib/chat-cards/open-card'
 import { holdFrontCard } from '@/components/chat-cards/front-card'
-import { CardHistory } from '@/components/chat-cards/card-history'
+import { appTrail, type TrailPlace } from '@/lib/navigation/app-trail'
 import { __resetSelectedPlaceForTests } from '../selected-place'
 import { GROUP_LAST_PAGE_KEY, __resetPageGroupsForTests } from '../page-groups'
 import { CARD_PAGES } from '@/lib/chat-cards/page-menu'
@@ -211,7 +211,7 @@ describe('the app rail', () => {
     expect(order()).toEqual(['workspace', 'search'])
   })
 
-  it('ends the header with Back and Forward for the page in front, after Search and Recent, as a group (Liam, 11-21)', async () => {
+  it('ends the header with Back and Forward for the whole app, after Search and Recent, as a group (Liam, 11-21)', async () => {
     await render()
     const header = container.querySelector<HTMLElement>('[data-app-rail-header]')!
     act(() => setPagePanelContent(true))
@@ -221,30 +221,41 @@ describe('the app rail', () => {
     expect(item('page-panel')!.compareDocumentPosition(group) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     const back = () => header.querySelector<HTMLButtonElement>('[data-testid="rail-back"]')!
     const forward = () => header.querySelector<HTMLButtonElement>('[data-testid="rail-forward"]')!
-    // The chat in front: both in their place, off.
+    // Nowhere been yet: both in their place, off.
     expect(back().disabled).toBe(true)
     expect(forward().disabled).toBe(true)
-    // A page in front with a step behind it: Back walks its history, then Forward.
-    // Two steps (pushes in one task merge into one).
-    const tick = () => new Promise((resolve) => queueMicrotask(() => resolve(null)))
-    const history = new CardHistory()
-    history.push('place', 'a')
+    // A page opened from Home: Back names Home and works there too, then Forward names the page.
+    const tick = () => act(async () => void (await new Promise((resolve) => setTimeout(resolve, 0))))
+    const home: TrailPlace = { kind: 'home', chat: { kind: 'agent' } }
+    let place: TrailPlace = home
+    act(() =>
+      appTrail.start(
+        {
+          read: () => ({ workspaceId: 'ws-1', place }),
+          show: async (step) => {
+            place = step.place
+            return true
+          },
+          blocked: () => false,
+          chatMoves: () => 0,
+          rail: () => 'home',
+        },
+        { browser: false },
+      ),
+    )
+    appTrail.notePress()
+    place = { kind: 'card', cardId: 'card-1', spec: { kind: 'docs', title: 'Docs' } as unknown as CardSpec }
+    appTrail.note()
     await tick()
-    history.push('place', 'b')
-    await tick()
-    act(() => {
-      releases.push(holdFrontCard({ id: 'card-1', spec: { kind: 'docs', title: 'Docs' } as unknown as CardSpec, history, close: () => {} }))
-    })
     expect(back().disabled).toBe(false)
+    expect(back().getAttribute('aria-label')).toBe('Back to Home')
     expect(forward().disabled).toBe(true)
     act(() => back().click())
-    expect(history.read('place', () => '')).toBe('a')
-    expect(forward().disabled).toBe(false)
-    act(() => forward().click())
-    expect(history.read('place', () => '')).toBe('b')
-    // The page put away: off again.
-    act(() => releases.pop()!())
+    await tick()
+    expect(place).toBe(home)
     expect(back().disabled).toBe(true)
+    expect(forward().getAttribute('aria-label')).toBe('Forward to Docs')
+    act(() => appTrail.reset())
   })
 
   it('floats one bar like Miro’s toolbar ("one big bar instead of four"), a hairline between its groups, with the panels’ glass', async () => {

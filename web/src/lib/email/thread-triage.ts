@@ -53,6 +53,12 @@ export interface ThreadChange {
   addLabels?: string[]
   removeLabels?: string[]
   mute?: boolean
+  /**
+   * true: from the inbox to the mailbox's own Spam; false: from Spam back to
+   * the inbox. Only Mail's junk uses it (./junk.ts): no tool and no route
+   * offers it, and nothing is ever deleted.
+   */
+  spam?: boolean
 }
 
 export type ThreadTriageStatus = 'changed' | 'unchanged' | 'not_found' | 'failed'
@@ -72,8 +78,8 @@ export interface ThreadTriageOutcome {
   unknownLabels?: string[]
   /** A failure because the thread is in Trash or Spam (it is gone, not a retry). */
   trashed?: true
-  /** Left alone: the thread is starred or flagged and the call keeps starred mail (ChangeOptions.skipStarred). */
-  kept?: 'starred'
+  /** Left alone: the thread is starred or flagged and the call keeps starred mail (ChangeOptions.skipStarred), or holds more than the message asked for (onlyMessage). */
+  kept?: 'starred' | 'more'
   /**
    * The thread isn't in the inbox at all, and the index now says so (Liam,
    * 11-24: Incoming's Done said "That email could not be archived" and the
@@ -142,7 +148,7 @@ export function failureOf(err: unknown, provider: 'google' | 'microsoft'): { err
     return { error: `${name} refused the change (error ${httpStatus}).`, reason: 'refused', httpStatus, ...(err.code ? { code: err.code } : {}) }
   }
   const message = err instanceof Error ? err.message : ''
-  if (/has no (Archive|Inbox) folder/.test(message)) return { error: `${message}.`, reason: 'no_folder' }
+  if (/has no (Archive|Inbox|Junk) folder/.test(message)) return { error: `${message}.`, reason: 'no_folder' }
   return { error: message || `${name} refused the change.`, reason: 'unknown' }
 }
 
@@ -155,6 +161,8 @@ export interface ChangeOptions {
    * morning tidy (./auto-archive.ts) never archives what the person marked.
    */
   skipStarred?: boolean
+  /** Leave the thread as it is unless this message is all there is of it. */
+  onlyMessage?: string
 }
 
 /** Label names the flags own: archive, read and star, never labels. Trash and Spam are never touched. */
@@ -179,6 +187,8 @@ interface ThreadState {
   /** The thread's labels, by lowercased name. */
   labels: ReadonlySet<string>
   muted: boolean
+  /** Some of it is in Spam. */
+  inSpam?: boolean
 }
 
 /** The part of `change` that changes this thread, and its inverse. Pure. */
@@ -193,6 +203,10 @@ export function effectiveChange(state: ThreadState, change: ThreadChange): { app
   } else if (archive === false && !state.inInbox && state.archived) {
     applied.archive = false
     undo.archive = true
+  }
+  if (change.spam === true ? state.inInbox : change.spam === false && state.inSpam) {
+    applied.spam = change.spam
+    undo.spam = !change.spam
   }
   if (change.mute !== undefined && change.mute !== state.muted) {
     applied.mute = change.mute
@@ -390,6 +404,7 @@ async function gmailThreadState(
     archived: !ids.has('INBOX'),
     unread: ids.has('UNREAD'),
     starred: ids.has('STARRED'),
+    inSpam: ids.has('SPAM'),
     labels: await labelNames(ids),
   }
 }
@@ -406,6 +421,10 @@ async function applyGmail(
   const remove: string[] = []
   if (applied.archive === true) remove.push('INBOX')
   if (applied.archive === false) add.push('INBOX')
+  if (applied.spam !== undefined) {
+    ;(applied.spam ? add : remove).push('SPAM')
+    ;(applied.spam ? remove : add).push('INBOX')
+  }
   if (applied.read === true) remove.push('UNREAD')
   if (applied.star === false) remove.push('STARRED')
   for (const name of applied.addLabels ?? []) add.push(await labelId(name, true))
@@ -445,6 +464,8 @@ interface OutlookFolders {
   archive: string | null
   deleted: string | null
   sent: string | null
+  /** Junk Email: read only for a change to or from it. */
+  junk?: string | null
 }
 
 async function outlookFolderId(token: string, wellKnown: string): Promise<string | null> {
@@ -456,12 +477,12 @@ async function outlookFolderId(token: string, wellKnown: string): Promise<string
 }
 
 /** The mailbox's well-known folders, read one after another (Graph takes a few requests at once per mailbox). */
-async function outlookFolders(token: string): Promise<OutlookFolders> {
+async function outlookFolders(token: string, withJunk = false): Promise<OutlookFolders> {
   const inbox = await outlookFolderId(token, 'inbox')
   const archive = await outlookFolderId(token, 'archive')
   const deleted = await outlookFolderId(token, 'deleteditems')
   const sent = await outlookFolderId(token, 'sentitems')
-  return { inbox, archive, deleted, sent }
+  return { inbox, archive, deleted, sent, ...(withJunk ? { junk: await outlookFolderId(token, 'junkemail') } : {}) }
 }
 
 /**
@@ -509,6 +530,7 @@ function outlookThreadState(messages: GraphMessageMeta[], folders: OutlookFolder
     archived: !!folders.archive && messages.some((m) => m.parentFolderId === folders.archive),
     unread: received.some((m) => m.isRead === false),
     starred: messages.some((m) => m.flag?.flagStatus === 'flagged'),
+    inSpam: !!folders.junk && messages.some((m) => m.parentFolderId === folders.junk),
     labels: new Set(messages.flatMap((m) => m.categories ?? []).map((c) => c.toLowerCase())),
   }
 }
@@ -540,7 +562,8 @@ async function applyOutlook(
   onNewestMoved?: (id: string) => void,
 ): Promise<string | null> {
   if (applied.archive === true && !folders.archive) throw new Error('This mailbox has no Archive folder')
-  if (applied.archive === false && !folders.inbox) throw new Error('This mailbox has no Inbox folder')
+  if ((applied.archive === false || applied.spam === false) && !folders.inbox) throw new Error('This mailbox has no Inbox folder')
+  if (applied.spam === true && !folders.junk) throw new Error('This mailbox has no Junk folder')
   const notDrafts = messages.filter((m) => !m.isDraft)
   const newest = notDrafts[0]
   // Unread goes on the newest message the person received, never their own sent one.
@@ -566,12 +589,17 @@ async function applyOutlook(
   for (const [id, fields] of patches) await graphCall(token, `messages/${encodeURIComponent(id)}`, 'PATCH', fields, onWrite)
 
   // Moves last: a Graph message id is folder-scoped, so a moved message keeps no id the patches could use.
-  const from = applied.archive === true ? folders.inbox : applied.archive === false ? folders.archive : null
+  const [from, to] =
+    applied.spam === true ? [folders.inbox, 'junkemail']
+    : applied.spam === false ? [folders.junk, 'inbox']
+    : applied.archive === true ? [folders.inbox, 'archive']
+    : applied.archive === false ? [folders.archive, 'inbox']
+    : [null, '']
   let newestMovedTo: string | null = null
   if (from) {
     for (const m of messages) {
       if (m.parentFolderId !== from) continue
-      const moved = await graphCall(token, `messages/${encodeURIComponent(m.id)}/move`, 'POST', { destinationId: applied.archive ? 'archive' : 'inbox' }, onWrite)
+      const moved = await graphCall(token, `messages/${encodeURIComponent(m.id)}/move`, 'POST', { destinationId: to }, onWrite)
       if (m.id === messages[0].id && typeof moved?.id === 'string' && moved.id) {
         newestMovedTo = moved.id
         onNewestMoved?.(moved.id)
@@ -660,9 +688,15 @@ async function indexRows(db: SupabaseClient, userId: string, threadId: string, a
 async function updateIndexRows(userId: string, threadId: string, accountId: string | null, applied: ThreadChange, newestMessageId: string | null, historyId: string | null = null): Promise<void> {
   const patch: Record<string, unknown> = {}
   if (applied.archive !== undefined) Object.assign(patch, { folder: applied.archive ? 'archive' : 'inbox' }, localArchivePatch(applied.archive, historyId))
+  // Out of the inbox as an archive is: a sync that read the mailbox before can't put it back.
+  if (applied.spam !== undefined) Object.assign(patch, { folder: applied.spam ? 'spam' : 'inbox' }, localArchivePatch(applied.spam, historyId))
   if (applied.read !== undefined) patch.is_unread = !applied.read
   if (applied.star !== undefined) patch.is_starred = applied.star
   if (newestMessageId) patch.provider_message_id = newestMessageId
+  // Judged already: nothing to answer. Said here, since a caller that names the message has only its old id.
+  if (applied.spam) patch.needs_reply = false
+  // The mark that sent it there is about this message, under whatever id it has now.
+  if (newestMessageId && applied.spam) patch.trust_message_id = newestMessageId
   if (!Object.keys(patch).length) return
   const { error, count } = await indexRows(getServiceClient(), userId, threadId, accountId, patch)
   // The mailbox changed; the next sync writes the row if this didn't.
@@ -687,10 +721,10 @@ class TriageCall {
   private folders = new Map<string, Promise<OutlookFolders>>()
   private queues = new Map<string, Promise<unknown>>()
 
-  outlookFolders(key: string, token: string): Promise<OutlookFolders> {
+  outlookFolders(key: string, token: string, withJunk: boolean): Promise<OutlookFolders> {
     let folders = this.folders.get(key)
     if (!folders) {
-      folders = outlookFolders(token)
+      folders = outlookFolders(token, withJunk)
       this.folders.set(key, folders)
       folders.catch(() => this.folders.delete(key))
     }
@@ -743,6 +777,7 @@ async function changeInMailbox(
   let state: Omit<ThreadState, 'muted'>
   let apply: (applied: ThreadChange, onWrite: OnWrite, onNewestMoved: (id: string) => void) => Promise<string | null>
   const unknownLabels: string[] = []
+  let held: ReadonlyArray<{ id: string }>
   /** Gmail's historyId for the thread as last read or changed here: what the archive mark records. */
   let historyId: string | null = null
 
@@ -750,10 +785,11 @@ async function changeInMailbox(
     const read = await gmailThreadMessages(mailbox.token, threadId)
     if ('absent' in read) return read
     const messages = read.messages
+    held = messages
     historyId = read.historyId
     if (messages.every((m) => (m.labelIds ?? []).some((l) => l === 'TRASH' || l === 'SPAM'))) {
       const spam = messages.every((m) => (m.labelIds ?? []).includes('SPAM'))
-      return inTrash(userId, mailbox, threadId, change, spam ? 'spam' : 'trash')
+      if (!spam || change.spam === undefined) return inTrash(userId, mailbox, threadId, change, spam ? 'spam' : 'trash')
     }
     const wantsLabels = !!(change.addLabels?.length || change.removeLabels?.length)
     state = await gmailThreadState(messages, async (ids) => {
@@ -774,14 +810,16 @@ async function changeInMailbox(
       return null
     }
   } else {
-    const folders = await call.outlookFolders(key, mailbox.token)
+    const folders = await call.outlookFolders(key, mailbox.token, change.spam !== undefined)
     const messages = await readOutlookConversation(mailbox.token, threadId, folders)
     if (messages === 'trash') return inTrash(userId, mailbox, threadId, change, 'trash')
     if (!Array.isArray(messages)) return messages
+    held = messages
     state = outlookThreadState(messages, folders)
     apply = (applied, onWrite, onNewestMoved) => applyOutlook(mailbox.token, messages, folders, applied, onWrite, onNewestMoved)
   }
   if (call.options.skipStarred && state.starred) return { threadId, status: 'unchanged', account: mailbox.email, kept: 'starred' }
+  if (call.options.onlyMessage !== undefined && (held.length !== 1 || held[0].id !== call.options.onlyMessage)) return { threadId, status: 'unchanged', account: mailbox.email, kept: 'more' }
 
   const muted = change.mute !== undefined ? await isMuted(userId, mailbox, threadId) : false
   if (muted === null) return { threadId, status: 'failed', account: mailbox.email, provider: mailbox.provider, reason: 'unknown', error: MUTE_UNAVAILABLE }
@@ -797,6 +835,7 @@ async function changeInMailbox(
     const archive = change.mute === true ? true : change.archive
     if (archive === true && !state.inInbox) await updateIndexRows(userId, threadId, mailbox.accountId, { archive: true }, null, historyId)
     else if (archive === false && state.inInbox) await updateIndexRows(userId, threadId, mailbox.accountId, { archive: false }, null)
+    if (change.spam !== undefined) await updateIndexRows(userId, threadId, mailbox.accountId, state.inSpam && change.spam ? { spam: true } : { archive: !state.inInbox }, null, historyId)
     return { threadId, status: 'unchanged', account: mailbox.email, ...known }
   }
 

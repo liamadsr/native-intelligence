@@ -44,6 +44,8 @@ interface ViewSettingsPopoverProps {
   lockedScopeFields?: Set<string>
   /** The layout is picked in the card's header island (view-layout-switcher.tsx): no toggle here too. */
   hideLayout?: boolean
+  /** The page's own section, after the settings (a table's fields, Mail's lanes). */
+  extra?: React.ReactNode
 }
 
 function SettingsRow({ label, children }: { label: string; children: React.ReactNode }) {
@@ -55,7 +57,7 @@ function SettingsRow({ label, children }: { label: string; children: React.React
   )
 }
 
-export function ViewSettingsPopover({ config, entityType, onChange, lockedScopeFields, graphAvailable = false, hideLayout = false }: ViewSettingsPopoverProps) {
+export function ViewSettingsPopover({ config, entityType, onChange, lockedScopeFields, graphAvailable = false, hideLayout = false, extra }: ViewSettingsPopoverProps) {
   /**
    * On a canvas, grouping / sub-grouping / ordering / display properties are
    * not "disabled" — they are MEANINGLESS, and each for its own reason.
@@ -134,7 +136,7 @@ export function ViewSettingsPopover({ config, entityType, onChange, lockedScopeF
         </TooltipTrigger>
         <TooltipContent>View settings</TooltipContent>
       </Tooltip>
-      <PopoverContent className="w-72 p-0" align="end">
+      <PopoverContent className={cn('w-72 p-0', !!extra && 'max-h-[var(--radix-popover-content-available-height)] overflow-y-auto')} align="end">
         <div className="p-3 space-y-4">
           {/* Layout toggle: the layouts view-layouts.ts offers (the header
               island's switcher has them instead where there is one). */}
@@ -349,6 +351,12 @@ export function ViewSettingsPopover({ config, entityType, onChange, lockedScopeF
             })}
           </div>
           </>}
+          {extra && (
+            <>
+              <Separator />
+              {extra}
+            </>
+          )}
         </div>
       </PopoverContent>
     </Popover>

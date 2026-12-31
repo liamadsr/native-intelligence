@@ -139,6 +139,8 @@ export interface CreateNotificationParams {
     | 'github_pr'
     // A comment on an uploaded file opens the file (migration 711).
     | 'attachment'
+    // A comment on a deal or a table's row opens that row (migration 754).
+    | 'data_row'
   targetId?: string
   contextType?: string
   contextId?: string

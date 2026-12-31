@@ -77,8 +77,7 @@ export function useForYouEntries(): readonly ColumnEntry[] {
 
 /**
  * The Code view's For you: a coding agent's work waiting on your review
- * (isCodingEntry), newest first. Its count is the Code tab's dot
- * (composer-code-controls.tsx) and, on Code, the top bar's For you button's.
+ * (isCodingEntry), newest first. Its count is, on Code, the top bar's For you button's.
  * No drafts: an email draft is never coding work.
  */
 export function useCodeForYouEntries(): readonly ColumnEntry[] {

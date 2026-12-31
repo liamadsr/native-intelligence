@@ -34,7 +34,7 @@ vi.mock('../email-trust', async (importOriginal) => ({
   EMAIL_TRUST_ENFORCE: true,
 }))
 
-import { markThreadTrust, trustMarkFor } from '../email-trust'
+import { checkThreadTrust, markThreadTrust, trustMarkFor } from '../email-trust'
 import { shouldSkipAutomaticReply } from '../email-reply-gate'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
@@ -135,5 +135,53 @@ describe('the reply gate with email.trust enforced', () => {
     expect(mock.decide.mock.calls[0][1]).toMatchObject({ trustOnly: true })
     expect(mock.decide.mock.calls[0][2]).toMatchObject({ mode: 'enforce' })
     expect(trustWrites()).toHaveLength(1)
+  })
+})
+
+describe('checkThreadTrust (mail about to be shown as important)', () => {
+  const read = { mailbox: 'me@example.com', threadId: 'thread', revision: 'm1', messages: [] }
+  const check = () => checkThreadTrust(fakeDb() as unknown as SupabaseClient, { userId: 'u', workspaceId: 'ws', accountId: 'account', runId: 'r', read })
+
+  it('asks the trust questions alone, and marks phishing as the reply gate does', async () => {
+    mock.decide.mockResolvedValue(verdict('phishing', null))
+    expect(await check()).toBe('suspicious')
+    expect(mock.decide.mock.calls.at(-1)![1]).toMatchObject({ trustOnly: true, complete: false, revision: 'm1' })
+    expect(trustWrites().at(-1)!.values).toMatchObject({ trust: 'suspicious', trust_message_id: 'm1' })
+  })
+
+  it('says when it could not be asked; an unsure answer changes nothing', async () => {
+    mock.writes.length = 0
+    mock.decide.mockResolvedValue({ status: 'escalate', reason: 'timeout' })
+    expect(await check()).toBe('unread')
+    mock.decide.mockRejectedValue(new Error('down'))
+    expect(await check()).toBe('unread')
+    mock.decide.mockResolvedValue(verdict('uncertain', null))
+    expect(await check()).toBeNull()
+    expect(trustWrites()).toEqual([])
+  })
+})
+
+describe('with Mail’s lanes on', () => {
+  it('sends a suspicious thread to Spam once marked, and leaves one the person said isn’t junk', async () => {
+    vi.resetModules()
+    vi.doMock('@/lib/email/mail-lanes-flag', () => ({ mailLanesOn: () => true }))
+    const moveJunk = vi.fn(async () => true)
+    vi.doMock('@/lib/email/junk', () => ({ moveJunk, saidNotJunk: (r: { trust?: unknown; trust_message_id?: unknown }, id: string | null) => !r.trust && !!id && r.trust_message_id === id }))
+    const { markThreadTrust: mark } = await vi.importActual<typeof import('../email-trust')>('../email-trust')
+    const { memoryDb } = await import('@/test/memory-db')
+    const row = { id: 'i', user_id: 'u', account_id: 'box', provider_thread_id: 't', workspace_id: 'w', from_email: 'help@acct.example', trust: null, trust_message_id: null as string | null }
+    const tables = { email_thread_index: [row] as Array<Record<string, unknown>> }
+    const ask = (trust: 'suspicious' | 'injection', messageId: string) => mark(memoryDb(tables), { userId: 'u', accountId: 'box', providerThreadId: 't', trust, messageId, inferenceId: null })
+    expect(await ask('injection', 'm1')).toBe(true)
+    expect(moveJunk).not.toHaveBeenCalled()
+    expect(await ask('suspicious', 'm1')).toBe(true)
+    expect(moveJunk).toHaveBeenCalledWith(expect.anything(), { userId: 'u', workspaceId: 'w', threadId: 't', messageId: 'm1' })
+    Object.assign(tables.email_thread_index[0], { trust: null, trust_message_id: 'm1' })
+    expect(await ask('suspicious', 'm1')).toBe('not_junk')
+    expect(tables.email_thread_index[0].trust).toBeNull()
+    expect(await ask('suspicious', 'm2')).toBe(true)
+    expect(moveJunk).toHaveBeenCalledTimes(2)
+    vi.doUnmock('@/lib/email/mail-lanes-flag')
+    vi.doUnmock('@/lib/email/junk')
   })
 })

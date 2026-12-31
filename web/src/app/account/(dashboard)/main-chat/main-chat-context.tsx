@@ -239,12 +239,12 @@ export function MainChatProvider({ children }: { children: React.ReactNode }) {
         params.delete(CODING_CHAT_DEEP_LINK)
         params.delete(DEEP_LINK_WORKSPACE)
         const rest = params.toString()
-        window.history.replaceState({}, '', window.location.pathname + (rest ? `?${rest}` : ''))
+        window.history.replaceState(window.history.state, '', window.location.pathname + (rest ? `?${rest}` : ''))
       }
       const link = codeChat ? null : deepLinkCard(params)
       if (!link && tookExport && !codeChat) {
         const rest = params.toString()
-        window.history.replaceState({}, '', window.location.pathname + (rest ? `?${rest}` : ''))
+        window.history.replaceState(window.history.state, '', window.location.pathname + (rest ? `?${rest}` : ''))
       }
       if (link) {
         // A link naming its workspace waits for the real id, which says whether it is another one to switch to.
@@ -254,7 +254,7 @@ export function MainChatProvider({ children }: { children: React.ReactNode }) {
         for (const extra of link.also ?? []) params.delete(extra)
         params.delete(DEEP_LINK_WORKSPACE)
         const rest = params.toString()
-        window.history.replaceState({}, '', window.location.pathname + (rest ? `?${rest}` : ''))
+        window.history.replaceState(window.history.state, '', window.location.pathname + (rest ? `?${rest}` : ''))
       }
     } catch {
       // Never let a malformed URL block the boot.

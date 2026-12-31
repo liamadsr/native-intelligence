@@ -41,6 +41,10 @@ export function pageTabClass(active: boolean): string {
 /** A tab's count beside its words (Cases 4): quieter than the words. */
 export const PAGE_TAB_COUNT = 'tabular-nums opacity-60'
 
+/** A count that waits on the person (Mail's Needs you): blue, the app's "yours or new". */
+export const PAGE_TAB_HOT =
+  '-mr-[5px] inline-grid h-[18px] min-w-[18px] place-items-center rounded-full bg-[var(--wide-selected,#dfe9fd)] px-[5px] text-[11px] font-semibold tabular-nums text-[var(--wide-selected-ink,#1a4fc4)] dark:bg-[var(--wide-selected,#1c2f57)] dark:text-[var(--wide-selected-ink,#a9c6ff)]'
+
 /** The "+" beside a list's views: round, the tabs' height. */
 export const PAGE_TAB_ADD =
   'inline-flex size-7 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground'

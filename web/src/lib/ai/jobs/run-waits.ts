@@ -21,6 +21,8 @@
  * engine the job was set to when it began waiting (C13; 'local' when the
  * wait doesn't say).
  */
+import { NEEDS_SEAT_CODE, NEEDS_SEAT_MESSAGE } from '@/lib/billing/free-account'
+import { onFreeAccount } from '@/lib/billing/free-account.server'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { SendEvent } from '@/lib/local-agent/presence'
 import { readDeviceModel } from '@/lib/local-agent/local-model-calls'
@@ -133,6 +135,7 @@ export async function cancelRunWait(svc: Svc, wait: AiJobWaitRow, userId: string
 
 /** Run now: on our models at once (the person's click is the yes), recorded as fallen back from the computer. */
 export async function runRunWaitNow(svc: Svc, wait: AiJobWaitRow, userId: string, deps: { send?: SendEvent } = {}): Promise<WaitActionResult & { agentRunId?: string | null }> {
+  if (await onFreeAccount(userId)) return { ok: false, status: 403, code: NEEDS_SEAT_CODE, message: NEEDS_SEAT_MESSAGE }
   const run = await loadRun(svc, wait)
   if (!run || run.status !== 'queued') {
     const ended = await endWaitForRun(svc, wait, run, userId)

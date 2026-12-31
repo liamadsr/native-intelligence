@@ -9,6 +9,7 @@ import { expireStaleSuggestions, purgeResolvedSuggestions } from '@/lib/suggesti
 import { reapStaleWork, type ReapOutcome } from '@/lib/work/reaper'
 import { readSettledRunDigests } from '@/lib/attention/read-digest'
 import { runReminderPass } from '@/lib/reminders/dispatch'
+import { runFollowUpPass } from '@/lib/email/follow-ups'
 import { agentPausedCache } from '@/lib/work/agent-paused'
 import type { CalendarEventTriggerConfig, FlowAction, ScheduleTriggerConfig } from '@/lib/flows/types'
 
@@ -85,10 +86,12 @@ export async function GET(request: NextRequest) {
   const schedule = await runSchedulePass(supabase, now)
   const calendar = await runCalendarPass(supabase, now)
   const reminders = await runReminderPass(supabase, now)
+  // Emails nobody answered: each is handed on once, to be written up (Mail's follow-ups, migration 752).
+  const followUps = await runFollowUpPass(supabase, now)
   const hygiene = await runQueueHygienePass(supabase, now)
   const work = await runWorkReaperPass(supabase, now)
 
-  return NextResponse.json({ ok: true, schedule, calendar, reminders, hygiene, work })
+  return NextResponse.json({ ok: true, schedule, calendar, reminders, followUps, hygiene, work })
 }
 
 /**

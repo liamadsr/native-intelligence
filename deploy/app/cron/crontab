@@ -6,6 +6,7 @@
 0 * * * * node /app/deploy/app/cron/call.mjs /api/cron/in-app-campaigns
 0 6 * * * node /app/deploy/app/cron/call.mjs /api/cron/renew-email-watches
 0 3 * * * node /app/deploy/app/cron/call.mjs /api/cron/mcp-cleanup
+20 15 * * * node /app/deploy/app/cron/call.mjs /api/cron/billing-notices
 5 0 * * * node /app/deploy/app/cron/call.mjs /api/cron/reset-ai-usage-plans
 0 4 * * * node /app/deploy/app/cron/call.mjs /api/cron/wiki-maintenance
 15 9 * * * node /app/deploy/app/cron/call.mjs /api/cron/weave

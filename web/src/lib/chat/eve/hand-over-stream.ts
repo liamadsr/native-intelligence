@@ -9,12 +9,14 @@
  * `submitted`, which the chat already draws as its thinking state. It polls the
  * turn's state and closes when the turn is answered or ended quiet; the reply
  * is the turn's `home-turn:<row>` message, which the live conversation brings
- * in (held while the chat is busy, merged when this stream closes). A turn that
+ * in (held while the chat is busy, merged when this stream closes). One whose
+ * message waits for the person's computer closes too. A turn that
  * ended without a reply errors the stream with the chat's failure line. Stop
  * (the abort signal) asks the server to stop it and closes. Nothing is ever
  * sent to eve from here, and the message is written once (by the route).
  */
 import type { UIMessageChunk } from 'ai'
+import { AGENT_SETUP_CHANGED_EVENT } from '@/lib/agent-setup/state'
 import { APP_MESSAGE_CTX_MAX_CHARS, APP_MESSAGE_MAX_BYTES, APP_MESSAGE_MAX_CHARS } from '../hand-over-limits'
 
 export const HAND_OVER_ROUTE = '/api/account/chat/hand-over'
@@ -128,6 +130,11 @@ export function handOverStream(
           }
           failures = 0
           if (state.state === 'answered' || state.state === 'quiet') return close()
+          // Kept until the person's computer can take it: the chat says so under the message (components/agent-setup/home-setup.tsx).
+          if (state.state === 'held') {
+            if (typeof window !== 'undefined') window.dispatchEvent(new Event(AGENT_SETUP_CHANGED_EVENT))
+            return close()
+          }
           if (state.state === 'failed') return fail(HAND_OVER_FAILED_COPY)
         }
       })()

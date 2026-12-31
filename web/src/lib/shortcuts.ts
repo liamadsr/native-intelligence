@@ -22,6 +22,7 @@
  */
 import { CREATE_TYPES, type CreateTypeId } from './create/create-types'
 import { CREATE_LETTERS } from './create/create-keys'
+import { mailLanesOn } from './email/mail-lanes-flag'
 
 /** Where a shortcut can fire: anywhere in the app, or only on one page or panel. */
 export type ShortcutScope = 'global' | 'mail' | 'inbox' | 'recents' | 'list' | 'task' | 'page-card' | 'palette' | 'create-menu' | 'composer' | 'editor'
@@ -143,8 +144,8 @@ export const SHORTCUTS_BESIDES_GO_TO: readonly ShortcutDef[] = [
   { id: 'side-panel', keys: ['mod+\\'], label: 'Show or hide the side panel', section: 'General', scope: 'global' },
   { id: 'settings', keys: ['mod+,'], label: 'Settings', section: 'General', scope: 'global' },
   { id: 'record', keys: ['mod+n'], label: 'Start recording', section: 'General', scope: 'global' },
-  { id: 'card-back', keys: ['mod+['], label: 'Back, in the page in front', section: 'General', scope: 'page-card' },
-  { id: 'card-forward', keys: ['mod+]'], label: 'Forward, in the page in front', section: 'General', scope: 'page-card' },
+  { id: 'card-back', keys: ['mod+['], label: 'Back', section: 'General', scope: 'global' },
+  { id: 'card-forward', keys: ['mod+]'], label: 'Forward', section: 'General', scope: 'global' },
   { id: 'group-previous', keys: ['['], label: 'Previous page in the group (Drive, Calendar, Contacts…)', section: 'General', scope: 'global' },
   { id: 'group-next', keys: [']'], label: 'Next page in the group', section: 'General', scope: 'global' },
   // Lists and boards (components/views/unified-view-layout.tsx)
@@ -174,6 +175,17 @@ export const SHORTCUTS_BESIDES_GO_TO: readonly ShortcutDef[] = [
   { id: 'mail-reply-all', keys: ['a'], label: 'Reply all', section: 'Mail', scope: 'mail' },
   { id: 'mail-forward', keys: ['f'], label: 'Forward', section: 'Mail', scope: 'mail' },
   { id: 'mail-send', keys: ['mod+enter'], label: 'Send (in the composer)', section: 'Mail', scope: 'mail' },
+  ...(mailLanesOn()
+    ? ([
+        { id: 'mail-lane', keys: ['1', '2', '3', '4'], label: 'Go to a lane', section: 'Mail', scope: 'mail' },
+        { id: 'mail-open', keys: ['enter'], label: 'Open the email', section: 'Mail', scope: 'mail' },
+        { id: 'mail-undo', keys: ['z'], label: 'Undo the last thing', section: 'Mail', scope: 'mail' },
+        { id: 'mail-move', keys: ['l'], label: 'Move to another lane', section: 'Mail', scope: 'mail' },
+        { id: 'mail-task', keys: ['t'], label: 'Make a task', section: 'Mail', scope: 'mail' },
+        { id: 'mail-star', keys: ['s'], label: 'Star', section: 'Mail', scope: 'mail' },
+        { id: 'mail-keys', keys: ['?'], label: 'Mail’s keys', section: 'Mail', scope: 'mail', overrides: 'shortcuts' },
+      ] satisfies ShortcutDef[])
+    : []),
   { id: 'mail-unread', keys: ['u'], label: 'Mark unread', section: 'Mail', scope: 'mail' },
   // Inbox (components/inbox/inbox-view.tsx; docs/plans/channels-inbox.md)
   { id: 'inbox-next', keys: ['j'], label: 'Next item', section: 'Inbox', scope: 'inbox' },

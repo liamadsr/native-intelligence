@@ -148,6 +148,8 @@ export function DeepLinkHandler() {
             // Use soft navigation to avoid destroying React state
             emitSoftNavigate({ path })
             router.push(path)
+            // Asked from the call window, this one may be behind it or hidden.
+            void import('@tauri-apps/api/core').then(({ invoke }) => invoke('focus_own_window')).catch(() => undefined)
           }
         }))),
       ),

@@ -277,3 +277,179 @@ describe('Draft with AI', () => {
     expect($('[data-compose-ai]')).toBeNull()
   })
 })
+
+describe('the reply card in Mail’s lanes', () => {
+  const wide = (over = {}): Partial<EmailComposerProps> => ({ wide: { followUpDays: 3, nameOf: (e: string) => e.split('@')[0], ...over } as EmailComposerProps['wide'] })
+  const back = () => [...container.querySelectorAll('[data-compose-back]')].map((b) => b.textContent).find((t) => /answer/.test(t ?? ''))
+
+  it('one that asks something comes back if nobody answers, and the send says when', async () => {
+    await render(props(wide()))
+    expect(container.textContent).toContain('Reply to sam')
+    await type('Thanks, all good.')
+    expect(back()).toBe('Bring back if no answer')
+    await type('Does Friday work?')
+    expect(back()).toMatch(/^If no answer, back .+$/)
+    await click('[data-compose-send]')
+    await flush()
+    const [body] = posted('/api/account/email/send')
+    expect(body.follow_up.kind).toBe('follow_up')
+    expect(Date.parse(body.follow_up.until)).toBeGreaterThan(Date.now())
+  })
+  it('one that asks nothing, or with follow-ups off, just goes', async () => {
+    await render(props(wide({ followUpDays: null })))
+    await type('Does Friday work?')
+    await click('[data-compose-send]')
+    await flush()
+    expect(posted('/api/account/email/send')[0]).not.toHaveProperty('follow_up')
+  })
+  it('sent later, it waits from the day it goes', async () => {
+    await render(props(wide()))
+    await type('Does Friday work?')
+    await click('[data-fake-send-later]')
+    await flush()
+    const [body] = posted('/api/account/email/threads/thr-1/return')
+    expect(body).toMatchObject({ kind: 'follow_up', account: 'acct-1' })
+    // Tomorrow, and three days.
+    const goes = new Date(Date.now() + 86_400_000)
+    expect(body.until).toBe(new Date(goes.getFullYear(), goes.getMonth(), goes.getDate() + 3, 8).toISOString())
+  })
+  const DRAFT = { id: 'draft-1', to: [{ email: 'sam@harborline.example' }], cc: [], bcc: [{ email: 'kit@harborline.example' }], subject: 'Re: Pilot scope', bodyHtml: '<p>The 12th works.</p>', bodyText: null }
+  it('the thread’s own draft keeps its Bcc, and is replaced when it goes', async () => {
+    await render(props({ ...wide({ fromDraft: true }), aiDraft: DRAFT }))
+    await click('[data-compose-send]')
+    await flush()
+    expect(posted('/api/account/email/send')[0]).toMatchObject({ bcc: ['kit@harborline.example'], provider_draft_id: 'draft-1' })
+  })
+  it('sent later, the draft it was reviewed from goes from the mailbox', async () => {
+    await render(props({ ...wide({ fromDraft: true }), aiDraft: DRAFT }))
+    await click('[data-fake-send-later]')
+    await flush()
+    expect(posted('/api/account/email/draft/discard')).toEqual([{ thread_id: 'thr-1', draft_id: 'draft-1' }])
+  })
+  it('asked not to come back, it still isn’t after Undo opens it again', async () => {
+    await render(props({ ...wide(), undoMs: 5000 }))
+    await type('Does Friday work?')
+    const kept = () => readComposeDraft(KEY)
+    await act(async () => $<HTMLButtonElement>('[data-compose-back]')!.click())
+    await act(async () => [...document.querySelectorAll<HTMLButtonElement>('[role="option"]')].find((b) => /Don’t/.test(b.textContent ?? ''))!.click())
+    await click('[data-compose-send]')
+    expect(kept()?.back).toBeNull()
+    await act(async () => root.unmount())
+    root = createRoot(container)
+    await render(props(wide()))
+    expect(back()).toBe('Bring back if no answer')
+  })
+  it('on a day, answered or not: it says so, and is sent as a snooze that an answer doesn’t end', async () => {
+    await render(props(wide()))
+    await type('Thanks, all good.')
+    await click('[data-compose-back]')
+    await act(async () => [...document.querySelectorAll<HTMLButtonElement>('[role="option"]')].find((b) => /answered or not/.test(b.textContent ?? ''))!.click())
+    const day = document.querySelector<HTMLInputElement>('[aria-label="Pick a day"]')!
+    const at = new Date(Date.now() + 5 * 86_400_000)
+    at.setHours(9, 0, 0, 0)
+    const local = new Date(at.getTime() - at.getTimezoneOffset() * 60_000).toISOString().slice(0, 16)
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(day, local)
+      day.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await act(async () => [...document.querySelectorAll('button')].find((b) => b.textContent === 'Bring back')!.click())
+    expect($('[data-compose-back]')?.textContent).toMatch(/^Back (?!if)/)
+    // Kept that way too, for Undo and for coming back to it.
+    await new Promise((r) => setTimeout(r, 450))
+    expect(Object.values({ ...localStorage, ...sessionStorage }).some((v) => String(v).includes('"backAlways":true'))).toBe(true)
+    await click('[data-compose-send]')
+    await flush()
+    expect(posted('/api/account/email/send')[0]).toMatchObject({ follow_up: { kind: 'snooze', until: at.toISOString(), sooner: false } })
+  })
+  it('⌘↵ sends from anywhere in the email, and not from the chat beside it', async () => {
+    container.className = 'mo'
+    const chat = document.body.appendChild(document.createElement('button'))
+    await render(props(wide()))
+    await type('Thanks, all good.')
+    const press = (el: Element) => act(async () => void el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', metaKey: true, bubbles: true, cancelable: true })))
+    await press(chat)
+    await flush()
+    expect(posted('/api/account/email/send')).toHaveLength(0)
+    await press(container)
+    await flush()
+    expect(posted('/api/account/email/send')).toHaveLength(1)
+    chat.remove()
+    container.className = ''
+  })
+  it('⌘↵ with the focus nowhere sends only while this Mail is the page in front', async () => {
+    let front = false
+    await render(props(wide({ inFront: () => front })))
+    await type('Thanks, all good.')
+    const press = () => act(async () => void document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', metaKey: true, bubbles: true, cancelable: true })))
+    await press()
+    await flush()
+    expect(posted('/api/account/email/send')).toHaveLength(0)
+    front = true
+    await press()
+    await flush()
+    expect(posted('/api/account/email/send')).toHaveLength(1)
+  })
+  it('⌘↵ in the menu of when it comes back picks a time and sends nothing', async () => {
+    await render(props(wide()))
+    await type('Thanks, all good.')
+    await click('[data-compose-back]')
+    const field = document.querySelector<HTMLInputElement>('.ml-over-field')!
+    await act(async () => void field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', metaKey: true, bubbles: true, cancelable: true })))
+    await flush()
+    expect(posted('/api/account/email/send')).toHaveLength(0)
+    expect(back()).toMatch(/^If no answer, back .+$/)
+  })
+  it('one being scheduled isn’t sent as well', async () => {
+    await render(props({ ...wide({ inFront: () => true }), threadId: 't-1' }))
+    await type('Thanks, all good.')
+    await act(async () => {
+      container.querySelector<HTMLElement>('[data-fake-send-later]')!.click()
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', metaKey: true, bubbles: true, cancelable: true }))
+    })
+    await flush()
+    expect(posted('/api/account/email/scheduled')).toHaveLength(1)
+    expect(posted('/api/account/email/send')).toHaveLength(0)
+  })
+  it('the composer everywhere else asks for nothing to come back', async () => {
+    await render(props())
+    await type('Does Friday work?')
+    await click('[data-compose-send]')
+    await flush()
+    expect(posted('/api/account/email/send')[0]).not.toHaveProperty('follow_up')
+  })
+})
+
+describe('the composer closing before it has kept the last words', () => {
+  it('keeps a reply typed a moment before Back', async () => {
+    await render(props())
+    await type('Half a thought')
+    expect(readComposeDraft(KEY)?.html ?? '').not.toContain('Half a thought')
+    await act(async () => root.render(null))
+    expect(readComposeDraft(KEY)?.html).toContain('Half a thought')
+  })
+
+  it('does not bring back a reply that was sent', async () => {
+    await render(props({ onClose: () => root.render(null) }))
+    await type('Yes, Tuesday works.')
+    await click('[data-compose-send]')
+    for (let i = 0; i < 5; i++) await flush()
+    expect(posted('/api/account/email/send')).toHaveLength(1)
+    await act(async () => root.render(null))
+    expect(readComposeDraft(KEY)).toBeNull()
+  })
+
+  it.each([
+    ['discarded', 'button[aria-label="Discard"]'],
+    ['saved to the mailbox', '[data-compose-save]'],
+  ])('does not bring back one that was %s, when it is drawn again on its way out', async (_name, button) => {
+    const p = props({ mode: 'reply' })
+    await render(p)
+    await type('Never mind')
+    await click(button)
+    for (let i = 0; i < 3; i++) await flush()
+    // A dialog closing draws it once more, with a new set of addresses.
+    await render({ ...p, ownAddresses: new Set(p.ownAddresses) })
+    await act(async () => root.render(null))
+    expect(readComposeDraft(KEY)).toBeNull()
+  })
+})

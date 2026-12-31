@@ -20,6 +20,7 @@
  */
 import type { ReactNode } from 'react'
 import { toast as sonner } from 'sonner'
+import { saysNoAi } from '@/lib/no-ai'
 import { ToastCard, type ToastButton, type ToastIcon, type ToastKind } from '@/components/toast/toast-card'
 
 export interface ToastOptions {
@@ -77,6 +78,12 @@ function leave(id: string | number, why?: Leaving) {
 }
 
 function show(kind: ToastKind, title: ReactNode, opts: ToastOptions = {}, news?: ToastNews): string | number {
+  // A refusal the app has shown already (lib/no-ai.ts): never a second message
+  // about it, whatever a caller makes of its error.
+  if ((kind === 'error' || kind === 'warning') && (saysNoAi(title) || saysNoAi(opts.description))) {
+    if (opts.id !== undefined) leave(opts.id, 'code')
+    return opts.id ?? ''
+  }
   const id = opts.id ?? `ni-toast-${count + 1}`
   const stamp = ++count
   leaving.delete(id)

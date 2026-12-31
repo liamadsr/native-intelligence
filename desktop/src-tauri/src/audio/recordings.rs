@@ -33,6 +33,9 @@ pub fn base_dir() -> PathBuf {
 /// Delete the old recordings on a thread of its own; `when` names the
 /// moment for the log. Never blocks, never fails the caller.
 pub fn prune_in_background(when: &'static str) {
+    if cfg!(test) {
+        return; // unit tests must not remove this Mac's real recordings
+    }
     let spawned = std::thread::Builder::new().name("recordings-prune".into()).spawn(move || {
         let removed = prune(&base_dir(), KEEP_NEWEST, KEEP_FOR, SystemTime::now());
         if !removed.is_empty() {

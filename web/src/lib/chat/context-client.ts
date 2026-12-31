@@ -26,6 +26,7 @@
  * conversation the chat has left is dropped.
  */
 import { useEffect, useRef, useSyncExternalStore } from 'react'
+import { saysNoAi } from '@/lib/no-ai'
 import type { ChatContextUsage } from '@/lib/chat/context-usage'
 
 /** A read this recent serves a reopen. */
@@ -126,6 +127,7 @@ export function isCompactCommand(text: string): boolean {
 export function compactionNote(status: number, body: { outcome?: unknown; error?: unknown } | null): ContextNote {
   if (status === 409) return { text: 'A reply is still running. Compact once it finishes.', tone: 'attention' }
   if (status === 429) {
+    if (saysNoAi(body?.error)) return { text: '', tone: 'muted' }
     return { text: typeof body?.error === 'string' ? body.error : "You've reached your usage limit.", tone: 'attention' }
   }
   switch (status >= 200 && status < 300 ? body?.outcome : null) {
@@ -179,7 +181,8 @@ export function compactChatContext(conversationId: string): Promise<ContextNote>
   return request.then(async (note) => {
     inFlight.delete(conversationId)
     if (!shown()) return note
-    set({ compacting: false, note })
+    // No words: the app has said why it couldn't (lib/no-ai.ts).
+    set({ compacting: false, note: note.text ? note : null })
     // Its usage row can land just after the answer: read now, and again as after a reply.
     for (const ms of CONTEXT_AFTER_TURN_MS) setTimeout(() => void (shown() && readChatContext(conversationId, { force: true })), ms)
     await readChatContext(conversationId, { force: true })

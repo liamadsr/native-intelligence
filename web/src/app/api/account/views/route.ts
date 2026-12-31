@@ -26,6 +26,11 @@ export async function GET(request: NextRequest) {
     const table = await getTable(supabase, workspaceId, scopeId).catch(() => null)
     if (!table) return NextResponse.json({ views: [], total: 0 })
   }
+  // One row's (its Actions tab's): only to someone who can read the row.
+  if (scopeType === 'data_row' && scopeId) {
+    const { data: row } = await supabase.from('data_row').select('id').eq('id', scopeId).eq('workspace_id', workspaceId).maybeSingle()
+    if (!row) return NextResponse.json({ views: [], total: 0 })
+  }
 
   let query = supabase
     .from('view')

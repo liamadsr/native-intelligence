@@ -46,7 +46,7 @@ describe("{ action: 'usage' }", () => {
     expect(res.status).toBe(200)
     expect(await res.json()).toEqual({ ok: true })
     // The same opt-in as the mint: a free ChatGPT user's chat runs on their plan.
-    expect(checkUsageLimits).toHaveBeenCalledWith('user-1', undefined, { chatgptPlan: true })
+    expect(checkUsageLimits).toHaveBeenCalledWith('user-1', undefined, { chatgptPlan: true, ownAgent: 'main_messages' })
     expect(mintChatRunToken).not.toHaveBeenCalled()
     expect(state.db!.rows('chat_conversations')).toEqual([])
   })

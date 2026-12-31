@@ -61,6 +61,8 @@ export function skippedWarnings(skipped: readonly CalendarSkip[]): string[] {
 export interface CalendarZoneContext {
   supabase?: SupabaseClient
   timeZone?: string | null
+  /** The step under a reply this call is, sent with it (lib/email/step-store.ts). */
+  mailStep?: { id: string } | null
 }
 
 /** The person's zone: the browser's, else readMemberTimeZone's chain, else UTC. Never throws. */
@@ -277,6 +279,8 @@ export function createCalendarTools(userId: string, workspaceId?: string, zone?:
             description = made.description
           }
 
+          // A step ticked under a reply: its invitations were part of what was ticked, and its id keeps a second try from booking twice.
+          const step = zone?.mailStep
           const event = await createCalendarEvent(userId, {
             title,
             start,
@@ -285,7 +289,7 @@ export function createCalendarTools(userId: string, workspaceId?: string, zone?:
             location,
             attendees,
             isAllDay: is_all_day,
-          }, accountId)
+          }, accountId, ...(step ? [{ sendInvites: true, idempotencyKey: step.id }] : []))
 
           return meetingUrl ? { success: true, event, meeting_link: meetingUrl } : { success: true, event }
         } catch (err) {

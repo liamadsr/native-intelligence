@@ -231,3 +231,35 @@ describe('a mail card’s folder and thread in the card’s history', () => {
     expect(mail.card!.place).toEqual({ folder: 'sent', threadId: 't-1' })
   })
 })
+
+describe('landing on a place the window’s trail kept (landOn)', () => {
+  const next = () => new Promise((r) => setTimeout(r, 0))
+
+  it('is the step itself while the card still holds it', async () => {
+    const history = new CardHistory()
+    history.read('open', () => null)
+    history.push('open', 'a')
+    const at = history.currentEntry()
+    await next()
+    history.push('open', 'b')
+    const kept = vi.fn()
+    history.setPersister('open', kept)
+    history.landOn(at)
+    expect(history.currentEntry()).toBe(at)
+    expect(kept).toHaveBeenCalledWith('a')
+    expect(history.restored('open')).toBe(1)
+    expect(history.canGoForward).toBe(true)
+  })
+
+  it('takes the values on a card opened again, and writes them down once its page is there', () => {
+    const history = new CardHistory()
+    history.landOn({ open: 'a' })
+    // The page mounts later: it reads the place, and its keeper is told.
+    expect(history.read('open', () => null)).toBe('a')
+    const kept = vi.fn()
+    history.setPersister('open', kept)
+    expect(kept).toHaveBeenCalledWith('a')
+    history.setPersister('open', kept)
+    expect(kept).toHaveBeenCalledTimes(1)
+  })
+})

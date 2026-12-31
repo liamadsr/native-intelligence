@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { isImportantReason, type ImportantReason } from '@/lib/email/important'
 import { probability, trustedChoice, type DecisionTask } from '../contracts'
 
 /**
@@ -10,7 +11,8 @@ import { probability, trustedChoice, type DecisionTask } from '../contracts'
  * Its own call, beside email.reply_required (the runner allows at most four
  * questions a call, and a receipt or an invite never gets the reply question
  * at all): what the latest message is, whether the owner should be told
- * soon, and whether a reply would need their own decision. The answers feed
+ * soon, why (the word Incoming shows, ../../../email/important.ts), and
+ * whether a reply would need their own decision. The answers feed
  * the agent's inbox (E2), never a send or a draft on their own.
  */
 
@@ -42,6 +44,8 @@ export interface EmailUnderstandValue {
   kind: EmailKind | null
   /** The owner should be told soon: true at ≥ KNOW_YES_MIN, false at ≤ KNOW_NO_MAX, else null (unsure). */
   shouldKnow: boolean | null
+  /** Why they should know; `other` when Jev isn't sure which. Means nothing unless shouldKnow. */
+  reason: ImportantReason
   /** A reply would need the owner's own decision or information: the same thresholds; null when unsure. */
   needsInput: boolean | null
   /** The answers as Jev gave them (null: missing or invalid), for the record. */
@@ -74,6 +78,19 @@ Return true when it changes their plans or needs their attention: a meeting or b
 Return false for mail they can read whenever they like: receipts for things they bought, shipping updates, newsletters, promotions, one-time codes, routine confirmations, terms or policy updates with a far-off date, invitations weeks away, cold sales follow-ups, and updates that ask nothing of them.
 ${UNTRUSTED}`
 
+const reasonInstructions = `Suppose the mailbox owner should be told about the latest message. Which reason fits best? "now" says when this is judged, in the owner's time zone.
+Choose "other" when none of the reasons clearly fits.
+${UNTRUSTED}`
+
+const reasonCriteria: Record<ImportantReason, string> = {
+  security: 'A sign-in or a change to one of the owner\'s accounts that they may not have made.',
+  plans: 'A meeting, booking or trip today or tomorrow was moved, cancelled or newly set.',
+  payment: 'A payment failed, a bill is overdue, or a service is about to stop.',
+  deadline: 'Something the owner must do within a few days.',
+  waiting: 'Someone counts on the owner for something other than an email reply.',
+  other: 'None of these, or it is not clear which.',
+}
+
 const inputInstructions = `Does the latest message ask the mailbox owner for something only they can answer: a decision (accept or decline, yes or no, approve), a date or time, a price or amount, an opinion or preference, whether something was them, or facts the conversation does not contain?
 Return false when the latest message asks the owner for nothing that needs their own answer, even though they could always write back: receipts, bills, shipping, alerts, codes, terms updates, newsletters, promotions, calendar invitations answered with a button, notices asking them to act on a website, and FYIs. Return false too when the answer is already in the conversation (an acknowledgement, a confirmation of what is agreed).
 ${UNTRUSTED}`
@@ -92,7 +109,7 @@ export function clearAnswer(p: number | null): boolean | null {
 }
 
 export const emailUnderstand: DecisionTask<EmailUnderstandInput, EmailUnderstandValue> = {
-  version: 'email-understand-v1', schema: emailUnderstandSchema, deadlineMs: 2500, maxStateChars: 28000, cache: true,
+  version: 'email-understand-v2', schema: emailUnderstandSchema, deadlineMs: 2500, maxStateChars: 28000, cache: true,
   prepare(input) {
     return {
       state: JSON.stringify({ messageOrder: 'oldest_first', ...input,
@@ -101,6 +118,7 @@ export const emailUnderstand: DecisionTask<EmailUnderstandInput, EmailUnderstand
         kind: { type: 'choice', instructions: kindInstructions, criteria: kindCriteria },
         know: { type: 'boolean', instructions: knowInstructions },
         input: { type: 'boolean', instructions: inputInstructions },
+        reason: { type: 'choice', instructions: reasonInstructions, criteria: reasonCriteria },
       },
     }
   },
@@ -109,7 +127,8 @@ export const emailUnderstand: DecisionTask<EmailUnderstandInput, EmailUnderstand
     const kind = choice && (EMAIL_KINDS as readonly string[]).includes(choice) ? (choice as EmailKind) : null
     const knowProbability = boolAnswer(result, 'know')
     const inputProbability = boolAnswer(result, 'input')
-    const value = { kind, shouldKnow: clearAnswer(knowProbability), needsInput: clearAnswer(inputProbability), knowProbability, inputProbability }
+    const why = trustedChoice(result, 'reason')
+    const value = { kind, shouldKnow: clearAnswer(knowProbability), reason: isImportantReason(why) ? why : ('other' as const), needsInput: clearAnswer(inputProbability), knowProbability, inputProbability }
     // Nothing usable at all: escalate (nothing cached).
     if (value.kind === null && knowProbability === null && inputProbability === null) return null
     return value

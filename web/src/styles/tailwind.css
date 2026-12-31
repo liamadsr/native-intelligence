@@ -3,6 +3,8 @@
 @import 'fumadocs-ui/css/preset.css';
 @import './doc-extras.css';
 @import './app-layout-wide.css';
+@import './mail-lanes.css';
+@import './mail-open.css';
 /*
   ---break---
 */
@@ -1398,6 +1400,23 @@ html[data-desktop] {
   -webkit-user-select: none;
   user-select: none;
   cursor: default;
+}
+
+/* The app opens on `/` and goes straight on to sign in: the homepage is never
+   seen (components/desktop/straight-to-sign-in-script.tsx), and sign in comes
+   up softly out of the empty window. */
+html[data-desktop] [data-home-page] {
+  display: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  html[data-desktop] [data-sign-in-page] {
+    animation: sign-in-page 0.28s ease-out;
+  }
+  @keyframes sign-in-page {
+    from {
+      opacity: 0;
+    }
+  }
 }
 
 /* Content surfaces keep native text behavior: selection + I-beam. `.email-body`

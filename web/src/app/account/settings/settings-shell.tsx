@@ -3,12 +3,14 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import { usePathname, useRouter } from 'next/navigation'
 import Link from 'next/link'
-import { ArrowLeft, Bug, CreditCard, Mic, Link2, Building2, User, UserCircle, Tag, Mail, Terminal, Cpu, MessageSquare, MessageSquareText, Server, AudioWaveform, Sparkles, Lightbulb, SpellCheck, Keyboard, SlidersHorizontal, TextQuote, Upload, Headphones, BrainCircuit, UserRoundPlus } from 'lucide-react'
+import { ArrowLeft, Bug, ChevronLeft, CreditCard, Mic, Link2, Building2, User, UserCircle, Tag, Mail, Terminal, Cpu, MessageSquare, MessageSquareText, Server, AudioWaveform, Sparkles, Lightbulb, SpellCheck, Keyboard, SlidersHorizontal, TextQuote, Upload, Headphones, BrainCircuit, UserRoundPlus } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { navRowClass, navSectionLabelClass } from '@/lib/nav-styles'
 import { useIsDesktop } from '@/components/desktop-titlebar'
 import { useMeetingAgentOn } from '@/hooks/use-meeting-agent-on'
 import { MACOS_TRAFFIC_LIGHT_WIDTH } from '@/lib/platform'
+import { AppToaster } from '@/components/toast/app-toaster'
+import { onOpenAppPage } from '@/lib/navigation-events'
 import type { SettingsPath } from '../(dashboard)/settings-overlay'
 
 const SIDEBAR_MIN = 180
@@ -181,6 +183,9 @@ export function SettingsShell({
   const isDesktop = useIsDesktop()
   const sidebarWidth = useSidebarCookieWidth()
   const isLocal = useIsLocalhost()
+  // On a phone (under md) the menu and the page take turns: side by side, the
+  // menu covered half the page. A page opens first; its bar leads to the menu.
+  const [menuOpen, setMenuOpen] = useState(false)
   const meetingsOn = useMeetingAgentOn()
   const baseSections = withMeetingsItem(navSections, meetingsOn, Headphones)
 
@@ -209,7 +214,10 @@ export function SettingsShell({
       : pathname.startsWith(href)
   }
 
+  const activeLabel = sections.flatMap((s) => s.items).find((i) => getIsActive(i.href) && i.href !== '/account/settings')?.label ?? 'Preferences'
+
   const handleNavClick = (href: string, e: React.MouseEvent) => {
+    setMenuOpen(false)
     if (onNavigate) {
       e.preventDefault()
       onNavigate(href)
@@ -242,12 +250,21 @@ export function SettingsShell({
         </>
       )}
 
+      {/* A phone's bar: which page this is, and the way to the others. */}
+      <div className={cn('flex h-11 shrink-0 items-center gap-1 px-2 md:hidden', menuOpen && 'hidden')}>
+        <button type="button" onClick={() => setMenuOpen(true)} className="flex h-11 items-center gap-1 rounded-lg px-2 text-sm text-muted-foreground">
+          <ChevronLeft className="h-4 w-4" />
+          Settings
+        </button>
+        <span className="min-w-0 truncate text-sm font-medium">{activeLabel}</span>
+      </div>
+
       {/* Below title bar: nav sidebar + content */}
       <div className="flex min-h-0 flex-1 overflow-hidden">
         {/* Settings navigation sidebar */}
         <div
-          style={{ width: isOverlay ? SIDEBAR_DEFAULT : sidebarWidth }}
-          className="flex shrink-0 flex-col bg-sidebar px-3 pb-3"
+          style={{ '--settings-menu': `${isOverlay ? SIDEBAR_DEFAULT : sidebarWidth}px` } as React.CSSProperties}
+          className={cn('w-full shrink-0 flex-col bg-sidebar px-3 pb-3 md:flex md:w-[var(--settings-menu)]', menuOpen ? 'flex' : 'hidden')}
         >
           {isOverlay ? (
             <button
@@ -297,13 +314,22 @@ export function SettingsShell({
 
         {/* Content area */}
         <div className={cn(
-          'min-h-0 flex-1 overflow-hidden rounded-lg bg-background',
-          !isOverlay && 'mb-2 mr-2',
+          'min-h-0 min-w-0 flex-1 overflow-hidden rounded-lg bg-background max-md:rounded-none',
+          !isOverlay && 'md:mb-2 md:mr-2',
+          menuOpen && 'max-md:hidden',
         )}>
           {children}
         </div>
       </div>
+      {/* Settings as a page of its own has no dashboard around it to show the pop-ups or open their pages. */}
+      {!isOverlay && <StandaloneToasts />}
     </div>
     </SettingsShellContext.Provider>
   )
+}
+
+function StandaloneToasts() {
+  const router = useRouter()
+  useEffect(() => onOpenAppPage((path) => router.push(path)), [router])
+  return <AppToaster topBar={false} />
 }

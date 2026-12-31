@@ -244,6 +244,8 @@ fn main() {
             "src/native/dictate_helper.h",
             "src/native/location_helper.m",
             "src/native/location_helper.h",
+            "src/native/swipe_helper.m",
+            "src/native/swipe_helper.h",
         ] {
             println!("cargo:rerun-if-changed={src}");
         }
@@ -320,6 +322,15 @@ fn main() {
             .flag("-fmodules")
             .flag("-mmacos-version-min=14.4")
             .compile("window_helper");
+
+        // A mouse's side buttons that arrive as swipes (history_swipe.rs).
+        cc::Build::new()
+            .file("src/native/swipe_helper.m")
+            .flag("-fobjc-arc")
+            .flag("-Werror=arc-unsafe-retained-assign")
+            .flag("-fmodules")
+            .flag("-mmacos-version-min=14.4")
+            .compile("swipe_helper");
 
         // The desktop Google sign-in's ASWebAuthenticationSession.
         cc::Build::new()

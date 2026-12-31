@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { COMPETITORS, NI_STRENGTHS, VS_COMPETITOR_SLUGS, getCompetitor } from '@/data/vs-competitors'
-import { SEAT_PRICE_USD, TRIAL_DAYS } from '@/lib/billing/access'
+import { COMPETITORS, NI_STRENGTHS, VS_COMPETITOR_SLUGS, getCompetitor, withOurPrice } from '@/data/vs-competitors'
+import { PLANS } from '@/test/plans'
 
 const all = VS_COMPETITOR_SLUGS.map((slug) => COMPETITORS[slug])
 
@@ -26,13 +26,16 @@ describe('the /vs comparison data', () => {
     for (const slug of VS_COMPETITOR_SLUGS) expect(rows(slug), slug).toEqual(first)
   })
 
-  it('quotes our trial and seat price from billing, never an old trial length', () => {
+  it('quotes the free account and the lowest price an admin set, never a trial', () => {
     for (const c of all) {
-      const price = c.matrix.find((r) => r.feature === 'Starting price')
-      expect(price?.ni, c.slug).toBe(`${TRIAL_DAYS}-day trial, then $${SEAT_PRICE_USD}/user/mo`)
+      const cell = (plans: typeof PLANS | null) => withOurPrice(c, plans).matrix.find((r) => r.feature === 'Starting price')?.ni
+      expect(cell(PLANS), c.slug).toBe('Free account, or from $37/user/mo with our agent')
+      // No price to show: it says so without one, and no placeholder is left.
+      expect(cell(null), c.slug).toBe('Free account, or a paid plan with our agent')
+      for (const plans of [PLANS, null]) expect(JSON.stringify(withOurPrice(c, plans))).not.toMatch(/our price\}/)
     }
     const text = JSON.stringify({ COMPETITORS, NI_STRENGTHS })
-    expect(text).not.toMatch(/14-day|no credit card/i)
+    expect(text).not.toMatch(/\d+-day|no credit card/i)
   })
 
   it('credits every vendor, dates its facts and answers its questions', () => {

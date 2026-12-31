@@ -19,6 +19,7 @@
  * Neither is a model call. A session on a local model gets neither
  * (agent-access.ts).
  */
+import { isFreeAccountError, refuseOurModels } from '@/lib/billing/free-account.server'
 import { tool, type Tool } from 'ai'
 import { z } from 'zod'
 import { webFetch, type WebFetchToolOutput } from 'eve/tools/web_fetch'
@@ -194,6 +195,16 @@ export function createMacWebTools(ctx: MacWebToolContext, deps: { fetchImpl?: ty
             console.error('[local-agent] web_search on the plan failed:', err instanceof Error ? err.message : err)
             return refused('The web search failed. Try again, or a different query.')
           }
+        }
+        // Exa is a service we pay for: the last stop, as for our models.
+        try {
+          await refuseOurModels(ctx.userId, 'web search')
+        } catch (err) {
+          return refused(
+            isFreeAccountError(err)
+              ? 'Searching the web is not part of a free account. Open a page you know the address of with web_fetch, or work with what is in the workspace.'
+              : 'Web search is not available right now.',
+          )
         }
         const started = Date.now()
         let result: WebSearchResult

@@ -22,6 +22,7 @@ import { PreferenceActionButton } from '@/components/views/preference-action'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ArrowRight, CircleCheck, ExternalLink, Loader2, Sparkles } from 'lucide-react'
+import { unlessShown } from '@/lib/no-ai'
 import { PropertyGroup } from '@/components/views/property-group'
 import { CopyValueButton } from '@/components/views/copy-value-button'
 
@@ -173,7 +174,7 @@ export function useEnrichment<T extends EnrichableRow>({
         onRefreshedRef.current({ enrichment_status: 'pending' } as unknown as T)
       } else {
         const data = await res.json().catch(() => ({}))
-        setError(data.error || 'Enrichment failed.')
+        setError(unlessShown(data.error || 'Enrichment failed.'))
       }
     } catch {
       setError('Enrichment failed.')

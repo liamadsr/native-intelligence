@@ -23,7 +23,15 @@ import { useOptionalSettingsOverlay } from '../settings-overlay'
 
 const ALL = 'all'
 
-export function MailTitle({ folder, accounts: picked, onAccounts }: { folder: string; accounts: string[] | null; onAccounts: (ids: string[] | null) => void }) {
+export function MailTitle({ folder, name, accounts: picked, onAccounts, onFolder }: {
+  folder: string
+  /** A tag's, in place of the folder's. */
+  name?: string | null
+  accounts: string[] | null
+  onAccounts: (ids: string[] | null) => void
+  /** Where nothing else on screen has the folders (a phone): they lead this menu. */
+  onFolder?: (id: string) => void
+}) {
   const accounts = useConnectedAccounts('email')
   const settings = useOptionalSettingsOverlay()
   const router = useRouter()
@@ -35,7 +43,7 @@ export function MailTitle({ folder, accounts: picked, onAccounts }: { folder: st
   const label = accounts.length === 0 ? 'Connect an account' : one ? one.account_email : picked ? `${picked.length} accounts` : 'All accounts'
   return (
     <span className="flex min-w-0 items-center gap-1">
-      <span className="shrink-0">{MAIL_FOLDER_ENTRIES.find((f) => f.id === folder)?.label ?? 'Mail'}</span>
+      <span className="shrink-0">{name ?? MAIL_FOLDER_ENTRIES.find((f) => f.id === folder)?.label ?? 'Mail'}</span>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <button
@@ -49,6 +57,16 @@ export function MailTitle({ folder, accounts: picked, onAccounts }: { folder: st
           </button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start" className="ph-no-capture w-64">
+          {onFolder && (
+            <>
+              <DropdownMenuRadioGroup value={folder} onValueChange={onFolder}>
+                {MAIL_FOLDER_ENTRIES.map((f) => (
+                  <DropdownMenuRadioItem key={f.id} value={f.id}>{f.label}</DropdownMenuRadioItem>
+                ))}
+              </DropdownMenuRadioGroup>
+              <DropdownMenuSeparator />
+            </>
+          )}
           {accounts.length > 0 && (
             <>
               <DropdownMenuRadioGroup value={one?.id ?? (picked ? '' : ALL)} onValueChange={(id) => onAccounts(id === ALL || accounts.length === 1 ? null : [id])}>

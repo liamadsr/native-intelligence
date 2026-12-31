@@ -1,4 +1,6 @@
 import { createClient } from '@/lib/supabase/server'
+import { FREE_ACCOUNT_REASON, NO_TRANSCRIPT_CODE, ON_DEVICE_ONLY_MESSAGE } from '@/lib/billing/free-account'
+import { isFreeAccountUsage } from '@/lib/billing/free-account.server'
 import { createStatelessClient } from '@/lib/supabase/stateless'
 import { NextRequest, NextResponse } from 'next/server'
 import { isDeviceToken, resolveDeviceToken } from '@/lib/device-tokens'
@@ -58,7 +60,12 @@ export async function POST(request: NextRequest) {
   try {
     await checkUsageLimits(user.id)
   } catch (limitResponse) {
-    if (limitResponse instanceof Response) return limitResponse
+    if (limitResponse instanceof Response) {
+      // A free account is transcribed on its own computer, never here: say that, not a limit.
+      const body = (await limitResponse.clone().json().catch(() => null)) as { reason?: string } | null
+      if (isFreeAccountUsage(body)) return NextResponse.json({ error: ON_DEVICE_ONLY_MESSAGE, code: NO_TRANSCRIPT_CODE, reason: FREE_ACCOUNT_REASON }, { status: 429 })
+      return limitResponse
+    }
     throw limitResponse
   }
 

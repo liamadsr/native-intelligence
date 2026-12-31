@@ -201,6 +201,8 @@ export interface ApprovalContext {
   loopStep?: LoopStepApprovalContext
   /** P9: a post card's own Typefully click, set by the server (settle-card.ts), never by a model. */
   postCard?: true
+  /** A step ticked under a reply and sent with it, set by the server (email/step-store.ts), never by a model. */
+  mailStep?: { id: string }
   /** C1: a call from the Native Intelligence agent on the person's Mac (its job, its Mac, its folder). */
   localAgent?: LocalAgentApprovalContext
   /**
@@ -1297,6 +1299,7 @@ export async function executeStoredCall(
           ...(row.context?.document ? { document: row.context.document } : {}),
           ...(row.context?.outreach ? { outreach: row.context.outreach } : {}),
           ...(row.context?.postCard === true ? { postCard: true as const } : {}),
+          ...(row.context?.mailStep ? { mailStep: row.context.mailStep } : {}),
           ...(row.context?.browser ? { browser: row.context.browser } : {}),
           ...(row.context?.unsubscribe ? { unsubscribe: row.context.unsubscribe } : {}),
           ...(row.context?.quoteReply ? { quoteReply: row.context.quoteReply } : {}),
@@ -1432,9 +1435,11 @@ async function guestOfApproval(supabase: SupabaseClient, approval: NewApproval):
 
 async function postHomeResult(
   supabase: SupabaseClient,
-  row: Pick<ApprovalRow, 'id' | 'user_id' | 'workspace_id' | 'tool'>,
+  row: Pick<ApprovalRow, 'id' | 'user_id' | 'workspace_id' | 'tool' | 'context'>,
   outcome: { ran: false; reason: string } | { ran: true; success: boolean; quote: string },
 ): Promise<void> {
+  // A step sent with a reply says how it went under that email.
+  if (row.context?.mailStep) return
   // The tool's name as code: an mcp__app__tool name read as markdown would turn its underscores into emphasis.
   const tool = `\`${row.tool.replace(/`/g, '')}\``
   const text = !outcome.ran

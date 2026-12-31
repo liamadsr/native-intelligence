@@ -12,6 +12,7 @@
  * retired on 2026-11-14; the homepage is src/app/workspace-page.tsx.
  */
 
+import { FREE_ACCOUNT_LINE, FREE_ACCOUNT_NO_CLAUDE_LINE } from '@/lib/billing/free-account'
 import { Footer } from '@/components/footer'
 import { useSignupHref } from '@/components/signup-href'
 import { PageLayout, type Section } from '@/components/page-layout'
@@ -458,7 +459,7 @@ const FAQ_ITEMS = [
   },
   {
     q: 'Is there a free plan?',
-    a: 'Yes — start for free, no credit card required. Upgrade when your team is ready.',
+    a: `Yes. ${FREE_ACCOUNT_LINE} ${FREE_ACCOUNT_NO_CLAUDE_LINE}`,
   },
 ]
 

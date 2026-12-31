@@ -6,6 +6,8 @@ import {
   emailProcessWebhook,
   emailDraftReplies,
   emailUnderstandArrivals,
+  emailSortMail,
+  emailWriteFollowUp,
   emailHoldExpiry,
 } from '@/lib/inngest/email-functions'
 import { leadMailArrived, leadArrived, leadWriteReply } from '@/lib/inngest/lead-functions'
@@ -36,6 +38,7 @@ import { meetingAgentDial, meetingAgentNotes, meetingAgentSeries } from '@/lib/i
 import { aiJobWait } from '@/lib/inngest/ai-job-wait'
 import { dreamerRun } from '@/lib/inngest/dreamer'
 import { captureReindex } from '@/lib/inngest/capture-reindex'
+import { batchWaitsForComputer } from '@/lib/inngest/batch-waits'
 import { abandonedCaptureSweep, finalizeAbandonedCapture } from '@/lib/inngest/capture-finalizer'
 import { claimExtraction } from '@/lib/inngest/claim-extraction'
 import { conversationIngest } from '@/lib/inngest/conversation-ingest'
@@ -125,6 +128,8 @@ export const { GET, POST, PUT } = serve({
     emailProcessWebhook,
     emailDraftReplies,
     emailUnderstandArrivals,
+    emailSortMail,
+    emailWriteFollowUp,
     emailHoldExpiry,
     leadMailArrived,
     leadArrived, leadWriteReply,
@@ -162,6 +167,7 @@ export const { GET, POST, PUT } = serve({
     captureReindex,
     abandonedCaptureSweep,
     finalizeAbandonedCapture,
+    batchWaitsForComputer,
     claimExtraction,
     conversationIngest,
     chatIdleCompaction,
