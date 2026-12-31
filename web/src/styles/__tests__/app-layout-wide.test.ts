@@ -47,7 +47,7 @@ describe('the wide layout’s left column', () => {
   ])('tells every section’s icon (3:1) and the selected name (4.5:1) from what they stand on, %s', (_name, dark, column) => {
     const t = tokens(dark as boolean)
     const sections = Object.keys(t).filter((k) => k.startsWith('section-'))
-    expect(sections).toHaveLength(11)
+    expect(sections).toHaveLength(12)
     for (const s of sections) {
       expect(contrast(t[s], column as string), s).toBeGreaterThanOrEqual(3)
       expect(contrast(t[s], t['wide-selected']), `${s}, selected`).toBeGreaterThanOrEqual(3)

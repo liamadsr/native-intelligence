@@ -89,6 +89,9 @@ export const WIPE: readonly WipeStep[] = [
   // Links, approvals and feeds that only hold ids.
   { table: 'entity_link' },
   { table: 'entity_activity' },
+  { table: 'website_form_entry' },
+  { table: 'website_form' },
+  { table: 'website_keep' },
   { table: 'comment', commentable: true },
   { table: 'tool_approval' },
   { table: 'agent_run' },

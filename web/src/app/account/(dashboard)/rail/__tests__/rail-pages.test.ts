@@ -63,7 +63,7 @@ describe('the rail pages', () => {
   it('keep the reference order first, then the customers and the agents (Liam, 11-11: Drive and Agents took the plans section’s pages)', () => {
     expect(RAIL_PAGES.map((d) => d.id)).toEqual([
       'drive', 'mail', 'team-chat', 'actions', 'reviews', 'calendar',
-      'contacts', 'outreach', 'seo',
+      'contacts', 'outreach', 'website', 'seo',
       'agents',
     ])
     // Liam, 11-13: the Studio is one of Outreach's pages, no icon of its own.
@@ -265,7 +265,7 @@ describe('a bar saved while Projects and Initiatives had icons (Liam, 11-11: the
       'knowledge', 'flows', 'companies', 'contacts', 'deals', 'prospecting', 'sequences', 'campaigns', 'agents', 'evals', 'teams',
     ]
     // SEO is newer than that order: it takes its default place (after Outreach).
-    expect(railLayout(pages, { order: oldDefault, hidden: [] }).all.map((p) => p.def.id)).toEqual(['drive', 'mail', 'team-chat', 'actions', 'reviews', 'calendar', 'agents', 'contacts', 'outreach', 'seo'])
+    expect(railLayout(pages, { order: oldDefault, hidden: [] }).all.map((p) => p.def.id)).toEqual(['drive', 'mail', 'team-chat', 'actions', 'reviews', 'calendar', 'agents', 'contacts', 'outreach', 'website', 'seo'])
     // Teams had an icon too (Liam, 11-11: it nests under My Actions now): its id is skipped, shown or hidden.
     expect(railLayout(pages, { order: oldDefault, hidden: ['teams'] }).shown.map((p) => p.def.id)).not.toContain('teams')
     expect(railLayout(pages, { order: oldDefault, hidden: ['teams'] }).shown).toHaveLength(pages.length)

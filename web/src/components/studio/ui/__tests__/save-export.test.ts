@@ -27,6 +27,10 @@ function server(bytes: number | 'gone', extra: { lengthHeader?: boolean } = {}) 
     const method = init?.method ?? 'GET'
     calls.push({ url: input, method, ...(typeof init?.body === 'string' ? { body: init.body } : {}) })
     if (bytes === 'gone') return Response.json({ error: GONE }, { status: 404 })
+    // As the site answers since Next 16.5: no length on a route's response, the whole size only in the range.
+    if (extra.lengthHeader === false && new Headers(init?.headers).get('range') === 'bytes=0-0') {
+      return new Response(null, { status: 206, headers: { 'content-range': `bytes 0-0/${bytes}` } })
+    }
     const headers: Record<string, string> = extra.lengthHeader === false ? {} : { 'content-length': String(bytes) }
     return new Response(method === 'HEAD' ? null : new Uint8Array(bytes).fill(3), { headers })
   }))
@@ -85,6 +89,14 @@ describe('in the desktop app', () => {
     expect((await saveExport({ ...FILE, bytes: 75 * 1024 * 1024 })).kind).toBe('browser')
     expect(openInSystemBrowser).toHaveBeenCalledWith(`https://app.example${URL_}`)
     expect(saveFile).not.toHaveBeenCalled()
+  })
+
+  it('reads the size from the range when the answer carries no length', async () => {
+    desktop(); server(2000, { lengthHeader: false })
+    saveFile.mockResolvedValueOnce(null)
+    expect(await saveExport(FILE)).toEqual({ kind: 'cancelled' })
+    expect(saveFile).toHaveBeenCalledTimes(1)
+    expect(openInSystemBrowser).not.toHaveBeenCalled()
   })
 
   it('asks the size when the job did not say it, and says so when the file is gone', async () => {

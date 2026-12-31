@@ -2,14 +2,13 @@ import type { FeaturePage } from './types'
 
 export const chat: FeaturePage = {
   slug: 'chat',
-  name: 'Chat',
+  name: 'Team chat',
   title: 'Team chat and calls, with your agents in the room.',
   lead: 'Channels, direct messages, threads and calls live in the same workspace as your tasks, docs and customers. Mention your agent in a conversation and it answers from what the team knows.',
   metaTitle: 'Chat: team channels, messages and calls',
   metaDescription:
     'Channels, direct messages, threads and audio or video calls in one workspace, with notes for calls and an agent you can mention in any conversation.',
   intro: [
-    'Most decisions start as a message. When chat lives in its own app, the decision stays there, and someone has to copy it into a task, a doc or a customer record.',
     'Native Intelligence puts team chat beside everything else. A message becomes a task, an email thread can be shared into a channel, a call ends with notes, and your agent reads the conversation and pitches in when you mention it.',
   ],
   demo: 'teamchat',

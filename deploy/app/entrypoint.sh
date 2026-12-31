@@ -140,7 +140,7 @@ case "$role" in
     # `next start` builds each request's URL from the address it listens on
     # (https://0.0.0.0:3000/...), and a route that redirects with
     # `new URL(path, request.url)` would send the browser there. With this, Next takes
-    # the public host the proxy passes on instead (web/patches/next+16.1.1.patch).
+    # the public host the proxy passes on instead (web/patches/next+16.5.3.patch).
     export NI_REQUEST_URL_FROM_HOST=1
     # The live calls' markers (web/src/lib/calls/in-flight.ts, read by ../drain.sh):
     # one left by a process that died is not a call, and would hold a roll-out.

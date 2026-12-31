@@ -42,6 +42,7 @@
  *
  * Server only; service role, every read fenced to the workspace.
  */
+import { bookingOffLeads, bookingOnLeads, jobBookingLead } from '@/lib/leads/bookings'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { deleteCalendarEvent, updateCalendarEvent } from '@/lib/integrations/calendar'
 import { textBookingCustomer } from './booking'
@@ -235,6 +236,7 @@ export async function ownerMoveBooking(
   if (!current || current.state !== 'confirmed' || Date.parse(current.startsAt) !== at) {
     return refuse('CHANGED', 'That booking changed again while it was moving (list_bookings shows it now; check your calendar matches). Nobody was texted.')
   }
+  await bookingOnLeads(supabase, jobBookingLead(current))
   const day = (iso: string) => {
     const d = localDate(Date.parse(iso), zone)
     return `${d.y}-${d.m}-${d.d}`
@@ -289,6 +291,7 @@ export async function ownerCancelBooking(
   if (!cancelled) return refuse('CHANGED', `That booking just changed (list_bookings shows it now). ${nothing}`)
   // A booking meeting on a call here: 585's trigger revoked its link with the cancellation; anyone still in its call goes now.
   await (deps.meetingCancelled ?? ((id) => bookingMeetingCancelled(supabase, id)))(booking.id).catch(() => false)
+  await bookingOffLeads(supabase, jobBookingLead(cancelled))
   // Its time as it was cancelled (a move may have landed since it was read).
   const label = slotLabel(cancelled.startsAt, zone)
 

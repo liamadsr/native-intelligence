@@ -2542,6 +2542,7 @@ export function ListDetail({
                   )}
                   <div className="min-h-0 flex-1">
                     <ContactDetailPanel
+                      key={detailOverlay.contactId}
                       contactId={detailOverlay.contactId}
                       onClose={closeDetailOverlay}
                     />

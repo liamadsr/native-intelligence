@@ -38,7 +38,8 @@ import { changeForm, changeLabel, clip, declinedNote, failedText, mergeCardCopy,
 import { closePull, getPull, getPullFiles, markPullReady, mergePull, type GithubDeps } from './github'
 import { findFormById } from '@/lib/forms/store'
 import { activateFormLink, FormWiringRefused, wiredFormOrigins } from './form-target'
-import { dropSiteWiring, getChange, getSite, recordSiteWiring, sameIntake, updateChange } from './store'
+import { dropSiteWiring, getChange, getSite, recordSiteWiring, sameIntake, updateChange, wiringIntakeOf } from './store'
+import { formMerged, formUndone } from '@/lib/website-forms/code'
 import { mergedEventId, prOpenedEventId, WEBSITE_CHANGE_MERGED, WEBSITE_PR_OPENED, type WebsiteEventData } from './events'
 import type { BuilderDeps } from './builder'
 import { MERGE_WEBSITE_CHANGE_TOOL, type WebsiteApprovalContext, type WebsiteChange, type WebsiteSite, type WiringIntake } from './types'
@@ -298,7 +299,7 @@ export async function mergeWebsiteChange(svc: Svc, args: { userId: string; works
   }
   // A quote form link made since this wiring started is replaced by its key now: said, never silent.
   const formWiring = change.wiringIntake?.kind === 'form'
-  const newerLink = change.kind === 'wire_form' && !formWiring ? await liveKeyNewerThan(svc, change).catch(() => false) : false
+  const newerLink = change.kind === 'wire_form' && (change.wiringIntake?.kind ?? 'quote') === 'quote' ? await liveKeyNewerThan(svc, change).catch(() => false) : false
   const finished = await finishMerge(svc, change, site, merged.sha, deps)
   if (finished.refused) {
     // Merged on GitHub, but the form can't take the site's posts: the wiring failed, and the owner was told.
@@ -364,7 +365,10 @@ export async function finishMerge(
   if (change.kind === 'revert' && change.revertsChangeId) {
     // Undoing the wiring: that wiring is gone from the site (its old form setup is back).
     const undone = await getChange(svc, change.workspaceId, change.revertsChangeId).catch(() => null)
-    if (undone?.kind === 'wire_form') await dropSiteWiring(svc, change.workspaceId, site.id, undone).catch(() => undefined)
+    if (undone?.kind === 'wire_form') {
+      await dropSiteWiring(svc, change.workspaceId, site.id, undone).catch(() => undefined)
+      await formUndone(svc, undone).catch((err) => console.error('[website] the undone form was not taken off:', err instanceof Error ? err.message : err))
+    }
   }
   try {
     await sendOf(deps)({ name: WEBSITE_CHANGE_MERGED, id: mergedEventId(change.id), data: { workspaceId: change.workspaceId, changeId: change.id } })
@@ -427,8 +431,8 @@ export async function keyStillWanted(svc: Svc, change: WebsiteChange): Promise<b
   if (error) throw new Error(`website_change read failed: ${error.message}`)
   const mine = change.mergedAt ? Date.parse(change.mergedAt) : Infinity
   const intakeOf = (c: { check_result?: unknown }) => {
-    const i = c.check_result && typeof c.check_result === 'object' ? (c.check_result as { intake?: { kind?: unknown; formId?: unknown } }).intake : null
-    return { intake: i?.kind === 'form' ? ('form' as const) : ('quote' as const), formId: typeof i?.formId === 'string' ? i.formId : undefined }
+    const i = wiringIntakeOf('wire_form', c.check_result)!
+    return { intake: i.kind, formId: i.kind === 'quote' ? undefined : i.formId }
   }
   return !((data ?? []) as Array<{ id: string; merged_at: string | null; check_result?: unknown }>).some(
     (c) => c.id !== change.id && c.merged_at && Date.parse(c.merged_at) > mine && sameIntake(intakeOf(c), mineIntake),
@@ -447,6 +451,7 @@ export async function keyStillWanted(svc: Svc, change: WebsiteChange): Promise<b
  */
 export async function activateIntakeKey(svc: Svc, change: WebsiteChange, deps: Pick<ApprovalDeps, 'notify'> = {}): Promise<void> {
   if (!change.intakeKeyHash || !change.intakeKeyPrefix) return
+  if (change.wiringIntake?.kind === 'link') return formMerged(svc, change)
   if (change.wiringIntake?.kind === 'form') {
     try {
       return await activateFormLink(svc, change)

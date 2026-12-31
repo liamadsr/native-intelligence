@@ -50,8 +50,8 @@ describe('the side panel and the feature pages', () => {
 
   it('narrows to the pages whose name matches the search', () => {
     expect(filterNav(SITE_NAV, '')).toBe(SITE_NAV)
-    const found = filterNav(SITE_NAV, ' mEet ').flatMap((group) => group.items.map((item) => item.name))
-    expect(found).toEqual(['Meetings'])
+    const found = filterNav(SITE_NAV, ' cAlL ').flatMap((group) => group.items.map((item) => item.name))
+    expect(found).toEqual(['Call notes'])
     expect(filterNav(SITE_NAV, 'zzz')).toEqual([])
   })
 })
@@ -61,7 +61,8 @@ describe.each(FEATURES.map((feature) => [feature.slug, feature] as const))('/fea
     expect(feature.slug).toMatch(/^[a-z]+(-[a-z]+)*$/)
     expect(feature.metaTitle.length).toBeLessThanOrEqual(60)
     expect(feature.metaDescription.length).toBeLessThanOrEqual(160)
-    expect(feature.intro.length).toBe(2)
+    expect(feature.intro.length).toBeGreaterThanOrEqual(1)
+    expect(feature.intro.length).toBeLessThanOrEqual(2)
     expect(feature.sections.length).toBeGreaterThanOrEqual(5)
     expect(feature.sections.length).toBeLessThanOrEqual(8)
     expect(feature.faq.length).toBeGreaterThanOrEqual(3)

@@ -44,7 +44,7 @@ import { intakeUrl } from '@/lib/customers/profile-input'
 import { businessName } from '@/lib/customers/store'
 import { appOrigin } from '@/lib/twilio/config'
 import { formUrl, generateFormKey, hashFormKey } from '@/lib/forms/store'
-import { editRequest, failedText, formWiringBrief, inspectionWords, SITE_FORM_HINT_MAX, wiringBrief } from './brief'
+import { editRequest, failedText, formWiringBrief, inspectionWords, linkWiringBrief, SITE_FORM_HINT_MAX, wiringBrief } from './brief'
 import { formWiringTarget, wiredFormOrigins, type FormTarget } from './form-target'
 import { getPull, getRepo, listOwnerRepos, revertPull, type GithubDeps } from './github'
 import { rankingHints, rankWebsiteRepos, WEBSITE_REPO_CHOICES } from './repos'
@@ -381,6 +381,12 @@ export interface WiringInput {
   editGrants?: boolean
   /** A builder site (724): the page the form goes on (its id, address or title). */
   page?: string | null
+  /**
+   * A link of the form's own (src/lib/website-forms) instead of the quote
+   * intake's one key: called once the change may start, and dropped when it
+   * doesn't. No other form's key is touched.
+   */
+  link?: { again?: boolean; make: (form: FormCandidate, origins: string[]) => Promise<{ formId: string; link: string; hash: string }>; drop: (formId: string) => Promise<void> } | null
 }
 
 /** Wire the site's form to the business's intake (step 3), or to one of its forms. */
@@ -400,7 +406,7 @@ export async function startWiring(svc: Svc, who: Who, input: WiringInput, deps: 
     const checked = await formWiringTarget(svc, who, input.formId, { editGrants: input.editGrants !== false })
     if (!checked.ok) return fail(checked.code, checked.error)
     target = checked.target
-  } else if (form.submits === 'dial8' && !input.formPath) {
+  } else if (form.submits === 'dial8' && (!input.formPath || (input.link && !input.link.again))) {
     return fail('ALREADY_WIRED', 'That form already posts to Native Intelligence. Nothing was started.')
   }
   // The address's redirects count too (a bare domain to www, a host's domain to the real one): customers post from where they land.
@@ -408,6 +414,31 @@ export async function startWiring(svc: Svc, who: Who, input: WiringInput, deps: 
   const inspection = site.inspection ?? { framework: 'unknown' as const, host: 'unknown' as const, siteUrl: site.siteUrl, forms: [form], truncated: false }
   const siteForm = input.siteForm?.trim().slice(0, SITE_FORM_HINT_MAX) || null
   const replaceCurrent = input.replaceCurrent === true
+  if (input.link) {
+    const own = await input.link.make(form, origins)
+    let out: Outcome | null = null
+    try {
+      const made = await insertChange(svc, {
+        workspaceId: who.workspaceId,
+        siteId: site.id,
+        kind: 'wire_form',
+        request: linkWiringBrief({ site, inspection, form, link: own.link, allowedOrigins: origins, again: input.link.again }),
+        requestedBy: who.userId,
+        formPath: form.path,
+        formKind: form.kind,
+        intakeKeyHash: own.hash,
+        intakeKeyPrefix: 'in',
+        intakeOrigins: origins,
+        wiringIntake: { kind: 'link', formId: own.formId },
+      })
+      out = made.ok
+        ? await launchRun(svc, who, site, made.change, `Send a copy of the website’s ${form.kind === 'other' ? 'form' : `${form.kind} form`} to Leads`, deps)
+        : fail('OPEN_CHANGE', made.open ? openChangeWords(made.open) : 'Another website change is open. Nothing new was started.')
+      return out.success ? { ...out, website_form_id: own.formId } : out
+    } finally {
+      if (!out?.success) await input.link.drop(own.formId).catch(() => undefined)
+    }
+  }
   // A fresh key or link, written in the brief; only its SHA-256 is kept, and it goes live at merge.
   const key = target ? generateFormKey() : generateIntakeKey()
   const keyHash = target ? hashFormKey(key) : hashIntakeKey(key)
@@ -474,6 +505,9 @@ export async function startEdit(
   return launchRun(svc, who, site, { ...inserted.change, request }, words.split('\n')[0].slice(0, 120), deps)
 }
 
+/** The changes the Website page lists: each can be undone. */
+export const CHANGES_SHOWN = 50
+
 /**
  * Undo by text: GitHub's own revert of the newest change that went live (or
  * the one named), as a pull request, through the same yes. Nothing else is
@@ -484,7 +518,7 @@ export async function startUndo(svc: Svc, who: Who, input: { changeId?: string |
   if (!found.ok) return found.outcome
   const { site } = found
   if (site.provider && site.provider !== 'github') return (await builderFlow()).startBuilderUndo(svc, who, { changeId: input.changeId ?? null }, builderDepsOf(deps))
-  const recent = await recentChanges(svc, who.workspaceId, site.id, 10)
+  const recent = await recentChanges(svc, who.workspaceId, site.id, input.changeId ? CHANGES_SHOWN : 10)
   // The newest change that reached the repo, whatever happened after (a failed deploy included).
   const target = input.changeId ? recent.find((c) => c.id === input.changeId) : recent.find((c) => !!c.mergedAt)
   if (!target || !target.prNumber || !target.mergedAt) {

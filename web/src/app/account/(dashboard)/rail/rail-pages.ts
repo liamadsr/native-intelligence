@@ -100,6 +100,8 @@ export const RAIL_PAGES: readonly RailPageDef[] = [
   // and the Studio (Liam, 11-13: "part of the outreach page").
   groupDef('contacts', 'customers'),
   groupDef('outreach', 'customers'),
+  // Website: the one the business keeps (components/keep-website).
+  def('website', 'customers'),
   // SEO: Site audit, and its next sections as they land (./page-groups.ts).
   groupDef('seo', 'customers'),
   // Sparkles: the agents (Liam's reference has Home for the chat and sparkles

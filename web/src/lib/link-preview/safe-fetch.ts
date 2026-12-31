@@ -51,6 +51,8 @@ export class PublicFetchError extends Error {
 export type Send = (url: string, options: RequestOptions, onResponse: (res: IncomingMessage) => void) => ClientRequest
 
 export interface PublicFetchOptions {
+  /** Asked before each redirect is followed, on top of the public-address rule. */
+  mayFollow?: (url: string) => boolean | Promise<boolean>
   /** The request, per protocol (tests). */
   send?: { 'http:': Send; 'https:': Send }
   lookup?: LookupFunction
@@ -59,6 +61,8 @@ export interface PublicFetchOptions {
   maxRedirects?: number
   /** The Accept header (HTML by default). */
   accept?: string
+  /** What our bot says it is here for, when it isn't a link preview. */
+  userAgent?: string
 }
 
 export interface PublicPage {
@@ -150,7 +154,7 @@ export function fetchPublicPage(raw: string, opts: PublicFetchOptions = {}): Pro
         {
           method: 'GET',
           // Built here, from nothing: no cookie, authorization or referrer ever rides along.
-          headers: { accept: opts.accept ?? 'text/html,application/xhtml+xml', 'accept-encoding': 'gzip, deflate, br', 'user-agent': USER_AGENT },
+          headers: { accept: opts.accept ?? 'text/html,application/xhtml+xml', 'accept-encoding': 'gzip, deflate, br', 'user-agent': opts.userAgent ?? USER_AGENT },
           lookup,
           agent: false,
         },
@@ -165,7 +169,9 @@ export function fetchPublicPage(raw: string, opts: PublicFetchOptions = {}): Pro
             } catch {
               return fail('a bad redirect')
             }
-            return hop(next, redirects + 1)
+            if (!opts.mayFollow) return hop(next, redirects + 1)
+            void Promise.resolve(opts.mayFollow(next)).then((may) => (settled ? undefined : may ? hop(next, redirects + 1) : fail('a redirect that isn’t allowed')), () => fail('a redirect that isn’t allowed'))
+            return
           }
           const [type, ...params] = String(res.headers['content-type'] ?? '').split(';')
           const charset = params.map((p) => p.trim().toLowerCase()).find((p) => p.startsWith('charset='))?.slice(8).replace(/"/g, '') ?? null

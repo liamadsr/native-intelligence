@@ -60,31 +60,34 @@ const feature = (slug: string, name: string, icon: LucideIcon): SiteNavItem => (
 })
 
 export const TOP_FEATURES: SiteNavItem[] = [
-  feature('mail', 'Mail', Mail),
-  feature('tasks', 'Tasks', ListChecks),
-  feature('chat', 'Chat', MessagesSquare),
-  feature('docs', 'Docs', FileText),
-  feature('meetings', 'Meetings', AudioLines),
-  feature('crm', 'CRM', Building2),
-  feature('agents', 'Agents', Sparkles),
+  feature('mail', 'Email', Mail),
+  feature('tasks', 'To-dos', ListChecks),
+  feature('chat', 'Team chat', MessagesSquare),
+  feature('docs', 'Documents', FileText),
+  feature('meetings', 'Call notes', AudioLines),
+  feature('crm', 'Customers', Building2),
+  feature('agents', 'Your agent', Sparkles),
   feature('tables', 'Tables', Table2),
   feature('calendar', 'Calendar', Calendar),
-  feature('coding', 'Coding', GitPullRequest),
 ]
 
 export const MORE_FEATURES: SiteNavItem[] = [
-  feature('drive', 'Drive', HardDrive),
-  feature('flows', 'Flows', Workflow),
-  feature('skills', 'Skills', GraduationCap),
+  feature('drive', 'Files', HardDrive),
+  feature('flows', 'Regular jobs', Workflow),
+  feature('skills', 'How you do things', GraduationCap),
   feature('booking-links', 'Booking links', CalendarClock),
-  feature('studio', 'Studio', Clapperboard),
-  feature('seo', 'SEO', SearchCheck),
-  feature('desktop-app', 'Desktop app', Monitor),
+  feature('studio', 'Video studio', Clapperboard),
+  feature('seo', 'Your website on Google', SearchCheck),
+  feature('desktop-app', 'Mac app', Monitor),
+]
+
+export const SOFTWARE_TEAM_FEATURES: SiteNavItem[] = [
+  feature('coding', 'Coding', GitPullRequest),
   feature('mcp', 'MCP', Plug),
 ]
 
 /** Every feature with a deep-dive page, in the panel's order. */
-export const FEATURE_NAV: SiteNavItem[] = [...TOP_FEATURES, ...MORE_FEATURES]
+export const FEATURE_NAV: SiteNavItem[] = [...TOP_FEATURES, ...MORE_FEATURES, ...SOFTWARE_TEAM_FEATURES]
 
 export const SITE_NAV: SiteNavGroup[] = [
   { items: [{ name: 'Home', href: '/', icon: Home }] },
@@ -98,6 +101,7 @@ export const SITE_NAV: SiteNavGroup[] = [
     ],
   },
   { label: 'More features', items: MORE_FEATURES },
+  { label: 'For software teams', items: SOFTWARE_TEAM_FEATURES },
   {
     // Other tools are named here and in the docs only as what you leave or
     // import from. The connections that keep one running alongside are a

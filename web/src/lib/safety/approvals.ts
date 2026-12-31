@@ -239,6 +239,12 @@ export interface ApprovalContext {
    */
   booking?: BookingApprovalContext
   /**
+   * A drafted reply to a lead, texted to the person (src/lib/leads/
+   * text-owner.ts, tool send_lead_reply): their yes sends exactly the words
+   * they were shown. Set by the server only.
+   */
+  leadReply?: { leadId: string; lastContactAt: string }
+  /**
    * A business's website change (roadmap track E, src/lib/website/approval.ts):
    * the owner's yes merges this pull request at this head (tool
    * merge_website_change). At accept the change must still wait on its card
@@ -1030,6 +1036,12 @@ export async function approvalCeilingPermits(
     const { bookingApprovalPermits } = await import('@/lib/customers/booking')
     return bookingApprovalPermits(supabase, row)
   }
+  // A reply to a lead: the lead must still be this person's to answer.
+  if (context.leadReply) {
+    if (row.door !== 'chat') return false
+    const { leadReplyPermits } = await import('@/lib/leads/approved-reply')
+    return leadReplyPermits(supabase, row)
+  }
   // A website change (roadmap track E): the change itself must still wait on its card, at its head.
   if (context.website) {
     if (row.door !== 'chat') return false
@@ -1257,6 +1269,12 @@ export async function executeStoredCall(
     const { CONFIRM_BOOKING_TOOL, confirmBooking } = await import('@/lib/customers/booking')
     if (name !== CONFIRM_BOOKING_TOOL || typeof row.context.booking.bookingId !== 'string') return { success: false, error: 'This held booking is not valid.' }
     return confirmBooking(supabase, { userId: row.user_id, workspaceId: row.workspace_id, bookingId: row.context.booking.bookingId })
+  }
+  // A reply to a lead: never a registry tool, only the server's own card holds one.
+  if (row.context?.leadReply) {
+    const { SEND_LEAD_REPLY_TOOL, sendApprovedLeadReply } = await import('@/lib/leads/approved-reply')
+    if (name !== SEND_LEAD_REPLY_TOOL || typeof args.reply !== 'string') return { success: false, error: 'This held reply is not valid.' }
+    return sendApprovedLeadReply(supabase, { userId: row.user_id, workspaceId: row.workspace_id, ...row.context.leadReply, text: args.reply, to: typeof args.to === 'string' ? args.to : null })
   }
   // A website change (roadmap track E): the owner's yes merges the head they
   // were shown. Never a registry tool: only the server's own merge card holds one.

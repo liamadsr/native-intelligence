@@ -6,24 +6,22 @@
  *
  * Each notice is claimed on the lead's row first (`notified_at`, `nudged_at`),
  * so two passes at once tell it once. A lead whose deal is Won or Lost is
- * never told.
+ * never told. Someone who booked is told once, with no clock and no reminder.
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { readMemberTimeZone } from '@/lib/agent-events/member-time-zone'
 import { createNotification } from '@/lib/notifications'
-import { dealsOfLeads } from './deal'
+import { dealsOfLeads, leadGroupOf } from './deal'
+import { withinLeadHours } from './hours'
+import { textDueLeads, type TextOwnerDeps } from './text-owner'
 import { readLeadSettings } from './store'
-import { LEAD_COLUMNS, LEAD_SOURCE_LABELS, waitedFor, waitedTooLong, type LeadRow, type LeadSettings } from './types'
+import { bookedWhen, LEAD_COLUMNS, LEAD_SOURCE_LABELS, waitedFor, waitedTooLong, type LeadRow, type LeadSettings } from './types'
 
 /** Leads read at a time, and the most pages one pass reads (longest waiting first). */
 const NUDGE_PAGE = 500
 const NUDGE_PAGES = 20
 
-/** Whether `now` is inside the hours, on a clock in `timeZone`. Pure. */
-export function withinLeadHours(settings: Pick<LeadSettings, 'hours_start' | 'hours_end'>, timeZone: string, now: Date): boolean {
-  const hour = Number(new Intl.DateTimeFormat('en-US', { timeZone, hour: 'numeric', hourCycle: 'h23' }).format(now))
-  return hour >= settings.hours_start && hour < settings.hours_end
-}
+export { withinLeadHours }
 
 export interface LeadNotifyDeps {
   notify?: typeof createNotification
@@ -41,7 +39,7 @@ async function claim(db: SupabaseClient, leadId: string, column: 'notified_at' |
 }
 
 /**
- * Tells what is due on these leads (all still waiting for an answer).
+ * Tells what is due on these leads (all waiting for an answer, or just booked).
  * Returns how many of each notice went out.
  */
 export async function tellDueLeads(db: SupabaseClient, leads: readonly LeadRow[], deps: LeadNotifyDeps = {}): Promise<{ new: number; waiting: number }> {
@@ -50,7 +48,7 @@ export async function tellDueLeads(db: SupabaseClient, leads: readonly LeadRow[]
   const sent = { new: 0, waiting: 0 }
   const byPerson = new Map<string, LeadRow[]>()
   for (const l of leads) {
-    if (l.turn !== 'yours' || !l.waiting_since) continue
+    if (!l.booked_for && (l.turn !== 'yours' || !l.waiting_since)) continue
     const key = `${l.workspace_id}:${l.user_id}`
     byPerson.set(key, [...(byPerson.get(key) ?? []), l])
   }
@@ -64,7 +62,8 @@ export async function tellDueLeads(db: SupabaseClient, leads: readonly LeadRow[]
         .map((l) => ({ lead: l, late: !l.nudged_at && waitedTooLong(l.waiting_since, now.getTime(), settings.nudge_minutes), fresh: !l.notified_at }))
         .filter((d) => d.late || d.fresh)
       if (!due.length) continue
-      if (!withinLeadHours(settings, await (deps.timeZone ?? zoneOf)(db, { workspaceId, userId }), now)) continue
+      const timeZone = await (deps.timeZone ?? zoneOf)(db, { workspaceId, userId })
+      if (!withinLeadHours(settings, timeZone, now)) continue
       const { data: member } = await db.from('member').select('id').eq('workspace_id', workspaceId).eq('user_id', userId).maybeSingle()
       const recipientId = (member as { id: string } | null)?.id
       const { deals } = await (deps.dealsOf ?? dealsOfLeads)(db, workspaceId, due.map((d) => d.lead), { viewer: userId })
@@ -73,7 +72,9 @@ export async function tellDueLeads(db: SupabaseClient, leads: readonly LeadRow[]
       for (const { lead, late } of due) {
         const stamp = now.toISOString()
         // Late already, or closed, or their person has left: the "new lead" notice is spent with it.
-        const closed = (deals.get(lead.contact_id)?.status ?? 'open') !== 'open'
+        const group = leadGroupOf(lead.turn, deals.get(lead.contact_id) ?? null, lead.booked_for, now.getTime())
+        const booked = group === 'booked'
+        const closed = group === 'closed'
         const claimed = late ? await claim(db, lead.id, 'nudged_at', { notified_at: stamp }, now) : await claim(db, lead.id, 'notified_at', {}, now)
         if (!claimed || closed || !recipientId) continue
         if (!late && !settings.notify_new) continue
@@ -82,8 +83,8 @@ export async function tellDueLeads(db: SupabaseClient, leads: readonly LeadRow[]
           workspaceId,
           recipientId,
           type: late ? 'lead_waiting' : 'lead_new',
-          title: late ? `${name} has waited ${waitedFor(lead.waiting_since!, now.getTime())}` : `New lead: ${name}`,
-          body: lead.request ?? LEAD_SOURCE_LABELS[lead.source],
+          title: late ? `${name} has waited ${waitedFor(lead.waiting_since!, now.getTime())}` : booked ? `${name} booked` : `New lead: ${name}`,
+          body: booked ? [bookedWhen(lead.booked_for!, timeZone), lead.booked_what].filter(Boolean).join('. ') : (lead.request ?? LEAD_SOURCE_LABELS[lead.source]),
           targetType: 'contact',
           targetId: lead.contact_id,
           groupKey: `lead:${lead.contact_id}`,
@@ -103,8 +104,8 @@ export async function tellDueLeads(db: SupabaseClient, leads: readonly LeadRow[]
   return sent
 }
 
-/** The cron's pass: every lead still waiting with a notice left to tell. */
-export async function leadNudgePass(db: SupabaseClient, deps: LeadNotifyDeps = {}): Promise<{ looked: number; new: number; waiting: number }> {
+/** The cron's pass: every lead still waiting, or just booked, with a notice or a text left to go. */
+export async function leadNudgePass(db: SupabaseClient, deps: LeadNotifyDeps & { texts?: TextOwnerDeps } = {}): Promise<{ looked: number; new: number; waiting: number; texted: number }> {
   // Read in pages before anything is claimed: a workspace that turned the reminder off never crowds out the rest.
   const leads: LeadRow[] = []
   for (let page = 0; page < NUDGE_PAGES; page++) {
@@ -112,7 +113,7 @@ export async function leadNudgePass(db: SupabaseClient, deps: LeadNotifyDeps = {
       .from('lead')
       .select(LEAD_COLUMNS)
       .eq('turn', 'yours')
-      .or('nudged_at.is.null,notified_at.is.null')
+      .or('nudged_at.is.null,notified_at.is.null,texted_at.is.null')
       .order('waiting_since', { ascending: true })
       .order('id', { ascending: true })
       .range(page * NUDGE_PAGE, (page + 1) * NUDGE_PAGE - 1)
@@ -121,5 +122,16 @@ export async function leadNudgePass(db: SupabaseClient, deps: LeadNotifyDeps = {
     leads.push(...rows)
     if (rows.length < NUDGE_PAGE) break
   }
-  return { looked: leads.length, ...(await tellDueLeads(db, leads, deps)) }
+  const { data: booked, error: bookedError } = await db
+    .from('lead')
+    .select(LEAD_COLUMNS)
+    .eq('turn', 'theirs')
+    .gt('booked_for', (deps.now ?? new Date()).toISOString())
+    .or('notified_at.is.null,texted_at.is.null')
+    .order('last_contact_at', { ascending: true })
+    .limit(NUDGE_PAGE)
+  if (bookedError) throw new Error(bookedError.message)
+  leads.push(...((booked ?? []) as unknown as LeadRow[]))
+  const told = await tellDueLeads(db, leads, deps)
+  return { looked: leads.length, ...told, texted: await textDueLeads(db, leads, { now: deps.now, timeZone: deps.timeZone, dealsOf: deps.dealsOf, ...deps.texts }) }
 }

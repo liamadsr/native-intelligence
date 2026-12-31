@@ -73,6 +73,7 @@ import { useRecipeCommands } from './slash-command-picker'
 import { useFloatingChatCollapse, useFloatingChatExpanded, useFloatingChatForceExpanded } from './floating-chat'
 import { useChatAutoSave } from './use-chat-auto-save'
 import { useLiveConversation } from './use-live-conversation'
+import type { AskInChat } from '@/lib/chat/ask-in-chat'
 import { QueuedTurnRow } from './queued-turn-row'
 import { CodeHeldRow } from './composer-code-controls'
 import {
@@ -217,6 +218,8 @@ export interface ChatPanelHandle {
    *  the selection itself rides on the per-turn system context, not on this
    *  call. */
   askAboutList: (ctx: ProspectingAskDetail) => void
+  /** The caret in the composer, with a hint as its placeholder for one turn or a draft before what is in it; nothing sent (lib/chat/ask-in-chat.ts). */
+  askWithHint: (ask: AskInChat) => void
   /** Hand the contact panel's "Find email" button to the `find-email` system
    *  skill: select it and auto-send the seeded turn naming the contact. Same
    *  auto-send posture as startProspecting — the click means one thing — but
@@ -2921,6 +2924,12 @@ export const ChatPanel = forwardRef<ChatPanelHandle, {
     [],
   )
 
+  const handleAskWithHint = useCallback((ask: AskInChat) => {
+    if ('draft' in ask) setInput((current) => (current.includes(ask.draft) ? current : composerTextWithQueued(ask.draft, current)))
+    else setComposerHint(ask.hint)
+    focusComposer(inputAnchorRef.current)
+  }, [])
+
   /**
    * "Find email" on the contact panel's email row (see
    * ../prospecting/start-event.ts).
@@ -3396,6 +3405,7 @@ export const ChatPanel = forwardRef<ChatPanelHandle, {
     chatAboutProposal: handleChatAboutProposal,
     startProspecting: handleStartProspecting,
     askAboutList: handleAskAboutList,
+    askWithHint: handleAskWithHint,
     findContactEmail: handleFindContactEmail,
     replyToEmail: handleReplyToEmail,
     replyToCard: handleReplyToCard,
@@ -3419,7 +3429,7 @@ export const ChatPanel = forwardRef<ChatPanelHandle, {
       chatInput: composerSnapshot(),
       conversationId: getConversationId() ?? undefined,
     }),
-  }), [openCardHere, cardStore, runSkillNow, handleChatAboutProposal, handleStartProspecting, handleAskAboutList, handleFindContactEmail, handleReplyToEmail, handleReplyToCard, handleAskByVoice, handleLoadConversation, chatSessionId, getConversationId, composerSnapshot, whenIdle, catchUpServerTurns, revealMessage])
+  }), [openCardHere, cardStore, runSkillNow, handleChatAboutProposal, handleStartProspecting, handleAskAboutList, handleAskWithHint, handleFindContactEmail, handleReplyToEmail, handleReplyToCard, handleAskByVoice, handleLoadConversation, chatSessionId, getConversationId, composerSnapshot, whenIdle, catchUpServerTurns, revealMessage])
 
   // Voice mode: a spoken conversation in this panel. Each end-of-turn goes out
   // through submitTurn (stopping a reply still generating first) and its reply

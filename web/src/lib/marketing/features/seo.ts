@@ -2,15 +2,14 @@ import type { FeaturePage } from './types'
 
 export const seo: FeaturePage = {
   slug: 'seo',
-  name: 'SEO',
-  title: 'Site audits, keywords and rank tracking in your workspace.',
-  lead: 'Audit your site, research keywords, track where you rank, see who links to you and check whether AI assistants mention you. Every page is also something you can ask for in chat.',
+  name: 'Your website on Google',
+  title: 'See what’s broken on your website, and where it shows up on Google.',
+  lead: 'It lists broken links and missing page titles, and tracks where you rank for the searches you pick. You can also check whether ChatGPT and Claude mention you. Ask for any of it in chat.',
   metaTitle: 'SEO: audits, keywords and rankings in one place',
   metaDescription:
     'Audit your website, research keywords, track rankings, check backlinks and local results, and see whether AI assistants mention your brand.',
   intro: [
-    'Search work tends to sit apart from the rest of the company: a report someone pulls once a month, a list of fixes in a spreadsheet nobody owns. The findings rarely turn into tasks.',
-    'The SEO area puts it next to everything else. An audit’s findings say what to fix and how, keyword lists sit beside the docs you write from them, and the assistant can answer “who ranks above us for this search?” in the same chat where you plan the work.',
+    'An audit’s findings say what to fix and how, keyword lists sit beside the docs you write from them, and the assistant can answer “who ranks above us for this search?” in the same chat where you plan the work.',
   ],
   demo: 'rankings',
   sections: [

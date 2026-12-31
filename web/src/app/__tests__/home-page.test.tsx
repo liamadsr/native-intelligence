@@ -81,7 +81,7 @@ describe('/ (page.tsx)', () => {
     expect(redirect).not.toHaveBeenCalled()
     const markup = renderToStaticMarkup(tree as ReactElement)
     expect(markup).toContain('id="roadmap-slot"')
-    expect(markup).toContain('$37 a month with the agent')
+    expect(markup).toContain('The agent you call or text is $37 a month for each person.')
     const scripts = [...markup.matchAll(/<script[^>]*type="application\/ld\+json"[^>]*>(.*?)<\/script>/g)]
     expect(scripts).toHaveLength(3)
     const types = scripts.map((m) => JSON.parse(m[1])['@type'])
@@ -151,8 +151,8 @@ describe('the page', () => {
 
     const without = words(html(null))
     expect(without).not.toMatch(/\$[\d.,]+ a month|null|undefined/)
-    expect(without).toContain('The agent, by call or text, comes with the paid plans.')
-    expect(faqItems(null).at(-1)?.a).toBe('It’s free to look around. The agent comes with the paid plans, by call or text. You can stop any time.')
+    expect(without).toContain('Free: your email, calendar, to-dos and customer list in one place. The agent you call or text comes with the paid plans.')
+    expect(faqItems(null).at(-1)?.a).toBe('Your email, calendar, to-dos and customer list are free. The agent you call or text comes with the paid plans. You can stop any time.')
   })
 
   it('opens the calculator with nothing ticked, and compares nothing until something is', () => {
@@ -162,11 +162,29 @@ describe('the page', () => {
     expect(markup).not.toMatch(/Estimated savings|Costs more than these apps/)
   })
 
+  it('opens the calculator at one person, without our own row', () => {
+    const markup = html()
+    expect(markup).toMatch(/aria-label="One person fewer"[\s\S]*?<span aria-live="polite"[^>]*>1<\/span>[\s\S]*?aria-label="One more person"/)
+    expect(markup).toContain('What you ticked, for one person')
+    expect(markup).toContain('For everyone who works with you')
+    expect(markup).not.toMatch(/Native Intelligence, for the same people|Native Intelligence cost|Add a seat/)
+  })
+
+  it('links the hero’s second button to the day at the flower shop', () => {
+    const markup = html()
+    const hero = markup.slice(markup.indexOf('id="hero"'), markup.indexOf('id="always-on"'))
+    expect(hero).toMatch(/<a href="#day"[^>]*>See a day at a flower shop<\/a>/)
+    expect(hero).not.toContain('Get the Mac app')
+  })
+
   it('says it can be called, and not that it calls people or answers a shop’s phone', () => {
-    const answers = faqItems(null).map((item) => `${item.q} ${item.a}`).join(' ')
+    const items = faqItems(null)
+    const answers = items.map((item) => `${item.q} ${item.a}`).join(' ')
+    const customers = items.find((item) => item.q === 'Does it answer the phone for my customers?')!.a
     expect(answers).toContain('Can I call it? Yes.')
-    expect(answers).toContain('It can’t pick up your shop’s phone.')
-    expect(words(html())).not.toMatch(/\bit calls you\b|not yet|calling (your agent )?is (on the way|being built)/i)
+    expect(customers).toMatch(/^Not yet\. Today it works for you and your staff\./)
+    // “Not yet” belongs to that one answer.
+    for (const text of [answers, words(html())]) expect(text.replace(customers, '')).not.toMatch(/\bit calls you\b|not yet|calling (your agent )?is (on the way|being built)/i)
   })
 
   it('leaves the features for software teams to their own pages', () => {

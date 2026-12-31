@@ -257,7 +257,7 @@ describe('the file route', () => {
     })
     const res = await at(`file/${WS}/${key}`, { headers: { range: 'bytes=1-2' } })
     expect(res.status).toBe(206)
-    expect(res.headers.get('cache-control')).toBe('private, max-age=3600, immutable')
+    expect(res.headers.get('cache-control')).toBe('private, max-age=3600, immutable, no-transform')
     expect([...new Uint8Array(await res.arrayBuffer())]).toEqual([2, 3])
     expect((await at(`file/${OTHER_WS}/${key}`)).status).toBe(403)
     expect((await at(`file/${WS}/assets/missing.png`)).status).toBe(404)

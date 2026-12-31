@@ -100,11 +100,11 @@ describe('GET /api/mcp/oauth/authorize', () => {
   })
 })
 
-describe('a 127.0.0.1 or [::1] callback, which a route handler reads as localhost', () => {
+describe('a 127.0.0.1 or [::1] callback', () => {
   const V4 = 'http://127.0.0.1:53682/callback'
   const V6 = 'http://[::1]:53683/callback'
-  // On Vercel a route handler gets a NextRequest, whose url turns the first
-  // loopback IP after the scheme into localhost; a plain Request doesn't.
+  // Before Next.js 16.2 a NextRequest's url turned the first loopback IP after the
+  // scheme into localhost, in the query too. Now only the request's own host is.
   const nextAuthorize = (query: string) => new NextRequest(`https://nativeintelligence.dev/api/mcp/oauth/authorize?${query}`)
 
   beforeEach(() => {
@@ -112,13 +112,16 @@ describe('a 127.0.0.1 or [::1] callback, which a route handler reads as localhos
   })
 
   it('the consent page gets exactly the URI the client registered (and an error is a 400 here)', async () => {
-    const cases: Array<[string, string]> = [
-      [`redirect_uri=${encodeURIComponent(V4)}`, V4],
-      [`redirect_uri=${V6}`, V6], // unencoded brackets get the rewrite too
+    const LOCALHOST = V4.replace('127.0.0.1', 'localhost')
+    const cases: Array<[query: string, read: string, registered: string]> = [
+      [`redirect_uri=${encodeURIComponent(V4)}`, V4, V4],
+      [`redirect_uri=${V6}`, V6, V6],
+      // The localhost form of a registered address still names it (sameRedirectUri).
+      [`redirect_uri=${encodeURIComponent(LOCALHOST)}`, LOCALHOST, V4],
     ]
-    for (const [query, registered] of cases) {
+    for (const [query, read, registered] of cases) {
       const request = nextAuthorize(`client_id=c1&${query}&state=s1`)
-      expect(new URL(request.url).searchParams.get('redirect_uri'), query).toMatch(/^http:\/\/localhost:/)
+      expect(new URL(request.url).searchParams.get('redirect_uri'), query).toBe(read)
       const error = await authorize(request)
       expect(error.status, query).toBe(400)
       expect(location(error), query).toBeNull()

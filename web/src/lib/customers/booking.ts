@@ -39,6 +39,7 @@
  *
  * Server only; service role. Pure over {@link BookingDeps}.
  */
+import { bookingOnLeads, jobBookingLead } from '@/lib/leads/bookings'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { closedToFreeAccount } from '@/lib/billing/free-account.server'
 import { createCalendarEvent, getCalendarProvider } from '@/lib/integrations/calendar'
@@ -398,6 +399,8 @@ export async function confirmBooking(
     if (!confirmed) return { success: false, error: 'That booking changed while it was being confirmed.' }
     if (quote && quote.status !== 'done' && quote.status !== 'cancelled') await updateQuote(supabase, booking.workspaceId, quote.id, { status: 'booked' }).catch(() => null)
     const texted = await text(confirmed, bookingConfirmedText(name, confirmed, label))
+    // The owner's yes was this: Leads shows it under Booked, and tells nobody.
+    await bookingOnLeads(supabase, jobBookingLead(confirmed))
     return {
       success: true,
       booking_id: confirmed.id,

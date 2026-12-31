@@ -102,6 +102,11 @@ describe('POST /api/billing/checkout', () => {
     expect(hoisted.asked).toEqual([['plan_id', PLAN], ['interval', 'month'], ['active', true]])
   })
 
+  it('opens a payment page that says Native Intelligence, not the shared account’s name', async () => {
+    await POST(req())
+    expect(hoisted.sessionsCreate.mock.calls[0]![0].branding_settings).toMatchObject({ display_name: 'Native Intelligence', icon: { type: 'url' } })
+  })
+
   it('closes a checkout left open in another tab, and pays as the same customer', async () => {
     hoisted.customers = [{ id: 'cus_other', metadata: {} }, { id: 'cus_mine', metadata: { supabase_user_id: 'user-1' } }]
     hoisted.open = [{ id: 'cs_old', mode: 'subscription' }, { id: 'cs_credits', mode: 'payment' }]

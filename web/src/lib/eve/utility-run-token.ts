@@ -95,6 +95,7 @@ export const UTILITY_KINDS = [
   'mail_sort',
   'mail_steps',
   'mail_summary',
+  'form_questions',
 ] as const
 
 export type UtilityKind = (typeof UTILITY_KINDS)[number]

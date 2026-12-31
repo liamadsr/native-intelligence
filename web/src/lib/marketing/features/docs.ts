@@ -2,14 +2,13 @@ import type { FeaturePage } from './types'
 
 export const docs: FeaturePage = {
   slug: 'docs',
-  name: 'Docs',
-  title: 'Docs your agents can read and edit.',
-  lead: 'Write specs, plans and runbooks in a full editor, link them to projects, people and tables, and let agents keep them current. Every change is in the history, and any edit can be put back.',
+  name: 'Documents',
+  title: 'Price lists and checklists your agent can keep up to date.',
+  lead: 'Ask your agent to change a price, and it edits that section and leaves the rest alone. Every change is in the history, and you can put any of them back.',
   metaTitle: 'Docs: documents agents can read and edit',
   metaDescription:
     'Rich documents linked to projects, people and tables. Agents edit them section by section, and every version stays in the history to restore.',
   intro: [
-    'A company’s docs go stale because updating them is nobody’s job. The spec says one thing, the last meeting decided another, and the new hire reads the wrong one.',
     'In Native Intelligence, docs live with the work they describe. An agent can edit one section without touching the rest, every change shows who made it, and the assistant answers questions from your docs with the source.',
   ],
   demo: 'doc',

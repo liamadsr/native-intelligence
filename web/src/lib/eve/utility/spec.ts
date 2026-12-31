@@ -58,6 +58,7 @@ import {
   LOOK_AHEAD_EXTRACT_PROMPT,
   MEETING_REPLY_PROMPT,
   CUSTOMER_CALL_PROMPT,
+  FORM_QUESTIONS_PROMPT,
   LEAD_INTAKE_PROMPT,
   MAIL_SORT_PROMPT,
   MAIL_STEPS_PROMPT,
@@ -482,6 +483,17 @@ export const UTILITY_KIND_SPECS: Record<UtilityKind, UtilityKindSpec> = {
     tooQuickForOwnAgent: true,
     privateRouting: true,
   },
+  // A website form's first entry (src/lib/website-forms/match.ts): which question is which. It reads what a customer typed, so private hosts only.
+  form_questions: {
+    surface: 'drafting',
+    feature: 'form_questions',
+    requiredParams: [],
+    systemPrompt: () => FORM_QUESTIONS_PROMPT,
+    maxSteps: STRUCTURED_MAX_STEPS,
+    maxOutputTokens: 300,
+    timeoutMs: 45_000,
+    privateRouting: true,
+  },
   // Mail's lanes (src/lib/email/sort-mail.ts): a few new emails, to what each
   // sender wants and the lane it fits. It reads mail, so private hosts only.
   mail_sort: {
@@ -521,7 +533,7 @@ export const UTILITY_KIND_SPECS: Record<UtilityKind, UtilityKindSpec> = {
     surface: 'drafting',
     feature: 'lead_reply',
     requiredParams: ['userName'],
-    systemPrompt: (p) => leadReplyInstructions(p.userName),
+    systemPrompt: (p) => leadReplyInstructions(p.userName, p.channel),
     maxSteps: TEXT_MAX_STEPS,
     maxOutputTokens: 600,
     timeoutMs: 45_000,

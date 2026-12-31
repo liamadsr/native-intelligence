@@ -55,7 +55,7 @@ const FORM: DataForm = {
   thanks: 'We will call you.',
   description: 'Tell us about the job.',
   submitLabel: 'Request a quote',
-  botCheck: true,
+  botCheck: true, bringsWork: false,
   active: true,
   keyPrefix: 'fk_abcdef',
   createdBy: 'user-owner-secret',

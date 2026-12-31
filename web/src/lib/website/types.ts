@@ -98,9 +98,11 @@ export interface FormCandidate {
 /**
  * Which intake a wiring posts to: the business's quote intake
  * (/api/intake/quotes/qk_…), or one of its forms (/api/intake/forms/fk_…,
- * src/lib/forms), which adds each submission as a row of its table.
+ * src/lib/forms), which adds each submission as a row of its table; or a link
+ * of the site form's own (/in/<code>, src/lib/website-forms), which makes it a
+ * lead and replaces no other form's key.
  */
-export type WiringIntake = { kind: 'quote' } | { kind: 'form'; formId: string }
+export type WiringIntake = { kind: 'quote' } | { kind: 'form'; formId: string } | { kind: 'link'; formId: string }
 
 /**
  * A wiring that reached the site (website_site.inspection.wirings): written
@@ -110,7 +112,7 @@ export type WiringIntake = { kind: 'quote' } | { kind: 'form'; formId: string }
  */
 export interface SiteWiring {
   intake: WiringIntake['kind']
-  /** A form wiring's form. */
+  /** A form wiring's form, or a link wiring's website_form. */
   formId?: string
   /** The SHA-256 of the key the site's code carries: a form whose link no longer hashes to it no longer takes the site's posts. */
   keyHash: string

@@ -30,6 +30,10 @@
  * itself refuses a plain answer for it (channel-approvals.ts
  * settleApprovalFromChannel `proof`), so no path approves one without its code.
  *
+ * A reply to a lead (src/lib/leads/text-owner.ts) goes to a customer, so a
+ * plain answer only ever settles the newest one: with two leads texted in a
+ * row, "yes" sends the last one's reply and never both.
+ *
  * A text still never runs a risky call by itself: the agent's call waits as a
  * card, and only an answer to the ask settles it.
  *
@@ -61,6 +65,7 @@ import { countInboundKindSince, markInboundKind, recordOutbound, type LinkedPhon
 import { BOOK_QUOTE_TOOL, SEND_QUOTE_TOOL } from '@/lib/customers/quote-reply-input'
 import { NUDGE_TIME_OFFER_TOOL, OFFER_TIMES_TOOL } from '@/lib/time-offers/types'
 import { bareToolName } from '@/lib/mcp/tool-names'
+import { noteWorkspaceUsed } from '@/lib/leads/used'
 
 /** Wrong codes one number may text in a day before codes by text pause. */
 export const SMS_CODE_MISS_DAILY_CAP = 5
@@ -149,7 +154,7 @@ export async function textedAsksAwaiting(supabase: SupabaseClient, userId: strin
   }
   if (run.length === 0) return []
   const newest = Date.parse(run[0].created_at)
-  if (!Number.isFinite(newest) || now - newest > PLAIN_ANSWER_WINDOW_MS) return []
+  if (!Number.isFinite(newest)) return []
   // The agent's reply or a notice after the ask: a "yes" now answers that.
   const { count, error: sinceError } = await supabase
     .from('sms_message')
@@ -165,10 +170,18 @@ export async function textedAsksAwaiting(supabase: SupabaseClient, userId: strin
     .from('tool_approval')
     .select('id, card_id, workspace_id, status, expires_at, context')
     .eq('user_id', userId)
-    .eq('status', 'pending')
     .in('id', batch)
   if (rowError) throw new Error(`tool_approval read failed: ${rowError.message}`)
-  return ((rows ?? []) as Array<{ id: string; card_id: string | null; workspace_id: string; expires_at: string | null; context?: unknown }>)
+  const isLead = (r: { context?: unknown }) => !!(r.context as { leadReply?: unknown } | null | undefined)?.leadReply
+  const found = (rows ?? []) as Array<{ id: string; card_id: string | null; workspace_id: string; status: string; expires_at: string | null; context?: unknown }>
+  // The newest ask, and whether it was a lead's: then it is the only one meant; else no lead's is.
+  // Read whatever its status: once a lead's reply is sent or taken back, a second yes answers nothing, never the ask before it.
+  const newestIsLead = found.some((r) => r.id === run[0].ref_id && isLead(r))
+  // A lead's text says "Reply YES": it stands while it is the last thing texted and the ask lives. Any other ask, an hour.
+  if (!newestIsLead && now - newest > PLAIN_ANSWER_WINDOW_MS) return []
+  return found
+    .filter((r) => r.status === 'pending')
+    .filter((r) => (newestIsLead ? r.id === run[0].ref_id : !isLead(r)))
     .filter((r) => typeof r.card_id === 'string' && !(r.expires_at && Date.parse(r.expires_at) <= now))
     .map((r) => ({ approvalId: r.id, cardId: r.card_id as string, workspaceId: r.workspace_id, ...(needsReplyCode(r.context) ? { needsCode: true as const } : {}) }))
 }
@@ -318,7 +331,15 @@ export function supabaseTextApprovalDeps(supabase: SupabaseClient): TextApproval
       if (error) throw new Error(`member lookup failed: ${error.message}`)
       return data?.id ?? null
     },
-    settle: (input) => settleApprovalFromChannel(supabase, { ...input, channel: 'sms' }),
+    settle: async (input) => {
+      const outcome = await settleApprovalFromChannel(supabase, { ...input, channel: 'sms' })
+      // Answering a text is using the workspace (Leads' 14 days, src/lib/leads/away.ts).
+      if (outcome.ok) {
+        const { data } = await supabase.from('member').select('workspace_id').eq('id', input.memberId).maybeSingle<{ workspace_id: string }>()
+        if (data?.workspace_id) await noteWorkspaceUsed(supabase, data.workspace_id)
+      }
+      return outcome
+    },
     countCodeMissesSince: (phone, sinceMs) => countInboundKindSince(supabase, phone, 'code_miss', sinceMs),
     markInbound: (sid, kind) => markInboundKind(supabase, sid, kind),
     recordOutbound: (row) => recordOutbound(supabase, row),
