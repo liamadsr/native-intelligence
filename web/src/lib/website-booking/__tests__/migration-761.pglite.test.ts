@@ -1,7 +1,7 @@
 /**
  * Migration 761 on the real engine: holds, the shared limit on a day, the
  * same reference twice, and what the website still has to hear, written with
- * the change itself. Two at the same moment are scripts/website-booking/race.mjs's,
+ * the change itself. Two at the same moment are scripts/website-booking/race.ts's,
  * which needs a Postgres with more than one connection.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
