@@ -1,11 +1,12 @@
 import { cn } from "@/lib/utils"
 import { marked } from "marked"
-import { memo, useId, useMemo, useRef, type ComponentProps } from "react"
+import { memo, useId, useMemo, useRef, type ComponentProps, type ReactNode } from "react"
 import ReactMarkdown, { type Components } from "react-markdown"
 import remarkBreaks from "remark-breaks"
 import remarkGfm from "remark-gfm"
 import { CodeBlock, CodeBlockCode } from "./code-block"
 import { markdownTableComponents } from "./markdown-table"
+import { rehypeTodos, TODO_WORDS_ELEMENT } from "./rehype-todos"
 import {
   MarkdownSectionsContext,
   SECTION_COMPONENTS,
@@ -20,6 +21,8 @@ import { EXTERNAL_LINK_PROPS, isExternalHref } from "@/lib/open-external"
 /** Module-level and stable: the blocks are memoized on content alone, so the
  *  plugins and the always-merged components must never change identity. */
 const REMARK_PLUGINS = [remarkGfm, remarkBreaks, remarkSuggestionMarkers, remarkEntityRefs]
+/** To-dos get the app's one checkbox (styles/todo-checkbox.css). */
+const REHYPE_PLUGINS = [rehypeTodos]
 
 /**
  * Always merged under a consumer's components (docs/plans/suggestions-everywhere.md):
@@ -54,6 +57,11 @@ function MarkdownLink({
 
 /** Always merged under a consumer's components, like SUGGESTION_COMPONENTS. */
 const LINK_COMPONENTS: Partial<Components> = { a: MarkdownLink }
+
+/** A to-do's words (rehype-todos.ts): a plain <p>. */
+const TODO_COMPONENTS = {
+  [TODO_WORDS_ELEMENT]: ({ children }: { children?: ReactNode }) => <p>{children}</p>,
+} as unknown as Partial<Components>
 
 export type MarkdownProps = {
   children: string
@@ -125,6 +133,7 @@ const MemoizedMarkdownBlock = memo(
     return (
       <ReactMarkdown
         remarkPlugins={REMARK_PLUGINS}
+        rehypePlugins={REHYPE_PLUGINS}
         components={components}
       >
         {content}
@@ -157,7 +166,7 @@ function MarkdownComponent({
   // buttons. The overrides read the flags from context instead. A consumer's
   // own `components` still replace the defaults, and win on the same tag.
   const mergedComponents = useMemo(
-    () => ({ ...SECTION_COMPONENTS, ...SUGGESTION_COMPONENTS, ...LINK_COMPONENTS, ...components }),
+    () => ({ ...SECTION_COMPONENTS, ...SUGGESTION_COMPONENTS, ...LINK_COMPONENTS, ...TODO_COMPONENTS, ...components }),
     [components]
   )
   const sections = useMemo<MarkdownSections>(
