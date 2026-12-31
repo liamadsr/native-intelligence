@@ -1874,6 +1874,7 @@ export function ListDetail({
                     <RunHistoryPanel
                       listId={listId}
                       refreshKey={search.ended}
+                      busy={runLive}
                       onBack={() => setSettingsView('menu')}
                       onOpenSearch={(past) => {
                         setSettingsOpen(false)

@@ -65,6 +65,10 @@ export const ESTIMATED_DISCOVERY_CALL_DOLLARS = 0.03
  */
 export const ESTIMATED_ACCOUNT_CARD_DOLLARS = 0.013
 
+/** What is set aside before one card: the top of the measured band, so the last
+ *  card can't carry a press past its limit. The price shown stays the one above. */
+export const RESERVED_ACCOUNT_CARD_DOLLARS = 0.015
+
 /**
  * What one PEOPLE search (§7 Stage 4) is assumed to cost.
  *
@@ -190,6 +194,8 @@ export const NO_CREDITS_ERROR = 'exa_no_credits'
 /** `error` on a run with no Exa key to use, or one Exa turned down (401, 403). */
 export const NOT_SET_UP_ERROR = 'exa_not_set_up'
 export const KEY_REFUSED_ERROR = 'exa_key_refused'
+/** What a run says when the person's plan stopped it. */
+export const NO_AI_FOR_RUN = 'This search was stopped: your plan has no AI left for it.'
 
 // ---------------------------------------------------------------------------
 // The per-run budget

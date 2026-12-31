@@ -233,6 +233,10 @@ class World {
         return ok(snapshot)
       }
 
+      // The month's spend on lists that were deleted: none here.
+      case 'prospecting_press':
+        return ok([])
+
       case 'prospect_list':
         return ok({
           id: LIST,
@@ -604,7 +608,7 @@ describe('the budget gate', () => {
   it('checks the budget BEFORE each call, at the ACCOUNT estimate', async () => {
     // A budget that affords exactly two cards at the recorded $0.012 each.
     const world = new World({
-      budget: 0.026,
+      budget: 0.03,
       entries: [{ id: 'e1' }, { id: 'e2' }, { id: 'e3' }],
       targets: ['e1', 'e2', 'e3'],
     })
@@ -612,7 +616,7 @@ describe('the budget gate', () => {
     const out = await executeAccountCardRun(depsFor(world, search), ARGS)
 
     // Two calls fit ($0.012 then $0.024); the third's reservation
-    // (0.024 + 0.013 = 0.037) does not.
+    // (0.024 + 0.015 = 0.039) does not.
     expect(search).toHaveBeenCalledTimes(2)
     expect(out.status).toBe('budget_exhausted')
     expect(out.error).toBe('run_cap')
@@ -623,7 +627,7 @@ describe('the budget gate', () => {
 
   it('PARKS with the partial results kept, not discarded', async () => {
     const world = new World({
-      budget: 0.014,
+      budget: 0.016,
       entries: [{ id: 'e1' }, { id: 'e2' }],
       targets: ['e1', 'e2'],
     })

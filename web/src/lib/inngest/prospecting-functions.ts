@@ -132,7 +132,7 @@ import { executePeopleRun } from '@/lib/prospecting/people-run'
 import { executeDiscoveryRun } from '@/lib/prospecting/run'
 import { chainProfileRun } from '@/lib/prospecting/runs'
 import { advancePress } from '@/lib/prospecting/press'
-import { KEY_REFUSED_ERROR, NO_CREDITS_ERROR, NOT_SET_UP_ERROR } from '@/lib/prospecting/spend'
+import { KEY_REFUSED_ERROR, NO_AI_FOR_RUN, NO_CREDITS_ERROR, NOT_SET_UP_ERROR } from '@/lib/prospecting/spend'
 import { createProspectingRunMirror, settleProspectingWorkByRun } from '@/lib/work/prospecting-run-mirror'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type {
@@ -341,6 +341,7 @@ export const prospectingRunExecute = inngest.createFunction(
             supabase,
             deepSearch: planSearcher ? (args) => planDeepSearch(args, planSearcher) : exaSearch,
             now: () => new Date(),
+            ownPlan: planSearcher !== null,
             guardUsage: planSearcher ? async (id, ws) => { await guardBackgroundUsageOnPlan(id, ws) } : guardPaidDataRun,
             // Discovery's parked-domain gate — one GET per candidate domain,
             // so a for-sale page never becomes a row (see ./parked).
@@ -439,9 +440,6 @@ export async function exaSearch(args: Parameters<typeof deepSearch>[0]): ReturnT
     throw err
   }
 }
-
-/** What a run says when the person's plan stopped it. */
-export const NO_AI_FOR_RUN = 'This search was stopped: your plan has no AI left for it.'
 
 /**
  * The failure write, shared by the NonRetriable path and {@link

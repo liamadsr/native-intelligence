@@ -7,7 +7,7 @@ vi.mock('@/lib/chatgpt/plan-route', () => ({ chatgptPlanFor: h.chatgptPlanFor, u
 vi.mock('@/lib/admin-emails', () => ({ isAdminEmail: h.isAdminEmail }))
 
 import { readReady } from '../ready'
-import { ESTIMATED_DISCOVERY_CALL_DOLLARS, KEY_REFUSED_ERROR, PROSPECTING_MONTHLY_CAP_DOLLARS } from '../spend'
+import { ESTIMATED_DISCOVERY_CALL_DOLLARS, KEY_REFUSED_ERROR, NO_AI_FOR_RUN, PROSPECTING_MONTHLY_CAP_DOLLARS } from '../spend'
 import { MemoryDb } from './memory-db'
 
 const NOW = new Date('2026-12-15T12:00:00.000Z')
@@ -94,7 +94,21 @@ describe('the last press, when it was turned away', () => {
     pressed({ status: 'not_set_up', error: KEY_REFUSED_ERROR })
     expect((await read()).refused?.reason).toBe('key_refused')
     db = new MemoryDb()
+    // The page says that by itself; what was typed still comes back.
     pressed({ status: 'not_set_up', error: 'no key' })
+    expect((await read()).refused).toMatchObject({ reason: null, request: expect.any(Object) })
+  })
+
+  it.each([
+    ['the month ran out', { status: 'month_limit', error: 'monthly_cap' }, null],
+    ['the plan had no AI left', { status: 'failed', error: NO_AI_FOR_RUN }, 'no_ai'],
+  ])('gives the text back when %s', async (_why, over, reason) => {
+    pressed(over)
+    expect((await read()).refused).toMatchObject({ reason, request: expect.any(Object) })
+  })
+
+  it('gives nothing back for a search that simply broke', async () => {
+    pressed({ status: 'failed', error: 'exa 500' })
     expect((await read()).refused).toBeNull()
   })
 

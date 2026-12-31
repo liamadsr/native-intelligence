@@ -34,6 +34,7 @@ import { knownOrOwnSenders, noteOutsideRead, readOutsideText } from '@/lib/safet
 import { markIfRunReadOutside } from '@/lib/documents/outside-derived'
 import { resolveFollowThrough } from '@/lib/chat/follow-through'
 import { ATTENDED_ONLY_TOOL_NAMES } from '@/lib/ai/tool-registry'
+import { unattendedGoAheadRefusal } from '@/lib/ai/tools/go-ahead'
 import { gateRiskyCall, riskClassOf } from '@/lib/safety/action-review'
 import type { Tool } from 'ai'
 import type { SupabaseClient } from '@supabase/supabase-js'
@@ -221,6 +222,12 @@ export async function runWorkRunToolCall(claims: AgentRunTokenClaims, body: Tool
         trackedJobId: () => resolveWorkItemIdForAgentRun(supabase, claims.agentRunId),
       },
     }),
+  }
+
+  // The run's own turns have no person who could have just asked for a search. A
+  // yes given elsewhere (confirmed_with_user) stays the tool's to read.
+  if (!claims.chat && (body.input as { person_asked?: unknown } | null | undefined)?.person_asked === true) {
+    return answer(200, { output: unattendedGoAheadRefusal({ person_asked: true }) })
   }
 
   // Own-property lookup only: never reach an inherited member ('constructor',

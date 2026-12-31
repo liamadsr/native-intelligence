@@ -96,12 +96,15 @@ export function RunHistoryPanel({
   listId,
   refreshKey = 0,
   onOpenSearch,
+  busy = false,
   onBack,
 }: {
   listId: string
   /** Bumped when a search ends. */
   refreshKey?: number
   onOpenSearch?: (search: PastSearch) => void
+  /** A search is running: opening an old one would hide its Stop. */
+  busy?: boolean
   onBack?: () => void
 }) {
   const [searches, setSearches] = useState<PastSearch[] | null>(null)
@@ -150,8 +153,10 @@ export function RunHistoryPanel({
               <button
                 key={search.id}
                 type="button"
+                disabled={busy}
+                title={busy ? 'You can open these when the search is done' : undefined}
                 onClick={() => onOpenSearch?.(search)}
-                className="flex w-full items-center gap-3 rounded-lg px-2 py-1.5 text-left outline-none transition-colors hover:bg-foreground/[0.05] focus-visible:ring-2 focus-visible:ring-ring"
+                className="flex w-full items-center gap-3 rounded-lg px-2 py-1.5 text-left outline-none transition-colors enabled:hover:bg-foreground/[0.05] focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-[13px] leading-[18px]">{searchResult(search)}</span>

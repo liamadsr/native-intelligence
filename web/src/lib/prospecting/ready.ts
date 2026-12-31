@@ -7,7 +7,8 @@ import { isAdminEmail } from '@/lib/admin-emails'
 import { lacksPaidSeat } from '@/lib/billing/free-account.server'
 import { chatgptPlanFor } from '@/lib/chatgpt/plan-route'
 import { readMonthlySpend } from './run-shared'
-import { KEY_REFUSED_ERROR, ESTIMATED_DISCOVERY_CALL_DOLLARS, monthlyCapVerdict, nextMonthStartIso, PROSPECTING_MONTHLY_CAP_DOLLARS } from './spend'
+import { KEY_REFUSED_ERROR, NO_AI_FOR_RUN, ESTIMATED_DISCOVERY_CALL_DOLLARS, monthlyCapVerdict, nextMonthStartIso, PROSPECTING_MONTHLY_CAP_DOLLARS } from './spend'
+import { planRefused } from './press'
 import type { PressRequest, ProspectingPressRow } from './types'
 
 /** Why Find clients is off. */
@@ -22,8 +23,10 @@ export interface ProspectingReady {
   runs_server: boolean
   /** Searches run on their own ChatGPT plan and cost nothing here. */
   own_plan: boolean
-  /** This person's last press, when the search service refused it before anything was found. */
-  refused: { reason: 'no_credits' | 'key_refused'; request: PressRequest; find_people?: boolean } | null
+  /** This person's last press, when it was refused before anything was found: what
+   *  they typed goes back in the box. No reason when what stopped it is over, or
+   *  is the page's own `reason`. */
+  refused: { reason: 'no_credits' | 'key_refused' | 'no_ai' | null; request: PressRequest; find_people?: boolean } | null
 }
 
 /** A refusal is shown for a day, or until the next press. */
@@ -52,13 +55,10 @@ export async function readReady(
           : null
   // Only a press that left nothing behind: one with a list says so on its list.
   const turnedAway =
-    last && !last.list_id && now.getTime() - Date.parse(last.created_at) < REFUSED_FOR_MS
-      ? last.status === 'no_credits'
-        ? ('no_credits' as const)
-        : last.status === 'not_set_up' && (last.error ?? '').includes(KEY_REFUSED_ERROR)
-          ? ('key_refused' as const)
-          : null
-      : null
+    last !== null &&
+    !last.list_id &&
+    now.getTime() - Date.parse(last.created_at) < REFUSED_FOR_MS &&
+    (last.status === 'no_credits' || last.status === 'not_set_up' || last.status === 'month_limit' || (last.status === 'failed' && planRefused(last.error)))
   return {
     reason,
     month_spent_dollars: spent,
@@ -66,8 +66,14 @@ export async function readReady(
     resets_at: nextMonthStartIso(now),
     runs_server: isAdminEmail(args.userEmail),
     own_plan: ownPlan,
-    refused: turnedAway ? { reason: turnedAway, request: last!.request, find_people: last!.find_people } : null,
+    refused: turnedAway ? { reason: refusedReason(last), request: last.request, find_people: last.find_people } : null,
   }
+}
+
+function refusedReason(press: Pick<ProspectingPressRow, 'status' | 'error'>): 'no_credits' | 'key_refused' | 'no_ai' | null {
+  if (press.status === 'no_credits') return 'no_credits'
+  if (press.status === 'not_set_up' && (press.error ?? '').includes(KEY_REFUSED_ERROR)) return 'key_refused'
+  return press.error === NO_AI_FOR_RUN ? 'no_ai' : null
 }
 
 async function lastPressOf(service: SupabaseClient, args: { workspaceId: string; userId: string }): Promise<Pick<ProspectingPressRow, 'list_id' | 'status' | 'error' | 'request' | 'find_people' | 'created_at'> | null> {

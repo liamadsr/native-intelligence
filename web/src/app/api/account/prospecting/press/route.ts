@@ -34,7 +34,8 @@ export async function POST(request: NextRequest) {
   try {
     // Bought data: refused before there is a list or a run.
     if (await lacksPaidSeat(user.id)) return apiError(NEEDS_SEAT_MESSAGE, { status: 403, code: NEEDS_SEAT_CODE })
-    if (!process.env.EXA_API_KEY?.trim() && !(await chatgptPlanFor(user.id))) {
+    const ownPlan = await chatgptPlanFor(user.id)
+    if (!process.env.EXA_API_KEY?.trim() && !ownPlan) {
       return apiError('Client search isn’t set up yet', { status: 503, code: 'NOT_SET_UP' })
     }
 
@@ -43,6 +44,7 @@ export async function POST(request: NextRequest) {
       userId: user.id,
       userEmail: user.email ?? null,
       key: body.key,
+      ownPlan,
       request: body.request,
       listId: typeof body.list_id === 'string' && body.list_id ? body.list_id : null,
       mode: body.mode === 'continue' ? 'continue' : 'search',

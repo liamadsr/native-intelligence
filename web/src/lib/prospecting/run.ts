@@ -61,7 +61,7 @@ import { antiRuleHit, antiRuleRationale } from './fit'
 import { probeDomains, probeParkedDomain } from './parked'
 import { parseDiscoveryResponse, type DiscoveryCandidate } from './parse'
 import { PROSPECT_DISCOVERY_CARD } from './schemas'
-import { RUN_CAP_ERROR, budgetVerdict } from './spend'
+import { budgetVerdict } from './spend'
 import {
   BaseRunState,
   clampInt,
@@ -125,6 +125,7 @@ export async function executeDiscoveryRun(
   // Usage cap → monthly ceiling → source company, all before anything paid.
   const pre = await preflight(deps, args, icp)
   if (pre.parked) return await state.finish(pre.parked.status, pre.parked.error)
+  state.limitTo(pre.monthLeft)
   const sourceDomain = pre.sourceDomain ?? null
 
   // 4. The exclusion set, and the snapshot the consent screen reads.
@@ -159,7 +160,9 @@ export async function executeDiscoveryRun(
 
   // Picking up a stopped press: the searches it already made (and paid for)
   // are passed over in the same order, so only the ones left are bought.
-  let toSkip = Math.max(0, Math.trunc(numberOr(runRow.skip_searches, 0)))
+  // So are the ones this run paid for before it failed and was tried again.
+  let toSkip = Math.max(0, Math.trunc(numberOr(runRow.skip_searches, 0))) + state.paidBefore
+  await state.recall()
 
   for (let round = 1; round <= maxRounds && !parked; round++) {
     state.progress.round = round
@@ -190,7 +193,7 @@ export async function executeDiscoveryRun(
       // is the measured price of this exact call shape (§12) — see spend.ts on
       // why a pre-call reservation must round UP.
       if (!budgetVerdict(state.spent, state.budget).ok) {
-        parked = { status: 'budget_exhausted', error: RUN_CAP_ERROR }
+        parked = { status: 'budget_exhausted', error: state.capError }
         break
       }
 
@@ -211,6 +214,8 @@ export async function executeDiscoveryRun(
       // cost money, and a run whose `spent_dollars` under-reports is a run
       // whose cap does not hold.
       state.bill(res.costDollars)
+      // Written before anything that can fail, or the limits forget this call.
+      await state.write({})
 
       const candidates = parseDiscoveryResponse(res, { angle: angle.key })
       await state.ingest({
@@ -233,7 +238,8 @@ export async function executeDiscoveryRun(
     // nothing while another finds ten is a normal round.
     // A round whose searches were all made by the press before says nothing.
     if (searched === 0) continue
-    if (state.newEntries === newBefore) break
+    // Tried again halfway a round: what its first half found counts too.
+    if (state.newEntries === newBefore && !(searched < angles.length && state.paidBefore > 0 && newBefore > 0)) break
     if (state.newEntries >= targetNew) break
   }
 
@@ -282,6 +288,24 @@ class RunState extends BaseRunState {
     // `discover` is the base stage: a parked or cancelled discovery run reports
     // that it stopped in `discover`, and only a completed one claims `done`.
     super(deps, args, 'discover')
+  }
+
+  /** Tried again: the companies the first attempt already counted. */
+  async recall(): Promise<void> {
+    if (this.paidBefore === 0) return
+    const { data, error } = await this.deps.supabase
+      .from('prospect_run_candidate')
+      .select('identity_key, outcome')
+      .eq('workspace_id', this.args.workspaceId)
+      .eq('run_id', this.args.runId)
+      .limit(1000)
+    if (error) throw new Error(`prospect_run_candidate read failed: ${error.message}`)
+    for (const row of (data ?? []) as Array<{ identity_key: string | null; outcome: string | null }>) {
+      if (!row.identity_key) continue
+      this.foundKeys.add(row.identity_key)
+      if (row.outcome === 'new') this.ownKeys.add(row.identity_key)
+      else this.countedKeys.add(row.identity_key)
+    }
   }
 
   /** Keys refused by the parked-domain gate this run — a later angle's

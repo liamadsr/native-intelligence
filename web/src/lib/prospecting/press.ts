@@ -18,8 +18,11 @@
  * can only read them) and filters by workspace itself.
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { NEEDS_SEAT_MESSAGE } from '@/lib/billing/free-account'
+import { chatgptPlanFor } from '@/lib/chatgpt/plan-route'
+import { buildDiscoveryAngles } from './angles'
 import { createList, deleteList } from './lists'
-import { buildIcpDraft } from './icp'
+import { buildIcpDraft, normalizeIcp } from './icp'
 import { createRun, getRun, isLive, requestCancel, sendRunRequested, type ProspectingRunWithLive, type RunResult } from './runs'
 import { readMonthlySpend } from './run-shared'
 import { resolveSourceCompany } from './source-company'
@@ -30,6 +33,7 @@ import {
   KEY_REFUSED_ERROR,
   MAX_ENTRIES_PER_TARGETED_RUN,
   MONTHLY_CAP_ERROR,
+  NO_AI_FOR_RUN,
   NO_CREDITS_ERROR,
   NOT_SET_UP_ERROR,
   PRESS_BUDGET_DOLLARS,
@@ -45,6 +49,7 @@ import { listNameFor, placeIn } from './words'
 import {
   type Icp,
   type PressRequest,
+  type ProspectListPurpose,
   type ProspectingPressRow,
   type ProspectingPressStatus,
   type ProspectingRunRow,
@@ -88,6 +93,8 @@ export interface StartPressArgs {
   listId?: string | null
   mode?: 'search' | 'continue'
   findPeople?: boolean
+  /** Runs on the person's own ChatGPT plan: costs nothing here, so the month isn't its limit. */
+  ownPlan?: boolean
   origin?: 'page' | 'chat'
   conversationId?: string | null
 }
@@ -134,7 +141,7 @@ export async function startPress(db: SupabaseClient, service: SupabaseClient, ar
     if (same) return refuse('RUN_ALREADY_LIVE', 'That search is already running', same)
   }
 
-  const monthSpent = await readMonthlySpend(service, workspaceId, '', new Date())
+  const monthSpent = args.ownPlan ? 0 : await readMonthlySpend(service, workspaceId, '', new Date())
   const budget = pressBudgetLeft(PRESS_BUDGET_DOLLARS, 0, monthSpent)
 
   let next: PressNext = { kind: 'search', skip: 0, entryIds: [], cost: 0 }
@@ -209,7 +216,9 @@ export async function startPress(db: SupabaseClient, service: SupabaseClient, ar
         // The run is there; only its message to the worker was lost. Send it
         // again, and let the watchdog have it if that fails too.
         const live = (await runsOf(service, press)).find((r) => isLive(r.status))!
-        await sendRunRequested({ runId: live.id, workspaceId, listId: list.id, userId })
+        await sendRunRequested({ runId: live.id, workspaceId, listId: list.id, userId }).catch((err) =>
+          console.error('[prospecting] press run not announced:', live.id, err instanceof Error ? err.message : String(err)),
+        )
       } else {
         const code = run.code === 'NOT_FOUND' || run.code === 'LIST_ARCHIVED' || run.code === 'INVALID_INPUT' ? run.code : 'DB_ERROR'
         return await undo(code, run.error)
@@ -380,12 +389,24 @@ export async function bestWithoutPeople(service: SupabaseClient, args: { workspa
   return ((data ?? []) as Array<{ id: string }>).map((r) => r.id)
 }
 
+/** How many searches a full look at this list makes: fewer than usual when it says little. */
+async function searchesOf(service: SupabaseClient, args: { workspaceId: string; listId: string }): Promise<number | undefined> {
+  const { data, error } = await service.from('prospect_list').select('icp, purpose, max_rounds').eq('workspace_id', args.workspaceId).eq('id', args.listId).maybeSingle()
+  if (error) throw new Error(`prospect_list read failed: ${error.message}`)
+  const list = data as { icp?: unknown; purpose?: ProspectListPurpose | null; max_rounds?: number | null } | null
+  if (!list?.icp) return undefined
+  const icp = normalizeIcp(list.icp)
+  let total = 0
+  for (let round = 1; round <= Math.min(3, Math.max(1, list.max_rounds ?? 2)); round++) total += buildDiscoveryAngles(icp, list.purpose ?? 'buyers', round).length
+  return total
+}
+
 /** What a stopped press left to do on a list, with its price, or null. */
 export async function nextForList(service: SupabaseClient, args: { workspaceId: string; listId: string }): Promise<PressNext | null> {
   const press = await latestPress(service, args)
   if (!press || press.status === 'live') return null
-  const [runs, toScore, best] = await Promise.all([runsOf(service, press), unscored(service, args), bestWithoutPeople(service, args)])
-  return nextForPress({ press, runs, toScore, best })
+  const [runs, toScore, best, searches] = await Promise.all([runsOf(service, press), unscored(service, args), bestWithoutPeople(service, args), searchesOf(service, args)])
+  return nextForPress({ press, runs, toScore, best, searches })
 }
 
 // ---------------------------------------------------------------------------
@@ -424,7 +445,8 @@ export async function advancePress(service: SupabaseClient, args: { workspaceId:
   if (press.stop_requested_at || last.status === 'canceled') return settlePress(service, press, runs, 'stopped', null)
   if (last.status === 'failed') return settlePress(service, press, runs, endingForError(last.error), last.error)
 
-  const monthSpent = await readMonthlySpend(service, press.workspace_id, '', new Date())
+  const ownPlan = press.started_by ? await chatgptPlanFor(press.started_by) : false
+  const monthSpent = ownPlan ? 0 : await readMonthlySpend(service, press.workspace_id, '', new Date())
   const left = pressBudgetLeft(Number(press.budget_dollars), sumSpend(runs), monthSpent)
   // Which limit it was: the month's when that is what is left of the two.
   const monthIsShort = pressBudgetLeft(PRESS_BUDGET_DOLLARS, 0, monthSpent) < ESTIMATED_DISCOVERY_CALL_DOLLARS
@@ -478,7 +500,7 @@ async function startStep(
   })
   // A people step can join a people run someone started by hand: that run has
   // its own limit and its own ending.
-  if (started.ok && started.joined) return settlePress(service, press, await runsOf(service, press), 'done', null)
+  if (started.ok && started.joined && started.run.press_id !== press.id) return settlePress(service, press, await runsOf(service, press), 'done', null)
   if (started.ok) return stopIfAsked(service, press, started.run.id)
   console.error('[prospecting] press step start failed:', step.kind, started.code, started.error)
   const runs = await runsOf(service, press)
@@ -509,6 +531,9 @@ export function endingForError(error: string | null | undefined): ProspectingPre
   if (text.includes(NOT_SET_UP_ERROR) || text.includes(KEY_REFUSED_ERROR)) return 'not_set_up'
   return 'failed'
 }
+
+/** The person's plan stopped it before it searched: no seat, or no AI left. Pure. */
+export const planRefused = (error: string | null | undefined): boolean => error === NO_AI_FOR_RUN || error === NEEDS_SEAT_MESSAGE
 
 async function countCompanies(service: SupabaseClient, args: { workspaceId: string; listId: string }): Promise<number> {
   const { data, error } = await service
@@ -544,7 +569,7 @@ async function settlePress(
 
   // Refused before it could find anything: no empty list stays behind. A list
   // with anything on it, or a search that cost something, is kept.
-  const refused = status === 'no_credits' || status === 'not_set_up' || status === 'month_limit'
+  const refused = status === 'no_credits' || status === 'not_set_up' || status === 'month_limit' || planRefused(error)
   if (refused && won.created_list && won.list_id && spent === 0) {
     const list = { workspaceId: won.workspace_id, listId: won.list_id }
     if ((await countCompanies(service, list)) === 0) {
@@ -589,10 +614,17 @@ export async function stopPress(service: SupabaseClient, args: { workspaceId: st
  * agent's tool, the run route).
  */
 export async function cancelRun(db: SupabaseClient, service: SupabaseClient, args: { workspaceId: string; runId: string }): Promise<RunResult<{ run: ProspectingRunWithLive }>> {
-  const canceled = await requestCancel(db, args)
-  if (!canceled.ok || !canceled.run.press_id) return canceled
-  await stopPress(service, { workspaceId: args.workspaceId, pressId: canceled.run.press_id })
-  return await getRun(db, args)
+  const found = await getRun(db, args)
+  if (!found.ok) return found
+  // A step that is over still names its search: Stop means all of it.
+  if (found.run.press_id) {
+    const press = await loadPress(service, { workspaceId: args.workspaceId, pressId: found.run.press_id })
+    if (press?.status === 'live') {
+      await stopPress(service, { workspaceId: args.workspaceId, pressId: press.id })
+      return await getRun(db, args)
+    }
+  }
+  return await requestCancel(db, args)
 }
 
 /** How long after its last run ended a press is the worker's to move on. */

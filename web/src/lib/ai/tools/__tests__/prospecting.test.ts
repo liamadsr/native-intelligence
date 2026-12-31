@@ -780,6 +780,7 @@ describe('starting runs', () => {
       workspaceId: WS,
       userId: USER,
       key: expect.stringMatching(/^[0-9a-f-]{36}$/),
+      ownPlan: false,
       request: {},
       listId: 'list-1',
       findPeople: true,

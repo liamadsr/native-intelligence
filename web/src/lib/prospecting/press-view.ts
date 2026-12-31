@@ -5,7 +5,7 @@
  *
  * Pure and client-safe.
  */
-import { estimatePress, MAX_ENTRIES_PER_TARGETED_RUN, newPressWork, PRESS_BUDGET_DOLLARS, PRESS_PEOPLE_COMPANIES, PRESS_SEARCHES, PRESS_TYPICAL_SCORED, sumSpend } from './spend'
+import { NO_AI_FOR_RUN, estimatePress, MAX_ENTRIES_PER_TARGETED_RUN, newPressWork, PRESS_BUDGET_DOLLARS, PRESS_PEOPLE_COMPANIES, PRESS_SEARCHES, PRESS_TYPICAL_SCORED, sumSpend } from './spend'
 import type { PressSummary, ProspectingPressRow, ProspectingPressStatus, ProspectingRunCounts, ProspectingRunProgress, ProspectingRunRow } from './types'
 import { capital, countOf, dollars, peopleOf, wholeDollars, type Noun } from './words'
 
@@ -56,13 +56,15 @@ export function nextForPress(args: {
   runs: readonly RunLike[]
   toScore: readonly string[]
   best: readonly string[]
+  /** The searches this list makes in all. */
+  searches?: number
 }): PressNext | null {
   const { press, runs, toScore, best } = args
   if (!UNFINISHED.includes(press.status)) return null
   const search = [...runs].reverse().find((r) => r.kind === 'discover')
   if (search && search.status !== 'completed') {
     const made = num(search.skip_searches) + num(search.exa_calls)
-    const searches = PRESS_SEARCHES - made
+    const searches = (args.searches ?? PRESS_SEARCHES) - made
     if (searches > 0) {
       return {
         kind: 'search',
@@ -194,6 +196,9 @@ export function pressLine(args: PressLineArgs): PressLine {
     case 'not_set_up':
       return ended('Client search isn’t set up yet', `Exa, the service that does the searching, turned the key down. ${countOf(list.companies, noun)} kept.`, none, true)
     default:
+      if (press.error === NO_AI_FOR_RUN) {
+        return ended('Your plan has no AI left for this', `${countOf(list.companies, noun)} kept. It cost ${cost}.`, goOn(nextLabel('Pick up where it stopped')), true)
+      }
       return ended(
         'The search broke off halfway',
         `${/Exa/i.test(press.error ?? '') ? 'Exa stopped answering' : 'Something went wrong on our side'}. I kept the ${countOf(list.companies, noun)} I’d found. It cost ${cost}.`,

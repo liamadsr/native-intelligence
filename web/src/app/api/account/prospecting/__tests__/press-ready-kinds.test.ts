@@ -122,6 +122,7 @@ describe('POST /press', () => {
       userId: 'user-1',
       userEmail: 'ada@acme.test',
       key: 'key-abcdefgh',
+      ownPlan: false,
       request: BODY.request,
       listId: null,
       mode: 'search',

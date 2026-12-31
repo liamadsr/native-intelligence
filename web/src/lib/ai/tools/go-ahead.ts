@@ -11,8 +11,9 @@
  * Refused for a skill run's own unattended calls, and for a job on the
  * person's Mac that a loop started (the local-agent tool route). A work run can carry
  * a yes the person gave elsewhere (a delegation from the chat, an answer to
- * the run's question, a follow-up chat turn), so its route leaves the flag to
- * the tool.
+ * the run's question, a follow-up chat turn), so its route leaves
+ * `confirmed_with_user` to the tool and refuses only `person_asked`, on the
+ * run's own turns.
  */
 
 /** The refusal for `confirmed_with_user: true`, or `person_asked: true` (run_prospect_discovery), in a run nobody is watching, or null to go on. */

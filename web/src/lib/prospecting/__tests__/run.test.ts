@@ -287,6 +287,10 @@ class World {
         return ok(snapshot)
       }
 
+      // The month's spend on lists that were deleted: none here.
+      case 'prospecting_press':
+        return ok([])
+
       case 'prospect_list':
         // `buildExclusionSet` reads active lists (a `status` filter); the
         // engine reads THE list by id.
@@ -336,6 +340,7 @@ class World {
       }
 
       case 'prospect_run_candidate': {
+        if (q.op === 'select') return ok(this.ledger.filter((l) => l.run_id === eq('run_id')))
         const payload = q.payload as LedgerRow | LedgerRow[]
         const rows = Array.isArray(payload) ? payload : [payload]
         for (const row of rows) {

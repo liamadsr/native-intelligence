@@ -9,12 +9,12 @@ import { cn } from '@/lib/utils'
 import { useOptionalSettingsOverlay } from '../settings-overlay'
 import { AMBER, AMBER_INK, SMALL_MAIN, SMALL_PAGE } from './look'
 
-export type CantRunReason = 'no_credits' | 'key_refused' | 'needs_plan' | 'not_set_up' | 'month_limit'
+export type CantRunReason = 'no_credits' | 'key_refused' | 'no_ai' | 'needs_plan' | 'not_set_up' | 'month_limit'
 
 export const EXA_CREDITS_URL = 'https://dashboard.exa.ai/billing'
 export const EXA_KEYS_URL = 'https://dashboard.exa.ai/api-keys'
 
-/** Before the press, the button is off for these; the other two can be tried again. */
+/** Before the press, the button is off for these; the others can be tried again. */
 export const buttonIsOff = (reason: CantRunReason | null): boolean =>
   reason === 'needs_plan' || reason === 'not_set_up' || reason === 'month_limit'
 
@@ -39,7 +39,7 @@ export function CantRun({
   const settings = useOptionalSettingsOverlay()
   const [showSteps, setShowSteps] = useState(false)
   const mine = ready?.runs_server === true
-  const Icon = reason === 'needs_plan' ? Lock : reason === 'month_limit' ? CalendarClock : reason === 'no_credits' ? CircleAlert : Plug
+  const Icon = reason === 'needs_plan' ? Lock : reason === 'month_limit' ? CalendarClock : reason === 'no_credits' || reason === 'no_ai' ? CircleAlert : Plug
   const outside = (href: string, label: string) => (
     <a href={href} target="_blank" rel="noopener noreferrer" className={SMALL_PAGE}>
       <ExternalLink aria-hidden />
@@ -58,6 +58,17 @@ export function CantRun({
               Exa, the service that does the searching, is out of credits. {mine ? 'Add some there, then press Find clients again.' : 'Once there are more, press Find clients again.'} What you typed is still here.
             </p>
             {mine ? <div className="mt-2.5">{outside(EXA_CREDITS_URL, 'Add credits at Exa')}</div> : <AskWhoRunsIt />}
+          </>
+        )}
+        {reason === 'no_ai' && (
+          <>
+            <p className="font-semibold">Your plan has no AI left for this</p>
+            <p className="mt-0.5">The search didn’t start, and it cost nothing. What you typed is still here.</p>
+            {settings && (
+              <button type="button" onClick={() => settings.openSettings('billing')} className={cn(SMALL_PAGE, 'mt-2.5')}>
+                See your plan
+              </button>
+            )}
           </>
         )}
         {reason === 'month_limit' && (

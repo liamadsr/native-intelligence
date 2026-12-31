@@ -1599,6 +1599,7 @@ async function startSearch(
     workspaceId: args.workspaceId,
     userId: args.userId,
     key: randomUUID(),
+    ownPlan,
     request: {},
     listId: args.listId,
     findPeople: true,

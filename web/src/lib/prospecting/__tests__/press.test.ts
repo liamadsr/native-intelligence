@@ -14,6 +14,9 @@ const h = vi.hoisted(() => ({
   handler: null as null | ((ctx: unknown) => Promise<unknown>),
   events: [] as Array<{ name: string; data: Record<string, unknown> }>,
   search: null as null | ((args: import('@/lib/exa/deep-search').DeepSearchArgs) => Promise<unknown>),
+  ownPlan: false,
+  noAi: false,
+  sendFails: 0,
   said: [] as Array<{ messageId: string; text: string; conversationId: string }>,
 }))
 
@@ -21,12 +24,20 @@ vi.mock('@/lib/inngest/client', async () => ({
   ...(await vi.importActual<typeof import('@/lib/inngest/client')>('@/lib/inngest/client')),
   inngest: {
     createFunction: (_config: unknown, handler: (ctx: unknown) => Promise<unknown>) => ((h.handler = handler), { id: 'run' }),
-    send: async (event: { name: string; data: Record<string, unknown> }) => void h.events.push(event),
+    send: async (event: { name: string; data: Record<string, unknown> }) => {
+      if (h.sendFails > 0) {
+        h.sendFails -= 1
+        throw new Error('the queue is away')
+      }
+      h.events.push(event)
+    },
   },
 }))
 vi.mock('@/lib/supabase/service', () => ({ getServiceClient: () => h.db.client() }))
-vi.mock('@/lib/inngest/usage-guard', () => ({ guardPaidDataRun: async () => {}, guardBackgroundUsageOnPlan: async () => ({ chatgptPlan: false }) }))
-vi.mock('@/lib/chatgpt/plan-route', () => ({ chatgptPlanFor: async () => false }))
+vi.mock('@/lib/inngest/usage-guard', () => ({ guardPaidDataRun: async () => {
+  if (h.noAi) throw new NonRetriableError('Usage limit reached for user 1 (blocked)')
+}, guardBackgroundUsageOnPlan: async () => ({ chatgptPlan: false }) }))
+vi.mock('@/lib/chatgpt/plan-route', () => ({ chatgptPlanFor: async () => h.ownPlan }))
 vi.mock('@/lib/web-research/plan-deep-search', () => ({ planDeepSearch: vi.fn() }))
 vi.mock('@/lib/work/prospecting-run-mirror', () => ({
   mirrorProspectingRunQueued: async () => {},
@@ -50,7 +61,7 @@ import { ExaNotConfiguredError, ExaRequestError } from '@/lib/exa/deep-search'
 import '@/lib/inngest/prospecting-functions'
 import { prospectingRunOnFailure } from '@/lib/inngest/prospecting-functions'
 import { cancelRun, cleanRequest, healPress, icpForRequest, nextForList, startPress, stopPress } from '../press'
-import { PRESS_BUDGET_DOLLARS } from '../spend'
+import { PRESS_BUDGET_DOLLARS, PROSPECTING_MONTHLY_CAP_DOLLARS } from '../spend'
 import { buildDiscoveryAngles } from '../angles'
 import type { Icp, ProspectingPressRow } from '../types'
 
@@ -112,6 +123,9 @@ beforeEach(() => {
   h.db = new MemoryDb()
   h.events.length = 0
   h.said.length = 0
+  h.ownPlan = false
+  h.noAi = false
+  h.sendFails = 0
   h.db.seed('member', { workspace_id: WS, user_id: USER })
   vi.spyOn(console, 'error').mockImplementation(() => {})
 })
@@ -379,5 +393,136 @@ describe('what was asked for', () => {
     expect(cleanRequest({ text: 'x'.repeat(900), who: [1, 'Owners'], purpose: 'nope', extra: 1 })).toEqual({
       text: 'x'.repeat(600), place: null, who: ['Owners'], purpose: 'buyers', name: null, exclude_crm: true, exclude_other_lists: false, exclude_contacted: 'ever',
     })
+  })
+})
+
+/** The worker, where a throw is tried once more, as the queue does. */
+async function workWithRetry(): Promise<void> {
+  for (let i = 0; i < 20; i++) {
+    const at = h.events.findIndex((e) => e.name === 'prospecting/run.requested')
+    if (at < 0) return
+    const [event] = h.events.splice(at, 1)
+    await h.handler!({ event, step: createStepMock() }).catch(() => h.handler!({ event, step: createStepMock() }))
+  }
+}
+
+describe('a step that is tried again', () => {
+  it.each([
+    ['a search', (a: DeepSearchArgs) => a.category === 'company' && !a.includeDomains?.length],
+    ['a score', (a: DeepSearchArgs) => a.category === 'company' && !!a.includeDomains?.length],
+    ['a lookup', (a: DeepSearchArgs) => a.category === 'people'],
+  ])('never buys %s twice', async (_what, mine) => {
+    // The same press, first with nothing going wrong.
+    const smooth = stub()
+    await start()
+    await work()
+    const once = smooth.calls()
+
+    h.db = new MemoryDb()
+    let seen = 0
+    let paid = 0
+    stub({
+      before: (args) => {
+        if (mine(args) && ++seen === 3) throw new Error('exa 500')
+        paid += 1
+      },
+    })
+    await start()
+    await workWithRetry()
+    expect(seen).toBeGreaterThan(3)
+    expect(paid).toBe(once)
+    const hotels = h.db.rows('prospect_list_entry').filter((e) => e.kind === 'company')
+    expect(press()).toMatchObject({ status: 'done', summary: { found: hotels.length, scored: hotels.length, people: 10 } })
+  })
+
+  it('counts a call whose result could not be saved', async () => {
+    stub()
+    await start()
+    const client = h.db.client()
+    const from = client.from.bind(client)
+    let broke = false
+    const spy = vi.spyOn(h.db, 'client').mockImplementation(
+      () =>
+        ({
+          ...client,
+          from: (table: string) => {
+            if (table === 'prospect_list_entry' && !broke && Number(h.db.rows('prospecting_run')[0]?.exa_calls) === 1) {
+              broke = true
+              throw new Error('the database is away')
+            }
+            return from(table)
+          },
+        }) as never,
+    )
+    await workWithRetry()
+    spy.mockRestore()
+    expect(broke).toBe(true)
+    expect(Number(h.db.rows('prospecting_run')[0].exa_calls)).toBe(6)
+    expect(Number(h.db.rows('prospecting_run')[0].spent_dollars)).toBeCloseTo(0.18, 6)
+  })
+})
+
+describe('the month', () => {
+  const others = (spent: number) => h.db.seed('prospecting_run', { workspace_id: WS, list_id: 'other', kind: 'discover', status: 'completed', spent_dollars: spent, created_at: new Date().toISOString() })
+
+  it('holds when two searches were started before either had spent', async () => {
+    stub()
+    others(PROSPECTING_MONTHLY_CAP_DOLLARS - 2)
+    await start({ request: { ...HOTELS, text: 'Hotels in Port Harlow' } })
+    await start({ request: { ...HOTELS, text: 'Museums in Port Harlow' } })
+    // While they wait, the rest of the month's money goes almost entirely.
+    others(1.9)
+    await work()
+    const total = h.db.rows('prospecting_run').reduce((sum, r) => sum + Number(r.spent_dollars ?? 0), 0)
+    expect(total).toBeLessThanOrEqual(PROSPECTING_MONTHLY_CAP_DOLLARS)
+    expect(h.db.rows('prospecting_press').some((p) => p.status === 'month_limit')).toBe(true)
+  })
+
+  it('keeps what a deleted list cost', async () => {
+    stub()
+    h.db.seed('prospecting_press', { workspace_id: WS, list_id: null, status: 'done', spent_dollars: PROSPECTING_MONTHLY_CAP_DOLLARS, created_at: new Date().toISOString() })
+    expect(await start()).toMatchObject({ ok: false, code: 'MONTH_LIMIT' })
+  })
+
+  it('is not the limit of someone on their own ChatGPT plan', async () => {
+    others(PROSPECTING_MONTHLY_CAP_DOLLARS)
+    h.ownPlan = true
+    expect(await start({ ownPlan: true })).toMatchObject({ ok: true })
+  })
+})
+
+describe('more ways to stop and to be refused', () => {
+  it('stops the whole search when the run named is a step that is over', async () => {
+    const exa = stub()
+    await start()
+    const [event] = h.events.splice(0, 1)
+    await h.handler!({ event, step: createStepMock() })
+    const first = h.db.rows('prospecting_run')[0]
+    expect(first.status).toBe('completed')
+    const before = exa.calls()
+    expect(await cancelRun(h.db.client(), h.db.client(), { workspaceId: WS, runId: String(first.id) })).toMatchObject({ ok: true })
+    await work()
+    expect(exa.calls()).toBe(before)
+    expect(press().status).toBe('stopped')
+  })
+
+  it('keeps the search when the queue is away as it starts', async () => {
+    stub()
+    h.sendFails = 5
+    expect(await start({ key: 'queue-away' })).toMatchObject({ ok: true })
+    h.sendFails = 0
+    expect(await start({ key: 'queue-away' })).toMatchObject({ ok: true, again: true })
+    expect(h.db.rows('prospect_list')).toHaveLength(1)
+    expect(h.db.rows('prospecting_run')).toHaveLength(1)
+  })
+
+  it('leaves no empty list when the plan has no AI left', async () => {
+    const exa = stub()
+    h.noAi = true
+    await start()
+    await work()
+    expect(exa.calls()).toBe(0)
+    expect(h.db.rows('prospect_list')).toHaveLength(0)
+    expect(press()).toMatchObject({ status: 'failed', error: 'This search was stopped: your plan has no AI left for it.' })
   })
 })
