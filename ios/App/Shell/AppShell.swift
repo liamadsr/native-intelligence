@@ -4,6 +4,7 @@ import SwiftUI
 struct AppShell: View {
     @ObservedObject private var router = AppRouter.shared
     @ObservedObject private var first = FirstTalk.shared
+    @ObservedObject private var toasts = Toasts.shared
     @State private var newPassword = false
     @ObservedObject private var asked = AskAnywhere.shared
     @Environment(\.scenePhase) private var phase
@@ -18,9 +19,12 @@ struct AppShell: View {
                 }
             }
             .toolbar(.hidden, for: .navigationBar)
-            .navigationDestination(for: AppRoute.self) { AppPages(route: $0) }
+            .navigationDestination(for: AppRoute.self) { route in
+                // One page put in another's place is a new page, not the old one with new words.
+                AppPages(route: route).id(route)
+            }
         }
-        .toastHost(above: router.path.isEmpty ? 142 : 76)
+        .toastHost(above: (router.path.isEmpty ? 142 : 76) + (toasts.overButtons > 0 ? 66 : 0))
         .overlay { if first.stage == .meet { MeetPage().transition(.opacity) } }
         .animation(.easeOut(duration: 0.25), value: first.stage == .meet)
         .sheet(isPresented: $newPassword) { NewPassword() }

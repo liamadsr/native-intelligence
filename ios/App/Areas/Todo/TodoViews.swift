@@ -176,5 +176,7 @@ struct PageWithButtons<Trailing: View, Buttons: View, Content: View>: View {
                     .background(NI.background)
             }
         }
+        .onAppear { Toasts.shared.overButtons += 1 }
+        .onDisappear { Toasts.shared.overButtons -= 1 }
     }
 }

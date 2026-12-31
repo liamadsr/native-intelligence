@@ -98,6 +98,8 @@ final class Toasts: ObservableObject {
     }
 
     @Published private(set) var current: Toast?
+    /// Pages up now with two buttons above their message box: a message stays clear of them.
+    @Published var overButtons = 0
     private var hide: Task<Void, Never>?
 
     private init() {}
