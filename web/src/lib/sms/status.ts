@@ -1,6 +1,9 @@
 /**
  * A text's outcome from Twilio (POST /api/twilio/sms/status): only texts
- * sent from an agent number ask for one (src/lib/twilio/client.ts). When
+ * sent from an agent number, and a business number's replies, ask for one
+ * (src/lib/twilio/client.ts). A reply to a lead that didn't arrive puts the
+ * lead back to the person's turn (src/lib/leads/delivery.ts), and is never
+ * sent again by itself. For an agent number: when
  * carriers refuse one as from a number not yet registered to the campaign
  * (30034 / 30035: a number joins it within a day, sometimes days), the
  * number's texts go from the Native Intelligence number for a while
@@ -15,6 +18,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { holdAgentNumber } from './agent-number'
 import type { SmsOutboundKind } from './store'
+import { leadTextFailed } from '@/lib/leads/delivery'
 import { TWILIO_UNREGISTERED_SENDER, sendSms } from '@/lib/twilio/client'
 import { twilioConfig, type TwilioConfig } from '@/lib/twilio/config'
 import { isE164 } from '@/lib/twilio/phone'
@@ -28,7 +32,7 @@ export interface SmsStatusInput {
   to: string
 }
 
-export type SmsStatusOutcome = 'ignored' | 'not_agent_number' | 'already_resent' | 'resent' | 'resend_failed'
+export type SmsStatusOutcome = 'ignored' | 'lead_not_reached' | 'not_agent_number' | 'already_resent' | 'resent' | 'resend_failed'
 
 /** Seams for the tests. */
 export interface SmsStatusDeps {
@@ -36,15 +40,16 @@ export interface SmsStatusDeps {
   config?: TwilioConfig | null
   send?: typeof sendSms
   now?: () => number
+  leadFailed?: typeof leadTextFailed
 }
 
 const FAILED = new Set(['failed', 'undelivered'])
 
 /** Act on one status callback. Throws on a failed read or write (the route answers 500, and Twilio's own retry is welcome). */
 export async function handleSmsStatus(supabase: SupabaseClient, input: SmsStatusInput, deps: SmsStatusDeps = {}): Promise<SmsStatusOutcome> {
-  if (!FAILED.has(input.status) || input.errorCode === null || !TWILIO_UNREGISTERED_SENDER.includes(input.errorCode)) return 'ignored'
-  if (!input.sid || !isE164(input.from) || !isE164(input.to)) return 'ignored'
-  if (!(await holdAgentNumber(supabase, input.from, (deps.now ?? Date.now)()))) return 'not_agent_number'
+  if (!FAILED.has(input.status) || !input.sid || !isE164(input.from) || !isE164(input.to)) return 'ignored'
+  if (input.errorCode === null || !TWILIO_UNREGISTERED_SENDER.includes(input.errorCode)) return (await (deps.leadFailed ?? leadTextFailed)(supabase, input.sid, input.errorCode)) ? 'lead_not_reached' : 'ignored'
+  if (!(await holdAgentNumber(supabase, input.from, (deps.now ?? Date.now)()))) return (await (deps.leadFailed ?? leadTextFailed)(supabase, input.sid, input.errorCode)) ? 'lead_not_reached' : 'not_agent_number'
 
   // The text as the ledger has it (its kind, whose), when it was written before this callback came.
   const { data: original, error: readError } = await supabase

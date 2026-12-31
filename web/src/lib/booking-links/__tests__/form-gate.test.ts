@@ -32,7 +32,7 @@ const form = (over: Partial<DataForm> = {}): DataForm => ({
   thanks: null,
   description: null,
   submitLabel: null,
-  botCheck: false,
+  botCheck: false, bringsWork: false,
   active: true,
   keyPrefix: 'fk_abc',
   createdBy: 'user-ava',

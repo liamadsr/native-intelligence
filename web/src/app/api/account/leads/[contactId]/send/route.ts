@@ -10,7 +10,8 @@ export const maxDuration = 60
 export async function POST(request: NextRequest, { params }: { params: Promise<{ contactId: string }> }): Promise<Response> {
   const { contactId } = await params
   const body = (await request.json().catch(() => null)) as { draft_id?: unknown; text?: unknown; again?: unknown } | null
-  if (typeof body?.draft_id !== 'string' || typeof body.text !== 'string') return badRequest('`draft_id` and `text` are required')
+  // `draft_id` is null for a reply that isn't on a mail thread: a new email, or a text.
+  if (!body || (typeof body.draft_id !== 'string' && body.draft_id !== null) || typeof body.text !== 'string') return badRequest('`draft_id` and `text` are required')
   const found = await requireLead(contactId)
   if (found instanceof Response) return found
   try {

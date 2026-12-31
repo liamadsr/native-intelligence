@@ -10,7 +10,7 @@ import {
   emailWriteFollowUp,
   emailHoldExpiry,
 } from '@/lib/inngest/email-functions'
-import { leadMailArrived, leadWriteReply } from '@/lib/inngest/lead-functions'
+import { leadMailArrived, leadArrived, leadWriteReply } from '@/lib/inngest/lead-functions'
 import { attachmentIndex } from '@/lib/inngest/attachment-embedding'
 import { teamChatFileIndex } from '@/lib/inngest/team-chat-file-index'
 import {
@@ -132,7 +132,7 @@ export const { GET, POST, PUT } = serve({
     emailWriteFollowUp,
     emailHoldExpiry,
     leadMailArrived,
-    leadWriteReply,
+    leadArrived, leadWriteReply,
     attachmentIndex,
     teamChatFileIndex,
     flowDispatchOnStatusChange,

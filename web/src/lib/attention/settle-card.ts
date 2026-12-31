@@ -300,7 +300,9 @@ async function acceptApprovalCard(supabase: SupabaseClient, approver: Approver, 
   }
   await markCardAccepted(supabase, card.id, card.member_id, card.workspace_id, 'accepted')
   // Always allow: the call ran (whatever it answered); now the tool runs without a card.
-  if (!alwaysAllow) return NextResponse.json({ ok: true, status: 'executed', success: outcome.success })
+  // A reply to a lead says how it went in its own words: a channel reads them back.
+  const said = (outcome.result as { said?: unknown } | null)?.said
+  if (!alwaysAllow) return NextResponse.json({ ok: true, status: 'executed', success: outcome.success, ...(typeof said === 'string' ? { said } : {}) })
   const approvalId = typeof card.payload?.approval_id === 'string' ? card.payload.approval_id : ''
   const alwaysAllowed = await alwaysAllowHeldTool(getServiceClient(), approver.userId, approvalId).catch(() => false)
   return NextResponse.json({ ok: true, status: 'executed', success: outcome.success, always_allowed: alwaysAllowed })

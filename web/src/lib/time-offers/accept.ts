@@ -37,6 +37,7 @@
  * Server only; service role. Never throws: every outcome is a result.
  */
 import { randomUUID } from 'node:crypto'
+import { bookingOnLeads, linkBookingLead } from '@/lib/leads/bookings'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { createCalendarEvent, deleteCalendarEvent, deleteCalendarEventByKey } from '@/lib/integrations/calendar'
 import { checkSpansFree } from '@/lib/availability/slot-check'
@@ -343,6 +344,7 @@ export async function finishBooking(supabase: SupabaseClient, bookingId: string,
       !confirmed.guestEmail && confirmed.guestPhone && confirmed.source === 'link'
         ? await (deps.textGuest ?? ((b, body) => textBookingCustomer(supabase, { workspaceId: b.workspaceId, customerPhone: b.guestPhone, guestId: null }, body)))(confirmed, bookedText(confirmed, zone, link, callUrl)).catch(() => false)
         : false
+    if (confirmed.source === 'link') await bookingOnLeads(supabase, linkBookingLead(confirmed))
     await tell({ workspaceId: confirmed.workspaceId, userId: confirmed.hostUserId, messageId: `meeting-booking:${confirmed.id}:booked`, text: bookedReport(confirmed, zone, !!confirmed.guestEmail, texted), routes: false }).catch(() => false)
     return confirmed
   } catch (err) {

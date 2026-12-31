@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { leadGroupOf, pickLeadDeal } from '../deal'
-import { DEFAULT_LEAD_SETTINGS, firstName, followUpLabel, leadClock, leadSettingsFrom, parseLeadSettingsPatch, phoneKey, waitedFor } from '../types'
+import { bookingIsNew, DEFAULT_LEAD_SETTINGS, firstName, followUpLabel, lastInTouch, leadClock, leadSettingsFrom, parseLeadSettingsPatch, phoneKey, waitedFor } from '../types'
 import { later, T0 } from './fixtures'
 
 const at = (minutes: number) => Date.parse(later(minutes))
@@ -65,4 +65,14 @@ it('names and numbers', () => {
   expect(firstName('(303) 555-0142')).toBe('(303) 555-0142')
   expect(phoneKey('+1 (303) 555-0142')).toBe(phoneKey('303.555.0142'))
   expect(phoneKey('555-0142')).toBeNull()
+})
+
+it('how and when they last got in touch, and a booking is new for a day', () => {
+  const day = (d: number, h = 9) => new Date(2026, 11, d, h, 46)
+  const now = day(28, 12).getTime()
+  const said = (at: Date, last_source: 'phone' | 'text' = 'phone') => lastInTouch({ last_source, last_contact_at: at.toISOString() }, now).replace(/\u202f/g, ' ')
+  expect(said(day(28))).toBe('Called today at 9:46 AM')
+  expect(said(day(27), 'text')).toBe('Texted yesterday at 9:46 AM')
+  expect(said(day(20))).toBe('Called Dec 20 at 9:46 AM')
+  expect([bookingIsNew(day(28).toISOString(), now), bookingIsNew(day(27).toISOString(), now)]).toEqual([true, false])
 })

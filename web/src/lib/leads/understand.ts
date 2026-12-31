@@ -15,6 +15,7 @@ import { logRunUsage } from '@/lib/writing/review'
 import { wrapUntrusted } from '@/lib/email/untrusted'
 import { normalizePhone } from '@/lib/crm/import/record'
 import type { EmailMessageForAI } from '@/lib/email/email-read-service'
+import { labelledValues } from './site-mail'
 import { phoneKey } from './types'
 
 /** The mail read, clipped. */
@@ -37,10 +38,31 @@ export function phonesIn(text: string): string[] {
 
 const CALL_WORDS = /\b(?:missed call|new call|call(?:er)?(?: from| summary| report| details| transcript)|incoming call|answered (?:a|your) call|voice ?mail|voice message|caller(?: id| name| number)?|call (?:recording|duration|log)|receptionist|you (?:have|got) a (?:new )?call|new message from)\b/i
 
+/** A text that speaks of a call, such as a subject. Pure. */
+export const mentionsCall = (text: string): boolean => CALL_WORDS.test(text)
+
 /** A phone service's alert, by its shape: it writes about a call and names a number. Pure. */
 export function looksLikePhoneAlert(message: Pick<EmailMessageForAI, 'subject' | 'bodyText'>): boolean {
   const text = `${message.subject ?? ''}\n${(message.bodyText ?? '').slice(0, BODY_MAX)}`
   return CALL_WORDS.test(text) && phonesIn(text).length > 0
+}
+
+const SPAM_CALL = /\b(?:spam|robo-?call|telemarket\w*|sales call|solicit\w*|wrong number|hung up|hang-?up|no message|unwanted)\b/i
+
+/**
+ * An alert read with no model, for while nothing may be read: the caller's
+ * number when a label names it or the mail has only one, and what the labels
+ * say. Null when the number can't be told apart. Pure.
+ */
+export function callByShape(message: Pick<EmailMessageForAI, 'subject' | 'bodyText'>): LeadIntake | null {
+  const text = `${message.subject ?? ''}\n${(message.bodyText ?? '').slice(0, BODY_MAX)}`
+  const v = labelledValues(text)
+  const all = phonesIn(text)
+  const named = phonesIn(`${v.phone ?? ''}`)[0] ?? phonesIn(/\b(?:caller|from)\b[^\n]{0,60}/i.exec(text)?.[0] ?? '')[0]
+  const key = named ?? (all.length === 1 ? all[0] : null)
+  if (!key) return null
+  const line = (s: string | undefined, max: number) => s?.replace(/\s+/g, ' ').replace(/[<>]/g, '').trim().slice(0, max) || null
+  return groundIntake({ kind: SPAM_CALL.test(text) ? 'spam_call' : 'phone_call', name: line(v.name, 60), phone: key, request: line(v.message, 160), said_yes_to_texts: null }, text)
 }
 
 /** The answer with everything the mail does not back up taken out. Pure. */

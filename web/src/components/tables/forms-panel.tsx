@@ -446,6 +446,13 @@ function FormEditor({
         onChange={(on) => void patch({ bot_check: on }, { bot_check: on })}
       />
 
+      <SwitchRow
+        label="Brings in work"
+        help="Everyone who fills it in goes on Leads, with a reply ready"
+        checked={form.brings_work}
+        onChange={(on) => void patch({ brings_work: on }, { brings_work: on })}
+      />
+
       <Developers form={form} links={links} patch={patch} />
     </div>
   )

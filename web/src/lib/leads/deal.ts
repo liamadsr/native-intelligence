@@ -20,8 +20,19 @@ export function pickLeadDeal<T extends Pick<Deal, 'status' | 'closed_at' | 'upda
   return newest(deals.filter((d) => d.status !== 'open' && (d.closed_at ? Date.parse(d.closed_at) >= since : false)))
 }
 
-/** Where a lead sits in the list. Pure. */
-export function leadGroupOf(turn: LeadTurn, deal: Pick<LeadDeal, 'status'> | null): LeadGroup {
+/**
+ * Where a lead sits in the list. Someone who booked sits under Booked until
+ * their date has passed, and is your turn again when they write; the rest are
+ * closed by their deal, Won or Lost. Pure.
+ */
+export function leadGroupOf(turn: LeadTurn, deal: Pick<LeadDeal, 'status'> | null, bookedFor: string | null = null, now: number = Date.now()): LeadGroup {
+  if (deal?.status === 'lost') return 'closed'
+  if (bookedFor) {
+    if (turn === 'yours') return 'yours'
+    if (Date.parse(bookedFor) > now) return 'booked'
+    // The day has gone by: only a deal still open keeps it on the list.
+    if (deal?.status !== 'open') return 'closed'
+  }
   return deal && deal.status !== 'open' ? 'closed' : turn
 }
 

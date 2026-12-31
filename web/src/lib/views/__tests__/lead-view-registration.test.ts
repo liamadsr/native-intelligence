@@ -20,6 +20,6 @@ describe('lead views registration', () => {
   })
   it('has no detail endpoint, and the groups are in the page’s order', () => {
     expect(ENTITY_ENDPOINTS.lead({ id: 'c-1' } as never)).toBeNull()
-    expect([...LEAD_GROUPS]).toEqual(['yours', 'theirs', 'closed'])
+    expect([...LEAD_GROUPS]).toEqual(['yours', 'theirs', 'booked', 'closed'])
   })
 })
