@@ -67,7 +67,7 @@ struct AppPreview: View {
     ]
 
     var body: some View {
-        if let path = Self.signIn[page] { SignInFlow(path: path) } else { shell }
+        if let path = Self.signIn[page] { SignInFlow(path: path) } else if CallPreview.pages.contains(page) { CallPreview(page: page) } else { shell }
     }
 
     private var shell: some View {

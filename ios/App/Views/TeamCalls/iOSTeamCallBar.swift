@@ -1,161 +1,119 @@
-//
-//  iOSTeamCallBar.swift
-//  Native Intelligence
-//
-//  The call, minimised: a bar over the app while the person moves around it
-//  (the conversation's name, the clock or its state, mute, leave); a tap
-//  opens the call again. Also the in-app incoming call, for where the
-//  system's call screen can't show one (the Simulator), and the window the
-//  full call screen lives in, above any sheet the app has up.
-//
-
 import SwiftUI
-import UIKit
 
+/// The call, put away: a bar that stands just above the message box on whatever page is open. A press
+/// on it opens the call again. Draws nothing while there is no call, or while the call is open.
 struct iOSTeamCallBar: View {
-    @ObservedObject var center: TeamCallCenter
-    @ObservedObject var session: TeamCallSession
-    @State private var now = Date()
+    @ObservedObject private var center = TeamCallCenter.shared
+
 
     var body: some View {
-        HStack(spacing: 10) {
-            Button {
-                center.expanded = true
-            } label: {
-                HStack(spacing: 10) {
-                    Circle()
-                        .fill(session.state.connection == .connected ? Color(.systemGreen) : Color(.systemOrange))
-                        .frame(width: 8, height: 8)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(session.label).font(.system(size: 15, weight: .semibold)).lineLimit(1)
-                        Text(session.state.statusLine(now: now))
-                            .font(.system(size: 12).monospacedDigit())
-                            .foregroundStyle(.secondary)
+        if let session = center.session, !center.expanded {
+            CallBar(center: center, session: session)
+        }
+    }
+}
+
+private struct CallBar: View {
+    let center: TeamCallCenter
+    @ObservedObject var session: TeamCallSession
+
+    var body: some View {
+        let muted = session.state.mic != .on
+        let blocked = session.state.mic == .denied || session.state.mic == .missing
+        let title = TeamCallText.title(session.label)
+        HStack(spacing: 8) {
+            Button { center.expanded = true } label: {
+                HStack(spacing: 14) {
+                    Circle().fill(session.state.connection == .connected ? NI.Ink.green : NI.Ink.orange)
+                        .frame(width: 12, height: 12).padding(.leading, 8)
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(title).ni(.head).lineLimit(1)
+                        CallStatus(session: session)
                     }
                     Spacer(minLength: 0)
                 }
+                .frame(minHeight: 56)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Open the call, \(session.label)")
-            let micOn = session.state.mic == .on
-            Button {
-                Task { await center.setMuted(micOn) }
-            } label: {
-                Image(systemName: micOn ? "mic.fill" : "mic.slash.fill")
-                    .font(.system(size: 15, weight: .semibold))
-                    .frame(width: 36, height: 36)
-                    .glassEffect(.regular.interactive(), in: .circle)
+            .buttonStyle(.niPress)
+            .accessibilityElement(children: .combine)
+            .accessibilityHint("Opens the call")
+            NIRoundButton(icon: muted ? "mic-off" : "mic", label: blocked ? "Your microphone is off" : muted ? "Unmute" : "Mute", floating: false) {
+                if blocked { center.expanded = true } else { Task { await center.setMuted(!muted) } }
             }
-            .buttonStyle(.plain)
-            .disabled(session.state.mic == .denied || session.state.mic == .missing)
-            .accessibilityLabel(micOn ? "Mute" : "Unmute")
-            Button {
-                Task { await center.hangUp() }
-            } label: {
-                Image(systemName: "phone.down.fill")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .frame(width: 36, height: 36)
-                    .background(Color(.systemRed), in: Circle())
+            Button { Task { await center.hangUp() } } label: {
+                NIIcon("phone-off", size: 20).foregroundStyle(.white)
+                    .frame(width: 40, height: 40).background(NI.danger, in: Circle())
+                    .frame(width: 44, height: 44).contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.niPress)
             .accessibilityLabel("Leave the call")
         }
-        .padding(.leading, 16)
+        .foregroundStyle(NI.foreground)
+        .padding(.leading, 12)
         .padding(.trailing, 8)
-        .padding(.vertical, 6)
-        .glassEffect(.regular, in: .capsule)
-        .padding(.horizontal, 12)
-        .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { now = $0 }
+        .niRaised(RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .task(id: session.callId) { if let id = session.callId { await TeamCallWriting.shared.follow(id) } }
     }
 }
 
-/// An incoming call in the app (where the system's call screen couldn't show it).
-struct iOSIncomingCallView: View {
-    @ObservedObject var center: TeamCallCenter
-    let ring: TeamCallIncoming
-    @ObservedObject private var store = TeamChatStore.shared
+/// The line under a call's name.
+struct CallStatus: View {
+    @ObservedObject var session: TeamCallSession
+    var type: NIType = .caption
+    @ObservedObject private var writing = TeamCallWriting.shared
 
     var body: some View {
-        VStack(spacing: 0) {
-            Spacer()
-            TeamChatAvatar(member: TeamChatMember(id: ring.ringId, userId: nil, displayName: ring.callerName, avatarUrl: nil), size: 112)
-            Text(ring.callerName)
-                .font(.system(size: 30, weight: .regular, design: .serif))
-                .padding(.top, 22)
-            Text(ring.channelKind == .channel ? "Calling you in \(TeamCallWords.place(kind: .channel, name: ring.channelName) ?? "a channel")" : "Native Intelligence call")
-                .font(.system(size: 16))
-                .foregroundStyle(.secondary)
-                .padding(.top, 6)
-            Spacer()
-            HStack(spacing: 80) {
-                answerButton(systemImage: "phone.down.fill", color: Color(.systemRed), label: "Decline") { center.declineInApp() }
-                answerButton(systemImage: "phone.fill", color: Color(.systemGreen), label: "Accept") { center.answerInApp() }
-            }
-            .padding(.bottom, 56)
+        let store = TeamChatStore.shared
+        let ringing = session.callId.flatMap { writing.rows[$0] }.map { row in
+            (row.ringing ?? []).map { TeamCallText.first(store.members[$0.lowercased()]?.name ?? "") }
         }
-        .frame(maxWidth: .infinity)
-        .background(TeamChatStyle.background.ignoresSafeArea())
+        TimelineView(.periodic(from: session.state.connectedAt ?? .now, by: 1)) { time in
+            Text(TeamCallText.status(session.state, alone: session.peers.count < 2, isDM: session.channelKind == .dm, ringing: ringing, now: time.date))
+                .ni(type).monospacedDigit().lineLimit(1)
+                .foregroundStyle(NI.quiet)
+        }
+    }
+}
+
+/// Somebody calls, in the app: for where the iPhone's own call screen can't show it.
+struct iOSIncomingCallView: View {
+    let center: TeamCallCenter
+    let ring: TeamCallIncoming
+
+    var body: some View {
+        let words = TeamCallText.ring(name: ring.callerName, isChannel: ring.channelKind == .channel, channel: ring.channelName)
+        VStack(spacing: 0) {
+            Spacer().frame(maxHeight: 108)
+            NIAvatar(name: words.who, size: 124)
+            Text(words.who).ni(.big).multilineTextAlignment(.center).padding(.top, 26).accessibilityAddTraits(.isHeader)
+            Text(words.line).ni(.body).foregroundStyle(NI.quiet).multilineTextAlignment(.center).padding(.top, 4)
+            Spacer()
+            HStack(alignment: .top, spacing: 0) {
+                answer("Decline", "phone-off", NI.danger) {
+                    center.declineInApp()
+                    Toasts.shared.show("\(TeamCallText.first(words.who)) knows you can’t talk now")
+                }
+                answer("Answer", "phone", NI.dyn(0x1F8A4C, 0x1F8A4C)) { center.answerInApp() }
+            }
+            .padding(.horizontal, 24)
+            .padding(.bottom, 30)
+        }
+        .foregroundStyle(NI.foreground)
+        .padding(.horizontal, 14)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(NI.background.ignoresSafeArea())
     }
 
-    private func answerButton(systemImage: String, color: Color, label: String, action: @escaping () -> Void) -> some View {
+    private func answer(_ name: String, _ icon: String, _ fill: Color, action: @escaping () -> Void) -> some View {
         VStack(spacing: 10) {
             Button(action: action) {
-                Image(systemName: systemImage)
-                    .font(.system(size: 28, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .frame(width: 76, height: 76)
-                    .background(color, in: Circle())
+                NIIcon(icon, size: 27).foregroundStyle(.white).frame(width: 76, height: 76).background(fill, in: Circle())
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel(label)
-            Text(label).font(.system(size: 14)).foregroundStyle(.secondary)
+            .buttonStyle(.niPress)
+            .accessibilityLabel(name)
+            Text(name).ni(.small).foregroundStyle(NI.quiet).accessibilityHidden(true)
         }
-    }
-}
-
-/// What the call window shows: the call full screen, or a ring the system couldn't show.
-struct iOSTeamCallOverlay: View {
-    @ObservedObject var center: TeamCallCenter
-
-    var body: some View {
-        Group {
-            if let ring = center.inAppRing {
-                iOSIncomingCallView(center: center, ring: ring)
-            } else if let session = center.session, center.expanded {
-                iOSTeamCallScreen(center: center, session: session)
-            } else {
-                Color.clear
-            }
-        }
-    }
-}
-
-/// The window the full call screen and an in-app ring live in: above the app's sheets, so a call
-/// answered while the chat or the recorder is up still shows. Hidden while there is nothing to show.
-@MainActor
-final class TeamCallWindow {
-    static let shared = TeamCallWindow()
-    private var window: UIWindow?
-
-    func update(showing: Bool) {
-        if showing {
-            if window == nil {
-                guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first(where: { $0.activationState != .unattached }) else { return }
-                let w = UIWindow(windowScene: scene)
-                w.windowLevel = .normal + 1
-                let host = UIHostingController(rootView: iOSTeamCallOverlay(center: .shared))
-                host.view.backgroundColor = .clear
-                w.rootViewController = host
-                window = w
-            }
-            window?.isHidden = false
-            window?.makeKeyAndVisible()
-        } else if let w = window {
-            w.isHidden = true
-            window = nil
-            w.windowScene?.windows.first { $0 !== w && !$0.isHidden }?.makeKey()
-        }
+        .frame(maxWidth: .infinity)
     }
 }

@@ -398,6 +398,10 @@ import Foundation
         equal(noted?.notice(liveNotes: false), "Notes are on for this call", "Egress's notes: said first, as before")
         let both = try? JSONDecoder().decode(TeamCall.self, from: Data(#"{"id":"c","channel_id":"ch","status":"live","started_at":"t","notes":true,"recording":true}"#.utf8))
         equal(both?.notice(liveNotes: true), "This call is being recorded", "the recorder's notes and a recording: the recording is still said first")
+        for (word, on) in [("off", false), ("starting", true), ("on", true), ("saved", false), ("failed", false)] {
+            let row = try? JSONDecoder().decode(TeamCall.self, from: Data(#"{"id":"c","channel_id":"ch","status":"live","started_at":"t","recording":"\#(word)"}"#.utf8))
+            equal(row?.recording, on, "the server's word for a recording: \(word)")
+        }
         let place = try? JSONDecoder().decode(TeamCallPlace.self, from: Data(#"{"id":"c","channelId":"ch","workspaceId":"w","messageId":null,"channelKind":"dm","memberId":"m","features":{"notes":true,"recording":false,"liveNotes":true}}"#.utf8))
         check(place?.features?.liveNotes == true, "a start, join or ring answer says the recorder takes the notes (a cold launch from a call push knows it at once)")
         let older = try? JSONDecoder().decode(TeamCallPlace.self, from: Data(#"{"id":"c","channelId":"ch","workspaceId":"w","messageId":null,"channelKind":"dm"}"#.utf8))

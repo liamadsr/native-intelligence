@@ -11,6 +11,7 @@ struct NIDock: View {
 
     var body: some View {
         VStack(spacing: 10) {
+            iOSTeamCallBar()
             if recording.hasActiveSession { RecordingBar() }
             if let ask {
                 if call.isOn, ask.talk {

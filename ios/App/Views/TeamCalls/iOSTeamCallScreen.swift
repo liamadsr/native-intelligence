@@ -1,411 +1,250 @@
-//
-//  iOSTeamCallScreen.swift
-//  Native Intelligence
-//
-//  The call, full screen: who is in it (their cameras, or their faces; the
-//  one speaking marked; someone's shared screen on top), the conversation's
-//  name and the call's clock or its state (connecting, reconnecting, on
-//  hold), why the person is listening only, and the controls: mute, camera
-//  on and off and its flip, where the sound goes (the system's picker:
-//  speaker, earpiece, Bluetooth), ring someone in, and leave. Minimised, it
-//  is the bar (iOSTeamCallBar) while the person moves around the app.
-//
-
-import AVKit
-import LiveKit
 import SwiftUI
 
+/// The open call: who is in it, and the buttons under them. Put away, it is `iOSTeamCallBar`.
 struct iOSTeamCallScreen: View {
-    @ObservedObject var center: TeamCallCenter
+    let center: TeamCallCenter
     @ObservedObject var session: TeamCallSession
-    @ObservedObject private var store = TeamChatStore.shared
-    @State private var now = Date()
-    @State private var picking = false
+    @ObservedObject private var writing = TeamCallWriting.shared
+    @ObservedObject private var turn = PhoneTurn.shared
+    /// The person put the shared screen away, to see everyone.
+    @State private var everyone: Bool
+    @State private var adding: Bool
+
+    init(center: TeamCallCenter, session: TeamCallSession, adding: Bool = false, everyone: Bool = false) {
+        self.center = center
+        self.session = session
+        _adding = State(initialValue: adding)
+        _everyone = State(initialValue: everyone)
+    }
 
     private var tiles: [TeamCallTile] { TeamCallTiles.tiles(session.peers) }
+    private var people: [TeamCallTile] { tiles.filter { $0.kind == .person } }
+    private var shared: TeamCallTile? { tiles.first { $0.kind == .screen } }
+    /// The agent's name, only while it really writes the call down.
+    private var writer: String? { writing.isWriting(session.callId) ? TeamChatStore.shared.agentName : nil }
 
     var body: some View {
-        VStack(spacing: 0) {
+        VStack(spacing: 8) {
             header
-            if !session.state.notices.isEmpty { notices }
-            stage
-                .padding(.horizontal, 12)
-                .padding(.top, 8)
-            controls
+            VStack(spacing: 8) {
+                tip
+                stage
+            }
+            .padding(.horizontal, 12)
+            TeamCallControls(center: center, session: session)
         }
-        .background(TeamChatStyle.background.ignoresSafeArea())
-        .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { now = $0 }
-        .sheet(isPresented: $picking) {
-            iOSTeamCallRingPicker(center: center, session: session)
-                .presentationDetents([.medium, .large])
+        .foregroundStyle(NI.foreground)
+        .background(NI.background.ignoresSafeArea())
+        .overlay {
+            if let shared, !everyone, let angle = turn.angle {
+                SidewaysScreen(tile: shared, session: session, angle: angle) { everyone = true }
+            }
         }
+        .task(id: session.callId) { if let id = session.callId { await writing.follow(id) } }
+        .task(id: shared != nil) { await turn.watch(shared != nil) }
+        .onChange(of: shared?.id) { everyone = false }
+        .sheet(isPresented: $adding) { TeamCallAddSheet(center: center, session: session) }
     }
-
-    // MARK: Header
 
     private var header: some View {
-        HStack(spacing: 12) {
-            Button {
-                center.expanded = false
-            } label: {
-                Image(systemName: "chevron.down")
-                    .font(.system(size: 17, weight: .semibold))
-                    .frame(width: 44, height: 44)
-                    .glassEffect(.regular.interactive(), in: .circle)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Minimise the call")
-            VStack(spacing: 2) {
-                Text(session.label)
-                    .font(.system(size: 17, weight: .semibold))
-                    .lineLimit(1)
-                Text(session.state.statusLine(now: now))
-                    .font(.system(size: 14).monospacedDigit())
-                    .foregroundStyle(.secondary)
+        HStack(spacing: 8) {
+            NIRoundButton(icon: "chevron-down", label: "Keep talking and look around") { center.expanded = false }
+            VStack(spacing: 0) {
+                Text(TeamCallText.title(session.label)).ni(.bar).lineLimit(1).accessibilityAddTraits(.isHeader)
+                CallStatus(session: session, type: .body)
             }
             .frame(maxWidth: .infinity)
-            Button {
-                picking = true
-            } label: {
-                Image(systemName: "person.badge.plus")
-                    .font(.system(size: 17, weight: .semibold))
-                    .frame(width: 44, height: 44)
-                    .glassEffect(.regular.interactive(), in: .circle)
-            }
-            .buttonStyle(.plain)
-            .opacity(session.channelKind == .channel ? 1 : 0)
-            .disabled(session.channelKind != .channel)
-            .accessibilityLabel("Ring someone into the call")
-        }
-        .padding(.horizontal, 16)
-        .padding(.top, 8)
-    }
-
-    private var notices: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            ForEach(session.state.notices, id: \.self) { line in
-                HStack(alignment: .top, spacing: 10) {
-                    Image(systemName: "mic.slash").foregroundStyle(.secondary)
-                    Text(line).font(.system(size: 14)).fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            if session.state.notice != nil {
-                Button("Unmute") {
-                    Task { await center.continueAfterNotice() }
-                }
-                .font(.system(size: 14, weight: .semibold))
+            // A direct message's call is for its two people: the server lets nobody else in.
+            if session.channelKind == .channel {
+                NIRoundButton(icon: "user-plus", label: "Bring someone in") { adding = true }
             } else {
-                Button("Open Settings") {
-                    if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
-                }
-                .font(.system(size: 14, weight: .semibold))
+                Color.clear.frame(width: 44, height: 44).accessibilityHidden(true)
             }
         }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(TeamChatStyle.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .padding(.horizontal, 16)
-        .padding(.top, 10)
+        .padding(.horizontal, 14)
+        .padding(.top, 4)
     }
 
-    // MARK: Stage
+    // MARK: Why they can't hear or see the person
 
-    @ViewBuilder
-    private var stage: some View {
-        let all = tiles
-        switch TeamCallTiles.layout(all) {
-        case .waiting:
-            VStack(spacing: 18) {
-                Spacer(minLength: 0)
-                if let me = all.first {
-                    iOSTeamCallTile(tile: me, session: session, store: store, large: true)
-                        .frame(maxWidth: 260)
-                        .aspectRatio(3 / 4, contentMode: .fit)
-                }
-                Text(waitingLine)
-                    .font(.system(size: 15))
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                Spacer(minLength: 0)
+    @ViewBuilder private var tip: some View {
+        let state = session.state
+        if let notice = state.notice {
+            TeamCallTip(icon: "mic-off", words: "\(notice). You’re listening until you unmute.", action: "Unmute") {
+                Task { await center.continueAfterNotice() }
             }
-            .frame(maxWidth: .infinity)
-        case .pair:
-            let other = all.first { !$0.isLocal } ?? all[0]
-            let me = all.first { $0.isLocal }
-            iOSTeamCallTile(tile: other, session: session, store: store, large: true)
+        } else if state.mic == .denied {
+            TeamCallTip(icon: "mic-off", words: "The microphone is off for Native Intelligence, so they can’t hear you.", action: "Turn it on", run: openSettings)
+        } else if state.mic == .missing {
+            TeamCallTip(icon: "mic-off", words: "No microphone was found, so they can’t hear you.")
+        }
+        if state.camera == .denied {
+            TeamCallTip(icon: "video-off", words: "The camera is off for Native Intelligence, so they can’t see you.", action: "Turn it on", run: openSettings)
+        }
+    }
+
+    // MARK: The people
+
+    @ViewBuilder private var stage: some View {
+        if let shared, !everyone {
+            VStack(spacing: 8) {
+                SharedScreen(tile: shared, session: session) { everyone = true }
+                strip
+            }
+        } else if people.count < 2 {
+            if let me = people.first {
+                TeamCallTileView(tile: me, session: session, look: .full).overlay(alignment: .topLeading) { notesPill }
+            } else {
+                RoundedRectangle(cornerRadius: 26, style: .continuous).fill(NI.muted).accessibilityHidden(true)
+            }
+        } else if people.count == 2, let other = people.first(where: { !$0.isLocal }) {
+            TeamCallTileView(tile: other, session: session, look: .full, onSeeScreen: seeScreen(of: other))
+                .overlay(alignment: .topLeading) { if shared == nil { notesPill } }
                 .overlay(alignment: .bottomTrailing) {
-                    if let me {
-                        iOSTeamCallTile(tile: me, session: session, store: store, large: false)
-                            .frame(width: 104, height: 140)
-                            .shadow(color: .black.opacity(0.25), radius: 10, y: 4)
-                            .padding(10)
+                    if let me = people.first(where: \.isLocal) {
+                        TeamCallTileView(tile: me, session: session, look: .own)
+                            .frame(width: 104, height: 150)
+                            .background { RoundedRectangle(cornerRadius: 25, style: .continuous).fill(NI.background).padding(-3) }
+                            .padding(.trailing, 12)
+                            .padding(.bottom, 12)
                     }
                 }
-        case let .grid(columns):
+        } else {
+            grid
+        }
+    }
+
+    @ViewBuilder private var notesPill: some View {
+        if let writer {
+            HStack(spacing: 8) {
+                iOSAgentOrb(status: .listening, size: 16).frame(width: 20, height: 20).accessibilityHidden(true)
+                Text("\(writer) takes notes").font(.ni(13, .medium)).lineLimit(1)
+            }
+            .padding(.leading, 10)
+            .padding(.trailing, 14)
+            .frame(minHeight: 36)
+            .background(NI.raise, in: Capsule())
+            .padding(12)
+            .accessibilityElement(children: .combine)
+        }
+    }
+
+    private enum Cell: Identifiable {
+        case person(TeamCallTile), agent(String)
+        var id: String { if case let .person(tile) = self { tile.id } else { "agent" } }
+    }
+
+    /// Two in a row, filling the page while they fit it.
+    @ViewBuilder private var grid: some View {
+        let cells = people.map(Cell.person) + (writer.map { [Cell.agent($0)] } ?? [])
+        let rows = stride(from: 0, to: cells.count, by: 2).map { Array(cells[$0 ..< min($0 + 2, cells.count)]) }
+        if rows.count <= 3 {
+            VStack(spacing: 8) { ForEach(rows, id: \.first!.id) { row($0) } }
+        } else {
             ScrollView {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: columns), spacing: 8) {
-                    ForEach(all) { tile in
-                        iOSTeamCallTile(tile: tile, session: session, store: store, large: false)
-                            .aspectRatio(3 / 4, contentMode: .fit)
-                    }
-                }
+                LazyVStack(spacing: 8) { ForEach(rows, id: \.first!.id) { row($0).frame(height: 200) } }.padding(5)
             }
             .scrollIndicators(.hidden)
-        case .screen:
-            VStack(spacing: 8) {
-                if let screen = all.first(where: { $0.kind == .screen }) {
-                    iOSTeamCallTile(tile: screen, session: session, store: store, large: true)
+            .padding(-5)
+        }
+    }
+
+    private func row(_ cells: [Cell]) -> some View {
+        HStack(spacing: 8) {
+            ForEach(cells) { cell in
+                switch cell {
+                case let .person(tile): TeamCallTileView(tile: tile, session: session, look: .tile, onSeeScreen: seeScreen(of: tile))
+                case let .agent(name): TeamCallAgentTile(name: name, small: false)
                 }
-                ScrollView(.horizontal) {
-                    HStack(spacing: 8) {
-                        ForEach(all.filter { $0.kind == .person }) { tile in
-                            iOSTeamCallTile(tile: tile, session: session, store: store, large: false)
-                                .frame(width: 96, height: 128)
-                        }
-                    }
-                }
-                .scrollIndicators(.hidden)
-                .frame(height: 128)
             }
         }
     }
 
-    private var waitingLine: String {
-        switch session.state.connection {
-        case .connecting: return "Joining…"
-        default: return session.channelKind == .dm ? "Ringing…" : "Waiting for others to join"
+    private var strip: some View {
+        GeometryReader { box in
+            ScrollView(.horizontal) {
+                HStack(spacing: 8) {
+                    let width = max(72, (box.size.width - 24) / 4)
+                    ForEach(people) { TeamCallTileView(tile: $0, session: session, look: .strip).frame(width: width) }
+                    if let writer { TeamCallAgentTile(name: writer, small: true).frame(width: width) }
+                }
+                .frame(height: 112)
+            }
+            .scrollIndicators(.hidden)
+            .scrollClipDisabled()
         }
+        .frame(height: 112)
     }
 
-    // MARK: Controls
-
-    private var controls: some View {
-        HStack(spacing: 14) {
-            let micOn = session.state.mic == .on
-            let micBlocked = session.state.mic == .denied || session.state.mic == .missing
-            iOSTeamCallControl(systemImage: micOn ? "mic.fill" : "mic.slash.fill", label: micOn ? "Mute" : "Unmute", active: !micOn) {
-                Task { await center.setMuted(micOn) }
-            }
-            .disabled(micBlocked)
-            .opacity(micBlocked ? 0.45 : 1)
-            let camOn = session.state.camera == .on
-            iOSTeamCallControl(systemImage: camOn ? "video.fill" : "video.slash.fill", label: camOn ? "Turn the camera off" : "Turn the camera on", active: camOn) {
-                Task { await session.toggleCamera() }
-            }
-            if camOn {
-                iOSTeamCallControl(systemImage: "arrow.triangle.2.circlepath.camera", label: "Flip the camera", active: false) {
-                    Task { await session.flipCamera() }
-                }
-            }
-            iOSAudioRoutePicker()
-                .frame(width: 60, height: 60)
-                .glassEffect(.regular.interactive(), in: .circle)
-                .accessibilityLabel("Where the sound goes")
-            Button {
-                Task { await center.hangUp() }
-            } label: {
-                Image(systemName: "phone.down.fill")
-                    .font(.system(size: 22, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .frame(width: 60, height: 60)
-                    .background(Color(.systemRed), in: Circle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Leave the call")
-        }
-        .padding(.top, 14)
-        .padding(.bottom, 12)
+    private func seeScreen(of tile: TeamCallTile) -> (() -> Void)? {
+        shared?.identity == tile.identity ? { everyone = false } : nil
     }
 }
 
-/// One round control: filled when it is on (muted, the camera on).
-struct iOSTeamCallControl: View {
-    let systemImage: String
-    let label: String
-    let active: Bool
-    let action: () -> Void
+@MainActor private func openSettings() {
+    if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+}
+
+/// Something the person should know during the call, with the one thing to do about it.
+private struct TeamCallTip: View {
+    let icon: String
+    let words: String
+    var action: String?
+    var run: () -> Void = {}
 
     var body: some View {
-        Button(action: action) {
-            if active {
-                Image(systemName: systemImage)
-                    .font(.system(size: 21, weight: .semibold))
-                    .foregroundStyle(Color(.systemBackground))
-                    .frame(width: 60, height: 60)
-                    .background(Color.primary, in: Circle())
-            } else {
-                Image(systemName: systemImage)
-                    .font(.system(size: 21, weight: .semibold))
-                    .foregroundStyle(.primary)
-                    .frame(width: 60, height: 60)
-                    .glassEffect(.regular.interactive(), in: .circle)
-            }
+        HStack(spacing: 12) {
+            NIIcon(icon, size: 20)
+            Text(words).ni(.small).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
+            if let action { Button(action, action: run).buttonStyle(.niSmall(.second)) }
         }
-        .buttonStyle(.plain)
+        .padding(.vertical, 12)
+        .padding(.leading, 16)
+        .padding(.trailing, 12)
+        .background(NI.muted, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+    }
+}
+
+/// Microphone, camera, where the sound goes, leave.
+private struct TeamCallControls: View {
+    let center: TeamCallCenter
+    @ObservedObject var session: TeamCallSession
+
+    var body: some View {
+        let mic = session.state.mic, camera = session.state.camera
+        let blocked = mic == .denied || mic == .missing
+        HStack(spacing: 18) {
+            control(mic == .on ? "mic" : "mic-off", blocked ? "Your microphone is off" : mic == .on ? "Mute" : "Unmute", on: mic == .off) {
+                if mic == .denied { openSettings() } else { Task { await center.setMuted(mic == .on) } }
+            }
+            .disabled(mic == .missing)
+            .opacity(blocked ? 0.55 : 1)
+            control(camera == .on ? "video" : "video-off", camera == .on ? "Turn your camera off" : "Turn your camera on", on: camera == .on) {
+                Task { await session.toggleCamera() }
+            }
+            iOSAudioRoutePicker()
+                .overlay { NIIcon("volume-2", size: 24).allowsHitTesting(false) }
+                .frame(width: 64, height: 64)
+                .background(NI.tintHover, in: Circle())
+                .accessibilityElement(children: .contain)
+            Button { Task { await center.hangUp() } } label: {
+                NIIcon("phone-off", size: 24).foregroundStyle(.white).frame(width: 64, height: 64).background(NI.danger, in: Circle())
+            }
+            .buttonStyle(.niPress)
+            .accessibilityLabel("Leave the call")
+        }
+        .padding(.top, 4)
+        .padding(.bottom, 4)
+    }
+
+    private func control(_ icon: String, _ label: String, on: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            NIIcon(icon, size: 24)
+                .foregroundStyle(on ? NI.background : NI.foreground)
+                .frame(width: 64, height: 64)
+                .background(on ? NI.foreground : NI.tintHover, in: Circle())
+        }
+        .buttonStyle(.niPress)
         .accessibilityLabel(label)
     }
 }
-
-/// One person's tile (their camera, or their face) or a shared screen.
-struct iOSTeamCallTile: View {
-    let tile: TeamCallTile
-    @ObservedObject var session: TeamCallSession
-    let store: TeamChatStore
-    let large: Bool
-
-    var body: some View {
-        // The tile's own shape sets its size; what it shows (video, a face) fills it and never pushes it.
-        RoundedRectangle(cornerRadius: large ? 22 : 16, style: .continuous)
-            .fill(TeamChatStyle.tile)
-            .overlay {
-                if tile.hasVideo {
-                    video
-                } else {
-                    TeamChatAvatar(member: store.members[tile.identity] ?? TeamChatMember(id: tile.identity, userId: nil, displayName: tile.name, avatarUrl: nil), size: large ? 96 : 56)
-                }
-            }
-            .overlay(alignment: .bottomLeading) { nameTag }
-        .clipShape(RoundedRectangle(cornerRadius: large ? 22 : 16, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: large ? 22 : 16, style: .continuous)
-                .strokeBorder(tile.speaking ? Color(.systemGreen) : .clear, lineWidth: 3)
-        )
-        .animation(.easeOut(duration: 0.15), value: tile.speaking)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(tile.isLocal ? "You" : tile.name)
-    }
-
-    private var nameTag: some View {
-            HStack(spacing: 5) {
-                if !tile.micOn && tile.kind == .person {
-                    Image(systemName: "mic.slash.fill").font(.system(size: 11, weight: .semibold))
-                }
-                Text(tile.kind == .screen ? "\(tile.name)’s screen" : (tile.isLocal ? "You" : tile.name))
-                    .font(.system(size: 13, weight: .semibold))
-                    .lineLimit(1)
-            }
-            .foregroundStyle(tile.hasVideo ? .white : .primary)
-            .padding(.horizontal, 9)
-            .padding(.vertical, 5)
-            .background(tile.hasVideo ? AnyShapeStyle(.black.opacity(0.35)) : AnyShapeStyle(.clear), in: Capsule())
-            .padding(8)
-    }
-
-    @ViewBuilder
-    private var video: some View {
-        if let track = session.videoTrack(for: tile) {
-            SwiftUIVideoView(track, layoutMode: tile.kind == .screen ? .fit : .fill, mirrorMode: tile.isLocal ? .mirror : .off)
-        } else {
-            waitingForVideo
-        }
-    }
-
-    @ViewBuilder
-    private var waitingForVideo: some View {
-        #if DEBUG
-        if session.isFixture {
-            iOSTeamCallFixtureVideo(seed: tile.identity, screen: tile.kind == .screen)
-        } else {
-            ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
-        #else
-        ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
-        #endif
-    }
-}
-
-/// The system's picker for where the sound goes (speaker, earpiece, Bluetooth, AirPlay).
-struct iOSAudioRoutePicker: UIViewRepresentable {
-    func makeUIView(context: Context) -> AVRoutePickerView {
-        let v = AVRoutePickerView()
-        v.prioritizesVideoDevices = false
-        v.tintColor = .label
-        v.activeTintColor = .systemGreen
-        return v
-    }
-
-    func updateUIView(_ uiView: AVRoutePickerView, context: Context) {}
-}
-
-/// Ring people from the conversation into the call (a channel's call rings nobody by itself).
-struct iOSTeamCallRingPicker: View {
-    @ObservedObject var center: TeamCallCenter
-    @ObservedObject var session: TeamCallSession
-    @ObservedObject private var store = TeamChatStore.shared
-    @Environment(\.dismiss) private var dismiss
-    @State private var line: String?
-
-    var body: some View {
-        NavigationStack {
-            List {
-                let inCall = Set(session.peers.map(\.identity))
-                ForEach(store.memberList.filter { $0.id != store.me && !inCall.contains($0.id) }) { m in
-                    Button {
-                        Task {
-                            let n = await center.ring(memberIds: [m.id])
-                            line = n == nil ? "Couldn’t ring \(m.name). Try again." : n == 0 ? "\(m.name) can’t be rung for this call right now." : "Ringing \(m.name)…"
-                        }
-                    } label: {
-                        HStack(spacing: 12) {
-                            TeamChatAvatar(member: m, size: 32)
-                            Text(m.name).foregroundStyle(.primary)
-                            Spacer()
-                            Image(systemName: "phone.arrow.up.right").foregroundStyle(.secondary)
-                        }
-                    }
-                }
-            }
-            .navigationTitle("Ring into the call")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
-            .safeAreaInset(edge: .bottom) {
-                if let line {
-                    Text(line).font(.system(size: 14)).padding(10).frame(maxWidth: .infinity).background(.bar)
-                }
-            }
-        }
-    }
-}
-
-#if DEBUG
-/// The DEBUG preview's stand-in for someone's camera: soft light on a face-coloured blur.
-struct iOSTeamCallFixtureVideo: View {
-    let seed: String
-    let screen: Bool
-
-    var body: some View {
-        let palettes: [[Color]] = [
-            [Color(red: 0.24, green: 0.30, blue: 0.42), Color(red: 0.78, green: 0.58, blue: 0.47)],
-            [Color(red: 0.20, green: 0.32, blue: 0.28), Color(red: 0.86, green: 0.74, blue: 0.56)],
-            [Color(red: 0.36, green: 0.26, blue: 0.36), Color(red: 0.90, green: 0.66, blue: 0.58)],
-        ]
-        let p = palettes[abs(seed.hashValue) % palettes.count]
-        if screen {
-            ZStack(alignment: .topLeading) {
-                Color(red: 0.96, green: 0.96, blue: 0.97)
-                VStack(alignment: .leading, spacing: 8) {
-                    RoundedRectangle(cornerRadius: 3).fill(Color(red: 0.2, green: 0.2, blue: 0.24)).frame(width: 160, height: 12)
-                    ForEach(0..<5, id: \.self) { i in
-                        RoundedRectangle(cornerRadius: 3).fill(Color(red: 0.75, green: 0.77, blue: 0.80)).frame(width: CGFloat(220 - i * 26), height: 8)
-                    }
-                    HStack(spacing: 8) {
-                        RoundedRectangle(cornerRadius: 6).fill(Color(red: 0.45, green: 0.55, blue: 0.80)).frame(width: 90, height: 60)
-                        RoundedRectangle(cornerRadius: 6).fill(Color(red: 0.93, green: 0.62, blue: 0.45)).frame(width: 90, height: 60)
-                    }
-                }
-                .padding(16)
-            }
-        } else {
-            GeometryReader { g in
-                let w = min(g.size.width, g.size.height * 0.8)
-                ZStack {
-                    LinearGradient(colors: p, startPoint: .top, endPoint: .bottom)
-                    Circle().fill(p[1].opacity(0.9)).frame(width: w * 0.42, height: w * 0.42).offset(y: -w * 0.12).blur(radius: 2)
-                    Ellipse().fill(p[0].opacity(0.85)).frame(width: w * 0.9, height: w * 0.55).offset(y: w * 0.42)
-                }
-                .frame(width: g.size.width, height: g.size.height)
-            }
-        }
-    }
-}
-#endif

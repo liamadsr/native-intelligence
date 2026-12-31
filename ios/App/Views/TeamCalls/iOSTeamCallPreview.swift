@@ -9,6 +9,8 @@
 //    xcrun simctl launch <device> com.dial8-iOS-26 -previewTeamCall YES \
 //      -previewTeamCallScreen incoming|pair|call|screen|listening|minimized|ended
 //
+//  The design's own pages (PhCallTeam and the rest) are in App/Debug/PreviewCalls.swift.
+//
 
 #if DEBUG
 import SwiftUI
@@ -30,10 +32,11 @@ struct iOSTeamCallPreview: View {
         case "incoming":
             if let ring = center.inAppRing { iOSIncomingCallView(center: center, ring: ring) }
         case "minimized", "ended":
-            NavigationStack {
-                iOSTeamChatConversationView(model: conversation)
+            VStack(spacing: 10) {
+                NavigationStack { iOSTeamChatConversationView(model: conversation) }
+                iOSTeamCallBar().padding(.horizontal, 14)
             }
-            .teamCallChrome(center)
+            .teamCallPages(center)
         default:
             if let session = center.session { iOSTeamCallScreen(center: center, session: session) }
         }
