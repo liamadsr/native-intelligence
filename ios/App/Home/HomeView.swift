@@ -252,11 +252,14 @@ final class NextUp: ObservableObject {
 private struct CallHints: View {
     @ObservedObject var chat: iOSEveChatViewModel
     @ObservedObject private var needs = NeedsYou.shared
+    @ObservedObject private var actions = CardActions.shared
+    /// Saying "send it" would be enough for the message on the screen.
+    @State private var byVoice = false
 
     private var hints: [String] {
-        if let draft = chat.waitingDraft {
+        if chat.waitingDraft != nil {
             // Not offered where it wouldn’t be enough.
-            return (SendByVoice.hasMoney(draft.subject + "\n" + draft.body) ? [] : ["Send it"]) + ["Read it to me", "Shorter"]
+            return (byVoice ? ["Send it"] : []) + ["Read it to me", "Shorter"]
         }
         if !chat.inputRequests.isEmpty { return chat.inputRequests[0].options.prefix(3).map(\.label) }
         return needs.count > 0 ? ["What needs me?", "Take a note"] : ["What’s today?", "Take a note"]
@@ -267,6 +270,12 @@ private struct CallHints: View {
             ForEach(hints, id: \.self) { hint in NIHint(text: "“\(hint)”") { AgentCall.shared.pressed(hint) } }
         }
         .padding(.top, 4)
+        .task(id: chat.waitingDraft.map(actions.shown)) {
+            byVoice = false
+            guard let draft = chat.waitingDraft else { return }
+            let needsPress = await actions.needsPress(draft) != nil
+            if !Task.isCancelled { byVoice = !needsPress }
+        }
         .accessibilityLabel("Things you can say")
     }
 }
