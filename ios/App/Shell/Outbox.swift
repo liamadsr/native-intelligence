@@ -7,11 +7,18 @@ final class Signal: ObservableObject {
     static let shared = Signal()
     @Published private(set) var online = true
     private let monitor = NWPathMonitor()
+    #if DEBUG
+    private var preview = false
+    func setPreview(online: Bool) { preview = true; self.online = online }
+    #endif
 
     private init() {
         monitor.pathUpdateHandler = { path in
             let online = path.status != .unsatisfied
             Task { @MainActor in
+                #if DEBUG
+                guard !Signal.shared.preview else { return }
+                #endif
                 guard online != Signal.shared.online else { return }
                 Signal.shared.online = online
                 if online { await Outbox.shared.go() }

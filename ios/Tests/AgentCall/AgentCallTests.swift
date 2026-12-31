@@ -82,6 +82,8 @@ enum AgentCallTests {
         check(SendByVoice.decide(recipients: nora, subject: "Friday", body: "See you then", known: ["nora@whitfield.example"]) == .send, "someone they write to")
         check(SendByVoice.decide(recipients: nora, subject: "Friday", body: "See you then", known: []) == .needsPress(.newPerson("Nora")), "someone new")
         check(SendByVoice.decide(recipients: nora, subject: "Friday", body: "See you then", known: nil) == .needsPress(.unchecked), "couldn’t check")
+        check(["That’s all.", "No, that's all, thanks", "Okay, bye", "Hang up"].allSatisfy(meansGoodbye), "the end of a call")
+        check(!["That’s all I know about her", "Hang up the wreath", "Is that all?", "Say bye to Nora", "Thanks", "OK"].contains(where: meansGoodbye), "not the end of a call")
         check(SendByVoice.decide(recipients: [], subject: "", body: "", known: []) == .needsPress(.unchecked), "nobody")
         check(SendByVoice.decide(recipients: nora, subject: "Your quote", body: "It’s $4,800", known: ["nora@whitfield.example"]) == .needsPress(.money), "money, even to someone known")
         let two = nora + [(address: "new@person.example", name: nil)]

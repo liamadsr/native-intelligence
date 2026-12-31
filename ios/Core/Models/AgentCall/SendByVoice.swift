@@ -1,5 +1,13 @@
 import Foundation
 
+/// Whether these words, and nothing else, end the call.
+func meansGoodbye(_ spoken: String) -> Bool {
+    var words = spokenWords(spoken)
+    while let first = words.first, ["ok", "okay", "no", "great", "good", "thanks", "alright", "well"].contains(first), words.count > 1 { words.removeFirst() }
+    while let last = words.last, ["thanks", "now", "then"].contains(last), words.count > 1 { words.removeLast() }
+    return ["thats all", "that is all", "thatll be all", "thats it", "bye", "bye bye", "goodbye", "good bye", "end the call", "hang up", "end call"].contains(words.joined(separator: " "))
+}
+
 /// The rule for sending by voice. "Send it" is enough for people the person already writes to, and
 /// the message waits a minute so it can be taken back. Someone new, or anything with money in it,
 /// needs a press. When it can't be told, it needs a press.

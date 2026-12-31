@@ -180,6 +180,8 @@ final class AgentCall: ObservableObject {
             await answer(await CardActions.shared.sendByVoice(draft))
             return
         }
+        if meansGoodbye(words) { return stop() }
+        if FirstTalk.shared.isOn, spokenWords(words).joined(separator: " ").hasPrefix("skip") { return FirstTalk.shared.finish() }
         await tell(words, spoken: true)
     }
 
@@ -285,6 +287,8 @@ extension AgentCall {
         self.deaf = deaf
         startedAt = Date().addingTimeInterval(-130)
     }
+
+    func setPreview(past talk: PastTalk) { past = [talk] }
 }
 #endif
 

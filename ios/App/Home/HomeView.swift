@@ -141,7 +141,7 @@ struct Conversation: View {
                 HStack { Spacer(minLength: 40); MyWords(text: call.hearing) }
             }
             if let deaf = call.deaf { DeafCard(why: deaf) }
-            else if call.hearing.isEmpty, call.phase == .listening, !first.isOn { CallHints(chat: chat) }
+            else if call.hearing.isEmpty, call.phase == .listening, !call.muted, !first.isOn { CallHints(chat: chat) }
         }
     }
 }
@@ -239,7 +239,10 @@ private struct CallHints: View {
     @ObservedObject private var needs = NeedsYou.shared
 
     private var hints: [String] {
-        if chat.waitingDraft != nil { return ["Send it", "Read it to me", "Shorter"] }
+        if let draft = chat.waitingDraft {
+            // Not offered where it wouldn’t be enough.
+            return (SendByVoice.hasMoney(draft.subject + "\n" + draft.body) ? [] : ["Send it"]) + ["Read it to me", "Shorter"]
+        }
         if !chat.inputRequests.isEmpty { return chat.inputRequests[0].options.prefix(3).map(\.label) }
         return needs.count > 0 ? ["What needs me?", "Take a note"] : ["What’s today?", "Take a note"]
     }

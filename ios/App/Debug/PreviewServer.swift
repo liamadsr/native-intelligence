@@ -73,11 +73,16 @@ struct AppPreview: View {
     private var shell: some View {
         AppShell().task {
             FirstTalk.shared.setPreview(page)
+            if page == "PhOffline" {
+                Signal.shared.setPreview(online: false)
+                Outbox.shared.hold("Tell Theo to bring the big vases", context: nil)
+            }
             if page == "PhCamera" { AppRouter.shared.cover = .camera }
             if ["PhTodo", "PhCaps"].contains(page) { AppRouter.shared.place = page == "PhTodo" ? .todo : .captures }
             if page == "PhRecord" { AppRouter.shared.cover = .recording }
             ChatSessionStore.shared.general.showPreview(page)
             AgentCall.shared.showPreview(page)
+            if page == "PhAsked" { AskAnywhere.shared.answer = .init(words: "What’s new in my mail?", context: nil) }
             guard let path = PreviewServer.pages[page], !path.isEmpty else { return }
             var quick = Transaction()
             quick.disablesAnimations = true

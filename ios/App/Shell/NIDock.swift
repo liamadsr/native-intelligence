@@ -48,7 +48,11 @@ struct NIAskBox: View {
     @ObservedObject private var recording = iOSRecordingService.shared
     @ObservedObject private var drafts = AskDrafts.shared
     @ObservedObject private var tray = ChatTray.shared
+    #if DEBUG
+    @State private var showingPlus = PreviewServer.value("-previewPage") == "PhAdd"
+    #else
     @State private var showingPlus = false
+    #endif
 
     /// Files go to the agent; where the words go to a person, they don't show.
     private var files: [ChatTray.Item] { ask.submit == nil || inCall ? tray.items : [] }

@@ -68,6 +68,11 @@ struct MenuPage: View {
                 .background { LinearGradient(stops: [.init(color: NI.background.opacity(0), location: 0), .init(color: NI.background, location: 0.3)], startPoint: .top, endPoint: .bottom).ignoresSafeArea() }
             }
         }
+        .onAppear {
+            #if DEBUG
+            if PreviewServer.value("-previewPage") == "PhSpaces" { switching = true }
+            #endif
+        }
         .sheet(isPresented: $switching) { SpacesSheet() }
         .task {
             await chat.loadChatHistory()

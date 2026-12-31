@@ -2,7 +2,7 @@
 import Foundation
 
 extension PreviewServer {
-    static let homePages: [String: [AppRoute]] = ["PhMenu": [.menu], "PhSearch": [.menu, .search]]
+    static let homePages: [String: [AppRoute]] = ["PhMenu": [.menu], "PhSpaces": [.menu], "PhAsked": [.mail(.list)], "PhSearch": [.menu, .search]]
 
     static var home: [Answer] {
         let space = workspace.uuidString.lowercased()
@@ -55,7 +55,17 @@ extension iOSEveChatViewModel {
             lines = [(.user, [.text("We sell flowers. Two shops, and a lot of weddings.")]),
                      (.assistant, [.text("Lovely. Where do your mail and calendar live? I’ll read them and tell you what’s waiting.")])]
         }
+        if page == "PhAsked" { lines = [(.user, [.text("What’s new in my mail?")]), (.assistant, [.text("Nora, Marcus and Harbor & Pine need you. The rest is filed.")])] }
+        if page == "PhAfter" { lines = [(.user, [.text("Send it.")]), (.assistant, [.text("I’ll tell you when Nora answers.")])] }
+        if page == "PhTalkPress" {
+            lines = [(.user, [.text("Send it.")]), (.assistant, [.text("You haven’t written to Victor before. Press Send and it goes."), .card(.email(EmailDraftCard(
+                draftID: "d2", threadID: "", subject: "Tables for Friday", to: ["Victor Hale <victor@hale.example>"], cc: [], bcc: [],
+                body: "Hi Victor, it’s Alex from Fernhill Flower Shop. For Friday we can do 8 tables. Would that work?", isReply: false)))])]
+        }
         setPreview(lines)
+        if page == "PhAfter", let last = messages.last {
+            AgentCall.shared.setPreview(past: PastTalk(id: UUID(), conversation: nil, after: last.id, startedAt: .now.addingTimeInterval(-240), endedAt: .now, done: ["Quote sent to Nora"]))
+        }
     }
 }
 

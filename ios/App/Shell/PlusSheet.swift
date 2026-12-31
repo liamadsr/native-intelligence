@@ -13,9 +13,9 @@ struct PlusSheet: View {
         NISheet {
             NISheetRow(icon: "camera", title: "Take a photo", detail: "A receipt, a business card, a broken vase") { leave { AppRouter.shared.cover = .camera } }
             NISheetRow(icon: "image", title: "Choose a photo") { pickingPhoto = true }
-            NISheetRow(icon: "paperclip", title: "Attach a file", detail: "From this phone") { pickingFile = true }
+            NISheetRow(icon: "paperclip", title: "Attach a file", detail: "From this phone, or iCloud Drive") { pickingFile = true }
             NISheetRow(icon: "audio-lines", title: "Record a meeting", detail: "Your agent writes the notes") { leave { AppRouter.shared.cover = .recording } }
-            NISheetRow(icon: "bot", title: "Hand a job to another agent") { leave { AppRouter.shared.open(.agents(.list)) } }
+            NISheetRow(icon: "bot", title: "Hand a job to another agent", line: false) { leave { AppRouter.shared.open(.agents(.list)) } }
         }
         .photosPicker(isPresented: $pickingPhoto, selection: $photo, matching: .images)
         .fileImporter(isPresented: $pickingFile, allowedContentTypes: [.item]) { result in

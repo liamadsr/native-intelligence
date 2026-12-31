@@ -149,11 +149,13 @@ struct NISheetRow: View {
     let title: String
     var detail: String?
     var danger = false
+    /// The last row has no line under it.
+    var line = true
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            NIRow(title: title, detail: detail.map(Text.init)) {
+            NIRow(title: title, detail: detail.map(Text.init), line: line) {
                 NIIcon(icon, size: 22).foregroundStyle(danger ? NI.Ink.red : NI.foreground)
             }
         }
