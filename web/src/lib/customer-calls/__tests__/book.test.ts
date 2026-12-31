@@ -34,6 +34,19 @@ it('lets the time go, and takes the event off the calendar, when it could not be
   expect(m.quote).toHaveBeenCalledWith(expect.anything(), 'w', 'q-1', { status: 'new' })
 })
 
+it('tries the cancel again, and leaves the event alone when nothing is known', async () => {
+  const alert = vi.spyOn(console, 'error').mockImplementation(() => {})
+  m.confirm.mockImplementation(failsAfterTheEvent)
+  m.move.mockRejectedValueOnce(new Error('down')).mockResolvedValueOnce({ id: 'b-1' })
+  expect((await save()).status).toBe('failed')
+  expect(m.remove).toHaveBeenCalledOnce()
+  m.move.mockRejectedValue(new Error('down'))
+  m.get.mockRejectedValue(new Error('down'))
+  expect((await save()).status).toBe('failed')
+  expect(m.remove).toHaveBeenCalledOnce()
+  expect(alert).toHaveBeenCalledWith(expect.stringContaining('ALERT'))
+})
+
 it('is booked when it was saved and only the answer was lost', async () => {
   m.confirm.mockImplementation(failsAfterTheEvent)
   m.move.mockResolvedValue(null)

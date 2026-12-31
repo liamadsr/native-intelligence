@@ -108,13 +108,15 @@ export class CallTranscript {
   }
 
   /**
-   * What the agent had said between `sinceMs` and the caller's newest words
-   * holding `word` (their newest words of all, when none does).
+   * What the agent had said since `sinceMs` when the caller gave an answer:
+   * their newest words up to `untilMs` that hold its first word (their newest
+   * of all up to then, when none does). Words after that are another turn's.
    */
-  agentBefore(sinceMs: number, word: string): string {
-    const first = word.toLowerCase().match(/[a-z]+/)?.[0]
-    const theirs = (first ? this.input.findLast((f) => f.startMs >= sinceMs && new RegExp(`\\b${first}\\b`, 'i').test(f.text)) : undefined) ?? this.input.at(-1)
-    return joinFragments(this.output.filter((f) => f.startMs >= sinceMs && (!theirs || f.endMs <= theirs.startMs + OVERLAP_MS)))
+  agentBefore(sinceMs: number, answer: string, untilMs: number): string {
+    const first = answer.toLowerCase().match(/[a-z]+/)?.[0]
+    const theirs = this.input.filter((f) => f.startMs >= sinceMs && f.endMs <= untilMs)
+    const at = ((first ? theirs.findLast((f) => new RegExp(`\\b${first}\\b`, 'i').test(f.text)) : undefined) ?? theirs.at(-1))?.startMs ?? untilMs
+    return joinFragments(this.output.filter((f) => f.startMs >= sinceMs && f.endMs <= at + OVERLAP_MS))
   }
 
   /** The agent's words said from `sinceMs` on, and where its last ones end. */

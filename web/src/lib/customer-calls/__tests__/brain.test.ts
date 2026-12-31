@@ -228,6 +228,60 @@ it('a complaint stays a complaint when they end with "have him call me"', async 
   expect(w.brain.details.message).toContain('The stain is still there')
 })
 
+describe('what was handed to the owner', () => {
+  it('is not booked by a yes to "anything else?" after it could not be saved', async () => {
+    let tries = 0
+    const w = world({ deps: { book: async () => (tries++, { status: 'failed' }) } })
+    await toReadBack(w)
+    await w.yes()
+    expect((await w.yes()).say).toBe('Anything else today?')
+    expect(tries).toBe(1)
+    expect((await w.say('No', { intent: 'job', answer: 'no', answerWords: 'No' })).end).toBe(true)
+    expect(w.brain.details.wait).toBe('not_saved')
+    expect(w.brain.outcome).toBe('left')
+  })
+
+  it('nor is a move', async () => {
+    let tries = 0
+    const w = world({ theirs: { id: 'b-9', startsAt: OPEN[0].start, endsAt: OPEN[0].end, address: ADDRESS, kind: 'pickup' }, deps: { move: async () => (tries++, 'failed') } })
+    await w.say('Move my pickup to Sunday at one, 210 West 78th, this is Dana', { intent: 'change', name: 'Dana Whitlock', address: ADDRESS, day: '2027-01-03', time: '13:00' })
+    expect((await w.yes()).say).toContain("couldn't save")
+    await w.yes()
+    expect(tries).toBe(1)
+  })
+
+  it('keeps a change they asked for when they book something else after it', async () => {
+    const w = world()
+    await w.say('I need to change my booking', { intent: 'change', name: 'Dana Whitlock', message: 'Wants to change a booking' })
+    await toReadBack(w)
+    expect((await w.yes()).say).toMatch(/^You're booked/)
+    expect(w.brain.details.message).toBe('Wants to change a booking')
+  })
+
+  it('keeps every question, and drops only the day that was not booked', async () => {
+    const w = world()
+    await w.say('Two wool rugs', { intent: 'job', items: RUGS })
+    await w.say('Do you do carpets?', { intent: 'question', message: 'Asks about carpets' })
+    await w.say('Are you insured?', { intent: 'question', message: 'Asks about insurance' })
+    await w.say('Today, at 210 West 78th', { address: ADDRESS, day: '2026-12-30' })
+    expect(w.brain.details.message).toContain('Wants Wednesday')
+    await w.say('Saturday at ten then', { day: '2027-01-02', time: '10:00', name: 'Dana Whitlock' })
+    await w.yes()
+    expect(w.brain.details.message).toBe('Asks about carpets. Asks about insurance')
+  })
+
+  it('takes a job over that was read back three times without a yes it could trust', async () => {
+    const w = world()
+    await toReadBack(w)
+    const unheard = () => w.say('Yes', { answer: 'yes', answerWords: 'Yes' }, false)
+    await unheard()
+    expect((await unheard()).say).toContain('Is that right?')
+    expect((await unheard()).say).toContain('confirm that with you')
+    expect(w.booked).toHaveLength(0)
+    expect(w.brain.outcome).toBe('left')
+  })
+})
+
 it('a day it can’t book leaves no note once they book another', async () => {
   const w = world()
   await w.say('Two wool rugs', { intent: 'job', items: RUGS })

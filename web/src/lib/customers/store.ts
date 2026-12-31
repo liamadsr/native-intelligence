@@ -635,8 +635,9 @@ export type InsertBookingResult = { ok: true; booking: CustomerBooking } | { ok:
  * throws.
  */
 export async function insertBooking(supabase: SupabaseClient, booking: NewBooking): Promise<InsertBookingResult> {
+  const id = randomUUID()
+  const letGo = () => moveBooking(supabase, { workspaceId: booking.workspaceId, bookingId: id, from: 'requested', to: 'cancelled' }).catch(() => null)
   try {
-    const id = randomUUID()
     const kind = booking.kind.trim() || 'pickup'
     const outcome = await bookMeeting(
       supabase,
@@ -670,8 +671,12 @@ export async function insertBooking(supabase: SupabaseClient, booking: NewBookin
     if (outcome.status === 'taken') return { ok: false, reason: 'taken' }
     if (outcome.status !== 'booked') return { ok: false, reason: 'failed', error: outcome.status }
     const written = await getBooking(supabase, booking.workspaceId, id)
-    return written ? { ok: true, booking: written } : { ok: false, reason: 'failed', error: 'the booking could not be read back' }
+    if (written) return { ok: true, booking: written }
+    await letGo()
+    return { ok: false, reason: 'failed', error: 'the booking could not be read back' }
   } catch (err) {
+    // It may have been saved and only the answer lost: its time isn't held for nobody.
+    await letGo()
     return { ok: false, reason: 'failed', error: err instanceof Error ? err.message : String(err) }
   }
 }

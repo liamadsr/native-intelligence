@@ -16,6 +16,15 @@ describe('the text about a call', () => {
     expect(text).toContain('further out than the agent can book')
     expect(text).toContain('(212) 555-0147')
   })
+  it('says what else they wanted after a booking or a move, even with booking texts off', () => {
+    const more = { ...dana, message: 'The last rug came back torn' }
+    const off = { ...call, settings: { ...SETTINGS, text_booked: false } }
+    expect(alertText('changed', more, call)).toContain('Also: The last rug came back torn.')
+    expect(alertText('changed', more, off)).toContain('torn')
+    expect(alertText('booked', more, off)).toContain('torn')
+    expect(alertText('booked', dana, off)).toBeNull()
+    expect(callSummary('changed', more, 'pickup')).toContain('torn')
+  })
   it('is not sent for sales, silence or a hang-up, or when turned off', () => {
     for (const o of ['sales', 'silent', 'hung_up', 'code'] as const) expect(alertText(o, dana, call)).toBeNull()
     expect(alertText('booked', dana, { ...call, settings: { ...SETTINGS, text_booked: false, text_needs: false } })).toBeNull()

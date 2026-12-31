@@ -21,7 +21,7 @@ import type { OpenSlot } from '@/lib/customers/types'
 import { dayKey, clockKey, jobWaits, milesBetween, neverTaken, offerWords, pickOffers, priceJob, priceWords, tripCents } from './policy'
 import type { Place } from './geo'
 import type { Heard } from './understand'
-import { betweenWords, dayWords, itemsWords, money, type CallDetails, type CallItem, type CallOutcome, type CallSettings, type ReadBack, type WaitReason } from './types'
+import { betweenWords, dayWords, itemsWords, money, type CallDetails, type CallItem, type CallOutcome, type CallSettings, type WaitReason } from './types'
 
 export interface TheirBooking {
   id: string
@@ -49,7 +49,7 @@ export interface BrainDeps {
   book(job: JobToBook): Promise<BookResult>
   /** The caller's next booking, by the number they call from; null when there is none. */
   theirBooking(): Promise<TheirBooking | null>
-  move(booking: TheirBooking, slot: OpenSlot): Promise<'moved' | 'taken' | 'failed'>
+  move(booking: TheirBooking, slot: OpenSlot): Promise<'moved' | 'moved_not_on_calendar' | 'taken' | 'failed'>
   now(): number
 }
 
@@ -73,13 +73,13 @@ export interface Step {
   end?: boolean
 }
 
-/**
- * Whether the agent really said `line` (or most of it: `lenient` once it was
- * read a second time) between that clock time and the caller's yes.
- */
-export type SaidSince = (ms: number, line: string, lenient: boolean) => boolean
+/** Whether the agent had read `text` back, since that clock time, when the caller's yes began. */
+export type SaidSince = (ms: number, text: string) => boolean
 
 type Topic = 'job' | 'change' | 'message'
+
+/** The same details are read back this often, then the owner confirms them. */
+const READS_MAX = 3
 
 const NUMBER = "What's the best number to reach you on?"
 const ASK_DETAILS = (owner: string) => `Can I take the details and have ${owner} get back to you?`
@@ -106,8 +106,13 @@ export class CallBrain {
   private triedTheirs = 0
   private askedTheirs = 0
   private toldTheirs = false
-  /** The note about the day they wanted, when we wrote it. */
+  /** What is for the owner, in the caller's words, and the day they wanted: `details.message` is both. */
+  private notes: string | null = null
   private wanted: string | null = null
+  /** The job or the change is the owner's now: a bare yes or no is about something else. */
+  private handed = false
+  /** Times the same details were read back. */
+  private reads = 0
   private asking: 'message' | null = null
 
   constructor(
@@ -158,7 +163,7 @@ export class CallBrain {
     }
     if (heard.intent === 'question') {
       if (!aside) return this.message(heard, 'question')
-      if (heard.message) this.details.message = heard.message
+      this.note(heard.message ?? `Asks: ${words.slice(0, 200)}`)
       return this.goOn(`I don't have that one, so I'll ask ${this.ctx.owner}.`)
     }
     // "The other one" about the job at hand is a correction, not a booking from before.
@@ -167,7 +172,7 @@ export class CallBrain {
       this.topic = 'job'
       this.outcome = null
       this.details.wait = null
-      this.details.message = null
+      this.handed = false
     }
     if (fromBefore && this.topic !== 'change') {
       this.topic = 'change'
@@ -180,12 +185,17 @@ export class CallBrain {
     if (this.outcome === 'booked' || this.outcome === 'changed') {
       if (heard.items || heard.address || heard.day || heard.time) {
         const asks = heard.message ?? `Wants a change to the booking just made: ${words.slice(0, 200)}`
-        this.details.message = asks
+        this.note(asks)
         this.details.wait = 'change'
         return this.ask(`I'll pass that on to ${this.ctx.owner}, who will sort it out with you. Anything else today?`)
       }
       if (heard.answer === 'no') return this.goodbye()
       return this.ask('Anything else today?')
+    }
+    if (this.handed) {
+      const more = heard.items || heard.address || heard.day || heard.time || (heard.intent === 'job' && !heard.answer)
+      if (!more) return heard.answer === 'no' ? this.goodbye() : this.ask('Anything else today?')
+      this.handed = false
     }
     if (this.topic === 'change') return this.change(heard, ms, yes, words, saidSince)
     if (heard.intent === 'job' || this.topic === 'job' || heard.items || heard.address || heard.day) {
@@ -207,6 +217,21 @@ export class CallBrain {
 
   private pendingYes(): boolean {
     return !!this.details.read_back && !this.details.read_back.yes
+  }
+
+  /** Keep this for the owner, with what is kept already. */
+  private note(text: string | null): void {
+    if (text && !this.notes?.includes(text)) this.notes = (this.notes ? `${this.notes.replace(/[.\s]+$/, '')}. ${text}` : text).slice(0, 500)
+    this.writeMessage()
+  }
+
+  private keepWanted(text: string | null): void {
+    this.wanted = text
+    this.writeMessage()
+  }
+
+  private writeMessage(): void {
+    this.details.message = [this.notes, this.wanted].filter(Boolean).join('. ').replace('..', '.').slice(0, 600) || null
   }
 
   private noNumber(): boolean {
@@ -238,11 +263,11 @@ export class CallBrain {
     const first = this.asking !== 'message'
     const sorry = reason === 'damage' && d.wait !== 'damage' ? "I'm sorry about that. " : ''
     // A complaint stays one, whatever they ask for after it ("just have him call me").
-    if (d.wait !== 'damage' && (first || reason !== 'wants_person')) d.wait = reason
+    if (d.wait !== 'damage' && !this.handed && (first || reason !== 'wants_person')) d.wait = reason
     this.asking = 'message'
-    if (heard.message) d.message = d.message && d.message !== heard.message ? `${d.message}. ${heard.message}`.slice(0, 600) : heard.message
+    this.note(heard.message)
     if (this.outcome !== 'booked' && this.outcome !== 'changed') this.outcome = reason === 'question' ? 'question' : 'message'
-    if (!d.message) {
+    if (!this.notes) {
       if (d.wait === 'damage') return this.ask(`I'm sorry about that. I'll get this to ${owner} now. Can you tell me what happened, and the name it was under?`)
       if (d.wait === 'question') return this.ask(`I don't have that one, so I'll ask ${owner}. What would you like to know, exactly?`)
       return this.ask(`Sure, I'll get a message to ${owner} right now. What should I say it's about?`)
@@ -317,8 +342,7 @@ export class CallBrain {
     if (wait) return this.waits(wait, say)
     d.wait = null
     // What made it wait is over: their note about it goes, and it is a job to book again.
-    if (this.wanted && d.message === this.wanted) d.message = null
-    this.wanted = null
+    this.keepWanted(null)
     if (this.outcome === 'left') this.outcome = null
 
     if (!this.told.trip) {
@@ -340,7 +364,7 @@ export class CallBrain {
 
     // The read-back, and the yes to exactly it.
     const key = JSON.stringify([d.name, d.address, d.items, d.total_cents, d.fee_cents, slot.start])
-    if (d.read_back?.key === key && yes && ms > d.read_back.ms && saidSince(d.read_back.ms, d.read_back.line, d.read_back.again)) {
+    if (d.read_back?.key === key && yes && ms > d.read_back.ms && saidSince(d.read_back.ms, d.read_back.text)) {
       d.read_back.yes = { words: yes, ms }
       return this.book(slot)
     }
@@ -348,6 +372,7 @@ export class CallBrain {
       d.read_back = null
       return this.ask('What should I change?')
     }
+    if (d.read_back?.key === key && this.reads >= READS_MAX) return this.handOver(`I'll have ${owner} confirm that with you.`)
     return this.readBack(key, this.jobWords(slot), ms, say)
   }
 
@@ -362,13 +387,13 @@ export class CallBrain {
   }
 
   private readBack(key: string, text: string, ms: number, say: string[]): Step {
-    const again = !!this.details.read_back
+    const had = this.details.read_back
     const name = this.details.name?.split(' ')[0]
-    const same = this.details.read_back?.key === key
-    const line = [...say, `${again ? 'So' : `Let me read that back${name ? `, ${name}` : ''}`}: ${text} Is that right?`].join(' ')
-    const read: ReadBack = { key, text, ms, line, again: same }
-    this.details.read_back = read
-    return this.ask(line)
+    // The same details again: heard since they were first read, so a "yeah" in the middle takes nothing away.
+    const same = had?.key === key
+    this.reads = same ? this.reads + 1 : 1
+    this.details.read_back = { key, text, ms: same ? had.ms : ms }
+    return this.ask([...say, `${had ? 'So' : `Let me read that back${name ? `, ${name}` : ''}`}: ${text} Is that right?`].join(' '))
   }
 
   /** The time they want can't be the agent's to give, whatever is open. */
@@ -436,9 +461,17 @@ export class CallBrain {
       }
       return this.waits('day_full', [gone], `I'll ask ${owner} about another time.`)
     }
-    d.wait = 'not_saved'
+    return this.handOver(`I couldn't save that just now, so it isn't booked yet. I'll get it to ${owner}, who will confirm it with you.`)
+  }
+
+  /** The whole job, not booked, is the owner's: nothing said next books it unless it is read back again. */
+  private handOver(lead: string): Step {
+    this.details.wait = 'not_saved'
+    this.details.read_back = null
+    this.slot = null
+    this.handed = true
     this.outcome = 'left'
-    return this.ask(`I couldn't save that just now, so it isn't booked yet. I'll get it to ${owner}, who will confirm it with you. Anything else today?`)
+    return this.ask(`${lead} Anything else today?`)
   }
 
   /** The job is the owner's to say yes to: why, then the details for it. */
@@ -451,7 +484,7 @@ export class CallBrain {
     if (this.want.day) {
       // Kept as they said it: the owner decides about it.
       const asked = `Wants ${dayWords(`${this.want.day}T12:00:00Z`, 'UTC', true)}${this.want.time ? ` at ${clockWords(this.want.time)}` : ''}`
-      if (!d.message?.includes(asked)) this.wanted = d.message = asked
+      this.keepWanted(asked)
     }
     const parts = [...say]
     if (this.told.wait !== reason) {
@@ -496,7 +529,10 @@ export class CallBrain {
     }
     const toOwner = (lead: string): Step => {
       d.wait = 'change'
-      d.message = heard.message ?? d.message ?? `Wants to change a booking: ${words.slice(0, 200)}`
+      this.note(heard.message ?? (this.notes ? null : `Wants to change a booking: ${words.slice(0, 200)}`))
+      this.handed = true
+      this.slot = null
+      d.read_back = null
       this.outcome = 'message'
       if (!d.name) {
         this.asking = 'message'
@@ -533,10 +569,11 @@ export class CallBrain {
     }
     const slot = this.slot!
     const key = JSON.stringify(['move', this.theirs.id, slot.start])
-    if (d.read_back?.key === key && yes && ms > d.read_back.ms && saidSince(d.read_back.ms, d.read_back.line, d.read_back.again)) {
+    if (d.read_back?.key === key && yes && ms > d.read_back.ms && saidSince(d.read_back.ms, d.read_back.text)) {
       d.read_back.yes = { words: yes, ms }
       const moved = await this.deps.move(this.theirs, slot).catch(() => 'failed' as const)
-      if (moved === 'moved') {
+      if (moved === 'moved' || moved === 'moved_not_on_calendar') {
+        if (moved !== 'moved') this.note('The calendar refused the move, so its event is still at the old time: move it yourself')
         this.outcome = 'changed'
         this.bookingId = this.theirs.id
         d.start = slot.start
@@ -558,6 +595,7 @@ export class CallBrain {
       this.want = { day: null, time: null }
       return this.ask('What time would you like instead?')
     }
+    if (d.read_back?.key === key && this.reads >= READS_MAX) return toOwner(`I'll have ${owner} confirm that with you.`)
     return this.readBack(key, `${dayWords(slot.start, timeZone, true)}, ${betweenWords(slot.start, slot.end, timeZone, true)}, instead of ${dayWords(this.theirs.startsAt, timeZone)}.`, ms, [])
   }
 }

@@ -17,6 +17,7 @@ import { finishCall } from './after'
 import { callDeps } from './book'
 import { CallBrain, type BrainDeps } from './brain'
 import { brainContext, type CallSetup } from './setup'
+import { amountsIn, wasRead } from './read-back'
 import { CANT_HEAR, NOTICE, customerGreeting } from './session'
 import { patchCall } from './store'
 import type { CallRow, CallTurn } from './types'
@@ -43,27 +44,6 @@ export interface CustomerCallDeps {
   save?: typeof patchCall
   every?: (fn: () => void, ms: number) => () => void
   now?: () => number
-}
-
-/** The dollar amounts in a line. Pure. */
-export function amountsIn(text: string): number[] {
-  return [...text.matchAll(/\$\s?(\d[\d,]*(?:\.\d{1,2})?)/g)].map((m) => Number(m[1].replace(/,/g, '')))
-}
-
-/**
- * The read-back was said, as far as its price, before they said yes. The voice
- * may say it in its own way, so its length is what is held to, and any price
- * in it must be one we gave. Pure.
- */
-export function wasRead(said: string, line: string, lenient: boolean, allowed: ReadonlySet<number>): boolean {
-  if (said.length < line.length * (lenient ? 0.5 : 0.75)) return false
-  const amounts = amountsIn(said)
-  if (!amounts.every((a) => allowed.has(a))) return false
-  // Said in figures, each amount is there as often as in the line: the total comes last, so one cut off before it was not read.
-  const times = (list: number[], a: number) => list.filter((x) => x === a).length
-  const needed = amountsIn(line)
-  if (amounts.length) return needed.every((a) => times(amounts, a) >= times(needed, a))
-  return !amountsIn(line).length || /\b(hundred|thousand|dollars?)\b/i.test(said)
 }
 
 /** The opening said what it must. Pure. */
@@ -129,7 +109,7 @@ export async function runCustomerCall(args: { sessionId: string; call: CallRow; 
       return { kind: 'notice', text: TROUBLE, outcome: 'not_understood' }
     }
     const was = `${brain.outcome}:${brain.bookingId}`
-    const step = await brain.next(heard, ms, words, (since, line, lenient) => wasRead(transcript.agentBefore(since, heard.answerWords ?? ''), line, lenient, allowed))
+    const step = await brain.next(heard, ms, words, (since, line) => wasRead(transcript.agentBefore(since, heard.answerWords ?? '', ms), line, allowed))
     // Booked or moved: on the call's row now, so a restart in the next minute still knows it.
     if (!test && brain.bookingId && was !== `${brain.outcome}:${brain.bookingId}`) {
       const booked = { outcome: brain.outcome, booking_id: brain.bookingId, details: brain.details, turns: turns() }

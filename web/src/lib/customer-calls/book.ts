@@ -124,14 +124,13 @@ export async function saveJob(db: SupabaseClient, args: Pick<CallBookingArgs, 'b
   if (done.success) return { status: 'booked', bookingId: held.booking.id, quoteId }
   console.warn(`[customer-call] booking not confirmed: ${String(done.code ?? 'error')}`)
   // Whatever stopped it, its hold goes, and its calendar event: that time is open again, and the day's count is right.
-  const cancelled = await moveBooking(db, { workspaceId: business.workspaceId, bookingId: held.booking.id, from: 'requested', to: 'cancelled' }).catch(() => null)
-  if (!cancelled) {
-    // Saved after all, and only the answer was lost.
-    const now = await getBooking(db, business.workspaceId, held.booking.id).catch(() => null)
-    if (now?.state === 'confirmed') return { status: 'booked', bookingId: held.booking.id, quoteId }
-  } else if (eventId) {
-    await deleteCalendarEvent(business.ownerUserId, eventId).catch((err: unknown) => console.error(`[customer-call] ALERT a calendar event was left behind: ${err instanceof Error ? err.message : String(err)}`))
-  }
+  const cancel = () => moveBooking(db, { workspaceId: business.workspaceId, bookingId: held.booking.id, from: 'requested', to: 'cancelled' })
+  const cancelled = await cancel().catch(cancel).catch(() => null)
+  const state = cancelled ? 'cancelled' : await getBooking(db, business.workspaceId, held.booking.id).then((b) => b?.state ?? 'gone', () => null)
+  // Saved after all, and only the answer was lost.
+  if (state === 'confirmed') return { status: 'booked', bookingId: held.booking.id, quoteId }
+  if (state === null) console.error(`[customer-call] ALERT booking=${held.booking.id} not known to be booked or let go`)
+  else if (eventId) await deleteCalendarEvent(business.ownerUserId, eventId).catch((err: unknown) => console.error(`[customer-call] ALERT a calendar event was left behind: ${err instanceof Error ? err.message : String(err)}`))
   await undo()
   return { status: done.code === 'SLOT_TAKEN' ? 'taken' : 'failed' }
 }
@@ -209,7 +208,7 @@ export function callDeps(db: SupabaseClient, args: CallBookingArgs): BrainDeps {
       const nowIso = new Date(now()).toISOString()
       const moved = await rescheduleWithCalendar(db, booking, slot, { nowIso, confirmedAt: nowIso, day: { ...dayBounds(slot.start, timeZone), cap: settings.per_day } })
       open = null
-      if (moved.ok) return 'moved'
+      if (moved.ok) return moved.calendar === 'stuck' ? 'moved_not_on_calendar' : 'moved'
       return moved.code === 'SLOT_TAKEN' ? 'taken' : 'failed'
     },
   }

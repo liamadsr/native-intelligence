@@ -5,6 +5,7 @@ import * as React from 'react'
 import { ChevronRight, Phone, User, Users } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { DEFAULT_APP_URL } from '@/lib/app-url'
 import { unlessShown } from '@/lib/no-ai'
 import { digitsAfterEdit, formatNanp, isCompleteNanp, nanpE164 } from '@/lib/sms/phone-format'
 import { prettyPhone, type CallsPage, type Carrier } from '@/lib/customer-calls/types'
@@ -68,7 +69,7 @@ export function GetNumber({ page, onGot }: { page: CallsPage; onGot: () => Promi
   const [area, setArea] = React.useState(() => /^\+1(\d{3})/.exec(page.settings.business_phone ?? '')?.[1] ?? '')
   const [busy, setBusy] = React.useState(false)
   const [problem, setProblem] = React.useState<string | null>(null)
-  if (!page.can_get_number) return <p className="mt-2 text-sm">You can’t get a number here. Do this step in the live app, at nativeintelligence.dev.</p>
+  if (!page.can_get_number) return <p className="mt-2 text-sm">You can’t get a number here. Do this step in the live app, at {new URL(DEFAULT_APP_URL).host}.</p>
   const get = async (e: React.FormEvent) => {
     e.preventDefault()
     if (busy) return

@@ -109,7 +109,19 @@ it('keeps the words before anything that can fail', async () => {
 it('a customer who calls while it listens for the code gets the plain message', async () => {
   m.settings = SETTINGS
   expect(await takeCode({} as never, callRow({ kind: 'code' }), 'hi, do you clean rugs?')).toContain('<Say>')
-  expect(m.patch).toHaveBeenLastCalledWith(expect.anything(), expect.anything(), { kind: 'customer' }, ['ringing', 'live'])
+  expect(m.patch).toHaveBeenLastCalledWith(expect.anything(), expect.anything(), expect.objectContaining({ kind: 'customer', details: expect.objectContaining({ message: 'hi, do you clean rugs?' }) }), ['ringing', 'live'])
+})
+
+it('a size is no code, and what they said first goes with what they say after', async () => {
+  m.settings = SETTINGS
+  expect(await takeCode({} as never, callRow({ kind: 'code' }), 'I have an 8 by 10 rug')).toContain('<Say>')
+  expect(await takeCode({} as never, callRow({ kind: 'code' }), ' 47')).not.toContain('<Say>')
+  m.finish.mockClear()
+  const before = { turns: [{ who: 'caller', text: 'I have an 8 by 10 rug', ms: 0 }], details: { message: 'I have an 8 by 10 rug' } }
+  await takeWords({} as never, callRow({ state: 'ringing', ...before } as never), 'Dana, call me')
+  expect(m.finish).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ outcome: 'message', details: expect.objectContaining({ message: 'I have an 8 by 10 rug Dana, call me' }) }))
+  // A call that was put through and only failed to close keeps its words.
+  expect(await afterDial({} as never, callRow({ state: 'ringing', ...before } as never), 'completed')).not.toContain('<Say>')
 })
 
 it('takes no hidden number, and none of the business’s own, for the caller’s', () => {

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { LiveCallControl, runLiveCall } from '@/lib/calls/live-bridge'
-import { amountsIn, runCustomerCall, saidNotice, TROUBLE, wasRead } from '../bridge'
+import { runCustomerCall, saidNotice, TROUBLE } from '../bridge'
+import { amountsIn } from '../read-back'
 import type { CallSetup } from '../setup'
 import { customerGreeting } from '../session'
 import { NOTHING_HEARD, type Heard } from '../understand'
@@ -120,6 +121,20 @@ describe('a customer’s call', () => {
     expect(p.book).not.toHaveBeenCalled()
   })
 
+  it('takes the yes after the whole reading, whatever they hummed in the middle of it', async () => {
+    const p = play({ hear: job })
+    await p.go(async ({ caller, agent }) => {
+      const read = (await caller('two rugs'))!
+      const cut = read.indexOf('Two wool')
+      agent(read.slice(0, cut))
+      expect(await caller('yes')).toContain('Is that right?')
+      // The voice had gone on with the first reading.
+      agent(read.slice(cut))
+      expect(await caller('yes')).toMatch(/^You're booked/)
+    })
+    expect(p.book).toHaveBeenCalledOnce()
+  })
+
   it('puts a booking on the call at once, not only when the call ends', async () => {
     const p = play({ hear: job })
     await p.go(async ({ caller, agent }) => {
@@ -153,16 +168,6 @@ describe('a customer’s call', () => {
     expect(p.book).not.toHaveBeenCalled()
     expect(p.finish).toHaveBeenCalledOnce()
   })
-})
-
-it('knows a read-back that was said from one that was cut off or changed', () => {
-  const line = 'Let me read that back, Dana: Saturday, January 2, between 10 and 11 AM, at 210 West 78th Street. Two wool rugs, $690 plus tax. Is that right?'
-  const allowed = new Set([690])
-  expect(wasRead(line, line, false, allowed)).toBe(true)
-  expect(wasRead(line.replace('$690', 'six hundred ninety dollars'), line, false, allowed)).toBe(true)
-  expect(wasRead(line.slice(0, 95), line, false, allowed)).toBe(false)
-  expect(wasRead(line.replace('$690', '$390'), line, true, allowed)).toBe(false)
-  expect(wasRead('', line, true, allowed)).toBe(false)
 })
 
 it('reads amounts and the notice', () => {

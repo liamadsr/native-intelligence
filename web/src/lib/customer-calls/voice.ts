@@ -171,6 +171,8 @@ async function overLimits(db: SupabaseClient, a: { settings: CallSettings; load:
 export async function afterDial(db: SupabaseClient, call: CallRow, dialStatus: string): Promise<string> {
   // They were put through, or it is over: nothing more to play.
   if (call.state === 'ended' || (call.state === 'live' && dialStatus === 'completed')) return twiml('<Hangup/>')
+  // It was put through and its words are kept, but closing it failed: the cron does that.
+  if (dialStatus === 'completed' && call.turns?.length) return twiml('<Hangup/>')
   // The voice is out of time: its token no longer opens this call. One that got in just before
   // gives it back, and that voice's end no longer closes the call.
   if (!(await patchCall(db, call.id, { token_hash: null }, ['ringing']))) await patchCall(db, call.id, { state: 'ringing', session_id: null }, ['live'])
@@ -181,10 +183,12 @@ export async function afterDial(db: SupabaseClient, call: CallRow, dialStatus: s
 export async function takeWords(db: SupabaseClient, call: CallRow, said: string): Promise<string> {
   if (call.state === 'ended') return twiml('<Hangup/>')
   const text = said.replace(/\s+/g, ' ').trim().slice(0, 2_000)
-  const details = { ...EMPTY_DETAILS, message: text ? text.slice(0, 600) : null }
-  const turns = text ? [{ who: 'caller' as const, text, ms: 0 }] : []
+  // With what they said before the plain message, when they did.
+  const message = [call.details?.message, text].filter(Boolean).join(' ').slice(0, 600) || null
+  const details = { ...EMPTY_DETAILS, ...call.details, message }
+  const turns: CallTurn[] = [...(call.turns ?? []), ...(text ? [{ who: 'caller' as const, text, ms: (call.turns?.at(-1)?.ms ?? -1) + 1 }] : [])]
   // Kept first: whatever fails below, the cron closes the call with their words and tells the owner.
-  await patchCall(db, call.id, { turns, details, ...(text ? { outcome: 'message' as const } : {}) }, ['ringing', 'live'])
+  await patchCall(db, call.id, { turns, details, ...(message ? { outcome: 'message' as const } : {}) }, ['ringing', 'live'])
   try {
     await closeWords(db, call, turns, details)
   } catch (err) {
@@ -201,7 +205,7 @@ async function closeWords(db: SupabaseClient, call: CallRow, turns: CallTurn[], 
     setup: { business, settings, booking },
     turns,
     details: { ...details, time_zone: booking.timeZone },
-    outcome: turns.length ? 'message' : 'silent',
+    outcome: details.message ? 'message' : 'silent',
     bookingId: null,
     // The agent never spoke: none of the month's minutes.
     seconds: 0,
@@ -210,10 +214,12 @@ async function closeWords(db: SupabaseClient, call: CallRow, turns: CallTurn[], 
 
 /** The phone company's code: kept for the page that waits for it. */
 export async function takeCode(db: SupabaseClient, call: CallRow, said: string, now = Date.now()): Promise<string> {
-  const code = codeIn(said)
+  const text = said.replace(/\s+/g, ' ').trim().slice(0, 600)
+  // A size or a street has digits too: only words about a code, or bare digits, are one.
+  const code = /\b(codes?|verif\w*|google)\b/i.test(text) || /^[\d\s]+$/.test(text) ? codeIn(text) : null
   // Not the phone company: a customer who called while the number was listening for it.
   if (!code && call.kind === 'code' && call.state !== 'ended') {
-    await patchCall(db, call.id, { kind: 'customer' }, ['ringing', 'live'])
+    await patchCall(db, call.id, { kind: 'customer', ...(text ? { turns: [{ who: 'caller', text, ms: 0 }], details: { ...EMPTY_DETAILS, message: text } } : {}) }, ['ringing', 'live'])
     return plainTwiml(await businessName(db, call.workspace_id), call.id)
   }
   if (call.kind === 'code' && call.state !== 'ended') {

@@ -59,7 +59,7 @@ export function callSummary(outcome: CallOutcome, d: CallDetails, kind: string):
     case 'booked':
       return `${who} asked about ${things ?? 'a job'} and booked a ${kind} for ${when(d) ?? 'the time below'}.${price}${d.message ? ` Then: ${d.message}` : ''}`
     case 'changed':
-      return `${who} moved a ${kind} to ${when(d) ?? 'another time'}.`
+      return `${who} moved a ${kind} to ${when(d) ?? 'another time'}.${d.message ? ` Then: ${d.message}` : ''}`
     case 'sales':
       return 'A sales call. The agent asked them not to call again.'
     case 'silent':
@@ -80,12 +80,14 @@ export function callSummary(outcome: CallOutcome, d: CallDetails, kind: string):
 export function alertText(outcome: CallOutcome, d: CallDetails, call: { phone: string | null; kind: string; settings: Pick<CallSettings, 'text_booked' | 'text_needs' | 'plus_tax'> }): string | null {
   const who = d.name ?? prettyPhone(call.phone) ?? 'Someone'
   const things = d.items.length ? cap(itemsWords(d.items)) : null
-  if (outcome === 'booked' && call.settings.text_booked) {
+  // Something for the owner in it: they are told, whichever of the two texts they want.
+  const tell = call.settings.text_booked || (!!d.message && call.settings.text_needs)
+  const after = d.message ? ` Also: ${d.message.replace(/([^.!?])$/, '$1.')}` : ''
+  if (outcome === 'booked' && tell) {
     const price = d.total_cents !== null ? `${money(d.total_cents)}${call.settings.plus_tax ? ' plus tax' : ''}${d.fee_cents ? `, ${money(d.fee_cents)} for the ${call.kind}` : ''}` : null
-    const after = d.message ? ` Also: ${d.message.replace(/([^.!?])$/, '$1.')}` : ''
     return `New ${call.kind} booked. ${who}, ${when(d)}. ${d.address}. ${[things, price].filter(Boolean).join(', ')}.${after} If something's off, tell me what to change.`
   }
-  if (outcome === 'changed' && call.settings.text_booked) return `${who} moved their ${call.kind} to ${when(d)}. If something's off, tell me what to change.`
+  if (outcome === 'changed' && tell) return `${who} moved their ${call.kind} to ${when(d)}.${after} If something's off, tell me what to change.`
   if (!call.settings.text_needs) return null
   if (outcome === 'left' || outcome === 'message' || outcome === 'question') {
     const phone = prettyPhone(call.phone ?? d.phone)
