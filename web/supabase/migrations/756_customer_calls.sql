@@ -1,9 +1,11 @@
 -- ============================================================
 -- 756: Customers' calls (the agent answers a business's phone and books)
 -- ============================================================
--- NUMBER: 756 is the first free number when this was written: main ends at
--- 754, and open drafts hold 748, 750 and 755. Re-list before merging, and
--- renumber (the file, this line and
+-- NUMBER: checked again on 2026-12-31: main ends at 763 and nobody else has
+-- 756. It may be applied after 763: the two touch nothing in common, and no
+-- migration after 754 in main changes what this one replaces. It must go
+-- before 761 (the website's booking doors), which builds on it. Re-list before
+-- merging, and renumber (the file, this line and
 -- src/lib/customer-calls/__tests__/migration-756.pglite.test.ts) if taken.
 --
 -- HOW TO APPLY: on the server's database, as the row "Apply a database

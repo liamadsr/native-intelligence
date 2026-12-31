@@ -15,8 +15,10 @@ import { addDays } from '@/lib/availability/zone'
 import { upsertCustomerContact } from '@/lib/customers/contacts'
 import { appendHomeMessage } from '@/lib/chat/home-message-writer'
 import { textPerson } from '@/lib/chat/text-turn-server'
-import { dealsOfLeads } from '@/lib/leads/deal'
-import { leadOfContact, markLeadAnswered, recordLeadContact } from '@/lib/leads/store'
+import { getBooking } from '@/lib/customers/store'
+import { bookingOnLeads, jobBookingLead } from '@/lib/leads/bookings'
+import { dealsOfLeads, leadGroupOf } from '@/lib/leads/deal'
+import { leadOfContact, recordLeadContact } from '@/lib/leads/store'
 import { createNotification } from '@/lib/notifications'
 import type { CallSetup } from './setup'
 import { STALE_CALL_MS, patchCall, readCallSettings, writeCallSettings } from './store'
@@ -160,24 +162,28 @@ async function toLeads(db: SupabaseClient, input: FinishInput & { outcome: CallO
   // A hidden number that gave none: the call is on its own row, with nobody to make a lead of.
   if (!contact) return
   await patchCall(db, call.id, { contact_id: contact.id })
+  // Its booking (or its new time) is on Leads as one, told: put there when it was made, and here if that failed or it moved.
+  const saved = (outcome === 'booked' || outcome === 'changed') && input.bookingId ? await getBooking(db, workspaceId, input.bookingId) : null
+  const booking = saved?.state === 'confirmed' ? saved : null
+  if (booking) await bookingOnLeads(db, jobBookingLead(booking))
+  if ((outcome === 'booked' || outcome === 'changed') && !details.message) return
   const before = await leadOfContact(db, contact.id)
-  const deal = before ? (await dealsOfLeads(db, workspaceId, [before], { viewer: ownerUserId })).deals.get(contact.id) : null
-  const request = details.items.length ? cap(itemsWords(details.items)) : details.message ?? (outcome === 'silent' ? "Couldn't hear them" : outcome === 'hung_up' ? 'Hung up before saying what they needed' : null)
-  const { lead } = await recordLeadContact(db, {
+  const deal = before ? (await dealsOfLeads(db, workspaceId, [before], { viewer: ownerUserId })).deals.get(contact.id) ?? null : null
+  const request = booking ? details.message : details.items.length ? cap(itemsWords(details.items)) : details.message ?? (outcome === 'silent' ? "Couldn't hear them" : outcome === 'hung_up' ? 'Hung up before saying what they needed' : null)
+  await recordLeadContact(db, {
     workspaceId,
     contactId: contact.id,
     userId: ownerUserId,
     source: 'phone',
     request,
-    at: call.started_at,
+    // What they said besides the booking came after it.
+    at: booking && before ? new Date(Math.max(Date.now(), Date.parse(before.last_contact_at))).toISOString() : call.started_at,
     messageId: `call:${call.id}`,
     offMail: true,
-    reopen: !!deal && deal.status !== 'open',
+    reopen: !booking && !!before && leadGroupOf(before.turn, deal, before.booked_for, input.now) === 'closed',
+    // The call's text is the only one a call sends: Leads never adds its own.
+    told: input.told ? 'text' : 'quiet',
   })
-  const settled = (outcome === 'booked' || outcome === 'changed') && !details.message
-  if (settled) await markLeadAnswered(db, lead, new Date(input.now).toISOString(), null)
-  // Their text says it: Leads doesn't say it again.
-  if (input.told) await db.from('lead').update({ notified_at: new Date(input.now).toISOString() }).eq('id', lead.id).is('notified_at', null)
 }
 
 /** How long a text that didn't go is tried again for. */

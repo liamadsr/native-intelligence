@@ -160,7 +160,7 @@ export async function winDeal(db: SupabaseClient, lead: Pick<LeadRow, 'workspace
 
 /** A finished booking's line on the person's timeline, in our words. */
 async function logWayIn(db: SupabaseClient, a: Arrival, contactId: string): Promise<void> {
-  const title = a.booked ? 'Booked on your website' : a.quoteId ? 'Quote from your website form' : a.source === 'form' ? 'Website form' : a.source === 'text' ? 'Text to your business number' : null
+  const title = a.booked ? (a.source === 'phone' ? 'Booked on a call' : 'Booked on your website') : a.quoteId ? 'Quote from your website form' : a.source === 'form' ? 'Website form' : a.source === 'text' ? 'Text to your business number' : null
   if (!title) return
   const { error } = await db.from('contact_interaction').insert({ workspace_id: a.workspaceId, contact_id: contactId, interaction_type: 'note_added', title, occurred_at: a.at, metadata: { kind: `lead_${a.source}` } })
   if (error) return console.error('[leads] a way in was not logged:', error.message)
@@ -182,10 +182,10 @@ export async function takeArrival(db: SupabaseClient, a: Arrival, deps: DoorDeps
   await db.from('contact').update({ relationship_type: 'lead' }).eq('id', person.id).eq('relationship_type', 'contact')
 
   if (a.booked) {
-    const taken = await recordLeadBooking(db, { ...base, bookedFor: a.booked.for, what: a.booked.what })
+    const taken = await recordLeadBooking(db, { ...base, bookedFor: a.booked.for, what: a.booked.what, told: a.told })
     if (taken.outcome !== 'seen') {
       await logWayIn(db, a, person.id)
-      if (!a.booked.noDeal) await (deps.win ?? winDeal)(db, taken.lead, a.booked, 'They booked on your website').catch((err) => console.error('[leads] the booked deal:', err instanceof Error ? err.message : err))
+      if (!a.booked.noDeal) await (deps.win ?? winDeal)(db, taken.lead, a.booked, a.source === 'phone' ? 'They booked on a call' : 'They booked on your website').catch((err) => console.error('[leads] the booked deal:', err instanceof Error ? err.message : err))
     }
     return taken
   }
@@ -251,7 +251,8 @@ export async function arriveAtDoor(db: SupabaseClient, a: Arrival, deps: DoorDep
 
 async function takeAtDoor(db: SupabaseClient, a: Arrival, deps: DoorDeps & { arrived?: typeof leadsArrived }): Promise<TakenLead | null> {
   const settings = await readLeadSettings(db, a.workspaceId)
-  const on = a.booked ? settings.booking : a.source === 'text' ? settings.text : a.source === 'form' ? settings.form : true
+  // A call's booking is the calls' own to switch, in Settings › Calls.
+  const on = a.booked ? a.source === 'phone' || settings.booking : a.source === 'text' ? settings.text : a.source === 'form' ? settings.form : true
   if (!on) return null
   const taken = await takeArrival(db, a, deps)
   if (taken && a.told) {

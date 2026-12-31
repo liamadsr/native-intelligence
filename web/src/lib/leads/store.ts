@@ -60,6 +60,8 @@ export interface LeadContact {
   quoteId?: string | null
   /** A contact made for this lead who may be someone already there. */
   maybeSameAs?: string | null
+  /** A phone call has a text of its own. `text`: it says all of this, so Leads never says it again; `quiet`: it wasn't worth one, and only what was already waiting to be said still is. */
+  told?: 'text' | 'quiet'
 }
 
 export type LeadContactResult = { lead: LeadRow; outcome: 'new' | 'reopened' | 'again' | 'seen' }
@@ -124,6 +126,8 @@ export async function recordLeadContact(db: SupabaseClient, input: LeadContact):
           ...mail,
           // Their text is the assistant's to answer, from this moment (holdLeadReply).
           ...(input.guestId ? { writing_at: now } : {}),
+          ...(input.told ? { texted_at: now } : {}),
+          ...(input.told === 'text' ? { notified_at: now } : {}),
         })
         .select(LEAD_COLUMNS)
         .single()
@@ -173,6 +177,8 @@ export async function recordLeadContact(db: SupabaseClient, input: LeadContact):
       Object.assign(patch, { texted_at: null, approval_id: null, ...(input.guestId ? { reply_text: null } : {}) })
     }
     if (input.reopen) Object.assign(patch, { opened_at: input.at, source: input.source, later_sources: [], user_id: input.userId, notified_at: null, booked_for: null, booked_what: null, booked_at: null })
+    if (input.told === 'text') Object.assign(patch, { texted_at: now, notified_at: now })
+    else if (input.told === 'quiet' && !waiting) patch.texted_at = now
 
     const { data, error } = await db.from('lead').update(patch).eq('id', current.id).eq('turn', current.turn).eq('last_contact_at', current.last_contact_at).select(LEAD_COLUMNS)
     if (error) throw new Error(error.message)
@@ -200,6 +206,8 @@ export interface LeadBooking {
   reopen?: boolean
   reach?: LeadContact['reach']
   maybeSameAs?: string | null
+  /** The person already knows: written with the booking, so no pass in between tells it. */
+  told?: boolean
 }
 
 /**
@@ -209,6 +217,7 @@ export interface LeadBooking {
  */
 export async function recordLeadBooking(db: SupabaseClient, input: LeadBooking): Promise<LeadContactResult> {
   const booked = { booked_for: input.bookedFor, booked_what: clip(input.what, 200), booked_at: input.at, last_source: input.source }
+  const told = () => (input.told ? { notified_at: new Date().toISOString(), texted_at: new Date().toISOString() } : {})
   for (let attempt = 0; attempt < 3; attempt++) {
     const current = await leadOfContact(db, input.contactId)
     if (!current) {
@@ -229,6 +238,7 @@ export async function recordLeadBooking(db: SupabaseClient, input: LeadBooking):
           ...reachPatch(input),
           ...mailboxPatch(input.reach),
           ...booked,
+          ...told(),
         })
         .select(LEAD_COLUMNS)
         .single()
@@ -252,6 +262,7 @@ export async function recordLeadBooking(db: SupabaseClient, input: LeadBooking):
         nudged_at: null,
         notified_at: null,
         texted_at: null,
+        ...told(),
         approval_id: null,
         reply_text: null,
         writing_at: null,

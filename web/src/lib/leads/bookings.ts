@@ -19,6 +19,8 @@ export interface BookedHere {
   startsAt: string
   /** `call`: a meeting by link, which wins nothing yet. `job`: the work itself. */
   kind: 'call' | 'job'
+  /** Booked on a phone call the agent answered, not on the website. */
+  byPhone?: boolean
   /** The person already knows (they said yes to it, or were told of the move). */
   told?: boolean
 }
@@ -33,7 +35,7 @@ export async function bookingOnLeads(db: SupabaseClient, b: BookedHere): Promise
     await arriveAtDoor(db, {
       workspaceId: b.workspaceId,
       userId: b.userId,
-      source: 'booking',
+      source: b.byPhone ? 'phone' : 'booking',
       at: new Date().toISOString(),
       person: { contactId: b.contactId, name: b.name, email: b.email, phone: b.phone },
       reach: { subject: 'Your booking' },
@@ -59,6 +61,6 @@ export function linkBookingLead(b: { workspaceId: string; hostUserId: string; co
 }
 
 /** A customer's job, booked on the owner's yes. Pure. */
-export function jobBookingLead(b: { workspaceId: string; ownerUserId: string; contactId: string | null; customerName: string; customerPhone: string | null; kind: string; startsAt: string; origin?: string }): BookedHere {
-  return { workspaceId: b.workspaceId, userId: b.ownerUserId, contactId: b.contactId, name: b.customerName, email: null, phone: b.customerPhone, what: b.kind, startsAt: b.startsAt, kind: b.origin === 'link' ? 'call' : 'job', told: true }
+export function jobBookingLead(b: { workspaceId: string; ownerUserId: string; contactId: string | null; customerName: string; customerPhone: string | null; kind: string; startsAt: string; origin?: string; source?: string }): BookedHere {
+  return { workspaceId: b.workspaceId, userId: b.ownerUserId, contactId: b.contactId, name: b.customerName, email: null, phone: b.customerPhone, what: b.kind, startsAt: b.startsAt, kind: b.origin === 'link' ? 'call' : 'job', byPhone: b.source === 'phone', told: true }
 }
