@@ -24,7 +24,15 @@ export const SITE_LIMITS = {
   toldChars: 1500,
   /** Days a form post waits for the app (./hosting/serve.ts). */
   holdDays: 7,
+  /** Things people can book on the Book page. */
+  bookable: 5,
 } as const
+
+/** The Book page's place on a site. No page of the owner's has it, and it isn't one of their five. */
+export const BOOK_SLUG = 'book'
+/** What the change is called when it turns booking on: the page asks about it in its own words. */
+export const BOOKING_ON_TITLE = 'Booking on your website'
+export const BOOK_BUTTON = 'Book a time'
 
 export const LOOKS = ['garden', 'harbor', 'studio'] as const
 export type LookId = (typeof LOOKS)[number]
@@ -92,6 +100,18 @@ export interface SiteLink {
   near?: string
 }
 
+/**
+ * People book a time on the site itself (./booking). Only which of the owner's
+ * booking links, in order, and the button's words belong to a version: what a
+ * link is called, how long it is and when it is free are read when a visitor
+ * asks, so changing a link needs no new version.
+ */
+export interface SiteBooking {
+  /** booking_link ids, at least one and at most SITE_LIMITS.bookable. */
+  links: string[]
+  button: string
+}
+
 export interface SiteContent {
   v: 1
   name: string
@@ -105,6 +125,7 @@ export interface SiteContent {
   links?: SiteLink[]
   /** The old website it was made from: it goes online once that is shown to be theirs (./old/proof.ts). */
   from?: { id: string; host: string }
+  booking?: SiteBooking
 }
 
 // ── What the model fills ─────────────────────────────────────────────────────

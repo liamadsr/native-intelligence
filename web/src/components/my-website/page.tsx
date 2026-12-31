@@ -18,13 +18,14 @@ import { Input } from '@/components/ui/input'
 import { DetailTabs } from '@/components/views/page-tabs'
 import { askInChat } from '@/lib/chat/ask-in-chat'
 import { openExternalUrl } from '@/lib/open-external'
-import { MAKING_LABELS, MAKING_STEPS } from '@/lib/sites/types'
+import { BOOK_SLUG, BOOKING_ON_TITLE, MAKING_LABELS, MAKING_STEPS } from '@/lib/sites/types'
 import type { OldAction } from '@/lib/sites/old/types'
 import type { SiteAction, SiteVersionView, SiteView } from '@/lib/sites/view-types'
 import { toast } from '@/lib/toast'
 import { cn } from '@/lib/utils'
 import { placeTitle, SiteAddress, type AddressPlace } from './address'
 import { BesideOld, useWent, WhereItWent } from './beside'
+import { BookingFailed, SiteBooking, useBooking } from './booking'
 import { BringIn, ProveIt } from './bring'
 import { AskCard, NoteCard, OnlineDot, PagePicker, Pill, ScreenSwitch, clock } from './parts'
 import { PhotosDialog } from './photos'
@@ -34,7 +35,7 @@ import { useMyWebsite } from './use-my-website'
 import { SiteVersions } from './versions'
 
 type Site = NonNullable<SiteView['site']>
-type Tab = 'pages' | 'address' | 'versions'
+type Tab = 'pages' | 'booking' | 'address' | 'versions'
 
 export interface MyWebsitePageProps {
   /** The page is on screen: its orb moves and it keeps itself up to date. */
@@ -43,6 +44,9 @@ export interface MyWebsitePageProps {
   onTab: (tab: Tab) => void
   onLeads: () => void
   onPlans: () => void
+  onCalendar: () => void
+  /** Settings, Connectors: a calendar is connected, or signed in to again. */
+  onConnect: () => void
 }
 
 function Making({ site, onStop, watched }: { site: Site; onStop?: () => void; watched: boolean }) {
@@ -73,10 +77,12 @@ function Making({ site, onStop, watched }: { site: Site; onStop?: () => void; wa
 /** What the person has to know or decide right now; at most one of each. */
 function Asks({ view, site, act, busy, inFront, compact, onPlans }: { view: SiteView; site: Site; act: (a: SiteAction) => Promise<boolean>; busy: string | null; inFront: boolean; compact: boolean; onPlans: () => void }) {
   const { canChange } = view
+  // Turning booking on is asked about as itself: there is no “now” and “new” to put side by side.
+  const booking = site.change?.title === BOOKING_ON_TITLE
   const online = () => site.draftHash && void act({ action: 'online', hash: site.draftHash })
   const change = (
-    <Pill variant="secondary" onClick={() => askInChat(site.change ? 'Say it like this…' : 'Make the headline shorter')}>
-      {site.change ? 'Change the words' : 'Change something'}
+    <Pill variant="secondary" onClick={() => askInChat(booking ? 'On the Book page, …' : site.change ? 'Say it like this…' : 'Make the headline shorter')}>
+      {site.change && !booking ? 'Change the words' : 'Change something'}
     </Pill>
   )
   const out: React.ReactNode[] = []
@@ -128,22 +134,22 @@ function Asks({ view, site, act, busy, inFront, compact, onPlans }: { view: Site
       <AskCard
         key="change"
         watched={inFront}
-        title="Put this change online?"
+        title={booking ? 'Put booking on your website?' : 'Put this change online?'}
         actions={
           <>
             <Pill disabled={!!busy} onClick={online}>Put it online</Pill>
             {change}
-            <Pill variant="ghost" disabled={!!busy} onClick={() => void act({ action: 'drop' })}>Don’t</Pill>
+            <Pill variant="ghost" disabled={!!busy} onClick={() => void act({ action: 'drop' })}>{booking ? 'Not now' : 'Don’t'}</Pill>
           </>
         }
       >
         <p>{site.change.explain}</p>
-        <dl className="mt-3 grid grid-cols-[62px_1fr] gap-x-3 gap-y-1 rounded-2xl bg-foreground/[0.04] px-3.5 py-3">
+        {!booking && <dl className="mt-3 grid grid-cols-[62px_1fr] gap-x-3 gap-y-1 rounded-2xl bg-foreground/[0.04] px-3.5 py-3">
           <dt className="text-muted-foreground">Now</dt>
           <dd className="min-w-0 break-words">{site.change.now}</dd>
           <dt className="text-muted-foreground">New</dt>
           <dd className="min-w-0 break-words">{site.change.next}</dd>
-        </dl>
+        </dl>}
       </AskCard>,
     )
   else if (canChange && site.draftHash && !site.making && site.status !== 'online')
@@ -240,7 +246,7 @@ function AddressDialog({ site, open, onOpenChange, act }: { site: Site; open: bo
 
 const ICON = cn('grid size-6 shrink-0 place-items-center', CARD_HEADER_ICON_BUTTON)
 
-export function MyWebsitePage({ inFront, tab, onTab, onLeads, onPlans }: MyWebsitePageProps) {
+export function MyWebsitePage({ inFront, tab, onTab, onLeads, onPlans, onCalendar, onConnect }: MyWebsitePageProps) {
   const { view, putBuy, failed, busy, act, reload, sendFiles } = useMyWebsite(inFront)
   const [slug, setSlug] = React.useState('')
   const [screen, setScreen] = React.useState<Screen>('computer')
@@ -269,7 +275,16 @@ export function MyWebsitePage({ inFront, tab, onTab, onLeads, onPlans }: MyWebsi
     if (over) setPlace(null)
   }, [over])
   const pages = site?.pages ?? []
-  const page = looking || pages.some((p) => p.slug === slug) ? slug : ''
+  const inBooking = tab === 'booking' && site?.status === 'online' && !looking
+  const booking = useBooking(inFront && inBooking, `${site?.draftHash}${site?.change?.title}${busy}`)
+  // Turned on and waiting for the yes: the tab shows the page itself, with the question.
+  const asksBooking = inBooking && !!booking.view?.on && !booking.view.live
+  // Without a calendar to read, it shows the page as it would ask for days.
+  const askPage = inBooking && !!booking.view && !booking.view.on && !booking.view.live && booking.view.calendar?.state !== 'ready'
+  React.useEffect(() => {
+    if (asksBooking) setSlug(BOOK_SLUG)
+  }, [asksBooking])
+  const page = askPage ? BOOK_SLUG : looking || pages.some((p) => p.slug === slug) ? slug : ''
   const at = looking ? `version=${looking.id}` : `v=${site?.draftHash ?? ''}`
   const { page: shown, failed: pageFailed, retry } = useSitePage(looking || site?.draftHash ? `/api/account/my-website/preview?${at}&page=${encodeURIComponent(page)}` : null)
   const old = view?.old ?? null
@@ -311,12 +326,13 @@ export function MyWebsitePage({ inFront, tab, onTab, onLeads, onPlans }: MyWebsi
       </>
     )
   } else if (!site || (!pages.length && !site.making && site.status !== 'taken_down')) {
-    body = <SiteStart view={view} inFront={inFront} busy={busy === 'make'} onMake={() => void act({ action: 'make' })} onBring={() => setBringing(true)} onPhotos={() => setDialog('photos')} />
+    body = <SiteStart view={view} inFront={inFront} busy={busy === 'make'} onMake={() => void act({ action: 'make' })} onBring={() => setBringing(true)} onPhotos={() => setDialog('photos')} onConnect={onConnect} />
   } else {
     const live = site.status === 'online'
     const versions = tab === 'versions' && live && !looking
     // An address they bought stays in reach while the website is offline.
     const address = tab === 'address' && (live || !!view.buy.held) && !looking
+    const bookingTab = inBooking && live && !asksBooking
     const asks = !looking && !versions && <Asks view={view} site={site} act={act} busy={busy} inFront={inFront} compact={narrow} onPlans={onPlans} />
     const late = site.late && !looking && !versions && <LateNote late={site.late} onLeads={onLeads} />
     const preview = !pages.length ? (
@@ -346,8 +362,8 @@ export function MyWebsitePage({ inFront, tab, onTab, onLeads, onPlans }: MyWebsi
         {(live || view.buy.held) && !(address && place) && (
           <DetailTabs
             label="Website"
-            value={versions ? 'versions' : address ? 'address' : 'pages'}
-            tabs={[{ id: 'pages' as Tab, label: 'Pages' }, { id: 'address' as Tab, label: 'Address' }, ...(live ? [{ id: 'versions' as Tab, label: 'Versions' }] : [])]}
+            value={versions ? 'versions' : address ? 'address' : inBooking && live ? 'booking' : 'pages'}
+            tabs={[{ id: 'pages' as Tab, label: 'Pages' }, ...(live ? [{ id: 'booking' as Tab, label: 'Booking' }] : []), { id: 'address' as Tab, label: 'Address' }, ...(live ? [{ id: 'versions' as Tab, label: 'Versions' }] : [])]}
             onChange={(t) => {
               setLooking(null)
               onTab(t)
@@ -356,6 +372,26 @@ export function MyWebsitePage({ inFront, tab, onTab, onLeads, onPlans }: MyWebsi
         )}
         {address ? (
           <SiteAddress view={view} site={site} busy={busy === 'domain'} act={(domain) => act({ action: 'domain', domain })} onFree={() => setDialog('address')} at={place} onPlace={setPlace} onBuyView={putBuy} onPlans={onPlans} inFront={inFront} />
+        ) : bookingTab ? (
+          <div className="flex flex-col gap-6 px-[22px] pb-7 pt-2.5 max-md:px-4">
+            {booking.view ? (
+              <>
+                {(site.change || site.stop || site.retrying) && asks}
+                <SiteBooking
+                  view={booking.view}
+                  canChange={view.canChange && !site.making}
+                  busy={!!busy}
+                  narrow={narrow}
+                  act={(b) => act({ action: 'booking', booking: b })}
+                  reload={booking.reload}
+                  onCalendar={onCalendar}
+                  onConnect={onConnect}
+                  onPages={() => onTab('pages')}
+                  preview={askPage && shown && <SiteFrame html={shown.html} screen={narrow ? 'phone' : 'computer'} title="Your Book page, asking which days suit them" />}
+                />
+              </>
+            ) : booking.failed && <BookingFailed onAgain={() => void booking.reload()} />}
+          </div>
         ) : versions ? (
           <SiteVersions
             stamp={`${site.draftHash}${busy}`}

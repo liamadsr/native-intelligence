@@ -19,7 +19,7 @@ import {
   useRef,
   useState,
 } from 'react'
-import { OPEN_CARD_EVENT, PAGE_DEEP_LINK_PARAM, PAGE_DEEP_LINK_PLACES, cardForTarget, parseOpenCardRequest, type OpenCardRequest } from '@/lib/chat-cards/open-card'
+import { OPEN_CARD_EVENT, PAGE_DEEP_LINK_PARAM, PAGE_DEEP_LINK_PLACES, PAGE_DEEP_LINK_TABS, cardForTarget, parseOpenCardRequest, type OpenCardRequest } from '@/lib/chat-cards/open-card'
 import { takeExportFromAddress } from '@/components/studio/ui/export-arrival'
 import { useSwitchWorkspace, useWorkspaceId } from '@/app/account/workspace-switcher'
 import { toast } from '@/lib/toast'
@@ -114,6 +114,9 @@ export function deepLinkCard(params: URLSearchParams): { param: string; also?: s
     const place = cardForTarget({ type, id })
     if (place) return { param: PAGE_DEEP_LINK_PARAM, also: [param], request: { spec: place.spec, from: 'link', ...(workspaceId ? { workspaceId } : {}) } }
   }
+  // The page's own tab, by name and only one it has (the Website page's Booking).
+  const tab = PAGE_DEEP_LINK_TABS[slug]?.find((t) => t === params.get('tab'))
+  if (tab) return { param: PAGE_DEEP_LINK_PARAM, also: ['tab'], request: { spec: { ...page.spec, tab } as typeof page.spec, from: 'link', ...(workspaceId ? { workspaceId } : {}) } }
   return { param: PAGE_DEEP_LINK_PARAM, request: { spec: page.spec, from: 'link', ...(workspaceId ? { workspaceId } : {}) } }
 }
 

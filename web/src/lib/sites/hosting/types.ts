@@ -71,6 +71,8 @@ export interface FormPost {
   /** How many times the app was asked before. */
   tries: number
   fields: { name: string; contact: string; message: string; date?: string }
+  /** From the Book page: which thing (a booking link's id), and the time they had picked. The app has the names of both. */
+  ask?: { what: string | null; at: string | null }
 }
 
 /** What ./serve.ts reads and writes: folders of files and lines, wherever they are kept. */

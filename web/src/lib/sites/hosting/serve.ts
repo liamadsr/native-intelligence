@@ -15,14 +15,18 @@
  *                it is never in a page. When the app doesn't answer, the post
  *                is kept (SITE_LIMITS.holdDays) and handed over later, by
  *                deliverHeld; the visitor sees the same thank-you page.
+ *   /book        a time booked on the site (./book.ts): the page is saved with
+ *                the version, the open times are the app's, asked at each visit.
  *   /__host/…    the app's calls (hostApi), behind the same secret and only on
  *                the host's own name, never on a customer's address. One needs
  *                no secret: `ask`, whether a name is one of our sites.
  *
  * Web standard Request and Response only: no Node import.
  */
+import { BOOK_PATH, BOOK_TYPE } from '../booking/shell'
 import { FORM_PATH, SITE_BASE, SITE_CSP, TRAP_FIELD } from '../render'
 import { SITE_LIMITS } from '../types'
+import { getBook, postBook } from './book'
 import type { FormPost, LiveLine, NameLine, SiteStore } from './types'
 
 export interface ServeContext {
@@ -36,6 +40,8 @@ export interface ServeContext {
   now?: () => number
   /** Runs work after the answer went out (the Worker's waitUntil). */
   later?: (work: Promise<unknown>) => void
+  /** Where this visitor asks from, as whoever runs this host knows it. It never leaves here as it is (`scramble`). */
+  visitor?: string | null
 }
 
 /** Form posts one site may have waiting: past it a visitor is asked to call. */
@@ -55,12 +61,12 @@ const HEADERS: Record<string, string> = {
 const plainPage = (title: string, line: string) =>
   `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${title}</title><style>body{margin:0;min-height:100vh;display:grid;place-content:center;padding:24px;font:17px/27px system-ui,sans-serif;text-align:center;color:#222;background:#fafafa}h1{margin:0 0 8px;font-size:24px;line-height:32px;font-weight:600}p{margin:0}@media(prefers-color-scheme:dark){body{color:#eee;background:#161616}}</style></head><body><h1>${title}</h1><p>${line}</p></body></html>`
 
-function answer(status: number, body: string | Uint8Array | null, type = 'text/html; charset=utf-8', extra: Record<string, string> = {}): Response {
+export function answer(status: number, body: string | Uint8Array | null, type = 'text/html; charset=utf-8', extra: Record<string, string> = {}): Response {
   return new Response(body as BodyInit | null, { status, headers: { ...HEADERS, 'content-type': type, 'cache-control': 'no-store', ...extra } })
 }
 const closed = () => answer(503, plainPage('This website is closed for now', 'Please try again another day.'), undefined, { 'retry-after': '86400' })
 const gone = () => answer(410, plainPage('This page is gone', 'The website has a new one. <a href="/" style="color:inherit">Go to the front page</a>'))
-const missing = () => answer(404, plainPage('There’s no page here', 'The address may have a typing mistake in it.'))
+export const missing = () => answer(404, plainPage('There’s no page here', 'The address may have a typing mistake in it.'))
 
 /** The host's own name under the domain: the app calls `host.<domain>` (no customer can have it, ../store.ts RESERVED). */
 const HOST_NAME = 'host'
@@ -80,11 +86,32 @@ export function wholeName(host: string | null): string | null {
 }
 
 const day = (ms: number) => new Date(ms).toISOString().slice(0, 10)
-const clip = (v: unknown, max: number) => (typeof v === 'string' ? v.replace(/\p{Cc}+/gu, (c) => (c.includes('\n') ? '\n' : ' ')).trim().slice(0, max) : '')
+export const clip = (v: unknown, max: number) => (typeof v === 'string' ? v.replace(/\p{Cc}+/gu, (c) => (c.includes('\n') ? '\n' : ' ')).trim().slice(0, max) : '')
 
-async function digest(text: string): Promise<string> {
-  const bytes = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))
-  return [...bytes.slice(0, 16)].map((b) => b.toString(16).padStart(2, '0')).join('')
+/**
+ * A visitor's address as the app may see it: a code made with this host's key,
+ * so that five tries an hour can be counted and nobody can read who it was. A
+ * home's whole IPv6 network counts as one.
+ */
+export async function scramble(ctx: ServeContext): Promise<string | null> {
+  const from = ctx.visitor?.trim().toLowerCase().replace(/^::ffff:(?=\d+\.)/, '')
+  if (!from) return null
+  const network = from.includes(':') ? expand(from).slice(0, 4).join(':') : from
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(ctx.key), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])
+  return hex(new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(`visitor ${network}`))))
+}
+/** The eight groups of an IPv6 address, "::" written out. */
+function expand(ip: string): string[] {
+  const [head, tail] = ip.replace(/%.*$/, '').split('::')
+  const a = head ? head.split(':') : []
+  const b = tail ? tail.split(':') : []
+  const all = tail === undefined ? a : [...a, ...Array(Math.max(0, 8 - a.length - b.length)).fill('0'), ...b]
+  return all.map((g) => g.replace(/^0+(?=.)/, ''))
+}
+const hex = (bytes: Uint8Array) => [...bytes.slice(0, 16)].map((b) => b.toString(16).padStart(2, '0')).join('')
+
+export async function digest(text: string): Promise<string> {
+  return hex(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))))
 }
 
 /** At most `max` bytes of a body, or null when it is longer. */
@@ -114,7 +141,7 @@ export async function readBody(request: Request, max: number): Promise<Uint8Arra
 }
 
 /** An email, or a number the app can dial (src/lib/twilio/phone.ts): ten digits, or a country's own with "+". */
-const reachable = (contact: string) => {
+export const reachable = (contact: string) => {
   const digits = contact.replace(/\D/g, '')
   return /[^\s@<>]+@[^\s@<>]+\.[a-z]{2,}/i.test(contact) || digits.length === 10 || (digits.length === 11 && digits.startsWith('1')) || (contact.includes('+') && digits.length >= 8 && digits.length <= 15)
 }
@@ -127,11 +154,17 @@ const hostOf = (origin: string) => {
   }
 }
 
-async function takeForm(request: Request, line: LiveLine, ctx: ServeContext): Promise<Response> {
-  const go = (path: string) => answer(303, null, undefined, { location: path })
+const go = (path: string) => answer(303, null, undefined, { location: path })
+
+/** A form on somebody else's page can't post here. A browser that hides where it comes from still may. */
+export function fromElsewhere(request: Request): Response | null {
   const origin = request.headers.get('origin')
-  // A form on somebody else's page can't post here. A browser that hides where it comes from still may.
-  if (origin && origin !== 'null' && hostOf(origin) !== request.headers.get('host')?.toLowerCase()) return answer(403, plainPage('That didn’t work', 'Please use the form on the website itself.'))
+  return origin && origin !== 'null' && hostOf(origin) !== request.headers.get('host')?.toLowerCase() ? answer(403, plainPage('That didn’t work', 'Please use the form on the website itself.')) : null
+}
+
+async function takeForm(request: Request, line: LiveLine, ctx: ServeContext): Promise<Response> {
+  const elsewhere = fromElsewhere(request)
+  if (elsewhere) return elsewhere
   if (!/^application\/x-www-form-urlencoded/i.test(request.headers.get('content-type') ?? '')) return go('/try-again')
   const body = await readBody(request, BODY_MAX)
   if (!body) return go('/try-again')
@@ -140,13 +173,19 @@ async function takeForm(request: Request, line: LiveLine, ctx: ServeContext): Pr
   if (form.get(TRAP_FIELD)) return go('/thanks')
   const fields = { name: clip(form.get('name'), 120), contact: clip(form.get('contact'), 200), message: clip(form.get('message'), 2000), date: clip(form.get('date'), 60) }
   if (!fields.name || !fields.message || !reachable(fields.contact)) return go('/try-again')
+  return takePost(line, { name: fields.name, contact: fields.contact, message: fields.message, ...(fields.date ? { date: fields.date } : {}) }, ctx, undefined, fields)
+}
+
+/** One request, handed to the app or kept until it is back; the visitor reads the same thank-you either way. `words`: what makes two of them the same. */
+export async function takePost(line: LiveLine, fields: FormPost['fields'], ctx: ServeContext, ask?: FormPost['ask'], words: unknown = [fields, ask]): Promise<Response> {
   const now = (ctx.now ?? Date.now)()
   const post: FormPost = {
-    id: await digest(JSON.stringify([line.siteId, day(now), fields])),
+    id: await digest(JSON.stringify([line.siteId, day(now), words])),
     siteId: line.siteId,
     sentAt: new Date(now).toISOString(),
     tries: 0,
-    fields: { name: fields.name, contact: fields.contact, message: fields.message, ...(fields.date ? { date: fields.date } : {}) },
+    fields,
+    ...(ask ? { ask } : {}),
   }
   const told = await hand(post, ctx)
   if (told === 'refused') return go('/try-again')
@@ -160,7 +199,7 @@ async function takeForm(request: Request, line: LiveLine, ctx: ServeContext): Pr
 /** Hands one post to the app. Kept when `later` (the app is away, or doesn't know our key) or `busy` (it answered, but not for this site now). */
 async function hand(post: FormPost, ctx: ServeContext): Promise<'taken' | 'refused' | 'busy' | 'later'> {
   try {
-    const res = await (ctx.fetch ?? fetch)(`${ctx.app}/api/sites/form`, {
+    const res = await (ctx.fetch ?? fetch)(`${ctx.app}/api/sites/${post.ask ? 'booking/ask' : 'form'}`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: `Bearer ${ctx.key}` },
       body: JSON.stringify(post),
@@ -219,7 +258,11 @@ export async function serveSite(request: Request, ctx: ServeContext): Promise<Re
   if (line.state !== 'online') return closed()
   // For now, not for good: when their own name stops working, people are back here at once.
   if (name?.to && (request.method === 'GET' || request.method === 'HEAD')) return answer(free ? 302 : 301, null, undefined, { location: `https://${name.to}${url.pathname}${url.search}` })
-  if (request.method === 'POST') return url.pathname === FORM_PATH ? takeForm(request, line, ctx) : missing()
+  if (request.method === 'POST') {
+    if (url.pathname === FORM_PATH) return takeForm(request, line, ctx)
+    const book = url.pathname === BOOK_PATH ? await ctx.store.file({ siteId: line.siteId, versionId: line.versionId, path: BOOK_PATH }) : null
+    return book?.type === BOOK_TYPE ? postBook(request, book.body, line, ctx) : missing()
+  }
   if (request.method !== 'GET' && request.method !== 'HEAD') return answer(405, plainPage('That didn’t work', 'Please go back and try again.'), undefined, { allow: 'GET, HEAD, POST' })
   if (url.pathname === '/robots.txt') return answer(200, `User-agent: *\nAllow: /\nSitemap: ${url.protocol}//${host}/sitemap.xml\n# ${line.siteId}\n`, 'text/plain; charset=utf-8')
   const path = url.pathname === '/' ? '/' : url.pathname.replace(/\/+$/, '') || '/'
@@ -235,12 +278,14 @@ export async function serveSite(request: Request, ctx: ServeContext): Promise<Re
   const file = await ctx.store.file({ siteId: line.siteId, versionId: line.versionId, path })
   if (!file) return oldLink(path) ?? missing()
   if (path === '/sitemap.xml') return answer(200, new TextDecoder().decode(file.body).replaceAll(SITE_BASE, `${url.protocol}//${host}`), file.type, { 'cache-control': 'no-cache' })
-  const page = file.type.startsWith('text/html')
+  const book = file.type === BOOK_TYPE
+  const page = book || file.type.startsWith('text/html')
   if (page && request.method === 'GET' && !/bot|crawl|spider|preview/i.test(request.headers.get('user-agent') ?? '')) {
     const counted = ctx.store.count(line.siteId, day((ctx.now ?? Date.now)())).catch(() => undefined)
     if (ctx.later) ctx.later(counted)
     else await counted
   }
+  if (book) return request.method === 'HEAD' ? answer(200, null) : getBook(url, file.body, line, ctx)
   // A page is asked for again each time, so going back shows at once; a picture's name never holds another picture.
   return answer(200, request.method === 'HEAD' ? null : file.body, file.type, { 'cache-control': page ? 'no-cache' : 'public, max-age=31536000, immutable' })
 }

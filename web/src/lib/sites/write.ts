@@ -13,7 +13,7 @@ import { canonicalJson } from '@/lib/safety/approvals'
 import { checkName, checkPages, checkPhone, keepKnown, type Known, plainWords } from './check-facts'
 import { accentFrom } from './looks'
 import { todayIn } from './store'
-import { PRODUCT_LINE, SITE_LIMITS, SiteChangeDraft, SiteDraft, type DraftPage, type Fact, type SiteChange, type SiteContent, type SiteNotice, type SitePage, type SitePhoto } from './types'
+import { BOOK_SLUG, PRODUCT_LINE, SITE_LIMITS, SiteChangeDraft, SiteDraft, type DraftPage, type Fact, type SiteChange, type SiteContent, type SiteNotice, type SitePage, type SitePhoto } from './types'
 
 export interface WriteArgs {
   userId: string
@@ -33,7 +33,7 @@ export interface WriteDeps {
 }
 
 /** Pages a visitor can't get by a name of their own: the host's paths. */
-const TAKEN_SLUGS = new Set(['thanks', 'try-again', 'send', 'p', 'f', 'robots', 'sitemap', 'report'])
+const TAKEN_SLUGS = new Set([BOOK_SLUG, 'thanks', 'try-again', 'send', 'p', 'f', 'robots', 'sitemap', 'report'])
 
 /** Of an old website's words, at most this much reaches the writer. */
 const OLD_CHARS = 40_000

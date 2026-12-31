@@ -599,7 +599,10 @@ export interface NewMeetingBooking {
  */
 export async function bookMeeting(supabase: SupabaseClient, booking: NewMeetingBooking, claimExpiresAt: string | null = null): Promise<BookMeetingOutcome> {
   const hosts = bookingHosts({ hostUserId: booking.host_user_id, otherHostIds: booking.other_host_ids ?? [] })
-  const { data, error } = await supabase.rpc('book_meeting', { p_booking: booking, p_hosts: hosts, p_claim_expires_at: claimExpiresAt })
+  const write = () => supabase.rpc('book_meeting', { p_booking: booking, p_hosts: hosts, p_claim_expires_at: claimExpiresAt })
+  let { data, error } = await write()
+  // Two people on one hour at the same instant can wait for each other: the database ends one of the two (deadlock_detected), which wrote nothing. Asked again, it reads "taken".
+  for (let i = 0; i < 2 && error?.code === '40P01'; i++) ({ data, error } = await write())
   if (error) throw new Error(`book_meeting failed: ${error.message}`)
   const out = (data ?? {}) as { status?: string }
   if (out.status === 'booked') return { status: 'booked', bookingId: booking.id }

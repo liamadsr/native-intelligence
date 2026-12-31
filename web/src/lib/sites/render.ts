@@ -8,9 +8,11 @@
  * page" and the few of ./outside-links.ts; the form is a plain post to the site's own address, asking for a
  * name, a phone or email, a message and a day. Pure.
  */
+import { bookCss } from './booking/css'
 import { lookOf, type Look } from './looks'
+import { BOOK_MARK, BOOK_PATH, BOOK_TYPE, type BookShell } from './booking/shell'
 import { linkAllowed, readable } from './outside-links'
-import type { Fact, PlaceItem, SiteBlock, SiteContent, SiteLink, SitePage } from './types'
+import { BOOK_SLUG, type Fact, type PlaceItem, type SiteBlock, type SiteContent, type SiteLink, type SitePage } from './types'
 
 /** Stands for the site's own address in its map for search engines. */
 export const SITE_BASE = 'https://site.invalid'
@@ -52,7 +54,7 @@ a{color:inherit}:focus-visible{outline:3px solid ${l.main};outline-offset:3px}
 header .w{display:flex;align-items:center;flex-wrap:wrap;gap:4px 34px;min-height:80px}
 .name{margin-right:auto;font-family:${head};font-size:27px;line-height:34px;font-weight:${l.serif ? 400 : 600};letter-spacing:-.01em;color:${l.heading};text-decoration:none}
 nav{display:flex;flex-wrap:wrap;gap:0 34px}nav a{padding:10px 0;text-decoration:none}nav a:hover,nav a[aria-current]{text-decoration:underline;text-underline-offset:6px}
-.pill{display:inline-flex;align-items:center;min-height:44px;padding:0 22px;border:1.5px solid ${l.serif ? l.main : l.ink};border-radius:${l.radius.button};color:${l.serif ? l.main : l.ink};font-weight:600;text-decoration:none}.phone{display:none}
+.pill{display:inline-flex;align-items:center;min-height:44px;padding:0 22px;border:1.5px solid ${l.serif ? l.main : l.ink};border-radius:${l.radius.button};color:${l.serif ? l.main : l.ink};font-weight:600;text-decoration:none}.pill.full{border-color:${l.main};background:${l.main};color:${l.onMain}}.phone{display:none}
 h1,h2{margin:0;font-family:${head};font-weight:${l.headWeight};color:${l.heading};text-wrap:balance}
 h1{font-size:68px;line-height:72px;letter-spacing:-.025em}h2{font-size:44px;line-height:50px;letter-spacing:-.015em}
 h3{margin:0;font-size:20px;line-height:28px;font-weight:600}p{margin:0}
@@ -81,7 +83,7 @@ form .btn{min-height:48px;padding:0 24px;font-size:17px;justify-self:start;align
 .trap{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}
 footer{margin-top:56px;border-top:1px solid ${l.line};font-size:15px;line-height:22px;color:${l.soft}}footer .w{display:flex;flex-wrap:wrap;gap:4px 24px;padding-top:26px;padding-bottom:30px}footer .made{margin-left:auto}
 .plain{padding-top:72px;padding-bottom:40px;max-width:760px}.plain p{margin:18px 0 28px;font-size:20px;line-height:30px}
-@media(max-width:760px){.w{padding:0 20px}.note{padding:12px 20px}header .w{min-height:64px;padding-top:10px}.name{font-size:23px;line-height:30px}.order,.jump{display:none}.phone{display:inline-flex;padding:0 18px;font-size:16px}nav{order:3;width:100%;gap:0 22px;padding-bottom:6px;font-size:16px}
+@media(max-width:760px){.w{padding:0 20px}.note{padding:12px 20px}header .w{min-height:64px;padding-top:10px}.name{font-size:23px;line-height:30px}.order,.jump{display:none}.phone,.pill.full{display:inline-flex;padding:0 18px;font-size:16px}header .w:has(.phone) .full{order:2;width:100%;justify-content:center}nav{order:3;width:100%;gap:0 22px;padding-bottom:6px;font-size:16px}
 h1{font-size:42px;line-height:46px;letter-spacing:-.02em}h2{font-size:32px;line-height:38px}
 .top{flex-direction:column-reverse;align-items:stretch;gap:24px;margin-top:4px}.top>div,.top picture{flex:none}.top picture{height:250px;border-radius:${l.radius.picture === '28px' ? '24px' : l.radius.picture}}.top p{margin:14px 0 20px;font-size:18px;line-height:27px}.top .btn{min-height:52px}.words{padding-top:26px}
 .things{margin-top:36px}.grid{display:flex;flex-direction:column;gap:18px}.grid li{display:grid;grid-template-columns:112px 1fr;gap:0 14px;align-items:center}.grid li:not(:has(picture)){grid-template-columns:1fr}.grid picture{height:84px;margin:0;border-radius:${l.radius.picture === '28px' ? '14px' : l.radius.picture}}.grid .row{flex-direction:column;gap:0;font-size:17px;line-height:24px}.grid .row span{white-space:normal;color:${l.soft};font-size:16px}.grid .line{display:none}
@@ -116,7 +118,7 @@ function block(b: SiteBlock, content: SiteContent, page: SitePage, place: Render
     case 'top': {
       const href = b.button ? (b.button.to === 'call' ? (content.phone ? telOf(content.phone) : null) : formHref(content, page, place)) : null
       const label = b.button?.to === 'call' && content.phone ? `Call ${content.phone.text}` : b.button?.label
-      const words = `<h1>${e(b.headline)}</h1>${b.sub ? `<p class="soft">${e(b.sub)}</p>` : '<p></p>'}${href && label ? `<a class="btn" href="${e(href)}">${e(label)}</a>` : ''}${page.slug === '' ? linksOf(content, 'booking', 'shop').slice(0, 2).map((l) => ` ${out(l, 'btn alt')}`).join('') : ''}`
+      const words = `<h1>${e(b.headline)}</h1>${b.sub ? `<p class="soft">${e(b.sub)}</p>` : '<p></p>'}${href && label ? `<a class="btn" href="${e(href)}">${e(label)}</a>` : ''}${page.slug === '' ? linksOf(content, ...(content.booking ? [] : (['booking'] as const)), 'shop').slice(0, 2).map((l) => ` ${out(l, 'btn alt')}`).join('') : ''}`
       return b.photo ? `<div class="w top"><div>${words}</div>${picture(b.photo, place, true)}</div>` : `<div class="w"><div class="top words"><div>${words}</div></div></div>`
     }
     case 'products': {
@@ -142,7 +144,7 @@ function block(b: SiteBlock, content: SiteContent, page: SitePage, place: Render
   }
 }
 
-function shell(content: SiteContent, place: RenderPlace, opts: { title: string; description: string; page: SitePage | null; index: boolean }, main: string): string {
+function shell(content: SiteContent, place: RenderPlace, opts: { title: string; description: string; page: SitePage | null; index: boolean; book?: boolean }, main: string): string {
   const look = lookOf(content.look, content.accent)
   const home = content.pages[0]
   const order = opts.page ? formHref(content, opts.page, place) : formHref(content, home, place)
@@ -153,10 +155,15 @@ function shell(content: SiteContent, place: RenderPlace, opts: { title: string; 
     ...home.blocks.flatMap((b) => (b.type === 'places' && others.length < SITE_NAV_MAX ? [`<a href="${opts.page?.slug === '' ? '' : e(place.page(''))}#places" class="jump">${e(b.title)}</a>`] : [])),
   ].join('')
   const ask = content.pages.flatMap((p) => p.blocks).find((b) => b.type === 'form')
+  const write = ask?.type === 'form' ? (ask.title.split(/\s+/).length <= 2 ? ask.title : 'Write to us') : null
+  // One filled button: booking, when people can; the form is then a plain link beside the pages.
+  const form = order && write && (content.booking ? { nav: `<a href="${e(order)}" class="jump">${e(write)}</a>`, pill: '' } : { nav: '', pill: `<a class="pill order" href="${e(order)}">${e(write)}</a>` })
+  const menu = `${nav}${form ? form.nav : ''}`
+  const book = content.booking ? `<a class="pill full" href="${e(place.page(BOOK_SLUG))}"${opts.book ? ' aria-current="page"' : ''}>${e(content.booking.button)}</a>` : ''
   const today = content.notice?.text.trim()
   return `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="${e(SITE_CSP.replace(/; frame-ancestors.*$/, ''))}"><title>${e(opts.title)}</title><meta name="description" content="${e(opts.description)}"><meta property="og:title" content="${e(opts.title)}"><meta property="og:description" content="${e(opts.description)}"><meta name="theme-color" content="${look.bg}"><meta name="format-detection" content="telephone=no">${opts.index && !place.preview ? '' : '<meta name="robots" content="noindex">'}<style>${css(look, place)}</style></head>
-<body>${today ? `<p class="note" role="note">${e(today)}</p>` : ''}<header><div class="w"><a class="name" href="${e(place.page(''))}">${e(content.name)}</a>${nav ? `<nav aria-label="Pages">${nav}</nav>` : ''}${order && ask?.type === 'form' ? `<a class="pill order" href="${e(order)}">${e(ask.title.split(/\s+/).length <= 2 ? ask.title : 'Write to us')}</a>` : ''}${content.phone ? `<a class="pill phone" href="${e(telOf(content.phone))}">Call</a>` : ''}</div></header>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="${e(SITE_CSP.replace(/; frame-ancestors.*$/, ''))}"><title>${e(opts.title)}</title><meta name="description" content="${e(opts.description)}"><meta property="og:title" content="${e(opts.title)}"><meta property="og:description" content="${e(opts.description)}"><meta name="theme-color" content="${look.bg}"><meta name="format-detection" content="telephone=no">${opts.index && !place.preview ? '' : '<meta name="robots" content="noindex">'}<style>${css(look, place)}${opts.book ? `\n${bookCss(look)}` : ''}</style></head>
+<body>${today ? `<p class="note" role="note">${e(today)}</p>` : ''}<header><div class="w"><a class="name" href="${e(place.page(''))}">${e(content.name)}</a>${menu ? `<nav aria-label="Pages">${menu}</nav>` : ''}${form ? form.pill : ''}${content.phone ? `<a class="pill phone" href="${e(telOf(content.phone))}">Call</a>` : ''}${book}</div></header>
 <main>${main}</main>
 <footer><div class="w"><span>${e(content.name)}</span>${linksOf(content, 'social').map((l) => out(l)).join('')}<span class="made">Made with Native Intelligence</span><a href="${e(place.report)}" rel="nofollow">Report this page</a></div></footer></body></html>
 `
@@ -167,6 +174,13 @@ export function renderPage(content: SiteContent, slug: string, place: RenderPlac
   const page = content.pages.find((p) => p.slug === slug)
   if (!page) return null
   return shell(content, place, { title: page.slug ? `${page.title} · ${content.name}` : content.name, description: page.description, page, index: true }, page.blocks.map((b) => block(b, content, page, place)).join('\n'))
+}
+
+/** The Book page without its middle, which is made at each visit (./booking/page.ts). Null: nothing can be booked here. */
+export function bookShell(content: SiteContent, place: RenderPlace): BookShell | null {
+  if (!content.booking) return null
+  const shellHtml = shell(content, place, { title: `Book a time · ${content.name}`, description: `Pick a time with ${content.name}.`, page: null, index: true, book: true }, BOOK_MARK)
+  return { shell: shellHtml, phone: content.phone && { text: content.phone.text, href: telOf(content.phone) }, links: content.booking.links }
 }
 
 /** After a form is sent. No promise of when. */
@@ -189,10 +203,12 @@ export interface SiteFile {
 export function renderFiles(content: SiteContent, report: string): SiteFile[] {
   const place: RenderPlace = { page: (s) => (s ? `/${s}` : '/'), photo: (id) => `/p/${id}.webp`, font: (n) => `/f/${n}.woff2`, form: FORM_PATH, report }
   const html = 'text/html; charset=utf-8'
+  const book = bookShell(content, place)
   return [
     ...content.pages.map((p) => ({ path: p.slug ? `/${p.slug}` : '/', type: html, body: renderPage(content, p.slug, place)! })),
     { path: '/thanks', type: html, body: renderThanks(content, place) },
     { path: '/try-again', type: html, body: renderTryAgain(content, place) },
+    ...(book ? [{ path: BOOK_PATH, type: BOOK_TYPE, body: JSON.stringify(book) }] : []),
   ]
 }
 

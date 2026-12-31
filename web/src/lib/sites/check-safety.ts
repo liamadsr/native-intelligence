@@ -76,6 +76,7 @@ export function wordsOf(content: SiteContent): string[] {
       }
     }
   }
+  if (content.booking) out.push(content.booking.button)
   return out.filter((t) => t.trim())
 }
 
@@ -106,9 +107,16 @@ export function safetyStop(content: SiteContent, address: string): SafetyStop | 
     const b = brand.replace(/[^a-z]/g, '')
     if (b.length >= 5 ? joined.includes(b) : joined === b) return brandStop(SPOKEN(brand))
   }
-  const words = wordsOf(content)
+  const said = wordsStop(wordsOf(content), true)
+  if (said) return said
+  if (content.links?.some((l) => !linkAllowed(l, content.from?.host))) return { reason: 'link', text: 'The page has a link to a place we don’t know. A website made here can link to your booking page, your map, your shop and your social pages.' }
+  return null
+}
+
+/** The same check for words a page shows that aren't in its version: what a booking link is called and asks (./booking). `named`: the first is the business's name. */
+export function wordsStop(words: readonly string[], named = false): SafetyStop | null {
   for (const [i, field] of words.entries()) {
-    const name = brandIn(field, i === 0)
+    const name = brandIn(field, named && i === 0)
     if (name) return brandStop(name)
   }
   for (const field of words) {
@@ -117,6 +125,5 @@ export function safetyStop(content: SiteContent, address: string): SafetyStop | 
     if (PAY.test(text)) return { reason: 'pay', text: 'The page asks people for a payment. A website made here can’t take one yet.' }
     if (LINK.test(text)) return { reason: 'link', text: 'The page has a web address in its words. A website made here can’t send people to another site.' }
   }
-  if (content.links?.some((l) => !linkAllowed(l, content.from?.host))) return { reason: 'link', text: 'The page has a link to a place we don’t know. A website made here can link to your booking page, your map, your shop and your social pages.' }
   return null
 }

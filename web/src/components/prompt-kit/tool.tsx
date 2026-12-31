@@ -128,6 +128,7 @@ const TOOL_LABELS: Record<string, string> = {
   find_website_address: 'Look for an address',
   stop_renewing_website_address: 'Stop renewing your address',
   change_my_website: 'Change your website',
+  change_website_booking: 'Set up booking on your website',
   restore_my_website: 'Bring back an earlier version',
   create_website_photo_link: 'Make a photo link',
   read_team_chat_poll: 'Read a poll',

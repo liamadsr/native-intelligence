@@ -24,7 +24,7 @@ import { syncOwn } from './own/address'
 import { removeAllPhotos } from './photos'
 import { photosOf, renderFiles, SITE_BASE, type SiteFile } from './render'
 import { addressRefused, businessOf, contentHash, countSiteEvents, getSiteByAddress, getSiteById, getVersion, isMaking, listPhotos, recordSiteEvent, SITES_BUCKET, todayIn, updateSite, versionOf, withOwner } from './store'
-import { SITE_LIMITS, type CustomerSite, type SaidYes, type SiteContent, type SiteVersion } from './types'
+import { BOOK_SLUG, SITE_LIMITS, type CustomerSite, type SaidYes, type SiteContent, type SiteVersion } from './types'
 
 export interface PublishDeps {
   hosting?: () => SiteHosting
@@ -73,7 +73,7 @@ export async function versionFiles(db: SupabaseClient, site: Pick<CustomerSite, 
   if (used.size) throw new Error('A photo on the page is gone')
   for (const name of ['serif', 'sans'] as const) files.push({ path: `/f/${name}.woff2`, type: 'font/woff2', body: new Uint8Array(await (deps.font ?? fontFile)(name)) })
   // The host fills in the address it is asked on (./hosting/serve.ts), so a site keeps its files when its address changes.
-  files.push({ path: '/sitemap.xml', type: 'application/xml; charset=utf-8', body: `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${content.pages.map((p) => `<url><loc>${SITE_BASE}/${p.slug}</loc></url>`).join('')}</urlset>\n` })
+  files.push({ path: '/sitemap.xml', type: 'application/xml; charset=utf-8', body: `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${[...content.pages.map((p) => p.slug), ...(content.booking ? [BOOK_SLUG] : [])].map((slug) => `<url><loc>${SITE_BASE}/${slug}</loc></url>`).join('')}</urlset>\n` })
   return files
 }
 

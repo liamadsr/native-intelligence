@@ -7,7 +7,7 @@ import { siteOfCode } from '@/lib/sites/links'
 import { actOnOld, OldActionBody } from '@/lib/sites/old/act'
 import { readOldView } from '@/lib/sites/old/view'
 import { addPhoto, photoTriesUsed, readPhotoPost } from '@/lib/sites/photos'
-import { previewPage } from '@/lib/sites/view'
+import { pagesOf, previewPage } from '@/lib/sites/view'
 
 type Ctx = { params: Promise<{ code: string }> }
 const GONE = 'This link has ended. Ask your agent for a new one.'
@@ -15,11 +15,12 @@ const GONE = 'This link has ended. Ask your agent for a new one.'
 export async function GET(request: NextRequest, { params }: Ctx): Promise<Response> {
   const { code } = await params
   try {
-    const site = await siteOfCode(getServiceClient(), code)
+    const db = getServiceClient()
+    const site = await siteOfCode(db, code)
     if (!site) return notFound(GONE)
-    const html = site.draft && previewPage(site.draft, request.nextUrl.searchParams.get('page') ?? '', (id) => `/api/w/${code}/photos/${id}`)
+    const html = site.draft && (await previewPage(db, site, site.draft, request.nextUrl.searchParams.get('page') ?? '', (id) => `/api/w/${code}/photos/${id}`))
     if (!html || !site.draft) return notFound('That page is gone.')
-    return NextResponse.json({ html, pages: site.draft.pages.map((p) => ({ slug: p.slug, title: p.slug ? p.title : 'Home' })) }, { headers: { 'cache-control': 'private, no-store' } })
+    return NextResponse.json({ html, pages: pagesOf(site.draft) }, { headers: { 'cache-control': 'private, no-store' } })
   } catch {
     return serverError('The page didn’t load.')
   }

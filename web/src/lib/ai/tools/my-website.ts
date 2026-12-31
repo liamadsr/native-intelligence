@@ -5,6 +5,8 @@ import { businessOwnerUserId } from '@/lib/customers/store'
 import { wrapUntrusted } from '@/lib/email/untrusted'
 import { plainWords } from '@/lib/sites/check-facts'
 import { siteUrl } from '@/lib/sites/hosting'
+import { changeBooking } from '@/lib/sites/booking/draft'
+import { readBookingView } from '@/lib/sites/booking/view'
 import { siteLink } from '@/lib/sites/links'
 import { restoreAsDraft, startWork } from '@/lib/sites/make'
 import { actOnOld } from '@/lib/sites/old/act'
@@ -18,7 +20,7 @@ import { connectOwn } from '@/lib/sites/own/address'
 import type { DomainView } from '@/lib/sites/own/types'
 import { readDomainView } from '@/lib/sites/own/view'
 import { addTold, businessOf, ensureSite, getSite, isMaking, listVersions } from '@/lib/sites/store'
-import { SITE_LIMITS } from '@/lib/sites/types'
+import { SITE_LIMITS, type CustomerSite } from '@/lib/sites/types'
 
 /**
  * The website we make and host for the business (src/lib/sites, migration
@@ -34,6 +36,7 @@ import { SITE_LIMITS } from '@/lib/sites/types'
  *   make_website_from_old writes the first version from what has a tick
  *   change_my_website     writes one change
  *   restore_my_website    an earlier version, or its front page, as the change
+ *   change_website_booking   lets people book a time on it, or stops that (762)
  *   create_website_photo_link  a page to look at it and add photos, no sign-in
  *
  * None of them puts anything online: the server asks the owner itself, once
@@ -41,9 +44,9 @@ import { SITE_LIMITS } from '@/lib/sites/types'
  * only when the owner said it, so their words are checked against what they
  * really wrote (`personWords`, from the verified turn, never from a model).
  */
-export const MY_WEBSITE_TOOL_NAMES = ['get_my_website', 'make_my_website', 'bring_in_old_website', 'choose_from_old_website', 'make_website_from_old', 'use_own_website_address', 'find_website_address', 'stop_renewing_website_address', 'change_my_website', 'restore_my_website', 'create_website_photo_link'] as const
+export const MY_WEBSITE_TOOL_NAMES = ['get_my_website', 'make_my_website', 'bring_in_old_website', 'choose_from_old_website', 'make_website_from_old', 'use_own_website_address', 'find_website_address', 'stop_renewing_website_address', 'change_my_website', 'restore_my_website', 'change_website_booking', 'create_website_photo_link'] as const
 /** The ones that only prepare: the card about putting it online is their hold, so a text turn doesn't hold them a second time. */
-export const MY_WEBSITE_PREPARE_TOOLS: ReadonlySet<string> = new Set(['make_my_website', 'bring_in_old_website', 'choose_from_old_website', 'make_website_from_old', 'use_own_website_address', 'change_my_website', 'restore_my_website', 'create_website_photo_link'])
+export const MY_WEBSITE_PREPARE_TOOLS: ReadonlySet<string> = new Set(['make_my_website', 'bring_in_old_website', 'choose_from_old_website', 'make_website_from_old', 'use_own_website_address', 'change_my_website', 'restore_my_website', 'change_website_booking', 'create_website_photo_link'])
 
 /** The quotes the person didn't write. Pure. */
 export function notTheirWords(quotes: readonly string[], personWords: readonly string[]): string[] {
@@ -101,6 +104,23 @@ function boughtForModel(h: HeldView) {
   }
 }
 
+/** What people can book on it. A link's title and place are the owner's own words. */
+async function bookingForModel(db: SupabaseClient, site: CustomerSite, userId: string) {
+  if (!site.draft) return {}
+  const b = await readBookingView(db, site, userId)
+  return {
+    booking: {
+      people_can_book_now: b.live,
+      ...(b.on !== b.live ? { waits_for_their_yes: b.on ? 'turning it on' : 'turning it off' } : {}),
+      page: b.url,
+      calendar: b.calendar ? (b.calendar.state === 'signed_out' ? 'needs signing in again: until then the page asks people which days suit them' : 'connected') : 'none connected: the page asks people which days suit them until one is, in Settings, Connectors',
+      can_be_booked: b.things.map((t) => ({ id: t.id, title: t.title, about: t.line, on_the_website: t.on, ...(t.blocked === 'off' ? { note: 'turned off as a booking link: update_booking_link turns it on' } : {}) })),
+      ...(b.first ? { would_make: `${b.first.title}, ${b.first.line}, ${b.hours}` } : {}),
+      emails_the_owner: b.email.on,
+    },
+  }
+}
+
 const theySaid = z
   .array(z.string().min(1).max(SITE_LIMITS.toldChars))
   .max(3)
@@ -146,6 +166,7 @@ export function createMyWebsiteTools(userId: string, db: SupabaseClient, workspa
           ...(domain ? { address: addressForModel(domain) } : {}),
           ...(buy.held ? { bought_address: boughtForModel(buy.held) } : {}),
           ...(buy.order && buy.order.state !== 'failed' ? { being_registered: buy.order.name } : {}),
+          ...(await bookingForModel(db, site, userId)),
           photos_page: 'create_website_photo_link',
           versions: versions.map((v) => ({ number: v.number, title: v.title, online: v.id === site.liveVersionId, last_online: v.onlineAt })),
         }
@@ -296,6 +317,26 @@ export function createMyWebsiteTools(userId: string, db: SupabaseClient, workspa
         if (no) return { success: false, error: no }
         const out = await restoreAsDraft(db, workspaceId, { number: version, frontOnly: front_page_only })
         return out.ok ? { success: true, message: 'It’s ready for them to look at, and they’re being asked for a yes. Nothing has changed online yet.' } : { success: false, error: out.error }
+      },
+    }),
+    change_website_booking: tool({
+      description:
+        'Let people book a time on the website you made for them ("can people book on my site?"), stop that, or change which things they can book. It adds a Book page with their free times and a button on every page. What can be booked are their booking links (ids in get_my_website, at most five, in the order given): create_booking_link makes another, update_booking_link changes its length, place, hours or questions, and that needs no change here. Leave links empty to use the ones they have; with none, the first is made from their business profile.',
+      inputSchema: z.object({
+        on: z.boolean(),
+        links: z.array(z.string().uuid()).max(SITE_LIMITS.bookable).describe('Every thing people can book, in order. Empty: as it is, or what they have'),
+        button: z.string().max(30).optional().describe('The words on the button, when they ask for other ones. “Book a time” otherwise'),
+      }),
+      execute: async ({ on, links, button }) => {
+        if (opts.unattended) return unattended
+        const no = await mayChange()
+        if (no) return { success: false, error: no }
+        const site = await getSite(db, workspaceId)
+        if (!site?.draft) return { success: false, error: 'They have no website from you yet. make_my_website writes one.' }
+        const out = await changeBooking(db, site, { links: on ? (links.length ? links : undefined) : null, ...(button ? { button } : {}) }, { userId })
+        if (!out.ok) return { success: false, error: out.error }
+        if (out.site.draftHash === site.draftHash && !out.online) return { success: true, message: 'It was like that already. Nothing changed.' }
+        return { success: true, message: `It’s ready to look at. Nothing has changed online yet: they’re being asked for a yes, so don’t ask that yourself.${out.site.stop ? ` It can’t go online as it is: ${out.site.stop.text}` : ''}` }
       },
     }),
     create_website_photo_link: tool({

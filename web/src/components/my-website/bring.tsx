@@ -114,25 +114,26 @@ function Have({ old, act, busy: working, canChange, onClose }: Props) {
           </section>
           <div className="flex flex-wrap items-stretch gap-4">
             <section className={card}>
-              <h2 className="text-base font-semibold leading-6">Make me a new one from it</h2>
+              <h2 className="text-base font-semibold leading-6">Keep it, and connect it</h2>
+              <p className="text-sm leading-[22px] text-muted-foreground">Your website stays where it is. The people it brings in come here.</p>
+              <ul className="flex flex-1 flex-col gap-1.5">
+                <Point>Its look, checkout, bookings and blog stay as they are</Point>
+                <Point>What people send with its form lands in Leads, once you connect the mailbox it goes to</Point>
+                <Point>Your agent can change words and prices, once you sign in{old.look.madeWith ? ` to ${old.look.madeWith}` : ''}</Point>
+                {!old.look.fitsPhone && <Point no>It won’t fit a phone unless its design changes there</Point>}
+              </ul>
+              <Pill variant="secondary" className="self-start" onClick={() => keepMine(old.look.madeWith, old.host)}>Keep mine</Pill>
+            </section>
+            <section className={card}>
+              <h2 className="text-base font-semibold leading-6">Get a new one from us</h2>
+              <p className="text-sm leading-[22px] text-muted-foreground">Your agent reads the old one and makes a new website here.</p>
               <ul className="flex flex-1 flex-col gap-1.5">
                 <Point>Your words, photos, prices and hours come over</Point>
-                <Point>You check what it found before anything is made</Point>
+                <Point>It fits a phone, and has a form and a Book page</Point>
                 <Point>The old one stays online until you move your address</Point>
                 <Point no>Checkout, member pages and the blog don’t come over</Point>
               </ul>
-              <Pill className="self-start" disabled={busy} onClick={() => void act({ do: 'read' })}>Make a new one</Pill>
-            </section>
-            <section className={card}>
-              <h2 className="text-base font-semibold leading-6">Keep it, and change it for me</h2>
-              <p className="text-sm leading-[22px] text-muted-foreground">{old.look.madeWith ? `It stays on ${old.look.madeWith}.` : 'It stays where it is.'} Your agent makes the changes there.</p>
-              <ul className="flex flex-1 flex-col gap-1.5">
-                <Point>You ask for a change, look at it and say yes</Point>
-                <Point>Checkout, bookings and the blog keep working</Point>
-                <Point>You sign in {old.look.madeWith ? `to ${old.look.madeWith} ` : ''}once, to let your agent in</Point>
-                <Point no>It keeps the look it has now</Point>
-              </ul>
-              <Pill variant="secondary" className="self-start" onClick={() => keepMine(old.look.madeWith, old.host)}>Keep mine</Pill>
+              <Pill variant="secondary" className="self-start" disabled={busy} onClick={() => void act({ do: 'read' })}>Make a new one</Pill>
             </section>
           </div>
         </>

@@ -215,6 +215,7 @@ describe('computeWorkRunCeiling', () => {
         'stop_renewing_website_address',
         'change_my_website',
         'restore_my_website',
+        'change_website_booking',
         'create_website_photo_link',
         // Custom vocabulary (migration 430): removing a word is a delete. (The
         // add/update tools are internal writes and refuse unattended runs themselves.)

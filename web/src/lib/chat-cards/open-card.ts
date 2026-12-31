@@ -451,6 +451,9 @@ export const PAGE_DEEP_LINK_PLACES: Readonly<Record<string, Readonly<Record<stri
   studio: { video: 'studio_video', studio_project: 'studio_project' },
 }
 
+/** A page's tabs its link may open on: `/account?page=website&tab=booking`, from the emails about bookings. */
+export const PAGE_DEEP_LINK_TABS: Readonly<Record<string, readonly string[]>> = { website: ['booking', 'address', 'versions'] }
+
 /** The Studio's link on one video, as get_studio_video hands it out. */
 export function studioVideoLink(videoId: string): string {
   return `${pageDeepLink('studio')}&video=${encodeURIComponent(videoId)}`

@@ -2,7 +2,7 @@
 
 /** The Website page before there is one: what goes on it, and the one button that makes it. */
 import * as React from 'react'
-import { Building2, CircleDot, Image as ImageIcon, Tag, type LucideIcon } from 'lucide-react'
+import { Building2, CalendarCheck, CircleDot, Image as ImageIcon, Tag, type LucideIcon } from 'lucide-react'
 import { AgentOrb } from '@/components/agent-orb/agent-orb'
 import { askInChat } from '@/lib/chat/ask-in-chat'
 import type { SiteView } from '@/lib/sites/view-types'
@@ -25,7 +25,7 @@ function Row({ icon: Icon, title, line, action }: { icon: LucideIcon; title: str
   )
 }
 
-export function SiteStart({ view, busy, inFront, onMake, onBring, onPhotos }: { view: SiteView; busy: boolean; inFront: boolean; onMake: () => void; onBring: () => void; onPhotos: () => void }) {
+export function SiteStart({ view, busy, inFront, onMake, onBring, onPhotos, onConnect }: { view: SiteView; busy: boolean; inFront: boolean; onMake: () => void; onBring: () => void; onPhotos: () => void; onConnect: () => void }) {
   const { start, canChange } = view
   const photos = start.photos
   const change = (label: string, run: () => void) => (canChange ? { label, run } : undefined)
@@ -45,6 +45,11 @@ export function SiteStart({ view, busy, inFront, onMake, onBring, onPhotos }: { 
           <Row icon={Building2} title={start.name} line={start.facts ?? 'Your name, your address and your hours'} action={change('Change', () => askInChat('Our address and hours are…'))} />
           <Row icon={Tag} title="What you sell" line={start.told.length ? start.told.join(' · ') : 'Tell your agent what it is and what it costs'} action={change(start.told.length ? 'Change' : 'Tell it', () => askInChat('We sell…, and it costs…'))} />
           <Row icon={CircleDot} title="What people do on it" line="They write to you with a short form. It lands in Leads." action={change('Change', () => askInChat('People should be able to…'))} />
+          {start.booking && (start.booking.calendar ? (
+            <Row icon={CalendarCheck} title="Booking" line={`A Book page for ${start.booking.things.join(', ')}, with times from your calendar`} action={change('Change', () => askInChat('People should be able to book…'))} />
+          ) : (
+            <Row icon={CalendarCheck} title="Booking" line="Your website starts with the form. With a calendar, people can pick a time too." action={change('Connect a calendar', onConnect)} />
+          ))}
           <Row icon={ImageIcon} title="Photos" line={photos ? `${photos} so far. Without any, the page is words and color.` : 'None yet. Without any, the page is words and color.'} action={change('Add photos', onPhotos)} />
         </ul>
       </div>
