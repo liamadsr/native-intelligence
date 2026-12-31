@@ -5,21 +5,21 @@
  */
 import { randomUUID } from 'node:crypto'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { extractAttachmentText } from '@/lib/attachments/extract-text'
 import { wrapUntrusted } from '@/lib/email/untrusted'
 import { inngest } from '@/lib/inngest/client'
 import type { GoogleBusinessProfile } from '@/lib/seo/local/view'
 import { GBP_PROFILE_KIND } from '@/lib/seo/local/businesses'
 import { getLiveSite } from '@/lib/website/store'
 import { notifyOwner } from '@/lib/website/approval'
-import { lacksPaidSeat } from '@/lib/billing/free-account.server'
-import { raiseSiteCard } from '../approval'
+import { isFreeAccountError, lacksPaidSeat } from '@/lib/billing/free-account.server'
+import { dropChange, raiseSiteCard } from '../approval'
 import { hostingReady } from '../hosting'
 import { siteLink } from '../links'
-import { startWork, type SiteWork } from '../make'
+import { startWork, why, type SiteWork } from '../make'
 import { needsProof } from '../publish'
 import { addPhoto } from '../photos'
-import { addTold, businessOf, countSiteEvents, ensureSite, getSite, getSiteById, isMaking, listPhotos, recordSiteEvent, updateSite, withOwner } from '../store'
+import { addTold, businessOf, countSiteEvents, ensureSite, getSite, getSiteById, isMaking, listPhotos, listVersions, recordSiteEvent, updateSite, withOwner } from '../store'
+import { photosOf } from '../render'
 import { SITE_LIMITS, SITE_NOTE_KIND, type CustomerSite } from '../types'
 import { run, type WriteDeps } from '../write'
 import type { OldDeps } from './fetch'
@@ -27,7 +27,7 @@ import { foundFrom, OldDraft, pickedWords, type GoogleListing } from './found'
 import { proveQuietly, type ProofDeps } from './proof'
 import { batches, lookAt, photosToTake, readSome, takePhotos, type PhotoToTake } from './read'
 import { parsePage } from './page'
-import { addPages, currentOld, dropOldPhotos, editFound, getOld, insertOld, listPages, updateOld } from './store'
+import { addPages, currentOld, dropOldPhotos, editFound, getOld, insertOld, listPages, oldIdOf, unproven, updateOld } from './store'
 import { OLD_LIMITS, type OldFound, type OldPhoto, type OldSite } from './types'
 
 export const OLD_WORK_EVENT = 'sites/old'
@@ -60,8 +60,23 @@ export async function startLook(db: SupabaseClient, args: { workspaceId: string;
   return { ok: true, old }
 }
 
+/** Takes out what an earlier press on Make brought over: what was picked from it, and its photos but those a page or a kept version shows. */
+async function takeOut(db: SupabaseClient, siteId: string, old: Pick<OldSite, 'id'>, keep: ReadonlySet<string> = new Set()): Promise<CustomerSite | null> {
+  const site = await getSiteById(db, siteId)
+  if (!site) return null
+  const brought = (await listPhotos(db, site.id)).filter((p) => oldIdOf(p.path) === old.id && !keep.has(p.path))
+  if (brought.length) {
+    const shown = new Set([site.draft, ...(await listVersions(db, site.id, 1000)).map((v) => v.content)].flatMap((c) => (c ? photosOf(c) : [])))
+    const gone = brought.filter((p) => !shown.has(p.id)).map((p) => p.id)
+    const { error } = gone.length ? await db.from('customer_site_photo').delete().eq('site_id', site.id).in('id', gone) : { error: null }
+    if (error) throw new Error(`old photos not taken out: ${error.message}`)
+  }
+  return site.told.some((t) => t.from === old.id) ? updateSite(db, site.id, { told: site.told.filter((t) => t.from !== old.id) }) : site
+}
+
 export async function setAside(db: SupabaseClient, old: OldSite): Promise<Did> {
   const saved = await updateOld(db, old.id, { state: 'aside', run_id: null, retry_at: null })
+  await takeOut(db, old.siteId, old)
   await dropOldPhotos(db, old).catch((err: unknown) => console.warn('[sites] old photos not dropped:', err instanceof Error ? err.message : err))
   return saved ? { ok: true, old: null } : no(MOVED)
 }
@@ -94,10 +109,12 @@ export async function stopReading(db: SupabaseClient, old: OldSite): Promise<Did
 /** An old website that didn't answer, asked again: by a press, or by the hourly pass. */
 export async function lookAgain(db: SupabaseClient, old: OldSite, deps: OldDeps = {}): Promise<Did> {
   const now = (deps.now ?? Date.now)()
+  const tries = old.tries + 1
+  // Counted first, so an address that can't be looked at isn't asked for ever.
+  if (old.state === 'down') await updateOld(db, old.id, { tries, retry_at: tries < OLD_LIMITS.tries ? retryAt(now) : null }, { states: ['down'] })
   const seen = await lookAt(old.url, deps)
   if (!seen.ok) return no(seen.error)
   if (seen.state === 'looked') await addPages(db, old.id, 0, seen.pages)
-  const tries = old.tries + 1
   const saved = await updateOld(db, old.id, { state: seen.state, ...(seen.state === 'looked' ? { url: seen.url, host: seen.host, look: seen.look, robots: seen.robots } : {}), tries, retry_at: seen.state === 'down' && tries < OLD_LIMITS.tries ? retryAt(now) : null }, { states: ['down', 'blocked'] })
   return saved ? { ok: true, old: saved } : no(MOVED)
 }
@@ -174,15 +191,22 @@ export async function doReading(db: SupabaseClient, work: OldWork, deps: RunDeps
         const site = await getSiteById(db, work.siteId)
         if (!site || (await getOld(db, work.oldId))?.runId !== work.runId) return null
         const owner = await withOwner(db, site)
-        return run(db, 'site_read', { userId: owner.ownerUserId, workspaceId: site.workspaceId }, OldDraft, wrapUntrusted(part, 'WEB') ?? '', deps)
+        try {
+          return await run(db, 'site_read', { userId: owner.ownerUserId, workspaceId: site.workspaceId }, OldDraft, wrapUntrusted(part, 'WEB') ?? '', deps)
+        } catch (err) {
+          // No AI to read with: trying again doesn't help, so it is said and not thrown.
+          if (isFreeAccountError(err) || err instanceof Response) return { cannot: why(err) }
+          throw err
+        }
       })
       if (!draft) return stop
+      if ('cannot' in draft) return await failed('looked', draft.cannot)
       drafts.push(draft as OldDraft)
     }
     return await step('found', async () => {
       const [old, site] = await Promise.all([getOld(db, work.oldId), getSiteById(db, work.siteId)])
       if (!old || !site || old.runId !== work.runId) return stop
-      const [pages, business, listing] = [await listPages(db, old.id), await businessOf(db, site.workspaceId, site.told), await listingOf(db, site.workspaceId, old.host)]
+      const [pages, business, listing] = [await listPages(db, old.id), await businessOf(db, site.workspaceId, await ownTold(db, site)), await listingOf(db, site.workspaceId, old.host)]
       const found = foundFrom({ drafts, pages, known: business.known, listing, photos, now: now() })
       const saved = await updateOld(db, old.id, { state: 'found', found, run_id: null }, { runId: work.runId })
       if (!saved) return stop
@@ -220,11 +244,13 @@ export async function makeFromOld(db: SupabaseClient, seen: CustomerSite, old: O
   if (isMaking(seen)) return no('Your website is being written right now. Try again when it’s ready.')
   const { found } = old
   if (!found.items.some((i) => i.on)) return no('Nothing has a tick. Tick what should come over first.')
-  let site = seen
-  for (const words of pickedWords(found)) site = await addTold(db, site, words)
+  // Made before, and stopped or failed: what they picked then makes room for what they picked now.
+  const ticked = found.photos.filter((p) => p.on)
+  let site = (await takeOut(db, seen.id, old, new Set(ticked.map((p) => p.path)))) ?? seen
+  for (const words of pickedWords(found)) site = await addTold(db, site, words, old.id)
   const have = await listPhotos(db, site.id)
   const room = SITE_LIMITS.photos - have.length
-  const take = found.photos.filter((p) => p.on && !have.some((h) => h.path === p.path)).slice(0, Math.max(0, room))
+  const take = ticked.filter((p) => !have.some((h) => h.path === p.path)).slice(0, Math.max(0, room))
   if (take.length) {
     const { error } = await db.from('customer_site_photo').insert(take.map((p) => ({ id: randomUUID(), site_id: site.id, workspace_id: site.workspaceId, path: p.path, width: p.width, height: p.height, color: p.color, note: p.note })))
     if (error) throw new Error(`photos not brought over: ${error.message}`)
@@ -241,6 +267,12 @@ export async function afterProof(db: SupabaseClient, seen: CustomerSite, deps: {
   if (site.status === 'online' && !site.change) return
   if (!(deps.ready ?? hostingReady)() || (await needsProof(db, site.id, site.draft)) || (await (deps.unpaid ?? lacksPaidSeat)(site.ownerUserId))) return
   await (deps.raise ?? raiseSiteCard)(db, site)
+}
+
+/** What the owner told us themselves, without what they only picked from a website nobody showed is theirs. */
+async function ownTold(db: SupabaseClient, site: CustomerSite): Promise<CustomerSite['told']> {
+  const foreign = await unproven(db, site.id, site.told.map((t) => t.from))
+  return site.told.filter((t) => !t.from || !foreign.has(t.from))
 }
 
 /** Whether they are signed in to this very website's builder. */
@@ -272,10 +304,11 @@ export async function asExample(db: SupabaseClient, site: CustomerSite, old: Old
   const pages = await listPages(db, old.id)
   const text = pages.flatMap((p) => [p.title, ...(p.data?.lines.filter((l) => l.startsWith('# ')) ?? [])]).join('\n')
   const kinds = SECTIONS.filter(([re]) => re.test(text)).map(([, name]) => name)
-  const said = kinds.length ? await addTold(db, site, `I’d like my website to have, when you know enough for it: ${kinds.join(', ')}.`) : site
+  // Nothing written or picked from it before stays: the page starts from what they told us.
+  if (site.draft?.from?.id === old.id) await (site.liveVersionId ? dropChange(db, site) : updateSite(db, site.id, { draft: null, origin: 'new' }, { draftHash: site.draftHash }))
   await setAside(db, old)
-  // Nothing written from it before stays: the page starts from what they told us.
-  const cleared = said.draft?.from?.id === old.id && !said.liveVersionId ? ((await updateSite(db, said.id, { draft: null, origin: 'new' }, { draftHash: said.draftHash })) ?? said) : said
+  const cleared = (await getSiteById(db, site.id)) ?? site
+  if (kinds.length) await addTold(db, cleared, `I’d like my website to have, when you know enough for it: ${kinds.join(', ')}.`)
   const out = await startWork(db, { workspaceId: cleared.workspaceId, userId: by.userId, ownerUserId: by.ownerUserId, again: true }, send)
   return out.ok ? { ok: true, old: null } : no(out.error)
 }
@@ -300,7 +333,7 @@ export async function addFiles(db: SupabaseClient, site: CustomerSite, old: OldS
       const p = parsePage(Buffer.from(f.bytes).toString('utf8'), old.url)
       if (p.lines.length) added.push({ url, title: p.title || title, state: 'read', kind: 'file', data: { lines: p.lines, images: [], links: p.links.slice(0, 200), forms: p.forms, signIn: p.signIn, shop: p.shop, date: p.date } })
     } else if (['pdf', 'txt', 'md', 'docx'].includes(ext)) {
-      const text = await extractAttachmentText(Buffer.from(f.bytes), ext).catch(() => null)
+      const text = await (await import('@/lib/attachments/extract-text')).extractAttachmentText(Buffer.from(f.bytes), ext).catch(() => null)
       let size = 0
       const lines = (text ?? '').split(/\n+/).map((l) => l.replace(/\s+/g, ' ').trim()).filter((l) => l.length > 1 && (size += l.length) < OLD_LIMITS.pageChars)
       if (lines.length) added.push({ url, title, state: 'read', kind: 'file', data: { lines, images: [], links: [], forms: 0, signIn: false, shop: false, date: null } })
@@ -322,9 +355,18 @@ export async function startBlog(db: SupabaseClient, site: CustomerSite, old: Old
   const runId = randomUUID()
   await updateOld(db, old.id, { run_id: runId })
   const saved = await editFound(db, old.id, (f) => ({ ...f, left: f.left.map((l) => (l.kind === 'blog' ? { ...l, done: true, line: 'Your agent is saving the words in Drive.' } : l)) }))
-  await send({ name: OLD_WORK_EVENT, id: `old-${runId}`, data: { siteId: site.id, oldId: old.id, runId, kind: 'blog', userId } })
+  try {
+    await send({ name: OLD_WORK_EVENT, id: `old-${runId}`, data: { siteId: site.id, oldId: old.id, runId, kind: 'blog', userId } })
+  } catch (err) {
+    console.error('[sites] blog not started:', err instanceof Error ? err.message : err)
+    await blogLine(db, old.id, BLOG_AGAIN, false)
+    return no('It didn’t start. Try again.')
+  }
   return saved ? { ok: true, old: saved } : no(MOVED)
 }
+
+const BLOG_AGAIN = 'The posts didn’t open. Try again.'
+const blogLine = (db: SupabaseClient, id: string, text: string, done: boolean) => editFound(db, id, (f) => ({ ...f, left: f.left.map((l) => (l.kind === 'blog' ? { ...l, line: text, done } : l)) }))
 
 export async function doBlog(db: SupabaseClient, work: OldWork, deps: RunDeps = {}): Promise<{ done: boolean; posts?: number }> {
   const step = deps.step ?? ((_: string, f: () => Promise<unknown>) => f() as never)
@@ -338,16 +380,19 @@ export async function doBlog(db: SupabaseClient, work: OldWork, deps: RunDeps = 
     const [old, site] = await Promise.all([getOld(db, work.oldId), getSiteById(db, work.siteId)])
     if (!old || !site) return { done: false }
     const posts = (await listPages(db, old.id)).filter((p) => p.kind === 'post' && p.data?.lines.length)
-    const line = async (text: string, done: boolean) => void (await editFound(db, old.id, (f) => ({ ...f, left: f.left.map((l) => (l.kind === 'blog' ? { ...l, line: text, done } : l)) })))
     const { data: member } = await db.from('member').select('id').eq('workspace_id', site.workspaceId).eq('user_id', work.userId).maybeSingle<{ id: string }>()
     if (!posts.length || !member) {
-      await line('The posts didn’t open. Try again.', false)
+      await blogLine(db, old.id, BLOG_AGAIN, false)
       return { done: false }
     }
     const content = posts.map((p) => [`## ${p.title}`, p.data!.date ?? '', ...p.data!.lines.filter((l) => l !== `# ${p.title}`).map((l) => (l.startsWith('# ') ? `### ${l.slice(2)}` : l)), p.url].filter(Boolean).join('\n\n')).join('\n\n')
     const { error } = await db.from('document').insert({ workspace_id: site.workspaceId, title: `The blog of ${old.host}`, content, created_by: member.id, last_edited_by: member.id, status: 'active', published_status: 'published', visibility: 'workspace' })
-    if (error) throw new Error(`blog not saved: ${error.message}`)
-    await line(`${posts.length} ${posts.length === 1 ? 'post is' : 'posts are'} in Drive, in “The blog of ${old.host}”.`, true)
+    if (error) {
+      console.error('[sites] blog not saved:', error.message)
+      await blogLine(db, old.id, 'The posts didn’t get saved. Try again.', false)
+      return { done: false }
+    }
+    await blogLine(db, old.id, `${posts.length} ${posts.length === 1 ? 'post is' : 'posts are'} in Drive, in “The blog of ${old.host}”.`, true)
     return { done: true, posts: posts.length }
   })
 }

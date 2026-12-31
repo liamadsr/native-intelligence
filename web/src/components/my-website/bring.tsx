@@ -80,7 +80,8 @@ function aboutIt({ look }: OldView): string {
   return `${pages}${look.madeWith ? `, made with ${look.madeWith}` : ''}.${wrong ? ` ${wrong}.` : ''}`
 }
 
-function Have({ old, act, busy, onClose }: Props) {
+function Have({ old, act, busy: working, canChange, onClose }: Props) {
+  const busy = working || !canChange
   const [url, setUrl] = React.useState(old?.host ?? '')
   React.useEffect(() => {
     if (old) setUrl(old.host)
@@ -98,7 +99,7 @@ function Have({ old, act, busy, onClose }: Props) {
         <label htmlFor="old-website" className="text-sm font-medium">Where is your website?</label>
         <div className="flex flex-wrap gap-2">
           <Input id="old-website" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="yourshop.com" inputMode="url" autoCapitalize="none" autoCorrect="off" spellCheck={false} maxLength={2048} className="h-9 min-w-[200px] flex-1" />
-          <Pill type="submit" variant={old ? 'secondary' : 'default'} disabled={busy || !url.trim()}>{busy ? 'Looking…' : old ? 'Look again' : 'Look at it'}</Pill>
+          <Pill type="submit" variant={old ? 'secondary' : 'default'} disabled={busy || !url.trim()}>{working ? 'Looking…' : old ? 'Look again' : 'Look at it'}</Pill>
           {!old && <Pill type="button" variant="ghost" onClick={onClose}>Not now</Pill>}
         </div>
       </form>

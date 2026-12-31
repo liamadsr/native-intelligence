@@ -33,9 +33,9 @@ export async function actOnOld(db: SupabaseClient, who: Who, action: OldAction):
   if (action.do === 'look') return startLook(db, { ...who, url: action.url })
   const site = await getSite(db, who.workspaceId)
   if (!site) return GONE
-  const now = await currentOld(db, site.id)
-  // Showing whose it is comes after the new one was made, too.
-  const old = now ?? (['proof', 'send_code', 'check_code', 'example'].includes(action.do) && site.draft?.from ? await getOld(db, site.draft.from.id) : null)
+  // Showing whose it is, or that it was only an example, is about the one the new website was made from, whatever they looked at since.
+  const from = ['proof', 'send_code', 'check_code', 'example'].includes(action.do) ? site.draft?.from : null
+  const old = from ? await getOld(db, from.id) : await currentOld(db, site.id)
   if (!old || old.siteId !== site.id) return GONE
   const proven = async (out: Proven): Promise<Did> => {
     if (!out.ok) return out

@@ -19,7 +19,7 @@ import { SITE_LIMITS } from '@/lib/sites/types'
  *
  *   get_my_website        where it stands, its versions, its address
  *   make_my_website       writes the first version
- *   read_old_website      reads the website they have (757), to make a new one from
+ *   bring_in_old_website      reads the website they have (757), to make a new one from
  *   choose_from_old_website  what comes over, and which of two answers is right
  *   make_website_from_old writes the first version from what has a tick
  *   change_my_website     writes one change
@@ -31,9 +31,9 @@ import { SITE_LIMITS } from '@/lib/sites/types'
  * only when the owner said it, so their words are checked against what they
  * really wrote (`personWords`, from the verified turn, never from a model).
  */
-export const MY_WEBSITE_TOOL_NAMES = ['get_my_website', 'make_my_website', 'read_old_website', 'choose_from_old_website', 'make_website_from_old', 'change_my_website', 'restore_my_website', 'create_website_photo_link'] as const
+export const MY_WEBSITE_TOOL_NAMES = ['get_my_website', 'make_my_website', 'bring_in_old_website', 'choose_from_old_website', 'make_website_from_old', 'change_my_website', 'restore_my_website', 'create_website_photo_link'] as const
 /** The ones that only prepare: the card about putting it online is their hold, so a text turn doesn't hold them a second time. */
-export const MY_WEBSITE_PREPARE_TOOLS: ReadonlySet<string> = new Set(['make_my_website', 'read_old_website', 'choose_from_old_website', 'make_website_from_old', 'change_my_website', 'restore_my_website', 'create_website_photo_link'])
+export const MY_WEBSITE_PREPARE_TOOLS: ReadonlySet<string> = new Set(['make_my_website', 'bring_in_old_website', 'choose_from_old_website', 'make_website_from_old', 'change_my_website', 'restore_my_website', 'create_website_photo_link'])
 
 /** The quotes the person didn't write. Pure. */
 export function notTheirWords(quotes: readonly string[], personWords: readonly string[]): string[] {
@@ -115,7 +115,7 @@ export function createMyWebsiteTools(userId: string, db: SupabaseClient, workspa
     make_my_website: tool({
       description:
         'Make a website for a business that has none ("I need a website"). It uses the business profile and what they told you. Before the first one, when you don’t know what they sell or what it costs, ask that in one short question, and send create_website_photo_link so they can add photos; then call this. ' +
-        'Prices, hours and claims are left off unless they said them. When they have a website already, ask whether they want a new one made from it (read_old_website) or keep it and have it changed where it is (connect_website).',
+        'Prices, hours and claims are left off unless they said them. When they have a website already, ask whether they want a new one made from it (bring_in_old_website) or keep it and have it changed where it is (connect_website).',
       inputSchema: z.object({ they_said: theySaid, start_over: z.boolean().optional().describe('Write the whole website again, when they ask for that') }),
       execute: async ({ they_said, start_over }) => {
         if (opts.unattended) return unattended
@@ -129,7 +129,7 @@ export function createMyWebsiteTools(userId: string, db: SupabaseClient, workspa
         return out.ok ? { success: true, message: `Their website is being written. ${writing}` } : { success: false, error: out.error }
       },
     }),
-    read_old_website: tool({
+    bring_in_old_website: tool({
       description:
         'Read the website a business already has, to make a new one from it. Give the address as they said it. It only looks: nothing changes there. Reading takes a few minutes; they’re told when it’s done. Then show them what was found (get_my_website) and let them take things out. Never for somebody else’s website: a new one can only be made from their own.',
       inputSchema: z.object({ address: z.string().min(3).max(300) }),

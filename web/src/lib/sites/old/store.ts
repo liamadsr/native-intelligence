@@ -96,7 +96,9 @@ export interface OldPatch {
 }
 /** Writes it, only while it is still that way (else null: it moved, and nothing was written). */
 export async function updateOld(db: SupabaseClient, id: string, patch: OldPatch, when: { runId?: string; states?: readonly OldState[]; updatedAt?: string } = {}): Promise<(OldSite & { updatedAt: string }) | null> {
-  let q = db.from('customer_site_import').update({ ...patch, updated_at: new Date().toISOString() }).eq('id', id)
+  // Always later than the one it is written over, also within a millisecond: that is how two edits at once are told apart.
+  const at = Math.max(Date.now(), when.updatedAt ? Date.parse(when.updatedAt) + 1 : 0)
+  let q = db.from('customer_site_import').update({ ...patch, updated_at: new Date(at).toISOString() }).eq('id', id)
   if (when.runId) q = q.eq('run_id', when.runId)
   if (when.states) q = q.in('state', [...when.states])
   if (when.updatedAt) q = q.eq('updated_at', when.updatedAt)
@@ -148,6 +150,22 @@ export const proofOf = (proofs: readonly Proof[], host: string): Proof | null =>
 
 /** Files in the site's own folder, so deleting the site deletes them too. */
 export const oldPhotoPath = (siteId: string, importId: string, n: number) => `${siteId}/old-${importId}-${n}.webp`
+
+/** Which old website a photo came from, by its file; null for the owner's own. */
+export const oldIdOf = (path: string): string | null => /\/old-([0-9a-f-]{36})-\d+\.webp$/.exec(path)?.[1] ?? null
+
+/** Of these old websites, those nobody showed are theirs: nothing of them may reach a page made from something else. */
+export async function unproven(db: SupabaseClient, siteId: string, ids: ReadonlyArray<string | null | undefined>, but?: string): Promise<Set<string>> {
+  const out = new Set<string>()
+  const ask = new Set(ids.filter((id): id is string => !!id && id !== but))
+  if (!ask.size) return out
+  const proofs = await listProofs(db, siteId)
+  for (const id of ask) {
+    const old = await getOld(db, id)
+    if (!old || !proofOf(proofs, old.host)) out.add(id)
+  }
+  return out
+}
 
 /** Photos of an old website that no website here uses. */
 export async function dropOldPhotos(db: SupabaseClient, old: Pick<OldSite, 'siteId' | 'found'>): Promise<void> {

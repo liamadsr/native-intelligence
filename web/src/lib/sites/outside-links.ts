@@ -47,3 +47,12 @@ export function linkAllowed(link: SiteLink, ownHost?: string | null): boolean {
   const bare = (h: string) => h.toLowerCase().replace(/^www\./, '')
   return link.kind === 'shop' && link.label === 'Shop online' && !!ownHost && bare(url.hostname) === bare(ownHost)
 }
+
+/** An address as it reads. Old websites have some that aren't valid ("%E9"): those stay as they are. */
+export function readable(url: string): string {
+  try {
+    return decodeURIComponent(url)
+  } catch {
+    return url
+  }
+}

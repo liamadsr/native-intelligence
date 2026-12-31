@@ -121,7 +121,7 @@ const TOOL_LABELS: Record<string, string> = {
   create_form_invites: 'Make invite links',
   get_my_website: 'Check your website',
   make_my_website: 'Make your website',
-  read_old_website: 'Read your old website',
+  bring_in_old_website: 'Read your old website',
   choose_from_old_website: 'Choose what comes over',
   make_website_from_old: 'Make your new website',
   change_my_website: 'Change your website',

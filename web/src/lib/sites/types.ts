@@ -212,6 +212,8 @@ export interface SiteMaking {
 export interface Told {
   text: string
   at: string
+  /** Picked from this old website (./old): it goes when that website is put aside. */
+  from?: string
 }
 
 /** A change written and not online yet. */

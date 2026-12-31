@@ -53,11 +53,13 @@ export async function getPage(start: string, deps: OldDeps, may: (url: string) =
   return { ok: false, why: 'gone' }
 }
 
-export async function getFile(url: string, maxBytes: number, deps: OldDeps): Promise<{ type: string; body: Uint8Array } | null> {
+/** A picture or a PDF, while `may` allows its address and each one it leads to. */
+export async function getFile(url: string, maxBytes: number, deps: OldDeps, may: (url: string) => boolean | Promise<boolean> = () => true): Promise<{ type: string; body: Uint8Array } | null> {
+  if (!(await may(url))) return null
   if (deps.fetchFile) return deps.fetchFile(url, maxBytes)
   if (!isCrawlableUrl(url)) return null
   try {
-    const got = await fetchPublicPage(url, { maxBytes, timeoutMs: 15_000, userAgent: CRAWL_USER_AGENT, accept: 'image/webp,image/jpeg,image/png,application/pdf' })
+    const got = await fetchPublicPage(url, { maxBytes, timeoutMs: 15_000, userAgent: CRAWL_USER_AGENT, mayFollow: may, accept: 'image/webp,image/jpeg,image/png,application/pdf' })
     return got.status === 200 && !got.truncated ? { type: got.contentType, body: got.body } : null
   } catch {
     return null

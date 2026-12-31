@@ -5,7 +5,6 @@
  * keeps programs out is left alone, and nothing here follows what a page says.
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { extractAttachmentText } from '@/lib/attachments/extract-text'
 import { AuditFailure } from '@/lib/seo/audit/failure'
 import { crawlFetch } from '@/lib/seo/audit/fetch'
 import { discoverUrls, parseRobotsTxt } from '@/lib/seo/audit/discovery'
@@ -16,17 +15,20 @@ import { cleanPhoto } from '../photos'
 import { SITES_BUCKET } from '../store'
 import { getFile, getPage, mayFrame, type Got, type OldDeps } from './fetch'
 import { kindOfUrl, madeWith, parsePage, type ParsedPage } from './page'
+import { readable } from '../outside-links'
 import { addPages, getOld, listPages, oldPhotoPath, robotsOf, savePage } from './store'
 import { OLD_LIMITS, type OldLook, type OldPage, type OldPageData, type OldPhoto, type OldState } from './types'
 
 const LOOK_MS = 12_000
 const ROBOTS_MAX = 200_000
 const KNOWN_MAX = 400
+/** What the table holds (757). Longer ones are filters and return links, never a page of their own. */
+const URL_MAX = 2048
 
 /** The same page however it is written: with or without its last slash. */
 const keyOf = (url: string) => url.replace(/\/(?:index\.(?:html?|php))?(?=$|\?)/i, '')
 const titleOf = (url: string): string => {
-  const last = decodeURIComponent(new URL(url).pathname.replace(/%(?![0-9a-f]{2})/gi, '')).split('/').filter(Boolean).pop() ?? ''
+  const last = readable(new URL(url).pathname).split('/').filter(Boolean).pop() ?? ''
   return last.replace(/\.\w+$/, '').replace(/[-_]+/g, ' ').trim().replace(/^./, (c) => c.toUpperCase()).slice(0, 80) || 'Front page'
 }
 /** "Weddings | Fernhill Flowers" is the page called Weddings. */
@@ -82,7 +84,7 @@ export async function lookAt(typed: string, deps: OldDeps = {}): Promise<LookedA
   const have = new Set([keyOf(got.url)])
   const add = async (url: string, title: string) => {
     const kind = isSameOrigin(url, origin) ? (/\.pdf$/i.test(new URL(url).pathname) ? 'file' : kindOfUrl(url)) : null
-    if (!kind || have.has(keyOf(url)) || pages.length >= KNOWN_MAX || !(await may(url))) return
+    if (!kind || url.length > URL_MAX || have.has(keyOf(url)) || pages.length >= KNOWN_MAX || !(await may(url))) return
     have.add(keyOf(url))
     const full = pages.filter((p) => p.state === 'waiting' || p.data).length >= OLD_LIMITS.pages
     pages.push({ url, title: title.slice(0, 80) || titleOf(url), state: kind === 'post' || full ? 'left' : 'waiting', kind, data: null })
@@ -113,7 +115,7 @@ export async function readSome(db: SupabaseClient, id: string, runId: string, un
   const may = async (url: string) => isSameOrigin(url, origin) && (await gate(url))
   const pages = await listPages(db, id)
   const have = new Set(pages.map((p) => keyOf(p.url)))
-  const waiting = (kind === 'post' ? pages.filter((p) => p.kind === 'post' && p.state === 'left').slice(0, OLD_LIMITS.posts) : pages.filter((p) => p.state === 'waiting'))
+  const waiting = (kind === 'post' ? pages.filter((p) => p.kind === 'post' && (p.state === 'left' || p.state === 'failed')).sort((a, b) => Number(a.state === 'failed') - Number(b.state === 'failed')).slice(0, OLD_LIMITS.posts) : pages.filter((p) => p.state === 'waiting'))
   let refused = 0
   let readable = kind === 'post' ? Infinity : pages.filter((p) => p.state !== 'left').length
   for (const [i, page] of waiting.entries()) {
@@ -121,8 +123,8 @@ export async function readSome(db: SupabaseClient, id: string, runId: string, un
     // Stop is felt within a page or two.
     if (i > 0 && i % 2 === 0 && (await getOld(db, id))?.runId !== runId) return { go: false }
     if (page.kind === 'file') {
-      const file = (await may(page.url)) ? await getFile(page.url, 10 * 1024 * 1024, deps) : null
-      const text = file?.type === 'application/pdf' ? await extractAttachmentText(Buffer.from(file.body), 'pdf').catch(() => null) : null
+      const file = (await may(page.url)) ? await getFile(page.url, 10 * 1024 * 1024, deps, may) : null
+      const text = file?.type === 'application/pdf' ? await (await import('@/lib/attachments/extract-text')).extractAttachmentText(Buffer.from(file.body), 'pdf').catch(() => null) : null
       const lines = (text ?? '').split(/\n+/).map((l) => l.replace(/\s+/g, ' ').trim()).filter((l) => l.length > 1)
       const data: OldPageData = { lines: clip(lines), images: [], links: [], forms: 0, signIn: false, shop: false, date: null }
       await savePage(db, id, page.n, file ? { state: isThin(data) ? 'thin' : 'read', data } : { state: 'failed', data: null })
@@ -140,7 +142,7 @@ export async function readSome(db: SupabaseClient, id: string, runId: string, un
         // Pages nothing listed: found on the way.
         const more: Array<Pick<OldPage, 'url' | 'title' | 'state' | 'kind' | 'data'>> = []
         for (const l of kind === 'post' ? [] : parsed.links) {
-          if (!/^https?:/.test(l.href) || !isSameOrigin(l.href, origin) || have.has(keyOf(l.href)) || have.size >= KNOWN_MAX) continue
+          if (l.href.length > URL_MAX || !/^https?:/.test(l.href) || !isSameOrigin(l.href, origin) || have.has(keyOf(l.href)) || have.size >= KNOWN_MAX) continue
           const what = /\.pdf$/i.test(new URL(l.href).pathname) ? 'file' : kindOfUrl(l.href)
           if (!what || !(await gate(l.href))) continue
           have.add(keyOf(l.href))
@@ -197,12 +199,16 @@ export async function takePhotos(db: SupabaseClient, id: string, runId: string, 
   const now = deps.now ?? Date.now
   const old = await getOld(db, id)
   if (!old || old.runId !== runId) return null
+  const { origin } = new URL(old.url)
+  const gate = createRobotsGate(parseRobotsTxt(origin, await robotsOf(db, id)))
+  // Its pictures may be kept elsewhere; what is on the website itself follows its robots.txt.
+  const may = async (url: string) => !isSameOrigin(url, origin) || (await gate(url))
   const photos: OldPhoto[] = []
   let i = from
   for (; i < list.length && now() < until; i += 4) {
     const got = await Promise.all(
       list.slice(i, i + 4).map(async (p, k): Promise<OldPhoto | null> => {
-        const file = await getFile(p.url, 12 * 1024 * 1024, deps)
+        const file = await getFile(p.url, 12 * 1024 * 1024, deps, may)
         const clean = file && /^image\//.test(file.type) ? await cleanPhoto(file.body) : null
         if (!clean || Math.min(clean.width, clean.height) < SMALL) return null
         const n = i + k

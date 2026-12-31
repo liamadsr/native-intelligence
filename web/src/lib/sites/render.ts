@@ -9,7 +9,7 @@
  * name, a phone or email, a message and a day. Pure.
  */
 import { lookOf, type Look } from './looks'
-import { linkAllowed } from './outside-links'
+import { linkAllowed, readable } from './outside-links'
 import type { Fact, PlaceItem, SiteBlock, SiteContent, SiteLink, SitePage } from './types'
 
 /** Stands for the site's own address in its map for search engines. */
@@ -107,7 +107,7 @@ const digits = (s: string): string[] => s.match(/\d{2,}/g) ?? []
 function mapOf(content: SiteContent, item: PlaceItem, places: readonly PlaceItem[]): SiteLink | null {
   const maps = linksOf(content, 'map')
   const [number] = digits(item.address?.text ?? '')
-  const says = (l: SiteLink) => digits(`${decodeURIComponent(l.url.replace(/%(?![0-9a-f]{2})/gi, ''))} ${l.near ?? ''}`)
+  const says = (l: SiteLink) => digits(`${readable(l.url)} ${l.near ?? ''}`)
   return maps.find((l) => number && says(l).includes(number)) ?? (places.length === 1 && maps.length === 1 ? maps[0] : null)
 }
 

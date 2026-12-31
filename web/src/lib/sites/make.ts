@@ -16,6 +16,7 @@ import { safetyStop } from './check-safety'
 import { hostingReady } from './hosting'
 import { siteLink } from './links'
 import { oldFor, oldUsed } from './old/make'
+import { oldIdOf, unproven } from './old/store'
 import { changeAddress, needsProof, withoutOldNotice } from './publish'
 import { addressFrom, businessOf, contentHash, countSiteEvents, ensureSite, getSite, getSiteById, isMaking, listPhotos, listVersions, recordSiteEvent, todayIn, updateSite, withOwner } from './store'
 import { SITE_LIMITS, SITE_NOTE_KIND, type CustomerSite, type Fact, type MakingStep, type SiteContent } from './types'
@@ -74,7 +75,7 @@ export async function stopWork(db: SupabaseClient, site: CustomerSite): Promise<
 }
 
 /** What to say when a run failed, in plain words. */
-function why(err: unknown): string {
+export function why(err: unknown): string {
   if (isFreeAccountError(err)) return 'Your agent needs a plan, or your own ChatGPT, to write a website.'
   // The usage check answers with a Response (src/lib/ai/auth.ts).
   if (err instanceof Response) return err.status === 429 ? 'Your agent can’t write right now: its AI for this month is used up, or it needs a plan.' : 'We couldn’t check your plan just now. Try again in a minute.'
@@ -131,8 +132,14 @@ export async function doWork(db: SupabaseClient, work: SiteWork, deps: WorkDeps 
     return true
   }
   try {
-    const [business, photos, old] = await Promise.all([businessOf(db, site.workspaceId, site.told), listPhotos(db, site.id), oldFor(db, work.kind === 'change' ? site.draft?.from?.id : work.oldId)])
-    const args: WriteArgs = { userId: site.ownerUserId, workspaceId: site.workspaceId, name: business.name, nameKnown: business.nameKnown, known: { ...withKept(business.known, site.draft), ...(old ? { old: old.words } : {}) }, timeZone: business.timeZone, photos }
+    const oldId = work.kind === 'change' ? site.draft?.from?.id : work.oldId
+    const [allPhotos, old] = await Promise.all([listPhotos(db, site.id), oldFor(db, oldId)])
+    // What came from another old website, which nobody showed is theirs, stays out: its photos, and what was picked from it.
+    const foreign = await unproven(db, site.id, [...allPhotos.map((p) => oldIdOf(p.path)), ...site.told.map((t) => t.from), site.draft?.from?.id], oldId)
+    const isForeign = (id: string | null | undefined) => !!id && foreign.has(id)
+    const photos = allPhotos.filter((p) => !isForeign(oldIdOf(p.path)))
+    const business = await businessOf(db, site.workspaceId, site.told.filter((t) => !isForeign(t.from)))
+    const args: WriteArgs = { userId: site.ownerUserId, workspaceId: site.workspaceId, name: business.name, nameKnown: business.nameKnown, known: { ...withKept(business.known, isForeign(site.draft?.from?.id) ? null : site.draft), ...(old ? { old: old.words } : {}) }, timeZone: business.timeZone, photos }
     let content: SiteContent
     let change: CustomerSite['change'] = null
     let removed: string[]

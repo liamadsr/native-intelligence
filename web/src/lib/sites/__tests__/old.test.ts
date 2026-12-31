@@ -2,19 +2,21 @@ import sharp from 'sharp'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { actOnOld } from '../old/act'
 import { afterProof, doBlog, doReading, oldPass, startBlog, startReading, type OldWork, type RunDeps } from '../old/bring'
-import { oldWords, weekOf } from '../old/found'
+import { oldWords, pickedWords, weekOf } from '../old/found'
+import { getFile } from '../old/fetch'
 import { parsePage } from '../old/page'
 import { batches, lookAt, photosToTake, readSome } from '../old/read'
 import { currentOld, getOld, insertOld, listPages, updateOld } from '../old/store'
-import type { OldSite } from '../old/types'
+import type { OldFound, OldSite } from '../old/types'
 import { whereItWent } from '../old/went'
-import { doWork, type SiteWork, type WorkDeps } from '../make'
+import { doWork, startWork, type SiteWork, type WorkDeps } from '../make'
 import { whole } from '../write'
 import { needsProof, putDraftOnline } from '../publish'
 import { renderPage } from '../render'
-import { getSite, listPhotos } from '../store'
+import { getSite, listPhotos, updateSite } from '../store'
 import type { CustomerSite, SiteDraft } from '../types'
 import { ANA, content, sitesDb, WS } from './fixtures'
+import { listSearchConsoleSites } from '@/lib/seo/google/source'
 import { crawl, HOST, PAGES, read } from './old-site'
 
 vi.mock('../card', () => ({ closeSiteCard: vi.fn(async () => undefined) }))
@@ -260,6 +262,139 @@ describe('whose website it is', () => {
     expect(after.told.at(-1)!.text).toMatch(/^I’d like my website to have/)
     expect(JSON.stringify(after.told)).not.toContain('mother')
     expect(site.id).toBe(after.id)
+  })
+})
+
+describe('what was picked and brought over can be taken out again', () => {
+  const texts = async () => (await getSite(db, WS))!.told.map((t) => t.text)
+  const pick = async (old: OldSite, n: number) => actOnOld(db, who, { do: 'answer', question: old.found!.questions[0].id, pick: n })
+  /** The run was stopped: they are back at the choices. */
+  const stopped = async () => void (await updateSite(db, 's', { making: null, status: 'new' }))
+
+  it('an example keeps no price, no photo and no draft of it', async () => {
+    const { old } = await readIt()
+    await pick(old, 1)
+    await actOnOld(db, who, { do: 'make' })
+    expect(await listPhotos(db, 's')).toHaveLength(2)
+    const work = sent.at(-1)!.data as SiteWork
+    await doWork(db, work, { run: async () => ({ object: draft() }), onPlan: async () => false, raise: async () => 'c', tell, unpaid: async () => false, ready: () => true } as unknown as WorkDeps)
+    expect((await getSite(db, WS))!.draft?.from?.id).toBe(old.id)
+    expect(await actOnOld(db, who, { do: 'example' })).toMatchObject({ ok: true })
+    expect((await texts()).join()).not.toContain('32')
+    expect(await listPhotos(db, 's')).toEqual([])
+    expect((await getSite(db, WS))!.draft).toBeNull()
+  })
+  it('a run from nothing never sees what came from a website nobody showed is theirs', async () => {
+    const { old } = await readIt()
+    await pick(old, 1)
+    await actOnOld(db, who, { do: 'make' })
+    await stopped()
+    await startWork(db, { ...who, again: true }, async (e) => void sent.push(e))
+    let message = ''
+    await doWork(db, sent.at(-1)!.data as SiteWork, { run: async (a: { message: string }) => ((message = a.message), { object: draft() }), onPlan: async () => false, raise: async () => 'c', tell, unpaid: async () => false, ready: () => true } as unknown as WorkDeps)
+    expect(message).not.toBe('')
+    expect(message).not.toMatch(/\$32|Peonies in a vase/)
+  })
+  it('a second Make goes by the second choices', async () => {
+    const { old } = await readIt()
+    await pick(old, 1)
+    await actOnOld(db, who, { do: 'make' })
+    await stopped()
+    await pick(old, 0)
+    await actOnOld(db, who, { do: 'tick', photo: old.found!.photos.find((p) => p.on)!.id, on: false })
+    await actOnOld(db, who, { do: 'make' })
+    expect(await texts()).toEqual([])
+    expect(await listPhotos(db, 's')).toHaveLength(1)
+  })
+  it('an answer about something they took out says nothing', async () => {
+    const { old } = await readIt()
+    await pick(old, 1)
+    const found = (await getOld(db, old.id))!.found!
+    expect(pickedWords(found)).toEqual(['Market Bunch $32'])
+    expect(pickedWords({ ...found, items: found.items.map((i) => ({ ...i, on: false })) })).toEqual([])
+  })
+  it('proof and "an example" are about the one the draft was made from, whatever they look at now', async () => {
+    const { site, old } = await make()
+    await insertOld(db, { siteId: site.id, userId: ANA, url: 'https://other.example/', host: 'other.example', state: 'looked', look: old.look, robots: null, retryAt: null, pages: [] })
+    const google = vi.mocked(listSearchConsoleSites)
+    google.mockResolvedValue({ accounts: [{}], options: [{ site_url: 'sc-domain:other.example', permission_level: 'siteOwner' }] } as never)
+    expect(await actOnOld(db, who, { do: 'proof', how: 'google' })).toMatchObject({ ok: false })
+    google.mockResolvedValue({ accounts: [{}], options: [{ site_url: 'sc-domain:fernhillflowers.example', permission_level: 'siteOwner' }] } as never)
+    expect(await actOnOld(db, who, { do: 'proof', how: 'google' })).toMatchObject({ ok: true })
+    expect(await needsProof(db, site.id, site.draft!)).toBeNull()
+  })
+})
+
+describe('what the owner said is wrong', () => {
+  const found = (over: Partial<OldFound>): OldFound => ({ name: 'Fernhill', items: [], photos: [], questions: [], left: [], ...over }) as unknown as OldFound
+  const said = (id: string, words: string) => ({ id, page: 1, about: 'Peonies', words })
+  const pages = [{ n: 1, title: 'Shop' }]
+  it('is left out of answers to questions, other pages and words without a dollar sign', () => {
+    const items = [
+      { id: 'a', kind: 'questions', on: true, title: '', line: '', where: '', sayings: [said('q1', 'How much are peonies? Peonies are $58.'), said('q2', 'Do you deliver? Yes, in town.')] },
+      { id: 'b', kind: 'words', on: true, title: '', line: '', where: '', sayings: [said('w1', 'We love peonies. A bunch is 58 dollars. Come and see. It cost $158 once.')] },
+    ]
+    const q = { id: 'p', title: 'Peonies', line: '', saying: 'x', pick: 0, options: [{ text: '$54', from: 'site', says: '' }, { text: '$58', from: 'page', says: '' }] }
+    const out = oldWords(found({ items, questions: [q] } as never), pages)
+    expect(out).not.toMatch(/\b58\b/)
+    expect(out).toContain('We love peonies. Come and see. It cost $158 once.')
+    expect(out).toContain('Do you deliver? Yes, in town.')
+  })
+  it('hours the owner corrected don’t come back in a sentence', () => {
+    const items = [{ id: 'b', kind: 'words', on: true, title: '', line: '', where: '', sayings: [said('w1', 'We make wreaths. We’re open Sundays. Doors open at 8 am.')] }]
+    const q = { id: 'h', title: 'Sunday', line: '', saying: 'x', pick: 1, week: { place: 'Elm Street', site: {}, google: {} }, options: [{ text: 'Open', from: 'site', says: '' }, { text: 'Closed', from: 'google', says: '' }] }
+    const out = oldWords(found({ items, questions: [q] } as never), pages)
+    expect(out).toContain('We make wreaths.')
+    expect(out).not.toMatch(/Sundays|8 am/)
+  })
+})
+
+describe('old websites that are written badly', () => {
+  it('reads past an address that isn’t valid, and one that never ends', async () => {
+    const web = crawl({ '/about-us/': { status: 200, body: `<html><title>About Us</title><body><p>${'We make every bouquet by hand. '.repeat(10)}</p><a href="/caf%E9/">x</a><a href="/list?back=${'a'.repeat(3000)}">y</a></body></html>` } })
+    const { old } = await readIt(web)
+    expect(old.state).toBe('found')
+    const urls = (await listPages(db, old.id)).map((p) => p.url)
+    expect(urls.some((u) => u.includes('caf%E9'))).toBe(true)
+    expect(Math.max(...urls.map((u) => u.length))).toBeLessThan(2049)
+    const map = content({ links: [{ kind: 'map', label: 'Open the map', url: 'https://maps.google.com/?q=caf%E9' }] } as never)
+    expect(() => renderPage(map, '', { page: (s) => `/${s}`, photo: (id) => id, font: (n) => n, form: '/s', report: '/r' })).not.toThrow()
+  })
+  it('takes no picture robots.txt keeps out, and follows no file to one', async () => {
+    const asked: string[] = []
+    const may = (url: string) => !url.includes('/private/')
+    const d = { fetchFile: async (url: string) => (asked.push(url), { type: 'image/jpeg', body: picture }) }
+    expect(await getFile(`https://${HOST}/private/a.jpg`, 1000, d, may)).toBeNull()
+    expect(await getFile(`https://${HOST}/a.jpg`, 1000, d, may)).not.toBeNull()
+    expect(asked).toEqual([`https://${HOST}/a.jpg`])
+  })
+  it('stops asking a website that answers with nothing, too', async () => {
+    const { old } = await looked()
+    await updateOld(db, old.id, { state: 'down', retry_at: '2026-12-30T00:00:00.000Z' })
+    await oldPass(db, deps(crawl({ '*': { status: 404 } })))
+    const after = (await getOld(db, old.id))!
+    expect(after.tries).toBe(1)
+    expect(after.retryAt).not.toBe('2026-12-30T00:00:00.000Z')
+  })
+  it('can save the blog again after it didn’t start or didn’t open', async () => {
+    const { site, old, web } = await readIt()
+    expect(await startBlog(db, site, old, ANA, async () => { throw new Error('away') })).toMatchObject({ ok: false })
+    const again = (await getOld(db, old.id))!
+    expect(again.found!.left.find((l) => l.kind === 'blog')!.done).toBeFalsy()
+    let work: OldWork | null = null
+    const go = async (o: OldSite) => startBlog(db, site, o, ANA, async (e) => void (work = e.data))
+    tables.member[0].id = 'm1'
+    await go(again)
+    expect(await doBlog(db, work!, deps(crawl({ '/blog/spring-is-here/': { status: 404 } })))).toEqual({ done: false })
+    await go((await getOld(db, old.id))!)
+    expect(await doBlog(db, work!, deps(web))).toEqual({ done: true, posts: 1 })
+  })
+  it('says there is no AI to read with, instead of asking to try again', async () => {
+    const at = await looked()
+    let work: OldWork | null = null
+    await startReading(db, at.site, at.old, ANA, async (e) => void (work = e.data))
+    await doReading(db, work!, { ...deps(at.web), run: async () => { throw new Response(null, { status: 429 }) } } as unknown as RunDeps)
+    expect(told()).toContain('its AI for this month is used up')
   })
 })
 

@@ -266,9 +266,10 @@ export function MyWebsitePage({ inFront, tab, onTab, onLeads, onPlans }: MyWebsi
   // The two side by side, until the new one is online.
   const beside = !looking && !!view?.from && !!site?.draftHash && !site.making && site.status !== 'online'
   const went = useWent(beside, site?.draftHash ?? '')
+  const making = !!site?.making
   React.useEffect(() => {
     setBringing(null)
-  }, [old?.id, !!site?.making])
+  }, [old?.id, making])
   const inBring = (bringing ?? !!old) && !site?.making && site?.status !== 'taken_down'
   const close = (open: boolean) => !open && setDialog(null)
 
@@ -283,6 +284,8 @@ export function MyWebsitePage({ inFront, tab, onTab, onLeads, onPlans }: MyWebsi
   } else if (inBring) {
     const doOld = (a: OldAction) => act({ action: 'old', old: a })
     body = (
+      <>
+      {site?.said && <div className="px-[22px] pt-4 max-md:px-4"><NoteCard title="Your agent needs a word">{site.said}</NoteCard></div>}
       <BringIn
         old={old}
         act={doOld}
@@ -295,6 +298,7 @@ export function MyWebsitePage({ inFront, tab, onTab, onLeads, onPlans }: MyWebsi
         onFresh={() => void doOld({ do: 'aside' }).then((ok) => ok && setBringing(false))}
         onFiles={sendFiles}
       />
+      </>
     )
   } else if (!site || (!pages.length && !site.making && site.status !== 'taken_down')) {
     body = <SiteStart view={view} inFront={inFront} busy={busy === 'make'} onMake={() => void act({ action: 'make' })} onBring={() => setBringing(true)} onPhotos={() => setDialog('photos')} />

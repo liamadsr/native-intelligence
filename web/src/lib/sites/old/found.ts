@@ -313,17 +313,42 @@ export function leftFrom(pages: readonly OldPage[]): OldLeft[] {
 
 // ── What the owner kept ──────────────────────────────────────────────────────
 
+const HOURS = /\b\d{1,2}(?::\d\d)?\s*(?:am|pm|a\.m|p\.m)\b|\b(?:open|close[sd]?|hours)\b.*\b(?:mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?|sun)(?:day)?s?\b|\b(?:mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?|sun)(?:day)?s?\b.*\b(?:open|close[sd]?|hours)\b/i
+/** Whether words repeat an answer the owner didn't pick: that price, that phone number, or hours at all when the website's are wrong. */
+function wrongSaid(found: OldFound): (words: string) => boolean {
+  const prices: RegExp[] = []
+  const phones: string[] = []
+  let hours = false
+  for (const q of found.questions) {
+    if (q.week) {
+      hours ||= q.options[q.pick]?.from !== 'site'
+      continue
+    }
+    for (const o of q.options.filter((o, i) => i !== q.pick && (o.from === 'site' || o.from === 'page'))) {
+      const digits = o.text.replace(/\D/g, '')
+      const n = amount(o.text)
+      if (digits.length >= 7 && !/[$€£]/.test(o.text)) phones.push(digits.slice(-10))
+      else if (n !== null) {
+        const at = String(n).replace('.', '\\.')
+        prices.push(new RegExp(`(?:[$€£]|\\b(?:usd|eur|gbp)\\b)\\s?${at}(?![\\d.]*[1-9])|(?<![\\d.,])${at}(?:\\.0+)?\\s?(?:dollars?|bucks|euros?|pounds|usd|eur|gbp|[€£])`, 'i'))
+      }
+    }
+  }
+  return (words) => prices.some((p) => p.test(words)) || (hours && HOURS.test(words)) || phones.some((p) => words.replace(/\D/g, '').includes(p))
+}
+
 /** The old website's words as the writer gets them, page by page: only what has a tick, without what the owner said is wrong. */
 export function oldWords(found: OldFound, pages: ReadonlyArray<Pick<OldPage, 'n' | 'title'>>): string {
   const wrong = new Map(found.questions.filter((q) => q.options[q.pick]?.from !== 'site').map((q) => [q.saying, q]))
-  const amounts = [...wrong.values()].flatMap((q) => q.options.filter((o, i) => i !== q.pick && o.from === 'site' && /[$€£]?\d/.test(o.text)).map((o) => ({ about: q.title, n: amount(o.text) })))
+  const says = wrongSaid(found)
+  // A sentence that repeats what the owner said is wrong goes, wherever it stands; a question and its answer go together.
+  const right = (words: string, whole: boolean) => (whole ? (says(words) ? '' : words) : words.split(/(?<=[.!?])\s+/).filter((x) => !says(x)).join(' '))
   const byPage = new Map<number, string[]>()
   const add = (n: number, words: string) => byPage.set(n, [...(byPage.get(n) ?? []), words])
   for (const item of found.items.filter((i) => i.on)) {
     for (const s of item.sayings) {
       if (item.kind !== 'words' && wrong.has(s.id)) continue
-      // A sentence that repeats a price the owner said is old goes too.
-      const words = item.kind === 'words' ? s.words.split(/(?<=[.!?])\s+/).filter((x) => !amounts.some((a) => a.n !== null && new RegExp(`[$€£]\\s?${String(a.n).replace('.', '\\.')}(?![\\d.]*[1-9])`).test(x))).join(' ') : s.words
+      const words = item.kind === 'prices' || item.kind === 'places' ? s.words : right(s.words, item.kind !== 'words')
       if (words) add(s.page, item.kind === 'words' ? `${s.about}: ${words}` : words)
     }
     for (const r of item.reviews ?? []) add(r.page, `A customer wrote: "${r.words}" ${r.who}`)
@@ -335,9 +360,11 @@ export function oldWords(found: OldFound, pages: ReadonlyArray<Pick<OldPage, 'n'
 export function pickedWords(found: OldFound): string[] {
   const out: string[] = []
   const weeks = new Map<string, NonNullable<OldQuestion['week']>>()
+  const kept = new Set(found.items.filter((i) => i.on).flatMap((i) => i.sayings.map((s) => s.id)))
   for (const q of found.questions) {
     const o: OldAnswer | undefined = q.options[q.pick]
-    if (!o) continue
+    // About something they took out: it says nothing any more.
+    if (!o || !kept.has(q.saying)) continue
     // Several days of one place are one line.
     if (q.week) {
       if (o.from === 'google') weeks.set(q.saying, { ...q.week, site: { ...(weeks.get(q.saying) ?? q.week).site, ...q.week.google } })

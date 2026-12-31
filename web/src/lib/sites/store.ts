@@ -167,10 +167,10 @@ export async function updateSite(db: SupabaseClient, id: string, patch: SitePatc
 }
 
 /** Keeps what the owner said, newest last: the page's facts are checked against it. */
-export async function addTold(db: SupabaseClient, site: CustomerSite, words: string): Promise<CustomerSite> {
+export async function addTold(db: SupabaseClient, site: CustomerSite, words: string, from?: string): Promise<CustomerSite> {
   const text = words.replace(/\s+\n/g, '\n').trim().slice(0, SITE_LIMITS.toldChars)
   if (!text || site.told.at(-1)?.text === text) return site
-  return (await updateSite(db, site.id, { told: [...site.told, { text, at: new Date().toISOString() }].slice(-SITE_LIMITS.told) })) ?? site
+  return (await updateSite(db, site.id, { told: [...site.told, { text, at: new Date().toISOString(), ...(from ? { from } : {}) }].slice(-SITE_LIMITS.told) })) ?? site
 }
 
 export async function listVersions(db: SupabaseClient, siteId: string, limit = 30): Promise<SiteVersion[]> {

@@ -19,7 +19,7 @@ import { safetyStop } from './check-safety'
 import { fontFile } from './fonts'
 import { hostingReady, siteHosting, siteUrl } from './hosting'
 import type { SiteHosting } from './hosting/types'
-import { getOld, listProofs, proofOf } from './old/store'
+import { getOld, listProofs, oldIdOf, proofOf } from './old/store'
 import { removeAllPhotos } from './photos'
 import { photosOf, renderFiles, SITE_BASE, type SiteFile } from './render'
 import { addressRefused, businessOf, contentHash, countSiteEvents, getSiteByAddress, getSiteById, getVersion, isMaking, listPhotos, recordSiteEvent, SITES_BUCKET, todayIn, updateSite, versionOf, withOwner } from './store'
@@ -79,7 +79,7 @@ export async function versionFiles(db: SupabaseClient, site: Pick<CustomerSite, 
 /** The old website whose words or photos this content has while nobody showed it is theirs, or null. */
 export async function needsProof(db: SupabaseClient, siteId: string, content: SiteContent): Promise<string | null> {
   const used = new Set(photosOf(content))
-  const from = new Set((await listPhotos(db, siteId)).flatMap((p) => (used.has(p.id) ? (/\/old-([0-9a-f-]{36})-\d+\.webp$/.exec(p.path)?.[1] ?? []) : [])))
+  const from = new Set((await listPhotos(db, siteId)).flatMap((p) => (used.has(p.id) ? (oldIdOf(p.path) ?? []) : [])))
   const hosts = new Set(content.from ? [content.from.host] : [])
   for (const id of from) {
     const old = await getOld(db, id)
