@@ -19,7 +19,7 @@ import {
   useRef,
   useState,
 } from 'react'
-import { OPEN_CARD_EVENT, PAGE_DEEP_LINK_PARAM, PAGE_DEEP_LINK_PLACES, cardForTarget, parseOpenCardRequest, type OpenCardRequest } from '@/lib/chat-cards/open-card'
+import { MEETING_LINK_PARAM, MEETING_LINK_START, OPEN_CARD_EVENT, PAGE_DEEP_LINK_PARAM, PAGE_DEEP_LINK_PLACES, cardForTarget, meetingLinkTarget, parseOpenCardRequest, type OpenCardRequest } from '@/lib/chat-cards/open-card'
 import { takeExportFromAddress } from '@/components/studio/ui/export-arrival'
 import { useSwitchWorkspace, useWorkspaceId } from '@/app/account/workspace-switcher'
 import { toast } from '@/lib/toast'
@@ -104,6 +104,9 @@ export function deepLinkCard(params: URLSearchParams): { param: string; also?: s
     // The seed is where inside the card it starts (a flow's editor).
     return { param, request: { spec: card.spec, from: 'link', ...(card.seed ? { seed: card.seed } : {}), ...(workspaceId ? { workspaceId } : {}) } }
   }
+  const meeting = meetingLinkTarget(params)
+  const meetingCard = meeting ? cardForTarget(meeting) : null
+  if (meetingCard) return { param: MEETING_LINK_PARAM, also: [MEETING_LINK_START], request: { spec: meetingCard.spec, from: 'link', seed: meetingCard.seed } }
   const slug = params.get(PAGE_DEEP_LINK_PARAM)
   const page = slug && /^[a-z][a-z-]{0,39}$/.test(slug) ? cardForTarget({ type: 'page', slug }) : null
   if (!page || !slug) return null

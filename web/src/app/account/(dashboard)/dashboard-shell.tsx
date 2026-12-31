@@ -39,6 +39,7 @@ import { RecordingNotices } from './recording-notices'
 import { GlobalFileViewer } from '@/components/files/global-file-viewer'
 import { InAppMessageDialog } from '../in-app-message-dialog'
 import { DesktopNudgeToast } from './desktop-nudge-toast'
+import { TrayAgentHandler } from '@/components/desktop/tray-agent-handler'
 import { TrayStartCaptureHandler } from '@/components/desktop/tray-start-capture-handler'
 import { VoiceIdHudPublisher } from '@/components/capture/voice-id-hud-publisher'
 import { LiveHudMount } from '@/components/live-hud/web-hud'
@@ -675,6 +676,7 @@ export function DashboardShell({
           the shell, not inside it, since the shell is what moves. */}
       <WorkspacesVeil />
       <TrayStartCaptureHandler />
+      <TrayAgentHandler />
       {/* Desktop, during a live capture: Voice ID in the live agent's HUD. */}
       <VoiceIdHudPublisher />
       {/* Web, during a live capture: the live agent's HUD, a floating panel

@@ -37,7 +37,7 @@ export const desktopApp: FeaturePage = {
       id: 'heads-up',
       nav: 'Heads-up',
       title: 'A heads-up before each meeting.',
-      body: 'The menu bar shows your next meeting with a countdown, and the rest of today’s and tomorrow’s meetings. Before a meeting, you get notified, with prep drawn from what your team already knows about it.',
+      body: 'The menu bar shows your next meeting with a countdown, the rest of today’s meetings, then tomorrow’s. Before a meeting, you get notified, with prep drawn from what your team already knows about it.',
     },
     {
       id: 'agent-on-call',
