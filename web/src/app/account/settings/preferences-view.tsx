@@ -801,7 +801,7 @@ export function PreferencesView() {
                   </p>
                   <p className="text-[13px] text-muted-foreground">
                     Native Intelligence stays in the {windows ? 'system tray' : 'menu bar'} so
-                    notifications keep arriving. Quit from the tray menu to
+                    notifications keep arriving. Quit from its menu there to
                     close it fully.
                   </p>
                 </div>

@@ -773,6 +773,7 @@ struct iOSChatSurface: View {
                 if !shown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     Markdown(shown)
                         .font(.body)
+                        .todoMarks()
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }

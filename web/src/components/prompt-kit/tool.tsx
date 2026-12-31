@@ -84,11 +84,11 @@ const TOOL_LABELS: Record<string, string> = {
   start_helper: 'Start a helper',
   stop_helper: 'Stop a helper',
   // Local agents on the person's Mac (docs/plans/local-agents.md).
-  local_agents: 'Check local agents',
-  start_local_agent: 'Start a local agent',
-  message_local_agent: 'Message a local agent',
-  read_local_agent: 'Read a local agent',
-  stop_local_agent: 'Stop a local agent',
+  local_agents: 'Check agents on your Mac',
+  start_local_agent: 'Start an agent on your Mac',
+  message_local_agent: 'Message an agent on your Mac',
+  read_local_agent: 'Read an agent on your Mac',
+  stop_local_agent: 'Stop an agent on your Mac',
   // …and its cloud counterpart (docs/plans/environments.md E2).
   start_cloud_coding_run: 'Start a cloud coding run',
   // Guest access: the main agent's answer to a guest's ask.

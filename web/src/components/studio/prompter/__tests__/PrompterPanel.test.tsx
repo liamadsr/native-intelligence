@@ -41,7 +41,8 @@ async function say(rerender: (h: Heard) => Promise<void>, text: string, final = 
   await rerender(hear(heard, { sessionId: 's', seq: seq++, final, words }))
 }
 const currentLine = () => document.querySelector('[aria-current="true"]')?.textContent ?? ''
-const checkbox = (text: string) => [...document.querySelectorAll('[role="checkbox"]')].find((b) => b.textContent?.includes(text)) as HTMLButtonElement
+const row = (text: string) => [...document.querySelectorAll('[aria-label="Checklist"] li')].find((li) => li.textContent?.includes(text)) as HTMLElement
+const checkbox = (text: string) => row(text).querySelector('input')!
 const text = () => host!.textContent ?? ''
 
 describe('the script', () => {
@@ -111,35 +112,35 @@ describe('the script', () => {
 describe('the checklist', () => {
   it('checks and unchecks by hand, and marks the next item', async () => {
     await show()
-    expect(checkbox('Open the deals board').className).toContain('ring')
+    expect(row('Open the deals board').className).toContain('ring')
     await act(async () => { checkbox('Open the deals board').click() })
-    expect(checkbox('Open the deals board').getAttribute('aria-checked')).toBe('true')
-    expect(checkbox('Drag a deal').className).toContain('ring')
+    expect(checkbox('Open the deals board').checked).toBe(true)
+    expect(row('Drag a deal').className).toContain('ring')
     expect(text()).toContain('1 of 3')
   })
 
   it('checks an item when it is clearly said, from final words only', async () => {
     const rerender = await show()
     await say(rerender, 'now drag a deal between stages', false)
-    expect(checkbox('Drag a deal').getAttribute('aria-checked')).toBe('false')
+    expect(checkbox('Drag a deal').checked).toBe(false)
     await say(rerender, 'now drag a deal between stages')
-    expect(checkbox('Drag a deal').getAttribute('aria-checked')).toBe('true')
-    expect(checkbox('Drag a deal').title).toContain('Checked when you said it')
+    expect(checkbox('Drag a deal').checked).toBe(true)
+    expect(row('Drag a deal').title).toContain('Checked when you said it')
   })
 
   it('never checks an item again by itself once the person unchecked it', async () => {
     const rerender = await show()
     await say(rerender, 'open the deals board')
-    expect(checkbox('Open the deals board').getAttribute('aria-checked')).toBe('true')
+    expect(checkbox('Open the deals board').checked).toBe(true)
     await act(async () => { checkbox('Open the deals board').click() })
     await say(rerender, 'again open the deals board')
-    expect(checkbox('Open the deals board').getAttribute('aria-checked')).toBe('false')
+    expect(checkbox('Open the deals board').checked).toBe(false)
   })
 
   it('never checks a one-word item by itself', async () => {
     const rerender = await show()
     await say(rerender, 'pricing pricing pricing')
-    expect(checkbox('Pricing').getAttribute('aria-checked')).toBe('false')
+    expect(checkbox('Pricing').checked).toBe(false)
   })
 
   it('shows a checklist alone, and a script alone', async () => {

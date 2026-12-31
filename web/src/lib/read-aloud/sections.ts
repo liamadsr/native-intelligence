@@ -260,6 +260,8 @@ function domContainerLines(el: Element, lines: SectionLine[], first: SectionLine
       flush()
       const before = lines.length
       if (kind === 'item' && element.tagName === 'P') pushLine(lines, 'item', domInlineText(element))
+      // A to-do's words stand in a div beside its checkbox (components/ui/rehype-todos.ts).
+      else if (kind === 'item' && element.matches('.ni-todo > div')) domContainerLines(element, lines, 'item')
       else domLines(element, lines)
       if (lines.length > before) kind = 'text'
     }

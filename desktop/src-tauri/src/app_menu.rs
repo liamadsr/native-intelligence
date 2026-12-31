@@ -1,8 +1,14 @@
-//! macOS app menu: Tauri's default menu plus Help → "Open Source Licenses".
+//! macOS app menu: Tauri's default menu plus Help → "Open Source Licenses",
+//! and in the app's own menu "Settings…" and the switch that turns agents
+//! off, or on again, on this Mac ([`show_agents_switch`]).
+//!
+//! The switch acts in Rust only (tray.rs `handle_native_menu_event`), and its
+//! id carries this launch's prefix (`tray::native_id`): the webview runs code
+//! our server sends, and no page may turn agents on or off.
 //!
 //! With no menu set, Tauri installs `Menu::default` on macOS. Setting our own
-//! replaces that, so this builds the very same default and only appends to its
-//! Help submenu — About, Hide, Quit ⌘Q, Edit (copy/paste/select all), View,
+//! replaces that, so this builds the very same default and only adds to its
+//! first and Help submenus — About, Hide, Quit ⌘Q, Edit (copy/paste/select all), View,
 //! Window all stay exactly as Tauri makes them. If the item can't be added,
 //! the app still starts, with the default menu.
 //!
@@ -22,7 +28,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::SystemTime;
 
-use tauri::menu::{Menu, MenuEvent, MenuItem, HELP_SUBMENU_ID};
+use tauri::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu, HELP_SUBMENU_ID};
 use tauri::{AppHandle, Manager, Runtime};
 use tauri_plugin_opener::OpenerExt;
 
@@ -42,14 +48,48 @@ const NOTICES_FILE: &str = "THIRD_PARTY_NOTICES.txt";
 /// One copy at a time: two quick clicks share the temp file.
 static COPY_LOCK: Mutex<()> = Mutex::new(());
 
-/// Builder::menu callback: the default menu with our Help item appended.
+/// Builder::menu callback: the default menu with our items added.
 /// Only a failure to build the default menu itself fails startup.
 pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     let menu = Menu::default(app)?;
     if let Err(e) = append_licenses_item(app, &menu) {
         log_to_file(&format!("[menu] Open Source Licenses item not added: {}", e));
     }
+    if let Err(e) = insert_settings_item(app, &menu) {
+        log_to_file(&format!("[menu] Settings item not added: {}", e));
+    }
     Ok(menu)
+}
+
+/// Where "Settings…" goes in the app's own menu: after About and its
+/// separator. The agents switch goes right after it.
+const SETTINGS_AT: usize = 2;
+
+/// The app's own menu, the first one ("Native Intelligence").
+fn own_menu<R: Runtime>(menu: &Menu<R>) -> Option<Submenu<R>> {
+    menu.items().ok()?.first()?.as_submenu().cloned()
+}
+
+/// "Settings…" ⌘, and a separator. Its id is the tray's, and so is what it
+/// does (the tray's handler hears every menu's events).
+fn insert_settings_item<R: Runtime>(app: &AppHandle<R>, menu: &Menu<R>) -> tauri::Result<()> {
+    let Some(own) = own_menu(menu) else { return Ok(()) };
+    let settings = MenuItem::with_id(app, crate::tray::SETTINGS, "Settings\u{2026}", true, Some("CmdOrCtrl+,"))?;
+    own.insert_items(&[&settings, &PredefinedMenuItem::separator(app)?], SETTINGS_AT)
+}
+
+/// The switch as the app's own menu shows it: `None` not at all, else its id
+/// and words (tray.rs decides, by the same rule that shows agents at all).
+/// Called when that changes, off the main thread.
+pub fn show_agents_switch<R: Runtime>(app: &AppHandle<R>, was: Option<&str>, now: Option<(&str, &str)>) -> tauri::Result<()> {
+    let Some(own) = app.menu().as_ref().and_then(own_menu) else { return Ok(()) };
+    if let Some(item) = was.and_then(|id| own.get(id)) {
+        own.remove(&item)?;
+    }
+    if let Some((id, words)) = now {
+        own.insert(&MenuItem::with_id(app, id, words, true, None::<&str>)?, SETTINGS_AT + 1)?;
+    }
+    Ok(())
 }
 
 fn append_licenses_item<R: Runtime>(app: &AppHandle<R>, menu: &Menu<R>) -> tauri::Result<()> {
@@ -70,8 +110,8 @@ fn append_licenses_item<R: Runtime>(app: &AppHandle<R>, menu: &Menu<R>) -> tauri
     help.append(&item)
 }
 
-/// Builder::on_menu_event callback. Acts on our id only; every other menu
-/// event (the tray's included) passes straight through.
+/// Builder::on_menu_event callback. Acts on the licenses item only: the
+/// tray's handler acts on Settings and the agents switch, and hears them too.
 pub fn on_menu_event<R: Runtime>(app: &AppHandle<R>, event: MenuEvent) {
     if event.id().as_ref() != OPEN_SOURCE_LICENSES_ID {
         return;

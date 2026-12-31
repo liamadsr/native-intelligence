@@ -26,6 +26,7 @@ import { archiveEnvironment } from '@/components/environments/api'
 import {
   forgetEnvironment,
   useEnvironments,
+  useThisMac,
   type EnvironmentItem,
   type MacEnvironmentItem,
 } from '@/lib/local-agent/environment-client'
@@ -37,6 +38,7 @@ type Editing = { environment: EnvironmentItem | null } | null
 export function EnvironmentsView() {
   const { loaded, environments } = useEnvironments()
   const macs = environments.filter((e): e is MacEnvironmentItem => e.kind === 'mac')
+  const thisMac = useThisMac()
   const clouds = environments.filter((e): e is CloudEnvironment => e.kind === 'cloud')
   const [editing, setEditing] = useState<Editing>(null)
   const [archiving, setArchiving] = useState<CloudEnvironment | null>(null)
@@ -92,7 +94,7 @@ export function EnvironmentsView() {
                 </h2>
                 <div className="space-y-2">
                   {macs.map((mac) => (
-                    <MacRow key={mac.id} mac={mac} onEdit={() => setEditing({ environment: mac })} />
+                    <MacRow key={mac.id} mac={mac} off={thisMac.off && thisMac.deviceId === mac.deviceId} onEdit={() => setEditing({ environment: mac })} />
                   ))}
                 </div>
                 <p className="mt-2 text-xs text-muted-foreground">Only you see your Macs. Their folders are shared from the Native Intelligence desktop app.</p>
@@ -163,7 +165,8 @@ export function archiveDescription(env: Pick<CloudEnvironment, 'name' | 'project
 const ROW_CLASS = 'group flex items-center gap-3 rounded-xl border px-4 py-3'
 const MARK_CLASS = 'flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-muted'
 
-function MacRow({ mac, onEdit }: { mac: MacEnvironmentItem; onEdit: () => void }) {
+/** `off`: this page is in the app on that Mac, and agents are turned off there. Elsewhere it is only offline. */
+function MacRow({ mac, off, onEdit }: { mac: MacEnvironmentItem; off: boolean; onEdit: () => void }) {
   const n = mac.folders.length
   return (
     <div className={ROW_CLASS} data-environments-row={mac.id}>
@@ -175,10 +178,15 @@ function MacRow({ mac, onEdit }: { mac: MacEnvironmentItem; onEdit: () => void }
           <div className="flex items-center gap-2">
             <span className="truncate text-sm font-medium">{mac.name}</span>
             <span className="inline-flex shrink-0 items-center gap-1.5 text-[11px] text-muted-foreground">
-              <OnlineDot online={mac.online} />
-              {mac.online ? 'Online' : 'Offline'}
+              <OnlineDot online={mac.online && !off} />
+              {off ? 'Off' : mac.online ? 'Online' : 'Offline'}
             </span>
           </div>
+          {off && (
+            <p data-environments-off="" className="mt-0.5 text-xs">
+              Agents are turned off on this Mac. Turn them on from the Native Intelligence icon in the menu bar.
+            </p>
+          )}
           <p className="mt-0.5 truncate text-xs text-muted-foreground">
             {n === 0 ? 'No folders shared yet' : `${n} ${n === 1 ? 'folder' : 'folders'}: ${mac.folders.map((f) => f.label).join(', ')}`}
           </p>
