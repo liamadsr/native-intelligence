@@ -4,6 +4,7 @@ import { lacksPaidSeat } from '@/lib/billing/free-account.server'
 import { getBusinessProfile } from '@/lib/customers/store'
 import { hostingReady, siteHostName, siteUrl } from './hosting'
 import { lookOf } from './looks'
+import { readFrom, readOldView } from './old/view'
 import { renderPage } from './render'
 import { businessOf, getSite, isMaking, listPhotos, listVersions } from './store'
 import type { CustomerSite, SiteContent } from './types'
@@ -25,12 +26,15 @@ export async function readSiteView(db: SupabaseClient, args: { workspaceId: stri
     lacksPaidSeat(site?.ownerUserId || args.userId),
     site ? lateRequests(db, site.id) : null,
   ])
+  const [old, from] = site ? await Promise.all([readOldView(db, site), readFrom(db, site)]) : [null, null]
   const changed = new Set(site?.change?.pages ?? [])
   return {
     start: { name: business.name, facts: profile?.customerFacts?.trim() || null, told: site?.told.map((t) => t.text) ?? [], photos: photos.length },
     canChange: args.role === 'owner' || args.role === 'admin',
     needsPlan,
     canGoOnline: hostingReady(),
+    old,
+    from,
     site: site && {
       id: site.id,
       status: site.status,

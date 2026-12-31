@@ -4,12 +4,13 @@
  * (`RenderPlace`).
  *
  * Rules it keeps, whatever the data says: every word is escaped; no script;
- * no cookie; no link but the site's own pages, a phone call and "Report this
- * page"; the form is a plain post to the site's own address, asking for a
+ * no cookie; no link but the site's own pages, a phone call, "Report this
+ * page" and the few of ./outside-links.ts; the form is a plain post to the site's own address, asking for a
  * name, a phone or email, a message and a day. Pure.
  */
 import { lookOf, type Look } from './looks'
-import type { Fact, SiteBlock, SiteContent, SitePage } from './types'
+import { linkAllowed, readable } from './outside-links'
+import type { Fact, PlaceItem, SiteBlock, SiteContent, SiteLink, SitePage } from './types'
 
 /** Stands for the site's own address in its map for search engines. */
 export const SITE_BASE = 'https://site.invalid'
@@ -69,6 +70,8 @@ ${l.centered ? '.words{text-align:center}.words p{margin-left:auto;margin-right:
 section.w{margin-top:72px}
 .places ul{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:24px}.places li{padding:28px 30px;border-radius:${l.radius.card};background:${l.card}}.places p{margin-top:8px}.places a,.call a{color:${l.serif ? l.main : l.ink};font-weight:600;text-decoration:none}
 .about{display:flex;align-items:center;gap:48px}.about>div{flex:1 1 0}.about p{margin-top:16px;max-width:640px;font-size:18px;line-height:29px}.about picture{flex:0 0 42%;height:320px}
+.btn.alt{margin:12px 0 0;background:none;box-shadow:inset 0 0 0 1.5px currentColor;color:${l.serif ? l.main : l.ink}}
+.said ul{list-style:none;margin:22px 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:24px}.said li{padding:26px 30px;border-radius:${l.radius.card};background:${l.card}}blockquote{margin:0;font-size:18px;line-height:28px}.said p{margin-top:12px}
 dl{margin:22px 0 0;max-width:760px}dt{padding-top:18px;border-top:1px solid ${l.line};font-weight:600}dd{margin:6px 0 18px}
 .ask{display:flex;gap:64px;padding:48px;border-radius:${l.radius.picture};background:${l.panel};scroll-margin-top:16px}.ask>div{flex:1 1 0;min-width:0}.ask p{margin-top:14px;max-width:360px;font-size:18px;line-height:28px}
 form{flex:0 1 560px;display:grid;grid-template-columns:1fr 1fr;gap:16px;min-width:0}
@@ -97,12 +100,23 @@ const formHref = (content: SiteContent, page: SitePage, place: RenderPlace): str
   return other ? `${place.page(other.slug)}#ask` : null
 }
 
+const linksOf = (content: SiteContent, ...kinds: Array<SiteLink['kind']>) => (content.links ?? []).filter((l) => kinds.includes(l.kind) && linkAllowed(l, content.from?.host))
+const out = (l: SiteLink, cls = '') => `<a${cls ? ` class="${cls}"` : ''} href="${e(l.url)}" rel="noopener nofollow">${e(l.label)}</a>`
+const digits = (s: string): string[] => s.match(/\d{2,}/g) ?? []
+/** The map of a place: the link that names its street number, or the only one of the only place. */
+function mapOf(content: SiteContent, item: PlaceItem, places: readonly PlaceItem[]): SiteLink | null {
+  const maps = linksOf(content, 'map')
+  const [number] = digits(item.address?.text ?? '')
+  const says = (l: SiteLink) => digits(`${readable(l.url)} ${l.near ?? ''}`)
+  return maps.find((l) => number && says(l).includes(number)) ?? (places.length === 1 && maps.length === 1 ? maps[0] : null)
+}
+
 function block(b: SiteBlock, content: SiteContent, page: SitePage, place: RenderPlace): string {
   switch (b.type) {
     case 'top': {
       const href = b.button ? (b.button.to === 'call' ? (content.phone ? telOf(content.phone) : null) : formHref(content, page, place)) : null
       const label = b.button?.to === 'call' && content.phone ? `Call ${content.phone.text}` : b.button?.label
-      const words = `<h1>${e(b.headline)}</h1>${b.sub ? `<p class="soft">${e(b.sub)}</p>` : '<p></p>'}${href && label ? `<a class="btn" href="${e(href)}">${e(label)}</a>` : ''}`
+      const words = `<h1>${e(b.headline)}</h1>${b.sub ? `<p class="soft">${e(b.sub)}</p>` : '<p></p>'}${href && label ? `<a class="btn" href="${e(href)}">${e(label)}</a>` : ''}${page.slug === '' ? linksOf(content, 'booking', 'shop').slice(0, 2).map((l) => ` ${out(l, 'btn alt')}`).join('') : ''}`
       return b.photo ? `<div class="w top"><div>${words}</div>${picture(b.photo, place, true)}</div>` : `<div class="w"><div class="top words"><div>${words}</div></div></div>`
     }
     case 'products': {
@@ -116,10 +130,13 @@ function block(b: SiteBlock, content: SiteContent, page: SitePage, place: Render
       return `<section class="w"><div class="about"><div><h2>${e(b.title)}</h2><p class="soft">${e(b.text)}</p></div>${picture(b.photo, place)}</div></section>`
     case 'places':
       return `<section class="w places" id="places"><h2>${e(b.title)}</h2><ul>${b.items
-        .map((i) => `<li><h3>${e(i.name)}</h3>${i.address || i.hours ? `<p class="soft">${[i.address, i.hours].flatMap((f) => (f ? [e(f.text)] : [])).join('<br>')}</p>` : ''}${i.phone ? `<p><a href="${e(telOf(i.phone))}">${e(i.phone.text)}</a></p>` : ''}</li>`)
+        .map((i) => ({ i, map: mapOf(content, i, b.items) }))
+        .map(({ i, map }) => `<li><h3>${e(i.name)}</h3>${i.address || i.hours ? `<p class="soft">${[i.address, i.hours].flatMap((f) => (f ? [e(f.text)] : [])).join('<br>')}</p>` : ''}${i.phone ? `<p><a href="${e(telOf(i.phone))}">${e(i.phone.text)}</a></p>` : ''}${map ? `<p>${out(map)}</p>` : ''}</li>`)
         .join('')}</ul></section>`
     case 'questions':
       return `<section class="w"><h2>${e(b.title)}</h2><dl>${b.items.map((q) => `<dt>${e(q.question)}</dt><dd class="soft">${e(q.answer)}</dd>`).join('')}</dl></section>`
+    case 'reviews':
+      return `<section class="w said"><h2>${e(b.title)}</h2><ul>${b.items.map((r) => `<li><blockquote>${e(r.words)}</blockquote><p class="soft">${e(r.who)}</p></li>`).join('')}</ul></section>`
     case 'form':
       return `<section class="w"><div class="ask" id="ask"><div><h2>${e(b.title)}</h2>${b.intro ? `<p class="soft">${e(b.intro)}</p>` : ''}${content.phone ? `<p class="call">Or call <a href="${e(telOf(content.phone))}">${e(content.phone.text)}</a></p>` : ''}</div><form method="post" action="${e(place.form)}"><label>Your name<input name="name" autocomplete="name" maxlength="120" required></label><label>Phone or email<input name="contact" maxlength="200" required></label><label class="full">${e(b.messageLabel)}<textarea name="message" maxlength="2000" required></textarea></label>${b.askDate ? `<label>${e(b.dateLabel)}<input name="date" maxlength="60"></label>` : ''}<div class="trap" aria-hidden="true"><label>Leave this empty<input name="${TRAP_FIELD}" tabindex="-1" autocomplete="off"></label></div><button class="btn"${place.preview ? ' type="button"' : ''}>${e(b.button)}</button></form></div></section>`
   }
@@ -141,7 +158,7 @@ function shell(content: SiteContent, place: RenderPlace, opts: { title: string; 
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="${e(SITE_CSP.replace(/; frame-ancestors.*$/, ''))}"><title>${e(opts.title)}</title><meta name="description" content="${e(opts.description)}"><meta property="og:title" content="${e(opts.title)}"><meta property="og:description" content="${e(opts.description)}"><meta name="theme-color" content="${look.bg}"><meta name="format-detection" content="telephone=no">${opts.index && !place.preview ? '' : '<meta name="robots" content="noindex">'}<style>${css(look, place)}</style></head>
 <body>${today ? `<p class="note" role="note">${e(today)}</p>` : ''}<header><div class="w"><a class="name" href="${e(place.page(''))}">${e(content.name)}</a>${nav ? `<nav aria-label="Pages">${nav}</nav>` : ''}${order && ask?.type === 'form' ? `<a class="pill order" href="${e(order)}">${e(ask.title.split(/\s+/).length <= 2 ? ask.title : 'Write to us')}</a>` : ''}${content.phone ? `<a class="pill phone" href="${e(telOf(content.phone))}">Call</a>` : ''}</div></header>
 <main>${main}</main>
-<footer><div class="w"><span>${e(content.name)}</span><span class="made">Made with Native Intelligence</span><a href="${e(place.report)}" rel="nofollow">Report this page</a></div></footer></body></html>
+<footer><div class="w"><span>${e(content.name)}</span>${linksOf(content, 'social').map((l) => out(l)).join('')}<span class="made">Made with Native Intelligence</span><a href="${e(place.report)}" rel="nofollow">Report this page</a></div></footer></body></html>
 `
 }
 const SITE_NAV_MAX = 4

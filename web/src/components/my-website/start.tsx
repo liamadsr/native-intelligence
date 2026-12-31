@@ -4,13 +4,9 @@
 import * as React from 'react'
 import { Building2, CircleDot, Image as ImageIcon, Tag, type LucideIcon } from 'lucide-react'
 import { AgentOrb } from '@/components/agent-orb/agent-orb'
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { askInChat } from '@/lib/chat/ask-in-chat'
-import { openHomeThread } from '@/lib/chat/home-thread-client'
 import type { SiteView } from '@/lib/sites/view-types'
 import { Pill } from './parts'
-
-const PLACES = ['GitHub', 'WordPress', 'Shopify', 'Webflow', 'Wix'] as const
 
 function Row({ icon: Icon, title, line, action }: { icon: LucideIcon; title: string; line: string; action?: { label: string; run: () => void } }) {
   return (
@@ -29,8 +25,7 @@ function Row({ icon: Icon, title, line, action }: { icon: LucideIcon; title: str
   )
 }
 
-export function SiteStart({ view, busy, inFront, onMake, onPhotos }: { view: SiteView; busy: boolean; inFront: boolean; onMake: () => void; onPhotos: () => void }) {
-  const [asking, setAsking] = React.useState(false)
+export function SiteStart({ view, busy, inFront, onMake, onBring, onPhotos }: { view: SiteView; busy: boolean; inFront: boolean; onMake: () => void; onBring: () => void; onPhotos: () => void }) {
   const { start, canChange } = view
   const photos = start.photos
   const change = (label: string, run: () => void) => (canChange ? { label, run } : undefined)
@@ -58,35 +53,13 @@ export function SiteStart({ view, busy, inFront, onMake, onPhotos }: { view: Sit
           <Pill className="h-11 px-6" disabled={busy} onClick={onMake}>
             Make my website
           </Pill>
-          <Pill variant="ghost" className="h-11 px-5" onClick={() => setAsking(true)}>
+          <Pill variant="ghost" className="h-11 px-5" onClick={onBring}>
             I already have one
           </Pill>
         </div>
       ) : (
         <p className="mt-7 text-sm text-muted-foreground">The workspace’s owner or an admin can make it.</p>
       )}
-      <Dialog open={asking} onOpenChange={setAsking}>
-        <DialogContent className="max-w-md">
-          <DialogHeader>
-            <DialogTitle>Where is it now?</DialogTitle>
-            <DialogDescription>Your agent can change it for you where it is. You don’t have to move.</DialogDescription>
-          </DialogHeader>
-          <div className="flex flex-wrap gap-2">
-            {[...PLACES, 'Not sure'].map((p) => (
-              <Pill
-                key={p}
-                variant="secondary"
-                onClick={() => {
-                  setAsking(false)
-                  openHomeThread({ text: p === 'Not sure' ? 'I already have a website, but I’m not sure where it’s hosted. Can you help me connect it?' : `I already have a website on ${p}. Can you help me connect it?` })
-                }}
-              >
-                {p}
-              </Pill>
-            ))}
-          </div>
-        </DialogContent>
-      </Dialog>
     </div>
   )
 }

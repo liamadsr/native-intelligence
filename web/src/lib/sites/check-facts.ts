@@ -20,7 +20,10 @@ import type { DraftPage, Fact, FactSource, SiteBlock, SitePage } from './types'
 export interface Known {
   profile: string
   owner: string
+  /** What the owner kept of the website they had (./old/found.ts). */
+  old?: string
 }
+const whole = (known: Known) => [known.owner, known.profile, known.old].filter(Boolean).join('\n')
 
 const DAY = /\b(mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?|sun)(?:days?)?\b/g
 const WORD_NUMBERS: Readonly<Record<string, string>> = {
@@ -68,10 +71,10 @@ const mentions = (text: string, name: string): boolean => {
 const PLAIN_IN_A_NAME = new Set(['season', 'service', 'work', 'job'].map((w) => stems(w)[0]))
 /** What a thing for sale is called, in words we know: "Silk rugs" of a shop that told us "wool rugs" is "Rugs"; '' when nothing is left. */
 function knownName(name: string, known: Known): string {
-  const have = new Set(stems(`${known.owner}\n${known.profile}`))
+  const have = new Set(stems(whole(known)))
   const words = name.trim().split(/\s+/)
   const strange = (w: string) => stems(w).some((s) => !have.has(s) && !PLAIN_IN_A_NAME.has(s))
-  if (!words.some(strange)) return mentions(`${known.owner}\n${known.profile}`, name) ? name.trim() : ''
+  if (!words.some(strange)) return mentions(whole(known), name) ? name.trim() : ''
   const kept = words.filter((w) => !strange(w)).join(' ').replace(/^(?:(?:and|with|of|in|for|the|a|an|&)\s+)+|(?:\s+(?:and|with|of|in|for|the|a|an|&))+$/gi, '')
   return stems(kept).some((s) => have.has(s)) ? kept.charAt(0).toUpperCase() + kept.slice(1) : ''
 }
@@ -89,6 +92,7 @@ export function sourceOf(quote: string, known: Known): FactSource | null {
   if (q.length < 2) return null
   if (plainWords(known.owner).includes(q)) return { from: 'owner', quote: quote.trim() }
   if (plainWords(known.profile).includes(q)) return { from: 'profile', quote: quote.trim() }
+  if (known.old && plainWords(known.old).includes(q)) return { from: 'old', quote: quote.trim() }
   return null
 }
 
@@ -252,7 +256,7 @@ const stem = (s: string) => s.replace(/[- ]/g, '').replace(/(?:ies|ed|es|s|y|ly|
 
 /** What a sentence says that we don't know; null when it is fine. */
 export function unsourced(sentence: string, known: Known, allow: ReadonlySet<string> = new Set()): string | null {
-  const facts = `${known.owner}\n${known.profile}`
+  const facts = whole(known)
   const text = plainWords(sentence)
   const have = plainWords(facts)
   const nums = knownNumbers(facts)
@@ -301,6 +305,13 @@ export interface CheckedPages {
   pages: SitePage[]
   /** What was taken off because nobody told us. */
   removed: string[]
+}
+
+/** A review stays only whole: the words and the name under them, as we were given them. */
+function checkReview(words: string, who: string, known: Known): boolean {
+  const have = plainWords(whole(known))
+  const w = plainWords(words).replace(/^"|"$/g, '')
+  return w.length > 5 && !!who.trim() && have.includes(`${w}" ${plainWords(who)}`)
 }
 
 const PROMISE = /\b(?:within|in) (?:an?|\d+|one|two|the)\b|\b(?:today|tonight|tomorrow|right away|immediately|same day|shortly|asap|soon)\b/i
@@ -369,6 +380,11 @@ export function checkPages(drafts: readonly DraftPage[], opts: { known: Known; n
             return answer && !unsourced(q.question, known, allow) ? [{ question: q.question.trim(), answer }] : []
           })
           if (items.length) blocks.push({ type: 'questions', title: heading(b.title, 'Good to know'), items })
+          break
+        }
+        case 'reviews': {
+          const items = b.items.filter((r) => checkReview(r.words, r.who, known) || (removed.push(r.words), false)).map((r) => ({ words: r.words.trim().replace(/^["“]|["”]$/g, ''), who: r.who.trim() }))
+          if (items.length) blocks.push({ type: 'reviews', title: unsourced(b.title, known, allow) ? 'What people say' : b.title.trim() || 'What people say', items })
           break
         }
         case 'form': {

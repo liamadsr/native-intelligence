@@ -15,7 +15,9 @@ import type { Known } from './check-facts'
 import { safetyStop } from './check-safety'
 import { hostingReady } from './hosting'
 import { siteLink } from './links'
-import { changeAddress, withoutOldNotice } from './publish'
+import { oldFor, oldUsed } from './old/make'
+import { oldIdOf, unproven } from './old/store'
+import { changeAddress, needsProof, withoutOldNotice } from './publish'
 import { addressFrom, businessOf, contentHash, countSiteEvents, ensureSite, getSite, getSiteById, isMaking, listPhotos, listVersions, recordSiteEvent, todayIn, updateSite, withOwner } from './store'
 import { SITE_LIMITS, SITE_NOTE_KIND, type CustomerSite, type Fact, type MakingStep, type SiteContent } from './types'
 import { writeChange, writeSite, type WriteArgs, type WriteDeps } from './write'
@@ -27,6 +29,8 @@ export interface SiteWork {
   kind: 'make' | 'change'
   request: string
   userId: string
+  /** The old website the first version is made from (./old). */
+  oldId?: string
 }
 
 /** Runs of the model for one site in a day: past it the page can still be read and put online. */
@@ -37,7 +41,7 @@ export type StartResult = { ok: true; site: CustomerSite } | { ok: false; error:
 /** Starts a run: the first version when there is no draft yet (or `again`), a change otherwise. */
 export async function startWork(
   db: SupabaseClient,
-  args: { workspaceId: string; userId: string; ownerUserId: string; request?: string; again?: boolean },
+  args: { workspaceId: string; userId: string; ownerUserId: string; request?: string; again?: boolean; oldId?: string },
   send: (event: { name: string; id: string; data: SiteWork }) => Promise<unknown> = (e) => inngest.send(e),
 ): Promise<StartResult> {
   let site = await getSite(db, args.workspaceId)
@@ -55,7 +59,7 @@ export async function startWork(
   const saved = await updateSite(db, site.id, { making, ...(kind === 'make' && !site.liveVersionId ? { status: 'making' } : {}) }, { status: OPEN })
   if (!saved) return { ok: false, error: 'The website changed just now. Try again.' }
   try {
-    await send({ name: SITE_WORK_EVENT, id: `site-${making.id}`, data: { siteId: site.id, makingId: making.id, kind, request: request.slice(0, SITE_LIMITS.toldChars), userId: args.userId } })
+    await send({ name: SITE_WORK_EVENT, id: `site-${making.id}`, data: { siteId: site.id, makingId: making.id, kind, request: request.slice(0, SITE_LIMITS.toldChars), userId: args.userId, ...(args.oldId ? { oldId: args.oldId } : {}) } })
   } catch (err) {
     console.error('[sites] run not started:', err instanceof Error ? err.message : err)
     await stopWork(db, saved)
@@ -71,7 +75,7 @@ export async function stopWork(db: SupabaseClient, site: CustomerSite): Promise<
 }
 
 /** What to say when a run failed, in plain words. */
-function why(err: unknown): string {
+export function why(err: unknown): string {
   if (isFreeAccountError(err)) return 'Your agent needs a plan, or your own ChatGPT, to write a website.'
   // The usage check answers with a Response (src/lib/ai/auth.ts).
   if (err instanceof Response) return err.status === 429 ? 'Your agent can’t write right now: its AI for this month is used up, or it needs a plan.' : 'We couldn’t check your plan just now. Try again in a minute.'
@@ -128,8 +132,14 @@ export async function doWork(db: SupabaseClient, work: SiteWork, deps: WorkDeps 
     return true
   }
   try {
-    const [business, photos] = await Promise.all([businessOf(db, site.workspaceId, site.told), listPhotos(db, site.id)])
-    const args: WriteArgs = { userId: site.ownerUserId, workspaceId: site.workspaceId, name: business.name, nameKnown: business.nameKnown, known: withKept(business.known, site.draft), timeZone: business.timeZone, photos }
+    const oldId = work.kind === 'change' ? site.draft?.from?.id : work.oldId
+    const [allPhotos, old] = await Promise.all([listPhotos(db, site.id), oldFor(db, oldId)])
+    // What came from another old website, which nobody showed is theirs, stays out: its photos, and what was picked from it.
+    const foreign = await unproven(db, site.id, [...allPhotos.map((p) => oldIdOf(p.path)), ...site.told.map((t) => t.from), site.draft?.from?.id], oldId)
+    const isForeign = (id: string | null | undefined) => !!id && foreign.has(id)
+    const photos = allPhotos.filter((p) => !isForeign(oldIdOf(p.path)))
+    const business = await businessOf(db, site.workspaceId, site.told.filter((t) => !isForeign(t.from)))
+    const args: WriteArgs = { userId: site.ownerUserId, workspaceId: site.workspaceId, name: business.name, nameKnown: business.nameKnown, known: { ...withKept(business.known, isForeign(site.draft?.from?.id) ? null : site.draft), ...(old ? { old: old.words } : {}) }, timeZone: business.timeZone, photos }
     let content: SiteContent
     let change: CustomerSite['change'] = null
     let removed: string[]
@@ -146,10 +156,10 @@ export async function doWork(db: SupabaseClient, work: SiteWork, deps: WorkDeps 
       if (site.change) change = { ...change, title: `${site.change.title}, and ${change.title}`.slice(0, 110), pages: [...new Set([...site.change.pages, ...change.pages])] }
     } else {
       const out = await writeSite(db, args, deps)
-      content = out.content
+      content = old ? { ...out.content, ...(old.links.length ? { links: old.links } : {}), from: old.from } : out.content
       removed = out.removed
       if (!site.liveVersionId && content.name !== business.name) address = await addressForName(db, site, business.name, content.name)
-      if (site.liveVersionId) change = { title: 'A new version', explain: 'Your agent wrote the whole website again.', now: 'The website people see today', next: 'The one below', pages: content.pages.map((p) => p.slug) }
+      if (site.liveVersionId) change = { title: 'A new version', explain: old ? `Made from ${old.from.host}, with what you chose to keep.` : 'Your agent wrote the whole website again.', now: 'The website people see today', next: 'The one below', pages: content.pages.map((p) => p.slug) }
     }
     // Every price and time was checked against its source while the words came in.
     if (!(await at('facts')) || !(await at('photos')) || !(await at('phone'))) return { done: false }
@@ -157,7 +167,7 @@ export async function doWork(db: SupabaseClient, work: SiteWork, deps: WorkDeps 
     const saved = await updateSite(
       db,
       site.id,
-      { draft: content, change: site.liveVersionId ? change : null, making: null, stop, retry: null, ...(site.liveVersionId ? {} : { status: 'draft' }) },
+      { draft: content, change: site.liveVersionId ? change : null, ...(work.kind === 'make' ? { origin: old ? 'copy' : 'new' } : {}), making: null, stop, retry: null, ...(site.liveVersionId ? {} : { status: 'draft' }) },
       { ...mine, draftHash: site.draftHash },
     )
     if (!saved) {
@@ -165,12 +175,16 @@ export async function doWork(db: SupabaseClient, work: SiteWork, deps: WorkDeps 
       const moved = 'Your website changed while I was writing this, so I left it as it is. Ask me again.'
       return (await end(moved, moved, 'moved')) ? { done: false, error: moved } : { done: false }
     }
+    if (work.kind === 'make' && old) await oldUsed(db, old.from.id)
     await recordSiteEvent(db, saved, { kind: work.kind === 'make' ? 'made' : 'changed', userId: work.userId })
     // Before the question about going online: a plain "yes" by text answers the last thing they were asked.
     if (removed.length) await say(`I left ${removed.length === 1 ? 'one thing' : `${removed.length} things`} off your website because you haven’t told me: ${removed.slice(0, 3).join('; ').slice(0, 300)}`, 'removed')
     if (stop) {
       if (saved.approvalId) await closeSiteCard(db, saved.approvalId)
       await say(`Your website can’t go online as it is. ${stop.text} Tell me what to change.`, 'stop')
+    } else if (await needsProof(db, site.id, content)) {
+      const link = await siteLink(db, saved, saved.ownerUserId).catch(() => null)
+      await say(`Your new website’s ready to look at${link ? `: ${link}` : '.'} Only you can see it. Before it goes online, show that ${content.from?.host ?? 'the old website'} is yours, on the Website page.`, 'proof')
     } else if ((deps.ready ?? hostingReady)() && !(await (deps.unpaid ?? lacksPaidSeat)(site.ownerUserId))) {
       await (deps.raise ?? raiseSiteCard)(db, saved)
     } else {

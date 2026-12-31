@@ -1,13 +1,15 @@
 /**
  * Every version is read by this before it goes online, whoever wrote it: a
  * page can't speak for a business that isn't the owner's, can't ask people to
- * sign in or pay, and can't carry a link. (A site has no field for a link,
- * a password or a card number; this catches them in the words.)
+ * sign in or pay, and can't carry a link but the few of ./outside-links.ts. (A
+ * site has no field for a password or a card number; this catches them in the
+ * words.)
  *
  * It reads the whole site, the address included, in one plain spelling:
  * lookalike letters and digits in words are undone first ("PаyPаl", "paypa1").
  * Someone stopped by mistake can write to us from the card. Pure.
  */
+import { linkAllowed } from './outside-links'
 import type { SafetyStop, SiteContent } from './types'
 
 /** Lookalikes from other alphabets, as the Latin letter they pass for. */
@@ -69,6 +71,7 @@ export function wordsOf(content: SiteContent): string[] {
         case 'about': out.push(b.title, b.text); break
         case 'places': out.push(b.title, ...b.items.flatMap((i) => [i.name, i.address?.text ?? '', i.hours?.text ?? '', i.phone?.text ?? ''])); break
         case 'questions': out.push(b.title, ...b.items.flatMap((q) => [q.question, q.answer])); break
+        case 'reviews': out.push(b.title, ...b.items.flatMap((r) => [r.words, r.who])); break
         case 'form': out.push(b.title, b.intro, b.button, b.messageLabel, b.dateLabel); break
       }
     }
@@ -114,5 +117,6 @@ export function safetyStop(content: SiteContent, address: string): SafetyStop | 
     if (PAY.test(text)) return { reason: 'pay', text: 'The page asks people for a payment. A website made here can’t take one yet.' }
     if (LINK.test(text)) return { reason: 'link', text: 'The page has a web address in its words. A website made here can’t send people to another site.' }
   }
+  if (content.links?.some((l) => !linkAllowed(l, content.from?.host))) return { reason: 'link', text: 'The page has a link to a place we don’t know. A website made here can link to your booking page, your map, your shop and your social pages.' }
   return null
 }

@@ -640,6 +640,7 @@ describe('utility kinds keep their pre-port model surface', () => {
     // A customer's website (migration 755): new kinds.
     site_write: 'drafting',
     site_change: 'drafting',
+    site_read: 'drafting',
   } as const
 
   it.each(Object.entries(PRE_PORT_SURFACE))('%s resolves on %s', async (kind, surface) => {

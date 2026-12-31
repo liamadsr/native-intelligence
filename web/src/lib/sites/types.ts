@@ -31,7 +31,7 @@ export type LookId = (typeof LOOKS)[number]
 
 /** Where a fact came from. `quote` is copied from that source, word for word. */
 export interface FactSource {
-  from: 'profile' | 'owner'
+  from: 'profile' | 'owner' | 'old'
   quote: string
 }
 /** Something the page states that must be true: a price, hours, an address, a phone number. */
@@ -48,6 +48,7 @@ export type SiteBlock =
   | { type: 'about'; title: string; text: string; photo: string | null }
   | { type: 'places'; title: string; items: PlaceItem[] }
   | { type: 'questions'; title: string; items: Array<{ question: string; answer: string }> }
+  | { type: 'reviews'; title: string; items: ReviewItem[] }
   | { type: 'form'; title: string; intro: string; button: string; messageLabel: string; askDate: boolean; dateLabel: string }
 
 export interface ProductItem {
@@ -55,6 +56,11 @@ export interface ProductItem {
   line: string
   price: Fact | null
   photo: string | null
+}
+/** A customer's words, whole, with the name that stood under them. */
+export interface ReviewItem {
+  words: string
+  who: string
 }
 export interface PlaceItem {
   name: string
@@ -77,6 +83,15 @@ export interface SiteNotice {
   until: string | null
 }
 
+/** One of the few links a page may carry (./outside-links.ts). */
+export interface SiteLink {
+  kind: 'booking' | 'shop' | 'map' | 'social'
+  label: string
+  url: string
+  /** A map: the words it stood on, to put it at the right place. */
+  near?: string
+}
+
 export interface SiteContent {
   v: 1
   name: string
@@ -86,10 +101,15 @@ export interface SiteContent {
   phone: Fact | null
   notice: SiteNotice | null
   pages: SitePage[]
+  /** From the owner's old website, ticked by them; never from a model. */
+  links?: SiteLink[]
+  /** The old website it was made from: it goes online once that is shown to be theirs (./old/proof.ts). */
+  from?: { id: string; host: string }
 }
 
 // ── What the model fills ─────────────────────────────────────────────────────
 
+export const PRODUCT_LINE = 110
 const line = (max: number, what: string) => z.string().max(max).describe(what)
 const DraftFact = z.object({
   text: z.string().max(90).describe('As the page shows it'),
@@ -107,7 +127,7 @@ const DraftBlock = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('products'),
     title: line(40, 'Heading'),
-    items: z.array(z.object({ name: line(48, 'Name'), line: line(90, 'One short line, or empty'), price: DraftFact.nullable(), photo: z.string().max(8).nullable() })).max(9),
+    items: z.array(z.object({ name: line(48, 'Name'), line: line(PRODUCT_LINE, 'One short line, or empty'), price: DraftFact.nullable(), photo: z.string().max(8).nullable() })).max(9),
   }),
   z.object({ type: z.literal('about'), title: line(48, 'Heading'), text: line(600, 'At most four short sentences'), photo: z.string().max(8).nullable() }),
   z.object({
@@ -116,6 +136,11 @@ const DraftBlock = z.discriminatedUnion('type', [
     items: z.array(z.object({ name: line(48, 'Name of the place'), address: DraftFact.nullable(), hours: DraftFact.nullable(), phone: DraftFact.nullable() })).max(6),
   }),
   z.object({ type: z.literal('questions'), title: line(40, 'Heading'), items: z.array(z.object({ question: line(100, 'As a customer asks it'), answer: line(260, 'Only what is known') })).max(6) }),
+  z.object({
+    type: z.literal('reviews'),
+    title: line(40, 'Heading'),
+    items: z.array(z.object({ words: line(700, 'What a customer wrote, copied whole'), who: line(60, 'The name under it, copied') })).max(6),
+  }),
   z.object({
     type: z.literal('form'),
     title: line(40, 'Heading'),
@@ -187,6 +212,8 @@ export interface SiteMaking {
 export interface Told {
   text: string
   at: string
+  /** Picked from this old website (./old): it goes when that website is put aside. */
+  from?: string
 }
 
 /** A change written and not online yet. */
@@ -223,8 +250,8 @@ export interface CustomerSite {
   ownerUserId: string
   status: SiteStatus
   address: string
-  /** Where it starts from: written by us. A copy of the site they have is designed separately. */
-  origin: 'new'
+  /** Written from what we know, or from the website they had (./old). */
+  origin: 'new' | 'copy'
   told: Told[]
   draft: SiteContent | null
   draftHash: string | null

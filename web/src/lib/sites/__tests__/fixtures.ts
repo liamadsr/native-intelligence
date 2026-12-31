@@ -75,6 +75,7 @@ export function sitesDb(tables: Tables = {}) {
     business_profile: [],
     member: [{ workspace_id: WS, user_id: ANA, role: 'owner', created_at: '2026-01-01T00:00:00.000Z' }],
     customer_site: [], customer_site_version: [], customer_site_event: [], customer_site_photo: [], customer_site_request: [], customer_site_report: [], customer_site_link: [], customer_site_closing: [],
+    customer_site_import: [], customer_site_import_page: [], customer_site_proof: [], document: [], seo_lookup: [], seo_connection: [],
     ...tables,
   }
   const db = memoryDb(all, {
@@ -82,13 +83,14 @@ export function sitesDb(tables: Tables = {}) {
     customer_site_version: (a, b) => a.site_id === b.site_id && (a.number === b.number || a.content_hash === b.content_hash),
     customer_site_request: (a, b) => a.site_id === b.site_id && a.post_id === b.post_id,
   })
-  // What the database fills in by itself (migration 755).
-  const defaults: Record<string, () => Record<string, unknown>> = { customer_site: () => ({ status: 'new', told: [], draft: null, draft_hash: null, making: null, live_version_id: null, publishing_at: null, updated_at: new Date().toISOString() }) }
+  // What the database fills in by itself (migrations 755 and 757).
+  const defaults: Record<string, () => Record<string, unknown>> = { customer_site: () => ({ status: 'new', told: [], draft: null, draft_hash: null, making: null, live_version_id: null, publishing_at: null, updated_at: new Date().toISOString() }),
+    customer_site_import: () => ({ found: null, chosen: null, run_id: null, started_at: null, retry_at: null, tries: 0, code: null, updated_at: new Date().toISOString() }) }
   const from = db.from.bind(db)
   db.from = ((table: string) => {
     const q = from(table)
     const insert = q.insert.bind(q)
-    q.insert = ((row: Record<string, unknown>) => insert({ ...defaults[table]?.(), ...row } as never)) as typeof q.insert
+    q.insert = ((row: Record<string, unknown> | Array<Record<string, unknown>>) => insert((Array.isArray(row) ? row.map((r) => ({ ...defaults[table]?.(), ...r })) : { ...defaults[table]?.(), ...row }) as never)) as typeof q.insert
     return q
   }) as typeof db.from
   return { db, tables: all }

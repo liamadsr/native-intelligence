@@ -5,10 +5,10 @@ compatibility_date = "2026-11-01"
 workers_dev = false
 
 # Every site is a name under this domain, and the app's calls come to host.<domain>.
-routes = [{ pattern = "*.weareopen.page/*", zone_name = "weareopen.page" }]
+routes = [{ pattern = "*.nativesites.app/*", zone_name = "nativesites.app" }]
 
 [vars]
-SITES_DOMAIN = "weareopen.page"
+SITES_DOMAIN = "nativesites.app"
 APP_URL = "https://nativeintelligence.dev"
 
 [[r2_buckets]]

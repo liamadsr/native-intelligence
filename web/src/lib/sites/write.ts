@@ -5,6 +5,7 @@
  * (./check-facts.ts), and only what has a source stays.
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { wrapUntrusted } from '@/lib/email/untrusted'
 import { runUtilityTask, type UtilityUsageReport } from '@/lib/eve/utility/run-utility'
 import { logRunUsage } from '@/lib/writing/review'
 import { usageOnPlan } from '@/lib/chatgpt/plan-route'
@@ -12,7 +13,7 @@ import { canonicalJson } from '@/lib/safety/approvals'
 import { checkName, checkPages, checkPhone, keepKnown, type Known, plainWords } from './check-facts'
 import { accentFrom } from './looks'
 import { todayIn } from './store'
-import { SITE_LIMITS, SiteChangeDraft, SiteDraft, type DraftPage, type Fact, type SiteChange, type SiteContent, type SiteNotice, type SitePage, type SitePhoto } from './types'
+import { PRODUCT_LINE, SITE_LIMITS, SiteChangeDraft, SiteDraft, type DraftPage, type Fact, type SiteChange, type SiteContent, type SiteNotice, type SitePage, type SitePhoto } from './types'
 
 export interface WriteArgs {
   userId: string
@@ -34,6 +35,8 @@ export interface WriteDeps {
 /** Pages a visitor can't get by a name of their own: the host's paths. */
 const TAKEN_SLUGS = new Set(['thanks', 'try-again', 'send', 'p', 'f', 'robots', 'sitemap', 'report'])
 
+/** Of an old website's words, at most this much reaches the writer. */
+const OLD_CHARS = 40_000
 const refs = (photos: readonly SitePhoto[]) => new Map(photos.map((p, i) => [`p${i + 1}`, p]))
 const refOf = (photos: readonly SitePhoto[]) => new Map(photos.map((p, i) => [p.id, `p${i + 1}`]))
 
@@ -43,11 +46,13 @@ function knownText(args: WriteArgs): string {
     `The business: ${args.name}${args.nameKnown ? '' : ' (the name of their account; the owner may have said its real name)'}`,
     `Today: ${todayIn(args.timeZone, args.now)}`,
     `WHAT WE KNOW\n\nFrom its profile:\n${args.known.profile || 'nothing'}\n\nFrom the owner, oldest first (the newest is right when two differ):\n${args.known.owner || 'nothing'}`,
+    ...(args.known.old ? [`From the website they had, what the owner chose to keep. \n${wrapUntrusted(args.known.old.slice(0, OLD_CHARS), 'WEB')}`] : []),
     `PHOTOS\n${list.length ? list.join('\n') : 'none'}`,
   ].join('\n\n')
 }
 
-async function run<T>(db: SupabaseClient, kind: 'site_write' | 'site_change', args: WriteArgs, schema: { parse(v: unknown): T }, message: string, deps: WriteDeps): Promise<T> {
+/** One model call about a site, on the owner's plan or their own agent. */
+export async function run<T>(db: SupabaseClient, kind: 'site_write' | 'site_change' | 'site_read', args: Pick<WriteArgs, 'userId' | 'workspaceId'>, schema: { parse(v: unknown): T }, message: string, deps: WriteDeps): Promise<T> {
   const chatgptPlan = await (deps.onPlan ?? usageOnPlan)(args.userId, undefined, args.workspaceId, { ownAgent: 'drafts' })
   const started = Date.now()
   let report: UtilityUsageReport | undefined
@@ -75,6 +80,26 @@ async function run<T>(db: SupabaseClient, kind: 'site_write' | 'site_change', ar
 const slugOf = (page: { slug: string; title: string }) => (page.slug || page.title).normalize('NFKD').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 24)
 
 /** Every page with an address of its own; the first is the home page. */
+/** A model that runs into a field's end stops there, inside a word: back to its last full sentence, or its last whole word with "…". Never to a comma, which can drop a condition. */
+export function whole(text: string, max: number): string {
+  const s = text.trim()
+  if (s.length < max - 1 || /[.!?…)"”]$/.test(s)) return s
+  const sentence = /^[\s\S]*[.!?](?=\s)/.exec(s)?.[0]
+  return sentence ?? `${s.replace(/\s+\S*$/, '').replace(/[\s,;:–-]+$/, '')}…`
+}
+function wholeLines(pages: DraftPage[]): DraftPage[] {
+  return pages.map((p) => ({
+    ...p,
+    description: whole(p.description, 155),
+    blocks: p.blocks.map((b) => {
+      if (b.type === 'top') return { ...b, sub: whole(b.sub, 150) }
+      if (b.type === 'products') return { ...b, items: b.items.map((i) => ({ ...i, line: whole(i.line, PRODUCT_LINE) })) }
+      if (b.type === 'about') return { ...b, text: whole(b.text, 600) }
+      if (b.type === 'questions') return { ...b, items: b.items.map((i) => ({ ...i, answer: whole(i.answer, 260) })) }
+      return b.type === 'form' ? { ...b, intro: whole(b.intro, 160) } : b
+    }),
+  }))
+}
 function withSlugs(pages: readonly DraftPage[]): DraftPage[] {
   const used = new Set<string>()
   return pages.slice(0, SITE_LIMITS.pages).map((p, i) => {
@@ -127,7 +152,7 @@ export function siteFrom(draft: SiteDraft, args: Pick<WriteArgs, 'name' | 'nameK
   const byRef = refs(args.photos)
   const quick = checkPhone(draft.phone, args.known)
   const hasPhone = !!quick || draft.pages.some((p) => p.blocks.some((b) => b.type === 'places' && b.items.some((i) => checkPhone(i.phone, args.known))))
-  const { pages, removed } = checkPages(withSlugs(draft.pages), { known: args.known, name, photo: (r) => byRef.get(r ?? '')?.id ?? null, hasPhone })
+  const { pages, removed } = checkPages(wholeLines(withSlugs(draft.pages)), { known: args.known, name, photo: (r) => byRef.get(r ?? '')?.id ?? null, hasPhone })
   const done = complete(photosThatFit(pages, args.photos), name, args.photos)
   return {
     content: { v: 1, name, look: draft.look, accent: accentFrom(args.photos.map((p) => p.color)), phone: phoneOf(draft.phone, args.known, done), notice: null, pages: done },
@@ -225,7 +250,7 @@ export function changeFrom(draft: SiteChangeDraft, current: SiteContent, args: P
     return { ...p, slug }
   })
   const phone = draft.phone.set ? checkPhone(draft.phone.fact, args.known) : current.phone
-  const checked = checkPages(edits, { known: args.known, name, photo: (r) => byRef.get(r ?? '')?.id ?? null, hasPhone: !!phone })
+  const checked = checkPages(wholeLines(edits), { known: args.known, name, photo: (r) => byRef.get(r ?? '')?.id ?? null, hasPhone: !!phone })
   removed.push(...checked.removed)
   const bySlug = new Map(checked.pages.map((p) => [p.slug, p]))
   const merged = [...current.pages.filter((p) => !gone.has(p.slug)).map((p) => bySlug.get(p.slug) ?? p), ...checked.pages.filter((p) => !slugs.has(p.slug))]

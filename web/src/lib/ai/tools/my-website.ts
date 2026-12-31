@@ -7,6 +7,9 @@ import { plainWords } from '@/lib/sites/check-facts'
 import { siteUrl } from '@/lib/sites/hosting'
 import { siteLink } from '@/lib/sites/links'
 import { restoreAsDraft, startWork } from '@/lib/sites/make'
+import { actOnOld } from '@/lib/sites/old/act'
+import type { OldView } from '@/lib/sites/old/types'
+import { readFrom, readOldView } from '@/lib/sites/old/view'
 import { addTold, businessOf, ensureSite, getSite, isMaking, listVersions } from '@/lib/sites/store'
 import { SITE_LIMITS } from '@/lib/sites/types'
 
@@ -16,6 +19,9 @@ import { SITE_LIMITS } from '@/lib/sites/types'
  *
  *   get_my_website        where it stands, its versions, its address
  *   make_my_website       writes the first version
+ *   bring_in_old_website      reads the website they have (757), to make a new one from
+ *   choose_from_old_website  what comes over, and which of two answers is right
+ *   make_website_from_old writes the first version from what has a tick
  *   change_my_website     writes one change
  *   restore_my_website    an earlier version, or its front page, as the change
  *   create_website_photo_link  a page to look at it and add photos, no sign-in
@@ -25,14 +31,38 @@ import { SITE_LIMITS } from '@/lib/sites/types'
  * only when the owner said it, so their words are checked against what they
  * really wrote (`personWords`, from the verified turn, never from a model).
  */
-export const MY_WEBSITE_TOOL_NAMES = ['get_my_website', 'make_my_website', 'change_my_website', 'restore_my_website', 'create_website_photo_link'] as const
+export const MY_WEBSITE_TOOL_NAMES = ['get_my_website', 'make_my_website', 'bring_in_old_website', 'choose_from_old_website', 'make_website_from_old', 'change_my_website', 'restore_my_website', 'create_website_photo_link'] as const
 /** The ones that only prepare: the card about putting it online is their hold, so a text turn doesn't hold them a second time. */
-export const MY_WEBSITE_PREPARE_TOOLS: ReadonlySet<string> = new Set(['make_my_website', 'change_my_website', 'restore_my_website', 'create_website_photo_link'])
+export const MY_WEBSITE_PREPARE_TOOLS: ReadonlySet<string> = new Set(['make_my_website', 'bring_in_old_website', 'choose_from_old_website', 'make_website_from_old', 'change_my_website', 'restore_my_website', 'create_website_photo_link'])
 
 /** The quotes the person didn't write. Pure. */
 export function notTheirWords(quotes: readonly string[], personWords: readonly string[]): string[] {
   const said = plainWords(personWords.join('\n'))
   return quotes.filter((q) => q.trim() && !said.includes(plainWords(q)))
+}
+
+/** What the agent may read of an old website: our own ids, and the page's words as outside text. */
+function oldForModel(old: OldView) {
+  const found = old.found
+  return {
+    address: old.host,
+    state: { looked: 'looked at, not read yet', reading: 'being read', found: 'read: waiting for what they want to keep', blocked: 'could not be read', down: 'not answering' }[old.state],
+    pages_read: `${old.read} of ${old.total}`,
+    shown_to_be_theirs: !!old.proven,
+    ...(found
+      ? {
+          found: wrapUntrusted(
+            [
+              ...found.items.map((i) => `${i.id} [${i.on ? 'comes over' : 'left out'}] ${i.title}: ${i.line}`),
+              ...found.questions.map((q) => `Question ${q.id}: ${q.title}. ${q.line} ${q.options.map((o, n) => `${n} = ${o.text}${n === q.pick ? ' (picked)' : ''}`).join(', ')}`),
+              ...found.photos.slice(0, 40).map((p) => `${p.id} [${p.on ? 'comes over' : 'left out'}] photo: ${p.note ?? 'no words'}${p.why ? `, ${p.why}` : ''}`),
+              ...found.left.map((l) => `Can't come over: ${l.title}. ${l.line}`),
+            ].join('\n'),
+            'WEB',
+          ),
+        }
+      : {}),
+  }
 }
 
 const theySaid = z
@@ -64,6 +94,7 @@ export function createMyWebsiteTools(userId: string, db: SupabaseClient, workspa
       inputSchema: z.object({}),
       execute: async () => {
         const site = await getSite(db, workspaceId)
+        const old = site ? await readOldView(db, site) : null
         if (!site) return { success: true, website: null, message: 'They have no website from you yet. make_my_website writes one.' }
         const versions = await listVersions(db, site.id, 10)
         return {
@@ -73,6 +104,8 @@ export function createMyWebsiteTools(userId: string, db: SupabaseClient, workspa
           being_written: isMaking(site),
           last_ask_failed: site.making?.error ?? null,
           waiting_for_their_yes: site.liveVersionId ? (site.change?.title ?? null) : site.draft ? 'the first version' : null,
+          ...(old ? { old_website: oldForModel(old) } : {}),
+          ...(site.draft?.from ? { made_from: site.draft.from.host, shown_to_be_theirs: (await readFrom(db, site))?.proven ?? false } : {}),
           pages: wrapUntrusted((site.draft?.pages ?? []).map((p) => p.title).join(', ') || null, 'WORKSPACE'),
           photos_page: 'create_website_photo_link',
           versions: versions.map((v) => ({ number: v.number, title: v.title, online: v.id === site.liveVersionId, last_online: v.onlineAt })),
@@ -82,7 +115,7 @@ export function createMyWebsiteTools(userId: string, db: SupabaseClient, workspa
     make_my_website: tool({
       description:
         'Make a website for a business that has none ("I need a website"). It uses the business profile and what they told you. Before the first one, when you don’t know what they sell or what it costs, ask that in one short question, and send create_website_photo_link so they can add photos; then call this. ' +
-        'Prices, hours and claims are left off unless they said them. For a site they already have somewhere else, use connect_website instead.',
+        'Prices, hours and claims are left off unless they said them. When they have a website already, ask whether they want a new one made from it (bring_in_old_website) or keep it and have it changed where it is (connect_website).',
       inputSchema: z.object({ they_said: theySaid, start_over: z.boolean().optional().describe('Write the whole website again, when they ask for that') }),
       execute: async ({ they_said, start_over }) => {
         if (opts.unattended) return unattended
@@ -94,6 +127,60 @@ export function createMyWebsiteTools(userId: string, db: SupabaseClient, workspa
         if (!kept.ok) return { success: false, error: kept.error }
         const out = await startWork(db, { workspaceId, userId, ownerUserId: await owner(), again: true })
         return out.ok ? { success: true, message: `Their website is being written. ${writing}` } : { success: false, error: out.error }
+      },
+    }),
+    bring_in_old_website: tool({
+      description:
+        'Read the website a business already has, to make a new one from it. Give the address as they said it. It only looks: nothing changes there. Reading takes a few minutes; they’re told when it’s done. Then show them what was found (get_my_website) and let them take things out. Never for somebody else’s website: a new one can only be made from their own.',
+      inputSchema: z.object({ address: z.string().min(3).max(300) }),
+      execute: async ({ address }) => {
+        if (opts.unattended) return unattended
+        const no = await mayChange()
+        if (no) return { success: false, error: no }
+        const who = { workspaceId, userId, ownerUserId: await owner(), how: 'chat' as const }
+        const seen = await actOnOld(db, who, { do: 'look', url: address })
+        if (!seen.ok) return { success: false, error: seen.error }
+        if (seen.old?.state !== 'looked') return { success: false, error: seen.old?.state === 'down' ? 'That website isn’t answering. It’s tried again every hour, and they’re told when it’s back. Or start without it: make_my_website.' : 'That website keeps out visitors that aren’t people. They can send its pages as files on the Website page, or start without it: make_my_website.' }
+        const { pages, posts, madeWith } = seen.old.look
+        const out = await actOnOld(db, who, { do: 'read' })
+        return out.ok ? { success: true, pages, blog_posts: posts, made_with: madeWith, message: 'It’s being read. They’re told here (and by text when away) when it’s done, with a link to take out what they don’t want.' } : { success: false, error: out.error }
+      },
+    }),
+    choose_from_old_website: tool({
+      description: 'Take something out of what comes over from their old website, put it back, or pick the right one of two answers that didn’t match, as they tell you. Ids are in get_my_website.',
+      inputSchema: z.object({
+        take_out: z.array(z.string().max(60)).max(60).describe('Ids of items or photos that stay behind'),
+        put_back: z.array(z.string().max(60)).max(60),
+        answers: z.array(z.object({ question: z.string().max(60), option: z.number().int().min(0).max(5) })).max(12),
+      }),
+      execute: async ({ take_out, put_back, answers }) => {
+        if (opts.unattended) return unattended
+        const no = await mayChange()
+        if (no) return { success: false, error: no }
+        const who = { workspaceId, userId, ownerUserId: await owner(), how: 'chat' as const }
+        const ticks = [...take_out.map((id) => ({ id, on: false })), ...put_back.map((id) => ({ id, on: true }))]
+        for (const { id, on } of ticks) {
+          const out = await actOnOld(db, who, { do: 'tick', item: id, photo: id, on })
+          if (!out.ok) return { success: false, error: out.error }
+        }
+        for (const a of answers) {
+          const out = await actOnOld(db, who, { do: 'answer', question: a.question, pick: a.option })
+          if (!out.ok) return { success: false, error: `There’s no such question: ${a.question}.` }
+        }
+        const site = await getSite(db, workspaceId)
+        const old = site && (await readOldView(db, site))
+        return old ? { success: true, old_website: oldForModel(old) } : { success: false, error: 'There’s no old website being brought in.' }
+      },
+    }),
+    make_website_from_old: tool({
+      description: 'Make the new website from what has a tick, when they say yes to that. Their old website stays as it is. The new one goes online only on their own yes, after they show the old one is theirs on the Website page.',
+      inputSchema: z.object({}),
+      execute: async () => {
+        if (opts.unattended) return unattended
+        const no = await mayChange()
+        if (no) return { success: false, error: no }
+        const out = await actOnOld(db, { workspaceId, userId, ownerUserId: await owner(), how: 'chat' }, { do: 'make' })
+        return out.ok ? { success: true, message: `Their new website is being written. ${writing}` } : { success: false, error: out.error }
       },
     }),
     change_my_website: tool({

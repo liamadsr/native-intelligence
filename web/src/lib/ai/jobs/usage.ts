@@ -93,6 +93,7 @@ export const FEATURE_JOB: Readonly<Record<string, JobKey | null>> = {
   lead_reply: UTILITY_KIND_JOB.lead_reply,
   site_write: UTILITY_KIND_JOB.site_write,
   site_change: UTILITY_KIND_JOB.site_change,
+  site_read: UTILITY_KIND_JOB.site_read,
   // A team call's notes (src/lib/team-calls/notes-store.ts): notes from a recording.
   team_call_notes: 'recording_notes',
   // Fixed services, no job: transcription.

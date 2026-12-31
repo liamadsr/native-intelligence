@@ -208,6 +208,9 @@ describe('computeWorkRunCeiling', () => {
         'undo_website_change',
         // The website we make for the business (755): each asks the owner for a yes (automation writes).
         'make_my_website',
+        'bring_in_old_website',
+        'choose_from_old_website',
+        'make_website_from_old',
         'change_my_website',
         'restore_my_website',
         'create_website_photo_link',
