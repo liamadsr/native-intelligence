@@ -49,9 +49,10 @@ import type { GroundedField } from '@/lib/exa/deep-search'
 import { scoreFromProfile } from './fit'
 import { parseAccountCard } from './parse'
 import { PROSPECT_ACCOUNT_CARD } from './schemas'
-import { ESTIMATED_ACCOUNT_CARD_DOLLARS, RUN_CAP_ERROR, budgetVerdict } from './spend'
+import { RESERVED_ACCOUNT_CARD_DOLLARS, budgetVerdict } from './spend'
 import {
   BaseRunState,
+  doneSince,
   icpForRun,
   isCanceling,
   loadList,
@@ -157,6 +158,7 @@ export async function executeAccountCardRun(
   // ══ Preflight (free) ═════════════════════════════════════════════════
   const pre = await preflight(deps, args, icp)
   if (pre.parked) return await state.finish(pre.parked.status, pre.parked.error)
+  state.limitTo(pre.monthLeft)
 
   // No `status` here: the claim already set `running`, and writing it again
   // would overwrite a `canceling` pressed during preflight, losing the cancel.
@@ -176,6 +178,11 @@ export async function executeAccountCardRun(
   let parked: { status: ProspectingRunStatus; error: string | null } | null = null
 
   for (const entry of ordered) {
+    // Scored by this run before it failed and was tried again: paid for once.
+    if (state.paidBefore > 0 && doneSince(entry.candidate, 'account_card_at', runRow.created_at)) {
+      state.progress.accounts_done += 1
+      continue
+    }
     // ── The two pre-call gates, in this order and BEFORE the call ──────
     //
     // Cancel first: a user who pressed Cancel wants the run stopped, and
@@ -189,10 +196,10 @@ export async function executeAccountCardRun(
     // the ACCOUNT estimate, not the discovery one, because this loop's calls
     // cost a third as much and reserving the wrong number would park a run
     // with two thirds of its budget unspent.
-    if (!budgetVerdict(state.spent, state.budget, ESTIMATED_ACCOUNT_CARD_DOLLARS).ok) {
+    if (!budgetVerdict(state.spent, state.budget, RESERVED_ACCOUNT_CARD_DOLLARS).ok) {
       // Parked, KEEPING the companies already enriched. Each entry's write
       // committed as it happened, so partial results are already durable.
-      parked = { status: 'budget_exhausted', error: RUN_CAP_ERROR }
+      parked = { status: 'budget_exhausted', error: state.capError }
       break
     }
 
@@ -225,6 +232,8 @@ export async function executeAccountCardRun(
     // money, and a run whose `spent_dollars` under-reports is a run whose cap
     // does not hold.
     state.bill(res.costDollars)
+    // Written before anything that can fail, or the limits forget this call.
+    await state.write({})
 
     const card = parseAccountCard(res)
     await state.applyCard({ entry, card, icp, icpVersion })

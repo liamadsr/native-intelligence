@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * DELETING A LIST from its own settings menu (Liam, 2026-09-06: "add a way to
+ * DELETING A LIST from its own menu (Liam, 2026-09-06: "add a way to
  * delete a list from this settings button").
  *
  * The menu's last item, below a rule, in the destructive colour. It opens the
@@ -34,10 +34,13 @@ const fetchList = vi.fn()
 const fetchRuns = vi.fn()
 const fetchRun = vi.fn()
 const fetchActiveRuns = vi.fn()
+const fetchPress = vi.fn()
 vi.mock('../api', async () => {
   const actual = await vi.importActual<typeof import('../api')>('../api')
   return {
     ...actual,
+    fetchPress: (by: unknown) => fetchPress(by),
+    fetchReady: () => Promise.reject(new Error('not under test')),
     fetchList: (id: string) => fetchList(id),
     fetchRuns: (listId: string, limit?: number) => fetchRuns(listId, limit),
     fetchRun: (id: string) => fetchRun(id),
@@ -49,7 +52,7 @@ vi.mock('../api', async () => {
 
 import { ListDetail } from '../list-detail'
 import { LIST, entry } from './fixtures'
-import { run } from './run-fixtures'
+import { press, pressPayload, run } from './run-fixtures'
 
 const ENTRIES = [
   entry({ id: 'c1', fit_score: 90 }),
@@ -72,6 +75,7 @@ beforeEach(() => {
   deleteCalls.length = 0
   deleteResponse = { ok: true, status: 200, body: { deleted: true } }
   fetchRun.mockReset()
+  fetchPress.mockReset().mockResolvedValue(pressPayload())
   fetchRuns.mockReset().mockResolvedValue([])
   fetchActiveRuns.mockReset().mockResolvedValue([])
   fetchList.mockReset().mockResolvedValue({ list: LIST, entries: ENTRIES, entry_counts: COUNTS })
@@ -114,7 +118,7 @@ async function click(el: Element) {
 
 /** Open the settings popover and return its Delete list item. */
 async function openDeleteItem(): Promise<HTMLButtonElement> {
-  const gear = document.body.querySelector('button[aria-label="List settings"]')
+  const gear = document.body.querySelector('button[aria-label="This list"]')
   if (!gear) throw new Error('settings button not rendered')
   await click(gear)
   const item = document.body.querySelector('button[data-prospect-delete-list]')
@@ -127,17 +131,21 @@ const confirmButton = () =>
   document.body.querySelector('button[data-prospect-list-delete-confirm]') as HTMLButtonElement | null
 
 describe('ListDetail — Delete list', () => {
-  it('is the last item in the settings menu and opens the confirmation naming the list and its candidates', async () => {
+  it('is the last item in the menu and opens the confirmation naming the list and what is on it', async () => {
     await render()
     const item = await openDeleteItem()
+    const items = Array.from(item.parentElement!.querySelectorAll('button'))
+    expect(items.at(-1)).toBe(item)
     expect(item.disabled).toBe(false)
     expect(item.textContent?.trim()).toBe('Delete list')
 
     await click(item)
     const said = (dialog()?.textContent ?? '').replace(/\s+/g, ' ')
     expect(said).toContain(`Delete “${LIST.name}”?`)
-    expect(said).toContain('its 3 candidates and its run history')
-    expect(said).toContain('already published to your CRM stay there')
+    // What goes, in the list's own words, and what stays.
+    expect(said).toContain('deletes the list, its 3 ')
+    expect(said).toContain('and its past searches for good')
+    expect(said).toContain('Anyone you’ve added to Contacts stays there')
     // Nothing has been deleted by opening the dialog.
     expect(deleteCalls).toEqual([])
   })
@@ -169,12 +177,20 @@ describe('ListDetail — Delete list', () => {
     expect(toastSuccess).not.toHaveBeenCalled()
   })
 
-  it('is disabled while a run is live, and says why', async () => {
+  it('is disabled while a run of its own is live, and says why', async () => {
     fetchRuns.mockResolvedValue([run({ status: 'running' })])
     fetchRun.mockResolvedValue(run({ status: 'running' }))
     await render()
     const item = await openDeleteItem()
     expect(item.disabled).toBe(true)
-    expect(item.getAttribute('title')).toContain('Stop the run')
+    expect(item.getAttribute('title')).toBe('Stop the search first')
+  })
+
+  it('is disabled while a press of Find clients is live, for the same reason', async () => {
+    fetchPress.mockResolvedValue(pressPayload(press()))
+    await render()
+    const item = await openDeleteItem()
+    expect(item.disabled).toBe(true)
+    expect(item.getAttribute('title')).toBe('Stop the search first')
   })
 })

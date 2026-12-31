@@ -126,6 +126,7 @@ export const WIPE: readonly WipeStep[] = [
   { table: 'sequence' },
   { table: 'campaign' },
   { table: 'prospecting_run' },
+  { table: 'prospecting_press' },
   { table: 'prospect_list' },
   { table: 'seo_rank_tracker' },
   { table: 'seo_ai_tracker' },

@@ -240,6 +240,8 @@ describe('GET /api/account/prospecting/runs/[id]', () => {
 describe('POST /api/account/prospecting/runs/[id]/cancel', () => {
   const url = 'https://nativeintelligence.dev/api/account/prospecting/runs/run-1/cancel'
 
+  beforeEach(() => hoisted.getRun.mockResolvedValue({ ok: true, run: { ...RUN, press_id: null } }))
+
   it('returns the canceling run — NOT canceled, which the engine writes', async () => {
     hoisted.requestCancel.mockResolvedValue({
       ok: true,
@@ -266,7 +268,7 @@ describe('POST /api/account/prospecting/runs/[id]/cancel', () => {
   })
 
   it('404s a cross-workspace run id', async () => {
-    hoisted.requestCancel.mockResolvedValue({ ok: false, code: 'NOT_FOUND', error: 'Run not found' })
+    hoisted.getRun.mockResolvedValue({ ok: false, code: 'NOT_FOUND', error: 'Run not found' })
     const res = await cancelRoute.POST(nextRequest(url, { method: 'POST' }), params('run-1'))
     expect(res.status).toBe(404)
   })

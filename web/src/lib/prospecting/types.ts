@@ -169,6 +169,33 @@ export type ProspectingRunStage = (typeof PROSPECTING_RUN_STAGES)[number]
 export const PROSPECTING_RUN_KINDS = ['discover', 'account_card', 'people'] as const
 export type ProspectingRunKind = (typeof PROSPECTING_RUN_KINDS)[number]
 
+/**
+ * `prospecting_press.status` (migration 760): one press of Find clients.
+ * `live` until it ends, then how it ended. In lockstep with the CHECK.
+ */
+export const PROSPECTING_PRESS_STATUSES = [
+  'live',
+  /** Found, scored and looked up. */
+  'done',
+  /** The search found nothing, on a list with nothing on it. */
+  'nothing',
+  /** The search found nothing the list didn't have. */
+  'nothing_new',
+  /** The person pressed Stop. */
+  'stopped',
+  /** It reached the most one press can spend. */
+  'limit',
+  /** The workspace's month ran out while it ran. */
+  'month_limit',
+  /** Something broke. What it had found is kept. */
+  'failed',
+  /** The search service is out of credits (402). */
+  'no_credits',
+  /** No key for the search service, or it turned the key down (401, 403). */
+  'not_set_up',
+] as const
+export type ProspectingPressStatus = (typeof PROSPECTING_PRESS_STATUSES)[number]
+
 /** `prospect_run_candidate.outcome`. */
 export const PROSPECT_CANDIDATE_OUTCOMES = ['new', 'suppressed', 'invalid'] as const
 export type ProspectCandidateOutcome = (typeof PROSPECT_CANDIDATE_OUTCOMES)[number]
@@ -373,6 +400,9 @@ export interface ProspectingRunProgress {
   people_target: number
   spent_dollars: number
   exa_calls: number
+  /** Searches whose results are on the list. One that was paid for and then lost
+   *  isn't here, so it is made again. */
+  searches_done?: number
   updated_at: string
 }
 
@@ -498,6 +528,57 @@ export interface ProspectingRunRow {
   started_at: string | null
   finished_at: string | null
   created_at: string
+  /** The press this run is a step of (migration 760), or null. */
+  press_id?: string | null
+  /** Searches an earlier, stopped press already made: skipped, not paid again. */
+  skip_searches?: number
+}
+
+/** What a press was asked to do, as typed: `prospecting_press.request`. */
+export interface PressRequest {
+  text?: string
+  place?: string | null
+  who?: string[]
+  purpose?: ProspectListPurpose
+  /** The whole filled-in form, when All choices was opened. */
+  icp?: unknown
+  name?: string | null
+  exclude_crm?: boolean
+  exclude_other_lists?: boolean
+  exclude_contacted?: ProspectExcludeContacted
+}
+
+/** What a press found: `prospecting_press.summary`, written when it ends. */
+export interface PressSummary {
+  /** Businesses it added to the list. */
+  found?: number
+  /** Businesses it saw and skipped, because the person already has them. */
+  skipped?: number
+  scored?: number
+  people?: number
+  /** Searches made, for "I searched 8 ways". */
+  searches?: number
+}
+
+export interface ProspectingPressRow {
+  id: string
+  workspace_id: string
+  idempotency_key: string
+  list_id: string | null
+  created_list: boolean
+  origin: 'page' | 'chat'
+  conversation_id: string | null
+  started_by: string | null
+  budget_dollars: number
+  find_people: boolean
+  request: PressRequest
+  status: ProspectingPressStatus
+  stop_requested_at: string | null
+  error: string | null
+  spent_dollars: number
+  summary: PressSummary
+  created_at: string
+  settled_at: string | null
 }
 
 export interface ProspectRunCandidateRow {

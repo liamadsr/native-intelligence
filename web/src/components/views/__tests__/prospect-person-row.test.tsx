@@ -21,28 +21,22 @@
  *    that ever stops being written, this test fails rather than the People tab
  *    quietly becoming a list of strangers.
  *
- * 3. **`needs_review` reads as "verify", muted.** It is the Devin Marsh
- *    namesake failure at 20× scale and the row must surface it — but the
- *    person is probably right, we just could not prove it, so overstating it
- *    with a warning colour would train users to ignore the one signal that
- *    matters.
+ * 3. **`needs_review` says "Check the hotel"**, in the list's own word for its
+ *    businesses, with the reason on hover. It is the Devin Marsh namesake
+ *    failure at 20x scale and the row must surface it.
  *
- * 4. **Save is live, and gated on the identity check.** `createProspectContact`
- *    promotes an emailless person, so the ✓ writes a real `contact` row — with
- *    the exception of a `needs_review` person, who is asked first. A hover
- *    button that quietly waived that check would be the namesake failure with
- *    a nicer interface.
+ * 4. **Save is the list; the identity check is asked on the way to Contacts.**
+ *    An unchecked person saves like anyone else, and adding them to Contacts is
+ *    a press of its own, "Add anyway". A hover button that quietly waived that
+ *    check would be the namesake failure with a nicer interface.
  *
- * 5. **Add-to-sequence is Save-then-enroll, disabled with the reason when
- *    there is no email**, and **the Sequenced chip is DERIVED** from a map the
- *    page publishes — never a column, so it cannot claim a membership a
- *    sequence edit elsewhere has already ended.
+ * 5. **Add to a sequence is offered only to a person with an email**, and **the
+ *    sequence chip is DERIVED** from a map the page publishes, never a column,
+ *    so it cannot claim a membership a sequence edit elsewhere has already
+ *    ended.
  *
- * THE ROW IS SLIM NOW. The email ADDRESS collapsed to a dot (state is what the
- * row has to say; the address rides on the dot's title and lives in the panel)
- * and the LinkedIn link left the row entirely — the panel beside the list owns
- * it. Both were cells that cost the name and title their width at 40px, and
- * neither is read while scanning.
+ * The email ADDRESS is a hover answer (the row only says there is one), and the
+ * LinkedIn link is in the panel beside the list.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { act } from 'react'
@@ -57,6 +51,8 @@ import {
   PROSPECT_ENTRY_ACTION_EVENT,
   type ProspectEntryActionDetail,
 } from '@/components/views/list/entity-row'
+import { IDLE_ACTIVITY, ProspectListActivityContext } from '@/lib/prospecting/list-activity'
+import { NEEDS_CHECK_TEXT } from '@/lib/prospecting/words'
 import { DEFAULT_DISPLAY_PROPERTIES } from '@/lib/views/types'
 
 let container: HTMLDivElement
@@ -136,6 +132,23 @@ describe('prospect person row — identity', () => {
     expect(rendered).toContain('Quillfort Security')
   })
 
+  it('leaves the company out when nested under it', async () => {
+    await act(async () => {
+      root.render(
+        <EntityRow
+          item={person()}
+          entityType="prospect_list_entry"
+          displayProperties={DEFAULT_DISPLAY_PROPERTIES.prospect_list_entry}
+          isSelected={false}
+          onItemSelect={() => {}}
+          depth={1}
+        />,
+      )
+    })
+    expect(name()).toBe('Dana Reyes')
+    expect(text()).not.toContain('Quillfort Security')
+  })
+
   it('falls back to the TITLE before the key when the name is missing', async () => {
     await render(
       person({ candidate: { title: 'Head of Sales', domain: 'acme.com', company_name: 'Acme' } }),
@@ -169,43 +182,46 @@ describe('prospect person row — identity', () => {
 })
 
 describe('prospect person row — the two person-only facts', () => {
-  it('says whether there is an email with a DOT, and puts the address on its title', async () => {
-    // The state is what predicts whether the sequence control beside it will
-    // work; the address is forty characters nobody reads at 40px, so it is a
-    // hover answer on the one row being checked and a panel field otherwise.
+  it('says there is an email, and puts the address on its title', async () => {
+    // The state is what predicts whether a sequence can take this person; the
+    // address is forty characters nobody reads at 40px, so it is a hover answer.
     await render(person())
-    const none = container.querySelector('[data-prospect-email="none"]')!
-    expect(none).toBeTruthy()
-    expect(none.getAttribute('title')).toContain('No email found')
-    expect(none.getAttribute('aria-label')).toBe('No email found')
-    expect(none.className).toContain('bg-muted-foreground/40')
-    // The address is nowhere in the row's text — it is a dot, not a chip.
-    expect(text()).not.toContain('no email')
+    expect(container.querySelector('[data-prospect-email]')).toBeNull()
+    expect(text()).not.toContain('Email')
 
     await render(person({ candidate: { ...person().candidate, email: 'dana@quillfort.ai' } }))
     const present = container.querySelector('[data-prospect-email="present"]')!
-    expect(present.className).toContain('bg-emerald-500')
+    expect(present.textContent).toBe('Email')
     expect(present.getAttribute('title')).toBe('dana@quillfort.ai')
-    expect(present.getAttribute('aria-label')).toBe('Email: dana@quillfort.ai')
     expect(text()).not.toContain('dana@quillfort.ai')
   })
 
-  it('flags needs_review as "verify", muted rather than alarming', async () => {
-    await render(person({ identity_state: 'needs_review' }))
-    const chip = Array.from(container.querySelectorAll('span')).find(
-      (s) => s.textContent?.trim() === 'verify',
-    )
-    expect(chip).toBeTruthy()
-    // Muted, not a warning colour — the person is probably right, we just
-    // could not prove it, and these rows are already held out of bulk save.
-    expect(chip!.className).toContain('text-muted-foreground')
-    expect(chip!.className).not.toMatch(/rose|amber|red/)
-    expect(chip!.getAttribute('title')).toContain('could not confirm')
+  it('asks to check a needs_review person, in the list’s own word, with the reason on hover', async () => {
+    const item = person({ identity_state: 'needs_review' })
+    await render(item)
+    const chip = () => container.querySelector('[data-prospect-needs-check]')!
+    expect(chip().textContent).toBe('Check the business')
+    expect(chip().getAttribute('title')).toBe(NEEDS_CHECK_TEXT)
+
+    await act(async () => {
+      root.render(
+        <ProspectListActivityContext.Provider value={{ ...IDLE_ACTIVITY, noun: { one: 'hotel', many: 'hotels' } }}>
+          <EntityRow
+            item={item}
+            entityType="prospect_list_entry"
+            displayProperties={DEFAULT_DISPLAY_PROPERTIES.prospect_list_entry}
+            isSelected={false}
+            onItemSelect={() => {}}
+          />
+        </ProspectListActivityContext.Provider>,
+      )
+    })
+    expect(chip().textContent).toBe('Check the hotel')
   })
 
   it('does not flag an anchored person', async () => {
     await render(person())
-    expect(text()).not.toContain('verify')
+    expect(text()).not.toContain('Check the')
   })
 
   it('does NOT carry the LinkedIn link — the entry panel owns it', async () => {
@@ -242,7 +258,7 @@ describe('prospect person row — actions', () => {
   it('saves an anchored person on the click — no confirm, no flag', async () => {
     const rec = recordActions()
     await render(person())
-    const save = byLabel('Save to list')
+    const save = byLabel('Save')
     expect(save).toBeTruthy()
     await act(async () => {
       save!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
@@ -257,21 +273,21 @@ describe('prospect person row — actions', () => {
     const rec = recordActions()
     await render(person({ identity_state: 'needs_review' }))
     await act(async () => {
-      byLabel('Save to list')!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+      byLabel('Save')!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     })
     rec.stop()
     expect(rec.seen).toEqual([{ action: 'save', entryIds: ['person-1'] }])
-    expect(text()).not.toContain('Publish anyway')
+    expect(text()).not.toContain('Add anyway')
   })
 
-  it('offers Publish anyway on a SAVED, unpublished, unverified person — sending confirmUnverified for that ONE id', async () => {
-    // The list publish held this person back. The escape hatch is per row,
-    // says what could not be proven, and the page publishes just them.
+  it('offers Add anyway on a SAVED, unpublished, unverified person — sending confirmUnverified for that ONE id', async () => {
+    // "Add to Contacts" leaves this person out. The way past it is per row,
+    // says what could not be proven, and adds just them.
     const rec = recordActions()
     await render(person({ identity_state: 'needs_review', stage: 'saved', published_at: null }))
-    expect(text()).toContain('Could not verify at Quillfort Security.')
+    expect(byText('Add anyway')!.getAttribute('title')).toBe(NEEDS_CHECK_TEXT)
     await act(async () => {
-      byText('Publish anyway')!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+      byText('Add anyway')!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     })
     rec.stop()
     expect(rec.seen).toEqual([
@@ -279,7 +295,7 @@ describe('prospect person row — actions', () => {
     ])
   })
 
-  it('withholds Publish anyway once the person is published — and while they are not saved', async () => {
+  it('withholds Add anyway once the person is published — and while they are not saved', async () => {
     await render(
       person({
         identity_state: 'needs_review',
@@ -288,14 +304,14 @@ describe('prospect person row — actions', () => {
         contact_id: 'contact-1',
       }),
     )
-    expect(text()).not.toContain('Publish anyway')
+    expect(text()).not.toContain('Add anyway')
     await render(person({ identity_state: 'needs_review' }))
-    expect(text()).not.toContain('Publish anyway')
+    expect(text()).not.toContain('Add anyway')
   })
 
   it('does not offer Save on an already-saved person', async () => {
     await render(person({ stage: 'saved', contact_id: 'contact-1' }))
-    expect(byLabel('Save to list')).toBeUndefined()
+    expect(byLabel('Save')).toBeUndefined()
   })
 })
 
@@ -303,7 +319,7 @@ describe('prospect person row — add to sequence', () => {
   it('states the intent for a person who has an email', async () => {
     const rec = recordActions()
     await render(person({ candidate: { ...person().candidate, email: 'dana@quillfort.ai' } }))
-    const add = byLabel('Add to sequence')
+    const add = byLabel('Add to a sequence')
     expect(add).toBeTruthy()
     await act(async () => {
       add!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
@@ -312,14 +328,12 @@ describe('prospect person row — add to sequence', () => {
     expect(rec.seen).toEqual([{ action: 'sequence', entryIds: ['person-1'] }])
   })
 
-  it('is inert with the reason on it when there is no email', async () => {
+  it('is not offered when there is no email', async () => {
+    // Sequences send email, so a press here could only ever report `no_email`
+    // afterwards. The reason is in the panel beside the list.
     await render(person())
-    // Not a button: sequences send email, and a pressable control that could
-    // only ever report `no_email` afterwards states the truth too late.
-    expect(byLabel('Add to sequence')).toBeUndefined()
-    const disabled = container.querySelector('[aria-label="Cannot add to sequence: no email address"]')
-    expect(disabled).toBeTruthy()
-    expect(disabled!.getAttribute('title')).toContain('No email address')
+    expect(byLabel('Add to a sequence')).toBeUndefined()
+    expect(byLabel('Dismiss')).toBeTruthy()
   })
 
   it('withholds it once the person is already in a sequence', async () => {
@@ -335,7 +349,7 @@ describe('prospect person row — add to sequence', () => {
         candidate: { ...person().candidate, email: 'dana@quillfort.ai' },
       }),
     )
-    expect(byLabel('Add to sequence')).toBeUndefined()
+    expect(byLabel('Add to a sequence')).toBeUndefined()
   })
 })
 
@@ -353,8 +367,8 @@ describe('prospect person row — the Sequenced chip', () => {
     })
     await render(person({ stage: 'saved', contact_id: 'contact-1' }))
     const chip = container.querySelector('[data-prospect-sequenced="active"]')
-    expect(chip?.textContent).toBe('Sequenced')
-    expect(chip?.getAttribute('title')).toBe('Active in Q4 outbound')
+    expect(chip?.textContent).toBe('In a sequence')
+    expect(chip?.getAttribute('title')).toBe('Q4 outbound')
   })
 
   it('says EXITED out loud', async () => {
@@ -366,7 +380,7 @@ describe('prospect person row — the Sequenced chip', () => {
     await render(person({ stage: 'saved', contact_id: 'contact-1' }))
     expect(
       container.querySelector('[data-prospect-sequenced="exited"]')?.textContent,
-    ).toBe('Sequenced (done)')
+    ).toBe('Finished a sequence')
   })
 
   it('cannot appear on an UNSAVED candidate — there is no contact to enroll', async () => {

@@ -7,7 +7,7 @@
  */
 import { describe, it, expect } from 'vitest'
 import { TOOL_CATEGORIES, getToolNamesForCategories } from '@/lib/ai/tool-registry'
-import { PROSPECT_LIST_SKILL_SLUG } from '@/app/account/(dashboard)/prospecting/start-event'
+import { PROSPECT_LIST_SKILL_SLUG } from '@/app/account/(dashboard)/prospecting/chat-events'
 import { readMigration, seededSkills } from './playbook-seeds'
 
 const FILE = '322_prospecting_skill_not_a_persona.sql'

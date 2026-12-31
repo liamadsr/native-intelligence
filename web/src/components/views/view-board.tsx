@@ -677,6 +677,9 @@ interface BoardCardProps extends Pick<BoardExtras, 'cardLines' | 'readOnly'> {
 
 
 function boardCardTitle(item: Record<string, unknown>): string {
+  // One found by a search has its name in `candidate`: it is in no table yet.
+  const found = item.candidate as { name?: unknown; domain?: unknown } | null | undefined
+  if (found && typeof found === 'object') return [found.name, found.domain].find((v): v is string => typeof v === 'string' && v.trim() !== '') ?? 'Unnamed'
   if (!item.title && !item.subject && !item.full_name && !item.name && typeof item.from_email === 'string') return `Email from ${item.from_email}`
   return (item.title || item.subject || item.full_name || item.name || 'Untitled') as string
 }

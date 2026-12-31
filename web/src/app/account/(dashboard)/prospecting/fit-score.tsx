@@ -44,7 +44,7 @@ export function FitScore({
           <span className="font-normal">{FIT_SCORE_UNIT}</span>
         </>
       ) : (
-        <span className="font-normal">Not scored</span>
+        <span className="font-normal">No score yet</span>
       )}
     </span>
   )

@@ -100,7 +100,7 @@ import {
   type ContactEnrollment,
 } from '../sequences/api'
 import { emitEntityUpdated } from '@/lib/entity-events'
-import { startFindContactEmail } from '../prospecting/start-event'
+import { startFindContactEmail } from '../prospecting/chat-events'
 import { LinkedDeals } from '@/components/crm/linked-deals'
 import { useLead } from '@/components/leads/use-leads'
 import { LeadReplyCard } from '@/components/leads/lead-reply'

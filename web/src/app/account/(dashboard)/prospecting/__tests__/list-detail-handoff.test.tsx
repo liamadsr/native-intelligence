@@ -81,11 +81,14 @@ const fetchRuns = vi.fn()
 const fetchRun = vi.fn()
 const saveEntries = vi.fn()
 const publishEntries = vi.fn()
+const fetchPress = vi.fn()
 const fetchSequenced = vi.fn()
 vi.mock('../api', async () => {
   const actual = await vi.importActual<typeof import('../api')>('../api')
   return {
     ...actual,
+    fetchPress: (by: unknown) => fetchPress(by),
+    fetchReady: () => Promise.reject(new Error('not under test')),
     fetchList: (id: string) => fetchList(id),
     fetchRuns: (listId: string, limit?: number) => fetchRuns(listId, limit),
     fetchRun: (id: string) => fetchRun(id),
@@ -99,6 +102,7 @@ vi.mock('../api', async () => {
 
 import { ListDetail } from '../list-detail'
 import { LIST, entry } from './fixtures'
+import { press, pressPayload } from './run-fixtures'
 
 /** A company and two of its people — the shape a mixed selection needs. */
 const COMPANY = entry({
@@ -148,6 +152,7 @@ beforeEach(() => {
   toastSuccess.mockReset()
   dialogProps.mockReset()
   fetchRun.mockReset()
+  fetchPress.mockReset().mockResolvedValue(pressPayload())
   fetchRuns.mockReset().mockResolvedValue([])
   fetchSequenced.mockReset().mockResolvedValue({})
   saveEntries.mockReset().mockResolvedValue({ saved: [], skipped: [] })
@@ -273,8 +278,8 @@ describe('the selection bar — Save across both kinds', () => {
     expect(banner).toBeTruthy()
     expect(banner.getAttribute('data-save-story')).toBe('page')
     const said = (banner.textContent ?? '').replace(/\s+/g, ' ')
-    expect(said).toContain('1 company and 1 person saved to the list')
-    expect(said).toContain('1 need review')
+    expect(said).toContain('Saved 1 revenue team and 1 person')
+    expect(said).toContain('1 more person needs a check first.')
   })
 
   it('opens NO panel for a bulk save — there is no single record to show', async () => {
@@ -293,19 +298,19 @@ describe('the selection bar — Save across both kinds', () => {
   })
 })
 
-describe('the selection bar — Add to sequence', () => {
+describe('the selection bar — Add to a sequence', () => {
   it('is offered only when people are in the selection', async () => {
     await render()
     await select(['c1'])
-    expect(button('Add to sequence')).toBeUndefined()
+    expect(button('Add to a sequence')).toBeUndefined()
     await select(['p1'])
-    expect(button('Add to sequence')).toBeTruthy()
+    expect(button('Add to a sequence')).toBeTruthy()
   })
 
   it('is disabled with the reason when NOBODY selected has an email', async () => {
     await render()
     await select(['p2'])
-    const add = button('Add to sequence')!
+    const add = button('Add to a sequence')!
     expect(add.disabled).toBe(true)
     expect(add.getAttribute('title')).toContain('No email address')
   })
@@ -320,7 +325,7 @@ describe('the selection bar — Add to sequence', () => {
     })
     await render()
     await select(['p1', 'p2'])
-    await click(button('Add to sequence')!)
+    await click(button('Add to a sequence')!)
 
     // PUBLISHED, not merely saved: the dialog needs contact ids.
     expect(publishEntries).toHaveBeenCalledWith(['p1', 'p2'], false)
@@ -340,10 +345,38 @@ describe('the selection bar — Add to sequence', () => {
     // Once on load.
     expect(fetchSequenced).toHaveBeenCalledTimes(1)
     await select(['p1'])
-    await click(button('Add to sequence')!)
+    await click(button('Add to a sequence')!)
     // Again after the save half, since a person saved from another list may
     // already be enrolled.
     expect(fetchSequenced.mock.calls.length).toBeGreaterThan(1)
+  })
+})
+
+describe('the result of a search: Add people to a sequence', () => {
+  const done = () => pressPayload(press({ status: 'done' }))
+
+  it('takes the people who can go in one, through Contacts first', async () => {
+    const inOne = entry({ ...WITH_EMAIL, id: 'p3', contact_id: 'ct-3' })
+    fetchList.mockResolvedValue({ list: LIST, entries: [...ENTRIES, inOne], entry_counts: COUNTS })
+    fetchSequenced.mockResolvedValue({ 'ct-3': { status: 'active', sequence_id: 'seq-1', sequence_name: 'Q4 Outbound' } })
+    fetchPress.mockResolvedValue(done())
+    publishEntries.mockResolvedValue({
+      saved: [{ entry_id: 'p1', kind: 'person', contact_id: 'ct-1', email: 'dana@quillfort.ai' }],
+      skipped: [],
+    })
+    await render()
+    await click(button('Add people to a sequence')!)
+    // Not the one to check first, and not the one already in a sequence.
+    expect(publishEntries).toHaveBeenCalledWith(['p1'], false)
+    expect(document.body.querySelector('[data-add-to-sequence]')?.getAttribute('data-contact-ids')).toBe('ct-1')
+  })
+
+  it('is not offered when nobody can go in one', async () => {
+    fetchList.mockResolvedValue({ list: LIST, entries: [COMPANY, NO_EMAIL], entry_counts: COUNTS })
+    fetchPress.mockResolvedValue(done())
+    await render()
+    expect(text()).toContain('12 people to contact')
+    expect(button('Add people to a sequence')).toBeUndefined()
   })
 })
 

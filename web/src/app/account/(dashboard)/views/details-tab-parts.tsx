@@ -273,10 +273,13 @@ export function SourceMark({ field }: { field: DetailField }) {
 export function UnverifiedGroup({
   fields,
   scope,
+  title,
 }: {
   fields: DetailField[]
   /** What the findings couldn't be tied to ("dial8.ai", "Jane Doe"). */
   scope: string
+  /** In place of "Unverified" and its count. */
+  title?: string
 }) {
   const [open, setOpen] = useState(false)
   if (fields.length === 0) return null
@@ -289,8 +292,8 @@ export function UnverifiedGroup({
         aria-expanded={open}
       >
         <ChevronRight className={cn('h-3.5 w-3.5 transition-transform', open && 'rotate-90')} />
-        Unverified
-        <span className="text-xs font-normal opacity-70">{fields.length}</span>
+        {title ?? 'Unverified'}
+        {!title && <span className="text-xs font-normal opacity-70">{fields.length}</span>}
       </button>
       {open && (
         <div className="space-y-1">
@@ -310,11 +313,11 @@ export function UnverifiedGroup({
 // Sources
 // ============================================================
 
-export function SourcesList({ sources }: { sources: DetailSource[] }) {
+export function SourcesList({ sources, title = 'Sources' }: { sources: DetailSource[]; title?: string }) {
   if (sources.length === 0) return null
   return (
     <section className="space-y-1.5">
-      <h3 className="text-sm font-medium">Sources</h3>
+      <h3 className="text-sm font-medium">{title}</h3>
       <div className="space-y-0.5">
         {sources.map((source, i) => {
           const host = sourceHost(source.url)

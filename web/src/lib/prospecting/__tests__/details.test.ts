@@ -4,8 +4,7 @@
  *
  * What matters:
  *  - Every research key with a home lands in the CRM's OWN section under the
- *    CRM's own label, in the CRM's order — a candidate must read like the
- *    record it becomes.
+ *    CRM's order, under a plain word for what it says.
  *  - The identity and the verdict (`name`, `domain`, `one_liner`, `why_fit`,
  *    `why_match`) are NOT rows: the panel shows them once, elsewhere.
  *  - A key nobody catalogued still lands under Other, labelled from the key.
@@ -77,21 +76,21 @@ describe('buildProspectDetails — the CRM sections over the research blob', () 
   it('places every catalogued key in the CRM section, in the CRM order', () => {
     expect(titles(CARDED)).toEqual([
       'About',
-      'Size & revenue',
+      'Size',
       'Funding',
-      'Leadership',
-      'Products & services',
+      'Who runs it',
+      'What it offers',
       'Technology',
-      'Signals',
+      'What’s new there',
       'Other',
     ])
     expect(section(CARDED, 'About').fields.map((f) => [f.label, f.value])).toEqual([
-      ['Founded', '2016'],
-      ['Headquarters', 'San Francisco, California, United States'],
+      ['Opened', '2016'],
+      ['Where', 'San Francisco, California, United States'],
     ])
-    expect(section(CARDED, 'Size & revenue').fields.map((f) => [f.label, f.value])).toEqual([
-      ['Headcount', '244'],
-      ['Employee range', '201-500'],
+    expect(section(CARDED, 'Size').fields.map((f) => [f.label, f.value])).toEqual([
+      // The count and the range are one fact, "People": the count wins.
+      ['People', '244'],
     ])
     expect(section(CARDED, 'Funding').fields.map((f) => [f.label, f.value])).toEqual([
       ['Funding stage', 'Series C'],
@@ -99,8 +98,8 @@ describe('buildProspectDetails — the CRM sections over the research blob', () 
     ])
     // Layouts follow the CRM's: rows for facts, a block for the long ones.
     expect(section(CARDED, 'About').layout).toBe('rows')
-    expect(section(CARDED, 'Leadership').layout).toBe('block')
-    expect(section(CARDED, 'Leadership').fields[0].kind).toBe('people')
+    expect(section(CARDED, 'Who runs it').layout).toBe('block')
+    expect(section(CARDED, 'Who runs it').fields[0].kind).toBe('people')
     expect(section(CARDED, 'Technology').fields[0].kind).toBe('list')
   })
 
@@ -111,8 +110,8 @@ describe('buildProspectDetails — the CRM sections over the research blob', () 
     }
   })
 
-  it('puts the two signal fields together under Signals', () => {
-    expect(section(CARDED, 'Signals').fields.map((f) => f.key)).toEqual(['growth_signals', 'signal'])
+  it('puts the two signal fields together under What’s new there', () => {
+    expect(section(CARDED, 'What’s new there').fields.map((f) => f.key)).toEqual(['growth_signals', 'signal'])
   })
 
   it('lands a key nobody catalogued under Other, labelled from the key', () => {
@@ -125,7 +124,7 @@ describe('buildProspectDetails — the CRM sections over the research blob', () 
   it('quarantines a low-confidence value under Unverified, never in a section', () => {
     const model = buildProspectDetails(CARDED)
     expect(model.unverified.map((f) => f.key)).toEqual(['annual_revenue'])
-    expect(section(CARDED, 'Size & revenue').fields.map((f) => f.key)).not.toContain('annual_revenue')
+    expect(section(CARDED, 'Size').fields.map((f) => f.key)).not.toContain('annual_revenue')
   })
 
   it('shows one fact once when two vintages named it differently', () => {
@@ -138,11 +137,20 @@ describe('buildProspectDetails — the CRM sections over the research blob', () 
         total_funding_raised: field('$152.7M'),
       },
     }
-    expect(section(both, 'Size & revenue').fields.map((f) => f.label)).toEqual(['Employee range'])
+    expect(section(both, 'Size').fields.map((f) => f.label)).toEqual(['People'])
     expect(section(both, 'Funding').fields.map((f) => f.label)).toEqual(['Total raised'])
   })
 
-  it('composes Headquarters from the CRM trio when the card wrote none', () => {
+  it('shows a checked range when the exact count beside it could not be checked', () => {
+    const model = buildProspectDetails({
+      ...CARDED,
+      research: { employee_count: field('9000', 'low'), employee_range: field('201-500') },
+    })
+    expect(model.unverified.map((f) => f.key)).toEqual(['employee_count'])
+    expect(model.sections.flatMap((s) => s.fields.map((f) => [f.label, f.value]))).toEqual([['People', '201-500']])
+  })
+
+  it('composes Where from the CRM trio when the card wrote none', () => {
     const trio: ProspectDetailsInput = {
       ...CARDED,
       research: {
@@ -154,7 +162,7 @@ describe('buildProspectDetails — the CRM sections over the research blob', () 
       },
     }
     const hq = section(trio, 'About').fields[0]
-    expect(hq.label).toBe('Headquarters')
+    expect(hq.label).toBe('Where')
     expect(hq.value).toBe('Pasco, Washington, United States')
     expect(hq.confidence).toBe('medium')
     // The trio does not ALSO fall through to Other.
@@ -177,7 +185,7 @@ describe('buildProspectDetails — the CRM sections over the research blob', () 
     expect(model.status).toBe('enriched')
     expect(model.enrichedAt).toBe('2026-09-05T10:00:00Z')
     expect(model.summary).toBeNull()
-    expect(model.fieldCount).toBe(12)
+    expect(model.fieldCount).toBe(11)
 
     const discovered: ProspectDetailsInput = {
       kind: 'company',

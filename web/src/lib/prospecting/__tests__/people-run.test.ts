@@ -256,6 +256,10 @@ class World {
         return ok(snapshot)
       }
 
+      // The month's spend on lists that were deleted: none here.
+      case 'prospecting_press':
+        return ok([])
+
       case 'prospect_list':
         if (eq('id')) {
           return ok({

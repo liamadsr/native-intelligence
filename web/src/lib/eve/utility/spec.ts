@@ -61,6 +61,7 @@ import {
   MAIL_SORT_PROMPT,
   MAIL_STEPS_PROMPT,
   MAIL_SUMMARY_PROMPT,
+  PROSPECT_KINDS_PROMPT,
   MEMORY_CAPTURE_PROMPT,
   MEMORY_LEARN_MAIL_TONE_PROMPT,
   NOTE_CONTINUATION_INSTRUCTIONS,
@@ -499,6 +500,16 @@ export const UTILITY_KIND_SPECS: Record<UtilityKind, UtilityKindSpec> = {
     maxOutputTokens: 300,
     timeoutMs: 30_000,
     privateRouting: true,
+  },
+  // Prospecting (src/lib/prospecting/kinds.ts): who would buy from this company, from the profile its website gave.
+  prospect_kinds: {
+    surface: 'drafting',
+    feature: 'prospect_kinds',
+    requiredParams: [],
+    systemPrompt: () => PROSPECT_KINDS_PROMPT,
+    maxSteps: STRUCTURED_MAX_STEPS,
+    maxOutputTokens: 1_200,
+    timeoutMs: 45_000,
   },
   // Leads (src/lib/leads/reply.ts): the message a person sends back to a caller, for them to copy.
   lead_reply: {

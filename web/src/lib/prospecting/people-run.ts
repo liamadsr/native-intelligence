@@ -53,10 +53,11 @@ import { admitCandidates, buildExclusionSet, type ExclusionSet } from './exclusi
 import { personCandidateKey } from './keys'
 import { parsePeopleResponse, type PersonCandidate } from './parse'
 import { PROSPECT_PEOPLE_CARD } from './schemas'
-import { ESTIMATED_PEOPLE_CALL_DOLLARS, RUN_CAP_ERROR, budgetVerdict } from './spend'
+import { ESTIMATED_PEOPLE_CALL_DOLLARS, budgetVerdict } from './spend'
 import {
   BaseRunState,
   clampInt,
+  doneSince,
   icpForRun,
   loadList,
   loadRun,
@@ -150,6 +151,7 @@ export async function executePeopleRun(
   // ══ Preflight (free) ═════════════════════════════════════════════════
   const pre = await preflight(deps, args, icp)
   if (pre.parked) return await state.finish(pre.parked.status, pre.parked.error)
+  state.limitTo(pre.monthLeft)
 
   // The exclusion set, built ONCE for the whole run rather than per company.
   // It already covers everything §6 promises for people — CRM contact emails
@@ -231,9 +233,14 @@ export async function executePeopleRun(
     }
     const entry = byId.get(nextId)
     if (!entry) continue
+    // Looked up by this run before it failed and was tried again: paid for once.
+    if (state.paidBefore > 0 && doneSince(entry.candidate, 'people_searched_at', runRow.created_at)) {
+      state.progress.accounts_done += 1
+      continue
+    }
 
     if (!budgetVerdict(state.spent, state.budget, ESTIMATED_PEOPLE_CALL_DOLLARS).ok) {
-      parked = { status: 'budget_exhausted', error: RUN_CAP_ERROR }
+      parked = { status: 'budget_exhausted', error: state.capError }
       break
     }
 
@@ -264,6 +271,8 @@ export async function executePeopleRun(
 
     // Bill FIRST, unconditionally.
     state.bill(res.costDollars)
+    // Written before anything that can fail, or the limits forget this call.
+    await state.write({})
 
     const people = parsePeopleResponse(res, { companyName, companyDomain: domain })
     const outcome = await state.ingest({

@@ -2,8 +2,7 @@
 /**
  * List detail — hand-add by domain, and the collision that is NOT an error.
  *
- * PR 1 ships without a run engine, so hand-add is what makes the list useful
- * on day one: paste a domain, the entry appears, Save promotes it to the CRM.
+ * Paste a website, the entry appears and gets its score like the rest.
  * It goes through the SAME `companyCandidateKey` the run engine will use, so a
  * hand-added company suppresses a later discovery of itself (§6, layer 2).
  *
@@ -16,8 +15,8 @@
  * still refreshed.
  *
  * Also pinned: an INVALID_DOMAIN 400 lands inline beside the input rather than
- * in a toast the user must remember while retyping, and the ICP chip opens the
- * editor that PATCHes the list.
+ * in a toast the user must remember while retyping, and "Change who to look for"
+ * opens the editor, which can save alone or save and search.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { act } from 'react'
@@ -43,10 +42,21 @@ vi.mock('../../views/company-detail-panel', () => ({ CompanyDetailPanel: () => n
 const fetchList = vi.fn()
 const addEntryByDomain = vi.fn()
 const patchList = vi.fn()
+const startRun = vi.fn()
+const pressFind = vi.fn()
+const fetchPress = vi.fn()
+const fetchReady = vi.fn()
 vi.mock('../api', async () => {
   const actual = await vi.importActual<typeof import('../api')>('../api')
   return {
     ...actual,
+    fetchPress: (by: unknown) => fetchPress(by),
+    fetchReady: () => fetchReady(),
+    fetchRuns: () => Promise.resolve([]),
+    fetchActiveRuns: () => Promise.resolve([]),
+    fetchSequenced: () => Promise.resolve({}),
+    startRun: (listId: string, options: unknown) => startRun(listId, options),
+    pressFind: (body: unknown) => pressFind(body),
     fetchList: (id: string) => fetchList(id),
     addEntryByDomain: (listId: string, domain: string, name?: string | null) =>
       addEntryByDomain(listId, domain, name),
@@ -57,6 +67,7 @@ vi.mock('../api', async () => {
 import { ProspectingRequestError } from '../api'
 import { ListDetail } from '../list-detail'
 import { EMPTY_COUNTS, LIST, entry } from './fixtures'
+import { press as pressRow, pressPayload, ready, run } from './run-fixtures'
 
 let container: HTMLDivElement
 let root: Root
@@ -66,6 +77,10 @@ beforeEach(() => {
   toastSuccess.mockReset()
   addEntryByDomain.mockReset()
   patchList.mockReset()
+  fetchPress.mockReset().mockResolvedValue(pressPayload())
+  fetchReady.mockReset().mockResolvedValue(ready())
+  startRun.mockReset().mockResolvedValue(run({ kind: 'account_card', status: 'queued', target_entry_ids: ['entry-1'] }))
+  pressFind.mockReset().mockResolvedValue({ press_id: 'press-1', list_id: 'list-1', list_name: LIST.name })
   fetchList.mockReset().mockResolvedValue({
     list: LIST,
     entries: [],
@@ -101,15 +116,15 @@ function byLabel(label: string): HTMLElement | undefined {
 }
 
 async function openAddAndType(domain: string) {
-  // "Add company by domain" lives in the header's settings popover now.
+  // "Add one by its website" lives in the header's menu.
   await act(async () => {
-    byLabel('List settings')!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    byLabel('This list')!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
   })
   await act(async () => {
-    byLabel('Add company by domain')!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    document.querySelector('[data-prospect-add]')!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
   })
   await act(async () => {
-    const input = byLabel('Company domain') as HTMLInputElement
+    const input = byLabel('Website') as HTMLInputElement
     const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
     setter.call(input, domain)
     input.dispatchEvent(new Event('input', { bubbles: true }))
@@ -119,7 +134,7 @@ async function openAddAndType(domain: string) {
 async function pressAdd() {
   await act(async () => {
     const add = Array.from(container.querySelectorAll('button')).find(
-      (b) => (b.textContent ?? '').trim() === 'Add',
+      (b) => (b.textContent ?? '').trim() === 'Add it',
     )!
     add.dispatchEvent(new MouseEvent('click', { bubbles: true }))
   })
@@ -135,17 +150,20 @@ describe('ListDetail — hand-add by domain', () => {
     expect(container.textContent).toContain('Customers like us')
   })
 
-  it('adds a new domain, closes the input and refreshes the list', async () => {
+  it('adds a new one, closes the input, refreshes the list and has it scored', async () => {
     addEntryByDomain.mockResolvedValue({ entry: entry(), status: 'created' })
     await render()
     await openAddAndType('acme.com')
     await pressAdd()
 
     expect(addEntryByDomain).toHaveBeenCalledWith('list-1', 'acme.com', undefined)
-    expect(toastSuccess).toHaveBeenCalledWith('Added to the list')
-    expect(byLabel('Company domain')).toBeUndefined()
+    expect(byLabel('Website')).toBeUndefined()
     // The entry list is refetched so the new row is visible.
     expect(fetchList).toHaveBeenCalledTimes(2)
+    // Scored on its own, not with whatever else is waiting for a score.
+    expect(startRun).toHaveBeenCalledTimes(1)
+    expect(startRun).toHaveBeenCalledWith('list-1', { kind: 'account_card', entryIds: ['entry-1'] })
+    expect(toastError).not.toHaveBeenCalled()
   })
 
   it('treats a collision as the dedup guarantee, not an error', async () => {
@@ -158,15 +176,37 @@ describe('ListDetail — hand-add by domain', () => {
     await pressAdd()
 
     // Inline, in the words of what is true — never an error toast.
-    expect(container.textContent).toContain('Already on this list')
+    expect(container.textContent).toContain('It’s already on this list')
     expect(toastError).not.toHaveBeenCalled()
     // The input stays open so a second paste is one keystroke away, and the
     // typed value is preserved rather than silently wiped.
-    const input = byLabel('Company domain') as HTMLInputElement
+    const input = byLabel('Website') as HTMLInputElement
     expect(input).toBeTruthy()
     expect(input.value).toBe('acme.com')
+    // Nothing is paid for twice.
+    expect(startRun).not.toHaveBeenCalled()
     // Still refreshed: the row exists and the user should be able to see it.
     expect(fetchList).toHaveBeenCalledTimes(2)
+  })
+
+  it('adds while a search runs, or when searching is off, without starting a score', async () => {
+    addEntryByDomain.mockResolvedValue({ entry: entry(), status: 'created' })
+    fetchPress.mockResolvedValue(pressPayload(pressRow()))
+    await render()
+    await openAddAndType('acme.com')
+    await pressAdd()
+    expect(addEntryByDomain).toHaveBeenCalledTimes(1)
+    expect(startRun).not.toHaveBeenCalled()
+
+    await act(async () => root.unmount())
+    root = createRoot(container)
+    fetchPress.mockResolvedValue(pressPayload())
+    fetchReady.mockResolvedValue(ready({ reason: 'needs_plan' }))
+    await render()
+    await openAddAndType('globex.com')
+    await pressAdd()
+    expect(addEntryByDomain).toHaveBeenCalledTimes(2)
+    expect(startRun).not.toHaveBeenCalled()
   })
 
   it('shows a rejected domain inline beside the input', async () => {
@@ -184,49 +224,68 @@ describe('ListDetail — hand-add by domain', () => {
 
     expect(container.textContent).toContain('gmail.com is a personal email domain')
     expect(toastError).not.toHaveBeenCalled()
-    expect(byLabel('Company domain')).toBeTruthy()
+    expect(byLabel('Website')).toBeTruthy()
   })
 
-  it('opens the ICP panel from the settings menu and PATCHes the list', async () => {
-    patchList.mockResolvedValue({
-      list: { ...LIST, icp_version: 2 },
-      icp_version_bumped: true,
+  /** "Who to look for", opened from the menu. It portals to the body. */
+  async function openWho(): Promise<HTMLElement> {
+    await act(async () => {
+      byLabel('This list')!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     })
+    const item = document.querySelector<HTMLButtonElement>('[data-prospect-change]')!
+    // One line, like its neighbours: no description cut off underneath.
+    expect(item.textContent).toBe('Change who to look for')
+    await act(async () => item.click())
+    return document.querySelector<HTMLElement>('[data-who-to-look-for]')!
+  }
+  const inPanel = (panel: HTMLElement, label: string) =>
+    Array.from(panel.querySelectorAll('button')).find((b) => (b.textContent ?? '').trim() === label)!
+
+  it('changes who to look for from the menu, and "Only save" saves without searching', async () => {
+    patchList.mockResolvedValue({ list: { ...LIST, icp_version: 2 }, icp_version_bumped: true })
+    fetchList.mockResolvedValue({ list: LIST, entries: [entry()], entry_counts: { ...EMPTY_COUNTS, discovered: 1, total: 1 } })
     await render()
+    const panel = await openWho()
+    // What the change does to the rows there are: nothing. And its price.
+    expect(panel.textContent).toContain('Keeps the 1 you have.')
+    expect(panel.textContent).toContain('About $0.75.')
 
-    // "Edit ICP" lives in the header's settings popover (a portal, so
-    // `document`), showing the current version.
-    await act(async () => {
-      byLabel('List settings')!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
-    })
-    const chip = Array.from(document.querySelectorAll('button')).find((b) =>
-      (b.textContent ?? '').includes('v1'),
-    )!
-    expect(chip.textContent).toContain('Edit ICP')
-    // One line, like its neighbours — the target description no longer sits
-    // under it, truncated to nothing useful (Liam, 2026-09-06).
-    expect(chip.textContent).not.toContain('revenue teams')
-
-    await act(async () => {
-      chip.dispatchEvent(new MouseEvent('click', { bubbles: true }))
-    })
-    const panel = document.querySelector('[aria-label="Edit ICP"]')
-    expect(panel).toBeTruthy()
-    // The panel is honest that editing does not retro-invalidate anything.
-    expect(panel!.textContent).toContain('does not change candidates already found')
-
-    await act(async () => {
-      Array.from(panel!.querySelectorAll('button'))
-        .find((b) => (b.textContent ?? '').trim() === 'Save')!
-        .dispatchEvent(new MouseEvent('click', { bubbles: true }))
-    })
+    await act(async () => inPanel(panel, 'Only save').click())
     await act(async () => {})
-
     expect(patchList).toHaveBeenCalledTimes(1)
     expect(patchList.mock.calls[0][0]).toBe('list-1')
     expect((patchList.mock.calls[0][1] as { icp: unknown }).icp).toBeTruthy()
-    // The bump is reported rather than silently drifting every entry badge.
-    expect(toastSuccess.mock.calls[0][0]).toContain('version 1')
+    expect(pressFind).not.toHaveBeenCalled()
+    expect(document.querySelector('[data-who-to-look-for]')).toBeNull()
+  })
+
+  it('"Find clients" there saves first, then searches', async () => {
+    const order: string[] = []
+    patchList.mockImplementation(async () => {
+      order.push('save')
+      return { list: LIST, icp_version_bumped: true }
+    })
+    pressFind.mockImplementation(async () => {
+      order.push('press')
+      return { press_id: 'press-1', list_id: 'list-1', list_name: LIST.name }
+    })
+    await render()
+    await act(async () => inPanel(await openWho(), 'Find clients').click())
+    await act(async () => {})
+    expect(order).toEqual(['save', 'press'])
+    expect(pressFind).toHaveBeenCalledWith({ key: expect.any(String), list_id: 'list-1' })
+    expect(document.querySelector('[data-who-to-look-for]')).toBeNull()
+  })
+
+  it('stays open with the reason, and does not search, when the change didn’t save', async () => {
+    patchList.mockRejectedValue(new ProspectingRequestError({ message: 'Say who to look for first', code: 'INVALID_ICP', details: null, status: 400 }))
+    await render()
+    const panel = await openWho()
+    await act(async () => inPanel(panel, 'Find clients').click())
+    await act(async () => {})
+    expect(panel.querySelector('[role="alert"]')?.textContent).toBe('Say who to look for first')
+    expect(pressFind).not.toHaveBeenCalled()
+    expect(document.querySelector('[data-who-to-look-for]')).toBeTruthy()
   })
 })
 

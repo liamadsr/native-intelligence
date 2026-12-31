@@ -51,7 +51,7 @@ vi.mock('../../sequences/api', () => ({ fetchContactEnrollments: async () => [] 
 vi.mock('@/components/email/email-thread-detail', () => ({ EmailThreadDetail: () => null }))
 
 import { ContactDetailPanel } from '../contact-detail-panel'
-import { FIND_CONTACT_EMAIL_EVENT } from '../../prospecting/start-event'
+import { FIND_CONTACT_EMAIL_EVENT } from '../../prospecting/chat-events'
 
 type ContactRow = Record<string, unknown>
 

@@ -92,16 +92,16 @@ interface CatalogEntry {
  */
 const CATALOG: CatalogEntry[] = [
   // What it is
-  { key: 'industry', label: 'Industry', kind: 'text', section: 'about' },
+  { key: 'industry', label: 'Kind', kind: 'text', section: 'about' },
   { key: 'company_stage', label: 'Stage', kind: 'text', section: 'about' },
-  { key: 'founded_year', label: 'Founded', kind: 'text', section: 'about' },
+  { key: 'founded_year', label: 'Opened', kind: 'text', section: 'about' },
   { key: 'ownership', label: 'Ownership', kind: 'text', section: 'about' },
   { key: 'website', label: 'Website', kind: 'url', section: 'about' },
   { key: 'linkedin_url', label: 'LinkedIn', kind: 'url', section: 'about' },
   { key: 'twitter_url', label: 'Twitter', kind: 'url', section: 'about' },
   // Headquarters (the card's one field, or the CRM's city/state/country
   // trio) slots in here — see buildHeadquarters.
-  { key: 'headquarters', label: 'Headquarters', kind: 'text', section: 'about' },
+  { key: 'headquarters', label: 'Where', kind: 'text', section: 'about' },
   { key: 'street_address', label: 'Address', kind: 'text', section: 'about' },
   { key: 'address', label: 'Address', kind: 'text', section: 'about' },
   // How to reach them
@@ -109,9 +109,9 @@ const CATALOG: CatalogEntry[] = [
   { key: 'phone', label: 'Phone', kind: 'text', section: 'contact' },
   { key: 'contact_page', label: 'Contact page', kind: 'url', section: 'contact' },
   // How big
-  { key: 'employee_count', label: 'Headcount', kind: 'text', section: 'size' },
-  { key: 'employee_range', label: 'Employee range', kind: 'text', section: 'size' },
-  { key: 'employee_count_range', label: 'Employee range', kind: 'text', section: 'size' },
+  { key: 'employee_count', label: 'People', kind: 'text', section: 'size' },
+  { key: 'employee_range', label: 'People', kind: 'text', section: 'size' },
+  { key: 'employee_count_range', label: 'People', kind: 'text', section: 'size' },
   { key: 'annual_revenue', label: 'Revenue', kind: 'text', section: 'size' },
   { key: 'annual_revenue_range', label: 'Revenue range', kind: 'text', section: 'size' },
   // How funded
@@ -137,12 +137,12 @@ const CATALOG: CatalogEntry[] = [
 const SECTION_META: Record<ProspectSectionKey, { title: string; layout: DetailSection['layout'] }> = {
   about: { title: 'About', layout: 'rows' },
   contact: { title: 'Contact', layout: 'rows' },
-  size: { title: 'Size & revenue', layout: 'rows' },
+  size: { title: 'Size', layout: 'rows' },
   funding: { title: 'Funding', layout: 'rows' },
-  leadership: { title: 'Leadership', layout: 'block' },
-  products: { title: 'Products & services', layout: 'block' },
+  leadership: { title: 'Who runs it', layout: 'block' },
+  products: { title: 'What it offers', layout: 'block' },
   technology: { title: 'Technology', layout: 'block' },
-  signals: { title: 'Signals', layout: 'block' },
+  signals: { title: 'What’s new there', layout: 'block' },
   other: { title: 'Other', layout: 'rows' },
 }
 
@@ -324,12 +324,11 @@ export function buildProspectDetails(entry: ProspectDetailsInput): ProspectDetai
     placed.add(entryDef.key)
     const labelKey = `${entryDef.section}:${entryDef.label}`
     if (labelsTaken.has(labelKey)) continue
-    labelsTaken.add(labelKey)
     const value = entryDef.kind === 'list' ? tidyListValue(blobField.value) : blobField.value
-    place(
-      fieldFromBlob(entryDef.key, entryDef.label, entryDef.kind, { ...blobField, value }),
-      entryDef.section,
-    )
+    const field = fieldFromBlob(entryDef.key, entryDef.label, entryDef.kind, { ...blobField, value })
+    // One that couldn't be checked leaves the row to one that was.
+    if (!isUnverified(field)) labelsTaken.add(labelKey)
+    place(field, entryDef.section)
   }
 
   // The CRM's city/state/country trio, when the card's one-field
@@ -377,7 +376,7 @@ function buildHeadquarters(fields: Record<string, BlobField>): DetailField | nul
   if (parts.length === 0) return null
   return {
     key: 'headquarters',
-    label: 'Headquarters',
+    label: 'Where',
     value: parts.map((f) => f.value).join(', '),
     kind: 'text',
     origin: 'enrichment',

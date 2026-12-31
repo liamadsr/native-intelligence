@@ -53,6 +53,5 @@ describe('the page re-export is the SAME function', () => {
     // (`list-detail.tsx`) import through ui-helpers and must
     // reach this function.
     expect(uiHelpers.hasAccountCard).toBe(hasAccountCard)
-    expect(uiHelpers.PROSPECT_ACCOUNT_CARD_KEYS).toBe(PROSPECT_ACCOUNT_CARD_KEYS)
   })
 })

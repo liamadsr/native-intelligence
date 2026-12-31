@@ -67,6 +67,8 @@ vi.mock('../api', async () => {
   const actual = await vi.importActual<typeof import('../api')>('../api')
   return {
     ...actual,
+    fetchPress: () => Promise.resolve({ press: null, runs: [], next: null }),
+    fetchReady: () => Promise.reject(new Error('not under test')),
     fetchList: (id: string) => fetchList(id),
     fetchRuns: (listId: string, limit?: number) => fetchRuns(listId, limit),
     fetchRun: (id: string) => fetchRun(id),
@@ -76,7 +78,7 @@ vi.mock('../api', async () => {
 })
 
 import { ListDetail } from '../list-detail'
-import { PROSPECTING_ASK_EVENT, type ProspectingAskDetail } from '../start-event'
+import { PROSPECTING_ASK_EVENT, type ProspectingAskDetail } from '../chat-events'
 import {
   readProspectingSelection,
   __resetProspectingSelectionStore,
@@ -160,11 +162,11 @@ function snapshot() {
   return readProspectingSelection('list-1')
 }
 
-/** The Ask about this list button in the selection bar. */
+/** "Ask about these" in the selection bar, or "Ask about this one". */
 function askButton(): HTMLButtonElement | null {
   return (
-    Array.from(container.querySelectorAll('button')).find(
-      (b) => b.textContent?.trim() === 'Ask about this list',
+    Array.from(container.querySelectorAll('button')).find((b) =>
+      ['Ask about these', 'Ask about this one'].includes(b.textContent?.trim() ?? ''),
     ) ?? null
   )
 }
@@ -246,13 +248,15 @@ describe('ListDetail — the selection Scout can see (§B6)', () => {
   })
 })
 
-describe('ListDetail — Ask about this list (§B7)', () => {
+describe('ListDetail — Ask about these (§B7)', () => {
   it('offers the button only once something is selected', async () => {
     await render()
     expect(askButton()).toBeNull()
 
     await select(['e1', 'e2'])
-    expect(askButton()).not.toBeNull()
+    expect(askButton()?.textContent?.trim()).toBe('Ask about these')
+    await select(['e1'])
+    expect(askButton()?.textContent?.trim()).toBe('Ask about this one')
   })
 
   it('dispatches the ask with the list and the selection size', async () => {
@@ -280,6 +284,7 @@ describe('ListDetail — Ask about this list (§B7)', () => {
     // Its whole contract here is the event, so nothing else may fire.
     await render()
     await select(['e1'])
+    expect(askButton()).not.toBeNull()
     await act(async () => {
       askButton()?.click()
     })

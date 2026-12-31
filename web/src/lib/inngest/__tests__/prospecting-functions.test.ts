@@ -110,7 +110,8 @@ vi.mock('@/lib/work/prospecting-run-mirror', () => ({
   settleProspectingWorkByRun: hoisted.settleProspectingWorkByRun,
 }))
 
-const { NO_AI_FOR_RUN, PROSPECTING_INNGEST_RETRIES, CLAIMABLE_STATUSES, RUNNABLE_STATUSES, prospectingRunOnFailure } =
+const { NO_AI_FOR_RUN } = await import('@/lib/prospecting/spend')
+const { PROSPECTING_INNGEST_RETRIES, CLAIMABLE_STATUSES, RUNNABLE_STATUSES, prospectingRunOnFailure } =
   await import('@/lib/inngest/prospecting-functions')
 const { PROSPECTING_RUN_CANCEL, PROSPECTING_RUN_REQUESTED } = await import(
   '@/lib/inngest/client'

@@ -1,21 +1,15 @@
 // @vitest-environment jsdom
 /**
- * PACKAGE P4 — Scout's run tools render as a RUN CARD in the transcript.
+ * The prospecting tools render as a SEARCH CARD in the transcript: the list, one
+ * line on how far it is, and Stop.
  *
- * Three contracts, and the third is the one that bites:
+ *  1. THE LINE IS THE RESULT, in the unit the run produced: businesses for a
+ *     search, businesses scored for a scoring run, people for a people run. A
+ *     result with a `press_id` is followed live, so the card is right however
+ *     long ago the turn ended; one without says what its tool result said.
  *
- *  1. THE NUMBERS ARE THE RESULT. A run tool's output is a countable rail plus
- *     one sentence, not a JSON blob behind a chevron — and the sentence has to
- *     be in the units the run kind actually produced. The discovery ledger on
- *     an account-card run reads "0 candidates · 0 new" for a run that just
- *     researched eighteen companies, so the kind fork is pinned here.
- *
- *  2. A LIVE RUN CAN BE STOPPED FROM CHAT. `wait_for_prospecting_run` returns
- *     after four minutes whether or not the run finished, and `find_prospects`
- *     returns the instant the people leg starts — so the common case is a card
- *     describing a run still spending money. Stop calls the same route the
- *     page's Cancel does. It appears ONLY when the run is live: offering it on
- *     a finished run is a button that can only fail.
+ *  2. A LIVE SEARCH CAN BE STOPPED FROM CHAT, and only a live one: Stop on a
+ *     finished search is a button that can only fail.
  *
  *  3. AN UNREADABLE SHAPE FALLS BACK, IT DOES NOT VANISH. These outputs are
  *     replayed from persisted history written by older builds. A card that
@@ -33,6 +27,8 @@ import type { UIMessage } from '@ai-sdk/react'
 
 const navigate = vi.fn()
 const cancelRun = vi.fn()
+const fetchPress = vi.fn()
+const stopPress = vi.fn()
 
 // The cards a click asks for (P5: the list chip opens the Prospecting card).
 window.addEventListener('ni:open-card', (e) => navigate((e as CustomEvent).detail))
@@ -43,10 +39,11 @@ vi.mock('../../../workspace-switcher', () => ({
 
 vi.mock('@/lib/clipboard', () => ({ copyTextToClipboard: vi.fn() }))
 
-// The Stop button's only side effect. Mocked at the API module so the test
-// asserts the same call the page's Cancel makes, not a fetch shape.
+// Mocked at the API module, so the tests assert the same calls the page makes.
 vi.mock('../../prospecting/api', () => ({
   cancelRun: (...args: unknown[]) => cancelRun(...args),
+  fetchPress: (...args: unknown[]) => fetchPress(...args),
+  stopPress: (...args: unknown[]) => stopPress(...args),
   errorMessage: (_err: unknown, fallback: string) => fallback,
 }))
 
@@ -144,6 +141,10 @@ describe('canRenderProspectingRunCard', () => {
     ).toBe(true)
   })
 
+  it('accepts a press, which carries no run of its own', () => {
+    expect(canRenderProspectingRunCard({ success: true, press_id: 'press-1', list_id: 'list-1' })).toBe(true)
+  })
+
   it('refuses anything without a run to describe', () => {
     // No run_id → no rail to draw and no run to stop. The generic chip is the
     // honest fallback, and saying so here is what keeps the tool call visible.
@@ -175,6 +176,9 @@ describe('ProspectingRunCard in the transcript', () => {
     navigate.mockClear()
     cancelRun.mockReset()
     cancelRun.mockResolvedValue({ id: 'run-1', status: 'canceling' })
+    fetchPress.mockReset()
+    stopPress.mockReset()
+    stopPress.mockResolvedValue(undefined)
     container = document.createElement('div')
     document.body.appendChild(container)
     root = createRoot(container)
@@ -201,7 +205,10 @@ describe('ProspectingRunCard in the transcript', () => {
   const buttons = () => Array.from(container.querySelectorAll('button'))
   const button = (label: string) => buttons().find((b) => b.textContent?.includes(label))
 
-  it('a completed discovery run shows the ledger sentence and the list chip — not the rail', () => {
+  const card = () => container.querySelector('[data-search-card]')
+  const line = () => container.querySelector('[data-search-card] [role="status"]')?.textContent
+
+  it('a finished search says what it found, under the name of its list', () => {
     render(
       'run_prospect_discovery',
       runOutput({
@@ -210,19 +217,17 @@ describe('ProspectingRunCard in the transcript', () => {
       }),
     )
 
-    // The rail is the LIVE line ("Finding companies · …"); a settled run's
-    // verdict is the ledger sentence, and a present-tense line above a
-    // past-tense ledger would be the card contradicting itself.
-    expect(text()).not.toContain('Finding companies')
-    // Never a percentage.
+    expect(card()!.getAttribute('data-search-card')).toBe('ended')
+    // What was new, not everything it looked at.
+    expect(line()).toBe('12 businesses')
+    expect(text()).not.toContain('24')
     expect(text()).not.toMatch(/\d+%/)
-    // The ledger sentence, zero clauses dropped, identical to the page's.
-    expect(text()).toContain('24 candidates')
-    expect(text()).toContain('6 already in this list')
-    expect(text()).toContain('4 already in your CRM')
-    expect(text()).toContain('12 new')
-    // Money is stated against the cap the user approved, not in isolation.
     expect(button('Series B fintech')).toBeTruthy()
+  })
+
+  it('counts in the word the list is named for', () => {
+    render('run_prospect_discovery', runOutput({ list_name: 'Hotels in New York City', progress: progress({ new: 1 }) }))
+    expect(line()).toBe('1 hotel')
   })
 
   it('the list chip navigates only on the user’s click', () => {
@@ -240,7 +245,7 @@ describe('ProspectingRunCard in the transcript', () => {
     })
   })
 
-  it('a wait that timed out says the run is STILL RUNNING, not that it finished', () => {
+  it('a wait that timed out says the run is STILL GOING, not that it finished', () => {
     render(
       'wait_for_prospecting_run',
       runOutput({
@@ -250,56 +255,45 @@ describe('ProspectingRunCard in the transcript', () => {
         progress: progress({ stage: 'discover', found: 9, new: 5 }),
       }),
     )
-    expect(text()).toContain('Still running')
-    // And it must NOT print a completed ledger over a run that is mid-flight.
-    expect(text()).not.toContain('9 candidates')
+    expect(card()!.getAttribute('data-search-card')).toBe('live')
+    expect(line()).toBe('Looking for businesses')
+    // And it must NOT print a finished count over a run that is mid-flight.
+    expect(text()).not.toContain('5 businesses')
   })
 
   it('budget_exhausted reads as an outcome, never as a failure', () => {
     render(
       'run_prospect_discovery',
-      runOutput({
-        status: 'budget_exhausted',
-        progress: progress({ found: 14, new: 9, spent_dollars: 2 }),
-      }),
+      runOutput({ status: 'budget_exhausted', progress: progress({ found: 14, new: 9, spent_dollars: 2 }) }),
     )
-    // §9: the run did what it was told and kept everything. Painting this red
-    // would teach users to fear their own cap.
-    expect(text()).toContain('Stopped early — kept everything')
-    expect(text()).toContain('9 new')
+    expect(line()).toBe('I stopped at $2, the most this search could spend')
+    expect(card()!.querySelector('[data-agent-orb="failed"]')).toBeNull()
     expect(button('Stop')).toBeFalsy()
   })
 
-  it('a people run reports PEOPLE, not the discovery ledger', () => {
+  it('a people run reports PEOPLE, not businesses', () => {
     render(
       'find_prospect_people',
-      runOutput({
-        kind: 'people',
-        progress: progress({ people_found: 3, people_target: 5, accounts_done: 4 }),
-      }),
+      runOutput({ kind: 'people', progress: progress({ people_found: 3, people_target: 5, accounts_done: 4 }) }),
     )
-    expect(text()).toContain('Found 3 of the 5 roles you asked for')
-    expect(text()).toContain('searched 4 companies')
-    // The alarming version this fork exists to prevent.
-    expect(text()).not.toContain('0 candidates')
+    expect(line()).toBe('3 people to contact')
+    expect(text()).not.toContain('businesses')
   })
 
-  it('a failed run shows the engine’s own error text', () => {
+  it('a failed run says so in plain words, and its list still opens', () => {
     render(
       'research_prospect_companies',
       runOutput({ kind: 'account_card', status: 'failed', error: 'Exa returned 502' }),
     )
-    expect(text()).toContain('The run failed.')
-    expect(text()).toContain('Exa returned 502')
-    // And the list is STILL openable. `extractEntityLinks` drops the chip for
-    // any payload carrying an `error` string — correct for the CRM envelope,
-    // wrong for a run summary, where `error` is a column that is populated on
-    // exactly the runs a user most wants to go look at. The card draws its own
-    // chip off the run's `list_id`, so a failed run is not a dead end.
+    expect(line()).toBe('The search broke off halfway')
+    expect(card()!.querySelector('[data-agent-orb="failed"]')).toBeTruthy()
+    // `extractEntityLinks` drops the link for any payload carrying an `error`
+    // string. The card reads the run's own `list_id`, so a failed run is not a
+    // dead end.
     expect(button('Series B fintech')).toBeTruthy()
   })
 
-  it('find_prospects renders BOTH legs, and names what the cards leg skipped', () => {
+  it('find_prospects renders BOTH legs, each in its own unit', () => {
     render('find_prospects', {
       success: true,
       phase: 'people_started',
@@ -307,11 +301,7 @@ describe('ProspectingRunCard in the transcript', () => {
       list_name: 'Series B fintech',
       cards: {
         skipped_already_researched: 3,
-        run: runOutput({
-          kind: 'account_card',
-          status: 'completed',
-          progress: progress({ accounts_done: 5, accounts_total: 5 }),
-        }),
+        run: runOutput({ kind: 'account_card', progress: progress({ accounts_done: 5, accounts_total: 5 }) }),
       },
       people: {
         run: runOutput({
@@ -319,32 +309,41 @@ describe('ProspectingRunCard in the transcript', () => {
           kind: 'people',
           status: 'running',
           is_live: true,
-          progress: progress({ stage: 'people', people_found: 0, people_target: 15 }),
+          progress: progress({ stage: 'people', people_target: 15, accounts_total: 5 }),
         }),
       },
       url: 'https://nativeintelligence.dev/account?prospect_list=list-1',
     })
 
-    expect(text()).toContain('Account research')
-    expect(text()).toContain('Researched 5 companies')
-    expect(text()).toContain('People')
-    expect(text()).toContain('Still running')
-    // ONE chip for the list both legs fill — two would read as two lists.
-    expect(buttons().filter((b) => b.textContent?.includes('Series B fintech'))).toHaveLength(1)
+    const cards = Array.from(container.querySelectorAll('[data-search-card]'))
+    expect(cards.map((c) => c.getAttribute('data-search-card'))).toEqual(['ended', 'live'])
+    expect(cards[0].textContent).toContain('5 businesses scored')
+    expect(cards[1].textContent).toContain('Finding who to contact at 5 businesses')
+    // Only the leg still running can be stopped.
+    expect(buttons().filter((b) => b.textContent === 'Stop')).toHaveLength(1)
   })
 
-  it('a cards leg that ran for nobody says WHY it was skipped', () => {
-    // The one place the user learns they were not billed twice for companies
-    // Scout had already researched.
+  it('an old find_prospects result with no scoring run still shows its people run', () => {
     render('find_prospects', {
       success: true,
       phase: 'people_started',
       list_id: 'list-1',
       list_name: 'Series B fintech',
       cards: { skipped_already_researched: 8, run: null },
-      people: { run: runOutput({ run_id: 'run-2', kind: 'people' }) },
+      people: { run: runOutput({ run_id: 'run-2', kind: 'people', progress: progress({ people_found: 2 }) }) },
     })
-    expect(text()).toContain('8 already researched')
+    expect(container.querySelectorAll('[data-search-card]')).toHaveLength(1)
+    expect(line()).toBe('2 people to contact')
+  })
+
+  it('reads an old result with no counts, numbers as strings and no is_live', () => {
+    render('run_prospect_discovery', { run_id: 'run-1', list_id: 'list-1', status: 'budget_exhausted', budget_dollars: '2.000000', spent_dollars: '1.98' })
+    expect(card()!.getAttribute('data-search-card')).toBe('ended')
+    expect(line()).toBe('I stopped at $2, the most this search could spend')
+    expect(button('Prospect list')).toBeTruthy()
+
+    render('run_prospect_discovery', { run_id: 'run-1', list_id: 'list-1', status: 'queued' })
+    expect(card()!.getAttribute('data-search-card')).toBe('live')
   })
 
   it('a live run offers Stop, and Stop cancels THAT run', async () => {
@@ -353,8 +352,7 @@ describe('ProspectingRunCard in the transcript', () => {
       runOutput({ status: 'running', is_live: true, progress: progress({ stage: 'discover' }) }),
     )
 
-    // The rail's own control, surfaced in chat because the page is a tab away.
-    const stop = button('Cancel')
+    const stop = button('Stop')
     expect(stop).toBeTruthy()
 
     await act(async () => {
@@ -363,14 +361,13 @@ describe('ProspectingRunCard in the transcript', () => {
 
     expect(cancelRun).toHaveBeenCalledTimes(1)
     expect(cancelRun).toHaveBeenCalledWith('run-1')
-    // Once the request lands the button comes down — a second cancel of a run
-    // already canceling can only fail.
-    expect(button('Cancel')).toBeFalsy()
+    // A second stop of a run already stopping can only fail.
+    expect(button('Stopping')!.disabled).toBe(true)
   })
 
   it('a finished run offers no Stop', () => {
     render('run_prospect_discovery', runOutput({ status: 'completed', is_live: false }))
-    expect(button('Cancel')).toBeFalsy()
+    expect(button('Stop')).toBeFalsy()
     expect(cancelRun).not.toHaveBeenCalled()
   })
 
@@ -379,17 +376,161 @@ describe('ProspectingRunCard in the transcript', () => {
     render('wait_for_prospecting_run', runOutput({ status: 'running', is_live: true }))
 
     await act(async () => {
-      button('Cancel')!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+      button('Stop')!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     })
 
-    expect(text()).toContain('Could not stop the run')
+    expect(container.querySelector('[role="alert"]')!.textContent).toBe('That didn’t stop. Try again.')
+    // And it can be tried again.
+    expect(button('Stop')!.disabled).toBe(false)
+  })
+
+  describe('with a press_id', () => {
+    const PRESS_OUTPUT = { success: true, press_id: 'press-1', list_id: 'list-1', list_name: 'Hotels in New York City' }
+
+    function press(over: Record<string, unknown> = {}) {
+      return {
+        id: 'press-1',
+        list_id: 'list-1',
+        status: 'live',
+        error: null,
+        summary: {},
+        spent_dollars: 0.1,
+        find_people: true,
+        stop_requested_at: null,
+        ...over,
+      }
+    }
+    const step = (kind: string, over: Record<string, unknown> = {}) => ({
+      id: `run-${kind}`,
+      kind,
+      status: 'running',
+      progress: progress(over),
+      counts: {},
+      spent_dollars: 0.1,
+      exa_calls: 1,
+    })
+    const answer = (p: unknown, runs: unknown[] = []) => ({ press: p, runs, next: null })
+    const wait = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)))
+    async function open(output: unknown = PRESS_OUTPUT) {
+      render('run_prospect_discovery', output)
+      await wait(0)
+    }
+
+    beforeEach(() => {
+      vi.useFakeTimers()
+    })
+    afterEach(() => {
+      vi.useRealTimers()
+    })
+
+    it('follows the search from step to step, and stops asking once it ends', async () => {
+      fetchPress
+        .mockResolvedValueOnce(answer(press(), [step('discover')]))
+        .mockResolvedValueOnce(answer(press(), [step('discover', { new: 7 })]))
+        .mockResolvedValueOnce(answer(press(), [step('discover', { new: 24 }), step('account_card', { accounts_total: 24 })]))
+        .mockResolvedValue(answer(press({ status: 'done', summary: { found: 24, people: 12 } })))
+      await open()
+      expect(fetchPress).toHaveBeenCalledWith({ id: 'press-1' })
+      expect(line()).toBe('Looking for hotels')
+
+      await wait(3000)
+      expect(line()).toBe('7 found so far')
+      await wait(3000)
+      expect(line()).toBe('Scoring 24 hotels')
+      expect(card()!.getAttribute('data-search-card')).toBe('live')
+
+      await wait(3000)
+      expect(line()).toBe('24 hotels and 12 people to contact')
+      expect(card()!.getAttribute('data-search-card')).toBe('ended')
+      expect(button('Stop')).toBeFalsy()
+
+      await wait(30_000)
+      expect(fetchPress).toHaveBeenCalledTimes(4)
+    })
+
+    it('says how it ended however long ago, whatever the tool result said', async () => {
+      fetchPress.mockResolvedValue(answer(press({ status: 'failed' })))
+      await open({ ...PRESS_OUTPUT, run_id: 'run-1', status: 'running', is_live: true })
+      expect(container.querySelectorAll('[data-search-card]')).toHaveLength(1)
+      expect(line()).toBe('The search broke off halfway')
+      expect(card()!.querySelector('[data-agent-orb="failed"]')).toBeTruthy()
+    })
+
+    it('Stop stops the press, not one of its runs', async () => {
+      fetchPress.mockResolvedValue(answer(press(), [step('discover')]))
+      await open()
+      await act(async () => {
+        button('Stop')!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+      })
+      expect(stopPress).toHaveBeenCalledTimes(1)
+      expect(stopPress).toHaveBeenCalledWith('press-1')
+      expect(cancelRun).not.toHaveBeenCalled()
+      expect(button('Stopping')!.disabled).toBe(true)
+    })
+
+    it('shows a stop asked for somewhere else', async () => {
+      fetchPress.mockResolvedValue(answer(press({ stop_requested_at: '2026-12-30T12:00:00Z' }), [step('discover')]))
+      await open()
+      expect(line()).toBe('Stopping')
+      expect(button('Stopping')!.disabled).toBe(true)
+    })
+
+    it('says a deleted search is gone, and offers no Stop', async () => {
+      fetchPress.mockResolvedValue(answer(null))
+      await open()
+      expect(line()).toBe('This search isn’t here any more')
+      expect(button('Stop')).toBeFalsy()
+      await wait(30_000)
+      expect(fetchPress).toHaveBeenCalledTimes(1)
+    })
+
+    it('does not link to a list the search took with it', async () => {
+      fetchPress.mockResolvedValue(answer(press({ status: 'no_credits', list_id: null })))
+      await open()
+      expect(text()).toContain('Hotels in New York City')
+      expect(button('Hotels in New York City')).toBeFalsy()
+    })
+
+    it('rides out a failed read', async () => {
+      fetchPress.mockRejectedValueOnce(new Error('offline')).mockResolvedValue(answer(press(), [step('discover', { new: 3 })]))
+      await open()
+      expect(line()).toBe('Looking')
+      await wait(3000)
+      expect(line()).toBe('3 found so far')
+    })
+
+    it('gives up on a search it can never read after five tries', async () => {
+      fetchPress.mockRejectedValue(new Error('gone'))
+      await open()
+      await wait(60_000)
+      expect(fetchPress).toHaveBeenCalledTimes(5)
+      expect(card()!.getAttribute('data-search-card')).toBe('ended')
+      expect(line()).toBe('This search isn’t here any more')
+    })
+
+    it('does not go on saying it is live once it has stopped asking', async () => {
+      fetchPress.mockResolvedValueOnce(answer(press(), [step('discover', { new: 3 })])).mockRejectedValue(new Error('gone'))
+      await open()
+      expect(line()).toBe('3 found so far')
+      await wait(60_000)
+      expect(fetchPress).toHaveBeenCalledTimes(6)
+      expect(card()!.getAttribute('data-search-card')).toBe('ended')
+    })
+
+    it('stops asking once the card is gone', async () => {
+      fetchPress.mockResolvedValue(answer(press(), [step('discover')]))
+      await open()
+      act(() => root.render(null))
+      await wait(30_000)
+      expect(fetchPress).toHaveBeenCalledTimes(1)
+    })
   })
 
   it('an unreadable output falls back to the generic Tool chip', () => {
     // The tool call must stay VISIBLE. A card returning null here would delete
     // it from the transcript.
     render('run_prospect_discovery', { success: true, message: 'started', list_id: 'list-1' })
-    expect(text()).toContain('Run discovery')
+    expect(text()).toContain('Find clients')
     expect(text()).toContain('Done')
   })
 
@@ -403,7 +544,7 @@ describe('ProspectingRunCard in the transcript', () => {
         }),
       )
     })
-    expect(text()).toContain('Run discovery')
+    expect(text()).toContain('Find clients')
     expect(text()).toContain('Error')
   })
 })

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * "By angle" — per-angle telemetry under the run history popover.
+ * "What worked": per-angle telemetry under the list's past searches.
  *
  * WHAT IT IS FOR. Every discovery round fires four angles (§7) and bills for
  * all four, but they do not perform alike: on a narrow ICP two of them
@@ -33,8 +33,8 @@ vi.mock('../api', async () => {
   }
 })
 
-import { RunHistoryPanel } from '../run-history'
-import { run } from './run-fixtures'
+import { RunHistoryPanel, groupSearches, searchResult, searchedWhen } from '../run-history'
+import { counts, progress, run } from './run-fixtures'
 
 let container: HTMLDivElement
 let root: Root
@@ -74,7 +74,7 @@ async function open() {
   await act(async () => {})
 }
 
-describe('RunHistory — By angle', () => {
+describe('RunHistory — What worked', () => {
   it('is fetched for this list when the popover opens', async () => {
     await open()
     expect(fetchAngles).toHaveBeenCalledWith('list-1')
@@ -84,7 +84,8 @@ describe('RunHistory — By angle', () => {
     await open()
     const rendered = text()
 
-    expect(rendered).toContain('By angle')
+    expect(rendered).toContain('What worked')
+    expect(rendered).toContain('Searched for')
     expect(rendered).toContain('Found')
     expect(rendered).toContain('New')
     expect(rendered).toContain('Saved')
@@ -105,7 +106,7 @@ describe('RunHistory — By angle', () => {
     // the absence of rows does not support.
     fetchAngles.mockResolvedValue([])
     await open()
-    expect(text()).not.toContain('By angle')
+    expect(text()).not.toContain('What worked')
   })
 
   it('a failed angles read costs the section, never the run list', async () => {
@@ -113,9 +114,56 @@ describe('RunHistory — By angle', () => {
     await open()
 
     const rendered = text()
-    expect(rendered).not.toContain('By angle')
+    expect(rendered).not.toContain('What worked')
     // The popover still does its actual job.
-    expect(rendered).toContain('Runs')
-    expect(rendered).toContain('Completed')
+    expect(rendered).toContain('Past searches')
+    expect(document.body.querySelectorAll('[data-run-history-panel] button')).toHaveLength(1)
+    expect(rendered).toContain('$0.42')
+  })
+})
+
+describe('RunHistory: past searches', () => {
+  const step = (id: string, kind: 'discover' | 'account_card' | 'people', press: string | null, spent: number) =>
+    run({ id, kind, press_id: press, status: 'completed', is_live: false, spent_dollars: spent })
+
+  it('is one row for one press, with what all its steps cost', async () => {
+    const onOpenSearch = vi.fn()
+    fetchRuns.mockResolvedValue([step('r3', 'people', 'press-1', 0.12), step('r2', 'account_card', 'press-1', 0.13), step('r1', 'discover', 'press-1', 0.24), step('r0', 'discover', null, 0.1)])
+    await act(async () => root.render(<RunHistoryPanel listId="list-1" onOpenSearch={onOpenSearch} />))
+    await act(async () => {})
+    const rows = Array.from(document.body.querySelectorAll<HTMLButtonElement>('[data-run-history-panel] button'))
+    expect(rows).toHaveLength(2)
+    expect(rows[0].textContent).toContain('$0.49')
+    expect(rows[1].textContent).toContain('$0.10')
+    await act(async () => rows[0].click())
+    expect(onOpenSearch.mock.calls[0][0]).toMatchObject({ pressId: 'press-1' })
+    expect(onOpenSearch.mock.calls[0][0].runs.map((r: { id: string }) => r.id)).toEqual(['r3', 'r2', 'r1'])
+  })
+
+  it('says a list was never searched, and says when the searches didn’t load', async () => {
+    fetchRuns.mockResolvedValue([])
+    await open()
+    expect(text()).toContain('This list hasn’t been searched yet.')
+    fetchRuns.mockRejectedValue(new Error(''))
+    await act(async () => root.render(<RunHistoryPanel listId="list-1" refreshKey={1} />))
+    await act(async () => {})
+    expect(document.body.querySelector('[role="alert"]')).toBeTruthy()
+    expect(text()).not.toContain('hasn’t been searched yet')
+  })
+
+  it('says how a search ended in words, never with a status code', () => {
+    const [search] = groupSearches([run({ kind: 'discover', status: 'failed', is_live: false, progress: progress({ new: 0 }), counts: counts() })])
+    expect(searchResult(search)).toContain('broke off')
+    expect(searchResult(groupSearches([run({ status: 'canceled', is_live: false })])[0])).toContain('stopped')
+    expect(searchResult(groupSearches([run({ status: 'running', is_live: true })])[0])).toBe('Searching now')
+  })
+
+  it('dates a search in the reader’s own day', () => {
+    const now = new Date(2026, 11, 30, 15, 0)
+    expect(searchedWhen(new Date(2026, 11, 30, 14, 10).toISOString(), now)).toBe('Today, 2:10 PM')
+    expect(searchedWhen(new Date(2026, 11, 29, 23, 55).toISOString(), now)).toBe('Yesterday, 11:55 PM')
+    expect(searchedWhen(new Date(2026, 10, 2, 9, 0).toISOString(), now)).toBe('November 2, 9:00 AM')
+    expect(searchedWhen(new Date(2025, 10, 2, 9, 0).toISOString(), now)).toBe('November 2, 2025, 9:00 AM')
+    expect(searchedWhen('nonsense', now)).toBe('')
   })
 })

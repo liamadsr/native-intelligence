@@ -12,6 +12,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { emitEntityDeleted } from '@/lib/entity-events'
+import { countOf, nounOf } from '@/lib/prospecting/words'
 import { announceProspectListChanged } from '@/lib/prospecting/list-events'
 
 export interface ProspectListDeleteResult {
@@ -110,7 +111,7 @@ export function ProspectListDeleteDialog({
     setError(
       listIds.length === 1
         ? first.error
-        : `${result.failed.length} of ${listIds.length} could not be deleted — ${first.error}`,
+        : `${result.failed.length} of ${listIds.length} couldn’t be deleted: ${first.error}`,
     )
   }
 
@@ -119,26 +120,28 @@ export function ProspectListDeleteDialog({
     ? `Delete “${listName || 'this list'}”?`
     : `Delete ${listIds.length} lists?`
 
-  const candidates =
-    single && typeof candidateCount === 'number'
-      ? `its ${candidateCount} ${candidateCount === 1 ? 'candidate' : 'candidates'}`
-      : single
-        ? 'its candidates'
-        : 'every candidate in them'
+  const noun = nounOf(listName)
+  const found = single
+    ? typeof candidateCount === 'number'
+      ? candidateCount > 0
+        ? `, its ${countOf(candidateCount, noun)}`
+        : ''
+      : `, its ${noun.many}`
+    : ''
   const description = single
-    ? `This deletes the list, ${candidates} and its run history. Companies and people already published to your CRM stay there — they just leave this list's group. Candidates dismissed here may turn up in later searches. This cannot be undone.`
-    : `This deletes ${listIds.length} lists, ${candidates} and their run history. Companies and people already published to your CRM stay there — they just leave those lists' groups. Candidates dismissed in them may turn up in later searches. This cannot be undone.`
+    ? `This deletes the list${found} and its past searches for good. Anyone you’ve added to Contacts stays there. Later searches may find the ones you dismissed.`
+    : `This deletes ${listIds.length} lists, everything found in them and their past searches for good. Anyone you’ve added to Contacts stays there. Later searches may find the ones you dismissed.`
 
   return (
     <AlertDialog open={open} onOpenChange={(next) => { if (!deleting) onOpenChange(next) }}>
-      <AlertDialogContent data-prospect-list-delete-dialog>
+      <AlertDialogContent data-prospect-list-delete-dialog className="max-w-[420px] sm:rounded-3xl">
         <AlertDialogHeader>
-          <AlertDialogTitle>{title}</AlertDialogTitle>
+          <AlertDialogTitle className="text-[17px] leading-6">{title}</AlertDialogTitle>
           <AlertDialogDescription>{description}</AlertDialogDescription>
         </AlertDialogHeader>
         {error && <p className="text-sm text-destructive">{error}</p>}
         <AlertDialogFooter>
-          <AlertDialogCancel disabled={deleting}>Cancel</AlertDialogCancel>
+          <AlertDialogCancel disabled={deleting} className="h-8 rounded-full border-0 px-3.5 text-[13px] text-muted-foreground">Cancel</AlertDialogCancel>
           <AlertDialogAction
             data-prospect-list-delete-confirm
             // preventDefault keeps the dialog open through the async delete
@@ -149,9 +152,9 @@ export function ProspectListDeleteDialog({
               void handleConfirm()
             }}
             disabled={deleting}
-            className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            className="h-8 rounded-full bg-destructive px-3.5 text-[13px] text-destructive-foreground hover:bg-destructive/90"
           >
-            {deleting ? 'Deleting…' : 'Delete'}
+            {deleting ? 'Deleting' : single ? 'Delete list' : 'Delete lists'}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

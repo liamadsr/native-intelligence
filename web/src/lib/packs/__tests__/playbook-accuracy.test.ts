@@ -126,7 +126,7 @@ const NOT_TOOLS: Record<string, readonly string[]> = {
     'relationship_strength', 'relationship_type', 'send_email', 'source', 'speaker_label', 'tags', 'voice_match_confidence',
   ],
   'prospecting-playbook': [
-    'already_customer', 'budget_exhausted', 'by_list', 'competitor', 'confirmed_with_user', 'follow_up_run', 'include_archived',
+    'already_customer', 'estimated_cost', 'month_cap', 'person_asked', 'budget_exhausted', 'by_list', 'competitor', 'confirmed_with_user', 'follow_up_run', 'include_archived',
     'include_unverified', 'kind', 'list_id', 'matched', 'min_fit_score', 'needs_review', 'prospect_list_ids', 'reason',
     'sequenceable_contact_ids', 'stage', 'still_running', 'target', 'whole_list_entry_counts',
   ],
@@ -152,7 +152,7 @@ const NOT_TOOLS: Record<string, readonly string[]> = {
     'previous_draft_id', 'thread_id', 'thread_ids', 'tone',
   ],
   'build-prospect-list': [
-    'by_list', 'confirmed_with_user', 'domain', 'entry_ids', 'fit_rationale', 'follow_up_run', 'joined_live_run', 'needs_domain',
+    'by_list', 'confirmed_with_user', 'domain', 'entry_ids', 'fit_rationale', 'joined_live_run', 'person_asked', 'needs_domain',
     'needs_go_ahead', 'needs_review', 'sequenceable_contact_ids',
   ],
   // 323's recipes.

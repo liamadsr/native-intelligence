@@ -769,6 +769,18 @@ export async function deleteList(
   if ((live ?? []).length > 0) {
     return fail('RUN_LIVE', 'A run is still going on this list — stop it before deleting')
   }
+  // Between two steps of a search no run is live, but the search still is.
+  const { data: press, error: pressError } = await supabase
+    .from('prospecting_press')
+    .select('id')
+    .eq('workspace_id', workspaceId)
+    .eq('list_id', listId)
+    .eq('status', 'live')
+    .limit(1)
+  if (pressError) return fail('DB_ERROR', pressError.message)
+  if ((press ?? []).length > 0) {
+    return fail('RUN_LIVE', 'A run is still going on this list — stop it before deleting')
+  }
 
   // The group members, read BEFORE the delete so the cleanup knows who to
   // touch — after the cascade nothing but these arrays remembers the list.

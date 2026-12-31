@@ -13,13 +13,11 @@
  * picker + the request.
  */
 
-import { useEffect, useState } from 'react'
-import { Send } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { ListOrdered, Plus } from 'lucide-react'
 import { toast } from '@/lib/toast'
-import { Badge } from '@/components/ui/badge'
 import {
   Command,
-  CommandEmpty,
   CommandInput,
   CommandItem,
   CommandList,
@@ -27,18 +25,23 @@ import {
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
 import {
+  createSequence,
   enrollContacts,
   fetchSequences,
   type SequenceListItem,
 } from '@/app/account/(dashboard)/sequences/api'
 import {
   SEQUENCE_STATUS_META,
+  defaultStepBody,
   summarizeEnrollResult,
 } from '@/lib/sequences/ui-helpers'
+import { DEFAULT_SEND_WINDOW } from '@/lib/sequences/schedule'
+import { openTarget } from '@/lib/chat-cards/open-card'
 
 /** Event name the contact row's context menu dispatches; a mounted contact
  *  list (unified-view-layout) listens and opens this dialog. */
@@ -80,10 +83,14 @@ export function AddToSequenceDialog({
   open,
   onOpenChange,
   onEnrolled,
+  leftOut,
 }: {
   contactIds: string[]
   open: boolean
   onOpenChange: (open: boolean) => void
+  /** From a prospect list: they were put in Contacts on the way here, and these
+   *  people have no email. */
+  leftOut?: string[]
   /**
    * Called after a successful enroll (refresh whatever list is showing).
    *
@@ -142,48 +149,77 @@ export function AddToSequenceDialog({
     }
   }
 
+  /** Made, but nobody is in it yet: a second try uses it. */
+  const made = useRef<Awaited<ReturnType<typeof createSequence>> | null>(null)
+  const startNew = async () => {
+    if (enrolling || contactIds.length === 0) return
+    setEnrolling(true)
+    try {
+      const sequence = (made.current ??= await createSequence({
+        name: 'New sequence',
+        description: null,
+        timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
+        send_window: DEFAULT_SEND_WINDOW,
+        delay_unit: 'business',
+        steps: [{ subject: null, body: defaultStepBody(), delay_days: 0 }],
+      }))
+      const result = await enrollContacts(sequence.id, contactIds)
+      made.current = null
+      if (result.skipped.length > 0) toast.success(`${sequence.name}: ${summarizeEnrollResult(result)}`)
+      onEnrolled?.({ sequenceId: sequence.id, sequenceName: sequence.name, enrolledCount: result.enrolled.length, skippedCount: result.skipped.length })
+      onOpenChange(false)
+      openTarget({ type: 'sequence', id: sequence.id, title: sequence.name }, { from: 'prospecting' })
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'I couldn’t make a new sequence')
+    } finally {
+      setEnrolling(false)
+    }
+  }
+
+  const n = contactIds.length
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="gap-0 p-0 sm:max-w-[400px]">
-        <DialogHeader className="px-4 pb-2 pt-4">
-          <DialogTitle className="flex items-center gap-2 text-sm font-medium">
-            <Send className="h-3.5 w-3.5 text-muted-foreground" />
-            Add {contactIds.length} contact{contactIds.length === 1 ? '' : 's'} to sequence
+      <DialogContent className="gap-0 p-0 sm:max-w-[460px] sm:rounded-3xl">
+        <DialogHeader className="space-y-1 px-[22px] pb-3 pt-6 text-left">
+          <DialogTitle className="text-[17px] font-semibold leading-6">
+            Add {n} {n === 1 ? 'person' : 'people'} to a sequence
           </DialogTitle>
+          <DialogDescription className="text-sm leading-[21px]">
+            {leftOut && `${n === 1 ? 'They’re' : 'They’re all'} saved to your Contacts. `}
+            {leftOut && leftOut.length > 0 && `${leftOut.length === 1 ? `${leftOut[0]} has` : `${leftOut.length} people have`} no email, so I left them out. `}
+            Nothing is sent until you start the sequence.
+          </DialogDescription>
         </DialogHeader>
-        <Command className="border-0">
-          <CommandInput placeholder="Search sequences…" className="h-9" />
-          <CommandList className="max-h-72">
-            <CommandEmpty>
-              {sequences === null
-                ? 'Loading…'
-                : 'No draft or active sequences. Create one first (/sequences in the chat).'}
-            </CommandEmpty>
-            {(sequences ?? []).map((sequence) => {
-              const meta = SEQUENCE_STATUS_META[sequence.status]
-              return (
-                <CommandItem
-                  key={sequence.id}
-                  value={sequence.name}
-                  disabled={enrolling}
-                  onSelect={() => handleSelect(sequence)}
-                  className="gap-2"
-                >
-                  <span className="min-w-0 flex-1 truncate">{sequence.name}</span>
-                  <span className="shrink-0 text-[11px] text-muted-foreground">
-                    {sequence.enrollment_counts.total} enrolled
-                  </span>
-                  {meta && (
-                    <Badge variant="outline" className={`shrink-0 px-1.5 py-0 text-[10px] ${meta.className}`}>
-                      {meta.label}
-                    </Badge>
-                  )}
-                </CommandItem>
-              )
-            })}
+        <Command className="border-0 bg-transparent px-[22px] pb-[22px]">
+          {(sequences?.length ?? 0) > 6 && <CommandInput placeholder="Search sequences" className="h-9" />}
+          <CommandList className="max-h-80 [&_[cmdk-list-sizer]]:space-y-2">
+            {sequences === null && <p className="py-4 text-sm text-muted-foreground">Loading</p>}
+            {(sequences ?? []).map((sequence) => (
+              <CommandItem key={sequence.id} value={`${sequence.name} ${sequence.id}`} disabled={enrolling} onSelect={() => handleSelect(sequence)} className={ROW}>
+                <ListOrdered aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+                <span className="min-w-0 flex-1 truncate">{sequence.name}</span>
+                <span className="shrink-0 text-[13px] text-muted-foreground">
+                  {[
+                    SEQUENCE_STATUS_META[sequence.status]?.label,
+                    sequence.enrollment_counts.total > 0 &&
+                      `${sequence.enrollment_counts.total} ${sequence.enrollment_counts.total === 1 ? 'person' : 'people'}`,
+                  ]
+                    .filter(Boolean)
+                    .join(', ')}
+                </span>
+              </CommandItem>
+            ))}
+            {sequences !== null && (
+              <CommandItem value="New sequence" disabled={enrolling} onSelect={() => void startNew()} className={ROW}>
+                <Plus aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+                New sequence
+              </CommandItem>
+            )}
           </CommandList>
         </Command>
       </DialogContent>
     </Dialog>
   )
 }
+
+const ROW = 'h-12 gap-3 rounded-2xl border border-border px-4 text-[15px]'

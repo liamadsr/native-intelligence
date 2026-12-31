@@ -214,4 +214,22 @@ describe('useRunPoll', () => {
     // afterEach unmounts again; make that a no-op on a fresh root.
     root = createRoot(container)
   })
+
+  it('leaves a run that is a step of a press to the press, at mount and on refresh', async () => {
+    fetchRuns.mockResolvedValue([run({ press_id: 'press-1' })])
+    await mount()
+    expect(fetchRuns).toHaveBeenCalled()
+    expect(latest!.run).toBeNull()
+    expect(latest!.isLive).toBe(false)
+    await tick()
+    expect(fetchRun).not.toHaveBeenCalled()
+
+    // One of its own shows, and steps aside once a press is newer.
+    fetchRuns.mockResolvedValue([run({ id: 'run-2', status: 'completed' })])
+    await act(async () => latest!.refresh())
+    expect(latest!.run?.id).toBe('run-2')
+    fetchRuns.mockResolvedValue([run({ id: 'run-3', press_id: 'press-1' })])
+    await act(async () => latest!.refresh())
+    expect(latest!.run).toBeNull()
+  })
 })

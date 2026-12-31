@@ -95,11 +95,9 @@ describe('ProspectListDeleteDialog', () => {
     render()
     expect(text('title')).toBe('Delete “US B2B SaaS Outbound Teams”?')
     const said = text('description')
-    expect(said).toContain('its 110 candidates and its run history')
-    expect(said).toContain('already published to your CRM stay there')
-    expect(said).toContain("leave this list's group")
-    expect(said).toContain('dismissed here may turn up in later searches')
-    expect(said).toContain('cannot be undone')
+    expect(said).toContain('its 110 ')
+    expect(said).toContain('Anyone you’ve added to Contacts stays there')
+    expect(said).toContain('Later searches may find the ones you dismissed')
     // Live from the first render — there is no dry run to wait for.
     expect(confirmButton().disabled).toBe(false)
   })
@@ -107,8 +105,8 @@ describe('ProspectListDeleteDialog', () => {
   it('uses plural copy for a bulk selection', () => {
     render({ listIds: ['l1', 'l2', 'l3'], listName: undefined, candidateCount: undefined })
     expect(text('title')).toBe('Delete 3 lists?')
-    expect(text('description')).toContain('This deletes 3 lists, every candidate in them and their run history')
-    expect(text('description')).toContain("leave those lists' groups")
+    expect(text('description')).toContain('This deletes 3 lists, everything found in them and their past searches')
+    expect(text('description')).toContain('Anyone you’ve added to Contacts stays there')
   })
 
   it('confirming DELETEs each list through its own route, announces it, reports and closes', async () => {
@@ -158,7 +156,7 @@ describe('ProspectListDeleteDialog', () => {
     expect(container.textContent).toContain('stop it before deleting')
     // Back to a live Delete button, not a stuck "Deleting…".
     expect(confirmButton().disabled).toBe(false)
-    expect(confirmButton().textContent).toBe('Delete')
+    expect(confirmButton().textContent).toBe('Delete list')
   })
 
   it('a partial batch reports what went and stays open for what did not', async () => {
@@ -176,6 +174,6 @@ describe('ProspectListDeleteDialog', () => {
       failed: [{ id: 'l2', error: 'A run is still going on this list — stop it before deleting' }],
     })
     expect(onOpenChange).not.toHaveBeenCalledWith(false)
-    expect(container.textContent).toContain('1 of 3 could not be deleted')
+    expect(container.textContent).toContain('1 of 3 couldn’t be deleted')
   })
 })

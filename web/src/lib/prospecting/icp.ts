@@ -227,6 +227,12 @@ export function emptyIcp(): Icp {
   }
 }
 
+/** What the person said their company does (`metadata.prospecting_does`), or ''. */
+export function ownWords(metadata: unknown): string {
+  const does = metadata && typeof metadata === 'object' ? (metadata as Record<string, unknown>).prospecting_does : null
+  return typeof does === 'string' ? does.trim() : ''
+}
+
 // ---------------------------------------------------------------------------
 // buildIcpDraft
 // ---------------------------------------------------------------------------
@@ -309,6 +315,8 @@ export function buildIcpDraft(
     const products = blob.products_and_services
     const ownDomainProducts = isOwnDomainField(products, sourceCompany.domain) ? products : undefined
     const whatWeSell: Array<BlobField | undefined> = [
+      // What the person told us they do beats anything read off a page.
+      { value: ownWords(sourceCompany.metadata), source_url: null },
       valueProp,
       { value: (sourceCompany.description ?? '').trim(), source_url: null },
       blobDescription,

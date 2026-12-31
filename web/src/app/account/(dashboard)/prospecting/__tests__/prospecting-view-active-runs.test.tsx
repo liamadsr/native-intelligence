@@ -54,6 +54,7 @@ const fetchLists = vi.fn(async () => [] as unknown[])
 const fetchSource = vi.fn()
 const fetchRuns = vi.fn(async (_id: string, _limit?: number) => [] as unknown[])
 const fetchActiveRuns = vi.fn(async () => [] as unknown[])
+const fetchReady = vi.fn()
 vi.mock('../api', async () => {
   const actual = await vi.importActual<typeof import('../api')>('../api')
   return {
@@ -61,13 +62,15 @@ vi.mock('../api', async () => {
     fetchLists: () => fetchLists(),
     fetchSource: () => fetchSource(),
     researchSource: () => Promise.resolve(null),
+    fetchReady: () => fetchReady(),
+    makeKinds: () => Promise.resolve(null),
     fetchRuns: (id: string, limit?: number) => fetchRuns(id, limit),
     fetchActiveRuns: () => fetchActiveRuns(),
   }
 })
 
 import { ProspectingView } from '../prospecting-view'
-import { CARDED_COMPANY, sourcePayload } from './fixtures'
+import { ready, readySource } from './search-fixtures'
 
 let container: HTMLDivElement
 let root: Root
@@ -98,7 +101,8 @@ const AGENT_RUN = {
 
 beforeEach(() => {
   fetchLists.mockReset().mockResolvedValue([LIST_ROW])
-  fetchSource.mockReset().mockResolvedValue(sourcePayload(CARDED_COMPANY))
+  fetchSource.mockReset().mockResolvedValue(readySource())
+  fetchReady.mockReset().mockResolvedValue(ready())
   fetchRuns.mockReset().mockResolvedValue([])
   fetchActiveRuns.mockReset().mockResolvedValue([])
   publishProspectListLive.mockClear()
@@ -130,16 +134,15 @@ function text() {
 }
 
 describe('Prospecting index — live runs from the workspace feed', () => {
-  it('says nothing about active runs when nothing is running', async () => {
+  it('says nothing about searches when nothing is running', async () => {
     await render()
-    expect(text()).not.toContain('run active')
-    expect(text()).not.toContain('runs active')
+    expect(text()).not.toContain('running')
   })
 
-  it('counts one active run in the header', async () => {
+  it('counts one search in the header', async () => {
     fetchActiveRuns.mockResolvedValue([AGENT_RUN])
     await render()
-    expect(text()).toContain('1 run active')
+    expect(text()).toContain('1 search running')
   })
 
   it('pluralises across lists', async () => {
@@ -148,7 +151,14 @@ describe('Prospecting index — live runs from the workspace feed', () => {
       { ...AGENT_RUN, id: 'run-2', list_id: 'list-2', list_name: 'Investors' },
     ])
     await render()
-    expect(text()).toContain('2 runs active')
+    expect(text()).toContain('2 searches running')
+  })
+
+  /** One press has several runs behind it; to the reader it is one search. */
+  it('counts a list once, however many runs it has going', async () => {
+    fetchActiveRuns.mockResolvedValue([AGENT_RUN, { ...AGENT_RUN, id: 'run-2', kind: 'people' }])
+    await render()
+    expect(text()).toContain('1 search running')
   })
 
   /** What the page owes the rows: the ids of the lists that are running, so a
@@ -176,7 +186,7 @@ describe('Prospecting index — live runs from the workspace feed', () => {
     ])
     await render()
 
-    expect(text()).toContain('1 run active')
+    expect(text()).toContain('1 search running')
     const published = publishProspectListLive.mock.calls.at(-1)?.[0] as Set<string>
     expect(published.has('list-1')).toBe(false)
     expect(published.has('list-2')).toBe(true)

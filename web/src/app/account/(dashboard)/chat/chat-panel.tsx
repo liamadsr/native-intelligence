@@ -109,12 +109,10 @@ import {
   FIND_EMAIL_SKILL_SLUG,
   isStickySkill,
   buildAskAboutListHint,
-  buildProspectingSeedText,
   buildFindEmailSeedText,
   type ProspectingAskDetail,
-  type ProspectingStartDetail,
   type FindContactEmailContext,
-} from '../prospecting/start-event'
+} from '../prospecting/chat-events'
 import { buildEmailReplySeedText, type EmailReplyRequest } from '@/lib/email/reply-in-chat'
 import { cardReplyMetadata, parseCardReplyRef, type CardReplyRef } from '@/lib/chat/card-reply'
 import { clearConnectionNotes, pendingConnectionNotes, type ConnectionNote } from '@/lib/connections/connect-card'
@@ -205,22 +203,16 @@ export interface ChatPanelHandle {
   triggerSkillBySlug: (slug: string) => void
   /** Open chat with full context about a proposed change */
   chatAboutProposal: (ctx: ProposalChatContext) => void
-  /** Hand the Prospecting page's "Learn about my company" button to Scout:
-   *  select the `build-prospect-list` system skill and auto-send the seeded first turn.
-   *  Scout runs in the docked chat beside the page the user is already on
-   *  (Liam's decision 2) — no new tab, so this only has to focus the input. */
-  startProspecting: (ctx: ProspectingStartDetail) => void
   /** Arm the composer for a question about the prospect rows the user has
-   *  selected (the list page's "Ask about this list" button). Unlike startProspecting
-   *  this sends NOTHING: it selects the `build-prospect-list` skill, focuses the input and
+   *  selected (the list page's "Ask about these" button).
+   *  This sends NOTHING: it selects the `build-prospect-list` skill, focuses the input and
    *  shows a hint naming the selection. The user's own words are the turn, and
    *  the selection itself rides on the per-turn system context, not on this
    *  call. */
   askAboutList: (ctx: ProspectingAskDetail) => void
   /** Hand the contact panel's "Find email" button to the `find-email` system
-   *  skill: select it and auto-send the seeded turn naming the contact. Same
-   *  auto-send posture as startProspecting — the click means one thing — but
-   *  NOT sticky: it is one turn's work, so the skill releases after the send. */
+   *  skill: select it and auto-send the seeded turn naming the contact. Not
+   *  sticky: it is one turn's work, so the skill releases after the send. */
   findContactEmail: (ctx: FindContactEmailContext) => void
   /** Mail's Reply / Reply All (src/lib/email/reply-in-chat.ts): auto-send the
    *  seeded turn asking the assistant to draft the reply on the thread. No
@@ -2836,65 +2828,7 @@ export const ChatPanel = forwardRef<ChatPanelHandle, {
   }, [alwaysShowMessages])
 
   /**
-   * Prospecting → Scout handoff (see ../prospecting/start-event.ts).
-   *
-   * Mirrors runSkillNow — select the skill, send inside its tool boundary
-   * (`skillId`) — but sends the SEEDED text instead of `/build-prospect-list`, so the skill's
-   * first turn already carries the domain and whether the workspace has a
-   * source company. When the domain is unknown the seed says so and the skill's
-   * prompt has it ask with ask_user.
-   *
-   * The skill list is fetched on mount (useRecipeCommands), so a click landing
-   * in the first moments after a cold load can arrive before the skill is in the
-   * list. Rather than silently doing nothing (what triggerSkillBySlug does — its
-   * callers are menus that only render once the list is loaded), poll briefly
-   * for it. If it never appears — the migration isn't applied on this
-   * deployment — fall back to sending the seed WITHOUT a skill: the user still
-   * gets an answer from the general assistant instead of a dead button.
-   */
-  const handleStartProspecting = useCallback(
-    async (ctx: ProspectingStartDetail) => {
-      if (!accessToken) return
-      // Focus first: the send is async (skill lookup + transcript flush) and the
-      // strip is always mounted beside the page, so the user should see the
-      // caret land in the chat the instant they click.
-      focusComposer(inputAnchorRef.current)
-
-      const recipe = await waitForSkillBySlug(() => recipeCommandsRef.current, PROSPECT_LIST_SKILL_SLUG)
-      const text = buildProspectingSeedText(ctx)
-      // Never over a running reply: it waits for the chat to be free.
-      whenChatFree(async () => {
-        if (recipe) {
-          setActiveSkill(recipe)
-          activeSkillRef.current = recipe
-        }
-        setInput('')
-        prepareForResponse()
-        sendMessage(
-          // Same "via <skill>" marker as the Find-email handoff. Conditional
-          // because this path deliberately degrades to a plain send when the
-          // skill is missing — and an unarmed turn must not claim a skill.
-          { text, ...(recipe ? { metadata: seededSkillMetadata(recipe) } : {}) },
-          {
-            body: {
-              systemContext: turnSystemContext(),
-              // Like a slash-invoked skill, Scout runs inside the active agent's
-              // tool boundary when one is driving the conversation.
-              ...(activeAgentRef.current ? { agentId: activeAgentRef.current.id } : {}),
-              ...(recipe ? { skillId: recipe.id } : {}),
-            },
-          },
-        )
-        // Same release rule as every other send: Scout is sticky, so it stays
-        // armed and the user's next turn goes out under the skill too.
-        if (recipe) releaseSkillAfterSend()
-      })
-    },
-    [accessToken, sendMessage, prepareForResponse, releaseSkillAfterSend, whenChatFree, turnSystemContext],
-  )
-
-  /**
-   * "Ask about this list" (see ../prospecting/start-event.ts).
+   * "Ask about this list" (see ../prospecting/chat-events.ts).
    *
    * The deliberate NON-send. The user has rows selected and a question we don't
    * know; guessing it would spend their money on the wrong thing. So this arms
@@ -2923,20 +2857,11 @@ export const ChatPanel = forwardRef<ChatPanelHandle, {
 
   /**
    * "Find email" on the contact panel's email row (see
-   * ../prospecting/start-event.ts).
+   * ../prospecting/chat-events.ts).
    *
-   * Same shape as handleStartProspecting — arm the system skill by slug, send
-   * the seeded turn inside its tool boundary — with two differences:
-   *
-   *   • the skill is NOT sticky, so `releaseSkillAfterSend` clears it: finding
-   *     one address is one turn's work, and leaving the chip armed would put
-   *     the user's next unrelated question inside a two-category allowlist;
-   *   • a MISSING skill (migration 263 unapplied on this deployment) toasts
-   *     rather than degrading to a plain send. The seed text is written for a
-   *     prompt that authorizes a CRM write off a click — handing that to the
-   *     general assistant asks an unarmed model to save an address on the
-   *     strength of a sentence, which is exactly the fabrication risk the
-   *     skill's confidence tiers exist to prevent. Better a named failure.
+   * Picks the skill, sends the seeded turn under it, then lets the skill go: one
+   * address is one turn's work. Without the skill it says so instead of sending:
+   * the seed is written for steps that may save to a contact on a click.
    */
   const handleFindContactEmail = useCallback(
     async (ctx: FindContactEmailContext) => {
@@ -3394,7 +3319,6 @@ export const ChatPanel = forwardRef<ChatPanelHandle, {
       runSkillNow(recipe)
     },
     chatAboutProposal: handleChatAboutProposal,
-    startProspecting: handleStartProspecting,
     askAboutList: handleAskAboutList,
     findContactEmail: handleFindContactEmail,
     replyToEmail: handleReplyToEmail,
@@ -3419,7 +3343,7 @@ export const ChatPanel = forwardRef<ChatPanelHandle, {
       chatInput: composerSnapshot(),
       conversationId: getConversationId() ?? undefined,
     }),
-  }), [openCardHere, cardStore, runSkillNow, handleChatAboutProposal, handleStartProspecting, handleAskAboutList, handleFindContactEmail, handleReplyToEmail, handleReplyToCard, handleAskByVoice, handleLoadConversation, chatSessionId, getConversationId, composerSnapshot, whenIdle, catchUpServerTurns, revealMessage])
+  }), [openCardHere, cardStore, runSkillNow, handleChatAboutProposal, handleAskAboutList, handleFindContactEmail, handleReplyToEmail, handleReplyToCard, handleAskByVoice, handleLoadConversation, chatSessionId, getConversationId, composerSnapshot, whenIdle, catchUpServerTurns, revealMessage])
 
   // Voice mode: a spoken conversation in this panel. Each end-of-turn goes out
   // through submitTurn (stopping a reply still generating first) and its reply

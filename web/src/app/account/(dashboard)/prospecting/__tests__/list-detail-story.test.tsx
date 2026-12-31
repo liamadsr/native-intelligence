@@ -2,10 +2,10 @@
 /**
  * THE OUTCOME SURFACE AND THE SCOUT SEAM, wired into the list detail (C3, C5).
  *
- * Two problems arrive together the moment Scout can work a list from the chat
- * strip beside it, and this suite is the proof that the page answers both.
+ * The chat can work a list beside the page, and this suite is the proof that the
+ * page keeps up.
  *
- * PROBLEM ONE — THE PAGE GOES STALE AND SAYS NOTHING. Scout saves fourteen
+ * THE PAGE GOES STALE AND SAYS NOTHING. Scout saves fourteen
  * rows. The page's stage counts, its gate populations and its Sequenced chips
  * are all derived from data that just changed, and nothing tells it. The user
  * pressed nothing, so there is no gesture to hang a toast off, and no refetch
@@ -15,16 +15,7 @@
  * transcript through `setMessages` and a page that refetched on every republish
  * would hammer the route on every chat re-render.
  *
- * PROBLEM TWO — TWO INTERFACES BID FOR THE SAME MONEY. The full-size gate
- * banner offers to spend $0.23 researching eighteen companies, beside a
- * conversation that just offered to do the same thing to the same rows. The
- * user has to work out whether pressing both runs it twice. So the gate goes
- * QUIET — and quiet is not gone: every choice is still there, still firing the
- * same handler, still carrying the same price, because the page is where the
- * cost is stated in the engine's own units and a user who ignores Scout
- * entirely must lose nothing.
- *
- * And the third thing, which spans both: THE SAVE STORY. The page tells the
+ * And THE SAVE STORY. The page tells the
  * same sentence for its own save and for Scout's, in the same banner, with the
  * same doorways. A user who asked Scout to "save the hot ones" should not
  * have to go back to the chat to find out what happened to their list.
@@ -76,6 +67,8 @@ vi.mock('../api', async () => {
   const actual = await vi.importActual<typeof import('../api')>('../api')
   return {
     ...actual,
+    fetchPress: () => Promise.resolve({ press: null, runs: [], next: null }),
+    fetchReady: () => Promise.reject(new Error('not under test')),
     fetchList: (id: string) => fetchList(id),
     fetchRuns: (listId: string, limit?: number) => fetchRuns(listId, limit),
     fetchRun: (id: string) => fetchRun(id),
@@ -97,8 +90,7 @@ import { LIST, entry } from './fixtures'
 
 const COUNTS = { discovered: 6, shortlisted: 0, saved: 0, dismissed: 0, total: 6 }
 
-/** Three companies nothing has been researched on — enough for the gate to have
- *  both a research half and something to quote. */
+/** Three companies with a score. */
 const ENTRIES = [
   entry({ id: 'c1', fit_score: 90 }),
   entry({ id: 'c2', fit_score: 70 }),
@@ -164,8 +156,8 @@ function text(): string {
   return (container.textContent ?? '').replace(/\s+/g, ' ').trim()
 }
 
-function button(label: string): HTMLButtonElement | undefined {
-  return Array.from(container.querySelectorAll('button')).find((b) =>
+function button(label: string, within: Element = container): HTMLButtonElement | undefined {
+  return Array.from(within.querySelectorAll('button')).find((b) =>
     b.textContent?.trim().startsWith(label),
   )
 }
@@ -266,9 +258,9 @@ describe('the page tells its OWN save as a story', () => {
     // than four seconds and has to be clickable.
     expect(toastSuccess).not.toHaveBeenCalled()
     const said = (banner()?.textContent ?? '').replace(/\s+/g, ' ')
-    expect(said).toContain('2 companies and 1 person saved to the list')
-    expect(said).toContain('1 need review')
-    expect(said).toContain('1 skipped')
+    expect(said).toContain('Saved 2 revenue teams and 1 person')
+    expect(said).toContain('1 more person needs a check first.')
+    expect(said).toContain('1 skipped.')
     expect(banner()?.getAttribute('data-save-story')).toBe('page')
   })
 
@@ -304,27 +296,34 @@ describe('the page tells its OWN save as a story', () => {
     await click(saveSelection()!)
 
     const said = (banner()?.textContent ?? '').replace(/\s+/g, ' ')
-    expect(said).toContain('2 need review')
-    expect(said).toContain('1 skipped')
+    expect(said).toContain('2 more people need a check first.')
+    expect(said).toContain('1 skipped.')
   })
 
-  it('sends the saved clause to the Saved tab and the review clause to its own', async () => {
-    saveEntries.mockResolvedValue({
-      saved: [
-        { entry_id: 'c1', list_id: 'list-1', kind: 'company', company_id: 'co-1' },
-        { entry_id: 'c2', list_id: 'list-1', kind: 'company', company_id: 'co-2' },
-      ],
-      skipped: [{ entry_id: 'p1', list_id: 'list-1', reason: 'needs_review' }],
-    })
+  const TWO = [
+    { entry_id: 'c1', list_id: 'list-1', kind: 'company', company_id: 'co-1' },
+    { entry_id: 'c2', list_id: 'list-1', kind: 'company', company_id: 'co-2' },
+  ]
+
+  it('opens the Saved tab from there', async () => {
+    saveEntries.mockResolvedValue({ saved: TWO, skipped: [] })
+    await render()
+    await select(['c1', 'c2'])
+    await click(saveSelection()!)
+    await click(button('See what’s saved')!)
+    expect(lastStage().stage).toBe('saved')
+    expect(lastScope().find((f) => f.field === 'stage')?.value).toBe('saved')
+  })
+
+  it('opens the people to check instead when some were held back', async () => {
+    saveEntries.mockResolvedValue({ saved: TWO, skipped: [{ entry_id: 'p1', list_id: 'list-1', reason: 'needs_review' }] })
     await render()
     await select(['c1', 'c2', 'p1'])
     await click(saveSelection()!)
-
-    await click(button('2 companies saved to the list')!)
-    expect(lastStage().stage).toBe('saved')
-    expect(lastScope().find((f) => f.field === 'stage')?.value).toBe('saved')
-
-    await click(button('1 need review')!)
+    // One way on at a time: the ones that need something come first.
+    expect(button('See what’s saved')).toBeUndefined()
+    await click(button('See who to check')!)
+    expect(lastStage().stage).toBe('needs_review')
     const identity = lastScope().find((f) => f.field === 'identity_state')
     expect(identity).toMatchObject({ operator: 'is', value: 'needs_review' })
   })
@@ -342,7 +341,7 @@ describe('the page tells its OWN save as a story', () => {
     await click(saveSelection()!)
     expect(banner()).toBeTruthy()
 
-    await click(container.querySelector('[aria-label="Dismiss"]')!)
+    await click(banner()!.querySelector('[aria-label="Close"]')!)
     expect(banner()).toBeNull()
   })
 })
@@ -364,8 +363,8 @@ describe('the page tells SCOUT’s save as the same story', () => {
     })
 
     const said = (banner()?.textContent ?? '').replace(/\s+/g, ' ')
-    expect(said).toContain('6 companies and 8 people added to your CRM')
-    expect(said).toContain('2 need review')
+    expect(said).toContain('Added 6 revenue teams and 8 people to Contacts')
+    expect(said).toContain('2 more people need a check first.')
     expect(banner()?.getAttribute('data-save-story')).toBe('scout')
   })
 
@@ -402,8 +401,8 @@ describe('the page tells SCOUT’s save as the same story', () => {
 
     expect(container.querySelectorAll('[data-save-story]')).toHaveLength(1)
     const said = (banner()?.textContent ?? '').replace(/\s+/g, ' ')
-    expect(said).toContain('8 people added to your CRM')
-    expect(said).toContain('8 enrolled in Q4 Outbound')
+    expect(said).toContain('Added 8 people to Contacts')
+    expect(said).toContain('8 people added to “Q4 Outbound”')
   })
 
   it('navigates to the sequence — the one link on this page that leaves it', async () => {
@@ -417,7 +416,8 @@ describe('the page tells SCOUT’s save as the same story', () => {
         skipped_count: 0,
       },
     })
-    await click(button('14 enrolled in Q4 Outbound')!)
+    expect(banner()?.textContent).toContain('14 people added to “Q4 Outbound”')
+    await click(button('Open the sequence')!)
     expect(onOpenSequence).toHaveBeenCalledWith('seq-1', 'Q4 Outbound')
   })
 
@@ -438,7 +438,7 @@ describe('the page tells SCOUT’s save as the same story', () => {
       sequenceable_count: 0,
     }
     await scoutDid({ lastSave: save })
-    await click(container.querySelector('[aria-label="Dismiss"]')!)
+    await click(banner()!.querySelector('[aria-label="Close"]')!)
     expect(banner()).toBeNull()
 
     // Same toolCallId, a later lastEventAt — exactly what a re-render produces.
@@ -515,35 +515,43 @@ describe('the needs-review tab', () => {
 
 
 /**
- * PUBLISH — the list becomes its group in the CRM (migration 259). The
+ * ADD TO CONTACTS: the list becomes its group there (migration 259). The
  * header's button counts what a press would write, the outcome is told as
- * the same story a save is, naming the list, and a SAVE story opens onto the
- * publish so the user is never left wondering what to press next.
+ * the same story a save is, and a SAVE story opens onto it so the user is never left wondering what to press next.
  */
-describe('the page publishes the list', () => {
+describe('the page adds the list to Contacts', () => {
   function publishButton(): HTMLButtonElement | null {
     return document.body.querySelector('button[data-prospect-publish]') as HTMLButtonElement | null
   }
 
-  it('offers Publish · N from the pending count', async () => {
+  it('offers Add to Contacts · N from the pending count, and says where they go', async () => {
     fetchList.mockResolvedValue({ list: LIST, entries: ENTRIES, entry_counts: { ...COUNTS, pending_publish: 3 } })
     await render()
-    expect(publishButton()!.textContent).toContain('Publish · 3')
+    expect(publishButton()!.textContent).toBe('Add to Contacts · 3')
     expect(publishButton()!.disabled).toBe(false)
+    expect(publishButton()!.title).toBe('Puts the 3 you saved in your Contacts, grouped as “Customers like us”')
   })
 
-  it('says Published, quietly and disabled, once nothing is pending on a published list', async () => {
+  it('is off once everything saved is in Contacts, and says so', async () => {
     fetchList.mockResolvedValue({
       list: { ...LIST, published_at: '2026-09-06T00:00:00Z' },
       entries: ENTRIES,
       entry_counts: { ...COUNTS, pending_publish: 0 },
     })
     await render()
-    expect(publishButton()!.textContent).toContain('Published')
+    expect(publishButton()!.textContent).toBe('Add to Contacts')
     expect(publishButton()!.disabled).toBe(true)
+    expect(publishButton()!.title).toBe('Everything saved here is in your Contacts')
   })
 
-  it('tells the publish as a story naming the list, with the review clause, and refetches', async () => {
+  it('is off before anything is saved, and says what to do first', async () => {
+    fetchList.mockResolvedValue({ list: LIST, entries: ENTRIES, entry_counts: { ...COUNTS, pending_publish: 0 } })
+    await render()
+    expect(publishButton()!.disabled).toBe(true)
+    expect(publishButton()!.title).toBe('Save the ones you want first')
+  })
+
+  it('tells what was added as a story, with who needs a check, and refetches', async () => {
     fetchList.mockResolvedValue({ list: LIST, entries: ENTRIES, entry_counts: { ...COUNTS, pending_publish: 3 } })
     publishList.mockResolvedValue({
       saved: [
@@ -562,14 +570,14 @@ describe('the page publishes the list', () => {
 
     expect(publishList).toHaveBeenCalledWith('list-1')
     const said = (banner()?.textContent ?? '').replace(/\s+/g, ' ')
-    expect(said).toContain('2 companies and 1 person added to your CRM under “Customers like us”')
-    expect(said).toContain('1 need review')
-    // The saved clause never sits beside a Publish doorway on a PUBLISHED story.
-    expect(button('Publish to CRM')).toBeUndefined()
+    expect(said).toContain('Added 2 revenue teams and 1 person to Contacts')
+    expect(said).toContain('1 more person needs a check first.')
+    // They are there already: the story doesn't offer to add them again.
+    expect(button('Add to Contacts', banner()!)).toBeUndefined()
     expect(fetchList.mock.calls.length).toBeGreaterThan(before)
   })
 
-  it('a SAVE story opens onto Publish to CRM', async () => {
+  it('a SAVE story opens onto Add to Contacts', async () => {
     saveEntries.mockResolvedValue({
       saved: [
         { entry_id: 'c1', list_id: 'list-1', kind: 'company' },
@@ -582,9 +590,9 @@ describe('the page publishes the list', () => {
     await select(['c1', 'c2'])
     await click(saveSelection()!)
     const said = (banner()?.textContent ?? '').replace(/\s+/g, ' ')
-    expect(said).toContain('2 companies saved to the list')
+    expect(said).toContain('Saved 2 revenue teams')
 
-    await click(button('Publish to CRM')!)
+    await click(button('Add to Contacts', banner()!)!)
     expect(publishList).toHaveBeenCalledWith('list-1')
   })
 })

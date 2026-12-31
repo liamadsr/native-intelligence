@@ -150,17 +150,10 @@ describe('prospect_list_entry views registration', () => {
     }
   })
 
-  it('defaults are SLIM — the score and the stage, nothing else', () => {
-    // The row reads favicon · name · score · stage. "Why" (fit_rationale)
-    // gates the whole reasoning strip — the rationale sentence, the employee
-    // range and the citation link — and all of it lives in the detail panel
-    // beside the list, where there is room to read it. It is still one tick
-    // away in the picker, which is what makes this a DEFAULT rather than a
-    // removal.
-    expect(DEFAULT_DISPLAY_PROPERTIES.prospect_list_entry).toEqual(['fit_score', 'stage'])
-    expect(DEFAULT_DISPLAY_PROPERTIES.prospect_list_entry).not.toContain('fit_rationale')
-    // And "Why" is still offered, so ticking it brings the strip back.
-    expect(DISPLAY_PROPERTIES.prospect_list_entry.map((d) => d.field)).toContain('fit_rationale')
+  it('defaults are the score, one line on why, and the stage, nothing else', () => {
+    // The domain, the employees and the citation are in the detail panel
+    // beside the list, where there is room to read them.
+    expect(DEFAULT_DISPLAY_PROPERTIES.prospect_list_entry).toEqual(['fit_score', 'fit_rationale', 'stage'])
   })
 
   it('NO fit field is inline-editable — a machine score is not a picker', () => {

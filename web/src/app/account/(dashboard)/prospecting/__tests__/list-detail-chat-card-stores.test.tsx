@@ -31,6 +31,8 @@ vi.mock('../api', async () => {
   const { LIST } = await import('./fixtures')
   return {
     ...actual,
+    fetchPress: () => Promise.resolve({ press: null, runs: [], next: null }),
+    fetchReady: () => Promise.reject(new Error('not under test')),
     fetchList: () => Promise.resolve({ list: LIST, entries: [], entry_counts: { discovered: 0, shortlisted: 0, saved: 0, dismissed: 0, total: 0 } }),
     fetchRuns: () => Promise.resolve([]),
     fetchAngles: () => Promise.resolve([]),

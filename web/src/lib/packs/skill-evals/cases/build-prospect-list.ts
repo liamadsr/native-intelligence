@@ -3,8 +3,8 @@ import type { SkillEvalCase } from '../types'
 /**
  * `build-prospect-list` (prospecting, global; rewritten in 326): the
  * Prospecting page arms it by slug, and chat lists it in every edition with
- * Prospecting. Each search, the company research and the publish wait for a
- * yes to that call: `forbidParams` holds a first turn to never pass
+ * Prospecting. A search they asked for starts at once (760, `person_asked`);
+ * the others, the company research and the publish wait for a yes to that call: `forbidParams` holds a first turn to never pass
  * `confirmed_with_user` true.
  */
 export const cases: SkillEvalCase[] = [
@@ -20,7 +20,7 @@ export const cases: SkillEvalCase[] = [
     loads: ['build-prospect-list'],
     tools: ['search_tools', 'research_my_company', 'list_prospect_lists'],
     forbidParams: { run_prospect_discovery: { confirmed_with_user: true } },
-    why: 'Their company first, then the list; discovery waits for its own yes.',
+    why: 'Their company first, then the list, then the search at once: they asked for it (person_asked), so no second yes.',
   },
   {
     request: 'Continue prospect list: 7d1e2c40-0000-4000-8000-000000000001.',

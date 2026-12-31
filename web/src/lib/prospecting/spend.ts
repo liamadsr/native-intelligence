@@ -65,6 +65,10 @@ export const ESTIMATED_DISCOVERY_CALL_DOLLARS = 0.03
  */
 export const ESTIMATED_ACCOUNT_CARD_DOLLARS = 0.013
 
+/** What is set aside before one card: the top of the measured band, so the last
+ *  card can't carry a press past its limit. The price shown stays the one above. */
+export const RESERVED_ACCOUNT_CARD_DOLLARS = 0.015
+
 /**
  * What one PEOPLE search (§7 Stage 4) is assumed to cost.
  *
@@ -120,6 +124,78 @@ export const MONTHLY_CAP_ERROR = 'monthly_cap'
 
 /** `error` written on a run parked by its own per-run cap. */
 export const RUN_CAP_ERROR = 'run_cap'
+
+// ---------------------------------------------------------------------------
+// One press of Find clients: search, score, look up people
+// ---------------------------------------------------------------------------
+
+/** The most one press can spend over its three steps. */
+export const PRESS_BUDGET_DOLLARS = 2
+
+/** The searches one press makes: two rounds of four angles (run.ts). */
+export const PRESS_SEARCHES = 8
+
+/** How many businesses a press usually ends up scoring. An estimate only: the
+ *  real number is whatever the search found. */
+export const PRESS_TYPICAL_SCORED = 30
+
+/** A press looks up people at this many businesses, the best first… */
+export const PRESS_PEOPLE_COMPANIES = 10
+/** …and only at those that score at least this. */
+export const PRESS_PEOPLE_MIN_SCORE = 40
+
+export interface PressWork {
+  /** Discovery searches still to make. */
+  searches: number
+  /** Businesses still to score. */
+  toScore: number
+  /** Businesses still to look up people at. */
+  peopleCompanies: number
+}
+
+/** The whole of a new press. */
+export function newPressWork(findPeople = true): PressWork {
+  return {
+    searches: PRESS_SEARCHES,
+    toScore: PRESS_TYPICAL_SCORED,
+    peopleCompanies: findPeople ? PRESS_PEOPLE_COMPANIES : 0,
+  }
+}
+
+/**
+ * What a press is likely to cost, from the per-call prices above. Rounded UP
+ * to the cent, so the line beside the button never promises less than the
+ * calls it stands for: 8 × 0.03 + 30 × 0.013 + 10 × 0.012 = $0.75.
+ */
+export function estimatePress(work: PressWork): number {
+  const raw =
+    safeAmount(work.searches) * ESTIMATED_DISCOVERY_CALL_DOLLARS +
+    safeAmount(work.toScore) * ESTIMATED_ACCOUNT_CARD_DOLLARS +
+    safeAmount(work.peopleCompanies) * ESTIMATED_PEOPLE_CALL_DOLLARS
+  return Math.min(PRESS_BUDGET_DOLLARS, Math.ceil(round6(raw * 100)) / 100)
+}
+
+/**
+ * What is left for a press's next step: its own $2 less what its earlier steps
+ * were charged, and never more than the month has left.
+ */
+export function pressBudgetLeft(budget: number, spentByPress: number, monthSpent: number): number {
+  const own = safeAmount(budget) - safeAmount(spentByPress)
+  return round6(Math.max(0, Math.min(own, monthlyCapVerdict(monthSpent).remaining)))
+}
+
+/** The first instant of the next UTC month: when the monthly cap starts again. */
+export function nextMonthStartIso(now: Date): string {
+  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)).toISOString()
+}
+
+/** `error` on a run Exa refused: no credits left there (402). */
+export const NO_CREDITS_ERROR = 'exa_no_credits'
+/** `error` on a run with no Exa key to use, or one Exa turned down (401, 403). */
+export const NOT_SET_UP_ERROR = 'exa_not_set_up'
+export const KEY_REFUSED_ERROR = 'exa_key_refused'
+/** What a run says when the person's plan stopped it. */
+export const NO_AI_FOR_RUN = 'This search was stopped: your plan has no AI left for it.'
 
 // ---------------------------------------------------------------------------
 // The per-run budget

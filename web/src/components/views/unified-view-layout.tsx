@@ -495,6 +495,8 @@ export function UnifiedViewLayout({
   // quiet list inside a page card (a record's actions) has neither, or the
   // header would hold two searches; a prospect list keeps its own stage tabs.
   const cardOwnList = !!card && !!card.onStateChange && !card.keepTabs
+  // A prospect list's own controls stand in the header too, so its layouts join them.
+  const layoutsInHeader = cardOwnList || !!card?.keepTabs
   // Where the roadmap puts Today and its zoom in the card's header (a span before the layouts).
   const [roadmapHeaderHost, setRoadmapHeaderHost] = React.useState<HTMLElement | null>(null)
 
@@ -2004,13 +2006,13 @@ export function UnifiedViewLayout({
           island"); the settings popover keeps it for a list with no header
           of its own. A record open over the list owns the header while it is
           there. */}
-      {cardOwnList && !obscured && (search || headerLayouts.length > 1) && (
+      {layoutsInHeader && !obscured && ((cardOwnList && search) || headerLayouts.length > 1) && (
         <CardHeaderSlot side="right">
           <div className="flex items-center gap-1.5">
             {/* The roadmap's Today and zoom, before the layouts (view-roadmap.tsx headerHost). */}
             {effectiveLayout === 'roadmap' && <span ref={setRoadmapHeaderHost} data-roadmap-header-host="" className="contents" />}
             <ViewLayoutSwitcher options={headerLayouts} value={effectiveLayout} onChange={(layout) => updateConfig({ layout })} />
-            {search}
+            {cardOwnList && search}
           </div>
         </CardHeaderSlot>
       )}
@@ -2050,7 +2052,7 @@ export function UnifiedViewLayout({
         onSaveDraft={saveOverrides}
         onDiscardDraft={discardOverrides}
         graphAvailable={Boolean(renderGraph)}
-        layoutInHeader={cardOwnList}
+        layoutInHeader={layoutsInHeader}
       />
 
       {/* ── Selection islands ──

@@ -113,7 +113,7 @@ describe('no refusal is left out', () => {
 
   it('sends the paid-seat sentence with a code the pop-up knows', () => {
     // Said in words by an agent or a job, or by the pop-up's own code: no response of a route.
-    const SAID_ELSEWHERE = new Set(['lib/ai/auth.ts', 'lib/ai/tools/text-setup.ts', 'lib/inngest/agent-run-functions.ts', 'lib/inngest/usage-guard.ts'])
+    const SAID_ELSEWHERE = new Set(['lib/ai/auth.ts', 'lib/ai/tools/text-setup.ts', 'lib/inngest/agent-run-functions.ts', 'lib/inngest/usage-guard.ts', 'lib/prospecting/plan-refused.ts'])
     const senders = sources.filter((f) => f.text.includes('NEEDS_SEAT_MESSAGE') && !SAID_ELSEWHERE.has(f.path))
     expect(senders.length).toBeGreaterThan(5)
     const without = senders.filter((f) => !/NEEDS_SEAT_CODE|'NEEDS_SEAT'|'EVAL_NEEDS_SEAT'|'needs_seat'|FREE_ACCOUNT_REASON/.test(f.text)).map((f) => f.path)

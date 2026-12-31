@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
 /**
- * The second gate and the two tabs, wired into the list detail (§9, §10).
+ * What costs money on the rows, and the tabs, wired into the list detail (§9, §10).
  *
  * The pieces are unit-tested next door; this suite pins the SEAMS between them
  * and the page, which is where the money and the identity actually leak:
  *
- *   - the gate counts COMPANY entries by whether their `research` blob is
- *     empty, so it survives a reload and never quotes for dismissed rows;
+ *   - "Score N" counts COMPANY entries by whether they owe an account card,
+ *     so it survives a reload and never quotes for dismissed rows;
  *   - the chip's action commits the ids the chip shows, not the whole list — the single
  *     assertion that stops the cheap option from spending the expensive
  *     amount;
@@ -37,7 +37,7 @@ const scopeSpy = vi.fn()
 const selectionSpy = vi.fn()
 /** The stage tabs (All · Saved · Needs review · Dismissed) are drawn by the
  *  shared views toolbar now; the stub captures what the page hands it and
- *  renders the page's toolbar actions — "Enrich · N" lives there. */
+ *  renders the page's toolbar actions, where "Score N" lives. */
 const stageSpy = vi.fn()
 vi.mock('@/components/views/unified-view-layout', () => ({
   UnifiedViewLayout: (props: {
@@ -52,7 +52,7 @@ vi.mock('@/components/views/unified-view-layout', () => ({
     scopeSpy(props.scopeFilters)
     selectionSpy(props.onBulkSelectionChange)
     stageSpy({ stage: props.prospectStage, counts: props.prospectStageCounts, pick: props.onProspectStageChange })
-    // Both slots: "Enrich · N" lives in the toolbar, the selection's verbs in
+    // Both slots: "Score N" lives in the toolbar, the selection's verbs in
     // the island the layout draws.
     return <>{props.toolbarActions}{props.selectionActions}</>
   },
@@ -64,24 +64,28 @@ const fetchList = vi.fn()
 const fetchRuns = vi.fn()
 const fetchRun = vi.fn()
 const startRun = vi.fn()
-const fetchRunCandidates = vi.fn()
+const fetchPress = vi.fn()
+const fetchReady = vi.fn()
 const patchList = vi.fn()
 vi.mock('../api', async () => {
   const actual = await vi.importActual<typeof import('../api')>('../api')
   return {
     ...actual,
+    fetchPress: (by: unknown) => fetchPress(by),
+    fetchReady: () => fetchReady(),
+    fetchActiveRuns: () => Promise.resolve([]),
+    fetchSequenced: () => Promise.resolve({}),
     fetchList: (id: string) => fetchList(id),
     fetchRuns: (listId: string, limit?: number) => fetchRuns(listId, limit),
     fetchRun: (id: string) => fetchRun(id),
     startRun: (listId: string, options?: unknown) => startRun(listId, options),
-    fetchRunCandidates: (id: string) => fetchRunCandidates(id),
     patchList: (id: string, body: unknown) => patchList(id, body),
   }
 })
 
 import { ListDetail } from '../list-detail'
 import { LIST, entry } from './fixtures'
-import { progress, run } from './run-fixtures'
+import { press, pressPayload, ready, run } from './run-fixtures'
 import { MAX_ENTRIES_PER_TARGETED_RUN } from '@/lib/prospecting/spend'
 
 /**
@@ -154,10 +158,12 @@ beforeEach(() => {
   scopeSpy.mockReset()
   selectionSpy.mockReset()
   stageSpy.mockReset()
+  window.localStorage.clear()
   startRun.mockReset().mockResolvedValue(run({ status: 'queued', kind: 'account_card' }))
   patchList.mockReset()
   fetchRun.mockReset()
-  fetchRunCandidates.mockReset().mockResolvedValue({ run: { id: 'run-1' }, groups: [], total: 0 })
+  fetchPress.mockReset().mockResolvedValue(pressPayload())
+  fetchReady.mockReset().mockResolvedValue(ready())
   fetchRuns.mockReset().mockResolvedValue([])
   fetchList.mockReset().mockResolvedValue({
     list: LIST,
@@ -192,9 +198,8 @@ function button(label: string): HTMLButtonElement | undefined {
 }
 
 /**
- * The people action — "Find decision makers", an icon beside the gear with
- * its name and scope on hover (Liam, 2026-09-06). No label at all; the count
- * and the scope are in its title, and it is DISABLED rather than hidden when
+ * The people action: "Find people", an icon beside the menu with its name and
+ * scope on hover. No label at all; the count and the scope are in its title, and it is DISABLED rather than hidden when
  * there is nothing to run. Found by attribute.
  */
 function findPeople(): HTMLButtonElement | undefined {
@@ -207,8 +212,6 @@ function saveSelection(): HTMLButtonElement | undefined {
   return (document.body.querySelector('button[data-prospect-save-selection]') as HTMLButtonElement | null) ?? undefined
 }
 
-/** Just the Companies/People strip — the outcome banner states the same yield
- *  and would otherwise satisfy an assertion about the tab header. */
 function click(el: Element) {
   return act(async () => {
     el.dispatchEvent(new MouseEvent('click', { bubbles: true }))
@@ -250,22 +253,21 @@ function selectionHandler(): ((info: SelectionInfo) => void) | undefined {
 }
 
 describe('ListDetail — the toolbar actions', () => {
-  it('offers Enrich for the unresearched, undismissed COMPANY entries in view', async () => {
+  it('offers a score, with its price, for the unscored, undismissed COMPANY entries in view', async () => {
     await render()
     // c1, c2, c3 — c4/c5 are researched, c6 is dismissed, p1 is a person.
-    expect(button('Enrich · 3')).toBeTruthy()
-    // The old gate block is gone: the chips are the choice now.
-    expect(text()).not.toContain('Get their full profiles')
-    expect(button('Choose manually')).toBeUndefined()
+    expect(button('Score 3, about $0.04')).toBeTruthy()
+    // One button: no window or second choice in front of it.
+    expect(document.body.querySelectorAll('[data-prospect-score]')).toHaveLength(1)
   })
 
-  it('offers Find decision makers for the researched companies — the count in the title, not the label', async () => {
+  it('offers Find people for the scored companies — the count in the title, not the label', async () => {
     await render()
     const people = findPeople()!
-    expect(people.getAttribute('aria-label')).toBe('Find decision makers')
+    expect(people.getAttribute('aria-label')).toBe('Find people')
     expect(people.textContent?.trim()).toBe('')
     expect(people.disabled).toBe(false)
-    expect(people.getAttribute('title')).toContain('Find decision makers — people at the 2 profiled companies')
+    expect(people.getAttribute('title')).toBe('Find people at 2 revenue teams')
   })
 
   it('a DISCOVERY blob does not count as researched — the inverted-gate bug', async () => {
@@ -285,7 +287,7 @@ describe('ListDetail — the toolbar actions', () => {
     })
     await render()
 
-    expect(button('Enrich · 3')).toBeTruthy()
+    expect(button('Score 3, about $0.04')).toBeTruthy()
     expect(findPeople()!.disabled).toBe(true)
   })
 
@@ -308,34 +310,34 @@ describe('ListDetail — the toolbar actions', () => {
     })
     await render()
 
-    expect(button('Enrich · 2')).toBeTruthy()
+    expect(button('Score 2, about $0.03')).toBeTruthy()
     expect(findPeople()!.disabled).toBe(false)
-    expect(findPeople()!.getAttribute('title')).toContain('the profiled company in this view')
+    expect(findPeople()!.getAttribute('title')).toBe('Find people at 1 revenue team')
   })
 
   it('scopes both actions to the selected tab', async () => {
-    // The tab narrows the rows AND the actions: on All, three unprofiled
-    // companies to enrich and two profiled ones to find people at; on
+    // The tab narrows the rows AND the actions: on All, three unscored
+    // companies to score and two scored ones to find people at; on
     // Dismissed, nothing — a dismissed company is out of both gate sets.
     await render()
-    expect(button('Enrich · 3')).toBeTruthy()
+    expect(button('Score 3, about $0.04')).toBeTruthy()
     expect(findPeople()!.disabled).toBe(false)
-    expect(findPeople()!.getAttribute('title')).toContain('2 profiled companies')
+    expect(findPeople()!.getAttribute('title')).toBe('Find people at 2 revenue teams')
 
     await pickStage('dismissed')
-    expect(button('Enrich · 3')).toBeUndefined()
+    expect(button('Score 3, about $0.04')).toBeUndefined()
     // Disabled, not gone: the header keeps its shape across tabs.
     expect(findPeople()!.disabled).toBe(true)
 
     await pickStage('all')
-    expect(button('Enrich · 3')).toBeTruthy()
+    expect(button('Score 3, about $0.04')).toBeTruthy()
     expect(findPeople()!.disabled).toBe(false)
   })
 
   it("a row's Find people runs the people search for that ONE company", async () => {
     // The row's button states an intent through the same event Save and
     // Dismiss use; the page turns it into a one-company people run — the
-    // same run kind the header's "Find decision makers" starts.
+    // same run kind the header's "Find people" starts.
     await render()
     await act(async () => {
       window.dispatchEvent(
@@ -354,7 +356,7 @@ describe('ListDetail — the toolbar actions', () => {
   it("a profile intent still runs the one-company profile — the panel's catch-up path", async () => {
     // The row's button states an intent through the same event Save and
     // Dismiss use; the page turns it into a one-company account_card run —
-    // the same run kind the strip's "Enrich · N" starts.
+    // the same run kind the toolbar's "Score N" starts.
     await render()
     await act(async () => {
       window.dispatchEvent(
@@ -372,7 +374,7 @@ describe('ListDetail — the toolbar actions', () => {
 
   it('sends every unresearched id on the All chip', async () => {
     await render()
-    await click(button('Enrich · 3')!)
+    await click(button('Score 3, about $0.04')!)
     expect(startRun).toHaveBeenCalledWith('list-1', {
       kind: 'account_card',
       entryIds: ['c1', 'c2', 'c3'],
@@ -408,7 +410,7 @@ describe('ListDetail — the toolbar actions', () => {
     })
     await render()
 
-    expect(findPeople()!.getAttribute('title')).toContain('the profiled company in this view')
+    expect(findPeople()!.getAttribute('title')).toBe('Find people at 1 revenue team')
     await click(findPeople()!)
     const dialog = document.body.querySelector('[role="dialog"]')!
     const confirm = Array.from(dialog.querySelectorAll('button')).find(
@@ -434,9 +436,9 @@ describe('ListDetail — the toolbar actions', () => {
     })
     await render()
     expect(findPeople()!.disabled).toBe(true)
-    expect(findPeople()!.getAttribute('title')).toContain('already has people')
+    expect(findPeople()!.getAttribute('title')).toBe('Nobody left to look up here')
     // The profile action is untouched — three companies still owe research.
-    expect(button('Enrich · 3')).toBeTruthy()
+    expect(button('Score 3, about $0.04')).toBeTruthy()
   })
 
   it('does not let a DISMISSED person retire its account', async () => {
@@ -452,25 +454,24 @@ describe('ListDetail — the toolbar actions', () => {
     })
     await render()
     expect(findPeople()!.disabled).toBe(false)
-    expect(findPeople()!.getAttribute('title')).toContain('2 profiled companies')
+    expect(findPeople()!.getAttribute('title')).toBe('Find people at 2 revenue teams')
   })
 
-  it('takes the strip action down and disables the header one while a run is live — the index would 409 either half', async () => {
-    // The strip's Enrich is gone while the run goes (the rail is what the strip
-    // area says then); the header's Find decision makers stays, disabled with
-    // the reason.
+  it('takes the toolbar action down and disables the header one while a run is live — the index would 409 either half', async () => {
+    // The toolbar's Score is gone while something runs (the banner says so
+    // then); the header's Find people stays, disabled with the reason.
     fetchRuns.mockResolvedValue([run({ status: 'running' })])
     fetchRun.mockResolvedValue(run({ status: 'running' }))
     await render()
-    expect(button('Enrich')).toBeUndefined()
+    expect(button('Score')).toBeUndefined()
     expect(findPeople()!.disabled).toBe(true)
-    expect(findPeople()!.getAttribute('title')).toContain('a run is already going on this list')
-    expect(text()).toContain('Finding companies')
+    expect(findPeople()!.getAttribute('title')).toBe('Wait for the search to finish')
+    expect(text()).toContain('Looking for revenue teams')
   })
 
   it('steps aside for the selection bar, which carries the same verbs for "these"', async () => {
     await render()
-    expect(button('Enrich · 3')).toBeTruthy()
+    expect(button('Score 3, about $0.04')).toBeTruthy()
     await act(async () => {
       selectionHandler()?.({
         hasSelection: true,
@@ -480,23 +481,51 @@ describe('ListDetail — the toolbar actions', () => {
       })
     })
     // The chip-scoped button is gone; the selection bar's unscoped one stands.
-    expect(button('Enrich · 3')).toBeUndefined()
-    expect(button('Enrich')).toBeTruthy()
+    expect(button('Score 3, about $0.04')).toBeUndefined()
+    expect(button('Score again')).toBeTruthy()
 
     await act(async () => {
       selectionHandler()?.({ hasSelection: false, count: 0, selectedIds: [], onClear: () => {} })
     })
-    expect(button('Enrich · 3')).toBeTruthy()
+    expect(button('Score 3, about $0.04')).toBeTruthy()
   })
 
 })
 
+describe('ListDetail: Score beside the banner and the plan', () => {
+  it('leaves the rest of an unfinished press to its banner: one offer for the same rows', async () => {
+    fetchPress.mockResolvedValue(
+      pressPayload(press({ status: 'stopped' }), { next: { kind: 'score', skip: 0, entryIds: ['c1', 'c2', 'c3'], cost: 0.04 } }),
+    )
+    await render()
+    expect(button('Score the other 3, about $0.04')).toBeTruthy()
+    expect(document.body.querySelector('[data-prospect-score]')).toBeNull()
+
+    // Closed, the banner offers nothing, so the toolbar does.
+    await click(document.body.querySelector('[data-list-banner] [aria-label="Close"]')!)
+    expect(button('Score 3, about $0.04')).toBeTruthy()
+  })
+
+  it('has no price on the person’s own plan, and is off without a plan', async () => {
+    fetchReady.mockResolvedValue(ready({ own_plan: true }))
+    await render()
+    expect(document.body.querySelector('[data-prospect-score]')!.textContent).toBe('Score 3')
+
+    await act(async () => root.unmount())
+    root = createRoot(container)
+    fetchReady.mockResolvedValue(ready({ reason: 'needs_plan' }))
+    await render()
+    expect(document.body.querySelector<HTMLButtonElement>('[data-prospect-score]')!.disabled).toBe(true)
+    expect(findPeople()!.disabled).toBe(true)
+  })
+})
+
 describe('ListDetail — the selection bar', () => {
   /**
-   * The filter strip answers "all or the A's?"; the selection bar answers
+   * The toolbar answers "all of them here?"; the selection bar answers
    * "these seven". Both routes have to reach the same kickoff.
    */
-  it('exposes Enrich and Find people for a company selection', async () => {
+  it('exposes Score again and Find people for a company selection', async () => {
     await render()
     await act(async () => {
       selectionHandler()?.({
@@ -507,11 +536,46 @@ describe('ListDetail — the selection bar', () => {
       })
     })
 
-    await click(button('Enrich')!)
+    expect(button('Add to a sequence')).toBeUndefined()
+    await click(button('Score again')!)
     expect(startRun).toHaveBeenCalledWith('list-1', {
       kind: 'account_card',
       entryIds: ['c1', 'c3'],
     })
+  })
+
+  it('Find people there runs over the ticked rows, and joins a people search that is going', async () => {
+    const tick = () =>
+      act(async () => {
+        selectionHandler()?.({ hasSelection: true, count: 1, selectedIds: ['c5'], onClear: () => {} })
+      })
+    const people = run({ kind: 'people', status: 'running', target_entry_ids: ['c4'] })
+    fetchRuns.mockResolvedValue([people])
+    fetchRun.mockResolvedValue(people)
+    startRun.mockResolvedValue({ ...people, target_entry_ids: ['c4', 'c5'] })
+    await render()
+    await tick()
+
+    const find = Array.from(document.body.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Find people')!
+    expect(find.disabled).toBe(false)
+    expect(find.getAttribute('title')).toBe('Adds them to the search that’s running')
+    // Scoring can't join it.
+    expect(button('Score again')!.disabled).toBe(true)
+    await click(find)
+    expect(startRun).toHaveBeenCalledWith('list-1', { kind: 'people', entryIds: ['c5'] })
+  })
+
+  it('has both wait while a press runs', async () => {
+    fetchPress.mockResolvedValue(pressPayload(press(), { runs: [run({ press_id: 'press-1' })] }))
+    await render()
+    await act(async () => {
+      selectionHandler()?.({ hasSelection: true, count: 1, selectedIds: ['c5'], onClear: () => {} })
+    })
+    expect(button('Score again')!.disabled).toBe(true)
+    expect(button('Find people')!.disabled).toBe(true)
+    expect(button('Find people')!.getAttribute('title')).toBe('Wait for the search to finish')
+    // What costs nothing still works.
+    expect(saveSelection()!.disabled).toBe(false)
   })
 
   it('states the run-size cap rather than truncating a big selection in silence', async () => {
@@ -528,9 +592,9 @@ describe('ListDetail — the selection bar', () => {
       })
     })
 
-    expect(text()).toContain(`researching the first ${MAX_ENTRIES_PER_TARGETED_RUN}`)
+    expect(text()).toContain(`The first ${MAX_ENTRIES_PER_TARGETED_RUN} at a time`)
 
-    await click(button('Enrich')!)
+    await click(button('Score again')!)
     expect(startRun).toHaveBeenCalledWith('list-1', {
       kind: 'account_card',
       entryIds: ids.slice(0, MAX_ENTRIES_PER_TARGETED_RUN),
@@ -552,8 +616,8 @@ describe('ListDetail — the selection bar', () => {
       })
     })
 
-    expect(button('Enrich')).toBeUndefined()
-    // The header's Find decision makers acts on the CHIP, not the selection,
+    expect(button('Score')).toBeUndefined()
+    // The header's Find people acts on the TAB, not the selection,
     // so it stays; the selection bar carries its own Find people for "these".
     expect(findPeople()).toBeTruthy()
     const save = saveSelection()
@@ -612,7 +676,7 @@ describe('ListDetail — people nested under companies', () => {
       operator: 'is',
       value: 'needs_review',
     })
-    expect(button('Enrich')).toBeUndefined()
+    expect(button('Score')).toBeUndefined()
 
     await pickStage('all')
     expect(lastScope().find((f) => f.field === 'kind')?.value).toBe('company')
@@ -628,8 +692,8 @@ describe('ListDetail — people nested under companies', () => {
         onClear: () => {},
       })
     })
-    expect(button('Enrich')).toBeUndefined()
-    expect(button('Add to sequence')).toBeTruthy()
+    expect(button('Score')).toBeUndefined()
+    expect(button('Add to a sequence')).toBeTruthy()
     expect(saveSelection()).toBeTruthy()
   })
 })

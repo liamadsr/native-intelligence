@@ -6,11 +6,11 @@
  * FIT SCORE. The number and its word, the way Exa's own demo shows them
  * ("HOT · STRONG FIT · 95"). The bands are a verdict, so the scale has to be
  * readable as one — hot emerald, warm sky, moderate amber, cold muted — and
- * an UNSCORED entry says "Not scored" rather than rendering nothing: an
+ * an UNSCORED entry says "No score yet" rather than rendering nothing: an
  * omitted chip silently reads as a bad score and un-aligns every row beneath
  * it.
  *
- * (The stage tabs — All · Saved · Needs review · Dismissed — used to be a chip
+ * (The stage tabs — All · Saved · Needs a check · Dismissed — used to be a chip
  * strip tested here. They live in the views' own tab row now, and are pinned
  * by src/components/views/__tests__/view-tabs-prospect-stages.test.tsx.)
  */
@@ -74,8 +74,8 @@ describe('fit-display', () => {
     expect(fitScoreTitle(88)).toBe('Match score 88 of 100 · Strong match')
     expect(fitScoreTitle(12)).toBe('Match score 12 of 100 · Weak match')
     expect(fitScoreTitle(null)).toBe(FIT_UNSCORED_TITLE)
-    // The unscored title says what to DO, not just what is missing.
-    expect(FIT_UNSCORED_TITLE.toLowerCase()).toContain('enrich')
+    // Scoring is part of the search now, so there is nothing to tell them to press.
+    expect(FIT_UNSCORED_TITLE).toBe('No score yet')
   })
 })
 
@@ -84,7 +84,7 @@ describe('FitScore', () => {
     await act(async () => {
       root.render(<FitScore score={88} />)
     })
-    expect(chip().textContent).toBe('88match score')
+    expect(chip().textContent).toBe('88match')
     expect(chip().getAttribute('data-fit-score')).toBe('88')
     expect(chip().getAttribute('data-fit-label')).toBe('strong')
     expect(chip().getAttribute('aria-label')).toBe('Match score 88 of 100 · Strong match')
@@ -103,18 +103,18 @@ describe('FitScore', () => {
       })
       // The chip says what the number IS; the band rides on the attribute
       // (and the colour), never as a temperature word.
-      expect(chip().textContent, String(score)).toBe(`${score}match score`)
+      expect(chip().textContent, String(score)).toBe(`${score}match`)
       expect(chip().getAttribute('data-fit-label'), String(score)).toBe(band)
     }
   })
 
-  it('renders an unscored entry as "Not scored", never as nothing', async () => {
+  it('renders an unscored entry as "No score yet", never as nothing', async () => {
     await act(async () => {
       root.render(<FitScore score={null} />)
     })
     expect(chip().getAttribute('data-fit-score')).toBe('none')
     expect(chip().getAttribute('data-fit-label')).toBe('none')
-    expect(chip().textContent).toBe('Not scored')
+    expect(chip().textContent).toBe('No score yet')
     expect(chip().getAttribute('title')).toBe(FIT_UNSCORED_TITLE)
     // Same footprint as a scored chip, so a mixed list still lines up.
     expect(chip().className).toContain('h-6')

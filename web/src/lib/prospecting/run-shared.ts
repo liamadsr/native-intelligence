@@ -42,6 +42,7 @@ import { normalizeIcp } from './icp'
 import { resolveSourceCompany } from './source-company'
 import {
   MONTHLY_CAP_ERROR,
+  RUN_CAP_ERROR,
   monthlyCapVerdict,
   monthStartIso,
   sumSpend,
@@ -74,6 +75,8 @@ export interface RunEngineDeps {
   deepSearch: (args: DeepSearchArgs) => Promise<DeepSearchResult>
   /** Injected so the monthly window and every timestamp are deterministic. */
   now: () => Date
+  /** Its searches run on the person's own ChatGPT plan and cost nothing here. */
+  ownPlan?: boolean
   /** `guardBackgroundUsage`. Throws NonRetriable when the user is over cap. */
   guardUsage: (userId: string | null | undefined, workspaceId?: string | null) => Promise<void>
   /**
@@ -131,7 +134,7 @@ const MONTHLY_SPEND_MAX_ROWS = 20_000
 /** The `prospecting_run` columns every kind reads at start. */
 export const RUN_START_COLUMNS =
   'id, status, list_id, kind, icp_snapshot, target_entry_ids, budget_dollars, ' +
-  'spent_dollars, exa_calls, counts, started_by'
+  'spent_dollars, exa_calls, counts, progress, created_at, started_by, skip_searches'
 
 export interface RunStartRow {
   id: string
@@ -144,7 +147,11 @@ export interface RunStartRow {
   spent_dollars?: unknown
   exa_calls?: unknown
   counts?: unknown
+  progress?: unknown
+  created_at?: string | null
   started_by?: string | null
+  /** Searches an earlier, stopped press already made (migration 760). */
+  skip_searches?: unknown
 }
 
 /** The `prospect_list` columns every kind reads. `people_per_company` is only
@@ -222,7 +229,19 @@ export class BaseRunState {
     return this.deps.now().toISOString()
   }
 
-  seedFromRow(row: { budget_dollars?: unknown; spent_dollars?: unknown; exa_calls?: unknown }) {
+  /** What the run says when its limit stops it: its own, or the month's. */
+  capError: string = RUN_CAP_ERROR
+  /** Calls an earlier attempt at this run already paid for. */
+  paidBefore = 0
+
+  /** The month's remaining money is a limit too, whichever is less. */
+  limitTo(monthLeft: number | undefined) {
+    if (monthLeft === undefined || monthLeft >= this.budget) return
+    this.budget = monthLeft
+    this.capError = MONTHLY_CAP_ERROR
+  }
+
+  seedFromRow(row: Pick<RunStartRow, 'budget_dollars' | 'spent_dollars' | 'exa_calls' | 'counts' | 'progress'>) {
     this.budget = toAmount(row.budget_dollars)
     // A resumed run carries its earlier spend: the cap is over the RUN, not
     // over one invocation of it.
@@ -230,6 +249,18 @@ export class BaseRunState {
     this.exaCalls = Math.max(0, Math.trunc(toAmount(row.exa_calls)))
     this.progress.spent_dollars = this.spent
     this.progress.exa_calls = this.exaCalls
+    this.paidBefore = this.exaCalls
+    if (this.paidBefore === 0) return
+    // Tried again after a failure: what the first attempt found still counts.
+    for (const [key, value] of Object.entries((row.counts ?? {}) as Record<string, unknown>)) {
+      if (typeof value === 'number') (this.counts as unknown as Record<string, number>)[key] = value
+    }
+    const before = (row.progress ?? {}) as Record<string, unknown>
+    for (const key of ['found', 'suppressed', 'new', 'invalid', 'people_found'] as const) {
+      this.progress[key] = Math.trunc(toAmount(before[key]))
+    }
+    this.newEntries = this.progress.new
+    this.progress.searches_done = Math.trunc(toAmount(before.searches_done))
   }
 
   /** Add one call's real cost. `costDollars` is `number | null` — a response
@@ -351,6 +382,13 @@ export async function loadList(
   return (data as unknown as ProspectListShape) ?? null
 }
 
+/** Whether an entry carries this stamp from the run made at `since` or later. The
+ *  stamp is the app's clock and `since` the database's: a minute apart is the same. */
+export function doneSince(candidate: unknown, stamp: 'account_card_at' | 'people_searched_at', since: string | null | undefined): boolean {
+  const at = candidate && typeof candidate === 'object' ? (candidate as Record<string, unknown>)[stamp] : null
+  return typeof at === 'string' && !!since && Date.parse(at) >= Date.parse(since) - 60_000
+}
+
 /**
  * The ICP a run actually searched with.
  *
@@ -371,6 +409,8 @@ export function purposeOf(list: ProspectListShape): ProspectListPurpose {
 // ---------------------------------------------------------------------------
 
 export interface PreflightResult {
+  /** What the month has left for this run, all its calls together. Unset: no limit. */
+  monthLeft?: number
   /** Set when the run must park before spending anything. */
   parked?: { status: ProspectingRunStatus; error: string | null }
   /** The source company's domain — "us", for the systemPrompt's referent and
@@ -398,9 +438,12 @@ export async function preflight(
 ): Promise<PreflightResult> {
   await deps.guardUsage(args.userId, args.workspaceId)
 
-  const monthly = await readMonthlySpend(deps.supabase, args.workspaceId, args.runId, deps.now())
-  if (!monthlyCapVerdict(monthly).ok) {
-    return { parked: { status: 'budget_exhausted', error: MONTHLY_CAP_ERROR } }
+  // A run on the person's own plan buys nothing here, so the month isn't its limit.
+  let monthLeft: number | undefined
+  if (!deps.ownPlan) {
+    const month = monthlyCapVerdict(await readMonthlySpend(deps.supabase, args.workspaceId, args.runId, deps.now()))
+    if (!month.ok) return { parked: { status: 'budget_exhausted', error: MONTHLY_CAP_ERROR } }
+    monthLeft = month.remaining
   }
 
   const source = await resolveSourceCompany(deps.supabase, {
@@ -408,7 +451,20 @@ export async function preflight(
     userId: args.userId ?? '',
     userEmail: null,
   })
-  return { sourceDomain: source.company?.domain ?? icp.source.domain ?? null }
+  return { monthLeft, sourceDomain: source.company?.domain ?? icp.source.domain ?? null }
+}
+
+/** Deleting a list takes its runs with it, but not the money: its presses keep it. */
+async function spentOnDeletedLists(supabase: SupabaseClient, workspaceId: string, monthStart: string): Promise<number> {
+  const { data, error } = await supabase
+    .from('prospecting_press')
+    .select('spent_dollars')
+    .eq('workspace_id', workspaceId)
+    .is('list_id', null)
+    .gte('created_at', monthStart)
+    .limit(1000)
+  if (error) throw new Error(`monthly spend read failed: ${error.message}`)
+  return sumSpend((data ?? []) as Array<{ spent_dollars?: unknown }>)
 }
 
 /**
@@ -456,7 +512,7 @@ export async function readMonthlySpend(
     // Excluding THIS run is not a nicety — see the doc comment above.
     total += sumSpend(page.filter((row) => row?.id !== runId))
     // A short page is the last page.
-    if (page.length < MONTHLY_SPEND_PAGE) return total
+    if (page.length < MONTHLY_SPEND_PAGE) return total + (await spentOnDeletedLists(supabase, workspaceId, monthStart))
   }
 
   // The pager itself is bounded, so a workspace past the ceiling by tens of

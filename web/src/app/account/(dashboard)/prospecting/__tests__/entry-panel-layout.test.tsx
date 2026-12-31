@@ -10,14 +10,13 @@
  *  1. a sub-header TOOLBAR with the tab pills (Overview · Details · People)
  *     on the left and the verbs on the right — no footer of the panel's own;
  *  2. a PROPERTIES SIDEBAR beside the content, with the CRM's groups: the
- *     short facts as read-only rows, then Prospecting, then Research (the
- *     twin of the CRM's Enrichment group);
+ *     short facts as read-only rows, then where it stands on this list;
  *  3. the Details tab is the CRM's Details tab over the research: sections
  *     in the CRM order, a roster for key people, chips for the tech stack;
- *  4. nothing is printed twice — the verdict is the Match block and only the
- *     Match block, the one-liner is the description and only the description;
- *  5. the People tab lists the people found here, opens one, and offers Find
- *     people — and the toolbar says so while the search is running.
+ *  4. nothing is printed twice: the verdict is "Why it fits" and only
+ *     there, the one-liner is the description and only the description;
+ *  5. the People tab lists the people found here and opens one; Find people is
+ *     one door, in the toolbar, with its price, and says so while it runs.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { act } from 'react'
@@ -27,7 +26,9 @@ import { createRoot, type Root } from 'react-dom/client'
 
 import { EntryPanel, type EntryPanelProps } from '../entry-panel'
 import { entry } from './fixtures'
+import { ESTIMATED_PEOPLE_CALL_DOLLARS } from '@/lib/prospecting/spend'
 import type { ProspectListEntryRow } from '@/lib/prospecting/types'
+import { NEEDS_CHECK_TEXT, dollars } from '@/lib/prospecting/words'
 import { CardHeaderSlotsProvider } from '@/components/chat-cards/card-header-slot'
 import { WindowPropertiesProvider } from '@/components/views/window-properties'
 
@@ -45,6 +46,7 @@ afterEach(() => {
   container.remove()
 })
 
+const FIND_PEOPLE = `Find people, about ${dollars(ESTIMATED_PEOPLE_CALL_DOLLARS)}`
 const SRC = 'https://giftwell.com/about'
 const f = (value: string, confidence: 'high' | 'medium' | 'low' = 'high', source_url = SRC) => ({
   value,
@@ -114,10 +116,11 @@ function toolbar(): HTMLElement {
   return el!
 }
 
-function sidebar(): HTMLElement {
-  const el = container.querySelector('[data-prospect-sidebar]') as HTMLElement | null
-  expect(el, 'the panel has the CRM properties sidebar').toBeTruthy()
-  return el!
+/** What never reaches Contacts, at the foot of the Details tab. */
+function onThisList(): string {
+  const el = container.querySelector('[data-prospect-on-list]') as HTMLElement | null
+  expect(el, 'Details says where it stands on the list').toBeTruthy()
+  return (el!.textContent ?? '').replace(/\s+/g, ' ')
 }
 
 function tabPills(): string[] {
@@ -157,54 +160,71 @@ describe('EntryPanel — the CRM company panel’s plan', () => {
     expect(overview.getAttribute('aria-selected')).toBe('true')
 
     // Every verb lives in the toolbar; nothing sits under the body.
-    for (const label of ['Find people', 'Dismiss', 'Save to list']) {
+    for (const label of [FIND_PEOPLE, 'Dismiss', 'Save']) {
       const verb = button(label)
       expect(verb, `${label} is a toolbar verb`).toBeTruthy()
       expect(toolbar().contains(verb!)).toBe(true)
     }
-    // A scored company offers no Enrich — it has its profile.
-    expect(button('Enrich')).toBeUndefined()
-    // No footer band: the toolbar is the LAST place a verb lives.
-    const save = button('Save to list')!
-    const last = Array.from(container.querySelectorAll('button')).at(-1)!
-    expect(toolbar().contains(last) || sidebar().contains(last) || last === save).toBe(true)
+    // A scored company offers no Score.
+    expect(buttons().some((b) => (b.textContent ?? '').startsWith('Score'))).toBe(false)
+    // No footer band: nothing under the toolbar but copy buttons and links.
+    const verbs = ['Dismiss', 'Save', FIND_PEOPLE]
+    const outside = buttons().filter((b) => !toolbar().contains(b)).map((b) => (b.textContent ?? '').trim())
+    expect(outside.filter((label) => verbs.includes(label))).toEqual([])
+    // One column: the facts are on the Details tab, not beside it.
+    expect(container.querySelector('[data-prospect-sidebar]')).toBeNull()
   })
 
-  it('draws the properties sidebar with the CRM groups, as read-only rows', async () => {
+  it('keeps every short fact on the Details tab, as text with its source', async () => {
     await render()
-    const side = sidebar()
-    const body = (side.textContent ?? '').replace(/\s+/g, ' ')
-    expect(body.indexOf('Properties')).toBeGreaterThan(-1)
-    expect(body.indexOf('Properties')).toBeLessThan(body.indexOf('Prospecting'))
-    expect(body.indexOf('Prospecting')).toBeLessThan(body.indexOf('Research'))
-
-    // The short facts, each as one row.
-    expect(body).toContain('giftwell.com')
-    expect(body).toContain('201-500 employees')
-    expect(body).toContain('San Francisco, California, United States')
-    expect(body).toContain('Founded 2016')
-    expect(body).toContain('Series C')
-    expect(body).toContain('$152.7M raised')
+    await openTab('details')
+    const body = text()
+    for (const fact of ['giftwell.com', '201-500', 'San Francisco, California, United States', '2016', 'Series C', '$152.7M']) {
+      expect(body, fact).toContain(fact)
+    }
     // Read-only: no inputs, unlike the CRM's editable rows.
-    expect(side.querySelector('input')).toBeNull()
-    // Each fact keeps the page it was read from, as the Details tab does.
-    expect(side.querySelector(`a[href="${SRC}"]`)).toBeTruthy()
+    expect(container.querySelector('input')).toBeNull()
+    // Each fact keeps the page it was read from.
+    expect(container.querySelector(`a[href="${SRC}"]`)).toBeTruthy()
 
-    // Prospecting: the stage and how it was found.
-    expect(body).toContain('Discovered')
-    expect(body).toContain('Found by ICP search')
-    // Research: when, and the way to the Details tab.
-    expect(body).toMatch(/Enriched .*· 1 source/)
-    expect(button('View details', side)).toBeTruthy()
+    // Where it stands, and the words it was found with.
+    expect(onThisList()).toContain('NowNew')
+    await render({ entry: giftwell({ discovery_angle: 'gifting platforms' }) })
+    expect(onThisList()).toContain('Found by searchinggifting platforms')
   })
 
-  it('View details in the sidebar opens the Details tab', async () => {
-    await render()
-    await click(button('View details', sidebar())!)
-    expect(toolbar().querySelector('[data-prospect-tab="details"]')?.getAttribute('aria-selected')).toBe(
-      'true',
-    )
-    expect(text()).toContain('Size & revenue')
+  it('has the website as a link when the research has none, and never twice', async () => {
+    await render({ entry: giftwell({ research: null }) })
+    await openTab('details')
+    const site = () => Array.from(container.querySelectorAll('a')).filter((a) => a.getAttribute('href') === 'https://giftwell.com')
+    expect(text()).toContain('Websitegiftwell.com')
+    expect(site()).toHaveLength(1)
+
+    await render({ entry: giftwell({ research: { fields: { website: { value: 'https://giftwell.com', source_url: SRC, confidence: 'high' } } } }) })
+    expect(text().match(/Website/g)).toHaveLength(1)
+  })
+
+  it('says where it stands on this list, and never "Contacts" before it is there', async () => {
+    await render({ entry: giftwell({ stage: 'saved', published_at: null }) })
+    await openTab('details')
+    expect(onThisList()).toContain('Saved on this list')
+    expect(onThisList()).not.toContain('Contacts')
+    expect(button('Saved')?.disabled).toBe(true)
+
+    await render({ entry: giftwell({ stage: 'saved', published_at: '2026-09-06T00:00:00Z' }) })
+    expect(onThisList()).toContain('In your Contacts')
+    expect(button('In Contacts')?.disabled).toBe(true)
+
+    await render({ entry: giftwell({ stage: 'dismissed', dismissed_reason: 'too_small' }) })
+    expect(onThisList()).toContain('Dismissed: too small')
+    expect(button('Dismiss')).toBeUndefined()
+  })
+
+  it('opens the Contacts record once there is one', async () => {
+    const onOpenInContacts = vi.fn()
+    await render({ entry: giftwell({ stage: 'saved', published_at: '2026-09-06T00:00:00Z' }), onOpenInContacts })
+    await click(button('Open in Contacts')!)
+    expect(onOpenInContacts).toHaveBeenCalledTimes(1)
   })
 
   it('prints the verdict and the description once each', async () => {
@@ -216,8 +236,8 @@ describe('EntryPanel — the CRM company panel’s plan', () => {
     expect(body.split(blurb).length - 1, 'the one-liner appears exactly once').toBe(1)
     // The chip beside the name is the ONLY chip.
     expect(container.querySelectorAll('[data-fit-score]')).toHaveLength(1)
-    expect(container.querySelector('[data-fit-score]')?.textContent).toBe('95match score')
-    expect(body).toContain('Strong match')
+    expect(container.querySelector('[data-fit-score]')?.textContent).toBe('95match')
+    expect(body).toContain('Why it fits')
 
     await openTab('details')
     const details = text()
@@ -232,7 +252,7 @@ describe('EntryPanel — the CRM company panel’s plan', () => {
     await render()
     await openTab('details')
     const details = text()
-    const order = ['About', 'Size & revenue', 'Funding', 'Leadership', 'Products & services', 'Technology', 'Signals']
+    const order = ['About', 'Size', 'Funding', 'Who runs it', 'What it offers', 'Technology', 'What’s new there']
     const positions = order.map((title) => details.indexOf(title))
     expect(positions.every((p) => p > -1), `every section present: ${positions}`).toBe(true)
     expect([...positions].sort((a, b) => a - b)).toEqual(positions)
@@ -254,14 +274,14 @@ describe('EntryPanel — the CRM company panel’s plan', () => {
     expect(chips).toContain('Kubernetes')
 
     // Status line and sources, exactly as the CRM tab has them.
-    expect(details).toMatch(/^Overview.*Enriched/)
-    expect(details).toContain('Sources')
+    expect(details).toMatch(/^Overview.*Read (today|yesterday|\d+ days ago) from 1 page\./)
+    expect(details).toContain('Read from')
     expect(details).toContain('About Giftwell')
   })
 
   it('keeps the signals on the overview too — the one section a seller reads first', async () => {
     await render()
-    expect(text()).toContain('Signals')
+    expect(text()).toContain('What’s new there')
     expect(text()).toContain('Ongoing focus on revenue intelligence tools as of June 2026.')
   })
 })
@@ -291,38 +311,68 @@ describe('EntryPanel — People', () => {
     expect(onOpenPerson).toHaveBeenCalledWith(PEOPLE[1])
   })
 
+  it('shows five on the overview and the way to the rest', async () => {
+    const six = Array.from({ length: 6 }, (_, i) => person(`p${i}`, `Person ${i}`, 'Partner'))
+    await render({ people: six })
+    expect(container.querySelectorAll('[data-prospect-person-row]')).toHaveLength(5)
+    await click(button('See all 6')!)
+    expect(container.querySelectorAll('[data-prospect-person-row]')).toHaveLength(6)
+  })
+
+  it('says on each row what stands in the way of writing to them', async () => {
+    await render({
+      noun: { one: 'studio', many: 'studios' },
+      people: [
+        person('p1', 'Kurt Ravensby', 'Co-CEO'),
+        person('p2', 'Paula Desrosiers', 'CRO', 'paula@giftwell.com'),
+        { ...person('p3', 'Ines Calder', 'CFO'), identity_state: 'needs_review' },
+        { ...person('p4', 'Odell Marsh', 'COO'), stage: 'dismissed' },
+        { ...person('p5', 'Wren Abara', 'CTO'), published_at: '2026-09-06T00:00:00Z' },
+      ],
+    })
+    const fact = (id: string) => container.querySelector(`[data-prospect-person-row="${id}"]`)!.lastElementChild!.textContent
+    expect(['p1', 'p2', 'p3', 'p4', 'p5'].map(fact)).toEqual(['No email', 'Email found', 'Check the studio', 'Dismissed', 'In Contacts'])
+  })
+
   it('offers Find people when nobody has been found, and says so while searching', async () => {
     const onFindPeople = vi.fn()
     await render({ people: [], onFindPeople })
     await openTab('people')
-    expect(text()).toContain('No people found yet')
-    // Both doors — the empty state's button and the toolbar's — start the
-    // same search.
-    const doors = buttons().filter((b) => (b.textContent ?? '').trim() === 'Find people')
-    expect(doors).toHaveLength(2)
-    await click(doors[1])
+    expect(text()).toContain('I haven’t looked for people at Giftwell yet.')
+    // One door, with its price on it.
+    const doors = buttons().filter((b) => (b.textContent ?? '').trim() === FIND_PEOPLE)
+    expect(doors).toHaveLength(1)
+    await click(doors[0])
     expect(onFindPeople).toHaveBeenCalledTimes(1)
 
     await render({ people: [], onFindPeople, findingPeople: true })
-    const busy = button('Finding people…')
+    const busy = button('Looking for people')
     expect(busy, 'the toolbar says the search is running').toBeTruthy()
     expect(busy!.disabled).toBe(true)
-    expect(text()).toContain('Searching for people…')
+    expect(text()).toContain('I’m looking for people at Giftwell now.')
+  })
+
+  it('asks for more once some are found, and names no price when it costs nothing', async () => {
+    await render({ people: PEOPLE, onFindPeople: () => {} })
+    expect(button(`Find more people, about ${dollars(ESTIMATED_PEOPLE_CALL_DOLLARS)}`)).toBeTruthy()
+    await render({ people: [], onFindPeople: () => {}, free: true })
+    expect(button('Find people')).toBeTruthy()
+    expect(toolbar().textContent).not.toContain('$')
   })
 
   it('withholds Find people from a dismissed or unresolved company', async () => {
     await render({ onFindPeople: () => {}, entry: giftwell({ stage: 'dismissed' }) })
-    expect(button('Find people')).toBeUndefined()
+    expect(buttons().some((b) => /^Find (more )?people/.test(b.textContent ?? ''))).toBe(false)
     await render({
       onFindPeople: () => {},
       entry: giftwell({ identity_state: 'unresolved', candidate: { name: 'Giftwell' } }),
     })
-    expect(button('Find people')).toBeUndefined()
+    expect(buttons().some((b) => /^Find (more )?people/.test(b.textContent ?? ''))).toBe(false)
   })
 })
 
 describe('EntryPanel — while the profile run is live', () => {
-  it('says the company is being enriched, in the toolbar and in the sidebar', async () => {
+  it('says its site is being read, in the toolbar and on Details', async () => {
     const unscored = giftwell({
       fit_score: null,
       fit_rationale: 'Mid-market US B2B SaaS company with outbound sales motions.',
@@ -330,35 +380,49 @@ describe('EntryPanel — while the profile run is live', () => {
       research: { why_match: f('Mid-market US B2B SaaS company with outbound sales motions.') },
     })
     await render({ entry: unscored, onProfile: () => {}, profiling: true })
-    const enrich = button('Enriching…')
-    expect(enrich).toBeTruthy()
-    expect(enrich!.disabled).toBe(true)
-    expect(sidebar().textContent).toContain('Researching giftwell.com…')
+    const scoring = button('Scoring')
+    expect(scoring).toBeTruthy()
+    expect(scoring!.disabled).toBe(true)
+    await openTab('details')
+    expect(text()).toContain('I’m reading its site now.')
 
-    // A company that already has its score is not "being enriched" by a run
-    // that is scoring the others.
+    // A company that already has its score is not being read by a run that is
+    // scoring the others.
     await render({ onProfile: () => {}, profiling: true })
-    expect(button('Enriching…')).toBeUndefined()
-    expect(sidebar().textContent).not.toContain('Researching')
+    expect(button('Scoring')).toBeUndefined()
+    expect(text()).not.toContain('I’m reading its site now')
+  })
+
+  it('says when the score comes, while there is no reason to show yet', async () => {
+    await render({ entry: giftwell({ fit_score: null, fit_rationale: null }), profiling: true })
+    expect(text()).toContain('I’m reading its site now. The score comes when I’m done.')
   })
 })
 
 describe('EntryPanel — a person, in the contact panel’s plan', () => {
-  it('draws Overview and Details, the properties sidebar, and the verbs in the toolbar', async () => {
+  it('draws Overview and Details, with the verbs in the toolbar', async () => {
     const dana = person('p1', 'Dana Reyes', 'VP of Revenue Operations', 'dana@giftwell.com')
     await render({ entry: dana, onAddToSequence: () => {}, parentName: 'Giftwell' })
     expect(tabPills()).toEqual(['overview', 'details'])
-    for (const label of ['Add to sequence', 'Dismiss', 'Save to list']) {
+    for (const label of ['Add to a sequence', 'Dismiss', 'Save']) {
       expect(toolbar().contains(button(label)!), `${label} is a toolbar verb`).toBe(true)
     }
-    const side = sidebar().textContent ?? ''
-    expect(side).toContain('VP of Revenue Operations')
-    expect(side).toContain('Giftwell')
-    expect(side).toContain('dana@giftwell.com')
-    expect(side).toContain('Discovered')
-    // The identity chip sits beside the name, where the CRM's Enriched badge sits.
-    expect(container.querySelector('[data-prospect-identity="anchored"]')?.textContent).toBe('Verified')
+    // Whether they work there is answered in words.
+    expect(container.querySelector('[data-prospect-identity="anchored"]')?.textContent).toBe('Yes. Named on the business’s own site.')
     expect(container.querySelector('h1')?.textContent).toBe('Dana Reyes')
+
+    await openTab('details')
+    expect(text()).toContain('JobVP of Revenue Operations')
+    expect(text()).toContain('Giftwell')
+    expect(text()).toContain('Emaildana@giftwell.com')
+    expect(onThisList()).toContain('NowNew')
+  })
+
+  it('names the company row after what the list is of', async () => {
+    const dana = person('p1', 'Dana Reyes', 'Principal')
+    await render({ entry: dana, parentName: 'Giftwell', noun: { one: 'studio', many: 'studios' } })
+    await openTab('details')
+    expect(text()).toContain('StudioGiftwell')
   })
 
   it('asks the needs_review question in a band under the toolbar, beside the evidence', async () => {
@@ -368,21 +432,21 @@ describe('EntryPanel — a person, in the contact panel’s plan', () => {
       parentName: 'Giftwell',
     })
     expect(container.querySelector('[data-unverified-confirm]')).toBeNull()
-    await click(button('Publish anyway')!)
+    await click(button('Add anyway')!)
     const band = container.querySelector('[data-unverified-confirm]')!
     expect(band).toBeTruthy()
-    expect(band.textContent).toContain('This person could not be verified at Giftwell. Publish anyway?')
-    // The band holds the answer, and the Identity block is still on screen.
+    expect(band.textContent).toContain(NEEDS_CHECK_TEXT)
+    // The band holds the answer, and "Works there" is still on screen.
     expect(button('Cancel', band)).toBeTruthy()
-    expect(button('Publish anyway', band)).toBeTruthy()
-    expect(text()).toContain('Employer not confirmed')
+    expect(button('Add to Contacts', band)).toBeTruthy()
+    expect(container.querySelector('[data-prospect-identity="needs_review"]')?.textContent).toBe(NEEDS_CHECK_TEXT)
   })
 })
 
 /**
  * "1 found, already in this list" in the panel — with the row it duplicates
  * and the account that row sits under, as a link. The Solenne Ventures case: the
- * real firm's row read "No people found yet" while its partners sat under a
+ * real firm's row read as if nobody had been found while its partners sat under a
  * ghost row of the same name at a parked domain.
  */
 describe('EntryPanel — people found, none kept', () => {
@@ -431,7 +495,7 @@ describe('EntryPanel — people found, none kept', () => {
     expect(said).toContain('1 found, already in this list')
     expect(said).toContain('Theo Sandford')
     expect(said).toContain('under Solenne Ventures (solenneventures.net)')
-    expect(text()).not.toContain('No people found yet')
+    expect(text()).not.toContain('None found yet')
 
     await click(container.querySelector('[data-prospect-known-person="entry-theo"]')!)
     expect(onOpenEntry).toHaveBeenCalledWith(tom)
@@ -441,9 +505,9 @@ describe('EntryPanel — people found, none kept', () => {
     await render({ entry: solenne(), people: [], lookupEntry, onFindPeople: () => {} })
     await openTab('people')
     expect(text()).toContain('1 found, already in this list')
-    expect(text()).toContain('Searching again finds the same people')
+    expect(text()).toContain('Looking again finds the same people and costs the same.')
     // Still the user's call.
-    expect(buttons().filter((b) => (b.textContent ?? '').trim() === 'Find people')).toHaveLength(2)
+    expect(button(FIND_PEOPLE)?.disabled).toBe(false)
   })
 
   it('names the person without a link when the page cannot resolve the row', async () => {
@@ -454,9 +518,9 @@ describe('EntryPanel — people found, none kept', () => {
     expect(container.querySelector('[data-prospect-known-person]')).toBeNull()
   })
 
-  it('falls back to "No people found yet" when nothing was searched, or people sit beneath', async () => {
+  it('falls back to "None found yet" when nothing was searched, or people sit beneath', async () => {
     await render({ people: [] })
-    expect(text()).toContain('No people found yet')
+    expect(text()).toContain('None found yet')
     await render({ entry: solenne(), people: [person('p1', 'Someone Else', 'Partner')] })
     expect(container.querySelector('[data-prospect-people-known]')).toBeNull()
   })
@@ -481,6 +545,8 @@ describe('EntryPanel — its tabs on the toolbar, in a card too', () => {
         )
       })
       expect(right.querySelector('[role="tablist"]')).toBeNull()
+      // The verbs stay on the panel too: a page's Properties button never takes them.
+      expect(toolbar().contains(button('Save')!)).toBe(true)
       expect(toolbar().className).toContain('px-2.5')
       const tabs = toolbar().querySelector<HTMLElement>('[role="tablist"]')!
       expect(Array.from(tabs.querySelectorAll('[data-prospect-tab]')).map((b) => b.textContent)).toEqual(['Overview', 'Details', 'People1'])

@@ -87,6 +87,8 @@ vi.mock('../api', async () => {
   const actual = await vi.importActual<typeof import('../api')>('../api')
   return {
     ...actual,
+    fetchPress: () => Promise.resolve({ press: null, runs: [], next: null }),
+    fetchReady: () => Promise.reject(new Error('not under test')),
     fetchList: (id: string) => fetchList(id),
     saveEntries: (ids: string[]) => saveEntries(ids),
   }
@@ -255,7 +257,7 @@ describe('ListDetail — getting back out of a detail', () => {
     expect(listVisible()).toBe(true)
   })
 
-  it('Save to list closes the entry panel and returns to the list — no CRM panel, nothing to exit', async () => {
+  it('Save closes the entry panel and returns to the list — no CRM panel, nothing to exit', async () => {
     // Save is curation (migration 259). The path that used to open
     // CompanyDetailPanel with no way out no longer opens anything: the row is
     // on the list, and the list is what the user is looking at.
@@ -267,7 +269,7 @@ describe('ListDetail — getting back out of a detail', () => {
     await openRow()
 
     await act(async () => {
-      buttonWithText('Save to list')!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+      buttonWithText('Save')!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     })
     await act(async () => {})
 
@@ -277,14 +279,28 @@ describe('ListDetail — getting back out of a detail', () => {
     expect(listVisible()).toBe(true)
   })
 
-  it('opens an already-saved entry straight into the company panel, with the crumb', async () => {
-    // Clicking a row that was saved on an earlier visit takes the same path,
-    // and had the same dead end.
-    ENTRY_ITEM.current = entry({ company_id: 'company-4', stage: 'saved' })
+  it('offers no way into Contacts for one that isn’t there', async () => {
+    await render()
+    await openRow()
+    expect(buttonWithText('Open in Contacts')).toBeUndefined()
+  })
+
+  it('opens an entry already in Contacts as an entry, with the company one press away and the same way back', async () => {
+    // The score and why it fits live on the entry, so the row opens those.
+    // The company panel behind the button had a dead end of its own once.
+    ENTRY_ITEM.current = entry({ company_id: 'company-4', stage: 'saved', published_at: '2026-09-06T00:00:00.000Z' })
     await render()
     await openRow()
 
+    expect(paneText()).toContain('Acme')
+    expect(paneText()).not.toContain('COMPANY_PANEL')
+
+    await act(async () => {
+      buttonWithText('Open in Contacts')!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
     expect(paneText()).toContain('COMPANY_PANEL:company-4')
+    // The crumb still names the one that was open, not a bare "Company".
+    expect(paneText()).toContain('Acme')
     expect(buttonWithText('Customers like us')).toBeTruthy()
     await pressEscape()
     expect(document.body.textContent).not.toContain('COMPANY_PANEL')

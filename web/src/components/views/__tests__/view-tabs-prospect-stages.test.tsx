@@ -8,7 +8,7 @@
  * the Actions list: not saved views, so nothing can delete or rename them, and
  * mutually exclusive with a custom view — while one is open no tab reads as
  * selected. Their counts ARE the affordance: a bare "Dismissed" makes the user
- * click to find out whether it is worth clicking. And "Needs review" is the one
+ * click to find out whether it is worth clicking. And "Needs a check" is the one
  * tab that hides itself at zero, because it is about an exception.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
@@ -113,8 +113,9 @@ describe('the stage tabs in the views tab row', () => {
   it('says what each tab means on hover — All is everything still on the list, Saved is the list itself', async () => {
     await renderTabs({})
     expect(tab('All')!.getAttribute('title')).toBe('Everything still on this list')
-    expect(tab('Saved')!.getAttribute('title')).toContain('Publish')
-    expect(tab('Dismissed')!.getAttribute('title')).toContain('will not be found again')
+    expect(tab('Saved')!.getAttribute('title')).toContain('Add to Contacts')
+    expect(tab('Needs a check')!.getAttribute('title')).toBe('People found in one place only')
+    expect(tab('Dismissed')!.getAttribute('title')).toBe('Searches leave these out from now on')
   })
 
   it('marks exactly the active tab as selected', async () => {
@@ -175,35 +176,35 @@ describe('the stage tabs in the views tab row', () => {
     await renderTabs({ counts: null })
     expect(tab('All')!.textContent?.trim()).toBe('All')
     expect(tab('Saved')!.textContent?.trim()).toBe('Saved')
-    expect(tab('Needs review')).toBeUndefined()
+    expect(tab('Needs a check')).toBeUndefined()
   })
 
   /**
-   * NEEDS REVIEW IS THE ONE TAB THAT HIDES ITSELF (C5).
+   * NEEDS A CHECK IS THE ONE TAB THAT HIDES ITSELF (C5).
    *
    * It counts people the save route held back because their employer could not
    * be verified. On a healthy list that is zero for the list's whole life, and
-   * a permanent "Needs review 0" trains the user to read the row as decoration
+   * a permanent "Needs a check 0" trains the user to read the row as decoration
    * rather than as state. But it must NOT vanish while it is the active tab:
    * the rows would narrow to nothing with no highlighted tab left to explain
    * why, and the only way out would be a guess.
    */
-  describe('Needs review — the conditional tab', () => {
+  describe('Needs a check — the conditional tab', () => {
     it('is hidden at zero', async () => {
       await renderTabs({ counts: { ...COUNTS, needs_review: 0 } })
-      expect(container.textContent).not.toContain('Needs review')
+      expect(container.textContent).not.toContain('Needs a check')
     })
 
     it('appears as soon as it has something to say', async () => {
       await renderTabs({ counts: { ...COUNTS, needs_review: 2 } })
-      expect(container.textContent).toContain('Needs review')
+      expect(container.textContent).toContain('Needs a check')
     })
 
     it('stays visible at zero while it is the ACTIVE tab', async () => {
       await renderTabs({ stage: 'needs_review', counts: { ...COUNTS, needs_review: 0 } })
       const active = tabs().filter((c) => c.getAttribute('aria-selected') === 'true')
       expect(active).toHaveLength(1)
-      expect(active[0].textContent).toContain('Needs review')
+      expect(active[0].textContent).toContain('Needs a check')
     })
 
     it('is the ONLY tab that hides itself at zero', () => {
@@ -223,7 +224,7 @@ describe('the vocabulary behind the tabs', () => {
     expect(defaultProspectStageTab(undefined)).toBe('all')
   })
 
-  it('narrows Saved and Dismissed by stage, Needs review by identity — and All by NOTHING', () => {
+  it('narrows Saved and Dismissed by stage, Needs a check by identity — and All by NOTHING', () => {
     // "All" sends no stage filter: the server hides dismissed rows unless a
     // filter names `stage`, which is also what lets a custom view built as
     // "Stage is dismissed" be honoured instead of shadowed.

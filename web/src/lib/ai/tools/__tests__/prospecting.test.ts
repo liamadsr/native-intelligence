@@ -26,6 +26,7 @@
  */
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest'
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { NEEDS_SEAT_CODE } from '@/lib/billing/free-account'
 import { untrustedPrefix, wrapUntrusted } from '@/lib/email/untrusted'
 
 const hoisted = vi.hoisted(() => ({
@@ -44,6 +45,10 @@ const hoisted = vi.hoisted(() => ({
   listRuns: vi.fn(),
   listRunCandidates: vi.fn(),
   requestCancel: vi.fn(),
+  startPress: vi.fn(),
+  runsOf: vi.fn(),
+  lacksPaidSeat: vi.fn(),
+  chatgptPlanFor: vi.fn(),
   getServiceClient: vi.fn(),
   resolveSourceCompany: vi.fn(),
   suggestedDomainFor: vi.fn(),
@@ -76,6 +81,14 @@ vi.mock('@/lib/prospecting/runs', () => ({
 // research_my_company RESOLVES before it decides whether the go-ahead is
 // required — the pre-check that keeps an unconfirmed ICP card from firing. Mocked here so a
 // test can put the workspace in either state (carded / never carded).
+// The search is a press now (press.ts): these are its three doors.
+vi.mock('@/lib/prospecting/press', () => ({
+  startPress: hoisted.startPress,
+  runsOf: hoisted.runsOf,
+  cancelRun: (db: unknown, _service: unknown, args: unknown) => hoisted.requestCancel(db, args),
+}))
+vi.mock('@/lib/billing/free-account.server', () => ({ lacksPaidSeat: hoisted.lacksPaidSeat }))
+vi.mock('@/lib/chatgpt/plan-route', () => ({ chatgptPlanFor: hoisted.chatgptPlanFor }))
 vi.mock('@/lib/prospecting/source-company', () => ({
   resolveSourceCompany: hoisted.resolveSourceCompany,
   suggestedDomainFor: hoisted.suggestedDomainFor,
@@ -214,6 +227,11 @@ beforeEach(() => {
   tableData.prospecting_run = { data: { id: 'run-1', workspace_id: WS }, error: null }
   tableData.prospect_list_entry = { data: { id: 'e-1', workspace_id: WS }, error: null }
   hoisted.getServiceClient.mockReturnValue(supabase)
+  vi.stubEnv('EXA_API_KEY', 'a-made-up-key')
+  hoisted.lacksPaidSeat.mockResolvedValue(false)
+  hoisted.chatgptPlanFor.mockResolvedValue(false)
+  hoisted.startPress.mockResolvedValue({ ok: true, press: { id: 'press-1' }, listId: 'list-1', listName: 'Series A fintechs', again: false })
+  hoisted.runsOf.mockResolvedValue([RUN_ROW])
   // Default to the already-researched workspace: the common path, and the one
   // where calling without the go-ahead is legitimate.
   hoisted.resolveSourceCompany.mockResolvedValue(CARDED_SOURCE)
@@ -266,10 +284,25 @@ describe('the go-ahead gate refuses, and runs nothing', () => {
       hoisted.createRun.mockResolvedValue({ ok: true, run: RUN_ROW })
       const out = await run(name, { ...base, ...GO })
       expect(out.success).toBe(true)
-      expect(hoisted.createRun).toHaveBeenCalledTimes(1)
-      expect(JSON.stringify(out)).not.toMatch(MONEY)
+      const started = name === 'run_prospect_discovery' ? hoisted.startPress : hoisted.createRun
+      expect(started).toHaveBeenCalledTimes(1)
+      // The one line about money is the whole search's: its price and the month.
+      if (name !== 'run_prospect_discovery') expect(JSON.stringify(out)).not.toMatch(MONEY)
     })
   }
+
+  it('a search the person asked for themselves starts without a second yes', async () => {
+    const out = await run('run_prospect_discovery', { list_id: 'list-1', person_asked: true })
+    expect(out).toMatchObject({ success: true, run_id: 'run-1', press_id: 'press-1', estimated_cost: 'about $0.75', month_cap: '$20' })
+    expect(hoisted.startPress).toHaveBeenCalledTimes(1)
+  })
+
+  it('the other searches have no such door', () => {
+    for (const name of ['research_prospect_companies', 'find_prospect_people', 'find_prospects', 'publish_prospect_list', 'research_my_company'] as const) {
+      const shape = (tools[name] as unknown as { inputSchema: { shape: object } }).inputSchema.shape
+      expect(Object.keys(shape), name).not.toContain('person_asked')
+    }
+  })
 
   it('research_my_company REFUSES an unconfirmed call that would fire a card', async () => {
     // The running branch: the company exists but has never been carded, so
@@ -738,21 +771,40 @@ describe('list_prospect_entries', () => {
 // ---------------------------------------------------------------------------
 
 describe('starting runs', () => {
-  it('discovery passes kind discover with no entry ids', async () => {
-    hoisted.createRun.mockResolvedValue({ ok: true, run: RUN_ROW })
+  it('a search is the press the page makes: find, score, then people', async () => {
     const out = await run('run_prospect_discovery', { list_id: 'list-1', ...GO })
     expect(out.success).toBe(true)
     expect(out.run_id).toBe('run-1')
-    expect(hoisted.createRun.mock.calls[0][1]).toMatchObject({
+    // No budget reaches the lib from the model: the limit is the server's.
+    expect(hoisted.startPress.mock.calls[0][2]).toEqual({
       workspaceId: WS,
       userId: USER,
+      key: expect.stringMatching(/^[0-9a-f-]{36}$/),
+      ownPlan: false,
+      request: {},
       listId: 'list-1',
-      kind: 'discover',
-      entryIds: undefined,
+      findPeople: true,
+      origin: 'chat',
+      conversationId: null,
     })
-    // No budget reaches the lib from the model: the per-run cap is the
-    // server's default, not a tool argument.
-    expect(hoisted.createRun.mock.calls[0][1].budgetDollars).toBeUndefined()
+    expect(hoisted.createRun).not.toHaveBeenCalled()
+  })
+
+  it('says why a search can’t start, and starts nothing', async () => {
+    const go = () => run('run_prospect_discovery', { list_id: 'list-1', person_asked: true })
+    hoisted.lacksPaidSeat.mockResolvedValue(true)
+    expect(await go()).toMatchObject({ success: false, code: NEEDS_SEAT_CODE })
+    hoisted.lacksPaidSeat.mockResolvedValue(false)
+    vi.stubEnv('EXA_API_KEY', '')
+    expect(await go()).toMatchObject({ success: false, code: 'NOT_SET_UP' })
+    expect(hoisted.startPress).not.toHaveBeenCalled()
+    // On their own ChatGPT plan no key is needed, and it costs nothing here.
+    hoisted.chatgptPlanFor.mockResolvedValue(true)
+    const own = await go()
+    expect(own.success).toBe(true)
+    expect(own).not.toHaveProperty('estimated_cost')
+    hoisted.startPress.mockResolvedValue({ ok: false, code: 'MONTH_LIMIT', error: 'used' })
+    expect(await go()).toMatchObject({ success: false, code: 'MONTH_LIMIT', error: expect.stringContaining('$20') })
   })
 
   it('research and people pass their kinds and the selection', async () => {
@@ -778,7 +830,7 @@ describe('starting runs', () => {
   })
 
   it('RUN_ALREADY_LIVE tells the model to wait, not to retry', async () => {
-    hoisted.createRun.mockResolvedValue({
+    hoisted.startPress.mockResolvedValue({
       ok: false,
       code: 'RUN_ALREADY_LIVE',
       error: 'A run is already live',
@@ -808,7 +860,7 @@ describe('starting runs', () => {
   })
 
   it('an archived list is refused in plain words', async () => {
-    hoisted.createRun.mockResolvedValue({
+    hoisted.startPress.mockResolvedValue({
       ok: false,
       code: 'LIST_ARCHIVED',
       error: 'archived',
@@ -1621,7 +1673,6 @@ describe('the tool set as a whole', () => {
 
   it('every run tool says it needs the go-ahead', () => {
     for (const name of [
-      'run_prospect_discovery',
       'research_prospect_companies',
       'find_prospect_people',
       'find_prospects',
@@ -1629,6 +1680,7 @@ describe('the tool set as a whole', () => {
     ] as const) {
       expect((tools[name] as { description: string }).description).toMatch(/needs the user's go-ahead/)
     }
+    expect((tools.run_prospect_discovery as { description: string }).description).toMatch(/When it was your idea, say what it will do, get a yes/)
   })
 
   it('no tool mentions money anywhere the model can read — description or schema', () => {
@@ -1637,7 +1689,8 @@ describe('the tool set as a whole', () => {
     // read by the model and repeated to the user, so it counts.
     for (const [name, def] of Object.entries(tools)) {
       const d = def as { description: string; inputSchema?: { shape?: Record<string, { description?: string }> } }
-      expect(d.description, `${name} description`).not.toMatch(MONEY)
+      // The search says its price once, from the result's own two fields.
+      expect(d.description.replace('estimated_cost and month_cap', ''), `${name} description`).not.toMatch(MONEY)
       for (const [key, field] of Object.entries(d.inputSchema?.shape ?? {})) {
         expect(key, `${name}.${key}`).not.toMatch(/dollar|budget|spend|quote/i)
         expect(field?.description ?? '', `${name}.${key} description`).not.toMatch(MONEY)

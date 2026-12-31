@@ -19,7 +19,7 @@ import { AgentOrb } from '@/components/agent-orb/agent-orb'
 import { Badge } from '@/components/ui/badge'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
-import { AlarmClock, Boxes, Check, ChevronRight, ExternalLink, EyeOff, File as FileGlyph, FileImage, FileSpreadsheet, FileText, Film, FlaskConical, Loader2, Music, Phone, Play, Presentation, Repeat, Send, Telescope, Users, X, Zap } from 'lucide-react'
+import { AlarmClock, Boxes, Check, ChevronRight, EyeOff, File as FileGlyph, FileImage, FileSpreadsheet, FileText, Film, FlaskConical, Mail, Music, Phone, Play, Presentation, Repeat, Send, Telescope, Users, X, Zap } from 'lucide-react'
 import { ProjectIcon, isEmoji } from '@/components/ui/emoji-icon-picker'
 import {
   ContextMenu,
@@ -79,18 +79,17 @@ import {
   type PickerContext, type AttachedLabel,
 } from '@/components/views/properties'
 import { cancelHoverPrefetch, prefetchDetailOnHoverIntent } from '@/components/views/detail-prefetch'
-import { entryEvidenceUrl, hostOf } from '@/lib/prospecting/evidence'
 import {
   foundOnlyKnownPeople,
   knownPeopleLines,
   knownPeopleSummary,
   readPeopleSearch,
 } from '@/lib/prospecting/people-search'
+import { DISMISS_REASON_TEXT, NEEDS_CHECK_TEXT, wholeDollars } from '@/lib/prospecting/words'
 import { fitLabel } from '@/lib/prospecting/fit'
 import { useProspectListActivity } from '@/lib/prospecting/list-activity'
 import {
   FIT_UNSCORED_CLASS,
-  FIT_UNSCORED_TITLE,
   fitScoreClass,
   FIT_SCORE_UNIT,
   fitScoreTitle,
@@ -100,6 +99,7 @@ import type { ProspectListPurpose } from '@/lib/prospecting/types'
 import {
   lastRunOf,
   runNewCount,
+  runSpend,
   runTimestamp,
   type LastRun,
 } from '@/lib/prospecting/run-summary'
@@ -484,7 +484,7 @@ function EntityRowImpl({
         // would still leave the People tab looking like a company list with
         // holes in it.
         item.kind === 'person' ? (
-          <ProspectPersonRowBody item={item} displayProperties={filteredProps} />
+          <ProspectPersonRowBody item={item} displayProperties={filteredProps} nested={depth > 0} />
         ) : (
           <ProspectEntryRowBody item={item} displayProperties={filteredProps} />
         )
@@ -783,7 +783,7 @@ export function getTitle(entityType: ViewEntityType, item: Record<string, unknow
       if (item.kind === 'person') {
         return c.name?.trim() || c.title?.trim() || key.trim() || 'Unknown person'
       }
-      return c.name?.trim() || c.domain?.trim() || key.trim() || 'Unknown candidate'
+      return c.name?.trim() || c.domain?.trim() || key.trim() || 'Unnamed'
     }
   }
 }
@@ -1162,10 +1162,9 @@ const COLUMN_WIDTHS: Record<string, number> = {
   dismissed_reason: 110,
 }
 
-/** Candidate lifecycle chip labels (migration 248's `stage` CHECK). */
+/** Stage chip labels (migration 248's `stage` CHECK). A row nobody has decided
+ *  about says nothing. */
 const PROSPECT_STAGE_LABELS: Record<string, string> = {
-  discovered: 'Discovered',
-  shortlisted: 'Shortlisted',
   saved: 'Saved',
   dismissed: 'Dismissed',
 }
@@ -1173,27 +1172,19 @@ const PROSPECT_STAGE_LABELS: Record<string, string> = {
 /** Consistent pill/chip style for attribute values */
 const chipClass = 'inline-flex items-center gap-1 rounded-full border border-border/60 bg-muted/40 px-2 py-0.5 text-[11px] text-muted-foreground whitespace-nowrap'
 
-/**
- * The stage chip. A SAVED row is on the list; whether the CRM has it yet is
- * the list's publish state (migration 259), and the chip says which with a
- * dashed border and its title rather than a second word — "Saved" is the
- * stage, "not published" is a fact about the list.
- */
+/** The stage chip: "Saved" is on the list, "In Contacts" is in Contacts too. */
 function stageChip(stage: string, publishedAt: unknown) {
-  const label = PROSPECT_STAGE_LABELS[stage] ?? stage
+  const label = PROSPECT_STAGE_LABELS[stage]
+  if (!label) return null
   if (stage !== 'saved') return <span className={chipClass}>{label}</span>
   const published = typeof publishedAt === 'string' && publishedAt !== ''
   return (
     <span
       data-prospect-published={published ? 'true' : 'false'}
-      title={
-        published
-          ? 'On the list and in your CRM'
-          : 'On the list — reaches your CRM when the list is published'
-      }
-      className={cn(chipClass, !published && 'border-dashed')}
+      title={published ? undefined : 'Saved on this list, not in your Contacts yet'}
+      className={chipClass}
     >
-      {label}
+      {published ? 'In Contacts' : label}
     </span>
   )
 }
@@ -1261,22 +1252,6 @@ interface RowCandidate {
 function rowCandidate(item: Record<string, unknown>): RowCandidate {
   const raw = item.candidate
   return raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as RowCandidate) : {}
-}
-
-/** A string field out of the research blob (`{ [key]: { value, source_url } }`
- *  — the same shape as `company.metadata.enrichment.fields`). */
-function researchValue(item: Record<string, unknown>, key: string): string | null {
-  const blob = item.research
-  if (!blob || typeof blob !== 'object' || Array.isArray(blob)) return null
-  const fields = (blob as { fields?: unknown }).fields
-  const bag = (fields && typeof fields === 'object' ? fields : blob) as Record<string, unknown>
-  const entry = bag[key]
-  if (typeof entry === 'string') return entry.trim() || null
-  if (entry && typeof entry === 'object' && !Array.isArray(entry)) {
-    const value = (entry as { value?: unknown }).value
-    if (typeof value === 'string' && value.trim()) return value.trim()
-  }
-  return null
 }
 
 /**
@@ -1487,17 +1462,15 @@ function useProspectListIsLive(item: Record<string, unknown>): boolean {
 /** The leading glyph on a prospect LIST row: a telescope, sky while running. */
 function ProspectListGlyph({ item }: { item: Record<string, unknown> }) {
   const live = useProspectListIsLive(item)
-  return (
-    <Telescope
-      /* ALWAYS present, 'true' or 'false' — never absent. The glyph is how a
-         test (and a debugging human) addresses this row's liveness, and an
-         attribute that disappears when the answer is "no" makes "not live" and
-         "no glyph rendered" indistinguishable. */
-      data-prospect-list-live={live ? 'true' : 'false'}
-      aria-label={live ? 'A run is in progress' : undefined}
-      className={cn('h-4 w-4 shrink-0', live ? 'text-sky-500' : 'text-muted-foreground/70')}
-    />
-  )
+  // `data-prospect-list-live` is always there, 'true' or 'false'.
+  if (live) {
+    return (
+      <span data-prospect-list-live="true" role="img" aria-label="Searching" className="inline-flex shrink-0">
+        <AgentOrb state="working" className="-my-1" />
+      </span>
+    )
+  }
+  return <Telescope data-prospect-list-live="false" className="h-4 w-4 shrink-0 text-muted-foreground/70" />
 }
 
 /**
@@ -1510,19 +1483,15 @@ function ProspectListGlyph({ item }: { item: Record<string, unknown> }) {
  */
 function relativeRunTime(iso: string | null): string {
   if (!iso) return ''
-  const then = new Date(iso).getTime()
-  if (!Number.isFinite(then)) return ''
-  const seconds = Math.round((Date.now() - then) / 1000)
-  if (seconds < 60) return 'just now'
-  const minutes = Math.round(seconds / 60)
-  if (minutes < 60) return `${minutes}m ago`
-  const hours = Math.round(minutes / 60)
-  if (hours < 24) return `${hours}h ago`
-  const days = Math.round(hours / 24)
-  if (days < 30) return `${days}d ago`
+  const then = new Date(iso)
+  if (!Number.isFinite(then.getTime())) return ''
+  const midnight = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
+  const days = Math.round((midnight(new Date()) - midnight(then)) / 86_400_000)
+  if (days <= 0) return 'today'
+  if (days === 1) return 'yesterday'
+  if (days < 60) return `${days} days ago`
   const months = Math.round(days / 30)
-  if (months < 12) return `${months}mo ago`
-  return `${Math.round(months / 12)}y ago`
+  return months < 24 ? `${months} months ago` : `${Math.round(months / 12)} years ago`
 }
 
 /**
@@ -1597,17 +1566,19 @@ function ProspectListRowBody({
    * chip beside the count rather than in place of it (§9: a capped run kept
    * every partial result, and replacing the count with the reason hides it).
    */
-  const finishedLabel =
-    status === 'failed'
-      ? 'Failed'
-      : status === 'canceled'
-        ? 'Canceled'
-        : [
-            newCount > 0 ? `${newCount} new` : 'Nothing new',
-            when,
-          ]
-            .filter(Boolean)
-            .join(' · ')
+  const outcome =
+    status === null
+      ? 'Not searched yet'
+      : status === 'failed'
+        ? 'Broke off'
+        : status === 'canceled'
+          ? 'Stopped'
+          : status === 'budget_exhausted'
+            ? `Stopped at ${wholeDollars(Math.round(runSpend(run) * 100) / 100)}`
+            : newCount > 0
+              ? `${newCount} new`
+              : 'Nothing new'
+  const finishedLabel = [outcome, when].filter(Boolean).join(', ')
 
   const archived = item.status === 'archived'
 
@@ -1635,11 +1606,9 @@ function ProspectListRowBody({
           </span>
         )}
 
-        {shows('candidates') && (
+        {shows('candidates') && total > 0 && (
           <span className={cn(chipClass, 'tabular-nums')} data-prospect-list-candidates>
-            {total === 0
-              ? 'No candidates'
-              : `${total} ${total === 1 ? 'candidate' : 'candidates'}`}
+            {total} found
           </span>
         )}
 
@@ -1651,44 +1620,19 @@ function ProspectListRowBody({
             data-prospect-list-saved
             title={
               savedPeople > 0 && savedCompanies > 0
-                ? `${savedCompanies} ${savedCompanies === 1 ? 'company' : 'companies'} and ${savedPeople} ${savedPeople === 1 ? 'person' : 'people'} added to your CRM`
+                ? `${savedCompanies} ${savedCompanies === 1 ? 'company' : 'companies'} and ${savedPeople} ${savedPeople === 1 ? 'person' : 'people'} saved`
                 : savedPeople > 0
-                  ? `${savedPeople} ${savedPeople === 1 ? 'person' : 'people'} added to your CRM`
-                  : `${savedCompanies} ${savedCompanies === 1 ? 'company' : 'companies'} added to your CRM`
+                  ? `${savedPeople} ${savedPeople === 1 ? 'person' : 'people'} saved`
+                  : `${savedCompanies} ${savedCompanies === 1 ? 'company' : 'companies'} saved`
             }
           >
             {saved} saved
           </span>
         )}
 
-        {/* THE RUN CHIP. A list that has been run and one that has not are
-            different objects; a list with no run shows nothing here rather
-            than a "never run" chip that adds no information. */}
-        {shows('last_run') && (live || run) && (
-          <span
-            className={cn(chipClass, 'hidden md:inline-flex', live && 'text-foreground/80')}
-            data-prospect-list-run={live ? 'live' : (status ?? 'none')}
-            title={live ? 'A run is in progress' : undefined}
-          >
-            {live && (
-              <span className="relative flex h-1.5 w-1.5">
-                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-sky-500/70" />
-                <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-sky-500" />
-              </span>
-            )}
-            {live ? 'Finding…' : finishedLabel}
-          </span>
-        )}
-
-        {/* budget_exhausted is an OUTCOME, not a failure (§9) — the run kept
-            every partial result, so it is said BESIDE the count rather than
-            replacing it. */}
-        {shows('last_run') && !live && status === 'budget_exhausted' && (
-          <span
-            className={cn(chipClass, 'text-amber-600 dark:text-amber-500')}
-            title="The run stopped early and kept everything it had found"
-          >
-            Stopped early
+        {shows('last_run') && (
+          <span className={cn(chipClass, live && 'text-foreground/80')} data-prospect-list-run={live ? 'live' : (status ?? 'none')}>
+            {live ? 'Searching' : finishedLabel}
           </span>
         )}
 
@@ -1712,9 +1656,7 @@ function ProspectListRowBody({
   )
 }
 
-/** Hover-revealed icon button — same grammar as the Details tab's copy
- *  affordance (invisible until the row is hovered, always reachable by
- *  keyboard through focus-visible). */
+/** One of a row's hover buttons; stands in RowActions. */
 function RowIconButton({
   label,
   onPress,
@@ -1740,13 +1682,25 @@ function RowIconButton({
       }}
       className={cn(
         'inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors',
-        'opacity-0 group-hover:opacity-100 focus-visible:opacity-100',
-        'hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
+        'hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring',
         className,
       )}
     >
       {children}
     </button>
+  )
+}
+
+/** A row's hover buttons. They take no room until they show, so what the row
+ *  says ends at its edge; the keyboard still reaches them. */
+function RowActions({ children }: { children: React.ReactNode }) {
+  return (
+    <span
+      data-row-actions=""
+      className="-ml-1.5 flex w-0 items-center gap-1.5 overflow-hidden opacity-0 group-hover:ml-0 group-hover:w-auto group-hover:opacity-100 group-has-[:focus-visible]:ml-0 group-has-[:focus-visible]:w-auto group-has-[:focus-visible]:opacity-100"
+    >
+      {children}
+    </span>
   )
 }
 
@@ -1833,308 +1787,138 @@ function ProspectEntryRowBody({
     (typeof candidate.name === 'string' && candidate.name.trim()) ||
     (typeof candidate.domain === 'string' && candidate.domain.trim()) ||
     (typeof item.candidate_key === 'string' && (item.candidate_key as string).trim()) ||
-    'Unknown candidate'
-  const domain = typeof candidate.domain === 'string' ? candidate.domain.trim() : ''
-  // Only show the domain beside the name when it is not already the name.
-  const showDomain = domain !== '' && domain !== name
+    'Unnamed'
 
-  /**
-   * A `result_entity` candidate was lifted free from Exa's `results[].entities[]`
-   * — it carries a DESCRIPTION of the company, not a judgement about fit. The
-   * run engine puts that text in the same `fit_rationale`-adjacent slot, and
-   * rendering it as a rationale would present marketing copy as our reasoning.
-   * So it is labelled "About" and drops the chip claims. Observed live.
-   */
+  /** A `result_entity` candidate has no reason yet, only the business's own
+   *  description. The row shows that until the score brings one; the panel
+   *  keeps the two apart. */
   const fromResultEntity = candidate.found_via === 'result_entity'
   const rationale =
     (typeof item.fit_rationale === 'string' && item.fit_rationale.trim()) ||
     (fromResultEntity && typeof candidate.one_liner === 'string' && candidate.one_liner.trim()) ||
     ''
 
-  /**
-   * THE WHOLE "WHY" STRIP IS ONE TOGGLE.
-   *
-   * The rationale sentence, the employee range and the citation link all
-   * answer the same question — why is this row here — and they are the
-   * content that made a 40px row unreadable. They live in the entry panel
-   * beside the list, and the picker's "Why" property brings the inline strip
-   * back. They hang off `fit_rationale` because that IS the question they
-   * answer.
-   */
+  /** The line after the name is the picker's "Why". */
   const showsWhy = shows('fit_rationale')
-  const employees = showsWhy
-    ? researchValue(item, 'employee_range') ??
-      researchValue(item, 'employee_count_range') ??
-      null
-    : null
-  const evidenceUrl = showsWhy ? entryEvidenceUrl(item) : null
-  const evidenceHost = evidenceUrl ? hostOf(evidenceUrl) : null
-
-  const dismissedReason = shows('dismissed_reason')
-    ? (item.dismissed_reason as string | null | undefined)
-    : null
+  // Once dismissed, the reason is what the row has to say.
+  const dismissedReason = actualStage === 'dismissed' && typeof item.dismissed_reason === 'string' ? item.dismissed_reason : ''
+  const line = dismissedReason
+    ? (DISMISS_REASON_TEXT[dismissedReason] ?? dismissedReason)
+    : rationale || (unresolved ? 'No website found' : '')
+  const scoring = activity.profiling && actualStage !== 'dismissed' && !unresolved
 
   return (
     <>
-      {/* IDENTITY. `min-w-[7rem]` + `shrink` (not `shrink-0`) is the contract:
-          the cell may compress under real pressure, but it starts from a width
-          that shows a company name and it is the LAST thing to give — the
-          rationale beside it has `min-w-0` and yields first. */}
-      <span
-        data-prospect-identity
-        className="flex min-w-[7rem] shrink basis-[16rem] items-baseline gap-1.5 overflow-hidden"
-      >
+      {/* The name keeps its own width, up to a long one: the sentence yields first. */}
+      <span data-prospect-identity className="flex max-w-[55%] shrink-0 items-baseline overflow-hidden">
         <span
           data-prospect-name
-          className={cn(
-            'min-w-0 truncate font-medium',
-            unresolved && 'text-muted-foreground',
-          )}
+          className={cn('min-w-0 truncate font-medium', (unresolved || actualStage === 'dismissed') && 'text-muted-foreground')}
           title={name}
         >
           {name}
         </span>
-        {showDomain ? (
-          // The domain SHRINKS and truncates: it is the secondary half of the
-          // identity, so a long one (`verylongcompanyname.example.com`) must
-          // not win width from the name it is annotating. `max-w-[45%]` caps
-          // it even when there is room, so the name always keeps the majority
-          // of the cell.
-          <span
-            className="hidden min-w-0 max-w-[45%] shrink truncate text-[11px] text-muted-foreground sm:inline"
-            title={domain}
-          >
-            {domain}
-          </span>
-        ) : unresolved ? (
-          <span className="hidden shrink-0 text-[11px] italic text-muted-foreground/70 sm:inline">
-            no domain found
-          </span>
-        ) : null}
       </span>
 
-      {/* THE SCORE SLOT. A profiled row shows the full profile's 0–100 rating
-          and its word, then — the row's one action — Find people, for a
-          profiled company that has none yet. An unscored row says "Scoring…"
-          while the profile run that will score it is live (scores land and the
-          list re-sorts without anyone pressing anything), and a quiet dash
-          when nothing is running: the strip's Enrich fallback picks those up.
-          Dismissed and domain-less rows get the dash too. Turning Fit score
-          off in the picker hides the slot. */}
-      {shows('fit_score') && (
-        <span className="flex shrink-0 items-center gap-1.5">
-          {score !== null ? (
+      <span className="flex min-w-0 flex-1 items-baseline overflow-hidden">
+        {showsWhy && line && (
+          <span className="min-w-0 truncate text-[12.5px] text-muted-foreground" title={line}>
+            {line}
+          </span>
+        )}
+      </span>
+
+      <span className="flex shrink-0 items-center gap-1.5">
+        {shows('fit_score') &&
+          (score !== null ? (
             <span
               title={fitScoreTitle(score)}
               aria-label={fitScoreTitle(score)}
               data-fit-score={score}
               data-fit-label={fitLabel(score) ?? 'none'}
-              className={cn(
-                'inline-flex h-6 items-center gap-1.5 rounded-full border px-2 text-[11px] font-medium tabular-nums',
-                fitScoreClass(score),
-              )}
+              className={cn('inline-flex h-6 items-center gap-1.5 rounded-full border px-2 text-[11px] font-medium tabular-nums', fitScoreClass(score))}
             >
               <span>{score}</span>
               <span className="hidden font-normal sm:inline">{FIT_SCORE_UNIT}</span>
             </span>
-          ) : activity.profiling && actualStage !== 'dismissed' && !unresolved ? (
-            <span
-              data-fit-score="pending"
-              title="Being scored now — the full profile is running"
-              aria-label="Scoring"
-              className={cn(
-                'inline-flex h-6 items-center gap-1 rounded-full border px-2 text-[11px]',
-                FIT_UNSCORED_CLASS,
-              )}
-            >
-              <Loader2 className="h-3 w-3 animate-spin" />
-              Scoring…
-            </span>
           ) : (
             <span
-              title={FIT_UNSCORED_TITLE}
-              aria-label="Not scored"
-              data-fit-score="none"
-              className={cn(
-                'inline-flex h-6 items-center rounded-full border px-2 text-[11px]',
-                FIT_UNSCORED_CLASS,
-              )}
+              data-fit-score={scoring ? 'pending' : 'none'}
+              className={cn('inline-flex h-6 items-center rounded-full border px-2 text-[11px]', FIT_UNSCORED_CLASS)}
             >
-              —
+              {scoring ? 'Scoring' : 'No score yet'}
             </span>
-          )}
-          {/* THE ORB. While the live people run is searching this company the
-              button's place holds the searching orb — the rail's own signal,
-              moved onto the row the user pressed (Liam, 2026-09-06: "show
-              that icon on each of the lines until it resolves"). It comes off
-              when people land beneath the row, when the engine's per-company
-              stamp says this search is over, or when the run settles.
+          ))}
 
-              Otherwise, Find people needs a company worth contacting: scored
-              above zero (a 0 is the user's own exclusion rule, or a company
-              the profile rated a non-fit), no people yet, not dismissed.
-              While a PEOPLE run is live the button stays live too: pressing it
-              JOINS that run (createRun appends to it — queue-on-click, Liam,
-              2026-09-06), and this row gets its orb when the run's target
-              list comes back with it. While a discovery or profile run is
-              live the button stays where it is but DISABLED — one live run
-              per list, and a button that 409s is worse than none, but a
-              button that vanishes from every other row the moment one is
-              pressed reads as the layout breaking. */}
-          {findingPeople && (
-            <span
-              data-prospect-finding-people
-              role="img"
-              title={`Finding people at ${name}`}
-              aria-label={`Finding people at ${name}`}
-              className="inline-flex h-6 w-6 shrink-0 items-center justify-center"
-            >
-              <AgentOrb state="working" />
-            </span>
-          )}
-          {!findingPeople && knownOnly && peopleSearch && (
-            <span
-              data-prospect-people-known
-              title={knownPeopleLines(peopleSearch).join('\n')}
-              className="hidden max-w-[180px] truncate text-[10px] text-muted-foreground sm:inline"
-            >
-              {knownPeopleSummary(peopleSearch)}
-            </span>
-          )}
-          {!findingPeople &&
-            score !== null &&
-            score > 0 &&
-            peopleCount === 0 &&
-            actualStage !== 'dismissed' &&
-            !unresolved && (
-              <button
-                type="button"
-                data-prospect-find-people
-                disabled={findPeopleWaits}
-                title={
-                  searchedByLiveRun
-                    ? 'Searched by the run that is going — nobody found yet; try again once it finishes'
-                    : peopleRun !== null
-                      ? `Find the people to contact at ${name} — joins the search that is running`
-                      : activity.runLive
-                        ? 'One search at a time on this list — available once the current one finishes'
-                        : `Find the people to contact at ${name}`
-                }
-                aria-label={`Find people at ${name}`}
-                onClick={(e) => {
-                  // The row is the click target for "open this candidate" —
-                  // the button must not also open the panel.
-                  e.stopPropagation()
-                  e.preventDefault()
-                  emitProspectEntryAction('people', [itemId], {}, actionTarget)
-                }}
-                className="inline-flex h-6 items-center gap-1 rounded-full border border-dashed border-border px-2 text-[11px] text-muted-foreground transition-colors hover:border-foreground/30 hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:border-border disabled:hover:bg-transparent disabled:hover:text-muted-foreground"
-              >
-                <Users className="h-3 w-3" />
-                Find people
-              </button>
-            )}
-        </span>
-      )}
-
-      {/* THE SENTENCE. `min-w-0 flex-1 truncate` — this is what gives way.
-          Turning "Why" off in the picker replaces it with the same empty
-          spacer an unscored row gets, so the identity keeps its width and the
-          chips stay right-aligned. */}
-      {rationale && showsWhy ? (
-        <span className="flex min-w-0 flex-1 items-baseline gap-1.5 overflow-hidden">
-          {fromResultEntity && (
-            <span className="shrink-0 text-[10px] uppercase tracking-wide text-muted-foreground/60">
-              About
-            </span>
-          )}
+        {findingPeople && (
           <span
-            className="min-w-0 truncate text-[11px] text-muted-foreground"
-            title={rationale}
+            data-prospect-finding-people
+            role="img"
+            aria-label={`Finding people at ${name}`}
+            className="inline-flex h-6 shrink-0 items-center gap-1 text-[11px] text-muted-foreground"
           >
-            {rationale}
-          </span>
-        </span>
-      ) : (
-        <span className="min-w-0 flex-1" />
-      )}
-
-      <span className="flex shrink-0 items-center gap-1.5">
-        {employees && (
-          <span className={cn(chipClass, 'hidden md:inline-flex')} title={`${employees} employees`}>
-            {employees}
+            <AgentOrb state="working" className="-my-1" />
+            Looking
           </span>
         )}
-
-        {peopleCount > 0 && (
+        {!findingPeople && knownOnly && peopleSearch && (
           <span
-            data-prospect-people-count
-            className={chipClass}
-            title={`${peopleCount} ${peopleCount === 1 ? 'person' : 'people'} found here, nested below`}
+            data-prospect-people-known
+            title={knownPeopleLines(peopleSearch).join('\n')}
+            className="hidden max-w-[180px] truncate text-[11px] text-muted-foreground lg:inline"
           >
+            {knownPeopleSummary(peopleSearch)}
+          </span>
+        )}
+        {/* A people run takes one more company while it works; any other search
+            has to finish first, so the button waits in its place. */}
+        {shows('fit_score') &&
+          !findingPeople &&
+          score !== null &&
+          score > 0 &&
+          peopleCount === 0 &&
+          actualStage !== 'dismissed' &&
+          !unresolved && (
+            <button
+              type="button"
+              data-prospect-find-people
+              disabled={findPeopleWaits}
+              title={findPeopleWaits ? 'You can do this when the search is done' : undefined}
+              aria-label={`Find people at ${name}`}
+              onClick={(e) => {
+                e.stopPropagation()
+                e.preventDefault()
+                emitProspectEntryAction('people', [itemId], {}, actionTarget)
+              }}
+              className="inline-flex h-6 items-center gap-1 rounded-full border border-dashed border-border px-2 text-[11px] text-muted-foreground transition-colors hover:border-foreground/30 hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:border-border disabled:hover:bg-transparent disabled:hover:text-muted-foreground"
+            >
+              <Users className="h-3 w-3" />
+              Find people
+            </button>
+          )}
+        {peopleCount > 0 && (
+          <span data-prospect-people-count className={chipClass}>
             {peopleCount} {peopleCount === 1 ? 'person' : 'people'}
           </span>
         )}
         {stage && stageChip(stage, item.published_at)}
 
-        {dismissedReason && (
-          <span
-            className={cn(chipClass, 'hidden max-w-[9rem] truncate md:inline-flex')}
-            title={`Dismissed: ${dismissedReason}`}
-          >
-            {dismissedReason}
-          </span>
-        )}
-
-        {/* Citation — the favicon of the page that surfaced this company. */}
-        {evidenceUrl && (
-          <a
-            href={evidenceUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            onClick={(e) => e.stopPropagation()}
-            title={`Surfaced by ${evidenceHost ?? evidenceUrl}`}
-            aria-label={`Open the source that surfaced this candidate (${evidenceHost ?? 'source'})`}
-            className="inline-flex h-5 w-5 items-center justify-center rounded-sm hover:bg-muted"
-          >
-            {evidenceHost ? (
-              <img
-                src={`https://www.google.com/s2/favicons?domain=${evidenceHost}&sz=32`}
-                alt=""
-                className="h-3.5 w-3.5 rounded-[2px]"
-                onError={(e) => {
-                  ;(e.currentTarget as HTMLImageElement).style.display = 'none'
-                }}
-              />
-            ) : (
-              <ExternalLink className="h-3 w-3 text-muted-foreground" />
-            )}
-          </a>
-        )}
-
-        {/* Hover actions. Dismissed rows cannot be dismissed again; saved rows
-            cannot be saved again; an unresolved row has no domain to promote. */}
+        <RowActions>
         {actualStage !== 'dismissed' && (
-          <RowIconButton
-            label="Dismiss"
-            onPress={() => emitProspectEntryAction('dismiss', [itemId], {}, actionTarget)}
-          >
+          <RowIconButton label="Dismiss" onPress={() => emitProspectEntryAction('dismiss', [itemId], {}, actionTarget)}>
             <X className="h-3.5 w-3.5" />
           </RowIconButton>
         )}
         {actualStage !== 'saved' && !unresolved && (
           <RowIconButton
-            /* SAVE keeps the company ON THE LIST — and the people found
-               beneath it. Nothing reaches the CRM until the list is
-               published (migration 259), which is why the label stopped
-               saying CRM. */
-            label="Save to list"
+            label="Save"
             className="hover:text-emerald-600 dark:hover:text-emerald-400"
             onPress={() => emitProspectEntryAction('save', [itemId], {}, actionTarget)}
           >
             <Check className="h-3.5 w-3.5" />
           </RowIconButton>
         )}
+        </RowActions>
       </span>
     </>
   )
@@ -2196,14 +1980,18 @@ function ProspectEntryRowBody({
 function ProspectPersonRowBody({
   item,
   displayProperties,
+  nested = false,
 }: {
   item: Record<string, unknown>
   displayProperties: string[]
+  /** Shown under the business they work at. */
+  nested?: boolean
 }) {
   const actionTarget = useProspectEntryActionTarget()
   const candidate = rowCandidate(item)
   const itemId = item.id as string
   const shows = (field: string) => displayProperties.includes(field)
+  const { noun } = useProspectListActivity()
   const stage = shows('stage') ? (item.stage as string | null | undefined) : null
   const actualStage = item.stage as string | null | undefined
 
@@ -2245,180 +2033,88 @@ function ProspectPersonRowBody({
 
   return (
     <>
-      {/* IDENTITY. Same width contract as the company row: a min-width floor
-          and `shrink` rather than `shrink-0`, so the name is the LAST thing to
-          give when the row runs out of room. */}
-      <span
-        data-prospect-identity
-        className="flex min-w-[7rem] shrink basis-[14rem] items-baseline gap-1.5 overflow-hidden"
-      >
-        <span
-          data-prospect-name
-          className={cn(
-            'min-w-0 truncate font-medium',
-            actualStage === 'dismissed' && 'text-muted-foreground',
-          )}
-          title={name}
-        >
+      <span data-prospect-identity className="flex max-w-[55%] shrink-0 items-baseline overflow-hidden">
+        <span data-prospect-name className={cn('min-w-0 truncate font-medium', actualStage === 'dismissed' && 'text-muted-foreground')} title={name}>
           {name}
         </span>
       </span>
-
-      {/* TITLE — the sentence-shaped cell, so it is what yields first. */}
-      {showTitle ? (
-        <span
-          className="min-w-0 flex-1 truncate text-[11px] text-muted-foreground"
-          title={title}
-        >
-          {title}
-        </span>
-      ) : (
-        <span className="min-w-0 flex-1" />
-      )}
+      <span className="min-w-0 flex-1 truncate text-[12.5px] text-muted-foreground" title={showTitle ? title : undefined}>
+        {showTitle ? title : ''}
+      </span>
 
       <span className="flex shrink-0 items-center gap-1.5">
-        {/* WHICH COMPANY. Shown on the People tab even when the view is scoped
-            to one account, because the tab is reachable unscoped and a person
-            row with no employer is the one thing this tab must never be. */}
-        {companyName && (
-          <span
-            className={cn(chipClass, 'hidden max-w-[10rem] truncate sm:inline-flex')}
-            title={companyName}
-          >
+        {/* A person standing on their own says where they work; under their
+            company that would only repeat the row above. */}
+        {companyName && !nested && (
+          <span className={cn(chipClass, 'hidden max-w-[10rem] truncate sm:inline-flex')} title={companyName}>
             {companyName}
           </span>
         )}
-
-        {/* IDENTITY GATE. Muted, never a warning colour — see the header. */}
         {needsReview && (
           <span
-            className={cn(chipClass, 'italic')}
-            title="We could not confirm this person currently works there — check before saving"
+            data-prospect-needs-check
+            className="inline-flex h-6 items-center whitespace-nowrap rounded-full border border-amber-500/40 bg-amber-500/10 px-2 text-[11px] text-amber-700 dark:text-amber-400"
+            title={NEEDS_CHECK_TEXT}
           >
-            verify
+            Check the {noun?.one ?? 'business'}
           </span>
         )}
-
-        {/* EMAIL STATE — A DOT, not the address.
-            Whether there is an email is what the row has to say (it decides
-            whether the sequence control beside it will work); the address
-            itself is forty characters of nothing anyone reads at 40px, and it
-            is on the panel a click away. So the row keeps the STATE at one
-            glyph's width and puts the address on the hover title, where a user
-            checking one row still gets it without the column of them costing
-            every other row its width. */}
-        <span
-          data-prospect-email={email ? 'present' : 'none'}
-          role="img"
-          aria-label={email ? `Email: ${email}` : 'No email found'}
-          title={email || 'No email found — LinkedIn only'}
-          className={cn(
-            'h-1.5 w-1.5 shrink-0 rounded-full',
-            email ? 'bg-emerald-500' : 'bg-muted-foreground/40',
-          )}
-        />
-
-        {/* SEQUENCED — derived at read time, never stored. `exited` says so
-            rather than reading as a live enrollment: on the one row where a
-            user decides whether to enroll someone again, "already in a
-            sequence" and "finished a sequence" are different answers. */}
+        {email && (
+          <span data-prospect-email="present" title={email} className="inline-flex items-center gap-1 text-[11px] text-muted-foreground">
+            <Mail aria-hidden className="h-3 w-3" />
+            Email
+          </span>
+        )}
         {sequenceState && (
           <span
             data-prospect-sequenced={sequenceState.status}
-            className={cn(
-              chipClass,
-              sequenceState.status === 'active' &&
-                'border-sky-500/40 bg-sky-500/10 text-sky-600 dark:text-sky-400',
-            )}
-            title={
-              sequenceState.status === 'active'
-                ? `Active in ${sequenceState.sequence_name}`
-                : `Finished ${sequenceState.sequence_name}`
-            }
+            className={cn(chipClass, sequenceState.status === 'active' && 'border-sky-500/40 bg-sky-500/10 text-sky-700 dark:text-sky-400')}
+            title={sequenceState.sequence_name}
           >
-            {sequenceState.status === 'active' ? 'Sequenced' : 'Sequenced (done)'}
+            {sequenceState.status === 'active' ? 'In a sequence' : 'Finished a sequence'}
           </span>
         )}
-
         {stage && stageChip(stage, item.published_at)}
 
-        {/* THE NAMESAKE GATE'S ESCAPE HATCH, inline on the row (§8). Save
-            keeps an unverified person on the list like anyone else; it is
-            PUBLISH that holds them back (the list publish skips them as
-            needs_review). So the question sits on a saved, unpublished,
-            unverified person and says what could not be proven — a hover ✓
-            that silently waived the gate is the failure the gate exists to
-            prevent. The page publishes that ONE person. */}
+        {/* "Add to Contacts" leaves an unchecked person out, so adding this one
+            anyway is a press of its own. */}
         {needsReview && actualStage === 'saved' && !published && (
-          <span
+          <button
+            type="button"
             data-prospect-publish-anyway
-            className="flex shrink-0 items-center gap-1.5 rounded-md border border-border bg-background px-2 py-0.5 text-[11px]"
+            title={NEEDS_CHECK_TEXT}
+            className="inline-flex h-6 shrink-0 items-center rounded-full bg-foreground px-2.5 text-[11px] font-medium text-background hover:bg-foreground/90 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+            onClick={(e) => {
+              e.stopPropagation()
+              e.preventDefault()
+              emitProspectEntryAction('save', [itemId], { confirmUnverified: true }, actionTarget)
+            }}
           >
-            <span className="text-muted-foreground">
-              {`Could not verify at ${companyName || 'this company'}.`}
-            </span>
-            <button
-              type="button"
-              title="The list publish held this person back — write them to your CRM anyway"
-              className="rounded px-1 font-medium text-foreground hover:bg-muted"
-              onClick={(e) => {
-                e.stopPropagation()
-                e.preventDefault()
-                emitProspectEntryAction('save', [itemId], { confirmUnverified: true }, actionTarget)
-              }}
-            >
-              Publish anyway
-            </button>
-          </span>
+            Add anyway
+          </button>
         )}
 
-        {/* ADD TO SEQUENCE — Save-then-enroll, one gesture (§8). Disabled with
-            the reason ON it when there is no email: sequences send email, and
-            a control that opened a dialog only to have the enrollment skip the
-            person with `no_email` would report the truth too late. */}
-        {actualStage !== 'dismissed' && !sequenceState && (
-          email ? (
-            <RowIconButton
-              label="Add to sequence"
-              onPress={() => emitProspectEntryAction('sequence', [itemId], {}, actionTarget)}
-            >
-              <Send className="h-3.5 w-3.5" />
-            </RowIconButton>
-          ) : (
-            <span
-              title="No email address — sequences send email, so this person cannot be enrolled"
-              aria-label="Cannot add to sequence: no email address"
-              className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-muted-foreground/40 opacity-0 group-hover:opacity-100"
-            >
-              <Send className="h-3.5 w-3.5" />
-            </span>
-          )
+        <RowActions>
+        {actualStage !== 'dismissed' && !sequenceState && email && (
+          <RowIconButton label="Add to a sequence" onPress={() => emitProspectEntryAction('sequence', [itemId], {}, actionTarget)}>
+            <Send className="h-3.5 w-3.5" />
+          </RowIconButton>
         )}
-
-        {/* Dismiss works exactly as it does on a company row — the entry is a
-            row on this list either way. */}
         {actualStage !== 'dismissed' && (
-          <RowIconButton
-            label="Dismiss"
-            onPress={() => emitProspectEntryAction('dismiss', [itemId], {}, actionTarget)}
-          >
+          <RowIconButton label="Dismiss" onPress={() => emitProspectEntryAction('dismiss', [itemId], {}, actionTarget)}>
             <X className="h-3.5 w-3.5" />
           </RowIconButton>
         )}
-
-        {/* SAVE keeps the person — and their company — on the list. Nothing
-            reaches the CRM until the list is published (migration 259), so an
-            unverified person saves like anyone else; the gate is asked at
-            publish time, above. */}
         {actualStage !== 'saved' && (
           <RowIconButton
-            label="Save to list"
+            label="Save"
             className="hover:text-emerald-600 dark:hover:text-emerald-400"
             onPress={() => emitProspectEntryAction('save', [itemId], {}, actionTarget)}
           >
             <Check className="h-3.5 w-3.5" />
           </RowIconButton>
         )}
+        </RowActions>
       </span>
     </>
   )
@@ -2960,7 +2656,7 @@ function PropertyCell({ item, property, entityType, onPatch, pickerContext, canE
     case 'stage': {
       const stage = item.stage as string | null | undefined
       if (!stage) return null
-      return <span className={chipClass}>{PROSPECT_STAGE_LABELS[stage] ?? stage}</span>
+      return stageChip(stage, item.published_at)
     }
     case 'kind': {
       const kind = item.kind as string | null | undefined

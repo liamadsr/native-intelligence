@@ -26,7 +26,7 @@
  * run parked on a question is not making progress, and a pulse promising it
  * would be the one place this row actively lies.
  */
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 
@@ -162,18 +162,19 @@ describe('prospect_list row — the chips the card used to carry', () => {
 
   it('counts candidates from entry_counts, which is not a column', async () => {
     await render(list())
-    expect(text()).toContain('11 candidates')
+    expect(text()).toContain('11 found')
   })
 
-  it('agrees with its own noun on a single candidate', async () => {
+  it('says one the same way', async () => {
     await render(list({ entry_counts: { total: 1, saved: 0, saved_people: 0 } }))
-    expect(text()).toContain('1 candidate')
-    expect(text()).not.toContain('1 candidates')
+    expect(container.querySelector('[data-prospect-list-candidates]')?.textContent).toBe('1 found')
   })
 
-  it('says so when a list has nothing in it yet', async () => {
+  it('counts nothing on a list with nothing in it: the search chip says why', async () => {
     await render(list({ entry_counts: { total: 0, saved: 0, saved_people: 0 } }))
-    expect(text()).toContain('No candidates')
+    expect(container.querySelector('[data-prospect-list-candidates]')).toBeNull()
+    expect(text()).not.toContain('0 found')
+    expect(runChip()?.textContent).toBe('Not searched yet')
   })
 
   /**
@@ -208,35 +209,58 @@ describe('prospect_list row — the chips the card used to carry', () => {
 })
 
 describe('prospect_list row — the last run', () => {
+  // "today" and "9 days ago" count calendar days, so the clock is held at noon.
+  const NOW = new Date(2026, 11, 30, 12)
+  const daysAgo = (days: number, hour = 9) => new Date(2026, 11, 30 - days, hour).toISOString()
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'], now: NOW })
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
   it('reads the run out of the EMBEDDED ARRAY PostgREST returns', async () => {
-    await render(withRun(list(), run()))
-    expect(text()).toContain('12 new')
-    expect(text()).toContain('1h ago')
+    await render(withRun(list(), run({ finished_at: daysAgo(0) })))
+    expect(runChip()?.textContent).toBe('12 new, today')
   })
 
   it('is honest when the last run admitted nothing', async () => {
-    await render(withRun(list(), run({ progress: { new: 0 } })))
-    expect(text()).toContain('Nothing new')
+    await render(withRun(list(), run({ progress: { new: 0 }, finished_at: daysAgo(9) })))
+    expect(runChip()?.textContent).toBe('Nothing new, 9 days ago')
   })
 
-  it('renders no run chip at all for a list that has never been run', async () => {
+  it('counts calendar days: late last night is yesterday', async () => {
+    await render(withRun(list(), run({ finished_at: daysAgo(1, 23) })))
+    expect(runChip()?.textContent).toBe('12 new, yesterday')
+  })
+
+  it('says a list has not been searched yet', async () => {
     await render(list())
-    expect(runChip()).toBeNull()
-    expect(text()).not.toContain('Nothing new')
+    expect(runChip()?.textContent).toBe('Not searched yet')
+    expect(runChip()?.getAttribute('data-prospect-list-run')).toBe('none')
   })
 
-  /** budget_exhausted is an OUTCOME, not a failure (§9): the run kept every
-   *  partial result, so "Stopped early" sits BESIDE the count, not in place of it. */
-  it('marks a capped run without hiding what it found', async () => {
-    await render(withRun(list(), run({ status: 'budget_exhausted' })))
-    expect(text()).toContain('Stopped early')
-    expect(text()).toContain('12 new')
+  /** budget_exhausted is an OUTCOME, not a failure (§9): it says the money it
+   *  stopped at, and what it found stays counted beside it. */
+  it('says what a capped run stopped at without hiding what the list holds', async () => {
+    await render(withRun(list(), run({ status: 'budget_exhausted', spent_dollars: '2.000000', finished_at: daysAgo(0) })))
+    expect(runChip()?.textContent).toBe('Stopped at $2, today')
+    expect(text()).toContain('11 found')
+
+    // The cost arrives as a string with six decimals; it reads as money.
+    await render(withRun(list(), run({ status: 'budget_exhausted', spent_dollars: '1.996000', finished_at: daysAgo(0) })))
+    expect(runChip()?.textContent).toBe('Stopped at $2, today')
+    await render(withRun(list(), run({ status: 'budget_exhausted', finished_at: daysAgo(0) })))
+    expect(runChip()?.textContent).toBe('Stopped at $0.42, today')
   })
 
-  it('says failed plainly rather than printing a count', async () => {
-    await render(withRun(list(), run({ status: 'failed' })))
-    expect(text()).toContain('Failed')
-    expect(text()).not.toContain('12 new')
+  it('says a broken or stopped run plainly rather than printing a count', async () => {
+    await render(withRun(list(), run({ status: 'failed', finished_at: daysAgo(2) })))
+    expect(runChip()?.textContent).toBe('Broke off, 2 days ago')
+
+    await render(withRun(list(), run({ status: 'canceled', finished_at: daysAgo(2) })))
+    expect(runChip()?.textContent).toBe('Stopped, 2 days ago')
   })
 })
 
@@ -245,7 +269,7 @@ describe('prospect_list row — liveness', () => {
     await render(withRun(list(), run({ status: 'running', finished_at: null })))
     expect(glyph()?.getAttribute('data-prospect-list-live')).toBe('true')
     expect(runChip()?.getAttribute('data-prospect-list-run')).toBe('live')
-    expect(text()).toContain('Finding…')
+    expect(text()).toContain('Searching')
   })
 
   /**
@@ -263,7 +287,7 @@ describe('prospect_list row — liveness', () => {
       publishProspectListLive(new Set(['list-1']))
     })
     expect(glyph()?.getAttribute('data-prospect-list-live')).toBe('true')
-    expect(text()).toContain('Finding…')
+    expect(text()).toContain('Searching')
     expect(text()).not.toContain('Nothing new')
   })
 
@@ -297,7 +321,7 @@ describe('prospect_list row — liveness', () => {
   it('does not pulse for a run parked on a question', async () => {
     await render(withRun(list(), run({ status: 'needs_input', finished_at: null })))
     expect(glyph()?.getAttribute('data-prospect-list-live')).toBe('false')
-    expect(text()).not.toContain('Finding…')
+    expect(text()).not.toContain('Searching')
   })
 })
 
@@ -305,7 +329,7 @@ describe('prospect_list row — the display-property picker means what it says',
   it('renders exactly the default four cells', async () => {
     await render(withRun(list(), run()))
     expect(text()).toContain('Customers')
-    expect(text()).toContain('11 candidates')
+    expect(text()).toContain('11 found')
     expect(text()).toContain('5 saved')
     expect(text()).toContain('12 new')
     // Not in the default set.
@@ -316,7 +340,7 @@ describe('prospect_list row — the display-property picker means what it says',
     await render(withRun(list({ status: 'archived' }), run()), [])
     // The name is the fixed skeleton — a row without it is unclickable.
     expect(nameEl().textContent).toBe('Customers like us')
-    expect(text()).not.toContain('Customers like us candidates')
+    expect(text()).not.toContain('found')
     expect(container.querySelector('[data-prospect-list-purpose]')).toBeNull()
     expect(container.querySelector('[data-prospect-list-candidates]')).toBeNull()
     expect(container.querySelector('[data-prospect-list-saved]')).toBeNull()

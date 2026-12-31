@@ -24,24 +24,13 @@ import { NextResponse } from 'next/server'
 import { requireWorkspace } from '@/lib/api-auth'
 import { serverError } from '@/lib/api-errors'
 import { readMonthlySpend } from '@/lib/prospecting/run-shared'
-import { PROSPECTING_MONTHLY_CAP_DOLLARS } from '@/lib/prospecting/spend'
+import { nextMonthStartIso, PROSPECTING_MONTHLY_CAP_DOLLARS } from '@/lib/prospecting/spend'
 
 export interface ProspectingSpendResponse {
   month_spent_dollars: number
   cap_dollars: number
   /** When the window rolls over: the first instant of the next UTC month. */
   resets_at: string
-}
-
-/**
- * The first instant of the UTC month AFTER the one containing `now`.
- *
- * `Date.UTC` normalizes month 12 into January of the next year, so December
- * needs no special case. UTC to match `monthStartIso` — a ceiling shared by a
- * workspace cannot roll over in one member's timezone.
- */
-function nextMonthStartIso(now: Date): string {
-  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)).toISOString()
 }
 
 export async function GET() {

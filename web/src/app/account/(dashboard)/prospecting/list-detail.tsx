@@ -1,57 +1,28 @@
 'use client'
 
 /**
- * One prospect list (§10, Page 3).
+ * One prospect list: its rows, what is being looked for right now, and
+ * everything that can be done with either.
  *
- * Bespoke header, shared body. The header carries what views cannot: the list
- * name, an ICP summary chip that opens the editable ICP panel, the stage bar,
- * hand-add-by-domain, and the selection bar for Save / Dismiss. The body is
- * `<UnifiedViewLayout entityType="prospect_list_entry">` scoped to this list,
- * which buys saved views, filters, sort, display properties and list/board
- * layout with no new code.
- *
- * SCOPING is `scopeFilters` + `viewScope` (Package 2's `prospectListScopeFilters`):
- * `list_id` is a real column, so the generic `eq` path restricts the view with
- * no new engine seam, and the scoped `viewScope` keeps saved views made inside
- * one list out of every other list's picker.
- *
- * WHY THE SELECTION BAR IS HERE and not in `unified-view-layout`: `save_to_crm`
- * and `dismiss` both need per-row outcomes the generic `{success, failed}` bulk
- * endpoint cannot express — Save reports created/already-saved/no-domain PER
- * ENTRY, and Dismiss must collect a REASON first (two of which suppress
- * workspace-wide). `onBulkSelectionChange` hands the parent the selection plus
- * `onClear`, which is exactly the seam for owning both.
- *
- * PR 4 ADDS the run surface (§9): a Find button gated on liveness, the confirm
- * dialog, the polled progress rail, the terminal outcome banner, the skipped
- * ledger and the run-history popover. The poll ALSO refetches the entry list on
- * every tick, which is what makes "results stream in as each round commits"
- * true rather than aspirational.
- *
- * THE STAGE TABS (All · Saved · Needs review · Dismissed) live in the views'
- * own tab row, beside this list's custom views, as baseline navigation — the
- * shape the Actions list gives "All issues / Assigned to me" (Liam,
- * 2026-09-06: "those could just be the default views"). This page owns which
- * tab is in force and pushes its narrowing alongside the list scope — `stage`
- * and `identity_state` are real filterable columns, so no engine seam is
- * needed — and stands the tab down while a custom view is open. "Still on the
- * list" (no dismissed rows) is the server's default, so a custom view inherits
- * it unless it names `stage` itself. See @/lib/views/prospect-stage-tabs.
+ * The rows are the shared views layout scoped to this list, so saved views,
+ * filters, sorting and the board come with it. The stage tabs sit in its own
+ * tab row; this page owns which one is on. The search itself (one press, or a
+ * run on picked rows) is `useListSearch`, said in one banner over the rows.
  */
 
 import { PageTitle } from '@/components/views/page-title'
 import { forwardRef, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Check,
-  ChevronRight,
   History,
   Loader2,
   Plus,
-  Search,
   Send,
+  Gauge,
+  MessageCircle,
   Settings2,
-  Target,
-  Sparkles,
+  SlidersHorizontal,
+  Telescope,
   Trash2,
   Users,
   X,
@@ -59,12 +30,9 @@ import {
 import { toast } from '@/lib/toast'
 import { Button, type ButtonProps } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
-import { Input } from '@/components/ui/input'
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
-  DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet'
@@ -83,18 +51,19 @@ import {
   type Icp,
   type ProspectDismissedReason,
   type ProspectEntryKind,
+  type PressRequest,
   type ProspectListEntryRow,
 } from '@/lib/prospecting/types'
 import { ViewHeader } from '../views/view-header'
 import { CardHeaderSlotsProvider, useCardHeaderSlots } from '@/components/chat-cards/card-header-slot'
 import { CARD_HEADER_ICON_BUTTON, CARD_HEADER_PILL_BUTTON } from '@/components/chat-cards/card-header-button'
 import { EntityIcon } from '@/components/entities/entity-icon'
+import { OwnProperties } from '@/components/views/window-properties'
 import { CompanyDetailPanel } from '../views/company-detail-panel'
 import { ContactDetailPanel } from '../views/contact-detail-panel'
 import { DetailBreadcrumbHeader } from '../views/detail-breadcrumb-header'
 import { DismissReasonDialog } from './dismiss-reason-dialog'
 import { EntryPanel } from './entry-panel'
-import { FindDialog } from './find-dialog'
 import { PeopleDialog } from './people-dialog'
 import {
   defaultProspectStageTab,
@@ -103,34 +72,34 @@ import {
 } from '@/lib/views/prospect-stage-tabs'
 import { IcpEditor } from './icp-editor'
 import { RunHistoryPanel } from './run-history'
-import { useSpend } from './spend-meter'
-import { RunOutcome } from './run-outcome'
-import { RunRail } from './run-rail'
-import { useRunPoll } from './use-run-poll'
-import { useActiveRuns } from './use-active-runs'
-import { askAboutList } from './start-event'
+import { CantRun, buttonIsOff } from './cant-run'
+import { askAboutList } from './chat-events'
+import { ListSearchBanner } from './list-search-banner'
+import { FIELD, LINE, MAIN_BUTTON, SMALL_QUIET } from './look'
+import { NothingFound } from './nothing-found'
+import { GhostRows } from './press-banner'
+import { pressCost } from './search-box'
+import { useListSearch } from './use-list-search'
+import { CANT_RUN_CODES, usePress } from './use-press'
 import { publishProspectingSelection } from './selection-context'
 import { useScoutActivity } from './scout-activity'
 import { SaveStoryBanner, type SaveStory } from './save-story'
 import {
   NO_EMAIL_REASON,
   hasAccountCard,
-  readProgress,
   summarizeSaveResult,
 } from './ui-helpers'
 import { SequenceFlowSurface, useSequenceFlow } from './sequence-actions'
-import {
-  MAX_ENTRIES_PER_TARGETED_RUN,
-} from '@/lib/prospecting/spend'
+import { ESTIMATED_ACCOUNT_CARD_DOLLARS, MAX_ENTRIES_PER_TARGETED_RUN } from '@/lib/prospecting/spend'
+import { emptyIcp } from '@/lib/prospecting/icp'
+import { icpForRequest } from '@/lib/prospecting/press-request'
+import { widerSearches, type WiderSearch } from '@/lib/prospecting/press-view'
+import { NEEDS_CHECK_TEXT, countOf, dollars, listNameFor, nounOf, placeIn } from '@/lib/prospecting/words'
 import { fitScoreWord } from '@/lib/prospecting/fit-display'
-import {
-  ProspectListActivityContext,
-  type ProspectListActivity,
-} from '@/lib/prospecting/list-activity'
+import { ProspectListActivityContext } from '@/lib/prospecting/list-activity'
 import { announceProspectListChanged } from '@/lib/prospecting/list-events'
 import {
   addEntryByDomain,
-  cancelRun,
   errorCode,
   errorMessage,
   fetchList,
@@ -142,7 +111,6 @@ import {
   saveEntries,
   startRun,
   type ListDetailPayload,
-  type RunPayload,
   type SaveResult,
   type SequencedMap,
 } from './api'
@@ -160,6 +128,9 @@ function refreshEntries() {
 /** One stable empty array, so "no selection" does not allocate a new identity
  *  on every render and invalidate everything memoized on it. */
 const EMPTY_IDS: string[] = []
+
+const MENU_ITEM =
+  'flex min-h-8 w-full items-center gap-2.5 rounded-xl px-2.5 text-left text-[13.5px] outline-none transition-colors hover:bg-foreground/[0.05] focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 dark:hover:bg-foreground/[0.07] [&_svg]:size-3.5 [&_svg]:shrink-0 [&_svg]:text-muted-foreground'
 
 function parseIcp(raw: unknown): Icp | null {
   return raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Icp) : null
@@ -259,12 +230,15 @@ const HeaderControl = forwardRef<HTMLButtonElement, ButtonProps & { inCard: bool
 export function ListDetail({
   listId,
   onBack,
+  onAskAgain,
   onNameLoaded,
   onOpenSequence,
 }: {
   listId: string
   /** Breadcrumb back to the index — a real history step. */
   onBack: () => void
+  /** The search page again, with this search in the box or an empty one. */
+  onAskAgain?: (request: PressRequest | null) => void
   /** Deep links arrive with the placeholder name 'Prospect list'; called once
    *  the real name is known so the tab label and Recently viewed adopt it. */
   onNameLoaded?: (name: string) => void
@@ -295,6 +269,7 @@ export function ListDetail({
   const [icpOpen, setIcpOpen] = useState(false)
   const [icpDraft, setIcpDraft] = useState<Icp | null>(null)
   const [icpSaving, setIcpSaving] = useState(false)
+  const [icpError, setIcpError] = useState<string | null>(null)
 
   const [addOpen, setAddOpen] = useState(false)
   /** The header's settings popover (Liam, 2026-09-05: "add a settings button
@@ -335,8 +310,7 @@ export function ListDetail({
    * pressed nothing, and there is no toast to miss because there was never a
    * gesture to attach one to.
    *
-   * ONE story at a time, newest wins, dismissible — the same contract
-   * `dismissedOutcomeId` gives a run's outcome banner. Both origins (this page
+   * ONE story at a time, newest wins, dismissible. Both origins (this page
    * and Scout) write the same shape, so the sentence a user reads is the same
    * sentence either way.
    */
@@ -387,15 +361,10 @@ export function ListDetail({
    */
   const [sequenced, setSequenced] = useState<SequencedMap>({})
 
-  // ── Run surface (§9) ──
-  const [findOpen, setFindOpen] = useState(false)
+  // ── Searching ──
   const [starting, setStarting] = useState(false)
-  const [alreadyRunning, setAlreadyRunning] = useState(false)
-  const [canceling, setCanceling] = useState(false)
-  /** Set once the user dismisses a terminal run's banner. Keyed by run id so a
-   *  NEW run's outcome always shows: dismissing round 1's result must not
-   *  swallow round 2's (§9, dismiss-while-running). */
-  const [dismissedOutcomeId, setDismissedOutcomeId] = useState<string | null>(null)
+  /** The server wouldn't start one: what is in the way, under the banner. */
+  const [refused, setRefused] = useState(false)
   /**
    * THE STAGE TAB the user picked — All · Saved · Needs review · Dismissed,
    * drawn by the shared views toolbar beside this list's custom views (see
@@ -437,19 +406,6 @@ export function ListDetail({
    */
   const kind: ProspectEntryKind = effectiveStage === 'needs_review' ? 'person' : 'company'
   const [peopleOpen, setPeopleOpen] = useState(false)
-  /** Bumped whenever a run settles, so an open history popover refreshes. */
-  const [historyKey, setHistoryKey] = useState(0)
-  /**
-   * The workspace's monthly ceiling, re-read on the SAME key the run history
-   * uses — a run settling is exactly the event that moves this number, and it
-   * is the moment the Find dialog is most likely to be opened again.
-   *
-   * The dialog and the `monthly_cap` outcome both read it. A null (loading, or
-   * a failed read) gates nothing and drops the date clause: the server owns the
-   * refusal either way, and a client-side "no" invented by a footnote that
-   * would not load is worse than no footnote.
-   */
-  const { spend } = useSpend(historyKey)
 
   /**
    * WHAT SCOUT IS DOING TO THIS LIST (C2/C3), published by the chat panel
@@ -481,7 +437,7 @@ export function ListDetail({
       setStagePick((prev) => prev ?? defaultProspectStageTab(payload.entry_counts))
       setLoadError(null)
     } catch (err) {
-      setLoadError(errorMessage(err, 'Could not load this list'))
+      setLoadError(errorMessage(err, 'This list didn’t load.'))
     } finally {
       setLoading(false)
     }
@@ -533,88 +489,14 @@ export function ListDetail({
     return () => publishProspectSequenced({})
   }, [sequenced, inChatCard])
 
-  // The 3s poll (§9). `onTick` refetches the list detail AND nudges the shared
-  // views layout, so each round's candidates appear as the engine commits them
-  // rather than after a four-minute blank screen.
+  // Every three seconds while something runs, the rows and the counts are read
+  // again, so what is found shows up as it is found.
   const onPollTick = useCallback(() => {
     refreshEntries()
     void load()
   }, [load])
-  const runPoll = useRunPoll({ listId, onTick: onPollTick })
-  const run = runPoll.run
-  const runLive = runPoll.isLive
-  /** For the rows (ProspectListActivityContext): is anything live, is it the
-   *  profile run (the one that scores the unscored rows), and — for a people
-   *  run — which companies it is searching, so those rows draw the orb in
-   *  place of Find people. The page draws no rail for a people run; the rows
-   *  are the rail (Liam, 2026-09-06). */
-  const activity = useMemo<ProspectListActivity>(
-    () => ({
-      runLive,
-      profiling: runLive && run?.kind === 'account_card',
-      findingPeople:
-        runLive && run?.kind === 'people'
-          ? {
-              ids: new Set(run.target_entry_ids ?? []),
-              since: run.started_at ?? run.created_at,
-            }
-          : null,
-    }),
-    [runLive, run?.kind, run?.target_entry_ids, run?.started_at, run?.created_at],
-  )
-  const runProgress = useMemo(() => readProgress(run?.progress), [run?.progress])
-
-  /**
-   * ADOPT A RUN SOMEONE ELSE STARTED (§B5b).
-   *
-   * `useRunPoll` resumes an unknown live run at MOUNT and never again — which
-   * was complete when the only way to start one was to press a button on this
-   * very page. Scout now starts runs from the chat strip beside this list
-   * without unmounting anything, so without this the rail would stay blank for
-   * the entire run and the Find button would stay enabled over a live run.
-   *
-   * `track` rather than `adopt`: the feed re-reports the same run every 5s, and
-   * overwriting the 3s poll's fresher progress with the feed's staler copy
-   * would make the rail tick backwards twice a minute. `track` is a no-op once
-   * the poll owns the run.
-   *
-   * AND NOT OVER A RUN THE USER OPENED. `track`'s own guard only knows the run
-   * the poll is following, so once the user picks a past run out of the history
-   * popover (`onOpenRun` → `adopt`), the feed's next fresh object — a new
-   * reference every 5s — would pass that guard and yank the rail back to the
-   * live run, over and over. That pick is PINNED (`pinnedRunIdRef`) and the
-   * feed leaves it alone.
-   *
-   * BUT A RUN THAT MERELY SETTLED ON SCREEN YIELDS. Discovery hands off to the
-   * profile run by itself the moment it finishes, so the common case is: the
-   * poll follows discovery to `completed`, the outcome banner shows, and five
-   * seconds later the feed reports the profile run — live, scoring the rows
-   * the user is looking at. That run MUST take the rail (and the entry
-   * refetch that rides on the poll), or the list sits on a stale outcome with
-   * dashes while 50 scores land unseen. Seen live on 2026-09-06.
-   */
-  const activeRuns = useActiveRuns({ enabled: true })
-  const agentRun = activeRuns.byListId.get(listId) ?? null
-  const trackRun = runPoll.track
-  /** The terminal run the user opened from history, if any — the one settled
-   *  run the feed may not replace. Cleared by the next adoption. */
-  const pinnedRunIdRef = useRef<string | null>(null)
-  useEffect(() => {
-    if (!agentRun) return
-    if (run && !run.is_live && pinnedRunIdRef.current === run.id) return
-    pinnedRunIdRef.current = null
-    trackRun(agentRun)
-  }, [agentRun, run, trackRun])
-
-  // A settled run refreshes the history popover once. `runLive` going false is
-  // the edge; the run id is in the deps so two runs in a row each fire.
-  const settledRunRef = useRef<string | null>(null)
-  useEffect(() => {
-    if (!run || run.is_live) return
-    if (settledRunRef.current === run.id) return
-    settledRunRef.current = run.id
-    setHistoryKey((k) => k + 1)
-  }, [run])
+  const search = useListSearch({ listId, onTick: onPollTick, onGone: onBack })
+  const { live: runLive, activity, follow, refresh: refreshSearch, loadReady } = search
 
   // Report the real name exactly once per value — the parent re-navigates to
   // the same location on each call, and reporting an unchanged name would push
@@ -638,6 +520,12 @@ export function ListDetail({
   }, [openEntry])
 
   const icp = useMemo(() => parseIcp(detail?.list.icp), [detail?.list.icp])
+  const noun = useMemo(() => nounOf(icp?.target.description.trim() || detail?.list.name), [icp, detail?.list.name])
+  const rowActivity = useMemo(() => ({ ...activity, noun }), [activity, noun])
+  const reason = search.ready?.reason ?? null
+  const off = buttonIsOff(reason)
+  /** Searches run on the person's own plan. */
+  const free = search.ready?.own_plan === true
   const counts = detail?.entry_counts
   const total = counts?.total ?? 0
 
@@ -786,62 +674,55 @@ export function ListDetail({
 
   // ── ICP panel ──
   const openIcp = () => {
-    setIcpDraft(icp)
+    setIcpDraft(icp ?? emptyIcp())
+    setIcpError(null)
     setIcpOpen(true)
   }
 
-  const commitIcp = async () => {
-    if (!icpDraft) return
+  const saveIcp = async (next: Icp, name?: string): Promise<boolean> => {
     setIcpSaving(true)
+    setIcpError(null)
     try {
-      const result = await patchList(listId, { icp: icpDraft })
+      const save = (body: Parameters<typeof patchList>[1]) => patchList(listId, body)
+      const result = await save({ icp: next, ...(name ? { name } : {}) }).catch((err) => {
+        // Another list has the name: the search matters, the name doesn't.
+        if (name && errorCode(err) === 'LIST_NAME_TAKEN') return save({ icp: next })
+        throw err
+      })
       setDetail((prev) => (prev ? { ...prev, list: result.list } : prev))
-      setIcpOpen(false)
-      // Be honest about the version bump rather than drifting every entry
-      // badge on a no-op edit — the server only bumps when the normalized ICP
-      // actually differs.
-      toast.success(
-        result.icp_version_bumped
-          ? `ICP saved — entries found before this edit are on version ${result.list.icp_version - 1}`
-          : 'ICP saved',
-      )
+      if (name) announceProspectListChanged({ id: listId, name: result.list.name })
+      return true
     } catch (err) {
-      toast.error(errorMessage(err, 'Could not save the ICP'))
+      setIcpError(errorMessage(err, 'That didn’t save. Try again.'))
+      return false
     } finally {
       setIcpSaving(false)
     }
   }
 
-  // ── Runs (§9) ──
-  /**
-   * Start a run. A 409 `RUN_ALREADY_LIVE` is the one-live-run-per-list index
-   * doing its job on a double-press — the dialog says "Already running" and we
-   * ATTACH to whatever is in flight (`refresh` re-probes the newest run),
-   * rather than rendering the red error a raw 409 would otherwise produce.
-   */
-  const beginRun = useCallback(
-    async () => {
-      setStarting(true)
-      setAlreadyRunning(false)
-      try {
-        const started = await startRun(listId)
-        runPoll.adopt(started)
-        setDismissedOutcomeId(null)
-        setFindOpen(false)
-      } catch (err) {
-        if (errorCode(err) === 'RUN_ALREADY_LIVE') {
-          setAlreadyRunning(true)
-          await runPoll.refresh()
-          setFindOpen(false)
-        } else {
-          toast.error(errorMessage(err, 'Could not start the run'))
-        }
-      } finally {
-        setStarting(false)
-      }
-    },
-    [listId, runPoll],
-  )
+  // ── Searching ──
+  /** One press on this list: find more, score them, look up people. */
+  const {
+    pressing,
+    error: pressError,
+    press: pressFindClients,
+  } = usePress({
+    onStarted: useCallback(() => {
+      setIcpOpen(false)
+      setRefused(false)
+      void refreshSearch()
+    }, [refreshSearch]),
+    onRefused: useCallback(() => {
+      setIcpOpen(false)
+      setRefused(true)
+      loadReady()
+    }, [loadReady]),
+  })
+  const keepLooking = () => pressFindClients({ list_id: listId })
+  const goOn = () => pressFindClients({ list_id: listId, mode: 'continue' })
+  const searchWith = async (next: Icp, name?: string) => {
+    if (await saveIcp(next, name)) await keepLooking()
+  }
 
   /**
    * Start an `account_card` or `people` run over an explicit selection.
@@ -854,10 +735,8 @@ export function ListDetail({
    * 400, so a 60-company selection runs the first 50 and says so instead of
    * failing.
    *
-   * The 409 branch is identical to `beginRun`'s, and deliberately: the
-   * one-live-run-per-list index does not care which kind is in flight, so
-   * pressing Research while a discovery run is still settling has to attach
-   * rather than paint an error.
+   * One search at a time on a list: when something is running already, the page
+   * shows that one.
    */
   const beginTargetedRun = useCallback(
     async (
@@ -870,44 +749,35 @@ export function ListDetail({
       if (entryIds.length === 0) return
       const ids = entryIds.slice(0, MAX_ENTRIES_PER_TARGETED_RUN)
       setStarting(true)
-      setAlreadyRunning(false)
       try {
-        const started = await startRun(listId, { kind, entryIds: ids })
-        runPoll.adopt(started)
-        setDismissedOutcomeId(null)
+        follow(await startRun(listId, { kind, entryIds: ids }))
         setPeopleOpen(false)
         if (!opts?.keepSelection) selection?.onClear()
       } catch (err) {
         if (errorCode(err) === 'RUN_ALREADY_LIVE') {
-          setAlreadyRunning(true)
-          await runPoll.refresh()
+          await refreshSearch()
           setPeopleOpen(false)
+        } else if (CANT_RUN_CODES[errorCode(err) ?? '']) {
+          setPeopleOpen(false)
+          setRefused(true)
+          loadReady()
         } else {
-          toast.error(errorMessage(err, 'Could not start the run'))
+          toast.error(errorMessage(err, 'That didn’t start. Try again.'))
         }
       } finally {
         setStarting(false)
       }
     },
-    [listId, runPoll, selection],
+    [listId, follow, refreshSearch, loadReady, selection],
   )
 
-  /** Resume/Retry from the outcome banner re-runs the SAME kind of run: a
-   *  stopped profile or people run goes again over its own targets (leaving
-   *  the table selection as it is), never as a fresh discovery run. A targeted
-   *  run that carries no targets cannot be re-run, and says so. */
-  const rerunOutcome = useCallback(
-    async (settled: RunPayload) => {
-      if (settled.kind !== 'account_card' && settled.kind !== 'people') return beginRun()
-      const targets = settled.target_entry_ids ?? []
-      if (targets.length === 0) {
-        toast.error('This run has no companies to run again. Select them and start it from the list.')
-        return
-      }
-      return beginTargetedRun(settled.kind, targets, { keepSelection: true })
-    },
-    [beginRun, beginTargetedRun],
-  )
+  /** The same run over its own rows, whatever is ticked in the list now. */
+  const runAgain = () => {
+    const { run } = search
+    if (!run) return
+    if (run.kind === 'discover') void keepLooking()
+    else void beginTargetedRun(run.kind, run.target_entry_ids ?? [], { keepSelection: true })
+  }
 
   /**
    * The rows the list is currently showing, in order, as the shared views
@@ -991,22 +861,7 @@ export function ListDetail({
     [beginTargetedRun, scopedTargets.people, detail?.list.people_per_company, listId],
   )
 
-  const requestCancel = useCallback(async () => {
-    if (!run) return
-    setCanceling(true)
-    try {
-      // The route returns `canceling`, not `canceled`: the engine settles it
-      // once it stops between steps, and the poll observes that. Results are
-      // kept either way, which is what the copy promises.
-      runPoll.adopt(await cancelRun(run.id))
-      toast.success('Cancelling — results are kept')
-    } catch (err) {
-      toast.error(errorMessage(err, 'Could not cancel the run'))
-    } finally {
-      setCanceling(false)
-    }
-  }, [run, runPoll])
-
+  const stopSearch = () => void search.stop().catch((err) => toast.error(errorMessage(err, 'That didn’t stop. Try again.')))
 
   // ── Hand-add by domain ──
   const commitAdd = async () => {
@@ -1020,16 +875,17 @@ export function ListDetail({
         // NOT an error: this is dedup layer 2 doing its job (§6). Say what is
         // true — the candidate is already here — and keep the input open so a
         // second paste is one keystroke away.
-        setAddNotice('Already on this list')
+        setAddNotice('It’s already on this list')
       } else {
         setAddDomain('')
         setAddOpen(false)
-        toast.success('Added to the list')
+        // It gets its score like the rest. While a search runs it waits for the Score button.
+        if (!runLive && !off) void beginTargetedRun('account_card', [result.entry.id], { keepSelection: true })
       }
       refreshEntries()
       void load()
     } catch (err) {
-      setAddNotice(errorMessage(err, 'Could not add that domain'))
+      setAddNotice(errorMessage(err, 'That didn’t get added. Try again.'))
     } finally {
       setAdding(false)
     }
@@ -1187,7 +1043,7 @@ export function ListDetail({
     try {
       const result = await publishList(listId)
       if (result.saved.length === 0 && result.skipped.length === 0) {
-        toast.success('Everything on the list is already in your CRM')
+        toast.success('Everything saved is in your Contacts already')
       } else {
         tellOutcome('published', result, result.list_name ?? detail?.list.name ?? null)
       }
@@ -1195,7 +1051,7 @@ export function ListDetail({
       void load()
       void loadSequenced()
     } catch (err) {
-      toast.error(errorMessage(err, 'Could not publish the list'))
+      toast.error(errorMessage(err, 'That didn’t reach your Contacts. Try again.'))
     } finally {
       setPublishing(false)
     }
@@ -1255,6 +1111,10 @@ export function ListDetail({
    * records and the Saved chips have to appear.
    */
   const sequenceFlow = useSequenceFlow({
+    nameOf: (id) => {
+      const entry = entriesRef.current.find((e) => e.id === id)
+      return entry ? candidateTitle(entry) : undefined
+    },
     onSaved: () => {
       selection?.onClear()
       setOpenEntry(null)
@@ -1365,10 +1225,6 @@ export function ListDetail({
     () => selection?.selectedIds ?? EMPTY_IDS,
     [selection?.selectedIds],
   )
-  /** What a targeted run over this selection will actually cover.
-   *  `beginTargetedRun` slices to the route's 50-per-run cap, so the bar's
-   *  price and its count are both read off the capped number. */
-  const selectionRunCount = Math.min(selectedIds.length, MAX_ENTRIES_PER_TARGETED_RUN)
   const selectionCapped = selectedIds.length > MAX_ENTRIES_PER_TARGETED_RUN
 
   /**
@@ -1560,26 +1416,25 @@ export function ListDetail({
     : savedCompanyId
       ? ({ kind: 'company', companyId: savedCompanyId, title: savedCompanyTitle ?? 'Company' } as const)
       : openEntry
-          ? openEntry.contact_id
-            ? // A person entry that is ALREADY saved opens the same
-              // ContactDetailPanel a fresh save does — reopening the pre-save
-              // candidate panel for a row that has a CRM record would show
-              // stale research beside a live record.
-              ({
-                kind: 'contact',
-                contactId: openEntry.contact_id,
-                title: entryTitle,
-                prospecting: {
-                  fitScore: null,
-                  fitRationale: null,
-                  identityState: openEntry.identity_state,
-                  company: parentNameFor(openEntry),
-                },
-              } as const)
-            : openEntry.company_id
-              ? ({ kind: 'company', companyId: openEntry.company_id, title: entryTitle } as const)
-              : ({ kind: 'entry', entry: openEntry, title: entryTitle } as const)
+          ? ({ kind: 'entry', entry: openEntry, title: entryTitle } as const)
           : null
+
+  const openInContacts = (entry: ProspectListEntryRow) => {
+    setSavedFromEntryId(entry.id)
+    if (entry.contact_id) {
+      setSavedContactTitle(candidateTitle(entry))
+      setSavedContactContext({
+        fitScore: null,
+        fitRationale: null,
+        identityState: entry.identity_state,
+        company: parentNameFor(entry),
+      })
+      setSavedContactId(entry.contact_id)
+    } else if (entry.company_id) {
+      setSavedCompanyTitle(candidateTitle(entry))
+      setSavedCompanyId(entry.company_id)
+    }
+  }
 
   // Every pane that can outrank `openEntry` in `detailOverlay`, cleared in one
   // place. Any path that OPENS a pane has to clear the panes above it first,
@@ -1666,7 +1521,6 @@ export function ListDetail({
     detailOverlay !== null &&
     dismissIds === null &&
     !icpOpen &&
-    !findOpen &&
     !savingSelection &&
     !entryBusy
 
@@ -1674,7 +1528,7 @@ export function ListDetail({
   if (loading) {
     return (
       <div className="flex h-full flex-col">
-        <ViewHeader title="Prospect list" />
+        <ViewHeader title="List" />
         <div className="flex min-h-0 flex-1 items-center justify-center">
           <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
         </div>
@@ -1686,18 +1540,18 @@ export function ListDetail({
     return (
       <div className="flex h-full flex-col">
         <ViewHeader
-          title="Prospect list"
-          place={{ label: <span className="min-w-0 truncate font-medium">Prospect list</span>, onBack, backLabel: 'Back to lists' }}
+          title="List"
+          place={{ label: <span className="min-w-0 truncate font-medium">List</span>, onBack, backLabel: 'Back to Prospecting' }}
           actions={
             inCard ? undefined : (
               <Button variant="ghost" size="sm" className="h-7 text-xs" onClick={onBack}>
-                Back to lists
+                Back to Prospecting
               </Button>
             )
           }
         />
         <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 px-6">
-          <p className="text-sm text-muted-foreground">{loadError ?? 'List not found'}</p>
+          <p className="text-sm text-muted-foreground">{loadError ?? 'This list isn’t here any more.'}</p>
           <Button variant="outline" size="sm" onClick={() => void load()}>
             Try again
           </Button>
@@ -1707,112 +1561,91 @@ export function ListDetail({
   }
 
   const list = detail.list
+  const text = icp?.target.description.trim() ?? ''
+  const place = icp?.target.geographies[0] ?? placeIn(text)
+  const people = (entries ?? []).filter((e) => e.kind === 'person' && e.stage !== 'dismissed')
+  const toContact = people.filter((e) => e.identity_state !== 'needs_review' && !(e.contact_id && sequenced[e.contact_id]))
+  const runTargets = search.run?.target_entry_ids ?? []
+  const at = runTargets.length === 1 ? candidateTitle((entries ?? []).find((e) => e.id === runTargets[0])) : null
+  const foundNothing = !runLive && search.shown === 'press' && search.press?.status === 'nothing' && total === 0
+  const busy = pressing || starting || icpSaving
+  const searches = search.press?.summary?.searches ?? 0
+  const cantRun = reason !== null && (refused || search.never || foundNothing || (search.visible && !runLive))
+  const lookWider = (wider: WiderSearch) => {
+    const base = icp ?? emptyIcp()
+    const next = icpForRequest({ text: wider.text, place: wider.place, icp: { ...base, target: { ...base.target, description: '', geographies: [], employee_bands: [] } } })
+    void searchWith(next, listNameFor(wider.text))
+  }
+  // The banner offers the rest of an unfinished press; this is for rows added
+  // by hand, or left without a score some other way.
+  const bannerScores = search.visible && search.shown === 'press' && search.next !== null
+  const scoreCount = Math.min(scopedTargets.profile.length, MAX_ENTRIES_PER_TARGETED_RUN)
 
-  /**
-   * THE TOOLBAR'S RIGHT CLUSTER — this page's per-company action beside the
-   * views' own filter and settings buttons, now that the stage tabs share the
-   * views' tab row (Liam, 2026-09-06). "Enrich · N" acts on the companies the
-   * tab in force (or the open custom view) shows that still owe a profile. It
-   * steps aside for the selection bar (which answers "these seven" with the
-   * same verb) and while a run is live — the rail says what is running, or,
-   * for a people run, the rows do and this slot holds the one stop button.
-   * Nothing at all on an empty list.
-   */
+  const openAdd = () => {
+    setAddNotice(null)
+    setAddOpen(true)
+  }
+  const menuItem = ({ id, Icon, label, onClick, ...rest }: { id: string; Icon: typeof Plus; label: string; onClick: () => void; disabled?: boolean; title?: string; className?: string }) => (
+    <button
+      type="button"
+      {...{ [`data-prospect-${id}`]: '' }}
+      disabled={rest.disabled}
+      title={rest.title}
+      onClick={() => {
+        setSettingsOpen(false)
+        onClick()
+      }}
+      className={cn(MENU_ITEM, rest.className)}
+    >
+      <Icon aria-hidden strokeWidth={1.75} />
+      {label}
+    </button>
+  )
+
   const toolbarActions =
-    total > 0 ? (
-      <>
-        {kind === 'company' &&
-          !runLive &&
-          !selection?.hasSelection &&
-          scopedTargets.profile.length > 0 && (
-            <Button
-              variant="outline"
-              size="sm"
-              className="h-7 gap-1.5 text-xs"
-              disabled={starting}
-              title={
-                scopedTargets.profile.length > MAX_ENTRIES_PER_TARGETED_RUN
-                  ? `Enrich the first ${MAX_ENTRIES_PER_TARGETED_RUN} of the ${scopedTargets.profile.length} companies in this view without a profile — full profile and a score each`
-                  : `Enrich the ${scopedTargets.profile.length === 1 ? 'company' : `${scopedTargets.profile.length} companies`} in this view without a profile — full profile and a score each`
-              }
-              onClick={() =>
-                void beginTargetedRun(
-                  'account_card',
-                  scopedTargets.profile.map((e) => e.id),
-                )
-              }
-            >
-              <Sparkles className="h-3 w-3" />
-              Enrich · {Math.min(scopedTargets.profile.length, MAX_ENTRIES_PER_TARGETED_RUN)}
-            </Button>
-          )}
-        {/* The people run's only page-level control. Its progress is on the
-            rows (the orbs going out one by one); what the rows cannot offer is
-            a way to stop the whole run. */}
-        {runLive && run?.kind === 'people' && (
-          <Button
-            variant="ghost"
-            size="sm"
-            data-prospect-stop-people
-            className="h-7 text-xs text-muted-foreground hover:text-foreground"
-            disabled={canceling || run.status === 'canceling'}
-            title="Stop the people search — the people already found are kept"
-            onClick={() => void requestCancel()}
-          >
-            {canceling || run.status === 'canceling' ? 'Stopping…' : 'Stop finding people'}
-          </Button>
-        )}
-      </>
+    kind === 'company' && !runLive && !selection?.hasSelection && scoreCount > 0 && !bannerScores ? (
+      <Button
+        variant="outline"
+        size="sm"
+        data-prospect-score=""
+        className="h-7 gap-1.5 text-xs"
+        disabled={busy || off}
+        title={`Read ${scoreCount === 1 ? 'its website' : 'their websites'} and score how well ${scoreCount === 1 ? 'it fits' : 'they fit'}`}
+        onClick={() =>
+          void beginTargetedRun(
+            'account_card',
+            scopedTargets.profile.map((e) => e.id),
+          )
+        }
+      >
+        <Gauge className="h-3 w-3" />
+        Score {scoreCount}
+        {!free && `, about ${dollars(scoreCount * ESTIMATED_ACCOUNT_CARD_DOLLARS)}`}
+      </Button>
     ) : null
 
-  /**
-   * The page's verbs for the selection — drawn by the views layout in a
-   * SECOND island floating directly above its own (count · Select all ·
-   * Actions) while rows are checked. The two per-company runs live here as
-   * well as on the filter strip, because the strip answers "all or the A's?"
-   * and the island answers "these seven". Both are hidden on a PERSON
-   * selection: neither stage takes person entries, and a button that 400s is
-   * a worse answer than a button that is not offered.
-   */
   const selectionActions = selection?.hasSelection ? (
     <>
       {selectedKinds.people === 0 && (
         <>
-          {/* `beginTargetedRun` truncates at the route's 50-per-run cap, so the
-              island says what will run rather than letting the user count 60
-              checkboxes and get 50 companies. */}
-          {selectionCapped && (
-            <span className="shrink-0 px-1.5 text-[11px] text-muted-foreground/80">
-              researching the first {MAX_ENTRIES_PER_TARGETED_RUN}
-            </span>
-          )}
+          {selectionCapped && <span className="shrink-0 px-1.5 text-[11px] text-muted-foreground">The first {MAX_ENTRIES_PER_TARGETED_RUN} at a time</span>}
           <Button
             variant="outline"
             size="sm"
             className="h-7 shrink-0 gap-1.5 rounded-full text-xs"
-            disabled={starting || runLive}
-            title={
-              runLive
-                ? 'A run is already going on this list'
-                : 'Enrich the selected companies — full profile and a score each'
-            }
+            disabled={busy || off || runLive}
+            title={runLive ? 'Wait for the search to finish' : 'Read their websites again and score them'}
             onClick={() => void beginTargetedRun('account_card', selectedIds)}
           >
-            <Sparkles className="h-3 w-3" />
-            Enrich
+            <Gauge className="h-3 w-3" />
+            Score again
           </Button>
           <Button
             variant="outline"
             size="sm"
             className="h-7 shrink-0 gap-1.5 rounded-full text-xs"
-            disabled={starting || (runLive && run?.kind !== 'people')}
-            title={
-              runLive && run?.kind === 'people'
-                ? 'Adds the selected companies to the people search that is running'
-                : runLive
-                  ? 'A run is already going on this list'
-                  : 'Find people at the selected companies'
-            }
+            disabled={busy || off || (runLive && !activity.findingPeople)}
+            title={activity.findingPeople ? 'Adds them to the search that’s running' : runLive ? 'Wait for the search to finish' : 'Look up who to contact there'}
             onClick={() => void beginTargetedRun('people', selectedIds)}
           >
             <Users className="h-3 w-3" />
@@ -1820,13 +1653,6 @@ export function ListDetail({
           </Button>
         </>
       )}
-      {/* ADD TO SEQUENCE — People only, and it is Save-then-enroll (§8): the
-          dialog needs contact ids and these rows have none until Save promotes
-          them. Disabled with the reason when NOBODY in the selection has an
-          email, because a dialog that opened on an empty list would report the
-          truth after the click instead of before it. Rows with no email are
-          dropped from the enrollment and named in the inline note under the
-          toolbar. */}
       {selectedKinds.people > 0 && (
         <Button
           variant="outline"
@@ -1836,21 +1662,15 @@ export function ListDetail({
           title={
             selectionEmailCount === 0
               ? NO_EMAIL_REASON
-              : `Save to your CRM, then add ${selectionEmailCount} to a sequence`
+              : `Saves them to Contacts first, then adds ${selectionEmailCount} to a sequence`
           }
           onClick={() => void startSequenceFlow(selectedIds)}
         >
           {sequenceFlow.busy && <Loader2 className="h-3 w-3 animate-spin" />}
           <Send className="h-3 w-3" />
-          Add to sequence
+          Add to a sequence
         </Button>
       )}
-      {/* ASK ABOUT THIS LIST — hand the selection to the agent instead of to a stage. It
-          does NOT send: it focuses the composer with the Scout skill armed,
-          because the whole point is that the user says what they want done
-          with these rows. The rows themselves ride along out of band, through
-          the selection store the effect above publishes, so the typed message
-          can be as short as "research these". */}
       <Button
         variant="ghost"
         size="sm"
@@ -1863,19 +1683,8 @@ export function ListDetail({
           })
         }
       >
-        <Sparkles className="h-3 w-3" />
-        Ask about this list
-      </Button>
-      <Button
-        size="sm"
-        className="h-7 shrink-0 rounded-full text-xs"
-        disabled={savingSelection}
-        data-prospect-save-selection
-        title="Keep the selected rows on the list — the CRM gets them when you publish"
-        onClick={() => void runSave(selectedIds)}
-      >
-        {savingSelection && <Loader2 className="mr-1 h-3 w-3 animate-spin" />}
-        Save
+        <MessageCircle className="h-3 w-3" />
+        Ask about {selection.count === 1 ? 'this one' : 'these'}
       </Button>
       <Button
         variant="ghost"
@@ -1884,6 +1693,17 @@ export function ListDetail({
         onClick={() => setDismissIds(selectedIds)}
       >
         Dismiss
+      </Button>
+      <Button
+        size="sm"
+        className="h-7 shrink-0 rounded-full text-xs"
+        disabled={savingSelection}
+        data-prospect-save-selection
+        title="Marks them as saved. Add to Contacts puts them in your Contacts."
+        onClick={() => void runSave(selectedIds)}
+      >
+        {savingSelection && <Loader2 className="mr-1 h-3 w-3 animate-spin" />}
+        Save
       </Button>
     </>
   ) : null
@@ -1916,7 +1736,7 @@ export function ListDetail({
           className="gap-3"
           title={
             <div className="flex min-w-0 flex-1 items-center gap-2">
-              <PageTitle label="Lists" onClick={onBack} />
+              <PageTitle label="Prospecting" onClick={onBack} />
               {/* Crumb, then the name — nothing else. The Beta pill and the
                   purpose chip ("Customers") used to sit either side of the
                   name; Liam cut both from this page on 2026-09-05. Beta stays
@@ -1998,16 +1818,10 @@ export function ListDetail({
               </span>
             ),
             onBack,
-            backLabel: 'Back to lists',
+            backLabel: 'Back to Prospecting',
           }}
           actions={
             <>
-              {/* ── List settings ──
-                     One gear instead of three top-level controls (the ICP
-                     chip, "+ Add company by domain", "Runs"). A Popover rather
-                     than a DropdownMenu because the second level — run history
-                     — is a scrolling list with its own fetch, which a menu
-                     cannot hold. ── */}
               <Popover
                 open={settingsOpen}
                 onOpenChange={(next) => {
@@ -2022,127 +1836,56 @@ export function ListDetail({
                     variant="ghost"
                     size="icon"
                     className="h-8 w-8 text-muted-foreground hover:text-foreground"
-                    title="List settings"
-                    aria-label="List settings"
+                    title="This list"
+                    aria-label="This list"
                   >
                     <Settings2 className={inCard ? 'size-3.5' : 'h-4 w-4'} strokeWidth={inCard ? 1.75 : undefined} />
                   </HeaderControl>
                 </PopoverTrigger>
-                <PopoverContent align="end" className="w-80 p-0">
+                <PopoverContent align="end" className="w-[min(340px,calc(100vw-2rem))] rounded-[20px] p-0">
                   {settingsView === 'menu' ? (
                     <div className="p-1.5">
-                      {/* FIND MORE COMPANIES — discovery, from the menu rather
-                          than the header (Liam, 2026-09-06): the first search
-                          starts from the new-list sheet, so by the time this
-                          page is open the button is always asking for MORE,
-                          and a primary "Find companies" beside a list that
-                          already has 75 read as the first step again. Still
-                          disabled while a run is live, with the reason — the
-                          server would 409 anyway (one live run per list). */}
-                      <button
-                        type="button"
-                        data-prospect-find-more
-                        disabled={runLive}
-                        title={
-                          runLive
-                            ? 'A run is already going on this list'
-                            : 'Search again for companies that fit the ICP — new ones only, then profiled and scored'
-                        }
-                        onClick={() => {
-                          setSettingsOpen(false)
-                          setAlreadyRunning(false)
-                          setFindOpen(true)
-                        }}
-                        className="flex w-full items-center gap-1.5 rounded-2xl px-2 py-1.5 text-left text-xs text-foreground transition-colors hover:bg-muted/50 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
-                      >
-                        <Search className="h-3 w-3 shrink-0" />
-                        {total > 0 ? 'Find more companies' : 'Find companies'}
+                      {menuItem({
+                        id: 'find-more',
+                        Icon: Telescope,
+                        label: `${search.never ? 'Find clients' : 'Keep looking'}${free ? '' : `, about ${dollars(pressCost(true))}`}`,
+                        disabled: runLive || busy,
+                        title: runLive ? 'It’s searching now' : undefined,
+                        onClick: () => (off ? setRefused(true) : void keepLooking()),
+                      })}
+                      {menuItem({ id: 'change', Icon: SlidersHorizontal, label: 'Change who to look for', onClick: openIcp })}
+                      {menuItem({ id: 'add', Icon: Plus, label: 'Add one by its website', onClick: openAdd })}
+                      <button type="button" onClick={() => setSettingsView('runs')} className={MENU_ITEM}>
+                        <History aria-hidden strokeWidth={1.75} />
+                        Past searches
                       </button>
-                      {/* One line, like its neighbours: the ICP's own summary
-                          used to sit under it, truncated to nothing useful
-                          (Liam, 2026-09-06). The editor is one click away. */}
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSettingsOpen(false)
-                          openIcp()
-                        }}
-                        className="flex w-full items-center gap-1.5 rounded-2xl px-2 py-1.5 text-left text-xs text-foreground transition-colors hover:bg-muted/50"
-                      >
-                        <Target className="h-3 w-3 shrink-0" />
-                        Edit ICP
-                        <span className="ml-auto shrink-0 tabular-nums text-muted-foreground">
-                          v{list.icp_version}
-                        </span>
-                      </button>
-                      <button
-                        type="button"
-                        aria-label="Add company by domain"
-                        onClick={() => {
-                          setSettingsOpen(false)
-                          setAddNotice(null)
-                          setAddOpen(true)
-                        }}
-                        className="flex w-full items-center gap-1.5 rounded-2xl px-2 py-1.5 text-left text-xs text-foreground transition-colors hover:bg-muted/50"
-                      >
-                        <Plus className="h-3 w-3 shrink-0" />
-                        Add company by domain
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setSettingsView('runs')}
-                        className="flex w-full items-center gap-1.5 rounded-2xl px-2 py-1.5 text-left text-xs text-foreground transition-colors hover:bg-muted/50"
-                      >
-                        <History className="h-3 w-3 shrink-0" />
-                        Run history
-                        <ChevronRight className="ml-auto h-3 w-3 shrink-0 text-muted-foreground" />
-                      </button>
-                      {/* DELETE LIST — last, below a rule, in the destructive
-                          colour (Liam, 2026-09-06). Disabled, with the reason,
-                          while a run is live: the route would refuse it (the
-                          engine re-reads the list's rows per iteration). The
-                          confirmation says what goes and what stays. */}
-                      <div className="my-1 border-t border-border" />
-                      <button
-                        type="button"
-                        data-prospect-delete-list
-                        disabled={runLive}
-                        title={runLive ? 'Stop the run before deleting this list' : 'Delete this list'}
-                        onClick={() => {
-                          setSettingsOpen(false)
-                          setDeleteOpen(true)
-                        }}
-                        className="flex w-full items-center gap-1.5 rounded-2xl px-2 py-1.5 text-left text-xs text-destructive transition-colors hover:bg-destructive/10 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
-                      >
-                        <Trash2 className="h-3 w-3 shrink-0" />
-                        Delete list
-                      </button>
+                      <div className="mx-2 my-1 border-t border-border" />
+                      {menuItem({
+                        id: 'delete-list',
+                        Icon: Trash2,
+                        label: 'Delete list',
+                        className: 'text-destructive hover:bg-destructive/10 [&_svg]:text-destructive',
+                        disabled: runLive,
+                        title: runLive ? 'Stop the search first' : undefined,
+                        onClick: () => setDeleteOpen(true),
+                      })}
                     </div>
                   ) : (
                     <RunHistoryPanel
                       listId={listId}
-                      refreshKey={historyKey}
+                      refreshKey={search.ended}
+                      busy={runLive}
                       onBack={() => setSettingsView('menu')}
-                      onOpenRun={(past) => {
-                        // A deliberate look at a past run: the feed must not
-                        // yank the rail back to whatever is live.
-                        pinnedRunIdRef.current = past.is_live ? null : past.id
-                        runPoll.adopt(past)
-                        setDismissedOutcomeId(null)
+                      onOpenSearch={(past) => {
                         setSettingsOpen(false)
                         setSettingsView('menu')
+                        search.openPast(past).catch((err) => toast.error(errorMessage(err, 'That search didn’t open.')))
                       }}
                     />
                   )}
                 </PopoverContent>
               </Popover>
 
-              {/* FIND DECISION MAKERS — the people search over every profiled
-                  company in the current chip that has none yet. An icon beside
-                  the gear, its name and its scope on hover (Liam, 2026-09-06:
-                  "just have the icon and make the text on hover"). Disabled,
-                  never hidden, when there is nothing to run or a run is live —
-                  a control that vanishes reads as the layout breaking. */}
               <HeaderControl
                 inCard={inCard}
                 cardClassName={HEADER_ICON_BUTTON}
@@ -2150,28 +1893,20 @@ export function ListDetail({
                 size="icon"
                 data-prospect-find-people-header
                 className="h-8 w-8 text-muted-foreground hover:text-foreground"
-                disabled={starting || runLive || scopedTargets.people.length === 0}
-                aria-label="Find decision makers"
+                disabled={busy || off || runLive || scopedTargets.people.length === 0}
+                aria-label="Find people"
                 title={
                   runLive
-                    ? 'Find decision makers — a run is already going on this list'
+                    ? 'Wait for the search to finish'
                     : scopedTargets.people.length === 0
-                      ? 'Find decision makers — every profiled company in this view already has people'
-                      : `Find decision makers — people at the ${scopedTargets.people.length === 1 ? 'profiled company' : `${Math.min(scopedTargets.people.length, MAX_ENTRIES_PER_TARGETED_RUN)} profiled companies`} in this view that have none yet`
+                      ? 'Nobody left to look up here'
+                      : `Find people at ${countOf(Math.min(scopedTargets.people.length, MAX_ENTRIES_PER_TARGETED_RUN), noun)}`
                 }
-                onClick={() => {
-                  setAlreadyRunning(false)
-                  setPeopleOpen(true)
-                }}
+                onClick={() => setPeopleOpen(true)}
               >
                 <Users className={inCard ? 'size-3.5' : 'h-4 w-4'} strokeWidth={inCard ? 1.75 : undefined} />
               </HeaderControl>
 
-              {/* PUBLISH — the list into the CRM (migration 259). The count is
-                  what a press would write: saved rows the CRM group does not
-                  hold yet. With nothing pending the button stays, quiet and
-                  disabled, saying the list is published — a control that
-                  vanished would leave "did I publish this?" unanswerable. */}
               {detail && (
                 <HeaderControl
                   inCard={inCard}
@@ -2183,10 +1918,10 @@ export function ListDetail({
                   disabled={publishing || detail.entry_counts.pending_publish === 0}
                   title={
                     detail.entry_counts.pending_publish > 0
-                      ? `Write the ${detail.entry_counts.pending_publish} saved ${detail.entry_counts.pending_publish === 1 ? 'row' : 'rows'} the CRM does not have yet, filed under “${detail.list.name}”`
+                      ? `Puts the ${detail.entry_counts.pending_publish} you saved in your Contacts, grouped as “${detail.list.name}”`
                       : detail.list.published_at
-                        ? 'Everything saved on this list is in your CRM — this wakes up the moment you save something new'
-                        : 'Save companies to the list first — publishing writes them to the CRM'
+                        ? 'Everything saved here is in your Contacts'
+                        : 'Save the ones you want first'
                   }
                   onClick={() => void runPublish()}
                 >
@@ -2195,58 +1930,47 @@ export function ListDetail({
                   ) : (
                     <Check className="h-3.5 w-3.5" />
                   )}
-                  {publishing
-                    ? 'Publishing…'
-                    : detail.entry_counts.pending_publish > 0
-                      ? `Publish · ${detail.entry_counts.pending_publish}`
-                      : detail.list.published_at
-                        ? 'Published'
-                        : 'Publish'}
+                  Add to Contacts
+                  {detail.entry_counts.pending_publish > 0 && ` · ${detail.entry_counts.pending_publish}`}
                 </HeaderControl>
               )}
             </>
           }
         />
 
-        {/* ── Run rail (live) / outcome (terminal) ──
-               Exactly one of the two is ever up: the rail describes a run in
-               flight, the banner describes one that finished. A PEOPLE run
-               draws no rail: the rows it targets carry the orb themselves
-               (ProspectListActivityContext) and the strip carries the stop
-               button, so the page does not grow a header for a search the
-               user started on a row (Liam, 2026-09-06). The banner is
-               suppressed once dismissed FOR THAT RUN ID, so dismissing round
-               1's result cannot swallow round 2's. ── */}
-        {run && runLive && run.kind !== 'people' && (
-          <RunRail
-            kind={run.kind}
-            progress={runProgress}
-            live
-            canceling={canceling || run.status === 'canceling'}
-            onCancel={() => void requestCancel()}
+        {/* ── What is being looked for, or how it ended ── */}
+        {!foundNothing && (
+          <ListSearchBanner
+            search={search}
+            noun={noun}
+            list={{ companies: companyEntries.length, scored: companyEntries.filter((e) => e.fit_score !== null).length, people: people.length }}
+            at={at}
+            lookingFor={text}
+            busy={busy}
+            off={off}
+            toContact={toContact.length}
+            onStop={stopSearch}
+            onSearch={() => void keepLooking()}
+            onContinue={() => void goOn()}
+            onRunAgain={runAgain}
+            onSequence={() => void startSequenceFlow(toContact.map((e) => e.id))}
+            onChange={openIcp}
+            onAnotherKind={onAskAgain && (() => onAskAgain(null))}
           />
         )}
-        {run && !runLive && dismissedOutcomeId !== run.id && (
-          <RunOutcome
-            run={run}
-            spend={spend}
-            busy={starting}
-            onResume={() => void rerunOutcome(run)}
-            onRetry={() => void rerunOutcome(run)}
-            onDismiss={() => setDismissedOutcomeId(run.id)}
-            onEditIcp={openIcp}
-          />
+        {cantRun && reason && <CantRun reason={reason} ready={search.ready} className="mx-3.5 mb-2" />}
+        {pressError && !icpOpen && (
+          <p role="alert" className="px-5 pb-2 text-[13px] text-destructive">
+            {pressError}
+          </p>
         )}
 
-        {/* ── The save/sequence story (C5) ──
-               In the OUTCOME SLOT, beside the run's own banner rather than
-               inside it: a run reports what the engine found, this reports what
-               the user (or Scout) did with it, and the two can be true at the
-               same moment. Above the filter strip, because the strip asks what
-               to do next and this says what just happened. ── */}
+        {/* ── What was just saved ── */}
         {story && (
           <SaveStoryBanner
             story={story}
+            noun={noun}
+            publishing={publishing}
             onPublish={() => void runPublish()}
             onOpenSaved={() => applyStage('saved')}
             onOpenNeedsReview={() => applyStage('needs_review')}
@@ -2255,41 +1979,43 @@ export function ListDetail({
           />
         )}
 
-        {/* ── Add-by-domain ── */}
+        {/* ── Add one by its website ── */}
         {addOpen && (
-          <div className="mx-5 mb-2 flex items-center gap-2 rounded-md border border-border px-2 py-1.5">
-            <Input
+          <form
+            className="mx-3.5 mb-2 mt-1.5 flex shrink-0 flex-wrap items-center gap-2"
+            onSubmit={(e) => {
+              e.preventDefault()
+              void commitAdd()
+            }}
+          >
+            <input
               autoFocus
               value={addDomain}
-              placeholder="acme.com"
-              aria-label="Company domain"
+              placeholder={`${noun.one.replace(/[^a-z]/gi, '').toLowerCase()}name.com`}
+              aria-label="Website"
+              aria-invalid={addNotice !== null}
               onChange={(e) => {
                 setAddDomain(e.target.value)
                 if (addNotice) setAddNotice(null)
               }}
               onKeyDown={(e) => {
-                if (e.key === 'Enter') void commitAdd()
                 if (e.key === 'Escape') setAddOpen(false)
               }}
-              className="h-7 border-none text-sm shadow-none focus-visible:ring-0"
+              className={cn(FIELD, 'h-10')}
             />
+            <button type="submit" disabled={adding || !addDomain.trim()} className={cn(MAIN_BUTTON, 'h-10 px-3.5 text-[13px]')}>
+              {adding && <Loader2 aria-hidden className="animate-spin" />}
+              Add it
+            </button>
+            <button type="button" onClick={() => setAddOpen(false)} aria-label="Close" className={cn(SMALL_QUIET, 'w-8 px-0')}>
+              <X aria-hidden />
+            </button>
             {addNotice && (
-              <span className="shrink-0 text-xs text-muted-foreground">{addNotice}</span>
+              <p role="alert" className="w-full px-1 text-[13px] text-muted-foreground">
+                {addNotice}
+              </p>
             )}
-            <Button size="sm" className="h-7 shrink-0 text-xs" onClick={() => void commitAdd()} disabled={adding}>
-              {adding && <Loader2 className="mr-1 h-3 w-3 animate-spin" />}
-              Add
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="h-7 w-7 shrink-0 text-muted-foreground"
-              onClick={() => setAddOpen(false)}
-              aria-label="Cancel"
-            >
-              <X className="h-3.5 w-3.5" />
-            </Button>
-          </div>
+          </form>
         )}
 
         {/* ── Add-to-sequence: the dialog and the INLINE note ──
@@ -2337,44 +2063,30 @@ export function ListDetail({
           }}
         />
 
-        {/* ── Entries, with the detail as a MODAL POP-UP over them ──
-
-               FOUR SHAPES, AND WHY THIS ONE. The detail began as a bare
-               `absolute inset-0 z-20` box with the list toggled `hidden`
-               underneath — no crumb, no back, no Escape, and a remount of the
-               whole views stack every time you closed it. It then became a
-               Mail-style 45/55 resizable SPLIT, on the theory that triage wants
-               the list beside what you are reading; that did not survive contact
-               with the shell, because this page lives in the dashboard's CONTENT
-               column which the chat strip already caps at roughly half the
-               viewport, so 55% of a half is a ~400px reading pane and every
-               panel inside it spent its width wrapping. Third came a full-width
-               SHEET over the whole column — readable at last, but it read as a
-               page navigation: the list vanished, and clicking a prospect felt
-               like leaving the list rather than looking at one of its rows.
-
-               So: a MODAL. Liam asked for a pop-up, and a pop-up is the honest
-               shape for this gesture — the list stays ON SCREEN behind the
-               backdrop, so the modal reads as "this row, expanded" and closing
-               it is visibly a return to something that never went away. It is
-               also the shape that costs the least: the sheet needed `invisible`
-               + `inert` hand-wiring to keep the page's paid-run buttons out of
-               the tab order, and Radix's modal does focus trapping, outside
-               `aria-hidden`, click-blocking and Escape on its own.
-
-               The views layout stays MOUNTED throughout, exactly as it did under
-               the sheet — it owns the scroll position, the active saved view,
-               the selection and the visible-item ORDER that prev/next steps
-               through, all of which a remount would throw away. ── */}
+        {/* ── The rows. They stay mounted under an open row: the layout owns
+               the scroll, the open view, the ticks and the order that
+               previous and next step through. ── */}
+        {foundNothing ? (
+          <NothingFound
+            noun={noun}
+            line={`I searched ${searches} ${searches === 1 ? 'way' : 'ways'}${text ? ` for ${text[0].toLowerCase()}${text.slice(1).replace(/[.\s]+$/, '')}` : ''}. It cost ${dollars(search.press?.spent_dollars)}. A wider search should turn some up:`}
+            wider={widerSearches({ text, place, noun })}
+            cost={free ? null : pressCost(true)}
+            busy={busy}
+            off={off}
+            onSearch={lookWider}
+            onChange={openIcp}
+            onAdd={openAdd}
+          />
+        ) : total === 0 && runLive ? (
+          <div className="min-h-0 flex-1 overflow-hidden px-3 pt-1">
+            <GhostRows count={5} />
+          </div>
+        ) : (
         <div className="min-h-0 flex-1">
-          {/* What the rows may read about the page: whether a run is live
-              (hide the per-row Find people button, which would 409) and
-              whether it is the PROFILE run (say "Scoring…" on the unscored
-              rows rather than a dash). The provider sits here rather than
-              around the page so a row rendered elsewhere gets the idle
-              default. */}
-          <ProspectListActivityContext.Provider value={activity}>
-          <div className="h-full min-h-0">
+          <ProspectListActivityContext.Provider value={rowActivity}>
+          <div className="flex h-full min-h-0 flex-col">
+            <div className="min-h-0 flex-1">
             <UnifiedViewLayout
               key={`prospect-list-${listId}`}
               entityType="prospect_list_entry"
@@ -2409,9 +2121,14 @@ export function ListDetail({
                 }
               }}
             />
+            </div>
+            {effectiveStage === 'needs_review' && filterCounts.needs_review > 0 && (
+              <p className="shrink-0 px-7 pb-4 pt-2 text-[13px] text-muted-foreground">{NEEDS_CHECK_TEXT}</p>
+            )}
           </div>
           </ProspectListActivityContext.Provider>
         </div>
+        )}
       </div>
       {/* ── end of the page behind the modal ── */}
 
@@ -2479,7 +2196,7 @@ export function ListDetail({
                `p-0` + `gap-0` because the header and the panels below draw
                their own padding, and `overflow-hidden` so the rounded corners
                clip the panels' own scroll areas. */
-            className="flex h-[88vh] w-[min(1100px,94vw)] max-w-none flex-col gap-0 overflow-hidden p-0"
+            className="flex h-[88vh] w-[min(1000px,94vw)] max-w-none flex-col gap-0 overflow-hidden p-0 sm:rounded-[22px]"
             aria-describedby={undefined}
             /* Radix owns Escape; the gate is the same one the old document
                listener carried — a save or an entry write in flight must not
@@ -2492,6 +2209,7 @@ export function ListDetail({
             {/* The pop-up is a frame of its own: its breadcrumb and arrows
                 stay in it, not in the card's header behind its backdrop. */}
             <CardHeaderSlotsProvider value={null}>
+            <OwnProperties>
             {/* Radix requires a title for the dialog's accessible name. The
                 breadcrumb below is the VISIBLE naming — a second heading would
                 repeat it — so this is the same string, screen-reader only. */}
@@ -2609,6 +2327,13 @@ export function ListDetail({
                       ? () => void startSequenceFlow([detailOverlay.entry.id])
                       : undefined
                   }
+                  noun={noun}
+                  free={free}
+                  onOpenInContacts={
+                    detailOverlay.entry.contact_id || detailOverlay.entry.company_id
+                      ? () => openInContacts(detailOverlay.entry)
+                      : undefined
+                  }
                   sequenced={
                     detailOverlay.entry.contact_id
                       ? sequenced[detailOverlay.entry.contact_id] ?? null
@@ -2617,64 +2342,69 @@ export function ListDetail({
                 />
               )}
             </div>
+            </OwnProperties>
             </CardHeaderSlotsProvider>
           </DialogContent>
         )}
       </Dialog>
 
-      {/* ── ICP panel. PORTALED via the shared Sheet for the same reason as
-             the new-list sheet: an in-tree `fixed` panel loses the paint order
-             fight with the dashboard's chat column and its footer becomes
-             unclickable. ── */}
       <Sheet open={icpOpen} onOpenChange={(next) => { if (!next) setIcpOpen(false) }}>
-        <SheetContent
-          side="right"
-          aria-label="Edit ICP"
-          aria-describedby={undefined}
-          className="flex h-full w-full max-w-[520px] flex-col gap-0 border-l border-border p-0 sm:max-w-[520px]"
-        >
-          <SheetHeader className="flex h-12 shrink-0 flex-row items-center gap-2 space-y-0 border-b border-border px-4 text-left">
-            <SheetTitle className="truncate text-sm font-semibold">Who to find</SheetTitle>
+        <SheetContent side="right" aria-describedby={undefined} data-who-to-look-for="" className={cn('flex h-full w-full max-w-[520px] flex-col gap-0 p-0 sm:max-w-[520px]', LINE)}>
+          <SheetHeader className="flex h-[52px] shrink-0 flex-row items-center space-y-0 px-5 text-left">
+            <SheetTitle className="text-[15px] font-semibold">Who to look for</SheetTitle>
           </SheetHeader>
-          <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
-            {icpDraft && (
-              <IcpEditor icp={icpDraft} provenance={{}} onChange={setIcpDraft} />
-            )}
+          <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-5 pt-1">
+            {icpDraft && <IcpEditor icp={icpDraft} provenance={{}} onChange={setIcpDraft} />}
           </div>
-          <div className="flex shrink-0 items-center justify-between gap-2 border-t border-border px-4 py-3">
-            {/* Editing does not retro-invalidate anything: entries keep the
-                version they were found under and the list badges the drift. */}
-            <p className="min-w-0 flex-1 text-[11px] leading-snug text-muted-foreground">
-              Editing this does not change candidates already found.
+          <footer className={cn('flex shrink-0 flex-wrap items-center gap-2.5 border-t px-5 py-3', LINE)}>
+            <button
+              type="button"
+              data-find-clients=""
+              disabled={busy || off || runLive || !icpDraft?.target.description.trim()}
+              aria-busy={busy}
+              onClick={() => icpDraft && void searchWith(icpDraft)}
+              className={cn(MAIN_BUTTON, 'h-10 text-sm')}
+            >
+              {busy ? <Loader2 aria-hidden className="animate-spin" /> : <Telescope aria-hidden strokeWidth={1.75} />}
+              Find clients
+            </button>
+            <p className="min-w-0 flex-1 text-[13px] text-muted-foreground">
+              {runLive
+                ? 'It’s searching now'
+                : reason === 'needs_plan'
+                  ? 'Needs a paid plan'
+                  : reason === 'not_set_up'
+                    ? 'Not set up yet'
+                    : reason === 'month_limit'
+                      ? 'This month’s money is used'
+                      : `${free ? 'No charge.' : `About ${dollars(pressCost(true))}.`}${companyEntries.length > 0 ? ` Keeps the ${companyEntries.length} you have.` : ''}`}
             </p>
-            <Button variant="ghost" size="sm" onClick={() => setIcpOpen(false)} disabled={icpSaving}>
-              Cancel
-            </Button>
-            <Button size="sm" onClick={() => void commitIcp()} disabled={icpSaving}>
-              {icpSaving && <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />}
-              Save
-            </Button>
-          </div>
+            <button
+              type="button"
+              disabled={busy || !icpDraft}
+              onClick={() => icpDraft && void saveIcp(icpDraft).then((ok) => ok && setIcpOpen(false))}
+              className={SMALL_QUIET}
+            >
+              Only save
+            </button>
+            {(icpError || pressError) && (
+              <p role="alert" className="w-full text-[13px] text-destructive">
+                {icpError ?? pressError}
+              </p>
+            )}
+          </footer>
         </SheetContent>
       </Sheet>
-
-      <FindDialog
-        open={findOpen}
-        list={list}
-        busy={starting}
-        alreadyRunning={alreadyRunning}
-        onCancel={() => setFindOpen(false)}
-        onConfirm={() => void beginRun()}
-      />
 
       <PeopleDialog
         open={peopleOpen}
         companyCount={Math.min(scopedTargets.people.length, MAX_ENTRIES_PER_TARGETED_RUN)}
-        cappedByRunSize={scopedTargets.people.length > MAX_ENTRIES_PER_TARGETED_RUN}
+        capped={scopedTargets.people.length > MAX_ENTRIES_PER_TARGETED_RUN}
         peoplePerCompany={list.people_per_company}
+        noun={noun}
         icp={icp}
+        free={free}
         busy={starting}
-        alreadyRunning={alreadyRunning}
         onCancel={() => setPeopleOpen(false)}
         onConfirm={(perCompany) => void confirmPeople(perCompany)}
       />
