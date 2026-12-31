@@ -275,7 +275,11 @@ export async function bookForSite(x: Ctx, b: BookBody, opts: BookOptions = {}): 
           if (!held.ok && wrote === 'exists') throw new AlreadyBooked()
           return held
         },
-        confirm: { onLeads: async (_db, lead) => { if (!opts.practice) x.later(() => bookingOnLeads(x.db, lead)) } },
+        confirm: {
+          // Copied in when it was connected: the customer has this time already, whatever else is on the calendar.
+          ...(b.copied ? { isSlotFree: async () => true } : {}),
+          onLeads: async (_db, lead) => { if (!opts.practice) x.later(() => bookingOnLeads(x.db, lead)) },
+        },
       },
     )
   } catch (err) {

@@ -19,12 +19,26 @@ export async function askForSync(connectionId: string): Promise<void> {
   }
 }
 
-/** Let this booking's waiting change go now. Never throws. */
-export async function websiteHears(supabase: SupabaseClient, bookingId: string): Promise<void> {
+export interface OwnerDid {
+  what: 'moved' | 'cancelled'
+  at: string
+  from?: string
+  to?: string
+  /** The owner tells the customer: the website hears it, and sends no email. */
+  quiet?: boolean
+}
+
+/** Let this booking's waiting change go now, and keep what the owner did. Never throws. */
+export async function websiteHears(supabase: SupabaseClient, bookingId: string, did?: OwnerDid): Promise<void> {
   try {
     const { data } = await supabase.from('website_booking').select('id, connection_id').eq('booking_id', bookingId).maybeSingle<{ id: string; connection_id: string }>()
     if (!data) return
-    await supabase.from('website_change').update({ not_before: new Date().toISOString() }).eq('website_booking_id', data.id).is('delivered_at', null).is('gave_up_at', null)
+    if (did) {
+      const detail = { ...(did.from ? { from: did.from } : {}), ...(did.to ? { to: did.to } : {}) }
+      const { error } = await supabase.from('website_booking_event').upsert({ website_booking_id: data.id, connection_id: data.connection_id, what: did.what, who: 'owner', at: did.at, detail }, { onConflict: 'website_booking_id,what,at', ignoreDuplicates: true })
+      if (error) console.warn(`[website-booking] what the owner did was not kept: ${error.message}`)
+    }
+    await supabase.from('website_change').update({ not_before: new Date().toISOString(), ...(did?.quiet ? { tell: false } : {}) }).eq('website_booking_id', data.id).is('delivered_at', null).is('gave_up_at', null)
     await askForSync(data.connection_id)
   } catch (err) {
     console.warn(`[website-booking] a change was not sent early: ${err instanceof Error ? err.message : String(err)}`)

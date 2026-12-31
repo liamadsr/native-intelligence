@@ -16,7 +16,7 @@ import { sendOwnerEmails, shortKind, type OwnerEmailDeps } from './owner-email'
 import { callSite, type SiteDeps } from './site'
 import { connectionById, noteEvent, oweEmail, patchConnection, patchSiteBooking, siteBooking, siteKnows, type Connection, type EventWhat, type SiteBooking } from './store'
 import { CHANGE_TRIES_MS, firstName, MISSES_SHOWN, whenWords, windowWords, type ClashView } from './types'
-import { changedAnswer, checkAnswer, detailOf, waitingItem, type CheckAnswer, type WaitingItem } from './wire'
+import { bookBody, changedAnswer, checkAnswer, detailOf, waitingItem, type BookBody, type CheckAnswer, type WaitingItem } from './wire'
 
 export interface SyncDeps extends SiteDeps, OwnerEmailDeps, Pick<DoorDeps, 'listEvents' | 'moveEvent' | 'deleteEvent'> {
   now?: () => number
@@ -52,15 +52,25 @@ export async function syncConnection(db: SupabaseClient, connectionId: string, d
   const answer = parsed.data
   const x = siteContext(db, c, { now: () => now, listEvents: deps.listEvents, moveEvent: deps.moveEvent, deleteEvent: deps.deleteEvent })
   await noteEmails(db, c, answer)
+  const waiting = new Set(answer.waiting.map((w) => (w as { reference?: string } | null)?.reference ?? ''))
 
+  // Just switched on over there: what it did by its own list until now comes first, and again next time if some of it didn't go.
+  let mode = answer.mode
+  if (answer.mode === 'on' && c.site.mode !== 'on') {
+    try {
+      if (await catchUp(x, await readComing(c, deps), waiting)) mode = 'watch'
+    } catch (err) {
+      console.error(`[website-booking] its coming bookings were not read: ${why(err)}`)
+      mode = 'watch'
+    }
+  }
   let settled = { booked: 0, clashes: 0 }
   if (answer.mode === 'on') settled = await settle(x, answer)
   const told = answer.mode === 'on' ? await deliver(db, c, at, deps) : []
   await x.done()
 
   if (c.misses >= MISSES_SHOWN && c.failing_since) await oweEmail(db, { connectionId: c.id, kind: 'back', onceKey: `back:${c.id}:${iso(c.failing_since)}`, detail: { at, ...settled, told } })
-  await patchConnection(db, c.id, { checked_at: at, last_ok_at: at, misses: 0, failing_since: null, site: { mode: answer.mode, rules: answer.rules } })
-  const waiting = new Set(answer.waiting.map((w) => (w as { reference?: string } | null)?.reference ?? ''))
+  await patchConnection(db, c.id, { checked_at: at, last_ok_at: at, misses: 0, failing_since: null, site: { mode, rules: answer.rules } })
   await sendOwnerEmails(db, c, { waiting }, deps)
   return answer.mode === 'on' ? 'done' : 'watching'
 }
@@ -321,6 +331,73 @@ async function deliver(db: SupabaseClient, c: Connection, at: string, deps: Sync
     await siteKnows(db, found.id, change.state, start, change.seq)
   }
   return told
+}
+
+export type ComingItem = BookBody & { cancelled: boolean }
+
+/** The bookings the website has ahead, the cancelled ones marked. Throws in plain words when it doesn't say. */
+export async function readComing(c: Connection, deps: SiteDeps): Promise<ComingItem[]> {
+  const asked = await callSite(c, 'check', { id: crypto.randomUUID(), since: new Date((deps.now ?? Date.now)()).toISOString(), coming: true }, deps)
+  if (!asked.ok) throw new SiteTrouble(asked.why)
+  const parsed = checkAnswer.safeParse(asked.data)
+  if (!parsed.success || !parsed.data.coming) throw new SiteTrouble('Its answer made no sense')
+  const out: ComingItem[] = []
+  for (const raw of parsed.data.coming) {
+    const one = bookBody.safeParse(raw)
+    // One that can't be read is never left out quietly.
+    if (!one.success) throw new SiteTrouble('One of its coming bookings could not be read')
+    if (Date.parse(one.data.start) > (deps.now ?? Date.now)()) out.push({ ...one.data, copied: true, cancelled: (raw as { state?: unknown }).state === 'cancelled' })
+  }
+  return out
+}
+
+/** What a website said or didn't, in words for the owner. */
+export class SiteTrouble extends Error {}
+
+/**
+ * The website's coming bookings and the calendar here, made the same: at the
+ * times its customers have, and nobody is emailed. Only one the website
+ * itself calls cancelled is cancelled: one it leaves out stays. Returns how
+ * many couldn't be done now. Safe to run again.
+ */
+export async function catchUp(x: Ctx, coming: readonly ComingItem[], waiting: ReadonlySet<string> = new Set()): Promise<number> {
+  let left = 0
+  for (const { cancelled: off, ...b } of coming) {
+    // One it did while it couldn't reach us is settled by itself.
+    if (waiting.has(b.reference)) continue
+    try {
+      if (!(await catchUpOne(x, b, off))) left++
+    } catch (err) {
+      left++
+      console.error(`[website-booking] a coming booking was not copied in: ${why(err)}`)
+    }
+  }
+  if (left) console.error(`[website-booking] ${left} coming bookings were not copied in`)
+  return left
+}
+
+async function catchUpOne(x: Ctx, b: BookBody, off: boolean): Promise<boolean> {
+  const { db, c } = x
+  const had = await siteBooking(db, c.id, b.reference)
+  const item: WaitingItem = { ...b, state: off ? 'cancelled' : 'booked', seq: had?.site_seq ?? 0, taken_at: new Date(x.now).toISOString() }
+  if (off) {
+    if (had && had.site_state !== 'cancelled') await cancelled(x, item, had)
+    return true
+  }
+  const made = await bookForSite(x, b)
+  if (made.status === 'booked' && 'row' in made) {
+    await siteKnows(db, made.row.id, 'booked', b.start)
+    return true
+  }
+  if (made.status === 'taken' || made.status === 'day_full') {
+    await clashed(x, item, had)
+    return true
+  }
+  if (made.status !== 'exists') return false
+  const booking = made.row.booking_id ? await getBooking(db, c.workspace_id, made.row.booking_id) : null
+  // Moved over there since it was copied in.
+  if (booking?.state === 'confirmed' && Date.parse(booking.startsAt) !== Date.parse(b.start)) await settleOne(x, item)
+  return true
 }
 
 /** The connections a five-minute pass looks at. */

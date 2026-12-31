@@ -40,6 +40,10 @@
  * has the guest on it, so the provider tells them of the move or the
  * cancellation too.
  *
+ * A booking from the business's own website (src/lib/website-booking/) is
+ * never texted about: its website hears of the change and emails them, or
+ * with `tellCustomer: false` hears of it and stays quiet.
+ *
  * Server only; service role, every read fenced to the workspace.
  */
 import { bookingOffLeads, bookingOnLeads, jobBookingLead } from '@/lib/leads/bookings'
@@ -47,6 +51,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { deleteCalendarEvent, updateCalendarEvent } from '@/lib/integrations/calendar'
 import { textBookingCustomer } from './booking'
 import { cleanText } from './intake'
+import { websiteHears } from '@/lib/website-booking/hears'
 import { remindersCancelled, remindersFollowBooking } from './reminder-store'
 import { bookingSetup, isSlotFree, localDate, localStartInstant, slotLabel, type FindOpenSlotsDeps } from './slots'
 import { moveMeetingBooking, type BookingDay } from '@/lib/time-offers/store'
@@ -163,7 +168,8 @@ async function confirmedBooking(supabase: SupabaseClient, workspaceId: string, b
 const who = (booking: Pick<CustomerBooking, 'customerName'>) => cleanText(booking.customerName, 40) ?? 'The customer'
 
 /** What the owner reads about the customer's text. Pure. */
-function toldLine(booking: Pick<CustomerBooking, 'customerName'>, tellCustomer: boolean, texted: boolean, what: string): string {
+function toldLine(booking: Pick<CustomerBooking, 'customerName' | 'source'>, tellCustomer: boolean, texted: boolean, what: string): string {
+  if (booking.source === 'website') return tellCustomer ? `Your website emails ${who(booking)} ${what}.` : `${who(booking)} wasn't told.`
   if (!tellCustomer) return `${who(booking)} wasn't texted.`
   return texted ? `${who(booking)} got a text ${what}.` : `${who(booking)} couldn't be texted: tell them yourself.`
 }
@@ -245,8 +251,9 @@ export async function ownerMoveBooking(
     console.warn('[bookings] reminders not moved:', err instanceof Error ? err.message : String(err)),
   )
 
+  if (booking.source === 'website') await websiteHears(supabase, booking.id, { what: 'moved', at: nowIso, from: new Date(booking.startsAt).toISOString(), to: slot.start, quiet: !args.tellCustomer })
   let texted = false
-  if (args.tellCustomer) {
+  if (args.tellCustomer && booking.source !== 'website') {
     const name = await businessName(supabase, booking.workspaceId)
     texted = await (deps.textCustomer ?? ((b, text) => textBookingCustomer(supabase, b, text)))(current, bookingMovedText(name, current, label)).catch(() => false)
   }
@@ -322,8 +329,9 @@ export async function ownerCancelBooking(
 
   const calendar = await afterCancelled(supabase, booking, nowIso, deps)
 
+  if (booking.source === 'website') await websiteHears(supabase, booking.id, { what: 'cancelled', at: nowIso, quiet: !args.tellCustomer })
   let texted = false
-  if (args.tellCustomer) {
+  if (args.tellCustomer && booking.source !== 'website') {
     const name = await businessName(supabase, booking.workspaceId)
     texted = await (deps.textCustomer ?? ((b, text) => textBookingCustomer(supabase, b, text)))(cancelled, bookingCancelledText(name, cancelled, label)).catch(() => false)
   }

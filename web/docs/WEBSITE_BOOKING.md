@@ -94,6 +94,10 @@ and answers `404` when it has no settings. NI follows no redirect.
   the customer did it. NI's answer may have been lost: it then settles the item with a change.
 - `emailed` is every booking email that went out to a customer after `since`. `at` is the same
   instant as that change's `emailed_at`.
+- `coming` is every booking still ahead, at the time its customer has, and also those ahead that
+  were cancelled in the last 60 days, with `"state": "cancelled"`. NI asks for it when it is
+  turned on, and once more when `mode` turns to `on`. It cancels only what is marked so: a
+  booking left out stays.
 - `practice`: `book` reads the times, holds and books the last open start under that
   reference; `finish` moves it to another open start and cancels it. The site saves nothing
   and emails nobody. NI answers practice references only while it is practicing.

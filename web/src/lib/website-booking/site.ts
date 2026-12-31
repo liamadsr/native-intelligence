@@ -16,6 +16,8 @@ export interface SiteDeps {
   lookup?: AddressLookup
   now?: () => number
   secretOf?: (encrypted: string) => string
+  /** How long this call may take: the practice booking calls back here three times before it answers. */
+  timeoutMs?: number
 }
 
 export type SiteAnswer = { ok: true; data: unknown } | { ok: false; why: string }
@@ -55,7 +57,7 @@ export async function callSite(c: Pick<Connection, 'host' | 'secret_encrypted'>,
     res = await (deps.fetchImpl ?? fetch)(url, {
       method: 'POST',
       redirect: 'manual',
-      signal: AbortSignal.timeout(TIMEOUT_MS),
+      signal: AbortSignal.timeout(deps.timeoutMs ?? TIMEOUT_MS),
       headers: { 'Content-Type': 'application/json', 'X-NI-Time': time, 'X-NI-Signature': signature((deps.secretOf ?? decryptCredential)(c.secret_encrypted), time, text) },
       body: text,
     })
