@@ -95,4 +95,16 @@ describe('which question is which', () => {
   it('field names read as words', () => {
     expect([fieldWords('q3_yourName'), fieldWords('pickup_date'), fieldWords('fullName')]).toEqual(['Your name', 'Pickup date', 'Full name'])
   })
+
+  it('finds the answers a tool put inside `data`, as a list or as names', async () => {
+    const list = await read(post({ eventId: 'e1', data: { submissionId: 's-1', fields: [{ key: 'q1', label: 'Your name', value: 'Dana Reed' }, { key: 'q2', label: 'Email', value: 'dana@fernhill.localhost' }] } }))
+    expect(list).toMatchObject({ id: 's-1', answers: [{ q: 'Your name', a: 'Dana Reed' }, { q: 'Email', a: 'dana@fernhill.localhost' }] })
+    expect((await read(post({ data: { name: 'Dana Reed', email: 'dana@fernhill.localhost' } })))!.answers.map((a) => a.q)).toEqual(['Name', 'Email'])
+  })
+
+  it('a field that may be hidden or may be asked keeps the entry', async () => {
+    const e = (await read(postForm({ name: 'Dana Reed', company_website: 'fernhill.localhost' })))!
+    expect(e).toMatchObject({ bot: false, maybeBot: true })
+    expect(e.answers).toHaveLength(2)
+  })
 })

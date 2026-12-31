@@ -96,15 +96,15 @@ export async function pickFormMail(db: SupabaseClient, who: { userId: string; wo
   return (await addForm(db, { workspaceId: who.workspaceId, createdBy: who.userId, name, maker: 'email', mailFrom: read.from.toLowerCase(), mailSubject: subjectShape(read.subject, read.person) })).form
 }
 
-/** The workspace's forms that are read from this person's mail. */
-export async function mailForms(db: SupabaseClient, who: { userId: string; workspaceId: string }): Promise<Array<Pick<WebsiteForm, 'id' | 'workspaceId' | 'mailFrom' | 'mailSubject'>>> {
-  const { data, error } = await db.from('website_form').select('id, mail_from, mail_subject').eq('workspace_id', who.workspaceId).eq('created_by', who.userId).eq('maker', 'email').in('state', ['waiting', 'working']).limit(20)
+/** The workspace's forms that are read from this person's mail. A stopped one is here too: its emails make no leads. */
+export async function mailForms(db: SupabaseClient, who: { userId: string; workspaceId: string }): Promise<Array<Pick<WebsiteForm, 'id' | 'workspaceId' | 'mailFrom' | 'mailSubject' | 'state'>>> {
+  const { data, error } = await db.from('website_form').select('id, mail_from, mail_subject, state').eq('workspace_id', who.workspaceId).eq('created_by', who.userId).eq('maker', 'email').in('state', ['waiting', 'working', 'stopped']).limit(20)
   // Its table isn't there yet (763 not applied): mail is read as before.
   if (error) {
     console.warn('[website-forms] mail forms not read:', error.message)
     return []
   }
-  return ((data ?? []) as Array<{ id: string; mail_from: string | null; mail_subject: string | null }>).map((r) => ({ id: r.id, workspaceId: who.workspaceId, mailFrom: r.mail_from, mailSubject: r.mail_subject }))
+  return ((data ?? []) as Array<{ id: string; mail_from: string | null; mail_subject: string | null; state: WebsiteForm['state'] }>).map((r) => ({ id: r.id, state: r.state, workspaceId: who.workspaceId, mailFrom: r.mail_from, mailSubject: r.mail_subject }))
 }
 
 /** One of the form's emails arrived: stored as its entry, then read as any other. False when it holds no answers. */

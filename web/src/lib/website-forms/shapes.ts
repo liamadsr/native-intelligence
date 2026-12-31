@@ -19,7 +19,9 @@ const QUESTION_MAX = 200
 const ANSWER_MAX = 4_000
 
 /** Fields no person fills: a value in one is a bot's. `website` is not here: a form may really ask for it. */
-const HONEYPOTS = new Set(['_gotcha', 'company_website', 'hp', '_honeypot', 'honeypot', 'bot-field'])
+const HONEYPOTS = new Set(['_gotcha', '_honeypot', 'honeypot', 'bot-field'])
+/** Usually hidden, but a form may really ask it: such an entry is kept, makes no lead, and the page counts it. */
+const MAYBE_BOT = new Set(['company_website', 'hp'])
 /** What a form's own machinery adds. Not a question anybody was asked. */
 const PLUMBING = /^(?:_.*|submission_?id|external_id|form-name|form_?id|csrf.*|authenticity_token|g-recaptcha-response|h-captcha-response|cf-turnstile-response|utm_.*|gclid|fbclid)$/i
 /** Never kept, whatever a form sends: a password or a card. */
@@ -33,6 +35,8 @@ export interface ReadEntry {
   /** The tool's own id for this entry. */
   id: string | null
   bot: boolean
+  /** Filled a field that is usually hidden. */
+  maybeBot?: boolean
   nonce: string | null
 }
 
@@ -213,12 +217,48 @@ export function readEntry(body: Body, headers: Headers): ReadEntry | null {
   let entry: ReadEntry | null = null
   if ('json' in body) {
     const response = record(body.json.form_response)
-    entry = response ? typeform(response) : plain(Object.entries(body.json))
+    entry = response ? typeform(response) : plain(unwrap(body.json))
   } else {
     entry = jotform(new Map(body.fields)) ?? plain(body.fields)
   }
   entry.id ??= idOf(headers.get('framer-webhook-submission-id'))
   return entry.answers.length || entry.bot || entry.nonce ? entry : null
+}
+
+const LABELS = ['label', 'title', 'question', 'name', 'key'] as const
+const VALUES = ['value', 'answer', 'text'] as const
+const WRAPS = /^(?:data|payload|submission|entry|response|form|form_data|formData|body|fields|answers|questions|values)$/
+/** A list of labelled answers, as many tools send: [{label, value}, …]. */
+function labelled(v: unknown): Array<[string, unknown]> | null {
+  if (!Array.isArray(v) || !v.length) return null
+  const pairs = v.map((x): [string, unknown] | null => {
+    const r = record(x)
+    const label = r && LABELS.map((k) => r[k]).find((l) => typeof l === 'string' && l.trim())
+    const value = r && VALUES.find((k) => k in r)
+    return r && value && label ? [label as string, r[value]] : null
+  })
+  return pairs.every((p) => p !== null) ? (pairs as Array<[string, unknown]>) : null
+}
+/** JSON's named fields, wherever the tool put them: at the top, inside `data`, or as a list of labelled answers. */
+function unwrap(json: Record<string, unknown>): Array<[string, unknown]> {
+  return listIn(json) ?? named(json)
+}
+const ENTRY_ID = /^(?:submission_?id|external_id)$/i
+/** The labelled answers, with the entry's id. What else stands beside them is the tool's own. */
+function listIn(json: Record<string, unknown>, depth = 0): Array<[string, unknown]> | null {
+  for (const [k, v] of Object.entries(json)) {
+    if (!WRAPS.test(k)) continue
+    const inner = depth < 3 ? record(v) : null
+    const list = labelled(v) ?? (inner && listIn(inner, depth + 1))
+    if (list) return [...Object.entries(json).filter(([n]) => ENTRY_ID.test(n)), ...list]
+  }
+  return null
+}
+function named(json: Record<string, unknown>, depth = 0): Array<[string, unknown]> {
+  return Object.entries(json).flatMap(([k, v]): Array<[string, unknown]> => {
+    const inner = WRAPS.test(k) && depth < 3 ? record(v) : null
+    return inner ? named(inner, depth + 1) : [[k, v]]
+  })
 }
 
 /** Named fields: a website's own form, Framer's JSON (its inputs' names), and our own line. */
@@ -230,6 +270,7 @@ function plain(pairs: Array<[string, unknown]>): ReadEntry {
     answers: clean(pairs.filter(([k]) => !HONEYPOTS.has(k.toLowerCase())).map(([k, v]) => [/^[a-z\d]+(?:[_-][a-z\d]+)*$|^[a-z]+(?:[A-Z][a-z\d]*)+$/.test(k) && !PLUMBING.test(k) ? fieldWords(k) : k, v])),
     id: idOf(get('submission_id', 'submissionId', 'external_id')),
     bot: pairs.some(([k, v]) => HONEYPOTS.has(k.toLowerCase()) && typeof v === 'string' && v.trim() !== ''),
+    maybeBot: pairs.some(([k, v]) => MAYBE_BOT.has(k.toLowerCase()) && typeof v === 'string' && v.trim() !== ''),
     nonce: typeof nonce === 'string' ? nonce : null,
   }
 }

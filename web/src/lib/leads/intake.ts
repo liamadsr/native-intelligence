@@ -353,7 +353,7 @@ export async function takeLeadsFromMail(db: SupabaseClient, args: LeadMailArgs, 
         for (const message of sent.filter((m) => newest - Date.parse(sentAt(m) ?? '') <= ALERT_BURST_MS)) {
           const when = sentAt(message)!
           const form = pickedFor(mailboxAddresses(message.from)[0] ?? '', message.subject)
-          if (form && (await takeFormMail(db, form, message, when))) {
+          if (form && (form.state === 'stopped' || (await takeFormMail(db, form, message, when)))) {
             taken.add(threadId)
             continue
           }

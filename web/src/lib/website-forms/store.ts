@@ -200,14 +200,21 @@ export async function countEntries(svc: Svc, formId: string, since: string, opts
   return count ?? 0
 }
 
+/** Entries since a time that made no lead: nobody to answer, never read, or leads from forms switched off. */
+export async function countLost(svc: Svc, formId: string, since: string): Promise<number> {
+  const { count, error } = await svc.from('website_form_entry').select('id', { count: 'exact', head: true }).eq('form_id', formId).eq('test', false).in('state', ['nobody', 'failed', 'off']).gte('received_at', since)
+  fail('website_form_entry count failed', error)
+  return count ?? 0
+}
+
 /** Stores one entry. Null when it is already there: the same entry sent again. */
-export async function storeEntry(svc: Svc, form: Pick<WebsiteForm, 'id' | 'workspaceId'>, key: string, yesterday: string | null, answers: Answer[], at: string): Promise<string | null> {
+export async function storeEntry(svc: Svc, form: Pick<WebsiteForm, 'id' | 'workspaceId'>, key: string, yesterday: string | null, answers: Answer[], at: string, state: 'new' | 'nobody' = 'new'): Promise<string | null> {
   if (yesterday) {
     const { data, error } = await svc.from('website_form_entry').select('id').eq('form_id', form.id).eq('entry_key', yesterday).gte('received_at', new Date(Date.parse(at) - 86_400_000).toISOString()).limit(1)
     fail('website_form_entry read failed', error)
     if (((data ?? []) as unknown[]).length) return null
   }
-  const { data, error } = await svc.from('website_form_entry').insert({ workspace_id: form.workspaceId, form_id: form.id, entry_key: key, received_at: at, answers, test: false, state: 'new', tries: 0 }).select('id').single()
+  const { data, error } = await svc.from('website_form_entry').insert({ workspace_id: form.workspaceId, form_id: form.id, entry_key: key, received_at: at, answers, test: false, state, tries: 0 }).select('id').single()
   if (error?.code === '23505') return null
   fail('website_form_entry insert failed', error)
   return String((data as Row).id)
@@ -215,7 +222,8 @@ export async function storeEntry(svc: Svc, form: Pick<WebsiteForm, 'id' | 'works
 
 /** How long a reading may take before another may have it. */
 export const READING_MS = 3 * 60_000
-export const TRIES_MAX = 5
+/** An entry that can't be read is tried again for this long. */
+export const TRY_FOR_MS = 3 * 86_400_000
 
 /** Takes an entry to read: one reader at a time, and one that died is taken over. */
 export async function claimEntry(svc: Svc, entryId: string, now = Date.now()): Promise<FormEntry | null> {
@@ -242,9 +250,9 @@ export async function settleEntry(svc: Svc, entryId: string, patch: { state: 'ne
   return ((data ?? []) as unknown[]).length === 1
 }
 
-/** Entries nobody read: their event was lost, or their reader died. */
+/** Entries nobody read: their event was lost, or their reader died. The longest untried first, so one that never works holds up no other. */
 export async function unreadEntries(svc: Svc, before: string, limit = 50): Promise<string[]> {
-  const { data, error } = await svc.from('website_form_entry').select('id').in('state', ['new', 'reading']).lt('received_at', before).order('received_at').limit(limit)
+  const { data, error } = await svc.from('website_form_entry').select('id').in('state', ['new', 'reading']).lt('received_at', before).order('read_at', { ascending: true, nullsFirst: true }).limit(limit)
   fail('website_form_entry read failed', error)
   return ((data ?? []) as Array<{ id: string }>).map((e) => e.id)
 }

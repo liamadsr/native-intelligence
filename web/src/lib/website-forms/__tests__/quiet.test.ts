@@ -81,8 +81,18 @@ describe('looking for the line', () => {
     expect(await lookForLine(url, its, { fetchImpl: pages({ '/find-us': `<form data-copy="${formLink('https://nativeintelligence.dev', code)}">` }) })).toBe('there')
     expect(await lookForLine(url, its, { fetchImpl: pages({ '/find-us': '<script src="/a.js"></script>', '/a.js': `fetch("${formLink('https://nativeintelligence.dev', code)}")` }) })).toBe('there')
   })
+  it('says gone only when it read all there is, and a form is still there', async () => {
+    const form = '<form><input name="name"></form>'
+    const line = `fetch("${formLink('https://nativeintelligence.dev', code)}")`
+    const many = Array.from({ length: 41 }, (_, i) => `<script src="/s${i}.js"></script>`).join('')
+    const all = Object.fromEntries(Array.from({ length: 41 }, (_, i) => [`/s${i}.js`, 'x']))
+    expect(await lookForLine(url, its, { fetchImpl: pages({ '/find-us': 'Back soon' }) })).toBe('unknown')
+    expect(await lookForLine(url, its, { fetchImpl: pages({ '/find-us': form + many, ...all }) })).toBe('unknown')
+    expect(await lookForLine(url, its, { fetchImpl: pages({ '/find-us': `${form}<script src="https://cdn.fernhill.example/app.js"></script>`, '/app.js': line }) })).toBe('there')
+    expect(await lookForLine(url, its, { fetchImpl: pages({ '/find-us': `${form}<link rel="modulepreload" href="/late.js">`, '/late.js': line }) })).toBe('there')
+  })
   it('another form’s link is not this one’s, and a script it can’t read proves nothing', async () => {
-    expect(await lookForLine(url, its, { fetchImpl: pages({ '/find-us': formLink('https://nativeintelligence.dev', newCode()) }) })).toBe('gone')
+    expect(await lookForLine(url, its, { fetchImpl: pages({ '/find-us': `<form></form>${formLink('https://nativeintelligence.dev', newCode())}` }) })).toBe('gone')
     expect(await lookForLine(url, its, { fetchImpl: pages({ '/find-us': '<script src="/a.js"></script>', '/a.js': 500 }) })).toBe('unknown')
     expect(await lookForLine(url, its, { fetchImpl: pages({ '/find-us': 503 }) })).toBe('unknown')
   })

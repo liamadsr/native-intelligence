@@ -29,7 +29,7 @@ export interface Answer {
 export const PARTS = ['name', 'phone', 'email', 'date', 'message'] as const
 export type Part = (typeof PARTS)[number]
 export const PART_LABEL: Record<Part, string> = { name: 'Name', phone: 'Phone', email: 'Email', date: 'Date', message: 'Asked for' }
-/** The question each part is read from, in the form's own words. */
+/** The question each part is read from, in the form's own words. '' when the owner said none of them is. */
 export type QuestionMap = Partial<Record<Part, string>>
 
 export interface WebsiteForm {
@@ -93,6 +93,8 @@ export interface FormView {
   gone: boolean
   lastEntryAt: string | null
   thisMonth: number
+  /** How many of them made no lead: no email or phone in it, or it couldn't be read. */
+  lost: number
   /** "two a week", when it has brought enough to say. */
   usual: string | null
   pageUrl: string | null

@@ -19,7 +19,7 @@ import { listMemberEmails } from '@/lib/workspace-member-emails'
 import { readAgentPausedState } from '@/lib/work/agent-paused'
 import { matchQuestions } from './match'
 import { askedFor, guessQuestions, readPerson, type Person } from './questions'
-import { claimEntry, getForm, settleEntry, tookEntry, TRIES_MAX, unreadEntries, updateForm, type FormEntry } from './store'
+import { claimEntry, getForm, settleEntry, tookEntry, TRY_FOR_MS, unreadEntries, updateForm, type FormEntry } from './store'
 import type { Answer, QuestionMap, WebsiteForm } from './types'
 
 export interface ReadDeps {
@@ -49,6 +49,16 @@ async function askModel(db: SupabaseClient, form: WebsiteForm, answers: Answer[]
   return matchQuestions(db, { userId: form.createdBy, workspaceId: form.workspaceId, chatgptPlan, answers })
 }
 
+/** Whose lead it is: whoever connected the form, or the business's owner once they have left. */
+async function leadOwner(db: SupabaseClient, form: WebsiteForm): Promise<string> {
+  const { data, error } = await db.from('member').select('id').eq('workspace_id', form.workspaceId).eq('user_id', form.createdBy).limit(1)
+  if (error) throw new Error(`member read failed: ${error.message}`)
+  if (((data ?? []) as unknown[]).length) return form.createdBy
+  const { data: owners, error: failed } = await db.from('member').select('user_id').eq('workspace_id', form.workspaceId).eq('role', 'owner').order('created_at').limit(1)
+  if (failed) throw new Error(`member read failed: ${failed.message}`)
+  return ((owners ?? []) as Array<{ user_id: string }>)[0]?.user_id ?? form.createdBy
+}
+
 /** Reads one entry. False when it isn't there to read, or has a reader. */
 export async function readFormEntry(db: SupabaseClient, entryId: string, deps: ReadDeps = {}): Promise<boolean> {
   const entry = await claimEntry(db, entryId)
@@ -58,18 +68,19 @@ export async function readFormEntry(db: SupabaseClient, entryId: string, deps: R
     return true
   } catch (err) {
     console.error(`[website-forms] entry=${entry.id} was not read:`, err instanceof Error ? err.message : err)
-    // Kept either way: tried again by the cron, and after the last try it still shows as unread.
-    await settleEntry(db, entry.id, { state: entry.tries >= TRIES_MAX ? 'failed' : 'new' }).catch(() => undefined)
+    // Kept either way: tried again by the cron for days, and after that the page counts it as one that made no lead.
+    await settleEntry(db, entry.id, { state: Date.now() - Date.parse(entry.receivedAt) > TRY_FOR_MS ? 'failed' : 'new' }).catch(() => undefined)
     return false
   }
 }
 
 async function read(db: SupabaseClient, entry: FormEntry, deps: ReadDeps): Promise<void> {
-  const form = await getForm(db, entry.workspaceId, entry.formId)
-  if (!form) {
+  const found = await getForm(db, entry.workspaceId, entry.formId)
+  if (!found) {
     await settleEntry(db, entry.id, { state: 'off' })
     return
   }
+  const form = { ...found, createdBy: await leadOwner(db, found) }
   let questions = form.questions
   if (!questions) {
     questions = await (deps.match ?? ((f, a) => askModel(db, f, a)))(form, entry.answers).catch((err) => {

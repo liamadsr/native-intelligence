@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { HOURLY_CAP, takeEntry } from '../take'
 import { isTest, readFormEntry, readLeftovers, type ReadDeps } from '../read'
 import { addForm, codeOf, updateForm } from '../store'
-import { guessQuestions } from '../questions'
+import { guessQuestions, readPerson } from '../questions'
 import { ANA, formsDb, framer, framerHeaders, jotform, post, postForm, typeform, WS } from './fixtures'
 
 process.env.CREDENTIAL_ENCRYPTION_KEY ??= Buffer.alloc(32, 7).toString('base64')
@@ -171,5 +171,14 @@ describe('who may send', () => {
     const { form, code } = await add('Find Us')
     for (let i = 0; i < HOURLY_CAP; i++) tables.website_form_entry.push({ id: `e${i}`, form_id: form.id, entry_key: `k${i}`, received_at: new Date().toISOString(), state: 'read' })
     expect((await send(post(framer), code)).status).toBe(429)
+  })
+})
+
+describe('what the first entry left empty', () => {
+  it('is still read from later ones, unless the owner said none of them is it', () => {
+    const map = guessQuestions([{ q: 'Name', a: 'Tom Vance' }, { q: 'Email', a: 'tom@fernhill.localhost' }])
+    const later = [{ q: 'Name', a: 'Dana Reed' }, { q: 'Email', a: 'dana@fernhill.localhost' }, { q: 'Message', a: 'Flowers for my wedding please' }, { q: 'Date', a: '2027-06-12' }]
+    expect(readPerson(later, map)).toMatchObject({ message: 'Flowers for my wedding please', date: '2027-06-12' })
+    expect(readPerson(later, { ...map, message: '', email: '' })).toMatchObject({ message: null, email: null, date: '2027-06-12' })
   })
 })

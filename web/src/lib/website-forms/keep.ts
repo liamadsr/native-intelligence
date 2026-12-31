@@ -15,7 +15,7 @@ import { appOrigin } from '@/lib/twilio/config'
 import { KIND_WORDS, SUBMIT_WORDS } from '@/lib/website/brief'
 import { formPagePath } from '@/lib/website/deploy'
 import { reconcileOpenChange } from '@/lib/website/reconcile'
-import { MANAGES_SITE, roleOf, startEdit, startUndo, startWiring, type Outcome, type StartDeps } from '@/lib/website/start'
+import { CHANGES_SHOWN, MANAGES_SITE, roleOf, startEdit, startUndo, startWiring, type Outcome, type StartDeps } from '@/lib/website/start'
 import { getLiveSite, getOpenChange, liveWirings, recentChanges } from '@/lib/website/store'
 import { FRAMEWORK_LABEL, HOST_LABEL, type FormCandidate, type WebsiteChange, type WebsiteSite } from '@/lib/website/types'
 import { disconnectForms, TAKE_OFF } from './code'
@@ -24,7 +24,7 @@ import { lookAtWebsite } from './look'
 import { readFormMail, pickFormMail, type MailDeps } from './mail'
 import { readPerson } from './questions'
 import { usualWords } from './quiet'
-import { addForm, codeOf, countEntries, FORMS_MAX, getForm, getKeep, listForms, recentEntries, saveKeep, updateForm } from './store'
+import { addForm, codeOf, countEntries, countLost, FORMS_MAX, getForm, getKeep, listForms, recentEntries, saveKeep, updateForm } from './store'
 import { LINK_MAKERS, MAKER_LABEL, PARTS, type ChangeCard, type ChangedView, type CodeFormView, type CodeView, type FormView, type KeepAction, type KeepView, type LinkMaker, type OlderFormView, type WebsiteForm, type WebsiteLook } from './types'
 
 type Svc = SupabaseClient
@@ -47,22 +47,25 @@ async function monthStart(db: Svc, who: Who, now: number): Promise<string> {
   return zonedTimeToUtc(y, m, 1, 0, 0, timeZone).toISOString()
 }
 
-async function formView(db: Svc, f: WebsiteForm, since: string): Promise<FormView> {
-  const [thisMonth, times, tests] = await Promise.all([
+async function formView(db: Svc, f: WebsiteForm, since: string, manages: boolean): Promise<FormView> {
+  const [thisMonth, lost, times, tests] = await Promise.all([
     countEntries(db, f.id, since, { test: false }),
+    countLost(db, f.id, since),
     recentEntries(db, f.workspaceId, f.id, { test: false, limit: 50 }),
     recentEntries(db, f.workspaceId, f.id, { test: true, limit: 1 }),
   ])
   // What the owner checks: their own test, else the first entry that came.
   const shown = tests[0] ?? times.find((e) => e.state !== 'new' && e.state !== 'reading')
   let test: FormView['test'] = null
-  if (shown && f.questions) {
+  // Somebody's name and number: for whoever checks the reading.
+  if (manages && shown && f.questions) {
     const person = readPerson(shown.answers, f.questions)
     test = {
       at: shown.receivedAt,
       mine: shown.test,
-      read: PARTS.map((part) => ({ part, value: person[part], question: f.questions?.[part] ?? null })),
-      questions: shown.answers.map((a) => a.q),
+      read: PARTS.map((part) => ({ part, value: person[part], question: f.questions?.[part] || null })),
+      // Every question the form was seen to ask: one entry may leave some empty.
+      questions: [...new Set([shown, ...tests, ...times.slice(0, 20)].flatMap((e) => e.answers.map((a) => a.q)))].slice(0, 60),
     }
   }
   return {
@@ -74,6 +77,7 @@ async function formView(db: Svc, f: WebsiteForm, since: string): Promise<FormVie
     gone: f.state === 'working' && !!f.goneAt && !!f.toldAt,
     lastEntryAt: f.lastEntryAt,
     thisMonth,
+    lost,
     usual: usualWords(times.map((e) => Date.parse(e.receivedAt))),
     pageUrl: f.pageUrl,
     test,
@@ -170,10 +174,10 @@ export async function keepView(db: Svc, who: Who, opts: { github: boolean; now?:
   const github = site && (!site.provider || site.provider === 'github') ? site : null
   const found = github ? await getOpenChange(db, who.workspaceId, github.id) : null
   const open = found ? await reconcileOpenChange(db, found).catch(() => found) : null
-  const changes = github ? await recentChanges(db, who.workspaceId, github.id, 20) : []
+  const changes = github ? await recentChanges(db, who.workspaceId, github.id, CHANGES_SHOWN) : []
   // A form whose change came to nothing has no line on the website, and never had one.
   const making = open?.wiringIntake?.kind === 'link' ? open.wiringIntake.formId : null
-  const lost = all.filter((f) => f.state === 'making' && f.id !== making && now - Date.parse(f.createdAt) > 60_000)
+  const lost = all.filter((f) => f.state === 'making' && f.id !== making && now - Date.parse(f.createdAt) > 86_400_000)
   await Promise.all(lost.map((f) => updateForm(db, who.workspaceId, f.id, { state: 'removed' }).catch(() => undefined)))
   const forms = all.filter((f) => f.state !== 'making')
 
@@ -181,7 +185,7 @@ export async function keepView(db: Svc, who: Who, opts: { github: boolean; now?:
   const live = changes.filter((c) => c.mergedAt && c.kind !== 'revert' && !undone.has(c.id))
   const booking = bookingLinkOf(links)
   const url = keep?.url ?? github?.siteUrl ?? null
-  const [views, older, change] = await Promise.all([Promise.all(forms.map((f) => formView(db, f, since))), olderForm(db, github, who.workspaceId, since), open && github ? changeCard(db, who, github, open) : null])
+  const [views, older, change] = await Promise.all([Promise.all(forms.map((f) => formView(db, f, since, MANAGES_SITE.has(role ?? '')))), olderForm(db, github, who.workspaceId, since), open && github ? changeCard(db, who, github, open) : null])
   const last = !open ? changes[0] : null
   return {
     site: url ? { url, host: new URL(url).hostname, look: keep?.look ?? lookOf(github!), kept: !!keep } : null,
@@ -193,7 +197,7 @@ export async function keepView(db: Svc, who: Who, opts: { github: boolean; now?:
     change,
     failed: last?.state === 'failed' ? (last.mergedAt ? 'The change was saved on GitHub, but your website’s host couldn’t put it online. Your website shows the version from before.' : 'The last change didn’t work, and nothing on your website changed. You can start it again.') : null,
     changed: live.map((c): ChangedView => ({ id: c.id, at: c.mergedAt!, title: github ? changedTitle(c, github) : '', undo: !open && github?.connectedBy === who.userId })),
-    booking: booking ? { url: booking.url, title: booking.link.title, on: open && isButton(open) ? 'open' : live.some(isButton) ? 'site' : null } : null,
+    booking: booking ? { url: booking.url, title: booking.link.title, on: open && isButton(open) ? 'open' : live.some((c) => isButton(c) && c.state !== 'failed') ? 'site' : null } : null,
   }
 }
 
@@ -217,7 +221,8 @@ export async function keepAct(db: Svc, who: Who, action: KeepAction, deps: KeepD
     case 'look': {
       const got = await (deps.look ?? lookAtWebsite)(action.url)
       if (!got.ok) return got.why === 'address' ? no(400, 'That isn’t a website address (for example fernhillflowers.com).') : no(422, 'Your agent couldn’t open that website just now. Check the address, or try again in a minute.')
-      await saveKeep(db, who.workspaceId, who.userId, got.url, got.look)
+      // A front page behind a very long address is kept by its host.
+      await saveKeep(db, who.workspaceId, who.userId, got.url.length > 300 ? new URL(got.url).origin : got.url, got.look)
       return { ok: true }
     }
     case 'connect_link': {
@@ -247,7 +252,7 @@ export async function keepAct(db: Svc, who: Who, action: KeepAction, deps: KeepD
       const questions = { ...form.questions }
       // One question is one thing: picked for the phone, it is no longer the name.
       for (const p of PARTS) if (p === action.part || questions[p] === action.question) delete questions[p]
-      if (action.question !== null) questions[action.part] = action.question
+      questions[action.part] = action.question ?? ''
       await updateForm(db, who.workspaceId, form.id, { questions })
       return { ok: true, form: form.id }
     }
@@ -318,12 +323,18 @@ export async function keepAct(db: Svc, who: Who, action: KeepAction, deps: KeepD
     case 'disconnect': {
       const site = await getLiveSite(db, who.workspaceId)
       const code = site && (!site.provider || site.provider === 'github') ? site : null
-      const changes = code ? await recentChanges(db, who.workspaceId, code.id, 20) : []
+      const changes = code ? await recentChanges(db, who.workspaceId, code.id, CHANGES_SHOWN) : []
       const undone = new Set(changes.filter((c) => c.kind === 'revert' && c.mergedAt).map((c) => c.revertsChangeId))
       const added = (!!code && liveWirings(code).length > 0) || (await listForms(db, who.workspaceId)).some((f) => f.maker === 'code' && f.state !== 'making') || changes.some((c) => isButton(c) && c.mergedAt && !undone.has(c.id))
       // What the agent put in the website's code comes off with a change of its own, on their yes.
-      if (code && added) return started(await startEdit(db, who, { request: TAKE_OFF }, deps.start))
-      await disconnectForms(db, who.workspaceId)
+      // Merged already, but the host couldn't put it online: there is nothing left to take out of the code.
+      const off = changes.find((c) => c.mergedAt)?.request === TAKE_OFF
+      if (code && added && !off) {
+        if (code.connectedBy !== who.userId) return no(409, 'Someone else connected your website’s code, so your agent can’t take its lines off for you. Open “Its code on GitHub”, pick the repository again to make it yours, then disconnect.')
+        return started(await startEdit(db, who, { request: TAKE_OFF }, deps.start))
+      }
+      // A website of another kind keeps its own wiring, and so the older key.
+      await disconnectForms(db, who.workspaceId, { key: !site || !!code })
       if (code) {
         const { error } = await db.from('website_site').update({ state: 'disconnected', updated_at: new Date().toISOString() }).eq('id', code.id).eq('workspace_id', who.workspaceId)
         if (error) throw new Error(`website_site disconnect failed: ${error.message}`)

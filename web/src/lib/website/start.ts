@@ -505,6 +505,9 @@ export async function startEdit(
   return launchRun(svc, who, site, { ...inserted.change, request }, words.split('\n')[0].slice(0, 120), deps)
 }
 
+/** The changes the Website page lists: each can be undone. */
+export const CHANGES_SHOWN = 50
+
 /**
  * Undo by text: GitHub's own revert of the newest change that went live (or
  * the one named), as a pull request, through the same yes. Nothing else is
@@ -515,7 +518,7 @@ export async function startUndo(svc: Svc, who: Who, input: { changeId?: string |
   if (!found.ok) return found.outcome
   const { site } = found
   if (site.provider && site.provider !== 'github') return (await builderFlow()).startBuilderUndo(svc, who, { changeId: input.changeId ?? null }, builderDepsOf(deps))
-  const recent = await recentChanges(svc, who.workspaceId, site.id, 10)
+  const recent = await recentChanges(svc, who.workspaceId, site.id, input.changeId ? CHANGES_SHOWN : 10)
   // The newest change that reached the repo, whatever happened after (a failed deploy included).
   const target = input.changeId ? recent.find((c) => c.id === input.changeId) : recent.find((c) => !!c.mergedAt)
   if (!target || !target.prNumber || !target.mergedAt) {

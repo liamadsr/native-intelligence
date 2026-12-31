@@ -62,20 +62,27 @@ export interface Person {
   message: string | null
 }
 
-/** Who sent it and what they asked for. A kept question with no usable answer falls back to the shapes, so nobody is dropped. */
+/**
+ * Who sent it and what they asked for. A part with no kept question (one the
+ * first entry left empty), or no usable answer, falls back to the shapes, among
+ * the questions no other part is read from. '' is the owner's "none of them".
+ */
 export function readPerson(answers: readonly Answer[], map: QuestionMap | null): Person {
-  const guess = guessQuestions(answers)
+  const kept = new Set(Object.values(map ?? {}))
+  const guess = guessQuestions(answers.filter((a) => !kept.has(a.q)))
   const at = (q: string | undefined) => answers.find((a) => a.q === q)?.a
-  const of = (part: Part) => at(map?.[part])
-  const surname = answers.find((a) => /last name|surname|family name/i.test(a.q))?.a
-  const first = of('name') ?? at(guess.name)
+  const none = (part: Part) => map?.[part] === ''
+  const of = (part: Part) => at(map?.[part] || undefined)
+  const other = (part: Part) => (none(part) ? undefined : at(guess[part]))
+  const surname = none('name') ? undefined : answers.find((a) => /last name|surname|family name/i.test(a.q))?.a
+  const first = of('name') ?? other('name')
   const line = (v: string | undefined, max: number) => v?.replace(/\s+/g, ' ').replace(/[<>]/g, '').trim().slice(0, max) || null
   return {
     name: line(first && surname && !first.toLowerCase().includes(surname.toLowerCase()) ? `${first} ${surname}` : (first ?? surname), 120),
-    phone: phoneIn(of('phone')) ?? phoneIn(at(guess.phone)),
-    email: emailIn(of('email')) ?? emailIn(at(guess.email)),
-    date: line(of('date') ?? (map ? undefined : at(guess.date)), 60),
-    message: line(of('message') ?? (map ? undefined : at(guess.message)), 1_000),
+    phone: phoneIn(of('phone')) ?? phoneIn(other('phone')),
+    email: emailIn(of('email')) ?? emailIn(other('email')),
+    date: line(of('date') ?? other('date'), 60),
+    message: line(of('message') ?? other('message'), 1_000),
   }
 }
 

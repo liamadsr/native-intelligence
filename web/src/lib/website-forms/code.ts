@@ -40,18 +40,16 @@ export async function formOnline(svc: SupabaseClient, change: Wired, pageUrl: st
 /** "Disconnect your website": one change that takes off what the agent added. Its request, word for word, is how it is known. */
 export const TAKE_OFF = 'Take everything you added off my website: the lines that send a copy of my forms to Native Intelligence, and the “Book a time” button. My forms keep working as they did before.'
 
-/** The change that takes everything off is merged: the forms it carried are off the list. Their leads stay. */
-export async function editMerged(svc: SupabaseClient, change: Pick<WebsiteChange, 'workspaceId' | 'request'>): Promise<void> {
-  if (change.request !== TAKE_OFF) return
-  await disconnectForms(svc, change.workspaceId)
-}
-
-/** Every form is off the list and its link takes nothing more; the website is forgotten. Leads and entries stay. */
-export async function disconnectForms(svc: SupabaseClient, workspaceId: string): Promise<void> {
+/**
+ * Every form is off the list and its link takes nothing more; the website is
+ * forgotten. Leads and entries stay. Only once what the agent added is off the
+ * live website: until then its forms still send here. `key`: the business's one
+ * older key stops too (not when a website elsewhere still uses it).
+ */
+export async function disconnectForms(svc: SupabaseClient, workspaceId: string, opts: { key: boolean } = { key: true }): Promise<void> {
   const { error } = await svc.from('website_form').update({ state: 'removed', updated_at: new Date().toISOString() }).eq('workspace_id', workspaceId).neq('state', 'removed')
   if (error) throw new Error(`website_form update failed: ${error.message}`)
-  // A form connected the older way sends to the business's one key: it stops too.
-  const { error: keyFailed } = await svc.from('quote_intake_key').update({ revoked_at: new Date().toISOString() }).eq('workspace_id', workspaceId).is('revoked_at', null)
+  const { error: keyFailed } = !opts.key ? { error: null } : await svc.from('quote_intake_key').update({ revoked_at: new Date().toISOString() }).eq('workspace_id', workspaceId).is('revoked_at', null)
   if (keyFailed) throw new Error(`quote_intake_key update failed: ${keyFailed.message}`)
   await dropKeep(svc, workspaceId)
 }

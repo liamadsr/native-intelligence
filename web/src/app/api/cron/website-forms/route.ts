@@ -15,8 +15,9 @@ export async function GET(request: NextRequest) {
   if (denied) return denied
   try {
     const db = getServiceClient()
+    const hourly = new Date().getUTCMinutes() < 5
     const read = await readLeftovers(db)
-    const quiet = new Date().getUTCMinutes() < 5 ? await quietPass(db) : null
+    const quiet = hourly ? await quietPass(db) : null
     return NextResponse.json({ ok: true, read, quiet })
   } catch (e) {
     return NextResponse.json({ ok: false, error: e instanceof Error ? e.message : String(e) }, { status: 500 })

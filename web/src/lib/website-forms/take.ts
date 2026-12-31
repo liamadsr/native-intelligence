@@ -63,10 +63,10 @@ export async function takeEntry(request: Request, code: string, db: SupabaseClie
     if (!entry.answers.length) return answer(badRequest('There is nothing in that entry.'))
 
     const { key, yesterday } = entryKey(entry, now)
-    const id = await storeEntry(db, form, key, yesterday, entry.answers, new Date(now).toISOString())
+    const id = await storeEntry(db, form, key, yesterday, entry.answers, new Date(now).toISOString(), entry.maybeBot ? 'nobody' : 'new')
     console.info(`[website-forms] form=${form.id} entry=${id ?? 'again'}`)
     // Stored is stored: the cron reads it when this can't be queued.
-    if (id) await (deps.send ?? ((entryId) => inngest.send({ id: `website-form-entry:${entryId}`, name: ENTRY_EVENT, data: { entryId } })))(id).catch((err) => console.error('[website-forms] not queued:', err instanceof Error ? err.message : err))
+    if (id && !entry.maybeBot) await (deps.send ?? ((entryId) => inngest.send({ id: `website-form-entry:${entryId}`, name: ENTRY_EVENT, data: { entryId } })))(id).catch((err) => console.error('[website-forms] not queued:', err instanceof Error ? err.message : err))
 
     const redirect = 'fields' in body ? safeRedirect(body.fields.find(([k]) => k === '_redirect')?.[1], form) : null
     return answer(redirect ? new Response(null, { status: 303, headers: { Location: redirect } }) : Response.json({ ok: true }))

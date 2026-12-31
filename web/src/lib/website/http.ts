@@ -22,6 +22,8 @@ const OUTCOMES: Record<string, { status: number; words: string }> = {
   NO_FORM: { status: 409, words: 'No form customers fill in was found on the site.' },
   ALREADY_WIRED: { status: 409, words: 'That form already sends requests to Native Intelligence.' },
   OPEN_CHANGE: { status: 409, words: 'A change to your website is already in progress. It needs to finish (or get your no) first.' },
+  NOTHING_TO_UNDO: { status: 409, words: 'That change isn’t on your website any more, so there’s nothing to undo.' },
+  REVERT_FAILED: { status: 409, words: 'GitHub can’t undo that by itself, because the same lines changed since. Tell your agent what to put back.' },
   START_FAILED: { status: 502, words: 'Couldn’t start that just now. Nothing on your site changed; try again in a moment.' },
   AGENT_PAUSED: { status: 409, words: 'Your agent is paused. Turn it back on, then try again.' },
   NO_TEAM: { status: 409, words: 'Your workspace needs a team before your agent can work on the website.' },

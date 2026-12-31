@@ -17,7 +17,7 @@ vi.mock('@/lib/customers/intake-key', async (orig) => ({ ...(await orig<typeof i
 vi.mock('@/lib/booking-links/store', async (orig) => ({ ...(await orig<typeof import('@/lib/booking-links/store')>()), listLinks: async () => [] }))
 
 import { mergeWebsiteChange, raiseMergeCard } from '@/lib/website/approval'
-import { onWebsiteRunSettled } from '@/lib/website/deploy'
+import { onWebsiteRunSettled, pollDeploy } from '@/lib/website/deploy'
 import { connectWebsite } from '@/lib/website/start'
 import { getOpenChange } from '@/lib/website/store'
 import { TAKE_OFF } from '../code'
@@ -34,6 +34,7 @@ const FILES: Record<string, string> = { 'package.json': JSON.stringify({ depende
 let db: ReturnType<typeof formsDb>['db']
 let tables: Tables
 let pr = 0
+let hostSays = 'success'
 const launch = vi.fn()
 const createApproval = vi.fn()
 
@@ -50,7 +51,10 @@ const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => 
   if (pull && init?.method !== 'PATCH') return json(200, { number: Number(pull[1]), node_id: 'PR', html_url: `https://github.com/fernhill/website/pull/${pull[1]}`, title: 'x', body: 'Owner summary: It emails you, and a copy lands in Leads.', state: 'open', draft: false, merged: false, merge_commit_sha: null, head: { sha: HEAD }, base: { ref: 'main' }, changed_files: 1 })
   if (url.endsWith('/merge')) return json(200, { sha: 'b'.repeat(40), merged: true })
   if (url.endsWith('/graphql')) return json(200, { data: { revertPullRequest: { revertPullRequest: { number: 90, url: 'https://github.com/fernhill/website/pull/90' } } } })
-  return json(200, url.includes('/deployments') ? [] : {})
+  if (url.includes('/deployments?sha=')) return json(200, [{ id: 2, environment: 'Production', production_environment: true, creator: { type: 'Bot' } }])
+  if (url.includes('/deployments/2/statuses')) return json(200, [{ state: hostSays, environment_url: 'https://fernhill.example' }])
+  if (url.endsWith('/status')) return json(200, { statuses: [] })
+  return json(200, {})
 }) as typeof fetch
 
 const deps = () => ({ token: async () => 'gh', github: (token: string) => ({ token, fetchImpl }), launch, createApproval, send: async () => undefined, notify: async () => undefined, paused: async () => false, fetchImpl })
@@ -60,6 +64,7 @@ const view = () => keepView(db, who, { github: true })
 /** The coding run's pull request, its card and the owner's yes. */
 async function sayYes() {
   const open = (await getOpenChange(db, WS, String(tables.website_site[0].id)))!
+  Object.assign(tables.website_change.find((c) => c.id === open.id)!, { created_at: `2026-12-0${pr + 1}T10:00:00Z` })
   await onWebsiteRunSettled(db, { workspaceId: WS, agentRunId: String(open.agentRunId), result: 'pr_open', prUrl: `https://github.com/fernhill/website/pull/${++pr}`, summary: null, error: null }, deps())
   expect(await raiseMergeCard(db, { workspaceId: WS, changeId: open.id }, deps())).toMatchObject({ ok: true })
   expect(await mergeWebsiteChange(db, { ...who, changeId: open.id, headSha: HEAD }, deps())).toMatchObject({ success: true })
@@ -75,6 +80,7 @@ async function connectForm(path: string) {
 beforeEach(async () => {
   vi.stubEnv('CREDENTIAL_ENCRYPTION_KEY', Buffer.alloc(32, 7).toString('base64'))
   pr = 0
+  hostSays = 'success'
   ;({ db, tables } = formsDb({ website_site: [], website_change: [], projects: [], company: [], quote_intake_key: [], tool_approval: [], email_thread_index: [], member: [{ id: 'member-ana', workspace_id: WS, user_id: ANA, role: 'owner', display_name: 'Ana Ortiz' }] }))
   launch.mockReset().mockImplementation(async (_s: unknown, _w: unknown, i: { changeId: string }) => ({ status: 'started', agent_run_id: `run-${i.changeId}`, action: { id: 'act-1' } }))
   createApproval.mockReset().mockResolvedValue({ ok: true, approvalId: 'appr-1', cardId: 'card-1' })
@@ -125,8 +131,33 @@ describe('disconnecting', () => {
     expect((await getForm(db, WS, id))?.state).toBe('waiting')
     expect((await view()).change).toMatchObject({ kind: 'off' })
     expect(tables.website_change.at(-1)!.request).toBe(TAKE_OFF)
-    await sayYes()
+    const off = await sayYes()
+    // Merged is not online: the website people see still sends here.
+    expect(tables.website_form[0].state).toBe('waiting')
+    await pollDeploy(db, { workspaceId: WS, changeId: off, poll: 0 }, deps())
     expect(tables.website_form[0].state).toBe('removed')
+    expect(tables.website_site[0].state).toBe('disconnected')
+  })
+
+  it('a host that can’t put it online leaves everything connected, and asking again is not a second change', async () => {
+    await connectForm('app/contact/page.tsx')
+    wentLive(await sayYes())
+    await act({ do: 'disconnect' })
+    hostSays = 'failure'
+    await pollDeploy(db, { workspaceId: WS, changeId: await sayYes(), poll: 0 }, deps())
+    expect(tables.website_form[0].state).toBe('waiting')
+    expect(tables.website_site[0].state).not.toBe('disconnected')
+    launch.mockClear()
+    expect(await act({ do: 'disconnect' })).toEqual({ ok: true })
+    expect(launch).not.toHaveBeenCalled()
+    expect(tables.website_form[0].state).toBe('removed')
+  })
+
+  it('an admin whose GitHub it isn’t is told what to do', async () => {
+    await connectForm('app/contact/page.tsx')
+    wentLive(await sayYes())
+    tables.member.push({ id: 'm2', workspace_id: WS, user_id: 'user-bo', role: 'admin' })
+    expect(await keepAct(db, { userId: 'user-bo', workspaceId: WS }, { do: 'disconnect' }, { start: deps() })).toMatchObject({ ok: false, words: expect.stringContaining('pick the repository again') })
   })
 
   it('a form connected the older way is taken off too, and its key stops', async () => {
@@ -135,7 +166,7 @@ describe('disconnecting', () => {
     expect((await view()).older).toMatchObject({ thisMonth: 4 })
     expect(await act({ do: 'disconnect' })).toMatchObject({ ok: true })
     expect(tables.quote_intake_key[0].revoked_at).toBeNull()
-    await sayYes()
+    await pollDeploy(db, { workspaceId: WS, changeId: await sayYes(), poll: 0 }, deps())
     expect(tables.quote_intake_key[0].revoked_at).toEqual(expect.any(String))
   })
 

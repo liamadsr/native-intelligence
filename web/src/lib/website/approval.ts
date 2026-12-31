@@ -39,7 +39,7 @@ import { closePull, getPull, getPullFiles, markPullReady, mergePull, type Github
 import { findFormById } from '@/lib/forms/store'
 import { activateFormLink, FormWiringRefused, wiredFormOrigins } from './form-target'
 import { dropSiteWiring, getChange, getSite, recordSiteWiring, sameIntake, updateChange, wiringIntakeOf } from './store'
-import { editMerged, formMerged, formUndone } from '@/lib/website-forms/code'
+import { formMerged, formUndone } from '@/lib/website-forms/code'
 import { mergedEventId, prOpenedEventId, WEBSITE_CHANGE_MERGED, WEBSITE_PR_OPENED, type WebsiteEventData } from './events'
 import type { BuilderDeps } from './builder'
 import { MERGE_WEBSITE_CHANGE_TOOL, type WebsiteApprovalContext, type WebsiteChange, type WebsiteSite, type WiringIntake } from './types'
@@ -362,7 +362,6 @@ export async function finishMerge(
     // From here the site's form posts there: recorded, so "is it still wired" knows which intake (the deploy watch records it again).
     await recordSiteWiring(svc, change).catch((err) => console.warn('[website] wiring not recorded yet:', err instanceof Error ? err.message : String(err)))
   }
-  if (change.kind === 'edit') await editMerged(svc, change).catch((err) => console.error('[website] its forms were not taken off:', err instanceof Error ? err.message : err))
   if (change.kind === 'revert' && change.revertsChangeId) {
     // Undoing the wiring: that wiring is gone from the site (its old form setup is back).
     const undone = await getChange(svc, change.workspaceId, change.revertsChangeId).catch(() => null)

@@ -12,7 +12,6 @@ import { appUrl } from '@/lib/app-url'
 import { sendEmail } from '@/lib/email'
 import { emailHtml, emailText, type OwnerEmail } from '@/lib/email/owner-email'
 import { fetchPublic } from '@/lib/website/fetch'
-import { sameOriginScripts } from '@/lib/website/deploy'
 import { hashCode, FORM_LINK_RE } from './link'
 import { getKeep, updateForm } from './store'
 import type { WebsiteForm } from './types'
@@ -44,17 +43,37 @@ export function usualWords(times: readonly number[]): string | null {
   return `${say(Math.max(1, (30 * DAY) / gap))} a month`
 }
 
+const SCRIPTS_READ = 40
+/** Every script a page loads or preloads, from any address: a website may keep its own on another. Pure. */
+export function allScripts(html: string, pageUrl: string): string[] {
+  const out = new Set<string>()
+  for (const [tag] of html.matchAll(/<(?:script|link)\b[^>]*>/gi)) {
+    if (/^<link/i.test(tag) && !/modulepreload|\bas\s*=\s*["']?script/i.test(tag)) continue
+    const src = /\b(?:src|href)\s*=\s*["']([^"']+)["']/i.exec(tag)?.[1]
+    if (!src) continue
+    try {
+      const url = new URL(src, pageUrl)
+      if (url.protocol === 'https:') out.add(url.toString())
+    } catch {
+      // Not a URL.
+    }
+  }
+  return [...out]
+}
+
 export type LineLook = 'there' | 'gone' | 'unknown'
 /**
  * Whether the page still sends copies to this form's link. `gone` only when the
- * page was read, with every script of its own: one that couldn't be read says nothing.
+ * page was read, still has a form, and so was every script it loads: one that couldn't be read says nothing.
  */
 export async function lookForLine(pageUrl: string, isIts: (text: string) => boolean, deps: { fetchImpl?: typeof fetch } = {}): Promise<LineLook> {
   const page = await fetchPublic(pageUrl, { fetchImpl: deps.fetchImpl })
   if (!page?.text) return 'unknown'
   if (isIts(page.text)) return 'there'
-  let all = true
-  for (const src of sameOriginScripts(page.text, page.url)) {
+  const scripts = allScripts(page.text, page.url)
+  // Without a form it may be a notice shown for now; past the cap there is more than was read.
+  let all = /<(?:form|input|textarea)\b/i.test(page.text) && scripts.length <= SCRIPTS_READ
+  for (const src of scripts.slice(0, SCRIPTS_READ)) {
     const js = await fetchPublic(src, { fetchImpl: deps.fetchImpl, maxBytes: 3_000_000 })
     if (js?.text == null) all = false
     else if (isIts(js.text)) return 'there'
@@ -102,7 +121,6 @@ export async function quietPass(db: SupabaseClient, deps: QuietDeps = {}): Promi
     .eq('state', 'working')
     .in('maker', ['code', 'line'])
     .gte('entries', QUIET_AFTER)
-    .is('told_at', null)
     .not('page_url', 'is', null)
     .lt('last_entry_at', new Date(now - 3 * DAY).toISOString())
     .or(`looked_at.is.null,looked_at.lt.${new Date(now - AGAIN_MS).toISOString()}`)
@@ -119,7 +137,12 @@ export async function quietPass(db: SupabaseClient, deps: QuietDeps = {}): Promi
       const seen = await (deps.look ?? lookForLine)(form.page_url, carriesLink(form.link_hash))
       const at = new Date(now).toISOString()
       if (seen !== 'gone') {
-        await updateForm(db, form.workspace_id, form.id, { looked_at: at, ...(seen === 'there' ? { gone_at: null } : {}) })
+        await updateForm(db, form.workspace_id, form.id, { looked_at: at, ...(seen === 'there' ? { gone_at: null, told_at: null } : {}) })
+        continue
+      }
+      // Told already: looked at again only to see it is back.
+      if (form.told_at) {
+        await updateForm(db, form.workspace_id, form.id, { looked_at: at })
         continue
       }
       // Two looks a day apart: a page caught while it was being changed is not gone.

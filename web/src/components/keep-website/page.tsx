@@ -38,7 +38,7 @@ function formLine(f: FormView): string {
   if (f.gone) return `Nothing since ${f.lastEntryAt ? dayOf(f.lastEntryAt) : 'it was connected'}.${f.usual ? ` It’s usually ${f.usual}.` : ''}`
   if (f.state === 'stopped') return 'You stopped it. New entries don’t come here.'
   if (!f.lastEntryAt) return f.test ? `Your test came through ${when(f.test.at)}. Nobody else has sent it yet.` : f.maker === 'email' ? 'Your agent looks for the next email like it.' : 'Send it once yourself, so you know it works.'
-  return `Last one ${when(f.lastEntryAt)}. ${f.thisMonth} this month.`
+  return `Last one ${when(f.lastEntryAt)}. ${f.thisMonth} this month.${f.lost ? ` ${f.lost} made no lead: no email or phone your agent could read, or form leads are off in Settings.` : ''}`
 }
 
 function SitePicture({ site }: { site: NonNullable<KeepView['site']> }) {
@@ -55,7 +55,7 @@ function FormRow({ f, view, act, busy, go, onRemove }: { f: FormView; view: Keep
   return (
     <Row icon={pasted(f) ? Link2 : f.maker === 'email' ? Mail : FileText} title={f.name} line={formLine(f)}>
       <Dot tone={tone}>{f.gone || f.state === 'stopped' ? 'Stopped' : f.state === 'working' ? 'Working' : 'Waiting'}</Dot>
-      {f.state !== 'stopped' && f.maker !== 'email' && <Pill size="sm" variant="ghost" aria-label={`Test it: ${f.name}`} onClick={() => (pasted(f) && f.state === 'waiting' ? go('link', f.id) : go('test', f.id))}>{pasted(f) && f.state === 'waiting' ? 'See the steps' : 'Test it'}</Pill>}
+      {view.canChange && f.state !== 'stopped' && f.maker !== 'email' && <Pill size="sm" variant="ghost" aria-label={`Test it: ${f.name}`} onClick={() => (pasted(f) && f.state === 'waiting' ? go('link', f.id) : go('test', f.id))}>{pasted(f) && f.state === 'waiting' ? 'See the steps' : 'Test it'}</Pill>}
       {view.canChange && (
         <DropdownMenu>
           <DropdownMenuTrigger aria-label={`More for ${f.name}`} className={ICON}><Ellipsis className="size-3.5" strokeWidth={1.75} /></DropdownMenuTrigger>
@@ -104,7 +104,7 @@ export function KeepWebsitePage({ inFront, at, onAt, onLeads, onCalendar, onSett
         <AgentOrb state="resting" size={56} watched={inFront} />
         <h1 className="mt-5 text-balance font-heading text-[32px] font-light leading-[38px] sm:text-[40px] sm:leading-[46px]">Connect your website</h1>
         <p className="mb-7 mt-3 max-w-[430px] text-base leading-[25px] text-muted-foreground">It stays where it is. Your agent brings what people send through its forms into Leads.</p>
-        {view.canChange ? <div className="w-full"><AddressForm act={act} busy={busy} onDone={() => go('connect')} /></div> : <p className="text-sm text-muted-foreground">The workspace’s owner or an admin can connect it.</p>}
+        {view.canChange ? <div className="flex w-full flex-col items-center gap-3"><div className="w-full"><AddressForm act={act} busy={busy} onDone={() => go('connect')} /></div><Pill variant="ghost" onClick={() => go('connect')}>Connect a form without it</Pill></div> : <p className="text-sm text-muted-foreground">The workspace’s owner or an admin can connect it.</p>}
       </div>
     )
   } else {
@@ -209,7 +209,7 @@ export function KeepWebsitePage({ inFront, at, onAt, onLeads, onCalendar, onSett
         {body}
       </div>
       <ConfirmDialog open={dialog === 'disconnect'} onOpenChange={(o) => !o && setDialog(null)} title="Disconnect your website?" description={view?.forms.some((f) => f.maker === 'code') || view?.booking?.on === 'site' ? 'Your agent writes a change that takes off what it added, and it waits for your yes. The leads you have stay.' : 'Its forms stop sending copies here. The leads you have stay.'} confirmLabel="Disconnect" cancelLabel="Keep it" onConfirm={() => void act({ do: 'disconnect' })} />
-      <ConfirmDialog open={!!removing} onOpenChange={(o) => !o && setDialog(null)} title={`Remove “${removing?.name ?? ''}”?`} description="Its link stops working and can’t be used again. The leads it brought stay." confirmLabel="Remove it" cancelLabel="Keep it" onConfirm={() => removing && void act({ do: 'remove', form: removing.id })} />
+      <ConfirmDialog open={!!removing} onOpenChange={(o) => !o && setDialog(null)} title={`Remove “${removing?.name ?? ''}”?`} description={removing?.maker === 'email' ? 'Your agent stops counting its emails here. One that looks like a form’s can still become a lead, as before. The leads it brought stay.' : 'Its link stops working and can’t be used again. The leads it brought stay.'} confirmLabel="Remove it" cancelLabel="Keep it" onConfirm={() => removing && void act({ do: 'remove', form: removing.id })} />
     </div>
   )
 }
