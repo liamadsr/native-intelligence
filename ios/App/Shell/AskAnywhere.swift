@@ -57,7 +57,10 @@ struct AskedSheet: View {
                 iOSAgentOrb(status: chat.isProcessing ? .working : .resting, size: 28).padding(.top, 2)
                 VStack(alignment: .leading, spacing: 12) {
                     if !words.isEmpty { ReplyWords(text: words, lead: true) }
-                    else if let problem = chat.lastError { Text(problem).ni(.lead) }
+                    else if let problem = chat.lastError {
+                        Text(problem).ni(.lead)
+                        Button("Try again") { chat.retryLastMessage() }.buttonStyle(.niSmall())
+                    }
                     else { Text(chat.isProcessing ? "One moment" : "").ni(.lead).foregroundStyle(NI.quiet) }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)

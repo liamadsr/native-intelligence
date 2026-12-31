@@ -102,16 +102,25 @@ struct EchoGuard {
     static let kept = 4
     static let seconds: TimeInterval = 15
     static let overlap = 0.7
+    /// How long after it stops talking its voice can still come back.
+    static let after: TimeInterval = 1
     private var said: [(words: [String], at: Date)] = []
+    /// When it stopped talking; nil while it talks.
+    private var quietAt: Date?
+
+    /// It has said everything it had to say.
+    mutating func quiet(at: Date = Date()) { quietAt = at }
 
     mutating func note(_ sentence: String, at: Date = Date()) {
         let words = spokenWords(sentence)
         guard !words.isEmpty else { return }
+        quietAt = nil
         said.append((words, at))
         said = said.suffix(Self.kept)
     }
 
     func isEcho(_ heard: String, at: Date = Date()) -> Bool {
+        if let quietAt, at.timeIntervalSince(quietAt) > Self.after { return false }
         let words = spokenWords(heard)
         let recent = said.filter { at.timeIntervalSince($0.at) <= Self.seconds }.map(\.words)
         guard !words.isEmpty, !recent.isEmpty else { return false }

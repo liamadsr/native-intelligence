@@ -119,6 +119,14 @@ final class NeedsYou: ObservableObject {
         let roster: [Teammate]?
     }
 
+    func forget() {
+        workspace = nil
+        items = []
+        working = []
+        roster = []
+        loaded = false
+    }
+
     func refresh() async {
         guard let current = AppAPI.workspace else { return }
         if current != workspace {

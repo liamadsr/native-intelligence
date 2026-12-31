@@ -17,7 +17,7 @@ final class CardActions: ObservableObject {
     }
 
     /// What became of a card, and when, so the oldest are the ones forgotten.
-    private struct Kept: Codable { var state: State; var at: Date }
+    private struct Kept: Codable { var state: State; var at: Date; var changed: Bool? }
     @Published private var kept: [String: Kept] = CardActions.load()
     /// The person's own changes to a draft, before it goes.
     @Published private var edits: [String: EmailDraftCard] = [:]
@@ -68,18 +68,19 @@ final class CardActions: ObservableObject {
     /// Said "send it": sends when the rule allows it. Returns what to say.
     func sendByVoice(_ original: EmailDraftCard) async -> String {
         let draft = shown(original)
-        let known = await KnownPeople.among(draft.recipients.map(\.address))
-        switch SendByVoice.decide(recipients: draft.recipients, subject: draft.subject, body: draft.body, known: known) {
-        case .needsPress(let reason): return reason.said
-        case .send:
-            if let problem = await send(original) { return problem }
-            return "Sending it to \(draft.toName). You have a minute to undo."
-        }
+        if let reason = await needsPress(original) { return reason.said }
+        // Changed by hand while it was being checked.
+        guard shown(original) == draft else { return SendByVoice.Reason.unchecked.said }
+        if let problem = await send(original) { return problem }
+        let others = draft.recipients.count - 1
+        return "Sending it to \(draft.toName)\(others > 0 ? " and \(others) more" : ""). You have a minute to undo."
     }
 
     /// Why this draft can't go on "send it" alone, for the line under the card.
     func needsPress(_ original: EmailDraftCard) async -> SendByVoice.Reason? {
         let draft = shown(original)
+        // It was sent with changes once and taken back: the words in the mailbox aren't the card's any more.
+        if draft == original, kept[original.draftID]?.changed == true { return .unchecked }
         let known = await KnownPeople.among(draft.recipients.map(\.address))
         if case .needsPress(let reason) = SendByVoice.decide(recipients: draft.recipients, subject: draft.subject, body: draft.body, known: known) { return reason }
         return nil
@@ -107,9 +108,9 @@ final class CardActions: ObservableObject {
                 body["draft_id"] = now
                 answer = try await AppAPI.call("POST", "/api/account/email/scheduled", body: body)
             }
-            set(original, .going(id: answer.scheduled.id, at: at))
+            set(original, .going(id: answer.scheduled.id, at: at), changed: draft != original)
             let name = draft.toName
-            AgentCall.shared.note("The email “\(draft.subject)” to \(name) was sent")
+            AgentCall.shared.note("The email “\(draft.subject)” to \(name) goes out in a minute")
             Toasts.shared.show("Going to \(name) in a minute", seconds: 10) { [weak self] in await self?.undo(original) }
             return nil
         } catch { return AppAPI.words(error) }
@@ -164,8 +165,8 @@ final class CardActions: ObservableObject {
 
     private static let key = "ni.agent.cards.2"
 
-    private func set(_ draft: EmailDraftCard, _ state: State) {
-        kept[draft.draftID] = Kept(state: state, at: Date())
+    private func set(_ draft: EmailDraftCard, _ state: State, changed: Bool = false) {
+        kept[draft.draftID] = Kept(state: state, at: Date(), changed: changed || kept[draft.draftID]?.changed == true)
         // A hundred are plenty: older cards have scrolled far away. One on its way out is never forgotten.
         if kept.count > 120 {
             let old = kept.filter { if case .going = $0.value.state { false } else { true } }.sorted { $0.value.at < $1.value.at }

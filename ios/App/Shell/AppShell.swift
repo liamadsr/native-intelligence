@@ -46,22 +46,25 @@ struct AppShell: View {
             Task {
                 await NeedsYou.shared.refresh()
                 await ChatSessionStore.shared.general.catchUp()
+                await Outbox.shared.go()
             }
         }
         // A tapped push from the agent goes to the conversation.
         .onReceive(TeamChatRouter.shared.$chatRequest.dropFirst()) { _ in
             router.cover = nil
+            asked.answer = nil
             router.go(to: .home)
             Task { await ChatSessionStore.shared.general.catchUp() }
         }
         .onReceive(NotificationCenter.default.publisher(for: .openRecordingSheet)) { _ in
             PendingCaptureStart.clear()
-            router.cover = .recording
+            router.bring(.recording)
         }
         .task {
             ChatSessionStore.shared.prewarm()
             newPassword = NewPassword.wanted != nil
             Task { await FirstTalk.shared.check() }
+            Task { await Outbox.shared.go() }
             // The Action Button on a cold launch: the request was parked, because nothing was listening yet.
             if PendingCaptureStart.consume() { router.cover = .recording }
             await NeedsYou.shared.keepFresh()

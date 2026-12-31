@@ -47,6 +47,28 @@ final class AppRouter: ObservableObject {
 
     func open(_ route: AppRoute) { path.append(route) }
     func back() { if !path.isEmpty { path.removeLast() } }
+    /// Opens something over everything, from outside the app too: an answer's sheet goes down first.
+    func bring(_ cover: Cover) {
+        guard AskAnywhere.shared.answer != nil else { self.cover = cover; return }
+        AskAnywhere.shared.answer = nil
+        Task { try? await Task.sleep(for: .milliseconds(600)); self.cover = cover }
+    }
+
+    /// Nothing of one space, or one person, goes along to the next.
+    func forget(signedOut: Bool) {
+        AgentCall.shared.forget()
+        ChatTray.shared.forget()
+        AskAnywhere.shared.answer = nil
+        AskDrafts.shared.offered = nil
+        path = []
+        NeedsYou.shared.forget()
+        if signedOut {
+            Outbox.shared.forget()
+            cover = nil
+            place = .home
+        }
+    }
+
     /// Back after some work, unless the person has already gone somewhere else meanwhile.
     func back(from here: [AppRoute]) { if path == here { back() } }
     func go(to place: Place) {

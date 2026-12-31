@@ -46,15 +46,18 @@ final class ConnectAccount: NSObject, ObservableObject, ASWebAuthenticationPrese
     }
 
     private func open(_ page: URL) async throws -> URL? {
-        try await withCheckedThrowingContinuation { done in
+        try await withCheckedThrowingContinuation { (waiting: CheckedContinuation<URL?, Error>) in
+            // Answered once, whichever comes first.
+            var left: CheckedContinuation<URL?, Error>? = waiting
+            func finish(_ result: Result<URL?, Error>) { left?.resume(with: result); left = nil }
             let sheet = ASWebAuthenticationSession(url: page, callbackURLScheme: "dial8desktop") { url, error in
-                if let error = error as? ASWebAuthenticationSessionError, error.code == .canceledLogin { done.resume(returning: nil) }
-                else if let error { done.resume(throwing: error) }
-                else { done.resume(returning: url) }
+                if let error = error as? ASWebAuthenticationSessionError, error.code == .canceledLogin { finish(.success(nil)) }
+                else if let error { finish(.failure(error)) }
+                else { finish(.success(url)) }
             }
             sheet.presentationContextProvider = self
             self.sheet = sheet
-            if !sheet.start() { sheet.cancel() }
+            if !sheet.start() { finish(.failure(Refused(errorDescription: "The sign-in page didn’t open. Try again."))) }
         }
     }
 

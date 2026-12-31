@@ -144,6 +144,8 @@ final class ChatTray: ObservableObject {
         }
     }
 
+    func forget() { items = [] }
+
     func add(meeting id: UUID, title: String) {
         guard !items.contains(where: { $0.meeting == id }) else { return }
         items.append(Item(name: title, meeting: id))

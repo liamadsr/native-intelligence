@@ -139,6 +139,8 @@ final class iOSEveChatViewModel: ObservableObject {
         isLoadingAgents = false
         lastError = nil
         lastFailedMessage = nil
+        failed = nil
+        unopened = nil
         legacyPrimer = nil
         userInput = ""
         draftID = UUID()
@@ -164,12 +166,9 @@ final class iOSEveChatViewModel: ObservableObject {
             for _ in 0..<80 where isProcessing { try await Task.sleep(for: .milliseconds(100)) }
             guard !isProcessing else { throw AIBackendError.serverError("I’m still on the last thing. Try again in a moment.") }
         }
-        if let question = inputRequests.first {
-            let pick = question.options.first { spokenWords($0.label) == spokenWords(words) }
-            messages.append(AgentMessage(threadId: currentSessionId ?? UUID(), role: .user, content: words))
-            Task { await respond(to: question, optionID: pick?.id, text: pick == nil ? words : nil) }
-            return
-        }
+        // The conversation is on its way: the words wait for it rather than start another one.
+        for _ in 0..<100 where isLoadingThread { try await Task.sleep(for: .milliseconds(100)) }
+        if let question = inputRequests.first { return try await answer(question, words, spoken: spoken, files: files) }
         guard !isLoadingThread else { throw AIBackendError.serverError("One moment, your chat is still loading.") }
         guard !needsReconnect else { throw AIBackendError.serverError("The last answer was cut off. Press Try again first.") }
         userInput = words
@@ -181,9 +180,41 @@ final class iOSEveChatViewModel: ObservableObject {
         }
         while !over, !accepted { try await Task.sleep(for: .milliseconds(40)) }
         if let failure {
-            // The words go back to the box they came from, not into another page's.
             userInput = ""
-            throw failure
+            // Already in the conversation: it stays there with "Try again", whole. Otherwise it goes back to its box.
+            if failed == nil, !needsReconnect { throw failure }
+        }
+    }
+
+    /// Words in answer to a question. Only a press says yes to something being done.
+    private func answer(_ question: EveInputRequest, _ words: String, spoken: Bool, files: [ChatFile]) async throws {
+        guard files.isEmpty else { throw AIBackendError.serverError("Answer the question first. Then the file can go.") }
+        var option: String?
+        var text: String? = words
+        if question.questions.isEmpty {
+            if let pick = question.options.first(where: { spokenWords($0.label) == spokenWords(words) }) {
+                let isNo = pick.isDestructive || ["cancel", "deny"].contains(pick.id)
+                if spoken, !isNo, question.kind != "question" || question.options.contains(where: { ["cancel", "deny"].contains($0.id) }) {
+                    throw AIBackendError.serverError("That one needs your press.")
+                }
+                option = pick.id
+                text = nil
+            }
+        } else {
+            // The way on is the option that isn't a no; what was chosen goes as words.
+            option = question.goOn
+            if question.questions.count == 1, let ask = question.questions[0]["question"] as? String { text = "\(ask): \(words)" }
+        }
+        let line = AgentMessage(threadId: currentSessionId ?? UUID(), role: .user, content: words)
+        messages.append(line)
+        accepted = false
+        var over = false
+        Task { await respond(to: question, optionID: option, text: text); over = true }
+        while !over, !accepted { try await Task.sleep(for: .milliseconds(40)) }
+        if over, let problem = lastError, inputRequests.contains(where: { $0.id == question.id }) {
+            messages.removeAll { $0.id == line.id }
+            lastError = nil
+            throw AIBackendError.serverError(problem)
         }
     }
 
@@ -194,12 +225,29 @@ final class iOSEveChatViewModel: ObservableObject {
         messages.append(line)
     }
 
-    /// The last draft in the conversation that hasn't been sent or put away.
+    /// The draft "send it" would mean now: the one in the agent's last answer, or in the one before when
+    /// the last only read it out. Not while the agent writes or asks something, and never one further up.
     var waitingDraft: EmailDraftCard? {
-        let all = messages.flatMap { pieces[$0.id] ?? [] } + streamingPieces
-        guard case .card(.email(let draft))? = all.last(where: { if case .card(.email) = $0 { true } else { false } }) else { return nil }
-        return CardActions.shared.state(of: draft) == .waiting ? draft : nil
+        guard !isProcessing, inputRequests.isEmpty else { return nil }
+        var said = messages.filter { !localIDs.contains($0.id) }[...]
+        func draft(in message: AgentMessage?) -> EmailDraftCard? {
+            guard let message, message.role == .assistant else { return nil }
+            let cards = (pieces[message.id] ?? []).compactMap { if case .card(.email(let draft)) = $0 { draft } else { nil } }
+            // Two at once: which one can't be told.
+            return cards.count == 1 ? cards[0] : nil
+        }
+        var found = draft(in: said.last)
+        if found == nil, said.last?.role == .assistant, (pieces[said.last!.id] ?? []).allSatisfy({ if case .card = $0 { false } else { true } }) {
+            said.removeLast()
+            if let asked = said.popLast(), asked.role == .user, spokenWords(asked.content).contains("read") { found = draft(in: said.last) }
+        }
+        guard let found, CardActions.shared.state(of: found) == .waiting else { return nil }
+        return found
     }
+
+    /// A message that didn't get there, whole.
+    private struct Failed { let text: String; let spoken: Bool; let about: String?; let files: [ChatFile]; let id: UUID }
+    private var failed: Failed?
 
     func sendMessage(spoken: Bool = false, about: String? = nil, files: [ChatFile] = []) async throws {
         let text = userInput.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -216,6 +264,13 @@ final class iOSEveChatViewModel: ObservableObject {
         accepted = false
         lastError = nil
         userInput = ""
+        var missed: String?
+        if let failed {
+            // The same words again are the same message; other words come after ones the agent never got.
+            if failed.text != text { draftID = UUID(); missed = failed.text }
+            self.failed = nil
+        }
+        let news = AgentCall.shared.takeNews()
         let messageID = draftID
         let message = AgentMessage(id: messageID, threadId: currentSessionId ?? UUID(), role: .user, content: text)
         if !messages.contains(where: { $0.id == messageID }) { messages.append(message) }
@@ -228,7 +283,8 @@ final class iOSEveChatViewModel: ObservableObject {
         if !attached.selectedProjectIds.isEmpty { contextLines.append("Attached project IDs: " + attached.selectedProjectIds.map { $0.uuidString.lowercased() }.joined(separator: ", ")) }
         if let about { contextLines.append(about) }
         // What was done with the agent's cards since it last heard from the person.
-        contextLines += AgentCall.shared.takeNews().map { "Since your last message, in the app: \($0)" }
+        if let missed { contextLines.append("Just before this the person also wrote, and it didn’t reach you: \(missed)") }
+        contextLines += news.map { "Since your last message, in the app: \($0)" }
         var system: [String: Any] = ["conversationContext": contextLines.joined(separator: "\n")]
         if spoken { system["voiceMode"] = true }
         if !files.isEmpty { system["chatFiles"] = files.map(\.meta) }
@@ -244,7 +300,11 @@ final class iOSEveChatViewModel: ObservableObject {
             lastError = error.localizedDescription
             needsReconnect = accepted
             lastFailedMessage = accepted ? nil : text
-            if !accepted && userInput.isEmpty { userInput = text }
+            if !accepted {
+                AgentCall.shared.putBack(news)
+                failed = Failed(text: text, spoken: spoken, about: about, files: files, id: messageID)
+                if userInput.isEmpty { userInput = text }
+            }
             throw error
         }
     }
@@ -305,6 +365,7 @@ final class iOSEveChatViewModel: ObservableObject {
 
     func respond(to request: EveInputRequest, optionID: String? = nil, text: String? = nil) async {
         guard let session, !isProcessing else { return }
+        accepted = false
         var response: [String: Any] = ["requestId": request.id]
         if let optionID { response["optionId"] = optionID }
         if let text { response["text"] = text }
@@ -329,7 +390,13 @@ final class iOSEveChatViewModel: ObservableObject {
             }
             return
         }
-        if let lastFailedMessage { userInput = lastFailedMessage; Task { try? await sendMessage() } }
+        if let failed {
+            userInput = failed.text
+            Task {
+                try? await sendMessage(spoken: failed.spoken, about: failed.about, files: failed.files)
+                userInput = ""
+            }
+        } else if let unopened { Task { await loadSession(unopened) } }
         else if let session {
             Task {
                 do { try await session.retrySave(); lastError = nil }
@@ -368,16 +435,35 @@ final class iOSEveChatViewModel: ObservableObject {
     func catchUp() async {
         guard !isProcessing, !isLoadingThread, !needsReconnect, inputRequests.isEmpty, let id = currentSessionId,
               let workspace = WorkspaceService.shared.workspaceId else { return }
-        try? await loadConversation(id, workspace: workspace, stamp: generation)
+        let stamp = generation
+        // Words said meanwhile wait for it, so it can't take their place.
+        isLoadingThread = true
+        try? await loadConversation(id, workspace: workspace, stamp: stamp)
+        if generation == stamp { isLoadingThread = false }
     }
+
+    /// A conversation that couldn't be opened, for "Try again".
+    private(set) var unopened: UUID?
+    /// The server says it isn't there any more, rather than that it couldn't be reached.
+    private(set) var isGone = false
+
+    /// While it is found out which conversation to open.
+    func setOpening(_ on: Bool) { isLoadingThread = on }
 
     func loadSession(_ id: UUID) async {
         guard !isProcessing, let workspace = WorkspaceService.shared.workspaceId else { return }
         startNewConversation()
+        isGone = false
         let stamp = generation
         isLoadingThread = true
         do { try await loadConversation(id, workspace: workspace, stamp: stamp) }
-        catch { if generation == stamp { lastError = error.localizedDescription } }
+        catch {
+            if generation == stamp {
+                lastError = AppAPI.words(error)
+                unopened = id
+                if case AIBackendError.serverError = error { isGone = true }
+            }
+        }
         if generation == stamp { isLoadingThread = false }
     }
 

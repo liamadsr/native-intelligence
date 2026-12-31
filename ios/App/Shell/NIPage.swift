@@ -118,7 +118,7 @@ struct NIPageFrame<Center: View, Trailing: View, Content: View>: View {
                 NITopBar(leading: leading) { center } trailing: { trailing }
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                if ask != nil || tabs { NIDock(ask: ask, tabs: tabs) }
+                if ask != nil || tabs { NIDock(ask: ask, tabs: tabs) } else { CallOnlyDock() }
             }
             .background(NI.background.ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)
@@ -133,6 +133,12 @@ extension View {
             Button("Go on typing", role: .cancel) {}
         }
     }
+}
+
+/// A page without a message box still has the call on it, to mute or end.
+private struct CallOnlyDock: View {
+    @ObservedObject private var call = AgentCall.shared
+    var body: some View { if call.isOn { NIDock(ask: nil) } }
 }
 
 // MARK: - Sheets

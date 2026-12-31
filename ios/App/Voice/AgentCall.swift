@@ -31,7 +31,10 @@ final class AgentCall: ObservableObject {
     private var stream = SentenceStream()
     /// The reply being said: nil between replies.
     private var reading = false
-    private var about: String?
+    /// What the page in front is about, and what the agent was last told of it.
+    var page: String?
+    private var told: String?
+    private var round = UUID()
     private var done: [String] = []
     /// Things the person did by hand or by voice since the agent last heard from them.
     private var news: [String] = []
@@ -58,13 +61,15 @@ final class AgentCall: ObservableObject {
             Toasts.shared.show("You’re on a call. End it to talk with your agent.")
             return
         }
-        self.about = about
+        page = about
+        told = nil
+        let mine = UUID()
+        round = mine
         phase = .connecting
         muted = false
         deaf = nil
         hearing = ""
         done = []
-        news = []
         startedAt = Date()
         lastHeard = Date()
         end.reset()
@@ -72,21 +77,23 @@ final class AgentCall: ObservableObject {
         Task {
             do { try await voice.listen() }
             catch {
+                guard round == mine, isOn else { return }
                 deaf = error.localizedDescription
                 try? voice.session()
             }
-            guard phase == .connecting else { voice.close(); return }
+            guard round == mine, phase == .connecting else { return }
             phase = chat.isProcessing ? .thinking : .listening
             run()
             if let greeting { speak([greeting]) }
         }
     }
 
-    func stop() {
+    /// - Parameter handingOver: a recording or a call with a person takes the microphone.
+    func stop(handingOver: Bool = false) {
         guard isOn else { return }
         clock?.cancel()
         watching = []
-        voice.close()
+        voice.close(handingOver: handingOver)
         reading = false
         if let startedAt {
             let talk = PastTalk(id: UUID(), conversation: chat.currentSessionId, after: chat.messages.last?.id, startedAt: startedAt, endedAt: Date(), done: done)
@@ -99,7 +106,15 @@ final class AgentCall: ObservableObject {
         phase = .off
         hearing = ""
         startedAt = nil
-        about = nil
+        page = nil
+        round = UUID()
+    }
+
+    /// The person signed out, or went to another space: nothing of this one goes along.
+    func forget() {
+        stop()
+        sending?.cancel()
+        news = []
     }
 
     func toggleMute() {
@@ -122,6 +137,9 @@ final class AgentCall: ObservableObject {
         done.append(what)
         news.append(what)
     }
+
+    /// What it was going to be told, when the words it went with didn't get there.
+    func putBack(_ old: [String]) { news = old + news }
 
     /// Told to the agent with the next words, without a line under the talk.
     func tellLater(_ what: String) { news.append(what) }
@@ -170,7 +188,7 @@ final class AgentCall: ObservableObject {
             await before?.value
             let words = await voice.takeTurn().trimmingCharacters(in: .whitespacesAndNewlines)
             hearing = ""
-            guard isOn, !spokenWords(words).isEmpty, !echo.isEcho(words) else { return }
+            guard isOn, !Task.isCancelled, !spokenWords(words).isEmpty, !(phase == .speaking && echo.isEcho(words)) else { return }
             await said(words)
         }
     }
@@ -196,7 +214,8 @@ final class AgentCall: ObservableObject {
     }
 
     /// Typed during the call: it goes to the agent, and the answer is said out loud all the same.
-    func typed(_ words: String) async -> Bool {
+    func typed(_ words: String, about: String?) async -> Bool {
+        page = about
         lastHeard = Date()
         voice.hush()
         reading = false
@@ -206,16 +225,19 @@ final class AgentCall: ObservableObject {
     @discardableResult
     private func tell(_ words: String, spoken: Bool) async -> Bool {
         phase = .thinking
-        let context = ChatTray.shared.context(about)
-        about = nil
+        // The page is named again only once it is another one.
+        let context = ChatTray.shared.context(page == told ? nil : page)
+        told = page
         // What was shown to it during the call goes with the words about it.
         for _ in 0..<100 where ChatTray.shared.uploading { try? await Task.sleep(for: .milliseconds(100)) }
         let files = ChatTray.shared.ready
         do {
             try await chat.say(words, spoken: spoken, about: context, files: files)
             ChatTray.shared.sent(files)
+            if let problem = chat.lastError, !chat.isProcessing, isOn { speak([problem]) }
             return true
         } catch {
+            told = nil
             if isOn { await answer(AppAPI.words(error)) }
             return false
         }
@@ -262,10 +284,10 @@ final class AgentCall: ObservableObject {
             .store(in: &watching)
         // A recording, or a call with a person, takes the microphone: this talk ends.
         iOSRecordingService.shared.$state.dropFirst()
-            .sink { [weak self] _ in Task { @MainActor in if iOSRecordingService.shared.hasActiveSession { self?.stop() } } }
+            .sink { [weak self] _ in Task { @MainActor in if iOSRecordingService.shared.hasActiveSession { self?.stop(handingOver: true) } } }
             .store(in: &watching)
         TeamCallCenter.shared.$session.dropFirst()
-            .sink { [weak self] session in if session != nil { self?.stop() } }
+            .sink { [weak self] session in if session != nil { self?.stop(handingOver: true) } }
             .store(in: &watching)
     }
 
@@ -276,6 +298,9 @@ final class AgentCall: ObservableObject {
     }
 
     private func quiet() {
+        echo.quiet()
+        // Its own words, heard on the way out, aren't the start of the person's.
+        if phase == .speaking, !voice.heardSoFar.isEmpty, echo.isEcho(voice.heardSoFar) { voice.forget() }
         guard isOn, phase != .connecting else { return }
         if chat.isProcessing { phase = .thinking } else { phase = .listening; lastHeard = Date() }
     }
@@ -341,7 +366,7 @@ struct AgentCallBar: View {
             }
             HStack(alignment: .bottom, spacing: 8) {
                 NIAskBox(ask: NIAsk(placeholder: ask.placeholder, context: ask.context, talk: false, plus: ask.plus, submit: { words in
-                    await call.typed(words)
+                    await call.typed(words, about: ask.context)
                 }), typing: typing, inCall: true)
                 NIRoundButton(icon: call.muted ? "mic-off" : "mic", label: call.muted ? "Unmute" : "Mute", size: 54,
                               fill: call.muted ? NI.foreground : nil, ink: call.muted ? NI.background : NI.foreground) { call.toggleMute() }
@@ -371,6 +396,33 @@ struct AgentCallBar: View {
         case .thinking: return "Thinking"
         case .speaking: return "Speaking"
         }
+    }
+}
+
+/// A call with the agent on a page whose words go to someone else, or that has no message box.
+struct AgentCallStrip: View {
+    @ObservedObject private var call = AgentCall.shared
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Button { AppRouter.shared.go(to: .home) } label: {
+                HStack(spacing: 12) {
+                    iOSAgentOrb(status: call.phase == .speaking ? .speaking : call.muted ? .paused : .listening, size: 30).frame(width: 34, height: 34)
+                    if let since = call.startedAt { TalkClock(since: since) }
+                    Spacer(minLength: 0)
+                }
+                .frame(maxHeight: .infinity)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.niPress)
+            .accessibilityHint("Back to the chat")
+            NIRoundButton(icon: call.muted ? "mic-off" : "mic", label: call.muted ? "Unmute" : "Mute", floating: false) { call.toggleMute() }
+            NIRoundButton(icon: "x", label: "End the call", floating: false) { call.stop() }
+        }
+        .padding(.leading, 12)
+        .padding(.trailing, 6)
+        .frame(height: 56)
+        .niRaised(Capsule())
     }
 }
 

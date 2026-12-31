@@ -25,6 +25,8 @@ final class VoiceEngine: NSObject {
     private let speech = AVSpeechSynthesizer()
     private var queued = 0
     private var watchers: [NSObjectProtocol] = []
+    /// Goes up with every start and end, so a start that was overtaken stops where it is.
+    private var round = 0
 
     override init() {
         super.init()
@@ -36,12 +38,18 @@ final class VoiceEngine: NSObject {
 
     /// Opens the microphone. Throws words for the screen when the phone can't listen; speaking still works then.
     func listen() async throws {
-        guard await AVAudioApplication.requestRecordPermission() else { throw Problem.noMicrophone }
+        round += 1
+        let mine = round
+        let allowed = await AVAudioApplication.requestRecordPermission()
+        guard mine == round else { throw CancellationError() }
+        guard allowed else { throw Problem.noMicrophone }
         let model = SpeechModelManager.shared
         if !model.isReady { await model.prewarm() }
+        guard mine == round else { throw CancellationError() }
         guard model.isReady, model.locale != nil else { throw Problem.noSpeech(model.userFacingMessage ?? "This phone can’t turn speech into words yet.") }
         try session()
         try await newTranscriber()
+        guard mine == round else { throw CancellationError() }
         let engine = AVAudioEngine()
         // The system's echo canceller, so the agent's own voice isn't taken for the person's.
         try engine.inputNode.setVoiceProcessingEnabled(true)
@@ -74,15 +82,20 @@ final class VoiceEngine: NSObject {
         finals = ""
         volatile = ""
         transcriber = nil
-        do { try await newTranscriber() } catch { onDeaf?("I stopped hearing you. End the call and try again.") }
-        guard let old else { return join(heardAlready, guess) }
         var rest = ""
-        old.onSegment = { segment in if segment.isFinal { rest = [rest, segment.text.trimmingCharacters(in: .whitespacesAndNewlines)].filter { !$0.isEmpty }.joined(separator: " ") } }
-        old.onStatus = nil
+        // Before anything waits: the last words can come back at once.
+        old?.onSegment = { segment in if segment.isFinal { rest = [rest, segment.text.trimmingCharacters(in: .whitespacesAndNewlines)].filter { !$0.isEmpty }.joined(separator: " ") } }
+        old?.onStatus = nil
+        let mine = round
+        do { try await newTranscriber() } catch { if mine == round { onDeaf?("I stopped hearing you. End the call and try again.") } }
+        guard let old else { return join(heardAlready, guess) }
         await old.finish()
         // The guess on screen is better than nothing when the last words never came back whole.
         return join(heardAlready, rest.isEmpty ? guess : rest)
     }
+
+    /// What has been heard so far in this turn.
+    var heardSoFar: String { join(finals, volatile) }
 
     /// Forgets what was heard (the agent's own voice, coming back).
     func forget() {
@@ -108,8 +121,11 @@ final class VoiceEngine: NSObject {
         speech.stopSpeaking(at: .immediate)
     }
 
-    func close() {
+    /// - Parameter handingOver: something else has the microphone from here, so the audio is left on for it.
+    func close(handingOver: Bool = false) {
+        round += 1
         hush()
+        feed.muted = false
         watchers.forEach(NotificationCenter.default.removeObserver)
         watchers = []
         feed.target = nil
@@ -119,7 +135,9 @@ final class VoiceEngine: NSObject {
         transcriber?.onSegment = nil
         transcriber?.cancel()
         transcriber = nil
-        guard !iOSRecordingService.shared.hasActiveSession, TeamCallCenter.shared.session == nil else { return }
+        finals = ""
+        volatile = ""
+        guard !handingOver, !iOSRecordingService.shared.hasActiveSession, TeamCallCenter.shared.session == nil else { return }
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 
@@ -167,7 +185,7 @@ final class VoiceEngine: NSObject {
             let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
             MainActor.assumeIsolated {
                 guard let self, let raw, let type = AVAudioSession.InterruptionType(rawValue: raw) else { return }
-                if type == .began { self.hush() } else { self.restart() }
+                if type == .began { self.hush(); self.onQuiet?() } else { self.restart() }
             }
         })
         watchers.append(center.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { [weak self] _ in

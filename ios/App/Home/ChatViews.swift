@@ -214,6 +214,11 @@ struct EmailCardView: View {
                     .ni(.small).padding(.vertical, 9)
                 Rectangle().fill(NI.line).frame(height: 1)
             }
+            ForEach([("Cc", draft.cc), ("Bcc", draft.bcc)].filter { !$0.1.isEmpty }, id: \.0) { word, people in
+                (Text(word + "  ").foregroundStyle(NI.quiet) + Text(people.map { let who = EmailDraftCard.split($0); return who.name.map { "\($0), \(who.address)" } ?? who.address }.joined(separator: "; ")))
+                    .ni(.small).padding(.vertical, 9)
+                Rectangle().fill(NI.line).frame(height: 1)
+            }
             Text(draft.body).ni(.body).textSelection(.enabled).padding(.top, 12)
             HStack(spacing: 8) {
                 Button("Edit") { editing = true }.buttonStyle(.niCard(.second))
@@ -327,10 +332,20 @@ struct ApprovalCardView: View {
 
     private var item: NeedItem? { needs.items.first { $0.id == id } }
 
+    /// Asked for since this came up, so "settled" is the server's word and not an old list's.
+    @State private var checked = false
+
     var body: some View {
+        Group { card }.task {
+            if item == nil { await needs.refresh() }
+            checked = true
+        }
+    }
+
+    @ViewBuilder private var card: some View {
         if let answered {
             NIFold(icon: answered == .dismiss ? "x" : "check", title: answered == .dismiss ? "You said no" : "You said yes", detail: item?.title)
-        } else if item == nil, needs.loaded {
+        } else if item == nil, needs.loaded, checked {
             NIFold(icon: "check", title: "This one is settled")
         } else {
             NICardFrame {
@@ -344,7 +359,6 @@ struct ApprovalCardView: View {
                 .disabled(busy)
                 .padding(.top, 14)
             }
-            .task { if item == nil { await needs.refresh() } }
         }
     }
 
@@ -452,7 +466,7 @@ struct AskedQuestion: View {
         guard picked.count == questions.count else { return }
         let words = zip(questions, picked).map { "\($0.ask): \($1)" }.joined(separator: "\n")
         // The way on is the option that isn't a no.
-        answer(request.options.first { !$0.isDestructive && !["cancel", "deny"].contains($0.id) }?.id, words)
+        answer(request.goOn, words)
     }
 
     private func answer(_ option: String?, _ text: String?) { Task { await chat.respond(to: request, optionID: option, text: text) } }

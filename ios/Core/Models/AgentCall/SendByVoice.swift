@@ -70,6 +70,7 @@ enum SendByVoice {
             #"\d[\d,.]*\s?((thousand|million|billion|hundred|grand|k|m|bn)\s+)?(dollars?|euros?|pounds?|bucks|cents|grand|francs?|rupees?|yen|pesos?|kronor|kroner|k\b)"#,
             #"\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|\w+teen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|million|billion|grand|few|couple of)[\s-]+(dollars?|euros?|pounds?|bucks|cents|grand|francs?|rupees?|yen|pesos?)\b"#,
             #"\b(usd|eur|gbp|cad|aud|nzd|chf|jpy|inr|sek|nok|dkk|mxn|brl|sgd|hkd|zar)\s?\d|\d\s?(usd|eur|gbp|cad|aud|nzd|chf|jpy|inr|sek|nok|dkk|mxn|brl|sgd|hkd|zar)\b"#,
+            #"\b(price|quote|cost|fee|charge|total|rate)[sd]?\b[^.\n]{0,40}\d"#,
             #"\b(invoices?|bills?|billed|pay|pays|paid|payments?|paying|refunds?|deposits?|wire|bank transfer|iban|routing number|account number|purchase orders?|credit card|card number)\b"#,
         ]
         return patterns.contains { text.range(of: $0, options: [.regularExpression, .caseInsensitive]) != nil }

@@ -125,7 +125,7 @@ struct Conversation: View {
             HStack(spacing: 12) {
                 NIIcon("triangle-alert", size: 20).foregroundStyle(NI.Ink.amber)
                 VStack(alignment: .leading, spacing: 0) {
-                    Text("I couldn’t answer that").ni(.head)
+                    Text(chat.unopened == nil ? "I couldn’t answer that" : "This chat didn’t open").ni(.head)
                     Text(problem).ni(.small).foregroundStyle(NI.quiet)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -142,7 +142,7 @@ struct Conversation: View {
                 .padding(.top, 4)
         }
         if today {
-            ForEach(outbox.waiting) { question in
+            ForEach(outbox.mine) { question in
                 VStack(alignment: .trailing, spacing: 4) {
                     HStack { Spacer(minLength: 40); MyWords(text: question.words) }.opacity(0.7)
                     Text("Waiting to send").ni(.caption).foregroundStyle(NI.quiet)
@@ -261,7 +261,7 @@ private struct CallHints: View {
             // Not offered where it wouldn’t be enough.
             return (byVoice ? ["Send it"] : []) + ["Read it to me", "Shorter"]
         }
-        if !chat.inputRequests.isEmpty { return chat.inputRequests[0].options.prefix(3).map(\.label) }
+        if !chat.inputRequests.isEmpty { return Array(chat.inputRequests[0].choices.prefix(3)) }
         return needs.count > 0 ? ["What needs me?", "Take a note"] : ["What’s today?", "Take a note"]
     }
 

@@ -43,6 +43,9 @@ enum AgentCallTests {
         check(!g.isEcho("wants Thursday at seven", at: now.addingTimeInterval(20)), "long ago isn’t an echo")
         check(!EchoGuard().isEcho("hello", at: now), "nothing said, no echo")
         check(!g.isEcho("", at: now), "silence")
+        g.quiet(at: now)
+        check(g.isEcho("Thursday at seven", at: now.addingTimeInterval(0.5)), "its last words, still in the room")
+        check(!g.isEcho("Thursday", at: now.addingTimeInterval(1.5)), "a short answer with its own words in it is an answer")
     }
 
     static func turnEnd() {
@@ -69,7 +72,7 @@ enum AgentCallTests {
     }
 
     static func money() {
-        for yes in ["Here’s the quote: $4,800", "that’s 640 dollars", "invoice 1042 is attached", "please pay by Friday", "€20", "a deposit holds the date", "5k", "500$", "500 €", "five hundred dollars", "1 million dollars", "CHF 200", "200 chf", "twenty-five euros", "two grand"] {
+        for yes in ["Here’s the quote: $4,800", "that’s 640 dollars", "invoice 1042 is attached", "please pay by Friday", "€20", "a deposit holds the date", "5k", "500$", "500 €", "five hundred dollars", "1 million dollars", "CHF 200", "the price is 500", "the fee would be 80", "200 chf", "twenty-five euros", "two grand"] {
             check(SendByVoice.hasMoney(yes), "money: \(yes)")
         }
         for no in ["See you Thursday at 8", "Theo drives on the 12th", "14 tables and an arch", "Thanks for the kind words", "display the billboard", "five hundred roses", "a thousand thanks"] {

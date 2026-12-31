@@ -17,13 +17,17 @@ struct NIDock: View {
                 if call.isOn, ask.talk {
                     AgentCallBar(ask: ask, typing: $typing)
                 } else {
+                    if call.isOn { AgentCallStrip() }
                     NIAskBox(ask: ask, typing: $typing)
                 }
-            }
+            } else if call.isOn { AgentCallStrip() }
             if tabs, !typing { NITabBar() }
         }
         .padding(.horizontal, 14)
-        .padding(.top, call.isOn ? 26 : 8)
+        .padding(.top, call.isOn && ask?.talk == true ? 26 : 8)
+        // "Move it to 11" is about the page in front, wherever the call began.
+        .onAppear { if ask?.talk == true { call.page = ask?.context } }
+        .onChange(of: ask?.context) { _, now in if ask?.talk == true { call.page = now } }
         // The design's bar sits a little into the space iOS keeps for the home indicator.
         .padding(.bottom, typing ? 8 : -8)
         .background {
@@ -51,6 +55,7 @@ struct NIAskBox: View {
     @ObservedObject private var recording = iOSRecordingService.shared
     @ObservedObject private var drafts = AskDrafts.shared
     @ObservedObject private var tray = ChatTray.shared
+    @ObservedObject private var call = AgentCall.shared
     #if DEBUG
     @State private var showingPlus = ["PhAdd", "PhAddMeeting"].contains(PreviewServer.value("-previewPage"))
     #else
@@ -175,8 +180,8 @@ struct NIAskBox: View {
                         .frame(width: 42, height: 42)
                 }
                 .buttonStyle(.niPress)
-                .disabled(recording.hasActiveSession)
-                .opacity(recording.hasActiveSession ? 0.38 : 1)
+                .disabled(recording.hasActiveSession || call.isOn)
+                .opacity(recording.hasActiveSession || call.isOn ? 0.38 : 1)
                 .accessibilityLabel("Dictate")
                 if ask.talk {
                     Button { dictation.stop(); AgentCall.shared.start(about: ask.context) } label: {
@@ -206,12 +211,14 @@ struct NIAskBox: View {
         guard !words.isEmpty, !sending else { return }
         dictation.stop()
         sending = true
+        let sent = text
         Task {
             let took: Bool
             if let submit = ask.submit { took = await submit(words) }
             else { took = await AskAnywhere.shared.send(words, context: inCall ? ask.context : tray.context(ask.context), files: going) }
             // During a call the call takes the files itself, with the words.
-            if took { text = ""; if ask.submit == nil || ask.takesFiles { tray.sent(going) } }
+            // What was typed meanwhile stays.
+            if took { if text == sent { text = "" }; if ask.submit == nil || ask.takesFiles { tray.sent(going) } }
             sending = false
         }
     }

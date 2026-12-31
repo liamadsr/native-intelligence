@@ -233,6 +233,8 @@ class iOSRecordingService: ObservableObject {
                 message: speechModel.userFacingMessage ?? "On-device transcription isn't ready yet."
             )
         }
+        // A talk with the agent has the microphone: it ends before this one starts, not after.
+        AgentCall.shared.stop(handingOver: true)
 
         try activateCaptureAudioSession()
         print("[RecordingService] Audio session active, category: \(AVAudioSession.sharedInstance().category.rawValue)")

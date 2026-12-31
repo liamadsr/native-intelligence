@@ -13,6 +13,13 @@ struct EveInputRequest: Identifiable {
     let allowsText: Bool
     let options: [Option]
     let questions: [[String: Any]]
+    /// The option that goes on, rather than says no.
+    var goOn: String? { options.first { !$0.isDestructive && !["cancel", "deny"].contains($0.id) }?.id }
+    /// The choices of its first question, or its own.
+    var choices: [String] {
+        guard let first = questions.first else { return options.contains { ["cancel", "deny"].contains($0.id) } ? [] : options.map(\.label) }
+        return (first["options"] as? [[String: Any]] ?? []).compactMap { $0["label"] as? String }
+    }
 
     init?(_ json: [String: Any]) {
         guard let id = json["requestId"] as? String, let prompt = json["prompt"] as? String else { return nil }

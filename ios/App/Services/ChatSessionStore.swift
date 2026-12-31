@@ -274,8 +274,12 @@ final class ChatSessionStore {
             guard let self else { return }
             // Home is the person's one conversation in this space, the same one the website opens. The
             // chat this phone had open last is the way back for a server without one.
-            guard let sessionId = await Self.homeConversation() ?? storedId, WorkspaceService.shared.workspaceId == workspaceId,
-                  self.general.currentSessionId == nil, !self.general.isProcessing else {
+            // Words said meanwhile wait, rather than start another conversation.
+            self.general.setOpening(true)
+            let found = await Self.homeConversation() ?? storedId
+            guard WorkspaceService.shared.workspaceId == workspaceId else { self.restoredWorkspaceIds.remove(workspaceId); return }
+            self.general.setOpening(false)
+            guard let sessionId = found, self.general.currentSessionId == nil, !self.general.isProcessing else {
                 self.restoredWorkspaceIds.remove(workspaceId)
                 return
             }
@@ -284,7 +288,10 @@ final class ChatSessionStore {
             // loadSession leaves currentSessionId nil when the thread is gone
             // (deleted elsewhere, or a different account). Drop the dead key so
             // the next launch starts clean instead of retrying forever.
-            if self.general.currentSessionId == nil {
+            if self.general.currentSessionId == nil, !self.general.isGone {
+                // Not reached, which isn't the same as gone: the next look tries again.
+                self.restoredWorkspaceIds.remove(workspaceId)
+            } else if self.general.currentSessionId == nil {
                 self.defaults.removeObject(forKey: Self.sessionKey(for: workspaceId))
                 print("⚠️ ChatSessionStore: stored chat no longer exists — key removed")
             } else {
