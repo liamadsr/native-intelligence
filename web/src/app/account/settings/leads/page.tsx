@@ -2,12 +2,13 @@
 
 import type * as React from 'react'
 import { useEffect, useState } from 'react'
+import { useRouter } from 'next/navigation'
 import { toast } from '@/lib/toast'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
 import { Button } from '@/components/ui/button'
-import { useSettingsOverlay } from '@/app/account/(dashboard)/settings-overlay'
+import { useOptionalSettingsOverlay } from '@/app/account/(dashboard)/settings-overlay'
 import { FOLLOWUP_CHOICES, NUDGE_CHOICES, waitedFor, type LeadSettings, type LeadSource, type LeadWays } from '@/lib/leads/types'
 
 /** Settings › Leads: every way in and its state, and when the person is told. Everything starts on. */
@@ -31,7 +32,10 @@ export default function LeadsSettingsPage() {
   const [canEdit, setCanEdit] = useState(false)
   const [ways, setWays] = useState<LeadWays | null>(null)
   const [testing, setTesting] = useState(false)
-  const { openSettings } = useSettingsOverlay()
+  // No overlay when this page is opened by its own address.
+  const overlay = useOptionalSettingsOverlay()
+  const router = useRouter()
+  const openSettings = (path: string) => (overlay ? overlay.openSettings(path) : router.push(`/account/settings/${path}`))
   const [failed, setFailed] = useState(false)
 
   useEffect(() => {
