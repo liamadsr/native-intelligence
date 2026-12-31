@@ -45,6 +45,7 @@ import { readLinkTimes, type ReadLinkTimesDeps } from '@/lib/booking-links/times
 import type { BookingLink } from '@/lib/booking-links/types'
 import { appOrigin } from '@/lib/twilio/config'
 import { bookingHosts, deleteBookingClaims, deleteClaims, getBooking, getBookingByManageHash, getOffer, insertBookingClaim, updateBooking } from './store'
+import { tellSiteBookingDefault } from './site-booking'
 import { manageTokenFor, manageTokenHash, manageUrl } from './tokens'
 import { RESCHEDULE_DAYS, RESCHEDULES_MAX, type MeetingBooking } from './types'
 import { bookingEventWords, guestChangeReport } from './words'
@@ -53,6 +54,8 @@ export type ManageFailure = { ok: false; code: 'NOT_FOUND' | 'CLOSED' | 'STARTED
 const fail = (code: ManageFailure['code'], message: string): ManageFailure => ({ ok: false, code, message })
 
 export interface ManageDeps {
+  /** The email to the owner of the website it was booked on. */
+  tellSiteBooking?: typeof tellSiteBookingDefault
   now?: () => number
   origin?: string
   secret?: string
@@ -126,6 +129,7 @@ export async function cancelMeeting(
         text: guestChangeReport(booking, zone, { kind: 'cancelled' }),
         routes: true,
       }).catch(() => false)
+      if (booking.source === 'link') await (deps.tellSiteBooking ?? tellSiteBookingDefault)(supabase, booking, { kind: 'cancelled' })
     }
     return { ok: true, booking: cancelled }
   } catch (err) {
@@ -309,6 +313,7 @@ export async function rescheduleMeeting(
         text: guestChangeReport(moved, zone, { kind: 'moved', fromIso: booking.startsAt }),
         routes: true,
       }).catch(() => false)
+      if (moved.source === 'link') await (deps.tellSiteBooking ?? tellSiteBookingDefault)(supabase, moved, { kind: 'moved', fromIso: booking.startsAt })
     }
     return { ok: true, booking: moved }
   } catch (err) {

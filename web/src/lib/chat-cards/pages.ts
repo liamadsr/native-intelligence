@@ -360,7 +360,7 @@ export const PAGE_KINDS: Record<PageKind, PageKindDef> = {
   },
   // The website we make and host for the business (migration 755). The person
   // opens it; what is on it is read with get_my_website.
-  website: { label: 'Website', rows: 'pages', view: 'contacts', tabs: ['pages', 'address', 'versions'], personOnly: true },
+  website: { label: 'Website', rows: 'pages', view: 'contacts', tabs: ['pages', 'booking', 'address', 'versions'], personOnly: true },
   // Reviews (docs/plans/github-reviews.md): the person's GitHub pull requests,
   // read live with their own token (review requests, authored, assigned,
   // involving them), as a list or a board, with a pull request's panel and a

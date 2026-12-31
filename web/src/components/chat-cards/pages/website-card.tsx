@@ -12,7 +12,7 @@ export default function WebsiteCard(props: PageCardProps) {
   const { openSettings } = useSettingsOverlay()
   return (
     <PageCardSurface surface={surface}>
-      <MyWebsitePage inFront={!!props.fullScreen} tab={tab} onTab={setTab} onLeads={() => openTarget({ type: 'page', slug: 'leads' }, { from: 'website' })} onPlans={() => openSettings('billing')} />
+      <MyWebsitePage inFront={!!props.fullScreen} tab={tab} onTab={setTab} onLeads={() => openTarget({ type: 'page', slug: 'leads' }, { from: 'website' })} onPlans={() => openSettings('billing')} onCalendar={() => openTarget({ type: 'page', slug: 'calendar' }, { from: 'website' })} onConnect={() => openSettings('connectors')} />
     </PageCardSurface>
   )
 }

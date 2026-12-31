@@ -10,6 +10,7 @@ import { isFreeAccountError, lacksPaidSeat } from '@/lib/billing/free-account.se
 import { inngest } from '@/lib/inngest/client'
 import { notifyOwner } from '@/lib/website/approval'
 import { raiseSiteCard } from './approval'
+import { bookingForNew, withBooking } from './booking/draft'
 import { closeSiteCard } from './card'
 import type { Known } from './check-facts'
 import { safetyStop } from './check-safety'
@@ -111,6 +112,7 @@ export interface WorkDeps extends WriteDeps {
   tell?: typeof notifyOwner
   unpaid?: (userId: string) => Promise<boolean>
   ready?: () => boolean
+  booking?: typeof bookingForNew
 }
 export type WorkResult = { done: boolean; ask?: string; removed?: number; error?: string }
 
@@ -158,6 +160,12 @@ export async function doWork(db: SupabaseClient, work: SiteWork, deps: WorkDeps 
       const out = await writeSite(db, args, deps)
       content = old ? { ...out.content, ...(old.links.length ? { links: old.links } : {}), from: old.from } : out.content
       removed = out.removed
+      // Booking is a part of the first version when there is a calendar to keep it honest; without, the site starts with its form.
+      const booking = await (deps.booking ?? bookingForNew)(db, site, content, work.userId).catch((err: unknown) => {
+        console.warn('[sites] made without booking:', err instanceof Error ? err.message : err)
+        return null
+      })
+      if (booking) content = withBooking(content, booking)
       if (!site.liveVersionId && content.name !== business.name) address = await addressForName(db, site, business.name, content.name)
       if (site.liveVersionId) change = { title: 'A new version', explain: old ? `Made from ${old.from.host}, with what you chose to keep.` : 'Your agent wrote the whole website again.', now: 'The website people see today', next: 'The one below', pages: content.pages.map((p) => p.slug) }
     }

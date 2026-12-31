@@ -460,6 +460,7 @@ export const NOT_OUTSIDE_TEXT_TOOLS: Readonly<Record<string, string>> = {
   find_website_address: 'names made from what the person asked for, a known seller’s prices and our own words',
   stop_renewing_website_address: "a write; returns Native Intelligence's own status words",
   change_my_website: "a write; returns Native Intelligence's own status words",
+  change_website_booking: "a write; returns Native Intelligence's own status words and the owner's own titles for what can be booked",
   restore_my_website: "a write; returns Native Intelligence's own status words",
   create_website_photo_link: 'a link of our own and our own words',
   undo_website_change: "a write; returns Native Intelligence's own status words",

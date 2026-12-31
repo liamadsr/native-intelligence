@@ -12,6 +12,8 @@ import { textPerson } from '@/lib/chat/text-turn-server'
 import { parseQuoteForm } from '@/lib/customers/intake'
 import { receiveQuote, supabaseReceiveQuoteDeps } from '@/lib/customers/receive'
 import type { CustomerQuote } from '@/lib/customers/types'
+import { getLink } from '@/lib/booking-links/store'
+import { slotLabel } from '@/lib/time-offers/words'
 import { inngest } from '@/lib/inngest/client'
 import { LEAD_REPLY_EVENT } from '@/lib/inngest/lead-functions'
 import { tellDueLeads, withinLeadHours } from '@/lib/leads/notify'
@@ -26,6 +28,7 @@ export const FormPostSchema = z.object({
   sentAt: z.string().datetime(),
   tries: z.number().int().min(0).max(100_000),
   fields: z.object({ name: z.string().min(1).max(120), contact: z.string().min(3).max(200), message: z.string().min(1).max(2000), date: z.string().max(60).optional() }),
+  ask: z.object({ what: z.string().uuid().nullable(), at: z.string().datetime().nullable() }).optional(),
 })
 export type FormPostIn = z.infer<typeof FormPostSchema>
 
@@ -50,6 +53,16 @@ export function splitContact(contact: string): { phone?: string; email?: string 
   return { ...(phone ? { phone } : {}), ...(email ? { email } : {}) }
 }
 
+/** A request for a time, as the owner reads it: "Wants to book: Wedding talk, Wed, Jan 6, 11:00 AM. Any morning works". */
+async function askedWords(db: SupabaseClient, site: Pick<CustomerSite, 'workspaceId' | 'ownerUserId'>, ask: { what: string | null; at: string | null }, words: string): Promise<string> {
+  const link = ask.what ? await getLink(db, ask.what, site.workspaceId) : null
+  // Only the owner's own thing: an id from elsewhere names nothing.
+  const title = link?.ownerUserId === site.ownerUserId ? link.title : null
+  const zone = ask.at ? (link?.timeZone ?? (await readMemberTimeZone(db, { workspaceId: site.workspaceId, userId: site.ownerUserId })).timeZone) : null
+  const what = [title, ask.at && zone ? slotLabel(ask.at, zone) : null].filter(Boolean).join(', ')
+  return `${what ? `Wants to book: ${what}. ` : 'Wants to book a time. '}${words}`.trim().slice(0, 2000)
+}
+
 export type FormOutcome = 'new' | 'again' | 'refused' | 'busy'
 
 export async function receiveSiteForm(db: SupabaseClient, post: FormPostIn, deps: FormDeps = {}): Promise<FormOutcome> {
@@ -59,7 +72,8 @@ export async function receiveSiteForm(db: SupabaseClient, post: FormPostIn, deps
   if (!found || found.status === 'taken_down') return 'refused'
   const site = await withOwner(db, found)
   const contact = splitContact(post.fields.contact)
-  const parsed = parseQuoteForm({ name: post.fields.name, ...contact, message: post.fields.message, ...(post.fields.date ? { date: post.fields.date } : {}), submission_id: `site-${post.id}` })
+  const message = post.ask ? await askedWords(db, site, post.ask, post.fields.message) : post.fields.message
+  const parsed = parseQuoteForm({ name: post.fields.name, ...contact, message, ...(post.fields.date ? { date: post.fields.date } : {}), submission_id: `site-${post.id}` })
   // Neither a number we can dial nor an email: nobody could answer. The host asks for one before it sends (./hosting/serve.ts), so its visitor reads "try again".
   if (!parsed.ok) return 'refused'
   const { data: have, error: readError } = await db.from('customer_site_request').select('id, quote_id').eq('site_id', site.id).eq('post_id', post.id).maybeSingle<{ id: string; quote_id: string | null }>()

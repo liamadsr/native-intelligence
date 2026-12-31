@@ -103,7 +103,7 @@ const worker = {
     const url = new URL(request.url)
     if (url.protocol === 'http:' && !url.pathname.startsWith('/.well-known/')) return Response.redirect(`https://${url.host}${url.pathname}${url.search}`, 308)
     const ctx = contextOf(env, later)
-    return (await hostApi(request, ctx)) ?? (await serveSite(request, ctx))
+    return (await hostApi(request, ctx)) ?? (await serveSite(request, { ...ctx, visitor: request.headers.get('cf-connecting-ip') }))
   },
   /** Every minute: forms the app didn't take are handed over again. */
   async scheduled(_: unknown, env: Env, later: Later): Promise<void> {

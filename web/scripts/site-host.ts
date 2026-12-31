@@ -11,7 +11,7 @@
  *
  * The Cloudflare Worker (deploy/sites/worker.ts) answers with the same code.
  */
-import { createServer } from 'node:http'
+import { createServer, type IncomingMessage } from 'node:http'
 import path from 'node:path'
 import { Readable } from 'node:stream'
 import { localStore } from '../src/lib/sites/hosting/local'
@@ -34,6 +34,19 @@ const ctx: ServeContext = {
   key,
 }
 
+/**
+ * Who asks. The web server in front (deploy/sites/server/Caddyfile) adds the
+ * address it was called from at the end of X-Forwarded-For; what a visitor
+ * wrote there themselves comes before it, and is never read. Called directly,
+ * from anywhere but a private network, the caller is the visitor.
+ */
+function visitorOf(req: IncomingMessage): string | null {
+  const peer = (req.socket.remoteAddress ?? '').replace(/^::ffff:/, '')
+  const inside = /^(?:127\.|10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.|::1$|f[cd])/.test(peer)
+  const last = [req.headers['x-forwarded-for']].flat().join(',').split(',').at(-1)?.trim()
+  return (inside && last) || peer || null
+}
+
 const server = createServer(async (req, res) => {
   try {
     const headers = new Headers()
@@ -44,7 +57,7 @@ const server = createServer(async (req, res) => {
       headers,
       ...(hasBody ? { body: Readable.toWeb(req) as ReadableStream<Uint8Array>, duplex: 'half' } : {}),
     } as RequestInit)
-    const answer = (await hostApi(request, ctx)) ?? (await serveSite(request, ctx))
+    const answer = (await hostApi(request, ctx)) ?? (await serveSite(request, { ...ctx, visitor: visitorOf(req) }))
     res.writeHead(answer.status, Object.fromEntries(answer.headers))
     res.end(new Uint8Array(await answer.arrayBuffer()))
   } catch (err) {

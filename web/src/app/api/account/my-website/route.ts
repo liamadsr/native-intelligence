@@ -11,6 +11,7 @@ import { requireWorkspaceMember } from '@/lib/api-auth'
 import { apiError, badRequest, conflict, forbidden, notFound, serverError } from '@/lib/api-errors'
 import { businessOwnerUserId } from '@/lib/customers/store'
 import { dropChange } from '@/lib/sites/approval'
+import { actOnBooking, BookingActionBody } from '@/lib/sites/booking/view'
 import { nextLook } from '@/lib/sites/looks'
 import { changeLook, restoreAsDraft, startWork, stopWork } from '@/lib/sites/make'
 import { actOnOld, OldActionBody } from '@/lib/sites/old/act'
@@ -29,6 +30,7 @@ const Body = z.discriminatedUnion('action', [
   z.object({ action: z.literal('address'), address: z.string().min(1).max(60) }),
   z.object({ action: z.literal('old'), old: OldActionBody }),
   z.object({ action: z.literal('domain'), domain: DomainActionBody }),
+  z.object({ action: z.literal('booking'), booking: BookingActionBody }),
 ])
 
 export async function GET(request: NextRequest): Promise<Response> {
@@ -92,6 +94,11 @@ export async function POST(request: NextRequest): Promise<Response> {
         }
         case 'domain': {
           const out = await actOnOwn(db, site, auth.user.id, body.domain)
+          if (!out.ok) return conflict(out.error)
+          break
+        }
+        case 'booking': {
+          const out = await actOnBooking(db, site, auth.user.id, body.booking)
           if (!out.ok) return conflict(out.error)
           break
         }

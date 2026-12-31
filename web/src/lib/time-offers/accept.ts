@@ -51,6 +51,7 @@ import { bookingCalendarAccount } from './host-calendar'
 import { cleanEmail, oneLine } from './offers'
 import { hostZone } from './manage'
 import { bookSlot, deleteBookingClaims, deleteHolds, getBooking, getOffer, getOfferByTokenHash, recordFailedPick, releaseSlots, updateBooking } from './store'
+import { tellSiteBookingDefault } from './site-booking'
 import { manageTokenFor, manageTokenHash, manageUrl, offerTokenHash } from './tokens'
 import { BOOKING_ATTEMPTS_MAX, BOOKING_PROVIDER_TIMEOUT_MS, GUEST_NOTE_MAX, RECIPIENT_NAME_MAX, openSlotsOf, type MeetingBooking, type OfferSlot, type TimeOffer } from './types'
 import { bookedReport, bookedText, bookingEventWords, failedReport } from './words'
@@ -85,6 +86,8 @@ export type AcceptResult =
   | AcceptFailure
 
 export interface AcceptDeps {
+  /** The email to the owner of the website it was booked on. */
+  tellSiteBooking?: typeof tellSiteBookingDefault
   now?: () => number
   origin?: string
   /** The manage token's secret (default: the OAuth state secret). */
@@ -344,6 +347,8 @@ export async function finishBooking(supabase: SupabaseClient, bookingId: string,
         ? await (deps.textGuest ?? ((b, body) => textBookingCustomer(supabase, { workspaceId: b.workspaceId, customerPhone: b.guestPhone, guestId: null }, body)))(confirmed, bookedText(confirmed, zone, link, callUrl)).catch(() => false)
         : false
     await tell({ workspaceId: confirmed.workspaceId, userId: confirmed.hostUserId, messageId: `meeting-booking:${confirmed.id}:booked`, text: bookedReport(confirmed, zone, !!confirmed.guestEmail, texted), routes: false }).catch(() => false)
+    // Booked on their own website: the owner's email, once (src/lib/sites/booking/owner.ts; never throws).
+    if (confirmed.source === 'link') await (deps.tellSiteBooking ?? tellSiteBookingDefault)(supabase, confirmed, { kind: 'booked' })
     return confirmed
   } catch (err) {
     const reason = (err instanceof Error ? err.message : String(err)).slice(0, 300)

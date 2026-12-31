@@ -463,6 +463,7 @@ export const TOOL_CATEGORIES: ToolCategory[] = [
       { name: 'find_website_address', sideEffect: 'read', label: 'Find Website Address', description: 'Web addresses the business can buy for its website, with both prices and the page where the owner presses Buy' },
       { name: 'stop_renewing_website_address', sideEffect: 'automation-write', label: 'Stop Renewing Website Address', description: 'Let the web address the business bought here run out instead of renewing it' },
       { name: 'make_website_from_old', sideEffect: 'automation-write', label: 'Make Website From Old', description: "Make the new website from what they kept of the old one; online only on the owner's yes" },
+      { name: 'change_website_booking', sideEffect: 'automation-write', label: 'Change Website Booking', description: "Let people book a time on the website you made for the business, stop that, or change what they can book; online only on the owner's yes" },
       { name: 'change_my_website', sideEffect: 'automation-write', label: 'Change My Website', description: "Change the website you made for the business (hours, prices, a holiday line); online only on the owner's yes" },
       { name: 'restore_my_website', sideEffect: 'automation-write', label: 'Restore My Website', description: "Bring back an earlier version of the website you made, or its front page; online only on the owner's yes" },
       { name: 'create_website_photo_link', sideEffect: 'automation-write', label: 'Website Photo Link', description: 'A private link where the owner looks at the website and adds photos, without signing in' },
@@ -1694,6 +1695,7 @@ const NON_PREFIX_MUTATING_TOOLS: string[] = [
   // The website we make for them: `make_` and `change_` are no write verbs.
   'make_my_website',
   'change_my_website',
+  'change_website_booking',
   'bring_in_old_website',
   'choose_from_old_website',
   'make_website_from_old',

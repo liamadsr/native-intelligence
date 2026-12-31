@@ -1,12 +1,19 @@
 /** What the Website page reads (GET /api/account/my-website). Client-safe. */
+import type { BookingAction } from './booking/view-types'
 import type { OldAction, OldView } from './old/types'
 import type { BuyView } from './buy/types'
 import type { DomainAction, DomainView } from './own/types'
 import type { LookId, MakingStep, SafetyStop, SaidYes, SiteStatus } from './types'
 
+/** Booking, before there is a website: what it would offer, or that a calendar is missing. */
+export interface BookingStart {
+  calendar: boolean
+  things: string[]
+}
+
 export interface SiteView {
   /** What the page starts from: what we know about the business. */
-  start: { name: string; facts: string | null; told: string[]; photos: number }
+  start: { name: string; facts: string | null; told: string[]; photos: number; booking: BookingStart | null }
   /** An owner or admin; anyone else in the workspace looks. */
   canChange: boolean
   /** A free account makes a website and looks at it; a plan puts it online. */
@@ -33,6 +40,8 @@ export interface SiteView {
     look: LookId | null
     draftHash: string | null
     pages: Array<{ slug: string; title: string; changed: boolean }>
+    /** People can book on it, once this draft is online. */
+    booking: boolean
     change: { title: string; explain: string; now: string; next: string } | null
     making: { step: MakingStep } | null
     /** Why the last run ended without a page: what to say, or to ask. */
@@ -72,3 +81,4 @@ export type SiteAction =
   | { action: 'address'; address: string }
   | { action: 'old'; old: OldAction }
   | { action: 'domain'; domain: DomainAction }
+  | { action: 'booking'; booking: BookingAction }
