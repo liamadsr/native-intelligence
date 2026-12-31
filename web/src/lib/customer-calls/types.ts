@@ -206,8 +206,8 @@ export function callSettingsFrom(settings: unknown): CallSettings {
   return out
 }
 
-/** What the page may change. The switch, the base and the code window have steps of their own; `can_text` is never the owner's to set. */
-const EDITABLE = ['first_words', 'prices', 'plus_tax', 'never', 'answers', 'free_miles', 'fee_cents', 'self_book', 'per_day', 'max_miles', 'big_job_cents', 'minutes_per_month', 'text_booked', 'text_needs', 'quiet_start', 'quiet_end', 'business_phone', 'carrier', 'forwarding', 'quiet_ok_until'] as const
+/** What the page may change. The base and the code window have steps of their own; `can_text` is never the owner's to set. */
+const EDITABLE = ['on', 'first_words', 'prices', 'plus_tax', 'never', 'answers', 'free_miles', 'fee_cents', 'self_book', 'per_day', 'max_miles', 'big_job_cents', 'minutes_per_month', 'text_booked', 'text_needs', 'quiet_start', 'quiet_end', 'business_phone', 'carrier', 'forwarding', 'quiet_ok_until'] as const
 
 /** A change from the page, checked: the next settings, or what is wrong. Pure. */
 export function parseCallSettingsPatch(body: unknown, current: CallSettings): { ok: true; next: CallSettings; changed: boolean } | { ok: false; error: string } {

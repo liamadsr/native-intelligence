@@ -3,7 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import { usePathname, useRouter } from 'next/navigation'
 import Link from 'next/link'
-import { ArrowLeft, Bug, ChevronLeft, CreditCard, Mic, Link2, Building2, User, UserCircle, Tag, Mail, Terminal, Cpu, MessageSquare, MessageSquareText, Server, AudioWaveform, Sparkles, Lightbulb, SpellCheck, Keyboard, SlidersHorizontal, TextQuote, Upload, Headphones, BrainCircuit, UserRoundPlus } from 'lucide-react'
+import { ArrowLeft, Bug, ChevronLeft, CreditCard, Mic, Link2, Building2, User, UserCircle, Tag, Mail, Phone, Terminal, Cpu, MessageSquare, MessageSquareText, Server, AudioWaveform, Sparkles, Lightbulb, SpellCheck, Keyboard, SlidersHorizontal, TextQuote, Upload, Headphones, BrainCircuit, UserRoundPlus } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { navRowClass, navSectionLabelClass } from '@/lib/nav-styles'
 import { useIsDesktop } from '@/components/desktop-titlebar'
@@ -88,6 +88,7 @@ export const navSections: NavSection[] = [
       { href: '/account/settings/custom-fields', label: 'Custom fields', icon: SlidersHorizontal },
       { href: '/account/settings/email-crm', label: 'Email & CRM', icon: Mail },
       { href: '/account/settings/leads', label: 'Leads', icon: UserRoundPlus },
+      { href: '/account/settings/calls', label: 'Calls', icon: Phone },
     ],
   },
   {

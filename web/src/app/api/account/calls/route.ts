@@ -65,12 +65,12 @@ export async function PATCH(request: NextRequest): Promise<Response> {
       const saved = await upsertBusinessProfile(db, { workspaceId, ownerUserId: owner }, { ...start, ...(hours?.ok ? hours.patch : {}) })
       if (!saved.ok) return badRequest(saved.error)
     }
+    // A number got before calls were ours still sends them elsewhere: it never says "on" while callers reach nothing.
+    if (number && ((next.on && !current.on) || body?.listen_for_code === true) && !(await rewireBusinessNumber(number))) {
+      return serverError("Your answering number couldn't be connected. Try again in a minute.")
+    }
     // Their own client: the workspace's row rules have the last word.
     if (!(await writeCallSettings(auth.supabase, workspaceId, next))) return forbidden('Only workspace admins can change the calls settings')
-    // A number got before calls were ours still sends them elsewhere.
-    if (number && ((next.on && !current.on) || body?.listen_for_code === true)) {
-      if (!(await rewireBusinessNumber(number))) console.warn('[calls-settings] answering number not wired')
-    }
     return NextResponse.json(await readCallsPage(db, { workspaceId, userId: auth.user.id, canEdit: true }))
   } catch (err) {
     console.error('[calls-settings] save failed:', err instanceof Error ? err.message : err)
