@@ -95,11 +95,15 @@ async function failure(response: Response): Promise<Error> {
   return new Error(response.status === 404 ? 'This export is no longer kept: exports are kept for 30 days. Export the video again.' : `The video could not be fetched (${response.status}).`);
 }
 
-/** The file's size, asked of the server without fetching it; throws the server's sentence when it is gone. */
+/**
+ * The file's size, asked of the server without fetching it; throws the server's sentence when it is gone. Asked as a
+ * range: Next (since 16.5) drops Content-Length from a route's answer, and Content-Range names the whole size.
+ */
 async function sizeOf(url: string): Promise<number | null> {
-  const response = await fetch(url, { method: 'HEAD' });
+  const response = await fetch(url, { method: 'HEAD', headers: { range: 'bytes=0-0' } });
   if (!response.ok) throw await failure(response);
-  const length = Number(response.headers.get('content-length'));
+  const whole = /\/(\d+)$/.exec(response.headers.get('content-range') ?? '')?.[1];
+  const length = Number(whole ?? response.headers.get('content-length'));
   return Number.isFinite(length) && length > 0 ? length : null;
 }
 

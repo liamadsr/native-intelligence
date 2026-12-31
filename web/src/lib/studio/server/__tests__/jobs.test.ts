@@ -219,6 +219,7 @@ describe('serving a stored file', () => {
     expect(res.status).toBe(206)
     expect(res.headers.get('content-range')).toBe('bytes 8-21/25')
     expect(res.headers.get('content-length')).toBe('14')
+    expect(res.headers.get('cache-control')).toBe('private, no-cache, no-transform')
     expect([...new Uint8Array(await res.arrayBuffer())]).toEqual([...bytes.subarray(8, 22)])
   })
 
