@@ -11,12 +11,13 @@
  * once more and writes the event. Server only.
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { createCalendarEvent, deleteCalendarEvent } from '@/lib/integrations/calendar'
 import { rescheduleWithCalendar } from '@/lib/customers/booking-changes'
 import { confirmBooking } from '@/lib/customers/booking'
 import { upsertCustomerContact } from '@/lib/customers/contacts'
 import { addDays } from '@/lib/availability/zone'
 import { findOpenSlots, isSlotFree, localDate, zonedTime } from '@/lib/customers/slots'
-import { BOOKING_SELECT, getBooking, insertBooking, insertQuote, liveBookingsBetween, updateQuote, type BookingRow } from '@/lib/customers/store'
+import { BOOKING_SELECT, getBooking, insertBooking, insertQuote, liveBookingsBetween, moveBooking, updateQuote, type BookingRow } from '@/lib/customers/store'
 import { BOOKING_REQUEST_TTL_MS, type OpenSlot, type QuoteItem } from '@/lib/customers/types'
 import type { BookingDay } from '@/lib/time-offers/store'
 import type { BookResult, BrainDeps, JobToBook, TheirBooking } from './brain'
@@ -107,9 +108,30 @@ export async function saveJob(db: SupabaseClient, args: Pick<CallBookingArgs, 'b
     return { status: held.reason === 'taken' ? 'taken' : 'failed' }
   }
   // Nobody is texted: the caller hears it, and carriers haven't cleared this number to text customers.
-  const done = await confirmBooking(db, { userId: business.ownerUserId, workspaceId: business.workspaceId, bookingId: held.booking.id }, { textCustomer: async () => false })
+  let eventId: string | null = null
+  const done = await confirmBooking(
+    db,
+    { userId: business.ownerUserId, workspaceId: business.workspaceId, bookingId: held.booking.id },
+    {
+      textCustomer: async () => false,
+      createEvent: async (...event) => {
+        const made = await createCalendarEvent(...event)
+        eventId = made?.id ?? null
+        return made
+      },
+    },
+  )
   if (done.success) return { status: 'booked', bookingId: held.booking.id, quoteId }
   console.warn(`[customer-call] booking not confirmed: ${String(done.code ?? 'error')}`)
+  // Whatever stopped it, its hold goes, and its calendar event: that time is open again, and the day's count is right.
+  const cancelled = await moveBooking(db, { workspaceId: business.workspaceId, bookingId: held.booking.id, from: 'requested', to: 'cancelled' }).catch(() => null)
+  if (!cancelled) {
+    // Saved after all, and only the answer was lost.
+    const now = await getBooking(db, business.workspaceId, held.booking.id).catch(() => null)
+    if (now?.state === 'confirmed') return { status: 'booked', bookingId: held.booking.id, quoteId }
+  } else if (eventId) {
+    await deleteCalendarEvent(business.ownerUserId, eventId).catch((err: unknown) => console.error(`[customer-call] ALERT a calendar event was left behind: ${err instanceof Error ? err.message : String(err)}`))
+  }
   await undo()
   return { status: done.code === 'SLOT_TAKEN' ? 'taken' : 'failed' }
 }
@@ -131,11 +153,11 @@ export interface CallBookingArgs {
 export function callDeps(db: SupabaseClient, args: CallBookingArgs): BrainDeps {
   const { business, settings, timeZone } = args
   const now = args.now ?? Date.now
-  let open: { at: number; slots: Promise<OpenSlot[]> } | null = null
-  const openSlots = () => {
-    if (!open || now() - open.at > OPEN_TIMES_MS) {
-      const slots = openForCallers(db, business, settings, now()).then((r) => r.slots)
-      open = { at: now(), slots }
+  let open: { at: number; except?: string; slots: Promise<OpenSlot[]> } | null = null
+  const openSlots = (except?: string) => {
+    if (!open || open.except !== except || now() - open.at > OPEN_TIMES_MS) {
+      const slots = openForCallers(db, business, settings, now(), except).then((r) => r.slots)
+      open = { at: now(), except, slots }
       // A read that failed is read again the next time.
       slots.catch(() => (open = null))
     }
@@ -185,7 +207,7 @@ export function callDeps(db: SupabaseClient, args: CallBookingArgs): BrainDeps {
       const except = { bookingId: booking.id, eventId: booking.calendarEventId }
       if (!(await isSlotFree(db, business, slot, { now, except }))) return 'taken'
       const nowIso = new Date(now()).toISOString()
-      const moved = await rescheduleWithCalendar(db, booking, slot, { nowIso, confirmedAt: nowIso })
+      const moved = await rescheduleWithCalendar(db, booking, slot, { nowIso, confirmedAt: nowIso, day: { ...dayBounds(slot.start, timeZone), cap: settings.per_day } })
       open = null
       if (moved.ok) return 'moved'
       return moved.code === 'SLOT_TAKEN' ? 'taken' : 'failed'

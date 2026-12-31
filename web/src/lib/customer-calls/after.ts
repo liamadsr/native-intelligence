@@ -196,7 +196,7 @@ export async function tellOwner(db: SupabaseClient, callId: string, now: number 
       messageId: `customer-call-${call.id}`,
       parts: [{ type: 'text', text: call.alert_text }],
       metadata: { kind: 'customer_call', call_id: call.id, ...(call.booking_id ? { booking_id: call.booking_id } : {}) },
-    })
+    }).catch((err: unknown) => console.warn(`[customer-call] call=${call.id} not in the chat: ${err instanceof Error ? err.message : String(err)}`))
     if (sent.sent) return 'sent'
     const lasting = ['no_phone', 'opted_out', 'no_line', 'no_seat', 'empty'].includes(sent.reason)
     if (!lasting && now - Date.parse(call.alert_due_at ?? stamp) < ALERT_RETRY_MS) {

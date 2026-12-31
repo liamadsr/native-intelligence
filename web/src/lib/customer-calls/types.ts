@@ -262,6 +262,10 @@ export interface ReadBack {
   text: string
   /** On the call's clock. */
   ms: number
+  /** The whole line it was read in. */
+  line: string
+  /** The same details, read a second time. */
+  again: boolean
   /** The caller's yes, in their words, and when. */
   yes?: { words: string; ms: number }
 }

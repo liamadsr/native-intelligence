@@ -11,7 +11,7 @@ vi.mock('@/lib/billing/free-account.server', () => ({ lacksPaidSeat: async () =>
 vi.mock('../after', () => ({ finishCall: m.finish }))
 vi.mock('../store', () => ({ readCallSettings: async () => { if (m.settings instanceof Error) throw m.settings; return m.settings }, writeCallSettings: m.write, openCall: m.open, patchCall: m.patch, callLoad: async () => m.load, minutesUsed: async () => m.used, monthStart: () => '' }))
 
-import { afterDial, answerRing, claimsCustomerLeg, codeIn, connectTwiml, customerTokenOf, takeCode, takeWords, voiceRoute } from '../voice'
+import { afterDial, answerRing, callerNumber, claimsCustomerLeg, codeIn, connectTwiml, customerTokenOf, takeCode, takeWords, voiceRoute } from '../voice'
 
 const TOKEN = 'a'.repeat(64)
 const env = { GPT_LIVE_API_KEY: 'k', GPT_LIVE_WEBHOOK_SECRET: 's', GPT_LIVE_TRUNK_SECRET: 'b'.repeat(32), MEETING_AGENT_SIP_URI: 'sip:proj_example@sip.api.openai.com;transport=tls' }
@@ -82,7 +82,9 @@ describe('the answering number rings', () => {
 
 it('the plain message plays when the voice never picked up, and only then', async () => {
   expect(await afterDial({} as never, callRow({ state: 'ringing' }), 'no-answer')).toContain('<Say>')
+  expect(m.patch).toHaveBeenLastCalledWith(expect.anything(), expect.anything(), { token_hash: null }, ['ringing'])
   // The voice accepted just as the caller's wait ran out.
+  m.patch.mockResolvedValueOnce(false)
   expect(await afterDial({} as never, callRow({ state: 'live' }), 'no-answer')).toContain('<Say>')
   expect(m.patch).toHaveBeenCalledWith(expect.anything(), expect.anything(), { state: 'ringing', session_id: null }, ['live'])
   expect(await afterDial({} as never, callRow({ state: 'live' }), 'completed')).not.toContain('<Say>')
@@ -95,6 +97,24 @@ it('words left after it become a message, at no minutes', async () => {
   expect(m.finish).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ outcome: 'message', seconds: 0, details: expect.objectContaining({ message: 'This is Dana, call me about two rugs' }) }))
   await takeWords({} as never, callRow({ state: 'ringing' }), ' ')
   expect(m.finish).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ outcome: 'silent' }))
+})
+
+it('keeps the words before anything that can fail', async () => {
+  m.settings = new Error('down')
+  m.patch.mockClear()
+  expect(await takeWords({} as never, callRow({ state: 'ringing' }), 'Call me about two rugs')).toContain('Thanks')
+  expect(m.patch).toHaveBeenCalledWith(expect.anything(), expect.anything(), expect.objectContaining({ outcome: 'message', turns: [{ who: 'caller', text: 'Call me about two rugs', ms: 0 }] }), ['ringing', 'live'])
+})
+
+it('a customer who calls while it listens for the code gets the plain message', async () => {
+  m.settings = SETTINGS
+  expect(await takeCode({} as never, callRow({ kind: 'code' }), 'hi, do you clean rugs?')).toContain('<Say>')
+  expect(m.patch).toHaveBeenLastCalledWith(expect.anything(), expect.anything(), { kind: 'customer' }, ['ringing', 'live'])
+})
+
+it('takes no hidden number, and none of the business’s own, for the caller’s', () => {
+  expect(callerNumber('+12125550147', ['+13325550119', null])).toBe('+12125550147')
+  for (const from of ['anonymous', '', '+266696687', '+7378742833', '+13325550119']) expect(callerNumber(from, ['+13325550119', null])).toBeNull()
 })
 
 it('hears a code said as digits or words', async () => {

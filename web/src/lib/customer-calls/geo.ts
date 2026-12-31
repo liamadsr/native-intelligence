@@ -15,7 +15,11 @@ export interface Place {
 
 export async function locateAddress(address: string, deps: { fetch?: typeof fetch; timeoutMs?: number } = {}): Promise<Place | null> {
   // An apartment is no part of the street's place, and the geocoder can trip on it.
-  const line = address.replace(/[,\s]+(?:apt|apartment|unit|suite|ste|floor|fl|#)\.?\s*[\w-]+/gi, '').replace(/\s+/g, ' ').trim()
+  // ("Flatbush" is no floor, and "FL 33139" is Florida.)
+  const line = address
+    .replace(/[,\s]+\d+(?:st|nd|rd|th)\s+fl(?:oor)?\b\.?/gi, '')
+    .replace(/[,\s]+(?:(?:apt|apartment|unit|suite|ste|floor)\b\.?\s*#?\s*|#\s*)[\w-]*\d[\w-]*|[,\s]+(?:apt|apartment|unit|suite|ste)\b\.?\s*#?[a-z]\b/gi, '')
+    .replace(/[,\s]+fl\b\.?\s*\d{1,3}\b/gi, '').replace(/\s+/g, ' ').trim()
   if (!/\d/.test(line) || line.length < 6) return null
   try {
     const url = `${URL_BASE}?${new URLSearchParams({ address: line.slice(0, 200), benchmark: 'Public_AR_Current', format: 'json' })}`

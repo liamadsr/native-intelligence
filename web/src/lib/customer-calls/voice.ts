@@ -31,7 +31,7 @@ import { normalizeE164 } from '@/lib/twilio/phone'
 import { finishCall } from './after'
 import { plainGreeting } from './session'
 import { callLoad, minutesUsed, monthStart, openCall, patchCall, readCallSettings, writeCallSettings } from './store'
-import { EMPTY_DETAILS, type CallRow, type CallSettings } from './types'
+import { EMPTY_DETAILS, type CallDetails, type CallRow, type CallSettings, type CallTurn } from './types'
 
 /** The header a customer's leg carries its one-time token in. */
 export const CUSTOMER_TOKEN_HEADER = 'X-NI-Customer' // gitleaks:allow (a header name, not a secret)
@@ -102,6 +102,15 @@ export function codeIn(said: string): string | null {
   return runs.filter((r) => r.length >= 2 && r.length <= 8).sort((a, b) => b.length - a.length)[0] ?? null
 }
 
+/** What the phone company sends for a hidden number: "anonymous", "restricted", "blocked", "unknown", "unavailable" on a keypad. */
+const HIDDEN = new Set(['+266696687', '+7378742833', '+2562533', '+8656696', '+86282452253'])
+
+/** The caller's own number, or null: hidden, or the business's own number put there by the forwarding. Pure. */
+export function callerNumber(from: string, own: ReadonlyArray<string | null>): string | null {
+  const phone = normalizeE164(from)
+  return !phone || HIDDEN.has(phone) || own.includes(phone) ? null : phone
+}
+
 export interface RingDeps {
   now?: () => number
   env?: Env
@@ -113,10 +122,10 @@ export async function answerRing(db: SupabaseClient, params: { to: string; from:
   const number = await findBusinessNumber(db, params.to)
   if (!number) return null
   const name = await businessName(db, number.workspaceId)
-  const phone = normalizeE164(params.from)
   let callId: string | null = null
   try {
     const settings = await readCallSettings(db, number.workspaceId)
+    const phone = callerNumber(params.from, [settings.business_phone, normalizeE164(params.to)])
     const base = { workspaceId: number.workspaceId, userId: number.ownerUserId, callSid: params.callSid, phone }
     if (settings.code_until && Date.parse(settings.code_until) > now) {
       const call = await openCall(db, { ...base, kind: 'code' })
@@ -162,8 +171,9 @@ async function overLimits(db: SupabaseClient, a: { settings: CallSettings; load:
 export async function afterDial(db: SupabaseClient, call: CallRow, dialStatus: string): Promise<string> {
   // They were put through, or it is over: nothing more to play.
   if (call.state === 'ended' || (call.state === 'live' && dialStatus === 'completed')) return twiml('<Hangup/>')
-  // Accepted too late: the caller is ours again, and that voice's end no longer closes the call.
-  if (call.state === 'live') await patchCall(db, call.id, { state: 'ringing', session_id: null }, ['live'])
+  // The voice is out of time: its token no longer opens this call. One that got in just before
+  // gives it back, and that voice's end no longer closes the call.
+  if (!(await patchCall(db, call.id, { token_hash: null }, ['ringing']))) await patchCall(db, call.id, { state: 'ringing', session_id: null }, ['live'])
   return plainTwiml(await businessName(db, call.workspace_id), call.id)
 }
 
@@ -171,30 +181,45 @@ export async function afterDial(db: SupabaseClient, call: CallRow, dialStatus: s
 export async function takeWords(db: SupabaseClient, call: CallRow, said: string): Promise<string> {
   if (call.state === 'ended') return twiml('<Hangup/>')
   const text = said.replace(/\s+/g, ' ').trim().slice(0, 2_000)
+  const details = { ...EMPTY_DETAILS, message: text ? text.slice(0, 600) : null }
+  const turns = text ? [{ who: 'caller' as const, text, ms: 0 }] : []
+  // Kept first: whatever fails below, the cron closes the call with their words and tells the owner.
+  await patchCall(db, call.id, { turns, details, ...(text ? { outcome: 'message' as const } : {}) }, ['ringing', 'live'])
+  try {
+    await closeWords(db, call, turns, details)
+  } catch (err) {
+    console.error(`[customer-call] ALERT call=${call.id} words kept, not closed: ${err instanceof Error ? err.message : String(err)}`)
+  }
+  return text ? thanksTwiml() : twiml('<Hangup/>')
+}
+
+async function closeWords(db: SupabaseClient, call: CallRow, turns: CallTurn[], details: CallDetails): Promise<void> {
   const business = { workspaceId: call.workspace_id, ownerUserId: call.user_id }
   const [settings, booking] = await Promise.all([readCallSettings(db, call.workspace_id), bookingSetup(db, business)])
   await finishCall(db, {
     call,
     setup: { business, settings, booking },
-    turns: text ? [{ who: 'caller', text, ms: 0 }] : [],
-    details: { ...EMPTY_DETAILS, message: text ? text.slice(0, 600) : null, time_zone: booking.timeZone },
-    outcome: text ? 'message' : 'silent',
+    turns,
+    details: { ...details, time_zone: booking.timeZone },
+    outcome: turns.length ? 'message' : 'silent',
     bookingId: null,
     // The agent never spoke: none of the month's minutes.
     seconds: 0,
   })
-  return text ? thanksTwiml() : twiml('<Hangup/>')
 }
 
 /** The phone company's code: kept for the page that waits for it. */
 export async function takeCode(db: SupabaseClient, call: CallRow, said: string, now = Date.now()): Promise<string> {
   const code = codeIn(said)
+  // Not the phone company: a customer who called while the number was listening for it.
+  if (!code && call.kind === 'code' && call.state !== 'ended') {
+    await patchCall(db, call.id, { kind: 'customer' }, ['ringing', 'live'])
+    return plainTwiml(await businessName(db, call.workspace_id), call.id)
+  }
   if (call.kind === 'code' && call.state !== 'ended') {
     await patchCall(db, call.id, { state: 'ended', outcome: 'code', ended_at: new Date(now).toISOString(), details: { ...EMPTY_DETAILS, message: code } }, ['ringing', 'live'])
-    if (code) {
-      const settings = await readCallSettings(db, call.workspace_id)
-      await writeCallSettings(db, call.workspace_id, { ...settings, code_until: null })
-    }
+    const settings = await readCallSettings(db, call.workspace_id)
+    await writeCallSettings(db, call.workspace_id, { ...settings, code_until: null })
   }
   return twiml('<Hangup/>')
 }

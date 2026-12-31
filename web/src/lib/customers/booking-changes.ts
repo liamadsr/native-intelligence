@@ -48,7 +48,7 @@ import { textBookingCustomer } from './booking'
 import { cleanText } from './intake'
 import { remindersCancelled, remindersFollowBooking } from './reminder-store'
 import { bookingSetup, isSlotFree, localDate, localStartInstant, slotLabel, type FindOpenSlotsDeps } from './slots'
-import { moveMeetingBooking } from '@/lib/time-offers/store'
+import { moveMeetingBooking, type BookingDay } from '@/lib/time-offers/store'
 import { bookingMeetingCancelled } from '@/lib/meeting-links/bookings'
 import { businessName, expireStaleBookings, getBooking, moveBooking } from './store'
 import { BOOKING_REQUEST_TTL_MS, type CustomerBooking } from './types'
@@ -85,9 +85,9 @@ export async function rescheduleWithCalendar(
   supabase: SupabaseClient,
   booking: CustomerBooking,
   slot: { start: string; end: string },
-  opts: { nowIso: string; confirmedAt: string | null; moveEvent?: MoveEvent },
+  opts: { nowIso: string; confirmedAt: string | null; moveEvent?: MoveEvent; day?: BookingDay },
 ): Promise<RescheduleResult> {
-  const outcome = await moveMeetingBooking(supabase, { bookingId: booking.id, fromStart: booking.startsAt, startsAt: slot.start, endsAt: slot.end, customerConfirmedAt: opts.confirmedAt })
+  const outcome = await moveMeetingBooking(supabase, { bookingId: booking.id, fromStart: booking.startsAt, startsAt: slot.start, endsAt: slot.end, customerConfirmedAt: opts.confirmedAt, ...(opts.day ? { day: opts.day } : {}) })
   if (outcome === 'taken') return { ok: false, code: 'SLOT_TAKEN' }
   if (outcome === 'changed') return { ok: false, code: 'CHANGED' }
   const moved: CustomerBooking = (await getBooking(supabase, booking.workspaceId, booking.id)) ?? { ...booking, startsAt: slot.start, endsAt: slot.end, customerConfirmedAt: opts.confirmedAt }

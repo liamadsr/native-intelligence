@@ -45,7 +45,7 @@ export type BookResult = { status: 'booked'; bookingId: string; quoteId: string 
 export interface BrainDeps {
   locate(address: string): Promise<Place | null>
   /** Every open time inside the rules, soonest first. Throws when the calendar can't be read. */
-  openSlots(): Promise<OpenSlot[]>
+  openSlots(exceptBookingId?: string): Promise<OpenSlot[]>
   book(job: JobToBook): Promise<BookResult>
   /** The caller's next booking, by the number they call from; null when there is none. */
   theirBooking(): Promise<TheirBooking | null>
@@ -73,6 +73,12 @@ export interface Step {
   end?: boolean
 }
 
+/**
+ * Whether the agent really said `line` (or most of it: `lenient` once it was
+ * read a second time) between that clock time and the caller's yes.
+ */
+export type SaidSince = (ms: number, line: string, lenient: boolean) => boolean
+
 type Topic = 'job' | 'change' | 'message'
 
 const NUMBER = "What's the best number to reach you on?"
@@ -99,6 +105,9 @@ export class CallBrain {
   private theirsProven = false
   private triedTheirs = 0
   private askedTheirs = 0
+  private toldTheirs = false
+  /** The note about the day they wanted, when we wrote it. */
+  private wanted: string | null = null
   private asking: 'message' | null = null
 
   constructor(
@@ -126,10 +135,10 @@ export class CallBrain {
 
   /**
    * The next line. `heard` is what their latest words say, `ms` the call's
-   * clock where those words end, and `saidSince` whether the agent has spoken
-   * since a clock time (a yes to a read-back nobody heard is not a yes).
+   * clock where those words end, and `saidSince` whether the agent had said a
+   * line before their yes began (a yes to a read-back nobody heard is not a yes).
    */
-  async next(heard: Heard, ms: number, words: string, saidSince: (ms: number) => boolean): Promise<Step> {
+  async next(heard: Heard, ms: number, words: string, saidSince: SaidSince): Promise<Step> {
     const yes = this.heardYes(heard, words)
     if (heard.name && !sameWords(heard.name, this.details.name)) this.details.name = heard.name.replace(/[.,]+$/, '')
     if (heard.phone) this.details.phone = heard.phone
@@ -227,7 +236,9 @@ export class CallBrain {
     const { owner } = this.ctx
     const d = this.details
     const first = this.asking !== 'message'
-    if (first || reason !== 'wants_person') d.wait = reason
+    const sorry = reason === 'damage' && d.wait !== 'damage' ? "I'm sorry about that. " : ''
+    // A complaint stays one, whatever they ask for after it ("just have him call me").
+    if (d.wait !== 'damage' && (first || reason !== 'wants_person')) d.wait = reason
     this.asking = 'message'
     if (heard.message) d.message = d.message && d.message !== heard.message ? `${d.message}. ${heard.message}`.slice(0, 600) : heard.message
     if (this.outcome !== 'booked' && this.outcome !== 'changed') this.outcome = reason === 'question' ? 'question' : 'message'
@@ -242,12 +253,12 @@ export class CallBrain {
     }
     if (this.noNumber()) return this.ask(NUMBER)
     this.asking = null
-    return this.ask(`Thanks, ${d.name.split(' ')[0]}. I'll get that to ${owner}. Anything else?`)
+    return this.ask(`${sorry}Thanks, ${d.name.split(' ')[0]}. I'll get that to ${owner}. Anything else?`)
   }
 
   // ── A job ─────────────────────────────────────────────────────────────────
 
-  private async job(heard: Heard, ms: number, yes: string | null, words: string, saidSince: (ms: number) => boolean): Promise<Step> {
+  private async job(heard: Heard, ms: number, yes: string | null, words: string, saidSince: SaidSince): Promise<Step> {
     const { settings, owner, kind, timeZone } = this.ctx
     const d = this.details
     const say: string[] = []
@@ -305,6 +316,10 @@ export class CallBrain {
     if (!wait && miles === null) wait = 'no_place'
     if (wait) return this.waits(wait, say)
     d.wait = null
+    // What made it wait is over: their note about it goes, and it is a job to book again.
+    if (this.wanted && d.message === this.wanted) d.message = null
+    this.wanted = null
+    if (this.outcome === 'left') this.outcome = null
 
     if (!this.told.trip) {
       this.told.trip = true
@@ -325,7 +340,7 @@ export class CallBrain {
 
     // The read-back, and the yes to exactly it.
     const key = JSON.stringify([d.name, d.address, d.items, d.total_cents, d.fee_cents, slot.start])
-    if (d.read_back?.key === key && yes && ms > d.read_back.ms && saidSince(d.read_back.ms)) {
+    if (d.read_back?.key === key && yes && ms > d.read_back.ms && saidSince(d.read_back.ms, d.read_back.line, d.read_back.again)) {
       d.read_back.yes = { words: yes, ms }
       return this.book(slot)
     }
@@ -349,9 +364,11 @@ export class CallBrain {
   private readBack(key: string, text: string, ms: number, say: string[]): Step {
     const again = !!this.details.read_back
     const name = this.details.name?.split(' ')[0]
-    const read: ReadBack = { key, text, ms }
+    const same = this.details.read_back?.key === key
+    const line = [...say, `${again ? 'So' : `Let me read that back${name ? `, ${name}` : ''}`}: ${text} Is that right?`].join(' ')
+    const read: ReadBack = { key, text, ms, line, again: same }
     this.details.read_back = read
-    return this.ask([...say, `${again ? 'So' : `Let me read that back${name ? `, ${name}` : ''}`}: ${text} Is that right?`].join(' '))
+    return this.ask(line)
   }
 
   /** The time they want can't be the agent's to give, whatever is open. */
@@ -370,7 +387,7 @@ export class CallBrain {
     const { timeZone, owner } = this.ctx
     let open: OpenSlot[]
     try {
-      open = await this.deps.openSlots()
+      open = await this.deps.openSlots(this.topic === 'change' ? this.theirs?.id : undefined)
     } catch {
       return this.waits('not_saved', say, `I can't see the calendar just now, so I'll have ${owner} set the time.`)
     }
@@ -434,7 +451,7 @@ export class CallBrain {
     if (this.want.day) {
       // Kept as they said it: the owner decides about it.
       const asked = `Wants ${dayWords(`${this.want.day}T12:00:00Z`, 'UTC', true)}${this.want.time ? ` at ${clockWords(this.want.time)}` : ''}`
-      if (!d.message?.includes(asked)) d.message = asked
+      if (!d.message?.includes(asked)) this.wanted = d.message = asked
     }
     const parts = [...say]
     if (this.told.wait !== reason) {
@@ -470,7 +487,7 @@ export class CallBrain {
 
   // ── A booking from before ─────────────────────────────────────────────────
 
-  private async change(heard: Heard, ms: number, yes: string | null, words: string, saidSince: (ms: number) => boolean): Promise<Step> {
+  private async change(heard: Heard, ms: number, yes: string | null, words: string, saidSince: SaidSince): Promise<Step> {
     const { owner, timeZone } = this.ctx
     const d = this.details
     if (!this.theirsKnown) {
@@ -499,20 +516,24 @@ export class CallBrain {
       this.theirsProven = sameAddress(heard.address, this.theirs.address)
       if (!this.theirsProven && ++this.triedTheirs >= 2) return toOwner(`That isn't the address I have, so I'll pass this on to ${owner}.`)
     }
-    const hello = this.asked ? '' : `I have your ${this.theirs.kind} down for ${dayWords(this.theirs.startsAt, timeZone)} ${betweenWords(this.theirs.startsAt, this.theirs.endsAt, timeZone)}. `
-    if (!this.want.day && !this.slot && !this.offered.length) return this.ask(`${hello}What do you need?`)
+    // The number they call from can be faked: nothing about the booking is said before its address.
+    if (!this.theirsProven) {
+      // Someone who can't say it is passed on, not asked for ever.
+      if (++this.askedTheirs > 2) return toOwner(`I can't change it without the address, so I'll pass this on to ${owner}.`)
+      return this.ask(this.triedTheirs ? "That isn't the address I have. What's the address on the booking?" : "Sure. What's the address on the booking, so I know I have the right one?")
+    }
+    const hello = this.toldTheirs ? '' : `I have your ${this.theirs.kind} down for ${dayWords(this.theirs.startsAt, timeZone)} ${betweenWords(this.theirs.startsAt, this.theirs.endsAt, timeZone)}. `
+    this.toldTheirs = true
+    if (!this.want.day && !this.slot && !this.offered.length) return this.ask(`${hello}What time would you like instead?`)
     const wait = this.timeWait()
     if (wait) return toOwner(`That's ${wait === 'too_soon' ? 'too soon' : 'further ahead than I can book'}, so I'll ask ${owner}.`)
-    // Someone who can't say the address is passed on, not asked for ever.
-    if (!this.theirsProven && ++this.askedTheirs > 2) return toOwner(`I can't change it without the address, so I'll pass this on to ${owner}.`)
-    if (!this.theirsProven) return this.ask(`${hello}${this.triedTheirs ? "That isn't the address I have. What's" : "What's"} the address on the booking, so I know I have the right one?`)
     if (!this.slot) {
       const picked = await this.pick([])
       if (picked) return picked
     }
     const slot = this.slot!
     const key = JSON.stringify(['move', this.theirs.id, slot.start])
-    if (d.read_back?.key === key && yes && ms > d.read_back.ms && saidSince(d.read_back.ms)) {
+    if (d.read_back?.key === key && yes && ms > d.read_back.ms && saidSince(d.read_back.ms, d.read_back.line, d.read_back.again)) {
       d.read_back.yes = { words: yes, ms }
       const moved = await this.deps.move(this.theirs, slot).catch(() => 'failed' as const)
       if (moved === 'moved') {

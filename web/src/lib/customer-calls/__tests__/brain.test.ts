@@ -219,17 +219,36 @@ describe('the other calls', () => {
   })
 })
 
+it('a complaint stays a complaint when they end with "have him call me"', async () => {
+  const w = world()
+  await w.say('This is Ruth, about a rug', { intent: 'person', name: 'Ruth Example', message: 'About a rug' })
+  expect((await w.say('It still has the stain', { intent: 'problem', message: 'The stain is still there' })).say).toMatch(/^I'm sorry about that\./)
+  await w.say('Please have Liam call me', { intent: 'person', message: 'Wants a call' })
+  expect(w.brain.details.wait).toBe('damage')
+  expect(w.brain.details.message).toContain('The stain is still there')
+})
+
+it('a day it can’t book leaves no note once they book another', async () => {
+  const w = world()
+  await w.say('Two wool rugs', { intent: 'job', items: RUGS })
+  await w.say('210 West 78th Street, in a year', { address: ADDRESS, day: '2028-01-02' })
+  expect(w.brain.details.message).toContain('Wants')
+  await w.say('Saturday at ten then', { day: '2027-01-02', time: '10:00', name: 'Dana Whitlock' })
+  expect((await w.yes()).say).toMatch(/^You're booked/)
+  expect(w.brain.details.message).toBeNull()
+  expect(w.brain.details.wait).toBeNull()
+})
+
 describe('changing a booking', () => {
   const theirs = { id: 'b-9', startsAt: OPEN[0].start, endsAt: OPEN[0].end, address: ADDRESS, kind: 'pickup' }
 
-  it('says its time, asks for the address without giving it, reads the new time back, then moves', async () => {
+  it('says nothing of the booking before its address, reads the new time back, then moves', async () => {
     const w = world({ theirs })
     const hi = await w.say('I need to change my pickup', { intent: 'change' })
-    expect(hi.say).toBe('I have your pickup down for Saturday between 10 and 11. What do you need?')
-    const ask = await w.say('Sunday at one', { day: '2027-01-03', time: '13:00' })
-    expect(ask.say).toContain("What's the address on the booking")
-    expect(ask.say).not.toContain('78th')
-    expect((await w.say('210 W 78th', { address: '210 W 78th St' })).say).toContain('Sunday, January 3, between 1 and 2 PM, instead of Saturday. Is that right?')
+    expect(hi.say).toBe("Sure. What's the address on the booking, so I know I have the right one?")
+    const known = await w.say('210 W 78th', { address: '210 W 78th St' })
+    expect(known.say).toBe('I have your pickup down for Saturday between 10 and 11. What time would you like instead?')
+    expect((await w.say('Sunday at one', { day: '2027-01-03', time: '13:00' })).say).toContain('Sunday, January 3, between 1 and 2 PM, instead of Saturday. Is that right?')
     expect(w.moved).toHaveLength(0)
     expect((await w.yes()).say).toMatch(/^Done\./)
     expect(w.moved).toEqual([at(3, 13)])

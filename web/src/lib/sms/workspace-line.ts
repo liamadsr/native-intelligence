@@ -38,7 +38,7 @@ import { findBusinessPerson, isWorkspaceMember, linkedPhoneForUser, type LinkedP
 export async function workspaceLine(supabase: SupabaseClient, workspaceId: string, userId: string, phone?: string): Promise<string | null> {
   try {
     const number = await activeBusinessNumber(supabase, workspaceId)
-    if (!number || (await answersCustomers(supabase, workspaceId))) return null
+    if (!number || (await answersCustomers(supabase, workspaceId, true))) return null
     const theirs = phone ?? (await linkedPhoneForUser(supabase, userId))?.phone
     if (!theirs) return null
     return (await findBusinessPerson(supabase, theirs, workspaceId))?.userId === userId ? number.phone : null
@@ -63,7 +63,7 @@ export async function sendingLine(
   if (from) return from
   if (phone.line !== 'business') return null
   // Their agent's own number is theirs whichever line the phone is on.
-  if (!(await answersCustomers(supabase, workspaceId))) return 'no_line'
+  if (!(await answersCustomers(supabase, workspaceId, true))) return 'no_line'
   return (await agentNumberForUser(supabase, phone.userId).catch(() => null))?.phone ?? 'no_line'
 }
 

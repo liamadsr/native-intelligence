@@ -50,6 +50,22 @@ export function amountsIn(text: string): number[] {
   return [...text.matchAll(/\$\s?(\d[\d,]*(?:\.\d{1,2})?)/g)].map((m) => Number(m[1].replace(/,/g, '')))
 }
 
+/**
+ * The read-back was said, as far as its price, before they said yes. The voice
+ * may say it in its own way, so its length is what is held to, and any price
+ * in it must be one we gave. Pure.
+ */
+export function wasRead(said: string, line: string, lenient: boolean, allowed: ReadonlySet<number>): boolean {
+  if (said.length < line.length * (lenient ? 0.5 : 0.75)) return false
+  const amounts = amountsIn(said)
+  if (!amounts.every((a) => allowed.has(a))) return false
+  // Said in figures, each amount is there as often as in the line: the total comes last, so one cut off before it was not read.
+  const times = (list: number[], a: number) => list.filter((x) => x === a).length
+  const needed = amountsIn(line)
+  if (amounts.length) return needed.every((a) => times(amounts, a) >= times(needed, a))
+  return !amountsIn(line).length || /\b(hundred|thousand|dollars?)\b/i.test(said)
+}
+
 /** The opening said what it must. Pure. */
 export function saidNotice(text: string): boolean {
   return /\b(a\.?i\.?|artificial)\b/i.test(text) && /\bnotes?\b/i.test(text)
@@ -112,11 +128,13 @@ export async function runCustomerCall(args: { sessionId: string; call: CallRow; 
       console.warn(`[customer-call] call=${call.id} not understood: ${err instanceof Error ? err.name : 'error'}`)
       return { kind: 'notice', text: TROUBLE, outcome: 'not_understood' }
     }
-    const step = await brain.next(heard, ms, words, (since) => {
-      const said = transcript.agentSince(since).text
-      // A price that isn't in the read-back was said for it: read it again before a yes counts.
-      return said.length >= 40 && amountsIn(said).every((a) => allowed.has(a))
-    })
+    const was = `${brain.outcome}:${brain.bookingId}`
+    const step = await brain.next(heard, ms, words, (since, line, lenient) => wasRead(transcript.agentBefore(since, heard.answerWords ?? ''), line, lenient, allowed))
+    // Booked or moved: on the call's row now, so a restart in the next minute still knows it.
+    if (!test && brain.bookingId && was !== `${brain.outcome}:${brain.bookingId}`) {
+      const booked = { outcome: brain.outcome, booking_id: brain.bookingId, details: brain.details, turns: turns() }
+      await save(db, call.id, booked, ['live'], call.session_id).catch((err) => console.error(`[customer-call] ALERT call=${call.id} booking not kept on the call: ${err instanceof Error ? err.message : String(err)}`))
+    }
     if (step.say) for (const a of amountsIn(step.say)) allowed.add(a)
     if (step.end) ending = now()
     if (!step.say) return { kind: 'quiet', outcome: `customer:${heard.intent}` }

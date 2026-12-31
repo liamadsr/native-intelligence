@@ -22,6 +22,9 @@ interface Fragment {
 /** The most of the caller's words one hand-off carries (a turn's message cap is 16,000). */
 export const CALL_HANDOFF_MAX_CHARS = 4_000
 
+/** An answer may start this much before the last word is out. */
+const OVERLAP_MS = 400
+
 /**
  * GPT-Live's special tokens (`<|SpawnThinking|>` and the like) can leak into
  * its transcript, whole or in pieces split across fragments (a call carried a
@@ -102,6 +105,16 @@ export class CallTranscript {
       else groups.push({ who, list: [f] })
     }
     return groups.map((g) => ({ who: g.who, text: joinFragments(g.list), ms: Math.max(0, Math.round(g.list[0].startMs)) })).filter((t) => t.text)
+  }
+
+  /**
+   * What the agent had said between `sinceMs` and the caller's newest words
+   * holding `word` (their newest words of all, when none does).
+   */
+  agentBefore(sinceMs: number, word: string): string {
+    const first = word.toLowerCase().match(/[a-z]+/)?.[0]
+    const theirs = (first ? this.input.findLast((f) => f.startMs >= sinceMs && new RegExp(`\\b${first}\\b`, 'i').test(f.text)) : undefined) ?? this.input.at(-1)
+    return joinFragments(this.output.filter((f) => f.startMs >= sinceMs && (!theirs || f.endMs <= theirs.startMs + OVERLAP_MS)))
   }
 
   /** The agent's words said from `sinceMs` on, and where its last ones end. */

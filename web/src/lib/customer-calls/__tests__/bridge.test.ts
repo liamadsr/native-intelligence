@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { LiveCallControl, runLiveCall } from '@/lib/calls/live-bridge'
-import { amountsIn, runCustomerCall, saidNotice, TROUBLE } from '../bridge'
+import { amountsIn, runCustomerCall, saidNotice, TROUBLE, wasRead } from '../bridge'
 import type { CallSetup } from '../setup'
 import { customerGreeting } from '../session'
 import { NOTHING_HEARD, type Heard } from '../understand'
@@ -24,6 +24,7 @@ function play(opts: { hear?: (words: string) => Partial<Heard>; opening?: string
   const finish = vi.fn(async (_db: unknown, _input: { outcome: string | null; turns: Array<{ who: string; text: string }>; bookingId: string | null }) => 'booked' as const)
   const book = vi.fn(async () => ({ status: 'booked' as const, bookingId: 'b-1', quoteId: null }))
   const hear = vi.fn(async ({ words }: { words: string }) => ({ ...NOTHING_HEARD, ...(opts.hear?.(words) ?? {}) }))
+  const save = vi.fn(async (..._args: unknown[]) => true)
   const script: { run: (api: { caller: (words: string) => Promise<string | null>; agent: (words: string) => void; wait: (ms: number) => void }) => Promise<void> } = { run: async () => {} }
   const live = (async (args: { caller: { via: string } }, deps: Parameters<typeof runLiveCall>[1]) => {
     expect(args.caller.via).toBe('customer')
@@ -55,14 +56,14 @@ function play(opts: { hear?: (words: string) => Partial<Heard>; opening?: string
         live,
         hear: hear as never,
         finish: finish as never,
-        save: async () => true,
+        save: save as never,
         now: () => clock,
         every: (fn) => ((tick = fn), () => {}),
         brainDeps: { now: () => clock, locate: async () => ({ lat: 40.785, lng: -73.977, matched: '' }), openSlots: async () => OPEN, book, theirBooking: async () => null, move: async () => 'failed' },
       },
     )
   }
-  return { go, said, closed, finish, book, hear }
+  return { go, said, closed, finish, book, hear, save }
 }
 
 const job = (words: string): Partial<Heard> =>
@@ -109,6 +110,25 @@ describe('a customer’s call', () => {
     expect(p.book).not.toHaveBeenCalled()
   })
 
+  it('does not take a yes said before the read-back was out', async () => {
+    const p = play({ hear: job })
+    await p.go(async ({ caller, agent }) => {
+      const read = (await caller('two rugs'))!
+      agent(read.slice(0, read.indexOf('Two wool')))
+      expect(await caller('yes')).toContain('Is that right?')
+    })
+    expect(p.book).not.toHaveBeenCalled()
+  })
+
+  it('puts a booking on the call at once, not only when the call ends', async () => {
+    const p = play({ hear: job })
+    await p.go(async ({ caller, agent }) => {
+      agent((await caller('two rugs'))!)
+      await caller('yes')
+      expect(p.save).toHaveBeenCalledWith(expect.anything(), expect.anything(), expect.objectContaining({ outcome: 'booked', booking_id: 'b-1' }), ['live'], expect.anything())
+    })
+  })
+
   it('says it is an AI taking notes when the opening left it out', async () => {
     const p = play({ opening: 'Hi, thanks for calling!' })
     await p.go(async ({ caller }) => void (await caller('hello')))
@@ -133,6 +153,16 @@ describe('a customer’s call', () => {
     expect(p.book).not.toHaveBeenCalled()
     expect(p.finish).toHaveBeenCalledOnce()
   })
+})
+
+it('knows a read-back that was said from one that was cut off or changed', () => {
+  const line = 'Let me read that back, Dana: Saturday, January 2, between 10 and 11 AM, at 210 West 78th Street. Two wool rugs, $690 plus tax. Is that right?'
+  const allowed = new Set([690])
+  expect(wasRead(line, line, false, allowed)).toBe(true)
+  expect(wasRead(line.replace('$690', 'six hundred ninety dollars'), line, false, allowed)).toBe(true)
+  expect(wasRead(line.slice(0, 95), line, false, allowed)).toBe(false)
+  expect(wasRead(line.replace('$690', '$390'), line, true, allowed)).toBe(false)
+  expect(wasRead('', line, true, allowed)).toBe(false)
 })
 
 it('reads amounts and the notice', () => {

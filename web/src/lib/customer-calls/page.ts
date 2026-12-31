@@ -64,7 +64,7 @@ export async function readCallsPage(db: SupabaseClient, input: { workspaceId: st
     week: { calls: outcomes.length, booked: count('booked', 'changed'), left: count('left', 'question', 'message', 'silent', 'hung_up'), sales: count('sales') },
     minutes_used: used,
     last_customer_call_at: last.data?.started_at ?? null,
-    code: code.data?.details?.message ? { code: code.data.details.message, at: code.data.ended_at } : null,
+    code: input.canEdit && code.data?.details?.message ? { code: code.data.details.message, at: code.data.ended_at } : null,
   }
 }
 

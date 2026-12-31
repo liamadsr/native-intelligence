@@ -11,6 +11,8 @@ import { CALL_COLUMNS, callSettingsFrom, type CallDetails, type CallKind, type C
 
 /** A ringing or live row older than this lost its call without a word from us. */
 export const STALE_CALL_MS = 15 * 60_000
+/** A call that rings longer than this is no longer on its way to the agent (someone hung up while it rang). */
+const RINGING_MS = 60_000
 
 /** Throws on a failed read: a call must never be answered on default rules by mistake. */
 export async function readCallSettings(db: SupabaseClient, workspaceId: string): Promise<CallSettings> {
@@ -31,14 +33,15 @@ export async function writeCallSettings(db: SupabaseClient, workspaceId: string,
 /**
  * The answering number is the customers' alone: once a business has set its
  * calls up, its own people's texts neither come from it nor reach their agent
- * on it. Never throws: unknown is not set up (texts go on as before).
+ * on it. Never throws: when it can't be read, `unknown` (a sender says true,
+ * so an owner's text never leaves from the customers' number by mistake).
  */
-export async function answersCustomers(db: SupabaseClient, workspaceId: string): Promise<boolean> {
+export async function answersCustomers(db: SupabaseClient, workspaceId: string, unknown = false): Promise<boolean> {
   try {
     const s = await readCallSettings(db, workspaceId)
     return s.on || s.forwarding
   } catch {
-    return false
+    return unknown
   }
 }
 
@@ -95,6 +98,8 @@ export async function readCall(db: SupabaseClient, id: string): Promise<CallRow 
 export interface CallPatch {
   state?: CallRow['state']
   session_id?: string | null
+  token_hash?: null
+  kind?: CallKind
   outcome?: CallOutcome | null
   contact_id?: string | null
   booking_id?: string | null
@@ -121,12 +126,13 @@ export async function patchCall(db: SupabaseClient, id: string, patch: CallPatch
 /** Calls on the line now, and this caller's in the last hour. Throws on a failed read. */
 export async function callLoad(db: SupabaseClient, workspaceId: string, phone: string | null, now: number): Promise<{ live: number; fromCaller: number }> {
   const since = (ms: number) => new Date(now - ms).toISOString()
-  const live = db.from('customer_call').select('id', { count: 'exact', head: true }).eq('workspace_id', workspaceId).in('state', ['ringing', 'live']).gte('started_at', since(STALE_CALL_MS))
+  const inState = (state: CallRow['state'], ms: number) => db.from('customer_call').select('id', { count: 'exact', head: true }).eq('workspace_id', workspaceId).eq('state', state).gte('started_at', since(ms))
   const mine = phone ? db.from('customer_call').select('id', { count: 'exact', head: true }).eq('workspace_id', workspaceId).eq('caller_phone', phone).gte('started_at', since(3_600_000)) : null
-  const [a, b] = await Promise.all([live, mine])
+  const [a, ringing, b] = await Promise.all([inState('live', STALE_CALL_MS), inState('ringing', RINGING_MS), mine])
   if (a.error) throw new Error(a.error.message)
+  if (ringing.error) throw new Error(ringing.error.message)
   if (b?.error) throw new Error(b.error.message)
-  return { live: a.count ?? 0, fromCaller: b?.count ?? 0 }
+  return { live: (a.count ?? 0) + (ringing.count ?? 0), fromCaller: b?.count ?? 0 }
 }
 
 /** The first instant of this month on the business's clock. Pure. */

@@ -83,7 +83,7 @@ create policy customer_call_select on public.customer_call
   for select to authenticated
   using (
     case
-      when contact_id is null then user_id = (select auth.uid())
+      when contact_id is null then user_id = (select auth.uid()) and public.is_workspace_member(workspace_id)
       else exists (select 1 from public.contact c where c.id = customer_call.contact_id)
     end
   );
@@ -145,6 +145,7 @@ begin
   select count(*) into v_taken
   from public.meeting_booking b
   where b.host_user_id = v_host
+    and b.workspace_id = (p_booking->>'workspace_id')::uuid
     and b.source = 'customer'
     and b.id <> (p_booking->>'id')::uuid
     and b.starts_at >= p_day_start and b.starts_at < p_day_end
@@ -162,6 +163,53 @@ comment on function public.book_meeting_in_day(jsonb, uuid[], timestamptz, times
 
 revoke execute on function public.book_meeting_in_day(jsonb, uuid[], timestamptz, timestamptz, timestamptz, integer) from public, anon, authenticated;
 grant execute on function public.book_meeting_in_day(jsonb, uuid[], timestamptz, timestamptz, timestamptz, integer) to service_role;
+
+-- The same limit for a booking moved onto a day.
+create or replace function public.move_meeting_in_day(
+  p_booking_id uuid,
+  p_from_start timestamptz,
+  p_starts_at timestamptz,
+  p_ends_at timestamptz,
+  p_customer_confirmed_at timestamptz,
+  p_day_start timestamptz,
+  p_day_end timestamptz,
+  p_cap integer
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_host uuid;
+  v_workspace uuid;
+  v_taken integer;
+begin
+  select host_user_id, workspace_id into v_host, v_workspace from public.meeting_booking where id = p_booking_id;
+  if v_host is null or p_cap is null or p_day_end <= p_day_start then
+    return jsonb_build_object('status', 'changed');
+  end if;
+  perform pg_advisory_xact_lock(hashtextextended('book_day:' || v_host::text || ':' || extract(epoch from p_day_start)::text, 0));
+  select count(*) into v_taken
+  from public.meeting_booking b
+  where b.host_user_id = v_host
+    and b.workspace_id = v_workspace
+    and b.source = 'customer'
+    and b.id <> p_booking_id
+    and b.starts_at >= p_day_start and b.starts_at < p_day_end
+    and (b.state in ('booking', 'confirmed') or (b.state = 'requested' and b.created_at > now() - interval '24 hours'));
+  if v_taken >= p_cap then
+    return jsonb_build_object('status', 'day_full');
+  end if;
+  return public.move_meeting_booking(p_booking_id, p_from_start, p_starts_at, p_ends_at, p_customer_confirmed_at);
+end;
+$$;
+
+comment on function public.move_meeting_in_day(uuid, timestamptz, timestamptz, timestamptz, timestamptz, timestamptz, timestamptz, integer) is
+  'move_meeting_booking (581) behind the same limit on a day as book_meeting_in_day (756). Service role only.';
+
+revoke execute on function public.move_meeting_in_day(uuid, timestamptz, timestamptz, timestamptz, timestamptz, timestamptz, timestamptz, integer) from public, anon, authenticated;
+grant execute on function public.move_meeting_in_day(uuid, timestamptz, timestamptz, timestamptz, timestamptz, timestamptz, timestamptz, integer) to service_role;
 
 -- 4. Contacts made by a call -----------------------------------------------------
 

@@ -628,17 +628,19 @@ export type MoveMeetingOutcome = 'moved' | 'changed' | 'taken'
  */
 export async function moveMeetingBooking(
   supabase: SupabaseClient,
-  args: { bookingId: string; fromStart: string; startsAt: string; endsAt: string; customerConfirmedAt: string | null },
+  args: { bookingId: string; fromStart: string; startsAt: string; endsAt: string; customerConfirmedAt: string | null; day?: BookingDay },
 ): Promise<MoveMeetingOutcome> {
-  const { data, error } = await supabase.rpc('move_meeting_booking', {
+  const { data, error } = await supabase.rpc(args.day ? 'move_meeting_in_day' : 'move_meeting_booking', {
     p_booking_id: args.bookingId,
     p_from_start: args.fromStart,
     p_starts_at: args.startsAt,
     p_ends_at: args.endsAt,
     p_customer_confirmed_at: args.customerConfirmedAt,
+    ...(args.day ? { p_day_start: args.day.start, p_day_end: args.day.end, p_cap: args.day.cap } : {}),
   })
   if (error) throw new Error(`move_meeting_booking failed: ${error.message}`)
   const status = (data as { status?: string } | null)?.status
+  if (status === 'day_full') return 'taken'
   return status === 'moved' || status === 'taken' ? status : 'changed'
 }
 

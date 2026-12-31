@@ -44,17 +44,25 @@ describe.skipIf(!PGlite)('migration 756 on PGlite (applied twice)', () => {
       create table public.workspace (id uuid primary key);
       create table public.contact (id uuid primary key, workspace_id uuid not null references public.workspace (id) on delete cascade, owner uuid, source text default 'manual', merged_into_contact_id uuid references public.contact (id),
         constraint contact_source_check check (source in ('manual', 'sms', 'import')));
+      create table public.member (workspace_id uuid, user_id uuid);
+      create function public.is_workspace_member(w uuid) returns boolean language sql security definer as $$ select exists (select 1 from public.member m where m.workspace_id = w and m.user_id = auth.uid()) $$;
       alter table public.contact enable row level security;
       create policy own on public.contact for select to authenticated using (owner = auth.uid());
-      create table public.meeting_booking (id uuid primary key, host_user_id uuid not null, source text not null default 'customer', state text not null default 'requested', starts_at timestamptz not null, created_at timestamptz not null default now());
+      create table public.meeting_booking (id uuid primary key, workspace_id uuid, host_user_id uuid not null, source text not null default 'customer', state text not null default 'requested', starts_at timestamptz not null, created_at timestamptz not null default now());
       -- 581's, as far as the day's limit needs it.
       create function public.book_meeting(p_booking jsonb, p_hosts uuid[], p_claim_expires_at timestamptz) returns jsonb language plpgsql as $$
       begin
-        insert into public.meeting_booking (id, host_user_id, starts_at) values ((p_booking->>'id')::uuid, (p_booking->>'host_user_id')::uuid, (p_booking->>'starts_at')::timestamptz);
+        insert into public.meeting_booking (id, workspace_id, host_user_id, starts_at) values ((p_booking->>'id')::uuid, (p_booking->>'workspace_id')::uuid, (p_booking->>'host_user_id')::uuid, (p_booking->>'starts_at')::timestamptz);
         return jsonb_build_object('status', 'booked', 'booking_id', p_booking->>'id');
+      end $$;
+      create function public.move_meeting_booking(p_booking_id uuid, p_from_start timestamptz, p_starts_at timestamptz, p_ends_at timestamptz, p_customer_confirmed_at timestamptz) returns jsonb language plpgsql as $$
+      begin
+        update public.meeting_booking set starts_at = p_starts_at where id = p_booking_id and starts_at = p_from_start;
+        return jsonb_build_object('status', case when found then 'moved' else 'changed' end);
       end $$;
       insert into auth.users values ('${ANA}'), ('${BEN}');
       insert into public.workspace values ('${TEAM}'), ('${OTHER}');
+      insert into public.member values ('${TEAM}', '${ANA}');
     `)
     await runFile(db, SQL)
     await runFile(db, SQL)
@@ -78,6 +86,10 @@ describe.skipIf(!PGlite)('migration 756 on PGlite (applied twice)', () => {
     const seen = (who: string) => asRole(db, 'authenticated', who, () => count())
     expect(await seen(ANA)).toBe(2)
     expect(await seen(BEN)).toBe(0)
+    // Gone from the business: only what their contacts show.
+    await db.exec(`delete from public.member`)
+    expect(await seen(ANA)).toBe(1)
+    await db.exec(`insert into public.member values ('${TEAM}', '${ANA}')`)
     expect(await asRole(db, 'authenticated', ANA, () => attempt(db, call(DANA)))).toMatch(/permission denied/)
     expect(await asRole(db, 'authenticated', ANA, () => attempt(db, `update public.customer_call set summary = 'x'`))).toMatch(/permission denied/)
     expect(await asRole(db, 'anon', null as never, () => attempt(db, 'select 1 from public.customer_call'))).toMatch(/permission denied/)
@@ -97,13 +109,21 @@ describe.skipIf(!PGlite)('migration 756 on PGlite (applied twice)', () => {
   })
 
   it('books up to the day’s limit, and not past it', async () => {
-    const book = async (n: number, day = 2) => {
+    const book = async (n: number, day = 2, workspace = TEAM) => {
       const id = `d0000000-0000-4000-8000-0000000000${String(n).padStart(2, '0')}`
-      const json = JSON.stringify({ id, host_user_id: ANA, starts_at: `2027-01-0${day}T15:00:00Z` })
+      const json = JSON.stringify({ id, workspace_id: workspace, host_user_id: ANA, starts_at: `2027-01-0${day}T15:00:00Z` })
       return (await db.query<{ s: string }>(`select public.book_meeting_in_day('${json}'::jsonb, array['${ANA}']::uuid[], null, '2027-01-0${day}T05:00:00Z', '2027-01-0${day + 1}T05:00:00Z', 2)->>'status' as s`)).rows[0].s
     }
     expect([await book(1), await book(2), await book(3)]).toEqual(['booked', 'booked', 'day_full'])
     expect(await book(4, 3)).toBe('booked')
+    // The owner's other business has its own limit.
+    expect(await book(7, 2, OTHER)).toBe('booked')
+    // A move is held to it too, and doesn't count itself.
+    const move = async (n: number, from: string, to: string) =>
+      (await db.query<{ s: string }>(`select public.move_meeting_in_day('d0000000-0000-4000-8000-0000000000${String(n).padStart(2, '0')}', '${from}', '${to}', '${to}', null, '2027-01-02T05:00:00Z', '2027-01-03T05:00:00Z', 2)->>'status' as s`)).rows[0].s
+    expect(await move(4, '2027-01-03T15:00:00Z', '2027-01-02T18:00:00Z')).toBe('day_full')
+    expect(await move(2, '2027-01-02T15:00:00Z', '2027-01-02T16:00:00Z')).toBe('moved')
+    expect(await asRole(db, 'authenticated', ANA, () => attempt(db, `select public.move_meeting_in_day('${DANA}', now(), now(), now(), now(), now(), now(), 1)`))).toMatch(/permission denied/)
     // One called off, or never answered for a day, frees its place.
     await db.exec(`update public.meeting_booking set state = 'cancelled' where id::text like '%01'`)
     expect(await book(5)).toBe('booked')
