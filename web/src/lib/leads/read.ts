@@ -9,9 +9,9 @@ import { getQuote } from '@/lib/customers/store'
 import { quoteSummary } from '@/lib/customers/types'
 import { leadChannel } from './channel'
 import { sameEvidence } from './same'
-import { replyOf } from './reply'
+import { beingWritten, replyOf } from './reply'
 import { readLeadSettings } from './store'
-import { LEAD_COLUMNS, type LeadDetail, type LeadListItem, type LeadRow } from './types'
+import { bookingIsNew, LEAD_COLUMNS, type LeadDetail, type LeadListItem, type LeadRow } from './types'
 
 /** The most leads the page shows, the last to get in touch first. */
 export const LEADS_MAX = 500
@@ -84,13 +84,18 @@ export async function readLead(personDb: SupabaseClient, workspaceId: string, co
     request: lead.request,
     group,
     waiting_since: lead.waiting_since,
+    last_contact_at: lead.last_contact_at,
+    last_source: lead.later_sources?.at(-1) ?? lead.source,
     answered_at: lead.answered_at,
+    phone: lead.reach_phone ?? me?.phone ?? null,
+    writing: group === 'yours' && !reply && beingWritten(lead),
+    failed: reply ? lead.reply_failed : null,
     can_text: lead.can_text,
     can_text_note: lead.can_text_note,
     mine: lead.user_id === userId,
     reply,
     can_email: lead.user_id === userId && leadChannel(lead) !== 'call',
-    booking: lead.booked_for && (group === 'booked' || group === 'yours') ? { at: lead.booked_for, what: lead.booked_what, new: Date.now() - Date.parse(lead.last_contact_at) < 86_400_000 } : null,
+    booking: lead.booked_for && (group === 'booked' || group === 'yours') ? { at: lead.booked_for, what: lead.booked_what, new: bookingIsNew(lead.last_contact_at) } : null,
     quote: quote ? quoteSummary(quote) : null,
     maybe_same_as: other && me ? { id: other.id, name: other.full_name, evidence: sameEvidence(me, other) } : null,
     deal: deal ? toLeadDeal(deal) : null,

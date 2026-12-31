@@ -98,6 +98,21 @@ describe.skipIf(!PGlite)('migration 748 on PGlite (applied twice)', () => {
       expect((await db.query('select source, later_sources from public.lead')).rows).toEqual([{ source: 'form', later_sources: ['text'] }])
     })
 
+    it('refuses a failure it does not know, and a merge keeps a reply with what happened to it', async () => {
+      await expect(add(DANA, { reply_failed: "'gremlins'" })).rejects.toThrow(/lead_reply_failed_check/)
+      await add(DANA)
+      await add(DANA_2, { reply_text: "'Hi Victor'", reply_failed: "'landline'" })
+      await db.exec(`update public.contact set merged_into_contact_id = '${DANA}' where id = '${DANA_2}'`)
+      expect((await db.query('select reply_text, reply_failed from public.lead')).rows).toEqual([{ reply_text: 'Hi Victor', reply_failed: 'landline' }])
+    })
+
+    it('a merge keeps the text sent, so a carrier can still say it never arrived', async () => {
+      await add(DANA, { turn: "'theirs'", waiting_since: 'null' })
+      await add(DANA_2, { turn: "'theirs'", waiting_since: 'null', sent_sid: "'SM1'", sent_text: "'Hi Victor'", sent_waiting_since: "'2026-12-28T15:00:00Z'" })
+      await db.exec(`update public.contact set merged_into_contact_id = '${DANA}' where id = '${DANA_2}'`)
+      expect((await db.query<Record<string, unknown>>('select contact_id, sent_sid, sent_text, sent_waiting_since is not null as since from public.lead')).rows).toEqual([{ contact_id: DANA, sent_sid: 'SM1', sent_text: 'Hi Victor', since: true }])
+    })
+
     it('nobody signed in reads or writes lead_workspace', async () => {
       expect(await asRole(db, 'authenticated', ANA, () => attempt(db, 'select * from public.lead_workspace'))).toMatch(/permission denied/)
     })

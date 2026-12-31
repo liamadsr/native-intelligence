@@ -7,6 +7,8 @@
  * Lost, never by a field of its own (lib/leads/deal.ts).
  */
 
+import type { LeadSendFailure } from './failure'
+
 export const LEAD_SOURCES = ['phone', 'email', 'form', 'booking', 'text', 'manual'] as const
 export type LeadSource = (typeof LEAD_SOURCES)[number]
 
@@ -28,7 +30,7 @@ export const LEAD_GROUP_LABELS: Readonly<Record<LeadGroup, string>> = { yours: '
 
 /** The table's columns a server read asks for. */
 export const LEAD_COLUMNS =
-  'id, workspace_id, contact_id, user_id, source, request, turn, waiting_since, opened_at, last_contact_at, answered_at, can_text, can_text_note, notified_at, nudged_at, reply_text, provider, account_id, provider_thread_id, last_message_id, sending_at, send_ref, created_at, later_sources, booked_for, booked_what, reach_email, reach_phone, reply_subject, guest_id, quote_id, approval_id, texted_at, maybe_same_as'
+  'id, workspace_id, contact_id, user_id, source, request, turn, waiting_since, opened_at, last_contact_at, answered_at, can_text, can_text_note, notified_at, nudged_at, reply_text, provider, account_id, provider_thread_id, last_message_id, sending_at, send_ref, created_at, later_sources, booked_for, booked_what, reach_email, reach_phone, reply_subject, guest_id, quote_id, approval_id, texted_at, maybe_same_as, writing_at, writing_stopped_at, reply_failed, sent_sid, sent_text, sent_waiting_since'
 
 export interface LeadRow {
   id: string
@@ -72,6 +74,15 @@ export interface LeadRow {
   texted_at: string | null
   /** A contact with the same name who may be the same person. */
   maybe_same_as: string | null
+  /** A reply is being written since; and when the person last pressed Stop. */
+  writing_at: string | null
+  writing_stopped_at: string | null
+  /** Why the last reply provably didn't reach them. */
+  reply_failed: LeadSendFailure | null
+  /** The last text sent, until they write again: its id, its words, and since when they had waited (./delivery.ts). */
+  sent_sid: string | null
+  sent_text: string | null
+  sent_waiting_since: string | null
 }
 
 /** "Website form, then text". Pure. */
@@ -133,9 +144,18 @@ export interface LeadDetail {
   request: string | null
   group: LeadGroup
   waiting_since: string | null
+  /** When they last got in touch, and by which way. */
+  last_contact_at: string
+  last_source: LeadSource
   answered_at: string | null
   can_text: boolean | null
   can_text_note: string | null
+  /** The number to call them on: the one they gave, else their contact's. */
+  phone: string | null
+  /** A reply is being written right now. */
+  writing: boolean
+  /** Why the last reply didn't reach them; it is still in `reply`. */
+  failed: LeadSendFailure | null
   /** The one asking answers these (it is their mailbox). */
   mine: boolean
   reply: LeadReply | null
@@ -314,6 +334,16 @@ export function leadClock(
   return null
 }
 
+/** "Called today at 9:46 AM": the line under the name on a phone. */
+export function lastInTouch(lead: Pick<LeadDetail, 'last_source' | 'last_contact_at'>, now: number): string {
+  const did: Readonly<Record<LeadSource, string>> = { phone: 'Called', email: 'Emailed', form: 'Filled in your form', booking: 'Booked', text: 'Texted', manual: 'Added' }
+  const at = new Date(lead.last_contact_at)
+  const start = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
+  const days = Math.round((start(new Date(now)) - start(at)) / 86_400_000)
+  const day = days <= 0 ? 'today' : days === 1 ? 'yesterday' : at.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+  return `${did[lead.last_source]} ${day} at ${at.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}`
+}
+
 /** The first name a button or a question uses. */
 export function firstName(fullName: string): string {
   const first = fullName.trim().split(/\s+/)[0] ?? ''
@@ -335,6 +365,9 @@ export function bookedWhen(at: string, timeZone?: string): string {
   const day = d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', ...zone })
   return `${day}, ${d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', ...zone }).replace(':00', '')}`
 }
+
+/** Booked since yesterday: shown as "New", because nobody has to answer it. */
+export const bookingIsNew = (lastContactAt: string, now = Date.now()): boolean => now - Date.parse(lastContactAt) < 86_400_000
 
 /** The Booked tab's two groups: the next seven days, and after. Pure. */
 export function bookedWeek(at: string | null, now: number): 'week' | 'later' {

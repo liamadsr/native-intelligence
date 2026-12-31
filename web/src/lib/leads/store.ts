@@ -121,6 +121,8 @@ export async function recordLeadContact(db: SupabaseClient, input: LeadContact):
           ...reachPatch(input),
           ...(input.mail ? {} : mailboxPatch(input.reach)),
           ...mail,
+          // Their text is the assistant's to answer, from this moment (holdLeadReply).
+          ...(input.guestId ? { writing_at: now } : {}),
         })
         .select(LEAD_COLUMNS)
         .single()
@@ -148,6 +150,12 @@ export async function recordLeadContact(db: SupabaseClient, input: LeadContact):
       // The channel they use now is the one the reply takes: a text is answered by text, a mail by mail.
       ...(input.mail ? { guest_id: null } : {}),
       ...(input.reopen ? {} : { later_sources: withWayIn(current, input.source) }),
+      // What became of the reply before this no longer matters.
+      reply_failed: null,
+      sent_sid: null,
+      sent_text: null,
+      sent_waiting_since: null,
+      ...(input.guestId ? { writing_at: now } : {}),
       ...(input.canText != null ? { can_text: input.canText, can_text_note: clip(input.canTextNote, 120) } : {}),
     }
     if (!waiting) {
@@ -243,6 +251,11 @@ export async function recordLeadBooking(db: SupabaseClient, input: LeadBooking):
         texted_at: null,
         approval_id: null,
         reply_text: null,
+        writing_at: null,
+        reply_failed: null,
+        sent_sid: null,
+        sent_text: null,
+        sent_waiting_since: null,
         last_contact_at: input.at,
         ...(input.messageId ? { last_message_id: input.messageId } : {}),
         ...(input.reopen ? { opened_at: input.at, source: input.source, later_sources: [], request: clip(input.what, 200) } : { later_sources: withWayIn(current, input.source) }),
@@ -303,7 +316,7 @@ export function followUpFrom(answeredAt: string, days: number): string {
 }
 
 /** Clears the contact's follow-up date when an answer set it (whole days after it), never one a person picked. */
-async function clearOwnFollowUp(db: SupabaseClient, contactId: string, answeredAt: string): Promise<void> {
+export async function clearOwnFollowUp(db: SupabaseClient, contactId: string, answeredAt: string): Promise<void> {
   const { data } = await db.from('contact').select('next_followup_at').eq('id', contactId).maybeSingle()
   const at = (data as { next_followup_at?: string | null } | null)?.next_followup_at
   if (!at) return
@@ -314,13 +327,15 @@ async function clearOwnFollowUp(db: SupabaseClient, contactId: string, answeredA
 /**
  * The person answered: the clock stops, it is the other side's turn, and the
  * first follow-up date is set (unless a later one is already there). An answer
- * from before they last got in touch answers nothing. Returns whether it did.
+ * from before they last got in touch answers nothing. `sent`: the text that
+ * answered them, kept in case a carrier says it never arrived. Returns whether
+ * it did.
  */
-export async function markLeadAnswered(db: SupabaseClient, lead: Pick<LeadRow, 'id' | 'contact_id' | 'last_contact_at'>, at: string, followupDays: number | null): Promise<boolean> {
+export async function markLeadAnswered(db: SupabaseClient, lead: Pick<LeadRow, 'id' | 'contact_id' | 'last_contact_at'>, at: string, followupDays: number | null, sent?: { sid: string; text: string; waitingSince: string | null }): Promise<boolean> {
   if (Date.parse(at) < Date.parse(lead.last_contact_at)) return false
   const { data, error } = await db
     .from('lead')
-    .update({ turn: 'theirs', waiting_since: null, answered_at: at, nudged_at: null, reply_text: null, sending_at: null, send_ref: null, updated_at: new Date().toISOString() })
+    .update({ turn: 'theirs', waiting_since: null, answered_at: at, nudged_at: null, reply_text: null, sending_at: null, send_ref: null, writing_at: null, reply_failed: null, sent_sid: sent?.sid ?? null, sent_text: sent?.text ?? null, sent_waiting_since: sent?.waitingSince ?? null, updated_at: new Date().toISOString() })
     .eq('id', lead.id)
     .eq('turn', 'yours')
     // Someone who wrote again meanwhile is still waiting.

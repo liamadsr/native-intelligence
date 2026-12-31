@@ -15,7 +15,7 @@ import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { LocalViewList } from '@/components/views/local-view-list'
 import { setLocalEnumOptions } from '@/lib/views/local-enum-options'
-import { LEAD_GROUPS, LEAD_GROUP_LABELS, LEAD_SOURCE_LABELS, bookedWeek, leadClock, type LeadListItem } from '@/lib/leads/types'
+import { LEAD_GROUPS, LEAD_GROUP_LABELS, LEAD_SOURCE_LABELS, bookedWeek, bookingIsNew, leadClock, type LeadListItem } from '@/lib/leads/types'
 import { useSettingsOverlay } from '@/app/account/(dashboard)/settings-overlay'
 import { useLeads, useMinute } from '@/components/leads/use-leads'
 import { LeadsNotSetUp } from '@/components/leads/not-set-up'
@@ -42,7 +42,7 @@ export default function LeadsCard(props: PageCardProps) {
   const [adding, setAdding] = React.useState(false)
   const now = useMinute()
 
-  const rows = React.useMemo(() => leads.map((l) => ({ ...l, group: (l.group === 'booked' ? bookedWeek(l.booked_for, now) : l.group) as string, clock: leadClock(l, now, nudgeMinutes) })), [leads, now, nudgeMinutes])
+  const rows = React.useMemo(() => leads.map((l) => ({ ...l, group: (l.group === 'booked' ? bookedWeek(l.booked_for, now) : l.group) as string, clock: leadClock(l, now, nudgeMinutes), is_new: l.group === 'booked' && bookingIsNew(l.last_contact_at, now) })), [leads, now, nudgeMinutes])
   React.useEffect(() => setLocalEnumOptions('lead.stage', leads.flatMap((l) => (l.stage ? [l.stage] : []))), [leads])
 
   // Back in front (a deal moved on the Deals page has no event of its own): read again.

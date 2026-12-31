@@ -70,6 +70,7 @@ const nowSource = (lead: LeadRow) => lead.later_sources?.at(-1) ?? lead.source
 /** The text about one lead. `ask`: the reply a yes sends. Pure. */
 export function leadText(lead: LeadRow, name: string, opts: { group: 'yours' | 'booked'; ask: LeadReply | null; timeZone: string }): string {
   const who = plain(name, 60)
+  if (opts.group === 'yours' && lead.reply_failed) return `Your reply didn’t reach ${who}. Your words are saved. Open Leads to call them or change it. ${STOP}`
   if (opts.group === 'booked') {
     return `${who} booked on your website for ${bookedWhen(lead.booked_for!, opts.timeZone)}${lead.booked_what ? `: ${plain(lead.booked_what, 120)}` : ''}. Nothing to answer. ${STOP}`
   }
@@ -151,7 +152,7 @@ export async function textDueLeads(db: SupabaseClient, leads: readonly LeadRow[]
         await send(manyLeadsText(mine.map((d) => d.name), mine.filter((d) => d.group === 'booked').length), 'notice', mine)
         continue
       }
-      const askOf = (d: (typeof mine)[number]) => (d.reply && d.reply.kind !== 'copy' && !d.reply.needs_input && !d.reply.stale && !d.reply.maybe_sent && d.reply.text.trim().length <= TEXTED_REPLY_MAX ? d.reply : null)
+      const askOf = (d: (typeof mine)[number]) => (d.reply && !d.lead.reply_failed && d.reply.kind !== 'copy' && !d.reply.needs_input && !d.reply.stale && !d.reply.maybe_sent && d.reply.text.trim().length <= TEXTED_REPLY_MAX ? d.reply : null)
       // The one a yes answers goes last: a yes is only ever to the text just above it (src/lib/sms/approvals.ts).
       for (const d of [...mine].sort((a, b) => Number(!!askOf(a)) - Number(!!askOf(b)))) {
         const ask = askOf(d)
@@ -252,6 +253,8 @@ export async function sendApprovedLeadReply(
  */
 export async function heldForLead(db: SupabaseClient, guestId: string, text: string, deps: TextOwnerDeps = {}): Promise<boolean> {
   const lead = await holdLeadReply(db, guestId, text)
+  // The person pressed Stop: the answer is dropped, and the lead waits for their own.
+  if (lead === 'stopped') return true
   if (!lead) {
     // Settled while the assistant wrote (answered, booked, gone to email): what needed a yes is dropped, never sent.
     const { data, error } = await db.from('agent_guest').select('answers_held').eq('id', guestId).maybeSingle()

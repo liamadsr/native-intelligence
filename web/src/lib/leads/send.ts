@@ -20,20 +20,15 @@ import { markLeadAnswered, readLeadSettings } from './store'
 import { textGuest } from '@/lib/chat/text-turn-server'
 import { leadChannel } from './channel'
 import { CLAIM_MS, maybeSent, needsInput, openDraftOf } from './reply'
+import { failureOfText, failureWords, type LeadSendFailure } from './failure'
+import { formatLeadPhone } from './phone'
+import { tellScreens } from './store'
 import type { LeadRow } from './types'
 
 /** Failures that say the mail did not go out: before the send itself, or the mail server refused it. */
 const NOT_SENT = /^(No email integration connected|Connected email account unavailable|Outlook (createReply|reply patch|draft create|attachment) error|(Gmail|Outlook|Outlook reply) send error: 4\d\d)/
 
 const NOT_KNOWN = 'We couldn’t tell if that went out. Look in your sent mail before you send it again'
-
-/** Why a text can't go, in words. */
-const NOT_TEXTED: Readonly<Record<string, string>> = {
-  opted_out: 'They asked not to get texts. Call them instead',
-  unsubscribed: 'They asked not to get texts. Call them instead',
-  no_phone: 'Your business number can’t text yet. Copy the text and send it from your phone',
-  daily_cap: 'They have had the most texts one person gets in a day. Call them, or send it tomorrow',
-}
 
 export type SendLeadResult = { ok: true } | { ok: false; status: 400 | 404 | 409 | 502; error: string }
 
@@ -74,7 +69,7 @@ export async function sendLeadReply(db: SupabaseClient, lead: LeadRow, userId: s
   const ref = makeRfcMessageId((account as { account_email?: string | null } | null)?.account_email ?? null)
   let claim = db
     .from('lead')
-    .update({ sending_at: new Date(now).toISOString(), send_ref: ref })
+    .update({ sending_at: new Date(now).toISOString(), send_ref: ref, reply_failed: null })
     .eq('id', lead.id)
     .eq('turn', 'yours')
     .or(`sending_at.is.null,sending_at.lt.${new Date(now - CLAIM_MS).toISOString()}`)
@@ -84,17 +79,21 @@ export async function sendLeadReply(db: SupabaseClient, lead: LeadRow, userId: s
   if (error) throw new Error(error.message)
   if (!((claimed as unknown[] | null) ?? []).length) return { ok: false, status: 409, error: 'This reply is already going out' }
 
-  const release = (known: boolean) => db.from('lead').update({ sending_at: null, ...(known ? { send_ref: null } : {}) }).eq('id', lead.id).eq('send_ref', ref)
+  // `failed`: it provably didn't go, and why. The page says so until the next try, whoever is looking.
+  const release = async (failed: LeadSendFailure | null) => {
+    await db.from('lead').update({ sending_at: null, ...(failed ? { send_ref: null, reply_failed: failed, reply_text: draft ? null : text } : {}) }).eq('id', lead.id).eq('send_ref', ref)
+    await tellScreens(db, lead.contact_id)
+  }
 
   if (channel === 'text') {
     const sent = await (deps.text ?? textGuest)(db, { guestId: lead.guest_id!, ownerUserId: userId, body: text, kind: 'guest_reply' })
-    if (sent.sent) return answered(db, lead)
+    if (sent.sent) return answered(db, lead, { sid: sent.sid, text, waitingSince: lead.waiting_since })
     // A refused text provably didn't go. What the carrier never answered about may have.
-    const why = NOT_TEXTED[sent.reason]
-    const known = sent.reason !== 'network'
-    await release(known)
-    console.error('[leads] text not sent:', sent.reason)
-    return { ok: false, status: 502, error: why ?? (known ? 'That didn’t send. Copy the text and send it from your phone' : 'We couldn’t tell if that went out. Ask them, or copy the text and send it from your phone') }
+    const failed = failureOfText(sent.reason, sent.code)
+    await release(failed)
+    console.error('[leads] text not sent:', sent.reason, sent.code ?? '')
+    const to = lead.reach_phone ? formatLeadPhone(lead.reach_phone) : null
+    return { ok: false, status: 502, error: failed ? failureWords(failed, to) : 'We couldn’t tell if that went out. Ask them, or copy the text and send it from your phone' }
   }
 
   let started = false
@@ -137,18 +136,18 @@ export async function sendLeadReply(db: SupabaseClient, lead: LeadRow, userId: s
     const known = !started || NOT_SENT.test(why)
     if (!known && (await wentOut(ref))) return answered(db, lead)
     // An unclear one keeps its Message-ID: the next press asks the mailbox about it first.
-    await release(known)
+    await release(known ? 'refused' : null)
     return { ok: false, status: 502, error: known ? "That didn't send. Your reply is saved" : NOT_KNOWN }
   }
   return answered(db, lead)
 }
 
 /** It is out: a failure to write that down must not read as "not sent" (the next sync marks it answered). */
-async function answered(db: SupabaseClient, lead: LeadRow): Promise<SendLeadResult> {
+async function answered(db: SupabaseClient, lead: LeadRow, sent?: { sid: string; text: string; waitingSince: string | null }): Promise<SendLeadResult> {
   try {
     const settings = await readLeadSettings(db, lead.workspace_id)
     // Never before their last message: this clock and the mail server's may differ by a little.
-    await markLeadAnswered(db, lead, new Date(Math.max(Date.now(), Date.parse(lead.last_contact_at))).toISOString(), settings.followup_days)
+    await markLeadAnswered(db, lead, new Date(Math.max(Date.now(), Date.parse(lead.last_contact_at))).toISOString(), settings.followup_days, sent)
   } catch (err) {
     console.error('[leads] sent, but the lead was not marked answered:', err instanceof Error ? err.message : err)
   }

@@ -55,6 +55,8 @@ export interface SendSmsDeps {
    * number (src/lib/sms/status.ts).
    */
   sender?: string | null
+  /** With `from`: ask for its outcome too (a reply to a lead that never arrived comes back to its page: src/lib/leads/delivery.ts). */
+  track?: boolean
 }
 
 /** Send one SMS. `body` is sent as is (format it first: ./sms-format.ts). */
@@ -68,7 +70,7 @@ export async function sendSms(to: string, body: string, deps: SendSmsDeps = {}):
     if (callback) form.set('StatusCallback', twilioStatusCallbackUrl())
     return postMessage(config, form, deps.fetch ?? fetch)
   }
-  if (deps.from) return post(deps.from, false, false)
+  if (deps.from) return post(deps.from, false, deps.track === true)
   if (!config.messagingServiceSid) return post(config.fromNumber, false, false)
   // The agent number, the Native Intelligence number, then the service's own pick (null).
   const senders = [...new Set([deps.sender, config.fromNumber].filter((n): n is string => Boolean(n))), null]

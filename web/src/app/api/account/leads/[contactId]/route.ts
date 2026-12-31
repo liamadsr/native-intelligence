@@ -5,6 +5,7 @@ import { createDeal, isUuid, updateDeal } from '@/lib/crm/deals'
 import { requireLead } from '@/lib/leads/api'
 import { leadChannel } from '@/lib/leads/channel'
 import { dealsOfLeads } from '@/lib/leads/deal'
+import { setLeadNumber } from '@/lib/leads/number'
 import { readLead } from '@/lib/leads/read'
 
 type Params = { params: Promise<{ contactId: string }> }
@@ -29,7 +30,7 @@ export async function PATCH(request: NextRequest, { params }: Params): Promise<R
   const found = await requireLead(contactId)
   if (found instanceof Response) return found
   const { supabase, db, userId, workspaceId, lead } = found
-  const body = (await request.json().catch(() => null)) as { can_text?: unknown; reply_text?: unknown; stage?: unknown; maybe_same_as?: unknown } | null
+  const body = (await request.json().catch(() => null)) as { can_text?: unknown; reply_text?: unknown; stage?: unknown; maybe_same_as?: unknown; phone?: unknown } | null
   if (!body) return badRequest('Invalid JSON body')
 
   const patch: Record<string, unknown> = {}
@@ -49,9 +50,13 @@ export async function PATCH(request: NextRequest, { params }: Params): Promise<R
   }
   const stage = typeof body.stage === 'string' ? body.stage.trim() : null
   if (body.stage !== undefined && !stage) return badRequest('`stage` must name a stage')
-  if (!Object.keys(patch).length && !stage) return badRequest('Nothing to change')
+  if (!Object.keys(patch).length && !stage && body.phone === undefined) return badRequest('Nothing to change')
 
   try {
+    if (body.phone !== undefined) {
+      const set = await setLeadNumber(db, lead, body.phone)
+      if (!set.ok) return badRequest(set.error)
+    }
     if (Object.keys(patch).length) {
       const { error } = await db.from('lead').update({ ...patch, updated_at: new Date().toISOString() }).eq('id', lead.id)
       if (error) throw new Error(error.message)

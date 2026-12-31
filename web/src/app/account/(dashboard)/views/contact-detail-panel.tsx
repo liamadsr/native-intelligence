@@ -103,7 +103,7 @@ import { emitEntityUpdated } from '@/lib/entity-events'
 import { startFindContactEmail } from '../prospecting/start-event'
 import { LinkedDeals } from '@/components/crm/linked-deals'
 import { useLead } from '@/components/leads/use-leads'
-import { LeadBookedCard, LeadWaysChip, SamePersonCard } from '@/components/leads/lead-cards'
+import { LeadBookedCard, LeadPhoneLine, LeadWaysChip, SamePersonCard } from '@/components/leads/lead-cards'
 import { LeadReplyCard } from '@/components/leads/lead-reply'
 import { LeadProperties } from '@/components/leads/lead-properties'
 
@@ -337,6 +337,8 @@ export function ContactDetailPanel({
 
   // Someone who got in touch: whose turn it is, and the reply waiting (the Leads page).
   const { lead, setLead } = useLead(contactId)
+  /** On a phone, the lead's buttons stand here, under the page. */
+  const [leadFoot, setLeadFoot] = useState<HTMLDivElement | null>(null)
 
   const notesTimeoutRef = useRef<NodeJS.Timeout | null>(null)
   const nameTimeoutRef = useRef<NodeJS.Timeout | null>(null)
@@ -750,24 +752,34 @@ export function ContactDetailPanel({
                 column stays centred in it (Liam, 11-21). */}
             <div className="w-full min-w-0 min-h-0 flex flex-col">
               {activeTab === 'overview' && (
-                <ScrollArea scrollbar={false} className="h-full">
-                  <div className="mx-auto w-full max-w-[736px] px-8 pb-28 space-y-5">
+                <>
+                <ScrollArea scrollbar={false} className="min-h-0 flex-1">
+                  <div className={cn('mx-auto w-full max-w-[736px] px-8 pb-28 space-y-5', lead && 'max-md:px-5')}>
                     {/* Avatar + Name */}
                     <div className="pt-6 pb-2">
                       <div className="flex items-center gap-3">
-                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary/10 text-base font-medium text-primary">
+                        <div className={cn(lead && 'max-md:hidden', 'flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary/10 text-base font-medium text-primary')}>
                           {contact.avatar_url ? (
                             <img src={contact.avatar_url} alt="" className="h-full w-full rounded-full object-cover" />
                           ) : (
                             contact.full_name.match(/\p{L}/u)?.[0].toUpperCase() ?? <Phone className="h-4 w-4 text-muted-foreground" />
                           )}
                         </div>
-                        <EntityTitleInput
-                          className="text-lg"
-                          value={contact.full_name}
-                          onChange={handleNameChange}
-                          placeholder="Unnamed contact"
-                        />
+                        {/* A lead's name is as wide as it is long, so where they came from stands beside it. */}
+                        <span className={cn('grid min-w-0', !lead && 'flex-1')}>
+                          {lead && (
+                            <span aria-hidden className="invisible whitespace-pre-wrap break-words pr-0.5 text-lg font-semibold leading-snug [grid-area:1/1] max-md:text-[26px] max-md:leading-[34px]">
+                              {contact.full_name || 'Unnamed contact'}
+                            </span>
+                          )}
+                          <EntityTitleInput
+                            className={cn('text-lg [grid-area:1/1]', lead && 'w-0 min-w-full max-md:text-[26px] max-md:leading-[34px]')}
+                            value={contact.full_name}
+                            onChange={handleNameChange}
+                            placeholder="Unnamed contact"
+                          />
+                        </span>
+                        {lead && <span className="flex max-md:hidden"><LeadWaysChip lead={lead} /></span>}
                         {/* Some of the fields below were filled from the web,
                             not typed by a person — say so up front. */}
                         <EnrichedBadge row={contact} />
@@ -775,9 +787,9 @@ export function ContactDetailPanel({
                             until a person releases it (Sequence step 2). */}
                         <HubspotHoldBadge contactId={contact.id} metadata={contact.metadata} onReleased={() => void reloadContact()} />
                       </div>
+                      {lead && <LeadPhoneLine lead={lead} />}
                     </div>
 
-                    {lead && <LeadWaysChip lead={lead} />}
                     {lead && <SamePersonCard contactId={contactId} name={contact.full_name} lead={lead} onLead={setLead} />}
                     {lead && <LeadBookedCard name={contact.full_name} lead={lead} />}
 
@@ -789,6 +801,7 @@ export function ContactDetailPanel({
                         name={contact.full_name}
                         phone={contact.phone}
                         lead={lead}
+                        foot={leadFoot}
                         onLead={setLead}
                         onChanged={() => {
                           void reloadContact()
@@ -932,6 +945,8 @@ export function ContactDetailPanel({
                     </div>
                   </div>
                 </ScrollArea>
+                <div ref={setLeadFoot} className="shrink-0 px-5 pt-2 pb-[max(1.25rem,env(safe-area-inset-bottom))] empty:hidden md:hidden" />
+                </>
               )}
 
               {activeTab === 'details' && detailsContact && (

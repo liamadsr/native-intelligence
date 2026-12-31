@@ -34,7 +34,7 @@ describe("a customer's reply", () => {
   it('is sent from the business number they texted, and recorded as theirs', async () => {
     const send = vi.fn(async () => ({ ok: true as const, sid: 'SMout' }))
     expect(await textGuest(db, { guestId: 'g-sarah', ownerUserId: OWNER, body: 'Cleaning an 8x10 is $400.', kind: 'guest_reply' }, { send, origin: 'https://nativeintelligence.dev' })).toEqual({ sent: true, sid: 'SMout' })
-    expect(send).toHaveBeenCalledWith(SARAH, 'Cleaning an 8x10 is $400.', { from: RUG })
+    expect(send).toHaveBeenCalledWith(SARAH, 'Cleaning an 8x10 is $400.', { from: RUG, track: true })
     expect(tables.sms_message).toEqual([expect.objectContaining({ direction: 'out', kind: 'guest_reply', guest_id: 'g-sarah', phone_e164: SARAH })])
   })
 
@@ -75,6 +75,16 @@ describe('sendSms from a business number', () => {
     const form = new URLSearchParams(String(fetch.mock.calls[0][1].body))
     expect(form.get('From')).toBe(RUG)
     expect(form.get('MessagingServiceSid')).toBeNull()
+  })
+
+  it('asks for the outcome only when told to', async () => {
+    const asked = async (deps: object) => {
+      const fetch = fetchOk()
+      await sendSms(SARAH, 'hi', { fetch: fetch as never, config, from: RUG, ...deps })
+      return new URLSearchParams(String(fetch.mock.calls[0][1].body)).get('StatusCallback')
+    }
+    expect(await asked({})).toBeNull()
+    expect(await asked({ track: true })).toMatch(/\/status$/)
   })
 
   it('without one, the Native Intelligence sender as before', async () => {

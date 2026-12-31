@@ -103,7 +103,7 @@ export type TextSendSkip =
   | 'no_line'
   | Extract<SendSmsResult, { ok: false }>['reason']
 
-export type TextSendResult = { sent: true; sid: string } | { sent: false; reason: TextSendSkip }
+export type TextSendResult = { sent: true; sid: string } | { sent: false; reason: TextSendSkip; /** The carrier's own code, when it refused. */ code?: number }
 
 /** Seams for the tests. */
 export interface TextSendDeps {
@@ -280,15 +280,15 @@ async function sendTexts(
   deps: TextSendDeps,
   on: { sent: (sid: string) => Promise<unknown>; unsubscribed?: () => Promise<unknown> },
   /** `from`: a business's own number (a customer's reply, or a text about that business: roadmap B2); `sender`: the person's agent number; else the Native Intelligence one. */
-  via: { from?: string | null; sender?: string | null } = {},
+  via: { from?: string | null; sender?: string | null; /** Ask the carrier to say later whether it arrived. */ track?: boolean } = {},
 ): Promise<TextSendResult> {
   let first: string | null = null
   for (const body of bodies) {
     const send = deps.send ?? sendSms
-    const result = via.from ? await send(to, body, { from: via.from }) : via.sender ? await send(to, body, { sender: via.sender }) : await send(to, body)
+    const result = via.from ? await send(to, body, { from: via.from, ...(via.track ? { track: true } : {}) }) : via.sender ? await send(to, body, { sender: via.sender }) : await send(to, body)
     if (!result.ok) {
       if (result.reason === 'unsubscribed') await on.unsubscribed?.()
-      return first ? { sent: true, sid: first } : { sent: false, reason: result.reason }
+      return first ? { sent: true, sid: first } : { sent: false, reason: result.reason, ...(result.reason === 'refused' && result.code !== undefined ? { code: result.code } : {}) }
     }
     first ??= result.sid
     await on.sent(result.sid)
@@ -339,7 +339,7 @@ export async function textGuest(
   }
   const to = phone
   if (await closedToFreeAccount(args.ownerUserId, 'a text to a guest')) return { sent: false, reason: 'no_seat' }
-  return sendTexts(to, withinBudget(bodies, GUEST_DAILY_OUTBOUND_CAP - sentToday), deps, { sent: (sid) => recordOutbound(supabase, { phone: to, kind: args.kind, sid, guestId: args.guestId }) }, { from })
+  return sendTexts(to, withinBudget(bodies, GUEST_DAILY_OUTBOUND_CAP - sentToday), deps, { sent: (sid) => recordOutbound(supabase, { phone: to, kind: args.kind, sid, guestId: args.guestId }) }, { from, track: args.kind === 'guest_reply' })
 }
 
 /** Text `body` back to whoever this text turn answers: the person, or the guest. Never throws. */

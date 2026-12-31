@@ -19,7 +19,8 @@
 --   1. lead: the other ways the same person got in touch; when a booked person
 --      is expected and for what; where a reply goes when there is no mail
 --      thread (the address typed in the form, or their texts); the quote they
---      sent; who they may already be; and the text to the owner. Leads from
+--      sent; who they may already be; the text to the owner; a reply being
+--      written, and one that didn't reach them. Leads from
 --      before are marked as texted, so applying this texts nobody.
 --   2. lead_workspace: per workspace, when an answered text last counted as
 --      use, and when the "you've been away" text went. Service role only.
@@ -57,7 +58,17 @@ alter table public.lead
   -- The yes by text that would send the reply.
   add column if not exists approval_id uuid references public.tool_approval (id) on delete set null,
   -- Someone already in the contacts with this name: the person says whether it is them.
-  add column if not exists maybe_same_as uuid references public.contact (id) on delete set null;
+  add column if not exists maybe_same_as uuid references public.contact (id) on delete set null,
+  -- A reply is being written since, and when the person last pressed Stop.
+  add column if not exists writing_at timestamptz,
+  add column if not exists writing_stopped_at timestamptz,
+  -- Why the last reply provably didn't reach them (lib/leads/failure.ts).
+  add column if not exists reply_failed text,
+  -- The last text sent, kept until they write again: a carrier can say minutes
+  -- later that it never arrived, and then its words and its clock come back.
+  add column if not exists sent_sid text,
+  add column if not exists sent_text text,
+  add column if not exists sent_waiting_since timestamptz;
 
 alter table public.lead drop constraint if exists lead_later_sources_check;
 alter table public.lead add constraint lead_later_sources_check
@@ -66,6 +77,11 @@ alter table public.lead drop constraint if exists lead_front_door_lengths;
 alter table public.lead add constraint lead_front_door_lengths
   check (char_length(booked_what) <= 200 and char_length(reach_email) <= 320 and char_length(reach_phone) <= 40 and char_length(reply_subject) <= 200);
 
+alter table public.lead drop constraint if exists lead_reply_failed_check;
+alter table public.lead add constraint lead_reply_failed_check
+  check (reply_failed in ('landline', 'unreachable', 'opted_out', 'no_number', 'daily_cap', 'refused'));
+
+create index if not exists lead_sent_sid_idx on public.lead (sent_sid) where sent_sid is not null;
 create index if not exists lead_guest_idx on public.lead (guest_id) where guest_id is not null;
 create index if not exists lead_quote_idx on public.lead (quote_id) where quote_id is not null;
 create index if not exists lead_approval_idx on public.lead (approval_id) where approval_id is not null;
@@ -169,13 +185,14 @@ begin
         answered_at, can_text, can_text_note, notified_at, nudged_at, reply_text, provider, account_id,
         provider_thread_id, last_message_id, send_ref, created_at,
         later_sources, booked_for, booked_what, reach_email, reach_phone, reply_subject, guest_id, quote_id,
-        approval_id, texted_at)
+        approval_id, texted_at, reply_failed, sent_sid, sent_text, sent_waiting_since)
       select gone.id, c.workspace_id, c.id, gone.user_id, gone.source, gone.request, gone.turn, gone.waiting_since,
              gone.opened_at, gone.last_contact_at, gone.answered_at, gone.can_text, gone.can_text_note,
              gone.notified_at, gone.nudged_at, gone.reply_text, gone.provider, gone.account_id,
              gone.provider_thread_id, gone.last_message_id, gone.send_ref, gone.created_at,
              gone.later_sources, gone.booked_for, gone.booked_what, gone.reach_email, gone.reach_phone,
-             gone.reply_subject, gone.guest_id, gone.quote_id, gone.approval_id, gone.texted_at
+             gone.reply_subject, gone.guest_id, gone.quote_id, gone.approval_id, gone.texted_at,
+             gone.reply_failed, gone.sent_sid, gone.sent_text, gone.sent_waiting_since
         from public.contact c
        where c.id = new.merged_into_contact_id
       on conflict (contact_id) do update set
@@ -202,6 +219,11 @@ begin
         can_text = coalesce(l.can_text, excluded.can_text),
         can_text_note = coalesce(l.can_text_note, excluded.can_text_note),
         reply_text = coalesce(l.reply_text, excluded.reply_text),
+        -- What happened to a reply goes with the reply that is kept.
+        reply_failed = case when l.reply_text is null then excluded.reply_failed else l.reply_failed end,
+        sent_text = case when l.sent_sid is null then excluded.sent_text else l.sent_text end,
+        sent_waiting_since = case when l.sent_sid is null then excluded.sent_waiting_since else l.sent_waiting_since end,
+        sent_sid = coalesce(l.sent_sid, excluded.sent_sid),
         answered_at = greatest(l.answered_at, excluded.answered_at),
         booked_for = coalesce(l.booked_for, excluded.booked_for),
         booked_what = coalesce(l.booked_what, excluded.booked_what),

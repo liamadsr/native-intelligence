@@ -6,17 +6,35 @@ import { CalendarCheck, Users } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { LeadClockChip } from '@/components/views/list/lead-cell'
 import { openEntity } from '@/lib/entities/actions'
-import { firstName, leadClock, leadWaysIn, type LeadDetail } from '@/lib/leads/types'
+import { firstName, lastInTouch, leadClock, leadWaysIn, type LeadDetail } from '@/lib/leads/types'
+import { useMinute } from './use-leads'
 
-const CARD = 'space-y-3 rounded-xl border border-border bg-muted/30 p-4'
-export const LEAD_CHIP = 'inline-flex shrink-0 items-center gap-1 rounded-full border border-border/60 bg-muted/40 px-2 py-0.5 text-[11px] font-normal text-muted-foreground whitespace-nowrap'
+/** The frame of what waits for the person, on a lead's page: a card on a screen, the page itself on a phone. */
+export const CARD = 'flex flex-col gap-3.5 rounded-3xl border border-foreground/10 bg-card px-5 py-[18px] shadow-[0_10px_30px_-14px_rgb(0_0_0/0.25)] max-md:gap-3 max-md:rounded-none max-md:border-0 max-md:bg-transparent max-md:p-0 max-md:shadow-none'
+export const CARD_TITLE = 'min-w-0 flex-1 text-base font-medium leading-6 max-md:text-lg max-md:font-semibold max-md:leading-[26px]'
+export const CARD_TEXT = '-mt-1 break-words text-sm leading-[22px] max-md:text-base max-md:leading-6'
+/** Its buttons: 36px pills, a finger's 50px on a phone. */
+export const PILL = 'h-9 rounded-full px-4 text-sm shadow-none max-md:h-[50px] max-md:text-base'
+export const LEAD_CHIP = 'inline-flex h-[22px] shrink-0 items-center gap-1.5 rounded-full bg-muted px-2.5 text-xs font-normal text-foreground whitespace-nowrap'
 
-/** Where they came from, under the name: every way in, the first one first. */
+/** Where they came from, beside the name: every way in, the first one first. */
 export function LeadWaysChip({ lead }: { lead: LeadDetail }) {
   return (
     <span data-lead-ways="" className={LEAD_CHIP}>
       {leadWaysIn(lead.source, lead.later_sources)}
     </span>
+  )
+}
+
+/** On a phone, under the name: when they last got in touch, and how long they have waited. */
+export function LeadPhoneLine({ lead }: { lead: LeadDetail }) {
+  const now = useMinute()
+  const clock = leadClock({ ...lead, booked_for: lead.booking?.at ?? null }, now, lead.nudge_minutes)
+  return (
+    <div data-lead-line="" className="flex flex-wrap items-center gap-x-2.5 gap-y-1 md:hidden">
+      <p className="min-w-0 flex-1 text-[15px] leading-[22px] text-muted-foreground">{lastInTouch(lead, now)}</p>
+      {clock && <LeadClockChip clock={clock} chipClass={LEAD_CHIP} />}
+    </div>
   )
 }
 
@@ -30,10 +48,10 @@ export function LeadBookedCard({ name, lead }: { name: string; lead: LeadDetail 
     <section data-lead-booked="" aria-label="Booked" className={CARD}>
       <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
         <CalendarCheck aria-hidden className="size-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
-        <p className="min-w-0 flex-1 text-sm font-medium">{firstName(name)} booked</p>
-        {clock && <LeadClockChip clock={clock} chipClass={LEAD_CHIP} />}
+        <p className={CARD_TITLE}>{firstName(name)} booked</p>
+        {clock && <LeadClockChip clock={clock} chipClass={`${LEAD_CHIP} max-md:hidden`} />}
       </div>
-      <p className="break-words text-sm leading-relaxed">
+      <p className={CARD_TEXT}>
         {when}.{lead.booking.what ? ` ${lead.booking.what.replace(/[.\s]+$/, '')}.` : ''}
       </p>
       <p className="text-sm text-muted-foreground">Nothing to answer.</p>
@@ -76,9 +94,9 @@ export function SamePersonCard({ contactId, name, lead, onLead }: { contactId: s
     <section data-lead-same="" aria-label="Is this the same person?" className={CARD}>
       <div className="flex items-center gap-2.5">
         <Users aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-        <p className="min-w-0 flex-1 text-sm font-medium">Is this the same {name}?</p>
+        <p className={CARD_TITLE}>Is this the same {name}?</p>
       </div>
-      <ul className="space-y-1 text-sm leading-relaxed">
+      <ul className="space-y-1 text-sm leading-[22px] max-md:text-base max-md:leading-6">
         {other.evidence.map((line) => (
           <li key={line} className="break-words">
             {line}
@@ -91,11 +109,11 @@ export function SamePersonCard({ contactId, name, lead, onLead }: { contactId: s
           {failed}
         </p>
       )}
-      <div className="flex flex-wrap items-center gap-2">
-        <Button size="sm" onClick={() => void same()} disabled={busy}>
+      <div className="flex flex-wrap items-center gap-2 max-md:grid">
+        <Button className={PILL} onClick={() => void same()} disabled={busy}>
           Yes, same person
         </Button>
-        <Button size="sm" variant="secondary" onClick={() => void apart()} disabled={busy}>
+        <Button className={PILL} variant="secondary" onClick={() => void apart()} disabled={busy}>
           No, keep them apart
         </Button>
       </div>

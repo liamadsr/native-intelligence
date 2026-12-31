@@ -10,6 +10,7 @@ vi.mock('@/lib/inngest/client', () => ({ inngest: { send: h.event, createFunctio
 vi.mock('@/lib/admin', () => ({ getServiceClient: () => h.db }))
 vi.mock('@/lib/leads/send', () => ({ sendLeadReply: h.send }))
 vi.mock('@/lib/leads/reply', async (original) => ({ ...(await original<object>()), writeLeadReply: h.write }))
+vi.mock('@/lib/ai/auth', () => ({ checkUsageLimits: async () => {} }))
 vi.mock('@/lib/leads/notify', () => ({ leadNudgePass: h.pass }))
 vi.mock('@/lib/leads/deal', async (original) => ({ ...(await original<object>()), dealsOfLeads: async () => ({ deals: h.deals, pipelines: [] }) }))
 vi.mock('@/lib/crm/deals', async (original) => ({ ...(await original<object>()), listPipelines: async () => [] }))
@@ -18,6 +19,7 @@ import { POST as add } from '../route'
 import { GET as readSettings, PATCH as saveSettings } from '../settings/route'
 import { GET as count } from '../count/route'
 import { GET as readOne, PATCH as change } from '../[contactId]/route'
+import { DELETE as stop, POST as write } from '../[contactId]/reply/route'
 import { POST as send } from '../[contactId]/send/route'
 import { POST as tryOne } from '../test/route'
 import { POST as answered } from '../[contactId]/answered/route'
@@ -140,5 +142,26 @@ describe('the one front door', () => {
     expect(tables.lead[0]).toMatchObject({ source: 'booking', turn: 'theirs' })
     expect(tables.lead[0].booked_for).toBeTruthy()
     expect((await tryOne(req({ kind: 'other' }))).status).toBe(400)
+  })
+})
+
+describe('stopping a reply, and another number', () => {
+  it('Stop marks the lead and sends nothing; another member can’t', async () => {
+    setup({ lead: [lead({ contact_id: DANA, writing_at: new Date().toISOString() })] })
+    const res = await stop(req(undefined, 'DELETE'), at())
+    expect(res.status).toBe(200)
+    expect((await res.json()).lead).toMatchObject({ writing: false, group: 'yours' })
+    expect(tables.lead[0]).toMatchObject({ writing_at: null, writing_stopped_at: expect.any(String), turn: 'yours' })
+    expect(h.send).not.toHaveBeenCalled()
+    setup({ lead: [lead({ contact_id: DANA, user_id: 'user-ben' })] })
+    expect((await stop(req(undefined, 'DELETE'), at())).status).toBe(403)
+  })
+  it('a write that was stopped is not an error', async () => {
+    h.write.mockResolvedValue('stopped')
+    expect((await write(req(), at())).status).toBe(200)
+  })
+  it('a number that isn’t one is refused', async () => {
+    expect((await change(req({ phone: 'call me' }, 'PATCH'), at())).status).toBe(400)
+    expect(tables.lead[0].reach_phone).toBeNull()
   })
 })

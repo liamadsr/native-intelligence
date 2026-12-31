@@ -83,5 +83,12 @@ export function useLead(contactId: string) {
       return true
     },
   })
+  // A reply being written: its end is an event like any other, and this is for the one that is lost.
+  const writing = lead?.writing === true
+  useEffect(() => {
+    if (!writing) return
+    const timer = setInterval(() => void reload(), 10_000)
+    return () => clearInterval(timer)
+  }, [writing, reload])
   return { lead, setLead: put, reload }
 }

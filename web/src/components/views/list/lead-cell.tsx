@@ -29,7 +29,13 @@ export function leadCell(property: string, item: Record<string, unknown>, chipCl
   switch (property) {
     case 'source':
       // A phone shows the name, the request and the clock.
-      return <span className={cn(chipClass, 'max-md:hidden')}>{leadWaysIn(item.source as LeadSource, item.later_sources as LeadSource[] | undefined)}</span>
+      return (
+        <>
+          {/* Someone who booked since yesterday: nothing to answer, only something to know. */}
+          {item.is_new === true && <span data-lead-new="" className={cn(chipClass, 'border-transparent bg-blue-500/15 text-blue-700 dark:text-blue-300')}>New</span>}
+          <span className={cn(chipClass, 'max-md:hidden')}>{leadWaysIn(item.source as LeadSource, item.later_sources as LeadSource[] | undefined)}</span>
+        </>
+      )
     case 'stage':
       return item.stage ? <span className={cn(chipClass, 'max-w-[120px] truncate')}>{item.stage as string}</span> : null
     case 'clock':
