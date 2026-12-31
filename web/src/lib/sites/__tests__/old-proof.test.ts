@@ -32,7 +32,7 @@ describe('a code by email', () => {
     expect(await checkCode(db, site, 'o', code, ANA)).toMatchObject({ ok: false })
   })
   it('goes only to an address at that very domain', async () => {
-    for (const to of ['ana@gmail.com', 'ana@fernhill.example.evil.example', 'ana@evil.example', 'a@fernhill.example, b@evil.example', 'fernhill.example', 'ana@sub.fernhill.example']) expect(await sendCode(db, site, await old(), to, ANA, deps())).toMatchObject({ ok: false })
+    for (const to of ['ana@mail.example', 'ana@fernhill.example.evil.example', 'ana@evil.example', 'a@fernhill.example, b@evil.example', 'fernhill.example', 'ana@sub.fernhill.example']) expect(await sendCode(db, site, await old(), to, ANA, deps())).toMatchObject({ ok: false })
     expect(mail).not.toHaveBeenCalled()
   })
   it('allows five guesses, then none', async () => {
