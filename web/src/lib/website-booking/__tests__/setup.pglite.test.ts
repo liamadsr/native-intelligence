@@ -232,6 +232,11 @@ describe.skipIf(!engine)('connecting a website', () => {
       expect(await takeBoth(await act('joel'))).toMatchObject({ ok: false, status: 502 })
       calendar.down = false
       expect([(await view('joel')).state, await bookings()]).toEqual(['clash', [['Dana Whitlock', day(3)]]])
+      await pass()
+      expect([site.emails, await rows('select 1 from public.website_change')]).toEqual([[], []])
+      expect(await takeBoth(await act('joel'))).toEqual({ ok: true })
+      await pass()
+      expect(site.emails.map((e) => e.what)).toEqual(['booked'])
     })
 
     it('two at one time: called off, the other stays', async () => {

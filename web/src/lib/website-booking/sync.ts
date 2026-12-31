@@ -14,7 +14,7 @@ import { arriveAtDoor } from '@/lib/leads/door'
 import { bookForSite, cancelForSite, moveForSite, siteContext, type DoorDeps } from './doors'
 import { sendOwnerEmails, shortKind, type OwnerEmailDeps } from './owner-email'
 import { callSite, type SiteDeps } from './site'
-import { connectionById, noteEvent, oweEmail, patchConnection, patchSiteBooking, siteBooking, siteKnows, type Connection, type EventWhat, type SiteBooking } from './store'
+import { connectionById, noteEvent, oweEmail, patchConnection, patchSiteBooking, siteBooking, siteKnows, siteWaits, type Connection, type EventWhat, type SiteBooking } from './store'
 import { CHANGE_TRIES_MS, firstName, MISSES_SHOWN, whenWords, windowWords, type ClashView } from './types'
 import { bookBody, changedAnswer, checkAnswer, detailOf, waitingItem, type BookBody, type CheckAnswer, type WaitingItem } from './wire'
 
@@ -65,7 +65,10 @@ export async function syncConnection(db: SupabaseClient, connectionId: string, d
     }
   }
   let settled = { booked: 0, clashes: 0 }
-  if (answer.mode === 'on') settled = await settle(x, answer)
+  if (answer.mode === 'on') {
+    settled = await settle(x, answer)
+    await letGo(db, c, [...waiting], at)
+  }
   const told = answer.mode === 'on' ? await deliver(db, c, at, deps) : []
   await x.done()
 
@@ -73,6 +76,17 @@ export async function syncConnection(db: SupabaseClient, connectionId: string, d
   await patchConnection(db, c.id, { checked_at: at, last_ok_at: at, misses: 0, failing_since: null, site: { mode, rules: answer.rules } })
   await sendOwnerEmails(db, c, { waiting }, deps)
   return answer.mode === 'on' ? 'done' : 'watching'
+}
+
+/** What was just settled goes out in this same pass: its customer has waited long enough. */
+async function letGo(db: SupabaseClient, c: Connection, references: string[], at: string): Promise<void> {
+  if (!references.length) return
+  const { data, error } = await db.from('website_booking').select('id').eq('connection_id', c.id).in('reference', references)
+  if (error) throw new Error(`website_booking read failed: ${error.message}`)
+  const ids = ((data ?? []) as Array<{ id: string }>).map((r) => r.id)
+  if (!ids.length) return
+  const { error: failed } = await db.from('website_change').update({ not_before: at }).in('website_booking_id', ids).is('delivered_at', null).is('gave_up_at', null)
+  if (failed) throw new Error(`website_change update failed: ${failed.message}`)
 }
 
 async function missed(db: SupabaseClient, c: Connection, at: string): Promise<void> {
@@ -124,14 +138,12 @@ async function settleOne(x: Ctx, item: WaitingItem): Promise<'booked' | 'clash' 
   const booking = row?.booking_id ? await getBooking(db, c.workspace_id, row.booking_id) : null
   if (row && booking && Date.parse(booking.startsAt) !== Date.parse(item.start) && overtaken(item, row, row.seq)) {
     // Our word stands, and is on its way: said again if it isn't.
-    await patchSiteBooking(db, row.id, { site_state: 'pending', site_starts_at: item.start })
-    await compare(db, row.id)
+    await siteWaits(db, row.id, item.start)
     return 'nothing'
   }
   if (row && booking && booking.state !== 'confirmed') {
     // Waiting for the owner, or called off here: the change says which, once there is one.
-    if (row.site_state === 'none') await patchSiteBooking(db, row.id, { site_state: 'pending', site_starts_at: item.start })
-    await compare(db, row.id)
+    if (row.site_state === 'none') await siteWaits(db, row.id, item.start)
     return 'nothing'
   }
   if (row && booking) {
@@ -139,8 +151,7 @@ async function settleOne(x: Ctx, item: WaitingItem): Promise<'booked' | 'clash' 
     if (row.site_state !== 'pending' && row.seq > row.site_seq) return 'nothing'
     if (Date.parse(booking.startsAt) === Date.parse(item.start)) {
       // Booked all along: only our answer was lost.
-      await patchSiteBooking(db, row.id, { site_state: 'pending', site_starts_at: item.start })
-      await compare(db, row.id)
+      await siteWaits(db, row.id, item.start)
       return 'nothing'
     }
     return movedAlone(x, item, row, booking)

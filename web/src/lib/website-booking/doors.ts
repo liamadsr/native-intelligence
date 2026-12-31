@@ -17,7 +17,7 @@ import { bookingOffLeads, bookingOnLeads, jobBookingLead } from '@/lib/leads/boo
 import type { bookMeeting } from '@/lib/time-offers/store'
 import { askForSync } from './hears'
 import { hashKey } from './keys'
-import { callAllowed, connectionByKeyHash, noteEvent, oweEmail, patchConnection, patchSiteBooking, siteBooking, siteKnows, type Connection, type SiteBooking } from './store'
+import { callAllowed, connectionByKeyHash, dropChanges, noteEvent, oweEmail, patchConnection, patchSiteBooking, siteBooking, siteKnows, siteWaits, type Connection, type SiteBooking } from './store'
 import { HOLD_MINUTES, READS_PER_MINUTE, WRITES_PER_HOUR, type OrderLine } from './types'
 import { bookBody, detailOf, holdBody, moveBody, referenceBody, timesBody, type BookBody } from './wire'
 
@@ -244,7 +244,7 @@ export async function bookForSite(x: Ctx, b: BookBody, opts: BookOptions = {}): 
     x,
     b.reference,
     { ...day, cap },
-    { came_by: b.came_by, alone: !!opts.alone, copied: b.copied, practice: !!opts.practice, detail, site_state: opts.alone ? 'pending' : 'none', site_starts_at: opts.alone ? slot.start : null },
+    { came_by: b.came_by, alone: !!opts.alone, copied: b.copied, practice: !!opts.practice, detail, site_state: 'none', site_starts_at: null },
     saw,
   )
   let saved: Awaited<ReturnType<typeof saveCustomerJob>>
@@ -305,6 +305,8 @@ export async function bookForSite(x: Ctx, b: BookBody, opts: BookOptions = {}): 
       return { status: 'unavailable' }
     }
   }
+  // It stands now, and not before: a calendar that refuses it leaves nothing to hear.
+  if (opts.alone) await siteWaits(x.db, row.id, slot.start)
   return { status: saved.status, row }
 }
 
@@ -314,6 +316,8 @@ async function forget(x: Ctx, row: SiteBooking | null): Promise<void> {
   const booking = await getBooking(x.db, x.c.workspace_id, row.booking_id)
   if (booking && booking.state !== 'cancelled') return
   await patchSiteBooking(x.db, row.id, { state: 'released', booking_id: null })
+  // It never stood: nobody is told it was cancelled.
+  await dropChanges(x.db, row.id)
 }
 
 /** The booking as it stands, as `book` and `move` answer it. */

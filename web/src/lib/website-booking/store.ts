@@ -117,3 +117,14 @@ export async function oweEmail(db: SupabaseClient, owed: { connectionId: string;
       .upsert({ connection_id: owed.connectionId, website_booking_id: owed.bookingRowId ?? null, kind: owed.kind, once_key: owed.onceKey, detail: owed.detail ?? {} }, { onConflict: 'once_key', ignoreDuplicates: true }),
   )
 }
+
+/** What the website had still to hear of a booking that never stood. */
+export async function dropChanges(db: SupabaseClient, id: string): Promise<void> {
+  must('website_change delete', await db.from('website_change').delete().eq('website_booking_id', id).is('delivered_at', null))
+}
+
+/** The website waits for our word on this one, at the time its customer has: write that word. */
+export async function siteWaits(db: SupabaseClient, id: string, startsAt: string): Promise<void> {
+  await patchSiteBooking(db, id, { site_state: 'pending', site_starts_at: startsAt })
+  must('website_booking_compare', await db.rpc('website_booking_compare', { p_id: id }))
+}

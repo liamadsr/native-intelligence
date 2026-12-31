@@ -16,7 +16,7 @@ import { leadOfContact } from '@/lib/leads/store'
 import { bookForSite, quoteItems, siteContext, type DoorDeps } from './doors'
 import { askForSync } from './hears'
 import { changeKind, linesOf } from './page'
-import { connectionById, noteEvent, patchSiteBooking, type SiteBooking } from './store'
+import { connectionById, dropChanges, noteEvent, patchSiteBooking, siteWaits, type SiteBooking } from './store'
 import type { Clash } from './sync'
 import { firstName, MISSES_SHOWN, whenWords, windowWords, type BookingDetail, type ContactWebsiteBooking } from './types'
 import type { BookBody } from './wire'
@@ -182,6 +182,8 @@ export async function takeBoth({ db, row, deps = {} }: Act): Promise<ActionResul
   } else {
     const setup = await bookingSetup(db, { workspaceId: c.workspace_id, ownerUserId: c.owner_user_id })
     const d = row.detail as BookingDetail
+    // The website hears of it once the calendar has it, not before.
+    await patchSiteBooking(db, row.id, { site_state: 'none' })
     const saved = await saveCustomerJob(
       db,
       { business: { workspaceId: c.workspace_id, ownerUserId: c.owner_user_id }, source: 'website', kind: setup.rules.bookingKind, timeZone: setup.timeZone, slot, customer: { name: d.name, email: d.email, phone: d.phone }, address: d.address, note: d.note, items: quoteItems(d.lines), totalCents: d.total_cents, quoteNotes: d.tax_cents ? 'Tax included.' : null, externalId: `website:${c.id.slice(0, 8)}:${row.reference}`.slice(0, 120), raw: { from: 'website', reference: row.reference } },
@@ -193,9 +195,11 @@ export async function takeBoth({ db, row, deps = {} }: Act): Promise<ActionResul
     )
     if (saved.status !== 'booked') {
       // Their two names stay in front of the owner.
-      await patchSiteBooking(db, row.id, { state: 'clash', booking_id: null, clash: row.clash })
+      await patchSiteBooking(db, row.id, { state: 'clash', booking_id: null, clash: row.clash, site_state: row.site_state, site_starts_at: row.site_starts_at })
+      await dropChanges(db, row.id)
       return no(502, 'Your calendar wouldn’t take it. Nothing was changed')
     }
+    await siteWaits(db, row.id, slot.start)
   }
   await noteEvent(db, row, 'confirmed', new Date((deps.now ?? Date.now)()).toISOString(), 'owner')
   await hears(db, row)

@@ -251,11 +251,13 @@ describe.skipIf(!engine)('a website and the calendar, kept in step', () => {
   it('a calendar that can’t be read settles nothing: it waits for the next pass', async () => {
     site.alone(bookOf('b1', day(3)))
     calendar.down = true
-    await pass()
-    expect([await liveAt(), m.arrive.mock.calls]).toEqual([[], []])
+    // However long it takes, nobody is told that it was cancelled.
+    await pass(); await pass(5); await pass(5)
+    expect([await liveAt(), m.arrive.mock.calls, site.emails]).toEqual([[], [], []])
     calendar.down = false
     await pass(5)
     expect(await liveAt()).toHaveLength(1)
+    expect(site.emails.map((e) => e.what)).toEqual(['booked'])
   })
 
   it('three misses: one email that it stopped, one that it is back', async () => {
