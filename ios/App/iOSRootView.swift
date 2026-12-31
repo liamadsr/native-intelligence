@@ -7,11 +7,11 @@ struct iOSRootView: View {
     var body: some View {
         Group {
             if !supabaseManager.hasCheckedInitialSession {
-                Color(.systemBackground)
+                NI.background.ignoresSafeArea()
             } else if supabaseManager.isAuthenticated {
                 AppShell()
             } else {
-                iOSSignInView()
+                SignInFlow()
             }
         }
         .teamCallChrome(calls)

@@ -91,6 +91,27 @@ final class Toasts: ObservableObject {
     }
 }
 
+extension View {
+    /// Shows the app's short messages over this view.
+    func toastHost(above bottom: CGFloat = 24) -> some View { modifier(ToastHost(bottom: bottom)) }
+}
+
+private struct ToastHost: ViewModifier {
+    let bottom: CGFloat
+    @ObservedObject private var toasts = Toasts.shared
+
+    func body(content: Content) -> some View {
+        content.overlay(alignment: .bottom) {
+            if let toast = toasts.current {
+                ToastView(toast: toast).id(toast.id)
+                    .padding(.bottom, bottom)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .animation(.easeOut(duration: 0.2), value: toasts.current?.id)
+    }
+}
+
 struct ToastView: View {
     let toast: Toasts.Toast
     @State private var undoing = false

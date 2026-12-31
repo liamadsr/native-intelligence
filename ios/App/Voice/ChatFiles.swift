@@ -12,6 +12,9 @@ struct ChatFile: Equatable {
     var part: [String: Any] { ["type": "file", "mediaType": mime, "filename": name, "url": url] }
     var meta: [String: Any] { ["storagePath": path, "fileName": name, "fileSize": size, "mimeType": mime] }
 
+    /// What is sent when a file goes without words: the same as the website's chat.
+    static func wordless(_ count: Int) -> String { "[Attached \(count) file\(count > 1 ? "s" : "")]" }
+
     static let most = 10 * 1024 * 1024
 
     private struct Saved: Decodable { let url: String }

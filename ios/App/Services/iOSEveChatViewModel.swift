@@ -37,6 +37,8 @@ final class iOSEveChatViewModel: ObservableObject {
     @Published var userInput = ""
     /// What each reply holds besides its words (a draft, a list, something to say yes to), by message.
     @Published private(set) var pieces: [UUID: [ChatPiece]] = [:]
+    /// The pictures the person sent, by message.
+    @Published private(set) var photos: [UUID: [URL]] = [:]
     @Published private(set) var streamingPieces: [ChatPiece] = []
     /// Lines the app itself put in the conversation (a message sent by voice, and what came of it). Not saved.
     private var localIDs: Set<UUID> = []
@@ -217,6 +219,8 @@ final class iOSEveChatViewModel: ObservableObject {
         let messageID = draftID
         let message = AgentMessage(id: messageID, threadId: currentSessionId ?? UUID(), role: .user, content: text)
         if !messages.contains(where: { $0.id == messageID }) { messages.append(message) }
+        let shown = files.filter { $0.mime.hasPrefix("image/") }.compactMap { URL(string: $0.url) }
+        if !shown.isEmpty { photos[messageID] = shown }
         let attached = ProjectsService.shared.aiContextSelection
         var contextLines: [String] = []
         if let note { contextLines.append("The user is viewing capture \(note.id.uuidString.lowercased()): \(note.title)") }
@@ -397,14 +401,21 @@ final class iOSEveChatViewModel: ObservableObject {
             let messageRows = try JSONSerialization.jsonObject(with: messagesData) as? [[String: Any]] ?? []
             guard generation == stamp else { return }
             var cards: [UUID: [ChatPiece]] = [:]
+            var pictures: [UUID: [URL]] = [:]
             messages = messageRows.reversed().compactMap { row in
                 guard let role = (row["role"] as? String).flatMap(AgentMessageRole.init(rawValue:)), let ui = row["ui_message"] as? [String: Any] else { return nil }
                 let text = (ui["parts"] as? [[String: Any]] ?? []).filter { $0["type"] as? String == "text" }.compactMap { $0["text"] as? String }.joined(separator: "\n\n")
                 let messageID = (ui["id"] as? String).flatMap(UUID.init(uuidString:)) ?? (row["id"] as? String).flatMap(UUID.init(uuidString:)) ?? UUID()
+                if role == .user {
+                    let shown = (ui["parts"] as? [[String: Any]] ?? []).filter { $0["type"] as? String == "file" && ($0["mediaType"] as? String)?.hasPrefix("image/") == true }
+                        .compactMap { ($0["url"] as? String).flatMap(URL.init(string:)) }
+                    if !shown.isEmpty { pictures[messageID] = shown }
+                }
                 if role == .assistant { cards[messageID] = ChatPieces.from(ui["parts"] as? [[String: Any]] ?? []) }
                 return AgentMessage(id: messageID, threadId: id, role: role, content: text, timestamp: AppAPI.date(row["created_at"] as? String) ?? Date())
             }
             pieces = cards
+            photos = pictures
             currentSessionId = id
             if selectedAgent == nil, let personaID = UserDefaults.standard.string(forKey: "dial8.chat.persona.\(owner).\(id)").flatMap(UUID.init(uuidString:)) {
                 if agents.isEmpty { await loadAgents() }

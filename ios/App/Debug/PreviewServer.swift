@@ -60,9 +60,20 @@ enum PreviewServer {
 
 /// The app over made-up data.
 struct AppPreview: View {
+    private let page = PreviewServer.value("-previewPage") ?? "PhHome"
+    private static let signIn: [String: [SignInFlow.Page]] = [
+        "PhWelcome": [], "PhSignUp": [.signUp], "PhSignIn": [.signIn], "PhForgot": [.forgot],
+        "PhLink": [.link(LinkMail(kind: .signIn, email: "alex@fernhillflowers.example"))],
+    ]
+
     var body: some View {
+        if let path = Self.signIn[page] { SignInFlow(path: path) } else { shell }
+    }
+
+    private var shell: some View {
         AppShell().task {
-            let page = PreviewServer.value("-previewPage") ?? "PhHome"
+            FirstTalk.shared.setPreview(page)
+            if page == "PhCamera" { AppRouter.shared.cover = .camera }
             if ["PhTodo", "PhCaps"].contains(page) { AppRouter.shared.place = page == "PhTodo" ? .todo : .captures }
             if page == "PhRecord" { AppRouter.shared.cover = .recording }
             ChatSessionStore.shared.general.showPreview(page)

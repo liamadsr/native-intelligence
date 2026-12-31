@@ -32,7 +32,7 @@ struct PlusSheet: View {
                 guard let data = try? await picked.loadTransferable(type: Data.self), let image = UIImage(data: data) else {
                     return Toasts.shared.show("Couldn’t open that photo.")
                 }
-                leave { ChatTray.shared.add(image) }
+                leave { ChatTray.shared.show(image) }
             }
         }
     }
@@ -66,6 +66,19 @@ final class ChatTray: ObservableObject {
     var ready: [ChatFile] { items.compactMap(\.file) }
     var uploading: Bool { items.contains { $0.file == nil && $0.problem == nil } }
 
+    /// A photo just taken or chosen. On Home it goes to the agent at once, as in a chat with a person; during
+    /// a call, and on other pages, it waits for the words that go with it.
+    func show(_ image: UIImage) {
+        add(image)
+        guard AppRouter.shared.homeShowing, !AgentCall.shared.isOn, Signal.shared.online, items.count == 1, let id = items.last?.id else { return }
+        Task {
+            while items.first(where: { $0.id == id }).map({ $0.file == nil && $0.problem == nil }) == true { try? await Task.sleep(for: .milliseconds(100)) }
+            guard let file = items.first(where: { $0.id == id })?.file, items.count == 1, !AgentCall.shared.isOn,
+                  await AskAnywhere.shared.send(ChatFile.wordless(1), context: nil, files: [file]) else { return }
+            sent([file])
+        }
+    }
+
     func add(_ image: UIImage) {
         // The agent reads it at this size; a full camera picture is several times the limit.
         let longest = max(image.size.width, image.size.height)
@@ -93,36 +106,5 @@ final class ChatTray: ObservableObject {
     private func change(_ id: UUID, _ edit: (inout Item) -> Void) {
         guard let at = items.firstIndex(where: { $0.id == id }) else { return }
         edit(&items[at])
-    }
-}
-
-/// The camera, for a receipt, a card or a vase. The picture goes to the message box, with the person's words.
-struct CameraPage: UIViewControllerRepresentable {
-    @Environment(\.dismiss) private var dismiss
-
-    func makeUIViewController(context: Context) -> UIViewController {
-        guard UIImagePickerController.isSourceTypeAvailable(.camera) else {
-            Task { dismiss(); Toasts.shared.show("There’s no camera here.") }
-            return UIViewController()
-        }
-        let picker = UIImagePickerController()
-        picker.sourceType = .camera
-        picker.delegate = context.coordinator
-        return picker
-    }
-
-    func updateUIViewController(_ controller: UIViewController, context: Context) {}
-    func makeCoordinator() -> Coordinator { Coordinator { dismiss() } }
-
-    final class Coordinator: NSObject, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
-        let close: () -> Void
-        init(close: @escaping () -> Void) { self.close = close }
-
-        func imagePickerController(_ picker: UIImagePickerController, didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
-            if let image = info[.originalImage] as? UIImage { ChatTray.shared.add(image) }
-            close()
-        }
-
-        func imagePickerControllerDidCancel(_ picker: UIImagePickerController) { close() }
     }
 }

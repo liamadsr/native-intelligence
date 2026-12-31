@@ -6,6 +6,7 @@ struct SearchPage: View {
     @State private var found: [Hit] = []
     @State private var state = Loading.idle
     @FocusState private var typing: Bool
+    @Environment(\.dismiss) private var dismiss
 
     private enum Loading: Equatable { case idle, looking, done, failed(String) }
 
@@ -19,15 +20,51 @@ struct SearchPage: View {
     }
 
     var body: some View {
-        NIPage(leading: .back, ask: NIAsk(placeholder: "Or ask it as a question")) {
-            TextField("", text: $words, prompt: Text("Search").foregroundStyle(NI.quiet))
-                .font(.ni(16)).focused($typing).submitLabel(.search).autocorrectionDisabled()
-                .foregroundStyle(NI.foreground)
-                .padding(.horizontal, 16).frame(height: 44)
-                .background(NI.muted, in: Capsule())
-        } trailing: {
-            if !words.isEmpty { NIRoundButton(icon: "x", label: "Clear") { words = ""; typing = true } }
-        } content: {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) { results }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 20)
+                .padding(.vertical, 10)
+        }
+        .scrollIndicators(.hidden)
+        .scrollDismissesKeyboard(.interactively)
+        .safeAreaInset(edge: .top, spacing: 0) {
+            HStack(spacing: 8) {
+                HStack(spacing: 10) {
+                    NIIcon("search", size: 20).foregroundStyle(NI.quiet)
+                    TextField("", text: $words, prompt: Text("Search").foregroundStyle(NI.quiet))
+                        .font(.ni(17)).focused($typing).submitLabel(.search).autocorrectionDisabled()
+                        .foregroundStyle(NI.foreground)
+                    if !words.isEmpty {
+                        Button { words = ""; typing = true } label: { NIIcon("x", size: 18).foregroundStyle(NI.quiet).frame(width: 36, height: 44) }
+                            .buttonStyle(.niPress).accessibilityLabel("Clear")
+                    }
+                }
+                .padding(.leading, 16).padding(.trailing, 6).frame(minHeight: 48)
+                .niRaised(Capsule())
+                Button("Cancel") { dismiss() }.font(.ni(16)).foregroundStyle(NI.foreground).frame(minHeight: 44).buttonStyle(.niPress)
+            }
+            .padding(.horizontal, 16)
+            .padding(.bottom, 8)
+            .background(NI.background)
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) { NIDock(ask: NIAsk(placeholder: "Or ask it as a question")) }
+        .background(NI.background.ignoresSafeArea())
+        .toolbar(.hidden, for: .navigationBar)
+        .onAppear {
+            #if DEBUG
+            if PreviewServer.on { return words = "peonies" }
+            #endif
+            typing = true
+        }
+        .task(id: words) {
+            try? await Task.sleep(for: .milliseconds(250))
+            guard !Task.isCancelled else { return }
+            await look()
+        }
+    }
+
+    @ViewBuilder private var results: some View {
             switch state {
             case .idle: EmptyView()
             case .looking: if found.isEmpty { ProgressView().frame(maxWidth: .infinity).padding(.top, 40) } else { list }
@@ -35,13 +72,6 @@ struct SearchPage: View {
             case .done:
                 if found.isEmpty { NIEmpty(title: "Nothing by that name", detail: "Ask it as a question, below.") } else { list }
             }
-        }
-        .onAppear { typing = true }
-        .task(id: words) {
-            try? await Task.sleep(for: .milliseconds(250))
-            guard !Task.isCancelled else { return }
-            await look()
-        }
     }
 
     @ViewBuilder private var list: some View {

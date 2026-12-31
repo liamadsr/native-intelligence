@@ -64,7 +64,8 @@ struct MenuPage: View {
                 }
                 .buttonStyle(.niPress)
                 .padding(.horizontal, 22)
-                .background(NI.background)
+                .padding(.top, 18)
+                .background { LinearGradient(stops: [.init(color: NI.background.opacity(0), location: 0), .init(color: NI.background, location: 0.3)], startPoint: .top, endPoint: .bottom).ignoresSafeArea() }
             }
         }
         .sheet(isPresented: $switching) { SpacesSheet() }

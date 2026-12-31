@@ -7,10 +7,13 @@ struct HomeView: View {
     @ObservedObject private var call = AgentCall.shared
     @ObservedObject private var needs = NeedsYou.shared
     @ObservedObject private var account = SupabaseManager.shared
+    @ObservedObject private var first = FirstTalk.shared
 
     var body: some View {
-        NIPageFrame(leading: .menu, ask: NIAsk(), tabs: true) {
-            if let since = call.startedAt {
+        NIPageFrame(leading: first.isOn && call.isOn ? .none : .menu, ask: NIAsk(), tabs: !first.isOn) {
+            if first.isOn, call.isOn {
+                EmptyView()
+            } else if let since = call.startedAt {
                 TalkClock(since: since)
             } else {
                 Button { AppRouter.shared.open(.agents(.mine)) } label: {
@@ -20,13 +23,15 @@ struct HomeView: View {
                 .accessibilityLabel("Your agent")
             }
         } trailing: {
-            NIMeButton(name: account.personName) { AppRouter.shared.open(.settings(.main)) }
+            if first.isOn { if !call.isOn { Button("Skip") { first.finish() }.font(.ni(15, .medium)).foregroundStyle(NI.foreground).frame(minWidth: 44, minHeight: 44).buttonStyle(.niPress) } }
+            else { NIMeButton(name: account.personName) { AppRouter.shared.open(.settings(.main)) } }
         } content: {
             Conversation(chat: chat, today: true)
         }
     }
 
     private var face: iOSAgentOrb.Status {
+        if first.isOn { return chat.isProcessing ? .working : .resting }
         if chat.isProcessing { return .working }
         if chat.lastError != nil { return .failed }
         return needs.count > 0 ? .needs : .resting
@@ -41,6 +46,7 @@ struct Conversation: View {
     @ObservedObject private var call = AgentCall.shared
     @ObservedObject private var signal = Signal.shared
     @ObservedObject private var outbox = Outbox.shared
+    @ObservedObject private var first = FirstTalk.shared
 
     private var split: Int {
         guard today else { return 0 }
@@ -53,15 +59,18 @@ struct Conversation: View {
                 VStack(alignment: .leading, spacing: 8) {
                     if chat.isLoadingThread { ProgressView().frame(maxWidth: .infinity).padding(.top, 24) }
                     lines(Array(chat.messages[..<split]))
-                    if today { TodayStart() }
+                    if today {
+                        if first.isOn { AgentWords { Text(first.spoke ? first.spokenHello : first.typedHello).ni(.body) } } else { TodayStart() }
+                    }
                     lines(Array(chat.messages[split...]))
                     tail
-                    Color.clear.frame(height: 1).id("end")
-                }
+                    }
                 .padding(.horizontal, 20)
                 .padding(.top, 6)
-                .padding(.bottom, 12)
+                // Clear of the orb during a call.
+                .padding(.bottom, call.isOn ? 34 : 12)
                 .frame(maxWidth: .infinity, alignment: .leading)
+                Color.clear.frame(height: 1).id("end")
             }
             .defaultScrollAnchor(today && split == chat.messages.count && !call.isOn ? .top : .bottom)
             .defaultScrollAnchor(.top, for: .alignment)
@@ -70,14 +79,19 @@ struct Conversation: View {
             .onChange(of: chat.messages.count) { withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo("end", anchor: .bottom) } }
             .onChange(of: chat.streamingContent) { proxy.scrollTo("end", anchor: .bottom) }
             .onChange(of: call.hearing) { proxy.scrollTo("end", anchor: .bottom) }
-            .onChange(of: call.isOn) { withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo("end", anchor: .bottom) } }
+            .task(id: call.isOn) {
+                guard call.isOn else { return }
+                // The bar under it has grown by now.
+                try? await Task.sleep(for: .milliseconds(300))
+                withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo("end", anchor: .bottom) }
+            }
         }
     }
 
     @ViewBuilder
     private func lines(_ messages: [AgentMessage]) -> some View {
         ForEach(messages) { message in
-            MessageView(message: message, pieces: chat.pieces[message.id] ?? [])
+            MessageView(message: message, pieces: chat.pieces[message.id] ?? [], photos: chat.photos[message.id] ?? [])
             ForEach(talks(after: message)) { TalkFold(talk: $0) }
         }
     }
@@ -121,12 +135,13 @@ struct Conversation: View {
                 .frame(maxWidth: .infinity, alignment: .trailing)
             }
         }
+        if today, first.isOn { FirstTalkTail(chat: chat) }
         if call.isOn {
             if !call.hearing.isEmpty {
                 HStack { Spacer(minLength: 40); MyWords(text: call.hearing) }
             }
             if let deaf = call.deaf { DeafCard(why: deaf) }
-            else if call.hearing.isEmpty, call.phase == .listening { CallHints(chat: chat) }
+            else if call.hearing.isEmpty, call.phase == .listening, !first.isOn { CallHints(chat: chat) }
         }
     }
 }
@@ -141,9 +156,9 @@ struct TodayStart: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(Date.now.formatted(.dateTime.weekday(.wide).month(.wide).day()))
-                .ni(.caption).foregroundStyle(NI.quiet)
+                .ni(.sub).foregroundStyle(NI.quiet)
                 .frame(maxWidth: .infinity)
-                .padding(.bottom, 6)
+                .padding(.bottom, 2)
             AgentWords { Text(greeting).ni(.body) }
             if !needs.items.isEmpty {
                 NICardFrame(vertical: 4) {

@@ -48,7 +48,7 @@ final class AgentCall: ObservableObject {
     // MARK: - Start and end
 
     /// - Parameter about: the page it was started from, told to the agent with the first words.
-    func start(about: String? = nil) {
+    func start(about: String? = nil, greeting: String? = nil) {
         guard !isOn else { return }
         if iOSRecordingService.shared.hasActiveSession {
             Toasts.shared.show("Stop the recording to talk with your agent.")
@@ -78,6 +78,7 @@ final class AgentCall: ObservableObject {
             guard phase == .connecting else { voice.close(); return }
             phase = chat.isProcessing ? .thinking : .listening
             run()
+            if let greeting { speak([greeting]) }
         }
     }
 
@@ -202,8 +203,12 @@ final class AgentCall: ObservableObject {
         phase = .thinking
         let context = about
         about = nil
+        // What was shown to it during the call goes with the words about it.
+        for _ in 0..<100 where ChatTray.shared.uploading { try? await Task.sleep(for: .milliseconds(100)) }
+        let files = ChatTray.shared.ready
         do {
-            try await chat.say(words, spoken: spoken, about: context)
+            try await chat.say(words, spoken: spoken, about: context, files: files)
+            ChatTray.shared.sent(files)
             return true
         } catch {
             if isOn { await answer(AppAPI.words(error)) }

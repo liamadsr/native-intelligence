@@ -3,7 +3,8 @@ import SwiftUI
 /// The signed-in app: one of three places, the pages over it, and what covers everything.
 struct AppShell: View {
     @ObservedObject private var router = AppRouter.shared
-    @ObservedObject private var toasts = Toasts.shared
+    @ObservedObject private var first = FirstTalk.shared
+    @State private var newPassword = false
     @ObservedObject private var asked = AskAnywhere.shared
     @Environment(\.scenePhase) private var phase
 
@@ -19,14 +20,10 @@ struct AppShell: View {
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: AppRoute.self) { AppPages(route: $0) }
         }
-        .overlay(alignment: .bottom) {
-            if let toast = toasts.current {
-                ToastView(toast: toast).id(toast.id)
-                    .padding(.bottom, router.path.isEmpty ? 142 : 76)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
-        }
-        .animation(.easeOut(duration: 0.2), value: toasts.current?.id)
+        .toastHost(above: router.path.isEmpty ? 142 : 76)
+        .overlay { if first.stage == .meet { MeetPage().transition(.opacity) } }
+        .animation(.easeOut(duration: 0.25), value: first.stage == .meet)
+        .sheet(isPresented: $newPassword) { NewPassword() }
         .tint(NI.agent)
         .sheet(item: $asked.answer) { AskedSheet(question: $0) }
         .fullScreenCover(item: $router.cover) { cover in
@@ -63,6 +60,8 @@ struct AppShell: View {
         }
         .task {
             ChatSessionStore.shared.prewarm()
+            newPassword = NewPassword.wanted != nil
+            Task { await FirstTalk.shared.check() }
             // The Action Button on a cold launch: the request was parked, because nothing was listening yet.
             if PendingCaptureStart.consume() { router.cover = .recording }
             await NeedsYou.shared.keepFresh()

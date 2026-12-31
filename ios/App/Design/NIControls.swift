@@ -328,7 +328,7 @@ struct NIField: View {
         VStack(alignment: .leading, spacing: 6) {
             Text(label).ni(.smallMedium)
             Group {
-                if secure { SecureField(prompt, text: $text) } else { TextField(prompt, text: $text) }
+                if secure { SecureField("", text: $text, prompt: Text(prompt).foregroundStyle(NI.quiet)) } else { TextField("", text: $text, prompt: Text(prompt).foregroundStyle(NI.quiet)) }
             }
             .font(.ni(17))
             .padding(.horizontal, 16)

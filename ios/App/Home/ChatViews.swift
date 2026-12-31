@@ -68,10 +68,22 @@ struct ReplyWords: View {
 struct MessageView: View {
     let message: AgentMessage
     let pieces: [ChatPiece]
+    var photos: [URL] = []
 
     var body: some View {
         if message.role == .user {
-            HStack { Spacer(minLength: 40); MyWords(text: message.content) }
+            VStack(alignment: .trailing, spacing: 8) {
+                ForEach(photos, id: \.self) { url in
+                    AsyncImage(url: url) { $0.resizable().scaledToFit() } placeholder: { NI.muted.frame(width: 226, height: 150) }
+                        .frame(maxWidth: 226, maxHeight: 300)
+                        .clipShape(RoundedRectangle(cornerRadius: 19, style: .continuous))
+                        .padding(5)
+                        .background(NI.ownWords, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+                        .accessibilityLabel("Your photo")
+                }
+                if photos.isEmpty || message.content != ChatFile.wordless(photos.count) { HStack { Spacer(minLength: 40); MyWords(text: message.content) } }
+            }
+            .frame(maxWidth: .infinity, alignment: .trailing)
         } else {
             PiecesView(pieces: pieces.isEmpty ? [.text(message.content)] : pieces)
                 .contextMenu {

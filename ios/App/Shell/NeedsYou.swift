@@ -47,6 +47,8 @@ final class NeedsYou: ObservableObject {
     /// The agents at work now, for "is on it".
     @Published private(set) var working: [WorkRow] = []
     @Published private(set) var roster: [Teammate] = []
+    /// What the person’s own agent is called, once the server has said.
+    var agentName: String? { roster.first { $0.isSystem == true }?.name }
     private var workspace: UUID?
 
     var count: Int { items.count }

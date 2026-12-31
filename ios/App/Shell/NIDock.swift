@@ -47,7 +47,12 @@ struct NIAskBox: View {
     @StateObject private var dictation = ChatDictationService()
     @ObservedObject private var recording = iOSRecordingService.shared
     @ObservedObject private var drafts = AskDrafts.shared
+    @ObservedObject private var tray = ChatTray.shared
     @State private var showingPlus = false
+
+    /// Files go to the agent; where the words go to a person, they don't show.
+    private var files: [ChatTray.Item] { ask.submit == nil || inCall ? tray.items : [] }
+    private var canSend: Bool { !words.isEmpty || files.contains { $0.file != nil } }
 
     private var words: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
 
@@ -56,6 +61,8 @@ struct NIAskBox: View {
             if let problem = dictation.errorMessage {
                 Text(problem).ni(.caption).foregroundStyle(NI.quiet).padding(.horizontal, 16)
             }
+            VStack(alignment: .leading, spacing: 0) {
+            if !files.isEmpty { TrayRow(items: files).padding(.top, 10).padding(.horizontal, 8) }
             HStack(alignment: .bottom, spacing: 0) {
                 if ask.plus {
                     NIRoundButton(icon: "plus", label: "Add a photo, a file or a recording", floating: false) { showingPlus = true }
@@ -73,6 +80,7 @@ struct NIAskBox: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityLabel(ask.placeholder)
                 trailing.padding(.bottom, 6)
+            }
             }
             .padding(.leading, 4)
             .padding(.trailing, 6)
@@ -100,15 +108,15 @@ struct NIAskBox: View {
     }
 
     @ViewBuilder private var trailing: some View {
-        if !words.isEmpty {
+        if canSend {
             Button(action: send) {
                 NIIcon("arrow-up", size: 21).foregroundStyle(NI.onPrimary)
                     .frame(width: 42, height: 42)
                     .background(NI.primary, in: Circle())
             }
             .buttonStyle(.niPress)
-            .disabled(sending)
-            .opacity(sending ? 0.4 : 1)
+            .disabled(sending || (!files.isEmpty && tray.uploading))
+            .opacity(sending || (!files.isEmpty && tray.uploading) ? 0.4 : 1)
             .accessibilityLabel("Send")
         } else if !inCall {
             HStack(spacing: 0) {
@@ -141,17 +149,44 @@ struct NIAskBox: View {
     }
 
     private func send() {
-        let words = words
+        let going = files.compactMap(\.file)
+        let words = words.isEmpty && !going.isEmpty ? ChatFile.wordless(going.count) : words
         guard !words.isEmpty, !sending else { return }
         dictation.stop()
         sending = true
         Task {
             let took: Bool
             if let submit = ask.submit { took = await submit(words) }
-            else { took = await AskAnywhere.shared.send(words, context: ask.context) }
-            if took { text = "" }
+            else { took = await AskAnywhere.shared.send(words, context: ask.context, files: going) }
+            // During a call the call takes the files itself, with the words.
+            if took { text = ""; if ask.submit == nil { tray.sent(going) } }
             sending = false
         }
+    }
+}
+
+/// What waits to go with the words: a small picture, or a file's name, each with a way to take it out.
+private struct TrayRow: View {
+    let items: [ChatTray.Item]
+
+    var body: some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 8) {
+                ForEach(items) { item in
+                    HStack(spacing: 8) {
+                        if let image = item.image { Image(uiImage: image).resizable().scaledToFill().frame(width: 52, height: 52).clipShape(RoundedRectangle(cornerRadius: 12)) }
+                        else { NIIcon("file-text", size: 20).padding(.leading, 12); Text(item.name).ni(.small).lineLimit(1).frame(maxWidth: 160) }
+                        Button { ChatTray.shared.remove(item.id) } label: { NIIcon("x", size: 16).frame(width: 36, height: 52) }
+                            .buttonStyle(.niPress).accessibilityLabel("Take out \(item.name)")
+                    }
+                    .foregroundStyle(NI.foreground)
+                    .background(NI.muted, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .opacity(item.file == nil ? 0.55 : 1)
+                    .accessibilityValue(item.problem ?? (item.file == nil ? "Loading" : ""))
+                }
+            }
+        }
+        .scrollIndicators(.hidden)
     }
 }
 
