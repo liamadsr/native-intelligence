@@ -85,14 +85,25 @@ export interface Quote {
   found: Found
   card: string | null
   owner: Owner
-  agreement: { version: string; url: string }
+  agreement: typeof AGREEMENT
   /** The first renewal. */
   renewsAt: string
 }
 
 /** The company that registers names. The rest of the app knows nothing else of it. */
 export const SELLER = 'name.com'
-export const AGREEMENT = { version: 'name.com registration agreement, 2026-12-30', url: 'https://www.name.com/policies/registration-agreement' }
+/**
+ * What the one tick on the buying page stands for. `version` is kept with the
+ * order as the record of it, so it names all of it: change it whenever the
+ * tick's words or an agreement change, and older pages have to be loaded again.
+ */
+export const AGREEMENT = {
+  version: 'At least 18; name.com Registration Agreement, read 2026-12-30; Whois Privacy Service Agreement (name.com/policies/idp), last updated 2018-04-25',
+  registration: 'https://www.name.com/policies/registration-agreement',
+  privacy: 'https://www.name.com/policies/idp',
+} as const
+/** ICANN's page that a seller of addresses has to link to. */
+export const RIGHTS_URL = 'https://www.icann.org/resources/pages/benefits-2013-09-16-en'
 export const DAY = 86_400_000
 export const RENEW_DAYS_BEFORE = 7
 /** After it ran out it can still be had back at the price of a year, for about this long. */

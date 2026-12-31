@@ -93,7 +93,7 @@ export async function press(db: SupabaseClient, site: CustomerSite, userId: stri
   // The same press again: a second click, or an answer that got lost on the way.
   const again = await orderByKey(db, p.key)
   if (again) return again.workspaceId === site.workspaceId && again.name === p.name ? { ok: true, order: again } : { ok: false, error: 'Load the page again.' }
-  if (p.agreed !== AGREEMENT.version) return { ok: false, error: 'Agree to the registration agreement first.' }
+  if (p.agreed !== AGREEMENT.version) return { ok: false, error: 'Tick that you’re at least 18 and agree to both agreements first.' }
   if (!isSold(p.name)) return { ok: false, error: 'We don’t sell that ending.' }
   if (site.status !== 'online') return { ok: false, error: 'Put your website online first. Then it can get its own address.' }
   if (await (deps.unpaid ?? lacksPaidSeat)(userId)) return { ok: false, error: 'Buying an address comes with every paid plan.' }

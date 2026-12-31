@@ -72,7 +72,7 @@ export function BuyPage({ name, inFront, onLeave, onNames, onPlans, onView, ende
 
   const buy = async () => {
     if (lacks) return setPart(lacks)
-    if (!agreed) return void toast.error('Tick the registration agreement first.')
+    if (!agreed) return void toast.error('Tick that you’re at least 18 and agree first.')
     setBusy(true)
     key.current ??= crypto.randomUUID()
     const out = await callAddress<BuyView>({ do: 'buy', key: key.current, name, first: found.first, renewCents: found.renew, renew, agreed: agreement.version, owner })
@@ -95,10 +95,11 @@ export function BuyPage({ name, inFront, onLeave, onNames, onPlans, onView, ende
   const press = (label: string) => <Pill className="max-md:h-11 max-md:flex-1" disabled={busy} onClick={() => void buy()}>{busy ? 'One moment…' : label}</Pill>
   const leave = <Pill variant="secondary" className="max-md:h-11 max-md:flex-1" disabled={busy} onClick={onLeave}>Not now</Pill>
   const others = <Pill variant="secondary" onClick={onNames}>See other names</Pill>
+  const link = (url: string, words: string) => <a href={url} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2" onClick={(e) => { e.preventDefault(); void openExternalUrl(url) }}>{words}</a>
   const tick = (
     <label className="flex cursor-pointer items-start gap-2.5">
       <Checkbox checked={agreed} onCheckedChange={(v) => setAgreed(v === true)} className="mt-[3px]" />
-      <span>I agree to the <a href={agreement.url} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2" onClick={(e) => { e.preventDefault(); void openExternalUrl(agreement.url) }}>registration agreement</a> of {SELLER}, the company that registers it.</span>
+      <span>I’m at least 18, and I agree to the {link(agreement.registration, 'Registration Agreement')} of {SELLER}, the company that registers it, and to the {link(agreement.privacy, 'Whois Privacy Service Agreement')}, which covers keeping my details private.</span>
     </label>
   )
 
@@ -123,7 +124,7 @@ export function BuyPage({ name, inFront, onLeave, onNames, onPlans, onView, ende
       <AskCard
         watched={inFront}
         title={why === 'price' && was ? (was.first !== found.first ? `It’s ${money(found.first)} now, not ${money(was.first)}` : `It’s ${money(found.renew)} a year after the first, not ${money(was.renew)}`) : `Buy ${name} for ${money(found.first)}?`}
-        note="It can’t be returned"
+        note="No refunds, unless the law requires one"
         actions={<>{press(`Buy it for ${money(found.first)}`)}{leave}</>}
       >
         <p className="mb-2.5">{why === 'price' ? 'The price changed while you looked. Nothing was bought. ' : ''}{renew ? <>Then it’s <span className="font-medium">{money(found.renew)}</span> a year, starting {dayOf(quote.renewsAt, true)}.</> : <>It isn’t renewed after the first year, unless you turn that on.</>} It’s registered in your name, and you can take it with you.</p>

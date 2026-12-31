@@ -86,6 +86,8 @@ describe('the button', () => {
     expect(await own()).toMatchObject({ renewCents: 2199, renew: true, card: 'Visa ending 4242' })
     expect(await getDomainOf(db, SITE)).toMatchObject({ host: `www.${NAME}`, proofCode: null })
     expect(said().at(-1)).toContain('name.com sent its owner an email. Press the link in it by January 14')
+    for (const part of ['At least 18', 'Registration Agreement', 'Whois Privacy Service Agreement']) expect(AGREEMENT.version).toContain(part)
+    expect(DomainBody.safeParse({ do: 'buy', ...ask(), key: crypto.randomUUID() }).success).toBe(true)
     expect(tables.customer_domain_order[0]).toMatchObject({ agreement: AGREEMENT.version, agreed_at: new Date(T0).toISOString(), user_id: ANA })
   })
   it('pressed twice, or at once, buys once', async () => {
@@ -122,7 +124,7 @@ describe('the button', () => {
     expect([holds.size, shop.state.sold.length, tables.customer_domain_order?.length ?? 0]).toEqual([0, 0, 0])
   })
   it('needs the agreement, a plan, a website online, an ending we sell, and a seller', async () => {
-    for (const o of [{ agreed: '' }, { agreed: 'an older one' }, { name: 'fernhill.dev' }, { name: 'a.b.com' }]) expect(await buy(o), JSON.stringify(o)).toMatchObject({ ok: false })
+    for (const o of [{ agreed: '' }, { agreed: 'name.com registration agreement, 2026-12-30' }, { agreed: 'an older one' }, { name: 'fernhill.dev' }, { name: 'a.b.com' }]) expect(await buy(o), JSON.stringify(o)).toMatchObject({ ok: false })
     expect(await press(db, await site(), ANA, ask(), { ...deps, unpaid: async () => true })).toMatchObject({ ok: false })
     expect(await press(db, await site(), ANA, ask(), { ...deps, seller: () => null })).toMatchObject({ ok: false })
     tables.customer_site[0].status = 'offline'
@@ -470,6 +472,10 @@ describe('name.com', () => {
   it('offers only names with both prices, and marks special ones', async () => {
     answers.set('POST domains:checkAvailability', () => Response.json({ results: [{ domainName: 'a.com', purchasable: true, purchasePrice: 13.99, renewalPrice: 21.99, purchaseType: 'registration' }, { domainName: 'b.com', purchasable: true, purchasePrice: 900, renewalPrice: 900, premium: true }, { domainName: 'c.com', purchasable: true, purchasePrice: 5 }] }))
     expect(await api().look(['a.com', 'b.com', 'c.com', 'd.com'])).toEqual([{ name: 'a.com', first: 1399, renew: 2199, state: 'free' }, expect.objectContaining({ state: 'special' }), expect.objectContaining({ state: 'taken' }), expect.objectContaining({ state: 'taken' })])
+  })
+  it('reads the restore fee of each ending, and makes up none', async () => {
+    answers.set('GET tldpricing?duration=1&perPage=25&tlds=com&tlds=shop&tlds=site&tlds=org', () => Response.json({ pricing: [{ tld: 'com', domainRestorationPrice: 120, domainRestorationRetailPrice: 130 }, { tld: 'shop', domainRestorationPrice: null }, { tld: 'site', domainRestorationPrice: 0 }] }))
+    expect(await api().restorePrices(['com', 'shop', 'site', 'org'])).toEqual({ com: 12000, shop: null, site: null, org: null })
   })
   it('changes only the lines in the way', async () => {
     answers.set(`GET domains/${NAME}/records`, () => Response.json({ records: [{ id: 1, type: 'A', host: '', answer: '192.0.2.4' }, { id: 2, type: 'MX', host: '', answer: 'mail.example.' }, { id: 3, type: 'CNAME', host: 'www', answer: 'sites.sites.test.' }] }))

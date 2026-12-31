@@ -27,6 +27,8 @@ export interface Seller {
   id: 'name.com' | 'made-up'
   /** Free, and at which prices, right now. In the order asked. */
   look(names: readonly string[]): Promise<Found[]>
+  /** What it costs to restore a deleted name, by ending ("com"). Null: the seller doesn't say. */
+  restorePrices(endings: readonly string[]): Promise<Record<string, number | null>>
   /** What a year costs for a name we registered. */
   renewPrice(name: string): Promise<number>
   /** `key`: the same press asked again is the same purchase. */

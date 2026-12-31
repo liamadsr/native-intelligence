@@ -10,6 +10,7 @@ import type { AtSeller, Seller, SellerLine } from './seller'
 import { DAY, type Found, type Owner } from './types'
 
 export const MADE_UP: Record<string, [first: number, renew: number]> = { com: [1399, 2199], net: [1649, 2399], co: [2999, 4499], org: [1199, 1999], shop: [299, 5999], store: [499, 6999], biz: [1599, 2499], info: [399, 3199], online: [299, 4499], site: [299, 4499] }
+const RESTORE: Record<string, number> = { co: 15000, shop: 25000, store: 20000 }
 export interface MadeUpName extends AtSeller {
   owner: Owner
   key: string
@@ -68,6 +69,7 @@ export function madeUpSeller(store: MadeUpStore = inFile(), now: () => number = 
   return {
     id: 'made-up',
     look: async (names) => names.map((n) => found(store.read(), n)),
+    restorePrices: async (endings) => Object.fromEntries(endings.map((e) => [e, RESTORE[e] ?? 12000])),
     renewPrice: async (name) => priceOf(store.read(), name)[1],
     register: async ({ name, owner, cents, key }) =>
       change((s) => {

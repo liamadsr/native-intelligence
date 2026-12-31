@@ -53,6 +53,11 @@ export function nameComSeller(opts: { user: string; token: string; fetch?: typeo
         return { name, first, renew, state: r.premium || (r.purchaseType && r.purchaseType !== 'registration') ? 'special' : 'free' }
       })
     },
+    async restorePrices(endings) {
+      const json = await must('GET', `tldpricing?duration=1&perPage=25&${endings.map((e) => `tlds=${e}`).join('&')}`)
+      const got = new Map((Array.isArray(json.pricing) ? (json.pricing as Json[]) : []).map((p) => [String(p.tld).replace(/^\./, '').toLowerCase(), cents(p.domainRestorationPrice)]))
+      return Object.fromEntries(endings.map((e) => [e, (got.get(e) ?? 0) > 0 ? got.get(e)! : null]))
+    },
     async renewPrice(name) {
       const price = cents((await must('GET', `${path(name)}:getPricing?years=1`)).renewalPrice)
       if (!(price > 0)) throw new Error('name.com gave no renewal price')
