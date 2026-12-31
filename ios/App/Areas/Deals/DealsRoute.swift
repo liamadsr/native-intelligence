@@ -10,6 +10,10 @@ struct DealsPages: View {
     let route: DealsRoute
 
     var body: some View {
-        NIPage("Deals") { NIEmpty(title: "This page isn’t built yet.") }
+        switch route {
+        case .list: DealsPage()
+        case .new: DealsPage(adding: true)
+        case .deal(let id): DealPage(id: id)
+        }
     }
 }

@@ -372,6 +372,8 @@ class SupabaseManager: ObservableObject {
         await VoIPPushService.shared.unregister()
         do {
             try await client.auth.signOut()
+            // Files opened from Drive stay on the phone until then.
+            try? FileManager.default.removeItem(at: FileManager.default.temporaryDirectory.appendingPathComponent("drive"))
             print("🔷 SupabaseManager: Signed out successfully")
         } catch {
             print("❌ SupabaseManager: Sign out failed: \(error)")

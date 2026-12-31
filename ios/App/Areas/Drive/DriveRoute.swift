@@ -14,6 +14,14 @@ struct DrivePages: View {
     let route: DriveRoute
 
     var body: some View {
-        NIPage("Drive") { NIEmpty(title: "This page isn’t built yet.") }
+        switch route {
+        case .list: DrivePage(shown: .recent)
+        case .folders: DrivePage(shown: .folders)
+        case .files: DrivePage(shown: .files)
+        case .folder(let id, let name): FolderPage(id: id, name: name)
+        case .document(let id): DocumentPage(id: id)
+        case .spreadsheet(let id, let title): SpreadsheetPage(id: id, title: title)
+        case .file(let id): FilePage(id: id)
+        }
     }
 }
