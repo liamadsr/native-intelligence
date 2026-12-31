@@ -946,15 +946,8 @@ export const DEFAULT_DISPLAY_PROPERTIES: Record<ViewEntityType, string[]> = {
   // particular stays OFF because the default query hides archived lists, so
   // the column would read "active" on every row it could ever render.
   prospect_list: ['purpose', 'candidates', 'saved', 'last_run'],
-  // SLIM BY DEFAULT: the score and where the candidate stands, nothing else.
-  //
-  // 'fit_rationale' ("Why") is deliberately OFF. It gates the whole reasoning
-  // strip on a prospect row — the rationale sentence, the employee range and
-  // the citation link — and all of that lives in the detail panel beside the
-  // list, where there is room to read it. Ticking "Why" in the picker brings
-  // the inline strip back, so nothing was removed: it moved, and the row went
-  // from unreadable at 40px to icon · name · score.
-  prospect_list_entry: ['fit_score', 'stage'],
+  // The score, one line on why it fits, and where it stands.
+  prospect_list_entry: ['fit_score', 'fit_rationale', 'stage'],
   // Rare → common: what the suite grades, how big it is, then the three
   // facts about its last run — the rightmost being the one a user scans for.
   eval_suite: ['target_kind', 'case_count', 'last_outcome', 'last_run_mode', 'last_run_at'],
@@ -1276,10 +1269,10 @@ export const DISPLAY_PROPERTIES: Record<ViewEntityType, DisplayPropertyDefinitio
     // summary cells: the first two come from `entry_counts` (merged by the
     // views/query route the same way company contact_count is), the last two
     // from the embedded newest `prospecting_run`.
-    { field: 'purpose', label: 'Purpose' },
-    { field: 'candidates', label: 'Candidates' },
+    { field: 'purpose', label: 'Kind' },
+    { field: 'candidates', label: 'Found' },
     { field: 'saved', label: 'Saved' },
-    { field: 'last_run', label: 'Last run' },
+    { field: 'last_run', label: 'Last search' },
     { field: 'status', label: 'Status' },
     { field: 'updated_at', label: 'Updated' },
     { field: 'created_at', label: 'Created' },

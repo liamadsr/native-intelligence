@@ -31,7 +31,7 @@ import { describe, it, expect } from 'vitest'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { ALL_CATEGORY_IDS, getToolNamesForCategories } from '../../tool-registry'
 import { createTools } from '../index'
-import { FIND_EMAIL_SKILL_SLUG } from '@/app/account/(dashboard)/prospecting/start-event'
+import { FIND_EMAIL_SKILL_SLUG } from '@/app/account/(dashboard)/prospecting/chat-events'
 
 const MIGRATION = readFileSync(
   join(process.cwd(), 'supabase/migrations/263_find_email_skill.sql'),

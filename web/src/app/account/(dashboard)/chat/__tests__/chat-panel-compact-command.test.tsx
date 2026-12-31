@@ -88,7 +88,7 @@ vi.mock('@/lib/chat/context-client', async (importOriginal) => ({
 vi.mock('@/lib/toast', () => ({ toast: m.toast }))
 
 import { ChatPanel, type ChatPanelHandle } from '../chat-panel'
-import type { ProspectingAskDetail } from '../../prospecting/start-event'
+import type { ProspectingAskDetail } from '../../prospecting/chat-events'
 
 const ASK: ProspectingAskDetail = { listId: 'list-1', listName: 'Series A fintech', selectedCount: 3 }
 

@@ -21,7 +21,7 @@ import {
   buildFindEmailSeedText,
   startFindContactEmail,
   type FindContactEmailContext,
-} from '../start-event'
+} from '../chat-events'
 
 const FULL: FindContactEmailContext = {
   contactId: 'ct-1',

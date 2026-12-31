@@ -116,3 +116,17 @@ export function resetDay(iso: string | null | undefined): string {
   if (Number.isNaN(date.getTime())) return 'the 1st'
   return new Intl.DateTimeFormat('en-US', { month: 'long', day: 'numeric', timeZone: 'UTC' }).format(date)
 }
+
+/** The seven reasons to dismiss one, as people read them. */
+export const DISMISS_REASON_TEXT: Record<string, string> = {
+  not_icp: 'Not a fit',
+  too_small: 'Too small',
+  too_big: 'Too big',
+  competitor: 'Competitor',
+  already_customer: 'Already a customer',
+  no_contact: 'No one to contact',
+  other: 'Something else',
+}
+
+export const NEEDS_CHECK_TEXT =
+  'I found this person in one place only. Check that they still work there before you add them.'

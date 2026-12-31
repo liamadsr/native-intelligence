@@ -75,7 +75,7 @@ vi.mock('../slash-command-picker', () => ({
 }))
 
 import { ChatPanel, type ChatPanelHandle } from '../chat-panel'
-import { buildAskAboutListHint, isStickySkill, type ProspectingAskDetail } from '../../prospecting/start-event'
+import { buildAskAboutListHint, isStickySkill, type ProspectingAskDetail } from '../../prospecting/chat-events'
 
 const PROSPECT_LIST_SKILL = {
   id: 'skill-prospect-list',

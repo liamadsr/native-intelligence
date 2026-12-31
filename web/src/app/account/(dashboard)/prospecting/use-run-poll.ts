@@ -132,7 +132,8 @@ export function useRunPoll({
     try {
       const runs = await fetchRuns(listId, 1)
       const newest = runs[0] ?? null
-      if (newest) adopt(newest)
+      // A press shows its own runs; this follows the ones started by themselves.
+      if (newest && !newest.press_id) adopt(newest)
       else clear()
     } catch {
       // A failed history probe is not worth a toast: the page is still usable,

@@ -61,7 +61,7 @@ export function foundOnlyKnownPeople(search: ProspectPeopleSearch | null): searc
  *  "Theo Sandford · already in this list". */
 export const KNOWN_PEOPLE_PHRASES: Record<ProspectSuppressionSource, string> = {
   this_list: 'already in this list',
-  crm: 'already in your CRM',
+  crm: 'already in your Contacts',
   other_list: 'in another list',
   dismissed_global: 'dismissed as a competitor or customer',
   contacted: 'already contacted',
@@ -85,5 +85,5 @@ export function knownPeopleSummary(search: ProspectPeopleSearch): string {
 
 /** One line per known person, for a tooltip. */
 export function knownPeopleLines(search: ProspectPeopleSearch): string[] {
-  return search.known.map((k) => `${k.name ?? 'Someone'} — ${KNOWN_PEOPLE_PHRASES[k.by]}`)
+  return search.known.map((k) => `${k.name ?? 'Someone'}, ${KNOWN_PEOPLE_PHRASES[k.by]}`)
 }

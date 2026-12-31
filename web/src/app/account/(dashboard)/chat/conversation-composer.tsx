@@ -42,7 +42,7 @@
 import { useCallback, useEffect, useRef, useState, type MutableRefObject } from 'react'
 import { isDesktopApp } from '@/lib/platform'
 import { isChatImageUpload } from '@/lib/chat/upload-allowlist'
-import { isStickySkill } from '../prospecting/start-event'
+import { isStickySkill } from '../prospecting/chat-events'
 import { ChatInput, type ChatInputUnavailable, type ChatInputVoice } from './chat-input'
 import type { SkillCommand } from './chat-panel'
 import { ComposerWorkspaceContext } from './composer-workspace'

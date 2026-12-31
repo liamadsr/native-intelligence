@@ -38,16 +38,16 @@ export type ProspectStageCounts = Record<ProspectStageTab, number>
 export const PROSPECT_STAGE_TAB_LABELS: Record<ProspectStageTab, string> = {
   all: 'All',
   saved: 'Saved',
-  needs_review: 'Needs review',
+  needs_review: 'Needs a check',
   dismissed: 'Dismissed',
 }
 
 /** Why each tab exists, on hover. */
 export const PROSPECT_STAGE_TAB_TITLES: Record<ProspectStageTab, string> = {
   all: 'Everything still on this list',
-  saved: 'The list itself — what Publish writes to your CRM',
-  needs_review: 'Held back at Save — their employer could not be verified',
-  dismissed: 'Rejected — these will not be found again',
+  saved: 'The ones you kept. Add to Contacts takes these.',
+  needs_review: 'People found in one place only',
+  dismissed: 'Searches leave these out from now on',
 }
 
 /**

@@ -1,92 +1,89 @@
 'use client'
 
-/**
- * "Runs" — the panel listing what this list has already run.
- *
- * The cheapest possible answer to the question a background feature makes
- * people ask: *did I already run this?* Every row is one run — when, which
- * round, how many new candidates, and how it ended — read straight off
- * `fetchRuns`.
- *
- * WHY A PANEL AND NOT A PAGE: run history is reference, not a workflow. It is
- * consulted before pressing Find and never again, and a page would need its own
- * route, its own empty state and its own place in the nav for something the
- * user looks at for four seconds. It used to be its own header popover
- * ("Runs"); since 2026-09-05 it is the second level of the list's settings
- * popover (list-detail.tsx), reached from a "Run history" item, which is why
- * it renders CONTENT only and takes an `onBack`.
- *
- * FETCHED ON MOUNT, EVERY MOUNT. The panel mounts when the user reaches it and
- * unmounts when they leave, so this is "fetched on open, every open": the list
- * changes whenever a run finishes, and a stale history is worse than a
- * spinner — the whole reason to open it is to check whether the run that was
- * going a minute ago has landed.
- */
-
-import { useCallback, useEffect, useState } from 'react'
+/** Past searches of a list, and which wording found the ones worth keeping. */
+import { useEffect, useState } from 'react'
 import { ChevronLeft, Loader2 } from 'lucide-react'
-import { Button } from '@/components/ui/button'
-import type { AngleStatsPayload, RunPayload } from './api'
-import { errorMessage, fetchAngles, fetchRuns } from './api'
-import { RUN_STATUS_LABELS, readProgress, relativeTimeShort } from './ui-helpers'
+import { summarizePress } from '@/lib/prospecting/press-view'
+import { dollars, peopleOf } from '@/lib/prospecting/words'
+import { LINE } from './look'
+import { errorMessage, fetchAngles, fetchRuns, type AngleStatsPayload, type RunPayload } from './api'
 
-const HISTORY_LIMIT = 20
+const HISTORY_LIMIT = 40
 
-/**
- * "By angle" — which of the four search angles is actually earning its calls.
- *
- * Every discovery round fires four angles (§7) and bills for all four, but
- * they do not perform alike: on a narrow ICP two of them reliably return the
- * same handful of companies the other two already found, and the user pays for
- * that every round without any way to see it. `found → new → saved` is the
- * funnel that makes it visible — an angle with 40 found and 0 saved is noise
- * the ICP is inviting, and the fix is an ICP edit rather than another round.
- *
- * WHY IT LIVES UNDER RUN HISTORY and not on the list body: it is the same
- * question the history answers (what have my runs actually done for me),
- * consulted at the same moment (before pressing Find again), and it is
- * meaningless until there are at least a couple of runs to compare.
- *
- * IT DEGRADES TO NOTHING. The section renders only with rows: a list whose
- * candidates predate the `discovery_angle` column, or whose read failed, gets
- * a history popover with no angle section rather than an empty table or an
- * error inside a reference surface.
- */
-function AngleTable({ angles }: { angles: AngleStatsPayload[] }) {
+/** One search: a press with its steps, or a run that was started by itself. */
+export interface PastSearch {
+  id: string
+  pressId: string | null
+  /** Newest first. */
+  runs: RunPayload[]
+}
+
+export function groupSearches(runs: readonly RunPayload[]): PastSearch[] {
+  const out: PastSearch[] = []
+  const byPress = new Map<string, PastSearch>()
+  for (const run of runs) {
+    const pressId = run.press_id ?? null
+    const known = pressId ? byPress.get(pressId) : undefined
+    if (known) {
+      known.runs.push(run)
+      continue
+    }
+    const search = { id: pressId ?? run.id, pressId, runs: [run] }
+    if (pressId) byPress.set(pressId, search)
+    out.push(search)
+  }
+  return out
+}
+
+const ENDED: Partial<Record<RunPayload['status'], string>> = {
+  failed: 'broke off',
+  canceled: 'stopped',
+  budget_exhausted: 'stopped at its limit',
+}
+
+/** "24 new, 12 people", "Nothing new", "2 scored". */
+export function searchResult({ runs }: PastSearch): string {
+  if (runs.some((r) => r.is_live)) return 'Searching now'
+  const s = summarizePress(runs)
+  const looked = runs.some((r) => r.kind === 'discover')
+  const parts = [looked ? (s.found > 0 ? `${s.found} new` : 'Nothing new') : '', s.people > 0 ? peopleOf(s.people) : '', !looked && s.scored > 0 ? `${s.scored} scored` : '', ENDED[runs[0].status] ?? '']
+  return parts.filter(Boolean).join(', ') || 'Nobody new'
+}
+
+/** "Today, 2:10 PM", in the person's own time. */
+export function searchedWhen(iso: string, now = new Date()): string {
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return ''
+  const day = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
+  const ago = Math.round((day(now) - day(date)) / 86_400_000)
+  const time = date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
+  if (ago === 0) return `Today, ${time}`
+  if (ago === 1) return `Yesterday, ${time}`
+  return `${date.toLocaleDateString('en-US', { month: 'long', day: 'numeric', ...(date.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }) })}, ${time}`
+}
+
+function WhatWorked({ angles }: { angles: AngleStatsPayload[] }) {
   if (angles.length === 0) return null
+  const number = 'py-1 pl-3 text-right tabular-nums'
   return (
-    <div className="border-t border-border px-3 py-2">
-      <p className="text-[11px] font-medium">By angle</p>
-      <table className="mt-1 w-full text-[11px]">
-        <thead>
-          <tr className="text-muted-foreground">
-            <th scope="col" className="w-full text-left font-normal">
-              Angle
-            </th>
-            <th scope="col" className="px-1.5 text-right font-normal">
-              Found
-            </th>
-            <th scope="col" className="px-1.5 text-right font-normal">
-              New
-            </th>
-            <th scope="col" className="pl-1.5 text-right font-normal">
-              Saved
-            </th>
+    <div className={`mt-2 border-t pt-3.5 ${LINE}`}>
+      <p className="text-[13px] font-semibold">What worked</p>
+      <table className="mt-1 w-full table-fixed text-[13px]">
+        <thead className="text-muted-foreground">
+          <tr>
+            <th scope="col" className="py-1 text-left font-normal">Searched for</th>
+            <th scope="col" className={`w-14 font-normal ${number}`}>Found</th>
+            <th scope="col" className={`w-12 font-normal ${number}`}>New</th>
+            <th scope="col" className={`w-14 font-normal ${number}`}>Saved</th>
           </tr>
         </thead>
         <tbody>
           {angles.map((row) => (
             <tr key={row.angle}>
-              <th
-                scope="row"
-                className="max-w-0 truncate py-0.5 text-left font-normal text-foreground"
-                title={row.angle}
-              >
-                {row.angle}
-              </th>
-              <td className="px-1.5 text-right tabular-nums text-muted-foreground">{row.found}</td>
-              <td className="px-1.5 text-right tabular-nums text-muted-foreground">{row.new}</td>
-              <td className="pl-1.5 text-right tabular-nums text-foreground">{row.saved}</td>
+              <th scope="row" title={row.angle} className="truncate py-1 text-left font-normal">{row.angle}</th>
+              <td className={number}>{row.found}</td>
+              <td className={number}>{row.new}</td>
+              <td className={number}>{row.saved}</td>
             </tr>
           ))}
         </tbody>
@@ -97,108 +94,76 @@ function AngleTable({ angles }: { angles: AngleStatsPayload[] }) {
 
 export function RunHistoryPanel({
   listId,
-  /** Bumped by the caller whenever a run settles, so a panel left open
-   *  refreshes instead of showing the run as still going. */
   refreshKey = 0,
-  onOpenRun,
+  onOpenSearch,
   onBack,
 }: {
   listId: string
+  /** Bumped when a search ends. */
   refreshKey?: number
-  /** Attach the rail to a past run — how a user gets back to a finished run's
-   *  outcome after dismissing its banner. */
-  onOpenRun?: (run: RunPayload) => void
-  /** Return to the settings menu this panel sits behind. Omitted = no arrow. */
+  onOpenSearch?: (search: PastSearch) => void
   onBack?: () => void
 }) {
-  const [runs, setRuns] = useState<RunPayload[] | null>(null)
+  const [searches, setSearches] = useState<PastSearch[] | null>(null)
   const [angles, setAngles] = useState<AngleStatsPayload[]>([])
-  const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  const load = useCallback(async () => {
-    setLoading(true)
-    setError(null)
-    try {
-      setRuns(await fetchRuns(listId, HISTORY_LIMIT))
-    } catch (err) {
-      setError(errorMessage(err, 'Could not load run history'))
-    } finally {
-      setLoading(false)
-    }
-    // Angle telemetry is ADDITIVE and read separately: a failure here must not
-    // take down the run list, which is the thing the popover exists for. It is
-    // also why this is not in the try above — one aggregate query going wrong
-    // should cost the section, not the surface.
-    try {
-      setAngles(await fetchAngles(listId))
-    } catch {
-      setAngles([])
-    }
-  }, [listId])
-
   useEffect(() => {
-    void load()
-  }, [load, refreshKey])
+    let cancelled = false
+    fetchRuns(listId, HISTORY_LIMIT)
+      .then((runs) => {
+        if (cancelled) return
+        setSearches(groupSearches(runs))
+        setError(null)
+      })
+      .catch((err) => !cancelled && setError(errorMessage(err, 'Past searches didn’t load.')))
+    // The table is an extra: without it the searches still read.
+    fetchAngles(listId)
+      .then((rows) => !cancelled && setAngles(rows))
+      .catch(() => !cancelled && setAngles([]))
+    return () => {
+      cancelled = true
+    }
+  }, [listId, refreshKey])
 
   return (
-    <div data-run-history-panel="">
-        <div className="flex items-center gap-1 border-b border-border px-2 py-1.5">
-          {onBack && (
-            <Button
-              variant="ghost"
-              size="icon"
-              className="h-6 w-6 text-muted-foreground hover:text-foreground"
-              aria-label="Back to settings"
-              onClick={onBack}
-            >
-              <ChevronLeft className="h-3.5 w-3.5" />
-            </Button>
-          )}
-          <p className="px-1 text-xs font-medium">Runs</p>
-        </div>
-        <div className="max-h-72 overflow-y-auto px-1.5 py-1.5">
-          {loading && (
-            <p className="flex items-center gap-1.5 px-1.5 py-2 text-xs text-muted-foreground">
-              <Loader2 className="h-3 w-3 animate-spin" />
-              Loading…
-            </p>
-          )}
-          {error && !loading && (
-            <p className="px-1.5 py-2 text-xs text-muted-foreground">{error}</p>
-          )}
-          {!loading && !error && runs?.length === 0 && (
-            <p className="px-1.5 py-2 text-xs text-muted-foreground">
-              This list hasn&apos;t been run yet.
-            </p>
-          )}
-          {!loading &&
-            !error &&
-            runs?.map((run) => {
-              const progress = readProgress(run.progress)
-              return (
-                <button
-                  key={run.id}
-                  type="button"
-                  onClick={() => onOpenRun?.(run)}
-                  className="flex w-full flex-col gap-0.5 rounded-md px-1.5 py-1.5 text-left transition-colors hover:bg-muted/50"
-                >
-                  <span className="flex items-baseline justify-between gap-2 text-xs">
-                    <span className="truncate">
-                      {relativeTimeShort(run.started_at ?? run.created_at) || 'just now'}
-                    </span>
-                    <span className="shrink-0 text-muted-foreground">
-                      {RUN_STATUS_LABELS[run.status]}
-                    </span>
-                  </span>
-                  <span className="text-[11px] tabular-nums text-muted-foreground">
-                    Round {progress.round} · {progress.new} new
-                  </span>
-                </button>
-              )
-            })}
-        </div>
-        {!loading && !error && <AngleTable angles={angles} />}
+    <div data-run-history-panel="" className="px-5 pb-4 pt-3.5">
+      <div className="-ml-2 flex items-center gap-2">
+        {onBack && (
+          <button type="button" aria-label="Back" onClick={onBack} className="grid size-7 place-items-center rounded-full text-muted-foreground outline-none hover:bg-foreground/[0.06] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
+            <ChevronLeft className="size-4" />
+          </button>
+        )}
+        <p className="text-sm font-semibold">Past searches</p>
+      </div>
+      <div className="-mx-2 max-h-72 overflow-y-auto">
+        {error ? (
+          <p role="alert" className="px-2 py-2 text-[13px] text-muted-foreground">{error}</p>
+        ) : searches === null ? (
+          <Loader2 role="status" aria-label="Loading" className="m-2 size-4 animate-spin text-muted-foreground" />
+        ) : searches.length === 0 ? (
+          <p className="px-2 py-2 text-[13px] text-muted-foreground">This list hasn’t been searched yet.</p>
+        ) : (
+          searches.map((search) => {
+            const first = search.runs[search.runs.length - 1]
+            return (
+              <button
+                key={search.id}
+                type="button"
+                onClick={() => onOpenSearch?.(search)}
+                className="flex w-full items-center gap-3 rounded-lg px-2 py-1.5 text-left outline-none transition-colors hover:bg-foreground/[0.05] focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-[13px] leading-[18px]">{searchResult(search)}</span>
+                  <span className="block text-xs leading-[17px] text-muted-foreground">{searchedWhen(first.started_at ?? first.created_at)}</span>
+                </span>
+                <span className="text-[13px] tabular-nums text-muted-foreground">{dollars(search.runs.reduce((sum, r) => sum + Number(r.spent_dollars || 0), 0))}</span>
+              </button>
+            )
+          })
+        )}
+      </div>
+      <WhatWorked angles={angles} />
     </div>
   )
 }

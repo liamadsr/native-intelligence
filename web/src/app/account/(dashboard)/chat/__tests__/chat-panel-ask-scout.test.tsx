@@ -88,7 +88,7 @@ import {
   askAboutList,
   buildAskAboutListHint,
   type ProspectingAskDetail,
-} from '../../prospecting/start-event'
+} from '../../prospecting/chat-events'
 import type { ProspectingSelectionSnapshot } from '../../prospecting/selection-context'
 
 const PROSPECT_LIST_SKILL = {

@@ -11,7 +11,7 @@
 import { describe, it, expect } from 'vitest'
 import { TOOL_CATEGORIES } from '@/lib/ai/tool-registry'
 import { FEATURES } from '@/lib/editions/manifest'
-import { PROSPECT_LIST_SKILL_SLUG } from '@/app/account/(dashboard)/prospecting/start-event'
+import { PROSPECT_LIST_SKILL_SLUG } from '@/app/account/(dashboard)/prospecting/chat-events'
 import { estimateTokens } from '../memory'
 import { PACKS, playbookSlug } from '../registry'
 import { allSeededSkills, allShippedSkills, readMigration, seededSkills } from './playbook-seeds'

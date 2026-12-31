@@ -80,11 +80,14 @@ import { PropertyGroup } from '@/components/views/property-group'
 import { usePropertiesVisible } from '@/components/views/use-properties-visible'
 import { WindowProperties, WindowActions } from '@/components/views/window-properties'
 import { DETAIL_TAB_ROW, DetailTabs } from '@/components/views/page-tabs'
+import { ESTIMATED_ACCOUNT_CARD_DOLLARS, ESTIMATED_PEOPLE_CALL_DOLLARS } from '@/lib/prospecting/spend'
+import { NEEDS_CHECK_TEXT, dollars, type Noun } from '@/lib/prospecting/words'
 import { cn } from '@/lib/utils'
 import type { DetailField } from '@/lib/crm/enrichment-details'
 import {
   buildProspectDetails,
   candidateOf,
+  entrySources,
   personRelevance,
   prospectFacts,
   researchValue,
@@ -127,22 +130,6 @@ import { NO_EMAIL_REASON, sequencedLabel, sequencedTitle } from './ui-helpers'
  * Marsh case: a plausible person whose employer we could not confirm, which is
  * why those rows are excluded from bulk save and need a per-row look.
  */
-const IDENTITY_STATE_LABELS: Record<string, string> = {
-  anchored: 'Verified at this company',
-  needs_review: 'Employer not confirmed',
-  resolved: 'Resolved',
-  unresolved: 'Unresolved',
-}
-
-/** Where this candidate came from, in words. `result_entity` rows were lifted
- *  free from Exa's `results[].entities[]` and were never synthesized against
- *  the ICP — which is exactly why their description is not a rationale. */
-const FOUND_VIA_LABELS: Record<string, string> = {
-  synthesized: 'Found by ICP search',
-  result_entity: 'Lifted from a search result',
-}
-
-/** For comparing two sentences that may differ only in spacing or a stop. */
 function normalise(text: string): string {
   return text.trim().replace(/\s+/g, ' ').replace(/\.$/, '').toLowerCase()
 }
@@ -154,18 +141,12 @@ function normalise(text: string): string {
  * published, and the sidebar must not claim otherwise.
  */
 function stageText(entry: ProspectListEntryRow): string {
-  switch (entry.stage) {
-    case 'dismissed': {
-      const reason = entry.dismissed_reason ? DISMISS_REASON_LABELS[entry.dismissed_reason] : null
-      return reason ? `Dismissed · ${reason}` : 'Dismissed'
-    }
-    case 'saved':
-      return entry.published_at ? 'In your CRM' : 'On the list'
-    case 'shortlisted':
-      return 'Shortlisted'
-    default:
-      return 'Discovered'
+  if (entry.stage === 'dismissed') {
+    const reason = entry.dismissed_reason ? DISMISS_REASON_LABELS[entry.dismissed_reason] : null
+    return reason ? `Dismissed: ${reason.toLowerCase()}` : 'Dismissed'
   }
+  if (entry.stage === 'saved') return entry.published_at ? 'In your Contacts' : 'Saved on this list'
+  return 'New'
 }
 
 // ============================================================
@@ -211,6 +192,12 @@ export interface EntryPanelProps {
   parentName?: string | null
   /** Save-then-enroll (§8). People only; a company has no contact to enroll. */
   onAddToSequence?: () => void
+  /** Opens the Contacts record this one became. */
+  onOpenInContacts?: () => void
+  /** What this list calls its businesses. */
+  noun?: Noun
+  /** People searches that cost nothing (their own plan). */
+  free?: boolean
   /** This person's DERIVED sequence membership, when they are saved and in
    *  one. Never a column — see `ui-helpers.sequencedLabel`. */
   sequenced?: SequencedState | null
@@ -390,46 +377,13 @@ function InfoRow({
 
 const ROW_ICON = 'h-4 w-4 shrink-0 text-muted-foreground'
 
-/**
- * The CRM sidebar's Enrichment group, for a candidate: when the profile ran,
- * how many pages it read, and the way to the Details tab. The status line is
- * the Details tab's own, so the two never disagree about the state.
- */
-function ResearchGroup({
-  model,
-  enriching,
-  subject,
-  onViewDetails,
-}: {
-  model: ProspectDetailsModel
-  enriching: boolean
-  subject: string
-  onViewDetails: () => void
-}) {
-  const hasAnything =
-    model.fieldCount > 0 || model.unverified.length > 0 || model.sources.length > 0
-  return (
-    <PropertyGroup title="Research">
-      <div className="space-y-2.5 px-2 pt-0.5">
-        <DetailsStatusLine model={model} enriching={enriching} subject={subject} />
-        {hasAnything && (
-          <button
-            type="button"
-            onClick={onViewDetails}
-            className="inline-flex items-center gap-1 text-xs text-foreground underline-offset-2 hover:underline"
-          >
-            View details
-            <ArrowRight className="h-3 w-3" />
-          </button>
-        )}
-      </div>
-    </PropertyGroup>
-  )
-}
 
 // ============================================================
 // Company
 // ============================================================
+
+const VERB = 'h-8 gap-1.5 rounded-full px-3 text-[13px]'
+const VERB_MAIN = 'h-8 gap-1.5 rounded-full px-3.5 text-[13px]'
 
 const COMPANY_TABS = ['overview', 'details', 'people'] as const
 type CompanyTab = (typeof COMPANY_TABS)[number]
@@ -474,6 +428,9 @@ function CompanyEntryPanel({
   onOpenPerson,
   lookupEntry,
   onOpenEntry,
+  onOpenInContacts,
+  noun,
+  free = false,
 }: EntryPanelProps) {
   const [tab, setTab] = useState<CompanyTab>('overview')
   const candidate = candidateOf(entry)
@@ -513,73 +470,44 @@ function CompanyEntryPanel({
     Boolean(facts.website || facts.industry || facts.employees || facts.headquarters) ||
     Boolean(facts.founded || facts.fundingStage || facts.totalRaised)
 
+  const inContacts = saved && Boolean(entry.published_at)
   const verbs = (
     <>
       {onFindPeople && canAct && (
         <PreferenceActionButton
           variant="ghost"
           size="sm"
-          className="h-7 gap-1.5 text-xs"
+          className={VERB}
           onClick={onFindPeople}
           disabled={busy || findingPeople}
-          title="Find decision makers at this company"
         >
-          {findingPeople ? (
-            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-          ) : (
-            <Users className="h-3.5 w-3.5" />
-          )}
-          {findingPeople ? 'Finding people…' : 'Find people'}
+          <Users className="h-3.5 w-3.5" />
+          {findingPeople
+            ? 'Looking for people'
+            : `${people.length > 0 ? 'Find more people' : 'Find people'}${free ? '' : `, about ${dollars(ESTIMATED_PEOPLE_CALL_DOLLARS)}`}`}
         </PreferenceActionButton>
       )}
-      {/* The panel's twin of the row's Enrich button, shown until the
-          company has a score. A dismissed or domain-less company has
-          nothing to enrich for (the card anchors on the domain). */}
       {onProfile && !scored && canAct && (
-        <PreferenceActionButton
-          variant="ghost"
-          size="sm"
-          className="h-7 gap-1.5 text-xs"
-          onClick={onProfile}
-          disabled={busy || researching}
-          title="Run the full profile for this company and score it"
-        >
-          {researching ? (
-            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-          ) : (
-            <Sparkles className="h-3.5 w-3.5" />
-          )}
-          {researching ? 'Enriching…' : 'Enrich'}
+        <PreferenceActionButton variant="ghost" size="sm" className={VERB} onClick={onProfile} disabled={busy || researching}>
+          <Sparkles className="h-3.5 w-3.5" />
+          {researching ? 'Scoring' : `Score${free ? '' : `, about ${dollars(ESTIMATED_ACCOUNT_CARD_DOLLARS)}`}`}
         </PreferenceActionButton>
       )}
-      {((onFindPeople && canAct) || (onProfile && !scored && canAct)) && <VerbDivider />}
-      <PreferenceActionButton
-        variant="ghost"
-        size="sm"
-        className="h-7 text-xs"
-        onClick={onDismiss}
-        disabled={busy || dismissed}
-      >
-        {dismissed ? 'Dismissed' : 'Dismiss'}
-      </PreferenceActionButton>
-      <PreferenceActionButton
-        size="sm"
-        className="h-7 text-xs"
-        onClick={() => onSave()}
-        disabled={busy || saved || unresolved}
-        title={
-          saved
-            ? entry.published_at
-              ? 'On the list and in your CRM'
-              : 'On the list — reaches your CRM when the list is published'
-            : 'Keep this company (and the people found at it) on the list'
-        }
-      >
-        {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-        {/* SAVE keeps the company on the list; the CRM row appears when the
-            list is published (migration 259). */}
-        {saved ? (entry.published_at ? 'In your CRM' : 'On the list') : 'Save to list'}
-      </PreferenceActionButton>
+      {!dismissed && (
+        <PreferenceActionButton variant="ghost" size="sm" className={VERB} onClick={onDismiss} disabled={busy}>
+          Dismiss
+        </PreferenceActionButton>
+      )}
+      {inContacts && onOpenInContacts ? (
+        <PreferenceActionButton variant="secondary" size="sm" className={VERB_MAIN} onClick={onOpenInContacts}>
+          <Building2 className="h-3.5 w-3.5" />
+          Open in Contacts
+        </PreferenceActionButton>
+      ) : (
+        <PreferenceActionButton size="sm" className={VERB_MAIN} onClick={() => onSave()} disabled={busy || saved || unresolved}>
+          {saved ? (inContacts ? 'In Contacts' : 'Saved') : 'Save'}
+        </PreferenceActionButton>
+      )}
     </>
   )
 
@@ -651,23 +579,18 @@ function CompanyEntryPanel({
             />
           </>
         ) : (
-          <p className="px-2 text-xs text-muted-foreground">Nothing known yet.</p>
+          <p className="px-2 text-xs text-muted-foreground">I haven’t read its site yet.</p>
         )}
       </PropertyGroup>
 
       {/* Per-list facts that never reach the CRM record: where this
           candidate stands on the list and how it got here. */}
-      <PropertyGroup title="Prospecting">
+      <PropertyGroup title="On this list">
         <InfoRow icon={<Telescope className={ROW_ICON} />} muted={false}>
           {stageText(entry)}
         </InfoRow>
-        {(candidate.found_via || entry.discovery_angle) && (
-          <InfoRow icon={<Search className={ROW_ICON} />}>
-            {candidate.found_via
-              ? (FOUND_VIA_LABELS[candidate.found_via] ?? candidate.found_via)
-              : 'Found'}
-            {entry.discovery_angle ? ` · ${entry.discovery_angle}` : ''}
-          </InfoRow>
+        {entry.discovery_angle && (
+          <InfoRow icon={<Search className={ROW_ICON} />}>{`Found by searching “${entry.discovery_angle}”`}</InfoRow>
         )}
         {exaHref && (
           <InfoRow icon={<ExternalLink className={ROW_ICON} />}>
@@ -676,7 +599,7 @@ function CompanyEntryPanel({
               target="_blank"
               rel="noopener noreferrer"
               className="hover:text-foreground hover:underline"
-              title="This candidate on Exa"
+              title="This business on Exa"
             >
               View on Exa
             </a>
@@ -684,12 +607,6 @@ function CompanyEntryPanel({
         )}
       </PropertyGroup>
 
-      <ResearchGroup
-        model={model}
-        enriching={researching}
-        subject={scope}
-        onViewDetails={() => setTab('details')}
-      />
     </>
   )
 
@@ -705,125 +622,55 @@ function CompanyEntryPanel({
     >
       {tab === 'overview' && (
         <ScrollArea className="h-full">
-          <div className="space-y-5 px-8 pb-10">
-            {/* Favicon + name + the verdict, where the CRM puts its logo,
-                name and Enriched badge. */}
-            <div className="pb-2 pt-6">
-              <div className="flex items-center gap-3">
-                <CompanyGlyph domain={domain} />
-                <div className="group/row flex min-w-0 flex-1 items-center gap-1">
-                  <h1 className="min-w-0 truncate text-lg font-semibold">{displayName}</h1>
+          <div className="space-y-7 px-8 pb-10">
+            <div className="flex items-center gap-3.5 pt-6">
+              <CompanyGlyph domain={domain} />
+              <div className="min-w-0 flex-1">
+                <div className="group/row flex min-w-0 items-center gap-1">
+                  <h1 className="min-w-0 truncate text-xl font-semibold leading-7">{displayName}</h1>
                   <CopyValueButton value={displayName} label="name" />
                 </div>
-                <FitScore score={entry.fit_score} />
+                {description && <p className="line-clamp-2 text-sm leading-5 text-muted-foreground">{description}</p>}
               </div>
-              {/* No domain line under the name: the domain is the first row
-                  of the Properties sidebar, as it is on the CRM company
-                  panel, and printing it here too was the same link twice
-                  (Liam, 2026-09-07: "let's remove this one"). */}
+              <FitScore score={entry.fit_score} />
             </div>
+            {unresolved && <p className="text-sm text-muted-foreground">I couldn’t find a website for this one, so there’s nothing to read or save yet.</p>}
 
-            {/* Description — the company's own blurb, never a rationale. */}
-            {description && (
-              <div className="space-y-2">
-                <Label className="text-xs text-muted-foreground">Description</Label>
-                <p className="px-2 text-sm leading-relaxed">{description}</p>
-              </div>
-            )}
-            {unresolved && (
-              <p className="px-2 text-xs leading-relaxed text-muted-foreground">
-                We could not resolve a website for this candidate, so there is nothing to
-                research or save yet.
+            <section className="space-y-1">
+              <h2 className={PART}>{typeof entry.fit_score === 'number' && entry.fit_score < 40 ? 'Why it’s a weak fit' : 'Why it fits'}</h2>
+              <p className={cn('text-[15px] leading-[23px]', !entry.fit_rationale && 'text-muted-foreground')}>
+                {entry.fit_rationale || (researching ? 'I’m reading its site now. The score comes when I’m done.' : scored ? 'There’s no reason saved with this score.' : 'It has no score yet.')}
               </p>
-            )}
-
-            {/* ── Match ──
-                The full profile's verdict: the paragraph behind the score in
-                the header, and the page that surfaced the company. Until the
-                company is enriched there is no score (discovery does not
-                score; fit.ts), only discovery's why-match sentence, and the
-                block says so instead of guessing. */}
-            <section className="space-y-2">
-              <div className="flex items-baseline gap-2">
-                <p className="text-sm font-medium">Match</p>
-                {word && <span className="text-xs text-muted-foreground">{word}</span>}
-              </div>
-              <div className="space-y-1.5 px-2">
-                {entry.fit_rationale ? (
-                  <p className="text-sm leading-relaxed">{entry.fit_rationale}</p>
-                ) : (
-                  <p className="text-sm text-muted-foreground">
-                    {scored ? 'No rationale was recorded for this score.' : 'Not scored yet.'}
-                  </p>
-                )}
-                {evidenceUrl && (
-                  <a
-                    data-prospect-citation
-                    href={evidenceUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground hover:underline"
-                  >
-                    {/* The honest wording: this is the page that surfaced the
-                        company (or its own site, after the profile), not a
-                        citation for any single claim. */}
-                    Surfaced by {evidenceHost ?? evidenceUrl}
-                    <ExternalLink className="h-2.5 w-2.5 shrink-0" />
-                  </a>
-                )}
-                {!scored && !dismissed && (
-                  <p data-prospect-enrich-hint className="text-xs text-muted-foreground">
-                    {researching
-                      ? 'Enriching now — the score lands when the profile finishes.'
-                      : 'Enrich this company to get its full profile and a score.'}
-                  </p>
-                )}
-              </div>
+              {evidenceUrl && <SourceLink url={evidenceUrl} title={entrySources(entry).find((s) => s.url === evidenceUrl)?.title ?? null} mark />}
             </section>
 
-            {/* Signals — the one research section a seller reads first, so
-                it is on the overview as well as under Details. */}
-            {signals && <DetailSectionView section={signals} />}
+            {signals && signals.fields.length > 0 && (
+              <section className="space-y-1">
+                <h2 className={PART}>{signals.title}</h2>
+                {signals.fields.map((field) => (
+                  <div key={field.key} className="space-y-1">
+                    <p className="text-[15px] leading-[23px]">{field.value}</p>
+                    {field.sourceUrl && <SourceLink url={field.sourceUrl} title={field.sourceTitle} />}
+                  </div>
+                ))}
+              </section>
+            )}
 
-            {/* People found here — the CRM's Recent Captures slot. */}
-            <section className="space-y-2">
+            <section className="space-y-1.5">
               <div className="flex items-baseline justify-between gap-2">
-                <p className="text-sm font-medium">
-                  People
-                  {people.length > 0 && (
-                    <span className="ml-1.5 text-xs font-normal text-muted-foreground">
-                      {people.length}
-                    </span>
-                  )}
-                </p>
+                <h2 className={PART}>People</h2>
                 {people.length > 5 && (
-                  <button
-                    type="button"
-                    onClick={() => setTab('people')}
-                    className="text-xs text-muted-foreground hover:text-foreground"
-                  >
-                    View all
+                  <button type="button" onClick={() => setTab('people')} className="text-[13px] text-muted-foreground hover:text-foreground">
+                    See all {people.length}
                   </button>
                 )}
               </div>
-              {people.length === 0 ? (
-                findingPeople ? (
-                  <p className="px-2 text-xs text-muted-foreground">Searching for people…</p>
-                ) : knownOnly && peopleSearch ? (
-                  <KnownPeopleNote
-                    search={peopleSearch}
-                    lookupEntry={lookupEntry}
-                    onOpenEntry={onOpenEntry}
-                  />
-                ) : (
-                  <p className="px-2 text-xs text-muted-foreground">No people found yet.</p>
-                )
+              {people.length > 0 ? (
+                people.slice(0, 5).map((person) => <PersonRow key={person.id} person={person} onOpen={onOpenPerson} noun={noun} />)
+              ) : knownOnly && peopleSearch && !findingPeople ? (
+                <KnownPeopleNote search={peopleSearch} lookupEntry={lookupEntry} onOpenEntry={onOpenEntry} />
               ) : (
-                <div className="space-y-0.5">
-                  {people.slice(0, 5).map((person) => (
-                    <PersonRow key={person.id} person={person} onOpen={onOpenPerson} />
-                  ))}
-                </div>
+                <p className="text-sm text-muted-foreground">{findingPeople ? 'I’m looking for people now.' : 'None found yet.'}</p>
               )}
             </section>
           </div>
@@ -840,59 +687,23 @@ function CompanyEntryPanel({
         <ScrollArea className="h-full">
           <div className="space-y-4 px-8 pb-10 pt-6">
             {people.length === 0 ? (
-              <div className="flex items-start gap-3 rounded-lg border border-dashed border-border p-5">
-                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
-                  <Users className="h-4 w-4" />
-                </div>
-                <div className="min-w-0 flex-1 space-y-1">
-                  <p className="text-sm font-medium">
-                    {findingPeople
-                      ? 'Searching for people…'
-                      : knownOnly && peopleSearch
-                        ? knownPeopleSummary(peopleSearch)
-                        : 'No people found yet'}
-                  </p>
-                  {!findingPeople && knownOnly && peopleSearch ? (
-                    <>
-                      <KnownPeopleNote
-                        search={peopleSearch}
-                        lookupEntry={lookupEntry}
-                        onOpenEntry={onOpenEntry}
-                        bare
-                      />
-                      {onFindPeople && canAct && (
-                        <p className="text-xs leading-relaxed text-muted-foreground">
-                          Searching again finds the same people, and costs the same.
-                        </p>
-                      )}
-                    </>
-                  ) : (
-                    <p className="text-xs leading-relaxed text-muted-foreground">
-                      {findingPeople
-                        ? `Looking for decision makers at ${displayName} now — they appear here as they are found.`
-                        : onFindPeople && canAct
-                          ? `Find the decision makers at ${displayName}, anchored to its own site.`
-                          : `Nobody has been searched for at ${displayName}.`}
-                    </p>
-                  )}
-                  {onFindPeople && canAct && !findingPeople && (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="mt-2 h-7 gap-1.5 text-xs"
-                      onClick={onFindPeople}
-                      disabled={busy}
-                    >
-                      <Users className="h-3.5 w-3.5" />
-                      Find people
-                    </Button>
-                  )}
-                </div>
+              <div className="space-y-2 text-sm text-muted-foreground">
+                {findingPeople ? (
+                  <p>I’m looking for people at {displayName} now. They show up here as I find them.</p>
+                ) : knownOnly && peopleSearch ? (
+                  <>
+                    <p className="font-medium text-foreground">{knownPeopleSummary(peopleSearch)}</p>
+                    <KnownPeopleNote search={peopleSearch} lookupEntry={lookupEntry} onOpenEntry={onOpenEntry} bare />
+                    <p>Looking again finds the same people{free ? '' : ' and costs the same'}.</p>
+                  </>
+                ) : (
+                  <p>{peopleSearch ? `I looked and found no one at ${displayName}.` : `I haven’t looked for people at ${displayName} yet.`}</p>
+                )}
               </div>
             ) : (
               <div className="space-y-0.5">
                 {people.map((person) => (
-                  <PersonRow key={person.id} person={person} onOpen={onOpenPerson} />
+                  <PersonRow key={person.id} person={person} onOpen={onOpenPerson} noun={noun} />
                 ))}
               </div>
             )}
@@ -920,21 +731,24 @@ function ProspectDetailsTab({
   const hasAnything = model.fieldCount > 0 || model.unverified.length > 0
   return (
     <div className="space-y-7 px-8 pb-10 pt-6">
-      <DetailsStatusLine model={model} enriching={enriching} subject={scope} />
+      <p className="text-sm text-muted-foreground">
+        {enriching
+          ? 'I’m reading its site now.'
+          : model.enrichedAt
+            ? `Read ${daysAgo(model.enrichedAt)}${model.sources.length > 0 ? ` from ${model.sources.length} ${model.sources.length === 1 ? 'page' : 'pages'}` : ''}.`
+            : hasAnything
+              ? 'This is from the search. I haven’t read its site yet.'
+              : 'I haven’t read its site yet.'}
+      </p>
       {!hasAnything ? (
-        <DetailsEmptyState
-          foundNothing={model.status === 'enriched'}
-          sources={model.sources}
-          fills="size, headquarters, funding, leadership, products and signals"
-          scope={scope}
-        />
+        model.status === 'enriched' && !enriching && <p className="text-sm">I read it and found nothing I could be sure was about {scope}.</p>
       ) : (
         <>
           {model.sections.map((section) => (
             <DetailSectionView key={section.key} section={section} />
           ))}
-          <UnverifiedGroup fields={model.unverified} scope={scope} />
-          <SourcesList sources={model.sources} />
+          <UnverifiedGroup fields={model.unverified} scope={scope} title={`${model.unverified.length} ${model.unverified.length === 1 ? 'thing' : 'things'} I couldn’t confirm`} />
+          <SourcesList sources={model.sources} title="Read from" />
         </>
       )}
     </div>
@@ -1014,51 +828,79 @@ function KnownPeopleNote({
 function PersonRow({
   person,
   onOpen,
+  noun,
 }: {
   person: ProspectListEntryRow
   onOpen?: (person: ProspectListEntryRow) => void
+  noun?: Noun
 }) {
   const candidate = candidateOf(person)
   const name = candidate.name?.trim() || candidate.title?.trim() || person.candidate_key
   const email = candidate.email?.trim() ?? ''
-  const needsReview = person.identity_state === 'needs_review'
+  const fact =
+    person.stage === 'dismissed'
+      ? 'Dismissed'
+      : person.identity_state === 'needs_review'
+        ? `Check the ${noun?.one ?? 'business'}`
+        : person.published_at
+          ? 'In Contacts'
+          : email
+            ? 'Email found'
+            : 'No email'
   return (
     <button
       type="button"
       data-prospect-person-row={person.id}
       onClick={() => onOpen?.(person)}
       disabled={!onOpen}
-      className="group/row flex w-full items-center gap-3 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-muted/50 disabled:cursor-default disabled:hover:bg-transparent"
+      className="-mx-2 flex w-[calc(100%+1rem)] items-center gap-3 rounded-lg px-2 py-2 text-left outline-none transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:hover:bg-transparent"
     >
-      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-medium text-primary">
-        {name.charAt(0).toUpperCase()}
-      </span>
+      <Initials name={name} />
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-sm">{name}</span>
-        {candidate.title && (
-          <span className="block truncate text-xs text-muted-foreground">{candidate.title}</span>
-        )}
+        <span className="block truncate text-[15px] font-medium leading-5">{name}</span>
+        {candidate.title && <span className="block truncate text-[13px] text-muted-foreground">{candidate.title}</span>}
       </span>
-      {email && (
-        <span
-          aria-hidden="true"
-          title={email}
-          className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500"
-        />
-      )}
-      <span className="shrink-0 text-[10px] text-muted-foreground">
-        {person.stage === 'dismissed'
-          ? 'Dismissed'
-          : needsReview
-            ? 'Needs review'
-            : person.stage === 'saved'
-              ? person.published_at
-                ? 'In your CRM'
-                : 'On the list'
-              : 'Verified'}
+      <span title={email || undefined} className="shrink-0 text-[13px] text-muted-foreground">
+        {fact}
       </span>
     </button>
   )
+}
+
+const PART = 'text-[15px] font-semibold leading-6'
+
+function Initials({ name, large = false }: { name: string; large?: boolean }) {
+  return (
+    <span
+      aria-hidden
+      className={cn('flex shrink-0 items-center justify-center rounded-full bg-foreground/[0.07] font-medium dark:bg-foreground/[0.13]', large ? 'size-11 text-sm' : 'size-8 text-[11px]')}
+    >
+      {name.split(' ').map((word) => word[0]).filter(Boolean).slice(0, 2).join('').toUpperCase()}
+    </span>
+  )
+}
+
+/** The page a claim came from. */
+function SourceLink({ url, title, mark = false }: { url: string; title: string | null; mark?: boolean }) {
+  const host = hostOf(url) ?? url
+  return (
+    <a
+      {...(mark ? { 'data-prospect-citation': '' } : {})}
+      href={url}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="inline-flex max-w-full items-center gap-2 text-[13px] hover:underline"
+    >
+      <ExternalLink aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+      <span className="truncate">{title || host}</span>
+      {title && <span className="shrink-0 text-muted-foreground">{host}</span>}
+    </a>
+  )
+}
+
+function daysAgo(iso: string): string {
+  const days = Math.floor((Date.now() - new Date(iso).getTime()) / 86_400_000)
+  return !Number.isFinite(days) || days <= 0 ? 'today' : days === 1 ? 'yesterday' : `${days} days ago`
 }
 
 // ============================================================
@@ -1100,6 +942,8 @@ function PersonPanel({
   parentName,
   onAddToSequence,
   sequenced,
+  onOpenInContacts,
+  noun,
 }: EntryPanelProps) {
   const [tab, setTab] = useState<PersonTab>('overview')
   /** The two-click gate for an unconfirmed employer — see the header. */
@@ -1160,79 +1004,47 @@ function PersonPanel({
     )
   ) : null
 
+  const heldBack = needsReview && saved && !published
+  const canSequence = Boolean(onAddToSequence) && !sequenced && !dismissed
   const verbs = (
     <>
-      {/* Publish-then-enroll. Hidden once they are already in a sequence
-          (re-enrolling is a Sequences-page decision, not a triage one) and
-          disabled with the reason when there is no address to send to. */}
-      {onAddToSequence && !sequenced && (
-        <PreferenceActionButton
-          variant="ghost"
-          size="sm"
-          className="h-7 gap-1.5 text-xs"
-          disabled={busy || dismissed || !email}
-          title={email ? 'Publish to your CRM, then add to a sequence' : NO_EMAIL_REASON}
-          onClick={onAddToSequence}
-        >
+      {!dismissed && (
+        <PreferenceActionButton variant="ghost" size="sm" className={VERB} onClick={onDismiss} disabled={busy}>
+          Dismiss
+        </PreferenceActionButton>
+      )}
+      {!saved && !dismissed && (
+        <PreferenceActionButton variant="secondary" size="sm" className={VERB_MAIN} disabled={busy} onClick={() => onSave()}>
+          Save
+        </PreferenceActionButton>
+      )}
+      {published && onOpenInContacts && (
+        <PreferenceActionButton variant="secondary" size="sm" className={VERB_MAIN} onClick={onOpenInContacts}>
+          <UserRound className="h-3.5 w-3.5" />
+          Open in Contacts
+        </PreferenceActionButton>
+      )}
+      {heldBack && !confirming && (
+        <PreferenceActionButton variant="secondary" size="sm" className={VERB_MAIN} disabled={busy} onClick={() => setConfirming(true)}>
+          Add anyway
+        </PreferenceActionButton>
+      )}
+      {canSequence && (
+        <PreferenceActionButton size="sm" className={VERB_MAIN} disabled={busy || !email} title={email ? undefined : NO_EMAIL_REASON} onClick={onAddToSequence}>
           <Send className="h-3.5 w-3.5" />
-          Add to sequence
+          Add to a sequence
         </PreferenceActionButton>
       )}
-      {/* THE NAMESAKE GATE'S ESCAPE HATCH — asked once someone has looked at
-          the Identity block: publish this one anyway? */}
-      {needsReview && saved && !published && !confirming && (
-        <PreferenceActionButton
-          variant="outline"
-          size="sm"
-          className="h-7 text-xs"
-          disabled={busy}
-          title="The list publish held this person back — write them to your CRM anyway"
-          onClick={() => setConfirming(true)}
-        >
-          Publish anyway
-        </PreferenceActionButton>
-      )}
-      {(onAddToSequence && !sequenced) || (needsReview && saved && !published && !confirming) ? (
-        <VerbDivider />
-      ) : null}
-      <PreferenceActionButton
-        variant="ghost"
-        size="sm"
-        className="h-7 text-xs"
-        onClick={onDismiss}
-        disabled={busy || dismissed}
-      >
-        {dismissed ? 'Dismissed' : 'Dismiss'}
-      </PreferenceActionButton>
-      <PreferenceActionButton
-        size="sm"
-        className="h-7 text-xs"
-        disabled={busy || saved || dismissed}
-        title={
-          saved
-            ? published
-              ? 'On the list and in your CRM'
-              : 'On the list — reaches your CRM when the list is published'
-            : 'Keep this person (and their company) on the list'
-        }
-        onClick={() => onSave()}
-      >
-        {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-        {saved ? (published ? 'In your CRM' : 'On the list') : 'Save to list'}
-      </PreferenceActionButton>
     </>
   )
 
-  /** THE CONFIRM LINE, as a band under the toolbar rather than a dialog: the
-   *  evidence for the judgement is the Identity block directly beneath, and
-   *  a modal would cover the one thing the user needs to read to answer. */
   const notice = confirming && needsReview && saved && !published ? (
     <div
       data-unverified-confirm
       className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-border bg-amber-500/[0.06] px-5 py-2"
     >
       <p className="min-w-0 flex-1 text-xs leading-snug">
-        {`This person could not be verified at ${company || 'this company'}. Publish anyway?`}
+        {NEEDS_CHECK_TEXT}
       </p>
       <div className="flex items-center gap-1">
         <Button
@@ -1254,7 +1066,7 @@ function PersonPanel({
           }}
         >
           {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-          Publish anyway
+          Add to Contacts
         </Button>
       </div>
     </div>
@@ -1306,18 +1118,10 @@ function PersonPanel({
         )}
       </PropertyGroup>
 
-      <PropertyGroup title="Prospecting">
+      <PropertyGroup title="On this list">
         <InfoRow icon={<Telescope className={ROW_ICON} />} muted={false}>
           {stageText(entry)}
         </InfoRow>
-        {candidate.found_via && (
-          <InfoRow icon={<Search className={ROW_ICON} />}>
-            {FOUND_VIA_LABELS[candidate.found_via] ?? candidate.found_via}
-          </InfoRow>
-        )}
-        {/* DERIVED from `sequence_enrollment` at read time (§8) — there is no
-            `stage='contacted'` and nothing cached on the entry, so this cannot
-            claim a membership that a sequence edit elsewhere has ended. */}
         {sequenced && (
           <InfoRow icon={<Send className={ROW_ICON} />}>
             <span
@@ -1350,86 +1154,59 @@ function PersonPanel({
     >
       {tab === 'overview' && (
         <ScrollArea className="h-full">
-          <div className="space-y-5 px-8 pb-10">
-            {/* Avatar + name + the identity chip, where the contact panel
-                puts its avatar, name and Enriched badge. */}
-            <div className="pb-2 pt-6">
-              <div className="flex items-center gap-3">
-                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary/10 text-base font-medium text-primary">
-                  {displayName.charAt(0).toUpperCase()}
-                </div>
-                <div className="group/row flex min-w-0 flex-1 items-center gap-1">
-                  <h1 className="min-w-0 truncate text-lg font-semibold">{displayName}</h1>
+          <div className="space-y-7 px-8 pb-10">
+            <div className="flex items-center gap-3.5 pt-6">
+              <Initials name={displayName} large />
+              <div className="min-w-0 flex-1">
+                <div className="group/row flex min-w-0 items-center gap-1">
+                  <h1 className="min-w-0 truncate text-xl font-semibold leading-7">{displayName}</h1>
                   <CopyValueButton value={displayName} label="name" />
                 </div>
-                <span
-                  data-prospect-identity={entry.identity_state}
-                  className={cn(
-                    'inline-flex h-6 shrink-0 items-center gap-1 rounded-full border px-2 text-[11px] font-medium',
-                    needsReview
-                      ? 'border-amber-500/40 bg-amber-500/10 text-amber-600 dark:text-amber-400'
-                      : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400',
-                  )}
-                >
-                  {needsReview ? (
-                    <CircleDashed className="h-3 w-3" />
-                  ) : (
-                    <BadgeCheck className="h-3 w-3" />
-                  )}
-                  {needsReview ? 'Needs review' : 'Verified'}
-                </span>
+                {(title || companyNode) && (
+                  <p className="flex min-w-0 items-baseline gap-1 text-sm text-muted-foreground">
+                    {title && <span className="min-w-0 truncate">{title}</span>}
+                    {title && companyNode && <span>at</span>}
+                    {companyNode}
+                  </p>
+                )}
               </div>
-              {(title || company) && (
-                <div className="mt-1.5 flex min-w-0 items-center gap-1.5 pl-[52px] text-xs text-muted-foreground">
-                  {title && <span className="min-w-0 truncate">{title}</span>}
-                  {title && companyNode && <span>·</span>}
-                  {companyNode}
-                </div>
-              )}
             </div>
 
-            {showDescription && (
-              <div className="space-y-2">
-                <Label className="text-xs text-muted-foreground">Description</Label>
-                <p className="px-2 text-sm leading-relaxed">{description}</p>
-              </div>
-            )}
-
-            {/* ── Identity ──
-                What the match block is for a company, this is for a person:
-                the one judgement the stage can get wrong, stated with the
-                mechanism behind it rather than as a bare chip. */}
-            <section className="space-y-2">
-              <p className="text-sm font-medium">Identity</p>
-              <div className="flex items-start gap-2 px-2">
-                <span
-                  aria-hidden="true"
-                  className={cn(
-                    'mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full',
-                    needsReview ? 'bg-amber-500' : 'bg-emerald-500',
-                  )}
-                />
-                <div className="min-w-0 flex-1 space-y-1">
-                  <p className={cn('text-sm', needsReview && 'text-muted-foreground')}>
-                    {IDENTITY_STATE_LABELS[entry.identity_state] ?? entry.identity_state}
-                  </p>
-                  <p className="text-[11px] leading-snug text-muted-foreground">
-                    {needsReview
-                      ? `Nothing on ${candidate.domain || 'the company site'} confirmed this person works there, so they are held back from bulk save. Check the sources under Details before publishing.`
-                      : `Confirmed from ${candidate.domain || 'the company site'} — the search was restricted to that domain, so a namesake elsewhere could not land here.`}
-                  </p>
-                </div>
-              </div>
-            </section>
-
-            {/* Why this person matters — the people card's own sentence,
-                with its source dot. */}
-            {relevance && (
-              <section className="space-y-1.5">
-                <p className="text-sm font-medium">Relevance</p>
-                <BlockField field={relevance} />
+            {(relevance || showDescription) && (
+              <section className="space-y-1">
+                <h2 className={PART}>Why {displayName.split(' ')[0]}</h2>
+                {relevance && <p className="text-[15px] leading-[23px]">{relevance.value}</p>}
+                {showDescription && <p className="text-[15px] leading-[23px]">{description}</p>}
+                {relevance?.sourceUrl && <SourceLink url={relevance.sourceUrl} title={relevance.sourceTitle} />}
               </section>
             )}
+
+            <section className="space-y-1">
+              <h2 className={PART}>Works there</h2>
+              <p data-prospect-identity={entry.identity_state} className={cn('text-[15px] leading-[23px]', needsReview && 'text-[#8f4f00] dark:text-[#f0b45c]')}>
+                {needsReview ? NEEDS_CHECK_TEXT : entry.identity_state === 'anchored' ? `Yes. Named on the ${noun?.one ?? 'business'}’s own site.` : 'I haven’t confirmed it.'}
+              </p>
+              {model.sources.slice(0, 2).map((source) => (
+                <div key={source.url}>
+                  <SourceLink url={source.url} title={source.title ?? null} />
+                </div>
+              ))}
+            </section>
+
+            <section className="space-y-1">
+              <h2 className={PART}>Email</h2>
+              {email ? (
+                <div className="group/row flex items-center gap-1 text-[15px]">
+                  <span className="w-[146px] shrink-0 text-[13px] text-muted-foreground">Work</span>
+                  <a href={`mailto:${email}`} className="min-w-0 truncate hover:underline">
+                    {email}
+                  </a>
+                  <CopyValueButton value={email} label="email" />
+                </div>
+              ) : (
+                <p className="text-[15px] text-muted-foreground">I didn’t find one.</p>
+              )}
+            </section>
           </div>
         </ScrollArea>
       )}
@@ -1438,14 +1215,14 @@ function PersonPanel({
         <ScrollArea className="h-full">
           <div className="space-y-7 px-8 pb-10 pt-6">
             {!hasDetails ? (
-              <p className="text-sm text-muted-foreground">Nothing beyond the profile itself.</p>
+              <p className="text-sm text-muted-foreground">There’s nothing more than what’s on the first page.</p>
             ) : (
               <>
                 {model.sections.map((section) => (
                   <DetailSectionView key={section.key} section={section} />
                 ))}
-                <UnverifiedGroup fields={model.unverified} scope={scope} />
-                <SourcesList sources={model.sources} />
+                <UnverifiedGroup fields={model.unverified} scope={scope} title={`${model.unverified.length} ${model.unverified.length === 1 ? 'thing' : 'things'} I couldn’t confirm`} />
+                <SourcesList sources={model.sources} title="Read from" />
               </>
             )}
           </div>

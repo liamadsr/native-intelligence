@@ -28,7 +28,11 @@
 
 import { createContext, useContext } from 'react'
 
+import type { Noun } from './words'
+
 export interface ProspectListActivity {
+  /** What this list calls its businesses. Absent away from the list's own page. */
+  noun?: Noun
   /** Any run — discover, profile, people — is live on this list. */
   runLive: boolean
   /** The live run is the profile run: unscored rows are about to be scored. */

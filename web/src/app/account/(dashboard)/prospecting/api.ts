@@ -25,6 +25,9 @@ import type {
 } from '@/lib/prospecting/lists'
 import type { SourceCompanyResolvedBy, SourceCompanyRow } from '@/lib/prospecting/source-company'
 import type { AngleTelemetryRow } from '@/lib/prospecting/telemetry'
+import type { ProspectKinds } from '@/lib/prospecting/kinds-view'
+import type { PressNext } from '@/lib/prospecting/press-view'
+import type { ProspectingReady } from '@/lib/prospecting/ready'
 import type {
   Icp,
   ProspectCandidateOutcome,
@@ -33,6 +36,8 @@ import type {
   ProspectListPurpose,
   ProspectListRow,
   ProspectListEntryRow,
+  PressRequest,
+  ProspectingPressRow,
   ProspectingRunKind,
   ProspectRunCandidateRow,
   ProspectSuppressionSource,
@@ -65,6 +70,10 @@ export interface IcpCardOutcome {
 }
 
 export interface SourcePayload {
+  /** The searches made for this company (lib/prospecting/kinds.ts), or null. */
+  kinds?: ProspectKinds | null
+  /** They were made for an older profile, or never. */
+  kinds_stale?: boolean
   source: SourceCompanyRow | null
   resolved_by: SourceCompanyResolvedBy
   /** One draft per purpose, so the sheet's template switcher never refetches. */
@@ -672,4 +681,61 @@ export async function fetchActiveRuns(): Promise<ActiveRunPayload[]> {
     await fetch('/api/account/prospecting/runs/active'),
   )
   return Array.isArray(body?.runs) ? body.runs : []
+}
+
+// ---------------------------------------------------------------------------
+// Find clients: one press (lib/prospecting/press.ts)
+// ---------------------------------------------------------------------------
+
+/** Whether a press can run, and if not, why. */
+export async function fetchReady(): Promise<ProspectingReady> {
+  return jsonOrThrow<ProspectingReady>(await fetch('/api/account/prospecting/ready'))
+}
+
+export interface PressBody {
+  /** Made once per press: the same key again is the same search. */
+  key: string
+  request?: PressRequest
+  /** A list there is; left out, the press makes one. */
+  list_id?: string
+  /** `continue` does what an unfinished press left. */
+  mode?: 'search' | 'continue'
+  find_people?: boolean
+}
+
+export async function pressFind(body: PressBody): Promise<{ press: ProspectingPressRow; list_id: string; list_name: string }> {
+  return jsonOrThrow(
+    await fetch('/api/account/prospecting/press', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    }),
+  )
+}
+
+export interface PressPayload {
+  press: ProspectingPressRow | null
+  runs: ProspectingRunRow[]
+  next: PressNext | null
+}
+
+export async function fetchPress(by: { listId: string } | { id: string }): Promise<PressPayload> {
+  const qs = 'id' in by ? `id=${encodeURIComponent(by.id)}` : `list_id=${encodeURIComponent(by.listId)}`
+  return jsonOrThrow<PressPayload>(await fetch(`/api/account/prospecting/press?${qs}`))
+}
+
+export async function stopPress(id: string): Promise<void> {
+  await jsonOrThrow<{ status: string }>(await fetch(`/api/account/prospecting/press/${id}/stop`, { method: 'POST' }))
+}
+
+/** Writes the searches for this company, or answers with the ones it has. */
+export async function makeKinds(does?: string): Promise<ProspectKinds | null> {
+  const body = await jsonOrThrow<{ kinds: ProspectKinds | null }>(
+    await fetch('/api/account/prospecting/kinds', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(does ? { does } : {}),
+    }),
+  )
+  return body.kinds
 }

@@ -76,7 +76,7 @@ vi.mock('../api', async () => {
 })
 
 import { ListDetail } from '../list-detail'
-import { PROSPECTING_ASK_EVENT, type ProspectingAskDetail } from '../start-event'
+import { PROSPECTING_ASK_EVENT, type ProspectingAskDetail } from '../chat-events'
 import {
   readProspectingSelection,
   __resetProspectingSelectionStore,

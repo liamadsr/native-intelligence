@@ -90,7 +90,7 @@ import {
   buildFindEmailSeedText,
   startFindContactEmail,
   type FindContactEmailContext,
-} from '../../prospecting/start-event'
+} from '../../prospecting/chat-events'
 
 const FIND_EMAIL = {
   id: 'skill-find-email',

@@ -43,11 +43,9 @@ import { useHomeConversationAdoption } from '../use-home-conversation-adoption'
 import {
   FIND_CONTACT_EMAIL_EVENT,
   PROSPECTING_ASK_EVENT,
-  PROSPECTING_START_EVENT,
   type FindContactEmailContext,
   type ProspectingAskDetail,
-  type ProspectingStartDetail,
-} from '../prospecting/start-event'
+} from '../prospecting/chat-events'
 import { EMAIL_REPLY_EVENT, parseEmailReplyRequest } from '@/lib/email/reply-in-chat'
 import { CARD_REPLY_EVENT, parseCardReplyRef } from '@/lib/chat/card-reply'
 import { VOICE_ASK_EVENT, isVoiceAskDelivery } from '@/lib/voice/voice-ask-delivery'
@@ -316,10 +314,6 @@ export const MainChatHost = memo(function MainChatHost({
       if (slug) panelNow()?.triggerSkillBySlug(slug)
     }
     const onEditorSelection = (e: Event) => setEditorSelection((e as CustomEvent).detail ?? null)
-    const onProspectingStart = (e: Event) => {
-      const detail = (e as CustomEvent).detail as ProspectingStartDetail | undefined
-      if (detail) panelNow()?.startProspecting(detail)
-    }
     const onProspectingAsk = (e: Event) => {
       // "Ask about this list": arms the composer of the home thread (put back
       // on it first if another conversation is open); nothing is sent.
@@ -417,7 +411,6 @@ export const MainChatHost = memo(function MainChatHost({
       ['ni:chat-about-proposal', onProposal],
       ['ni:trigger-skill', onTriggerSkill],
       ['ni:editor-selection', onEditorSelection],
-      [PROSPECTING_START_EVENT, onProspectingStart],
       [PROSPECTING_ASK_EVENT, onProspectingAsk],
       [FIND_CONTACT_EMAIL_EVENT, onFindContactEmail],
       [EMAIL_REPLY_EVENT, onEmailReply],

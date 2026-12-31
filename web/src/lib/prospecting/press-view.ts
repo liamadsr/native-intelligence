@@ -243,3 +243,57 @@ export function widerSearches(args: { text: string; place: string | null; noun: 
   if (out.length < 2) out.push({ title: `Businesses like ${noun.many}`, why: 'Looks at close kinds of business too', text: `${kind} and businesses like them${place ? ` in ${place}` : ''}`, place })
   return out.filter((w) => w.text.toLowerCase() !== text.toLowerCase()).slice(0, 2)
 }
+
+// ---------------------------------------------------------------------------
+// A run of its own: Score again, Find people, and the ones from before presses
+// ---------------------------------------------------------------------------
+
+export interface RunLineArgs {
+  run: Pick<ProspectingRunRow, 'kind' | 'status' | 'progress' | 'counts' | 'spent_dollars' | 'exa_calls' | 'budget_dollars' | 'error'>
+  live: boolean
+  noun: Noun
+  /** The one business it looks at, when it is one. */
+  at?: string | null
+}
+
+/** The same banner for a run that is no press. `retry`: running it again helps. */
+export function runLine({ run, live, noun, at }: RunLineArgs): { title: string; line: string; trouble: boolean; retry: boolean } {
+  const p = progressOf(run)
+  const done = num(p.accounts_done)
+  const total = num(p.accounts_total)
+  const people = num(p.people_found)
+  const found = num(p.new)
+  const spent = dollars(run.spent_dollars)
+  const say = (title: string, line: string, extra: { trouble?: boolean; retry?: boolean } = {}) => ({ title, line, trouble: extra.trouble === true, retry: extra.retry === true })
+  const where = at ?? (total > 0 ? countOf(total, noun) : `your ${noun.many}`)
+
+  if (live) {
+    if (run.status === 'canceling') return say('Stopping', 'Finishing what’s under way. Everything found is kept.')
+    if (run.kind === 'people') return say(`Finding who to contact at ${where}`, total > 1 && done > 0 ? `${countOf(done, noun)} done, ${peopleOf(people)} so far. ${spent} spent.` : 'It takes under a minute.')
+    if (run.kind === 'account_card') return say(`Scoring ${where}`, total > 1 && done > 0 ? `${done} done. ${spent} spent.` : 'It takes under a minute.')
+    return say(`Looking for ${noun.many}`, found > 0 ? `${found} found so far. ${spent} spent.` : 'The first ones show up in about a minute. You can leave this page.')
+  }
+
+  const result =
+    run.kind === 'people'
+      ? people > 0
+        ? `${peopleOf(people)} to contact`
+        : `Nobody new to contact${at ? ` at ${at}` : ''}`
+      : run.kind === 'account_card'
+        ? `${countOf(done, noun)} scored`
+        : found > 0
+          ? countOf(found, noun)
+          : 'Nothing new this time'
+  const cost = num(run.spent_dollars) > 0 ? `It cost ${spent}.` : ''
+  if (run.status === 'completed') return say(result, cost)
+  const kept = SENTENCE([`${result}.`, cost])
+  if (run.status === 'canceled') return say('You stopped the search', kept)
+  if (run.status === 'budget_exhausted') {
+    if (/month/i.test(run.error ?? '')) return say('This month’s money for searches ran out', kept)
+    return say(`I stopped at ${wholeDollars(num(run.budget_dollars))}, the most this search could spend`, kept, { retry: true })
+  }
+  const error = run.error ?? ''
+  if (error.includes('exa_no_credits')) return say('The search service ran out of credits', `Exa, the service that does the searching, is out of credits. ${cost}`.trim(), { trouble: true, retry: true })
+  if (error.includes('exa_not_set_up') || error.includes('exa_key_refused')) return say('Client search isn’t set up yet', 'Exa, the service that does the searching, has no working key here.', { trouble: true })
+  return say('The search broke off halfway', kept, { trouble: true, retry: true })
+}

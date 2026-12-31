@@ -1,63 +1,8 @@
 /**
- * The Prospecting → chat handoff.
- *
- * The "Learn about my company" buttons on the Prospecting page don't own a chat
- * — the docked chat strip beside the page does (Liam's decision 2: Scout shares
- * the tab the user is already on, no separate tab). So the page DISPATCHES a
- * window event and the shell's listener (dashboard-shell.tsx) forwards it to the
- * active tab's ChatPanel, exactly like `ni:chat-about-proposal`,
- * `ni:trigger-skill` and the other four pairs.
- *
- * Keeping the name, the detail shape and the dispatcher in one module means the
- * UI package imports a function rather than hand-rolling a CustomEvent — the two
- * sides can't drift on the string or the payload.
+ * Prospecting's ways into the chat: asking about the rows of a list, and
+ * finding a contact's email. Each is a window event the chat's host listens
+ * for (main-chat-host.tsx); the names and what they carry live here.
  */
-
-/** Window event name. Listened for in dashboard-shell.tsx. */
-export const PROSPECTING_START_EVENT = 'ni:prospecting-start'
-
-export interface ProspectingStartDetail {
-  /** The company domain we already know (from the signed-in email or the typed
-   *  form). `null` when we don't — Scout then asks for it with ask_user. */
-  domain: string | null
-  /** Whether the workspace already has a source company row. `false` → Scout
-   *  establishes it (spending on research_my_company); `true` → it can resolve
-   *  the existing profile without spending. */
-  sourceEstablished: boolean
-  /** An existing list to continue, when the entry point knows one. */
-  listId?: string
-}
-
-/**
- * Fire the handoff. Safe to call during SSR (no-ops without a window).
- */
-export function startProspectingChat(detail: ProspectingStartDetail): void {
-  if (typeof window === 'undefined') return
-  window.dispatchEvent(
-    new CustomEvent<ProspectingStartDetail>(PROSPECTING_START_EVENT, { detail }),
-  )
-}
-
-/**
- * The seeded first turn Scout receives. Deterministic, so both the panel and its
- * test read the same string — and so the wording (which the skill prompt keys
- * off: "Learn about my company", the domain, whether a source already exists)
- * can't drift between the two.
- *
- * The domain is normalised to a bare host: the form accepts what the user types
- * and the signed-in email suggestion arrives bare, so a pasted URL shouldn't
- * reach the model as `https://acme.com/pricing`.
- */
-export function buildProspectingSeedText(detail: ProspectingStartDetail): string {
-  const domain = normalizeSeedDomain(detail.domain)
-  const lines = [
-    'Learn about my company.',
-    `Domain: ${domain ?? 'unknown'}.`,
-    `Source company established: ${detail.sourceEstablished ? 'yes' : 'no'}.`,
-  ]
-  if (detail.listId) lines.push(`Continue prospect list: ${detail.listId}.`)
-  return lines.join(' ')
-}
 
 /** Bare host from whatever the entry point had — `null` when there's nothing. */
 export function normalizeSeedDomain(raw: string | null | undefined): string | null {
@@ -93,25 +38,14 @@ export function isStickySkill(slug: string | null | undefined): boolean {
   return typeof slug === 'string' && STICKY_SKILL_SLUGS.has(slug)
 }
 
-// ─── "Ask about this list" (B7) ────────────────────────────────────────────────────────
-// A SECOND handoff, with the opposite posture to the one above.
-//
-// `ni:prospecting-start` auto-sends a seeded turn: the user pressed a button
-// that means one specific thing ("learn about my company"), so there is nothing
-// left to ask. "Ask about this list" is the other case — the user has rows selected and a
-// question of their own. Sending anything on their behalf would be a guess, and
-// a wrong guess here spends money. So this event only ARMS the composer: it
-// selects the prospect-list skill (so the turn runs in its tool allowlist), focuses the
-// input, and drops a hint naming what's selected. The user types and sends.
-//
-// The selection itself does NOT ride on this event. It reaches the model
-// through the per-turn system context (selection-context.ts → the tab's
-// systemContext → the "## Prospecting selection" prompt block), which stays
-// live for EVERY turn of the conversation — including the fourth follow-up,
-// long after this event is forgotten. Duplicating the ids here would create a
-// second, staler copy of the same fact.
+/*
+ * "Ask about these" only gets the composer ready: it picks the prospect-list
+ * skill, focuses the field and names what is selected. The person types and
+ * sends. The selected rows travel apart from it, in the per-turn context
+ * (selection-context.ts), which stays true for every later turn too.
+ */
 
-/** Window event name. Listened for in dashboard-shell.tsx, beside the start event. */
+/** Window event name. Listened for in main-chat-host.tsx. */
 export const PROSPECTING_ASK_EVENT = 'ni:prospecting-ask'
 
 export interface ProspectingAskDetail {
@@ -159,7 +93,7 @@ export function buildAskAboutListHint(detail: ProspectingAskDetail): string {
 // Scout, the skill is NOT sticky: finding an email is one turn's work, and the
 // user's next message in that thread is usually about something else.
 
-/** Window event name. Listened for in dashboard-shell.tsx. */
+/** Window event name. Listened for in main-chat-host.tsx. */
 export const FIND_CONTACT_EMAIL_EVENT = 'ni:find-contact-email'
 
 /** The slug of the system skill that drives this flow (migration 263). */

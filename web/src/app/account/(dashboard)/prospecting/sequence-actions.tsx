@@ -36,6 +36,8 @@ import {
   AddToSequenceDialog,
   type EnrolledInfo,
 } from '@/components/sequences/add-to-sequence-dialog'
+import { peopleOf } from '@/lib/prospecting/words'
+import { ListBanner } from './press-banner'
 import { errorMessage, publishEntries, type SaveResult } from './api'
 import { noEmailNote, saveSkipDetail } from './ui-helpers'
 
@@ -45,6 +47,8 @@ export interface SequenceFlowNote {
   enrollable: number
   /** Saved, but with no email — named explicitly (§8, `no_email`). */
   noEmail: number
+  /** Names of the people with no email. */
+  leftOut?: string[]
   /** Entries the SAVE route refused, grouped by their DISPLAY text (already
    *  labelled, server `message` preferred), so the renderer prints `reason`
    *  verbatim rather than looking it up again. */
@@ -83,9 +87,11 @@ function hasEmail(saved: { email?: string | null }): boolean {
 
 export function useSequenceFlow({
   onSaved,
+  nameOf,
 }: {
-  /** Called once the save half has committed — refetch the list here. */
   onSaved?: () => void
+  /** What to call an entry when they're left out. */
+  nameOf?: (entryId: string) => string | undefined
 } = {}): SequenceFlow {
   const [busy, setBusy] = useState(false)
   const [contactIds, setContactIds] = useState<string[]>([])
@@ -135,6 +141,7 @@ export function useSequenceFlow({
         setNote({
           enrollable: ids.length,
           noEmail: people.length - enrollable.length,
+          leftOut: people.filter((s) => !hasEmail(s)).map((s) => nameOf?.(s.entry_id) ?? 'Someone'),
           refused: Array.from(byDetail, ([reason, count]) => ({ reason, count })),
         })
 
@@ -146,13 +153,13 @@ export function useSequenceFlow({
         setNote({
           enrollable: 0,
           noEmail: 0,
-          refused: [{ reason: errorMessage(err, 'Could not publish to your CRM'), count: 0 }],
+          refused: [{ reason: errorMessage(err, 'I couldn’t add them to your Contacts. Try again.'), count: 0 }],
         })
       } finally {
         setBusy(false)
       }
     },
-    [onSaved],
+    [nameOf, onSaved],
   )
 
   const dismissNote = useCallback(() => setNote(null), [])
@@ -184,31 +191,22 @@ export function SequenceFlowSurface({
   return (
     <>
       {note && (
-        <div
-          role="status"
-          data-sequence-note
-          className="mx-5 mb-2 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md border border-border bg-muted/30 px-3 py-1.5 text-xs text-muted-foreground"
-        >
-          <span className="text-foreground">
-            {note.enrollable === 0
-              ? 'Nobody could be added to a sequence'
-              : `${note.enrollable} ready to sequence`}
-          </span>
-          {note.noEmail > 0 && <span>· {noEmailNote(note.noEmail)}</span>}
-          {note.refused.map((r) => (
-            <span key={r.reason}>
-              {/* `reason` already holds display text — labelled at grouping
-                  time, where the server's `message` was still in hand. */}
-              · {r.count > 0 ? `${r.count} skipped (${r.reason})` : r.reason}
-            </span>
-          ))}
-          <button
-            type="button"
-            onClick={flow.dismissNote}
-            className="ml-auto shrink-0 rounded px-1 text-muted-foreground/70 hover:text-foreground"
-          >
-            Dismiss
-          </button>
+        <div data-sequence-note>
+          <ListBanner
+            title={
+              note.enrollable === 0
+                ? 'I couldn’t add anyone to a sequence'
+                : `${peopleOf(note.enrollable)} ${note.enrollable === 1 ? 'is' : 'are'} in your Contacts, ready for a sequence`
+            }
+            line={
+              [
+                ...(note.noEmail > 0 ? [noEmailNote(note.noEmail)] : []),
+                ...note.refused.map((r) => (r.count > 0 ? `${r.count} left out: ${r.reason}` : r.reason)),
+              ].join('. ') || undefined
+            }
+            trouble={note.enrollable === 0}
+            onDismiss={flow.dismissNote}
+          />
         </div>
       )}
       <AddToSequenceDialog
@@ -216,6 +214,7 @@ export function SequenceFlowSurface({
         open={flow.dialogOpen}
         onOpenChange={flow.setDialogOpen}
         onEnrolled={onEnrolled}
+        leftOut={note?.leftOut}
       />
     </>
   )

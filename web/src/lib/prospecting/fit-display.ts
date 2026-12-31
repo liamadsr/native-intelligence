@@ -32,14 +32,14 @@ export const FIT_LABEL_CLASSES: Record<ProspectFitLabel, string> = {
 }
 
 /** What the number is, printed beside it on every chip: "95 match score". */
-export const FIT_SCORE_UNIT = 'match score'
+export const FIT_SCORE_UNIT = 'match'
 
 /** The chip for a row nobody has profiled — grey, the same footprint as a
  *  scored chip so a mixed list still aligns. */
 export const FIT_UNSCORED_CLASS = 'border-border/60 bg-muted/30 text-muted-foreground/70'
 
 /** What an unscored entry says, everywhere. */
-export const FIT_UNSCORED_TITLE = 'No match score yet — enrich to get the full profile and a score'
+export const FIT_UNSCORED_TITLE = 'No score yet'
 
 /** The class for a score, or the unscored class. */
 export function fitScoreClass(score: number | null | undefined): string {
