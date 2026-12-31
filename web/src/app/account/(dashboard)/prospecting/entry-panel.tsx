@@ -1,117 +1,44 @@
 'use client'
 
-import { PreferenceActionButton, usePreferencesActions } from '@/components/views/preference-action'
+import { PreferenceActionButton } from '@/components/views/preference-action'
 
 /**
- * Entry detail BEFORE Save (§10, Page 4) — in the CRM's own shape.
+ * A business or a person found by a search, before it is in Contacts, in the
+ * same plan as the Contacts pages: tabs at the left, what you can do at the
+ * right, one column below.
  *
- * A candidate is not a CRM record until it is saved, so it has no
- * `CompanyDetailPanel` to open. What it gets instead is a panel built to the
- * SAME PLAN as that one (Liam, 2026-09-06: "make it look as similar as
- * possible to our CRM page, like how we display companies … reuse our details
- * panel on the side and show the details there"): the sub-header toolbar with
- * the tab pills on the left and the verbs on the right, a content column of
- * the CRM's width, and the properties sidebar beside it, width-driven exactly
- * as the CRM's is. Once the company is published, the CRM panel opens in this
- * same pop-up and nothing about the layout moves.
+ *   - Overview: who it is, the score, why it fits, what's new there, and the
+ *     people found. The reason is here and nowhere else.
+ *   - Details: every fact with its copy button and source
+ *     (`buildProspectDetails`), then where it stands on this list.
+ *   - People: the ones found there, and Find people.
  *
- * WHAT GOES WHERE, and why nothing is printed twice — the old panel stacked
- * name, one-liner, "Fit", the research blob and a Details list in one scroll,
- * and the why-fit paragraph, the one-liner and the domain each appeared in
- * two of them:
- *
- *   - Overview: identity (favicon, name, the match-score chip), the
- *     description, the MATCH block (the verdict and the page behind it), the
- *     signals, and the people found here. The verdict lives here and only
- *     here.
- *   - Details: every research fact in the CRM's sections (About, Size &
- *     revenue, Funding, Leadership, Products & services, Technology,
- *     Signals), each with its copy button and source dot — the model is
- *     `buildProspectDetails`, a catalog over the same blob reader the CRM's
- *     Details tab uses.
- *   - People: the person entries found at this company, and Find people.
- *   - Sidebar: the short facts (domain, size, headquarters, founded, funding)
- *     as read-only property rows, then the Prospecting group (stage, how it
- *     was found) and the Research group (enriched when, how many sources,
- *     View details) — the twin of the CRM's Enrichment group.
- *
- * The panel draws NO HEADER OF ITS OWN: the list detail mounts it under the
- * shared `DetailBreadcrumbHeader`, which carries the crumb, the back button
- * and prev/next. Closing is that header's job and Escape's, so this takes no
- * `onClose`.
- *
- * A PERSON ENTRY IS THE SAME PLAN with the contact panel's furniture: an
- * initial in the avatar slot, an IDENTITY block where the company has its
- * Match block (fit is scored on the account; a per-person grade would be a
- * number nobody computed), job title / company / email / LinkedIn as the
- * sidebar's properties, and Save gated in the panel for a `needs_review`
- * person — the one place the evidence for that judgement is on screen.
+ * A person has no score (that is the business's): in its place stands whether
+ * they work there. The list draws the header, the arrows and the close button.
  */
 
-import { useEffect, useMemo, useRef, useState } from 'react'
-import {
-  ArrowRight,
-  BadgeCheck,
-  Banknote,
-  Briefcase,
-  Building2,
-  CalendarDays,
-  CircleDashed,
-  ExternalLink,
-  Factory,
-  Globe,
-  Landmark,
-  Link as LinkIcon,
-  Loader2,
-  Mail,
-  MapPin,
-  Search,
-  Send,
-  Sparkles,
-  Telescope,
-  UserRound,
-  Users,
-} from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
+import { Building2, ExternalLink, Loader2, Send, Sparkles, UserRound, Users } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { Label } from '@/components/ui/label'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { CopyValueButton } from '@/components/views/copy-value-button'
-import { PropertyGroup } from '@/components/views/property-group'
-import { usePropertiesVisible } from '@/components/views/use-properties-visible'
-import { WindowProperties, WindowActions } from '@/components/views/window-properties'
 import { DETAIL_TAB_ROW, DetailTabs } from '@/components/views/page-tabs'
 import { ESTIMATED_ACCOUNT_CARD_DOLLARS, ESTIMATED_PEOPLE_CALL_DOLLARS } from '@/lib/prospecting/spend'
-import { NEEDS_CHECK_TEXT, dollars, type Noun } from '@/lib/prospecting/words'
+import { NEEDS_CHECK_TEXT, capital, dollars, type Noun } from '@/lib/prospecting/words'
 import { cn } from '@/lib/utils'
-import type { DetailField } from '@/lib/crm/enrichment-details'
 import {
   buildProspectDetails,
   candidateOf,
   entrySources,
   personRelevance,
-  prospectFacts,
   researchValue,
   type ProspectDetailsModel,
 } from '@/lib/prospecting/details'
 import { entryEvidenceUrl, hostOf } from '@/lib/prospecting/evidence'
-import { fitScoreWord } from '@/lib/prospecting/fit-display'
-import {
-  KNOWN_PEOPLE_PHRASES,
-  foundOnlyKnownPeople,
-  knownPeopleSummary,
-  readPeopleSearch,
-} from '@/lib/prospecting/people-search'
+import { KNOWN_PEOPLE_PHRASES, foundOnlyKnownPeople, knownPeopleSummary, readPeopleSearch } from '@/lib/prospecting/people-search'
 import type { ProspectListEntryRow, ProspectPeopleSearch } from '@/lib/prospecting/types'
 import { ContentTransition } from '../views/transitions'
-import {
-  BlockField,
-  DetailSectionView,
-  DetailsEmptyState,
-  DetailsStatusLine,
-  SourceMark,
-  SourcesList,
-  UnverifiedGroup,
-} from '../views/details-tab-parts'
+import { DetailSectionView, SourcesList, UnverifiedGroup } from '../views/details-tab-parts'
 import type { SequencedState } from './api'
 import { DISMISS_REASON_LABELS } from './dismiss-reason-dialog'
 import { FitScore } from './fit-score'
@@ -134,12 +61,7 @@ function normalise(text: string): string {
   return text.trim().replace(/\s+/g, ' ').replace(/\.$/, '').toLowerCase()
 }
 
-/**
- * The entry's stage, honestly. `STAGE_LABELS.saved` still reads "Saved to
- * CRM" for the index's stage bar, but since migration 259 Save is curation:
- * a saved entry is ON THE LIST and reaches the CRM only when the list is
- * published, and the sidebar must not claim otherwise.
- */
+/** Saved is on this list; in Contacts only once it was added there. */
 function stageText(entry: ProspectListEntryRow): string {
   if (entry.stage === 'dismissed') {
     const reason = entry.dismissed_reason ? DISMISS_REASON_LABELS[entry.dismissed_reason] : null
@@ -222,13 +144,9 @@ const TAB_LABELS: Record<string, string> = {
   people: 'People',
 }
 
-/**
- * Toolbar (tab pills + verbs), an optional notice band, then the body: the
- * content column at the CRM's 736px beside the 289px properties sidebar,
- * centred as a pair. The sidebar is width-driven, not toggled — up whenever
- * the pop-up is wide enough, gone when it is not — through the same hook the
- * CRM panels use, so the two surfaces step aside at the same width.
- */
+/** The tabs and the verbs, an optional notice, then one column of text. What
+ *  the CRM's panels keep in a properties sidebar is on the Details tab: this is
+ *  a pop-up, with no column beside it. */
 function PanelFrame<T extends string>({
   tabs,
   activeTab,
@@ -237,7 +155,6 @@ function PanelFrame<T extends string>({
   verbs,
   notice,
   contentKey,
-  sidebar,
   children,
 }: {
   tabs: readonly T[]
@@ -247,12 +164,8 @@ function PanelFrame<T extends string>({
   verbs: React.ReactNode
   notice?: React.ReactNode
   contentKey: string
-  sidebar: React.ReactNode
   children: React.ReactNode
 }) {
-  const panelBodyRef = useRef<HTMLDivElement>(null)
-  const propertiesOpen = usePropertiesVisible(panelBodyRef)
-
   return (
     <div className="relative flex h-full min-h-0 flex-col">
       {/* Sub-header toolbar, as every detail page's first row: the tabs from the
@@ -264,125 +177,61 @@ function PanelFrame<T extends string>({
           value={activeTab}
           onChange={onTab}
         />
-        <WindowActions className="ml-auto flex items-center gap-1">{verbs}</WindowActions>
+        <div className="ml-auto flex shrink-0 items-center gap-1">{verbs}</div>
       </div>
 
       {notice}
 
       <ContentTransition contentKey={contentKey} className="flex min-h-0 flex-1 flex-col">
-        <div ref={panelBodyRef} className="flex min-h-0 flex-1 justify-center">
-          {/* Left: tab content */}
-          <div className="mx-auto flex min-h-0 w-full max-w-[736px] min-w-0 flex-col">
-            {children}
-          </div>
-
-          {/* Page-level properties inspector. */}
-          <WindowProperties key={contentKey} title="Prospect" fallbackVisible={propertiesOpen}>
-                  <div data-prospect-sidebar className="space-y-4 p-4">{sidebar}</div>
-                </WindowProperties>
-        </div>
+        <div className="mx-auto flex min-h-0 w-full min-w-0 max-w-[696px] flex-1 flex-col">{children}</div>
       </ContentTransition>
     </div>
   )
 }
 
-/** A thin rule between the research verbs and the decision verbs. */
-function VerbDivider() {
-  const inPreferences = usePreferencesActions()
-  return <div aria-hidden className={inPreferences ? "my-1 h-px w-full bg-border" : "mx-1 h-5 w-px shrink-0 bg-border"} />
-}
-
 // ============================================================
-// Sidebar rows
+// Details rows
 // ============================================================
 
-/**
- * One read-only property row — the shape of the CRM's `TextPropertyRow`
- * (icon, value, hover copy button, provenance dot) without the input, since a
- * candidate's facts are read off the web and edited only once it is a record.
- * The dot is the Details tab's own `SourceMark`, so it links to the page.
- */
-function FactRow({
-  icon,
-  value,
-  display,
-  href,
-  label,
-  field,
-  ...rest
-}: {
-  icon: React.ReactNode
-  /** The raw value — what the copy button copies. */
-  value: string | null | undefined
-  /** How it reads in the row, when not the raw value ("201-500 employees"). */
-  display?: string
-  /** Render the value as an external link. */
-  href?: string
-  /** Names the copy button ("Copy domain"). */
-  label: string
-  /** The field behind the value, for the provenance dot. */
-  field?: DetailField | null
-} & Record<`data-${string}`, string | undefined>) {
-  const text = typeof value === 'string' ? value.trim() : ''
-  if (!text) return null
-  const shown = display ?? text
+/** A label and its value, with a copy button when there is a value to copy. */
+function Line({ label, copy, children, ...rest }: { label: string; copy?: string; children: React.ReactNode } & Record<`data-${string}`, string | undefined>) {
   return (
-    <div {...rest} className="group/row flex h-8 items-center gap-2 px-2">
-      {icon}
-      {href ? (
-        <a
-          href={href}
-          target="_blank"
-          rel="noopener noreferrer"
-          title={shown}
-          className="min-w-0 flex-1 truncate text-sm hover:underline"
-        >
-          {shown}
-        </a>
-      ) : (
-        <span title={shown} className="min-w-0 flex-1 truncate text-sm">
-          {shown}
-        </span>
-      )}
-      <CopyValueButton value={text} label={label} />
-      {field && <SourceMark field={field} />}
+    <div {...rest} className="group/row flex min-h-[35px] items-center gap-1 text-sm">
+      <span className="w-[146px] shrink-0 text-[13px] text-muted-foreground">{label}</span>
+      <span className="min-w-0 truncate">{children}</span>
+      {copy && <CopyValueButton value={copy} label={label.toLowerCase()} />}
     </div>
   )
 }
 
-/** A row that states something rather than holding a value — no copy button. */
-function InfoRow({
-  icon,
-  children,
-  muted = true,
-  ...rest
-}: {
-  icon: React.ReactNode
-  children: React.ReactNode
-  muted?: boolean
-} & Record<`data-${string}`, string | undefined>) {
+const LINK = 'underline decoration-foreground/20 underline-offset-[3px] hover:decoration-foreground'
+
+function WebLink({ href, children, ...rest }: { href: string; children: React.ReactNode } & Record<`data-${string}`, string | undefined>) {
   return (
-    <div
-      {...rest}
-      className={cn(
-        'flex min-h-8 items-center gap-2 px-2 py-1 text-sm',
-        muted && 'text-muted-foreground',
-      )}
-    >
-      {icon}
-      <span className="min-w-0 flex-1 truncate">{children}</span>
-    </div>
+    <a {...rest} href={href} target="_blank" rel="noopener noreferrer" className={LINK}>
+      {children}
+    </a>
   )
 }
 
-const ROW_ICON = 'h-4 w-4 shrink-0 text-muted-foreground'
-
+/** What never reaches Contacts: where it stands on this list, and how it got here. */
+function OnThisList({ entry, children }: { entry: ProspectListEntryRow; children?: React.ReactNode }) {
+  return (
+    <section data-prospect-on-list="">
+      <h2 className={PART}>On this list</h2>
+      <Line label="Now">{stageText(entry)}</Line>
+      {children}
+    </section>
+  )
+}
 
 // ============================================================
 // Company
 // ============================================================
 
-const VERB = 'h-8 gap-1.5 rounded-full px-3 text-[13px]'
+const VERB = 'h-8 gap-1.5 rounded-full px-3 text-[13px] text-muted-foreground hover:text-foreground'
+/** The CRM's detail rows, with their labels in line with the headings. */
+const FLUSH = '[&_.rounded-md]:-mx-2 [&_.w-28]:w-[134px] [&_.w-28]:text-[13px]'
 const VERB_MAIN = 'h-8 gap-1.5 rounded-full px-3.5 text-[13px]'
 
 const COMPANY_TABS = ['overview', 'details', 'people'] as const
@@ -399,7 +248,7 @@ function CompanyGlyph({ domain }: { domain: string | null }) {
   const trimmed = domain?.trim() ?? ''
   const failed = trimmed !== '' && failedFor === trimmed
   return (
-    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
+    <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[13px] bg-foreground/[0.05] text-foreground dark:bg-foreground/[0.07]">
       {trimmed && !failed ? (
         <img
           data-prospect-favicon={trimmed}
@@ -435,9 +284,8 @@ function CompanyEntryPanel({
   const [tab, setTab] = useState<CompanyTab>('overview')
   const candidate = candidateOf(entry)
   const model = useMemo(() => buildProspectDetails(entry), [entry])
-  const facts = useMemo(() => prospectFacts(entry), [entry])
 
-  const displayName = candidate.name || candidate.domain || 'Unknown candidate'
+  const displayName = candidate.name || candidate.domain || 'Unnamed'
   const domain = candidate.domain?.trim() || null
   const scope = domain || displayName
   const description = candidate.one_liner?.trim() || researchValue(entry.research, 'one_liner')
@@ -448,8 +296,6 @@ function CompanyEntryPanel({
   /** The page that surfaced this company — the SHARED definition the list
    *  row uses when "Why" is on, so the two never disagree. */
   const evidenceUrl = entryEvidenceUrl(entry)
-  const evidenceHost = evidenceUrl ? hostOf(evidenceUrl) : null
-  const word = fitScoreWord(entry.fit_score)
   const signals = model.sections.find((s) => s.key === 'signals') ?? null
   /** The last people search found people and kept none of them — every hit
    *  was already known. The honest state, in place of "No people found yet". */
@@ -465,10 +311,6 @@ function CompanyEntryPanel({
       ? candidate.exa_entity_id
       : `https://exa.ai/library/organization/${candidate.exa_entity_id}`
     : null
-  const hasFacts =
-    Boolean(facts.domain) ||
-    Boolean(facts.website || facts.industry || facts.employees || facts.headquarters) ||
-    Boolean(facts.founded || facts.fundingStage || facts.totalRaised)
 
   const inContacts = saved && Boolean(entry.published_at)
   const verbs = (
@@ -511,105 +353,6 @@ function CompanyEntryPanel({
     </>
   )
 
-  const sidebar = (
-    <>
-      <PropertyGroup title="Properties">
-        {hasFacts ? (
-          <>
-            <FactRow
-              icon={<Globe className={ROW_ICON} />}
-              value={facts.domain}
-              href={facts.domain ? `https://${facts.domain}` : undefined}
-              label="Domain"
-            />
-            <FactRow
-              icon={<LinkIcon className={ROW_ICON} />}
-              value={facts.website?.value}
-              href={
-                facts.website
-                  ? /^https?:\/\//i.test(facts.website.value)
-                    ? facts.website.value
-                    : `https://${facts.website.value}`
-                  : undefined
-              }
-              label="Website"
-              field={facts.website}
-            />
-            <FactRow
-              icon={<Factory className={ROW_ICON} />}
-              value={facts.industry?.value}
-              label="Industry"
-              field={facts.industry}
-            />
-            {/* The headcount the slim row stopped showing — it lives here,
-                beside the other facts, rather than as a chip in the header. */}
-            <FactRow
-              data-prospect-employees=""
-              icon={<Users className={ROW_ICON} />}
-              value={facts.employees?.value}
-              display={facts.employees ? `${facts.employees.value} employees` : undefined}
-              label="Employee count"
-              field={facts.employees}
-            />
-            <FactRow
-              icon={<MapPin className={ROW_ICON} />}
-              value={facts.headquarters?.value}
-              label="Headquarters"
-              field={facts.headquarters}
-            />
-            <FactRow
-              icon={<CalendarDays className={ROW_ICON} />}
-              value={facts.founded?.value}
-              display={facts.founded ? `Founded ${facts.founded.value}` : undefined}
-              label="Founded year"
-              field={facts.founded}
-            />
-            <FactRow
-              icon={<Landmark className={ROW_ICON} />}
-              value={facts.fundingStage?.value}
-              label="Funding stage"
-              field={facts.fundingStage}
-            />
-            <FactRow
-              icon={<Banknote className={ROW_ICON} />}
-              value={facts.totalRaised?.value}
-              display={facts.totalRaised ? `${facts.totalRaised.value} raised` : undefined}
-              label="Total raised"
-              field={facts.totalRaised}
-            />
-          </>
-        ) : (
-          <p className="px-2 text-xs text-muted-foreground">I haven’t read its site yet.</p>
-        )}
-      </PropertyGroup>
-
-      {/* Per-list facts that never reach the CRM record: where this
-          candidate stands on the list and how it got here. */}
-      <PropertyGroup title="On this list">
-        <InfoRow icon={<Telescope className={ROW_ICON} />} muted={false}>
-          {stageText(entry)}
-        </InfoRow>
-        {entry.discovery_angle && (
-          <InfoRow icon={<Search className={ROW_ICON} />}>{`Found by searching “${entry.discovery_angle}”`}</InfoRow>
-        )}
-        {exaHref && (
-          <InfoRow icon={<ExternalLink className={ROW_ICON} />}>
-            <a
-              href={exaHref}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="hover:text-foreground hover:underline"
-              title="This business on Exa"
-            >
-              View on Exa
-            </a>
-          </InfoRow>
-        )}
-      </PropertyGroup>
-
-    </>
-  )
-
   return (
     <PanelFrame
       tabs={COMPANY_TABS}
@@ -618,7 +361,6 @@ function CompanyEntryPanel({
       counts={{ people: people.length }}
       verbs={verbs}
       contentKey={entry.id}
-      sidebar={sidebar}
     >
       {tab === 'overview' && (
         <ScrollArea className="h-full">
@@ -679,7 +421,16 @@ function CompanyEntryPanel({
 
       {tab === 'details' && (
         <ScrollArea className="h-full">
-          <ProspectDetailsTab model={model} enriching={researching} scope={scope} />
+          <ProspectDetailsTab model={model} enriching={researching} scope={scope} domain={domain}>
+            <OnThisList entry={entry}>
+              {entry.discovery_angle && <Line label="Found by searching">{entry.discovery_angle}</Line>}
+              {exaHref && (
+                <Line label="At Exa">
+                  <WebLink href={exaHref}>View on Exa</WebLink>
+                </Line>
+              )}
+            </OnThisList>
+          </ProspectDetailsTab>
         </ScrollArea>
       )}
 
@@ -723,14 +474,19 @@ function ProspectDetailsTab({
   model,
   enriching,
   scope,
+  domain,
+  children,
 }: {
   model: ProspectDetailsModel
   enriching: boolean
   scope: string
+  domain: string | null
+  children: React.ReactNode
 }) {
   const hasAnything = model.fieldCount > 0 || model.unverified.length > 0
+  const site = domain && !model.sections.some((s) => s.fields.some((f) => f.key === 'website')) ? domain : null
   return (
-    <div className="space-y-7 px-8 pb-10 pt-6">
+    <div className={cn('space-y-7 px-8 pb-10 pt-6', FLUSH)}>
       <p className="text-sm text-muted-foreground">
         {enriching
           ? 'I’m reading its site now.'
@@ -740,6 +496,11 @@ function ProspectDetailsTab({
               ? 'This is from the search. I haven’t read its site yet.'
               : 'I haven’t read its site yet.'}
       </p>
+      {site && (
+        <Line label="Website" copy={site}>
+          <WebLink href={`https://${site}`}>{site}</WebLink>
+        </Line>
+      )}
       {!hasAnything ? (
         model.status === 'enriched' && !enriching && <p className="text-sm">I read it and found nothing I could be sure was about {scope}.</p>
       ) : (
@@ -751,6 +512,7 @@ function ProspectDetailsTab({
           <SourcesList sources={model.sources} title="Read from" />
         </>
       )}
+      {children}
     </div>
   )
 }
@@ -977,8 +739,6 @@ function PersonPanel({
       : `https://${linkedin}`
     : ''
   const email = candidate.email?.trim() ?? ''
-  const hasDetails =
-    model.fieldCount > 0 || model.unverified.length > 0 || model.sources.length > 0
   /** The people card writes the same sentence as the one-liner AND as
    *  `why_relevant` for most people; when they match, the Relevance block —
    *  which carries the source — is the one copy. */
@@ -995,7 +755,7 @@ function PersonPanel({
       <button
         type="button"
         onClick={() => onOpenParent(entry.parent_entry_id as string)}
-        className="min-w-0 truncate text-left hover:text-foreground hover:underline"
+        className={cn('min-w-0 truncate text-left text-foreground', LINK)}
       >
         {company}
       </button>
@@ -1072,76 +832,6 @@ function PersonPanel({
     </div>
   ) : null
 
-  const sidebar = (
-    <>
-      <PropertyGroup title="Properties">
-        <FactRow icon={<Briefcase className={ROW_ICON} />} value={title} label="Job title" />
-        {company && (
-          <div className="group/row flex h-8 items-center gap-2 px-2 text-sm">
-            <Building2 className={ROW_ICON} />
-            {companyNode}
-            <CopyValueButton value={company} label="Company" />
-          </div>
-        )}
-        <FactRow icon={<UserRound className={ROW_ICON} />} value={seniority} label="Seniority" />
-        {/* Contact routes, and the honest absence of one. Most discovered
-            people have LinkedIn and no email, and that is what decides
-            whether they can be sequenced later. */}
-        {email ? (
-          <FactRow
-            data-prospect-email=""
-            icon={<Mail className={ROW_ICON} />}
-            value={email}
-            href={`mailto:${email}`}
-            label="Email"
-          />
-        ) : (
-          <InfoRow data-prospect-no-email="" icon={<Mail className={ROW_ICON} />}>
-            <span className="italic text-muted-foreground/70">No email found</span>
-          </InfoRow>
-        )}
-        {linkedinHref && (
-          <div className="group/row flex h-8 items-center gap-2 px-2">
-            <ExternalLink className={ROW_ICON} />
-            <a
-              data-prospect-linkedin
-              href={linkedinHref}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="min-w-0 flex-1 truncate text-sm hover:underline"
-              title={linkedin}
-            >
-              LinkedIn
-            </a>
-            <CopyValueButton value={linkedinHref} label="LinkedIn URL" />
-          </div>
-        )}
-      </PropertyGroup>
-
-      <PropertyGroup title="On this list">
-        <InfoRow icon={<Telescope className={ROW_ICON} />} muted={false}>
-          {stageText(entry)}
-        </InfoRow>
-        {sequenced && (
-          <InfoRow icon={<Send className={ROW_ICON} />}>
-            <span
-              data-prospect-sequenced={sequenced.status}
-              title={sequencedTitle(sequenced)}
-              className={cn(
-                'inline-flex items-center rounded-full border px-1.5 py-0.5 text-[10px]',
-                sequenced.status === 'active'
-                  ? 'border-sky-500/40 bg-sky-500/10 text-sky-600 dark:text-sky-400'
-                  : 'border-border/60 bg-muted/40 text-muted-foreground',
-              )}
-            >
-              {sequencedLabel(sequenced)}
-            </span>
-          </InfoRow>
-        )}
-      </PropertyGroup>
-    </>
-  )
-
   return (
     <PanelFrame
       tabs={PERSON_TABS}
@@ -1150,7 +840,6 @@ function PersonPanel({
       verbs={verbs}
       notice={notice}
       contentKey={entry.id}
-      sidebar={sidebar}
     >
       {tab === 'overview' && (
         <ScrollArea className="h-full">
@@ -1213,18 +902,32 @@ function PersonPanel({
 
       {tab === 'details' && (
         <ScrollArea className="h-full">
-          <div className="space-y-7 px-8 pb-10 pt-6">
-            {!hasDetails ? (
-              <p className="text-sm text-muted-foreground">There’s nothing more than what’s on the first page.</p>
-            ) : (
-              <>
+          <div className={cn('space-y-7 px-8 pb-10 pt-6', FLUSH)}>
+            <section>
+              {title && <Line label="Job" copy={title}>{title}</Line>}
+              {company && <Line label={capital(noun?.one ?? 'business')} copy={company}>{companyNode}</Line>}
+              {seniority && <Line label="Level">{seniority}</Line>}
+              <Line label="Email" copy={email || undefined} data-prospect-email={email ? '' : undefined} data-prospect-no-email={email ? undefined : ''}>
+                {email ? <a href={`mailto:${email}`} className="hover:underline">{email}</a> : <span className="text-muted-foreground">I didn’t find one.</span>}
+              </Line>
+              {linkedinHref && (
+                <Line label="LinkedIn" copy={linkedinHref}>
+                  <WebLink href={linkedinHref} data-prospect-linkedin="">{linkedinHref.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '')}</WebLink>
+                </Line>
+              )}
+            </section>
                 {model.sections.map((section) => (
                   <DetailSectionView key={section.key} section={section} />
                 ))}
                 <UnverifiedGroup fields={model.unverified} scope={scope} title={`${model.unverified.length} ${model.unverified.length === 1 ? 'thing' : 'things'} I couldn’t confirm`} />
                 <SourcesList sources={model.sources} title="Read from" />
-              </>
-            )}
+            <OnThisList entry={entry}>
+              {sequenced && (
+                <Line label="Sequence" data-prospect-sequenced={sequenced.status}>
+                  <span title={sequencedTitle(sequenced)}>{sequencedLabel(sequenced)}</span>
+                </Line>
+              )}
+            </OnThisList>
           </div>
         </ScrollArea>
       )}

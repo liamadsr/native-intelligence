@@ -14,6 +14,8 @@ export interface SearchDraft {
   purpose: ProspectListPurpose
   /** The suggestion it started from. */
   from: PickableSuggestion | null
+  /** The person chose it themselves, so nothing else may take its place. */
+  picked?: boolean
   /** Where the company works, when a typed search names no place. */
   home: string | null
   /** The whole form, once All choices changed something in it. */
@@ -43,11 +45,11 @@ export function newDraft(from: PickableSuggestion | null = null, home: string | 
 
 /** Another suggestion: a new search, with the same people skipped. */
 export function pickSuggestion(draft: SearchDraft, from: PickableSuggestion): SearchDraft {
-  return { ...draft, text: from.search, purpose: from.purpose, from, icp: null, name: null }
+  return { ...draft, text: from.search, purpose: from.purpose, from, picked: true, icp: null, name: null }
 }
 
-/** A place the text names, in capitals or not: "in brooklyn", never "in their rooms". */
-const SAYS_WHERE = /\b(?:in|near|around|across)\s+(?!the\b|their\b|its\b|need\b|rooms\b)\p{L}/iu
+/** A place the text names, in capitals or not: "in brooklyn", "in the bronx", never "in their rooms" or "in the lobby". */
+const SAYS_WHERE = /\b(?:in|near|around|across)\s+(?:(?!the\b|their\b|its\b|need\b|rooms\b)\p{L}|the\s+(?:bronx|hamptons|city|area|suburbs|(?:upper|lower|east|west|north|south|bay|uk|us|usa|united|netherlands|midwest|northeast|northwest|southeast|southwest)\b))/iu
 
 export function placeOf(draft: SearchDraft): string | null {
   if (draft.icp) return draft.icp.target.geographies[0] ?? null
@@ -107,7 +109,7 @@ export function nameOf(draft: SearchDraft): string {
 }
 
 /** A press that was turned away, back in the box as it was typed. */
-export function draftFromRequest(request: PressRequest, home: string | null = null): SearchDraft {
+export function draftFromRequest(request: PressRequest, home: string | null = null, findPeople = true): SearchDraft {
   const purpose = request.purpose ?? 'buyers'
   return {
     ...newDraft(null, home),
@@ -121,5 +123,6 @@ export function draftFromRequest(request: PressRequest, home: string | null = nu
     exclude_crm: request.exclude_crm !== false,
     exclude_other_lists: request.exclude_other_lists === true,
     exclude_contacted: request.exclude_contacted ?? 'ever',
+    find_people: findPeople,
   }
 }

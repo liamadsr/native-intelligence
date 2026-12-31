@@ -89,6 +89,8 @@ vi.mock('../api', async () => {
   const actual = await vi.importActual<typeof import('../api')>('../api')
   return {
     ...actual,
+    fetchPress: () => Promise.resolve({ press: null, runs: [], next: null }),
+    fetchReady: () => Promise.reject(new Error('not under test')),
     fetchList: (id: string) => fetchList(id),
     saveEntries: (ids: string[]) => saveEntries(ids),
   }
@@ -396,7 +398,7 @@ describe('ListDetail — the detail is a modal over the list', () => {
     await openRow(1)
 
     const save = Array.from(detailPane()!.querySelectorAll('button')).find(
-      (b) => (b.textContent ?? '').trim() === 'Save to list',
+      (b) => (b.textContent ?? '').trim() === 'Save',
     )!
     await click(save)
 

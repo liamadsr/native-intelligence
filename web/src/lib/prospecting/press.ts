@@ -19,7 +19,7 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { createList, deleteList } from './lists'
-import { buildIcpDraft, emptyIcp, normalizeIcp } from './icp'
+import { buildIcpDraft } from './icp'
 import { createRun, getRun, isLive, requestCancel, sendRunRequested, type ProspectingRunWithLive, type RunResult } from './runs'
 import { readMonthlySpend } from './run-shared'
 import { resolveSourceCompany } from './source-company'
@@ -41,9 +41,8 @@ import {
 import { nextForPress, summarizePress, type PressNext } from './press-view'
 import { cleanRequest, icpForRequest } from './press-request'
 import { writePressLine } from './press-chat'
-import { capital, DEFAULT_NOUN, listNameFor, nounOf, placeIn } from './words'
+import { listNameFor, placeIn } from './words'
 import {
-  PROSPECT_LIST_PURPOSES,
   type Icp,
   type PressRequest,
   type ProspectingPressRow,

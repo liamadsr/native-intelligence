@@ -2,7 +2,7 @@
 
 /** Why a search can't run, in a sentence, with the one thing that helps. */
 import { useState } from 'react'
-import { CalendarClock, CircleAlert, ExternalLink, KeyRound, Lock } from 'lucide-react'
+import { CalendarClock, CircleAlert, ExternalLink, Plug, Lock } from 'lucide-react'
 import type { ProspectingReady } from '@/lib/prospecting/ready'
 import { resetDay, wholeDollars } from '@/lib/prospecting/words'
 import { cn } from '@/lib/utils'
@@ -39,7 +39,7 @@ export function CantRun({
   const settings = useOptionalSettingsOverlay()
   const [showSteps, setShowSteps] = useState(false)
   const mine = ready?.runs_server === true
-  const Icon = reason === 'needs_plan' ? Lock : reason === 'month_limit' ? CalendarClock : reason === 'no_credits' ? CircleAlert : KeyRound
+  const Icon = reason === 'needs_plan' ? Lock : reason === 'month_limit' ? CalendarClock : reason === 'no_credits' ? CircleAlert : Plug
   const outside = (href: string, label: string) => (
     <a href={href} target="_blank" rel="noopener noreferrer" className={SMALL_PAGE}>
       <ExternalLink aria-hidden />

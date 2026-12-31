@@ -65,6 +65,12 @@ type PropertiesContextValue = {
 const PropertiesContext = createContext<PropertiesContextValue | null>(null)
 const PropertiesAvailableContext = createContext(true)
 
+/** A pop-up over a page: its panel draws its own buttons and properties, and
+ * never puts them in the page behind it. */
+export function OwnProperties({ children }: { children: React.ReactNode }) {
+  return <PropertiesContext.Provider value={null}>{children}</PropertiesContext.Provider>
+}
+
 /** Covered list pages stay alive beneath a detail overlay but must not publish
  * their inspector over the detail the user is actually viewing. */
 export function PropertiesScope({

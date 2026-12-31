@@ -14,7 +14,6 @@ import { PageTitle } from '@/components/views/page-title'
 import { forwardRef, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Check,
-  ChevronRight,
   History,
   Loader2,
   Plus,
@@ -59,6 +58,7 @@ import { ViewHeader } from '../views/view-header'
 import { CardHeaderSlotsProvider, useCardHeaderSlots } from '@/components/chat-cards/card-header-slot'
 import { CARD_HEADER_ICON_BUTTON, CARD_HEADER_PILL_BUTTON } from '@/components/chat-cards/card-header-button'
 import { EntityIcon } from '@/components/entities/entity-icon'
+import { OwnProperties } from '@/components/views/window-properties'
 import { CompanyDetailPanel } from '../views/company-detail-panel'
 import { ContactDetailPanel } from '../views/contact-detail-panel'
 import { DetailBreadcrumbHeader } from '../views/detail-breadcrumb-header'
@@ -1225,10 +1225,6 @@ export function ListDetail({
     () => selection?.selectedIds ?? EMPTY_IDS,
     [selection?.selectedIds],
   )
-  /** What a targeted run over this selection will actually cover.
-   *  `beginTargetedRun` slices to the route's 50-per-run cap, so the bar's
-   *  price and its count are both read off the capped number. */
-  const selectionRunCount = Math.min(selectedIds.length, MAX_ENTRIES_PER_TARGETED_RUN)
   const selectionCapped = selectedIds.length > MAX_ENTRIES_PER_TARGETED_RUN
 
   /**
@@ -2199,7 +2195,7 @@ export function ListDetail({
                `p-0` + `gap-0` because the header and the panels below draw
                their own padding, and `overflow-hidden` so the rounded corners
                clip the panels' own scroll areas. */
-            className="flex h-[88vh] w-[min(1100px,94vw)] max-w-none flex-col gap-0 overflow-hidden p-0"
+            className="flex h-[88vh] w-[min(1000px,94vw)] max-w-none flex-col gap-0 overflow-hidden p-0 sm:rounded-[22px]"
             aria-describedby={undefined}
             /* Radix owns Escape; the gate is the same one the old document
                listener carried — a save or an entry write in flight must not
@@ -2212,6 +2208,7 @@ export function ListDetail({
             {/* The pop-up is a frame of its own: its breadcrumb and arrows
                 stay in it, not in the card's header behind its backdrop. */}
             <CardHeaderSlotsProvider value={null}>
+            <OwnProperties>
             {/* Radix requires a title for the dialog's accessible name. The
                 breadcrumb below is the VISIBLE naming — a second heading would
                 repeat it — so this is the same string, screen-reader only. */}
@@ -2344,6 +2341,7 @@ export function ListDetail({
                 />
               )}
             </div>
+            </OwnProperties>
             </CardHeaderSlotsProvider>
           </DialogContent>
         )}

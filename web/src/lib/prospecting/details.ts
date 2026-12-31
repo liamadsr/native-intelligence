@@ -324,12 +324,11 @@ export function buildProspectDetails(entry: ProspectDetailsInput): ProspectDetai
     placed.add(entryDef.key)
     const labelKey = `${entryDef.section}:${entryDef.label}`
     if (labelsTaken.has(labelKey)) continue
-    labelsTaken.add(labelKey)
     const value = entryDef.kind === 'list' ? tidyListValue(blobField.value) : blobField.value
-    place(
-      fieldFromBlob(entryDef.key, entryDef.label, entryDef.kind, { ...blobField, value }),
-      entryDef.section,
-    )
+    const field = fieldFromBlob(entryDef.key, entryDef.label, entryDef.kind, { ...blobField, value })
+    // One that couldn't be checked leaves the row to one that was.
+    if (!isUnverified(field)) labelsTaken.add(labelKey)
+    place(field, entryDef.section)
   }
 
   // The CRM's city/state/country trio, when the card's one-field

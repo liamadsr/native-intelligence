@@ -6,7 +6,8 @@
  * score, its word, and the paragraph behind it — the same three things Exa's
  * own demo shows. Until the company is enriched there is NO score (discovery
  * does not score; fit.ts), only discovery's why-match sentence, and the panel
- * says so instead of guessing — and offers the Enrich button that gets one.
+ * says so instead of guessing, and offers the Score button that gets one, with
+ * its price on it.
  *
  * The `research` blob renders through the EXISTING Details vocabulary
  * (`readBlob` / `fieldFromBlob` / `DetailSectionView`) — the blob is
@@ -20,6 +21,8 @@ import { createRoot, type Root } from 'react-dom/client'
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 import { EntryPanel } from '../entry-panel'
+import { ESTIMATED_ACCOUNT_CARD_DOLLARS } from '@/lib/prospecting/spend'
+import { dollars } from '@/lib/prospecting/words'
 import { entry } from './fixtures'
 
 let container: HTMLDivElement
@@ -79,65 +82,72 @@ function buttons(): HTMLButtonElement[] {
   return Array.from(container.querySelectorAll('button'))
 }
 
+/** The verb that buys a score, by its first word. */
+function scoreButton(): HTMLButtonElement | undefined {
+  return buttons().find((b) => /^Scor(e|ing)\b/.test((b.textContent ?? '').trim()))
+}
+
 describe('EntryPanel — fit block', () => {
   it('shows the score, its word and the rationale for a profiled company', async () => {
     await render(SCORED)
     expect(scoreChip()!.getAttribute('data-fit-score')).toBe('88')
-    expect(scoreChip()!.textContent).toBe('88match score')
+    expect(scoreChip()!.textContent).toBe('88match')
     expect(text()).toContain('Sells a real-time analytics database to exactly your buyer.')
-    expect(text()).not.toContain('Not scored yet')
+    expect(text()).toContain('Why it fits')
+    expect(text()).not.toContain('It has no score yet')
     // No leftover tier vocabulary anywhere in the panel.
     expect(text()).not.toMatch(/confidence/i)
     expect(container.querySelector('[data-fit-tier]')).toBeNull()
   })
 
-  it('keeps the honest state for a company nobody has enriched — and offers Enrich', async () => {
+  it('keeps the honest state for a company nobody has scored, and offers Score with its price', async () => {
     const onProfile = vi.fn()
     await render({ fit_rationale: 'Surfaced for its inside sales team.' }, { onProfile })
-    expect(scoreChip()!.textContent).toBe('Not scored')
+    expect(scoreChip()!.textContent).toBe('No score yet')
     // Discovery's why-match still reads as the "why".
     expect(text()).toContain('Surfaced for its inside sales team.')
-    expect(container.querySelector('[data-prospect-enrich-hint]')).toBeTruthy()
 
-    const enrich = buttons().find((b) => (b.textContent ?? '').includes('Enrich'))!
-    expect(enrich).toBeTruthy()
+    const score = scoreButton()!
+    expect(score).toBeTruthy()
+    // The price is the one the money check uses, never typed here.
+    expect(score.textContent?.trim()).toBe(`Score, about ${dollars(ESTIMATED_ACCOUNT_CARD_DOLLARS)}`)
     act(() => {
-      enrich.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+      score.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     })
     expect(onProfile).toHaveBeenCalledTimes(1)
   })
 
-  it('says "Not scored yet" when there is no rationale either', async () => {
+  it('says it has no score yet when there is no rationale either', async () => {
     await render()
-    expect(text()).toContain('Not scored yet')
+    expect(text()).toContain('It has no score yet.')
   })
 
-  it('offers no Enrich once the company has a score, on a dismissed row, or without a domain', async () => {
+  it('offers no Score once the company has a score, on a dismissed row, or without a domain', async () => {
     const onProfile = vi.fn()
     await render(SCORED, { onProfile })
-    expect(buttons().find((b) => (b.textContent ?? '').includes('Enrich'))).toBeUndefined()
-    expect(container.querySelector('[data-prospect-enrich-hint]')).toBeNull()
+    expect(scoreButton()).toBeUndefined()
 
     await render({ stage: 'dismissed' }, { onProfile })
-    expect(buttons().find((b) => (b.textContent ?? '').includes('Enrich'))).toBeUndefined()
+    expect(scoreButton()).toBeUndefined()
 
     await render({ identity_state: 'unresolved', candidate: { name: 'Querylane' } }, { onProfile })
-    expect(buttons().find((b) => (b.textContent ?? '').includes('Enrich'))).toBeUndefined()
+    expect(scoreButton()).toBeUndefined()
   })
 
-  it('offers no Enrich button at all when the page gave it nothing to call', async () => {
+  it('offers no Score button at all when the page gave it nothing to call', async () => {
     await render()
-    expect(buttons().find((b) => (b.textContent ?? '').includes('Enrich'))).toBeUndefined()
+    expect(scoreButton()).toBeUndefined()
   })
 
   it('says so plainly when a scored entry carries no rationale', async () => {
     await render({ ...SCORED, fit_rationale: null, research: null })
-    expect(text()).toContain('No rationale was recorded')
+    expect(text()).toContain('There’s no reason saved with this score.')
   })
 
   it('reads a zeroed score as a weak match, with the anti rule as its reason', async () => {
     await render({ fit_score: 0, fit_rationale: 'Matches excluded industry "crypto".' })
-    expect(scoreChip()!.textContent).toBe('0match score')
+    expect(scoreChip()!.textContent).toBe('0match')
+    expect(text()).toContain('Why it’s a weak fit')
     expect(text()).toContain('Matches excluded industry "crypto".')
   })
 })
@@ -192,12 +202,10 @@ describe('EntryPanel — research blob through the Details vocabulary', () => {
     // The CRM's own section titles and labels, in its order.
     const details = text()
     expect(details.indexOf('About')).toBeGreaterThan(-1)
-    expect(details).toContain('Founded')
+    expect(details).toContain('Opened')
     expect(details).toContain('2015')
-    expect(details).toContain('Size & revenue')
-    expect(details).toContain('Employee range')
-    expect(details).toContain('201-500')
-    expect(details.indexOf('About')).toBeLessThan(details.indexOf('Size & revenue'))
+    expect(details).toMatch(/Size\s*People\s*201-500/)
+    expect(details.indexOf('About')).toBeLessThan(details.indexOf('Size'))
     expect(details).toContain('Other')
     expect(details).toContain('Partner ecosystem')
     // Each fact links to the page it was read from.
@@ -211,7 +219,7 @@ describe('EntryPanel — research blob through the Details vocabulary', () => {
     // Discovery stores `candidate.fields` and `applyCard` stores the merged
     // map straight into `research` — no `{ fields }` wrapper. Read through
     // `readBlob` alone that is an empty blob, and every profiled company's
-    // panel said "Nothing researched yet" under a real score (seen live).
+    // panel said nothing had been read under a real score (seen live).
     await render({
       ...SCORED,
       research: {
@@ -220,25 +228,24 @@ describe('EntryPanel — research blob through the Details vocabulary', () => {
         why_fit: { value: 'Sells a real-time analytics database to exactly your buyer.', confidence: 'high' },
       },
     })
-    // The sidebar's facts read off the bare map too.
-    expect(text()).toContain('Dublin, Ireland')
-    expect(text()).toContain('109 employees')
-
     await openDetails()
-    expect(text()).toContain('Headquarters')
-    expect(text()).toContain('Headcount')
-    expect(text()).not.toContain('No details yet')
+    expect(text()).toContain('WhereDublin, Ireland')
+    expect(text()).toContain('People109')
+    expect(text()).not.toContain('found nothing I could be sure')
   })
 
   it('offers the honest empty state when nothing has been researched', async () => {
     await render({ ...SCORED, candidate: { name: 'Querylane', domain: 'querylane.io' }, research: null })
-    // The sidebar's Research group says so, and offers no View details.
-    expect(text()).toContain('Not yet enriched')
-    expect(text()).not.toContain('View details')
-
     await openDetails()
-    expect(text()).toContain('No details yet')
-    expect(text()).toContain('Enrich in the toolbar')
+    expect(text()).toContain('I haven’t read its site yet.')
+    expect(text()).not.toContain('Read from')
+  })
+
+  it('says a read that found nothing sure was still a read, not a miss', async () => {
+    await render({ ...SCORED, research: null })
+    await openDetails()
+    expect(text()).toMatch(/Read \d+ days ago|Read today|Read yesterday/)
+    expect(text()).toContain('I read it and found nothing I could be sure was about querylane.io.')
   })
 })
 
@@ -254,10 +261,18 @@ describe('EntryPanel — provenance and result_entity candidates', () => {
       },
       discovery_angle: 'segment',
     })
-    expect(text()).toContain('Found by ICP search')
-    expect(text()).toContain('segment')
+    await openDetails()
+    expect(text()).toContain('Found by searchingsegment')
     const link = container.querySelector('a[href="https://exa.ai/library/organization/org_abc123"]')
     expect(link).toBeTruthy()
+  })
+
+  it('opens a library address as it is, without putting it behind a second one', async () => {
+    const library = 'https://exa.ai/library/organization/org_abc123'
+    await render({ ...SCORED, candidate: { name: 'Querylane', domain: 'querylane.io', exa_entity_id: library } })
+    await openDetails()
+    const links = Array.from(container.querySelectorAll('a')).filter((a) => a.textContent === 'View on Exa')
+    expect(links.map((a) => a.getAttribute('href'))).toEqual([library])
   })
 
   it('keeps a result_entity blurb as the description, never as the rationale', async () => {
@@ -270,30 +285,27 @@ describe('EntryPanel — provenance and result_entity candidates', () => {
         one_liner: 'Querylane provides a real-time analytics database.',
       },
     })
-    // The blurb sits under Description; the Match block says there is no
-    // verdict yet rather than borrowing the company's own words for one.
-    const body = text()
-    expect(body.indexOf('Description')).toBeGreaterThan(-1)
-    expect(body.indexOf('Description')).toBeLessThan(
-      body.indexOf('Querylane provides a real-time analytics database.'),
-    )
-    expect(body.indexOf('Querylane provides a real-time analytics database.')).toBeLessThan(
-      body.indexOf('Match'),
-    )
-    expect(body).toContain('Not scored yet')
-    expect(body).toContain('Lifted from a search result')
+    // The blurb sits under the name; "Why it fits" says there is no verdict
+    // yet rather than borrowing the company's own words for one.
+    const blurb = 'Querylane provides a real-time analytics database.'
+    expect(container.querySelector('h1')!.parentElement!.parentElement!.textContent).toContain(blurb)
+    const why = Array.from(container.querySelectorAll('section')).find((s) => s.querySelector('h2')?.textContent === 'Why it fits')!
+    expect(why.textContent).toContain('It has no score yet.')
+    expect(why.textContent).not.toContain(blurb)
   })
 
   it('keeps Save and Dismiss, and refuses Save on an unresolved candidate', async () => {
     await render(SCORED)
-    const save = buttons().find((b) => (b.textContent ?? '').includes('Save to list'))!
+    const save = buttons().find((b) => (b.textContent ?? '').trim() === 'Save')!
     const dismiss = buttons().find((b) => (b.textContent ?? '').includes('Dismiss'))!
     expect(save.disabled).toBe(false)
     expect(dismiss.disabled).toBe(false)
 
     await render({ ...SCORED, identity_state: 'unresolved', candidate: { name: 'Querylane' } })
-    const unresolvedSave = buttons().find((b) => (b.textContent ?? '').includes('Save to list'))!
+    const unresolvedSave = buttons().find((b) => (b.textContent ?? '').trim() === 'Save')!
     expect(unresolvedSave.disabled).toBe(true)
+    // And says why, on the page.
+    expect(text()).toContain('I couldn’t find a website for this one')
   })
 
   /**
@@ -314,7 +326,7 @@ describe('EntryPanel — provenance and result_entity candidates', () => {
     expect(citation, 'the citation moved here from the row').toBeTruthy()
     expect(citation!.getAttribute('href')).toBe('https://querylane.io/about')
     // The HOST, not the whole URL.
-    expect(citation!.textContent).toContain('Surfaced by querylane.io')
+    expect(citation!.textContent).toBe('querylane.io')
     expect(citation!.textContent).not.toContain('https://')
   })
 
@@ -337,19 +349,17 @@ describe('EntryPanel — provenance and result_entity candidates', () => {
 
   it('shows the headcount the row stopped showing, under either blob key', async () => {
     await render({ ...SCORED, research: { fields: { employee_range: { value: '51-200' } } } })
-    expect(container.querySelector('[data-prospect-employees]')?.textContent).toContain(
-      '51-200 employees',
-    )
+    await openDetails()
+    expect(text()).toContain('People51-200')
 
     // The research pass has written this under both names; the panel must read
     // the same pair the row read, or a candidate loses its headcount by moving
     // between the two surfaces.
     await render({ ...SCORED, research: { employee_count_range: '1000+' } })
-    expect(container.querySelector('[data-prospect-employees]')?.textContent).toContain(
-      '1000+ employees',
-    )
+    expect(text()).toContain('People1000+')
 
     await render({ ...SCORED, research: null })
-    expect(container.querySelector('[data-prospect-employees]')).toBeNull()
+    expect(text()).not.toContain('1000+')
+    expect(text()).not.toMatch(/People\d/)
   })
 })

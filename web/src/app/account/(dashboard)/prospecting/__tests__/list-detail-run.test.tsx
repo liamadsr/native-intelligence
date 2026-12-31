@@ -1,18 +1,18 @@
 // @vitest-environment jsdom
 /**
- * The run surface wired into the list detail (§9, §10).
+ * Searching from the list page: one press finds, scores and looks up people.
  *
- * The pieces are unit-tested next door; this suite pins the SEAMS, which is
- * where a run UI actually breaks:
+ * The banner, the poll and the words are tested next door. This suite pins
+ * where they meet the page:
  *
- *   - Find is disabled while a run is live, with the tooltip saying why. The
- *     server would 409 anyway; a button you can press into a 409 is a worse
- *     explanation than one that tells you first.
- *   - A 409 that happens anyway (two tabs, a stale render) renders as "Already
- *     running" and ATTACHES to the live run — never as a red error.
- *   - The filtering chips push their narrowing through `scopeFilters`, the
- *     same seam the list scope uses — so the chip count and the rows come from
- *     one query and cannot disagree.
+ *   - Find clients and Keep looking start at once, with no window in between,
+ *     and are off while something runs, with the reason.
+ *   - A search already running somewhere else (two tabs, a stale page) is
+ *     shown, never told as an error.
+ *   - Stop stops the press, or a run of its own, and keeps what was found.
+ *   - It ends with what it found and what it really cost.
+ *   - The stage tabs narrow through `scopeFilters`, the same seam the list
+ *     scope uses, so the count on a tab and the rows come from one query.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { act } from 'react'
@@ -35,8 +35,7 @@ const scopeSpy = vi.fn()
 const activitySpy = vi.fn()
 /** The stage tabs (All · Saved · Needs review · Dismissed) are drawn by the
  *  shared views toolbar now; the stub captures what the page hands it — the
- *  tab in force, the counts and the pick handler — and renders the page's
- *  toolbar actions (the people run's stop button lives there). */
+ *  tab in force, the counts and the pick handler. */
 const stageSpy = vi.fn()
 vi.mock('@/components/views/unified-view-layout', async () => {
   const { useProspectListActivity } = await import('@/lib/prospecting/list-activity')
@@ -62,18 +61,27 @@ const fetchList = vi.fn()
 const fetchRuns = vi.fn()
 const fetchRun = vi.fn()
 const startRun = vi.fn()
-const fetchRunCandidates = vi.fn()
+const fetchPress = vi.fn()
+const fetchReady = vi.fn()
+const pressFind = vi.fn()
+const stopPress = vi.fn()
 const patchList = vi.fn()
 const cancelRun = vi.fn()
 vi.mock('../api', async () => {
   const actual = await vi.importActual<typeof import('../api')>('../api')
   return {
     ...actual,
+    fetchPress: (by: unknown) => fetchPress(by),
+    fetchReady: () => fetchReady(),
+    pressFind: (body: unknown) => pressFind(body),
+    stopPress: (id: string) => stopPress(id),
+    fetchActiveRuns: () => Promise.resolve([]),
+    fetchSequenced: () => Promise.resolve({}),
+    fetchAngles: () => Promise.resolve([]),
     fetchList: (id: string) => fetchList(id),
     fetchRuns: (listId: string, limit?: number) => fetchRuns(listId, limit),
     fetchRun: (id: string) => fetchRun(id),
     startRun: (...args: unknown[]) => startRun(...args),
-    fetchRunCandidates: (id: string) => fetchRunCandidates(id),
     patchList: (id: string, body: unknown) => patchList(id, body),
     cancelRun: (id: string) => cancelRun(id),
   }
@@ -83,7 +91,8 @@ import type { ProspectListActivity } from '@/lib/prospecting/list-activity'
 import { ProspectingRequestError } from '../api'
 import { ListDetail } from '../list-detail'
 import { LIST, entry } from './fixtures'
-import { run } from './run-fixtures'
+import { PRESS_POLL_INTERVAL_MS } from '../use-press-poll'
+import { press, pressPayload, progress, ready, run } from './run-fixtures'
 
 const COUNTS = { discovered: 8, shortlisted: 0, saved: 2, dismissed: 1, total: 11 }
 
@@ -97,6 +106,7 @@ let container: HTMLDivElement
 let root: Root
 
 beforeEach(() => {
+  onBack.mockReset()
   toastError.mockReset()
   toastSuccess.mockReset()
   scopeSpy.mockReset()
@@ -106,7 +116,11 @@ beforeEach(() => {
   patchList.mockReset()
   cancelRun.mockReset()
   fetchRun.mockReset()
-  fetchRunCandidates.mockReset().mockResolvedValue({ run: { id: 'run-1' }, groups: [], total: 0 })
+  fetchPress.mockReset().mockResolvedValue(pressPayload())
+  fetchReady.mockReset().mockResolvedValue(ready())
+  pressFind.mockReset().mockResolvedValue({ press_id: 'press-1', list_id: 'list-1', list_name: LIST.name })
+  stopPress.mockReset().mockResolvedValue(undefined)
+  window.localStorage.clear()
   fetchRuns.mockReset().mockResolvedValue([])
   fetchList.mockReset().mockResolvedValue({
     list: LIST,
@@ -121,47 +135,42 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount())
   container.remove()
+  vi.useRealTimers()
 })
 
 const noop = () => {}
+const onBack = vi.fn()
 
 async function render() {
   await act(async () => {
-    root.render(<ListDetail listId="list-1" onBack={noop} onNameLoaded={noop} />)
+    root.render(<ListDetail listId="list-1" onBack={onBack} onNameLoaded={noop} />)
   })
   await act(async () => {})
 }
 
-/**
- * The discovery control lives in the List settings popover now (Liam,
- * 2026-09-06: "rename this to find more companies and move it into the
- * settings dropdown since this shows after the initial find happens"). Opens
- * the popover and returns the item.
- */
+/** Opens the list's menu and returns its first item, the one that searches. */
 async function openFindMore(): Promise<HTMLButtonElement> {
-  const gear = document.body.querySelector('button[aria-label="List settings"]')
-  if (!gear) throw new Error('settings button not rendered')
-  await click(gear)
+  const trigger = document.body.querySelector('button[aria-label="This list"]')
+  if (!trigger) throw new Error('menu button not rendered')
+  await click(trigger)
   const item = document.body.querySelector('button[data-prospect-find-more]')
-  if (!item) throw new Error('Find more companies not in the settings menu')
+  if (!item) throw new Error('nothing in the menu searches')
   return item as HTMLButtonElement
 }
 
-/**
- * The dialog's confirm, scoped to the dialog. The header's primary button and
- * the dialog's confirm deliberately share the label "Find companies" (the
- * dialog confirms the action it was opened by), so a document-wide query finds
- * the header button first and clicks nothing.
- */
-function confirmButton(): HTMLButtonElement {
-  const dialog = document.body.querySelector('[role="dialog"]')
-  if (!dialog) throw new Error('find dialog not open')
-  const button = Array.from(dialog.querySelectorAll('button')).find(
-    // Both carry the price now (C4), so the match is a prefix.
-    (b) => b.textContent?.trim().startsWith('Find companies'),
-  )
-  if (!button) throw new Error('confirm button not rendered')
-  return button
+const banner = () => document.body.querySelector<HTMLElement>('[data-list-banner]')
+const said = () => (banner()?.textContent ?? '').replace(/\s+/g, ' ')
+const stopButton = () => document.body.querySelector<HTMLButtonElement>('button[data-stop-search]')
+const alerts = () => Array.from(document.body.querySelectorAll('[role="alert"]')).map((el) => el.textContent)
+function button(label: string): HTMLButtonElement {
+  const found = Array.from(document.body.querySelectorAll('button')).find((b) => b.textContent?.trim() === label)
+  if (!found) throw new Error(`no button "${label}"`)
+  return found
+}
+async function pollOnce() {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(PRESS_POLL_INTERVAL_MS)
+  })
 }
 
 /** Pick a stage tab, the way a click on it in the views toolbar would: the
@@ -181,10 +190,11 @@ function lastStage(): { stage: unknown; counts: Record<string, number> | null } 
   return { stage: last?.stage, counts: (last?.counts ?? null) as Record<string, number> | null }
 }
 
-function click(el: Element) {
-  return act(async () => {
+async function click(el: Element) {
+  await act(async () => {
     el.dispatchEvent(new MouseEvent('click', { bubbles: true }))
   })
+  await act(async () => {})
 }
 
 /** The last filter set handed to UnifiedViewLayout. */
@@ -192,84 +202,363 @@ function lastScope(): Array<{ field: string; value: unknown }> {
   return scopeSpy.mock.calls.at(-1)?.[0] ?? []
 }
 
-describe('ListDetail — run surface', () => {
-  it('offers Find more companies, in the settings menu, on a list with no run in flight', async () => {
+function lastActivity(): ProspectListActivity {
+  return activitySpy.mock.calls.at(-1)?.[0] as ProspectListActivity
+}
+
+/** A search with its first step going, as the server tells it. */
+const FINDING = () => pressPayload(press({ spent_dollars: 0.42 }), { runs: [run({ press_id: 'press-1' })] })
+/** The same press, over. */
+const DONE = () => pressPayload(press({ status: 'done' }), { runs: [run({ press_id: 'press-1', status: 'completed' })] })
+
+describe('ListDetail: one press', () => {
+  it('goes on looking from the menu, with its price, and opens no window', async () => {
+    fetchPress.mockResolvedValue(DONE())
     await render()
-    // Not a top-level button any more: by the time this page is open the
-    // first search has run, and the header should not read as step one.
-    expect(
-      Array.from(document.body.querySelectorAll('button')).some((b) =>
-        (b.textContent ?? '').includes('Find companies'),
-      ),
-    ).toBe(false)
     const find = await openFindMore()
-    expect(find.textContent).toContain('Find more companies')
+    expect(find.textContent).toBe('Keep looking, about $0.75')
     expect(find.disabled).toBe(false)
+
+    fetchPress.mockResolvedValue(FINDING())
+    await click(find)
+
+    expect(pressFind).toHaveBeenCalledTimes(1)
+    const [body] = pressFind.mock.calls[0]
+    // Its key and the list. The limit is the server's, not the page's.
+    expect(Object.keys(body).sort()).toEqual(['key', 'list_id'])
+    expect(body.list_id).toBe('list-1')
+    expect(body.key).toMatch(/^[0-9a-f-]{36}$/)
+    expect(startRun).not.toHaveBeenCalled()
+    expect(document.body.querySelector('[role="dialog"]')).toBeNull()
+    expect(toastError).not.toHaveBeenCalled()
+    expect(banner()!.dataset.listBanner).toBe('live')
   })
 
-  it('disables Find while a run is live and says why', async () => {
-    fetchRuns.mockResolvedValue([run({ status: 'running' })])
-    fetchRun.mockResolvedValue(run({ status: 'running' }))
+  it('offers Find clients on a list that was never searched, in the banner and in the menu', async () => {
     await render()
+    expect(said()).toContain('Not searched yet')
+    expect(said()).toContain('About $0.75')
+    expect((await openFindMore()).textContent).toBe('Find clients, about $0.75')
 
+    fetchPress.mockResolvedValue(FINDING())
+    await click(document.body.querySelector('button[data-find-clients]')!)
+    expect(pressFind).toHaveBeenCalledWith({ key: expect.any(String), list_id: 'list-1' })
+    expect(said()).toContain('Looking for revenue teams')
+  })
+
+  it('two clicks before the answer are one search', async () => {
+    let answer: (v: unknown) => void = noop
+    pressFind.mockReturnValue(new Promise((resolve) => (answer = resolve)))
+    await render()
+    const find = document.body.querySelector<HTMLButtonElement>('button[data-find-clients]')!
+    await act(async () => {
+      find.click()
+      find.click()
+    })
+    expect(pressFind).toHaveBeenCalledTimes(1)
+    expect(find.disabled).toBe(true)
+    await act(async () => answer({ press_id: 'press-1', list_id: 'list-1', list_name: LIST.name }))
+  })
+
+  it('disables it while a search runs and says why', async () => {
+    fetchPress.mockResolvedValue(FINDING())
+    await render()
     const find = await openFindMore()
     expect(find.disabled).toBe(true)
-    expect(find.getAttribute('title')).toBe('A run is already going on this list')
+    expect(find.getAttribute('title')).toBe('It’s searching now')
   })
 
-  it('shows the live rail with the run’s own counts', async () => {
-    fetchRuns.mockResolvedValue([run({ status: 'running' })])
-    fetchRun.mockResolvedValue(run({ status: 'running' }))
-    await render()
-
-    const text = (document.body.textContent ?? '').replace(/\s+/g, ' ')
-    expect(text).toContain('Finding companies · round 2 of 2 · 24 found, 12 new · 6 already known')
-  })
-
-  it('starts a run with the list’s own defaults — no budget crosses the wire', async () => {
-    startRun.mockResolvedValue(run({ status: 'queued' }))
-    await render()
-
-    await click(await openFindMore())
-    await click(confirmButton())
-
-    expect(startRun).toHaveBeenCalledWith('list-1')
-    expect(toastError).not.toHaveBeenCalled()
-  })
-
-  it('renders a 409 as "Already running" and attaches to the live run', async () => {
-    startRun.mockRejectedValue(
+  it('shows the search already running instead of an error', async () => {
+    pressFind.mockRejectedValue(
       new ProspectingRequestError({
-        message: 'A run is already going on this list',
+        message: 'A search is already going on this list',
         code: 'RUN_ALREADY_LIVE',
-        details: null,
+        details: { list_id: 'list-1' },
         status: 409,
       }),
     )
-    // The attach probe finds the run that is actually in flight.
-    fetchRuns.mockResolvedValueOnce([]).mockResolvedValue([run({ status: 'running' })])
-    fetchRun.mockResolvedValue(run({ status: 'running' }))
     await render()
+    fetchPress.mockResolvedValue(FINDING())
+    await click(document.body.querySelector('button[data-find-clients]')!)
 
-    await click(await openFindMore())
-    await click(confirmButton())
-    await act(async () => {})
-
-    // Never a red toast — the 409 is the one-live-run index working.
     expect(toastError).not.toHaveBeenCalled()
-    // And the page is now showing the run that was already going.
-    expect((document.body.textContent ?? '').replace(/\s+/g, ' ')).toContain('24 found, 12 new')
+    expect(alerts()).toEqual([])
+    expect(said()).toContain('12 found so far')
   })
 
-  it('shows the terminal outcome banner once a run settles', async () => {
-    fetchRuns.mockResolvedValue([run({ status: 'completed', is_live: false })])
+  it('says so on the page when it didn’t start, and trying again is the same press', async () => {
+    pressFind.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    await render()
+    const find = () => document.body.querySelector<HTMLButtonElement>('button[data-find-clients]')!
+    await click(find())
+    expect(alerts()).toHaveLength(1)
+    expect(find().disabled).toBe(false)
+
+    await click(find())
+    expect(alerts()).toEqual([])
+    // The answer was lost, not the press: the server must see one search.
+    expect(pressFind.mock.calls[1][0].key).toBe(pressFind.mock.calls[0][0].key)
+  })
+
+  it('is off before the press when searching needs a plan, and says what helps', async () => {
+    fetchReady.mockResolvedValue(ready({ reason: 'needs_plan' }))
+    fetchPress.mockResolvedValue(DONE())
+    await render()
+    await click(await openFindMore())
+    expect(pressFind).not.toHaveBeenCalled()
+    expect(document.body.querySelector('[data-cant-run="needs_plan"]')).toBeTruthy()
+  })
+
+  it('names no price for someone whose searches run on their own plan', async () => {
+    fetchReady.mockResolvedValue(ready({ own_plan: true }))
+    await render()
+    expect((await openFindMore()).textContent).toBe('Find clients')
+    expect(said()).not.toContain('$')
+  })
+})
+
+describe('ListDetail: the banner of a search', () => {
+  it('is there after a reload, on its step, with its counts and what it spent', async () => {
+    fetchPress.mockResolvedValue(FINDING())
+    await render()
+    expect(fetchPress).toHaveBeenCalledWith({ listId: 'list-1' })
+    expect(said()).toContain('Looking for revenue teams')
+    expect(said()).toContain('12 found so far. Skipped 4 you already have. $0.42 spent.')
+    const steps = Array.from(banner()!.querySelectorAll('li'))
+    expect(steps.map((s) => s.textContent)).toEqual(['Find', 'Score', 'People'])
+    expect(steps.map((s) => s.getAttribute('aria-current'))).toEqual(['step', null, null])
+  })
+
+  it('moves on to scoring and people, and brings the rows in as they are found', async () => {
+    vi.useFakeTimers()
+    fetchPress.mockResolvedValue(FINDING())
+    await render()
+    const reads = fetchList.mock.calls.length
+
+    fetchPress.mockResolvedValue(
+      pressPayload(press(), {
+        runs: [
+          run({ press_id: 'press-1', status: 'completed' }),
+          run({ id: 'run-2', press_id: 'press-1', kind: 'account_card', progress: progress({ accounts_done: 4, accounts_total: 12 }) }),
+        ],
+      }),
+    )
+    await pollOnce()
+    expect(fetchPress).toHaveBeenLastCalledWith({ id: 'press-1' })
+    expect(fetchList.mock.calls.length).toBeGreaterThan(reads)
+    expect(said()).toContain('Scoring 12 revenue teams')
+    expect(banner()!.querySelector('[aria-current="step"]')!.textContent).toBe('Score')
+    expect(lastActivity().profiling).toBe(true)
+
+    fetchPress.mockResolvedValue(
+      pressPayload(press(), {
+        runs: [run({ id: 'run-3', press_id: 'press-1', kind: 'people', target_entry_ids: ['e1'], progress: progress({ accounts_total: 10 }) })],
+      }),
+    )
+    await pollOnce()
+    expect(banner()!.querySelector('[aria-current="step"]')!.textContent).toBe('People')
+    expect([...lastActivity().findingPeople!.ids]).toEqual(['e1'])
+  })
+
+  it('ends with what it found and what it really cost, and can be closed for good', async () => {
+    vi.useFakeTimers({ now: Date.now() })
+    fetchPress.mockResolvedValue(FINDING())
+    await render()
+    fetchPress.mockResolvedValue(pressPayload(press({ status: 'done', spent_dollars: 0.61 })))
+    await pollOnce()
+
+    expect(banner()!.dataset.listBanner).toBe('ended')
+    expect(said()).toContain('24 revenue teams and 12 people to contact')
+    expect(said()).toContain('It cost $0.61.')
+    expect(stopButton()).toBeNull()
+    expect(lastActivity().runLive).toBe(false)
+
+    await click(banner()!.querySelector('[aria-label="Close"]')!)
+    expect(banner()).toBeNull()
+    // Also after the page is opened again.
+    await act(async () => root.unmount())
+    root = createRoot(container)
+    await render()
+    expect(banner()).toBeNull()
+  })
+
+  it('Stop stops the press, says it is stopping, and keeps what was found', async () => {
+    fetchPress.mockResolvedValue(FINDING())
+    await render()
+    fetchPress.mockResolvedValue(
+      pressPayload(press({ stop_requested_at: new Date().toISOString() }), { runs: [run({ press_id: 'press-1', status: 'canceling' })] }),
+    )
+    await click(stopButton()!)
+
+    expect(stopPress).toHaveBeenCalledWith('press-1')
+    expect(cancelRun).not.toHaveBeenCalled()
+    expect(said()).toContain('Everything found is kept.')
+    expect(stopButton()!.disabled).toBe(true)
+    expect(stopButton()!.textContent).toBe('Stopping')
+  })
+
+  it('a stopped search says what is kept, and goes on from where it was', async () => {
+    fetchPress.mockResolvedValue(
+      pressPayload(press({ status: 'stopped', spent_dollars: 0.2 }), { next: { kind: 'search', skip: 3, entryIds: [], cost: 0.66 } }),
+    )
+    await render()
+    expect(said()).toContain('You stopped the search')
+    expect(said()).toContain('3 revenue teams kept. It cost $0.20.')
+    await click(button('Keep looking, about $0.66'))
+    expect(pressFind).toHaveBeenCalledWith({ key: expect.any(String), list_id: 'list-1', mode: 'continue' })
+  })
+
+  it('says so when Stop didn’t get through, and can be pressed again', async () => {
+    stopPress.mockRejectedValue(new Error('offline'))
+    fetchPress.mockResolvedValue(FINDING())
+    await render()
+    await click(stopButton()!)
+    expect(toastError).toHaveBeenCalledTimes(1)
+    expect(stopButton()!.disabled).toBe(false)
+  })
+
+  it('goes back to the lists when the search was turned away and took its new list with it', async () => {
+    vi.useFakeTimers()
+    fetchPress.mockResolvedValue(FINDING())
+    await render()
+    fetchPress.mockResolvedValue(pressPayload(press({ list_id: null, created_list: true, status: 'no_credits' })))
+    await pollOnce()
+    expect(onBack).toHaveBeenCalled()
+  })
+})
+
+describe('ListDetail: a search that found nothing', () => {
+  const EMPTY = { discovered: 0, shortlisted: 0, saved: 0, dismissed: 0, total: 0 }
+
+  it('shows rows on their way while it runs, then two wider searches that start with one press', async () => {
+    vi.useFakeTimers()
+    fetchList.mockResolvedValue({ list: LIST, entries: [], entry_counts: EMPTY })
+    fetchPress.mockResolvedValue(pressPayload(press()))
+    await render()
+    expect(document.body.querySelector('[data-ghost-rows]')).toBeTruthy()
+
+    fetchPress.mockResolvedValue(pressPayload(press({ status: 'nothing', summary: { searches: 8 }, spent_dollars: 0.24 })))
+    await pollOnce()
+    const nothing = document.body.querySelector('[data-nothing-found]')!
+    expect(document.body.querySelector('[data-ghost-rows]')).toBeNull()
+    expect(nothing.textContent).toContain('I searched 8 ways')
+    expect(nothing.textContent).toContain('It cost $0.24')
+    // Said once: the banner steps aside.
+    expect(banner()).toBeNull()
+
+    patchList.mockImplementation((_id: string, body: { icp: unknown; name?: string }) =>
+      Promise.resolve({ list: { ...LIST, ...body }, icp_version_bumped: true }),
+    )
+    const order: string[] = []
+    patchList.mockImplementationOnce((_id: string, body: object) => {
+      order.push('save')
+      return Promise.resolve({ list: { ...LIST, ...body }, icp_version_bumped: true })
+    })
+    pressFind.mockImplementation(() => {
+      order.push('press')
+      return Promise.resolve({ press_id: 'press-2', list_id: 'list-1', list_name: LIST.name })
+    })
+    await click(nothing.querySelector('button')!)
+    // The search reads the list, so the list has to hold the new words first.
+    expect(order).toEqual(['save', 'press'])
+  })
+})
+
+/**
+ * Score again, Find people and searches from before the press are runs of their
+ * own. They get the same banner and the same Stop.
+ */
+describe('ListDetail: a run of its own', () => {
+  const PEOPLE = () =>
+    run({
+      kind: 'people',
+      status: 'running',
+      target_entry_ids: ['e1', 'e2'],
+      started_at: '2026-09-06T10:00:00.000Z',
+      progress: progress({ accounts_total: 2 }),
+    })
+
+  it('shows a people run in the banner, and hands the rows its targets', async () => {
+    fetchRuns.mockResolvedValue([PEOPLE()])
+    fetchRun.mockResolvedValue(PEOPLE())
     await render()
 
-    const text = (document.body.textContent ?? '').replace(/\s+/g, ' ')
-    expect(text).toContain('6 already in this list')
-    expect(text).toContain('12 new')
+    expect(said()).toContain('Finding who to contact at 2 revenue teams')
+    // The rows it looks at show it too: which ones, and since when.
+    const activity = lastActivity()
+    expect(activity.runLive).toBe(true)
+    expect(activity.profiling).toBe(false)
+    expect([...activity.findingPeople!.ids]).toEqual(['e1', 'e2'])
+    expect(activity.findingPeople!.since).toBe('2026-09-06T10:00:00.000Z')
+    expect(document.body.querySelectorAll('button[data-stop-search]')).toHaveLength(1)
+    expect((await openFindMore()).disabled).toBe(true)
   })
 
+  it('tells the rows when it is scoring', async () => {
+    fetchRuns.mockResolvedValue([run({ kind: 'account_card', status: 'running' })])
+    fetchRun.mockResolvedValue(run({ kind: 'account_card', status: 'running' }))
+    await render()
+    expect(said()).toContain('Scoring')
+    expect(lastActivity().profiling).toBe(true)
+    expect(lastActivity().findingPeople).toBeNull()
+  })
+
+  it('Stop cancels it and says what is found is kept', async () => {
+    fetchRuns.mockResolvedValue([PEOPLE()])
+    fetchRun.mockResolvedValue(PEOPLE())
+    cancelRun.mockResolvedValue({ ...PEOPLE(), status: 'canceling' })
+    await render()
+    await click(stopButton()!)
+
+    expect(cancelRun).toHaveBeenCalledWith('run-1')
+    expect(stopPress).not.toHaveBeenCalled()
+    expect(said()).toContain('Everything found is kept.')
+    // It is still live until the engine stops between two of them, and the
+    // rows keep their orbs until then.
+    expect(stopButton()!.textContent).toBe('Stopping')
+    expect(stopButton()!.disabled).toBe(true)
+    expect(lastActivity().findingPeople).not.toBeNull()
+  })
+
+  it('hands the rows nothing once it has settled: the orbs come off with it', async () => {
+    fetchRuns.mockResolvedValue([run({ ...PEOPLE(), status: 'completed', is_live: false })])
+    await render()
+    expect(lastActivity().runLive).toBe(false)
+    expect(lastActivity().findingPeople).toBeNull()
+    expect(stopButton()).toBeNull()
+  })
+
+  it('tries a failed people run again as a people run over its own rows, not as a search', async () => {
+    fetchRuns.mockResolvedValue([run({ kind: 'people', status: 'failed', is_live: false, target_entry_ids: ['e1', 'e2'] })])
+    startRun.mockResolvedValue(run({ kind: 'people', status: 'queued', target_entry_ids: ['e1', 'e2'] }))
+    await render()
+    expect(said()).toContain('The search broke off halfway')
+    await click(button('Try again'))
+    expect(startRun).toHaveBeenCalledWith('list-1', { kind: 'people', entryIds: ['e1', 'e2'] })
+    expect(pressFind).not.toHaveBeenCalled()
+  })
+
+  it('tries a failed search from before the press again as a press', async () => {
+    fetchRuns.mockResolvedValue([run({ status: 'failed', is_live: false })])
+    await render()
+    await click(button('Try again'))
+    expect(pressFind).toHaveBeenCalledWith({ key: expect.any(String), list_id: 'list-1' })
+    expect(startRun).not.toHaveBeenCalled()
+  })
+
+  it('says why a failed run with no rows of its own can’t be tried again, and starts nothing', async () => {
+    fetchRuns.mockResolvedValue([run({ kind: 'account_card', status: 'failed', is_live: false, target_entry_ids: [] })])
+    await render()
+    // Either there is no button, or pressing it says something.
+    const retry = Array.from(document.body.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Try again')
+    if (retry) await click(retry)
+    expect(startRun).not.toHaveBeenCalled()
+    const told = toastError.mock.calls.length + alerts().length
+    expect(retry && told === 0 ? 'a button that does nothing and says nothing' : 'fine').toBe('fine')
+  })
+})
+
+describe('ListDetail: the stage tabs', () => {
   it('opens on Saved — this list has two saved rows, and the Saved tab IS the list', async () => {
     // Liam, 2026-09-06: "once you save at least one, the default view should
     // be saved and not all". The stage rides the SAME scopeFilters seam as the
@@ -309,119 +598,5 @@ describe('ListDetail — run surface', () => {
     // Three rows still on the list; the saved and dismissed tallies come from
     // the route's counts.
     expect(lastStage().counts).toMatchObject({ all: 3, saved: 2, dismissed: 1, needs_review: 0 })
-  })
-
-  it('retries a failed people run as a people run over its own selection, not as discovery', async () => {
-    const failed = run({ kind: 'people', status: 'failed', is_live: false, target_entry_ids: ['e1', 'e2'] })
-    fetchRuns.mockResolvedValue([failed])
-    startRun.mockResolvedValue(run({ kind: 'people', status: 'queued', target_entry_ids: ['e1', 'e2'] }))
-    await render()
-
-    const retry = Array.from(document.body.querySelectorAll('button')).find(
-      (b) => b.textContent?.trim() === 'Retry',
-    )
-    if (!retry) throw new Error('Retry not rendered')
-    await click(retry)
-
-    expect(startRun).toHaveBeenCalledWith('list-1', { kind: 'people', entryIds: ['e1', 'e2'] })
-  })
-
-  it('says why a failed targeted run with no targets cannot be retried, and starts nothing', async () => {
-    const failed = run({ kind: 'account_card', status: 'failed', is_live: false, target_entry_ids: [] })
-    fetchRuns.mockResolvedValue([failed])
-    await render()
-
-    const retry = Array.from(document.body.querySelectorAll('button')).find(
-      (b) => b.textContent?.trim() === 'Retry',
-    )
-    if (!retry) throw new Error('Retry not rendered')
-    await click(retry)
-
-    expect(startRun).not.toHaveBeenCalled()
-    expect(toastError).toHaveBeenCalledTimes(1)
-  })
-})
-
-/**
- * A PEOPLE run lives in the rows, not in a rail (Liam, 2026-09-06: "show
- * that icon on each of the lines until it resolves, so we don't need that top
- * header thing"). The page hands the rows the run's targets and start time
- * through ProspectListActivityContext, draws no rail, and keeps the one
- * control a row cannot offer — stopping the whole run — on the filter strip.
- */
-describe('ListDetail — a people run is drawn on its rows', () => {
-  const PEOPLE = () =>
-    run({
-      kind: 'people',
-      status: 'running',
-      target_entry_ids: ['e1', 'e2'],
-      started_at: '2026-09-06T10:00:00.000Z',
-    })
-
-  function stopButton(): HTMLButtonElement | undefined {
-    return Array.from(document.body.querySelectorAll('button')).find((b) =>
-      b.hasAttribute('data-prospect-stop-people'),
-    )
-  }
-
-  function lastActivity(): ProspectListActivity {
-    return activitySpy.mock.calls.at(-1)?.[0] as ProspectListActivity
-  }
-
-  it('draws no rail for a live people run and hands the rows its targets', async () => {
-    fetchRuns.mockResolvedValue([PEOPLE()])
-    fetchRun.mockResolvedValue(PEOPLE())
-    await render()
-
-    const text = (document.body.textContent ?? '').replace(/\s+/g, ' ')
-    expect(text).not.toContain('Finding people')
-
-    // The rows get the run instead: which companies, and since when.
-    const activity = lastActivity()
-    expect(activity.runLive).toBe(true)
-    expect(activity.profiling).toBe(false)
-    expect([...activity.findingPeople!.ids]).toEqual(['e1', 'e2'])
-    expect(activity.findingPeople!.since).toBe('2026-09-06T10:00:00.000Z')
-
-    // The one page-level control, and Find more companies still knows a run is live.
-    expect(stopButton()!.textContent).toBe('Stop finding people')
-    expect((await openFindMore()).disabled).toBe(true)
-  })
-
-  it('the profile run keeps its rail — the rows it scores say "Scoring…", the rail says how far along', async () => {
-    fetchRuns.mockResolvedValue([run({ kind: 'account_card', status: 'running' })])
-    fetchRun.mockResolvedValue(run({ kind: 'account_card', status: 'running' }))
-    await render()
-
-    expect((document.body.textContent ?? '').replace(/\s+/g, ' ')).toContain('Building profiles')
-    expect(stopButton()).toBeUndefined()
-    expect(lastActivity().profiling).toBe(true)
-    expect(lastActivity().findingPeople).toBeNull()
-  })
-
-  it('Stop finding people cancels the run and says the people found are kept', async () => {
-    fetchRuns.mockResolvedValue([PEOPLE()])
-    fetchRun.mockResolvedValue(PEOPLE())
-    cancelRun.mockResolvedValue({ ...PEOPLE(), status: 'canceling' })
-    await render()
-
-    await click(stopButton()!)
-
-    expect(cancelRun).toHaveBeenCalledWith('run-1')
-    expect(toastSuccess).toHaveBeenCalledWith('Cancelling — results are kept')
-    // Two-step copy, like the rail's: the run is still live until the engine
-    // stops between companies, and the rows keep their orbs until then.
-    expect(stopButton()!.textContent).toBe('Stopping…')
-    expect(stopButton()!.disabled).toBe(true)
-    expect(lastActivity().findingPeople).not.toBeNull()
-  })
-
-  it('a settled people run hands the rows nothing — the orbs come off with it', async () => {
-    fetchRuns.mockResolvedValue([run({ ...PEOPLE(), status: 'completed', is_live: false })])
-    await render()
-
-    expect(lastActivity().runLive).toBe(false)
-    expect(lastActivity().findingPeople).toBeNull()
-    expect(stopButton()).toBeUndefined()
   })
 })

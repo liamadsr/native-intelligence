@@ -63,7 +63,7 @@ export function PeopleDialog({
 
   return (
     <Dialog open={open} onOpenChange={(next) => !next && !busy && onCancel()}>
-      <DialogContent className="w-[min(460px,calc(100vw-2rem))] max-w-none gap-0 rounded-3xl p-6">
+      <DialogContent className="w-[min(460px,calc(100vw-2rem))] max-w-none gap-0 p-6 sm:rounded-3xl">
         <DialogTitle className="pr-8 text-[17px] font-semibold leading-6">Find people at {companyCount === 1 ? `one more ${noun.one}` : `${companyCount} more ${noun.many}`}</DialogTitle>
         <DialogDescription className="mt-1 text-sm leading-[21px]">
           I look on each {noun.one}’s own site and keep people I can place there. Many list nobody, so expect fewer than you ask for.
@@ -73,6 +73,7 @@ export function PeopleDialog({
             e.preventDefault()
             if (!busy && companyCount > 0) confirm()
           }}
+          noValidate
         >
           <label className="mt-2.5 flex items-center justify-between gap-3 text-[14.5px]">
             People at each {noun.one}, up to {MAX_PEOPLE_PER_COMPANY}

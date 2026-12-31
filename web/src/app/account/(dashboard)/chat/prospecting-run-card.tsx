@@ -176,8 +176,9 @@ function PressCard({ pressId, list, onEntityClick }: { pressId: string; list: En
   const noun = nounOf(list?.label)
   const counts = summarizePress(payload?.runs ?? [])
   const said = press ? pressLine({ press, runs: payload!.runs, noun, list: { companies: counts.found, scored: counts.scored, people: counts.people } }) : null
-  const live = press ? press.status === 'live' : !missing
-  const line = !said ? (missing ? 'This search isn’t here any more' : 'Looking') : live && said.step === 0 && counts.found > 0 ? `${counts.found} found so far` : said.title
+  const live = !missing && (press ? press.status === 'live' : true)
+  const lost = missing && press?.status === 'live'
+  const line = lost ? 'I lost touch with this search. Its list shows how far it is.' : !said ? (missing ? 'This search isn’t here any more' : 'Looking') : live && said.step === 0 && counts.found > 0 ? `${counts.found} found so far` : said.title
   return (
     <SearchCard
       list={press && press.list_id === null ? null : list}

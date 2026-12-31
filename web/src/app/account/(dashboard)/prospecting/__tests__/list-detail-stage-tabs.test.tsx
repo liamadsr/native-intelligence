@@ -73,6 +73,8 @@ vi.mock('../api', async () => {
   const actual = await vi.importActual<typeof import('../api')>('../api')
   return {
     ...actual,
+    fetchPress: () => Promise.resolve({ press: null, runs: [], next: null }),
+    fetchReady: () => Promise.reject(new Error('not under test')),
     fetchList: (id: string) => fetchList(id),
     fetchRuns: (listId: string, limit?: number) => fetchRuns(listId, limit),
     fetchRun: (id: string) => fetchRun(id),
@@ -269,7 +271,7 @@ describe('a tab and a custom view are mutually exclusive', () => {
       })
     })
     await click(document.body.querySelector('button[data-prospect-save-selection]')!)
-    await click(button('2 companies saved to the list')!)
+    await click(button('See what’s saved')!)
 
     expect(selectorSpy).toHaveBeenCalledWith(null, { silent: true })
     expect(layout.prospectStage).toBe('saved')
@@ -292,20 +294,20 @@ describe('a tab and a custom view are mutually exclusive', () => {
 })
 
 describe('what the rest of the page reads off the tab', () => {
-  it('"Enrich · N" under a custom view counts only the rows the view is showing', async () => {
+  it('"Score N" under a custom view counts only the rows the view is showing', async () => {
     await render()
     // On All, every unprofiled company still on the list.
-    expect(button('Enrich · 3')).toBeTruthy()
+    expect(button('Score 3, about $0.04')).toBeTruthy()
 
     await openView('view-1')
     await act(async () => {
       layout.onVisibleItemsChange?.([{ id: 'c2', title: 'Two', item: {} }])
     })
-    expect(button('Enrich · 1')).toBeTruthy()
-    expect(button('Enrich · 3')).toBeUndefined()
+    expect(button('Score 1, about $0.01')).toBeTruthy()
+    expect(button('Score 3, about $0.04')).toBeUndefined()
 
     await openView(null)
-    expect(button('Enrich · 3')).toBeTruthy()
+    expect(button('Score 3, about $0.04')).toBeTruthy()
   })
 
   it('tells Scout the baseline, not a stale tab, while a view is open', async () => {

@@ -108,5 +108,8 @@ export function useCompany({ enabled }: { enabled: boolean }) {
           ? 'unknown'
           : 'no_company'
 
-  return { source: source ?? null, loaded: source !== undefined, stage, sending, error, suggesting, reload: load, readWebsite, saveWhatWeDo }
+  /** Still being read after three minutes: nobody knows what it says yet. */
+  const slow = gaveUp && company?.enrichment_status === 'pending'
+
+  return { slow, source: source ?? null, loaded: source !== undefined, stage, sending, error, suggesting, reload: load, readWebsite, saveWhatWeDo }
 }

@@ -90,11 +90,20 @@ export function listNameFor(text: string): string {
   return name.length > 60 ? `${name.slice(0, 57).trimEnd()}…` : capital(name)
 }
 
+/** A title whose last word names a person's job, and so takes an s: "manager", "principal", "owner". */
+const JOB = /(?:er|or|ist|ant|ent|cian|principal|chef)$/i
+
 /** Titles as one phrase: "Housekeeping and general managers". */
 export function whoPhrase(titles: readonly string[]): string {
   const clean = titles.map((t) => t.trim()).filter(Boolean)
   if (clean.length === 0) return 'Anyone who decides'
-  const shown = clean.slice(0, 3)
+  let shown = clean.slice(0, 3)
+  if (shown.every((t) => JOB.test(t))) {
+    const last = shown.map((t) => t.split(/\s+/).at(-1)!.toLowerCase())
+    // The word they share is said once, with the last of them.
+    const shared = shown.length > 1 && last.every((w) => w === last[0]) && shown.every((t) => /\s/.test(t))
+    shown = shown.map((t, i) => (shared && i < shown.length - 1 ? t.replace(/\s+\S+$/, '') : `${t}s`))
+  }
   const text = shown.length === 1 ? shown[0] : `${shown.slice(0, -1).join(', ')} and ${lowerWords(shown[shown.length - 1])}`
   return capital(clean.length > 3 ? `${text}, and ${clean.length - 3} more` : text)
 }

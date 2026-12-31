@@ -6,8 +6,8 @@
  * ACCOUNT, not on the person, so a letter grade beside someone's name would be
  * a number nobody computed. The question the panel has to answer is the one
  * the people stage actually risks getting wrong — is this the right person at
- * the right company? — and `identity_state` is that answer, stated with the
- * mechanism behind it rather than as a bare chip.
+ * the right company?, and `identity_state` is that answer, in words under
+ * "Works there".
  *
  * Also pinned:
  *   - the research blob renders through the SAME Details vocabulary a company
@@ -31,6 +31,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { EntryPanel } from '../entry-panel'
 import { entry } from './fixtures'
 import type { ProspectListEntryRow } from '@/lib/prospecting/types'
+import { NEEDS_CHECK_TEXT } from '@/lib/prospecting/words'
 
 let container: HTMLDivElement
 let root: Root
@@ -109,6 +110,12 @@ function button(label: string): HTMLButtonElement | undefined {
   )
 }
 
+async function openDetails() {
+  await act(async () => {
+    container.querySelector('[data-prospect-tab="details"]')!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+  })
+}
+
 describe('EntryPanel — person', () => {
   it('renders identity, title, company and the missing email honestly', async () => {
     await render(person())
@@ -116,36 +123,43 @@ describe('EntryPanel — person', () => {
     expect(rendered).toContain('Dana Reyes')
     expect(rendered).toContain('VP of Revenue Operations')
     expect(rendered).toContain('Quillfort Security')
-    expect(rendered).toContain('No email found')
+    await openDetails()
+    expect(container.querySelector('[data-prospect-no-email]')?.textContent).toBe('EmailI didn’t find one.')
   })
 
   it('shows an email when there is one instead of the absence', async () => {
     await render(
       person({ candidate: { ...(person().candidate as object), email: 'dana@quillfort.ai' } }),
     )
+    await openDetails()
     expect(text()).toContain('dana@quillfort.ai')
-    expect(text()).not.toContain('No email found')
+    expect(text()).not.toContain('I didn’t find one')
   })
 
   it('renders NO fit block — fit lives on the account', async () => {
     await render(person())
-    expect(text()).not.toContain('Fit')
-    expect(container.querySelector('[data-fit-tier]')).toBeNull()
+    expect(text()).not.toMatch(/\bfits?\b/i)
+    expect(container.querySelector('[data-fit-score]')).toBeNull()
   })
 
-  it('explains an anchored identity by naming the domain it was confirmed on', async () => {
-    await render(person())
-    const rendered = text()
-    expect(rendered).toContain('Verified at this company')
-    expect(rendered).toContain('quillfort.ai')
-    expect(rendered).toContain('namesake elsewhere could not land here')
+  it('says an anchored person was named on the business’s own site, and links the page', async () => {
+    await render(person({ sources: [{ url: 'https://quillfort.ai/team', title: 'Our team' }] }))
+    expect(container.querySelector('[data-prospect-identity="anchored"]')?.textContent).toBe('Yes. Named on the business’s own site.')
+    const link = container.querySelector('a[href="https://quillfort.ai/team"]')
+    expect(link?.textContent).toContain('Our team')
+    expect(link?.textContent).toContain('quillfort.ai')
+  })
+
+  it('never says yes when nothing was checked', async () => {
+    await render(person({ identity_state: 'resolved' }))
+    expect(container.querySelector('[data-prospect-identity]')?.textContent).toBe('I haven’t confirmed it.')
   })
 
   it('explains needs_review as unproven, not as wrong', async () => {
     await render(person({ identity_state: 'needs_review' }))
     const rendered = text()
-    expect(rendered).toContain('Employer not confirmed')
-    expect(rendered).toContain('held back from bulk save')
+    expect(rendered).toContain(NEEDS_CHECK_TEXT)
+    expect(rendered).not.toContain('Yes. Named on')
   })
 
   it('links back to the parent account, the only route a person has', async () => {
@@ -183,7 +197,7 @@ describe('EntryPanel — person', () => {
 
   it('saves an anchored person on the first click — no confirm in the way', async () => {
     await render(person())
-    const save = button('Save to list')
+    const save = button('Save')
     expect(save).toBeTruthy()
     expect(save!.disabled).toBe(false)
     await act(async () => {
@@ -226,32 +240,32 @@ describe('EntryPanel — person — the needs_review confirm', () => {
   it('saves an unverified person like anyone else — Save is the list, not the CRM', async () => {
     await render(person({ identity_state: 'needs_review' }))
     await act(async () => {
-      button('Save to list')!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+      button('Save')!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     })
     expect(onSave).toHaveBeenCalledTimes(1)
     expect(onSave.mock.calls[0][0]).toBeUndefined()
-    expect(text()).not.toContain('Publish anyway')
+    expect(button('Add anyway')).toBeUndefined()
   })
 
-  it('offers Publish anyway on a saved, unpublished, unverified person — and asks first, naming the company', async () => {
+  it('offers Add anyway on a saved, unverified person who is not in Contacts, and asks first', async () => {
     await render(person(held), { parentName: 'Quillfort Security' })
     await act(async () => {
-      button('Publish anyway')!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+      button('Add anyway')!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     })
     // NOTHING was written on the first click.
     expect(onSave).not.toHaveBeenCalled()
-    expect(text()).toContain(
-      'This person could not be verified at Quillfort Security. Publish anyway?',
-    )
+    expect(container.querySelector('[data-unverified-confirm]')?.textContent).toContain(NEEDS_CHECK_TEXT)
+    // Who, and where they are said to work, are still on screen beside it.
+    expect(text()).toContain('Quillfort Security')
   })
 
   it('passes confirmUnverified only on the second click', async () => {
     await render(person(held))
     await act(async () => {
-      button('Publish anyway')!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+      button('Add anyway')!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     })
     await act(async () => {
-      button('Publish anyway')!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+      button('Add to Contacts')!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     })
     expect(onSave).toHaveBeenCalledTimes(1)
     expect(onSave).toHaveBeenCalledWith({ confirmUnverified: true })
@@ -260,14 +274,14 @@ describe('EntryPanel — person — the needs_review confirm', () => {
   it('cancels back without writing anything', async () => {
     await render(person(held))
     await act(async () => {
-      button('Publish anyway')!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+      button('Add anyway')!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     })
     await act(async () => {
       button('Cancel')!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     })
     expect(onSave).not.toHaveBeenCalled()
-    expect(text()).not.toContain('Publish anyway?')
-    expect(button('Publish anyway')).toBeTruthy()
+    expect(container.querySelector('[data-unverified-confirm]')).toBeNull()
+    expect(button('Add anyway')).toBeTruthy()
   })
 
   it('falls back to the anchor domain when no company name is known', async () => {
@@ -278,22 +292,30 @@ describe('EntryPanel — person — the needs_review confirm', () => {
       }),
     )
     await act(async () => {
-      button('Publish anyway')!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+      button('Add anyway')!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     })
-    expect(text()).toContain('could not be verified at quillfort.ai')
+    expect(text()).toContain('quillfort.ai')
   })
 
-  it('says the person is on the list once saved, and in the CRM once published', async () => {
+  it('forgets an armed question when the next person opens', async () => {
+    await render(person(held))
+    await act(async () => {
+      button('Add anyway')!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+    await render(person({ ...held, id: 'p2', candidate: { name: 'Marlow Quist', domain: 'quillfort.ai' } }))
+    expect(container.querySelector('[data-unverified-confirm]')).toBeNull()
+  })
+
+  it('says the person is on the list once saved, and in Contacts once added', async () => {
     await render(person({ stage: 'saved', published_at: null }))
-    const onList = button('On the list')
-    expect(onList).toBeTruthy()
-    expect(onList!.disabled).toBe(true)
+    await openDetails()
+    expect(text()).toContain('Saved on this list')
+    expect(button('Save')).toBeUndefined()
 
     await render(person({ stage: 'saved', published_at: '2026-09-06T00:00:00Z', contact_id: 'contact-1' }))
-    const inCrm = button('In your CRM')
-    expect(inCrm).toBeTruthy()
-    expect(inCrm!.disabled).toBe(true)
-    expect(button('Publish anyway')).toBeUndefined()
+    expect(text()).toContain('In your Contacts')
+    expect(button('Save')).toBeUndefined()
+    expect(button('Add anyway')).toBeUndefined()
   })
 })
 
@@ -306,7 +328,7 @@ describe('EntryPanel — person — the needs_review confirm', () => {
 describe('EntryPanel — person — add to sequence', () => {
   it('disables the control with the reason when there is no email', async () => {
     await render(person())
-    const add = button('Add to sequence')
+    const add = button('Add to a sequence')
     expect(add).toBeTruthy()
     expect(add!.disabled).toBe(true)
     expect(add!.getAttribute('title')).toContain('No email address')
@@ -317,7 +339,7 @@ describe('EntryPanel — person — add to sequence', () => {
     await render(
       person({ candidate: { ...(person().candidate as object), email: 'dana@quillfort.ai' } }),
     )
-    const add = button('Add to sequence')
+    const add = button('Add to a sequence')
     expect(add!.disabled).toBe(false)
     await act(async () => {
       add!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
@@ -330,7 +352,7 @@ describe('EntryPanel — person — add to sequence', () => {
     await render(person({ stage: 'saved', contact_id: 'contact-1' }), {
       sequenced: { status: 'active', sequence_id: 'seq-1', sequence_name: 'Q4 outbound' },
     })
-    expect(button('Add to sequence')).toBeUndefined()
+    expect(button('Add to a sequence')).toBeUndefined()
   })
 })
 
@@ -338,6 +360,7 @@ describe('EntryPanel — person — add to sequence', () => {
 describe('EntryPanel — person — the Sequenced chip', () => {
   it('renders nothing when the person is in no sequence', async () => {
     await render(person())
+    await openDetails()
     expect(container.querySelector('[data-prospect-sequenced]')).toBeNull()
   })
 
@@ -345,20 +368,22 @@ describe('EntryPanel — person — the Sequenced chip', () => {
     await render(person({ stage: 'saved', contact_id: 'contact-1' }), {
       sequenced: { status: 'active', sequence_id: 'seq-1', sequence_name: 'Q4 outbound' },
     })
-    const chip = container.querySelector('[data-prospect-sequenced="active"]')
-    expect(chip?.textContent).toBe('Sequenced')
-    expect(chip?.getAttribute('title')).toBe('Active in Q4 outbound')
+    await openDetails()
+    const line = container.querySelector('[data-prospect-sequenced="active"]')
+    expect(line?.textContent).toBe('SequenceIn a sequence')
+    expect(line?.querySelector('[title]')?.getAttribute('title')).toBe('Active in Q4 outbound')
   })
 
-  it('says EXITED out loud rather than collapsing it into Sequenced', async () => {
+  it('says EXITED out loud rather than calling it active', async () => {
     // On the row where a user decides whether to enroll someone again, "in a
     // sequence" and "finished a sequence" are different answers.
     await render(person({ stage: 'saved', contact_id: 'contact-1' }), {
       sequenced: { status: 'exited', sequence_id: 'seq-1', sequence_name: 'Q4 outbound' },
     })
-    const chip = container.querySelector('[data-prospect-sequenced="exited"]')
-    expect(chip?.textContent).toBe('Sequenced (done)')
-    expect(chip?.getAttribute('title')).toBe('Finished Q4 outbound')
+    await openDetails()
+    const line = container.querySelector('[data-prospect-sequenced="exited"]')
+    expect(line?.textContent).toBe('SequenceFinished a sequence')
+    expect(line?.querySelector('[title]')?.getAttribute('title')).toBe('Finished Q4 outbound')
   })
 
   /**
@@ -377,6 +402,7 @@ describe('EntryPanel — person — the Sequenced chip', () => {
    */
   it('carries the LinkedIn link the row gave up', async () => {
     await render(person())
+    await openDetails()
     const link = container.querySelector('[data-prospect-linkedin]') as HTMLAnchorElement | null
     expect(link, 'the LinkedIn link lives here now, not in the row').toBeTruthy()
     // Schemeless in the blob, absolute in the href — an anchor without a scheme
@@ -394,6 +420,7 @@ describe('EntryPanel — person — the Sequenced chip', () => {
         },
       }),
     )
+    await openDetails()
     const email = container.querySelector('[data-prospect-email]')
     expect(email?.textContent).toContain('dana@quillfort.ai')
     expect(container.querySelector('[data-prospect-no-email]')).toBeNull()
@@ -403,7 +430,7 @@ describe('EntryPanel — person — the Sequenced chip', () => {
     await render(person())
     expect(container.querySelector('[data-prospect-email]')).toBeNull()
     expect(container.querySelector('[data-prospect-no-email]')?.textContent).toContain(
-      'No email found',
+      'I didn’t find one.',
     )
   })
 

@@ -73,7 +73,6 @@ import {
   preflight,
   purposeOf,
   readMemberEmails,
-  type ProspectListShape,
   type RunEngineArgs,
   type RunEngineDeps,
   type RunEngineOutcome,

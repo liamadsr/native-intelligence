@@ -13,7 +13,7 @@
  * picker + the request.
  */
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ListOrdered, Plus } from 'lucide-react'
 import { toast } from '@/lib/toast'
 import {
@@ -149,22 +149,26 @@ export function AddToSequenceDialog({
     }
   }
 
+  /** Made, but nobody is in it yet: a second try uses it. */
+  const made = useRef<Awaited<ReturnType<typeof createSequence>> | null>(null)
   const startNew = async () => {
     if (enrolling || contactIds.length === 0) return
     setEnrolling(true)
     try {
-      const made = await createSequence({
+      const sequence = (made.current ??= await createSequence({
         name: 'New sequence',
         description: null,
         timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
         send_window: DEFAULT_SEND_WINDOW,
         delay_unit: 'business',
         steps: [{ subject: null, body: defaultStepBody(), delay_days: 0 }],
-      })
-      const result = await enrollContacts(made.id, contactIds)
-      onEnrolled?.({ sequenceId: made.id, sequenceName: made.name, enrolledCount: result.enrolled.length, skippedCount: result.skipped.length })
+      }))
+      const result = await enrollContacts(sequence.id, contactIds)
+      made.current = null
+      if (result.skipped.length > 0) toast.success(`${sequence.name}: ${summarizeEnrollResult(result)}`)
+      onEnrolled?.({ sequenceId: sequence.id, sequenceName: sequence.name, enrolledCount: result.enrolled.length, skippedCount: result.skipped.length })
       onOpenChange(false)
-      openTarget({ type: 'sequence', id: made.id, title: made.name }, { from: 'prospecting' })
+      openTarget({ type: 'sequence', id: sequence.id, title: sequence.name }, { from: 'prospecting' })
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'I couldn’t make a new sequence')
     } finally {
@@ -175,7 +179,7 @@ export function AddToSequenceDialog({
   const n = contactIds.length
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="gap-0 rounded-[20px] p-0 sm:max-w-[460px]">
+      <DialogContent className="gap-0 p-0 sm:max-w-[460px] sm:rounded-3xl">
         <DialogHeader className="space-y-1 px-[22px] pb-3 pt-6 text-left">
           <DialogTitle className="text-[17px] font-semibold leading-6">
             Add {n} {n === 1 ? 'person' : 'people'} to a sequence

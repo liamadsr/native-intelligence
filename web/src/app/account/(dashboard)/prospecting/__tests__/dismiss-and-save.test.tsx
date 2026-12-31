@@ -27,6 +27,7 @@ import {
 } from '@/lib/prospecting/types'
 import { DismissReasonDialog, suppressesWorkspaceWide } from '../dismiss-reason-dialog'
 import { summarizeSaveResult } from '../ui-helpers'
+import { DISMISS_REASON_TEXT } from '@/lib/prospecting/words'
 
 let container: HTMLDivElement
 let root: Root
@@ -49,7 +50,7 @@ afterEach(() => {
  * well as the list body, and an in-tree `fixed` node was being painted over.
  */
 function dialog(): HTMLElement | null {
-  return document.querySelector('[aria-label="Dismiss candidates"]')
+  return document.querySelector('[role="dialog"]')
 }
 
 function dialogText(): string {
@@ -73,9 +74,14 @@ describe('DismissReasonDialog', () => {
     })
     expect(radios().map((r) => r.value)).toEqual([...PROSPECT_DISMISSED_REASONS])
     expect(radios().find((r) => r.checked)?.value).toBe('not_icp')
-    expect(dialogText()).toContain('Dismiss this candidate')
+    expect(dialogText()).toContain('Why not this one?')
     // Nothing is deleted — the entry IS the suppression record.
-    expect(dialogText()).toContain('not found again')
+    expect(dialogText()).toContain('It stays under Dismissed, so I won’t find it again.')
+    // Every reason reads as words, never as its code.
+    for (const reason of PROSPECT_DISMISSED_REASONS) {
+      expect(DISMISS_REASON_TEXT[reason], reason).toBeTruthy()
+      expect(labelFor(reason).textContent).toContain(DISMISS_REASON_TEXT[reason])
+    }
   })
 
   it('discloses workspace-wide suppression on exactly the two global reasons', async () => {
@@ -84,12 +90,12 @@ describe('DismissReasonDialog', () => {
         <DismissReasonDialog open count={3} onCancel={() => {}} onConfirm={() => {}} />,
       )
     })
-    expect(dialogText()).toContain('Dismiss 3 candidates')
+    expect(dialogText()).toContain('Why not these 3?')
 
     for (const reason of PROSPECT_DISMISSED_REASONS) {
       const global = (PROSPECT_GLOBAL_DISMISS_REASONS as readonly string[]).includes(reason)
       expect(suppressesWorkspaceWide(reason)).toBe(global)
-      const disclosed = labelFor(reason).textContent!.includes('every other list')
+      const disclosed = labelFor(reason).textContent!.includes('skipped in every list')
       expect(disclosed, `${reason} disclosure`).toBe(global)
     }
   })
@@ -111,6 +117,26 @@ describe('DismissReasonDialog', () => {
         .dispatchEvent(new MouseEvent('click', { bubbles: true }))
     })
     expect(onConfirm).toHaveBeenCalledWith('competitor')
+  })
+
+  it('cancels without dismissing anything, and can’t be pressed twice while it works', async () => {
+    const onCancel = vi.fn()
+    let finish = () => {}
+    const onConfirm = vi.fn(() => new Promise<void>((resolve) => (finish = resolve)))
+    await act(async () => {
+      root.render(<DismissReasonDialog open count={1} onCancel={onCancel} onConfirm={onConfirm} />)
+    })
+    const press = (label: string) =>
+      act(async () => {
+        Array.from(dialog()!.querySelectorAll('button')).find((b) => (b.textContent ?? '').trim() === label)!.click()
+      })
+    await press('Cancel')
+    expect(onCancel).toHaveBeenCalledTimes(1)
+    expect(onConfirm).not.toHaveBeenCalled()
+    await press('Dismiss')
+    await press('Dismiss')
+    expect(onConfirm).toHaveBeenCalledTimes(1)
+    await act(async () => finish())
   })
 
   it('portals out of the render tree', async () => {
@@ -152,19 +178,19 @@ describe('summarizeSaveResult', () => {
         ],
       }),
     ).toBe(
-      '2 added to your CRM, 2 skipped (no website found), 1 skipped (could not verify the employer)',
+      '2 added to Contacts, 2 skipped (no website found), 1 skipped (needs a check first)',
     )
   })
 
   it('is honest when nothing could be saved', () => {
     expect(
       summarizeSaveResult({ saved: [], skipped: [{ entry_id: 'a', list_id: 'list-1', reason: 'dismissed' }] }),
-    ).toBe('0 added to your CRM, 1 skipped (dismissed)')
+    ).toBe('0 added to Contacts, 1 skipped (dismissed)')
   })
 
   /**
    * A MIXED SELECTION is the case the bare count hides. The selection bar now
-   * spans both tabs, and "12 added to your CRM" over 5 companies and 7 people
+   * spans both tabs, and "12 added to Contacts" over 5 companies and 7 people
    * conceals two writes that behave differently — a person may have arrived
    * with no email at all, which decides whether they can ever be sequenced.
    */
@@ -179,7 +205,7 @@ describe('summarizeSaveResult', () => {
         skipped: [{ entry_id: 'd', list_id: 'list-1', reason: 'parent_failed' }],
       }),
     ).toBe(
-      '1 company and 2 people added to your CRM, 1 skipped (their company could not be saved)',
+      '1 business and 2 people added to Contacts, 1 skipped (the business couldn’t be saved)',
     )
   })
 
@@ -192,7 +218,7 @@ describe('summarizeSaveResult', () => {
         ],
         skipped: [],
       }),
-    ).toBe('1 company and 1 person added to your CRM')
+    ).toBe('1 business and 1 person added to Contacts')
   })
 
   /** An unknown reason prints its raw code rather than blocking the build —
@@ -203,6 +229,6 @@ describe('summarizeSaveResult', () => {
         saved: [],
         skipped: [{ entry_id: 'a', list_id: 'list-1', reason: 'brand_new_reason' as never }],
       }),
-    ).toBe('0 added to your CRM, 1 skipped (brand_new_reason)')
+    ).toBe('0 added to Contacts, 1 skipped (brand_new_reason)')
   })
 })

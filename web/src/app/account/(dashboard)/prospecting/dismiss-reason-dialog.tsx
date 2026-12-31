@@ -77,7 +77,7 @@ export function DismissReasonDialog({
 
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!next && !busy) onCancel() }}>
-      <DialogContent className="w-[min(400px,calc(100vw-2rem))] max-w-none gap-0 rounded-3xl p-6">
+      <DialogContent className="w-[min(400px,calc(100vw-2rem))] max-w-none gap-0 p-6 sm:rounded-3xl">
         <DialogTitle className="pr-8 text-[17px] font-semibold leading-6">
           {count === 1 ? 'Why not this one?' : `Why not these ${count}?`}
         </DialogTitle>

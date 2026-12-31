@@ -48,6 +48,8 @@ vi.mock('../api', async () => {
   const actual = await vi.importActual<typeof import('../api')>('../api')
   return {
     ...actual,
+    fetchPress: () => Promise.resolve({ press: null, runs: [], next: null }),
+    fetchReady: () => Promise.reject(new Error('not under test')),
     fetchList: (id: string) => fetchList(id),
     fetchRuns: (listId: string, limit?: number) => fetchRuns(listId, limit),
     fetchRun: (id: string) => fetchRun(id),
@@ -64,6 +66,7 @@ vi.mock('../api', async () => {
 import { emitProspectEntryAction } from '@/components/views/list/entity-row'
 import { ListDetail } from '../list-detail'
 import { LIST, entry } from './fixtures'
+import { run } from './run-fixtures'
 
 const COUNTS = { discovered: 8, shortlisted: 0, saved: 2, dismissed: 1, total: 11 }
 const ENTRIES = [
@@ -108,7 +111,11 @@ async function render() {
 
 /** The reason picker portals to document.body (shared Radix Dialog). */
 function dismissDialog(): HTMLElement | null {
-  return document.querySelector('[aria-label="Dismiss candidates"]')
+  return (
+    Array.from(document.querySelectorAll<HTMLElement>('[role="dialog"]')).find((el) =>
+      el.querySelector('[role="radiogroup"]'),
+    ) ?? null
+  )
 }
 
 async function emit(action: 'save' | 'dismiss', ids: string[]) {
@@ -134,7 +141,7 @@ describe('list detail header', () => {
     // The title row is exactly: crumb → name.
     const kids = Array.from(h1.parentElement!.children)
     expect(kids.map((el) => el.tagName)).toEqual(['BUTTON', 'H1'])
-    expect(kids[0].textContent).toContain('Lists')
+    expect(kids[0].textContent).toContain('Prospecting')
     expect(h1.parentElement!.textContent).not.toContain('Customers like us ')
   })
 
@@ -143,11 +150,10 @@ describe('list detail header', () => {
     expect(container.querySelector('h1')?.className).toContain('truncate')
   })
 
-  it('folds Find more companies, Edit ICP, Add company by domain and Run history behind one settings button', async () => {
+  it('folds every action on the list behind one button, past searches one level down', async () => {
     // Liam, 2026-09-05: "add a settings button and when you click it it
     // should show these options instead of having them all at the top level".
     // The popover portals to document.body, so the lookups are document-wide.
-    await render()
     const byLabel = (label: string) =>
       Array.from(document.querySelectorAll('[aria-label]')).find(
         (el) => el.getAttribute('aria-label') === label,
@@ -157,38 +163,37 @@ describe('list detail header', () => {
         (b.textContent ?? '').trim().startsWith(label),
       )
 
-    // Top level: the gear. None of the items — discovery included (Liam,
-    // 2026-09-06: by the time this page is open the first search has run,
-    // so "Find more companies" belongs in the menu, not beside the title).
-    expect(byLabel('List settings')).toBeTruthy()
-    expect(byText('Find companies')).toBeUndefined()
-    expect(byText('Find more companies')).toBeUndefined()
-    expect(byText('Edit ICP')).toBeUndefined()
-    expect(byLabel('Add company by domain')).toBeUndefined()
-    expect(byText('Run history')).toBeUndefined()
+    // This list has been searched, so the first item goes on looking.
+    fetchRuns.mockResolvedValue([run({ status: 'completed' })])
+    await render()
+
+    // Top level: the one button, and none of the items.
+    const items = ['Keep looking', 'Change who to look for', 'Add one by its website', 'Past searches', 'Delete list']
+    expect(byLabel('This list')).toBeTruthy()
+    const menu = () => document.querySelector('[data-prospect-delete-list]')?.parentElement ?? null
+    expect(menu()).toBeNull()
 
     await act(async () => {
-      byLabel('List settings')!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+      byLabel('This list')!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     })
-    expect(byText('Find more companies')).toBeTruthy()
-    expect(byText('Edit ICP')).toBeTruthy()
-    expect(byLabel('Add company by domain')).toBeTruthy()
-    expect(byText('Run history')).toBeTruthy()
+    const labels = Array.from(menu()!.querySelectorAll('button')).map((b) => (b.textContent ?? '').trim())
+    // Only the first costs anything, and it says how much.
+    expect(labels).toEqual([`${items[0]}, about $0.75`, ...items.slice(1)])
 
     // Second level: the run history panel, fetched on entry, with a way back.
     fetchRuns.mockClear()
     await act(async () => {
-      byText('Run history')!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+      byText('Past searches')!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     })
     await act(async () => {})
     expect(document.querySelector('[data-run-history-panel]')).toBeTruthy()
-    expect(fetchRuns).toHaveBeenCalledWith('list-1', 20)
-    expect(byText('Edit ICP')).toBeUndefined()
+    expect(fetchRuns).toHaveBeenCalledWith('list-1', 40)
+    expect(byText('Change who to look for')).toBeUndefined()
 
     await act(async () => {
-      byLabel('Back to settings')!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+      byLabel('Back')!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     })
-    expect(byText('Edit ICP')).toBeTruthy()
+    expect(byText('Change who to look for')).toBeTruthy()
     expect(document.querySelector('[data-run-history-panel]')).toBeNull()
   })
 })

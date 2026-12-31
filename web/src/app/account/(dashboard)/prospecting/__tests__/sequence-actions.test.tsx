@@ -53,7 +53,7 @@ vi.mock('../api', async () => {
  *  the two things that matter: whether it is open, and with which ids. */
 const dialogProps = vi.fn()
 vi.mock('@/components/sequences/add-to-sequence-dialog', () => ({
-  AddToSequenceDialog: (props: { contactIds: string[]; open: boolean }) => {
+  AddToSequenceDialog: (props: { contactIds: string[]; open: boolean; leftOut?: string[] }) => {
     dialogProps(props)
     return props.open ? (
       <div data-add-to-sequence data-contact-ids={props.contactIds.join(',')} />
@@ -68,8 +68,11 @@ let root: Root
 /** The live flow, captured from the harness so a test can drive `start`. */
 let flow: SequenceFlow
 
+const NAMES: Record<string, string> = { p2: 'Paula Ortega', p3: 'Lena Brandt' }
+const nameOf = (id: string) => NAMES[id]
+
 function Harness({ onSaved }: { onSaved?: () => void }) {
-  flow = useSequenceFlow({ onSaved })
+  flow = useSequenceFlow({ onSaved, nameOf })
   return <SequenceFlowSurface flow={flow} />
 }
 
@@ -155,6 +158,9 @@ describe('useSequenceFlow — save first, then enroll', () => {
     expect(openedWith()).toEqual(['c1'])
     // The §8 copy, rendered where the user pressed the control — not a toast.
     expect(text()).toContain('3 people have no email address and were not added')
+    expect(text()).toContain('1 person is in your Contacts, ready for a sequence')
+    // And the dialog can say who: by name where the page knows it.
+    expect(dialogProps.mock.lastCall![0].leftOut).toEqual(['Paula Ortega', 'Lena Brandt', 'Someone'])
   })
 
   it('says "1 person" when exactly one had no address', async () => {
@@ -182,8 +188,8 @@ describe('useSequenceFlow — save first, then enroll', () => {
     await render()
     await start(['p1', 'p2', 'p3', 'p4'])
     const rendered = text()
-    expect(rendered).toContain('2 skipped (could not verify the employer)')
-    expect(rendered).toContain('1 skipped (their company could not be saved)')
+    expect(rendered).toContain('2 left out: needs a check first')
+    expect(rendered).toContain('1 left out: the business couldn’t be saved')
   })
 
   it('never opens an empty dialog — it says why nobody is going instead', async () => {
@@ -194,7 +200,7 @@ describe('useSequenceFlow — save first, then enroll', () => {
     await render()
     await start(['p1'])
     expect(openedWith()).toBeNull()
-    expect(text()).toContain('Nobody could be added to a sequence')
+    expect(text()).toContain('I couldn’t add anyone to a sequence')
     expect(text()).toContain('1 person has no email address')
   })
 

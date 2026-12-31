@@ -15,6 +15,7 @@ export function ListBanner({
   step = null,
   trouble = false,
   live = false,
+  two = false,
   children,
   onDismiss,
   className,
@@ -27,6 +28,8 @@ export function ListBanner({
   trouble?: boolean
   /** Its line changes as it goes: read out politely, not every number. */
   live?: boolean
+  /** Two buttons: a line of their own when the column is narrow. */
+  two?: boolean
   children?: ReactNode
   onDismiss?: () => void
   className?: string
@@ -35,8 +38,9 @@ export function ListBanner({
     <section
       aria-label={live ? 'Search under way' : 'Result'}
       data-list-banner={live ? 'live' : 'ended'}
-      className={cn('mx-3.5 mb-2 mt-1.5 flex shrink-0 flex-wrap items-center gap-x-3.5 gap-y-2.5 rounded-[18px] py-3 pl-4 pr-3', trouble ? AMBER : FILL, className)}
+      className={cn('@container mx-3.5 mb-2 mt-1.5 shrink-0 rounded-[18px] py-3 pl-4 pr-3', trouble ? AMBER : FILL, className)}
     >
+      <div className="flex flex-wrap items-center gap-x-3.5 gap-y-2.5">
       <AgentOrb state={orb} size={28} />
       <div className="min-w-[12rem] flex-1">
         <p role="status" className="text-sm font-semibold leading-5">
@@ -58,7 +62,7 @@ export function ListBanner({
           ))}
         </ol>
       )}
-      {children}
+      {children && <div className={cn('flex shrink-0 flex-wrap items-center gap-x-3.5 gap-y-2', two && '@max-[680px]:order-last @max-[680px]:w-full @max-[680px]:pl-[42px]')}>{children}</div>}
       {onDismiss && (
         <button
           type="button"
@@ -69,6 +73,7 @@ export function ListBanner({
           <X className="size-[15px]" />
         </button>
       )}
+      </div>
     </section>
   )
 }

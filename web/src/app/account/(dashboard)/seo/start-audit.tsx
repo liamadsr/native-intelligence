@@ -3,7 +3,7 @@
 /**
  * Starting an audit: the one start path (useStartAudit), the inline form the
  * first-run screen carries, and the dialog "New audit" opens once there are
- * audits (prospecting/find-dialog.tsx's look).
+ * audits.
  *
  *   An address the server can't use (NO_SITE, INVALID_URL, NOT_PUBLIC) is
  *   said beside the field, never in a toast: the person corrects it there.

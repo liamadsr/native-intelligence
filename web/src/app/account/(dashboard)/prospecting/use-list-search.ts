@@ -28,6 +28,8 @@ function readClosed(listId: string): string | null {
 export function useListSearch({ listId, onTick, onGone }: { listId: string; onTick: () => void; onGone: () => void }) {
   const pressPoll = usePressPoll({ listId, onTick, onGone })
   const runPoll = useRunPoll({ listId, onTick })
+  // When the page opened: an older search that went well has nothing left to say.
+  const [openedAt] = useState(() => Date.now())
   const [ready, setReady] = useState<ProspectingReady | null>(null)
   const [closed, setClosed] = useState<string | null>(null)
   /** One the person opened from Past searches: shown however old it is. */
@@ -88,7 +90,8 @@ export function useListSearch({ listId, onTick, onGone }: { listId: string; onTi
     try {
       if (pressPoll.live && press) {
         await stopPress(press.id)
-        await refreshPress(false)
+        // It stopped; the next look says so when this one doesn't.
+        await refreshPress(false).catch(() => null)
       } else if (own?.is_live) adopt(await cancelRun(own.id))
     } catch (err) {
       setStopping(false)
@@ -135,7 +138,7 @@ export function useListSearch({ listId, onTick, onGone }: { listId: string; onTi
   // A good result is news for a day. One with something left to do stays.
   const endedAt = shown === 'run' ? (own?.finished_at ?? own?.created_at) : (press?.settled_at ?? press?.created_at)
   const good = shown === 'run' ? own?.status === 'completed' : press?.status === 'done' || press?.status === 'nothing_new'
-  const visible = id !== null && (live || picked === id || (closed !== id && !(good && Date.now() - Date.parse(endedAt ?? '') > DAY_MS)))
+  const visible = id !== null && (live || picked === id || (closed !== id && !(good && openedAt - Date.parse(endedAt ?? '') > DAY_MS)))
 
   return {
     press,

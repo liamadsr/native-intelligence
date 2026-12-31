@@ -80,7 +80,9 @@ export function ListSearchBanner({
         {run.is_live ? (
           <StopButton stopping={search.stopping || run.status === 'canceling'} onStop={onStop} />
         ) : (
-          said.retry && (
+          // One that kept no rows of its own has nothing to go over again.
+          said.retry &&
+          (run.kind === 'discover' || (run.target_entry_ids?.length ?? 0) > 0) && (
             <button type="button" disabled={off || busy} onClick={onRunAgain} className={said.trouble ? SMALL_PAGE : SMALL_GRAY}>
               <RotateCcw aria-hidden />
               Try again
@@ -102,7 +104,7 @@ export function ListSearchBanner({
     </button>
   )
   return (
-    <ListBanner title={said.title} line={said.line} step={said.step} live={live} orb={live ? 'working' : said.trouble ? 'failed' : press.status === 'done' ? 'done' : 'resting'} trouble={said.trouble} onDismiss={live ? undefined : search.close}>
+    <ListBanner two={press.status === 'done' || action.kind === 'change'} title={said.title} line={said.line} step={said.step} live={live} orb={live ? 'working' : said.trouble ? 'failed' : press.status === 'done' ? 'done' : 'resting'} trouble={said.trouble} onDismiss={live ? undefined : search.close}>
       {live && <StopButton stopping={search.stopping || press.stop_requested_at !== null} onStop={onStop} />}
       {press.status === 'done' && (
         <>
@@ -116,7 +118,7 @@ export function ListSearchBanner({
         </>
       )}
       {(action.kind === 'continue' || action.kind === 'search_again') && (
-        <button type="button" disabled={off || busy} onClick={action.kind === 'continue' ? onContinue : onSearch} className={said.trouble ? SMALL_PAGE : SMALL_GRAY}>
+        <button type="button" disabled={off || busy} onClick={action.kind === 'continue' ? onContinue : onSearch} className={SMALL_MAIN}>
           {busy ? <Loader2 aria-hidden className="animate-spin" /> : said.trouble && <RotateCcw aria-hidden />}
           {priced(action.label)}
         </button>

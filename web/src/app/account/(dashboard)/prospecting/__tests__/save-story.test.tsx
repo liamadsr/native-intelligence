@@ -14,14 +14,14 @@
  *
  * The three failure modes this pins, in the order they would bite:
  *
- *  1. ZERO CLAUSES RENDERED. "0 companies and 2 people added to your CRM" is
+ *  1. ZERO CLAUSES RENDERED. "Added 0 businesses and 2 people to Contacts" is
  *     the tempting shape because it is one template with no branches. It also
  *     invites the reader to wonder which company failed, when in fact none was
  *     ever selected. Zero clauses DROP; the sentence shrinks to the true one.
- *  2. NOUNS THAT DISAGREE WITH THEIR COUNTS. "1 companies", "1 people". The
+ *  2. NOUNS THAT DISAGREE WITH THEIR COUNTS. "1 businesses", "1 people". The
  *     banner is the one place the outcome is stated in words, and words that
  *     do not agree read as a placeholder someone forgot to finish.
- *  3. COUNTS WITH NOWHERE TO GO. "2 need review" is the clause that matters
+ *  3. COUNTS WITH NOWHERE TO GO. "2 people need a check first" is the clause that matters
  *     most — those are people the save route REFUSED, and the only way to act
  *     on them is to look at them. A count with no doorway is a receipt.
  *
@@ -110,28 +110,34 @@ async function click(el: Element) {
 describe('savedClause — the sentence, before any markup', () => {
   it('names both kinds when both were saved', () => {
     expect(savedClause(story({ companies: 6, people: 8 }))).toBe(
-      '6 companies and 8 people added to your CRM',
+      'Added 6 businesses and 8 people to Contacts',
     )
   })
 
-  it('drops the zero half rather than rendering "0 companies and …"', () => {
+  it('calls them what the list calls them', () => {
+    const noun = { one: 'hotel', many: 'hotels' }
+    expect(savedClause(story({ companies: 6, people: 0 }), noun)).toBe('Added 6 hotels to Contacts')
+    expect(savedClause(story({ companies: 1, people: 0 }), noun)).toBe('Added 1 hotel to Contacts')
+  })
+
+  it('drops the zero half rather than rendering "0 businesses and …"', () => {
     expect(savedClause(story({ companies: 0, people: 2 }))).toBe(
-      '2 people added to your CRM',
+      'Added 2 people to Contacts',
     )
     expect(savedClause(story({ companies: 3, people: 0 }))).toBe(
-      '3 companies added to your CRM',
+      'Added 3 businesses to Contacts',
     )
   })
 
   it('agrees with its own nouns at one of each', () => {
     expect(savedClause(story({ companies: 1, people: 1 }))).toBe(
-      '1 company and 1 person added to your CRM',
+      'Added 1 business and 1 person to Contacts',
     )
     expect(savedClause(story({ companies: 1, people: 0 }))).toBe(
-      '1 company added to your CRM',
+      'Added 1 business to Contacts',
     )
     expect(savedClause(story({ companies: 0, people: 1 }))).toBe(
-      '1 person added to your CRM',
+      'Added 1 person to Contacts',
     )
   })
 
@@ -141,7 +147,7 @@ describe('savedClause — the sentence, before any markup', () => {
 })
 
 describe('SaveStoryBanner — the clauses', () => {
-  it('joins what happened into one sentence', async () => {
+  it('says everything that happened', async () => {
     await render(
       story({
         companies: 6,
@@ -152,26 +158,26 @@ describe('SaveStoryBanner — the clauses', () => {
       }),
     )
     const said = text()
-    expect(said).toContain('6 companies and 8 people added to your CRM')
-    expect(said).toContain('8 enrolled in Q4 Outbound')
-    expect(said).toContain('2 need review')
-    expect(said).toContain('1 skipped')
+    expect(said).toContain('Added 6 businesses and 8 people to Contacts')
+    expect(said).toContain('8 people added to “Q4 Outbound”.')
+    expect(said).toContain('2 more people need a check first.')
+    expect(said).toContain('1 skipped.')
   })
 
   it('drops every zero clause', async () => {
     await render(story({ companies: 0, people: 2, needsReview: 0, skippedOther: 0 }))
     const said = text()
-    expect(said).toContain('2 people added to your CRM')
-    expect(said).not.toContain('companies')
-    expect(said).not.toContain('need review')
+    expect(said).toContain('Added 2 people to Contacts')
+    expect(said).not.toContain('business')
+    expect(said).not.toContain('check first')
     expect(said).not.toContain('skipped')
-    expect(said).not.toContain('enrolled')
+    expect(said).not.toContain('added to')
   })
 
   /**
    * An enrollment with no save is a real case: Scout enrolls contacts that were
    * already in the CRM, so there is nothing to promote. The banner must then be
-   * the enrollment alone rather than "0 added to your CRM · 8 enrolled".
+   * the enrollment alone rather than "0 added to Contacts, 8 in a sequence".
    */
   it('stands on the enrollment alone when nothing was saved', async () => {
     await render(
@@ -181,7 +187,7 @@ describe('SaveStoryBanner — the clauses', () => {
         enrolled: { count: 8, sequenceId: 'seq-1', sequenceName: 'Q4 Outbound' },
       }),
     )
-    expect(text()).toBe('8 enrolled in Q4 Outbound')
+    expect(text()).toBe('8 people added to “Q4 Outbound”Open the sequence')
   })
 
   it('still links a sequence whose name did not come back', async () => {
@@ -190,8 +196,8 @@ describe('SaveStoryBanner — the clauses', () => {
     await render(
       story({ enrolled: { count: 3, sequenceId: 'seq-9', sequenceName: null } }),
     )
-    expect(text()).toContain('3 enrolled in a sequence')
-    await click(button('3 enrolled')!)
+    expect(text()).toContain('3 people added to a sequence')
+    await click(button('Open the sequence')!)
     expect(onOpenSequence).toHaveBeenCalledWith('seq-9', null)
   })
 
@@ -201,8 +207,17 @@ describe('SaveStoryBanner — the clauses', () => {
     // but a button routing on '' lands the user on a blank sequence page, and a
     // doorway that opens onto nothing is worse than a plain sentence.
     await render(story({ enrolled: { count: 4, sequenceId: '', sequenceName: 'Q4 Outbound' } }))
-    expect(text()).toContain('4 enrolled in Q4 Outbound')
-    expect(button('4 enrolled in Q4 Outbound')).toBeUndefined()
+    expect(text()).toContain('4 people added to “Q4 Outbound”')
+    expect(button('Open the sequence')).toBeUndefined()
+  })
+
+  it('leads with who needs a check when that is all that happened', async () => {
+    await render(story({ companies: 0, people: 0, needsReview: 1 }))
+    expect(text()).toContain('Not added yet')
+    expect(text()).toContain('1 person needs a check first.')
+    await render(story({ companies: 0, people: 0, skippedOther: 2 }))
+    expect(text()).toContain('Nothing was added')
+    expect(text()).toContain('2 skipped.')
   })
 
   it('renders nothing at all for an empty story', async () => {
@@ -211,16 +226,16 @@ describe('SaveStoryBanner — the clauses', () => {
   })
 })
 
-describe('SaveStoryBanner — every count is a doorway', () => {
+describe('SaveStoryBanner — what happened is a doorway', () => {
   it('opens the saved rows', async () => {
     await render(story())
-    await click(button('6 companies and 8 people')!)
+    await click(button('See what’s saved')!)
     expect(onOpenSaved).toHaveBeenCalledTimes(1)
   })
 
   it('opens the needs-review rows — the clause the user can actually act on', async () => {
     await render(story({ needsReview: 2 }))
-    await click(button('2 need review')!)
+    await click(button('See who to check')!)
     expect(onOpenNeedsReview).toHaveBeenCalledTimes(1)
   })
 
@@ -228,7 +243,7 @@ describe('SaveStoryBanner — every count is a doorway', () => {
     await render(
       story({ enrolled: { count: 8, sequenceId: 'seq-1', sequenceName: 'Q4 Outbound' } }),
     )
-    await click(button('8 enrolled in Q4 Outbound')!)
+    await click(button('Open the sequence')!)
     expect(onOpenSequence).toHaveBeenCalledWith('seq-1', 'Q4 Outbound')
   })
 
@@ -240,7 +255,7 @@ describe('SaveStoryBanner — every count is a doorway', () => {
 
   it('is dismissible', async () => {
     await render(story())
-    await click(container.querySelector('[aria-label="Dismiss"]')!)
+    await click(container.querySelector('[aria-label="Close"]')!)
     expect(onDismiss).toHaveBeenCalledTimes(1)
   })
 })
@@ -274,17 +289,14 @@ describe('SaveStoryBanner — the origin', () => {
  * is never left wondering what to press next; a published story never does.
  */
 describe('savedClause — save vs publish', () => {
-  it('says "saved to the list" for a save, and names the list for a publish', () => {
-    expect(savedClause(story({ kind: 'saved' }))).toBe('6 companies and 8 people saved to the list')
-    expect(savedClause(story({ kind: 'published', listName: 'Q4 outbound' }))).toBe(
-      '6 companies and 8 people added to your CRM under “Q4 outbound”',
-    )
-    expect(savedClause(story({ kind: 'published' }))).toBe('6 companies and 8 people added to your CRM')
+  it('says "Contacts" only for a publish: a save is still only on the list', () => {
+    expect(savedClause(story({ kind: 'saved' }))).toBe('Saved 6 businesses and 8 people')
+    expect(savedClause(story({ kind: 'published' }))).toBe('Added 6 businesses and 8 people to Contacts')
   })
 })
 
-describe('SaveStoryBanner — the Publish doorway', () => {
-  it('a SAVE story offers Publish to CRM when the page can publish, a PUBLISHED one never does', async () => {
+describe('SaveStoryBanner — the way into Contacts', () => {
+  it('a SAVE story offers Add to Contacts when the page can publish, a PUBLISHED one never does', async () => {
     const onPublish = vi.fn()
     await act(async () => {
       root.render(
@@ -298,9 +310,9 @@ describe('SaveStoryBanner — the Publish doorway', () => {
         />,
       )
     })
-    expect(text()).toContain('6 companies and 8 people saved to the list')
+    expect(text()).toContain('Saved 6 businesses and 8 people')
     await act(async () => {
-      button('Publish to CRM')!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+      button('Add to Contacts')!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     })
     expect(onPublish).toHaveBeenCalledTimes(1)
 
@@ -316,6 +328,6 @@ describe('SaveStoryBanner — the Publish doorway', () => {
         />,
       )
     })
-    expect(button('Publish to CRM')).toBeUndefined()
+    expect(button('Add to Contacts')).toBeUndefined()
   })
 })

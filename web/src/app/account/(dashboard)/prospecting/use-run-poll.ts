@@ -69,7 +69,7 @@ export interface RunPollState {
   clear: () => void
   /** Re-probe the run history. Used after a Resume/Retry so the rail attaches
    *  to whatever the server now considers newest. */
-  refresh: () => Promise<void>
+  refresh: () => Promise<boolean>
 }
 
 export function useRunPoll({
@@ -135,11 +135,13 @@ export function useRunPoll({
       // A press shows its own runs; this follows the ones started by themselves.
       if (newest && !newest.press_id) adopt(newest)
       else clear()
+      return true
     } catch {
       // A failed history probe is not worth a toast: the page is still usable,
       // the Find button still works, and the next successful start adopts a
       // run directly. Swallowing it here keeps a transient 500 from painting
       // an error over a list that loaded fine.
+      return false
     }
   }, [listId, adopt, clear])
 
@@ -152,12 +154,18 @@ export function useRunPoll({
     runIdRef.current = null
     liveRef.current = false
     setRun(null)
-    void (async () => {
-      await refresh()
-      if (!cancelled) setLoading(false)
-    })()
+    let timer: ReturnType<typeof setTimeout>
+    // Asked until it answers: "not searched yet" waits for a real no.
+    const first = async () => {
+      const answered = await refresh()
+      if (cancelled) return
+      if (answered) setLoading(false)
+      else timer = setTimeout(first, RUN_POLL_INTERVAL_MS)
+    }
+    void first()
     return () => {
       cancelled = true
+      clearTimeout(timer)
     }
   }, [refresh])
 

@@ -22,11 +22,13 @@ export function usePressPoll({ listId, onTick, onGone }: { listId: string; onTic
   const current = useRef<{ listId: string; pressId: string | null }>({ listId, pressId: null })
   if (current.current.listId !== listId) current.current = { listId, pressId: null }
 
-  const refresh = useCallback(
-    async (newest = true) => {
-      const { pressId } = current.current
-      const next = await fetchPress(!newest && pressId ? { id: pressId } : { listId })
-      if (current.current.listId !== listId) return null
+  // Only the newest question counts: a slow answer never replaces what was opened since.
+  const asked = useRef(0)
+  const load = useCallback(
+    async (which: Parameters<typeof fetchPress>[0]) => {
+      const mine = ++asked.current
+      const next = await fetchPress(which)
+      if (current.current.listId !== listId || mine !== asked.current) return null
       current.current.pressId = next.press?.id ?? null
       setPayload(next)
       if (tookItsListAlong(next.press)) callbacks.current.onGone()
@@ -34,16 +36,30 @@ export function usePressPoll({ listId, onTick, onGone }: { listId: string; onTic
     },
     [listId],
   )
+  const refresh = useCallback(
+    (newest = true) => {
+      const { pressId } = current.current
+      return load(!newest && pressId ? { id: pressId } : { listId })
+    },
+    [listId, load],
+  )
 
+  // Asked until it answers: without one, nobody knows whether the list was searched.
   useEffect(() => {
     let cancelled = false
+    let timer: ReturnType<typeof setTimeout>
     setPayload(NOTHING)
     setLoaded(false)
-    refresh()
-      .catch(() => null)
-      .finally(() => !cancelled && setLoaded(true))
+    const first = async () => {
+      const answer = await refresh().catch(() => null)
+      if (cancelled) return
+      if (answer) setLoaded(true)
+      else timer = setTimeout(first, PRESS_POLL_INTERVAL_MS)
+    }
+    void first()
     return () => {
       cancelled = true
+      clearTimeout(timer)
     }
   }, [refresh])
 
@@ -67,13 +83,7 @@ export function usePressPoll({ listId, onTick, onGone }: { listId: string; onTic
   }, [live, refresh])
 
   /** Shows an earlier press, from Past searches. */
-  const open = useCallback(
-    async (pressId: string) => {
-      current.current.pressId = pressId
-      await refresh(false)
-    },
-    [refresh],
-  )
+  const open = useCallback(async (pressId: string) => void (await load({ id: pressId })), [load])
 
   return { ...payload, live, loaded, refresh, open }
 }

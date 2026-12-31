@@ -23,7 +23,7 @@ export interface ProspectingReady {
   /** Searches run on their own ChatGPT plan and cost nothing here. */
   own_plan: boolean
   /** This person's last press, when the search service refused it before anything was found. */
-  refused: { reason: 'no_credits' | 'key_refused'; request: PressRequest } | null
+  refused: { reason: 'no_credits' | 'key_refused'; request: PressRequest; find_people?: boolean } | null
 }
 
 /** A refusal is shown for a day, or until the next press. */
@@ -66,14 +66,14 @@ export async function readReady(
     resets_at: nextMonthStartIso(now),
     runs_server: isAdminEmail(args.userEmail),
     own_plan: ownPlan,
-    refused: turnedAway ? { reason: turnedAway, request: last!.request } : null,
+    refused: turnedAway ? { reason: turnedAway, request: last!.request, find_people: last!.find_people } : null,
   }
 }
 
-async function lastPressOf(service: SupabaseClient, args: { workspaceId: string; userId: string }): Promise<Pick<ProspectingPressRow, 'list_id' | 'status' | 'error' | 'request' | 'created_at'> | null> {
+async function lastPressOf(service: SupabaseClient, args: { workspaceId: string; userId: string }): Promise<Pick<ProspectingPressRow, 'list_id' | 'status' | 'error' | 'request' | 'find_people' | 'created_at'> | null> {
   const { data, error } = await service
     .from('prospecting_press')
-    .select('list_id, status, error, request, created_at')
+    .select('list_id, status, error, request, find_people, created_at')
     .eq('workspace_id', args.workspaceId)
     .eq('started_by', args.userId)
     .order('created_at', { ascending: false })

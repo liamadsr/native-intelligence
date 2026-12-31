@@ -10,9 +10,9 @@
  * toolbar for free — so this page's remaining job is small and precisely
  * testable:
  *
- *   1. choose between the EMPTY STATE and the layout (the layout cannot make
- *      that call from inside itself: the empty state is the whole pre-fill
- *      wedge and must replace the toolbar, not sit under it);
+ *   1. choose between the FIRST SEARCH and the layout (the layout cannot make
+ *      that call from inside itself: with no list the search is the page and
+ *      must replace the toolbar, not sit over an empty table);
  *   2. hand a row click to `onOpenList`, unchanged, so the existing tab
  *      navigation into a list keeps working;
  *   3. tell the mounted list when a list is created, since `loadLists` only
@@ -81,6 +81,8 @@ const researchSource = vi.fn()
 const fetchRuns = vi.fn(async (_id: string, _limit?: number) => [] as unknown[])
 const fetchActiveRuns = vi.fn(async () => [] as unknown[])
 const createList = vi.fn()
+const fetchReady = vi.fn()
+const pressFind = vi.fn()
 vi.mock('../api', async () => {
   const actual = await vi.importActual<typeof import('../api')>('../api')
   return {
@@ -91,11 +93,15 @@ vi.mock('../api', async () => {
     fetchRuns: (id: string, limit?: number) => fetchRuns(id, limit),
     fetchActiveRuns: () => fetchActiveRuns(),
     createList: (body: unknown) => createList(body),
+    fetchReady: () => fetchReady(),
+    pressFind: (body: unknown) => pressFind(body),
+    makeKinds: () => Promise.resolve(null),
   }
 })
 
+import { ProspectingRequestError } from '../api'
 import { ProspectingView } from '../prospecting-view'
-import { CARDED_COMPANY, sourcePayload } from './fixtures'
+import { KINDS, ready, readySource } from './search-fixtures'
 
 let container: HTMLDivElement
 let root: Root
@@ -112,7 +118,9 @@ beforeEach(() => {
   layoutProps.mockClear()
   publishProspectListLive.mockClear()
   fetchLists.mockReset().mockResolvedValue([])
-  fetchSource.mockReset().mockResolvedValue(sourcePayload(CARDED_COMPANY))
+  fetchSource.mockReset().mockResolvedValue(readySource())
+  fetchReady.mockReset().mockResolvedValue(ready())
+  pressFind.mockReset()
   researchSource.mockReset()
   fetchRuns.mockReset().mockResolvedValue([])
   fetchActiveRuns.mockReset().mockResolvedValue([])
@@ -145,6 +153,23 @@ function text() {
   return container.textContent ?? ''
 }
 
+const findButton = () => container.querySelector<HTMLButtonElement>('[data-find-clients]')!
+
+async function type(el: HTMLInputElement | HTMLTextAreaElement, value: string) {
+  const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(proto, 'value')!.set!.call(el, value)
+    el.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+}
+
+async function click(el: Element) {
+  await act(async () => {
+    el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+  })
+  await act(async () => {})
+}
+
 function fakeRow(): HTMLElement | null {
   return container.querySelector('[data-testid="fake-row"]')
 }
@@ -154,14 +179,13 @@ function lastLayoutProps(): Record<string, unknown> {
 }
 
 describe('Prospecting index — empty state versus the list', () => {
-  /** The wedge is what earns the whole pre-fill flow (§4); a workspace with no
+  /** A workspace with no
    *  lists must NEVER be shown an empty views table with a toolbar on it. */
   it('renders the empty state and no layout at all when there are no lists', async () => {
     await render()
     expect(fakeRow()).toBeNull()
     expect(layoutProps).not.toHaveBeenCalled()
-    // The wedge's own copy, from the carded-company fixture.
-    expect(text()).toContain('Who should we find?')
+    expect(text()).toContain('Who should I look for?')
   })
 
   it('mounts the views layout for the prospect_list entity once a list exists', async () => {
@@ -188,7 +212,7 @@ describe('Prospecting index — empty state versus the list', () => {
         <ProspectingView listId={null} onOpenList={onOpenList} onCloseDetail={() => {}} />,
       )
     })
-    expect(text()).not.toContain('Who should we find?')
+    expect(text()).not.toContain('Who should I look for?')
     expect(fakeRow()).toBeNull()
     await act(async () => { resolve([LIST_ROW]) })
     await act(async () => {})
@@ -214,61 +238,132 @@ describe('Prospecting index — a newly created list', () => {
   /**
    * `loadLists` refreshes this page's empty/non-empty DECISION; it does not
    * touch the layout's own query. `ni:entity-created` is the seam that list
-   * already listens on, and without it a list created from the sheet or the
-   * Custom card would not appear until a reload.
+   * already listens on, and without it a list made by a search or saved from
+   * All choices would not appear until a reload.
    */
-  it('announces the creation on the entity-created seam', async () => {
-    fetchLists.mockResolvedValue([])
-    createList.mockResolvedValue({ id: 'list-new', name: 'companies with a revops team' })
+  const heard = async (work: () => Promise<void>): Promise<string[]> => {
     const events: string[] = []
-    const onCreated = (e: Event) => {
-      events.push(((e as CustomEvent).detail as { entityType: string }).entityType)
-    }
+    const onCreated = (e: Event) => void events.push(((e as CustomEvent).detail as { entityType: string }).entityType)
     window.addEventListener('ni:entity-created', onCreated)
     try {
-      await render()
-      // The Custom starter card's inline box — the one create path reachable
-      // without opening the sheet.
-      const box = container.querySelector('#prospecting-custom-target') as HTMLInputElement
-      expect(box).not.toBeNull()
-      await act(async () => {
-        const setter = Object.getOwnPropertyDescriptor(
-          HTMLInputElement.prototype,
-          'value',
-        )!.set!
-        setter.call(box, 'companies with a revops team')
-        box.dispatchEvent(new Event('input', { bubbles: true }))
-      })
-      await act(async () => {
-        box.dispatchEvent(
-          new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }),
-        )
-      })
-      await act(async () => {})
-      expect(createList).toHaveBeenCalled()
-      expect(events).toContain('prospect_list')
+      await work()
     } finally {
       window.removeEventListener('ni:entity-created', onCreated)
     }
+    return events
+  }
+
+  it('is announced and opened when a search made it', async () => {
+    pressFind.mockResolvedValue({ press: {}, list_id: 'list-new', list_name: 'Bakeries' })
+    await render()
+    const events = await heard(async () => {
+      await type(container.querySelector('[aria-label="Who to look for"]')!, 'Bakeries')
+      await click(findButton())
+    })
+    expect(events).toEqual(['prospect_list'])
+    // In ADDITION to opening it, so coming back finds the index current.
+    expect(onOpenList).toHaveBeenCalledWith('list-new', 'Bakeries')
   })
 
-  /** The page still navigates into the new list — the announcement is in
-   *  ADDITION to that, so coming back finds the index current. */
-  it('still opens the list it just created', async () => {
-    fetchLists.mockResolvedValue([])
-    createList.mockResolvedValue({ id: 'list-new', name: 'companies with a revops team' })
+  it('is announced and opened when it was saved without searching', async () => {
+    fetchLists.mockResolvedValue([LIST_ROW])
+    createList.mockResolvedValue({ id: 'list-new', name: 'Bakeries' })
     await render()
-    const box = container.querySelector('#prospecting-custom-target') as HTMLInputElement
-    await act(async () => {
-      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
-      setter.call(box, 'companies with a revops team')
-      box.dispatchEvent(new Event('input', { bubbles: true }))
+    const events = await heard(async () => {
+      await click(container.querySelector('[aria-label="New list"]')!)
+      const save = Array.from(document.querySelectorAll('[data-all-choices] button')).find((b) => b.textContent === 'Save without searching')!
+      await click(save)
     })
+    expect(events).toEqual(['prospect_list'])
+    expect(onOpenList).toHaveBeenCalledWith('list-new', 'Bakeries')
+    // Nothing was bought.
+    expect(pressFind).not.toHaveBeenCalled()
+  })
+})
+
+describe('Prospecting index: the next search, over the lists', () => {
+  const next = () => container.querySelector<HTMLInputElement>('[aria-label="Who to look for next"]')!
+
+  it('holds the first kind no list is for yet', async () => {
+    fetchLists.mockResolvedValue([{ ...LIST_ROW, name: 'Hotels in Port Harlow' }])
+    await render()
+    expect(next().value).toBe(KINDS.kinds[1].search)
+  })
+
+  it('goes with one press, and Enter is that press', async () => {
+    fetchLists.mockResolvedValue([LIST_ROW])
+    pressFind.mockResolvedValue({ press: {}, list_id: 'list-new', list_name: 'Bakeries' })
+    await render()
+    await type(next(), 'Bakeries')
     await act(async () => {
-      box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+      next().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
     })
-    await act(async () => {})
-    expect(onOpenList).toHaveBeenCalledWith('list-new', 'companies with a revops team')
+    expect(pressFind).toHaveBeenCalledTimes(1)
+    expect(pressFind.mock.calls[0][0]).toMatchObject({ request: { text: 'Bakeries' }, find_people: true })
+  })
+
+  it('keeps what was typed when the month is used up, and says when it starts again', async () => {
+    fetchLists.mockResolvedValue([LIST_ROW])
+    pressFind.mockRejectedValue(new ProspectingRequestError({ message: 'used', code: 'MONTH_LIMIT', details: null, status: 402 }))
+    await render()
+    await type(next(), 'Bakeries')
+    fetchReady.mockResolvedValue(ready({ reason: 'month_limit', month_spent_dollars: 20 }))
+    await click(findButton())
+    expect(container.querySelector('[data-cant-run="month_limit"]')?.textContent).toContain('January 1')
+    expect(next().value).toBe('Bakeries')
+    expect(findButton().disabled).toBe(true)
+  })
+})
+
+describe('Prospecting index: a refusal keeps the search', () => {
+  const box = () => container.querySelector<HTMLTextAreaElement>('[aria-label="Who to look for"]')!
+
+  it('leaves a suggestion they picked in the box when the press is turned away', async () => {
+    pressFind.mockRejectedValue(new ProspectingRequestError({ message: 'used', code: 'MONTH_LIMIT', details: null, status: 402 }))
+    await render()
+    await click(Array.from(container.querySelectorAll('button')).find((b) => b.textContent === 'Law firms')!)
+    expect(box().value).toBe(KINDS.kinds[1].search)
+    fetchReady.mockResolvedValue(ready({ reason: 'month_limit', month_spent_dollars: 20 }))
+    await click(findButton())
+    expect(container.querySelector('[data-cant-run="month_limit"]')).toBeTruthy()
+    expect(box().value).toBe(KINDS.kinds[1].search)
+  })
+
+  it('comes back with what was asked when the search service turned it down later', async () => {
+    fetchReady.mockResolvedValue(ready({ refused: { reason: 'no_credits', request: { text: 'Bakeries in Port Harlow', place: 'Port Harlow', who: ['Owners'], purpose: 'buyers' } } }))
+    await render()
+    expect(box().value).toBe('Bakeries in Port Harlow')
+    expect(container.querySelector('[aria-label="Who to reach: Owners"]')).toBeTruthy()
+    expect(container.querySelector('[data-cant-run="no_credits"]')).toBeTruthy()
+    // It can be tried again once there are credits.
+    expect(findButton().disabled).toBe(false)
+  })
+})
+
+describe('Prospecting index: when something doesn’t load', () => {
+  const again = () => Array.from(container.querySelectorAll('button')).find((b) => b.textContent === 'Try again')
+
+  it('says the lists didn’t load, and loads them on Try again', async () => {
+    fetchLists.mockRejectedValue(new Error(''))
+    await render()
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain('Your lists didn’t load.')
+    fetchLists.mockResolvedValue([LIST_ROW])
+    await click(again()!)
+    expect(fakeRow()).not.toBeNull()
+    expect(again()).toBeUndefined()
+  })
+
+  it.each(['the lists first', 'the check first'])('says why the button is off when it can’t tell if a search can run (%s)', async (order) => {
+    let lists: (rows: unknown[]) => void = () => {}
+    let check: (err: Error) => void = () => {}
+    fetchLists.mockReturnValue(new Promise((resolve) => (lists = resolve)))
+    fetchReady.mockReturnValue(new Promise((_, reject) => (check = reject)))
+    await render()
+    const steps = [() => lists([LIST_ROW]), () => check(new Error('down'))]
+    for (const step of order === 'the lists first' ? steps : steps.reverse()) await act(async () => step())
+    expect(findButton().disabled).toBe(true)
+    expect(text()).toContain('I couldn’t check whether a search can run.')
+    expect(again()).toBeTruthy()
   })
 })
 
@@ -333,16 +428,16 @@ describe('Prospecting index — the header survives the move', () => {
     expect(header?.contains(pill!)).toBe(true)
   })
 
-  /** The "+" is the only way to reach the sheet once the wedge is gone. */
+  /** The "+" opens the whole form, for a list made without the box. */
   it('offers New list beside the header once lists exist', async () => {
     fetchLists.mockResolvedValue([LIST_ROW])
     await render()
     expect(container.querySelector('[aria-label="New list"]')).not.toBeNull()
   })
 
-  /** On an EMPTY workspace the starter cards are the create affordance; a "+"
-   *  beside them would be a second, worse door into the same sheet. */
-  it('hides New list while the wedge is on screen', async () => {
+  /** On an EMPTY workspace the search is the way to a first list; a "+" over
+   *  it would be a second, worse door. */
+  it('hides New list while the first search is the page', async () => {
     await render()
     expect(container.querySelector('[aria-label="New list"]')).toBeNull()
   })

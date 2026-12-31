@@ -32,7 +32,7 @@ export const STARTER_AREAS: readonly StarterArea[] = [
     id: 'prospecting',
     label: 'Prospecting',
     view: 'prospecting',
-    prompts: ['Find companies that fit my ideal customer', 'Research my company and suggest who to sell to'],
+    prompts: ['Find clients for me', 'Who should I sell to?'],
   },
   { id: 'crm', label: 'CRM', view: 'contacts', prompts: ['Who should I follow up with this week?', 'Show my newest contacts'] },
   { id: 'sequences', label: 'Sequences', view: 'sequences', prompts: ['How are my sequences doing?', 'Draft a three-step follow-up sequence'] },

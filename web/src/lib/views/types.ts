@@ -1296,7 +1296,6 @@ export const DISPLAY_PROPERTIES: Record<ViewEntityType, DisplayPropertyDefinitio
     { field: 'fit_rationale', label: 'Why' },
     { field: 'identity_state', label: 'Identity' },
     { field: 'kind', label: 'Kind' },
-    { field: 'dismissed_reason', label: 'Dismissed reason' },
     { field: 'created_at', label: 'Created' },
     { field: 'updated_at', label: 'Updated' },
   ],

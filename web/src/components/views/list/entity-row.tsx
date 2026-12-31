@@ -783,7 +783,7 @@ export function getTitle(entityType: ViewEntityType, item: Record<string, unknow
       if (item.kind === 'person') {
         return c.name?.trim() || c.title?.trim() || key.trim() || 'Unknown person'
       }
-      return c.name?.trim() || c.domain?.trim() || key.trim() || 'Unknown candidate'
+      return c.name?.trim() || c.domain?.trim() || key.trim() || 'Unnamed'
     }
   }
 }
@@ -1254,22 +1254,6 @@ function rowCandidate(item: Record<string, unknown>): RowCandidate {
   return raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as RowCandidate) : {}
 }
 
-/** A string field out of the research blob (`{ [key]: { value, source_url } }`
- *  — the same shape as `company.metadata.enrichment.fields`). */
-function researchValue(item: Record<string, unknown>, key: string): string | null {
-  const blob = item.research
-  if (!blob || typeof blob !== 'object' || Array.isArray(blob)) return null
-  const fields = (blob as { fields?: unknown }).fields
-  const bag = (fields && typeof fields === 'object' ? fields : blob) as Record<string, unknown>
-  const entry = bag[key]
-  if (typeof entry === 'string') return entry.trim() || null
-  if (entry && typeof entry === 'object' && !Array.isArray(entry)) {
-    const value = (entry as { value?: unknown }).value
-    if (typeof value === 'string' && value.trim()) return value.trim()
-  }
-  return null
-}
-
 /**
  * Save / Dismiss from a row.
  *
@@ -1672,9 +1656,7 @@ function ProspectListRowBody({
   )
 }
 
-/** Hover-revealed icon button — same grammar as the Details tab's copy
- *  affordance (invisible until the row is hovered, always reachable by
- *  keyboard through focus-visible). */
+/** One of a row's hover buttons; stands in RowActions. */
 function RowIconButton({
   label,
   onPress,
@@ -1700,13 +1682,25 @@ function RowIconButton({
       }}
       className={cn(
         'inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors',
-        'opacity-0 group-hover:opacity-100 focus-visible:opacity-100',
-        'hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
+        'hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring',
         className,
       )}
     >
       {children}
     </button>
+  )
+}
+
+/** A row's hover buttons. They take no room until they show, so what the row
+ *  says ends at its edge; the keyboard still reaches them. */
+function RowActions({ children }: { children: React.ReactNode }) {
+  return (
+    <span
+      data-row-actions=""
+      className="-ml-1.5 flex w-0 items-center gap-1.5 overflow-hidden opacity-0 group-hover:ml-0 group-hover:w-auto group-hover:opacity-100 group-has-[:focus-visible]:ml-0 group-has-[:focus-visible]:w-auto group-has-[:focus-visible]:opacity-100"
+    >
+      {children}
+    </span>
   )
 }
 
@@ -1795,29 +1789,16 @@ function ProspectEntryRowBody({
     (typeof item.candidate_key === 'string' && (item.candidate_key as string).trim()) ||
     'Unnamed'
 
-  /**
-   * A `result_entity` candidate was lifted free from Exa's `results[].entities[]`
-   * — it carries a DESCRIPTION of the company, not a judgement about fit. The
-   * run engine puts that text in the same `fit_rationale`-adjacent slot, and
-   * rendering it as a rationale would present marketing copy as our reasoning.
-   * So it is labelled "About" and drops the chip claims. Observed live.
-   */
+  /** A `result_entity` candidate has no reason yet, only the business's own
+   *  description. The row shows that until the score brings one; the panel
+   *  keeps the two apart. */
   const fromResultEntity = candidate.found_via === 'result_entity'
   const rationale =
     (typeof item.fit_rationale === 'string' && item.fit_rationale.trim()) ||
     (fromResultEntity && typeof candidate.one_liner === 'string' && candidate.one_liner.trim()) ||
     ''
 
-  /**
-   * THE WHOLE "WHY" STRIP IS ONE TOGGLE.
-   *
-   * The rationale sentence, the employee range and the citation link all
-   * answer the same question — why is this row here — and they are the
-   * content that made a 40px row unreadable. They live in the entry panel
-   * beside the list, and the picker's "Why" property brings the inline strip
-   * back. They hang off `fit_rationale` because that IS the question they
-   * answer.
-   */
+  /** The line after the name is the picker's "Why". */
   const showsWhy = shows('fit_rationale')
   // Once dismissed, the reason is what the row has to say.
   const dismissedReason = actualStage === 'dismissed' && typeof item.dismissed_reason === 'string' ? item.dismissed_reason : ''
@@ -1828,9 +1809,8 @@ function ProspectEntryRowBody({
 
   return (
     <>
-      {/* The name may shrink under real pressure, but it starts from a width that
-          shows one and is the last thing to give: the sentence yields first. */}
-      <span data-prospect-identity className="flex min-w-[7rem] shrink items-baseline overflow-hidden">
+      {/* The name keeps its own width, up to a long one: the sentence yields first. */}
+      <span data-prospect-identity className="flex max-w-[55%] shrink-0 items-baseline overflow-hidden">
         <span
           data-prospect-name
           className={cn('min-w-0 truncate font-medium', (unresolved || actualStage === 'dismissed') && 'text-muted-foreground')}
@@ -1923,6 +1903,7 @@ function ProspectEntryRowBody({
         )}
         {stage && stageChip(stage, item.published_at)}
 
+        <RowActions>
         {actualStage !== 'dismissed' && (
           <RowIconButton label="Dismiss" onPress={() => emitProspectEntryAction('dismiss', [itemId], {}, actionTarget)}>
             <X className="h-3.5 w-3.5" />
@@ -1937,6 +1918,7 @@ function ProspectEntryRowBody({
             <Check className="h-3.5 w-3.5" />
           </RowIconButton>
         )}
+        </RowActions>
       </span>
     </>
   )
@@ -2051,7 +2033,7 @@ function ProspectPersonRowBody({
 
   return (
     <>
-      <span data-prospect-identity className="flex min-w-[7rem] shrink items-baseline overflow-hidden">
+      <span data-prospect-identity className="flex max-w-[55%] shrink-0 items-baseline overflow-hidden">
         <span data-prospect-name className={cn('min-w-0 truncate font-medium', actualStage === 'dismissed' && 'text-muted-foreground')} title={name}>
           {name}
         </span>
@@ -2112,6 +2094,7 @@ function ProspectPersonRowBody({
           </button>
         )}
 
+        <RowActions>
         {actualStage !== 'dismissed' && !sequenceState && email && (
           <RowIconButton label="Add to a sequence" onPress={() => emitProspectEntryAction('sequence', [itemId], {}, actionTarget)}>
             <Send className="h-3.5 w-3.5" />
@@ -2131,6 +2114,7 @@ function ProspectPersonRowBody({
             <Check className="h-3.5 w-3.5" />
           </RowIconButton>
         )}
+        </RowActions>
       </span>
     </>
   )

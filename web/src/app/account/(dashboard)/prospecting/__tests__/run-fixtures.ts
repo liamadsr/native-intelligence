@@ -11,11 +11,13 @@
 
 import { PROSPECT_SUPPRESSION_SOURCES } from '@/lib/prospecting/types'
 import type {
+  ProspectingPressRow,
   ProspectingRunCounts,
   ProspectingRunProgress,
   ProspectingRunStatus,
 } from '@/lib/prospecting/types'
-import type { RunPayload } from '../api'
+import type { ProspectingReady } from '@/lib/prospecting/ready'
+import type { PressPayload, RunPayload } from '../api'
 
 export function progress(
   overrides: Partial<ProspectingRunProgress> = {},
@@ -88,6 +90,54 @@ export function run(
     finished_at: null,
     created_at: '2026-09-04T12:00:00.000Z',
     is_live: status === 'running' || status === 'queued' || status === 'canceling',
+    ...overrides,
+  }
+}
+
+/** One press of Find clients: live unless told otherwise. */
+export function press(overrides: Partial<ProspectingPressRow> = {}): ProspectingPressRow {
+  const live = (overrides.status ?? 'live') === 'live'
+  return {
+    id: 'press-1',
+    workspace_id: 'ws-1',
+    idempotency_key: 'key-1',
+    list_id: 'list-1',
+    created_list: false,
+    origin: 'page',
+    conversation_id: null,
+    started_by: 'user-1',
+    budget_dollars: 2,
+    find_people: true,
+    request: { text: 'Hotels in Red Hook' },
+    status: 'live',
+    stop_requested_at: null,
+    error: null,
+    spent_dollars: live ? 0 : 0.75,
+    summary: live ? {} : { found: 24, skipped: 3, scored: 24, people: 12, searches: 8 },
+    created_at: new Date().toISOString(),
+    settled_at: live ? null : new Date().toISOString(),
+    ...overrides,
+  }
+}
+
+/** The body of GET /press. */
+export function pressPayload(
+  row: ProspectingPressRow | null = null,
+  rest: Partial<Omit<PressPayload, 'press'>> = {},
+): PressPayload {
+  return { press: row, runs: [], next: null, ...rest }
+}
+
+/** Searches can start, and cost money here. */
+export function ready(overrides: Partial<ProspectingReady> = {}): ProspectingReady {
+  return {
+    reason: null,
+    month_spent_dollars: 1.5,
+    cap_dollars: 20,
+    resets_at: '2027-01-01T00:00:00.000Z',
+    runs_server: false,
+    own_plan: false,
+    refused: null,
     ...overrides,
   }
 }

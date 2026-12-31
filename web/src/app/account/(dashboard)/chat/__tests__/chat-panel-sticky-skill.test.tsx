@@ -173,18 +173,6 @@ describe('ChatPanel sticky skill', () => {
     expect(sendMessage.mock.calls[1][1].body.skillId).toBe('skill-prospect-list')
   })
 
-  it('the seeded "Learn about my company" turn leaves Scout armed for the follow-up', async () => {
-    await mount()
-    await act(async () => {
-      await ref.current!.startProspecting({ domain: 'nativeintelligence.dev', sourceEstablished: true })
-    })
-    await type("yes that's right, find me fintechs")
-    await submit()
-
-    expect(sendMessage).toHaveBeenCalledTimes(2)
-    expect(sendMessage.mock.calls[1][1].body.skillId).toBe('skill-prospect-list')
-  })
-
   it('a one-shot skill still clears after its send', async () => {
     await mount()
     await act(async () => {

@@ -101,6 +101,7 @@ export function ReadyScreen({
   reason,
   pressing,
   error,
+  slow = false,
   reading,
   companyError,
   suggesting,
@@ -120,6 +121,8 @@ export function ReadyScreen({
   reason: CantRunReason | null
   pressing: boolean
   error: string | null
+  /** Reading the website takes longer than it should. */
+  slow?: boolean
   /** A website or a sentence is on its way. */
   reading: boolean
   companyError: string | null
@@ -158,7 +161,9 @@ export function ReadyScreen({
           </Heading>
         ) : stage === 'unknown' ? (
           <>
-            <Heading title="What do you do?">I read {site || 'your website'} and couldn’t tell. One sentence is enough.</Heading>
+            <Heading title="What do you do?">
+              {slow ? `Reading ${site || 'your website'} takes longer than usual.` : `I read ${site || 'your website'} and couldn’t tell.`} One sentence is enough.
+            </Heading>
             <OneLine label="What you do" placeholder="We clean and repair rugs" action="Save" busy={reading} error={companyError} onSubmit={(v) => void onSaveWhatWeDo(v)} />
           </>
         ) : (
@@ -175,7 +180,7 @@ export function ReadyScreen({
           </Heading>
         )}
 
-        {stage === 'no_company' && <p className="mt-[26px] px-1 text-[13px] font-medium leading-[18px] text-muted-foreground">Or say who you want</p>}
+        {stage === 'no_company' && <p className="mt-[34px] px-1 text-[13px] font-medium leading-[18px] text-muted-foreground">Or say who you want</p>}
         <div className={stage === 'no_company' ? 'mt-2' : 'mt-[18px]'}>
           <SearchBox
             draft={draft}

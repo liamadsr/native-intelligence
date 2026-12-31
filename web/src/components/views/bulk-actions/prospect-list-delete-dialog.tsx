@@ -134,14 +134,14 @@ export function ProspectListDeleteDialog({
 
   return (
     <AlertDialog open={open} onOpenChange={(next) => { if (!deleting) onOpenChange(next) }}>
-      <AlertDialogContent data-prospect-list-delete-dialog>
+      <AlertDialogContent data-prospect-list-delete-dialog className="max-w-[420px] sm:rounded-3xl">
         <AlertDialogHeader>
-          <AlertDialogTitle>{title}</AlertDialogTitle>
+          <AlertDialogTitle className="text-[17px] leading-6">{title}</AlertDialogTitle>
           <AlertDialogDescription>{description}</AlertDialogDescription>
         </AlertDialogHeader>
         {error && <p className="text-sm text-destructive">{error}</p>}
         <AlertDialogFooter>
-          <AlertDialogCancel disabled={deleting}>Cancel</AlertDialogCancel>
+          <AlertDialogCancel disabled={deleting} className="h-8 rounded-full border-0 px-3.5 text-[13px] text-muted-foreground">Cancel</AlertDialogCancel>
           <AlertDialogAction
             data-prospect-list-delete-confirm
             // preventDefault keeps the dialog open through the async delete
@@ -152,7 +152,7 @@ export function ProspectListDeleteDialog({
               void handleConfirm()
             }}
             disabled={deleting}
-            className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            className="h-8 rounded-full bg-destructive px-3.5 text-[13px] text-destructive-foreground hover:bg-destructive/90"
           >
             {deleting ? 'Deleting' : single ? 'Delete list' : 'Delete lists'}
           </AlertDialogAction>

@@ -79,7 +79,7 @@ describe('the words', () => {
           { name: 'Ana', by: 'crm', ref_id: null },
         ],
       } as never),
-    ).toBe('2 found, already in your CRM')
+    ).toBe('2 found, already in your Contacts')
   })
 
   it('says "already known" when the rules differ or some were capped', () => {
@@ -97,6 +97,6 @@ describe('the words', () => {
   })
 
   it('lists one line per person for the tooltip', () => {
-    expect(knownPeopleLines(STAMP as never)).toEqual(['Theo Sandford — already in this list'])
+    expect(knownPeopleLines(STAMP as never)).toEqual(['Theo Sandford, already in this list'])
   })
 })

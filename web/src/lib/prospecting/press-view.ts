@@ -230,8 +230,11 @@ export function widerSearches(args: { text: string; place: string | null; noun: 
   const text = args.text.replace(/\s+/g, ' ').trim()
   const { noun, place } = args
   const kind = capital(noun.many)
-  const cut = text.search(NARROWED)
-  const detail = cut >= 0 ? text.slice(cut).replace(/^[,;\s]+/, '') : ''
+  // Without its place first: that may hold a comma, or come after the detail.
+  const at = place ? text.toLowerCase().lastIndexOf(place.toLowerCase()) : -1
+  const placeless = at >= 0 && place ? `${text.slice(0, at).replace(/\s+(?:in|near|around|across|on|at)\s+$/i, '')} ${text.slice(at + place.length)}`.replace(/\s+/g, ' ').replace(/\s+([,;])/g, '$1').trim() : text
+  const cut = placeless.search(NARROWED)
+  const detail = cut >= 0 ? placeless.slice(cut).replace(/^[,;\s]+/, '') : ''
   const out: WiderSearch[] = []
   if (detail) {
     out.push({ title: place ? `Any ${noun.many} in ${place}` : `Any ${noun.many}`, why: `Leaves out “${detail}”`, text: place ? `${kind} in ${place}` : kind, place })

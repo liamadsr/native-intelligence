@@ -35,7 +35,7 @@ import { useCompany } from './use-company'
 import { usePress } from './use-press'
 
 /** Nobody has changed what the suggestion filled in. */
-const untouched = (draft: SearchDraft): boolean => !draft.icp && draft.name === null && draft.text === (draft.from?.search ?? '')
+const untouched = (draft: SearchDraft): boolean => !draft.picked && !draft.icp && draft.name === null && draft.text === (draft.from?.search ?? '')
 
 export function ProspectingView({
   listId,
@@ -52,7 +52,9 @@ export function ProspectingView({
 }) {
   const here = !listId
   const [lists, setLists] = useState<ProspectListWithCounts[] | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  const [listsError, setListsError] = useState<string | null>(null)
+  const [readyError, setReadyError] = useState<string | null>(null)
+  const error = listsError ?? readyError
   const [ready, setReady] = useState<ProspectingReady | null>(null)
   const [draft, setDraft] = useState<SearchDraft>(() => newDraft())
   const [choices, setChoices] = useState<{ at: ChoiceField } | null>(null)
@@ -75,18 +77,19 @@ export function ProspectingView({
   const loadLists = useCallback(async () => {
     try {
       setLists(await fetchLists())
-      setError(null)
+      setListsError(null)
     } catch (err) {
-      setError(errorMessage(err, 'Your lists didn’t load.'))
+      setListsError(errorMessage(err, 'Your lists didn’t load.'))
     }
   }, [])
 
   const loadReady = useCallback(async () => {
     try {
       setReady(await fetchReady())
+      setReadyError(null)
     } catch {
       // The button stays off until this is known; the page offers to try again.
-      setError('I couldn’t check whether a search can run.')
+      setReadyError('I couldn’t check whether a search can run.')
     }
   }, [])
 
@@ -120,7 +123,7 @@ export function ProspectingView({
     if (!here || lists === null || !ready) return
     setDraft((was) => {
       if (!untouched(was)) return was
-      if (refused) return draftFromRequest(refused.request, kinds?.place ?? null)
+      if (refused) return draftFromRequest(refused.request, kinds?.place ?? null, refused.find_people !== false)
       const from = nextSuggestion(pillsOf(kinds), lists)
       if (from?.search === was.from?.search && (kinds?.place ?? null) === was.home) return was
       return { ...was, text: from?.search ?? '', purpose: from?.purpose ?? 'buyers', from, home: kinds?.place ?? null }
@@ -231,6 +234,7 @@ export function ProspectingView({
             stage={company.stage}
             source={source}
             error={pressError}
+            slow={company.slow}
             reading={company.sending}
             companyError={company.error}
             suggesting={company.suggesting}
@@ -263,7 +267,8 @@ export function ProspectingView({
               type="button"
               className={SMALL_GRAY}
               onClick={() => {
-                setError(null)
+                setListsError(null)
+                setReadyError(null)
                 void loadLists()
                 void loadReady()
               }}

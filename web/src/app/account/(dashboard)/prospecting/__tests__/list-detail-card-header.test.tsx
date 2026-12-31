@@ -33,7 +33,7 @@ vi.mock('../../views/company-detail-panel', () => ({
 const fetchList = vi.fn()
 vi.mock('../api', async () => {
   const actual = await vi.importActual<typeof import('../api')>('../api')
-  return { ...actual, fetchList: (id: string) => fetchList(id) }
+  return { ...actual, fetchPress: () => Promise.resolve({ press: null, runs: [], next: null }), fetchReady: () => Promise.reject(new Error('not under test')), fetchList: (id: string) => fetchList(id) }
 })
 
 import { ListDetail } from '../list-detail'
@@ -84,10 +84,10 @@ describe('a prospect list in a card', () => {
     const name = trail.querySelector<HTMLButtonElement>('[data-prospect-list-name]')!
     expect(name.textContent).toBe(LIST.name)
     expect(container.querySelector('[data-prospect-list-name]')).toBeNull()
-    expect(back!.label).toBe('Back to lists')
+    expect(back!.label).toBe('Back to Prospecting')
     back!.go()
     expect(onBack).toHaveBeenCalled()
-    expect(right.querySelector('button[aria-label="List settings"]')).not.toBeNull()
+    expect(right.querySelector('button[aria-label="This list"]')).not.toBeNull()
     expect(right.querySelector('[data-prospect-find-people-header]')).not.toBeNull()
     expect(right.querySelector('[data-prospect-publish]')).not.toBeNull()
   })

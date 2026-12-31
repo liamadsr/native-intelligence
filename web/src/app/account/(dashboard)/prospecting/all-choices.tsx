@@ -75,7 +75,7 @@ export function AllChoices({
   const choosePurpose = (purpose: ProspectListPurpose) => {
     if (purpose === draft.purpose) return
     const pill = pillsOf(source?.kinds ?? null).find((p) => p.purpose === purpose)
-    onDraft(pill ? pickSuggestion(draft, pill) : { ...draft, purpose, text: '', from: null, icp: null, name: null })
+    onDraft(pill ? pickSuggestion(draft, pill) : { ...draft, purpose, text: draft.text === draft.from?.search ? '' : draft.text, from: null, icp: null, name: null })
   }
 
   const save = async () => {
