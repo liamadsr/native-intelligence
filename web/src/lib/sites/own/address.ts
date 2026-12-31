@@ -50,7 +50,7 @@ const MOVED = 'Your address changed just now. Load the page again.'
 async function opens(host: string): Promise<boolean> {
   try {
     const got = await fetchPublicPage(`https://${host}/robots.txt`, { maxBytes: 4_000, maxRedirects: 0, timeoutMs: 15_000, accept: 'text/plain' })
-    return got.status === 200 && new TextDecoder().decode(got.body).includes(`Sitemap: https://${host}/sitemap.xml`)
+    return got.status === 200 && new TextDecoder().decode(got.body).includes(`//${host}/sitemap.xml`)
   } catch {
     return false
   }

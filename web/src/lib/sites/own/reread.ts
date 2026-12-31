@@ -7,13 +7,15 @@ import { getPage, type OldDeps } from '../old/fetch'
 import { parsePage } from '../old/page'
 import { getOld, listPages, robotsOf } from '../old/store'
 import { getSiteById, getVersion } from '../store'
+import { nameOf, pathOf, targets } from './address'
+import { pointsHere, readLines, type DnsDeps } from './dns'
 import { getDomainOf, updateDomain } from './store'
 
 const PAGES = 25
 const BUDGET_MS = 45_000
 const flat = (s: string) => s.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}$]+/gu, ' ').trim()
 
-export async function rereadOld(db: SupabaseClient, siteId: string, deps: OldDeps = {}): Promise<number> {
+export async function rereadOld(db: SupabaseClient, siteId: string, deps: OldDeps & DnsDeps = {}): Promise<number> {
   const [site, domain] = await Promise.all([getSiteById(db, siteId), getDomainOf(db, siteId)])
   const content = site?.liveVersionId ? (await getVersion(db, site.id, site.liveVersionId))?.content : null
   const old = content?.from ? await getOld(db, content.from.id) : null
@@ -32,10 +34,15 @@ export async function rereadOld(db: SupabaseClient, siteId: string, deps: OldDep
       if (got.why === 'gone') continue
       break
     }
+    // It leads to another page now, so its words say nothing about this one.
+    if (pathOf(got.url) !== pathOf(page.url)) continue
     const lines = parsePage(got.html, got.url).lines.filter((l) => l.length > 5 && !known.has(flat(l)))
     if (lines.length) changed.push({ title: page.title, lines: lines.slice(0, 4).map((l) => l.replace(/^#+ /, '').slice(0, 140)) })
     await (deps.sleep ?? ((ms: number) => new Promise((r) => setTimeout(r, ms))))(400)
   }
+  // They changed the lines meanwhile: what was read may be the new website already.
+  const to = targets()
+  if (pointsHere(await readLines(nameOf(domain), to, deps), to)) return 0
   await updateDomain(db, domain, { changed: changed.slice(0, 12) })
   return changed.length
 }

@@ -19,7 +19,8 @@ type Site = NonNullable<SiteView['site']>
 type Act = (a: DomainAction) => Promise<boolean>
 
 const COUNT = ['no', 'one', 'two', 'three', 'four', 'five', 'six']
-const onDay = (iso: string) => new Date(iso).toLocaleDateString('en-US', { month: 'long', day: 'numeric' })
+/** The registry's own day, whatever the clock here says. */
+const onDay = (iso: string, year = false) => new Date(iso).toLocaleDateString('en-US', { month: 'long', day: 'numeric', ...(year ? { year: 'numeric' } : {}), timeZone: 'UTC' })
 
 function Card({ label, name, right, children }: { label: string; name: string; right: React.ReactNode; children?: React.ReactNode }) {
   return (
@@ -167,7 +168,7 @@ function Own({ d, site, canChange, busy, act }: { d: DomainView; site: Site; can
           <h2 className="min-w-0 flex-1 break-all text-base font-medium leading-6">{d.host} works</h2>
           {more}
         </div>
-        <Say>The free address still works. It sends people to this one.{d.registrar && d.expiresAt ? ` It’s paid at ${d.registrar.name} until ${onDay(d.expiresAt)}, ${new Date(d.expiresAt).getFullYear()}.` : ''}</Say>
+        <Say>The free address still works. It sends people to this one.{d.registrar && d.expiresAt ? ` It’s paid at ${d.registrar.name} until ${onDay(d.expiresAt, true)}.` : ''}</Say>
         <Pill className="mt-1 self-start" onClick={() => void openExternalUrl(site.url)}>Open it</Pill>
         {links && (
           <div className="mt-2">

@@ -313,8 +313,19 @@ describe('moving from the old website', () => {
     tables.customer_site_import_page = tables.customer_site_import_page.filter((r) => r.title === 'About Us')
     tables.customer_site_import_page[0].url = `https://${HOST}/about-us/`
     const web = crawl({ '/about-us/': { status: 200, body: '<html><title>About</title><body><p>We opened in 1998.</p><p>Closed on Mondays from February.</p></body></html>' } })
-    await rereadOld(db, SITE, { fetch: web.fetch, sleep: async () => undefined })
+    await rereadOld(db, SITE, { ...deps, fetch: web.fetch, sleep: async () => undefined })
     expect((await readDomainView(db, await site()))!.move!.changed).toEqual([{ title: 'About Us', lines: ['Closed on Mondays from February.'] }])
+  })
+  it('says nothing is new there when the address leads here already, or the page is another one now', async () => {
+    await connect()
+    tables.customer_site_import_page = tables.customer_site_import_page.filter((r) => r.title === 'About Us')
+    const page = { status: 200, body: '<html><title>New</title><body><p>Words of the new website itself.</p></body></html>' }
+    const read = (pages: Parameters<typeof crawl>[0]) => rereadOld(db, SITE, { ...deps, fetch: crawl(pages).fetch, sleep: async () => undefined })
+    await read({ '/about-us/': { status: 301, headers: { location: '/other' } }, '/other': page } as never)
+    expect((await readDomainView(db, await site()))!.move!.changed).toEqual([])
+    right()
+    await read({ '/about-us/': page })
+    expect((await readDomainView(db, await site()))!.move!.changed).toEqual([])
   })
   it('keeps the links as they were written', () => {
     expect(pathOf('https://a.example/shop/')).toBe('/shop')
