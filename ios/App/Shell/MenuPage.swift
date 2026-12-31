@@ -44,6 +44,7 @@ struct MenuPage: View {
                     row("Outreach", .outreach, needs: "sequences") { .grow(.outreach) }
                     row("SEO", .seo, needs: "seo") { .grow(.seo) }
                     NIListHead("Work")
+                    row("Projects", icon: "folder-kanban", NI.Ink.amber) { .projects(.list) }
                     row("Agents", .agents) { .agents(.list) }
                     row("Reviews", .reviews) { .reviews(.list) }
                     if !earlier.isEmpty {

@@ -65,6 +65,7 @@ struct AppShell: View {
             newPassword = NewPassword.wanted != nil
             Task { await FirstTalk.shared.check() }
             Task { await Outbox.shared.go() }
+            _ = HeldCaptures.shared
             // The Action Button on a cold launch: the request was parked, because nothing was listening yet.
             if PendingCaptureStart.consume() { router.cover = .recording }
             await NeedsYou.shared.keepFresh()
@@ -85,6 +86,7 @@ struct AppPages: View {
         case .agents(let route): AgentsPages(route: route)
         case .todo(let route): TodoPages(route: route)
         case .captures(let route): CapturesPages(route: route)
+        case .projects(let route): ProjectsPages(route: route)
         case .mail(let route): MailPages(route: route)
         case .calendar(let route): CalendarPages(route: route)
         case .leads(let route): LeadsPages(route: route)

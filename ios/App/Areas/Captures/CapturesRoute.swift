@@ -4,12 +4,18 @@ enum CapturesRoute: Hashable {
     case capture(id: UUID)
     /// Its words.
     case words(id: UUID)
+    /// Its words, at something that was said.
+    case said(id: UUID, quote: String)
 }
 
 struct CapturesPages: View {
     let route: CapturesRoute
 
     var body: some View {
-        NIPage("Captures") { NIEmpty(title: "This page isn’t built yet.") }
+        switch route {
+        case .capture(let id): CapturePage(id: id)
+        case .words(let id): WordsPage(id: id, quote: nil)
+        case .said(let id, let quote): WordsPage(id: id, quote: quote)
+        }
     }
 }

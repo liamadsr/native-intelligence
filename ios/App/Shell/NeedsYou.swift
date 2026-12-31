@@ -178,7 +178,12 @@ final class NeedsYou: ObservableObject {
 
     /// Yes, no, or start it. Only ever from a press.
     func answer(_ id: String, _ answer: Answer, with extra: [String: Any] = [:]) async throws {
-        let _: AppAPI.Done = try await AppAPI.call("PATCH", "/api/account/attention-items", body: extra.merging(["id": id, "action": answer.rawValue]) { $1 })
+        struct Settled: Decodable { let success: Bool?; let said: String? }
+        let settled: Settled = try await AppAPI.call("PATCH", "/api/account/attention-items", body: extra.merging(["id": id, "action": answer.rawValue]) { $1 })
         drop(id)
+        // The yes was taken, but what it was for didn't happen.
+        if settled.success == false {
+            throw EveHTTPError(status: 0, code: "NOT_DONE", message: settled.said ?? "You said yes, but it didn’t go through. Ask your agent why.")
+        }
     }
 }

@@ -1,0 +1,135 @@
+import Foundation
+
+/// An email an agent wrote that waits for the person, read from the website's drafts. One that is
+/// already in a mailbox goes from there; one that only the website holds goes from the person's own
+/// mailbox. Both wait a minute, with Undo.
+@MainActor
+final class HeldDraft: ObservableObject {
+    @Published private(set) var card: EmailDraftCard?
+    /// The mailbox it leaves from, when the website holds the draft.
+    @Published private(set) var from: Mailbox?
+    @Published private(set) var problem: String?
+    @Published private(set) var sending = false
+    private var row: Row?
+
+    struct Mailbox: Decodable, Equatable {
+        let id: String
+        let capability: String?
+        let accountEmail: String?
+        let isEnabled: Bool?
+        let isPrimary: Bool?
+        let workspaceIds: [String]?
+        let reauthRequiredAt: String?
+    }
+
+    private struct Row: Decodable {
+        let id: String
+        let subject: String?
+        let bodyText: String?
+        let bodyHtml: String?
+        let toEmails: [String]?
+        let ccEmails: [String]?
+        let status: String?
+        let providerDraftId: String?
+        let providerThreadId: String?
+        let inReplyToMessageId: String?
+    }
+    private struct Draft: Decodable { let draft: Row }
+    private struct Accounts: Decodable { let accounts: [Mailbox]? }
+    private struct Scheduled: Decodable {
+        struct Row: Decodable { let id: String }
+        let scheduled: Row
+    }
+
+    /// Whether there are words in it yet: the website makes the draft first and writes it after.
+    var written: Bool { !(card?.body.isEmpty ?? true) }
+    private var inMailbox: Bool { !(row?.providerDraftId ?? "").isEmpty && !(row?.providerThreadId ?? "").isEmpty }
+
+    /// - Parameter name: who it is to, when the card knows: the draft holds addresses alone.
+    func load(_ id: String, name: String?) async {
+        do {
+            let answer: Draft = try await AppAPI.call("GET", "/api/account/email/drafts/\(AppAPI.segment(id))")
+            let row = answer.draft
+            self.row = row
+            let to = (row.toEmails ?? []).enumerated().map { index, address in
+                index == 0 && !address.contains("<") ? name.map { "\($0) <\(address)>" } ?? address : address
+            }
+            card = EmailDraftCard(draftID: inMailbox ? row.providerDraftId ?? row.id : row.id, threadID: row.providerThreadId ?? "", subject: row.subject ?? "", to: to,
+                                  cc: row.ccEmails ?? [], bcc: [], body: row.bodyText ?? Self.plain(row.bodyHtml), isReply: !(row.providerThreadId ?? "").isEmpty)
+            problem = nil
+            if !inMailbox { await findMailbox() }
+        } catch is CancellationError {
+        } catch { problem = AppAPI.words(error) }
+    }
+
+    /// A new message, written here and shown before it goes.
+    func compose(_ card: EmailDraftCard) async {
+        row = nil
+        self.card = card
+        await findMailbox()
+    }
+
+    private func findMailbox() async {
+        guard let answer: Accounts = try? await AppAPI.call("GET", "/api/oauth/status") else { return }
+        let here = AppAPI.workspace?.uuidString.lowercased() ?? ""
+        let usable = (answer.accounts ?? []).filter {
+            $0.capability == "email" && $0.isEnabled != false && $0.reauthRequiredAt == nil && ($0.workspaceIds?.isEmpty != false || $0.workspaceIds?.contains { $0.lowercased() == here } == true)
+        }
+        from = usable.first { $0.isPrimary == true } ?? usable.first
+    }
+
+    /// Sends it in a minute. True when it is on its way.
+    func send() async -> Bool {
+        guard let card, !sending else { return false }
+        sending = true
+        defer { sending = false }
+        if inMailbox {
+            if let problem = await CardActions.shared.send(card) { Toasts.shared.show(problem); return false }
+            return true
+        }
+        guard let from else { Toasts.shared.show("Connect a mailbox first, under Connected apps."); return false }
+        let shown = CardActions.shared.shown(card)
+        guard !shown.to.isEmpty else { Toasts.shared.show("It has nobody to go to yet."); return false }
+        var body: [String: Any] = ["send_at": Date().addingTimeInterval(SendByVoice.undoSeconds).formatted(.iso8601), "account_id": from.id,
+                                   "to": shown.to.map { EmailDraftCard.split($0).address }, "cc": shown.cc.map { EmailDraftCard.split($0).address },
+                                   "subject": shown.subject, "body_html": Self.html(shown.body)]
+        if let thread = row?.providerThreadId, let answers = row?.inReplyToMessageId, !thread.isEmpty, !answers.isEmpty {
+            body["reply_thread_id"] = thread
+            body["in_reply_to_message_id"] = answers
+        }
+        do {
+            let answer: Scheduled = try await AppAPI.call("POST", "/api/account/email/scheduled", body: body)
+            let kept = row?.id
+            if let kept { await mark(kept, "approved") }
+            let name = shown.toName
+            AgentCall.shared.note("The email “\(shown.subject)” to \(name) was sent")
+            Toasts.shared.show("Going to \(name) in a minute", seconds: 10) { [weak self] in
+                do {
+                    let _: AppAPI.Done = try await AppAPI.call("POST", "/api/account/email/scheduled/\(AppAPI.segment(answer.scheduled.id))/cancel")
+                    if let kept { await self?.mark(kept, "pending_review") }
+                    Toasts.shared.show(kept == nil ? "Taken back" : "Taken back. It’s still a draft.")
+                } catch let error as EveHTTPError where error.status == 409 { Toasts.shared.show("It has already gone.") }
+                catch { Toasts.shared.show(AppAPI.words(error)) }
+            }
+            return true
+        } catch { Toasts.shared.show(AppAPI.words(error)); return false }
+    }
+
+    /// Whether it still waits to be looked at. Best effort: the message itself is already on its way.
+    private func mark(_ id: String, _ status: String) async {
+        _ = try? await AppAPI.data("PATCH", "/api/account/email/drafts/\(AppAPI.segment(id))", body: ["status": status])
+    }
+
+    private static func html(_ words: String) -> String {
+        let safe = words.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;").replacingOccurrences(of: ">", with: "&gt;")
+        return safe.components(separatedBy: "\n\n").map { "<p>" + $0.replacingOccurrences(of: "\n", with: "<br>") + "</p>" }.joined()
+    }
+
+    private static func plain(_ html: String?) -> String {
+        (html ?? "").replacingOccurrences(of: #"(?i)<br\s*/?>|</p>"#, with: "\n", options: .regularExpression)
+            .replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
+            .replacingOccurrences(of: "&nbsp;", with: " ").replacingOccurrences(of: "&lt;", with: "<").replacingOccurrences(of: "&gt;", with: ">")
+            .replacingOccurrences(of: "&quot;", with: "\"").replacingOccurrences(of: "&#39;", with: "'").replacingOccurrences(of: "&amp;", with: "&")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+}

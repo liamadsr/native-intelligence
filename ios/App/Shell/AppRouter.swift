@@ -12,6 +12,7 @@ enum AppRoute: Hashable {
     case agents(AgentsRoute)
     case todo(TodoRoute)
     case captures(CapturesRoute)
+    case projects(ProjectsRoute)
     case mail(MailRoute)
     case calendar(CalendarRoute)
     case leads(LeadsRoute)
@@ -64,6 +65,8 @@ final class AppRouter: ObservableObject {
         NeedsYou.shared.forget()
         if signedOut {
             Outbox.shared.forget()
+            AgentThreads.forget()
+            OwnAgent.shared.forget()
             cover = nil
             place = .home
         }

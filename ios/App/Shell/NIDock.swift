@@ -266,7 +266,7 @@ private struct TrayRow: View {
 struct RecordingBar: View {
     @ObservedObject private var recording = iOSRecordingService.shared
 
-    static func finish() { AppRouter.shared.cover = .recording }
+    static func finish() { Task { await RecordingWork.shared.finishAndOpen() } }
 
     var body: some View {
         HStack(spacing: 8) {

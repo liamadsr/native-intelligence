@@ -388,6 +388,7 @@
 				INFOPLIST_FILE = "Config/App-Info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = NI;
 				INFOPLIST_KEY_NSCameraUsageDescription = "Native Intelligence uses the camera for video in a team call and for photos you show your agent.";
+				INFOPLIST_KEY_NSFaceIDUsageDescription = "To check it’s you before something that costs money.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Native Intelligence needs microphone access to record voice notes, transcribe audio and talk on team calls.";
 				INFOPLIST_KEY_NSSupportsLiveActivities = YES;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
@@ -484,6 +485,7 @@
 				INFOPLIST_FILE = "Config/App-Info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = NI;
 				INFOPLIST_KEY_NSCameraUsageDescription = "Native Intelligence uses the camera for video in a team call and for photos you show your agent.";
+				INFOPLIST_KEY_NSFaceIDUsageDescription = "To check it’s you before something that costs money.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Native Intelligence needs microphone access to record voice notes, transcribe audio and talk on team calls.";
 				INFOPLIST_KEY_NSSupportsLiveActivities = YES;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
