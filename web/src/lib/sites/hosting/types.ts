@@ -9,7 +9,8 @@
  *   takeOffline  the same line, saying the site is closed
  *   status       what that line says now, and the visits counted
  *
- * and two more for moving to another host (../move.ts): keepClosed, waiting.
+ * two more for moving to another host (../move.ts): keepClosed, waiting; and
+ * two for the names a site is found at (../own): setName, dropName.
  *
  * Local files are the default (./local.ts, served by scripts/site-host.ts);
  * another machine when SITES_HOST_URL is set (./remote.ts): Cloudflare or our
@@ -25,6 +26,17 @@ export interface LiveLine {
   versionId: string
   state: 'online' | 'closed'
   at: string
+}
+
+/** What a host knows of one whole name: a customer's own, or a free address that sends people on. */
+export interface NameLine {
+  siteId: string
+  /** The free address whose line says which version visitors get. */
+  address: string
+  /** The name visitors are sent on to; null when the site is shown here. */
+  to: string | null
+  /** The old website's addresses, and the page each leads to now (null: gone). */
+  links: Record<string, string | null>
 }
 
 export interface HostStatus {
@@ -45,6 +57,9 @@ export interface SiteHosting {
   status(args: { address: string }): Promise<HostStatus>
   /** Form posts waiting here for the app, of every site. */
   waiting(): Promise<number>
+  setName(args: { host: string; line: NameLine }): Promise<void>
+  /** Only a name that is this site's. */
+  dropName(args: { host: string; siteId: string }): Promise<void>
 }
 
 /** One form post, as the host hands it to the app (POST /api/sites/form). */
@@ -62,6 +77,9 @@ export interface FormPost {
 export interface SiteStore {
   live(address: string): Promise<LiveLine | null>
   setLive(address: string, line: LiveLine): Promise<void>
+  name(host: string): Promise<NameLine | null>
+  /** Null takes it away. */
+  setName(host: string, line: NameLine | null): Promise<void>
   file(key: FileKey): Promise<{ type: string; body: Uint8Array } | null>
   putFile(key: FileKey, file: { type: string; body: Uint8Array }): Promise<void>
   hasFile(key: FileKey): Promise<boolean>

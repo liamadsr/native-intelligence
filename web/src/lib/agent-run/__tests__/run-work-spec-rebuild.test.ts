@@ -211,6 +211,7 @@ describe('computeWorkRunCeiling', () => {
         'bring_in_old_website',
         'choose_from_old_website',
         'make_website_from_old',
+        'use_own_website_address',
         'change_my_website',
         'restore_my_website',
         'create_website_photo_link',

@@ -1,0 +1,14 @@
+# Sends a customer's bare domain to its www name. ../README.md, "Customers' own domains".
+services:
+  web:
+    image: caddy:2.11-alpine
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment:
+      # Who knows our customers' names: https://host.<domain>/__host/ask, or https://<HOST_NAME>/__host/ask on our own server.
+      ASK_URL: ${ASK_URL:?}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - certificates:/data
+volumes:
+  certificates:

@@ -30,6 +30,8 @@ export function remoteHosting(opts: { url: string; key: string; fetch?: typeof f
     },
     keepClosed: async ({ address, siteId, versionId }) => void (await line(address, { siteId, versionId, state: 'closed', at: new Date().toISOString() })),
     status: ({ address }) => status(address),
+    setName: async ({ host, line }) => void (await call(`names/${host}`, { method: 'PUT', body: JSON.stringify(line), headers: { 'content-type': 'application/json' } })),
+    dropName: async ({ host, siteId }) => void (await call(`names/${host}?site=${siteId}`, { method: 'DELETE' })),
     waiting: async () => Number(((await call('waiting')) as { count: number }).count),
   }
 }

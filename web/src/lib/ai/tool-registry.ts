@@ -458,6 +458,7 @@ export const TOOL_CATEGORIES: ToolCategory[] = [
       { name: 'make_my_website', sideEffect: 'automation-write', label: 'Make My Website', description: "Make a website for a business that has none, from its profile and what the owner said; online only on the owner's yes" },
       { name: 'bring_in_old_website', sideEffect: 'automation-write', label: 'Read Old Website', description: "Bring in the website a business already has: read its public pages, to make a new one from it" },
       { name: 'choose_from_old_website', sideEffect: 'automation-write', label: 'Choose From Old Website', description: 'What comes over from their old website, and which of two answers is right' },
+      { name: 'use_own_website_address', sideEffect: 'automation-write', label: 'Use Own Website Address', description: "Put the business's website at an address it owns, or look whether it works yet" },
       { name: 'make_website_from_old', sideEffect: 'automation-write', label: 'Make Website From Old', description: "Make the new website from what they kept of the old one; online only on the owner's yes" },
       { name: 'change_my_website', sideEffect: 'automation-write', label: 'Change My Website', description: "Change the website you made for the business (hours, prices, a holiday line); online only on the owner's yes" },
       { name: 'restore_my_website', sideEffect: 'automation-write', label: 'Restore My Website', description: "Bring back an earlier version of the website you made, or its front page; online only on the owner's yes" },
@@ -1693,6 +1694,7 @@ const NON_PREFIX_MUTATING_TOOLS: string[] = [
   'bring_in_old_website',
   'choose_from_old_website',
   'make_website_from_old',
+  'use_own_website_address',
   // Books a customer's chosen time on the owner's yes (roadmap F3): a booking, the owner's
   // calendar and the customer's text. `book_` is not a write verb. (send_quote matches `send_`.)
   'book_quote',

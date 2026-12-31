@@ -14,6 +14,7 @@ import { dropChange } from '@/lib/sites/approval'
 import { nextLook } from '@/lib/sites/looks'
 import { changeLook, restoreAsDraft, startWork, stopWork } from '@/lib/sites/make'
 import { actOnOld, OldActionBody } from '@/lib/sites/old/act'
+import { actOnOwn, DomainActionBody } from '@/lib/sites/own/act'
 import { changeAddress, goBack, putDraftOnline, takeOffline } from '@/lib/sites/publish'
 import { getSite, getVersion } from '@/lib/sites/store'
 import { readSiteView, readVersions } from '@/lib/sites/view'
@@ -27,6 +28,7 @@ const Body = z.discriminatedUnion('action', [
   z.object({ action: z.literal('back'), versionId: z.string().uuid(), only: z.literal('front').optional() }),
   z.object({ action: z.literal('address'), address: z.string().min(1).max(60) }),
   z.object({ action: z.literal('old'), old: OldActionBody }),
+  z.object({ action: z.literal('domain'), domain: DomainActionBody }),
 ])
 
 export async function GET(request: NextRequest): Promise<Response> {
@@ -85,6 +87,11 @@ export async function POST(request: NextRequest): Promise<Response> {
         }
         case 'address': {
           const out = await changeAddress(db, site, body.address)
+          if (!out.ok) return conflict(out.error)
+          break
+        }
+        case 'domain': {
+          const out = await actOnOwn(db, site, auth.user.id, body.domain)
           if (!out.ok) return conflict(out.error)
           break
         }

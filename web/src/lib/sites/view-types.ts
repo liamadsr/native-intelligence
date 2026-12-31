@@ -1,5 +1,6 @@
 /** What the Website page reads (GET /api/account/my-website). Client-safe. */
 import type { OldAction, OldView } from './old/types'
+import type { DomainAction, DomainView } from './own/types'
 import type { LookId, MakingStep, SafetyStop, SaidYes, SiteStatus } from './types'
 
 export interface SiteView {
@@ -15,12 +16,15 @@ export interface SiteView {
   old: OldView | null
   /** The website this draft was made from: shown beside it, and whether it was shown to be theirs. */
   from: { host: string; url: string; frame: boolean; proven: boolean } | null
+  /** An address of their own, once they gave one. */
+  domain: DomainView | null
   site: {
     id: string
     status: SiteStatus
     /** The business as the page names it; null until there is a page. */
     name: string | null
     host: string
+    /** Where people are sent: their own address once it works. */
     url: string
     address: string
     look: LookId | null
@@ -64,3 +68,4 @@ export type SiteAction =
   | { action: 'back'; versionId: string; only?: 'front' }
   | { action: 'address'; address: string }
   | { action: 'old'; old: OldAction }
+  | { action: 'domain'; domain: DomainAction }

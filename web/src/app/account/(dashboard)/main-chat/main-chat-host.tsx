@@ -329,8 +329,8 @@ export const MainChatHost = memo(function MainChatHost({
       void showHome().then((home) => (home ?? panelNow())?.askAboutList(detail))
     }
     const onAskInChat = (e: Event) => {
-      const hint = parseAskInChat((e as CustomEvent).detail)
-      if (hint) void showHome().then((home) => (home ?? panelNow())?.askWithHint(hint))
+      const ask = parseAskInChat((e as CustomEvent).detail)
+      if (ask) void showHome().then((home) => (home ?? panelNow())?.askWithHint(ask))
     }
     const onFindContactEmail = (e: Event) => {
       const detail = (e as CustomEvent).detail as FindContactEmailContext | undefined

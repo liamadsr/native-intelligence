@@ -15,7 +15,7 @@ let { db, tables } = sitesDb()
 let clock: number
 const takeOff = vi.fn(async () => undefined)
 const raise = vi.fn(async () => 'card')
-const host: SiteHosting = { putVersion: async () => undefined, setOnline: async () => undefined, takeOffline: takeOff, keepClosed: async () => undefined, waiting: async () => 0, status: async () => ({ line: null, visits: {}, held: 0 }) }
+const host: SiteHosting = { putVersion: async () => undefined, setOnline: async () => undefined, takeOffline: takeOff, keepClosed: async () => undefined, waiting: async () => 0, setName: async () => undefined, dropName: async () => undefined, status: async () => ({ line: null, visits: {}, held: 0 }) }
 const deps: PublishDeps = { hosting: () => host, ready: () => true, unpaid: async () => false, font: async () => new Uint8Array([1]), now: () => clock }
 const site = async () => (await getSite(db, WS))!
 const yes = async (wait: () => Promise<unknown>) => customerSiteYes(db, { workspace_id: WS, user_id: ANA, tool: 'x', saidYes: 'text', context: { customerSite: { siteId: (await site()).id, contentHash: (await site()).draftHash! } } }, { ...deps, wait, raise })

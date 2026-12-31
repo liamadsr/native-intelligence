@@ -14,6 +14,15 @@ https://*.{$SITES_DOMAIN} {
 	reverse_proxy sites:4480
 }
 
+# Names customers own (fernhill.example, www.fernhill.example): the host knows them too.
+https:// {
+	tls {
+		on_demand
+	}
+	encode zstd gzip
+	reverse_proxy sites:4480
+}
+
 # The app's calls: this server's own name, so they arrive before any site's address does.
 {$HOST_NAME} {
 	reverse_proxy sites:4480

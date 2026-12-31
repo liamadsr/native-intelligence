@@ -5,7 +5,8 @@ compatibility_date = "2026-11-01"
 workers_dev = false
 
 # Every site is a name under this domain, and the app's calls come to host.<domain>.
-routes = [{ pattern = "*.nativesites.app/*", zone_name = "nativesites.app" }]
+# "*/*" also takes the names customers own, which arrive in this zone (README.md).
+routes = [{ pattern = "*/*", zone_name = "nativesites.app" }]
 
 [vars]
 SITES_DOMAIN = "nativesites.app"

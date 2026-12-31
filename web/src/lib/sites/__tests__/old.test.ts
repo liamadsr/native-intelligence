@@ -234,7 +234,7 @@ describe('making the new one', () => {
 })
 
 describe('whose website it is', () => {
-  const online = { hosting: () => ({ putVersion: async () => undefined, setOnline: async () => undefined, takeOffline: async () => undefined, keepClosed: async () => undefined, waiting: async () => 0, status: async () => ({ line: null, visits: {}, held: 0 }) }), ready: () => true, unpaid: async () => false, font: async () => new Uint8Array([1]), photo: async () => new Uint8Array([1]) }
+  const online = { hosting: () => ({ putVersion: async () => undefined, setOnline: async () => undefined, takeOffline: async () => undefined, keepClosed: async () => undefined, waiting: async () => 0, setName: async () => undefined, dropName: async () => undefined, status: async () => ({ line: null, visits: {}, held: 0 }) }), ready: () => true, unpaid: async () => false, font: async () => new Uint8Array([1]), photo: async () => new Uint8Array([1]) }
   const put = (site: CustomerSite) => putDraftOnline(db, site, { contentHash: site.draftHash!, userId: ANA, saidYes: 'app' }, online)
   it('has to be shown before anything made from it goes online', async () => {
     const { site, raise } = await make()

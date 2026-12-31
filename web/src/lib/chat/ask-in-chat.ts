@@ -1,16 +1,22 @@
 /**
  * A page hands the person to the chat to say something in their own words
  * ("Change the words" on the Website page): the home thread comes up with the
- * caret in its field and `hint` as its placeholder. Nothing is sent and
- * nothing is written for them. Listened for in main-chat-host.tsx.
+ * caret in its field and `hint` as its placeholder, or with `draft` written in
+ * it when the page knows the whole message. Nothing is sent for them. Listened
+ * for in main-chat-host.tsx.
  */
 export const ASK_IN_CHAT_EVENT = 'ni:ask-in-chat'
+export type AskInChat = { hint: string } | { draft: string }
 
-export function askInChat(hint: string): void {
-  if (typeof window === 'undefined') return
-  window.dispatchEvent(new CustomEvent<{ hint: string }>(ASK_IN_CHAT_EVENT, { detail: { hint } }))
+const say = (detail: AskInChat) => {
+  if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent<AskInChat>(ASK_IN_CHAT_EVENT, { detail }))
 }
-export function parseAskInChat(detail: unknown): string | null {
-  const hint = (detail as { hint?: unknown } | null)?.hint
-  return typeof hint === 'string' && hint.trim() ? hint.trim().slice(0, 120) : null
+export const askInChat = (hint: string): void => say({ hint })
+/** Their message, ready to send or change. Never put somebody else's words in it: what is sent counts as theirs. */
+export const writeInChat = (draft: string): void => say({ draft })
+
+export function parseAskInChat(detail: unknown): AskInChat | null {
+  const { hint, draft } = (detail ?? {}) as { hint?: unknown; draft?: unknown }
+  if (typeof draft === 'string' && draft.trim()) return { draft: draft.trim().slice(0, 4000) }
+  return typeof hint === 'string' && hint.trim() ? { hint: hint.trim().slice(0, 120) } : null
 }

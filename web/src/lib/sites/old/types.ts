@@ -180,7 +180,7 @@ export interface OldCode {
   until: string
   left: number
 }
-export type ProofKind = 'builder' | 'google' | 'email'
+export type ProofKind = 'builder' | 'google' | 'email' | 'address'
 
 // ── What the page reads ──────────────────────────────────────────────────────
 

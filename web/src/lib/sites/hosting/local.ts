@@ -3,6 +3,7 @@
  *
  *   files/<site>/<version>/<path>   one version, never changed once there
  *   live/<address>.json             the one line: which version visitors get
+ *   names/<host>.json               a customer's own name, or a free one that sends on
  *   held/<site>/<post>.json         form posts waiting for the app
  *   visits/<site>.json              pages opened per day
  *
@@ -12,12 +13,16 @@
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
 import path from 'node:path'
-import type { FileKey, FormPost, HostStatus, LiveLine, SiteHosting, SiteStore } from './types'
+import type { FileKey, FormPost, HostStatus, LiveLine, NameLine, SiteHosting, SiteStore } from './types'
 
 const SAFE = /^[a-z0-9-]+$/i
 const safe = (part: string) => {
   if (!SAFE.test(part)) throw new Error('not a name this host uses')
   return part
+}
+const safeHost = (host: string) => {
+  if (!/^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/.test(host)) throw new Error('not a name this host uses')
+  return host
 }
 async function readJson<T>(file: string): Promise<T | null> {
   try {
@@ -38,12 +43,15 @@ async function writeWhole(file: string, body: string | Uint8Array): Promise<void
 export function localStore(root: string): SiteStore {
   const fileOf = (k: FileKey) => path.join(root, 'files', safe(k.siteId), safe(k.versionId), encodeURIComponent(k.path))
   const liveOf = (address: string) => path.join(root, 'live', `${safe(address)}.json`)
+  const nameFile = (host: string) => path.join(root, 'names', `${safeHost(host)}.json`)
   const heldIn = (siteId: string) => path.join(root, 'held', safe(siteId))
   const list = async (dir: string) => (await readdir(dir).catch(() => [])).filter((f) => !f.endsWith('.part'))
   let counting: Promise<unknown> = Promise.resolve()
   return {
     live: (address) => readJson<LiveLine>(liveOf(address)),
     setLive: (address, line) => writeWhole(liveOf(address), JSON.stringify(line)),
+    name: (host) => readJson<NameLine>(nameFile(host)),
+    setName: (host, line) => (line ? writeWhole(nameFile(host), JSON.stringify(line)) : rm(nameFile(host), { force: true })),
     async file(key) {
       try {
         const body = await readFile(fileOf(key))
@@ -98,6 +106,10 @@ export function hostingOver(store: SiteStore): SiteHosting {
     },
     keepClosed: ({ address, siteId, versionId }) => store.setLive(address, { siteId, versionId, state: 'closed', at: new Date().toISOString() }),
     waiting: async () => (await store.held()).length,
+    setName: ({ host, line }) => store.setName(host, line),
+    async dropName({ host, siteId }) {
+      if ((await store.name(host))?.siteId === siteId) await store.setName(host, null)
+    },
     async status({ address }): Promise<HostStatus> {
       const line = await store.live(address)
       return { line, visits: line ? await store.visits(line.siteId) : {}, held: line ? await store.heldCount(line.siteId) : 0 }

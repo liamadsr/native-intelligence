@@ -137,9 +137,20 @@ the agent's tools, `src/lib/ai/tools/my-website.ts`; migration 755). Four rules 
 The host is a process of its own behind `hosting/types.ts`, and serves sites and keeps forms
 while the app is away. On your machine: `npm run sites:local`. In production: not set up yet,
 [`../deploy/sites/README.md`](../deploy/sites/README.md). It starts on Cloudflare and has to stay
-easy to move to our own server (the owner's decision, 2026-12-30): only `deploy/sites/worker.ts` and
-`wrangler.toml` depend on Cloudflare, and no site may exist only on a host (`move.ts` fills any host
+easy to move to our own server (the owner's decision, 2026-12-30): only `deploy/sites/worker.ts`,
+`wrangler.toml` and `own/certificates.ts` depend on Cloudflare, and no site may exist only on a host (`move.ts` fills any host
 from our database). `src/lib/website` (a site hosted elsewhere) is another feature.
+
+A site can have an address its owner bought (`src/lib/sites/own`, migration 758): they change two
+lines there, and we look until those are right. Three rules:
+
+- **A domain that points here isn't proof of whose it is.** When it does before anyone connects it,
+  or two sites ask for it, or it was away for weeks, the owner adds a line with a code first. Whoever
+  adds theirs gets the name, also from a site that has it.
+- **What a visitor gets decides.** It "works" once we opened it as they would, and it is "broken" when
+  that failed twice, an hour apart, while our own address answered.
+- **The free address always works**: it sends people on while their own one does, and is the website
+  again when it stops.
 
 A new site can be made from the one a business has (`src/lib/sites/old`, migration 757): look, read
 at most 50 pages, show what was found, make. It only reads public pages, keeps to robots.txt, and

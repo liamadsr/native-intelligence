@@ -23,7 +23,7 @@ const start = (over: { request?: string; again?: boolean } = {}) => startWork(db
 const change = (over: Partial<SiteChangeDraft>): SiteChangeDraft => ({ understood: true, ask: null, title: 'Closed on January 1', explain: 'A line on top.', now: 'Nothing', next: 'x', notice: { set: false, text: null, until: null }, business: null, phone: { set: false, fact: null }, pages: [], removePages: [], ...over })
 const online = async () => {
   const s = await site()
-  const out = await putDraftOnline(db, s, { contentHash: s.draftHash!, userId: ANA, saidYes: 'app' }, { hosting: () => ({ putVersion: async () => undefined, setOnline: async () => undefined, takeOffline: async () => undefined, keepClosed: async () => undefined, waiting: async () => 0, status: async () => ({ line: null, visits: {}, held: 0 }) }), ready: () => true, unpaid: async () => false, font: async () => new Uint8Array([1]) })
+  const out = await putDraftOnline(db, s, { contentHash: s.draftHash!, userId: ANA, saidYes: 'app' }, { hosting: () => ({ putVersion: async () => undefined, setOnline: async () => undefined, takeOffline: async () => undefined, keepClosed: async () => undefined, waiting: async () => 0, setName: async () => undefined, dropName: async () => undefined, status: async () => ({ line: null, visits: {}, held: 0 }) }), ready: () => true, unpaid: async () => false, font: async () => new Uint8Array([1]) })
   expect(out.ok).toBe(true)
 }
 
@@ -157,7 +157,7 @@ it('a yes belongs to one version, one card and its owner', async () => {
 describe('a run that is overtaken', () => {
   it('writes nothing once we took the site down', async () => {
     await start()
-    const host = { putVersion: async () => undefined, setOnline: async () => undefined, takeOffline: async () => undefined, keepClosed: async () => undefined, waiting: async () => 0, status: async () => ({ line: null, visits: {}, held: 0 }) }
+    const host = { putVersion: async () => undefined, setOnline: async () => undefined, takeOffline: async () => undefined, keepClosed: async () => undefined, waiting: async () => 0, setName: async () => undefined, dropName: async () => undefined, status: async () => ({ line: null, visits: {}, held: 0 }) }
     const run = async () => (await takeDown(db, await site(), { userId: ANA, reason: 'reported' }, { hosting: () => host }), { object: model })
     expect(await doWork(db, sent!, { ...deps(), run: run as never })).toEqual({ done: false })
     expect(await site()).toMatchObject({ status: 'taken_down', draft: null })
