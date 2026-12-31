@@ -5,7 +5,7 @@ index 12d10c7..e7dfcad 100644
 @@ -1,4 +1,22 @@
  "use strict";
 +/**
-+ * Native Intelligence (patches/next+16.1.1.patch). `next start` builds every request's
++ * Native Intelligence (patches/next+16.1.7.patch). `next start` builds every request's
 + * URL from the address it listens on (https://0.0.0.0:3000/...), so a route that
 + * redirects with `new URL(path, request.url)` sends the browser there. On the app's
 + * own server the proxy in front passes the public host (X-Forwarded-Host, else Host),
@@ -30,7 +30,7 @@ index 12d10c7..e7dfcad 100644
              const query = (0, _querystring.urlQueryToSearchParams)(params.parsed.query).toString();
              const locale = (0, _requestmeta.getRequestMeta)(params.request, 'locale');
 -            url = `${(0, _requestmeta.getRequestMeta)(params.request, 'initProtocol')}://${this.fetchHostname || 'localhost'}:${this.port}${locale ? `/${locale}` : ''}${params.parsed.pathname}${query ? `?${query}` : ''}`;
-+            // Native Intelligence (patches/next+16.1.1.patch): behind its own proxy, the
++            // Native Intelligence (patches/next+16.1.7.patch): behind its own proxy, the
 +            // request's public host instead of the address this server listens on.
 +            const niHost = niPublicHost(params.request);
 +            url = `${(0, _requestmeta.getRequestMeta)(params.request, 'initProtocol')}://${niHost || `${this.fetchHostname || 'localhost'}:${this.port}`}${locale ? `/${locale}` : ''}${params.parsed.pathname}${query ? `?${query}` : ''}`;
@@ -42,7 +42,7 @@ index 12d10c7..e7dfcad 100644
          const protocol = ((_req_headers_xforwardedproto = req.headers['x-forwarded-proto']) == null ? void 0 : _req_headers_xforwardedproto.includes('https')) ? 'https' : 'http';
          // When there are hostname and port we build an absolute URL
 -        const initUrl = this.fetchHostname && this.port ? `${protocol}://${this.fetchHostname}:${this.port}${req.url}` : this.nextConfig.experimental.trustHostHeader ? `https://${req.headers.host || 'localhost'}${req.url}` : req.url;
-+        // Native Intelligence (patches/next+16.1.1.patch): behind its own proxy, the
++        // Native Intelligence (patches/next+16.1.7.patch): behind its own proxy, the
 +        // request's public host instead of the address this server listens on.
 +        const niHost = niPublicHost(req);
 +        const initUrl = niHost ? `${protocol}://${niHost}${req.url}` : this.fetchHostname && this.port ? `${protocol}://${this.fetchHostname}:${this.port}${req.url}` : this.nextConfig.experimental.trustHostHeader ? `https://${req.headers.host || 'localhost'}${req.url}` : req.url;
