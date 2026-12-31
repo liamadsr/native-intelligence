@@ -156,6 +156,10 @@ class SupabaseManager: ObservableObject {
                         }
                         self.hasCheckedInitialSession = true
 
+                    case .tokenRefreshed, .userUpdated:
+                        // Their name, or how their agent looks, may be new.
+                        if let session { self.currentUser = session.user }
+
                     default:
                         break
                     }

@@ -48,6 +48,8 @@ struct Conversation: View {
     @ObservedObject private var call = AgentCall.shared
     @ObservedObject private var signal = Signal.shared
     @ObservedObject private var outbox = Outbox.shared
+    @StateObject private var empty = EmptySpaceCheck()
+    @ObservedObject private var space = WorkspaceService.shared
     @ObservedObject private var first = FirstTalk.shared
 
     private var split: Int {
@@ -62,7 +64,7 @@ struct Conversation: View {
                     if chat.isLoadingThread, chat.messages.isEmpty { if today { ProgressView().frame(maxWidth: .infinity).padding(.vertical, 12) } else { ChatOpening() } }
                     lines(Array(chat.messages[..<split]))
                     if today {
-                        if first.isOn { AgentWords { Text(first.spoke ? first.spokenHello : first.typedHello).ni(.body) } } else { TodayStart() }
+                        if first.isOn { AgentWords { Text(first.spoke ? first.spokenHello : first.typedHello).ni(.body) } } else if empty.isEmpty, chat.messages.isEmpty { EmptySpace() } else { TodayStart() }
                     }
                     lines(Array(chat.messages[split...]))
                     tail
@@ -74,6 +76,7 @@ struct Conversation: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 Color.clear.frame(height: 1).id("end")
             }
+            .task(id: "\(space.workspaceId?.uuidString ?? "")\(chat.messages.isEmpty)") { if today { await empty.look(messages: chat.messages.count) } }
             .defaultScrollAnchor(today && split == chat.messages.count && !call.isOn ? .top : .bottom)
             .defaultScrollAnchor(.top, for: .alignment)
             .scrollIndicators(.hidden)

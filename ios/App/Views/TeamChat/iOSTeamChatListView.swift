@@ -2,316 +2,151 @@
 //  iOSTeamChatListView.swift
 //  Native Intelligence
 //
-//  Team chat's list: the channels and DMs the person may read here, unread
-//  first, each with its badge (a mention louder; a muted channel shows only
-//  its mentions). A long press sets how loud a channel is. "+" starts a DM or
+//  Team chat's list: the channels and people, unread first, each with its last
+//  words. A long press sets how loud one is. The pencil starts a message or
 //  makes a channel.
 //
 
 import SwiftUI
 
 struct iOSTeamChatListView: View {
-    @ObservedObject var store: TeamChatStore = .shared
-    @State private var showingNewChannel = false
-    @State private var showingNewDM = false
-    @State private var creationError: String?
+    @ObservedObject var store: TeamChatStore
+    @ObservedObject private var latest = TeamChatLatest.shared
+    @State private var adding: TeamChatNewSheet.Step?
+    @State private var bell: TeamChatChannel?
+    @State private var showsClosed = false
+
+    @MainActor init(store: TeamChatStore? = nil) {
+        #if DEBUG
+        if PreviewServer.on { TeamChatFixture.fillShop() }
+        #endif
+        self.store = store ?? .shared
+    }
 
     private var channels: [TeamChatChannel] { store.channels.filter { $0.kind == .channel } }
     private var dms: [TeamChatChannel] { store.channels.filter { $0.kind == .dm } }
 
     var body: some View {
-        List {
-            if let error = store.errorMessage, !store.hasLoaded {
-                Text(error)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .listRowBackground(TeamChatStyle.background)
+        NIPage("Team chat", ask: NIAsk(placeholder: "Tell someone", context: context), refresh: { await load() }) {
+            NIRoundButton(icon: "square-pen", label: "New message") { adding = .who }
+        } content: {
+            if !store.hasLoaded {
+                if let problem = store.errorMessage { NILoadFailed(message: problem) { Task { await load() } } }
+                else { ProgressView().tint(NI.quiet).frame(maxWidth: .infinity).padding(.top, 40) }
+            } else if store.channels.isEmpty {
+                none
             }
             if !channels.isEmpty {
-                Section {
-                    ForEach(channels) { row($0) }
-                } header: {
-                    sectionHeader("Channels")
-                }
+                NIListHead("Channels").firstOnPage()
+                ForEach(channels) { row($0) }
             }
             if !dms.isEmpty {
-                Section {
-                    ForEach(dms) { row($0) }
-                } header: {
-                    sectionHeader("Direct messages")
+                NIListHead("People").firstOnPage(channels.isEmpty)
+                ForEach(dms) { row($0) }
+            }
+            if !latest.closed.isEmpty {
+                Button { showsClosed.toggle() } label: {
+                    Text("Closed channels").ni(.sub).foregroundStyle(NI.quiet).frame(maxWidth: .infinity, minHeight: 48, alignment: .leading).contentShape(Rectangle())
                 }
-            }
-            if store.hasLoaded && store.channels.isEmpty {
-                Text("No conversations yet.")
-                    .font(.system(size: 15))
-                    .foregroundStyle(.secondary)
-                    .listRowBackground(TeamChatStyle.background)
-                    .listRowSeparator(.hidden)
+                .buttonStyle(.niPress)
+                .padding(.top, 8)
+                .accessibilityValue(showsClosed ? "Shown" : "Hidden")
+                if showsClosed { ForEach(latest.closed) { row($0) } }
             }
         }
-        .listStyle(.plain)
-        .scrollContentBackground(.hidden)
-        .background(TeamChatStyle.background)
-        .navigationTitle("Team chat")
-        .navigationBarTitleDisplayMode(.large)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                    Button { showingNewDM = true } label: { Label("New message", systemImage: "square.and.pencil") }
-                    Button { showingNewChannel = true } label: { Label("New channel", systemImage: "number") }
-                } label: {
-                    Image(systemName: "plus")
-                }
-                .accessibilityLabel("New conversation")
-            }
-        }
-        .overlay {
-            if !store.hasLoaded && store.isLoading { ProgressView() }
-        }
-        .refreshable { await store.refresh() }
         .task {
             guard !store.isFixture else { return }
-            await store.refresh()
+            await load()
             // The moment notifications mean something: the first time team chat opens.
             await PushNotificationService.shared.askIfUndecided()
         }
-        .sheet(isPresented: $showingNewChannel) {
-            iOSTeamChatNewChannelSheet(store: store) { id in
-                AppRouter.shared.open(.team(.channel(id: id, focus: nil)))
+        // New words anywhere: the lines under the names follow.
+        .task(id: store.channels.map(\.lastMessageAt)) { if store.hasLoaded { await latest.refresh(store) } }
+        .sheet(item: $adding) { step in
+            TeamChatNewSheet(step: step, store: store) { AppRouter.shared.open(.team(.channel(id: $0, focus: nil))) }
+        }
+        .sheet(item: $bell) { TeamChatBellSheet(channel: $0, store: store) }
+        #if DEBUG
+        .task {
+            switch PreviewServer.value("-previewPage") {
+            case "PhNewMsg": adding = .who
+            case "PhNewChan": adding = .channel
+            default: break
             }
         }
-        .sheet(isPresented: $showingNewDM) {
-            iOSTeamChatNewDMSheet(store: store) { id in
-                AppRouter.shared.open(.team(.channel(id: id, focus: nil)))
-            }
-        }
+        #endif
     }
 
-    private func sectionHeader(_ title: String) -> some View {
-        Text(title)
-            .font(.system(size: 15))
-            .foregroundStyle(.secondary)
-            .textCase(nil)
+    private func load() async {
+        await store.refresh()
+        await latest.refresh(store)
+    }
+
+    private var none: some View {
+        VStack(spacing: 5) {
+            Text("No messages yet").ni(.title)
+            Text("Write to someone, or make a channel for everyone here. Say @\(store.agentName) in one, and \(store.agentName) answers there.")
+                .ni(.sub).foregroundStyle(NI.quiet).frame(maxWidth: 300)
+            Button { adding = .channel } label: {
+                HStack(spacing: 8) { NIIcon("plus", size: 18); Text("Make a channel").font(.ni(16, .medium)) }
+                    .foregroundStyle(NI.foreground)
+                    .padding(.horizontal, 20).frame(height: 48).background(NI.tintHover, in: Capsule())
+            }
+            .buttonStyle(.niPress)
+            .padding(.top, 17)
+        }
+        .foregroundStyle(NI.foreground)
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: .infinity)
+        .padding(.top, 170)
     }
 
     private func row(_ c: TeamChatChannel) -> some View {
-        NavigationLink(value: AppRoute.team(.channel(id: c.id, focus: nil))) {
-            iOSTeamChatChannelRow(channel: c, store: store)
-        }
-        .listRowBackground(TeamChatStyle.background)
-        .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
-        .contextMenu {
-            TeamChatNotifyLevelButtons(channel: c, store: store)
-        }
+        Button { AppRouter.shared.open(.team(.channel(id: c.id, focus: nil))) } label: { TeamChatChannelRow(channel: c, store: store, latest: latest) }
+            .buttonStyle(.niPress)
+            .contextMenu { if c.archivedAt == nil { Button("When to hear about it") { bell = c } } }
+    }
+
+    private var context: String {
+        "The person is on the Team chat page and wants to tell a teammate something. Channels: \(channels.prefix(20).map { "\(store.name(of: $0)) (id \($0.id))" }.joined(separator: ", ")). People: \(store.memberList.prefix(30).map(\.name).joined(separator: ", "))."
     }
 }
 
-/// The three levels as plain buttons (a context menu's section).
-struct TeamChatNotifyLevelButtons: View {
+private struct TeamChatChannelRow: View {
     let channel: TeamChatChannel
-    @ObservedObject var store: TeamChatStore
+    let store: TeamChatStore
+    let latest: TeamChatLatest
 
-    var body: some View {
-        Section("Notify me about") {
-            ForEach(TeamChatNotifyLevel.allCases, id: \.self) { level in
-                Button {
-                    Task { await store.setNotify(channelId: channel.id, level: level) }
-                } label: {
-                    if channel.notify == level { Label(level.label, systemImage: "checkmark") } else { Text(level.label) }
-                }
-            }
+    private var people: [String] { (latest.inCall[channel.id] ?? []).map { $0 == store.me ? "You" : store.members[$0]?.name.split(separator: " ").first.map(String.init) ?? "Someone" } }
+
+    private var detail: Text? {
+        if let first = people.first {
+            let who = people.count == 1 ? (first == "You" ? "You are" : "\(first) is") : people.count == 2 ? "\(people[0]) and \(people[1]) are" : "\(people.count) people are"
+            return Text("\(who) in a call").foregroundStyle(NI.Ink.green)
         }
-    }
-}
-
-struct iOSTeamChatChannelRow: View {
-    let channel: TeamChatChannel
-    @ObservedObject var store: TeamChatStore
-
-    private var badge: TeamChatRowBadge { TeamChatUnread.rowBadge(channel) }
-    private var isUnread: Bool { badge != .none }
-
-    var body: some View {
-        HStack(spacing: 14) {
-            leading
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                    Text(store.title(of: channel))
-                        .font(.system(size: 17, weight: isUnread ? .semibold : .regular))
-                        .lineLimit(1)
-                        .foregroundStyle(channel.notify == .muted && !isUnread ? .secondary : .primary)
-                    if channel.notify == .muted {
-                        Image(systemName: "bell.slash")
-                            .font(.system(size: 12))
-                            .foregroundStyle(.tertiary)
-                            .accessibilityLabel("Muted")
-                    }
-                }
-                if let topic = channel.topic, !topic.isEmpty {
-                    Text(topic).font(.system(size: 14)).foregroundStyle(.secondary).lineLimit(1)
-                }
-            }
-            Spacer(minLength: 8)
-            VStack(alignment: .trailing, spacing: 4) {
-                Text(TeamChatFormat.listTime(channel.lastMessageAt))
-                    .font(.system(size: 13))
-                    .foregroundStyle(.secondary)
-                badgeView
-            }
+        if let last = latest.messages[channel.id] {
+            return Text(TeamChatLatest.line(last, names: store.members.mapValues(\.name), me: store.me, dm: channel.kind == .dm))
         }
-        .padding(.vertical, 2)
-        .contentShape(Rectangle())
+        return channel.topic.flatMap { $0.isEmpty ? nil : Text($0) }
     }
 
-    @ViewBuilder
-    private var leading: some View {
-        if channel.kind == .dm {
-            TeamChatAvatar(member: channel.dmMemberId.flatMap { store.members[$0] }, size: 40)
-        } else {
-            Image(systemName: "number")
-                .font(.system(size: 17, weight: .regular))
-                .foregroundStyle(.primary)
-                .frame(width: 40, height: 40)
-                .background(TeamChatStyle.tile, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+    /// The count is for VoiceOver: on screen a dot says it.
+    private var unread: String {
+        switch TeamChatUnread.rowBadge(channel) {
+        case .none: channel.notify == .muted ? "Muted" : ""
+        case .unread(let n): "\(n) unread"
+        case .mentions(let n): "\(n) mentioning you"
         }
-    }
-
-    @ViewBuilder
-    private var badgeView: some View {
-        switch badge {
-        case .none:
-            Color.clear.frame(width: 1, height: 18)
-        case let .unread(n):
-            Text(n > 99 ? "99+" : "\(n)")
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(Color(.systemBackground))
-                .padding(.horizontal, 6)
-                .frame(minWidth: 20, minHeight: 20)
-                .background(Capsule().fill(Color.primary))
-                .accessibilityLabel("\(n) unread")
-        case let .mentions(n):
-            Text("@\(n > 99 ? "99+" : "\(n)")")
-                .font(.system(size: 12, weight: .bold))
-                .foregroundStyle(.black)
-                .padding(.horizontal, 6)
-                .frame(minWidth: 20, minHeight: 20)
-                .background(Capsule().fill(TeamChatStyle.mention))
-                .accessibilityLabel("\(n) mentioning you")
-        }
-    }
-}
-
-// MARK: - New channel
-
-struct iOSTeamChatNewChannelSheet: View {
-    @ObservedObject var store: TeamChatStore
-    let onCreated: (String) -> Void
-    @Environment(\.dismiss) private var dismiss
-    @State private var name = ""
-    @State private var topic = ""
-    @State private var working = false
-    @State private var error: String?
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    TextField("Name", text: $name)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                    TextField("Topic (optional)", text: $topic, axis: .vertical)
-                        .lineLimit(1...3)
-                } footer: {
-                    Text(error ?? "Everyone in the workspace can find and join it.")
-                        .foregroundStyle(error == nil ? Color.secondary : Color(.systemRed))
-                }
-            }
-            .navigationTitle("New channel")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Create") { create() }
-                        .disabled(TeamChatChannelName.tidy(name) == nil || topic.count > 250 || working)
-                }
-            }
-        }
-        .presentationDetents([.medium])
-    }
-
-    private func create() {
-        guard let tidy = TeamChatChannelName.tidy(name) else { return }
-        working = true
-        Task {
-            defer { working = false }
-            do {
-                let id = try await store.createChannel(name: tidy, topic: topic.trimmingCharacters(in: .whitespacesAndNewlines))
-                dismiss()
-                onCreated(id)
-            } catch let TeamChatAPIError.http(status, message) {
-                error = status == 409 ? "A channel called #\(tidy) already exists." : message
-            } catch {
-                self.error = error.localizedDescription
-            }
-        }
-    }
-}
-
-// MARK: - New DM
-
-struct iOSTeamChatNewDMSheet: View {
-    @ObservedObject var store: TeamChatStore
-    let onOpened: (String) -> Void
-    @Environment(\.dismiss) private var dismiss
-    @State private var query = ""
-    @State private var error: String?
-
-    private var people: [TeamChatMember] {
-        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
-        let named = store.memberList.filter { $0.displayName != nil }
-        guard !q.isEmpty else { return named }
-        return named.filter { $0.name.lowercased().contains(q) }
     }
 
     var body: some View {
-        NavigationStack {
-            List {
-                if let error {
-                    Text(error).font(.footnote).foregroundStyle(Color(.systemRed))
-                }
-                ForEach(people) { person in
-                    Button {
-                        open(person)
-                    } label: {
-                        HStack(spacing: 12) {
-                            TeamChatAvatar(member: person, size: 34)
-                            Text(person.id == store.me ? "\(person.name) (you)" : person.name)
-                                .font(.system(size: 17))
-                                .foregroundStyle(.primary)
-                            Spacer()
-                        }
-                    }
-                }
-            }
-            .listStyle(.plain)
-            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Find someone")
-            .navigationTitle("New message")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-            }
+        NIRow(title: store.name(of: channel), detail: detail, isNew: TeamChatUnread.rowBadge(channel) != .none, lead: {
+            if channel.kind == .dm { TeamChatAvatar(member: channel.dmMemberId.flatMap { store.members[$0] }, size: 40) }
+            else { NIIcon("hash", size: 22).foregroundStyle(NI.quiet) }
+        }) {
+            Text(people.isEmpty ? TeamChatFormat.listTime(channel.lastMessageAt) : "Now")
         }
-    }
-
-    private func open(_ person: TeamChatMember) {
-        Task {
-            do {
-                let id = try await store.openDM(with: person.id)
-                dismiss()
-                onOpened(id)
-            } catch {
-                self.error = error.localizedDescription
-            }
-        }
+        .lineLimit(1)
+        .accessibilityValue(unread)
     }
 }

@@ -18,6 +18,8 @@ struct iOSAgentOrb: View {
     let status: Status
     /// Of the drop itself. Its light reaches past this, over what is around it: the page is 1.6 times it (`PAD` in ni-orb.ts).
     let size: CGFloat
+    /// A look that is being picked, instead of the one it has.
+    var wearing: [String: String]?
     @ObservedObject private var account = SupabaseManager.shared
     @State private var lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
 
@@ -35,6 +37,7 @@ struct iOSAgentOrb: View {
 
     /// Passed on as it is: the drawing takes only what it knows.
     private var look: [String: String] {
+        if let wearing { return wearing }
         guard let saved = account.currentUser?.userMetadata["agent_orb"]?.objectValue else { return [:] }
         return saved.compactMapValues(\.stringValue)
     }

@@ -5,9 +5,9 @@
 //  One team chat message: who and when (a run of one person's messages
 //  draws the name once), the words with their @-mentions, edited and deleted
 //  marks, images and files, the link's preview card, reactions as chips, and
-//  the thread's summary bar. A long press reacts, replies in a thread,
-//  copies, edits or deletes (the person's own; their agent's reply can only
-//  be deleted).
+//  the thread's summary bar. Press and hold opens one sheet: react, reply
+//  in a thread, copy, make it a to-do, change or delete (the person's own;
+//  their agent's reply can only be deleted).
 //
 
 import SwiftUI
@@ -16,6 +16,7 @@ struct iOSTeamChatMessageRow: View {
     let shown: TeamChatShownMessage
     let continues: Bool
     @ObservedObject var model: TeamChatConversationModel
+    var closed = false
     var highlighted = false
     /// The thread's summary under this message (the channel's own messages).
     var summary: TeamChatThreadSummary?
@@ -23,7 +24,7 @@ struct iOSTeamChatMessageRow: View {
     var openThread: ((TeamChatMessage) -> Void)?
     var showsThreadActions = true
 
-    @State private var choosingEmoji = false
+    @State private var held: TeamChatHoldSheet.Step?
     @State private var confirmingDelete = false
 
     private var m: TeamChatMessage { shown.message }
@@ -36,87 +37,129 @@ struct iOSTeamChatMessageRow: View {
         return m.authorMemberId.flatMap { store.members[$0] }
     }
 
+    private var canReact: Bool { model.canPost && !closed }
+    private var canHold: Bool { !m.isDeleted && !shown.isSending && !shown.failed }
+    private var author: String {
+        if isMine { return "You" }
+        if isMyAgent { return m.agentName ?? store.agentName }
+        return TeamChatNames.author(of: m, members: store.members, me: model.me)
+    }
+
     var body: some View {
-        HStack(alignment: .top, spacing: 10) {
-            if continues {
-                Color.clear.frame(width: 36, height: 1)
-            } else {
-                TeamChatAvatar(member: avatarMember, agent: m.isAgent, size: 36)
-            }
-            VStack(alignment: .leading, spacing: 6) {
+        HStack(alignment: .top, spacing: 14) {
+            if continues { Color.clear.frame(width: 36, height: 1) }
+            else { TeamChatAvatar(member: avatarMember, agent: m.isAgent, size: 36) }
+            VStack(alignment: .leading, spacing: 0) {
                 if !continues { header }
                 content
             }
-            Spacer(minLength: 0)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.horizontal, 16)
-        .padding(.top, continues ? 2 : 10)
-        .padding(.bottom, 2)
-        .background(highlighted ? TeamChatStyle.mentionFill : Color.clear)
-        .opacity(shown.isSending ? 0.55 : 1)
+        .padding(.top, continues ? 0 : 9)
+        .padding(.bottom, 9)
+        .padding(.horizontal, 12)
+        .background { if highlighted { RoundedRectangle(cornerRadius: 18, style: .continuous).fill(NI.ownWords) } }
+        .padding(.horizontal, 8)
         .contentShape(Rectangle())
-        .contextMenu { if !m.isDeleted && !shown.isSending && !shown.failed { menu } }
-        .sheet(isPresented: $choosingEmoji) {
-            TeamChatEmojiPicker { emoji in
+        .onLongPressGesture(minimumDuration: 0.35) {
+            guard canHold else { return }
+            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+            held = .what
+        }
+        .accessibilityAction(named: "What you can do with it") { if canHold { held = .what } }
+        .sheet(item: $held) { step in
+            TeamChatHoldSheet(step: step, author: author, message: m, member: avatarMember, reacts: canReact, actions: actions) { emoji in
                 model.toggleReaction(messageId: m.id, emoji: emoji)
             }
-            .presentationDetents([.height(320)])
         }
-        .confirmationDialog("Delete this message?", isPresented: $confirmingDelete, titleVisibility: .visible) {
+        .alert("Delete this message?", isPresented: $confirmingDelete) {
+            Button("Keep it", role: .cancel) {}
             Button("Delete", role: .destructive) { model.delete(m) }
         } message: {
-            Text("It is removed for everyone in the conversation.")
+            Text("It goes away for everyone in the \(model.channel?.kind == .dm ? "conversation" : "channel").")
         }
+        #if DEBUG
+        .task { showPreview() }
+        #endif
+    }
+
+    #if DEBUG
+    private func showPreview() {
+        guard PreviewServer.on, !continues else { return }
+        switch PreviewServer.value("-previewPage") {
+        case "PhMsgHold" where m.id == TeamChatFixture.held: held = .what
+        case "PhReact" where m.id == TeamChatFixture.held: held = .emoji
+        case "PhMsgDelete" where m.id == TeamChatFixture.held: confirmingDelete = true
+        case "PhMsgMine" where isMine: held = .what
+        default: break
+        }
+    }
+    #endif
+
+    /// What the person may do with it.
+    private var actions: [TeamChatHoldSheet.Action] {
+        var all: [TeamChatHoldSheet.Action] = []
+        // A guest reads top-level messages only: no thread under theirs (as on the web).
+        if showsThreadActions, !closed, !m.isGuest, let openThread {
+            all.append(.init(icon: "messages-square", title: "Reply in a thread") { openThread(m) })
+        }
+        if !m.body.isEmpty, !m.isCall {
+            all.append(.init(icon: "copy", title: "Copy") {
+                UIPasteboard.general.string = m.body
+                Toasts.shared.show("Copied.")
+            })
+        }
+        if isMine, !closed, !m.body.isEmpty, !m.isCall { all.append(.init(icon: "pencil", title: "Change it") { model.beginEdit(m) }) }
+        if !isMine, !m.body.isEmpty, !m.isCall { all.append(.init(icon: "list-checks", title: "Make it a to-do") { TeamChatTodo.make(from: m, me: model.me) }) }
+        // Anyone in the conversation can take a guest's message out of it.
+        if !closed, (isMine && !m.isCall) || isMyAgent || m.isGuest { all.append(.init(icon: "trash-2", title: "Delete it") { confirmingDelete = true }) }
+        return all
     }
 
     private var header: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Text(TeamChatNames.author(of: m, members: store.members, me: model.me))
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(.primary)
-                .lineLimit(1)
+        HStack(alignment: .firstTextBaseline, spacing: 7) {
+            Text(author).font(.ni(15, .semibold)).lineLimit(1)
             if m.isGuest {
                 // Someone without an account, let into the meeting's call from its link.
-                Text("Guest")
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
-                    .background(TeamChatStyle.tile, in: Capsule())
+                Text("Guest").font(.ni(12)).padding(.horizontal, 7).padding(.vertical, 1).background(NI.tintActive, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             }
-            Text(TeamChatFormat.messageTime(m.createdAt))
-                .font(.system(size: 13))
-                .foregroundStyle(.secondary)
+            Text(TeamChatFormat.messageTime(m.createdAt)).ni(.caption).foregroundStyle(NI.quiet)
+        }
+        .foregroundStyle(NI.foreground)
+    }
+
+    @ViewBuilder private var content: some View {
+        if m.isCall {
+            // A call's message is the call's: its card (live with Join, or how it went), reactions, its thread.
+            iOSTeamCallCard(message: m, model: model).padding(.top, 6)
+            under
+        } else if m.isDeleted {
+            Text("This message was deleted.").ni(.body).foregroundStyle(NI.quiet)
+        } else {
+            Group {
+                if !m.body.isEmpty {
+                    Text("\(bodyText)\(editedMark)").ni(.body).foregroundStyle(NI.foreground).tint(NI.selectedInk)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if !m.attachments.isEmpty { files.padding(.top, 6) }
+                if let preview = m.linkPreview { linkCard(preview).padding(.top, 6) }
+            }
+            .opacity(shown.failed || shown.isSending ? 0.55 : 1)
+            if shown.failed { failedLine }
+            if shown.isSending { Text("Sending").ni(.caption).foregroundStyle(NI.quiet) }
+            under
         }
     }
 
-    @ViewBuilder
-    private var content: some View {
-        if m.isCall {
-            // A call's message is the call's: its card (live with Join, or how it went), reactions, its thread.
-            iOSTeamCallCard(message: m, model: model)
-            let chips = model.chips(for: m.id)
-            if !chips.isEmpty { reactions(chips) }
-            if let summary, summary.replyCount > 0, let openThread { threadBar(summary, open: { openThread(m) }) }
-        } else if m.isDeleted {
-            Text("This message was deleted.")
-                .font(.system(size: 16).italic())
-                .foregroundStyle(.secondary)
-        } else {
-            if !m.body.isEmpty {
-                Text("\(bodyText)\(editedMark)")
-                    .font(.system(size: 16))
-                    .foregroundStyle(.primary)
-                    .textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
+    @ViewBuilder private var under: some View {
+        let chips = model.chips(for: m.id)
+        if !chips.isEmpty { reactions(chips).padding(.top, 6) }
+        if let summary, summary.replyCount > 0, let openThread {
+            Button { openThread(m) } label: {
+                Text(summary.replyCount == 1 ? "1 reply" : "\(summary.replyCount) replies").font(.ni(14, .semibold)).foregroundStyle(NI.selectedInk)
+                    .frame(minHeight: 36).contentShape(Rectangle())
             }
-            if !m.attachments.isEmpty { files }
-            if let preview = m.linkPreview { linkCard(preview) }
-            if shown.failed { failedLine }
-            if shown.isSending { Text("Sending…").font(.system(size: 12)).foregroundStyle(.secondary) }
-            let chips = model.chips(for: m.id)
-            if !chips.isEmpty { reactions(chips) }
-            if let summary, summary.replyCount > 0, let openThread { threadBar(summary, open: { openThread(m) }) }
+            .buttonStyle(.niPress)
         }
     }
 
@@ -124,21 +167,16 @@ struct iOSTeamChatMessageRow: View {
 
     private var bodyText: Text {
         let labels = TeamChatNames.mentionLabels(of: m, members: store.members, agentName: store.agentName, me: model.me)
-        let myName = model.me.flatMap { store.members[$0]?.displayName }
         var out = Text("")
         for seg in TeamChatMentions.segments(m.body, labels: labels) {
-            if seg.mention {
-                let isMe = myName.map { seg.text.dropFirst().lowercased() == $0.lowercased() } ?? false
-                out = Text("\(out)\(Text(seg.text).fontWeight(.semibold).foregroundColor(isMe ? TeamChatStyle.mention : .primary))")
-            } else {
-                out = Text("\(out)\(Text(Self.linked(seg.text)))")
-            }
+            if seg.mention { out = Text("\(out)\(Text(seg.text).fontWeight(.medium).foregroundStyle(NI.selectedInk))") }
+            else { out = Text("\(out)\(Text(Self.linked(seg.text)))") }
         }
         return out
     }
 
     private var editedMark: Text {
-        m.editedAt == nil ? Text("") : Text(" (edited)").font(.system(size: 13)).foregroundColor(.secondary)
+        m.editedAt == nil ? Text("") : Text("  Changed").font(.ni(13)).foregroundStyle(NI.quiet)
     }
 
     /// Links in the words tappable.
@@ -181,160 +219,64 @@ struct iOSTeamChatMessageRow: View {
     }
 
     private func linkCardBody(_ p: TeamChatLinkPreview) -> some View {
-        HStack(alignment: .top, spacing: 0) {
-            Rectangle().fill(Color(.separator)).frame(width: 3)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(p.site).font(.system(size: 13)).foregroundStyle(.secondary).lineLimit(1)
-                if let title = p.title { Text(title).font(.system(size: 15, weight: .semibold)).foregroundStyle(.primary).lineLimit(2) }
-                if let d = p.description { Text(d).font(.system(size: 14)).foregroundStyle(.secondary).lineLimit(3) }
-                if let image = TeamChatLinks.safeURL(p.image), !store.isFixture {
-                    AsyncImage(url: image) { img in img.resizable().scaledToFill() } placeholder: { Color.clear }
-                        .frame(maxWidth: 240, maxHeight: 130)
-                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                        .padding(.top, 4)
-                }
+        VStack(alignment: .leading, spacing: 3) {
+            Text(p.site).ni(.caption).foregroundStyle(NI.quiet).lineLimit(1)
+            if let title = p.title { Text(title).font(.ni(15, .semibold)).foregroundStyle(NI.foreground).lineLimit(2) }
+            if let d = p.description { Text(d).ni(.small).foregroundStyle(NI.quiet).lineLimit(3) }
+            if let image = TeamChatLinks.safeURL(p.image), !store.isFixture {
+                AsyncImage(url: image) { $0.resizable().scaledToFill() } placeholder: { Color.clear }
+                    .frame(maxWidth: 240, maxHeight: 130)
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .padding(.top, 4)
             }
-            .multilineTextAlignment(.leading)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 8)
-            Spacer(minLength: 0)
         }
+        .multilineTextAlignment(.leading)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 11)
         .frame(maxWidth: 300, alignment: .leading)
-        .background(TeamChatStyle.card, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .background(NI.muted, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
 
     private var failedLine: some View {
-        HStack(spacing: 12) {
-            Label("Not sent", systemImage: "exclamationmark.circle")
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(Color(.systemRed))
+        HStack(spacing: 16) {
+            HStack(spacing: 6) { NIIcon("triangle-alert", size: 16); Text("Didn’t send").ni(.small) }.foregroundStyle(NI.Ink.red)
             Button("Try again") { if let id = m.clientId { model.retry(clientId: id) } }
-                .font(.system(size: 13, weight: .semibold))
+                .frame(minHeight: 44).contentShape(Rectangle())
             Button("Delete") { if let id = m.clientId { model.discard(clientId: id) } }
-                .font(.system(size: 13))
-                .foregroundStyle(.secondary)
+                .frame(minHeight: 44).contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .font(.ni(14, .semibold))
+        .foregroundStyle(NI.foreground)
+        .buttonStyle(.niPress)
     }
 
-    // MARK: Reactions, thread
+    // MARK: Reactions
 
     private func reactions(_ chips: [TeamChatReactionChip]) -> some View {
         TeamChatFlow(spacing: 6) {
             ForEach(chips) { chip in
-                Button {
-                    model.toggleReaction(messageId: m.id, emoji: chip.emoji)
-                } label: {
-                    HStack(spacing: 4) {
-                        Text(chip.emoji).font(.system(size: 14))
-                        Text("\(chip.count)").font(.system(size: 13, weight: chip.mine ? .semibold : .regular)).foregroundStyle(.primary)
+                Button { model.toggleReaction(messageId: m.id, emoji: chip.emoji) } label: {
+                    HStack(spacing: 5) {
+                        Text(chip.emoji).font(.system(size: 15))
+                        Text("\(chip.count)").font(.ni(13, .semibold)).foregroundStyle(NI.foreground)
                     }
-                    .padding(.horizontal, 8)
-                    .frame(height: 28)
-                    .background(Capsule().fill(chip.mine ? Color.primary.opacity(0.12) : TeamChatStyle.tile))
-                    .overlay(Capsule().strokeBorder(chip.mine ? Color.primary.opacity(0.35) : .clear, lineWidth: 1))
+                    .padding(.horizontal, 10)
+                    .frame(height: 32)
+                    .background(chip.mine ? NI.ownWords : NI.tintHover, in: Capsule())
+                    .overlay { if chip.mine { Capsule().strokeBorder(NI.agent, lineWidth: 1.5) } }
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("\(chip.emoji) \(chip.count)\(chip.mine ? ", yours" : "")")
+                .buttonStyle(.niPress)
+                .disabled(!canReact)
+                .accessibilityLabel("\(chip.emoji), \(chip.count)")
+                .accessibilityAddTraits(chip.mine ? .isSelected : [])
             }
-            if model.canPost {
-                Button { choosingEmoji = true } label: {
-                    Image(systemName: "face.smiling")
-                        .font(.system(size: 14))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 34, height: 28)
-                        .background(Capsule().fill(TeamChatStyle.tile))
+            if canReact {
+                Button { held = .emoji } label: {
+                    NIIcon("smile-plus", size: 17).foregroundStyle(NI.quiet).padding(.horizontal, 10).frame(height: 32).background(NI.tintHover, in: Capsule())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.niPress)
                 .accessibilityLabel("Add a reaction")
             }
-        }
-    }
-
-    private func threadBar(_ s: TeamChatThreadSummary, open: @escaping () -> Void) -> some View {
-        Button(action: open) {
-            HStack(spacing: 8) {
-                HStack(spacing: -6) {
-                    ForEach(s.participantIds.prefix(3), id: \.self) { id in
-                        TeamChatAvatar(member: store.members[id], size: 20)
-                            .overlay(Circle().strokeBorder(TeamChatStyle.background, lineWidth: 1.5))
-                    }
-                }
-                Text(s.replyCount == 1 ? "1 reply" : "\(s.replyCount) replies")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(.primary)
-                if let last = TeamChatFormat.lastReply(s.lastReplyAt) {
-                    Text(last).font(.system(size: 13)).foregroundStyle(.secondary).lineLimit(1)
-                }
-                Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold)).foregroundStyle(.tertiary)
-            }
-            .padding(.vertical, 6)
-            .padding(.horizontal, 8)
-            .background(TeamChatStyle.card, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-        }
-        .buttonStyle(.plain)
-    }
-
-    // MARK: Menu
-
-    @ViewBuilder
-    private var menu: some View {
-        if model.canPost {
-            ControlGroup {
-                ForEach(TeamChatReactions.quick.prefix(4), id: \.self) { emoji in
-                    Button(emoji) { model.toggleReaction(messageId: m.id, emoji: emoji) }
-                }
-            }
-            Button { choosingEmoji = true } label: { Label("Add reaction", systemImage: "face.smiling") }
-        }
-        // A guest reads top-level messages only: no thread under theirs (as on the web).
-        if showsThreadActions, !m.isGuest, let openThread {
-            Button { openThread(m) } label: { Label("Reply in thread", systemImage: "bubble.left.and.bubble.right") }
-        }
-        if !m.body.isEmpty, !m.isCall {
-            Button { UIPasteboard.general.string = m.body } label: { Label("Copy", systemImage: "doc.on.doc") }
-        }
-        if isMine, !m.body.isEmpty, !m.isCall {
-            Button { model.beginEdit(m) } label: { Label("Edit", systemImage: "pencil") }
-        }
-        // Anyone in the conversation can take a guest's message out of it.
-        if (isMine && !m.isCall) || isMyAgent || m.isGuest {
-            Button(role: .destructive) { confirmingDelete = true } label: { Label("Delete", systemImage: "trash") }
-        }
-    }
-}
-
-/// A few dozen emoji to react with (any one emoji works; these are the reach of one tap).
-struct TeamChatEmojiPicker: View {
-    let pick: (String) -> Void
-    @Environment(\.dismiss) private var dismiss
-
-    private static let emoji = [
-        "👍", "❤️", "😂", "🎉", "👀", "✅", "🙏", "🔥", "💯", "😊", "😮", "😢",
-        "👏", "🙌", "💪", "🤔", "😅", "🚀", "⭐️", "💡", "📌", "⚡️", "☕️", "🍕",
-        "👌", "🤝", "🫡", "😍", "🥳", "😬", "❌", "➕", "⏰", "📈", "🧠", "🌱",
-    ]
-
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 6), spacing: 8) {
-                    ForEach(Self.emoji, id: \.self) { e in
-                        Button {
-                            pick(e)
-                            dismiss()
-                        } label: {
-                            Text(e).font(.system(size: 30)).frame(maxWidth: .infinity, minHeight: 44)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .padding(16)
-            }
-            .navigationTitle("React")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
         }
     }
 }

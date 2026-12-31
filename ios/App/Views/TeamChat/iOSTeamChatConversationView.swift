@@ -4,11 +4,10 @@
 //
 //  A channel or a DM: its messages (older ones load as you scroll up), live,
 //  read while on screen; opened at a message from a push, scrolled there and
-//  marked for a moment. The composer sits at the bottom; the toolbar's bell
-//  sets how loud it is.
+//  lit for a moment. The bell says how loud it is.
 //
 //  The thread view is the same list for one thread: its root on top, then
-//  its replies, and a composer that replies there.
+//  its replies, and a box that replies there.
 //
 
 import SwiftUI
@@ -16,10 +15,18 @@ import SwiftUI
 struct iOSTeamChatConversationView: View {
     @StateObject private var model: TeamChatConversationModel
     @ObservedObject private var store: TeamChatStore
+    @ObservedObject private var latest = TeamChatLatest.shared
+    @ObservedObject private var calls = TeamCallCenter.shared
+    @State private var choosingBell = false
 
     init(channelId: String, focus: String? = nil, store: TeamChatStore? = nil) {
         let store = store ?? .shared
-        _model = StateObject(wrappedValue: TeamChatConversationModel(channelId: channelId, focusMessageId: focus, store: store))
+        _model = StateObject(wrappedValue: {
+            #if DEBUG
+            if PreviewServer.on { return TeamChatFixture.shop(channel: channelId, focus: focus) }
+            #endif
+            return TeamChatConversationModel(channelId: channelId, focusMessageId: focus, store: store)
+        }())
         self.store = store
     }
 
@@ -31,60 +38,80 @@ struct iOSTeamChatConversationView: View {
     }
     #endif
 
-    private var channel: TeamChatChannel? { store.channel(model.channelId) }
+    /// A closed channel is not in the store's list, which only has the open ones.
+    private var closed: TeamChatChannel? { latest.closed.first { $0.id == model.channelId } }
+    private var channel: TeamChatChannel? { store.channel(model.channelId) ?? closed }
+    private var isClosed: Bool { channel?.archivedAt != nil }
+    private var name: String { channel.map(store.name(of:)) ?? "" }
 
-    var body: some View {
-        TeamChatMessageList(model: model, header: { EmptyView() }) { message in
-            AppRouter.shared.open(.team(.thread(channelId: model.channelId, rootId: message.id, focus: nil)))
-        }
-        .safeAreaInset(edge: .bottom) {
-            VStack(spacing: 0) {
-                if model.state.hasNewer {
-                    Button {
-                        Task { await model.jumpToNewest() }
-                    } label: {
-                        Label("Newest messages", systemImage: "arrow.down")
-                            .font(.system(size: 14, weight: .semibold))
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 8)
-                            .glassEffect(.regular.interactive(), in: .capsule)
-                    }
-                    .buttonStyle(.plain)
-                    .padding(.bottom, 6)
-                }
-                iOSTeamChatComposer(model: model, placeholder: placeholder)
-            }
-        }
-        .navigationTitle(channel.map(store.title(of:)) ?? "")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            if let channel {
-                ToolbarItem(placement: .topBarTrailing) {
-                    iOSTeamCallButton(channel: channel, store: store)
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    TeamChatNotifyMenu(channel: channel, store: store) {
-                        Image(systemName: channel.notify == .muted ? "bell.slash" : channel.notify == .all ? "bell.badge" : "bell")
-                    }
-                    .accessibilityLabel("Notifications: \(channel.notify.label)")
-                }
-            }
-        }
+    private var canCall: Bool {
+        #if DEBUG
+        if PreviewServer.on { return true }
+        #endif
+        return calls.available
     }
 
-    private var placeholder: String {
-        guard let channel else { return "Message" }
-        return "Message \(store.title(of: channel))"
+    var body: some View {
+        NIPageFrame(leading: .back) {
+            NIBarTitle(channel.map(store.heading(of:)) ?? "")
+        } trailing: {
+            if let channel, !isClosed {
+                if canCall {
+                    NIRoundButton(icon: "phone", label: calls.session?.channelId == channel.id.lowercased() ? "Open the call" : "Call \(name)") {
+                        Task { await calls.call(channelId: channel.id, kind: channel.kind, label: store.title(of: channel)) }
+                    }
+                }
+                NIRoundButton(icon: "bell", label: "When to hear about it") { choosingBell = true }
+                    .accessibilityValue(TeamChatBellSheet.words(channel.notify))
+            }
+        } content: {
+            TeamChatMessageList(model: model, closed: isClosed, header: { EmptyView() }) { message in
+                AppRouter.shared.open(.team(.thread(channelId: model.channelId, rootId: message.id, focus: nil)))
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                VStack(spacing: 0) {
+                    if model.state.hasNewer {
+                        Button { Task { await model.jumpToNewest() } } label: {
+                            HStack(spacing: 7) { NIIcon("arrow-down", size: 16); Text("Newest messages").font(.ni(14, .semibold)) }
+                                .foregroundStyle(NI.foreground)
+                                .padding(.leading, 13).padding(.trailing, 16)
+                                .frame(height: 38)
+                                .niRaised(Capsule())
+                                .padding(.vertical, 3)
+                        }
+                        .buttonStyle(.niPress)
+                    }
+                    if isClosed {
+                        Text("This channel is closed. You can still read it.").ni(.small).foregroundStyle(NI.quiet)
+                            .frame(maxWidth: .infinity).padding(.vertical, 14).background(NI.background)
+                    } else {
+                        iOSTeamChatComposer(model: model, placeholder: "Message \(name)",
+                                            context: "The person is in team chat, in \(channel?.kind == .dm ? "their messages with" : "the channel") \(name) (channel id \(model.channelId)).")
+                    }
+                }
+            }
+        }
+        .task { if channel == nil { await latest.refresh(store) } }
+        .sheet(isPresented: $choosingBell) { if let channel { TeamChatBellSheet(channel: channel, store: store) } }
+        #if DEBUG
+        .task { if PreviewServer.value("-previewPage") == "PhBell" { choosingBell = true } }
+        #endif
     }
 }
 
 struct iOSTeamChatThreadView: View {
     @StateObject private var model: TeamChatConversationModel
     @ObservedObject private var store: TeamChatStore
+    @ObservedObject private var latest = TeamChatLatest.shared
 
     init(channelId: String, rootId: String, focus: String? = nil, store: TeamChatStore? = nil) {
         let store = store ?? .shared
-        _model = StateObject(wrappedValue: TeamChatConversationModel(channelId: channelId, threadRootId: rootId, focusMessageId: focus, store: store))
+        _model = StateObject(wrappedValue: {
+            #if DEBUG
+            if PreviewServer.on { return TeamChatFixture.shopThread() }
+            #endif
+            return TeamChatConversationModel(channelId: channelId, threadRootId: rootId, focusMessageId: focus, store: store)
+        }())
         self.store = store
     }
 
@@ -95,41 +122,37 @@ struct iOSTeamChatThreadView: View {
     }
     #endif
 
+    private var channel: TeamChatChannel? { store.channel(model.channelId) ?? latest.closed.first { $0.id == model.channelId } }
+    private var isClosed: Bool { channel?.archivedAt != nil }
+
     var body: some View {
-        TeamChatMessageList(model: model, header: { rootHeader }, openThread: nil)
-            .safeAreaInset(edge: .bottom) {
-                iOSTeamChatComposer(model: model, placeholder: "Reply…")
+        NIPageFrame(leading: .back) {
+            VStack(spacing: 0) {
+                NIBarTitle("Thread")
+                if let channel { Text(store.heading(of: channel)).ni(.caption).foregroundStyle(NI.quiet).lineLimit(1) }
             }
-            .navigationTitle("Thread")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                if let channel = store.channel(model.channelId) {
-                    ToolbarItem(placement: .principal) {
-                        VStack(spacing: 0) {
-                            Text("Thread").font(.system(size: 16, weight: .semibold))
-                            Text(store.title(of: channel)).font(.system(size: 12)).foregroundStyle(.secondary)
-                        }
+        } trailing: { EmptyView() } content: {
+            TeamChatMessageList(model: model, closed: isClosed, header: { root }, openThread: nil)
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    if !isClosed {
+                        iOSTeamChatComposer(model: model, placeholder: "Reply",
+                                            context: "The person is in team chat, in a thread in \(channel.map(store.name(of:)) ?? "a channel") (channel id \(model.channelId), thread \(model.threadRootId ?? "")). It began with: \(model.state.root?.body.prefix(300) ?? "")")
                     }
                 }
-            }
+        }
     }
 
-    @ViewBuilder
-    private var rootHeader: some View {
+    @ViewBuilder private var root: some View {
         if let root = model.state.root {
-            VStack(alignment: .leading, spacing: 0) {
-                iOSTeamChatMessageRow(
-                    shown: TeamChatShownMessage(message: root, isSending: false, failed: false),
-                    continues: false, model: model, openThread: nil, showsThreadActions: false
-                )
-                HStack(spacing: 10) {
-                    let n = model.state.rows.count
-                    Text(n == 1 ? "1 reply" : "\(n) replies").font(.system(size: 13)).foregroundStyle(.secondary)
-                    Rectangle().fill(Color(.separator)).frame(height: 0.5)
-                }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 10)
+            iOSTeamChatMessageRow(shown: TeamChatShownMessage(message: root, isSending: false, failed: false),
+                                  continues: false, model: model, closed: isClosed, openThread: nil, showsThreadActions: false)
+            let n = model.state.rows.count
+            HStack(spacing: 12) {
+                Text(n == 1 ? "1 reply" : "\(n) replies").ni(.caption).foregroundStyle(NI.quiet)
+                NI.line.frame(height: 1)
             }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 8)
         }
     }
 }
@@ -138,38 +161,52 @@ struct iOSTeamChatThreadView: View {
 /// the newest at the bottom, a focused message scrolled to.
 struct TeamChatMessageList<Header: View>: View {
     @ObservedObject var model: TeamChatConversationModel
+    var closed = false
     @ViewBuilder var header: () -> Header
     var openThread: ((TeamChatMessage) -> Void)?
 
     @State private var highlighted: String?
     @State private var scrolledToFocus = false
+    @State private var overflows = false
+
+    private var shown: [TeamChatShownMessage] {
+        #if DEBUG
+        if PreviewServer.value("-previewPage") == "PhNotSent" {
+            return model.shown.map { $0.isSending ? TeamChatShownMessage(message: $0.message, isSending: false, failed: true) : $0 }
+        }
+        #endif
+        return model.shown
+    }
 
     var body: some View {
-        let items = model.shown
+        let items = shown
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     header()
                     if model.threadRootId == nil {
                         if model.state.hasOlder && model.hasLoaded {
-                            ProgressView()
+                            ProgressView().tint(NI.quiet)
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 12)
                                 .onAppear { Task { await model.loadOlder() } }
-                        } else if model.hasLoaded {
+                        } else if model.hasLoaded, items.isEmpty {
                             beginning
                         }
                     }
                     ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                        // A thread's first reply follows its root: no day between them when it is the same one.
                         let previous = index > 0 ? items[index - 1].message : nil
-                        if previous == nil || !TeamChatFormat.sameDay(previous!.createdAt, item.message.createdAt) {
+                        let before = previous ?? model.state.root
+                        if before == nil || !TeamChatFormat.sameDay(before!.createdAt, item.message.createdAt) {
                             dayDivider(item.message.createdAt)
                         }
                         iOSTeamChatMessageRow(
                             shown: item,
                             continues: TeamChatTimeline.continues(previous, item.message) && !(previous.map { !TeamChatFormat.sameDay($0.createdAt, item.message.createdAt) } ?? false),
                             model: model,
-                            highlighted: highlighted == item.message.id,
+                            closed: closed,
+                            highlighted: highlighted == item.message.id || model.editing?.id == item.message.id,
                             summary: model.state.threads[item.message.id],
                             openThread: openThread
                         )
@@ -179,12 +216,15 @@ struct TeamChatMessageList<Header: View>: View {
                 }
             }
             .scrollDismissesKeyboard(.interactively)
+            .scrollIndicators(.hidden)
+            .onScrollGeometryChange(for: Bool.self) { $0.contentSize.height > $0.containerSize.height } action: { overflows = $1 }
             .defaultScrollAnchor(.bottom)
-            .background(TeamChatStyle.background)
+            // A few messages stand at the top, under the day.
+            .defaultScrollAnchor(.top, for: .alignment)
             .overlay {
-                if !model.hasLoaded && model.isLoading { ProgressView() }
+                if !model.hasLoaded, model.errorMessage == nil { ProgressView().tint(NI.quiet) }
                 if let error = model.errorMessage, !model.hasLoaded {
-                    Text(error).font(.footnote).foregroundStyle(.secondary).padding()
+                    NILoadFailed(message: error) { Task { await model.load() } }.padding(.horizontal, 20).frame(maxHeight: .infinity, alignment: .top)
                 }
             }
             .onChange(of: items.last?.id) { _, _ in
@@ -200,10 +240,10 @@ struct TeamChatMessageList<Header: View>: View {
                 if model.hasLoaded { scrollToFocus(proxy, items: items) }
             }
             .onDisappear { model.disappeared() }
-            .alert("Team chat", isPresented: Binding(get: { model.hasLoaded && model.errorMessage != nil }, set: { if !$0 { model.errorMessage = nil } })) {
-                Button("OK", role: .cancel) { model.errorMessage = nil }
-            } message: {
-                Text(model.errorMessage ?? "")
+            .onChange(of: model.errorMessage) { _, problem in
+                guard model.hasLoaded, let problem else { return }
+                Toasts.shared.show(problem)
+                model.errorMessage = nil
             }
         }
     }
@@ -212,7 +252,8 @@ struct TeamChatMessageList<Header: View>: View {
         guard let focus = model.focusMessageId, !scrolledToFocus, let item = items.first(where: { $0.message.id == focus }) else { return }
         scrolledToFocus = true
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-            proxy.scrollTo(item.id, anchor: .center)
+            // Centering in a list shorter than the screen would leave a gap at its top.
+            if overflows { proxy.scrollTo(item.id, anchor: .center) }
             highlighted = focus
             DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
                 withAnimation(.easeOut(duration: 0.6)) { highlighted = nil }
@@ -221,32 +262,26 @@ struct TeamChatMessageList<Header: View>: View {
     }
 
     private func dayDivider(_ raw: String) -> some View {
-        HStack(spacing: 10) {
-            Rectangle().fill(Color(.separator)).frame(height: 0.5)
-            Text(TeamChatFormat.dayTitle(raw)).font(.system(size: 13, weight: .medium)).foregroundStyle(.secondary).fixedSize()
-            Rectangle().fill(Color(.separator)).frame(height: 0.5)
-        }
-        .padding(.horizontal, 16)
-        .padding(.top, 14)
-        .padding(.bottom, 2)
+        Text(TeamChatFormat.dayTitle(raw)).ni(.small).foregroundStyle(NI.quiet)
+            .frame(maxWidth: .infinity)
+            .padding(.top, 2)
+            .padding(.bottom, -1)
+            .accessibilityAddTraits(.isHeader)
     }
 
-    @ViewBuilder
-    private var beginning: some View {
+    @ViewBuilder private var beginning: some View {
         if let channel = model.channel {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(model.store.title(of: channel))
-                    .font(.system(size: 26, weight: .regular, design: .serif))
-                if let topic = channel.topic, !topic.isEmpty {
-                    Text(topic).font(.system(size: 15)).foregroundStyle(.secondary)
-                }
-                Text("Type @\(model.store.agentName) to ask your agent; it answers here.")
-                    .font(.system(size: 14))
-                    .foregroundStyle(.secondary)
+            let name = model.store.name(of: channel)
+            VStack(spacing: 5) {
+                Text(channel.kind == .channel ? "This is the start of \(name)" : "Nothing between you and \(name) yet").ni(.title)
+                Text(channel.kind == .channel ? (channel.topic?.isEmpty == false ? "\(channel.topic ?? ""). " : "") + "Everyone in this space can read it from here on." : "Only the two of you can read it.")
+                    .ni(.sub).foregroundStyle(NI.quiet).frame(maxWidth: 300)
             }
-            .padding(.horizontal, 16)
-            .padding(.top, 20)
-            .padding(.bottom, 6)
+            .foregroundStyle(NI.foreground)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 34)
+            .padding(.top, 170)
         }
     }
 }

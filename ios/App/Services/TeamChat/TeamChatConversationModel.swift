@@ -63,7 +63,7 @@ final class TeamChatConversationModel: ObservableObject {
     var me: String? { store.me }
     var shown: [TeamChatShownMessage] { state.shown(me: me) }
     var channel: TeamChatChannel? { store.channel(channelId) }
-    var canPost: Bool { channel?.archivedAt == nil }
+    var canPost: Bool { channel.map { $0.archivedAt == nil } ?? false }
 
     // MARK: - On screen
 

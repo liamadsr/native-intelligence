@@ -135,5 +135,104 @@ enum TeamChatFixture {
         model.loadFixture(page, typing: "Mara Chen is typing…")
         return model
     }
+
+    // MARK: The flower shop, for the design's pages
+
+    nonisolated static let deliveries = "c1000000-0000-4000-8000-000000000001"
+    static let easter = "c1000000-0000-4000-8000-000000000004"
+    static let christmas = "c1000000-0000-4000-8000-000000000005"
+    static let alex = "f1000000-0000-4000-8000-000000000001"
+    static let theo = "f1000000-0000-4000-8000-000000000002"
+    static let lena = "f1000000-0000-4000-8000-000000000003"
+    /// The message the design holds.
+    static let held = "e1000000-0000-4000-8000-000000000002"
+
+    private static func at(_ hour: Int, _ minute: Int, day: Int = 0) -> String {
+        let start = Calendar.current.date(byAdding: .day, value: day, to: Calendar.current.startOfDay(for: .now))!
+        return TeamChatTime.now(start.addingTimeInterval(Double(hour * 3600 + minute * 60)))
+    }
+
+    private static func said(_ n: Int, _ by: String?, _ body: String, _ time: String, channel: String = deliveries, thread: String? = nil, mentions: [String] = [], guest: String? = nil) -> TeamChatMessage {
+        TeamChatMessage(id: String(format: "e1000000-0000-4000-8000-%012d", n), channelId: channel, authorKind: guest != nil ? "guest" : by == nil ? "agent" : "member",
+                        authorMemberId: by, agentForMemberId: guest == nil && by == nil ? alex : nil, agentName: guest == nil && by == nil ? "Joseph" : nil,
+                        threadRootId: thread, body: body, mentions: mentions, createdAt: time, guestName: guest)
+    }
+
+    static func fillShop() {
+        guard TeamChatStore.shared.me != alex else { return }
+        func one(_ id: String, _ name: String?, _ time: String?, dm: String? = nil, unread: Int = 0, closed: String? = nil) -> TeamChatChannel {
+            TeamChatChannel(id: id, kind: dm == nil ? .channel : .dm, name: name, topic: nil, teamId: nil, dmMemberId: dm, lastMessageAt: time, archivedAt: closed,
+                            unread: unread, mentions: 0, threadUnread: 0, threadMentions: 0, notify: dm == nil ? .mentions : .all)
+        }
+        let elm = "c1000000-0000-4000-8000-000000000002", harbor = "c1000000-0000-4000-8000-000000000003"
+        let toTheo = "d1000000-0000-4000-8000-000000000001", toLena = "d1000000-0000-4000-8000-000000000002"
+        let page = PreviewServer.value("-previewPage")
+        TeamChatStore.shared.loadFixture(channels: page == "PhTeamNone" ? [] : [
+            one(deliveries, "deliveries", at(8, 15), unread: 2), one(elm, "elm-street", at(16, 0, day: -3)), one(harbor, "harbor-road", at(9, 0, day: -4)),
+            one(toTheo, nil, at(8, 16), dm: theo, unread: 1), one(toLena, nil, at(16, 0, day: -3), dm: lena),
+        ] + (page == "PhChanNew" ? [one(easter, "easter", nil)] : []), members: [
+            TeamChatMember(id: theo, userId: nil, displayName: "Theo Park", avatarUrl: nil), TeamChatMember(id: lena, userId: nil, displayName: "Lena Ortiz", avatarUrl: nil),
+            TeamChatMember(id: alex, userId: nil, displayName: "Alex Rivera", avatarUrl: nil),
+        ], me: alex, agentName: "Joseph")
+        TeamChatLatest.shared.loadFixture(messages: [
+            said(90, theo, "I can take Larkspur at 7", at(8, 15)), said(91, lena, "ribbon order came in short", at(16, 0, day: -3), channel: elm),
+            said(92, theo, "Do you want the big van?", at(8, 16), channel: toTheo), said(93, alex, "enjoy Friday off", at(16, 0, day: -3), channel: toLena),
+        ], inCall: [harbor: [theo]], closed: page == "PhTeamNone" ? [] : [one(christmas, "christmas-2026", at(10, 5, day: -4), closed: at(12, 0, day: -1))])
+    }
+
+    static func shop(channel: String, focus: String?) -> TeamChatConversationModel {
+        fillShop()
+        let page = PreviewServer.value("-previewPage")
+        let model = TeamChatConversationModel(channelId: channel, focusMessageId: focus, store: .shared)
+        func fill(_ messages: [TeamChatMessage], reactions: [TeamChatReaction] = [], replies: Int = 0, newer: Bool = false, pending: [TeamChatPendingSend] = [], draft: String = "", files: [TeamChatAttachment] = []) {
+            let threads = replies == 0 ? [] : [TeamChatThreadSummary(rootId: messages[3].id, channelId: channel, replyCount: replies, lastReplyAt: at(8, 21), participantIds: [theo, alex])]
+            model.loadFixture(TeamChatMessagesResponse(messages: messages, threads: threads, reactions: reactions, root: nil, hasNewer: newer), pending: pending, draft: draft, attachments: files)
+        }
+        func react(_ id: String, _ emoji: String, _ by: [String]) -> [TeamChatReaction] { by.map { TeamChatReaction(messageId: id, memberId: $0, emoji: emoji, active: true) } }
+        if channel == easter { fill([]); return model }
+        if channel == christmas {
+            let last = [said(31, lena, "Last wreath is out the door", at(10, 2, day: -4), channel: christmas), said(32, alex, "214 of them. Thank you both.", at(10, 4, day: -4), channel: christmas),
+                        said(33, theo, "I never want to see pine again", at(10, 5, day: -4), channel: christmas)]
+            fill(last, reactions: react(last[2].id, "😂", [alex, lena]))
+            return model
+        }
+        if page == "PhTeamFrom" {
+            fill([said(41, theo, "Who has the hand truck?", at(16, 2, day: -1)), said(42, lena, "@Alex Rivera the hotel wants the vases back by Friday. Is that us or them?", at(16, 5, day: -1), mentions: [alex]),
+                  said(43, nil, "I can drop the Bright Acre boxes at your back door, any day before 9.", at(16, 11, day: -1), guest: "Dev Chandra"),
+                  said(44, nil, "Thank you, Dev. Wednesday at 8 is on the calendar.", at(16, 12, day: -1)), said(45, theo, "Found it. It was in the cooler.", at(16, 30, day: -1))], newer: true)
+            return model
+        }
+        var today = [said(1, nil, "Marcus at Larkspur asked for Thursday at 7 AM. Lena starts at 7:30. @Theo Park could you drive?", at(8, 14), mentions: [theo]),
+                     said(2, theo, "I can take Larkspur at 7", at(8, 15)), said(3, nil, "Thank you. It’s on your calendar, and Marcus knows.", at(8, 15)),
+                     said(4, lena, "I’ll load the van Wednesday night then", at(8, 16))]
+        let mine = said(5, alex, page == "PhEditMsg" ? "The big one. The hotel boxes dont fit." : "The big one. The hotel boxes don’t fit in the other.", at(8, 20))
+        if ["PhEditMsg", "PhMsgMine"].contains(page) { today.append(mine) }
+        let unsent = TeamChatPendingSend(clientId: "k1", channelId: channel, threadRootId: nil, body: "The big van, please", mentions: [], mentionsAgent: false, attachments: [], createdAt: at(8, 20))
+        fill(today, reactions: react(held, "👍", [alex, lena]), replies: 3, pending: page == "PhNotSent" ? [unsent] : [], draft: page == "PhMention" ? "The vases can go with @" : "",
+             files: page == "PhTeamFiles" ? [TeamChatAttachment(path: "a/b/c.jpg", name: "Van shelf.jpg", size: 200_000, type: "image/jpeg")] : [])
+        if page == "PhEditMsg" { model.beginEdit(mine); model.draft = "The big one. The hotel boxes don’t fit." }
+        return model
+    }
+
+    static func shopThread() -> TeamChatConversationModel {
+        fillShop()
+        let start = said(4, lena, "I’ll load the van Wednesday night then", at(8, 16))
+        let model = TeamChatConversationModel(channelId: deliveries, threadRootId: start.id, store: .shared)
+        let replies = [said(21, theo, "Big van or the small one?", at(8, 19), thread: start.id), said(22, alex, "The big one. The hotel boxes don’t fit in the other.", at(8, 20), thread: start.id),
+                       said(23, theo, "Big it is. Keys are in the drawer.", at(8, 21), thread: start.id)]
+        model.loadFixture(TeamChatMessagesResponse(messages: replies, threads: nil, reactions: [lena, theo].map { TeamChatReaction(messageId: replies[2].id, memberId: $0, emoji: "👍", active: true) }, root: start), typing: "Lena is typing…")
+        return model
+    }
+
+    /// The design's pages of team chat.
+    @MainActor static let pages: [String: [AppRoute]] = {
+        let channel = AppRoute.team(.channel(id: deliveries, focus: nil))
+        var all: [String: [AppRoute]] = ["PhTeam": [.team(.list)], "PhNewMsg": [.team(.list)], "PhNewChan": [.team(.list)], "PhTeamNone": [.team(.list)],
+            "PhThread": [.team(.thread(channelId: deliveries, rootId: "e1000000-0000-4000-8000-000000000004", focus: nil))],
+            "PhTeamFrom": [.team(.channel(id: deliveries, focus: "e1000000-0000-4000-8000-000000000042"))],
+            "PhChanNew": [.team(.channel(id: easter, focus: nil))], "PhChanOld": [.team(.channel(id: christmas, focus: nil))]]
+        for id in ["PhTeamChat", "PhMention", "PhMsgHold", "PhMsgMine", "PhReact", "PhMsgDelete", "PhEditMsg", "PhBell", "PhTeamAdd", "PhTeamFiles", "PhNotSent"] { all[id] = [channel] }
+        return all
+    }()
 }
 #endif

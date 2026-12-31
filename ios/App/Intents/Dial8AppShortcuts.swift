@@ -27,6 +27,12 @@ struct Dial8AppShortcuts: AppShortcutsProvider {
                 "Record with \(.applicationName)"
             ],
             shortTitle: "Start Capture",
+            systemImageName: "record.circle"
+        )
+        AppShortcut(
+            intent: TalkIntent(),
+            phrases: ["Talk with my agent in \(.applicationName)", "Talk to \(.applicationName)"],
+            shortTitle: "Talk with your agent",
             systemImageName: "waveform"
         )
     }

@@ -9,6 +9,9 @@ struct ReviewsPages: View {
     let route: ReviewsRoute
 
     var body: some View {
-        NIPage("Reviews") { NIEmpty(title: "This page isn’t built yet.") }
+        switch route {
+        case .list: ReviewsPage()
+        case .change(let repo, let number): ChangePage(repo: repo, number: number)
+        }
     }
 }

@@ -15,42 +15,86 @@ import UniformTypeIdentifiers
 struct iOSTeamChatComposer: View {
     @ObservedObject var model: TeamChatConversationModel
     let placeholder: String
+    /// Told to the agent when Talk is pressed here.
+    let context: String
 
     @State private var photoItems: [PhotosPickerItem] = []
     @State private var showingPhotos = false
     @State private var showingFiles = false
+    @State private var showingNotes = false
+    @State private var adding = false
+    /// Files on their way up, by name: the model only counts them.
+    @State private var goingUp: [String] = []
+    /// Taken off while still going up: they go as soon as they land.
+    @State private var unwanted: [String] = []
     @FocusState private var focused: Bool
-    @Environment(\.colorScheme) private var colorScheme
+    @StateObject private var dictation = ChatDictationService()
+    @ObservedObject private var recording = iOSRecordingService.shared
+    @ObservedObject private var call = AgentCall.shared
 
-    private var cardFill: Color {
-        colorScheme == .dark ? Color(UIColor(red: 0.141, green: 0.141, blue: 0.149, alpha: 1)) : Color(.secondarySystemBackground)
-    }
+    private var hasWords: Bool { !model.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    private var showsSend: Bool { hasWords || model.editing != nil || (!model.attachments.isEmpty && model.uploading == 0) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: 8) {
             let candidates = model.mentionCandidates
             if !candidates.isEmpty { mentionPicker(candidates) }
             if let line = model.typingLine {
-                Text(line)
-                    .font(.system(size: 13))
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 20)
-                    .padding(.bottom, 4)
+                Text(line.replacingOccurrences(of: "…", with: "")).ni(.caption).foregroundStyle(NI.quiet).padding(.horizontal, 6)
                     .transition(.opacity)
             }
-            if !model.canPost {
-                Text("This channel is archived.")
-                    .font(.system(size: 14))
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 14)
+            if let problem = dictation.errorMessage { Text(problem).ni(.caption).foregroundStyle(NI.quiet).padding(.horizontal, 6) }
+            if call.isOn {
+                // During a talk with the agent its bar is here, and what is typed still goes to the channel.
+                NIDock(ask: NIAsk(placeholder: placeholder, context: context, talk: false, plus: false, submit: { words in
+                    model.draft = words
+                    guard model.canSend else { return false }
+                    model.send()
+                    return true
+                }))
+                .padding(.horizontal, -14)
             } else {
-                card
+                iOSTeamCallBar()
+                if recording.hasActiveSession { RecordingBar() }
+                box
             }
         }
-        // Its own ground: the typing line and the card never sit over the messages scrolling under them.
-        .background(TeamChatStyle.background.ignoresSafeArea(edges: .bottom))
+        .padding(.horizontal, 14)
+        .padding(.top, 8)
+        .padding(.bottom, call.isOn ? 0 : focused ? 8 : -8)
+        // Its own ground: the box never sits over the messages scrolling under it.
+        .background(NI.background.ignoresSafeArea(edges: .bottom))
         .animation(.easeOut(duration: 0.15), value: model.typingLine)
+        .onAppear {
+            let model = model
+            dictation.onFinalText = { [weak model] heard in
+                guard let model else { return }
+                model.draft = model.draft.isEmpty ? heard : model.draft + " " + heard
+            }
+            #if DEBUG
+            if PreviewServer.value("-previewPage") == "PhTeamFiles" { goingUp = ["Route, Thursday.pdf"] }
+            if PreviewServer.value("-previewPage") == "PhTeamAdd" { adding = true }
+            #endif
+        }
+        .onDisappear { dictation.stop() }
+        .onChange(of: model.editing?.id) { _, id in if id != nil { focused = true } }
+        .onChange(of: model.attachments) { old, now in
+            for landed in now where !old.contains(landed) {
+                if let at = goingUp.firstIndex(of: landed.name) { goingUp.remove(at: at) }
+                if let at = unwanted.firstIndex(of: landed.name) { unwanted.remove(at: at); model.removeAttachment(landed) }
+            }
+        }
+        .onChange(of: model.uploading) { _, count in if count == 0 { goingUp = []; unwanted = [] } }
+        .sheet(isPresented: $adding) {
+            NISheet {
+                NISheetRow(icon: "image", title: "Choose photos") { leave { showingPhotos = true } }
+                NISheetRow(icon: "paperclip", title: "Attach a file") { leave { showingFiles = true } }
+                NISheetRow(icon: "scroll-text", title: "Add a meeting’s notes") { leave { showingNotes = true } }
+            }
+        }
+        .sheet(isPresented: $showingNotes) {
+            TeamChatNotesSheet { name, data in attach(data, name: name, type: "text/markdown") }
+        }
         .photosPicker(isPresented: $showingPhotos, selection: $photoItems, maxSelectionCount: TeamChatFiles.maxFiles, matching: .images)
         .onChange(of: photoItems) { _, items in
             guard !items.isEmpty else { return }
@@ -63,99 +107,102 @@ struct iOSTeamChatComposer: View {
         }
     }
 
-    private var card: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            if let editing = model.editing {
-                HStack {
-                    Label("Editing your message", systemImage: "pencil").font(.system(size: 13, weight: .medium)).foregroundStyle(.secondary)
-                    Spacer()
-                    Button("Cancel") { model.cancelEdit() }.font(.system(size: 13, weight: .semibold))
-                }
-                .padding(.horizontal, 16)
-                .padding(.top, 10)
-                .id(editing.id)
-            }
-            if !model.attachments.isEmpty || model.uploading > 0 { attachmentChips }
-            TextField(placeholder, text: $model.draft, axis: .vertical)
-                .font(.body)
-                .lineLimit(1...6)
-                .textFieldStyle(.plain)
-                .focused($focused)
-                .padding(.horizontal, 16)
-                .padding(.top, 12)
-                .padding(.bottom, 4)
-            HStack(spacing: 4) {
-                if model.editing == nil {
-                    Menu {
-                        Button { showingPhotos = true } label: { Label("Photos", systemImage: "photo.on.rectangle") }
-                        Button { showingFiles = true } label: { Label("Files", systemImage: "folder") }
-                    } label: {
-                        Image(systemName: "paperclip")
-                            .font(.system(size: 18))
-                            .foregroundStyle(.secondary)
-                            .frame(width: 40, height: 40)
-                    }
-                    .accessibilityLabel("Attach")
-                }
-                Button {
-                    model.draft = model.draft.isEmpty || model.draft.hasSuffix(" ") || model.draft.hasSuffix("\n") ? model.draft + "@" : model.draft + " @"
-                    focused = true
-                } label: {
-                    Image(systemName: "at")
-                        .font(.system(size: 18))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 40, height: 40)
-                }
-                .accessibilityLabel("Mention someone")
-                Spacer()
-                Button {
-                    model.send()
-                } label: {
-                    Image(systemName: model.editing == nil ? "arrow.up" : "checkmark")
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(model.canSend ? Color(.systemBackground) : Color.secondary)
-                        .frame(width: 34, height: 34)
-                        .background(Circle().fill(model.canSend ? Color.primary : Color(.tertiarySystemFill)))
-                }
-                .disabled(!model.canSend)
-                .accessibilityLabel(model.editing == nil ? "Send" : "Save edit")
-            }
-            .padding(.horizontal, 8)
-            .padding(.bottom, 6)
-            // Monochrome like the chat's composer: the accent is kept for mentions.
-            .tint(Color.secondary)
+    /// Closes the sheet first: one can be up at a time.
+    private func leave(_ then: @escaping () -> Void) {
+        adding = false
+        Task {
+            try? await Task.sleep(for: .milliseconds(350))
+            then()
         }
-        .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(cardFill))
-        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(Color(.separator).opacity(0.35), lineWidth: 0.5))
-        .padding(.horizontal, 12)
-        .padding(.bottom, 8)
     }
 
-    private var attachmentChips: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
-                ForEach(model.attachments, id: \.path) { a in
-                    HStack(spacing: 5) {
-                        Image(systemName: a.isImage ? "photo" : "doc").font(.system(size: 11)).foregroundStyle(.secondary)
-                        Text(a.name).font(.caption).lineLimit(1).foregroundStyle(.primary)
-                        Button { model.removeAttachment(a) } label: {
-                            Image(systemName: "xmark").font(.system(size: 9, weight: .semibold)).foregroundStyle(.secondary)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Remove \(a.name)")
-                    }
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 6)
-                    .background(Color(.tertiarySystemFill), in: Capsule())
+    private var box: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if model.editing != nil {
+                HStack(spacing: 8) {
+                    NIIcon("pencil", size: 16)
+                    Text("Changing your message").ni(.small)
+                    Spacer()
+                    Button("Cancel") { model.cancelEdit() }.font(.ni(14, .semibold)).foregroundStyle(NI.foreground)
+                        .frame(minHeight: 44).contentShape(Rectangle())
                 }
-                if model.uploading > 0 {
-                    HStack(spacing: 6) {
-                        ProgressView().controlSize(.mini)
-                        Text(model.uploading == 1 ? "Uploading…" : "Uploading \(model.uploading)…").font(.caption).foregroundStyle(.secondary)
+                .foregroundStyle(NI.quiet)
+                .padding(.horizontal, 18)
+                .padding(.bottom, -8)
+            } else if !model.attachments.isEmpty || !goingUp.isEmpty {
+                chips
+            }
+            HStack(alignment: .bottom, spacing: 0) {
+                if model.editing == nil {
+                    NIRoundButton(icon: "plus", label: "Add a photo, a file or notes", floating: false) { adding = true }.padding(.bottom, 5)
+                } else {
+                    // A sent message's files can't be changed.
+                    Color.clear.frame(width: 12, height: 44)
+                }
+                TextField("", text: $model.draft, prompt: Text(prompt).foregroundStyle(NI.quiet), axis: .vertical)
+                    .font(.ni(16)).foregroundStyle(NI.foreground).lineLimit(1...6)
+                    .focused($focused)
+                    .padding(.vertical, 16).padding(.horizontal, 2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityLabel(placeholder)
+                trailing.padding(.bottom, 6)
+            }
+            .padding(.leading, 4).padding(.trailing, 6)
+            .frame(minHeight: 54)
+        }
+        .niRaised(RoundedRectangle(cornerRadius: 27, style: .continuous))
+        .overlay { if focused { RoundedRectangle(cornerRadius: 28, style: .continuous).inset(by: -1).stroke(NI.agent, lineWidth: 2) } }
+    }
+
+    private var prompt: String {
+        guard dictation.isListening else { return placeholder }
+        return dictation.interimText.isEmpty ? "Listening" : dictation.interimText
+    }
+
+    @ViewBuilder private var trailing: some View {
+        if showsSend {
+            Button { dictation.stop(); model.send() } label: {
+                NIIcon(model.editing == nil ? "arrow-up" : "check", size: 21).foregroundStyle(NI.onPrimary)
+                    .frame(width: 42, height: 42).background(NI.primary, in: Circle())
+            }
+            .buttonStyle(.niPress)
+            .disabled(!model.canSend)
+            .opacity(model.canSend ? 1 : 0.4)
+            .accessibilityLabel(model.editing == nil ? "Send" : "Save")
+            .accessibilityHint(model.uploading > 0 ? "Waits for the file" : "")
+        } else {
+            HStack(spacing: 0) {
+                Button { dictation.isListening ? dictation.stop() : dictation.start() } label: {
+                    NIIcon("mic", size: 21).foregroundStyle(dictation.isListening ? NI.recordRed : NI.foreground).frame(width: 42, height: 42)
+                }
+                .buttonStyle(.niPress)
+                .disabled(recording.hasActiveSession)
+                .opacity(recording.hasActiveSession ? 0.35 : 1)
+                .accessibilityLabel(dictation.isListening ? "Stop dictating" : "Dictate")
+                Button { dictation.stop(); call.start(about: context) } label: {
+                    HStack(spacing: 8) { NIWave(); Text("Talk").font(.ni(15, .semibold)).fixedSize() }
+                        .foregroundStyle(NI.onPrimary)
+                        .padding(.leading, 14).padding(.trailing, 17)
+                        .frame(height: 42).background(NI.primary, in: Capsule())
+                }
+                .buttonStyle(.niPress)
+                .accessibilityLabel("Talk with your agent")
+            }
+        }
+    }
+
+    private var chips: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(model.attachments, id: \.path) { a in
+                    chip(a.name) { NIIcon(a.isImage ? "image" : "file-text", size: 16) } remove: { model.removeAttachment(a) }
+                }
+                ForEach(Array(goingUp.enumerated()), id: \.offset) { at, name in
+                    chip(name) { ProgressView().controlSize(.small).tint(NI.foreground) } remove: {
+                        goingUp.remove(at: at)
+                        unwanted.append(name)
                     }
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 6)
-                    .background(Color(.tertiarySystemFill), in: Capsule())
+                    .accessibilityValue("Still going up")
                 }
             }
             .padding(.horizontal, 12)
@@ -163,39 +210,54 @@ struct iOSTeamChatComposer: View {
         }
     }
 
+    private func chip(_ name: String, @ViewBuilder lead: () -> some View, remove: @escaping () -> Void) -> some View {
+        HStack(spacing: 6) {
+            lead().frame(width: 16, height: 16)
+            Text(name).ni(.caption).lineLimit(1).truncationMode(.middle)
+            Button(action: remove) { NIIcon("x", size: 15).frame(width: 32, height: 36).contentShape(Rectangle()) }
+                .buttonStyle(.niPress)
+                .accessibilityLabel("Take off \(name)")
+        }
+        .foregroundStyle(NI.foreground)
+        .padding(.leading, 11)
+        .frame(maxWidth: 230)
+        .frame(height: 36)
+        .background(NI.tintHover, in: Capsule())
+        .fixedSize(horizontal: true, vertical: false)
+    }
+
     private func mentionPicker(_ candidates: [TeamChatPickedMention]) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(candidates.enumerated()), id: \.offset) { _, c in
-                Button {
-                    model.pick(c)
-                } label: {
-                    HStack(spacing: 10) {
+                Button { model.pick(c) } label: {
+                    HStack(spacing: 12) {
                         TeamChatAvatar(member: c.memberId.flatMap { model.store.members[$0] }, agent: c.memberId == nil, size: 28)
-                        Text(c.label).font(.system(size: 16)).foregroundStyle(.primary)
-                        if c.memberId == nil {
-                            Text("your agent").font(.system(size: 13)).foregroundStyle(.secondary)
-                        } else if c.memberId == model.me {
-                            Text("you").font(.system(size: 13)).foregroundStyle(.secondary)
-                        }
-                        Spacer()
+                        Text(c.label).ni(.bodyMedium).lineLimit(1)
+                        if c.memberId == nil { Text("Your agent").ni(.small).foregroundStyle(NI.quiet) }
+                        else if c.memberId == model.me { Text("You").ni(.small).foregroundStyle(NI.quiet) }
+                        Spacer(minLength: 0)
                     }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
+                    .foregroundStyle(NI.foreground)
+                    .padding(.horizontal, 12)
+                    .frame(minHeight: 48)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.niPress)
             }
         }
-        .padding(.vertical, 4)
-        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(TeamChatStyle.card))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color(.separator).opacity(0.35), lineWidth: 0.5))
-        .padding(.horizontal, 12)
-        .padding(.bottom, 6)
+        .padding(6)
+        .niRaised(RoundedRectangle(cornerRadius: 26, style: .continuous))
     }
 
     // MARK: Files
 
     private static let fileTypes: [UTType] = TeamChatFiles.types.keys.compactMap { UTType(filenameExtension: $0) }
+
+    private func attach(_ data: Data, name: String, type: String, width: Int? = nil, height: Int? = nil) {
+        let before = model.uploading
+        model.attach(data: data, name: name, type: type, width: width, height: height)
+        if model.uploading > before { goingUp.append(String(name.prefix(200))) }
+    }
 
     /// A photo goes as a JPEG (every screen draws it), its own size kept so it takes its room before it loads.
     private func attachPhoto(_ item: PhotosPickerItem) async {
@@ -206,7 +268,7 @@ struct iOSTeamChatComposer: View {
         let scaled = Self.fitting(image, longest: 2048)
         guard let jpeg = scaled.jpegData(compressionQuality: 0.85) else { return }
         let w = Int(scaled.size.width * scaled.scale), h = Int(scaled.size.height * scaled.scale)
-        model.attach(data: jpeg, name: "Photo.jpg", type: "image/jpeg", width: w, height: h)
+        attach(jpeg, name: "Photo.jpg", type: "image/jpeg", width: w, height: h)
     }
 
     private func attachFile(_ url: URL) {
@@ -226,7 +288,7 @@ struct iOSTeamChatComposer: View {
             w = Int(image.size.width * image.scale)
             h = Int(image.size.height * image.scale)
         }
-        model.attach(data: data, name: name, type: type, width: w, height: h)
+        attach(data, name: name, type: type, width: w, height: h)
     }
 
     private static func fitting(_ image: UIImage, longest: CGFloat) -> UIImage {
