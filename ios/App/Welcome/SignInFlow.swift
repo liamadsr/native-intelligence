@@ -194,8 +194,10 @@ private struct EmailField: View {
 
 private struct Problem: View {
     let words: String?
+    /// Right under the field it is about.
+    var near = false
     var body: some View {
-        if let words { Text(words).ni(.small).foregroundStyle(NI.Ink.red).padding(.top, 12) }
+        if let words { Text(words).ni(.small).foregroundStyle(NI.Ink.red).padding(.top, near ? 8 : 12) }
     }
 }
 
@@ -242,17 +244,28 @@ private struct SignInPage: View {
     @State private var problem: String?
     @State private var busy = false
 
+    init(path: Binding<[SignInFlow.Page]>) {
+        _path = path
+        #if DEBUG
+        if PreviewServer.value("-previewPage") == "PhSignInWrong" {
+            _email = State(initialValue: "alex@fernhillflowers.example")
+            _password = State(initialValue: "tulips26")
+            _problem = State(initialValue: "That password isn’t right. Try again, or get a link by email.")
+        }
+        #endif
+    }
+
     private var address: String { email.trimmingCharacters(in: .whitespaces) }
 
     var body: some View {
         SignInFrame(title: "Welcome back") {
             EmailField(email: $email).padding(.top, 24)
             NIField(label: "Password", text: $password, prompt: "Your password", secure: true).textContentType(.password).padding(.top, 12)
+            Problem(words: problem, near: true)
             HStack {
                 Spacer()
                 Button { path.append(.forgot) } label: { Text("Forgot password?").ni(.smallMedium).frame(minHeight: 44) }.buttonStyle(.niPress)
             }
-            Problem(words: problem).padding(.bottom, 10)
             VStack(spacing: 10) {
                 Button("Sign in") { run { try await SupabaseManager.shared.signInWithEmail(email: address, password: password) } }
                     .buttonStyle(.niPrimary).disabled(busy || !email.contains("@") || password.isEmpty)
@@ -281,7 +294,10 @@ private struct SignInPage: View {
         busy = true
         problem = nil
         Task {
-            do { try await work() } catch { problem = AppAPI.words(error) }
+            do { try await work() } catch {
+                let words = AppAPI.words(error)
+                problem = words.localizedCaseInsensitiveContains("invalid login") ? "That password isn’t right. Try again, or get a link by email." : words
+            }
             busy = false
         }
     }

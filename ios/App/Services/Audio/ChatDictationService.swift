@@ -75,6 +75,11 @@ final class ChatDictationService: ObservableObject {
     /// `start()` racing the drain) joins it rather than starting a second one.
     private var stopTask: Task<Void, Never>?
 
+    #if DEBUG
+    /// As it looks while listening, with no microphone.
+    func setPreview(interim: String) { isListening = true; interimText = interim }
+    #endif
+
     // MARK: - Lifecycle
 
     /// Open the mic and begin streaming. No-op when already listening, still

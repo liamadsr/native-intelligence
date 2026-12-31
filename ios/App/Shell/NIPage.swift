@@ -12,6 +12,8 @@ struct NIAsk {
     /// Whether the plus is there.
     var plus = true
     var submit: (@MainActor (String) async -> Bool)?
+    /// Whether `submit` also takes the photos, files and meetings on the box.
+    var takesFiles = false
 }
 
 /// The top bar: something round at its start, a title or the agent's face, round buttons at its end.

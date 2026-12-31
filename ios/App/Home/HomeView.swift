@@ -8,6 +8,7 @@ struct HomeView: View {
     @ObservedObject private var needs = NeedsYou.shared
     @ObservedObject private var account = SupabaseManager.shared
     @ObservedObject private var first = FirstTalk.shared
+    @ObservedObject private var drafts = AskDrafts.shared
 
     var body: some View {
         NIPageFrame(leading: first.isOn && call.isOn ? .none : .menu, ask: NIAsk(), tabs: !first.isOn) {
@@ -32,6 +33,7 @@ struct HomeView: View {
 
     private var face: iOSAgentOrb.Status {
         if first.isOn { return chat.isProcessing ? .working : .resting }
+        if drafts.dictating { return .listening }
         if chat.isProcessing { return .working }
         if chat.lastError != nil { return .failed }
         return needs.count > 0 ? .needs : .resting
@@ -57,7 +59,7 @@ struct Conversation: View {
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 8) {
-                    if chat.isLoadingThread { ProgressView().frame(maxWidth: .infinity).padding(.top, 24) }
+                    if chat.isLoadingThread, chat.messages.isEmpty { if today { ProgressView().frame(maxWidth: .infinity).padding(.vertical, 12) } else { ChatOpening() } }
                     lines(Array(chat.messages[..<split]))
                     if today {
                         if first.isOn { AgentWords { Text(first.spoke ? first.spokenHello : first.typedHello).ni(.body) } } else { TodayStart() }
@@ -78,6 +80,7 @@ struct Conversation: View {
             .scrollDismissesKeyboard(.interactively)
             .onChange(of: chat.messages.count) { withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo("end", anchor: .bottom) } }
             .onChange(of: chat.streamingContent) { proxy.scrollTo("end", anchor: .bottom) }
+            .onChange(of: chat.inputRequests.count) { withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo("end", anchor: .bottom) } }
             .onChange(of: call.hearing) { proxy.scrollTo("end", anchor: .bottom) }
             .task(id: call.isOn) {
                 guard call.isOn else { return }
@@ -91,9 +94,15 @@ struct Conversation: View {
     @ViewBuilder
     private func lines(_ messages: [AgentMessage]) -> some View {
         ForEach(messages) { message in
-            MessageView(message: message, pieces: chat.pieces[message.id] ?? [], photos: chat.photos[message.id] ?? [])
+            MessageView(message: message, pieces: chat.pieces[message.id] ?? [], photos: chat.photos[message.id] ?? [], asked: message.role == .assistant ? asked(before: message) : nil)
             ForEach(talks(after: message)) { TalkFold(talk: $0) }
         }
+    }
+
+    /// What the person said last before this answer.
+    private func asked(before message: AgentMessage) -> String? {
+        guard let at = chat.messages.firstIndex(where: { $0.id == message.id }) else { return nil }
+        return chat.messages[..<at].last { $0.role == .user }?.content
     }
 
     private func talks(after message: AgentMessage) -> [PastTalk] {
@@ -113,14 +122,20 @@ struct Conversation: View {
         }
         ForEach(chat.inputRequests) { AskedQuestion(request: $0, chat: chat) }
         if let problem = chat.lastError, signal.online {
-            NICardFrame {
-                Text(problem).ni(.body)
-                HStack(spacing: 8) {
-                    Button("Close") { chat.clearError() }.buttonStyle(.niCard(.second))
-                    Button("Try again") { chat.retryLastMessage() }.buttonStyle(.niCard(.primary))
+            HStack(spacing: 12) {
+                NIIcon("triangle-alert", size: 20).foregroundStyle(NI.Ink.amber)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("I couldn’t answer that").ni(.head)
+                    Text(problem).ni(.small).foregroundStyle(NI.quiet)
                 }
-                .padding(.top, 14)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Button("Try again") { chat.retryLastMessage() }.buttonStyle(.niSmall())
             }
+            .foregroundStyle(NI.foreground)
+            .padding(.vertical, 12)
+            .padding(.horizontal, 14)
+            .background(NI.muted, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .padding(.top, 4)
         }
         if today, !signal.online {
             NIFold(icon: "cloud-off", title: "No signal", detail: "You can still record, and read what’s here. The rest goes out when you’re back.")
@@ -333,6 +348,78 @@ private struct TalkFold: View {
     }
 }
 
+/// The shape of a conversation, while it comes.
+private struct ChatOpening: View {
+    @Environment(\.accessibilityReduceMotion) private var still
+    @State private var bright = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            words([1], mine: true)
+            words([0.96, 0.7], mine: false)
+            words([1], mine: true)
+            words([0.9, 0.98, 0.44], mine: false)
+        }
+        .opacity(bright ? 1 : 0.55)
+        .onAppear { if !still { withAnimation(.easeInOut(duration: 1.3).repeatForever(autoreverses: true)) { bright = true } } }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Opening the chat")
+    }
+
+    private func words(_ lines: [CGFloat], mine: Bool) -> some View {
+        let width: CGFloat = mine ? 150 : 232
+        return VStack(alignment: .leading, spacing: 6) {
+            ForEach(Array(lines.enumerated()), id: \.offset) { _, part in Capsule().fill(NI.tintActive).frame(width: width * part, height: 12) }
+        }
+        .frame(width: width, alignment: .leading)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 16)
+        .background(mine ? NI.ownWords : NI.muted, in: NIBubbleShape(mine: mine))
+        .frame(maxWidth: .infinity, alignment: mine ? .trailing : .leading)
+    }
+}
+
+/// A long answer, to read, copy or share.
+struct AnswerPage: View {
+    let answer: LongAnswer
+    let at: Date
+    @ObservedObject private var needs = NeedsYou.shared
+
+    private var whole: String { ChatReplyText.strippingComments([answer.opening, answer.rest].compactMap(\.self).joined(separator: "\n\n")) }
+
+    var body: some View {
+        NIPageFrame(leading: .back, ask: NIAsk(placeholder: "Ask, or change it", context: "The person is reading your answer titled “\(answer.title)”, given \(at.formatted(date: .abbreviated, time: .shortened)).")) {
+            EmptyView()
+        } trailing: {
+            NIRoundButton(icon: "copy", label: "Copy") { UIPasteboard.general.string = whole; Toasts.shared.show("Copied") }
+            ShareLink(item: "\(answer.title)\n\n\(whole)") {
+                NIIcon("share", size: 21).foregroundStyle(NI.foreground).frame(width: 44, height: 44).niRaised(Circle())
+            }
+            .buttonStyle(.niPress)
+            .accessibilityLabel("Share")
+        } content: {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(answer.title).ni(.big).accessibilityAddTraits(.isHeader)
+                    Text("\(needs.agentName ?? "Your agent") wrote this \(when)").ni(.sub).foregroundStyle(NI.quiet).padding(.top, 4).padding(.bottom, 22)
+                    ReplyWords(text: ChatReplyText.strippingComments(answer.rest), lead: true)
+                }
+                .foregroundStyle(NI.foreground)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 20)
+                .padding(.vertical, 10)
+            }
+            .scrollIndicators(.hidden)
+        }
+    }
+
+    private var when: String {
+        if Calendar.current.isDateInToday(at) { return "today" }
+        if Calendar.current.isDateInYesterday(at) { return "yesterday" }
+        return "on " + at.formatted(.dateTime.month(.wide).day())
+    }
+}
+
 /// A chat from before, by itself. It can be gone on with.
 struct EarlierChatPage: View {
     let id: UUID
@@ -340,12 +427,18 @@ struct EarlierChatPage: View {
     @StateObject private var chat = iOSEveChatViewModel()
 
     var body: some View {
-        NIPageFrame(leading: .back, ask: NIAsk(talk: false, plus: false, submit: { words in
-            do { try await chat.say(words); return true }
+        NIPageFrame(leading: .back, ask: NIAsk(placeholder: chat.inputRequests.isEmpty ? "Message" : "Or say it your way",
+                                                context: "The person has the earlier chat “\(title)” (conversation \(id.uuidString.lowercased())) open.", submit: { words in
+            do { try await chat.say(words, about: ChatTray.shared.context(nil), files: ChatTray.shared.ready); return true }
             catch { Toasts.shared.show(AppAPI.words(error)); return false }
-        })) { NIBarTitle(title) } trailing: { EmptyView() } content: {
+        }, takesFiles: true)) { NIBarTitle(title) } trailing: { EmptyView() } content: {
             Conversation(chat: chat)
         }
-        .task { if chat.currentSessionId == nil { await chat.loadSession(id) } }
+        .task {
+            #if DEBUG
+            if PreviewServer.on, let page = PreviewServer.value("-previewPage") { return chat.showPreview(page) }
+            #endif
+            if chat.currentSessionId == nil { await chat.loadSession(id) }
+        }
     }
 }

@@ -6,6 +6,7 @@ struct SearchPage: View {
     @State private var found: [Hit] = []
     @State private var state = Loading.idle
     @FocusState private var typing: Bool
+    @ObservedObject private var needs = NeedsYou.shared
     @Environment(\.dismiss) private var dismiss
 
     private enum Loading: Equatable { case idle, looking, done, failed(String) }
@@ -15,6 +16,8 @@ struct SearchPage: View {
         let title: String
         let detail: String
         let section: NISection
+        /// Instead of the section's, for things that have no section.
+        var icon: String?
         let route: AppRoute?
         let score: Double
     }
@@ -42,7 +45,7 @@ struct SearchPage: View {
                 }
                 .padding(.leading, 16).padding(.trailing, 6).frame(minHeight: 48)
                 .niRaised(Capsule())
-                Button("Cancel") { dismiss() }.font(.ni(16)).foregroundStyle(NI.foreground).frame(minHeight: 44).buttonStyle(.niPress)
+                Button("Cancel") { dismiss() }.font(.ni(16, .medium)).foregroundStyle(NI.foreground).frame(minHeight: 44).buttonStyle(.niPress)
             }
             .padding(.horizontal, 16)
             .padding(.bottom, 8)
@@ -53,7 +56,7 @@ struct SearchPage: View {
         .toolbar(.hidden, for: .navigationBar)
         .onAppear {
             #if DEBUG
-            if PreviewServer.on { return words = "peonies" }
+            if PreviewServer.on { return words = PreviewServer.value("-previewPage") == "PhSearchNone" ? "dahlias" : "peonies" }
             #endif
             typing = true
         }
@@ -70,15 +73,37 @@ struct SearchPage: View {
             case .looking: if found.isEmpty { ProgressView().frame(maxWidth: .infinity).padding(.top, 40) } else { list }
             case .failed(let problem): NILoadFailed(message: problem) { Task { await look() } }
             case .done:
-                if found.isEmpty { NIEmpty(title: "Nothing by that name", detail: "Ask it as a question, below.") } else { list }
+                if found.isEmpty { nothing } else { list }
             }
+    }
+
+    private var asked: String { words.trimmingCharacters(in: .whitespaces) }
+
+    private var nothing: some View {
+        VStack(spacing: 4) {
+            Text("Nothing with “\(asked)”").ni(.title).multilineTextAlignment(.center)
+            Text("Not in mail, meetings, files, people or to-dos.").ni(.sub).foregroundStyle(NI.quiet).multilineTextAlignment(.center).frame(maxWidth: 260)
+            Button { Task { _ = await AskAnywhere.shared.send("Find \(asked)", context: "The person searched the app for “\(asked)” and nothing came up.") } } label: {
+                HStack(spacing: 14) {
+                    iOSAgentOrb(status: .resting, size: 28).frame(width: 34, height: 34)
+                    Text("Ask \(needs.agentName ?? "your agent") to find \(asked)").ni(.bodyStrong).multilineTextAlignment(.leading)
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 14).padding(.vertical, 14).frame(minHeight: 64)
+                .niRaised(RoundedRectangle(cornerRadius: 24, style: .continuous))
+            }
+            .buttonStyle(.niPress)
+            .padding(.top, 26)
+        }
+        .foregroundStyle(NI.foreground)
+        .padding(.top, 150)
     }
 
     @ViewBuilder private var list: some View {
         NIListHead("Found in", count: found.count)
         ForEach(found) { hit in
             Button { if let route = hit.route { AppRouter.shared.open(route) } } label: {
-                NIRow(title: hit.title, detail: Text(hit.detail), lead: { NISectionIcon(hit.section, size: 21) }) { if hit.route != nil { NIChevron() } }
+                NIRow(title: hit.title, detail: Text(hit.detail), lead: { if let icon = hit.icon { NIIcon(icon, size: 21).foregroundStyle(NI.foreground) } else { NISectionIcon(hit.section, size: 21) } }) { if hit.route != nil { NIChevron() } }
             }
             .buttonStyle(.niPress)
             .disabled(hit.route == nil)
@@ -125,6 +150,6 @@ struct SearchPage: View {
         case "agent": made = (words("description") ?? "Agent", .agents, nil)
         default: made = (kind.replacingOccurrences(of: "_", with: " ").capitalized + ", on the computer", .home, nil)
         }
-        return Hit(id: "\(kind):\(id)", title: title, detail: made.0, section: made.1, route: made.2, score: row["score"] as? Double ?? 0)
+        return Hit(id: "\(kind):\(id)", title: title, detail: made.0, section: made.1, icon: ["capture": "audio-lines", "conversation": "message-circle"][kind], route: made.2, score: row["score"] as? Double ?? 0)
     }
 }

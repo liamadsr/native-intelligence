@@ -78,6 +78,7 @@ struct AppPages: View {
         case .menu: MenuPage()
         case .search: SearchPage()
         case .earlierChat(let id, let title): EarlierChatPage(id: id, title: title)
+        case .answer(let answer, let at): AnswerPage(answer: answer, at: at)
         case .agents(let route): AgentsPages(route: route)
         case .todo(let route): TodoPages(route: route)
         case .captures(let route): CapturesPages(route: route)

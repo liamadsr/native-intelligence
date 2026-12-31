@@ -203,7 +203,7 @@ final class AgentCall: ObservableObject {
     @discardableResult
     private func tell(_ words: String, spoken: Bool) async -> Bool {
         phase = .thinking
-        let context = about
+        let context = ChatTray.shared.context(about)
         about = nil
         // What was shown to it during the call goes with the words about it.
         for _ in 0..<100 where ChatTray.shared.uploading { try? await Task.sleep(for: .milliseconds(100)) }

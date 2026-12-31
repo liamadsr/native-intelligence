@@ -76,6 +76,11 @@ class iOSRecordingService: ObservableObject {
     /// note won't be auto-summarized.
     @Published private(set) var captureCreateFailed = false
 
+    #if DEBUG
+    /// As it looks while recording, with no microphone.
+    func setPreview(seconds: TimeInterval) { state = .recording; elapsedSeconds = seconds }
+    #endif
+
     var isRecording: Bool { state == .recording }
     var isPaused: Bool { state == .paused }
 

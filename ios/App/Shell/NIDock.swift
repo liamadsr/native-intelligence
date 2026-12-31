@@ -6,10 +6,12 @@ struct NIDock: View {
     let ask: NIAsk?
     var tabs = false
     @ObservedObject private var call = AgentCall.shared
+    @ObservedObject private var recording = iOSRecordingService.shared
     @FocusState private var typing: Bool
 
     var body: some View {
         VStack(spacing: 10) {
+            if recording.hasActiveSession { RecordingBar() }
             if let ask {
                 if call.isOn, ask.talk {
                     AgentCallBar(ask: ask, typing: $typing)
@@ -49,14 +51,18 @@ struct NIAskBox: View {
     @ObservedObject private var drafts = AskDrafts.shared
     @ObservedObject private var tray = ChatTray.shared
     #if DEBUG
-    @State private var showingPlus = PreviewServer.value("-previewPage") == "PhAdd"
+    @State private var showingPlus = ["PhAdd", "PhAddMeeting"].contains(PreviewServer.value("-previewPage"))
     #else
     @State private var showingPlus = false
     #endif
 
     /// Files go to the agent; where the words go to a person, they don't show.
-    private var files: [ChatTray.Item] { ask.submit == nil || inCall ? tray.items : [] }
+    private var files: [ChatTray.Item] { ask.submit == nil || ask.takesFiles || inCall ? tray.items : [] }
     private var canSend: Bool { !words.isEmpty || files.contains { $0.file != nil } }
+
+    /// Before this dictation began, to go back to when it is thrown away.
+    @State private var kept = ""
+    @State private var thrown = false
 
     private var words: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
 
@@ -67,6 +73,7 @@ struct NIAskBox: View {
             }
             VStack(alignment: .leading, spacing: 0) {
             if !files.isEmpty { TrayRow(items: files).padding(.top, 10).padding(.horizontal, 8) }
+            if dictation.isListening { heard } else {
             HStack(alignment: .bottom, spacing: 0) {
                 if ask.plus {
                     NIRoundButton(icon: "plus", label: "Add a photo, a file or a recording", floating: false) { showingPlus = true }
@@ -86,6 +93,7 @@ struct NIAskBox: View {
                 trailing.padding(.bottom, 6)
             }
             }
+            }
             .padding(.leading, 4)
             .padding(.trailing, 6)
             .frame(minHeight: 54)
@@ -93,7 +101,10 @@ struct NIAskBox: View {
             .overlay { if typing.wrappedValue { RoundedRectangle(cornerRadius: 28, style: .continuous).inset(by: -1).stroke(NI.agent, lineWidth: 2) } }
         }
         .onAppear {
-            dictation.onFinalText = { heard in text = text.isEmpty ? heard : text + " " + heard }
+            dictation.onFinalText = { heard in if !thrown { text = text.isEmpty ? heard : text + " " + heard } }
+            #if DEBUG
+            if PreviewServer.value("-previewPage") == "PhChatDictate" { text = "Remind me to call Priya"; dictation.setPreview(interim: "about the prices before") }
+            #endif
         }
         .onDisappear { dictation.stop() }
         .onChange(of: drafts.offered) { _, offered in
@@ -105,10 +116,43 @@ struct NIAskBox: View {
         .sheet(isPresented: $showingPlus) { PlusSheet() }
     }
 
-    /// While it listens, the box shows the words as they come.
-    private var prompt: String {
-        guard dictation.isListening else { return ask.placeholder }
-        return dictation.interimText.isEmpty ? "Listening" : dictation.interimText
+    private var prompt: String { files.contains { $0.meeting != nil } ? "Ask about it" : ask.placeholder }
+
+    /// While it listens, the box grows with the words as they come: gray until they are sure.
+    private var heard: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Group {
+                if text.isEmpty, dictation.interimText.isEmpty { Text("Listening").foregroundStyle(NI.quiet) }
+                else { Text(text) + Text((text.isEmpty ? "" : " ") + dictation.interimText).foregroundStyle(NI.quiet) }
+            }
+            .ni(.lead)
+            .foregroundStyle(NI.foreground)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.top, 14).padding(.horizontal, 14).padding(.bottom, 2)
+            HStack(spacing: 6) {
+                NIRoundButton(icon: "x", label: "Throw it away", floating: false) { thrown = true; dictation.stop(); text = kept }
+                NIWave(height: 14, bars: 18).foregroundStyle(NI.quiet).frame(maxWidth: .infinity)
+                Button { dictation.stop(); typing.wrappedValue = true } label: {
+                    RoundedRectangle(cornerRadius: 2.5).fill(NI.foreground).frame(width: 14, height: 14)
+                        .frame(width: 42, height: 42).background(NI.tintActive, in: Circle())
+                }
+                .buttonStyle(.niPress).accessibilityLabel("Stop and check it")
+                Button {
+                    dictation.stop()
+                    Task {
+                        // The last words arrive while it stops.
+                        for _ in 0..<40 where dictation.isListening { try? await Task.sleep(for: .milliseconds(100)) }
+                        send()
+                    }
+                } label: {
+                    NIIcon("arrow-up", size: 21).foregroundStyle(NI.onPrimary).frame(width: 42, height: 42).background(NI.primary, in: Circle())
+                }
+                .buttonStyle(.niPress).accessibilityLabel("Send")
+            }
+            .padding(.vertical, 6)
+        }
+        .onAppear { drafts.dictating = true }
+        .onDisappear { drafts.dictating = false }
     }
 
     @ViewBuilder private var trailing: some View {
@@ -124,15 +168,15 @@ struct NIAskBox: View {
             .accessibilityLabel("Send")
         } else if !inCall {
             HStack(spacing: 0) {
-                Button { dictation.isListening ? dictation.stop() : dictation.start() } label: {
+                Button { kept = text; thrown = false; dictation.start() } label: {
                     NIIcon("mic", size: 21)
-                        .foregroundStyle(dictation.isListening ? NI.recordRed : NI.foreground)
+                        .foregroundStyle(NI.foreground)
                         .frame(width: 42, height: 42)
                 }
                 .buttonStyle(.niPress)
                 .disabled(recording.hasActiveSession)
-                .opacity(recording.hasActiveSession ? 0.35 : 1)
-                .accessibilityLabel(dictation.isListening ? "Stop dictating" : "Dictate")
+                .opacity(recording.hasActiveSession ? 0.38 : 1)
+                .accessibilityLabel("Dictate")
                 if ask.talk {
                     Button { dictation.stop(); AgentCall.shared.start(about: ask.context) } label: {
                         HStack(spacing: 8) {
@@ -146,7 +190,10 @@ struct NIAskBox: View {
                         .background(NI.primary, in: Capsule())
                     }
                     .buttonStyle(.niPress)
+                    .disabled(recording.hasActiveSession)
+                    .opacity(recording.hasActiveSession ? 0.38 : 1)
                     .accessibilityLabel("Talk with your agent")
+                    .accessibilityHint(recording.hasActiveSession ? "The recording has the microphone" : "")
                 }
             }
         }
@@ -161,9 +208,9 @@ struct NIAskBox: View {
         Task {
             let took: Bool
             if let submit = ask.submit { took = await submit(words) }
-            else { took = await AskAnywhere.shared.send(words, context: ask.context, files: going) }
+            else { took = await AskAnywhere.shared.send(words, context: inCall ? ask.context : tray.context(ask.context), files: going) }
             // During a call the call takes the files itself, with the words.
-            if took { text = ""; if ask.submit == nil { tray.sent(going) } }
+            if took { text = ""; if ask.submit == nil || ask.takesFiles { tray.sent(going) } }
             sending = false
         }
     }
@@ -177,6 +224,18 @@ private struct TrayRow: View {
         ScrollView(.horizontal) {
             HStack(spacing: 8) {
                 ForEach(items) { item in
+                    if item.meeting != nil {
+                        HStack(spacing: 6) {
+                            NIIcon("audio-lines", size: 16)
+                            Text(item.name).font(.ni(13)).lineLimit(1).frame(maxWidth: 150).fixedSize(horizontal: true, vertical: false)
+                            Button { ChatTray.shared.remove(item.id) } label: { NIIcon("x", size: 15).frame(width: 30, height: 36).contentShape(Rectangle().inset(by: -5)) }
+                                .buttonStyle(.niPress).accessibilityLabel("Take off \(item.name)")
+                        }
+                        .foregroundStyle(NI.foreground)
+                        .padding(.leading, 11)
+                        .frame(height: 36)
+                        .background(NI.tintHover, in: Capsule())
+                    } else {
                     HStack(spacing: 8) {
                         if let image = item.image { Image(uiImage: image).resizable().scaledToFill().frame(width: 52, height: 52).clipShape(RoundedRectangle(cornerRadius: 12)) }
                         else { NIIcon("file-text", size: 20).padding(.leading, 12); Text(item.name).ni(.small).lineLimit(1).frame(maxWidth: 160) }
@@ -187,10 +246,43 @@ private struct TrayRow: View {
                     .background(NI.muted, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                     .opacity(item.file == nil ? 0.55 : 1)
                     .accessibilityValue(item.problem ?? (item.file == nil ? "Loading" : ""))
+                    }
                 }
             }
         }
         .scrollIndicators(.hidden)
+    }
+}
+
+/// A recording that goes on while the person is somewhere else in the app.
+struct RecordingBar: View {
+    @ObservedObject private var recording = iOSRecordingService.shared
+
+    static func finish() { AppRouter.shared.cover = .recording }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Button { AppRouter.shared.cover = .recording } label: {
+                HStack(spacing: 14) {
+                    Circle().fill(NI.recordRed).frame(width: 12, height: 12).padding(.leading, 8)
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(recording.isPaused ? "Paused" : "Recording").ni(.head)
+                        Text(recording.formattedDuration).ni(.caption).monospacedDigit().foregroundStyle(NI.quiet)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .foregroundStyle(NI.foreground)
+                .frame(maxHeight: .infinity)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.niPress)
+            .accessibilityHint("Opens the recording")
+            Button("Finish") { Self.finish() }.buttonStyle(.niSmall(.primary))
+        }
+        .padding(.leading, 12)
+        .padding(.trailing, 10)
+        .frame(height: 56)
+        .niRaised(Capsule())
     }
 }
 
@@ -199,6 +291,8 @@ private struct TrayRow: View {
 final class AskDrafts: ObservableObject {
     static let shared = AskDrafts()
     @Published var offered: String?
+    /// While words are dictated into the box, the agent on Home listens.
+    @Published var dictating = false
     private init() {}
 }
 

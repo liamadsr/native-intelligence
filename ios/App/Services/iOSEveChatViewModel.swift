@@ -462,6 +462,15 @@ final class iOSEveChatViewModel: ObservableObject {
 
 #if DEBUG
 extension iOSEveChatViewModel {
+    func setPreview(state page: String) {
+        isLoadingThread = page == "PhChatLoading"
+        if page == "PhChatFail" { lastError = "The connection dropped on the way." }
+        if page == "PhChatAsk", let request = EveInputRequest(["requestId": "r1", "prompt": "Which one?", "action": ["toolName": "ask_user", "input": ["questions": [[
+            "question": "Both pages are ready to change. Which one should go first?",
+            "options": [["label": "The shop page", "description": "312 people saw it in December"], ["label": "The weddings page", "description": "Nora found you there"], ["label": "You pick"]],
+        ]]]]]) { inputRequests = [request] }
+    }
+
     func setPreview(_ lines: [(AgentMessageRole, [ChatPiece])]) {
         isPreview = true
         messages = []

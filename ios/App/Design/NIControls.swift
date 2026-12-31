@@ -92,6 +92,7 @@ struct NIRoundButton: View {
 /// The four moving bars that mean "say it".
 struct NIWave: View {
     var height: CGFloat = 16
+    var bars = 4
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private let rest: [CGFloat] = [0.4, 0.9, 0.6, 0.35]
 
@@ -99,9 +100,9 @@ struct NIWave: View {
         TimelineView(.animation(minimumInterval: 1 / 20, paused: reduceMotion)) { time in
             let t = time.date.timeIntervalSinceReferenceDate
             HStack(spacing: 2.5) {
-                ForEach(0..<4, id: \.self) { i in
+                ForEach(0..<bars, id: \.self) { i in
                     let moved = 0.65 + 0.35 * sin(t * 2.1 + Double(i) * 1.9)
-                    Capsule().frame(width: 2.5, height: height * (reduceMotion ? rest[i] : moved))
+                    Capsule().frame(width: 2.5, height: height * (reduceMotion ? rest[i % 4] : moved))
                 }
             }
             .frame(height: height)

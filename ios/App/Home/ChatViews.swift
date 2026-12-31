@@ -50,6 +50,13 @@ struct ReplyWords: View {
     let text: String
     var lead = false
 
+    /// A part's name, close to the words under it. On a page of its own it is a little bigger.
+    private func heading(_ part: BlockConfiguration) -> some View {
+        part.label
+            .markdownTextStyle { FontFamily(.custom("NIInter-SemiBold")); FontSize(lead ? 18 : 16) }
+            .markdownMargin(top: lead ? 20 : 12, bottom: 3)
+    }
+
     var body: some View {
         Markdown(text)
             .markdownTextStyle {
@@ -59,7 +66,10 @@ struct ReplyWords: View {
             }
             .markdownTextStyle(\.link) { ForegroundColor(NI.selectedInk) }
             .markdownTextStyle(\.strong) { FontFamily(.custom("NIInter-SemiBold")) }
-            .markdownBlockStyle(\.paragraph) { $0.label.relativeLineSpacing(.em(0.2)).markdownMargin(top: 0, bottom: 10) }
+            .markdownBlockStyle(\.paragraph) { $0.label.relativeLineSpacing(.em(lead ? 0.28 : 0.2)).markdownMargin(top: 0, bottom: lead ? 12 : 10) }
+            .markdownBlockStyle(\.heading1) { heading($0) }
+            .markdownBlockStyle(\.heading2) { heading($0) }
+            .markdownBlockStyle(\.heading3) { heading($0) }
             .todoMarks()
             .textSelection(.enabled)
     }
@@ -69,6 +79,7 @@ struct MessageView: View {
     let message: AgentMessage
     let pieces: [ChatPiece]
     var photos: [URL] = []
+    var asked: String?
 
     var body: some View {
         if message.role == .user {
@@ -85,7 +96,7 @@ struct MessageView: View {
             }
             .frame(maxWidth: .infinity, alignment: .trailing)
         } else {
-            PiecesView(pieces: pieces.isEmpty ? [.text(message.content)] : pieces)
+            PiecesView(pieces: pieces.isEmpty ? [.text(message.content)] : pieces, asked: asked, at: message.timestamp)
                 .contextMenu {
                     if !message.content.isEmpty {
                         Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = ChatReplyText.strippingComments(message.content) }
@@ -99,17 +110,54 @@ struct MessageView: View {
 struct PiecesView: View {
     let pieces: [ChatPiece]
     var streaming = false
+    var asked: String?
+    var at = Date()
 
     var body: some View {
         ForEach(Array(pieces.enumerated()), id: \.offset) { index, piece in
             switch piece {
             case .text(let text):
                 let shown = ChatReplyText.strippingComments(text, streaming: streaming && index == pieces.count - 1).trimmingCharacters(in: .whitespacesAndNewlines)
-                if !shown.isEmpty { AgentWords { ReplyWords(text: shown) } }
+                if !streaming, let long = LongAnswer(shown, asked: asked) {
+                    if let opening = long.opening { AgentWords { ReplyWords(text: opening) } }
+                    LongAnswerCard(answer: long, at: at)
+                } else if !shown.isEmpty { AgentWords { ReplyWords(text: shown) } }
             case .card(let card):
                 ChatCardView(card: card).padding(.vertical, 4)
             }
         }
+    }
+}
+
+/// The start of a long answer. A press opens all of it.
+private struct LongAnswerCard: View {
+    let answer: LongAnswer
+    let at: Date
+
+    var body: some View {
+        Button { AppRouter.shared.open(.answer(answer, at: at)) } label: {
+            ReplyWords(text: answer.rest)
+                .allowsHitTesting(false)
+                .padding(16)
+                .frame(maxWidth: .infinity, alignment: .topLeading)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(height: 236, alignment: .top)
+                .overlay(alignment: .bottom) {
+                    HStack(spacing: 8) { NIIcon("maximize-2", size: 17); Text("Read all of it").ni(.head) }
+                        .foregroundStyle(NI.foreground)
+                        .frame(maxWidth: .infinity, minHeight: 80, alignment: .bottom)
+                        .padding(.bottom, 16)
+                        .background(LinearGradient(stops: [.init(color: NI.raise.opacity(0), location: 0), .init(color: NI.raise, location: 0.6)], startPoint: .top, endPoint: .bottom))
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+                .niRaised(RoundedRectangle(cornerRadius: 26, style: .continuous))
+        }
+        .buttonStyle(.niPress)
+        .padding(.vertical, 4)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(answer.title). A long answer.")
+        .accessibilityHint("Opens all of it")
+        .accessibilityAddTraits(.isButton)
     }
 }
 
@@ -313,65 +361,95 @@ struct ApprovalCardView: View {
     }
 }
 
-/// A question the agent asked in the middle of its work, with what can be picked. Words in the message box answer it too.
+/// A question the agent asked in the middle of its work. A press answers it, and so do words in the
+/// message box; there is nothing to submit. Something that needs a yes keeps its two buttons.
 struct AskedQuestion: View {
     let request: EveInputRequest
     @ObservedObject var chat: iOSEveChatViewModel
-    @State private var picked: [Int: String] = [:]
+    @State private var picked: [String] = []
 
     init(request: EveInputRequest, chat: iOSEveChatViewModel? = nil) {
         self.request = request
         self.chat = chat ?? ChatSessionStore.shared.general
     }
 
+    private struct Choice: Identifiable {
+        let id: String
+        let label: String
+        var detail: String?
+    }
+
+    private var questions: [(ask: String, choices: [Choice])] {
+        request.questions.map { question in
+            (question["question"] as? String ?? "", (question["options"] as? [[String: Any]] ?? []).compactMap { option in
+                (option["label"] as? String).map { Choice(id: $0, label: $0, detail: option["description"] as? String) }
+            })
+        }
+    }
+
+    /// A yes or no before something is done, rather than a question.
+    private var isYesOrNo: Bool { request.questions.isEmpty && request.options.count == 2 && request.options.allSatisfy { $0.label.count <= 14 } }
+
     var body: some View {
-        NICardFrame {
-            if request.questions.isEmpty {
-                Text(request.prompt).ni(.bodyMedium)
-                choices(request.options.map { ($0.label, $0.id) }) { _, id in answer(id, nil) }
-            } else {
-                ForEach(Array(request.questions.enumerated()), id: \.offset) { index, question in
-                    Text(question["question"] as? String ?? "").ni(.bodyMedium).padding(.top, index == 0 ? 0 : 16)
-                    let labels = (question["options"] as? [[String: Any]] ?? []).compactMap { $0["label"] as? String }
-                    choices(labels.map { ($0, $0) }, picked: picked[index]) { label, _ in
-                        picked[index] = label
-                        if request.questions.count == 1 { finish() }
+        VStack(alignment: .leading, spacing: 8) {
+            if isYesOrNo {
+                NICardFrame {
+                    Text(request.prompt).ni(.bodyMedium)
+                    let no = request.options.first { $0.isDestructive || ["cancel", "deny"].contains($0.id) } ?? request.options[1]
+                    let yes = request.options.first { $0.id != no.id } ?? request.options[0]
+                    HStack(spacing: 8) {
+                        Button(no.label) { answer(no.id, nil) }.buttonStyle(.niCard(.second))
+                        Button(yes.label) { answer(yes.id, nil) }.buttonStyle(.niCard(.primary))
                     }
+                    .padding(.top, 14)
                 }
-                if request.questions.count > 1 {
-                    Button("Send answers") { finish() }.buttonStyle(.niCard(.primary)).disabled(picked.count < request.questions.count).padding(.top, 14)
+                .padding(.vertical, 4)
+            } else if questions.isEmpty {
+                AgentWords { ReplyWords(text: request.prompt) }
+                ForEach(request.options) { option in choice(Choice(id: option.id, label: option.label)) { answer(option.id, nil) } }
+            } else {
+                // One question at a time, with what was picked for the ones before.
+                ForEach(Array(questions.prefix(picked.count + 1).enumerated()), id: \.offset) { index, question in
+                    AgentWords { Text(question.ask).ni(.body) }
+                    if index < picked.count {
+                        HStack { Spacer(minLength: 40); MyWords(text: picked[index]) }
+                    } else {
+                        ForEach(question.choices) { option in
+                            // "You pick", after choices that say more.
+                            if option.id == question.choices.last?.id, option.detail == nil, question.choices.contains(where: { $0.detail != nil }) {
+                                Button { pick(option.label) } label: { Text(option.label).ni(.sub).foregroundStyle(NI.quiet).frame(maxWidth: .infinity, minHeight: 48, alignment: .leading) }
+                                    .buttonStyle(.niPress).padding(.top, 6)
+                            } else { choice(option) { pick(option.label) } }
+                        }
+                    }
                 }
             }
         }
         .disabled(chat.isProcessing)
-        .padding(.vertical, 4)
     }
 
-    @ViewBuilder
-    private func choices(_ options: [(String, String)], picked: String? = nil, _ pick: @escaping (String, String) -> Void) -> some View {
-        if options.count == 2, options.allSatisfy({ $0.0.count <= 14 }), picked == nil {
-            HStack(spacing: 8) {
-                Button(options[1].0) { pick(options[1].0, options[1].1) }.buttonStyle(.niCard(.second))
-                Button(options[0].0) { pick(options[0].0, options[0].1) }.buttonStyle(.niCard(.primary))
+    private func choice(_ choice: Choice, _ press: @escaping () -> Void) -> some View {
+        Button(action: press) {
+            VStack(alignment: .leading, spacing: 0) {
+                Text(choice.label).ni(.bodyStrong)
+                if let detail = choice.detail, !detail.isEmpty { Text(detail).ni(.small).foregroundStyle(NI.quiet) }
             }
-            .padding(.top, 14)
-        } else if !options.isEmpty {
-            VStack(spacing: 0) {
-                ForEach(Array(options.enumerated()), id: \.offset) { index, option in
-                    Button { pick(option.0, option.1) } label: {
-                        NIRow(title: option.0, minHeight: 52, line: index < options.count - 1, trail: {
-                            if picked == option.0 { NIIcon("check", size: 20).foregroundStyle(NI.foreground) } else { NIChevron() }
-                        })
-                    }
-                    .buttonStyle(.niPress)
-                }
-            }
-            .padding(.top, 6)
+            .multilineTextAlignment(.leading)
+            .foregroundStyle(NI.foreground)
+            .frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
+            .padding(.vertical, 12)
+            .padding(.leading, 14)
+            .padding(.trailing, 16)
+            .niRaised(RoundedRectangle(cornerRadius: 24, style: .continuous))
         }
+        .buttonStyle(.niPress)
+        .padding(.top, 6)
     }
 
-    private func finish() {
-        let words = request.questions.enumerated().compactMap { index, question in picked[index].map { "\(question["question"] as? String ?? "Question"): \($0)" } }.joined(separator: "\n")
+    private func pick(_ label: String) {
+        picked.append(label)
+        guard picked.count == questions.count else { return }
+        let words = zip(questions, picked).map { "\($0.ask): \($1)" }.joined(separator: "\n")
         // The way on is the option that isn't a no.
         answer(request.options.first { !$0.isDestructive && !["cancel", "deny"].contains($0.id) }?.id, words)
     }

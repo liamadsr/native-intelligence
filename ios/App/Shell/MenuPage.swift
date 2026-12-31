@@ -70,7 +70,7 @@ struct MenuPage: View {
         }
         .onAppear {
             #if DEBUG
-            if PreviewServer.value("-previewPage") == "PhSpaces" { switching = true }
+            if PreviewServer.value("-previewPage")?.hasPrefix("PhSpaces") == true { switching = true }
             #endif
         }
         .sheet(isPresented: $switching) { SpacesSheet() }
@@ -121,39 +121,118 @@ struct MenuPage: View {
     }
 }
 
-/// The spaces the person belongs to. A space being recorded into can't be left.
+/// The spaces the person belongs to. While something records, it belongs to this one: the others wait.
 struct SpacesSheet: View {
     @ObservedObject private var workspace = WorkspaceService.shared
     @ObservedObject private var recording = iOSRecordingService.shared
     @Environment(\.dismiss) private var dismiss
     @State private var moving: UUID?
+    @State private var people: [UUID: Int] = [:]
+    @State private var naming = false
+    @State private var name = ""
+
+    private var spaces: [Space] {
+        #if DEBUG
+        if PreviewServer.on { return Space.preview }
+        #endif
+        return workspace.workspaces.map { Space(id: $0.id, name: $0.name, slug: $0.slug) }
+    }
+
+    private struct Space: Identifiable {
+        let id: UUID
+        let name: String
+        let slug: String
+        #if DEBUG
+        @MainActor static let preview = [Space(id: PreviewServer.workspace, name: "Fernhill Flower Shop", slug: "fernhill")]
+            + (PreviewServer.value("-previewPage") == "PhSpacesRec" ? [Space(id: UUID(), name: "Fernhill Flower Shop", slug: "fernhill-2")] : [])
+            + [Space(id: UUID(), name: "Alex, personal", slug: "alex")]
+        #endif
+    }
+
+    private var here: UUID? {
+        #if DEBUG
+        if PreviewServer.on { return PreviewServer.workspace }
+        #endif
+        return workspace.workspaceId
+    }
 
     var body: some View {
         NISheet {
-            ForEach(workspace.workspaces) { space in
-                Button {
-                    guard space.id != workspace.workspaceId else { return dismiss() }
-                    guard !recording.hasActiveSession else { return Toasts.shared.show("Stop the recording first.") }
-                    moving = space.id
-                    Task {
-                        AgentCall.shared.stop()
-                        do {
-                            try await workspace.switchWorkspace(to: space.id)
-                            dismiss()
-                            AppRouter.shared.go(to: .home)
-                            await NeedsYou.shared.refresh()
-                        } catch { Toasts.shared.show(AppAPI.words(error)) }
-                        moving = nil
-                    }
-                } label: {
-                    NIRow(title: space.name, lead: { NIAvatar(name: space.name, size: 36) }) {
+            ForEach(spaces) { space in
+                let off = recording.hasActiveSession && space.id != here
+                Button { move(to: space.id) } label: {
+                    NIRow(title: space.name, detail: detail(space).map(Text.init), lead: { NIAvatar(name: space.name.split(separator: " ").prefix(2).joined(separator: " "), size: 36) }) {
                         if moving == space.id { ProgressView() }
-                        else if space.id == workspace.workspaceId { NIIcon("check", size: 20).foregroundStyle(NI.foreground) }
+                        else if space.id == here { NIIcon("check", size: 20).foregroundStyle(NI.foreground) }
                     }
                 }
                 .buttonStyle(.niPress)
-                .disabled(moving != nil)
+                .disabled(moving != nil || off)
+                .opacity(off ? 0.45 : 1)
+                .accessibilityAddTraits(space.id == here ? .isSelected : [])
             }
+            if recording.hasActiveSession {
+                HStack(spacing: 12) {
+                    NIIcon("circle-dot", size: 20).foregroundStyle(NI.recordRed)
+                    Text("Finish the recording first, and then you can switch.").ni(.small).foregroundStyle(NI.foreground).frame(maxWidth: .infinity, alignment: .leading)
+                    Button("Finish") { dismiss(); RecordingBar.finish() }.buttonStyle(.niSmall())
+                }
+                .padding(.vertical, 12).padding(.leading, 16).padding(.trailing, 12)
+                .background(NI.muted, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                .padding(.top, 14)
+            } else {
+                Button { naming = true } label: { NIRow(title: "A new workspace", line: false) { NIIcon("plus", size: 22).foregroundStyle(NI.foreground).frame(width: 36) } }
+                    .buttonStyle(.niPress)
+                    .disabled(moving != nil)
+            }
+        }
+        .alert("A new workspace", isPresented: $naming) {
+            TextField("What it’s for", text: $name)
+            Button("Cancel", role: .cancel) {}
+            Button("Make it") { make() }
+        }
+        .task { await count() }
+    }
+
+    /// Two with the same name are told apart by their address.
+    private func detail(_ space: Space) -> String? {
+        let who = people[space.id].map { $0 <= 1 ? "only you" : $0 == 2 ? "you and one other" : "you and \($0 - 1) others" }
+        let twin = spaces.contains { $0.id != space.id && $0.name == space.name } ? space.slug : nil
+        guard let line = twin.map({ slug in who.map { "\(slug), \($0)" } ?? slug }) ?? who else { return nil }
+        return twin == nil ? line.prefix(1).uppercased() + line.dropFirst() : line
+    }
+
+    private func count() async {
+        struct Answer: Decodable { struct Row: Decodable { let id: UUID; let memberCount: Int? }; let workspaces: [Row] }
+        guard let answer: Answer = try? await AppAPI.call("GET", "/api/account/workspace/list") else { return }
+        people = Dictionary(answer.workspaces.compactMap { row in row.memberCount.map { (row.id, $0) } }) { first, _ in first }
+    }
+
+    private func move(to id: UUID) {
+        guard id != here else { return dismiss() }
+        moving = id
+        Task {
+            AgentCall.shared.stop()
+            do {
+                try await workspace.switchWorkspace(to: id)
+                dismiss()
+                AppRouter.shared.go(to: .home)
+                await NeedsYou.shared.refresh()
+            } catch { Toasts.shared.show(AppAPI.words(error)) }
+            moving = nil
+        }
+    }
+
+    private func make() {
+        let words = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !words.isEmpty else { return }
+        name = ""
+        struct Answer: Decodable { struct Made: Decodable { let id: UUID }; let workspace: Made }
+        Task {
+            do {
+                let answer: Answer = try await AppAPI.call("POST", "/api/account/workspace", body: ["name": words])
+                move(to: answer.workspace.id)
+            } catch { Toasts.shared.show(AppAPI.words(error)) }
         }
     }
 }

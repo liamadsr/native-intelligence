@@ -2,7 +2,28 @@
 import Foundation
 
 extension PreviewServer {
-    static let homePages: [String: [AppRoute]] = ["PhMenu": [.menu], "PhSpaces": [.menu], "PhAsked": [.mail(.list)], "PhSearch": [.menu, .search]]
+    static let homePages: [String: [AppRoute]] = ["PhMenu": [.menu], "PhSpaces": [.menu], "PhAsked": [.mail(.list)], "PhSearch": [.menu, .search], "PhSearchNone": [.menu, .search], "PhSpacesRec": [.menu], "PhChatPlan": [.earlierChat(id: UUID(), title: "Valentine’s week, day by day")],
+                                                  "PhChatAsk": [.earlierChat(id: UUID(), title: "The spring page")], "PhChatLoading": [.earlierChat(id: UUID(), title: "Valentine’s Day ordering")],
+                                                  "PhAnswerBig": [.answer(LongAnswer(plan, asked: "Valentine’s week, day by day")!, at: .now.addingTimeInterval(-86_400))]]
+
+    static let plan = """
+    Here it is, day by day. Saturday is the one to watch.
+
+    ### Wednesday the 10th
+    Tulips and roses land at 6 AM. Lena strips and buckets them, about four hours.
+
+    ### Thursday the 11th
+    Make the 40 small bouquets for Harbor Road. Theo drops them at 4.
+
+    ### Friday the 12th
+    Phone orders close at noon. You make the 22 large ones.
+
+    ### Saturday the 13th
+    The busiest day. You ran out at 4 PM last year, so hold 14 dozen back until 2.
+
+    ### Sunday the 14th
+    Deliveries from 7 AM, two vans, 38 stops.
+    """
 
     static var home: [Answer] {
         let space = workspace.uuidString.lowercased()
@@ -17,7 +38,9 @@ extension PreviewServer {
             {"light":true,"items":[{"id":"w1","workspace_id":"\(space)","kind":"work","status":"running","title":"Compare peony prices for June","current_step":"2 of 3 growers have answered","ai_team_member_id":"t0","created_at":"\(at(7))"}],
             "roster":[{"id":"t0","workspace_id":"\(space)","name":"Joseph","is_system":true}]}
             """),
-            Answer("GET", "/api/account/search", """
+            Answer("GET", "/api/account/workspace/list", #"{"workspaces":[{"id":"\#(space)","member_count":3}]}"#),
+            Answer("GET", "/api/account/search\(value("-previewPage") == "PhSearchNone" ? "" : "/none")", #"{"results":{}}"#),
+            Answer("GET", "/api/account/search\(value("-previewPage") == "PhSearchNone" ? "/none" : "")", """
             {"query":"peonies","results":{"action":[{"kind":"action","score":0.9,"id":"00000000-0000-4000-8000-0000000000a1","title":"Compare peony prices for June","status":"in progress"}],
             "email_thread":[{"kind":"email_thread","score":0.8,"id":"t9","title":"Tidewater Growers: June peonies"}],
             "capture":[{"kind":"capture","score":0.7,"capture":{"id":"00000000-0000-4000-8000-0000000000c1","title":"Nora, wedding flowers"}}],
@@ -62,7 +85,11 @@ extension iOSEveChatViewModel {
                 draftID: "d2", threadID: "", subject: "Tables for Friday", to: ["Victor Hale <victor@hale.example>"], cc: [], bcc: [],
                 body: "Hi Victor, it’s Alex from Fernhill Flower Shop. For Friday we can do 8 tables. Would that work?", isReply: false)))])]
         }
+        if page == "PhChatPlan" { lines = [(.user, [.text("Plan Valentine’s week for me")]), (.assistant, [.text(PreviewServer.plan)])] }
+        if page == "PhChatFail" { lines = [(.user, [.text("What did we sell on Saturday?")])] }
+        if page == "PhChatAsk" { lines = [(.user, [.text("Put the spring flowers on the website")])] }
         setPreview(lines)
+        setPreview(state: page)
         if page == "PhAfter", let last = messages.last {
             AgentCall.shared.setPreview(past: PastTalk(id: UUID(), conversation: nil, after: last.id, startedAt: .now.addingTimeInterval(-240), endedAt: .now, done: ["Quote sent to Nora"]))
         }

@@ -43,6 +43,16 @@ import Foundation
         expect("Half:\n```html\n<!-- head", "Half:\n```html\n<!-- head", "an opener inside a fence still streaming stays", streaming: true)
         expect("Arrow --> then <!-- x", "Arrow --> then", "an earlier --> doesn't close a later opener", streaming: true)
 
+        let days = (1...8).map { "## Day \($0)\nTulips land at six, and Lena strips and buckets them for about four hours." }.joined(separator: "\n\n")
+        func check(_ ok: Bool, _ what: String) { if !ok { fatalError("long answers: \(what)") } }
+        check(LongAnswer("Short.", asked: nil) == nil, "a short one stays")
+        let plan = LongAnswer("Here it is, day by day.\n\n" + days, asked: "Plan the week")
+        check(plan?.opening == "Here it is, day by day." && plan?.title == "Plan the week" && plan?.rest == days, "its first line stays in the chat, and one part's heading isn't the title")
+        let named = LongAnswer("# The week\n\n" + days, asked: "Plan it")
+        check(named?.title == "The week" && named?.rest == days && named?.opening == nil, "one heading over everything is the title")
+        check(LongAnswer("# The week\n" + String(repeating: "Words. ", count: 200), asked: nil)?.rest.hasPrefix("Words.") == true, "a heading with words right under it")
+        check(LongAnswer("- one\n\n" + days, asked: nil)?.opening == nil, "a list isn't an opening")
+
         // Long runs of spaces, comments and openers that never close stay linear (80 KB each).
         let pathological = Date()
         _ = ChatReplyText.strippingComments("<!-- a -->\nx" + String(repeating: " ", count: 80_000) + "y")

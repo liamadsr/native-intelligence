@@ -7,6 +7,8 @@ enum AppRoute: Hashable {
     case search
     /// A chat from before, by its id.
     case earlierChat(id: UUID, title: String)
+    /// A long answer of the agent's, all of it.
+    case answer(LongAnswer, at: Date)
     case agents(AgentsRoute)
     case todo(TodoRoute)
     case captures(CapturesRoute)

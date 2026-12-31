@@ -62,7 +62,7 @@ enum PreviewServer {
 struct AppPreview: View {
     private let page = PreviewServer.value("-previewPage") ?? "PhHome"
     private static let signIn: [String: [SignInFlow.Page]] = [
-        "PhWelcome": [], "PhSignUp": [.signUp], "PhSignIn": [.signIn], "PhForgot": [.forgot],
+        "PhWelcome": [], "PhSignUp": [.signUp], "PhSignIn": [.signIn], "PhSignInWrong": [.signIn], "PhForgot": [.forgot],
         "PhLink": [.link(LinkMail(kind: .signIn, email: "alex@fernhillflowers.example"))],
     ]
 
@@ -77,6 +77,8 @@ struct AppPreview: View {
                 Signal.shared.setPreview(online: false)
                 Outbox.shared.hold("Tell Theo to bring the big vases", context: nil)
             }
+            if ["PhRecAround", "PhSpacesRec"].contains(page) { iOSRecordingService.shared.setPreview(seconds: 768) }
+            if page == "PhChatMeeting" { ChatTray.shared.add(meeting: UUID(), title: "Nora, wedding flowers") }
             if page == "PhCamera" { AppRouter.shared.cover = .camera }
             if ["PhTodo", "PhCaps"].contains(page) { AppRouter.shared.place = page == "PhTodo" ? .todo : .captures }
             if page == "PhRecord" { AppRouter.shared.cover = .recording }
