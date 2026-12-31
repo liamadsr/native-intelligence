@@ -28,7 +28,7 @@ type Row = { entry: Entry; depth: number } | { note: string; depth: number; key:
 export type BrowserItem = { place: string; path: string; name: string; kind: BrowserKind };
 export const BROWSER_DRAG = 'application/x-ni-studio-browser';
 const ADDABLE: BrowserKind[] = ['video', 'image', 'audio'];
-const FILTERS: { kind: BrowserKind | null; label: string }[] = [{ kind: null, label: 'All' }, { kind: 'video', label: 'Video' }, { kind: 'image', label: 'Images' }, { kind: 'audio', label: 'Sound' }];
+const FILTERS: { kind: BrowserKind | null; label: string }[] = [{ kind: null, label: 'All' }, { kind: 'video', label: 'Video' }, { kind: 'image', label: 'Pictures' }, { kind: 'audio', label: 'Sound' }];
 const ICONS: Record<BrowserKind, IconName> = { folder: 'folder', video: 'clip', image: 'image', audio: 'audio', font: 'type', document: 'transcript', other: 'file' };
 const NO_LOCALS: LocalPlaceView[] = [];
 const noLocals = () => NO_LOCALS, noSubscribe = () => () => {};
@@ -81,7 +81,6 @@ export function BrowserPanel({ add, disabled, notify }: { add: (item: BrowserIte
   const [searchCut, setSearchCut] = useState(false);
   const [reload, setReload] = useState(0);
   const [autoPlay, setAutoPlay] = useState<boolean>(() => stored('ni:studio:browser.autoplay', true));
-  const [width, setWidth] = useState<number>(() => stored('ni:studio:browser.w2', 340));
   const openMenu = useContextMenu();
   const listRef = useRef<HTMLDivElement>(null);
   // The editor passes a new notify on every render; read it through a ref so effects don't refetch each time.
@@ -99,7 +98,6 @@ export function BrowserPanel({ add, disabled, notify }: { add: (item: BrowserIte
   useEffect(() => keep('ni:studio:browser.place', placeId), [placeId]);
   useEffect(() => keep('ni:studio:browser.filter', filter), [filter]);
   useEffect(() => keep('ni:studio:browser.autoplay', autoPlay), [autoPlay]);
-  useEffect(() => keep('ni:studio:browser.w2', width), [width]);
 
   const loadFolder = useCallback(async (path: string) => {
     if (!placeId) return;
@@ -179,7 +177,7 @@ export function BrowserPanel({ add, disabled, notify }: { add: (item: BrowserIte
   const addFolder = async () => { if (!folders) return; try { const linked = await folders.add(); if (linked) { open(linked.id); setReload(n => n + 1); } } catch (e) { fail(e); } };
   const chooseAgain = async (p: Place) => { if (!folders) return; try { const linked = await folders.chooseAgain(p.id); if (linked) { forgetThumbs(`${p.id}:`); open(p.id); setReload(n => n + 1); } } catch (e) { fail(e); } };
   const allow = async (p: Place) => { if (!folders) return; if (await folders.allow(p.id)) open(p.id); else say.current(`The browser did not allow reading “${p.name}”.`, true); };
-  const removeLocal = async (p: Place) => { if (!folders) return; forgetThumbs(`${p.id}:`); await folders.remove(p.id); say.current(`“${p.name}” is no longer in the Browser. The folder and its files stay where they are.`); };
+  const removeLocal = async (p: Place) => { if (!folders) return; forgetThumbs(`${p.id}:`); await folders.remove(p.id); say.current(`“${p.name}” is no longer in Your media. The folder and its files stay where they are.`); };
 
   // Right-click menus: a place, and a file in the list.
   const placeMenu = (event: React.MouseEvent | React.KeyboardEvent, p: Place) => {
@@ -235,7 +233,7 @@ export function BrowserPanel({ add, disabled, notify }: { add: (item: BrowserIte
   </div>;
 
   const local = place?.local ?? null;
-  return <aside className="asset-browser" style={{ width }} aria-label="Browser" onKeyDown={ev => { if (!ev.metaKey && !ev.ctrlKey) ev.stopPropagation(); }}>
+  return <aside className="asset-browser is-side" aria-label="Your media" onKeyDown={ev => { if (!ev.metaKey && !ev.ctrlKey) ev.stopPropagation(); }}>
     {/* Where to look: the workspace's places and the folders linked from this computer, in one picker; beside it,
         a linked folder's remove and the button that links another. */}
     <div className="ab-top" onContextMenu={event => { if (place?.local) placeMenu(event, place); }}>
@@ -243,12 +241,12 @@ export function BrowserPanel({ add, disabled, notify }: { add: (item: BrowserIte
         <optgroup label="Workspace">{(serverPlaces ?? []).map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</optgroup>
         {localPlaces.length ? <optgroup label="This computer">{localPlaces.map(p => <option key={p.id} value={p.id}>{placeName(p)}</option>)}</optgroup> : null}
       </StudioSelect>
-      {place?.local ? <button className="ab-tool" aria-label={`Remove ${place.name} from the Browser`} title="Remove from the Browser (the folder and its files stay where they are)" onClick={() => void removeLocal(place)}><Icon name="close" size={14} /></button> : null}
+      {place?.local ? <button className="ab-tool" aria-label={`Remove ${place.name} from Your media`} title="Remove from Your media (the folder and its files stay where they are)" onClick={() => void removeLocal(place)}><Icon name="close" size={14} /></button> : null}
       {folders ? <button className="ab-tool" onClick={() => void addFolder()} aria-label={support === 'files' ? 'Add files from this computer' : 'Add a folder from this computer'} aria-describedby={noteId}
         title={`${support === 'files' ? 'Add files from this computer' : 'Add a folder from this computer'}. ${support === 'kept' ? 'This browser keeps the link.' : 'Linked until the page reloads.'} Nothing leaves this computer until you add a file.`}><Icon name="plus" size={14} /></button> : null}
       {folders ? <span id={noteId} className="sr-only">Nothing leaves this computer until you add a file. An added file goes to this workspace’s Studio library.</span> : null}
     </div>
-    <div className="ab-search"><Icon name="search" size={14} /><input value={query} onChange={e => setQuery(e.target.value)} placeholder={place ? `Search ${place.name}` : 'Search everything'} aria-label="Search the Browser" onKeyDown={e => { if (e.key === 'Escape') setQuery(''); if (e.key === 'ArrowDown') { e.preventDefault(); listRef.current?.focus(); if (entryRows[0]) setSelected(entryRows[0].entry); } }} />{query ? <button className="ab-clear" aria-label="Clear search" title="Clear search" onClick={() => setQuery('')}><Icon name="close" size={14} /></button> : null}</div>
+    <div className="ab-search"><Icon name="search" size={14} /><input value={query} onChange={e => setQuery(e.target.value)} placeholder={place ? `Search ${place.name}` : 'Search your media'} aria-label="Search your media" onKeyDown={e => { if (e.key === 'Escape') setQuery(''); if (e.key === 'ArrowDown') { e.preventDefault(); listRef.current?.focus(); if (entryRows[0]) setSelected(entryRows[0].entry); } }} />{query ? <button className="ab-clear" aria-label="Clear search" title="Clear search" onClick={() => setQuery('')}><Icon name="close" size={14} /></button> : null}</div>
     <div className="ab-filters" role="tablist" aria-label="File types">{FILTERS.map(f => <button key={f.label} role="tab" aria-selected={filter === f.kind} className={filter === f.kind ? 'on' : ''} onClick={() => setFilter(f.kind)}>{f.label}</button>)}</div>
     <div className="ab-body">
       <div className="ab-list" ref={listRef} tabIndex={0} onKeyDown={onKey} role="tree" aria-label={place ? place.name : 'Files'}>
@@ -273,18 +271,13 @@ export function BrowserPanel({ add, disabled, notify }: { add: (item: BrowserIte
             </div>;
           })}
           {results && searchCut ? <div className="ab-cut">Showing the first {count(results.length)} matches. Type more to narrow it down.</div> : null}
-          {local?.cut && !results ? <div className="ab-cut ab-session-note">“{local.name}” holds {count(local.cut.total)} files. The Browser keeps the first {count(local.cut.kept)}. Link a smaller folder inside it to see the rest.</div> : null}
+          {local?.cut && !results ? <div className="ab-cut ab-session-note">“{local.name}” holds {count(local.cut.total)} files. Your media keeps the first {count(local.cut.kept)}. Link a smaller folder inside it to see the rest.</div> : null}
           {local?.mode === 'session' && !results ? <div className="ab-cut ab-session-note">Linked until the page reloads. After that, choose the folder again.</div> : null}</>}
       </div>
     </div>
     <Preview entry={selected} owner={selected?.placeId ?? placeId} info={info} autoPlay={autoPlay} setAutoPlay={setAutoPlay} add={addEntry} disabled={disabled}
       onMeta={meta => setInfo(i => i ? { ...i, ...meta } : i)} />
-    <div className="ab-resize" role="separator" aria-orientation="vertical" aria-label="Resize the Browser" onPointerDown={ev => {
-      const start = ev.clientX, w = width; (ev.target as HTMLElement).setPointerCapture(ev.pointerId);
-      const move = (m: PointerEvent) => setWidth(Math.max(280, Math.min(560, w + m.clientX - start)));
-      const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); };
-      window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
-    }} />
+    <p className="sx-s ab-say">Drag one onto the timeline, or double-click it to add it. A picture becomes the background.</p>
   </aside>;
 }
 

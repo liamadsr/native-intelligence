@@ -538,6 +538,6 @@ export function localFoldersFor(user: string): LocalFolders {
 }
 /** The linked folders the Browser panel last opened (for adding a file, its preview and its thumbnail). */
 export function localFolders(): LocalFolders {
-  if (!current) throw new LocalFolderError('The folders on this computer are not open just now. Open the Browser again.', 'missing');
+  if (!current) throw new LocalFolderError('The folders on this computer are not open just now. Open Your media again.', 'missing');
   return current;
 }

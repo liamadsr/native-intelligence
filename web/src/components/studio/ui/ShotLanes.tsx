@@ -1,6 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { Icon } from './icons';
-import { StudioSelect } from './controls';
+import { Field, Section, StudioSelect, Toggle } from './controls';
 import type { ClipView, EditorProject } from '@/lib/studio/engine/contracts';
 import type { ScheduledClip } from '@/lib/studio/engine/timeline';
 import { presenterMoveFrames } from '@/lib/studio/engine/presenter-position';
@@ -92,6 +92,7 @@ function slideRuns(project: EditorProject, s: ScheduledClip) {
 }
 
 /** Inspector control for the selected clips: what is on screen, and how several sources are arranged. */
+const layoutWords: Record<string, string> = { single: 'One picture', 'split-50': 'Side by side, half and half', 'split-60': 'Side by side, 60 and 40', 'split-75': 'Side by side, 75 and 25', 'stack-50': 'Stacked, half and half', 'stack-60': 'Stacked, 60 and 40', pip: 'Small one in the corner', grid: 'Grid' };
 export function ShotControl({ project, clipIds, change }: { project: EditorProject; clipIds: string[]; change: (fn: (p: EditorProject) => EditorProject) => void }) {
   if (!hasShots(project) || !clipIds.length) return null;
   const clips = project.clips.filter(c => clipIds.includes(c.id)), views = clips.map(clipView), first = views[0]!;
@@ -102,20 +103,18 @@ export function ShotControl({ project, clipIds, change }: { project: EditorProje
   const reasons = [...new Set(views.map(v => v.reason).filter(Boolean))];
   const toggle = (id: ShotSource) => { const next = shown.includes(id) ? shown.filter(item => item !== id) : [...shown, id];
     if (!next.length) return; apply(next.length === 1 ? 'single' : preset && preset !== 'single' ? preset : 'split-50', next); };
-  return <div className="shot-control"><h3>On screen</h3>{reasons.length ? <p className="hint shot-reason">Chosen by the director pass: {reasons.join(" · ")}</p> : null}
-    <div className="segmented shot-sources" role="radiogroup" aria-label="Main source for selected clips">{available.map(id =>
-      <button key={id} role="radio" aria-checked={main === id && !first.layout} className={main === id && !first.layout ? 'active' : ''} onClick={() => change(p => setShotForClips(p, clipIds, { main: id }))}>{sourceLabel(project, id)}</button>)}</div>
+  return <Section title="On screen">
+    <Field label="Shows"><StudioSelect aria-label="Shows" value={main && !first.layout ? main : ''} onChange={v => { if (v) change(p => setShotForClips(p, clipIds, { main: v as ShotSource })); }}>
+      {main && !first.layout ? null : <option value="" disabled>{first.layout ? 'More than one' : 'Different in each clip'}</option>}{available.map(id => <option key={id} value={id}>{sourceLabel(project, id)}</option>)}</StudioSelect></Field>
     {available.length > 1 ? <>
-      <label className="field-label">Layout<StudioSelect aria-label="Layout" value={preset ?? ''} onChange={v => apply(v)}>{preset === null ? <option value="">Mixed</option> : null}
-        {layoutPresets.map(item => <option key={item.id} value={item.id} disabled={item.count > 1 && available.length < 2}>{item.label}</option>)}</StudioSelect></label>
-      {first.layout ? <div className="layout-sources" aria-label="Sources in this layout (first is the main one)">
-        {available.map(id => <label key={id} className="checkbox-field"><input type="checkbox" checked={shown.includes(id)} onChange={() => toggle(id)} />
-          {sourceLabel(project, id)}{shown.includes(id) ? <small>{shown.indexOf(id) === 0 ? ' · main' : ` · ${shown.indexOf(id) + 1}`}</small> : null}</label>)}
-        <button onClick={() => apply(preset ?? 'split-50', [...shown].reverse())} title="Swap the order (left ↔ right, top ↔ bottom, which is the inset)"><Icon name="swap" size={14}/>Swap</button>
+      <Field label="Layout"><StudioSelect aria-label="Layout" value={preset ?? ''} onChange={v => apply(v)}>{preset === null ? <option value="">Different in each clip</option> : null}
+        {layoutPresets.map(item => <option key={item.id} value={item.id} disabled={item.count > 1 && available.length < 2}>{layoutWords[item.id] ?? item.label}</option>)}</StudioSelect></Field>
+      {first.layout ? <div className="sx-chips" role="group" aria-label="What is in this layout, the main one first">
+        {available.map(id => <button type="button" key={id} className="sx-chip" aria-pressed={shown.includes(id)} onClick={() => toggle(id)}>{shown.includes(id) ? `${shown.indexOf(id) + 1}. ` : ''}{sourceLabel(project, id)}</button>)}
+        <button type="button" className="sx-chip" onClick={() => apply(preset ?? 'split-50', [...shown].reverse())}><Icon name="swap" size={14}/>Swap</button>
       </div> : null}
     </> : null}
-    {project.presenterTrack ? <label className="checkbox-field"><input type="checkbox" checked={bubble === true} ref={el => { if (el) el.indeterminate = bubble === null; }}
-      disabled={main === 'camera' || shown.includes('camera')} onChange={e => change(p => setShotForClips(p, clipIds, { bubble: e.target.checked }))} />Show webcam bubble</label> : null}
-    <p className="hint">Drag across a lane under the preview to switch sources for any stretch. Choose a layout to show two to four sources at once.</p>
-  </div>;
+    {project.presenterTrack ? <Toggle label="Camera bubble on top" checked={bubble === true} mixed={bubble === null} disabled={main === 'camera' || shown.includes('camera')} onChange={on => change(p => setShotForClips(p, clipIds, { bubble: on }))} /> : null}
+    {reasons.length ? <p className="sx-s">Your agent picked this: {reasons.join(' · ')}</p> : null}
+  </Section>;
 }
