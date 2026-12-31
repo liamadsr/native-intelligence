@@ -24,6 +24,7 @@ import { beginPersistedTabStateWipe } from '../../main-chat/state-wipe'
 
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
+const workspace = vi.hoisted(() => ({ id: 'ws-1' }))
 vi.mock('@/lib/supabase/client', () => {
   const channel = { on: () => channel, subscribe: () => channel }
   return { createClient: () => ({ channel: () => channel, removeChannel: () => {} }) }
@@ -34,7 +35,7 @@ vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }), usePat
 vi.mock('@/app/account/workspace-switcher', () => ({
   useWorkspaceEdition: () => getEdition('full'),
   useIsWorkspaceGuest: () => false,
-  useWorkspaceId: () => 'ws-1',
+  useWorkspaceId: () => workspace.id,
   WorkspaceSwitcher: () => null,
 }))
 
@@ -75,6 +76,7 @@ const flush = async () => {
 
 beforeEach(async () => {
   localStorage.clear()
+  workspace.id = 'ws-1'
   __resetRailPrefsForTests()
   __resetSelectedPlaceForTests()
   __resetPageGroupsForTests()
@@ -296,6 +298,37 @@ describe('the side menu', () => {
     localStorage.setItem(OPEN_SECTIONS_KEY, saved)
     await show()
     expect(openOnes()).toEqual([])
+  })
+
+  it('a row pressed is forgotten once its page is left before it came', async () => {
+    await show()
+    name('mail').focus()
+    await key('ArrowRight')
+    await press(list('mail').querySelector<HTMLElement>('[data-mail-row="folder:drafts"]')!)
+    await press(name('home'))
+    act(() => closeFrontCards())
+    await flush()
+    await press(name('mail'))
+    await press(name('mail'))
+    const moved: string[] = []
+    act(() => publishMailCard({ cardId: `card-${JSON.stringify(asked.at(-1)!.spec)}`, folder: 'inbox', accounts: null, labelId: null, counts: {}, setFolder: (f) => moved.push(f), setAccounts: () => {}, setLabel: () => {}, show: () => {} }))
+    await flush()
+    expect(selectedPlace()).toBe('mail')
+    expect(moved).toEqual([])
+  })
+
+  it('counts another workspace’s mail afresh', async () => {
+    await show()
+    expect(list('mail').querySelector('[data-mail-count]')!.textContent).toBe('5, 5 unread')
+    let answer = (_: Response) => {}
+    vi.stubGlobal('fetch', vi.fn(async (url: unknown) => (String(url).includes('/email/counts') ? new Promise<Response>((r) => (answer = r)) : new Response('{}', { status: 200 }))))
+    resetInflightGets()
+    workspace.id = 'ws-2'
+    await show()
+    expect(list('mail').querySelector('[data-mail-count]')).toBeNull()
+    await act(async () => answer(new Response(JSON.stringify({ inbox_unread: 1 }), { status: 200 })))
+    await flush()
+    expect(list('mail').querySelector('[data-mail-count]')!.textContent).toBe('1, 1 unread')
   })
 
   // Last: a wipe holds for the rest of the page's life.

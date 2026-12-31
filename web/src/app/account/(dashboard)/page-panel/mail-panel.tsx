@@ -73,6 +73,7 @@ import { KEEP_PLACE_ATTR } from '../rail/selected-place'
 import { PagePanelFrame } from './page-panel-frame'
 import { PAGE_PANEL_LABELS, type PagePanelProps } from './page-panel-types'
 import { usePendingMove } from './pending-move'
+import { useWorkspaceId } from '@/app/account/workspace-switcher'
 import { useMailCounts } from './mail-counts'
 import { NavFold, foldRows } from './nav-fold'
 import { useLitRow, useNavColumn } from './nav-slots'
@@ -194,7 +195,7 @@ function MailPanelRows({
 
   const column = useNavColumn()
   const groups = column ? COLUMN_FOLDER_GROUPS : MAIL_PANEL_FOLDER_GROUPS
-  const inColumn = useMailCounts(column && !known, card.counts)
+  const inColumn = useMailCounts(column && !known, useWorkspaceId(), card.counts)
   const counts = column ? inColumn : card.counts
   const [moreOpen, setMoreOpen] = useState(false)
   // Never folded over where the list is now; left there, it stays open until it is put away.

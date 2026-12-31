@@ -190,11 +190,11 @@
     padding: 14px 10px 6px;
   }
 
-  /* A list opens (page-panel/nav-fold.tsx): its height, and its rows one after the other; closing, all together. */
+  /* A list opens (page-panel/nav-fold.tsx): its height, and its rows one after the other; closing, all together.
+     Open, it says nothing of being visible: the column put away hides it with the rest. */
   [data-nav-fold] {
     display: grid;
     grid-template-rows: 1fr;
-    visibility: visible;
     transition: grid-template-rows 280ms cubic-bezier(0.4, 0, 0.2, 1);
   }
   [data-nav-fold]:not([data-open]) {
@@ -332,6 +332,14 @@
   [data-nav-slot]:not([data-nav-slot='home']) button[aria-current='page'] .truncate {
     color: var(--wide-selected-ink);
     font-weight: 500;
+  }
+  /* A meeting's row is wider than its button: the row wears the blue. */
+  [data-nav-slot] [data-meeting-row]:has(> [aria-current='page']) {
+    background: var(--wide-selected);
+  }
+  [data-nav-slot] [data-meeting-open][aria-current='page'],
+  [data-nav-slot] [data-meeting-open][aria-current='page']:not([data-recents-more]):hover {
+    background: transparent;
   }
   /* A capture's notes are what is open then, not the chat beside them. */
   html[data-capture-column]:not([data-card-front]) [data-nav-slot='home'] [data-recent-pinned][aria-current='true'],

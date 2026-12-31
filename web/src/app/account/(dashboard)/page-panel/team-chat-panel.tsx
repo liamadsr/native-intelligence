@@ -141,6 +141,7 @@ function TeamChatPanelRows({
   const workspaceId = card ? card.workspaceId : shellWorkspace
   // What this workspace's card last said: the list until the card says its own, and whether Meetings was on.
   const kept = useLastTeamChat(workspaceId)
+  const litRow = useLitRow()
   useTeamChatList(useNavColumn() && !card, workspaceId)
   const favorites = useTeamChatFavorites(workspaceId)
   const conversations = card ? card.conversations : (kept?.conversations ?? NO_CONVERSATIONS)
@@ -230,6 +231,7 @@ function TeamChatPanelRows({
                 <div {...line()}>
                   <MeetingsSection
                     dense
+                    current={litRow === 'page' ? 'page' : undefined}
                     refreshKey={card?.meetingsKey ?? null}
                     liveChannels={card?.liveMeetings ?? NO_LIVE}
                     unread={unreadOf}

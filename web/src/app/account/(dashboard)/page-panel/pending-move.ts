@@ -29,16 +29,18 @@ export function usePendingMove<C extends { cardId: string }>(
   /** While the page isn't the one on screen: how to open it. Null: it is, or its list is only ever there with it. */
   openPage: (() => void) | null = null,
 ): (move: (card: C) => void) => void {
-  const pending = useRef<{ move: (card: C) => void; opening?: number } | null>(null)
+  const pending = useRef<{ move: (card: C) => void; opening?: number; came?: boolean } | null>(null)
   const latest = useRef({ card, active, openPage })
   latest.current = { card, active, openPage }
   useEffect(() => {
     const waiting = pending.current
     if (!waiting) return
     if (!active) {
-      if (waiting.opening === undefined) pending.current = null
+      // Still on its way to the page it asked for; left again before its card said anything, it is over.
+      if (waiting.opening === undefined || waiting.came) pending.current = null
       return
     }
+    waiting.came = true
     if (waiting.opening !== undefined && Date.now() - waiting.opening > OPENING_MAX_MS) {
       pending.current = null
       return

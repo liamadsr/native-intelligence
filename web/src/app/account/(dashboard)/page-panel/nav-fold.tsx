@@ -70,7 +70,8 @@ function slide(fold: HTMLElement): void {
   stopSlide?.()
   const scroller = fold.closest<HTMLElement>('[data-nav-scroller]')
   const section = fold.closest('[data-nav-slot]')
-  if (!scroller || !section) return
+  // Mail's More opening inside a list that is put away: nothing shows, nothing slides.
+  if (!scroller || !section || fold.parentElement?.closest(`${FOLD}:not([data-open])`)) return
   const distance = slideDistance(scroller, section)
   if (!distance) return
   // The list's own motion is the clock, so the two never part, turned round halfway or not.

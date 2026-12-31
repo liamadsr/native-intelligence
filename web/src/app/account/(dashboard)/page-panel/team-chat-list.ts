@@ -10,7 +10,7 @@
  */
 import { useEffect } from 'react'
 import { useTeams } from '@/app/account/teams-context'
-import { keepTeamChat } from '@/components/chat-cards/team-chat-card-controls'
+import { keepTeamChat, lastTeamChat } from '@/components/chat-cards/team-chat-card-controls'
 import { useTeamCalls } from '@/components/team-calls/team-calls-provider'
 import { cachedJson } from '@/lib/cached-fetch'
 import { createClient } from '@/lib/supabase/client'
@@ -30,7 +30,9 @@ export function useTeamChatList(read: boolean, workspaceId: string | null): void
     let alive = true
     let timer: ReturnType<typeof setTimeout> | null = null
     let staff = false
+    let asked = 0
     const load = async () => {
+      const mine = ++asked
       try {
         const [res, people] = await Promise.all([
           fetch('/api/account/team-chat/channels'),
@@ -38,7 +40,8 @@ export function useTeamChatList(read: boolean, workspaceId: string | null): void
         ])
         if (!res.ok) return
         const json = (await res.json()) as Answer
-        if (!alive) return
+        // An older answer never replaces a newer one.
+        if (!alive || mine !== asked) return
         if (json.support?.staff && !staff) {
           staff = true
           listenToCustomers()
@@ -67,6 +70,10 @@ export function useTeamChatList(read: boolean, workspaceId: string | null): void
         .channel(topic())
         .on('postgres_changes', { ...here, event: 'INSERT', table: 'team_chat_message' }, soon)
         .on('postgres_changes', { ...here, event: '*', table: 'team_chat_channel' }, soon)
+        // Realtime can't filter a DELETE (its old row is the id alone): only one in the list counts.
+        .on('postgres_changes', { schema: 'public', event: 'DELETE', table: 'team_chat_channel' }, ({ old }) => {
+          if (lastTeamChat(workspaceId)?.conversations.some((c) => c.channel.id === (old as { id?: string }).id)) soon()
+        })
         .subscribe(),
     ]
     // Our support staff also have every customer's conversation, which is in the customer's workspace.
