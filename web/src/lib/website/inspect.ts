@@ -80,7 +80,7 @@ const KIND_RANK: Record<FormKind, number> = { quote: 30, booking: 22, contact: 1
 
 /** How a file's form sends, the most specific match first. */
 const SUBMIT_RULES: Array<{ submits: FormSubmit; re: RegExp; target?: RegExp }> = [
-  { submits: 'dial8', re: /\/api\/intake\/quotes\/qk_/, target: /(https?:\/\/[^\s"'`]+\/api\/intake\/quotes\/qk_[A-Za-z0-9_-]+)/ },
+  { submits: 'dial8', re: /\/api\/intake\/quotes\/qk_|\/in\/[A-Za-z0-9_-]{24}(?![A-Za-z0-9_-])/, target: /(https?:\/\/[^\s"'`]+\/(?:api\/intake\/quotes\/qk_[A-Za-z0-9_-]+|in\/[A-Za-z0-9_-]{24}))/ },
   { submits: 'formspree', re: /formspree\.io|@formspree\//i, target: /(https:\/\/formspree\.io\/f\/[A-Za-z0-9]+)/ },
   { submits: 'netlify-forms', re: /\bdata-netlify\s*=\s*["']?true|\bnetlify(=|\s|>)|netlify-honeypot|form-name/i },
   { submits: 'emailjs', re: /emailjs|@emailjs\//i },

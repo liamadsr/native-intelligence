@@ -49,6 +49,7 @@ export const PAGE_KIND_NAMES = [
   'files',
   'reviews',
   'leads',
+  'website',
   'studio',
   'seo_audit',
   'seo_keywords',
@@ -357,6 +358,9 @@ export const PAGE_KINDS: Record<PageKind, PageKindDef> = {
     view: 'contacts',
     personOnly: true,
   },
+  // The website the business keeps (migration 763): its forms, its booking
+  // button and its changes. The tabs are the steps of connecting it.
+  website: { label: 'Website', rows: 'forms', view: 'contacts', tabs: ['home', 'connect', 'link', 'test', 'code', 'email'], personOnly: true },
   // Reviews (docs/plans/github-reviews.md): the person's GitHub pull requests,
   // read live with their own token (review requests, authored, assigned,
   // involving them), as a list or a board, with a pull request's panel and a
@@ -446,7 +450,7 @@ export const PAGE_KINDS: Record<PageKind, PageKindDef> = {
 }
 
 /** The page kinds `show` offers: every one the person alone doesn't open. */
-export const SHOW_PAGE_KIND_NAMES = PAGE_KIND_NAMES.filter((k) => !PAGE_KINDS[k].personOnly) as Exclude<PageKind, 'bot' | 'work_item' | 'guest' | 'agent_link' | 'team_chat' | 'inbox' | 'availability' | 'files' | 'reviews' | 'seo_audit' | 'seo_keywords' | 'seo_rankings' | 'seo_search' | 'seo_competitors' | 'seo_backlinks' | 'seo_ai_visibility' | 'seo_local'>[]
+export const SHOW_PAGE_KIND_NAMES = PAGE_KIND_NAMES.filter((k) => !PAGE_KINDS[k].personOnly) as Exclude<PageKind, 'bot' | 'work_item' | 'guest' | 'agent_link' | 'team_chat' | 'inbox' | 'availability' | 'files' | 'reviews' | 'website' | 'seo_audit' | 'seo_keywords' | 'seo_rankings' | 'seo_search' | 'seo_competitors' | 'seo_backlinks' | 'seo_ai_visibility' | 'seo_local'>[]
 
 /** What each place is called, in the note and in refusals. */
 export const PLACE_NOUN: Record<PagePlaceType, string> = {

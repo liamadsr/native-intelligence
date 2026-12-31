@@ -31,7 +31,7 @@ const OUTCOMES: Record<string, { status: number; words: string }> = {
 /** A coding run that couldn't start for a reason in the workspace's setup (its project, repo or cloud environment). */
 const SETUP_CODES = new Set(['ENVIRONMENT_NOT_ALLOWED', 'ONLY_ME_ENVIRONMENT', 'RUN_ENVIRONMENT_UNUSABLE', 'ENVIRONMENT_UNUSABLE', 'NEEDS_ENVIRONMENT', 'NO_CODING_AGENT', 'NOT_FOUND', 'NO_REPO', 'BAD_REPO', 'NOT_A_PROJECT_REPO', 'SEVERAL_PROJECTS', 'NOT_STARTED', 'REFUSED'])
 
-export function outcomeError(out: { code?: unknown }): Response {
+export function outcomeError(out: { code?: unknown; [k: string]: unknown }): Response {
   const code = typeof out.code === 'string' ? out.code : 'FAILED'
   const known = OUTCOMES[code] ?? (SETUP_CODES.has(code) ? OUTCOMES.SETUP_FAILED : undefined)
   return apiError(known?.words ?? 'That didn’t work. Try again in a moment.', { status: known?.status ?? 409, code })

@@ -46,6 +46,7 @@ import { fetchThreadHeaders, HEADERS_MAX_ROWS, type HeaderRow, type ThreadHeader
 import { contactByPhone, contactsByEmail, lower } from './people'
 import { formatLeadPhone } from './phone'
 import { markLeadAnswered, readLeadSettings, recordLeadContact } from './store'
+import { isFormMail, mailForms, takeFormMail } from '@/lib/website-forms/mail'
 import { readSiteMail, siteMailKind, type SiteMail } from './site-mail'
 import { callByShape, looksLikePhoneAlert, mentionsCall, phonesIn, understandLeadMail, type LeadIntake } from './understand'
 import { bookedWhen, LEAD_COLUMNS, type LeadRow } from './types'
@@ -332,7 +333,10 @@ export async function takeLeadsFromMail(db: SupabaseClient, args: LeadMailArgs, 
       return !own.has(lower(row.from_email)) || (row.participant_emails ?? []).every((e) => own.has(lower(e)))
     })
     const headers = await headersOf(possible)
-    const candidates = possible.filter((row) => siteMailKind(headers[row.id]?.subject ?? null))
+    // The emails the owner picked as a form's (the Website page): by their sender and subject, whatever the subject says.
+    const picked = settings.form && possible.length ? await mailForms(db, { userId, workspaceId }) : []
+    const pickedFor = (from: string, subject: string | null | undefined) => picked.find((f) => isFormMail(f, from, subject ?? ''))
+    const candidates = possible.filter((row) => siteMailKind(headers[row.id]?.subject ?? null) || pickedFor(lower(row.from_email), headers[row.id]?.subject))
     result.again.push(...candidates.slice(LEAD_READS_PER_PASS).map((r) => r.provider_thread_id))
     for (const row of candidates.slice(LEAD_READS_PER_PASS)) taken.add(row.provider_thread_id)
     if (!candidates.length) return taken
@@ -348,6 +352,11 @@ export async function takeLeadsFromMail(db: SupabaseClient, args: LeadMailArgs, 
         // Two people's forms can share a subject, and so a thread: the ones this close together are all read.
         for (const message of sent.filter((m) => newest - Date.parse(sentAt(m) ?? '') <= ALERT_BURST_MS)) {
           const when = sentAt(message)!
+          const form = pickedFor(mailboxAddresses(message.from)[0] ?? '', message.subject)
+          if (form && (await takeFormMail(db, form, message, when))) {
+            taken.add(threadId)
+            continue
+          }
           const site = readSiteMail(message, { timeZone, sentAt: Date.parse(when), own, ownName })
           if (!site) continue
           taken.add(threadId)

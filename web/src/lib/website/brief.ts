@@ -20,7 +20,7 @@ export const SITE_FORM_HINT_MAX = 200
 /** The most of a summary the owner is texted. */
 export const SUMMARY_TEXT_MAX = 320
 
-const SUBMIT_WORDS: Record<FormSubmit, string> = {
+export const SUBMIT_WORDS: Record<FormSubmit, string> = {
   formspree: 'sends each one to Formspree, which emails you',
   'netlify-forms': 'sends each one to Netlify Forms',
   emailjs: 'emails you through EmailJS',
@@ -38,7 +38,7 @@ const SUBMIT_WORDS: Record<FormSubmit, string> = {
   none: 'doesn’t seem to send anywhere yet',
 }
 
-const KIND_WORDS: Record<FormCandidate['kind'], string> = { quote: 'quote form', booking: 'booking form', contact: 'contact form', other: 'form' }
+export const KIND_WORDS: Record<FormCandidate['kind'], string> = { quote: 'quote form', booking: 'booking form', contact: 'contact form', other: 'form' }
 
 /** "your quote form (app/quote/page.tsx)": the form in a few words. */
 export function formWords(form: Pick<FormCandidate, 'kind' | 'path'>): string {
@@ -274,6 +274,42 @@ export function formWiringBrief(args: {
   ].join('\n')
 }
 
+/**
+ * The brief for giving a site's form a link of its own (src/lib/website-forms):
+ * a copy of each entry goes there, whatever the form asks. No field has to be
+ * renamed or left out: the questions are matched on the other side. Pure.
+ */
+export function linkWiringBrief(args: { site: Pick<WebsiteSite, 'repoFullName' | 'siteUrl'>; inspection: SiteInspection; form: FormCandidate; link: string; allowedOrigins: readonly string[]; /** It was there before, and a later change took it out. */ again?: boolean }): string {
+  const { form, inspection } = args
+  return [
+    `Make the website's ${KIND_WORDS[form.kind]} also send a copy of each entry to Native Intelligence, so the person who sent it lands in the owner's Leads.`,
+    ...(args.again ? ['The form sent these copies before, and a later change to the site took that out: put it back.'] : []),
+    '',
+    'The site',
+    bullet(siteLines({ site: args.site, inspection, form, keep: `Keep what it does today (it ${SUBMIT_WORDS[form.submits]}${form.target ? `, ${form.target}` : ''}): the customer's submission must still do exactly that. The copy is in addition.` })),
+    '',
+    'The link (made for this one form; fine in client code and in the page source: all it can do is add an entry)',
+    bullet([
+      `POST ${args.link}`,
+      'Send every field the customer filled in, each under the words the customer sees as its label ("Your name", "What do you need?"), as application/x-www-form-urlencoded (a URLSearchParams): that is a simple CORS request, with no preflight. JSON and multipart work too.',
+      'Also send `submission_id`: one value made once per submit (crypto.randomUUID()), so an entry sent twice is kept once.',
+      'Never send a password, a payment card or a file. Send only when the customer submits the form, and never what was typed and not sent.',
+      originsLine(args.allowedOrigins),
+      'A field named `_gotcha`, `hp` or `company_website` with a value marks the entry as a bot’s: when the form has a hidden field of its own for that, send its value as `_gotcha`.',
+      ...(inspection.framework === 'html' ? [plainFormLine(args.link, args.site.siteUrl, 'the link')] : []),
+    ]),
+    '',
+    'How',
+    bullet([...howLines({ inspection, target: 'the link', fieldsHint: 'under the labels as above.' }), 'If the site sends a Content-Security-Policy that limits connect-src, add the link’s origin to connect-src, and nothing else.']),
+    '',
+    'The pull request',
+    bullet([
+      `Title: "Send a copy of each ${form.kind === 'other' ? 'form entry' : `${form.kind} form entry`} to Leads".`,
+      'Start the description with one line: `Owner summary: ` and one plain sentence a non-technical owner reads on a phone, saying what the form does after it (e.g. "It emails you, and a copy lands in Leads."). Then the technical details.',
+    ]),
+  ].join('\n')
+}
+
 /** An edit's request for the coding run: the owner's own words, fenced, and the rules. */
 export function editRequest(args: { businessName: string; site: Pick<WebsiteSite, 'repoFullName' | 'siteUrl'>; inspection: SiteInspection | null; ownerWords: string }): string {
   const words = fence(args.ownerWords, EDIT_REQUEST_MAX)
@@ -289,7 +325,7 @@ export function editRequest(args: { businessName: string; site: Pick<WebsiteSite
     bullet([
       'Make exactly the change they asked for, and nothing else. Keep the site’s look, structure and copy everywhere else.',
       'If the request is unclear or would need something only the owner has (a photo, a price, a password), make no change: finish the run and say what you need, in one plain sentence.',
-      'Never touch the quote form’s Native Intelligence intake wiring (/api/intake/quotes/…), nor a form’s post to a Native Intelligence form (/api/intake/forms/…), unless the owner asked about that form.',
+      'Never touch the quote form’s Native Intelligence intake wiring (/api/intake/quotes/…), nor a form’s post to a Native Intelligence form (/api/intake/forms/…) or to its own link (/in/…), unless the owner asked about that form.',
       buildRule(args.inspection),
       'Start the pull request description with one line: `Owner summary: ` and two plain sentences a non-technical owner reads on a phone, saying what changes and where on the site. Then the technical details.',
     ]),
@@ -369,6 +405,9 @@ export function liveText(args: { siteUrl: string | null; kind: WebsiteChange['ki
 export function itWorksText(args: { form: Pick<FormCandidate, 'kind'> | null; siteUrl: string | null; intake?: WiringIntake | null }): string {
   const form = args.form ? KIND_WORDS[args.form.kind] : 'form'
   const from = args.siteUrl ? args.siteUrl.replace(/^https:\/\//, '') : 'your site'
+  if (args.intake?.kind === 'link') {
+    return `Your website's ${form} now carries its link, and my test of that link arrived. Send the form once yourself from ${from}: when that comes in, it's working.`
+  }
   if (args.intake?.kind === 'form') {
     return `It works: each entry from your website's ${form} now also lands in your table. I sent a test through it from ${from} and it arrived (the test isn't kept).`
   }

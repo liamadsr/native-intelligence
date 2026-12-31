@@ -7,6 +7,7 @@ import { toast } from '@/lib/toast'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
+import { openTarget } from '@/lib/chat-cards/open-card'
 import { Button } from '@/components/ui/button'
 import { useOptionalSettingsOverlay } from '@/app/account/(dashboard)/settings-overlay'
 import { FOLLOWUP_CHOICES, NUDGE_CHOICES, waitedFor, type LeadSettings, type LeadSource, type LeadWays } from '@/lib/leads/types'
@@ -35,6 +36,12 @@ export default function LeadsSettingsPage() {
   // No overlay when this page is opened by its own address.
   const overlay = useOptionalSettingsOverlay()
   const router = useRouter()
+  /** The website's forms are managed in one place, the Website page. */
+  const openWebsite = () => {
+    if (!overlay) return router.push('/account?page=website')
+    overlay.closeSettings()
+    openTarget({ type: 'page', slug: 'website' }, { from: 'settings' })
+  }
   const openSettings = (path: string) => (overlay ? overlay.openSettings(path) : router.push(`/account/settings/${path}`))
   const [failed, setFailed] = useState(false)
 
@@ -143,7 +150,7 @@ export default function LeadsSettingsPage() {
             <CardContent className="divide-y divide-border">
               {way('email', 'Email', ways?.mailbox ? `${ways.mailbox}. New people who write to you about work.` : 'New people who write to you about work.', ways && !ways.mailbox ? connect('Connect email', 'integrations') : null)}
               {way('phone', 'Calls your phone service takes', 'Reads the alert it emails after each call. Spam calls are skipped.')}
-              {way('form', 'Website form', 'Reads the email your site sends you, and forms you mark “Brings in work”.')}
+              {way('form', 'Website form', 'Your website’s forms, the emails it sends you, and forms you mark “Brings in work”.', <Button size="sm" variant="secondary" onClick={openWebsite}>Your forms</Button>)}
               {way('booking', 'Bookings', 'Reads the booking email your site sends you, and your booking links in Calendar.', canTest ? test('booking', 'Send a test booking') : null)}
               {way('text', 'Texts to your business number', ways?.number ? `${ways.number}. The assistant writes the answer, and it goes out on your yes.` : 'The assistant writes the answer, and it goes out on your yes.', ways && !ways.number ? connect('Set up the phone', 'phone') : null)}
               {row('Added by hand', 'Use the plus on Leads, or tell the agent', <span className="text-sm text-muted-foreground">Always on</span>)}

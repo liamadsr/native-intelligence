@@ -1,0 +1,215 @@
+'use client'
+
+/**
+ * The Website page: the website a business has and keeps. Its forms send a
+ * copy here, its booking button opens the booking page, and every change to
+ * its code waits for a yes. The steps of connecting are places in the page.
+ */
+import * as React from 'react'
+import { Copy, Ellipsis, ExternalLink, FileText, Globe, Link2, Mail, Pencil, Plus } from 'lucide-react'
+import { AgentOrb } from '@/components/agent-orb/agent-orb'
+import { CARD_HEADER_ICON_BUTTON } from '@/components/chat-cards/card-header-button'
+import { CardHeaderSlot, CardHeaderTrail } from '@/components/chat-cards/card-header-slot'
+import { ConfirmDialog } from '@/components/ui/confirm-dialog'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { askInChat } from '@/lib/chat/ask-in-chat'
+import { openExternalUrl } from '@/lib/open-external'
+import { cn } from '@/lib/utils'
+import { LINK_MAKERS, type FormView, type KeepView } from '@/lib/website-forms/types'
+import { BookingSection, ChangeAsk, CodeStep } from './code'
+import { AskCard, Dot, NoteCard, Pill, Row, Rows, Section, dayOf, shortDay, when } from './parts'
+import { AddressForm, ConnectStep, copyText, EmailStep, LinkStep, TestStep, type Step } from './steps'
+import { useKeep, type Act } from './use-keep'
+
+export interface KeepWebsitePageProps {
+  inFront: boolean
+  at: string | undefined
+  onAt: (step: Step) => void
+  onLeads: () => void
+  onCalendar: () => void
+  onSettings: (path: string) => void
+}
+
+const STEP_NAMES: Record<Exclude<Step, 'home'>, string> = { connect: 'Connect your forms', link: 'Paste a link', test: 'Try it once', code: 'Your website’s code', email: 'Use its emails' }
+const ICON = cn('grid size-6 shrink-0 place-items-center', CARD_HEADER_ICON_BUTTON)
+const pasted = (f: FormView) => (LINK_MAKERS as readonly string[]).includes(f.maker)
+
+function formLine(f: FormView): string {
+  if (f.gone) return `Nothing since ${f.lastEntryAt ? dayOf(f.lastEntryAt) : 'it was connected'}.${f.usual ? ` It’s usually ${f.usual}.` : ''}`
+  if (f.state === 'stopped') return 'You stopped it. New entries don’t come here.'
+  if (!f.lastEntryAt) return f.test ? `Your test came through ${when(f.test.at)}. Nobody else has sent it yet.` : f.maker === 'email' ? 'Your agent looks for the next email like it.' : 'Send it once yourself, so you know it works.'
+  return `Last one ${when(f.lastEntryAt)}. ${f.thisMonth} this month.`
+}
+
+function SitePicture({ site }: { site: NonNullable<KeepView['site']> }) {
+  if (!site.look.frame) return <span className="grid h-[76px] w-28 shrink-0 place-items-center rounded-xl border border-foreground/[0.1] bg-foreground/[0.03]"><Globe aria-hidden className="size-6 text-muted-foreground" strokeWidth={1.5} /></span>
+  return (
+    <span aria-hidden className="relative h-[76px] w-28 shrink-0 overflow-hidden rounded-xl border border-foreground/[0.1] bg-white">
+      <iframe title="" src={site.url} sandbox="" loading="lazy" referrerPolicy="no-referrer" tabIndex={-1} className="pointer-events-none absolute left-0 top-0 h-[870px] w-[1280px] origin-top-left border-0" style={{ transform: 'scale(0.0875)' }} />
+    </span>
+  )
+}
+
+function FormRow({ f, view, act, busy, go, onRemove }: { f: FormView; view: KeepView; act: Act; busy: string | null; go: (s: Step, form?: string) => void; onRemove: () => void }) {
+  const tone = f.gone || f.state === 'stopped' ? 'warn' : f.state === 'working' ? 'good' : 'idle'
+  return (
+    <Row icon={pasted(f) ? Link2 : f.maker === 'email' ? Mail : FileText} title={f.name} line={formLine(f)}>
+      <Dot tone={tone}>{f.gone || f.state === 'stopped' ? 'Stopped' : f.state === 'working' ? 'Working' : 'Waiting'}</Dot>
+      {f.state !== 'stopped' && f.maker !== 'email' && <Pill size="sm" variant="ghost" aria-label={`Test it: ${f.name}`} onClick={() => (pasted(f) && f.state === 'waiting' ? go('link', f.id) : go('test', f.id))}>{pasted(f) && f.state === 'waiting' ? 'See the steps' : 'Test it'}</Pill>}
+      {view.canChange && (
+        <DropdownMenu>
+          <DropdownMenuTrigger aria-label={`More for ${f.name}`} className={ICON}><Ellipsis className="size-3.5" strokeWidth={1.75} /></DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            {pasted(f) && <DropdownMenuItem onSelect={() => go('link', f.id)}>Its link and steps</DropdownMenuItem>}
+            {f.test && <DropdownMenuItem onSelect={() => go('test', f.id)}>What your agent reads</DropdownMenuItem>}
+            <DropdownMenuItem disabled={!!busy} onSelect={() => void act({ do: f.state === 'stopped' ? 'start' : 'stop', form: f.id })}>{f.state === 'stopped' ? 'Start it again' : 'Stop it'}</DropdownMenuItem>
+            {f.maker !== 'code' && <><DropdownMenuSeparator /><DropdownMenuItem className="text-destructive focus:text-destructive" onSelect={onRemove}>Remove it</DropdownMenuItem></>}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
+    </Row>
+  )
+}
+
+export function KeepWebsitePage({ inFront, at, onAt, onLeads, onCalendar, onSettings }: KeepWebsitePageProps) {
+  const { view, failed, busy, act, answer, reload } = useKeep(inFront)
+  const [formId, setFormId] = React.useState<string | null>(null)
+  const [dialog, setDialog] = React.useState<'disconnect' | 'address' | { remove: FormView } | null>(null)
+  const [later, setLater] = React.useState<string | null>(null)
+  const go = React.useCallback((step: Step, form?: string | null) => {
+    if (form !== undefined) setFormId(form)
+    onAt(step)
+  }, [onAt])
+  const onGithub = () => onSettings('integrations')
+  const asked = (at && at in STEP_NAMES ? at : 'home') as Step
+  const form = view?.forms.find((f) => f.id === formId) ?? null
+  // A link's steps need their form: without one (opened again later), the first that waits.
+  const linked = form && pasted(form) ? form : view?.forms.find((f) => pasted(f) && f.state === 'waiting') ?? null
+  const step: Step = view && ((asked === 'link' && !linked) || (asked !== 'home' && !view.canChange)) ? 'home' : asked
+  const props = view && { view, act, busy, go }
+  const connected = !!view && (view.forms.length > 0 || !!view.older || !!view.code)
+  const gone = view?.forms.find((f) => f.gone && f.id !== later) ?? null
+
+  let body: React.ReactNode = null
+  if (!view || !props) {
+    body = failed && <NoteCard title="Your website didn’t load" actions={<Pill onClick={() => void reload()}>Try again</Pill>}>Nothing changed.</NoteCard>
+  } else if (step === 'connect') body = <ConnectStep {...props} onGithub={onGithub} />
+  else if (step === 'link' && linked) body = <LinkStep key={linked.id} {...props} form={linked} />
+  else if (step === 'test') body = <TestStep {...props} form={form} />
+  else if (step === 'email') body = <EmailStep {...props} onMailbox={() => onSettings('integrations')} />
+  else if (step === 'code') body = <CodeStep {...props} reload={reload} onCalendar={onCalendar} onGithub={onGithub} />
+  else if (!view.site && !connected) {
+    body = (
+      <div className="mx-auto flex w-full max-w-[560px] flex-col items-center pt-8 text-center">
+        <AgentOrb state="resting" size={56} watched={inFront} />
+        <h1 className="mt-5 text-balance font-heading text-[32px] font-light leading-[38px] sm:text-[40px] sm:leading-[46px]">Connect your website</h1>
+        <p className="mb-7 mt-3 max-w-[430px] text-base leading-[25px] text-muted-foreground">It stays where it is. Your agent brings what people send through its forms into Leads.</p>
+        {view.canChange ? <div className="w-full"><AddressForm act={act} busy={busy} onDone={() => go('connect')} /></div> : <p className="text-sm text-muted-foreground">The workspace’s owner or an admin can connect it.</p>}
+      </div>
+    )
+  } else {
+    body = (
+      <>
+        {gone && !view.change && (
+          <AskCard
+            title={`${gone.maker === 'code' ? 'Put the line back on' : 'Look at'} “${gone.name}”?`}
+            watched={inFront}
+            actions={
+              <>
+                {gone.maker === 'code' && view.canChange && view.code?.yours && <Pill disabled={!!busy} onClick={() => void act({ do: 'put_back', form: gone.id })}>Put it back</Pill>}
+                {gone.pageUrl && <Pill variant="secondary" onClick={() => void openExternalUrl(gone.pageUrl!)}>Show me the page</Pill>}
+                <Pill variant="ghost" onClick={() => setLater(gone.id)}>Not now</Pill>
+              </>
+            }
+          >
+            The line that sends you a copy is gone from the page. The form still works for visitors, so look in your email for anything sent since {gone.lastEntryAt ? dayOf(gone.lastEntryAt) : 'then'}.
+          </AskCard>
+        )}
+        {view.failed && <NoteCard warn title="That change isn’t online">{view.failed}</NoteCard>}
+        {view.site && (
+          <section aria-label="Your website" className="flex flex-wrap items-center gap-[18px] rounded-3xl border border-foreground/[0.1] px-[18px] py-3.5">
+            <SitePicture site={view.site} />
+            <div className="min-w-[150px] flex-1">
+              <h2 className="break-all text-base font-medium leading-6">{view.site.host}</h2>
+              <p className="text-sm text-muted-foreground">{view.site.look.madeWith ? `Made with ${view.site.look.madeWith}. ` : ''}It stays where it is.</p>
+            </div>
+            {view.canChange && <Pill size="sm" variant="secondary" disabled={!!busy} onClick={() => void act({ do: 'look', url: view.site!.url })}>{busy === 'look' ? 'Looking…' : 'Look again'}</Pill>}
+          </section>
+        )}
+        <Section title="Forms" line="Everyone who sends one lands in Leads." action={<Pill size="sm" variant="ghost" onClick={onLeads}>Open Leads</Pill>}>
+          <Rows>
+            {view.forms.map((f) => <FormRow key={f.id} f={f} view={view} act={act} busy={busy} go={go} onRemove={() => setDialog({ remove: f })} />)}
+            {view.older && <Row icon={FileText} title={view.older.name} line={`${view.older.lastAt ? `Last one ${when(view.older.lastAt)}. ` : ''}${view.older.thisMonth} this month.`}><Dot tone="good">Working</Dot></Row>}
+            {view.canChange && <Row icon={Plus} title={view.forms.length || view.older ? 'Connect another form' : 'Connect your first form'} line="Each form gets a link of its own."><Pill size="sm" variant="secondary" onClick={() => go('connect')}>Connect a form</Pill></Row>}
+            {!view.canChange && !view.forms.length && !view.older && <Row icon={FileText} title="No form is connected yet" line="The workspace’s owner or an admin can connect one." />}
+          </Rows>
+        </Section>
+        {view.code && <BookingSection view={view} act={act} busy={busy} onCalendar={onCalendar} />}
+        {view.code && (
+          <Section title="What your agent can change">
+            <Rows>
+              <Row icon={Pencil} title="Words, prices and pages" line={`Your website’s code is on GitHub, in ${view.code.repo}. Every change waits for a yes.`}>
+                <Pill size="sm" variant="ghost" onClick={() => go('code')}>See the code</Pill>
+                {view.code.yours && <Pill size="sm" variant="secondary" onClick={() => askInChat('On my website, change…')}>Change something</Pill>}
+              </Row>
+            </Rows>
+          </Section>
+        )}
+        {view.changed.length > 0 && (
+          <Section title="What your agent changed">
+            <Rows>
+              {view.changed.map((c) => (
+                <Row key={c.id} lead={<span className="w-12 shrink-0 text-sm text-muted-foreground">{shortDay(c.at)}</span>} title={c.title}>
+                  {c.undo && view.canChange && <Pill size="sm" variant="ghost" disabled={!!busy} aria-label={`Undo: ${c.title}`} onClick={() => void act({ do: 'undo', change: c.id })}>Undo</Pill>}
+                </Row>
+              ))}
+            </Rows>
+          </Section>
+        )}
+      </>
+    )
+  }
+  const back = view?.change?.form ? view.forms.find((f) => f.id === view.change!.form && f.gone) : undefined
+  const change = view?.change && (step === 'home' || step === 'code') && <ChangeAsk change={view.change} busy={busy} answer={(card, yes) => void answer(card, yes)} watched={inFront} name={back?.name} />
+  const removing = dialog && typeof dialog === 'object' ? dialog.remove : null
+  return (
+    <div data-keep-website={step} className="h-full overflow-y-auto">
+      {step !== 'home' && (
+        <CardHeaderTrail onBack={() => go('home')} backLabel="Back to your website">
+          <span className="truncate text-[13px] text-muted-foreground">{STEP_NAMES[step]}</span>
+        </CardHeaderTrail>
+      )}
+      {view && step === 'home' && (view.site || connected) && (
+        <CardHeaderSlot side="right">
+          <div className="flex items-center gap-1">
+            {connected && <span className="mr-2 max-sm:hidden"><Dot tone={view.forms.some((f) => f.gone) ? 'warn' : 'good'}>{view.forms.some((f) => f.gone) ? 'Needs a look' : 'Connected'}</Dot></span>}
+            {view.site && (
+              <>
+                <button type="button" aria-label="Copy the address" title="Copy the address" className={ICON} onClick={() => copyText(view.site!.url, 'Address copied')}><Copy className="size-3.5" strokeWidth={1.75} /></button>
+                <button type="button" aria-label="Open the website" title="Open the website" className={ICON} onClick={() => void openExternalUrl(view.site!.url)}><ExternalLink className="size-3.5" strokeWidth={1.75} /></button>
+              </>
+            )}
+            {view.canChange && (
+              <DropdownMenu>
+                <DropdownMenuTrigger aria-label="More" title="More" className={ICON}><Ellipsis className="size-3.5" strokeWidth={1.75} /></DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuItem onSelect={() => setDialog('address')}>{view.site ? 'Change the address' : 'Add its address'}</DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => go('code')}>Its code on GitHub</DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem className="text-destructive focus:text-destructive" disabled={!!view.change} onSelect={() => setDialog('disconnect')}>Disconnect</DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            )}
+          </div>
+        </CardHeaderSlot>
+      )}
+      <div className="mx-auto flex w-full max-w-[812px] flex-col gap-6 px-[22px] pb-10 pt-[18px] max-md:px-4">
+        {dialog === 'address' && step === 'home' && <NoteCard title="Your website’s address" actions={<Pill size="sm" variant="ghost" onClick={() => setDialog(null)}>Cancel</Pill>}><AddressForm act={act} busy={busy} start={view?.site?.host ?? ''} label="Save" onDone={() => setDialog(null)} /></NoteCard>}
+        {change}
+        {body}
+      </div>
+      <ConfirmDialog open={dialog === 'disconnect'} onOpenChange={(o) => !o && setDialog(null)} title="Disconnect your website?" description={view?.forms.some((f) => f.maker === 'code') || view?.booking?.on === 'site' ? 'Your agent writes a change that takes off what it added, and it waits for your yes. The leads you have stay.' : 'Its forms stop sending copies here. The leads you have stay.'} confirmLabel="Disconnect" cancelLabel="Keep it" onConfirm={() => void act({ do: 'disconnect' })} />
+      <ConfirmDialog open={!!removing} onOpenChange={(o) => !o && setDialog(null)} title={`Remove “${removing?.name ?? ''}”?`} description="Its link stops working and can’t be used again. The leads it brought stay." confirmLabel="Remove it" cancelLabel="Keep it" onConfirm={() => removing && void act({ do: 'remove', form: removing.id })} />
+    </div>
+  )
+}

@@ -7,7 +7,7 @@
  * boxes and circles (`shapes`), its outlines (`paths`), or one of them. A page of a group standing for it alone wears
  * its own glyph, lines only.
  */
-import { Calendar, Contact, GitPullRequest, HardDrive, House, Mail, MessagesSquare, SearchCheck, Send, Sparkles, SquareCheck, type LucideIcon } from 'lucide-react'
+import { Calendar, Contact, GitPullRequest, Globe, HardDrive, House, Mail, MessagesSquare, SearchCheck, Send, Sparkles, SquareCheck, type LucideIcon } from 'lucide-react'
 
 const SECTION_ICONS: Readonly<Record<string, { icon: LucideIcon; fill: 'shapes' | 'paths' | 'first' | 'last' }>> = {
   home: { icon: House, fill: 'last' },
@@ -20,6 +20,7 @@ const SECTION_ICONS: Readonly<Record<string, { icon: LucideIcon; fill: 'shapes' 
   calendar: { icon: Calendar, fill: 'shapes' },
   contacts: { icon: Contact, fill: 'shapes' },
   outreach: { icon: Send, fill: 'paths' },
+  website: { icon: Globe, fill: 'shapes' },
   seo: { icon: SearchCheck, fill: 'shapes' },
   agents: { icon: Sparkles, fill: 'paths' },
 }
