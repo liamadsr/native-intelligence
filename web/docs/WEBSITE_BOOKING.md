@@ -46,8 +46,11 @@ same reference with another `start` moves the hold; a repeat doesn't lengthen it
   "subtotal_cents": 64800, "tax_cents": 5751, "total_cents": 70551,
   "copied": false }
 ```
-→ `{ status: "ok", state: "booked" | "waiting", start, end, seq, until? }`.
+→ `{ status: "ok", state: "booked" | "waiting" | "cancelled", start, end, seq, until? }`.
 
+- `cancelled`: the owner called this booking off before the repeat came. The customer hears of
+  it by a change (below), not by this answer.
+- `seq` only ever goes up, by one or more. Keep the one last given; never count on the next.
 - `came_by` is `web` or `assistant`. A line without a price has `cents: null`, and then
   `total_cents` is null too: "no price yet". `cents` is the whole line, not each. Lines must
   add up to `subtotal_cents`, and with `tax_cents` to `total_cents`, or the answer is `400`.
@@ -87,7 +90,10 @@ and answers `404` when it has no settings. NI follows no redirect.
 ```
 - `waiting` is what the site did on its own while NI couldn't be reached, up to 50, oldest
   first, until NI settles each with a change. `state` is what the customer now expects.
-- `emailed` is every booking email that went out to a customer after `since`.
+- `seq` and `taken_at` of a `waiting` item: the last `seq` NI gave for it (0 for none), and when
+  the customer did it. NI's answer may have been lost: it then settles the item with a change.
+- `emailed` is every booking email that went out to a customer after `since`. `at` is the same
+  instant as that change's `emailed_at`.
 - `practice`: `book` reads the times, holds and books the last open start under that
   reference; `finish` moves it to another open start and cancels it. The site saves nothing
   and emails nobody. NI answers practice references only while it is practicing.
@@ -97,7 +103,9 @@ and answers `404` when it has no settings. NI follows no redirect.
 `{ ok: true, applied, emailed, emailed_at? }`.
 
 - The body is the whole truth about the booking, not a step. The site applies it when `seq` is
-  higher than the one it has, else answers `applied: false`.
+  higher than the one it has, else answers `applied: false`. When nothing is new in it for the
+  customer (same state and start, and it wasn't waiting), it keeps the `seq`, sends no email and
+  answers `applied: false`.
 - With `tell`, the site emails the customer once: `cancelled` → cancelled; `booked` and it was
   waiting to be confirmed at the same start → booked; `booked` at another start → moved.
   Without `tell`, NI's owner told them already (or nothing changed for them).

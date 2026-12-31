@@ -55,10 +55,11 @@ export interface SiteBooking {
   site_seq: number
   clash: Record<string, unknown> | null
   created_at: string
+  updated_at: string
 }
 
 const BOOKING =
-  'id, workspace_id, connection_id, reference, booking_id, contact_id, state, starts_at, ends_at, hold_until, came_by, alone, copied, practice, detail, seq, site_state, site_starts_at, site_seq, clash, created_at'
+  'id, workspace_id, connection_id, reference, booking_id, contact_id, state, starts_at, ends_at, hold_until, came_by, alone, copied, practice, detail, seq, site_state, site_starts_at, site_seq, clash, created_at, updated_at'
 
 const must = <T>(what: string, r: { data: unknown; error: { message: string } | null }): T => {
   if (r.error) throw new Error(`${what} failed: ${r.error.message}`)

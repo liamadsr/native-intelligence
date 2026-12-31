@@ -6,7 +6,7 @@ import { ANA, busyOf, calendar, KEY, openWorld, resetWorld, SITE, TEAM, type Wor
 const m = vi.hoisted(() => ({ world: null as unknown as World, busy: vi.fn(), approve: vi.fn(), leads: vi.fn(), offLeads: vi.fn(), sent: vi.fn() }))
 vi.mock('@/lib/admin', () => ({ getServiceClient: () => m.world.client }))
 vi.mock('@/lib/availability/busy', () => ({ listCountedEvents: (...a: unknown[]) => m.busy(...a), hasCountedCalendar: async () => true }))
-vi.mock('@/lib/integrations/calendar', () => ({ createCalendarEvent: (...a: Parameters<typeof calendar.create>) => calendar.create(...a), deleteCalendarEvent: (...a: Parameters<typeof calendar.remove>) => calendar.remove(...a), updateCalendarEvent: vi.fn(), getCalendarProvider: async () => 'google' }))
+vi.mock('@/lib/integrations/calendar', () => ({ createCalendarEvent: (...a: Parameters<typeof calendar.create>) => calendar.create(...a), deleteCalendarEvent: (...a: Parameters<typeof calendar.remove>) => calendar.remove(...a), updateCalendarEvent: (...a: Parameters<typeof calendar.move>) => calendar.move(...a), getCalendarProvider: async () => 'google' }))
 vi.mock('@/lib/safety/approvals', () => ({ createToolApproval: (...a: unknown[]) => m.approve(...a) }))
 vi.mock('@/lib/leads/bookings', async (real) => ({ ...(await real<object>()), bookingOnLeads: (...a: unknown[]) => m.leads(...a), bookingOffLeads: (...a: unknown[]) => m.offLeads(...a) }))
 vi.mock('@/lib/inngest/client', () => ({ inngest: { send: (...a: unknown[]) => m.sent(...a) } }))

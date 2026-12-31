@@ -31,6 +31,9 @@ const ident = (s: string) => {
 }
 const plain = (v: unknown): unknown => (v instanceof Date ? v.toISOString() : v !== null && typeof v === 'object' && !Array.isArray(v) ? JSON.stringify(v) : v)
 
+const OPS: Record<string, string> = { eq: '=', neq: '<>', lt: '<', gt: '>', lte: '<=', gte: '>=', ilike: 'ilike' }
+const unknownOp = (op: string): never => { throw new Error(`or: ${op} is not known here`) }
+
 type Result = { data: unknown; error: { message: string; code?: string } | null; count?: number }
 
 /** What the code uses of supabase-js, as SQL. */
@@ -63,7 +66,7 @@ class Query implements PromiseLike<Result> {
   ilike(c: string, v: unknown) { return this.cmp(c, 'ilike', v) }
   /** `a.is.null,a.neq.x`, as far as the code uses it. */
   or(list: string) {
-    this.wheres.push(`(${list.split(',').map((t) => { const [c, op, ...v] = t.split('.'); const val = v.join('.'); if (op === 'is') return `${ident(c)} is ${val === 'null' ? 'null' : 'not null'}`; return `${ident(c)} ${({ eq: '=', neq: '<>', lt: '<', gt: '>', lte: '<=', gte: '>=' } as Record<string, string>)[op]} ${this.p(val)}` }).join(' or ')})`)
+    this.wheres.push(`(${list.split(',').map((t) => { const [c, op, ...v] = t.split('.'); const val = v.join('.'); if (op === 'cs') return `${ident(c)} @> ${this.p(val)}::text[]`; if (op === 'is') return `${ident(c)} is ${val === 'null' ? 'null' : 'not null'}`; return `${ident(c)} ${OPS[op] ?? unknownOp(op)} ${this.p(val)}` }).join(' or ')})`)
     return this
   }
   is(c: string, v: null | boolean) { this.wheres.push(`${ident(c)} is ${v}`); return this }
