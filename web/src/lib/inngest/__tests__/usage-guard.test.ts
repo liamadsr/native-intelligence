@@ -12,7 +12,7 @@ vi.mock('@/lib/supabase/service', () => ({
   getServiceClient: () => ({ rpc: hoisted.rpc }),
 }))
 
-const { guardBackgroundUsage, isUsageAllowed } = await import('@/lib/inngest/usage-guard')
+const { guardBackgroundUsage, guardPaidData, isUsageAllowed } = await import('@/lib/inngest/usage-guard')
 const { NonRetriableError } = await import('inngest')
 
 beforeEach(() => hoisted.rpc.mockReset())
@@ -38,6 +38,18 @@ describe('guardBackgroundUsage', () => {
     const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
     await expect(guardBackgroundUsage('u1')).resolves.toBeUndefined()
     spy.mockRestore()
+  })
+})
+
+describe('guardPaidData: jobs that buy data (migration 740)', () => {
+  it('stops a free account', async () => {
+    hoisted.rpc.mockResolvedValueOnce({ data: [{ allowed: false, reason: 'free_account' }], error: null })
+    await expect(guardPaidData('u1')).rejects.toBeInstanceOf(NonRetriableError)
+  })
+
+  it('lets a paid seat through', async () => {
+    hoisted.rpc.mockResolvedValueOnce({ data: [{ allowed: true, reason: 'ok' }], error: null })
+    await expect(guardPaidData('u1')).resolves.toBeUndefined()
   })
 })
 

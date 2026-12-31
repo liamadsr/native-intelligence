@@ -4,7 +4,8 @@
  * The whole app, on a public page: the real shell (DashboardShell inside the
  * account's providers), opened on one screen of the made-up demo workspace.
  * Its requests are answered from a recording of that workspace
- * (scripts/record-demo-screens.ts writes lib/demo/snapshots/app/<screen>.json;
+ * (scripts/record-demo-screens.ts writes lib/demo/snapshots/app/<screen>.json,
+ * and scripts/build-demo-screens.ts the ones it has no account for;
  * lib/demo/demo-fetch.ts answers from it), so nothing reaches a server and
  * nobody is signed in.
  *
@@ -30,6 +31,7 @@ import { minimizeFrontCards } from '@/components/chat-cards/front-card'
 import { OPEN_CARD_EVENT, openTarget, type OpenTarget } from '@/lib/chat-cards/open-card'
 import { DemoWorkspace } from './demo-workspace'
 import { installDemoFetch, type DemoSnapshot } from '@/lib/demo/demo-fetch'
+import { daysToMove, moveDates } from '@/lib/demo/demo-dates'
 import { isDemoStorage } from '@/lib/demo/demo-storage'
 import { DEMO_READY_MESSAGE, DEMO_SCREEN_MESSAGE, DEMO_SCREENS, type DemoScreen } from './demo-screens'
 
@@ -41,6 +43,12 @@ interface Recording {
   target: OpenTarget | null
   /** Controls to press once the screen is open, each by its label or its text (the Transcripts pill on a meeting). */
   then?: string[]
+  /** What to scroll to once the screen is open, when it starts further down its page than the window shows. */
+  scroll?: string
+  /** The day its dates are written for: they are moved to the present (lib/demo/demo-dates.ts). None: they stay. */
+  asOf?: string
+  /** Move them by whole weeks, so weekdays hold (the calendar). */
+  weeks?: boolean
   answers: DemoSnapshot
 }
 
@@ -54,6 +62,17 @@ const RECORDINGS: Record<DemoScreen, () => Promise<Recording>> = {
   list: () => import('@/lib/demo/snapshots/app/list.json').then((m) => m.default as unknown as Recording),
   notes: () => import('@/lib/demo/snapshots/app/notes.json').then((m) => m.default as unknown as Recording),
   transcript: () => import('@/lib/demo/snapshots/app/transcript.json').then((m) => m.default as unknown as Recording),
+  mail: () => import('@/lib/demo/snapshots/app/mail.json').then((m) => m.default as unknown as Recording),
+  teamchat: () => import('@/lib/demo/snapshots/app/teamchat.json').then((m) => m.default as unknown as Recording),
+  doc: () => import('@/lib/demo/snapshots/app/doc.json').then((m) => m.default as unknown as Recording),
+  calendar: () => import('@/lib/demo/snapshots/app/calendar.json').then((m) => m.default as unknown as Recording),
+  table: () => import('@/lib/demo/snapshots/app/table.json').then((m) => m.default as unknown as Recording),
+  folders: () => import('@/lib/demo/snapshots/app/folders.json').then((m) => m.default as unknown as Recording),
+  deals: () => import('@/lib/demo/snapshots/app/deals.json').then((m) => m.default as unknown as Recording),
+  flows: () => import('@/lib/demo/snapshots/app/flows.json').then((m) => m.default as unknown as Recording),
+  skills: () => import('@/lib/demo/snapshots/app/skills.json').then((m) => m.default as unknown as Recording),
+  booking: () => import('@/lib/demo/snapshots/app/booking.json').then((m) => m.default as unknown as Recording),
+  rankings: () => import('@/lib/demo/snapshots/app/rankings.json').then((m) => m.default as unknown as Recording),
 }
 
 interface Profile {
@@ -63,9 +82,12 @@ interface Profile {
 }
 
 
-/** Press a control by its label or its text. The page is inert to a person; this is the demo's own hand. */
+/**
+ * Press a control of the open window by its label or its text: only there, because the chat beside it
+ * can hold one of the same name (the task board's own List). The page is inert to a person; this is the demo's own hand.
+ */
 function press(name: string): boolean {
-  const controls = [...document.querySelectorAll<HTMLElement>('button,[role="button"],[role="tab"]')]
+  const controls = [...document.querySelectorAll<HTMLElement>(['button', '[role="button"]', '[role="tab"]'].map((control) => `[data-chat-card-fullscreen] ${control}`).join())]
   const control = controls.find((el) => el.getAttribute('aria-label') === name) ?? controls.find((el) => el.textContent?.trim().startsWith(name))
   control?.click()
   return Boolean(control)
@@ -97,8 +119,9 @@ export function DemoShell({ screen: first }: { screen: DemoScreen }) {
   useEffect(() => {
     let live = true
     void RECORDINGS[screen]()
-      .then((loaded) => {
+      .then((saved) => {
         if (!live) return
+        const loaded = saved.asOf ? { ...saved, answers: moveDates(saved.answers, daysToMove(saved.asOf, new Date(), saved.weeks)) } : saved
         if (!added.current.has(screen)) added.current.set(screen, installDemoFetch(loaded.answers))
         setBase((had) => had ?? loaded)
         setCurrent(loaded)
@@ -140,6 +163,11 @@ export function DemoShell({ screen: first }: { screen: DemoScreen }) {
       if (root.dataset.demoOpened === screen && document.querySelector(`[${CARD_FRAME_ATTR}]`)) {
         while (then.length && press(then[0])) then.shift()
         if (then.length) return false
+        if (current.scroll) {
+          const part = document.querySelector(current.scroll)?.closest('section')
+          if (!part) return false
+          part.scrollIntoView({ block: 'start' })
+        }
         // Its rows arrive a beat after its window.
         window.setTimeout(() => tellReady(screen), 900)
         return true

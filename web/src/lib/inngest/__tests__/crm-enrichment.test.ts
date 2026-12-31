@@ -36,6 +36,7 @@ vi.mock('@/lib/inngest/client', () => ({
 
 vi.mock('@/lib/inngest/usage-guard', () => ({
   guardBackgroundUsageOnPlan: vi.fn(async () => ({ chatgptPlan: false })),
+  guardPaidData: vi.fn(async () => {}),
 }))
 
 // The Activity row of a manual click (src/lib/work/enrichment-mirror.ts).

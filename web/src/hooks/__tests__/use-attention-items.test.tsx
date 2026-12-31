@@ -23,7 +23,7 @@ import { act, createElement as h, useEffect } from 'react'
 
 const toastError = vi.fn()
 const toastSuccess = vi.fn()
-vi.mock('sonner', () => ({
+vi.mock('@/lib/toast', () => ({
   toast: {
     error: (...a: unknown[]) => toastError(...a),
     success: (...a: unknown[]) => toastSuccess(...a),

@@ -1,6 +1,6 @@
 //! L4 on the desktop (web/docs/plans/teammate-agent.md, WS-F):
 //! which model this Mac's local agents use, and running a worker adapter
-//! (Claude Code, Codex) instead of eve's launcher when a job asks for one.
+//! (Claude Code, Codex, GitHub Copilot) instead of eve's launcher when a job asks for one.
 //!
 //! **What the bundle can do.** Both are off unless the agent bundle says it
 //! supports them: `BUNDLE.json`'s `capabilities` lists `"local-model"` (its
@@ -14,9 +14,9 @@
 //! this Mac, Ollama or LM Studio, each on its fixed loopback port
 //! ([`LocalServer::base_url`]), or one the person added by address
 //! ([`super::servers`], models-and-jobs phase 2). Like the off switch it is
-//! native only: it changes in the tray (Local Agents → Model), or after the
-//! person's yes in a native confirm that Settings can ask for
-//! (`local_models_request_change`), and no command changes it by itself. The
+//! native only: it changes after the person's yes in a native confirm that
+//! Settings asks for (`local_models_request_change`), and no command changes
+//! it by itself. The
 //! webview runs code our server sends, and a page that could switch it back
 //! to the relay would send the folders off the Mac against the person's
 //! choice. `local_agent_status` says only whether it is a local model the
@@ -24,9 +24,8 @@
 //! The URL is always Rust's. It is kept in its own `model.json`, which builds
 //! before L4 never rewrite.
 //!
-//! The Model submenu is there only when it offers a choice: the bundle runs
-//! local models and a server on this Mac lists a chat model, or the choice
-//! already isn't the relay (the way back). Rust looks for the two servers
+//! The menu bar has no model menu (it went on 2026-12-30): Settings › Model
+//! providers shows the choice and is the way back. Rust looks for the two servers
 //! (`GET <base>/models`, the OpenAI list) every [`WATCH_EVERY`] while a folder
 //! is shared and local agents are on ([`watch`]), and before every start or
 //! resume on a local model. A server counts only when every process of this
@@ -40,7 +39,7 @@
 //! label, the CLI's name), read only from the bundle on disk, never from the
 //! page or the network. Every agent the registry lists and this computer has
 //! installed is available, with nothing to tick (the owner's decision,
-//! 2026-12-09: the tray's per-agent "Allow …" items are gone), on a bundle
+//! 2026-12-09: the menu bar's per-agent "Allow …" items are gone), on a bundle
 //! that lists `"workers"` and carries the adapter and the registry
 //! ([`WorkerFiles`]). What still needs the person is native: a yes in a
 //! confirm before an agent first works in a folder ([`super::starts`]), and
@@ -103,7 +102,7 @@
 //!   what can be taken back is the person's yes. Removing an agent in
 //!   Settings › Model providers (`local_agent_background_request { allow:
 //!   false }`, no confirm) forgets its folders' yeses and its background yes
-//!   and stops (or parks) its jobs; switching Local Agents off stops every
+//!   and stops (or parks) its jobs; turning agents off stops every
 //!   job and forgets every agent's yeses. A yes clicked in a confirm that was
 //!   up while it was taken back is not kept.
 //!
@@ -140,28 +139,24 @@ const MAX_LIST_BYTES: usize = 1 << 20;
 const MAX_MODELS: usize = 100;
 /// Ollama's tags for models it runs on ollama.com, not this Mac ([`drop_remote`]).
 const OLLAMA_CLOUD_SUFFIX: &str = "-cloud";
-/// Models the tray lists per server (the chosen one always, besides).
-const MENU_MODELS: usize = 15;
 /// Longest model id.
 const MAX_MODEL_ID: usize = 256;
-/// The longest model id a menu title shows, in characters.
-const TITLE_MODEL_MAX: usize = 40;
 /// The bundle capabilities ([`Caps`]).
 const CAP_LOCAL_MODEL: &str = "local-model";
 const CAP_WORKERS: &str = "workers";
 /// The model choice and the person's yeses, in `<app_data>/local-agent/`.
 const STORE_FILE: &str = "model.json";
 /// Where the person changes them.
-const WHERE: &str = "the menu bar's Local Agents → Model";
+const WHERE: &str = "Settings \u{203A} Model providers";
 /// The stored choice doesn't parse (a newer Native Intelligence wrote it, or a hand edit).
 const UNREADABLE: &str =
-    "this Mac's model choice can't be read by this version of Native Intelligence; pick one again in the menu bar's \
-     Local Agents → Model";
+    "this Mac's model choice can't be read by this version of Native Intelligence; pick one again in \
+     Settings \u{203A} Model providers";
 /// A local model that isn't served right now; the page is told no more.
 const LOCAL_DOWN: &str = "the local model this Mac uses isn't available right now (is its app running?); open \
-                          it, or pick another model in the menu bar's Local Agents → Model";
+                          it, or pick another model in Settings \u{203A} Model providers";
 const NO_LOCAL_SUPPORT: &str =
-    "this build of Native Intelligence can't run a local model; pick Native Intelligence in the menu bar's Local Agents → Model";
+    "this build of Native Intelligence can't run a local model; pick Native Intelligence in Settings \u{203A} Model providers";
 /// A worker's `fence` prompt (teammate C3) is refused with this: nothing on
 /// the Mac could hold the person's own CLI to a wider fence.
 pub const NO_WIDER_FENCE: &str = "a coding agent's access can't be widened";
@@ -688,29 +683,6 @@ impl ModelChoice {
         }
     }
 
-    /// Its tray item's id (after the tray's prefix): `relay`, or
-    /// `<server>:<model>`. Model ids may hold `:` and `/`; only the first
-    /// `:` splits.
-    pub fn menu_id(&self) -> String {
-        match self {
-            ModelChoice::Relay => "relay".into(),
-            ModelChoice::Local { server, model } => format!("{}:{model}", server.as_str()),
-            // Not a tray choice (it is picked in Settings, with a yes here): an id no click maps back.
-            ModelChoice::Added { .. } => "added".into(),
-        }
-    }
-
-    pub fn from_menu_id(id: &str) -> Option<ModelChoice> {
-        if id == "relay" {
-            return Some(ModelChoice::Relay);
-        }
-        let (server, model) = id.split_once(':')?;
-        check_model_id(model).ok()?;
-        Some(ModelChoice::Local {
-            server: LocalServer::parse(server)?,
-            model: model.to_string(),
-        })
-    }
 }
 
 /// A model id as a server lists it, fit for one env value: 1 to
@@ -758,7 +730,7 @@ pub struct Detected {
     /// Its chat models in its order (embedding models left out).
     pub models: Vec<String>,
     /// Something answered on its port but isn't used ([`check_listener_on`]):
-    /// the tray's Model menu says why ([`Refused::note`]).
+    /// Settings says why ([`Refused::note`]).
     pub refused: Option<&'static str>,
 }
 
@@ -948,7 +920,7 @@ async fn detect_checked(client: &reqwest::Client, server: LocalServer) -> Detect
 }
 
 /// Why what answers on a server's port isn't used: a few words for the
-/// tray's Model menu, and all of it for the app log. A Homebrew or Docker
+/// page, and all of it for the app log. A Homebrew or Docker
 /// build of Ollama is the usual one: it isn't signed by its maker.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Refused {
@@ -1118,6 +1090,23 @@ pub fn find_cli(path: &str, cli: &str) -> Option<PathBuf> {
         .filter(|d| d.starts_with('/'))
         .map(|d| Path::new(d).join(cli))
         .find(|p| is_executable(p))
+}
+
+/// Folders of HOME where coding agents' own installers and npm put their
+/// command, which a login shell's PATH can lack (an installer that added it
+/// to a shell file the probe doesn't read): `~/.local/bin` (Claude Code's and
+/// GitHub Copilot's installers) and `~/.npm-global/bin` (npm's usual global
+/// prefix of one's own).
+pub const USER_BIN_DIRS: &[&str] = &[".local/bin", ".npm-global/bin"];
+
+/// A coding agent's `cli`: on `path` first, else in one of [`USER_BIN_DIRS`] of `home`.
+pub fn find_worker_cli(path: &str, home: &str, cli: &str) -> Option<PathBuf> {
+    find_cli(path, cli).or_else(|| {
+        if !home.starts_with('/') {
+            return None;
+        }
+        USER_BIN_DIRS.iter().map(|d| Path::new(home).join(d).join(cli)).find(|p| is_executable(p))
+    })
 }
 
 /// A start or resume names the model mode the server recorded for its session
@@ -1320,7 +1309,7 @@ impl RunSpec {
 struct Stored {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     model: Option<Value>,
-    /// The tray's per-agent ticks of the builds before 2026-12-09. Never
+    /// The menu bar's per-agent ticks of the builds before 2026-12-09. Never
     /// read: an agent installed here is available without one. Kept as it
     /// is, so an older build that shares this file still finds its ticks.
     #[serde(default, rename = "allowedWorkers", skip_serializing_if = "Vec::is_empty")]
@@ -1341,14 +1330,14 @@ struct Stored {
     /// computer (models-and-jobs phase 5), by registry id: written by Rust
     /// only, after their yes in a native confirm ([`super::prompts::background_prompt`])
     /// and a test message the agent answered. Removing the agent in Settings,
-    /// or switching Local Agents off, clears its entry.
+    /// or turning agents off, clears its entry.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     background_agents: Vec<String>,
     /// The model servers whose models background jobs and conversations may
     /// use, one per job ("Built: local models found for you, one per job"),
     /// by id: `ollama`, `lmstudio`, or an added server's URL. Written by Rust
-    /// only, after the person's yes in a native confirm; taken back in the
-    /// menu bar or from Settings with no confirm. The chosen model's server
+    /// only, after the person's yes in a native confirm; taken back from
+    /// Settings with no confirm. The chosen model's server
     /// is NOT a yes for its other models (the chosen model itself needs
     /// none). A file without it (every one before) reads as none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -1481,8 +1470,6 @@ pub(super) struct L4 {
     found: Found,
     /// Whether the watcher (or a start) has looked yet this app run.
     looked: bool,
-    /// [`L4View`], recomputed when any of the above changes.
-    view: L4View,
     /// Runs the command handler checked, for the launch to re-check.
     checked: HashMap<String, RunSpec>,
     detect: Detector,
@@ -1493,11 +1480,11 @@ pub(super) struct L4 {
     /// Agents whose setup the person said no to (or didn't answer), and
     /// when: not asked about again for [`super::Timing::worker_backoff`].
     refused_background: HashMap<String, std::time::Instant>,
-    /// Setup checks running now, by their run's id: stopped with Local
-    /// Agents, with their agent's removal, and at quit.
+    /// Setup checks running now, by their run's id: stopped when agents
+    /// are turned off, with their agent's removal, and at quit.
     checks: HashMap<String, CheckLive>,
-    /// Bumped whenever a yes is taken back (an agent removed, Local Agents
-    /// switched off): a setup that began before keeps nothing.
+    /// Bumped whenever a yes is taken back (an agent removed, agents
+    /// turned off): a setup that began before keeps nothing.
     revoked: u64,
     /// Tests: the setup checks' stand-in ([`super::setup::FakeProbe`]);
     /// none in the app.
@@ -1512,7 +1499,6 @@ impl Default for L4 {
             stored: Stored::default(),
             found: Found::default(),
             looked: false,
-            view: L4View::default(),
             checked: HashMap::new(),
             detect: real_detector(),
             setup: None,
@@ -1529,37 +1515,6 @@ impl Default for L4 {
 impl L4 {
     fn choice(&self) -> Result<ModelChoice, String> {
         ModelChoice::from_stored(self.stored.model.as_ref())
-    }
-
-    fn refresh_view(&mut self) {
-        let choice = self.choice().ok();
-        let chosen = match &choice {
-            Some(ModelChoice::Local { server, model }) => Some((*server, model.clone())),
-            _ => None,
-        };
-        let servers = self.looked.then(|| {
-            self.found
-                .servers
-                .iter()
-                .flatten()
-                .map(|d| {
-                    let mut models: Vec<String> = d.models.iter().take(MENU_MODELS).cloned().collect();
-                    if let Some((_, m)) = chosen
-                        .as_ref()
-                        .filter(|(s, m)| *s == d.server && d.models.contains(m) && !models.contains(m))
-                    {
-                        models.push(m.clone());
-                    }
-                    Detected { models, ..d.clone() }
-                })
-                .collect()
-        });
-        self.view = L4View {
-            choice,
-            servers,
-            local_model: self.found.caps.local_model,
-            allowed_servers: self.stored.allowed_servers.clone(),
-        };
     }
 
     /// What a start may name right now, as far as Rust last looked: a
@@ -1696,31 +1651,14 @@ pub struct LocalChosen {
     pub model: Option<String>,
 }
 
-/// What the tray draws for L4: the Model submenu. (The Coding Agents
-/// submenu is gone since 2026-12-09: there is nothing to tick there.)
+/// What the actor holds, for the tests.
+#[cfg(test)]
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct L4View {
+pub(super) struct Held {
     /// `None`: model.json holds a choice this build can't read.
     pub choice: Option<ModelChoice>,
-    /// What Rust last found, at most [`MENU_MODELS`] per server (plus the
-    /// chosen one); `None`: it hasn't looked this run.
+    /// What Rust last found; `None`: it hasn't looked this run.
     pub servers: Option<Vec<Detected>>,
-    /// The bundle runs local models.
-    pub local_model: bool,
-    /// The model servers whose models jobs may use, by the person's own yes
-    /// (the tray's way to take it back).
-    pub allowed_servers: Vec<String>,
-}
-
-impl Default for L4View {
-    fn default() -> Self {
-        Self {
-            choice: Some(ModelChoice::Relay),
-            servers: None,
-            local_model: false,
-            allowed_servers: Vec::new(),
-        }
-    }
 }
 
 /// How long `local_models_list` reuses its last look at this computer's
@@ -1735,145 +1673,6 @@ pub(super) struct ServersLooked {
     servers: Option<Vec<Detected>>,
     installed: Vec<super::installed::Installed>,
     local_model: bool,
-}
-
-/// The Model menu's ids for a server's jobs yes: `jobs:<id>` (a click takes it back).
-pub const JOBS_MENU: &str = "jobs:";
-
-/// A server's name for a menu or a confirm: Ollama, LM Studio, or its address.
-pub fn server_name(id: &str) -> String {
-    match LocalServer::parse(id) {
-        Some(s) => s.name().to_string(),
-        None => id.to_string(),
-    }
-}
-
-/// One line of an L4 submenu.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum MenuLine {
-    /// A check item; `id` is [`ModelChoice::menu_id`] or a server's jobs yes ([`JOBS_MENU`]).
-    Choice { id: String, label: String, checked: bool },
-    /// Disabled text.
-    Note(String),
-    Separator,
-}
-
-fn short(s: &str, max: usize) -> String {
-    let mut out: String = s.chars().take(max).collect();
-    if s.chars().count() > max {
-        out.push('…');
-    }
-    out
-}
-
-impl L4View {
-    /// Draw the Model submenu only when it offers a choice: the bundle runs
-    /// local models and a server on this Mac lists a chat model, or the
-    /// choice isn't the relay (the way back to it). Otherwise there's
-    /// nothing to pick, and the relay it is.
-    pub fn model_shown(&self) -> bool {
-        !self.allowed_servers.is_empty()
-            || self.choice != Some(ModelChoice::Relay)
-            || (self.local_model
-                && self
-                    .servers
-                    .as_deref()
-                    .is_some_and(|s| s.iter().any(|d| d.offers() || d.refused.is_some())))
-    }
-
-    /// The submenu's own title.
-    pub fn model_title(&self) -> String {
-        match &self.choice {
-            None => "Model: Pick Again".into(),
-            Some(ModelChoice::Relay) => "Model: Native Intelligence".into(),
-            Some(ModelChoice::Local { model, .. } | ModelChoice::Added { model, .. }) => {
-                format!("Model: {}", short(model, TITLE_MODEL_MAX))
-            }
-        }
-    }
-
-    /// Native Intelligence, then each server that lists chat models, with them. The chosen
-    /// model is always there, under its server (marked "Not Running" when it
-    /// is down); a server with nothing to pick isn't.
-    pub fn model_menu(&self) -> Vec<MenuLine> {
-        let checked = |c: &ModelChoice| self.choice.as_ref() == Some(c);
-        let mut lines = vec![MenuLine::Choice {
-            id: ModelChoice::Relay.menu_id(),
-            label: "Native Intelligence (Cloud)".into(),
-            checked: checked(&ModelChoice::Relay),
-        }];
-        if self.choice.is_none() {
-            lines.push(MenuLine::Note("Saved by a newer Native Intelligence: pick again".into()));
-        }
-        let chosen = match &self.choice {
-            Some(ModelChoice::Local { server, model }) => Some((*server, model.as_str())),
-            _ => None,
-        };
-        if chosen.is_some() && !self.local_model {
-            lines.push(MenuLine::Note("This Build Can't Run a Local Model".into()));
-        }
-        let mut local: Vec<MenuLine> = Vec::new();
-        for server in LocalServer::ALL {
-            let found = self.servers.as_deref().and_then(|s| s.iter().find(|d| d.server == server));
-            let mut models: Vec<&str> = found
-                .filter(|d| d.running && self.local_model)
-                .map(|d| d.models.iter().map(String::as_str).collect())
-                .unwrap_or_default();
-            if let Some((_, m)) = chosen.filter(|(s, m)| *s == server && !models.contains(m)) {
-                models.insert(0, m);
-            }
-            // Something answers on its port that isn't used: say why.
-            let refused = found.and_then(|d| d.refused).filter(|_| self.local_model);
-            if models.is_empty() {
-                if let Some(note) = refused {
-                    local.push(MenuLine::Note(format!("{}: Not Used ({note})", server.name())));
-                }
-                continue;
-            }
-            local.push(MenuLine::Note(match (refused, found.is_some_and(|d| !d.running)) {
-                (Some(note), _) => format!("{}: Not Used ({note})", server.name()),
-                (None, true) => format!("{}: Not Running", server.name()),
-                (None, false) => format!("{} on This Mac", server.name()),
-            }));
-            for m in models {
-                let c = ModelChoice::Local {
-                    server,
-                    model: m.to_string(),
-                };
-                local.push(MenuLine::Choice {
-                    id: c.menu_id(),
-                    label: short(m, 60),
-                    checked: checked(&c),
-                });
-            }
-        }
-        // A model on a server the person added in Settings: shown, chosen there (its yes was given here).
-        if let Some(c @ ModelChoice::Added { url, model }) = &self.choice {
-            local.push(MenuLine::Note(format!("{} (Added by You)", short(url, 60))));
-            local.push(MenuLine::Choice {
-                id: c.menu_id(),
-                label: short(model, 60),
-                checked: true,
-            });
-        }
-        if !local.is_empty() {
-            lines.push(MenuLine::Separator);
-            lines.extend(local);
-        }
-        // The servers whose models jobs may use, by the person's yes: unchecking takes it back.
-        if !self.allowed_servers.is_empty() {
-            lines.push(MenuLine::Separator);
-            lines.push(MenuLine::Note("Background Jobs May Use".into()));
-            for id in &self.allowed_servers {
-                lines.push(MenuLine::Choice {
-                    id: format!("{JOBS_MENU}{id}"),
-                    label: short(&server_name(id), 60),
-                    checked: true,
-                });
-            }
-        }
-        lines
-    }
 }
 
 /// What the command handler needs from the actor before a start or resume.
@@ -1900,13 +1699,14 @@ pub(super) struct Precheck {
 pub(super) enum Cmd {
     #[cfg(test)]
     View {
-        reply: oneshot::Sender<L4View>,
+        reply: oneshot::Sender<Held>,
     },
     /// The choice, for `local_agent_status`.
     Choice {
         reply: oneshot::Sender<Result<ModelChoice, String>>,
     },
-    /// The tray's Model menu.
+    /// The tests' way to a choice; the app's is [`Cmd::Change`].
+    #[cfg(test)]
     Set {
         choice: ModelChoice,
         reply: Reply<()>,
@@ -1922,8 +1722,8 @@ pub(super) enum Cmd {
     Registry(Option<Registry>),
     /// A start looked at the servers.
     Servers(Vec<Detected>),
-    /// `local_models_list` looked at the servers: kept for the tray only when
-    /// something looked already (a list never makes the Model menu appear).
+    /// `local_models_list` looked at the servers: kept only when
+    /// something looked already.
     ServersSeen(Vec<Detected>),
     /// [`watch`]: look now? Local agents are on.
     Watching {
@@ -2045,11 +1845,15 @@ impl Actor {
         match cmd {
             #[cfg(test)]
             Cmd::View { reply } => {
-                let _ = reply.send(self.l4.view.clone());
+                let _ = reply.send(Held {
+                    choice: self.l4.choice().ok(),
+                    servers: self.l4.looked.then(|| self.l4.found.servers.clone().unwrap_or_default()),
+                });
             }
             Cmd::Choice { reply } => {
                 let _ = reply.send(self.l4.choice());
             }
+            #[cfg(test)]
             Cmd::Set { choice, reply } => {
                 let _ = reply.send(self.set_model(choice));
             }
@@ -2059,26 +1863,22 @@ impl Actor {
             Cmd::Registry(registry) => {
                 if !self.l4.looked {
                     self.l4.found.registry = registry;
-                    self.l4.refresh_view();
                 }
             }
             Cmd::Found(found) => {
                 self.log_servers(found.servers.as_deref());
                 self.l4.found = found;
                 self.l4.looked = true;
-                self.l4.refresh_view();
             }
             Cmd::Servers(servers) => {
                 self.log_servers(Some(&servers));
                 self.l4.found.servers = Some(servers);
                 self.l4.looked = true;
-                self.l4.refresh_view();
             }
             Cmd::ServersSeen(servers) => {
                 if self.l4.looked {
                     self.log_servers(Some(&servers));
                     self.l4.found.servers = Some(servers);
-                    self.l4.refresh_view();
                 }
             }
             Cmd::Watching { reply } => {
@@ -2431,7 +2231,7 @@ impl Actor {
         let prompt = super::prompts::background_prompt(label, wait);
         crate::log_to_file(&format!("[local-agent] asking: {}", prompt.title));
         let (tx, rx) = oneshot::channel();
-        self.host.ask(&prompt, wait, tx);
+        self.host.ask(None, &prompt, wait, tx);
         Ok((rx, wait))
     }
 
@@ -2450,12 +2250,12 @@ impl Actor {
         crate::log_to_file(&format!("[local-agent] asking: {}", prompt.title));
         let (tx, rx) = oneshot::channel();
         self.l4.asking_local_model = true;
-        self.host.ask(&prompt, wait, tx);
+        self.host.ask(None, &prompt, wait, tx);
         Ok((rx, wait))
     }
 
     /// A setup passed every step: keep the yes, unless a yes was taken back
-    /// since it began (`since`: the agent removed, or Local Agents switched
+    /// since it began (`since`: the agent removed, or agents turned
     /// off, meanwhile) or the agent is no longer eligible.
     fn background_answer(&mut self, token: u64, worker: &str, since: u64) -> Result<bool, String> {
         if self.l4.revoked != since || self.setup_current(token).is_err() {
@@ -2520,7 +2320,6 @@ impl Actor {
                 "[local-agent] {who}'s yeses are taken back for now, but that couldn't be saved ({e})"
             ));
             self.l4.stored = stored;
-            self.l4.refresh_view();
         }
         crate::log_to_file(&format!("[local-agent] {who}: its yeses on this computer are taken back"));
     }
@@ -2542,9 +2341,9 @@ impl Actor {
 
     /// A change from Settings, after the person's yes in the native confirm
     /// (`local_models_request_change`). An added server is kept (at most
-    /// [`super::servers::MAX_ADDED`]); a model is chosen as the tray chooses
-    /// one ([`Actor::set_model`]'s rules: a bundle that runs local models,
-    /// and a switch off the relay stops the jobs still on it).
+    /// [`super::servers::MAX_ADDED`]); a model is chosen by
+    /// [`Actor::set_model`]'s rules (a bundle that runs local models, and a
+    /// switch off the relay stops the jobs still on it).
     fn change_model(&mut self, change: Change) -> Result<(), String> {
         if !self.enabled {
             return Err("unavailable in this build".into());
@@ -2611,7 +2410,6 @@ impl Actor {
             }
             crate::log_to_file(&format!("[local-agent] jobs no longer use {id} for now, but that couldn't be saved ({e})"));
             self.l4.stored = stored;
-            self.l4.refresh_view();
         }
         crate::log_to_file(&format!(
             "[local-agent] jobs {} the models of {id} on this computer",
@@ -2623,11 +2421,6 @@ impl Actor {
     /// Read model.json (part of [`Actor::load`]).
     pub(super) fn load_l4(&mut self) {
         self.l4.stored = Stored::load(&self.paths.root.join(STORE_FILE));
-        self.l4.refresh_view();
-    }
-
-    pub(super) fn l4_view(&self) -> L4View {
-        self.l4.view.clone()
     }
 
     /// Record `session_id` for `job_id`? Not for a worker job unless it is a
@@ -2699,7 +2492,6 @@ impl Actor {
                 .map_err(|e| format!("couldn't save the choice: {e}"))?;
         }
         self.l4.stored = stored;
-        self.l4.refresh_view();
         Ok(())
     }
 
@@ -2825,7 +2617,7 @@ impl Actor {
 
 impl LocalAgentService {
     #[cfg(test)]
-    pub(super) async fn models(&self) -> Result<L4View, String> {
+    pub(super) async fn models(&self) -> Result<Held, String> {
         self.ask(|reply| super::Cmd::Workers(Cmd::View { reply })).await
     }
 
@@ -2862,13 +2654,15 @@ impl LocalAgentService {
         }
     }
 
-    /// A model server's yes for jobs, taken back (the tray, or Settings
-    /// through `local_models_request_change`). Never asks.
+    /// A model server's yes for jobs, taken back (Settings, through
+    /// `local_models_request_change`). Never asks.
     pub(crate) async fn allow_server(&self, id: String, allowed: bool) -> Result<(), String> {
         self.change_local_model(Change::AllowServer { id, allowed }).await
     }
 
-    /// The tray's Model menu (native only: no command calls it).
+    /// The tests' way to a choice: the app's is a change Settings asks for
+    /// ([`Change`]), with the person's yes.
+    #[cfg(test)]
     pub(crate) async fn set_model(&self, choice: ModelChoice) -> Result<(), String> {
         let out = self.ask(|reply| super::Cmd::Workers(Cmd::Set { choice, reply })).await?;
         self.forget_servers_look();
@@ -2888,7 +2682,7 @@ impl LocalAgentService {
     /// The relay's heartbeat asks once a minute: the last look is reused for
     /// [`LOOK_AGAIN_AFTER`] unless `fresh` (an explicit ask), and it is
     /// forgotten after any change of the model or of a server's yes, and
-    /// after a model call. A list never makes the tray's Model menu appear.
+    /// after a model call.
     pub(crate) async fn local_models_list(&self, fresh: bool) -> Result<LocalModelsList, String> {
         let mut held = self.ask(|reply| super::Cmd::Workers(Cmd::Local { reply })).await?;
         let enabled = super::LOCAL_AGENT_RUNS_HERE;
@@ -3489,7 +3283,7 @@ impl LocalAgentService {
                  {name}, pick Native Intelligence in {WHERE}"
             )));
         }
-        let Some(bin) = find_cli(&launch.tool_path, &worker.cli) else {
+        let Some(bin) = find_worker_cli(&launch.tool_path, &launch.home, &worker.cli) else {
             return Err(refuse(format!(
                 "{name} isn't installed on this Mac: there's no `{}` on your login shell's PATH. Native Intelligence doesn't \
                  install it; install it yourself, then start the job again",
@@ -3524,7 +3318,7 @@ impl LocalAgentService {
 pub(super) fn login_run_for(launch: &LaunchConfig, id: &str) -> Result<WorkerRun, String> {
     let bundle = BundleWorkers::read(launch, true);
     let worker = bundle.registry.as_ref().ok_or(NO_WORKERS)?.resolve(id)?.clone();
-    let bin = find_cli(&launch.tool_path, &worker.cli)
+    let bin = find_worker_cli(&launch.tool_path, &launch.home, &worker.cli)
         .ok_or_else(|| format!("there's no `{}` on the login shell's PATH", worker.cli))?
         .to_str()
         .ok_or("the CLI's path is not valid UTF-8")?
@@ -3546,8 +3340,9 @@ pub(super) fn login_run_for(launch: &LaunchConfig, id: &str) -> Result<WorkerRun
 pub const CONFIRMED: &str = "confirmed";
 pub const DECLINED: &str = "declined";
 
-/// A setup or its confirm while Local Agents are switched off.
-pub const LOCAL_AGENTS_OFF: &str = "Local Agents are switched off in the menu bar: switch them on, then try again";
+/// A setup or its confirm while agents are turned off on this Mac.
+pub const LOCAL_AGENTS_OFF: &str = "Agents are turned off on this Mac. Turn them on from the Native Intelligence icon in the menu \
+                                    bar, then try again";
 
 /// A second setup while one is under way (or a late step of one that ended).
 pub const ANOTHER_SETUP: &str = "another coding agent is being set up on this computer: finish that first";
@@ -3756,8 +3551,8 @@ impl BundleWorkers {
 }
 
 /// The registry of the bundle `resolved` names, when it has everything a
-/// worker needs (its capability aside: the tray still names a worker the
-/// person allowed by it).
+/// worker needs (its capability aside: the menu bar still names a
+/// running worker by it).
 fn resolved_registry(resolved: &super::config::Resolved) -> Option<Registry> {
     let dir = resolved.agent_dir.as_deref()?;
     WorkerFiles::for_agent(dir, !resolved.packaged).registry_if_complete()
@@ -3765,8 +3560,8 @@ fn resolved_registry(resolved: &super::config::Resolved) -> Option<Registry> {
 
 /// Look every [`WATCH_EVERY`] while a folder is shared and local agents are
 /// on: the bundle's capabilities, the servers, the registry and the CLIs, so
-/// the tray's submenus come and go with them. Before that, the registry
-/// alone, once, so the tray names the workers the person allowed. Spawned
+/// Settings and the starts know what is there. Before that, the registry
+/// alone, once. Spawned
 /// once by [`LocalAgentService::spawn`]; ends with the actor.
 pub(super) async fn watch(cmds: mpsc::UnboundedSender<super::Cmd>, resolver: Arc<Resolver>) {
     let first = resolved_registry(&resolver.resolve(false).await);
@@ -3783,10 +3578,11 @@ pub(super) async fn watch(cmds: mpsc::UnboundedSender<super::Cmd>, resolver: Arc
             let clis = match registry.as_ref().filter(|_| caps.workers) {
                 Some(registry) => {
                     let path = resolver.shell_path().await;
+                    let home = resolver.home_str();
                     registry
                         .workers()
                         .iter()
-                        .filter(|w| find_cli(&path, &w.cli).is_some())
+                        .filter(|w| find_worker_cli(&path, &home, &w.cli).is_some())
                         .map(|w| w.id.clone())
                         .collect()
                 }
@@ -3857,14 +3653,6 @@ mod tests {
             running,
             models: models.iter().map(|m| m.to_string()).collect(),
             refused: None,
-        }
-    }
-
-    fn choice(id: &str, label: &str, checked: bool) -> MenuLine {
-        MenuLine::Choice {
-            id: id.into(),
-            label: label.into(),
-            checked,
         }
     }
 
@@ -4148,21 +3936,6 @@ mod tests {
     }
 
     #[test]
-    fn menu_ids_round_trip_model_ids_with_colons_and_slashes() {
-        for c in [
-            ModelChoice::Relay,
-            local(LocalServer::Ollama, "llama3.1:8b"),
-            local(LocalServer::Ollama, "hf.co/bartowski/Llama-3.2-1B-Instruct-GGUF:Q4_K_M"),
-            local(LocalServer::LmStudio, "lmstudio-community/qwen2.5-7b-instruct"),
-        ] {
-            assert_eq!(ModelChoice::from_menu_id(&c.menu_id()), Some(c.clone()), "{}", c.menu_id());
-        }
-        for bad in ["", "ollama", "ollama:", "vllm:m", "ollama:has space", "relay:x"] {
-            assert_eq!(ModelChoice::from_menu_id(bad), None, "{bad}");
-        }
-    }
-
-    #[test]
     fn model_lists_parse_as_the_openai_shape_minus_embeddings_and_junk() {
         let body = serde_json::json!({
             "object": "list",
@@ -4366,6 +4139,24 @@ mod tests {
         assert_eq!(find_cli(&path, "claude"), Some(b.join("claude")));
         assert_eq!(find_cli(&path, "codex"), None);
         assert_eq!(find_cli("bin:.", "claude"), None);
+    }
+
+    #[test]
+    fn a_coding_agent_is_also_found_in_homes_own_bin_folders_after_the_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().join("home");
+        let on_path = dir.path().join("bin");
+        std::fs::create_dir_all(&on_path).unwrap();
+        executable(&home.join(".local/bin/copilot"));
+        executable(&home.join(".npm-global/bin/codex"));
+        let (path, home_s) = (on_path.display().to_string(), home.display().to_string());
+        assert_eq!(find_worker_cli(&path, &home_s, "copilot"), Some(home.join(".local/bin/copilot")));
+        assert_eq!(find_worker_cli(&path, &home_s, "codex"), Some(home.join(".npm-global/bin/codex")));
+        // The login shell's PATH comes first.
+        executable(&on_path.join("copilot"));
+        assert_eq!(find_worker_cli(&path, &home_s, "copilot"), Some(on_path.join("copilot")));
+        assert_eq!(find_worker_cli(&path, &home_s, "claude"), None);
+        assert_eq!(find_worker_cli(&path, "relative", "codex"), None, "a HOME that is not absolute: the PATH only");
     }
 
     #[test]
@@ -4802,14 +4593,9 @@ mod tests {
         assert_eq!(Registry::parse(later.as_bytes()).unwrap().workers(), [worker("codex")]);
     }
 
-    /// The view for `stored` and `found`, as the actor computes it.
-    fn view(choice: ModelChoice, found: Found, ticked: &[&str]) -> L4View {
-        l4(choice, found, ticked).view
-    }
-
     /// `ticked`: an older build's per-agent ticks in model.json (read by nothing).
     fn l4(choice: ModelChoice, found: Found, ticked: &[&str]) -> L4 {
-        let mut l4 = L4 {
+        L4 {
             stored: Stored {
                 model: choice.to_stored(),
                 legacy_allowed_workers: ticked.iter().map(|w| Value::from(*w)).collect(),
@@ -4821,166 +4607,7 @@ mod tests {
             found,
             looked: true,
             ..L4::default()
-        };
-        l4.refresh_view();
-        l4
-    }
-
-    fn servers(list: Vec<Detected>) -> Found {
-        Found {
-            caps: BOTH,
-            servers: Some(list),
-            registry: None,
-            clis: Vec::new(),
         }
-    }
-
-    #[test]
-    fn with_nothing_to_pick_there_is_no_menu_and_the_relay_it_is() {
-        assert!(!L4View::default().model_shown());
-        for list in [
-            vec![],
-            vec![found(LocalServer::Ollama, false, &[]), found(LocalServer::LmStudio, false, &[])],
-            // Up, but nothing to chat with (embedding models are dropped).
-            vec![found(LocalServer::LmStudio, true, &[])],
-        ] {
-            assert!(!view(ModelChoice::Relay, servers(list.clone()), &[]).model_shown(), "{list:?}");
-        }
-        let up = vec![found(LocalServer::Ollama, true, &["llama3.1:8b"])];
-        assert!(view(ModelChoice::Relay, servers(up.clone()), &[]).model_shown());
-        // A bundle that can't run local models offers none.
-        let old_bundle = Found {
-            caps: Caps::default(),
-            ..servers(up)
-        };
-        assert!(!view(ModelChoice::Relay, old_bundle.clone(), &[]).model_shown());
-        // The way back to the relay is always there.
-        let chosen = view(local(LocalServer::Ollama, "llama3.1:8b"), old_bundle, &[]);
-        assert!(chosen.model_shown());
-        assert!(chosen.model_menu().contains(&MenuLine::Note("This Build Can't Run a Local Model".into())));
-        let unreadable = L4View {
-            choice: None,
-            ..L4View::default()
-        };
-        assert!(unreadable.model_shown());
-        assert_eq!(unreadable.model_title(), "Model: Pick Again");
-        assert!(matches!(unreadable.model_menu()[0], MenuLine::Choice { checked: false, .. }));
-    }
-
-    #[test]
-    fn the_menu_lists_the_servers_with_models_and_checks_the_choice() {
-        let v = view(
-            ModelChoice::Relay,
-            servers(vec![
-                found(LocalServer::Ollama, true, &["llama3.1:8b", "qwen2.5-coder:14b"]),
-                found(LocalServer::LmStudio, false, &[]),
-            ]),
-            &[],
-        );
-        assert_eq!(v.model_title(), "Model: Native Intelligence");
-        assert_eq!(
-            v.model_menu(),
-            vec![
-                choice("relay", "Native Intelligence (Cloud)", true),
-                MenuLine::Separator,
-                MenuLine::Note("Ollama on This Mac".into()),
-                choice("ollama:llama3.1:8b", "llama3.1:8b", false),
-                choice("ollama:qwen2.5-coder:14b", "qwen2.5-coder:14b", false),
-            ],
-            "LM Studio isn't running: not mentioned"
-        );
-        let both = view(
-            local(LocalServer::LmStudio, "qwen2.5-7b-instruct"),
-            servers(vec![
-                found(LocalServer::Ollama, true, &["llama3.1:8b"]),
-                found(LocalServer::LmStudio, true, &["qwen2.5-7b-instruct"]),
-            ]),
-            &[],
-        );
-        assert_eq!(both.model_title(), "Model: qwen2.5-7b-instruct");
-        assert_eq!(
-            both.model_menu(),
-            vec![
-                choice("relay", "Native Intelligence (Cloud)", false),
-                MenuLine::Separator,
-                MenuLine::Note("Ollama on This Mac".into()),
-                choice("ollama:llama3.1:8b", "llama3.1:8b", false),
-                MenuLine::Note("LM Studio on This Mac".into()),
-                choice("lmstudio:qwen2.5-7b-instruct", "qwen2.5-7b-instruct", true),
-            ]
-        );
-    }
-
-    #[test]
-    fn the_chosen_model_stays_in_the_menu_when_its_server_is_down() {
-        let chosen = local(LocalServer::LmStudio, "qwen2.5-7b-instruct");
-        let item = choice("lmstudio:qwen2.5-7b-instruct", "qwen2.5-7b-instruct", true);
-        let down = view(chosen.clone(), servers(vec![found(LocalServer::LmStudio, false, &[])]), &[]);
-        assert_eq!(
-            down.model_menu(),
-            vec![
-                choice("relay", "Native Intelligence (Cloud)", false),
-                MenuLine::Separator,
-                MenuLine::Note("LM Studio: Not Running".into()),
-                item.clone(),
-            ]
-        );
-        let other = view(chosen, servers(vec![found(LocalServer::LmStudio, true, &["other"])]), &[]);
-        assert!(other.model_menu().contains(&item));
-        let long = view(local(LocalServer::Ollama, &"m".repeat(100)), Found::default(), &[]);
-        assert!(long.model_title().chars().count() < 50 && long.model_title().ends_with('…'));
-    }
-
-    #[test]
-    fn a_server_whose_port_isnt_its_makers_says_why_in_the_menu() {
-        let squatted = Detected {
-            refused: Some(NOT_SIGNED),
-            ..Detected::down(LocalServer::Ollama)
-        };
-        // Nothing to pick, but the menu is there to say why Ollama isn't used.
-        let relay = view(ModelChoice::Relay, servers(vec![squatted.clone()]), &[]);
-        assert!(relay.model_shown());
-        assert_eq!(
-            relay.model_menu(),
-            vec![
-                choice("relay", "Native Intelligence (Cloud)", true),
-                MenuLine::Separator,
-                MenuLine::Note("Ollama: Not Used (Not Its Signed App)".into()),
-            ]
-        );
-        // The chosen model stays, under that reason instead of "Not Running".
-        let chosen = view(local(LocalServer::Ollama, "llama3.1:8b"), servers(vec![squatted]), &[]);
-        assert_eq!(
-            chosen.model_menu()[2..],
-            [
-                MenuLine::Note("Ollama: Not Used (Not Its Signed App)".into()),
-                choice("ollama:llama3.1:8b", "llama3.1:8b", true),
-            ]
-        );
-        // A bundle that runs no local model shows nothing for it.
-        let mut none = servers(vec![Detected {
-            refused: Some(NOT_YOURS),
-            ..Detected::down(LocalServer::LmStudio)
-        }]);
-        none.caps.local_model = false;
-        assert!(!view(ModelChoice::Relay, none, &[]).model_shown());
-    }
-
-    #[test]
-    fn the_menu_lists_at_most_fifteen_models_per_server_plus_the_chosen_one() {
-        let ids: Vec<String> = (0..40).map(|i| format!("m{i}")).collect();
-        let refs: Vec<&str> = ids.iter().map(String::as_str).collect();
-        let list = servers(vec![found(LocalServer::Ollama, true, &refs)]);
-        let count = |v: &L4View| {
-            v.model_menu()
-                .iter()
-                .filter(|l| matches!(l, MenuLine::Choice { id, .. } if id != "relay"))
-                .count()
-        };
-        assert_eq!(count(&view(ModelChoice::Relay, list.clone(), &[])), MENU_MODELS);
-        let deep = view(local(LocalServer::Ollama, "m33"), list, &[]);
-        assert_eq!(count(&deep), MENU_MODELS + 1);
-        assert!(deep.model_menu().contains(&choice("ollama:m33", "m33", true)));
     }
 
     #[test]
@@ -5006,9 +4633,6 @@ mod tests {
         assert_eq!(ids(l4(ModelChoice::Relay, clis(BOTH, &["claude-code", "codex"]), &[])), ["claude-code", "codex"]);
         // An older build's ticks change nothing, either way.
         assert_eq!(ids(l4(ModelChoice::Relay, clis(BOTH, &["codex"]), &["claude-code", "cursor"])), ["codex"]);
-        // The tray has no Coding Agents menu: the view carries only the model.
-        let v = view(ModelChoice::Relay, clis(BOTH, &["claude-code", "codex"]), &["codex"]);
-        assert!(!v.model_menu().iter().any(|l| matches!(l, MenuLine::Choice { id, .. } if id == "codex" || id == "claude-code")));
     }
 
     #[test]
@@ -5069,7 +4693,7 @@ mod tests {
             self.trays.lock().unwrap().push(view.clone());
         }
 
-        fn ask(&self, prompt: &super::super::prompts::NativePrompt, _timeout: Duration, answer: oneshot::Sender<bool>) {
+        fn ask(&self, _job: Option<&str>, prompt: &super::super::prompts::NativePrompt, _timeout: Duration, answer: oneshot::Sender<bool>) {
             assert!(
                 [
                     super::super::prompts::WORKER_DENY,
@@ -6106,10 +5730,7 @@ while IFS= read -r line; do case "$line" in *'"type":"stop"'*) exit 0;; esac; do
         assert_eq!(rig.on_disk().model, qwen.to_stored());
         let state = std::fs::read_to_string(rig.base.join("data/local-agent/state.json")).unwrap();
         assert!(!state.contains("qwen"), "model.json is where it lives: {state}");
-        rig.svc.models().await.unwrap();
-        let tray = rig.rec.last_tray().unwrap();
-        assert!(tray.l4.model_shown());
-        assert_eq!(tray.l4.model_title(), "Model: qwen2.5-coder:14b");
+        assert_eq!(rig.svc.models().await.unwrap().choice, Some(qwen.clone()));
 
         // Its server went away: refused, and nothing ran (never the relay).
         rig.servers.lock().unwrap().clear();
@@ -6146,7 +5767,7 @@ while IFS= read -r line; do case "$line" in *'"type":"stop"'*) exit 0;; esac; do
         assert_eq!(
             rig.start(Some("claude-code")).await.unwrap_err(),
             "this Mac uses a local model: the model runs here, and Native Intelligence tools still go through Native Intelligence. To use \
-             Claude Code, pick Native Intelligence in the menu bar's Local Agents → Model"
+             Claude Code, pick Native Intelligence in Settings \u{203A} Model providers"
         );
         rig.svc.set_model(ModelChoice::Relay).await.unwrap();
         assert_eq!(rig.on_disk().model, None);
@@ -6370,12 +5991,8 @@ while IFS= read -r line; do case "$line" in *'"type":"stop"'*) exit 0;; esac; do
             }
         }));
         let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
-        while !rig
-            .rec
-            .last_tray()
-            .is_some_and(|t| t.l4.model_shown())
-        {
-            assert!(tokio::time::Instant::now() < deadline, "the model menu never showed");
+        while rig.svc.models().await.unwrap().servers.is_none() {
+            assert!(tokio::time::Instant::now() < deadline, "the watcher's look never landed");
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
         let quiet = || {
@@ -6903,7 +6520,7 @@ done
     }
 
     #[tokio::test]
-    async fn the_heartbeats_list_reuses_its_last_look_and_never_makes_the_model_menu_appear() {
+    async fn the_heartbeats_list_reuses_its_last_look() {
         let rig = rig_with(None);
         let _ = rig.svc.local_models_list(false).await.unwrap();
         let first = rig.svc.servers_looked.lock().unwrap().as_ref().map(|l| l.at);
@@ -6912,10 +6529,8 @@ done
         }
         let _ = rig.svc.local_models_list(false).await.unwrap();
         assert_eq!(rig.svc.servers_looked.lock().unwrap().as_ref().map(|l| l.at), first, "looked again within {LOOK_AGAIN_AFTER:?}");
-        // The list never makes the tray's Model menu appear (nothing looked before it).
-        let view = rig.svc.models().await.unwrap();
-        assert_eq!(view.servers, None);
-        assert!(!view.model_shown());
+        // The list isn't the watcher's look (nothing looked before it).
+        assert_eq!(rig.svc.models().await.unwrap().servers, None);
         // A change (a yes, a take-back) forgets the look: the next list looks again.
         rig.svc.allow_server("ollama".into(), false).await.unwrap();
         assert!(rig.svc.servers_looked.lock().unwrap().is_none());
@@ -7277,7 +6892,7 @@ done
         let (set, ()) = tokio::join!(rig.set_up("claude-code"), meanwhile);
         assert_eq!(set.unwrap(), DECLINED, "taken back meanwhile: not kept");
         assert!(rig.on_disk().background_agents.is_empty());
-        // Local Agents switched off: refused, and every yes goes.
+        // Agents turned off: refused, and every yes goes.
         rig.rec.hold.store(false, Ordering::SeqCst);
         assert_eq!(rig.set_up("claude-code").await.unwrap(), CONFIRMED);
         let id = rig.start(Some("claude-code")).await.unwrap();
@@ -7287,6 +6902,10 @@ done
         let stored = rig.on_disk();
         assert!(stored.background_agents.is_empty() && stored.worker_folders.is_empty(), "every yes forgotten");
         assert_eq!(rig.set_up("claude-code").await.unwrap_err(), LOCAL_AGENTS_OFF);
+        // Turned on again: no old yes comes back, so each agent asks afresh.
+        rig.svc.set_off(false).await.unwrap();
+        let stored = rig.on_disk();
+        assert!(stored.background_agents.is_empty() && stored.worker_folders.is_empty(), "still forgotten");
     }
 
     /// The actor's side of the one-at-a-time mark: a late end of one setup

@@ -55,6 +55,8 @@ export function sanitizeEmailHtml(html: string): string {
       'href', 'src', 'alt', 'title', 'style', 'class', 'width', 'height',
       'border', 'cellpadding', 'cellspacing', 'align', 'valign', 'bgcolor', 'color',
       'target', 'rel',
+      // A cell over several columns or rows: without them a table layout falls apart.
+      'colspan', 'rowspan',
     ],
     ALLOW_DATA_ATTR: false,
     ADD_ATTR: ['target'],

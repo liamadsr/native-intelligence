@@ -29,9 +29,8 @@
  *                steps, details"): the conversation says what happened. Only
  *                in the shell (its openers need the agents' shared source),
  *                once the job has its turn's record.
- *   (The model and effort are not here: they are pinned under the composer,
- *   as other apps show them (Liam, 11-25; composer-code-controls.tsx
- *   CodeModelLine), where a new chat also picks them.)
+ *   (The model and effort are not here: they are in the composer's own menu
+ *   (composer-who.tsx), where a new chat also picks them.)
  *   Status       what it is doing now, in the conversation's own words, its
  *                question when it asked one, and Stop while it can be stopped.
  *   Changes      an edit job's branch and commit, and its pull request once
@@ -63,7 +62,7 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react
 import { ArrowUpRight, Bot, Check, ChevronLeft, Copy, FileDiff, Folder, GitBranch, GitCommitHorizontal, GitPullRequest, Info, Laptop, Link2, Square, type LucideIcon } from 'lucide-react'
 import { copyTextToClipboard } from '@/lib/clipboard'
 import { BRANCH_WHERE, branchStats } from '@/components/local-agent/branch-card'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -220,7 +219,8 @@ function usePullRequestState(live: CodeChatLive | null): PullRequestState {
 export function CodeChatPanel({ changes }: { changes: boolean }) {
   const { live } = useCodeView()
   const pr = usePullRequestState(live)
-  return changes ? <CodeChangesPanel pr={pr} /> : <CodeChatSections pr={pr} />
+  // Not read yet: the details' own loading, or what went wrong, never an empty panel.
+  return changes && live ? <CodeChangesPanel pr={pr} /> : <CodeChatSections pr={pr} />
 }
 
 /** The pull request offer as the Changes card and panel show it: while offered, or once asked (until the job works again). */

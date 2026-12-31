@@ -13,21 +13,8 @@ import { createPortal } from 'react-dom'
 import { ChevronLeft, ChevronRight, X } from 'lucide-react'
 import type { ArtifactItem } from '@/lib/canvas/types'
 import { ARTIFACT_LIMITS, ARTIFACT_SANDBOX, artifactDocument } from '@/lib/canvas/engine/artifact'
+import { useIsDark } from '@/hooks/use-is-dark'
 import { cn } from '@/lib/utils'
-
-/** Whether the app is in its dark theme, following the switch. */
-export function useIsDark(): boolean {
-  const subscribe = React.useCallback((cb: () => void) => {
-    const o = new MutationObserver(cb)
-    o.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] })
-    return () => o.disconnect()
-  }, [])
-  return React.useSyncExternalStore(
-    subscribe,
-    () => document.documentElement.classList.contains('dark'),
-    () => false,
-  )
-}
 
 /**
  * The frame itself. A frame loads once for the document it is given; a second

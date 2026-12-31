@@ -19,7 +19,10 @@
  * details, so nothing the column could do is lost. Only delivered work is
  * here (P13): an approval or a question asks in the chat (chat-ask-card.tsx).
  *
- * Only the column wears it: a bot's bubble and page keep the full cards.
+ * In the wide layout the same card is a row of the group on top of Incoming
+ * (`look="row"`: for-you-row.tsx), with the same verbs and focus view.
+ *
+ * Only For you wears it: a bot's bubble and page keep the full cards.
  * Every verb is the shared source's (AgentWorkProvider), with its optimistic
  * removal, so a card settled here leaves its bot too; an attention card's go
  * through useAttentionCardVerbs, the full card's own. A delivered review's
@@ -64,7 +67,8 @@ import { AttentionCard, useCardImpression } from './attention-card'
 import { AttemptedChip } from './review-card'
 import { FLOATING_CARD_CLASS, VERB_PILL_CLASS } from './card-skin'
 import { ColumnFocusView } from './column-focus-view'
-import { attentionCopy, focusMetaLine, reviewCopy, type CompactCopy } from './column-card-copy'
+import { attentionCopy, attentionRowWords, focusMetaLine, reviewCopy, reviewRowWords, type CompactCopy, type RowWords } from './column-card-copy'
+import { ForYouRow } from './for-you-row'
 import { useAttentionCardVerbs } from './use-attention-card-verbs'
 import type { ReviewCardItem } from './rail-cards'
 import { agentDraftSentence, type AgentDraft } from '@/lib/email/agent-drafts'
@@ -113,16 +117,21 @@ interface CompactModel {
    * action chosen retries the accept with it.
    */
   targetPicker?: { open: boolean; setOpen: (open: boolean) => void; pick: (actionId: string) => unknown; workspaceId: string }
+  /** Its words as a row, and what follows them there. */
+  words: RowWords
   /** The focus view's small line after the bot's name (focusMetaLine): its kind, when, seen, its area, its workspace. */
   meta: Array<string | null | undefined>
   reply: CardReplyRef
   impression: () => void
 }
 
-export function ColumnCompactCard({ entry, shared, pickerFor }: { entry: ColumnShown; shared: AgentWorkShared; pickerFor: CardPickerLookup }) {
-  if (entry.kind === 'review') return <CompactReview entry={entry} shared={shared} />
-  if (entry.kind === 'draft') return <CompactDraft entry={entry} />
-  return <CompactAttention entry={entry} shared={shared} pickerFor={pickerFor} />
+/** How it is drawn: the floating column's card, or a row of the group on top of Incoming (the wide layout, for-you-group.tsx). */
+export type CompactLook = 'card' | 'row'
+
+export function ColumnCompactCard({ entry, shared, pickerFor, look = 'card' }: { entry: ColumnShown; shared: AgentWorkShared; pickerFor: CardPickerLookup; look?: CompactLook }) {
+  if (entry.kind === 'review') return <CompactReview entry={entry} shared={shared} look={look} />
+  if (entry.kind === 'draft') return <CompactDraft entry={entry} look={look} />
+  return <CompactAttention entry={entry} shared={shared} pickerFor={pickerFor} look={look} />
 }
 
 /** The name of the card's workspace when it isn't the one on screen (and the cache can name it). */
@@ -150,10 +159,12 @@ function CompactAttention({
   entry,
   shared,
   pickerFor,
+  look,
 }: {
   entry: Extract<ColumnShown, { kind: 'card' }>
   shared: AgentWorkShared
   pickerFor: CardPickerLookup
+  look: CompactLook
 }) {
   const item = entry.card
   const p = item.payload ?? {}
@@ -213,14 +224,15 @@ function CompactAttention({
       pick: (actionId) => verbs.handleAccept(actionId),
       workspaceId: item.workspace_id,
     },
+    words: attentionRowWords(item, { agentName }),
     meta: [relativeTime(item.created_at), entry.area, foreign ? `In ${foreign}` : null],
     reply: { kind: 'card', id: item.id, workspaceId: item.workspace_id, verb: copy.verb, sentence: copy.sentence, subkind: item.kind, ...(copy.icon ? { icon: copy.icon } : {}) },
     impression: () => verbs.capture('attention_card_impression'),
   }
-  return <CompactShell model={model} source={entry.source} tag={columnTag(entry)} />
+  return <CompactShell model={model} source={entry.source} tag={columnTag(entry)} at={entry.at} look={look} />
 }
 
-function CompactReview({ entry, shared }: { entry: Extract<ColumnShown, { kind: 'review' }>; shared: AgentWorkShared }) {
+function CompactReview({ entry, shared, look }: { entry: Extract<ColumnShown, { kind: 'review' }>; shared: AgentWorkShared; look: CompactLook }) {
   const { work } = entry.card
   const posthog = usePostHog()
   const openWorkItem = useOpenWorkItem()
@@ -257,12 +269,13 @@ function CompactReview({ entry, shared }: { entry: Extract<ColumnShown, { kind: 
           {output?.type === 'document' && output.id && <DocumentSuggestionsChip documentId={output.id} />}
         </div>
       ) : undefined,
+    words: reviewRowWords(work),
     // The kind alone: the bot's name leads the line already (kindLine would say it twice).
     meta: [kindLabel(work.kind), relativeTime(entry.card.created_at), entry.card.seen ? 'Seen' : null, entry.area, foreign ? `In ${foreign}` : null],
     reply: { kind: 'review', id: work.id, workspaceId: work.workspace_id, verb: copy.verb, sentence: copy.sentence, subkind: work.kind, ...(copy.icon ? { icon: copy.icon } : {}) },
     impression: () => posthog?.capture('attention_card_impression', { kind: 'work_review', work_kind: work.kind, surface: 'column' }),
   }
-  return <CompactShell model={model} source={entry.source} tag={columnTag(entry)} />
+  return <CompactShell model={model} source={entry.source} tag={columnTag(entry)} at={entry.at} look={look} />
 }
 
 /**
@@ -272,7 +285,7 @@ function CompactReview({ entry, shared }: { entry: Extract<ColumnShown, { kind: 
  * (the mail card's `draftId`). Reply hands it to the chat like any card; it
  * leaves once the draft is sent or dismissed (its row goes, Realtime says so).
  */
-function CompactDraft({ entry }: { entry: Extract<ColumnShown, { kind: 'draft' }> }) {
+function CompactDraft({ entry, look }: { entry: Extract<ColumnShown, { kind: 'draft' }>; look: CompactLook }) {
   const { draft, source } = entry
   const posthog = usePostHog()
   const foreign = useForeignName(draft.workspace_id)
@@ -296,11 +309,12 @@ function CompactDraft({ entry }: { entry: Extract<ColumnShown, { kind: 'draft' }
     busy: false,
     rows: [{ key: 'mail', label: 'Open in Mail', icon: MailIcon, onSelect: openDraft }, ...botRow(source)],
     full: null,
+    words: { title: draft.subject?.trim() || 'No subject', what: draft.to ? `Reply to ${draft.to}` : 'Email draft' },
     meta: ['Email draft', relativeTime(draft.created_at), entry.area, foreign ? `In ${foreign}` : null],
     reply: { kind: 'draft', id: draft.id, workspaceId: draft.workspace_id, verb: copy.verb, sentence, icon: 'mail' },
     impression: () => posthog?.capture('attention_card_impression', { kind: 'email_draft', surface: 'column' }),
   }
-  return <CompactShell model={model} source={source} tag={columnTag(entry)} />
+  return <CompactShell model={model} source={source} tag={columnTag(entry)} at={entry.at} look={look} />
 }
 
 /** The verb pill. */
@@ -328,7 +342,7 @@ function VerbPill({ verb, busy, onClick, className }: { verb: string; busy: bool
 }
 
 /** The card in the column and, while open, its focus view. */
-function CompactShell({ model, source, tag }: { model: CompactModel; source: ColumnSource; tag: string }) {
+function CompactShell({ model, source, tag, at, look }: { model: CompactModel; source: ColumnSource; tag: string; at: string; look: CompactLook }) {
   const { copy } = model
   const rootRef = useRef<HTMLDivElement>(null)
   // The card as the focus view shows it, grown: where Reply's flight takes off.
@@ -395,6 +409,22 @@ function CompactShell({ model, source, tag }: { model: CompactModel; source: Col
 
   return (
     <>
+      {look === 'row' ? (
+        <ForYouRow
+          rowRef={rootRef}
+          id={model.id}
+          label={label}
+          icon={copy.icon}
+          title={model.words.title}
+          line={focusMetaLine(model.words.what, [tag, relativeTime(at)])}
+          verb={copy.verb}
+          busy={busy}
+          faded={replying}
+          onVerb={onPill}
+          onOpen={() => setFocus('details')}
+          rows={rows.map((row) => ({ key: row.key, label: row.label, icon: row.icon, disabled: busy && !row.keepOpen, onSelect: () => (row.keepOpen ? row.onSelect() : void run(row.onSelect)) }))}
+        />
+      ) : (
       <div
         ref={rootRef}
         tabIndex={0}
@@ -432,6 +462,7 @@ function CompactShell({ model, source, tag }: { model: CompactModel; source: Col
           <span className="truncate">{tag}</span>
         </span>
       </div>
+      )}
       {view && (
         <ColumnFocusView
           anchorRef={rootRef}

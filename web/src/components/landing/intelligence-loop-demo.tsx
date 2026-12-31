@@ -5,16 +5,17 @@
  * mail, chat) become shared memory, agents act on that memory, and the work
  * they finish feeds new knowledge back in. Four steps in a vertical chain with
  * a dashed return path closing the cycle; the active step cycles so the loop
- * reads as continuous. The steps wear the agents' glass on the app's sky
- * (DemoSky), the orb on the agents' step.
+ * reads as continuous. The steps wear the agents' glass on the
+ * app's outer column colour, the orb on the agents' step.
  */
 
 import { useEffect, useState } from 'react'
 import { cn } from '@/lib/utils'
 import { ArrowRight, Brain, CheckCheck, MessagesSquare } from 'lucide-react'
-import { OrbLoader } from '@/components/ui/loader'
+import { AgentOrb } from '@/components/agent-orb/agent-orb'
+import { DEFAULT_ORB_LOOK } from '@/lib/agent-orb/orb-look'
 import { BOT_GLASS, BOT_GLASS_INSET, BOT_GLASS_MUTED } from '@/components/agent-ui/glass'
-import { DemoSky } from './demo-card'
+import { WIDE_TOKENS, WINDOW_EDGE } from './demo-window'
 
 interface LoopStep {
   icon?: React.ComponentType<{ className?: string }>
@@ -60,7 +61,7 @@ export function IntelligenceLoopDemo() {
   }, [])
 
   return (
-    <DemoSky className="p-5 sm:p-7">
+    <div aria-hidden inert className={cn('pointer-events-none w-full select-none bg-[var(--wide-outer)] p-5 sm:p-7', WIDE_TOKENS, WINDOW_EDGE)}>
       <div className="flex items-center justify-between gap-3">
         <h3 className="text-base font-semibold tracking-tight text-foreground">Shared memory</h3>
         <span className={cn('text-[10px] font-medium uppercase tracking-wider', BOT_GLASS_MUTED)}>Every conversation feeds it</span>
@@ -89,7 +90,7 @@ export function IntelligenceLoopDemo() {
                 >
                   {step.orb ? (
                     <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center">
-                      <OrbLoader state={isActive ? 'working' : 'listening'} size="sm" />
+                      <AgentOrb look={DEFAULT_ORB_LOOK} state={isActive ? 'working' : 'resting'} />
                     </span>
                   ) : (
                     <span
@@ -112,6 +113,6 @@ export function IntelligenceLoopDemo() {
           })}
         </div>
       </div>
-    </DemoSky>
+    </div>
   )
 }

@@ -19,7 +19,8 @@
  *               rail, Liam 11-11: "you can still see the main chat input even
  *               when you have a panel open"; a message sent from it puts the
  *               card back in the chat); the X, the button under it, a click
- *               outside it or Esc puts it back, and from `md` up beside the
+ *               outside it puts it back (Esc only where it opened over the
+ *               window from a narrow host: a page stays, Liam, 12-28), and from `md` up beside the
  *               rail it minimizes into the tile at the bottom left on its
  *               way (Liam, 11-11: "minimize and animate that same way and go
  *               to the bottom left … click on it again and bring it back";
@@ -75,7 +76,9 @@ import { FULL_SCREEN_CONTROL_ATTR, isOutsideCardPress, isOutsideDockPress, popov
 import { followWindowDragPress, isFollowedDragPress, isWindowDragPress } from './window-drag-press'
 import { WindowDragStrip } from '@/components/desktop/window-drag-strip'
 import { ChatCardStore } from './card-store'
-import { CardHistoryButtons, CardHistoryProvider, cardOwnsHistoryKeys, isHistoryKey } from './card-history'
+import { CardHistoryButtons, CardHistoryProvider, OwnHistoryButtons, cardOwnsHistoryKeys, isHistoryKey } from './card-history'
+import { addHistoryKeyHandler } from './history-keys'
+import { appTrail, trailWalk } from '@/lib/navigation/app-trail'
 import { CardHeaderSlotsProvider, type CardHeaderBack, type CardHeaderSlots } from './card-header-slot'
 import { CARD_HEADER_ICON_BUTTON } from './card-header-button'
 import { useLiveCaptureDockSlot } from './card-dock-slot'
@@ -83,7 +86,7 @@ import { CARD_GLASS_FRAME, CardGlass } from './card-glass'
 import { COLUMN_CARD_SKIN } from '@/components/attention/card-skin'
 import { SKY_PILL, SkyHeaderRow } from './sky-header-row'
 import { frontCard, holdFrontCard } from './front-card'
-import { besideAppRail, minimizeCard, minimizeSoon, minimizedCard, minimizedFlightKey, recheckMinimized, subscribeBesideAppRail, subscribeMinimized } from './minimized-card'
+import { besideAppRail, minimizeCard, minimizeSoon, minimizedCard, minimizedFlightKey, minimizesIntoTile, recheckMinimized, subscribeBesideAppRail, subscribeMinimized } from './minimized-card'
 import { landTileFlight } from '@/lib/chat/tile-flight'
 import { PANEL_GUTTER_PX } from '@/app/account/(dashboard)/side-panels/space-plan'
 import { CARD_LAYER_Z } from '@/lib/layers'
@@ -165,30 +168,6 @@ function useNearView(ref: React.RefObject<HTMLElement | null>, active: boolean):
     }
   }, [ref, active])
   return near
-}
-
-/**
- * Every card's ⌘/Ctrl+[ and ] handler, behind ONE window listener rather than
- * one per card in the chat. Each handler is asked in turn, as their own
- * listeners were, until one takes the key (defaultPrevented).
- */
-const historyKeyHandlers = new Set<(e: KeyboardEvent) => void>()
-
-function onHistoryKey(e: KeyboardEvent): void {
-  if (isHistoryKey(e) === null) return
-  for (const handle of [...historyKeyHandlers]) {
-    if (e.defaultPrevented) return
-    handle(e)
-  }
-}
-
-function addHistoryKeyHandler(handle: (e: KeyboardEvent) => void): () => void {
-  if (!historyKeyHandlers.size) window.addEventListener('keydown', onHistoryKey)
-  historyKeyHandlers.add(handle)
-  return () => {
-    historyKeyHandlers.delete(handle)
-    if (!historyKeyHandlers.size) window.removeEventListener('keydown', onHistoryKey)
-  }
 }
 
 /** Is another layer (a popover, a menu, a dialog) open, which Esc should close first? */
@@ -544,6 +523,14 @@ export function ShowToolCard({
   // Minimized into the tile (a press outside the notepad, or out of full
   // screen by an empty press or Esc): still docked and mounted, its notepad
   // out of sight until the tile brings it back (card-store.ts dockAway).
+  const columnHeader = docked ? (dock?.headerHost ?? null) : null
+  // The wide layout's column is the capture's whole page: brought full screen (before the layout changed), it goes back there.
+  const inColumn = dockMatch && !!dock?.column
+  React.useEffect(() => {
+    if (!inColumn || !fullScreen) return
+    store.setDockAway(false)
+    store.exitFullScreen()
+  }, [inColumn, fullScreen, store])
   const dockAway = dockMatch && store.docked() === toolCallId && store.dockAway()
   const bodyShown = fullScreen ? true : kept ? docked : !collapsed && seen
   const [bodyKept, setBodyKept] = React.useState(false)
@@ -705,6 +692,9 @@ export function ShowToolCard({
   // card's id, so a remount (a card opened during a turn joining the thread
   // once it settles) keeps its steps.
   const history = store.history(toolCallId)
+  // Full screen in the main chat it fills the window: Back and Forward there
+  // are the window's trail (lib/navigation/app-trail.ts), over this card's own.
+  const onTrail = fullScreen && host.wide
   // The record open over the card's page (an action opened from My Actions:
   // the `open` channel of card-body.tsx useOpenRecords, read where its Back
   // reads it): the header names it after the page's title, as a trail
@@ -719,6 +709,23 @@ export function ShowToolCard({
   // and a place inside the page after the title (CardHeaderTrail), whose
   // `back` makes the title the way back to the page.
   const [back, setBack] = React.useState<CardHeaderBack | null>(null)
+  const backRef = React.useRef(back)
+  React.useLayoutEffect(() => {
+    backRef.current = back
+  })
+  // The title is the way back from a record open over the page too, to what it was opened over. A record's own
+  // card on another of its sections is not a record opened over it.
+  const ownRecord = spec.kind === 'record' && openRecord?.type === spec.record.type && openRecord.id === spec.record.id
+  const recordBack: CardHeaderBack | null =
+    openRecord && !ownRecord
+      ? {
+          go: () => {
+            history.push('open', null)
+            store.update(toolCallId, { open: null }, { touch: true })
+          },
+          label: `Back to ${spec.title}`,
+        }
+      : null
   const [slots, setSlots] = React.useState<CardHeaderSlots>(() => ({ left: null, right: null, trail: null, title: null, setBack }))
   const leftSlotRef = React.useCallback((left: HTMLElement | null) => setSlots((s) => (s.left === left ? s : { ...s, left })), [])
   const rightSlotRef = React.useCallback((right: HTMLElement | null) => setSlots((s) => (s.right === right ? s : { ...s, right })), [])
@@ -756,23 +763,23 @@ export function ShowToolCard({
   }, [shownFullScreen])
 
   // ⌘/Ctrl+[ and ] walk the card's history: the card the focus is in, or the
-  // one full screen. One window listener for every card (addHistoryKeyHandler), not one each.
+  // one a narrow host has full screen. One window listener for every card (history-keys.ts), not one each.
   React.useEffect(() => {
     return addHistoryKeyHandler((e) => {
       const delta = isHistoryKey(e)
-      if (delta === null || e.defaultPrevented) return
+      if (delta === null || e.defaultPrevented || onTrail) return
       if (!cardOwnsHistoryKeys({ elements: [frameRef.current, fullScreenRef.current], fullScreen })) return
       e.preventDefault()
       history.go(delta)
     })
-  }, [fullScreen, history])
+  }, [fullScreen, history, onTrail])
 
   // `spec` as it is now, for what reads it later (a minimize).
   const specRef = React.useRef(spec)
   React.useLayoutEffect(() => {
     specRef.current = spec
   })
-  // Out of full screen as a minimize the person asked for (Esc, an empty
+  // Out of full screen as a minimize the person asked for (an empty
   // press: EmptyPressMinimizes): the flight into the tile first, the store
   // letting it go a frame later (minimized-card.ts minimizeSoon; Liam, 11-11:
   // "its better but the animation isnt as smooth"). At once where it would
@@ -810,7 +817,7 @@ export function ShowToolCard({
       following?.()
       following = null
       if (e.button !== 0 || e.defaultPrevented) return
-      if (frontCard() || !besideAppRail() || popoverLayerOpen() || !isOutsideDockPress(e.target, frameRef.current)) return
+      if (frontCard() || !minimizesIntoTile() || popoverLayerOpen() || !isOutsideDockPress(e.target, frameRef.current)) return
       if (isWindowDragPress(e.target)) {
         following = followWindowDragPress(e, () => {
           following = null
@@ -834,7 +841,7 @@ export function ShowToolCard({
     const check = () => {
       const tile = minimizedCard()
       // No tile shows without the app rail (a narrow window): the notepad comes back there too.
-      if (!tile || tile.id !== toolCallId || tile.store !== store || !besideAppRail()) store.setDockAway(false)
+      if (!tile || tile.id !== toolCallId || tile.store !== store || !minimizesIntoTile()) store.setDockAway(false)
     }
     check()
     const stop = subscribeMinimized(check)
@@ -845,16 +852,19 @@ export function ShowToolCard({
     }
   }, [dockAway, fullScreen, store, toolCallId])
 
-  // Esc puts a full-screen card back, unless a popover inside it is open.
+  // Esc never leaves a page (Liam, 12-28: it closes an open email or a
+  // pop-up, and otherwise the person stays where they are). A card a narrow
+  // host (the bot bubble, a run chat) opened over the window is a pop-up: Esc
+  // puts that one back, unless a popover inside it is open.
   React.useEffect(() => {
-    if (!fullScreen) return
+    if (!fullScreen || host.wide) return
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || e.defaultPrevented || anotherLayerOpen()) return
       minimizeFromFullScreen()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [fullScreen, minimizeFromFullScreen])
+  }, [fullScreen, host.wide, minimizeFromFullScreen])
 
   // Full screen, it is the card in front for the app rail (front-card.ts):
   // the rail lights its page, Home or New put it back, and beside the rail
@@ -872,13 +882,17 @@ export function ShowToolCard({
         if (store.fullScreen() === toolCallId) store.exitFullScreen()
       },
       minimize: minimizeFromFullScreen,
+      // A page that keeps its place itself (a flow's editor) goes back by its own breadcrumb.
+      toTop: () => {
+        if (!history.toTop()) backRef.current?.go()
+      },
     })
     // `spec` as it went full screen: a card's kind never changes under its id,
     // and a reply's spec may be a new object each render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fullScreen, toolCallId, store])
 
-  // Leaving full screen, however it goes (an empty press, Esc, its X, Home,
+  // Leaving full screen, however it goes (an empty press, its X, Home,
   // Minimize, a send, another card taking the front), it minimizes into the
   // tile at the bottom left (./minimized-card.ts; Liam, 11-11): told the
   // moment its store lets it go, while its frame is still on screen for the
@@ -890,7 +904,8 @@ export function ShowToolCard({
     return store.subscribe(() => {
       if (left || store.fullScreen() === toolCallId) return
       left = true
-      minimizeCard({ id: toolCallId, spec: specRef.current, store }, fullScreenFrameRef.current)
+      // Back or Forward put it away: no flight into the tile.
+      minimizeCard({ id: toolCallId, spec: specRef.current, store }, fullScreenFrameRef.current, { fly: !appTrail.isLanding })
     })
   }, [shownFullScreen, store, toolCallId])
   // Brought back from the tile: its copy grows into the frame
@@ -956,7 +971,7 @@ export function ShowToolCard({
     // the agent's business (its note), not the reader's. A container, for the
     // page's own controls in its slots.
     // Back and Forward lead it, as they led a window's header; full screen
-    // beside the rail they are the rail header's, for the page in front
+    // beside the rail they are the rail header's, for the whole app
     // (Liam, 11-21), so not here too.
     // Beside the rail full screen (headerIsland): up on the sky above the
     // card, two glass pills in the window's top row, level with the rail's
@@ -966,6 +981,8 @@ export function ShowToolCard({
     // either is the card's, never an outside press.
     const title = (
       <>
+        {/* The live capture's notes in the wide layout's column: their own steps (the rail's pair is the window's). */}
+        {columnHeader !== null && <OwnHistoryButtons history={history} />}
         <div ref={leftSlotRef} data-card-header-slot="left" className="flex shrink-0 items-center empty:hidden" />
         <KindIcon spec={spec} className="size-3.5 shrink-0 text-muted-foreground" />
         {titleText(island)}
@@ -992,18 +1009,33 @@ export function ShowToolCard({
     return (
       <div data-card-header="" className="@container relative z-20 flex h-10 shrink-0 items-center gap-2 border-b px-4">
         <div className={cn('flex shrink-0 items-center', shownFullScreen && 'md:[html[data-app-rail]_&]:hidden')}>
-          <CardHistoryButtons history={history} />
+          <CardHistoryButtons history={onTrail ? trailWalk : history} />
         </div>
         {title}
         <div className="ml-auto flex min-w-0 items-center gap-0.5">{controls}</div>
       </div>
     )
   }
+  const backButton = (to: CardHeaderBack, className: string) => (
+    <button
+      type="button"
+      onClick={to.go}
+      aria-label={to.label}
+      title={to.label}
+      data-card-header-back=""
+      className={cn(
+        'block h-6 shrink-0 truncate rounded leading-6 text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none',
+        className,
+      )}
+    >
+      {spec.title}
+    </button>
+  )
   const titleText = (island: boolean) =>
       openRecord?.label ? (
         // A record open over the page: the page, then the record, one line.
         <div data-card-header-trail="" className="flex min-w-0 flex-1 items-center gap-1.5 text-[13px]">
-          <span className="max-w-[40%] shrink-0 truncate text-muted-foreground">{spec.title}</span>
+          {recordBack ? backButton(recordBack, 'max-w-[40%]') : <span className="max-w-[40%] shrink-0 truncate text-muted-foreground">{spec.title}</span>}
           <ChevronRight aria-hidden className="size-3.5 shrink-0 text-muted-foreground/60" strokeWidth={1.75} />
           <EntityIcon kind={openRecord.type} size="sm" />
           {openRecord.ref && <span className="shrink-0 font-mono text-[11px] text-muted-foreground">{openRecord.ref}</span>}
@@ -1014,16 +1046,10 @@ export function ShowToolCard({
         // A place inside the page (CardHeaderTrail) follows it, the title then the way back to the page.
         <div data-card-header-title="" className={cn('ni-card-title flex items-center gap-1.5 text-[13px]', island ? 'min-w-0' : 'min-w-[6rem] flex-1 sm:flex-none')}>
           {back ? (
-            <button
-              type="button"
-              onClick={back.go}
-              aria-label={back.label}
-              title={back.label}
-              data-card-header-back=""
-              className="block h-6 max-w-[12rem] shrink-0 truncate rounded leading-6 text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
-            >
-              {spec.title}
-            </button>
+            backButton(back, 'max-w-[12rem]')
+          ) : recordBack ? (
+            // A record with no name to show yet (an action opened from the calendar).
+            backButton(recordBack, 'max-w-[12rem]')
           ) : (
             // Hidden while the page names itself in the title slot (CardHeaderTitle: the calendar's dates).
             <span className="ni-card-title-name min-w-0 truncate font-medium">{spec.title}</span>
@@ -1042,7 +1068,7 @@ export function ShowToolCard({
       {/* The live capture's notepad: Full screen here in its header, not
           round over its corner (Liam, 11-20: nothing floats at the foot of
           the capture's page; its corner sat on the page's last row). */}
-      {dockMatch && !fullScreen && (
+      {dockMatch && !fullScreen && !inColumn && (
         <button
           type="button"
           onClick={() => store.enterFullScreen(toolCallId)}
@@ -1061,7 +1087,7 @@ export function ShowToolCard({
       {pageClose && (
         <button
           type="button"
-          // As an empty press or Esc: its flight into the tile first (minimizeFromFullScreen), one sequence whatever closes it.
+          // As an empty press: its flight into the tile first (minimizeFromFullScreen), one sequence whatever closes it.
           onClick={minimizeFromFullScreen}
           aria-label="Minimize"
           title="Minimize"
@@ -1241,7 +1267,7 @@ export function ShowToolCard({
         </div>
       ) : (
         <div className="relative z-10 flex h-full min-h-0 flex-col">
-          {header}
+          {inDock && columnHeader ? createPortal(renderHeader(true), columnHeader) : header}
           <BodySlot host={bodyHost} className="min-h-0 flex-1" dormant={!inDock && dormant ? (sleeping ? 'asleep' : 'waking') : undefined} />
           {pulse}
           {/* Over the pulse; between them, the page underneath still takes

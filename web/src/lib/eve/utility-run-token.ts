@@ -89,6 +89,11 @@ export const UTILITY_KINDS = [
   'look_ahead_extract',
   'meeting_reply',
   'meeting_condense',
+  'lead_intake',
+  'lead_reply',
+  'mail_sort',
+  'mail_steps',
+  'mail_summary',
 ] as const
 
 export type UtilityKind = (typeof UTILITY_KINDS)[number]

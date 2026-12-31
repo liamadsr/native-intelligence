@@ -73,8 +73,8 @@ vi.mock('@/components/work/agent-work-provider', async () => {
   const React = await import('react')
   let cached: { version: number; value: unknown } | null = null
   const roster = [
-    { id: 'writer', name: 'Writer', workspace_id: 'w1', bot_character: 'writer', reachable: true },
-    { id: 'triage', name: 'Triage', workspace_id: 'w1', bot_character: 'triage', reachable: true },
+    { id: 'writer', name: 'Writer', workspace_id: 'w1', reachable: true },
+    { id: 'triage', name: 'Triage', workspace_id: 'w1', reachable: true },
   ]
   const read = () => {
     if (cached?.version === store.version) return cached.value
@@ -343,8 +343,8 @@ describe('the bots\' email drafts, one card each (Phase 6)', () => {
     ...over,
   })
   const roster = [
-    { id: 'agent', name: 'Assistant', workspace_id: 'w1', bot_character: null, reachable: true, is_system: true, system_key: 'assistant' },
-    { id: 'corr', name: 'Correspondent', workspace_id: 'w1', bot_character: 'correspondent', reachable: true, role: 'correspondent' as const },
+    { id: 'agent', name: 'Assistant', workspace_id: 'w1', reachable: true, is_system: true, system_key: 'assistant' },
+    { id: 'corr', name: 'Correspondent', workspace_id: 'w1', reachable: true, role: 'correspondent' as const },
   ]
 
   it('each open draft is its own entry, under the workspace\'s Correspondent', () => {
@@ -397,8 +397,8 @@ describe('forYouColumnEntries', () => {
     const forYou = splitCardsByPlace(cards as never).forYou
     const entries = forYouColumnEntries({
       roster: [
-        { id: 'writer', name: 'Writer', bot_character: 'writer', reachable: true },
-        { id: 'triage', name: 'Triage', bot_character: 'triage', reachable: true },
+        { id: 'writer', name: 'Writer', reachable: true },
+        { id: 'triage', name: 'Triage', reachable: true },
       ],
       counts: countByOwner(rows, forYou as never),
       rows,
@@ -421,7 +421,7 @@ describe('forYouColumnEntries', () => {
     const cards = [card('c1', { created_at: '2026-10-03T07:00:00.000Z' })]
     const counts = countByOwner(rows, cards as never)
     const entries = forYouColumnEntries({
-      roster: [{ id: 'writer', name: 'Writer', bot_character: 'writer', reachable: true }],
+      roster: [{ id: 'writer', name: 'Writer', reachable: true }],
       counts,
       rows,
       cards: cards as never,
@@ -438,9 +438,9 @@ describe('forYouColumnEntries', () => {
 
   it('one face: area work lists under the agent, each card labelled with its area; a custom bot keeps its own group, unlabelled', () => {
     const roster = [
-      { id: 'as', workspace_id: 'w1', name: 'Joseph', bot_character: 'chat' as const, reachable: true, is_system: true, system_key: 'assistant' },
-      { id: 'mail', workspace_id: 'w1', name: 'Mail', bot_character: 'mail' as const, reachable: true, is_system: true, system_key: 'mail' },
-      { id: 'writer', workspace_id: 'w1', name: 'Writer', bot_character: 'writer' as const, reachable: true, is_system: false, system_key: null },
+      { id: 'as', workspace_id: 'w1', name: 'Joseph', reachable: true, is_system: true, system_key: 'assistant' },
+      { id: 'mail', workspace_id: 'w1', name: 'Mail', reachable: true, is_system: true, system_key: 'mail' },
+      { id: 'writer', workspace_id: 'w1', name: 'Writer', reachable: true, is_system: false, system_key: null },
     ]
     const owners = botOwners(roster, { complete: true })
     const rows = withBotOwners(
@@ -458,14 +458,13 @@ describe('forYouColumnEntries', () => {
       ['w1r', 'writer', 'Writer', null],
     ])
     expect(entries[0].source).toMatchObject({ agent: true })
-    expect(entries[0].source).not.toHaveProperty('face')
     expect(entries.some((e) => e.source.teammateId === 'mail')).toBe(false)
   })
 
   it('leaves out a bot you can’t reach (the crew’s rule)', () => {
     const cards = [card('c1')]
     const entries = forYouColumnEntries({
-      roster: [{ id: 'writer', name: 'Writer', bot_character: 'writer', reachable: false }],
+      roster: [{ id: 'writer', name: 'Writer', reachable: false }],
       counts: countByOwner([], cards as never),
       rows: [],
       cards: cards as never,
@@ -475,7 +474,7 @@ describe('forYouColumnEntries', () => {
 })
 
 describe('uniqueColumnEntries', () => {
-  const src = (id: string) => ({ teammateId: id, name: id, face: null })
+  const src = (id: string) => ({ teammateId: id, name: id })
   const entry = (id: string, bot: string, at: string) => ({ kind: 'card', id, at, card: card(id), source: src(bot) }) as unknown as ColumnEntry
 
   it('one flat list in the order given (newest first), not grouped by bot', () => {
@@ -501,7 +500,7 @@ describe('uniqueColumnEntries', () => {
 })
 
 describe('a coding agent’s work: the Code view’s For you, never the agent’s (Liam, 11-20)', () => {
-  const roster = [{ id: 'writer', name: 'Writer', bot_character: 'writer' as const, reachable: true }]
+  const roster = [{ id: 'writer', name: 'Writer', reachable: true }]
   const entriesOf = (rows: Array<WorkItem | LightWorkRow>) => forYouColumnEntries({ roster, counts: countByOwner(rows, []), rows, cards: [] })
 
   it('a review of a job on the Mac (local_agent) or the cloud coding agent’s run (coding_run) is coding work; any other review, card or draft is not', () => {
@@ -540,10 +539,10 @@ describe('a coding agent’s work: the Code view’s For you, never the agent’
 
 describe('columnTag: where a card came from, on the card', () => {
   it('the area the agent’s card came from, else the bot’s name', () => {
-    const source = { teammateId: 'agent', name: 'Assistant', face: null, agent: true }
+    const source = { teammateId: 'agent', name: 'Assistant', agent: true }
     expect(columnTag({ kind: 'card', id: 'a', at: '', card: card('a'), source, area: 'Captures' } as never)).toBe('Captures')
     expect(columnTag({ kind: 'card', id: 'b', at: '', card: card('b'), source } as never)).toBe('Assistant')
-    expect(columnTag({ kind: 'card', id: 'c', at: '', card: card('c'), source: { teammateId: 'writer', name: 'Writer', face: null } } as never)).toBe('Writer')
+    expect(columnTag({ kind: 'card', id: 'c', at: '', card: card('c'), source: { teammateId: 'writer', name: 'Writer' } } as never)).toBe('Writer')
   })
 })
 

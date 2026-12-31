@@ -1,234 +1,149 @@
-import { Fragment } from 'react'
-import { CompareLinks } from '@/components/compare-links'
-import { Footer } from '@/components/footer'
-import { PageLayout } from '@/components/page-layout'
-import { Check } from 'lucide-react'
-import { cn } from '@/lib/utils'
 import type { Metadata } from 'next'
+import { CompareLinks } from '@/components/compare-links'
+import { ComparePlans, PlanCards } from '@/components/billing/plan-cards'
+import { PillButton } from '@/components/agent-setup/parts'
+import { Footer } from '@/components/footer'
+import { PageLayout, type Section } from '@/components/page-layout'
 import { appUrl } from '@/lib/app-url'
+import { openSignupOn } from '@/lib/billing/free-account.server'
+import { basePlan, choosePlanHref, fromPrice, paidPlans, type Plan, type PlansData } from '@/lib/billing/plans'
+import { getPlans } from '@/lib/billing/plans.server'
 
-export const metadata: Metadata = {
-  title: 'Pricing',
-  description:
-    '7-day free trial, then $99 per user per month for the whole workspace — mail, chat, meetings, docs, tasks, customers and the agents that work across them. Teams and enterprises, talk to us about volume pricing.',
-  alternates: { canonical: '/pricing' },
-  openGraph: {
-    title: 'Pricing – Native Intelligence',
-    description:
-      '7-day free trial, then $99 per user per month for the whole workspace — mail, chat, meetings, docs, tasks, customers and the agents that work across them. Teams and enterprises, talk to us about volume pricing.',
-    url: `${appUrl()}/pricing`,
-    type: 'website',
-  },
-}
+// Rendered when asked for: the plans are rows an admin changes with no release (lib/billing/plans.server.ts).
+export const dynamic = 'force-dynamic'
 
-/* ── Feature comparison data (mirrors billing-view.tsx) ── */
-
-type FeatureValue = true | false | string
-
-interface FeatureRow {
-  name: string
-  free: FeatureValue
-  pro: FeatureValue
-  enterprise: FeatureValue
-}
-
-interface FeatureSection {
-  title: string
-  rows: FeatureRow[]
-}
-
-const FEATURE_SECTIONS: FeatureSection[] = [
-  {
-    title: 'Usage',
-    rows: [
-      { name: 'Team members',         free: '2',         pro: '$99 per seat', enterprise: 'Volume pricing' },
-      { name: 'Workspaces',           free: '1',         pro: '5',         enterprise: 'Unlimited' },
-    ],
-  },
-  {
-    title: 'Capture',
-    rows: [
-      { name: 'Meeting capture',      free: true,  pro: true,  enterprise: true },
-      { name: 'Transcription',        free: true,  pro: true,  enterprise: true },
-      { name: 'Action extraction',    free: true,  pro: true,  enterprise: true },
-      { name: 'Voice identification', free: false, pro: true,  enterprise: true },
-    ],
-  },
-  {
-    title: 'AI',
-    rows: [
-      { name: 'AI assistant',         free: true,  pro: true,  enterprise: true },
-      { name: 'Advanced AI models',   free: false, pro: true,  enterprise: true },
-      { name: 'AI email drafts',      free: false, pro: true,  enterprise: true },
-      { name: 'Custom agents & skills', free: false, pro: true,  enterprise: true },
-    ],
-  },
-  {
-    title: 'Productivity',
-    rows: [
-      { name: 'Actions & projects',   free: true,  pro: true,  enterprise: true },
-      { name: 'CRM & contacts',       free: true,  pro: true,  enterprise: true },
-      { name: 'Custom views',         free: false, pro: true,  enterprise: true },
-      { name: 'Workflows',            free: false, pro: true,  enterprise: true },
-      { name: 'Outreach sequences',   free: false, pro: true,  enterprise: true },
-    ],
-  },
-  {
-    title: 'Integrations',
-    rows: [
-      { name: 'Calendar sync',        free: true,  pro: true,  enterprise: true },
-      { name: 'Email integration',    free: false, pro: true,  enterprise: true },
-      { name: 'GitHub integration',   free: false, pro: true,  enterprise: true },
-      { name: 'MCP server',           free: false, pro: true,  enterprise: true },
-      { name: 'Custom integrations',  free: false, pro: false, enterprise: true },
-    ],
-  },
-  {
-    title: 'Administration',
-    rows: [
-      { name: 'Team management',      free: true,  pro: true,  enterprise: true },
-      { name: 'SSO & advanced auth',  free: false, pro: false, enterprise: true },
-      { name: 'Dedicated support',    free: false, pro: false, enterprise: true },
-      { name: 'SLA guarantees',       free: false, pro: false, enterprise: true },
-      { name: 'Priority support',     free: false, pro: true,  enterprise: true },
-    ],
-  },
+const SECTIONS: Section[] = [
+  { id: 'plans', label: 'Plans' },
+  { id: 'compare', label: 'Compare' },
+  { id: 'questions', label: 'Questions' },
 ]
 
-function FeatureCell({ value }: { value: FeatureValue }) {
-  if (value === true) {
-    return <Check className="mx-auto h-4 w-4 text-foreground/70" />
-  }
-  if (value === false) {
-    return <span className="block text-center text-muted-foreground/40">&mdash;</span>
-  }
-  return <span className="block text-center text-sm">{value}</span>
+/** The plans this page may offer: the free one only while sign-up without paying is open (migration 740). */
+async function offered(): Promise<{ plans: PlansData | null; free: boolean }> {
+  const [plans, free] = await Promise.all([getPlans(), openSignupOn()])
+  return { free, plans: plans && !free ? { ...plans, plans: paidPlans(plans) } : plans }
 }
 
-export default function PricingPage() {
+export async function generateMetadata(): Promise<Metadata> {
+  const { plans, free } = await offered()
+  const from = fromPrice(plans)
+  const description = [
+    free && 'Free with your own Claude, with no card.',
+    `Paid plans add our agent, with AI included every month${from ? `, ${from} for each person` : ''}.`,
+  ]
+    .filter(Boolean)
+    .join(' ')
+  return {
+    title: 'Pricing',
+    description,
+    alternates: { canonical: '/pricing' },
+    openGraph: { title: 'Pricing – Native Intelligence', description, url: `${appUrl()}/pricing`, type: 'website' },
+  }
+}
+
+const signUpHref = (redirect?: string) => `/login?mode=signup${redirect ? `&redirect=${encodeURIComponent(redirect)}` : ''}`
+
+function ChooseButton({ plan, plans }: { plan: Plan; plans: PlansData }) {
   return (
-    <PageLayout>
-      <main>
-        {/* Header */}
-        <div className="pt-16 pb-12 px-6 lg:pt-20 lg:px-8">
-          <div className="mx-auto max-w-4xl text-center">
-            <h1 className="text-4xl font-medium tracking-tight text-foreground sm:text-5xl">
-              Simple pricing for your whole team.
-            </h1>
-            <p className="mt-6 text-lg text-muted-foreground max-w-2xl mx-auto">
-              Try everything free for 7 days, then $99 per seat. Add a card to start;
-              cancel before the trial ends and you pay nothing. Every seat gets the whole
-              workspace: mail, chat, bot-free meeting capture, docs, tasks, customers, and
-              the agents that work across them.
-            </p>
+    <PillButton asChild variant={plan.id === basePlan(plans)?.id ? 'default' : 'secondary'} className="h-11 w-full @3xl:h-9">
+      {/* Signed in already, the sign-in page sends them on to choosing the plan. */}
+      <a href={plan.free ? signUpHref() : signUpHref(choosePlanHref(plan.id))}>{plan.button}</a>
+    </PillButton>
+  )
+}
+
+/** "Business has 3 times that, and Max has 10 times." Nothing when no plan is a whole number of times the first. */
+function timesLine(plans: PlansData): string {
+  const times = paidPlans(plans).flatMap((p) => (p.ai.kind === 'times' ? [{ name: p.name, times: p.ai.times }] : []))
+  const parts = times.map((t, i) => `${t.name} has ${t.times} times${i === 0 ? ' that' : ''}`)
+  if (!parts.length) return ''
+  return ` ${parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(', ')}, and ${parts.at(-1)}`}.`
+}
+
+export default async function PricingPage() {
+  const { plans, free } = await offered()
+  const base = basePlan(plans)
+  const covers = base && `${base.name}’s AI covers about 30 messages a workday and 10 hours of calls a month.`
+  const questions = [
+    {
+      q: 'What uses the AI?',
+      a: `Messages to the agent, the drafts and check-ins it writes, and turning calls into words.${covers ? ` ${covers}` : ''}${plans ? timesLine(plans) : ''}`,
+    },
+    {
+      q: 'What happens when it runs out?',
+      a: 'Your workspace keeps working. Buy credits, move up a plan, or use your own Claude until your AI starts again next month. A new month starts once it’s paid. Credits don’t expire.',
+    },
+    { q: 'Does everyone on a team need the same plan?', a: 'No. Each person picks their own, and free accounts can work beside paid ones.' },
+    {
+      q: 'Can I change or stop?',
+      a: 'Any time, in Settings, Billing. Moving up starts right away, and you get the extra AI for the days left that month. Moving down or stopping starts when the time you paid for ends, and you keep a free account with everything in it.',
+    },
+  ]
+
+  return (
+    <PageLayout sections={plans ? SECTIONS : SECTIONS.filter((s) => s.id === 'questions')}>
+      <main className="mx-auto max-w-5xl px-4 pb-24 pt-9 sm:px-8 lg:pt-[72px]">
+        <h1 className="text-balance font-heading text-[34px] font-light leading-10 tracking-[-0.02em] lg:text-center lg:text-5xl lg:leading-[54px]">
+          {free ? (
+            <>
+              Free with your own Claude.
+              <br />
+              Or use our agent.
+            </>
+          ) : (
+            'Your workspace, with our agent.'
+          )}
+        </h1>
+        <p className="mt-3 text-base leading-6 text-muted-foreground lg:mx-auto lg:mt-[18px] lg:max-w-[600px] lg:text-center lg:text-lg lg:leading-7">
+          {free ? 'Every plan has the whole workspace. Paid plans add our agent, with AI included every month.' : 'Every plan has the whole workspace and our agent, with AI included every month.'}
+        </p>
+
+        {plans ? (
+          <>
+            <section id="plans" aria-label="Plans" className="mt-6 scroll-mt-20 lg:mt-11">
+              <PlanCards plans={plans} size="page" actions={Object.fromEntries(plans.plans.map((p) => [p.id, <ChooseButton key={p.id} plan={p} plans={plans} />]))} />
+              <p className="mt-4 text-sm text-muted-foreground lg:text-center">
+                {covers} Your own Claude needs a Mac. <span className="max-lg:hidden">The workspace works on Windows too.</span>
+              </p>
+            </section>
+            <section id="compare" className="mt-11 scroll-mt-20 lg:mt-[72px]">
+              <h2 className="text-xl font-medium leading-7 lg:text-2xl lg:leading-8">Compare the plans</h2>
+              <div className="mt-1.5 lg:mt-3.5">
+                <ComparePlans plans={plans} />
+              </div>
+            </section>
+          </>
+        ) : (
+          <div className="mt-11 rounded-2xl border border-foreground/10 p-6 lg:text-center">
+            <p>We can’t show the prices right now. You’ll find them in Settings, Billing.</p>
+            <PillButton asChild className="mt-4">
+              <a href="/account/settings/billing">Open Billing</a>
+            </PillButton>
           </div>
+        )}
+
+        <section id="questions" className="mt-11 scroll-mt-20 lg:mt-[72px]">
+          <h2 className="mb-3 text-xl font-medium leading-7 lg:mb-[18px] lg:text-2xl lg:leading-8">Questions</h2>
+          {questions.map((item) => (
+            <div key={item.q} className="border-t border-foreground/10 py-[18px]">
+              <h3 className="font-semibold">{item.q}</h3>
+              <p className="mt-1.5 text-[15px] leading-6 text-muted-foreground">{item.a}</p>
+            </div>
+          ))}
+        </section>
+
+        <div className="mt-5 flex flex-col gap-3.5 rounded-2xl border border-foreground/10 p-5 sm:flex-row sm:items-center sm:justify-between lg:mt-7 lg:px-6">
+          <p>A whole company? Write to us and we’ll set it up with you.</p>
+          <PillButton asChild variant="secondary" className="max-sm:h-11">
+            <a href="mailto:liam@dial8.ai">Contact us</a>
+          </PillButton>
         </div>
 
-        {/* Comparison table */}
-        <div className="px-6 lg:px-8 pb-24">
-          <div className="mx-auto max-w-4xl">
-            <div className="overflow-x-auto rounded-lg border border-border">
-              <table className="w-full text-sm">
-                {/* Plan headers */}
-                <thead>
-                  <tr className="border-b border-border">
-                    <th className="w-[40%] p-4 text-left font-normal text-muted-foreground" />
-                    <th className="w-[20%] p-4 text-center">
-                      <div className="space-y-1">
-                        <div className="font-semibold text-foreground">Free trial</div>
-                        <div className="text-2xl font-semibold text-foreground">$0</div>
-                        <div className="text-xs text-muted-foreground">7 days &middot; card required</div>
-                      </div>
-                    </th>
-                    <th className="w-[20%] border-x border-border bg-primary/5 p-4 text-center">
-                      <div className="space-y-1">
-                        <div className="font-semibold text-foreground">Pro</div>
-                        <div className="text-2xl font-semibold text-foreground">$99</div>
-                        <div className="text-xs text-muted-foreground">per user / month</div>
-                      </div>
-                    </th>
-                    <th className="w-[20%] p-4 text-center">
-                      <div className="space-y-1">
-                        <div className="font-semibold text-foreground">Teams &amp; Enterprise</div>
-                        <div className="text-lg font-semibold text-foreground">Reach out</div>
-                        <div className="text-xs text-muted-foreground">for your team</div>
-                      </div>
-                    </th>
-                  </tr>
-
-                  {/* CTA row */}
-                  <tr className="border-b border-border">
-                    <th className="p-4" />
-                    <td className="p-4 text-center">
-                      <a
-                        href="/login?mode=signup"
-                        className="inline-flex items-center justify-center rounded-full border border-border px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-accent"
-                      >
-                        Start free trial
-                      </a>
-                    </td>
-                    <td className="border-x border-border bg-primary/5 p-4 text-center">
-                      <a
-                        href="/login?mode=signup"
-                        className="inline-flex items-center justify-center rounded-full bg-primary px-4 py-2 text-sm font-medium text-primary-foreground shadow-sm transition-colors hover:bg-primary/90"
-                      >
-                        Get started
-                      </a>
-                    </td>
-                    <td className="p-4 text-center">
-                      <a
-                        href="mailto:liam@dial8.ai"
-                        className="inline-flex items-center justify-center rounded-full border border-border px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-accent"
-                      >
-                        Contact us
-                      </a>
-                    </td>
-                  </tr>
-                </thead>
-
-                {/* Feature sections */}
-                <tbody>
-                  {FEATURE_SECTIONS.map((section) => (
-                    <Fragment key={section.title}>
-                      {/* Section header */}
-                      <tr>
-                        <td colSpan={4} className="px-4 pb-1 pt-5">
-                          <span className="text-sm font-semibold text-foreground">{section.title}</span>
-                        </td>
-                      </tr>
-
-                      {/* Feature rows */}
-                      {section.rows.map((row, i) => (
-                        <tr
-                          key={row.name}
-                          className={cn(
-                            i < section.rows.length - 1 && 'border-b border-border/50',
-                          )}
-                        >
-                          <td className="px-4 py-2.5 text-muted-foreground">{row.name}</td>
-                          <td className="px-4 py-2.5">
-                            <FeatureCell value={row.free} />
-                          </td>
-                          <td className="border-x border-border/50 bg-primary/5 px-4 py-2.5">
-                            <FeatureCell value={row.pro} />
-                          </td>
-                          <td className="px-4 py-2.5">
-                            <FeatureCell value={row.enterprise} />
-                          </td>
-                        </tr>
-                      ))}
-                    </Fragment>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-
-            {/* Every comparison one click from pricing (the home page links here). */}
-            <div className="mt-12">
-              <CompareLinks label="Switching tools? See how Native Intelligence compares with" centered />
-            </div>
-          </div>
+        {/* Every comparison one click from pricing (the home page links here). */}
+        <div className="mt-12">
+          <CompareLinks label="Switching tools? See how Native Intelligence compares with" centered />
         </div>
+        <p className="mt-6 text-[13px] text-muted-foreground lg:mt-9">Native Intelligence isn’t made or endorsed by Anthropic.</p>
       </main>
       <Footer />
     </PageLayout>

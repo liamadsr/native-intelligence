@@ -149,7 +149,7 @@ const form = (extra: Partial<DataForm> = {}): DataForm => ({
   thanks: null,
   description: null,
   submitLabel: null,
-  botCheck: true,
+  botCheck: true, bringsWork: false,
   active: true,
   keyPrefix: 'fk_aaaaaa',
   createdBy: ME,

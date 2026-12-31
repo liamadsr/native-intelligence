@@ -12,10 +12,9 @@
  * panel of links under the bar) and both buttons; on a phone it carries a
  * menu button, and the panel opens as a sheet.
  *
- * No fills on the panel or the rail: the public sky
- * (components/sky/public-sky.tsx) shows through them like the rest of the
- * page. Flat cost: one IntersectionObserver for the outline, nothing tied to
- * the scroll position.
+ * No fills on the panel or the rail: one plain page, with a thin line between.
+ * Flat cost: one IntersectionObserver for the outline, nothing here tied
+ * to the scroll position.
  */
 import { clsx } from 'clsx'
 import Link from 'next/link'
@@ -156,7 +155,7 @@ function SigninButton({ location, className }: { location: string; className?: s
       href="/login?mode=signin"
       onClick={() => posthog?.capture('cta_clicked', { location, type: 'sign_in' })}
       className={clsx(
-        'inline-flex items-center justify-center rounded-full border border-border bg-background/40 font-medium whitespace-nowrap text-foreground transition-colors hover:bg-accent',
+        'inline-flex items-center justify-center rounded-full border border-foreground/15 bg-background/40 font-medium whitespace-nowrap text-foreground transition-colors hover:bg-accent',
         className
       )}
     >

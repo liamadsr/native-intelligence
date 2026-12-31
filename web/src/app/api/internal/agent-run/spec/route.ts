@@ -25,6 +25,7 @@
  * token server-side. The gate token transits ONLY this internal authed
  * channel, and is not in the run token.
  */
+import { refuseAgentSpec } from '@/lib/billing/free-account.server'
 import { NextResponse } from 'next/server'
 import {
   extractInternalSecret,
@@ -47,6 +48,10 @@ export async function GET(request: Request) {
   if (!claims) {
     return NextResponse.json({ error: 'invalid or expired run token' }, { status: 401 })
   }
+
+  // Never one of our models for a free account, however the run was started.
+  const refused = await refuseAgentSpec(claims.userId, 'a coding run')
+  if (refused) return refused
 
   const spec = await rebuildAgentRunSpec(claims)
   if (!spec) {

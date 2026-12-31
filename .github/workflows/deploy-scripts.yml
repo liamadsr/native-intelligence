@@ -21,6 +21,8 @@ on:
       - 'deploy/livekit/*.yaml'
       - 'deploy/livekit/.env.example'
       - 'deploy/app/Dockerfile'
+      - 'deploy/app/keep-static.mjs'
+      - 'deploy/app/proxy/Caddyfile'
       - '.github/workflows/deploy-scripts.yml'
       # What check_settings.py's proofs copy from the app:
       - 'web/src/lib/crypto/credentials.ts'

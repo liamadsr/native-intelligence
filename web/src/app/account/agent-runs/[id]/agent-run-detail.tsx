@@ -21,8 +21,10 @@ import {
   RefreshCw,
   Square,
 } from 'lucide-react'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import { cn } from '@/lib/utils'
+import { AgentOrb } from '@/components/agent-orb/agent-orb'
+import { runOrbState } from '@/components/agent-orb/orb-state'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
@@ -180,7 +182,6 @@ export function AgentRunDetail({
   if (!run) return null
 
   const meta = STATUS_META[run.status] ?? STATUS_META.queued
-  const StatusIcon = meta.icon
   const time = elapsed(run.started_at || run.created_at, run.finished_at)
   const isWorkspace = run.kind === 'workspace'
   // Origin label: for a work run, the tracked action; otherwise the flow it fired
@@ -196,14 +197,7 @@ export function AgentRunDetail({
       {/* Status header */}
       <div className="flex items-center justify-between gap-3">
         <div className="flex min-w-0 items-center gap-2.5">
-          <StatusIcon
-            className={cn(
-              'h-4 w-4 shrink-0',
-              meta.tone,
-              meta.spin && 'animate-spin',
-              meta.pulse && 'animate-pulse',
-            )}
-          />
+          <AgentOrb state={runOrbState(run.status)} />
           <div className="min-w-0">
             <div className="flex items-center gap-1.5 text-sm font-medium">
               <span className={meta.tone}>{meta.label}</span>

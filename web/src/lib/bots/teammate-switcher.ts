@@ -6,7 +6,7 @@
  */
 import { hasDot, teammateKey, type OwnerCounts } from '@/lib/work/agent-work-lanes'
 import type { RosterTeammate } from '@/lib/work/agent-roster'
-import { isAgentTeammate } from './agent-face'
+import { isAgentTeammate } from './agent-teammate'
 
 /** What sameAgentIds reads off a roster entry. */
 export type AgentIdentity = Pick<RosterTeammate, 'id' | 'workspace_id' | 'name'> &
@@ -19,8 +19,7 @@ const nameKey = (name: string | null | undefined) => (name ?? '').trim().toLocal
  * the same built-in teammate (`system_key`, e.g. the Assistant), else the same
  * persona under the same name (`agent_recipe_id` + name), else the same role
  * under the same name. At most one per workspace, and none from `mate`'s own
- * workspace but `mate`. Never grouped by face: two agents that happen to hold
- * the same `bot_character` are not one agent. Just `mate` when nothing
+ * workspace but `mate`. Just `mate` when nothing
  * matches (or the roster doesn't know it).
  */
 export function sameAgentIds(mate: AgentIdentity | null | undefined, roster: readonly AgentIdentity[]): string[] {

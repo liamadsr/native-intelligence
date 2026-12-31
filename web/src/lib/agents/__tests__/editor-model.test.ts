@@ -34,7 +34,6 @@ function bot(over: Partial<EditorBot> = {}): EditorBot {
     name: 'Riley',
     team_id: 'team-1',
     team_name: 'Sales',
-    bot_character: 'scout',
     is_system: false,
     system_key: null,
     fronts_only: false,
@@ -68,12 +67,12 @@ function data(over: Partial<AgentEditorData> = {}): AgentEditorData {
     focus: 'bot-1',
     caller: { user_id: 'u-owner', role: 'owner', lead_team_ids: [] },
     teams: [],
-    workspace_faces: [],
+    workspace_voices: [],
     ...over,
   }
 }
 
-const botBefore: BotFields = { name: 'Riley', bot_character: 'scout', team_id: 'team-1', bounds: 'read' }
+const botBefore: BotFields = { name: 'Riley', team_id: 'team-1', bounds: 'read' }
 
 function plan(over: Partial<Parameters<typeof planEditorSave>[0]> & { data?: AgentEditorData } = {}) {
   const d = over.data ?? data()
@@ -101,12 +100,12 @@ describe('planEditorSave', () => {
     const steps = plan({
       agentAfter: { ...agentFields, system_prompt: 'You research, carefully.' },
       skillsAfter: ['s2', 's1'],
-      botAfter: { ...botBefore, name: 'Rae', bot_character: 'ember', bounds: 'internal' },
+      botAfter: { ...botBefore, name: 'Rae', bounds: 'internal' },
     })
     expect(steps.map((s) => s.key)).toEqual(['agent', 'agent_skills', 'bot', 'bounds'])
     expect(steps[0]).toMatchObject({ method: 'PATCH', url: '/api/account/agents/agent-1', body: { system_prompt: 'You research, carefully.' } })
     expect(steps[1]).toMatchObject({ method: 'PUT', url: '/api/account/agents/agent-1/skills', body: { skill_recipe_ids: ['s2', 's1'] } })
-    expect(steps[2]).toMatchObject({ method: 'PATCH', url: '/api/account/teams/team-1/ai-members/bot-1', body: { name: 'Rae', bot_character: 'ember' } })
+    expect(steps[2]).toMatchObject({ method: 'PATCH', url: '/api/account/teams/team-1/ai-members/bot-1', body: { name: 'Rae' } })
     expect(steps[3]).toMatchObject({
       method: 'PATCH',
       url: '/api/account/workspace/agent-autonomy/teammates/bot-1',
@@ -129,9 +128,9 @@ describe('planEditorSave', () => {
     const workBot = bot({ kind: 'agent_work_bot', fronts_only: true })
     // Its agent's author: a work bot that fronts an agent is theirs to change.
     const d = data({ bots: [workBot], caller: { user_id: 'u-author', role: 'member', lead_team_ids: [] } })
-    const steps = plan({ data: d, bot: workBot, botAfter: { name: 'Coach', bot_character: 'ember', team_id: 'team-2', bounds: 'internal' } })
+    const steps = plan({ data: d, bot: workBot, botAfter: { name: 'Coach', team_id: 'team-2', bounds: 'internal' } })
     expect(steps).toEqual([
-      { key: 'bot', label: 'this agent', method: 'PATCH', url: '/api/account/work-bots/bot-1', body: { name: 'Coach', bot_character: 'ember' } },
+      { key: 'bot', label: 'this agent', method: 'PATCH', url: '/api/account/work-bots/bot-1', body: { name: 'Coach' } },
     ])
   })
 
@@ -179,11 +178,11 @@ describe('planEditorSave', () => {
       skillsAfter: ['s1'],
       botBefore: null,
       botAfter: null,
-      newBotFace: 'ember',
+      newBot: true,
     })
     expect(steps.map((s) => s.key)).toEqual(['agent', 'new_bot', 'agent_skills'])
     expect(steps[0].body).toEqual({ visibility: 'workspace' })
-    expect(steps[1]).toMatchObject({ method: 'POST', url: '/api/account/agents/agent-1/bot', body: { bot_character: 'ember' } })
+    expect(steps[1]).toMatchObject({ method: 'POST', url: '/api/account/agents/agent-1/bot', body: {} })
   })
 })
 
@@ -246,13 +245,13 @@ describe('planEditorSave — its voice (Phase B2, decision 11)', () => {
         skillsAfter: [],
         botBefore: null,
         botAfter: null,
-        newBotFace: 'ember',
+          newBot: true,
         newBotVoice,
       })
     expect(give('cha')).toEqual([
-      { key: 'new_bot', label: 'its agent', method: 'POST', url: '/api/account/agents/agent-1/bot', body: { bot_character: 'ember', voice: 'cha' } },
+      { key: 'new_bot', label: 'its agent', method: 'POST', url: '/api/account/agents/agent-1/bot', body: { voice: 'cha' } },
     ])
-    expect(give(null)[0].body).toEqual({ bot_character: 'ember' })
+    expect(give(null)[0].body).toEqual({})
   })
 })
 

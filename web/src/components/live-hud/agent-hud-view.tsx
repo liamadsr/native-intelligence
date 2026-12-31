@@ -18,7 +18,8 @@
  *     (./hud-schedule-bar.tsx), and on its right the recording's controls
  *     (Liam, 10-15: moved from the top bar's Capture pill;
  *     ./hud-recording-controls.tsx): the elapsed time, back to the capture,
- *     pause / resume and stop, each click sent back through the host;
+ *     pause / resume and stop, each click sent back through the host, then
+ *     the panel's own hide button (./hud-hide-button.tsx);
  *     The header's background is the meeting's time (./hud-schedule-bar.tsx
  *     HudScheduleFill): it fills from the left, green to purple to red, as
  *     the scheduled time goes, and is all red past the end; only for a
@@ -59,7 +60,7 @@
 import { memo, useCallback, useMemo, useState, type ReactNode } from 'react'
 import { VoiceIdSpeaker } from '@/components/capture/live-capture-header'
 import { GlassBackdrop } from '@/components/agent-ui/glass-backdrop'
-import { BotFaceChip } from '@/components/bots/bot-face-chip'
+import { AgentOrb } from '@/components/agent-orb/agent-orb'
 import { BOT_GLASS, BOT_GLASS_ENTER, BOT_GLASS_INSET, BOT_GLASS_MUTED } from '@/components/agent-ui/glass'
 import { HudAudioGlow } from '@/components/live-chat/call-glow'
 import { LiveChat } from '@/components/live-chat/live-chat'
@@ -77,6 +78,7 @@ import { HudPersonCard, usePrefetchHudPerson } from './hud-person-card'
 import { HudBriefingLine } from './hud-briefing-line'
 import { HudGoalLine } from './hud-goal-line'
 import { useLiveAgentName } from './use-live-agent-name'
+import { HudHideButton } from './hud-hide-button'
 
 export interface AgentHudViewProps {
   feed: AgentHudFeed
@@ -125,7 +127,7 @@ export function AgentHudView({
   const name = agentName ?? 'Live agent'
   const [chatBusy, setBusy] = useState(false)
   const busy = busyOverride ?? chatBusy
-  const chatAvatar = useMemo(() => <BotFaceChip face={null} name={name} size={12} />, [name])
+  const chatAvatar = useMemo(() => <AgentOrb state="resting" size={20} />, [])
   const state = !conversation && !chat ? 'Joining the call…' : busy ? 'Replying…' : 'Listening to the call'
   const onBusyChange = useCallback((b: boolean) => setBusy(b), [])
   const recording = feed.recording
@@ -190,6 +192,7 @@ export function AgentHudView({
           {feed.schedule && <HudTimeLeft schedule={feed.schedule} />}
         </span>
         {recordingControls}
+        {recordingCaptureId && actions.hidePanel && <HudHideButton captureId={recordingCaptureId} onHide={actions.hidePanel} />}
         {headerActions}
       </div>
       <Participants state={voiceId} lastSpeaker={lastSpeaker} send={actions.sendVoiceIdAction} />

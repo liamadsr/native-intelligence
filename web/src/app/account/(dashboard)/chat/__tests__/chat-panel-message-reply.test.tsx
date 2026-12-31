@@ -55,7 +55,7 @@ vi.mock('@ai-sdk/react', () => ({
   }),
 }))
 
-vi.mock('sonner', () => ({
+vi.mock('@/lib/toast', () => ({
   toast: Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn(), message: vi.fn() }),
   Toaster: () => null,
 }))
@@ -101,6 +101,7 @@ import { MESSAGE_REPLY_PLACEHOLDER } from '../message-reply-chip'
 import type { CardReplyRef } from '@/lib/chat/card-reply'
 import type { MessageReplyRef } from '@/lib/chat/message-reply'
 import { REACTION_TURN_DELAY_MS, reactionTurnText } from '@/lib/chat/message-reactions'
+import { REPLY_FOLD_RULE } from '@/lib/chat/message-bubbles'
 import { CARD_REPLY_FOCUS_ATTR, dismissReplyingCard } from '@/lib/chat/card-reply-focus'
 
 const WS = '11111111-1111-4111-8111-111111111111'
@@ -293,7 +294,7 @@ describe('ChatPanel — a message’s Reply and reactions', () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     await react(told, '❤️')
     expect(reactionPosts()).toHaveLength(1)
-    expect(JSON.parse(String(reactionPosts()[0][1].body))).toEqual({ conversationId: CONV, messageId: told.id, bubble: 0, emoji: '❤️' })
+    expect(JSON.parse(String(reactionPosts()[0][1].body))).toEqual({ conversationId: CONV, messageId: told.id, bubble: 0, rule: REPLY_FOLD_RULE, emoji: '❤️' })
     await act(async () => {
       await vi.advanceTimersByTimeAsync(REACTION_TURN_DELAY_MS + 100)
     })

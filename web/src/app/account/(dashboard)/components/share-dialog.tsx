@@ -6,7 +6,7 @@ import { EntityAccessSection } from './entity-access-section'
 import { useCallback, useEffect, useState } from 'react'
 import { ThinkingOrb } from 'thinking-orbs'
 import { copyTextToClipboard } from '@/lib/clipboard'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import {
   Dialog,
   DialogContent,

@@ -43,7 +43,7 @@ vi.mock('../api', async () => {
 // `vi.mock` is hoisted above every top-level const, so the spy must be created
 // inside `vi.hoisted` to exist by the time the factory runs.
 const { toastError } = vi.hoisted(() => ({ toastError: vi.fn() }))
-vi.mock('sonner', () => ({ toast: { error: toastError, success: vi.fn() } }))
+vi.mock('@/lib/toast', () => ({ toast: { error: toastError, success: vi.fn() } }))
 
 import { ProspectingRequestError } from '../api'
 import { NewListSheet } from '../new-list-sheet'

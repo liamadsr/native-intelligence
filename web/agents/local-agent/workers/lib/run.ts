@@ -41,12 +41,14 @@ import { userInfo } from 'node:os'
 import { dirname, join } from 'node:path'
 import { nodeRuntimeRoot, resolveHostFolder } from '../../lib/host-folder-sandbox.js'
 import { AgentHomeError, prepareAgentHome, returnLoginFiles } from './agent-home.js'
+import { seedCopilotAccount } from './copilot-account.js'
+import { copilotDistDir } from './copilot-dist.js'
 import { agentReadRoots, buildAgentProfile } from './agent-profile.js'
 import { WorkerDriver } from './driver.js'
 import { WorkerLaunchError, workerLaunchFromEnv, type SetupCheck, type WorkerEnv } from './env.js'
 import { createPromptBroker } from '../../launcher/prompts.js'
-import { MANAGER_TOOLS, createManagerTools } from './manager-tools.js'
-import { TOOL_RESULT_LINE_MAX, createWorkspaceBridge, loadToolsFile, type WorkspaceBridge } from './workspace-tools.js'
+import { MANAGER_TOOLS, createManagerTools, managerToolsFor } from './manager-tools.js'
+import { COPILOT_OUTPUT_MAX, TOOL_RESULT_LINE_MAX, createWorkspaceBridge, loadToolsFile, type WorkspaceBridge } from './workspace-tools.js'
 import { workspaceSection } from './instructions.js'
 import { startManagerMcp, type ManagerMcpServer } from './mcp-http.js'
 import { agentEnv, killBelow, processesBelow, runSandboxed, spawnSandboxed } from './process.js'
@@ -223,11 +225,19 @@ export async function runWorker(opts: { env?: WorkerEnv; registry?: Registry } =
     const agentHome = prepared.home
     agentTmp = realpathSync(mkdtempSync(AGENT_TMP_PREFIX))
     const extraEnv = entryEnv(entry, { cli: launch.bin, tmp: agentTmp, home: agentHome })
+    // GitHub Copilot runs on the copy of its package the person's own Copilot unpacked, read-only (copilot-dist.ts).
+    const copilotDist = entry.driver === 'copilot-acp' ? copilotDistDir(launch.bin, launch.home) : null
+    if (entry.driver === 'copilot-acp') {
+      if (!copilotDist) throw new WorkerLaunchError(`${label} isn't set up on this Mac yet. Open Terminal and run \`copilot login\`, then try again.`)
+      extraEnv.COPILOT_CLI_DIST_DIR = copilotDist
+      // Copilot finds its keychain login only for an account its settings name (copilot-account.ts).
+      seedCopilotAccount(launch.home, extraEnv.COPILOT_HOME ?? join(agentHome, '.copilot'))
+    }
     // The agent can call the tools only once it runs, and it runs only after the driver exists.
     const manager = createManagerTools((event, pullRequest) => driver?.onManagerEvent(event, pullRequest), launch.mode, { restricted: launch.restricted })
     // The workspace tools, read once: no file (or a bad one) and the job runs as without.
     const tools = loadToolsFile(launch.toolsFile, log)
-    workspace = tools ? createWorkspaceBridge(tools, { write: (line) => !silenced && write(line), log, turn: () => driver?.currentTurnId() ?? null }) : null
+    workspace = tools ? createWorkspaceBridge(tools, { write: (line) => !silenced && write(line), log, turn: () => driver?.currentTurnId() ?? null }, launch.restricted && entry.driver === 'copilot-acp' ? { outputMax: COPILOT_OUTPUT_MAX } : {}) : null
     const managerNames = new Set<string>(MANAGER_TOOLS.map((t) => t.name))
     const bridge = workspace
     mcp = await startManagerMcp(
@@ -239,7 +249,7 @@ export async function runWorker(opts: { env?: WorkerEnv; registry?: Registry } =
 
     const readRoots = agentReadRoots(
       // This Node, for a CLI that is a `#!/usr/bin/env node` script (an npm install of Codex).
-      { bin: launch.bin, toolPath: launch.toolPath, home: launch.home, extra: [(await nodeRuntimeRoot(node)).runtime] },
+      { bin: launch.bin, toolPath: launch.toolPath, home: launch.home, extra: [(await nodeRuntimeRoot(node)).runtime, ...(copilotDist ? [copilotDist] : [])] },
       realpathOrNull,
       existsSync,
     )
@@ -291,6 +301,8 @@ export async function runWorker(opts: { env?: WorkerEnv; registry?: Registry } =
         model: launch.model,
         effort: launch.effort,
         ...(launch.restricted ? { restricted: true } : {}),
+        // Every tool the MCP server lists, as it lists them (mcp-http.ts): a CLI may have to be told them by name.
+        mcpTools: [...managerToolsFor(launch.restricted).map((t) => t.name), ...(tools?.tools.map((t) => t.name) ?? [])],
         ...(check ? { setupTimeoutMs: CHECK_SETUP_MS } : {}),
       },
       {

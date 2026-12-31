@@ -21,7 +21,7 @@ const message = (over: Partial<EmailMessageForAI> = {}): EmailMessageForAI => ({
 })
 
 const value = (over: Partial<EmailUnderstandValue> = {}): EmailUnderstandValue => ({
-  kind: 'meeting', shouldKnow: true, needsInput: false, knowProbability: 0.95, inputProbability: 0.05, ...over,
+  kind: 'meeting', shouldKnow: true, reason: 'plans', needsInput: false, knowProbability: 0.95, inputProbability: 0.05, ...over,
 })
 
 describe('understandInput', () => {
@@ -81,6 +81,7 @@ describe('understandArrivals', () => {
   let threads: Record<string, EmailThreadForAI | null>
   const decide = vi.fn()
   const send = vi.fn(async () => ({}))
+  const checkTrust = vi.fn()
 
   const thread = (id: string, messages: EmailMessageForAI[]): EmailThreadForAI =>
     ({ threadId: id, subject: 's', messages, participantEmails: [], source: 'provider' }) as EmailThreadForAI
@@ -91,6 +92,7 @@ describe('understandArrivals', () => {
       blocked: async () => null,
       readThread: async (_u, id) => threads[id] ?? null,
       decide,
+      checkTrust,
       timeZone: async () => 'America/New_York',
       record: { send },
       nowMs: NOW,
@@ -111,6 +113,7 @@ describe('understandArrivals', () => {
     }
     decide.mockReset().mockResolvedValue({ status: 'accepted', value: value(), inferenceId: 'inf', version: 'email-understand-v1' })
     send.mockClear()
+    checkTrust.mockReset().mockResolvedValue(null)
   })
 
   it('reads each thread live, asks Jev with now in the person’s zone, and records one email.arrived each; a stale index or the person’s own message is skipped', async () => {
@@ -142,8 +145,9 @@ describe('understandArrivals', () => {
   })
 
   it('caps: none past the day’s limit, at most MAX_UNDERSTOOD_PER_PASS a push', async () => {
-    db.seed('agent_event', Array.from({ length: MAX_UNDERSTOOD_PER_DAY }, (_, i) => ({
-      id: i + 1, workspace_id: 'ws', user_id: 'u', kind: 'email.arrived', created_at: new Date(NOW - 60_000).toISOString(),
+    // Counted from Jev's calls, whatever workspace: a newsletter that can wait leaves no event.
+    db.seed('ai_usage_logs', Array.from({ length: MAX_UNDERSTOOD_PER_DAY }, (_, i) => ({
+      id: i + 1, workspace_id: 'ws2', user_id: 'u', feature: 'decision.email.understand', created_at: new Date(NOW - 60_000).toISOString(),
     })))
     expect(await run(['t1'])).toMatchObject({ skipped: 'cap' })
     db = makeFakeSupabase()
@@ -151,6 +155,79 @@ describe('understandArrivals', () => {
     db.seed('email_thread_index', ids.map((id, i) => ({ id: `r${i}`, user_id: 'u', workspace_id: 'ws', provider_thread_id: id, provider_message_id: 'm1', from_email: 'n@z.com' })))
     threads = Object.fromEntries(ids.map((id) => [id, thread(id, [message()])]))
     expect((await run(ids)).understood).toBe(MAX_UNDERSTOOD_PER_PASS)
+  })
+
+  const row = (id = 'i1') => db.rows('email_thread_index').find((r) => r.id === id)!
+  const rule = (kind: string, show: string) => ({ user_id: 'u', sender: 'calendar-notification@google.com', kind, show, updated_at: '2026-10-01T00:00:00Z' })
+
+  it('a clear yes marks the email important with its reason, in every workspace’s copy; a clear no empties it; unsure leaves it', async () => {
+    row().account_id = 'acct'
+    db.seed('email_thread_index', [{ ...row(), id: 'copy', workspace_id: 'ws2' }])
+    await run(['t1'])
+    const mark = { important_reason: 'plans', important_message_id: 'm1', important_at: new Date(NOW).toISOString() }
+    expect(row()).toMatchObject(mark)
+    expect(row('copy')).toMatchObject(mark)
+    decide.mockResolvedValue({ status: 'accepted', value: value({ shouldKnow: null }) })
+    await run(['t1'])
+    expect(row()).toMatchObject(mark)
+    decide.mockResolvedValue({ status: 'accepted', value: value({ shouldKnow: false }) })
+    await run(['t1'])
+    expect([row().important_reason, row('copy').important_reason]).toEqual([null, null])
+  })
+
+  it('what the person said about this kind from this sender decides over Jev; undecided, only what they said about anything from it', async () => {
+    row().account_id = 'acct'
+    db.seed('email_incoming_rule', [rule('meeting', 'never')])
+    await run(['t1'])
+    expect(row().important_reason ?? null).toBeNull()
+    db.rows('email_incoming_rule')[0].show = 'always'
+    decide.mockResolvedValue({ status: 'accepted', value: value({ shouldKnow: false }) })
+    await run(['t1'])
+    expect(row().important_reason).toBe('other')
+    row().important_reason = null
+    decide.mockResolvedValue({ status: 'escalate', reason: 'uncertain' })
+    await run(['t1'])
+    expect(row().important_reason).toBeNull()
+    db.seed('email_incoming_rule', [rule('any', 'always')])
+    await run(['t1'])
+    expect(row().important_reason).toBe('other')
+  })
+
+  it('mail that looks like phishing is never important, whatever Jev or the person’s rule says', async () => {
+    Object.assign(row(), { account_id: 'acct', trust: 'suspicious', trust_message_id: 'm1', important_reason: 'security' })
+    db.seed('email_incoming_rule', [rule('any', 'always')])
+    await run(['t1'])
+    expect(row().important_reason).toBeNull()
+  })
+
+  it('mail about to be marked is checked for phishing first: flagged or unchecked, it stays out; the rest is never asked about', async () => {
+    row().account_id = 'acct'
+    checkTrust.mockResolvedValue('suspicious')
+    const consider = vi.fn(async () => 'closed' as const)
+    await run(['t1'], { mailDone: () => ({ consider, closed: () => 0 }) })
+    expect(checkTrust).toHaveBeenCalledWith(db, expect.objectContaining({ userId: 'u', accountId: 'acct', read: expect.objectContaining({ threadId: 't1', revision: 'm1' }) }))
+    expect(row().important_reason ?? null).toBeNull()
+    expect(consider).toHaveBeenCalledWith(expect.objectContaining({ trust: 'suspicious' }))
+    row().trust = null
+    checkTrust.mockResolvedValue('unread')
+    await run(['t1'])
+    expect(row().important_reason ?? null).toBeNull()
+    checkTrust.mockClear()
+    decide.mockResolvedValue({ status: 'accepted', value: value({ shouldKnow: false }) })
+    await run(['t1'])
+    expect(checkTrust).not.toHaveBeenCalled()
+  })
+
+  it('mail filed as a newsletter reaches the agent only when the person should know, and never the to-dos', async () => {
+    Object.assign(row(), { account_id: 'acct', auto_classified: 'newsletter' })
+    const consider = vi.fn(async () => 'closed' as const)
+    const mailDone = vi.fn(() => ({ consider, closed: () => 0 }))
+    decide.mockResolvedValue({ status: 'accepted', value: value({ shouldKnow: null }) })
+    expect(await run(['t1'], { mailDone })).toMatchObject({ understood: 1, recorded: 0 })
+    decide.mockResolvedValue({ status: 'accepted', value: value({ reason: 'security' }) })
+    expect(await run(['t1'], { mailDone })).toMatchObject({ understood: 1, recorded: 1 })
+    expect(row().important_reason).toBe('security')
+    expect(consider).not.toHaveBeenCalled()
   })
 
   it('puts each understood thread beside the to-dos (its kind, trust mark, folder and messages), and says how many it closed', async () => {

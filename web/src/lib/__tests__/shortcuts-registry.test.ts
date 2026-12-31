@@ -3,7 +3,7 @@
  * on the same keys, no shortcut takes a key the browser, the OS or the
  * desktop app keeps, and every `/` page has its own G then a letter.
  */
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   GO_TO,
   GO_TO_PREFIX,
@@ -22,6 +22,19 @@ import { RAIL_PAGES } from '@/app/account/(dashboard)/rail/rail-pages'
 describe('the shortcut registry', () => {
   it('has no conflicts', () => {
     expect(findShortcutConflicts()).toEqual([])
+  })
+
+  it('has none with Mail’s lanes on either', async () => {
+    vi.stubEnv('NEXT_PUBLIC_MAIL_LANES', '1')
+    vi.resetModules()
+    const on = await import('../shortcuts')
+    vi.unstubAllEnvs()
+    expect(on.SHORTCUTS.some((s) => s.id === 'mail-lane')).toBe(true)
+    expect(on.findShortcutConflicts()).toEqual([])
+  })
+
+  it('has no Esc that leaves a page: only ones that close or clear something open in it', () => {
+    expect(SHORTCUTS.filter((s) => s.keys.includes('escape') && (s.scope === 'global' || s.scope === 'page-card'))).toEqual([])
   })
 
   it('catches two shortcuts on the same keys where both can fire', () => {

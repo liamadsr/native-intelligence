@@ -123,6 +123,12 @@ export interface ResolvedJob {
    * default on our models: what a fallback runs. Absent on other engines.
    */
   localModel?: string | null
+  /**
+   * A free account (migration 746): this job runs on the person's own coding
+   * agent or not at all. `rule` is already one that waits or skips; a caller
+   * that would run our models without asking the rule must read this.
+   */
+  oursClosed?: true
 }
 
 /** A local model's name as a setting holds it (user's setting column: 1 to 200 characters, printable, no spaces). */
@@ -133,6 +139,7 @@ const PAYER_BY_ENGINE: Record<JobEngine, JobPayer> = {
   chatgpt_plan: 'chatgpt_plan',
   claude_code: 'own_agent',
   codex: 'own_agent',
+  copilot: 'own_agent',
   local: 'local',
 }
 
@@ -214,8 +221,19 @@ export function resolveJobFromSetting(jobKey: JobKey, setting: JobSetting | null
   // runs it (a locked row's agent and model belong to the computer): the
   // saved one, on a job that runs on a computer.
   const saved = savedRuleOf(job, setting)
+  if (plan.freeAccount) return { ...resolved, rule: ruleWithoutOurs(saved ?? defaultJobRule(job)), ruleSource: 'setting', oursClosed: true }
   if (saved && jobRunsOnComputer(job, resolved.engine)) return { ...resolved, rule: saved, ruleSource: 'setting' }
   return { ...resolved, rule: defaultJobRule(job), ruleSource: 'default' }
+}
+
+/**
+ * A rule for a person our models never run for: falling back becomes skipping,
+ * and a wait ends in one. Said to be the person's own (`ruleSource` 'setting'),
+ * so every place that applies a saved rule applies this one. Pure.
+ */
+export function ruleWithoutOurs(rule: JobRule): JobRule {
+  if (rule.ifUnavailable === 'wait') return { ...rule, waitThen: 'skip' }
+  return { ifUnavailable: 'skip', waitMinutes: null, waitThen: null }
 }
 
 /** A setting that carries only a rule (no engine, model, effort or computer of its own): what a locked computer job saves. Pure. */

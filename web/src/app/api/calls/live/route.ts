@@ -1,3 +1,4 @@
+import { lacksPaidSeat } from '@/lib/billing/free-account.server'
 import { after } from 'next/server'
 import * as Sentry from '@sentry/nextjs'
 import { getServiceClient } from '@/lib/supabase/service'
@@ -119,6 +120,12 @@ export async function POST(request: Request) {
     if (!callerIdAttested(call.sipHeaders) && !devSkipsAttestation()) {
       const rejected = await rejectLiveCall(call.sessionId, DECLINE, { apiKey })
       console.info(`[calls-live] session=${call.sessionId} outcome=unattested headers=${sipHeaderNames(call.sipHeaders)} reject=${rejected.ok ? 'ok' : rejected.code ?? rejected.status}`)
+      return Response.json({ ok: true, outcome: 'declined' })
+    }
+    // A number linked while they paid: the call is ours to pay for.
+    if (await lacksPaidSeat(caller.userId)) {
+      const rejected = await rejectLiveCall(call.sessionId, DECLINE, { apiKey })
+      console.info(`[calls-live] session=${call.sessionId} outcome=no_seat reject=${rejected.ok ? 'ok' : rejected.code ?? rejected.status}`)
       return Response.json({ ok: true, outcome: 'declined' })
     }
     const name = firstName(await callerDisplayName(supabase, caller))

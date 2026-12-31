@@ -11,7 +11,7 @@
  */
 
 import { useCallback, useEffect, useState } from 'react'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import { useEntityListSync } from '@/hooks/use-entity-sync'
 import {
   LIBRARY_CATEGORY_LABELS as CATEGORY_LABELS,

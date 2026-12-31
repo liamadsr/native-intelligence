@@ -14,7 +14,7 @@ import { act, createElement as h, Suspense, type ReactNode } from 'react'
 
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
-vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
+vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 vi.mock('@/components/views/unified-view-layout', async () => {
   const React = await import('react')
   return {
@@ -57,11 +57,19 @@ vi.mock('@/app/account/(dashboard)/views/company-detail-panel', stub('CompanyDet
 vi.mock('@/app/account/(dashboard)/views/project-detail-panel', stub('ProjectDetailPanel'))
 vi.mock('@/app/account/(dashboard)/views/initiative-detail-panel', stub('InitiativeDetailPanel'))
 vi.mock('../pages/page-card', () => ({ PageGate: () => null }))
+// The window's Back and Forward around the card: settings closed, one workspace.
+vi.mock('@/app/account/(dashboard)/settings-overlay', () => ({ useSettingsOverlay: () => ({ isOpen: false, subPath: '', openSettings: () => {}, closeSettings: () => {} }) }))
+vi.mock('@/app/account/workspace-switcher', async (orig) => ({ ...(await orig<object>()), useSwitchWorkspace: () => () => false }))
+vi.mock('@/app/account/(dashboard)/main-chat/main-chat-context', () => ({ useMainChat: () => ({ chatWorkspaceId: 'ws-1' }), deepLinkCard: () => null }))
+vi.mock('next/navigation', () => ({ usePathname: () => '/account', useRouter: () => ({}) }))
 
 import { ShowToolCard } from '../show-tool-card'
 import { ChatCardHostProvider } from '../card-host'
 import { ChatCardStore } from '../card-store'
 import type { CardSpec } from '@/lib/chat-cards/kinds'
+import { AppTrailMount } from '@/app/account/(dashboard)/navigation/app-trail-mount'
+import { registerTrailCards } from '@/app/account/(dashboard)/navigation/app-trail-world'
+import { appTrail } from '@/lib/navigation/app-trail'
 
 const spec: CardSpec = { kind: 'list', title: 'Open actions', entity_type: 'action', filters: [] }
 
@@ -98,9 +106,9 @@ async function bodyLoaded() {
   await settle()
 }
 
-async function render() {
+async function render({ trail = false }: { trail?: boolean } = {}) {
   await act(async () => {
-    root.render(h(Suspense, { fallback: null }, h(ChatCardHostProvider, { value: { wide: true, store, stage }, children: [h(ShowToolCard, { key: 'c1', toolCallId: 'c1', spec, count: 3 })] })))
+    root.render(h(Suspense, { fallback: null }, trail && h(AppTrailMount), h(ChatCardHostProvider, { value: { wide: true, store, stage }, children: [h(ShowToolCard, { key: 'c1', toolCallId: 'c1', spec, count: 3 })] })))
   })
   await bodyLoaded()
 }
@@ -182,23 +190,39 @@ describe('the card header’s Back and Forward', () => {
     expect((inCard().querySelector('[data-list]') as HTMLElement).parentElement!.className).not.toContain('invisible')
   })
 
-  it('keeps its steps across full screen, where ⌘/Ctrl+[ and ] walk them (not the Shift chords)', async () => {
-    await render()
-    await click('Open row')
+  it('keeps its steps across full screen, where the window’s trail walks them with ⌘/Ctrl+[ and ] (not the Shift chords)', async () => {
+    const press = () => window.dispatchEvent(new MouseEvent('pointerdown', { button: 0 }))
+    const walked = async () => {
+      for (let i = 0; i < 8; i++) await act(async () => void (await new Promise((r) => setTimeout(r, 10))))
+    }
+    const release = registerTrailCards(async () => ({ has: (id) => !!store.card(id), show: (id) => store.enterFullScreen(id), history: (id) => store.history(id), open: () => null }))
+    await render({ trail: true })
+    press()
     await click('Full screen')
+    press()
+    await click('Open row')
     expect(document.querySelector('[data-chat-card-fullscreen="c1"]')).not.toBeNull()
     expect(shown()).toBe('a1:details')
-    expect(button('Go back', header()).disabled).toBe(false)
+    // On a phone, with no rail, the page's header has the window's pair.
+    expect(button('Back to Open actions', header()).disabled).toBe(false)
 
     // ⌘⇧[ is the tab bar's previous chat: not a step back.
     await act(async () => window.dispatchEvent(new KeyboardEvent('keydown', { key: '[', metaKey: true, shiftKey: true })))
     expect(shown()).toBe('a1:details')
     await act(async () => window.dispatchEvent(new KeyboardEvent('keydown', { key: '[', metaKey: true })))
-    await settle()
+    await walked()
     expect(shown()).toBe('list')
     await act(async () => window.dispatchEvent(new KeyboardEvent('keydown', { key: ']', ctrlKey: true })))
-    await settle()
+    await walked()
     expect(shown()).toBe('a1:details')
+    // Back past the page's first step leaves it: Home, the card where it was in the chat.
+    appTrail.go(-1)
+    await walked()
+    appTrail.go(-1)
+    await walked()
+    expect(store.fullScreen()).toBeNull()
+    release()
+    appTrail.reset()
   })
 
   it('an inline card takes the keys only while the focus is in it', async () => {

@@ -2,9 +2,9 @@
 /**
  * "Its agent" (flow-bot-picker.tsx, bots-v3 Phase 3): your teammates' agents
  * with what each speaks for, "A new agent for this loop" with its name field
- * (named after the first free face when left empty), the read-only built-in
+ * (the server names it when left empty), the read-only built-in
  * loop, the nudge when a saved loop's agent was removed, and the loop's own
- * work agent (rename, delete). No faces: every agent wears the agent mark.
+ * work agent (rename, delete). Every agent wears the agent mark.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, useState } from 'react'
@@ -31,10 +31,9 @@ afterEach(() => {
 
 const OPTIONS: FlowBotOptions = {
   teammates: [
-    { id: 'tm-triage', name: 'Captures', bot_character: 'triage', fronts_only: false, is_system: true, system_key: 'captures', fronts: [] },
-    { id: 'tm-ember', name: 'Ember', bot_character: 'ember', fronts_only: true, is_system: false, system_key: null, fronts: ['Weekly brief', 'Digest', 'Recap'] },
+    { id: 'tm-triage', name: 'Captures', fronts_only: false, is_system: true, system_key: 'captures', fronts: [] },
+    { id: 'tm-ember', name: 'Ember', fronts_only: true, is_system: false, system_key: null, fronts: ['Weekly brief', 'Digest', 'Recap'] },
   ],
-  free_characters: ['scout', 'dew'],
   suggested: null,
 }
 
@@ -81,9 +80,8 @@ describe('FlowBotPicker', () => {
     expect(chipName()).toBe('Ember')
   })
 
-  it('offers a new agent for the loop, never a face, with a name field that keeps what is typed', () => {
+  it('offers a new agent for the loop, with a name field that keeps what is typed', () => {
     render(base())
-    expect(container.querySelector('[data-bot-face]')).toBeNull()
     act(() => (container.querySelector('[data-new-agent]') as HTMLButtonElement).click())
     expect(latest.bot).toEqual({ kind: 'new', name: '' })
     expect(container.querySelector('[data-new-agent]')!.getAttribute('aria-pressed')).toBe('true')
@@ -115,10 +113,9 @@ describe('FlowBotPicker', () => {
     const saved = (): EditorState => ({ ...base(), id: 'f1', bot: { kind: 'teammate', id: 'tm-ember' } })
     afterEach(() => vi.unstubAllGlobals())
 
-    it('shows rename and delete only for a saved work agent, and no face controls', () => {
+    it('shows rename and delete only for a saved work agent', () => {
       render(saved())
       expect(container.querySelector('[data-work-bot-manager="tm-ember"]')).not.toBeNull()
-      expect(container.textContent).not.toContain('face')
       act(() => root.unmount())
       root = createRoot(container)
       render({ ...base(), id: 'f1', bot: { kind: 'teammate', id: 'tm-triage' } })

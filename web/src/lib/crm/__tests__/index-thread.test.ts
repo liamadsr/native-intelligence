@@ -66,6 +66,7 @@ const fetchMock = vi.fn(async (input: unknown) => {
     return answer
   }
   if (url.startsWith(`${GRAPH}/mailFolders/deleteditems`)) return respond(deletedItems)
+  if (url.startsWith(`${GRAPH}/mailFolders/inbox`)) return respond({ status: 200, body: { id: 'folder-inbox' } })
   if (url.startsWith(`${GRAPH}/messages?`)) {
     const answer = respond(new URL(url).searchParams.has('$filter') && url.includes('conversationId') ? graphConversation : graphList)
     afterRead?.()
@@ -304,6 +305,38 @@ describe('indexGmailThread', () => {
 })
 
 describe('indexOutlookThread', () => {
+  const inSpam = () =>
+    fake.seed('email_thread_index', [
+      { id: 'idx-j', workspace_id: WS, user_id: 'user-1', account_id: 'acct-work', provider: 'microsoft', provider_thread_id: 'conv-1', provider_message_id: 'o-junk', folder: 'spam', trust: 'suspicious', trust_message_id: 'o-junk', last_message_at: '2026-09-20T09:00:00+00:00' },
+    ])
+
+  it('one the app sent to Junk Email comes back when it is in the inbox again; with Mail lanes off nothing is read or changed', async () => {
+    graphConversation = { status: 200, body: { value: [graphMessage('o-back', '2026-09-20T09:00:00Z')] } }
+    inSpam()
+    await indexOutlookThread(db(), target({ threadId: 'conv-1' }))
+    expect(rows()[0].folder).toBe('spam')
+    expect(urls.some((u) => u.includes('mailFolders/inbox'))).toBe(false)
+    vi.stubEnv('NEXT_PUBLIC_MAIL_LANES', '1')
+    try {
+      await indexOutlookThread(db(), target({ threadId: 'conv-1' }))
+      expect(rows()[0]).toMatchObject({ folder: 'inbox', provider_message_id: 'o-back', trust: null, trust_message_id: 'o-back' })
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
+  it('a genuine reply on it: in the inbox, and the old mark says nothing about it', async () => {
+    vi.stubEnv('NEXT_PUBLIC_MAIL_LANES', '1')
+    try {
+      inSpam()
+      graphConversation = { status: 200, body: { value: [graphMessage('o-junk', '2026-09-20T09:00:00Z', { parentFolderId: 'folder-junk' }), graphMessage('o-new', '2026-09-21T09:00:00Z')] } }
+      await indexOutlookThread(db(), target({ threadId: 'conv-1' }))
+      expect(rows()[0]).toMatchObject({ folder: 'inbox', provider_message_id: 'o-new', trust_message_id: 'o-junk' })
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
   it('leaves Deleted Items out and indexes the conversation by its newest message left', async () => {
     fake.seed('email_thread_index', [
       { id: 'idx-o', workspace_id: WS, user_id: 'user-1', provider: 'microsoft', provider_thread_id: "conv-'1", provider_message_id: 'o-draft', is_draft: true },
@@ -478,6 +511,53 @@ describe('a mailbox linked to several workspaces: each keeps its own current cop
       [WS, 'drafts', undefined],
       [WS2, 'inbox', 'simon-there'],
     ])
+  })
+})
+
+/** Important mail (migration 745) and a "no reply needed" decision, through a re-read of the same email. */
+describe('what was decided about the newest message', () => {
+  const seed = (over: Record<string, unknown>) =>
+    fake.seed('email_thread_index', [{ id: 'idx-1', workspace_id: WS, user_id: 'user-1', account_id: 'acct-work', provider: 'google', provider_thread_id: 'thr-1', provider_message_id: 'm-simon', folder: 'inbox', needs_reply: false, important_reason: 'plans', important_message_id: 'm-simon', ...over }])
+
+  it('stays when the email is opened or starred (read again, the same newest message)', async () => {
+    seed({})
+    gmailThreads['thr-1'] = { status: 200, body: { id: 'thr-1', messages: [SIMON] } }
+    await indexGmailThread(db(), target())
+    expect(rows()[0]).toMatchObject({ needs_reply: false, important_reason: 'plans' })
+  })
+
+  it('a new message is judged again: it may need a reply, and the reason waits for its own answer', async () => {
+    seed({ provider_message_id: 'm-old' })
+    gmailThreads['thr-1'] = { status: 200, body: { id: 'thr-1', messages: [SIMON] } }
+    await indexGmailThread(db(), target())
+    expect(rows()[0]).toMatchObject({ needs_reply: true, important_reason: 'plans' })
+  })
+
+  it('the person’s own reply, sent anywhere, empties the reason; their draft doesn’t', async () => {
+    seed({})
+    gmailThreads['thr-1'] = { status: 200, body: { id: 'thr-1', messages: [SIMON, DRAFT] } }
+    await indexGmailThread(db(), target())
+    expect(rows()[0].important_reason).toBe('plans')
+    gmailThreads['thr-1'] = { status: 200, body: { id: 'thr-1', messages: [SIMON, REPLY] } }
+    await indexGmailThread(db(), target())
+    expect(rows()[0].important_reason).toBeNull()
+  })
+
+  it('Outlook: a reply the listing wrote first (it can’t say what is a draft) empties it at the next read; one they chose to show since stays', async () => {
+    graphConversation = { status: 200, body: { value: [graphMessage('o-reply', '2026-09-23T14:40:00Z', { from: { emailAddress: { name: 'Liam', address: 'liam@dial8.ai' } } })] } }
+    seed({ provider: 'microsoft', provider_thread_id: 'conv-1', provider_message_id: 'o-reply', important_message_id: 'o-reply' })
+    await indexOutlookThread(db(), target({ threadId: 'conv-1' }))
+    expect(rows()[0].important_reason).toBe('plans')
+    rows()[0].important_message_id = 'o-old'
+    await indexOutlookThread(db(), target({ threadId: 'conv-1' }))
+    expect(rows()[0].important_reason).toBeNull()
+  })
+
+  it('Outlook: so does a reply sent there', async () => {
+    seed({ provider: 'microsoft', provider_thread_id: 'conv-1' })
+    graphConversation = { status: 200, body: { value: [graphMessage('o-reply', '2026-09-23T14:40:00Z', { from: { emailAddress: { name: 'Liam', address: 'liam@dial8.ai' } } })] } }
+    await indexOutlookThread(db(), target({ threadId: 'conv-1' }))
+    expect(rows()[0].important_reason).toBeNull()
   })
 })
 

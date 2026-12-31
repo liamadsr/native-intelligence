@@ -34,7 +34,7 @@ const hoisted = vi.hoisted(() => ({
 }))
 vi.mock('@/app/account/notification-context', () => ({ useNotifications: () => ({ botNotices: hoisted.botNotices }) }))
 
-vi.mock('sonner', () => ({ toast: Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn() }) }))
+vi.mock('@/lib/toast', () => ({ toast: Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn() }) }))
 vi.mock('@/lib/sounds/triggers', () => ({ announceAttentionItem: vi.fn() }))
 vi.mock('@/lib/supabase/client', () => ({
   createClient: () => ({
@@ -299,8 +299,8 @@ describe('AgentWorkProvider', () => {
 // (lib/work/bot-owner.ts), applied once here for every reader of the source.
 describe('AgentWorkProvider: work no reachable bot holds is the Assistant’s', () => {
   const ROSTER = [
-    { id: 'tm-assistant', workspace_id: 'w1', name: 'Assistant', is_system: true, system_key: 'assistant', bot_character: 'chat', reachable: true },
-    { id: 'writer', workspace_id: 'w1', name: 'Writer', is_system: false, system_key: null, bot_character: 'writer', reachable: true },
+    { id: 'tm-assistant', workspace_id: 'w1', name: 'Assistant', is_system: true, system_key: 'assistant', reachable: true },
+    { id: 'writer', workspace_id: 'w1', name: 'Writer', is_system: false, system_key: null, reachable: true },
   ]
   const ROWS = [
     // An older row written before its writer named a bot, and a deleted bot's (the column is `on delete set null`).

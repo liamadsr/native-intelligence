@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect } from 'react'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import { isDesktopApp } from '@/lib/platform'
 import { useRecordingStable } from '@/hooks/recording-context'
 import { getThisWebviewLabel, tauriBridge, type MicMode } from '@/lib/tauri-bridge'

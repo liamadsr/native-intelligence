@@ -10,7 +10,7 @@ import { act } from 'react'
 import { makeStore, mountRoot, stubFetch } from './page-card-harness'
 
 vi.mock('@/components/views/unified-view-layout', async (orig) => (await import('./page-card-harness')).probeListModule(orig))
-vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
+vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 vi.mock('@/app/account/(dashboard)/sequences/sequence-detail', () => ({
   SequenceDetail: ({ sequenceId, onBack }: { sequenceId: string; onBack: () => void }) =>
     React.createElement('button', { 'data-sequence-detail': sequenceId, onClick: onBack }, 'back'),

@@ -62,6 +62,16 @@ describe('isTerminalResearch', () => {
 })
 
 describe('resumeStepIndex', () => {
+  it('a free account: its agent’s setup comes last, whatever a research left behind says', () => {
+    const primed = { source: true, meetings: true, capture: true }
+    expect(resumeStepIndex(progress({}), false, true)).toBe(SOURCE)
+    for (const desktop of [false, true]) {
+      const last = resumeStepIndex(progress(primed), desktop, true)
+      expect(last).toBe(resumeStepIndex(progress({ ...primed, research: { status: 'error' } }), desktop, true))
+      expect(last).toBe(resumeStepIndex(progress({ ...primed, research: { status: 'running' } }), desktop))
+    }
+  })
+
   it('lands a fresh member on the first question step', () => {
     expect(resumeStepIndex(progress({}))).toBe(SOURCE)
     // A research blob without prime should still gate on the questionnaire.

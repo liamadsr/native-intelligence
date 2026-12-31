@@ -112,6 +112,22 @@ describe('GET /api/account/inbox', () => {
     expect((await getInbox()).status).toBe(200)
   })
 
+  it('important mail: listed with its reason, once; an opened one until seven days after it came, an unopened one for as long as it waits', async () => {
+    const day = 86_400_000
+    const mail = (i: number, over: Record<string, unknown>) => ({ ...tables.email_thread_index[1], id: T(i), provider_thread_id: `g${i}`, auto_classified: 'notification', important_reason: 'security', important_at: new Date(Date.now() - day).toISOString(), ...over })
+    tables.email_thread_index = [
+      mail(1, { is_unread: false }),
+      mail(2, { is_unread: false, important_at: new Date(Date.now() - 8 * day).toISOString() }),
+      mail(3, { is_unread: true, important_at: new Date(Date.now() - 30 * day).toISOString() }),
+      mail(4, { needs_reply: true }),
+      mail(5, { important_reason: null }),
+      mail(6, { folder: 'archive' }),
+    ]
+    const { items } = await (await getInbox()).json()
+    const why = items.filter((i: { source: string }) => i.source === 'mail').map((i: { key: string; why: string }) => [i.key, i.why])
+    expect(why.sort()).toEqual([[`mail:${T(1)}`, 'security'], [`mail:${T(3)}`, 'security'], [`mail:${T(4)}`, 'respond']])
+  })
+
   it('mail the person archived here with nothing newer in it stays out, whatever its folder says (Done stays done)', async () => {
     const row = tables.email_thread_index[0]
     // A writer put the folder back without a new message: the archive mark (722) holds it out.
@@ -141,7 +157,7 @@ describe('GET /api/account/inbox', () => {
             if (!cols.includes('local_archived_at')) return q.select(cols)
             const err = { data: null, error: { code: '42703', message: 'column email_thread_index.local_archived_at does not exist' } }
             const chain: Record<string, unknown> = {}
-            for (const m of ['eq', 'in', 'or', 'order', 'limit']) chain[m] = () => chain
+            for (const m of ['eq', 'in', 'or', 'not', 'order', 'limit']) chain[m] = () => chain
             chain.then = (resolve: (v: unknown) => unknown) => Promise.resolve(err).then(resolve)
             return chain
           },
@@ -150,7 +166,8 @@ describe('GET /api/account/inbox', () => {
     }) as SupabaseClient
     const json = await (await getInbox()).json()
     expect(json.items.map((i: { key: string }) => i.key)).toContain(`mail:${T(7)}`)
-    expect(asked).toHaveLength(2)
+    // To respond is asked again without the mark; the important ones wait for their own columns.
+    expect(asked.filter((c) => !c.includes('important_reason'))).toHaveLength(2)
   })
 })
 

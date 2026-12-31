@@ -42,7 +42,7 @@
  */
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import { createClient } from '@/lib/supabase/client'
 import { lazyComponent } from '@/lib/lazy-component'
 import { TeamCallSession, type CallEnd, type TeamCallJoin } from '@/lib/team-calls/call-session'
@@ -557,7 +557,7 @@ export function TeamCallsProvider({
     if (!cur) return
     const res = await requestNotes(cur.callId, on)
     if (!res.ok) {
-      toast(res.line)
+      if (res.line) toast(res.line)
       return
     }
     // The row's Realtime update follows; this is the person's own press, drawn now.

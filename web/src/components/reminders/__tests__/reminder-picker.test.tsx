@@ -27,7 +27,7 @@ if (!window.HTMLElement.prototype.scrollIntoView) {
   window.HTMLElement.prototype.scrollIntoView = function scrollIntoView() {}
 }
 
-vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
+vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 
 const setReminder = vi.fn(async () => ({}))
 const clearReminder = vi.fn(async () => {})

@@ -90,11 +90,11 @@ export const SITE_NAV: SiteNavGroup[] = [
   { items: [{ name: 'Home', href: '/', icon: Home }] },
   { label: 'Top features', items: TOP_FEATURES },
   {
-    label: 'The workspace',
+    label: 'On the home page',
     items: [
       { name: 'Always-on agent', href: '/#always-on', icon: Sunrise },
-      { name: 'One workspace', href: '/#workspace', icon: LayoutGrid },
-      { name: 'Shared memory', href: '/#memory', icon: Brain },
+      { name: 'What it does', href: '/#memory', icon: Brain },
+      { name: 'One bill', href: '/#workspace', icon: LayoutGrid },
     ],
   },
   { label: 'More features', items: MORE_FEATURES },
@@ -105,7 +105,7 @@ export const SITE_NAV: SiteNavGroup[] = [
     label: 'Switch',
     items: [
       { name: 'Replace your apps', href: '/replace-apps', icon: Layers },
-      { name: 'Moving in', href: '/#integrations', icon: Plug },
+      { name: 'Getting started', href: '/#integrations', icon: Plug },
       { name: 'Switching guide', href: SWITCHING_GUIDE, icon: ArrowRightLeft },
     ],
   },

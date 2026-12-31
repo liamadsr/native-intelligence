@@ -1,0 +1,835 @@
+/* The wide layout (Preferences → Layout → Full width; lib/app-layout.ts,
+   `<html data-app-layout="wide">`): the same shell, edge to edge, as columns
+   that each run from the window's top edge to its bottom edge with their own
+   controls at their top: the rail and the list, then the page (or the chat on
+   Home), then the chat (or the agent's panel). The outer columns are a shade
+   off the middle one, a thin line between them, instead of glass cards over
+   the background. From `md` up only: a phone is the same in both layouts.
+
+   The shell's parts are placed by inline styles and variables measured for the
+   floating layout (app-rail.tsx, page-panel-frame.tsx, show-tool-card.tsx), so
+   the places here say !important. */
+/* A column's edge exists only in the wide layout, from `md` up. */
+[data-column-handle] {
+  display: none;
+}
+
+@media (min-width: 48rem) {
+  html[data-app-layout='wide'] {
+    --wide-header-h: 48px;
+    /* The columns: the width the person dragged (lib/wide-columns.ts, which has the same defaults and caps), else the default. */
+    /* In a small window the left one gives way first (to 210px, what the header's buttons need in the Mac app), then the right one (to 300px), and the middle keeps 360px. */
+    --wide-panel-w: max(210px, min(var(--wide-list-set, 248px), 360px, max(248px, 30vw), 100vw - 660px));
+    /* The right one, whatever is in it (the chat, or a panel), on Home and on every page. */
+    --wide-right-w: min(
+      var(--wide-right-set, 380px),
+      760px,
+      max(300px, 100vw - var(--wide-page-left) - var(--call-dock-w, 0px) - 360px)
+    );
+    /* What the chat takes from the page: nothing while it is hidden. */
+    --wide-chat-room: var(--wide-right-w);
+    --wide-line: hsl(var(--foreground) / 0.09);
+    /* The outer columns and the middle one: see-through over the sky or a photo, solid on the plain background (below). */
+    --wide-outer: hsl(var(--background) / 0.8);
+    --wide-main: hsl(var(--background) / 0.66);
+    /* After the left column while it is open (--page-panel-w is 0 while it isn't). */
+    --wide-page-left: min(var(--page-panel-w, 0px) * 10, var(--wide-panel-w));
+
+    /* The sections' colours (rail/nav-icon.tsx, and what belongs to one). */
+    --section-home: #2563eb;
+    --section-mail: #2563eb;
+    --section-drive: #0d8a7b;
+    --section-team-chat: #7a4fdb;
+    --section-actions: #2c8a45;
+    --section-reviews: #5d6675;
+    --section-calendar: #d4502b;
+    --section-contacts: #b26f08;
+    --section-outreach: #c43c78;
+    --section-seo: #0a7ea4;
+    --section-agents: #5a55d2;
+    /* What is selected, unread, and the person's own words: the logo's blue. */
+    --wide-selected: #dfe9fd;
+    --wide-selected-ink: #1a4fc4;
+    --wide-unread: #2563eb;
+    --wide-own-words: #e6eefe;
+  }
+  html.dark[data-app-layout='wide'] {
+    --section-home: #7aa5ff;
+    --section-mail: #7aa5ff;
+    --section-drive: #45c4b2;
+    --section-team-chat: #b295ff;
+    --section-actions: #66c67f;
+    --section-reviews: #a3adbb;
+    --section-calendar: #ff8a66;
+    --section-contacts: #e8ac4e;
+    --section-outreach: #f583b1;
+    --section-seo: #55bfe2;
+    --section-agents: #a09cff;
+    --wide-selected: #1c2f57;
+    --wide-selected-ink: #a9c6ff;
+    --wide-unread: #5b8dff;
+    --wide-own-words: #1b2c50;
+  }
+  html[data-app-layout='wide'][data-chat-size='hidden']:not([data-side-cover]) {
+    --wide-chat-room: 0px;
+  }
+  html[data-app-layout='wide'][data-app-bg='none'] {
+    --wide-outer: color-mix(in srgb, hsl(var(--background)) 96%, hsl(var(--foreground)));
+    --wide-main: hsl(var(--background));
+  }
+  html.dark[data-app-layout='wide'][data-app-bg='none'] {
+    --wide-outer: color-mix(in srgb, hsl(var(--background)) 70%, black);
+  }
+  html[data-app-layout='wide'][data-app-rail],
+  html[data-app-layout='wide'] [data-app-rail] {
+    /* No band of its own: the left column is one of the row's, so closing it gives all its room back. */
+    --app-rail-w: 0px;
+  }
+
+  /* ── The columns ── */
+  /* --wide-l and --wide-r: what the outer columns take of the row at its left and right. */
+  html[data-app-layout='wide'] [data-windows-row] {
+    /* What stands at the row's top clears this header, not the floating one's shorter bar. */
+    --chat-top-inset: var(--wide-header-h);
+    --wide-l: var(--side-panel-inset-left, 0px);
+    --wide-r: var(--side-panel-inset-right, 0px);
+  }
+  html[data-app-layout='wide'][data-card-front] [data-windows-row] {
+    --wide-l: var(--wide-page-left);
+    --wide-r: var(--wide-chat-room);
+  }
+  html[data-app-layout='wide'][data-card-front][data-chat-size='full'] [data-windows-row] {
+    --wide-r: var(--side-panel-inset-right, 0px);
+  }
+  html[data-app-layout='wide'] [data-windows-row]::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: linear-gradient(
+      to right,
+      var(--wide-outer) var(--wide-l),
+      var(--wide-main) var(--wide-l) calc(100% - var(--wide-r)),
+      var(--wide-outer) calc(100% - var(--wide-r))
+    );
+  }
+  /* The lines between them; with no column at a side its line is past the window's edge. */
+  html[data-app-layout='wide'] [data-windows-row]::after {
+    content: '';
+    position: absolute;
+    inset: 0 calc(var(--wide-r) - 1px) 0 calc(var(--wide-l) - 1px);
+    z-index: 21;
+    pointer-events: none;
+    background:
+      linear-gradient(var(--wide-line), var(--wide-line)) left / 1px 100% no-repeat,
+      linear-gradient(var(--wide-line), var(--wide-line)) right / 1px 100% no-repeat;
+  }
+  html[data-app-layout='wide'] :is([data-app-rail-header], [data-top-bar-right-header], [data-card-header-pill]) {
+    background: transparent !important;
+    border-color: transparent !important;
+    box-shadow: none !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+  html[data-app-layout='wide'] [data-windows-row] > [data-fading-blur] {
+    display: none;
+  }
+
+  /* The header's place until its controls mount: without the workspace, which is at the left column's foot here. */
+  html[data-app-layout='wide'] [data-app-rail-header] > [aria-hidden] {
+    width: 124px;
+  }
+
+  /* ── The left column: the app's sections, the open one's list unfolded under it (rail/app-rail.tsx) ── */
+  [data-section='home'] { --section: var(--section-home); }
+  [data-section='mail'] { --section: var(--section-mail); }
+  [data-section='drive'] { --section: var(--section-drive); }
+  [data-section='team-chat'] { --section: var(--section-team-chat); }
+  [data-section='actions'] { --section: var(--section-actions); }
+  [data-section='reviews'] { --section: var(--section-reviews); }
+  [data-section='calendar'] { --section: var(--section-calendar); }
+  [data-section='contacts'] { --section: var(--section-contacts); }
+  [data-section='outreach'] { --section: var(--section-outreach); }
+  [data-section='seo'] { --section: var(--section-seo); }
+  [data-section='agents'] { --section: var(--section-agents); }
+
+  [data-nav-column] {
+    width: var(--wide-panel-w);
+    padding-top: var(--wide-header-h);
+  }
+  /* Closed: it keeps its lists and its scroll, and nothing of it takes the keys. */
+  html:not([style*='--page-panel-w']) [data-nav-column] {
+    visibility: hidden;
+  }
+  [data-nav-icon] {
+    color: var(--section, currentColor);
+  }
+  /* Whole ink: the app's icons are else drawn at 70%, thinner (tailwind.css .lucide). */
+  html[data-app-layout='wide'] :is([data-nav-column], [data-nav-slot], [data-app-rail-header], [data-chat-size-controls], [data-tab-bar-trail], [data-card-header-pill]) .lucide {
+    opacity: 1;
+    stroke-width: 1.75;
+  }
+  [data-nav-icon][data-fill='shapes'] > :is(rect, circle),
+  [data-nav-icon][data-fill='paths'] > path,
+  [data-nav-icon][data-fill='first'] > :first-child,
+  [data-nav-icon][data-fill='last'] > :last-child {
+    fill: color-mix(in srgb, currentColor 16%, transparent);
+  }
+  .ni-nav-heading,
+  [data-nav-slot] h3 {
+    font-size: 12px;
+    line-height: 16px;
+    font-weight: 500;
+    /* The app's muted grey is under 4.5:1 on this column. */
+    color: hsl(var(--foreground) / 0.62);
+  }
+  .ni-nav-heading {
+    padding: 14px 10px 6px;
+  }
+
+  /* A section's own list: its panel, without a card or a scroll of its own. */
+  [data-nav-slot]:not([data-nav-slot='home']) :is(nav, .overflow-y-auto) {
+    overflow: visible;
+    padding: 0;
+    -webkit-mask-image: none !important;
+    mask-image: none !important;
+  }
+  [data-nav-slot]:not([data-nav-slot='home']) [data-page-panel] {
+    padding: 2px 0 8px;
+  }
+  [data-nav-slot]:not([data-nav-slot='home']) h3 {
+    padding: 6px 10px 4px 37px;
+  }
+  [data-nav-slot='team-chat'] h3 {
+    padding-block: 0;
+    padding-left: 21px;
+  }
+  [data-nav-slot='mail'] nav > div,
+  [data-nav-slot='actions'] nav > div,
+  [data-nav-slot='team-chat'] nav > div {
+    gap: 0;
+  }
+  [data-nav-slot] :is(
+      [data-mail-row],
+      [data-mail-more],
+      [data-tasks-row],
+      [data-page-group-row],
+      [data-team-chat-panel-row]
+    ) {
+    display: flex;
+    width: 100%;
+    height: 29px;
+    align-items: center;
+    gap: 10px;
+    padding: 0 10px 0 37px;
+    border-radius: 8px;
+    font-size: 13.5px;
+    text-align: left;
+  }
+  [data-nav-slot] :is([data-mail-row], [data-tasks-row], [data-page-group-row]) > span[aria-hidden]:first-child {
+    display: none;
+  }
+  /* A tag's dot, and a conversation's face or sign, tell rows apart: they stand under the sections' icons. */
+  [data-nav-slot] :is([data-mail-row^='label:'], [data-team-chat-panel-row]) {
+    padding-left: 10px;
+  }
+  [data-nav-slot] :is([data-mail-row^='label:'], [data-team-chat-panel-row]) > span[aria-hidden]:first-child {
+    display: flex;
+    width: 17px;
+  }
+  [data-nav-slot] :is([data-mail-row], [data-tasks-row], [data-page-group-row], [data-team-chat-panel-row]) .truncate:not([data-team-chat-hint]) {
+    font-size: 13.5px;
+  }
+  [data-nav-slot] :is([data-mail-count], [data-team-chat-count]) {
+    font-size: 12px;
+  }
+  [data-nav-slot] [data-mail-more] {
+    gap: 4px;
+    color: hsl(var(--foreground) / 0.62);
+  }
+  [data-nav-slot] [data-team-chat-mode] {
+    margin: 2px 0 0 29px;
+  }
+
+  /* Hover and the selected row; under an unfolded list the row in it is the one selected. */
+  .ni-nav-row:hover,
+  [data-nav-slot] :is(button, [role='option']):not([data-recents-more], [data-compact-verb], [data-for-you-more]):hover {
+    background: hsl(var(--foreground) / 0.05);
+  }
+  .ni-nav-row[aria-current],
+  .ni-nav-row[aria-current]:hover,
+  [data-nav-slot] button[aria-current='true'],
+  [data-nav-slot] :is(button, [role='option'])[aria-current='true']:not([data-recents-more]):hover {
+    background: var(--wide-selected);
+    font-weight: 500;
+  }
+  [data-nav-slot]:not([data-nav-slot='home']) button[aria-current='true'] .truncate {
+    color: var(--wide-selected-ink);
+    font-weight: 500;
+  }
+  /* A capture's notes are what is open then, not the chat beside them. */
+  html[data-capture-column]:not([data-card-front]) [data-nav-slot='home'] [data-recent-pinned][aria-current='true'],
+  .ni-nav-row[aria-current]:has(+ [data-nav-slot] [aria-current='true']) {
+    background: transparent;
+  }
+
+  /* Recent and Incoming, a view of the right panel: two headings, then the rows, which scroll under them. */
+  [data-nav-slot='home'] [data-page-panel]:not([hidden]) {
+    display: flex;
+    height: 100%;
+    flex-direction: column;
+    padding: 4px 8px 0;
+  }
+  [data-nav-slot='home'] :is([data-recents-keys], [data-inbox-panel]) {
+    flex: 1;
+  }
+  /* The filters: from edge to edge of the column, the first one starting where the first tab does. */
+  [data-nav-slot='home'] [data-filter-row] {
+    margin: 0 -8px;
+    padding: 0 16px 6px;
+  }
+  [data-nav-slot='home'] [data-filter-option][aria-pressed='false']:not(:hover) {
+    color: hsl(var(--foreground) / 0.62);
+  }
+  [data-nav-slot='home'] :is([data-recents-scroller], [data-incoming-scroller]) {
+    flex: 1;
+    padding: 0 0 12px;
+  }
+  [data-nav-slot] :is([data-home-side], [data-team-chat-mode]) {
+    gap: 4px;
+    padding: 0;
+    background: transparent;
+  }
+  [data-nav-slot] :is([data-home-side-option], [data-team-chat-mode-option]) {
+    flex: none;
+    height: 24px;
+    padding: 0 8px;
+    border-radius: 6px;
+    background: transparent;
+    box-shadow: none;
+    font-weight: 500;
+  }
+  [data-nav-slot='home'] [data-recents] h3 {
+    padding: 4px 10px;
+  }
+  [data-nav-slot='home'] :is([data-recent-item], [data-recent-pinned], [data-recent-provisional]) {
+    height: 32px;
+    padding: 0 10px;
+    border-radius: 8px;
+  }
+  [data-nav-slot='home'] [data-recent-title] {
+    font-size: 13.5px;
+  }
+  [data-nav-slot='home'] [data-recent-icon] {
+    width: 17px;
+  }
+  [data-nav-slot='home'] [data-recent-icon] svg {
+    width: 17px;
+    height: 17px;
+    color: var(--section, currentColor);
+  }
+  [data-nav-slot='home'] :is([data-recent-dot]:not(.bg-orange-500), [data-inbox-row] .bg-primary, [data-panel-switch-dot='']) {
+    background: var(--wide-unread);
+  }
+  /* What the agent brought, over the list: one soft box, a step off the column. */
+  [data-for-you-box] {
+    background: hsl(var(--background));
+  }
+  .dark [data-for-you-box] {
+    background: hsl(var(--foreground) / 0.06);
+  }
+  [data-for-you-icon][data-section] {
+    color: var(--section, currentColor);
+  }
+  [data-nav-slot='home'] [data-inbox-row] {
+    border-radius: 8px;
+  }
+  [data-nav-slot='home'] [data-inbox-row][aria-current='true'] {
+    background: var(--wide-selected);
+    box-shadow: none;
+  }
+  [data-nav-slot='home'] [data-inbox-icon] {
+    color: var(--section, hsl(var(--foreground) / 0.62));
+  }
+  /* A record's icon is in the colour of the section it belongs to. */
+  [data-nav-slot='home'] [data-recent-icon]:has(:is([data-entity-icon='document'], [data-entity-icon='attachment'], [data-entity-icon='data_table'], [data-entity-icon='data_row'], [data-entity-icon='spreadsheet'], [data-entity-icon='canvas'], [data-entity-icon='drive_folder'], [data-entity-icon='claim'], [data-entity-icon='decision'])) { --section: var(--section-drive); }
+  [data-nav-slot='home'] [data-recent-icon]:has(:is([data-entity-icon='email_thread'], [data-entity-icon='email_draft'])) { --section: var(--section-mail); }
+  [data-nav-slot='home'] [data-recent-icon]:has(:is([data-entity-icon='team_chat_channel'], [data-entity-icon='dm'], [data-entity-icon='team_chat_message'])) { --section: var(--section-team-chat); }
+  [data-nav-slot='home'] [data-recent-icon]:has(:is([data-entity-icon='action'], [data-entity-icon='project'], [data-entity-icon='initiative'], [data-entity-icon='cycle'], [data-entity-icon='milestone'], [data-entity-icon='team'])) { --section: var(--section-actions); }
+  [data-nav-slot='home'] [data-recent-icon]:has([data-entity-icon='github_pr']) { --section: var(--section-reviews); }
+  [data-nav-slot='home'] [data-recent-icon]:has(:is([data-entity-icon='capture'], [data-entity-icon='calendar_event'], [data-entity-icon='booking_link'])) { --section: var(--section-calendar); }
+  [data-nav-slot='home'] [data-recent-icon]:has(:is([data-entity-icon='contact'], [data-entity-icon='company'], [data-entity-icon='deal'])) { --section: var(--section-contacts); }
+  [data-nav-slot='home'] [data-recent-icon]:has(:is([data-entity-icon='sequence'], [data-entity-icon='campaign'], [data-entity-icon='prospect_list'], [data-entity-icon='studio_video'], [data-entity-icon='studio_project'])) { --section: var(--section-outreach); }
+  [data-nav-slot='home'] :is([data-recent-pinned], [data-recent-provisional], [data-recent-code]) [data-recent-icon],
+  [data-nav-slot='home'] [data-recent-icon]:has(:is([data-entity-icon='conversation'], [data-entity-icon='skill'], [data-entity-icon='flow'], [data-entity-icon='flow_run'], [data-entity-icon='agent_run'], [data-entity-icon='eval_suite'], [data-entity-icon='eval_case'], [data-entity-icon='eval_run'])) { --section: var(--section-agents); }
+
+  /* ── The top row's icons, and those of the page's and the side column's headers: one size, one weight ── */
+  html[data-app-layout='wide'] [data-app-rail-header] {
+    gap: 4px;
+  }
+  html[data-app-layout='wide'] [data-app-rail-history] {
+    gap: 4px;
+  }
+  html[data-app-layout='wide'] :is([data-app-rail-header], [data-side-tools], [data-tab-bar-trail]) button,
+  html[data-app-layout='wide'] [data-card-header-pill='controls'] button:is(.size-6, .size-7) {
+    min-width: 28px;
+    height: 28px;
+    margin: 0;
+    color: hsl(var(--foreground));
+    border-radius: 8px;
+  }
+  html[data-app-layout='wide'] :is([data-app-rail-header] button, [data-side-tools] button:not([data-composer-capture]), [data-chat-minimize] button, [data-tab-bar-trail] button, [data-card-header-pill='controls'] button:is(.size-6, .size-7)) > svg {
+    width: 17px;
+    height: 17px;
+    stroke-width: 1.75;
+  }
+  html[data-app-layout='wide'] :is([data-app-rail-header] button, [data-card-header-pill='controls'] button:is(.size-6, .size-7)) {
+    width: 28px;
+  }
+  /* Level with the Mac's window buttons, as the row's 32px buttons were. */
+  html[data-app-layout='wide'] [data-app-rail-header] button {
+    margin-block: 2px;
+  }
+  /* The search's button is laid in a 24px box that grows into its field (views/expandable-search.tsx): centred on it. */
+  html[data-app-layout='wide'] [data-card-header-pill='controls'] button.size-6[aria-expanded][aria-controls]:not([aria-haspopup]) {
+    margin: -2px;
+  }
+  html[data-app-layout='wide'] [data-app-rail-header] button:disabled {
+    opacity: 0.35;
+  }
+  html[data-app-layout='wide'] :is([data-chat-size-controls], [data-card-header-pill='controls']) {
+    gap: 4px;
+  }
+
+  /* The selected mail, in the same blue as every selected row. */
+  html[data-app-layout='wide'] [data-mail-thread-selected] {
+    background: var(--wide-selected);
+  }
+
+  /* No tile: nothing minimizes into it here (minimized-card.ts minimizesIntoTile). */
+  html[data-app-layout='wide'] [data-minimized-card] {
+    display: none !important;
+  }
+
+  /* ── The page ── */
+  html[data-app-layout='wide'][data-app-rail] .card-page-layer {
+    top: var(--wide-header-h) !important;
+    left: var(--wide-page-left) !important;
+    right: calc(var(--wide-chat-room) + var(--call-dock-w, 0px)) !important;
+    bottom: var(--call-dock-b, 0px) !important;
+    padding: 0 !important;
+  }
+  html[data-app-layout='wide'] .card-page-layer > div > div:has(> [data-chat-card-frame]) {
+    width: 100% !important;
+    height: 100%;
+  }
+  html[data-app-layout='wide'] .card-page-layer [data-chat-card-frame] {
+    flex: 1;
+    height: auto !important;
+    min-height: 0;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    --tw-ring-shadow: 0 0 #0000;
+  }
+  html[data-app-layout='wide'] .card-page-layer [data-chat-card-frame] > [data-card-glass] {
+    background: transparent;
+    border-radius: 0;
+  }
+
+  /* No Minimize beside the chat's full screen, its look-alike: Home leaves the page. */
+  html[data-app-layout='wide'] .card-page-layer [data-card-header-close] {
+    display: none;
+  }
+
+  /* ── The chat beside a page ── */
+  /* At the side: the strip itself, as a column of the window, painting again under a page (tailwind.css hides it).
+     Hidden, it keeps its place and width out of sight, so it comes back as it was. */
+  html[data-app-layout='wide'][data-card-front]:is([data-chat-size='side'], [data-chat-size='hidden']) #ni-chat-strip-slot {
+    position: absolute;
+    inset: var(--wide-header-h) 0 0 auto;
+    width: var(--wide-right-w);
+    margin: 0 !important;
+    --chat-top-inset: 0px;
+    /* A column this narrow is all for reading. */
+    --chat-reading-width: min(100%, var(--chat-reading-max));
+    --chat-thread-pad: 1.75rem;
+  }
+  html[data-app-layout='wide'][data-card-front][data-chat-size='full'] #ni-chat-strip-slot {
+    margin: 0 0 0 var(--wide-page-left) !important;
+    flex-basis: calc(100% - var(--wide-page-left) - var(--side-panel-inset-right, 0px)) !important;
+  }
+  html[data-app-layout='wide'][data-card-front][data-chat-size] #ni-chat-strip-slot {
+    visibility: visible;
+  }
+  html[data-app-layout='wide'][data-card-front][data-chat-size] #ni-chat-strip-slot [data-chat-thread-stage] {
+    visibility: visible;
+    opacity: 1;
+  }
+  /* Hidden, or covered by the inbox or the properties: all of it, its composer too, so nothing of it takes the keys. It stays as it is underneath. */
+  html[data-app-layout='wide'][data-card-front]:is([data-chat-size='hidden'], [data-side-cover]) #ni-chat-strip-slot,
+  html[data-app-layout='wide'][data-card-front]:is([data-chat-size='hidden'], [data-side-cover]) #ni-chat-strip-slot * {
+    visibility: hidden !important;
+    pointer-events: none !important;
+  }
+  /* All but the left column: the page waits as it is, out of sight. */
+  html[data-app-layout='wide'][data-card-front][data-chat-size='full'] .card-page-layer {
+    visibility: hidden !important;
+  }
+  html[data-app-layout='wide'][data-card-front][data-chat-size='full'] [data-shell-top-bar] {
+    visibility: visible;
+    opacity: 1;
+  }
+
+  html[data-app-layout='wide'][data-card-front][data-chat-size='full'] [data-side-panel]:not([inert]) {
+    visibility: visible !important;
+    opacity: 1 !important;
+  }
+
+  /* ── A live capture on Home: its notes are the main column (chat/live-capture-dock.tsx), the chat the one at their right ── */
+  /* With a page in front the page is the main column, and the notes wait out of sight (tailwind.css). */
+  html[data-app-layout='wide'][data-capture-column]:not([data-card-front]):not([data-chat-size='full']) [data-windows-row] {
+    --wide-r: var(--wide-chat-room);
+  }
+  html[data-app-layout='wide'][data-capture-column]:not([data-card-front]):not([data-chat-size='full']) [data-live-capture-chat-area] {
+    left: calc(100% - var(--wide-right-w)) !important;
+    --chat-reading-width: min(100%, var(--chat-reading-max));
+    --chat-thread-pad: 1.75rem;
+  }
+  html[data-app-layout='wide'][data-capture-column]:not([data-card-front]):is([data-chat-size='hidden'], [data-side-cover]) :is([data-live-capture-chat-area], [data-live-capture-chat-area] *) {
+    visibility: hidden !important;
+    pointer-events: none !important;
+  }
+  html[data-app-layout='wide'][data-capture-column]:is([data-card-front], [data-chat-size='full']) :is([data-live-capture-dock], [data-live-capture-dock] *, [data-capture-column-header], [data-capture-column-header] *) {
+    visibility: hidden !important;
+    pointer-events: none !important;
+  }
+  html[data-app-layout='wide'] [data-live-capture-dock-mode='column'] [data-chat-card-docked] {
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    --tw-ring-shadow: 0 0 #0000;
+    container: wide-page / inline-size;
+  }
+  html[data-app-layout='wide'] [data-live-capture-dock-mode='column'] [data-chat-card-docked] > [data-card-glass] {
+    display: none;
+  }
+  /* Their header, in the window's top row over the top bar's drag strip, clear of what stands at its right end. */
+  html[data-app-layout='wide'] [data-capture-column-header] {
+    top: 0;
+    left: var(--wide-page-left);
+    right: calc(var(--wide-right-w) + var(--call-dock-w, 0px));
+    height: var(--wide-header-h);
+    z-index: 45;
+  }
+  html[data-app-layout='wide'][data-chat-size='hidden']:not([data-side-cover]) [data-capture-column-header] {
+    right: calc(var(--wide-size-controls-w, 32px) + var(--call-dock-w, 0px) + 8px);
+  }
+
+  /* The web's live agent panel stays over the page: it is not covered here, and has the recording's controls
+     ([data-app-rail] outweighs the floating layout's rule, tailwind.css). */
+  html[data-app-layout='wide'][data-app-rail][data-card-front] [data-web-hud] {
+    visibility: visible;
+    z-index: 50;
+  }
+  html[data-app-layout='wide'] .card-page-layer {
+    z-index: 44 !important;
+  }
+
+  /* In the Mac app the header's row centres on the window buttons, 6px lower (top-bar.tsx). */
+  html[data-app-layout='wide'] [data-chat-size-controls][data-traffic-lights] {
+    margin-top: 6px;
+  }
+  html[data-app-layout='wide'] [data-chat-size-controls='side'] {
+    top: 0;
+    right: var(--call-dock-w, 0px);
+    height: var(--wide-header-h);
+    width: var(--wide-right-w);
+    padding: 0 8px 0 16px;
+  }
+  /* The whole strip stays the drag surface; only what is in it moves down. */
+  html[data-app-layout='wide'] [data-chat-size-controls='side'][data-traffic-lights] {
+    margin-top: 0;
+    padding-top: 12px;
+  }
+  /* Its tabs: words, the chosen one over a short line of its own width. */
+  html[data-app-layout='wide'] [data-side-tabs] {
+    gap: 20px;
+  }
+  html[data-app-layout='wide'] [data-side-tabs] button {
+    min-width: 0;
+    height: 28px;
+    border-radius: 4px;
+    line-height: 20px;
+    color: hsl(var(--foreground) / 0.55);
+  }
+  html[data-app-layout='wide'] [data-side-tabs] button:is(:hover, [aria-selected='true']) {
+    color: hsl(var(--foreground));
+  }
+  html[data-app-layout='wide'] [data-side-tabs] button[aria-selected='true'] [data-side-tab-word]::after {
+    content: '';
+    position: absolute;
+    inset: auto 0 0;
+    height: 2px;
+    border-radius: 2px;
+    background: currentColor;
+  }
+  html[data-app-layout='wide'] [data-side-tab-word] {
+    position: relative;
+    display: flex;
+    height: 100%;
+    align-items: center;
+  }
+  /* How many For you items wait in Incoming, in the selected row's blue. */
+  html[data-app-layout='wide'] [data-side-tab-count] {
+    display: grid;
+    place-items: center;
+    height: 18px;
+    min-width: 18px;
+    margin-left: 6px;
+    padding: 0 5px;
+    border-radius: 9px;
+    background: var(--wide-selected);
+    color: var(--wide-selected-ink);
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 18px;
+    font-variant-numeric: tabular-nums;
+  }
+  html[data-app-layout='wide'] [data-chat-size-controls][data-narrow] {
+    padding-left: 12px;
+  }
+  html[data-app-layout='wide'] [data-chat-size-controls][data-narrow] [data-side-tabs] {
+    gap: 12px;
+  }
+  html[data-app-layout='wide'] [data-chat-size-controls][data-narrow] [data-side-tab-count] {
+    margin-left: 4px;
+  }
+  :is([data-side-tab-dot='blue'], [data-side-column-dot]) {
+    background: var(--wide-unread);
+  }
+  /* The end of the main column's own header: before the right column, or what is left of it. */
+  html[data-app-layout='wide'] {
+    --wide-main-end: calc(var(--wide-size-controls-w, 0px) + var(--call-dock-w, 0px));
+  }
+  html[data-app-layout='wide']:has([data-chat-size-controls='hidden']) {
+    --wide-main-end: calc(var(--wide-size-controls-w, 0px) + var(--call-dock-w, 0px) + 8px);
+  }
+  @media (min-width: 48rem) {
+    html[data-app-layout='wide'] [data-tab-bar-trail] {
+      margin-right: var(--wide-main-end);
+    }
+  }
+  html[data-app-layout='wide'] [data-chat-minimize] {
+    top: 8px;
+    right: calc(var(--wide-main-end) + max(var(--wide-top-bar-w, 0px), 8px));
+  }
+  html[data-app-layout='wide'] [data-chat-minimize][data-traffic-lights] {
+    margin-top: 6px;
+  }
+  html[data-app-layout='wide'] [data-chat-minimize] button {
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+    color: hsl(var(--foreground));
+  }
+  /* A recording's timer where the composer has it, on a line of its own under the list or the view over the chat. */
+  html[data-app-layout='wide'] [data-side-recording] {
+    bottom: var(--call-dock-b, 0px);
+    right: var(--call-dock-w, 0px);
+    width: var(--wide-right-w);
+    height: 72px;
+    padding: 0 0 10px 27px;
+    border-top: 1px solid var(--wide-line);
+  }
+  html[data-app-layout='wide'][data-app-rail]:has([data-side-recording]) [data-side-panel='column'] {
+    bottom: 72px !important;
+  }
+
+  /* At the end of the page's header, whose own controls stop before it. */
+  html[data-app-layout='wide'] [data-chat-size-controls='hidden'] {
+    top: 8px;
+    right: calc(var(--call-dock-w, 0px) + 8px);
+  }
+  html[data-app-layout='wide'][data-card-front][data-chat-size='hidden']:not([data-side-cover]) .card-page-layer [data-card-header-island] {
+    padding-right: calc(var(--wide-size-controls-w, 32px) + 8px);
+  }
+  html[data-app-layout='wide'][data-card-front][data-chat-size='hidden']:not([data-side-cover]) .card-page-layer [data-card-header-pill='controls'] {
+    margin-right: 0;
+  }
+
+  /* ── A column's edge, to drag (column-resize-handle.tsx) ── */
+  html[data-app-layout='wide'] [data-column-handle] {
+    display: block;
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    z-index: 5;
+    width: 9px;
+    cursor: col-resize;
+    pointer-events: auto;
+    touch-action: none;
+    outline: none;
+  }
+  html[data-app-layout='wide'] [data-column-handle]::after {
+    content: '';
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: 2px;
+    background: hsl(var(--foreground) / 0.28);
+    opacity: 0;
+    transition: opacity 120ms ease-out;
+  }
+  html[data-app-layout='wide'] [data-column-handle]:is(:hover, :focus-visible)::after,
+  html[data-column-resizing='list'] [data-column-handle='list']::after,
+  html[data-column-resizing='right'] [data-column-handle='right']::after {
+    opacity: 1;
+  }
+  html[data-app-layout='wide'] [data-column-handle='list'] {
+    right: 0;
+  }
+  html[data-app-layout='wide'] [data-column-handle='list']::after {
+    inset: 0 0 0 auto;
+  }
+  /* Up to the window's top edge, as the columns are. */
+  html[data-app-layout='wide'] [data-side-panel='room'] [data-column-handle] {
+    top: calc(-1 * var(--wide-header-h));
+  }
+  /* In the panel on Home, on its own edge; beside a page or a capture, on the column's. */
+  html[data-app-layout='wide'] [data-side-panel] > [data-column-handle='right'] {
+    left: 0;
+  }
+  html[data-app-layout='wide'] [data-chat-size-controls] ~ [data-column-handle='right'] {
+    top: 0;
+    right: calc(var(--wide-right-w) + var(--call-dock-w, 0px) - 9px);
+    z-index: 46;
+  }
+  html[data-column-resizing],
+  html[data-column-resizing] * {
+    cursor: col-resize !important;
+    user-select: none !important;
+  }
+
+  /* ── The agent's panel (its cards, For you, a coding chat's details) ── */
+  html[data-app-layout='wide'] [data-side-panel] {
+    top: var(--wide-header-h) !important;
+    right: 0 !important;
+    max-width: 100% !important;
+    border-left: 1px solid var(--wide-line);
+    background: hsl(var(--background));
+    pointer-events: auto;
+  }
+  html[data-app-layout='wide'] [data-side-panel='room'] {
+    bottom: 0 !important;
+    border-left: 0;
+    background: none;
+  }
+  /* Beside a page or a capture: over the chat, in its column. */
+  html[data-app-layout='wide'][data-app-rail] [data-side-panel='column'] {
+    bottom: 0 !important;
+    width: var(--wide-right-w) !important;
+    border-left: 0;
+    background: none;
+    visibility: visible !important;
+    opacity: 1 !important;
+  }
+  /* No room for a column: over the chat's edge, ending above the composer. */
+  html[data-app-layout='wide'] [data-side-panel='float'] {
+    border-bottom: 1px solid var(--wide-line);
+  }
+  html[data-app-layout='wide'] :is([data-side-panel-cards], [data-side-panel-code]) {
+    margin: 0;
+    padding: 0;
+    gap: 0;
+  }
+  html[data-app-layout='wide'] :is([data-side-panel-cards], [data-side-panel-code] > [data-code-chat-sections]) {
+    padding: 8px 4px;
+    gap: 8px;
+  }
+  /* Its cards are sections of the column, set apart by room alone. */
+  html[data-app-layout='wide'] [data-side-panel] :is([data-side-panel-section], [data-code-chat-section], [data-code-changes-panel]) {
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  /* The agent's replies are the page's own text, across the reading column; the person's words keep their bubble. */
+  html[data-app-layout='wide'] #ni-chat-strip-slot .chat-message-bubble.chat-panel-attachment {
+    max-width: 100%;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+  html[data-app-layout='wide'] #ni-chat-strip-slot div:has(> .chat-message-bubble.chat-panel-attachment) {
+    max-width: 100%;
+    gap: 12px;
+  }
+  html[data-app-layout='wide'] #ni-chat-strip-slot {
+    --chat-panel-overlap: 0px;
+  }
+
+  /* The first lines, and a message just sent, stand clear of the header. */
+  html[data-app-layout='wide'] [data-main-chat-thread] {
+    padding-top: calc(var(--chat-top-inset, 0px) + 40px);
+  }
+  /* What scrolls up under the header fades out. */
+  html[data-app-layout='wide'] #ni-chat-strip-slot [data-chat-thread-stage] {
+    mask-image: linear-gradient(to bottom, transparent var(--chat-top-inset, 0px), black calc(var(--chat-top-inset, 0px) + 28px));
+  }
+
+  /* On the plain background the chat's own lines (the date, a message's time) are written on the column, not on the sky. */
+  html[data-app-layout='wide'][data-app-bg='none'] #ni-chat-strip-slot {
+    --sky-ink: var(--foreground);
+  }
+
+  /* The greeting's halo is for reading it over the sky. */
+  html[data-app-layout='wide'][data-app-bg='none'] [data-sky-conditions] {
+    text-shadow: none;
+  }
+
+  /* On one flat surface the glass has nothing behind it: the composer and the messages take a tint of their own. */
+  html[data-app-layout='wide'] #ni-chat-strip-slot [data-bot-chat-box] {
+    background: hsl(var(--foreground) / 0.04);
+    border-color: hsl(var(--foreground) / 0.1);
+    box-shadow: none;
+  }
+  html[data-app-layout='wide'] #ni-chat-strip-slot .chat-user-bubble {
+    background: var(--wide-own-words);
+  }
+  /* What scrolls under the composer fades into the surface, not into a blur of it. */
+  html[data-app-layout='wide'] #ni-chat-strip-slot [data-chat-composer-dock] > [data-fading-blur] > * {
+    display: none;
+  }
+  html[data-app-layout='wide'] #ni-chat-strip-slot [data-chat-composer-dock] > [data-fading-blur] {
+    background: linear-gradient(to top, var(--wide-main) 70%, transparent);
+  }
+  html[data-app-layout='wide']:is([data-card-front], [data-capture-column])[data-chat-size='side'] #ni-chat-strip-slot [data-chat-composer-dock] > [data-fading-blur] {
+    background: linear-gradient(to top, var(--wide-outer) 70%, transparent);
+  }
+
+  /* Beside the chat a page can be narrow: a list's rows give up their labels, then their project, before their status. */
+  html[data-app-layout='wide'] .card-page-layer [data-chat-card-frame] {
+    container: wide-page / inline-size;
+  }
+  @container wide-page (max-width: 860px) {
+    html[data-app-layout='wide'] [data-list-row-id] [data-property-field='labels'] {
+      display: none;
+    }
+  }
+  @container wide-page (max-width: 680px) {
+    html[data-app-layout='wide'] [data-list-row-id] [data-property-field='project'] {
+      display: none;
+    }
+  }
+  @container wide-page (max-width: 560px) {
+    html[data-app-layout='wide'] [data-list-row-id] [data-property-field='priority'] {
+      display: none;
+    }
+  }
+}

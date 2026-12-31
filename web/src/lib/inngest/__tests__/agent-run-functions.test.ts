@@ -44,6 +44,7 @@ const h = vi.hoisted(() => {
     precheckBeforeSandbox: vi.fn(async (): Promise<{ parked: boolean; ran: boolean }> => ({ parked: false, ran: false })),
     // Whether the run's person is on their own ChatGPT plan (the free tier).
     chatgptPlanFor: vi.fn(async (_userId: unknown) => false),
+    lacksPaidSeat: vi.fn(async (_userId: unknown) => false),
   }
 })
 
@@ -74,8 +75,10 @@ vi.mock('@/lib/agent-run/run-work-eve', () => ({ cancelEveWorkSession: h.cancelE
 vi.mock('@/lib/work/agent-run-mirror', () => ({ mirrorAgentRunStatus: h.mirrorAgentRunStatus }))
 vi.mock('@/lib/coding/precheck', () => ({ precheckBeforeSandbox: h.precheckBeforeSandbox }))
 vi.mock('@/lib/chatgpt/plan-route', () => ({ chatgptPlanFor: h.chatgptPlanFor }))
+vi.mock('@/lib/billing/free-account.server', () => ({ lacksPaidSeat: h.lacksPaidSeat }))
 
 import { CHATGPT_PLAN_NO_CODING_REASON } from '@/lib/chatgpt/plan-models'
+import { NEEDS_SEAT_MESSAGE } from '@/lib/billing/free-account'
 const { NO_INTERNAL_SECRET_REASON, WATCH_STEP_BUDGET_MS, MAX_WATCH_STEPS, reapStaleAgentRuns, STALE_RUN_REASON, runIsStale, readRunLiveness } =
   await import('../agent-run-functions')
 const { fakeDb } = await import('@/lib/local-agent/__tests__/fake-db')
@@ -346,6 +349,18 @@ describe('agentRunExecute — eve dispatch for both origins', () => {
       status: 'failed',
       error_message: CHATGPT_PLAN_NO_CODING_REASON,
     })
+  })
+
+  it('nor does a person with no paid seat (a trial with no card, migration 740)', async () => {
+    h.buildAgentRunSpec.mockResolvedValue(runnable('action-1'))
+    h.lacksPaidSeat.mockResolvedValueOnce(true)
+    h.fromImpl.mockImplementation(buildFrom().from)
+
+    const res = await agentRunExecute({ event: EVENT, step })
+
+    expect(res).toEqual({ ok: false, reason: NEEDS_SEAT_MESSAGE })
+    expect(h.precheckBeforeSandbox).not.toHaveBeenCalled()
+    expect(h.runAgentViaEve).not.toHaveBeenCalled()
   })
 
   it('a missing agent_run row throws (Inngest retry), never dispatches', async () => {

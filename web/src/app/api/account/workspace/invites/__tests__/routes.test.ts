@@ -20,6 +20,7 @@ const hoisted = vi.hoisted(() => ({
   sendEmail: vi.fn(async () => ({ error: null })),
   cookieSet: vi.fn(),
   track: vi.fn(),
+  lacksPaidSeat: vi.fn(async () => false),
 }))
 
 vi.mock('@/lib/api-auth', () => ({
@@ -31,6 +32,7 @@ vi.mock('@/lib/admin', () => ({ getServiceClient: () => hoisted.service.db }))
 vi.mock('@/lib/email', () => ({ BASE_URL: 'https://app.example', sendEmail: hoisted.sendEmail }))
 vi.mock('next/headers', () => ({ cookies: async () => ({ set: hoisted.cookieSet, get: () => undefined }) }))
 vi.mock('@/lib/crm/contacts', () => ({ ensureMemberContact: vi.fn(async () => {}) }))
+vi.mock('@/lib/billing/free-account.server', () => ({ lacksPaidSeat: hoisted.lacksPaidSeat }))
 vi.mock('@/lib/posthog', () => ({ trackServerEvent: hoisted.track }))
 vi.mock('@/lib/workspace', () => ({ WORKSPACE_COOKIE: 'workspace_id' }))
 
@@ -77,6 +79,23 @@ describe('POST /api/account/workspace/invites', () => {
     }
     expect(hoisted.session.tables.invite.map((i) => i.role)).toEqual(['admin', 'admin'])
     expect(hoisted.service.tables.invite).toHaveLength(0)
+  })
+
+  it('a person with no paid seat sends ten a day over all their workspaces, then waits (migration 746)', async () => {
+    as('owner')
+    hoisted.service.tables.member.push({ id: 'm-owner', user_id: 'user-owner', workspace_id: ACME }, { id: 'm-other', user_id: 'user-owner', workspace_id: 'ws-2' })
+    const sent = (invited_by: string, created_at: string) => ({ invited_by, created_at })
+    const today = new Date().toISOString()
+    hoisted.service.tables.invite.push(...Array.from({ length: 9 }, (_, i) => sent(i % 2 ? 'm-owner' : 'm-other', today)), sent('m-owner', '2026-01-01T00:00:00Z'))
+    hoisted.lacksPaidSeat.mockResolvedValue(true)
+    expect((await invite({ email: 'jordan@northwind.example' })).status).toBe(201)
+    hoisted.service.tables.invite.push(sent('m-owner', today))
+    const refused = await invite({ email: 'sam@northwind.example' })
+    expect(refused.status).toBe(429)
+    expect(JSON.stringify(await refused.json())).toContain('On a free account you can invite 10 people a day. Try again tomorrow, or subscribe in Settings → Billing.')
+    expect(hoisted.sendEmail).toHaveBeenCalledTimes(1)
+    hoisted.lacksPaidSeat.mockResolvedValue(false)
+    expect((await invite({ email: 'sam@northwind.example' })).status).toBe(201)
   })
 
   it('a member, while the switch is on, invites as member or guest through the service role', async () => {

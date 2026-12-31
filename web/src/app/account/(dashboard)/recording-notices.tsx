@@ -12,7 +12,7 @@
  *   - when the account signed in changes under the page, everything of the earlier account's take is forgotten.
  */
 import { useEffect } from 'react'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import { openTarget } from '@/lib/chat-cards/open-card'
 import { isDesktopApp } from '@/lib/platform'
 import { onRecordingNotice, resetRecording, type RecordingNotice } from '@/lib/studio/recording-bus'

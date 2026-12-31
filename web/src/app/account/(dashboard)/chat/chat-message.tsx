@@ -45,7 +45,7 @@ import { MessageInteractionsContext } from './message-interactions'
 import { ReactionBadge } from './message-reaction-controls'
 import { MessageToolbar, TOOLBAR_INSET_PX, TOOLBAR_RISE_PX } from './message-toolbar'
 import { stripSuggestionMarkers } from '@/components/suggestions/remark-suggestion-markers'
-import { messageBubbles, textPartPieces } from '@/lib/chat/message-bubbles'
+import { isPartArriving, messageBubbles, textPartPieces } from '@/lib/chat/message-bubbles'
 import { ReplyDocument } from './reply-document'
 import { useOnSkyAttr } from '@/components/sky/on-sky'
 import { cn } from '@/lib/utils'
@@ -356,7 +356,7 @@ function ChatMessageImpl({
   const interactions = useContext(MessageInteractionsContext)
   const rootRef = useRef<HTMLDivElement>(null)
   // The bubbles it draws, in order (message-bubbles.ts): what Reply, Copy and React act on, one at a time.
-  const bubbles = useMemo(() => messageBubbles(message), [message])
+  const bubbles = useMemo(() => messageBubbles(message, streaming), [message, streaming])
   const handleEntityClick = useCallback((link: EntityLink) => {
     // Only on the person's click: nothing here ever runs off a tool result landing.
     const target = chipOpenTarget(link)
@@ -691,19 +691,19 @@ function ChatMessageImpl({
   // has finished streaming, and, where the reply has its own Read aloud button
   // (below), never for a section that is the whole part.
   //
-  // A long reply's structured part folds into a document the person opens
+  // The long part of a reply folds into a document the person opens
   // (ReplyDocument): the talk before it stays the bubble, and a question after
   // it a bubble of its own (lib/chat/split-long-reply.ts).
   function renderTextPart(text: string, key: string, partStreaming: boolean) {
     // Whitespace alone (a model's stray newline between tool calls) draws
     // nothing: in a bubble it would be an empty pill. The pieces are the ones
     // message-bubbles.ts counts, so a bubble's place here is its place there.
-    const pieces = textPartPieces(text, !isUser)
+    const pieces = textPartPieces(text, !isUser, partStreaming)
     if (pieces.length === 0) return null
     return (
       <Fragment key={key}>
         {pieces.map((piece, j) =>
-          piece.kind === 'doc' ? <ReplyDocument key={`${key}-doc`} title={piece.title} body={piece.body} /> : renderBubble(piece.text, `${key}-${j}`, partStreaming),
+          piece.kind === 'doc' ? <ReplyDocument key={`${key}-doc`} title={piece.title} body={piece.body} arriving={partStreaming} /> : renderBubble(piece.text, `${key}-${j}`, partStreaming),
         )}
       </Fragment>
     )
@@ -790,7 +790,7 @@ function ChatMessageImpl({
             // later part closes a text part) and its text hasn't ended. A
             // reply stopped mid-stream keeps `state: 'streaming'` for good, so
             // the turn settling is what counts, not the part state alone.
-            const partStreaming = streaming && i === message.parts.length - 1 && part.state !== 'done'
+            const partStreaming = isPartArriving(message, i, streaming)
             return renderTextPart(part.text, key, partStreaming)
           }
           if (part.type === 'file') {

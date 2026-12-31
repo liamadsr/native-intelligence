@@ -120,7 +120,6 @@ function mate(over: Partial<RosterTeammate> = {}): RosterTeammate {
     fronts_only: false,
     fronts: [],
     speaks_for_agent: null,
-    bot_character: null,
     breaker: null,
     ...over,
   }

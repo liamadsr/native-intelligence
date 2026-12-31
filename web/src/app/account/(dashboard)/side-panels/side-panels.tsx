@@ -82,16 +82,22 @@
  * window focus while they do, and after a connect returns; the context when
  * they show and after each reply), no idle
  * animation (the computer card's bot moves only while someone is watching:
- * bots/agent-bot.tsx); the row re-renders only when the panel's mode changes, never per
+ * agent-orb/agent-orb.tsx); the row re-renders only when the panel's mode changes, never per
  * frame of a resize (a resize that only changes how far the content moves
  * sets the strip's margins on the row's CSS variables, no render).
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
 import { cn } from '@/lib/utils'
+import { useAppLayout, useChatSize } from '@/components/use-app-layout'
+import { frontCard, subscribeFrontCard } from '@/components/chat-cards/front-card'
+import { mediaMatches, subscribeMedia } from '@/lib/media-query'
+import { MIN_WIDE_MAIN_PX, WIDE_COLUMNS, columnWidth, subscribeColumns } from '@/lib/wide-columns'
+import { ColumnResizeHandle } from '../column-resize-handle'
 import { useHotkeys } from '@/lib/hotkeys'
 import { useConnections } from '@/lib/integrations/use-connections'
 import { FLOATING_CARD_CLASS } from '@/components/attention/card-skin'
 import { CodeChatPanel } from './code-chat-sections'
+import { setNavSlot, useNavColumn } from '../page-panel/nav-slots'
 import { useOptionalAgentWorkShared } from '@/components/work/agent-work-provider'
 import { ForYouView, useForYouEntries } from '../chat/for-you-column'
 import { CardHeading, type SummaryTone } from './card-heading'
@@ -100,8 +106,8 @@ import { useChatFeed } from './chat-feed'
 import { ConnectionsSection, connectionsSummary } from './connections-section'
 import { EnvironmentSection, useEnvironmentCard } from './environment-section'
 import { ContextSection, contextSummary } from './context-section'
-import { ComputerSection, agentBotState, agentSummary } from './computer-section'
-import { AgentEditButton, AgentEditorHost, AgentLookButton } from '@/components/bots/agent-editor'
+import { ComputerSection, agentOrbState, agentSummary } from './computer-section'
+import { AgentEditButton, AgentEditorHost, AgentOrbButton } from '@/components/bots/agent-editor'
 import { AgentCallButton } from '@/components/bots/agent-call-button'
 import { useComputer, useComputerPolling } from '@/lib/cloud-browser/computer-client'
 import { useAssistantName } from '@/lib/voice/assistant-name-store'
@@ -119,8 +125,16 @@ import {
   setForYouContent,
   setRightPanelOpen,
   shownView,
+  setMainFilled,
+  noteColumnHidden,
+  setColumnTight,
+  selectSideTab,
+  setSideColumn,
+  sideCover,
   subscribeSidePanels,
+  closeCover,
   toggleRightPanel,
+  toggleSidePanelView,
   type SectionId,
   type SidePanelState,
   type SidePanelView,
@@ -133,6 +147,7 @@ import {
   PANEL_SLIDE_MS,
   RIGHT_PANEL_WIDTH_PX,
   planKeyOf,
+  planColumns,
   planSpace,
   type PanelMode,
   type SpacePlan,
@@ -154,16 +169,18 @@ export function useSidePanelState(): SidePanelState {
  * a page's sub-nav with its card in front (pagePanelPage) shows while open,
  * room or not, before the right panel (space-plan.ts leftPinned).
  * `content` is the chat's widest content (measureChatContent), `was` the
- * plan in force (the hysteresis).
+ * plan in force (the hysteresis). `columns`: the wide layout, where the panels
+ * are columns of the window (space-plan.ts planColumns).
  */
 export function planFor(
   width: number,
   state: Pick<SidePanelState, 'rightOpen' | 'view' | 'forYouContent' | 'captureDock'> &
-    Partial<Pick<SidePanelState, 'pagePanel' | 'pagePanelOpen' | 'pagePanelFloatOk' | 'pagePanelPage' | 'chatKind' | 'codeDetailsOpen' | 'codeChanges'>>,
-  { content, was = null }: { content?: number; was?: SpacePlan | null } = {},
+    Partial<Pick<SidePanelState, 'pagePanel' | 'pagePanelOpen' | 'pagePanelFloatOk' | 'pagePanelPage' | 'column' | 'columnHidden' | 'pageTab' | 'mainFilled' | 'cover' | 'chatKind' | 'codeDetailsOpen' | 'codeChanges'>>,
+  { content, was = null, columns = false }: { content?: number; was?: SpacePlan | null; columns?: boolean } = {},
 ): SpacePlan {
-  const left = !!state.pagePanel && state.pagePanelOpen !== false && !state.captureDock
-  return planSpace({ width, right: rightShown(state), rightWidth: rightPanelWidth(state), left, leftFloat: !!state.pagePanelFloatOk, leftPinned: !!state.pagePanelPage, content, dock: state.captureDock, was })
+  // The wide layout's left column is the app's navigation: there on every page.
+  const left = columns ? state.pagePanelOpen !== false : !!state.pagePanel && state.pagePanelOpen !== false && !state.captureDock
+  return (columns ? planColumns : planSpace)({ width, right: !state.mainFilled && rightShown(state), rightWidth: columns ? columnWidth('right') : rightPanelWidth(state), leftWidth: columns ? columnWidth('list') : undefined, left, leftFloat: !!state.pagePanelFloatOk, leftPinned: !!state.pagePanelPage, content, dock: state.captureDock, was })
 }
 
 /** How wide the right panel is: wider while it shows a coding chat's Changes (space-plan.ts CHANGES_PANEL_WIDTH_PX). */
@@ -172,8 +189,18 @@ export function rightPanelWidth(state: Parameters<typeof codeChangesShown>[0]): 
 }
 
 /** The row's CSS variables holding the chat strip's margins (dashboard-shell.tsx reads them). */
+/** Its width as drawn: the same, or in the wide layout the right column's, whatever it shows (--wide-right-w: styles/app-layout-wide.css). */
+export function rightPanelWidthCss(state: Parameters<typeof codeChangesShown>[0]): string {
+  return `var(--wide-right-w, ${rightPanelWidth(state)}px)`
+}
+
 export const INSET_LEFT_VAR = '--side-panel-inset-left'
 export const INSET_RIGHT_VAR = '--side-panel-inset-right'
+
+/** The wide layout's own styles apply from `md` up (styles/app-layout-wide.css): a phone keeps the floating plan. */
+function isColumnsWindow(): boolean {
+  return typeof window !== 'undefined' && window.innerWidth >= 768
+}
 
 /**
  * How wide the chat's content stands at its cap, px: the reading column's
@@ -213,6 +240,7 @@ export function useSidePanelPlan(rowRef: RefObject<HTMLElement | null>): SpacePl
   const state = useSidePanelState()
   const stateRef = useRef(state)
   stateRef.current = state
+  const wide = useAppLayout() === 'wide'
   // The row's width and the chat's content in refs: a render only when they change the modes.
   const widthRef = useRef(0)
   const contentRef = useRef(CHAT_CONTENT_MAX_PX)
@@ -227,6 +255,8 @@ export function useSidePanelPlan(rowRef: RefObject<HTMLElement | null>): SpacePl
       if (row) {
         setPxVar(row, INSET_LEFT_VAR, plan.insetLeft)
         setPxVar(row, INSET_RIGHT_VAR, plan.insetRight)
+        // For what stands outside the row, at the end of a full-size chat's header (styles/app-layout-wide.css).
+        setPxVar(document.documentElement, '--wide-inset-right', plan.insetRight)
       }
     },
     [rowRef],
@@ -235,6 +265,11 @@ export function useSidePanelPlan(rowRef: RefObject<HTMLElement | null>): SpacePl
   useLayoutEffect(() => {
     const el = rowRef.current
     if (!el) return
+    const replan = () => {
+      const next = planFor(widthRef.current, stateRef.current, { content: contentRef.current, was: appliedRef.current, columns: wide && isColumnsWindow() })
+      if (planKeyOf(next) !== planKeyOf(appliedRef.current)) setModesTick((n) => n + 1)
+      else apply(next)
+    }
     const measure = () => {
       // The laid-out width (never the drawn one: a window gliding to a snap is drawn scaled).
       const width = el.clientWidth
@@ -242,21 +277,24 @@ export function useSidePanelPlan(rowRef: RefObject<HTMLElement | null>): SpacePl
       if (width === widthRef.current && content === contentRef.current) return
       widthRef.current = width
       contentRef.current = content
-      const next = planFor(width, stateRef.current, { content, was: appliedRef.current })
-      if (planKeyOf(next) !== planKeyOf(appliedRef.current)) setModesTick((n) => n + 1)
-      else apply(next)
+      replan()
     }
     measure()
-    if (typeof ResizeObserver === 'undefined') return
+    // A column dragged in the wide layout: the chat follows it, with no render.
+    const stopColumns = wide ? subscribeColumns(replan) : undefined
+    if (typeof ResizeObserver === 'undefined') return stopColumns
     const observer = new ResizeObserver(measure)
     observer.observe(el)
-    return () => observer.disconnect()
-  }, [rowRef, apply])
+    return () => {
+      observer.disconnect()
+      stopColumns?.()
+    }
+  }, [rowRef, apply, wide])
 
   const computed = useMemo(
-    () => planFor(widthRef.current, state, { content: contentRef.current, was: appliedRef.current }),
+    () => planFor(widthRef.current, state, { content: contentRef.current, was: appliedRef.current, columns: wide && isColumnsWindow() }),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- modesTick says the refs moved the modes
-    [state, modesTick],
+    [state, modesTick, wide],
   )
   // On the row before paint; then the chat's re-wrapped text goes back to the
   // same distance from its bottom (after a toggle, in the commit that moved it).
@@ -293,10 +331,77 @@ export const SLIDE_STYLE: CSSProperties = { transitionDuration: `${PANEL_SLIDE_M
  */
 export const PANEL_TOP = `calc(var(--chat-top-inset, 0px) + ${PANEL_GUTTER_PX / 2}px)`
 
+const MD_QUERY = '(min-width: 48rem)'
+const subscribeMd = (onChange: () => void) => subscribeMedia(MD_QUERY, onChange)
+/** Room for the three columns at their least: the list, the chat and the right one (lib/wide-columns.ts). */
+const ROOM_QUERY = `(min-width: ${WIDE_COLUMNS.list.min + MIN_WIDE_MAIN_PX + WIDE_COLUMNS.right.min}px)`
+const subscribeRoom = (onChange: () => void) => subscribeMedia(ROOM_QUERY, onChange)
+const pageInFront = () => frontCard() !== null
+const no = () => false
+const yes = () => true
+
+/** On <html> while a view covers the chat beside a page or a capture (styles/app-layout-wide.css). */
+export const SIDE_COVER_ATTR = 'data-side-cover'
+
+/**
+ * The wide layout, a page or a live capture's notes in the main column: there
+ * is exactly one column at their right, the chat's, and the panel's views
+ * cover the chat in it (side-panel-store.ts mainFilled). Before paint, so the
+ * panel's own column on Home never shows beside a page.
+ */
+function useOneSideColumn(state: SidePanelState): void {
+  const wide = useAppLayout() === 'wide'
+  const size = useChatSize()
+  const md = useSyncExternalStore(subscribeMd, () => mediaMatches(MD_QUERY), no)
+  const page = useSyncExternalStore(subscribeFrontCard, pageInFront, no)
+  const filled = wide && md && size !== 'full' && (page || state.captureColumn)
+  useLayoutEffect(() => {
+    setMainFilled(filled)
+  }, [filled])
+  useLayoutEffect(() => () => setMainFilled(false), [])
+  const room = useSyncExternalStore(subscribeRoom, () => mediaMatches(ROOM_QUERY), yes)
+  useLayoutEffect(() => {
+    setColumnTight(wide && !room)
+  }, [wide, room])
+  // At full size the chat is the main column, and the right one is as it was.
+  useLayoutEffect(() => {
+    if (wide && size !== 'full') noteColumnHidden(size === 'hidden')
+  }, [wide, size])
+  const cover = sideCover(state)
+  useLayoutEffect(() => {
+    if (!cover) return
+    const html = document.documentElement
+    html.setAttribute(SIDE_COVER_ATTR, cover)
+    return () => html.removeAttribute(SIDE_COVER_ATTR)
+  }, [cover])
+}
+
 /** The button that opens each view (side-panel-toggles.tsx): where Esc puts the focus back. */
 const VIEW_TOGGLE_SELECTOR: Record<SidePanelView, string> = {
   panel: '[data-side-panel-toggle]',
   forYou: '[data-for-you-panel-toggle]',
+  recent: '[data-side-tab][tabindex="0"]',
+}
+
+/** The open view off, and the focus back on its button (Esc in it). */
+export function closeSideView(): void {
+  const state = getSidePanelState()
+  const view = shownView(state) ?? 'panel'
+  if (view === 'recent') {
+    // A tab of the column: beside a page the chat's is under it; elsewhere it stays.
+    if (!state.mainFilled) return
+    selectSideTab('chat')
+  } else if (state.column || state.mainFilled) closeCover()
+  // A coding chat: its details close; the agent's own panel stays as it was.
+  else if (state.chatKind !== 'agent') setCodeDetailsOpen(false)
+  else setRightPanelOpen(false)
+  ;(document.querySelector<HTMLElement>(VIEW_TOGGLE_SELECTOR[view]) ?? document.querySelector<HTMLElement>(VIEW_TOGGLE_SELECTOR.panel))?.focus()
+}
+
+/** Where Home's Recent and Incoming draw themselves (page-panel/page-panel-frame.tsx): this panel, in the wide layout. */
+function RecentSlot({ shown }: { shown: boolean }) {
+  const ref = useCallback((el: HTMLDivElement | null) => setNavSlot('home', el), [])
+  return <div ref={ref} id={SIDE_TAB_PANEL_ID} role="tabpanel" aria-label="Recent and incoming" data-nav-slot="home" hidden={!shown} inert={!shown} className="pointer-events-auto min-h-0 flex-1" />
 }
 
 /**
@@ -305,8 +410,16 @@ const VIEW_TOGGLE_SELECTOR: Record<SidePanelView, string> = {
  * cards read live here), the panel itself from its first open, each view
  * from its first showing.
  */
-export function RightSidePanel({ mode }: { mode: PanelMode }) {
+export function RightSidePanel({ mode: planned }: { mode: PanelMode }) {
   const state = useSidePanelState()
+  useOneSideColumn(state)
+  const column = useNavColumn()
+  useLayoutEffect(() => {
+    setSideColumn(column)
+    return () => setSideColumn(false)
+  }, [column])
+  // Beside a page or a capture it has no column of its own: a view is in the chat's, over it.
+  const mode = !state.mainFilled ? planned : sideCover(state) ? 'column' : 'off'
   const open = mode !== 'off'
   const [mounted, setMounted] = useState(open)
   if (open && !mounted) setMounted(true)
@@ -325,13 +438,15 @@ export function RightSidePanel({ mode }: { mode: PanelMode }) {
   // (code-chat-sections.tsx); the agent's is its sections or For you. A coding chat that waits on the person is
   // its own row in Recent, never a second For you here (docs/plans/one-home.md).
   const shown = shownView(state)
+  const agentView = state.column || state.mainFilled ? shown : state.view
   const onAgent = state.chatKind === 'agent'
   const codeDetailsOn = open && state.chatKind === 'code' && shown === 'panel'
   // Its Changes, in the details' place (the Changes card's "View changes", the branch card): one at a time.
   const codeChangesOn = codeDetailsOn && state.codeChanges
-  const width = rightPanelWidth(state)
-  const sectionsOn = open && onAgent && state.view === 'panel'
-  const forYouOn = open && onAgent && state.view === 'forYou' && hasForYou
+  const width = rightPanelWidthCss(state)
+  const sectionsOn = open && onAgent && agentView === 'panel'
+  const recentOn = open && shown === 'recent'
+  const forYouOn = open && onAgent && agentView === 'forYou' && hasForYou
   // Each view mounted on its first showing, then kept.
   const [seen, setSeen] = useState({ panel: sectionsOn, forYou: forYouOn })
   if ((sectionsOn && !seen.panel) || (forYouOn && !seen.forYou)) setSeen({ panel: seen.panel || sectionsOn, forYou: seen.forYou || forYouOn })
@@ -354,12 +469,7 @@ export function RightSidePanel({ mode }: { mode: PanelMode }) {
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.key !== 'Escape' || e.defaultPrevented) return
     e.preventDefault()
-    // The focus goes back to the button of the view that showed.
-    const view = shownView(getSidePanelState()) ?? 'panel'
-    // A coding chat: its details close; the agent's own panel stays as it was.
-    if (getSidePanelState().chatKind !== 'agent') setCodeDetailsOpen(false)
-    else setRightPanelOpen(false)
-    ;(document.querySelector<HTMLElement>(VIEW_TOGGLE_SELECTOR[view]) ?? document.querySelector<HTMLElement>(VIEW_TOGGLE_SELECTOR.panel))?.focus()
+    closeSideView()
   }
 
   if (!mounted) return null
@@ -369,7 +479,7 @@ export function RightSidePanel({ mode }: { mode: PanelMode }) {
       id={RIGHT_PANEL_ID}
       aria-label="Side panel"
       data-side-panel={mode}
-      data-side-panel-view={state.view}
+      data-side-panel-view={agentView ?? state.view}
       tabIndex={-1}
       inert={!open}
       aria-hidden={!open || undefined}
@@ -378,13 +488,15 @@ export function RightSidePanel({ mode }: { mode: PanelMode }) {
       className={cn(
         'pointer-events-none absolute z-[25] flex flex-col focus-visible:outline-none',
         // Over the shell's blur while a card waits as the chat's Reply chip: the card in hand shows where it came from (CARD_REPLY_FOCUS_ATTR).
-        onAgent && state.view === 'forYou' && '[html[data-card-reply-focus]_&]:z-[46]',
-        SLIDE_CLASS,
+        onAgent && agentView === 'forYou' && '[html[data-card-reply-focus]_&]:z-[46]',
+        // Over the chat it is there or not, never sliding.
+        !state.mainFilled && SLIDE_CLASS,
         open ? 'visible translate-x-0' : 'invisible translate-x-[calc(100%+1rem)]',
       )}
       // Never wider than the window less its gutters (a phone: the Changes panel floats edge to edge).
       style={{ ...SLIDE_STYLE, top: PANEL_TOP, right: TOP_BAR_RIGHT_INSET_PX, bottom, width, maxWidth: `calc(100% - ${TOP_BAR_RIGHT_INSET_PX + PANEL_GUTTER_PX}px)` }}
     >
+      {!state.mainFilled && <ColumnResizeHandle column="right" />}
       {/* A coding chat: its details, in the sections' place; or its Changes, the panel's whole height ("‹ Details" back). */}
       {codeDetailsOn && (
         <div
@@ -405,6 +517,7 @@ export function RightSidePanel({ mode }: { mode: PanelMode }) {
           <PanelSections open={sectionsOn} state={state} connections={connections} />
         </div>
       )}
+      {column && <RecentSlot shown={recentOn} />}
       {/* For you: its cards fill the panel's box, down to its bottom (then they scroll). */}
       {seen.forYou && shared && (
         <div data-side-panel-for-you="" hidden={!forYouOn} inert={!forYouOn} className="pointer-events-none relative min-h-0 flex-1">
@@ -416,6 +529,8 @@ export function RightSidePanel({ mode }: { mode: PanelMode }) {
 }
 
 export const RIGHT_PANEL_ID = 'ni-side-panel'
+/** Where the Recent and Incoming tabs show (side-tabs.tsx). */
+export const SIDE_TAB_PANEL_ID = 'ni-side-tab-panel'
 
 /** The main chat's composer dock (chat-panel.tsx): the composer and what rises above it. */
 export const COMPOSER_DOCK_SELECTOR = '#ni-chat-strip-slot [data-chat-composer-dock]'
@@ -511,10 +626,10 @@ function PanelSections({
   // The agent's card always shows (Liam, 10-24), its computer or not: with none yet, its row starts one.
   specs.computer = {
     id: 'computer',
-    // The agent's own card: its bot (a click edits its look) and its name, its status under it (its computer's is on the row below).
+    // The agent's own card: its orb (a click edits its name) and its name, its status under it (its computer's is on the row below).
     title: assistantName,
     summary: agentSummary(computer),
-    avatar: <AgentLookButton name={assistantName} state={agentBotState(computer)} active={open} size={56} />,
+    avatar: <AgentOrbButton name={assistantName} state={agentOrbState(computer)} active={open} size={56} />,
     action: <AgentEditButton name={assistantName} />,
     bodyClassName: 'pb-1.5',
     body: (

@@ -1,13 +1,10 @@
 import { createClient } from '@/lib/supabase/server'
 import { getServiceClient } from '@/lib/supabase/service'
 import { getCurrentWorkspaceId } from '@/lib/workspace'
-import { apiError, badRequest } from '@/lib/api-errors'
-import { isBotCharacterType } from '@/lib/bots/teammate-faces'
-import { loadWorkspaceFaces } from '@/lib/bots/workspace-faces'
+import { apiError } from '@/lib/api-errors'
 import { agentSkillIds, pinnableOnly, replaceBotSkills } from '@/lib/agents/agent-bots'
 import { PERSONAL_AGENT_BOT_ERROR } from '@/lib/library/agent-bot'
 import { NextResponse, type NextRequest } from 'next/server'
-import { AGENT_FACE_RESERVED_ERROR, agentFaceRefused } from '@/lib/bots/agent-face'
 
 /**
  * AI team members for a team.
@@ -16,11 +13,6 @@ import { AGENT_FACE_RESERVED_ERROR, agentFaceRefused } from '@/lib/bots/agent-fa
  * recipes (category 'skill') under its own identity (name + avatar). It lives
  * alongside human members (public.team_member) but in its own table, so the
  * human-membership path is untouched.
- *
- * Each wears a bot face (`bot_character`, migration 294): any of the characters,
- * on any teammate, changeable any time (docs/plans/bot-characters.md, "Step
- * 3"). Two teammates of a workspace may wear the same one: the picker warns,
- * nothing here refuses it.
  *
  * A new teammate on an agent starts with the skills the agent always checks
  * (bots-v4 decision 11): its other bots' list, copied. It takes none from the
@@ -43,7 +35,6 @@ interface AiMemberRow {
   is_system: boolean
   system_key: string | null
   fronts_only?: boolean | null
-  bot_character: string | null
   agent_recipe_id: string
   agent: { id: string; name: string; icon: string | null; color: string | null } | null
   ai_team_member_skill: {
@@ -85,21 +76,15 @@ export async function GET(
     return NextResponse.json({ error: 'Team not found' }, { status: 404 })
   }
 
-  const [{ data, error }, workspaceFaces] = await Promise.all([
-    supabase
-      .from('ai_team_member')
-      .select(
-        `id, name, avatar_url, team_role, created_at, is_system, system_key, fronts_only, bot_character, agent_recipe_id,
-         agent:agent_recipe_id(id, name, icon, color),
-         ai_team_member_skill(sort_order, skill_recipe_id, skill:skill_recipe_id(id, name, icon, color))`,
-      )
-      .eq('team_id', teamId)
-      .order('created_at', { ascending: true }),
-    // Every face worn in the WORKSPACE, not just this team: the picker warns on
-    // a face another teammate wears and preselects the first free one, the way
-    // the insert default picks it (workspace-faces.ts).
-    loadWorkspaceFaces({ session: supabase, service: getServiceClient(), workspaceId }),
-  ])
+  const { data, error } = await supabase
+    .from('ai_team_member')
+    .select(
+      `id, name, avatar_url, team_role, created_at, is_system, system_key, fronts_only, agent_recipe_id,
+       agent:agent_recipe_id(id, name, icon, color),
+       ai_team_member_skill(sort_order, skill_recipe_id, skill:skill_recipe_id(id, name, icon, color))`,
+    )
+    .eq('team_id', teamId)
+    .order('created_at', { ascending: true })
 
   if (error) {
     console.error('AI team members fetch error:', error.message, error.code, error.details)
@@ -122,7 +107,6 @@ export async function GET(
       // A work bot (migration 302) speaks for loops: its persona is the work-bot
       // anchor, fixed like a system teammate's, and it takes no assignments.
       fronts_only: row.fronts_only === true,
-      bot_character: row.bot_character ?? null,
       // What the caller can read: the persona and skills, named. Another
       // creator's `personal` recipe is hidden by recipe_select_visibility, so its
       // join is null and it drops out of these...
@@ -136,7 +120,7 @@ export async function GET(
     }
   })
 
-  return NextResponse.json({ aiMembers, workspace_faces: workspaceFaces })
+  return NextResponse.json({ aiMembers })
 }
 
 export async function POST(
@@ -163,17 +147,9 @@ export async function POST(
   const agentRecipeId = body.agent_recipe_id as string | undefined
   const avatarUrl = (body.avatar_url || null) as string | null
   const teamRole = body.team_role === 'lead' ? 'lead' : 'member'
-  // Omitted: left NULL, and migration 294's insert default gives the starting
-  // face (the first free one). Given: one of the characters, worn or not.
-  const botCharacter: unknown = body.bot_character
 
   if (!name) return NextResponse.json({ error: 'Name is required' }, { status: 400 })
   if (!agentRecipeId) return NextResponse.json({ error: 'agent_recipe_id is required' }, { status: 400 })
-  if (botCharacter !== undefined && !isBotCharacterType(botCharacter)) {
-    return badRequest('bot_character must be one of the characters', { field: 'bot_character' })
-  }
-  // One face: a new teammate never wears the assistant's own face.
-  if (agentFaceRefused(botCharacter)) return badRequest(AGENT_FACE_RESERVED_ERROR, { field: 'bot_character' })
   // Its skills are its agent's (decision 11): it starts with them, and they change in the agent's editor.
   if (Array.isArray(body.skill_recipe_ids) && body.skill_recipe_ids.length > 0) {
     return apiError('A new agent starts with its persona’s skills: change them in the persona’s editor.', {
@@ -236,7 +212,6 @@ export async function POST(
       agent_recipe_id: agentRecipeId,
       team_role: teamRole,
       created_by: user.id,
-      ...(botCharacter !== undefined ? { bot_character: botCharacter } : {}),
     })
     .select('id')
     .single()

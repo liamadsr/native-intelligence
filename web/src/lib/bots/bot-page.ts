@@ -27,11 +27,10 @@
  * It's what useOpenWorkItem and openItem (open-teammate.ts) call for an item
  * with a teammate.
  *
- * Its header draws the face in its state (teammate-state.ts teammateBotState):
+ * Its header draws the agent in its state (teammate-state.ts teammateBotState):
  * working while one of its runs runs; asleep while it's switched off, its
  * attempts are paused, or the AI usage limit stopped it: the shared source's
- * word whenever it holds an answer (crew-state.ts aiLimitedTeammates, what the
- * crew draws), so the page and its bot beside the chat agree; its own last
+ * word whenever it holds an answer (crew-state.ts aiLimitedTeammates); its own last
  * run (stoppedByAiLimit) only until then.
  */
 import { AI_LIMIT_WINDOW_MS, isPausedFailure, settledAt } from '@/lib/work/presentation'

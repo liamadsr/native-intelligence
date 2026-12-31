@@ -56,7 +56,7 @@ import {
   Users,
   X,
 } from 'lucide-react'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import { Button, type ButtonProps } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Input } from '@/components/ui/input'
@@ -2542,6 +2542,7 @@ export function ListDetail({
                   )}
                   <div className="min-h-0 flex-1">
                     <ContactDetailPanel
+                      key={detailOverlay.contactId}
                       contactId={detailOverlay.contactId}
                       onClose={closeDetailOverlay}
                     />

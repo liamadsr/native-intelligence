@@ -8,10 +8,10 @@
  * `editor`.
  *
  * The editor covers every kind of bot (editable-fields.ts): a custom agent's
- * (its agent's instructions, tools and skills, and the bot's name, face, team
+ * (its agent's instructions, tools and skills, and the bot's name, voice, team
  * and limits), a role teammate (the same, on its role's persona), a system
- * teammate (its name, face and skills) and a loop's work bot (its name and
- * face, with the loops it speaks for). So Customize opens nothing else: the
+ * teammate (its name, voice and skills) and a loop's work bot (its name and
+ * voice, with the loops it speaks for). So Customize opens nothing else: the
  * Personas dialog, the Teams page and the loop's editor it went to before B1
  * are gone from here.
  *

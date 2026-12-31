@@ -100,6 +100,9 @@ export function useTableData(
   /** The view filters or sorts on a formula or a rollup of a table too big to run that on (store.ts COMPUTED_SCAN_ROWS). */
   const [computedSkipped, setComputedSkipped] = useState(false)
 
+  /** The open view's first page has been read. */
+  const [rowsReady, setRowsReady] = useState(false)
+
   const rowsRef = useRef<DataRow[]>([])
   const tableRef = useRef<DataTableWithColumns | null>(null)
   const version = useRef(0)
@@ -170,6 +173,14 @@ export function useTableData(
     }
   }, [])
 
+  /** Rows read on their own (loadRow), not by the view. */
+  const outside = useRef<ReadonlySet<string>>(new Set())
+  const [outsideIds, setOutsideIds] = useState<ReadonlySet<string>>(outside.current)
+  const markOutside = useCallback((ids: string[]) => {
+    outside.current = new Set(ids)
+    setOutsideIds(outside.current)
+  }, [])
+
   const loadPage = useCallback(
     async (offset: number) => {
       const gen = rowsGen.current
@@ -184,12 +195,17 @@ export function useTableData(
       const page = (json.rows ?? []).map((r) => ({ ...r, custom_fields: r.custom_fields ?? {} }))
       serverRows.current = offset + page.length
       if (offset === 0) setComputedSkipped(!!json.computed_skipped)
-      setRows(offset === 0 ? page : mergeRows(rowsRef.current, page))
+      // A row read on its own takes its place in the view's order when the view brings it.
+      const found = offset === 0 ? [...outside.current] : page.filter((r) => outside.current.has(r.id)).map((r) => r.id)
+      const kept = found.length ? rowsRef.current.filter((r) => !found.includes(r.id)) : rowsRef.current
+      if (found.length) markOutside([...outside.current].filter((id) => !found.includes(id)))
+      setRows(offset === 0 ? page : mergeRows(kept, page))
       setHasMore(!!json.has_more)
+      setRowsReady(true)
       addLabels(json.labels)
       return !!json.has_more
     },
-    [base, setRows],
+    [base, setRows, markOutside],
   )
 
   const loadMore = useCallback(async () => {
@@ -246,6 +262,29 @@ export function useTableData(
       }
     },
     [base, setRows],
+  )
+
+  /**
+   * One row the open view hasn't read (a link to it, or a filter leaves it
+   * out). Its page edits it as any loaded row; the view leaves it out
+   * (`outsideIds`), and so do its counts and totals. False
+   * when there is no such row to read.
+   */
+  const loadRow = useCallback(
+    async (id: string): Promise<boolean> => {
+      if (rowsRef.current.some((r) => r.id === id)) return true
+      const zone = readerTimeZone()
+      const json = await readJson<{ rows: DataRow[]; labels?: Record<string, string> }>(await fetch(`${base}/rows?ids=${id}${zone ? `&time_zone=${encodeURIComponent(zone)}` : ''}`))
+      const row = (json.rows ?? []).find((r) => r.id === id && !r.archived_at)
+      if (!row) return false
+      if (!rowsRef.current.some((r) => r.id === id)) {
+        markOutside([...outside.current, id])
+        setRows([...rowsRef.current, { ...row, custom_fields: row.custom_fields ?? {} }])
+      }
+      addLabels(json.labels)
+      return true
+    },
+    [base, setRows, markOutside],
   )
 
   /** The changes after `from`, applied here. Null when there are too many (reload instead). */
@@ -571,6 +610,7 @@ export function useTableData(
     error,
     cellErrors,
     rowsLoading,
+    rowsReady,
     computedSkipped,
     /** More rows than the page reads (BACKGROUND_ROWS): the layouts say they show the first ones. */
     rowsCapped: hasMore && rows.length >= BACKGROUND_ROWS,
@@ -578,6 +618,8 @@ export function useTableData(
     reload,
     loadMore,
     loadMembers,
+    loadRow,
+    outsideIds,
     edit,
     archiveRows,
     columnOps,

@@ -10,7 +10,10 @@ import { describe, it, expect, vi } from 'vitest'
 vi.mock('@/lib/email/thread-mailbox', () => ({ mailboxesForThread: async function* () {} }))
 vi.mock('@/lib/mcp-client/url-guard-dns', () => ({ ensurePublicMcpUrl: async (raw: string) => new URL(raw) }))
 
-const { listUnsubscribeLinks, offersOneClick, parseMailto, unsubscribeMethod, unsubscribeMethodKey, unsubscribeFromThread } = await import('@/lib/email/unsubscribe')
+const remembered = vi.hoisted(() => [] as unknown[])
+vi.mock('@/lib/email/unsubscribe-memory', () => ({ rememberUnsubscribe: async (row: unknown) => void remembered.push(row) }))
+
+const { mailingListKey, unsubscribeOfferKey, listUnsubscribeLinks, offersOneClick, parseMailto, unsubscribeMethod, unsubscribeMethodKey, unsubscribeFromThread } = await import('@/lib/email/unsubscribe')
 
 const GOOGLE = { provider: 'google' as const, token: 'g-tok', email: 'me@gmail.com', accountId: 'acct-g' }
 const MICROSOFT = { provider: 'microsoft' as const, token: 'm-tok', email: 'me@outlook.com', accountId: 'acct-m' }
@@ -153,5 +156,55 @@ describe('unsubscribeFromThread', () => {
   it('no header, or no mailbox holding the thread', async () => {
     expect(await unsubscribeFromThread('u-1', 'ws-1', 't1', { read: async () => ({ mailbox: GOOGLE, headers: null }) })).toMatchObject({ ok: false, reason: 'no_header' })
     expect(await unsubscribeFromThread('u-1', 'ws-1', 't1', { read: async () => null })).toMatchObject({ ok: false, reason: 'not_found' })
+  })
+})
+
+describe('for the open email', () => {
+  const read = (listUnsubscribe: string, post = '', mailbox: typeof GOOGLE | typeof MICROSOFT = GOOGLE) => async () => ({ mailbox, headers: { listUnsubscribe, listUnsubscribePost: post, from: 'Shop <news@shop.com>', list: 'news.shop.com' } })
+  const guardUrl = async (raw: string) => new URL(raw)
+
+  it('names a list by its List-Id, else the sender', () => {
+    expect(mailingListKey('Shop news <News.Shop.com>', 'news@shop.com')).toBe('news.shop.com')
+    expect(mailingListKey('', 'News@Shop.com')).toBe('news@shop.com')
+    expect(mailingListKey('', null)).toBeNull()
+  })
+
+  it('remembers an unsubscribe, whichever way, and nothing that failed', async () => {
+    remembered.length = 0
+    const ok = (async () => new Response('{}', { status: 200 })) as never
+    await unsubscribeFromThread('u-1', 'ws-1', 't1', { read: read('<https://shop.com/u>', 'List-Unsubscribe=One-Click'), fetch: ok, guardUrl })
+    await unsubscribeFromThread('u-1', 'ws-1', 't1', { read: read('<mailto:leave@list.com>'), fetch: ok })
+    await unsubscribeFromThread('u-1', 'ws-1', 't1', { read: read('<https://shop.com/u>'), fetch: ok })
+    await unsubscribeFromThread('u-1', 'ws-1', 't1', { read: read('<mailto:leave@list.com>'), fetch: (async () => new Response('{}', { status: 500 })) as never })
+    expect(remembered).toEqual([
+      { userId: 'u-1', accountId: 'acct-g', list: 'news.shop.com', way: 'one_click' },
+      { userId: 'u-1', accountId: 'acct-g', list: 'news.shop.com', way: 'mailto' },
+    ])
+  })
+
+  it('reads only the open email\'s mailbox', async () => {
+    const reader = vi.fn(read('<https://shop.com/prefs>'))
+    await unsubscribeFromThread('u-1', 'ws-1', 't1', { read: reader, accountId: 'acct-g' })
+    expect(reader).toHaveBeenCalledWith('u-1', 'ws-1', 't1', 'acct-g')
+  })
+
+  it('held to its key: another way now is offered back, unsent', async () => {
+    const fetch = vi.fn(async () => new Response('{}', { status: 200 }))
+    const shown = unsubscribeOfferKey({ kind: 'one_click', url: 'https://shop.com/u' })
+    const changed = await unsubscribeFromThread('u-1', 'ws-1', 't1', { read: read('<mailto:leave@list.com>'), fetch: fetch as never, pinnedOffer: shown })
+    expect(changed).toMatchObject({ ok: false, reason: 'changed', offer: { kind: 'mailto', host: 'list.com' } })
+    expect(await unsubscribeFromThread('u-1', 'ws-1', 't1', { read: read(''), fetch: fetch as never, pinnedOffer: shown })).toMatchObject({ reason: 'no_header' })
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
+  it('tells a sender that did not answer from a mailbox that may not send', async () => {
+    const answers = (status: number, body = '{}') => (async () => new Response(body, { status })) as never
+    const run = (over: object) => unsubscribeFromThread('u-1', 'ws-1', 't1', over as never)
+    expect(await run({ read: read('<https://shop.com/u>', 'List-Unsubscribe=One-Click'), guardUrl, fetch: (async () => { throw new Error('timeout') }) as never })).toMatchObject({ cause: 'no_answer' })
+    expect(await run({ read: read('<https://shop.com/u>', 'List-Unsubscribe=One-Click'), guardUrl, fetch: answers(500) })).toMatchObject({ cause: 'no_answer' })
+    expect(await run({ read: read('<mailto:a@list.com>'), fetch: answers(403) })).toMatchObject({ cause: 'permission', mailbox: { provider: 'google', email: 'me@gmail.com' } })
+    expect(await run({ read: read('<mailto:a@list.com>'), fetch: answers(403, '{"error":{"errors":[{"reason":"rateLimitExceeded"}]}}') })).toMatchObject({ cause: 'mailbox' })
+    expect(await run({ read: read('<mailto:a@list.com>', '', MICROSOFT), fetch: answers(403) })).toMatchObject({ cause: 'permission', mailbox: { provider: 'microsoft' } })
+    expect(await run({ read: async () => { throw new Error('Gmail thread read error: 503') } })).toMatchObject({ cause: 'mailbox' })
   })
 })

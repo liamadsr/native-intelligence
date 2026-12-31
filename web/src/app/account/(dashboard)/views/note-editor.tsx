@@ -13,8 +13,6 @@ import {
   type JSONContent,
   type SuggestionItem,
   TiptapLink,
-  TaskList,
-  TaskItem,
   HorizontalRule,
   StarterKit,
   Placeholder,
@@ -46,6 +44,7 @@ import type { LabelScope } from '@/lib/labels/utils'
 import { EDITOR_LINK_CLASS, UrlLinkDecorations } from '@/components/editor/url-link-decorations'
 import { pasteUrlTransaction } from '@/components/editor/paste-url'
 import { ReadAloudSections } from '@/components/editor/read-aloud-sections-extension'
+import { TodoItem, TodoList } from '@/components/editor/todo-item'
 // Math, in every editor: the markdown parser is shared (docs/plans/doc-editor-extras.md).
 import { MathExtensions, insertMath } from '@/components/editor/doc-extras/math'
 // Code blocks highlighted by language, with a picker (replaces StarterKit's codeBlock).
@@ -81,7 +80,7 @@ import {
   Sigma,
   Radical,
 } from 'lucide-react'
-import { OrbLoader } from '@/components/ui/loader'
+import { AgentOrb } from '@/components/agent-orb/agent-orb'
 import { Button } from '@/components/ui/button'
 import { createClient } from '@/lib/supabase/client'
 
@@ -108,15 +107,6 @@ const tiptapLink = TiptapLink.configure({
   HTMLAttributes: {
     class: cx(EDITOR_LINK_CLASS),
   },
-})
-
-const taskList = TaskList.configure({
-  HTMLAttributes: { class: cx('not-prose pl-2') },
-})
-
-const taskItem = TaskItem.configure({
-  HTMLAttributes: { class: cx('flex items-start my-4') },
-  nested: true,
 })
 
 const horizontalRule = HorizontalRule.configure({
@@ -215,8 +205,9 @@ const defaultExtensions = [
   // Bare URLs (loaded, synced or agent-written text) read as links, and a
   // click on any link opens it.
   UrlLinkDecorations,
-  taskList,
-  taskItem,
+  // To-do lists, with the app's one checkbox (styles/todo-checkbox.css).
+  TodoList,
+  TodoItem,
   horizontalRule,
   Gapcursor,
   table,
@@ -1072,7 +1063,7 @@ export function NoteEditor({
           data-onboarding-target="ai-writing"
           className="flex items-center gap-2 px-1 pb-2"
         >
-          <OrbLoader state="composing" size="sm" />
+          <AgentOrb state="working" />
           <span className="text-xs text-muted-foreground">
             {aiWritingLabel ? `${aiWritingLabel}…` : 'AI is writing...'}
           </span>

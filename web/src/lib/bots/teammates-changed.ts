@@ -1,15 +1,13 @@
 /**
- * A teammate was made or changed here: its face, its voice (bots-v4 B2), its
- * name or anything else the roster carries (bots-v3 Phase 6: a custom agent's
- * bot, a built face). The crew, the bubble, the bot's page and the desktop
- * overlay's relay draw and voice the bots from the roster the shared agent
+ * A teammate was made or changed here: its voice (bots-v4 B2), its name
+ * or anything else the roster carries (bots-v3 Phase 6: a custom agent's
+ * bot). The bot's page and the voice crew name and voice the bots from the roster the shared agent
  * work source loads (use-agent-work.ts), which reloads on this, so the change
  * shows and sounds straight away instead of on the next reload. The light
  * read never reloads for a push, so nothing else would bring it.
  *
  * Heard in this window (the event) and in the app's other windows (a storage
- * ping: they share storage, and the desktop's main window relays the overlay's
- * bubble from its own roster, whichever window the edit was made in).
+ * ping: they share storage).
  */
 export const TEAMMATES_CHANGED_EVENT = 'ni:teammates-changed'
 

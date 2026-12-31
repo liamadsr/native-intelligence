@@ -20,6 +20,7 @@ interface EmailThreadLabel {
 interface EmailThread {
   id: string
   provider_thread_id: string
+  folder?: string | null
   subject: string | null
   snippet: string | null
   from_email: string | null
@@ -107,6 +108,7 @@ export function EmailThreadItem({
   return (
     <div
       onClick={onClick}
+      data-mail-thread-selected={isSelected ? '' : undefined}
       className={cn(
         'group relative flex cursor-pointer items-start gap-3 rounded-lg mx-1 px-3 py-2.5 text-left text-sm transition-colors',
         'hover:bg-muted/50 dark:hover:bg-primary/5',

@@ -39,7 +39,7 @@ vi.mock('@/hooks/use-row-changes', () => ({
     channels.push(opts)
   },
 }))
-vi.mock('sonner', () => ({ toast: Object.assign(vi.fn(), { error: vi.fn() }) }))
+vi.mock('@/lib/toast', () => ({ toast: Object.assign(vi.fn(), { error: vi.fn() }) }))
 // The page reads (owner RLS on local_agent_event): newest first, below `lt` when given.
 const db = vi.hoisted(() => ({ events: [] as Array<{ id: number }>, reads: [] as Array<{ lt: number | null; limit: number }> }))
 vi.mock('@/lib/supabase/client', () => ({
@@ -566,7 +566,7 @@ describe('pollIntervalFor', () => {
     await act(async () => root.unmount())
     root = createRoot(container)
     await mount(sessionRow({ status: 'expired', error: 'it sat idle for 24 hours', codeRequestId: 'req-1', startedBy: 'person' }), [])
-    expect(q('[data-local-agent-ended]')?.textContent).toContain('Start a new one from the Code tab in your chat.')
+    expect(q('[data-local-agent-ended]')?.textContent).toContain('Start a new one from your chat')
     expect(q('[data-local-agent-ended]')?.textContent).not.toContain('Ask the Native Intelligence agent')
   })
 

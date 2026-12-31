@@ -249,12 +249,13 @@ describe('codex-app-server, restricted: what it is started with', () => {
   it('switches Codex’s own features off on the command line, in the form an unknown name does not stop', () => {
     expect(codexArgs(false)).toEqual(['app-server'])
     const args = codexArgs(true)
-    expect(args.slice(0, 3)).toEqual(['app-server', '-c', 'web_search="disabled"'])
+    // And its bound on a tool result raised to ours: its own cut a job's brief in the middle.
+    expect(args.slice(0, 5)).toEqual(['app-server', '-c', 'web_search="disabled"', '-c', 'tool_output_token_limit=70000'])
     for (const f of ['shell_tool', 'unified_exec', 'apps', 'plugins', 'view_image', 'computer_use', 'browser_use', 'multi_agent', 'memories', 'hooks']) expect(args.join(' ')).toContain(`-c features.${f}=false`)
     // Never `--disable` (Codex exits on a name it no longer knows), and never the runner it calls our tools through.
     expect(args).not.toContain('--disable')
     expect(RESTRICTED_OFF as readonly string[]).not.toContain('code_mode_host')
-    expect(args).toHaveLength(3 + 2 * RESTRICTED_OFF.length)
+    expect(args).toHaveLength(5 + 2 * RESTRICTED_OFF.length)
   })
 
   it('starts the thread read-only, never asking, with our server pre-approved; a usual job as before', () => {
@@ -404,14 +405,14 @@ describe('codex-app-server, restricted: checked as it runs', () => {
 })
 
 describe('the driver, restricted', () => {
-  function driverFor(worker: 'claude-code' | 'codex', restricted: boolean) {
+  function driverFor(worker: 'claude-code' | 'codex' | 'copilot', restricted: boolean, mcpTools?: readonly string[]) {
     const fatal: string[] = []
     const starts: SessionParams[] = []
     const ctxs: unknown[] = []
     let initialized = 0
     const launchers: Launchers = { spawn: () => { throw new Error('no process here') }, run: async () => ({ code: 0, signal: null, stdout: '', stderr: '' }) }
     const driver = new WorkerDriver(
-      { entry: REGISTRY[worker], mode: 'read', cwd: '/x/scratch', mcp: { url: 'http://127.0.0.1:1/mcp', token: 't' }, setupTimeoutMs: 2000, restricted, workspaceInstructions: 'Use get_job_brief.' },
+      { entry: REGISTRY[worker], mode: 'read', cwd: '/x/scratch', mcp: { url: 'http://127.0.0.1:1/mcp', token: 't' }, setupTimeoutMs: 2000, restricted, workspaceInstructions: 'Use get_job_brief.', ...(mcpTools ? { mcpTools } : {}) },
       { write: () => {}, log: () => {}, fatal: (m) => fatal.push(m) },
       {
         launchers,
@@ -442,6 +443,12 @@ describe('the driver, restricted', () => {
     expect(d.initialized()).toBe(1)
     expect(d.ctxs[0]).toMatchObject({ restricted: true })
     await expect(driverFor('codex', false).driver.initialize()).resolves.toEqual({ version: '9.9.9' })
+  })
+
+  it('starts GitHub Copilot for a background job with the names of our server’s tools in its context', async () => {
+    const d = driverFor('copilot', true, ['report', 'finish', JOB_BRIEF_TOOL])
+    await expect(d.driver.initialize()).resolves.toEqual({ version: '9.9.9' })
+    expect(d.ctxs[0]).toMatchObject({ label: 'GitHub Copilot', restricted: true, mcpTools: ['report', 'finish', JOB_BRIEF_TOOL] })
   })
 
   it('gives Claude Code the restricted context, the background instructions and the restricted session', async () => {
@@ -485,6 +492,8 @@ describe('manager tools, restricted', () => {
     const body = await res.text()
     const listed = JSON.parse(body.includes('data:') ? body.split('data:')[1] : body) as { result: { tools: { name: string }[] } }
     expect(listed.result.tools.map((t) => t.name)).toEqual(['report', 'finish'])
+    // Claude Code keeps a long result in the conversation instead of in a file the job can't open.
+    for (const t of listed.result.tools) expect(t).toMatchObject({ _meta: { 'anthropic/maxResultSizeChars': 262_144 } })
     // The rpc refuses a tool it does not list.
     const call = await handleRpcMessage({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'ask_manager', arguments: { question: 'q' } } }, { call: async () => ({ text: '', isError: false }), inflight: new Map(), tools: BACKGROUND_MANAGER_TOOLS })
     expect(call).toMatchObject({ error: { message: 'Unknown tool: ask_manager' } })

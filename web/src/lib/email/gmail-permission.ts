@@ -34,7 +34,8 @@ export async function providerErrorCode(res: Response): Promise<string | null> {
 /** A Gmail change refused for want of permission: its message is the one to show. */
 export class GmailPermissionError extends Error {
   readonly code = 'gmail_needs_permission'
-  constructor() {
+  /** `account`: the mailbox that was refused. */
+  constructor(readonly account: string | null = null) {
     super(GMAIL_NEEDS_PERMISSION)
     this.name = 'GmailPermissionError'
   }

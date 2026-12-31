@@ -139,35 +139,30 @@ describe('PATCH /api/account/profile — show_all_workspaces', () => {
   })
 })
 
-describe('the agent’s look and name on the account', () => {
-  const look = { type: 'cat', color: '#9a62ff', shading: 'plastic', face: 'eyes', glasses: 'round', hat: 'crown', headphones: true, bowTie: false }
-
-  it('the GET reports them checked, and null for an account with none, or junk', async () => {
+describe('the agent’s name on the account', () => {
+  it('the GET reports it checked, and null for an account with none, or junk', async () => {
     let res = await body(await GET())
-    expect(res.agent_look).toBeNull()
     expect(res.assistant_name).toBeNull()
-    signedIn({ agent_look: look, assistant_name: '  Ada ' })
+    signedIn({ assistant_name: '  Ada ' })
     res = await body(await GET())
-    expect(res.agent_look).toEqual({ ...look, color: '#9A62FF' })
     expect(res.assistant_name).toBe('Ada')
-    signedIn({ agent_look: { type: 'robot' }, assistant_name: 'R2-D2' })
+    signedIn({ assistant_name: 'R2-D2' })
     res = await body(await GET())
-    expect(res.agent_look).toBeNull()
     expect(res.assistant_name).toBeNull()
   })
 
-  it('the PATCH saves them checked through the admin API, in one write with the switch', async () => {
-    const res = await PATCH(patchReq({ agent_look: { ...look, glasses: 'laser' }, assistant_name: '  Mary-Jane ', show_all_workspaces: true }))
+  it('the PATCH saves it checked through the admin API, in one write with the switch', async () => {
+    const res = await PATCH(patchReq({ assistant_name: '  Mary-Jane ', show_all_workspaces: true }))
     expect(res.status).toBe(200)
     expect(hoisted.updateUserById).toHaveBeenCalledTimes(1)
     expect(hoisted.updateUserById).toHaveBeenCalledWith('user-1', {
-      user_metadata: { show_all_workspaces: true, agent_look: { ...look, color: '#9A62FF', glasses: 'none' }, assistant_name: 'Mary-Jane' },
+      user_metadata: { show_all_workspaces: true, assistant_name: 'Mary-Jane' },
     })
     expect(hoisted.updateUser).not.toHaveBeenCalled()
   })
 
-  it('refuses what isn’t a look or a name with 400, and writes nothing', async () => {
-    for (const bad of [{ agent_look: { type: 'robot' } }, { agent_look: null }, { assistant_name: 'R2-D2' }, { assistant_name: 7 }, { assistant_name: '   ' }]) {
+  it('refuses what isn’t a name with 400, and writes nothing', async () => {
+    for (const bad of [{ assistant_name: 'R2-D2' }, { assistant_name: 7 }, { assistant_name: '   ' }]) {
       expect((await PATCH(patchReq(bad))).status).toBe(400)
     }
     expect((await body(await PATCH(patchReq({ assistant_name: 'R2-D2' })))).error).toBe('Use letters, spaces, hyphens and apostrophes only.')
@@ -210,6 +205,26 @@ describe('the app rail’s bar on the account (rail_pages)', () => {
     ]) {
       expect((await PATCH(patchReq({ rail_pages: bad }))).status, JSON.stringify(bad).slice(0, 40)).toBe(400)
     }
+    expect(hoisted.updateUserById).not.toHaveBeenCalled()
+  })
+})
+
+describe('the look of the agent’s orb on the account (agent_orb)', () => {
+  const look = { color: 'violet', hat: 'beret', wear: 'teal' }
+
+  it('reports a saved look, and null for an account that never picked one', async () => {
+    expect((await body(await GET())).agent_orb).toBeNull()
+    signedIn({ agent_orb: look })
+    expect((await body(await GET())).agent_orb).toEqual(look)
+  })
+
+  it('saves it, that key alone, without what it does not know', async () => {
+    expect((await PATCH(patchReq({ agent_orb: { ...look, glasses: 'shades' } }))).status).toBe(200)
+    expect(hoisted.updateUserById).toHaveBeenCalledWith('user-1', { user_metadata: { agent_orb: look } })
+  })
+
+  it('refuses what is no look', async () => {
+    for (const bad of ['violet', null, [look]]) expect((await PATCH(patchReq({ agent_orb: bad }))).status).toBe(400)
     expect(hoisted.updateUserById).not.toHaveBeenCalled()
   })
 })

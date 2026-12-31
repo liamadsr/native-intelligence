@@ -33,7 +33,7 @@
  */
 import { useEffect, useId, useState } from 'react'
 import { Copy, Globe, Loader2, Settings2, User, Users } from 'lucide-react'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
@@ -306,7 +306,7 @@ function AgentEditorBody({ agentId, teammateId, create = false, workspaceId, onC
     setSaving(true)
     setSaveError(null)
     const headers = { 'Content-Type': 'application/json', ...workspaceHeaders(workspaceId) }
-    const body = buildSubmitBody({ ...form, bot_character: null }, false)
+    const body = buildSubmitBody(form, false)
     // Its agent's voice (none: Automatic). Its own: never copied from another agent.
     if (makingBot && newBotVoice) body.voice = newBotVoice
     const res = await fetch('/api/account/agents', { method: 'POST', headers, body: JSON.stringify(body) }).catch(() => null)
@@ -662,7 +662,6 @@ function AgentEditorBody({ agentId, teammateId, create = false, workspaceId, onC
                   <BotVoiceField
                     botId={null}
                     name={form.name}
-                    face={null}
                     value={newBotVoice}
                     saved={null}
                     onChange={setNewBotVoice}
@@ -678,7 +677,7 @@ function AgentEditorBody({ agentId, teammateId, create = false, workspaceId, onC
                   rules={rules}
                   agentName={agentName}
                   teams={data?.teams ?? []}
-                  faces={(data?.workspace_faces ?? []).filter((f) => f.id !== focusBot.id)}
+                  workspaceVoices={data?.workspace_voices ?? []}
                   boundsLabelId={ids.bounds}
                   onOpenAutonomy={settings ? openAutonomy : undefined}
                 />
@@ -706,12 +705,11 @@ function AgentEditorBody({ agentId, teammateId, create = false, workspaceId, onC
                   <BotVoiceField
                     botId={null}
                     name={form.name}
-                    face={null}
                     value={newBotVoice}
                     saved={null}
                     onChange={setNewBotVoice}
                     rule={rules.agent_name}
-                    faces={data?.workspace_faces ?? []}
+                    workspaceVoices={data?.workspace_voices ?? []}
                   />
                 ) : (
                   <div className="space-y-2">
@@ -799,7 +797,7 @@ function BotFieldsPart({
   rules,
   agentName,
   teams,
-  faces,
+  workspaceVoices,
   boundsLabelId,
   onOpenAutonomy,
 }: {
@@ -809,8 +807,8 @@ function BotFieldsPart({
   rules: Record<EditorFieldName, FieldRule>
   agentName: string | null
   teams: AgentEditorData['teams']
-  /** The other agents' voices and faces, for the voice field's Automatic. */
-  faces: AgentEditorData['workspace_faces']
+  /** The voices the workspace's agents chose, for the voice field's "Also used by". */
+  workspaceVoices: AgentEditorData['workspace_voices']
   boundsLabelId: string
   onOpenAutonomy?: () => void
 }) {
@@ -836,12 +834,11 @@ function BotFieldsPart({
       <BotVoiceField
         botId={bot.id}
         name={fields.name}
-        face={fields.bot_character}
         value={fields.voice ?? null}
         saved={bot.voice ?? null}
         onChange={(voice) => setFields((f) => (f ? { ...f, voice } : f))}
         rule={rules.voice}
-        faces={faces}
+        workspaceVoices={workspaceVoices}
       />
 
       <EditorField label="Team" rule={rules.team}>

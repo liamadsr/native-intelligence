@@ -12,11 +12,9 @@ import {
 } from '@/lib/library/queries'
 import { ensureUniqueSlug, normalizeSlug } from '@/lib/library/slug'
 import { parseAgentConfig } from '@/lib/library/agent-config'
-import { PERSONAL_AGENT_BOT_ERROR, agentBotFace, agentGetsABot, makeAgentTeammate, skillsErrorMessage } from '@/lib/library/agent-bot'
-import { isBotCharacterType } from '@/lib/bots/teammate-faces'
+import { PERSONAL_AGENT_BOT_ERROR, agentGetsABot, makeAgentTeammate, skillsErrorMessage } from '@/lib/library/agent-bot'
 import { parseVoice } from '@/lib/bots/voice-id'
 import { getServiceClient } from '@/lib/supabase/service'
-import { AGENT_FACE_RESERVED_ERROR, agentFaceRefused } from '@/lib/bots/agent-face'
 
 /**
  * Agents — AI personas you converse with (e.g. "Project Manager"). An agent
@@ -25,13 +23,11 @@ import { AGENT_FACE_RESERVED_ERROR, agentFaceRefused } from '@/lib/bots/agent-fa
  * Maps to recipe.category = 'agent' (renamed from 'live_agent').
  *
  * Making an agent makes its bot (bots-v3 Phase 6, every time since bots-v4
- * B1): every shared agent (workspace or public) gets its teammate, wearing
- * `bot_character` (one of the characters, or a built bot's id) or, with none
- * picked, the first face nobody in the workspace wears (library/agent-bot.ts):
- * a full teammate when the creator is an owner, admin or team lead, else a
+ * B1): every shared agent (workspace or public) gets its teammate
+ * (library/agent-bot.ts): a full teammate when the creator is an owner, admin or team lead, else a
  * work bot (`fronts_only`) that speaks for the agent. Its bot speaks in
  * `voice` (one of the desktop's voice ids, bots-v4 B2), else Automatic. A
- * personal agent gets none. A bad face or voice is a 400 before anything is
+ * personal agent gets none. A bad voice is a 400 before anything is
  * written. The agent stands even if its bot can't be made (`bot_error` says
  * why).
  */
@@ -54,15 +50,6 @@ export async function POST(request: NextRequest) {
   const body = await request.json()
   const name = (body.name || '').trim()
   if (!name) return badRequest('Name is required')
-  if (body.bot_character !== undefined && !isBotCharacterType(body.bot_character)) {
-    return badRequest('bot_character must be one of the characters', { field: 'bot_character' })
-  }
-  // One face: the assistant's own face is never a new agent's bot's.
-  if (agentFaceRefused(body.bot_character)) return badRequest(AGENT_FACE_RESERVED_ERROR, { field: 'bot_character' })
-  // The route's default visibility is 'workspace' (buildInsertRow).
-  if (body.bot_character !== undefined && body.visibility === 'personal') {
-    return badRequest(PERSONAL_AGENT_BOT_ERROR, { field: 'bot_character' })
-  }
   // Its bot's voice: one voice id, or null (Automatic). A personal agent has no bot to give one.
   const voice = body.voice === undefined ? null : parseVoice(body.voice)
   if (voice && !voice.ok) return badRequest(voice.error, { field: 'voice' })
@@ -142,7 +129,6 @@ export async function POST(request: NextRequest) {
       workspaceId,
       userId: user.id,
       agent: { id: data.id, name: data.name ?? name },
-      character: await agentBotFace(service, workspaceId, body.bot_character),
       voice: voice?.ok ? voice.voice : null,
     })
     if ('error' in made) {

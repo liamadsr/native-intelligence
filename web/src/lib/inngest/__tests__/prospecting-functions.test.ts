@@ -36,7 +36,7 @@ const hoisted = vi.hoisted(() => ({
   executeDiscoveryRun: vi.fn(),
   executeAccountCardRun: vi.fn(),
   executePeopleRun: vi.fn(),
-  guardBackgroundUsage: vi.fn(),
+  guardPaidDataRun: vi.fn(),
   guardBackgroundUsageOnPlan: vi.fn(async (_userId: string) => ({ chatgptPlan: true })),
   chatgptPlanFor: vi.fn(async (_userId: unknown, _opts?: unknown) => false),
   planDeepSearch: vi.fn(),
@@ -65,7 +65,7 @@ vi.mock('@/lib/inngest/client', async () => {
 })
 
 vi.mock('@/lib/inngest/usage-guard', () => ({
-  guardBackgroundUsage: hoisted.guardBackgroundUsage,
+  guardPaidDataRun: hoisted.guardPaidDataRun,
   guardBackgroundUsageOnPlan: hoisted.guardBackgroundUsageOnPlan,
 }))
 
@@ -110,7 +110,7 @@ vi.mock('@/lib/work/prospecting-run-mirror', () => ({
   settleProspectingWorkByRun: hoisted.settleProspectingWorkByRun,
 }))
 
-const { PROSPECTING_INNGEST_RETRIES, CLAIMABLE_STATUSES, RUNNABLE_STATUSES, prospectingRunOnFailure } =
+const { NO_AI_FOR_RUN, PROSPECTING_INNGEST_RETRIES, CLAIMABLE_STATUSES, RUNNABLE_STATUSES, prospectingRunOnFailure } =
   await import('@/lib/inngest/prospecting-functions')
 const { PROSPECTING_RUN_CANCEL, PROSPECTING_RUN_REQUESTED } = await import(
   '@/lib/inngest/client'
@@ -179,7 +179,7 @@ beforeEach(() => {
   hoisted.executeDiscoveryRun.mockReset()
   hoisted.executeAccountCardRun.mockReset()
   hoisted.executePeopleRun.mockReset()
-  hoisted.guardBackgroundUsage.mockReset()
+  hoisted.guardPaidDataRun.mockReset()
   hoisted.chainProfileRun.mockReset()
   hoisted.createProspectingRunMirror.mockClear()
   hoisted.settleProspectingWorkByRun.mockClear()
@@ -393,7 +393,7 @@ describe('dispatch by kind', () => {
     // production.
     expect(deps.supabase).toBe(hoisted.supabase)
     expect(typeof deps.deepSearch).toBe('function')
-    expect(deps.guardUsage).toBe(hoisted.guardBackgroundUsage)
+    expect(deps.guardUsage).toBe(hoisted.guardPaidDataRun)
     expect(deps.now()).toBeInstanceOf(Date)
     expect(args).toEqual({
       runId: 'run-1',
@@ -419,7 +419,7 @@ describe('dispatch by kind', () => {
     expect(hoisted.planDeepSearch).toHaveBeenCalledWith({ query: 'q', outputSchema: {} }, { userId: 'user-1', workspaceId: 'ws-1' })
     await deps.guardUsage('user-1')
     expect(hoisted.guardBackgroundUsageOnPlan.mock.calls[0][0]).toBe('user-1')
-    expect(hoisted.guardBackgroundUsage).not.toHaveBeenCalled()
+    expect(hoisted.guardPaidDataRun).not.toHaveBeenCalled()
   })
 
   it("fails a run whose person's plan can't be read, never running it on Exa", async () => {
@@ -534,7 +534,7 @@ describe('step discipline', () => {
     })
     // The usage gate is the REAL one — the engine calls it before anything
     // paid, and a wrapper that passed a no-op would silently disable the cap.
-    expect(deps.guardUsage).toBe(hoisted.guardBackgroundUsage)
+    expect(deps.guardUsage).toBe(hoisted.guardPaidDataRun)
     expect(typeof deps.deepSearch).toBe('function')
     expect(deps.now()).toBeInstanceOf(Date)
     expect(deps.supabase).toBe(hoisted.supabase)
@@ -643,7 +643,8 @@ describe('failure handling', () => {
     expect(failure).toBeTruthy()
     expect(failure!.payload).toMatchObject({
       status: 'failed',
-      error: 'Usage limit reached for user user-1',
+      // The guard's own message names the account: the run says it in the person's words.
+      error: NO_AI_FOR_RUN,
     })
     expect(failure!.in).toEqual(['status', ['queued', 'running', 'canceling']])
   })

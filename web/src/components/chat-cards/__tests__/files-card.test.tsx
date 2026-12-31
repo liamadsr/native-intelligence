@@ -20,7 +20,7 @@ const hoisted = vi.hoisted(() => ({
   opened: [] as ViewerFile[],
   uploads: [] as Array<{ files: File[]; parent: unknown }>,
 }))
-vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
+vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 vi.mock('@/lib/download', () => ({ downloadFile: hoisted.download }))
 vi.mock('@/lib/supabase/client', () => ({
   createClient: () => ({ storage: { from: (bucket: string) => ({ createSignedUrl: (path: string, ttl: number) => hoisted.signed(bucket, path, ttl) }) } }),

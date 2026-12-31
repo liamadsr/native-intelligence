@@ -9,17 +9,20 @@
  * `submitted`, which the chat already draws as its thinking state. It polls the
  * turn's state and closes when the turn is answered or ended quiet; the reply
  * is the turn's `home-turn:<row>` message, which the live conversation brings
- * in (held while the chat is busy, merged when this stream closes). A turn that
+ * in (held while the chat is busy, merged when this stream closes). One whose
+ * message waits for the person's computer closes too. A turn that
  * ended without a reply errors the stream with the chat's failure line. Stop
  * (the abort signal) asks the server to stop it and closes. Nothing is ever
  * sent to eve from here, and the message is written once (by the route).
  */
 import type { UIMessageChunk } from 'ai'
+import { AGENT_SETUP_CHANGED_EVENT } from '@/lib/agent-setup/state'
+import { APP_MESSAGE_CTX_MAX_CHARS, APP_MESSAGE_MAX_BYTES, APP_MESSAGE_MAX_CHARS } from '../hand-over-limits'
 
 export const HAND_OVER_ROUTE = '/api/account/chat/hand-over'
 export const HAND_OVER_STOP_ROUTE = '/api/account/chat/hand-over/stop'
-/** How often the chat asks where its turn stands. */
-export const HAND_OVER_POLL_MS = 2_500
+/** How often the chat asks where its turn stands: the reply shows only once it hears it is there. */
+export const HAND_OVER_POLL_MS = 1_000
 /**
  * The longest the chat waits: a turn may wait 10 minutes for the thread's
  * lease (app-message-turn.ts), run 10 on Claude Code, then be stopped and
@@ -63,7 +66,7 @@ async function errorText(res: Response): Promise<string | null> {
 
 /** The handed-over message's stream (see the header). */
 export function handOverStream(
-  args: { request: HandOverRequest; messageId: string; parts: ReadonlyArray<{ type: 'text'; text: string }>; abortSignal?: AbortSignal },
+  args: { request: HandOverRequest; messageId: string; parts: ReadonlyArray<{ type: 'text'; text: string }>; /** What came with it, encoded as for our own models. */ ctx?: string; abortSignal?: AbortSignal },
   deps: HandOverStreamDeps = {},
 ): ReadableStream<UIMessageChunk> {
   const pollMs = deps.pollMs ?? HAND_OVER_POLL_MS
@@ -100,7 +103,7 @@ export function handOverStream(
         const started = now()
         let res: Response
         try {
-          res = await request(HAND_OVER_ROUTE, { method: 'POST', body: { messageId, parts: args.parts } })
+          res = await request(HAND_OVER_ROUTE, { method: 'POST', body: { messageId, parts: args.parts, ...(args.ctx ? { ctx: args.ctx } : {}) } })
         } catch {
           return fail(HAND_OVER_FAILED_COPY)
         }
@@ -127,6 +130,11 @@ export function handOverStream(
           }
           failures = 0
           if (state.state === 'answered' || state.state === 'quiet') return close()
+          // Kept until the person's computer can take it: the chat says so under the message (components/agent-setup/home-setup.tsx).
+          if (state.state === 'held') {
+            if (typeof window !== 'undefined') window.dispatchEvent(new Event(AGENT_SETUP_CHANGED_EVENT))
+            return close()
+          }
           if (state.state === 'failed') return fail(HAND_OVER_FAILED_COPY)
         }
       })()
@@ -138,11 +146,14 @@ export function handOverStream(
  * Whether a send can be handed over: the mint said so, and the message is
  * plain text the person typed (no attachment, no reply to a message or card,
  * no reaction), with no persona or skill, and no turn of eve's still running
- * in the chat (a send then steers it). Pure.
+ * in the chat (a send then steers it), and no longer than a hand-over takes
+ * (a longer one goes to our models, as an attachment does). Pure.
  */
 export function canHandOver(args: {
   handOver: boolean | undefined
-  lastUser: { parts?: ReadonlyArray<{ type: string }>; metadata?: unknown } | undefined
+  lastUser: { parts?: ReadonlyArray<{ type: string; text?: string }>; metadata?: unknown } | undefined
+  /** What comes with the message, encoded. */
+  ctx?: string
   files: number
   replyNotes: number
   agentId?: string
@@ -154,6 +165,8 @@ export function canHandOver(args: {
   if (args.files > 0 || args.replyNotes > 0) return false
   const parts = args.lastUser.parts ?? []
   if (parts.length === 0 || parts.some((p) => p.type !== 'text')) return false
+  const text = parts.map((p) => p.text ?? '').join('')
+  if (text.length > APP_MESSAGE_MAX_CHARS || new TextEncoder().encode(text).length > APP_MESSAGE_MAX_BYTES || (args.ctx?.length ?? 0) > APP_MESSAGE_CTX_MAX_CHARS) return false
   const meta = args.lastUser.metadata
   if (meta && typeof meta === 'object' && ('replyTo' in meta || 'replyCard' in meta || 'reaction' in meta)) return false
   return true

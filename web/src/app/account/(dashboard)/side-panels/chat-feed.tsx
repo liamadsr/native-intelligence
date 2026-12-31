@@ -32,9 +32,11 @@ export interface ChatFeed {
   conversationId: string | null
   /** A reply is on its way or running (useChat's submitted / streaming). */
   busy: boolean
+  /** The newest reply, by its message's id: a new one while the chat is out of sight brings its tab's dot (side-tabs.tsx). */
+  reply: string | null
 }
 
-const EMPTY: ChatFeed = { plan: null, quick: null, conversationId: null, busy: false }
+const EMPTY: ChatFeed = { plan: null, quick: null, conversationId: null, busy: false, reply: null }
 
 let feed: ChatFeed = EMPTY
 const listeners = new Set<() => void>()
@@ -52,8 +54,9 @@ export function subscribeChatFeed(listener: () => void): () => void {
   return () => listeners.delete(listener)
 }
 
-export function publishChatFeed(next: ChatFeed): void {
-  if (next.plan === feed.plan && next.quick === feed.quick && next.conversationId === feed.conversationId && next.busy === feed.busy) return
+export function publishChatFeed(given: Omit<ChatFeed, 'reply'> & { reply?: string | null }): void {
+  const next: ChatFeed = { ...given, reply: given.reply ?? null }
+  if (next.plan === feed.plan && next.quick === feed.quick && next.conversationId === feed.conversationId && next.busy === feed.busy && next.reply === feed.reply) return
   // A reply ended in the same conversation: unseen while the person is on another chat (the pinned row's dot, current-chat-store.ts).
   if (feed.busy && !next.busy && next.conversationId !== null && next.conversationId === feed.conversationId) noteAgentReplied()
   feed = next
@@ -105,9 +108,11 @@ export const ChatFeedPublisher = memo(function ChatFeedPublisher({
   const quick = useMemo(() => rawBatch, [bKey])
   const id = enabled ? conversationId : null
   const running = enabled && busy
+  const last = enabled ? messages[messages.length - 1] : undefined
+  const reply = last?.role === 'assistant' ? last.id : null
   useEffect(() => {
-    publishChatFeed({ plan, quick, conversationId: id, busy: running })
-  }, [plan, quick, id, running])
+    publishChatFeed({ plan, quick, conversationId: id, busy: running, reply })
+  }, [plan, quick, id, running, reply])
   // Gone (the chat unmounted): the panel hears it went.
   useEffect(() => () => publishChatFeed(EMPTY), [])
   useEffect(() => (holdScroll ? registerChatScrollHold(holdScroll) : undefined), [holdScroll])

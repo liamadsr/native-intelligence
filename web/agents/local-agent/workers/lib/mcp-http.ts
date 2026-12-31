@@ -48,6 +48,15 @@ interface JsonRpcRequest {
   readonly params?: Record<string, unknown>
 }
 
+/**
+ * What a background job's listed tool says about its results: Claude Code keeps one of up to
+ * this many characters in the conversation. Without it, one past 50,000 is
+ * written to a file and the model gets the first 2 KB (seen with the real
+ * Claude Code 2.1.358), and a background job can't open the file. The others
+ * ignore it.
+ */
+export const TOOL_META = { 'anthropic/maxResultSizeChars': 262_144 } as const
+
 export type ToolCall = (name: string, args: unknown, signal: AbortSignal) => Promise<ManagerToolResult>
 
 /** A tool as listed: the manager's three, then the job's workspace tools. */
@@ -64,6 +73,8 @@ export interface RpcContext {
   readonly tools?: readonly ListedTool[]
   /** The server's instructions (default: SERVER_INSTRUCTIONS). */
   readonly instructions?: string
+  /** A background job: its agent has no way to open a result it put in a file (TOOL_META). */
+  readonly restricted?: boolean
   /** Calls in flight, by request id, so `notifications/cancelled` can abort one. */
   readonly inflight: Map<JsonRpcId, AbortController>
   readonly log?: (line: string) => void
@@ -115,7 +126,7 @@ export async function handleRpcMessage(msg: unknown, ctx: RpcContext, signal?: A
     case 'ping':
       return rpcResult(msg.id, {})
     case 'tools/list':
-      return rpcResult(msg.id, { tools: (ctx.tools ?? MANAGER_TOOLS).map(({ name, description, inputSchema, annotations }) => ({ name, description, inputSchema, ...(annotations ? { annotations } : {}) })) })
+      return rpcResult(msg.id, { tools: (ctx.tools ?? MANAGER_TOOLS).map(({ name, description, inputSchema, annotations }) => ({ name, description, inputSchema, ...(ctx.restricted ? { _meta: TOOL_META } : {}), ...(annotations ? { annotations } : {}) })) })
     case 'tools/call': {
       const name = msg.params?.name
       if (typeof name !== 'string') return rpcError(msg.id, -32602, 'tools/call needs a tool name')
@@ -188,6 +199,7 @@ export async function startManagerMcp(
     call,
     inflight: new Map(),
     log: opts.log,
+    ...(opts.restricted ? { restricted: true } : {}),
     ...(opts.workspaceTools || opts.restricted ? { tools: [...manager, ...(opts.workspaceTools ?? [])] } : {}),
     ...(opts.workspaceInstructions ? { instructions: `${base}\n\n${opts.workspaceInstructions}` } : opts.restricted ? { instructions: base } : {}),
   }

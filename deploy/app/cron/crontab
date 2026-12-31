@@ -6,6 +6,7 @@
 0 * * * * node /app/deploy/app/cron/call.mjs /api/cron/in-app-campaigns
 0 6 * * * node /app/deploy/app/cron/call.mjs /api/cron/renew-email-watches
 0 3 * * * node /app/deploy/app/cron/call.mjs /api/cron/mcp-cleanup
+20 15 * * * node /app/deploy/app/cron/call.mjs /api/cron/billing-notices
 5 0 * * * node /app/deploy/app/cron/call.mjs /api/cron/reset-ai-usage-plans
 0 4 * * * node /app/deploy/app/cron/call.mjs /api/cron/wiki-maintenance
 15 9 * * * node /app/deploy/app/cron/call.mjs /api/cron/weave
@@ -29,6 +30,7 @@
 */5 * * * * node /app/deploy/app/cron/call.mjs /api/cron/cloud-browser-idle
 40 3 * * * node /app/deploy/app/cron/call.mjs /api/cron/cloud-browser-reconcile
 25 * * * * node /app/deploy/app/cron/call.mjs /api/cron/approval-expiry
+*/5 * * * * node /app/deploy/app/cron/call.mjs /api/cron/lead-nudge
 20 3 * * * node /app/deploy/app/cron/call.mjs /api/cron/notification-purge
 40 3 * * * node /app/deploy/app/cron/call.mjs /api/cron/local-agent-purge
 15 * * * * node /app/deploy/app/cron/call.mjs /api/cron/studio-sweep

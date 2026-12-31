@@ -119,7 +119,7 @@ async function cardsFor(supabase: SupabaseClient, refs: Array<{ approvalId: stri
 }
 
 export type ChannelSettleOutcome =
-  | { ok: true; decision: 'approve' | 'decline'; ran?: boolean; success?: boolean }
+  | { ok: true; decision: 'approve' | 'decline'; ran?: boolean; success?: boolean; /** The call's own words for how it went. */ said?: string }
   | { ok: false; code: string; error: string }
 
 /**
@@ -164,11 +164,11 @@ export async function settleApprovalFromChannel(
       { id: input.cardId, action: input.decision === 'approve' ? 'accept' : 'dismiss' },
       { ownerMemberId: input.memberId, actor: 'person', channel: input.channel },
     )
-    const body = (await res.json().catch(() => ({}))) as { error?: string; code?: string; success?: boolean; status?: string }
+    const body = (await res.json().catch(() => ({}))) as { error?: string; code?: string; success?: boolean; status?: string; said?: string }
     // The card route answers a card that isn't theirs with a bare 404.
     if (!res.ok) return { ok: false, code: body.code ?? (res.status === 404 ? 'NOT_FOUND' : `HTTP_${res.status}`), error: body.error ?? 'It could not be settled.' }
     return input.decision === 'approve'
-      ? { ok: true, decision: 'approve', ran: body.status === 'executed', success: body.success !== false }
+      ? { ok: true, decision: 'approve', ran: body.status === 'executed', success: body.success !== false, ...(body.said ? { said: body.said } : {}) }
       : { ok: true, decision: 'decline' }
   } catch (error) {
     return { ok: false, code: 'FAILED', error: error instanceof Error ? error.message : 'It could not be settled.' }
@@ -179,6 +179,7 @@ export async function settleApprovalFromChannel(
 export function settleLine(outcome: ChannelSettleOutcome): string {
   if (outcome.ok) {
     if (outcome.decision === 'decline') return 'Declined. Nothing ran.'
+    if (outcome.said) return outcome.said
     return outcome.success === false ? 'Approved, but it failed when it ran. The details are in Native Intelligence.' : 'Approved. It ran.'
   }
   switch (outcome.code) {

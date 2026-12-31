@@ -13,7 +13,7 @@ import { act } from 'react'
 const curtain = vi.hoisted(() => ({ begin: null as unknown as ReturnType<typeof vi.fn> }))
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }))
-vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
+vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 vi.mock('@/lib/platform', () => ({ isDesktopApp: () => false }))
 vi.mock('@/lib/workspace-fetch', () => ({
   setClientWorkspaceId: vi.fn(),

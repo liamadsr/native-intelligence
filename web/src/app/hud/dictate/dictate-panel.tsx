@@ -39,7 +39,8 @@
  */
 import { CAPTURE_LEVEL_GAIN, ComposerVoiceGlow } from '@/app/account/(dashboard)/chat/composer-voice-glow'
 import { BOT_GLASS_ENTER, BOT_GLASS_MUTED } from '@/components/agent-ui/glass'
-import { AgentBot, preloadAgentBot, type PointerFeed } from '@/components/bots/agent-bot'
+import { AgentOrb, warmAgentOrb } from '@/components/agent-orb/agent-orb'
+import { talkOrbState } from '@/components/agent-orb/orb-state'
 import { MetalRing } from '@/components/read-aloud/listen-metal'
 import { useDictation } from '@/hooks/use-dictation'
 import { useHudTheme } from '@/lib/hud-theme'
@@ -87,16 +88,6 @@ export const CIRCLE = 104
 /** The agent's face in the circle, px. */
 const FACE = 56
 
-/** The face follows the mouse over any app: the desktop sends where it is
- *  (the page can't see it, and the panel never has focus) while a face shows. */
-const followPointer: PointerFeed = (onPoint) => {
-  void tauriBridge.dictateWatchPointer(true)
-  const off = tauriBridge.onDictatePointer(onPoint)
-  return () => {
-    off()
-    void tauriBridge.dictateWatchPointer(false)
-  }
-}
 /** "As round as the box allows": CSS and metal-fx clamp it to half the shorter side. */
 const ROUND = 9999
 
@@ -390,8 +381,8 @@ export function DictatePanel() {
   useEffect(() => {
     // Load the vocabulary now, so the first words are corrected too.
     void primeVocabulary()
-    // The agent's face, ready before a hold first morphs into the circle: fetched then, it stalled the morph.
-    preloadAgentBot()
+    // The agent's orb, compiled before a hold first morphs into the circle, so it never stalls the morph.
+    warmAgentOrb(FACE)
     const offToggle = tauriBridge.onDictateToggle(({ run, action }) => {
       if (action === 'start' || action === 'start_agent') return start(run, action === 'start_agent')
       if (action === 'close') {
@@ -649,16 +640,12 @@ export function DictatePanel() {
             style={{ animation: `dictate-bloom ${MORPH_MS}ms cubic-bezier(0.22, 1, 0.36, 1) both` }}
           >
             <TalkRing state={ringState} level={ringState === 'speaking' ? speakingLevel : micLevel} />
-            {/* The agent's own face, as in the app, so you know who you're
-                talking to: hopping while it works, and looking at the mouse
-                wherever it is on the screen. */}
-            <AgentBot
-              state={ringState === 'thinking' ? 'working' : 'default'}
-              active
-              watched
+            {/* The agent itself, as in the app, so you know who you're talking
+                to: its eyes open as you talk, and it swells with its own voice. */}
+            <AgentOrb
+              state={talkOrbState(ringState)}
+              level={ringState === 'speaking' ? speakingLevel : micLevel}
               size={FACE}
-              pointer={followPointer}
-              className="relative"
             />
             {/* Only on hover: how to make it go. */}
             <span

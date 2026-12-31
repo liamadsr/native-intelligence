@@ -147,6 +147,8 @@ import { sealRunCredential } from '@/lib/chat/chat-run-credential'
 import { isDeviceToken } from '@/lib/device-tokens'
 import { decodeJwtSub } from '@/lib/supabase/server'
 import { DEFAULT_CONVERSATION_TITLE } from '@/lib/chat/chat-title'
+import { AGENT_NOT_SET_UP_MESSAGE, FREE_ACCOUNT_REASON, NEEDS_SEAT_MESSAGE } from '@/lib/billing/free-account'
+import { isFreeAccountUsage } from '@/lib/billing/free-account.server'
 import { renderConversationPrimer, renderHomePrimer } from '@/lib/chat/conversation-history'
 import { HomeThreadUnavailableError, UNDEFINED_COLUMN, ensureHomeThread } from '@/lib/chat/home-thread'
 import { ensureTeammateThread, findTeammateThread, resolveVisibleTeammate, type TeammateThread, type VisibleTeammate } from '@/lib/chat/teammate-chat'
@@ -224,7 +226,7 @@ export async function POST(request: NextRequest) {
   if (body.action === 'usage') {
     try {
       // The same opt-in as the mint: a free ChatGPT user's chat runs on their plan.
-      await checkUsageLimits(user.id, undefined, { chatgptPlan: true })
+      await checkUsageLimits(user.id, undefined, { chatgptPlan: true, ownAgent: 'main_messages' })
     } catch (err) {
       if (err instanceof Response) return err
       return serverError(err instanceof Error ? err.message : 'usage check failed')
@@ -258,9 +260,17 @@ export async function POST(request: NextRequest) {
     // It opts in to the ChatGPT free tier: the chat runs a free user on their
     // own plan (the spec routes it, chat-run-rebuild.ts), and the token says so
     // for the agent's spec-outage fallback (ChatRunTokenClaims.chatgptPlan).
+    //
+    // And to a free account whose messages go to its own Claude Code (746): the
+    // mint must then answer `handOver`, or it refuses (mintResponse). A token
+    // with no hand-over still reaches no model: the spec's own check, which
+    // doesn't opt in, refuses every turn.
     let chatgptPlan = false
+    let freeAccount = false
     try {
-      chatgptPlan = isChatGptPlanUsage(await checkUsageLimits(user.id, undefined, { chatgptPlan: true }))
+      const usage = await checkUsageLimits(user.id, undefined, { chatgptPlan: true, ownAgent: 'main_messages' })
+      chatgptPlan = isChatGptPlanUsage(usage)
+      freeAccount = isFreeAccountUsage(usage)
     } catch (err) {
       if (err instanceof Response) return err
       return serverError(err instanceof Error ? err.message : 'usage check failed')
@@ -290,6 +300,7 @@ export async function POST(request: NextRequest) {
         existing: !resolved.thread.created,
         wantHistory: body.wantHistory === true,
         chatgptPlan,
+        freeAccount,
       })
     }
 
@@ -409,6 +420,7 @@ export async function POST(request: NextRequest) {
       existing: home ? !home.created : owned !== null,
       wantHistory: body.wantHistory === true,
       chatgptPlan,
+      freeAccount,
     })
   }
 
@@ -556,6 +568,8 @@ async function mintResponse(
     wantHistory: boolean
     /** The caller's AI runs on their ChatGPT plan: signed into the token. */
     chatgptPlan?: boolean
+    /** A free account: only their own agent answers, in the home thread. Any other chat is refused. */
+    freeAccount?: boolean
   },
 ): Promise<Response> {
   // A demo workspace's visitor (migration 669) gets a chat token for the demo
@@ -597,6 +611,9 @@ async function mintResponse(
   // (the turn's reply lands there, and the chat shows it live); never a
   // teammate's, a focused or a persona's chat. Never fails the mint.
   const handOver = args.home && !args.teammateId && !args.focusArea && !args.agentId && !args.skillId ? await mintHandOver(supabase, userId, workspaceId) : false
+  if (args.freeAccount && !handOver) {
+    return NextResponse.json({ error: 'Usage limit exceeded', reason: FREE_ACCOUNT_REASON, message: args.home ? AGENT_NOT_SET_UP_MESSAGE : NEEDS_SEAT_MESSAGE }, { status: 429 })
+  }
 
   let historyPrimer: string | null = null
   if (args.wantHistory && args.existing) {

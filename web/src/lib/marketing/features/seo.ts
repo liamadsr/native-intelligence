@@ -12,6 +12,7 @@ export const seo: FeaturePage = {
     'Search work tends to sit apart from the rest of the company: a report someone pulls once a month, a list of fixes in a spreadsheet nobody owns. The findings rarely turn into tasks.',
     'The SEO area puts it next to everything else. An audit’s findings say what to fix and how, keyword lists sit beside the docs you write from them, and the assistant can answer “who ranks above us for this search?” in the same chat where you plan the work.',
   ],
+  demo: 'rankings',
   sections: [
     {
       id: 'audit',
@@ -83,7 +84,7 @@ export const seo: FeaturePage = {
     },
     {
       q: 'How much does it cost?',
-      a: 'Start with a 7-day free trial. The pricing page has the details.',
+      a: 'Search data comes with a paid plan. The rest of the workspace is free, with no card. The pricing page has the plans.',
     },
   ],
   related: ['studio', 'docs', 'agents'],

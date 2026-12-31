@@ -17,6 +17,7 @@ import {
 } from './question-steps'
 import { isDesktopApp } from '@/lib/platform'
 import { tauriBridge } from '@/lib/tauri-bridge'
+import { AgentConnect } from '@/components/agent-setup/connect'
 
 /** Set once a Mac's first onboarding has turned Auto-record on. */
 const AUTO_RECORD_DEFAULT_KEY = 'ni:auto-record-default-applied'
@@ -72,6 +73,8 @@ interface OnboardingData {
   userEmail: string | null
   userName: string | null
   avatarUrl: string | null
+  /** On a free account: no company research (our AI), and the last step sets up their own Claude Code. */
+  freeAccount?: boolean
 }
 
 // The wizard is a run of quick, all-optional question beats (SOURCE → MEETINGS
@@ -128,6 +131,7 @@ export const COMPLETE_INDEX = STEPS.length
  *   • primed, desktop shell, permissions unhandled  → permissions (never on web)
  *   • primed, research still working                → working (reattach the stream)
  *   • primed, research terminal/absent              → COMPLETE_INDEX (dashboard)
+ *   • primed, a free account                        → working (its agent's setup)
  *
  * `desktop` is a RUNTIME parameter, not durable state: the same member can
  * onboard from the browser one day and the desktop app the next, and the
@@ -156,6 +160,7 @@ export const COMPLETE_INDEX = STEPS.length
 export function resumeStepIndex(
   progress: OnboardingData['member']['onboardingProgress'],
   desktop = false,
+  freeAccount = false,
 ): number {
   const primed = progress.prime === true
   if (!primed) {
@@ -167,6 +172,8 @@ export function resumeStepIndex(
   if (desktop && progress.permissions !== true) {
     return STEPS.indexOf('permissions')
   }
+  // A free account's last step is setting up its agent, until they leave it.
+  if (freeAccount) return STEPS.indexOf('working')
   const research = progress.research
   if (research && !isTerminalResearch(research.status)) {
     return STEPS.indexOf('working')
@@ -256,6 +263,7 @@ export function OnboardingWizard() {
 function WizardBody({ initialData }: { initialData: OnboardingData }) {
   const [data] = useState<OnboardingData>(initialData)
   const [saving, setSaving] = useState(false)
+  const freeAccount = data.freeAccount === true
 
   // Resume from durable state on this component's FIRST render — the same render
   // at which the companion below consumes `initial`. A reload after prime lands
@@ -265,7 +273,7 @@ function WizardBody({ initialData }: { initialData: OnboardingData }) {
   const [currentStep, setCurrentStep] = useState(() =>
     // WizardBody only mounts client-side (after the shell's GET resolves), so
     // the Tauri-shell check is reliable here — never evaluated during SSR.
-    resumeStepIndex(initialProgress, isDesktopApp()),
+    resumeStepIndex(initialProgress, isDesktopApp(), initialData.freeAccount === true),
   )
 
   // True once PRIME is complete OR we rehydrated a member whose prime already
@@ -288,7 +296,7 @@ function WizardBody({ initialData }: { initialData: OnboardingData }) {
   // re-attaches straight to the durable run without a redundant kickoff POST.
   const companion = useResearchCompanion({
     initial: initialProgress.research ?? null,
-    enabled: primeComplete,
+    enabled: primeComplete && !freeAccount,
   })
 
   // New desktop users record meetings automatically (Liam, 2026-10-08: the
@@ -449,7 +457,7 @@ function WizardBody({ initialData }: { initialData: OnboardingData }) {
         // an email-confirmation link) can hit a transient 401 during token
         // rotation, and the primed kickoff must land BEFORE the companion's
         // idempotent unprimed one — the idempotent path ignores late priming.
-        for (let attempt = 0; attempt < 2; attempt++) {
+        for (let attempt = 0; attempt < 2 && !freeAccount; attempt++) {
           const res = await fetch('/api/account/onboarding/research', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', ...DOCUMENT_SCOPE_HEADERS },
@@ -491,7 +499,7 @@ function WizardBody({ initialData }: { initialData: OnboardingData }) {
         ),
       )
     },
-    [saving, saveProgress, posthog, initialProgress],
+    [saving, saveProgress, posthog, initialProgress, freeAccount],
   )
 
   // ── The single advance path (Working → dashboard) ──────────
@@ -571,6 +579,15 @@ function WizardBody({ initialData }: { initialData: OnboardingData }) {
   }, [data])
 
   const step = STEPS[currentStep]
+
+  if (freeAccount && step === 'working') {
+    return (
+      <div className="flex min-h-dvh flex-col bg-background text-foreground">
+        <div data-tauri-drag-region className="fixed inset-x-0 top-0 h-11" />
+        <AgentConnect onLeave={() => void advanceToDashboard()} />
+      </div>
+    )
+  }
 
   return (
     <div className="flex min-h-dvh flex-col bg-background text-foreground">

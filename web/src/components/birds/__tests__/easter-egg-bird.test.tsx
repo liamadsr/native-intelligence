@@ -5,14 +5,14 @@
  * Pinned:
  *  - away: nothing rendered, no listener, no timer;
  *  - here: one small labelled button in a fixed layer on body, the agent's
- *    bot (agent-bot.tsx; `bot-avatars` stubbed) perched on the main
+ *    orb (agent-orb.tsx, stubbed) perched on the main
  *    composer's top edge; a click sends it away (voice mode ends);
  *  - it leaves when voice mode ends;
- *  - hops: one timer at a time only while watched, none unwatched (the bot
- *    paused), none under reduced motion (it sits on the composer);
+ *  - hops: one timer at a time only while watched, none unwatched
+ *    (the orb stays alive), none under reduced motion (it sits on the composer);
  *  - a hop goes to another perch (the top bar, the column) and lands on its
  *    transition's end;
- *  - it works while the agent thinks, and idles otherwise.
+ *  - it shows what voice mode is doing: listening, thinking, speaking.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createRoot, type Root } from 'react-dom/client'
@@ -28,22 +28,15 @@ vi.mock('@/hooks/use-watched', () => ({
   },
 }))
 
-vi.mock('bot-avatars', async () => {
+vi.mock('@/components/agent-orb/agent-orb', async () => {
   const { createElement } = await import('react')
-  return {
-    BotAvatar: (p: Record<string, unknown>) =>
-      createElement('canvas', { 'data-stub-bot': p.type, 'data-state': p.state, 'data-paused': String(!!p.paused) }),
-  }
+  return { AgentOrb: (p: { state: string }) => createElement('span', { 'data-agent-orb': p.state }) }
 })
 
 /** ResizeObserver: what it watches, its callback, and whether it was let go. */
 const ro = vi.hoisted(() => ({ observed: [] as Element[], callbacks: [] as Array<() => void>, disconnects: 0 }))
 
-import { EasterEggBird, HOP_MIN_MS, HOP_SPREAD_MS, nextPerch, VOICE_BIRD_SIZE, VOICE_BOT_BURST_MS } from '../easter-egg-bird'
-import { DEFAULT_AGENT_LOOK, agentLookFeet } from '@/lib/bots/agent-look'
-import { __resetAgentLookForTests, saveAgentLook } from '@/lib/bots/agent-look-store'
-
-const FEET_Y = agentLookFeet(DEFAULT_AGENT_LOOK).y
+import { EasterEggBird, FEET, HOP_MIN_MS, HOP_SPREAD_MS, nextPerch, VOICE_BIRD_SIZE } from '../easter-egg-bird'
 import { VOICE_BIRD_EVENT, __resetVoiceBirdForTests, parseVoiceBirdDetail, reportMainVoice, toggleVoiceBird } from '../voice-bird'
 
 let container: HTMLDivElement
@@ -75,7 +68,7 @@ function setReducedMotion(on: boolean) {
 const layer = () => document.body.querySelector('[data-voice-bird]') as HTMLDivElement | null
 const bird = () => document.body.querySelector('button[aria-label="Voice bird: click to send it away"]') as HTMLButtonElement | null
 const translate = () => layer()!.style.transform
-const bot = () => document.body.querySelector('[data-voice-bird] canvas[data-stub-bot]') as HTMLCanvasElement | null
+const orb = () => document.body.querySelector<HTMLElement>('[data-voice-bird] [data-agent-orb]')
 
 async function mount() {
   await act(async () => root.render(h(EasterEggBird)))
@@ -83,18 +76,11 @@ async function mount() {
 
 async function hatch() {
   await act(async () => toggleVoiceBird({ canHatch: true }))
-  // The bot's renderer, fetched on its first mount.
-  await act(async () => {
-    for (let i = 0; i < 5; i++) await Promise.resolve()
-  })
 }
 
 beforeEach(() => {
   __resetVoiceBirdForTests()
   window.localStorage.clear()
-  __resetAgentLookForTests()
-  // The account takes every look saved (the profile PATCH).
-  vi.stubGlobal('fetch', async () => new Response('{"success":true}'))
   watch.on = true
   watch.calls = []
   ro.observed = []
@@ -162,24 +148,13 @@ describe('here', () => {
     expect(layer()!.style.width).toBe(`${VOICE_BIRD_SIZE}px`)
     // Feet on the composer's top edge (top 600, a hair in), within its width.
     const [, x, y] = translate().match(/translate3d\((-?\d+)px, (-?\d+)px/)!.map(Number)
-    expect(Math.abs(y + VOICE_BIRD_SIZE * FEET_Y - 605)).toBeLessThan(1)
+    expect(Math.abs(y + VOICE_BIRD_SIZE * FEET.y - 605)).toBeLessThan(1)
     expect(x).toBeGreaterThan(200)
     expect(x + VOICE_BIRD_SIZE).toBeLessThan(800)
     // Only the bird takes the pointer.
     expect(layer()!.className).toContain('pointer-events-none')
     expect(bird()!.className).toContain('pointer-events-auto')
-    // The agent's bot, moving while watched.
-    expect(bot()!.getAttribute('data-stub-bot')).toBe(DEFAULT_AGENT_LOOK.type)
-    expect(bot()!.getAttribute('data-paused')).toBe('false')
-  })
-
-  it('stands on its look’s own base: another shape, other feet', async () => {
-    await mount()
-    await hatch()
-    await act(async () => void (await saveAgentLook({ ...DEFAULT_AGENT_LOOK, type: 'pill' })))
-    const [, , y] = translate().match(/translate3d\((-?\d+)px, (-?\d+)px/)!.map(Number)
-    expect(Math.abs(y + VOICE_BIRD_SIZE * agentLookFeet({ type: 'pill' }).y - 605)).toBeLessThan(1)
-    expect(bot()!.getAttribute('data-stub-bot')).toBe('pill')
+    expect(orb()!.dataset.agentOrb).toBe('listening')
   })
 
   it('a click sends it away and ends voice mode', async () => {
@@ -214,19 +189,19 @@ describe('here', () => {
     await act(async () => ro.callbacks.at(-1)!())
     expect(translate()).not.toBe(before)
     const [, , y] = translate().match(/translate3d\((-?\d+)px, (-?\d+)px/)!.map(Number)
-    expect(Math.abs(y + VOICE_BIRD_SIZE * FEET_Y - 405)).toBeLessThan(1)
+    expect(Math.abs(y + VOICE_BIRD_SIZE * FEET.y - 405)).toBeLessThan(1)
     await act(async () => reportMainVoice(false, null))
     expect(ro.disconnects).toBeGreaterThan(0)
   })
 
-  it('reacts to voice mode: at work while the agent thinks, idle while it listens or speaks', async () => {
+  it('shows what voice mode is doing: listening, thinking, speaking', async () => {
     await mount()
     await hatch()
-    expect(bot()!.getAttribute('data-state')).toBe('default')
+    expect(orb()!.dataset.agentOrb).toBe('listening')
     await act(async () => reportMainVoice(true, 'thinking'))
-    expect(bot()!.getAttribute('data-state')).toBe('working')
+    expect(orb()!.dataset.agentOrb).toBe('working')
     await act(async () => reportMainVoice(true, 'speaking'))
-    expect(bot()!.getAttribute('data-state')).toBe('default')
+    expect(orb()!.dataset.agentOrb).toBe('speaking')
   })
 })
 
@@ -246,23 +221,18 @@ describe('hops', () => {
       layer()!.dispatchEvent(ev)
     })
     expect(layer()!.hasAttribute('data-flying')).toBe(false)
-    // The bot's short burst for the hop it made (agent-bot.tsx), then still.
-    expect(bot()!.getAttribute('data-paused')).toBe('false')
-    await act(async () => vi.advanceTimersByTime(VOICE_BOT_BURST_MS))
-    expect(bot()!.getAttribute('data-paused')).toBe('true')
     // The next hop comes on its own timer: another perch.
     const was = layer()!.dataset.perch
     await act(async () => vi.advanceTimersByTime(HOP_MIN_MS + HOP_SPREAD_MS))
     expect(layer()!.dataset.perch).not.toBe(was)
   })
 
-  it('unwatched: no timer, the bot paused', async () => {
+  it('unwatched: no timer, so no hops', async () => {
     watch.on = false
     vi.useFakeTimers()
     await mount()
     await hatch()
     expect(vi.getTimerCount()).toBe(0)
-    expect(bot()!.getAttribute('data-paused')).toBe('true')
     await act(async () => vi.advanceTimersByTime(60_000))
     expect(layer()!.dataset.perch).toBe('composer')
   })

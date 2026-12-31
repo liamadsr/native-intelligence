@@ -149,14 +149,21 @@ const HELD: NowSpecResult = { section: null, held: true }
 export async function nowForChatSpec(
   supabase: SupabaseClient,
   claims: Pick<ChatRunTokenClaims, 'conversationId' | 'workspaceId' | 'userId' | 'server' | 'guestId' | 'homeTurnReason'>,
-  args: { timeZone: string | null | PromiseLike<string | null> },
+  args: {
+    timeZone: string | null | PromiseLike<string | null>
+    /** The turn is read by an agent that holds no earlier copy (the person's own coding agent): sent where another turn would hold it, and never outside the home thread. */
+    always?: boolean
+  },
 ): Promise<NowSpecResult> {
   // A guest's own agent never holds the owner's note (its spec is guest-spec.ts; this fails closed).
   if (claims.guestId !== undefined) return NONE
+  // A channel thread other people read (a team chat, a Slack channel) never gets
+  // the note, whoever answers there; not knowing which it is counts as one.
+  const always = args.always === true && (claims.server !== 'channel_turn' || (await inHomeThread(supabase, claims)) === true)
   // The person's own turn, and the check-in in its own fresh session (Slice
   // 2): read and send. A check-in's session is new every time, so a failed
   // read holds the key there too (its first turn simply goes without it).
-  if (claims.server === undefined || isCheckInClaims(claims)) {
+  if (always || claims.server === undefined || isCheckInClaims(claims)) {
     const load = await loadNowSection(supabase, { workspaceId: claims.workspaceId, userId: claims.userId, timeZone: args.timeZone })
     if (!load.ok) {
       console.warn('[chat-spec] now section held:', load.error)
@@ -166,7 +173,7 @@ export async function nowForChatSpec(
   }
   // A channel turn runs in the home thread (a text, a Slack DM) or in its own
   // conversation (a Slack channel thread): held only in the home thread.
-  if (claims.server === 'channel_turn') return (await inHomeThread(supabase, claims)) === false ? NONE : HELD
+  if (claims.server === 'channel_turn') return args.always ? NONE : (await inHomeThread(supabase, claims)) === false ? NONE : HELD
   // Every other home turn runs only in the home thread (serverTurnConversationOk);
   // idle compaction sends no turn. Held either way.
   return HELD

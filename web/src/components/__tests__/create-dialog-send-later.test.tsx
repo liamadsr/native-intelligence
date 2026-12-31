@@ -19,7 +19,7 @@ import { act, createElement as h, useEffect } from 'react'
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 const toasts = vi.hoisted(() => ({ fn: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }) }))
-vi.mock('sonner', () => ({ toast: toasts.fn }))
+vi.mock('@/lib/toast', () => ({ toast: toasts.fn }))
 vi.mock('@/app/account/teams-context', () => ({ useTeams: () => ({ teams: [] }) }))
 vi.mock('@/lib/labels/use-scoped-labels', () => ({ useScopedLabels: () => ({ labels: [] }) }))
 vi.mock('@/lib/chat-cards/open-card', () => ({ openTarget: vi.fn() }))

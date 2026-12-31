@@ -29,9 +29,10 @@
  *            (for-you-column-panel.tsx), and stay mounted while the panel is
  *            closed or on its sections.
  */
-import { useMemo, type CSSProperties } from 'react'
+import { useEffect, useMemo, type CSSProperties } from 'react'
 import { useOptionalAgentWorkShared, type AgentWorkShared } from '@/components/work/agent-work-provider'
 import { forYouColumnEntries, isCodingEntry, type ColumnEntry } from '@/lib/bots/for-you-column'
+import { forYouDoubles, NO_DOUBLES, type ForYouDoubles } from '@/lib/inbox/for-you-doubles'
 import type { AgentDraft } from '@/lib/email/agent-drafts'
 import { lazyComponent } from '@/lib/lazy-component'
 import { useAgentDrafts } from '@/hooks/use-agent-drafts'
@@ -76,12 +77,24 @@ export function useForYouEntries(): readonly ColumnEntry[] {
 
 /**
  * The Code view's For you: a coding agent's work waiting on your review
- * (isCodingEntry), newest first. Its count is the Code tab's dot
- * (composer-code-controls.tsx) and, on Code, the top bar's For you button's.
+ * (isCodingEntry), newest first. Its count is, on Code, the top bar's For you button's.
  * No drafts: an email draft is never coding work.
  */
 export function useCodeForYouEntries(): readonly ColumnEntry[] {
   return useColumnEntries(NO_DRAFTS, isCodingEntry)
+}
+
+/** The work For you has shown this session (forYouDoubles). */
+const seenWork = new Set<string>()
+
+/** What Incoming leaves out for being in For you (lib/inbox/for-you-doubles.ts); nothing while `on` is false (the floating layout). */
+export function useForYouDoubles(on: boolean): ForYouDoubles {
+  const entries = useForYouEntries()
+  const open = useOptionalAgentWorkShared()?.work.rows ?? null
+  useEffect(() => {
+    if (on) for (const e of entries) if (e.kind === 'review') seenWork.add(e.row.id)
+  }, [on, entries])
+  return useMemo(() => (on ? forYouDoubles(entries, seenWork, open) : NO_DOUBLES), [on, entries, open])
 }
 
 /**

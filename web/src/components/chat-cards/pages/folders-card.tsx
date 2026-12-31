@@ -42,7 +42,7 @@ import {
 } from '@/lib/drive/folders'
 import { selectDriveRows, toDriveRows, type DriveItemRow } from '@/lib/drive/folder-view'
 import { usePagePlace, type PageCardProps } from './page-card'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import { openAttachmentById } from '@/components/files/global-file-viewer'
 import { uploadAttachments } from '@/lib/attachments/upload-client'
 import { dragHasFiles, filesFromTransfer } from '@/lib/attachments/dropped-files'

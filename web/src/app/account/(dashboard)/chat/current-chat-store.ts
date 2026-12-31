@@ -30,7 +30,7 @@
  *
  * A plain module. Flat cost: a few values, one cached object, its listeners.
  */
-import { closeFrontCards } from '@/components/chat-cards/front-card'
+import { showChat } from '@/components/chat-cards/front-card'
 import { getClientWorkspaceId } from '@/lib/workspace-fetch'
 import { closeCodeChanges, setPanelChatKind } from '../side-panels/side-panel-store'
 import { getCodeView, selectCodeChat, subscribeCodeView } from './code-chat-live'
@@ -58,6 +58,8 @@ export function chatKey(chat: CurrentChat): string {
 let onCode = false
 /** A reply of the agent's finished while the person was on another chat. */
 let agentUnseen = false
+/** How many times it was moved to a chat (currentChatMoves). */
+let moves = 0
 const listeners = new Set<() => void>()
 let cache: { onCode: boolean; selected: string | null; chat: CurrentChat } = { onCode: false, selected: null, chat: AGENT }
 
@@ -113,8 +115,10 @@ export interface CurrentChatFrom {
 
 function apply(next: CurrentChat, opts: CurrentChatFrom, save = true): void {
   const was = getCurrentChat()
+  // Put back by a load or a workspace (keepCards), or a new chat becoming real as it is sent: not a move.
+  if (!opts.keepCards && !(opts.from === 'composer' && was.kind === 'code-new' && next.kind === 'code')) moves++
   // A coding chat draws where the thread stands: a full-screen card would cover it.
-  if (next.kind !== 'agent' && !opts.keepCards) closeFrontCards()
+  if (next.kind !== 'agent' && !opts.keepCards) showChat()
   if (next.kind !== 'agent') selectCodeChat(next.kind === 'code' ? next.sessionId : null)
   const nextOnCode = next.kind !== 'agent'
   if (next.kind === 'agent' && agentUnseen) agentUnseen = false
@@ -132,6 +136,11 @@ export function getCurrentChat(): CurrentChat {
   const selected = getCodeView().selected
   if (cache.onCode !== onCode || cache.selected !== selected) cache = { onCode, selected, chat: currentChatOf(onCode, selected) }
   return cache.chat
+}
+
+/** Counts the moves to a chat, for the window's Back and Forward (lib/navigation/app-trail.ts): a chat put back is not one. */
+export function currentChatMoves(): number {
+  return moves
 }
 
 export function currentChatKind(): CurrentChatKind {

@@ -30,7 +30,8 @@ import {
   User,
   Users,
 } from 'lucide-react'
-import { toast } from 'sonner'
+import { saysNoAi } from '@/lib/no-ai'
+import { toast } from '@/lib/toast'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -98,11 +99,6 @@ export interface EditorForm {
    */
   base_agent_config: Record<string, unknown>
   /**
-   * A NEW agent's bot ("Give it a bot", bots-v3 Phase 6): a character's id or a
-   * built bot's. Sent on create only; saving makes the agent's teammate.
-   */
-  bot_character: string | null
-  /**
    * Skills only: the area whose pack loads this skill ("Use it whenever I work
    * on …", src/lib/packs/registry.ts). '' for none.
    */
@@ -128,7 +124,6 @@ export function defaultForm(category: LibraryCategory): EditorForm {
     always_cite_sources: true,
     context_rules: [''],
     base_agent_config: {},
-    bot_character: null,
     area: '',
   }
 }
@@ -169,7 +164,6 @@ export function formFromRow(item: LibraryRow): EditorForm {
     // Preserve the full config so buildSubmitBody can re-emit keys the form
     // doesn't manage (preconditions, output_contract on forked system skills).
     base_agent_config: cfg,
-    bot_character: null,
     area: isAreaKey(item.area) ? item.area : '',
   }
 }
@@ -241,11 +235,6 @@ export function buildSubmitBody(form: EditorForm, isEditMode: boolean): Record<s
     agentConfig.context_rules = form.context_rules.filter((r) => r.trim())
   }
   body.agent_config = agentConfig
-  // "Give it a bot": a new agent's teammate wears this face (the route makes it).
-  // A personal agent has none: its bot would be on a team everyone sees.
-  if (!isEditMode && form.category === 'agent' && form.visibility !== 'personal' && form.bot_character) {
-    body.bot_character = form.bot_character
-  }
   return body
 }
 
@@ -646,13 +635,16 @@ export function EditorDialog({
           prompt: form.system_prompt,
         }),
       })
-      if (!res.ok) throw new Error('request failed')
+      if (!res.ok) {
+        const refused = (await res.json().catch(() => null)) as { error?: string } | null
+        throw new Error(refused?.error ?? 'request failed')
+      }
       const data = (await res.json()) as { description?: string }
       const description = (data?.description ?? '').trim()
       if (!description) throw new Error('empty description')
       setForm((f) => ({ ...f, description }))
-    } catch {
-      toast.error("Couldn't suggest a description. Try again.")
+    } catch (err) {
+      if (!saysNoAi(err)) toast.error("Couldn't suggest a description. Try again.")
     } finally {
       setSuggesting(false)
     }

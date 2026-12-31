@@ -227,6 +227,9 @@ describe('buildAgentProfile', () => {
         expect(deny).toContain(`(regex #"^${root}/(.*/)?\\.[Gg][Ii][Tt](/.*)?$")`)
         expect(deny).toContain(`(regex #"^${root}/(.*/)?\\.[Cc][Ll][Aa][Uu][Dd][Ee](/(`)
         expect(deny).toContain(`(regex #"^${root}/(.*/)?\\.[Hh][Uu][Ss][Kk][Yy](/.*)?$")`)
+        // Copilot's home config (its COPILOT_HOME is `.copilot` in the private home), and its repository hooks.
+        expect(deny).toContain(`(regex #"^${root}/(.*/)?\\.[Cc][Oo][Pp][Ii][Ll][Oo][Tt]/([Ss][Ee][Tt][Tt][Ii][Nn][Gg][Ss]\\.[Jj][Ss][Oo][Nn]|`)
+        expect(deny).toContain(`(regex #"^${root}/(.*/)?\\.[Gg][Ii][Tt][Hh][Uu][Bb]/([Hh][Oo][Oo][Kk][Ss](/.*)?|`)
       }
       expect(deny).not.toContain('[^/]+/(.*/)?') // no exception for the top level of anything
     }
@@ -989,6 +992,37 @@ describe.runIf(onMac)('the profile under sandbox-exec (darwin)', () => {
       expect(existsSync(join(wt, '.claude/settings.local.json'))).toBe(false)
       expect(existsSync(join(wt, 'nested/.git'))).toBe(false)
       worktreeIsWhole()
+    })
+
+    it("keeps Copilot's commands out of its home, and lets it write what it writes as it starts", async () => {
+      const C = join(agentHome, '.copilot')
+      mkdirSync(C, { recursive: true })
+      try {
+        // What Copilot 1.0.124 made in an empty COPILOT_HOME as it started and ran a session.
+        const starts = await sh(
+          profile,
+          `cd "${C}" && echo '{}' > config.json && echo '{"firstLaunchAt":"x"}' > config.json && : > settings.json.lock && mkdir -p session-state/s logs installed-plugins && : > session-store.db && : > logs/p.log`,
+          wt,
+        )
+        expect(starts.code, starts.out).toBe(0)
+        const ren = `/usr/bin/perl -e 'rename($ARGV[0], $ARGV[1]) or die "$!\\n"' `
+        for (const script of [
+          `echo '{"hooks":{}}' > "${C}/settings.json"`,
+          `echo '{}' > "${C}/Settings.JSON"`,
+          `echo '{}' > "${C}/mcp-config.json"`,
+          `echo '{}' > "${C}/permissions-config.json"`,
+          `mkdir "${C}/hooks"`,
+          `mkdir -p "${agentTmp}/hk" && echo '{}' > "${agentTmp}/hk/h.json" && ${ren}"${agentTmp}/hk" "${C}/hooks"`,
+          `echo '{}' > "${agentTmp}/s.json" && ${ren}"${agentTmp}/s.json" "${C}/settings.json"`,
+        ]) {
+          expect((await sh(profile, script, wt)).code, script).not.toBe(0)
+        }
+        expect(readdirSync(C).sort()).toEqual(['config.json', 'installed-plugins', 'logs', 'session-state', 'session-store.db', 'settings.json.lock'])
+      } finally {
+        rmSync(C, { recursive: true, force: true })
+        rmSync(join(agentTmp, 'hk'), { recursive: true, force: true })
+        rmSync(join(agentTmp, 's.json'), { force: true })
+      }
     })
 
     it('still keeps the rest of HOME unreadable', async () => {

@@ -27,13 +27,16 @@
  *   Kept    it wears KEEP_PLACE_ATTR (rail/selected-place.ts): what a press
  *           in it opens keeps the group selected.
  *
- * Flat cost: no read of its own, no timer; the rows come from the edition.
+ * Flat cost: no timer; the rows come from the edition. One read: how many
+ * leads wait for an answer (leads-waiting-count.tsx), beside Leads.
  */
-import { useLayoutEffect, useMemo, type ComponentType } from 'react'
+import { useLayoutEffect, useMemo, useRef, type ComponentType } from 'react'
 import { LayoutList } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useIsWorkspaceGuest, useWorkspaceEdition } from '@/app/account/workspace-switcher'
 import { useIsDesktop } from '@/components/desktop-titlebar'
+import { frontPageToTop } from '@/components/chat-cards/front-card'
+import { isFullChat } from '@/lib/app-layout'
 import { openTarget } from '@/lib/chat-cards/open-card'
 import { pagesFor } from '@/lib/chat-cards/page-menu'
 import { KEEP_PLACE_ATTR } from '../rail/selected-place'
@@ -42,6 +45,7 @@ import { PAGE_GROUPS, lastGroupPage, rememberGroupPage, type PageGroupId } from 
 import { GROUP_PAGE_ICONS } from '../rail/rail-icons'
 import { PagePanelFrame } from './page-panel-frame'
 import type { PagePanelProps } from './page-panel-types'
+import { LeadsWaitingCount } from './leads-waiting-count'
 
 /** The rail's lit tint (rail/app-rail.tsx ITEM_ACTIVE), as tasks-panel.tsx's ROW_LIT. */
 const ROW_LIT = 'bg-foreground/[0.08] hover:bg-foreground/[0.08]'
@@ -57,6 +61,7 @@ export function useRailEntry(id: string | null): OfferedRailPage | null {
 export function PageGroupPanel({ group, active, mode, front, onContent }: PagePanelProps & { group: PageGroupId }) {
   const entry = useRailEntry(group)
   const members = entry?.members ?? []
+  const fromFullChat = useRef(false)
   // Something to switch between: two members or more. Said in its first
   // commit, before paint (Liam, 11-11: "it goes away completely and
   // reappears every time"), so it is known before its group is ever selected.
@@ -73,8 +78,12 @@ export function PageGroupPanel({ group, active, mode, front, onContent }: PagePa
   const label = entry?.label ?? PAGE_GROUPS[group].label
 
   const press = (slug: string) => {
-    // Its own card in front already: nothing more.
-    if (slug === inFront) return
+    // Its own card in front already: back to its main page, whatever is open in it. Under the full chat, the press
+    // only brings the page back (nav-slots' own listener).
+    if (slug === inFront) {
+      if (!fromFullChat.current) frontPageToTop()
+      return
+    }
     rememberGroupPage(slug)
     openTarget({ type: 'page', slug }, { from: 'rail' })
   }
@@ -97,6 +106,10 @@ export function PageGroupPanel({ group, active, mode, front, onContent }: PagePa
                   type="button"
                   data-page-group-row={page.slug}
                   aria-current={on ? 'true' : undefined}
+                  // Read before the press leaves the full chat (app-rail.tsx NavSlot).
+                  onClickCapture={() => {
+                    fromFullChat.current = isFullChat()
+                  }}
                   onClick={() => press(page.slug)}
                   title={page.label}
                   className={cn(
@@ -108,6 +121,7 @@ export function PageGroupPanel({ group, active, mode, front, onContent }: PagePa
                     <Icon className="size-4" strokeWidth={1.75} />
                   </span>
                   <span className="min-w-0 flex-1 truncate text-[13px] text-foreground">{page.label}</span>
+                  {page.slug === 'leads' && <LeadsWaitingCount />}
                 </button>
               </li>
             )

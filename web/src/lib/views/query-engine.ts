@@ -25,6 +25,7 @@ import {
 import { resolveMemberIdsForUser } from '@/lib/workspace'
 import { toIlikeSearchTerm } from '@/lib/crm/ilike-search-term'
 import { inChunks } from '@/lib/supabase/paging'
+import { TASK_ABOUT_RELATION } from '@/lib/entities/task-about-relation'
 import type {
   ViewEntityType,
   ViewFilter,
@@ -218,7 +219,7 @@ const FLOW_VIEW_SELECT = `
   trigger_type, trigger_config, actions,
   created_by, created_at, updated_at, ai_team_member_id,
   team:team!team_id(id, name),
-  bot:ai_team_member_id(id, name, bot_character),
+  bot:ai_team_member_id(id, name),
   flow_run:flow_run(status, response_status_code, error_message, fired_at, duration_ms)
 `
 
@@ -469,6 +470,8 @@ function buildUnfencedEntityQuery(
       throw new Error('Library views use the agents and skills endpoints')
     case 'github_pr':
       throw new Error('Pull requests are read from GitHub by the Reviews page (/api/account/github/reviews)')
+    case 'lead':
+      throw new Error('Leads are read by the Leads page (/api/account/leads)')
     case 'drive_item':
       throw new Error("A folder's rows are read by the Folders page (/api/account/folders)")
     case 'team':
@@ -770,6 +773,7 @@ const JUNCTION_FIELDS: Record<ViewEntityType, string[]> = {
   agent: [],
   skill: [],
   github_pr: [],
+  lead: [],
   action: ['labels'],
   capture: ['labels'],
   contact: [],
@@ -830,6 +834,7 @@ const ARRAY_FIELDS: Record<ViewEntityType, string[]> = {
   agent: [],
   skill: [],
   github_pr: [],
+  lead: [],
   action: [],
   capture: [],
   contact: ['tags', 'prospect_list_ids'],
@@ -997,6 +1002,13 @@ export async function applyFilters(
     // Virtual field: status_type maps to workflow_state.category → status_id
     if (field === 'status_type' && supabase && workspaceId) {
       await applyStatusTypeFilter(query, supabase, workspaceId, operator, value)
+      continue
+    }
+
+    // An action list's fixed scope "about this deal or row" (a row's Actions tab): the tasks linked to it
+    // (entities/task-about.ts). Absent from FILTERABLE_FIELDS: never a user pick.
+    if (entityType === 'action' && field === 'about_row_id') {
+      await applyAboutRowFilter(query, operator, value, supabase, primaryScopeId(workspaceId))
       continue
     }
 
@@ -1642,6 +1654,34 @@ function applyCustomCurrencyFilter(
  * negation on a synthetic scope field. Failing closed also keeps sentinel
  * strings away from the uuid `id` column (22P02).
  */
+async function applyAboutRowFilter(
+  query: ReturnType<typeof buildEntityQuery>,
+  operator: FilterOperator,
+  value: unknown,
+  supabase?: SupabaseClient,
+  workspaceId?: string,
+) {
+  // Fails CLOSED: a scope that can't be read is no rows, never every row.
+  if (operator !== 'is' || typeof value !== 'string' || !value || isNoMatchValue(value) || !supabase || !workspaceId) throw new NoMatchSignal()
+  const { data, error } = await supabase
+    .from('entity_link')
+    .select('source_id')
+    .eq('workspace_id', workspaceId)
+    .eq('source_type', 'action')
+    .eq('target_type', 'data_row')
+    .eq('target_id', value)
+    .eq('relation', TASK_ABOUT_RELATION)
+    .order('created_at', { ascending: false })
+    .limit(ABOUT_ROW_ACTIONS)
+  if (error) throw new Error(error.message)
+  const ids = [...new Set(((data ?? []) as { source_id: string }[]).map((r) => r.source_id))]
+  if (ids.length === 0) throw new NoMatchSignal()
+  query.in('id', ids)
+}
+
+/** The most tasks one row's Actions tab reads (their ids go in the query's URL). */
+const ABOUT_ROW_ACTIONS = 300
+
 async function applyEnrolledContactFilter(
   query: ReturnType<typeof buildEntityQuery>,
   operator: FilterOperator,

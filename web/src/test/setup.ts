@@ -18,6 +18,10 @@ vi.mock('node:dns/promises', async (importOriginal) => ({
 // clients have no is_demo_workspace(). A test about a demo workspace sets its own answer;
 // one about the real read passes null.
 beforeEach(() => {
+  // Nobody is on a free account (migration 746): the check sits in front of every
+  // model call. By its symbol (free-account.server.ts): importing that module here
+  // would load the Supabase client before a test can mock it.
+  ;(globalThis as Record<symbol, unknown>)[Symbol.for('ni.freeAccountLookupForTests')] = () => false
   setDemoWorkspaceLookupForTests(() => false)
   // And nobody is a demo workspace's visitor (the fence in front of every
   // workspace request, src/lib/api-auth.ts).

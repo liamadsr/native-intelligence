@@ -12,11 +12,8 @@ import {
   validateSlug,
 } from '@/lib/library/queries'
 import type { LibraryCategory } from '@/lib/types/library'
-import { BOT_CHARACTER_ORDER, isBotCharacterType } from '@/lib/bots/teammate-faces'
 import {
-  PERSONAL_AGENT_BOT_ERROR,
   PERSONAL_WITH_BOTS_ERROR,
-  agentBotFace,
   agentGetsABot,
   agentInUseMessage,
   makeAgentTeammate,
@@ -34,7 +31,6 @@ import {
   toolCategoriesUpdateSchema,
 } from '@/lib/ai/tools/library'
 import { agentSkillConfig, validateToolCategories } from '@/lib/flows/skill-tool-profile'
-import { AGENT_FACE_RESERVED_ERROR, agentFaceRefused } from '@/lib/bots/agent-face'
 
 /**
  * MCP tools for managing Skills, Agents, and Meeting Types over the wire.
@@ -480,7 +476,7 @@ export function registerLibraryTools(
 
   server.tool(
     'ni_create_agent',
-    'Create a new Agent in the active workspace. Defaults to visibility="personal". Agents do NOT use slugs (they\'re selected by ID from the live-capture picker). A shared agent (visibility "workspace" or "public") always gets its teammate, made with it (a full teammate for a workspace owner, admin or team lead, otherwise one that speaks for the agent and takes no assignments), on bot_character or, without one, the first character nobody in the workspace has. A personal agent has no teammate.',
+    'Create a new Agent in the active workspace. Defaults to visibility="personal". Agents do NOT use slugs (they\'re selected by ID from the live-capture picker). A shared agent (visibility "workspace" or "public") always gets its teammate, made with it (a full teammate for a workspace owner, admin or team lead, otherwise one that speaks for the agent and takes no assignments). A personal agent has no teammate.',
     {
       name: z.string().describe('Display name, e.g. "Sales Coach".'),
       description: z.string().optional().describe('Short one-liner explaining what this Agent listens for and does.'),
@@ -489,25 +485,11 @@ export function registerLibraryTools(
       color: z.string().optional(),
       model: z.string().optional().describe('Optional LLM model override.'),
       visibility: VisibilitySchema,
-      bot_character: z
-        .string()
-        .optional()
-        .describe(
-          `Its teammate's character: one of ${BOT_CHARACTER_ORDER.join(', ')}, or a built character's id. Omit for the first free one. Only for a shared agent.`,
-        ),
     },
-    async ({ name, description, system_prompt, icon, color, model, visibility, bot_character }) => {
+    async ({ name, description, system_prompt, icon, color, model, visibility }) => {
       if (await publishDenied(visibility)) return fail(PUBLISH_ROLE_ERROR, 'PUBLISH_FORBIDDEN')
       const trimmedName = name.trim()
       if (!trimmedName) return fail('Name is required', 'INVALID_NAME')
-      if (bot_character !== undefined && !isBotCharacterType(bot_character)) {
-        return fail('bot_character must be one of the characters, or a built character\'s id', 'INVALID_BOT_CHARACTER')
-      }
-      // One face: the assistant's own face is never a new agent's bot's.
-      if (agentFaceRefused(bot_character)) return fail(AGENT_FACE_RESERVED_ERROR, 'INVALID_BOT_CHARACTER')
-      if (bot_character !== undefined && (visibility || 'personal') === 'personal') {
-        return fail(PERSONAL_AGENT_BOT_ERROR, 'PERSONAL_AGENT_BOT')
-      }
 
       const insert: Record<string, unknown> = {
         workspace_id: workspaceId,
@@ -536,7 +518,6 @@ export function registerLibraryTools(
           workspaceId,
           userId,
           agent: { id: data.id, name: data.name ?? trimmedName },
-          character: await agentBotFace(supabase, workspaceId, bot_character),
         })
         if ('error' in made) return ok({ agent: data, bot_error: made.error })
         return ok({

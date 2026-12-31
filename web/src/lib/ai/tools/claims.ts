@@ -1,5 +1,7 @@
 import { attachClaimProvenance } from '@/lib/ai/claim-provenance'
 import { embed } from '@/lib/ai/embeddings'
+import { embedQueryText } from '@/lib/ai/embed-query'
+import { isFreeAccountError } from '@/lib/billing/free-account.server'
 import { inngest } from '@/lib/inngest/client'
 import { NOW_KEY } from '@/lib/now/now-stamp'
 import {
@@ -1352,7 +1354,8 @@ export function createClaimTools(
         until,
       }) => {
         try {
-          const embedding = await embed(query, userId)
+          const embedding = await embedQueryText(query, userId)
+          if (!embedding) return { success: false, error: 'Searching facts by meaning is not part of a free account. Use find: it matches words, facts included.' }
           // Resolve the temporal window against claim.event_at (source event
           // time). NULL bounds → unbounded.
           const eventAfter = resolveSince(since)
@@ -1541,6 +1544,8 @@ export function createClaimTools(
             embedding: `[${embedding.join(',')}]`,
           })
         } catch (embedErr) {
+          // A free account has no search by meaning: nothing went wrong.
+          if (!isFreeAccountError(embedErr))
           return {
             success: true,
             claim,
@@ -1735,6 +1740,8 @@ export function createClaimTools(
             embedding: `[${embedding.join(',')}]`,
           })
         } catch (embedErr) {
+          // A free account has no search by meaning: nothing went wrong.
+          if (!isFreeAccountError(embedErr))
           // Surface the failure (mirrors create_claim): the replacement claim
           // exists and is confirmed, but without a chunk it won't appear in
           // semantic search until re-embedded — the caller should know.
@@ -1953,6 +1960,20 @@ export function createClaimTools(
           if (docError) return { success: false, error: docError.message }
           if ((doc as { kind?: unknown } | null)?.kind === NOW_KEY) {
             return { success: false, error: "That is the person's Now file: it isn't ingested into the knowledge graph. Ingest what its lines point at instead." }
+          }
+        }
+
+        // A file on a table's row is its table's readers' (664); a claim taken from it would be everyone's.
+        if (source_type === 'attachment' && source_id) {
+          const { data: file, error: fileError } = await supabase
+            .from('attachments')
+            .select('data_row_id')
+            .eq('id', source_id)
+            .eq('workspace_id', targetWorkspaceId)
+            .maybeSingle()
+          if (fileError) return { success: false, error: fileError.message }
+          if ((file as { data_row_id?: unknown } | null)?.data_row_id) {
+            return { success: false, error: "That file belongs to a deal or a table's row, so it stays with the people who can open it: it isn't ingested into the knowledge graph." }
           }
         }
 

@@ -31,7 +31,7 @@ function world() {
   ])
   db.seed('team', ['ws-own', 'ws-invited', 'ws-handed-over'].map((w) => ({ id: `team-${w}`, workspace_id: w, is_private: false, created_at: '2026-01-01' })))
   db.seed('ai_team_member', ['ws-own', 'ws-invited', 'ws-handed-over'].map((w) => ({
-    id: `captures-${w}`, workspace_id: w, team_id: `team-${w}`, name: 'Captures', is_system: true, system_key: 'captures', bot_character: 'triage',
+    id: `captures-${w}`, workspace_id: w, team_id: `team-${w}`, name: 'Captures', is_system: true, system_key: 'captures',
   })))
   return db
 }

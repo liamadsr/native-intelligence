@@ -12,14 +12,14 @@
  *
  * One face (always-on-agent §2c): an area face's page is the agent's, so an
  * ask for one (an old link, a notice, a deep link) opens its workspace's
- * Assistant's page instead (agent-face.ts agentTeammateIdFor).
+ * Assistant's page instead (agent-teammate.ts agentTeammateIdFor).
  */
 import { useEffect, useRef } from 'react'
 import { useAgentWorkShared } from '@/components/work/agent-work-provider'
 import { openTarget } from '@/lib/chat-cards/open-card'
 import { OPEN_TEAMMATE_CHAT_EVENT, setTeammateChatUser } from '@/lib/bots/teammate-chat-tab'
 import { isWorkItemId } from '@/lib/work/item-id'
-import { agentTeammateIdFor } from '@/lib/bots/agent-face'
+import { agentTeammateIdFor } from '@/lib/bots/agent-teammate'
 
 /** An item's title on the page, at most. */
 const ITEM_TITLE_MAX = 120

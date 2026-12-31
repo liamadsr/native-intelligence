@@ -2,13 +2,11 @@ import { createClient } from '@/lib/supabase/server'
 import { getServiceClient } from '@/lib/supabase/service'
 import { getCurrentWorkspaceId } from '@/lib/workspace'
 import { apiError, badRequest, forbidden, notFound } from '@/lib/api-errors'
-import { isBotCharacterType } from '@/lib/bots/teammate-faces'
 import { parseVoice } from '@/lib/bots/voice-id'
 import { MAX_PINNED_SKILLS, botKindOf, botRule, kindAllows, personaKindOf, skillsRouteFor, FIELD_REASONS } from '@/lib/agents/editable-fields'
 import { isInvalidSkill, isTooManySkills, replaceBotSkills, skillsOnJoining } from '@/lib/agents/agent-bots'
 import { PERSONAL_AGENT_BOT_ERROR } from '@/lib/library/agent-bot'
 import { NextResponse, type NextRequest } from 'next/server'
-import { AGENT_FACE_RESERVED_ERROR, agentFaceRefused } from '@/lib/bots/agent-face'
 
 /**
  * Edit / remove a single AI team member. Writes are gated by RLS (workspace
@@ -16,14 +14,11 @@ import { AGENT_FACE_RESERVED_ERROR, agentFaceRefused } from '@/lib/bots/agent-fa
  * workspace, matching the human-members route convention.
  *
  * Two editors save here: the Teams panel's "Edit AI teammate" dialog and the
- * one agent editor's "This bot" (bots-v4 B1). The fields: name, face
- * (`bot_character`, migration 294), voice (`voice`, migration 308: one of the
- * desktop's voice ids, or null for Automatic; bots-v4 B2), team (`team_id`),
- * the persona it's built on ("Make a copy for this bot" points it at a copy)
- * and, for a system teammate only, its skills. Any face goes on any teammate,
- * system ones included, and a face worn by another teammate is allowed (the
- * picker warns; docs/plans/bot-characters.md, "Step 3"). So is a voice another
- * bot chose (the editor says who). A voice is checked for its shape only:
+ * one agent editor's "This bot" (bots-v4 B1). The fields: name, voice
+ * (`voice`, migration 308: one of the desktop's voice ids, or null for
+ * Automatic; bots-v4 B2), team (`team_id`), the persona it's built on ("Make a
+ * copy for this bot" points it at a copy) and, for a system teammate only, its
+ * skills. A voice another bot chose is allowed (the editor says who). A voice is checked for its shape only:
  * which voices there are is each desktop's to say.
  *
  * What each kind of bot may change is editable-fields.ts's:
@@ -36,7 +31,7 @@ import { AGENT_FACE_RESERVED_ERROR, agentFaceRefused } from '@/lib/bots/agent-fa
  *     shared by every bot on it (decision 11): PUT /api/account/agents/[id]/skills
  *     under the persona's rule, so this route refuses them (409). A full
  *     teammate moved onto an agent that has other bots takes their list.
- *   - an agent's work bot speaks for its agent: its name, face and place on
+ *   - an agent's work bot speaks for its agent: its name and place on
  *     its team are the agent author's, or an owner's or admin's (botRule),
  *     not every team lead's.
  *
@@ -82,10 +77,7 @@ export async function PATCH(
   const { id: teamId, aiMemberId } = await params
   const body = await request.json()
 
-  if ('bot_character' in body && !isBotCharacterType(body.bot_character)) {
-    return badRequest('bot_character must be one of the characters', { field: 'bot_character' })
-  }
-  // A bot's voice is its own, like its face (decision 11): one voice id, or null for Automatic.
+  // A bot's voice is its own (decision 11): one voice id, or null for Automatic.
   const voice = 'voice' in body ? parseVoice(body.voice) : null
   if (voice && !voice.ok) return badRequest(voice.error, { field: 'voice' })
 
@@ -102,7 +94,7 @@ export async function PATCH(
   }
 
   // A system teammate (row 4) stands for a built-in loop: its agent is fixed
-  // (the database refuses the rebind too, migration 283). Name, avatar, face,
+  // (the database refuses the rebind too, migration 283). Name, avatar,
   // role on the team and skills stay editable.
   const { data: target } = await supabase
     .from('ai_team_member')
@@ -111,10 +103,6 @@ export async function PATCH(
     .eq('team_id', teamId)
     .maybeSingle()
   if (!target) return notFound('AI teammate not found')
-  // One face: the assistant's own face is the workspace's Assistant's alone.
-  if ('bot_character' in body && agentFaceRefused(body.bot_character, target)) {
-    return badRequest(AGENT_FACE_RESERVED_ERROR, { field: 'bot_character' })
-  }
   if (target.is_system && body.agent_recipe_id) {
     return NextResponse.json(
       { error: 'A system teammate’s agent cannot be changed', code: 'SYSTEM_TEAMMATE' },
@@ -255,7 +243,6 @@ export async function PATCH(
   if (body.team_role && ['lead', 'member'].includes(body.team_role)) {
     updates.team_role = body.team_role
   }
-  if ('bot_character' in body) updates.bot_character = body.bot_character
   // Not one of the limits columns (migration 305): whoever may manage the
   // teammate sets it, as its face, under the same RLS write below.
   if (voice?.ok) updates.voice = voice.voice

@@ -10,6 +10,7 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
 import {
+  ASKED_QUERY,
   PULL_QUERY,
   SEARCH_QUERY,
   buildSearchQuery,
@@ -27,7 +28,11 @@ import {
 
 const API = 'https://api.github.com'
 const TIMEOUT_MS = 12_000
-export const PAGE_SIZE = 50
+/** Open ones carry more to read (whether they merge, their comments), so fewer than GitHub allows; closed ones come 20 at a time. */
+export const OPEN_PAGE_SIZE = 30
+export const CLOSED_PAGE_SIZE = 20
+/** The most pages the open ones are read to, for the left column's dot. */
+const MAX_OPEN_PAGES = 5
 
 /** Why a GitHub call gave nothing: no token or a refused one, a rate limit, not found, or GitHub's own trouble. */
 export type GithubFailure = 'not_connected' | 'unauthorized' | 'rate_limited' | 'not_found' | 'unavailable'
@@ -92,16 +97,37 @@ export async function searchReviews(
   after: string | null,
   fetchImpl: FetchImpl = fetch,
 ): Promise<ReviewsPage> {
-  const data = await graphql(token, SEARCH_QUERY, { q: buildSearchQuery(filters), first: PAGE_SIZE, after }, fetchImpl)
+  const withAsked = filters.state !== 'closed'
+  const first = filters.state === 'closed' ? CLOSED_PAGE_SIZE : OPEN_PAGE_SIZE
+  const data = await graphql(token, SEARCH_QUERY, { q: buildSearchQuery(filters), first, after, askedQ: ASKED_QUERY, withAsked }, fetchImpl)
   const viewer = (data.viewer ?? {}) as { login?: unknown; databaseId?: unknown }
   const search = (data.search ?? {}) as { issueCount?: unknown; pageInfo?: { hasNextPage?: unknown; endCursor?: unknown }; nodes?: unknown[] }
-  const prs = (Array.isArray(search.nodes) ? search.nodes : []).map(normalizePr).filter((p): p is ReviewPr => !!p)
+  const login = typeof viewer.login === 'string' ? viewer.login : null
+  const askedNodes = ((data.asked ?? {}) as { nodes?: unknown }).nodes
+  const asked = new Set((Array.isArray(askedNodes) ? askedNodes : []).map((n) => (n as { id?: unknown } | null)?.id))
+  const prs = (Array.isArray(search.nodes) ? search.nodes : [])
+    .map((n) => normalizePr(n, login))
+    .filter((p): p is ReviewPr => !!p)
+    .map((p) => (asked.has(p.id) ? { ...p, reviewAsked: true } : p))
   return {
-    viewer: { login: typeof viewer.login === 'string' ? viewer.login : null, id: typeof viewer.databaseId === 'number' ? viewer.databaseId : null },
+    viewer: { login, id: typeof viewer.databaseId === 'number' ? viewer.databaseId : null },
     total: typeof search.issueCount === 'number' ? search.issueCount : prs.length,
     prs,
     cursor: search.pageInfo?.hasNextPage === true && typeof search.pageInfo.endCursor === 'string' ? search.pageInfo.endCursor : null,
   }
+}
+
+/** Every open pull request with the person's name on it, as the page opens on (the left column's dot reads them). */
+export async function readOpenReviews(token: string, fetchImpl: FetchImpl = fetch): Promise<ReviewPr[]> {
+  const out = new Map<string, ReviewPr>()
+  let after: string | null = null
+  for (let page = 0; page < MAX_OPEN_PAGES; page++) {
+    const read: ReviewsPage = await searchReviews(token, { section: 'any', state: 'open', sort: 'updated' }, after, fetchImpl)
+    for (const pr of read.prs) out.set(pr.id, pr)
+    after = read.cursor
+    if (!after) break
+  }
+  return [...out.values()]
 }
 
 export interface ReviewPull {
@@ -119,7 +145,8 @@ function splitRepo(repo: string): { owner: string; name: string } {
 export async function readPull(token: string, repo: string, number: number, fetchImpl: FetchImpl = fetch): Promise<ReviewPull> {
   const data = await graphql(token, PULL_QUERY, { ...splitRepo(repo), number }, fetchImpl)
   const raw = ((data.repository ?? {}) as { pullRequest?: unknown }).pullRequest
-  const pr = normalizePr(raw)
+  const login = ((data.viewer ?? {}) as { login?: unknown }).login
+  const pr = normalizePr(raw, typeof login === 'string' ? login : null)
   if (!pr) throw new GithubError('not_found')
   const body = typeof (raw as { body?: unknown }).body === 'string' ? ((raw as { body: string }).body) : ''
   return { pr, body, checks: normalizeChecks(raw) }

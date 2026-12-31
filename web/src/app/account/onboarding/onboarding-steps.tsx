@@ -15,7 +15,6 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ThinkingOrb } from 'thinking-orbs'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
   ArrowRight,
@@ -27,9 +26,10 @@ import {
   Sparkles,
   Target,
 } from 'lucide-react'
-import { OrbLoader } from '@/components/ui/loader'
+import { AgentOrb } from '@/components/agent-orb/agent-orb'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { Mark } from '@/components/logo'
 import { hasDownload } from '@/lib/app-download'
 import { isDesktopApp } from '@/lib/platform'
 import { ActivityIcon } from './research-companion'
@@ -124,11 +124,7 @@ export function PrimeStep({
         animate={{ scale: 1, opacity: 1 }}
         transition={{ type: 'spring', duration: 0.6 }}
       >
-        <img
-          src="/brand/ni-mark.png"
-          alt="Native Intelligence"
-          className="h-12 w-12 brightness-0 dark:invert"
-        />
+        <Mark className="h-12" />
       </motion.div>
 
       <motion.h1
@@ -388,7 +384,7 @@ export function WorkingStep({
           }
           className="absolute inset-0 rounded-full border-2 border-dashed border-foreground/15"
         />
-        <OrbLoader state="working" size="sm" />
+        <AgentOrb state="working" size={40} />
       </motion.div>
 
       <div className="mt-6 flex h-8 items-center justify-center">
@@ -426,7 +422,8 @@ export function WorkingStep({
       >
         <div
           ref={listRef}
-          className="max-h-[46vh] space-y-2.5 overflow-y-auto"
+          // The box clips, so it reaches past its rows: room for the orb's light.
+          className="-m-2 max-h-[46vh] space-y-2.5 overflow-y-auto p-2"
         >
           {/* Ghost plan — always present; each row crossfades to live once its
               phase begins. `settled` when a later phase has started (or research
@@ -459,7 +456,7 @@ export function WorkingStep({
                           animate={{ opacity: 1 }}
                           transition={{ duration: 0.2 }}
                         >
-                          <ThinkingOrb state="working" size={20} theme="auto" />
+                          <AgentOrb state="working" />
                         </motion.span>
                       ) : (
                         // Ghost: hollow, dashed indicator before its phase starts.
@@ -504,7 +501,7 @@ export function WorkingStep({
                     >
                       <span className="flex h-5 w-5 shrink-0 items-center justify-center">
                         {current ? (
-                          <ThinkingOrb state="working" size={20} theme="auto" />
+                          <AgentOrb state="working" />
                         ) : (
                           <Check className="h-4 w-4 text-foreground" />
                         )}
@@ -580,11 +577,7 @@ export function DesktopDownloadTile() {
     >
       <div className="flex items-center gap-4">
         <div className="flex h-14 w-14 items-center justify-center rounded-xl bg-muted">
-          <img
-            src="/brand/ni-mark.png"
-            alt="Native Intelligence"
-            className="h-8 w-8 brightness-0 dark:invert"
-          />
+          <Mark className="h-8" />
         </div>
         <div className="text-left">
           <div className="font-semibold">Native Intelligence for macOS</div>

@@ -19,9 +19,8 @@
  */
 
 import { motion, AnimatePresence } from 'framer-motion'
-import { ThinkingOrb } from 'thinking-orbs'
 import { Globe, Search, Activity, FileText, Building2 } from 'lucide-react'
-import { OrbLoader } from '@/components/ui/loader'
+import { AgentOrb } from '@/components/agent-orb/agent-orb'
 import type { ResearchActivity, ResearchCompanion } from './use-research-companion'
 
 // ─── Icon per activity kind ──────────────────────────────────
@@ -77,7 +76,7 @@ export function ResearchLiveStrip({
           className={`mx-auto flex w-full max-w-sm items-center gap-2.5 rounded-lg border bg-card/60 px-3 py-2 text-left ${className}`}
         >
           <div className="relative flex h-5 w-5 shrink-0 items-center justify-center">
-            <ThinkingOrb state="working" size={20} theme="auto" />
+            <AgentOrb state="working" />
           </div>
           <div className="min-w-0 flex-1">
             <AnimatePresence mode="wait">
@@ -154,7 +153,7 @@ export function ResearchBriefCard({
         className="mt-8 w-full max-w-sm rounded-xl border bg-card p-5 text-left"
       >
         <div className="flex items-center gap-2">
-          <ThinkingOrb state="working" size={20} theme="auto" />
+          <AgentOrb state="working" />
           <h3 className="text-sm font-semibold">Getting to know you</h3>
         </div>
         <p className="mt-1.5 flex items-center gap-1.5 text-xs leading-relaxed text-muted-foreground">
@@ -185,7 +184,7 @@ export function ResearchBriefCard({
       className="mt-8 w-full max-w-sm rounded-xl border bg-card p-5 text-left"
     >
       <div className="flex items-center gap-2">
-        <OrbLoader state="working" size="sm" />
+        <AgentOrb state="done" />
         <h3 className="text-sm font-semibold">While you were setting up…</h3>
       </div>
       <div className="mt-2.5 space-y-2">

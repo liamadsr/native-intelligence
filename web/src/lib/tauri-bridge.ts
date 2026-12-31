@@ -644,6 +644,9 @@ export interface LocalAgentRun {
 export interface LocalAgentStatus {
   available: boolean;
   reason: string | null;
+  /** The person turned agents off on this Mac (its app menu, "Turn Off Agents
+   *  on This Mac"). Absent: they are on, or a desktop that doesn't say. */
+  off?: boolean;
   node: string | null;
   agentDir: string | null;
   /** `.output/server/index.mjs` exists (the agent was built). */
@@ -930,6 +933,7 @@ export function toLocalAgentStatus(raw: unknown): LocalAgentStatus | null {
   return {
     available: r.available,
     reason: nonEmptyString(r.reason),
+    ...(r.off === true ? { off: true } : {}),
     node: nonEmptyString(r.node),
     agentDir: nonEmptyString(r.agentDir),
     built: r.built === true,
@@ -2769,27 +2773,6 @@ export const tauriBridge = {
     }
   },
 
-  /** Follow the pointer for the panel (the agent's face in the circle looks at it), or stop. */
-  dictateWatchPointer: async (on: boolean): Promise<void> => {
-    if (!isDesktopApp()) return;
-    try {
-      await invoke<void>("dictate_watch_pointer", { on });
-    } catch {
-      /* an older desktop: the face looks ahead */
-    }
-  },
-
-  /** `dictate://pointer`: the pointer in the panel page's own CSS px, while watched. */
-  onDictatePointer: (cb: (x: number, y: number) => void): (() => void) => {
-    if (!isDesktopApp()) return () => {};
-    return listenScoped((gate) =>
-      listen<{ x: number; y: number }>("dictate://pointer", gate((p) => {
-        if (!p || typeof p.x !== "number" || typeof p.y !== "number") return;
-        cb(p.x, p.y);
-      })),
-    );
-  },
-
   /** `dictate://toggle`, for the dictation panel. */
   onDictateToggle: (cb: (payload: DictateTogglePayload) => void): (() => void) => {
     if (!isDesktopApp()) return () => {};
@@ -3157,6 +3140,11 @@ export const tauriBridge = {
   onStartCaptureFromEvent: (cb: (event: TrayCalendarEvent) => void) =>
     listen<TrayCalendarEvent>("start-capture-from-event", cb),
 
+  /** Listen for a click on an agent's row in the menu bar ("Claude Code is
+   *  working in …"): the job's id, which is its session's. */
+  onTrayAgentClicked: (cb: (event: { jobId?: unknown } | null) => void) =>
+    listen<{ jobId?: unknown } | null>("tray-agent-clicked", cb),
+
   /**
    * Save bytes to disk via the native save panel. The WKWebView has no
    * download handler, so anchor `download` clicks are silently dropped —
@@ -3322,6 +3310,11 @@ export const tauriBridge = {
       "notification-clicked",
       cb,
     ),
+
+  /** A mouse's side button that reached the Mac app as a swipe: Back or Forward
+   *  for the window it was for, once a press (desktop history_swipe.rs). */
+  onHistoryNav: (cb: (direction: "back" | "forward") => void) =>
+    listenOnThisWindow<"back" | "forward">("ni-history-nav", cb),
 
   /** Tell Rust this webview's click listener is registered so it can flush any
    *  clicks buffered during startup (mirrors the agent-HUD ready handshake). */

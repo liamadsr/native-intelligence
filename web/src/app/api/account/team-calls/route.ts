@@ -47,6 +47,7 @@ import { endCall, getCall, openRings, requestRingTimers, ringMembers, startCall,
 import { callsUnreachable, joinAnswer, joinsListenOnly, memberIn, notesViewOf, readyRoom, teamCallsUnavailable } from '@/lib/team-calls/routes'
 import { teamCallFeatures } from '@/lib/team-calls/egress'
 import { setNotes } from '@/lib/team-calls/notes-store'
+import { closedToFreeAccount } from '@/lib/billing/free-account.server'
 import { newCallTakesNotes } from '@/lib/team-calls/notes'
 import { liveRingPushDeps, pushRings } from '@/lib/team-calls/ring-push'
 import type { SupabaseClient } from '@supabase/supabase-js'
@@ -126,7 +127,7 @@ export async function POST(request: NextRequest) {
     }
     const features = teamCallFeatures()
     let notes = notesViewOf(null)
-    if (started.created && newCallTakesNotes(features, input.notes)) {
+    if (started.created && newCallTakesNotes(features, input.notes) && !(await closedToFreeAccount(auth.user.id, 'call transcription'))) {
       try {
         const on = await setNotes(auth.supabase, started.callId, true)
         // The recorder's notes (src/lib/team-calls/recorder.ts): no capture yet. The recorder's

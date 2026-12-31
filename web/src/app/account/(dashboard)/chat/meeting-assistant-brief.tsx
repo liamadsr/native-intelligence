@@ -23,6 +23,7 @@
  */
 import { useMemo, useState } from 'react'
 import { Headphones } from 'lucide-react'
+import { unlessShown } from '@/lib/no-ai'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { useMeetingAgentOn } from '@/hooks/use-meeting-agent-on'
@@ -137,7 +138,7 @@ function BriefEditor({ calendarEventId, startsAt, captureId }: { calendarEventId
               setBusy(true)
               try {
                 const r = await post(false, stage.brief)
-                setStage(r.ok ? { at: 'sent' } : { at: 'editing', error: r.body?.error ?? 'It wasn’t sent. Try again.' })
+                setStage(r.ok ? { at: 'sent' } : { at: 'editing', error: unlessShown(r.body?.error ?? 'It wasn’t sent. Try again.') })
               } catch {
                 setStage({ at: 'editing', error: 'It wasn’t sent. Try again.' })
               } finally {
@@ -199,7 +200,7 @@ function BriefEditor({ calendarEventId, startsAt, captureId }: { calendarEventId
             setBusy(true)
             try {
               const r = await post(true, parsed.brief)
-              setStage(r.ok && r.body?.card ? { at: 'review', card: r.body.card, brief: parsed.brief } : { at: 'editing', error: r.body?.error ?? 'It couldn’t be checked. Try again.' })
+              setStage(r.ok && r.body?.card ? { at: 'review', card: r.body.card, brief: parsed.brief } : { at: 'editing', error: unlessShown(r.body?.error ?? 'It couldn’t be checked. Try again.') })
             } catch {
               setStage({ at: 'editing', error: 'It couldn’t be checked. Try again.' })
             } finally {

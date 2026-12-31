@@ -17,6 +17,8 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { callerDisplayName } from '@/lib/calls/caller'
 import { firstName } from '@/lib/calls/live-session'
 import { hangUpLiveCall, liveApiKey } from '@/lib/calls/live-api'
+import { NEEDS_SEAT_MESSAGE } from '@/lib/billing/free-account'
+import { lacksPaidSeat } from '@/lib/billing/free-account.server'
 import { inngest } from '@/lib/inngest/client'
 import { normalizeEventId, normalizeStartsAt } from '@/lib/meetings/meeting-goal'
 import { accountUrl, twilioRest } from '@/lib/twilio/rest'
@@ -35,7 +37,7 @@ export interface MeetingScheduledData {
   startsAt: string
 }
 
-export type SendFailure = 'off' | 'bad_meeting' | 'over' | 'no_dial_in' | 'bad_brief' | 'empty_brief' | 'no_name' | 'busy' | 'error'
+export type SendFailure = 'off' | 'bad_meeting' | 'over' | 'no_dial_in' | 'bad_brief' | 'empty_brief' | 'no_name' | 'busy' | 'needs_seat' | 'error'
 
 export type SendRefusal = { ok: false; reason: SendFailure; message: string }
 export type SendResult = { ok: true; attendance: MeetingAttendance } | SendRefusal
@@ -57,6 +59,8 @@ export interface SendDeps {
   env?: Record<string, string | undefined>
   now?: () => Date
   displayName?: typeof callerDisplayName
+  /** Whether the person has no paid seat (lib/billing/free-account.server): the call costs money no trial cap sees. */
+  lacksSeat?: typeof lacksPaidSeat
   send?: (event: { name: string; data: unknown; id?: string }) => Promise<unknown>
 }
 
@@ -83,6 +87,7 @@ export interface CheckedSend {
  */
 export async function checkSend(svc: SupabaseClient, input: SendInput, deps: SendDeps = {}): Promise<{ ok: true; checked: CheckedSend } | SendRefusal> {
   if (!meetingAgentOn(deps.env ?? process.env)) return fail('off', 'Sending your assistant to meetings is not turned on yet.')
+  if (await (deps.lacksSeat ?? lacksPaidSeat)(input.userId)) return fail('needs_seat', NEEDS_SEAT_MESSAGE)
   const now = (deps.now ?? (() => new Date()))()
   const eventId = normalizeEventId(input.calendarEventId)
   const startsAt = normalizeStartsAt(input.startsAt)

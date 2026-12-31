@@ -140,11 +140,18 @@ case "$role" in
     # `next start` builds each request's URL from the address it listens on
     # (https://0.0.0.0:3000/...), and a route that redirects with
     # `new URL(path, request.url)` would send the browser there. With this, Next takes
-    # the public host the proxy passes on instead (web/patches/next+16.1.1.patch).
+    # the public host the proxy passes on instead (web/patches/next+16.1.7.patch).
     export NI_REQUEST_URL_FROM_HOST=1
     # The live calls' markers (web/src/lib/calls/in-flight.ts, read by ../drain.sh):
     # one left by a process that died is not a call, and would hold a roll-out.
     rm -rf /tmp/ni-live-calls
+    # Before it listens: a page this container serves may ask the one it replaces for
+    # its files, and the proxy then answers from the shared folder. Without the folder
+    # web still works as it did, so a failure is said and does not stop the start.
+    if [ "$role" = web ]; then
+      node "$DEPLOY/keep-static.mjs" \
+        || echo "entrypoint: WARNING: could not keep this build's static files for the proxy; pages may miss their styles during a roll-out" >&2
+    fi
     echo "entrypoint: $role on :$PORT, agents at $built"
     remember_role "$role"
     cd "$WEB"

@@ -10,7 +10,7 @@ import * as React from 'react'
 import { act } from 'react'
 import { makeStore, mountRoot, stubFetch } from './page-card-harness'
 
-vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
+vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 
 const CAMPAIGN = { id: 'c1', name: 'Launch week', status: 'active', channels: [], tags: [], objective: null, description: null, starts_on: null, ends_on: null, owner_member_id: null, metadata: {}, sequence_id: null, audience: null, rolling: false, recipe: null, launched_at: null, launched_by: null, refreshed_at: null, stats: {}, created_at: '', updated_at: '' }
 const listed: Array<{ entityType: string; onItemSelect: (id: string, title: string, e?: unknown, item?: Record<string, unknown>) => void }> = []

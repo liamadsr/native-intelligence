@@ -5,6 +5,7 @@
 import { describe, it, expect } from 'vitest'
 import type { UIMessage } from '@ai-sdk/react'
 import { messageReplyMetadata } from '@/lib/chat/message-reply'
+import { FIVE_BULLETS, LEAD, QUESTION } from '@/lib/chat/__tests__/long-reply-samples'
 import { REPLY_HOOK_PX, repliedBubbleIndex, replyCopyFor, replyHookPlacement } from '../reply-link'
 
 const said = (id: string, ...texts: string[]): UIMessage =>
@@ -35,6 +36,15 @@ describe('replyCopyFor', () => {
     const turn = said('t', 'One.', 'Two.')
     expect(replyCopyFor(answering('u', 't', 'One. Two.'), drawn(turn))).toBe('One.\n\nTwo.')
     expect(replyCopyFor(answering('u', 't', 'Three.', { part: true }), drawn(turn))).toBeNull()
+  })
+  it('an old quote of a first line or a question whose reply is one bubble now: still found, and only its own words copied', () => {
+    const turn = said('t', 'Looking.', FIVE_BULLETS)
+    for (const quote of [LEAD, QUESTION]) {
+      expect(repliedBubbleIndex(turn, { quote, part: true })).toBe(1)
+      expect(replyCopyFor(answering('u', 't', quote, { part: true }), drawn(turn))).toBe(quote)
+    }
+    // Any other opening of a bubble, cut as a quote is.
+    expect(repliedBubbleIndex(turn, { quote: `${LEAD.slice(0, 20)}…`, part: true })).toBe(1)
   })
   it('the person’s own message too', () => {
     const own = { id: 'o', role: 'user', parts: [{ type: 'text', text: 'which account?' }] } as UIMessage

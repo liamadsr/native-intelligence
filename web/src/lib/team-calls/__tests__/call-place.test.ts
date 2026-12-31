@@ -8,11 +8,8 @@ import {
   CALL_DOCK_W_VAR,
   CALL_DOCK_WIDTH_PX,
   CALL_PLACE_ATTR,
-  CALL_SHEET_CONTROLS_PX,
-  CALL_TOAST_B_VAR,
   callPlace,
   callReserve,
-  callToastLift,
   writeCallPlace,
 } from '../call-place'
 
@@ -35,12 +32,6 @@ describe('where the call sits', () => {
     expect(callReserve('band')).toEqual({ right: 0, bottom: CALL_BAND_PX })
     expect(callReserve('sheet')).toEqual({ right: 0, bottom: 0 })
   })
-
-  it('lifts the toasts over the bar and over the sheet’s controls, not beside the column', () => {
-    expect(callToastLift('band')).toBe(CALL_BAND_PX)
-    expect(callToastLift('sheet')).toBe(CALL_SHEET_CONTROLS_PX)
-    expect(callToastLift('side')).toBe(0)
-  })
 })
 
 describe('what it says on <html>', () => {
@@ -58,7 +49,6 @@ describe('what it says on <html>', () => {
     expect(html().hasAttribute(CALL_DOCK_ATTR)).toBe(false)
     expect(html().style.getPropertyValue(CALL_DOCK_W_VAR)).toBe('0px')
     expect(html().style.getPropertyValue(CALL_DOCK_B_VAR)).toBe(`${CALL_BAND_PX}px`)
-    expect(html().style.getPropertyValue(CALL_TOAST_B_VAR)).toBe(`${CALL_BAND_PX}px`)
   })
 
   it('leaves nothing behind when the call is gone', () => {
@@ -68,6 +58,5 @@ describe('what it says on <html>', () => {
     expect(html().hasAttribute(CALL_DOCK_ATTR)).toBe(false)
     expect(html().style.getPropertyValue(CALL_DOCK_W_VAR)).toBe('')
     expect(html().style.getPropertyValue(CALL_DOCK_B_VAR)).toBe('')
-    expect(html().style.getPropertyValue(CALL_TOAST_B_VAR)).toBe('')
   })
 })

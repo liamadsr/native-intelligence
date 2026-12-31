@@ -60,6 +60,7 @@ vi.mock('@/components/ui/resizable', () => ({
   ResizableHandle: () => null,
 }))
 vi.mock('@/components/views/hooks/use-view', () => ({
+  useViewResults: () => ({ data: [], loading: false, hasMore: false, loadMore: () => {}, refetch: () => {} }),
   useView: () => ({ views: [], activeViewId: null, activeView: null, setActiveViewId: () => {}, createView: () => {}, updateView: () => {}, deleteView: () => {}, duplicateView: () => {} }),
   useViewConfig: () => ({ config: { filters: [] }, updateConfig: () => {}, isDirty: false, overrides: null, saveOverrides: () => {}, discardOverrides: () => {} }),
 }))
@@ -289,6 +290,17 @@ describe('keys act once', () => {
     expect(q('[data-page] [data-detail]')?.getAttribute('data-detail')).toBe('p1')
   })
 
+  it('E in a card is used up: the inbox’s list around it never settles the next email with the same press', async () => {
+    await mount(cardOf({}, { fullScreen: true }), { page: false, fullScreen: true })
+    act(() => lists.card?.onThreadSelect(T('c1')))
+    const seen: boolean[] = []
+    const around = (e: KeyboardEvent) => seen.push(e.defaultPrevented)
+    container.addEventListener('keydown', around)
+    key(q('[data-card]')!, 'e')
+    container.removeEventListener('keydown', around)
+    expect(seen).toEqual([true])
+  })
+
   it('a full-screen card never takes the page’s keys: from the page (or the body) the page acts', async () => {
     await mount(cardOf({}, { fullScreen: true }), { fullScreen: true })
     act(() => {
@@ -303,6 +315,23 @@ describe('keys act once', () => {
     key(document.body, 'j')
     expect(q('[data-page] [data-detail]')?.getAttribute('data-detail')).toBe('p3')
     expect(q('[data-card] [data-detail]')?.getAttribute('data-detail')).toBe('c1')
+  })
+
+  it('with nothing focused, Esc closes the thread of the Mail page in front, and only that; an open menu takes it first', async () => {
+    await mount(cardOf({}, { fullScreen: true }), { page: false, fullScreen: true })
+    act(() => lists.card?.onThreadsLoaded?.([T('c1'), T('c2')]))
+    act(() => lists.card?.onThreadSelect(T('c1')))
+    const menu = document.createElement('div')
+    menu.setAttribute('role', 'menu')
+    menu.setAttribute('data-state', 'open')
+    document.body.append(menu)
+    key(document.body, 'Escape')
+    expect(q('[data-card] [data-detail]')).not.toBeNull()
+    menu.remove()
+    key(document.body, 'j')
+    expect(q('[data-card] [data-detail]')?.getAttribute('data-detail')).toBe('c1')
+    key(document.body, 'Escape')
+    expect(q('[data-card] [data-detail]')).toBeNull()
   })
 
   it('the Mail page keeps its keys while a card of another kind is full screen', async () => {

@@ -110,6 +110,8 @@ export const NOTICE_EVENT_KIND: Readonly<Record<string, AgentEventKind>> = {
   cycle_started: 'activity',
   reminder: 'reminder.due',
   contact_followup_due: 'contact.followup_due',
+  lead_new: 'activity',
+  lead_waiting: 'activity',
   workspace_merged: 'activity',
 }
 

@@ -14,7 +14,8 @@
  *
  * THE SUM IS SHOWN AS IT COMES OUT. The apps' prices are their vendors'
  * published list prices (lib/marketing/replace-apps.ts, each with the page it
- * was read from and the day it was read), ours is the pricing page's, and
+ * was read from and the day it was read), ours is the lowest paid plan's, as the pricing page has it (none is shown
+ * when the plans can't be read), and
  * when the apps picked cost less than we do the last row says so in the same
  * place it would have shown a saving.
  *
@@ -39,7 +40,9 @@ import {
   SiNotion,
 } from '@icons-pack/react-simple-icons'
 import { SlackIcon } from '@/components/brand-icons'
-import { DEFAULT_SELECTION, NI_PRICE_PER_SEAT, PRICES_READ_ON, REPLACED_APPS, stackCost } from '@/lib/marketing/replace-apps'
+import { usePlans } from '@/hooks/use-plans'
+import { lowestMonthly, money } from '@/lib/billing/plans'
+import { DEFAULT_SELECTION, PRICES_READ_ON, REPLACED_APPS, stackCost } from '@/lib/marketing/replace-apps'
 
 const dollars = (n: number) => `$${Math.round(n).toLocaleString('en-US')}`
 const cents = (n: number) => `$${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
@@ -77,10 +80,12 @@ function LedgerRow({ label, value, unit, strong = false, children }: { label: Re
   )
 }
 
-export function StackCalculator() {
-  const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set(DEFAULT_SELECTION))
+/** `opening`: what is ticked at first. `note`: the small print under the sum, in place of its own. */
+export function StackCalculator({ opening = DEFAULT_SELECTION, note }: { opening?: readonly string[]; note?: React.ReactNode }) {
+  const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set(opening))
   const [seats, setSeats] = useState(5)
-  const cost = useMemo(() => stackCost(selected, seats), [selected, seats])
+  const ours = lowestMonthly(usePlans())
+  const cost = useMemo(() => stackCost(selected, seats, ours), [selected, seats, ours])
 
   const toggle = (name: string) =>
     setSelected((current) => {
@@ -161,7 +166,7 @@ export function StackCalculator() {
           aria-label="Scroll apps left"
           onClick={() => scrollBy(-1)}
           disabled={atStart}
-          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-border text-foreground transition-opacity hover:bg-accent disabled:opacity-30"
+          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-foreground/15 text-foreground transition-opacity hover:bg-accent disabled:opacity-30"
         >
           <ArrowLeft className="h-4 w-4" />
         </button>
@@ -176,7 +181,7 @@ export function StackCalculator() {
           aria-label="Scroll apps right"
           onClick={() => scrollBy(1)}
           disabled={atEnd}
-          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-border text-foreground transition-opacity hover:bg-accent disabled:opacity-30"
+          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-foreground/15 text-foreground transition-opacity hover:bg-accent disabled:opacity-30"
         >
           <ArrowRight className="h-4 w-4" />
         </button>
@@ -207,8 +212,9 @@ export function StackCalculator() {
             </button>
           </span>
         </LedgerRow>
-        <LedgerRow label="Native Intelligence cost" value={dollars(cost.niPerYear)} unit="/ year" />
-        {cost.savingPerYear >= 0 ? (
+        {cost.niPerYear !== null && <LedgerRow label="Native Intelligence cost" value={dollars(cost.niPerYear)} unit="/ year" />}
+        {/* With nothing ticked there is nothing to compare. */}
+        {cost.savingPerYear === null || selected.size === 0 ? null : cost.savingPerYear >= 0 ? (
           <LedgerRow strong label="Estimated savings" value={dollars(cost.savingPerYear)} unit="/ year" />
         ) : (
           <LedgerRow strong label="Costs more than these apps by" value={dollars(-cost.savingPerYear)} unit="/ year" />
@@ -216,7 +222,11 @@ export function StackCalculator() {
       </div>
 
       <p className="mx-auto mt-6 max-w-md text-center text-xs/5 text-muted-foreground">
-        Estimates use each vendor’s published plan, read on {PRICES_READ_ON}. Native Intelligence is {dollars(NI_PRICE_PER_SEAT)} per seat per month.
+        {note ?? (
+          <>
+            Estimates use each vendor’s published plan, read on {PRICES_READ_ON}.{ours !== null && ` Native Intelligence is ${money(ours)} per seat per month.`}
+          </>
+        )}
       </p>
       <p className="mt-4 text-center">
         <Link href="/pricing" className="group inline-flex items-center gap-1.5 text-sm text-foreground/90 transition-colors hover:text-foreground">

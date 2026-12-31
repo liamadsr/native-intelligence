@@ -440,6 +440,8 @@ export function isSecretFileName(name: string): boolean {
  *     changed command runs unasked); Codex's `.codex/config.toml`, Cursor's
  *     `.cursor/mcp.json`, Gemini CLI's `.gemini/settings.json`, VS Code's
  *     `.vscode/mcp.json` (MCP servers and other commands they start);
+ *     GitHub Copilot's repository hooks (`.github/hooks`) and repository
+ *     settings (`.github/copilot/settings.json` and `settings.local.json`);
  *   - VS Code tasks (`"runOn": "folderOpen"`);
  *   - git hook managers: husky's `.husky`, `.pre-commit-config.yaml`,
  *     lefthook's config (the person's next commit or push);
@@ -449,17 +451,26 @@ export function isSecretFileName(name: string): boolean {
  *     `yarn-path`: any JS file, run as Yarn itself), and what an existing
  *     `yarnPath` or plugin entry runs (`.yarn/releases`, `.yarn/plugins`).
  * The folders that hold them (`.claude`, `.codex`, `.cursor`, `.gemini`,
- * `.vscode`, `.husky`, `.yarn` and its `releases` and `plugins`) can't be
+ * `.vscode`, `.husky`, `.github/hooks`, `.github/copilot`, `.yarn` and its
+ * `releases` and `plugins`) can't be
  * created, moved or removed either, or a folder of that name built elsewhere,
  * config inside, could be moved into place; everything else in them stays
  * editable (`.vscode/settings.json`, `.claude/commands`, `.cursor/rules`,
- * `.yarn/cache`). Not `.envrc` here: direnv asks again after every change.
+ * `.yarn/cache`). `.github` itself stays editable (its workflows run on
+ * GitHub, not on the person's Mac), and so does
+ * `.github/copilot-instructions.md`: text, not a command. A `.github` moved
+ * in whole with hooks inside is caught only at the worker's commit
+ * (`worker_commit_refuses` in the desktop's local_agent/git.rs). Not `.envrc` here: direnv asks again after every change.
  */
 export const AUTO_RUN_CONFIGS = [
   '.claude',
   '.claude/settings.json',
   '.claude/settings.local.json',
   '.claude/hooks/**',
+  '.github/hooks/**',
+  '.github/copilot',
+  '.github/copilot/settings.json',
+  '.github/copilot/settings.local.json',
   '.mcp.json',
   '.codex',
   '.codex/config.toml',
@@ -499,6 +510,7 @@ export function isAutoRunConfig(rel: string): boolean {
   return c.some((name, i) => {
     const rest = c.slice(i + 1)
     if (name === '.claude') return rest.length === 0 || rest[0] === 'hooks' || (rest.length === 1 && (rest[0] === 'settings.json' || rest[0] === 'settings.local.json'))
+    if (name === '.github') return rest[0] === 'hooks' || (rest[0] === 'copilot' && (rest.length === 1 || (rest.length === 2 && (rest[1] === 'settings.json' || rest[1] === 'settings.local.json'))))
     if (name === '.vscode') return rest.length === 0 || (rest.length === 1 && (rest[0] === 'tasks.json' || rest[0] === 'mcp.json'))
     if (name === '.husky') return true
     if (name === '.yarn') return rest.length === 0 || rest[0] === 'releases' || rest[0] === 'plugins'
@@ -516,11 +528,27 @@ const APP_AT_ANY_DEPTH = [`[^/]*\\.${anyCase('app')}(/.*)?`]
 /** AUTO_RUN_CONFIGS. */
 const AUTO_RUN_AT_ANY_DEPTH = [
   `${anyCase('.claude')}(/(${anyCase('settings.json')}|${anyCase('settings.local.json')}|${anyCase('hooks')}(/.*)?))?`,
+  `${anyCase('.github')}/(${anyCase('hooks')}(/.*)?|${anyCase('copilot')}(/(${anyCase('settings.json')}|${anyCase('settings.local.json')}))?)`,
   `${anyCase('.vscode')}(/(${anyCase('tasks.json')}|${anyCase('mcp.json')}))?`,
   `${anyCase('.husky')}(/.*)?`,
   `${anyCase('.yarn')}(/(${anyCase('releases')}|${anyCase('plugins')})(/.*)?)?`,
   ...[...AUTO_RUN_IN_FOLDER].map(([dir, file]) => `${anyCase(dir)}(/${anyCase(file)})?`),
   ...AUTO_RUN_FILES.map(anyCase),
+]
+/**
+ * GitHub Copilot's own config in its home folder (`$COPILOT_HOME`, `.copilot`
+ * in a worker's private home) that runs commands or widens what it may do:
+ * its user settings (`settings.json`: hooks, plugins), its MCP servers
+ * (`mcp-config.json`), its saved permissions (`permissions-config.json`) and
+ * its hooks folder. Not `config.json` (Copilot writes it at every start: its
+ * first-launch time, trusted folders, accounts, installed plugins), its
+ * `settings.json.lock`, `session-state`, `session-store.db`, `logs` or
+ * `installed-plugins` (all made or written as it starts). Only the
+ * workers' profile applies it (agent-profile.ts), to every place a worker
+ * writes, as the other names: a folder built elsewhere could be moved in.
+ */
+const COPILOT_HOME_AT_ANY_DEPTH = [
+  `${anyCase('.copilot')}/(${anyCase('settings.json')}|${anyCase('mcp-config.json')}|${anyCase('permissions-config.json')}|${anyCase('hooks')}(/.*)?)`,
 ]
 /** isSecretFileName's dotenv files, denied on a regular file only (with `vnode-type REGULAR-FILE`). */
 const DOTENV_AT_ANY_DEPTH = [`${anyCase('.env')}(\\.[^/]*)?`]
@@ -541,7 +569,7 @@ export const MAX_SBPL_STRING = 1023
  * profile, workers/lib/agent-profile.ts) applies to its own roots, so both
  * fences hold the same names.
  */
-export const NAMES_AT_ANY_DEPTH = { git: GIT_AT_ANY_DEPTH, app: APP_AT_ANY_DEPTH, autoRun: AUTO_RUN_AT_ANY_DEPTH } as const
+export const NAMES_AT_ANY_DEPTH = { git: GIT_AT_ANY_DEPTH, app: APP_AT_ANY_DEPTH, autoRun: AUTO_RUN_AT_ANY_DEPTH, copilotHome: COPILOT_HOME_AT_ANY_DEPTH } as const
 
 /**
  * `names` (one of the *_AT_ANY_DEPTH lists) at any depth below `root`, as

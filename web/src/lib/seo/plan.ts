@@ -9,7 +9,8 @@
  *     for search data;
  *   - a person with no plan that pays at all: the default plan after its
  *     trial ended and with no credits (`subscription_required`), or no plan
- *     configured.
+ *     configured;
+ *   - a person on a free account (migration 746).
  * A person on a paying plan who has used up this month's AI allowance still
  * counts as paying: search data has its own budget (./spend.ts).
  *
@@ -19,6 +20,7 @@
  * have (./access.ts, rank/gate.ts, ai-visibility/gate.ts).
  */
 import { getServiceClient } from '@/lib/supabase/service'
+import { FREE_ACCOUNT_REASON } from '@/lib/billing/free-account'
 import { readDemoWorkspace } from '@/lib/demo/demo-mode'
 import 'server-only'
 
@@ -27,6 +29,7 @@ const NOT_PAYING_REASONS: ReadonlySet<string> = new Set([
   'chatgpt_plan_exhausted',
   'chatgpt_plan_unsupported',
   'subscription_required',
+  FREE_ACCOUNT_REASON,
   'no_plan_configured',
 ])
 

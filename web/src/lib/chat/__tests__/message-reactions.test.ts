@@ -7,6 +7,8 @@
  * `reactions` section.
  */
 import { describe, expect, it } from 'vitest'
+import { FIVE_BULLETS, LONG_LIST, QUESTION } from './long-reply-samples'
+import { messageBubbles, REPLY_FOLD_RULE } from '../message-bubbles'
 import {
   asksSomething,
   isReactionEmoji,
@@ -104,12 +106,30 @@ describe('a reaction on a bubble of its message', () => {
 
   it('by the bubble’s place: each bubble its own, the bad entries dropped', () => {
     const metadata = { reactions: { '0': { emoji: '🎉', at: AT }, '2': { emoji: '👍', at: AT }, x: { emoji: '👍', at: AT }, '3': '🎉', '99': { emoji: '👍', at: AT } } }
-    expect(reactionOfMetadata(metadata, 0)).toEqual({ emoji: '🎉', at: AT })
-    expect(reactionOfMetadata(metadata, 1)).toBeNull()
-    expect(reactionOfMetadata(metadata, 2)).toEqual({ emoji: '👍', at: AT })
+    const message = { role: 'assistant', parts: ['One.', 'Two.', 'Three.'].flatMap((text) => [{ type: 'text', text }, { type: 'tool-find' }]), metadata }
+    expect(reactionOfMetadata(message, 0)).toEqual({ emoji: '🎉', at: AT })
+    expect(reactionOfMetadata(message, 1)).toBeNull()
+    expect(reactionOfMetadata(message, 2)).toEqual({ emoji: '👍', at: AT })
     expect([...parseMessageReactions(metadata.reactions).keys()]).toEqual([0, 2])
-    expect(reactionOfMetadata({ reactions: [{ emoji: '🎉', at: AT }] }, 0)).toBeNull()
-    expect(reactionOfMetadata(undefined, 0)).toBeNull()
+    expect(reactionOfMetadata({ ...message, metadata: { reactions: [{ emoji: '🎉', at: AT }] } }, 0)).toBeNull()
+    expect(reactionOfMetadata({ ...message, metadata: undefined }, 0)).toBeNull()
+  })
+
+  it('an old one stays on its words when its reply stops folding, and when it still folds', () => {
+    const reply = (text: string, reactions: Record<string, unknown>) => ({ role: 'assistant', parts: [{ type: 'text', text }], metadata: { reactions } })
+    // Put on the question, which was a bubble of its own; it is inside the one bubble now.
+    const opened = reply(FIVE_BULLETS, { '1': { emoji: '👍', at: AT } })
+    expect(messageBubbles(opened)).toHaveLength(1)
+    expect(reactionOfMetadata(opened, 0)?.emoji).toBe('👍')
+    expect(reactionOfMetadata(opened, 1)).toBeNull()
+    const folded = reply(LONG_LIST, { '1': { emoji: '👍', at: AT } })
+    const at = messageBubbles(folded).indexOf(QUESTION)
+    expect(reactionOfMetadata(folded, at)?.emoji).toBe('👍')
+    // Two on what is one bubble now: the newer.
+    const both = reply(FIVE_BULLETS, { '0': { emoji: '🎉', at: iso(NOW + 1_000) }, '1': { emoji: '👍', at: AT } })
+    expect(reactionOfMetadata(both, 0)?.emoji).toBe('🎉')
+    // One made today is read by today's places.
+    expect(reactionOfMetadata(reply(FIVE_BULLETS, { '1': { emoji: '👍', at: AT, rule: REPLY_FOLD_RULE } }), 0)).toBeNull()
   })
 })
 
@@ -168,7 +188,7 @@ describe('reactionsSince', () => {
 
   it('the store overrides the messages: a reaction just made, one just taken off (null), the rest as they carry', () => {
     const messages = [msg('a1', 'One.', { emoji: '👀', at: AT }), msg('a2', 'Two.', { emoji: '👍', at: AT }), msg('a3', 'Three.')]
-    const store = (id: string, bubble: number) => (bubble !== 0 ? undefined : id === 'a1' ? null : id === 'a3' ? { emoji: '🎉', at: iso(NOW + 5_000) } : undefined)
+    const store = ({ id }: { id: string }, bubble: number) => (bubble !== 0 ? undefined : id === 'a1' ? null : id === 'a3' ? { emoji: '🎉', at: iso(NOW + 5_000) } : undefined)
     expect(reactionsSince(messages, null, excerpt, store).map((n) => [n.excerpt, n.emoji])).toEqual([
       ['Two.', '👍'],
       ['Three.', '🎉'],

@@ -74,7 +74,8 @@
  *           corner meets the card's edge.
  *
  * Flat cost: read as use-recents.ts says (the panel coming on screen, focus
- * while it shows, a card in front closing; no timer), plain rows, at most RECENTS_PAGE mounted until "Show
+ * while it shows, a card in front closing, in the wide layout once after the
+ * start; no timer), plain rows, at most RECENTS_PAGE mounted until "Show
  * more", no animation. `ph-no-capture`: titles can be private.
  */
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type KeyboardEvent } from 'react'
@@ -103,7 +104,7 @@ import { PINNED_AGENT_SUFFIX } from '../chat/one-home-decisions'
 import { useCodeView } from '../chat/use-code-view'
 import { useCodeForYouEntries } from '../chat/for-you-column'
 import { useChatFeed } from '../side-panels/chat-feed'
-import { closeFrontCards } from '@/components/chat-cards/front-card'
+import { showChat } from '@/components/chat-cards/front-card'
 import { AgentIcon } from '@/components/agents/agent-icon'
 import { useAssistantName } from '@/lib/voice/assistant-name-store'
 import { PagePanelFrame } from './page-panel-frame'
@@ -128,7 +129,11 @@ import { useRecents } from './use-recents'
 import { useRecentsFilter } from './use-recents-filter'
 import { keepFocusAfterFlip, useOpenedRow } from './hub-open'
 import { setHomeSide, useHomeSide } from './home-side'
+import { useNavColumn } from './nav-slots'
+import { keepTabForPage, showHomeSide } from '../side-panels/side-panel-store'
+import { useSidePanelState } from '../side-panels/side-panels'
 import { PanelSwitch } from './panel-switch'
+import { FilterRow, FilteredEmpty, filterOrder, type FilterOption } from './filter-row'
 import { setCodingRowsWaiting, useCodingNeedsYou } from './coding-attention'
 import { InboxPanel } from './inbox-panel'
 import { useInbox } from '@/components/inbox/inbox-store'
@@ -175,7 +180,11 @@ const typing = (t: EventTarget | null): boolean => t instanceof HTMLElement && (
  * chats are Recent's own rows; pressing Code never changes what is here.
  */
 export function HomeRecentsPanel(props: PagePanelProps) {
-  const side = useHomeSide()
+  const home = useHomeSide()
+  // In the wide layout's right column the tab over it says which (side-panels/side-tabs.tsx).
+  const column = useNavColumn()
+  const { mainFilled, pageTab } = useSidePanelState()
+  const side = column && mainFilled && pageTab !== 'chat' ? pageTab : home
   const { active, onContent } = props
   // Both sides stay mounted once shown, each holding what it read: a switch
   // shows the other at once, never an empty slot while it reads again
@@ -195,7 +204,7 @@ export function HomeRecentsPanel(props: PagePanelProps) {
   return (
     <>
       <RecentsPanel {...props} active={active && !inbox} shown={!inbox} onContent={onRecents} />
-      {seenInbox && <InboxPanel {...props} active={active && inbox} shown={inbox} page="home" lead={<HomeSideSwitch />} onContent={noop} />}
+      {seenInbox && <InboxPanel {...props} active={active && inbox} shown={inbox} page="home" lead={column ? undefined : <HomeSideSwitch />} line={column} onContent={noop} />}
     </>
   )
 }
@@ -242,7 +251,9 @@ function RecentsPanel({ active, mode, front, onContent, shown }: PagePanelProps 
   // The coding chats that wait on the person's review, by their work item (the shell's shared source: no read here).
   const reviews = useCodeForYouEntries()
   const codeReview = useMemo(() => new Set(reviews.map((e) => e.id)), [reviews])
-  const { items: read, readAt, markOpened } = useRecents(active, front?.id ?? null, codeReview)
+  // The wide layout: Recent is a tab on every page, read once before it is first opened, so it opens with rows.
+  const column = useNavColumn()
+  const { items: read, readAt, loading, failed, hold, retry, markOpened } = useRecents(active, front?.id ?? null, codeReview, column)
   // The current coding chat's row says what its conversation's reader holds now: no read of the list for it.
   const chat = useCurrentChat()
   const { live } = useCodeView()
@@ -260,6 +271,8 @@ function RecentsPanel({ active, mode, front, onContent, shown }: PagePanelProps 
   )
   const [filter, setFilter] = useRecentsFilter()
   const [filterOpen, setFilterOpen] = useState(false)
+  // The wide layout: the filters are a row of words under the column's tabs (filter-row.tsx); F goes to it.
+  const [filterAsk, setFilterAsk] = useState(0)
   // The record the card in front shows: its row is lit. A card that names no
   // record (team chat on a channel): the row opened for it (hub-open.ts).
   const [openedLit, noteOpened] = useOpenedRow(front?.id ?? null)
@@ -282,11 +295,13 @@ function RecentsPanel({ active, mode, front, onContent, shown }: PagePanelProps 
 
   const items = useMemo(() => filterRecents(all, filter), [all, filter])
   const present = useMemo(() => recentTypesPresent(all), [all])
+  const options = useMemo(() => recentFilterOptions(filter, present, readAt !== null, setFilter), [filter, present, readAt, setFilter])
   // How many coding chats wait on the person, for the way back to Recent while it is off screen (coding-attention.ts).
   const codingWaiting = useMemo(() => all.filter((i) => i.type === 'code_job' && i.needsYou).length, [all])
   useEffect(() => {
-    if (readAt) setCodingRowsWaiting(codingWaiting)
-  }, [readAt, codingWaiting])
+    // Only once all of it is read: a first part without the coding chats says nothing about them.
+    if (readAt && !loading) setCodingRowsWaiting(codingWaiting)
+  }, [readAt, loading, codingWaiting])
   const [limit, setLimit] = useState(RECENTS_PAGE)
   const windowed = useMemo(() => items.slice(0, limit), [items, limit])
   const groups = useMemo(() => (readAt ? groupRecents(windowed, readAt) : []), [windowed, readAt])
@@ -295,7 +310,10 @@ function RecentsPanel({ active, mode, front, onContent, shown }: PagePanelProps 
   // The rows the keys walk: the list's own content.
   const listRef = fades.contentRef
 
-  if (!shown || !readAt) return null
+  // On screen it always says something: its rows, that it is loading, that it couldn't be read, or that there is nothing yet.
+  const note = has ? null : failed ? 'failed' : readAt ? 'empty' : 'loading'
+
+  if (!shown) return null
   const open = (item: RecentItem) => {
     // Already in front: it is open (a second card of it would only stack in the chat).
     if (item.key === lit) {
@@ -305,6 +323,7 @@ function RecentsPanel({ active, mode, front, onContent, shown }: PagePanelProps 
     // The focus stays on the row (a card's editor would take it as it mounts), so J / K go on flipping.
     const row = typeof document !== 'undefined' ? document.activeElement : null
     if (flips(item) && row instanceof HTMLElement && row.dataset.recentItem === item.key) keepFocusAfterFlip(row)
+    if (flips(item)) keepTabForPage('recent')
     if (openRecent(item)) {
       markOpened(item)
       noteOpened(item.key)
@@ -319,12 +338,13 @@ function RecentsPanel({ active, mode, front, onContent, shown }: PagePanelProps 
     // S: Home's other side, Inbox (home-side.ts).
     if (key === 's' && !e.shiftKey) {
       e.preventDefault()
-      setHomeSide('inbox')
+      showHomeSide('inbox')
       return
     }
     if (key === 'f' && !e.shiftKey) {
       e.preventDefault()
-      setFilterOpen(true)
+      if (column) setFilterAsk((n) => n + 1)
+      else setFilterOpen(true)
       return
     }
     const down = key === 'j' || key === 'arrowdown'
@@ -357,10 +377,17 @@ function RecentsPanel({ active, mode, front, onContent, shown }: PagePanelProps 
   return (
     <PagePanelFrame mode={mode} active={active} label="Recent" page="home">
       <div onKeyDown={onKeyDown} data-recents-keys="" className="flex min-h-0 flex-col">
-        <RecentsFilterBar filter={filter} onFilter={setFilter} present={present} open={filterOpen} onOpenChange={setFilterOpen} />
+        {column ? (
+          <FilterRow options={options} label="Filter Recent" ask={filterAsk} />
+        ) : (
+          <RecentsFilterBar filter={filter} onFilter={setFilter} present={present} open={filterOpen} onOpenChange={setFilterOpen} />
+        )}
         <div
           ref={fades.scrollerRef}
           onScroll={fades.onScroll}
+          // Rows never move under the mouse: a new order waits until it leaves the list (use-recents.ts).
+          onPointerEnter={(e) => e.pointerType === 'mouse' && hold(true)}
+          onPointerLeave={() => hold(false)}
           data-recents-scroller=""
           data-recents-fades={fades.which}
           className="min-h-0 overflow-y-auto overscroll-contain px-1.5 pb-2.5 pt-1 scrollbar-hide-deep [overflow-anchor:none]"
@@ -383,12 +410,30 @@ function RecentsPanel({ active, mode, front, onContent, shown }: PagePanelProps 
                 </li>
               )}
             </ul>
-            {!has && (
+            {note === 'loading' && (
+              <p data-recents-loading="" role="status" className="px-2 py-4 text-center text-xs text-muted-foreground">
+                Loading…
+              </p>
+            )}
+            {note === 'failed' && (
+              <div data-recents-failed="" role="alert" className="flex flex-col items-center gap-2 px-2 py-4 text-center text-xs text-muted-foreground">
+                <span>Your recent items couldn’t be read.</span>
+                <button
+                  type="button"
+                  onClick={retry}
+                  className="rounded-full px-2 py-0.5 font-medium text-foreground hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  Try again
+                </button>
+              </div>
+            )}
+            {note === 'empty' && (
               <p data-recents-empty="" className="px-2 py-4 text-center text-xs text-muted-foreground">
                 What you open and work on shows here.
               </p>
             )}
-            {has && groups.length === 0 && (
+            {has && groups.length === 0 && column && <FilteredEmpty options={options} onShowAll={() => setFilter(DEFAULT_RECENT_FILTER)} />}
+            {has && groups.length === 0 && !column && (
               <div data-recents-none="" className="flex flex-col items-center gap-2 px-2 py-4 text-center text-xs text-muted-foreground">
                 <span>Nothing matches these filters.</span>
                 <button
@@ -400,7 +445,7 @@ function RecentsPanel({ active, mode, front, onContent, shown }: PagePanelProps 
                 </button>
               </div>
             )}
-            {groups.map((group) => {
+            {readAt && groups.map((group) => {
               const id = `recents-${group.key.replace(/[^a-z0-9-]/gi, '-')}`
               return (
                 <section key={group.key} data-recents-group={group.key} aria-labelledby={id}>
@@ -417,6 +462,12 @@ function RecentsPanel({ active, mode, front, onContent, shown }: PagePanelProps 
                 </section>
               )
             })}
+            {/* A first part is on screen, the rest still on its way. */}
+            {has && loading && (
+              <p data-recents-more-coming="" role="status" className="px-2 py-1 text-center text-xs text-muted-foreground">
+                Loading more…
+              </p>
+            )}
             {rest > 0 && (
               <button
                 type="button"
@@ -440,10 +491,28 @@ const STATUSES: ReadonlyArray<{ key: RecentStatus; label: string }> = [
   { key: 'read', label: 'Read' },
 ]
 
+/** The Types the filter offers: those the list has rows of, and any already chosen. */
+const offeredTypes = (filter: RecentFilter, present: readonly string[]) => RECENT_TYPES.filter((t) => present.includes(t.key) || filter.types.includes(t.key))
+
+/** The menu's options as the wide layout's row has them: one status, any types, and All for neither. */
+export function recentFilterOptions(filter: RecentFilter, present: readonly string[], read: boolean, onFilter: (next: RecentFilter) => void): FilterOption[] {
+  return filterOrder(
+    STATUSES.map((s) => ({
+      key: s.key,
+      label: s.label,
+      on: s.key === 'all' ? isDefaultRecentFilter(filter) : filter.status === s.key,
+      onPress: () => onFilter(s.key === 'all' ? DEFAULT_RECENT_FILTER : { ...filter, status: filter.status === s.key ? 'all' : s.key }),
+    })),
+    offeredTypes(filter, present).map((t) => ({ key: t.key, label: t.label, on: filter.types.includes(t.key), onPress: () => onFilter(toggleRecentType(filter, t.key)) })),
+    read,
+  )
+}
+
 /**
  * The filter's button and menu (F, or a click): Status (the dot: All, Unread,
  * Read), Type (one per kind the list has rows of, and any already chosen),
- * Reset filters. A filter on: the button says how many.
+ * Reset filters. A filter on: the button says how many. The floating layout's:
+ * the wide one has a row of words instead (filter-row.tsx).
  */
 function RecentsFilterBar({
   filter,
@@ -459,7 +528,7 @@ function RecentsFilterBar({
   onOpenChange: (open: boolean) => void
 }) {
   const on = (filter.status === 'all' ? 0 : 1) + filter.types.length
-  const types = RECENT_TYPES.filter((t) => present.includes(t.key) || filter.types.includes(t.key))
+  const types = offeredTypes(filter, present)
   return (
     <div className="flex items-center gap-1.5 px-2.5 pb-0.5 pt-2.5">
       {/* Home's Recent | Inbox where "Recent" was (Liam, 11-24), the filter beside it. */}
@@ -543,8 +612,8 @@ function PinnedAgentRow({ lit, marked }: { lit: boolean; marked: boolean }) {
       data-recent-working={busy && !lit ? '' : undefined}
       aria-current={lit ? 'true' : undefined}
       onClick={() => {
-        // Its chat in front again, whatever page was open over it (as the toggle's agent side).
-        closeFrontCards()
+        // Its chat in front again, whatever page was open over it (as picking the agent in the composer).
+        showChat()
         backToAgent({ from: 'recents' })
       }}
       title={`${name}${PINNED_AGENT_SUFFIX}: your agent’s chat`}

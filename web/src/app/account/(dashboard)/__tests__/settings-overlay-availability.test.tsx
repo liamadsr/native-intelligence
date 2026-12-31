@@ -20,7 +20,7 @@ vi.mock('next/navigation', () => ({
 }))
 
 let softNavigate: ((e: { path: string }) => void) | undefined
-vi.mock('@/lib/navigation-events', () => ({
+vi.mock('@/lib/navigation-events', () => ({ onOpenAppPage: () => () => {},
   onOAuthCallback: () => () => {},
   onSoftNavigate: (fn: (e: { path: string }) => void) => {
     softNavigate = fn
@@ -28,7 +28,7 @@ vi.mock('@/lib/navigation-events', () => ({
   },
 }))
 
-vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
+vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 
 vi.mock('@radix-ui/react-dialog', () => {
   const React = require('react')

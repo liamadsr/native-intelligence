@@ -105,7 +105,7 @@ describe('§2A — the usage gate runs before the body is parsed', () => {
   it('the source keeps the usage check (opted in to the ChatGPT plan) immediately after authenticateUser and before req.json()', () => {
     const src = readFileSync(join(process.cwd(), 'src/app/api/ai/live-agent/route.ts'), 'utf8')
     const auth = src.indexOf('await authenticateUser(req)')
-    const gate = src.indexOf('await usageOnPlan(user.id)')
+    const gate = src.indexOf("await usageOnPlan(user.id, undefined, undefined, { ownAgent: 'meetings' })")
     const body = src.indexOf('await req.json()')
     expect(auth).toBeGreaterThan(-1)
     expect(gate).toBeGreaterThan(auth)

@@ -29,6 +29,8 @@ import { recoverQueuedChatHelpers } from '@/lib/chat/start-helper'
 import { emitChildSettled, sweepSettledDelegationParks } from '@/lib/agent-run/delegation'
 import { WORK_RUN_IN_FLIGHT_STATUSES } from '@/lib/agent-run/cancel-workspace-runs'
 import { precheckBeforeSandbox } from '@/lib/coding/precheck'
+import { NEEDS_SEAT_MESSAGE } from '@/lib/billing/free-account'
+import { lacksPaidSeat } from '@/lib/billing/free-account.server'
 import { chatgptPlanFor } from '@/lib/chatgpt/plan-route'
 import { CHATGPT_PLAN_NO_CODING_REASON } from '@/lib/chatgpt/plan-models'
 
@@ -108,6 +110,8 @@ export const agentRunExecute = inngest.createFunction(
       // whichever way it was started (Start, an answered pre-check, a flow).
       // Refused before the pre-check, which is a model call too.
       const freeTier = !failure && (await chatgptPlanFor(built.run.triggeredBy))
+      // Nor someone with no paid seat: no trial cap sees the sandbox (migration 740).
+      const noSeat = !failure && !freeTier && (await lacksPaidSeat(built.run.triggeredBy))
       return {
         actionId: built.run.actionId,
         triggeredBy: built.run.triggeredBy,
@@ -115,7 +119,7 @@ export const agentRunExecute = inngest.createFunction(
         // The repo the sandbox will clone (non-secret). Stamped onto the row below
         // so the outcome route opens the PR against the SAME repo.
         repoFullName: built.ok ? built.spec.repoFullName : null,
-        failure: failure ?? (freeTier ? CHATGPT_PLAN_NO_CODING_REASON : null),
+        failure: failure ?? (freeTier ? CHATGPT_PLAN_NO_CODING_REASON : noSeat ? NEEDS_SEAT_MESSAGE : null),
       }
     })
 

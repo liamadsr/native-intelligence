@@ -51,7 +51,7 @@ const { toastError, toastSuccess } = vi.hoisted(() => ({
   toastError: vi.fn(),
   toastSuccess: vi.fn(),
 }))
-vi.mock('sonner', () => ({ toast: { error: toastError, success: toastSuccess } }))
+vi.mock('@/lib/toast', () => ({ toast: { error: toastError, success: toastSuccess } }))
 
 /**
  * The views layout is stubbed with a button that reports an item select, which

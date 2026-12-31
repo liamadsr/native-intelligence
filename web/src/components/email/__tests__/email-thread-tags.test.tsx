@@ -7,7 +7,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createRoot, type Root } from 'react-dom/client'
 import { act, createElement as h } from 'react'
-import { automaticLabels, EmailThreadTags, PEOPLE_SHOWN, threadPeople } from '../email-thread-tags'
+import { automaticLabel, EmailThreadTags, PEOPLE_SHOWN, threadPeople } from '../email-thread-tags'
+import type { ThreadIncoming } from '@/lib/email/important'
 
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -16,16 +17,20 @@ const priya = { name: 'Priya Natarajan', email: 'priya@example.org' }
 const dana = { name: null, email: 'Dana@Example.org' }
 const own = new Set(['sam@example.com'])
 
-describe('automaticLabels', () => {
-  it('puts "To respond" first, then the category', () => {
-    expect(automaticLabels({ needs_reply: true, auto_classified: 'important' }).map((l) => l.label)).toEqual(['To respond', 'Important'])
-    expect(automaticLabels({ needs_reply: false, auto_classified: 'transactional' }).map((l) => l.label)).toEqual(['Receipt'])
+const bank = { email: 'alerts@harborline.example', name: 'Harborline Bank' }
+const alert: ThreadIncoming = { reason: 'security', kind: 'account_or_security', sender: bank, rule: null }
+
+describe('automaticLabel', () => {
+  it('"To respond" wins, then why it is important, then the category', () => {
+    expect(automaticLabel({ needs_reply: true, auto_classified: 'notification' }, alert)?.label).toBe('To respond')
+    expect(automaticLabel({ needs_reply: false, auto_classified: 'notification' }, alert)?.label).toBe('Security alert')
+    expect(automaticLabel({ needs_reply: false, auto_classified: 'transactional' }, { ...alert, reason: null })?.label).toBe('Receipt')
   })
 
   it('names a category it has no word for after itself, and shows nothing for none', () => {
-    expect(automaticLabels({ auto_classified: 'calendar_change' }).map((l) => l.label)).toEqual(['Calendar change'])
-    expect(automaticLabels({ needs_reply: null, auto_classified: null })).toEqual([])
-    expect(automaticLabels({ auto_classified: '' })).toEqual([])
+    expect(automaticLabel({ auto_classified: 'calendar_change' })?.label).toBe('Calendar change')
+    expect(automaticLabel({ needs_reply: null, auto_classified: null })).toBeNull()
+    expect(automaticLabel({ auto_classified: '' })).toBeNull()
   })
 })
 
@@ -83,12 +88,12 @@ describe('EmailThreadTags', () => {
       ),
     )
 
-  it('shows the automatic labels, marked as automatic, and "Add tags" when the thread has none', () => {
+  it('shows the automatic label, marked as automatic, and "Add tags" when the thread has none', () => {
     render([])
     const auto = [...container.querySelectorAll('[data-auto-label]')]
-    expect(auto.map((el) => el.textContent)).toEqual(['To respond', 'Personal'])
+    expect(auto.map((el) => el.textContent)).toEqual(['To respond'])
     expect(auto.every((el) => el.getAttribute('title') === 'Added automatically')).toBe(true)
-    // An automatic label has no remove button: triage owns it.
+    // Plain: no menu on an email that needs a reply.
     expect(auto.some((el) => el.querySelector('button'))).toBe(false)
     expect(container.querySelector('[data-add-tags]')!.textContent).toBe('Add tags')
   })
@@ -99,6 +104,48 @@ describe('EmailThreadTags', () => {
     expect(container.querySelector('[data-add-tags]')!.textContent).toBe('')
     act(() => container.querySelector<HTMLButtonElement>('[aria-label="Remove Lease"]')!.click())
     expect(onRemoveLabel).toHaveBeenCalledWith('l1')
+  })
+
+  const renderIncoming = (incoming: ThreadIncoming | null, over: { needs_reply?: boolean; auto_classified?: string } = {}) => {
+    const onIncoming = vi.fn()
+    act(() =>
+      root.render(
+        h(EmailThreadTags, {
+          metadata: { needs_reply: false, auto_classified: 'notification', ...over }, incoming, onIncoming, labels: [], onRemoveLabel, picker: null,
+          messages: [{ from: bank, to: [sam], cc: [] }], ownAddresses: own,
+        }),
+      ),
+    )
+    return onIncoming
+  }
+  const key = (el: Element, k: string) => act(() => void el.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true })))
+
+  it('says why it is in Incoming, by keyboard too, and takes it out or never shows its kind', () => {
+    const onIncoming = renderIncoming(alert)
+    const label = container.querySelector('[data-incoming-label]')!
+    expect(label.textContent).toBe('Security alert')
+    act(() => (label as HTMLElement).focus())
+    key(label, 'Enter')
+    const menu = document.querySelector('[data-incoming-menu]')!
+    expect(menu.getAttribute('aria-label')).toBe('Why it’s in Incoming')
+    expect(menu.textContent).toContain('Not important?')
+    const lines = [...menu.querySelectorAll('[role="menuitem"]')]
+    expect(lines.map((l) => l.textContent)).toEqual(['Take this one out of Incoming', 'Never show security alerts from Harborline Bank'])
+    key(lines[1], 'Enter')
+    expect(onIncoming).toHaveBeenCalledWith('never')
+  })
+
+  it('on mail that isn’t in Incoming, offers it; plain on one that can’t be there', () => {
+    renderIncoming({ ...alert, reason: null, kind: 'delivery' })
+    const label = container.querySelector('[data-incoming-label]')!
+    expect(label.textContent).toBe('Notification')
+    key(label, 'Enter')
+    expect([...document.querySelectorAll('[data-incoming-action]')].map((l) => l.getAttribute('data-incoming-action'))).toEqual(['show', 'always'])
+    renderIncoming(null)
+    expect(container.querySelector('[data-incoming-label]')).toBeNull()
+    expect(container.querySelector('[data-auto-label]')!.textContent).toBe('Notification')
+    renderIncoming(alert, { needs_reply: true })
+    expect(container.querySelector('[data-incoming-label]')).toBeNull()
   })
 
   it('opens the label picker from "Add tags"', () => {

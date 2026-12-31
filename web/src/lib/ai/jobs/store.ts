@@ -18,6 +18,7 @@
  * (./conversation-setting.ts mainMessagesSetting); read it with
  * readConversationJobSetting there, not from this file.
  */
+import { FREE_ACCOUNT_REASON } from '@/lib/billing/free-account'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { isChatGptPlanUsage } from '@/lib/chatgpt/plan-models'
 import { autoEscalationEnabled } from '../model-route'
@@ -76,6 +77,18 @@ export class JobSettingsUnavailableError extends Error {
   constructor() {
     super('AI job settings are not available yet (migration 729 is not applied)')
     this.name = 'JobSettingsUnavailableError'
+  }
+}
+
+/**
+ * A save the table's checks refused for its engine: an engine newer than the
+ * database's lists (GitHub Copilot before migration 737). Postgres's
+ * check_violation (23514).
+ */
+export class JobEngineNotStoredError extends Error {
+  constructor(readonly engine: string) {
+    super(`ai_job_setting does not take engine ${engine} yet (a migration is not applied)`)
+    this.name = 'JobEngineNotStoredError'
   }
 }
 
@@ -149,6 +162,16 @@ export async function readJobSettingsState(
   return { settings, available: true }
 }
 
+/** The engine and device checks whose refusal means the database's lists don't take the engine yet (737). */
+const ENGINE_CHECKS = ['ai_job_setting_engine_check', 'ai_job_setting_device_check'] as const
+
+/** A check violation (23514) of one of ENGINE_CHECKS, named in the error's message or details; any other check is not. */
+function isEngineCheckViolation(error: { code?: string; message?: string; details?: string | null }): boolean {
+  if (error.code !== '23514') return false
+  const said = `${error.message ?? ''}\n${error.details ?? ''}`
+  return ENGINE_CHECKS.some((name) => said.includes(name))
+}
+
 /** Save the person's setting for one job (insert or replace). Returns what was saved. */
 export async function upsertJobSetting(supabase: SupabaseClient, userId: string, setting: JobSettingInput, now = new Date().toISOString()): Promise<JobSetting> {
   const { data, error } = await supabase
@@ -158,6 +181,7 @@ export async function upsertJobSetting(supabase: SupabaseClient, userId: string,
     .single()
   if (error) {
     if (isMissingTableError(error)) throw new JobSettingsUnavailableError()
+    if (isEngineCheckViolation(error)) throw new JobEngineNotStoredError(setting.engine)
     throw new Error(`ai_job_setting save failed: ${error.message}`)
   }
   const saved = parseJobSettingRow(data as JobSettingRow)
@@ -179,9 +203,10 @@ export async function deleteJobSetting(supabase: SupabaseClient, userId: string,
 /**
  * What the person's plan lets a setting do: `chatgpt` (a free account on its
  * own ChatGPT plan: the plan's fixed models run), `paid` (every model) or
- * `unpaid` (no premium model). Null when the check failed.
+ * `unpaid` (no premium model), or `free_account` (their own coding agent only,
+ * none of our models: migration 746). Null when the check failed.
  */
-export type JobUsagePlan = 'chatgpt' | 'paid' | 'unpaid'
+export type JobUsagePlan = 'chatgpt' | 'paid' | 'unpaid' | 'free_account'
 
 /** The usage check's row, as the chat reads it (check_ai_usage_limit). */
 export interface UsagePlanRow {
@@ -192,6 +217,7 @@ export interface UsagePlanRow {
 /** The plan a usage row says. Pure. */
 export function usagePlanFromRow(row: UsagePlanRow | null | undefined): JobUsagePlan {
   if (isChatGptPlanUsage(row)) return 'chatgpt'
+  if (row?.reason === FREE_ACCOUNT_REASON) return 'free_account'
   return row?.is_paid_plan === true ? 'paid' : 'unpaid'
 }
 
@@ -226,6 +252,12 @@ export interface JobPlanContext {
    * resolver reads it when a setting names the plan); false: Auto.
    */
   planConnected?: boolean
+  /**
+   * A free account (migration 746): only the person's own coding agent runs
+   * its jobs, never our models. The resolver turns every rule that falls back
+   * to them into one that waits or skips.
+   */
+  freeAccount?: boolean
 }
 
 /**
@@ -249,10 +281,11 @@ export function planContextFromUsage(row: UsagePlanRow | null | undefined, env: 
   return {
     premiumAllowed: row?.is_paid_plan === true && autoEscalationEnabled(env),
     chatgptPlan: isChatGptPlanUsage(row),
+    ...(row?.reason === FREE_ACCOUNT_REASON ? { freeAccount: true } : {}),
   }
 }
 
 /** The plan context from a JobUsagePlan (as the settings page reads it). Pure but for the env read. */
 export function planContextFromPlan(plan: JobUsagePlan | null, env: Record<string, string | undefined> = process.env): JobPlanContext {
-  return { premiumAllowed: plan === 'paid' && autoEscalationEnabled(env), chatgptPlan: plan === 'chatgpt' }
+  return { premiumAllowed: plan === 'paid' && autoEscalationEnabled(env), chatgptPlan: plan === 'chatgpt', ...(plan === 'free_account' ? { freeAccount: true } : {}) }
 }

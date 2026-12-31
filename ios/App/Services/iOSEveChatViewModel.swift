@@ -7,8 +7,6 @@ struct iOSChatAgent: Identifiable, Equatable {
     let id: UUID
     let name: String
     let detail: String
-    let character: String?
-    let avatarURL: URL?
     let workspaceID: UUID
     let kind: Kind
 }
@@ -73,8 +71,7 @@ final class iOSEveChatViewModel: ObservableObject {
                       let name = row["name"] as? String else { return nil }
                 let fronts = row["fronts"] as? [String] ?? []
                 let detail = row["speaks_for_agent"] as? String ?? row["role"] as? String ?? (fronts.isEmpty ? "Workspace agent" : fronts.joined(separator: ", "))
-                return iOSChatAgent(id: id, name: name, detail: detail.capitalized, character: row["bot_character"] as? String,
-                    avatarURL: (row["avatar_url"] as? String).flatMap(URL.init(string:)), workspaceID: workspaceID, kind: .teammate)
+                return iOSChatAgent(id: id, name: name, detail: detail.capitalized, workspaceID: workspaceID, kind: .teammate)
             }
             // Recipes are selectable personas too; the server revalidates each
             // agentId at mint, and resolves teammate personas itself.
@@ -86,7 +83,7 @@ final class iOSEveChatViewModel: ObservableObject {
             let recipes = try JSONSerialization.jsonObject(with: data) as? [[String: Any]] ?? []
             loaded += recipes.compactMap { row in
                 guard let id = (row["id"] as? String).flatMap(UUID.init(uuidString:)), let name = row["name"] as? String else { return nil }
-                return iOSChatAgent(id: id, name: name, detail: row["description"] as? String ?? "Agent", character: nil, avatarURL: nil, workspaceID: workspace, kind: .persona)
+                return iOSChatAgent(id: id, name: name, detail: row["description"] as? String ?? "Agent", workspaceID: workspace, kind: .persona)
             }
             guard generation == stamp, activeUser == owner, WorkspaceService.shared.workspaceId == workspace else { return }
             agents = loaded
@@ -375,15 +372,15 @@ extension iOSEveChatViewModel {
         model.isPreview = true
         let workspace = UUID()
         model.agents = [
-            ("Researcher", "Find answers and explore ideas", "research"),
-            ("Writer", "Turn your ideas into clear writing", "writer"),
-            ("Developer", "Build, debug, and ship", "dev"),
-            ("Correspondent", "Stay on top of conversations", "mail"),
-            ("Triage", "Make room for what matters", "triage"),
-            ("Extraction", "Find the next steps in your captures", "extraction"),
-            ("Reconciler", "Keep your workspace up to date", "reconciler")
-        ].map { name, detail, character in
-            iOSChatAgent(id: UUID(), name: name, detail: detail, character: character, avatarURL: nil, workspaceID: workspace, kind: .teammate)
+            ("Researcher", "Find answers and explore ideas"),
+            ("Writer", "Turn your ideas into clear writing"),
+            ("Developer", "Build, debug, and ship"),
+            ("Correspondent", "Stay on top of conversations"),
+            ("Triage", "Make room for what matters"),
+            ("Extraction", "Find the next steps in your captures"),
+            ("Reconciler", "Keep your workspace up to date")
+        ].map { name, detail in
+            iOSChatAgent(id: UUID(), name: name, detail: detail, workspaceID: workspace, kind: .teammate)
         }
         model.selectedAgent = model.agents.first
         let id = UUID()
@@ -391,6 +388,17 @@ extension iOSEveChatViewModel {
             AgentMessage(threadId: id, role: .user, content: "Help me get ready for the week."),
             AgentMessage(threadId: id, role: .assistant, content: "Let's start with what matters most. I can research a topic, help you prepare for a meeting, or look through your recent captures.\n\nWhat would you like to focus on?")
         ]
+        // Native Intelligence itself, whose face is the orb: `-previewEveOrb empty`, `working`, `failed` or `resting`.
+        let arguments = ProcessInfo.processInfo.arguments
+        if let flag = arguments.firstIndex(of: "-previewEveOrb"), arguments.indices.contains(flag + 1) {
+            model.selectedAgent = nil
+            switch arguments[flag + 1] {
+            case "empty": model.messages = []
+            case "working": model.messages.removeLast(); model.isProcessing = true
+            case "failed": model.messages.removeLast(); model.lastError = "The connection was lost."
+            default: break
+            }
+        }
         return model
     }
 }

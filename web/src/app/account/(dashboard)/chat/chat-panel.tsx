@@ -1,12 +1,15 @@
 'use client'
 
+import { ChatAgentState, HomeBeforeSetup, needsSetup } from '@/components/agent-setup/home-setup'
+import { useAgentSetup } from '@/components/agent-setup/use-agent-setup'
+import { useOptionalSettingsOverlay } from '../settings-overlay'
 import { openAttachmentById } from '@/components/files/global-file-viewer'
 import { messageMentionsMetadata, turnMessageMentions } from '@/lib/chat/message-mentions'
 import { useChat, type UIMessage } from '@ai-sdk/react'
 import { useStickToBottom, type GetTargetScrollTop } from 'use-stick-to-bottom'
 import { isToolUIPart } from 'ai'
 import { ChatCardStore } from '@/components/chat-cards/card-store'
-import { closeFrontCards, setComposerReserve } from '@/components/chat-cards/front-card'
+import { chatBesidePage, setComposerReserve, showCaptureColumn, showChat } from '@/components/chat-cards/front-card'
 import { EMPTY_PRESS_ZONE_ATTR } from '@/components/chat-cards/outside-card-press'
 import { useSkyChatReport } from '@/lib/sky/use-sky-chat-report'
 import { ConditionsLine } from '@/components/sky/conditions-line'
@@ -50,7 +53,7 @@ import { caughtUpThread } from '@/lib/chat/thread-catch-up'
 import { ChevronDown } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
-import { Loader } from '@/components/ui/loader'
+import { AgentThinking } from '@/components/agent-orb/agent-orb'
 import {
   ChatContainerRoot,
   ChatContainerContent,
@@ -60,6 +63,8 @@ import { ScrollButton } from '@/components/ui/scroll-button'
 import { ChatMessageList } from './chat-message-list'
 import { EarlierMessages, earlierDayBefore, useEarlierMessages } from './earlier-messages'
 import { KeptCardHost } from './kept-card-host'
+import type { TrailCards } from '../navigation/app-trail-world'
+import { showChatColumn } from '../side-panels/side-panel-store'
 import { ChatFeedPublisher } from '../side-panels/chat-feed'
 import { compactChatContext, isCompactCommand } from '@/lib/chat/context-client'
 import { isCaptureCard, useLiveCaptureDockSlot } from '@/components/chat-cards/card-dock-slot'
@@ -81,12 +86,13 @@ import {
   type QueuedTurn,
   type RunningTurnKey,
 } from './queued-turn'
-import { EveChatTransport, EVE_SESSION_BUSY, SESSION_TIDYING_COPY, type SteerPhase } from '@/lib/chat/eve/eve-chat-transport'
-import { toast } from 'sonner'
+import { EveChatTransport, EVE_SESSION_BUSY, SESSION_TIDYING_COPY, USAGE_REFUSED, type SteerPhase } from '@/lib/chat/eve/eve-chat-transport'
+import { toast } from '@/lib/toast'
 import { usePostHog } from 'posthog-js/react'
 import { useOnboardingBriefPlaceholder } from './use-onboarding-brief-placeholder'
 import { ChatCapturePanel } from './chat-capture-panel'
 import { useRecordingStable } from '@/hooks/recording-context'
+import { ComposerRecordingRow } from './composer-recording-row'
 import { useReadAloud } from '@/hooks/use-read-aloud'
 import { useMessageFeedback } from '@/hooks/use-message-feedback'
 import { useVoiceAvailability } from '@/hooks/use-voice-availability'
@@ -193,6 +199,8 @@ export interface ChatPanelHandle {
    * once the turn settles.
    */
   openCard: (request: OpenCardRequest) => void
+  /** This chat's cards for the window's Back and Forward (navigation/app-trail-world.ts). */
+  trailCards: TrailCards
   triggerSkill: (recipe: SkillCommand) => void
   triggerSkillBySlug: (slug: string) => void
   /** Open chat with full context about a proposed change */
@@ -632,6 +640,12 @@ const CATCH_UP_WAIT_MS = 6000
 
 /** How long a banner's click lets the thread draw what it holds before reading the message in (revealMessage, ms). */
 const REVEAL_SETTLE_MS = 500
+
+/** The caret in the composer, whose column comes back if the person hid or covered it (side-panel-store.ts). preventScroll: the strip is a fixed column. */
+function focusComposer(anchor: HTMLElement | null): void {
+  showChatColumn()
+  anchor?.querySelector('textarea')?.focus({ preventScroll: true })
+}
 
 export const ChatPanel = forwardRef<ChatPanelHandle, {
   /** Stable identity for the main chat in its workspace (main-chat/types.ts).
@@ -1086,6 +1100,9 @@ export const ChatPanel = forwardRef<ChatPanelHandle, {
   // The person's Retry after a session stopped answering (A4 live check):
   // useChat's regenerate, read late (the hook returns it below).
   const regenerateRef = useRef<(() => unknown) | null>(null)
+  // The turn the last send carried, and what takes a refused one back (below).
+  const lastSentTurnRef = useRef<QueuedTurn | null>(null)
+  const takeBackRefusedRef = useRef<() => void>(() => {})
   const { messages, setMessages, sendMessage: sendChatMessage, stop, status, regenerate } = useChat({
     transport,
     messages: seedMessages,
@@ -1117,13 +1134,19 @@ export const ChatPanel = forwardRef<ChatPanelHandle, {
       // eve is still finishing up (tidying the conversation): a quiet word,
       // no Retry — the person sends again when it's done.
       if (code === EVE_SESSION_BUSY) {
-        void import('sonner').then(({ toast }) => {
+        void import('@/lib/toast').then(({ toast }) => {
           toast.message('Still finishing up', { description: err instanceof Error ? err.message : undefined })
         })
         return
       }
+      // Refused by the usage check: the app has said why (lib/no-ai.ts, or the
+      // credits window). Nothing was sent, so the words go back in the box.
+      if (code === USAGE_REFUSED) {
+        takeBackRefusedRef.current()
+        return
+      }
       if (code === 'EVE_SESSION_STALLED') {
-        void import('sonner').then(({ toast }) => {
+        void import('@/lib/toast').then(({ toast }) => {
           let retried = false
           toast.error('Your message didn’t reach the agent', {
             description: err instanceof Error ? err.message : undefined,
@@ -1139,7 +1162,7 @@ export const ChatPanel = forwardRef<ChatPanelHandle, {
         })
         return
       }
-      void import('sonner').then(({ toast }) => {
+      void import('@/lib/toast').then(({ toast }) => {
         const msg = err instanceof Error && err.message ? err.message.slice(0, 300) : 'Unknown error'
         toast.error(`Message failed to send: ${msg}`)
       })
@@ -1384,6 +1407,7 @@ export const ChatPanel = forwardRef<ChatPanelHandle, {
   const [responseRunwayActive, setResponseRunwayActive] = useState(false)
   const pendingFocusAfterCountRef = useRef<number | null>(null)
   const prepareForResponse = useCallback(() => {
+    showChatColumn()
     pendingFocusAfterCountRef.current = messages.length
     setResponseRunwayActive(true)
     stopScrollFn()
@@ -1528,8 +1552,8 @@ export const ChatPanel = forwardRef<ChatPanelHandle, {
   // On the home thread (A3), as far as the panel knows: undefined until the
   // home thread's id is known.
   const isHomeThread = homeThreadId ? boundConversationId === homeThreadId : undefined
-  // Where this chat's work runs (docs/plans/environments.md §6): the selector
-  // under the box, read once per conversation; a new chat starts on your default.
+  // Where this chat's work runs (Runs on, in the
+  // composer's menu), read once per conversation; a new chat starts on your default.
   const composerEnvironment = useComposerEnvironment({ enabled: true, conversationId: boundConversationId })
   const liveConversation = useLiveConversation({
     conversationId: homeConversationId ?? boundConversationId,
@@ -1652,7 +1676,7 @@ export const ChatPanel = forwardRef<ChatPanelHandle, {
       thread,
       since,
       (words) => messageQuoteText(stripSuggestionMarkers(words), REACTION_EXCERPT_CHARS),
-      store ? (id, bubble) => store.get(id, bubble) : undefined,
+      store ? (message, bubble) => store.get(message, bubble) : undefined,
     )
   }
   useEffect(() => {
@@ -1679,8 +1703,8 @@ export const ChatPanel = forwardRef<ChatPanelHandle, {
     inputRef.current = input
   }, [input])
 
-  // The composer's Chat / Code tabs (composer-code.tsx), for a person with a
-  // Mac environment, in their home thread: in Code, a send starts a job on
+  // The composer's coding side (composer-code.tsx), for a person with a Mac
+  // environment, in their home thread: in Code, a send starts a job on
   // their coding agent and opens its own view (the Agents panel's), the
   // request is saved in the thread as theirs once the job took it, and the
   // thread draws each job as one compact line (code-job-line.tsx).
@@ -1867,6 +1891,7 @@ export const ChatPanel = forwardRef<ChatPanelHandle, {
       const dock = dockRef.current
       const docking = !!dock && !dock.ending && isCaptureCard(request.spec, dock.captureId)
       if (docking) {
+        showCaptureColumn()
         const docked = openedCardOf(samePlace)
         if (docked) {
           if (request.seed) cardStore.update(docked, seedCardState(request.seed), { touch: true })
@@ -2307,8 +2332,9 @@ export const ChatPanel = forwardRef<ChatPanelHandle, {
    */
   function putCardsBackForSend(): void {
     if (!alwaysShowMessages) return
-    if (cardStore.fullScreen()) cardStore.putBackForSend()
-    closeFrontCards()
+    // The wide layout: the reply shows beside the page, which stays (and stays what the turn is about).
+    if (!chatBesidePage() && cardStore.fullScreen()) cardStore.putBackForSend()
+    showChat()
   }
 
   async function submitTurn(spoken: string | null, extra?: Pick<SystemContext, 'voiceAsk' | 'voiceMode'>): Promise<boolean> {
@@ -2337,7 +2363,7 @@ export const ChatPanel = forwardRef<ChatPanelHandle, {
       } else {
         const id = toast.loading('Compacting the conversation…')
         void compactChatContext(conversationId).then((note) =>
-          note.tone === 'attention' ? toast.warning(note.text, { id }) : toast.success(note.text, { id }),
+          !note.text ? toast.dismiss(id) : note.tone === 'attention' ? toast.warning(note.text, { id }) : toast.success(note.text, { id }),
         )
       }
       return true
@@ -2521,6 +2547,7 @@ export const ChatPanel = forwardRef<ChatPanelHandle, {
     if (plan === 'gone') return
     const adopt = plan === 'adopt' && !!turn.steer
     turnDispatchingRef.current = true
+    lastSentTurnRef.current = turn
     try {
       const text = turn.text || (turn.files.length > 0 ? attachedFilesText(turn.files.length) : '')
 
@@ -2627,6 +2654,19 @@ export const ChatPanel = forwardRef<ChatPanelHandle, {
       // composer's staged layers are added by submitTurn alone.
       systemContextRef.current = withClientFlags(systemContext)
       prepareForResponse()
+      lastSentTurnRef.current = {
+        text: prompt,
+        spokenOnly: false,
+        files: [],
+        notes: [],
+        contacts: [],
+        companies: [],
+        skill: null,
+        agentId: activeAgentRef.current?.id ?? null,
+        selection: null,
+        context: turnSystemContext(),
+        contextSwitched: false,
+      }
       sendMessage(
         { text: prompt },
         {
@@ -2818,7 +2858,7 @@ export const ChatPanel = forwardRef<ChatPanelHandle, {
       // Focus first: the send is async (skill lookup + transcript flush) and the
       // strip is always mounted beside the page, so the user should see the
       // caret land in the chat the instant they click.
-      inputAnchorRef.current?.querySelector('textarea')?.focus({ preventScroll: true })
+      focusComposer(inputAnchorRef.current)
 
       const recipe = await waitForSkillBySlug(() => recipeCommandsRef.current, PROSPECT_LIST_SKILL_SLUG)
       const text = buildProspectingSeedText(ctx)
@@ -2871,7 +2911,7 @@ export const ChatPanel = forwardRef<ChatPanelHandle, {
     async (ctx: ProspectingAskDetail) => {
       // Focus first — the skill lookup is async and the strip is already mounted
       // beside the page, so the caret should land the instant they click.
-      inputAnchorRef.current?.querySelector('textarea')?.focus({ preventScroll: true })
+      focusComposer(inputAnchorRef.current)
       setComposerHint(buildAskAboutListHint(ctx))
       const recipe = await waitForSkillBySlug(() => recipeCommandsRef.current, PROSPECT_LIST_SKILL_SLUG)
       if (!recipe) return
@@ -2903,14 +2943,14 @@ export const ChatPanel = forwardRef<ChatPanelHandle, {
       if (!accessToken) return
       // Focus first: the send is async (skill lookup + transcript flush), so the
       // caret should land in the chat the instant they click.
-      inputAnchorRef.current?.querySelector('textarea')?.focus({ preventScroll: true })
+      focusComposer(inputAnchorRef.current)
 
       const recipe = await waitForSkillBySlug(
         () => recipeCommandsRef.current,
         FIND_EMAIL_SKILL_SLUG,
       )
       if (!recipe) {
-        void import('sonner').then(({ toast }) => {
+        void import('@/lib/toast').then(({ toast }) => {
           toast.error("Find email isn't available in this workspace yet.")
         })
         return
@@ -2989,7 +3029,7 @@ export const ChatPanel = forwardRef<ChatPanelHandle, {
   const handleReplyToEmail = useCallback(
     (request: EmailReplyRequest) => {
       if (!accessToken) return
-      inputAnchorRef.current?.querySelector('textarea')?.focus({ preventScroll: true })
+      focusComposer(inputAnchorRef.current)
       const key = `${request.threadId}:${request.message?.id ?? ''}`
       const last = lastEmailReplyRef.current
       if (last && last.key === key && Date.now() - last.at < REPEAT_REPLY_MS) return
@@ -3015,7 +3055,7 @@ export const ChatPanel = forwardRef<ChatPanelHandle, {
       const checked = parseCardReplyRef(ref)
       if (!checked) return
       attachReplyCard(checked)
-      inputAnchorRef.current?.querySelector('textarea')?.focus({ preventScroll: true })
+      focusComposer(inputAnchorRef.current)
     },
     [attachReplyCard],
   )
@@ -3038,19 +3078,21 @@ export const ChatPanel = forwardRef<ChatPanelHandle, {
       const shape = replyBubbleShape(source, checked.role === 'user')
       launchFlight(messageReplyFlightKey(checked), source, { maxHeight: MESSAGE_REPLY_CHIP_MAX_PX })
       attachReplyMessage(checked, body, shape)
-      inputAnchorRef.current?.querySelector('textarea')?.focus({ preventScroll: true })
+      focusComposer(inputAnchorRef.current)
     },
     [attachReplyMessage],
   )
   // A swipe let go on a bubble of an agent message (use-swipe-to-reply.ts): reply
   // to that bubble (the whole message when it is its only one).
+  const streamingMessageIdRef = useRef<string | null>(null)
   const handleSwipeReply = useCallback(
     (row: HTMLElement, bubbleEl: HTMLElement) => {
       const message = messagesRef.current.find((m) => m.id === row.dataset.messageRow)
       if (!message) return
       const all = [...row.querySelectorAll<HTMLElement>('.chat-message-bubble')]
       const bubble = Math.max(0, all.indexOf(bubbleEl))
-      const bubbles = messageBubbles(message)
+      // Counted as the row draws them, a reply still arriving included.
+      const bubbles = messageBubbles(message, message.id === streamingMessageIdRef.current)
       const words = stripSuggestionMarkers(bubbles[bubble] ?? '')
       const quote = messageQuoteText(words)
       if (!quote) return
@@ -3204,6 +3246,19 @@ export const ChatPanel = forwardRef<ChatPanelHandle, {
     [setAttachedFiles, handleAttachNote, handleAttachContact, handleAttachCompany, handleAttachRecord, attachReplyCard, attachReplyMessage],
   )
 
+  /** A send the usage check refused: its bubble goes, its words are back in
+   *  the box (a reaction's own turn has none of the person's). */
+  takeBackRefusedRef.current = () => {
+    const turn = lastSentTurnRef.current
+    if (!turn) return
+    lastSentTurnRef.current = null
+    setMessages((prev) => {
+      const at = prev.findLastIndex((m) => m.role === 'user')
+      return at === -1 ? prev : prev.slice(0, at)
+    })
+    if (!turn.reaction) restoreToComposer(turn)
+  }
+
   /** "Edit": the waiting message back into the composer. Not once it is on
    *  its way to eve as a steer (eve can't take it back): the row stays and
    *  says so. */
@@ -3321,10 +3376,16 @@ export const ChatPanel = forwardRef<ChatPanelHandle, {
 
   useImperativeHandle(ref, () => ({
     openCard: openCardHere,
+    trailCards: {
+      has: (id) => !!cardStore.card(id),
+      show: (id) => cardStore.enterFullScreen(id),
+      history: (id) => cardStore.history(id),
+      open: openCardHere,
+    },
     focusInput: () => {
       // preventScroll: the strip is a fixed column; a focus-scroll would nudge
       // the message list / page on every tab switch.
-      inputAnchorRef.current?.querySelector('textarea')?.focus({ preventScroll: true })
+      focusComposer(inputAnchorRef.current)
     },
     triggerSkill: runSkillNow,
     triggerSkillBySlug: (slug: string) => {
@@ -3358,7 +3419,7 @@ export const ChatPanel = forwardRef<ChatPanelHandle, {
       chatInput: composerSnapshot(),
       conversationId: getConversationId() ?? undefined,
     }),
-  }), [openCardHere, runSkillNow, handleChatAboutProposal, handleStartProspecting, handleAskAboutList, handleFindContactEmail, handleReplyToEmail, handleReplyToCard, handleAskByVoice, handleLoadConversation, chatSessionId, getConversationId, composerSnapshot, whenIdle, catchUpServerTurns, revealMessage])
+  }), [openCardHere, cardStore, runSkillNow, handleChatAboutProposal, handleStartProspecting, handleAskAboutList, handleFindContactEmail, handleReplyToEmail, handleReplyToCard, handleAskByVoice, handleLoadConversation, chatSessionId, getConversationId, composerSnapshot, whenIdle, catchUpServerTurns, revealMessage])
 
   // Voice mode: a spoken conversation in this panel. Each end-of-turn goes out
   // through submitTurn (stopping a reply still generating first) and its reply
@@ -3409,6 +3470,11 @@ export const ChatPanel = forwardRef<ChatPanelHandle, {
   const forceExpanded = useFloatingChatForceExpanded()
   const showMessages = alwaysShowMessages ? hasColumnMessages : (hasMessages && isExpanded)
 
+  // A free account's agent (components/agent-setup): the main chat says whether it is set up, and why a message waits.
+  const isMainChat = alwaysShowMessages === true && isHomeThread !== false && !botPageUp
+  const { setup: agentSetup } = useAgentSetup({ enabled: isMainChat })
+  const settingsForSetup = useOptionalSettingsOverlay()
+
 
   let latestUserMessageId: string | null = null
   for (let index = messages.length - 1; index >= 0; index--) {
@@ -3425,6 +3491,7 @@ export const ChatPanel = forwardRef<ChatPanelHandle, {
     (status === 'submitted' || status === 'streaming') && newestMessage?.role === 'assistant'
       ? newestMessage.id
       : null
+  streamingMessageIdRef.current = streamingMessageId
 
   // The latest UNANSWERED clarifying question (ask_user),
   // surfaced as a floating popout over the chat rather than inline. A question
@@ -3702,6 +3769,8 @@ export const ChatPanel = forwardRef<ChatPanelHandle, {
               // z-indexed child (the scroll button); nothing in the message list
               // is position:fixed (lightboxes and pickers portal to <body>).
               'contain-paint',
+              // Its width decides where a message's time goes (chat-day-line.tsx).
+              '@container/chatstrip',
             )}
           >
             {/* In the persistent strip, anchor the conversation to the bottom so
@@ -3712,11 +3781,16 @@ export const ChatPanel = forwardRef<ChatPanelHandle, {
             <ChatContainerContent
               // The main chat's thread: its parent is what scrolls it (side-panels/side-panel-store.ts chatScroller).
               data-main-chat-thread={alwaysShowMessages ? '' : undefined}
+              // Up and down only: nothing past the column's edges (a message mid-swipe) may slide the thread sideways.
+              scrollClassName="overflow-y-auto overflow-x-hidden"
               className={cn(
                 // Its first and last lines clear the top bar and the composer
                 // floating over the scroller, once scrolled to either end (the
                 // composer's room is the last child, data-chat-bottom-inset).
-                'chat-reading-col w-full gap-4 px-5 pt-[var(--chat-top-inset,0px)]',
+                'chat-reading-col w-full gap-4 px-[var(--chat-thread-pad,1.25rem)] pt-[var(--chat-top-inset,0px)]',
+                // Beside a page nothing is drawn past the column, so what lies there (a toolbar last placed in the
+                // full chat's width) is no width to scroll to, even by code.
+                '@max-[700px]/chatstrip:overflow-x-clip',
                 // In-strip chat bottom-anchors its stack. No top band is
                 // reserved — the chat uses its full height and messages pass
                 // behind the HUDs.
@@ -3816,16 +3890,18 @@ export const ChatPanel = forwardRef<ChatPanelHandle, {
                   }
                   return !(last.type === 'text' && last.text.trim().length > 0)
                 })() && (
-                  <div className="flex items-center gap-3 px-1">
-                    {tidying && status === 'submitted' ? (
-                      <span data-chat-tidying="" className="text-sm text-muted-foreground">
-                        {SESSION_TIDYING_COPY}
-                      </span>
-                    ) : (
-                      <Loader variant="orb" orbState="working" size="lg" />
-                    )}
-                  </div>
+                  isMainChat && !tidying && agentSetup?.free && agentSetup.step === 'done' ? (
+                    <div className="flex items-center gap-3 px-1">
+                      <ChatAgentState setup={agentSetup} waiting onStop={handleStop} />
+                    </div>
+                  ) : (
+                    <AgentThinking size={40} className="px-1">
+                      {tidying && status === 'submitted' ? <span data-chat-tidying="">{SESSION_TIDYING_COPY}</span> : undefined}
+                    </AgentThinking>
+                  )
                 )}
+
+              {isMainChat && !isLoading && <ChatAgentState setup={agentSetup} waiting={false} onStop={handleStop} />}
 
 
               {responseRunwayActive && (
@@ -3863,7 +3939,11 @@ export const ChatPanel = forwardRef<ChatPanelHandle, {
                person, with what it's like outside, centred above the
                composer (components/sky/conditions-line.tsx). */
             <div {...threadHidden} className="flex min-h-0 flex-1 flex-col items-center justify-center pb-[var(--chat-bottom-inset,0px)] pt-[var(--chat-top-inset,0px)]">
-              {alwaysShowMessages && !botPageUp && <ConditionsLine />}
+              {isMainChat && needsSetup(agentSetup) ? (
+                <HomeBeforeSetup setup={agentSetup} onConnectCalendar={() => settingsForSetup?.openSettings('connectors')} />
+              ) : (
+                alwaysShowMessages && !botPageUp && <ConditionsLine />
+              )}
             </div>
           )}
           {/* What the side panel reads of this chat, its plan and quick
@@ -3940,6 +4020,7 @@ export const ChatPanel = forwardRef<ChatPanelHandle, {
           {composerCode.active && composerCode.held && <CodeHeldRow held={composerCode.held} onSendNow={composerCode.sendHeldNow} onEdit={returnCodeHeld} />}
           {replyCard && <CardReplyChip card={replyCard} onRemove={clearReplyCard} note={replyCardHeld ? CARD_REPLY_HELD_NOTE : null} />}
           {replyMessage && <MessageReplyChip reply={replyMessage} body={replyMessageBody} shape={replyMessageShape} />}
+          <ComposerRecordingRow recording={recording} />
           {inputControlsMounted ? (
             <ChatInput
               value={input}
@@ -3969,7 +4050,8 @@ export const ChatPanel = forwardRef<ChatPanelHandle, {
               pages={pages}
               onOpenPage={handleOpenPage}
               placeholder={replyCard ? CARD_REPLY_PLACEHOLDER : replyMessage ? MESSAGE_REPLY_PLACEHOLDER : (composerHint ?? undefined)}
-              suggestions={composerSuggestions}
+              // Nothing to suggest to an agent that isn't set up yet.
+              suggestions={needsSetup(agentSetup) ? null : composerSuggestions}
               onAcceptSuggestion={acceptSuggestion}
               // Pages opened from `/` never draw in the column: a chat holding
               // only those still reads as empty (its hint, its rotating starters).

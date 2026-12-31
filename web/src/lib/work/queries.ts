@@ -29,11 +29,11 @@ const FEED_LIMIT = 300
 /**
  * A ledger row as the surfaces read it: the whole row plus WHO ran it — the
  * teammate the writers stamp (row 4: a loop's system teammate; a work run's
- * teammate from B PR 4), with the bot it wears (migration 294). Read on the
+ * teammate from B PR 4). Read on the
  * caller's client, so a teammate its RLS hides (a private team's) embeds as
  * null and the row simply names no one.
  */
-export const WORK_ITEM_SELECT = '*, teammate:ai_team_member_id(id, name, is_system, system_key, role, bot_character)'
+export const WORK_ITEM_SELECT = '*, teammate:ai_team_member_id(id, name, is_system, system_key, role)'
 
 /**
  * Whose work a per-teammate read covers: one teammate, in its workspace, as
@@ -215,7 +215,7 @@ function chunked<T>(list: readonly T[], size: number): T[][] {
  */
 const LIGHT_COLUMNS =
   'id, workspace_id, member_id, kind, status, origin, ai_team_member_id, parent_id, root_id, flow_run_id, agent_run_id, source, plan, created_at, title, current_step'
-const TEAMMATE_EMBED = 'teammate:ai_team_member_id(id, name, is_system, system_key, role, bot_character)'
+const TEAMMATE_EMBED = 'teammate:ai_team_member_id(id, name, is_system, system_key, role)'
 
 /**
  * A ledger row as the always-on counts read it (GET /api/account/agent-work

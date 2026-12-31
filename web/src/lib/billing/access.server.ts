@@ -4,6 +4,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { findSignupInviteForUser } from '@/lib/admin/signup-invites'
 import type { SubscriptionRow } from '@/app/api/billing/status/pick-subscription'
 import { anyDemoWorkspaceExists } from '@/lib/demo/demo-mode'
+import { readMyFreeAccount } from './free-account.server'
 import { classifyBillingAccess, isNiStaff, type BillingAccess, type ChatGptPlanStatus } from './access'
 
 /**
@@ -21,7 +22,7 @@ export async function getBillingAccess(
     return classifyBillingAccess(null, { invitedByAdmin: false, email: user.email })
   }
   const userId = user.id
-  const [{ data: rows }, invited, chatgptPlan, demoWorkspaceId] = await Promise.all([
+  const [{ data: rows }, invited, chatgptPlan, freeAccount, demoWorkspaceId] = await Promise.all([
     supabase
       .from('subscriptions')
       .select('status, stripe_subscription_id, stripe_customer_id, current_period_start, current_period_end, cancel_at_period_end, created_at')
@@ -30,12 +31,14 @@ export async function getBillingAccess(
       ? findSignupInviteForUser(serviceClient, user).then((row) => !!row && row.skip_payment !== false)
       : Promise.resolve(false),
     chatgptPlanStatus(supabase),
+    readMyFreeAccount(supabase),
     demoSeatWorkspace(supabase),
   ])
   return classifyBillingAccess(rows as SubscriptionRow[] | null, {
     invitedByAdmin: invited,
     email: user.email,
     chatgptPlan,
+    freeAccount,
     demoWorkspaceId,
   })
 }

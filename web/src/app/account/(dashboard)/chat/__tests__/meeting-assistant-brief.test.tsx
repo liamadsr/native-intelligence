@@ -16,7 +16,7 @@ import { act, createElement as h } from 'react'
 
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
-vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn() } }))
+vi.mock('@/lib/toast', () => ({ toast: { error: vi.fn(), success: vi.fn() } }))
 
 import { MeetingAssistantBrief, briefOfDrafts, briefProblem } from '../meeting-assistant-brief'
 import { resetMeetingAgentProbe } from '@/hooks/use-meeting-agent-on'

@@ -6,7 +6,7 @@
  * columns are there), in the Companies and Contacts list toolbar (679).
  */
 import { useRef, useState } from 'react'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import { Download, Upload } from 'lucide-react'
 import { downloadFile } from '@/lib/download'
 

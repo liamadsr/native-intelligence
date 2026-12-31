@@ -16,7 +16,7 @@ import { fetchAllRows } from '@/lib/supabase/paging'
 import { AdminPageHeader, MetricCard, truncateId } from '@/components/admin/shared'
 import { UserCell } from '@/components/admin/user-cell'
 import { ExtendTrialInline } from './extend-trial-inline'
-import { getUserAvatar, formatRelativeTime, buildUserTierMap } from '@/lib/campaign-utils'
+import { getUserAvatar, formatRelativeTime, buildUserTierMap, subscriberPlanNames, SUBSCRIBER_COLUMNS, type SubscriberRow } from '@/lib/campaign-utils'
 import type { UserTier } from '@/lib/campaign-types'
 
 export const dynamic = 'force-dynamic'
@@ -55,8 +55,8 @@ export default async function UsersPage() {
     fetchAllRows<{ user_id: string; status: string; price_paid: number | string; metadata: Record<string, unknown> | null }>(
       () => supabase.from('purchases').select('user_id, status, price_paid, metadata'),
     ),
-    fetchAllRows<{ user_id: string; status: string }>(
-      () => supabase.from('subscriptions').select('user_id, status').in('status', ['active', 'trialing']),
+    fetchAllRows<SubscriberRow>(
+      () => supabase.from('subscriptions').select(SUBSCRIBER_COLUMNS).in('status', ['active', 'trialing']) as never,
     ),
   ])
   for (const [label, read] of [
@@ -89,6 +89,7 @@ export default async function UsersPage() {
     }
   }
   const userTier = buildUserTierMap(purchases, subscriptions)
+  const planNames = subscriberPlanNames(subscriptions)
 
   // Total revenue from completed purchases
   const totalRevenue = (purchases ?? [])
@@ -164,7 +165,7 @@ export default async function UsersPage() {
                 users={users}
                 deviceCounts={deviceCountByUser}
                 purchaseCounts={purchaseCountByUser}
-                userTiers={userTier}
+                userTiers={userTier} planNames={planNames}
               />
             </TabsContent>
 
@@ -257,11 +258,13 @@ function UsersTable({
   deviceCounts,
   purchaseCounts,
   userTiers,
+  planNames,
 }: {
   users: AuthUser[]
   deviceCounts: Record<string, number>
   purchaseCounts: Record<string, number>
   userTiers: Record<string, UserTier>
+  planNames: Record<string, string>
 }) {
   if (users.length === 0) {
     return <p className="py-4 text-sm text-muted-foreground">No users yet.</p>
@@ -303,7 +306,7 @@ function UsersTable({
               <TableCell>
                 {tier === 'subscriber' ? (
                   <Badge variant="default" className="text-xs bg-purple-600">
-                    <Star className="mr-0.5 h-2.5 w-2.5" /> Subscriber
+                    <Star className="mr-0.5 h-2.5 w-2.5" /> {planNames[user.id] ?? 'Subscriber'}
                   </Badge>
                 ) : tier === 'pro_paid' ? (
                   <Badge variant="default" className="text-xs">

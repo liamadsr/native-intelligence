@@ -244,9 +244,10 @@ async function applyTrust(userId: string, thread: Record<string, unknown>, value
   if (!EMAIL_TRUST_ENFORCE) return false
   const mark = trustMarkFor(value.trust)
   if (!mark) return false
-  await markThreadTrust(getServiceClient(), {
+  const marked = await markThreadTrust(getServiceClient(), {
     userId, accountId: String(thread.account_id), providerThreadId: String(thread.provider_thread_id), trust: mark,
     messageId: thread.provider_message_id ? String(thread.provider_message_id) : null, inferenceId: inferenceId ?? null,
   })
-  return mark === 'suspicious'
+  // The person's word: an email they said isn't junk is answered like any other.
+  return mark === 'suspicious' && marked !== 'not_junk'
 }

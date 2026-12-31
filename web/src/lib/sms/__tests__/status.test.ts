@@ -22,7 +22,7 @@ const fetchFake = vi.fn(async (url: string) =>
 )
 const send = vi.fn(async (_to: string, _body: string, _deps?: SendSmsDeps): Promise<SendSmsResult> => ({ ok: true, sid: 'SM2' }))
 const db = () => memoryDb(tables, { sms_message: (a, b) => a.resend_of != null && a.resend_of === b.resend_of })
-const deps = () => ({ fetch: fetchFake as never, config, send, now: () => NOW })
+const deps = () => ({ fetch: fetchFake as never, config, send, now: () => NOW, leadFailed: vi.fn(async (..._a: unknown[]) => false) })
 const refused = { sid: 'SM1', status: 'failed', errorCode: 30035, from: AGENT, to: PERSON }
 
 beforeEach(() => {
@@ -62,6 +62,18 @@ describe('handleSmsStatus', () => {
     }
     expect(send).not.toHaveBeenCalled()
     expect(tables.agent_phone_number[0].dial8_until).toBeNull()
+  })
+
+  it('a reply to a lead that never arrived goes back to its lead, and is never resent', async () => {
+    const leadFailed = vi.fn(async () => true)
+    for (const errorCode of [30006, 30003, null]) {
+      expect(await handleSmsStatus(db(), { ...refused, status: 'undelivered', errorCode }, { ...deps(), leadFailed })).toBe('lead_not_reached')
+      expect(leadFailed).toHaveBeenLastCalledWith(expect.anything(), 'SM1', errorCode)
+    }
+    expect(await handleSmsStatus(db(), { ...refused, from: '+16465550999' }, { ...deps(), leadFailed })).toBe('lead_not_reached')
+    expect(await handleSmsStatus(db(), { ...refused, status: 'delivered', errorCode: null }, { ...deps(), leadFailed })).toBe('ignored')
+    expect(leadFailed).toHaveBeenCalledTimes(4)
+    expect(send).not.toHaveBeenCalled()
   })
 
   it('from a number nobody holds: nothing resent', async () => {

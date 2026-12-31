@@ -18,6 +18,9 @@ const SQL_732 = readFileSync(join(DIR, '732_ai_job_wait.sql'), 'utf8')
 const FLAT = SQL_732.split('\n').filter((l) => !l.trim().startsWith('--')).join('\n').replace(/\s+/g, ' ')
 const list = (xs: readonly string[]) => xs.map((s) => `'${s}'`).join(', ')
 
+/** The engines before 737, which adds 'copilot' to each of this file's lists (migration-737.pglite.test.ts pins those to the code's). */
+const BEFORE_737 = (values: readonly string[]) => values.filter((v) => v !== 'copilot')
+
 // Made-up people and computers.
 const ANA = '0a000000-0000-4000-8000-00000000000a'
 const BEN = '0b000000-0000-4000-8000-00000000000b'
@@ -43,9 +46,9 @@ describe('migration 732 (text checks)', () => {
   it('its lists are the code’s', () => {
     expect(FLAT).toContain(`status in (${list(AI_JOB_WAIT_STATUSES)})`)
     expect(FLAT).toContain(`subject_kind in (${list(AI_JOB_WAIT_SUBJECTS)})`)
-    expect(FLAT).toContain(`fell_back_from in (${list(JOB_ENGINES)})`)
+    expect(FLAT).toContain(`fell_back_from in (${list(BEFORE_737(JOB_ENGINES))})`)
     // C13: the engine the job was set to, the same list.
-    expect(FLAT).toContain(`engine is null or engine in (${list(JOB_ENGINES)})`)
+    expect(FLAT).toContain(`engine is null or engine in (${list(BEFORE_737(JOB_ENGINES))})`)
   })
 })
 

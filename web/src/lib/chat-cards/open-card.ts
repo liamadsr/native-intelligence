@@ -441,6 +441,18 @@ export function pageDeepLink(slug: string): string {
   return `/account?${PAGE_DEEP_LINK_PARAM}=${encodeURIComponent(slug)}`
 }
 
+/** The meeting a link opens (the menu bar's rows: tray.rs `meeting_path`): `/account?event=<id>&at=<its start>`. */
+export const MEETING_LINK_PARAM = 'event'
+export const MEETING_LINK_START = 'at'
+
+/** The meeting such a link names, or null. A calendar's own ids aren't uuids: printable, and no longer than any of them. */
+export function meetingLinkTarget(params: URLSearchParams): Extract<OpenTarget, { type: 'calendar-event' }> | null {
+  const id = params.get(MEETING_LINK_PARAM)
+  if (!id || id.length > 1024 || !/^[\x21-\x7e]+$/.test(id)) return null
+  const at = params.get(MEETING_LINK_START)
+  return { type: 'calendar-event', id, start: at && !Number.isNaN(Date.parse(at)) ? at : null }
+}
+
 /**
  * A page's deep link may name a place inside it, beside `?page=`: the Studio
  * on one video (`/account?page=studio&video=<id>`, the link get_studio_video

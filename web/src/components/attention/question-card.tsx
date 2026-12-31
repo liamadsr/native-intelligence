@@ -26,6 +26,7 @@ import { useRef, useState } from 'react'
 import { Building2, ChevronRight, Eye, Loader2, MessageCircleQuestion } from 'lucide-react'
 import { usePostHog } from 'posthog-js/react'
 import { Button } from '@/components/ui/button'
+import { AgentOrb } from '@/components/agent-orb/agent-orb'
 import { RunQuestionSection } from '@/components/agent-run/run-question-section'
 import { useWorkspaces } from '@/app/account/workspace-switcher'
 import { useOpenWorkItem } from '@/hooks/use-open-teammate'
@@ -101,6 +102,7 @@ export function QuestionCard({
     <div ref={rootRef} data-question-card={row.id} className={cn('flex h-auto w-full min-w-0 flex-col rounded-xl border border-border/60', COLUMN_CARD_SKIN)}>
       <div className="flex min-w-0 flex-col px-3.5 pb-1 pt-3">
         <div className="flex items-start gap-1.5">
+          <AgentOrb state="needs" className="mr-0.5" />
           <div className="min-w-0 flex-1">
             <p className="line-clamp-2 text-sm font-medium leading-snug text-foreground/90">{title}</p>
             {/* The picker says the question itself; without it, the question's words. */}

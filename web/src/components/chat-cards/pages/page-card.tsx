@@ -135,6 +135,8 @@ export function usePagePlace({ toolCallId, spec, store }: PageCardProps) {
         { at, tab, entity: undefined, base: undefined, cur: undefined, count: undefined, rows: undefined },
         { touch: true },
       ),
+    // A tab beside an open place is that place's own.
+    (now) => (now.at ? { at: null, tab: spec.tab } : now),
   )
   const { value, set, get } = nav
   // A place written from outside the card (a bot's page opened again on one

@@ -12,7 +12,7 @@ import { act, createElement as h } from 'react'
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }))
-vi.mock('sonner', () => ({ toast }))
+vi.mock('@/lib/toast', () => ({ toast }))
 vi.mock('posthog-js/react', () => ({ usePostHog: () => ({ capture: vi.fn() }) }))
 vi.mock('@/app/account/workspace-switcher', () => ({ useWorkspaces: () => ({ workspaces: [{ id: 'ws-1', name: 'Native Intelligence' }], currentId: 'ws-1' }) }))
 
@@ -69,6 +69,16 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount())
   container.remove()
+})
+
+describe('an approval card’s orb', () => {
+  it('needs you before the title while the approval waits; a card that holds nothing up has none', () => {
+    render(approval({}))
+    const orb = container.querySelector('[data-agent-orb="needs"]')!
+    expect(orb.nextElementSibling?.textContent).toContain('Approve mcp__linear__create_issue?')
+    render({ ...approval({}), kind: 'proposal' } as unknown as AttentionItem)
+    expect(container.querySelector('[data-agent-orb]')).toBeNull()
+  })
 })
 
 describe('an approval card’s Always allow', () => {

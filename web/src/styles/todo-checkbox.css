@@ -1,0 +1,206 @@
+/* A line in a to-do list: one box for documents, notes, descriptions, chat replies and the Studio prompter
+   (the design file's "To-do lists: one checkbox" page). Everything is in em, so it follows the text it sits in.
+   Imported once from tailwind.css, and unlayered, so prose's own list styles never reach it.
+
+   Markup: <ul class="ni-todos"><li class="ni-todo"><label><input type="checkbox"><span></span></label><div><p>Words</p></div></li></ul>
+   Read-only: add `disabled` to the input. A list inside an item goes in the item's <div>.
+   Drawn by TipTap (components/editor/todo-item.ts), read-only markdown (components/ui/rehype-todos.ts) and PrompterPanel.tsx. */
+
+.ni-todo {
+  --todo-line: hsl(var(--control-border));
+  --todo-focus: hsl(var(--control-focus));
+  --todo-ink: hsl(var(--primary));
+  --todo-tick: hsl(var(--primary-foreground));
+  --todo-quiet: hsl(var(--muted-foreground));
+  --todo-hover: hsl(var(--foreground) / 0.06);
+  --todo-strong: hsl(var(--foreground));
+  --todo-mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4.9 9.4 7.8 12.2 13.1 6.2'/%3E%3C/svg%3E");
+  display: flex;
+  align-items: flex-start;
+  gap: 0.625em;
+  margin: 0;
+  padding: 0;
+}
+.ni-todos {
+  list-style: none;
+  margin: 0.75em 0;
+  padding: 0;
+}
+.ni-todos:first-child {
+  margin-top: 0;
+}
+.ni-todos:last-child {
+  margin-bottom: 0;
+}
+li .ni-todos {
+  margin: 0.375em 0 0;
+}
+.ni-todo + .ni-todo,
+.ni-todo > div > .ni-todos {
+  margin-top: 0.375em;
+}
+.ni-todo > div {
+  flex: 1;
+  min-width: 0;
+}
+.ni-todo > div > p {
+  margin: 0;
+  transition: color 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+/* A plain item among to-dos keeps its bullet, its words in line with theirs; a numbered to-do keeps its number. */
+.ni-todos > li:not(.ni-todo) {
+  margin: 0.375em 0 0 1.75em;
+  padding: 0;
+  list-style: disc;
+}
+ol.ni-todos > li:not(.ni-todo) {
+  list-style: decimal;
+}
+ol > .ni-todo {
+  counter-increment: list-item;
+}
+ol > .ni-todo::before {
+  content: counter(list-item) '.';
+}
+
+/* The label is exactly as tall as the first line of the words (an empty letter gives it that height), and centers the
+   box in it. */
+.ni-todo > label {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  margin: 0;
+  cursor: pointer;
+}
+.ni-todo > label::before {
+  content: '\200b';
+}
+.ni-todo > label > input {
+  -webkit-appearance: none;
+  appearance: none;
+  position: relative;
+  display: block;
+  box-sizing: border-box;
+  flex: none;
+  width: 1.125em;
+  height: 1.125em;
+  margin: 0;
+  padding: 0;
+  font-size: inherit;
+  border: max(1.5px, 0.09em) solid var(--todo-line);
+  border-radius: 0.3em;
+  background: transparent;
+  cursor: inherit;
+  transition:
+    background-color 0.12s cubic-bezier(0.3, 0, 1, 1),
+    border-color 0.12s cubic-bezier(0.3, 0, 1, 1),
+    transform 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+}
+/* A larger place to press than the box you see. */
+.ni-todo > label > input::after {
+  content: '';
+  position: absolute;
+  inset: -0.5em;
+}
+.ni-todo > label > span {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  margin: auto 0;
+  width: 1.125em;
+  height: 1.125em;
+  pointer-events: none;
+  background: var(--todo-tick);
+  -webkit-mask: var(--todo-mark) center / 100% 100% no-repeat;
+  mask: var(--todo-mark) center / 100% 100% no-repeat;
+  clip-path: inset(0 100% 0 0);
+  transition:
+    clip-path 0.12s cubic-bezier(0.3, 0, 1, 1),
+    transform 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+/* Checked: the box fills, the tick is drawn from left to right, the words go quiet. */
+.ni-todo > label > input:checked {
+  background: var(--todo-ink);
+  border-color: var(--todo-ink);
+  transition:
+    background-color 0.22s cubic-bezier(0.05, 0.7, 0.1, 1),
+    border-color 0.22s cubic-bezier(0.05, 0.7, 0.1, 1),
+    transform 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+}
+.ni-todo > label > input:checked + span {
+  clip-path: inset(0);
+  transition:
+    clip-path 0.22s cubic-bezier(0.4, 0, 0.2, 1) 0.04s,
+    transform 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+}
+.ni-todo:has(> label > input:checked) > div > p,
+.ni-todo:has(> label > input:checked) > div > p :is(strong, a) {
+  color: var(--todo-quiet);
+}
+
+@media (hover: hover) {
+  .ni-todo > label:hover > input:not(:checked, :disabled) {
+    border-color: var(--todo-strong);
+    background: var(--todo-hover);
+  }
+}
+.ni-todo > label:active > input:not(:disabled),
+.ni-todo > label:active > input:not(:disabled) + span {
+  transform: scale(0.92);
+}
+/* tailwind.css takes every focus ring away; this box needs its own back. */
+.ni-todo > label > input:focus-visible {
+  outline: 2px solid var(--todo-focus) !important;
+  outline-offset: 2px;
+}
+
+/* Read-only: the same box, no hand, and a softer fill. */
+.ni-todo > label:has(> input:disabled) {
+  cursor: default;
+}
+.ni-todo > label > input:disabled {
+  opacity: 1;
+}
+.ni-todo > label > input:disabled:checked {
+  background: var(--todo-quiet);
+  border-color: var(--todo-quiet);
+}
+
+/* Fingers: the lines sit further apart, so each box has room. */
+@media (pointer: coarse) {
+  .ni-todo + .ni-todo,
+  .ni-todo > div > .ni-todos {
+    margin-top: 0.75em;
+  }
+  .ni-todo > label > input::after {
+    inset: -0.8em;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ni-todo > label > input,
+  .ni-todo > label > input:checked,
+  .ni-todo > label > span,
+  .ni-todo > label > input:checked + span,
+  .ni-todo > div > p {
+    transition: none;
+  }
+  .ni-todo > label:active > input:not(:disabled),
+  .ni-todo > label:active > input:not(:disabled) + span {
+    transform: none;
+  }
+}
+@media (forced-colors: active) {
+  .ni-todo > label > input:checked {
+    background: Highlight;
+    border-color: Highlight;
+    forced-color-adjust: none;
+  }
+  .ni-todo > label > span {
+    background: HighlightText;
+    forced-color-adjust: none;
+  }
+}

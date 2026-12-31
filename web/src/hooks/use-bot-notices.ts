@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNotifications, type Notification } from '@/app/account/notification-context'
 import { noticeTeammateId } from '@/lib/bots/bot-notice'
-import { noticeSpeakerOf } from '@/lib/bots/notice-faces'
+import { noticeSpeakerOf } from '@/lib/bots/notice-speakers'
 
 /**
  * One bot's notices, for its Notices part (docs/plans/bots-v4.md Phase 4c,
@@ -130,7 +130,7 @@ export function useBotNotices(teammateId: string | null, opts: BotNoticesOptions
   // This bot's notices as the window's channel holds them, and what moves them
   // (one face: the agent's include its workspace's area faces', as its route
   // reads them; who an area face speaks as is what the crew published from
-  // the roster, notice-faces.ts noticeSpeakerOf).
+  // the roster, notice-speakers.ts noticeSpeakerOf).
   const live = useMemo(
     () =>
       teammateId

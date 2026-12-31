@@ -189,7 +189,7 @@ export interface TurnUsageReport {
   /** Steps of this turn that ran on the person's computer's model (not billed here; absent when none). */
   localSteps?: number
   /** The job is set to a computer but this turn (or its rest) ran on our models: from which engine, and why. */
-  fellBack?: { from: 'local' | 'claude_code' | 'codex'; reason: string }
+  fellBack?: { from: 'local' | 'claude_code' | 'codex' | 'copilot'; reason: string }
   /**
    * The parent eve session when this turn ran in a quick helper's child
    * session (A4 slice 3: ctx.session.parent.sessionId), so a conversation's

@@ -91,12 +91,16 @@ pub async fn start_recording(
     // else, or an older frontend that doesn't send it, means Deepgram.
     transcription: Option<String>,
 ) -> Result<RecordingSessionInfo, String> {
+    use tauri::Manager;
     let window_label = window.label().to_string();
     let tray = app_handle.clone();
+    // Before the first await: if this page goes away from here on, the start
+    // is refused below, or ended by end_for_page once it is through.
+    let page = app_handle.state::<AppState>().capture_pages.lock().unwrap().current(&window_label);
     let started = recording_op(true, move || {
-        use tauri::Manager;
         let state = app_handle.state::<AppState>();
-        start_recording_blocking(&state, app_handle.clone(), &window_label, capture_system_audio, transcription)
+        admit_page(&state, &window_label, page)?;
+        start_recording_blocking(&state, app_handle.clone(), &window_label, page, capture_system_audio, transcription)
     })
     .await;
     // The menu bar's "● Rec" shows now, not at the next tick (after the
@@ -109,6 +113,7 @@ fn start_recording_blocking(
     state: &AppState,
     app_handle: AppHandle,
     window_label: &str,
+    page: u64,
     capture_system_audio: bool,
     transcription: Option<String>,
 ) -> Result<RecordingSessionInfo, String> {
@@ -292,8 +297,8 @@ fn start_recording_blocking(
     // Prevent idle sleep while recording
     *state.sleep_guard.lock().unwrap() = crate::sleep_guard::SleepGuard::new();
 
-    // Track which window owns this recording
-    *state.recording_window.lock().unwrap() = Some(window_label.to_string());
+    // Track which window, and which of its pages, owns this recording
+    set_owner(state, window_label, page);
 
     Ok(RecordingSessionInfo {
         session_id,
@@ -352,6 +357,105 @@ fn recover_mic_blocking(state: &AppState, app_handle: &AppHandle) -> Result<(), 
     let target = input_devices::resolve_for_recovery(app_handle);
     let mut mic = state.mic_capture.lock().unwrap();
     mic.recover_after_fault(target.as_ref())
+}
+
+/// Whether a capture is really recording: a window owns it AND its streams
+/// run. None while a start or stop holds the locks (never waits for them).
+pub(crate) fn capture_live(state: &AppState) -> Option<bool> {
+    if state.recording_window.try_lock().ok()?.is_none() {
+        return Some(false);
+    }
+    Some(state.dual_stream.try_lock().ok()?.is_recording())
+}
+
+/// Let page `page` of window `label` start a capture, unless it is already
+/// gone (it reloaded while its start waited): nothing would be left to stop
+/// it. Under RECORDING_OPS, so end_for_page's check comes after the start.
+fn admit_page(state: &AppState, label: &str, page: u64) -> Result<(), String> {
+    if state.capture_pages.lock().unwrap().current(label) != page {
+        crate::log_to_file("[start_recording] refused: the page that asked is gone");
+        return Err("The page that asked for this capture is gone".to_string());
+    }
+    Ok(())
+}
+
+/// The recording now running belongs to page `page` of window `label`. The
+/// two are set together, so one window's page is never compared with
+/// another's (a start may take over a closed window's capture).
+fn set_owner(state: &AppState, label: &str, page: u64) {
+    state.capture_pages.lock().unwrap().recording = page;
+    *state.recording_window.lock().unwrap() = Some(label.to_string());
+}
+
+/// How long to wait before trying again to end a capture while coreaudiod is
+/// stuck (audio::health).
+const END_RETRY: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// The page in window `label` is gone: it is loading another, its renderer
+/// died, or its window was destroyed (maybe with a start still under way). A capture it ran is stopped the way Stop does it (WAVs finalized,
+/// mic and system audio closed): it would otherwise go on with no page to
+/// transcribe it or to stop it, the mic open for hours. The next page finds
+/// the interrupted capture and offers to resume it (recording-context.tsx).
+/// Hiding the window is not this: the page lives on, and so does its capture.
+/// Returns at once: the stop runs off the main thread, after any start still
+/// under way.
+pub(crate) fn end_for_page<R: tauri::Runtime>(app: &AppHandle<R>, label: &str) {
+    use tauri::Manager;
+    app.state::<AppState>().capture_pages.lock().unwrap().page_gone(label);
+    let (app, label) = (app.clone(), label.to_string());
+    tauri::async_runtime::spawn(async move {
+        loop {
+            // Asked first, without touching a device: nearly every page load
+            // has no capture to end, the one at launch included.
+            let (a, l) = (app.clone(), label.clone());
+            let lost = recording_op(false, move || Ok(lost_its_page(&a.state::<AppState>(), &l))).await;
+            if lost != Ok(true) {
+                return;
+            }
+            let (a, l) = (app.clone(), label.clone());
+            let ended = recording_op(true, move || {
+                end_lost_capture(&a.state::<AppState>(), &l);
+                Ok(())
+            })
+            .await;
+            match ended {
+                Ok(()) => return,
+                Err(e) => crate::log_to_file(&format!(
+                    "[recording] can't end the capture whose page went away yet ({e}); trying again"
+                )),
+            }
+            tokio::time::sleep(END_RETRY).await;
+        }
+    });
+}
+
+/// Whether the active recording belongs to a page of window `label` that is
+/// gone (and not to the page up there now).
+fn lost_its_page(state: &AppState, label: &str) -> bool {
+    let owned = state.recording_window.lock().unwrap().as_deref() == Some(label);
+    let pages = state.capture_pages.lock().unwrap();
+    owned && pages.recording != pages.current(label)
+}
+
+/// end_for_page's stop, under RECORDING_OPS. Checked again here: the new
+/// page may have started its own capture (which took over the old one).
+fn end_lost_capture(state: &AppState, label: &str) {
+    if !lost_its_page(state, label) {
+        return;
+    }
+    match stop_recording_blocking(state, label) {
+        Ok(r) => crate::log_to_file(&format!(
+            "[recording] stopped and saved a capture: its page in {label:?} went away ({:.0}s)",
+            r.duration_seconds
+        )),
+        Err(e) => {
+            crate::log_to_file(&format!("[recording] stopping a capture whose page in {label:?} went away: {e}"));
+            // Normally already cleared, the error being about the file only.
+            if lost_its_page(state, label) {
+                reset_recording_state(state);
+            }
+        }
+    }
 }
 
 /// Best-effort teardown of any active recording, safe to call from outside the
@@ -419,6 +523,15 @@ pub async fn stop_recording(app_handle: AppHandle, window: WebviewWindow) -> Res
     })
     .await;
     crate::tray::refresh_mic(&tray);
+    // Stops left no trace in the log, so a capture left running could not be
+    // told from one that was stopped.
+    crate::log_to_file(&format!(
+        "[stop_recording] {}",
+        match &stopped {
+            Ok(r) => format!("stopped after {:.0}s", r.duration_seconds),
+            Err(e) => format!("failed: {e}"),
+        }
+    ));
     stopped
 }
 
@@ -1176,4 +1289,174 @@ pub fn get_meeting_detection_state(
     state: State<'_, AppState>,
 ) -> crate::meeting_detection::MeetingDetectionStatus {
     state.meeting_detector.lock().unwrap().status()
+}
+
+// Not on Windows: a whole AppState links the dialog library, and a test program there has no manifest
+// for it, so none of the tests would start (STATUS_ENTRYPOINT_NOT_FOUND).
+#[cfg(all(test, not(windows)))]
+mod lost_page_tests {
+    use super::*;
+    use crate::audio::dual_stream::DualStreamState;
+
+    /// A capture recording in window `label`, started by the page up there
+    /// now, with a real mic WAV and no device opened.
+    fn capture(label: &str) -> (AppState, std::path::PathBuf) {
+        let state = AppState::new();
+        let wav = start(&state, label);
+        (state, wav)
+    }
+
+    fn start(state: &AppState, label: &str) -> std::path::PathBuf {
+        let page = state.capture_pages.lock().unwrap().current(label);
+        admit_page(state, label, page).unwrap();
+        let dir = std::env::temp_dir().join(format!("ni-lost-page-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let wav = dir.join("mic.wav");
+        state.dual_stream.lock().unwrap().state = DualStreamState::Recording;
+        state.mic_capture.lock().unwrap().record_without_a_device(&wav, &[0.25; 1600]);
+        *state.current_session.lock().unwrap() = Some("s1".into());
+        set_owner(state, label, page);
+        wav
+    }
+
+    fn page_gone(state: &AppState, label: &str) {
+        state.capture_pages.lock().unwrap().page_gone(label);
+    }
+
+    fn mic_on(state: &AppState) -> bool {
+        state.mic_capture.lock().unwrap().is_recording()
+    }
+
+    fn clean(wav: &std::path::Path) {
+        let _ = std::fs::remove_dir_all(wav.parent().unwrap());
+    }
+
+    #[test]
+    fn a_page_that_reloads_or_crashes_stops_and_saves_its_capture() {
+        let (state, wav) = capture("main");
+        assert_eq!(capture_live(&state), Some(true));
+
+        page_gone(&state, "main");
+        assert!(lost_its_page(&state, "main"));
+        end_lost_capture(&state, "main");
+
+        assert!(!mic_on(&state), "the mic is closed");
+        assert_eq!(capture_live(&state), Some(false), "and the mark goes");
+        assert!(state.current_session.lock().unwrap().is_none());
+        assert!(state.recording_window.lock().unwrap().is_none());
+        let saved = hound::WavReader::open(&wav).expect("a finalized WAV");
+        assert_eq!(saved.duration(), 1600, "with all of its audio");
+        clean(&wav);
+    }
+
+    #[test]
+    fn a_capture_whose_page_is_up_goes_on() {
+        // Window hidden or not: hiding loses no page.
+        let (state, wav) = capture("main");
+        end_lost_capture(&state, "main");
+        // Another window's page going is not its business either.
+        page_gone(&state, "workspace-2");
+        end_lost_capture(&state, "workspace-2");
+        end_lost_capture(&state, "main");
+        assert!(mic_on(&state));
+        assert_eq!(capture_live(&state), Some(true));
+        let _ = stop_recording_blocking(&state, "main");
+        clean(&wav);
+    }
+
+    #[test]
+    fn a_reload_and_a_crash_end_the_capture_and_hiding_the_window_does_not() {
+        // The wiring, which needs a running app to exercise.
+        let lib = include_str!("../lib.rs");
+        let between = |from: &str, to: &str| {
+            let start = lib.find(from).expect(from);
+            &lib[start..start + lib[start..].find(to).expect(to)]
+        };
+        let load = between("PageLoadEvent::Started) {", "PageLoadEvent::Finished)");
+        assert!(load.contains("commands::recording::end_for_page("), "a page load ends it");
+        let hide = between("WindowEvent::CloseRequested { api, .. } = event {", "// If the window that OWNS");
+        assert!(!hide.contains("commands::recording::"), "hiding to the tray leaves it alone");
+        let destroyed = between("if window.label() == \"agent-hud\" {", "forget_focus_nudge(window.label());");
+        assert!(destroyed.contains("commands::recording::end_for_page("), "a closed window ends it");
+
+        // Before the reload budget: a crash loop's last crash has no reload.
+        let watchdog = include_str!("../native/webcontent_watchdog.rs");
+        let ends = watchdog.find("recording::end_for_page(&app, &label);").expect("a crash ends it");
+        assert!(ends < watchdog.find("if !would_allow(&label) {").unwrap());
+    }
+
+    #[test]
+    fn the_new_pages_own_capture_is_not_ended_for_the_old_page() {
+        let (state, old) = capture("main");
+        page_gone(&state, "main");
+        // The new page resumed before the old capture's end got its turn.
+        stop_recording_blocking(&state, "main").unwrap();
+        let new = start(&state, "main");
+        end_lost_capture(&state, "main");
+        assert!(mic_on(&state));
+        let _ = stop_recording_blocking(&state, "main");
+        clean(&old);
+        clean(&new);
+    }
+
+    #[test]
+    fn a_start_whose_page_went_away_meanwhile_is_refused() {
+        let state = AppState::new();
+        let page = state.capture_pages.lock().unwrap().current("main");
+        page_gone(&state, "main");
+        assert!(admit_page(&state, "main", page).is_err());
+        assert!(admit_page(&state, "main", page + 1).is_ok());
+    }
+
+    #[test]
+    fn a_capture_taken_over_from_a_closed_window_belongs_to_the_new_windows_page() {
+        let state = AppState::new();
+        // A popout on its third page, closed as the owner.
+        page_gone(&state, "workspace-2");
+        page_gone(&state, "workspace-2");
+        set_owner(&state, "workspace-2", 2);
+        page_gone(&state, "main");
+        let wav = start(&state, "main");
+        assert!(!lost_its_page(&state, "main"), "main's page 1 is up");
+        page_gone(&state, "main");
+        assert!(lost_its_page(&state, "main"), "and its page 2 is not the one that started it");
+        end_lost_capture(&state, "main");
+        assert!(!mic_on(&state));
+        clean(&wav);
+    }
+
+    #[test]
+    fn a_start_that_outlives_its_page_or_window_is_ended() {
+        // Admitted, then the page went (or the window was closed) while the
+        // devices were opening: end_for_page's turn comes after the start.
+        let state = AppState::new();
+        admit_page(&state, "workspace-2", 0).unwrap();
+        page_gone(&state, "workspace-2");
+        assert!(!lost_its_page(&state, "workspace-2"), "nothing is owned yet");
+        set_owner(&state, "workspace-2", 0);
+        assert!(lost_its_page(&state, "workspace-2"));
+    }
+
+    #[test]
+    fn an_owner_left_set_with_nothing_recording_is_not_live() {
+        let state = AppState::new();
+        assert_eq!(capture_live(&state), Some(false));
+        *state.recording_window.lock().unwrap() = Some("main".into());
+        assert_eq!(capture_live(&state), Some(false));
+        // Once its page goes, the leftover goes with it.
+        page_gone(&state, "main");
+        end_lost_capture(&state, "main");
+        assert!(state.recording_window.lock().unwrap().is_none());
+    }
+
+    #[test]
+    fn a_start_or_stop_under_way_leaves_the_mark_as_it_was() {
+        let (state, wav) = capture("main");
+        {
+            let _busy = state.dual_stream.lock().unwrap();
+            assert_eq!(capture_live(&state), None);
+        }
+        let _ = stop_recording_blocking(&state, "main");
+        clean(&wav);
+    }
 }

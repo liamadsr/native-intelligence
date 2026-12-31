@@ -811,11 +811,10 @@ export interface Flow {
   bot?: FlowBot | null
 }
 
-/** The bot a loop names: its teammate's face and name (embedded on the flow reads). */
+/** The bot a loop names: its teammate's name and kind (embedded on the flow reads). */
 export interface FlowBot {
   id: string
   name: string
-  bot_character: string | null
   /** A work bot: made for loops, takes no assignments. */
   fronts_only: boolean
   is_system: boolean

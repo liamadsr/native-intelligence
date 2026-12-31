@@ -23,7 +23,8 @@
  *             asked by whichever list opened it, taken by the card.
  *
  * Verbs: Done (E) archives the item's notifications, or the mail thread as
- * Mail's E does, with Undo; Hold (H) puts it off until a time.
+ * Mail's E does, with Undo; Hold (H) puts it off until a time. Either, on
+ * the item open beside the list, opens the next one in its place (nextInPane).
  *
  * With nothing subscribed at all, it is forgotten (a test, a sign-out): the
  * next one reads afresh. Flat cost: one read a minute while on screen.
@@ -31,12 +32,16 @@
 import { lookupWorkItem } from '@/lib/bots/item-lookup'
 import { openCodingChat } from '@/app/account/(dashboard)/chat/current-chat-store'
 import { useEffect, useSyncExternalStore } from 'react'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
+import { toastGmailNeedsPermission } from '@/lib/email/archive-failure'
+import { GMAIL_NEEDS_PERMISSION } from '@/lib/email/gmail-permission'
 import { fillHeaders, withCachedHeaders } from '@/lib/email/header-cache'
 import { openTarget } from '@/lib/chat-cards/open-card'
 import { notificationCardTarget } from '@/app/account/notification-open'
 import { resolveNotificationDetailPanel } from '@/app/account/notification-panel'
 import { DEFAULT_INBOX_FILTER, filterInbox, parseInboxFilter, type InboxItem, type InboxListFilter, type InboxMailRow } from '@/lib/inbox/items'
+import { withoutDoubles, NO_DOUBLES, type ForYouDoubles } from '@/lib/inbox/for-you-doubles'
+import { setInboxForYou } from '@/lib/inbox/for-you-filter'
 import { CARD_RECORD_TYPES, type CardRecordType } from '@/lib/chat-cards/kinds'
 
 export type InboxMail = InboxMailRow & {
@@ -294,13 +299,28 @@ function withoutDone(items: readonly InboxItem[]): InboxItem[] {
   return out
 }
 
+/**
+ * Emails being taken out of Incoming: a read that crosses the write doesn't
+ * put the row back. Once written, each holds until a read started after that
+ * (its number) is shown.
+ */
+const leaving = new Map<string, number>()
+const threadKey = (threadId: string, accountId: string | null) => `${accountId ?? ''}:${threadId}`
+const stays = (item: InboxItem): boolean => !leaving.has(mailThreadOf(item) ?? '')
+
+/** Reads started, and the newest one shown: an older answer that comes late is dropped. */
+let readsStarted = 0
+let readShown = 0
+
 export async function loadInbox(): Promise<void> {
+  const read = ++readsStarted
   let res: Response | null = null
   try {
     res = await fetch('/api/account/inbox')
   } catch {
     res = null
   }
+  if (read < readShown) return
   if (!res?.ok) return set({ failed: true })
   let raw: Partial<InboxData> | null = null
   try {
@@ -313,9 +333,23 @@ export async function loadInbox(): Promise<void> {
   const items = Array.isArray(raw.items) ? raw.items : []
   const held = Array.isArray(raw.held) ? raw.held : []
   // What was marked done stays gone, whatever a later read says, until there is news in it (DoneRecord).
-  const json: InboxData = { items: withoutDone(items), held: withoutDone(held), mail: Array.isArray(raw.mail) ? raw.mail : [] }
+  if (read < readShown) return
+  readShown = read
+  for (const [key, from] of leaving) if (read >= from) leaving.delete(key)
+  const json: InboxData = { items: withoutDone(items).filter(stays), held: withoutDone(held).filter(stays), mail: Array.isArray(raw.mail) ? raw.mail : [] }
   set({ failed: false, data: json })
   if (json.mail.length > 0) void fillHeaders(json.mail).then(() => set({ headers: state.headers + 1 }))
+}
+
+/** Read it again after a change made elsewhere, while something uses it. */
+export function refreshInbox(): void {
+  if (listeners.size || readers) void loadInbox()
+}
+
+/** Read it again now ("Try again"). */
+export function retryInbox(): void {
+  set({ failed: false })
+  void loadInbox()
 }
 
 function startReading(): () => void {
@@ -350,9 +384,10 @@ export function useInbox(reading: boolean): InboxState {
  * Whether anything in the inbox is unread, for Home's rail icon (Liam, 11-24:
  * Inbox lives in Home, so Home carries its dot). Read once here, on the
  * window's focus, and whenever `poke` changes (a notification arriving
- * realtime): no timer of its own. Null until known.
+ * realtime): no timer of its own. Null until known. `doubles`: what the wide
+ * layout's list leaves out for being in For you is not counted either.
  */
-export function useInboxUnread(poke: unknown): boolean | null {
+export function useInboxUnread(poke: unknown, doubles: ForYouDoubles = NO_DOUBLES): boolean | null {
   const s = useSyncExternalStore(subscribe, inboxState, () => INITIAL)
   useEffect(() => {
     void loadInbox()
@@ -362,7 +397,7 @@ export function useInboxUnread(poke: unknown): boolean | null {
     window.addEventListener('focus', onFocus)
     return () => window.removeEventListener('focus', onFocus)
   }, [])
-  return s.data ? s.data.items.some((i) => i.unread) : null
+  return s.data ? withoutDoubles(s.data, doubles)!.items.some((i) => i.unread) : null
 }
 
 // ── What the list shows ──────────────────────────────────────────────────
@@ -393,6 +428,8 @@ export function inboxOpened(s: Pick<InboxState, 'data' | 'filter' | 'openKey'>):
 // ── Moves ────────────────────────────────────────────────────────────────
 
 export function setInboxFilter(filter: InboxListFilter): void {
+  // One of the list's own filters: no longer For you alone (the wide layout).
+  setInboxForYou(false)
   set({ filter, cursor: 0 })
   try {
     window.localStorage.setItem(INBOX_FILTER_KEY, JSON.stringify({ status: filter.status, kinds: filter.kinds }))
@@ -412,6 +449,11 @@ export function setInboxCursor(cursor: number): void {
 
 export function closeInboxItem(): void {
   if (state.openKey !== null) set({ openKey: null })
+}
+
+/** Back or Forward: the item that was open beside the list (null: none). */
+export function restoreInboxItem(key: string | null): void {
+  if (state.openKey !== key) set({ openKey: key })
 }
 
 /** The card took the record it was asked to open. */
@@ -440,25 +482,81 @@ function markRead(item: InboxItem): void {
   void post('/api/account/inbox/notifications', { action: 'read', ids: unread.slice(0, 200) }).catch(() => null)
 }
 
-export async function inboxDone(item: InboxItem): Promise<void> {
-  markDone(item)
+/** Drawn beside the list (the Inbox card's pane): a conversation or a mail thread. Anything else opens a card of its own. */
+const opensInPane = (item: InboxItem): boolean => item.open.kind === 'team_chat' || item.open.kind === 'mail'
+
+/**
+ * What takes the place of the open item once it is done or held: the next row down
+ * that opens beside the list, else the nearest one up; null when none is
+ * left. Rows that open a card of their own are passed over: they stay in the
+ * list, and finishing an email never moves the person to another page.
+ */
+export function nextInPane(rows: readonly InboxItem[], key: string): InboxItem | null {
+  const at = rows.findIndex((r) => r.key === key)
+  if (at < 0) return null
+  return rows.slice(at + 1).find(opensInPane) ?? rows.slice(0, at).reverse().find(opensInPane) ?? null
+}
+
+/**
+ * An item leaves the list (done, or held for later). `rows`: the list as it is
+ * on screen, given while the open item is on screen too: when that is the item
+ * leaving, the next one opens in its place, so the person works through them
+ * one after another. Without it, it just closes.
+ */
+function leaveList(item: InboxItem, rows?: readonly InboxItem[]): void {
+  const wasOpen = state.openKey === item.key
+  const next = wasOpen && rows ? nextInPane(rows, item.key) : null
   removeLocally(item.key)
-  if (state.openKey === item.key) set({ openKey: null })
+  if (wasOpen) set({ openKey: next?.key ?? null })
+  if (next && rows) {
+    setInboxCursor(rows.filter((r) => r.key !== item.key).indexOf(next))
+    markRead(next)
+  }
+}
+
+/**
+ * An email taken out of Incoming, not archived: off the list at once, by its
+ * thread. `rows` (see leaveList): given when it is the open item. Answers what
+ * to call once that is written.
+ */
+export function dropFromInbox(threadId: string, accountId: string | null, rows?: readonly InboxItem[]): () => void {
+  const isIt = (i: InboxItem) => i.open.kind === 'mail' && i.open.providerThreadId === threadId && (!accountId || i.open.accountId === accountId)
+  const item = [...(state.data?.items ?? []), ...(state.data?.held ?? [])].find(isIt)
+  const key = threadKey(threadId, item?.open.kind === 'mail' ? item.open.accountId : accountId)
+  leaving.set(key, Infinity)
+  if (item) leaveList(item, rows)
+  return () => void leaving.set(key, readsStarted + 1)
+}
+
+/** An email the person put in Incoming: a Done kept on this device no longer hides it. */
+export function backInInbox(threadId: string, accountId: string | null): void {
+  const map = done()
+  let changed = false
+  for (const [key, rec] of [...map]) if (rec.thread === threadKey(threadId, accountId) && forget(map, key)) changed = true
+  if (changed) saveDone()
+}
+
+/** Done. `rows`: see leaveList. */
+export async function inboxDone(item: InboxItem, rows?: readonly InboxItem[]): Promise<void> {
+  markDone(item)
+  leaveList(item, rows)
   let ok = false
   /** The server's reason for a failure, in plain words (thread-triage.ts failureOf). */
   let why: string | null = null
+  let account: string | null = null
   let undo: (() => Promise<unknown>) | null = null
   if (item.source === 'mail' && item.open.kind === 'mail') {
     const threadIds = [item.open.providerThreadId]
     const res = await post('/api/account/email/threads/triage', { thread_ids: threadIds, change: { archive: true } }).catch(() => null)
     // A 200 is not a yes: the thread's own outcome is (a mailbox that refused,
     // or holds no such thread, answers 200 with that thread's status).
-    const body = res?.ok ? ((await res.json().catch(() => null)) as { threads?: Array<{ status?: string; out_of_inbox?: string; error?: string }> } | null) : null
+    const body = res?.ok ? ((await res.json().catch(() => null)) as { threads?: Array<{ status?: string; out_of_inbox?: string; error?: string; account?: string }> } | null) : null
     const thread = body?.threads?.[0]
     // Archived; or out of the inbox already (deleted at the mailbox, in Trash
     // or Spam: out_of_inbox, the index following it): what Done asked.
     ok = thread?.status === 'changed' || thread?.status === 'unchanged' || !!thread?.out_of_inbox
     why = !ok && typeof thread?.error === 'string' && thread.error.trim() ? thread.error.trim().slice(0, 240) : null
+    account = thread?.account ?? null
     // Nothing to put back for a thread that wasn't in the inbox at all.
     undo = thread?.out_of_inbox ? null : () => post('/api/account/email/threads/triage', { thread_ids: threadIds, change: { archive: false } })
   } else {
@@ -472,7 +570,8 @@ export async function inboxDone(item: InboxItem): Promise<void> {
   if (!ok) {
     // Never silently: the row comes back, and says why.
     unmarkDone(item)
-    toast.error(
+    if (why === GMAIL_NEEDS_PERMISSION) toastGmailNeedsPermission('archived', account)
+    else toast.error(
       item.source === 'mail'
         ? why
           ? `That email could not be archived: ${why} It’s back in the list.`
@@ -494,8 +593,9 @@ export async function inboxDone(item: InboxItem): Promise<void> {
   })
 }
 
-export async function inboxHold(item: InboxItem, until: Date | null): Promise<void> {
-  if (until) removeLocally(item.key)
+/** Hold until a time (into Held for later), or bring back now (null). `rows`: see leaveList. */
+export async function inboxHold(item: InboxItem, until: Date | null, rows?: readonly InboxItem[]): Promise<void> {
+  if (until) leaveList(item, rows)
   const res = await post('/api/account/inbox/hold', { item_key: item.key, until: until ? until.toISOString() : null }).catch(() => null)
   if (!res?.ok) toast.error(until ? 'That could not be held' : 'That could not be brought back')
   else if (until) toast.success(`Held until ${until.toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' })}`, { action: { label: 'Undo', onClick: () => void inboxHold(item, null) } })
@@ -513,7 +613,7 @@ export async function inboxHold(item: InboxItem, until: Date | null): Promise<vo
  */
 export async function inboxOpen(item: InboxItem, opts: { beside?: () => void; onOpenRecord?: (record: { type: CardRecordType; id: string; label?: string }) => void } = {}): Promise<void> {
   markRead(item)
-  if (item.open.kind === 'team_chat' || item.open.kind === 'mail') {
+  if (opensInPane(item)) {
     set({ openKey: item.key })
     opts.beside?.()
     return
@@ -547,6 +647,7 @@ export function __resetInboxStoreForTests(opts: { keepDevice?: boolean } = {}): 
   // keepDevice: as a reload does (what this device kept stays).
   doneKeys = null
   forgotten.clear()
+  leaving.clear()
   if (!opts.keepDevice) {
     try {
       window.localStorage.removeItem(DONE_STORAGE_KEY)

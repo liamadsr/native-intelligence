@@ -11,21 +11,23 @@ import { useState } from 'react'
 import { CalendarClock, Clock, Loader2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
-import { cn } from '@/lib/utils'
 import { minPickValue, pickedSendAt, sendLaterPresets } from '@/lib/email/send-later'
 
 interface SendLaterButtonProps {
   onSchedule: (at: Date) => void | Promise<unknown>
   disabled?: boolean
-  /** The composer's button size (the dialog's footer is h-8). */
-  className?: string
+  /** A small word, "Later", beside the open email's one button. */
+  word?: boolean
   /** For tests: what "now" is. */
   now?: () => Date
 }
 
+/** The shape Send and Send later share wherever they stand side by side: one pair (Liam, 12-28). */
+export const SEND_PILL = 'h-8 gap-1.5 rounded-full px-3.5'
+
 const ROW = 'flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm transition-colors hover:bg-accent hover:text-accent-foreground disabled:opacity-50'
 
-export function SendLaterButton({ onSchedule, disabled, className, now = () => new Date() }: SendLaterButtonProps) {
+export function SendLaterButton({ onSchedule, disabled, word = false, now = () => new Date() }: SendLaterButtonProps) {
   const [open, setOpen] = useState(false)
   const [picking, setPicking] = useState(false)
   const [picked, setPicked] = useState('')
@@ -54,10 +56,24 @@ export function SendLaterButton({ onSchedule, disabled, className, now = () => n
       }}
     >
       <PopoverTrigger asChild>
-        <Button variant="outline" size="sm" className={cn('gap-1.5', className)} disabled={disabled || busy} data-send-later="">
+        {word ? (
+          <button type="button" className="ml-btn ml-btn-quiet mo-later" disabled={disabled || busy} data-send-later="">
+            <Clock aria-hidden />
+            Later
+          </button>
+        ) : (
+        /* Send's quieter half: its shape and size, a soft fill in place of the solid one. */
+        <Button
+          variant="ghost"
+          size="sm"
+          className={`${SEND_PILL} bg-foreground/[0.08] text-foreground shadow-none hover:bg-foreground/[0.14] hover:text-foreground`}
+          disabled={disabled || busy}
+          data-send-later=""
+        >
           {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Clock className="h-3.5 w-3.5" />}
           Send later
         </Button>
+        )}
       </PopoverTrigger>
       <PopoverContent align="end" className="w-60 p-1">
         {sendLaterPresets(now()).map((p) => (

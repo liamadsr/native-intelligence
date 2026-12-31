@@ -56,8 +56,8 @@ const userKeys = () =>
       k === 'ni:bots:cast' ||
       k.startsWith('ni:bots:bubble') ||
       k.startsWith('ni:bots:seen') ||
-      k === 'ni:agent-look' ||
       k === 'ni:voice:assistant-name' ||
+      k === 'ni:agent-orb' ||
       k === 'ni:rail-pages',
   )
 
@@ -94,18 +94,21 @@ describe('beginPersistedTabStateWipe — sign-out wipe survives the pagehide flu
     localStorage.setItem('ni:bots:bubble-action:user-1', JSON.stringify({ actions: [] }))
     // When this device last saw the bots (the retired crew's jumps).
     localStorage.setItem('ni:bots:seen:user-1', '1759309200000')
-    // This device's copy of the agent's look and name (the account keeps the real ones).
-    localStorage.setItem('ni:agent-look', JSON.stringify({ type: 'cat', glasses: 'none', hat: 'none', headphones: false, bowTie: false }))
+    // This device's copy of the agent's name (the account keeps the real one).
     localStorage.setItem('ni:voice:assistant-name', JSON.stringify('Ada'))
     // This device's copy of the app rail's bar (the account keeps the real one).
+    localStorage.setItem('ni:agent-orb', JSON.stringify({ color: 'violet', hat: 'beret', wear: 'teal' }))
     localStorage.setItem('ni:rail-pages', JSON.stringify({ order: ['mail', 'docs'], hidden: ['deals'] }))
     // The same state under its names from before the rename: the storage rename script
     // leaves those keys beside the new ones for a release (storage-rename-script.tsx).
-    const before = ['dial8-chat:ws-1', 'dial8-chat:last-workspace', 'dial8-tabs-browser', 'dial8:bots:cast', 'dial8:bots:seen:user-1', 'dial8:agent-look', 'dial8:voice:assistant-name', 'dial8:rail-pages']
+    // The steps Back and Forward walk, in this window.
+    sessionStorage.setItem('ni:app-trail', JSON.stringify({ id: 't', steps: [] }))
+    sessionStorage.setItem('other', 'stays')
+    const before = ['dial8-chat:ws-1', 'dial8-chat:last-workspace', 'dial8-tabs-browser', 'dial8:bots:cast', 'dial8:bots:seen:user-1', 'dial8:voice:assistant-name', 'dial8:rail-pages']
     for (const key of before) localStorage.setItem(key, JSON.stringify('the last person’s'))
     // …and a key that only looks like one of them stays.
     localStorage.setItem('dial8-theme', 'ocean')
-    expect(userKeys().length).toBeGreaterThanOrEqual(9)
+    expect(userKeys().length).toBeGreaterThanOrEqual(8)
     expect(isTabStateWipeActive()).toBe(false)
 
     beginPersistedTabStateWipe()
@@ -114,6 +117,8 @@ describe('beginPersistedTabStateWipe — sign-out wipe survives the pagehide flu
     expect(userKeys()).toEqual([])
     expect(before.filter((key) => localStorage.getItem(key) !== null)).toEqual([])
     expect(localStorage.getItem('dial8-theme')).toBe('ocean')
+    expect(sessionStorage.getItem('ni:app-trail')).toBeNull()
+    expect(sessionStorage.getItem('other')).toBe('stays')
 
     // The killer path: the /sign-out navigation's pagehide flush, which would
     // write the chat's thread straight back.

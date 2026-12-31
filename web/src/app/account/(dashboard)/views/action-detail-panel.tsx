@@ -33,7 +33,7 @@ import {
   type WorkflowStateOption,
   type ProjectOption as PickerProjectOption,
 } from '@/components/views/properties'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import { ReminderPickerPopover } from '@/components/reminders/reminder-picker'
 import { DocumentSearchPicker, type DocumentOption } from '@/components/documents/document-search-picker'
 import { fetchReminder, onReminderChanged } from '@/lib/reminders/client'
@@ -187,7 +187,7 @@ import { useElementFileDrop } from '@/lib/attachments/use-element-file-drop'
 import { uploadAttachment, AttachmentUploadError } from '@/lib/attachments/upload-client'
 import { ATTACHMENT_ACCEPT_ATTR, isAllowedAttachmentFile } from '@/lib/attachments/constants'
 import { ContentTransition } from './transitions'
-import { Comments } from '../components/comments'
+import { RecordActivity, RecordActivityEntry, RecordComments } from '@/components/views/record-sections'
 import { EntityActionsMenu, PANEL_OMIT } from '@/components/entities/entity-actions-menu'
 import { ListenBrief } from '@/components/read-aloud/listen-brief'
 import { plainLine } from '@/lib/read-aloud/listen-briefs'
@@ -2218,55 +2218,27 @@ export function ActionDetailPanel({
             )}
 
             {/* Comments */}
-            <div className="space-y-3">
-              <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
-                Comments{action.comment_count ? ` (${action.comment_count})` : ''}
-              </p>
-              <Comments commentableType="action" commentableId={action.id} currentMemberId={currentMemberId} />
-            </div>
+            <RecordComments type="action" id={action.id} count={action.comment_count} currentMemberId={currentMemberId} />
 
             {/* Activity */}
-            <div className="space-y-3">
-              <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Activity</p>
-              <div className="relative space-y-0">
-                <div className="absolute left-[9px] top-3 bottom-3 w-px bg-border" />
+            <RecordActivity>
                 {action.updated_at !== action.created_at && (
-                  <div className="relative flex items-start gap-3 py-1.5">
-                    <div className="relative z-10 flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full border bg-background">
-                      <Circle
-                        className="h-2.5 w-2.5"
-                        style={{ color: action.status_color }}
-                        fill={action.status_color}
-                      />
-                    </div>
-                    <p className="text-xs text-muted-foreground">
-                      Last updated · {formatRelativeTime(action.updated_at)}
-                    </p>
-                  </div>
+                  <RecordActivityEntry icon={<Circle className="h-2.5 w-2.5" style={{ color: action.status_color }} fill={action.status_color} />}>
+                    Last updated · {formatRelativeTime(action.updated_at)}
+                  </RecordActivityEntry>
                 )}
                 {action.due_at && (
-                  <div className="relative flex items-start gap-3 py-1.5">
-                    <div className="relative z-10 flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full border bg-background">
-                      <CalendarIcon className="h-2.5 w-2.5 text-orange-500" />
-                    </div>
-                    <p className="text-xs text-muted-foreground">
-                      Due date set to{' '}
-                      {new Date(action.due_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
-                    </p>
-                  </div>
+                  <RecordActivityEntry icon={<CalendarIcon className="h-2.5 w-2.5 text-orange-500" />}>
+                    Due date set to{' '}
+                    {new Date(action.due_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
+                  </RecordActivityEntry>
                 )}
                 {/* Auto-acceptance is part of THIS event rather than a row of
                     its own — it happened at creation, so a separate entry would
                     duplicate the timestamp and imply a second thing occurred. */}
-                <div className="relative flex items-start gap-3 py-1.5">
-                  <div className="relative z-10 flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full border bg-background">
-                    {action.auto_accepted ? (
-                      <Sparkles className="h-2.5 w-2.5 text-emerald-500" />
-                    ) : (
-                      <Plus className="h-2.5 w-2.5 text-green-500" />
-                    )}
-                  </div>
-                  <p className="text-xs text-muted-foreground">
+                <RecordActivityEntry
+                  icon={action.auto_accepted ? <Sparkles className="h-2.5 w-2.5 text-emerald-500" /> : <Plus className="h-2.5 w-2.5 text-green-500" />}
+                >
                     {action.auto_accepted ? 'Created by the live agent' : 'Created'} ·{' '}
                     {formatRelativeTime(action.created_at)}
                     {action.auto_accepted && action.ai_confidence != null && (
@@ -2305,10 +2277,8 @@ export function ActionDetailPanel({
                         )}
                       </>
                     )}
-                  </p>
-                </div>
-              </div>
-            </div>
+                </RecordActivityEntry>
+            </RecordActivity>
           </div>
         </ScrollArea>
 

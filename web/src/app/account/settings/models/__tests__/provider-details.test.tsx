@@ -26,10 +26,10 @@ import { act, createElement as h, useState } from 'react'
 Element.prototype.scrollIntoView = function scrollIntoView() {}
 
 import { addressProblem, CHATGPT_CONNECT_HREF, ENGINES_URL, LOCAL_MODELS_URL, seenLine } from '../provider-details'
-import { ADD_SEARCH_AFTER, addEntries, DESKTOP_DOWNLOAD_HREF, NOTHING_TO_ADD, ProvidersSection, type EnginesLoad } from '../providers-section'
+import { ADD_SEARCH_AFTER, addEntries, DESKTOP_DOWNLOAD_HREF, NOTHING_TO_ADD, ProvidersSection, strandedModel, type EnginesLoad } from '../providers-section'
 import { WINDOWS_NOTES, type EnginesResponse } from '@/lib/ai/jobs/engines'
 import { DESKTOP_PC, LAPTOP, makeEngines, NOW, STUDIO } from './engines-fixtures'
-import { codexUpdateWords } from '@/lib/environments/types'
+import { backgroundWorkerUpdateWords, codexUpdateWords } from '@/lib/environments/types'
 import { jobDefinition } from '@/lib/ai/jobs/catalog'
 
 let container: HTMLDivElement
@@ -274,7 +274,21 @@ describe('Add provider', () => {
     await mount(makeEngines())
     await openMenu()
     const ids = [...document.querySelectorAll('[data-provider-add-entry]')].map((e) => e.getAttribute('data-provider-add-entry'))
-    expect(ids).toEqual(['chatgpt', `address:${STUDIO}`, `computer:${LAPTOP}`, `agent:${LAPTOP}:claude-code`, `agent:${LAPTOP}:codex`, `computer:${DESKTOP_PC}`])
+    expect(ids).toEqual([
+      'chatgpt',
+      `address:${STUDIO}`,
+      `agent:${STUDIO}:copilot`,
+      `computer:${LAPTOP}`,
+      `agent:${LAPTOP}:claude-code`,
+      `agent:${LAPTOP}:codex`,
+      `agent:${LAPTOP}:copilot`,
+      `computer:${DESKTOP_PC}`,
+    ])
+    // GitHub Copilot needs an app at least 0.2.127: the studio's (0.2.118) is too old for it.
+    expect(entry(`agent:${STUDIO}:copilot`)?.getAttribute('data-disabled')).toBe('true')
+    expect(entry(`agent:${STUDIO}:copilot`)?.textContent).toContain('GitHub Copilot on Studio computer')
+    expect(entry(`agent:${STUDIO}:copilot`)?.textContent).toContain('Update the Native Intelligence app on Studio computer to use GitHub Copilot for these jobs.')
+    expect(entry(`agent:${LAPTOP}:copilot`)?.textContent).toContain(backgroundWorkerUpdateWords('copilot', 'Travel laptop'))
     // A coding agent the laptop doesn't offer is listed all the same, not pickable, with how it gets there.
     expect(entry(`agent:${LAPTOP}:claude-code`)?.getAttribute('data-disabled')).toBe('true')
     expect(entry(`agent:${LAPTOP}:claude-code`)?.textContent).toContain('Claude Code on Travel laptop')
@@ -285,8 +299,8 @@ describe('Add provider', () => {
     expect(entry(`computer:${DESKTOP_PC}`)?.getAttribute('data-disabled')).toBe('true')
     expect(entry(`computer:${DESKTOP_PC}`)?.textContent).toContain(WINDOWS_NOTES[0])
     expect(entry(`computer:${DESKTOP_PC}`)?.textContent).not.toMatch(/\bMac\b/)
-    // Few entries: no search box.
-    expect(document.querySelector('[data-provider-add-menu] input')).toBeNull()
+    // Eight entries (past six): the search box shows.
+    expect(document.querySelector('[data-provider-add-menu] input')).not.toBeNull()
   })
 
   it('a computer whose own agent is on a local model and offers no coding agent: Claude Code is listed with the app update it needs', () => {
@@ -419,7 +433,11 @@ describe('Add provider', () => {
   it('nothing left to add: one line', async () => {
     // The plan connected; one computer, offline, whose servers are all in use: nothing to add, and it has its rows.
     const base = makeEngines({ connected: true })
-    const data = { ...base, computers: base.computers.filter((c) => c.deviceId === STUDIO).map((c) => ({ ...c, online: false })) }
+    // Every coding agent we know is offered there.
+    const data = {
+      ...base,
+      computers: base.computers.filter((c) => c.deviceId === STUDIO).map((c) => ({ ...c, online: false, codingAgents: c.codingAgents.map((a) => ({ ...a, allowed: true })) })),
+    }
     expect(addEntries(data)).toEqual([])
     await mount(data)
     await openMenu()
@@ -504,3 +522,32 @@ function serverName(): string {
   const studio = makeEngines().computers.find((c) => c.deviceId === STUDIO)!
   return studio.localModels!.servers.find((s) => s.id === 'http://192.168.1.20:11434')!.name
 }
+
+describe('a computer whose agent’s model is gone or unreadable', () => {
+  const withChosen = (chosen: { server: string | null; model: string | null } | null) => {
+    const data = makeEngines()
+    return {
+      ...data,
+      computers: data.computers.map((c) => (c.deviceId === STUDIO ? { ...c, localModels: { ...c.localModels!, servers: [], chosen } } : c)),
+    } as EnginesResponse
+  }
+  const line = (chosen: Parameters<typeof withChosen>[0]) => strandedModel(withChosen(chosen).computers.find((c) => c.deviceId === STUDIO)!)
+
+  it('says which model, and that its app is gone; nothing when a server row shows it or our models are used', () => {
+    expect(line({ server: 'ollama', model: 'qwen3:14b' })).toBe('Its agent uses qwen3:14b, and Ollama isn’t on this Mac any more')
+    expect(line(null)).toBe('The model its agent uses can’t be read any more')
+    expect(line({ server: null, model: null })).toBeNull()
+    expect(makeEngines().computers.map(strandedModel)).toEqual([null, null, null])
+  })
+
+  it('Use our models asks the computer, and a yes takes the row away', async () => {
+    await mount(withChosen({ server: 'ollama', model: 'qwen3:14b' }))
+    const row = provider('[data-provider="stranded"]')!
+    expect(row.querySelector('[data-provider-name]')!.textContent).toBe('Studio computer')
+    calls.length = 0
+    answer = 'confirmed'
+    enginesNext = () => withChosen({ server: null, model: null })
+    await click(row.querySelector('[data-engine-use-ours]')!)
+    expect(calls[0]).toMatchObject({ url: LOCAL_MODELS_URL, method: 'POST', body: { deviceId: STUDIO, server: 'relay', model: null } })
+  })
+})

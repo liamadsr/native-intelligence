@@ -4,7 +4,7 @@
  * "Everything", above the job list of Settings › Model providers: one place and one
  * model there for every job at once (the owner's ask, 2026-12-07: "Run
  * everything on …", whether our models, the person's ChatGPT plan, their
- * Claude Code, Codex or a local model).
+ * Claude Code, Codex, GitHub Copilot or a local model).
  *
  * The same two steps as a row (./job-row.tsx): where, then the model there.
  * The places are the ones some job's row offers (./place-options.ts), each
@@ -12,8 +12,8 @@
  * nothing until the model is picked. Picking applies at once: every job
  * that can take it is saved through one PUT /api/account/ai-jobs/bulk
  * (./apply-to-all.ts says what each gets), the rows below show their new
- * settings, and one line says what happened, naming the jobs that stayed as
- * they were and any that couldn't be saved. Undo puts the saved ones back.
+ * settings, and a line says what happened, with every job that stayed as it
+ * was listed under it with where it still runs, and any that couldn't be saved. Undo puts the saved ones back.
  *
  * Nothing of its own is stored: it writes each job's setting, and every row
  * stays its own to change. The trigger shows the place and model every job
@@ -33,7 +33,7 @@ import { AI_JOBS_URL, saveErrorFrom } from './format'
 import { AGENT_DEFAULT, ChooseModelLine, ROW } from './job-row'
 import { InfoPopover } from './info-popover'
 import { localModelOptions, OWN_AGENTS, PICKER_SEARCH_AFTER, PLACE, placeChoice, placeOptions } from './place-options'
-import { configurableJobs, placeValueOf, planEverything, sharedChoice, summarize, undoItemFor, type EverythingChoice } from './apply-to-all'
+import { configurableJobs, fixedJobNames, placeValueOf, planEverything, sharedChoice, summarize, undoItemFor, type EverythingChoice } from './apply-to-all'
 
 export const AI_JOBS_BULK_URL = `${AI_JOBS_URL}/bulk`
 
@@ -46,7 +46,7 @@ export const EVERYTHING_SHORT = 'One place and model for every job.'
 export const EVERYTHING_PROMPT = 'Choose where everything runs'
 export const EVERYTHING_FAILED = 'Couldn’t save. Every job keeps the setting it had.'
 
-type Result = { done: string | null; failed: string | null; undo: AiJobsBulkItem[] | null; undone?: boolean }
+type Result = { done: string | null; stayed: Array<{ label: string; stays: string }>; failed: string | null; undo: AiJobsBulkItem[] | null; undone?: boolean }
 
 /** An own agent's place value (`own:<engine>:<deviceId>`), read. */
 function ownPlaceOf(value: string): { engine: OwnAgentEngine; deviceId: string } | null {
@@ -104,6 +104,7 @@ export function EverythingRow({ data, onReplace }: { data: AiJobsResponse; onRep
   const [result, setResult] = useState<Result | null>(null)
 
   const places = useMemo(() => placeList(jobs, data), [jobs, data])
+  const fixed = useMemo(() => fixedJobNames(data), [data])
   if (jobs.length < 2) return null
 
   const shared = sharedChoice(jobs)
@@ -122,7 +123,7 @@ export function EverythingRow({ data, onReplace }: { data: AiJobsResponse; onRep
     setChoosing(null)
     setResult(null)
     if (plan.items.length === 0) {
-      setResult({ ...summarize({ target: words.target, saved: [], skipped: plan.skipped.map((s) => s.label), failed: [] }), undo: null })
+      setResult({ ...summarize({ target: words.target, saved: [], skipped: plan.skipped, failed: [] }), undo: null })
       return
     }
     const before = new Map<string, AiJobView>(jobs.map((j) => [j.key, j]))
@@ -130,7 +131,7 @@ export function EverythingRow({ data, onReplace }: { data: AiJobsResponse; onRep
     try {
       const answer = await send(plan.items.map((i) => i.item))
       if (!answer) {
-        setResult({ done: null, failed: EVERYTHING_FAILED, undo: null })
+        setResult({ done: null, stayed: [], failed: EVERYTHING_FAILED, undo: null })
         return
       }
       const byKey = new Map(plan.items.map((i) => [i.key, i]))
@@ -148,7 +149,7 @@ export function EverythingRow({ data, onReplace }: { data: AiJobsResponse; onRep
         } else failed.push({ label: planned.label, message: saveErrorFrom({ code: r.code, error: r.error }) })
       }
       setResult({
-        ...summarize({ target: words.target, saved, skipped: plan.skipped.map((s) => s.label), failed, instead: words.instead, modelLabel: words.modelLabel }),
+        ...summarize({ target: words.target, saved, skipped: plan.skipped, failed, instead: words.instead, modelLabel: words.modelLabel }),
         undo: undo.length > 0 ? undo : null,
       })
     } finally {
@@ -169,6 +170,7 @@ export function EverythingRow({ data, onReplace }: { data: AiJobsResponse; onRep
       const label = (key: string) => jobs.find((j) => j.key === key)?.label ?? key
       setResult({
         done: 'Put back as they were.',
+        stayed: [],
         failed:
           failed.length === 0
             ? null
@@ -215,7 +217,8 @@ export function EverythingRow({ data, onReplace }: { data: AiJobsResponse; onRep
               <span>All jobs</span>
               <InfoPopover label="About All jobs">
                 <p data-everything-about="">{EVERYTHING_LINE}</p>
-                <p>A job that can’t run at the place picked stays as it is; the line after a change names it, with Undo.</p>
+                <p>A job that can’t run at the place picked stays as it is; each one is listed after a change, with where it still runs, and Undo.</p>
+                {fixed.length > 0 && <p data-everything-fixed="">These are set elsewhere or fixed, so they never move from here: {fixed.join(', ')}.</p>}
               </InfoPopover>
             </p>
             <p className="line-clamp-1 text-[13px] text-muted-foreground">{EVERYTHING_SHORT}</p>
@@ -272,6 +275,15 @@ export function EverythingRow({ data, onReplace }: { data: AiJobsResponse; onRep
               )}
             </span>
           </p>
+        )}
+        {result && result.stayed.length > 0 && (
+          <ul data-everything-stayed="" className="-mt-1 list-disc space-y-0.5 pb-3 pl-12 pr-5 text-xs text-muted-foreground">
+            {result.stayed.map((s) => (
+              <li key={s.label}>
+                <span className="text-foreground/80">{s.label}</span> stays on {s.stays}.
+              </li>
+            ))}
+          </ul>
         )}
         {result?.failed && (
           <p role="alert" data-everything-failed="" className="-mt-1 px-5 pb-3 text-xs text-destructive">

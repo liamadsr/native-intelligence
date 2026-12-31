@@ -91,6 +91,17 @@ export const PROMPT_REWRITE_MIGRATIONS = [
  */
 export const PREFERRED_TOOLS_REWRITE_MIGRATIONS = ['551_find_a_time_uses_availability.sql', '580_offer_times_to_outside_guests.sql'] as const
 
+/**
+ * Later migrations that change one sentence of a seeded skill's text, oldest
+ * first, after every whole-text rewrite above. Their rows are
+ * `('id'::uuid, $slug$…$slug$, $old$…$old$, $new$…$new$)`: `old` becomes `new`
+ * in the row with that id and slug.
+ */
+export const SENTENCE_EDIT_MIGRATIONS = [
+  // The bot characters are gone: a loop's agent is named by `ai_team_member_id` or `bot_new`.
+  '747_flows_playbook_agent_fields.sql',
+] as const
+
 /** The helper line every core carried until 338, and the one 338 puts in its place, word for word in all sixteen. */
 export const OLD_CORE_HELPER_LINE = 'Not yet: helpers come later, so do the work here.'
 export const CORE_HELPER_LINE =
@@ -160,6 +171,27 @@ export function rewrittenAfter(file: (typeof PROMPT_REWRITE_MIGRATIONS)[number],
   return later.filter((f) => promptRewrites(f).some((r) => r.id === id && r.slug === slug)).at(-1) ?? null
 }
 
+export interface SentenceEdit {
+  id: string
+  slug: string
+  from: string
+  to: string
+}
+
+const SENTENCE_ROW_RE = /\(\s*'([0-9a-f-]{36})'::uuid,\s*\$slug\$([a-z-]+)\$slug\$,\s*\$old\$([\s\S]*?)\$old\$,\s*\$new\$([\s\S]*?)\$new\$\s*\)/g
+
+/** Every one-sentence edit in one migration, in file order. */
+export function sentenceEdits(file: string): SentenceEdit[] {
+  return [...readMigration(file).matchAll(SENTENCE_ROW_RE)].map((m) => ({ id: m[1], slug: m[2], from: m[3], to: m[4] }))
+}
+
+/** `prompt` of the row with this id and slug, with every later sentence edit applied. */
+export function withSentenceEdits(id: string, slug: string, prompt: string): string {
+  return SENTENCE_EDIT_MIGRATIONS.flatMap(sentenceEdits)
+    .filter((e) => e.id === id && e.slug === slug)
+    .reduce((text, e) => text.split(e.from).join(e.to), prompt)
+}
+
 export interface PreferredToolsRewrite {
   file: string
   id: string
@@ -180,8 +212,8 @@ export function preferredToolsRewrites(file: string): PreferredToolsRewrite[] {
 }
 
 /**
- * A skill with the latest text-only rewrite of its row applied, then the
- * latest preferred-tools rewrite (each by id, and only when the slug agrees).
+ * A skill with the latest text-only rewrite of its row applied, the sentence
+ * edits after it, then the latest preferred-tools rewrite (each by id, and only when the slug agrees).
  * `file` stays the file whose text ships.
  */
 function withLatestPrompt(skill: SeededSkill): SeededSkill {
@@ -190,6 +222,7 @@ function withLatestPrompt(skill: SeededSkill): SeededSkill {
     const hit = promptRewrites(file).find((r) => r.id === out.id && r.slug === out.slug)
     if (hit) out = { ...out, file: hit.file, prompt: hit.prompt }
   }
+  out = { ...out, prompt: withSentenceEdits(out.id, out.slug, out.prompt) }
   for (const file of PREFERRED_TOOLS_REWRITE_MIGRATIONS) {
     const hit = preferredToolsRewrites(file).find((r) => r.id === out.id && r.slug === out.slug)
     if (hit) out = { ...out, config: { ...out.config, preferred_tools: [...hit.preferredTools] } }

@@ -51,6 +51,7 @@ import { useSyncExternalStore } from 'react'
 import { frontCard, subscribeFrontCard } from '@/components/chat-cards/front-card'
 import { homeSideOfCard, isHubPlace, nextSelectedPlace, ownPageOfCard, type SelectedPlace } from './rail-pages'
 import { setHomeSide } from '../page-panel/home-side'
+import { showRecentPanel } from '../side-panels/side-panel-store'
 import { GROUP_OF_PAGE, rememberGroupPage } from './page-groups'
 import { useRailShown } from './rail-media'
 
@@ -81,6 +82,8 @@ let place: SelectedPlace = 'home'
 let frontId: string | null = null
 let lastPress: { inside: boolean; hub: SelectedPlace | null; at: number } = { inside: false, hub: null, at: Number.NEGATIVE_INFINITY }
 let scheduled = false
+/** The place Back or Forward asks for, once the card it was selected with (null: none) is in front. */
+let asked: { place: SelectedPlace; frontId: string | null } | null = null
 let stopFollowing: (() => void) | null = null
 const listeners = new Set<() => void>()
 
@@ -92,6 +95,7 @@ function notePress(e: Event): void {
     lastPress = { inside: false, hub: null, at: now() }
     return
   }
+  asked = null
   if (target.closest(MENU_SELECTOR)) return
   const hub = target.closest(HUB_SELECTOR)?.getAttribute(HUB_PLACE_ATTR) ?? null
   lastPress = { inside: !!target.closest(INSIDE_SELECTOR), hub: isHubPlace(hub) ? hub : null, at: now() }
@@ -103,14 +107,18 @@ function settle(): void {
   const recent = now() - lastPress.at <= PRESS_COUNTS_MS
   const fromInside = lastPress.inside && recent
   const fromHub = recent ? lastPress.hub : null
-  const next = nextSelectedPlace({ place, frontId }, front ? { id: front.id, spec: front.spec } : null, fromInside, undefined, fromHub)
+  const restored = asked && asked.frontId === (front?.id ?? null) ? asked.place : null
+  if (restored) asked = null
+  const next = restored ?? nextSelectedPlace({ place, frontId }, front ? { id: front.id, spec: front.spec } : null, fromInside, undefined, fromHub)
   // A group member page's own card come in front: the group's last used member here.
   if (front && front.id !== frontId) {
     const own = ownPageOfCard(front.spec)
     if (own && GROUP_OF_PAGE.has(own.slug)) rememberGroupPage(own.slug)
     // The Inbox page's card come in front (`/`, Search, G J, a link, Home's Inbox side): Home on its Inbox side (Liam, 11-24).
     const side = homeSideOfCard(front.spec)
-    if (side) setHomeSide(side)
+    if (side) {
+      if (!showRecentPanel(side)) setHomeSide(side)
+    }
   }
   frontId = front?.id ?? null
   if (next === place) return
@@ -151,6 +159,15 @@ export function subscribeSelectedPlace(listener: () => void): () => void {
   }
 }
 
+/**
+ * Back or Forward returns to a step: the place that was selected on it, taken
+ * when its card (`cardId`; null: Home, no card) is the one in front.
+ */
+export function restoreSelectedPlace(next: SelectedPlace, cardId: string | null): void {
+  asked = { place: next, frontId: cardId }
+  onFrontChange()
+}
+
 export function selectedPlace(): SelectedPlace {
   return place
 }
@@ -179,4 +196,5 @@ export function __resetSelectedPlaceForTests(): void {
   frontId = null
   lastPress = { inside: false, hub: null, at: Number.NEGATIVE_INFINITY }
   scheduled = false
+  asked = null
 }

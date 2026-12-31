@@ -29,7 +29,7 @@ const { toastError, toastSuccess } = vi.hoisted(() => ({
   toastError: vi.fn(),
   toastSuccess: vi.fn(),
 }))
-vi.mock('sonner', () => ({ toast: { error: toastError, success: toastSuccess } }))
+vi.mock('@/lib/toast', () => ({ toast: { error: toastError, success: toastSuccess } }))
 
 // The shared views layout and the CRM company panel both pull in the whole
 // views/realtime stack. Neither is what this suite is about — the header's

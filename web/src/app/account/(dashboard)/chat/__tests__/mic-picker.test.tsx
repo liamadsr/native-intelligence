@@ -72,7 +72,7 @@ const env = vi.hoisted(() => {
 })
 
 vi.mock('@/lib/platform', () => ({ isDesktopApp: () => true }))
-vi.mock('sonner', () => ({ toast: { error: env.toastError, info: vi.fn(), success: vi.fn() } }))
+vi.mock('@/lib/toast', () => ({ toast: { error: env.toastError, info: vi.fn(), success: vi.fn() } }))
 vi.mock('@/lib/tauri-bridge', () => ({
   InputDevicesCommandMissingError: env.CommandMissing,
   tauriBridge: {

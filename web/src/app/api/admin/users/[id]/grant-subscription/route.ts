@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { requireAdmin, getAdminServiceClient } from '@/lib/admin'
+import { syncUserPlan } from '@/lib/billing/subscription-sync'
 
 export async function POST(
   request: Request,
@@ -53,24 +54,8 @@ export async function POST(
     return NextResponse.json({ error: insertError.message }, { status: 500 })
   }
 
-  // Assign the 'subscriber' AI plan
-  const { data: subscriberPlan } = await supabase
-    .from('ai_plan_definitions')
-    .select('id')
-    .eq('name', 'subscriber')
-    .single()
-
-  if (subscriberPlan) {
-    await supabase
-      .from('ai_user_plans')
-      .upsert({
-        user_id: userId,
-        plan_id: subscriberPlan.id,
-        is_active: true,
-      }, {
-        onConflict: 'user_id',
-      })
-  }
+  // Free access is on the hidden plan: the database puts it there (migration 749).
+  await syncUserPlan(supabase, userId)
 
   // Log the grant as an analytics event
   await supabase

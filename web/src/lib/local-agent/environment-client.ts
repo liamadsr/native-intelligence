@@ -49,7 +49,7 @@
  * the next read is the new one's.
  */
 import { useEffect, useMemo, useSyncExternalStore } from 'react'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import { isDesktopApp } from '@/lib/platform'
 import { tauriBridge, type LocalAgentDevice, type LocalAgentGrant, type LocalAgentResult, type LocalAgentStatus } from '@/lib/tauri-bridge'
 import {
@@ -238,6 +238,8 @@ interface StoreState {
   hidden: readonly string[]
   /** The coding agents this Mac offers a start now (local_agent_status's `workers`); null: not known here. */
   workers: readonly MacWorkerOffer[] | null
+  /** The person turned agents off on this Mac (local_agent_status's `off`). */
+  off: boolean
 }
 
 const EMPTY: StoreState = {
@@ -251,6 +253,7 @@ const EMPTY: StoreState = {
   removing: [],
   hidden: [],
   workers: null,
+  off: false,
 }
 
 const SERVER_SNAPSHOT: EnvironmentSnapshot = {
@@ -269,13 +272,15 @@ const SERVER_SNAPSHOT: EnvironmentSnapshot = {
  * device id and the coding agents it offers now (`local_agent_status`'s
  * `workers`, migration 658's choice). Both null in a browser tab, on a
  * phone, and in a desktop app too old to list coding agents (workers).
+ * `off`: the person turned agents off here; other computers only see it offline.
  */
 export interface ThisMacSnapshot {
   deviceId: string | null
   workers: readonly MacWorkerOffer[] | null
+  off: boolean
 }
 
-const NO_MAC: ThisMacSnapshot = { deviceId: null, workers: null }
+const NO_MAC: ThisMacSnapshot = { deviceId: null, workers: null, off: false }
 
 let state: StoreState = EMPTY
 let snapshot: EnvironmentSnapshot = SERVER_SNAPSHOT
@@ -309,10 +314,10 @@ function toSnapshot(s: StoreState): EnvironmentSnapshot {
 function set(patch: Partial<StoreState>): void {
   const next = { ...state, ...patch }
   if ((Object.keys(patch) as Array<keyof StoreState>).every((k) => next[k] === state[k])) return
-  const macChanged = next.thisDeviceId !== state.thisDeviceId || next.workers !== state.workers
+  const macChanged = next.thisDeviceId !== state.thisDeviceId || next.workers !== state.workers || next.off !== state.off
   state = next
   snapshot = toSnapshot(state)
-  if (macChanged) thisMac = state.thisDeviceId || state.workers ? { deviceId: state.thisDeviceId, workers: state.workers } : NO_MAC
+  if (macChanged) thisMac = state.thisDeviceId || state.workers ? { deviceId: state.thisDeviceId, workers: state.workers, off: state.off } : NO_MAC
   for (const l of listeners) l()
 }
 
@@ -383,7 +388,7 @@ export function checkLocalAgents(opts: { force?: boolean } = {}): Promise<void> 
   if (desktopChecked && !opts.force) return desktopChecked
   const run = (async () => {
     if (!d().isDesktop()) {
-      set({ canEdit: false, thisDeviceId: null, workers: null })
+      set({ canEdit: false, thisDeviceId: null, workers: null, off: false })
       return
     }
     const [status, device] = await Promise.all([
@@ -397,6 +402,7 @@ export function checkLocalAgents(opts: { force?: boolean } = {}): Promise<void> 
       thisDeviceId: device?.ok ? device.value.deviceId || null : state.thisDeviceId,
       // Unchanged offers keep their array, so nothing redraws for nothing.
       workers: changed ? workers : state.workers,
+      off: status ? status.off === true : state.off,
     })
     // What this Mac offers changed (an agent switched on or off in its menu):
     // the heartbeat now mirrors it to the server (migration 658), so a page

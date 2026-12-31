@@ -16,6 +16,7 @@
  * Fixtures are made up.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { forgetRecents } from '../use-recents'
 import { createRoot, type Root } from 'react-dom/client'
 import { act, Profiler, useSyncExternalStore } from 'react'
 
@@ -63,6 +64,7 @@ let release: (() => void) | null = null
 let commits: Array<{ shown: string | null; rows: boolean; held: boolean }> = []
 
 beforeEach(() => {
+  forgetRecents()
   window.localStorage.clear()
   __resetSelectedPlaceForTests()
   __resetTasksCardsForTests()

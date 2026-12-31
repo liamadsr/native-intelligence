@@ -34,7 +34,8 @@
  *
  * Phase 2: its info button says where its next run happens. Every row a person can set has a "Runs on"
  * picker (./place-options.ts): our models, the person's ChatGPT plan, and per
- * computer a local model, Claude Code and Codex, ready or not. A place that needs
+ * computer a local model and each coding agent (Claude Code, Codex, GitHub
+ * Copilot), ready or not. A place that needs
  * setting up starts its setup from the picker (a model to choose, the
  * computer's confirm: ./use-computer-ask.ts, ./place-setup.tsx) and the job
  * is saved there once the computer says yes; one that can't be used says
@@ -59,12 +60,14 @@
  * post anything, or reach the web (S2: off-server-tools.ts withholds the
  * rest; nothing of that kind is in any work run's ceiling).
  *
- * Phase 5: a background job (the Dreamer, helpers, the main agent's turns)
- * can be handed to the person's own Claude Code or Codex on one of their
- * computers, as a restricted session (our tools only). The engine picker
- * offers "Your Claude Code on <computer>" and "Your Codex on <computer>" for
- * each computer that said yes to that agent (`job.ownAgentComputers`); Codex
- * on an app older than 0.2.123 shows as not selectable, with its reason. Set to one, the row
+ * Phase 5: a job of the person's (the main agent's turns, meetings and every
+ * background job; not skills or cloud coding) can be handed to the person's own Claude Code, Codex or GitHub Copilot on
+ * one of their computers, as a restricted session (our tools only). The
+ * engine picker offers "Your Claude Code on <computer>", "Your Codex on
+ * <computer>" and "Your GitHub Copilot on <computer>" for each computer that
+ * said yes to that agent (`job.ownAgentComputers`); Codex on an app older
+ * than 0.2.123, and GitHub Copilot older than 0.2.127, show as not
+ * selectable, with the reason. Set to one, the row
  * shows the agent's model (null: the agent's own default) and effort from
  * that computer's offer, the rule control, and (behind the info button) one
  * sentence. A problem with the agent (`ownAgent.problem`) is said plainly,
@@ -82,7 +85,7 @@ import { SettingsSelect, type SettingsSelectOption } from '@/components/settings
 import type { AiJobMutationResponse, AiJobView, FixedServiceView, JobPlacesView } from '@/lib/ai/jobs/api-types'
 import type { OwnAgentEngine } from '@/lib/ai/jobs/api-types'
 import { AI_JOBS_URL, CHATGPT_CONNECT_HREF, effortLabel, formatUsd, resetUrl, saveErrorFrom, SAVE_FAILED, whereItRuns } from './format'
-import { localModelOptions, localModelValue, OWN_AGENTS, ownValue, PICKER_SEARCH_AFTER, PLACE, placeChoice, placeOptions } from './place-options'
+import { isOwnAgentValue, localModelOptions, localModelValue, OWN_AGENTS, ownValue, PICKER_SEARCH_AFTER, PLACE, placeChoice, placeOptions } from './place-options'
 import { InfoPopover } from './info-popover'
 import { PlaceSetupLine, setupEndedWords, type SetupState } from './place-setup'
 import { RuleAbout, UnavailableRule } from './unavailable-rule'
@@ -105,7 +108,7 @@ const LOCAL_PREFIX = PLACE.local
 /** The own agent's model picker's value for the agent's own default. */
 export const AGENT_DEFAULT = 'agent-default'
 
-const isOwnEngine = (e: string | null | undefined): e is OwnAgentEngine => e === 'claude_code' || e === 'codex'
+const isOwnEngine = isOwnAgentValue
 const usesDevice = (e: Pick['engine']) => e === 'local' || isOwnEngine(e)
 
 /** What the person's own agent runs with ("your Claude subscription"). */
@@ -129,9 +132,19 @@ export const LOCAL_CONVERSATION_NOTE =
 /** Meetings on a computer's model: everything about a call runs there, one call at a time, so it is slower; with the computer off, the live parts run on our models. */
 export const MEETINGS_LOCAL_NOTE = 'Live notes, the suggestions it makes during a call, the notes after a meeting and your chat with your agent during a call all run there. They are slower than on our models, and when that computer is off they run on our models instead. A long meeting is read in parts first, so its notes take longer.'
 
-/** A conversation job on the person's own Claude Code or Codex. */
+/** A conversation job on the person's own coding agent. */
 export function ownConversationNote(engine: OwnAgentEngine): string {
   return `Runs with ${runsWith(engine)} on that computer. Answers arrive whole, not word by word, and it can’t reach the web. Anything that sends, shares or posts waits for your yes.`
+}
+
+/** Meetings on the person's own coding agent. */
+export function ownMeetingsNote(engine: OwnAgentEngine): string {
+  return `Runs with ${runsWith(engine)} on that computer, with Native Intelligence’s tools only: the live notes, the suggestions during a call and the notes after it. It starts afresh for each part of the meeting, so it is slower than our models, and a suggestion that comes too late is dropped. Its answers to people in a call, and your chat with your agent during one, stay on our models: someone is waiting. When that computer can’t take a part, our models do it.`
+}
+
+/** What of a job stays on our models when it is on the person's own coding agent, where something does. */
+export const OWN_AGENT_STAYS: Readonly<Record<string, string>> = {
+  drafts: 'Continue-writing arrives whole, not word by word. Text for a web form stays on our models, as it is needed within seconds, and so does a draft from a file.',
 }
 
 /** After a computer says yes, how often (and how many times) the save is tried while its app reports the change. */
@@ -312,7 +325,7 @@ export function JobRow({
   const onPlanEngine = shown.engine === 'chatgpt_plan'
   const onLocal = shown.engine === 'local'
   const onOwn = isOwnEngine(shown.engine)
-  const ownEngine: OwnAgentEngine = shown.engine === 'codex' ? 'codex' : 'claude_code'
+  const ownEngine: OwnAgentEngine = isOwnEngine(shown.engine) ? shown.engine : 'claude_code'
   const ownSelectable = job.engines.some((e) => e.id === ownEngine && e.selectable)
   const ownComputers = ownSelectable ? (job.ownAgentComputers ?? []).filter((c) => c.engine === ownEngine) : []
   // Every place the job could run, ready or needing setup, and the ones it can't, with why (./place-options.ts).
@@ -500,7 +513,12 @@ export function JobRow({
           {job.key === 'meetings' && ` ${MEETINGS_LOCAL_NOTE}`}
         </p>
       )}
-      {onOwn && mode === 'edit' && <p data-job-own-note="">{conversation ? ownConversationNote(ownEngine) : ownAgentNote(ownEngine)}</p>}
+      {onOwn && mode === 'edit' && (
+        <p data-job-own-note="">
+          {job.key === 'meetings' ? ownMeetingsNote(ownEngine) : conversation ? ownConversationNote(ownEngine) : ownAgentNote(ownEngine)}
+          {OWN_AGENT_STAYS[job.key] && ` ${OWN_AGENT_STAYS[job.key]}`}
+        </p>
+      )}
       {showControls && !onLocal && !onOwn && !onPlanEngine && !modelsOn && <p data-job-auto-note="">{autoWords}</p>}
       {status?.kind !== 'error' && !heldBack && capNote && <p data-job-cap-note="">{capNote}</p>}
       {job.unavailableRule && mode !== 'plan' && <RuleAbout job={job} rule={job.unavailableRule} editable={mode === 'edit' && job.unavailableRule.editable} />}

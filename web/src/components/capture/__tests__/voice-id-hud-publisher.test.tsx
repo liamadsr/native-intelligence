@@ -102,6 +102,7 @@ import {
   __resetHudRecordingControlsForTests,
   hudShowsRecordingControls,
 } from '@/lib/live-agent/hud-recording'
+import { liveHudHidden, showLiveHud } from '@/lib/live-agent/hud-hidden'
 import { OPEN_CARD_EVENT } from '@/lib/chat-cards/open-card'
 import { HUD_SCHEDULE_EVENT } from '@/lib/live-agent/hud-schedule'
 import { HUD_BRIEF_EVENT } from '@/lib/live-agent/hud-brief'
@@ -478,5 +479,27 @@ describe('VoiceIdHudPublisher', () => {
       expect(env.sent).toEqual([])
       expect(env.listeners.size).toBe(0)
     }
+  })
+})
+
+describe('VoiceIdHudPublisher: the panel hidden from its own button', () => {
+  it('lets the recording controls go to the main app while it is hidden, and claims them again once shown', async () => {
+    await mount()
+    await act(async () => env.listeners.get(VOICE_ID_HUD_READY_EVENT)!({ payload: undefined }))
+    await flush()
+    expect(hudShowsRecordingControls('cap-1')).toBe(true)
+    const act1 = (captureId: string) => act(async () => env.listeners.get(HUD_RECORDING_ACTION_EVENT)!({ payload: { captureId, type: 'hide' } }))
+    await act1('cap-other')
+    expect(liveHudHidden('cap-1')).toBe(false)
+    await act1('cap-1')
+    expect(liveHudHidden('cap-1')).toBe(true)
+    expect(hudShowsRecordingControls('cap-1')).toBe(false)
+    // The hidden window reloading says it listens: still not its controls.
+    await act(async () => env.listeners.get(VOICE_ID_HUD_READY_EVENT)!({ payload: undefined }))
+    await flush()
+    expect(hudShowsRecordingControls('cap-1')).toBe(false)
+    expect((env.ctx as { stopRecording: unknown }).stopRecording).not.toHaveBeenCalled()
+    await act(async () => showLiveHud('cap-1'))
+    expect(hudShowsRecordingControls('cap-1')).toBe(true)
   })
 })

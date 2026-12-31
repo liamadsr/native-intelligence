@@ -34,7 +34,7 @@ import {
   Zap,
 } from 'lucide-react'
 import { useEditorConnections } from './use-editor-connections'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import { Button } from '@/components/ui/button'
 import { DropdownMenuItem } from '@/components/ui/dropdown-menu'
 import { Switch } from '@/components/ui/switch'

@@ -16,6 +16,7 @@ import { usePostHog } from 'posthog-js/react'
 import { ArrowRight, Check, Layers } from 'lucide-react'
 import { Footer } from '@/components/footer'
 import { useSignupHref } from '@/components/signup-href'
+import { FREE_ACCOUNT_LINE } from '@/lib/billing/free-account'
 import { SiteShell } from '@/components/site/site-shell'
 import { REPLACED_APPS } from '@/lib/marketing/replace-apps'
 import { StackCalculator } from '@/components/site/stack-calculator'
@@ -131,7 +132,7 @@ export function ReplaceAppsView() {
             <h2 className="text-3xl font-heading font-light tracking-[-0.02em] text-foreground sm:text-4xl text-balance">
               Bring your team into one workspace.
               <br />
-              <span className="text-muted-foreground">Try it free for 7 days.</span>
+              <span className="text-muted-foreground">{FREE_ACCOUNT_LINE}</span>
             </h2>
             <div className="mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row">
               <a
@@ -144,7 +145,7 @@ export function ReplaceAppsView() {
               </a>
               <Link
                 href="/pricing"
-                className="inline-flex items-center justify-center rounded-full border border-border bg-background px-6 py-2.5 text-base font-medium whitespace-nowrap text-foreground shadow-sm transition-colors hover:bg-accent"
+                className="inline-flex items-center justify-center rounded-full border border-foreground/15 bg-background px-6 py-2.5 text-base font-medium whitespace-nowrap text-foreground shadow-sm transition-colors hover:bg-accent"
               >
                 See pricing
               </Link>

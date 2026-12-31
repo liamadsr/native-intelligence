@@ -35,6 +35,7 @@ import { dmOtherMember } from '@/lib/team-chat/types'
 import { captureFeedSecretUsable } from '@/lib/capture-feed/auth'
 import { teamCallsConfig } from './livekit'
 import { notesTitle } from './notes'
+import { callNotesClosed } from './notes-store'
 
 function on(name: string, env: NodeJS.ProcessEnv): boolean {
   return env[name]?.trim().toLowerCase() === 'on'
@@ -238,5 +239,12 @@ export async function recorderWork(
     )
   if (callsError) throw new Error(`team calls: recorder work's calls read failed: ${callsError.message}`)
   const peak = new Map(((calls ?? []) as Array<{ id: string; peak_participants: number | null }>).map((c) => [c.id, c.peak_participants ?? 0]))
-  return offered.filter((o) => (peak.get(o.callId) ?? 0) >= RECORDER_MIN_PEOPLE).slice(0, max)
+  const work: RecorderJob[] = []
+  for (const job of offered) {
+    if (work.length >= max) break
+    if ((peak.get(job.callId) ?? 0) < RECORDER_MIN_PEOPLE) continue
+    // The recorder's transcription is paid for: never for a call a free account started.
+    if (!(await callNotesClosed(svc, job.callId))) work.push(job)
+  }
+  return work
 }

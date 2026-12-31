@@ -22,8 +22,10 @@
  *
  * The claims are built from the session row, never from what the agent says.
  */
+import { randomUUID } from 'node:crypto'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import type { BackgroundBody, ChatTurnBackgroundBody } from './agent-access'
+import type { BackgroundBody, ChatTurnBackgroundBody, TaskBackgroundBody } from './agent-access'
+import type { ChatRunSurface } from '@/lib/chat/chat-run-token'
 import { rebuildWorkRunSpec } from '@/lib/agent-run/run-work-spec-rebuild'
 import type { AgentRunTokenClaims } from '@/lib/agent-run/agent-run-token'
 import { runWorkRunToolCall } from '@/lib/agent-run/work-run-tool-call'
@@ -33,14 +35,17 @@ import type { ToolInputJsonSchema } from '@/lib/ai/tool-schemas'
 import { actionReviewMode } from '@/lib/safety/review-mode'
 import { AGENT_PAUSED_CODE, AGENT_PAUSED_REASON, checkAgentPaused } from '@/lib/work/agent-paused'
 import { withheldOffServer } from './off-server-tools'
+import { briefPart } from './brief-parts'
+import { answerProblem, readOpenTask, recordTaskCall, storeAnswer, type OwnAgentTaskRow } from './own-agent-task'
 import { getToolDefinition } from '@/lib/ai/tool-registry'
+import { CORE_TOOL_NAMES } from '@/lib/ai/tool-ceiling-core'
 import { registryToolInputSchemas } from '@/lib/ai/tool-schemas'
 import { WRITE_BUDGET_CODE, WRITE_BUDGET_MESSAGE, countWorkerWrite } from './worker-write-budget'
 
 /**
  * The bounds a work run has on our servers, for a background job too (its
  * model is the person's own coding agent, so eve's session limits can't
- * apply): at most BACKGROUND_TOOL_CALLS_MAX tool calls per job (here), the
+ * apply): at most BACKGROUND_TOOL_CALLS_MAX tool calls per job, or per turn of a main-agent session (here), the
  * worker write budget (worker-write-budget.ts: writes per window and per
  * job), a step bound on the agent itself (claude-stream.ts
  * BACKGROUND_MAX_TURNS, `--max-turns`) and a work run's wall time (the
@@ -54,15 +59,15 @@ export const TOOL_CALL_LIMIT_MESSAGE = `Nothing ran: this background job has rea
 const MAX_TRACKED_SESSIONS = 5000
 const callCounts = new Map<string, number>()
 
-/** Count one call of a background job: allowed (and counted) while under the bound. */
-function countBackgroundCall(sessionId: string): boolean {
-  const used = callCounts.get(sessionId) ?? 0
+/** Count one call of a background job (its session, or a main-agent session's turn): allowed (and counted) while under the bound. */
+function countBackgroundCall(job: string): boolean {
+  const used = callCounts.get(job) ?? 0
   if (used >= BACKGROUND_TOOL_CALLS_MAX) return false
-  if (!callCounts.has(sessionId) && callCounts.size >= MAX_TRACKED_SESSIONS) {
+  if (!callCounts.has(job) && callCounts.size >= MAX_TRACKED_SESSIONS) {
     const oldest = callCounts.keys().next().value
     if (oldest !== undefined) callCounts.delete(oldest)
   }
-  callCounts.set(sessionId, used + 1)
+  callCounts.set(job, used + 1)
   return true
 }
 
@@ -83,7 +88,7 @@ export interface BackgroundToolDeps {
  * (the kill switch) or the workspace's agents paused stop the job; nothing
  * runs. A paused read that fails counts as paused.
  */
-async function backgroundSwitchRefusal(svc: SupabaseClient, body: BackgroundBody | ChatTurnBackgroundBody, deps: BackgroundToolDeps): Promise<Answer | null> {
+async function backgroundSwitchRefusal(svc: SupabaseClient, body: BackgroundBody | ChatTurnBackgroundBody | TaskBackgroundBody, deps: BackgroundToolDeps): Promise<Answer | null> {
   const shadow = (deps.reviewerMode ?? actionReviewMode)() === 'shadow'
   const paused = !shadow && (await (deps.paused ?? ((s, w) => checkAgentPaused(s, w, 'flow_step', { failClosed: true })))(svc, body.session.workspaceId))
   if (!shadow && !paused) return null
@@ -115,8 +120,8 @@ const RUN_GOING: ReadonlySet<string> = new Set(['queued', 'running'])
 
 const JOB_BRIEF_ENTRY: WorkerToolEntry = {
   name: JOB_BRIEF_TOOL,
-  description: 'The background job’s whole brief: who you work for, the workspace’s rules, and the task. Call it first, once.',
-  inputSchema: { type: 'object', properties: {}, additionalProperties: false } as ToolInputJsonSchema,
+  description: 'The background job’s whole brief: who you work for, the workspace’s rules, and the task. Call it first, once; when it says it has more parts, call it again for each.',
+  inputSchema: { type: 'object', properties: { part: { type: 'integer', minimum: 1, maximum: 99 } }, additionalProperties: false } as ToolInputJsonSchema,
 }
 
 const SEARCH_ENTRY: WorkerToolEntry = {
@@ -232,9 +237,12 @@ export async function backgroundToolCall(
   if (!countBackgroundCall(body.session.id)) return { status: 429, body: { error: TOOL_CALL_LIMIT_MESSAGE, code: TOOL_CALL_LIMIT_CODE } }
   const claims = backgroundClaims(body)
   if (call.toolName === JOB_BRIEF_TOOL) {
-    const spec = await rebuildWorkRunSpec(claims)
-    if (!spec) return { status: 404, body: { error: 'This background job has no run.', code: 'RUN_NOT_FOUND' } }
-    return { status: 200, body: { output: { brief: spec.systemPrompt, task: run.task ?? '' } } }
+    const brief = await briefPart({ key: body.session.id, input: call.input, worker: body.session.worker, appVersion: body.session.appVersion }, async () => {
+      const spec = await rebuildWorkRunSpec(claims)
+      return spec ? { brief: spec.systemPrompt, task: run.task ?? '' } : null
+    })
+    if (!brief) return { status: 404, body: { error: 'This background job has no run.', code: 'RUN_NOT_FOUND' } }
+    return { status: 200, body: { output: brief } }
   }
   // eve's own tools, and what no job off our servers gets (off-server-tools.ts, S2).
   if (EVE_ONLY_TOOLS.has(call.toolName) || withheldOffServer(call.toolName)) {
@@ -253,7 +261,7 @@ export async function backgroundToolCall(
   return runWorkRunToolCall(claims, { toolName: call.toolName, input: call.input }, { ownAgent: true })
 }
 
-// ── A main-agent turn on the person's own Claude Code or Codex ──────────────
+// ── A main-agent turn on the person's own coding agent ──────────────────────
 //
 // The same restricted coding agent, answering one turn of the person's main
 // agent (src/lib/chat/own-agent-turn.ts). Its tools are the main chat's for
@@ -299,11 +307,18 @@ export function chatTurnInstructions(args: { worker: string; label: string; tool
   return text.length > WORKER_INSTRUCTIONS_MAX ? text.slice(0, WORKER_INSTRUCTIONS_MAX) : text
 }
 
-/** The list a chat turn's adapter takes: get_job_brief, the ceiling's registry tools (pinned first), at most 64. Pure. */
+/**
+ * The list a chat turn's adapter takes: get_job_brief, then the ceiling's
+ * registry tools, at most 64: the main agent's own core ones first (what our
+ * models start with: `find`, the calendar, captures), then the board's, then
+ * the rest by name. Pure.
+ */
 export function chatTurnToolEntries(ceiling: ReadonlySet<string>): WorkerToolEntry[] {
   const names = [...ceiling].filter((n) => !withheldOffServer(n) && WORKER_LISTED_NAME_RE.test(n) && n !== JOB_BRIEF_TOOL && !!getToolDefinition(n))
+  const core = new Set(CORE_TOOL_NAMES)
   const pinned = new Set(WORKER_PINNED_TOOLS)
-  names.sort((a, b) => Number(pinned.has(b)) - Number(pinned.has(a)) || a.localeCompare(b))
+  const rank = (n: string) => (core.has(n) ? 0 : pinned.has(n) ? 1 : 2)
+  names.sort((a, b) => rank(a) - rank(b) || a.localeCompare(b))
   const schemas = registryToolInputSchemas()
   const entry = (name: string): WorkerToolEntry => {
     const schema = schemas.get(name)
@@ -347,13 +362,16 @@ async function chatTurnGoing(svc: SupabaseClient, body: ChatTurnBackgroundBody):
  * principal homeTurnToken mints): a channel's reason is the person speaking
  * (`channel_turn`); every other reason a `home_turn` with its token reason, so
  * the digest stays read-only, the check-in keeps its narrow set and only the
- * acting reasons write. A reason it doesn't know is a home turn naming none:
- * read-only. Pure but for the import.
+ * acting reasons write. A channel keeps its surface's own exclusions too, as
+ * the tool route applies them to our models' turn there: a team chat's turn
+ * carries other members' messages, so it reaches no connected app, sets up no
+ * automation and deletes nothing. A reason it doesn't know is a home turn
+ * naming none: read-only. Pure but for the import.
  */
 export async function chatTurnMayCall(reason: string | null, toolName: string): Promise<boolean> {
-  const { serverTurnMayCall } = await import('@/lib/chat/chat-ceiling')
+  const { isToolExcludedForSurface, serverTurnMayCall } = await import('@/lib/chat/chat-ceiling')
   const { isHomeTurnTokenReason } = await import('@/lib/chat/chat-run-token')
-  if (reason && CHANNEL_TURN_REASONS.has(reason)) return serverTurnMayCall(toolName, 'channel_turn')
+  if (reason && CHANNEL_TURN_REASONS.has(reason)) return !isToolExcludedForSurface(toolName, CHANNEL_SURFACE[reason]) && serverTurnMayCall(toolName, 'channel_turn')
   return serverTurnMayCall(toolName, 'home_turn', reason && isHomeTurnTokenReason(reason) ? reason : undefined)
 }
 
@@ -364,6 +382,9 @@ export async function chatTurnMayCall(reason: string | null, toolName: string): 
  * (ownAgentTurnJob), and if one did it would read as a channel the same way.
  */
 const CHANNEL_TURN_REASONS: ReadonlySet<string> = new Set(['slack', 'text', 'team_chat', 'agent_ask', 'call'])
+
+/** The chat token's surface for a channel's reason (home-turn-server.ts channelOfReason). */
+const CHANNEL_SURFACE: Readonly<Record<string, ChatRunSurface>> = { slack: 'slack', text: 'sms', team_chat: 'team_chat' }
 
 async function refuseTurnOver(svc: SupabaseClient, body: ChatTurnBackgroundBody): Promise<Answer> {
   const { stopOwnAgentSession } = await import('@/lib/agent-run/own-agent-run')
@@ -394,14 +415,14 @@ export async function chatTurnToolsAnswer(svc: SupabaseClient, body: ChatTurnBac
 /**
  * The background checks of a chat turn's call (see above), before the tool
  * route's worker path. An answer to return as is, or the call to run (a
- * call_tool's inner one).
+ * call_tool's inner one) and the turn's reason, which bounds what it may find.
  */
 export async function chatTurnToolPrecheck(
   svc: SupabaseClient,
   body: ChatTurnBackgroundBody,
   outer: { toolName: string; input: unknown },
   deps: BackgroundToolDeps & { brief?: (body: ChatTurnBackgroundBody) => Promise<Record<string, unknown> | null> } = {},
-): Promise<{ answer: Answer } | { call: { toolName: string; input: unknown } }> {
+): Promise<{ answer: Answer } | { call: { toolName: string; input: unknown }; reason: string | null }> {
   let call = outer
   if (outer.toolName === WORKER_CALL_TOOL) {
     const inner = (outer.input ?? {}) as { name?: unknown; input?: unknown }
@@ -414,9 +435,11 @@ export async function chatTurnToolPrecheck(
   if (!turn) return { answer: await refuseTurnOver(svc, body) }
   const switched = await backgroundSwitchRefusal(svc, body, deps)
   if (switched) return { answer: switched }
-  if (!countBackgroundCall(body.session.id)) return { answer: { status: 429, body: { error: TOOL_CALL_LIMIT_MESSAGE, code: TOOL_CALL_LIMIT_CODE } } }
+  // Per turn: one session may answer many (store.ts continueChatTurnSession).
+  if (!countBackgroundCall(`${body.session.id}:${body.session.turnId}`)) return { answer: { status: 429, body: { error: TOOL_CALL_LIMIT_MESSAGE, code: TOOL_CALL_LIMIT_CODE } } }
   if (call.toolName === JOB_BRIEF_TOOL) {
-    const brief = await (deps.brief ?? (async (b) => (await import('@/lib/chat/own-agent-turn-brief')).chatTurnBrief(svc, b)))(body)
+    const read = deps.brief ?? (async (b) => (await import('@/lib/chat/own-agent-turn-brief')).chatTurnBrief(svc, b))
+    const brief = await briefPart({ key: `${body.session.id}:${body.session.turnId}`, input: call.input, worker: body.session.worker, appVersion: body.session.appVersion }, () => read(body))
     if (!brief) return { answer: { status: 404, body: { error: 'This turn can’t be read.', code: 'TURN_NOT_FOUND' } } }
     return { answer: { status: 200, body: { output: brief } } }
   }
@@ -433,5 +456,132 @@ export async function chatTurnToolPrecheck(
       },
     }
   }
-  return { call }
+  return { call, reason: turn.reason }
+}
+
+// ── One short task on the person's own coding agent ─────────────────────────
+//
+// A title, a draft, a memory pass, the look-ahead, or one turn of the meeting
+// copilot (own-agent-task.ts, migration 742). A one-shot has two tools:
+// get_job_brief, and submit_answer, whose input is the answer's own schema and
+// is checked here so a wrong shape can be put right at once. A meeting turn
+// has get_job_brief and the turn's own ceiling, run by live-tool-call.ts under
+// the claims kept with its task: the same rules as on our models. Nothing else
+// is served, and nothing once the task is over.
+
+/** The tool that hands in a one-shot's answer. */
+export const SUBMIT_ANSWER_TOOL = 'submit_answer'
+
+/** `answer`'s schema as the tool's input, its shared definitions at the top where their references point. Pure. */
+export function submitAnswerEntry(schema: Readonly<Record<string, unknown>>): WorkerToolEntry {
+  const { $defs, ...answer } = schema
+  return {
+    name: SUBMIT_ANSWER_TOOL,
+    description: 'Hand in your answer, once. It is the only thing kept. When it says something is wrong with the answer, correct that and call it again; when it is taken, call finish.',
+    inputSchema: { type: 'object', properties: { answer }, required: ['answer'], additionalProperties: false, ...($defs ? { $defs } : {}) } as unknown as ToolInputJsonSchema,
+  }
+}
+
+/** What a task's coding agent reads about its tools. Pure. */
+export function taskInstructions(args: { worker: string; live: boolean }): string {
+  const agent = workerLabel(args.worker)
+  return (
+    args.live
+      ? [
+          `You are ${agent}, doing one turn of a person's meeting copilot in Native Intelligence, on their computer. The meeting may still be going on: be quick.`,
+          `Call ${JOB_BRIEF_TOOL} first: it holds your instructions and what was said. Work only through these tools: you have no shell and no files of theirs.`,
+          'What you want to record or tell the person goes through the tools, not in your words. When you are done, or nothing is worth doing, call finish with one short sentence.',
+        ]
+      : [
+          `You are ${agent}, doing one short piece of writing work for a person in Native Intelligence, on their computer, while nobody watches.`,
+          `Call ${JOB_BRIEF_TOOL} first: it holds the instructions and the material. Then call ${SUBMIT_ANSWER_TOOL} with your answer, then finish with one short sentence.`,
+          'Work only from the brief: you have no shell, no files and no other tools, and nobody can answer a question.',
+        ]
+  ).join('\n')
+}
+
+async function refuseTaskOver(svc: SupabaseClient, body: TaskBackgroundBody): Promise<Answer> {
+  const { stopOwnAgentSession } = await import('@/lib/agent-run/own-agent-run')
+  await stopOwnAgentSession(svc, { userId: body.session.userId, sessionId: body.session.id })
+  return { status: 409, body: { error: 'This work is no longer waited for. Stop now.', code: 'TASK_NOT_ACTIVE' } }
+}
+
+/** A task's workspace is its session's: the row was written with it. */
+async function openTask(svc: SupabaseClient, body: TaskBackgroundBody): Promise<OwnAgentTaskRow | null> {
+  const task = await readOpenTask(svc, { taskId: body.session.taskId, userId: body.session.userId })
+  return task && task.workspace_id === body.session.workspaceId ? task : null
+}
+
+/** GET /api/local-agent/agent/tools for a task. */
+export async function taskToolsAnswer(svc: SupabaseClient, body: TaskBackgroundBody, deps: BackgroundToolDeps = {}): Promise<Answer> {
+  const task = await openTask(svc, body)
+  if (!task) return refuseTaskOver(svc, body)
+  const switched = await backgroundSwitchRefusal(svc, body, deps)
+  if (switched) return switched
+  let tools: WorkerToolEntry[]
+  if (task.live) {
+    const { rebuildLiveAgentSpec } = await import('@/lib/live-agent/live-agent-spec')
+    const spec = await rebuildLiveAgentSpec(task.live, { schemas: true })
+    if (!spec) return refuseTaskOver(svc, body)
+    tools = liveTaskToolEntries(spec.ceilingTools)
+  } else {
+    tools = [JOB_BRIEF_ENTRY, submitAnswerEntry(task.answer_schema ?? { type: 'string', minLength: 1 })]
+  }
+  return { status: 200, body: { version: WORKER_TOOLS_VERSION, instructions: taskInstructions({ worker: body.session.worker, live: !!task.live }), tools } }
+}
+
+/** A meeting turn's list: get_job_brief, then what fits of its ceiling. Pure. */
+export function liveTaskToolEntries(ceilingTools: ReadonlyArray<{ name: string; description: string; inputSchema?: ToolInputJsonSchema }>): WorkerToolEntry[] {
+  const usable = ceilingTools.filter((t) => !withheldOffServer(t.name) && !EVE_ONLY_TOOLS.has(t.name) && WORKER_LISTED_NAME_RE.test(t.name))
+  return [
+    JOB_BRIEF_ENTRY,
+    ...usable.slice(0, WORKER_TOOLS_MAX - 1).map((t) => ({
+      name: t.name,
+      description: t.description.slice(0, 4_000),
+      inputSchema: t.inputSchema && (t.inputSchema as { type?: unknown }).type === 'object' ? t.inputSchema : ({ type: 'object' } as ToolInputJsonSchema),
+    })),
+  ]
+}
+
+/** POST /api/local-agent/agent/tool for a task. */
+export async function taskToolCall(svc: SupabaseClient, body: TaskBackgroundBody, call: { toolName: string; input: unknown }, deps: BackgroundToolDeps = {}): Promise<Answer> {
+  const task = await openTask(svc, body)
+  if (!task) return refuseTaskOver(svc, body)
+  const switched = await backgroundSwitchRefusal(svc, body, deps)
+  if (switched) return switched
+  if (!countBackgroundCall(body.session.id)) return { status: 429, body: { error: TOOL_CALL_LIMIT_MESSAGE, code: TOOL_CALL_LIMIT_CODE } }
+
+  if (call.toolName === JOB_BRIEF_TOOL) {
+    const brief = await briefPart({ key: body.session.id, input: call.input, worker: body.session.worker, appVersion: body.session.appVersion }, async () => (task.brief ? { ...task.brief } : null))
+    if (!brief) return refuseTaskOver(svc, body)
+    return { status: 200, body: { output: brief } }
+  }
+  if (!task.live) {
+    if (call.toolName !== SUBMIT_ANSWER_TOOL) return notATaskTool(call.toolName)
+    const answer = (call.input as { answer?: unknown } | null | undefined)?.answer
+    const problem = answerProblem(task.answer_schema, answer)
+    if (problem) return { status: 400, body: { error: `The answer was not taken. ${problem}`, code: 'INPUT_INVALID' } }
+    if (!(await storeAnswer(svc, { taskId: task.id, userId: body.session.userId, answer }))) {
+      return { status: 409, body: { error: 'An answer was already taken. Call finish now.', code: 'ALREADY_ANSWERED' } }
+    }
+    return { status: 200, body: { output: { taken: true, next: 'Call finish now.' } } }
+  }
+
+  // A meeting turn's own tool. Its ceiling is checked again inside, from the claims.
+  if (withheldOffServer(call.toolName) || EVE_ONLY_TOOLS.has(call.toolName)) return notATaskTool(call.toolName)
+  const { runLiveToolCall } = await import('@/lib/live-agent/live-tool-call')
+  const answered = await runLiveToolCall(task.live, `task:${task.id}`, call)
+  const failed = answered.status !== 200
+  await recordTaskCall(svc, task.id, {
+    callId: randomUUID(),
+    toolName: call.toolName,
+    input: call.input ?? {},
+    output: failed ? answered.body : (answered.body.output ?? null),
+    ...(failed ? { isError: true as const } : {}),
+  })
+  return answered
+}
+
+function notATaskTool(name: string): Answer {
+  return { status: 403, body: { error: `'${name}' isn't one of this job's tools`, code: 'TOOL_OUT_OF_CEILING' } }
 }

@@ -11,7 +11,7 @@
  * it here, by recipient and subject.
  */
 import { useCallback, useEffect, useState } from 'react'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import { AlertCircle, Clock, Loader2, Send, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { ScrollArea } from '@/components/ui/scroll-area'
@@ -44,7 +44,8 @@ async function errorOf(res: Response, fallback: string): Promise<string> {
   return typeof data?.error === 'string' && data.error ? data.error : fallback
 }
 
-export function ScheduledList({ refreshKey = 0, search = '' }: ScheduledListProps) {
+/** The person's scheduled messages, and what can be done to one. */
+export function useScheduled(refreshKey = 0) {
   const [rows, setRows] = useState<ScheduledSendView[] | null>(null)
   const [failedToLoad, setFailedToLoad] = useState(false)
   const [busyId, setBusyId] = useState<string | null>(null)
@@ -115,6 +116,11 @@ export function ScheduledList({ refreshKey = 0, search = '' }: ScheduledListProp
       if (!res.ok) toast.error(await errorOf(res, 'Could not dismiss it'))
     })
 
+  return { rows, failedToLoad, busyId, load, sendNow, cancel, dismiss }
+}
+
+export function ScheduledList({ refreshKey = 0, search = '' }: ScheduledListProps) {
+  const { rows, failedToLoad, busyId, sendNow, cancel, dismiss } = useScheduled(refreshKey)
   if (rows === null) {
     return (
       <div className="py-1" data-scheduled-list="loading">

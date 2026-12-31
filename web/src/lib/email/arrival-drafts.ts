@@ -1,3 +1,4 @@
+import { isFreeAccountUsage } from '@/lib/billing/free-account.server'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { generateEmailDrafts, MAX_DRAFTS_PER_PASS, REPLY_DRAFT_LABEL } from '@/lib/crm/email-drafts'
 import { checkUsageLimits } from '@/lib/ai/auth'
@@ -215,9 +216,10 @@ export async function draftingBlocked(
   // Opted in to the ChatGPT free tier: a person on their own plan passes. Their
   // drafts (generateEmailDrafts) and their reply and arrival decisions
   // (runDecision's plan route) then run on their plan, never Native Intelligence's models.
-  const checkUsage = deps.checkUsage ?? ((id: string) => checkUsageLimits(id, undefined, { chatgptPlan: true, workspaceId }))
+  const checkUsage = deps.checkUsage ?? ((id: string) => checkUsageLimits(id, undefined, { chatgptPlan: true, workspaceId, ownAgent: 'drafts' }))
   const allowance = await checkUsage(userId).catch(() => undefined)
-  if (!allowance?.allowed) return 'usage'
+  // A free account's row stays `allowed: false`; it is only returned while its drafts run on its own agent.
+  if (!allowance || (!allowance.allowed && !isFreeAccountUsage(allowance as { reason?: string | null }))) return 'usage'
   return null
 }
 

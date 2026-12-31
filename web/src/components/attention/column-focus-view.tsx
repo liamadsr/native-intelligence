@@ -164,13 +164,16 @@ export function ColumnFocusView({
   }, [])
 
   // Focus moves in as it opens and goes back to the card in the column as it closes.
+  // Once it is placed: until then it is hidden, and a hidden dialog takes no focus.
+  const placed = place !== null
   useEffect(() => {
+    if (!placed) return
     const anchor = anchorRef.current
     dialogRef.current?.focus({ preventScroll: true })
     return () => {
       if (anchor?.isConnected) anchor.focus({ preventScroll: true })
     }
-  }, [anchorRef])
+  }, [anchorRef, placed])
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     // A menu or picker open inside it takes its own Escape first (it marks the event).

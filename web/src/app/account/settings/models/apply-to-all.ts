@@ -17,14 +17,14 @@
  *   - your ChatGPT plan: the plan, the plan's own model;
  *   - a local model on a computer (one per job): that model on that computer;
  *     a computer whose model is picked on it: that computer, its model;
- *   - your Claude Code or Codex on a computer: that computer, the chosen
+ *   - your Claude Code, Codex or GitHub Copilot on a computer: that computer, the chosen
  *     model when the computer offers it to that job, else the agent's
  *     default; effort Auto (the agent's usual).
  */
 import type { AiJobView, AiJobsBulkItem, AiJobsResponse, JobPlacesView, OwnAgentEngine } from '@/lib/ai/jobs/api-types'
 import type { JobRowMode } from './job-row'
-import { MAIN_AGENT_JOB } from './format'
-import { ownValue, PLACE, placeOptions } from './place-options'
+import { MAIN_AGENT_JOB, whereItRuns } from './format'
+import { isOwnAgentValue, OWN_AGENTS, ownValue, PLACE, placeOptions } from './place-options'
 
 /** The row's mode for a job: `plan` on a free ChatGPT account, `readonly` before the database holds settings (all but the main agent), else `edit`. */
 export function jobRowMode(data: Pick<AiJobsResponse, 'plan' | 'settingsAvailable'>, job: Pick<AiJobView, 'key'>): JobRowMode {
@@ -74,8 +74,27 @@ export interface EverythingPlanItem {
 
 export interface EverythingPlan {
   items: EverythingPlanItem[]
-  /** The jobs that can't run there: left as they were. */
-  skipped: Array<{ key: string; label: string }>
+  /** The jobs that can't run there: left as they were, each with where it still runs. */
+  skipped: Array<{ key: string; label: string; stays: string }>
+}
+
+/** Where a job runs now, for "stays on …": "our models (Claude Sonnet 5.5)", "qwen3:32b on Maple Mac", "your Claude Code on Maple Mac". Pure. */
+export function staysOn(job: AiJobView): string {
+  const s = job.setting
+  if (s?.engine === 'local') {
+    const c = job.localComputer
+    return `${s.model ?? c?.modelLabel ?? 'a local model'} on ${c?.name || 'your computer'}`
+  }
+  if (s && isOwnAgentValue(s.engine)) {
+    const label = job.ownAgent?.agentLabel ?? OWN_AGENTS.find((a) => a.engine === s.engine)!.label
+    return `your ${label} on ${job.ownAgent?.name || 'your computer'}`
+  }
+  return job.resolved.engine === 'ours' ? `our models (${job.resolved.modelLabel})` : whereItRuns(job.resolved)
+}
+
+/** The jobs nobody sets here ("All jobs" never moves them), by name. Pure. */
+export function fixedJobNames(data: AiJobsResponse): string[] {
+  return data.groups.flatMap((g) => g.jobs).filter((j) => j.locked).map((j) => j.label)
 }
 
 /** For each job, the setting it gets, or why it is left (it can't run there). Pure. */
@@ -84,7 +103,7 @@ export function planEverything(jobs: AiJobView[], places: JobPlacesView | null |
   const skipped: EverythingPlan['skipped'] = []
   for (const job of jobs) {
     if (!jobTakes(job, places, choice)) {
-      skipped.push({ key: job.key, label: job.label })
+      skipped.push({ key: job.key, label: job.label, stays: staysOn(job) })
       continue
     }
     const add = (item: AiJobsBulkItem, defaultInstead = false) => items.push({ key: job.key, label: job.label, item, defaultInstead })
@@ -116,7 +135,7 @@ export function planEverything(jobs: AiJobView[], places: JobPlacesView | null |
 export function undoItemFor(job: AiJobView): AiJobsBulkItem {
   const s = job.setting
   if (!s || (s.engine === 'ours' && s.model === null && s.effort === null)) return { key: job.key, reset: 'engine' }
-  const onComputer = s.engine === 'local' || s.engine === 'claude_code' || s.engine === 'codex'
+  const onComputer = s.engine === 'local' || isOwnAgentValue(s.engine)
   return { key: job.key, setting: { engine: s.engine, model: s.model, effort: s.effort, ...(onComputer ? { deviceId: s.deviceId, ifUnavailable: s.ifUnavailable, waitMinutes: s.waitMinutes, waitThen: s.waitThen } : {}) } }
 }
 
@@ -133,7 +152,7 @@ export function sharedChoice(jobs: AiJobView[]): EverythingChoice | null {
           ? { place: 'chatgpt_plan' }
           : s.engine === 'local' && s.deviceId
             ? { place: 'local', deviceId: s.deviceId, model: s.model }
-            : (s.engine === 'claude_code' || s.engine === 'codex') && s.deviceId
+            : isOwnAgentValue(s.engine) && s.deviceId
               ? { place: 'own', engine: s.engine, deviceId: s.deviceId, model: s.model }
               : null
     if (!choice) return null
@@ -154,8 +173,10 @@ export function listNames(names: string[]): string {
 }
 
 export interface EverythingSummary {
-  /** What now runs where, and what stayed. Null when nothing was saved or left. */
+  /** What now runs where, and how many stayed (`stayed` lists them). Null when nothing was saved or left. */
   done: string | null
+  /** Every job that stayed, with where it still runs. */
+  stayed: Array<{ label: string; stays: string }>
   /** The jobs whose save was refused, each with why; null when none was. */
   failed: string | null
 }
@@ -175,7 +196,7 @@ export function summarize({
 }: {
   target: string
   saved: Array<{ label: string; defaultInstead: boolean }>
-  skipped: string[]
+  skipped: Array<{ label: string; stays: string }>
   failed: Array<{ label: string; message: string }>
   instead?: string
   modelLabel?: string
@@ -190,11 +211,11 @@ export function summarize({
   }
   if (skipped.length > 0) {
     const one = skipped.length === 1
-    parts.push(`${skipped.length} ${one ? 'stays as it was' : 'stay as they were'}, as ${one ? 'it' : 'they'} can’t run there: ${listNames(skipped)}.`)
+    parts.push(`${skipped.length} ${one ? 'stays as it was' : 'stay as they were'}, as ${one ? 'it' : 'they'} can’t run there.`)
   }
   const failedLine =
     failed.length === 0
       ? null
       : `${failed.length} couldn’t be saved and ${failed.length === 1 ? 'keeps its' : 'keep their'} setting: ${failed.map((f) => `${f.label} (${f.message.replace(/\.$/, '')})`).join('; ')}.`
-  return { done: parts.length > 0 ? parts.join(' ') : null, failed: failedLine }
+  return { done: parts.length > 0 ? parts.join(' ') : null, stayed: skipped.map(({ label, stays }) => ({ label, stays })), failed: failedLine }
 }

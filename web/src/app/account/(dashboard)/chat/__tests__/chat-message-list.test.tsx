@@ -196,5 +196,9 @@ describe('ChatMessageList — day lines and times', () => {
     expect(times).toHaveLength(2)
     expect(times[0].className).toContain('right-full')
     expect(times[1].className).toContain('left-full')
+    // In a narrow strip (the chat beside a page) both sit under their message, inside the column.
+    for (const time of times) expect(time.className).toContain('@max-[700px]/chatstrip:top-full')
+    expect(times[0].className).toContain('@max-[700px]/chatstrip:left-0')
+    expect(times[1].className).toContain('@max-[700px]/chatstrip:right-0')
   })
 })

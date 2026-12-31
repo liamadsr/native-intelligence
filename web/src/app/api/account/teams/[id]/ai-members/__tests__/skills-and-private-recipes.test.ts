@@ -168,7 +168,6 @@ beforeEach(() => {
     created_at: '2026-09-01T00:00:00Z',
     is_system: false,
     system_key: null,
-    bot_character: 'chat',
     // Another creator's personal persona: the caller can't read it.
     agent_recipe_id: 'r-private',
   }

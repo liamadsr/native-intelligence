@@ -6,6 +6,10 @@ Production runs on our own server, and merging to `main` deploys nothing: read "
 production works" in [`../CLAUDE.md`](../CLAUDE.md) before calling a change live, applying a
 migration or changing a production setting.
 
+Before any work on a screen, web or desktop, read the master design file, and design a new
+feature there before building it: the links and the rule are in "One design file" in
+[`../CLAUDE.md`](../CLAUDE.md#one-design-file).
+
 ## Project Overview
 
 Native Intelligence is a cross-platform workspace combining meeting capture, project management, and CRM — think Linear meets Granola. This repository contains the web application (Next.js) which serves both the marketing site and the full SaaS dashboard.
@@ -132,7 +136,7 @@ build when a name from `scripts/open-source/denylist.txt` turns up in either.
 
 ### Tech Stack
 - Next.js 16 (App Router), React 19, TypeScript
-- Tailwind CSS with custom Switzer font
+- Tailwind CSS, Inter for the app and Noto Serif for headlines
 - Supabase (PostgreSQL, Auth, Realtime)
 - Inngest for background workflows
 - Stripe for payments
@@ -171,9 +175,52 @@ build when a name from `scripts/open-source/denylist.txt` turns up in either.
 
 ## Styling
 
-- Tailwind CSS with custom `Switzer` font family
+- Tailwind CSS. Fonts: Inter (`font-sans`) for the app, Noto Serif (`font-heading`) for headlines
 - Dark mode enabled via `class` strategy
 - Path alias: `@/*` maps to `./src/*`
+
+### Look and layout
+
+The app has two layouts (Settings › Preferences › Layout, `src/lib/app-layout.ts`). Design and check
+new UI in **Full width** first, then once in **Floating**. A phone (under `md`) looks the same in both.
+
+- **Full width (`wide`) is the default since 2026-12-28.** Everything about its look is in
+  `src/styles/app-layout-wide.css`, under `html[data-app-layout='wide']`. Three columns, each from
+  the window's top edge to its bottom edge with its own controls in its first 48px: the sections at
+  the left (248px), one page or the chat in the middle, one side column at the right (380px). People
+  drag the two edges (`src/lib/wide-columns.ts`).
+  - The outer columns are a shade off the middle one (`--wide-outer`, `--wide-main`), with one thin
+    line between (`--wide-line`). No cards, shadows, blur or rounded corners around a page.
+  - The right column shows one thing at a time: Chat, Recent, Incoming (tabs in words) or the page's
+    properties. Never put a second panel beside the page: a record's properties open behind its
+    Properties button, and stand inside the middle column, at 320px, only when that column has room
+    for them beside the 736px page (1056px, `EMBEDDED_PROPERTIES_MIN_WIDE_PX` in
+    `components/chat-cards/card-body.tsx`). Pages have no chat bar of their own.
+  - Each section has a color (`--section-*`), on its icon only, with a soft fill
+    (`rail/nav-icon.tsx`). A new section needs one, in light and dark, and its icon there.
+  - Blue means "yours or new": the picked row (`--wide-selected`, `--wide-selected-ink`), unread
+    (`--wide-unread`), the person's own words in chat (`--wide-own-words`). Not
+    buttons, not decoration. The agent's replies are plain text, without a bubble.
+  - Rows are 32px, 29px inside an open section, 13.5px text, 8px corners. Buttons at a column's top
+    are 28px with a 17px icon.
+  - A capture starts from the chat field's "+" menu and shows as a timer in that field.
+- **Floating** is the first look, kept as a choice: glass panels over a background.
+- **Backgrounds** (`src/lib/app-background.ts`) are kept per layout: Full width starts with none,
+  Floating with the sky.
+- **The public pages' demo** (`src/app/demo`, `src/components/demo`) runs this same app.
+  `components/theme-script.tsx` picks its layout, and its crops (`demo-screens.ts`) and pictures
+  (`public/screens/demo`) are measured for that one: change them together.
+  Every picture exists twice, `<name>.webp` dark and `<name>-light.webp` light, and the page shows
+  the one of its theme (`components/site/theme-picture.tsx`), the live agent and the iPhone on the
+  homepage included. Screens the demo workspace can't answer (mail, team chat, calendar, a filled
+  customer record…) are written in `scripts/build-demo-screens.ts`, made-up people only;
+  `scripts/shoot-demo-screens.ts` takes all the pictures and needs no database.
+- **Logo:** `src/components/logo.tsx` and `public/brand/`, and no other drawing of it: an N that
+  starts in color and fades toward a white orb. `Logo` and `Mark` are the small drawing, for 48 px and
+  under (`ni-mark.svg` on light, `ni-mark-on-dark.svg` on dark); above that use the still picture,
+  `ni-logo-on-dark.png`. The app icon is the logo on dark (`ni-app-icon.png`, and `.svg` at 48 px and
+  under). `public/screenshots/icon_128x128@2x 1.png` and `Icon-macOS-Dark-…png` are copies of the mark
+  and the app icon: emails already sent and saved templates load them by those names.
 
 ## External Links
 

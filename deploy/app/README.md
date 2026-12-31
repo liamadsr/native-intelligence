@@ -638,6 +638,17 @@ web and worker are found by name each second (`dynamic a`), so a second containe
 of either is used as soon as it is up, and one that has stopped taking requests is
 skipped: that is what lets `deploy.sh` replace them without a gap.
 
+While both web containers answer, a page from one can ask the other for its scripts
+or stylesheet, which only its own build has. So web copies its static files to the
+volume `ni-app-next-static` before it listens (`keep-static.mjs`), and the proxy
+answers a 404 under `/_next/static/` from there. Files stay 14 days after the last
+start of a web container that had them, so a page left open over a roll-out finds
+its files too. The volume needs no backup: if it is lost, the next start fills it.
+
+The roll-out that first brings this change recreates the proxy (its mounts changed),
+which takes the site away for a second or two. The web container it replaces was
+started before the volume existed, so pages of that one build are not covered.
+
 ## State
 
 web and worker write into their own folder: Next's cache, the docs index
@@ -706,6 +717,7 @@ database: the one that hands over is switched off first (`../README.md`, step 21
 | `Dockerfile`, `Dockerfile.dockerignore` | The image, built from the repository root. |
 | `build-agents.sh` | The eight `eve build`s, and the list of agents. |
 | `entrypoint.sh`, `healthcheck.mjs`, `eve-origin.mjs` | Starting a role, and checking it; `tests/test_entrypoint.py` tests what the entrypoint refuses from the earlier host. |
+| `keep-static.mjs` | Keeps each build's static files for the proxy; `tests/test_static.py` is its test, and the proxy's. |
 | `cron/` | The crontab, its generator, and the one authenticated call each job makes. |
 | `proxy/Caddyfile` | The stack's router, on the server and in the test. |
 | `compose.yaml`, `.env.example` | The stack on the server, and its settings. |

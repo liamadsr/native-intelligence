@@ -8,7 +8,7 @@ import { createTextStreamResponse } from 'ai'
 import { logUsage } from '@/lib/ai/auth'
 import { apiError } from '@/lib/api-errors'
 import type { UtilityKind } from '@/lib/eve/utility-run-token'
-import { CANCEL_TIMEOUT_MS, streamUtilityText } from '@/lib/eve/utility/run-utility'
+import { CANCEL_TIMEOUT_MS, runUtilityTask, streamUtilityText, type UtilityTextResult } from '@/lib/eve/utility/run-utility'
 import { usageCacheMetadata } from '@/lib/chat/eve-usage'
 import { usageProviderLabel } from '@/lib/ai/models'
 
@@ -93,30 +93,57 @@ export async function streamUtilityResponse(args: StreamUtilityResponseArgs): Pr
     model: args.model,
     message: args.prompt,
     timeoutMs: args.timeoutMs,
-    // Usage once the session completes, before the stream closes — what
-    // streamText's onEnd did: same user, provider label, model, feature and
-    // metadata. Tokens are summed from eve's step.completed events; eve's
-    // cost (0 or absent) becomes null → omitted → the RPC prices the row.
-    onCompleted: async ({ usage, model }) => {
-      // Provider from the model that ran: a hardcoded 'claude' made a DeepSeek
-      // completion miss its (provider, model) price row and bill at the RPC's
-      // $15/$75 fallback whenever eve's cost is null.
-      const metadata = { ...args.metadata, ...usageCacheMetadata(usage) }
-      // The model that ran: a plan run's `chatgpt-plan/<model>` logs at no cost.
-      await logUsage(args.userId, {
-        provider: usageProviderLabel(model),
-        model,
-        feature: args.feature,
-        inputTokens: usage.inputTokens,
-        outputTokens: usage.outputTokens,
-        durationMs: Date.now() - startTime,
-        costUsd: usage.costUsd ?? undefined,
-        metadata: Object.keys(metadata).length > 0 ? metadata : undefined,
-        // The usage ledger: the job of the kind that ran (src/lib/ai/jobs/usage.ts).
-        ledger: { hints: { utilityKind: args.kind } },
-      })
-    },
+    onCompleted: (result) => logUtilityUsage(args, result, startTime),
   })
 
   return createTextStreamResponse({ stream })
+}
+
+/**
+ * The same answer from the person's own coding agent (their setting for the
+ * kind's job), which answers whole: one chunk, the same response. When the
+ * agent isn't done in its share of `timeoutMs`, runUtilityTask runs it on ours
+ * by the job's rule, in what is left.
+ */
+export async function ownAgentUtilityResponse(args: Omit<StreamUtilityResponseArgs, 'model' | 'chatgptPlan' | 'timeoutMs'> & { timeoutMs: number; signal?: AbortSignal }): Promise<Response> {
+  const startTime = Date.now()
+  const result = await runUtilityTask({ kind: args.kind, workspaceId: args.workspaceId, userId: args.userId, message: args.prompt, timeoutMs: args.timeoutMs, signal: args.signal })
+  await logUtilityUsage(args, result, startTime)
+  const stream = new ReadableStream<string>({
+    start(ctrl) {
+      ctrl.enqueue(result.text)
+      ctrl.close()
+    },
+  })
+  return createTextStreamResponse({ stream })
+}
+
+/**
+ * Usage once the answer is complete, before the stream closes: what
+ * streamText's onEnd did: same user, provider label, model, feature and
+ * metadata. Tokens are summed from eve's step.completed events; eve's
+ * cost (0 or absent) becomes null → omitted → the RPC prices the row.
+ */
+async function logUtilityUsage(
+  args: Pick<StreamUtilityResponseArgs, 'userId' | 'feature' | 'metadata' | 'kind'>,
+  { usage, model }: Pick<UtilityTextResult, 'usage' | 'model'>,
+  startTime: number,
+): Promise<void> {
+  const metadata = { ...args.metadata, ...usageCacheMetadata(usage) }
+  await logUsage(args.userId, {
+    // Provider from the model that ran: a hardcoded 'claude' made a DeepSeek
+    // completion miss its (provider, model) price row and bill at the RPC's
+    // $15/$75 fallback whenever eve's cost is null. A plan run's
+    // `chatgpt-plan/<model>` and an own agent's `claude-code/<model>` log at no cost.
+    provider: usageProviderLabel(model),
+    model,
+    feature: args.feature,
+    inputTokens: usage.inputTokens,
+    outputTokens: usage.outputTokens,
+    durationMs: Date.now() - startTime,
+    costUsd: usage.costUsd ?? undefined,
+    metadata: Object.keys(metadata).length > 0 ? metadata : undefined,
+    // The usage ledger: the job of the kind that ran (src/lib/ai/jobs/usage.ts).
+    ledger: { hints: { utilityKind: args.kind } },
+  })
 }

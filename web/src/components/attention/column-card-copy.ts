@@ -20,7 +20,7 @@ import { cardEffectLine, cardPrimaryLabel } from '@/lib/attention/card-copy'
 import { normalizeProposedChange } from '@/lib/proposed-changes/appliable-combos'
 import { isTargetlessUpdate, isUnsupportedChange } from '@/lib/proposed-changes/derive-ui'
 import { postCardCopy } from '@/lib/content/post-draft'
-import { deliverableNoun, primaryDeliverable, reviewLine } from '@/lib/work/presentation'
+import { deliverableNoun, kindLabel, primaryDeliverable, reviewLine } from '@/lib/work/presentation'
 import type { WorkDeliverableType, WorkItem } from '@/lib/work/types'
 import type { CardReplyIcon } from '@/lib/chat/card-reply'
 
@@ -112,6 +112,68 @@ export function attentionCopy(item: AttentionItem, { agentName }: { agentName?: 
     default:
       return base(cardPrimaryLabel(item, p), title)
   }
+}
+
+// ── A row of For you, on top of Incoming (for-you-group.tsx) ───────────────
+
+/** A row's words: the thing's own title, and what it is. */
+export interface RowWords {
+  title: string
+  what: string
+}
+
+/** The verbs that only show something, or say it was seen. Every other one does something. */
+const READ_VERBS: ReadonlySet<string> = new Set(['Open', 'See', 'Review', 'Choose', 'Got it'])
+
+/** The verb makes something happen (a start, a post, a change), rather than show it. */
+export const verbActs = (verb: string): boolean => !READ_VERBS.has(verb)
+
+const capital = (text: string): string => text.replace(/^\w/, (c) => c.toUpperCase())
+
+/** An attention card's row. */
+export function attentionRowWords(item: AttentionItem, { agentName }: { agentName?: string | null } = {}): RowWords {
+  const p = item.payload ?? {}
+  const title = item.title.replace(/\s+/g, ' ').trim() || 'Untitled'
+  const say = (what: string): RowWords => ({ title, what })
+  if (item.kind === 'approval') return say('Waits for your approval')
+  if (item.kind === 'work_proposal') return say('Your agent can do this')
+  if (item.kind === 'question') return say(postCardCopy(p) ? 'Post draft' : 'Good to know')
+  if (item.kind === 'draft_email') {
+    const to = str(p.email_to_name) ?? str(p.email_to_address)
+    return { title: str(p.email_subject) ?? title, what: to ? `Email to ${to}` : 'Email' }
+  }
+  if (isUnsupportedChange(p) || isTargetlessUpdate(p)) return say('Suggested change')
+  if (str(p.assignee_ai_member_id)) return say(`Task for ${agentName?.trim() || 'its agent'}`)
+  const eff = normalizeProposedChange(p)
+  const entity = (eff.entity_type || 'item').replace(/_/g, ' ')
+  switch (eff.change_type) {
+    case 'create':
+      return say(eff.entity_type === 'action' || !eff.entity_type ? 'Suggested to-do' : `Suggested ${entity}`)
+    case 'update':
+      return say('Suggested change')
+    case 'delete':
+      return say(`Suggested ${entity} to delete`)
+    case 'assign':
+      return say('Suggested assignment')
+    case 'mcp_call':
+      return say('Ready to run')
+    case 'send_email':
+      return say('Email to send')
+    default:
+      return say('Suggestion')
+  }
+}
+
+/** A review's row: its output, else the work itself. */
+export function reviewRowWords(work: WorkItem): RowWords {
+  const output = primaryDeliverable(work)
+  const own = work.title?.trim() || 'Untitled'
+  if (!output) return { title: own, what: kindLabel(work.kind) }
+  if (output.type === 'attention_cards') {
+    const n = output.count ?? 1
+    return { title: own, what: `${n} ${deliverableNoun('attention_cards', n)}` }
+  }
+  return { title: output.label?.trim() || own, what: capital(deliverableNoun(output.type, 1)) }
 }
 
 /** The icon for a deliverable's type. */

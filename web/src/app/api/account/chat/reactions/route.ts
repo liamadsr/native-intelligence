@@ -15,15 +15,20 @@
  *        chat reads it once per conversation (use-message-reactions.ts): a
  *        thread restored from the device's own copy predates a reaction made
  *        since, here or on another device.
- *   POST { conversationId, messageId, bubble, emoji: string | null }
+ *   POST { conversationId, messageId, bubble, rule, emoji: string | null }
  *        → 200 { reaction: { emoji, at } | null }. 400 bad input, or a
  *        message that isn't the agent's; 404 NOT_FOUND when the conversation
  *        is not the caller's or the message is not persisted yet (the client
  *        retries); 409 CONFLICT when the row kept changing under the write.
  *
+ * `rule` is the fold rule `bubble` was counted by (message-bubbles.ts
+ * REPLY_FOLD_RULE; absent: the first, a page opened before it had a number),
+ * saved with the reaction. A write also moves the message's older reactions to
+ * today's places, so no new one lands on an old one's place.
+ *
  * `null` takes the reaction off. The emoji must be one (isReactionEmoji: a
  * single pictographic sequence, skin tone and all). The write is a
- * read-modify-write of `ui_message`: only that bubble's entry in
+ * read-modify-write of `ui_message`: only
  * `metadata.reactions` changes (the key goes when its last one does), never
  * the message's parts or the rest of its metadata.
  *
@@ -47,7 +52,7 @@ import { z } from 'zod'
 import { requireWorkspace } from '@/lib/api-auth'
 import { badRequest, conflict, notFound, serverError } from '@/lib/api-errors'
 import { isReactionEmoji, parseMessageReactions, REACTION_METADATA_KEY, type MessageReaction } from '@/lib/chat/message-reactions'
-import { MAX_MESSAGE_BUBBLES } from '@/lib/chat/message-bubbles'
+import { currentBubble, MAX_MESSAGE_BUBBLES, REPLY_FOLD_RULE } from '@/lib/chat/message-bubbles'
 import { EVE_PROVISIONAL_METADATA_KEY } from '@/lib/chat/eve-message-writer'
 
 export const dynamic = 'force-dynamic'
@@ -59,6 +64,7 @@ const BodySchema = z.object({
   conversationId: z.string().uuid('conversationId must be a uuid'),
   messageId: z.string().regex(MESSAGE_ID_RE, 'messageId is not a message id'),
   bubble: z.number().int().min(0).max(MAX_MESSAGE_BUBBLES - 1),
+  rule: z.number().int().min(1).max(REPLY_FOLD_RULE).optional(),
   emoji: z.union([z.string().refine(isReactionEmoji, 'emoji must be one emoji'), z.null()]),
 })
 
@@ -78,12 +84,29 @@ const REACTIONS_PATH = `ui_message->metadata->>${REACTION_METADATA_KEY}`
 
 type UiMessage = { metadata?: unknown } & Record<string, unknown>
 
-/** `ui_message` with one bubble's reaction set, or taken off for null; everything else as it was. */
-function withReaction(ui: UiMessage, bubble: number, reaction: MessageReaction | null): UiMessage {
+/**
+ * `ui_message` with one bubble's reaction set, or taken off for null, and the
+ * older reactions at today's places; everything else as it was. A place whose
+ * words are in no bubble today keeps its reaction as it was saved, until a
+ * bubble at that same place takes one.
+ */
+function withReaction(ui: UiMessage, at: { bubble: number; rule?: number }, reaction: MessageReaction | null): UiMessage {
   const metadata = ui.metadata && typeof ui.metadata === 'object' && !Array.isArray(ui.metadata) ? { ...(ui.metadata as Record<string, unknown>) } : {}
-  const reactions: Record<string, MessageReaction> = Object.fromEntries([...parseMessageReactions(metadata[REACTION_METADATA_KEY])].map(([b, r]) => [String(b), r]))
-  if (reaction) reactions[String(bubble)] = reaction
-  else delete reactions[String(bubble)]
+  const message = { role: 'assistant', parts: Array.isArray(ui.parts) ? (ui.parts as Array<{ type: string; text?: string }>) : [] }
+  const reactions: Record<string, MessageReaction> = {}
+  const unplaced: Array<[number, MessageReaction]> = []
+  // Oldest first: of two that meet on one bubble, the newer stays.
+  const saved = [...parseMessageReactions(metadata[REACTION_METADATA_KEY])].sort(([, a], [, b]) => Date.parse(a.at) - Date.parse(b.at))
+  for (const [place, r] of saved) {
+    const now = currentBubble(message, place, r.rule)
+    if (now === null) unplaced.push([place, r])
+    else reactions[String(now)] = { ...r, rule: REPLY_FOLD_RULE }
+  }
+  const bubble = currentBubble(message, at.bubble, at.rule)
+  const key = String(bubble ?? at.bubble)
+  delete reactions[key]
+  if (reaction) reactions[key] = bubble === null ? reaction : { ...reaction, rule: REPLY_FOLD_RULE }
+  for (const [place, r] of unplaced) if (!(String(place) in reactions) && !(bubble === null && place === at.bubble)) reactions[String(place)] = r
   if (Object.keys(reactions).length > 0) metadata[REACTION_METADATA_KEY] = reactions
   else delete metadata[REACTION_METADATA_KEY]
   return { ...ui, metadata }
@@ -174,7 +197,7 @@ export async function POST(request: NextRequest) {
     if (message.role !== 'assistant') return badRequest('Only the agent’s messages take a reaction')
 
     const provisional = (message.ui_message.metadata as Record<string, unknown> | undefined)?.[EVE_PROVISIONAL_METADATA_KEY] === true
-    const update = supabase.from('chat_messages').update({ ui_message: withReaction(message.ui_message, body.bubble, reaction) }).eq('id', message.id)
+    const update = supabase.from('chat_messages').update({ ui_message: withReaction(message.ui_message, body, reaction) }).eq('id', message.id)
     const fenced = provisional ? update.eq(PROVISIONAL_PATH, 'true') : update.is(PROVISIONAL_PATH, null)
     const { data: written, error: writeError } = await fenced.select('id')
     if (writeError) return serverError('Could not save the reaction')

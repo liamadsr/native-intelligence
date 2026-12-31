@@ -1,6 +1,7 @@
 /**
  * Inline script in <head>: a page whose scripts never ran is reloaded, so a
- * window is never left blank for good.
+ * window is never left blank for good, and a stylesheet that failed is fetched
+ * again, so it is never left without styling.
  *
  * WHY: a page here loads two dozen `async` script chunks, and Turbopack's
  * runtime starts the app only once every one of them has arrived. If any one
@@ -38,6 +39,17 @@
  * so the scripts are fetched (the HTTP cache answers for the ones that loaded),
  * then the page reloads, after all of them or {@link BOOT_REFETCH_MS}.
  *
+ * A FAILED STYLESHEET IS REPAIRED IN PLACE. The scripts can run while the
+ * stylesheet failed, and then the page counts as started and nothing asked for
+ * the stylesheet again: on 2026-12-28 the desktop app, reloaded in the middle of
+ * a roll-out, got 404s for both, was reloaded for its scripts, and stayed without
+ * any styling until it was quit. So every same-origin stylesheet that failed
+ * (its `error` event, or no sheet once the page has loaded) is fetched again,
+ * which also replaces what WebKit remembers, and a new <link> is put right after
+ * the failed one (React may still hold that one). No reload: the app may be in
+ * use, or recording. Tried after each of {@link BOOT_STYLE_RETRY_MS}, then again
+ * whenever the window comes back into view or the network returns.
+ *
  * Top-level windows only: a frame (the landing page's live demos) shares its
  * tab's sessionStorage with every other frame, and its page shows a poster
  * until it draws anyway.
@@ -56,6 +68,10 @@ export const BOOT_LOAD_POLL_MS = 5_000
 export const BOOT_RELOAD_STUCK_MS = 30_000
 /** The longest a reload waits for the page's scripts to be fetched again. */
 export const BOOT_REFETCH_MS = 8_000
+/** The waits before each try at a stylesheet that failed (a roll-out's swap takes seconds). */
+export const BOOT_STYLE_RETRY_MS = [500, 2_000, 5_000, 15_000, 30_000]
+/** On the <link> that replaces a failed one. */
+export const BOOT_STYLE_ATTR = 'data-ni-style-retry'
 export const BOOT_FALLBACK_ID = 'ni-boot-fallback'
 
 export const BOOT_WATCHDOG_SCRIPT = `
@@ -81,7 +97,7 @@ export const BOOT_WATCHDOG_SCRIPT = `
     return kept;
   }
 
-  // Fetch the page's own scripts, then reload: a fetch replaces what WebKit remembers of a failed
+  // Fetch the page's own scripts and stylesheets, then reload: a fetch replaces what WebKit remembers of a failed
   // preload, which a plain reload would reuse. \`always\`: the person asked (the Reload button).
   // \`reloaded\` runs right after the reload is asked for.
   function reloadFresh(always, reloaded) {
@@ -97,7 +113,7 @@ export const BOOT_WATCHDOG_SCRIPT = `
     function settle() { if (--left <= 0) go(); }
     try {
       if (typeof fetch !== 'function') { go(); return; }
-      els = d.querySelectorAll('script[src],link[rel="preload"][as="script"],link[rel="modulepreload"]');
+      els = d.querySelectorAll('script[src],link[rel="preload"][as="script"],link[rel="modulepreload"],link[rel="stylesheet"]');
       for (i = 0; i < els.length; i++) {
         u = els[i].src || els[i].href;
         if (u && u.indexOf(location.origin + '/') === 0 && !seenUrl[u]) { seenUrl[u] = true; urls.push(u); }
@@ -157,10 +173,71 @@ export const BOOT_WATCHDOG_SCRIPT = `
     fallback();
   }
 
-  function retry() { if (waiting) check(); }
+  // Stylesheets that failed: address -> { link: the last one that failed, tries, busy }.
+  var WAITS = ${JSON.stringify(BOOT_STYLE_RETRY_MS)}, styles = {};
+
+  function styleFailed(link) {
+    var url = link.href;
+    if (!url || link.disabled || url.indexOf(location.origin + '/') !== 0 || typeof fetch !== 'function') return;
+    var s = styles[url] || (styles[url] = { link: link, tries: 0, busy: false });
+    s.link = link;
+    if (!s.busy) later(url, s);
+  }
+
+  function later(url, s) {
+    if (s.tries >= WAITS.length) return;
+    s.busy = true;
+    setTimeout(function () { again(url, s); }, WAITS[s.tries++]);
+  }
+
+  function again(url, s) {
+    s.busy = true;
+    function failed() { s.busy = false; later(url, s); }
+    try {
+      fetch(url).then(function (r) {
+        if (!r.ok) { failed(); return; }
+        // Gone from the page meanwhile: nothing to repair.
+        if (!s.link.parentNode) { delete styles[url]; return; }
+        var link = s.link.cloneNode(false);
+        link.setAttribute('${BOOT_STYLE_ATTR}', '');
+        link.onload = function () { delete styles[url]; };
+        // Its own error event comes back through styleFailed.
+        s.busy = false;
+        s.link.parentNode.insertBefore(link, s.link.nextSibling);
+      }).then(null, failed);
+    } catch (_) { failed(); }
+  }
+
+  // Back in view or online: the ones given up on get one more round.
+  function retryStyles() {
+    if (d.visibilityState === 'hidden' || navigator.onLine === false) return;
+    for (var url in styles) {
+      if (!styles[url].busy) { styles[url].tries = 0; later(url, styles[url]); }
+    }
+  }
+
+  // Resource errors do not bubble, so they are caught on the way down.
+  d.addEventListener('error', function (e) {
+    var el = e.target;
+    if (el && el.tagName === 'LINK' && el.rel === 'stylesheet') styleFailed(el);
+  }, true);
+
+  // One that failed before this script ran (scripts wait for the stylesheets above them).
+  function checkStyles() {
+    var links = d.querySelectorAll('link[rel="stylesheet"]'), i;
+    for (i = 0; i < links.length; i++) {
+      if (!links[i].sheet && !styles[links[i].href] && !repaired(links[i])) styleFailed(links[i]);
+    }
+  }
+  function repaired(link) {
+    var next = link.nextElementSibling;
+    return !!next && next.hasAttribute('${BOOT_STYLE_ATTR}') && next.href === link.href;
+  }
+
+  function retry() { if (waiting) check(); retryStyles(); }
   d.addEventListener('visibilitychange', retry);
   w.addEventListener('online', retry);
-  function afterLoad() { setTimeout(check, ${BOOT_AFTER_LOAD_MS}); }
+  function afterLoad() { checkStyles(); setTimeout(check, ${BOOT_AFTER_LOAD_MS}); }
   if (d.readyState === 'complete') afterLoad(); else w.addEventListener('load', afterLoad);
 
   // A load that never ends: reloaded once old enough AND stalled (no download finished for a while).

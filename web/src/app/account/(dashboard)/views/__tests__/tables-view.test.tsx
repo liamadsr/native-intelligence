@@ -75,6 +75,13 @@ afterEach(() => {
 })
 
 const flush = () => act(async () => { await new Promise((r) => setTimeout(r, 0)) })
+/** The header's More menu, open: its items. */
+async function moreMenu() {
+  const trigger = document.querySelector('[data-table-menu]')!
+  await act(async () => trigger.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })))
+  await flush()
+  return [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')]
+}
 const button = (text: string) => [...container.querySelectorAll('button')].find((b) => b.textContent?.includes(text))!
 
 it('lists the tables and opens one: its columns, its rows, its history with Undo where it can be taken back', async () => {
@@ -92,7 +99,7 @@ it('lists the tables and opens one: its columns, its rows, its history with Undo
   expect(cells[0]).toContain('Order 1')
   expect(cells[1]).toBe('Done')
 
-  await act(async () => button('History').click())
+  await act(async () => (await moreMenu()).find((i) => i.textContent === 'History')!.click())
   await flush()
   const history = () => document.body.textContent ?? ''
   expect(history()).toContain('Edited 1 row')
@@ -114,7 +121,7 @@ it('shows no Undo to a reader who can’t change the table', async () => {
   await act(async () => button('Fernhill orders').click())
   await flush()
   expect(container.textContent).toContain('View only')
-  await act(async () => button('History').click())
+  await act(async () => (await moreMenu()).find((i) => i.textContent === 'History')!.click())
   await flush()
   expect(document.body.textContent).toContain('Edited 1 row')
   expect([...document.querySelectorAll('button')].filter((b) => b.textContent?.trim() === 'Undo')).toHaveLength(0)
@@ -157,8 +164,10 @@ it('in a card: New table, then the table’s breadcrumb and its actions are the 
   expect(trail.querySelector('[data-table-crumb]')?.textContent).toContain('Fernhill orders')
   expect(back!.label).toBe('Back to tables')
   expect(container.querySelector('[aria-label="All tables"]')).toBeNull()
+  // The four layouts, search and one menu with the rest.
   const actions = [...right.querySelectorAll('[data-table-actions] button')].map((b) => b.getAttribute('aria-label'))
-  expect(actions).toEqual(['Import', 'Form', 'Copy link', 'Export', 'History'])
+  expect(actions).toEqual(['Table', 'Board', 'Calendar', 'Gallery', 'Search rows', 'More'])
+  expect((await moreMenu()).map((i) => i.textContent)).toEqual(['Import', 'Forms', 'Copy link', 'Export', 'History'])
   expect(container.querySelector('[role="grid"], [role="columnheader"]')).not.toBeNull()
 
   await act(async () => back!.go())

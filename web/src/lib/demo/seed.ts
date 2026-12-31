@@ -68,6 +68,15 @@ const MILESTONES = [
   { key: 'launch', name: 'Launch', status: 'pending', target: 28, sort: 1 },
 ] as const
 
+/** Maya's notes, from what was said on the kickoff call (TRANSCRIPT) and who works there (COMPANIES). */
+export const MAYA_NOTES = `Owns Larkspur Coffee, a neighborhood roaster in Portland with two cafés and a growing wholesale business. Theo runs marketing and Rosa runs wholesale.
+
+- **Wants:** to sell bean subscriptions online. Customers ask at the counter every day.
+- **Decided:** ordering on Shopify, the warm editorial look, no wholesale prices on the site.
+- **Homepage:** subscriptions first, then the cafés, then wholesale.
+- **Launch:** first week of next month, ahead of the holiday blend.
+- **Next from Maya:** photos from last month’s roastery shoot.`
+
 const COMPANIES = [
   {
     name: 'Larkspur Coffee',
@@ -80,7 +89,7 @@ const COMPANIES = [
     description: 'Neighborhood roaster with two cafés and a growing wholesale business. Relaunching their site with online bean subscriptions.',
     tags: ['client', 'active project'],
     contacts: [
-      { first: 'Maya', last: 'Okafor', title: 'Owner & Head Roaster', email: 'maya@larkspurcoffee.example', phone: '(503) 555-0111', type: 'customer', strength: 'strong' },
+      { first: 'Maya', last: 'Okafor', title: 'Owner & Head Roaster', email: 'maya@larkspurcoffee.example', phone: '(503) 555-0111', type: 'customer', strength: 'strong', notes: MAYA_NOTES },
       { first: 'Theo', last: 'Lindqvist', title: 'Marketing Manager', email: 'theo@larkspurcoffee.example', phone: '(503) 555-0112', type: 'customer', strength: 'warm' },
       { first: 'Rosa', last: 'Delgado', title: 'Wholesale Lead', email: 'rosa@larkspurcoffee.example', phone: '(503) 555-0113', type: 'customer', strength: 'neutral' },
     ],
@@ -279,7 +288,7 @@ After the call
 type ClaimType = 'fact' | 'open_question' | 'inference' | 'decision_summary'
 type ClaimRelation = 'related_to' | 'depends_on' | 'supersedes'
 /** A seeded entity: 'capture', 'project', 'doc:brief', 'doc:playbook', 'co:<slug>', 'ct:<email>', 'act:<task key>'. */
-type Ref = string
+export type Ref = string
 
 interface ClaimSeed {
   key: string
@@ -459,19 +468,30 @@ export async function deleteClaimLinks(admin: SupabaseClient, workspaceId: strin
   return n
 }
 
-async function seedKnowledge(ctx: Ctx, refs: { projectId: string; captureId: string; contacts: ContactMap }): Promise<void> {
-  const { admin, workspaceId, memberId } = ctx
+/** What each entity a claim can point at is called, by Ref. */
+export function entityLabels(): Map<Ref, string> {
+  const labels = new Map<Ref, string>([['capture', CAPTURE_TITLE], ['project', PROJECT_NAME]])
+  for (const c of COMPANIES) {
+    labels.set(`co:${c.name.split(' ')[0].toLowerCase()}`, c.name)
+    for (const p of c.contacts) labels.set(`ct:${p.email}`, `${p.first} ${p.last}`)
+  }
+  for (const d of DOCUMENTS) labels.set(d.title.startsWith('Larkspur') ? 'doc:brief' : 'doc:playbook', d.title)
+  for (const a of ACTIONS) labels.set(`act:${a.key}`, a.title)
+  return labels
+}
 
-  // Every seeded entity a claim can point at, by Ref.
-  const ids = new Map<Ref, string>([['capture', refs.captureId], ['project', refs.projectId]])
-  const companies = check('company', await admin.from('company').select('id, name').eq('workspace_id', workspaceId).contains('metadata', SEED))
-  for (const c of companies ?? []) ids.set(`co:${(c.name as string).split(' ')[0].toLowerCase()}`, c.id as string)
-  for (const [email, c] of refs.contacts) ids.set(`ct:${email}`, c.id)
-  const docs = check('document', await admin.from('document').select('id, title').eq('workspace_id', workspaceId).contains('frontmatter', SEED))
-  for (const d of docs ?? []) ids.set((d.title as string).startsWith('Larkspur') ? 'doc:brief' : 'doc:playbook', d.id as string)
-  const acts = check('actions', await admin.from('actions').select('id, context_data').eq('workspace_id', workspaceId).contains('context_data', SEED))
-  for (const a of acts ?? []) ids.set(`act:${(a.context_data as { demo_key: string }).demo_key}`, a.id as string)
+export interface KnowledgeRows {
+  claimRows: Record<string, unknown>[]
+  sourceRows: Record<string, unknown>[]
+  linkRows: Record<string, unknown>[]
+}
 
+/**
+ * The claims and everything they link to, as rows, given the row id of each
+ * entity by Ref. No I/O: scripts/build-demo-knowledge-map.ts draws the website
+ * demo's knowledge map from the same rows.
+ */
+export function knowledgeRows(workspaceId: string, memberId: string, ids: Map<Ref, string>): KnowledgeRows {
   const companyOfContact = new Map<string, Ref>()
   for (const c of COMPANIES) for (const p of c.contacts) companyOfContact.set(`ct:${p.email}`, `co:${c.name.split(' ')[0].toLowerCase()}`)
   const projectActions = new Set(ACTIONS.filter((a) => a.project).map((a) => `act:${a.key}`))
@@ -540,6 +560,25 @@ async function seedKnowledge(ctx: Ctx, refs: { projectId: string; captureId: str
     for (const ref of c.commits ?? []) link(entityType(ref), resolve(ref), 'committed_to', 2)
     for (const [other, relation] of c.claims ?? []) link('claim', claimId(other), relation, 3)
   }
+
+  return { claimRows, sourceRows, linkRows }
+}
+
+async function seedKnowledge(ctx: Ctx, refs: { projectId: string; captureId: string; contacts: ContactMap }): Promise<void> {
+  const { admin, workspaceId, memberId } = ctx
+
+  // Every seeded entity a claim can point at, by Ref.
+  const ids = new Map<Ref, string>([['capture', refs.captureId], ['project', refs.projectId]])
+  const companies = check('company', await admin.from('company').select('id, name').eq('workspace_id', workspaceId).contains('metadata', SEED))
+  for (const c of companies ?? []) ids.set(`co:${(c.name as string).split(' ')[0].toLowerCase()}`, c.id as string)
+  for (const [email, c] of refs.contacts) ids.set(`ct:${email}`, c.id)
+  const docs = check('document', await admin.from('document').select('id, title').eq('workspace_id', workspaceId).contains('frontmatter', SEED))
+  for (const d of docs ?? []) ids.set((d.title as string).startsWith('Larkspur') ? 'doc:brief' : 'doc:playbook', d.id as string)
+  const acts = check('actions', await admin.from('actions').select('id, context_data').eq('workspace_id', workspaceId).contains('context_data', SEED))
+  for (const a of acts ?? []) ids.set(`act:${(a.context_data as { demo_key: string }).demo_key}`, a.id as string)
+
+  const { claimRows, sourceRows, linkRows } = knowledgeRows(workspaceId, memberId, ids)
+  const claimId = (key: string) => seededUuid(workspaceId, `claim:${key}`)
 
   const existing = check('claim', await admin.from('claim').select('id').eq('workspace_id', workspaceId).in('id', claimRows.map((r) => r.id as string)))
   const have = new Set((existing ?? []).map((r) => r.id as string))
@@ -734,6 +773,7 @@ async function seedCrm(ctx: Ctx): Promise<ContactMap> {
               job_title: p.title,
               relationship_type: p.type,
               relationship_strength: p.strength,
+              notes: 'notes' in p ? p.notes : null,
               source: 'manual',
               visibility: 'workspace',
               created_by_member_id: memberId,
@@ -910,7 +950,9 @@ async function seedActions(
 
 async function seedInteractions(ctx: Ctx, contacts: ContactMap, captureId: string): Promise<void> {
   const { admin, workspaceId } = ctx
-  const rows: { email: string; type: string; ref?: string; title: string; summary: string; days: number }[] = [
+  // `justNow`: an hour before the seeding, so it is today's and never ahead of the clock.
+  const rows: { email: string; type: string; ref?: string; title: string; summary: string; days: number; justNow?: true }[] = [
+    { email: 'maya@larkspurcoffee.example', type: 'email_received', title: 'Re: Homepage design review', summary: 'Maya confirmed the homepage design review.', days: 0, justNow: true },
     { email: 'maya@larkspurcoffee.example', type: 'capture', ref: 'capture', title: CAPTURE_TITLE, summary: 'Agreed on Shopify for subscriptions and the warm editorial direction.', days: -1 },
     { email: 'theo@larkspurcoffee.example', type: 'capture', ref: 'capture', title: CAPTURE_TITLE, summary: 'Theo owns the menu and wholesale copy.', days: -1 },
     { email: 'maya@larkspurcoffee.example', type: 'email_sent', title: 'Kickoff agenda', summary: 'Sent the agenda and the three moodboard directions.', days: -2 },
@@ -930,7 +972,7 @@ async function seedInteractions(ctx: Ctx, contacts: ContactMap, captureId: strin
   for (const r of rows) {
     const contact = contacts.get(r.email)
     if (!contact) continue
-    const occurredAt = at(r.days, 18)
+    const occurredAt = r.justNow ? at(-1 / 24) : at(r.days, 18)
     const prev = latest.get(contact.id)
     latest.set(contact.id, { at: !prev || occurredAt > prev.at ? occurredAt : prev.at, count: (prev?.count ?? 0) + 1 })
     const demoKey = `${r.email}:${r.type}:${r.title}`

@@ -94,7 +94,7 @@ import { QUICK_CREATE } from '@/components/create/quick-create'
 import { useTeams } from '@/app/account/teams-context'
 import { openTarget, type OpenTarget } from '@/lib/chat-cards/open-card'
 import { useTeamCalls } from '@/components/team-calls/team-calls-provider'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import { PRIORITY_OPTIONS } from '@/lib/views/property-options'
 import {
   PropertyPill as SharedPropertyPill,

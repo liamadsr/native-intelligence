@@ -1,9 +1,11 @@
+import { isFreeAccountError } from '@/lib/billing/free-account.server'
 import { tool } from 'ai'
 import { searchChatFileText, searchUploadText } from '@/lib/drive/file-search'
 import { STRANGER_CONTACT_NAME, isStrangerContactSource, strangerEmail, webText } from './web-derived'
 import { z } from 'zod'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { embed } from '@/lib/ai/embeddings'
+import { embedQueryText } from '@/lib/ai/embed-query'
 import { embedQuery } from '@/lib/ai/gemini-embeddings'
 import { searchEmails as dualSearchEmails } from '@/lib/email/email-search-service'
 import { searchEmailsWithContext } from '@/lib/email/email-context-service'
@@ -668,9 +670,9 @@ export function createSearchTools(
         // hybrid type is requested). Gemini embedding is computed separately and
         // only when attachments are requested — a second billable call we avoid
         // unless needed.
-        let openaiEmbeddingPromise: Promise<number[]> | null = null
+        let openaiEmbeddingPromise: Promise<number[] | null> | null = null
         const openAiEmbedding = () => {
-          if (!openaiEmbeddingPromise) openaiEmbeddingPromise = embed(query, userId)
+          if (!openaiEmbeddingPromise) openaiEmbeddingPromise = embedQueryText(query, userId)
           return openaiEmbeddingPromise
         }
 
@@ -698,7 +700,7 @@ export function createSearchTools(
           if (hybridTypes.length === 0) return { results: [] as HybridRow[], error: undefined as string | undefined }
           try {
             const embedding = await openAiEmbedding()
-            const embeddingStr = `[${embedding.join(',')}]`
+            const embeddingStr = embedding ? `[${embedding.join(',')}]` : null
             const perWorkspace = await Promise.all(
               targetWorkspaces.flatMap((w) => hybridCalls.map(async (call) => {
                 const { data, error } = await supabase.rpc('hybrid_search', {
@@ -783,6 +785,8 @@ export function createSearchTools(
             }
             return { results: rows, error: undefined as string | undefined }
           } catch (err) {
+            // A free account's files are found by name; what is inside them needs our models.
+            if (isFreeAccountError(err)) return { results: [] as HybridRow[], error: undefined as string | undefined }
             return { results: [] as HybridRow[], error: sanitizeProviderError(err, 'Attachment search temporarily unavailable') }
           }
         })()

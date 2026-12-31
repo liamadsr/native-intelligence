@@ -7,7 +7,7 @@
  * server on, the server never queues one, and the answer is always empty.
  */
 import { useEffect } from 'react'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import { isDesktopApp } from '@/lib/platform'
 import { getThisWebviewLabel, studioLocalExport } from '@/lib/tauri-bridge'
 import { declineAgentExport, newOffers, runAgentExport, waitingOf, type AgentExportDeps } from '@/components/studio/ui/agent-exports'

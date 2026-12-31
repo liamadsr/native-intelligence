@@ -16,7 +16,7 @@
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
 import { motion, Reorder, useDragControls } from 'framer-motion'
 import { Bluetooth, Check, GripVertical, X } from 'lucide-react'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import {
   BLUETOOTH_HINT,

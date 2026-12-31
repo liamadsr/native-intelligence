@@ -29,6 +29,7 @@
  * steps are.
  */
 import * as React from 'react'
+import { cn } from '@/lib/utils'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { CARD_HEADER_ICON_BUTTON } from './card-header-button'
 
@@ -74,12 +75,16 @@ export class CardHistory {
   private index = 0
   private version = 0
   private listeners = new Set<() => void>()
+  /** Channels landOn moved with no body mounted to keep them: written as the body mounts (setPersister). */
+  private owed = new Set<string>()
   /** Pushes in the same task land in one step. */
   private merging = false
   /** How many times Back or Forward changed each channel (see useCardNav's `restored`). */
   private restoredCount = new Map<string, number>()
   /** What writes a channel back to the card store when Back or Forward moves it. */
   private persisters = new Map<string, (value: unknown) => void>()
+  /** Where each channel stands on the page's own top level (toTop). */
+  private tops = new Map<string, (value: unknown) => unknown>()
   /** The card this one was opened from (Back past the first step goes there). */
   private origin: CardHop | null = null
   /** The card this one's Back left for (Forward past the last step goes there). */
@@ -158,6 +163,39 @@ export class CardHistory {
     return this.go(target - this.index)
   }
 
+  /**
+   * Land on a place the card had, as the window's trail kept it
+   * (lib/navigation/app-trail.ts): the step itself when the card still holds
+   * it, else (a reload, the card opened again) those values as a new one. It
+   * moves the channels as Back does.
+   */
+  landOn(values: Entry): void {
+    if (this.entries.includes(values)) {
+      this.goToEntry(values)
+      return
+    }
+    const from = this.entries[this.index]
+    const to: Entry = { ...from, ...values }
+    const moved = Object.keys(to).filter((key) => !(key in from) || !same(from[key], to[key]))
+    if (!moved.length) return
+    this.onward = null
+    this.entries = [...this.entries.slice(0, this.index + 1), to].slice(-MAX_CARD_HISTORY)
+    this.index = this.entries.length - 1
+    this.merging = false
+    this.restore(moved, to)
+    this.emit()
+  }
+
+  /** Tell each moved channel's page and its keeper. */
+  private restore(moved: string[], to: Entry): void {
+    for (const key of moved) {
+      this.restoredCount.set(key, (this.restoredCount.get(key) ?? 0) + 1)
+      const persist = this.persisters.get(key)
+      if (persist) persist(to[key])
+      else this.owed.add(key)
+    }
+  }
+
   /** How many steps the card holds (for tests and the cap). */
   get length(): number {
     return this.entries.length
@@ -213,11 +251,37 @@ export class CardHistory {
     const to = this.entries[target]
     this.index = target
     this.merging = false
-    for (const key of Object.keys(to)) {
-      if (same(from[key], to[key])) continue
-      this.restoredCount.set(key, (this.restoredCount.get(key) ?? 0) + 1)
-      this.persisters.get(key)?.(to[key])
+    this.restore(Object.keys(to).filter((key) => !same(from[key], to[key])), to)
+    this.emit()
+    return true
+  }
+
+  setTop(key: string, top: (value: unknown) => unknown) {
+    this.tops.set(key, top)
+  }
+
+  /**
+   * The page's own top level, whatever is open in it (its rail item pressed
+   * again): one new step, so Back returns to what was open. It moves the
+   * channels as Back does, `restored` included. False when the card is there.
+   */
+  toTop(): boolean {
+    const from = this.entries[this.index]
+    const to: Entry = { ...from }
+    const moved: string[] = []
+    for (const [key, top] of this.tops) {
+      if (!(key in from)) continue
+      const value = top(from[key])
+      if (same(from[key], value)) continue
+      to[key] = value
+      moved.push(key)
     }
+    if (!moved.length) return false
+    this.onward = null
+    this.entries = [...this.entries.slice(0, this.index + 1), to].slice(-MAX_CARD_HISTORY)
+    this.index = this.entries.length - 1
+    this.merging = false
+    this.restore(moved, to)
     this.emit()
     return true
   }
@@ -227,8 +291,14 @@ export class CardHistory {
   }
 
   setPersister(key: string, persist: ((value: unknown) => void) | undefined) {
-    if (persist) this.persisters.set(key, persist)
-    else this.persisters.delete(key)
+    if (!persist) {
+      this.persisters.delete(key)
+      return
+    }
+    this.persisters.set(key, persist)
+    if (!this.owed.delete(key)) return
+    const current = this.entries[this.index]
+    if (key in current) persist(current[key])
   }
 }
 
@@ -247,11 +317,13 @@ export function useCardHistory(): CardHistory | null {
  *
  * Outside a card (a page drawn on its own, a test) it is plain state.
  * `{ persist: false }` moves it without writing the store (the store moved first).
+ * `top`: where the channel stands on the page's own top level (CardHistory.toTop).
  */
 export function useCardNav<T>(
   key: string,
   init: () => T,
   persist?: (value: T) => void,
+  top?: (value: T) => T,
 ): { value: T; set: (value: T, opts?: { persist?: boolean }) => void; get: () => T; restored: number } {
   const history = useCardHistory()
   const [local, setLocal] = React.useState<T>(() => (history ? (undefined as T) : init()))
@@ -262,9 +334,14 @@ export function useCardNav<T>(
   React.useSyncExternalStore(history?.subscribe ?? noopSubscribe, history?.getVersion ?? zero, history?.getVersion ?? zero)
   const persistRef = React.useRef(persist)
   persistRef.current = persist
-  React.useEffect(() => {
+  const topRef = React.useRef(top)
+  topRef.current = top
+  // Before useCardNavStoreSync reads the store: a place landed on while the
+  // body was away is written there first, never overruled by the old one.
+  React.useLayoutEffect(() => {
     if (!history) return
     history.setPersister(key, (value) => persistRef.current?.(value as T))
+    history.setTop(key, (value) => (topRef.current ? topRef.current(value as T) : value))
   }, [history, key])
   const set = React.useCallback(
     (value: T, opts?: { persist?: boolean }) => {
@@ -336,15 +413,27 @@ export function cardFrameOf(node: Element | null): HTMLElement | null {
 const RAIL_HISTORY_BUTTON =
   'relative flex size-6 shrink-0 items-center justify-center rounded-full text-sidebar-foreground/65 transition-colors hover:bg-foreground/[0.05] hover:text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none'
 
+/** What the pair walks: one card's own history, or the window's trail (lib/navigation/app-trail.ts trailWalk). */
+export interface HistoryWalk {
+  subscribe: (listener: () => void) => () => void
+  getVersion: () => number
+  readonly canGoBack: boolean
+  readonly canGoForward: boolean
+  /** Where a step leads when it has a name to give: `cardId` for a hop to another card, `unavailable` why it can't be taken. */
+  hopFor: (delta: -1 | 1) => { label: string; cardId?: string; unavailable?: string } | null
+  go: (delta: number) => boolean
+}
+
 /**
  * Back and Forward: the same pair, icons, labels and tooltips a window's
- * header had (window-history.tsx on main), bound to one card's history. In a
- * card's header (`card`), or in the app rail's header for the page in front
- * (`rail`; Liam, 11-21: "move the back and forward button out from the main
+ * header had (window-history.tsx on main), bound to one card's history or to
+ * the window's trail. In a card's header (`card`), or in the app rail's header
+ * for the whole app (`rail`, or `rail-even` where they are spaced as its other buttons are: the wide layout; Liam, 11-21: "move the back and forward button out from the main
  * pages to the top left").
  */
-export function CardHistoryButtons({ history, variant = 'card' }: { history: CardHistory; variant?: 'card' | 'rail' }) {
-  const rail = variant === 'rail'
+export function CardHistoryButtons({ history, variant = 'card' }: { history: HistoryWalk; variant?: 'card' | 'rail' | 'rail-even' }) {
+  const rail = variant !== 'card'
+  const even = variant === 'rail-even'
   React.useSyncExternalStore(history.subscribe, history.getVersion, history.getVersion)
   const groupRef = React.useRef<HTMLDivElement>(null)
   // A button the step disabled while it had the focus (Back pressed to the
@@ -359,7 +448,7 @@ export function CardHistoryButtons({ history, variant = 'card' }: { history: Car
     ;(other ?? cardFrameOf(stuck))?.focus({ preventScroll: true })
   })
   return (
-    <div ref={groupRef} className={`flex shrink-0 items-center ${rail ? 'gap-px' : 'gap-0.5'}`} role="group" aria-label={rail ? 'Page history' : 'Card history'}>
+    <div ref={groupRef} className={`flex shrink-0 items-center ${rail && !even ? 'gap-px' : 'gap-0.5'}`} role="group" aria-label={rail ? 'Page history' : 'Card history'}>
       {([-1, 1] as const).map((delta) => {
         const back = delta === -1
         const Icon = back ? ChevronLeft : ChevronRight
@@ -375,11 +464,11 @@ export function CardHistoryButtons({ history, variant = 'card' }: { history: Car
             aria-label={label}
             {...(hop?.unavailable ? { 'aria-description': hop.unavailable } : {})}
             data-testid={`${rail ? 'rail' : 'card'}-${back ? 'back' : 'forward'}`}
-            {...(hop ? { 'data-card-hop': hop.cardId } : {})}
+            {...(hop?.cardId ? { 'data-card-hop': hop.cardId } : {})}
             title={tip}
             disabled={back ? !history.canGoBack : !history.canGoForward}
             onClick={() => history.go(delta)}
-            className={`${rail ? RAIL_HISTORY_BUTTON : `flex size-7 shrink-0 items-center justify-center ${CARD_HEADER_ICON_BUTTON}`} disabled:opacity-30 disabled:hover:bg-transparent`}
+            className={`${rail ? cn(RAIL_HISTORY_BUTTON, even && 'size-8') : `flex size-7 shrink-0 items-center justify-center ${CARD_HEADER_ICON_BUTTON}`} disabled:opacity-30 disabled:hover:bg-transparent`}
           >
             <Icon className={rail ? 'size-[18px]' : 'size-3.5'} strokeWidth={rail ? 1.75 : 2} aria-hidden />
           </button>
@@ -389,9 +478,16 @@ export function CardHistoryButtons({ history, variant = 'card' }: { history: Car
   )
 }
 
+/** A card's own pair, only once it has somewhere to go (the live capture's notes in the wide layout's column). */
+export function OwnHistoryButtons({ history }: { history: CardHistory }) {
+  React.useSyncExternalStore(history.subscribe, history.getVersion, history.getVersion)
+  return history.canGoBack || history.canGoForward ? <CardHistoryButtons history={history} /> : null
+}
+
 /**
  * ⌘/Ctrl+[ and ⌘/Ctrl+] for one card: the one the focus is in, or the one
- * full screen when the focus is in no other card. The Shift variants are the
+ * full screen when the focus is in no other card. The main chat's full-screen
+ * card leaves them to the window's trail (history-keys.ts). The Shift variants are the
  * tab bar's (previous/next chat), so a Shift chord is never ours; an ⌥ chord
  * belongs to the OS.
  */

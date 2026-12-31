@@ -47,6 +47,13 @@ export const TOOL_CALL_LINE_MAX = 1024 * 1024
 export const TOOL_RESULT_LINE_MAX = 4 * 1024 * 1024
 /** The longest answer given to the agent, in UTF-8 bytes. */
 export const TOOL_OUTPUT_MAX = 256 * 1024
+/**
+ * The same for a background job on GitHub Copilot: it puts a result of 20,000
+ * bytes or more in a file (seen with the real 1.0.129; nothing raises it),
+ * which such a job can't open, so its model gets the first part instead of
+ * nothing.
+ */
+export const COPILOT_OUTPUT_MAX = 19_000
 export const TOOL_TIMEOUT_MS = 320_000
 export const MAX_IN_FLIGHT = 4
 /** The names the manager tools own: never a workspace tool's. */
@@ -132,10 +139,10 @@ function cutBytes(text: string, max: number): string {
 }
 
 /** D: the desktop's answer as the agent gets it. */
-export function resultForAgent(answer: { ok: true; output: unknown } | { ok: false; error: string; code?: string }): ManagerToolResult {
+export function resultForAgent(answer: { ok: true; output: unknown } | { ok: false; error: string; code?: string }, max: number = TOOL_OUTPUT_MAX): ManagerToolResult {
   if (!answer.ok) return { text: answer.code ? `${answer.error} (${answer.code})` : answer.error, isError: true }
   const text = typeof answer.output === 'string' ? answer.output : (JSON.stringify(answer.output ?? null) ?? 'null')
-  return { text: cutBytes(text, TOOL_OUTPUT_MAX), isError: false }
+  return { text: cutBytes(text, max), isError: false }
 }
 
 type Answer = { ok: true; output: unknown } | { ok: false; error: string; code?: string }
@@ -181,7 +188,7 @@ export interface WorkspaceBridge {
 export function createWorkspaceBridge(
   tools: WorkspaceTools,
   io: { write(line: ToolCallLine): void; log(line: string): void; turn(): string | null },
-  opts: { timeoutMs?: number; maxInFlight?: number } = {},
+  opts: { timeoutMs?: number; maxInFlight?: number; /** The longest answer this agent keeps (default: TOOL_OUTPUT_MAX). */ outputMax?: number } = {},
 ): WorkspaceBridge {
   const timeoutMs = opts.timeoutMs ?? TOOL_TIMEOUT_MS
   const maxInFlight = opts.maxInFlight ?? MAX_IN_FLIGHT
@@ -282,7 +289,7 @@ export function createWorkspaceBridge(
       inFlight.delete(answer.id)
       clearTimeout(c.timer)
       if (c.answered()) io.log(`[worker] tool_result for ${answer.id} came after the agent cancelled the call: dropped`)
-      else c.settle(resultForAgent(answer))
+      else c.settle(resultForAgent(answer, opts.outputMax))
       pump()
       return true
     },

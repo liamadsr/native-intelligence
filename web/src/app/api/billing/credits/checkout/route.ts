@@ -1,19 +1,14 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { getServiceClient } from '@/lib/admin'
+import { checkoutBranding } from '@/lib/billing/checkout-branding'
+import { getPlans } from '@/lib/billing/plans.server'
 import { getStripe, safeCheckoutOrigin } from '@/lib/stripe'
-
-const ALLOWED_AMOUNTS = [5, 10, 25, 50] as const
-type AllowedAmount = (typeof ALLOWED_AMOUNTS)[number]
-
-function isAllowedAmount(n: number): n is AllowedAmount {
-  return (ALLOWED_AMOUNTS as readonly number[]).includes(n)
-}
 
 /**
  * Create a Stripe Checkout session for buying AI credits.
  *
- * Body: { amount_usd: 5 | 10 | 25 | 50 }
+ * Body: { amount_usd }, one of the amounts set on the admin page "Plans and prices".
  *
  * On payment success, the stripe webhook (`checkout.session.completed` with
  * mode='payment' and metadata.purpose='ai_credits_topup') creates a credit
@@ -39,11 +34,10 @@ export async function POST(request: Request) {
   }
 
   const amountUsd = Number(body.amount_usd)
-  if (!isAllowedAmount(amountUsd)) {
-    return NextResponse.json(
-      { error: `amount_usd must be one of ${ALLOWED_AMOUNTS.join(', ')}` },
-      { status: 400 },
-    )
+  const plans = await getPlans()
+  if (!plans) return NextResponse.json({ error: 'Credits can’t be bought right now. Try again in a minute.' }, { status: 503 })
+  if (!plans.creditAmounts.includes(amountUsd)) {
+    return NextResponse.json({ error: 'That amount isn’t for sale any more. Reload the page to see the amounts.' }, { status: 400 })
   }
 
   try {
@@ -88,6 +82,7 @@ export async function POST(request: Request) {
     const session = await stripe.checkout.sessions.create({
       mode: 'payment',
       customer: stripeCustomerId,
+      branding_settings: checkoutBranding(),
       line_items: [
         {
           price_data: {

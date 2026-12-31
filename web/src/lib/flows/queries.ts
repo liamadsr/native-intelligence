@@ -152,9 +152,9 @@ export function toPublicFlow(row: Record<string, unknown>): Flow {
 /**
  * The embed every flow read that shows a loop's bot selects beside its
  * columns (FLOW_BOT_EMBED). RLS decides: a bot on a private team the reader is
- * not on embeds as null, and the editor shows its face as unknown.
+ * not on embeds as null, and the editor says it can't be seen.
  */
-export const FLOW_BOT_EMBED = 'bot:ai_team_member_id(id, name, bot_character, fronts_only, is_system, system_key)'
+export const FLOW_BOT_EMBED = 'bot:ai_team_member_id(id, name, fronts_only, is_system, system_key)'
 
 /** An embedded teammate row → its FlowBot, or null. */
 export function toFlowBot(raw: unknown): FlowBot | null {
@@ -163,7 +163,6 @@ export function toFlowBot(raw: unknown): FlowBot | null {
   return {
     id: r.id,
     name: typeof r.name === 'string' ? r.name : '',
-    bot_character: typeof r.bot_character === 'string' ? r.bot_character : null,
     fronts_only: r.fronts_only === true,
     is_system: r.is_system === true,
     system_key: typeof r.system_key === 'string' ? r.system_key : null,

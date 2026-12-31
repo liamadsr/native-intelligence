@@ -13,7 +13,7 @@ import { makeStore, mountRoot, stubFetch } from './page-card-harness'
 
 vi.mock('@/app/account/workspace-switcher', () => ({ useWorkspaceId: () => 'ws-1' }))
 vi.mock('@/components/views/unified-view-layout', async (orig) => (await import('./page-card-harness')).probeListModule(orig))
-vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
+vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 vi.mock('@/app/account/(dashboard)/views/knowledge-graph-layout', () => ({
   KnowledgeGraphLayout: () => React.createElement('canvas', { 'data-map': '' }),
 }))

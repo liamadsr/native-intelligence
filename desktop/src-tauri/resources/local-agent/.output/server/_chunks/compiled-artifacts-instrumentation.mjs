@@ -3,7 +3,7 @@ import { dirname as __eveDirname } from "node:path";
 const __filename = __eveFileURLToPath(import.meta.url);
 __eveDirname(__filename);
 import { finalizeInstrumentationProviders, seedInstrumentationProviders, shutdownInstrumentationProviders } from "../_libs/eve.mjs";
-//#region .eve/builds/mxgyv849-e0c5a212-6a1a-407b-a3c0-5e7172aa688d/host/compiled-artifacts-instrumentation.mjs
+//#region .eve/builds/my7dgkal-460f5ab6-7f5c-4087-b2a9-ff1c80ec1ac2/host/compiled-artifacts-instrumentation.mjs
 seedInstrumentationProviders();
 finalizeInstrumentationProviders({ serviceName: "chat-agent" });
 function installInstrumentationPlugin(nitroApp) {

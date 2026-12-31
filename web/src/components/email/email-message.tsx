@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import type { DraftEdits } from '@/lib/email/draft-edits'
 import { DraftEditor, draftFormattingLost, draftTextOf } from './draft-editor'
-import { SendLaterButton } from './send-later-button'
+import { SEND_PILL, SendLaterButton } from './send-later-button'
 import { scheduledForLabel } from '@/lib/email/send-later'
 import { EmailContent } from './email-content'
 import { Linkify } from '@/components/ui/linkify'
@@ -34,6 +34,8 @@ interface EmailMessageData {
   from: EmailAddress
   to: EmailAddress[]
   cc: EmailAddress[]
+  /** The person's own drafts name theirs. */
+  bcc?: EmailAddress[]
   /** Its Reply-To, when it names one: a reply goes there. */
   replyTo?: EmailAddress[]
   subject: string
@@ -79,7 +81,7 @@ export function formatMessageDate(dateStr: string, now: Date = new Date()): stri
   })
 }
 
-function fullDate(dateStr: string): string {
+export function fullDate(dateStr: string): string {
   const date = new Date(dateStr)
   if (Number.isNaN(date.getTime())) return ''
   return date.toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' })
@@ -314,32 +316,11 @@ export function EmailMessage({
       {/* Body */}
       {!(editing && onSend) && (
         <div className="pt-4">
-          {message.invite && !message.isDraft && <EmailInviteCard invite={message.invite} ownAddresses={ownAddresses} />}
-          {/* No invitation in the message itself: one that came only as an attached .ics is read from the file. */}
-          {!message.invite && !message.isDraft && inviteHref && (
-            <EmailAttachedInvite attachments={message.attachments ?? []} hrefFor={inviteHref} ownAddresses={ownAddresses} />
-          )}
-
-          <div className="email-body text-[15px] leading-relaxed">
-            {message.bodyHtml ? (
-              <EmailContent
-                html={message.bodyHtml}
-                senderEmail={message.from.email}
-              />
-            ) : (
-              <pre className="whitespace-pre-wrap font-sans text-[15px] leading-relaxed text-foreground">
-                <Linkify text={message.bodyText} />
-              </pre>
-            )}
-          </div>
-
-          {message.attachments && message.attachments.length > 0 && (
-            <EmailAttachments attachments={message.attachments} hrefFor={attachmentHref} />
-          )}
+          <MessageBody message={message} attachmentHref={attachmentHref} inviteHref={inviteHref} ownAddresses={ownAddresses} />
 
           {message.isDraft && onSend && (
             <div className="mt-4 flex items-center gap-2 pt-1">
-              <Button size="sm" className="gap-1.5" onClick={() => onSend()} disabled={busy}>
+              <Button size="sm" className={SEND_PILL} onClick={() => onSend()} disabled={busy}>
                 {sending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
                 {sending ? 'Sending…' : 'Send'}
               </Button>
@@ -373,6 +354,36 @@ export function EmailMessage({
         </div>
       )}
     </div>
+  )
+}
+
+/** What a message holds: its invitation, its words, its files. */
+export function MessageBody({ message, attachmentHref, inviteHref, ownAddresses }: Pick<EmailMessageProps, 'message' | 'attachmentHref' | 'inviteHref' | 'ownAddresses'>) {
+  return (
+    <>
+      {message.invite && !message.isDraft && <EmailInviteCard invite={message.invite} ownAddresses={ownAddresses} />}
+      {/* No invitation in the message itself: one that came only as an attached .ics is read from the file. */}
+      {!message.invite && !message.isDraft && inviteHref && (
+        <EmailAttachedInvite attachments={message.attachments ?? []} hrefFor={inviteHref} ownAddresses={ownAddresses} />
+      )}
+
+      <div className="email-body text-[15px] leading-relaxed">
+        {message.bodyHtml ? (
+          <EmailContent
+            html={message.bodyHtml}
+            senderEmail={message.from.email}
+          />
+        ) : (
+          <pre className="whitespace-pre-wrap font-sans text-[15px] leading-relaxed text-foreground">
+            <Linkify text={message.bodyText} />
+          </pre>
+        )}
+      </div>
+
+      {message.attachments && message.attachments.length > 0 && (
+        <EmailAttachments attachments={message.attachments} hrefFor={attachmentHref} />
+      )}
+    </>
   )
 }
 

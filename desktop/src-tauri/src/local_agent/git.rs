@@ -267,7 +267,9 @@ fn fold(s: &str) -> String {
 
 /// `rel` (a path in the worktree), in any letter case, is one of the
 /// auto-run configs at any depth: the Node fence's `isAutoRunConfig`, rule
-/// for rule (`.claude` itself, its settings and its hooks; `.vscode` itself,
+/// for rule (`.claude` itself, its settings and its hooks; Copilot's
+/// `.github/hooks` and `.github/copilot` with its settings, never `.github`
+/// itself; `.vscode` itself,
 /// its tasks and MCP config; all of `.husky`; `.yarn` itself, its releases
 /// and plugins; [`AUTO_RUN_IN_FOLDER`]; [`AUTO_RUN_FILES`]).
 pub fn is_auto_run_config(rel: &str) -> bool {
@@ -280,6 +282,12 @@ pub fn is_auto_run_config(rel: &str) -> bool {
                 rest.is_empty()
                     || rest[0] == "hooks"
                     || (rest.len() == 1 && (rest[0] == "settings.json" || rest[0] == "settings.local.json"))
+            }
+            ".github" => {
+                rest.first() == Some(&"hooks")
+                    || (rest.first() == Some(&"copilot")
+                        && (rest.len() == 1
+                            || (rest.len() == 2 && (rest[1] == "settings.json" || rest[1] == "settings.local.json"))))
             }
             ".vscode" => rest.is_empty() || (rest.len() == 1 && (rest[0] == "tasks.json" || rest[0] == "mcp.json")),
             ".husky" => true,
@@ -1851,6 +1859,12 @@ mod tests {
             ".claude/settings.json",
             "app/.Claude/Settings.Local.json",
             ".claude/hooks/x/y.sh",
+            ".github/hooks",
+            ".github/hooks/x/y.json",
+            "pkg/.GitHub/Hooks/h.json",
+            ".github/copilot",
+            ".github/copilot/settings.json",
+            "web/.github/Copilot/Settings.Local.json",
             ".mcp.json",
             "pkg/.mcp.json",
             ".codex/config.toml",
@@ -1897,6 +1911,12 @@ mod tests {
             "x.application",
             ".gitignore",
             ".github/workflows/ci.yml",
+            ".github",
+            ".github/workflows",
+            ".github/copilot-instructions.md",
+            ".github/copilot/notes.md",
+            ".github/copilot/x/settings.json",
+            "hooks/x.json",
             "package.json",
         ] {
             assert!(!worker_commit_refuses(fine), "{fine}");

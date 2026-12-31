@@ -5,7 +5,6 @@ import { PostHogProvider as PHProvider, usePostHog } from 'posthog-js/react'
 import { usePathname, useSearchParams } from 'next/navigation'
 import { Suspense, useEffect } from 'react'
 import { isDesktopApp } from '@/lib/platform'
-import { PublicSky } from '@/components/sky/public-sky'
 import { isJoinLinkPage, scrubPostHogEvent } from '@/lib/privacy/join-token-redaction'
 import { isEmailShareLinkPage } from '@/lib/email-share/links'
 
@@ -109,18 +108,9 @@ function PostHogPageview() {
   return null
 }
 
-// The public sky (every page outside the signed-in app) rides here rather
-// than beside {children} in the root layout: this module is already the one
-// client component <body> holds, so the sky adds no forked child to the
-// server layout (see app/layout.tsx).
 export function PostHogProvider({ children }: { children: React.ReactNode }) {
   if (!process.env.NEXT_PUBLIC_POSTHOG_KEY) {
-    return (
-      <>
-        <PublicSky />
-        {children}
-      </>
-    )
+    return <>{children}</>
   }
 
   return (
@@ -128,7 +118,6 @@ export function PostHogProvider({ children }: { children: React.ReactNode }) {
       <Suspense fallback={null}>
         <PostHogPageview />
       </Suspense>
-      <PublicSky />
       {children}
     </PHProvider>
   )

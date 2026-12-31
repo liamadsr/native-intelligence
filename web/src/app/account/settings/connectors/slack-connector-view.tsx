@@ -163,7 +163,7 @@ export function useSlackConnector() {
       showInstallResult(result)
       params.delete(SLACK_INSTALL_RESULT_PARAM)
       const rest = params.toString()
-      window.history.replaceState({}, '', `${window.location.pathname}${rest ? `?${rest}` : ''}`)
+      window.history.replaceState(window.history.state, '', `${window.location.pathname}${rest ? `?${rest}` : ''}`)
     }
     void fetchState()
     const onFocus = () => void fetchState()

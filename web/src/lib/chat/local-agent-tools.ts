@@ -254,7 +254,7 @@ export async function listLocalAgents(svc: Svc, claims: ChatRunTokenClaims, _inp
   if (sessions.length > ordered.length) out.sessions_omitted = sessions.length - ordered.length
   if (devices.length === 0) {
     out.note =
-      "No Mac has local agents set up yet. The person turns them on in the Native Intelligence desktop app and adds a folder to their environment from the chat's + menu (Select folder…) or the side panel's Environment card."
+      "No Mac has a folder shared yet. The person adds one from the chat's + menu (Select folder…) or the side panel's Environment card."
   } else if (folders.length === 0) {
     out.note =
       "Their environment has no folder yet: the person adds one in the desktop app, from the chat's + menu (Select folder…) or the side panel's Environment card. Once added, it is available in every chat."

@@ -68,6 +68,10 @@
  *    person's own message is person_remote, a scheduled turn unattended; the
  *    reviewer's evidence the person's message stored at the hand-over).
  *
+ * 11. One short task on the person's own coding agent (742: a title, a draft,
+ *    a turn of the meeting copilot): only that task's tools
+ *    (background-tools.ts taskToolCall), after the same checks as 9.
+ *
  * Status writes are an agent's (one hop from the person), id-based tools are
  * fenced to the session's workspace, and a session token carries no JWT, so
  * the tools that call back into the app as the person are not here.
@@ -106,7 +110,7 @@ import { isMacNativeTool, runMacNativeTool, unattendedToolReview } from '@/lib/l
 import { createMacWebTools, isMacWebTool } from '@/lib/local-agent/web-tools'
 import { chatgptPlanFor } from '@/lib/chatgpt/plan-route'
 import { unattendedGoAheadRefusal } from '@/lib/ai/tools/go-ahead'
-import { backgroundToolCall, chatTurnToolPrecheck } from '@/lib/local-agent/background-tools'
+import { backgroundToolCall, chatTurnMayCall, chatTurnToolPrecheck, taskToolCall } from '@/lib/local-agent/background-tools'
 import { withheldOffServer } from '@/lib/local-agent/off-server-tools'
 
 export const runtime = 'nodejs'
@@ -133,7 +137,10 @@ export async function POST(request: Request) {
   const svc = getServiceClient()
   const authorized = await authorizeMacBody(request, svc, { background: 'allow' })
   if (authorized instanceof Response) return authorized
-  const usage = await usageRefusal(authorized.session.userId, authorized.session.workspaceId)
+  // A background session is the person's own coding agent, already at work on a
+  // job handed to it: a free account's calls go on. Every tool here that would
+  // run one of our models still refuses it (free-account.server.ts).
+  const usage = await usageRefusal(authorized.session.userId, authorized.session.workspaceId, 'background' in authorized ? { ownAgent: 'handed_over' } : {})
   if (usage) return usage
   let body: MacToolCallBody
   try {
@@ -148,9 +155,12 @@ export async function POST(request: Request) {
 
   let mac: MacBody
   let unattended: Awaited<ReturnType<typeof unattendedToolReview>> = null
+  /** A main-agent turn's reason (chatTurnToolPrecheck): what its search_tools may name. */
+  let turnReason: string | null = null
   if ('background' in authorized && authorized.subject !== 'chat_turn') {
     try {
-      const answered = await backgroundToolCall(svc, authorized, { toolName, input: input ?? {} })
+      const call = { toolName, input: input ?? {} }
+      const answered = authorized.subject === 'task' ? await taskToolCall(svc, authorized, call) : await backgroundToolCall(svc, authorized, call)
       return NextResponse.json(answered.body, { status: answered.status })
     } catch (err) {
       console.error('[local-agent] background tool failed:', err instanceof Error ? err.message : err)
@@ -164,6 +174,7 @@ export async function POST(request: Request) {
       if ('answer' in pre) return NextResponse.json(pre.answer.body, { status: pre.answer.status })
       toolName = pre.call.toolName
       input = pre.call.input
+      turnReason = pre.reason
     } catch (err) {
       console.error('[local-agent] chat turn tool check failed:', err instanceof Error ? err.message : err)
       return apiError('Could not run that just now. Try again.', { status: 503, code: 'UNAVAILABLE' })
@@ -209,10 +220,10 @@ export async function POST(request: Request) {
   // Never on the Mac, before anything else is consulted.
   if (macExcludedTools(mac.caller).has(toolName)) return outOfCeiling(toolName, "isn't available to Native Intelligence on the Mac")
 
-  // A job the person started from the Code tab has no teammate in the cloud:
+  // A job the person started from their chat has no teammate in the cloud:
   // the person is right there, and its question at the end of a turn reaches them.
   if (mac.session.codeJob && isMacNativeTool(toolName)) {
-    return outOfCeiling(toolName, "isn't available in a job the person started from the Code tab: end your turn with your question, and they answer it")
+    return outOfCeiling(toolName, "isn't available in a job the person started from their chat: end your turn with your question, and they answer it")
   }
 
   // The Mac's own teammate tools (C4): the handler checks eve's ids and the
@@ -269,7 +280,8 @@ export async function POST(request: Request) {
   const ceilingOpts = { caller: mac.caller, localModel: mac.session.localModel, codeJob: mac.session.codeJob }
   const ceiling = worker ? macWorkerCeiling(chatCeiling, externalMcpToolNames, ceilingOpts) : macCeiling(chatCeiling, externalMcpToolNames, ceilingOpts)
   // A main-agent turn off our servers never gets what no such job gets (off-server-tools.ts).
-  if (chatTurn) for (const name of [...ceiling]) if (withheldOffServer(name)) ceiling.delete(name)
+  // Nor what the turn's reason keeps from it, so search_tools never names a tool the call would refuse.
+  if (chatTurn) for (const name of [...ceiling]) if (withheldOffServer(name) || !(await chatTurnMayCall(turnReason, name))) ceiling.delete(name)
   if (toolName !== 'search_tools' && !ceiling.has(toolName)) {
     // Fail-closed boundary (F1 lesson). An out-of-ceiling or unknown call never executes.
     return outOfCeiling(toolName, "is not in this conversation's ceiling")

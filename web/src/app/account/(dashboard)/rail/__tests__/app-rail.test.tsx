@@ -13,7 +13,7 @@ import { act, createElement as h } from 'react'
 import { getEdition, withEffectiveSurface, type EditionDefinition } from '@/lib/editions/manifest'
 import { OPEN_CARD_EVENT, type OpenCardRequest } from '@/lib/chat-cards/open-card'
 import { holdFrontCard } from '@/components/chat-cards/front-card'
-import { CardHistory } from '@/components/chat-cards/card-history'
+import { appTrail, type TrailPlace } from '@/lib/navigation/app-trail'
 import { __resetSelectedPlaceForTests } from '../selected-place'
 import { GROUP_LAST_PAGE_KEY, __resetPageGroupsForTests } from '../page-groups'
 import { CARD_PAGES } from '@/lib/chat-cards/page-menu'
@@ -21,7 +21,7 @@ import type { CardSpec } from '@/lib/chat-cards/kinds'
 import { __resetRailPrefsForTests } from '@/lib/rail-prefs-store'
 import { RAIL_PAGES_STORAGE_KEY } from '@/lib/rail-prefs'
 import { __resetInboxStoreForTests } from '@/components/inbox/inbox-store'
-import { resetSidePanelStore, setPagePanelContent } from '../../side-panels/side-panel-store'
+import { resetSidePanelStore, setPagePanelContent, setPagePanelShown } from '../../side-panels/side-panel-store'
 
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -108,6 +108,63 @@ describe('the app rail', () => {
     expect(bar.indexOf('drive')).toBeGreaterThan(bar.indexOf('mail'))
   })
 
+  // Liam, 12-27: the profile at the bottom left (Settings is in its menu), no workspace at the top.
+  it('has the profile alone at its foot in the wide layout only, and the workspace in the header only in the floating one', async () => {
+    await render()
+    expect(container.querySelector('[data-app-rail-foot]')).toBeNull()
+    document.documentElement.setAttribute('data-app-layout', 'wide')
+    try {
+      await render()
+      await act(async () => {})
+      const header = container.querySelector<HTMLElement>('[data-app-rail-header]')!
+      expect(header.querySelector('[data-app-rail-item="workspace"]')).toBeNull()
+      expect(header.querySelector('[data-app-rail-item="search"]')).not.toBeNull()
+      // The column's button, Search, Back, Forward, no line between them (Liam, 12-27), the first there on every page.
+      const row = () => Array.from(header.querySelectorAll('button')).map((el) => el.getAttribute('aria-label'))
+      expect(row()).toEqual(['Show sidebar', 'Search', 'Go back', 'Go forward'])
+      expect(header.querySelector('.w-px')).toBeNull()
+      expect(item('page-panel')).toHaveProperty('disabled', false)
+      act(() => setPagePanelShown(true))
+      expect(row()).toEqual(['Hide sidebar', 'Search', 'Go back', 'Go forward'])
+      act(() => setPagePanelShown(false))
+      const foot = container.querySelector<HTMLElement>('[data-app-rail-nav] [data-app-rail-foot]')!
+      expect(Array.from(foot.querySelectorAll<HTMLElement>('[data-app-rail-item]')).map((el) => el.dataset.appRailItem)).toEqual(['workspace'])
+      expect(foot.querySelector('[data-variant="rail"]')).not.toBeNull()
+    } finally {
+      await act(async () => document.documentElement.removeAttribute('data-app-layout'))
+    }
+    expect(container.querySelector('[data-app-rail-foot]')).toBeNull()
+  })
+
+  // Liam, 12-28, design B: the rail and the list as one column of names.
+  describe('as the wide layout’s labeled column', () => {
+    beforeEach(() => document.documentElement.setAttribute('data-app-layout', 'wide'))
+    afterEach(() => act(async () => document.documentElement.removeAttribute('data-app-layout')))
+    const nav = () => container.querySelector<HTMLElement>('[data-nav-column]')!
+    const headings = () => Array.from(nav().querySelectorAll('h2')).map((el) => el.textContent)
+
+    it('names every row, in the bar’s order, with a place for each section’s list under its row and none for Home', async () => {
+      await render()
+      const names = Array.from(nav().querySelectorAll('.ni-nav-row')).map((el) => el.textContent)
+      expect(names.slice(0, 4)).toEqual(['New', 'Home', 'Drive', 'Mail'])
+      expect(names.at(-1)).toBe('Customize')
+      expect(headings()).toEqual(['Customers'])
+      for (const page of nav().querySelectorAll<HTMLElement>('[data-app-rail-page]')) {
+        expect((page.nextElementSibling as HTMLElement).dataset.navSlot).toBe(page.dataset.section)
+      }
+      // Recent and Incoming are a view of the right panel.
+      expect(nav().querySelector('[data-nav-slot="home"]')).toBeNull()
+    })
+
+    it('is one list without headings in the person’s own order', async () => {
+      localStorage.setItem(RAIL_PAGES_STORAGE_KEY, JSON.stringify({ order: ['contacts', 'mail', 'agents', 'drive'], hidden: [] }))
+      __resetRailPrefsForTests()
+      await render()
+      expect(headings()).toEqual([])
+      expect(nav().querySelectorAll('.ni-nav-row')[2].textContent).toBe('Contacts')
+    })
+  })
+
   it('draws the header (the workspace’s thumbnail, Search), then Create, Home and every page that is on', async () => {
     await render()
     const header = container.querySelector<HTMLElement>('[data-app-rail-header]')!
@@ -154,7 +211,7 @@ describe('the app rail', () => {
     expect(order()).toEqual(['workspace', 'search'])
   })
 
-  it('ends the header with Back and Forward for the page in front, after Search and Recent, as a group (Liam, 11-21)', async () => {
+  it('ends the header with Back and Forward for the whole app, after Search and Recent, as a group (Liam, 11-21)', async () => {
     await render()
     const header = container.querySelector<HTMLElement>('[data-app-rail-header]')!
     act(() => setPagePanelContent(true))
@@ -164,30 +221,41 @@ describe('the app rail', () => {
     expect(item('page-panel')!.compareDocumentPosition(group) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     const back = () => header.querySelector<HTMLButtonElement>('[data-testid="rail-back"]')!
     const forward = () => header.querySelector<HTMLButtonElement>('[data-testid="rail-forward"]')!
-    // The chat in front: both in their place, off.
+    // Nowhere been yet: both in their place, off.
     expect(back().disabled).toBe(true)
     expect(forward().disabled).toBe(true)
-    // A page in front with a step behind it: Back walks its history, then Forward.
-    // Two steps (pushes in one task merge into one).
-    const tick = () => new Promise((resolve) => queueMicrotask(() => resolve(null)))
-    const history = new CardHistory()
-    history.push('place', 'a')
+    // A page opened from Home: Back names Home and works there too, then Forward names the page.
+    const tick = () => act(async () => void (await new Promise((resolve) => setTimeout(resolve, 0))))
+    const home: TrailPlace = { kind: 'home', chat: { kind: 'agent' } }
+    let place: TrailPlace = home
+    act(() =>
+      appTrail.start(
+        {
+          read: () => ({ workspaceId: 'ws-1', place }),
+          show: async (step) => {
+            place = step.place
+            return true
+          },
+          blocked: () => false,
+          chatMoves: () => 0,
+          rail: () => 'home',
+        },
+        { browser: false },
+      ),
+    )
+    appTrail.notePress()
+    place = { kind: 'card', cardId: 'card-1', spec: { kind: 'docs', title: 'Docs' } as unknown as CardSpec }
+    appTrail.note()
     await tick()
-    history.push('place', 'b')
-    await tick()
-    act(() => {
-      releases.push(holdFrontCard({ id: 'card-1', spec: { kind: 'docs', title: 'Docs' } as unknown as CardSpec, history, close: () => {} }))
-    })
     expect(back().disabled).toBe(false)
+    expect(back().getAttribute('aria-label')).toBe('Back to Home')
     expect(forward().disabled).toBe(true)
     act(() => back().click())
-    expect(history.read('place', () => '')).toBe('a')
-    expect(forward().disabled).toBe(false)
-    act(() => forward().click())
-    expect(history.read('place', () => '')).toBe('b')
-    // The page put away: off again.
-    act(() => releases.pop()!())
+    await tick()
+    expect(place).toBe(home)
     expect(back().disabled).toBe(true)
+    expect(forward().getAttribute('aria-label')).toBe('Forward to Docs')
+    act(() => appTrail.reset())
   })
 
   it('floats one bar like Miro’s toolbar ("one big bar instead of four"), a hairline between its groups, with the panels’ glass', async () => {
@@ -401,6 +469,16 @@ describe('the app rail', () => {
     layer.remove()
   })
 
+  it('takes the page in front back to its main list when its own icon is clicked again', async () => {
+    const toTop = vi.fn()
+    await render()
+    await act(async () => {
+      releases.push(holdFrontCard({ id: 'c1', spec: { kind: 'team_chat', title: 'Team chat' }, close: () => {}, toTop }))
+    })
+    await act(async () => item('team-chat')!.click())
+    expect(toTop).toHaveBeenCalledTimes(1)
+  })
+
   it('marks its Search as the rail’s search button (the palette’s flight while the top bar is hidden)', async () => {
     await render()
     expect(item('search')?.getAttribute('data-search-button')).toBe('rail')
@@ -548,7 +626,7 @@ describe('the person’s bar', () => {
 
   it('shows just Create, Home and Customize bar when every page is hidden', async () => {
     // A group hidden: every one of its members (Calendar and Contacts are members of their own groups).
-    localStorage.setItem(RAIL_PAGES_STORAGE_KEY, JSON.stringify({ order: [], hidden: [...DEFAULT_BAR, 'availability', 'captures', 'companies', 'deals', 'flows', 'evals', 'seo-audit', 'seo-keywords', 'seo-rankings', 'seo-search', 'seo-competitors', 'seo-backlinks', 'seo-ai-visibility', 'seo-local'] }))
+    localStorage.setItem(RAIL_PAGES_STORAGE_KEY, JSON.stringify({ order: [], hidden: [...DEFAULT_BAR, 'availability', 'captures', 'leads', 'companies', 'deals', 'flows', 'evals', 'seo-audit', 'seo-keywords', 'seo-rankings', 'seo-search', 'seo-competitors', 'seo-backlinks', 'seo-ai-visibility', 'seo-local'] }))
     await render()
     const nav = container.querySelector<HTMLElement>('[data-app-rail-nav]')!
     expect(Array.from(nav.querySelectorAll<HTMLElement>('[data-app-rail-item]')).map((el) => el.dataset.appRailItem)).toEqual(['create', 'home', 'customize'])

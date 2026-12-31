@@ -7,7 +7,8 @@
  *   label        the agent's name in sentences ("Claude Code")
  *   cli          the executable the desktop looks up on PATH (LOCAL_AGENT_WORKER_BIN's name)
  *   driver       the link that starts and speaks to that CLI: `claude-stream`
- *                (claude-stream.ts) or `codex-app-server` (codex-app-server.ts)
+ *                (claude-stream.ts), `codex-app-server` (codex-app-server.ts)
+ *                or `copilot-acp` (copilot-acp.ts)
  *   env          extra environment: `$CLI`, `$TMP` (the agent's temp folder), `$HOME` (its private home)
  *   homeFolders  the agent's own state folders, made empty in its private
  *                home before it starts (`.claude`): their names are ones the
@@ -33,7 +34,7 @@
 import raw from '../registry.json'
 
 /** The links a registry entry can name (driver.ts LINKS). */
-export const DRIVERS = ['claude-stream', 'codex-app-server'] as const
+export const DRIVERS = ['claude-stream', 'codex-app-server', 'copilot-acp'] as const
 export type DriverName = (typeof DRIVERS)[number]
 
 export interface RegistryEntry {
@@ -75,8 +76,12 @@ const ENV_NAME = /^[A-Z_][A-Z0-9_]*$/
 const NAME = /^(?!\.\.?$)[A-Za-z0-9._-]+$/
 /** A scratch name: a NAME that may hold `*`. */
 const SCRATCH = /^(?!\.\.?$)[A-Za-z0-9._*-]+$/
-/** Environment names the adapter sets itself or that carry Native Intelligence's own settings: never from a registry entry. */
-const RESERVED_ENV = /^(HOME|PATH|TMPDIR|NO_BROWSER|USER|LOGNAME|SHELL|CODEX_HOME|CLAUDE_CONFIG_DIR|LOCAL_AGENT_.*|NI_.*)$/
+/**
+ * Environment names the adapter sets itself, that carry Native Intelligence's
+ * own settings, or that hand a CLI a login of their own (a GitHub token wins
+ * over Copilot's stored login): never from a registry entry.
+ */
+const RESERVED_ENV = /^(HOME|PATH|TMPDIR|NO_BROWSER|USER|LOGNAME|SHELL|CODEX_HOME|CLAUDE_CONFIG_DIR|COPILOT_GITHUB_TOKEN|GH_TOKEN|GITHUB_TOKEN|LOCAL_AGENT_.*|NI_.*)$/
 const ENV_VARS = ['CLI', 'TMP', 'HOME'] as const
 
 function placeholders(s: string): string[] {

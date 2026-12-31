@@ -53,6 +53,8 @@
  *    is left input-available, never force-completed.
  */
 
+import { QUIET_HEADERS, USAGE_LIMIT_ERROR } from '@/lib/no-ai'
+import { AGENT_NOT_SET_UP_MESSAGE, FREE_ACCOUNT_REASON } from '@/lib/billing/free-account'
 import { browserTimeZone } from '@/lib/chat-cards/calendar'
 import { currentSurroundings } from '@/lib/sky/surroundings'
 import { turnRouteSignals, type TurnRouteSignals } from '@/lib/ai/model-route'
@@ -1035,6 +1037,9 @@ interface PrewarmEntry {
  * The `message` is already the user-facing string mint() composed, so a caller
  * that doesn't special-case the status can still surface it directly.
  */
+/** The code of a send the usage check refused. */
+export const USAGE_REFUSED = 'USAGE_REFUSED'
+
 class MintError extends Error {
   readonly status: number
   readonly code?: string
@@ -1475,14 +1480,28 @@ export class EveChatTransport implements ChatTransport<UIMessage> {
       }
     }
 
+    // What comes with the message (step 2), once the card in front has settled.
+    const turnContext = async () => {
+      await settled
+      return encodeTurnContext(
+        options,
+        this.cardContext(),
+        browserTimeZone(),
+        this.opts.getCardContext ? currentSurroundings() : null,
+        turnRouteSignals(userText, readChatFiles(options)),
+      )
+    }
+
     // The message goes to the person's own Claude Code as a home turn
     // (./hand-over-stream.ts): no eve turn, no session, no write from here
     // (the route writes the message); the reply arrives as the turn's message
     // through the live conversation. Plain text only, and never over a turn
     // of eve's still running (that send steers it).
+    const handedCtx = mint.handOver ? await turnContext() : ''
     if (
       canHandOver({
         handOver: mint.handOver,
+        ctx: handedCtx,
         lastUser,
         files: readChatFiles(options).length,
         replyNotes: readReplyNotes(options).length,
@@ -1492,7 +1511,7 @@ export class EveChatTransport implements ChatTransport<UIMessage> {
         eveTurnRunning: !!existing?.turn && !existing.turn.settled,
       })
     ) {
-      return this.handOverSend(chatId, mint, lastUser as UIMessage, abortSignal)
+      return this.handOverSend(chatId, mint, lastUser as UIMessage, handedCtx, abortSignal)
     }
 
     // 2 — base64url-encode the PER-TURN context (systemContext, and the
@@ -1502,15 +1521,7 @@ export class EveChatTransport implements ChatTransport<UIMessage> {
     // Every chat says what zone the person is in: the chat's clock reads in
     // it (and a calendar card's days). A chat that draws cards (the main
     // chat) also sends the person's local conditions (lib/sky/surroundings.ts).
-    const mainChat = !!this.opts.getCardContext
-    await settled
-    const ctx = encodeTurnContext(
-      options,
-      this.cardContext(),
-      browserTimeZone(),
-      mainChat ? currentSurroundings() : null,
-      turnRouteSignals(userText, readChatFiles(options)),
-    )
+    const ctx = await turnContext()
 
     // 3 — get-or-create the durable eve session (continues across turns). Refresh
     //     the cached session's token + ctx so THIS turn sends the fresh short-lived
@@ -1585,7 +1596,7 @@ export class EveChatTransport implements ChatTransport<UIMessage> {
    * ./hand-over-stream.ts, its requests carrying the person's auth and this
    * mint's run token.
    */
-  private handOverSend(chatId: string, mint: ChatRunMintResult, lastUser: UIMessage, abortSignal: AbortSignal | undefined): ReadableStream<UIMessageChunk> {
+  private handOverSend(chatId: string, mint: ChatRunMintResult, lastUser: UIMessage, ctx: string, abortSignal: AbortSignal | undefined): ReadableStream<UIMessageChunk> {
     const announced = this.handOverAnnounced.has(chatId) || this.sessions.get(chatId)?.conversationAnnounced
     if (!announced) {
       this.handOverAnnounced.add(chatId)
@@ -1611,7 +1622,7 @@ export class EveChatTransport implements ChatTransport<UIMessage> {
         signal: timeoutSignal(PERSIST_FETCH_TIMEOUT_MS),
       })
     }
-    return handOverStream({ request, messageId: lastUser.id, parts, abortSignal }, this.opts.handOverStreamDeps)
+    return handOverStream({ request, messageId: lastUser.id, parts, ctx, abortSignal }, this.opts.handOverStreamDeps)
   }
 
   /**
@@ -1742,6 +1753,7 @@ export class EveChatTransport implements ChatTransport<UIMessage> {
       skillId?: string
       wantHistory?: boolean
       about?: TeammateAboutRef | null
+      quiet?: boolean
     },
     accessToken: string | null,
   ): Promise<{ mint: ChatRunMintResult; accessToken: string | null }> {
@@ -1801,8 +1813,10 @@ export class EveChatTransport implements ChatTransport<UIMessage> {
     accessToken: string | null
     wantHistory?: boolean
     about?: TeammateAboutRef | null
+    /** A prewarm: nobody sent anything, so a refusal shows nothing. */
+    quiet?: boolean
   }): Promise<ChatRunMintResult> {
-    const rest = args
+    const { quiet, ...rest } = args
     // A focus only for the main agent's own conversation: never in a thread.
     const focusArea = this.focusArea()
     if (this.opts.mintRunToken) {
@@ -1815,6 +1829,7 @@ export class EveChatTransport implements ChatTransport<UIMessage> {
         'content-type': 'application/json',
         ...(args.accessToken ? { Authorization: `Bearer ${args.accessToken}` } : {}),
         ...this.workspaceHeaders(),
+        ...(quiet ? QUIET_HEADERS : {}),
       },
       body: JSON.stringify({
         action: 'mint',
@@ -1833,7 +1848,8 @@ export class EveChatTransport implements ChatTransport<UIMessage> {
       // body instead of the bare body.error, so the toast tells the user WHY and
       // WHEN it resets.
       if (res.status === 429) {
-        throw new MintError(usageLimitMintMessage(body), 429, 'RATE_LIMITED')
+        // The person has been told (workspace-fetch.ts); the chat puts their words back.
+        throw new MintError(usageLimitMintMessage(body), 429, body.error === USAGE_LIMIT_ERROR ? USAGE_REFUSED : 'RATE_LIMITED')
       }
       // Every failure carries its status + code so sendMessages can single out a
       // 401 SESSION_EXPIRED (refresh + retry once) from the 429/503 cases that
@@ -2026,7 +2042,7 @@ export class EveChatTransport implements ChatTransport<UIMessage> {
     // The focus read once, before the mint: the session and its row are that focus's.
     const agentKey = this.agentKeyOf()
     const minted = await this.mintWithRefresh(
-      { chatId, conversationId: null, agentId, skillId },
+      { chatId, conversationId: null, agentId, skillId, quiet: true },
       await this.currentAccessToken(),
     )
     if (entry.abandoned) return null
@@ -3742,8 +3758,10 @@ function usageLimitMintMessage(body: Record<string, unknown>): string {
   const resetDate = str(body.usageResetDate)
   // No free tier (migration 243): the one reason with a clear next step.
   if (reason === 'subscription_required') {
-    return 'Your Native Intelligence trial or subscription isn\'t active. Start a free trial or update billing in Settings → Billing to keep going.'
+    return 'Your plan isn’t active. Choose a plan in Settings › Billing to use the agent again.'
   }
+  // A free account (migration 746): the refusal says what is missing.
+  if (reason === FREE_ACCOUNT_REASON) return str(body.message) ?? AGENT_NOT_SET_UP_MESSAGE
   // A demo workspace's refusals (migration 669) carry their own plain words.
   if (reason === 'demo_cost_limit_exceeded' || reason === 'demo_workspace_only') {
     const own = str(body.message)

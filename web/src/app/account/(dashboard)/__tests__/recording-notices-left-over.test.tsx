@@ -11,7 +11,7 @@ import { createRoot, type Root } from 'react-dom/client'
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 const h = vi.hoisted(() => ({ takes: [] as unknown[], open: vi.fn(async () => {}) }))
-vi.mock('sonner', () => ({ toast: Object.assign(vi.fn(), { error: vi.fn() }) }))
+vi.mock('@/lib/toast', () => ({ toast: Object.assign(vi.fn(), { error: vi.fn() }) }))
 vi.mock('@/lib/platform', () => ({ isDesktopApp: () => true }))
 vi.mock('@/lib/supabase/client', () => ({ createClient: () => ({ auth: { onAuthStateChange: () => ({ data: { subscription: { unsubscribe: () => {} } } }) } }) }))
 vi.mock('@/lib/tauri-bridge', () => ({ studioRecorder: { unfinishedTakes: async () => ({ takes: h.takes }) } }))

@@ -30,6 +30,8 @@ import {
   UTILITY_KIND_JOB,
   isJobEngine,
   isJobKey,
+  isOwnAgentEngine,
+  ownAgentEngineOfWorker,
   mainChatTurnJob,
   type JobEngine,
   type JobKey,
@@ -84,6 +86,11 @@ export const FEATURE_JOB: Readonly<Record<string, JobKey | null>> = {
   draft_review: UTILITY_KIND_JOB.draft_review,
   coding_precheck: UTILITY_KIND_JOB.coding_precheck,
   code_review: UTILITY_KIND_JOB.code_review,
+  lead_intake: UTILITY_KIND_JOB.lead_intake,
+  mail_sort: UTILITY_KIND_JOB.mail_sort,
+  mail_steps: UTILITY_KIND_JOB.mail_steps,
+  mail_summary: UTILITY_KIND_JOB.mail_summary,
+  lead_reply: UTILITY_KIND_JOB.lead_reply,
   // A team call's notes (src/lib/team-calls/notes-store.ts): notes from a recording.
   team_call_notes: 'recording_notes',
   // Fixed services, no job: transcription.
@@ -165,16 +172,15 @@ export function agentRunPlace(run: { kind?: string | null }): JobPlace {
 /**
  * The engine of a job on one of the person's computers (local_agent_session):
  * its coding agent (`worker`, migration 658: the Mac app's registry ids
- * 'claude-code' and 'codex'), else a local model when the Mac ran one
+ * 'claude-code', 'codex' and 'copilot'), else a local model when the Mac ran one
  * (`local_model`, migration 418), else Native Intelligence's own agent on our
  * models. An unknown worker id is null (not guessed).
  */
 export function localAgentEngine(row: { worker?: string | null; local_model?: boolean | null }): JobEngine | null {
   const worker = typeof row.worker === 'string' ? row.worker.trim() : ''
   if (worker) {
-    if (worker === 'claude-code' || worker === 'claude_code') return 'claude_code'
-    if (worker === 'codex') return 'codex'
-    return null
+    if (worker === 'claude_code') return 'claude_code'
+    return ownAgentEngineOfWorker(worker)
   }
   return row.local_model === true ? 'local' : 'ours'
 }
@@ -182,7 +188,7 @@ export function localAgentEngine(row: { worker?: string | null; local_model?: bo
 /** Who pays for an engine that is not ours: the person's own agent, model or plan. Null for ours (the Gateway says). */
 export function payerForEngine(engine: JobEngine | null): JobPayer | null {
   if (engine === 'chatgpt_plan') return 'chatgpt_plan'
-  if (engine === 'claude_code' || engine === 'codex') return 'own_agent'
+  if (isOwnAgentEngine(engine)) return 'own_agent'
   if (engine === 'local') return 'local'
   return null
 }

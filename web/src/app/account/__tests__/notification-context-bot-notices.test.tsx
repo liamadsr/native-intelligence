@@ -55,7 +55,7 @@ vi.mock('@/app/account/workspace-switcher', () => ({
   useWorkspaces: () => ({ workspaces: [], currentId: 'ws-1' }),
   useWorkspaceId: () => 'ws-1',
 }))
-vi.mock('sonner', () => ({ toast: Object.assign(hoisted.toast, { error: vi.fn(), success: vi.fn() }) }))
+vi.mock('@/lib/toast', () => ({ toast: Object.assign(hoisted.toast, { error: vi.fn(), success: vi.fn() }) }))
 vi.mock('@/lib/platform', () => ({ isDesktopApp: () => hoisted.desktop }))
 vi.mock('@/lib/tauri-bridge', () => ({
   tauriBridge: {

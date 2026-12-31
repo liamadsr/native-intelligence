@@ -24,7 +24,8 @@ import {
   User,
   X,
 } from 'lucide-react'
-import { toast } from 'sonner'
+import { saysNoAi } from '@/lib/no-ai'
+import { toast } from '@/lib/toast'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import {
@@ -517,7 +518,8 @@ function ProposalCardImpl({
         throw new Error((await res.json().catch(() => ({})))?.error || 'Could not start the agent')
       }
     } catch (err) {
-      setAgentRunStatus('failed')
+      // Refused, not failed: the app has said why, and nothing ran.
+      setAgentRunStatus(saysNoAi(err) ? 'idle' : 'failed')
       const agentName = (aiMembers?.find((a) => a.id === assigneeAiMemberId)?.name) || 'the agent'
       toast.error(`Couldn't start ${agentName}`, {
         description: err instanceof Error ? err.message : 'Could not start the agent',
