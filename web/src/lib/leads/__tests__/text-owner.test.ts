@@ -1,7 +1,8 @@
 /** A lead by text: the exact reply shown, sent on a yes and never without one; and one text when away. */
 import { describe, expect, it, vi } from 'vitest'
 import { awayText, leadsAway, tellAwayOnce } from '../away'
-import { heldForLead, leadText, manyLeadsText, sendApprovedLeadReply, textDueLeads, type TextOwnerDeps } from '../text-owner'
+import { sendApprovedLeadReply } from '../approved-reply'
+import { heldForLead, leadText, manyLeadsText, textDueLeads, type TextOwnerDeps } from '../text-owner'
 import type { LeadReply, LeadRow } from '../types'
 import { ANA, contact, lead, later, leadsDb, T0, WS, type Tables } from './fixtures'
 

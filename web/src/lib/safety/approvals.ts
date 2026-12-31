@@ -1039,7 +1039,7 @@ export async function approvalCeilingPermits(
   // A reply to a lead: the lead must still be this person's to answer.
   if (context.leadReply) {
     if (row.door !== 'chat') return false
-    const { leadReplyPermits } = await import('@/lib/leads/text-owner')
+    const { leadReplyPermits } = await import('@/lib/leads/approved-reply')
     return leadReplyPermits(supabase, row)
   }
   // A website change (roadmap track E): the change itself must still wait on its card, at its head.
@@ -1272,7 +1272,7 @@ export async function executeStoredCall(
   }
   // A reply to a lead: never a registry tool, only the server's own card holds one.
   if (row.context?.leadReply) {
-    const { SEND_LEAD_REPLY_TOOL, sendApprovedLeadReply } = await import('@/lib/leads/text-owner')
+    const { SEND_LEAD_REPLY_TOOL, sendApprovedLeadReply } = await import('@/lib/leads/approved-reply')
     if (name !== SEND_LEAD_REPLY_TOOL || typeof args.reply !== 'string') return { success: false, error: 'This held reply is not valid.' }
     return sendApprovedLeadReply(supabase, { userId: row.user_id, workspaceId: row.workspace_id, ...row.context.leadReply, text: args.reply, to: typeof args.to === 'string' ? args.to : null })
   }
