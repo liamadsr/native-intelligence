@@ -3,7 +3,7 @@ import SwiftUI
 /// Something an agent does by itself: when, what, and how it went.
 struct FlowPage: View {
     let id: String
-    @StateObject private var load: KeptLoad<(flow: AgentFlow, runs: [AgentFlowRun]?)>
+    @StateObject private var load: KeptLoad<(flow: AgentFlow, runs: [AgentFlowRun]?, ownerOnly: Bool)>
     @State private var on: Bool?
 
     init(id: String) {
@@ -33,7 +33,7 @@ struct FlowPage: View {
                     }
                 }
                 NIListHead("Last times")
-                if found.runs?.isEmpty != false { Text(found.runs == nil ? "Couldn’t load the last times." : "It hasn’t run yet.").ni(.body).foregroundStyle(NI.quiet).padding(.vertical, 9) }
+                if found.runs?.isEmpty != false { Text(found.runs == nil ? "Couldn’t load the last times." : found.ownerOnly ? "Only its owner sees when it ran." : "It hasn’t run yet.").ni(.body).foregroundStyle(NI.quiet).padding(.vertical, 9) }
                 ForEach(found.runs ?? []) { run in
                     NIRow(title: AppAPI.date(run.firedAt)?.formatted(.dateTime.weekday(.wide).month(.wide).day()) ?? "One time", detail: Text(run.line))
                 }
@@ -52,7 +52,14 @@ struct FlowPage: View {
         let before = on ?? load.value?.flow.enabled
         on = new
         Task {
-            do { try await AgentsAPI.turn(id, on: new) } catch {
+            do {
+                let now = try await AgentsAPI.turn(id, on: new)
+                await load.refresh()
+                on = nil
+                if new, now.flow.enabled != true {
+                    Toasts.shared.show(now.awaitingOwner.map { "\($0) has to say yes first. It is off until then." } ?? "It stays off: its time is already past.")
+                }
+            } catch {
                 on = before
                 Toasts.shared.show(AppAPI.words(error))
             }

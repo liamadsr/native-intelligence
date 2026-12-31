@@ -8,7 +8,12 @@ struct KeptSite: Decodable {
     let forms: [Form]?
     let change: Change?
     let changed: [Changed]?
+    /// The one form of a website connected the earlier way.
+    let older: Older?
+    /// Why the last change didn't work.
+    let failed: String?
 
+    struct Older: Decodable { let name: String?; let thisMonth: Int? }
     struct Site: Decodable { let url: String?; let host: String? }
     struct Form: Decodable, Identifiable {
         let id: String
@@ -35,7 +40,7 @@ struct KeptSite: Decodable {
         let undo: Bool?
     }
 
-    var sent: Int { (forms ?? []).compactMap(\.thisMonth).reduce(0, +) }
+    var sent: Int { (forms ?? []).compactMap(\.thisMonth).reduce(older?.thisMonth ?? 0, +) }
 }
 
 /// A number the reports give as a number, or as words.
@@ -85,6 +90,9 @@ struct EmailRoundFull: Decodable {
         let currentStepOrder: Int?
         let updatedAt: String?
         let contact: Contact?
+        /// Their own words in place of the round's, by step.
+        let overrides: [String: Own]?
+        struct Own: Decodable { let subject: String?; let body: String? }
         struct Contact: Decodable { let fullName: String? }
         var name: String { contact?.fullName.flatMap { $0.isEmpty ? nil : $0 } ?? contactEmail ?? "Someone" }
         var written: Bool { (currentStepOrder ?? 0) > 0 }
@@ -94,6 +102,14 @@ struct EmailRoundFull: Decodable {
     var people: [Person] { (enrollments ?? []).filter { $0.exitReason != "removed" } }
     /// Who starting it writes to.
     var waiting: Int { people.filter { $0.status == "active" }.count }
+    /// People who get words of their own.
+    var withOwnWords: Int { people.filter { $0.status == "active" && $0.overrides?.isEmpty == false }.count }
+    /// Everything a yes to starting it is a yes to.
+    var agreed: [String] {
+        emails.map { "\($0.id)\u{1}\($0.subject ?? "")\u{1}\($0.body ?? "")" } + people.filter { $0.status == "active" }.map { one in
+            "\(one.id)\u{1}\(one.contactEmail ?? "")" + (one.overrides ?? [:]).sorted { $0.key < $1.key }.map { "\u{1}\($0.key)\($0.value.subject ?? "")\u{1}\($0.value.body ?? "")" }.joined()
+        }.sorted()
+    }
     var progress: String { "\(people.filter(\.written).count) of \(people.count) written to" }
     var answered: Int { people.filter { $0.exitReason == "replied" }.count }
 }
@@ -112,7 +128,7 @@ struct PeopleList: Decodable, Identifiable {
     struct Counts: Decodable { let total: Int?; let dismissed: Int?; let saved: Int? }
     var line: String {
         let found = max(0, (entryCounts?.total ?? 0) - (entryCounts?.dismissed ?? 0))
-        return found == 0 ? "Nobody found yet" : "\(found) found, \(entryCounts?.saved ?? 0) kept"
+        return found == 0 ? "Nobody found yet" : "\(found) people and companies, \(entryCounts?.saved ?? 0) kept"
     }
 }
 
@@ -147,7 +163,7 @@ struct RankWord: Decodable, Identifiable {
     let pinned: Bool?
     let desktop: Spot?
     let mobile: Spot?
-    struct Spot: Decodable { let status: String?; let position: Int?; let previousPosition: Int?; let checkedAt: String? }
+    struct Spot: Decodable { let status: String?; let position: Int?; let previousPosition: Int?; let movement: String?; let checkedAt: String? }
     /// What people on phones see, when it is followed there.
     var spot: Spot? { mobile ?? desktop }
 
@@ -156,7 +172,7 @@ struct RankWord: Decodable, Identifiable {
         switch (spot.position, spot.previousPosition) {
         case (nil, nil): return "Not in the results"
         case (nil, let before?): return "Not in the results. It was \(GrowRules.place(before))."
-        case (_, nil): return "New in the results"
+        case (_, nil): return spot.movement == "new" ? "New in the results" : "The first check"
         case (let now?, let before?):
             return now == before ? "Same as last time" : "It was \(GrowRules.place(before)) last time"
         }
@@ -191,6 +207,9 @@ struct SeoNow {
     let words: [RankWord]
     let audit: String?
     let issues: [SiteIssue]
+    let issuesMissing: Bool
+    /// Other websites followed, which this page doesn't show.
+    let others: Int
 }
 
 @MainActor
@@ -264,6 +283,11 @@ enum GrowAPI {
         let _: AppAPI.Done = try await AppAPI.call("PATCH", "/api/account/sequences/\(AppAPI.segment(id))", body: ["status": "paused"])
     }
 
+    /// Goes on with one that was paused.
+    static func resume(_ id: String) async throws {
+        let _: AppAPI.Done = try await AppAPI.call("PATCH", "/api/account/sequences/\(AppAPI.segment(id))", body: ["status": "active"])
+    }
+
     static func people(_ list: String) async throws -> [FoundEntry] {
         let all: Entries = try await AppAPI.call("GET", "/api/account/prospecting/lists/\(AppAPI.segment(list))")
         return all.entries.filter { $0.stage != "dismissed" }
@@ -298,8 +322,9 @@ enum GrowAPI {
         let audit = audits?.audits?.first { $0.status == "completed" }?.id
         async let words: [RankWord] = tracker == nil ? [] : words(tracker!.id)
         async let issues: [SiteIssue]? = audit == nil ? [] : try? issues(audit!)
+        let found = await issues
         return SeoNow(configured: all.configured != false, tracker: tracker, words: try await words, audit: audit,
-                      issues: (await issues ?? []).filter { $0.severity != "info" })
+                      issues: (found ?? []).filter { $0.severity != "info" }, issuesMissing: audits == nil || found == nil, others: max(0, (all.trackers?.rows?.count ?? 0) - 1))
     }
 
     static func history(_ tracker: String, _ word: String) async throws -> [RankPoint] {

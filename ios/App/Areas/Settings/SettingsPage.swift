@@ -35,6 +35,7 @@ struct SettingsPage: View {
                 .toggleStyle(NISwitchStyle())
                 .overlay(alignment: .bottom) { NI.line.frame(height: 1) }
             }
+            if earned.value == nil, let problem = earned.problem { Text("What you allowed couldn’t be loaded. \(AppAPI.words(problem))").ni(.small).foregroundStyle(NI.quiet).padding(.vertical, 6) }
             Text("When you say “send it”, it goes to people you already write to, and you get a minute to undo. Someone new, or anything with money in it, always needs your press.")
                 .ni(.small).foregroundStyle(NI.quiet).padding(.top, 10)
 
@@ -52,7 +53,7 @@ struct SettingsPage: View {
             row("Which AI model it uses", models.selectedModel.displayName) { sheet = .model }
 
             NIListHead("Connected")
-            row(connected.value.map { SettingsRules.summary($0.map(\.name)) } ?? "What it can reach", nil) { AppRouter.shared.open(.settings(.connected)) }
+            row(connected.value.map { SettingsRules.summary($0.filter { $0.state != .unknown }.map(\.name)) } ?? "What it can reach", nil) { AppRouter.shared.open(.settings(.connected)) }
 
             if workspace.workspaces.count > 1 {
                 NIListHead("Space")

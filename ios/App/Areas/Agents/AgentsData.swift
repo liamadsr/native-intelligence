@@ -185,9 +185,9 @@ enum AgentsAPI {
     }
 
     private struct Work: Decodable { let items: [AgentJob]; let roster: [AgentSeat]? }
-    struct One: Decodable { let items: [AgentJob]; let teammate: AgentSeat? }
+    struct One: Decodable { var items: [AgentJob]; let teammate: AgentSeat? }
     private struct Flows: Decodable { let flows: [AgentFlow] }
-    private struct Runs: Decodable { let runs: [AgentFlowRun] }
+    private struct Runs: Decodable { let runs: [AgentFlowRun]; let ownerOnly: Bool? }
     private struct Facts: Decodable { let facts: [Fact] }
     private struct Lines: Decodable { let lines: [Fact] }
     private struct Fact: Decodable {
@@ -216,7 +216,10 @@ enum AgentsAPI {
     }
 
     static func one(_ id: String) async throws -> One {
-        try await AppAPI.call("GET", "/api/account/agent-work", query: ["teammate": id])
+        var one: One = try await AppAPI.call("GET", "/api/account/agent-work", query: ["teammate": id])
+        // What it handed to another agent comes along with its own; that is the other one's work.
+        one.items.removeAll { $0.aiTeamMemberId.map { $0.lowercased() != id.lowercased() } ?? false }
+        return one
     }
 
     static func rename(_ id: String, to name: String) async throws {
@@ -227,16 +230,19 @@ enum AgentsAPI {
         let _: AppAPI.Done = try await AppAPI.call("DELETE", "/api/account/work-bots/\(AppAPI.segment(id))")
     }
 
-    static func flow(_ id: String) async throws -> (flow: AgentFlow, runs: [AgentFlowRun]?) {
+    static func flow(_ id: String) async throws -> (flow: AgentFlow, runs: [AgentFlowRun]?, ownerOnly: Bool) {
         async let all: Flows = AppAPI.call("GET", "/api/account/flows")
         async let runs: Runs? = try? AppAPI.call("GET", "/api/account/flows/\(AppAPI.segment(id))/runs", query: ["limit": "5"])
         let (flows, times) = try await (all, runs)
         guard let flow = flows.flows.first(where: { $0.id == id }) else { throw EveHTTPError(status: 404, code: nil, message: "This isn’t here any more.") }
-        return (flow, times?.runs)
+        return (flow, times?.runs, times?.ownerOnly == true)
     }
 
-    static func turn(_ flow: String, on: Bool) async throws {
-        let _: AppAPI.Done = try await AppAPI.call("PATCH", "/api/account/flows/\(AppAPI.segment(flow))", body: ["enabled": on])
+    struct Turned: Decodable { let flow: AgentFlow; let awaitingOwner: String? }
+
+    /// The server can save it off all the same: its one time is past, or its owner has to say yes.
+    static func turn(_ flow: String, on: Bool) async throws -> Turned {
+        try await AppAPI.call("PATCH", "/api/account/flows/\(AppAPI.segment(flow))", body: ["enabled": on])
     }
 
     static func remembered() async throws -> [Remembered] {
@@ -277,6 +283,11 @@ final class OwnAgent: ObservableObject {
     }
 
     private init() {}
+
+    func forget() {
+        name = "Joseph"
+        look = AgentLook()
+    }
 
     func refresh() async {
         guard let profile: Profile = try? await AppAPI.call("GET", "/api/account/profile") else { return }

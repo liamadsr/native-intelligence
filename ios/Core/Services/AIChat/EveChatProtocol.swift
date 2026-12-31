@@ -164,6 +164,8 @@ struct EveHTTPError: LocalizedError {
     let status: Int
     let code: String?
     let message: String
+    /// What else the server said about it, such as what a check would cost.
+    var details: [String: Any]?
     var errorDescription: String? { message }
     var isAuthenticationError: Bool {
         status == 401 || (status == 403 && ["session_expired", "chat_run_token_required", "session_forbidden"].contains(code ?? ""))

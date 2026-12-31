@@ -81,7 +81,8 @@ final class EveChatAPI {
         guard (200...299).contains(http.statusCode) else {
             let body = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
             throw EveHTTPError(status: http.statusCode, code: body?["code"] as? String,
-                message: body?["error"] as? String ?? (http.statusCode == 401 ? "Please sign in again." : "The agent request failed (\(http.statusCode))."))
+                message: body?["error"] as? String ?? (http.statusCode == 401 ? "Please sign in again." : "The agent request failed (\(http.statusCode))."),
+                details: body?["details"] as? [String: Any])
         }
     }
 }

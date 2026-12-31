@@ -23,6 +23,7 @@ struct ConnectedPage: View {
                             switch one.state {
                             case .on: Text("On")
                             case .off: Text("Off")
+                            case .unknown: EmptyView()
                             case .signInAgain: Text("Sign in again").foregroundStyle(NI.Ink.amber)
                             }
                         })

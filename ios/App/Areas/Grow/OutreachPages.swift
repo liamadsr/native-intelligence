@@ -62,6 +62,9 @@ struct OutreachPage: View {
             if one.emails.count > 1 {
                 Text("Then \(one.emails.count - 1) more, to those who don’t answer.").ni(.small).foregroundStyle(NI.quiet).padding(.top, 10)
             }
+            if one.withOwnWords > 0 {
+                Text("\(GrowRules.people(one.withOwnWords)) \(one.withOwnWords == 1 ? "gets" : "get") words of their own instead. They are on the computer.").ni(.small).foregroundStyle(NI.quiet).padding(.top, 10)
+            }
             HStack(spacing: 8) {
                 Button("Edit") { AskDrafts.shared.offered = "In “\(one.sequence.name)”, change the first email: " }.buttonStyle(.niCard(.second))
                 Button("Start sending") { start(one) }.buttonStyle(.niCard(.primary))
@@ -78,6 +81,12 @@ struct OutreachPage: View {
         starting = id
         Task {
             do {
+                // The yes is to what the card shows: when that changed since, it is shown again first.
+                guard try await GrowAPI.round(id).agreed == one.agreed else {
+                    await load.refresh()
+                    starting = nil
+                    return Toasts.shared.show("This changed since you opened it. Look again, then press Start sending.")
+                }
                 let count = try await GrowAPI.launch(id) ?? one.waiting
                 Toasts.shared.show("Started, to \(GrowRules.people(count)).") {
                     do { try await GrowAPI.pause(id) } catch { Toasts.shared.show(AppAPI.words(error)) }
@@ -119,7 +128,10 @@ struct OutreachListPage: View {
                 section("Didn’t arrive", people.filter { $0.exitReason == "failed" })
                 if people.isEmpty { Text("Nobody is on it yet.").ni(.body).foregroundStyle(NI.quiet).padding(.top, 14) }
                 if one.sequence.status == "active" {
-                    Button("Pause it", action: pause).buttonStyle(.niSecond).disabled(busy).padding(.top, 20)
+                    Button("Pause it") { turn(on: false) }.buttonStyle(.niSecond).disabled(busy).padding(.top, 20)
+                } else if one.sequence.status == "paused" {
+                    Button("Start again") { turn(on: true) }.buttonStyle(.niSecond).disabled(busy).padding(.top, 20)
+                        .accessibilityHint("Emails go out again to \(GrowRules.people(one.waiting))")
                 }
             }
         }
@@ -144,12 +156,12 @@ struct OutreachListPage: View {
         return one.contactEmail.map(Text.init)
     }
 
-    private func pause() {
+    private func turn(on: Bool) {
         busy = true
         Task {
             do {
-                try await GrowAPI.pause(id)
-                Toasts.shared.show("Paused. Nothing more goes out.")
+                if on { try await GrowAPI.resume(id) } else { try await GrowAPI.pause(id) }
+                Toasts.shared.show(on ? "Going out again." : "Paused. Nothing more goes out.")
                 await load.refresh()
             } catch { Toasts.shared.show(AppAPI.words(error)) }
             busy = false
@@ -169,7 +181,7 @@ struct PeopleToWritePage: View {
     }
 
     var body: some View {
-        NIPage(leading: .back, ask: NIAsk(placeholder: "Ask, or change it", context: "The person is looking at the list of people to write to “\(name)” (prospect list id \(id)). Nobody on it has been written to from this list yet."),
+        NIPage(leading: .back, ask: NIAsk(placeholder: "Ask, or change it", context: "The person is looking at the list of people to write to “\(name)” (prospect list id \(id))."),
                refresh: { await load.refresh() }) { EmptyView() } trailing: { EmptyView() } content: {
             KeptContent(load) { found in
                 let mail = found.filter { $0.candidate?.email?.isEmpty == false }.count

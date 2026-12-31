@@ -11,8 +11,9 @@ struct TalkIntent: AppIntent {
         // A press can start the app: the session comes a moment later.
         for _ in 0..<50 where !SupabaseManager.shared.isAuthenticated || AppAPI.workspace == nil { try await Task.sleep(for: .milliseconds(100)) }
         guard SupabaseManager.shared.isAuthenticated, AppAPI.workspace != nil else { return .result() }
-        AppRouter.shared.go(to: .home)
         AgentCall.shared.start()
+        // Refused during a recording or a call: the page the person was on stays.
+        if AgentCall.shared.isOn { AppRouter.shared.go(to: .home) }
         return .result()
     }
 }

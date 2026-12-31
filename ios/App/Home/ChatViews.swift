@@ -342,8 +342,12 @@ struct ApprovalCardView: View {
         }
     }
 
+    @State private var undone: String?
+
     @ViewBuilder private var card: some View {
-        if let answered {
+        if let undone {
+            NIFold(icon: "triangle-alert", title: "It didn’t go through", detail: undone)
+        } else if let answered {
             NIFold(icon: answered == .dismiss ? "x" : "check", title: answered == .dismiss ? "You said no" : "You said yes", detail: item?.title)
         } else if item == nil, needs.loaded, checked {
             NIFold(icon: "check", title: "This one is settled")
@@ -370,7 +374,8 @@ struct ApprovalCardView: View {
                 try await needs.answer(id, answer)
                 answered = answer
                 AgentCall.shared.note(answer == .accept ? "Yes to: \(title)" : "No to: \(title)")
-            } catch { Toasts.shared.show(AppAPI.words(error)) }
+            } catch let error as EveHTTPError where error.code == "NOT_DONE" { undone = error.message }
+            catch { Toasts.shared.show(AppAPI.words(error)) }
             busy = false
         }
     }

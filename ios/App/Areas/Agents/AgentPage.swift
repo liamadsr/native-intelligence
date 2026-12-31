@@ -5,6 +5,9 @@ import SwiftUI
 enum AgentThreads {
     private static var chats: [String: iOSEveChatViewModel] = [:]
 
+    /// They are the person's own: nobody else on this phone opens them.
+    static func forget() { chats = [:] }
+
     static func chat(_ id: String) -> iOSEveChatViewModel {
         let key = "\(AppAPI.workspace?.uuidString ?? "") \(id)"
         if let chat = chats[key] { return chat }
@@ -24,7 +27,7 @@ enum AgentThreads {
         #if DEBUG
         if PreviewServer.on { return chat }
         #endif
-        if chat.currentSessionId == nil { throw EveHTTPError(status: 0, code: nil, message: chat.lastError ?? "Couldn’t open this agent’s conversation.") }
+        if chat.currentSessionId == nil || chat.selectedAgent?.id != id { throw EveHTTPError(status: 0, code: nil, message: chat.lastError ?? "Couldn’t open this agent’s conversation.") }
         return chat
     }
 
@@ -54,7 +57,6 @@ struct AgentPage: View {
     }
 
     private var seat: AgentSeat? { load.value?.teammate }
-    private var jobs: [AgentJob] { load.value?.items ?? [] }
 
     var body: some View {
         NIPage(leading: .back, ask: ask, refresh: { await load.refresh() }) { EmptyView() } trailing: {
@@ -98,6 +100,7 @@ struct AgentPage: View {
 
     @ViewBuilder private func mark(_ job: AgentJob) -> some View {
         if job.isWorking { iOSAgentOrb(status: .working, size: 20) }
+        else if ["needs_input", "needs_review"].contains(job.status) { NIIcon("clock", size: 20).foregroundStyle(NI.Ink.amber) }
         else if job.status == "failed" { NIIcon("circle-alert", size: 20).foregroundStyle(NI.Ink.red) }
         else if ["canceled", "skipped"].contains(job.status) { NIIcon("x", size: 20).foregroundStyle(NI.quiet) }
         else { NIIcon("check", size: 20).foregroundStyle(NI.Ink.green) }
@@ -173,7 +176,8 @@ struct AgentThreadPage: View {
     private var ask: NIAsk {
         var ask = NIAsk(placeholder: "Give it a job", talk: false, plus: false)
         ask.submit = { words in
-            do { try await chat.say(words); return true } catch { Toasts.shared.show(AppAPI.words(error)); return false }
+            guard let seat else { Toasts.shared.show("One moment, still loading."); return false }
+            do { try await AgentThreads.open(seat).say(words); return true } catch { Toasts.shared.show(AppAPI.words(error)); return false }
         }
         return ask
     }

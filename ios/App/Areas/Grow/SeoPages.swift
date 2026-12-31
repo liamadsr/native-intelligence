@@ -7,6 +7,7 @@ struct SeoPage: View {
     @StateObject private var load = KeptLoad { try await GrowAPI.seo() }
     @State private var asking = false
     @State private var checking = false
+    @State private var cost: Double?
 
     private var tracker: RankTracker? { load.value?.tracker }
 
@@ -27,15 +28,17 @@ struct SeoPage: View {
         }
         .confirmationDialog("Check Google again?", isPresented: $asking, titleVisibility: .visible) {
             Button("Check now") { if let tracker { check(tracker.id, confirmed: true) } }
-        } message: { Text("This one is a bigger check, and it comes out of your SEO budget.") }
+        } message: { Text(cost.map { "This check costs about \($0.formatted(.currency(code: "USD"))). It comes out of your SEO budget." } ?? "This one is a bigger check, and it comes out of your SEO budget.") }
     }
 
     @ViewBuilder private func top(_ now: SeoNow) -> some View {
         let best = now.words.first { $0.pinned == true && $0.spot?.position != nil } ?? now.words.filter { $0.spot?.position != nil }.min { ($0.spot?.position ?? 99) < ($1.spot?.position ?? 99) }
         if let best, let place = best.spot?.position {
             PageHeading(title: "\(GrowRules.place(place)) on Google", detail: "For “\(best.keyword)”. \(best.line).", type: .big)
+        } else if now.words.allSatisfy({ $0.spot == nil || $0.spot?.status == "not_checked" }) {
+            PageHeading(title: "Not checked yet", detail: "Nobody has looked these up on Google yet.", type: .big)
         } else {
-            PageHeading(title: "Not on Google yet", detail: "None of these searches shows your website.", type: .big)
+            PageHeading(title: "Not on Google yet", detail: "None of the searches checked so far shows your website.", type: .big)
         }
         if now.tracker?.checking == true { Text("Checking again now. It can take an hour.").ni(.small).foregroundStyle(NI.quiet).padding(.top, 6) }
         NIListHead("What people type")
@@ -47,9 +50,12 @@ struct SeoPage: View {
             }
             .buttonStyle(.niPress)
         }
+        let more = [now.words.count >= 50 ? "These are the first 50 searches." : nil, now.others > 0 ? "\(now.others) more \(now.others == 1 ? "website is" : "websites are") followed on the computer." : nil].compactMap { $0 }
+        if !more.isEmpty { Text(more.joined(separator: " ")).ni(.small).foregroundStyle(NI.quiet).padding(.top, 10) }
     }
 
     @ViewBuilder private func fix(_ now: SeoNow) -> some View {
+        if now.configured, now.issuesMissing { Text("What there is to fix couldn’t be loaded.").ni(.small).foregroundStyle(NI.quiet).padding(.top, 14) }
         if let audit = now.audit, !now.issues.isEmpty {
             NIListHead("To fix", count: now.issues.count)
             ForEach(now.issues) { issue in
@@ -70,14 +76,17 @@ struct SeoPage: View {
                 try await GrowAPI.check(id, confirmed: confirmed)
                 Toasts.shared.show("Checking. It can take an hour.")
                 await load.refresh()
-            } catch let error as EveHTTPError where error.code == "NEEDS_GO_AHEAD" { asking = true }
+            } catch let error as EveHTTPError where error.code == "NEEDS_GO_AHEAD" {
+                cost = (error.details?["estimate"] as? [String: Any])?["per_check_usd"] as? Double
+                asking = true
+            }
             catch { Toasts.shared.show(AppAPI.words(error)) }
             checking = false
         }
     }
 
     private var context: String {
-        let words = load.value?.words.prefix(20).map { "\($0.keyword): \($0.spot?.position.map(GrowRules.place) ?? "not found")" }.joined(separator: "; ") ?? ""
+        let words = load.value?.words.prefix(20).map { "\($0.keyword): \($0.spot?.position.map(GrowRules.place) ?? $0.line)" }.joined(separator: "; ") ?? ""
         return "The person is on the SEO page (rank tracker id \(tracker?.id ?? "none"), \(tracker?.domain ?? "")). Places on Google: \(words)."
     }
 }

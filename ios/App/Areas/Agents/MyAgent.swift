@@ -158,7 +158,8 @@ struct AgentVoicePage: View {
     }
 
     private func play(_ voice: AVSpeechSynthesisVoice) {
-        guard !AgentCall.shared.isOn else { return Toasts.shared.show("End the talk to hear a voice.") }
+        guard !AgentCall.shared.isOn, TeamCallCenter.shared.session == nil else { return Toasts.shared.show("End the call to hear a voice.") }
+        guard !iOSRecordingService.shared.hasActiveSession else { return Toasts.shared.show("Stop the recording to hear a voice.") }
         speaker.stopSpeaking(at: .immediate)
         // Its own audio, so a recording's is left alone.
         speaker.usesApplicationAudioSession = false

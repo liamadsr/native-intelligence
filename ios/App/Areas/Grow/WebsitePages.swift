@@ -20,6 +20,7 @@ struct WebsitePage: View {
                 } else {
                     numbers(kept)
                     if let change = kept.change, !later.contains(change.id) { card(change) }
+                    if let failed = kept.failed { NIFold(icon: "triangle-alert", title: "The last change didn’t work", detail: failed).padding(.top, 14) }
                     pages(kept)
                     forms(kept)
                     changed(kept)
@@ -37,7 +38,7 @@ struct WebsitePage: View {
 
     @ViewBuilder private func numbers(_ kept: KeptSite) -> some View {
         let month = Date.now.formatted(.dateTime.month(.wide))
-        let forms = "\(GrowRules.people(kept.sent)) sent \((kept.forms ?? []).count == 1 ? "the form" : "a form")"
+        let forms = "\(kept.sent.formatted()) \(kept.sent == 1 ? "form" : "forms") sent"
         if let count = visits?.visits {
             PageHeading(title: "\(count.formatted()) \(count == 1 ? "visit" : "visits")", detail: "In \(month). \(forms).", type: .big)
         } else {
@@ -87,8 +88,9 @@ struct WebsitePage: View {
 
     @ViewBuilder private func forms(_ kept: KeptSite) -> some View {
         let forms = (kept.forms ?? []).filter { $0.gone != true }
-        if !forms.isEmpty {
-            NIListHead("Forms", count: forms.count)
+        if !forms.isEmpty || kept.older != nil {
+            NIListHead("Forms", count: forms.count + (kept.older == nil ? 0 : 1))
+            if let older = kept.older { NIRow(title: older.name ?? "A form", detail: Text("\(older.thisMonth ?? 0) this month")) }
             ForEach(forms) { form in
                 let state = switch form.state {
                 case "working": "\(form.thisMonth ?? 0) this month"
@@ -96,7 +98,7 @@ struct WebsitePage: View {
                 case "stopped": "Stopped"
                 default: "Being set up"
                 }
-                NIRow(title: form.name ?? "A form", detail: Text((form.lost ?? 0) > 0 ? "\(state). \(form.lost ?? 0) didn’t arrive." : state))
+                NIRow(title: form.name ?? "A form", detail: Text((form.lost ?? 0) > 0 ? "\(state). \(form.lost ?? 0) came without an email or phone." : state))
             }
         }
     }
@@ -264,7 +266,10 @@ struct SiteChangePage: View {
                 try await NeedsYou.shared.answer(card, .accept)
                 Toasts.shared.show("On its way. It is live in a few minutes.")
                 AppRouter.shared.back()
-            } catch { Toasts.shared.show(AppAPI.words(error)) }
+            } catch {
+                Toasts.shared.show(AppAPI.words(error))
+                await load.refresh()
+            }
             busy = false
         }
     }

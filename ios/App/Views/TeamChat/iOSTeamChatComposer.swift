@@ -27,6 +27,8 @@ struct iOSTeamChatComposer: View {
     @State private var goingUp: [String] = []
     /// Taken off while still going up: they go as soon as they land.
     @State private var unwanted: [String] = []
+    /// Photos added so far: each has a name of its own, so the right one can be taken off.
+    @State private var photos = 0
     @FocusState private var focused: Bool
     @StateObject private var dictation = ChatDictationService()
     @ObservedObject private var recording = iOSRecordingService.shared
@@ -44,24 +46,15 @@ struct iOSTeamChatComposer: View {
                     .transition(.opacity)
             }
             if let problem = dictation.errorMessage { Text(problem).ni(.caption).foregroundStyle(NI.quiet).padding(.horizontal, 6) }
-            if call.isOn {
-                // During a talk with the agent its bar is here, and what is typed still goes to the channel.
-                NIDock(ask: NIAsk(placeholder: placeholder, context: context, talk: false, plus: false, submit: { words in
-                    model.draft = words
-                    guard model.canSend else { return false }
-                    model.send()
-                    return true
-                }))
-                .padding(.horizontal, -14)
-            } else {
-                iOSTeamCallBar()
-                if recording.hasActiveSession { RecordingBar() }
-                box
-            }
+            iOSTeamCallBar()
+            if recording.hasActiveSession { RecordingBar() }
+            // A talk with the agent goes on over the page; what is typed still goes to the channel.
+            if call.isOn { AgentCallStrip() }
+            box
         }
         .padding(.horizontal, 14)
         .padding(.top, 8)
-        .padding(.bottom, call.isOn ? 0 : focused ? 8 : -8)
+        .padding(.bottom, focused ? 8 : -8)
         // Its own ground: the box never sits over the messages scrolling under it.
         .background(NI.background.ignoresSafeArea(edges: .bottom))
         .animation(.easeOut(duration: 0.15), value: model.typingLine)
@@ -176,17 +169,19 @@ struct iOSTeamChatComposer: View {
                     NIIcon("mic", size: 21).foregroundStyle(dictation.isListening ? NI.recordRed : NI.foreground).frame(width: 42, height: 42)
                 }
                 .buttonStyle(.niPress)
-                .disabled(recording.hasActiveSession)
-                .opacity(recording.hasActiveSession ? 0.35 : 1)
+                .disabled(recording.hasActiveSession || call.isOn)
+                .opacity(recording.hasActiveSession || call.isOn ? 0.35 : 1)
                 .accessibilityLabel(dictation.isListening ? "Stop dictating" : "Dictate")
-                Button { dictation.stop(); call.start(about: context) } label: {
-                    HStack(spacing: 8) { NIWave(); Text("Talk").font(.ni(15, .semibold)).fixedSize() }
-                        .foregroundStyle(NI.onPrimary)
-                        .padding(.leading, 14).padding(.trailing, 17)
-                        .frame(height: 42).background(NI.primary, in: Capsule())
+                if !call.isOn {
+                    Button { dictation.stop(); call.start(about: context) } label: {
+                        HStack(spacing: 8) { NIWave(); Text("Talk").font(.ni(15, .semibold)).fixedSize() }
+                            .foregroundStyle(NI.onPrimary)
+                            .padding(.leading, 14).padding(.trailing, 17)
+                            .frame(height: 42).background(NI.primary, in: Capsule())
+                    }
+                    .buttonStyle(.niPress)
+                    .accessibilityLabel("Talk with your agent")
                 }
-                .buttonStyle(.niPress)
-                .accessibilityLabel("Talk with your agent")
             }
         }
     }
@@ -268,7 +263,8 @@ struct iOSTeamChatComposer: View {
         let scaled = Self.fitting(image, longest: 2048)
         guard let jpeg = scaled.jpegData(compressionQuality: 0.85) else { return }
         let w = Int(scaled.size.width * scaled.scale), h = Int(scaled.size.height * scaled.scale)
-        attach(jpeg, name: "Photo.jpg", type: "image/jpeg", width: w, height: h)
+        photos += 1
+        attach(jpeg, name: photos == 1 ? "Photo.jpg" : "Photo \(photos).jpg", type: "image/jpeg", width: w, height: h)
     }
 
     private func attachFile(_ url: URL) {
