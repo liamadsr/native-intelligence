@@ -106,13 +106,13 @@ export function TrackHeads({ area, project, schedule, frame, automationView, par
         <button className={`th-btn ${allMuted ? 'on mute' : ''}`} aria-pressed={allMuted} aria-label="Mute Clips" title="Mute the clips' own sound" disabled={!change}
           onClick={() => change?.(p => ({ ...p, clips: p.clips.map(clip => ({ ...clip, audio: { ...clip.audio, muted: !allMuted } })) }))}>M</button></div>
       <div className="th-meter" title={Number.isFinite(db) ? `${db.toFixed(1)} dB` : 'Silent'}><span style={{ width: `${Math.min(100, level / 1.4 * 100)}%` }} /></div>
-      {automationView ? <div className="th-row"><StudioSelect aria-label="Audio automation" title="What this track's automation line controls" value={params.audio ?? 'volume'} onChange={v => setParams({ ...params, audio: v })}>
+      {automationView ? <div className="th-row"><StudioSelect aria-label="Audio automation" title="What this row’s curve changes" value={params.audio ?? 'volume'} onChange={v => setParams({ ...params, audio: v })}>
         <option value="off">Off</option><option value="volume" data-dot={lanePoints(project, 'volume').length ? 'has automation' : undefined}>Volume</option></StudioSelect>{(params.audio ?? 'volume') !== 'off' ? <output>{value('volume')}</output> : null}</div> : null}
     </>;
     if (key.startsWith('video:')) { const lane = key.slice(6);
       return <>
         <div className="th-row"><span className={`th-chip shot-${lane.startsWith('src-') ? (project.sources?.find(item => item.id === lane)?.kind ?? 'window') : lane}`} /><span className="th-name th-layer-name" title={shotNames[lane] ?? sourceLabel(project, lane)}>{shotNames[lane] ?? sourceLabel(project, lane)}</span></div>
-        {automationView && key === firstShot ? <div className="th-row"><StudioSelect aria-label="Picture automation" title="Automates the whole picture: screen, slides and camera (a dot marks one that has automation)" value={params.video ?? 'zoom'} onChange={v => setParams({ ...params, video: v })}>
+        {automationView && key === firstShot ? <div className="th-row"><StudioSelect aria-label="Picture automation" title="The whole picture: screen, slides and camera (a dot marks one that has a curve)" value={params.video ?? 'zoom'} onChange={v => setParams({ ...params, video: v })}>
           <option value="off">Off</option>{automationParams.filter(item => item.target === 'video').map(item => <option key={item.id} value={item.id} data-dot={lanePoints(project, item.id).length ? 'has automation' : undefined}>{item.label}</option>)}</StudioSelect>
           {(params.video ?? 'zoom') !== 'off' ? <output>{value((params.video ?? 'zoom') as AutomationParam)}</output> : null}</div> : null}
       </>; }
@@ -120,10 +120,10 @@ export function TrackHeads({ area, project, schedule, frame, automationView, par
       const param = params[key] ?? 'opacity', named = trackTitle(members), title = members.length === 1 && layer.kind === 'text' ? 'Text' : named;
       return <>
         <div className="th-row"><span className="th-chip" style={{ background: layerTone[layer.kind] }} /><span className="th-name th-layer-name" title={title}>{title}</span></div>
-        {automationView ? <div className="th-row"><StudioSelect aria-label={`${title} automation`} title={members.length > 1 ? 'One curve for every layer on this track (a dot marks one that has automation)' : 'What this layer\'s automation line controls (a dot marks one that has automation)'} value={param} onChange={v => setParams({ ...params, [key]: v })}>
+        {automationView ? <div className="th-row"><StudioSelect aria-label={`${title} curve`} title={members.length > 1 ? 'One curve for everything on this row (a dot marks one that has a curve)' : 'What this layer\'s automation line controls (a dot marks one that has automation)'} value={param} onChange={v => setParams({ ...params, [key]: v })}>
           <option value="off">Off</option>{layerParams.map(item => <option key={item} value={item} data-dot={layerLanePoints(layer, item).length ? 'has automation' : undefined}>{layerParamInfo(layer, item).label}</option>)}</StudioSelect>
           {param !== 'off' ? <output>{layerParamInfo(layer, param as LayerParam).format(layerValue(layer, param as LayerParam, frame))}</output> : null}</div>
-          : <span className="th-sub">{members.length > 1 ? `${members.length} ${layerKindInfo[layer.kind].label.toLowerCase()} layers` : `${layerKindInfo[layer.kind].label} · ${layer.enter.preset} in`}{layer.automation.length ? ` · ${layer.automation.length} automated` : ''}</span>}
+          : <span className="th-sub">{members.length > 1 ? `${members.length} ${layerKindInfo[layer.kind].label.toLowerCase()} layers` : `${layerKindInfo[layer.kind].label} · ${layer.enter.preset} in`}{layer.automation.length ? ` · ${layer.automation.length} with a curve` : ''}</span>}
       </>; }
     if (key.startsWith('audiotrack:')) { const track = project.audioTracks.find(item => item.id === key.slice(11));
       return track ? <div className="th-row"><span className="th-name">{track.name}</span>

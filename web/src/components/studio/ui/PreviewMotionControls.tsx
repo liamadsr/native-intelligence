@@ -89,7 +89,7 @@ export function PreviewMotionControls({project,frame,previewWidth,selectedLayerI
    const handlers={onPointerDown:(event:React.PointerEvent<HTMLElement>)=>start(event,target,mode),onKeyDown:(event:React.KeyboardEvent)=>nudge(event,target,mode),onClick:()=>select(clip.id,target),...pointer};
    const style={...motionWindowStyle(pixel,item,previewHeight,z+10),opacity:1};
    if(layer?.kind==='frame'||layer?.kind==='text')return <div key={target} className="preview-motion-frame-hit" style={style}>
-    {(['top','right','bottom','left'] as const).map(edge=><button key={edge} className={`preview-motion-frame-edge edge-${edge}`} aria-label={`Move ${name} on preview, ${edge} edge`} title="Drag the layer edge to move it; arrows nudge" {...handlers}/>)}
+    {(['top','right','bottom','left'] as const).map(edge=><button key={edge} className={`preview-motion-frame-edge edge-${edge}`} aria-label={`Move ${name} on preview, ${edge} edge`} title="Drag the edge to move it. The arrow keys move it a little" {...handlers}/>)}
    </div>;
    return <button key={target} className="preview-motion-hit" style={style} aria-label={`${cropMode&&target===selectedLayerId?'Pan crop in':'Move'} ${name} on preview`} title={cropMode&&target===selectedLayerId?'Drag to pan source crop':'Drag to move frame; arrows nudge'} {...handlers}/>;
   })}

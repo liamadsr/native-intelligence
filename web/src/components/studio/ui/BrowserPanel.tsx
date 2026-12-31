@@ -254,7 +254,7 @@ export function BrowserPanel({ add, disabled, notify }: { add: (item: BrowserIte
           : local && !place!.available && !results ? localCard(place!, local)
           : place && !place.available && !results ? <div className="ab-empty"><p>“{place.name}” can’t be read just now.</p></div>
           : results && !results.length ? <div className="ab-empty"><p>Nothing matches “{query}”.</p></div>
-          : !results && placeId && tree[`${placeId}:`]?.length === 0 ? <div className="ab-empty"><Icon name={local || placeId === 'files' ? 'folder' : 'clip'} size={22} /><p>{local ? `“${place!.name}” is empty.` : placeId === 'files' ? 'No images, video or sound in the workspace’s files yet.' : 'Nothing in the Studio library yet. Drop footage, stills or sound onto the editor to add them.'}</p></div>
+          : !results && placeId && tree[`${placeId}:`]?.length === 0 ? <div className="ab-empty"><Icon name={local || placeId === 'files' ? 'folder' : 'clip'} size={22} /><p>{local ? `“${place!.name}” is empty.` : placeId === 'files' ? 'No images, video or sound in the workspace’s files yet.' : 'Nothing in the Studio library yet. Drop footage, stills or sound anywhere on the video to add them.'}</p></div>
           : <>{rows.map(row => {
             if ('note' in row) return <div key={row.key} className="ab-cut" style={{ paddingLeft: 22 + row.depth * 14 }}>{row.note}</div>;
             const { entry: e, depth } = row, owner = e.placeId ?? placeId!, isSel = !!selected && selected.path === e.path && selected.placeId === e.placeId;

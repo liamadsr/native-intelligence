@@ -8,8 +8,9 @@ import type { InspectorTab } from './Inspector';
  *   scene, cast     the scene or the cast member picked
  *   settings        the Timeline's settings: of the picked thing, else the tab last used (⌥⌘0)
  *   media           the Timeline's own files (⌥⌘B)
+ *   tool            a check's results or the product's screens, drawn by the Timeline (./SideTool.tsx)
  */
-export type StudioPanel = 'details' | 'cost' | 'scene' | 'cast' | 'settings' | 'media';
+export type StudioPanel = 'details' | 'cost' | 'scene' | 'cast' | 'settings' | 'media' | 'tool';
 
 /** The settings' tabs in their order, and every tab by its name. Zoom has no chip: a picked zoom opens it. */
 export const panelTabs = ['background', 'clip', 'motion', 'presenter', 'audio', 'cursor', 'transcript'] as const satisfies readonly InspectorTab[];

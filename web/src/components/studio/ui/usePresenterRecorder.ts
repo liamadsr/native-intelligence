@@ -20,24 +20,24 @@ export function usePresenterRecorder({projectId,readProject,getPlayer,setLock,at
    const {asset}=await importPresenter<{asset:EditorAsset;rawSha256:string;rawBytes:number}>(blob,`${source.name}.${extension}`);
    const measured=Math.min(source.duration,source.maxFrame+1);
    const applied=measured>1&&attach(asset,source.projectId,source.signature,measured);
-   if(!applied){retain(asset);notify(measured<=1?'The presenter recording was kept, but the walkthrough did not play far enough to attach it.':'The presenter recording was kept. The video changed, so it was not attached automatically.',true);}
-   else notify(measured<source.duration?'Presenter added for the recorded portion of the walkthrough.':'Presenter added across the walkthrough.');
+   if(!applied){retain(asset);notify(measured<=1?'Your camera recording was kept, but the video didn’t play far enough to add it.':'Your camera recording was kept. The video changed in the meantime, so it wasn’t added on its own.',true);}
+   else notify(measured<source.duration?'Your camera was added for the part you recorded.':'Your camera was added to the whole video.');
    raw.current=null;context.current=null;deviceOwner.current=null;setPartial(measured<source.duration?'Part of the recording was kept':'Recording complete');clearRawUrl();setError(null);update('idle');
-  }catch(e){setError(`Presenter video could not be imported: ${failure(e)}. The raw recording remains available to retry or download.`);update('error');}finally{setLock(false);}
+  }catch(e){setError(`Your camera recording couldn’t be added: ${failure(e)}. The recording is still here: try again, or download it.`);update('error');}finally{setLock(false);}
  },[attach,retain,notify,setLock,rawUrl]);
  const stop=useCallback((reason='Stopped')=>{if(phaseRef.current!=='recording')return;update('finalizing');clearTimers();getPlayer()?.pause();const source=context.current;if(source){source.maxFrame=Math.max(source.maxFrame,getPlayer()?.getCurrentFrame()??0);setPartial(reason);}try{recorder.current?.stop();}catch(e){setError(`Recording stopped unexpectedly: ${failure(e)}`);update('error');setLock(false);}stopTracks();},[getPlayer,setLock]);
  const prepare=useCallback(async()=>{if(phaseRef.current!=='idle'&&phaseRef.current!=='error'||raw.current)return;const project=readProject();if(!project)return;const request=++deviceRequest.current;deviceOwner.current=project.id;setError(null);setPartial(null);update('requesting');try{
    if(!navigator.mediaDevices?.getUserMedia||typeof MediaRecorder==='undefined')throw new Error('Webcam and microphone recording is unavailable in this browser. Import a presenter video instead.');
    const acquired=await navigator.mediaDevices.getUserMedia({video:true,audio:true});
    if(!mounted.current||request!==deviceRequest.current||readProject()?.id!==project.id||(phaseRef.current as Phase)!=='requesting'){for(const track of acquired.getTracks())track.stop();return;}
-   if(!acquired.getVideoTracks().length||!acquired.getAudioTracks().length){for(const track of acquired.getTracks())track.stop();throw new Error('A webcam and microphone are both required for presenter recording.');}
+   if(!acquired.getVideoTracks().length||!acquired.getAudioTracks().length){for(const track of acquired.getTracks())track.stop();throw new Error('Recording yourself needs a camera and a microphone.');}
    stream.current=acquired;if(video.current){video.current.srcObject=acquired;void video.current.play().catch(()=>{});}update('ready');
   }catch(e){if(!mounted.current||request!==deviceRequest.current)return;setError(`Camera or microphone could not start: ${failure(e)}`);update('error');stopTracks();}
  },[readProject]);
  const cancel=useCallback(()=>{if(phaseRef.current==='recording'){stop('Stopped early');return;}deviceRequest.current++;deviceOwner.current=null;context.current=null;clearTimers();stopTracks();setLock(false);update('idle');},[setLock,stop]);
  const begin=useCallback(()=>{if(phaseRef.current!=='ready'||!stream.current)return;const project=readProject();if(!project)return;const baseline=JSON.stringify(project);context.current={projectId:project.id,signature:baseline,duration:projectDuration(project),maxFrame:0,progressAt:0,startedAt:0,name:`Presenter-${new Date().toISOString().replace(/[:.]/g,'-')}`};setLock(true);update('countdown');setCountdown(3);
    const tick=(remaining:number)=>{if(phaseRef.current!=='countdown')return;if(remaining>0){setCountdown(remaining);countTimer.current=setTimeout(()=>tick(remaining-1),1000);return;}
-    const source=context.current,latest=readProject();if(!source||!latest||latest.id!==source.projectId||JSON.stringify(latest)!==source.signature){setError('The edit changed during countdown. Start presenter recording again.');cancel();return;}
+    const source=context.current,latest=readProject();if(!source||!latest||latest.id!==source.projectId||JSON.stringify(latest)!==source.signature){setError('The edit changed during countdown. Start recording again.');cancel();return;}
     try{const formats=['video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm','video/mp4'];const mimeType=formats.find(value=>MediaRecorder.isTypeSupported(value));const media=new MediaRecorder(stream.current!,mimeType?{mimeType}:undefined);recorder.current=media;chunks.current=[];
       media.ondataavailable=event=>{if(event.data.size)chunks.current.push(event.data);};
       media.onerror=event=>{setError(`Webcam recording failed: ${String(event)}`);stop('Interrupted');};

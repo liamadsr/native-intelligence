@@ -48,7 +48,7 @@ describe('the presenter', () => {
   })
 
   it('says where the deck is presented, and warns when a whole-screen share would show it', () => {
-    expect(slidesWhere('desktop', false, false, false).text).toMatch(/Optional/)
+    expect(slidesWhere('desktop', false, false, false).text).toMatch(/To present/)
     expect(slidesWhere('desktop', true, false, false).text).toMatch(/Choose a deck/)
     expect(slidesWhere('desktop', true, true, false).text).toMatch(/floating control/)
     expect(slidesWhere('browser', true, true, true)).toMatchObject({ warn: true })

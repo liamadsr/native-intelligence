@@ -17,7 +17,7 @@ describe('plainStep', () => {
     expect(plainStep('Downloading Microphone.webm')).toBe('Preparing the sound')
     expect(plainStep('Microphone.webm has sound and no picture: importing it as audio, encoded as AAC into an .m4a')).toBe('Preparing the sound')
     expect(plainStep('Storing assets/abc.mp4 (12.3 MB)')).toBe('Almost done')
-    expect(plainStep('Waiting for the Studio worker')).toBe('Waiting for the Studio to start')
+    expect(plainStep('Waiting for the Studio worker')).toBe('Waiting to start')
     expect(plainStep('Putting your recording together')).toBe('Putting your recording together')
     expect(plainStep('ffmpeg exited with code 0 after 41 frames')).toBe('Preparing your recording')
     expect(plainStep(undefined)).toBe('Preparing your recording')

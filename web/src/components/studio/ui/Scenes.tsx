@@ -88,6 +88,7 @@ export function ScenesPage({ project, change, frame, duration, disabled, view, s
   const go = (to: number) => { const next = beats[Math.max(0, Math.min(beats.length - 1, to))]; if (!next) return; select([next.id]); list.current?.querySelector<HTMLElement>(`[data-scene="${CSS.escape(next.id)}"]`)?.focus(); };
   const key = (event: React.KeyboardEvent, beat: Beat, index: number) => {
     if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); event.stopPropagation(); pick(beat.id, event.shiftKey); return; }
+    if (event.key === 'Escape' && selected.length) { event.preventDefault(); event.stopPropagation(); select([]); return; }
     if (event.metaKey || event.ctrlKey) return;
     const columns = view === 'script' ? 1 : Math.max(1, getComputedStyle(list.current!).gridTemplateColumns.split(' ').length), step = { ArrowRight: view === 'script' ? 0 : 1, ArrowLeft: view === 'script' ? 0 : -1, ArrowDown: columns, ArrowUp: -columns }[event.key];
     if (!step) return; event.preventDefault(); event.stopPropagation();

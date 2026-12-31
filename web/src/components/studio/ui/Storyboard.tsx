@@ -52,7 +52,7 @@ export function StoryboardLane({ project, duration, disabled, selected, select, 
   const fromScript = async () => { if (!change) return; setBusy(true); try { await startFromScript(project, change, frame, duration); } finally { setBusy(false); } };
   const addBeat = () => { if (change) addBeatAt(change, frame, duration, fps); };
   return <div data-head="storyboard" className="storyboard-lane" role="group" aria-label="Storyboard track: the video's beats">
-    {!beats.length ? <span className="storyboard-empty">{change ? <><button disabled={disabled || busy} onClick={() => void fromScript()}>Start from the script</button><button disabled={disabled} onClick={addBeat}><Icon name="plus" size={14}/>Beat at playhead</button><small>Beats are the video's plan: words, which camera, what's on screen. Record into them.</small></> : 'No storyboard'}</span> : null}
+    {!beats.length ? <span className="storyboard-empty">{change ? <><button disabled={disabled || busy} onClick={() => void fromScript()}>Start from the script</button><button disabled={disabled} onClick={addBeat}><Icon name="plus" size={14}/>Scene here</button><small>Scenes are the video’s plan: the words, which camera, what’s on screen. Record into them.</small></> : 'No scenes'}</span> : null}
     {beats.map((beat, index) => { const on = selected.includes(beat.id), placeholder = isPlaceholder(beat), budget = wordBudget(beat, fps);
       return <button key={beat.id} className={`beat-block status-${beat.status} ${placeholder ? 'placeholder' : ''} ${on ? 'selected' : ''}`} disabled={disabled}
         style={{ left: `${beat.startFrame / duration * 100}%`, width: `${beat.durationFrames / duration * 100}%`, ['--beat-tone' as string]: sourceTone(beat.source) }}

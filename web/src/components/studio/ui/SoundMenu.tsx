@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Icon } from './icons';
 import { request } from './client';
+import { SideTool } from './SideTool';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 
 /** Sound kinds a person can drop at the playhead (earshot kit roles of the launch preset). */
@@ -13,13 +14,15 @@ const kinds: { id: string; label: string; help: string }[] = [
   { id: 'click', label: 'Click', help: 'A real-sounding mouse/trackpad click' },
   { id: 'click.confirm', label: 'Ding', help: 'Notification ding' },
   { id: 'tick', label: 'Tick', help: 'Airy tiny tick' },
-  { id: 'riser', label: 'Riser', help: 'Short dark riser leading into the playhead' },
-  { id: 'swell', label: 'Reverse swell', help: 'Swells into the playhead' },
+  { id: 'riser', label: 'Riser', help: 'Short dark riser leading up to here' },
+  { id: 'swell', label: 'Reverse swell', help: 'Swells up to here' },
   { id: 'bell', label: 'Bell', help: 'Glockenspiel note: logo, success' },
   { id: 'snap', label: 'Shutter', help: 'Camera shutter: snap zooms, screenshots' },
 ];
 
 type Job = { id: string; status: string; progress: number; logs: string[]; error?: string; result?: Record<string, any> };
+/** The check's verdict, in plain words. */
+const SOUNDS: Record<string, string> = { 'launch-grade': 'Ready to publish', close: 'Nearly there', 'needs-work': 'Needs work' };
 export type ListenReport = { critique?: { verdict?: string; score?: number; text?: string }; timeline?: { summary?: string; text?: string }; sheet?: { png?: string }; folder?: string };
 
 /** Sound — the automatic sound pass, single sounds at the playhead, and earshot listening to the mix. */
@@ -47,11 +50,10 @@ export function SoundMenu({ projectId, at, disabled, notify, listenAsk = 0 }: { 
       <DropdownMenuContent align="start" side="top" className="w-72"><DropdownMenuItem title="A sound for every entrance, transition and click. Replaces the ones added this way before" onSelect={() => void pass()}>Add sounds to the whole video</DropdownMenuItem><DropdownMenuItem onSelect={() => void listen()}>Listen and check</DropdownMenuItem>
         <DropdownMenuSeparator /><DropdownMenuLabel>One sound, here</DropdownMenuLabel><div className="flex flex-wrap gap-1 px-1.5 pb-1.5">{kinds.map(kind => <DropdownMenuItem key={kind.id} title={kind.help} className="h-7 rounded-full border border-border px-2.5 text-[12.5px]" onSelect={() => void one(kind.id, kind.label)}>{kind.label}</DropdownMenuItem>)}</div></DropdownMenuContent></DropdownMenu>
     {busy ? <span className="sound-busy" title={busy.note}>{busy.note}</span> : null}
-    {report ? <div className="listen-report" role="dialog" aria-label="How it sounds">
-      <header><b>How it sounds</b>{report.critique?.verdict ? <span className={`verdict v-${report.critique.verdict.replace(/\W+/g, '-')}`}>{report.critique.verdict}</span> : null}<button onClick={() => setReport(null)} aria-label="Close" title="Close"><Icon name="close"/></button></header>
-      {report.sheet?.png && report.folder ? <img src={`/api/account/studio/listen/${encodeURIComponent(report.folder.split('/').pop()!)}/sheet.png`} alt="Annotated listening sheet: events, spectrogram, loudness, sync markers" /> : null}
-      {report.critique?.text ? <pre>{report.critique.text}</pre> : null}
-      {report.timeline?.text ? <details><summary>Listening transcript</summary><pre>{report.timeline.text}</pre></details> : null}
-    </div> : null}
+    {report ? <SideTool id="sound" title="How it sounds" detail={report.critique?.verdict ? SOUNDS[report.critique.verdict.replace(/\W+/g, '-')] ?? report.critique.verdict : undefined} onClosed={() => setReport(null)}>
+      {report.critique?.text ? <p className="sx-t sx-say">{report.critique.text}</p> : <p className="sx-s">It found nothing to say about the sound.</p>}
+      {report.sheet?.png && report.folder ? <img src={`/api/account/studio/listen/${encodeURIComponent(report.folder.split('/').pop()!)}/sheet.png`} alt="The sound over time: what is heard, and how loud it is" /> : null}
+      {report.timeline?.text ? <details className="sx-fold"><summary>Everything it heard</summary><pre>{report.timeline.text}</pre></details> : null}
+    </SideTool> : null}
   </div>;
 }

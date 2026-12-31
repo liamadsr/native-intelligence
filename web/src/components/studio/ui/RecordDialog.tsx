@@ -352,7 +352,7 @@ type DeckSummary = { id: string; name: string; pageAssetIds: string[]; createdAt
 const STUDIO = '/api/account/studio';
 /** What the deck importer takes; a Keynote file is turned away before it is uploaded. */
 const DECK_TYPES = '.pdf,.pptx,.ppt,.odp,.key,application/pdf';
-const KEYNOTE = 'Keynote decks can’t be read here. Export it as PDF from Keynote (File › Export To › PDF) and import that.';
+const KEYNOTE = 'Keynote decks can’t be read here. Export it as PDF from Keynote (File › Export To › PDF) and add that.';
 /** What the picker for a deck on this computer offers. */
 const LOCAL_DECK_TYPES = '.pdf,application/pdf';
 
@@ -421,7 +421,7 @@ export function useDecks(on: boolean, deckId: string) {
       const answer = await importSlides<{ deck?: DeckSummary }>(file);
       await refresh();
       return answer.deck?.id ?? null;
-    } catch (cause) { setError(cause instanceof Error ? cause.message : 'That deck could not be imported.'); return null; }
+    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Those slides couldn’t be added.'); return null; }
     finally { setImporting(false); }
   };
   return { decks, chosen, error, importing, importDeck, local, reading, openLocal };
@@ -594,7 +594,7 @@ function Setup(props: Props & Extra & { script: boolean; setScript: (on: boolean
               </StudioSelect>
               <div className="rd-ask"><button type="button" className="sx-b is-sm" disabled={busy} onClick={() => localDeckFile.current?.click()}>
                 {decks.reading ? (decks.reading.total ? `Reading the deck… ${decks.reading.done} of ${decks.reading.total}` : 'Reading the deck…') : 'Open a PDF from this computer'}</button>
-              <button type="button" className="sx-b is-sm" disabled={busy} onClick={() => deckFile.current?.click()}>{decks.importing ? 'Importing the deck…' : 'Import a deck (PDF or PowerPoint)'}</button></div>
+              <button type="button" className="sx-b is-sm" disabled={busy} onClick={() => deckFile.current?.click()}>{decks.importing ? 'Adding the slides…' : 'Add slides (PDF or PowerPoint)'}</button></div>
               <input ref={localDeckFile} type="file" hidden accept={LOCAL_DECK_TYPES} aria-label="Slide deck on this computer" onChange={event => { const file = event.target.files?.[0]; event.target.value = '';
                 if (file) void decks.openLocal(file).then(id => { if (id) setPrefs({ deckId: id }); }); }} />
               <input ref={deckFile} type="file" hidden accept={DECK_TYPES} aria-label="Slide deck file" onChange={event => { const file = event.target.files?.[0]; event.target.value = '';
