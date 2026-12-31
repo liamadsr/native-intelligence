@@ -194,8 +194,8 @@ pub async fn local_agent_start(
 /// no, or no answer within 2 minutes). `allow: false` takes the yes away
 /// with no confirm, stops that agent's running background jobs, and answers
 /// `"confirmed"`. Errors (strings): a worker whose registry entry isn't
-/// `backgroundJobs: true`, one not offered on this computer (not allowed in the
-/// tray, CLI missing, or Native Intelligence's model not chosen), local
+/// `backgroundJobs: true`, one not offered on this computer (CLI missing, or
+/// Native Intelligence's model not chosen), local
 /// agents off, or another such confirm already up.
 #[tauri::command]
 pub async fn local_agent_background_request(
