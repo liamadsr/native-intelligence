@@ -109,9 +109,9 @@ describe('the agent picker', () => {
   })
 
   it('on that Mac, what it offers right now; anywhere else, what it last told the server', () => {
-    const live = { deviceId: 'dev-studio', workers: [{ id: 'codex', label: 'Codex' }] }
+    const live = { deviceId: 'dev-studio', workers: [{ id: 'codex', label: 'Codex' }], off: false }
     expect(codeAgentSections(STUDIO, live).yours.map((o) => o.id)).toEqual(['codex'])
-    expect(codeAgentSections(STUDIO, { deviceId: 'dev-other', workers: [] }).yours.map((o) => o.id)).toEqual(['claude-code'])
+    expect(codeAgentSections(STUDIO, { deviceId: 'dev-other', workers: [], off: false }).yours.map((o) => o.id)).toEqual(['claude-code'])
   })
 
   it('nothing known about the Mac: every known agent needs connection', () => {
