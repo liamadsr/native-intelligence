@@ -9,11 +9,16 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Input } from '@/components/ui/input'
 import { writeInChat } from '@/lib/chat/ask-in-chat'
 import { openExternalUrl } from '@/lib/open-external'
+import { dayOf, money, type BuyView } from '@/lib/sites/buy/types'
 import type { DomainAction, DomainLink, DomainView } from '@/lib/sites/own/types'
 import type { SiteView } from '@/lib/sites/view-types'
 import { toast } from '@/lib/toast'
 import { cn } from '@/lib/utils'
-import { OnlineDot, Pill } from './parts'
+import { BuyPage, Registering } from './buy/buy'
+import { FindName, HaveOne } from './buy/find'
+import { HeldAsk, HeldCard, HeldPage } from './buy/held'
+import { callAddress } from './buy/use-address'
+import { NoteCard, OnlineDot, Pill } from './parts'
 
 type Site = NonNullable<SiteView['site']>
 type Act = (a: DomainAction) => Promise<boolean>
@@ -110,8 +115,8 @@ function Links({ links, pages, canChange, busy, act }: { links: DomainLink[]; pa
 }
 
 /** Giving an address they bought somewhere. */
-function Give({ busy, act }: { busy: boolean; act: Act }) {
-  const [name, setName] = React.useState('')
+function Give({ busy, act, start = '' }: { busy: boolean; act: Act; start?: string }) {
+  const [name, setName] = React.useState(start)
   return (
     <section aria-label="Your own address" className="rounded-3xl border border-foreground/[0.1] px-[22px] py-[18px] max-md:px-4">
       <h2 className="text-base font-medium leading-6">Use an address you own</h2>
@@ -283,11 +288,89 @@ function Own({ d, site, canChange, busy, act }: { d: DomainView; site: Site; can
   )
 }
 
-export function SiteAddress({ site, domain, canChange, busy, act, onFree }: { site: Site; domain: DomainView | null; canChange: boolean; busy: boolean; act: Act; onFree: () => void }) {
-  return (
-    <div data-site-address={domain?.state ?? 'free'} className="flex flex-col gap-3.5 px-[22px] pb-6 pt-2.5 max-md:px-4">
-      <Card label="Your free address" name={site.host} right={<><OnlineDot>Online</OnlineDot>{canChange && <Pill size="sm" variant="secondary" onClick={onFree}>Change</Pill>}</>} />
-      {domain ? <Own key={domain.host} d={domain} site={site} canChange={canChange} busy={busy} act={act} /> : canChange && <Give busy={busy} act={act} />}
-    </div>
+/** Where they are in finding, buying and keeping an address. Null: the tab itself. */
+export type AddressPlace = { on: 'names'; text: string } | { on: 'connect'; name: string } | { on: 'buy'; name: string } | { on: 'held' } | null
+export const placeTitle = (at: NonNullable<AddressPlace>): string => ({ names: 'Find a name', connect: 'Connect an address', buy: 'Buy your address', held: 'Address' })[at.on]
+
+export interface SiteAddressProps {
+  view: SiteView
+  site: Site
+  busy: boolean
+  act: Act
+  onFree: () => void
+  at: AddressPlace
+  onPlace: (at: AddressPlace) => void
+  onBuyView: (v: BuyView) => void
+  onPlans: () => void
+  inFront: boolean
+}
+
+const ENDED: Record<string, (name: string, price: string) => string> = {
+  taken: () => 'Somebody just registered that name. You haven’t paid anything.',
+  refused: (_, price) => `name.com couldn’t register it. The ${price} hold is off your card.`,
+  silent: (_, price) => `name.com didn’t answer, so the ${price} hold is off your card.`,
+}
+
+export function SiteAddress({ view, site, busy, act, onFree, at, onPlace, onBuyView, onPlans, inFront }: SiteAddressProps) {
+  const { domain, canChange, buy } = view
+  const { held, order } = buy
+  const live = site.status === 'online'
+  const seen = (id: string) => void callAddress<BuyView>({ do: 'seen', id }).then((out) => out.ok && onBuyView(out.value))
+  const mine = !!held && domain?.host === `www.${held.name}`
+  const running = order && order.state !== 'failed' && order.state !== 'done' ? order : null
+  const heldProps = held && { held, domain: mine ? domain : null, free: site.host, canChange, inFront, onView: onBuyView, onPlans }
+  const box = (state: string, children: React.ReactNode) => <div data-site-address={state} className="flex flex-col gap-3.5 px-[22px] pb-6 pt-2.5 max-md:px-4">{children}</div>
+
+  if (canChange && at?.on === 'held' && heldProps) return box('held', <HeldPage {...heldProps} />)
+  if (canChange && live && at?.on === 'connect' && !domain) return box('connect', <Give busy={busy} act={act} start={at.name} />)
+  if (canChange && live && buy.open && !running && !held) {
+    if (at?.on === 'names') return box('names', <FindName key={at.text} start={at.text} onChoose={(name) => onPlace({ on: 'buy', name })} onMine={(name) => onPlace({ on: 'connect', name })} />)
+    if (at?.on === 'buy')
+      return box(
+        'buy',
+        <BuyPage
+          key={at.name}
+          name={at.name}
+          inFront={inFront}
+          onLeave={() => { if (order?.state === 'failed') seen(order.id); onPlace(null) }}
+          onNames={() => onPlace({ on: 'names', text: at.name.slice(0, at.name.indexOf('.')) })}
+          onPlans={onPlans}
+          onView={onBuyView}
+          ended={order?.state === 'failed' && order.name === at.name ? order.why : null}
+        />,
+      )
+  }
+
+  const settingUp = held && mine && domain!.state === 'waiting' && held.fresh
+  return box(
+    running ? 'registering' : held ? 'held' : (domain?.state ?? 'free'),
+    <>
+      {running && <Registering order={running} at={1} free={site.host} watched={inFront} />}
+      {heldProps && <HeldAsk {...heldProps} />}
+      {held && canChange && view.needsPlan && !held.leavingUntil && (
+        <NoteCard title="Your address is still yours" actions={<Pill onClick={() => onPlace({ on: 'held' })}>Open it</Pill>}>
+          {held.name} is paid until {dayOf(held.expiresAt, true)}. {held.renew ? 'It keeps renewing on your card. ' : ''}You can move it to another company.
+        </NoteCard>
+      )}
+      {settingUp && <Registering order={{ name: held.name, cents: held.receipt?.cents ?? held.renewCents }} at={domain!.lines.every((l) => l.ok) ? 3 : 2} free={site.host} watched={inFront} />}
+      {!running && order?.state === 'failed' && order.why && (
+        <NoteCard warn title={`${order.name} isn’t yours yet`} actions={<><Pill onClick={() => onPlace({ on: 'buy', name: order.name })}>Look at it again</Pill><Pill variant="secondary" onClick={() => seen(order.id)}>Got it</Pill></>}>
+          {ENDED[order.why]?.(order.name, money(order.cents)) ?? 'Your card didn’t go through. You haven’t bought anything, and nothing was charged.'}
+        </NoteCard>
+      )}
+      {held && !settingUp && <HeldCard held={held} domain={mine ? domain : null} canChange={canChange} onOpen={() => onPlace({ on: 'held' })} />}
+      <Card label="Your free address" name={site.host} right={<>{!live ? <span className="text-muted-foreground">Closed for now</span> : domain?.state === 'on' ? <span className="flex items-center gap-2"><span aria-hidden className="size-2 rounded-full bg-foreground/60" />Sends people on</span> : <OnlineDot>Online</OnlineDot>}{canChange && <Pill size="sm" variant="secondary" onClick={onFree}>Change</Pill>}</>} />
+      {domain && !mine ? (
+        <Own key={domain.host} d={domain} site={site} canChange={canChange} busy={busy} act={act} />
+      ) : !held && !running && !domain && canChange && live && (buy.open ? (
+        <section aria-label="Your own address" className="rounded-3xl border border-foreground/[0.1] px-[22px] py-[18px] max-md:px-4">
+          <h2 className="text-base font-medium leading-6">Your own address</h2>
+          <p className="mb-3 text-sm leading-[21px]">Buy one here, or use one you already have.</p>
+          <FindName few onMore={(text) => onPlace({ on: 'names', text })} onChoose={(name) => onPlace({ on: 'buy', name })} onMine={(name) => onPlace({ on: 'connect', name })}>
+            <HaveOne onConnect={() => onPlace({ on: 'connect', name: '' })} />
+          </FindName>
+        </section>
+      ) : <Give busy={busy} act={act} />)}
+    </>,
   )
 }

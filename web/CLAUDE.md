@@ -152,6 +152,21 @@ lines there, and we look until those are right. Three rules:
 - **The free address always works**: it sends people on while their own one does, and is the website
   again when it stops.
 
+They can also buy an address (`src/lib/sites/buy`, migration 759), sold through name.com
+(`SITES_SELLER`; empty: nothing is sold in production, and a made-up seller answers on your machine).
+Five rules:
+
+- **Only the button buys.** `press` in `order.ts` has one caller, the signed-in page's route, which
+  refuses device tokens and anything that isn't a browser on our own page. No tool, text or card buys,
+  renews or turns renewal on; a test holds that.
+- **Nobody pays for something they didn't get.** The name and both prices are looked at once more at the
+  press, the card is only held, and the money is taken after the name is registered. No answer isn't a no:
+  look whether it is ours before ending an order or asking again.
+- **A yes is for one price.** A renewal that costs more waits for a new one.
+- **It's the customer's.** Registered in their name, and stopping the plan, the website or the account
+  never takes it away. Rows stay for years.
+- **The owner's address, phone and email go to the seller only**: never to a model, a log or an error.
+
 A new site can be made from the one a business has (`src/lib/sites/old`, migration 757): look, read
 at most 50 pages, show what was found, make. It only reads public pages, keeps to robots.txt, and
 leaves a site alone that keeps programs out. Three more rules:

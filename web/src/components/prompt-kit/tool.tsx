@@ -125,6 +125,8 @@ const TOOL_LABELS: Record<string, string> = {
   choose_from_old_website: 'Choose what comes over',
   make_website_from_old: 'Make your new website',
   use_own_website_address: 'Use your own address',
+  find_website_address: 'Look for an address',
+  stop_renewing_website_address: 'Stop renewing your address',
   change_my_website: 'Change your website',
   restore_my_website: 'Bring back an earlier version',
   create_website_photo_link: 'Make a photo link',

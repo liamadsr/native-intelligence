@@ -1,5 +1,6 @@
 /** What the Website page reads (GET /api/account/my-website). Client-safe. */
 import type { OldAction, OldView } from './old/types'
+import type { BuyView } from './buy/types'
 import type { DomainAction, DomainView } from './own/types'
 import type { LookId, MakingStep, SafetyStop, SaidYes, SiteStatus } from './types'
 
@@ -18,6 +19,8 @@ export interface SiteView {
   from: { host: string; url: string; frame: boolean; proven: boolean } | null
   /** An address of their own, once they gave one. */
   domain: DomainView | null
+  /** Buying one here, and the one they bought. */
+  buy: BuyView
   site: {
     id: string
     status: SiteStatus

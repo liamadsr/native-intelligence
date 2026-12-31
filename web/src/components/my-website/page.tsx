@@ -23,7 +23,7 @@ import type { OldAction } from '@/lib/sites/old/types'
 import type { SiteAction, SiteVersionView, SiteView } from '@/lib/sites/view-types'
 import { toast } from '@/lib/toast'
 import { cn } from '@/lib/utils'
-import { SiteAddress } from './address'
+import { placeTitle, SiteAddress, type AddressPlace } from './address'
 import { BesideOld, useWent, WhereItWent } from './beside'
 import { BringIn, ProveIt } from './bring'
 import { AskCard, NoteCard, OnlineDot, PagePicker, Pill, ScreenSwitch, clock } from './parts'
@@ -241,13 +241,15 @@ function AddressDialog({ site, open, onOpenChange, act }: { site: Site; open: bo
 const ICON = cn('grid size-6 shrink-0 place-items-center', CARD_HEADER_ICON_BUTTON)
 
 export function MyWebsitePage({ inFront, tab, onTab, onLeads, onPlans }: MyWebsitePageProps) {
-  const { view, failed, busy, act, reload, sendFiles } = useMyWebsite(inFront)
+  const { view, putBuy, failed, busy, act, reload, sendFiles } = useMyWebsite(inFront)
   const [slug, setSlug] = React.useState('')
   const [screen, setScreen] = React.useState<Screen>('computer')
   const [looking, setLooking] = React.useState<SiteVersionView | null>(null)
   const [dialog, setDialog] = React.useState<'photos' | 'address' | 'offline' | null>(null)
   /** Bringing in the old website, over the page: null until they open or leave it, and then what is waiting decides. */
   const [bringing, setBringing] = React.useState<boolean | null>(null)
+  /** In finding, buying or keeping an address, over its tab. */
+  const [atPlace, setPlace] = React.useState<AddressPlace>(null)
   const box = React.useRef<HTMLDivElement>(null)
   const [narrow, setNarrow] = React.useState(false)
   React.useLayoutEffect(() => {
@@ -259,6 +261,13 @@ export function MyWebsitePage({ inFront, tab, onTab, onLeads, onPlans }: MyWebsi
   }, [])
 
   const site = view?.site ?? null
+  // Bought, under way or connected: the tab itself says how it goes.
+  const buying = view?.buy
+  const over = !!buying && ((atPlace?.on === 'buy' && (!!buying.held || buying.order?.state === 'holding' || buying.order?.state === 'registering')) || (atPlace?.on === 'connect' && !!view?.domain) || (atPlace?.on === 'held' && !buying.held))
+  const place = over ? null : atPlace
+  React.useEffect(() => {
+    if (over) setPlace(null)
+  }, [over])
   const pages = site?.pages ?? []
   const page = looking || pages.some((p) => p.slug === slug) ? slug : ''
   const at = looking ? `version=${looking.id}` : `v=${site?.draftHash ?? ''}`
@@ -306,7 +315,8 @@ export function MyWebsitePage({ inFront, tab, onTab, onLeads, onPlans }: MyWebsi
   } else {
     const live = site.status === 'online'
     const versions = tab === 'versions' && live && !looking
-    const address = tab === 'address' && live && !looking
+    // An address they bought stays in reach while the website is offline.
+    const address = tab === 'address' && (live || !!view.buy.held) && !looking
     const asks = !looking && !versions && <Asks view={view} site={site} act={act} busy={busy} inFront={inFront} compact={narrow} onPlans={onPlans} />
     const late = site.late && !looking && !versions && <LateNote late={site.late} onLeads={onLeads} />
     const preview = !pages.length ? (
@@ -333,11 +343,11 @@ export function MyWebsitePage({ inFront, tab, onTab, onLeads, onPlans }: MyWebsi
     )
     body = (
       <>
-        {live && (
+        {(live || view.buy.held) && !(address && place) && (
           <DetailTabs
             label="Website"
             value={versions ? 'versions' : address ? 'address' : 'pages'}
-            tabs={[{ id: 'pages' as Tab, label: 'Pages' }, { id: 'address' as Tab, label: 'Address' }, { id: 'versions' as Tab, label: 'Versions' }]}
+            tabs={[{ id: 'pages' as Tab, label: 'Pages' }, { id: 'address' as Tab, label: 'Address' }, ...(live ? [{ id: 'versions' as Tab, label: 'Versions' }] : [])]}
             onChange={(t) => {
               setLooking(null)
               onTab(t)
@@ -345,7 +355,7 @@ export function MyWebsitePage({ inFront, tab, onTab, onLeads, onPlans }: MyWebsi
           />
         )}
         {address ? (
-          <SiteAddress site={site} domain={view.domain} canChange={view.canChange} busy={busy === 'domain'} act={(domain) => act({ action: 'domain', domain })} onFree={() => setDialog('address')} />
+          <SiteAddress view={view} site={site} busy={busy === 'domain'} act={(domain) => act({ action: 'domain', domain })} onFree={() => setDialog('address')} at={place} onPlace={setPlace} onBuyView={putBuy} onPlans={onPlans} inFront={inFront} />
         ) : versions ? (
           <SiteVersions
             stamp={`${site.draftHash}${busy}`}
@@ -385,7 +395,12 @@ export function MyWebsitePage({ inFront, tab, onTab, onLeads, onPlans }: MyWebsi
           <span className="truncate text-[13px] text-muted-foreground">Bring in your website</span>
         </CardHeaderTrail>
       )}
-      {site && pages.length > 0 && !inBring && (
+      {place && tab === 'address' && !inBring && (
+        <CardHeaderTrail onBack={() => setPlace(null)} backLabel="Back to your address">
+          <span className="truncate text-[13px] text-muted-foreground">{placeTitle(place)}</span>
+        </CardHeaderTrail>
+      )}
+      {site && pages.length > 0 && !inBring && !(place && tab === 'address') && (
         <CardHeaderSlot side="right">
           <div className="flex items-center gap-1">
             {site.status === 'online' && (

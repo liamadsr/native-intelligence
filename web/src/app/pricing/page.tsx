@@ -7,6 +7,7 @@ import { PageLayout, type Section } from '@/components/page-layout'
 import { appUrl } from '@/lib/app-url'
 import { openSignupOn } from '@/lib/billing/free-account.server'
 import { basePlan, choosePlanHref, fromPrice, paidPlans, type Plan, type PlansData } from '@/lib/billing/plans'
+import { seller } from '@/lib/sites/buy/seller'
 import { getPlans } from '@/lib/billing/plans.server'
 
 // Rendered when asked for: the plans are rows an admin changes with no release (lib/billing/plans.server.ts).
@@ -131,6 +132,8 @@ export default async function PricingPage() {
             </div>
           ))}
         </section>
+
+        {seller() && <p className="border-t border-foreground/10 py-[18px] text-[15px] leading-6 text-muted-foreground">A web address of your own costs what the registrar charges. <a className="underline underline-offset-2" href="/pricing/addresses">See those prices</a></p>}
 
         <div className="mt-5 flex flex-col gap-3.5 rounded-2xl border border-foreground/10 p-5 sm:flex-row sm:items-center sm:justify-between lg:mt-7 lg:px-6">
           <p>A whole company? Write to us and we’ll set it up with you.</p>
