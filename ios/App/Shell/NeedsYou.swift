@@ -56,15 +56,26 @@ final class NeedsYou: ObservableObject {
     private struct Written: Codable { let person: UUID; let space: UUID; let item: NeedItem }
     private static let writtenKey = "ni.needs.written"
     private var written: [Written] = UserDefaults.standard.data(forKey: writtenKey).flatMap { try? JSONDecoder().decode([Written].self, from: $0) } ?? [] {
-        didSet { UserDefaults.standard.set(try? JSONEncoder().encode(written), forKey: Self.writtenKey) }
+        didSet {
+            #if DEBUG
+            if PreviewServer.on { return }
+            #endif
+            UserDefaults.standard.set(try? JSONEncoder().encode(written), forKey: Self.writtenKey)
+        }
+    }
+    private var person: UUID? {
+        #if DEBUG
+        if PreviewServer.on { return AppAPI.workspace }
+        #endif
+        return SupabaseManager.shared.currentUser?.id
     }
     private var writtenHere: [NeedItem] {
-        written.filter { $0.person == SupabaseManager.shared.currentUser?.id && $0.space == AppAPI.workspace }.map(\.item)
+        written.filter { $0.person == person && $0.space == AppAPI.workspace }.map(\.item)
     }
     func isKept(_ id: String) -> Bool { writtenHere.contains { $0.id == id } }
 
     func keep(_ item: NeedItem, draft: String) {
-        guard let person = SupabaseManager.shared.currentUser?.id, let space = AppAPI.workspace else { return }
+        guard let person, let space = AppAPI.workspace else { return }
         let kept = NeedItem(id: item.id, source: item.source, kind: item.kind, title: item.title, detail: item.detail, at: item.at, actionID: item.actionID, draftID: draft, to: item.to)
         written.removeAll { $0.item.id == item.id }
         written.append(Written(person: person, space: space, item: kept))

@@ -91,6 +91,7 @@ final class HeldDraft: ObservableObject {
         defer { sending = false }
         if inMailbox {
             if let problem = await CardActions.shared.send(card) { Toasts.shared.show(problem); return false }
+            CardActions.shared.onTakenBack[card.draftID] = takenBack
             // Whether it really went, so one that failed can be sent again.
             Task { await CardActions.shared.settle(card) }
             return true

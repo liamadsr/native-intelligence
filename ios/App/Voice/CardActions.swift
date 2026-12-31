@@ -142,6 +142,7 @@ final class CardActions: ObservableObject {
             let _: AppAPI.Done = try await AppAPI.call("POST", "/api/account/email/scheduled/\(AppAPI.segment(id))/cancel")
             set(original, .waiting)
             takenBack.insert(original.draftID)
+            onTakenBack.removeValue(forKey: original.draftID)?()
             AgentCall.shared.note("The email “\(original.subject)” was taken back and is a draft again")
             Toasts.shared.show("Taken back. It’s still a draft.")
         } catch let error as EveHTTPError where error.status == 409 {
@@ -150,6 +151,8 @@ final class CardActions: ObservableObject {
         } catch { Toasts.shared.show(AppAPI.words(error)) }
     }
 
+    /// What a page wants done when its draft is taken back, by draft. The page may be gone by then.
+    var onTakenBack: [String: @MainActor () -> Void] = [:]
     /// Drafts taken back after Send.
     private var takenBack: Set<String> = []
 
