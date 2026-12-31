@@ -2,15 +2,14 @@ import type { FeaturePage } from './types'
 
 export const skills: FeaturePage = {
   slug: 'skills',
-  name: 'Skills',
+  name: 'How you do things',
   title: 'Write it down once. Every agent does it that way.',
   lead: 'A skill is a playbook for one job: how your team writes release notes, preps for a renewal or runs a discovery call. Save it once, and the assistant, your agents and your flows follow it.',
   metaTitle: 'Skills: teach your agents how your team works',
   metaDescription:
     'Save how your team does a job as a skill. Run it from chat, give it to an agent, run it in a flow, or use it as a playbook on your calls.',
   intro: [
-    'Every team has a way it does things: the format of a weekly update, the questions asked on a first call, the checklist before a launch. Usually it lives in someone’s head, and every new request to an assistant starts from scratch.',
-    'Skills put that way of working into the workspace. The chat can save one from a conversation that went well, and the same skill then runs from a slash command, inside an agent, in a flow on a schedule, or on a live call.',
+    'A skill is your way of doing something, written down. The chat can save one from a conversation that went well, and the same skill then runs from a slash command, inside an agent, in a flow on a schedule, or on a live call.',
   ],
   demo: 'skills',
   sections: [

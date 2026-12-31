@@ -2,15 +2,14 @@ import type { FeaturePage } from './types'
 
 export const studio: FeaturePage = {
   slug: 'studio',
-  name: 'Studio',
+  name: 'Video studio',
   title: 'Script, record and edit product videos in your workspace.',
   lead: 'Write the script, record the screen, edit on a timeline and export an MP4, all inside the workspace. The agent can do any of those steps with you.',
   metaTitle: 'Studio: videos and ads inside your workspace',
   metaDescription:
     'Script, record, edit and export product videos and ads inside your workspace, with an agent that writes from your own docs and checks the brand.',
   intro: [
-    'A product walkthrough usually means a doc in one tool, a recording in another, an editor in a third, and the brand guide in a folder somewhere. The words drift from how the team actually describes the product.',
-    'The Studio keeps it together. Scripts come from your own documents, word for word, and the agent reads your product doc and your voice doc before it writes. The finished video is a record like any other, so you can mention it in chat, make a task about it, or send a link that opens it.',
+    'Scripts come from your own documents, word for word, and the agent reads your product doc and your voice doc before it writes. The finished video is a record like any other, so you can mention it in chat, make a task about it, or send a link that opens it.',
   ],
   sections: [
     {

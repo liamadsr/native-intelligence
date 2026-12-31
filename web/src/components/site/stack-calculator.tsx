@@ -80,10 +80,37 @@ function LedgerRow({ label, value, unit, strong = false, children }: { label: Re
   )
 }
 
-/** `opening`: what is ticked at first. `note`: the small print under the sum, in place of its own. */
-export function StackCalculator({ opening = DEFAULT_SELECTION, note }: { opening?: readonly string[]; note?: React.ReactNode }) {
+/** The ledger's row labels, and the names of the two buttons that change the number of people. */
+export interface CalculatorWords {
+  perSeat: string
+  allSeats: string
+  ours: string
+  fewer: string
+  more: string
+}
+
+const SEAT_WORDS: CalculatorWords = {
+  perSeat: 'Selected apps / seat',
+  allSeats: 'Those apps, for your seats',
+  ours: 'Native Intelligence cost',
+  fewer: 'Remove a seat',
+  more: 'Add a seat',
+}
+
+interface StackCalculatorProps {
+  /** What is ticked at first. */
+  opening?: readonly string[]
+  openingSeats?: number
+  words?: CalculatorWords
+  /** Leaves out our own cost until an app is ticked. */
+  hideOursUntilPicked?: boolean
+  /** The small print under the sum, in place of its own. */
+  note?: React.ReactNode
+}
+
+export function StackCalculator({ opening = DEFAULT_SELECTION, openingSeats = 5, words = SEAT_WORDS, hideOursUntilPicked = false, note }: StackCalculatorProps) {
   const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set(opening))
-  const [seats, setSeats] = useState(5)
+  const [seats, setSeats] = useState(openingSeats)
   const ours = lowestMonthly(usePlans())
   const cost = useMemo(() => stackCost(selected, seats, ours), [selected, seats, ours])
 
@@ -188,12 +215,12 @@ export function StackCalculator({ opening = DEFAULT_SELECTION, note }: { opening
       </div>
 
       <div className="mx-auto mt-8 max-w-md text-left">
-        <LedgerRow label="Selected apps / seat" value={cents(cost.appsPerSeat)} unit="/ month" />
-        <LedgerRow label="Those apps, for your seats" value={dollars(cost.appsPerYear)} unit="/ year">
+        <LedgerRow label={words.perSeat} value={cents(cost.appsPerSeat)} unit="/ month" />
+        <LedgerRow label={words.allSeats} value={dollars(cost.appsPerYear)} unit="/ year">
           <span className="inline-flex items-center gap-1">
             <button
               type="button"
-              aria-label="Remove a seat"
+              aria-label={words.fewer}
               onClick={() => setSeats((n) => Math.max(1, n - 1))}
               className="flex h-7 w-7 items-center justify-center rounded-full text-muted-foreground hover:bg-accent hover:text-foreground"
             >
@@ -204,7 +231,7 @@ export function StackCalculator({ opening = DEFAULT_SELECTION, note }: { opening
             </span>
             <button
               type="button"
-              aria-label="Add a seat"
+              aria-label={words.more}
               onClick={() => setSeats((n) => Math.min(500, n + 1))}
               className="flex h-7 w-7 items-center justify-center rounded-full text-muted-foreground hover:bg-accent hover:text-foreground"
             >
@@ -212,7 +239,7 @@ export function StackCalculator({ opening = DEFAULT_SELECTION, note }: { opening
             </button>
           </span>
         </LedgerRow>
-        {cost.niPerYear !== null && <LedgerRow label="Native Intelligence cost" value={dollars(cost.niPerYear)} unit="/ year" />}
+        {cost.niPerYear !== null && !(hideOursUntilPicked && selected.size === 0) && <LedgerRow label={words.ours} value={dollars(cost.niPerYear)} unit="/ year" />}
         {/* With nothing ticked there is nothing to compare. */}
         {cost.savingPerYear === null || selected.size === 0 ? null : cost.savingPerYear >= 0 ? (
           <LedgerRow strong label="Estimated savings" value={dollars(cost.savingPerYear)} unit="/ year" />

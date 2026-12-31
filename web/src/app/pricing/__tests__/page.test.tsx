@@ -24,9 +24,9 @@ beforeEach(() => {
 describe('PricingPage', () => {
   it('shows the four plans with what each costs, and no trial', async () => {
     const html = await page()
-    for (const words of ['Free with your own Claude.', '$37', '$87', '$217', '$77', '$197', '3 times the AI of Pro', '10 times the AI of Pro', 'Pay yearly and save $120', 'Mail and calendar']) expect(html).toContain(words)
+    for (const words of ['Start free.', 'Add the agent for $37 a month.', '$37', '$87', '$217', '$77', '$197', '3 times the AI of Pro', '10 times the AI of Pro', 'Pay yearly and save $120', 'Mail and calendar']) expect(html).toContain(words)
     expect(html.replace(/<[^>]+>/g, ' ')).not.toMatch(/trial|7 days|\$99/i)
-    expect((await generateMetadata()).description).toMatch(/^Free with your own Claude, with no card\..*from \$37 a month/)
+    expect((await generateMetadata()).description).toMatch(/^Start free, with no card\..*from \$37 a month/)
   })
 
   it('sends each button to its own plan', async () => {
@@ -44,6 +44,7 @@ describe('PricingPage', () => {
     getPlans.mockResolvedValue(null)
     const html = await page()
     expect(html).not.toMatch(/\$\d/)
+    expect(html).toContain('Add the agent when you’re ready.')
     expect(html).toContain('href="/account/settings/billing"')
   })
 

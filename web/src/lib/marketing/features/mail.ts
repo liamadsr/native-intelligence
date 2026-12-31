@@ -2,7 +2,7 @@ import type { FeaturePage } from './types'
 
 export const mail: FeaturePage = {
   slug: 'mail',
-  name: 'Mail',
+  name: 'Email',
   title: 'Gmail and Outlook in one inbox, with an agent on it.',
   lead: 'Read and send from every account in one place. Your agent drafts replies, clears out receipts and turns threads into tasks, and every change it makes can be undone.',
   worksWith: 'Works with Gmail and Outlook',
@@ -10,8 +10,7 @@ export const mail: FeaturePage = {
   metaDescription:
     'One inbox for Gmail and Outlook. Replies drafted for you, send later, threads turned into tasks, and threads shared with your team in chat.',
   intro: [
-    'Email is where customers, suppliers and partners say what they need. In most companies it sits in one person’s inbox, apart from the tasks, notes and records the rest of the team works from.',
-    'In Native Intelligence your inbox sits beside your tasks, calendar, chat and CRM. Each thread links to the contacts in it, a thread becomes a task in one click, and the agent reads new mail as it lands, so it knows what changed without anyone forwarding anything.',
+    'In Native Intelligence your inbox sits beside your to-dos, calendar, team chat and customer list. Each thread links to the contacts in it, a thread becomes a task in one click, and the agent reads new mail as it lands, so it knows what changed without anyone forwarding anything.',
   ],
   demo: 'mail',
   sections: [
@@ -83,7 +82,7 @@ export const mail: FeaturePage = {
     },
     {
       q: 'Will the agent send email on its own?',
-      a: 'No. Its replies are drafts, and nothing it writes for you goes out until you press Send. A message you schedule goes out at the time you picked, unless you cancel it first.',
+      a: 'No. Its replies are drafts, and nothing it writes for you goes out until you say yes, in the app or by text. A message you schedule goes out at the time you picked, unless you cancel it first.',
     },
     {
       q: 'Can my teammates read my mail?',

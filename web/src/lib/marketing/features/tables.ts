@@ -9,7 +9,6 @@ export const tables: FeaturePage = {
   metaDescription:
     'Tables in the drive with typed columns, formulas, rollups and relations, shown as a grid, board, calendar or gallery, and kept current by agents.',
   intro: [
-    'Every team keeps lists: suppliers, hires, orders, renewals. They live in spreadsheets nobody else can find, and they are out of date the week after someone builds them.',
     'Tables in Native Intelligence sit in the drive beside your docs. Their rows can link to contacts, deals and tasks, agents can read and write them, and when an email or a call says something changed, the row changes, with an Undo.',
   ],
   demo: 'table',

@@ -1,7 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ROADMAP_API_URL, ROADMAP_REPO, ROADMAP_REVALIDATE_SECONDS } from '../constants'
 import { getRoadmap } from '../fetch'
-import { buildRoadmap, summaryFromBody, toRoadmapItem, type GitHubIssue } from '../parse'
+import { buildRoadmap, currentQuarter, summaryFromBody, toRoadmapItem, type GitHubIssue } from '../parse'
+
+/** A day in the quarter the made-up issues are planned for. */
+const TODAY = new Date('2026-12-01T12:00:00Z')
+const DEC_31 = new Date('2026-12-31T23:59:59Z')
+const JAN_1 = new Date('2027-01-01T00:00:00Z')
 
 // Made-up issues in the shape of GitHub's REST issue list.
 function issue(overrides: Partial<GitHubIssue> & { number: number }): GitHubIssue {
@@ -53,6 +58,7 @@ describe('toRoadmapItem', () => {
         milestone: { title: '2027 Q1' },
         reactions: { '+1': 9, '-1': 2 },
       }),
+      TODAY,
     )
     expect(item).toEqual({
       number: 7,
@@ -70,7 +76,7 @@ describe('toRoadmapItem', () => {
   })
 
   it('reads labels given as plain strings and in any case', () => {
-    const item = toRoadmapItem(issue({ number: 3, labels: ['roadmap', 'Later'] }))
+    const item = toRoadmapItem(issue({ number: 3, labels: ['roadmap', 'Later'] }), TODAY)
     expect(item?.horizon).toBe('later')
     expect(item?.status).toBe('planned')
   })
@@ -78,6 +84,7 @@ describe('toRoadmapItem', () => {
   it('treats a closed issue with the shipped label as shipped', () => {
     const item = toRoadmapItem(
       issue({ number: 2, state: 'closed', closed_at: '2026-10-01T00:00:00Z', labels: labels('roadmap', 'now', 'shipped') }),
+      TODAY,
     )
     expect(item?.status).toBe('shipped')
     expect(item?.horizon).toBeNull()
@@ -85,19 +92,19 @@ describe('toRoadmapItem', () => {
   })
 
   it('drops a closed issue that did not ship', () => {
-    expect(toRoadmapItem(issue({ number: 2, state: 'closed', labels: labels('roadmap', 'now') }))).toBeNull()
+    expect(toRoadmapItem(issue({ number: 2, state: 'closed', labels: labels('roadmap', 'now') }), TODAY)).toBeNull()
   })
 
   it('drops an open issue with no horizon label', () => {
-    expect(toRoadmapItem(issue({ number: 2, labels: labels('roadmap') }))).toBeNull()
+    expect(toRoadmapItem(issue({ number: 2, labels: labels('roadmap') }), TODAY)).toBeNull()
   })
 
   it('skips pull requests', () => {
-    expect(toRoadmapItem(issue({ number: 2, pull_request: { url: 'https://api.github.com/x' } }))).toBeNull()
+    expect(toRoadmapItem(issue({ number: 2, pull_request: { url: 'https://api.github.com/x' } }), TODAY)).toBeNull()
   })
 
   it('has no quarter without a milestone, and zero votes without reactions', () => {
-    const item = toRoadmapItem(issue({ number: 2, milestone: null, reactions: null }))
+    const item = toRoadmapItem(issue({ number: 2, milestone: null, reactions: null }), TODAY)
     expect(item?.quarter).toBeNull()
     expect([item?.up, item?.down, item?.net]).toEqual([0, 0, 0])
   })
@@ -110,7 +117,7 @@ describe('buildRoadmap', () => {
       issue({ number: 4, reactions: { '+1': 5, '-1': 2 } }), // net 3, older than #10
       issue({ number: 6, reactions: { '+1': 8, '-1': 1 } }), // net 7
       issue({ number: 5, reactions: { '+1': 1, '-1': 4 } }), // net -3
-    ])
+    ], TODAY)
     expect(data.ok).toBe(true)
     expect(data.horizons.now.map((i) => [i.number, i.net])).toEqual([
       [6, 7],
@@ -129,7 +136,7 @@ describe('buildRoadmap', () => {
       issue({ number: 5, state: 'closed', closed_at: '2026-09-01T00:00:00Z', labels: labels('roadmap', 'shipped') }),
       issue({ number: 6, state: 'closed', closed_at: '2026-10-15T00:00:00Z', labels: labels('roadmap', 'shipped') }),
       issue({ number: 7, pull_request: {} }),
-    ])
+    ], TODAY)
     expect(data.horizons.now.map((i) => i.number)).toEqual([1])
     expect(data.horizons.next.map((i) => i.number)).toEqual([2, 3])
     expect(data.horizons.later.map((i) => i.number)).toEqual([4])
@@ -138,15 +145,43 @@ describe('buildRoadmap', () => {
   })
 
   it('flags a response that is not a list', () => {
-    const data = buildRoadmap({ message: 'API rate limit exceeded' })
+    const data = buildRoadmap({ message: 'API rate limit exceeded' }, TODAY)
     expect(data.ok).toBe(false)
     expect(data.horizons).toEqual({ now: [], next: [], later: [] })
   })
 
   it('ignores junk entries in the list', () => {
-    const data = buildRoadmap([null, 42, 'x', {}, issue({ number: 1 })])
+    const data = buildRoadmap([null, 42, 'x', {}, issue({ number: 1 })], TODAY)
     expect(data.ok).toBe(true)
     expect(data.horizons.now.map((i) => i.number)).toEqual([1])
+  })
+})
+
+describe('a quarter that is over', () => {
+  it('shows through its last day and not after', () => {
+    expect(currentQuarter('2026 Q4', DEC_31)).toBe('2026 Q4')
+    expect(currentQuarter('2026 Q4', JAN_1)).toBeNull()
+    expect(currentQuarter('2027 Q1', JAN_1)).toBe('2027 Q1')
+  })
+
+  it('leaves a title that isn’t a year and a quarter alone', () => {
+    expect(currentQuarter('Someday', JAN_1)).toBe('Someday')
+    expect(currentQuarter('2026', JAN_1)).toBe('2026')
+    expect(currentQuarter(null, JAN_1)).toBeNull()
+  })
+
+  it('leaves the item in its column, still in progress, with no date on either', () => {
+    const issues = [issue({ number: 1, labels: labels('roadmap', 'now', 'in progress') })]
+    expect(buildRoadmap(issues, DEC_31).quarters.now).toBe('2026 Q4')
+    const after = buildRoadmap(issues, JAN_1)
+    expect(after.horizons.now).toMatchObject([{ number: 1, status: 'in_progress', quarter: null }])
+    expect(after.quarters.now).toBeNull()
+  })
+
+  it('dates a column by the quarters still to come', () => {
+    const issues = [issue({ number: 1 }), issue({ number: 2, milestone: { title: '2027 Q1' } })]
+    expect(buildRoadmap(issues, DEC_31).quarters.now).toBe('2026 Q4 – 2027 Q1')
+    expect(buildRoadmap(issues, JAN_1).quarters.now).toBe('2027 Q1')
   })
 })
 

@@ -38,7 +38,6 @@ export const FEATURES: readonly FeaturePage[] = [
   agents,
   tables,
   calendar,
-  coding,
   drive,
   flows,
   skills,
@@ -46,6 +45,7 @@ export const FEATURES: readonly FeaturePage[] = [
   studio,
   seo,
   desktopApp,
+  coding,
   mcp,
 ]
 

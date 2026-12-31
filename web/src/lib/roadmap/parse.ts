@@ -1,4 +1,4 @@
-// Turns GitHub's issue list into roadmap columns. Pure: no fetch, no env, so
+// Turns GitHub's issue list into roadmap columns. No fetch and no env, so
 // the page, the docs and the tests all share it.
 
 export type RoadmapHorizon = 'now' | 'next' | 'later'
@@ -13,7 +13,7 @@ export interface RoadmapItem {
   /** `null` for a shipped item: it has left the timeline. */
   horizon: RoadmapHorizon | null
   status: RoadmapStatus
-  /** The milestone title, e.g. "2027 Q1". */
+  /** The milestone title, e.g. "2027 Q1", or null once that quarter is over. */
   quarter: string | null
   up: number
   down: number
@@ -65,6 +65,14 @@ export function summaryFromBody(body: string | null | undefined): string {
   return before.replace(/\n{3,}/g, '\n\n').trim()
 }
 
+/** A milestone's title as the site shows it: null once the quarter it names is over (in UTC). Any other title stays. */
+export function currentQuarter(title: string | null, today: Date): string | null {
+  const match = /^(\d{4}) Q([1-4])$/.exec(title ?? '')
+  if (!match) return title
+  // Month 3 is April, the month after Q1 ends.
+  return today.getTime() < Date.UTC(Number(match[1]), Number(match[2]) * 3) ? title : null
+}
+
 function labelNames(issue: GitHubIssue): Set<string> {
   const names = new Set<string>()
   for (const label of issue.labels ?? []) {
@@ -79,7 +87,7 @@ function count(value: unknown): number {
 }
 
 /** One issue as a roadmap item, or `null` when it doesn't belong on the roadmap. */
-export function toRoadmapItem(issue: GitHubIssue): RoadmapItem | null {
+export function toRoadmapItem(issue: GitHubIssue, today: Date): RoadmapItem | null {
   if (issue.pull_request) return null
   if (typeof issue.number !== 'number' || !issue.title || !issue.html_url) return null
 
@@ -103,7 +111,7 @@ export function toRoadmapItem(issue: GitHubIssue): RoadmapItem | null {
     url: issue.html_url,
     horizon,
     status: shipped ? 'shipped' : labels.has('in progress') ? 'in_progress' : 'planned',
-    quarter: issue.milestone?.title?.trim() || null,
+    quarter: currentQuarter(issue.milestone?.title?.trim() || null, today),
     up,
     down,
     net: up - down,
@@ -129,12 +137,12 @@ function quarterOf(items: RoadmapItem[]): string | null {
   return `${quarters[0]} – ${quarters[quarters.length - 1]}`
 }
 
-export function buildRoadmap(issues: unknown): RoadmapData {
+export function buildRoadmap(issues: unknown, today: Date = new Date()): RoadmapData {
   if (!Array.isArray(issues)) return emptyRoadmap(false)
   const data = emptyRoadmap(true)
   for (const issue of issues) {
     if (!issue || typeof issue !== 'object') continue
-    const item = toRoadmapItem(issue as GitHubIssue)
+    const item = toRoadmapItem(issue as GitHubIssue, today)
     if (!item) continue
     if (item.horizon) data.horizons[item.horizon].push(item)
     else data.shipped.push(item)

@@ -2,15 +2,14 @@ import type { FeaturePage } from './types'
 
 export const flows: FeaturePage = {
   slug: 'flows',
-  name: 'Flows',
-  title: 'Steps that run when something happens.',
-  lead: 'A flow is one trigger and the steps that follow it. When mail arrives, a meeting ends, a task moves or it turns 9:00, the steps run and you see what they did.',
+  name: 'Regular jobs',
+  title: 'Give it a regular job.',
+  lead: 'Tell it what should happen and when, like a list of the week’s deliveries every Monday morning.',
   metaTitle: 'Flows: automations on triggers and schedules',
   metaDescription:
     'Run steps when mail arrives, a message lands in a channel, a doc is created, a meeting ends or a schedule fires. Built in chat or on a canvas.',
   intro: [
-    'A lot of a team’s week is the same small job done again: write up the call, draft the weekly update, check the inbox for a supplier’s reply. Each one starts with something that happened, and each one could start on its own.',
-    'Flows start on those moments. Because they run inside the workspace, their steps can read the call that just ended, the email that just arrived or the doc someone just wrote, and hand the result to a skill, a connected app or a document.',
+    'A regular job starts at a set time, or when something happens, like a new email or the end of a call. It can read that email or the notes from that call, and hand the result to a skill, a connected app or a document.',
   ],
   demo: 'flows',
   sections: [

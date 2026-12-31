@@ -4,7 +4,7 @@
  * The one template every feature deep dive is drawn with (/features/<slug>):
  * the opening (name, headline, a sentence, the signup button), the recorded
  * walkthrough when the feature has one and its live demo when it does not,
- * two paragraphs of why, the sections, the questions, and where to go next.
+ * a paragraph or two on what it does, the sections, the questions, and where to go next.
  *
  * It takes the slug, not the content: the content holds nothing a client
  * component cannot import, and the side panel's icon for the feature is
