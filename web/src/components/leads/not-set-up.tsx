@@ -4,11 +4,12 @@
 import * as React from 'react'
 import { FileText, Mail, Phone } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { openTarget } from '@/lib/chat-cards/open-card'
 import { useSettingsOverlay } from '@/app/account/(dashboard)/settings-overlay'
 
 const WAYS = [
   { icon: Mail, title: 'Your email', line: 'New people who write to you about work.', button: 'Connect email', settings: 'integrations' },
-  { icon: FileText, title: 'Your website form', line: 'Enquiries from the form on your site.', button: 'Connect the form', settings: 'leads' },
+  { icon: FileText, title: 'Your website form', line: 'Enquiries from the form on your site.', button: 'Connect the form', settings: null },
   { icon: Phone, title: 'Your phone', line: 'Calls and texts to the business.', button: 'Set up the phone', settings: 'phone' },
 ] as const
 
@@ -28,7 +29,7 @@ export function LeadsNotSetUp() {
               <p className="text-sm font-medium">{title}</p>
               <p className="text-sm text-muted-foreground">{line}</p>
             </div>
-            <Button size="sm" variant="secondary" onClick={() => openSettings(settings)}>
+            <Button size="sm" variant="secondary" onClick={() => (settings ? openSettings(settings) : openTarget({ type: 'page', slug: 'website' }, { from: 'leads' }))}>
               {button}
             </Button>
           </li>

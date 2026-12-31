@@ -275,6 +275,7 @@ const UNIQUE_SETTLED: Record<string, string> = {
   workspace_join_settings_pkey: '_wsmerge_generic_restamp deletes the source rows first (645)',
   workspace_join_domain_pkey: '_wsmerge_generic_restamp deletes the source rows first (645)',
   workspace_join_link_pkey: '_wsmerge_generic_restamp deletes the source rows first (645)',
+  website_keep_pkey: '_wsmerge_generic_restamp keeps the destination’s and deletes the source row (763)',
   lead_workspace_pkey: '_wsmerge_generic_restamp deletes the source row first (748)',
   mail_review_activity_pkey: '_wsmerge_mail drops the source duplicate',
   area_memory_learning_run_pkey: '_wsmerge_singletons drops the source runs',

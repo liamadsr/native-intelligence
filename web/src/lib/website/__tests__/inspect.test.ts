@@ -73,6 +73,9 @@ describe('formFields and formSubmits', () => {
   it('tells how a form sends, the specific service first', () => {
     expect(formSubmits(NEXT_QUOTE_FORM)).toEqual({ submits: 'formspree', target: 'https://formspree.io/f/xyzabcd' })
     expect(formSubmits('<form name="contact" data-netlify="true">').submits).toBe('netlify-forms')
+    // A form's own link is ours only on our address: a LinkedIn profile has the same shape.
+    expect(formSubmits('fetch("https://nativeintelligence.dev/in/9fK2wR7dQx4mLt8pZa3VbN6c")').submits).toBe('dial8')
+    expect(formSubmits('<form action="https://formspree.io/f/abc"></form><a href="https://www.linkedin.com/in/dana-reed-1234567890-abc">').submits).toBe('formspree')
     expect(formSubmits("import emailjs from '@emailjs/browser'").submits).toBe('emailjs')
     expect(formSubmits('<form action="mailto:jane@example.com">').submits).toBe('mailto')
     expect(formSubmits("await fetch('/api/contact', { method: 'POST' })")).toEqual({ submits: 'api-route', target: '/api/contact' })

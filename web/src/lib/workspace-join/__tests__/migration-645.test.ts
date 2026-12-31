@@ -97,7 +97,7 @@ describe('migration 645', () => {
     const newest = latestDefinition('_wsmerge_generic_restamp', migrationsInOrder().filter((m) => m.num <= 645))
     expect(newest.file).toBe(FILE)
     const now = latestDefinition('_wsmerge_generic_restamp')
-    expect(['645_workspace_join.sql', '707_fix_workspace_merge.sql', '748_leads_one_front_door.sql']).toContain(now.file)
+    expect(['645_workspace_join.sql', '707_fix_workspace_merge.sql', '748_leads_one_front_door.sql', '763_website_forms.sql']).toContain(now.file)
     const nowText = now.blocks.join('\n')
     expect(nowText.indexOf('DELETE FROM public.workspace_join_settings')).toBeLessThan(nowText.indexOf('_wsmerge_deals(p_source, p_dest)'))
     const ours = newest.blocks.join('\n')

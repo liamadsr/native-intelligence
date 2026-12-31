@@ -83,18 +83,18 @@ function wiringsOf(v: unknown): SiteWiring[] {
   for (const w of v.slice(0, WIRINGS_MAX)) {
     if (!w || typeof w !== 'object') continue
     const r = w as Record<string, unknown>
-    if ((r.intake !== 'quote' && r.intake !== 'form') || typeof r.keyHash !== 'string' || typeof r.changeId !== 'string') continue
-    if (r.intake === 'form' && typeof r.formId !== 'string') continue
-    out.push({ intake: r.intake, ...(r.intake === 'form' ? { formId: r.formId as string } : {}), keyHash: r.keyHash, changeId: r.changeId, formPath: typeof r.formPath === 'string' ? r.formPath : null })
+    if ((r.intake !== 'quote' && r.intake !== 'form' && r.intake !== 'link') || typeof r.keyHash !== 'string' || typeof r.changeId !== 'string') continue
+    if (r.intake !== 'quote' && typeof r.formId !== 'string') continue
+    out.push({ intake: r.intake, ...(r.intake !== 'quote' ? { formId: r.formId as string } : {}), keyHash: r.keyHash, changeId: r.changeId, formPath: typeof r.formPath === 'string' ? r.formPath : null })
   }
   return out
 }
 
 /** A wiring change's intake, from check_result's `intake` (see WebsiteChange.wiringIntake). Pure. */
-function wiringIntakeOf(kind: ChangeKind, checkResult: unknown): WiringIntake | null {
+export function wiringIntakeOf(kind: ChangeKind, checkResult: unknown): WiringIntake | null {
   if (kind !== 'wire_form') return null
   const intake = checkResult && typeof checkResult === 'object' ? (checkResult as { intake?: { kind?: unknown; formId?: unknown } }).intake : null
-  return intake?.kind === 'form' && typeof intake.formId === 'string' && intake.formId ? { kind: 'form', formId: intake.formId } : { kind: 'quote' }
+  return (intake?.kind === 'form' || intake?.kind === 'link') && typeof intake.formId === 'string' && intake.formId ? { kind: intake.kind, formId: intake.formId } : { kind: 'quote' }
 }
 
 /**
@@ -103,14 +103,14 @@ function wiringIntakeOf(kind: ChangeKind, checkResult: unknown): WiringIntake | 
  * keeps it). Pure.
  */
 export function checkResultOf(change: Pick<WebsiteChange, 'wiringIntake'>, result: CheckResult | null): (CheckResult & { intake?: WiringIntake }) | null {
-  const intake = change.wiringIntake?.kind === 'form' ? { intake: change.wiringIntake } : {}
+  const intake = change.wiringIntake && change.wiringIntake.kind !== 'quote' ? { intake: change.wiringIntake } : {}
   if (!result) return 'intake' in intake ? ({ ...intake } as CheckResult & { intake: WiringIntake }) : null
   return { ...result, ...intake }
 }
 
 /** Whether a site wiring is this intake's. Pure. */
 export function sameIntake(w: Pick<SiteWiring, 'intake' | 'formId'>, intake: WiringIntake): boolean {
-  return intake.kind === 'quote' ? w.intake === 'quote' : w.intake === 'form' && w.formId === intake.formId
+  return w.intake === intake.kind && (intake.kind === 'quote' || w.formId === intake.formId)
 }
 
 /** The wirings live on a site: those recorded, else (a site wired before they were kept) its quote wiring. Pure. */
@@ -330,7 +330,7 @@ export async function recordSiteWiring(svc: Svc, change: Pick<WebsiteChange, 'id
   const intake = change.wiringIntake
   const kept = site.inspection.wirings ?? []
   if (kept.some((w) => w.changeId === change.id && w.keyHash === change.intakeKeyHash)) return
-  const wiring: SiteWiring = { intake: intake.kind, ...(intake.kind === 'form' ? { formId: intake.formId } : {}), keyHash: change.intakeKeyHash, changeId: change.id, formPath: change.formPath }
+  const wiring: SiteWiring = { intake: intake.kind, ...(intake.kind !== 'quote' ? { formId: intake.formId } : {}), keyHash: change.intakeKeyHash, changeId: change.id, formPath: change.formPath }
   // A site wired before wirings were kept had its quote wiring: kept as one, unless this one replaces it.
   const legacy: SiteWiring[] = !kept.length && site.state === 'wired' && intake.kind !== 'quote' ? [{ intake: 'quote', keyHash: '', changeId: '', formPath: null }] : []
   const wirings = [...legacy, ...kept.filter((w) => !sameIntake(w, intake)), wiring].slice(-WIRINGS_MAX)
@@ -346,7 +346,7 @@ export async function dropSiteWiring(svc: Svc, workspaceId: string, siteId: stri
   if (!site) return
   const kept = site.inspection?.wirings ?? []
   // A quote wiring from before wirings were kept is the one with no change named.
-  const left = kept.filter((w) => w.changeId !== undone.id && !(w.changeId === '' && w.intake === 'quote' && undone.wiringIntake?.kind !== 'form'))
+  const left = kept.filter((w) => w.changeId !== undone.id && !(w.changeId === '' && w.intake === 'quote' && (undone.wiringIntake?.kind ?? 'quote') === 'quote'))
   if (left.length) {
     if (left.length !== kept.length && site.inspection) await updateSite(svc, workspaceId, siteId, { inspection: { ...site.inspection, wirings: left } })
     return
@@ -423,7 +423,7 @@ export async function insertChange(svc: Svc, change: NewChange): Promise<InsertC
       intake_key_hash: change.intakeKeyHash ?? null,
       intake_key_prefix: change.intakeKeyPrefix ?? null,
       intake_origins: change.intakeOrigins ?? [],
-      check_result: change.wiringIntake?.kind === 'form' ? { intake: change.wiringIntake } : null,
+      check_result: change.wiringIntake && change.wiringIntake.kind !== 'quote' ? { intake: change.wiringIntake } : null,
       pr_number: change.prNumber ?? null,
       pr_url: change.prUrl ?? null,
       // Only a builder change names 724's column: a GitHub change inserts as it did before 724.
