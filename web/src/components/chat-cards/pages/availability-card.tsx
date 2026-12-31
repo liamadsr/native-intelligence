@@ -10,12 +10,16 @@
  */
 import * as React from 'react'
 import { AvailabilitySettingsView } from '@/app/account/settings/availability/availability-settings-view'
-import type { PageCardProps } from './page-card'
+import { WebsitePage } from '@/components/website-booking/website-page'
+import { pageTab } from '@/lib/chat-cards/pages'
+import { usePagePlace, type PageCardProps } from './page-card'
 
-export default function AvailabilityCard(_props: PageCardProps) {
+export default function AvailabilityCard(props: PageCardProps) {
+  // "Your website" is a place inside it: the card's Back returns, as its name in the header does.
+  const { tab, setTab } = usePagePlace(props)
   return (
     <div className="h-full min-h-0" data-availability-card="">
-      <AvailabilitySettingsView />
+      {pageTab('availability', tab) === 'website' ? <WebsitePage onBack={() => setTab('setup')} /> : <AvailabilitySettingsView onWebsite={() => setTab('website')} />}
     </div>
   )
 }

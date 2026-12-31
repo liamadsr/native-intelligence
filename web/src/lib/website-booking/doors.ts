@@ -15,6 +15,7 @@ import { getBooking, insertBooking, moveBooking } from '@/lib/customers/store'
 import { BOOKING_REQUEST_TTL_MS, type CustomerBooking, type OpenSlot, type QuoteItem } from '@/lib/customers/types'
 import { bookingOffLeads, bookingOnLeads, jobBookingLead } from '@/lib/leads/bookings'
 import type { bookMeeting } from '@/lib/time-offers/store'
+import { clashOffLeads } from './clash-lead'
 import { askForSync } from './hears'
 import { hashKey } from './keys'
 import { callAllowed, connectionByKeyHash, dropChanges, noteEvent, oweEmail, patchConnection, patchSiteBooking, siteBooking, siteKnows, siteWaits, type Connection, type SiteBooking } from './store'
@@ -443,6 +444,7 @@ async function cancel(x: Ctx, reference: string): Promise<DoorAnswer> {
 /** Its customer's cancel, here and on the calendar. The booking it was, or null when it was over already. */
 export async function cancelForSite(x: Ctx, row: SiteBooking): Promise<CustomerBooking | null> {
   if (row.clash || !row.booking_id) await patchSiteBooking(x.db, row.id, { clash: null, ...(row.booking_id ? {} : { state: 'cancelled' as const }) })
+  if (row.clash) x.later(() => clashOffLeads(x.db, row, new Date(x.now).toISOString()))
   if (!row.booking_id) return null
   const booking = await getBooking(x.db, x.c.workspace_id, row.booking_id)
   const gone = await moveBooking(x.db, { workspaceId: x.c.workspace_id, bookingId: row.booking_id, from: ['requested', 'confirmed'], to: 'cancelled' })

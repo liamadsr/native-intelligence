@@ -93,6 +93,8 @@ export interface LinkBookingView {
   cancelled_by: 'guest' | 'host' | null
   answers: BookingAnswer[]
   created_at: string
+  /** The business's own website it was booked on. */
+  website_host?: string | null
 }
 
 /** The visibility rule as a PostgREST or: the organizer, or an attending host. Throws on an id of the wrong shape (never interpolated). Pure. */
@@ -186,6 +188,8 @@ export interface ListLinkBookingsArgs {
   offset?: number
   limit?: number
   now?: number
+  /** Also the ones made on the business's own website (migration 761). */
+  website?: boolean
 }
 
 /** One page of the reader's link bookings in a view (see the header), and whether more follow. */
@@ -200,8 +204,8 @@ export async function listLinkBookings(
     .from('meeting_booking')
     .select(LINK_BOOKING_COLUMNS)
     .eq('workspace_id', args.workspaceId)
-    .eq('source', 'link')
     .or(seenBy(args.userId))
+  query = args.website ? query.or('source.eq.link,channel.eq.website') : query.eq('source', 'link')
   if (args.view === 'upcoming')
     query = query.in('state', LIVE).gt('ends_at', now)
   else if (args.view === 'past')

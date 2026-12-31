@@ -200,7 +200,11 @@ export function normalizeSettingsSubPath(subPath: string): string {
  */
 export const SETTINGS_MOVED_TO_PAGES: Readonly<Record<string, string>> = {
   availability: 'availability',
+  'availability/website': 'availability',
 }
+
+/** The page's tab a moved sub-path stands on, when it isn't the one the page opens on. */
+const MOVED_TABS: Readonly<Record<string, string>> = { 'availability/website': 'website' }
 
 /** The `/` page a settings sub-path moved to, or null. */
 export function movedSettingsPage(subPath: string): string | null {
@@ -212,7 +216,8 @@ export function movedSettingsPage(subPath: string): string | null {
 function openMovedSettingsPage(subPath: string, from: string): boolean {
   const slug = movedSettingsPage(subPath)
   if (!slug) return false
-  openTarget({ type: 'page', slug }, { from })
+  const tab = MOVED_TABS[normalizeSettingsSubPath(subPath)]
+  openTarget({ type: 'page', slug, ...(tab ? { tab } : {}) }, { from })
   return true
 }
 

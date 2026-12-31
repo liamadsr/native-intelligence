@@ -106,6 +106,7 @@ import { ContactCalls } from '@/components/calls/contact-calls'
 import { useLead } from '@/components/leads/use-leads'
 import { LeadBookedCard, LeadPhoneLine, LeadWaysChip, SamePersonCard } from '@/components/leads/lead-cards'
 import { LeadReplyCard } from '@/components/leads/lead-reply'
+import { ContactWebsiteBookings, type WebsiteFront } from '@/components/website-booking/contact-website-bookings'
 import { LeadProperties } from '@/components/leads/lead-properties'
 
 // ============================================================
@@ -340,6 +341,8 @@ export function ContactDetailPanel({
   const { lead, setLead } = useLead(contactId)
   /** On a phone, the lead's buttons stand here, under the page. */
   const [leadFoot, setLeadFoot] = useState<HTMLDivElement | null>(null)
+  /** What their website bookings show in front, so the lead's cards don't say it again. */
+  const [websiteFront, setWebsiteFront] = useState<WebsiteFront>(null)
 
   const notesTimeoutRef = useRef<NodeJS.Timeout | null>(null)
   const nameTimeoutRef = useRef<NodeJS.Timeout | null>(null)
@@ -792,10 +795,22 @@ export function ContactDetailPanel({
                     </div>
 
                     {lead && <SamePersonCard contactId={contactId} name={contact.full_name} lead={lead} onLead={setLead} />}
-                    {lead && <LeadBookedCard name={contact.full_name} lead={lead} />}
+                    {lead && websiteFront !== 'booked' && <LeadBookedCard name={contact.full_name} lead={lead} />}
+
+                    {/* Their bookings from the business's own website. Two people at one time: its card holds the
+                        email that waits, so the lead's own card, with the same words, steps back. */}
+                    <ContactWebsiteBookings
+                      key={`website:${contactId}`}
+                      contactId={contactId}
+                      onFront={setWebsiteFront}
+                      onChanged={() => {
+                        void reloadContact()
+                        emitEntityUpdated({ entityType: 'contact', id: contactId, fields: {} })
+                      }}
+                    />
 
                     {/* A lead waiting for an answer: the reply to approve. */}
-                    {lead && (
+                    {lead && websiteFront !== 'clash' && (
                       <LeadReplyCard
                         key={contactId}
                         contactId={contactId}

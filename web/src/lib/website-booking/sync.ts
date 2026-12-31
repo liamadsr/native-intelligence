@@ -181,7 +181,7 @@ async function cancelled(x: Ctx, item: WaitingItem, had: SiteBooking | null): Pr
   if (row.site_state !== 'cancelled' && overtaken(item, row.site_seq, row.site_seq_at)) return 'nothing'
   // One already cancelled here whose answer was lost: the website still needs to hear it.
   await patchSiteBooking(db, row.id, { site_state: 'cancelling', clash: null, ...(row.booking_id ? {} : { state: 'cancelled' as const }) })
-  const gone = await cancelForSite(x, { ...row, clash: null })
+  const gone = await cancelForSite(x, row)
   await compare(db, row.id)
   if (gone || !had) await noteEvent(db, { id: row.id, connection_id: c.id }, 'cancelled', item.taken_at, 'customer', { alone: true })
   return 'cancelled'

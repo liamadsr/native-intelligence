@@ -68,9 +68,9 @@ export function eventWords(e: Pick<EventRow, 'what' | 'who' | 'detail'>, b: Pick
     case 'clash':
       return `${first}’s time was taken${e.detail.with ? ` by ${e.detail.with}` : ''}`
     case 'moved':
-      return e.who === 'owner' ? `You moved it from ${when(e.detail.from)} to ${when(e.detail.to)}` : `${name} moved it from ${when(e.detail.from)} to ${when(e.detail.to)}`
+      return e.who === 'owner' ? `You moved ${own ? 'it' : name} from ${when(e.detail.from)} to ${when(e.detail.to)}` : `${name} moved it from ${when(e.detail.from)} to ${when(e.detail.to)}`
     case 'cancelled':
-      return e.who === 'owner' ? 'You called it off' : `${name} cancelled`
+      return e.who === 'owner' ? `You called ${own ? 'it off' : `off ${name}`}` : `${name} cancelled`
     case 'emailed_booked':
       return `Your website emailed ${first} the booking`
     case 'emailed_moved':

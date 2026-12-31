@@ -15,6 +15,8 @@
  *                   busy (busy times only, never what an event is).
  *   Booking links   pages anyone books a time with you from
  *                   (./booking-links-section.tsx).
+ *   Your website    the business's own site, booking into this calendar
+ *                   (src/components/website-booking/).
  *
  * Two more tabs: Bookings, what your links booked (./link-bookings-panel.tsx),
  * and Insights over a range (./link-insights-panel.tsx).
@@ -37,6 +39,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
 import { cn } from '@/lib/utils'
 import { DETAIL_TAB_ROW, DetailTabs } from '@/components/views/page-tabs'
+import { WebsiteSection } from '@/components/website-booking/website-section'
 import { BookingLinksSection } from './booking-links-section'
 import { LinkBookingsPanel } from './link-bookings-panel'
 import { LinkInsightsPanel } from './link-insights-panel'
@@ -115,7 +118,8 @@ export function weekProblem(weekly: readonly (readonly DayRange[])[]): string | 
   return null
 }
 
-export function AvailabilitySettingsView() {
+/** `onWebsite`: open "Your website" (its page is a place of the card around this view). */
+export function AvailabilitySettingsView({ onWebsite = () => {} }: { onWebsite?: () => void } = {}) {
   const [tab, setTab] = useState<AvailabilityTab>('setup')
   const [hours, setHours] = useState<HoursBody | null>(null)
   const [week, setWeek] = useState<DayRange[][] | null>(null)
@@ -373,6 +377,7 @@ export function AvailabilitySettingsView() {
             </section>
 
             <BookingLinksSection />
+            <WebsiteSection onOpen={onWebsite} />
           </>
         )}
           </>

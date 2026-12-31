@@ -333,6 +333,8 @@ export const PAGE_KINDS: Record<PageKind, PageKindDef> = {
     label: 'Availability',
     rows: 'booking links',
     view: 'calendar',
+    // "Your website" is a place inside it: the business's own site, booking into this calendar.
+    tabs: ['setup', 'website'],
     personOnly: true,
   },
   // Files (Liam, 11-11: "Drive: Docs, Knowledge, and a new page that shows

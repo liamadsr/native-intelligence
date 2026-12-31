@@ -19,8 +19,9 @@ import {
   useRef,
   useState,
 } from 'react'
-import { MEETING_LINK_PARAM, MEETING_LINK_START, OPEN_CARD_EVENT, PAGE_DEEP_LINK_PARAM, PAGE_DEEP_LINK_PLACES, cardForTarget, meetingLinkTarget, parseOpenCardRequest, type OpenCardRequest } from '@/lib/chat-cards/open-card'
+import { MEETING_LINK_PARAM, MEETING_LINK_START, OPEN_CARD_EVENT, PAGE_DEEP_LINK_PARAM, PAGE_DEEP_LINK_PLACES, PAGE_DEEP_LINK_VIEW, cardForTarget, meetingLinkTarget, parseOpenCardRequest, type OpenCardRequest } from '@/lib/chat-cards/open-card'
 import { takeExportFromAddress } from '@/components/studio/ui/export-arrival'
+import { takeWebsiteFromAddress } from '@/components/website-booking/arrival'
 import { useSwitchWorkspace, useWorkspaceId } from '@/app/account/workspace-switcher'
 import { toast } from '@/lib/toast'
 import { DEEP_LINK_TYPES } from '@/lib/entities/entity-actions-registry'
@@ -117,7 +118,10 @@ export function deepLinkCard(params: URLSearchParams): { param: string; also?: s
     const place = cardForTarget({ type, id })
     if (place) return { param: PAGE_DEEP_LINK_PARAM, also: [param], request: { spec: place.spec, from: 'link', ...(workspaceId ? { workspaceId } : {}) } }
   }
-  return { param: PAGE_DEEP_LINK_PARAM, request: { spec: page.spec, from: 'link', ...(workspaceId ? { workspaceId } : {}) } }
+  // One of the page's own tabs (`&view=website`: "Your website", inside Availability).
+  const view = params.get(PAGE_DEEP_LINK_VIEW)
+  const onView = view ? cardForTarget({ type: 'page', slug, tab: view }) : null
+  return { param: PAGE_DEEP_LINK_PARAM, ...(onView ? { also: [PAGE_DEEP_LINK_VIEW] } : {}), request: { spec: (onView ?? page).spec, from: 'link', ...(workspaceId ? { workspaceId } : {}) } }
 }
 
 /** The deep link's workspace parameter. */
@@ -231,6 +235,8 @@ export function MainChatProvider({ children }: { children: React.ReactNode }) {
     // chat that will show it. The URL is stripped once it is parked or queued.
     try {
       const params = new URLSearchParams(window.location.search)
+      // An owner's email about a website booking: which one, and what to do with it, for the card that opens.
+      takeWebsiteFromAddress(params, window.location.hash)
       // A Studio export to download on arrival (components/studio/ui/export-arrival.ts): kept for the Studio only
       // beside `page=studio&video=`, and taken off the address either way, so it never acts later.
       const tookExport = takeExportFromAddress(params)

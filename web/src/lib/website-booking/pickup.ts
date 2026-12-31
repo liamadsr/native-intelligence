@@ -14,6 +14,7 @@ import { BOOKING_REQUEST_TTL_MS } from '@/lib/customers/types'
 import { sendLeadReply } from '@/lib/leads/send'
 import { leadOfContact } from '@/lib/leads/store'
 import { bookForSite, quoteItems, siteContext, type DoorDeps } from './doors'
+import { clashOffLeads, offerSentAt } from './clash-lead'
 import { askForSync } from './hears'
 import { changeKind, linesOf } from './page'
 import { connectionById, dropChanges, noteEvent, patchSiteBooking, siteWaits, type SiteBooking } from './store'
@@ -69,7 +70,7 @@ export async function viewOf(db: SupabaseClient, row: SiteBooking, canEdit: bool
     detail,
     held_until: state === 'waiting' && booking ? new Date(Date.parse(booking.createdAt) + BOOKING_REQUEST_TTL_MS).toISOString() : null,
     unheard: change.data ? { what: changeKind(change.data, row), failing: c.misses >= MISSES_SHOWN || !!change.data.gave_up_at || !c.enabled } : null,
-    clash: clash ? { with: clash.with, taken_at: clash.taken_at, offer: clash.offer, subject: clash.subject, text: clash.text, to: detail.email, sent_at: clash.sent_at ?? null } : null,
+    clash: clash ? { with: clash.with, taken_at: clash.taken_at, offer: clash.offer, subject: clash.subject, text: clash.text, to: detail.email, sent_at: await offerSentAt(db, row) } : null,
     events: await linesOf(db, { bookingId: row.id }, setup.timeZone, 30),
   }
 }
@@ -127,6 +128,7 @@ async function settleClash(db: SupabaseClient, row: SiteBooking, more: Partial<S
   await patchSiteBooking(db, row.id, { clash: null, ...more })
   const { error } = await db.rpc('website_booking_compare', { p_id: row.id })
   if (error) throw new Error(`website_booking_compare failed: ${error.message}`)
+  await clashOffLeads(db, row, new Date().toISOString())
 }
 
 async function hears(db: SupabaseClient, row: SiteBooking): Promise<void> {

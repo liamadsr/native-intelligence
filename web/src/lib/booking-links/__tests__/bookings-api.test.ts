@@ -121,6 +121,29 @@ describe('link bookings API', () => {
     ).toBe(400)
   })
 
+  it('shows a booking made on the website with its name, and never the practice one', async () => {
+    const d = deps()
+    const site = { workspace_id: WS, host_user_id: AVA, host_name: 'Ava Lin', source: 'customer', channel: 'website', link_id: null, title: 'Rug pickup', state: 'confirmed', other_host_ids: [] }
+    const rows = [
+      ['00000003-0000-4000-8000-000000000000', 'Helen Osei', '17', 'website'],
+      ['00000004-0000-4000-8000-000000000000', 'Practice', '18', 'website'],
+      ['00000005-0000-4000-8000-000000000000', 'By Phone', '19', 'phone'],
+    ].map(([id, guest_name, h, channel]) => ({ ...site, id, guest_name, channel, starts_at: `2026-11-20T${h}:00:00Z`, ends_at: `2026-11-20T${h}:45:00Z` }))
+    await d.supabase.from('meeting_booking').insert(rows)
+    await d.supabase.from('website_connection').insert({ id: 'c1', host: 'www.brightloom.example', link_id: LINK })
+    await d.supabase.from('website_booking').insert([
+      { booking_id: rows[0].id, connection_id: 'c1', practice: false },
+      { booking_id: rows[1].id, connection_id: 'c1', practice: true },
+    ])
+    const list = async (userId: string) =>
+      (await (await handleListBookings(req('/api/account/link-bookings'), { workspaceId: WS, userId }, d)).json()).bookings
+    const mine = await list(AVA)
+    expect(mine.map((b: { guest_name: string }) => b.guest_name)).toEqual(['Eli Park', 'Helen Osei'])
+    expect(mine[0].website_host).toBeUndefined()
+    expect(mine[1]).toMatchObject({ website_host: 'brightloom.example', link_title: 'Intro call', can_mark: false })
+    expect(await list(CY)).toEqual([])
+  })
+
   it('marks attendance, and refuses a bad body or another person', async () => {
     const d = deps()
     const ok = await handleMarkAttendance(

@@ -2,7 +2,7 @@
 
 /** Move it (or book it), fix a detail, call it off. None of these reaches the customer: the words to tell them come after. */
 import * as React from 'react'
-import { Loader2, Plus, Trash2 } from 'lucide-react'
+import { Plus, Trash2 } from 'lucide-react'
 import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -11,6 +11,7 @@ import { Label } from '@/components/ui/label'
 import { unlessShown } from '@/lib/no-ai'
 import type { CallItem, ContactCall } from '@/lib/customer-calls/types'
 import { Failed, TOUCH } from './parts'
+import { TimesPicker, type OpenDay, type OpenTimes } from './times-picker'
 
 export type BookingAction = { action: 'move' | 'book'; start: string } | { action: 'cancel' | 'told' } | { action: 'text'; body: string } | { action: 'fix'; address?: string; items?: CallItem[] }
 export type Done = { ok: true } | { ok: false; error: string | null; code?: string }
@@ -27,151 +28,35 @@ export async function postBooking(callId: string, action: BookingAction): Promis
   }
 }
 
-interface Day {
-  day: string
-  label: string
-  times: Array<{ start: string; end: string; label: string }>
-}
-const FIRST_DAYS = 3
-
-const clockOf = (at: string, timeZone: string) => new Intl.DateTimeFormat('en-US', { timeZone, hour: 'numeric', minute: '2-digit' }).format(new Date(at)).replace(':00', '')
-const shortDay = (at: string, timeZone: string) => new Intl.DateTimeFormat('en-US', { timeZone, weekday: 'short', month: 'short', day: 'numeric' }).format(new Date(at))
-
 /** Pick an open time: to move a booking to, or to book a job at. */
 export function TimesDialog({ call, mode, who, kind, onClose, onDone }: { call: ContactCall; mode: 'move' | 'book'; who: string; kind: string; onClose: () => void; onDone: () => void }) {
-  const [days, setDays] = React.useState<Day[] | null>(null)
-  const [zone, setZone] = React.useState('UTC')
-  const [problem, setProblem] = React.useState<string | null>(null)
-  const [unread, setUnread] = React.useState(false)
-  const [start, setStart] = React.useState<string | null>(null)
-  const [all, setAll] = React.useState(false)
-  const [busy, setBusy] = React.useState(false)
-  const group = React.useId()
-  const read = React.useRef(0)
-
-  const load = React.useCallback(async () => {
-    const mine = ++read.current
-    setUnread(false)
-    let error = 'Your calendar couldn’t be read just now. Try again in a minute.'
+  const load = React.useCallback(async (): Promise<OpenTimes> => {
+    const error = 'Your calendar couldn’t be read just now. Try again in a minute.'
     try {
       const res = await fetch(pathOf(call.id))
-      const json = (await res.json().catch(() => ({}))) as { time_zone?: string; days?: Day[]; error?: string }
-      if (mine !== read.current) return
-      if (res.ok && json.days) {
-        setZone(json.time_zone ?? 'UTC')
-        setDays(json.days)
-        return
-      }
-      error = json.error ?? error
+      const json = (await res.json().catch(() => ({}))) as { time_zone?: string; days?: OpenDay[]; error?: string }
+      return res.ok && json.days ? { ok: true, timeZone: json.time_zone ?? 'UTC', days: json.days } : { ok: false, error: json.error ?? error }
     } catch {
-      if (mine !== read.current) return
+      return { ok: false, error }
     }
-    setUnread(true)
-    setProblem(error)
   }, [call.id])
-  React.useEffect(() => {
-    void load()
-    // Whatever is still being read is of no use any more.
-    const reads = read
-    return () => void reads.current++
-  }, [load])
-
-  const booked = mode === 'move' ? call.booking?.starts_at : null
-  const shown = days && !all ? days.slice(0, FIRST_DAYS) : days
-  const pickedDay = days?.find((d) => d.times.some((t) => t.start === start))
-  const picked = pickedDay?.times.find((t) => t.start === start)
-  const to = picked && pickedDay ? `${pickedDay.label.split(',')[0]}, ${picked.label}` : null
-  const isTheirs = (d: Day) => !!booked && shortDay(booked, zone) === shortDay(d.times[0]?.start ?? booked, zone)
-
-  const save = async () => {
-    if (!start || busy) return
-    setBusy(true)
-    setProblem(null)
-    const out = await postBooking(call.id, { action: mode, start })
-    setBusy(false)
-    if (out.ok) return onDone()
-    setProblem(out.error)
-    // Taken meanwhile: show what is open now.
-    if (out.code) {
-      setStart(null)
-      void load()
-    }
-  }
-
+  const move = mode === 'move'
   return (
-    <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
-      <DialogContent className="max-h-[90dvh] max-w-[520px] grid-rows-[auto_minmax(0,1fr)_auto]">
-        <DialogHeader>
-          <DialogTitle>{mode === 'move' ? `Move ${who}’s ${kind}` : `Book ${who}’s ${kind}`}</DialogTitle>
-          <DialogDescription>{mode === 'move' ? 'Only times you’re free, from your booking rules.' : 'Only times you’re free.'}</DialogDescription>
-        </DialogHeader>
-        <div className="min-h-0 space-y-3 overflow-y-auto">
-          {!days && !unread && (
-            <p role="status" className="flex items-center gap-2 py-4 text-sm text-muted-foreground">
-              <Loader2 aria-hidden className="size-4 animate-spin motion-reduce:animate-none" />
-              Looking at your calendar
-            </p>
-          )}
-          {days && !days.length && <p className="py-2 text-sm">Nothing is open in the days you take bookings. Change them in Settings, Calls.</p>}
-          {shown && shown.length > 0 && (
-            <div role="radiogroup" aria-label="Open times" className="divide-y divide-border">
-              {shown.map((d) => (
-                <div key={d.day} role="group" aria-label={d.label} className="grid gap-x-3 gap-y-2 py-3 sm:grid-cols-[128px_minmax(0,1fr)]">
-                  <div className="pt-1.5 max-sm:pt-0">
-                    <p className="text-sm font-medium">
-                      <span className="max-sm:hidden">{shortDay(d.times[0].start, zone)}</span>
-                      <span className="sm:hidden">{d.label}</span>
-                    </p>
-                    {isTheirs(d) && booked && <p className="text-xs text-muted-foreground">Booked now, {clockOf(booked, zone)}</p>}
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    {d.times
-                      .filter((t) => !booked || Date.parse(t.start) !== Date.parse(booked))
-                      .map((t) => (
-                        <label key={t.start} className="cursor-pointer">
-                          <input type="radio" name={group} value={t.start} checked={start === t.start} onChange={() => setStart(t.start)} aria-label={`${d.label}, ${t.label}`} className="peer sr-only" />
-                          <span className="inline-flex h-9 min-w-[68px] items-center justify-center rounded-full border border-border px-3.5 text-sm tabular-nums transition-colors hover:bg-muted peer-checked:border-primary peer-checked:bg-primary peer-checked:text-primary-foreground peer-focus-visible:ring-2 peer-focus-visible:ring-ring peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-background max-md:h-11">
-                            {t.label}
-                          </span>
-                        </label>
-                      ))}
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-          {days && !all && days.length > FIRST_DAYS && (
-            <Button type="button" size="sm" variant="ghost" className={`-ml-3 ${TOUCH}`} onClick={() => setAll(true)}>
-              Pick another time
-            </Button>
-          )}
-          <Failed>{problem}</Failed>
-          {unread && (
-            <Button
-              type="button"
-              size="sm"
-              variant="secondary"
-              className={TOUCH}
-              onClick={() => {
-                setProblem(null)
-                void load()
-              }}
-            >
-              Try again
-            </Button>
-          )}
-        </div>
-        <DialogFooter className="items-center gap-2 sm:space-x-0">
-          <p className="mr-auto text-sm text-muted-foreground max-sm:order-last max-sm:mr-0">Next, you’ll tell {who}.</p>
-          <Button variant="ghost" className={`max-sm:w-full ${TOUCH}`} onClick={onClose} disabled={busy}>
-            Cancel
-          </Button>
-          <Button className={`max-sm:w-full ${TOUCH}`} onClick={() => void save()} disabled={!start || busy}>
-            {mode === 'move' ? (to ? `Move to ${to}` : 'Move it') : to ? `Book ${to}` : 'Book it'}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+    <TimesPicker
+      title={`${move ? 'Move' : 'Book'} ${who}’s ${kind}`}
+      line={move ? 'Only times you’re free, from your booking rules.' : 'Only times you’re free.'}
+      next={`Next, you’ll tell ${who}.`}
+      none="Nothing is open in the days you take bookings. Change them in Settings, Calls."
+      booked={move ? call.booking?.starts_at : null}
+      button={(to) => (move ? (to ? `Move to ${to}` : 'Move it') : to ? `Book ${to}` : 'Book it')}
+      load={load}
+      save={async (start) => {
+        const out = await postBooking(call.id, { action: mode, start })
+        return out.ok ? out : { ok: false, error: out.error, stale: !!out.code }
+      }}
+      onClose={onClose}
+      onDone={onDone}
+    />
   )
 }
 
