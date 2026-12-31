@@ -90,6 +90,7 @@ export function describeForm(form: DataForm, table: FormTable) {
     ...(form.description ? { description: form.description } : {}),
     ...(form.submitLabel ? { submit_label: form.submitLabel } : {}),
     bot_check: form.botCheck,
+    ...(form.bringsWork ? { brings_work: true } : {}),
     ...(form.allowedOrigins.length ? { allowed_origins: form.allowedOrigins } : {}),
     ...(form.thanks ? { thanks: form.thanks } : {}),
     fields: form.fields.map((f) => {
@@ -142,6 +143,7 @@ export function formForApi(form: DataForm, table: FormTable) {
     who_can_submit: whoCanSubmit(form.access),
     allowed_origins: form.allowedOrigins,
     bot_check: form.botCheck,
+    brings_work: form.bringsWork,
     active: form.active,
     fields: form.fields.map((f): ApiFormField => {
       if (f.key === FORM_FILES_KEY) return { key: f.key, label: f.label, required: f.required, post_as: postedNameOf(f), type: 'file' }
@@ -202,6 +204,7 @@ export interface FormSettingsInput {
   access?: unknown
   allowedOrigins?: unknown
   botCheck?: unknown
+  bringsWork?: unknown
   active?: unknown
 }
 
@@ -255,6 +258,10 @@ export function cleanFormSettings(input: FormSettingsInput): Checked<CleanSettin
     if (typeof input.botCheck !== 'boolean') return fail('bot_check is true or false.')
     out.botCheck = input.botCheck
   }
+  if (input.bringsWork !== undefined) {
+    if (typeof input.bringsWork !== 'boolean') return fail('brings_work is true or false.')
+    out.bringsWork = input.bringsWork
+  }
   if (input.active !== undefined) {
     if (typeof input.active !== 'boolean') return fail('active is true or false.')
     out.active = input.active
@@ -298,6 +305,7 @@ export function prepareNewForm(
       description: s.description ?? null,
       submitLabel: s.submitLabel ?? null,
       botCheck: s.botCheck ?? true,
+      ...(s.bringsWork !== undefined ? { bringsWork: s.bringsWork } : {}),
     },
   }
 }
@@ -550,6 +558,7 @@ function apiSettings<T extends Record<string, unknown>>(body: Record<string, unk
     access: body.access,
     allowedOrigins: body.allowed_origins,
     botCheck: body.bot_check,
+    bringsWork: body.brings_work,
     active: body.active,
     ...extra,
   }

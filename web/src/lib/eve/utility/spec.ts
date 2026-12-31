@@ -521,7 +521,7 @@ export const UTILITY_KIND_SPECS: Record<UtilityKind, UtilityKindSpec> = {
     surface: 'drafting',
     feature: 'lead_reply',
     requiredParams: ['userName'],
-    systemPrompt: (p) => leadReplyInstructions(p.userName),
+    systemPrompt: (p) => leadReplyInstructions(p.userName, p.channel),
     maxSteps: TEXT_MAX_STEPS,
     maxOutputTokens: 600,
     timeoutMs: 45_000,

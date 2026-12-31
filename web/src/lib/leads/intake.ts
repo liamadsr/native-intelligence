@@ -1,8 +1,12 @@
 /**
  * New mail and Leads. The push's sync (src/lib/inngest/email-functions.ts)
- * hands over the threads with a new newest message; for each, one of three
+ * hands over the threads with a new newest message; for each, one of four
  * things happens:
  *
+ *   • it is the mail a website sends its business, a form filled in or a
+ *     booking made (./site-mail.ts): the customer it names is the lead, never
+ *     its sender, even when that sender is the business's own address. No
+ *     model reads it;
  *   • the newest message is the person's own: a lead on that thread, or one
  *     it was written to, is answered, and its clock stops;
  *   • it is from a lead: it is the person's turn again (no model call). A lead
@@ -14,6 +18,10 @@
  * Who is new: nobody in the CRM, nobody the person has written to, no member
  * of the workspace, and no machine (automated-sender.ts). A lead's contact is
  * the mailbox's person's own (visibility 'private') until they share it.
+ *
+ * While the workspace is away (./away.ts), paused or out of usage, no model
+ * reads anything: a website's mail and a phone service's alert still become
+ * leads, by their shape, and the rest waits.
  *
  * Nothing of a mail is stored but a line about what was asked. What this
  * returns is ids and counts, as it becomes an Inngest step's stored output.
@@ -30,11 +38,17 @@ import { readAgentPausedState } from '@/lib/work/agent-paused'
 import { findMembersByEmail } from '@/lib/workspace-member-emails'
 import { findOrCreateContact } from '@/lib/crm/contacts'
 import { chatgptPlanFor } from '@/lib/chatgpt/plan-route'
-import { dealsOfLeads } from './deal'
+import { readMemberTimeZone } from '@/lib/agent-events/member-time-zone'
+import { leadsAway } from './away'
+import { dealsOfLeads, leadGroupOf } from './deal'
+import { cancelLeadBooking, takeArrival } from './door'
+import { fetchThreadHeaders, HEADERS_MAX_ROWS, type HeaderRow, type ThreadHeader } from '@/lib/email/thread-headers'
+import { contactByPhone, contactsByEmail, lower } from './people'
 import { formatLeadPhone } from './phone'
 import { markLeadAnswered, readLeadSettings, recordLeadContact } from './store'
-import { looksLikePhoneAlert, phonesIn, understandLeadMail, type LeadIntake } from './understand'
-import { LEAD_COLUMNS, phoneKey, type LeadRow } from './types'
+import { readSiteMail, siteMailKind, type SiteMail } from './site-mail'
+import { callByShape, looksLikePhoneAlert, mentionsCall, phonesIn, understandLeadMail, type LeadIntake } from './understand'
+import { bookedWhen, LEAD_COLUMNS, type LeadRow } from './types'
 
 /** At most this many mails are read live per push. */
 export const LEAD_READS_PER_PASS = 25
@@ -57,12 +71,14 @@ export interface LeadIntakeDeps {
   own?: typeof ownMailAddresses
   members?: (workspaceId: string, emails: string[]) => Promise<{ has(email: string): boolean }>
   readThread?: typeof readEmailThread
+  headers?: typeof fetchThreadHeaders
   understand?: typeof understandLeadMail
   makeContact?: typeof findOrCreateContact
   dealsOf?: typeof dealsOfLeads
   paused?: (db: SupabaseClient, workspaceId: string) => Promise<string>
   blocked?: (db: SupabaseClient, userId: string, workspaceId: string) => Promise<string | null>
   plan?: (userId: string) => Promise<boolean>
+  timeZone?: (db: SupabaseClient, person: { workspaceId: string; userId: string }) => Promise<string>
 }
 
 export interface LeadIntakeResult {
@@ -74,62 +90,17 @@ export interface LeadIntakeResult {
   skipped?: string
 }
 
-interface IndexRow {
-  provider_thread_id: string
+interface IndexRow extends HeaderRow {
   from_email: string | null
   participant_emails: string[] | null
   is_draft: boolean | null
   last_message_at: string | null
 }
 
-type ContactRow = { id: string; email: string | null; secondary_emails: string[] | null; relationship_type: string | null }
-
-const lower = (v: string | null | undefined) => (v ?? '').trim().toLowerCase()
-
-/** The live contacts with one of these addresses, by address. */
-async function contactsByEmail(db: SupabaseClient, workspaceId: string, addresses: readonly string[]): Promise<Map<string, ContactRow>> {
-  const out = new Map<string, ContactRow>()
-  if (!addresses.length) return out
-  const columns = 'id, email, secondary_emails, relationship_type'
-  const base = () => db.from('contact').select(columns).eq('workspace_id', workspaceId).is('merged_into_contact_id', null)
-  const [primary, secondary] = await Promise.all([base().in('email', [...addresses]).limit(200), base().overlaps('secondary_emails', [...addresses]).limit(200)])
-  const failed = primary.error ?? secondary.error
-  if (failed) throw new Error(failed.message)
-  for (const c of [...((secondary.data ?? []) as ContactRow[]), ...((primary.data ?? []) as ContactRow[])]) {
-    for (const e of [c.email, ...(c.secondary_emails ?? [])]) if (e && addresses.includes(lower(e))) out.set(lower(e), c)
-  }
-  return out
-}
-
-/** Whether this person may see the contact: another member's private one is never matched for them. */
-async function canSee(db: SupabaseClient, contactId: string, userId: string): Promise<boolean> {
-  const { data, error } = await db.rpc('contact_visible_to', { p_contact_id: contactId, p_user_id: userId })
-  if (error) throw new Error(error.message)
-  return data === true
-}
-
-/** The live contact with this address, as its primary or a secondary one, that `userId` may see, or null. */
-export async function contactByEmail(db: SupabaseClient, workspaceId: string, email: string, userId: string): Promise<ContactRow | null> {
-  const found = (await contactsByEmail(db, workspaceId, [lower(email)])).get(lower(email)) ?? null
-  return found && (await canSee(db, found.id, userId)) ? found : null
-}
-
-/** The live contact with this number, however it was written, that `userId` may see, or null. */
-export async function contactByPhone(db: SupabaseClient, workspaceId: string, phone: string, userId: string): Promise<ContactRow | null> {
-  const key = phoneKey(phone)
-  if (!key) return null
-  const { data, error } = await db
-    .from('contact')
-    .select('id, email, secondary_emails, relationship_type, phone')
-    .eq('workspace_id', workspaceId)
-    .is('merged_into_contact_id', null)
-    .ilike('phone', `%${key.slice(0, 3)}%${key.slice(3, 6)}%${key.slice(6)}%`)
-    .order('created_at', { ascending: true })
-    .limit(20)
-  if (error) throw new Error(error.message)
-  for (const c of (data ?? []) as Array<ContactRow & { phone: string | null }>) if (phoneKey(c.phone) === key && (await canSee(db, c.id, userId))) return c
-  return null
-}
+/** Mail in these folders is nobody getting in touch. */
+const NOT_ARRIVED = new Set(['spam', 'trash', 'drafts', 'sent'])
+/** A website's mail older than this is not news (as emailArrivals has it). */
+const RECENT_MS = 24 * 60 * 60_000
 
 /** A contact who only got in touch becomes a Lead; a customer, a partner or anyone sorted by hand stays what they are. */
 async function markAsLead(db: SupabaseClient, contactId: string): Promise<void> {
@@ -153,7 +124,7 @@ async function logCall(db: SupabaseClient, workspaceId: string, contactId: strin
   await db.rpc('update_contact_interaction_stats', { p_contact_id: contactId, p_occurred_at: at })
 }
 
-const sentAt = (m: Pick<EmailMessageForAI, 'dateISO' | 'date'>): string | null => {
+const sentAt = (m: { dateISO?: string; date: string }): string | null => {
   const t = Date.parse(m.dateISO ?? m.date)
   return Number.isFinite(t) ? new Date(Math.min(t, Date.now())).toISOString() : null
 }
@@ -173,7 +144,7 @@ export async function takeLeadsFromMail(db: SupabaseClient, args: LeadMailArgs, 
 
   let q = db
     .from('email_thread_index')
-    .select('provider_thread_id, from_email, participant_emails, is_draft, last_message_at')
+    .select('id, account_id, provider, provider_thread_id, provider_message_id, folder, from_email, participant_emails, is_draft, last_message_at')
     .eq('user_id', userId)
     .eq('workspace_id', workspaceId)
     .eq('provider', provider)
@@ -193,11 +164,23 @@ export async function takeLeadsFromMail(db: SupabaseClient, args: LeadMailArgs, 
   if (leadError) throw new Error(leadError.message)
   const leads = new Map(((leadRows ?? []) as unknown as LeadRow[]).map((l) => [l.contact_id, l]))
 
+  // Someone answering from another address than their contact has: the lead whose reply went out on that thread.
+  const { data: threadLeads, error: threadError } = await db.from('lead').select(LEAD_COLUMNS).eq('workspace_id', workspaceId).eq('user_id', userId).in('provider_thread_id', threadIds)
+  if (threadError) throw new Error(threadError.message)
+  // Only a reply sent to an address typed on the website: on any other thread the lead is who wrote.
+  const answeredTo = ((threadLeads ?? []) as unknown as LeadRow[]).filter((l) => l.reach_email)
+  const onThread = new Map(answeredTo.map((l) => [l.provider_thread_id!, l.contact_id]))
+  for (const l of answeredTo) if (!leads.has(l.contact_id)) leads.set(l.contact_id, l)
+  const leadFor = (email: string | null, threadId: string) => leads.get(contacts.get(lower(email))?.id ?? '') ?? leads.get(onThread.get(threadId) ?? '')
+
+  // 0. The website's own mail: whoever sent it, and whether or not the person knows that address.
+  const fromSite = await takeSiteMail()
+
   // 1. The person wrote last: the leads on that thread are answered.
   for (const row of rows) {
-    if (row.is_draft || !row.last_message_at || !own.has(lower(row.from_email))) continue
-    for (const e of row.participant_emails ?? []) {
-      const lead = leads.get(contacts.get(lower(e))?.id ?? '')
+    if (row.is_draft || !row.last_message_at || !own.has(lower(row.from_email)) || fromSite.has(row.provider_thread_id)) continue
+    for (const e of new Set([...(row.participant_emails ?? []), ''])) {
+      const lead = e ? leads.get(contacts.get(lower(e))?.id ?? '') : leads.get(onThread.get(row.provider_thread_id) ?? '')
       if (lead?.turn === 'yours' && (await markLeadAnswered(db, lead, new Date(row.last_message_at).toISOString(), settings.followup_days))) {
         result.answered++
         leads.set(lead.contact_id, { ...lead, turn: 'theirs' })
@@ -206,19 +189,21 @@ export async function takeLeadsFromMail(db: SupabaseClient, args: LeadMailArgs, 
   }
 
   // 2 and 3. Someone else wrote last.
-  const arrivals = await (deps.arrivals ?? emailArrivals)(db, { userId, workspaceId, provider, accountId, threadIds, mailboxEmail: args.mailboxEmail, getAccessToken: args.getAccessToken, withoutLoop: true })
-  if (!arrivals.length) return result
+  const arrived = await (deps.arrivals ?? emailArrivals)(db, { userId, workspaceId, provider, accountId, threadIds, mailboxEmail: args.mailboxEmail, getAccessToken: args.getAccessToken, withoutLoop: true })
+  const arrivals = arrived.filter((a) => !fromSite.has(a.threadId))
+  if (!arrivals.length) return done()
   const at = new Map(rows.map((r) => [r.provider_thread_id, r.last_message_at]))
   const known = await (deps.known ?? knownSenders)(db, { workspaceId, userId, addresses: arrivals.map((a) => a.fromEmail) })
   const members = await (deps.members ?? findMembersByEmail)(workspaceId, arrivals.map((a) => a.fromEmail ?? ''))
-  const existing = arrivals.map((a) => leads.get(contacts.get(lower(a.fromEmail))?.id ?? '')).filter((l): l is LeadRow => !!l)
+  const existing = arrivals.map((a) => leadFor(a.fromEmail, a.threadId)).filter((l): l is LeadRow => !!l)
   const { deals } = existing.length ? await (deps.dealsOf ?? dealsOfLeads)(db, workspaceId, existing, { viewer: userId }) : { deals: new Map() }
 
   const toRead: Array<{ arrival: (typeof arrivals)[number]; closed: LeadRow | null }> = []
   for (const arrival of arrivals) {
     const from = lower(arrival.fromEmail)
-    const lead = leads.get(contacts.get(from)?.id ?? '')
-    const closed = !!lead && (deals.get(lead.contact_id)?.status ?? 'open') !== 'open'
+    const lead = leadFor(from, arrival.threadId)
+    // Someone who booked is not closed: a change they write about is your turn.
+    const closed = !!lead && leadGroupOf(lead.turn, deals.get(lead.contact_id) ?? null, lead.booked_for) === 'closed'
     if (lead && !closed) {
       // An out-of-office after your answer is not them writing back.
       if (lead.turn === 'theirs' && (await answeredByMachine(arrival.threadId))) continue
@@ -226,7 +211,7 @@ export async function takeLeadsFromMail(db: SupabaseClient, args: LeadMailArgs, 
         workspaceId,
         contactId: lead.contact_id,
         userId: lead.user_id,
-        source: lead.source,
+        source: 'email',
         at: new Date(at.get(arrival.threadId) ?? Date.now()).toISOString(),
         messageId: arrival.stableId ?? arrival.messageId,
         // Another member's mailbox can't answer on the lead's own thread, so it never takes the thread over.
@@ -240,17 +225,20 @@ export async function takeLeadsFromMail(db: SupabaseClient, args: LeadMailArgs, 
     if (members.has(from) || (known.has(from) && !closed && !machine)) continue
     toRead.push({ arrival, closed: closed ? lead! : null })
   }
-  if (!toRead.length || (!settings.email && !settings.phone)) return result
+  if (!toRead.length || (!settings.email && !settings.phone)) return done()
 
-  // The model reads from here on: the kill switch, a dormant workspace and the person's usage come first.
-  if ((await (deps.paused ?? readAgentPausedState)(db, workspaceId)) !== 'active') return { ...result, skipped: 'paused' }
-  const blocked = await (deps.blocked ?? draftingBlocked)(db, userId, workspaceId)
-  if (blocked) return { ...result, skipped: blocked }
-  const chatgptPlan = await (deps.plan ?? ((id: string) => chatgptPlanFor(id, { attempts: 2, failClosed: true })))(userId)
-  const understand = (message: EmailMessageForAI) => (deps.understand ?? understandLeadMail)(db, { userId, workspaceId, chatgptPlan, message })
   const { data: member } = await db.from('member').select('id').eq('workspace_id', workspaceId).eq('user_id', userId).maybeSingle()
   const memberId = (member as { id: string } | null)?.id ?? null
 
+  // The model reads from here on: the kill switch, a workspace nobody uses and the person's usage come first.
+  const paused = (await (deps.paused ?? readAgentPausedState)(db, workspaceId)) !== 'active'
+  const blocked = paused ? 'paused' : await (deps.blocked ?? ((d, u, w) => draftingBlocked(d, u, w, { isDormant: leadsAway })))(db, userId, workspaceId)
+  if (blocked) {
+    if (settings.phone) await callsByShape()
+    return { ...done(), skipped: blocked }
+  }
+  const chatgptPlan = await (deps.plan ?? ((id: string) => chatgptPlanFor(id, { attempts: 2, failClosed: true })))(userId)
+  const understand = (message: EmailMessageForAI) => (deps.understand ?? understandLeadMail)(db, { userId, workspaceId, chatgptPlan, message })
   result.again.push(...toRead.slice(LEAD_READS_PER_PASS).map((r) => r.arrival.threadId))
   for (const { arrival, closed } of toRead.slice(0, LEAD_READS_PER_PASS)) {
     try {
@@ -316,8 +304,118 @@ export async function takeLeadsFromMail(db: SupabaseClient, args: LeadMailArgs, 
       console.error('[leads] a mail was not read:', err instanceof Error ? err.message : err)
     }
   }
-  result.leadIds = [...new Set(result.leadIds)]
-  return result
+  return done()
+
+  function done(): LeadIntakeResult {
+    return { ...result, leadIds: [...new Set(result.leadIds)], again: [...new Set(result.again)] }
+  }
+
+  /** Subjects and previews, asked of the mailbox now: the index keeps none (no stored mail). */
+  async function headersOf(wanted: IndexRow[]): Promise<Record<string, ThreadHeader>> {
+    const out: Record<string, ThreadHeader> = {}
+    for (let i = 0; i < wanted.length; i += HEADERS_MAX_ROWS) {
+      Object.assign(out, await (deps.headers ?? fetchThreadHeaders)(db, { userId, workspaceId, rows: wanted.slice(i, i + HEADERS_MAX_ROWS) }))
+    }
+    // The mailbox didn't answer for these: tried again, never quietly missed.
+    result.again.push(...wanted.filter((r) => !out[r.id] && r.account_id && r.provider_message_id).map((r) => r.provider_thread_id))
+    return out
+  }
+
+  /** The threads whose new mail is a website's (see 0): each customer it names is taken. */
+  async function takeSiteMail(): Promise<Set<string>> {
+    const taken = new Set<string>()
+    if (!settings.form && !settings.booking) return taken
+    const possible = rows.filter((row) => {
+      if (row.is_draft || (row.folder && NOT_ARRIVED.has(row.folder))) return false
+      if (Date.now() - Date.parse(row.last_message_at ?? '') > RECENT_MS) return false
+      // From the business's own address it is the site's only when nobody else is on it: else the person wrote to someone.
+      return !own.has(lower(row.from_email)) || (row.participant_emails ?? []).every((e) => own.has(lower(e)))
+    })
+    const headers = await headersOf(possible)
+    const candidates = possible.filter((row) => siteMailKind(headers[row.id]?.subject ?? null))
+    result.again.push(...candidates.slice(LEAD_READS_PER_PASS).map((r) => r.provider_thread_id))
+    for (const row of candidates.slice(LEAD_READS_PER_PASS)) taken.add(row.provider_thread_id)
+    if (!candidates.length) return taken
+    const timeZone = await (deps.timeZone ?? (async (d, who) => (await readMemberTimeZone(d, who)).timeZone))(db, { workspaceId, userId })
+    const { data: me } = await db.from('member').select('display_name').eq('workspace_id', workspaceId).eq('user_id', userId).maybeSingle()
+    const ownName = (me as { display_name?: string | null } | null)?.display_name ?? null
+    for (const row of candidates.slice(0, LEAD_READS_PER_PASS)) {
+      const threadId = row.provider_thread_id
+      try {
+        const thread = await (deps.readThread ?? readEmailThread)(userId, threadId, workspaceId, { accountId, provider })
+        const sent = (thread?.messages ?? []).filter((m) => !m.isDraft)
+        const newest = Date.parse(sentAt(sent.at(-1) ?? { date: '' }) ?? '')
+        // Two people's forms can share a subject, and so a thread: the ones this close together are all read.
+        for (const message of sent.filter((m) => newest - Date.parse(sentAt(m) ?? '') <= ALERT_BURST_MS)) {
+          const when = sentAt(message)!
+          const site = readSiteMail(message, { timeZone, sentAt: Date.parse(when), own, ownName })
+          if (!site) continue
+          taken.add(threadId)
+          const id = await takeSite(site, message, when, timeZone)
+          if (id) result.leadIds.push(id)
+        }
+      } catch (err) {
+        taken.add(threadId)
+        result.again.push(threadId)
+        console.error('[leads] a website’s mail was not read:', err instanceof Error ? err.message : err)
+      }
+    }
+    return taken
+  }
+
+  async function takeSite(site: SiteMail, message: EmailMessageForAI, when: string, timeZone: string): Promise<string | null> {
+    if (site.kind === 'form' ? !settings.form : !settings.booking) return null
+    const messageId = message.messageId ?? null
+    const who = { name: site.name, email: site.email, phone: site.phone }
+    if (site.kind === 'cancelled') {
+      await cancelLeadBooking(db, { workspaceId, userId, email: site.email, phone: site.phone, at: when, messageId, bookedFor: site.at })
+      return null
+    }
+    // A move that names no time can't be shown: the site's own mail says it.
+    if (site.kind === 'moved' && !site.at) return null
+    const base = { workspaceId, userId, at: when, person: who, messageId, reach: { subject: site.kind === 'form' ? 'Your message to us' : 'Your booking', accountId, provider } }
+    if (site.kind === 'form' || !site.at) {
+      const taken = await takeArrival(db, { ...base, source: site.kind === 'form' ? 'form' : 'booking', request: site.request ?? (site.kind === 'form' ? null : 'A booking on your website') }, { dealsOf: deps.dealsOf })
+      return taken && taken.outcome !== 'seen' ? taken.lead.id : null
+    }
+    const what = [site.request, site.total].filter(Boolean).join(', ') || null
+    const value = site.total ? Number(site.total.replace(/[^\d.]/g, '')) : null
+    const taken = await takeArrival(db, { ...base, source: 'booking', booked: { for: site.at, what, value: value && Number.isFinite(value) ? value : null } }, { dealsOf: deps.dealsOf })
+    if (!taken || taken.outcome === 'seen') return null
+    // "Call to confirm": it is on the calendar, and the customer still has to be called.
+    if (/\bcall to confirm\b/i.test(message.subject ?? '')) {
+      await recordLeadContact(db, { workspaceId, contactId: taken.lead.contact_id, userId, source: 'booking', at: new Date(Date.parse(when) + 1).toISOString(), request: `Call to confirm the booking for ${bookedWhen(site.at, timeZone)}`, offMail: true })
+    }
+    return taken.lead.id
+  }
+
+  /** With no model to read them: a phone service's alerts, by their labels. */
+  async function callsByShape(): Promise<void> {
+    const byThread = new Map(rows.map((r) => [r.provider_thread_id, r]))
+    const open = toRead.filter(({ arrival, closed }) => !closed && byThread.has(arrival.threadId))
+    const headers = await headersOf(open.map(({ arrival }) => byThread.get(arrival.threadId)!))
+    const alerts = open.filter(({ arrival }) => {
+      const h = headers[byThread.get(arrival.threadId)!.id]
+      return !!h && mentionsCall(`${h.subject ?? ''}\n${h.snippet ?? ''}`)
+    })
+    for (const { arrival } of alerts.slice(0, LEAD_READS_PER_PASS)) {
+      try {
+        const thread = await (deps.readThread ?? readEmailThread)(userId, arrival.threadId, workspaceId, { accountId, provider })
+        const sent = (thread?.messages ?? []).filter((m) => !m.isDraft)
+        const newest = Date.parse(sentAt(sent.at(-1) ?? { date: '' }) ?? '')
+        for (const alert of sent.filter((m) => looksLikePhoneAlert(m) && newest - Date.parse(sentAt(m) ?? '') <= ALERT_BURST_MS)) {
+          const read = callByShape(alert)
+          const when = sentAt(alert) ?? new Date().toISOString()
+          if (read?.kind !== 'phone_call' || !read.phone || (await callAlreadyCounted(db, workspaceId, userId, alert, when))) continue
+          const id = await takeCall(read, alert, when)
+          if (id) result.leadIds.push(id)
+        }
+      } catch (err) {
+        result.again.push(arrival.threadId)
+        console.error('[leads] an alert was not read:', err instanceof Error ? err.message : err)
+      }
+    }
+  }
 
   /** The thread's newest mail says it is an automatic reply (a list or tool header alone may still be a person). One that can't be read counts as a person's: better told once too often. */
   async function answeredByMachine(threadId: string): Promise<boolean> {
@@ -370,7 +468,7 @@ export async function takeLeadsFromMail(db: SupabaseClient, args: LeadMailArgs, 
       canText: read.said_yes_to_texts,
       canTextNote: read.said_yes_to_texts ? 'said yes on the call' : read.said_yes_to_texts === false ? 'said no on the call' : null,
       offMail: true,
-      reopen: !!beforeDeal && beforeDeal.status !== 'open',
+      reopen: !!before && leadGroupOf(before.turn, beforeDeal ?? null, before.booked_for) === 'closed',
     })
     if (outcome === 'seen') return null
     await logCall(db, workspaceId, contactId, when)

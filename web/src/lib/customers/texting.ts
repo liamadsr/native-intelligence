@@ -18,7 +18,10 @@
  *      Their first text also gets a short welcome at once, naming the
  *      business, with the opt-out, unless it answers a reminder the
  *      business just texted them (./reminders.ts: that text named the
- *      business and the opt-out already). Only a US or Canadian number becomes a
+ *      business and the opt-out already). With Leads on, someone new is a
+ *      lead (src/lib/leads/door.ts): the assistant's answer is then held for
+ *      the owner's yes, and the welcome doesn't promise one in a moment.
+ *      Only a US or Canadian number becomes a
  *      customer: anything else is refused in silence (no turn, no text).
  *
  * Every reply here answers a number nobody verified: NANP only and the global
@@ -35,6 +38,7 @@ import { findContactByEmailOrPhone } from './contacts'
 import { ensureCustomerGuest } from './customer-guests'
 import type { BusinessNumber } from './numbers'
 import { openRemindersForPhone } from './reminder-store'
+import { doorAnswer } from '@/lib/leads/door'
 import { businessName, getBusinessProfile } from './store'
 
 const DAY_MS = 24 * 60 * 60_000
@@ -61,12 +65,21 @@ export interface BusinessTextDeps {
   noticedSince(phone: string, sinceMs: number): Promise<boolean>
   autoReply(phone: string, kind: 'guest_welcome' | 'guest_notice', text: string, guestId: string | null): Promise<string | null>
   deliver(args: { guest: AgentGuest; text: string; sid: string }): Promise<void>
+  /** Puts someone who texts on Leads: a new person, or one whose lead is open. True when their answer waits for the owner. */
+  takeLead?(args: { number: BusinessNumber; guest: AgentGuest; created: boolean; text: string; sid: string }): Promise<boolean>
+  /** Keeps whether the answer to this text needs the owner's yes (agent_guest.answers_held, 748). */
+  holdAnswers?(guestId: string, held: boolean): Promise<void>
   /** Whether the business texted this number a reminder lately (their first text answers it: no welcome). */
   wasReminded?(workspaceId: string, phone: string): Promise<boolean>
 }
 
 export function customerWelcomeReply(business: string, kind: string): string {
   return `Thanks for texting ${business}! Our assistant will answer here in a moment: ask about prices, your quote, or booking a ${kind}. Msg & data rates may apply. Reply STOP to opt out.`
+}
+
+/** The welcome when a person answers: no promise of an answer in a moment. */
+export function customerHeldReply(business: string): string {
+  return `Thanks for texting ${business}! We got your message and will answer here soon. Msg & data rates may apply. Reply STOP to opt out.`
 }
 
 export function customerLimitedReply(business: string): string {
@@ -120,11 +133,15 @@ export async function handleBusinessText(
     return { outcome: reply ? 'customer_limited' : 'customer_limited_ignored', reply }
   }
   await deps.markInbound(sid, 'guest_text', guest.id)
+  // Answering a reminder is not getting in touch.
+  const reminded = created ? ((await deps.wasReminded?.(number.workspaceId, phone).catch(() => false)) ?? false) : false
+  // On Leads before the assistant reads it: its answer finds the lead that holds it.
+  const held = reminded ? false : ((await deps.takeLead?.({ number, guest, created, text, sid })) ?? false)
+  await deps.holdAnswers?.(guest.id, held)
   await deps.deliver({ guest, text, sid })
-  if (!created) return { outcome: 'customer_queued', reply: null }
-  if (await deps.wasReminded?.(number.workspaceId, phone).catch(() => false)) return { outcome: 'customer_queued', reply: null }
+  if (!created || reminded) return { outcome: 'customer_queued', reply: null }
   const [name, kind] = await Promise.all([deps.businessName(number.workspaceId), deps.bookingKind(number.workspaceId)])
-  const reply = await deps.autoReply(phone, 'guest_welcome', customerWelcomeReply(name, kind), guest.id)
+  const reply = await deps.autoReply(phone, 'guest_welcome', held ? customerHeldReply(name) : customerWelcomeReply(name, kind), guest.id)
   return { outcome: reply ? 'customer_welcomed' : 'customer_queued', reply }
 }
 
@@ -153,6 +170,22 @@ export function supabaseBusinessTextDeps(
     deliver: async ({ guest, text, sid }) => {
       await deliverGuestText(supabase, { guest, text, sid })
       await touchGuestInbound(supabase, guest.id)
+    },
+    takeLead: async ({ number, guest, created, text, sid }) =>
+      (await doorAnswer(supabase, {
+        workspaceId: number.workspaceId,
+        userId: number.ownerUserId,
+        source: 'text',
+        at: new Date().toISOString(),
+        person: { contactId: guest.contactId, name: null, email: null, phone: guest.phone },
+        request: text,
+        messageId: `sms:${sid}`,
+        guestId: guest.id,
+        onlyIfOpen: !created,
+      })) !== 'none',
+    holdAnswers: async (guestId, held) => {
+      const { error } = await supabase.from('agent_guest').update({ answers_held: held }).eq('id', guestId)
+      if (error) throw new Error(`agent_guest update failed: ${error.message}`)
     },
     wasReminded: async (workspaceId, phone) => (await openRemindersForPhone(supabase, workspaceId, phone)).length > 0,
   }

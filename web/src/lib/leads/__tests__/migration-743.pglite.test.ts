@@ -72,8 +72,8 @@ describe.skipIf(!PGlite)('migration 743 on PGlite (applied twice)', () => {
     await db.exec(`delete from public.contact; insert into public.contact (id, workspace_id, owner) values ('${DANA}', '${TEAM}', '${ANA}'), ('${DANA_2}', '${TEAM}', '${ANA}');`)
   })
 
-  it('has every column the server reads', async () => {
-    expect(await attempt(db, `select ${LEAD_COLUMNS} from public.lead`)).toBeNull()
+  it('has every column the server reads (748 added the rest)', async () => {
+    expect(await attempt(db, `select ${LEAD_COLUMNS.split(', later_sources')[0]} from public.lead`)).toBeNull()
   })
 
   it('keeps one lead per contact, and a clock exactly when it is your turn', async () => {

@@ -163,6 +163,15 @@ export interface FormContact {
   id: string
   /** The found contact's change and a made one's loops (./deps.ts), run once the row is stored. May throw. */
   settle?: () => Promise<void>
+  /** Made for this submission. */
+  made?: boolean
+}
+
+/** What they asked for: the longest thing they wrote that isn't who they are. Pure. */
+export function requestIn(submission: Pick<ParsedSubmission, 'title' | 'values' | 'contact'>): string | null {
+  const who = new Set([submission.contact?.name, submission.contact?.email, submission.contact?.phone].filter(Boolean).map((v) => v!.toLowerCase()))
+  const said = [...Object.values(submission.values), submission.title].filter((v): v is string => typeof v === 'string' && !!v.trim() && !who.has(v.trim().toLowerCase()))
+  return said.sort((a, b) => b.length - a.length)[0]?.replace(/\s+/g, ' ').trim().slice(0, 200) ?? null
 }
 
 export interface FormSubmitDeps {
@@ -208,6 +217,8 @@ export interface FormSubmitDeps {
   storeFiles?(form: DataForm, rowId: string, files: readonly CheckedFile[]): Promise<{ stored: number; failed: number }>
   /** After a row is stored: its loops and the maker's inbox event. */
   afterStored?(form: DataForm, rowId: string): Promise<void>
+  /** A form that brings in work: who filled it in goes on Leads. Never throws. */
+  takeLead?(form: DataForm, lead: { rowId: string; contact: NonNullable<ParsedSubmission['contact']>; contactId: string | null; made: boolean; request: string | null }): Promise<void>
   now?: () => number
   newId?: () => string
 }
@@ -523,6 +534,7 @@ async function takeSubmission(ctx: SubmissionContext): Promise<Response> {
   let values: Record<string, CustomFieldValue> = { ...submission.values }
   let linked: string | null = null
   let settleContact: (() => Promise<void>) | null = null
+  let person: FormContact | null = null
   const column = contactColumnOf(columns)
   if (invite?.contactId) {
     // The person the link was made for: never one found or made from what was typed.
@@ -536,6 +548,7 @@ async function takeSubmission(ctx: SubmissionContext): Promise<Response> {
       const contact = typeof found === 'string' ? { id: found } : found
       if (contact) {
         settleContact = contact.settle ?? null
+        person = contact
         if (column) {
           values[column.key] = [contact.id]
           linked = column.key
@@ -611,6 +624,9 @@ async function takeSubmission(ctx: SubmissionContext): Promise<Response> {
     } catch (err) {
       console.warn(`[form-intake] form=${form.id} contact follow-up failed:`, err instanceof Error ? err.message : String(err))
     }
+  }
+  if (form.bringsWork && submission.contact) {
+    await deps.takeLead?.(form, { rowId, contact: submission.contact, contactId: person?.id ?? null, made: person?.made === true, request: requestIn(submission) })
   }
   try {
     await deps.afterStored?.(form, rowId)

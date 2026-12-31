@@ -8,9 +8,9 @@ const CALL: LeadIntake = { kind: 'phone_call', name: 'Dana Whitlock', phone: '+1
 const OTHER: LeadIntake = { kind: 'other', name: null, phone: null, request: null, said_yes_to_texts: null }
 const alertMail = (over = {}) => message({ from: 'Phone service <no-reply@calls.example.com>', subject: 'New call summary', bodyText: 'New call from Dana Whitlock (303) 555-0142. Two wool rugs.', ...over })
 
-const row = (over = {}) => ({ user_id: ANA, workspace_id: WS, provider: 'google', account_id: 'acc-1', provider_thread_id: 'th-1', from_email: 'marcus@example.com', participant_emails: ['marcus@example.com', 'ana@example.com'], is_draft: false, last_message_at: T0, ...over })
+const row = (over = {}) => ({ id: 'idx-1', provider_message_id: 'pm-1', user_id: ANA, workspace_id: WS, provider: 'google', account_id: 'acc-1', provider_thread_id: 'th-1', from_email: 'marcus@example.com', participant_emails: ['marcus@example.com', 'ana@example.com'], is_draft: false, last_message_at: T0, ...over })
 
-function setup(opts: { tables?: Tables; messages?: ReturnType<typeof message>[]; read?: LeadIntake | LeadIntake[]; from?: string; known?: string[]; members?: string[]; status?: string; paused?: string; arrivals?: number; settings?: object }) {
+function setup(opts: { tables?: Tables; messages?: ReturnType<typeof message>[]; read?: LeadIntake | LeadIntake[]; from?: string; known?: string[]; members?: string[]; status?: string; paused?: string; blocked?: 'dormant' | 'usage'; arrivals?: number; settings?: object; subject?: string; noHeaders?: boolean }) {
   const from = opts.from ?? 'marcus@example.com'
   const { db, tables } = leadsDb({ email_thread_index: [row({ from_email: from })], ...(opts.settings ? { workspace: [{ id: WS, settings: { leads: opts.settings } }] } : {}), ...opts.tables })
   const answers = [opts.read ?? WORK].flat()
@@ -27,11 +27,13 @@ function setup(opts: { tables?: Tables; messages?: ReturnType<typeof message>[];
       known: (async () => new Set(opts.known ?? [])) as never,
       members: async () => new Set(opts.members ?? []),
       readThread: (async () => thread(opts.messages ?? [message()])) as never,
+      headers: (async (_db: unknown, a: { rows: Array<{ id: string }> }) => (opts.noHeaders ? {} : Object.fromEntries(a.rows.map((r) => [r.id, { subject: opts.subject ?? null, snippet: null, from_name: null }])))) as never,
       understand: understand as never,
       makeContact: makeContact as never,
       dealsOf: (async () => ({ deals: new Map(opts.status ? [['c-dana', deal({ status: opts.status })]] : []), pipelines: [] })) as never,
       paused: async () => opts.paused ?? 'active',
-      blocked: async () => null,
+      blocked: async () => opts.blocked ?? null,
+      timeZone: async () => 'America/New_York',
       plan: async () => false,
     })
   return { run, tables, understand, makeContact }
@@ -163,5 +165,73 @@ describe('nothing is lost or mixed up', () => {
     const { run, tables } = setup({ from, messages: [alertMail()], read: CALL, tables: { contact: [contact({ phone: '+13035550142' })], lead: [mailLead({ turn: 'theirs', waiting_since: null, answered_at: later(-30), last_contact_at: later(-60) })] } })
     await run()
     expect(tables.lead[0]).toMatchObject({ turn: 'yours', provider_thread_id: null, account_id: null, request: 'Two wool rugs cleaned' })
+  })
+})
+
+describe('a website’s own mail', () => {
+  // The site sends as the business's own address, to itself.
+  const now = new Date().toISOString()
+  const mine = { from: 'ana@example.com', participant_emails: ['ana@example.com'], arrivals: 0 }
+  const site = (subject: string, bodyText: string, over = {}) => message({ from: 'Ana <ana@example.com>', subject, bodyText, replyTo: null, date: now, dateISO: now, ...over } as never)
+  const quote = site('New Quote Request - Marcus Bell', 'Name: Marcus Bell\nPhone: (646) 555-0117\nEmail: marcus@example.com\nNotes: One silk runner')
+  const index = (over = {}) => ({ email_thread_index: [row({ from_email: 'ana@example.com', participant_emails: ['ana@example.com'], last_message_at: now, ...over })] })
+  const QUOTE = 'New Quote Request - Marcus Bell'
+
+  it('a form is a lead with the customer’s address, read by no model, even from your own address', async () => {
+    const { run, tables, understand } = setup({ ...mine, messages: [quote], subject: QUOTE, tables: index() })
+    expect((await run()).leadIds).toHaveLength(1)
+    expect(understand).not.toHaveBeenCalled()
+    expect(tables.contact[0]).toMatchObject({ full_name: 'Marcus Bell', email: 'marcus@example.com', visibility: 'private' })
+    expect(tables.lead[0]).toMatchObject({ source: 'form', turn: 'yours', reach_email: 'marcus@example.com', account_id: 'acc-1', provider_thread_id: null, request: 'One silk runner' })
+  })
+
+  it('the two mails one form sends are one enquiry, and a second pass changes nothing', async () => {
+    const second = { ...quote, id: 'm-2', messageId: '<m-2@example.com>' }
+    const { run, tables } = setup({ ...mine, messages: [quote, second as never], subject: QUOTE, tables: index() })
+    await run()
+    const before = structuredClone(tables.lead)
+    await run()
+    expect(tables.lead).toHaveLength(1)
+    expect(tables.lead).toEqual(before)
+  })
+
+  it('a booking is booked: nothing to answer, no clock', async () => {
+    const subject = 'New booking: Helen Osei, Sat, Jan 2 at 10:00 AM'
+    const { run, tables } = setup({ ...mine, subject, messages: [site(subject, 'Name Helen Osei Phone (917) 555-0142 Email helen@example.com Total $480')], tables: { ...index(), data_table: [], data_column: [], data_row: [] } })
+    await run()
+    expect(tables.lead[0]).toMatchObject({ source: 'booking', turn: 'theirs', waiting_since: null })
+    expect(tables.lead[0].booked_for).toBeTruthy()
+  })
+
+  it('still lands while the workspace is away, paused or out of usage', async () => {
+    for (const opts of [{ blocked: 'dormant' as const }, { blocked: 'usage' as const }, { paused: 'paused' }]) {
+      const { run, tables } = setup({ ...mine, ...opts, messages: [quote], subject: QUOTE, tables: index() })
+      await run()
+      expect(tables.lead, JSON.stringify(opts)).toHaveLength(1)
+    }
+  })
+
+  it('a mailbox that does not answer is tried again, never quietly missed', async () => {
+    const { run } = setup({ ...mine, noHeaders: true, messages: [quote], tables: index() })
+    expect((await run()).again).toEqual(['th-1'])
+  })
+
+  it('mail you wrote to someone is never a website’s', async () => {
+    const { run, tables } = setup({ ...mine, messages: [quote], subject: QUOTE, tables: index({ participant_emails: ['ana@example.com', 'marcus@example.com'] }) })
+    await run()
+    expect(tables.lead).toHaveLength(0)
+  })
+})
+
+describe('while the workspace is away', () => {
+  it('a call alert is a lead by its shape; an email that needs reading waits', async () => {
+    const calls = setup({ blocked: 'dormant', from: 'no-reply@calls.example.com', messages: [alertMail()], tables: { email_thread_index: [row({ from_email: 'no-reply@calls.example.com', last_message_at: new Date().toISOString() })] }, subject: 'New call summary' })
+    expect(await calls.run()).toMatchObject({ skipped: 'dormant' })
+    expect(calls.understand).not.toHaveBeenCalled()
+    expect(calls.tables.lead).toHaveLength(1)
+    const mail = setup({ blocked: 'dormant' })
+    await mail.run()
+    expect(mail.understand).not.toHaveBeenCalled()
+    expect(mail.tables.lead).toHaveLength(0)
   })
 })

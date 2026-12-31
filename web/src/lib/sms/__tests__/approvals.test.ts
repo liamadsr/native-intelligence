@@ -261,7 +261,6 @@ describe('textedAsksAwaiting', () => {
     expect(filterOf(notices, 'channel')).toBe('sms')
     const approvals = f.queries.find((q) => q.table === 'tool_approval')!
     expect(filterOf(approvals, 'user_id')).toBe('user-1')
-    expect(filterOf(approvals, 'status')).toBe('pending')
   })
 
   it('none when anything else went by text after the ask: another message, the agent’s reply or a notice', async () => {
@@ -274,6 +273,22 @@ describe('textedAsksAwaiting', () => {
     expect(filterOf(since, 'kind', 'in')).toEqual(['reply', 'notice'])
     expect(filterOf(since, 'created_at', 'gt')).toBe(at(600_000))
     expect(await textedAsksAwaiting(db().supabase, 'user-1', NOW)).toEqual([])
+  })
+
+  it('a lead’s reply is only ever the newest ask’s yes: never two customers, nor one along with another ask', async () => {
+    const leadAsk = (id: string) => row(id, { context: { leadReply: { leadId: `lead-${id}`, lastContactAt: at(0) } } })
+    const two = db({ notices: [ask('l2', 30_000), ask('l1', 60_000)], rows: [leadAsk('l2'), leadAsk('l1')] })
+    expect((await textedAsksAwaiting(two.supabase, 'user-1', NOW)).map((a) => a.approvalId)).toEqual(['l2'])
+    const under = db({ notices: [ask('a1', 30_000), ask('l1', 60_000)], rows: [row('a1'), leadAsk('l1')] })
+    expect((await textedAsksAwaiting(under.supabase, 'user-1', NOW)).map((a) => a.approvalId)).toEqual(['a1'])
+    // The newest was answered already: the older one is not what a second "yes" means.
+    for (const older of [leadAsk('l1'), row('l1')]) {
+      const gone = db({ notices: [ask('l2', 30_000), ask('l1', 60_000)], rows: [{ ...leadAsk('l2'), status: 'approved' }, older] })
+      expect(await textedAsksAwaiting(gone.supabase, 'user-1', NOW)).toEqual([])
+    }
+    // "Reply YES" stands for a lead's reply past the hour, while nothing else was texted.
+    const late = db({ notices: [ask('l1', PLAIN_ANSWER_WINDOW_MS * 3)], rows: [leadAsk('l1')] })
+    expect((await textedAsksAwaiting(late.supabase, 'user-1', NOW)).map((a) => a.approvalId)).toEqual(['l1'])
   })
 
   it('none once the newest ask is over an hour old', async () => {
