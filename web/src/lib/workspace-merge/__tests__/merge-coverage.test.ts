@@ -317,6 +317,7 @@ const UNIQUE_SAFE: Record<string, string> = {
   entity_access_unique: 'a grant names a record of its own workspace, and the grantee ids are re-pointed with dedupe',
   customer_reminder_subject_key: 'its subject is a record of the source, an id the destination cannot hold',
   review_request_workspace_id_contact_id_job_type_job_id_key: 'its job is a record of the source, an id the destination cannot hold',
+  customer_domain_order_one_buy_key: 'an address is bought only for a website, websites are never deleted, and customer_site_merge_check (755) refuses two in one workspace',
   cloud_browser_pkey: 'never re-stamped (421): the generic re-stamp skips cloud_browser',
 }
 

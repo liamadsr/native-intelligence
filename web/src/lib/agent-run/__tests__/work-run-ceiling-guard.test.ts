@@ -116,6 +116,8 @@ const REVIEWED_IN_CEILING: Record<string, string> = {
   connect_link:
     "texts a sign-in link only to the caller's OWN verified number (the channel the agent's reply already uses), and only on their own SMS turn: it refuses unattended (a work run passes unattended: true) and every other turn, so it never sends from a work run or to anyone else",
   // read-only (flagged only because they describe an external surface)
+  find_website_address:
+    'read-only: asks the seller which names are free and what they cost; "send that link" is the reply to the person asking. It buys nothing (only the page\'s button does) and refuses an unattended turn (a work run passes unattended: true)',
   get_email_drafts: 'read-only: lists pending drafts ("what needs sending"), sends nothing',
   get_sequence: 'read-only: sequence detail and per-step sent counts',
   list_campaigns: 'read-only: campaigns with a sending campaign\'s sent / replied / opted-out counts',
