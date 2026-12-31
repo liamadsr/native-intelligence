@@ -109,6 +109,7 @@ export interface SiteContent {
 
 // ── What the model fills ─────────────────────────────────────────────────────
 
+export const PRODUCT_LINE = 110
 const line = (max: number, what: string) => z.string().max(max).describe(what)
 const DraftFact = z.object({
   text: z.string().max(90).describe('As the page shows it'),
@@ -126,7 +127,7 @@ const DraftBlock = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('products'),
     title: line(40, 'Heading'),
-    items: z.array(z.object({ name: line(48, 'Name'), line: line(90, 'One short line, or empty'), price: DraftFact.nullable(), photo: z.string().max(8).nullable() })).max(9),
+    items: z.array(z.object({ name: line(48, 'Name'), line: line(PRODUCT_LINE, 'One short line, or empty'), price: DraftFact.nullable(), photo: z.string().max(8).nullable() })).max(9),
   }),
   z.object({ type: z.literal('about'), title: line(48, 'Heading'), text: line(600, 'At most four short sentences'), photo: z.string().max(8).nullable() }),
   z.object({

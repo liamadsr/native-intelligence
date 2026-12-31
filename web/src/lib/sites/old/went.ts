@@ -20,8 +20,8 @@ export interface WentRow {
   /** The old page. */
   title: string
   url: string
-  /** Where it is now: a page's name, and its address here; null when nothing of it came over. */
-  to: { title: string; slug: string } | null
+  /** Where it is now: a page's name, its address here and the heading its words stand under; null when nothing of it came over. */
+  to: { title: string; slug: string; part: string | null } | null
 }
 export interface Went {
   rows: WentRow[]
@@ -44,7 +44,9 @@ export function whereItWent(content: SiteContent, pages: ReadonlyArray<Pick<OldP
     const mine = own(w)
     const best = news.map((n) => ({ n, score: [...mine].filter((x) => n.words.has(x)).length })).sort((a, b) => b.score - a.score)[0]
     const page = p === front ? news[0] : best && best.score >= 4 && best.score >= mine.size * 0.08 ? best.n : null
-    return { title: p === front ? 'Front page' : p.title, url: p.url, to: page ? { title: page.page.slug ? page.page.title : 'Front page', slug: page.page.slug } : null }
+    const parts = (page?.page.blocks ?? []).flatMap((b) => ('title' in b && b.type !== 'form' ? [{ title: b.title, score: [...mine].filter((x) => words(textOf(b)).has(x)).length }] : []))
+    const part = parts.sort((a, b) => b.score - a.score)[0]
+    return { title: p === front ? 'Front page' : p.title, url: p.url, to: page ? { title: page.page.slug ? page.page.title : 'Front page', slug: page.page.slug, part: p !== front && part && part.score > 1 ? part.title : null } : null }
   })
   const beside: Record<string, string> = {}
   for (const n of news) {

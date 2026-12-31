@@ -233,7 +233,7 @@ export function foundFrom({ drafts, pages, known, listing, photos, now }: FoundA
     if (ours && amount(ours.text) !== amount(p.price))
       questions.push({ id: `p-${saying.id}`, title: saying.about, line: `You told your agent ${ours.text}. The website says ${shortPrice(p.price)}.`, saying: saying.id, pick: 0, options: [{ text: ours.text, from: 'app', says: ours.says }, { text: shortPrice(p.price), from: 'site', says: `${saying.about} ${shortPrice(p.price)}` }] })
   }
-  if (prices.length) items.push({ id: `i${items.length + 1}`, kind: 'prices', title: `${prices.length} ${prices.length === 1 ? 'price' : 'prices'}`, line: short(list(prices.map((p) => `${p.saying.about} ${shortPrice(p.text)}`), 3), 120), where: where(prices.map((p) => p.saying.page)), on: true, sayings: prices.map((p) => p.saying) })
+  if (prices.length) items.push({ id: `i${items.length + 1}`, kind: 'prices', title: `${prices.length} ${prices.length === 1 ? 'price' : 'prices'}`, line: short(list(prices.map((p) => `${p.saying.about} ${shortPrice(p.text).replace(/^From\b/, 'from')}`), 3), 120), where: where(prices.map((p) => p.saying.page)), on: true, sayings: prices.map((p) => p.saying) })
 
   // Places: each fact as the page has it.
   const places: Array<{ name: string; sayings: OldSaying[]; has: string[] }> = []

@@ -208,7 +208,7 @@ export function OldChoices({ old, act, canChange, photo, compact = false }: { ol
             <p className="break-words font-medium">{i.title}</p>
             <p className="line-clamp-2 break-words text-muted-foreground">{i.line}</p>
           </div>
-          {!compact && <span className="max-w-[26%] shrink-0 truncate text-[13px] text-muted-foreground">{i.where}</span>}
+          {!compact && <span className="max-w-[26%] shrink-0 truncate max-md:hidden text-[13px] text-muted-foreground">{i.where}</span>}
         </li>
       ))}
     </ul>

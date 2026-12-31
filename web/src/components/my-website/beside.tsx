@@ -56,7 +56,7 @@ export function WhereItWent({ went }: { went: Went }) {
         {went.rows.map((r) => (
           <li key={r.url} className={cn('grid grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)] gap-3', cell)}>
             <span className="break-words font-medium">{r.title}</span>
-            <span className="break-words text-muted-foreground">{r.to ? r.to.title : 'Left out'}</span>
+            <span className="break-words text-muted-foreground">{r.to ? `${r.to.title}${r.to.part ? `, under “${r.to.part}”` : ''}` : 'Left out'}</span>
           </li>
         ))}
       </ul>

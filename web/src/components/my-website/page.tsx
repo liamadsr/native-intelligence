@@ -10,7 +10,7 @@ import * as React from 'react'
 import { Check, CircleDot, Copy, Ellipsis, ExternalLink } from 'lucide-react'
 import { AgentOrb } from '@/components/agent-orb/agent-orb'
 import { CARD_HEADER_ICON_BUTTON } from '@/components/chat-cards/card-header-button'
-import { CardHeaderSlot } from '@/components/chat-cards/card-header-slot'
+import { CardHeaderSlot, CardHeaderTrail } from '@/components/chat-cards/card-header-slot'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
@@ -245,8 +245,8 @@ export function MyWebsitePage({ inFront, tab, onTab, onLeads, onPlans }: MyWebsi
   const [screen, setScreen] = React.useState<Screen>('computer')
   const [looking, setLooking] = React.useState<SiteVersionView | null>(null)
   const [dialog, setDialog] = React.useState<'photos' | 'address' | 'offline' | null>(null)
-  /** They pressed "I already have one" and nothing was looked at yet. */
-  const [bringing, setBringing] = React.useState(false)
+  /** Bringing in the old website, over the page: null until they open or leave it, and then what is waiting decides. */
+  const [bringing, setBringing] = React.useState<boolean | null>(null)
   const box = React.useRef<HTMLDivElement>(null)
   const [narrow, setNarrow] = React.useState(false)
   React.useLayoutEffect(() => {
@@ -267,8 +267,9 @@ export function MyWebsitePage({ inFront, tab, onTab, onLeads, onPlans }: MyWebsi
   const beside = !looking && !!view?.from && !!site?.draftHash && !site.making && site.status !== 'online'
   const went = useWent(beside, site?.draftHash ?? '')
   React.useEffect(() => {
-    if (old || site?.making) setBringing(false)
-  }, [old, site?.making])
+    setBringing(null)
+  }, [old?.id, !!site?.making])
+  const inBring = (bringing ?? !!old) && !site?.making && site?.status !== 'taken_down'
   const close = (open: boolean) => !open && setDialog(null)
 
   let body: React.ReactNode
@@ -279,7 +280,7 @@ export function MyWebsitePage({ inFront, tab, onTab, onLeads, onPlans }: MyWebsi
         <Pill size="sm" variant="secondary" onClick={() => void reload()}>Try again</Pill>
       </div>
     ) : null
-  } else if ((old || bringing) && !site?.making && site?.status !== 'taken_down') {
+  } else if (inBring) {
     const doOld = (a: OldAction) => act({ action: 'old', old: a })
     body = (
       <BringIn
@@ -371,12 +372,12 @@ export function MyWebsitePage({ inFront, tab, onTab, onLeads, onPlans }: MyWebsi
 
   return (
     <div ref={box} data-my-website={site?.status ?? 'none'} className="flex h-full min-h-0 flex-col overflow-y-auto">
-      {(old || bringing || (view?.from && site?.status !== 'online')) && !site?.making && (
-        <CardHeaderSlot side="left">
+      {inBring && (
+        <CardHeaderTrail onBack={() => setBringing(false)} backLabel="Back to your website">
           <span className="truncate text-[13px] text-muted-foreground">Bring in your website</span>
-        </CardHeaderSlot>
+        </CardHeaderTrail>
       )}
-      {site && pages.length > 0 && !old && !bringing && (
+      {site && pages.length > 0 && !inBring && (
         <CardHeaderSlot side="right">
           <div className="flex items-center gap-1">
             {site.status === 'online' && (
@@ -398,7 +399,7 @@ export function MyWebsitePage({ inFront, tab, onTab, onLeads, onPlans }: MyWebsi
                 <DropdownMenuContent align="end">
                   <DropdownMenuItem disabled={!!site.making} onSelect={() => void act({ action: 'look' })}>Try another look</DropdownMenuItem>
                   <DropdownMenuItem onSelect={() => setDialog('photos')}>Photos</DropdownMenuItem>
-                  {!old && <DropdownMenuItem disabled={!!site.making} onSelect={() => setBringing(true)}>Bring in another website</DropdownMenuItem>}
+                  <DropdownMenuItem disabled={!!site.making} onSelect={() => setBringing(true)}>{old ? 'Your old website' : 'Bring in another website'}</DropdownMenuItem>
                   <DropdownMenuItem onSelect={() => setDialog('address')}>Change the free address</DropdownMenuItem>
                   {site.status === 'online' && (
                     <>

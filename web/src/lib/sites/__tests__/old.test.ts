@@ -9,6 +9,7 @@ import { currentOld, getOld, insertOld, listPages, updateOld } from '../old/stor
 import type { OldSite } from '../old/types'
 import { whereItWent } from '../old/went'
 import { doWork, type SiteWork, type WorkDeps } from '../make'
+import { whole } from '../write'
 import { needsProof, putDraftOnline } from '../publish'
 import { renderPage } from '../render'
 import { getSite, listPhotos } from '../store'
@@ -290,6 +291,11 @@ describe('by link and later', () => {
 })
 
 describe('small rules', () => {
+  it('ends a line the model ran out of room for, without losing a condition', () => {
+    expect(whole('Wrapped in paper for you, or come by the shop and choose the st', 63)).toBe('Wrapped in paper for you, or come by the shop and choose the…')
+    expect(whole('We bake rye. Delivery is free on orders ov', 42)).toBe('We bake rye.')
+    expect(whole('Short and done', 110)).toBe('Short and done')
+  })
   it('reads a week only when it is sure', () => {
     expect([...weekOf('Mon-Sat 8-6, Sunday closed')!.values()]).toEqual([...Array(6).fill('480-1080'), 'closed'])
     expect(weekOf('Every day 9:30am to 5pm')!.get('sunday')).toBe('570-1020')
