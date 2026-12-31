@@ -10,9 +10,9 @@ import { sendLeadReply } from '../send'
 import { recordLeadContact } from '../store'
 import { heldForLead, leadText, sendApprovedLeadReply, textDueLeads, type TextOwnerDeps } from '../text-owner'
 import type { LeadRow } from '../types'
-import { ANA, contact, later, lead, leadsDb, mailLead, T0, WS } from './fixtures'
+import { ANA, contact, later, lead, leadsDb, mailLead, T0, WS, type Tables } from './fixtures'
 
-const row = (tables: { lead: Array<Record<string, unknown>> }) => tables.lead[0] as unknown as LeadRow
+const row = (tables: Tables) => tables.lead[0] as unknown as LeadRow
 const texter = (over: Partial<LeadRow> = {}) => lead({ source: 'text', guest_id: 'g-1', reach_phone: '+18455550163', reply_text: 'Hi Victor, Sunday at 1?', ...over })
 const nobodyWaits = { wait: async () => {} }
 
