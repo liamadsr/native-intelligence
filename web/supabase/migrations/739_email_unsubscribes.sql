@@ -1,10 +1,15 @@
 -- ============================================================
 -- 739: the email addresses that used an unsubscribe link, whoever they are
 -- ============================================================
--- NUMBER: 739 is the first number free on main (newest 736) and in the open
--- pull requests (737 and 738 are taken) when this was written. Re-list
--- main's migrations before merging, and renumber (the file, this line and
+-- NUMBER: free on main (newest 754, with 737 and 740 around it) and in every
+-- open pull request when this was last checked, 2026-12-31. It needs nothing
+-- newer than 736, so its place before 740 changes nothing. Re-list before
+-- merging, and renumber (the file, this line and
 -- src/lib/__tests__/migration-739.test.ts) if one took it meanwhile.
+--
+-- NOT email_unsubscribe (744, singular): that one holds the mailing lists a
+-- person here left from their own inbox. This one holds the people who want
+-- no more campaign email from us.
 --
 -- HOW TO APPLY: on the server's database, as the row "Apply a database
 -- migration" in deploy/README.md says: piped into psql in the database
