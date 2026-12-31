@@ -17,7 +17,8 @@ const clock = (seconds: number) => {
 }
 
 const button =
-  'inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-foreground transition-colors hover:bg-foreground/[0.06] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring'
+  'inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-colors focus-visible:outline-2! focus-visible:outline-solid! focus-visible:outline-offset-2 focus-visible:outline-[#2f6bff]!'
+const quiet = `${button} hover:bg-foreground/[0.06] in-[:fullscreen]:hover:bg-white/15`
 
 export interface SharedVideoPlayerProps {
   src: string
@@ -103,7 +104,7 @@ export function SharedVideoPlayer({ src, poster, title, ratio, seconds, player, 
         data-shared-video-player=""
       />
       <div className="mt-3 flex items-center gap-2 text-foreground in-[:fullscreen]:text-white">
-        <button type="button" onClick={toggle} aria-label={playing ? 'Pause' : 'Play'} className={`${button} bg-foreground text-background hover:bg-foreground/85`}>
+        <button type="button" onClick={toggle} aria-label={playing ? 'Pause' : 'Play'} className={`${button} bg-foreground text-background hover:bg-foreground/85 in-[:fullscreen]:bg-white in-[:fullscreen]:text-black`}>
           {playing ? <Pause className="h-4 w-4 fill-current" aria-hidden="true" /> : <Play className="h-4 w-4 translate-x-px fill-current" aria-hidden="true" />}
         </button>
         <span className="shrink-0 px-1 text-[13px] tabular-nums">
@@ -118,13 +119,13 @@ export function SharedVideoPlayer({ src, poster, title, ratio, seconds, player, 
           onChange={(e) => move(Number(e.target.value))}
           aria-label="Position in the video"
           aria-valuetext={`${clock(at)} of ${clock(length)}`}
-          className="h-1 min-w-0 flex-1 cursor-pointer appearance-none rounded-full accent-current outline-offset-4 [&::-webkit-slider-thumb]:h-3 [&::-webkit-slider-thumb]:w-3 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-current [&::-moz-range-thumb]:h-3 [&::-moz-range-thumb]:w-3 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-0 [&::-moz-range-thumb]:bg-current"
+          className="h-1 min-w-0 flex-1 cursor-pointer appearance-none rounded-full accent-current focus-visible:outline-2! focus-visible:outline-solid! focus-visible:outline-offset-8 focus-visible:outline-[#2f6bff]! [&::-webkit-slider-thumb]:h-3 [&::-webkit-slider-thumb]:w-3 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-current [&::-moz-range-thumb]:h-3 [&::-moz-range-thumb]:w-3 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-0 [&::-moz-range-thumb]:bg-current"
           style={{ background: `linear-gradient(90deg, currentColor ${done}%, color-mix(in srgb, currentColor 18%, transparent) ${done}%)` }}
         />
-        <button type="button" onClick={mute} aria-label={muted ? 'Turn the sound on' : 'Turn the sound off'} className={button}>
+        <button type="button" onClick={mute} aria-label={muted ? 'Turn the sound on' : 'Turn the sound off'} className={quiet}>
           {muted ? <VolumeX className="h-[17px] w-[17px]" aria-hidden="true" /> : <Volume2 className="h-[17px] w-[17px]" aria-hidden="true" />}
         </button>
-        <button type="button" onClick={full} aria-label="Full screen" className={button}>
+        <button type="button" onClick={full} aria-label="Full screen" className={quiet}>
           <Maximize className="h-[17px] w-[17px]" aria-hidden="true" />
         </button>
       </div>

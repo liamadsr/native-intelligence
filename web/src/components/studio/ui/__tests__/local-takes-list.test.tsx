@@ -55,7 +55,7 @@ describe('a take kept on this computer, in the Record dialog', () => {
     const rec = { recorderState: { state: 'desktop' }, targets: null, permissions: null, browserDevices: null, share: null, sessions: [], selected: null, active: null,
       loadingTargets: false, working: false, error: null, uploads: [], liveTracks: [], savedTakes: [], localTakes: [row, other], localBusy: [row.sessionId], retryLocal, discardLocal: vi.fn(anoop),
       refreshTargets: anoop, chooseShare: anoop, clearShare: noop, stop: anoop, cancel: anoop, retry: anoop, mark: noop, recoverSaved: anoop, discardSaved: anoop, unlockDevices: anoop, requestPermissions: anoop, checkPermissions: anoop }
-    await render(<RecordDialog title="New recording" close={noop} recording={rec as never} start={anoop} open={noop} />)
+    await render(<RecordDialog close={noop} recording={rec as never} start={anoop} open={noop} />)
     const groups = [...document.querySelectorAll('[aria-label="A recording kept on this computer"]')] as HTMLElement[]
     const inGroup = (g: HTMLElement, name: string) => [...g.querySelectorAll('button')].find((b) => b.textContent === name)!
     expect(inGroup(groups[0]!, 'Try again').disabled).toBe(true)

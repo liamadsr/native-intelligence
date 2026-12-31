@@ -594,7 +594,7 @@
 /* A recording is running, on the quiet line above the video. */
 .ni-studio .sx-notice.is-live .sx-dot.is-red{color:var(--sx-red)}.ni-studio .sx-notice.is-live .sx-dot{color:var(--sx-soft)}
 /* Speed up typing, over a mark on the Keys row. */
-.ni-studio .typing-popover{position:fixed;width:300px;z-index:45;display:flex;flex-direction:column;gap:10px;padding:16px;border:1px solid hsl(var(--border));border-radius:24px;background:hsl(var(--popover));color:hsl(var(--popover-foreground));box-shadow:0 4px 14px rgb(0 0 0/.12)}
+.ni-studio .typing-popover{position:fixed;width:344px;z-index:45;display:flex;flex-direction:column;gap:10px;padding:16px;border:1px solid hsl(var(--border));border-radius:24px;background:hsl(var(--popover));color:hsl(var(--popover-foreground));box-shadow:0 4px 14px rgb(0 0 0/.12)}
 .ni-studio .typing-popover p{margin:0}.ni-studio .typing-popover-actions{display:flex;align-items:center;gap:6px}
 .ni-studio .sx-tool{padding:2px 18px 20px}.ni-studio .sx-tool .sx-agent{padding:0}
 
