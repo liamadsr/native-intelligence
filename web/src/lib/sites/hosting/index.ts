@@ -63,6 +63,8 @@ export function bothHosts(current: SiteHosting, second: SiteHosting): SiteHostin
     setOnline: (a) => both((h) => h.setOnline(a)),
     takeOffline: (a) => both((h) => h.takeOffline(a)),
     keepClosed: (a) => both((h) => h.keepClosed(a)),
+    setName: (a) => both((h) => h.setName(a)),
+    dropName: (a) => both((h) => h.dropName(a)),
     status: (a) => current.status(a),
     waiting: async () => (await current.waiting()) + (await second.waiting()),
   }

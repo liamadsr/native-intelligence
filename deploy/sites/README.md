@@ -37,7 +37,8 @@ Steps for the owner, once:
 4. Set the shared key: `npx wrangler secret put SITES_HOST_KEY`.
 5. `npx wrangler deploy`, from this folder, after `npm ci` in `web/`.
 6. In the server's `deploy/app/.env`: `SITES_DOMAIN` (the domain), `SITES_HOST_URL`
-   (`https://host.<domain>`) and `SITES_HOST_KEY` (the same key). Migration 755 goes first.
+   (`https://host.<domain>`) and `SITES_HOST_KEY` (the same key). Migrations 755, 757 and
+   758 go first.
 7. Ask for the domain to be put on the Public Suffix List, so that browsers treat each
    customer's name as a site of its own.
 
@@ -121,11 +122,44 @@ those sent while the app was away too), and the visit counts.
 - The server: setting it up, its updates, watching it. Cloudflare also absorbs attacks and
   answers from close to each visitor. One server does neither.
 - Visit counts start at zero on a new host.
-- **Customers' own domains** (not built yet). A domain a customer owns points where they
-  point it, so each of them would have to change it. Have them point a `CNAME` at a name of
-  ours from the first day (`<address>.<domain>`): then those follow our record. A bare domain
-  (`fernhill.example`) often can't have a `CNAME`, so those stay a message to the customer.
-  Each such name needs its own certificate on either host.
+- **Customers' own domains** need nothing of the customers: their lines name
+  `sites.<domain>` and the small server for bare domains, and both are ours. When moving to
+  our own server, point `sites.<domain>` at it (not proxied) in step 6, and empty
+  `SITES_CLOUDFLARE_ZONE` and `SITES_CLOUDFLARE_TOKEN`: Caddy gets the certificates there.
+  `fill.sh` puts these names on the new host with the sites. Moving back: set the two again
+  a day before; each name is registered at its next look, at most a day later.
+
+## Customers' own domains
+
+A customer adds two lines where they bought the domain, and the app looks until they are
+there (`web/src/lib/sites/own`, migration 758):
+
+| | | |
+|---|---|---|
+| `CNAME` | `www` | `sites.<domain>` |
+| `A` | `@` | the address of the small server below |
+
+The bare domain can't have a `CNAME`, and Cloudflare takes such names only on its largest
+plan. So a small server sends them on to `www`.
+
+On Cloudflare, once:
+
+1. A proxied record `sites` for the domain (`AAAA 100::`), and that name as the zone's
+   fallback origin (SSL/TLS, Custom Hostnames). The first 100 names are included, then
+   $0.10 a month each (Cloudflare's plans page, read 2026-12-30).
+2. The Worker's route is `*/*` (`wrangler.toml`), so these names reach it too.
+3. A token that may edit "SSL and Certificates" of this one zone. In the server's
+   `deploy/app/.env`: `SITES_CLOUDFLARE_ZONE` and `SITES_CLOUDFLARE_TOKEN`.
+4. The small server: any machine with Docker, ports 80 and 443 free and an address that
+   stays. Copy `bare/` there, a `.env` with `SITES_DOMAIN`, `docker compose up -d`. Its
+   address goes into `SITES_BARE_ADDRESS`. **Keep that address**: customers' lines name it.
+   When this server is down, `www` still works.
+
+On our own server the host answers bare names itself: `SITES_BARE_ADDRESS` is its address,
+and `sites.<domain>` points to it.
+
+The app asks rdap.org who sold a domain and until when it is paid. Only the domain's name
+is sent.
 
 ## The switch
 

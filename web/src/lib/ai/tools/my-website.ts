@@ -10,6 +10,9 @@ import { restoreAsDraft, startWork } from '@/lib/sites/make'
 import { actOnOld } from '@/lib/sites/old/act'
 import type { OldView } from '@/lib/sites/old/types'
 import { readFrom, readOldView } from '@/lib/sites/old/view'
+import { connectOwn } from '@/lib/sites/own/address'
+import type { DomainView } from '@/lib/sites/own/types'
+import { readDomainView } from '@/lib/sites/own/view'
 import { addTold, businessOf, ensureSite, getSite, isMaking, listVersions } from '@/lib/sites/store'
 import { SITE_LIMITS } from '@/lib/sites/types'
 
@@ -21,6 +24,7 @@ import { SITE_LIMITS } from '@/lib/sites/types'
  *   make_my_website       writes the first version
  *   bring_in_old_website      reads the website they have (757), to make a new one from
  *   choose_from_old_website  what comes over, and which of two answers is right
+ *   use_own_website_address  puts the website at an address they own (758), or looks again
  *   make_website_from_old writes the first version from what has a tick
  *   change_my_website     writes one change
  *   restore_my_website    an earlier version, or its front page, as the change
@@ -31,9 +35,9 @@ import { SITE_LIMITS } from '@/lib/sites/types'
  * only when the owner said it, so their words are checked against what they
  * really wrote (`personWords`, from the verified turn, never from a model).
  */
-export const MY_WEBSITE_TOOL_NAMES = ['get_my_website', 'make_my_website', 'bring_in_old_website', 'choose_from_old_website', 'make_website_from_old', 'change_my_website', 'restore_my_website', 'create_website_photo_link'] as const
+export const MY_WEBSITE_TOOL_NAMES = ['get_my_website', 'make_my_website', 'bring_in_old_website', 'choose_from_old_website', 'make_website_from_old', 'use_own_website_address', 'change_my_website', 'restore_my_website', 'create_website_photo_link'] as const
 /** The ones that only prepare: the card about putting it online is their hold, so a text turn doesn't hold them a second time. */
-export const MY_WEBSITE_PREPARE_TOOLS: ReadonlySet<string> = new Set(['make_my_website', 'bring_in_old_website', 'choose_from_old_website', 'make_website_from_old', 'change_my_website', 'restore_my_website', 'create_website_photo_link'])
+export const MY_WEBSITE_PREPARE_TOOLS: ReadonlySet<string> = new Set(['make_my_website', 'bring_in_old_website', 'choose_from_old_website', 'make_website_from_old', 'use_own_website_address', 'change_my_website', 'restore_my_website', 'create_website_photo_link'])
 
 /** The quotes the person didn't write. Pure. */
 export function notTheirWords(quotes: readonly string[], personWords: readonly string[]): string[] {
@@ -62,6 +66,17 @@ function oldForModel(old: OldView) {
           ),
         }
       : {}),
+  }
+}
+
+/** Who sells and keeps an address comes from public records: a known place's name, or nothing. */
+function addressForModel(d: DomainView) {
+  return {
+    own_address: d.host,
+    state: d.state === 'on' ? 'works' : d.state === 'broken' ? 'stopped working' : d.certificate ? 'the lines are right, almost there' : 'waiting for the lines',
+    ...(d.state === 'on' ? {} : { change_at: d.linesAt?.url ? d.linesAt.name : 'the place they bought it', lines: d.lines.filter((l) => !l.ok).map((l) => ({ type: l.type, name: l.name, value: l.value, ...(l.remove ? { remove: true } : {}) })) }),
+    ...(d.state !== 'on' && d.linesAt?.name === 'Cloudflare' ? { also: 'At Cloudflare, “Proxy status” has to be “DNS only” for these lines.' } : {}),
+    message: d.state === 'on' ? 'It works. The free address sends people there.' : 'It can take up to a day after they change the lines. It’s checked by itself, and they’re told when it works. Other lines there, such as those for email, stay as they are.',
   }
 }
 
@@ -96,17 +111,18 @@ export function createMyWebsiteTools(userId: string, db: SupabaseClient, workspa
         const site = await getSite(db, workspaceId)
         const old = site ? await readOldView(db, site) : null
         if (!site) return { success: true, website: null, message: 'They have no website from you yet. make_my_website writes one.' }
-        const versions = await listVersions(db, site.id, 10)
+        const [versions, domain] = await Promise.all([listVersions(db, site.id, 10), readDomainView(db, site)])
         return {
           success: true,
           status: site.status,
-          online_at: site.status === 'online' ? siteUrl(site.address) : null,
+          online_at: site.status === 'online' ? (domain?.state === 'on' ? `https://${domain.host}` : siteUrl(site.address)) : null,
           being_written: isMaking(site),
           last_ask_failed: site.making?.error ?? null,
           waiting_for_their_yes: site.liveVersionId ? (site.change?.title ?? null) : site.draft ? 'the first version' : null,
           ...(old ? { old_website: oldForModel(old) } : {}),
           ...(site.draft?.from ? { made_from: site.draft.from.host, shown_to_be_theirs: (await readFrom(db, site))?.proven ?? false } : {}),
           pages: wrapUntrusted((site.draft?.pages ?? []).map((p) => p.title).join(', ') || null, 'WORKSPACE'),
+          ...(domain ? { address: addressForModel(domain) } : {}),
           photos_page: 'create_website_photo_link',
           versions: versions.map((v) => ({ number: v.number, title: v.title, online: v.id === site.liveVersionId, last_online: v.onlineAt })),
         }
@@ -195,6 +211,22 @@ export function createMyWebsiteTools(userId: string, db: SupabaseClient, workspa
         if (!kept.ok) return { success: false, error: kept.error }
         const out = await startWork(db, { workspaceId, userId, ownerUserId: await owner(), request })
         return out.ok ? { success: true, message: `The change is being written. ${writing}` } : { success: false, error: out.error }
+      },
+    }),
+    use_own_website_address: tool({
+      description:
+        'Put the website you made for them at an address they already own ("can I use fernhill.com?"), or look again whether it works yet. The address stays where they bought it, and their email with it. It gives the lines they change there: say where, and give each line on a line of its own. You can’t change them yourself. Offer to write the email when somebody else looks after it. It never buys an address.',
+      inputSchema: z.object({ address: z.string().min(3).max(300) }),
+      execute: async ({ address }) => {
+        if (opts.unattended) return unattended
+        const no = await mayChange()
+        if (no) return { success: false, error: no }
+        const site = await getSite(db, workspaceId)
+        if (!site) return { success: false, error: 'They have no website from you yet. make_my_website writes one.' }
+        const out = await connectOwn(db, site, { address, userId })
+        if (!out.ok) return { success: false, error: out.error }
+        const d = await readDomainView(db, site)
+        return d ? { success: true, ...addressForModel(d) } : { success: false, error: 'That changed just now. Try again.' }
       },
     }),
     restore_my_website: tool({

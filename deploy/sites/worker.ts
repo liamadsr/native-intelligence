@@ -8,11 +8,12 @@
  *
  *   files/<site>/<version>/<path>   one version, never changed
  *   live/<address>                  the one line: which version visitors get
+ *   names/<host>                    a customer's own name, or a free one that sends on
  *   held/<site>/<post>              form posts waiting for the app
  *   visits/<site>                   pages opened per day
  */
 import { deliverHeld, hostApi, serveSite, type ServeContext } from '../../web/src/lib/sites/hosting/serve'
-import type { FileKey, FormPost, LiveLine, SiteStore } from '../../web/src/lib/sites/hosting/types'
+import type { FileKey, FormPost, LiveLine, NameLine, SiteStore } from '../../web/src/lib/sites/hosting/types'
 
 interface R2Object {
   key: string
@@ -56,6 +57,8 @@ export function bucketStore(bucket: Bucket): SiteStore {
   return {
     live: (address) => read<LiveLine>(`live/${address}`),
     setLive: async (address, line) => void (await bucket.put(`live/${address}`, JSON.stringify(line))),
+    name: (host) => read<NameLine>(`names/${host}`),
+    setName: async (host, line) => void (await (line ? bucket.put(`names/${host}`, JSON.stringify(line)) : bucket.delete(`names/${host}`))),
     async file(key) {
       const found = await bucket.get(fileOf(key))
       return found && { type: found.httpMetadata?.contentType ?? 'application/octet-stream', body: new Uint8Array(await found.arrayBuffer()) }

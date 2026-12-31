@@ -23,6 +23,7 @@ import type { OldAction } from '@/lib/sites/old/types'
 import type { SiteAction, SiteVersionView, SiteView } from '@/lib/sites/view-types'
 import { toast } from '@/lib/toast'
 import { cn } from '@/lib/utils'
+import { SiteAddress } from './address'
 import { BesideOld, useWent, WhereItWent } from './beside'
 import { BringIn, ProveIt } from './bring'
 import { AskCard, NoteCard, OnlineDot, PagePicker, Pill, ScreenSwitch, clock } from './parts'
@@ -33,7 +34,7 @@ import { useMyWebsite } from './use-my-website'
 import { SiteVersions } from './versions'
 
 type Site = NonNullable<SiteView['site']>
-type Tab = 'pages' | 'versions'
+type Tab = 'pages' | 'address' | 'versions'
 
 export interface MyWebsitePageProps {
   /** The page is on screen: its orb moves and it keeps itself up to date. */
@@ -305,6 +306,7 @@ export function MyWebsitePage({ inFront, tab, onTab, onLeads, onPlans }: MyWebsi
   } else {
     const live = site.status === 'online'
     const versions = tab === 'versions' && live && !looking
+    const address = tab === 'address' && live && !looking
     const asks = !looking && !versions && <Asks view={view} site={site} act={act} busy={busy} inFront={inFront} compact={narrow} onPlans={onPlans} />
     const late = site.late && !looking && !versions && <LateNote late={site.late} onLeads={onLeads} />
     const preview = !pages.length ? (
@@ -334,15 +336,17 @@ export function MyWebsitePage({ inFront, tab, onTab, onLeads, onPlans }: MyWebsi
         {live && (
           <DetailTabs
             label="Website"
-            value={versions ? 'versions' : 'pages'}
-            tabs={[{ id: 'pages' as Tab, label: 'Pages' }, { id: 'versions' as Tab, label: 'Versions' }]}
+            value={versions ? 'versions' : address ? 'address' : 'pages'}
+            tabs={[{ id: 'pages' as Tab, label: 'Pages' }, { id: 'address' as Tab, label: 'Address' }, { id: 'versions' as Tab, label: 'Versions' }]}
             onChange={(t) => {
               setLooking(null)
               onTab(t)
             }}
           />
         )}
-        {versions ? (
+        {address ? (
+          <SiteAddress site={site} domain={view.domain} canChange={view.canChange} busy={busy === 'domain'} act={(domain) => act({ action: 'domain', domain })} onFree={() => setDialog('address')} />
+        ) : versions ? (
           <SiteVersions
             stamp={`${site.draftHash}${busy}`}
             canChange={view.canChange}

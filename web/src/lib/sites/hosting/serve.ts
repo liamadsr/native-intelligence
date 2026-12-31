@@ -8,6 +8,9 @@
  *   GET          the address's line says which version; its file is sent, with
  *                headers that let the page run nothing and load nothing but
  *                its own pictures. No cookie is ever set.
+ *                A name the customer owns answers the same (../own), and an
+ *                old website's address there leads to the page that took its
+ *                place. The free address then sends people on to that name.
  *   POST /send   the form. The key the app wants is the host's own secret, so
  *                it is never in a page. When the app doesn't answer, the post
  *                is kept (SITE_LIMITS.holdDays) and handed over later, by
@@ -20,7 +23,7 @@
  */
 import { FORM_PATH, SITE_BASE, SITE_CSP, TRAP_FIELD } from '../render'
 import { SITE_LIMITS } from '../types'
-import type { FormPost, LiveLine, SiteStore } from './types'
+import type { FormPost, LiveLine, NameLine, SiteStore } from './types'
 
 export interface ServeContext {
   store: SiteStore
@@ -56,6 +59,7 @@ function answer(status: number, body: string | Uint8Array | null, type = 'text/h
   return new Response(body as BodyInit | null, { status, headers: { ...HEADERS, 'content-type': type, 'cache-control': 'no-store', ...extra } })
 }
 const closed = () => answer(503, plainPage('This website is closed for now', 'Please try again another day.'), undefined, { 'retry-after': '86400' })
+const gone = () => answer(410, plainPage('This page is gone', 'The website has a new one. <a href="/" style="color:inherit">Go to the front page</a>'))
 const missing = () => answer(404, plainPage('There’s no page here', 'The address may have a typing mistake in it.'))
 
 /** The host's own name under the domain: the app calls `host.<domain>` (no customer can have it, ../store.ts RESERVED). */
@@ -67,6 +71,12 @@ export function addressOf(host: string | null, domain: string): string | null {
   if (!h.endsWith(`.${domain}`)) return null
   const name = h.slice(0, -domain.length - 1)
   return /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(name) ? name : null
+}
+
+/** The whole name asked for, without a port; null when it isn't one a customer can own. */
+export function wholeName(host: string | null): string | null {
+  const h = (host ?? '').toLowerCase().replace(/:\d+$/, '').replace(/\.$/, '')
+  return h.length <= 253 && /^(?:[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9])?\.)+[a-z0-9-]{2,}$/.test(h) ? h : null
 }
 
 const day = (ms: number) => new Date(ms).toISOString().slice(0, 10)
@@ -198,18 +208,32 @@ export async function deliverHeld(ctx: ServeContext): Promise<{ delivered: numbe
 export async function serveSite(request: Request, ctx: ServeContext): Promise<Response> {
   const url = new URL(request.url)
   const host = request.headers.get('host') ?? url.host
-  const address = addressOf(host, ctx.domain)
-  if (!address) return missing()
-  const line = await ctx.store.live(address)
+  const free = addressOf(host, ctx.domain)
+  const whole = wholeName(host)
+  const [freeLine, named] = await Promise.all([free ? ctx.store.live(free) : null, whole ? ctx.store.name(whole) : null])
+  const line = free ? freeLine : named && (await ctx.store.live(named.address))
   if (!line) return missing()
+  // The free address changed hands, or this name's site is another one's by now.
+  const name = named?.siteId === line.siteId ? named : null
+  if (!free && !name) return missing()
   if (line.state !== 'online') return closed()
+  // For now, not for good: when their own name stops working, people are back here at once.
+  if (name?.to && (request.method === 'GET' || request.method === 'HEAD')) return answer(free ? 302 : 301, null, undefined, { location: `https://${name.to}${url.pathname}${url.search}` })
   if (request.method === 'POST') return url.pathname === FORM_PATH ? takeForm(request, line, ctx) : missing()
   if (request.method !== 'GET' && request.method !== 'HEAD') return answer(405, plainPage('That didn’t work', 'Please go back and try again.'), undefined, { allow: 'GET, HEAD, POST' })
   if (url.pathname === '/robots.txt') return answer(200, `User-agent: *\nAllow: /\nSitemap: ${url.protocol}//${host}/sitemap.xml\n`, 'text/plain; charset=utf-8')
-  const path = url.pathname === '/' ? '/' : url.pathname.replace(/\/+$/, '')
-  if (!/^\/[a-z0-9._/-]*$/i.test(path) || path.includes('..')) return missing()
+  const path = url.pathname === '/' ? '/' : url.pathname.replace(/\/+$/, '') || '/'
+  /** Where an address of their old website leads: undefined when it had none like it. */
+  const oldLink = (key: string): Response | undefined => {
+    const to = name && Object.hasOwn(name.links, key) ? name.links[key] : undefined
+    return to === undefined ? undefined : to === null ? gone() : answer(301, null, undefined, { location: `/${to}` })
+  }
+  // "?page_id=7" was a page of its own there. What a link from an advertisement adds is not.
+  const asked = url.search ? oldLink(`${path}${url.search}`) : undefined
+  if (asked) return asked
+  if (!/^\/[a-z0-9._/-]*$/i.test(path) || path.includes('..')) return oldLink(path) ?? missing()
   const file = await ctx.store.file({ siteId: line.siteId, versionId: line.versionId, path })
-  if (!file) return missing()
+  if (!file) return oldLink(path) ?? missing()
   if (path === '/sitemap.xml') return answer(200, new TextDecoder().decode(file.body).replaceAll(SITE_BASE, `${url.protocol}//${host}`), file.type, { 'cache-control': 'no-cache' })
   const page = file.type.startsWith('text/html')
   if (page && request.method === 'GET' && !/bot|crawl|spider|preview/i.test(request.headers.get('user-agent') ?? '')) {
@@ -228,18 +252,34 @@ const same = (a: string, b: string) => {
 }
 const ID = /^[0-9a-f-]{36}$/
 
+const LINKS_MAX = 1_000
+function nameLine(v: unknown): NameLine | null {
+  const l = v as Partial<NameLine> | null
+  if (!l || typeof l !== 'object' || !ID.test(l.siteId ?? '') || !/^[a-z0-9-]{1,63}$/.test(l.address ?? '') || !(l.to === null || wholeName(l.to ?? '') === l.to)) return null
+  if (!l.links || typeof l.links !== 'object') return null
+  const links = Object.entries(l.links)
+  // A link leads to a page of this website and nowhere else.
+  if (links.length > LINKS_MAX || links.some(([from, to]) => !from.startsWith('/') || !(to === null || (typeof to === 'string' && /^[a-z0-9-]*$/.test(to))))) return null
+  return { siteId: l.siteId!, address: l.address!, to: l.to!, links: Object.fromEntries(links) }
+}
+
 /** The app's calls to a host that isn't on its own disk (./remote.ts). Null: not one of them. */
 export async function hostApi(request: Request, ctx: ServeContext): Promise<Response | null> {
   const url = new URL(request.url)
   if (!url.pathname.startsWith('/__host/')) return null
   const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } })
   // Never on a customer's address, and never without the key.
-  if ((addressOf(request.headers.get('host') ?? url.host, ctx.domain) ?? HOST_NAME) !== HOST_NAME) return missing()
+  const called = request.headers.get('host') ?? url.host
+  if ((addressOf(called, ctx.domain) ?? HOST_NAME) !== HOST_NAME) return missing()
+  const own = addressOf(called, ctx.domain) ? null : wholeName(called)
+  if (own && (await ctx.store.name(own))) return missing()
   // The web server in front on our own server, before it gets a certificate for a name
   // (deploy/sites/server/Caddyfile). It says no more than opening the site would.
   if (url.pathname === '/__host/ask') {
-    const address = addressOf(url.searchParams.get('domain'), ctx.domain)
-    return address && (await ctx.store.live(address)) ? json(200, { ours: true }) : json(404, { ours: false })
+    const wanted = url.searchParams.get('domain')
+    const address = addressOf(wanted, ctx.domain)
+    const whole = address ? null : wholeName(wanted)
+    return (address && (await ctx.store.live(address))) || (whole && (await ctx.store.name(whole))) ? json(200, { ours: true }) : json(404, { ours: false })
   }
   if (!ctx.key || !same(request.headers.get('authorization') ?? '', `Bearer ${ctx.key}`)) return json(401, { error: 'no' })
   const [what, a, b] = url.pathname.slice('/__host/'.length).split('/').map(decodeURIComponent)
@@ -265,6 +305,18 @@ export async function hostApi(request: Request, ctx: ServeContext): Promise<Resp
     if (request.method === 'GET') {
       const line = await ctx.store.live(a)
       return json(200, { line, visits: line ? await ctx.store.visits(line.siteId) : {}, held: line ? await ctx.store.heldCount(line.siteId) : 0 })
+    }
+  }
+  if (what === 'names' && wholeName(a) === a) {
+    if (request.method === 'PUT') {
+      const line = nameLine(await request.json().catch(() => null))
+      if (!line) return json(400, { error: 'line' })
+      await ctx.store.setName(a, line)
+      return json(200, { ok: true })
+    }
+    if (request.method === 'DELETE') {
+      if ((await ctx.store.name(a))?.siteId === url.searchParams.get('site')) await ctx.store.setName(a, null)
+      return json(200, { ok: true })
     }
   }
   return json(404, { error: 'no such call' })

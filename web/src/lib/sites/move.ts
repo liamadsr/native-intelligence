@@ -13,6 +13,8 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { SiteHosting } from './hosting/types'
+import { nameLines } from './own/address'
+import { getDomainOf } from './own/store'
 import { checked, claim, closeNow, versionFiles, willCheck, type PublishDeps } from './publish'
 import { getSiteById, getVersion, updateSite } from './store'
 
@@ -28,6 +30,12 @@ export interface Filled {
 }
 
 type Outcome = 'online' | 'closed' | 'again' | 'none'
+
+/** The names it is found at, besides its free address. */
+async function fillNames(db: SupabaseClient, id: string, host: SiteHosting): Promise<void> {
+  const [site, domain] = await Promise.all([getSiteById(db, id), getDomainOf(db, id)])
+  if (site && domain?.toldHost) for (const n of await nameLines(db, site, domain)) await host.setName(n)
+}
 
 async function fillOne(db: SupabaseClient, id: string, host: SiteHosting, deps: PublishDeps): Promise<Outcome> {
   const now = deps.now ?? Date.now
@@ -76,7 +84,7 @@ export async function fillHost(db: SupabaseClient, host: SiteHosting, args: { af
     if (error) throw new Error(`websites not read: ${error.message}`)
     const ids = ((data ?? []) as Array<{ id: string }>).map((r) => r.id)
     for (const id of ids) {
-      const done = await fillOne(db, id, host, deps).catch((err: unknown): Outcome => {
+      const done = await fillOne(db, id, host, deps).then(async (d) => (d === 'none' ? d : (await fillNames(db, id, host), d))).catch((err: unknown): Outcome => {
         console.error(`[sites] ${id} not put on the host:`, err instanceof Error ? err.message : err)
         return 'again'
       })

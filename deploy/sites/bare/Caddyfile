@@ -1,0 +1,14 @@
+{
+	# A certificate only for a name one of our customers connected.
+	on_demand_tls {
+		ask https://host.{$SITES_DOMAIN}/__host/ask
+	}
+}
+
+# fernhill.example → www.fernhill.example. Nothing else runs here, and nothing is kept.
+https:// {
+	tls {
+		on_demand
+	}
+	redir https://www.{host}{uri} permanent
+}

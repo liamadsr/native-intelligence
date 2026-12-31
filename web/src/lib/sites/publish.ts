@@ -20,6 +20,7 @@ import { fontFile } from './fonts'
 import { hostingReady, siteHosting, siteUrl } from './hosting'
 import type { SiteHosting } from './hosting/types'
 import { getOld, listProofs, oldIdOf, proofOf } from './old/store'
+import { syncOwn } from './own/address'
 import { removeAllPhotos } from './photos'
 import { photosOf, renderFiles, SITE_BASE, type SiteFile } from './render'
 import { addressRefused, businessOf, contentHash, countSiteEvents, getSiteByAddress, getSiteById, getVersion, isMaking, listPhotos, recordSiteEvent, SITES_BUCKET, todayIn, updateSite, versionOf, withOwner } from './store'
@@ -243,6 +244,8 @@ async function goOnline(db: SupabaseClient, seen: CustomerSite, content: SiteCon
   if (saved.making && !isMaking(saved)) await updateSite(db, site.id, { making: null }, { makingId: saved.making.id })
   await recordSiteEvent(db, site, { kind: args.kind, versionId: version.id, userId: args.userId, saidYes: args.saidYes, tookMs })
   if (draftIsThis && whole && site.approvalId) await closeSiteCard(db, site.approvalId, args.kind === 'online' ? 'online' : 'expired')
+  // Its pages may be others now: where the old links lead follows.
+  await syncOwn(db, site.id, { hosting: deps.hosting })
   return { ok: true, site: (await getSiteById(db, site.id)) ?? site, version: { ...version, onlineAt: at, saidYes: args.saidYes }, url: siteUrl(site.address), tookMs }
 }
 
@@ -319,6 +322,7 @@ export async function changeAddress(db: SupabaseClient, seen: CustomerSite, addr
   if (!done) await closeNow(db, after, deps)
   else await checked(db, after)
   await closeNow(db, before, deps)
+  if (done) await syncOwn(db, done.id, { hosting: deps.hosting })
   return done ? { ok: true, site: done } : { ok: false, error: 'The website changed just now. Try again.' }
 }
 

@@ -28,7 +28,7 @@ const hosting: SiteHosting = {
     calls.push(`offline ${address}`)
   },
   keepClosed: async ({ address }) => void calls.push(`closed ${address}`),
-  waiting: async () => 0,
+  waiting: async () => 0, setName: async () => undefined, dropName: async () => undefined,
   status: async () => ({ line: null, visits: {}, held: 0 }),
 }
 const deps: PublishDeps = { hosting: () => hosting, ready: () => true, unpaid: async () => false, font: async () => new Uint8Array([1]), now: () => clock }

@@ -1,6 +1,8 @@
 import { getServiceClient } from '@/lib/admin'
 import { doWork, SITE_WORK_EVENT, type SiteWork } from '@/lib/sites/make'
 import { doBlog, doReading, OLD_WORK_EVENT, type OldWork } from '@/lib/sites/old/bring'
+import { OWN_REREAD_EVENT } from '@/lib/sites/own/address'
+import { rereadOld } from '@/lib/sites/own/reread'
 import { inngest } from './client'
 
 /**
@@ -25,4 +27,10 @@ export const siteOld = inngest.createFunction(
     const deps = { step: <T>(name: string, run: () => Promise<T>) => step.run(name, run) as Promise<T> }
     return work.kind === 'blog' ? doBlog(getServiceClient(), work, deps) : doReading(getServiceClient(), work, deps)
   },
+)
+
+/** Just before an address moves here: what the old website says that it didn't when it was read (src/lib/sites/own/reread.ts). */
+export const siteOwnReread = inngest.createFunction(
+  { id: 'site-own-reread', retries: 0, concurrency: [{ key: 'event.data.siteId', limit: 1 }, { limit: 5 }], triggers: [{ event: OWN_REREAD_EVENT }] },
+  async ({ event, step }) => step.run('read', () => rereadOld(getServiceClient(), (event.data as { siteId: string }).siteId)),
 )
