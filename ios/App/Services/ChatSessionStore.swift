@@ -262,11 +262,6 @@ final class ChatSessionStore {
         guard !restoredWorkspaceIds.contains(workspaceId) else { return }
         restoredWorkspaceIds.insert(workspaceId)
 
-        guard let sessionId = storedId else {
-            print("📭 ChatSessionStore: no stored chat to restore for this workspace")
-            return
-        }
-
         // A conversation already underway in this process wins over the stored
         // id. (After a switch this is always clear — startNewConversation just
         // ran — so this only guards the launch path.)
@@ -275,10 +270,15 @@ final class ChatSessionStore {
             return
         }
 
-        print("📂 ChatSessionStore: restoring chat \(sessionId.uuidString.prefix(8))...")
-
         Task { @MainActor [weak self] in
             guard let self else { return }
+            // Home is the person's one conversation in this space, the same one the website opens. The
+            // chat this phone had open last is the way back for a server without one.
+            guard let sessionId = await Self.homeConversation() ?? storedId, WorkspaceService.shared.workspaceId == workspaceId,
+                  self.general.currentSessionId == nil, !self.general.isProcessing else {
+                self.restoredWorkspaceIds.remove(workspaceId)
+                return
+            }
             await self.general.loadSession(sessionId)
 
             // loadSession leaves currentSessionId nil when the thread is gone
@@ -293,12 +293,21 @@ final class ChatSessionStore {
         }
     }
 
+    private static func homeConversation() async -> UUID? {
+        struct Home: Decodable { let conversationId: UUID }
+        let home: Home? = try? await AppAPI.call("POST", "/api/account/chat-history/home", body: [:])
+        return home?.conversationId
+    }
+
     // MARK: - Warm-up
 
     /// Touching `shared` is enough to construct the view model and kick off the
     /// restore. This exists so a caller can express that intent explicitly
     /// (e.g. from app launch) without a `_ = ChatSessionStore.shared` line.
     func prewarm() {
-        // Intentionally empty — the work happens in `init`.
+        // The first call does its work in `init`. A later one (back from the background, or no signal
+        // at launch) restores what isn't there yet.
+        guard general.currentSessionId == nil, let workspaceId = WorkspaceService.shared.workspaceId else { return }
+        restoreActiveSession(storedSessionId(for: workspaceId), for: workspaceId)
     }
 }

@@ -30,7 +30,20 @@ a new feature there before building it: the links and the rule are in "One desig
   ring's state machine against CallKit, the call's session and tiles). CallKit and PushKit don't
   deliver in the Simulator: keep their code thin (`App/Services/TeamCalls/`) and the decisions in Core.
 
+- `Scripts/test-agent-call.sh` runs the rules of a call with the agent (`Core/Models/AgentCall/`: when a
+  turn ends, the echo of its own voice, what "send it" means and when a message needs a press).
+- To look at a screen without signing in, launch a DEBUG build over made-up data with
+  `-previewApp YES -previewPage <screen>`, the screen's name in the design file (`PhMail`, `PhTalkMail`).
+  The answers and pages are in `App/Debug/Preview*.swift`.
+
 ## Code
+
+- The app is `App/Shell` (the three places, the pages over them in `AppRouter`, the message box and the
+  bottom bar), `App/Home` (the conversation), `App/Voice` (calls with the agent, sending) and
+  `App/Areas/<part>` (each part's screens and its own list of pages). Colors, type, icons and shared
+  pieces are in `App/Design`: use them, not system colors or fonts.
+- Screens read and write through `AppAPI` (the website's own routes). "Send it" said out loud sends only
+  what `SendByVoice` allows; everything else waits for a press.
 
 - iOS and watchOS only. There is no macOS target; don't add `#if os(macOS)` branches.
 - `Shared/` is compiled into both the app and the widget extension. Keep it to what the widgets need.

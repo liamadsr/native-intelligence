@@ -1,0 +1,56 @@
+#if DEBUG
+import Foundation
+
+extension PreviewServer {
+    static let homePages: [String: [AppRoute]] = ["PhMenu": [.menu], "PhSearch": [.menu, .search]]
+
+    static var home: [Answer] {
+        let space = workspace.uuidString.lowercased()
+        return [
+            Answer("GET", "/api/account/attention-items", """
+            {"items":[],"asks":[
+            {"id":"quote","workspace_id":"\(space)","kind":"draft_email","title":"Nora Whitfield’s wedding quote","why":"Written, $4,800. It needs your yes.","payload":{"email_to_name":"Nora Whitfield","draft_id":"d1"},"created_at":"\(at(8, 3))"},
+            {"id":"marcus","workspace_id":"\(space)","kind":"question","title":"Marcus wants Thursday at 7 AM","why":"Lena starts at 7:30. Theo could take it.","payload":{},"created_at":"\(at(7, 41))"},
+            {"id":"victor","workspace_id":"\(space)","kind":"question","title":"Victor Hale called last night","why":"12 tables for Friday. You stop at 8.","payload":{},"created_at":"\(at(6, 0))"}]}
+            """),
+            Answer("GET", "/api/account/agent-work?light=1", """
+            {"light":true,"items":[{"id":"w1","workspace_id":"\(space)","kind":"work","status":"running","title":"Compare peony prices for June","current_step":"2 of 3 growers have answered","ai_team_member_id":"t0","created_at":"\(at(7))"}],
+            "roster":[{"id":"t0","workspace_id":"\(space)","name":"Joseph","is_system":true}]}
+            """),
+            Answer("GET", "/api/account/workspace/features", #"{"edition":"full","effectiveFeatures":"all"}"#),
+            Answer("GET", "/api/calendar/events*", """
+            {"events":[{"id":"e1","title":"Amara from The Alder Hotel","start":"\(at(23, 30))","end":"\(at(23, 59))","isAllDay":false}]}
+            """),
+        ]
+    }
+}
+
+extension iOSEveChatViewModel {
+    /// The conversation as it stands at each of the design's talk screens.
+    func showPreview(_ page: String) {
+        func email(_ body: String) -> ChatPiece {
+            .card(.email(EmailDraftCard(draftID: "d1", threadID: "t1", subject: "Your wedding flowers, June 12", to: ["Nora Whitfield <nora@whitfield.example>"], cc: [], bcc: [],
+                                        body: body, isReply: false)))
+        }
+        var lines: [(AgentMessageRole, [ChatPiece])] = []
+        if page.hasPrefix("PhTalk") {
+            lines.append((.user, [.text("What needs me this morning?")]))
+            if page != "PhTalk" { lines.append((.assistant, [.text("Three things. Nora’s quote is written, so let’s start there.")])) }
+            if ["PhTalkMail", "PhTalkWarm"].contains(page) {
+                lines.append((.user, [.text("Read it to me.")]))
+                lines.append((.assistant, [.text("It’s $4,800, the same as you told Nora yesterday. Anything to change?"),
+                                           email("Hi Nora,\n\nHere’s the quote for June 12: $4,800 for the arch, 14 tables and the bouquets, with delivery. A $1,200 deposit holds the date.\n\nAlex")]))
+            }
+        }
+        setPreview(lines)
+    }
+}
+
+extension AgentCall {
+    func showPreview(_ page: String) {
+        guard page.hasPrefix("PhTalk") || page == "PhTodoTalk" || page == "PhNoMic" else { return }
+        setPreview(phase: page == "PhTalkMail" ? .speaking : .listening, muted: page == "PhTalkMuted",
+                   deaf: page == "PhNoMic" ? "I can’t hear you. The microphone is off for Native Intelligence. Turn it on in your iPhone’s settings, or type." : nil)
+    }
+}
+#endif

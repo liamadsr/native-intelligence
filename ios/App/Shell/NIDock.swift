@@ -1,0 +1,220 @@
+import SwiftUI
+
+/// The bottom of a page: the message box with Talk, and on the three main places the bottom bar.
+/// During a call the agent's orb stands over the box, with mute and end beside it.
+struct NIDock: View {
+    let ask: NIAsk?
+    var tabs = false
+    @ObservedObject private var call = AgentCall.shared
+    @FocusState private var typing: Bool
+
+    var body: some View {
+        VStack(spacing: 10) {
+            if let ask {
+                if call.isOn, ask.talk {
+                    AgentCallBar(ask: ask, typing: $typing)
+                } else {
+                    NIAskBox(ask: ask, typing: $typing)
+                }
+            }
+            if tabs, !typing { NITabBar() }
+        }
+        .padding(.horizontal, 14)
+        .padding(.top, call.isOn ? 26 : 8)
+        // The design's bar sits a little into the space iOS keeps for the home indicator.
+        .padding(.bottom, typing ? 8 : -8)
+        .background {
+            LinearGradient(stops: [.init(color: NI.background.opacity(0), location: 0),
+                                   .init(color: NI.background, location: call.isOn ? 0.25 : 0.14)],
+                           startPoint: .top, endPoint: .bottom)
+                .ignoresSafeArea()
+                .allowsHitTesting(false)
+        }
+        .animation(.easeOut(duration: 0.2), value: typing)
+    }
+}
+
+/// The message box: plus, words, dictation and Talk. With words in it, one round Send button takes
+/// the place of the microphone and Talk until it is empty again.
+struct NIAskBox: View {
+    let ask: NIAsk
+    var typing: FocusState<Bool>.Binding
+    /// Smaller, inside a call's row: no dictation and no Talk, since the call is listening.
+    var inCall = false
+
+    @State private var text = ""
+    @State private var sending = false
+    @StateObject private var dictation = ChatDictationService()
+    @ObservedObject private var recording = iOSRecordingService.shared
+    @ObservedObject private var drafts = AskDrafts.shared
+    @State private var showingPlus = false
+
+    private var words: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if let problem = dictation.errorMessage {
+                Text(problem).ni(.caption).foregroundStyle(NI.quiet).padding(.horizontal, 16)
+            }
+            HStack(alignment: .bottom, spacing: 0) {
+                if ask.plus {
+                    NIRoundButton(icon: "plus", label: "Add a photo, a file or a recording", floating: false) { showingPlus = true }
+                        .padding(.bottom, 5)
+                } else {
+                    Color.clear.frame(width: 12, height: 44)
+                }
+                TextField("", text: $text, prompt: Text(prompt).foregroundStyle(NI.quiet), axis: .vertical)
+                    .font(.ni(16))
+                    .foregroundStyle(NI.foreground)
+                    .lineLimit(1...6)
+                    .focused(typing)
+                    .padding(.vertical, 16)
+                    .padding(.horizontal, 2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityLabel(ask.placeholder)
+                trailing.padding(.bottom, 6)
+            }
+            .padding(.leading, 4)
+            .padding(.trailing, 6)
+            .frame(minHeight: 54)
+            .niRaised(RoundedRectangle(cornerRadius: 27, style: .continuous))
+            .overlay { if typing.wrappedValue { RoundedRectangle(cornerRadius: 28, style: .continuous).inset(by: -1).stroke(NI.agent, lineWidth: 2) } }
+        }
+        .onAppear {
+            dictation.onFinalText = { heard in text = text.isEmpty ? heard : text + " " + heard }
+        }
+        .onDisappear { dictation.stop() }
+        .onChange(of: drafts.offered) { _, offered in
+            guard let offered else { return }
+            text = offered
+            drafts.offered = nil
+            typing.wrappedValue = true
+        }
+        .sheet(isPresented: $showingPlus) { PlusSheet() }
+    }
+
+    /// While it listens, the box shows the words as they come.
+    private var prompt: String {
+        guard dictation.isListening else { return ask.placeholder }
+        return dictation.interimText.isEmpty ? "Listening" : dictation.interimText
+    }
+
+    @ViewBuilder private var trailing: some View {
+        if !words.isEmpty {
+            Button(action: send) {
+                NIIcon("arrow-up", size: 21).foregroundStyle(NI.onPrimary)
+                    .frame(width: 42, height: 42)
+                    .background(NI.primary, in: Circle())
+            }
+            .buttonStyle(.niPress)
+            .disabled(sending)
+            .opacity(sending ? 0.4 : 1)
+            .accessibilityLabel("Send")
+        } else if !inCall {
+            HStack(spacing: 0) {
+                Button { dictation.isListening ? dictation.stop() : dictation.start() } label: {
+                    NIIcon("mic", size: 21)
+                        .foregroundStyle(dictation.isListening ? NI.recordRed : NI.foreground)
+                        .frame(width: 42, height: 42)
+                }
+                .buttonStyle(.niPress)
+                .disabled(recording.hasActiveSession)
+                .opacity(recording.hasActiveSession ? 0.35 : 1)
+                .accessibilityLabel(dictation.isListening ? "Stop dictating" : "Dictate")
+                if ask.talk {
+                    Button { dictation.stop(); AgentCall.shared.start(about: ask.context) } label: {
+                        HStack(spacing: 8) {
+                            NIWave()
+                            Text("Talk").font(.ni(15, .semibold)).fixedSize()
+                        }
+                        .foregroundStyle(NI.onPrimary)
+                        .padding(.leading, 14)
+                        .padding(.trailing, 17)
+                        .frame(height: 42)
+                        .background(NI.primary, in: Capsule())
+                    }
+                    .buttonStyle(.niPress)
+                    .accessibilityLabel("Talk with your agent")
+                }
+            }
+        }
+    }
+
+    private func send() {
+        let words = words
+        guard !words.isEmpty, !sending else { return }
+        dictation.stop()
+        sending = true
+        Task {
+            let took: Bool
+            if let submit = ask.submit { took = await submit(words) }
+            else { took = await AskAnywhere.shared.send(words, context: ask.context) }
+            if took { text = "" }
+            sending = false
+        }
+    }
+}
+
+/// Words put into the message box for the person to finish or send (Edit on a card, "say something else").
+@MainActor
+final class AskDrafts: ObservableObject {
+    static let shared = AskDrafts()
+    @Published var offered: String?
+    private init() {}
+}
+
+/// The three places and the record button: bigger icons, no names. VoiceOver reads the name and the count.
+struct NITabBar: View {
+    @ObservedObject private var router = AppRouter.shared
+    @ObservedObject private var needs = NeedsYou.shared
+    @ObservedObject private var recording = iOSRecordingService.shared
+
+    var body: some View {
+        HStack(spacing: 10) {
+            HStack(spacing: 0) {
+                place(.home, "message-circle", "Home")
+                place(.todo, "list-checks", "To do", count: needs.count)
+                place(.captures, "audio-lines", "Captures")
+            }
+            .padding(4)
+            .frame(height: 60)
+            .niRaised(Capsule())
+            Button { router.cover = .recording } label: {
+                Circle().fill(NI.recordRed)
+                    .frame(width: 22.4, height: 22.4)
+                    .overlay { Circle().stroke(NI.recordRed, lineWidth: 1.6).frame(width: 27.6, height: 27.6) }
+                    .frame(width: 64, height: 60)
+                    .niRaised(Capsule())
+            }
+            .buttonStyle(.niPress)
+            .accessibilityLabel(recording.hasActiveSession ? "Back to the recording" : "Record a meeting or a thought")
+        }
+    }
+
+    private func place(_ place: AppRouter.Place, _ icon: String, _ name: String, count: Int = 0) -> some View {
+        let on = router.place == place
+        return Button { router.go(to: place) } label: {
+            NIIcon(icon, size: 28)
+                .foregroundStyle(on ? NI.foreground : NI.quiet)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background { if on { Capsule().fill(NI.tintActive) } }
+                .overlay(alignment: .top) {
+                    if count > 0 {
+                        Text(count > 99 ? "99+" : "\(count)")
+                            .font(.custom("NIInter-SemiBold", fixedSize: 12))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 5)
+                            .frame(minWidth: 19, minHeight: 19)
+                            .background(NI.agent, in: Capsule())
+                            .background { Capsule().fill(NI.raise).padding(-2) }
+                            .offset(x: 17.5, y: 4)
+                    }
+                }
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.niPress)
+        .accessibilityLabel(name)
+        .accessibilityValue(count > 0 ? "\(count) need you" : "")
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+}

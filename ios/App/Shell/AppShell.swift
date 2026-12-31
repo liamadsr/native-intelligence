@@ -1,0 +1,113 @@
+import SwiftUI
+
+/// The signed-in app: one of three places, the pages over it, and what covers everything.
+struct AppShell: View {
+    @ObservedObject private var router = AppRouter.shared
+    @ObservedObject private var toasts = Toasts.shared
+    @ObservedObject private var asked = AskAnywhere.shared
+    @Environment(\.scenePhase) private var phase
+
+    var body: some View {
+        NavigationStack(path: $router.path) {
+            ZStack {
+                switch router.place {
+                case .home: HomeView()
+                case .todo: TodoHome()
+                case .captures: CapturesHome()
+                }
+            }
+            .toolbar(.hidden, for: .navigationBar)
+            .navigationDestination(for: AppRoute.self) { AppPages(route: $0) }
+        }
+        .overlay(alignment: .bottom) {
+            if let toast = toasts.current {
+                ToastView(toast: toast).id(toast.id)
+                    .padding(.bottom, router.path.isEmpty ? 142 : 76)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .animation(.easeOut(duration: 0.2), value: toasts.current?.id)
+        .tint(NI.agent)
+        .sheet(item: $asked.answer) { AskedSheet(question: $0) }
+        .fullScreenCover(item: $router.cover) { cover in
+            switch cover {
+            case .recording: RecordingPage()
+            case .camera: CameraPage()
+            }
+        }
+        .onChange(of: router.cover) { previous, now in
+            // One light refresh when the recorder closes makes Captures right however it was closed.
+            // Not while it is still recording: closing the page only puts it away, and the half-written
+            // row would show up as a finished capture.
+            guard previous == .recording, now != .recording, !iOSRecordingService.shared.hasActiveSession else { return }
+            Task { await NotesService.shared.refreshNotesLightweight() }
+        }
+        .onChange(of: router.homeShowing, initial: true) { _, showing in TeamChatRouter.shared.chatOpen = showing }
+        .onChange(of: phase) { previous, now in
+            guard now == .active, previous != .active, !AgentCall.shared.isOn else { return }
+            ChatSessionStore.shared.prewarm()
+            Task {
+                await NeedsYou.shared.refresh()
+                await ChatSessionStore.shared.general.catchUp()
+            }
+        }
+        // A tapped push from the agent goes to the conversation.
+        .onReceive(TeamChatRouter.shared.$chatRequest.dropFirst()) { _ in
+            router.cover = nil
+            router.go(to: .home)
+            Task { await ChatSessionStore.shared.general.catchUp() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .openRecordingSheet)) { _ in
+            PendingCaptureStart.clear()
+            router.cover = .recording
+        }
+        .task {
+            ChatSessionStore.shared.prewarm()
+            // The Action Button on a cold launch: the request was parked, because nothing was listening yet.
+            if PendingCaptureStart.consume() { router.cover = .recording }
+            await NeedsYou.shared.keepFresh()
+        }
+    }
+}
+
+/// Every page over the three places.
+struct AppPages: View {
+    let route: AppRoute
+
+    var body: some View {
+        switch route {
+        case .menu: MenuPage()
+        case .search: SearchPage()
+        case .earlierChat(let id, let title): EarlierChatPage(id: id, title: title)
+        case .agents(let route): AgentsPages(route: route)
+        case .todo(let route): TodoPages(route: route)
+        case .captures(let route): CapturesPages(route: route)
+        case .mail(let route): MailPages(route: route)
+        case .calendar(let route): CalendarPages(route: route)
+        case .leads(let route): LeadsPages(route: route)
+        case .people(let route): PeoplePages(route: route)
+        case .deals(let route): DealsPages(route: route)
+        case .drive(let route): DrivePages(route: route)
+        case .grow(let route): GrowPages(route: route)
+        case .reviews(let route): ReviewsPages(route: route)
+        case .settings(let route): SettingsPages(route: route)
+        case .team(let route): TeamPages(route: route)
+        }
+    }
+}
+
+/// Team chat's own pages, as they are today.
+struct TeamPages: View {
+    let route: TeamChatRoute
+
+    var body: some View {
+        switch route {
+        case .list:
+            iOSTeamChatListView()
+        case let .channel(id, focus):
+            iOSTeamChatConversationView(channelId: id, focus: focus).id("\(id):\(focus ?? "")")
+        case let .thread(channelId, rootId, focus):
+            iOSTeamChatThreadView(channelId: channelId, rootId: rootId, focus: focus).id("\(rootId):\(focus ?? "")")
+        }
+    }
+}

@@ -9,7 +9,7 @@ struct iOSRootView: View {
             if !supabaseManager.hasCheckedInitialSession {
                 Color(.systemBackground)
             } else if supabaseManager.isAuthenticated {
-                iOSMainTabView()
+                AppShell()
             } else {
                 iOSSignInView()
             }

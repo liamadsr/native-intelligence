@@ -77,12 +77,12 @@ struct iOSTeamChatListView: View {
         }
         .sheet(isPresented: $showingNewChannel) {
             iOSTeamChatNewChannelSheet(store: store) { id in
-                TeamChatRouter.shared.path.append(.channel(id: id, focus: nil))
+                AppRouter.shared.open(.team(.channel(id: id, focus: nil)))
             }
         }
         .sheet(isPresented: $showingNewDM) {
             iOSTeamChatNewDMSheet(store: store) { id in
-                TeamChatRouter.shared.path.append(.channel(id: id, focus: nil))
+                AppRouter.shared.open(.team(.channel(id: id, focus: nil)))
             }
         }
     }
@@ -95,7 +95,7 @@ struct iOSTeamChatListView: View {
     }
 
     private func row(_ c: TeamChatChannel) -> some View {
-        NavigationLink(value: TeamChatRoute.channel(id: c.id, focus: nil)) {
+        NavigationLink(value: AppRoute.team(.channel(id: c.id, focus: nil))) {
             iOSTeamChatChannelRow(channel: c, store: store)
         }
         .listRowBackground(TeamChatStyle.background)

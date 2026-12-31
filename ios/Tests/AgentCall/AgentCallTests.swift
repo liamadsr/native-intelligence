@@ -1,0 +1,110 @@
+import Foundation
+
+@main
+enum AgentCallTests {
+    static var failures = 0
+    static func check(_ ok: Bool, _ what: String, line: Int = #line) {
+        if ok { return }
+        failures += 1
+        print("✗ line \(line): \(what)")
+    }
+
+    static func main() {
+        sentences(); echo(); turnEnd(); meansSend(); money(); decide(); cards()
+        if failures > 0 { print("\(failures) failed"); exit(1) }
+        print("agent call rules: all passed")
+    }
+
+    static func sentences() {
+        var s = SentenceStream()
+        check(s.push("Three things. Nora’s qu") == ["Three things."], "a whole sentence comes out, the open one waits")
+        check(s.push("Three things. Nora’s quote is written. By") == ["Nora’s quote is written."], "then the next, once the one after it starts")
+        check(s.push("Three things. Nora’s quote is written. By") == [], "nothing twice")
+        check(s.finish("Three things. Nora’s quote is written. Bye") == ["Bye"], "the rest at the end")
+        check(SentenceStream.sentences("It’s $4,800.50 for Dr. Hale at 2 p.m. today.", final: true).count == 1, "prices and short forms don’t end a sentence")
+        check(SentenceStream.sentences("## Today\n- **Call** [Marcus](https://x.example/a)\n```\ncode. here.\n```\n| a | b |\nDone.", final: true) == ["Today", "Call Marcus", "Done."], "markdown, code and tables")
+        var held = SentenceStream()
+        check(held.push("Look at [the pa") == [], "an open link is held back")
+        check(SentenceStream.sentences("", final: true).isEmpty, "nothing from nothing")
+        // Growing character by character says exactly what the whole says.
+        let full = "Hi there. I moved **Marcus** to 8 AM. See [the day](https://x.example). Anything else?"
+        var grow = SentenceStream(); var out: [String] = []
+        for i in 1...full.count { out += grow.push(String(full.prefix(i))) }
+        out += grow.finish(full)
+        check(out == SentenceStream.sentences(full, final: true), "streamed equals whole: \(out)")
+    }
+
+    static func echo() {
+        let now = Date()
+        var g = EchoGuard()
+        g.note("Marcus wants Thursday at seven.", at: now)
+        check(g.isEcho("wants Thursday at seven", at: now), "its own words, in order")
+        check(!g.isEcho("tell him eight works better", at: now), "the person’s words")
+        check(!g.isEcho("wants Thursday at seven", at: now.addingTimeInterval(20)), "long ago isn’t an echo")
+        check(!EchoGuard().isEcho("hello", at: now), "nothing said, no echo")
+        check(!g.isEcho("", at: now), "silence")
+    }
+
+    static func turnEnd() {
+        let now = Date()
+        var t = TurnEnd()
+        check(!t.isOver(at: now), "nothing said, nothing over")
+        t.heard("what needs me", at: now)
+        check(!t.isOver(at: now.addingTimeInterval(1)), "a breath isn’t the end")
+        t.heard("what needs me today", at: now.addingTimeInterval(1))
+        check(!t.isOver(at: now.addingTimeInterval(2)), "more words start the wait again")
+        t.heard("what needs me today", at: now.addingTimeInterval(2))
+        check(t.isOver(at: now.addingTimeInterval(2.3)), "the same words don’t")
+        t.reset()
+        check(!t.isOver(at: now.addingTimeInterval(9)), "a new turn starts empty")
+    }
+
+    static func meansSend() {
+        for yes in ["Send it.", "send it", "Yes, send it.", "OK, send it now", "Go ahead and send it!", "Send that", "Okay send it please", "Looks good, send it"] {
+            check(SendByVoice.means(yes), "means send: \(yes)")
+        }
+        for no in ["Don’t send it", "Send it tomorrow", "Do not send it", "Say I loved the barn and send it", "Did you send it?", "Send it to Marcus instead", "Yes", "", "Never send it", "Why would I send it", "send it later"] {
+            check(!SendByVoice.means(no), "is not send: \(no)")
+        }
+    }
+
+    static func money() {
+        for yes in ["Here’s the quote: $4,800", "that’s 640 dollars", "invoice 1042 is attached", "please pay by Friday", "€20", "a deposit holds the date", "5k"] {
+            check(SendByVoice.hasMoney(yes), "money: \(yes)")
+        }
+        for no in ["See you Thursday at 8", "Theo drives on the 12th", "14 tables and an arch", "Thanks for the kind words", "display the billboard"] {
+            check(!SendByVoice.hasMoney(no), "no money: \(no)")
+        }
+    }
+
+    static func decide() {
+        let nora = [(address: "Nora@whitfield.example", name: Optional("Nora Whitfield"))]
+        check(SendByVoice.decide(recipients: nora, subject: "Friday", body: "See you then", known: ["nora@whitfield.example"]) == .send, "someone they write to")
+        check(SendByVoice.decide(recipients: nora, subject: "Friday", body: "See you then", known: []) == .needsPress(.newPerson("Nora")), "someone new")
+        check(SendByVoice.decide(recipients: nora, subject: "Friday", body: "See you then", known: nil) == .needsPress(.unchecked), "couldn’t check")
+        check(SendByVoice.decide(recipients: [], subject: "", body: "", known: []) == .needsPress(.unchecked), "nobody")
+        check(SendByVoice.decide(recipients: nora, subject: "Your quote", body: "It’s $4,800", known: ["nora@whitfield.example"]) == .needsPress(.money), "money, even to someone known")
+        let two = nora + [(address: "new@person.example", name: nil)]
+        check(SendByVoice.decide(recipients: two, subject: "Hi", body: "Hello", known: ["nora@whitfield.example"]) == .needsPress(.newPerson("new@person.example")), "one new person among them")
+    }
+
+    static func cards() {
+        func draft(_ id: String, _ body: String) -> [String: Any] {
+            ["type": "dynamic-tool", "toolName": "create_email_draft", "state": "output-available",
+             "input": ["to": ["Nora Whitfield <nora@whitfield.example>"], "subject": "Hi", "body": body],
+             "output": ["success": true, "draft_id": id, "thread_id": "t1", "subject": "Hi", "is_reply": false]]
+        }
+        let pieces = ChatPieces.from([["type": "text", "text": "Here."], draft("d1", "one"), ["type": "text", "text": "Warmer."], draft("d2", "two")])
+        check(pieces.count == 3, "a rewrite takes the place of the draft before it")
+        if case .card(.email(let card)) = pieces.last {
+            check(card.draftID == "d2" && card.toName == "Nora Whitfield" && card.recipients.first?.address == "nora@whitfield.example", "the last draft, with its person")
+        } else { check(false, "the last piece is the draft") }
+        check(ChatPieces.from([["type": "dynamic-tool", "toolName": "create_email_draft", "state": "input-available", "input": [:]]]).isEmpty, "nothing before it is written")
+        check(ChatPieces.from([["type": "dynamic-tool", "toolName": "create_email_draft", "state": "output-available", "input": [:], "output": ["success": false]]]).isEmpty, "nothing when it failed")
+        let held: [String: Any] = ["approval_id": UUID().uuidString, "code": "APPROVAL_REQUIRED", "success": false, "message": "Held"]
+        check(ChatPieces.from([["type": "dynamic-tool", "toolName": "create_calendar_event", "state": "output-available", "output": held]]).count == 1, "a held call")
+        check(ChatPieces.from([["type": "dynamic-tool", "toolName": "mcp__other__pay", "state": "output-available", "output": held]]).isEmpty, "never a connected app’s own words")
+        let list = ChatPieces.from([["type": "tool-show", "state": "output-available", "output": ["success": true, "card": ["kind": "list", "title": "Due"], "count": 12, "items": [["id": "a", "title": "Ribbon"]]]]])
+        if case .card(.list(let card)) = list.first { check(card.count == 12 && card.rows.first?.title == "Ribbon", "a list") } else { check(false, "a saved list card") }
+    }
+}

@@ -35,7 +35,7 @@ struct iOSTeamChatConversationView: View {
 
     var body: some View {
         TeamChatMessageList(model: model, header: { EmptyView() }) { message in
-            TeamChatRouter.shared.path.append(.thread(channelId: model.channelId, rootId: message.id, focus: nil))
+            AppRouter.shared.open(.team(.thread(channelId: model.channelId, rootId: message.id, focus: nil)))
         }
         .safeAreaInset(edge: .bottom) {
             VStack(spacing: 0) {

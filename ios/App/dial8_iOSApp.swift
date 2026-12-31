@@ -10,6 +10,7 @@ struct dial8_iOSApp: App {
         if ProcessInfo.processInfo.arguments.contains("-previewEveChat") { return }
         if ProcessInfo.processInfo.arguments.contains("-previewTeamChat") { return }
         if ProcessInfo.processInfo.arguments.contains("-previewTeamCall") { return }
+        if PreviewServer.on { return }
         #endif
         // Initialize shared services
         AnalyticsService.shared.setup()
@@ -67,6 +68,8 @@ struct dial8_iOSApp: App {
                     iOSTeamChatPreview()
                 } else if ProcessInfo.processInfo.arguments.contains("-previewTeamCall") {
                     iOSTeamCallPreview()
+                } else if PreviewServer.on {
+                    AppPreview()
                 } else { iOSRootView() }
                 #else
                 iOSRootView()
@@ -84,7 +87,7 @@ struct dial8_iOSApp: App {
                     if url.scheme == "dial8" && (url.host == "capture" || url.host == "recording") {
                         // Park the request as well as posting it. A tap on the
                         // home-screen widget from a cold start opens this URL
-                        // before iOSMainTabView has subscribed, exactly like the
+                        // before AppShell has subscribed, exactly like the
                         // Action Button does — so it gets the same handoff.
                         // Order matters: the post is observed synchronously and
                         // clears the parked request, so only a miss survives.

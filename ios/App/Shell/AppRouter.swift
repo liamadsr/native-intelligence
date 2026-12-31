@@ -1,0 +1,123 @@
+import SwiftUI
+
+/// Every page that opens over one of the three places at the bottom. Each part of the app keeps its
+/// own list of pages (`MailRoute`, `TodoRoute`, …) next to its screens.
+enum AppRoute: Hashable {
+    case menu
+    case search
+    /// A chat from before, by its id.
+    case earlierChat(id: UUID, title: String)
+    case agents(AgentsRoute)
+    case todo(TodoRoute)
+    case captures(CapturesRoute)
+    case mail(MailRoute)
+    case calendar(CalendarRoute)
+    case leads(LeadsRoute)
+    case people(PeopleRoute)
+    case deals(DealsRoute)
+    case drive(DriveRoute)
+    case grow(GrowRoute)
+    case reviews(ReviewsRoute)
+    case settings(SettingsRoute)
+    case team(TeamChatRoute)
+}
+
+/// Where the person is: one of three places, the pages over it, and what is up over everything.
+@MainActor
+final class AppRouter: ObservableObject {
+    static let shared = AppRouter()
+
+    enum Place: Hashable { case home, todo, captures }
+
+    /// What can cover the whole app. One at a time: a new one takes the old one's place, so a press
+    /// of the Action Button is never lost behind something that is already up.
+    enum Cover: Identifiable, Equatable {
+        case recording
+        case camera
+        var id: Self { self }
+    }
+
+    @Published var place: Place = .home
+    @Published var path: [AppRoute] = []
+    @Published var cover: Cover?
+
+    private init() {}
+
+    func open(_ route: AppRoute) { path.append(route) }
+    func back() { if !path.isEmpty { path.removeLast() } }
+    func go(to place: Place) {
+        path = []
+        self.place = place
+    }
+
+    /// Whether the conversation with the agent is what the person is looking at.
+    var homeShowing: Bool { place == .home && path.isEmpty && cover == nil }
+}
+
+// MARK: - One line at the bottom, with a way back
+
+/// A short line that something happened, with Undo where there is one.
+@MainActor
+final class Toasts: ObservableObject {
+    static let shared = Toasts()
+
+    struct Toast: Identifiable {
+        let id = UUID()
+        let text: String
+        var undo: (@MainActor () async -> Void)?
+        var seconds: TimeInterval
+    }
+
+    @Published private(set) var current: Toast?
+    private var hide: Task<Void, Never>?
+
+    private init() {}
+
+    func show(_ text: String, seconds: TimeInterval? = nil, undo: (@MainActor () async -> Void)? = nil) {
+        let toast = Toast(text: text, undo: undo, seconds: seconds ?? (undo == nil ? 3 : 7))
+        current = toast
+        UIAccessibility.post(notification: .announcement, argument: text)
+        hide?.cancel()
+        hide = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(toast.seconds))
+            guard !Task.isCancelled, self?.current?.id == toast.id else { return }
+            self?.current = nil
+        }
+    }
+
+    func clear() {
+        hide?.cancel()
+        current = nil
+    }
+}
+
+struct ToastView: View {
+    let toast: Toasts.Toast
+    @State private var undoing = false
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Text(toast.text).ni(.head).fontWeight(.medium)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if let undo = toast.undo {
+                Button("Undo") {
+                    guard !undoing else { return }
+                    undoing = true
+                    Task {
+                        Toasts.shared.clear()
+                        await undo()
+                    }
+                }
+                .font(.ni(15, .semibold))
+                .frame(minHeight: 44)
+                .padding(.horizontal, 4)
+            }
+        }
+        .foregroundStyle(NI.onPrimary)
+        .padding(.leading, 18)
+        .padding(.trailing, 14)
+        .frame(minHeight: 52)
+        .background(NI.primary, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .padding(.horizontal, 14)
+    }
+}

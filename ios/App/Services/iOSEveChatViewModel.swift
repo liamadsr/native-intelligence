@@ -35,6 +35,11 @@ final class iOSEveChatViewModel: ObservableObject {
     @Published private(set) var streamingToolCalls: [StreamingToolCall] = []
     @Published private(set) var inputRequests: [EveInputRequest] = []
     @Published var userInput = ""
+    /// What each reply holds besides its words (a draft, a list, something to say yes to), by message.
+    @Published private(set) var pieces: [UUID: [ChatPiece]] = [:]
+    @Published private(set) var streamingPieces: [ChatPiece] = []
+    /// Lines the app itself put in the conversation (a message sent by voice, and what came of it). Not saved.
+    private var localIDs: Set<UUID> = []
 
     #if DEBUG
     private var isPreview = false
@@ -121,6 +126,9 @@ final class iOSEveChatViewModel: ObservableObject {
         currentSessionId = nil
         selectedAgent = nil
         messages = []
+        pieces = [:]
+        streamingPieces = []
+        localIDs = []
         streamingContent = nil
         streamingToolCalls = []
         inputRequests = []
@@ -143,7 +151,55 @@ final class iOSEveChatViewModel: ObservableObject {
         agentLoadError = nil
     }
 
-    func sendMessage() async throws {
+    /// The person's words, from any page or a call. Whatever reply is still being written stops first,
+    /// and it returns once the agent has the words, not once it has answered.
+    /// - Parameters:
+    ///   - spoken: said out loud, so the answer is written to be heard.
+    ///   - about: the page they are on.
+    func say(_ words: String, spoken: Bool = false, about: String? = nil, files: [ChatFile] = []) async throws {
+        if isProcessing {
+            stop()
+            for _ in 0..<80 where isProcessing { try await Task.sleep(for: .milliseconds(100)) }
+            guard !isProcessing else { throw AIBackendError.serverError("I’m still on the last thing. Try again in a moment.") }
+        }
+        if let question = inputRequests.first {
+            let pick = question.options.first { spokenWords($0.label) == spokenWords(words) }
+            messages.append(AgentMessage(threadId: currentSessionId ?? UUID(), role: .user, content: words))
+            Task { await respond(to: question, optionID: pick?.id, text: pick == nil ? words : nil) }
+            return
+        }
+        guard !isLoadingThread else { throw AIBackendError.serverError("One moment, your chat is still loading.") }
+        guard !needsReconnect else { throw AIBackendError.serverError("The last answer was cut off. Press Try again first.") }
+        userInput = words
+        var failure: Error?
+        var over = false
+        Task {
+            do { try await sendMessage(spoken: spoken, about: about, files: files) } catch { failure = error }
+            over = true
+        }
+        while !over, !accepted { try await Task.sleep(for: .milliseconds(40)) }
+        if let failure {
+            // The words go back to the box they came from, not into another page's.
+            userInput = ""
+            throw failure
+        }
+    }
+
+    /// A line from the app itself.
+    func addLocal(_ words: String, from role: AgentMessageRole) {
+        let line = AgentMessage(threadId: currentSessionId ?? UUID(), role: role, content: words)
+        localIDs.insert(line.id)
+        messages.append(line)
+    }
+
+    /// The last draft in the conversation that hasn't been sent or put away.
+    var waitingDraft: EmailDraftCard? {
+        let all = messages.flatMap { pieces[$0.id] ?? [] } + streamingPieces
+        guard case .card(.email(let draft))? = all.last(where: { if case .card(.email) = $0 { true } else { false } }) else { return nil }
+        return CardActions.shared.state(of: draft) == .waiting ? draft : nil
+    }
+
+    func sendMessage(spoken: Bool = false, about: String? = nil, files: [ChatFile] = []) async throws {
         let text = userInput.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, !isProcessing, !isLoadingThread, !needsReconnect, inputRequests.isEmpty else { return }
         guard let workspace = activeWorkspace, let owner = activeUser else { throw AIBackendError.notAuthenticated }
@@ -166,11 +222,17 @@ final class iOSEveChatViewModel: ObservableObject {
         if let note { contextLines.append("The user is viewing capture \(note.id.uuidString.lowercased()): \(note.title)") }
         if !attached.selectedNoteIds.isEmpty { contextLines.append("Attached capture IDs: " + attached.selectedNoteIds.map { $0.uuidString.lowercased() }.joined(separator: ", ")) }
         if !attached.selectedProjectIds.isEmpty { contextLines.append("Attached project IDs: " + attached.selectedProjectIds.map { $0.uuidString.lowercased() }.joined(separator: ", ")) }
-        var context: [String: Any] = ["systemContext": ["conversationContext": contextLines.joined(separator: "\n")]]
+        if let about { contextLines.append(about) }
+        // What was done with the agent's cards since it last heard from the person.
+        contextLines += AgentCall.shared.takeNews().map { "Since your last message, in the app: \($0)" }
+        var system: [String: Any] = ["conversationContext": contextLines.joined(separator: "\n")]
+        if spoken { system["voiceMode"] = true }
+        if !files.isEmpty { system["chatFiles"] = files.map(\.meta) }
+        var context: [String: Any] = ["systemContext": system]
         let model = ClaudeConfiguration.shared.selectedModel
         if model != .auto { context["model"] = model.rawValue }
         do {
-            try await observe(session.send(parts: [["type": "text", "text": text]], messageID: messageID.uuidString.lowercased(), context: context, historyPrimer: legacyPrimer), stamp: stamp)
+            try await observe(session.send(parts: [["type": "text", "text": text]] + files.map(\.part), messageID: messageID.uuidString.lowercased(), context: context, historyPrimer: legacyPrimer), stamp: stamp)
             if generation == stamp { draftID = UUID(); legacyPrimer = nil; lastFailedMessage = nil }
         } catch {
             guard generation == stamp else { return }
@@ -209,7 +271,17 @@ final class iOSEveChatViewModel: ObservableObject {
                         let reply = AgentMessage(id: id, threadId: currentSessionId ?? UUID(), role: .assistant, content: turn.text)
                         if let index = messages.firstIndex(where: { $0.id == id }) { messages[index] = reply }
                         else { messages.append(reply) }
+                        pieces[id] = ChatPieces.from(turn.parts)
+                    } else {
+                        let left = ChatPieces.from(turn.parts)
+                        if !left.isEmpty {
+                            let reply = AgentMessage(id: UUID(uuidString: turn.messageID) ?? UUID(), threadId: currentSessionId ?? UUID(), role: .assistant, content: "")
+                            messages.append(reply)
+                            pieces[reply.id] = left
+                        }
                     }
+                    streamingPieces = []
+                    streamingToolCalls = []
                     streamingContent = nil
                 }
             }
@@ -218,6 +290,7 @@ final class iOSEveChatViewModel: ObservableObject {
 
     private func apply(_ turn: EveTurnProjection) {
         streamingContent = turn.text
+        streamingPieces = ChatPieces.from(turn.parts)
         inputRequests = turn.requests
         streamingToolCalls = turn.tools.map { tool in
             let id = toolIDs[tool.id] ?? UUID()
@@ -286,6 +359,14 @@ final class iOSEveChatViewModel: ObservableObject {
         } catch { if generation == stamp { lastError = "Couldn’t load chat history. \(error.localizedDescription)" } }
     }
 
+    /// What was written while the app was away (the agent writes into this conversation by itself).
+    /// The words on screen stay until the new ones are here.
+    func catchUp() async {
+        guard !isProcessing, !isLoadingThread, !needsReconnect, inputRequests.isEmpty, let id = currentSessionId,
+              let workspace = WorkspaceService.shared.workspaceId else { return }
+        try? await loadConversation(id, workspace: workspace, stamp: generation)
+    }
+
     func loadSession(_ id: UUID) async {
         guard !isProcessing, let workspace = WorkspaceService.shared.workspaceId else { return }
         startNewConversation()
@@ -315,11 +396,15 @@ final class iOSEveChatViewModel: ObservableObject {
                 .eq("workspace_id", value: workspace.uuidString.lowercased()).order("created_at", ascending: false).limit(200).execute().data
             let messageRows = try JSONSerialization.jsonObject(with: messagesData) as? [[String: Any]] ?? []
             guard generation == stamp else { return }
+            var cards: [UUID: [ChatPiece]] = [:]
             messages = messageRows.reversed().compactMap { row in
                 guard let role = (row["role"] as? String).flatMap(AgentMessageRole.init(rawValue:)), let ui = row["ui_message"] as? [String: Any] else { return nil }
                 let text = (ui["parts"] as? [[String: Any]] ?? []).filter { $0["type"] as? String == "text" }.compactMap { $0["text"] as? String }.joined(separator: "\n\n")
-                return AgentMessage(id: (ui["id"] as? String).flatMap(UUID.init(uuidString:)) ?? (row["id"] as? String).flatMap(UUID.init(uuidString:)) ?? UUID(), threadId: id, role: role, content: text)
+                let messageID = (ui["id"] as? String).flatMap(UUID.init(uuidString:)) ?? (row["id"] as? String).flatMap(UUID.init(uuidString:)) ?? UUID()
+                if role == .assistant { cards[messageID] = ChatPieces.from(ui["parts"] as? [[String: Any]] ?? []) }
+                return AgentMessage(id: messageID, threadId: id, role: role, content: text, timestamp: AppAPI.date(row["created_at"] as? String) ?? Date())
             }
+            pieces = cards
             currentSessionId = id
             if selectedAgent == nil, let personaID = UserDefaults.standard.string(forKey: "dial8.chat.persona.\(owner).\(id)").flatMap(UUID.init(uuidString:)) {
                 if agents.isEmpty { await loadAgents() }
@@ -366,6 +451,18 @@ final class iOSEveChatViewModel: ObservableObject {
 
 #if DEBUG
 extension iOSEveChatViewModel {
+    func setPreview(_ lines: [(AgentMessageRole, [ChatPiece])]) {
+        isPreview = true
+        messages = []
+        pieces = [:]
+        for (role, parts) in lines {
+            let words = parts.compactMap { if case .text(let text) = $0 { text } else { nil } }.joined(separator: "\n\n")
+            let line = AgentMessage(threadId: UUID(), role: role, content: words)
+            messages.append(line)
+            pieces[line.id] = parts
+        }
+    }
+
     /// Local visual fixture: no credentials, model calls, or server mutations.
     static func preview() -> iOSEveChatViewModel {
         let model = iOSEveChatViewModel()

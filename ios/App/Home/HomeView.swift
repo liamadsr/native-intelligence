@@ -1,0 +1,333 @@
+import SwiftUI
+
+/// Home: one conversation with the agent. What needs the person is at the top of today, and a call
+/// happens right here, over the words.
+struct HomeView: View {
+    @ObservedObject private var chat = ChatSessionStore.shared.general
+    @ObservedObject private var call = AgentCall.shared
+    @ObservedObject private var needs = NeedsYou.shared
+    @ObservedObject private var account = SupabaseManager.shared
+
+    var body: some View {
+        NIPageFrame(leading: .menu, ask: NIAsk(), tabs: true) {
+            if let since = call.startedAt {
+                TalkClock(since: since)
+            } else {
+                Button { AppRouter.shared.open(.agents(.mine)) } label: {
+                    iOSAgentOrb(status: face, size: 40).frame(width: 52, height: 48)
+                }
+                .buttonStyle(.niPress)
+                .accessibilityLabel("Your agent")
+            }
+        } trailing: {
+            NIMeButton(name: account.personName) { AppRouter.shared.open(.settings(.main)) }
+        } content: {
+            Conversation(chat: chat, today: true)
+        }
+    }
+
+    private var face: iOSAgentOrb.Status {
+        if chat.isProcessing { return .working }
+        if chat.lastError != nil { return .failed }
+        return needs.count > 0 ? .needs : .resting
+    }
+}
+
+/// A conversation: words and cards, newest at the bottom, where it opens.
+struct Conversation: View {
+    @ObservedObject var chat: iOSEveChatViewModel
+    /// Home's: today starts with what needs the person, and it shows talks and what waits for a signal.
+    var today = false
+    @ObservedObject private var call = AgentCall.shared
+    @ObservedObject private var signal = Signal.shared
+    @ObservedObject private var outbox = Outbox.shared
+
+    private var split: Int {
+        guard today else { return 0 }
+        return chat.messages.firstIndex { Calendar.current.isDateInToday($0.timestamp) } ?? chat.messages.count
+    }
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 8) {
+                    if chat.isLoadingThread { ProgressView().frame(maxWidth: .infinity).padding(.top, 24) }
+                    lines(Array(chat.messages[..<split]))
+                    if today { TodayStart() }
+                    lines(Array(chat.messages[split...]))
+                    tail
+                    Color.clear.frame(height: 1).id("end")
+                }
+                .padding(.horizontal, 20)
+                .padding(.top, 6)
+                .padding(.bottom, 12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .defaultScrollAnchor(today && split == chat.messages.count && !call.isOn ? .top : .bottom)
+            .defaultScrollAnchor(.top, for: .alignment)
+            .scrollIndicators(.hidden)
+            .scrollDismissesKeyboard(.interactively)
+            .onChange(of: chat.messages.count) { withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo("end", anchor: .bottom) } }
+            .onChange(of: chat.streamingContent) { proxy.scrollTo("end", anchor: .bottom) }
+            .onChange(of: call.hearing) { proxy.scrollTo("end", anchor: .bottom) }
+            .onChange(of: call.isOn) { withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo("end", anchor: .bottom) } }
+        }
+    }
+
+    @ViewBuilder
+    private func lines(_ messages: [AgentMessage]) -> some View {
+        ForEach(messages) { message in
+            MessageView(message: message, pieces: chat.pieces[message.id] ?? [])
+            ForEach(talks(after: message)) { TalkFold(talk: $0) }
+        }
+    }
+
+    private func talks(after message: AgentMessage) -> [PastTalk] {
+        today ? call.past.filter { $0.after == message.id } : []
+    }
+
+    /// Everything under the last message: the reply being written, a question, the person's words as they say them.
+    @ViewBuilder private var tail: some View {
+        if !chat.streamingPieces.isEmpty || !(chat.streamingContent ?? "").isEmpty {
+            PiecesView(pieces: chat.streamingPieces.isEmpty ? [.text(chat.streamingContent ?? "")] : chat.streamingPieces, streaming: true)
+        } else if chat.isProcessing {
+            HStack(spacing: 8) {
+                if !call.isOn { iOSAgentOrb(status: .working, size: 20) }
+                Text(chat.streamingToolCalls.last.map { ToolWords.doing($0.toolName) } ?? "On it").ni(.sub).foregroundStyle(NI.quiet)
+            }
+            .padding(.top, 6)
+        }
+        ForEach(chat.inputRequests) { AskedQuestion(request: $0, chat: chat) }
+        if let problem = chat.lastError, signal.online {
+            NICardFrame {
+                Text(problem).ni(.body)
+                HStack(spacing: 8) {
+                    Button("Close") { chat.clearError() }.buttonStyle(.niCard(.second))
+                    Button("Try again") { chat.retryLastMessage() }.buttonStyle(.niCard(.primary))
+                }
+                .padding(.top, 14)
+            }
+        }
+        if today, !signal.online {
+            NIFold(icon: "cloud-off", title: "No signal", detail: "You can still record, and read what’s here. The rest goes out when you’re back.")
+                .padding(.top, 4)
+        }
+        if today {
+            ForEach(outbox.waiting) { question in
+                VStack(alignment: .trailing, spacing: 4) {
+                    HStack { Spacer(minLength: 40); MyWords(text: question.words) }.opacity(0.7)
+                    Text("Waiting to send").ni(.caption).foregroundStyle(NI.quiet)
+                }
+                .frame(maxWidth: .infinity, alignment: .trailing)
+            }
+        }
+        if call.isOn {
+            if !call.hearing.isEmpty {
+                HStack { Spacer(minLength: 40); MyWords(text: call.hearing) }
+            }
+            if let deaf = call.deaf { DeafCard(why: deaf) }
+            else if call.hearing.isEmpty, call.phase == .listening { CallHints(chat: chat) }
+        }
+    }
+}
+
+/// The day, a good morning with how much needs the person, those things, and when they are next expected.
+/// Written on the phone from what the server says; nothing here is the agent's own words.
+struct TodayStart: View {
+    @ObservedObject private var needs = NeedsYou.shared
+    @ObservedObject private var account = SupabaseManager.shared
+    @StateObject private var next = NextUp()
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(Date.now.formatted(.dateTime.weekday(.wide).month(.wide).day()))
+                .ni(.caption).foregroundStyle(NI.quiet)
+                .frame(maxWidth: .infinity)
+                .padding(.bottom, 6)
+            AgentWords { Text(greeting).ni(.body) }
+            if !needs.items.isEmpty {
+                NICardFrame(vertical: 4) {
+                    ForEach(Array(needs.items.prefix(3).enumerated()), id: \.element.id) { index, item in
+                        Button { AppRouter.shared.open(.todo(.needs(id: item.id))) } label: {
+                            NIRow(title: item.title, detail: Text(item.detail ?? item.status), minHeight: 72,
+                                  line: index < min(needs.items.count, 3) - 1, lead: { NISectionIcon(item.section, size: 22) }) { NIChevron() }
+                        }
+                        .buttonStyle(.niPress)
+                    }
+                }
+                .padding(.top, 4)
+                if needs.items.count > 3 {
+                    Button { AppRouter.shared.go(to: .todo) } label: {
+                        Text("See all \(needs.items.count)").ni(.sub).foregroundStyle(NI.selectedInk).frame(minHeight: 44)
+                    }
+                    .buttonStyle(.niPress)
+                }
+            }
+            if let line = next.line { AgentWords { Text(line).ni(.body) }.padding(.top, 4) }
+        }
+        .task { await next.load() }
+    }
+
+    private var greeting: String {
+        let hour = Calendar.current.component(.hour, from: .now)
+        let hello = hour < 12 ? "Morning" : hour < 18 ? "Afternoon" : "Evening"
+        let name = account.personName.split(separator: " ").first.map { ", \($0)" } ?? ""
+        let much: String
+        if !needs.loaded { much = needs.problem == nil ? "" : " I couldn’t check what needs you." }
+        else if needs.count == 0 { much = " Nothing needs you." }
+        else {
+            let words = ["One thing needs", "Two things need", "Three things need", "Four things need", "Five things need", "Six things need", "Seven things need", "Eight things need", "Nine things need"]
+            much = " " + (needs.count <= 9 ? words[needs.count - 1] : "\(needs.count) things need") + " you."
+        }
+        return "\(hello)\(name).\(much)"
+    }
+}
+
+/// The next thing in the person's calendar today.
+@MainActor
+final class NextUp: ObservableObject {
+    @Published private(set) var line: String?
+
+    private struct Answer: Decodable {
+        struct Event: Decodable {
+            let title: String?
+            let start: String?
+            let end: String?
+            let isAllDay: Bool?
+            let status: String?
+            let myResponse: String?
+        }
+        let events: [Event]
+    }
+
+    func load() async {
+        guard let workspace = AppAPI.workspace else { return }
+        let now = Date()
+        let end = Calendar.current.startOfDay(for: now).addingTimeInterval(86_400)
+        guard let answer: Answer = try? await AppAPI.call("GET", "/api/calendar/events", query: [
+            "timeMin": now.formatted(.iso8601), "timeMax": end.formatted(.iso8601), "workspaceId": workspace.uuidString.lowercased(),
+        ]) else { return line = nil }
+        let events = answer.events.filter { $0.isAllDay != true && $0.status != "cancelled" && $0.myResponse != "declined" }
+            .compactMap { event in AppAPI.date(event.start).map { (event.title ?? "something", $0, AppAPI.date(event.end) ?? $0) } }
+            .sorted { $0.1 < $1.1 }
+        if let on = events.first(where: { $0.1 <= now && $0.2 > now }) {
+            line = "You’re in “\(on.0)” until \(on.2.formatted(date: .omitted, time: .shortened))."
+        } else if let next = events.first(where: { $0.1 > now }) {
+            line = "You’re free until \(next.1.formatted(date: .omitted, time: .shortened)), when you have “\(next.0)”."
+        } else { line = nil }
+    }
+}
+
+/// What can be said now, as quotes. A press says it.
+private struct CallHints: View {
+    @ObservedObject var chat: iOSEveChatViewModel
+    @ObservedObject private var needs = NeedsYou.shared
+
+    private var hints: [String] {
+        if chat.waitingDraft != nil { return ["Send it", "Read it to me", "Shorter"] }
+        if !chat.inputRequests.isEmpty { return chat.inputRequests[0].options.prefix(3).map(\.label) }
+        return needs.count > 0 ? ["What needs me?", "Take a note"] : ["What’s today?", "Take a note"]
+    }
+
+    var body: some View {
+        FlowRow(spacing: 8) {
+            ForEach(hints, id: \.self) { hint in NIHint(text: "“\(hint)”") { AgentCall.shared.pressed(hint) } }
+        }
+        .padding(.top, 4)
+        .accessibilityLabel("Things you can say")
+    }
+}
+
+/// A row that goes on to the next line, held to the right edge.
+struct FlowRow: Layout {
+    var spacing: CGFloat = 8
+
+    private func rows(_ width: CGFloat, _ subviews: Subviews) -> [[(Int, CGSize)]] {
+        var rows: [[(Int, CGSize)]] = [[]]
+        var used: CGFloat = 0
+        for (index, view) in subviews.enumerated() {
+            let size = view.sizeThatFits(ProposedViewSize(width: width, height: nil))
+            if used + size.width > width, !rows[rows.count - 1].isEmpty { rows.append([]); used = 0 }
+            rows[rows.count - 1].append((index, size))
+            used += size.width + spacing
+        }
+        return rows
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? 320
+        let rows = rows(width, subviews)
+        let height = rows.reduce(0) { $0 + ($1.map(\.1.height).max() ?? 0) } + spacing * CGFloat(max(0, rows.count - 1))
+        return CGSize(width: width, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var y = bounds.minY
+        for row in rows(bounds.width, subviews) {
+            var x = bounds.maxX - row.reduce(0) { $0 + $1.1.width } - spacing * CGFloat(max(0, row.count - 1))
+            for (index, size) in row {
+                subviews[index].place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
+                x += size.width + spacing
+            }
+            y += (row.map(\.1.height).max() ?? 0) + spacing
+        }
+    }
+}
+
+/// The microphone is off, or speech can't be read here: typing works, and the agent still speaks.
+private struct DeafCard: View {
+    let why: String
+
+    var body: some View {
+        AgentWords { Text(why).ni(.body) }
+        NICardFrame {
+            HStack(spacing: 8) {
+                Button("Type instead") { AgentCall.shared.stop() }.buttonStyle(.niCard(.second))
+                Button("Open Settings") { UIApplication.shared.open(URL(string: UIApplication.openSettingsURLString)!) }.buttonStyle(.niCard(.primary))
+            }
+        }
+        .padding(.top, 4)
+    }
+}
+
+/// A talk that is over: one line, with what came of it under it.
+private struct TalkFold: View {
+    let talk: PastTalk
+
+    var body: some View {
+        let minutes = max(1, Int((talk.endedAt.timeIntervalSince(talk.startedAt) / 60).rounded()))
+        NIFold(icon: "audio-lines", title: "You talked for \(minutes) \(minutes == 1 ? "minute" : "minutes")",
+               detail: "\(talk.startedAt.formatted(date: .omitted, time: .shortened)) to \(talk.endedAt.formatted(date: .omitted, time: .shortened))")
+            .padding(.top, 4)
+        if !talk.done.isEmpty {
+            NICardFrame {
+                VStack(alignment: .leading, spacing: 14) {
+                    ForEach(Array(talk.done.enumerated()), id: \.offset) { _, line in
+                        HStack(alignment: .top, spacing: 13) {
+                            NIIcon("check", size: 20).foregroundStyle(NI.Ink.green)
+                            Text(line).ni(.body)
+                        }
+                    }
+                }
+            }
+            .padding(.top, 4)
+        }
+    }
+}
+
+/// A chat from before, by itself. It can be gone on with.
+struct EarlierChatPage: View {
+    let id: UUID
+    let title: String
+    @StateObject private var chat = iOSEveChatViewModel()
+
+    var body: some View {
+        NIPageFrame(leading: .back, ask: NIAsk(talk: false, plus: false, submit: { words in
+            do { try await chat.say(words); return true }
+            catch { Toasts.shared.show(AppAPI.words(error)); return false }
+        })) { NIBarTitle(title) } trailing: { EmptyView() } content: {
+            Conversation(chat: chat)
+        }
+        .task { if chat.currentSessionId == nil { await chat.loadSession(id) } }
+    }
+}

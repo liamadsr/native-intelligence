@@ -24,8 +24,15 @@ enum TeamChatRoute: Hashable {
 final class TeamChatRouter: ObservableObject {
     static let shared = TeamChatRouter()
 
-    /// Home's navigation stack.
-    @Published var path: [TeamChatRoute] = []
+    /// The team chat pages that are open: the last ones of the app's own path. Setting them starts over
+    /// from the place the person is in, so a tapped push shows whatever was up.
+    var path: [TeamChatRoute] {
+        get { AppRouter.shared.path.compactMap { if case .team(let route) = $0 { route } else { nil } } }
+        set {
+            AppRouter.shared.cover = nil
+            AppRouter.shared.path = newValue.map(AppRoute.team)
+        }
+    }
     /// Asks Home to show the chat with the agent (the agent's push).
     @Published var chatRequest = 0
     /// Whether the chat with the agent is up (its push then shows no banner).
