@@ -24,7 +24,7 @@ describe('a call that books', () => {
     expect(offer.say).toContain('Saturday between 10 and 11, or Sunday between 1 and 2')
     expect((await w.say('Saturday at ten', { day: '2027-01-02', time: '10:00' })).say).toContain('What name')
     const read = await w.say('Dana Whitlock', { name: 'Dana Whitlock' })
-    expect(read.say).toBe(`Let me read that back, Dana: Saturday, January 2, between 10 and 11 AM, at ${ADDRESS}. Two wool rugs, $690 plus tax. Is that right?`)
+    expect(read.say).toBe(`Let me read that back, Dana: Saturday, January 2, between 10 and 11 AM, at ${ADDRESS}. Two wool rugs, an 8 by 10 and a 5 by 7, for $690 plus tax. Is that right?`)
     expect(w.booked).toHaveLength(0)
     expect((await w.yes("Yes, that's right")).say).toMatch(/^You're booked\./)
     expect(w.booked).toEqual([expect.objectContaining({ totalCents: 69_000, feeCents: 0, name: 'Dana Whitlock', address: ADDRESS, slot: at(2, 10) })])
@@ -282,6 +282,36 @@ describe('what was handed to the owner', () => {
   })
 })
 
+describe('never in circles', () => {
+  it('the same read-back turned down again and again is the owner’s to sort out', async () => {
+    const w = world()
+    await toReadBack(w)
+    const no = () => w.say('No, ten sharp', { answer: 'no', answerWords: 'No', day: '2027-01-02', time: '10:00' })
+    const again = () => w.say('Ten on Saturday', { day: '2027-01-02', time: '10:00' })
+    expect((await no()).say).toBe('What should I change?')
+    expect((await again()).say).toContain('Is that right?')
+    await no()
+    expect((await again()).say).toContain('Is that right?')
+    await no()
+    expect((await again()).say).toContain('confirm that with you')
+    expect(w.booked).toHaveLength(0)
+    expect(w.brain.outcome).toBe('left')
+  })
+
+  it('the price asked about a third time is passed on', async () => {
+    const w = world()
+    await w.say('Two wool rugs', { intent: 'job', items: RUGS })
+    const push = () => w.say('What is the final price with tax?', { intent: 'job' })
+    expect((await push()).say).toContain("can't change the price")
+    expect((await push()).say).toContain("can't change the price")
+    const last = await push()
+    expect(last.say).toContain('have Liam go over the price with you')
+    expect(last.say).toContain('Anything else today?')
+    expect(w.brain.outcome).toBe('left')
+    expect(w.brain.details.message).toContain('price')
+  })
+})
+
 it('a day it can’t book leaves no note once they book another', async () => {
   const w = world()
   await w.say('Two wool rugs', { intent: 'job', items: RUGS })
@@ -318,6 +348,34 @@ describe('changing a booking', () => {
     await w.say('14 Other Street', { address: '14 Other Street' })
     expect(w.brain.outcome).toBe('message')
     expect(w.moved).toHaveLength(0)
+  })
+
+  it('an answer with a question in the same breath: both are taken, and the job goes on', async () => {
+    const w = world()
+    await w.say('Two rugs', { intent: 'job', items: RUGS as never })
+    const where = await w.say(`${ADDRESS}. Does that include everything?`, { intent: 'question', address: ADDRESS, message: 'Asks what the price includes' })
+    expect(where.say).toContain("so I'll ask Liam")
+    expect(where.say).toContain('Which works for you?')
+    await w.say('Saturday at 10', { intent: 'job', day: OPEN[0].start.slice(0, 10), time: '10:00' })
+    const name = await w.say('Priya. And is there a discount?', { intent: 'question', name: 'Priya', message: 'Asks for a discount' })
+    expect(name.say).not.toContain('What name')
+    expect(name.say).toContain('Is that right?')
+    expect(w.booked).toHaveLength(0)
+  })
+
+  it('the read-back says every size, so a wrong one can be caught', async () => {
+    const w = world()
+    await w.say('Two rugs', { intent: 'job', items: RUGS as never, address: ADDRESS, name: 'Dana' })
+    const read = await w.say('Saturday at 10', { intent: 'job', day: OPEN[0].start.slice(0, 10), time: '10:00' })
+    expect(read.say).toContain('Two wool rugs, an 8 by 10 and a 5 by 7, for $690 plus tax')
+  })
+
+  it('more than one of a thing: every size is asked for, not one for all', async () => {
+    const w = world()
+    const two = await w.say('Two rugs', { intent: 'job', items: [{ what: 'wool rug', width: null, length: null, quantity: 2 }] as never })
+    expect(two.say).toContain('What size is each wool rug?')
+    const one = await world().say('A rug', { intent: 'job', items: [{ what: 'wool rug', width: null, length: null, quantity: 1 }] as never })
+    expect(one.say).toContain('What size is the wool rug?')
   })
 
   it('someone who cannot say the address is passed on, not asked for ever', async () => {

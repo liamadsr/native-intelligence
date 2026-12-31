@@ -29,6 +29,13 @@ describe('wasRead', () => {
     JOB.replace('and $40', 'and $690, no $15'),
   ])('was not: %s', (said) => expect(wasRead(said, JOB, OURS)).toBe(false))
 
+  it('a size said along is neither the hour nor a price', () => {
+    const sized = JOB.replace('Two wool rugs, ', 'Two wool rugs, an 8 by 10 and a 5 by 7, for ')
+    expect(wasRead(sized, sized, OURS)).toBe(true)
+    expect(wasRead('Saturday between ten and eleven at two ten West 78th, an eight by ten and a five by seven, six hundred ninety dollars plus tax, and forty dollars for the pickup', sized, OURS)).toBe(true)
+    expect(wasRead('Saturday, at 210 West 78th Street, an 8 by 10 and a 5 by 7, for $690 plus tax, and $40 for the pickup', sized, OURS)).toBe(false)
+  })
+
   it('holds a move, which has no price, to its day and hour', () => {
     expect(wasRead(`So: ${MOVE} Is that right?`, MOVE, OURS)).toBe(true)
     expect(wasRead('Sunday from one to two then?', MOVE, OURS)).toBe(true)

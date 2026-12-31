@@ -9,6 +9,8 @@ const TENS = ['twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty'
 const WORDS: ReadonlyMap<string, number> = new Map([...UNITS.map((w, i): [string, number] => [w, i]), ...TENS.map((w, i): [string, number] => [w, (i + 2) * 10]), ['oh', 0], ['noon', 12]])
 const DAY = /\b(?:mon|tues|wednes|thurs|fri|satur|sun)day\b/gi
 
+const SIZE = /\S+ by \S+|\d+'?\s*[x×]\s*\d+'?/gi
+
 interface Said {
   /** What the number may be: "six ninety" is 690, and so is "six hundred ninety". */
   values: number[]
@@ -66,7 +68,8 @@ export function wasRead(said: string, text: string, allowed: ReadonlySet<number>
   // From each time the day was named: one reading that was right is enough, and one with a wrong price is not.
   for (const m of said.matchAll(DAY)) {
     if (m[0].toLowerCase() !== day) continue
-    const heard = numbersSaid(said.slice(m.index))
+    // A size is neither the hour nor a price: the 10 of "8 by 10" must not pass for ten o'clock.
+    const heard = numbersSaid(said.slice(m.index).replace(SIZE, ' , '))
     if (heard.some((h) => h.money && !h.values.some((v) => allowed.has(v)))) continue
     // Each needs a number of its own: a fee that equals the hour is still said.
     const left = [...heard]

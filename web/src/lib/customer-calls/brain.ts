@@ -21,7 +21,7 @@ import type { OpenSlot } from '@/lib/customers/types'
 import { dayKey, clockKey, jobWaits, milesBetween, neverTaken, offerWords, pickOffers, priceJob, priceWords, tripCents } from './policy'
 import type { Place } from './geo'
 import type { Heard } from './understand'
-import { betweenWords, dayWords, itemsWords, money, type CallDetails, type CallItem, type CallOutcome, type CallSettings, type WaitReason } from './types'
+import { betweenWords, dayWords, itemsWords, money, sizesSaid, type CallDetails, type CallItem, type CallOutcome, type CallSettings, type WaitReason } from './types'
 
 export interface TheirBooking {
   id: string
@@ -113,6 +113,9 @@ export class CallBrain {
   private handed = false
   /** Times the same details were read back. */
   private reads = 0
+  /** What was read last, kept through a "no": the same details turned down are not new ones. */
+  private readKey: string | null = null
+  private pricePushed = 0
   private asking: 'message' | null = null
 
   constructor(
@@ -159,12 +162,17 @@ export class CallBrain {
     // In the middle of a job a question is noted, and the job goes on.
     const aside = this.topic === 'job' && this.outcome === null && this.details.items.length > 0 && !this.asking
     if (aside && this.details.total_cents !== null && /\b(price|rate|total|cost|how much|discount|cheaper|better|less|deal|expensive|high|lot)\b|\$/i.test(words) && !heard.items && !yes) {
-      return this.goOn(`It's ${money(this.details.total_cents)}${this.ctx.settings.plus_tax ? ' plus tax' : ''}, and I can't change the price.`)
+      // Twice is an answer; a third time it is the owner's, not the same line for ever.
+      if (++this.pricePushed > 2) {
+        this.note(heard.message ?? `Asks about the price: ${words.slice(0, 200)}`)
+        return this.handOver(`I'll have ${this.ctx.owner} go over the price with you.`)
+      }
+      return this.asideOn(`It's ${money(this.details.total_cents)}${this.ctx.settings.plus_tax ? ' plus tax' : ''}, and I can't change the price.`, heard, ms, words, saidSince)
     }
     if (heard.intent === 'question') {
       if (!aside) return this.message(heard, 'question')
       this.note(heard.message ?? `Asks: ${words.slice(0, 200)}`)
-      return this.goOn(`I don't have that one, so I'll ask ${this.ctx.owner}.`)
+      return this.asideOn(`I don't have that one, so I'll ask ${this.ctx.owner}.`, heard, ms, words, saidSince)
     }
     // "The other one" about the job at hand is a correction, not a booking from before.
     const fromBefore = heard.intent === 'change' && !(this.topic === 'job' && this.details.items.length)
@@ -248,6 +256,13 @@ export class CallBrain {
     return { say: `${first} ${this.asked ? this.asked.split(/(?<=[.?!])\s+/).at(-1) : ''}`.trim() }
   }
 
+  /** Answer an aside, and take what they gave in the same breath ("Dana. Does that include tax?"). It is never a yes. */
+  private async asideOn(first: string, heard: Heard, ms: number, words: string, saidSince: SaidSince): Promise<Step> {
+    if (!heard.name && !heard.phone && !heard.address && !heard.day && !heard.time && !heard.items) return this.goOn(first)
+    const step = await this.job({ ...heard, answer: null, answerWords: null }, ms, null, words, saidSince)
+    return step.say ? { ...step, say: `${first} ${step.say}` } : this.goOn(first)
+  }
+
   private goodbye(): Step {
     const name = this.details.name?.split(' ')[0]
     // Hung up on the way to a booking: what they gave is the owner's to pick up.
@@ -302,7 +317,7 @@ export class CallBrain {
     if (!d.items.length) return this.ask('Sure. What is it for, and what size is it?')
 
     const priced = priceJob(d.items, settings.prices)
-    if (priced.status === 'size') return this.ask([...say, `What size is the ${priced.item.what}? Rough feet are fine.`].join(' '))
+    if (priced.status === 'size') return this.ask([...say, `What size is ${priced.item.quantity > 1 ? 'each' : 'the'} ${priced.item.what}? Rough feet are fine.`].join(' '))
     if (priced.status === 'which') return this.ask([...say, `Is that ${priced.options.map((o) => o.toLowerCase()).join(' or ')}?`].join(' '))
     d.total_cents = priced.status === 'ok' ? priced.cents : null
     if (priced.status === 'ok') {
@@ -372,7 +387,7 @@ export class CallBrain {
       d.read_back = null
       return this.ask('What should I change?')
     }
-    if (d.read_back?.key === key && this.reads >= READS_MAX) return this.handOver(`I'll have ${owner} confirm that with you.`)
+    if (this.readKey === key && this.reads >= READS_MAX) return this.handOver(`I'll have ${owner} confirm that with you.`)
     return this.readBack(key, this.jobWords(slot), ms, say)
   }
 
@@ -380,9 +395,10 @@ export class CallBrain {
     const d = this.details
     const { settings, timeZone } = this.ctx
     const things = itemsWords(d.items)
+    const sizes = sizesSaid(d.items)
     return [
       `${dayWords(slot.start, timeZone, true)}, ${betweenWords(slot.start, slot.end, timeZone, true)}, at ${d.address}.`,
-      `${cap(things)}, ${money(d.total_cents ?? 0)}${settings.plus_tax ? ' plus tax' : ''}${d.fee_cents ? `, and ${money(d.fee_cents)} for the ${this.ctx.kind}` : ''}.`,
+      `${cap(things)}${sizes ? `, ${sizes}, for ` : ', '}${money(d.total_cents ?? 0)}${settings.plus_tax ? ' plus tax' : ''}${d.fee_cents ? `, and ${money(d.fee_cents)} for the ${this.ctx.kind}` : ''}.`,
     ].join(' ')
   }
 
@@ -391,7 +407,8 @@ export class CallBrain {
     const name = this.details.name?.split(' ')[0]
     // The same details again: heard since they were first read, so a "yeah" in the middle takes nothing away.
     const same = had?.key === key
-    this.reads = same ? this.reads + 1 : 1
+    this.reads = this.readKey === key ? this.reads + 1 : 1
+    this.readKey = key
     this.details.read_back = { key, text, ms: same ? had.ms : ms }
     return this.ask([...say, `${had ? 'So' : `Let me read that back${name ? `, ${name}` : ''}`}: ${text} Is that right?`].join(' '))
   }
@@ -468,6 +485,7 @@ export class CallBrain {
   private handOver(lead: string): Step {
     this.details.wait = 'not_saved'
     this.details.read_back = null
+    this.readKey = null
     this.slot = null
     this.handed = true
     this.outcome = 'left'

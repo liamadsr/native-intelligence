@@ -450,6 +450,14 @@ export function itemsWords(items: readonly CallItem[]): string {
   return parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : (parts[0] ?? '')
 }
 
+/** "an 8 by 10 and a 5 by 7", to say; '' when no sizes. Pure. */
+export function sizesSaid(items: readonly CallItem[]): string {
+  const sized = items.filter((i) => i.width && i.length)
+  if (sized.length === 1 && items.length === 1 && sized[0].quantity > 1) return `${sized[0].width} by ${sized[0].length} each`
+  const parts = sized.map((i) => `${i.quantity > 1 ? `${NUMBERS[i.quantity] ?? i.quantity} of` : /^(8|11|18)/.test(String(i.width)) ? 'an' : 'a'} ${i.width} by ${i.length}`)
+  return parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : (parts[0] ?? '')
+}
+
 /** "an 8×10 and a 5×7", for the screens; '' when no sizes. Pure. */
 export function sizesWords(items: readonly CallItem[]): string {
   const sizes = items.filter((i) => i.width && i.length).map((i) => `${i.width}×${i.length}`)
